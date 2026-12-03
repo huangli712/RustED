@@ -135,13 +135,7 @@ impl Space {
     /// Panics if `id` is not a position in the list handed to
     /// `Space::new` (a programming error).
     pub fn factor(&self, id: FactorId) -> &Factor {
-        assert!(
-            id.index() < self.slot_of.len(),
-            "Space::factor: id {} is out of range, the space has {} factors",
-            id.index(),
-            self.slot_of.len()
-        );
-        &self.factors[self.slot_of[id.index()]]
+        &self.factors[self.slot(id)]
     }
 
     /// The identifiers of the factors in storage order:
@@ -149,11 +143,41 @@ impl Space {
     pub fn original_order(&self) -> &[FactorId] {
         &self.original_order
     }
-}
 
-/// The composite space of the elementary `factors`; see [`Space::new`].
-pub fn new(factors: Vec<Factor>) -> Result<Space, Error> {
-    Space::new(factors)
+    /// Number of bits a state of the space uses.
+    pub fn bits(&self) -> u32 {
+        self.bits
+    }
+
+    /// Bit offset of the occupation field of the factor `id` in a
+    /// state.
+    ///
+    /// # Panics
+    /// Panics if `id` is not a position in the list handed to
+    /// `Space::new` (a programming error).
+    pub fn bit_offset(&self, id: FactorId) -> u32 {
+        self.offsets[self.slot(id)]
+    }
+
+    /// Bit width of the occupation field of the factor `id`.
+    ///
+    /// # Panics
+    /// Panics if `id` is not a position in the list handed to
+    /// `Space::new` (a programming error).
+    pub fn bit_width(&self, id: FactorId) -> u32 {
+        self.widths[self.slot(id)]
+    }
+
+    /// The storage slot of the factor `id`; panics on an unknown `id`.
+    fn slot(&self, id: FactorId) -> usize {
+        assert!(
+            id.index() < self.slot_of.len(),
+            "Space: id {} is out of range, the space has {} factors",
+            id.index(),
+            self.slot_of.len()
+        );
+        self.slot_of[id.index()]
+    }
 }
 
 /// Storage rank of a factor: fermions first, bosons next, spins last.
