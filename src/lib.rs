@@ -13,21 +13,18 @@
 //! and spin-S local spaces. It provides application programming
 //! interfaces to
 //!
-//! * build Fock-sector bases and operator expressions (`basis`, `ops`)
-//! * diagonalize dense and sparse Hamiltonian blocks (`linalg`)
+//! * build Fock-sector bases and operator expressions
+//! * diagonalize dense and sparse Hamiltonian blocks
 //! * evaluate thermal expectation values, Green's functions and
-//!   correlation functions through Lehmann sums (`spectrum`, `greens`,
-//!   `correlation`)
-//! * propagate quenched and driven systems in real time (`realtime`)
-//! * use the impurity solver as a DMFT engine (`dmft`)
+//!   correlation functions through Lehmann sums
+//! * propagate quenched and driven systems in real time
+//! * use the impurity solver as a DMFT engine
 //!
 
 #![forbid(unsafe_code)]
 
+mod basis;
 mod error;
 
-/// Hilbert-space factors, the bit layout of a state and the
-/// occupation-number sectors.
-pub mod basis;
-
+pub use basis::{Factor, FactorId, Space, Spin, State};
 pub use error::Error;
