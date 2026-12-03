@@ -1,0 +1,651 @@
+//
+// Project : RustED (风荷)
+// File    : src/greens/term_list.rs
+// Author  : Li Huang (email: huangli at caep.cn)
+// Purpose : materialized Lehmann terms of one channel with optional
+//           approximations and their error bounds
+//
+
+use std::f64::consts::PI;
+
+use crate::complex::Complex;
+use crate::error::Error;
+use crate::greens::{Lehmann, LehmannOpts};
+
+/// The terms of one channel of a Lehmann representation, materialized
+/// row by row, with the approximations of the options applied and
+/// their error bounds. A zero tolerance switches its approximation
+/// off: the evaluations are then those of `Lehmann`, bit by bit.
+#[derive(Clone, Debug)]
+pub struct TermList {
+    /// The inverse temperature.
+    pub(super) beta: f64,
+
+    /// The shifted partition function.
+    pub(super) z_shift: f64,
+
+    /// The rows, in the traversal order of the representation.
+    pub(super) rows: Vec<Row>,
+
+    /// Number of terms before the approximations.
+    original: usize,
+
+    /// Sum of `|c| (w_m + w_n)` over the pruned terms.
+    pruned: f64,
+
+    /// Sum over the merged groups of their pole spread, times
+    /// `exp(beta * spread)` and the sum of `|c| (w_m + w_n)` over the
+    /// group.
+    merged: f64,
+
+    /// Sum of `w_m + w_n` over the terms dropped by the thermal cutoff.
+    omitted: f64,
+}
+
+impl TermList {
+    /// Number of terms, the approximations applied.
+    pub fn len(&self) -> usize {
+        self.rows.iter().map(|row| row.terms.len()).sum()
+    }
+
+    /// Whether the list holds no term.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Number of terms before the approximations.
+    pub fn original_len(&self) -> usize {
+        self.original
+    }
+
+    /// Upper bound of the error of `Self::tau` on `[0, beta]`: the
+    /// pruned coefficients and `beta` times the merged-pole bound. The
+    /// thermal cutoff is not covered, it guarantees `Self::omitted_weight`
+    /// only.
+    pub fn tau_error(&self) -> f64 {
+        (self.pruned + self.beta * self.merged) / self.z_shift
+    }
+
+    /// Upper bound of the error of `Self::spectral_function` with the
+    /// half width `eta`: the pruned coefficients times the bound `1 /
+    /// eta` of the Lorentzian kernel and the merged-pole bound times
+    /// the smaller of the bounds `1 / eta^2` of the derivative of the
+    /// retarded kernel and `3 sqrt(3) / (8 eta)` of the derivative of
+    /// the Lorentzian, over `pi`. The thermal cutoff is not covered.
+    pub fn spectral_error(&self, eta: f64) -> f64 {
+        let derivative = (1.0 / (eta * eta)).min(0.649519052838329 / eta);
+        (self.pruned / eta + self.merged * derivative) / (PI * self.z_shift)
+    }
+
+    /// The pruned coefficients `sum |c| (w_m + w_n) / Z_shift`.
+    pub fn prune_bound(&self) -> f64 {
+        self.pruned / self.z_shift
+    }
+
+    /// The merged-pole bound: the sum over the groups of their pole
+    /// spread times the coefficient sum, divided by `Z_shift`.
+    pub fn merge_bound(&self) -> f64 {
+        self.merged / self.z_shift
+    }
+
+    /// The thermal weight dropped by the cutoff,
+    /// `sum (w_m + w_n) / Z_shift` over the dropped terms.
+    pub fn omitted_weight(&self) -> f64 {
+        self.omitted / self.z_shift
+    }
+
+    /// `G(tau)` on the `grid`, as `Lehmann::tau` evaluates it.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for a `tau` outside `[0, beta]`.
+    pub fn tau(&self, grid: &[f64]) -> Result<Vec<Complex>, Error> {
+        let mut out = Vec::with_capacity(grid.len());
+        for &tau in grid {
+            if !tau.is_finite() || tau < 0.0 || tau > self.beta {
+                return Err(Error::InvalidInput(format!(
+                    "TermList::tau: tau = {tau} is outside [0, {}]",
+                    self.beta
+                )));
+            }
+            let mut sum = Complex::ZERO;
+            for pair in &self.rows {
+                let row = (-(self.beta - tau) * pair.em).exp();
+                if row == 0.0 {
+                    continue;
+                }
+                let mut acc = Complex::ZERO;
+                for term in &pair.terms {
+                    acc += term.coeff.scale((-tau * term.en).exp());
+                }
+                sum += acc.scale(row);
+            }
+            out.push(sum.scale(-1.0 / self.z_shift));
+        }
+        Ok(out)
+    }
+
+    /// The spectral function on the `grid` with a Lorentzian of the
+    /// half width `eta`, as `Lehmann::spectral_function` evaluates it.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for a non-positive or non-finite
+    /// `eta` or a non-finite frequency.
+    pub fn spectral_function(&self, grid: &[f64], eta: f64) -> Result<Vec<f64>, Error> {
+        if !eta.is_finite() || eta <= 0.0 {
+            return Err(Error::InvalidInput(format!(
+                "TermList::spectral_function: eta must be finite and positive, got {eta}"
+            )));
+        }
+        let mut out = vec![0.0f64; grid.len()];
+        for (k, &omega) in grid.iter().enumerate() {
+            if !omega.is_finite() {
+                return Err(Error::InvalidInput(format!(
+                    "TermList::spectral_function: the frequency {omega} is not finite"
+                )));
+            }
+            let mut acc = 0.0f64;
+            for pair in &self.rows {
+                for term in &pair.terms {
+                    let strength = term.strength.re;
+                    if strength == 0.0 {
+                        continue;
+                    }
+                    let d = omega + (pair.em - term.en);
+                    acc += strength * eta / (d * d + eta * eta);
+                }
+            }
+            out[k] = acc / (PI * self.z_shift);
+        }
+        Ok(out)
+    }
+}
+
+/// The terms of one target eigenstate.
+#[derive(Clone, Debug)]
+pub(super) struct Row {
+    /// Shifted energy `E_m - E_min` of the target eigenstate.
+    pub(super) em: f64,
+
+    /// Its thermal weight `exp(-beta (E_m - E_min))`.
+    wm: f64,
+
+    /// One term per source eigenstate.
+    pub(super) terms: Vec<Term>,
+}
+
+/// The term `c exp(-(beta - tau) (E_m - E_min)) exp(-tau (E_n -
+/// E_min))` of the imaginary-time Green's function, a pole at
+/// `E_n - E_m`.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Term {
+    /// Shifted energy `E_n - E_min` of the source eigenstate.
+    pub(super) en: f64,
+
+    /// The kernel element `<m|c_a|n><n|c^dag_b|m>`.
+    coeff: Complex,
+
+    /// The thermal weight `w_m + w_n`.
+    weight: f64,
+
+    /// The coefficient times the weight: the residue at the pole, the
+    /// real part being the strength in the spectral function.
+    pub(super) strength: Complex,
+}
+
+/// A term located by its pole, while poles are merged.
+struct Pole {
+    /// The pole `E_n - E_m`.
+    omega: f64,
+
+    /// Shifted energy of the target eigenstate.
+    em: f64,
+
+    /// The coefficient.
+    coeff: Complex,
+
+    /// The thermal weight `w_m + w_n`.
+    weight: f64,
+}
+
+impl Lehmann {
+    /// The terms of the channel `(a, b)`, `a` and `b` being indices
+    /// into `Lehmann::modes`, with the approximations of `opts` applied.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for a channel that was not
+    /// computed or a tolerance that is not finite and non-negative.
+    pub fn term_list(&self, a: usize, b: usize, opts: &LehmannOpts) -> Result<TermList, Error> {
+        let channel = self.channel(a, b, "term_list")?;
+        let mut rows = Vec::new();
+        for pair in &self.pairs {
+            let kernel = &pair.kernels[channel];
+            for (m, &em) in pair.rows.iter().enumerate() {
+                let terms = pair
+                    .cols
+                    .iter()
+                    .enumerate()
+                    .map(|(n, &en)| (en, kernel.get(m, n)))
+                    .collect();
+                rows.push(row(self.beta, em, terms));
+            }
+        }
+        build(self.beta, self.z_shift, rows, opts)
+    }
+}
+
+/// The row of the target eigenstate of shifted energy `em`: its
+/// `(source energy, coefficient)` terms with their weights.
+fn row(beta: f64, em: f64, terms: Vec<(f64, Complex)>) -> Row {
+    let wm = (-beta * em).exp();
+    Row {
+        em,
+        wm,
+        terms: terms
+            .into_iter()
+            .map(|(en, coeff)| {
+                let weight = wm + (-beta * en).exp();
+                Term {
+                    en,
+                    coeff,
+                    weight,
+                    strength: coeff * Complex::from(weight),
+                }
+            })
+            .collect(),
+    }
+}
+
+/// The term list of the `rows` with the approximations of `opts`: the
+/// thermal cutoff, then the coefficient pruning, then the pole merging.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for a tolerance that is not finite
+/// and non-negative.
+fn build(beta: f64, z_shift: f64, rows: Vec<Row>, opts: &LehmannOpts) -> Result<TermList, Error> {
+    for (name, value) in [
+        ("pole_tol", opts.pole_tol),
+        ("coeff_tol", opts.coeff_tol),
+        ("thermal_cutoff", opts.thermal_cutoff),
+    ] {
+        if !(value.is_finite() && value >= 0.0) {
+            return Err(Error::InvalidInput(format!(
+                "TermList: {name} must be finite and non-negative, got {value}"
+            )));
+        }
+    }
+    let original: usize = rows.iter().map(|row| row.terms.len()).sum();
+    let mut kept: Vec<Row> = Vec::new();
+    let mut pruned = 0.0;
+    let mut omitted = 0.0;
+    for row in rows {
+        let mut terms = Vec::new();
+        for term in row.terms {
+            let strength = term.coeff.abs() * term.weight;
+            let wn = term.weight - row.wm;
+            if opts.thermal_cutoff > 0.0
+                && row.wm / z_shift < opts.thermal_cutoff
+                && wn / z_shift < opts.thermal_cutoff
+            {
+                omitted += term.weight;
+            } else if opts.coeff_tol > 0.0 && strength / z_shift <= opts.coeff_tol {
+                pruned += strength;
+            } else {
+                terms.push(term);
+            }
+        }
+        if !terms.is_empty() {
+            kept.push(Row {
+                em: row.em,
+                wm: row.wm,
+                terms,
+            });
+        }
+    }
+    let mut merged = 0.0;
+    if opts.pole_tol > 0.0 {
+        let (rows, bound) = merge(beta, kept, opts.pole_tol);
+        kept = rows;
+        merged = bound;
+    }
+    Ok(TermList {
+        beta,
+        z_shift,
+        rows: kept,
+        original,
+        pruned,
+        merged,
+        omitted,
+    })
+}
+
+/// Merge the terms whose poles lie within `pole_tol` of the first pole
+/// of their group: one term per group at the mean pole weighted by the
+/// coefficients. Returns the merged rows and the error bound before
+/// the division by `Z_shift`: over the groups, the pole spread times
+/// `exp(beta * spread)` and the sum of `|c| (w_m + w_n)`.
+fn merge(beta: f64, rows: Vec<Row>, pole_tol: f64) -> (Vec<Row>, f64) {
+    let mut poles: Vec<Pole> = rows
+        .iter()
+        .flat_map(|row| {
+            row.terms.iter().map(move |term| Pole {
+                omega: term.en - row.em,
+                em: row.em,
+                coeff: term.coeff,
+                weight: term.weight,
+            })
+        })
+        .collect();
+    poles.sort_by(|a, b| a.omega.total_cmp(&b.omega));
+    let mut out: Vec<Row> = Vec::new();
+    let mut bound = 0.0;
+    let mut first = 0;
+    while first < poles.len() {
+        let mut last = first + 1;
+        while last < poles.len() && poles[last].omega - poles[first].omega <= pole_tol {
+            last += 1;
+        }
+        let group = &poles[first..last];
+        first = last;
+        let strength = |pole: &Pole| pole.coeff.abs() * (-beta * pole.em).exp();
+        let total: f64 = group.iter().map(strength).sum();
+        let pole = if total > 0.0 {
+            group.iter().map(|p| strength(p) * p.omega).sum::<f64>() / total
+        } else {
+            group.iter().map(|p| p.omega).sum::<f64>() / group.len() as f64
+        };
+        let spread = group
+            .iter()
+            .map(|p| (p.omega - pole).abs())
+            .fold(0.0, f64::max);
+        // the lowest target energy of the group keeps both weights at
+        // most one
+        let base = group.iter().map(|p| p.em).fold(f64::INFINITY, f64::min);
+        let coeff = group.iter().fold(Complex::ZERO, |sum, p| {
+            sum + p.coeff * Complex::from((-beta * (p.em - base)).exp())
+        });
+        let strength = group.iter().fold(Complex::ZERO, |sum, p| {
+            sum + p.coeff * Complex::from(p.weight)
+        });
+        bound += spread
+            * (beta * spread).exp()
+            * group.iter().map(|p| p.coeff.abs() * p.weight).sum::<f64>();
+        let wm = (-beta * base).exp();
+        let en = base + pole;
+        let weight = wm + (-beta * en).exp();
+        out.push(Row {
+            em: base,
+            wm,
+            terms: vec![Term {
+                en,
+                coeff,
+                weight,
+                strength,
+            }],
+        });
+    }
+    (out, bound)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::basis::FactorId;
+    use crate::greens::LehmannOpts;
+
+    use crate::greens::lehmann_single;
+
+    use crate::testing::Rng;
+
+    use crate::testing::{hubbard, thermal};
+
+    /// `n` points on `[0, beta]`.
+    fn grid(beta: f64, n: usize) -> Vec<f64> {
+        (0..n).map(|k| beta * k as f64 / (n - 1) as f64).collect()
+    }
+
+    /// Assert two lists are equal bit by bit.
+    fn assert_same_bits(a: &[Complex], b: &[Complex]) {
+        assert_eq!(a.len(), b.len());
+        for (x, y) in a.iter().zip(b) {
+            assert_eq!(
+                (x.re.to_bits(), x.im.to_bits()),
+                (y.re.to_bits(), y.im.to_bits()),
+                "{x} vs {y}"
+            );
+        }
+    }
+
+    /// Random rows of `cols` terms each.
+    fn random_rows(beta: f64, rows: usize, cols: usize, rng: &mut Rng) -> Vec<Row> {
+        (0..rows)
+            .map(|_| {
+                let em = 4.0 * rng.next();
+                let terms = (0..cols)
+                    .map(|_| {
+                        let en = 4.0 * rng.next();
+                        (en, Complex::new(rng.next() - 0.5, rng.next() - 0.5))
+                    })
+                    .collect();
+                row(beta, em, terms)
+            })
+            .collect()
+    }
+
+    /// The largest distance between two lists.
+    fn gap(a: &[Complex], b: &[Complex]) -> f64 {
+        a.iter()
+            .zip(b)
+            .map(|(&x, &y)| (x - y).abs())
+            .fold(0.0, f64::max)
+    }
+
+    /// With every tolerance zero the term list is the `Lehmann`
+    /// representation bit by bit, on the imaginary-time and the
+    /// frequency axes, also for a channel that vanishes exactly.
+    #[test]
+    fn default_terms_are_the_lehmann_representation() {
+        let (space, h) = hubbard(3, 1.0, 4.0, 2.0);
+        let beta = 5.0;
+        let state = thermal(&h, &space, beta);
+        let modes: Vec<FactorId> = (0..6).map(FactorId::new).collect();
+        let channels = modes
+            .iter()
+            .flat_map(|a| modes.iter().map(move |b| (*a, *b)))
+            .collect();
+        let opts = LehmannOpts {
+            channels,
+            ..Default::default()
+        };
+        let lehmann = lehmann_single(&state, opts.clone()).expect("lehmann");
+        let taus = grid(beta, 11);
+        let omegas: Vec<f64> = (-10..=10).map(|k| k as f64).collect();
+        for a in 0..6 {
+            for b in 0..6 {
+                let terms = lehmann.term_list(a, b, &opts).expect("terms");
+                assert_eq!(terms.len(), terms.original_len());
+                assert_eq!(terms.tau_error(), 0.0);
+                assert_eq!(terms.omitted_weight(), 0.0);
+                assert_same_bits(
+                    &terms.tau(&taus).expect("tau"),
+                    &lehmann.tau(a, b, &taus).expect("lehmann"),
+                );
+                assert_eq!(
+                    terms.spectral_function(&omegas, 0.3).expect("spectral"),
+                    lehmann
+                        .spectral_function(a, b, &omegas, 0.3)
+                        .expect("lehmann")
+                );
+            }
+        }
+    }
+
+    /// On random terms, the pruned and merged evaluations differ from
+    /// the exact list by no more than `tau_error` and `spectral_error`.
+    #[test]
+    fn pruning_and_merging_bounds_hold() {
+        let mut rng = Rng(101);
+        let (beta, z) = (3.0, 1.7);
+        let taus = grid(beta, 25);
+        let omegas: Vec<f64> = (-40..=40).map(|k| k as f64 * 0.25).collect();
+        for (pole_tol, coeff_tol) in [
+            (0.2, 0.0),
+            (0.0, 0.05),
+            (0.3, 0.03),
+            (1.0, 0.0),
+            (0.05, 0.2),
+        ] {
+            let rows = random_rows(beta, 12, 9, &mut rng);
+            let exact = build(beta, z, rows.clone(), &LehmannOpts::default()).expect("exact");
+            let opts = LehmannOpts {
+                pole_tol,
+                coeff_tol,
+                ..Default::default()
+            };
+            let terms = build(beta, z, rows, &opts).expect("approximated");
+            assert!(terms.len() <= terms.original_len());
+            let error = gap(
+                &exact.tau(&taus).expect("tau"),
+                &terms.tau(&taus).expect("tau"),
+            );
+            assert!(
+                error <= terms.tau_error() * (1.0 + 1e-12) + 1e-15,
+                "tau, tolerances ({pole_tol}, {coeff_tol}): {error} > {}",
+                terms.tau_error()
+            );
+            for eta in [0.05, 0.5] {
+                let a = exact.spectral_function(&omegas, eta).expect("exact");
+                let b = terms.spectral_function(&omegas, eta).expect("approximated");
+                let error = a
+                    .iter()
+                    .zip(&b)
+                    .map(|(x, y)| (x - y).abs())
+                    .fold(0.0, f64::max);
+                assert!(
+                    error <= terms.spectral_error(eta) * (1.0 + 1e-12) + 1e-15,
+                    "spectral, tolerances ({pole_tol}, {coeff_tol}), eta {eta}: {error} > {}",
+                    terms.spectral_error(eta)
+                );
+            }
+        }
+    }
+
+    /// The four terms of two rows of energies 0 and 2.
+    fn two_rows(beta: f64) -> Vec<Row> {
+        vec![
+            row(
+                beta,
+                0.0,
+                vec![(0.0, Complex::ONE), (2.0, Complex::from(2.0))],
+            ),
+            row(
+                beta,
+                2.0,
+                vec![(0.0, Complex::from(3.0)), (2.0, Complex::from(4.0))],
+            ),
+        ]
+    }
+
+    /// The cutoff drops the terms whose two weights lie below it and
+    /// reports their weight alone.
+    #[test]
+    fn cutoff_reports_the_omitted_weight() {
+        let (beta, z) = (4.0, 1.0);
+        let opts = LehmannOpts {
+            thermal_cutoff: 1e-3,
+            ..Default::default()
+        };
+        let terms = build(beta, z, two_rows(beta), &opts).expect("terms");
+        // the term (2, 2) alone has both weights exp(-8) below the cutoff
+        assert_eq!(terms.len(), 3);
+        assert!((terms.omitted_weight() - 2.0 * (-8f64).exp()).abs() < 1e-18);
+        assert_eq!(terms.tau_error(), 0.0);
+        assert_eq!(terms.prune_bound(), 0.0);
+    }
+
+    /// The pruning drops the terms of strength at most `coeff_tol` and
+    /// bounds the error by their strength.
+    #[test]
+    fn pruning_bounds_the_dropped_strength() {
+        let (beta, z) = (4.0, 1.0);
+        let opts = LehmannOpts {
+            coeff_tol: 0.01,
+            ..Default::default()
+        };
+        let terms = build(beta, z, two_rows(beta), &opts).expect("terms");
+        // the term (2, 2) alone: |4| 2 exp(-8) = 2.7e-3
+        assert_eq!(terms.len(), 3);
+        assert!((terms.prune_bound() - 8.0 * (-8f64).exp()).abs() < 1e-18);
+        assert_eq!(terms.tau_error(), terms.prune_bound());
+        assert!((terms.spectral_error(0.5) - terms.prune_bound() / (0.5 * PI)).abs() < 1e-18);
+    }
+
+    /// Poles within `pole_tol` of the first pole of their group merge
+    /// into one term at their mean pole; equal poles merge exactly.
+    #[test]
+    fn merging_groups_the_nearby_poles() {
+        let (beta, z) = (4.0, 1.0);
+        let rows = two_rows(beta);
+        // the poles are 0, 2, -2 and 0
+        let opts = LehmannOpts {
+            pole_tol: 0.5,
+            ..Default::default()
+        };
+        let terms = build(beta, z, rows.clone(), &opts).expect("terms");
+        assert_eq!(terms.len(), 3);
+        assert_eq!(terms.merge_bound(), 0.0);
+        let exact = build(beta, z, rows, &LehmannOpts::default()).expect("exact");
+        let taus = grid(beta, 17);
+        assert!(
+            gap(
+                &exact.tau(&taus).expect("tau"),
+                &terms.tau(&taus).expect("tau")
+            ) < 1e-14
+        );
+
+        let opts = LehmannOpts {
+            pole_tol: 2.5,
+            ..Default::default()
+        };
+        let terms = build(beta, z, two_rows(beta), &opts).expect("terms");
+        assert_eq!(terms.len(), 2);
+        assert!(terms.merge_bound() > 0.0);
+    }
+
+    /// Negative or non-finite tolerances, a `tau` outside `[0, beta]`,
+    /// a non-positive `eta` and a non-finite frequency are rejected.
+    #[test]
+    fn rejects_invalid_inputs() {
+        let (beta, z) = (4.0, 1.0);
+        for (pole_tol, coeff_tol, thermal_cutoff) in [
+            (-1.0, 0.0, 0.0),
+            (0.0, f64::NAN, 0.0),
+            (0.0, 0.0, f64::INFINITY),
+        ] {
+            let opts = LehmannOpts {
+                pole_tol,
+                coeff_tol,
+                thermal_cutoff,
+                ..Default::default()
+            };
+            assert!(matches!(
+                build(beta, z, two_rows(beta), &opts),
+                Err(Error::InvalidInput(_))
+            ));
+        }
+        let terms = build(beta, z, two_rows(beta), &LehmannOpts::default()).expect("terms");
+        assert!(matches!(terms.tau(&[-0.1]), Err(Error::InvalidInput(_))));
+        assert!(matches!(
+            terms.tau(&[beta + 0.1]),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(matches!(
+            terms.spectral_function(&[0.0], 0.0),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(matches!(
+            terms.spectral_function(&[f64::NAN], 0.1),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+}
