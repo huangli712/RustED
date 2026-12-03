@@ -17,16 +17,16 @@ use crate::spectrum::Diagonalized;
 #[derive(Clone, Debug)]
 pub struct ThermalState {
     /// The diagonalized Hamiltonian.
-    diag: Diagonalized,
+    pub(super) diag: Diagonalized,
 
     /// The inverse temperature.
-    beta: f64,
+    pub(super) beta: f64,
 
     /// The Boltzmann weights `e^{-beta (E_n - E_min)}` of every block.
-    weights: Vec<Vec<f64>>,
+    pub(super) weights: Vec<Vec<f64>>,
 
     /// `Z_shift`, the sum of the weights.
-    z_shift: f64,
+    pub(super) z_shift: f64,
 }
 
 impl ThermalState {

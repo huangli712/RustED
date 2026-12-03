@@ -7,6 +7,7 @@
 
 mod diagonalize;
 mod thermal;
+mod thermo;
 
 pub use diagonalize::{BlockSpectrum, DiagOpts, Diagonalized};
 pub use thermal::ThermalState;
