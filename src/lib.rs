@@ -32,24 +32,27 @@ mod models;
 mod ops;
 mod realtime;
 mod spectrum;
+mod symmetry;
 
 pub use basis::{BlockBasis, Charge, Factor, FactorId, Projection, Sector, Space, Spin, State};
 pub use complex::Complex;
 pub use error::Error;
-pub use greens::{Lehmann, LehmannOpts};
-pub use linalg::{Matrix, MatrixRef};
+pub use greens::{Lehmann, LehmannOpts, TermList};
+pub use linalg::{Csr, Lanczos, LanczosOpts, Matrix, MatrixRef};
 pub use models::{BathCoupling, KanamoriParams, LocalHamiltonian, Model};
 pub use models::{PhononCoupling, PhononSpec};
 pub use ops::{Coef, Elem, Entry, Expr, Term, TransitionTable};
 pub use realtime::{Evolution, EvolutionOpts, RealTime, Tracked};
 pub use spectrum::{BlockSpectrum, DiagOpts, Diagonalized, ThermalState};
+pub use symmetry::{Parity, Partition, PartitionOpts, Z2};
 
-pub use greens::lehmann_single;
-pub use linalg::{eigh, eigh_householder, eigh_jacobi, eigh_with_budget};
+pub use greens::{iomega, lehmann_single, moments};
+pub use linalg::{eigh, eigh_householder, eigh_jacobi, eigh_with_budget, lanczos};
 pub use models::{hubbard_atom, hubbard_chain, hubbard_cluster, hubbard_dimer, kanamori_cluster};
 pub use models::{impurity_model, kanamori_offdiag_terms};
 pub use ops::{apply_elem, apply_term, constant, hermitian_pair, to_dense};
 pub use spectrum::diagonalize;
+pub use symmetry::{autopartition, connected_components, particle_hole, spin_inversion, zigzag};
 
 #[cfg(test)]
 mod testing;
