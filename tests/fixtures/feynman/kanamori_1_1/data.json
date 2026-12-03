@@ -1,0 +1,115 @@
+{
+  "eps": [
+    -0.1
+  ],
+  "hopping": [],
+  "j": [
+    0.3
+  ],
+  "mu": 0.4,
+  "n_orbital": 1,
+  "n_sites": 1,
+  "projector_modes": [
+    0
+  ],
+  "sectors": [
+    {
+      "dim": 1,
+      "evals": [
+        0.0
+      ],
+      "interaction": [
+        [
+          0.0
+        ]
+      ],
+      "matrix": [
+        [
+          0.0
+        ]
+      ],
+      "particles": 0,
+      "projector": [
+        [
+          0.0
+        ]
+      ],
+      "states": [
+        0
+      ]
+    },
+    {
+      "dim": 2,
+      "evals": [
+        -0.5,
+        -0.5
+      ],
+      "interaction": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ],
+      "matrix": [
+        [
+          -0.5,
+          0.0
+        ],
+        [
+          0.0,
+          -0.5
+        ]
+      ],
+      "particles": 1,
+      "projector": [
+        [
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ],
+      "states": [
+        1,
+        2
+      ]
+    },
+    {
+      "dim": 1,
+      "evals": [
+        1.0
+      ],
+      "interaction": [
+        [
+          2.0
+        ]
+      ],
+      "matrix": [
+        [
+          1.0
+        ]
+      ],
+      "particles": 2,
+      "projector": [
+        [
+          1.0
+        ]
+      ],
+      "states": [
+        3
+      ]
+    }
+  ],
+  "u": [
+    2.0
+  ],
+  "up": [
+    1.2
+  ]
+}

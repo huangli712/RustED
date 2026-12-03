@@ -1,0 +1,7 @@
+{
+  "source": "nQIST examples/ed_crosscheck.rs",
+  "commit": "b179d2aa7c+dirty",
+  "format": "nQIST scripts/ed_crosscheck/dumpformat.py",
+  "command": "cd tools/edref && cargo run --release --locked --offline --manifest-path ../../../nQIST/Cargo.toml --target-dir target-nqist --example ed_crosscheck -- > ../../tests/fixtures/nqist/crosscheck.txt",
+  "generated": "2026-12-03"
+}

@@ -1,0 +1,19 @@
+{
+  "atol": 1e-13,
+  "beta": 5.0,
+  "conventions": {
+    "greens": "-<T c(tau) c^dag(0)>",
+    "layout": "row-major, complex entries as [re, im]"
+  },
+  "frequencies": [],
+  "hamiltonian": "caller-defined random symmetric sector Hamiltonians and observables",
+  "mode_order": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "rtol": 1e-13,
+  "source": "feynman",
+  "version": "1eed2a9d8013+dirty"
+}

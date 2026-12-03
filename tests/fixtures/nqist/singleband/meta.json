@@ -1,0 +1,24 @@
+{
+  "atol": 1e-12,
+  "beta": 5.0,
+  "case": "singleband",
+  "conventions": {
+    "greens_tau": "-<c(tau) c^dag(0)>",
+    "gtr": "-i <c(t) c^dag(0)>",
+    "layout": "row-major, complex entries as [re, im]",
+    "les": "+i <c^dag(0) c(t)>",
+    "modes": "impurity bit spin * norb + orb, bath bits above, phonon number above the fermion bits",
+    "ret": "-i <{c(t), c^dag(0)}> for t >= 0, no theta function",
+    "spectral": "-(1/pi) Im G^R(omega + i eta)",
+    "two_time": "[n, np, re, im] with t_n = n dt"
+  },
+  "frequencies": [],
+  "hamiltonian": "SingleBand impurity with 2 bath levels",
+  "mode_order": [
+    0,
+    1
+  ],
+  "rtol": 1e-12,
+  "source": "nqist",
+  "version": "b179d2aa7cd7+dirty"
+}

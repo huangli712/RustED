@@ -1,0 +1,17 @@
+{
+  "atol": 1e-13,
+  "beta": 0.0,
+  "conventions": {
+    "greens": "-<T c(tau) c^dag(0)>",
+    "layout": "row-major, complex entries as [re, im]"
+  },
+  "frequencies": [],
+  "hamiltonian": "Hubbard cluster, 1 sites, mu = 0.3",
+  "mode_order": [
+    0,
+    1
+  ],
+  "rtol": 1e-13,
+  "source": "feynman",
+  "version": "1eed2a9d8013+dirty"
+}

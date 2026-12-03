@@ -1,0 +1,23 @@
+{
+  "atol": 1e-13,
+  "beta": 4.0,
+  "conventions": {
+    "greens": "-<T c(tau) c^dag(0)>",
+    "layout": "row-major, complex entries as [re, im]"
+  },
+  "frequencies": [],
+  "hamiltonian": "Kanamori cluster, 2 sites, 2 orbitals, mu = 0.4, thermal state and quench",
+  "mode_order": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "rtol": 1e-13,
+  "source": "feynman",
+  "version": "1eed2a9d8013+dirty"
+}

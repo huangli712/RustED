@@ -1,0 +1,65 @@
+{
+  "eps": [
+    0.0
+  ],
+  "hopping": [],
+  "mu": 0.3,
+  "n_sites": 1,
+  "sectors": [
+    {
+      "dim": 1,
+      "evals": [
+        0.0
+      ],
+      "matrix": [
+        [
+          0.0
+        ]
+      ],
+      "particles": 0,
+      "states": [
+        0
+      ]
+    },
+    {
+      "dim": 2,
+      "evals": [
+        -0.3,
+        -0.3
+      ],
+      "matrix": [
+        [
+          -0.3,
+          0.0
+        ],
+        [
+          0.0,
+          -0.3
+        ]
+      ],
+      "particles": 1,
+      "states": [
+        1,
+        2
+      ]
+    },
+    {
+      "dim": 1,
+      "evals": [
+        0.4
+      ],
+      "matrix": [
+        [
+          0.4
+        ]
+      ],
+      "particles": 2,
+      "states": [
+        3
+      ]
+    }
+  ],
+  "u": [
+    1.0
+  ]
+}

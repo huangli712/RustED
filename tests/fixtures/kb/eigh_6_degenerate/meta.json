@@ -1,0 +1,15 @@
+{
+  "atol": 1e-13,
+  "beta": 0.0,
+  "conventions": {
+    "eigenvalues": "ascending",
+    "eigenvectors": "columns of evecs",
+    "layout": "row-major, complex entries as [re, im]"
+  },
+  "frequencies": [],
+  "hamiltonian": "random hermitian matrix, n = 6, degenerate, seed = 20292879",
+  "mode_order": [],
+  "rtol": 1e-13,
+  "source": "kadanoffbaym",
+  "version": "9ba596de9df5"
+}
