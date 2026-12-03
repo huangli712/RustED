@@ -1,0 +1,268 @@
+//
+// Project : RustED (风荷)
+// File    : src/ops/expr.rs
+// Author  : Li Huang (email: huangli at caep.cn)
+// Purpose : operator expressions: coefficients, terms, the constructor
+//           combinators and the precomputed transition tables
+//
+
+use std::ops::{Add, Sub};
+use std::sync::Arc;
+
+use crate::basis::{Sector, Space, State};
+use crate::complex::Complex;
+use crate::ops::{Elem, TransitionTable};
+
+/// The coefficient of a term.
+#[derive(Clone)]
+pub enum Coef {
+    /// A time-independent coefficient.
+    Const(Complex),
+
+    /// A time-dependent coefficient `f(t)`.
+    Time(Arc<dyn Fn(f64) -> Complex + Send + Sync>),
+}
+
+impl Coef {
+    /// The coefficient at time `t`.
+    pub fn at(&self, t: f64) -> Complex {
+        match self {
+            Coef::Const(z) => *z,
+            Coef::Time(f) => f(t),
+        }
+    }
+}
+
+/// A term `coef * ops[0] * ops[1] * ...`; the operator product acts
+/// right-to-left.
+#[derive(Clone)]
+pub struct Term {
+    /// The coefficient.
+    pub coef: Coef,
+
+    /// The ordered operator product.
+    pub ops: Vec<Elem>,
+}
+
+impl Term {
+    /// The term `coef` times the operator product `ops`.
+    pub fn new(coef: Complex, ops: Vec<Elem>) -> Term {
+        Term {
+            coef: Coef::Const(coef),
+            ops,
+        }
+    }
+
+    /// The Hermitian conjugate term.
+    pub fn dagger(&self) -> Term {
+        let coef = match &self.coef {
+            Coef::Const(z) => Coef::Const(z.conj()),
+            Coef::Time(f) => {
+                let f = Arc::clone(f);
+                Coef::Time(Arc::new(move |t| f(t).conj()))
+            }
+        };
+        Term {
+            coef,
+            ops: self.ops.iter().rev().map(|op| op.dagger()).collect(),
+        }
+    }
+}
+
+/// A transition table precomputed for one block of an expression.
+#[derive(Clone)]
+pub(crate) struct Cached {
+    /// The space the table was built for.
+    space: Space,
+
+    /// States of the source sector.
+    from: Vec<State>,
+
+    /// States of the target sector.
+    to: Vec<State>,
+
+    /// Time the table is valid at, `None` for every time.
+    t: Option<f64>,
+
+    /// The table.
+    table: TransitionTable,
+}
+
+impl Cached {
+    /// The table of the block `from -> to` of `space`, valid at time
+    /// `t` or at every time when `t` is `None`.
+    pub(crate) fn new(
+        space: Space,
+        from: Vec<State>,
+        to: Vec<State>,
+        t: Option<f64>,
+        table: TransitionTable,
+    ) -> Cached {
+        Cached {
+            space,
+            from,
+            to,
+            t,
+            table,
+        }
+    }
+
+    /// Whether the table is the one of the block `from -> to` of
+    /// `space` at time `t`.
+    pub(crate) fn matches(&self, space: &Space, from: &Sector, to: &Sector, t: f64) -> bool {
+        self.space == *space
+            && self.from == from.states()
+            && self.to == to.states()
+            && self.t.is_none_or(|t0| t0 == t)
+    }
+
+    /// The table.
+    pub(crate) fn table(&self) -> &TransitionTable {
+        &self.table
+    }
+}
+
+/// An operator expression: a sum of terms.
+#[derive(Clone, Default)]
+pub struct Expr {
+    /// The terms of the sum.
+    pub terms: Vec<Term>,
+
+    /// Transition table precomputed for one block, if any.
+    pub(crate) cache: Option<Cached>,
+}
+
+impl Expr {
+    /// The sum of `terms`.
+    pub fn from_terms(terms: Vec<Term>) -> Expr {
+        Expr { terms, cache: None }
+    }
+
+    /// The expression with the single term `coef` times `ops`.
+    pub fn new(coef: Complex, ops: Vec<Elem>) -> Expr {
+        Expr::from_terms(vec![Term::new(coef, ops)])
+    }
+
+    /// The expression scaled by `z`.
+    pub fn scale(self, z: Complex) -> Expr {
+        Expr::from_terms(
+            self.terms
+                .into_iter()
+                .map(|term| Term {
+                    coef: match term.coef {
+                        Coef::Const(c) => Coef::Const(c * z),
+                        Coef::Time(f) => Coef::Time(Arc::new(move |t| f(t) * z)),
+                    },
+                    ops: term.ops,
+                })
+                .collect(),
+        )
+    }
+
+    /// The Hermitian conjugate expression.
+    pub fn dagger(&self) -> Expr {
+        Expr::from_terms(self.terms.iter().map(Term::dagger).collect())
+    }
+
+    /// Number of terms.
+    pub fn n_terms(&self) -> usize {
+        self.terms.len()
+    }
+}
+
+impl Add for Expr {
+    /// The sum is an expression.
+    type Output = Expr;
+
+    /// The concatenation of the terms.
+    ///
+    /// `rhs` is the right-hand side.
+    fn add(self, rhs: Expr) -> Expr {
+        let mut terms = self.terms;
+        terms.extend(rhs.terms);
+        Expr::from_terms(terms)
+    }
+}
+
+impl Sub for Expr {
+    /// The difference is an expression.
+    type Output = Expr;
+
+    /// The sum with the negated right-hand side.
+    ///
+    /// `rhs` is the right-hand side.
+    fn sub(self, rhs: Expr) -> Expr {
+        self + rhs.scale(Complex::from(-1.0))
+    }
+}
+
+/// The constant operator expression `z` times the identity.
+pub fn constant(z: Complex) -> Expr {
+    Expr::from_terms(vec![Term::new(z, Vec::new())])
+}
+
+/// The Hermitian pair `coef * O + coef^* * O^dag` of the operator
+/// product `ops`.
+pub fn hermitian_pair(ops: &[Elem], coef: Complex) -> Expr {
+    let term = Term::new(coef, ops.to_vec());
+    Expr::from_terms(vec![term.dagger(), term])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::basis::FactorId;
+
+    /// Add, scale and conjugate combine the terms as expected.
+    #[test]
+    fn add_scale_and_dagger() {
+        let a = FactorId::new(0);
+        let h = Expr::new(Complex::from(2.0), vec![Elem::Number(a)])
+            + Expr::new(Complex::from(3.0), vec![Elem::Number(a)]);
+        assert_eq!(h.n_terms(), 2);
+        let scaled = h.clone().scale(Complex::from(0.5));
+        assert_eq!(scaled.terms[0].coef.at(0.0), Complex::from(1.0));
+        let d = h.dagger();
+        assert_eq!(d.terms[1].coef.at(0.0), Complex::from(3.0));
+        let (a, a1) = (FactorId::new(0), FactorId::new(1));
+        let hop = Expr::new(
+            Complex::from(1.0),
+            vec![Elem::Create(a), Elem::Annihilate(a1)],
+        );
+        let hd = hop.dagger();
+        assert_eq!(hd.terms[0].ops, [Elem::Create(a1), Elem::Annihilate(a)]);
+        let diff = h.clone() - h;
+        assert_eq!(diff.n_terms(), 4);
+    }
+
+    /// Hermitian pairs hold the conjugated, reversed operator product.
+    #[test]
+    fn hermitian_pairs() {
+        let (a, b) = (FactorId::new(0), FactorId::new(1));
+        let pair = hermitian_pair(&[Elem::Create(a), Elem::Annihilate(b)], Complex::from(1.5));
+        assert_eq!(pair.n_terms(), 2);
+        assert_eq!(pair.terms[0].ops, [Elem::Create(b), Elem::Annihilate(a)]);
+        assert_eq!(pair.terms[1].ops, [Elem::Create(a), Elem::Annihilate(b)]);
+        assert_eq!(pair.terms[0].coef.at(0.0), Complex::from(1.5));
+        let c = hermitian_pair(&[Elem::Number(a)], Complex::new(0.0, 1.0));
+        assert_eq!(c.terms[0].coef.at(0.0), Complex::new(0.0, -1.0));
+        assert_eq!(c.terms[1].coef.at(0.0), Complex::new(0.0, 1.0));
+    }
+
+    /// Time-dependent coefficients evaluate and conjugate correctly.
+    #[test]
+    fn time_dependent_coefficients() {
+        let a = FactorId::new(0);
+        let term = Term {
+            coef: Coef::Time(Arc::new(|t| Complex::new(t, -t))),
+            ops: vec![Elem::Number(a)],
+        };
+        assert_eq!(term.coef.at(2.0), Complex::new(2.0, -2.0));
+        let d = term.dagger();
+        assert_eq!(d.coef.at(2.0), Complex::new(2.0, 2.0));
+        let e = Expr::from_terms(vec![term]).scale(Complex::from(2.0));
+        assert_eq!(e.terms[0].coef.at(1.0), Complex::new(2.0, -2.0));
+        assert_eq!(constant(Complex::ONE).terms[0].ops.len(), 0);
+    }
+}
