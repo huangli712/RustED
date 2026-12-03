@@ -1,0 +1,18 @@
+[package]
+name = "rusted"
+version = "0.1.0"
+edition = "2024"
+authors = ["Li Huang <huangli@caep.cn>"]
+description = "Exact diagonalization of correlated many-body systems"
+license = "GPL-3.0-or-later"
+keywords = ["physics", "exact-diagonalization", "many-body", "green-function"]
+categories = ["science"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"
+
+[lints.clippy]
+all = "warn"

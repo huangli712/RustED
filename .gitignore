@@ -1,2 +1,5 @@
 .codegraph
 .omo
+
+# Rust build artifacts
+/target/
