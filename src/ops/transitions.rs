@@ -14,7 +14,7 @@ use std::mem::size_of;
 use crate::basis::{BlockBasis, Factor, Sector, Space};
 use crate::complex::Complex;
 use crate::error::Error;
-use crate::linalg::Matrix;
+use crate::linalg::{Csr, Matrix};
 use crate::ops::{Elem, Expr};
 
 use crate::ops::apply_term;
@@ -65,6 +65,21 @@ impl TransitionTable {
     /// The table of `entries`, sorted and merged.
     pub(crate) fn from_entries(entries: Vec<Entry>) -> TransitionTable {
         merge(entries)
+    }
+
+    /// The sparse matrix of the table, a block with `rows` rows and
+    /// `cols` columns, built from the entries alone: no dense block is
+    /// formed on the way.
+    ///
+    /// # Errors
+    /// Returns the errors of `Csr::from_entries`.
+    pub fn to_csr(&self, rows: usize, cols: usize) -> Result<Csr, Error> {
+        let entries = self
+            .entries
+            .iter()
+            .map(|entry| (entry.row, entry.col, entry.value))
+            .collect();
+        Csr::from_entries(rows, cols, entries)
     }
 }
 
@@ -305,7 +320,10 @@ mod tests {
     use crate::basis::{Charge, FactorId, Projection, Spin};
     use crate::ops::{Coef, Term};
 
+    use crate::models::hubbard_chain;
     use crate::ops::hermitian_pair;
+
+    use crate::testing::hubbard;
 
     /// Space of `n` spin-up fermions.
     fn fermions(n: usize) -> (Space, Vec<FactorId>) {
@@ -360,6 +378,94 @@ mod tests {
                     b.get(i, j)
                 );
             }
+        }
+    }
+
+    /// The sparse matrix of a transition table is the dense block of
+    /// `assemble` entry by entry, for a Hermitian block and for a block
+    /// between two sectors.
+    #[test]
+    fn csr_is_the_dense_block() {
+        let (space, h) = hubbard(4, 1.0, 4.0, 0.5);
+        let fixed = Sector::new(&space, &[Charge::NUp(2), Charge::NDown(2)]).expect("sector");
+        assert_eq!(fixed.len(), 36);
+        let dense = h.assemble(&space, &fixed, &fixed, 0.0).expect("assemble");
+        let csr = h
+            .transitions(&space, &fixed, &fixed, 0.0)
+            .expect("table")
+            .to_csr(fixed.len(), fixed.len())
+            .expect("csr");
+        assert_close(&csr.to_dense().expect("dense"), &dense, 1e-15);
+        csr.check_hermitian().expect("hermitian");
+
+        let (space, ids) = fermions(6);
+        let annihilation = one(Elem::Annihilate(ids[2]));
+        let (from, to) = (sector(&space, 4), sector(&space, 3));
+        let dense = annihilation
+            .assemble(&space, &from, &to, 0.0)
+            .expect("assemble");
+        let csr = annihilation
+            .transitions(&space, &from, &to, 0.0)
+            .expect("table")
+            .to_csr(to.len(), from.len())
+            .expect("csr");
+        assert_close(&csr.to_dense().expect("dense"), &dense, 1e-15);
+    }
+
+    /// The half-filled spin-zero sector of the 10-site Hubbard chain
+    /// has 63,504 states, too many for a dense block: the sparse matrix
+    /// of the Hamiltonian comes from the transition table alone, is
+    /// Hermitian, holds the non-zeros counted by hand, and its memory
+    /// is the entries plus the row pointers.
+    #[test]
+    fn csr_of_a_large_sector() {
+        let model = hubbard_chain(10, 1.0, 4.0, 0.0).expect("model");
+        let sector =
+            Sector::new(&model.space, &[Charge::NUp(5), Charge::NDown(5)]).expect("sector");
+        let dim = sector.len();
+        assert_eq!(dim, 63_504);
+        let csr = model
+            .hamiltonian
+            .transitions(&model.space, &sector, &sector, 0.0)
+            .expect("table")
+            .to_csr(dim, dim)
+            .expect("csr");
+        csr.check_hermitian().expect("hermitian");
+
+        // by hand: a state with a doubly occupied site has a diagonal
+        // element, and a hop of an electron to an empty neighbour an
+        // off-diagonal one
+        let offset = |site: usize, spin: Spin| model.space.bit_offset(model.mode(site, spin));
+        let mut expected = 0usize;
+        for &state in sector.states() {
+            let occupied = |site: usize, spin: Spin| ((state >> offset(site, spin)) & 1) == 1;
+            if (0..10).any(|site| occupied(site, Spin::Up) && occupied(site, Spin::Down)) {
+                expected += 1;
+            }
+            for site in 0..9 {
+                for spin in [Spin::Up, Spin::Down] {
+                    for (i, j) in [(site, site + 1), (site + 1, site)] {
+                        if occupied(i, spin) && !occupied(j, spin) {
+                            expected += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(csr.nnz(), expected);
+        assert!(csr.nnz() > dim);
+        assert_eq!(
+            csr.bytes(),
+            expected * (size_of::<usize>() + size_of::<Complex>()) + (dim + 1) * size_of::<usize>()
+        );
+        assert!(dim * dim * size_of::<Complex>() > BLOCK_BUDGET);
+
+        // one product: the image of a basis vector is its column
+        let mut e = vec![Complex::ZERO; dim];
+        e[123] = Complex::ONE;
+        let column = csr.matvec(&e).expect("matvec");
+        for (row, &value) in column.iter().enumerate() {
+            assert_eq!(value, csr.get(row, 123));
         }
     }
 
