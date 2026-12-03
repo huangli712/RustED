@@ -12,6 +12,7 @@ categories = ["science"]
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
+krylov = "0.4.0"
 serde_json = "1"
 
 [lints.clippy]
