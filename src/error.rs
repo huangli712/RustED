@@ -31,6 +31,24 @@ pub enum Error {
         /// Number of bytes the budget allows.
         limit: usize,
     },
+
+    /// The Hermiticity violation of a matrix exceeds the tolerance.
+    HermiticityViolation {
+        /// Largest `|a_ij - a_ji^*|`.
+        violation: f64,
+
+        /// Allowed violation.
+        tolerance: f64,
+    },
+
+    /// An iterative solver did not converge.
+    NotConverged {
+        /// Number of iterations performed.
+        iterations: usize,
+
+        /// Remaining residual.
+        residual: f64,
+    },
 }
 
 impl Display for Error {
@@ -47,6 +65,20 @@ impl Display for Error {
                     "capacity exceeded: {requested} bytes requested, {limit} allowed"
                 )
             }
+            Error::HermiticityViolation {
+                violation,
+                tolerance,
+            } => write!(
+                f,
+                "hermiticity violation: {violation} exceeds the tolerance {tolerance}"
+            ),
+            Error::NotConverged {
+                iterations,
+                residual,
+            } => write!(
+                f,
+                "not converged after {iterations} iterations, residual {residual}"
+            ),
         }
     }
 }
