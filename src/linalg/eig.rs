@@ -1,0 +1,286 @@
+//
+// Project : RustED (风荷)
+// File    : src/linalg/eig.rs
+// Author  : Li Huang (email: huangli at caep.cn)
+// Purpose : the Hermitian eigendecomposition entry points
+//
+
+use std::mem::size_of;
+
+use crate::complex::Complex;
+use crate::error::Error;
+use crate::linalg::Matrix;
+
+use crate::linalg::householder::eigh_complex as householder_complex;
+use crate::linalg::householder::eigh_real as householder_real;
+use crate::linalg::jacobi::{eigh_complex, eigh_real, hermiticity_violation};
+
+/// Default budget of the dense matrices of one eigendecomposition, in
+/// bytes.
+const DENSE_BUDGET: usize = 2 << 30;
+
+/// The number of dense matrices an eigendecomposition is billed for:
+/// the complex Householder path holds the matrix itself, its reduced
+/// copy, the transformation, the product with the eigenvectors of the
+/// tridiagonal matrix and the sorted result.
+const DENSE_COPIES: usize = 5;
+
+/// The largest matrix order that takes the Jacobi path in `eigh`; a
+/// larger one takes the Householder path. A routing threshold measured
+/// by `benches/eigh_threshold.rs` and recorded in `benches/log.md`, not
+/// a limit: the byte budget alone decides what `eigh` admits.
+const JACOBI_THRESHOLD: usize = 3;
+
+/// The path of an eigendecomposition.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Path {
+    Jacobi,
+    Householder,
+}
+
+/// Eigen-decomposition `A = V diag(w) V^dag` of the Hermitian matrix
+/// `a`: the eigenvalues `w` in ascending order and the unitary matrix
+/// `V` of eigenvectors (columns). The path follows the matrix order:
+/// cyclic Jacobi sweeps up to the routing threshold, Householder
+/// reduction and implicit QL above.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` when `a` is not square, holds a
+/// non-finite element or is not Hermitian within `1e-12`,
+/// `Error::CapacityExceeded` when the dense matrices of the
+/// decomposition exceed the default budget of 2 GiB, and
+/// `Error::NotConverged` when the iterations do not converge.
+pub fn eigh(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
+    solve("eigh", a, DENSE_BUDGET, route)
+}
+
+/// `eigh` with the budget of `budget` bytes for the dense matrices of
+/// the decomposition in place of the default 2 GiB.
+///
+/// # Errors
+/// Returns the errors of `eigh`.
+pub fn eigh_with_budget(a: &Matrix, budget: usize) -> Result<(Vec<f64>, Matrix), Error> {
+    solve("eigh", a, budget, route)
+}
+
+/// Eigen-decomposition of the Hermitian matrix `a` by cyclic Jacobi
+/// sweeps whatever its order; the results as those of `eigh`.
+///
+/// # Errors
+/// Returns the errors of `eigh`.
+pub fn eigh_jacobi(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
+    solve("eigh_jacobi", a, DENSE_BUDGET, |_| Path::Jacobi)
+}
+
+/// Eigen-decomposition of the Hermitian matrix `a` by Householder
+/// reduction to a tridiagonal matrix and implicit QL iterations with
+/// shifts whatever its order; the results as those of `eigh`.
+///
+/// # Errors
+/// Returns the errors of `eigh`.
+pub fn eigh_householder(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
+    solve("eigh_householder", a, DENSE_BUDGET, |_| Path::Householder)
+}
+
+/// The path `eigh` takes for a matrix of order `n`.
+fn route(n: usize) -> Path {
+    if n <= JACOBI_THRESHOLD {
+        Path::Jacobi
+    } else {
+        Path::Householder
+    }
+}
+
+/// The eigendecomposition of the Hermitian matrix `a` on the path
+/// `route(n)` selects for its order `n`, admitted when its dense
+/// matrices fit in `budget` bytes.
+fn solve(
+    name: &str,
+    a: &Matrix,
+    budget: usize,
+    route: impl Fn(usize) -> Path,
+) -> Result<(Vec<f64>, Matrix), Error> {
+    validate(name, a)?;
+    let complex = a.raw().iter().any(|z| z.im != 0.0);
+    let width = if complex {
+        size_of::<Complex>()
+    } else {
+        size_of::<f64>()
+    };
+    let requested = DENSE_COPIES * a.raw().len() * width;
+    if requested > budget {
+        return Err(Error::CapacityExceeded {
+            requested,
+            limit: budget,
+        });
+    }
+    match (route(a.nrows()), complex) {
+        (Path::Jacobi, false) => eigh_real(a),
+        (Path::Jacobi, true) => eigh_complex(a),
+        (Path::Householder, false) => householder_real(a),
+        (Path::Householder, true) => householder_complex(a),
+    }
+}
+
+/// The input checks shared by the eigensolvers: `a` is square, holds
+/// only finite elements and is Hermitian within `1e-12`.
+fn validate(name: &str, a: &Matrix) -> Result<(), Error> {
+    if a.nrows() != a.ncols() {
+        return Err(Error::InvalidInput(format!(
+            "{name}: the matrix is {}x{}",
+            a.nrows(),
+            a.ncols()
+        )));
+    }
+    if a.raw().iter().any(|z| !z.is_finite()) {
+        return Err(Error::InvalidInput(format!(
+            "{name}: the matrix holds a non-finite element"
+        )));
+    }
+    if hermiticity_violation(a) > 1e-12 {
+        return Err(Error::InvalidInput(format!(
+            "{name}: the matrix is not Hermitian within 1e-12"
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::complex::Complex;
+
+    use crate::testing::Rng;
+
+    use crate::testing::hermitian;
+
+    /// An eigensolver of this module.
+    type Solver = fn(&Matrix) -> Result<(Vec<f64>, Matrix), Error>;
+
+    /// The traces of the first three powers equal the power sums of the
+    /// eigenvalues, for real and complex matrices.
+    #[test]
+    fn spectral_moments() {
+        let mut rng = Rng(77);
+        for real in [true, false] {
+            let a = hermitian(9, real, &mut rng);
+            let (w, _) = eigh(&a).expect("eigh");
+            let mut power = a.clone();
+            for k in 1..=3i32 {
+                let trace = power.trace().re;
+                let sum: f64 = w.iter().map(|e| e.powi(k)).sum();
+                assert!((trace - sum).abs() < 1e-12, "moment {k}: {trace} vs {sum}");
+                power = power.matmul(&a);
+            }
+        }
+    }
+
+    /// A real matrix takes the real path and a complex one the complex
+    /// path; both reproduce the matrix.
+    #[test]
+    fn dispatch_reproduces_the_matrix() {
+        let mut rng = Rng(3);
+        for real in [true, false] {
+            let a = hermitian(7, real, &mut rng);
+            let (w, v) = eigh(&a).expect("eigh");
+            let mut d = Matrix::zeros(7);
+            for (i, value) in w.iter().enumerate() {
+                d.set(i, i, Complex::from(*value));
+            }
+            let back = v.matmul(&d).matmul(&v.adjoint());
+            for i in 0..7 {
+                for j in 0..7 {
+                    assert!((back.get(i, j) - a.get(i, j)).abs() < 1e-13);
+                }
+            }
+        }
+    }
+
+    /// Non-square, non-finite and non-Hermitian matrices are rejected,
+    /// by both eigensolvers.
+    #[test]
+    fn rejects_bad_matrices() {
+        let mut a = Matrix::zeros(2);
+        a.set(0, 0, Complex::new(f64::NAN, 0.0));
+        let mut b = Matrix::zeros(2);
+        b.set(0, 1, Complex::ONE);
+        let mut c = Matrix::zeros(2);
+        c.set(0, 1, Complex::new(0.0, 0.5));
+        c.set(1, 0, Complex::new(0.0, 0.5));
+        for solve in [
+            eigh as Solver,
+            eigh_jacobi as Solver,
+            eigh_householder as Solver,
+        ] {
+            let err = solve(&Matrix::zeros_shape(2, 3)).expect_err("shape");
+            assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+            let err = solve(&a).expect_err("nan");
+            assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+            let err = solve(&b).expect_err("not hermitian");
+            assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+            let err = solve(&c).expect_err("not hermitian, complex");
+            assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+        }
+    }
+
+    /// `eigh_householder` agrees with `eigh_jacobi` on real and complex
+    /// matrices within `1e-13` and reproduces the matrix.
+    #[test]
+    fn householder_agrees_with_jacobi() {
+        let mut rng = Rng(11);
+        for real in [true, false] {
+            let a = hermitian(13, real, &mut rng);
+            let (w, v) = eigh_householder(&a).expect("eigh_householder");
+            let (reference, _) = eigh_jacobi(&a).expect("eigh_jacobi");
+            for (mine, theirs) in w.iter().zip(&reference) {
+                assert!((mine - theirs).abs() < 1e-13, "{mine} vs {theirs}");
+            }
+            let mut d = Matrix::zeros(13);
+            for (i, value) in w.iter().enumerate() {
+                d.set(i, i, Complex::from(*value));
+            }
+            let back = v.matmul(&d).matmul(&v.adjoint());
+            for i in 0..13 {
+                for j in 0..13 {
+                    assert!((back.get(i, j) - a.get(i, j)).abs() < 1e-13);
+                }
+            }
+        }
+    }
+
+    /// The route of `eigh` follows the matrix order: Jacobi up to the
+    /// routing threshold, Householder above.
+    #[test]
+    fn routes_by_order() {
+        assert_eq!(route(1), Path::Jacobi);
+        assert_eq!(route(JACOBI_THRESHOLD), Path::Jacobi);
+        assert_eq!(route(JACOBI_THRESHOLD + 1), Path::Householder);
+        assert_eq!(route(usize::MAX), Path::Householder);
+    }
+
+    /// The dense matrices are billed before the decomposition runs: a
+    /// budget below their size rejects the matrix, and the default
+    /// budget admits the complex matrices of the orders 4900 and 5000.
+    #[test]
+    fn budget_gate() {
+        let mut rng = Rng(5);
+        let a = hermitian(8, false, &mut rng);
+        let requested = DENSE_COPIES * 64 * size_of::<Complex>();
+        let err = eigh_with_budget(&a, requested - 1).expect_err("over the budget");
+        assert!(
+            matches!(
+                err,
+                Error::CapacityExceeded { requested: r, limit }
+                    if r == requested && limit == requested - 1
+            ),
+            "{err:?}"
+        );
+        let (w, _) = eigh_with_budget(&a, requested).expect("within the budget");
+        assert_eq!(w.len(), 8);
+        let admitted = |n: usize| DENSE_COPIES * n * n * size_of::<Complex>() <= DENSE_BUDGET;
+        assert!(admitted(4900));
+        assert!(admitted(5000));
+        assert!(!admitted(6000));
+    }
+}
