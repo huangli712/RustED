@@ -6,8 +6,12 @@
 //           occupation-number sectors
 //
 
+mod block;
 mod factor;
+mod sector;
 mod space;
 
+pub use block::{BlockBasis, Projection};
 pub use factor::{Factor, FactorId, Spin};
+pub use sector::{Charge, Sector};
 pub use space::{Space, State};

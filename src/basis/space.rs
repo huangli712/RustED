@@ -18,7 +18,7 @@ pub type State = u128;
 const STATE_BITS: u32 = u128::BITS;
 
 /// The composite Hilbert space of a list of elementary factors.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Space {
     /// The factors in storage order.
     factors: Vec<Factor>,
@@ -35,6 +35,9 @@ pub struct Space {
 
     /// Bit width of the occupation field of each storage slot.
     widths: Vec<u32>,
+
+    /// Number of local levels of each storage slot.
+    levels: Vec<usize>,
 
     /// Number of bits a state uses.
     bits: u32,
@@ -82,17 +85,24 @@ impl Space {
         let mut slot_of = vec![0; n];
         let mut offsets = Vec::with_capacity(n);
         let mut widths = Vec::with_capacity(n);
+        let mut levels = Vec::with_capacity(n);
         let mut bits = 0u32;
         let mut dim = 1usize;
         for (slot, (id, factor)) in ordered.into_iter().enumerate() {
             let width = factor_bits(&factor);
+            let count = factor_dim(&factor);
             if bits + width > STATE_BITS {
                 return Err(Error::DimensionOverflow(format!(
                     "Space::new: a state needs {} bits, at most {STATE_BITS} fit",
                     bits + width
                 )));
             }
-            dim = match factor_dim(&factor).and_then(|levels| dim.checked_mul(levels)) {
+            let Some(size) = count else {
+                return Err(Error::DimensionOverflow(
+                    "Space::new: the dimension overflows usize".to_owned(),
+                ));
+            };
+            dim = match dim.checked_mul(size) {
                 Some(product) => product,
                 None => {
                     return Err(Error::DimensionOverflow(
@@ -105,6 +115,7 @@ impl Space {
             stored.push(factor);
             offsets.push(bits);
             widths.push(width);
+            levels.push(size);
             bits += width;
         }
 
@@ -114,6 +125,7 @@ impl Space {
             slot_of,
             offsets,
             widths,
+            levels,
             bits,
             dim,
         })
@@ -169,7 +181,7 @@ impl Space {
     }
 
     /// The storage slot of the factor `id`; panics on an unknown `id`.
-    fn slot(&self, id: FactorId) -> usize {
+    pub(crate) fn slot(&self, id: FactorId) -> usize {
         assert!(
             id.index() < self.slot_of.len(),
             "Space: id {} is out of range, the space has {} factors",
@@ -177,6 +189,26 @@ impl Space {
             self.slot_of.len()
         );
         self.slot_of[id.index()]
+    }
+
+    /// The factor stored at `slot`.
+    pub(crate) fn stored(&self, slot: usize) -> &Factor {
+        &self.factors[slot]
+    }
+
+    /// Bit offset of the occupation field of `slot`.
+    pub(crate) fn offset(&self, slot: usize) -> u32 {
+        self.offsets[slot]
+    }
+
+    /// Number of local levels of `slot`.
+    pub(crate) fn levels(&self, slot: usize) -> usize {
+        self.levels[slot]
+    }
+
+    /// Bit width of the occupation field of `slot`.
+    pub(crate) fn width(&self, slot: usize) -> u32 {
+        self.widths[slot]
     }
 }
 
