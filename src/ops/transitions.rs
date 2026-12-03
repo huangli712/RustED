@@ -1,0 +1,609 @@
+//
+// Project : RustED (风荷)
+// File    : src/ops/transitions.rs
+// Author  : Li Huang (email: huangli at caep.cn)
+// Purpose : transition tables between Fock sectors and the dense
+//           blocks assembled from them
+//
+
+#[cfg(test)]
+use std::cell::Cell;
+
+use std::mem::size_of;
+
+use crate::basis::{BlockBasis, Factor, Sector, Space};
+use crate::complex::Complex;
+use crate::error::Error;
+use crate::linalg::Matrix;
+use crate::ops::{Elem, Expr};
+
+use crate::ops::apply_term;
+
+/// Default budget of a dense block, in bytes.
+const BLOCK_BUDGET: usize = 2 << 30;
+
+/// Hermiticity tolerance relative to the Frobenius norm.
+pub(crate) const HERMITICITY_TOLERANCE: f64 = 1e-12;
+
+/// One non-zero entry `value` of an operator block at `(row, col)`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Entry {
+    /// Row: the position in the target sector.
+    pub row: usize,
+
+    /// Column: the position in the source sector.
+    pub col: usize,
+
+    /// Matrix element.
+    pub value: Complex,
+}
+
+/// The non-zero entries of an operator block between two sectors,
+/// sorted by `(col, row)` with equal positions merged.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TransitionTable {
+    /// The merged entries.
+    entries: Vec<Entry>,
+}
+
+impl TransitionTable {
+    /// The merged entries, sorted by `(col, row)`.
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    /// Number of entries.
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Whether the table has no entry.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// The table of `entries`, sorted and merged.
+    pub(crate) fn from_entries(entries: Vec<Entry>) -> TransitionTable {
+        merge(entries)
+    }
+}
+
+impl Expr {
+    /// The transition table of the expression between the sectors `from`
+    /// (columns) and `to` (rows) at time `t`.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` when an operator does not act on
+    /// the factor it names, a coefficient is not finite, or a term maps
+    /// a state of `from` outside `to` (the charges of the sectors do
+    /// not match the operator).
+    pub fn transitions(
+        &self,
+        space: &Space,
+        from: &Sector,
+        to: &Sector,
+        t: f64,
+    ) -> Result<TransitionTable, Error> {
+        if let Some(cached) = self
+            .cache
+            .as_ref()
+            .filter(|cached| cached.matches(space, from, to, t))
+        {
+            return Ok(cached.table().clone());
+        }
+        check_expr(space, self)?;
+        count_scan();
+        let mut entries = Vec::new();
+        for (col, &state) in from.states().iter().enumerate() {
+            for term in &self.terms {
+                let coef = term.coef.at(t);
+                if !coef.is_finite() {
+                    return Err(Error::InvalidInput(
+                        "Expr::transitions: non-finite coefficient".to_owned(),
+                    ));
+                }
+                if let Some((target, amplitude)) = apply_term(space, state, &term.ops) {
+                    match to.position(target) {
+                        Some(row) => entries.push(Entry {
+                            row,
+                            col,
+                            value: coef * amplitude,
+                        }),
+                        None => {
+                            return Err(Error::InvalidInput(format!(
+                                "Expr::transitions: a term maps column {col} outside the target sector"
+                            )));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(merge(entries))
+    }
+
+    /// Check that the block of the expression on `sector` is Hermitian
+    /// at time `t`, comparing the entries of its transition table with
+    /// their conjugate transposes.
+    ///
+    /// # Errors
+    /// Returns the errors of `Expr::transitions` (among others for a
+    /// non-finite coefficient) and `Error::HermiticityViolation` when
+    /// `max |H_ij - H_ji^*|` exceeds `1e-12` times the Frobenius norm.
+    pub fn check_hermitian(&self, space: &Space, sector: &Sector, t: f64) -> Result<(), Error> {
+        let table = self.transitions(space, sector, sector, t)?;
+        let entries = table.entries();
+        let norm: f64 = entries.iter().map(|entry| entry.value.abs_sqr()).sum();
+        let tolerance = HERMITICITY_TOLERANCE * norm.sqrt();
+        let mut worst = 0.0f64;
+        for entry in entries {
+            let mirror = entries
+                .binary_search_by_key(&(entry.row, entry.col), |e| (e.col, e.row))
+                .map(|k| entries[k].value)
+                .unwrap_or(Complex::ZERO);
+            worst = worst.max((entry.value - mirror.conj()).abs());
+        }
+        if worst > tolerance {
+            return Err(Error::HermiticityViolation {
+                violation: worst,
+                tolerance,
+            });
+        }
+        Ok(())
+    }
+
+    /// The dense block of the expression between the sectors `from`
+    /// (columns) and `to` (rows) at time `t`.
+    ///
+    /// # Errors
+    /// Returns the errors of `Expr::transitions`, and
+    /// `Error::CapacityExceeded` when the block exceeds the budget of
+    /// 2 GiB.
+    pub fn assemble(
+        &self,
+        space: &Space,
+        from: &Sector,
+        to: &Sector,
+        t: f64,
+    ) -> Result<Matrix, Error> {
+        let table = self.transitions(space, from, to, t)?;
+        let requested = to
+            .len()
+            .checked_mul(from.len())
+            .and_then(|n| n.checked_mul(size_of::<Complex>()))
+            .unwrap_or(usize::MAX);
+        if requested > BLOCK_BUDGET {
+            return Err(Error::CapacityExceeded {
+                requested,
+                limit: BLOCK_BUDGET,
+            });
+        }
+        Ok(to_dense(&table, to.len(), from.len()))
+    }
+}
+
+impl Expr {
+    /// The dense block of the expression between the block bases `from`
+    /// (columns) and `to` (rows) at time `t`: `T_to^dag O T_from` for
+    /// projected blocks, the Fock block otherwise.
+    ///
+    /// # Errors
+    /// Returns the errors of `Expr::assemble`.
+    pub fn assemble_projected(
+        &self,
+        space: &Space,
+        from: &BlockBasis,
+        to: &BlockBasis,
+        t: f64,
+    ) -> Result<Matrix, Error> {
+        let block = self.assemble(space, basis_sector(from), basis_sector(to), t)?;
+        let left = match to {
+            BlockBasis::Fock(_) => block,
+            BlockBasis::Projected(projection) => projection.transform().adjoint().matmul(&block),
+        };
+        let product = match from {
+            BlockBasis::Fock(_) => left,
+            BlockBasis::Projected(projection) => left.matmul(projection.transform()),
+        };
+        Ok(product)
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Number of transition-table scans on this thread.
+    static SCANS: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Count a scan of the terms over the states of a sector.
+#[cfg(test)]
+fn count_scan() {
+    SCANS.with(|scans| scans.set(scans.get() + 1));
+}
+
+/// Count a scan of the terms over the states of a sector.
+#[cfg(not(test))]
+fn count_scan() {}
+
+/// Number of transition-table scans on this thread.
+#[cfg(test)]
+pub(crate) fn scans() -> usize {
+    SCANS.with(|scans| scans.get())
+}
+
+/// Reject operators that do not act on the kind of factor they name.
+fn check_expr(space: &Space, expr: &Expr) -> Result<(), Error> {
+    for term in &expr.terms {
+        for elem in &term.ops {
+            let id = elem.factor();
+            if id.index() >= space.n_factors() {
+                return Err(Error::InvalidInput(format!(
+                    "operator {elem:?} names factor {}, the space has {}",
+                    id.index(),
+                    space.n_factors()
+                )));
+            }
+            let acts = matches!(
+                (elem, space.stored(space.slot(id))),
+                (
+                    Elem::Annihilate(_) | Elem::Create(_) | Elem::Number(_),
+                    Factor::Fermion { .. } | Factor::Boson { .. }
+                ) | (
+                    Elem::Splus(_) | Elem::Sminus(_) | Elem::Sz(_),
+                    Factor::Spin { .. }
+                ) | (Elem::Project(..), _)
+            );
+            if !acts {
+                return Err(Error::InvalidInput(format!(
+                    "operator {elem:?} does not act on a {:?} factor",
+                    space.factor(id)
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Sort the entries by `(col, row)` and merge equal positions.
+fn merge(mut entries: Vec<Entry>) -> TransitionTable {
+    entries.sort_by_key(|entry| (entry.col, entry.row));
+    let mut merged: Vec<Entry> = Vec::with_capacity(entries.len());
+    for entry in entries {
+        match merged.last_mut() {
+            Some(last) if last.col == entry.col && last.row == entry.row => {
+                last.value += entry.value;
+            }
+            _ => merged.push(entry),
+        }
+    }
+    merged.retain(|entry| entry.value != Complex::ZERO);
+    TransitionTable { entries: merged }
+}
+
+/// The Fock sector a block basis is built from.
+fn basis_sector(basis: &BlockBasis) -> &Sector {
+    match basis {
+        BlockBasis::Fock(sector) => sector,
+        BlockBasis::Projected(projection) => projection.from(),
+    }
+}
+
+/// The dense `rows * cols` matrix of a transition table.
+pub fn to_dense(table: &TransitionTable, rows: usize, cols: usize) -> Matrix {
+    let mut out = Matrix::zeros_shape(rows, cols);
+    for entry in table.entries() {
+        out.set(entry.row, entry.col, entry.value);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use std::sync::Arc;
+
+    use crate::basis::{Charge, FactorId, Projection, Spin};
+    use crate::ops::{Coef, Term};
+
+    use crate::ops::hermitian_pair;
+
+    /// Space of `n` spin-up fermions.
+    fn fermions(n: usize) -> (Space, Vec<FactorId>) {
+        let ids: Vec<FactorId> = (0..n).map(FactorId::new).collect();
+        let space = Space::new(
+            ids.iter()
+                .map(|id| Factor::Fermion {
+                    site: id.index(),
+                    orbital: 0,
+                    spin: Spin::Up,
+                })
+                .collect(),
+        )
+        .expect("Space::new");
+        (space, ids)
+    }
+
+    /// The sector of `k` fermions.
+    fn sector(space: &Space, k: usize) -> Sector {
+        Sector::new(space, &[Charge::NFermion(k)]).expect("sector")
+    }
+
+    /// The expression of a single operator.
+    fn one(elem: Elem) -> Expr {
+        Expr::new(Complex::ONE, vec![elem])
+    }
+
+    /// Assemble `expr` from sector `k` to sector `l` at time 0.
+    fn block(space: &Space, expr: &Expr, k: usize, l: usize) -> Matrix {
+        expr.assemble(space, &sector(space, k), &sector(space, l), 0.0)
+            .expect("assemble")
+    }
+
+    /// Add `src` into `dst` entry by entry.
+    fn add_into(dst: &mut Matrix, src: &Matrix) {
+        for i in 0..dst.nrows() {
+            for j in 0..dst.ncols() {
+                dst.add_to(i, j, src.get(i, j));
+            }
+        }
+    }
+
+    /// Assert two matrices agree entry by entry.
+    fn assert_close(a: &Matrix, b: &Matrix, tol: f64) {
+        assert_eq!((a.nrows(), a.ncols()), (b.nrows(), b.ncols()));
+        for i in 0..a.nrows() {
+            for j in 0..a.ncols() {
+                assert!(
+                    (a.get(i, j) - b.get(i, j)).abs() <= tol,
+                    "({i}, {j}): {} vs {}",
+                    a.get(i, j),
+                    b.get(i, j)
+                );
+            }
+        }
+    }
+
+    /// `{c_a, c^dag_b} = delta_ab` on every state of every sector.
+    #[test]
+    fn canonical_anticommutation_relations() {
+        let (space, ids) = fermions(4);
+        let n = ids.len();
+        for k in 0..=n {
+            for (a, id_a) in ids.iter().enumerate() {
+                for (b, id_b) in ids.iter().enumerate() {
+                    let size = sector(&space, k).len();
+                    let mut anti = Matrix::zeros(size);
+                    if k < n {
+                        let up = block(&space, &one(Elem::Create(*id_b)), k, k + 1);
+                        let back = block(&space, &one(Elem::Annihilate(*id_a)), k + 1, k);
+                        add_into(&mut anti, &back.matmul(&up));
+                    }
+                    if k > 0 {
+                        let down = block(&space, &one(Elem::Annihilate(*id_a)), k, k - 1);
+                        let up = block(&space, &one(Elem::Create(*id_b)), k - 1, k);
+                        add_into(&mut anti, &up.matmul(&down));
+                    }
+                    for i in 0..size {
+                        for j in 0..size {
+                            let expected = if a == b && i == j { 1.0 } else { 0.0 };
+                            assert!((anti.get(i, j).re - expected).abs() < 1e-15, "{k} {a} {b}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A truncated boson keeps `[b, b^dag] = 1 - (n_max + 1) P_{n_max}`
+    /// and `b^dag b = n`.
+    #[test]
+    fn boson_boundary() {
+        let space = Space::new(vec![Factor::Boson {
+            site: 0,
+            orbital: 0,
+            n_max: 3,
+        }])
+        .expect("Space::new");
+        let all = Sector::new(&space, &[]).expect("sector");
+        let b = space.original_order()[0];
+        let annih = one(Elem::Annihilate(b))
+            .assemble(&space, &all, &all, 0.0)
+            .expect("assemble");
+        let create = one(Elem::Create(b))
+            .assemble(&space, &all, &all, 0.0)
+            .expect("assemble");
+        let mut comm = annih.matmul(&create);
+        add_into(&mut comm, &create.matmul(&annih).scale(Complex::from(-1.0)));
+        for i in 0..4 {
+            for j in 0..4 {
+                let expected = match (i == j, i) {
+                    (false, _) => 0.0,
+                    (true, 3) => -3.0,
+                    (true, _) => 1.0,
+                };
+                assert!((comm.get(i, j).re - expected).abs() < 1e-15);
+            }
+        }
+        let number = create.matmul(&annih);
+        for i in 0..4 {
+            assert!((number.get(i, i).re - i as f64).abs() < 1e-15);
+        }
+    }
+
+    /// Spin operators satisfy `[S^+, S^-] = 2 S^z` and
+    /// `S^+ S^- + S^z (S^z - 1) = S(S + 1)` for every spin up to 3.
+    #[test]
+    fn spin_algebra() {
+        for s2 in 1..=6 {
+            let space = Space::new(vec![Factor::Spin { site: 0, s2 }]).expect("Space::new");
+            let all = Sector::new(&space, &[]).expect("sector");
+            let s = space.original_order()[0];
+            let block = |elem| {
+                one(elem)
+                    .assemble(&space, &all, &all, 0.0)
+                    .expect("assemble")
+            };
+            let (sp, sm, sz) = (
+                block(Elem::Splus(s)),
+                block(Elem::Sminus(s)),
+                block(Elem::Sz(s)),
+            );
+            let plus = sp.matmul(&sm);
+            let minus = sm.matmul(&sp);
+            let big = (s2 as f64 / 2.0) * (s2 as f64 / 2.0 + 1.0);
+            for i in 0..=s2 {
+                for j in 0..=s2 {
+                    let comm = plus.get(i, j) - minus.get(i, j) - sz.get(i, j).scale(2.0);
+                    assert!(comm.abs() < 1e-14, "[S+, S-] for s2 = {s2}");
+                }
+                let s_sq = plus.get(i, i) + sz.get(i, i) * (sz.get(i, i) - Complex::ONE);
+                assert!((s_sq.re - big).abs() < 1e-14, "S^2 for s2 = {s2}");
+            }
+        }
+    }
+
+    /// The dense block of a table equals the assembled block, and a
+    /// Hermitian pair with time-dependent coefficients assembles to a
+    /// Hermitian block.
+    #[test]
+    fn dense_blocks_and_hermitian_pairs() {
+        let (space, ids) = fermions(4);
+        let sector = sector(&space, 2);
+        let term = Term {
+            coef: Coef::Time(Arc::new(|t| Complex::from_polar(t, t))),
+            ops: vec![Elem::Create(ids[0]), Elem::Annihilate(ids[2])],
+        };
+        let hop = Expr::from_terms(vec![term.clone(), term.dagger()]);
+        let table = hop
+            .transitions(&space, &sector, &sector, 0.7)
+            .expect("transitions");
+        assert_eq!(
+            to_dense(&table, sector.len(), sector.len()),
+            hop.assemble(&space, &sector, &sector, 0.7)
+                .expect("assemble")
+        );
+        for t in [0.0, 0.3, 0.7, 1.1, 2.0] {
+            let m = hop.assemble(&space, &sector, &sector, t).expect("assemble");
+            assert_close(&m.adjoint(), &m, 1e-14);
+        }
+        let real_pair = hermitian_pair(&[Elem::Number(ids[1])], Complex::from(0.5));
+        let m = real_pair
+            .assemble(&space, &sector, &sector, 0.0)
+            .expect("assemble");
+        assert_close(&m.adjoint(), &m, 1e-14);
+    }
+
+    /// Projected blocks are `T_to^dag O T_from`; the identity transform
+    /// reproduces the Fock block.
+    #[test]
+    fn projected_blocks() {
+        let space = Space::new(vec![
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Up,
+            },
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Down,
+            },
+        ])
+        .expect("Space::new");
+        let (up, down) = (FactorId::new(0), FactorId::new(1));
+        let n1 = Sector::new(&space, &[Charge::NFermion(1)]).expect("sector");
+        let hop = hermitian_pair(&[Elem::Create(up), Elem::Annihilate(down)], Complex::ONE);
+        let direct = hop.assemble(&space, &n1, &n1, 0.0).expect("assemble");
+        let identity = BlockBasis::Projected(Projection::identity(n1.clone()));
+        let via_identity = hop
+            .assemble_projected(&space, &identity, &identity, 0.0)
+            .expect("projected");
+        assert_close(&direct, &via_identity, 1e-15);
+
+        let r = 1.0 / 2f64.sqrt();
+        let rotation = Matrix::from_real(2, 2, &[r, r, r, -r]);
+        let rotated =
+            BlockBasis::Projected(Projection::new(n1.clone(), rotation).expect("projection"));
+        let m = hop
+            .assemble_projected(&space, &rotated, &rotated, 0.0)
+            .expect("projected");
+        assert!((m.get(0, 0).re - 1.0).abs() < 1e-14);
+        assert!(m.get(0, 1).abs() < 1e-14);
+        assert!(m.get(1, 0).abs() < 1e-14);
+        assert!((m.get(1, 1).re + 1.0).abs() < 1e-14);
+    }
+
+    /// The Hermiticity check rejects unpaired operators and unrelated
+    /// time-dependent coefficients, and accepts Hermitian pairs.
+    #[test]
+    fn hermiticity_check() {
+        let (space, ids) = fermions(4);
+        let n2 = sector(&space, 2);
+        let bad = one(Elem::Number(ids[0])) + Expr::new(Complex::I, vec![Elem::Number(ids[1])]);
+        let err = bad
+            .check_hermitian(&space, &n2, 0.0)
+            .expect_err("not hermitian");
+        assert!(matches!(err, Error::HermiticityViolation { .. }), "{err:?}");
+        let pair = hermitian_pair(
+            &[Elem::Create(ids[0]), Elem::Annihilate(ids[2])],
+            Complex::new(0.3, 0.4),
+        );
+        pair.check_hermitian(&space, &n2, 0.0).expect("hermitian");
+
+        let term = Term {
+            coef: Coef::Time(Arc::new(|t| Complex::new(t, -2.0 * t))),
+            ops: vec![Elem::Create(ids[1]), Elem::Annihilate(ids[3])],
+        };
+        let hop = Expr::from_terms(vec![term.clone(), term.dagger()]);
+        for t in [0.0, 0.3, 0.7, 1.1, 2.0] {
+            hop.check_hermitian(&space, &n2, t).expect("hermitian at t");
+        }
+        let wrong = Expr::from_terms(vec![
+            term,
+            Term {
+                coef: Coef::Time(Arc::new(|t| Complex::new(t, t))),
+                ops: vec![Elem::Create(ids[3]), Elem::Annihilate(ids[1])],
+            },
+        ]);
+        assert!(wrong.check_hermitian(&space, &n2, 0.7).is_err());
+        let nan = Expr::new(Complex::new(f64::NAN, 0.0), vec![Elem::Number(ids[0])]);
+        let err = nan.check_hermitian(&space, &n2, 0.0).expect_err("nan");
+        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+    }
+
+    /// Misapplied operators, non-finite coefficients and sectors that
+    /// do not match the operator are rejected.
+    #[test]
+    fn rejects_invalid_inputs() {
+        let space = Space::new(vec![
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Up,
+            },
+            Factor::Spin { site: 1, s2: 1 },
+        ])
+        .expect("Space::new");
+        let all = Sector::new(&space, &[]).expect("sector");
+        let (f, s) = (FactorId::new(0), FactorId::new(1));
+        for bad in [
+            one(Elem::Annihilate(s)),
+            one(Elem::Number(FactorId::new(7))),
+            Expr::new(Complex::new(f64::NAN, 0.0), vec![Elem::Number(f)]),
+        ] {
+            let err = bad
+                .transitions(&space, &all, &all, 0.0)
+                .expect_err("invalid");
+            assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+        }
+        let empty = Sector::new(&space, &[Charge::NFermion(0)]).expect("sector");
+        let one_particle = Sector::new(&space, &[Charge::NFermion(1)]).expect("sector");
+        let up = one(Elem::Create(f));
+        let err = up
+            .transitions(&space, &empty, &empty, 0.0)
+            .expect_err("outside");
+        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+        up.transitions(&space, &empty, &one_particle, 0.0)
+            .expect("consistent sectors");
+    }
+}
