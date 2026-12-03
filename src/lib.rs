@@ -24,7 +24,31 @@
 #![forbid(unsafe_code)]
 
 mod basis;
+mod complex;
 mod error;
+mod greens;
+mod linalg;
+mod models;
+mod ops;
+mod realtime;
+mod spectrum;
 
-pub use basis::{Factor, FactorId, Space, Spin, State};
+#[cfg(test)]
+mod testing;
+
+pub use basis::{BlockBasis, Charge, Factor, FactorId, Projection, Sector, Space, Spin, State};
+pub use complex::Complex;
 pub use error::Error;
+pub use greens::{Lehmann, LehmannOpts};
+pub use linalg::{Matrix, MatrixRef};
+pub use models::{BathCoupling, KanamoriParams, LocalHamiltonian, Model, PhononCoupling, PhononSpec};
+pub use ops::{Coef, Elem, Entry, Expr, Term, TransitionTable};
+pub use realtime::{Evolution, EvolutionOpts, RealTime, Tracked};
+pub use spectrum::{BlockSpectrum, DiagOpts, Diagonalized, ThermalState};
+
+pub use greens::lehmann_single;
+pub use linalg::{eigh, eigh_householder};
+pub use models::{impurity_model, kanamori_offdiag_terms};
+pub use models::{hubbard_atom, hubbard_chain, hubbard_cluster, hubbard_dimer, kanamori_cluster};
+pub use ops::{apply_elem, apply_term, constant, hermitian_pair, to_dense};
+pub use spectrum::diagonalize;

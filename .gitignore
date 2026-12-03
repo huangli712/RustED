@@ -3,3 +3,6 @@
 
 # Rust build artifacts
 /target/
+/tools/edref/target/
+.cortexkit/
+/tools/edref/target-nqist/
