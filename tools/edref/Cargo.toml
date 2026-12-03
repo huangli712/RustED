@@ -1,0 +1,14 @@
+[package]
+name = "edref"
+version = "0.1.0"
+edition = "2024"
+authors = ["Li Huang <huangli@caep.cn>"]
+description = "Reference-data generator for the RustED test fixtures"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+kadanoffbaym = { path = "../../../KadanoffBaym" }
+feynman = { path = "../../../Feynman" }
+nqist = { path = "../../../nQIST" }
+serde_json = "1"
