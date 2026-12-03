@@ -16,3 +16,7 @@ serde_json = "1"
 
 [lints.clippy]
 all = "warn"
+
+[[bench]]
+name = "eigh_threshold"
+harness = false
