@@ -23,3 +23,11 @@
 //!
 
 #![forbid(unsafe_code)]
+
+mod error;
+
+/// Hilbert-space factors, the bit layout of a state and the
+/// occupation-number sectors.
+pub mod basis;
+
+pub use error::Error;
