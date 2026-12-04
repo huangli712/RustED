@@ -370,16 +370,6 @@ pub struct Evolution {
     bytes: usize,
 }
 
-/// The `nsteps` step Hamiltonians of an evolution, produced one at a
-/// time by `step(n)` so that only the distinct ones are kept.
-struct Steps<F> {
-    /// Number of steps.
-    nsteps: usize,
-
-    /// The step Hamiltonian `step(n)`.
-    step: F,
-}
-
 impl Evolution {
     /// The quench from the thermal state of `h0` to the constant `h1`
     /// for `nt` steps: `Evolution::piecewise` with `nt` repetitions of
@@ -722,6 +712,12 @@ impl Evolution {
         &self.modes
     }
 
+    /// Number of the tracked observables, the indices of
+    /// `Evolution::expectation_matrix`.
+    pub fn n_observables(&self) -> usize {
+        self.history.len() - self.modes.len()
+    }
+
     /// Bytes of the stored Heisenberg operators:
     /// `16 * sum over the stored blocks of rows * columns`.
     pub fn history_bytes(&self) -> usize {
@@ -866,6 +862,16 @@ impl Evolution {
         }
         Ok(acc * Complex::from(1.0 / self.z_shift))
     }
+}
+
+/// The `nsteps` step Hamiltonians of an evolution, produced one at a
+/// time by `step(n)` so that only the distinct ones are kept.
+struct Steps<F> {
+    /// Number of steps.
+    nsteps: usize,
+
+    /// The step Hamiltonian `step(n)`.
+    step: F,
 }
 
 /// The propagator of a distinct step Hamiltonian.
