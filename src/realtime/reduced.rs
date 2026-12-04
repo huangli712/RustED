@@ -1,0 +1,676 @@
+//
+// Project : RustED (风荷)
+// File    : src/realtime/reduced.rs
+// Author  : Li Huang (email: huangli at caep.cn)
+// Purpose : partial traces, reduced density matrices and the
+//           entanglement entropy of a set of modes
+//
+
+use crate::basis::{BlockBasis, Factor, FactorId, Space, State};
+use crate::complex::Complex;
+use crate::error::Error;
+use crate::linalg::Matrix;
+use crate::spectrum::ThermalState;
+
+use crate::linalg::eigh;
+
+/// Eigenvalues of a density matrix below this cutoff are taken as
+/// zeros in the entropy.
+const ENTROPY_CUTOFF: f64 = 1e-12;
+
+/// One factor of the space on its way from the states of the whole
+/// space to the system and the environment.
+#[derive(Clone, Copy)]
+struct Piece {
+    /// Offset of the lowest bit of the factor.
+    offset: u32,
+
+    /// Mask of the bits of the factor.
+    mask: u128,
+
+    /// Number of levels of the factor.
+    levels: usize,
+
+    /// Whether the factor is a fermionic mode.
+    fermion: bool,
+
+    /// Whether the factor belongs to the system.
+    system: bool,
+
+    /// For a fermionic mode of the system: the environment modes
+    /// below it.
+    below: u128,
+}
+
+/// The factors of a space split into the system and the environment,
+/// the factors of each side being taken in the order of their bits.
+struct Split {
+    /// The factors in the order of their bits.
+    pieces: Vec<Piece>,
+
+    /// Dimension of the system.
+    system: usize,
+
+    /// Dimension of the environment.
+    environment: usize,
+}
+
+impl Split {
+    /// The split of the `space` by the `system` factors, taken in the
+    /// order of their bits whatever the order of `system`.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` without a factor in the system or
+    /// with a factor outside the space.
+    fn new(space: &Space, system: &[FactorId]) -> Result<Split, Error> {
+        if system.is_empty() {
+            return Err(Error::InvalidInput(
+                "partial trace: at least one factor in the system".to_owned(),
+            ));
+        }
+        if system.iter().any(|id| id.index() >= space.n_factors()) {
+            return Err(Error::InvalidInput(
+                "partial trace: a factor of the system is outside the space".to_owned(),
+            ));
+        }
+        let mut pieces = Vec::with_capacity(space.n_factors());
+        for index in 0..space.n_factors() {
+            let id = FactorId::new(index);
+            let (levels, fermion) = match space.factor(id) {
+                Factor::Fermion { .. } => (2, true),
+                Factor::Boson { n_max, .. } => (n_max + 1, false),
+                Factor::Spin { s2, .. } => (s2 + 1, false),
+            };
+            pieces.push(Piece {
+                offset: space.bit_offset(id),
+                mask: (1u128 << space.bit_width(id)) - 1,
+                levels,
+                fermion,
+                system: system.contains(&id),
+                below: 0,
+            });
+        }
+        pieces.sort_by_key(|piece| piece.offset);
+        // the sign of the fermions: a mode of the system moved to the
+        // low bits crosses the environment modes below it
+        let mut crossed = 0u128;
+        for piece in &mut pieces {
+            if piece.fermion {
+                if piece.system {
+                    piece.below = crossed;
+                } else {
+                    crossed |= 1 << piece.offset;
+                }
+            }
+        }
+        let dimension = |system: bool| {
+            pieces
+                .iter()
+                .filter(|piece| piece.system == system)
+                .map(|piece| piece.levels)
+                .product::<usize>()
+        };
+        let system = dimension(true);
+        let environment = dimension(false);
+        Ok(Split {
+            pieces,
+            system,
+            environment,
+        })
+    }
+
+    /// The index in the system, the index in the environment and the
+    /// sign of the `state` of the whole space: the state of the system
+    /// and the environment modes taken side by side, the system first,
+    /// differs from it by the sign of moving the occupied system modes
+    /// across the environment modes below them.
+    fn split(&self, state: State) -> (usize, usize, f64) {
+        let (mut a, mut b) = (0, 0);
+        let (mut stride_a, mut stride_b) = (1, 1);
+        let mut parity = 0u32;
+        for piece in &self.pieces {
+            let value = ((state >> piece.offset) & piece.mask) as usize;
+            if piece.system {
+                a += value * stride_a;
+                stride_a *= piece.levels;
+                if piece.fermion && value == 1 {
+                    parity ^= (state & piece.below).count_ones();
+                }
+            } else {
+                b += value * stride_b;
+                stride_b *= piece.levels;
+            }
+        }
+        (a, b, if parity == 0 { 1.0 } else { -1.0 })
+    }
+
+    /// The states of the whole space on the grid of the system and the
+    /// environment indices with their signs: `table[a][b]`.
+    fn table(&self, dim: usize) -> Vec<Vec<(usize, f64)>> {
+        let mut table = vec![vec![(0usize, 0.0f64); self.environment]; self.system];
+        for state in 0..dim {
+            let (a, b, sign) = self.split(state as State);
+            table[a][b] = (state, sign);
+        }
+        table
+    }
+}
+
+/// The partial trace of the operator `op` on the whole space over the
+/// modes outside the `system`: the matrix on the Fock space of the
+/// `system` factors, in the order of their bits, `tr_B[op]`. The trace
+/// carries the sign of the fermions: `tr[rho_A O]` returns the
+/// expectation value in the whole space of any operator `O` on the
+/// `system` factors, Jordan-Wigner strings included.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for an operator that does not act on
+/// the whole space and for an empty system or one outside the space.
+pub fn partial_trace(space: &Space, system: &[FactorId], op: &Matrix) -> Result<Matrix, Error> {
+    let dim = space.dim();
+    if op.nrows() != dim || op.ncols() != dim {
+        return Err(Error::InvalidInput(format!(
+            "partial_trace: the operator must act on the {dim} states of the whole space, it is a {} x {} matrix",
+            op.nrows(),
+            op.ncols()
+        )));
+    }
+    let split = Split::new(space, system)?;
+    let table = split.table(dim);
+    let mut out = Matrix::zeros_shape(split.system, split.system);
+    for (row, states) in table.iter().enumerate() {
+        for (column, others) in table.iter().enumerate() {
+            let mut acc = Complex::ZERO;
+            for (&(state, sign), &(other, other_sign)) in states.iter().zip(others) {
+                acc += op.get(state, other).scale(sign * other_sign);
+            }
+            out.set(row, column, acc);
+        }
+    }
+    Ok(out)
+}
+
+/// The amplitude of the column `column` of the state `psi`, given on
+/// the `basis`, on the `state` of the whole space.
+fn amplitude(basis: &BlockBasis, psi: &Matrix, column: usize, state: State) -> Complex {
+    let sector = basis.sector();
+    let Some(row) = sector.position(state) else {
+        return Complex::ZERO;
+    };
+    match basis {
+        BlockBasis::Fock(_) => psi.get(row, column),
+        BlockBasis::Projected(projection) => {
+            let transform = projection.transform();
+            (0..transform.ncols())
+                .map(|k| transform.get(row, k) * psi.get(k, column))
+                .fold(Complex::ZERO, |acc, z| acc + z)
+        }
+    }
+}
+
+/// Add to `out` the reduced density matrix of the pure state, the
+/// column `column` of `psi` on the `basis`, weighted by `weight`.
+fn accumulate(
+    split: &Split,
+    table: &[Vec<(usize, f64)>],
+    out: &mut Matrix,
+    weight: f64,
+    basis: &BlockBasis,
+    psi: &Matrix,
+    column: usize,
+) {
+    // `m[a][b]`: the amplitude on the state of the system index `a` and
+    // of the environment index `b`, signed
+    let mut m = vec![vec![Complex::ZERO; split.environment]; split.system];
+    for (a, row) in m.iter_mut().enumerate() {
+        for (b, slot) in row.iter_mut().enumerate() {
+            let (state, sign) = table[a][b];
+            *slot = amplitude(basis, psi, column, state as State).scale(sign);
+        }
+    }
+    // `rho_A += weight m m^dag`
+    for a in 0..split.system {
+        for c in 0..split.system {
+            let mut acc = Complex::ZERO;
+            for (x, y) in m[a].iter().zip(&m[c]) {
+                acc += *x * y.conj();
+            }
+            out.add_to(a, c, acc.scale(weight));
+        }
+    }
+}
+
+/// The reduced density matrix of the `system` factors in the state
+/// `sum_k weight_k |psi_k><psi_k|`: every column of the `Matrix` of
+/// an entry is a pure state carrying the weight of the entry, its
+/// amplitudes being given on its block.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for an empty system or one outside the
+/// space and for amplitudes without one entry per state of their block.
+pub fn reduced_pure(
+    space: &Space,
+    system: &[FactorId],
+    states: &[(f64, &BlockBasis, &Matrix)],
+) -> Result<Matrix, Error> {
+    let split = Split::new(space, system)?;
+    let table = split.table(space.dim());
+    let mut out = Matrix::zeros_shape(split.system, split.system);
+    for &(weight, basis, psi) in states {
+        if psi.nrows() != basis.len() {
+            return Err(Error::InvalidInput(format!(
+                "reduced_pure: one amplitude per state of the block, {} amplitudes for {} states",
+                psi.nrows(),
+                basis.len()
+            )));
+        }
+        for column in 0..psi.ncols() {
+            accumulate(&split, &table, &mut out, weight, basis, psi, column);
+        }
+    }
+    Ok(out)
+}
+
+/// The reduced density matrix of the `system` factors in the thermal
+/// `state`.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for an empty system or one outside the
+/// space of the state.
+pub fn reduced_thermal(system: &[FactorId], state: &ThermalState) -> Result<Matrix, Error> {
+    let diagonalized = state.diagonalized();
+    let split = Split::new(&diagonalized.space, system)?;
+    let table = split.table(diagonalized.space.dim());
+    let mut out = Matrix::zeros_shape(split.system, split.system);
+    for (index, block) in diagonalized.blocks.iter().enumerate() {
+        for (k, &weight) in state.weights(index).iter().enumerate() {
+            if weight != 0.0 {
+                accumulate(
+                    &split,
+                    &table,
+                    &mut out,
+                    weight,
+                    &block.basis,
+                    &block.evecs,
+                    k,
+                );
+            }
+        }
+    }
+    Ok(out.scale(Complex::from(1.0 / state.shifted_partition_function())))
+}
+
+/// The reduced evolution operator: the partial trace over the modes
+/// outside the `system` of the evolution `operator` on the whole space:
+/// `partial_trace` applied to an evolution operator.
+///
+/// # Errors
+/// Returns the errors of `partial_trace`.
+pub fn reduced_evolution_operator(
+    space: &Space,
+    system: &[FactorId],
+    operator: &Matrix,
+) -> Result<Matrix, Error> {
+    partial_trace(space, system, operator)
+}
+
+/// The von Neumann entropy `- tr rho ln rho` of the Hermitian positive
+/// matrix `rho`, the eigenvalues below `1e-12` being taken as zeros.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for a matrix that is not square, and
+/// the errors of `eigh`.
+pub fn entanglement_entropy(rho: &Matrix) -> Result<f64, Error> {
+    if rho.nrows() != rho.ncols() {
+        return Err(Error::InvalidInput(format!(
+            "entanglement_entropy: the matrix must be square, it is {} x {}",
+            rho.nrows(),
+            rho.ncols()
+        )));
+    }
+    let (values, _) = eigh(rho)?;
+    Ok(values
+        .iter()
+        .filter(|&&value| value > ENTROPY_CUTOFF)
+        .map(|&value| -value * value.ln())
+        .sum())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use std::f64::consts::FRAC_1_SQRT_2;
+
+    use crate::basis::{Charge, Sector, Spin};
+    use crate::ops::{Elem, Expr};
+    use crate::spectrum::{BlockSpectrum, DiagOpts};
+
+    use crate::models::hubbard_dimer;
+    use crate::ops::constant;
+    use crate::spectrum::diagonalize;
+
+    /// A fermionic mode of the `site`.
+    fn fermion(site: usize) -> Factor {
+        Factor::Fermion {
+            site,
+            orbital: 0,
+            spin: Spin::Up,
+        }
+    }
+
+    /// The column `k` of the `matrix` as a matrix of one column.
+    fn column(matrix: &Matrix, k: usize) -> Matrix {
+        let mut out = Matrix::zeros_shape(matrix.nrows(), 1);
+        for row in 0..matrix.nrows() {
+            out.set(row, 0, matrix.get(row, k));
+        }
+        out
+    }
+
+    /// The position of the lowest eigenvalue of the `block`.
+    fn ground(block: &BlockSpectrum) -> usize {
+        (0..block.evals.len())
+            .min_by(|&a, &b| block.evals[a].total_cmp(&block.evals[b]))
+            .expect("a state")
+    }
+
+    /// Whether two matrices agree entry by entry.
+    fn agree(a: &Matrix, b: &Matrix, tolerance: f64) -> bool {
+        a.nrows() == b.nrows()
+            && a.ncols() == b.ncols()
+            && (0..a.nrows())
+                .all(|i| (0..a.ncols()).all(|j| (a.get(i, j) - b.get(i, j)).abs() < tolerance))
+    }
+
+    /// The ground state of the Hubbard dimer is the superposition of
+    /// the covalent singlet, of weight `(1 + u) / 2`, and of the ionic
+    /// states, of weight `(1 - u) / 2`, `u = U / sqrt(U^2 + 16 t^2)`.
+    /// The spectrum of one site is either weight split in two, and the
+    /// entropy `- w_c ln(w_c / 2) - w_i ln(w_i / 2)`.
+    #[test]
+    fn hubbard_dimer_entropy_matches_the_closed_form() {
+        for (t, u) in [(1.0, 0.0), (1.0, 1.0), (0.7, 4.0), (1.0, 40.0)] {
+            let model = hubbard_dimer(t, u, 0.0).expect("model");
+            let sector =
+                Sector::new(&model.space, &[Charge::NUp(1), Charge::NDown(1)]).expect("sector");
+            let diagonalized = diagonalize(
+                &model.hamiltonian,
+                &model.space,
+                &[BlockBasis::Fock(sector)],
+                &DiagOpts::default(),
+            )
+            .expect("diagonalize");
+            let block = &diagonalized.blocks[0];
+            let psi = column(&block.evecs, ground(block));
+            let system = [model.mode(0, Spin::Up), model.mode(0, Spin::Down)];
+            let rho = reduced_pure(&model.space, &system, &[(1.0, &block.basis, &psi)])
+                .expect("reduction");
+            assert!((rho.trace().re - 1.0).abs() < 1e-14);
+            let ratio = u / (u * u + 16.0 * t * t).sqrt();
+            let (covalent, ionic) = ((1.0 + ratio) / 2.0, (1.0 - ratio) / 2.0);
+            let (mut values, _) = eigh(&rho).expect("eigh");
+            values.sort_by(f64::total_cmp);
+            let expected = [ionic / 2.0, ionic / 2.0, covalent / 2.0, covalent / 2.0];
+            assert!(
+                values
+                    .iter()
+                    .zip(expected)
+                    .all(|(x, y)| (x - y).abs() < 1e-13),
+                "{t} {u}: {values:?}"
+            );
+            let entropy = entanglement_entropy(&rho).expect("entropy");
+            let exact = -covalent * (covalent / 2.0).ln() - ionic * (ionic / 2.0).ln();
+            assert!(
+                (entropy - exact).abs() < 1e-12,
+                "{t} {u}: {entropy} vs {exact}"
+            );
+        }
+    }
+
+    /// The Bell states `(|01> + |10>) / sqrt 2` of two modes and
+    /// `(|010> + |101>) / sqrt 2` of three modes reduce one mode to a
+    /// maximally mixed state, the spectrum `(1 / 2, 1 / 2)` and the
+    /// entropy `ln 2`, whatever the position of the mode. The pair of
+    /// the other two modes of the three-mode state keeps the spectrum
+    /// `(1 / 2, 1 / 2)` on `|10>` and `|01>`, its partner being the
+    /// first mode.
+    #[test]
+    fn bell_states_reduce_to_maximally_mixed_states() {
+        let root = Complex::from(FRAC_1_SQRT_2);
+        let space = Space::new((0..3).map(fermion).collect()).expect("space");
+        let basis = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
+        // the states `1` and `2` of two modes, the states `2` and `5`
+        // of three modes, with the spectrum of the reduction
+        let cases: &[(&[usize], &[usize], &[f64])] = &[
+            (&[1, 2], &[0], &[0.5, 0.5]),
+            (&[1, 2], &[1], &[0.5, 0.5]),
+            (&[2, 5], &[1], &[0.5, 0.5]),
+            (&[2, 5], &[1, 2], &[0.0, 0.5, 0.5, 0.0]),
+        ];
+        for &(states, system, spectrum) in cases {
+            let mut psi = Matrix::zeros_shape(space.dim(), 1);
+            for &state in states.iter() {
+                psi.set(state, 0, root);
+            }
+            let system: Vec<FactorId> = system.iter().map(|&k| FactorId::new(k)).collect();
+            let rho = reduced_pure(&space, &system, &[(1.0, &basis, &psi)]).expect("reduction");
+            assert!((rho.trace().re - 1.0).abs() < 1e-14);
+            let mut expected = Matrix::zeros_shape(spectrum.len(), spectrum.len());
+            for (a, &value) in spectrum.iter().enumerate() {
+                expected.set(a, a, Complex::from(value));
+            }
+            assert!(agree(&rho, &expected, 1e-14), "{states:?} {system:?}");
+            let entropy = entanglement_entropy(&rho).expect("entropy");
+            assert!((entropy - 2.0f64.ln()).abs() < 1e-14, "{entropy}");
+        }
+    }
+
+    /// The reduced density matrix returns the expectation values of
+    /// the whole space: with the environment mode below the system
+    /// mode, `<c>` of the system takes the Jordan-Wigner string through
+    /// the environment, and the reduction carries the matching sign.
+    #[test]
+    fn the_sign_reproduces_the_whole_space_expectation() {
+        let space = Space::new((0..2).map(fermion).collect()).expect("space");
+        let (m0, m1) = (FactorId::new(0), FactorId::new(1));
+        let (e0, e1, d0, d1) = (0.7, -0.3, 0.5, 0.9);
+        // `e0 n0 + e1 n1 + d0 (c0 + c0^dag) + d1 (c1 + c1^dag)`: the
+        // ground state does not have a definite parity
+        let mut h = constant(Complex::ZERO);
+        for (mode, e, d) in [(m0, e0, d0), (m1, e1, d1)] {
+            h = h
+                + Expr::new(Complex::from(e), vec![Elem::Number(mode)])
+                + Expr::new(Complex::from(d), vec![Elem::Annihilate(mode)])
+                + Expr::new(Complex::from(d), vec![Elem::Create(mode)]);
+        }
+        let sector = Sector::new(&space, &[]).expect("sector");
+        let (values, vectors) =
+            eigh(&h.assemble(&space, &sector, &sector, 0.0).expect("matrix")).expect("eigh");
+        let psi = column(
+            &vectors,
+            (0..values.len())
+                .min_by(|&a, &b| values[a].total_cmp(&values[b]))
+                .expect("a state"),
+        );
+        let c1 = Expr::new(Complex::ONE, vec![Elem::Annihilate(m1)])
+            .assemble(&space, &sector, &sector, 0.0)
+            .expect("matrix");
+        let whole = psi.adjoint().matmul(&c1).matmul(&psi).get(0, 0).re;
+        assert!(whole.abs() > 0.1, "{whole}");
+        let rho = reduced_pure(&space, &[m1], &[(1.0, &BlockBasis::Fock(sector), &psi)])
+            .expect("reduction");
+        assert!(
+            (rho.get(1, 0).re - whole).abs() < 1e-14,
+            "{} vs {whole}",
+            rho.get(1, 0).re
+        );
+        assert!(rho.get(1, 0).im.abs() < 1e-14);
+    }
+
+    /// The reduction of a thermal state agrees with the partial trace
+    /// of its density matrix on the whole space, built by hand.
+    #[test]
+    fn the_thermal_reduction_matches_the_matrix_reduction() {
+        let (t, u, beta) = (1.0, 2.0, 1.3);
+        let model = hubbard_dimer(t, u, 0.0).expect("model");
+        let mut blocks = Vec::new();
+        for up in 0..=2 {
+            for down in 0..=2 {
+                let sector = Sector::new(&model.space, &[Charge::NUp(up), Charge::NDown(down)])
+                    .expect("sector");
+                blocks.push(BlockBasis::Fock(sector));
+            }
+        }
+        let diagonalized = diagonalize(
+            &model.hamiltonian,
+            &model.space,
+            &blocks,
+            &DiagOpts::default(),
+        )
+        .expect("diagonalize");
+        let thermal = ThermalState::new(diagonalized, beta).expect("thermal state");
+        // the system in the reverse order of the bits: the order is
+        // the one of the space whatever the caller lists
+        let system = [model.mode(1, Spin::Down), model.mode(1, Spin::Up)];
+        let reduced = reduced_thermal(&system, &thermal).expect("reduction");
+        assert!((reduced.trace().re - 1.0).abs() < 1e-14);
+        let mut rho = Matrix::zeros_shape(model.space.dim(), model.space.dim());
+        for (index, block) in thermal.diagonalized().blocks.iter().enumerate() {
+            let states = block.basis.sector().states();
+            for (k, &weight) in thermal.weights(index).iter().enumerate() {
+                let psi = column(&block.evecs, k);
+                for (r, &state) in states.iter().enumerate() {
+                    for (c, &other) in states.iter().enumerate() {
+                        let entry = psi.get(r, 0) * psi.get(c, 0).conj();
+                        rho.add_to(
+                            state as usize,
+                            other as usize,
+                            entry.scale(weight / thermal.shifted_partition_function()),
+                        );
+                    }
+                }
+            }
+        }
+        let traced = partial_trace(&model.space, &system, &rho).expect("partial trace");
+        assert!(
+            agree(&reduced, &traced, 1e-13),
+            "{} entries differ",
+            reduced.nrows()
+        );
+    }
+
+    /// Independent modes reduce to products: the thermal state of
+    /// `sum_k e_k n_k` reduced to two of its modes is the product of
+    /// their single-mode states, and the partial trace of the evolution
+    /// is the product of the environment traces times the evolution of
+    /// the system.
+    #[test]
+    fn independent_modes_reduce_to_products() {
+        let epsilon = [0.3, -0.7, 1.1, 0.5];
+        let (beta, time) = (1.7, 0.9);
+        let space = Space::new((0..4).map(fermion).collect()).expect("space");
+        let mut h = constant(Complex::ZERO);
+        for (k, &e) in epsilon.iter().enumerate() {
+            h = h + Expr::new(Complex::from(e), vec![Elem::Number(FactorId::new(k))]);
+        }
+        let diagonalized = diagonalize(
+            &h,
+            &space,
+            &[BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"))],
+            &DiagOpts::default(),
+        )
+        .expect("diagonalize");
+        let thermal = ThermalState::new(diagonalized, beta).expect("thermal state");
+        let system = [FactorId::new(1), FactorId::new(3)];
+        let reduced = reduced_thermal(&system, &thermal).expect("reduction");
+        let (z1, z3) = (
+            1.0 + (-beta * epsilon[1]).exp(),
+            1.0 + (-beta * epsilon[3]).exp(),
+        );
+        // the mode `1` is the low bit of the system
+        for a in 0..2 {
+            for c in 0..2 {
+                let energy = a as f64 * epsilon[1] + c as f64 * epsilon[3];
+                let weight = (-beta * energy).exp() / (z1 * z3);
+                assert!((reduced.get(a + 2 * c, a + 2 * c).re - weight).abs() < 1e-13);
+            }
+        }
+        assert!((reduced.trace().re - 1.0).abs() < 1e-13);
+        for row in 0..4 {
+            for col in 0..4 {
+                if row != col {
+                    assert!(reduced.get(row, col).abs() < 1e-13, "({row}, {col})");
+                }
+            }
+        }
+        // the evolution `exp(-i h t)` and its partial trace
+        let phase: Vec<Complex> = epsilon
+            .iter()
+            .map(|&e| Complex::new((e * time).cos(), -(e * time).sin()))
+            .collect();
+        let mut evolution = Matrix::identity(space.dim());
+        for state in 0..space.dim() {
+            let mut value = Complex::ONE;
+            for (k, &p) in phase.iter().enumerate() {
+                if (state >> k) & 1 == 1 {
+                    value *= p;
+                }
+            }
+            evolution.set(state, state, value);
+        }
+        let traced = reduced_evolution_operator(&space, &system, &evolution).expect("trace");
+        let environment = (Complex::ONE + phase[0]) * (Complex::ONE + phase[2]);
+        let mut expected = Matrix::zeros_shape(4, 4);
+        for a in 0..2 {
+            for c in 0..2 {
+                expected.set(
+                    a + 2 * c,
+                    a + 2 * c,
+                    environment
+                        * if a == 1 { phase[1] } else { Complex::ONE }
+                        * if c == 1 { phase[3] } else { Complex::ONE },
+                );
+            }
+        }
+        assert!(
+            agree(&traced, &expected, 1e-13),
+            "{} entries",
+            traced.nrows()
+        );
+    }
+
+    /// Operators of the wrong shape, systems outside the space and
+    /// amplitudes without one entry per state are rejected.
+    #[test]
+    fn invalid_requests_are_rejected() {
+        let space = Space::new((0..2).map(fermion).collect()).expect("space");
+        let m0 = FactorId::new(0);
+        let basis = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
+        let psi = Matrix::zeros_shape(4, 1);
+        assert!(matches!(
+            partial_trace(&space, &[m0], &Matrix::identity(3)),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(matches!(
+            partial_trace(&space, &[], &Matrix::identity(4)),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(matches!(
+            partial_trace(&space, &[FactorId::new(7)], &Matrix::identity(4)),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(matches!(
+            reduced_pure(&space, &[], &[(1.0, &basis, &psi)]),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(matches!(
+            reduced_pure(&space, &[m0], &[(1.0, &basis, &Matrix::zeros_shape(3, 1))]),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(matches!(
+            entanglement_entropy(&Matrix::zeros_shape(2, 3)),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+}
