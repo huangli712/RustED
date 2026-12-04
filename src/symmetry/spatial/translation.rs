@@ -1,0 +1,640 @@
+//
+// Project : RustED (风荷)
+// File    : src/symmetry/spatial/translation.rs
+// Author  : Li Huang (email: huangli at caep.cn)
+// Purpose : the translation of the fermionic modes of a Fock sector
+//           and the projections onto its momenta
+//
+
+use std::f64::consts::TAU;
+
+use crate::basis::{Factor, FactorId, Projection, Sector, Space, State};
+use crate::complex::Complex;
+use crate::error::Error;
+use crate::linalg::Matrix;
+
+/// An orbit of the states of the sector under the translation.
+struct Orbit {
+    /// The positions `(position, amplitude)` of the states with
+    /// `T^r |s> = amplitude |state>`, `r = 0, ..., p - 1`.
+    path: Vec<(usize, Complex)>,
+
+    /// The sign of the stabilizer, `T^p |s> = sign |s>`.
+    stabilizer: f64,
+}
+
+/// The translation of the fermionic modes on a Fock sector, a
+/// permutation of the modes that generates a cyclic group, and the
+/// projections of the sector onto its momenta.
+pub struct Translation {
+    /// The sector.
+    sector: Sector,
+
+    /// The order of the translation: the number of translations that
+    /// give back the identity.
+    order: usize,
+
+    /// The orbits of the states of the sector, each by its lowest state.
+    orbits: Vec<Orbit>,
+
+    /// For every state of the sector, the position and the amplitude
+    /// of its image, `T |s> = amplitude |image>`.
+    shifted: Vec<(usize, Complex)>,
+
+    /// The image of every mode as a slot.
+    target: Vec<usize>,
+}
+
+impl Translation {
+    /// The translation of the `sector` of the `space` that maps the
+    /// factor `k` onto the factor `image[k]`: a permutation of the
+    /// fermionic modes, the other factors staying. The order of the
+    /// translation is the order of the permutation. The sector must be
+    /// closed under it.
+    ///
+    /// The states of an orbit of the period `p` with the stabilizer
+    /// sign `T^p |s> = sign |s>` lie in the sector of the momentum `k`
+    /// exactly when `e^{-i k p} = sign`.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` when `image` is not a permutation
+    /// of the factors that moves fermions only, and when the
+    /// translation maps a state of the sector outside of it.
+    pub fn new(space: &Space, sector: &Sector, image: &[FactorId]) -> Result<Translation, Error> {
+        let count = space.n_factors();
+        if image.len() != count {
+            return Err(Error::InvalidInput(format!(
+                "Translation::new: {} images for {count} factors",
+                image.len()
+            )));
+        }
+        // the image of every mode as a slot; only the fermions move
+        let mut target = vec![0; count];
+        let mut seen = vec![false; count];
+        for (k, &id) in image.iter().enumerate() {
+            if id.index() != k && !matches!(space.factor(FactorId::new(k)), Factor::Fermion { .. })
+            {
+                return Err(Error::InvalidInput(format!(
+                    "Translation::new: the factor {k} is not a fermion and does not move"
+                )));
+            }
+            target[k] = id.index();
+            seen[id.index()] = true;
+        }
+        if seen.iter().any(|&s| !s) {
+            return Err(Error::InvalidInput(
+                "Translation::new: the images are not a permutation of the factors".to_owned(),
+            ));
+        }
+        // the order of the permutation: the least common multiple of
+        // the lengths of its cycles
+        let mut order = 1;
+        let mut visited = vec![false; count];
+        for k in 0..count {
+            if visited[k] || target[k] == k {
+                continue;
+            }
+            let (mut length, mut at) = (0, k);
+            loop {
+                visited[at] = true;
+                length += 1;
+                at = target[at];
+                if at == k {
+                    break;
+                }
+            }
+            order = lcm(order, length);
+        }
+        // the image of every state
+        let states = sector.states();
+        let mut shifted = Vec::with_capacity(states.len());
+        for &state in states {
+            let (next, sign) = shift(space, &target, state);
+            let position = sector.position(next).ok_or_else(|| {
+                Error::InvalidInput(format!(
+                    "Translation::new: the image of the state {state} lies outside the sector"
+                ))
+            })?;
+            shifted.push((position, sign));
+        }
+        // the orbits, each from its lowest state
+        let mut orbit = vec![usize::MAX; states.len()];
+        let mut orbits = Vec::new();
+        for first in 0..states.len() {
+            if orbit[first] != usize::MAX {
+                continue;
+            }
+            let mut path = Vec::new();
+            let mut amplitude = Complex::ONE;
+            let mut at = first;
+            loop {
+                path.push((at, amplitude));
+                orbit[at] = orbits.len();
+                let (next, sign) = shifted[at];
+                amplitude *= sign;
+                at = next;
+                if at == first {
+                    break;
+                }
+            }
+            orbits.push(Orbit {
+                path,
+                stabilizer: amplitude.re,
+            });
+        }
+        Ok(Translation {
+            sector: sector.clone(),
+            order,
+            orbits,
+            shifted,
+            target,
+        })
+    }
+
+    /// The sector.
+    pub fn sector(&self) -> &Sector {
+        &self.sector
+    }
+
+    /// The image of the state at the `position` of the sector,
+    /// `T |s> = amplitude |image>`: the position of the image and the
+    /// amplitude.
+    pub fn image(&self, position: usize) -> (usize, Complex) {
+        self.shifted[position]
+    }
+
+    /// The image of every mode as a slot.
+    pub(super) fn target(&self) -> &[usize] {
+        &self.target
+    }
+
+    /// The order of the translation.
+    pub fn order(&self) -> usize {
+        self.order
+    }
+
+    /// The number of orbits of the states of the sector.
+    pub fn orbits(&self) -> usize {
+        self.orbits.len()
+    }
+
+    /// The lowest state of the orbit `a`.
+    pub fn representative(&self, a: usize) -> State {
+        self.sector.state(self.orbits[a].path[0].0)
+    }
+
+    /// The period of the orbit `a`.
+    pub fn period(&self, a: usize) -> usize {
+        self.orbits[a].path.len()
+    }
+
+    /// The sign of the stabilizer of the orbit `a`, `T^p |s> = sign |s>`.
+    pub fn stabilizer(&self, a: usize) -> f64 {
+        self.orbits[a].stabilizer
+    }
+
+    /// The dimension of the sector of the momentum `2 pi m / order`.
+    pub fn dimension(&self, momentum: usize) -> usize {
+        if momentum >= self.order {
+            return 0;
+        }
+        self.orbits
+            .iter()
+            .filter(|orbit| Self::holds(orbit, self.order, momentum))
+            .count()
+    }
+
+    /// The projection of the sector onto the momentum
+    /// `k = 2 pi momentum / order`: the columns are the orthonormal
+    /// states `|k, a> = p^(-1/2) sum_r e^{-i k r} T^r |s_a>` of the
+    /// orbits `s_a` of the period `p` whose stabilizer sign is
+    /// `e^{-i k p}`.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` when the momentum index is not
+    /// below the order of the translation.
+    pub fn project(&self, momentum: usize) -> Result<Projection, Error> {
+        if momentum >= self.order {
+            return Err(Error::InvalidInput(format!(
+                "Translation::project: the momentum index {momentum} is not below the order {}",
+                self.order
+            )));
+        }
+        let orbits: Vec<&Orbit> = self
+            .orbits
+            .iter()
+            .filter(|orbit| Self::holds(orbit, self.order, momentum))
+            .collect();
+        let k = TAU * momentum as f64 / self.order as f64;
+        let mut transform = Matrix::zeros_shape(self.sector.len(), orbits.len());
+        for (column, orbit) in orbits.iter().enumerate() {
+            let norm = 1.0 / (orbit.path.len() as f64).sqrt();
+            for (r, &(position, amplitude)) in orbit.path.iter().enumerate() {
+                let angle = k * r as f64;
+                transform.set(
+                    position,
+                    column,
+                    amplitude.scale(norm) * Complex::new(angle.cos(), -angle.sin()),
+                );
+            }
+        }
+        Projection::new(self.sector.clone(), transform)
+    }
+
+    /// Whether the orbit lies in the sector of the momentum
+    /// `2 pi momentum / order`: `e^{-i k p}` is its stabilizer sign,
+    /// `2 momentum p` being `0` modulo `2 order` for the sign `+1` and
+    /// `order` for the sign `-1`.
+    fn holds(orbit: &Orbit, order: usize, momentum: usize) -> bool {
+        let rest = (2 * momentum * orbit.path.len()) % (2 * order);
+        if orbit.stabilizer < 0.0 {
+            rest == order
+        } else {
+            rest == 0
+        }
+    }
+}
+
+/// The least common multiple of `a` and `b`.
+fn lcm(a: usize, b: usize) -> usize {
+    a / gcd(a, b) * b
+}
+
+/// The greatest common divisor of `a` and `b`.
+fn gcd(mut a: usize, mut b: usize) -> usize {
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
+}
+
+/// The image of the `state` under the permutation `target` of the
+/// fermionic modes, given as the slot of the image of every slot: the
+/// image state and the sign of the permutation of the occupied modes,
+/// which is the sign of the reordering of their images.
+fn shift(space: &Space, target: &[usize], state: State) -> (State, Complex) {
+    let mut image: State = 0;
+    let mut occupied: Vec<usize> = Vec::new();
+    for (k, &slot) in target.iter().enumerate() {
+        let id = FactorId::new(k);
+        let offset = space.bit_offset(id);
+        let value = (state >> offset) & ((1 << space.bit_width(id)) - 1);
+        if matches!(space.factor(id), Factor::Fermion { .. }) {
+            if value == 1 {
+                occupied.push(slot);
+            }
+        } else {
+            image |= value << offset;
+        }
+    }
+    // the sign of the permutation that sorts the images of the
+    // occupied modes, in the order of the modes
+    let mut sign = 1.0;
+    for (index, &mode) in occupied.iter().enumerate() {
+        let inversions = occupied[..index]
+            .iter()
+            .filter(|&&seen| seen > mode)
+            .count();
+        if !inversions.is_multiple_of(2) {
+            sign = -sign;
+        }
+        image |= 1 << space.bit_offset(FactorId::new(mode));
+    }
+    (image, Complex::from(sign))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use std::f64::consts::FRAC_1_SQRT_2;
+
+    use crate::basis::{BlockBasis, Charge, Spin};
+    use crate::models::Model;
+    use crate::spectrum::{DiagOpts, Diagonalized};
+
+    use crate::linalg::eigh;
+    use crate::models::hubbard_cluster;
+    use crate::spectrum::diagonalize;
+
+    /// A ring of `sites` Hubbard sites with the nearest-neighbour
+    /// hopping `t`, the interaction `u` and the chemical potential `mu`.
+    fn ring(sites: usize, t: f64, u: f64, mu: f64) -> Model {
+        let eps = vec![0.0; sites];
+        let interactions = vec![u; sites];
+        let bonds: Vec<(usize, usize, f64)> = (0..sites).map(|i| (i, (i + 1) % sites, t)).collect();
+        hubbard_cluster(sites, &eps, &bonds, &interactions, mu).expect("ring")
+    }
+
+    /// The translation by one site of the modes of a Hubbard `model`
+    /// of `sites` sites: `(i, sigma)` goes to `(i + 1, sigma)`.
+    fn by_one_site(model: &Model, sites: usize) -> Vec<FactorId> {
+        (0..model.space.n_factors())
+            .map(|k| {
+                model.mode_of(
+                    (k / 2 + 1) % sites,
+                    0,
+                    if k % 2 == 0 { Spin::Up } else { Spin::Down },
+                )
+            })
+            .collect()
+    }
+
+    /// The sorted eigenvalues of the Hamiltonian of the `model` on the `blocks`.
+    fn spectrum(model: &Model, blocks: &[BlockBasis]) -> Vec<f64> {
+        let diagonalized: Diagonalized = diagonalize(
+            &model.hamiltonian,
+            &model.space,
+            blocks,
+            &DiagOpts::default(),
+        )
+        .expect("diagonalize");
+        let mut values: Vec<f64> = diagonalized
+            .blocks
+            .iter()
+            .flat_map(|block| block.evals.iter().copied())
+            .collect();
+        values.sort_by(f64::total_cmp);
+        values
+    }
+
+    /// Whether the columns of the projection are orthonormal.
+    fn unitary(projection: &Projection, tolerance: f64) {
+        let product = projection
+            .transform()
+            .adjoint()
+            .matmul(projection.transform());
+        for row in 0..product.nrows() {
+            for col in 0..product.ncols() {
+                let expected = f64::from(row == col);
+                assert!((product.get(row, col) - Complex::from(expected)).abs() < tolerance);
+            }
+        }
+    }
+
+    /// Whether two sorted lists of eigenvalues agree value by value.
+    fn agree(a: &[f64], b: &[f64], tolerance: f64) -> bool {
+        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < tolerance)
+    }
+
+    /// A single particle of the 4-site ring: the two orbits (spin up
+    /// and spin down) give the Bloch states
+    /// `|k> = (1/2) sum_j e^{-i k j} |j>` in every momentum sector.
+    #[test]
+    fn single_particles_are_bloch_states() {
+        let model = ring(4, 1.0, 4.0, 2.0);
+        let sector = Sector::new(&model.space, &[Charge::NFermion(1)]).expect("sector");
+        let translation =
+            Translation::new(&model.space, &sector, &by_one_site(&model, 4)).expect("translation");
+        assert_eq!(translation.order(), 4);
+        assert_eq!(translation.orbits(), 2);
+        for momentum in 0..4 {
+            assert_eq!(translation.dimension(momentum), 2);
+        }
+        // `k = pi/2`: the spin-up particles at the sites 0, 1, 2, 3
+        let projection = translation.project(1).expect("projection");
+        let at = |state: State| projection.from().position(state).expect("row");
+        for (state, expected) in [
+            (0b0001, Complex::new(0.5, 0.0)),
+            (0b0100, Complex::new(0.0, -0.5)),
+            (0b01_0000, Complex::new(-0.5, 0.0)),
+            (0b0100_0000, Complex::new(0.0, 0.5)),
+        ] {
+            let value = projection.transform().get(at(state), 0);
+            assert!(
+                (value - expected).abs() < 1e-15,
+                "{value:?} vs {expected:?}"
+            );
+        }
+        unitary(&projection, 1e-14);
+    }
+
+    /// The orbits by their period and stabilizer sign: the two
+    /// spin-up particles `|up_0 up_2>` come back with a minus after two
+    /// translations and lie at `k = pi/2` and `3 pi/2` only, the
+    /// alternating state `|up down up down>` comes back with a plus
+    /// and lies at `k = 0` and `pi` only.
+    #[test]
+    fn orbits_by_period_and_stabilizer_sign() {
+        let model = ring(4, 1.0, 4.0, 2.0);
+        // two spin-up particles: six states in two orbits
+        let sector =
+            Sector::new(&model.space, &[Charge::NUp(2), Charge::NDown(0)]).expect("sector");
+        assert_eq!(sector.len(), 6);
+        let translation =
+            Translation::new(&model.space, &sector, &by_one_site(&model, 4)).expect("translation");
+        assert_eq!(translation.orbits(), 2);
+        let orbit = (0..translation.orbits())
+            .position(|a| translation.representative(a) == 0b01_0001)
+            .expect("the orbit of |up_0 up_2>");
+        assert_eq!(translation.period(orbit), 2);
+        assert_eq!(translation.stabilizer(orbit), -1.0);
+        // the orbit of period four lies in every momentum sector, the
+        // one of period two with the sign -1 in the odd ones
+        assert_eq!(
+            (0..4)
+                .map(|momentum| translation.dimension(momentum))
+                .collect::<Vec<_>>(),
+            vec![1, 2, 1, 2]
+        );
+        for momentum in 0..4 {
+            let projection = translation.project(momentum).expect("projection");
+            let row = projection.from().position(0b01_0001).expect("row");
+            let weight: f64 = (0..projection.len())
+                .map(|col| projection.transform().get(row, col).abs_sqr())
+                .sum();
+            let expected = if momentum.is_multiple_of(2) { 0.0 } else { 0.5 };
+            assert!((weight - expected).abs() < 1e-15, "momentum {momentum}");
+        }
+        // `k = pi/2`: `|up_0 up_2>` with `1/sqrt 2`, its image
+        // `|up_1 up_3>` with `-i/sqrt 2`
+        let projection = translation.project(1).expect("projection");
+        let at = |state: State| projection.from().position(state).expect("row");
+        let value = projection.transform().get(at(0b01_0001), 1);
+        assert!((value - Complex::from(FRAC_1_SQRT_2)).abs() < 1e-15);
+        let value = projection.transform().get(at(0b0100_0100), 1);
+        assert!((value - Complex::new(0.0, -FRAC_1_SQRT_2)).abs() < 1e-15);
+        unitary(&projection, 1e-14);
+        // the alternating state `|down_0 up_1 down_2 up_3>`
+        let sector =
+            Sector::new(&model.space, &[Charge::NUp(2), Charge::NDown(2)]).expect("sector");
+        let translation =
+            Translation::new(&model.space, &sector, &by_one_site(&model, 4)).expect("translation");
+        let orbit = (0..translation.orbits())
+            .position(|a| translation.representative(a) == 0b0110_0110)
+            .expect("the orbit of the alternating state");
+        assert_eq!(translation.period(orbit), 2);
+        assert_eq!(translation.stabilizer(orbit), 1.0);
+        for momentum in 0..4 {
+            let projection = translation.project(momentum).expect("projection");
+            let row = projection.from().position(0b0110_0110).expect("row");
+            let weight: f64 = (0..projection.len())
+                .map(|col| projection.transform().get(row, col).abs_sqr())
+                .sum();
+            let expected = if momentum.is_multiple_of(2) { 0.5 } else { 0.0 };
+            assert!((weight - expected).abs() < 1e-15, "momentum {momentum}");
+        }
+    }
+
+    /// The half-filled 6-site ring: the union of the spectra of the
+    /// momentum blocks is the spectrum of the unreduced block of 400
+    /// states, and the spectra at `k` and `-k` coincide.
+    #[test]
+    fn momentum_blocks_of_the_half_filled_six_site_ring() {
+        let model = ring(6, 1.0, 4.0, 2.0);
+        let sector =
+            Sector::new(&model.space, &[Charge::NUp(3), Charge::NDown(3)]).expect("sector");
+        assert_eq!(sector.len(), 400);
+        let translation =
+            Translation::new(&model.space, &sector, &by_one_site(&model, 6)).expect("translation");
+        assert_eq!(translation.order(), 6);
+        let blocks: Vec<BlockBasis> = (0..6)
+            .map(|momentum| {
+                BlockBasis::Projected(translation.project(momentum).expect("projection"))
+            })
+            .collect();
+        let dimensions: Vec<usize> = blocks.iter().map(BlockBasis::len).collect();
+        assert_eq!(dimensions.iter().sum::<usize>(), 400);
+        for block in &blocks {
+            let BlockBasis::Projected(projection) = block else {
+                unreachable!("the blocks are projected");
+            };
+            unitary(projection, 1e-13);
+        }
+        let whole = spectrum(&model, &[BlockBasis::Fock(sector.clone())]);
+        let union = spectrum(&model, &blocks);
+        assert!(agree(&whole, &union, 1e-12));
+        // `k` and `-k` are degenerate
+        for momentum in 1..3 {
+            let plus = spectrum(&model, &[blocks[momentum].clone()]);
+            let minus = spectrum(&model, &[blocks[6 - momentum].clone()]);
+            assert!(agree(&plus, &minus, 1e-12), "momentum {momentum}");
+        }
+    }
+
+    /// The benchmark of the plan: the half-filled 8-site ring, a block
+    /// of 4900 states. The momentum blocks are orthonormal, the union
+    /// of their spectra has the trace and the Frobenius norm of `H` of
+    /// the block, and the spectra at `k` and `-k` coincide. Heavy: the
+    /// eight dense blocks of up to 700 states.
+    #[test]
+    #[ignore = "heavy: a block of 4900 states and eight dense momentum blocks"]
+    fn momentum_blocks_of_the_half_filled_eight_site_ring() {
+        let model = ring(8, 1.0, 4.0, 2.0);
+        let sector =
+            Sector::new(&model.space, &[Charge::NUp(4), Charge::NDown(4)]).expect("sector");
+        assert_eq!(sector.len(), 4900);
+        let translation =
+            Translation::new(&model.space, &sector, &by_one_site(&model, 8)).expect("translation");
+        assert_eq!(translation.order(), 8);
+        let blocks: Vec<BlockBasis> = (0..8)
+            .map(|momentum| {
+                BlockBasis::Projected(translation.project(momentum).expect("projection"))
+            })
+            .collect();
+        let dimensions: Vec<usize> = blocks.iter().map(BlockBasis::len).collect();
+        assert_eq!(dimensions.iter().sum::<usize>(), 4900);
+        // the trace and the squared Frobenius norm of `H` on the block,
+        // the latter being the trace of `H^2`
+        let table = model
+            .hamiltonian
+            .transitions(&model.space, &sector, &sector, 0.0)
+            .expect("transition table");
+        let trace: f64 = table
+            .entries()
+            .iter()
+            .filter(|entry| entry.row == entry.col)
+            .map(|entry| entry.value.re)
+            .sum();
+        let frobenius: f64 = table
+            .entries()
+            .iter()
+            .map(|entry| entry.value.abs_sqr())
+            .sum();
+        let (mut block_trace, mut block_frobenius) = (0.0, 0.0);
+        let mut spectra: Vec<Vec<f64>> = Vec::new();
+        for block in &blocks {
+            let BlockBasis::Projected(projection) = block else {
+                unreachable!("the blocks are projected");
+            };
+            unitary(projection, 1e-12);
+            let hamiltonian = model
+                .hamiltonian
+                .assemble_projected(&model.space, block, block, 0.0)
+                .expect("block");
+            for row in 0..hamiltonian.nrows() {
+                for col in 0..hamiltonian.ncols() {
+                    let value = hamiltonian.get(row, col);
+                    block_frobenius += value.abs_sqr();
+                    if row == col {
+                        block_trace += value.re;
+                    }
+                }
+            }
+            spectra.push(eigh(&hamiltonian).expect("eigenvalues").0);
+        }
+        assert!((block_trace - trace).abs() < 1e-9 * trace.abs().max(1.0));
+        assert!((block_frobenius - frobenius).abs() < 1e-9 * frobenius);
+        // `k` and `-k` are degenerate
+        for momentum in 1..4 {
+            assert!(
+                agree(&spectra[momentum], &spectra[8 - momentum], 1e-12),
+                "momentum {momentum}"
+            );
+        }
+    }
+
+    /// A list of images of the wrong length, images that are not a
+    /// permutation, a factor that is not a fermion and moves, a sector
+    /// that is not closed under the translation, and a momentum index
+    /// beyond the order are rejected.
+    #[test]
+    fn rejects_invalid_inputs() {
+        let model = ring(4, 1.0, 4.0, 2.0);
+        let sector = Sector::new(&model.space, &[Charge::NUp(1)]).expect("sector");
+        let image = by_one_site(&model, 4);
+        let rejected = |image: &[FactorId]| {
+            assert!(matches!(
+                Translation::new(&model.space, &sector, image),
+                Err(Error::InvalidInput(_))
+            ));
+        };
+        rejected(&image[..7]);
+        let mut twins = image.clone();
+        twins[1] = FactorId::new(0);
+        rejected(&twins);
+        // a boson does not move
+        let space = Space::new(vec![
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Up,
+            },
+            Factor::Boson {
+                site: 0,
+                orbital: 0,
+                n_max: 1,
+            },
+        ])
+        .expect("space");
+        let sector = Sector::new(&space, &[]).expect("sector");
+        assert!(matches!(
+            Translation::new(&space, &sector, &[FactorId::new(0), FactorId::new(0)]),
+            Err(Error::InvalidInput(_))
+        ));
+        // the sector of the particles on the sites 0 and 1 is not closed
+        let sector = Sector::from_states(vec![0b0001, 0b0100]);
+        assert!(matches!(
+            Translation::new(&model.space, &sector, &image),
+            Err(Error::InvalidInput(_))
+        ));
+        // the momentum index equals the order
+        let sector = Sector::new(&model.space, &[Charge::NUp(1)]).expect("sector");
+        let translation = Translation::new(&model.space, &sector, &image).expect("translation");
+        assert_eq!(translation.dimension(4), 0);
+        assert!(matches!(
+            translation.project(4),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+}
