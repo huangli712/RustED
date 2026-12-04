@@ -1,0 +1,24 @@
+//
+// Project : RustED (风荷)
+// File    : src/dmft/mod.rs
+// Author  : Li Huang (email: huangli at caep.cn)
+// Purpose : dynamical mean-field theory: the bath discretization, the
+//           impurity solvers and the self-consistency loop
+//
+
+mod bath_fit;
+mod bath_lanczos;
+mod bethe;
+mod solver;
+mod solver_t0;
+
+pub use bath_fit::{BathFit, BathFitOpts, FitStatus};
+pub use bath_lanczos::Bath;
+pub use bethe::{DmftHistory, DmftOpts, DmftStep, Matrices};
+pub use solver::{FullSpectrum, ImpurityInput, ImpurityOutput, ImpuritySolver, SolverMode};
+pub use solver_t0::GroundState;
+
+pub use bath_fit::{fit_star, refine_star};
+pub use bath_lanczos::{fit_imtime, fit_matsubara, uniform_grid};
+pub use bethe::{bethe_delta, bethe_dmft, bethe_g};
+pub use solver::solve_impurity;
