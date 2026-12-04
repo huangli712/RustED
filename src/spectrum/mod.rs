@@ -2,14 +2,19 @@
 // Project : RustED (风荷)
 // File    : src/spectrum/mod.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : block diagonalization and thermal expectation values
+// Purpose : block diagonalization, thermal expectation values and the
+//           spin observables
 //
 
 mod diagonalize;
+mod spin_obs;
 mod thermal;
 mod thermo;
 
 pub use diagonalize::{BlockSpectrum, DiagOpts, Diagonalized};
+pub use spin_obs::SpinCorrelation;
 pub use thermal::ThermalState;
 
 pub use diagonalize::diagonalize;
+pub use spin_obs::{spin_correlation, spin_dot, spin_magnetization, spin_structure_factor};
+pub use spin_obs::{spin_sminus, spin_splus, spin_sz, spin_total_squared};
