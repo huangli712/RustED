@@ -99,6 +99,47 @@ impl Sector {
         Ok(Sector { states })
     }
 
+    /// The sector of `space` with an even or an odd number of
+    /// fermions: the union of the sectors of `Charge::NFermion(n)`
+    /// with `n` of that parity. It is a block of every Hamiltonian
+    /// that changes the particle number in pairs, by a pairing term
+    /// for instance, where the sectors of a fixed particle number are
+    /// not.
+    ///
+    /// The size of the sector is counted before anything is allocated.
+    ///
+    /// # Errors
+    /// Returns `Error::CapacityExceeded` when the state list would
+    /// exceed the budget of 2 GiB, and the errors of `Sector::new`.
+    pub fn fermion_parity(space: &Space, even: bool) -> Result<Sector, Error> {
+        let modes = (0..space.n_factors())
+            .filter(|slot| matches!(space.factor(FactorId::new(*slot)), Factor::Fermion { .. }))
+            .count();
+        // the remainder modulo 2 of the particle numbers of the sector
+        let parity = usize::from(!even);
+        let mut sectors = Vec::new();
+        let mut size = 0usize;
+        for n in (0..=modes).filter(|n| n % 2 == parity) {
+            let sector = Sector::new(space, &[Charge::NFermion(n)])?;
+            size = size.saturating_add(sector.len());
+            sectors.push(sector);
+        }
+        let requested = size as u128 * size_of::<State>() as u128;
+        if requested > STATE_BUDGET as u128 {
+            return Err(Error::CapacityExceeded {
+                requested: usize::try_from(requested).unwrap_or(usize::MAX),
+                limit: STATE_BUDGET,
+            });
+        }
+        let mut states = Vec::with_capacity(
+            usize::try_from(requested).unwrap_or(usize::MAX) / size_of::<State>(),
+        );
+        for sector in &sectors {
+            states.extend_from_slice(&sector.states);
+        }
+        Ok(Sector::from_states(states))
+    }
+
     /// Number of states of the sector.
     pub fn len(&self) -> usize {
         self.states.len()
@@ -444,5 +485,67 @@ mod tests {
         let err =
             Sector::new(&space, &[Charge::NBoson(FactorId::new(0), 1)]).expect_err("not a boson");
         assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+    }
+
+    /// The parity sectors split the space and collect the sectors of a
+    /// fixed particle number of their parity.
+    #[test]
+    fn the_parity_sectors_split_the_space() {
+        for modes in [1, 2, 3, 5] {
+            let factors: Vec<Factor> = (0..modes)
+                .map(|site| Factor::Fermion {
+                    site,
+                    orbital: 0,
+                    spin: Spin::Up,
+                })
+                .collect();
+            let space = Space::new(factors).expect("Space::new");
+            let even = Sector::fermion_parity(&space, true).expect("even");
+            let odd = Sector::fermion_parity(&space, false).expect("odd");
+            assert_eq!(even.len() + odd.len(), space.dim());
+            assert_eq!(even.len(), 1 << (modes - 1));
+            assert_eq!(odd.len(), 1 << (modes - 1));
+            for n in 0..=modes {
+                let fixed = Sector::new(&space, &[Charge::NFermion(n)]).expect("sector");
+                let parity = if n % 2 == 0 { &even } else { &odd };
+                for s in fixed.states() {
+                    assert!(parity.position(*s).is_some());
+                }
+            }
+        }
+    }
+
+    /// The bosons and the spins do not count for the parity.
+    #[test]
+    fn the_parity_sectors_keep_the_other_factors() {
+        let space = Space::new(vec![
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Up,
+            },
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Down,
+            },
+            Factor::Boson {
+                site: 0,
+                orbital: 0,
+                n_max: 2,
+            },
+            Factor::Spin { site: 0, s2: 1 },
+        ])
+        .expect("Space::new");
+        // two fermions, three boson levels and two spin states
+        let expected = 2 * 3 * 2;
+        assert_eq!(
+            Sector::fermion_parity(&space, true).expect("even").len(),
+            expected
+        );
+        assert_eq!(
+            Sector::fermion_parity(&space, false).expect("odd").len(),
+            expected
+        );
     }
 }
