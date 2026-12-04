@@ -6,6 +6,9 @@
 //           approximations and their error bounds
 //
 
+#[cfg(feature = "parallel")]
+use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
+
 use std::f64::consts::PI;
 
 use crate::complex::Complex;
@@ -94,12 +97,13 @@ impl TermList {
         self.omitted / self.z_shift
     }
 
-    /// `G(tau)` on the `grid`, as `Lehmann::tau` evaluates it.
+    /// `G(tau)` on the `grid`, as `Lehmann::tau` evaluates it: the
+    /// values are independent sums, evaluated at the same time with the
+    /// feature `parallel`.
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for a `tau` outside `[0, beta]`.
     pub fn tau(&self, grid: &[f64]) -> Result<Vec<Complex>, Error> {
-        let mut out = Vec::with_capacity(grid.len());
         for &tau in grid {
             if !tau.is_finite() || tau < 0.0 || tau > self.beta {
                 return Err(Error::InvalidInput(format!(
@@ -107,21 +111,29 @@ impl TermList {
                     self.beta
                 )));
             }
-            let mut sum = Complex::ZERO;
-            for pair in &self.rows {
-                let row = (-(self.beta - tau) * pair.em).exp();
-                if row == 0.0 {
-                    continue;
-                }
-                let mut acc = Complex::ZERO;
-                for term in &pair.terms {
-                    acc += term.coeff.scale((-tau * term.en).exp());
-                }
-                sum += acc.scale(row);
-            }
-            out.push(sum.scale(-1.0 / self.z_shift));
         }
+        #[cfg(feature = "parallel")]
+        let out: Vec<Complex> = grid.par_iter().map(|&tau| self.at(tau)).collect();
+        #[cfg(not(feature = "parallel"))]
+        let out: Vec<Complex> = grid.iter().map(|&tau| self.at(tau)).collect();
         Ok(out)
+    }
+
+    /// `G(tau)` at one `tau`: the sum over the rows of terms.
+    fn at(&self, tau: f64) -> Complex {
+        let mut sum = Complex::ZERO;
+        for pair in &self.rows {
+            let row = (-(self.beta - tau) * pair.em).exp();
+            if row == 0.0 {
+                continue;
+            }
+            let mut acc = Complex::ZERO;
+            for term in &pair.terms {
+                acc += term.coeff.scale((-tau * term.en).exp());
+            }
+            sum += acc.scale(row);
+        }
+        sum.scale(-1.0 / self.z_shift)
     }
 
     /// The spectral function on the `grid` with a Lorentzian of the
@@ -136,27 +148,41 @@ impl TermList {
                 "TermList::spectral_function: eta must be finite and positive, got {eta}"
             )));
         }
-        let mut out = vec![0.0f64; grid.len()];
-        for (k, &omega) in grid.iter().enumerate() {
+        for &omega in grid {
             if !omega.is_finite() {
                 return Err(Error::InvalidInput(format!(
                     "TermList::spectral_function: the frequency {omega} is not finite"
                 )));
             }
-            let mut acc = 0.0f64;
-            for pair in &self.rows {
-                for term in &pair.terms {
-                    let strength = term.strength.re;
-                    if strength == 0.0 {
-                        continue;
-                    }
-                    let d = omega + (pair.em - term.en);
-                    acc += strength * eta / (d * d + eta * eta);
-                }
-            }
-            out[k] = acc / (PI * self.z_shift);
         }
+        #[cfg(feature = "parallel")]
+        let out: Vec<f64> = grid
+            .par_iter()
+            .map(|&omega| self.spectral_at(omega, eta))
+            .collect();
+        #[cfg(not(feature = "parallel"))]
+        let out: Vec<f64> = grid
+            .iter()
+            .map(|&omega| self.spectral_at(omega, eta))
+            .collect();
         Ok(out)
+    }
+
+    /// The spectral function at one `omega` with the Lorentzian of the
+    /// half width `eta`: the sum over the terms.
+    fn spectral_at(&self, omega: f64, eta: f64) -> f64 {
+        let mut acc = 0.0f64;
+        for pair in &self.rows {
+            for term in &pair.terms {
+                let strength = term.strength.re;
+                if strength == 0.0 {
+                    continue;
+                }
+                let d = omega + (pair.em - term.en);
+                acc += strength * eta / (d * d + eta * eta);
+            }
+        }
+        acc / (PI * self.z_shift)
     }
 }
 
@@ -647,5 +673,44 @@ mod tests {
             terms.spectral_function(&[f64::NAN], 0.1),
             Err(Error::InvalidInput(_))
         ));
+    }
+
+    /// With the feature `parallel`, the values of a grid evaluated at
+    /// the same time are those of the sums done alone, bit by bit.
+    #[cfg(feature = "parallel")]
+    #[test]
+    fn the_parallel_evaluation_is_the_serial_one() {
+        let beta = 5.0;
+        let (space, h) = hubbard(2, 1.0, 4.0, 0.7);
+        let state = thermal(&h, &space, beta);
+        let lehmann = lehmann_single(
+            &state,
+            LehmannOpts {
+                channels: vec![
+                    (FactorId::new(0), FactorId::new(0)),
+                    (FactorId::new(0), FactorId::new(2)),
+                ],
+                ..LehmannOpts::default()
+            },
+        )
+        .expect("lehmann");
+        for (a, b) in [(0, 0), (0, 1)] {
+            let list = lehmann
+                .term_list(a, b, &LehmannOpts::default())
+                .expect("term list");
+            let times = grid(beta, 200);
+            let found = list.tau(&times).expect("tau");
+            let expected: Vec<Complex> = times.iter().map(|&tau| list.at(tau)).collect();
+            assert_same_bits(&found, &expected);
+            let frequencies: Vec<f64> = (-50..50).map(|k| k as f64 / 7.0).collect();
+            let found = list
+                .spectral_function(&frequencies, 0.1)
+                .expect("spectral function");
+            let expected: Vec<f64> = frequencies
+                .iter()
+                .map(|&omega| list.spectral_at(omega, 0.1))
+                .collect();
+            assert_eq!(found, expected);
+        }
     }
 }
