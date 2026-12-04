@@ -6,7 +6,7 @@
 //           subspaces of a Hamiltonian
 //
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::mem;
 
 use crate::basis::{BlockBasis, Factor, FactorId, Sector, Space, State};
@@ -158,11 +158,11 @@ impl DisjointSets {
         i
     }
 
-    /// Join the sets of `i` and `j`.
-    fn union(&mut self, i: usize, j: usize) {
+    /// Join the sets of `i` and `j`; whether they were apart.
+    fn union(&mut self, i: usize, j: usize) -> bool {
         let (mut a, mut b) = (self.find(i), self.find(j));
         if a == b {
-            return;
+            return false;
         }
         if self.rank[a] < self.rank[b] {
             mem::swap(&mut a, &mut b);
@@ -171,6 +171,19 @@ impl DisjointSets {
         if self.rank[a] == self.rank[b] {
             self.rank[a] += 1;
         }
+        true
+    }
+
+    /// The sets of the subspaces of the `partition`.
+    fn of(partition: &Partition) -> DisjointSets {
+        let mut sets = DisjointSets::new(partition.states.len());
+        for subspace in &partition.subspaces {
+            let first = partition.place[&subspace[0]];
+            for &state in &subspace[1..] {
+                sets.union(first, partition.place[&state]);
+            }
+        }
+        sets
     }
 }
 
@@ -238,86 +251,70 @@ pub fn connected_components(
     Ok(Partition::assemble(space, sectors, states, place, label))
 }
 
-/// Phase II of the automatic partition, the zigzag: every elementary
-/// ladder operator (`c` and `c^dag` of a fermionic or bosonic factor,
-/// `S^+` and `S^-` of a spin factor) and every term of the symmetry
-/// breakers must map each subspace into at most one subspace. The
-/// subspaces reached from one and the same subspace are merged, and
-/// the sweep is repeated until nothing changes. The merged subspaces
-/// stay invariant under the Hamiltonian.
-pub fn zigzag(space: &Space, partition: Partition, opts: &PartitionOpts) -> Partition {
-    // the operators whose terms must map a subspace into one subspace
-    let mut operators: Vec<(Vec<Elem>, Complex)> = Vec::new();
-    for k in 0..space.n_factors() {
-        let id = FactorId::new(k);
-        match space.factor(id) {
-            Factor::Fermion { .. } | Factor::Boson { .. } => {
-                operators.push((vec![Elem::Annihilate(id)], Complex::ONE));
-                operators.push((vec![Elem::Create(id)], Complex::ONE));
+/// The creating and the annihilating elementary operator of every
+/// factor, in the order of the factors.
+fn ladder_pairs(space: &Space) -> Vec<(Vec<Elem>, Vec<Elem>)> {
+    (0..space.n_factors())
+        .map(|k| {
+            let id = FactorId::new(k);
+            match space.factor(id) {
+                Factor::Fermion { .. } | Factor::Boson { .. } => {
+                    (vec![Elem::Create(id)], vec![Elem::Annihilate(id)])
+                }
+                Factor::Spin { .. } => (vec![Elem::Splus(id)], vec![Elem::Sminus(id)]),
             }
-            Factor::Spin { .. } => {
-                operators.push((vec![Elem::Splus(id)], Complex::ONE));
-                operators.push((vec![Elem::Sminus(id)], Complex::ONE));
-            }
-        }
-    }
-    operators.extend(
-        opts.symmetry_breakers
-            .iter()
-            .flat_map(|op| op.terms.iter())
-            .map(|term| (term.ops.clone(), term.coef.at(0.0))),
-    );
-    // the position of the image of every state under every operator,
-    // `usize::MAX` when the image is zero or outside the sectors
-    let images: Vec<Vec<usize>> = operators
+        })
+        .collect()
+}
+
+/// The position of the image of every state of the `partition` under
+/// the elementary operators `ops`, `usize::MAX` when the image is zero
+/// or outside the sectors.
+fn image(space: &Space, partition: &Partition, ops: &[Elem]) -> Vec<usize> {
+    partition
+        .states
         .iter()
-        .map(|(ops, coef)| {
-            partition
-                .states
-                .iter()
-                .map(|&state| match apply_term(space, state, ops) {
-                    Some((next, amplitude)) if amplitude * *coef != Complex::ZERO => {
-                        partition.place.get(&next).copied().unwrap_or(usize::MAX)
-                    }
-                    _ => usize::MAX,
-                })
-                .collect()
+        .map(|&state| match apply_term(space, state, ops) {
+            Some((next, amplitude)) if amplitude != Complex::ZERO => {
+                partition.place.get(&next).copied().unwrap_or(usize::MAX)
+            }
+            _ => usize::MAX,
+        })
+        .collect()
+}
+
+/// Phase II of the automatic partition, the zigzag of Seth et al.,
+/// executed in turn for every elementary ladder operator (`c` and
+/// `c^dag` of a fermionic or bosonic factor, `S^+` and `S^-` of a spin
+/// factor): the two lists of the connections between the subspaces, one
+/// for the creating and one for the annihilating operator. While a
+/// creating connection is left, the first one roots a tree: the tree is
+/// traversed depth-first, the connections of a subspace being taken
+/// from the creating list at the even levels and from the annihilating
+/// list at the odd levels, and every visited connection is removed. The
+/// subspace a connection reaches at an odd level is merged with the
+/// second level subspace, and at an even level with the root subspace.
+/// Every ladder operator is then a block matrix with at most one
+/// non-zero block in each row and in each column, and the merged
+/// subspaces stay invariant under the Hamiltonian. The symmetry
+/// breakers need no treatment here: phase I has already merged the
+/// subspaces their elements connect.
+pub fn zigzag(space: &Space, partition: Partition) -> Partition {
+    // the connections of both operators of every pair
+    let lists: Vec<(Vec<usize>, Vec<usize>)> = ladder_pairs(space)
+        .iter()
+        .map(|(creating, annihilating)| {
+            (
+                image(space, &partition, creating),
+                image(space, &partition, annihilating),
+            )
         })
         .collect();
-    let mut label = partition.label;
-    let mut members: Vec<Vec<usize>> = vec![Vec::new(); partition.subspaces.len()];
-    for (k, &set) in label.iter().enumerate() {
-        members[set].push(k);
+    let mut sets = DisjointSets::of(&partition);
+    for (creating, annihilating) in &lists {
+        zigzag_pair(&mut sets, creating, annihilating);
     }
-    loop {
-        let mut merged = false;
-        for image in &images {
-            for source in 0..members.len() {
-                let targets: BTreeSet<usize> = members[source]
-                    .iter()
-                    .filter(|&&k| image[k] != usize::MAX)
-                    .map(|&k| label[image[k]])
-                    .collect();
-                let Some(&kept) = targets.first() else {
-                    continue;
-                };
-                for other in targets {
-                    if other == kept {
-                        continue;
-                    }
-                    for &k in &members[other] {
-                        label[k] = kept;
-                    }
-                    let moved = mem::take(&mut members[other]);
-                    members[kept].extend(moved);
-                    merged = true;
-                }
-            }
-        }
-        if !merged {
-            break;
-        }
-    }
+    let label: Vec<usize> = (0..partition.states.len()).map(|k| sets.find(k)).collect();
     Partition::assemble(
         space,
         &partition.sectors,
@@ -327,11 +324,55 @@ pub fn zigzag(space: &Space, partition: Partition, opts: &PartitionOpts) -> Part
     )
 }
 
+/// The zigzag for one pair of a creating and an annihilating operator:
+/// `creating[i]` and `annihilating[i]` are the positions of the images
+/// of the state `i`, `usize::MAX` when the image is zero or outside the
+/// sectors. The connections are labelled by the subspaces as they are
+/// on entry, and the subspaces merged on the way are found through any
+/// state of them. Returns whether subspaces were merged.
+fn zigzag_pair(sets: &mut DisjointSets, creating: &[usize], annihilating: &[usize]) -> bool {
+    // the connections between the subspaces, by source subspace
+    let mut up: Vec<(usize, usize)> = Vec::new();
+    let mut down: Vec<(usize, usize)> = Vec::new();
+    for (i, (&a, &b)) in creating.iter().zip(annihilating).enumerate() {
+        if a != usize::MAX {
+            up.push((sets.find(i), sets.find(a)));
+        }
+        if b != usize::MAX {
+            down.push((sets.find(i), sets.find(b)));
+        }
+    }
+    let mut merged = false;
+    // while a creating connection is left, the first one roots a tree
+    while let Some(&(root, second)) = up.first() {
+        // the subspaces to visit, and whether they sit at an even level
+        let mut stack = vec![(root, true)];
+        while let Some((from, even)) = stack.pop() {
+            // the connections of the visited subspace leave its list
+            let list = if even { &mut up } else { &mut down };
+            let mut reached = Vec::new();
+            for &(source, target) in list.iter() {
+                if source == from {
+                    reached.push(target);
+                }
+            }
+            list.retain(|&(source, _)| source != from);
+            for target in reached {
+                // the odd levels are merged with the second level
+                // subspace, the even levels with the root subspace
+                merged |= sets.union(target, if even { second } else { root });
+                stack.push((target, !even));
+            }
+        }
+    }
+    merged
+}
+
 /// The automatic partition of the states of the `sectors`: the
-/// connected components of phase I, closed by the zigzag of phase II.
-/// The subspaces are invariant under the Hamiltonian, and the
-/// elementary ladder operators map each of them into at most one of
-/// them.
+/// connected components of phase I, merged by the zigzag of phase II.
+/// The subspaces are invariant under the Hamiltonian, and every
+/// elementary ladder operator has at most one non-zero block in each
+/// row and in each column between them.
 ///
 /// # Errors
 /// Returns the errors of `connected_components`.
@@ -344,7 +385,6 @@ pub fn autopartition(
     Ok(zigzag(
         space,
         connected_components(space, sectors, h, opts)?,
-        opts,
     ))
 }
 
@@ -352,9 +392,11 @@ pub fn autopartition(
 mod tests {
     use super::*;
 
+    use std::collections::BTreeSet;
+
     use crate::basis::{Charge, Spin};
     use crate::models::{KanamoriParams, Model};
-    use crate::ops::{Elem, Term};
+    use crate::ops::Term;
     use crate::spectrum::{DiagOpts, Diagonalized};
 
     use crate::models::{hubbard_atom, hubbard_chain, hubbard_dimer, kanamori_cluster};
@@ -406,7 +448,7 @@ mod tests {
     /// of the block spectra is the full spectrum, every block lies in
     /// one spin sector, the number of blocks is between the number of
     /// spin sectors and the number of states, and every ladder operator
-    /// maps a block into at most one block.
+    /// connects a block to at most one block in either direction.
     fn gates(model: &Model, sectors: &[Sector]) -> Partition {
         let opts = PartitionOpts::default();
         let partition =
@@ -439,10 +481,12 @@ mod tests {
         for (a, b) in joined.iter().zip(&full) {
             assert!((a - b).abs() < 1e-12, "{a} vs {b}");
         }
-        // the ladder operators map a block into at most one block
+        // the ladder operators connect a block to at most one block,
+        // and a block is reached from at most one block
         for k in 0..model.space.n_factors() {
             let id = FactorId::new(k);
             for elem in [Elem::Annihilate(id), Elem::Create(id)] {
+                let mut reached = vec![BTreeSet::new(); partition.len()];
                 for source in 0..partition.len() {
                     let targets: BTreeSet<usize> = partition
                         .subspace(source)
@@ -453,6 +497,12 @@ mod tests {
                         })
                         .collect();
                     assert!(targets.len() <= 1, "block {source} under {elem:?}");
+                    for target in targets {
+                        reached[target].insert(source);
+                    }
+                }
+                for (target, sources) in reached.iter().enumerate() {
+                    assert!(sources.len() <= 1, "block {target} under {elem:?}");
                 }
             }
         }
@@ -571,11 +621,11 @@ mod tests {
 
     /// The zigzag merges the blocks a ladder operator would split. On
     /// three modes with the conditional hopping `n_2 c^dag_1 c_0`:
-    /// phase I joins 0101 and 0110 only, and the annihilation `c_2`
-    /// maps that block onto 0001 and 0010, which phase I left apart.
-    /// They are merged; the state 0100 stays apart, as no ladder
-    /// operator reaches two blocks from the merged block or the block
-    /// {0011}.
+    /// phase I joins 0101 and 0110 only. The tree of the pair
+    /// `(c^dag_2, c_2)` rooted at 0001 goes through that block down to
+    /// 0001 and 0010, which are merged at the even level; the state
+    /// 0100 stays apart, as no ladder operator connects two blocks in
+    /// either direction afterwards.
     #[test]
     fn zigzag_merges_conflicting_blocks() {
         let space = space_of_three_modes();
@@ -603,7 +653,7 @@ mod tests {
         let first = connected_components(&space, &sectors, &conditional, &PartitionOpts::default())
             .expect("phase one");
         assert_eq!(first.sizes(), vec![1, 1, 1, 1, 2]);
-        let closed = zigzag(&space, first, &PartitionOpts::default());
+        let closed = zigzag(&space, first);
         assert_eq!(closed.sizes(), vec![2, 1, 1, 2]);
         // the merged blocks stay invariant under the Hamiltonian
         let spectrum = |blocks: &[BlockBasis]| {
