@@ -195,6 +195,9 @@ mod tests {
         let mut c = Matrix::zeros(2);
         c.set(0, 1, Complex::new(0.0, 0.5));
         c.set(1, 0, Complex::new(0.0, 0.5));
+        let mut d = Matrix::zeros(2);
+        d.set(0, 0, Complex::new(0.0, 0.5));
+        d.set(1, 1, Complex::ONE);
         for solve in [
             eigh as Solver,
             eigh_jacobi as Solver,
@@ -207,6 +210,8 @@ mod tests {
             let err = solve(&b).expect_err("not hermitian");
             assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
             let err = solve(&c).expect_err("not hermitian, complex");
+            assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+            let err = solve(&d).expect_err("imaginary diagonal");
             assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
         }
     }
