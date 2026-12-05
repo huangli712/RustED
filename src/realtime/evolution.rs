@@ -15,10 +15,10 @@ use crate::error::Error;
 use crate::linalg::Matrix;
 use crate::ops::{Elem, Expr};
 
-use crate::linalg::eigh;
+use crate::capacity::DENSE_BUDGET;
 
-/// Default budget of the stored Heisenberg operators, in bytes.
-const HISTORY_BUDGET: usize = 2 << 30;
+use crate::capacity::{dense, ensure, two_time};
+use crate::linalg::eigh;
 
 /// Squared distance below which two step Hamiltonians share their
 /// propagator.
@@ -36,8 +36,10 @@ pub struct EvolutionOpts {
     /// The inverse temperature of the initial state.
     pub beta: f64,
 
-    /// Budget of the stored Heisenberg operators of all tracked
-    /// operators, in bytes.
+    /// Budget of the evolution, in bytes: the two-time estimate
+    /// `(nsteps + 1) sum D_to D_from 16 + 4 D_max^2 16` of the stored
+    /// operators and the working matrices must fit it before the first
+    /// step, the operators stored since then at every step.
     pub budget: usize,
 }
 
@@ -48,7 +50,7 @@ impl EvolutionOpts {
         EvolutionOpts {
             dt,
             beta,
-            budget: HISTORY_BUDGET,
+            budget: DENSE_BUDGET,
         }
     }
 }
@@ -110,8 +112,7 @@ impl Layout {
             states.extend_from_slice(block.sector().states());
         }
         states.sort_unstable();
-        states.dedup();
-        if states.len() != all.len() {
+        if states.as_slice() != all.states() {
             return Err(Error::InvalidInput(
                 "Evolution: the blocks must be disjoint and cover the space".to_owned(),
             ));
@@ -245,13 +246,8 @@ impl History {
                 self.pairs.len() - 1
             }
         };
-        self.bytes += part.nrows() * part.ncols() * size_of::<Complex>();
-        if self.bytes > self.limit {
-            return Err(Error::CapacityExceeded {
-                requested: self.bytes,
-                limit: self.limit,
-            });
-        }
+        self.bytes += dense(part.nrows(), part.ncols(), 1);
+        ensure(self.bytes, self.limit)?;
         let row = &mut self.found[op][n];
         row.resize(self.pairs.len(), None);
         row[k] = Some(part);
@@ -596,6 +592,16 @@ impl Evolution {
 
         let patterns: Vec<Vec<(usize, usize)>> =
             operators.iter().map(|c| layout.pattern(c)).collect();
+        // The evolution is billed before a step is taken by the two-time
+        // estimate: the rectangular blocks the operators bridge at time
+        // zero, stored again at every step while the steps keep the
+        // block structure, and the working matrices.
+        let bridged: Vec<(usize, usize)> = patterns
+            .iter()
+            .flatten()
+            .map(|&(p, q)| (layout.rows[p].len(), layout.rows[q].len()))
+            .collect();
+        ensure(two_time(&bridged, nsteps), opts.budget)?;
         let mut history = History::new(operators.len(), nsteps, opts.budget);
         let direct_path = direct && distinct.len() == 1 && distinct[0].1.diagonal.is_some();
         if direct_path {
@@ -1036,6 +1042,20 @@ mod tests {
             .expect("c")
     }
 
+    /// Blocks listed twice cover the space between them, but they
+    /// overlap: the layout must refuse them instead of counting their
+    /// states twice.
+    #[test]
+    fn blocks_listed_twice_are_rejected() {
+        let space = space();
+        let block = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
+        let layout = Layout::new(&[block.clone(), block], &space);
+        assert!(
+            matches!(layout, Err(Error::InvalidInput(_))),
+            "a block listed twice was accepted"
+        );
+    }
+
     /// Non-commuting random steps on the whole space agree with the
     /// dense matrix products `W_n = U_{n-1} ... U_0`, the observables
     /// with `Tr[rho0 W_n^dag A W_n]`, and the memory follows the
@@ -1388,6 +1408,40 @@ mod tests {
             "history {history} B, workspace {workspace} B, peak limit {} B",
             1.24 * 1024.0 * 1024.0 * 1024.0
         );
+    }
+
+    /// The evolution is billed before the first step by the two-time
+    /// estimate: `c` bridges `56` elements among the particle-number
+    /// sectors of the dimer, stored at five times, and the working
+    /// matrices are those of the largest sector of `6` states.
+    #[test]
+    fn the_two_time_estimate_is_billed_before_the_first_step() {
+        let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
+        let blocks = fock_blocks(&space);
+        let modes = [FactorId::new(0)];
+        let tracked = Tracked {
+            modes: &modes,
+            observables: &[],
+        };
+        let estimate = 5 * 56 * 16 + 4 * 6 * 6 * 16;
+        let tight = EvolutionOpts {
+            budget: estimate - 1,
+            ..EvolutionOpts::new(0.25, 8.0)
+        };
+        let error = Evolution::quench(&h, &h, 4, &space, &blocks, tracked, &tight)
+            .expect_err("over the budget");
+        assert!(matches!(
+            error,
+            Error::CapacityExceeded { requested, limit }
+                if requested == estimate && limit == estimate - 1
+        ));
+        let exact = EvolutionOpts {
+            budget: estimate,
+            ..EvolutionOpts::new(0.25, 8.0)
+        };
+        let evo = Evolution::quench(&h, &h, 4, &space, &blocks, tracked, &exact)
+            .expect("the exact estimate fits");
+        assert_eq!(evo.history_bytes(), 5 * 56 * 16);
     }
 
     /// The budget is billed by the stored blocks.
