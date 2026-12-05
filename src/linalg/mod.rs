@@ -22,3 +22,5 @@ pub use eig::eigh_householder;
 pub use eig::eigh_jacobi;
 pub use eig::eigh_with_budget;
 pub use lanczos::lanczos;
+
+pub(crate) use jacobi::frobenius;

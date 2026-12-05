@@ -135,8 +135,9 @@ impl Lanczos {
 /// vector of the wrong length, zero or non-finite (and when `matvec`
 /// returns a vector of the wrong length), the errors of `matvec`, and
 /// `Error::NotConverged` when a Ritz residual still exceeds `opts.tol`
-/// after `opts.max_iter` iterations or the Sturm count disagrees with
-/// the spectrum of the tridiagonal matrix.
+/// after `opts.max_iter` iterations, when the budget ends before the
+/// Krylov space holds 20 vectors without being complete, or when the
+/// Sturm count disagrees with the spectrum of the tridiagonal matrix.
 pub fn lanczos<F>(dim: usize, matvec: F, opts: &LanczosOpts) -> Result<Lanczos, Error>
 where
     F: Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
@@ -210,7 +211,9 @@ where
         if due {
             let found = ritz(&basis, &alphas, &betas, dim, &matvec, opts.n_eigen)?;
             worst = found.residuals.iter().copied().fold(0.0, f64::max);
-            if worst <= opts.tol {
+            // a converged pair is trusted from MIN_KRYLOV vectors on,
+            // before that only from a complete space
+            if worst <= opts.tol && (k >= MIN_KRYLOV || k == dim) {
                 return Ok(found);
             }
         }
@@ -446,9 +449,10 @@ mod tests {
 
     use crate::basis::{Charge, Sector};
     use crate::linalg::Csr;
-    use crate::testing::Rng;
 
     use crate::models::hubbard_chain;
+
+    use crate::testing::Rng;
 
     use crate::testing::hermitian;
 
@@ -533,6 +537,37 @@ mod tests {
             let found = lanczos(30, &matvec, &opts).expect("lanczos");
             assert_lowest(&found, &expected, &vectors, &matvec, 1e-12);
         }
+    }
+
+    /// A converged pair is accepted from 20 Krylov vectors on, earlier
+    /// only from a complete space: the eigenvector of a higher
+    /// eigenvalue as the start vector, with a budget of one iteration,
+    /// has a zero residual and must still not pass for the lowest pair.
+    #[test]
+    fn a_shallow_krylov_space_accepts_nothing() {
+        let diagonal = || {
+            let mut a = Matrix::zeros(2);
+            a.set(0, 0, Complex::from(3.0));
+            product(a)
+        };
+        let opts = LanczosOpts {
+            n_eigen: 1,
+            max_iter: 1,
+            tol: 1e-10,
+            start: Some(vec![Complex::ONE, Complex::ZERO]),
+        };
+        let err = lanczos(2, diagonal(), &opts).expect_err("one vector is not enough");
+        assert!(
+            matches!(err, Error::NotConverged { iterations: 1, residual } if residual <= 1e-10),
+            "{err:?}"
+        );
+        // the complete space of the two states is accepted at once
+        let opts = LanczosOpts {
+            max_iter: 2,
+            ..opts
+        };
+        let found = lanczos(2, diagonal(), &opts).expect("the complete space");
+        assert_eq!(found.eigenvalues(), [0.0]);
     }
 
     /// The lowest five eigenpairs of Hubbard blocks held in a sparse
