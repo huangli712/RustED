@@ -96,9 +96,10 @@ impl ThermalState {
     pub fn expectation(&self, op: &Expr) -> Result<Complex, Error> {
         let mut sum = Complex::ZERO;
         for (b, block) in self.diag.blocks.iter().enumerate() {
-            let basis = &block.basis;
-            let dense = op.assemble_projected(&self.diag.space, basis, basis, 0.0)?;
-            let eig = block.evecs.adjoint().matmul(&dense).matmul(&block.evecs);
+            let eig = self
+                .diag
+                .rotated(op, b, b, 0.0)?
+                .unwrap_or_else(|| Matrix::zeros(block.basis.len()));
             for (n, w) in self.weights[b].iter().enumerate() {
                 sum += eig.get(n, n).scale(*w);
             }
@@ -201,7 +202,7 @@ mod tests {
 
     use crate::testing::Rng;
 
-    use crate::testing::{hermitian, hubbard, thermal};
+    use crate::testing::{hermitian, hubbard, mixed_blocks, thermal};
 
     /// The Hubbard atom: `Z`, `n_up = n_down` and `d` against the
     /// closed forms.
@@ -295,5 +296,55 @@ mod tests {
         }
         let total: f64 = (0..4).map(|k| state.n(ids[k]).expect("n")).sum();
         assert!((rho[0].re + rho[3].re - total / 2.0).abs() < 1e-13);
+    }
+
+    /// `expectation` is `sum_n w_n (V^dag T^dag O T V)_nn / Z_shift`
+    /// with the dense blocks of the operator, bit for bit: Fock blocks
+    /// and projected blocks, an operator without elements on a block.
+    #[test]
+    fn expectation_is_the_rotated_dense_block() {
+        let (space, h) = hubbard(3, 1.0, 4.0, 0.7);
+        let mut rng = Rng(2026_1205);
+        let blocks = mixed_blocks(&space, &mut rng);
+        let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
+        let state = ThermalState::new(diag, 0.8).expect("thermal state");
+        let ids = space.original_order();
+        let number = |id: FactorId| Expr::new(Complex::ONE, vec![Elem::Number(id)]);
+        let hop = |a: FactorId, b: FactorId| {
+            Expr::new(Complex::ONE, vec![Elem::Create(a), Elem::Annihilate(b)])
+        };
+        let ops = [
+            hop(ids[0], ids[1]),
+            number(ids[3]),
+            Expr::new(
+                Complex::ONE,
+                vec![Elem::Number(ids[2]), Elem::Number(ids[5])],
+            ),
+            hop(ids[4], ids[1]) + number(ids[0]).scale(Complex::new(0.3, 0.2)),
+            h.clone(),
+        ];
+        for op in &ops {
+            let mut expected = Complex::ZERO;
+            for (b, block) in state.diag.blocks.iter().enumerate() {
+                let basis = &block.basis;
+                let dense = op
+                    .assemble_projected(&state.diag.space, basis, basis, 0.0)
+                    .expect("block");
+                let eig = block.evecs.adjoint().matmul(&dense).matmul(&block.evecs);
+                for (n, w) in state.weights[b].iter().enumerate() {
+                    expected += eig.get(n, n).scale(*w);
+                }
+            }
+            assert_eq!(
+                state.expectation(op).expect("expectation"),
+                expected.scale(1.0 / state.z_shift)
+            );
+        }
+        // an operator that leaves a block has no expectation value
+        let leaving = Expr::new(Complex::ONE, vec![Elem::Annihilate(ids[0])]);
+        assert!(matches!(
+            state.expectation(&leaving),
+            Err(Error::InvalidInput(_))
+        ));
     }
 }
