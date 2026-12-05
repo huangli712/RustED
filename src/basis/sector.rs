@@ -12,8 +12,7 @@ use std::mem::size_of;
 use crate::basis::{Factor, FactorId, Space, Spin, State};
 use crate::error::Error;
 
-/// Default budget for the state list of a sector, in bytes.
-const STATE_BUDGET: usize = 2 << 30;
+use crate::capacity::DENSE_BUDGET;
 
 /// Charges accumulated over the slots visited so far: `(n_up, n_down,
 /// 2 S^z)`.
@@ -64,10 +63,10 @@ impl Sector {
 
         let size = count_states(space, &ranges, &targets);
         let requested = size.saturating_mul(size_of::<State>() as u128);
-        if requested > STATE_BUDGET as u128 {
+        if requested > DENSE_BUDGET as u128 {
             return Err(Error::CapacityExceeded {
                 requested: usize::try_from(requested).unwrap_or(usize::MAX),
-                limit: STATE_BUDGET,
+                limit: DENSE_BUDGET,
             });
         }
 
@@ -125,10 +124,10 @@ impl Sector {
             sectors.push(sector);
         }
         let requested = size as u128 * size_of::<State>() as u128;
-        if requested > STATE_BUDGET as u128 {
+        if requested > DENSE_BUDGET as u128 {
             return Err(Error::CapacityExceeded {
                 requested: usize::try_from(requested).unwrap_or(usize::MAX),
-                limit: STATE_BUDGET,
+                limit: DENSE_BUDGET,
             });
         }
         let mut states = Vec::with_capacity(
