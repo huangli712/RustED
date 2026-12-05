@@ -88,9 +88,10 @@ impl RealTime {
     pub fn expectation(&self, op: &Expr, grid: &[f64]) -> Result<Vec<Complex>, Error> {
         let mut out = vec![Complex::ZERO; grid.len()];
         for (b, block) in self.post.blocks.iter().enumerate() {
-            let basis = &block.basis;
-            let dense = op.assemble_projected(&self.post.space, basis, basis, 0.0)?;
-            let rotated = block.evecs.adjoint().matmul(&dense).matmul(&block.evecs);
+            let rotated = self
+                .post
+                .rotated(op, b, b, 0.0)?
+                .unwrap_or_else(|| Matrix::zeros(block.basis.len()));
             self.accumulate(b, &rotated, grid, &mut out)?;
         }
         Ok(out)
@@ -190,7 +191,7 @@ mod tests {
 
     use crate::testing::Rng;
 
-    use crate::testing::{fock_blocks, hermitian, thermal};
+    use crate::testing::{fock_blocks, hermitian, hubbard, mixed_blocks, thermal};
 
     /// The grid of the tests.
     const GRID: [f64; 5] = [0.0, 0.3, 1.7, 4.0, 12.5];
@@ -387,5 +388,52 @@ mod tests {
         assert!(values.iter().all(|v| v.im.abs() < 1e-13));
         assert!(values[0].abs() < 1e-13);
         assert!(values.windows(2).any(|w| (w[0] - w[1]).abs() > 1e-3));
+    }
+
+    /// `expectation` is the spectral sum with the dense blocks of the
+    /// operator, bit for bit: Fock blocks and projected blocks, an
+    /// operator without elements on a block.
+    #[test]
+    fn expectation_is_the_rotated_dense_block() {
+        let (space, h0) = hubbard(3, 1.0, 4.0, 0.7);
+        let h1 = hubbard(3, 0.9, 3.5, 0.7).1;
+        let mut rng = Rng(2026_1205);
+        let blocks = mixed_blocks(&space, &mut rng);
+        let real = RealTime::quench_constant(&h0, &h1, &space, &blocks, 0.8, &DiagOpts::default())
+            .expect("quench");
+        let ids = space.original_order();
+        let number = |id: FactorId| Expr::new(Complex::ONE, vec![Elem::Number(id)]);
+        let hop = |a: FactorId, b: FactorId| {
+            Expr::new(Complex::ONE, vec![Elem::Create(a), Elem::Annihilate(b)])
+        };
+        let ops = [
+            hop(ids[0], ids[1]),
+            number(ids[3]),
+            Expr::new(
+                Complex::ONE,
+                vec![Elem::Number(ids[2]), Elem::Number(ids[5])],
+            ),
+            hop(ids[4], ids[1]) + number(ids[0]).scale(Complex::new(0.3, 0.2)),
+            h1.clone(),
+        ];
+        for op in &ops {
+            let mut expected = vec![Complex::ZERO; GRID.len()];
+            for (b, block) in real.post.blocks.iter().enumerate() {
+                let basis = &block.basis;
+                let dense = op
+                    .assemble_projected(&real.post.space, basis, basis, 0.0)
+                    .expect("block");
+                let rotated = block.evecs.adjoint().matmul(&dense).matmul(&block.evecs);
+                real.accumulate(b, &rotated, &GRID, &mut expected)
+                    .expect("accumulate");
+            }
+            assert_eq!(real.expectation(op, &GRID).expect("expectation"), expected);
+        }
+        // an operator that leaves a block has no expectation value
+        let leaving = Expr::new(Complex::ONE, vec![Elem::Annihilate(ids[0])]);
+        assert!(matches!(
+            real.expectation(&leaving, &GRID),
+            Err(Error::InvalidInput(_))
+        ));
     }
 }

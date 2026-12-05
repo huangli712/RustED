@@ -134,7 +134,7 @@ impl Split {
                 a += value * stride_a;
                 stride_a *= piece.levels;
                 if piece.fermion && value == 1 {
-                    parity ^= (state & piece.below).count_ones();
+                    parity ^= (state & piece.below).count_ones() & 1;
                 }
             } else {
                 b += value * stride_b;
@@ -145,12 +145,29 @@ impl Split {
     }
 
     /// The states of the whole space on the grid of the system and the
-    /// environment indices with their signs: `table[a][b]`.
-    fn table(&self, dim: usize) -> Vec<Vec<(usize, f64)>> {
-        let mut table = vec![vec![(0usize, 0.0f64); self.environment]; self.system];
-        for state in 0..dim {
-            let (a, b, sign) = self.split(state as State);
-            table[a][b] = (state, sign);
+    /// environment indices: `table[a][b]` carries the packed state, its
+    /// position among the states of the space and its sign. The states
+    /// are counted in mixed radix over the levels of the factors, so the
+    /// positions are dense also when a factor has a number of levels
+    /// that is not a power of two.
+    fn table(&self, dim: usize) -> Vec<Vec<(usize, usize, f64)>> {
+        let mut table = vec![vec![(0usize, 0usize, 0.0f64); self.environment]; self.system];
+        // the digits of the packed state, by factor in the order of the bits
+        let mut digits = vec![0usize; self.pieces.len()];
+        for position in 0..dim {
+            let mut state: State = 0;
+            for (piece, &value) in self.pieces.iter().zip(&digits) {
+                state |= (value as State) << piece.offset;
+            }
+            let (a, b, sign) = self.split(state);
+            table[a][b] = (state as usize, position, sign);
+            for (piece, digit) in self.pieces.iter().zip(&mut digits) {
+                *digit += 1;
+                if *digit < piece.levels {
+                    break;
+                }
+                *digit = 0;
+            }
         }
         table
     }
@@ -181,7 +198,7 @@ pub fn partial_trace(space: &Space, system: &[FactorId], op: &Matrix) -> Result<
     for (row, states) in table.iter().enumerate() {
         for (column, others) in table.iter().enumerate() {
             let mut acc = Complex::ZERO;
-            for (&(state, sign), &(other, other_sign)) in states.iter().zip(others) {
+            for (&(_, state, sign), &(_, other, other_sign)) in states.iter().zip(others) {
                 acc += op.get(state, other).scale(sign * other_sign);
             }
             out.set(row, column, acc);
@@ -212,7 +229,7 @@ fn amplitude(basis: &BlockBasis, psi: &Matrix, column: usize, state: State) -> C
 /// column `column` of `psi` on the `basis`, weighted by `weight`.
 fn accumulate(
     split: &Split,
-    table: &[Vec<(usize, f64)>],
+    table: &[Vec<(usize, usize, f64)>],
     out: &mut Matrix,
     weight: f64,
     basis: &BlockBasis,
@@ -224,7 +241,7 @@ fn accumulate(
     let mut m = vec![vec![Complex::ZERO; split.environment]; split.system];
     for (a, row) in m.iter_mut().enumerate() {
         for (b, slot) in row.iter_mut().enumerate() {
-            let (state, sign) = table[a][b];
+            let (state, _, sign) = table[a][b];
             *slot = amplitude(basis, psi, column, state as State).scale(sign);
         }
     }
@@ -506,6 +523,94 @@ mod tests {
             rho.get(1, 0).re
         );
         assert!(rho.get(1, 0).im.abs() < 1e-14);
+    }
+
+    /// A system mode above the environment modes crosses the occupied
+    /// ones on its way to the low bits: one or three of them give the
+    /// sign `-1`, two of them give `+1`. The superpositions
+    /// `(|env, 0> + |env, 1>) / sqrt 2` of the modes `e0 e1 e2 s3`
+    /// keep or lose their coherence accordingly.
+    #[test]
+    fn the_sign_counts_the_occupied_environment_modes_below() {
+        let root = Complex::from(FRAC_1_SQRT_2);
+        let space = Space::new((0..4).map(fermion).collect()).expect("space");
+        let basis = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
+        let system = [FactorId::new(3)];
+        // the occupied environment modes and the sign of the reduction
+        let cases: &[(&[usize], f64)] = &[
+            (&[0], -1.0),
+            (&[0, 1], 1.0),
+            (&[1, 2], 1.0),
+            (&[0, 1, 2], -1.0),
+        ];
+        for &(occupied, sign) in cases {
+            let environment: usize = occupied.iter().map(|&k| 1 << k).sum();
+            let mut psi = Matrix::zeros_shape(space.dim(), 1);
+            psi.set(environment, 0, root);
+            psi.set(environment | 8, 0, root);
+            let rho = reduced_pure(&space, &system, &[(1.0, &basis, &psi)]).expect("reduction");
+            assert!(
+                (rho.get(1, 0).re - sign / 2.0).abs() < 1e-14,
+                "environment {occupied:?}: {} vs {}",
+                rho.get(1, 0).re,
+                sign / 2.0
+            );
+        }
+    }
+
+    /// A spin 1 has three levels, so the packed states of two of them
+    /// skip every fourth bit pattern: `(|00> + |22>) / sqrt 2` still
+    /// reduces to the maximally mixed state of two of the three levels.
+    #[test]
+    fn three_level_factors_reduce_like_two_level_ones() {
+        let space =
+            Space::new((0..2).map(|site| Factor::Spin { site, s2: 2 }).collect()).expect("space");
+        let basis = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
+        let mut psi = Matrix::zeros_shape(space.dim(), 1);
+        for packed in [0usize, 10usize] {
+            let row = basis
+                .sector()
+                .position(packed as State)
+                .expect("a state of the sector");
+            psi.set(row, 0, Complex::from(FRAC_1_SQRT_2));
+        }
+        let system = [FactorId::new(0)];
+        let rho = reduced_pure(&space, &system, &[(1.0, &basis, &psi)]).expect("reduction");
+        let mut expected = Matrix::zeros_shape(3, 3);
+        for level in [0, 2] {
+            expected.set(level, level, Complex::new(0.5, 0.0));
+        }
+        assert!(agree(&rho, &expected, 1e-14));
+        let entropy = entanglement_entropy(&rho).expect("entropy");
+        assert!((entropy - 2.0f64.ln()).abs() < 1e-14, "{entropy}");
+
+        // the partial trace of the evolution `exp(-i t sum_k e_k m_k)`
+        // is the environment trace times the evolution of the system
+        let (epsilon, time) = ([0.3, -0.7], 0.9);
+        let phase = |energy: f64| Complex::new((energy * time).cos(), -(energy * time).sin());
+        let mut evolution = Matrix::identity(space.dim());
+        for a in 0..3 {
+            for c in 0..3 {
+                let position = basis
+                    .sector()
+                    .position((a + 4 * c) as State)
+                    .expect("a state of the sector");
+                evolution.set(
+                    position,
+                    position,
+                    phase(epsilon[0] * a as f64 + epsilon[1] * c as f64),
+                );
+            }
+        }
+        let traced = partial_trace(&space, &system, &evolution).expect("partial trace");
+        let environment = (0..3)
+            .map(|c| phase(epsilon[1] * c as f64))
+            .fold(Complex::ZERO, |acc, z| acc + z);
+        let mut product = Matrix::zeros_shape(3, 3);
+        for a in 0..3 {
+            product.set(a, a, environment * phase(epsilon[0] * a as f64));
+        }
+        assert!(agree(&traced, &product, 1e-13));
     }
 
     /// The reduction of a thermal state agrees with the partial trace
