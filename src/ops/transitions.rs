@@ -9,6 +9,7 @@
 #[cfg(test)]
 use std::cell::Cell;
 
+#[cfg(test)]
 use std::mem::size_of;
 
 use crate::basis::{BlockBasis, Factor, Sector, Space};
@@ -17,10 +18,11 @@ use crate::error::Error;
 use crate::linalg::{Csr, Matrix};
 use crate::ops::{Elem, Expr};
 
-use crate::ops::apply_term;
+use crate::capacity::DENSE_BUDGET;
 
-/// Default budget of a dense block, in bytes.
-const BLOCK_BUDGET: usize = 2 << 30;
+use crate::capacity::{dense, ensure};
+use crate::linalg::frobenius;
+use crate::ops::apply_term;
 
 /// Hermiticity tolerance relative to the Frobenius norm.
 pub(crate) const HERMITICITY_TOLERANCE: f64 = 1e-12;
@@ -147,8 +149,7 @@ impl Expr {
     pub fn check_hermitian(&self, space: &Space, sector: &Sector, t: f64) -> Result<(), Error> {
         let table = self.transitions(space, sector, sector, t)?;
         let entries = table.entries();
-        let norm: f64 = entries.iter().map(|entry| entry.value.abs_sqr()).sum();
-        let tolerance = HERMITICITY_TOLERANCE * norm.sqrt();
+        let tolerance = HERMITICITY_TOLERANCE * frobenius(entries.iter().map(|entry| &entry.value));
         let mut worst = 0.0f64;
         for entry in entries {
             let mirror = entries
@@ -181,17 +182,7 @@ impl Expr {
         t: f64,
     ) -> Result<Matrix, Error> {
         let table = self.transitions(space, from, to, t)?;
-        let requested = to
-            .len()
-            .checked_mul(from.len())
-            .and_then(|n| n.checked_mul(size_of::<Complex>()))
-            .unwrap_or(usize::MAX);
-        if requested > BLOCK_BUDGET {
-            return Err(Error::CapacityExceeded {
-                requested,
-                limit: BLOCK_BUDGET,
-            });
-        }
+        ensure(dense(to.len(), from.len(), 1), DENSE_BUDGET)?;
         Ok(to_dense(&table, to.len(), from.len()))
     }
 }
@@ -458,7 +449,7 @@ mod tests {
             csr.bytes(),
             expected * (size_of::<usize>() + size_of::<Complex>()) + (dim + 1) * size_of::<usize>()
         );
-        assert!(dim * dim * size_of::<Complex>() > BLOCK_BUDGET);
+        assert!(dense(dim, dim, 1) > DENSE_BUDGET);
 
         // one product: the image of a basis vector is its column
         let mut e = vec![Complex::ZERO; dim];

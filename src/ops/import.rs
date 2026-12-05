@@ -15,6 +15,7 @@ use crate::ops::{Cached, Elem, Entry, Expr, Term, TransitionTable};
 use crate::ops::HERMITICITY_TOLERANCE;
 
 use crate::ops::{apply_term, occupation};
+use crate::linalg::frobenius;
 
 impl Expr {
     /// The operator expression of the Hermitian block `a` of a sector:
@@ -37,7 +38,6 @@ impl Expr {
                 a.ncols()
             )));
         }
-        let mut norm = 0.0;
         for i in 0..n {
             for j in 0..n {
                 let value = a.get(i, j);
@@ -46,12 +46,11 @@ impl Expr {
                         "Expr::from_dense_matrix: the entry ({i}, {j}) is not finite"
                     )));
                 }
-                norm += value.abs_sqr();
             }
         }
-        let tolerance = HERMITICITY_TOLERANCE * norm.sqrt();
+        let tolerance = HERMITICITY_TOLERANCE * frobenius(a.raw().iter());
         for i in 0..n {
-            for j in 0..i {
+            for j in 0..=i {
                 let violation = (a.get(i, j) - a.get(j, i).conj()).abs();
                 if violation > tolerance {
                     return Err(Error::HermiticityViolation {
@@ -140,9 +139,8 @@ fn pin(space: &Space, state: State) -> Vec<Elem> {
 mod tests {
     use super::*;
 
-    use crate::basis::Charge;
-    use crate::basis::FactorId;
-    use crate::basis::Spin;
+    use crate::basis::{Charge, FactorId, Spin};
+
     use crate::ops::scans;
 
     /// Small deterministic xorshift generator.
@@ -309,6 +307,15 @@ mod tests {
         let err = Expr::from_dense_matrix(&space, &n2, &a)
             .err()
             .expect("not hermitian");
+        assert!(
+            matches!(err, Error::HermiticityViolation { violation, tolerance } if violation > tolerance),
+            "{err:?}"
+        );
+        let mut a = hermitian(6, true, &mut rng);
+        a.set(2, 2, Complex::new(0.0, 0.5));
+        let err = Expr::from_dense_matrix(&space, &n2, &a)
+            .err()
+            .expect("imaginary diagonal");
         assert!(
             matches!(err, Error::HermiticityViolation { violation, tolerance } if violation > tolerance),
             "{err:?}"
