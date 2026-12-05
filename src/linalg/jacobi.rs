@@ -13,20 +13,35 @@ use crate::linalg::Matrix;
 /// Maximum number of Jacobi sweeps.
 const MAX_SWEEPS: usize = 100;
 
-/// Hermiticity violation of `a`, `max |a_ij - a_ji^*|` over one plus
-/// the Frobenius norm.
+/// Frobenius norm `sqrt(sum |z|^2)` of the `values`, scaled by their
+/// largest magnitude so that the squares neither overflow nor
+/// underflow.
+pub(crate) fn frobenius<'a>(values: impl Iterator<Item = &'a Complex> + Clone) -> f64 {
+    let scale = values.clone().map(|z| z.abs()).fold(0.0, f64::max);
+    if scale == 0.0 || !scale.is_finite() {
+        return scale;
+    }
+    scale
+        * values
+            .map(|z| (z.abs() / scale).powi(2))
+            .sum::<f64>()
+            .sqrt()
+}
+
+/// Hermiticity violation of `a`, `max |a_ij - a_ji^*|` over all the
+/// entries, the diagonal ones included, over one plus the Frobenius
+/// norm.
 pub(crate) fn hermiticity_violation(a: &Matrix) -> f64 {
-    let mut norm = 0.0f64;
     let mut worst = 0.0f64;
     for i in 0..a.nrows() {
-        for j in 0..a.ncols() {
-            norm += a.get(i, j).abs_sqr();
-        }
+        // a diagonal entry differs from its conjugate by twice its
+        // imaginary part
+        worst = worst.max(2.0 * a.get(i, i).im.abs());
         for j in 0..i {
             worst = worst.max((a.get(i, j) - a.get(j, i).conj()).abs());
         }
     }
-    worst / (1.0 + norm.sqrt())
+    worst / (1.0 + frobenius(a.raw().iter()))
 }
 
 /// Off-diagonal norm of the real symmetric `n * n` matrix `m`.
@@ -282,6 +297,23 @@ mod tests {
         assert_eq!(hermiticity_violation(&a), 0.0);
         let mut b = a.clone();
         b.set(0, 1, b.get(0, 1) * 2.0);
+        assert!(hermiticity_violation(&b) > 1e-13);
+    }
+
+    /// An imaginary diagonal entry is a Hermiticity violation of twice
+    /// its magnitude, and the violation stays relative to the norm also
+    /// when the squares of the entries would overflow.
+    #[test]
+    fn imaginary_diagonal_and_large_entries() {
+        let mut a = Matrix::zeros(2);
+        a.set(0, 0, Complex::new(0.0, 0.5));
+        a.set(1, 1, Complex::ONE);
+        let expected = 1.0 / (1.0 + 1.25f64.sqrt());
+        assert!((hermiticity_violation(&a) - expected).abs() < 1e-15);
+        let mut b = Matrix::zeros(2);
+        b.set(0, 0, Complex::from(1e200));
+        b.set(1, 1, Complex::from(1e200));
+        b.set(0, 1, Complex::from(2e200));
         assert!(hermiticity_violation(&b) > 1e-13);
     }
 }
