@@ -16,10 +16,10 @@ use crate::linalg::Matrix;
 use crate::ops::{Elem, Expr};
 use crate::spectrum::{Diagonalized, ThermalState};
 
-use crate::greens::iomega;
+use crate::capacity::DENSE_BUDGET;
 
-/// The default memory of the candidate chains of one channel, in bytes.
-const TERM_BUDGET: usize = 2 << 30;
+use crate::capacity::ensure;
+use crate::greens::iomega;
 
 /// The orderings of the three operators at positive times by decreasing
 /// time `(p, q, r)`, the fourth operator staying at the time zero.
@@ -134,11 +134,11 @@ pub struct TwoParticleOpts {
 }
 
 impl Default for TwoParticleOpts {
-    /// No channel and the memory of `TERM_BUDGET`.
+    /// No channel and the default budget `DENSE_BUDGET`.
     fn default() -> TwoParticleOpts {
         TwoParticleOpts {
             channels: Vec::new(),
-            budget: TERM_BUDGET,
+            budget: DENSE_BUDGET,
         }
     }
 }
@@ -451,12 +451,7 @@ pub fn two_particle(ts: &ThermalState, opts: &TwoParticleOpts) -> Result<TwoPart
         let operators = operators(&diag.space, channel)?;
         let found = pruned(ts, &links(diag, &operators)?);
         let requested = found.terms.iter().map(Vec::len).sum::<usize>() * size_of::<Term>();
-        if requested > opts.budget {
-            return Err(Error::CapacityExceeded {
-                requested,
-                limit: opts.budget,
-            });
-        }
+        ensure(requested, opts.budget)?;
         channels.push(found);
     }
     Ok(TwoParticle::assemble(ts, channels))

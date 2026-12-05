@@ -15,8 +15,9 @@ use crate::linalg::Matrix;
 use crate::ops::{Elem, Expr};
 use crate::spectrum::{Diagonalized, ThermalState};
 
-/// Default memory of the chains of one ordering, in bytes.
-const CHAIN_BUDGET: usize = 2 << 30;
+use crate::capacity::DENSE_BUDGET;
+
+use crate::capacity::ensure;
 
 /// The blocks an operator leads to from one block, with the matrix
 /// elements between the eigenstates of the two blocks.
@@ -55,10 +56,10 @@ pub struct MultiTimeOpts {
 }
 
 impl Default for MultiTimeOpts {
-    /// The memory of `CHAIN_BUDGET`.
+    /// The default budget `DENSE_BUDGET`.
     fn default() -> MultiTimeOpts {
         MultiTimeOpts {
-            budget: CHAIN_BUDGET,
+            budget: DENSE_BUDGET,
         }
     }
 }
@@ -203,12 +204,7 @@ impl MultiTime {
         for order in orderings(k) {
             let found = chains(ts, &linked, &order, k, sign(&order));
             let requested = found.len() * size_of::<Chain>();
-            if requested > opts.budget {
-                return Err(Error::CapacityExceeded {
-                    requested,
-                    limit: opts.budget,
-                });
-            }
+            ensure(requested, opts.budget)?;
             orders.push(order);
             lists.push(found);
         }

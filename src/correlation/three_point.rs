@@ -15,11 +15,11 @@ use crate::error::Error;
 use crate::ops::{Elem, Expr};
 use crate::spectrum::ThermalState;
 
+use crate::capacity::DENSE_BUDGET;
+
+use crate::capacity::ensure;
 use crate::correlation::multi_time::{chains, links};
 use crate::greens::iomega;
-
-/// Default memory of the chains of one region, in bytes.
-const CHAIN_BUDGET: usize = 2 << 30;
 
 /// Below it the triangle integral is evaluated by its series: the
 /// largest of `|a beta|`, `|c beta|` and `|(a + c) beta|`.
@@ -57,11 +57,11 @@ pub struct ThreePointOpts {
 
 impl ThreePointOpts {
     /// The settings of the susceptibility of the `modes`, with the
-    /// memory of `CHAIN_BUDGET`.
+    /// default budget `DENSE_BUDGET`.
     pub fn new(modes: (FactorId, FactorId, FactorId, FactorId)) -> ThreePointOpts {
         ThreePointOpts {
             modes,
-            budget: CHAIN_BUDGET,
+            budget: DENSE_BUDGET,
         }
     }
 }
@@ -285,12 +285,7 @@ pub fn three_point(
     let region = |positions: &[usize], sign: f64, latest_is_first: bool| -> Result<Region, Error> {
         let found = chains(ts, &linked, positions, 3, Complex::from(sign));
         let requested = found.len() * size_of::<Chain>();
-        if requested > opts.budget {
-            return Err(Error::CapacityExceeded {
-                requested,
-                limit: opts.budget,
-            });
-        }
+        ensure(requested, opts.budget)?;
         Ok(Region {
             chains: found,
             latest_is_first,

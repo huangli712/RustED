@@ -11,11 +11,10 @@ use crate::error::Error;
 use crate::greens::{Lehmann, LehmannOpts};
 use crate::spectrum::ThermalState;
 
+use crate::capacity::DENSE_BUDGET;
+
 use crate::correlation::two_particle;
 use crate::greens::lehmann_single;
-
-/// Default memory of the candidate chains of one channel, in bytes.
-const TERM_BUDGET: usize = 2 << 30;
 
 /// The settings of full vertices.
 #[derive(Clone, Debug)]
@@ -28,11 +27,11 @@ pub struct VertexOpts {
 }
 
 impl Default for VertexOpts {
-    /// No channel and the memory of `TERM_BUDGET`.
+    /// No channel and the default budget `DENSE_BUDGET`.
     fn default() -> VertexOpts {
         VertexOpts {
             channels: Vec::new(),
-            budget: TERM_BUDGET,
+            budget: DENSE_BUDGET,
         }
     }
 }
@@ -252,7 +251,7 @@ mod tests {
         .expect("Space::new");
         let h = Expr::new(Complex::new(0.7, 0.0), vec![Elem::Number(FactorId::new(0))]);
         let state = thermal(&h, &space, beta);
-        let full = vertex(&state, &options(&[(0, 0, 0, 0)], TERM_BUDGET)).expect("vertex");
+        let full = vertex(&state, &options(&[(0, 0, 0, 0)], DENSE_BUDGET)).expect("vertex");
         let found = full.imfreq(0, &triples(3)).expect("imfreq");
         let worst = magnitude(&found);
         eprintln!("one free level: the vertex {worst:.3e}");
@@ -279,7 +278,7 @@ mod tests {
             (1, 3, 3, 1),
             (0, 1, 1, 0),
         ];
-        let full = vertex(&state, &options(&channels, TERM_BUDGET)).expect("vertex");
+        let full = vertex(&state, &options(&channels, DENSE_BUDGET)).expect("vertex");
         let points = triples(2);
         for (index, &(i, j, k, l)) in channels.iter().enumerate() {
             let found = full.imfreq(index, &points).expect("imfreq");
@@ -409,7 +408,7 @@ mod tests {
             let (space, h) = hubbard(1, 0.0, u, mu);
             let state = thermal(&h, &space, beta);
             let channels = [(0, 1, 0, 1), (0, 0, 0, 0), (0, 1, 1, 0), (1, 0, 0, 1)];
-            let full = vertex(&state, &options(&channels, TERM_BUDGET)).expect("vertex");
+            let full = vertex(&state, &options(&channels, DENSE_BUDGET)).expect("vertex");
             // The triples off the three lines `n_1 = n_3` (the Wick
             // part), `n_2 = n_3` and `n_1 + n_2 + 1 = 0` (denominators of
             // the closed form). The first two hold `7 x 7` points and
@@ -450,7 +449,7 @@ mod tests {
             "{found:?}"
         );
 
-        let full = vertex(&state, &options(&[(0, 0, 0, 0)], TERM_BUDGET)).expect("vertex");
+        let full = vertex(&state, &options(&[(0, 0, 0, 0)], DENSE_BUDGET)).expect("vertex");
         assert_eq!(full.len(), 1);
         let found = full.imfreq(1, &[(0, 0, 0)]);
         assert!(matches!(found, Err(Error::InvalidInput(_))), "{found:?}");
