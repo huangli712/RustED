@@ -246,11 +246,14 @@ fn multi_time_functions_against_pyed() {
             .zip(&case.spectrum)
             .map(|(a, b)| (a - b).abs())
             .fold(0.0, f64::max);
+        eprintln!("{}: the spectrum {found:.3e}", case.name);
         assert!(found < 1e-10, "{}: the spectrum, {found}", case.name);
 
         let state = ThermalState::new(diag, case.beta).expect("thermal state");
-        let found = (-case.beta * state.energy_min()).exp() * state.shifted_partition_function();
-        let found = (found - case.partition_function).abs() / case.partition_function;
+        // the reference shifts the weights by the ground energy, as `ThermalState` does
+        let found = (state.shifted_partition_function() - case.partition_function).abs()
+            / case.partition_function;
+        eprintln!("{}: the partition function {found:.3e}", case.name);
         assert!(
             found < 1e-12,
             "{}: the partition function, {found}",
@@ -269,6 +272,7 @@ fn multi_time_functions_against_pyed() {
             .map(|g| -Complex::new(g[0], g[1]))
             .collect();
         let found = distance(&found, &expected);
+        eprintln!("{}: g(tau) {found:.3e}", case.name);
         assert!(found < TOL, "{}: g(tau), {found}", case.name);
 
         // `<T c(t1) c^dag(t2) (c c^dag)(0)>`
@@ -295,6 +299,7 @@ fn multi_time_functions_against_pyed() {
             .map(|p| Complex::new(p.2, p.3))
             .collect();
         let found = distance(&found, &expected);
+        eprintln!("{}: G3 {found:.3e}", case.name);
         assert!(found < TOL, "{}: G3, {found}", case.name);
 
         // `<T c(t1) c^dag(t2) c(t3) c^dag(0)>`
@@ -314,6 +319,7 @@ fn multi_time_functions_against_pyed() {
             .map(|p| Complex::new(p.3, p.4))
             .collect();
         let found = distance(&found, &expected);
+        eprintln!("{}: G4 {found:.3e}", case.name);
         assert!(found < TOL, "{}: G4, {found}", case.name);
     }
 }
