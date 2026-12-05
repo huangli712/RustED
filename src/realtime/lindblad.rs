@@ -10,12 +10,9 @@ use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
 
-use crate::linalg::eigh;
+use crate::capacity::LIND_BLAD_DIM;
 
-/// Largest dimension the evolution accepts. The bound limits the
-/// storage of the stages, it does not make a stiff generator tractable:
-/// the explicit pair needs steps of the scale of the fastest rate.
-const MAX_DIM: usize = 128;
+use crate::linalg::eigh;
 
 /// Relative tolerance above which a matrix is not Hermitian.
 const HERMITICITY: f64 = 1e-12;
@@ -137,9 +134,9 @@ impl Lindblad {
                 hamiltonian.ncols()
             )));
         }
-        if dim > MAX_DIM {
+        if dim > LIND_BLAD_DIM {
             return Err(Error::InvalidInput(format!(
-                "Lindblad: at most {MAX_DIM} states, got {dim}"
+                "Lindblad: at most {LIND_BLAD_DIM} states, got {dim}"
             )));
         }
         check_finite(hamiltonian, "the Hamiltonian")?;
