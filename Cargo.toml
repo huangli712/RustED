@@ -8,7 +8,12 @@ license = "GPL-3.0-or-later"
 keywords = ["physics", "exact-diagonalization", "many-body", "green-function"]
 categories = ["science"]
 
+[features]
+default = ["parallel"]
+parallel = ["dep:rayon"]
+
 [dependencies]
+rayon = { version = "1.12", optional = true }
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
@@ -20,4 +25,8 @@ all = "warn"
 
 [[bench]]
 name = "eigh_threshold"
+harness = false
+
+[[bench]]
+name = "capacity"
 harness = false
