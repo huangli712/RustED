@@ -11,6 +11,8 @@ use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
 
+use crate::linalg::frobenius;
+
 /// Largest dense matrix `Csr::to_dense` builds, in bytes.
 const DENSE_LIMIT: usize = 64 << 20;
 
@@ -245,8 +247,7 @@ impl Csr {
                 self.nrows, self.ncols
             )));
         }
-        let norm: f64 = self.values.iter().map(|value| value.abs_sqr()).sum();
-        let tolerance = HERMITICITY_TOLERANCE * norm.sqrt();
+        let tolerance = HERMITICITY_TOLERANCE * frobenius(self.values.iter());
         let mut worst = 0.0f64;
         for row in 0..self.nrows {
             for k in self.row_ptr[row]..self.row_ptr[row + 1] {
