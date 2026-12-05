@@ -11,19 +11,12 @@ use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
 
+use crate::capacity::{DENSE_BUDGET, EIGH_COPIES};
+
+use crate::capacity::ensure;
 use crate::linalg::householder::eigh_complex as householder_complex;
 use crate::linalg::householder::eigh_real as householder_real;
 use crate::linalg::jacobi::{eigh_complex, eigh_real, hermiticity_violation};
-
-/// Default budget of the dense matrices of one eigendecomposition, in
-/// bytes.
-const DENSE_BUDGET: usize = 2 << 30;
-
-/// The number of dense matrices an eigendecomposition is billed for:
-/// the complex Householder path holds the matrix itself, its reduced
-/// copy, the transformation, the product with the eigenvectors of the
-/// tridiagonal matrix and the sorted result.
-const DENSE_COPIES: usize = 5;
 
 /// The largest matrix order that takes the Jacobi path in `eigh`; a
 /// larger one takes the Householder path. A routing threshold measured
@@ -107,13 +100,7 @@ fn solve(
     } else {
         size_of::<f64>()
     };
-    let requested = DENSE_COPIES * a.raw().len() * width;
-    if requested > budget {
-        return Err(Error::CapacityExceeded {
-            requested,
-            limit: budget,
-        });
-    }
+    ensure(EIGH_COPIES * a.raw().len() * width, budget)?;
     match (route(a.nrows()), complex) {
         (Path::Jacobi, false) => eigh_real(a),
         (Path::Jacobi, true) => eigh_complex(a),
@@ -266,7 +253,7 @@ mod tests {
     fn budget_gate() {
         let mut rng = Rng(5);
         let a = hermitian(8, false, &mut rng);
-        let requested = DENSE_COPIES * 64 * size_of::<Complex>();
+        let requested = EIGH_COPIES * 64 * size_of::<Complex>();
         let err = eigh_with_budget(&a, requested - 1).expect_err("over the budget");
         assert!(
             matches!(
@@ -278,7 +265,7 @@ mod tests {
         );
         let (w, _) = eigh_with_budget(&a, requested).expect("within the budget");
         assert_eq!(w.len(), 8);
-        let admitted = |n: usize| DENSE_COPIES * n * n * size_of::<Complex>() <= DENSE_BUDGET;
+        let admitted = |n: usize| EIGH_COPIES * n * n * size_of::<Complex>() <= DENSE_BUDGET;
         assert!(admitted(4900));
         assert!(admitted(5000));
         assert!(!admitted(6000));
