@@ -7,6 +7,9 @@
 
 use std::f64::consts::PI;
 
+#[cfg(feature = "parallel")]
+use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
+
 use crate::error::Error;
 use crate::greens::Lehmann;
 
@@ -36,32 +39,68 @@ impl Lehmann {
                 "Lehmann::spectral_function: eta must be finite and positive, got {eta}"
             )));
         }
-        let mut out = vec![0.0f64; grid.len()];
-        for (k, &omega) in grid.iter().enumerate() {
+        for &omega in grid {
             if !omega.is_finite() {
                 return Err(Error::InvalidInput(format!(
                     "Lehmann::spectral_function: the frequency {omega} is not finite"
                 )));
             }
-            let mut acc = 0.0f64;
-            for pair in &self.pairs {
-                let kernel = &pair.kernels[channel];
-                for (m, em) in pair.rows.iter().enumerate() {
-                    let wm = (-self.beta * em).exp();
-                    for (n, en) in pair.cols.iter().enumerate() {
-                        let weight = wm + (-self.beta * en).exp();
-                        let amp = kernel.get(m, n).re;
-                        if weight == 0.0 || amp == 0.0 {
-                            continue;
-                        }
-                        let d = omega + (em - en);
-                        acc += amp * weight * eta / (d * d + eta * eta);
+        }
+        let weights = self.weights();
+        #[cfg(feature = "parallel")]
+        let out: Vec<f64> = grid
+            .par_iter()
+            .map(|&omega| self.spectral(channel, &weights, omega, eta))
+            .collect();
+        #[cfg(not(feature = "parallel"))]
+        let out: Vec<f64> = grid
+            .iter()
+            .map(|&omega| self.spectral(channel, &weights, omega, eta))
+            .collect();
+        Ok(out)
+    }
+
+    /// The Boltzmann weights `e^{-beta E}` of the rows and of the
+    /// columns of every pair of blocks, taken once for a grid.
+    pub(super) fn weights(&self) -> Vec<(Vec<f64>, Vec<f64>)> {
+        self.pairs
+            .iter()
+            .map(|pair| {
+                (
+                    pair.rows.iter().map(|em| (-self.beta * em).exp()).collect(),
+                    pair.cols.iter().map(|en| (-self.beta * en).exp()).collect(),
+                )
+            })
+            .collect()
+    }
+
+    /// `A(omega)` at one frequency, the sum of the channel over the
+    /// pairs of blocks.
+    fn spectral(
+        &self,
+        channel: usize,
+        weights: &[(Vec<f64>, Vec<f64>)],
+        omega: f64,
+        eta: f64,
+    ) -> f64 {
+        let mut acc = 0.0f64;
+        for (pair, (rows, cols)) in self.pairs.iter().zip(weights) {
+            let Some(kernel) = pair.kernels[channel].as_ref() else {
+                continue;
+            };
+            for (m, em) in pair.rows.iter().enumerate() {
+                for (n, en) in pair.cols.iter().enumerate() {
+                    let weight = rows[m] + cols[n];
+                    let amp = kernel.get(m, n).re;
+                    if weight == 0.0 || amp == 0.0 {
+                        continue;
                     }
+                    let d = omega + (em - en);
+                    acc += amp * weight * eta / (d * d + eta * eta);
                 }
             }
-            out[k] = acc / (PI * self.z_shift);
         }
-        Ok(out)
+        acc / (PI * self.z_shift)
     }
 }
 

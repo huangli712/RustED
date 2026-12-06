@@ -294,9 +294,11 @@ fn image(space: &Space, partition: &Partition, ops: &[Elem]) -> Vec<usize> {
 /// list at the odd levels, and every visited connection is removed. The
 /// subspace a connection reaches at an odd level is merged with the
 /// second level subspace, and at an even level with the root subspace.
-/// Every ladder operator is then a block matrix with at most one
-/// non-zero block in each row and in each column, and the merged
-/// subspaces stay invariant under the Hamiltonian. The symmetry
+/// The passes are repeated until one of them merges nothing: a pass
+/// leaves the connections of the subspaces it merged, labelled as they
+/// were on entry. Every ladder operator is then a block matrix with at
+/// most one non-zero block in each row and in each column, and the
+/// merged subspaces stay invariant under the Hamiltonian. The symmetry
 /// breakers need no treatment here: phase I has already merged the
 /// subspaces their elements connect.
 pub fn zigzag(space: &Space, partition: Partition) -> Partition {
@@ -311,8 +313,15 @@ pub fn zigzag(space: &Space, partition: Partition) -> Partition {
         })
         .collect();
     let mut sets = DisjointSets::of(&partition);
-    for (creating, annihilating) in &lists {
-        zigzag_pair(&mut sets, creating, annihilating);
+    // a pass leaves the connections of the subspaces it merges, labelled
+    // as they were on entry: the zigzag runs again until a pass merges
+    // nothing
+    let mut merged = true;
+    while merged {
+        merged = false;
+        for (creating, annihilating) in &lists {
+            merged |= zigzag_pair(&mut sets, creating, annihilating);
+        }
     }
     let label: Vec<usize> = (0..partition.states.len()).map(|k| sets.find(k)).collect();
     Partition::assemble(
@@ -408,6 +417,179 @@ mod tests {
         (0..=model.space.n_factors())
             .map(|n| Sector::new(&model.space, &[Charge::NFermion(n)]).expect("sector"))
             .collect()
+    }
+
+    /// A space of `n` spinless fermionic modes.
+    fn spinless(n: usize) -> (Space, Vec<FactorId>) {
+        let ids: Vec<FactorId> = (0..n).map(FactorId::new).collect();
+        let space = Space::new(
+            ids.iter()
+                .map(|&id| Factor::Fermion {
+                    site: id.index(),
+                    orbital: 0,
+                    spin: Spin::Up,
+                })
+                .collect(),
+        )
+        .expect("Space::new");
+        (space, ids)
+    }
+
+    /// Whether every elementary ladder operator has at most one
+    /// non-zero block in each row and in each column between the
+    /// subspaces of the `partition`.
+    fn zigzag_holds(space: &Space, partition: &Partition) -> bool {
+        for (creating, annihilating) in ladder_pairs(space) {
+            for ops in [&creating, &annihilating] {
+                let mut blocks = BTreeSet::new();
+                for &state in &partition.states {
+                    if let Some((next, amplitude)) = apply_term(space, state, ops) {
+                        if amplitude == Complex::ZERO {
+                            continue;
+                        }
+                        if let Some(target) = partition.position(next) {
+                            let source = partition.position(state).expect("a state of the sectors");
+                            blocks.insert((source, target));
+                        }
+                    }
+                }
+                let columns: BTreeSet<usize> = blocks.iter().map(|&(source, _)| source).collect();
+                let rows: BTreeSet<usize> = blocks.iter().map(|&(_, target)| target).collect();
+                if blocks.len() != columns.len() || blocks.len() != rows.len() {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// A hopping assisted by the occupation of a fourth mode joins the
+    /// two doubly occupied states it connects. The pair of that mode is
+    /// treated last and merges the two singly occupied states its states
+    /// reduce to, so the creation operators of the other modes end with
+    /// two blocks out of the merged subspace unless the zigzag runs
+    /// again.
+    #[test]
+    fn zigzag_runs_until_nothing_merges() {
+        let (space, ids) = spinless(4);
+        let assisted = Term::new(
+            Complex::ONE,
+            vec![
+                Elem::Create(ids[2]),
+                Elem::Annihilate(ids[1]),
+                Elem::Project(ids[3], 1),
+            ],
+        );
+        let h = Expr::from_terms(vec![assisted.clone(), assisted.dagger()]);
+        let sectors: Vec<Sector> = [1, 2]
+            .map(|n| Sector::new(&space, &[Charge::NFermion(n)]).expect("sector"))
+            .to_vec();
+        let opts = PartitionOpts::default();
+        let first = connected_components(&space, &sectors, &h, &opts).expect("components");
+        assert_eq!(first.sizes().iter().sum::<usize>(), 10);
+        let partition = zigzag(&space, first);
+        assert!(zigzag_holds(&space, &partition), "{:?}", partition.sizes());
+        assert_eq!(partition.sizes(), [1, 2, 1, 2, 1, 1, 2]);
+        // the subspaces are invariant: their spectra join into the whole one
+        let model = Model {
+            space,
+            hamiltonian: h,
+            n_orbitals: 0,
+        };
+        let joined = spectrum(&model, &partition.blocks());
+        let whole = BlockBasis::Fock(Sector::from_states(
+            sectors
+                .iter()
+                .flat_map(|sector| sector.states().iter().copied())
+                .collect(),
+        ));
+        let reference = spectrum(&model, &[whole]);
+        assert_eq!(joined.len(), reference.len());
+        for (a, b) in joined.iter().zip(&reference) {
+            assert!((a - b).abs() < 1e-12, "{a} vs {b}");
+        }
+    }
+
+    /// Random number-conserving Hamiltonians of five spinless modes,
+    /// plain, assisted, blocked and pair hoppings: the zigzag leaves
+    /// every elementary ladder operator at most one block per row and
+    /// per column.
+    #[test]
+    fn zigzag_of_random_hoppings() {
+        let (space, ids) = spinless(5);
+        let opts = PartitionOpts::default();
+        let mut rng = crate::testing::Rng(11);
+        let pick =
+            |n: usize, rng: &mut crate::testing::Rng| ((rng.next() * n as f64) as usize).min(n - 1);
+        for _ in 0..500 {
+            let mut h = Expr::from_terms(Vec::new());
+            for _ in 0..6 {
+                let kind = pick(5, &mut rng);
+                let card = [2, 3, 3, 4, 5][kind];
+                let mut modes = Vec::new();
+                while modes.len() < card {
+                    let m = pick(5, &mut rng);
+                    if !modes.contains(&m) {
+                        modes.push(m);
+                    }
+                }
+                let m = &modes[..];
+                let term = match kind {
+                    0 => Term::new(
+                        Complex::ONE,
+                        vec![Elem::Create(ids[m[1]]), Elem::Annihilate(ids[m[0]])],
+                    ),
+                    1 => Term::new(
+                        Complex::ONE,
+                        vec![
+                            Elem::Create(ids[m[1]]),
+                            Elem::Annihilate(ids[m[0]]),
+                            Elem::Project(ids[m[2]], 0),
+                        ],
+                    ),
+                    2 => Term::new(
+                        Complex::ONE,
+                        vec![
+                            Elem::Create(ids[m[1]]),
+                            Elem::Annihilate(ids[m[0]]),
+                            Elem::Project(ids[m[2]], 1),
+                        ],
+                    ),
+                    3 => Term::new(
+                        Complex::ONE,
+                        vec![
+                            Elem::Create(ids[m[2]]),
+                            Elem::Create(ids[m[3]]),
+                            Elem::Annihilate(ids[m[1]]),
+                            Elem::Annihilate(ids[m[0]]),
+                        ],
+                    ),
+                    _ => Term::new(
+                        Complex::ONE,
+                        vec![
+                            Elem::Create(ids[m[2]]),
+                            Elem::Create(ids[m[3]]),
+                            Elem::Annihilate(ids[m[1]]),
+                            Elem::Annihilate(ids[m[0]]),
+                            Elem::Project(ids[m[4]], 0),
+                        ],
+                    ),
+                };
+                h = h + Expr::from_terms(vec![term.clone(), term.dagger()]);
+            }
+            let low = pick(4, &mut rng);
+            let span = 2 + pick(4, &mut rng);
+            let sectors: Vec<Sector> = (low..=low + span)
+                .map(|n| Sector::new(&space, &[Charge::NFermion(n)]).expect("sector"))
+                .collect();
+            let partition = autopartition(&space, &sectors, &h, &opts).expect("partition");
+            assert!(
+                zigzag_holds(&space, &partition),
+                "sectors {low:?}..{}, sizes {:?}",
+                low + span,
+                partition.sizes()
+            );
+        }
     }
 
     /// The sorted eigenvalues of the Hamiltonian on the `blocks`.

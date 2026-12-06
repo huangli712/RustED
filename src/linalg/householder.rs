@@ -6,6 +6,12 @@
 //           symmetric and complex Hermitian matrices
 //
 
+#[cfg(feature = "parallel")]
+use rayon::iter::{IndexedParallelIterator, IntoParallelIterator, ParallelIterator};
+
+#[cfg(feature = "parallel")]
+use rayon::slice::ParallelSliceMut;
+
 use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
@@ -13,21 +19,35 @@ use crate::linalg::Matrix;
 /// Maximum number of QL iterations per eigenvalue.
 const MAX_ITERATIONS: usize = 60;
 
+/// Side of the blocks the in-place transpose exchanges.
+const TRANSPOSE_BLOCK: usize = 16;
+
+/// Smallest number of rows a step shares among the threads: scheduling
+/// fewer costs more than doing them.
+#[cfg(feature = "parallel")]
+const THREADS_FROM: usize = 32;
+
 /// Eigen-decomposition of the real symmetric matrix `a` (only the real
 /// parts are read): Householder reduction to a tridiagonal matrix,
 /// implicit QL with shifts on it and the back transformation; the
 /// eigenvalues in ascending order and the orthonormal eigenvectors as
-/// the columns of the second result.
+/// the columns of the second result. With `threads` the rows of the
+/// reduction are shared among the threads: the results are those of the
+/// single-threaded computation bit for bit.
 ///
 /// # Errors
 /// Returns `Error::NotConverged` when the QL iterations do not make
 /// the off-diagonal elements of some eigenvalue negligible within
 /// `MAX_ITERATIONS` iterations.
-pub(crate) fn eigh_real(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
+pub(crate) fn eigh_real(a: &Matrix, threads: bool) -> Result<(Vec<f64>, Matrix), Error> {
     let n = a.nrows();
     let m: Vec<f64> = a.raw().iter().map(|z| z.re).collect();
-    let (mut d, mut e, mut z) = tridiagonal_real(&m, n);
+    let (mut d, mut e, mut z) = tridiagonal_real(&m, n, threads);
+    // the QL rotates two columns at a time: stored column by column
+    // they are contiguous
+    transpose(&mut z, n);
     ql(&mut d, &mut e, &mut z)?;
+    transpose(&mut z, n);
     Ok(sorted(&d, &Matrix::from_real(n, n, &z)))
 }
 
@@ -36,19 +56,25 @@ pub(crate) fn eigh_real(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
 /// tridiagonal matrix, the real QL with shifts runs on it and the back
 /// transformation gives the eigenvectors; the eigenvalues in ascending
 /// order and the unitary eigenvectors as the columns of the second
-/// result.
+/// result. With `threads` the rows of the reduction and of the back
+/// transformation are shared among the threads: the results are those
+/// of the single-threaded computation bit for bit.
 ///
 /// # Errors
 /// Returns the errors of `eigh_real`.
-pub(crate) fn eigh_complex(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
+pub(crate) fn eigh_complex(a: &Matrix, threads: bool) -> Result<(Vec<f64>, Matrix), Error> {
     let n = a.nrows();
-    let (mut d, mut e, q) = tridiagonal_complex(a, n);
+    let (mut d, mut e, q) = tridiagonal_complex(a, n, threads);
+    // the identity, the same stored row by row or column by column
     let mut z = vec![0.0; n * n];
     for i in 0..n {
         z[i * n + i] = 1.0;
     }
+    // the QL rotates two columns at a time: stored column by column
+    // they are contiguous
     ql(&mut d, &mut e, &mut z)?;
-    Ok(sorted(&d, &q.matmul(&Matrix::from_real(n, n, &z))))
+    transpose(&mut z, n);
+    Ok(sorted(&d, &product(&q, &z, threads)))
 }
 
 /// The eigenvalues `d` in ascending order with the columns of `v`
@@ -69,8 +95,9 @@ fn sorted(d: &[f64], v: &Matrix) -> (Vec<f64>, Matrix) {
 /// Reduce the real symmetric `n * n` matrix `a` (row-major) to a
 /// tridiagonal matrix: the diagonal `d`, the off-diagonal `e` (`e[i]`
 /// couples `i` and `i + 1`, `e[n - 1]` is zero) and the accumulated
-/// orthogonal transformation `q` (row-major) with `a = q t q^T`.
-fn tridiagonal_real(a: &[f64], n: usize) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+/// orthogonal transformation `q` (row-major) with `a = q t q^T`. With
+/// `threads` the rows of every step are shared among the threads.
+fn tridiagonal_real(a: &[f64], n: usize, threads: bool) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     let mut t = a.to_vec();
     let mut q = vec![0.0; n * n];
     for i in 0..n {
@@ -95,19 +122,22 @@ fn tridiagonal_real(a: &[f64], n: usize) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
         }
         // the trailing block `t22 - v w^T - w v^T` with
         // `w = 2 p - 2 (v^T p) v` and `p = t22 v`
-        let mut p = vec![0.0; m];
-        for i in 0..m {
+        let p: Vec<f64> = per_row(m, threads, |i| {
+            let row = &t[(k + 1 + i) * n..(k + 2 + i) * n];
+            let mut sum = 0.0;
             for j in 0..m {
-                p[i] += t[(k + 1 + i) * n + (k + 1 + j)] * v[j];
+                sum += row[k + 1 + j] * v[j];
             }
-        }
+            sum
+        });
         let dot: f64 = v.iter().zip(&p).map(|(value, p)| value * p).sum();
         let w: Vec<f64> = (0..m).map(|i| 2.0 * (p[i] - dot * v[i])).collect();
-        for i in 0..m {
-            for j in 0..m {
-                t[(k + 1 + i) * n + (k + 1 + j)] -= v[i] * w[j] + w[i] * v[j];
+        let (v, w) = (&v, &w);
+        rows_mut(&mut t, n, k + 1, threads, |i, row| {
+            for (j, value) in row[k + 1..].iter_mut().enumerate() {
+                *value -= v[i] * w[j] + w[i] * v[j];
             }
-        }
+        });
         // the column and the row of the step
         t[(k + 1) * n + k] = alpha;
         t[k * n + (k + 1)] = alpha;
@@ -116,12 +146,12 @@ fn tridiagonal_real(a: &[f64], n: usize) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
             t[k * n + i] = 0.0;
         }
         // `q diag(1, i - 2 v v^T)` on the columns `k + 1..n`
-        for row in q.chunks_mut(n) {
-            let s: f64 = row[k + 1..].iter().zip(&v).map(|(q, v)| q * v).sum();
-            for (value, v) in row[k + 1..].iter_mut().zip(&v) {
+        rows_mut(&mut q, n, 0, threads, |_, row| {
+            let s: f64 = row[k + 1..].iter().zip(v).map(|(q, v)| q * v).sum();
+            for (value, v) in row[k + 1..].iter_mut().zip(v) {
                 *value -= 2.0 * s * v;
             }
-        }
+        });
     }
     for i in 0..n {
         d[i] = t[i * n + i];
@@ -136,8 +166,9 @@ fn tridiagonal_real(a: &[f64], n: usize) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
 /// tridiagonal matrix: the diagonal `d`, the off-diagonal `e` (`e[i]`
 /// couples `i` and `i + 1`) and the unitary `q` with `a = q t q^dag`.
 /// A phase on the row and the column of each step turns the new
-/// off-diagonal into a real number.
-fn tridiagonal_complex(a: &Matrix, n: usize) -> (Vec<f64>, Vec<f64>, Matrix) {
+/// off-diagonal into a real number. With `threads` the rows of every
+/// step are shared among the threads.
+fn tridiagonal_complex(a: &Matrix, n: usize, threads: bool) -> (Vec<f64>, Vec<f64>, Matrix) {
     let mut t = a.clone();
     let mut q = Matrix::identity(n);
     let mut d = vec![0.0; n];
@@ -167,24 +198,27 @@ fn tridiagonal_complex(a: &Matrix, n: usize) -> (Vec<f64>, Vec<f64>, Matrix) {
         }
         // the trailing block `t22 - v w^dag - w v^dag` with
         // `w = 2 p - 2 (v^dag p) v` and `p = t22 v`
-        let mut p = vec![Complex::ZERO; m];
-        for (i, slot) in p.iter_mut().enumerate() {
+        let p: Vec<Complex> = per_row(m, threads, |i| {
+            let row = &t.raw()[(k + 1 + i) * n..(k + 2 + i) * n];
+            let mut sum = Complex::ZERO;
             for (j, &vj) in v.iter().enumerate() {
-                *slot += t.get(k + 1 + i, k + 1 + j) * vj;
+                sum += row[k + 1 + j] * vj;
             }
-        }
+            sum
+        });
         let dot: f64 = v.iter().zip(&p).map(|(&vi, &pi)| (vi.conj() * pi).re).sum();
         let w: Vec<Complex> = v
             .iter()
             .zip(&p)
             .map(|(&vi, &pi)| (pi - vi.scale(dot)).scale(2.0))
             .collect();
-        for (i, (&vi, &wi)) in v.iter().zip(&w).enumerate() {
-            for (j, (&vj, &wj)) in v.iter().zip(&w).enumerate() {
-                let value = t.get(k + 1 + i, k + 1 + j) - vi * wj.conj() - wi * vj.conj();
-                t.set(k + 1 + i, k + 1 + j, value);
+        let (v, w) = (&v, &w);
+        rows_mut(t.raw_mut(), n, k + 1, threads, |i, row| {
+            for (j, (&vj, &wj)) in v.iter().zip(w).enumerate() {
+                let (vi, wi) = (v[i], w[i]);
+                row[k + 1 + j] = row[k + 1 + j] - vi * wj.conj() - wi * vj.conj();
             }
-        }
+        });
         // the phase `-exp(-i theta)` on the row and the column `k + 1`
         // makes the new off-diagonal real
         let turn = phase.conj().scale(-1.0);
@@ -204,18 +238,17 @@ fn tridiagonal_complex(a: &Matrix, n: usize) -> (Vec<f64>, Vec<f64>, Matrix) {
         // `q` gathers the adjoint of the transformation from the right,
         // `q h' d^dag`: the reflector on the columns `k + 1..n`, then
         // the column `k + 1` by `turn^*`
-        for row in 0..n {
+        rows_mut(q.raw_mut(), n, 0, threads, |_, row| {
             let mut s = Complex::ZERO;
             for (i, &vi) in v.iter().enumerate() {
-                s += q.get(row, k + 1 + i) * vi;
+                s += row[k + 1 + i] * vi;
             }
             for (i, &vi) in v.iter().enumerate() {
-                let value = q.get(row, k + 1 + i) - s.scale(2.0) * vi.conj();
-                q.set(row, k + 1 + i, value);
+                row[k + 1 + i] -= s.scale(2.0) * vi.conj();
             }
-        }
-        for row in 0..n {
-            q.set(row, k + 1, q.get(row, k + 1) * turn.conj());
+        });
+        for row in q.raw_mut().chunks_exact_mut(n) {
+            row[k + 1] *= turn.conj();
         }
     }
     for i in 0..n {
@@ -229,8 +262,10 @@ fn tridiagonal_complex(a: &Matrix, n: usize) -> (Vec<f64>, Vec<f64>, Matrix) {
 
 /// Implicit QL iterations with shifts on the real symmetric tridiagonal
 /// matrix (`d`, `e`): the eigenvalues replace `d` and the rotations
-/// multiply `z` (row-major) from the right, so that `z` holds the
-/// eigenvectors of `q t q^T` as its columns when it enters as `q`.
+/// multiply `z` (column-major) from the right, so that `z` holds the
+/// eigenvectors of `q t q^T` as its columns when it enters as `q`. The
+/// two columns a rotation acts on are contiguous: the whole pair
+/// streams through the cache once per rotation.
 fn ql(d: &mut [f64], e: &mut [f64], z: &mut [f64]) -> Result<(), Error> {
     let n = d.len();
     for l in 0..n {
@@ -285,11 +320,11 @@ fn ql(d: &mut [f64], e: &mut [f64], z: &mut [f64]) -> Result<(), Error> {
                 p = s * next;
                 g = c * next - b;
                 // the rotation on the columns `i` and `i + 1`
-                for row in z.chunks_mut(n) {
-                    let zi = row[i];
-                    let zi1 = row[i + 1];
-                    row[i + 1] = s * zi + c * zi1;
-                    row[i] = c * zi - s * zi1;
+                let (column, next) = z[i * n..(i + 2) * n].split_at_mut(n);
+                for (a, b) in column.iter_mut().zip(next) {
+                    let (zi, zi1) = (*a, *b);
+                    *b = s * zi + c * zi1;
+                    *a = c * zi - s * zi1;
                 }
             }
             if negligible {
@@ -301,6 +336,107 @@ fn ql(d: &mut [f64], e: &mut [f64], z: &mut [f64]) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+/// Transpose the `n * n` matrix `a` in place, by blocks of
+/// `TRANSPOSE_BLOCK` rows so that the exchanged elements stay close.
+fn transpose(a: &mut [f64], n: usize) {
+    for i0 in (0..n).step_by(TRANSPOSE_BLOCK) {
+        let i1 = (i0 + TRANSPOSE_BLOCK).min(n);
+        for j0 in (i0..n).step_by(TRANSPOSE_BLOCK) {
+            let j1 = (j0 + TRANSPOSE_BLOCK).min(n);
+            for i in i0..i1 {
+                // the diagonal block holds its lower triangle only
+                let start = if j0 == i0 { i + 1 } else { j0 };
+                for j in start..j1 {
+                    a.swap(i * n + j, j * n + i);
+                }
+            }
+        }
+    }
+}
+
+/// `each(i)` over the rows `0..rows`, in order, the rows shared among
+/// the threads when `threads` is on and numerous enough.
+#[cfg(feature = "parallel")]
+fn per_row<T: Send>(rows: usize, threads: bool, each: impl Fn(usize) -> T + Send + Sync) -> Vec<T> {
+    if threads && rows >= THREADS_FROM {
+        (0..rows).into_par_iter().map(each).collect()
+    } else {
+        (0..rows).map(each).collect()
+    }
+}
+
+/// The same without a pool of threads: the flag has no effect.
+#[cfg(not(feature = "parallel"))]
+fn per_row<T>(rows: usize, _threads: bool, each: impl Fn(usize) -> T) -> Vec<T> {
+    (0..rows).map(each).collect()
+}
+
+/// `each(index, row)` over the rows `first..` of the row-major matrix
+/// `t`, `width` elements a row, every row its own slice, the rows
+/// shared among the threads when `threads` is on and numerous enough.
+///
+/// # Panics
+/// Panics when `width` is zero.
+#[cfg(feature = "parallel")]
+fn rows_mut<T: Send>(
+    t: &mut [T],
+    width: usize,
+    first: usize,
+    threads: bool,
+    each: impl Fn(usize, &mut [T]) + Send + Sync,
+) {
+    if threads && t.len() / width >= first + THREADS_FROM {
+        t.par_chunks_exact_mut(width)
+            .skip(first)
+            .enumerate()
+            .for_each(|(i, row)| each(i, row));
+    } else {
+        t.chunks_exact_mut(width)
+            .skip(first)
+            .enumerate()
+            .for_each(|(i, row)| each(i, row));
+    }
+}
+
+/// The same without a pool of threads: the flag has no effect.
+///
+/// # Panics
+/// Panics when `width` is zero.
+#[cfg(not(feature = "parallel"))]
+fn rows_mut<T>(
+    t: &mut [T],
+    width: usize,
+    first: usize,
+    _threads: bool,
+    each: impl Fn(usize, &mut [T]),
+) {
+    t.chunks_exact_mut(width)
+        .skip(first)
+        .enumerate()
+        .for_each(|(i, row)| each(i, row));
+}
+
+/// The product of the `n * n` matrix `q` by the real matrix `z`
+/// (row-major): the sums of `Matrix::matmul` in the same order, bit for
+/// bit, the rows of the product shared among the threads when `threads`
+/// is on.
+fn product(q: &Matrix, z: &[f64], threads: bool) -> Matrix {
+    let n = q.nrows();
+    let (q, mut out) = (q.raw(), vec![Complex::ZERO; n * n]);
+    rows_mut(&mut out, n, 0, threads, |i, row| {
+        for k in 0..n {
+            let a = q[i * n + k];
+            if a == Complex::ZERO {
+                continue;
+            }
+            for (j, value) in row.iter_mut().enumerate() {
+                *value += a * Complex::from(z[k * n + j]);
+            }
+        }
+    });
+    Matrix::from_vec(n, n, out)
 }
 
 /// Euclidean norm of `x`, without overflow in the squares.
@@ -343,6 +479,37 @@ mod tests {
 
     /// An eigensolver of this module.
     type Solver = fn(&Matrix) -> Result<(Vec<f64>, Matrix), Error>;
+
+    /// The single-threaded real solver, the signature of `Solver`.
+    fn eigh_real(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
+        super::eigh_real(a, false)
+    }
+
+    /// The single-threaded complex solver, the signature of `Solver`.
+    fn eigh_complex(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
+        super::eigh_complex(a, false)
+    }
+
+    /// An eigensolver of this module on the threads asked for.
+    type Threads = fn(&Matrix, bool) -> Result<(Vec<f64>, Matrix), Error>;
+
+    /// The rows of the reduction and of the back transformation shared
+    /// among the threads give the single-threaded results bit for bit,
+    /// real and complex, with enough rows for the threads to step in.
+    #[test]
+    fn threads_do_not_change_a_bit() {
+        let mut rng = Rng(77);
+        for (real, solve) in [
+            (true, super::eigh_real as Threads),
+            (false, super::eigh_complex as Threads),
+        ] {
+            let a = hermitian(150, real, &mut rng);
+            let (alone, vectors) = solve(&a, false).expect("one thread");
+            let (shared, others) = solve(&a, true).expect("the threads");
+            assert_eq!(alone, shared);
+            assert_eq!(vectors.raw(), others.raw());
+        }
+    }
 
     /// Frobenius norm of `a`.
     fn frobenius(a: &Matrix) -> f64 {
@@ -397,6 +564,24 @@ mod tests {
     /// `check_with` at the absolute eigenvalue tolerance `1e-13`.
     fn check(a: &Matrix, solve: Solver) {
         check_with(a, solve, 1e-13);
+    }
+
+    /// The in-place transpose exchanges `i j` with `j i` and is its
+    /// own inverse, partial blocks included.
+    #[test]
+    fn transpose_in_place() {
+        for n in [1usize, 16, 37] {
+            let original: Vec<f64> = (0..n * n).map(|k| k as f64).collect();
+            let mut a = original.clone();
+            transpose(&mut a, n);
+            for i in 0..n {
+                for j in 0..n {
+                    assert_eq!(a[i * n + j], (j * n + i) as f64, "({i}, {j})");
+                }
+            }
+            transpose(&mut a, n);
+            assert_eq!(a, original);
+        }
     }
 
     /// Real matrices of several sizes agree with the Jacobi solver.

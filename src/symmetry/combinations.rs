@@ -3,12 +3,23 @@
 // File    : src/symmetry/combinations.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the table of the supported combinations of symmetry
-//           methods, with the fallback for the others
+//           methods with the fallback for the others, and the blocks
+//           of a supported combination
 //
 
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::ops::Range;
 
+use crate::basis::{BlockBasis, Charge, Factor, FactorId, Projection, Sector, Space, Spin};
+use crate::complex::Complex;
 use crate::error::Error;
+use crate::linalg::Matrix;
+use crate::ops::{Elem, Expr, Term};
+use crate::symmetry::{Parity, PartitionOpts, PointGroup, Su2, Translation, Z2};
+
+use crate::linalg::eigh;
+use crate::symmetry::autopartition;
 
 /// A symmetry method: a way of cutting the Hilbert space into blocks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -183,25 +194,475 @@ pub fn combination(methods: &[Method]) -> Result<&'static SupportedCombination, 
     )))
 }
 
+/// What the symmetry methods need on top of the Hamiltonian: the
+/// symmetries of the space their blocks are built with.
+#[derive(Clone, Default)]
+pub struct Symmetries {
+    /// The pair `(c_up, c_down)` of every site, for the total spin of
+    /// `Method::Su2`.
+    pub pairs: Vec<(FactorId, FactorId)>,
+
+    /// The operators of the involutive symmetry for `Method::Involution`,
+    /// as `Z2::new` takes them.
+    pub involution: Vec<Expr>,
+
+    /// The images of the modes under the translation by one lattice
+    /// spacing, for `Method::Translation` and for the rotation of
+    /// `Method::PointGroup`.
+    pub rotation: Vec<FactorId>,
+
+    /// The images of the modes under a reflection, for
+    /// `Method::PointGroup`.
+    pub reflection: Vec<FactorId>,
+}
+
+/// The blocks of the `methods` on the `space` with the `symmetries`,
+/// the pipeline the table is verified with: the Fock sectors of the
+/// methods, cut by the spatial methods (`Translation`, `PointGroup`)
+/// and then by the total spin (`Su2`) or the involution inside their
+/// blocks; Fock sectors carrying the SU(2) basis, gathered by total
+/// spin; Fock sectors projected onto the eigenspaces of the involution;
+/// or cut by the automatic partition of the `hamiltonian`. A sector a
+/// symmetry leaves stays whole.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for a combination that is not in
+/// `TABLE`, `combination` naming the fallback, and for a symmetry that
+/// does not fit its sector; and the errors of `autopartition`, of the
+/// projections and of the eigendecompositions.
+pub fn build_blocks(
+    space: &Space,
+    hamiltonian: &Expr,
+    symmetries: &Symmetries,
+    methods: &[Method],
+) -> Result<Vec<BlockBasis>, Error> {
+    let methods = combination(methods)?.methods;
+    let sectors = fock_sectors(space, methods)?;
+    if methods.contains(&Method::AutoPartition) {
+        let partition = autopartition(space, &sectors, hamiltonian, &PartitionOpts::default())?;
+        return Ok(partition.blocks().to_vec());
+    }
+    let spatial = methods.contains(&Method::Translation) || methods.contains(&Method::PointGroup);
+    let mut out = Vec::new();
+    for sector in &sectors {
+        let mut blocks = spatial_blocks(space, sector, symmetries, methods)?;
+        match (
+            methods.contains(&Method::Su2),
+            methods.contains(&Method::Involution),
+        ) {
+            // `S^2` diagonalized inside the spatial blocks
+            (true, _) if spatial => {
+                blocks = resolved_by_spin(space, &symmetries.pairs, &blocks)?;
+            }
+            // the coupled basis of the sector, by total spin
+            (true, false) => {
+                let coupled = Su2::new(space, std::slice::from_ref(sector), &symmetries.pairs)?;
+                blocks = multiplets(&coupled, 0)?;
+            }
+            // the involution diagonalized inside the spatial blocks
+            (false, true) if spatial => {
+                blocks = resolved_by_involution(space, sector, &symmetries.involution, &blocks)?;
+            }
+            // the eigenspaces of the involution, a sector it leaves
+            // staying whole
+            (false, true) => {
+                blocks = match Z2::new(space, sector, &symmetries.involution) {
+                    Ok(symmetry) => vec![
+                        BlockBasis::Projected(symmetry.project(Parity::Even)?),
+                        BlockBasis::Projected(symmetry.project(Parity::Odd)?),
+                    ],
+                    Err(_) => vec![BlockBasis::Fock(sector.clone())],
+                };
+            }
+            _ => {}
+        }
+        out.extend(blocks);
+    }
+    Ok(out)
+}
+
+/// Check that the `hamiltonian` leaves every block of the `blocks`
+/// alone: a Fock block is mapped onto its own sector, a projected one
+/// onto itself, nothing of it outside the block, `(1 - T T^dag) H T`
+/// vanishing within `tolerance` times one plus the largest magnitude
+/// of the elements of `H`. Blocks of a symmetry the Hamiltonian does not
+/// have give a wrong spectrum without a word otherwise.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for a `tolerance` that is not finite
+/// and non-negative and for a block the Hamiltonian leaves, and the
+/// errors of `Expr::transitions`, `Expr::assemble` and
+/// `Expr::assemble_projected`.
+pub fn check_block_invariance(
+    space: &Space,
+    hamiltonian: &Expr,
+    blocks: &[BlockBasis],
+    tolerance: f64,
+) -> Result<(), Error> {
+    if !tolerance.is_finite() || tolerance < 0.0 {
+        return Err(Error::InvalidInput(
+            "check_block_invariance: tolerance must be finite and non-negative".to_owned(),
+        ));
+    }
+    // the Hamiltonian of a sector, assembled once for its blocks
+    let mut assembled: Vec<(Sector, Matrix)> = Vec::new();
+    for block in blocks {
+        let sector = block.sector();
+        // the terms map the states of a Fock block onto its sector
+        hamiltonian.transitions(space, sector, sector, 0.0)?;
+        let projection = match block {
+            BlockBasis::Projected(projection) => projection,
+            BlockBasis::Fock(_) => continue,
+        };
+        let position = match assembled.iter().position(|(done, _)| done == sector) {
+            Some(position) => position,
+            None => {
+                let dense = hamiltonian.assemble(space, sector, sector, 0.0)?;
+                assembled.push((sector.clone(), dense));
+                assembled.len() - 1
+            }
+        };
+        let dense = &assembled[position].1;
+        let transform = projection.transform();
+        let image = dense.matmul(transform);
+        let inside = transform.matmul(&transform.adjoint().matmul(&image));
+        let largest = dense.raw().iter().map(|z| z.abs()).fold(0.0, f64::max);
+        if image
+            .raw()
+            .iter()
+            .zip(inside.raw())
+            .any(|(a, b)| (*a - *b).abs() > tolerance * (1.0 + largest))
+        {
+            return Err(Error::InvalidInput(format!(
+                "check_block_invariance: the Hamiltonian leaves the block of {} states of a sector of {}",
+                transform.ncols(),
+                sector.len()
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The Fock sectors of the `methods`: by the particle numbers, by `Sz`
+/// (also for `Su2` alone), or the whole space.
+///
+/// # Errors
+/// Returns the errors of `Sector::new`.
+fn fock_sectors(space: &Space, methods: &[Method]) -> Result<Vec<Sector>, Error> {
+    // the spin-up and the spin-down fermions, and the widest `Sz` the
+    // factors carry
+    let (mut up, mut down, mut wide) = (0usize, 0usize, 0usize);
+    for k in 0..space.n_factors() {
+        match space.factor(FactorId::new(k)) {
+            Factor::Fermion { spin: Spin::Up, .. } => up += 1,
+            Factor::Fermion {
+                spin: Spin::Down, ..
+            } => down += 1,
+            Factor::Spin { s2, .. } => wide += s2,
+            Factor::Boson { .. } => {}
+        }
+    }
+    let mut sectors = Vec::new();
+    if methods.contains(&Method::Numbers) {
+        for a in 0..=up {
+            for b in 0..=down {
+                let sector = Sector::new(space, &[Charge::NUp(a), Charge::NDown(b)])?;
+                if !sector.is_empty() {
+                    sectors.push(sector);
+                }
+            }
+        }
+        return Ok(sectors);
+    }
+    if methods.contains(&Method::Sz) || methods.contains(&Method::Su2) {
+        let bound = (up + down + wide) as isize;
+        for sz in -bound..=bound {
+            let sector = Sector::new(space, &[Charge::Sz(sz)])?;
+            if !sector.is_empty() {
+                sectors.push(sector);
+            }
+        }
+        return Ok(sectors);
+    }
+    sectors.push(Sector::new(space, &[])?);
+    Ok(sectors)
+}
+
+/// The blocks the spatial methods cut of a Fock sector: the irreducible
+/// representations of the point group, or the momenta; a sector the
+/// symmetry leaves stays whole, and so does it without a spatial
+/// method.
+///
+/// # Errors
+/// Returns the errors of the projections.
+fn spatial_blocks(
+    space: &Space,
+    sector: &Sector,
+    symmetries: &Symmetries,
+    methods: &[Method],
+) -> Result<Vec<BlockBasis>, Error> {
+    if methods.contains(&Method::PointGroup) {
+        return match PointGroup::new(space, sector, &symmetries.rotation, &symmetries.reflection) {
+            Ok(group) => {
+                let mut blocks = Vec::new();
+                for irrep in group.irreps() {
+                    for projection in group.project(&irrep)? {
+                        blocks.push(BlockBasis::Projected(projection));
+                    }
+                }
+                Ok(blocks)
+            }
+            Err(_) => Ok(vec![BlockBasis::Fock(sector.clone())]),
+        };
+    }
+    if methods.contains(&Method::Translation) {
+        return match Translation::new(space, sector, &symmetries.rotation) {
+            Ok(translation) => {
+                let mut blocks = Vec::new();
+                for momentum in 0..translation.order() {
+                    let projection = translation.project(momentum)?;
+                    if !projection.is_empty() {
+                        blocks.push(BlockBasis::Projected(projection));
+                    }
+                }
+                Ok(blocks)
+            }
+            Err(_) => Ok(vec![BlockBasis::Fock(sector.clone())]),
+        };
+    }
+    Ok(vec![BlockBasis::Fock(sector.clone())])
+}
+
+/// The basis of the `block` as a projection, the identity for a Fock
+/// block.
+fn basis_of(block: &BlockBasis) -> Projection {
+    match block {
+        BlockBasis::Projected(projection) => projection.clone(),
+        BlockBasis::Fock(sector) => Projection::identity(sector.clone()),
+    }
+}
+
+/// The block of the `basis` carried onto the columns `a` of the
+/// `vectors`.
+///
+/// # Errors
+/// Returns the errors of `Projection::new`.
+fn carried(basis: &Projection, vectors: &Matrix, a: Range<usize>) -> Result<BlockBasis, Error> {
+    let mut pick = Matrix::zeros_shape(vectors.nrows(), a.len());
+    for (column, a) in a.enumerate() {
+        for row in 0..vectors.nrows() {
+            pick.set(row, column, vectors.get(row, a));
+        }
+    }
+    let transform = basis.transform().matmul(&pick);
+    Ok(BlockBasis::Projected(Projection::new(
+        basis.from().clone(),
+        transform,
+    )?))
+}
+
+/// The blocks of the eigenspaces of a Hermitian operator inside the
+/// `basis`: its eigenvalues in ascending order with their eigenvectors,
+/// the eigenvalues closer than `tolerance` being taken as equal.
+///
+/// # Errors
+/// Returns the errors of `carried`.
+fn eigenspaces(
+    basis: &Projection,
+    values: &[f64],
+    vectors: &Matrix,
+    tolerance: f64,
+) -> Result<Vec<BlockBasis>, Error> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    while start < values.len() {
+        let mut end = start + 1;
+        while end < values.len() && values[end] - values[start] < tolerance {
+            end += 1;
+        }
+        out.push(carried(basis, vectors, start..end)?);
+        start = end;
+    }
+    Ok(out)
+}
+
+/// `S^2` of the fermion pairs: `sum_i s_i^2 + 2 sum_{i<j} s_i . s_j`
+/// with `s_i^2 = 3 (n_up + n_down) / 4 - 3 n_up n_down / 2`, a doubly
+/// occupied pair being a singlet, and
+/// `s_i . s_j = Sz_i Sz_j + (S_i^+ S_j^- + S_i^- S_j^+) / 2`.
+fn s_squared(pairs: &[(FactorId, FactorId)]) -> Expr {
+    let half = Complex::from(0.5);
+    let one = Complex::ONE;
+    let mut terms = Vec::new();
+    for (up, down) in pairs {
+        terms.push(Term::new(Complex::from(0.75), vec![Elem::Number(*up)]));
+        terms.push(Term::new(Complex::from(0.75), vec![Elem::Number(*down)]));
+        terms.push(Term::new(
+            Complex::from(-1.5),
+            vec![Elem::Number(*up), Elem::Number(*down)],
+        ));
+    }
+    for (i, (up_i, down_i)) in pairs.iter().enumerate() {
+        for (up_j, down_j) in &pairs[i + 1..] {
+            terms.push(Term::new(
+                half,
+                vec![Elem::Number(*up_i), Elem::Number(*up_j)],
+            ));
+            terms.push(Term::new(
+                -half,
+                vec![Elem::Number(*up_i), Elem::Number(*down_j)],
+            ));
+            terms.push(Term::new(
+                -half,
+                vec![Elem::Number(*down_i), Elem::Number(*up_j)],
+            ));
+            terms.push(Term::new(
+                half,
+                vec![Elem::Number(*down_i), Elem::Number(*down_j)],
+            ));
+            terms.push(Term::new(
+                one,
+                vec![
+                    Elem::Create(*up_i),
+                    Elem::Annihilate(*down_i),
+                    Elem::Create(*down_j),
+                    Elem::Annihilate(*up_j),
+                ],
+            ));
+            terms.push(Term::new(
+                one,
+                vec![
+                    Elem::Create(*down_i),
+                    Elem::Annihilate(*up_i),
+                    Elem::Create(*up_j),
+                    Elem::Annihilate(*down_j),
+                ],
+            ));
+        }
+    }
+    Expr::from_terms(terms)
+}
+
+/// The block of the columns `chosen` of the `basis`.
+///
+/// # Errors
+/// Returns the errors of `Projection::new`.
+fn selected(basis: &Projection, chosen: &[usize]) -> Result<BlockBasis, Error> {
+    let mut pick = Matrix::zeros_shape(basis.len(), chosen.len());
+    for (column, &a) in chosen.iter().enumerate() {
+        pick.set(a, column, Complex::ONE);
+    }
+    let transform = basis.transform().matmul(&pick);
+    Ok(BlockBasis::Projected(Projection::new(
+        basis.from().clone(),
+        transform,
+    )?))
+}
+
+/// The blocks of every total spin of the sector `k` of the coupled
+/// basis: the columns of the coupled basis of each total spin, the
+/// multiplicity of the spin being the dimension.
+///
+/// # Errors
+/// Returns the errors of `selected`.
+fn multiplets(coupled: &Su2, k: usize) -> Result<Vec<BlockBasis>, Error> {
+    let basis = coupled.projection(k);
+    let mut columns: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for (column, member) in coupled.members(k).iter().enumerate() {
+        columns.entry(member.s2).or_default().push(column);
+    }
+    columns
+        .into_values()
+        .map(|chosen| selected(&basis, &chosen))
+        .collect()
+}
+
+/// The blocks of the spatial methods resolved by the total spin:
+/// `S^2` is diagonalized inside every block, the eigenvalues being
+/// `S (S + 1)`.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` when an eigenvalue of `S^2` is not
+/// `S (S + 1)` for a half-integer `S`: the pairs are not the spin pairs
+/// of the block; and the errors of `Expr::assemble_projected`, `eigh`
+/// and `eigenspaces`.
+fn resolved_by_spin(
+    space: &Space,
+    pairs: &[(FactorId, FactorId)],
+    blocks: &[BlockBasis],
+) -> Result<Vec<BlockBasis>, Error> {
+    let s2 = s_squared(pairs);
+    let mut out = Vec::new();
+    for block in blocks {
+        let basis = basis_of(block);
+        let matrix = s2.assemble_projected(space, block, block, 0.0)?;
+        let (values, vectors) = eigh(&matrix)?;
+        for value in &values {
+            let twice = (1.0 + 4.0 * value).sqrt() - 1.0;
+            if (twice - twice.round()).abs() > 1e-8 {
+                return Err(Error::InvalidInput(format!(
+                    "build_blocks: S^2 = {value} on a block, the pairs are not its spin pairs"
+                )));
+            }
+        }
+        out.extend(eigenspaces(&basis, &values, &vectors, 1e-8)?);
+    }
+    Ok(out)
+}
+
+/// The blocks of the spatial methods split by the involution: it is
+/// diagonalized inside every block; a sector it leaves keeps its
+/// blocks.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` when the involution is not one on a
+/// block, an eigenvalue of its square root of one missing; and the
+/// errors of `eigh` and `eigenspaces`.
+fn resolved_by_involution(
+    space: &Space,
+    sector: &Sector,
+    involution: &[Expr],
+    blocks: &[BlockBasis],
+) -> Result<Vec<BlockBasis>, Error> {
+    let Ok(symmetry) = Z2::new(space, sector, involution) else {
+        return Ok(blocks.to_vec());
+    };
+    let mut out = Vec::new();
+    for block in blocks {
+        let basis = basis_of(block);
+        let transform = basis.transform();
+        let mut image = Matrix::zeros_shape(transform.nrows(), transform.ncols());
+        for row in 0..transform.nrows() {
+            let (at, amplitude) = symmetry.image(row);
+            for column in 0..transform.ncols() {
+                image.add_to(at, column, amplitude * transform.get(row, column));
+            }
+        }
+        let restricted = transform.adjoint().matmul(&image);
+        let (values, vectors) = eigh(&restricted)?;
+        for value in &values {
+            if (value.abs() - 1.0).abs() > 1e-10 {
+                return Err(Error::InvalidInput(format!(
+                    "build_blocks: the involution has the eigenvalue {value} on a block, not one of {{-1, 1}}"
+                )));
+            }
+        }
+        out.extend(eigenspaces(&basis, &values, &vectors, 1e-8)?);
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    use std::collections::BTreeMap;
-    use std::ops::Range;
-
-    use crate::basis::{BlockBasis, Charge, FactorId, Projection, Sector, Space, Spin};
-    use crate::complex::Complex;
-    use crate::linalg::Matrix;
+    use crate::basis::{BlockBasis, Charge, FactorId, Sector, Spin};
     use crate::models::Model;
-    use crate::ops::{Elem, Expr, Term};
     use crate::spectrum::{DiagOpts, Diagonalized};
-    use crate::symmetry::{Parity, PartitionOpts, PointGroup, Su2, Translation, Z2};
 
-    use crate::linalg::eigh;
     use crate::models::hubbard_cluster;
     use crate::spectrum::diagonalize;
-    use crate::symmetry::{autopartition, spin_inversion};
+    use crate::symmetry::spin_inversion;
 
     /// A ring of `sites` Hubbard sites with the nearest-neighbour
     /// hopping `t`, the interaction `u` and the chemical potential
@@ -211,16 +672,6 @@ mod tests {
         let interactions = vec![u; sites];
         let bonds: Vec<(usize, usize, f64)> = (0..sites).map(|i| (i, (i + 1) % sites, t)).collect();
         hubbard_cluster(sites, &eps, &bonds, &interactions, mu).expect("ring")
-    }
-
-    /// What the symmetry methods need besides the Hamiltonian of a
-    /// ring: the pairs of the SU(2) basis, the spin inversion, the
-    /// translation by one site and the reflection `i -> -i`.
-    struct Symmetries {
-        pairs: Vec<(FactorId, FactorId)>,
-        inversion: Vec<Expr>,
-        rotation: Vec<FactorId>,
-        reflection: Vec<FactorId>,
     }
 
     /// The symmetries of a Hubbard ring.
@@ -244,325 +695,11 @@ mod tests {
             .map(FactorId::new)
             .collect();
         Symmetries {
-            inversion: spin_inversion(&pairs),
+            involution: spin_inversion(&pairs),
             pairs,
             rotation,
             reflection,
         }
-    }
-
-    /// The Fock sectors of the methods: by particle numbers, by `Sz`
-    /// (also for `Su2` alone), or the whole space.
-    fn fock_sectors(space: &Space, sites: usize, methods: &[Method]) -> Vec<Sector> {
-        if methods.contains(&Method::Numbers) {
-            return (0..=sites)
-                .flat_map(|up| (0..=sites).map(move |down| (up, down)))
-                .filter_map(|(up, down)| {
-                    let sector = Sector::new(space, &[Charge::NUp(up), Charge::NDown(down)])
-                        .expect("sector");
-                    (!sector.is_empty()).then_some(sector)
-                })
-                .collect();
-        }
-        if methods.contains(&Method::Sz) || methods.contains(&Method::Su2) {
-            let bound = sites as isize;
-            return (-bound..=bound)
-                .filter_map(|sz| {
-                    let sector = Sector::new(space, &[Charge::Sz(sz)]).expect("sector");
-                    (!sector.is_empty()).then_some(sector)
-                })
-                .collect();
-        }
-        vec![Sector::new(space, &[]).expect("sector")]
-    }
-
-    /// The blocks the spatial methods cut of a Fock sector: the
-    /// irreducible representations of the point group, or the momenta;
-    /// a sector the symmetry leaves stays whole, and so does it without
-    /// a spatial method.
-    fn spatial_blocks(
-        space: &Space,
-        sector: &Sector,
-        symmetries: &Symmetries,
-        methods: &[Method],
-    ) -> Vec<BlockBasis> {
-        if methods.contains(&Method::PointGroup) {
-            return match PointGroup::new(
-                space,
-                sector,
-                &symmetries.rotation,
-                &symmetries.reflection,
-            ) {
-                Ok(group) => group
-                    .irreps()
-                    .iter()
-                    .flat_map(|irrep| group.project(irrep).expect("subspaces"))
-                    .map(BlockBasis::Projected)
-                    .collect(),
-                Err(_) => vec![BlockBasis::Fock(sector.clone())],
-            };
-        }
-        if methods.contains(&Method::Translation) {
-            return match Translation::new(space, sector, &symmetries.rotation) {
-                Ok(translation) => (0..translation.order())
-                    .map(|momentum| translation.project(momentum).expect("projection"))
-                    .filter(|projection| !projection.is_empty())
-                    .map(BlockBasis::Projected)
-                    .collect(),
-                Err(_) => vec![BlockBasis::Fock(sector.clone())],
-            };
-        }
-        vec![BlockBasis::Fock(sector.clone())]
-    }
-
-    /// The basis of the `block` as a projection, the identity for a
-    /// Fock block.
-    fn basis_of(block: &BlockBasis) -> Projection {
-        match block {
-            BlockBasis::Projected(projection) => projection.clone(),
-            BlockBasis::Fock(sector) => Projection::identity(sector.clone()),
-        }
-    }
-
-    /// The block of the `basis` carried onto the columns `a` of the
-    /// `vectors`.
-    fn carried(basis: &Projection, vectors: &Matrix, a: Range<usize>) -> BlockBasis {
-        let mut pick = Matrix::zeros_shape(vectors.nrows(), a.len());
-        for (column, a) in a.enumerate() {
-            for row in 0..vectors.nrows() {
-                pick.set(row, column, vectors.get(row, a));
-            }
-        }
-        let transform = basis.transform().matmul(&pick);
-        BlockBasis::Projected(Projection::new(basis.from().clone(), transform).expect("block"))
-    }
-
-    /// The blocks of the eigenspaces of a Hermitian operator inside the
-    /// `basis`: its eigenvalues in ascending order with their
-    /// eigenvectors, the eigenvalues closer than `tolerance` being
-    /// taken as equal.
-    fn eigenspaces(
-        basis: &Projection,
-        values: &[f64],
-        vectors: &Matrix,
-        tolerance: f64,
-    ) -> Vec<BlockBasis> {
-        let mut out = Vec::new();
-        let mut start = 0;
-        while start < values.len() {
-            let mut end = start + 1;
-            while end < values.len() && values[end] - values[start] < tolerance {
-                end += 1;
-            }
-            out.push(carried(basis, vectors, start..end));
-            start = end;
-        }
-        out
-    }
-
-    /// `S^2` of the fermion pairs: `sum_i s_i^2 + 2 sum_{i<j} s_i . s_j`
-    /// with `s_i^2 = 3 (n_up + n_down) / 4 - 3 n_up n_down / 2`, a doubly
-    /// occupied pair being a singlet, and
-    /// `s_i . s_j = Sz_i Sz_j + (S_i^+ S_j^- + S_i^- S_j^+) / 2`.
-    fn s_squared(pairs: &[(FactorId, FactorId)]) -> Expr {
-        let half = Complex::from(0.5);
-        let one = Complex::ONE;
-        let mut terms = Vec::new();
-        for (up, down) in pairs {
-            terms.push(Term::new(Complex::from(0.75), vec![Elem::Number(*up)]));
-            terms.push(Term::new(Complex::from(0.75), vec![Elem::Number(*down)]));
-            terms.push(Term::new(
-                Complex::from(-1.5),
-                vec![Elem::Number(*up), Elem::Number(*down)],
-            ));
-        }
-        for (i, (up_i, down_i)) in pairs.iter().enumerate() {
-            for (up_j, down_j) in &pairs[i + 1..] {
-                terms.push(Term::new(
-                    half,
-                    vec![Elem::Number(*up_i), Elem::Number(*up_j)],
-                ));
-                terms.push(Term::new(
-                    -half,
-                    vec![Elem::Number(*up_i), Elem::Number(*down_j)],
-                ));
-                terms.push(Term::new(
-                    -half,
-                    vec![Elem::Number(*down_i), Elem::Number(*up_j)],
-                ));
-                terms.push(Term::new(
-                    half,
-                    vec![Elem::Number(*down_i), Elem::Number(*down_j)],
-                ));
-                terms.push(Term::new(
-                    one,
-                    vec![
-                        Elem::Create(*up_i),
-                        Elem::Annihilate(*down_i),
-                        Elem::Create(*down_j),
-                        Elem::Annihilate(*up_j),
-                    ],
-                ));
-                terms.push(Term::new(
-                    one,
-                    vec![
-                        Elem::Create(*down_i),
-                        Elem::Annihilate(*up_i),
-                        Elem::Create(*up_j),
-                        Elem::Annihilate(*down_j),
-                    ],
-                ));
-            }
-        }
-        Expr::from_terms(terms)
-    }
-
-    /// The block of the columns `chosen` of the `basis`.
-    fn selected(basis: &Projection, chosen: &[usize]) -> BlockBasis {
-        let mut pick = Matrix::zeros_shape(basis.len(), chosen.len());
-        for (column, &a) in chosen.iter().enumerate() {
-            pick.set(a, column, Complex::ONE);
-        }
-        let transform = basis.transform().matmul(&pick);
-        BlockBasis::Projected(Projection::new(basis.from().clone(), transform).expect("block"))
-    }
-
-    /// The blocks of every total spin of the sector `k` of the coupled
-    /// basis: the columns of the coupled basis of each total spin, the
-    /// multiplicity of the spin being the dimension.
-    fn multiplets(coupled: &Su2, k: usize) -> Vec<BlockBasis> {
-        let basis = coupled.projection(k);
-        let mut columns: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-        for (column, member) in coupled.members(k).iter().enumerate() {
-            columns.entry(member.s2).or_default().push(column);
-        }
-        columns
-            .into_values()
-            .map(|chosen| selected(&basis, &chosen))
-            .collect()
-    }
-
-    /// The blocks of the spatial methods resolved by the total spin:
-    /// `S^2` is diagonalized inside every block, the eigenvalues being
-    /// `S (S + 1)`.
-    fn resolved_by_spin(
-        space: &Space,
-        pairs: &[(FactorId, FactorId)],
-        blocks: &[BlockBasis],
-    ) -> Vec<BlockBasis> {
-        let s2 = s_squared(pairs);
-        let mut out = Vec::new();
-        for block in blocks {
-            let basis = basis_of(block);
-            let matrix = s2
-                .assemble_projected(space, block, block, 0.0)
-                .expect("S^2");
-            let (values, vectors) = eigh(&matrix).expect("eigenvalues");
-            for value in &values {
-                let spin = ((1.0 + 4.0 * value).sqrt() - 1.0) / 2.0;
-                assert!(
-                    (2.0 * spin - (2.0 * spin).round()).abs() < 1e-8,
-                    "S^2 = {value}"
-                );
-            }
-            out.extend(eigenspaces(&basis, &values, &vectors, 1e-8));
-        }
-        out
-    }
-
-    /// The blocks of the spatial methods split by the involution: it
-    /// is diagonalized inside every block; a sector it leaves keeps its
-    /// blocks.
-    fn resolved_by_involution(
-        space: &Space,
-        sector: &Sector,
-        inversion: &[Expr],
-        blocks: &[BlockBasis],
-    ) -> Vec<BlockBasis> {
-        let Ok(symmetry) = Z2::new(space, sector, inversion) else {
-            return blocks.to_vec();
-        };
-        let mut out = Vec::new();
-        for block in blocks {
-            let basis = basis_of(block);
-            let transform = basis.transform();
-            let mut image = Matrix::zeros_shape(transform.nrows(), transform.ncols());
-            for row in 0..transform.nrows() {
-                let (at, amplitude) = symmetry.image(row);
-                for column in 0..transform.ncols() {
-                    image.add_to(at, column, amplitude * transform.get(row, column));
-                }
-            }
-            let restricted = transform.adjoint().matmul(&image);
-            let (values, vectors) = eigh(&restricted).expect("eigenvalues");
-            for value in &values {
-                assert!((value.abs() - 1.0).abs() < 1e-10, "{value}");
-            }
-            out.extend(eigenspaces(&basis, &values, &vectors, 1e-8));
-        }
-        out
-    }
-
-    /// The blocks of the `methods` on a Hubbard ring, as a caller
-    /// builds them: Fock sectors, cut by the spatial methods and then
-    /// by the total spin or the involution inside their blocks;
-    /// Fock sectors carrying the SU(2) basis, gathered by total spin;
-    /// Fock sectors projected onto the eigenspaces of the involution
-    /// when it is an involution on the sector; or cut by the automatic
-    /// partition.
-    fn blocks(model: &Model, symmetries: &Symmetries, methods: &[Method]) -> Vec<BlockBasis> {
-        let space = &model.space;
-        let sites = model.space.n_factors() / 2;
-        let sectors = fock_sectors(space, sites, methods);
-        if methods.contains(&Method::AutoPartition) {
-            return autopartition(
-                space,
-                &sectors,
-                &model.hamiltonian,
-                &PartitionOpts::default(),
-            )
-            .expect("partition")
-            .blocks();
-        }
-        let spatial =
-            methods.contains(&Method::Translation) || methods.contains(&Method::PointGroup);
-        let mut out = Vec::new();
-        for sector in &sectors {
-            let mut blocks = spatial_blocks(space, sector, symmetries, methods);
-            match (
-                methods.contains(&Method::Su2),
-                methods.contains(&Method::Involution),
-            ) {
-                // `S^2` diagonalized inside the spatial blocks
-                (true, _) if spatial => {
-                    blocks = resolved_by_spin(space, &symmetries.pairs, &blocks);
-                }
-                // the coupled basis of the sector, by total spin
-                (true, false) => {
-                    let coupled = Su2::new(space, std::slice::from_ref(sector), &symmetries.pairs)
-                        .expect("coupled basis");
-                    blocks = multiplets(&coupled, 0);
-                }
-                // the involution diagonalized inside the spatial blocks
-                (false, true) if spatial => {
-                    blocks = resolved_by_involution(space, sector, &symmetries.inversion, &blocks);
-                }
-                // the eigenspaces of the involution, a sector it leaves
-                // staying whole
-                (false, true) => {
-                    blocks = match Z2::new(space, sector, &symmetries.inversion) {
-                        Ok(symmetry) => vec![
-                            BlockBasis::Projected(symmetry.project(Parity::Even).expect("even")),
-                            BlockBasis::Projected(symmetry.project(Parity::Odd).expect("odd")),
-                        ],
-                        Err(_) => vec![BlockBasis::Fock(sector.clone())],
-                    }
-                }
-                _ => {}
-            }
-            out.extend(blocks);
-        }
-        out
     }
 
     /// The sorted eigenvalues of the Hamiltonian of the `model` on the
@@ -603,7 +740,8 @@ mod tests {
                 continue;
             }
             verified += 1;
-            let blocks = blocks(&model, &symmetries, entry.methods);
+            let blocks = build_blocks(&model.space, &model.hamiltonian, &symmetries, entry.methods)
+                .expect("blocks");
             let joined = spectrum(&model, &blocks);
             assert_eq!(joined.len(), 256, "{:?}", entry.methods);
             for (a, b) in joined.iter().zip(&full) {
@@ -625,14 +763,66 @@ mod tests {
             Sector::new(&model.space, &[Charge::NUp(3), Charge::NDown(3)]).expect("sector");
         assert_eq!(sector.len(), 400);
         let methods = [Method::Numbers, Method::Su2, Method::PointGroup];
-        let spatial = spatial_blocks(&model.space, &sector, &symmetries, &methods);
-        let resolved = resolved_by_spin(&model.space, &symmetries.pairs, &spatial);
+        let spatial =
+            spatial_blocks(&model.space, &sector, &symmetries, &methods).expect("spatial");
+        let resolved =
+            resolved_by_spin(&model.space, &symmetries.pairs, &spatial).expect("resolved");
         let whole = spectrum(&model, &[BlockBasis::Fock(sector)]);
         let joined = spectrum(&model, &resolved);
         assert_eq!(joined.len(), 400);
         for (a, b) in joined.iter().zip(&whole) {
             assert!((a - b).abs() < 1e-12, "{a} vs {b}");
         }
+    }
+
+    /// `build_blocks` refuses a combination that is not in the table,
+    /// and the invariance check tells a Hamiltonian without the symmetry
+    /// from one with it: the ring with one weaker bond has neither the
+    /// rotation nor the reflection, and the blocks of the point group no
+    /// longer carry its spectrum.
+    #[test]
+    fn the_executor_and_the_invariance_check() {
+        let model = ring(4, 1.0, 4.0, 2.0);
+        let symmetries = symmetries_of(&model);
+        let err = build_blocks(
+            &model.space,
+            &model.hamiltonian,
+            &symmetries,
+            &[Method::Su2, Method::Involution],
+        )
+        .expect_err("not in the table");
+        assert!(
+            err.to_string().ends_with("fall back to [Involution]"),
+            "{err}"
+        );
+        let methods = [Method::Numbers, Method::PointGroup];
+        let blocks =
+            build_blocks(&model.space, &model.hamiltonian, &symmetries, &methods).expect("blocks");
+        check_block_invariance(&model.space, &model.hamiltonian, &blocks, 1e-12)
+            .expect("the ring has the point group");
+        let eps = vec![0.0; 4];
+        let interactions = vec![4.0; 4];
+        let bonds = vec![(0, 1, 0.6), (1, 2, 1.0), (2, 3, 1.0), (3, 0, 1.0)];
+        let broken = hubbard_cluster(4, &eps, &bonds, &interactions, 2.0).expect("cluster");
+        let blocks = build_blocks(&broken.space, &broken.hamiltonian, &symmetries, &methods)
+            .expect("blocks");
+        let err = check_block_invariance(&broken.space, &broken.hamiltonian, &blocks, 1e-12)
+            .expect_err("a broken symmetry");
+        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+        let joined = spectrum(&broken, &blocks);
+        let whole = spectrum(
+            &broken,
+            &[BlockBasis::Fock(
+                Sector::new(&broken.space, &[]).expect("sector"),
+            )],
+        );
+        assert_eq!(joined.len(), 256);
+        let gap = joined
+            .iter()
+            .zip(&whole)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max);
+        assert!(gap > 1e-6, "the blocks carry the spectrum: {gap}");
     }
 
     /// The entry of a combination is found whatever the order and the

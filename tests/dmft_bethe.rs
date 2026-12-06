@@ -7,8 +7,8 @@
 //
 
 use rusted::{
-    Complex, DmftOpts, DmftStep, Elem, Expr, Factor, FactorId, FullSpectrum, ImpurityInput,
-    Matrices, Matrix, SolverMode, Space, Spin,
+    BathMethod, Complex, DmftOpts, DmftStep, Elem, Expr, Factor, FactorId, FullSpectrum,
+    ImpurityInput, Matrices, Matrix, SolverMode, Space, Spin,
 };
 
 use rusted::{bethe_delta, bethe_dmft, bethe_g, constant, iomega, uniform_grid};
@@ -19,6 +19,7 @@ fn opts() -> DmftOpts {
         max_iter: 200,
         tolerance: 1e-10,
         mixing: 0.5,
+        memory: 0,
     }
 }
 
@@ -114,6 +115,9 @@ fn the_loop_without_interaction_ends_at_the_non_interacting_solution() {
     let delta = weiss(u, beta, n, 1);
     let grid = uniform_grid(-2.0, 2.0, levels).expect("uniform_grid");
     let input = ImpurityInput {
+        omega: &[],
+        eta: 0.0,
+        bath: BathMethod::Grid,
         space: &space,
         modes: &ids,
         delta_iw: &delta,
@@ -165,6 +169,9 @@ fn the_loop_with_a_finite_bath_converges() {
         vec![Elem::Number(ids[0]), Elem::Number(ids[1])],
     );
     let input = ImpurityInput {
+        omega: &[],
+        eta: 0.0,
+        bath: BathMethod::Grid,
         space: &space,
         modes: &ids,
         delta_iw: &delta,

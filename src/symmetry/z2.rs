@@ -243,11 +243,20 @@ pub fn spin_inversion(pairs: &[(FactorId, FactorId)]) -> Vec<Expr> {
 }
 
 /// The factors of the particle-hole transformation `c_m -> s_m c^dag_m`
-/// of the `modes` with the signs `s_m`: per mode `c^dag_m + s_m c_m`,
-/// the first factor carrying the phase that makes the product square
-/// to the identity.
+/// of the `modes` with the signs `s_m`: the product of the `M`
+/// factors `c^dag_m + s_m c_m` turns `c_m` into
+/// `(-1)^(M - 1) s_m c^dag_m` and squares to
+/// `(-1)^(M (M - 1) / 2) prod_m s_m`, so the signs are flipped when
+/// `M` is even and the first factor carries the phase `i` when the
+/// count without it is odd.
 pub fn particle_hole(modes: &[(FactorId, f64)]) -> Vec<Expr> {
-    let phase = if (modes.len() * (modes.len() - 1) / 2).is_multiple_of(2) {
+    let count = modes.len();
+    // the factors anticommute, the first one squares to `s_1`: a phase
+    // `i` on it turns a `-1` into `+1`. Flipping the signs of an even
+    // number of modes leaves their product alone.
+    let odd =
+        count * count.saturating_sub(1) / 2 + modes.iter().filter(|&&(_, sign)| sign < 0.0).count();
+    let phase = if odd.is_multiple_of(2) {
         Complex::ONE
     } else {
         Complex::new(0.0, 1.0)
@@ -256,12 +265,11 @@ pub fn particle_hole(modes: &[(FactorId, f64)]) -> Vec<Expr> {
         .iter()
         .enumerate()
         .map(|(k, &(mode, sign))| {
+            let sign = if count.is_multiple_of(2) { -sign } else { sign };
+            let phase = if k == 0 { phase } else { Complex::ONE };
             Expr::from_terms(vec![
-                Term::new(
-                    if k == 0 { phase } else { Complex::ONE },
-                    vec![Elem::Create(mode)],
-                ),
-                Term::new(Complex::from(sign), vec![Elem::Annihilate(mode)]),
+                Term::new(phase, vec![Elem::Create(mode)]),
+                Term::new(phase * Complex::from(sign), vec![Elem::Annihilate(mode)]),
             ])
         })
         .collect()
@@ -271,7 +279,7 @@ pub fn particle_hole(modes: &[(FactorId, f64)]) -> Vec<Expr> {
 mod tests {
     use super::*;
 
-    use crate::basis::{BlockBasis, Charge, Spin};
+    use crate::basis::{BlockBasis, Charge, Factor, Spin};
     use crate::ops::Expr;
     use crate::spectrum::{DiagOpts, Diagonalized};
 
@@ -361,6 +369,61 @@ mod tests {
             assert_eq!(symmetry.trace(), Complex::ZERO);
             check_spectrum(&model.space, &model.hamiltonian, &sector, &symmetry, 1e-12);
         }
+    }
+
+    /// The particle-hole transformation squares to the identity and
+    /// turns every mode into `s` times its creation operator, whatever
+    /// the number of modes and the signs: the Hubbard atom with the sign
+    /// patterns of its two modes, and three spinless modes.
+    #[test]
+    fn particle_hole_squares_to_the_identity() {
+        let model = hubbard_chain(1, 1.0, 4.0, 2.0).expect("model");
+        let modes = [model.mode(0, Spin::Up), model.mode(0, Spin::Down)];
+        let sector = Sector::new(&model.space, &[]).expect("sector");
+        let dim = sector.len();
+        for signs in [[1.0, 1.0], [1.0, -1.0], [-1.0, 1.0], [-1.0, -1.0]] {
+            let signed: Vec<(FactorId, f64)> = modes
+                .iter()
+                .zip(signs)
+                .map(|(&mode, sign)| (mode, sign))
+                .collect();
+            let factors = particle_hole(&signed);
+            let symmetry = Z2::new(&model.space, &sector, &factors).expect("symmetry");
+            // the unitary of the symmetry on the sector
+            let mut r = Matrix::zeros_shape(dim, dim);
+            for s in 0..dim {
+                let (t, phase) = symmetry.image(s);
+                r.set(t, s, phase);
+            }
+            for (k, &mode) in modes.iter().enumerate() {
+                let c = Expr::new(Complex::ONE, vec![Elem::Annihilate(mode)])
+                    .assemble(&model.space, &sector, &sector, 0.0)
+                    .expect("c");
+                let expected = c.adjoint().scale(Complex::from(signs[k]));
+                let transformed = r.matmul(&c).matmul(&r.adjoint());
+                for i in 0..dim {
+                    for j in 0..dim {
+                        assert!(
+                            (transformed.get(i, j) - expected.get(i, j)).abs() < 1e-12,
+                            "signs {signs:?}: R c R^dag is not s c^dag"
+                        );
+                    }
+                }
+            }
+        }
+        let space = Space::new(
+            (0..3)
+                .map(|site| Factor::Fermion {
+                    site,
+                    orbital: 0,
+                    spin: Spin::Up,
+                })
+                .collect(),
+        )
+        .expect("space");
+        let sector = Sector::new(&space, &[]).expect("sector");
+        let modes: Vec<(FactorId, f64)> = (0..3).map(|k| (FactorId::new(k), 1.0)).collect();
+        Z2::new(&space, &sector, &particle_hole(&modes)).expect("three modes");
     }
 
     /// A factor that is not a signed permutation, a factor leaving the

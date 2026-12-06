@@ -35,7 +35,9 @@ enum Path {
 /// `a`: the eigenvalues `w` in ascending order and the unitary matrix
 /// `V` of eigenvectors (columns). The path follows the matrix order:
 /// cyclic Jacobi sweeps up to the routing threshold, Householder
-/// reduction and implicit QL above.
+/// reduction and implicit QL above. With the feature `parallel` the rows
+/// of the Householder reduction are shared among the threads: the
+/// results are those of the single-threaded computation bit for bit.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` when `a` is not square, holds a
@@ -44,7 +46,7 @@ enum Path {
 /// decomposition exceed the default budget of 2 GiB, and
 /// `Error::NotConverged` when the iterations do not converge.
 pub fn eigh(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
-    solve("eigh", a, DENSE_BUDGET, route)
+    solve("eigh", a, DENSE_BUDGET, route, cfg!(feature = "parallel"))
 }
 
 /// `eigh` with the budget of `budget` bytes for the dense matrices of
@@ -53,7 +55,16 @@ pub fn eigh(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
 /// # Errors
 /// Returns the errors of `eigh`.
 pub fn eigh_with_budget(a: &Matrix, budget: usize) -> Result<(Vec<f64>, Matrix), Error> {
-    solve("eigh", a, budget, route)
+    solve("eigh", a, budget, route, cfg!(feature = "parallel"))
+}
+
+/// `eigh` with the rows of the Householder reduction shared among the
+/// threads only when `threads` is on, whatever the features.
+///
+/// # Errors
+/// Returns the errors of `eigh`.
+pub(crate) fn eigh_threaded(a: &Matrix, threads: bool) -> Result<(Vec<f64>, Matrix), Error> {
+    solve("eigh", a, DENSE_BUDGET, route, threads)
 }
 
 /// Eigen-decomposition of the Hermitian matrix `a` by cyclic Jacobi
@@ -62,7 +73,13 @@ pub fn eigh_with_budget(a: &Matrix, budget: usize) -> Result<(Vec<f64>, Matrix),
 /// # Errors
 /// Returns the errors of `eigh`.
 pub fn eigh_jacobi(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
-    solve("eigh_jacobi", a, DENSE_BUDGET, |_| Path::Jacobi)
+    solve(
+        "eigh_jacobi",
+        a,
+        DENSE_BUDGET,
+        |_| Path::Jacobi,
+        cfg!(feature = "parallel"),
+    )
 }
 
 /// Eigen-decomposition of the Hermitian matrix `a` by Householder
@@ -72,7 +89,13 @@ pub fn eigh_jacobi(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
 /// # Errors
 /// Returns the errors of `eigh`.
 pub fn eigh_householder(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
-    solve("eigh_householder", a, DENSE_BUDGET, |_| Path::Householder)
+    solve(
+        "eigh_householder",
+        a,
+        DENSE_BUDGET,
+        |_| Path::Householder,
+        cfg!(feature = "parallel"),
+    )
 }
 
 /// The path `eigh` takes for a matrix of order `n`.
@@ -86,12 +109,14 @@ fn route(n: usize) -> Path {
 
 /// The eigendecomposition of the Hermitian matrix `a` on the path
 /// `route(n)` selects for its order `n`, admitted when its dense
-/// matrices fit in `budget` bytes.
+/// matrices fit in `budget` bytes, the rows of the Householder reduction
+/// shared among the threads when `threads` is on.
 fn solve(
     name: &str,
     a: &Matrix,
     budget: usize,
     route: impl Fn(usize) -> Path,
+    threads: bool,
 ) -> Result<(Vec<f64>, Matrix), Error> {
     validate(name, a)?;
     let complex = a.raw().iter().any(|z| z.im != 0.0);
@@ -104,8 +129,8 @@ fn solve(
     match (route(a.nrows()), complex) {
         (Path::Jacobi, false) => eigh_real(a),
         (Path::Jacobi, true) => eigh_complex(a),
-        (Path::Householder, false) => householder_real(a),
-        (Path::Householder, true) => householder_complex(a),
+        (Path::Householder, false) => householder_real(a, threads),
+        (Path::Householder, true) => householder_complex(a, threads),
     }
 }
 
@@ -198,6 +223,10 @@ mod tests {
         let mut d = Matrix::zeros(2);
         d.set(0, 0, Complex::new(0.0, 0.5));
         d.set(1, 1, Complex::ONE);
+        let mut e = Matrix::zeros(2);
+        e.set(0, 0, Complex::from(1.4e308));
+        e.set(1, 1, Complex::from(1.4e308));
+        e.set(0, 1, Complex::from(1e307));
         for solve in [
             eigh as Solver,
             eigh_jacobi as Solver,
@@ -212,6 +241,8 @@ mod tests {
             let err = solve(&c).expect_err("not hermitian, complex");
             assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
             let err = solve(&d).expect_err("imaginary diagonal");
+            assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+            let err = solve(&e).expect_err("not hermitian, huge entries");
             assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
         }
     }

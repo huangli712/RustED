@@ -7,7 +7,10 @@
 //           two-time Green's functions
 //
 
+use std::borrow::Cow;
 use std::mem::size_of;
+
+use serde::{Deserialize, Serialize};
 
 use crate::basis::{BlockBasis, FactorId, Sector, Space, State};
 use crate::complex::Complex;
@@ -28,7 +31,7 @@ const SAME_MATRIX: f64 = 1e-24;
 type Stored = Vec<Vec<Vec<Option<Matrix>>>>;
 
 /// The settings of an evolution.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct EvolutionOpts {
     /// The width `dt` of a step: the step `k` acts on `[k dt, (k+1) dt)`.
     pub dt: f64,
@@ -39,7 +42,12 @@ pub struct EvolutionOpts {
     /// Budget of the evolution, in bytes: the two-time estimate
     /// `(nsteps + 1) sum D_to D_from 16 + 4 D_max^2 16` of the stored
     /// operators and the working matrices must fit it before the first
-    /// step, the operators stored since then at every step.
+    /// step, the operators stored since then at every step, and the
+    /// Hamiltonian and the propagator of every distinct step join the
+    /// estimate as they are kept, before the propagator is built:
+    /// `16 (dim^2 + sum_p d_p^2)` for a step that keeps the blocks,
+    /// `32 dim^2` for one that mixes them. The steps are not part of
+    /// `Evolution::memory_bytes`.
     pub budget: usize,
 }
 
@@ -406,8 +414,8 @@ impl Evolution {
     /// Returns `Error::InvalidInput` when `h0` is not block-diagonal
     /// on the blocks, `dt` or `beta` is not valid or the blocks are
     /// not disjoint Fock sectors covering the space,
-    /// `Error::CapacityExceeded` when the stored operators exceed the
-    /// budget, and the errors of `Expr::assemble` and `eigh`.
+    /// `Error::CapacityExceeded` when the stored operators or the distinct
+    /// steps exceed the budget, and the errors of `Expr::assemble` and `eigh`.
     pub fn piecewise(
         h0: &Expr,
         h_steps: &[Expr],
@@ -458,8 +466,8 @@ impl Evolution {
     /// # Errors
     /// Returns `Error::InvalidInput` for a matrix of the wrong shape or
     /// with a non-finite element or `dt` or `beta` not valid,
-    /// `Error::CapacityExceeded` when the stored operators exceed the
-    /// budget, and the errors of `Expr::assemble` and `eigh`.
+    /// `Error::CapacityExceeded` when the stored operators or the distinct
+    /// steps exceed the budget, and the errors of `Expr::assemble` and `eigh`.
     pub fn piecewise_matrices(
         h0: &Matrix,
         h_steps: &[Matrix],
@@ -572,7 +580,23 @@ impl Evolution {
             .collect();
         let z_shift: f64 = weights.iter().flatten().sum();
 
-        let mut distinct: Vec<(Matrix, Step)> = Vec::new();
+        let patterns: Vec<Vec<(usize, usize)>> =
+            operators.iter().map(|c| layout.pattern(c)).collect();
+        // The evolution is billed before a step is taken by the two-time
+        // estimate: the rectangular blocks the operators bridge at time
+        // zero, stored again at every step while the steps keep the
+        // block structure, and the working matrices. The Hamiltonian
+        // and the propagator of a distinct step join the estimate before
+        // the propagator is built.
+        let bridged: Vec<(usize, usize)> = patterns
+            .iter()
+            .flatten()
+            .map(|&(p, q)| (layout.rows[p].len(), layout.rows[q].len()))
+            .collect();
+        let estimate = two_time(&bridged, nsteps);
+        ensure(estimate, opts.budget)?;
+        let mut kept = 0usize;
+        let mut distinct: Vec<(Matrix, Propagator)> = Vec::new();
         let mut which = Vec::with_capacity(nsteps);
         for n in 0..nsteps {
             // the step matrix is dropped unless it is a new one
@@ -581,6 +605,18 @@ impl Evolution {
             let k = match distinct.iter().position(|(x, _)| same_matrix(x, &m)) {
                 Some(k) => k,
                 None => {
+                    // the step and its propagator, block by block when the
+                    // step keeps the blocks
+                    let bytes =
+                        dense(dim, dim, 1).saturating_add(if layout.is_block_diagonal(&m) {
+                            (0..layout.len())
+                                .map(|p| dense(layout.rows[p].len(), layout.rows[p].len(), 1))
+                                .fold(0, usize::saturating_add)
+                        } else {
+                            dense(dim, dim, 1)
+                        });
+                    kept = kept.saturating_add(bytes);
+                    ensure(estimate.saturating_add(kept), opts.budget)?;
                     let u = propagator(&m, dt, &layout)?;
                     distinct.push((m, u));
                     distinct.len() - 1
@@ -588,30 +624,22 @@ impl Evolution {
             };
             which.push(k);
         }
-        let mixed = distinct.iter().any(|(_, step)| step.diagonal.is_none());
-
-        let patterns: Vec<Vec<(usize, usize)>> =
-            operators.iter().map(|c| layout.pattern(c)).collect();
-        // The evolution is billed before a step is taken by the two-time
-        // estimate: the rectangular blocks the operators bridge at time
-        // zero, stored again at every step while the steps keep the
-        // block structure, and the working matrices.
-        let bridged: Vec<(usize, usize)> = patterns
+        let mixed = distinct
             .iter()
-            .flatten()
-            .map(|&(p, q)| (layout.rows[p].len(), layout.rows[q].len()))
-            .collect();
-        ensure(two_time(&bridged, nsteps), opts.budget)?;
-        let mut history = History::new(operators.len(), nsteps, opts.budget);
-        let direct_path = direct && distinct.len() == 1 && distinct[0].1.diagonal.is_some();
-        if direct_path {
+            .any(|(_, step)| matches!(step, Propagator::Dense(_)));
+
+        // what the steps keep is taken from the budget of the history
+        let mut history = History::new(operators.len(), nsteps, opts.budget.saturating_sub(kept));
+        // the blocks of the single block-diagonal propagator of a direct
+        // evolution
+        let single = match distinct.as_slice() {
+            [(_, Propagator::Blocks(blocks))] => Some(blocks),
+            _ => None,
+        };
+        let direct_path = direct && single.is_some();
+        if let Some(u) = single.filter(|_| direct) {
             // in the eigenbasis of the initial Hamiltonian, block by
             // block: `A_{n+1} = U^dag A_n U` with `U_p = V_p^dag U_p V_p`
-            let u = distinct[0]
-                .1
-                .diagonal
-                .as_ref()
-                .expect("a block-diagonal step");
             let rotated: Vec<Matrix> = basis
                 .iter()
                 .zip(u)
@@ -664,14 +692,14 @@ impl Evolution {
                 }
                 if n < nsteps {
                     let step = &distinct[which[n]].1;
-                    carrier = match (&carrier, &step.diagonal) {
-                        (Carrier::Diagonal(x), Some(u)) => {
+                    carrier = match (&carrier, step) {
+                        (Carrier::Diagonal(x), Propagator::Blocks(u)) => {
                             Carrier::Diagonal(x.iter().zip(u).map(|(x, u)| u.matmul(x)).collect())
                         }
-                        (Carrier::Diagonal(x), None) => {
-                            Carrier::Dense(step.dense.matmul(&layout.embed(x)))
+                        (Carrier::Diagonal(x), dense) => {
+                            Carrier::Dense(dense.on(&layout).matmul(&layout.embed(x)))
                         }
-                        (Carrier::Dense(x), _) => Carrier::Dense(step.dense.matmul(x)),
+                        (Carrier::Dense(x), dense) => Carrier::Dense(dense.on(&layout).matmul(x)),
                     };
                 }
             }
@@ -880,14 +908,25 @@ struct Steps<F> {
     step: F,
 }
 
-/// The propagator of a distinct step Hamiltonian.
-struct Step {
-    /// `exp(-i h dt)` on the whole space.
-    dense: Matrix,
+/// The propagator of a distinct step Hamiltonian: block by block when
+/// the step Hamiltonian keeps the blocks, that copy alone is kept.
+enum Propagator {
+    /// `exp(-i h dt)` on each block.
+    Blocks(Vec<Matrix>),
 
-    /// Its diagonal blocks, `Some` when the step Hamiltonian is
-    /// block-diagonal.
-    diagonal: Option<Vec<Matrix>>,
+    /// `exp(-i h dt)` on the whole space.
+    Dense(Matrix),
+}
+
+impl Propagator {
+    /// `exp(-i h dt)` on the whole space: the blocks placed on the
+    /// layout.
+    fn on(&self, layout: &Layout) -> Cow<'_, Matrix> {
+        match self {
+            Propagator::Blocks(blocks) => Cow::Owned(layout.embed(blocks)),
+            Propagator::Dense(whole) => Cow::Borrowed(whole),
+        }
+    }
 }
 
 /// The cumulative propagator under construction, taken to the
@@ -904,7 +943,7 @@ enum Carrier {
 
 /// `exp(-i h dt)` for the Hermitian `h` of a step: block by block when
 /// `h` is block-diagonal on the layout.
-fn propagator(a: &Matrix, dt: f64, layout: &Layout) -> Result<Step, Error> {
+fn propagator(a: &Matrix, dt: f64, layout: &Layout) -> Result<Propagator, Error> {
     let spectral = |m: &Matrix| -> Result<Matrix, Error> {
         let (evals, evecs) = eigh(m)?;
         let mut phase = Matrix::zeros(m.nrows());
@@ -914,19 +953,13 @@ fn propagator(a: &Matrix, dt: f64, layout: &Layout) -> Result<Step, Error> {
         Ok(evecs.matmul(&phase).matmul(&evecs.adjoint()))
     };
     if !layout.is_block_diagonal(a) {
-        return Ok(Step {
-            dense: spectral(a)?,
-            diagonal: None,
-        });
+        return Ok(Propagator::Dense(spectral(a)?));
     }
-    let mut diagonal = Vec::with_capacity(layout.len());
+    let mut blocks = Vec::with_capacity(layout.len());
     for p in 0..layout.len() {
-        diagonal.push(spectral(&layout.block(a, p, p))?);
+        blocks.push(spectral(&layout.block(a, p, p))?);
     }
-    Ok(Step {
-        dense: layout.embed(&diagonal),
-        diagonal: Some(diagonal),
-    })
+    Ok(Propagator::Blocks(blocks))
 }
 
 /// Whether `a` and `b` are the same matrix within `SAME_MATRIX`.
@@ -1410,10 +1443,25 @@ mod tests {
         );
     }
 
+    /// The settings are JSON and come back.
+    #[test]
+    fn the_settings_are_json() {
+        let opts = EvolutionOpts {
+            budget: 4096,
+            ..EvolutionOpts::new(0.25, 8.0)
+        };
+        let json = serde_json::to_string(&opts).expect("serialize");
+        let back: EvolutionOpts = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!((back.dt, back.beta, back.budget), (0.25, 8.0, 4096));
+    }
+
     /// The evolution is billed before the first step by the two-time
     /// estimate: `c` bridges `56` elements among the particle-number
     /// sectors of the dimer, stored at five times, and the working
-    /// matrices are those of the largest sector of `6` states.
+    /// matrices are those of the largest sector of `6` states. The step
+    /// kept joins it before its propagator is built: the Hamiltonian of
+    /// `16 x 16` and the propagator block by block, `1 + 16 + 36 + 16 + 1`
+    /// elements.
     #[test]
     fn the_two_time_estimate_is_billed_before_the_first_step() {
         let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
@@ -1424,8 +1472,10 @@ mod tests {
             observables: &[],
         };
         let estimate = 5 * 56 * 16 + 4 * 6 * 6 * 16;
+        let step = (16 * 16 + 70) * 16;
+        let total = estimate + step;
         let tight = EvolutionOpts {
-            budget: estimate - 1,
+            budget: total - 1,
             ..EvolutionOpts::new(0.25, 8.0)
         };
         let error = Evolution::quench(&h, &h, 4, &space, &blocks, tracked, &tight)
@@ -1433,15 +1483,71 @@ mod tests {
         assert!(matches!(
             error,
             Error::CapacityExceeded { requested, limit }
-                if requested == estimate && limit == estimate - 1
+                if requested == total && limit == total - 1
         ));
-        let exact = EvolutionOpts {
+        // the estimate alone does not cover the step
+        let former = EvolutionOpts {
             budget: estimate,
             ..EvolutionOpts::new(0.25, 8.0)
         };
+        let error = Evolution::quench(&h, &h, 4, &space, &blocks, tracked, &former)
+            .expect_err("the step is over the budget");
+        assert!(matches!(
+            error,
+            Error::CapacityExceeded { requested, limit }
+                if requested == total && limit == estimate
+        ));
+        let exact = EvolutionOpts {
+            budget: total,
+            ..EvolutionOpts::new(0.25, 8.0)
+        };
         let evo = Evolution::quench(&h, &h, 4, &space, &blocks, tracked, &exact)
-            .expect("the exact estimate fits");
+            .expect("the estimate and the step fit exactly");
         assert_eq!(evo.history_bytes(), 5 * 56 * 16);
+    }
+
+    /// Every distinct step is billed once, as it is kept: its Hamiltonian
+    /// and its propagator, `16 x 16` each with the dimer as one block. A
+    /// step that repeats an earlier one is not billed again.
+    #[test]
+    fn the_steps_are_billed_as_they_are_kept() {
+        let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
+        let all = Sector::new(&space, &[]).expect("sector");
+        let m0 = h.assemble(&space, &all, &all, 0.0).expect("assemble");
+        let modes = [FactorId::new(0)];
+        let tracked = Tracked {
+            modes: &modes,
+            observables: &[],
+        };
+        let mut rng = Rng(20261205);
+        let (a, b, d) = (
+            hermitian(16, false, &mut rng),
+            hermitian(16, false, &mut rng),
+            hermitian(16, false, &mut rng),
+        );
+        // four stored times of the `16 x 16` block and the working
+        // matrices, then two steps of two `16 x 16` matrices each
+        let estimate = 4 * 16 * 16 * 16 + 4 * 16 * 16 * 16;
+        let each = 2 * 16 * 16 * 16;
+        let opts = EvolutionOpts {
+            budget: estimate + 2 * each,
+            ..EvolutionOpts::new(0.25, 8.0)
+        };
+        Evolution::piecewise_matrices(
+            &m0,
+            &[a.clone(), b.clone(), a.clone()],
+            &space,
+            tracked,
+            &opts,
+        )
+        .expect("two distinct steps fit");
+        let error = Evolution::piecewise_matrices(&m0, &[a, b, d], &space, tracked, &opts)
+            .expect_err("the third distinct step is over the budget");
+        assert!(matches!(
+            error,
+            Error::CapacityExceeded { requested, limit }
+                if requested == estimate + 3 * each && limit == estimate + 2 * each
+        ));
     }
 
     /// The budget is billed by the stored blocks.

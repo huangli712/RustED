@@ -9,6 +9,8 @@
 #[cfg(feature = "parallel")]
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 
+use serde::{Deserialize, Serialize};
+
 use std::f64::consts::PI;
 
 use crate::complex::Complex;
@@ -18,8 +20,14 @@ use crate::greens::{Lehmann, LehmannOpts};
 /// The terms of one channel of a Lehmann representation, materialized
 /// row by row, with the approximations of the options applied and
 /// their error bounds. A zero tolerance switches its approximation
-/// off: the evaluations are then those of `Lehmann`, bit by bit.
-#[derive(Clone, Debug)]
+/// off: the evaluations are then those of `Lehmann`, bit by bit. The
+/// list is serialized with every quantity its evaluations and bounds
+/// read, a deserialized one holding them finite, the weights and the
+/// bounds non-negative and at most `original` terms: the weights are
+/// taken as stored, a merged term is not one of a single pair of
+/// eigenstates.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(try_from = "TermListData")]
 pub struct TermList {
     /// The inverse temperature.
     pub(super) beta: f64,
@@ -43,6 +51,78 @@ pub struct TermList {
 
     /// Sum of `w_m + w_n` over the terms dropped by the thermal cutoff.
     omitted: f64,
+}
+
+/// A term list as deserialized, before its counts are checked against
+/// its rows.
+#[derive(Deserialize)]
+struct TermListData {
+    /// The inverse temperature.
+    beta: f64,
+
+    /// The shifted partition function.
+    z_shift: f64,
+
+    /// The rows.
+    rows: Vec<Row>,
+
+    /// Number of terms before the approximations.
+    original: usize,
+
+    /// Sum of the pruned coefficients.
+    pruned: f64,
+
+    /// The merged-pole bound.
+    merged: f64,
+
+    /// Sum of the weights dropped by the thermal cutoff.
+    omitted: f64,
+}
+
+impl TryFrom<TermListData> for TermList {
+    type Error = String;
+
+    fn try_from(raw: TermListData) -> Result<TermList, String> {
+        if !raw.beta.is_finite() || raw.beta < 0.0 {
+            return Err(format!(
+                "TermList: beta must be finite and non-negative, got {}",
+                raw.beta
+            ));
+        }
+        if !raw.z_shift.is_finite() || raw.z_shift <= 0.0 {
+            return Err(format!(
+                "TermList: z_shift must be finite and positive, got {}",
+                raw.z_shift
+            ));
+        }
+        for (name, value) in [
+            ("pruned", raw.pruned),
+            ("merged", raw.merged),
+            ("omitted", raw.omitted),
+        ] {
+            if !value.is_finite() || value < 0.0 {
+                return Err(format!(
+                    "TermList: {name} must be finite and non-negative, got {value}"
+                ));
+            }
+        }
+        let len: usize = raw.rows.iter().map(|row| row.terms.len()).sum();
+        if raw.original < len {
+            return Err(format!(
+                "TermList: {len} terms for {} before the approximations",
+                raw.original
+            ));
+        }
+        Ok(TermList {
+            beta: raw.beta,
+            z_shift: raw.z_shift,
+            rows: raw.rows,
+            original: raw.original,
+            pruned: raw.pruned,
+            merged: raw.merged,
+            omitted: raw.omitted,
+        })
+    }
 }
 
 impl TermList {
@@ -73,11 +153,13 @@ impl TermList {
     /// half width `eta`: the pruned coefficients times the bound `1 /
     /// eta` of the Lorentzian kernel and the merged-pole bound times
     /// the smaller of the bounds `1 / eta^2` of the derivative of the
-    /// retarded kernel and `3 sqrt(3) / (8 eta)` of the derivative of
+    /// retarded kernel and `3 sqrt(3) / (8 eta^2)` of the derivative of
     /// the Lorentzian, over `pi`. The thermal cutoff is not covered.
     pub fn spectral_error(&self, eta: f64) -> f64 {
-        let derivative = (1.0 / (eta * eta)).min(0.649519052838329 / eta);
-        (self.pruned / eta + self.merged * derivative) / (PI * self.z_shift)
+        // the merged weights and the slope of the Lorentzian are divided
+        // by `eta` one after the other: `eta^2` may underflow
+        let slope = 0.649_519_052_838_329 / eta;
+        (self.pruned / eta + (self.merged / eta) * slope) / (PI * self.z_shift)
     }
 
     /// The pruned coefficients `sum |c| (w_m + w_n) / Z_shift`.
@@ -186,8 +268,11 @@ impl TermList {
     }
 }
 
-/// The terms of one target eigenstate.
-#[derive(Clone, Debug)]
+/// The terms of one target eigenstate, serialized with its weight. A
+/// deserialized row holds a finite energy and a finite, non-negative
+/// weight.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(try_from = "RowData")]
 pub(super) struct Row {
     /// Shifted energy `E_m - E_min` of the target eigenstate.
     pub(super) em: f64,
@@ -199,10 +284,47 @@ pub(super) struct Row {
     pub(super) terms: Vec<Term>,
 }
 
+/// A row as deserialized, before its weight is checked.
+#[derive(Deserialize)]
+struct RowData {
+    /// Shifted energy of the target eigenstate.
+    em: f64,
+
+    /// Its thermal weight.
+    wm: f64,
+
+    /// One term per source eigenstate.
+    terms: Vec<Term>,
+}
+
+impl TryFrom<RowData> for Row {
+    type Error = String;
+
+    fn try_from(raw: RowData) -> Result<Row, String> {
+        if !raw.em.is_finite() {
+            return Err(format!("TermList: em must be finite, got {}", raw.em));
+        }
+        if !raw.wm.is_finite() || raw.wm < 0.0 {
+            return Err(format!(
+                "TermList: wm must be finite and non-negative, got {}",
+                raw.wm
+            ));
+        }
+        Ok(Row {
+            em: raw.em,
+            wm: raw.wm,
+            terms: raw.terms,
+        })
+    }
+}
+
 /// The term `c exp(-(beta - tau) (E_m - E_min)) exp(-tau (E_n -
 /// E_min))` of the imaginary-time Green's function, a pole at
-/// `E_n - E_m`.
-#[derive(Clone, Copy, Debug)]
+/// `E_n - E_m`. It is serialized with every quantity the evaluations
+/// and the bounds read, a deserialized one holding them finite, with a
+/// non-negative weight.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(try_from = "TermData")]
 pub(super) struct Term {
     /// Shifted energy `E_n - E_min` of the source eigenstate.
     pub(super) en: f64,
@@ -216,6 +338,44 @@ pub(super) struct Term {
     /// The coefficient times the weight: the residue at the pole, the
     /// real part being the strength in the spectral function.
     pub(super) strength: Complex,
+}
+
+/// A term as deserialized, before its weight is checked.
+#[derive(Deserialize)]
+struct TermData {
+    /// Shifted energy of the source eigenstate.
+    en: f64,
+
+    /// The kernel element.
+    coeff: Complex,
+
+    /// The thermal weight `w_m + w_n`.
+    weight: f64,
+
+    /// The coefficient times the weight.
+    strength: Complex,
+}
+
+impl TryFrom<TermData> for Term {
+    type Error = String;
+
+    fn try_from(raw: TermData) -> Result<Term, String> {
+        if !raw.en.is_finite() || !raw.coeff.is_finite() || !raw.strength.is_finite() {
+            return Err("TermList: a term is not finite".to_owned());
+        }
+        if !raw.weight.is_finite() || raw.weight < 0.0 {
+            return Err(format!(
+                "TermList: weight must be finite and non-negative, got {}",
+                raw.weight
+            ));
+        }
+        Ok(Term {
+            en: raw.en,
+            coeff: raw.coeff,
+            weight: raw.weight,
+            strength: raw.strength,
+        })
+    }
 }
 
 /// A term located by its pole, while poles are merged.
@@ -244,13 +404,14 @@ impl Lehmann {
         let channel = self.channel(a, b, "term_list")?;
         let mut rows = Vec::new();
         for pair in &self.pairs {
-            let kernel = &pair.kernels[channel];
+            // without a kernel on the pair the row keeps its terms, zero
+            let kernel = pair.kernels[channel].as_ref();
             for (m, &em) in pair.rows.iter().enumerate() {
                 let terms = pair
                     .cols
                     .iter()
                     .enumerate()
-                    .map(|(n, &en)| (en, kernel.get(m, n)))
+                    .map(|(n, &en)| (en, kernel.map_or(Complex::ZERO, |k| k.get(m, n))))
                     .collect();
                 rows.push(row(self.beta, em, terms));
             }
@@ -556,6 +717,71 @@ mod tests {
         }
     }
 
+    /// The bound of the spectral error counts the slope of the
+    /// Lorentzian, `3 sqrt(3) / (8 eta^2)`: two poles of opposite
+    /// coefficients a hair apart annihilate on merging, and the error is
+    /// their strength times the spread times that slope.
+    #[test]
+    fn the_spectral_bound_follows_the_slope_of_the_lorentzian() {
+        let (beta, z, eta, spread) = (3.0, 1.0, 0.05, 1e-3);
+        let (em, pole, c) = (0.5, 1.0, 0.7);
+        let rows = vec![row(
+            beta,
+            em,
+            vec![
+                (em + pole - spread / 2.0, Complex::from(c)),
+                (em + pole + spread / 2.0, Complex::from(-c)),
+            ],
+        )];
+        let exact = build(beta, z, rows.clone(), &LehmannOpts::default()).expect("exact");
+        let opts = LehmannOpts {
+            pole_tol: spread,
+            ..Default::default()
+        };
+        let terms = build(beta, z, rows, &opts).expect("merged");
+        let omegas: Vec<f64> = (-2000..=2000).map(|k| pole + k as f64 * 1e-4).collect();
+        let error = exact
+            .spectral_function(&omegas, eta)
+            .expect("exact")
+            .iter()
+            .zip(terms.spectral_function(&omegas, eta).expect("merged"))
+            .map(|(x, y)| (x - y).abs())
+            .fold(0.0, f64::max);
+        let bound = terms.spectral_error(eta);
+        assert!(
+            error > 0.25 * bound,
+            "the case is no test: {error} vs {bound}"
+        );
+        assert!(
+            error <= bound * (1.0 + 1e-12),
+            "spectral, eta {eta}: {error} > {bound}"
+        );
+    }
+
+    /// The bound is a number for a half width whose square is not:
+    /// `eta = 1e-200` underflows `eta^2`. A list without merged poles
+    /// keeps the finite bound of its pruned coefficients.
+    #[test]
+    fn the_spectral_bound_survives_a_tiny_half_width() {
+        let (beta, z, eta) = (3.0, 1.0, 1e-200);
+        let rows = two_rows(beta);
+        let exact = build(beta, z, rows.clone(), &LehmannOpts::default()).expect("exact");
+        assert_eq!(exact.spectral_error(eta), 0.0);
+        let opts = LehmannOpts {
+            coeff_tol: 0.5,
+            ..Default::default()
+        };
+        let pruned = build(beta, z, rows, &opts).expect("pruned");
+        assert_eq!(pruned.merge_bound(), 0.0);
+        let bound = pruned.spectral_error(eta);
+        assert!(bound.is_finite(), "{bound}");
+        let expected = pruned.prune_bound() / (eta * PI);
+        assert!(
+            (bound - expected).abs() <= 1e-12 * bound,
+            "{bound} vs {expected}"
+        );
+    }
+
     /// The four terms of two rows of energies 0 and 2.
     fn two_rows(beta: f64) -> Vec<Row> {
         vec![
@@ -712,5 +938,117 @@ mod tests {
                 .collect();
             assert_eq!(found, expected);
         }
+    }
+
+    /// A list is JSON and comes back with the same evaluations and the
+    /// same bounds, the floats within the rounding of the parser, with
+    /// and without the approximations and for a channel of noise.
+    #[test]
+    fn a_list_is_json_and_comes_back() {
+        let (space, h) = hubbard(3, 1.0, 4.0, 2.0);
+        let beta = 6.0;
+        let state = thermal(&h, &space, beta);
+        let plain = LehmannOpts {
+            channels: vec![
+                (FactorId::new(0), FactorId::new(0)),
+                (FactorId::new(0), FactorId::new(1)),
+                (FactorId::new(0), FactorId::new(2)),
+            ],
+            ..Default::default()
+        };
+        let rough = LehmannOpts {
+            pole_tol: 1e-3,
+            coeff_tol: 1e-4,
+            thermal_cutoff: 1e-6,
+            ..plain.clone()
+        };
+        let lehmann = lehmann_single(&state, plain.clone()).expect("lehmann");
+        let times = grid(beta, 25);
+        let ns: Vec<i64> = (0..8).map(|n| n as i64).collect();
+        let omegas: Vec<f64> = (-4..=4).map(|k| k as f64).collect();
+        // the channel `(0, 1)` is noise, of one site and both spins: it
+        // is kept term by term, then pruned to an empty list
+        for (a, b, opts) in [
+            (0, 0, &plain),
+            (0, 1, &plain),
+            (0, 2, &rough),
+            (0, 1, &rough),
+        ] {
+            let found = lehmann.term_list(a, b, opts).expect("terms");
+            let json = serde_json::to_string(&found).expect("serialize");
+            let back: TermList = serde_json::from_str(&json).expect("deserialize");
+            assert_eq!(back.len(), found.len());
+            assert_eq!(back.original_len(), found.original_len());
+            assert_eq!(back.rows.len(), found.rows.len());
+            assert!(
+                gap(
+                    &found.tau(&times).expect("tau"),
+                    &back.tau(&times).expect("tau")
+                ) <= 1e-13
+            );
+            let x = found.iomega(&ns);
+            let y = back.iomega(&ns);
+            assert!(gap(&x, &y) <= 1e-13);
+            let x = found
+                .spectral_function(&omegas, 0.1)
+                .expect("spectral function");
+            let y = back
+                .spectral_function(&omegas, 0.1)
+                .expect("spectral function");
+            assert!(x.iter().zip(&y).all(|(x, y)| (x - y).abs() <= 1e-13));
+            for (x, y) in [
+                (found.tau_error(), back.tau_error()),
+                (found.spectral_error(0.1), back.spectral_error(0.1)),
+                (found.prune_bound(), back.prune_bound()),
+                (found.merge_bound(), back.merge_bound()),
+                (found.omitted_weight(), back.omitted_weight()),
+            ] {
+                assert!((x - y).abs() <= 1e-13 * x.abs().max(1e-300));
+            }
+        }
+    }
+
+    /// A list that comes back is refused with a negative `beta`, a
+    /// partition function that is not positive, a negative bound or
+    /// weight, or more terms than before the approximations.
+    #[test]
+    fn a_list_is_checked_when_it_comes_back() {
+        let (space, h) = hubbard(3, 1.0, 4.0, 2.0);
+        let state = thermal(&h, &space, 6.0);
+        let lehmann = lehmann_single(
+            &state,
+            LehmannOpts {
+                channels: vec![(FactorId::new(0), FactorId::new(0))],
+                ..Default::default()
+            },
+        )
+        .expect("lehmann");
+        let found = lehmann
+            .term_list(0, 0, &LehmannOpts::default())
+            .expect("terms");
+        assert!(!found.rows.is_empty());
+        let refused = |change: fn(&mut serde_json::Value), what: &str| {
+            let mut value = serde_json::to_value(&found).expect("value");
+            change(&mut value);
+            let error = serde_json::from_value::<TermList>(value).expect_err(what);
+            assert!(error.to_string().contains(what), "{error}");
+        };
+        refused(|v| v["beta"] = serde_json::json!(-1.0), "beta must be");
+        refused(|v| v["z_shift"] = serde_json::json!(0.0), "z_shift must be");
+        refused(|v| v["pruned"] = serde_json::json!(-1.0), "pruned must be");
+        refused(|v| v["merged"] = serde_json::json!(-1.0), "merged must be");
+        refused(
+            |v| v["omitted"] = serde_json::json!(-1.0),
+            "omitted must be",
+        );
+        refused(|v| v["original"] = serde_json::json!(0), "terms for");
+        refused(
+            |v| v["rows"][0]["wm"] = serde_json::json!(-1.0),
+            "wm must be",
+        );
+        refused(
+            |v| v["rows"][0]["terms"][0]["weight"] = serde_json::json!(-1.0),
+            "weight must be",
+        );
     }
 }

@@ -6,8 +6,11 @@
 //           conversions
 //
 
-/// Double-precision complex number `z = re + i im`.
-#[derive(Clone, Copy, PartialEq, Default)]
+use serde::{Deserialize, Serialize};
+
+/// Double-precision complex number `z = re + i im`, serialized as its
+/// two parts.
+#[derive(Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct Complex {
     /// Real part.
     pub re: f64,

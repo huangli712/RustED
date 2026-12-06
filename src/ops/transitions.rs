@@ -12,7 +12,7 @@ use std::cell::Cell;
 #[cfg(test)]
 use std::mem::size_of;
 
-use crate::basis::{BlockBasis, Factor, Sector, Space};
+use crate::basis::{BlockBasis, Factor, Sector, Space, State};
 use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::{Csr, Matrix};
@@ -21,7 +21,7 @@ use crate::ops::{Elem, Expr};
 use crate::capacity::DENSE_BUDGET;
 
 use crate::capacity::{dense, ensure};
-use crate::linalg::frobenius;
+use crate::linalg::hermiticity;
 use crate::ops::apply_term;
 
 /// Hermiticity tolerance relative to the Frobenius norm.
@@ -69,6 +69,32 @@ impl TransitionTable {
         merge(entries)
     }
 
+    /// The entries whose row and column `rows` and `columns` keep, as
+    /// the positions they give.
+    ///
+    /// # Panics
+    /// Panics when the table has more rows or columns than the mappings
+    /// index.
+    pub(crate) fn restrict<R, C>(&self, rows: R, columns: C) -> TransitionTable
+    where
+        R: Fn(usize) -> Option<usize>,
+        C: Fn(usize) -> Option<usize>,
+    {
+        TransitionTable {
+            entries: self
+                .entries
+                .iter()
+                .filter_map(|entry| {
+                    Some(Entry {
+                        row: rows(entry.row)?,
+                        col: columns(entry.col)?,
+                        value: entry.value,
+                    })
+                })
+                .collect(),
+        }
+    }
+
     /// The sparse matrix of the table, a block with `rows` rows and
     /// `cols` columns, built from the entries alone: no dense block is
     /// formed on the way.
@@ -91,9 +117,11 @@ impl Expr {
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` when an operator does not act on
-    /// the factor it names, a coefficient is not finite, or a term maps
-    /// a state of `from` outside `to` (the charges of the sectors do
-    /// not match the operator).
+    /// the factor it names, a coefficient is not finite, or the terms
+    /// map a state of `from` outside `to` (the charges of the sectors
+    /// do not match the operator): the applications of the terms are
+    /// summed first, those that cancel or whose coefficient vanishes at
+    /// `t` map nothing.
     pub fn transitions(
         &self,
         space: &Space,
@@ -101,16 +129,15 @@ impl Expr {
         to: &Sector,
         t: f64,
     ) -> Result<TransitionTable, Error> {
-        if let Some(cached) = self
-            .cache
-            .as_ref()
-            .filter(|cached| cached.matches(space, from, to, t))
-        {
-            return Ok(cached.table().clone());
+        if let Some(cached) = self.cached_transitions(space, from, to, t) {
+            return Ok(cached.clone());
         }
         check_expr(space, self)?;
         count_scan();
         let mut entries = Vec::new();
+        // the applications landing outside `to`: they count once their
+        // sums per column and state do not vanish
+        let mut outside: Vec<(usize, State, Complex)> = Vec::new();
         for (col, &state) in from.states().iter().enumerate() {
             for term in &self.terms {
                 let coef = term.coef.at(t);
@@ -120,22 +147,45 @@ impl Expr {
                     ));
                 }
                 if let Some((target, amplitude)) = apply_term(space, state, &term.ops) {
+                    let value = coef * amplitude;
                     match to.position(target) {
-                        Some(row) => entries.push(Entry {
-                            row,
-                            col,
-                            value: coef * amplitude,
-                        }),
-                        None => {
-                            return Err(Error::InvalidInput(format!(
-                                "Expr::transitions: a term maps column {col} outside the target sector"
-                            )));
-                        }
+                        Some(row) => entries.push(Entry { row, col, value }),
+                        None => outside.push((col, target, value)),
                     }
                 }
             }
         }
+        outside.sort_by_key(|&(col, target, _)| (col, target));
+        let mut first = 0;
+        while first < outside.len() {
+            let (col, target) = (outside[first].0, outside[first].1);
+            let last = first
+                + outside[first..].partition_point(|entry| entry.0 == col && entry.1 == target);
+            let sum = carried(outside[first..last].iter().map(|entry| entry.2));
+            if sum != Complex::ZERO {
+                return Err(Error::InvalidInput(format!(
+                    "Expr::transitions: a term maps column {col} outside the target sector"
+                )));
+            }
+            first = last;
+        }
         Ok(merge(entries))
+    }
+
+    /// The transition table precomputed for the block `from -> to` of
+    /// `space` at time `t`, when the expression carries one for exactly
+    /// this block.
+    pub(crate) fn cached_transitions(
+        &self,
+        space: &Space,
+        from: &Sector,
+        to: &Sector,
+        t: f64,
+    ) -> Option<&TransitionTable> {
+        self.cache
+            .as_ref()
+            .filter(|cached| cached.matches(space, from, to, t))
+            .map(|cached| cached.table())
     }
 
     /// Check that the block of the expression on `sector` is Hermitian
@@ -149,7 +199,6 @@ impl Expr {
     pub fn check_hermitian(&self, space: &Space, sector: &Sector, t: f64) -> Result<(), Error> {
         let table = self.transitions(space, sector, sector, t)?;
         let entries = table.entries();
-        let tolerance = HERMITICITY_TOLERANCE * frobenius(entries.iter().map(|entry| &entry.value));
         let mut worst = 0.0f64;
         for entry in entries {
             let mirror = entries
@@ -158,9 +207,14 @@ impl Expr {
                 .unwrap_or(Complex::ZERO);
             worst = worst.max((entry.value - mirror.conj()).abs());
         }
-        if worst > tolerance {
+        let (violation, tolerance) = hermiticity(
+            worst,
+            HERMITICITY_TOLERANCE,
+            entries.iter().map(|entry| &entry.value),
+        );
+        if violation > tolerance {
             return Err(Error::HermiticityViolation {
-                violation: worst,
+                violation,
                 tolerance,
             });
         }
@@ -190,10 +244,15 @@ impl Expr {
 impl Expr {
     /// The dense block of the expression between the block bases `from`
     /// (columns) and `to` (rows) at time `t`: `T_to^dag O T_from` for
-    /// projected blocks, the Fock block otherwise.
+    /// projected blocks, the Fock block otherwise. With a projection the
+    /// block comes from the transition table, without the dense block of
+    /// the sectors: the same values as the products with it, bit for
+    /// bit.
     ///
     /// # Errors
-    /// Returns the errors of `Expr::assemble`.
+    /// Returns the errors of `Expr::assemble`, and
+    /// `Error::CapacityExceeded` when the product with a transform
+    /// exceeds the budget of 2 GiB.
     pub fn assemble_projected(
         &self,
         space: &Space,
@@ -201,17 +260,82 @@ impl Expr {
         to: &BlockBasis,
         t: f64,
     ) -> Result<Matrix, Error> {
-        let block = self.assemble(space, basis_sector(from), basis_sector(to), t)?;
-        let left = match to {
-            BlockBasis::Fock(_) => block,
-            BlockBasis::Projected(projection) => projection.transform().adjoint().matmul(&block),
-        };
-        let product = match from {
-            BlockBasis::Fock(_) => left,
-            BlockBasis::Projected(projection) => left.matmul(projection.transform()),
-        };
-        Ok(product)
+        match (transform_of(to), transform_of(from)) {
+            (None, None) => self.assemble(space, from.sector(), to.sector(), t),
+            // `T_to^dag D` from the entries of `D`, then the product
+            // with `T_from`
+            (Some(left), right) => {
+                let cols = from.sector().len();
+                let table = self.transitions(space, from.sector(), to.sector(), t)?;
+                ensure(dense(left.ncols(), cols, 1), DENSE_BUDGET)?;
+                let block = left_of_table(&table, left, cols);
+                Ok(match right {
+                    Some(right) => block.matmul(right),
+                    None => block,
+                })
+            }
+            // without `T_to`: `D T_from` from the entries of `D`
+            (None, Some(right)) => {
+                let rows = to.sector().len();
+                let table = self.transitions(space, from.sector(), to.sector(), t)?;
+                ensure(dense(rows, right.ncols(), 1), DENSE_BUDGET)?;
+                let mut block = Matrix::zeros_shape(rows, right.ncols());
+                for entry in table.entries() {
+                    for k in 0..right.ncols() {
+                        block.add_to(entry.row, k, entry.value * right.get(entry.col, k));
+                    }
+                }
+                Ok(block)
+            }
+        }
     }
+}
+
+/// The sum of the `values` with the rounding of its additions carried
+/// along, real and imaginary parts apart: a small value among large
+/// ones is not lost.
+fn carried(values: impl Iterator<Item = Complex>) -> Complex {
+    // `[sum, error]` of the real and of the imaginary part
+    let mut parts = [0.0f64; 4];
+    for z in values {
+        for (k, value) in [z.re, z.im].into_iter().enumerate() {
+            let (sum, error) = (parts[2 * k], parts[2 * k + 1]);
+            let next = sum + value;
+            parts[2 * k + 1] = if sum.abs() >= value.abs() {
+                error + ((sum - next) + value)
+            } else {
+                error + ((value - next) + sum)
+            };
+            parts[2 * k] = next;
+        }
+    }
+    Complex::new(parts[0] + parts[1], parts[2] + parts[3])
+}
+
+/// The transform of a projected block basis, `None` for a Fock block.
+fn transform_of(basis: &BlockBasis) -> Option<&Matrix> {
+    match basis {
+        BlockBasis::Fock(_) => None,
+        BlockBasis::Projected(projection) => Some(projection.transform()),
+    }
+}
+
+/// `T^dag D` for the transition table `D`, a block of `cols` columns,
+/// and the transform `T`: the element `[k][c]` takes
+/// `conj(T[r, k]) value` for every entry `(r, c, value)` with a
+/// non-zero `T[r, k]`, the rows in ascending order, the sums of
+/// `Matrix::matmul` with the dense block in the same order bit for bit.
+fn left_of_table(table: &TransitionTable, transform: &Matrix, cols: usize) -> Matrix {
+    let mut left = Matrix::zeros_shape(transform.ncols(), cols);
+    for entry in table.entries() {
+        for k in 0..transform.ncols() {
+            let value = transform.get(entry.row, k);
+            if value != Complex::ZERO {
+                left.add_to(k, entry.col, value.conj() * entry.value);
+            }
+        }
+    }
+    left
 }
 
 #[cfg(test)]
@@ -283,14 +407,6 @@ fn merge(mut entries: Vec<Entry>) -> TransitionTable {
     }
     merged.retain(|entry| entry.value != Complex::ZERO);
     TransitionTable { entries: merged }
-}
-
-/// The Fock sector a block basis is built from.
-fn basis_sector(basis: &BlockBasis) -> &Sector {
-    match basis {
-        BlockBasis::Fock(sector) => sector,
-        BlockBasis::Projected(projection) => projection.from(),
-    }
 }
 
 /// The dense `rows * cols` matrix of a transition table.
@@ -663,6 +779,16 @@ mod tests {
             },
         ]);
         assert!(wrong.check_hermitian(&space, &n2, 0.7).is_err());
+        // a norm beyond the largest number leaves the check relative
+        let huge = Expr::new(Complex::from(1.4e308), vec![Elem::Number(ids[0])])
+            + Expr::new(
+                Complex::from(1e307),
+                vec![Elem::Create(ids[0]), Elem::Annihilate(ids[1])],
+            );
+        let err = huge
+            .check_hermitian(&space, &n2, 0.0)
+            .expect_err("not hermitian, huge entries");
+        assert!(matches!(err, Error::HermiticityViolation { .. }), "{err:?}");
         let nan = Expr::new(Complex::new(f64::NAN, 0.0), vec![Elem::Number(ids[0])]);
         let err = nan.check_hermitian(&space, &n2, 0.0).expect_err("nan");
         assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
@@ -702,5 +828,69 @@ mod tests {
         assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
         up.transitions(&space, &empty, &one_particle, 0.0)
             .expect("consistent sectors");
+    }
+
+    /// Terms whose applications cancel, or whose coefficient vanishes at
+    /// the time, map nothing outside the target sector: `c^dag - c^dag`
+    /// and `t c^dag c^dag` at `t = 0` have an empty table on the vacuum,
+    /// while a surviving sum is still rejected.
+    #[test]
+    fn vanishing_terms_map_nothing_outside() {
+        let (space, ids) = fermions(2);
+        let vacuum = sector(&space, 0);
+        let create = || Term::new(Complex::ONE, vec![Elem::Create(ids[0])]);
+        let opposite = Term::new(-Complex::ONE, vec![Elem::Create(ids[0])]);
+        let cancel = Expr::from_terms(vec![create(), opposite]);
+        assert!(
+            cancel
+                .transitions(&space, &vacuum, &vacuum, 0.0)
+                .expect("cancel")
+                .is_empty()
+        );
+        let pair = Term {
+            coef: Coef::Time(Arc::new(|t| Complex::new(t, 0.0))),
+            ops: vec![Elem::Create(ids[0]), Elem::Create(ids[1])],
+        };
+        let pair = Expr::from_terms(vec![pair]);
+        assert!(
+            pair.transitions(&space, &vacuum, &vacuum, 0.0)
+                .expect("zero at t = 0")
+                .is_empty()
+        );
+        let err = pair
+            .transitions(&space, &vacuum, &vacuum, 1.0)
+            .expect_err("non-zero");
+        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+        let survive = Expr::from_terms(vec![
+            create(),
+            Term::new(Complex::from(2.0), vec![Elem::Create(ids[0])]),
+        ]);
+        let err = survive
+            .transitions(&space, &vacuum, &vacuum, 0.0)
+            .expect_err("surviving sum");
+        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+    }
+
+    /// The applications landing outside the target sector are summed
+    /// without losing the small ones among the large ones: `2^54`, `1`
+    /// and `-2^54` times `c^dag` on the vacuum cancel by rounding and
+    /// would let the operator leave the sector unnoticed.
+    #[test]
+    fn the_outside_applications_keep_their_sum() {
+        let (space, ids) = fermions(2);
+        let vacuum = sector(&space, 0);
+        let big = Complex::from(2f64.powi(54));
+        let leak = Expr::from_terms(vec![
+            Term::new(big, vec![Elem::Create(ids[0])]),
+            Term::new(
+                Complex::ONE,
+                vec![Elem::Project(ids[1], 0), Elem::Create(ids[0])],
+            ),
+            Term::new(big.scale(-1.0), vec![Elem::Create(ids[0])]),
+        ]);
+        let err = leak
+            .transitions(&space, &vacuum, &vacuum, 0.0)
+            .expect_err("a leak of one");
+        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
     }
 }

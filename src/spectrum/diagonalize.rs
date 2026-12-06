@@ -6,17 +6,17 @@
 //
 
 #[cfg(feature = "parallel")]
-use rayon::iter::{IndexedParallelIterator, IntoParallelIterator, ParallelIterator};
+use rayon::iter::{IntoParallelIterator, ParallelIterator};
 
-#[cfg(feature = "parallel")]
-use rayon::slice::{ParallelSlice, ParallelSliceMut};
-
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use std::mem::size_of;
 use std::mem::take;
 
-use crate::basis::{BlockBasis, Sector, Space};
+use serde::{Deserialize, Serialize};
+
+use crate::basis::{BlockBasis, Sector, Space, State};
 use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
@@ -25,19 +25,24 @@ use crate::ops::{Expr, TransitionTable};
 use crate::capacity::{DENSE_BUDGET, EIGH_COPIES};
 
 use crate::capacity::{dense, ensure};
-use crate::linalg::eigh;
+use crate::linalg::eigh_threaded;
+use crate::ops::to_dense;
 
-/// The bytes of rows of a product one block holds: the block stays in
-/// the cache of its thread while the rows of `right` pass over it.
-const BLOCK_BYTES: usize = 1 << 19;
+/// The bytes of rows of `V^dag D` one strip holds, the unit the rows of
+/// a diagonal are formed by. The tests take small strips, so that the
+/// blocks of a few states need several.
+const STRIP_BYTES: usize = if cfg!(test) { 1 << 10 } else { 1 << 22 };
 
-/// The products of at least so many complex multiply-adds are shared
-/// among the threads.
+/// The diagonals of at least so many complex multiply-adds have their
+/// strips shared among the threads. The tests always take that path.
 #[cfg(feature = "parallel")]
-const PARALLEL_PRODUCT: usize = 1 << 22;
+const PARALLEL_DIAGONAL: usize = if cfg!(test) { 1 } else { 1 << 22 };
 
-/// One diagonalized block.
-#[derive(Clone, Debug)]
+/// One diagonalized block; one deserialized holds as many eigenvalues
+/// as its block has states, finite and ascending, and a square matrix
+/// of eigenvectors of that order.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(try_from = "BlockSpectrumData")]
 pub struct BlockSpectrum {
     /// The basis of the block.
     pub basis: BlockBasis,
@@ -49,8 +54,59 @@ pub struct BlockSpectrum {
     pub evecs: Matrix,
 }
 
-/// The blocks of a Hamiltonian in their eigenbases.
-#[derive(Clone, Debug)]
+/// `BlockSpectrum` as deserialized, before its parts are checked against
+/// each other.
+#[derive(Deserialize)]
+struct BlockSpectrumData {
+    /// The basis of the block.
+    basis: BlockBasis,
+
+    /// The eigenvalues.
+    evals: Vec<f64>,
+
+    /// The eigenvectors.
+    evecs: Matrix,
+}
+
+impl TryFrom<BlockSpectrumData> for BlockSpectrum {
+    type Error = String;
+
+    fn try_from(raw: BlockSpectrumData) -> Result<BlockSpectrum, String> {
+        let states = raw.basis.len();
+        if raw.evals.len() != states {
+            return Err(format!(
+                "BlockSpectrum: {} eigenvalues for a block of {states} states",
+                raw.evals.len()
+            ));
+        }
+        if raw.evecs.nrows() != states || raw.evecs.ncols() != states {
+            return Err(format!(
+                "BlockSpectrum: eigenvectors of {}x{} for a block of {states} states",
+                raw.evecs.nrows(),
+                raw.evecs.ncols()
+            ));
+        }
+        if raw.evals.iter().any(|e| !e.is_finite()) {
+            return Err("BlockSpectrum: an eigenvalue is not finite".to_owned());
+        }
+        if raw.evals.windows(2).any(|pair| pair[0] > pair[1]) {
+            return Err("BlockSpectrum: the eigenvalues are out of order".to_owned());
+        }
+        Ok(BlockSpectrum {
+            basis: raw.basis,
+            evals: raw.evals,
+            evecs: raw.evecs,
+        })
+    }
+}
+
+/// The blocks of a Hamiltonian in their eigenbases; one deserialized
+/// holds blocks the states of which belong to its space, a Fock block
+/// alone on its sector and no two sectors sharing a state, and `emin`
+/// their lowest eigenvalue. The eigenvectors are not checked for
+/// orthonormality: that costs the cube of the order of a block.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(try_from = "DiagonalizedData")]
 pub struct Diagonalized {
     /// The space.
     pub space: Space,
@@ -60,9 +116,124 @@ pub struct Diagonalized {
 
     /// The smallest eigenvalue over all blocks, `0.0` without states.
     pub emin: f64,
+
+    /// The states the basis of every block is made of, ascending, taken
+    /// once at the construction.
+    #[serde(skip)]
+    held: Vec<Vec<State>>,
+}
+
+/// The states the basis of every block is made of, ascending: those of
+/// its sector for a Fock block, those its transform holds for a
+/// projected block.
+fn held_of(blocks: &[BlockSpectrum]) -> Vec<Vec<State>> {
+    blocks
+        .iter()
+        .map(|block| match &block.basis {
+            BlockBasis::Fock(_) => block.basis.sector().states().to_vec(),
+            BlockBasis::Projected(projection) => {
+                let transform = projection.transform();
+                let width = projection.len();
+                projection
+                    .from()
+                    .states()
+                    .iter()
+                    .enumerate()
+                    .filter(|(p, _)| (0..width).any(|k| transform.get(*p, k) != Complex::ZERO))
+                    .map(|(_, &state)| state)
+                    .collect()
+            }
+        })
+        .collect()
+}
+
+/// `Diagonalized` as deserialized, before its blocks are checked
+/// against each other.
+#[derive(Deserialize)]
+struct DiagonalizedData {
+    /// The space.
+    space: Space,
+
+    /// The diagonalized blocks.
+    blocks: Vec<BlockSpectrum>,
+
+    /// The smallest eigenvalue.
+    emin: f64,
+}
+
+impl TryFrom<DiagonalizedData> for Diagonalized {
+    type Error = String;
+
+    fn try_from(raw: DiagonalizedData) -> Result<Diagonalized, String> {
+        let lowest = raw
+            .blocks
+            .iter()
+            .filter_map(|block| block.evals.first())
+            .copied()
+            .fold(f64::INFINITY, f64::min);
+        let right = if lowest.is_finite() {
+            (raw.emin - lowest).abs() <= 1e-12 * (1.0 + lowest.abs())
+        } else {
+            raw.emin == 0.0
+        };
+        if !right {
+            return Err(format!(
+                "Diagonalized: emin {} is not the lowest eigenvalue {lowest}",
+                raw.emin
+            ));
+        }
+        // the sectors met, and those a Fock block holds alone
+        let (mut seen, mut alone) = (BTreeSet::new(), BTreeSet::new());
+        for block in &raw.blocks {
+            let sector = block.basis.sector().states().to_vec();
+            if sector.iter().any(|state| !raw.space.holds(*state)) {
+                return Err(
+                    "Diagonalized: a state of a block is not a state of the space".to_owned(),
+                );
+            }
+            match &block.basis {
+                BlockBasis::Fock(_) if !seen.insert(sector.clone()) => {
+                    return Err(
+                        "Diagonalized: a Fock block on the sector of another block".to_owned()
+                    );
+                }
+                BlockBasis::Projected(_) if alone.contains(&sector) => {
+                    return Err(
+                        "Diagonalized: a projected block on the sector of a Fock block".to_owned(),
+                    );
+                }
+                _ => {}
+            }
+            if matches!(block.basis, BlockBasis::Fock(_)) {
+                alone.insert(sector);
+            }
+        }
+        let held = held_of(&raw.blocks);
+        Ok(Diagonalized {
+            space: raw.space,
+            blocks: raw.blocks,
+            emin: raw.emin,
+            held,
+        })
+    }
 }
 
 impl Diagonalized {
+    /// The states the basis of the block is made of, ascending.
+    fn held(&self, block: usize) -> &[State] {
+        &self.held[block]
+    }
+
+    /// The sector of the states the basis of the block is made of: its
+    /// own for a Fock block, the sector of the states its transform
+    /// holds for a projected block.
+    fn sector(&self, block: usize) -> Cow<'_, Sector> {
+        match &self.blocks[block].basis {
+            BlockBasis::Fock(sector) => Cow::Borrowed(sector),
+            BlockBasis::Projected(_) => Cow::Owned(Sector::from_states(self.held[block].clone())),
+        }
+    }
+
     /// Index of the block with the basis `basis`.
     ///
     /// # Errors
@@ -130,10 +301,9 @@ impl Diagonalized {
                     dense(target.evecs.nrows(), source.basis.len(), 1),
                     DENSE_BUDGET,
                 )?;
-                Ok(Some(blocked_product(
-                    &left_factor(&table, &target.evecs, source.basis.len()),
-                    &source.evecs,
-                )))
+                Ok(Some(
+                    left_factor(&table, &target.evecs, source.basis.len()).matmul(&source.evecs),
+                ))
             }
             _ => {
                 let dense = op.assemble_projected(&self.space, &source.basis, &target.basis, t)?;
@@ -143,34 +313,190 @@ impl Diagonalized {
         }
     }
 
-    /// The blocks the operator `op` at time `t` connects the block
-    /// `from` to, each with its matrix elements
-    /// `V_to^dag T_to^dag O T_from V_from` between the eigenstates.
-    /// Blocks joined by a zero matrix are left out. Between two Fock
-    /// blocks the matrices are built from the transition tables alone, without
-    /// the dense blocks: the same values as the products with them, bit
-    /// for bit.
+    /// The diagonal of the matrix `Self::rotated` gives for an operator
+    /// diagonal in the Fock basis of the Fock block `block`, built from
+    /// the transition table alone, the same values as the matrix bit for
+    /// bit: `Some(diagonal)`. `None` for a projected block or an
+    /// operator with an element off the diagonal, the matrix
+    /// `Self::rotated` builds.
     ///
     /// # Errors
-    /// Returns `Error::InvalidInput` for an unknown block or an
-    /// operator that does not act on the space, and the other errors
-    /// of `Expr::assemble_projected`.
+    /// Returns the errors of `Expr::transitions` and
+    /// `Error::InvalidInput` for an unknown block.
+    pub(crate) fn rotated_diagonal(
+        &self,
+        op: &Expr,
+        block: usize,
+        t: f64,
+    ) -> Result<Option<Vec<Complex>>, Error> {
+        let spectrum = self.blocks.get(block).ok_or_else(|| {
+            Error::InvalidInput(format!("Diagonalized::rotated_diagonal: no block {block}"))
+        })?;
+        let BlockBasis::Fock(sector) = &spectrum.basis else {
+            return Ok(None);
+        };
+        let table = op.transitions(&self.space, sector, sector, t)?;
+        let entries = table.entries();
+        if entries.iter().any(|entry| entry.row != entry.col) {
+            return Ok(None);
+        }
+        // the positions of the entries of every column, in the order of
+        // the table
+        let mut columns: Vec<Vec<usize>> = vec![Vec::new(); sector.len()];
+        for (k, entry) in entries.iter().enumerate() {
+            columns[entry.col].push(k);
+        }
+        let v = &spectrum.evecs;
+        let mut diagonal = vec![Complex::ZERO; sector.len()];
+        for (n, sum) in diagonal.iter_mut().enumerate() {
+            for (c, own) in columns.iter().enumerate() {
+                // the element of `V^dag D` of the column `c`, as
+                // `left_factor` builds it
+                let mut left = Complex::ZERO;
+                for &k in own {
+                    let entry = &entries[k];
+                    left += v.get(entry.row, n).conj() * entry.value;
+                }
+                if left == Complex::ZERO {
+                    continue;
+                }
+                *sum += left * v.get(c, n);
+            }
+        }
+        Ok(Some(diagonal))
+    }
+
+    /// The diagonal of the matrix `Self::rotated` gives between the
+    /// blocks `from` and `to`, the same values bit for bit, built
+    /// without the product: `Some(diagonal)`, `None` as `Self::rotated`
+    /// gives `None`. Between two Fock blocks the rows of `V_to^dag D`
+    /// are formed one strip at a time, the strips shared among the
+    /// threads when the feature `parallel` is on and the work is large;
+    /// a projected block keeps its dense block and its first product.
+    ///
+    /// # Errors
+    /// Returns the errors of `Self::rotated`, without its
+    /// `Error::CapacityExceeded` between two Fock blocks.
+    pub(crate) fn diagonal_of_rotated(
+        &self,
+        op: &Expr,
+        from: usize,
+        to: usize,
+        t: f64,
+    ) -> Result<Option<Vec<Complex>>, Error> {
+        let source = &self.blocks[from];
+        let target = &self.blocks[to];
+        match (&source.basis, &target.basis) {
+            (BlockBasis::Fock(source_sector), BlockBasis::Fock(target_sector)) => {
+                let table = op.transitions(&self.space, source_sector, target_sector, t)?;
+                if table.is_empty() {
+                    return Ok(None);
+                }
+                Ok(Some(diagonal_of_left_factor(
+                    &table,
+                    &target.evecs,
+                    &source.evecs,
+                )))
+            }
+            _ => {
+                let dense = op.assemble_projected(&self.space, &source.basis, &target.basis, t)?;
+                let joined = !dense.raw().iter().all(|z| *z == Complex::ZERO);
+                Ok(joined.then(|| {
+                    target
+                        .evecs
+                        .adjoint()
+                        .matmul(&dense)
+                        .diagonal_of_product(&source.evecs)
+                }))
+            }
+        }
+    }
+
+    /// The blocks the operator `op` at time `t` connects the block
+    /// `from` to, each with its matrix elements
+    /// `V_to^dag T_to^dag O T_from V_from` between the eigenstates. The
+    /// operator acts on the states the block `from` is made of, a
+    /// projected block holds fewer than its sector. An operator mapping
+    /// a part of them outside a block keeps the part landing inside it,
+    /// `Self::op_in_eigenbasis` asks for the whole block instead. Blocks
+    /// joined by a zero matrix are left out. Between two Fock blocks the
+    /// matrices are built from the transition table alone, without the
+    /// dense blocks: the same values as the products with them, bit for
+    /// bit.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for an unknown block or an operator
+    /// that does not act on the space or maps a state of `from` outside
+    /// the blocks, `Error::CapacityExceeded` when a dense block exceeds
+    /// the budget of 2 GiB, and the other errors of `Expr::transitions`.
     pub fn connect(&self, op: &Expr, from: usize, t: f64) -> Result<Vec<(usize, Matrix)>, Error> {
         let source = self.blocks.get(from).ok_or_else(|| {
             Error::InvalidInput(format!("Diagonalized::connect: no block {from}"))
         })?;
         let union = self.union();
-        op.transitions(&self.space, source.basis.sector(), &union, t)?;
+        // the states the source block is made of, and the transitions
+        // of the operator from them onto every state of the blocks
+        let start = self.sector(from);
+        let onto = op.transitions(&self.space, &start, &union, t)?;
         let mut out = Vec::new();
-        for to in 0..self.blocks.len() {
-            let eig = match self.rotated(op, from, to, t) {
-                Ok(Some(eig)) => eig,
-                Ok(None) | Err(Error::InvalidInput(_)) => continue,
-                Err(other) => return Err(other),
+        for (to, target) in self.blocks.iter().enumerate() {
+            // the entries landing in the target block, their rows and
+            // columns counted in the states the blocks are made of
+            let goal = self.held(to);
+            let part = match self.precomputed(op, from, start.states(), to, t) {
+                Some(cached) => cached,
+                None => onto.restrict(through(union.states(), goal), |col: usize| Some(col)),
+            };
+            if part.is_empty() {
+                continue;
+            }
+            let eig = match (&source.basis, &target.basis) {
+                (BlockBasis::Fock(_), BlockBasis::Fock(_)) => {
+                    ensure(
+                        dense(target.evecs.nrows(), source.basis.len(), 1),
+                        DENSE_BUDGET,
+                    )?;
+                    left_factor(&part, &target.evecs, source.basis.len()).matmul(&source.evecs)
+                }
+                _ => {
+                    ensure(dense(goal.len(), start.len(), 1), DENSE_BUDGET)?;
+                    let dense = projected(
+                        to_dense(&part, goal.len(), start.len()),
+                        &source.basis,
+                        start.states(),
+                        &target.basis,
+                        goal,
+                    );
+                    if dense.raw().iter().all(|z| *z == Complex::ZERO) {
+                        continue;
+                    }
+                    target.evecs.adjoint().matmul(&dense).matmul(&source.evecs)
+                }
             };
             out.push((to, eig));
         }
         Ok(out)
+    }
+
+    /// The entries of a transition table precomputed for the pair of
+    /// sectors of the blocks `source` and `to`, the elements as they
+    /// were given, their rows and columns the positions among the
+    /// states the blocks are made of; `None` without such a table.
+    fn precomputed(
+        &self,
+        op: &Expr,
+        source: usize,
+        start: &[State],
+        to: usize,
+        t: f64,
+    ) -> Option<TransitionTable> {
+        let (from, target) = (&self.blocks[source], &self.blocks[to]);
+        let cached =
+            op.cached_transitions(&self.space, from.basis.sector(), target.basis.sector(), t)?;
+        Some(cached.restrict(
+            through(target.basis.sector().states(), self.held(to)),
+            through(from.basis.sector().states(), start),
+        ))
     }
 
     /// The sector holding the states of all the blocks.
@@ -186,69 +512,112 @@ impl Diagonalized {
     /// The blocks each operator of `ops` at time `t` connects the block
     /// `from` to, without building their matrices: per operator, the
     /// indices of the blocks `connect` lists, in ascending order. A
-    /// block is connected when every state the operator maps a state of
-    /// `from` to lies in it: `connect` leaves out the blocks an operator
-    /// maps only a part of the states to.
+    /// block is listed when the operator maps one of the states the
+    /// block `from` is made of onto one of the states it is made of:
+    /// for projected blocks this covers `connect`, which leaves out the
+    /// blocks joined by a zero matrix.
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for an unknown block or an
     /// operator that does not act on the space, and the other errors
     /// of `Expr::transitions`.
     pub fn connected(&self, from: usize, ops: &[Expr], t: f64) -> Result<Vec<Vec<usize>>, Error> {
-        let source = self.blocks.get(from).ok_or_else(|| {
-            Error::InvalidInput(format!("Diagonalized::connected: no block {from}"))
-        })?;
+        if from >= self.blocks.len() {
+            return Err(Error::InvalidInput(format!(
+                "Diagonalized::connected: no block {from}"
+            )));
+        }
         let union = self.union();
-        // the block holding each state of the union
-        let mut owner = vec![usize::MAX; union.len()];
-        for (j, block) in self.blocks.iter().enumerate() {
-            for &state in block.basis.sector().states() {
-                if let Some(k) = union.position(state) {
-                    owner[k] = j;
-                }
+        let start = self.sector(from);
+        // the blocks holding each state of the union
+        let mut holders: Vec<Vec<usize>> = vec![Vec::new(); union.len()];
+        for j in 0..self.blocks.len() {
+            for state in self.held(j).iter() {
+                let k = union.position(*state).expect("a state of the union");
+                holders[k].push(j);
             }
         }
         let mut out = vec![Vec::new(); ops.len()];
         for (op, targets) in ops.iter().zip(&mut out) {
-            // the block every state a column is mapped to lies in, and
-            // the columns whose states lie in several blocks
-            let mut whole: Vec<Option<usize>> = vec![None; source.basis.len()];
-            let mut split = vec![false; source.basis.len()];
-            for entry in op
-                .transitions(&self.space, source.basis.sector(), &union, t)?
-                .entries()
-            {
-                let j = owner[entry.row];
-                match whole[entry.col] {
-                    None => whole[entry.col] = Some(j),
-                    Some(previous) if previous != j => split[entry.col] = true,
-                    Some(_) => {}
+            let onto = op.transitions(&self.space, &start, &union, t)?;
+            let mut listed = BTreeSet::new();
+            for entry in onto.entries() {
+                listed.extend(&holders[entry.row]);
+            }
+            // a table precomputed for the pair of sectors of two blocks
+            // may hold an element the terms do not rebuild
+            for to in 0..self.blocks.len() {
+                if self
+                    .precomputed(op, from, start.states(), to, t)
+                    .is_some_and(|part| !part.is_empty())
+                {
+                    listed.insert(to);
                 }
             }
-            let listed: BTreeSet<usize> = whole
-                .iter()
-                .zip(&split)
-                .filter(|(_, split)| !**split)
-                .filter_map(|(j, _)| *j)
-                .collect();
             targets.extend(listed);
         }
         Ok(out)
     }
 }
 
+/// The position, in the ascending `states`, of the `index`-th state
+/// of `of`: `None` outside them.
+fn through<'a>(of: &'a [State], states: &'a [State]) -> impl Fn(usize) -> Option<usize> + 'a {
+    move |index| states.binary_search(&of[index]).ok()
+}
+
+/// `T_to^dag D T_from` for the dense block `D` between the states
+/// `start` and `goal` the block bases `from` and `to` are made of, the
+/// transforms of projected blocks reduced to those states: the block
+/// itself between two Fock blocks.
+fn projected(
+    block: Matrix,
+    from: &BlockBasis,
+    start: &[State],
+    to: &BlockBasis,
+    goal: &[State],
+) -> Matrix {
+    let reduced = |basis: &BlockBasis, states: &[State]| -> Option<Matrix> {
+        let projection = match basis {
+            BlockBasis::Fock(_) => return None,
+            BlockBasis::Projected(projection) => projection,
+        };
+        let transform = projection.transform();
+        let mut out = Matrix::zeros_shape(states.len(), transform.ncols());
+        for (i, &state) in states.iter().enumerate() {
+            let row = basis
+                .sector()
+                .position(state)
+                .expect("a state of the sector");
+            for k in 0..transform.ncols() {
+                out.set(i, k, transform.get(row, k));
+            }
+        }
+        Some(out)
+    };
+    let left = match reduced(to, goal) {
+        Some(t) => t.adjoint().matmul(&block),
+        None => block,
+    };
+    match reduced(from, start) {
+        Some(t) => left.matmul(&t),
+        None => left,
+    }
+}
+
 /// Options of a diagonalization.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct DiagOpts {
     /// Maximal size of the dense matrix of one block, and of the
     /// working memory of one round of blocks (five dense matrices per
     /// block), in bytes.
     pub budget: usize,
 
-    /// Whether the dense blocks are diagonalized in parallel. The
+    /// Whether the dense blocks are diagonalized in parallel, and the
+    /// rows of every eigendecomposition shared among the threads. The
     /// feature `parallel` is needed for it: without the feature the
-    /// blocks are diagonalized one after the other whatever the flag
-    /// says.
+    /// blocks are diagonalized one after the other, on one thread each,
+    /// whatever the flag says.
     pub parallel: bool,
 }
 
@@ -309,10 +678,12 @@ pub fn diagonalize(
             any = true;
         }
     }
+    let held = held_of(&out);
     Ok(Diagonalized {
         space: space.clone(),
         blocks: out,
         emin,
+        held,
     })
 }
 
@@ -341,27 +712,30 @@ fn spectrums(
     spectrums_serial(blocks)
 }
 
-/// The eigenbases of the dense `blocks`, one after the other.
+/// The eigenbases of the dense `blocks`, one after the other, the rows
+/// of every eigendecomposition on one thread too.
 fn spectrums_serial(blocks: Vec<(BlockBasis, Matrix)>) -> Result<Vec<BlockSpectrum>, Error> {
     blocks
         .into_iter()
-        .map(|(basis, matrix)| spectrum(basis, &matrix))
+        .map(|(basis, matrix)| spectrum(basis, &matrix, false))
         .collect()
 }
 
 /// The eigenbases of the dense `blocks`, every block on a thread of the
-/// pool of rayon, the order kept.
+/// pool of rayon, the order kept, the rows of every eigendecomposition
+/// free to use the threads left idle.
 #[cfg(feature = "parallel")]
 fn spectrums_parallel(blocks: Vec<(BlockBasis, Matrix)>) -> Result<Vec<BlockSpectrum>, Error> {
     blocks
         .into_par_iter()
-        .map(|(basis, matrix)| spectrum(basis, &matrix))
+        .map(|(basis, matrix)| spectrum(basis, &matrix, true))
         .collect()
 }
 
-/// The eigenbasis of one dense block.
-fn spectrum(basis: BlockBasis, matrix: &Matrix) -> Result<BlockSpectrum, Error> {
-    let (evals, evecs) = eigh(matrix)?;
+/// The eigenbasis of one dense block, the rows of its eigendecomposition
+/// shared among the threads when `threads` is on.
+fn spectrum(basis: BlockBasis, matrix: &Matrix, threads: bool) -> Result<BlockSpectrum, Error> {
+    let (evals, evecs) = eigh_threaded(matrix, threads)?;
     Ok(BlockSpectrum {
         basis,
         evals,
@@ -387,82 +761,74 @@ fn left_factor(table: &TransitionTable, v: &Matrix, cols: usize) -> Matrix {
     left
 }
 
-/// The product `left * right`, the sums of `Matrix::matmul` in the same
-/// order, bit for bit: an element takes the rows of `right` one after
-/// the other. The rows of the product are taken in blocks, so that a
-/// row of `right` serves a whole block instead of one row, and the
-/// blocks are shared among the threads when the feature `parallel` is
-/// on and the product is large.
-///
-/// # Panics
-/// Panics if the shapes do not match.
-fn blocked_product(left: &Matrix, right: &Matrix) -> Matrix {
-    let rows = left.nrows();
-    let inner = left.ncols();
-    let cols = right.ncols();
-    assert_eq!(
-        inner,
-        right.nrows(),
-        "blocked_product: {rows}x{inner} times {}x{cols}",
-        right.nrows()
-    );
-    let mut data = vec![
-        Complex::ZERO;
-        rows.checked_mul(cols)
-            .expect("blocked_product: the shape overflows")
-    ];
-    if rows > 0 && cols > 0 && inner > 0 {
-        let block = (BLOCK_BYTES / size_of::<Complex>() / cols).clamp(1, rows);
-        #[cfg(feature = "parallel")]
-        if rows.saturating_mul(inner).saturating_mul(cols) >= PARALLEL_PRODUCT {
-            data.par_chunks_mut(block * cols)
-                .zip(left.raw().par_chunks(block * inner))
-                .for_each(|(out, rows_of_left)| {
-                    block_product(rows_of_left, out, right.raw(), inner, cols)
-                });
-            return Matrix::from_vec(rows, cols, data);
-        }
-        for (out, rows_of_left) in data
-            .chunks_mut(block * cols)
-            .zip(left.raw().chunks(block * inner))
-        {
-            block_product(rows_of_left, out, right.raw(), inner, cols);
-        }
+/// The diagonal of `left_factor(table, target, source) * source`, the
+/// values of `Matrix::matmul` bit for bit, without the product: the
+/// rows of `V^dag D` are formed one strip at a time, a strip of rows of
+/// `target` serving every entry, and the strips are shared among the
+/// threads when the feature `parallel` is on and the work is large.
+fn diagonal_of_left_factor(
+    table: &TransitionTable,
+    target: &Matrix,
+    source: &Matrix,
+) -> Vec<Complex> {
+    let rows = target.nrows();
+    let cols = source.nrows();
+    if rows == 0 || cols == 0 {
+        return Vec::new();
     }
-    Matrix::from_vec(rows, cols, data)
-}
-
-/// One block of rows of a product: the rows of `left`, `inner` elements
-/// each, times the `inner x cols` matrix `right`, summed into the rows
-/// of `out`.
-fn block_product(
-    left: &[Complex],
-    out: &mut [Complex],
-    right: &[Complex],
-    inner: usize,
-    cols: usize,
-) {
-    for (k, row_of_right) in right.chunks_exact(cols).enumerate() {
-        for (row_of_out, row_of_left) in out.chunks_exact_mut(cols).zip(left.chunks_exact(inner)) {
-            let value = row_of_left[k];
-            if value == Complex::ZERO {
-                continue;
-            }
-            for (element, &factor) in row_of_out.iter_mut().zip(row_of_right) {
-                *element += value * factor;
+    let entries = table.entries();
+    let strip = (STRIP_BYTES / size_of::<Complex>() / cols).clamp(1, rows);
+    let compute = |index: usize| {
+        let first = index * strip;
+        let width = strip.min(rows - first);
+        // the rows of `V^dag D` of the strip, as `left_factor` builds them
+        let mut left = vec![Complex::ZERO; width * cols];
+        let v = target.raw();
+        for entry in entries {
+            let elements = &v[entry.row * rows + first..][..width];
+            for (slot, &element) in left.iter_mut().skip(entry.col).step_by(cols).zip(elements) {
+                *slot += element.conj() * entry.value;
             }
         }
+        let mut diagonal = vec![Complex::ZERO; width];
+        let u = source.raw();
+        for c in 0..cols {
+            let elements = &u[c * cols + first..][..width];
+            let column = left.iter().skip(c).step_by(cols);
+            for ((sum, &value), &element) in diagonal.iter_mut().zip(column).zip(elements) {
+                if value == Complex::ZERO {
+                    continue;
+                }
+                *sum += value * element;
+            }
+        }
+        diagonal
+    };
+    let strips = rows.div_ceil(strip);
+    #[cfg(feature = "parallel")]
+    if entries.len().saturating_mul(rows) >= PARALLEL_DIAGONAL {
+        let mut diagonal = Vec::with_capacity(rows);
+        for part in (0..strips).into_par_iter().map(compute).collect::<Vec<_>>() {
+            diagonal.extend_from_slice(&part);
+        }
+        return diagonal;
     }
+    (0..strips).flat_map(compute).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    use crate::basis::{Charge, Factor, FactorId, Spin};
+    use std::f64::consts::FRAC_1_SQRT_2;
+
+    use crate::basis::{Charge, Factor, FactorId, Projection, Spin};
+    use crate::greens::{LehmannOpts, lehmann_single};
     use crate::ops::{Elem, Term};
 
     use crate::testing::Rng;
+
+    use crate::spectrum::ThermalState;
 
     use crate::testing::{hermitian, hubbard, mixed_blocks};
 
@@ -510,19 +876,6 @@ mod tests {
             .collect()
     }
 
-    /// A random matrix of the shape with a tenth of exact zeros.
-    fn scattered(rows: usize, cols: usize, rng: &mut Rng) -> Matrix {
-        let mut a = Matrix::zeros_shape(rows, cols);
-        for i in 0..rows {
-            for j in 0..cols {
-                if rng.next() > 0.1 {
-                    a.set(i, j, Complex::new(rng.next() - 0.5, rng.next() - 0.5));
-                }
-            }
-        }
-        a
-    }
-
     /// The sample operators: single ladder operators, a number, their
     /// products and a sum reaching two blocks.
     fn sample_ops() -> [Expr; 6] {
@@ -552,7 +905,7 @@ mod tests {
     /// The blocks `blocks` with zero eigenvalues and random eigenvectors
     /// holding exact zeros.
     fn random_eigenbases(space: &Space, blocks: Vec<BlockBasis>, rng: &mut Rng) -> Diagonalized {
-        let blocks = blocks
+        let blocks: Vec<BlockSpectrum> = blocks
             .into_iter()
             .map(|basis| {
                 let states = basis.len();
@@ -567,28 +920,52 @@ mod tests {
                 }
             })
             .collect();
+        let held = held_of(&blocks);
         Diagonalized {
             space: space.clone(),
             blocks,
             emin: 0.0,
+            held,
         }
     }
 
     /// What `connect` owes for the operator `op` from the block
-    /// `source`: `V_to^dag D V_from` with the dense blocks `D` of the
-    /// operator, the blocks `connect` leaves out left out.
+    /// `source`: `V_to^dag T_to^dag D T_from V_from` with the dense
+    /// block `D` of the operator between the states the blocks are
+    /// made of, placed in the shapes of the sectors, and the transforms
+    /// of the projected blocks as they are.
     fn dense_links(diag: &Diagonalized, op: &Expr, source: usize) -> Vec<(usize, Matrix)> {
         let from = &diag.blocks[source];
+        let union = diag.union();
+        let start = diag.sector(source);
+        let all = op
+            .assemble(&diag.space, &start, &union, 0.0)
+            .expect("assemble");
         diag.blocks
             .iter()
             .enumerate()
             .filter_map(|(j, target)| {
-                let dense =
-                    match op.assemble_projected(&diag.space, &from.basis, &target.basis, 0.0) {
-                        Ok(dense) => dense,
-                        Err(Error::InvalidInput(_)) => return None,
-                        Err(other) => panic!("assemble_projected: {other:?}"),
-                    };
+                let sector = target.basis.sector();
+                let mut part = Matrix::zeros_shape(sector.len(), from.basis.sector().len());
+                for (q, &col) in start.states().iter().enumerate() {
+                    let in_sector = from
+                        .basis
+                        .sector()
+                        .position(col)
+                        .expect("a state of the sector");
+                    for (row, &state) in sector.states().iter().enumerate() {
+                        if let Some(in_union) = union.position(state) {
+                            part.set(row, in_sector, all.get(in_union, q));
+                        }
+                    }
+                }
+                let mut dense = part;
+                if let BlockBasis::Projected(projection) = &target.basis {
+                    dense = projection.transform().adjoint().matmul(&dense);
+                }
+                if let BlockBasis::Projected(projection) = &from.basis {
+                    dense = dense.matmul(projection.transform());
+                }
                 if dense.raw().iter().all(|z| *z == Complex::ZERO) {
                     return None;
                 }
@@ -613,47 +990,52 @@ mod tests {
         }
     }
 
-    /// `blocked_product` is `Matrix::matmul` bit for bit, the zeros of `left`
-    /// skipped by both: large enough for the blocks to be shared among
-    /// the threads, too small for it, with a partial last block, and
-    /// without a column to sum.
-    #[test]
-    fn the_product_is_the_matmul() {
-        let mut rng = Rng(2026_1205);
-        let left = scattered(170, 200, &mut rng);
-        let right = scattered(200, 130, &mut rng);
-        assert_eq!(
-            blocked_product(&left, &right).raw(),
-            left.matmul(&right).raw()
-        );
-        let small = scattered(7, 5, &mut rng);
-        let other = scattered(5, 9, &mut rng);
-        assert_eq!(
-            blocked_product(&small, &other).raw(),
-            small.matmul(&other).raw()
-        );
-        let tall = scattered(3000, 1, &mut rng);
-        let wide = scattered(1, 40, &mut rng);
-        assert_eq!(
-            blocked_product(&tall, &wide).raw(),
-            tall.matmul(&wide).raw()
-        );
-        assert_eq!(
-            blocked_product(&Matrix::zeros_shape(3, 0), &Matrix::zeros_shape(0, 4)).raw(),
-            Matrix::zeros_shape(3, 4).raw()
-        );
-    }
-
-    /// `connect` is `V_to^dag D V_from` with the dense block `D` of the
-    /// operator, bit for bit: the eigenvectors hold exact zeros, the
-    /// operators single ladder operators, a number, their products and
-    /// a sum reaching two blocks.
+    /// `connect` is `V_to^dag T_to^dag D T_from V_from` with the dense
+    /// block `D` of the operator between the sectors of the blocks, the
+    /// rows outside the target block left out, bit for bit: the
+    /// eigenvectors hold exact zeros, the operators single ladder
+    /// operators, a number, their products and a sum reaching two
+    /// blocks.
     #[test]
     fn connect_is_the_rotated_dense_block() {
         let (space, _) = hubbard(3, 1.0, 4.0, 0.7);
         let mut rng = Rng(2026_1205);
         let diag = random_eigenbases(&space, fock_blocks(&space, 6), &mut rng);
         assert_connect_is_dense(&diag);
+    }
+
+    /// `diagonal_of_rotated` is the diagonal of `rotated`, bit for bit,
+    /// `None` where `rotated` gives `None`: single ladder operators, a
+    /// number, their products and a sum, on Fock blocks and on projected
+    /// ones, several strips to a block.
+    #[test]
+    fn the_diagonal_of_a_rotated_operator_is_the_one_of_the_matrix() {
+        let (space, _) = hubbard(3, 1.0, 4.0, 0.7);
+        let mut rng = Rng(2026_1205);
+        let projected = mixed_blocks(&space, &mut rng);
+        for blocks in [fock_blocks(&space, 6), projected] {
+            let diag = random_eigenbases(&space, blocks, &mut rng);
+            for op in sample_ops() {
+                for b in 0..diag.blocks.len() {
+                    let diagonal = diag.diagonal_of_rotated(&op, b, b, 0.0);
+                    match (diag.rotated(&op, b, b, 0.0), diagonal) {
+                        (Err(expected), Err(found)) => {
+                            assert_eq!(found.to_string(), expected.to_string(), "the block {b}");
+                        }
+                        (Ok(None), Ok(None)) => {}
+                        (Ok(Some(matrix)), Ok(Some(diagonal))) => {
+                            assert_eq!(diagonal.len(), matrix.nrows(), "the block {b}");
+                            for (n, &value) in diagonal.iter().enumerate() {
+                                assert_eq!(value, matrix.get(n, n), "the block {b}, the state {n}");
+                            }
+                        }
+                        (rotated, diagonal) => {
+                            panic!("the block {b}: {rotated:?} against {diagonal:?}");
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// The same with projected blocks among the Fock blocks: a
@@ -747,6 +1129,343 @@ mod tests {
             diag.connected(blocks.len(), &ops, 0.0),
             Err(Error::InvalidInput(_))
         ));
+    }
+
+    /// Whether two lists agree element by element.
+    fn agree(a: &[Complex], b: &[Complex], tolerance: f64) -> bool {
+        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (*x - *y).abs() < tolerance)
+    }
+
+    /// The annihilator of the first of two up modes over a down mode on
+    /// heterogeneous blocks, the singly occupied states split by spin
+    /// and the doubly occupied ones together: from the two-particle
+    /// block it reaches both singly occupied blocks, one state each,
+    /// where dropping a block receiving a part of the images left
+    /// none, and the Green's function is the one of the particle-number
+    /// sectors.
+    #[test]
+    fn connect_keeps_the_part_landing_in_the_block() {
+        let ids: Vec<FactorId> = (0..3).map(FactorId::new).collect();
+        let space = Space::new(vec![
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Up,
+            },
+            Factor::Fermion {
+                site: 1,
+                orbital: 0,
+                spin: Spin::Up,
+            },
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Down,
+            },
+        ])
+        .expect("Space::new");
+        let h = Expr::new(Complex::from(0.3), vec![Elem::Number(ids[0])])
+            + Expr::new(Complex::from(-0.7), vec![Elem::Number(ids[1])])
+            + Expr::new(Complex::from(1.1), vec![Elem::Number(ids[2])]);
+        let block =
+            |charges: &[Charge]| BlockBasis::Fock(Sector::new(&space, charges).expect("sector"));
+        let blocks = vec![
+            block(&[Charge::NFermion(0)]),
+            block(&[Charge::NUp(1), Charge::NDown(0)]),
+            block(&[Charge::NUp(0), Charge::NDown(1)]),
+            block(&[Charge::NFermion(2)]),
+            block(&[Charge::NFermion(3)]),
+        ];
+        let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
+        let c = Expr::new(Complex::ONE, vec![Elem::Annihilate(ids[0])]);
+        let found = diag.connect(&c, 3, 0.0).expect("connect");
+        assert_eq!(found.iter().map(|(j, _)| *j).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!((found[0].1.nrows(), found[0].1.ncols()), (2, 3));
+        assert_eq!((found[1].1.nrows(), found[1].1.ncols()), (1, 3));
+        let opts = LehmannOpts {
+            channels: vec![(ids[0], ids[0])],
+            ..Default::default()
+        };
+        let mixed = lehmann_single(
+            &ThermalState::new(diag, 1.3).expect("thermal"),
+            opts.clone(),
+        )
+        .expect("lehmann");
+        let plain: Vec<BlockBasis> = (0..=3).map(|n| block(&[Charge::NFermion(n)])).collect();
+        let diag = diagonalize(&h, &space, &plain, &DiagOpts::default()).expect("diagonalize");
+        let sectors =
+            lehmann_single(&ThermalState::new(diag, 1.3).expect("thermal"), opts).expect("lehmann");
+        let taus = [0.0, 0.3, 0.7, 1.3];
+        let mixed = mixed.tau(0, 0, &taus).expect("tau");
+        let sectors = sectors.tau(0, 0, &taus).expect("tau");
+        assert!(agree(&mixed, &sectors, 1e-14));
+    }
+
+    /// Two modes with the singly occupied sector split into its
+    /// symmetric and its antisymmetric state: a projected block holds
+    /// fewer states than its sector. `connected` covers the blocks
+    /// `connect` lists through the states the transforms are made of,
+    /// and the Lehmann representation is the one of the particle-number
+    /// sectors. The Hamiltonian keeps the symmetry of the split.
+    #[test]
+    fn projected_blocks_of_reduced_dimension_connect() {
+        let ids: Vec<FactorId> = (0..2).map(FactorId::new).collect();
+        let space = Space::new(vec![
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Up,
+            },
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Down,
+            },
+        ])
+        .expect("Space::new");
+        let (eps, t) = (Complex::from(0.5), Complex::from(0.8));
+        let h = Expr::new(eps, vec![Elem::Number(ids[0])])
+            + Expr::new(eps, vec![Elem::Number(ids[1])])
+            + Expr::new(t, vec![Elem::Create(ids[0]), Elem::Annihilate(ids[1])])
+            + Expr::new(t, vec![Elem::Create(ids[1]), Elem::Annihilate(ids[0])]);
+        let one = Sector::new(&space, &[Charge::NFermion(1)]).expect("sector");
+        let root = Complex::from(FRAC_1_SQRT_2);
+        let split = |sign: f64| {
+            let transform = Matrix::from_vec(2, 1, vec![root, root.scale(sign)]);
+            BlockBasis::Projected(Projection::new(one.clone(), transform).expect("projection"))
+        };
+        let blocks = vec![
+            BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(0)]).expect("sector")),
+            split(1.0),
+            split(-1.0),
+            BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(2)]).expect("sector")),
+        ];
+        let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
+        let mut ops = Vec::new();
+        for &id in &ids {
+            ops.push(Expr::new(Complex::ONE, vec![Elem::Annihilate(id)]));
+            ops.push(Expr::new(Complex::ONE, vec![Elem::Create(id)]));
+        }
+        for source in 0..blocks.len() {
+            let listed = diag.connected(source, &ops, 0.0).expect("connected");
+            for (op, targets) in ops.iter().zip(&listed) {
+                let found: Vec<usize> = diag
+                    .connect(op, source, 0.0)
+                    .expect("connect")
+                    .iter()
+                    .map(|(j, _)| *j)
+                    .collect();
+                assert!(
+                    found.iter().all(|j| targets.contains(j)),
+                    "the block {source}: {targets:?} do not cover {found:?}"
+                );
+            }
+        }
+        // a creation operator from the empty state reaches both projected blocks
+        assert_eq!(diag.connected(0, &ops, 0.0).expect("connected")[1], [1, 2]);
+        let opts = LehmannOpts {
+            channels: vec![(ids[0], ids[0]), (ids[1], ids[1]), (ids[0], ids[1])],
+            ..Default::default()
+        };
+        let mixed = lehmann_single(
+            &ThermalState::new(diag, 1.0).expect("thermal"),
+            opts.clone(),
+        )
+        .expect("lehmann");
+        let plain: Vec<BlockBasis> = (0..=2)
+            .map(|n| BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(n)]).expect("sector")))
+            .collect();
+        let diag = diagonalize(&h, &space, &plain, &DiagOpts::default()).expect("diagonalize");
+        let sectors =
+            lehmann_single(&ThermalState::new(diag, 1.0).expect("thermal"), opts).expect("lehmann");
+        let taus = [0.0, 0.4, 1.0];
+        for (a, b) in [(0, 0), (1, 1), (0, 1)] {
+            assert!(agree(
+                &mixed.tau(a, b, &taus).expect("tau"),
+                &sectors.tau(a, b, &taus).expect("tau"),
+                1e-14
+            ));
+        }
+    }
+
+    /// An operator imported from a dense block carries its transition
+    /// table, the elements as they were given: the terms rebuild them as
+    /// `value / amplitude * amplitude` and lose the smallest ones, the
+    /// smallest number ` / 2 * 2` of a boson rounding to zero. `connect`
+    /// takes the table precomputed for the pair of sectors of two
+    /// blocks.
+    #[test]
+    fn connect_keeps_a_precomputed_table() {
+        let space = Space::new(vec![
+            Factor::Boson {
+                site: 0,
+                orbital: 0,
+                n_max: 4,
+            },
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Up,
+            },
+        ])
+        .expect("Space::new");
+        let block =
+            |charges: &[Charge]| BlockBasis::Fock(Sector::new(&space, charges).expect("sector"));
+        let blocks = vec![block(&[Charge::NFermion(0)]), block(&[Charge::NFermion(1)])];
+        let h = Expr::from_terms(Vec::new());
+        let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
+        let smallest = Complex::from(f64::from_bits(1));
+        let mut a = Matrix::zeros(5);
+        a.set(3, 4, smallest);
+        a.set(4, 3, smallest);
+        let op = Expr::from_dense_matrix(&space, blocks[0].sector(), &a).expect("import");
+        let found = diag.connect(&op, 0, 0.0).expect("connect");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].0, 0);
+        assert_eq!(found[0].1.get(3, 4).re.to_bits(), 1);
+        assert_eq!(found[0].1.get(4, 3).re.to_bits(), 1);
+    }
+
+    /// A projected block holds one state of its sector: the operator is
+    /// applied to the states the block is made of, not to the others.
+    /// The annihilator of the empty mode maps nothing and connects
+    /// nothing, although the other state of the sector would reach the
+    /// vacuum, which lies in no block.
+    #[test]
+    fn a_projected_block_starts_from_its_states() {
+        let ids: Vec<FactorId> = (0..2).map(FactorId::new).collect();
+        let space = Space::new(vec![
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Up,
+            },
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Down,
+            },
+        ])
+        .expect("Space::new");
+        let h = Expr::from_terms(Vec::new());
+        // the state with the first mode occupied, the first of the
+        // singly occupied sector
+        let one = Sector::new(&space, &[Charge::NFermion(1)]).expect("sector");
+        let held = Matrix::from_vec(2, 1, vec![Complex::ONE, Complex::ZERO]);
+        let blocks = [BlockBasis::Projected(
+            Projection::new(one, held).expect("projection"),
+        )];
+        let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
+        let empty = Expr::new(Complex::ONE, vec![Elem::Annihilate(ids[1])]);
+        assert!(diag.connect(&empty, 0, 0.0).expect("connect").is_empty());
+        assert_eq!(
+            diag.connected(0, &[empty], 0.0).expect("connected"),
+            [Vec::<usize>::new()]
+        );
+        // the occupied mode reaches the vacuum, outside every block
+        let filled = Expr::new(Complex::ONE, vec![Elem::Annihilate(ids[0])]);
+        assert!(matches!(
+            diag.connect(&filled, 0, 0.0),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+
+    /// A boson of three levels, the blocks its states `n = 0` and
+    /// `(n = 1 + n = 2) / sqrt 2`. The entries of `1.7e308 (b + b^dag)`
+    /// between the states `n = 1` and `n = 2` of the sector exceed the
+    /// largest number: none starts from the state the source block is
+    /// made of, and the link of the two blocks is finite.
+    #[test]
+    fn the_states_outside_a_block_do_not_reach_it() {
+        let space = Space::new(vec![Factor::Boson {
+            site: 0,
+            orbital: 0,
+            n_max: 2,
+        }])
+        .expect("Space::new");
+        let all = Sector::new(&space, &[]).expect("sector");
+        let root = Complex::from(FRAC_1_SQRT_2);
+        let source = Projection::new(
+            all.clone(),
+            Matrix::from_vec(3, 1, vec![Complex::ONE, Complex::ZERO, Complex::ZERO]),
+        )
+        .expect("projection");
+        let target = Projection::new(all, Matrix::from_vec(3, 1, vec![Complex::ZERO, root, root]))
+            .expect("projection");
+        let blocks = [BlockBasis::Projected(source), BlockBasis::Projected(target)];
+        let h = Expr::from_terms(Vec::new());
+        let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
+        let huge = Complex::from(1.7e308);
+        let op = Expr::new(huge, vec![Elem::Annihilate(FactorId::new(0))])
+            + Expr::new(huge, vec![Elem::Create(FactorId::new(0))]);
+        let found = diag.connect(&op, 0, 0.0).expect("connect");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].0, 1);
+        assert_eq!(found[0].1.get(0, 0), huge.scale(FRAC_1_SQRT_2));
+    }
+
+    /// The options are JSON and come back.
+    #[test]
+    fn the_options_are_json() {
+        let opts = DiagOpts {
+            budget: 1234,
+            parallel: false,
+        };
+        let json = serde_json::to_string(&opts).expect("serialize");
+        let back: DiagOpts = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!((back.budget, back.parallel), (1234, false));
+    }
+
+    /// A diagonalization is JSON and comes back, its space as the
+    /// factors and its blocks with their bases, eigenvalues and
+    /// eigenvectors, Fock and projected: the thermal state of the
+    /// reloaded spectrum gives the expectations of the original. A block
+    /// with fewer eigenvalues than states, a lowest eigenvalue that is
+    /// not the lowest and a Fock block twice on its sector are refused.
+    #[test]
+    fn the_spectrum_is_json_and_comes_back() {
+        let (space, h) = hubbard(2, 1.0, 4.0, 0.0);
+        let one = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
+        let two = Sector::new(&space, &[Charge::NFermion(2)]).expect("sector");
+        let projected = vec![BlockBasis::Projected(Projection::identity(two))];
+        for blocks in [fock_blocks(&space, 2), projected] {
+            let fock = matches!(blocks[0], BlockBasis::Fock(_));
+            let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
+            let json = serde_json::to_string(&diag).expect("serialize");
+            let tag = if fock {
+                r#""basis":{"Fock":["#
+            } else {
+                r#""basis":{"Projected":{"from":["#
+            };
+            assert!(json.starts_with(r#"{"space":[{"Fermion""#), "{json}");
+            assert!(json.contains(tag), "{json}");
+            let back: Diagonalized = serde_json::from_str(&json).expect("deserialize");
+            let mine = ThermalState::new(diag, 5.0)
+                .expect("state")
+                .expectation(&one)
+                .expect("n");
+            let theirs = ThermalState::new(back, 5.0)
+                .expect("state")
+                .expectation(&one)
+                .expect("n");
+            assert!((mine - theirs).abs() < 1e-12, "{mine} vs {theirs}");
+        }
+        let blocks = fock_blocks(&space, 2);
+        let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
+        let value = serde_json::to_value(&diag).expect("value");
+        let mut broken = value.clone();
+        broken["blocks"][2]["evals"] = serde_json::json!([0.0]);
+        let err = serde_json::from_value::<Diagonalized>(broken).expect_err("few eigenvalues");
+        assert!(err.to_string().contains("BlockSpectrum"), "{err}");
+        let mut broken = value.clone();
+        broken["emin"] = serde_json::json!(7.0);
+        let err = serde_json::from_value::<Diagonalized>(broken).expect_err("a wrong emin");
+        assert!(err.to_string().contains("Diagonalized"), "{err}");
+        let mut broken = value;
+        let extra = broken["blocks"][0].clone();
+        broken["blocks"].as_array_mut().expect("array").push(extra);
+        let err = serde_json::from_value::<Diagonalized>(broken).expect_err("a Fock block twice");
+        assert!(err.to_string().contains("Diagonalized"), "{err}");
     }
 
     /// The Hubbard atom spectrum `{0, -mu, -mu, U - 2 mu}`.

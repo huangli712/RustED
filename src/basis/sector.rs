@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 
 use std::mem::size_of;
 
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
 use crate::basis::{Factor, FactorId, Space, Spin, State};
 use crate::error::Error;
 
@@ -38,11 +40,37 @@ pub enum Charge {
     NBoson(FactorId, usize),
 }
 
-/// The occupation-number sector of a space with fixed charges.
+/// The occupation-number sector of a space with fixed charges,
+/// serialized as its states; a sector deserialized holds them strictly
+/// ascending.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sector {
     /// The states of the sector, ascending.
     states: Vec<State>,
+}
+
+impl Serialize for Sector {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        self.states.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Sector {
+    fn deserialize<D>(deserializer: D) -> Result<Sector, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let states = Vec::<State>::deserialize(deserializer)?;
+        if states.windows(2).any(|pair| pair[0] >= pair[1]) {
+            return Err(serde::de::Error::custom(
+                "Sector: the states are not strictly ascending",
+            ));
+        }
+        Ok(Sector { states })
+    }
 }
 
 impl Sector {

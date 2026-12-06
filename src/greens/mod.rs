@@ -7,14 +7,17 @@
 //           and spectral functions
 //
 
+mod anomalous;
 mod frequency;
 mod lehmann;
 mod realtime_eq;
 mod retarded;
 mod term_list;
 
+pub use anomalous::{Anomalous, AnomalousOpts};
 pub use lehmann::{Lehmann, LehmannOpts};
 pub use term_list::TermList;
 
+pub use anomalous::anomalous_single;
 pub use frequency::{iomega, moments};
 pub use lehmann::lehmann_single;

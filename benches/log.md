@@ -201,3 +201,153 @@ The public `Diagonalized::op_in_eigenbasis` takes the same route too
 (`op_in_eigenbasis_is_the_rotated_dense_block`, every pair of the
 mixed blocks), so its cost on a pair of blocks is the one `connect`
 was timed at above.
+
+### The audit measurements (2026-12-05, afternoon)
+
+`benches/audit_perf.rs` runs one case per process
+(`cargo bench --bench audit_perf -- p4-tau-6`) and prints a line per
+stage: the seconds and the peak resident set of the process so far in
+KiB. The numbers below were taken in release with a load average of 5
+to 7 from other jobs, every change against its baseline of the same
+afternoon, and a change was kept only when the measurement showed it.
+
+#### `eigh`: the QL on contiguous columns, then the rows shared
+
+| `p1-eigh` | before | QL column-major | plus the threads |
+|---|---:|---:|---:|
+| real 512 | 0.964 s | 0.348 s | 0.204 s |
+| complex 512 | 1.312 s | 0.839 s | 0.311 s |
+| real 1024 | 10.107 s | 3.224 s | 1.198 s |
+| complex 1024 | 13.113 s | 7.299 s | 2.034 s |
+
+The QL accumulated the rotations on a row-major `z`: every rotation
+walked two columns with a stride of `n` elements, 8 of the 64 bytes of
+each cache line. `z` is now transposed in place by blocks before and
+after the QL, the two columns a rotation acts on are contiguous. With
+that alone the complex 1024 split into 4.04 s of Householder reduction,
+0.64 s of QL and 1.48 s of the final product, so the rows of the
+reduction and of the product are shared among the threads as well,
+with the feature `parallel` (`eigh`, and `diagonalize` when
+`opts.parallel` is on). Every step keeps the arithmetic of a row
+unchanged: the results are those of the single-threaded computation bit
+for bit, 20 fixed matrices of orders 1 to 511, real and complex, hashed
+before the first change and after the last, give the same bits
+(`threads_do_not_change_a_bit`). `dense-1000` of the `capacity` bench,
+7.8 s in the table above, takes 1.9 s. The peak of the complex 1024
+went from 92 to 76 MiB, the final product is written directly.
+
+#### `FullSpectrum` on the particle-number sectors
+
+| `p2-dmft` | before | after |
+|---|---:|---:|
+| 8 modes, 256 states | 0.224 s, 27 MiB | 0.016 s, 6.7 MiB |
+| 12 modes, 4096 states | one block, whose 16 kernels take `16 * 4096^2 * 16` B = 4 GiB, twice the default budget: refused | 2.48 s, 478 MiB |
+
+The solver diagonalized the whole Fock space as one block. It takes
+the finest of the particle-number sectors the terms of the Hamiltonian
+keep: `N_up` and `N_down`, else `N`, else the fermion parity, else the
+whole space (`conserved_blocks`).
+
+#### `assemble_projected` from the transition table
+
+| `p3-projected-6`, sector of 924 states, block of 400 | before | after |
+|---|---:|---:|
+| `assemble_projected` | 0.026 s | 0.012 s |
+| peak RSS | 33.6 MiB | 16.6 MiB |
+
+The dense block of the sectors, `|sector|^2` elements, is gone:
+`T_to^dag D` (or `D T_from`) comes from the entries of the table, the
+sums of `Matrix::matmul` in the same order, bit for bit over 16 pairs
+of block bases and two operators. `p3-projected-7`, a sector of 3432
+states and a block of 1225, takes 0.19 s and 154 MiB without the
+dense block of 188 MiB; its baseline was not run.
+
+#### `Lehmann::tau`: the factors of the columns once per pair
+
+| `p4-tau-6`, 1001 points | before | after |
+|---|---:|---:|
+| `tau` | 0.787 s | 0.106 to 0.117 s |
+
+`value` took an exponential per element; it takes one per column and
+per row now, the same values bit for bit (64 channels on the 4-site
+chain, 201 points and the anticommutators, hashed). The "`G(tau)` is
+still bound by the memory bandwidth" of the section above was an
+inference: with the kernels in the cache the time went to the
+exponentials.
+
+#### `lehmann_single`: the links borrowed, then no kernel of zeros
+
+| `lehmann_single` | before | links borrowed | no kernel of zeros |
+|---|---:|---:|---:|
+| `p5-kernels-6-1` | 0.133 s, 48.4 MiB | 0.122 s, 40.9 MiB | 0.117 s, 40.4 MiB |
+| `p5-kernels-6-2` | 0.245 s, 59.2 MiB | 0.204 s, 56.4 MiB | 0.190 s, 42.4 MiB |
+
+The links were cloned once per channel; they are read where they are,
+and a channel a pair does not connect gets no product. The last column
+is the second change, measured in a copy of the tree next to its
+baseline under the same load: a channel keeps no kernel on a pair of
+blocks without both of its links there or with a kernel that vanishes
+on it. `Pair.kernels` is a `Vec<Option<Matrix>>`, `None` where the zero
+matrix stood, and every evaluation passes such a pair by (`term_list`
+keeps its rows of zero terms).
+
+| `p2-dmft-2` | before | after |
+|---|---:|---:|
+| `FullSpectrum`, 12 modes | 2.564 s, 476 MiB | 2.416 s, 209 MiB |
+
+With the sectors of `N_up` and `N_down` one spin only leads a block to
+each of its targets: of the 16 channels, 12 had a zero kernel on every
+pair, 24 channel equivalents against the 8 connected ones, three
+quarters of the kernels. On particle-number sectors a spin-off channel
+is not zero element by element, both annihilators linking the same
+pair of blocks with dense matrices in the eigenbases, and it keeps its
+kernel. The values are those of the zero kernels bit for bit: 36
+channels of the 3-site chain on its spin-resolved sectors, every
+evaluation hashed before and after
+(`a_channel_without_a_link_has_no_kernel` tells a pair without a link
+from one with it).
+
+#### The expectations of an operator diagonal in the Fock basis
+
+| `p6-expectation-1024` | before | after |
+|---|---:|---:|
+| a number | 0.097 s | 0.007 s |
+| a pair of numbers | 0.054 s | 0.003 s |
+
+`rotated_diagonal` gives the diagonal of `V^dag D V` from the
+transition table, the sums of `left_factor` and `Matrix::matmul` in
+the same order (`expectation_is_the_rotated_dense_block`).
+
+#### The propagator of a distinct step in one copy
+
+| | before | after |
+|---|---:|---:|
+| `p7-steps-256-150`, peak RSS | 760 MiB | 612 MiB |
+| `p8-observables-256-100-2`, peak RSS | 716 MiB | 617 MiB |
+
+A block-diagonal step kept its propagator block by block and on the
+whole space; the blocks are kept alone and placed on the layout when a
+dense step needs them. The times went from 37.1 to 26.0 s and from 29.7
+to 23.6 s with the change of `eigh`.
+
+#### The steps of an evolution are billed
+
+The Hamiltonian and the propagator of every distinct step join the
+two-time estimate against the budget before the propagator is built:
+`16 (dim^2 + sum_p d_p^2)` for a step that keeps the blocks, `32 dim^2`
+for one that mixes them, and the history gets what is left of the
+budget. This changes the contract pinned before by
+`the_two_time_estimate_is_billed_before_the_first_step`, the budget
+being the estimate and the steps now and the estimate alone before;
+the user chose it (2026-12-05) after the estimate was found to leave
+the 300 MiB of the 150 distinct steps of `p7-steps-256-150` unbilled.
+The memory does not move: the budget is honest about the steps, it
+does not free them, and `Evolution::memory_bytes` does not report
+them.
+
+#### Left as it is
+
+A scalar observable stores its blocks like a tracked mode, 100 MiB for
+100 steps on 256 states in `p8-observables-256-100-2`, although only
+`expectation_matrix` reads them: the user keeps the storage as it is
+(2026-12-05).

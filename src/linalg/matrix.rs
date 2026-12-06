@@ -6,10 +6,36 @@
 //           element access and the basic operations
 //
 
+use std::mem::size_of;
+
+#[cfg(feature = "parallel")]
+use rayon::iter::{IndexedParallelIterator, ParallelIterator};
+#[cfg(feature = "parallel")]
+use rayon::slice::{ParallelSlice, ParallelSliceMut};
+
+#[cfg(feature = "parallel")]
+use rayon::current_num_threads;
+
+use serde::{Deserialize, Serialize};
+
 use crate::complex::Complex;
 
-/// Dense complex matrix, row-major.
-#[derive(Clone, Debug, PartialEq)]
+/// The bytes of rows of a product one block holds: the block stays in the
+/// cache of its thread while the rows of `right` pass over it.
+const BLOCK_BYTES: usize = 1 << 19;
+
+/// The products of at least so many complex multiply-adds are shared
+/// among the threads.
+#[cfg(feature = "parallel")]
+const PARALLEL_PRODUCT: usize = 1 << 22;
+
+/// Dense complex matrix, row-major: its shape and its row-major elements
+/// serialized, a deserialized matrix holding the elements its shape
+/// announces, all finite. The floats come back within the rounding of
+/// the JSON parser: `serde_json` parses them exactly with its
+/// `float_roundtrip` feature.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(try_from = "MatrixData")]
 pub struct Matrix {
     /// Number of rows.
     rows: usize,
@@ -125,6 +151,11 @@ impl Matrix {
         &self.data
     }
 
+    /// Raw row-major element slice, mutable.
+    pub(crate) fn raw_mut(&mut self) -> &mut [Complex] {
+        &mut self.data
+    }
+
     /// The matrix as a non-owning view.
     pub fn as_view(&self) -> MatrixRef<'_> {
         MatrixRef {
@@ -159,7 +190,14 @@ impl Matrix {
         }
     }
 
-    /// The product `self * other`.
+    /// The product `self * other`: an element takes the rows of `other`
+    /// one after the other, in the order of the elements of its row of
+    /// `self`, the exact zeros skipped. The rows of the product are
+    /// taken in blocks, so that a row of `other` serves a whole block
+    /// instead of one row, and the blocks are shared among the threads
+    /// when the feature `parallel` is on and the product is large,
+    /// enough of them to feed every thread: the value of an element is
+    /// the same whatever the block or the thread.
     ///
     /// # Panics
     /// Panics if the shapes do not match.
@@ -169,19 +207,57 @@ impl Matrix {
             "Matrix::matmul: {}x{} times {}x{}",
             self.rows, self.cols, other.rows, other.cols
         );
-        let mut out = Matrix::zeros_shape(self.rows, other.cols);
-        for i in 0..self.rows {
-            for k in 0..self.cols {
-                let a = self.data[i * self.cols + k];
-                if a == Complex::ZERO {
-                    continue;
-                }
-                for j in 0..other.cols {
-                    out.data[i * other.cols + j] += a * other.data[k * other.cols + j];
-                }
+        let (rows, inner, cols) = (self.rows, self.cols, other.cols);
+        let mut out = Matrix::zeros_shape(rows, cols);
+        if rows > 0 && cols > 0 && inner > 0 {
+            let cached = BLOCK_BYTES / size_of::<Complex>() / cols;
+            #[cfg(feature = "parallel")]
+            if rows.saturating_mul(inner).saturating_mul(cols) >= PARALLEL_PRODUCT {
+                let threads = current_num_threads();
+                let block = cached.clamp(1, (rows / (4 * threads)).max(1));
+                out.data
+                    .par_chunks_mut(block * cols)
+                    .zip(self.data.par_chunks(block * inner))
+                    .for_each(|(rows_of_out, rows_of_left)| {
+                        block_product(rows_of_left, rows_of_out, &other.data, inner, cols)
+                    });
+                return out;
+            }
+            let block = cached.clamp(1, rows);
+            for (rows_of_out, rows_of_left) in out
+                .data
+                .chunks_mut(block * cols)
+                .zip(self.data.chunks(block * inner))
+            {
+                block_product(rows_of_left, rows_of_out, &other.data, inner, cols);
             }
         }
         out
+    }
+
+    /// The diagonal of the product `self * other`, the values of
+    /// `Self::matmul` bit for bit, without the product: an element takes
+    /// the rows of `other` one after the other, the exact zeros skipped.
+    ///
+    /// # Panics
+    /// Panics if the shapes do not match.
+    pub(crate) fn diagonal_of_product(&self, other: &Matrix) -> Vec<Complex> {
+        assert_eq!(
+            self.cols, other.rows,
+            "Matrix::diagonal_of_product: {}x{} times {}x{}",
+            self.rows, self.cols, other.rows, other.cols
+        );
+        let mut diagonal = vec![Complex::ZERO; self.rows.min(other.cols)];
+        for (n, sum) in diagonal.iter_mut().enumerate() {
+            for (k, row) in other.data.chunks_exact(other.cols).enumerate() {
+                let value = self.data[n * self.cols + k];
+                if value == Complex::ZERO {
+                    continue;
+                }
+                *sum += value * row[n];
+            }
+        }
+        diagonal
     }
 
     /// Assert `(i, j)` is inside the matrix.
@@ -195,8 +271,40 @@ impl Matrix {
     }
 }
 
+/// One block of rows of a product: the rows of `left`, `inner` elements
+/// each, times the `inner x cols` matrix `right`, summed into the rows
+/// of `out`.
+fn block_product(
+    left: &[Complex],
+    out: &mut [Complex],
+    right: &[Complex],
+    inner: usize,
+    cols: usize,
+) {
+    for (k, row_of_right) in right.chunks_exact(cols).enumerate() {
+        for (row_of_out, row_of_left) in out.chunks_exact_mut(cols).zip(left.chunks_exact(inner)) {
+            let value = row_of_left[k];
+            if value == Complex::ZERO {
+                continue;
+            }
+            for (element, &factor) in row_of_out.iter_mut().zip(row_of_right) {
+                *element += value * factor;
+            }
+        }
+    }
+}
+
+impl Serialize for Matrix {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        self.as_view().serialize(serializer)
+    }
+}
+
 /// A borrowed view of a row-major `rows * cols` slice.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct MatrixRef<'a> {
     /// Number of rows.
     rows: usize,
@@ -253,9 +361,88 @@ fn elements(rows: usize, cols: usize) -> Option<usize> {
     rows.checked_mul(cols)
 }
 
+/// A matrix as deserialized, before its shape is checked against its
+/// elements.
+#[derive(Deserialize)]
+struct MatrixData {
+    /// Number of rows.
+    rows: usize,
+
+    /// Number of columns.
+    cols: usize,
+
+    /// Row-major elements.
+    data: Vec<Complex>,
+}
+
+impl TryFrom<MatrixData> for Matrix {
+    type Error = String;
+
+    fn try_from(raw: MatrixData) -> Result<Matrix, String> {
+        let expected = elements(raw.rows, raw.cols)
+            .ok_or_else(|| format!("Matrix: the shape {}x{} overflows", raw.rows, raw.cols))?;
+        if expected != raw.data.len() {
+            return Err(format!(
+                "Matrix: {} elements for a {}x{} matrix, {} announced",
+                expected,
+                raw.rows,
+                raw.cols,
+                raw.data.len()
+            ));
+        }
+        if raw.data.iter().any(|z| !z.is_finite()) {
+            return Err("Matrix: an element is not finite".to_owned());
+        }
+        Ok(Matrix {
+            rows: raw.rows,
+            cols: raw.cols,
+            data: raw.data,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use crate::testing::Rng;
+
+    /// A matrix is its shape and its row-major elements in JSON, a
+    /// complex number its two parts; a deserialized matrix holds the
+    /// elements its shape announces, all finite.
+    #[test]
+    fn serde_round_trip() {
+        let m = Matrix::from_vec(
+            2,
+            2,
+            vec![
+                Complex::ONE,
+                Complex::new(0.0, -0.5),
+                Complex::from(-2.25),
+                Complex::ZERO,
+            ],
+        );
+        let json = serde_json::to_string(&m).expect("serialize");
+        assert_eq!(
+            json,
+            r#"{"rows":2,"cols":2,"data":[{"re":1.0,"im":0.0},{"re":0.0,"im":-0.5},{"re":-2.25,"im":0.0},{"re":0.0,"im":0.0}]}"#
+        );
+        let back: Matrix = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back, m);
+        let err =
+            serde_json::from_str::<Matrix>(r#"{"rows":2,"cols":2,"data":[{"re":1.0,"im":0.0}]}"#)
+                .expect_err("fewer elements than the shape");
+        assert!(err.to_string().contains("elements"), "{err}");
+        let err =
+            serde_json::from_str::<Matrix>(r#"{"rows":18446744073709551615,"cols":2,"data":[]}"#)
+                .expect_err("an overflowing shape");
+        assert!(err.to_string().contains("overflow"), "{err}");
+        assert!(
+            serde_json::from_str::<Matrix>(r#"{"rows":1,"cols":1,"data":[{"re":null,"im":0.0}]}"#)
+                .is_err(),
+            "an element that is not a number"
+        );
+    }
 
     /// Constructors, element access and the real conversion round-trip.
     #[test]
@@ -306,6 +493,95 @@ mod tests {
         let z = Matrix::from_vec(1, 1, vec![Complex::new(0.0, 1.0)]);
         assert_eq!(z.adjoint().get(0, 0), Complex::new(0.0, -1.0));
         assert_eq!(a.matmul(&a.adjoint()).get(0, 0), Complex::from(14.0));
+    }
+
+    /// A random matrix of the shape with a tenth of exact zeros.
+    fn scattered(rows: usize, cols: usize, rng: &mut Rng) -> Matrix {
+        let mut a = Matrix::zeros_shape(rows, cols);
+        for i in 0..rows {
+            for j in 0..cols {
+                if rng.next() > 0.1 {
+                    a.set(i, j, Complex::new(rng.next() - 0.5, rng.next() - 0.5));
+                }
+            }
+        }
+        a
+    }
+
+    /// The product element by element: the definition of the product,
+    /// the order of the sums of one element.
+    fn elementwise(left: &Matrix, right: &Matrix) -> Matrix {
+        let mut out = Matrix::zeros_shape(left.nrows(), right.ncols());
+        for i in 0..left.nrows() {
+            for k in 0..left.ncols() {
+                let a = left.get(i, k);
+                if a == Complex::ZERO {
+                    continue;
+                }
+                for j in 0..right.ncols() {
+                    out.add_to(i, j, a * right.get(k, j));
+                }
+            }
+        }
+        out
+    }
+
+    /// `matmul` is the product element by element, bit for bit: the
+    /// zeros of `left` skipped by both, several blocks of rows above the
+    /// parallel threshold, a partial last block, products below it, and
+    /// no column or no inner index to sum.
+    #[test]
+    fn the_product_is_the_sum_of_the_rows() {
+        let mut rng = Rng(2026_1205);
+        for (rows, inner, cols) in [
+            (170, 200, 130),
+            (7, 5, 9),
+            (3000, 1, 40),
+            (1, 1, 1),
+            (64, 65, 63),
+            (200, 200, 220),
+            (2049, 33, 97),
+        ] {
+            let left = scattered(rows, inner, &mut rng);
+            let right = scattered(inner, cols, &mut rng);
+            let product = left.matmul(&right);
+            let expected = elementwise(&left, &right);
+            assert_eq!(
+                product.raw(),
+                expected.raw(),
+                "{rows}x{inner} times {inner}x{cols}"
+            );
+        }
+        assert_eq!(
+            Matrix::zeros_shape(3, 0)
+                .matmul(&Matrix::zeros_shape(0, 4))
+                .raw(),
+            Matrix::zeros_shape(3, 4).raw()
+        );
+        assert_eq!(
+            Matrix::zeros_shape(5, 3)
+                .matmul(&Matrix::zeros_shape(3, 0))
+                .raw(),
+            Matrix::zeros_shape(5, 0).raw()
+        );
+    }
+
+    /// The bits of the elements come through the sums in the order of
+    /// the rows: the signed zeros and the subnormals included.
+    #[test]
+    fn the_bits_of_the_elements_are_summed_in_order() {
+        let left = Matrix::from_vec(
+            2,
+            2,
+            vec![
+                Complex::new(-0.0, 0.0),
+                Complex::new(1e-310, -1e-320),
+                Complex::ZERO,
+                Complex::new(0.0, -0.0),
+            ],
+        );
+        let right = Matrix::from_vec(2, 2, vec![Complex::new(0.0, 1.0); 4]);
+        assert_eq!(left.matmul(&right).raw(), elementwise(&left, &right).raw());
     }
 
     /// Out-of-range access is a programming error.

@@ -13,9 +13,10 @@ use crate::error::Error;
 use crate::linalg::{Csr, LanczosOpts, Matrix};
 use crate::ops::{Elem, Expr};
 
-use crate::dmft::solver::{build, dyson};
+use crate::dmft::solver::{build, dyson, hybridization, real_axis, spectral};
 use crate::greens::iomega;
 use crate::linalg::lanczos;
+use crate::linalg::orthogonalize;
 use crate::ops::apply_elem;
 
 /// The Ritz residual asked of the ground state.
@@ -25,7 +26,8 @@ const GROUND_TOL: f64 = 1e-12;
 type Krylov = (Vec<Vec<Complex>>, Vec<f64>, Vec<f64>);
 
 /// The zero-temperature solver by Lanczos continued fractions: the
-/// ground state of the ensemble of the input, and from it the
+/// ground level of the ensemble of the input, its states at an equal
+/// weight when it is degenerate, and from them the
 /// particle-adding and the particle-removing spectral measures of every
 /// impurity mode, evaluated on the Matsubara axis of the input.
 #[derive(Clone, Copy, Debug)]
@@ -63,9 +65,9 @@ impl Default for GroundState {
 impl ImpuritySolver for GroundState {
     /// # Errors
     /// Returns `Error::InvalidInput` for settings that are not
-    /// positive, an ensemble without a state or not conserved by the
-    /// Hamiltonian and a degenerate ground level, and the errors of
-    /// `build`, of `lanczos` and of the Dyson equation.
+    /// positive and an ensemble without a state or not conserved by the
+    /// Hamiltonian, and the errors of `build`, of `lanczos` and of the
+    /// Dyson equation.
     fn solve(&self, input: &ImpurityInput) -> Result<ImpurityOutput, Error> {
         if self.steps == 0
             || self.search == 0
@@ -76,103 +78,138 @@ impl ImpuritySolver for GroundState {
                 "GroundState: positive steps, search and degeneracy".to_owned(),
             ));
         }
-        let (space, hamiltonian, baths) = build(input)?;
+        let (space, hamiltonian, baths, matrix_bath) = build(input)?;
         let ensemble = Sector::new(&space, input.ensemble)?;
         if ensemble.is_empty() {
             return Err(Error::InvalidInput(
                 "GroundState: the ensemble has no state".to_owned(),
             ));
         }
-        let (energy, ground) = ground_state(
+        let (energy, states) = ground_level(
             &csr(&space, &hamiltonian, &ensemble)?,
             self.search,
             self.degeneracy,
         )?;
         let orbitals = input.modes.len();
-        let mut occupations = Vec::with_capacity(orbitals);
-        for &mode in input.modes {
-            let mut occupation = 0.0;
+        let count = input.delta_iw.len();
+        let mut occupations = vec![0.0; orbitals];
+        let mut g = vec![Matrix::zeros_shape(orbitals, orbitals); count];
+        let mut ret = vec![Matrix::zeros_shape(orbitals, orbitals); input.omega.len()];
+        // the points of the two axes, `z` and the axis with the index of
+        // its matrix
+        let points: Vec<(Complex, usize, usize)> = (0..count)
+            .map(|n| (Complex::new(0.0, iomega(input.beta, n as i64)), 0, n))
+            .chain(
+                input
+                    .omega
+                    .iter()
+                    .enumerate()
+                    .map(|(k, &omega)| (Complex::new(omega, input.eta), 1, k)),
+            )
+            .collect();
+        for ground in &states {
             for (col, &state) in ensemble.states().iter().enumerate() {
-                if let Some((_, amplitude)) = apply_elem(&space, state, Elem::Number(mode)) {
-                    occupation += ground[col].abs_sqr() * amplitude.re;
+                for (a, &mode) in input.modes.iter().enumerate() {
+                    if let Some((_, amplitude)) = apply_elem(&space, state, Elem::Number(mode)) {
+                        occupations[a] += ground[col].abs_sqr() * amplitude.re;
+                    }
                 }
             }
-            occupations.push(occupation);
-        }
-        let count = input.delta_iw.len();
-        let mut g = vec![Matrix::zeros_shape(orbitals, orbitals); count];
-        // the sparse Hamiltonians of the neighbouring ensembles
-        let mut blocks: Vec<(Vec<Charge>, Csr)> = Vec::new();
-        for (b, &mode_b) in input.modes.iter().enumerate() {
-            let spin_b = spin(&space, mode_b)?;
-            for add in [true, false] {
-                let Some(charges) = neighbour(input.ensemble, spin_b, add) else {
-                    continue;
-                };
-                let sector = Sector::new(&space, &charges)?;
-                if sector.is_empty() {
-                    continue;
-                }
-                let start = seed(&space, mode_b, add, &ensemble, &sector, &ground);
-                let norm = start.iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt();
-                if norm == 0.0 {
-                    continue;
-                }
-                let start: Vec<Complex> = start.iter().map(|z| z.scale(1.0 / norm)).collect();
-                if !blocks.iter().any(|(found, _)| *found == charges) {
-                    blocks.push((charges.clone(), csr(&space, &hamiltonian, &sector)?));
-                }
-                let matrix = &blocks
-                    .iter()
-                    .find(|(found, _)| *found == charges)
-                    .expect("the block")
-                    .1;
-                let (basis, diagonal, off) = krylov(|x| matrix.matvec(x), &start, self.steps)?;
-                // the projections of the seeds of the modes of the same
-                // spin onto the basis
-                let mut projections: Vec<(usize, Vec<Complex>)> = Vec::new();
-                for (a, &mode_a) in input.modes.iter().enumerate() {
-                    if spin(&space, mode_a)? != spin_b {
+            // the sparse Hamiltonians of the neighbouring ensembles
+            let mut blocks: Vec<(Vec<Charge>, Csr)> = Vec::new();
+            for (b, &mode_b) in input.modes.iter().enumerate() {
+                let spin_b = spin(&space, mode_b)?;
+                for add in [true, false] {
+                    let Some(charges) = neighbour(input.ensemble, spin_b, add) else {
+                        continue;
+                    };
+                    let sector = Sector::new(&space, &charges)?;
+                    if sector.is_empty() {
                         continue;
                     }
-                    let seed_a = seed(&space, mode_a, add, &ensemble, &sector, &ground);
-                    projections.push((
-                        a,
-                        basis
-                            .iter()
-                            .map(|vector| {
-                                vector.iter().zip(&seed_a).map(|(v, s)| v.conj() * *s).sum()
-                            })
-                            .collect(),
-                    ));
-                }
-                for (n, matrix) in g.iter_mut().enumerate() {
-                    let omega = Complex::new(0.0, iomega(input.beta, n as i64));
-                    // adding: `(i omega + E_0 - H)^{-1}`; removing:
-                    // `-(E_0 - i omega - H)^{-1}`, a symmetric resolvent
-                    let (zeta, sign) = if add {
-                        (omega + Complex::from(energy), 1.0)
-                    } else {
-                        (Complex::from(energy) - omega, -1.0)
-                    };
-                    let y = column(&diagonal, &off, zeta);
-                    for &(a, ref projection) in &projections {
-                        let mut value = Complex::ZERO;
-                        for (p, &y_k) in projection.iter().zip(&y) {
-                            value += if add { p.conj() * y_k } else { *p * y_k };
+                    let start = seed(&space, mode_b, add, &ensemble, &sector, ground);
+                    let norm = start.iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt();
+                    if norm == 0.0 {
+                        continue;
+                    }
+                    let start: Vec<Complex> = start.iter().map(|z| z.scale(1.0 / norm)).collect();
+                    if !blocks.iter().any(|(found, _)| *found == charges) {
+                        blocks.push((charges.clone(), csr(&space, &hamiltonian, &sector)?));
+                    }
+                    let matrix = &blocks
+                        .iter()
+                        .find(|(found, _)| *found == charges)
+                        .expect("the block")
+                        .1;
+                    let (basis, diagonal, off) = krylov(|x| matrix.matvec(x), &start, self.steps)?;
+                    // the projections of the seeds of the modes onto the
+                    // basis: a mode whose image lies outside the neighbouring
+                    // ensemble, as a mode of the other spin in a spin-resolved
+                    // ensemble, has no element
+                    let mut projections: Vec<(usize, Vec<Complex>)> = Vec::new();
+                    for (a, &mode_a) in input.modes.iter().enumerate() {
+                        let seed_a = seed(&space, mode_a, add, &ensemble, &sector, ground);
+                        if seed_a.iter().all(|z| *z == Complex::ZERO) {
+                            continue;
                         }
-                        let updated = matrix.get(a, b) + value.scale(sign * norm);
-                        matrix.set(a, b, updated);
+                        projections.push((
+                            a,
+                            basis
+                                .iter()
+                                .map(|vector| {
+                                    vector.iter().zip(&seed_a).map(|(v, s)| v.conj() * *s).sum()
+                                })
+                                .collect(),
+                        ));
+                    }
+                    for &(z, axis, k) in &points {
+                        // adding: `(z + E_0 - H)^{-1}`; removing:
+                        // `-(E_0 - z - H)^{-1}`, a symmetric resolvent
+                        let (zeta, sign) = if add {
+                            (z + Complex::from(energy), 1.0)
+                        } else {
+                            (Complex::from(energy) - z, -1.0)
+                        };
+                        let y = column(&diagonal, &off, zeta);
+                        for &(a, ref projection) in &projections {
+                            let mut value = Complex::ZERO;
+                            for (p, &y_k) in projection.iter().zip(&y) {
+                                value += if add { p.conj() * y_k } else { *p * y_k };
+                            }
+                            let matrix = if axis == 0 { &mut g[k] } else { &mut ret[k] };
+                            let updated = matrix.get(a, b) + value.scale(sign * norm);
+                            matrix.set(a, b, updated);
+                        }
                     }
                 }
             }
         }
-        let sigma = dyson(input, &g)?;
+        if states.len() > 1 {
+            // the level is taken with its states at an equal weight
+            let share = Complex::from(1.0 / states.len() as f64);
+            for value in occupations.iter_mut() {
+                *value *= share.re;
+            }
+            for matrix in g.iter_mut().chain(ret.iter_mut()) {
+                *matrix = matrix.scale(share);
+            }
+        }
+        let a_omega = spectral(&ret);
+        let sigma_omega = real_axis(input, &baths, matrix_bath.as_ref(), &ret)?;
+        let sigma = dyson(
+            input,
+            &hybridization(input, &baths, matrix_bath.as_ref())?,
+            &g,
+        )?;
         Ok(ImpurityOutput {
             g_iw: g,
             sigma_iw: sigma,
             occupations,
             baths,
+            matrix_bath,
+            g_omega: ret,
+            a_omega,
+            sigma_omega,
         })
     }
 }
@@ -231,15 +268,19 @@ fn csr(space: &Space, hamiltonian: &Expr, sector: &Sector) -> Result<Csr, Error>
         })
 }
 
-/// The ground state of the Hermitian `h`: its energy and its vector.
-/// A degenerate partner is found by a second search from a generic
-/// vector orthogonal to the ground state: it shows the same level
-/// without being the ground state.
+/// The ground level of the Hermitian `h`: its energy and an orthonormal
+/// basis of its states. The lowest Ritz pair `lanczos` finds from its
+/// pseudo-random start vector is the first state; every partner of the
+/// level comes from a search from a generic vector orthogonal to the
+/// states found so far, as long as a search returns the same level.
 ///
 /// # Errors
-/// Returns `Error::InvalidInput` for a degenerate ground level and the
-/// errors of `lanczos`.
-fn ground_state(h: &Csr, search: usize, degeneracy: f64) -> Result<(f64, Vec<Complex>), Error> {
+/// Returns the errors of `lanczos`.
+fn ground_level(
+    h: &Csr,
+    search: usize,
+    degeneracy: f64,
+) -> Result<(f64, Vec<Vec<Complex>>), Error> {
     let dim = h.nrows();
     let matvec = |x: &[Complex]| h.matvec(x);
     let first = lanczos(
@@ -252,10 +293,7 @@ fn ground_state(h: &Csr, search: usize, degeneracy: f64) -> Result<(f64, Vec<Com
         },
     )?;
     let (energy, state) = (first.eigenvalues()[0], first.eigenvector(0));
-    if dim == 1 {
-        return Ok((energy, state.to_vec()));
-    }
-    // a generic start, orthogonal to the ground state
+    let mut states = vec![state.to_vec()];
     let mut seed = 0x2545_F491_4F6C_DD1Du64;
     let mut noise = move || {
         seed = seed
@@ -266,35 +304,56 @@ fn ground_state(h: &Csr, search: usize, degeneracy: f64) -> Result<(f64, Vec<Com
             ((seed >> 24) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0,
         )
     };
-    let mut start: Vec<Complex> = (0..dim).map(|_| noise()).collect();
-    let overlap: Complex = state.iter().zip(&start).map(|(v, s)| v.conj() * *s).sum();
-    for (s, v) in start.iter_mut().zip(state) {
-        *s -= *v * overlap;
+    while states.len() < dim {
+        // a generic start, orthogonal to the states of the level
+        let mut start: Vec<Complex> = (0..dim).map(|_| noise()).collect();
+        let norm = orthogonalize(&mut start, &states);
+        if norm <= 1e-8 {
+            return Err(Error::NotConverged {
+                iterations: states.len(),
+                residual: norm,
+            });
+        }
+        for s in start.iter_mut() {
+            *s = s.scale(norm.recip());
+        }
+        let next = lanczos(
+            dim,
+            matvec,
+            &LanczosOpts {
+                max_iter: search,
+                tol: 1e-10,
+                start: Some(start),
+                ..LanczosOpts::default()
+            },
+        )?;
+        if (next.eigenvalues()[0] - energy).abs() > degeneracy * (1.0 + energy.abs()) {
+            break;
+        }
+        // the partner found, orthogonal to the states of the level: a
+        // search that fell back onto one of them gives none
+        let mut partner = next.eigenvector(0).to_vec();
+        let shared = states
+            .iter()
+            .map(|state| {
+                state
+                    .iter()
+                    .zip(&partner)
+                    .map(|(v, p)| v.conj() * *p)
+                    .sum::<Complex>()
+            })
+            .map(|overlap| overlap.abs_sqr())
+            .fold(0.0, f64::max);
+        if shared >= 0.5 {
+            break;
+        }
+        let norm = orthogonalize(&mut partner, &states);
+        for p in partner.iter_mut() {
+            *p = p.scale(norm.recip());
+        }
+        states.push(partner);
     }
-    let norm = start.iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt();
-    for s in start.iter_mut() {
-        *s = s.scale(1.0 / norm);
-    }
-    let second = lanczos(
-        dim,
-        matvec,
-        &LanczosOpts {
-            max_iter: search,
-            tol: 1e-10,
-            start: Some(start),
-            ..LanczosOpts::default()
-        },
-    )?;
-    let partner = second.eigenvector(0);
-    let shared: Complex = state.iter().zip(partner).map(|(v, p)| v.conj() * *p).sum();
-    if (second.eigenvalues()[0] - energy).abs() <= degeneracy * (1.0 + energy.abs())
-        && shared.abs_sqr() < 0.5
-    {
-        return Err(Error::InvalidInput(
-            "GroundState: the ground level is degenerate, the zero temperature depends on the ensemble; take SolverMode::Spectrum at a finite temperature".to_owned(),
-        ));
-    }
-    Ok((energy, state.to_vec()))
+    Ok((energy, states))
 }
 
 /// `c^dag_a |0>` or `c_a |0>`: the image of the ground `state` on the
@@ -328,8 +387,9 @@ fn seed(
 
 /// The Lanczos basis and the Jacobi matrix of the Hermitian `matvec`
 /// started from the unit vector `start`: the recursion is
-/// reorthogonalized against the whole basis and ends when the Krylov
-/// space is exhausted or holds `steps` vectors.
+/// reorthogonalized against the whole basis, with the Daniel-Golub-Kahan
+/// correction, and ends when the Krylov space is exhausted or holds
+/// `steps` vectors.
 ///
 /// # Errors
 /// Returns the errors of `matvec`.
@@ -352,13 +412,7 @@ where
         for k in 0..dim {
             next[k] -= alpha * current[k] + Complex::from(beta) * previous[k];
         }
-        for vector in &basis {
-            let overlap: Complex = vector.iter().zip(&next).map(|(v, w)| v.conj() * *w).sum();
-            for k in 0..dim {
-                next[k] -= overlap * vector[k];
-            }
-        }
-        let beta = next.iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt();
+        let beta = orthogonalize(&mut next, &basis);
         scale = scale.max(beta);
         if beta <= 1e-13 * scale || basis.len() == steps || basis.len() == dim {
             break;
@@ -418,7 +472,7 @@ mod tests {
 
     use std::fs::read_to_string;
 
-    use crate::dmft::SolverMode;
+    use crate::dmft::{BathMethod, SolverMode};
 
     use crate::dmft::{solve_impurity, uniform_grid};
     use crate::linalg::eigh;
@@ -486,6 +540,9 @@ mod tests {
         let (beta, n) = (8.0, 64);
         let (space, ids) = modes(1);
         let input = ImpurityInput {
+            omega: &[],
+            eta: 0.0,
+            bath: BathMethod::Grid,
             space: &space,
             modes: &ids,
             delta_iw: &none(1, n),
@@ -527,14 +584,17 @@ mod tests {
     /// function is the removal pole onto the empty state, its down Green's
     /// function the addition pole onto the doubly occupied state, the
     /// self-energies are the Hartree values `0` and `U`, and the
-    /// occupations `1` and `0`. Without the spin resolution the ground
-    /// level is the doublet.
+    /// occupations `1` and `0`; without the spin resolution the doublet
+    /// is taken at an equal weight.
     #[test]
     fn the_atom_in_a_spin_resolved_ensemble() {
         let (u, mu, beta, n) = (1.7, 0.6, 8.0, 64);
         let (space, ids) = atom();
         let ensemble = [Charge::NFermion(1), Charge::Sz(1)];
         let input = ImpurityInput {
+            omega: &[],
+            eta: 0.0,
+            bath: BathMethod::Grid,
             space: &space,
             modes: &ids,
             delta_iw: &none(2, n),
@@ -562,15 +622,80 @@ mod tests {
         }
         assert!(agree(&output.g_iw, &green, 1e-12));
         assert!(agree(&output.sigma_iw, &self_energy, 1e-12));
+        // without the spin resolution the ground level is the doublet
+        // `|up>, |down>` at an equal weight: the Green's function of
+        // either spin half the removal pole onto the empty state and
+        // half the addition pole onto the doubly occupied state, the
+        // occupations one half
         let doublet = [Charge::NFermion(1)];
-        let unresolved = ImpurityInput {
+        let averaged = ImpurityInput {
             ensemble: &doublet,
             ..input.clone()
         };
-        assert!(matches!(
-            solve_impurity(&unresolved),
-            Err(Error::InvalidInput(_))
-        ));
+        let output = solve_impurity(&averaged).expect("solution");
+        assert!((output.occupations[0] - 0.5).abs() < 1e-12);
+        assert!((output.occupations[1] - 0.5).abs() < 1e-12);
+        let mut green = none(2, n);
+        for (k, matrix) in green.iter_mut().enumerate() {
+            let z = Complex::new(0.0, iomega(beta, k as i64));
+            let value = (Complex::ONE / (z + Complex::from(mu))
+                + Complex::ONE / (z - Complex::from(u - mu)))
+            .scale(0.5);
+            matrix.set(0, 0, value);
+            matrix.set(1, 1, value);
+        }
+        assert!(agree(&output.g_iw, &green, 1e-12));
+    }
+
+    /// Two modes of different spins mixed by a hopping at zero
+    /// temperature in the whole space: the ground state is the bonding
+    /// single-particle state and
+    /// `G_ab = (1 / 2) [1 / (i omega - v) + s_a s_b / (i omega + v)]`,
+    /// `s` the sign of the spin: the off-diagonal elements do not
+    /// vanish.
+    #[test]
+    fn spin_mixed_modes_have_off_diagonal_elements() {
+        let (v, beta, n) = (0.7, 8.0, 64);
+        let (space, ids) = atom();
+        let hop = Expr::new(
+            Complex::from(v),
+            vec![Elem::Create(ids[0]), Elem::Annihilate(ids[1])],
+        ) + Expr::new(
+            Complex::from(v),
+            vec![Elem::Create(ids[1]), Elem::Annihilate(ids[0])],
+        );
+        let input = ImpurityInput {
+            omega: &[],
+            eta: 0.0,
+            bath: BathMethod::Grid,
+            space: &space,
+            modes: &ids,
+            delta_iw: &none(2, n),
+            delta_tau: &[],
+            taus: &[],
+            grid: &[],
+            beta,
+            mu: 0.0,
+            h_int: hop,
+            mode: SolverMode::GroundState,
+            ensemble: &[],
+        };
+        let output = solve_impurity(&input).expect("solution");
+        assert!((output.occupations[0] - 0.5).abs() < 1e-12);
+        assert!((output.occupations[1] - 0.5).abs() < 1e-12);
+        let mut exact = none(2, n);
+        let v = Complex::from(v);
+        for (k, matrix) in exact.iter_mut().enumerate() {
+            let z = Complex::new(0.0, iomega(beta, k as i64));
+            for (a, s_a) in [1.0, -1.0].iter().enumerate() {
+                for (b, s_b) in [1.0, -1.0].iter().enumerate() {
+                    let bond = Complex::ONE / (z - v);
+                    let antibond = Complex::from(s_a * s_b) / (z + v);
+                    matrix.set(a, b, (bond + antibond).scale(0.5));
+                }
+            }
+        }
+        assert!(agree(&output.g_iw, &exact, 1e-12));
     }
 
     /// Two hopping modes with a bath level each at zero temperature, in
@@ -599,6 +724,9 @@ mod tests {
             + Expr::new(hop, vec![Elem::Create(ids[1]), Elem::Annihilate(ids[0])]);
         let ensemble = [Charge::NFermion(2)];
         let ground = ImpurityInput {
+            omega: &[],
+            eta: 0.0,
+            bath: BathMethod::Grid,
             space: &space,
             modes: &ids,
             delta_iw: &delta,
@@ -612,6 +740,7 @@ mod tests {
             ensemble: &ensemble,
         };
         let spectrum = ImpurityInput {
+            bath: BathMethod::Grid,
             mode: SolverMode::Spectrum,
             ensemble: &[],
             ..ground.clone()
@@ -689,6 +818,9 @@ mod tests {
             vec![Elem::Number(ids[0]), Elem::Number(ids[1])],
         );
         let ground = ImpurityInput {
+            omega: &[],
+            eta: 0.0,
+            bath: BathMethod::Grid,
             space: &space,
             modes: &ids,
             delta_iw: &delta,
@@ -702,6 +834,7 @@ mod tests {
             ensemble: &[],
         };
         let spectrum = ImpurityInput {
+            bath: BathMethod::Grid,
             mode: SolverMode::Spectrum,
             ..ground.clone()
         };
@@ -730,6 +863,9 @@ mod tests {
         let (beta, n) = (8.0, 32);
         let (space, ids) = modes(1);
         let input = ImpurityInput {
+            omega: &[],
+            eta: 0.0,
+            bath: BathMethod::Grid,
             space: &space,
             modes: &ids,
             delta_iw: &none(1, n),
@@ -744,10 +880,23 @@ mod tests {
             mode: SolverMode::GroundState,
             ensemble: &[],
         };
-        assert!(matches!(
-            solve_impurity(&input),
-            Err(Error::InvalidInput(_))
-        ));
+        // the empty and the occupied state share the ground level, taken
+        // at an equal weight: the pole `1 / (i omega)`, the occupation
+        // one half
+        let output = solve_impurity(&input).expect("solution");
+        assert!((output.occupations[0] - 0.5).abs() < 1e-12);
+        let pole: Vec<Matrix> = (0..n)
+            .map(|k| {
+                let mut matrix = Matrix::zeros_shape(1, 1);
+                matrix.set(
+                    0,
+                    0,
+                    Complex::ONE / Complex::new(0.0, iomega(beta, k as i64)),
+                );
+                matrix
+            })
+            .collect();
+        assert!(agree(&output.g_iw, &pole, 1e-12));
         let ensemble = [Charge::NFermion(1)];
         let not_conserved = ImpurityInput {
             // a term moving the particle number out of the ensemble
@@ -819,6 +968,9 @@ mod tests {
             .collect();
         let ensemble = [Charge::NUp(5), Charge::NDown(5)];
         let input = ImpurityInput {
+            omega: &[],
+            eta: 0.0,
+            bath: BathMethod::Grid,
             space: &space,
             modes: &ids,
             delta_iw: &delta,
@@ -872,5 +1024,57 @@ mod tests {
         for occupation in output.occupations {
             assert!((0.0..=1.0).contains(&occupation), "{occupation}");
         }
+    }
+
+    /// The real axis at zero temperature: the occupied level has the
+    /// retarded Green's function `(omega + i eta + 1)^{-1}`, its spectral
+    /// function the Lorentzian of the broadening and its self-energy the
+    /// level; no frequency asked for gives no matrix.
+    #[test]
+    fn the_real_axis_of_an_occupied_level() {
+        let (beta, n) = (8.0, 16);
+        let (space, ids) = modes(1);
+        let omega = [-2.5, -1.0, -0.4, 0.0, 1.3];
+        let (eta, eps) = (0.3, -1.0);
+        let input = ImpurityInput {
+            omega: &omega,
+            eta,
+            bath: BathMethod::Grid,
+            space: &space,
+            modes: &ids,
+            delta_iw: &none(1, n),
+            delta_tau: &[],
+            taus: &[],
+            grid: &[],
+            beta,
+            mu: 0.0,
+            h_int: Expr::new(Complex::from(eps), vec![Elem::Number(ids[0])]),
+            mode: SolverMode::GroundState,
+            ensemble: &[],
+        };
+        let output = solve_impurity(&input).expect("solution");
+        assert_eq!(output.g_omega.len(), omega.len());
+        let pi = std::f64::consts::PI;
+        for (k, &w) in omega.iter().enumerate() {
+            let green = Complex::ONE / (Complex::new(w - eps, eta));
+            assert!(
+                (output.g_omega[k].get(0, 0) - green).abs() < 1e-10,
+                "{green}"
+            );
+            let spectral = Complex::from(-green.im / pi);
+            assert!((output.a_omega[k].get(0, 0) - spectral).abs() < 1e-10);
+            let lorentzian = Complex::from(eta / (pi * ((w - eps) * (w - eps) + eta * eta)));
+            assert!((output.a_omega[k].get(0, 0) - lorentzian).abs() < 1e-10);
+            assert!((output.sigma_omega[k].get(0, 0) - Complex::from(eps)).abs() < 1e-9);
+        }
+        let quiet = ImpurityInput {
+            omega: &[],
+            eta: 0.0,
+            ..input.clone()
+        };
+        let output = solve_impurity(&quiet).expect("solution");
+        assert!(output.g_omega.is_empty());
+        assert!(output.a_omega.is_empty());
+        assert!(output.sigma_omega.is_empty());
     }
 }

@@ -7,14 +7,17 @@
 //
 
 mod diagonalize;
+mod partial;
 mod spin_obs;
 mod thermal;
 mod thermo;
 
 pub use diagonalize::{BlockSpectrum, DiagOpts, Diagonalized};
+pub use partial::{GroundLevel, PartialBlock, PartialSpectrum};
 pub use spin_obs::SpinCorrelation;
 pub use thermal::ThermalState;
 
 pub use diagonalize::diagonalize;
+pub use partial::diagonalize_lowest;
 pub use spin_obs::{spin_correlation, spin_dot, spin_magnetization, spin_structure_factor};
 pub use spin_obs::{spin_sminus, spin_splus, spin_sz, spin_total_squared};

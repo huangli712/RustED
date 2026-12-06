@@ -150,8 +150,8 @@ impl Split {
     /// are counted in mixed radix over the levels of the factors, so the
     /// positions are dense also when a factor has a number of levels
     /// that is not a power of two.
-    fn table(&self, dim: usize) -> Vec<Vec<(usize, usize, f64)>> {
-        let mut table = vec![vec![(0usize, 0usize, 0.0f64); self.environment]; self.system];
+    fn table(&self, dim: usize) -> Vec<Vec<(State, usize, f64)>> {
+        let mut table = vec![vec![(0, 0usize, 0.0f64); self.environment]; self.system];
         // the digits of the packed state, by factor in the order of the bits
         let mut digits = vec![0usize; self.pieces.len()];
         for position in 0..dim {
@@ -160,7 +160,7 @@ impl Split {
                 state |= (value as State) << piece.offset;
             }
             let (a, b, sign) = self.split(state);
-            table[a][b] = (state as usize, position, sign);
+            table[a][b] = (state, position, sign);
             for (piece, digit) in self.pieces.iter().zip(&mut digits) {
                 *digit += 1;
                 if *digit < piece.levels {
@@ -229,7 +229,7 @@ fn amplitude(basis: &BlockBasis, psi: &Matrix, column: usize, state: State) -> C
 /// column `column` of `psi` on the `basis`, weighted by `weight`.
 fn accumulate(
     split: &Split,
-    table: &[Vec<(usize, usize, f64)>],
+    table: &[Vec<(State, usize, f64)>],
     out: &mut Matrix,
     weight: f64,
     basis: &BlockBasis,
@@ -242,7 +242,7 @@ fn accumulate(
     for (a, row) in m.iter_mut().enumerate() {
         for (b, slot) in row.iter_mut().enumerate() {
             let (state, _, sign) = table[a][b];
-            *slot = amplitude(basis, psi, column, state as State).scale(sign);
+            *slot = amplitude(basis, psi, column, state).scale(sign);
         }
     }
     // `rho_A += weight m m^dag`

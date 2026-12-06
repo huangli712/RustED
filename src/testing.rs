@@ -8,6 +8,7 @@
 
 use crate::basis::BlockBasis;
 use crate::basis::Charge;
+use crate::basis::Projection;
 use crate::basis::Sector;
 use crate::basis::Space;
 use crate::complex::Complex;
@@ -62,6 +63,31 @@ pub(crate) fn hubbard(n_sites: usize, t: f64, u: f64, mu: f64) -> (Space, Expr) 
 pub(crate) fn fock_blocks(space: &Space) -> Vec<BlockBasis> {
     (0..=space.n_factors())
         .map(|k| BlockBasis::Fock(Sector::new(space, &[Charge::NFermion(k)]).expect("sector")))
+        .collect()
+}
+
+/// The particle-number sectors of `space` as blocks, the odd ones
+/// projected onto a subspace with a general transform: the
+/// one-particle sector onto all of its states, the others onto half of
+/// them.
+pub(crate) fn mixed_blocks(space: &Space, rng: &mut Rng) -> Vec<BlockBasis> {
+    (0..=space.n_factors())
+        .map(|k| {
+            let sector = Sector::new(space, &[Charge::NFermion(k)]).expect("sector");
+            let states = sector.len();
+            if k % 2 == 0 {
+                return BlockBasis::Fock(sector);
+            }
+            let cols = if k == 1 { states } else { states.div_ceil(2) };
+            let transform = Matrix::from_vec(
+                states,
+                cols,
+                (0..states * cols)
+                    .map(|_| Complex::new(rng.next() - 0.5, rng.next() - 0.5))
+                    .collect(),
+            );
+            BlockBasis::Projected(Projection::new(sector, transform).expect("projection"))
+        })
         .collect()
 }
 

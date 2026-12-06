@@ -30,3 +30,7 @@ harness = false
 [[bench]]
 name = "capacity"
 harness = false
+
+[[bench]]
+name = "audit_perf"
+harness = false

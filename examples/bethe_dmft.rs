@@ -21,8 +21,8 @@ use std::fs::File;
 use serde_json::to_writer_pretty;
 
 use rusted::{
-    Complex, DmftOpts, Elem, Expr, Factor, FactorId, FullSpectrum, ImpurityInput, Matrix,
-    SolverMode, Space, Spin,
+    BathMethod, Complex, DmftOpts, Elem, Expr, Factor, FactorId, FullSpectrum, ImpurityInput,
+    Matrix, SolverMode, Space, Spin,
 };
 
 use rusted::{bethe_delta, bethe_dmft, iomega, uniform_grid};
@@ -62,6 +62,9 @@ fn main() {
         vec![Elem::Number(ids[0]), Elem::Number(ids[1])],
     );
     let input = ImpurityInput {
+        omega: &[],
+        eta: 0.0,
+        bath: BathMethod::Grid,
         space: &space,
         modes: &ids,
         delta_iw: &delta,
@@ -78,6 +81,7 @@ fn main() {
         max_iter: 60,
         tolerance: 1e-8,
         mixing: 0.5,
+        memory: 0,
     };
     let history = bethe_dmft(&input, t, &FullSpectrum, &opts).expect("bethe_dmft");
     for (k, step) in history.steps.iter().enumerate() {

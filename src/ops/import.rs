@@ -3,10 +3,11 @@
 // File    : src/ops/import.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : import of a dense block as an operator expression with a
-//           precomputed transition table
+//           precomputed transition table, and of a one-body operator
+//           from its matrix
 //
 
-use crate::basis::{Factor, Sector, Space, State};
+use crate::basis::{Factor, FactorId, Sector, Space, State};
 use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
@@ -14,8 +15,8 @@ use crate::ops::{Cached, Elem, Entry, Expr, Term, TransitionTable};
 
 use crate::ops::HERMITICITY_TOLERANCE;
 
+use crate::linalg::hermiticity;
 use crate::ops::{apply_term, occupation};
-use crate::linalg::frobenius;
 
 impl Expr {
     /// The operator expression of the Hermitian block `a` of a sector:
@@ -48,17 +49,18 @@ impl Expr {
                 }
             }
         }
-        let tolerance = HERMITICITY_TOLERANCE * frobenius(a.raw().iter());
+        let mut worst = 0.0f64;
         for i in 0..n {
             for j in 0..=i {
-                let violation = (a.get(i, j) - a.get(j, i).conj()).abs();
-                if violation > tolerance {
-                    return Err(Error::HermiticityViolation {
-                        violation,
-                        tolerance,
-                    });
-                }
+                worst = worst.max((a.get(i, j) - a.get(j, i).conj()).abs());
             }
+        }
+        let (violation, tolerance) = hermiticity(worst, HERMITICITY_TOLERANCE, a.raw().iter());
+        if violation > tolerance {
+            return Err(Error::HermiticityViolation {
+                violation,
+                tolerance,
+            });
         }
 
         let mut terms = Vec::new();
@@ -96,6 +98,54 @@ impl Expr {
                 table,
             )),
         })
+    }
+
+    /// The one-body operator `sum_ab h_ab c_a^dag c_b` on the `modes`,
+    /// one term per non-zero element of the `modes x modes` matrix `h`:
+    /// a complex hopping, a spin-orbit coupling or an off-diagonal
+    /// hybridization given as a matrix. The expression is Hermitian
+    /// with `h`.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` when `h` is not square with one row
+    /// per mode, holds a non-finite element or names a mode outside
+    /// `space`.
+    pub fn from_one_body(space: &Space, modes: &[FactorId], h: &Matrix) -> Result<Expr, Error> {
+        let n = modes.len();
+        if h.nrows() != n || h.ncols() != n {
+            return Err(Error::InvalidInput(format!(
+                "Expr::from_one_body: the matrix is {}x{}, there are {n} modes",
+                h.nrows(),
+                h.ncols()
+            )));
+        }
+        if h.raw().iter().any(|z| !z.is_finite()) {
+            return Err(Error::InvalidInput(
+                "Expr::from_one_body: the matrix has a non-finite element".to_owned(),
+            ));
+        }
+        for mode in modes {
+            if mode.index() >= space.n_factors() {
+                return Err(Error::InvalidInput(format!(
+                    "Expr::from_one_body: the mode {} is outside the space, which has {}",
+                    mode.index(),
+                    space.n_factors()
+                )));
+            }
+        }
+        let terms = (0..n)
+            .flat_map(|a| (0..n).map(move |b| (a, b)))
+            .filter_map(|(a, b)| {
+                let value = h.get(a, b);
+                (value != Complex::ZERO).then(|| {
+                    Term::new(
+                        value,
+                        vec![Elem::Create(modes[a]), Elem::Annihilate(modes[b])],
+                    )
+                })
+            })
+            .collect();
+        Ok(Expr::from_terms(terms))
     }
 }
 
@@ -286,6 +336,83 @@ mod tests {
         assert_eq!(scans(), before + 2, "the sum has no cache");
     }
 
+    /// `from_one_body` is the operator `sum h_ab c_a^dag c_b`: one term
+    /// per non-zero element, Hermitian with the matrix, its block on the
+    /// one-particle sector the matrix itself, its block on the whole
+    /// space the hand-written sum, a complex hopping and an
+    /// off-diagonal element included.
+    #[test]
+    fn from_one_body_is_the_matrix_on_one_particle() {
+        let (space, ids) = fermions();
+        let h = Matrix::from_vec(
+            4,
+            4,
+            vec![
+                Complex::from(0.5),
+                Complex::new(0.0, 0.7),
+                Complex::ZERO,
+                Complex::from(-0.2),
+                Complex::new(0.0, -0.7),
+                Complex::from(0.3),
+                Complex::ONE,
+                Complex::ZERO,
+                Complex::ZERO,
+                Complex::ONE,
+                Complex::from(-0.4),
+                Complex::ZERO,
+                Complex::from(-0.2),
+                Complex::ZERO,
+                Complex::ZERO,
+                Complex::from(1.0),
+            ],
+        );
+        let one = Expr::from_one_body(&space, &ids, &h).expect("expression");
+        let non_zero = h.raw().iter().filter(|z| **z != Complex::ZERO).count();
+        assert_eq!(one.terms.len(), non_zero);
+        let all = Sector::new(&space, &[]).expect("sector");
+        one.check_hermitian(&space, &all, 0.0).expect("Hermitian");
+        let n1 = Sector::new(&space, &[Charge::NFermion(1)]).expect("sector");
+        let block = one.assemble(&space, &n1, &n1, 0.0).expect("block");
+        for i in 0..4 {
+            for j in 0..4 {
+                assert_eq!(block.get(i, j), h.get(i, j), "({i}, {j})");
+            }
+        }
+        let hand = ids
+            .iter()
+            .enumerate()
+            .flat_map(|(a, create)| {
+                ids.iter()
+                    .enumerate()
+                    .map(move |(b, kill)| (a, b, *create, *kill))
+            })
+            .filter(|(a, b, _, _)| h.get(*a, *b) != Complex::ZERO)
+            .fold(Expr::from_terms(Vec::new()), |sum, (a, b, create, kill)| {
+                sum + Expr::new(
+                    h.get(a, b),
+                    vec![Elem::Create(create), Elem::Annihilate(kill)],
+                )
+            });
+        assert_eq!(
+            one.assemble(&space, &all, &all, 0.0).expect("block").raw(),
+            hand.assemble(&space, &all, &all, 0.0).expect("block").raw()
+        );
+        assert!(
+            Expr::from_one_body(&space, &ids, &Matrix::zeros(3)).is_err(),
+            "not one row per mode"
+        );
+        let mut nan = h.clone();
+        nan.set(2, 1, Complex::new(f64::NAN, 0.0));
+        assert!(
+            Expr::from_one_body(&space, &ids, &nan).is_err(),
+            "not finite"
+        );
+        assert!(
+            Expr::from_one_body(&space, &[FactorId::new(9)], &Matrix::zeros(1)).is_err(),
+            "a mode outside the space"
+        );
+    }
+
     /// Wrong shapes, non-finite elements and non-Hermitian blocks are
     /// rejected.
     #[test]
@@ -316,6 +443,19 @@ mod tests {
         let err = Expr::from_dense_matrix(&space, &n2, &a)
             .err()
             .expect("imaginary diagonal");
+        assert!(
+            matches!(err, Error::HermiticityViolation { violation, tolerance } if violation > tolerance),
+            "{err:?}"
+        );
+        // a norm beyond the largest number leaves the check relative
+        let mut a = Matrix::zeros(6);
+        for k in 0..6 {
+            a.set(k, k, Complex::from(1.4e308));
+        }
+        a.set(0, 1, Complex::from(1e307));
+        let err = Expr::from_dense_matrix(&space, &n2, &a)
+            .err()
+            .expect("not hermitian, huge entries");
         assert!(
             matches!(err, Error::HermiticityViolation { violation, tolerance } if violation > tolerance),
             "{err:?}"

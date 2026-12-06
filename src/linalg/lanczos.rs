@@ -8,6 +8,13 @@
 
 use std::f64::consts::FRAC_1_SQRT_2;
 
+#[cfg(feature = "parallel")]
+use rayon::iter::{IndexedParallelIterator, ParallelIterator};
+#[cfg(feature = "parallel")]
+use rayon::slice::{ParallelSlice, ParallelSliceMut};
+
+use serde::{Deserialize, Serialize};
+
 use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
@@ -23,9 +30,11 @@ const DEFAULT_TOL: f64 = 1e-10;
 /// Krylov iterations between two convergence checks.
 const CHECK_INTERVAL: usize = 5;
 
-/// Depth the Krylov space must reach before a converged pair is
-/// accepted: the exact eigenvector of a higher eigenvalue may hide in a
-/// small Krylov space. A complete Krylov space is checked at once.
+/// Depth the current Krylov block must reach before a converged pair
+/// is accepted: the exact eigenvector of a higher eigenvalue may hide
+/// in a small Krylov space, also in the one a fresh direction starts
+/// once an invariant subspace is exhausted. A complete Krylov space is
+/// checked at once.
 const MIN_KRYLOV: usize = 4 * CHECK_INTERVAL;
 
 /// A coupling below this many machine epsilons of the scale of the
@@ -34,6 +43,18 @@ const BREAKDOWN: f64 = 32.0 * f64::EPSILON;
 
 /// Seed of the pseudo-random vectors.
 const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
+
+/// The vectors of a basis whose components are removed from a vector
+/// at the same time.
+const BLOCK: usize = 16;
+
+/// The coordinates of a vector one chunk holds.
+const CHUNK: usize = 4096;
+
+/// Components of at least so many complex multiply-adds are removed
+/// with the threads. The tests always take that path.
+#[cfg(feature = "parallel")]
+const PARALLEL_PROJECT: usize = if cfg!(test) { 1 } else { 1 << 16 };
 
 /// The product of an operator: `matvec(x)` is `A x`.
 type Product<'a> = dyn Fn(&[Complex]) -> Result<Vec<Complex>, Error> + 'a;
@@ -53,7 +74,7 @@ impl Rng {
 }
 
 /// The options of the Lanczos eigensolver.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LanczosOpts {
     /// Number of lowest eigenpairs wanted.
     pub n_eigen: usize,
@@ -121,12 +142,16 @@ impl Lanczos {
 
 /// The `opts.n_eigen` lowest eigenpairs `H v = theta v` of the
 /// Hermitian operator `matvec` on a space of dimension `dim`, by the
-/// Lanczos method with full reorthogonalization.
+/// Lanczos method with full reorthogonalization: the lowest Ritz pairs
+/// of the Krylov space built from the start vector.
 ///
 /// One Ritz vector is found per distinct eigenvalue: a degenerate
 /// partner is orthogonal to the Krylov space of the start vector and is
-/// not reported. A converged pair is accepted once the Krylov space
-/// holds 20 vectors, earlier only when it is complete.
+/// not reported. A converged pair is accepted once the current Krylov
+/// block holds 20 vectors, earlier only when the space is complete:
+/// when the start vector exhausts an invariant subspace, a fresh
+/// direction starts a new block, and the converged pairs of the former
+/// one wait for it.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for an empty space, more eigenpairs
@@ -136,8 +161,9 @@ impl Lanczos {
 /// returns a vector of the wrong length), the errors of `matvec`, and
 /// `Error::NotConverged` when a Ritz residual still exceeds `opts.tol`
 /// after `opts.max_iter` iterations, when the budget ends before the
-/// Krylov space holds 20 vectors without being complete, or when the
-/// Sturm count disagrees with the spectrum of the tridiagonal matrix.
+/// current Krylov block holds 20 vectors without the space being
+/// complete, or when the Sturm count disagrees with the spectrum of the
+/// tridiagonal matrix.
 pub fn lanczos<F>(dim: usize, matvec: F, opts: &LanczosOpts) -> Result<Lanczos, Error>
 where
     F: Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
@@ -157,6 +183,9 @@ where
         None => random_unit(dim, &mut rng),
     };
     let mut previous: Option<Vec<Complex>> = None;
+    // the position of the first vector of the Krylov block under
+    // construction
+    let mut block = 0usize;
     let mut worst = f64::INFINITY;
     loop {
         basis.push(v.clone());
@@ -184,6 +213,7 @@ where
             // block of the tridiagonal matrix
             betas.push(0.0);
             previous = None;
+            block = basis.len();
             if basis.len() == dim {
                 // the basis spans the space: the check below ends the run
                 v = Vec::new();
@@ -206,14 +236,17 @@ where
         }
 
         let k = basis.len();
+        let depth = k - block;
         let due = k >= opts.n_eigen
-            && ((k.is_multiple_of(CHECK_INTERVAL) && k >= MIN_KRYLOV) || k == max_iter || k == dim);
+            && ((k.is_multiple_of(CHECK_INTERVAL) && depth >= MIN_KRYLOV)
+                || k == max_iter
+                || k == dim);
         if due {
             let found = ritz(&basis, &alphas, &betas, dim, &matvec, opts.n_eigen)?;
             worst = found.residuals.iter().copied().fold(0.0, f64::max);
-            // a converged pair is trusted from MIN_KRYLOV vectors on,
-            // before that only from a complete space
-            if worst <= opts.tol && (k >= MIN_KRYLOV || k == dim) {
+            // a converged pair is trusted from MIN_KRYLOV vectors of the
+            // current block on, before that only from a complete space
+            if worst <= opts.tol && (depth >= MIN_KRYLOV || k == dim) {
                 return Ok(found);
             }
         }
@@ -413,7 +446,7 @@ fn fresh_unit(basis: &[Vec<Complex>], dim: usize, rng: &mut Rng) -> Option<Vec<C
 /// Remove the components of the orthonormal `basis` from `v`, with the
 /// Daniel-Golub-Kahan correction: a second pass when the first one
 /// halves the norm. Returns the norm of the result.
-fn orthogonalize(v: &mut [Complex], basis: &[Vec<Complex>]) -> f64 {
+pub(crate) fn orthogonalize(v: &mut [Complex], basis: &[Vec<Complex>]) -> f64 {
     let before = norm(v);
     project(v, basis);
     let mut after = norm(v);
@@ -424,12 +457,69 @@ fn orthogonalize(v: &mut [Complex], basis: &[Vec<Complex>]) -> f64 {
     after
 }
 
-/// Remove the components of the orthonormal `basis` from `v`.
+/// Remove the components of the orthonormal `basis` from `v`: the basis
+/// in blocks of `BLOCK` vectors, the components of a block those of the
+/// same `v`, removed together from every coordinate in the order of the
+/// block. The coordinates are taken in chunks of `CHUNK`, the partial
+/// components of every chunk summed in the order of the chunks, so that
+/// the result is the same whatever the threads; the chunks are shared
+/// among the threads when the feature `parallel` is on and the work is
+/// large.
 fn project(v: &mut [Complex], basis: &[Vec<Complex>]) {
-    for b in basis {
-        let c = inner(b, v);
-        for (x, &y) in v.iter_mut().zip(b) {
-            *x -= c * y;
+    for block in basis.chunks(BLOCK) {
+        #[cfg(feature = "parallel")]
+        if v.len().saturating_mul(block.len()) >= PARALLEL_PROJECT {
+            // the chunks read once by the components and again, from the
+            // cache, by the removal
+            let partials: Vec<Vec<Complex>> = v
+                .par_chunks(CHUNK)
+                .enumerate()
+                .map(|(index, range)| components_of(block, range, index * CHUNK))
+                .collect();
+            let components = summed(&partials, block.len());
+            v.par_chunks_mut(CHUNK)
+                .enumerate()
+                .for_each(|(index, range)| remove(range, block, &components, index * CHUNK));
+            continue;
+        }
+        let partials: Vec<Vec<Complex>> = v
+            .chunks(CHUNK)
+            .enumerate()
+            .map(|(index, range)| components_of(block, range, index * CHUNK))
+            .collect();
+        let components = summed(&partials, block.len());
+        remove(v, block, &components, 0);
+    }
+}
+
+/// The partial components of the vectors `block` along the coordinates
+/// `first..` of `v` that `range` holds.
+fn components_of(block: &[Vec<Complex>], range: &[Complex], first: usize) -> Vec<Complex> {
+    block
+        .iter()
+        .map(|b| inner(&b[first..first + range.len()], range))
+        .collect()
+}
+
+/// The components of `count` vectors, the partials of every chunk summed
+/// in the order of the chunks.
+fn summed(partials: &[Vec<Complex>], count: usize) -> Vec<Complex> {
+    (0..count)
+        .map(|i| {
+            partials
+                .iter()
+                .map(|part| part[i])
+                .fold(Complex::ZERO, |sum, term| sum + term)
+        })
+        .collect()
+}
+
+/// Remove the `components` of the vectors `block` from the coordinates
+/// `first..` of `v`.
+fn remove(v: &mut [Complex], block: &[Vec<Complex>], components: &[Complex], first: usize) {
+    for (k, x) in v.iter_mut().enumerate() {
+        for (&c, b) in components.iter().zip(block) {
+            *x -= c * b[first + k];
         }
     }
 }
@@ -626,6 +716,56 @@ mod tests {
         assert!((found.eigenvector(0)[4].abs() - 1.0).abs() < 1e-10);
     }
 
+    /// The options are JSON and come back, the start vector included.
+    #[test]
+    fn the_options_are_json() {
+        let opts = LanczosOpts {
+            n_eigen: 2,
+            max_iter: 40,
+            tol: 1e-8,
+            start: Some(vec![Complex::ONE, Complex::I]),
+        };
+        let json = serde_json::to_string(&opts).expect("serialize");
+        let back: LanczosOpts = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back, opts);
+    }
+
+    /// A start vector whose Krylov space closes exactly at the 20th
+    /// vector: the end of a chain of 20 sites, next to an isolated
+    /// level. The lowest value of the chain is converged when its block
+    /// is exhausted and a fresh direction starts: it must not pass for
+    /// the lowest one of the whole space before that direction is
+    /// explored.
+    #[test]
+    fn a_closed_block_waits_for_the_fresh_direction() {
+        let (chain, level) = (20usize, -10.0);
+        let dim = chain + 1;
+        let matvec = |x: &[Complex]| {
+            let mut y = vec![Complex::ZERO; dim];
+            for i in 0..chain {
+                if i > 0 {
+                    y[i] += x[i - 1];
+                }
+                if i + 1 < chain {
+                    y[i] += x[i + 1];
+                }
+            }
+            y[chain] = Complex::from(level) * x[chain];
+            Ok(y)
+        };
+        let mut start = vec![Complex::ZERO; dim];
+        start[0] = Complex::ONE;
+        let opts = LanczosOpts {
+            n_eigen: 1,
+            tol: 1e-10,
+            start: Some(start),
+            ..Default::default()
+        };
+        let found = lanczos(dim, matvec, &opts).expect("lanczos");
+        let lowest = found.eigenvalues()[0];
+        assert!((lowest - level).abs() < 1e-10, "{lowest}");
+    }
+
     /// The Sturm count is the number of dense eigenvalues below a
     /// shift, also with a repeated eigenvalue and a zero coupling.
     #[test]
@@ -770,5 +910,50 @@ mod tests {
             }
         }
         Ok(y)
+    }
+
+    /// `orthogonalize` removes the components of the basis from a
+    /// vector, a basis of several blocks long, and keeps the result
+    /// orthogonal for a vector almost inside the span, where the second
+    /// pass comes: the overlaps below `1e-13`, the norm returned the one
+    /// of the result.
+    #[test]
+    fn a_vector_is_made_orthogonal_to_a_long_basis() {
+        let (dim, count) = (100, 3 * BLOCK + 5);
+        let mut rng = Rng(2026_1205);
+        // an orthonormal basis: the eigenvectors of a random matrix
+        let (_, vectors) = eigh(&hermitian(dim, false, &mut rng)).expect("eigh");
+        let basis: Vec<Vec<Complex>> = (0..count)
+            .map(|c| (0..dim).map(|r| vectors.get(r, c)).collect())
+            .collect();
+        let overlaps = |v: &[Complex]| {
+            basis
+                .iter()
+                .map(|b| inner(b, v).abs())
+                .fold(0.0f64, f64::max)
+        };
+        // a generic vector
+        let mut v: Vec<Complex> = (0..dim)
+            .map(|_| Complex::new(rng.next() - 0.5, rng.next() - 0.5))
+            .collect();
+        normalize(&mut v);
+        let after = orthogonalize(&mut v, &basis);
+        assert!(overlaps(&v) < 1e-13, "{}", overlaps(&v));
+        assert!((after - norm(&v)).abs() < 1e-14);
+        assert!(after > 0.1, "{after}");
+        // a vector almost inside the span: the first basis vector and a
+        // small part of the last one
+        let mut v: Vec<Complex> = basis[0]
+            .iter()
+            .zip(&basis[count - 1])
+            .map(|(&x, &y)| x + y.scale(1e-7))
+            .collect();
+        normalize(&mut v);
+        let before = norm(&v);
+        let after = orthogonalize(&mut v, &basis);
+        assert!(after < FRAC_1_SQRT_2 * before, "the second pass is due");
+        assert!(overlaps(&v) < 1e-13, "{}", overlaps(&v));
+        // what is left points along the last basis vector
+        assert!((inner(&basis[count - 1], &v).abs() - after).abs() < 1e-13);
     }
 }

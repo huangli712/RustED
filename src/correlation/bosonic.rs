@@ -2,32 +2,44 @@
 // Project : RustED (风荷)
 // File    : src/correlation/bosonic.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the bosonic correlation functions of number-conserving
-//           operators on the imaginary time and the Matsubara axis
+// Purpose : the bosonic correlation functions of pairs of operators on
+//           the imaginary time and the Matsubara axis
 //
 
+use std::collections::BTreeSet;
 use std::f64::consts::PI;
 
+use crate::basis::Factor;
 use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
-use crate::ops::Expr;
+use crate::ops::{Elem, Expr};
 use crate::spectrum::{Diagonalized, ThermalState};
 
-/// The terms of one block of the bosonic correlation functions.
+#[cfg(feature = "parallel")]
+use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
+
+/// The terms of a pair of blocks of the bosonic correlation functions.
 #[derive(Clone, Debug)]
 struct Part {
-    /// The shifted energies `E_n - E_min` of the eigenstates of the
-    /// block.
-    energies: Vec<f64>,
+    /// The shifted energies `E_m - E_min` of the eigenstates of the
+    /// block the first operator of a channel leads the other block to,
+    /// the rows `m` of the kernels.
+    rows: Vec<f64>,
 
-    /// Per channel, the kernel `A[m, n] B[n, m]`.
-    kernels: Vec<Matrix>,
+    /// The shifted energies `E_n - E_min` of the eigenstates of the
+    /// block it acts on, the columns `n` of the kernels.
+    cols: Vec<f64>,
+
+    /// Per channel, the kernel `A[m, n] B[n, m]`, `None` where the pair
+    /// of blocks is connected by the channel in one direction alone.
+    kernels: Vec<Option<Matrix>>,
 }
 
 /// The bosonic correlation functions `chi_AB(tau) = <T A(tau) B>` of
-/// pairs `(A, B)` of operators that leave every block of a thermal
-/// state, on the imaginary time and the Matsubara axis:
+/// pairs `(A, B)` of operators on a thermal state, on the imaginary
+/// time and the Matsubara axis, the operators leaving every block or
+/// leading one block to another:
 /// `chi_AB(tau) = (1/Z) sum_{mn} e^{-(beta - tau)(E_m - E_min)} e^{-tau (E_n - E_min)} <m|A|n><n|B|m>`.
 #[derive(Clone, Debug)]
 pub struct Susceptibility {
@@ -40,7 +52,7 @@ pub struct Susceptibility {
     /// Per channel, the expectations `<A>` and `<B>`.
     means: Vec<(Complex, Complex)>,
 
-    /// The blocks.
+    /// The pairs of blocks.
     parts: Vec<Part>,
 }
 
@@ -78,7 +90,6 @@ impl Susceptibility {
     /// outside `[0, beta]`.
     pub fn tau(&self, channel: usize, grid: &[f64]) -> Result<Vec<Complex>, Error> {
         self.check(channel)?;
-        let mut out = Vec::with_capacity(grid.len());
         for &tau in grid {
             if !tau.is_finite() || !(0.0..=self.beta).contains(&tau) {
                 return Err(Error::InvalidInput(format!(
@@ -86,24 +97,39 @@ impl Susceptibility {
                     self.beta
                 )));
             }
-            let mut sum = Complex::ZERO;
-            for part in &self.parts {
-                let kernel = &part.kernels[channel];
-                for (m, &em) in part.energies.iter().enumerate() {
-                    let row = (-(self.beta - tau) * em).exp();
-                    if row == 0.0 {
-                        continue;
-                    }
-                    let mut acc = Complex::ZERO;
-                    for (n, &en) in part.energies.iter().enumerate() {
-                        acc += kernel.get(m, n).scale((-tau * en).exp());
-                    }
-                    sum += acc.scale(row);
-                }
-            }
-            out.push(sum.scale(1.0 / self.z_shift));
         }
+        #[cfg(feature = "parallel")]
+        let out: Vec<Complex> = grid
+            .par_iter()
+            .map(|&tau| self.value(channel, tau))
+            .collect();
+        #[cfg(not(feature = "parallel"))]
+        let out: Vec<Complex> = grid.iter().map(|&tau| self.value(channel, tau)).collect();
         Ok(out)
+    }
+
+    /// `chi_AB(tau)` at one `tau`: the sum over the blocks, the factors
+    /// `e^{-tau E_n}` of the columns of a block taken once.
+    fn value(&self, channel: usize, tau: f64) -> Complex {
+        let mut sum = Complex::ZERO;
+        for part in &self.parts {
+            let Some(kernel) = part.kernels[channel].as_ref() else {
+                continue;
+            };
+            let columns: Vec<f64> = part.cols.iter().map(|&en| (-tau * en).exp()).collect();
+            for (m, &em) in part.rows.iter().enumerate() {
+                let row = (-(self.beta - tau) * em).exp();
+                if row == 0.0 {
+                    continue;
+                }
+                let mut acc = Complex::ZERO;
+                for (n, &column) in columns.iter().enumerate() {
+                    acc += kernel.get(m, n).scale(column);
+                }
+                sum += acc.scale(row);
+            }
+        }
+        sum.scale(1.0 / self.z_shift)
     }
 
     /// The connected part `chi_AB(tau) - <A><B>` of the `channel` on
@@ -128,25 +154,54 @@ impl Susceptibility {
     /// Returns `Error::InvalidInput` for an unknown channel.
     pub fn imfreq(&self, channel: usize, ns: &[i64]) -> Result<Vec<Complex>, Error> {
         self.check(channel)?;
-        Ok(ns
+        // the smaller Boltzmann weight of every pair of states of a
+        // block, taken once for the indices
+        let smaller: Vec<Vec<f64>> = self
+            .parts
             .iter()
-            .map(|&n| {
-                let omega = 2.0 * n as f64 * PI / self.beta;
-                let mut sum = Complex::ZERO;
-                for part in &self.parts {
-                    let kernel = &part.kernels[channel];
-                    for (m, &em) in part.energies.iter().enumerate() {
-                        for (n, &en) in part.energies.iter().enumerate() {
-                            let coefficient = kernel.get(m, n);
-                            if coefficient != Complex::ZERO {
-                                sum += coefficient * self.factor(em, en, omega);
-                            }
-                        }
+            .map(|part| {
+                part.rows
+                    .iter()
+                    .flat_map(|em| {
+                        part.cols
+                            .iter()
+                            .map(move |en| (-self.beta * if en >= em { em } else { en }).exp())
+                    })
+                    .collect()
+            })
+            .collect();
+        #[cfg(feature = "parallel")]
+        let out: Vec<Complex> = ns
+            .par_iter()
+            .map(|&n| self.value_at(channel, &smaller, n))
+            .collect();
+        #[cfg(not(feature = "parallel"))]
+        let out: Vec<Complex> = ns
+            .iter()
+            .map(|&n| self.value_at(channel, &smaller, n))
+            .collect();
+        Ok(out)
+    }
+
+    /// `chi_AB(i Omega_n)` at one Matsubara index.
+    fn value_at(&self, channel: usize, smaller: &[Vec<f64>], n: i64) -> Complex {
+        let omega = 2.0 * n as f64 * PI / self.beta;
+        let mut sum = Complex::ZERO;
+        for (part, smaller) in self.parts.iter().zip(smaller) {
+            let Some(kernel) = part.kernels[channel].as_ref() else {
+                continue;
+            };
+            let width = part.cols.len();
+            for (m, &em) in part.rows.iter().enumerate() {
+                for (k, &en) in part.cols.iter().enumerate() {
+                    let coefficient = kernel.get(m, k);
+                    if coefficient != Complex::ZERO {
+                        sum += coefficient * self.factor(em, en, smaller[m * width + k], omega);
                     }
                 }
-                sum.scale(1.0 / self.z_shift)
-            })
-            .collect())
+            }
+        }
+        sum.scale(1.0 / self.z_shift)
     }
 
     /// The connected part of `Susceptibility::imfreq`: the index `n = 0`
@@ -169,10 +224,9 @@ impl Susceptibility {
     /// `-beta w_m phi(beta (E_n - E_m)) (E_n - E_m) / (i Omega - (E_n - E_m))`
     /// with `phi(x) = (1 - exp(-x)) / x`, the weight taken on the side
     /// where it is the smaller one.
-    fn factor(&self, em: f64, en: f64, omega: f64) -> Complex {
+    fn factor(&self, em: f64, en: f64, smaller: f64, omega: f64) -> Complex {
         let d = en - em;
         let x = self.beta * d.abs();
-        let smaller = (-self.beta * if d >= 0.0 { em } else { en }).exp();
         let phi = if x < 1e-8 {
             1.0 - x / 2.0 + x * x / 6.0
         } else {
@@ -187,33 +241,62 @@ impl Susceptibility {
     }
 }
 
+/// The elementwise product `a_ij b_ji`: `a` the operator from the
+/// columns to the rows of the kernel, `b` the same operator from the
+/// rows back to the columns.
+fn hadamard_reverse(a: &Matrix, b: &Matrix) -> Matrix {
+    let mut out = Matrix::zeros_shape(a.nrows(), a.ncols());
+    for i in 0..a.nrows() {
+        for j in 0..a.ncols() {
+            out.set(i, j, a.get(i, j) * b.get(j, i));
+        }
+    }
+    out
+}
+
+/// Whether every term of the `op` holds an even number of fermionic
+/// ladder operators: the statistics of the correlation functions is
+/// bosonic.
+fn even(op: &Expr, diag: &Diagonalized) -> bool {
+    op.terms.iter().all(|term| {
+        term.ops
+            .iter()
+            .filter(|elem| {
+                matches!(elem, Elem::Create(id) | Elem::Annihilate(id)
+                    if matches!(diag.space.factor(*id), Factor::Fermion { .. }))
+            })
+            .count()
+            % 2
+            == 0
+    })
+}
+
 /// The matrix of the operator `op` between the eigenstates of the block
-/// `source`.
+/// `source` and those of the block `target`, `None` when the operator
+/// does not lead there.
 ///
 /// # Errors
-/// Returns `Error::InvalidInput` when the operator maps the block to
-/// another one, and the errors of `Diagonalized::connect`.
-fn restricted(op: &Expr, diag: &Diagonalized, source: usize) -> Result<Matrix, Error> {
-    let links = diag.connect(op, source, 0.0)?;
-    if links.iter().any(|(target, _)| *target != source) {
-        return Err(Error::InvalidInput(
-            "susceptibility: the operators must leave every block".to_owned(),
-        ));
-    }
-    let size = diag.blocks[source].evals.len();
-    Ok(links
-        .iter()
-        .find(|(target, _)| *target == source)
-        .map(|(_, matrix)| matrix.clone())
-        .unwrap_or_else(|| Matrix::zeros_shape(size, size)))
+/// Returns the errors of `Diagonalized::connect`.
+fn leading_to(
+    diag: &Diagonalized,
+    op: &Expr,
+    source: usize,
+    target: usize,
+) -> Result<Option<Matrix>, Error> {
+    Ok(diag
+        .connect(op, source, 0.0)?
+        .into_iter()
+        .find(|(found, _)| *found == target)
+        .map(|(_, matrix)| matrix))
 }
 
 /// The bosonic correlation functions of the `operators` `(A, B)` on the
-/// thermal state `ts`.
+/// thermal state `ts`: an operator may leave every block or lead one
+/// block to another, as a spin flip does.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` without a pair and for an operator that
-/// maps a block to another one, and the errors of
+/// is not even in the fermionic ladder operators, and the errors of
 /// `Diagonalized::connect`.
 pub fn susceptibility(
     ts: &ThermalState,
@@ -225,29 +308,66 @@ pub fn susceptibility(
         ));
     }
     let diag = ts.diagonalized();
+    for (a, b) in operators {
+        if !even(a, diag) || !even(b, diag) {
+            return Err(Error::InvalidInput(
+                "susceptibility: the operators must be even in the fermionic ladder operators"
+                    .to_owned(),
+            ));
+        }
+    }
     let mut means = vec![(Complex::ZERO, Complex::ZERO); operators.len()];
     let mut parts = Vec::with_capacity(diag.blocks.len());
     for (source, block) in diag.blocks.iter().enumerate() {
         let (weights, size) = (ts.weights(source), block.evals.len());
-        let mut kernels = Vec::with_capacity(operators.len());
-        for (channel, (a, b)) in operators.iter().enumerate() {
-            let (x, y) = (restricted(a, diag, source)?, restricted(b, diag, source)?);
-            let mut kernel = Matrix::zeros_shape(size, size);
-            for m in 0..size {
-                for n in 0..size {
-                    kernel.set(m, n, x.get(m, n) * y.get(n, m));
-                }
+        // the blocks the first operators lead this one to, itself included
+        let mut targets = BTreeSet::from([source]);
+        for (a, _) in operators {
+            for (target, _) in diag.connect(a, source, 0.0)? {
+                targets.insert(target);
             }
-            for (n, &weight) in weights.iter().enumerate().take(size) {
-                means[channel].0 += x.get(n, n).scale(weight);
-                means[channel].1 += y.get(n, n).scale(weight);
-            }
-            kernels.push(kernel);
         }
-        parts.push(Part {
-            energies: block.evals.iter().map(|e| e - diag.emin).collect(),
-            kernels,
-        });
+        for target in targets {
+            let mut kernels = Vec::with_capacity(operators.len());
+            for (channel, (a, b)) in operators.iter().enumerate() {
+                // `<m|A|n>`: from the columns of the kernel to its rows
+                let x = leading_to(diag, a, source, target)?;
+                if x.is_none() && target != source {
+                    kernels.push(None);
+                    continue;
+                }
+                // `<n|B|m>`: from the rows back to the columns
+                let y = leading_to(diag, b, target, source)?;
+                let kernel = match (x, y) {
+                    (Some(x), Some(y)) => hadamard_reverse(&x, &y),
+                    _ => Matrix::zeros_shape(diag.blocks[target].evals.len(), size),
+                };
+                if target == source {
+                    let first = leading_to(diag, a, source, source)?
+                        .unwrap_or_else(|| Matrix::zeros_shape(size, size));
+                    let second = leading_to(diag, b, source, source)?
+                        .unwrap_or_else(|| Matrix::zeros_shape(size, size));
+                    for (n, &weight) in weights.iter().enumerate().take(size) {
+                        means[channel].0 += first.get(n, n).scale(weight);
+                        means[channel].1 += second.get(n, n).scale(weight);
+                    }
+                }
+                kernels.push(Some(kernel));
+            }
+            // a pair of blocks no channel connects both ways is left out
+            if kernels.iter().all(Option::is_none) {
+                continue;
+            }
+            parts.push(Part {
+                rows: diag.blocks[target]
+                    .evals
+                    .iter()
+                    .map(|e| e - diag.emin)
+                    .collect(),
+                cols: block.evals.iter().map(|e| e - diag.emin).collect(),
+                kernels,
+            });
+        }
     }
     let z_shift = ts.shifted_partition_function();
     for mean in &mut means {
@@ -595,6 +715,39 @@ mod tests {
             susceptibility(&state, &[(leaving, number.clone())]),
             Err(Error::InvalidInput(_))
         ));
+        // the spin flip leads every block of a fixed `(N_up, N_down)` to
+        // another: `S^+` takes `|down>` to `|up>` and `S^-` brings it
+        // back, both at the energy `-mu`, the correlation is the shifted
+        // weight of the doublet over the shifted partition function
+        let mu = 0.5;
+        let plus = Expr::new(
+            Complex::ONE,
+            vec![Elem::Create(ids[0]), Elem::Annihilate(ids[1])],
+        );
+        let minus = Expr::new(
+            Complex::ONE,
+            vec![Elem::Create(ids[1]), Elem::Annihilate(ids[0])],
+        );
+        let chi = susceptibility(&state, &[(plus, minus)]).expect("susceptibility");
+        assert_eq!(
+            chi.means(0).expect("channel"),
+            (Complex::ZERO, Complex::ZERO)
+        );
+        let exact = Complex::from(1.0 / (2.0 + 2.0 * (-beta * mu).exp()));
+        for &tau in &[0.0, beta / 3.0, beta] {
+            assert_eq!(chi.tau(0, &[tau]).expect("tau")[0], exact, "{tau}");
+        }
+        // a degenerate pair: the Matsubara axis holds the static value alone
+        let ns = [-2, 0, 3];
+        let found = chi.imfreq(0, &ns).expect("imfreq");
+        for (n, &value) in ns.iter().zip(&found) {
+            let expected = if *n == 0 {
+                Complex::from(beta) * exact
+            } else {
+                Complex::ZERO
+            };
+            assert!((value - expected).abs() < 1e-12, "{value} vs {expected}");
+        }
         let chi = susceptibility(&state, &[(number.clone(), number)]).expect("susceptibility");
         assert!(matches!(chi.tau(1, &[0.0]), Err(Error::InvalidInput(_))));
         assert!(matches!(chi.tau(0, &[-0.1]), Err(Error::InvalidInput(_))));

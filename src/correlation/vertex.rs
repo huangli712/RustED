@@ -144,6 +144,87 @@ impl Vertex {
             .collect())
     }
 
+    /// The Wick parts `chi0_ijkl(t1, t2, t3)` of the `channel` at the
+    /// time triples:
+    /// `G_il(t1) G_jk(t2 - t3) - G_ik(t1 - t3) G_jl(t2)`, the
+    /// single-particle functions of `Lehmann::tau`, a function of a
+    /// negative time being its value at `t + beta` with the opposite
+    /// sign. Its Fourier transform over the cube is `Self::bubble`.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for an unknown channel, a time
+    /// outside `[0, beta)` and the errors of `Lehmann::tau`.
+    pub fn bubble_tau(
+        &self,
+        channel: usize,
+        triples: &[(f64, f64, f64)],
+    ) -> Result<Vec<Complex>, Error> {
+        let pairs = self.pairs(channel)?;
+        for &(t1, t2, t3) in triples {
+            if [t1, t2, t3]
+                .iter()
+                .any(|&t| !t.is_finite() || !(0.0..self.beta).contains(&t))
+            {
+                return Err(Error::InvalidInput(format!(
+                    "Vertex::bubble_tau: a time is outside [0, {})",
+                    self.beta
+                )));
+            }
+        }
+        // The positions of the modes of the channel among the modes of
+        // the single-particle functions.
+        let modes = pairs.modes();
+        let position = |mode| {
+            modes
+                .iter()
+                .position(|found| *found == mode)
+                .expect("the modes of the channel are listed")
+        };
+        let (i, j, k, l) = self.channels[channel];
+        let (pi, pj, pk, pl) = (position(i), position(j), position(k), position(l));
+        // the differences of times brought back to `[0, beta)`, with
+        // the sign of the antiperiodicity
+        let back = |t: f64| {
+            if t < 0.0 {
+                (t + self.beta, -1.0)
+            } else {
+                (t, 1.0)
+            }
+        };
+        let first: Vec<f64> = triples.iter().map(|triple| triple.0).collect();
+        let second: Vec<f64> = triples.iter().map(|triple| triple.1).collect();
+        let (mut jk, mut ik): (Vec<f64>, Vec<f64>) = (Vec::new(), Vec::new());
+        let (mut sign_jk, mut sign_ik): (Vec<f64>, Vec<f64>) = (Vec::new(), Vec::new());
+        for &(t1, t2, t3) in triples {
+            let (t, sign) = back(t2 - t3);
+            jk.push(t);
+            sign_jk.push(sign);
+            let (t, sign) = back(t1 - t3);
+            ik.push(t);
+            sign_ik.push(sign);
+        }
+        let g_il = pairs.tau(pi, pl, &first)?;
+        let g_jl = pairs.tau(pj, pl, &second)?;
+        let g_jk = pairs.tau(pj, pk, &jk)?;
+        let g_ik = pairs.tau(pi, pk, &ik)?;
+        Ok((0..triples.len())
+            .map(|t| g_il[t] * g_jk[t].scale(sign_jk[t]) - g_ik[t].scale(sign_ik[t]) * g_jl[t])
+            .collect())
+    }
+
+    /// `F_ijkl(t1, t2, t3)`, the two-particle function without its Wick
+    /// part, of the `channel` at the time triples.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for an unknown channel, a time
+    /// outside `[0, beta)` or two equal times, and the errors of
+    /// `Lehmann::tau`.
+    pub fn tau(&self, channel: usize, triples: &[(f64, f64, f64)]) -> Result<Vec<Complex>, Error> {
+        let chi = self.chi.tau(channel, triples)?;
+        let bubble = self.bubble_tau(channel, triples)?;
+        Ok(chi.iter().zip(&bubble).map(|(x, y)| *x - *y).collect())
+    }
+
     /// `F_ijkl(i w_n1, i w_n2, i w_n3)`, the two-particle function
     /// without its Wick part, of the `channel` at the Matsubara
     /// triples.
@@ -458,5 +539,48 @@ mod tests {
         // the two-particle functions are those of `TwoParticle`
         let chi = full.chi().tau(0, &[(0.3, 0.9, 2.1)]).expect("tau");
         assert!(chi[0].is_finite());
+    }
+    /// The same on the imaginary time: the Wick part of a free system is
+    /// its two-particle function, the vertex vanishes at every triple of
+    /// distinct times, whichever ordering; the Wick part itself does not
+    /// vanish, and a time outside `[0, beta)` is rejected.
+    #[test]
+    fn the_vertex_of_a_free_system_vanishes_in_time() {
+        let beta = 5.0;
+        let (space, h) = hubbard(2, 1.0, 0.0, 0.3);
+        let state = thermal(&h, &space, beta);
+        let channels = [
+            (0, 1, 2, 3),
+            (0, 0, 1, 1),
+            (0, 2, 0, 2),
+            (1, 3, 3, 1),
+            (0, 1, 1, 0),
+        ];
+        let full = vertex(&state, &options(&channels, DENSE_BUDGET)).expect("vertex");
+        // the orderings of three distinct times
+        let unit = [
+            [0.1, 0.4, 0.7],
+            [0.3, 0.2, 0.6],
+            [0.5, 0.1, 0.05],
+            [0.05, 0.6, 0.2],
+            [0.45, 0.25, 0.9],
+            [0.8, 0.35, 0.15],
+        ];
+        let triples: Vec<(f64, f64, f64)> = unit
+            .iter()
+            .map(|t| (t[0] * beta, t[1] * beta, t[2] * beta))
+            .collect();
+        for (index, &(i, j, k, l)) in channels.iter().enumerate() {
+            let found = full.tau(index, &triples).expect("tau");
+            let worst = magnitude(&found);
+            eprintln!("the free dimer in time, ({i}, {j}, {k}, {l}): the vertex {worst:.3e}");
+            assert!(worst < 1e-11, "({i}, {j}, {k}, {l}): {worst:e}");
+        }
+        let bubble = full.bubble_tau(0, &triples).expect("bubble");
+        assert!(magnitude(&bubble) > 1e-2, "{bubble:?}");
+        assert!(matches!(
+            full.bubble_tau(0, &[(0.0, beta, 0.5)]),
+            Err(Error::InvalidInput(_))
+        ));
     }
 }

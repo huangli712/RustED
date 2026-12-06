@@ -57,7 +57,7 @@ pub enum Factor {
 
 /// The identifier of a factor: its position in the list handed to
 /// `Space::new`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct FactorId(usize);
 
 impl FactorId {

@@ -23,4 +23,6 @@ pub use eig::eigh_jacobi;
 pub use eig::eigh_with_budget;
 pub use lanczos::lanczos;
 
-pub(crate) use jacobi::frobenius;
+pub(crate) use eig::eigh_threaded;
+pub(crate) use jacobi::hermiticity;
+pub(crate) use lanczos::orthogonalize;

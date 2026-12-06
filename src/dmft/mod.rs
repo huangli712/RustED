@@ -13,12 +13,14 @@ mod solver;
 mod solver_t0;
 
 pub use bath_fit::{BathFit, BathFitOpts, FitStatus};
-pub use bath_lanczos::Bath;
+pub use bath_lanczos::{Bath, MatrixBath};
 pub use bethe::{DmftHistory, DmftOpts, DmftStep, Matrices};
-pub use solver::{FullSpectrum, ImpurityInput, ImpurityOutput, ImpuritySolver, SolverMode};
+pub use solver::{
+    BathMethod, FullSpectrum, ImpurityInput, ImpurityOutput, ImpuritySolver, SolverMode,
+};
 pub use solver_t0::GroundState;
 
 pub use bath_fit::{fit_star, refine_star};
-pub use bath_lanczos::{fit_imtime, fit_matsubara, uniform_grid};
+pub use bath_lanczos::{fit_imtime, fit_matrix, fit_matsubara, uniform_grid};
 pub use bethe::{bethe_delta, bethe_dmft, bethe_g};
 pub use solver::solve_impurity;

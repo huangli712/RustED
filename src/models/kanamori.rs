@@ -6,6 +6,8 @@
 //           multi-orbital cluster, in the form of the Feynman reference
 //
 
+use serde::{Deserialize, Serialize};
+
 use crate::basis::{Factor, FactorId, Space, Spin};
 use crate::complex::Complex;
 use crate::error::Error;
@@ -14,7 +16,7 @@ use crate::ops::{Elem, Expr, Term};
 
 /// The parameters of a Kanamori cluster: `n_sites` sites with
 /// `n_orbital` orbitals each, the site-orbital `m = site n_orbital + o`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct KanamoriParams {
     /// Number of sites.
     pub n_sites: usize,
@@ -330,5 +332,19 @@ mod tests {
         let mut bad = KanamoriParams::uniform(2, 1.0, 0.8, 0.2);
         bad.hopping.push((1, 1, 0.5));
         assert!(kanamori_cluster(&bad).is_err());
+    }
+
+    /// The parameters are JSON and come back.
+    #[test]
+    fn the_parameters_are_json() {
+        let params = KanamoriParams::uniform(2, 1.0, 0.8, 0.2);
+        let json = serde_json::to_string(&params).expect("serialize");
+        let back: KanamoriParams = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back.n_sites, params.n_sites);
+        assert_eq!(back.eps, params.eps);
+        assert_eq!(back.hopping, params.hopping);
+        assert_eq!(back.u, params.u);
+        assert_eq!(back.j, params.j);
+        assert_eq!(back.mu, params.mu);
     }
 }

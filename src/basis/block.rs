@@ -5,12 +5,14 @@
 // Purpose : the basis of a block: a Fock sector or its projection
 //
 
+use serde::{Deserialize, Serialize};
+
 use crate::basis::Sector;
 use crate::error::Error;
 use crate::linalg::Matrix;
 
 /// The basis of a block.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum BlockBasis {
     /// The occupation-number states of a sector.
     Fock(Sector),
@@ -44,8 +46,11 @@ impl BlockBasis {
 
 /// The projection of a sector onto a subspace: the columns of the
 /// row-major `transform` are the projected basis vectors in the Fock
-/// basis of the sector.
-#[derive(Clone, Debug, PartialEq)]
+/// basis of the sector. One deserialized has a transform with one row
+/// per state of its sector; its columns are not checked for
+/// orthonormality.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "ProjectionData")]
 pub struct Projection {
     /// The projected sector.
     pub(crate) from: Sector,
@@ -98,6 +103,25 @@ impl Projection {
     /// Whether the projected subspace is empty.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+}
+
+/// `Projection` as deserialized, before its transform is checked against
+/// its sector.
+#[derive(Deserialize)]
+struct ProjectionData {
+    /// The projected sector.
+    from: Sector,
+
+    /// The transform.
+    transform: Matrix,
+}
+
+impl TryFrom<ProjectionData> for Projection {
+    type Error = String;
+
+    fn try_from(raw: ProjectionData) -> Result<Projection, String> {
+        Projection::new(raw.from, raw.transform).map_err(|err| err.to_string())
     }
 }
 

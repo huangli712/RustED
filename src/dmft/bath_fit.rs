@@ -8,6 +8,8 @@
 
 use std::f64::consts::PI;
 
+use serde::{Deserialize, Serialize};
+
 use crate::complex::Complex;
 use crate::dmft::Bath;
 use crate::error::Error;
@@ -21,7 +23,7 @@ use crate::linalg::eigh;
 const RANK_CUTOFF: f64 = 1e-14;
 
 /// How a fit ended.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum FitStatus {
     /// The residual is below the tolerance.
     Solved,
@@ -35,7 +37,7 @@ pub enum FitStatus {
 }
 
 /// The settings of the fit.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct BathFitOpts {
     /// The root mean square relative residual below which a fit is a
     /// solution.
@@ -63,8 +65,10 @@ impl Default for BathFitOpts {
 }
 
 /// A star bath `sum_k w_k / (z - eps_k)` fitted to a hybridization
-/// function on the Matsubara axis.
-#[derive(Clone, Debug)]
+/// function on the Matsubara axis; one deserialized holds a weight for
+/// every energy, the energies ascending and the weights not negative.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(try_from = "BathFitData")]
 pub struct BathFit {
     /// The on-site energies of the star bath, ascending.
     pub energies: Vec<f64>,
@@ -78,6 +82,60 @@ pub struct BathFit {
 
     /// How the fit ended.
     pub status: FitStatus,
+}
+
+/// `BathFit` as deserialized, before its parts are checked.
+#[derive(Deserialize)]
+struct BathFitData {
+    /// On-site energies of the star bath.
+    energies: Vec<f64>,
+
+    /// Weights of the poles.
+    weights: Vec<f64>,
+
+    /// Root mean square relative distance to the data.
+    residual: f64,
+
+    /// How the fit ended.
+    status: FitStatus,
+}
+
+impl TryFrom<BathFitData> for BathFit {
+    type Error = String;
+
+    fn try_from(raw: BathFitData) -> Result<BathFit, String> {
+        if raw.energies.len() != raw.weights.len() {
+            return Err(format!(
+                "BathFit: {} energies and {} weights",
+                raw.energies.len(),
+                raw.weights.len()
+            ));
+        }
+        if raw.energies.windows(2).any(|pair| pair[0] > pair[1]) {
+            return Err("BathFit: the energies are out of order".to_owned());
+        }
+        let numbers = raw
+            .energies
+            .iter()
+            .chain(&raw.weights)
+            .copied()
+            .chain([raw.residual]);
+        if numbers.clone().any(|x| !x.is_finite()) {
+            return Err("BathFit: an energy, a weight or the residual is not finite".to_owned());
+        }
+        if raw.weights.iter().any(|w| *w < 0.0) {
+            return Err("BathFit: a negative weight".to_owned());
+        }
+        if raw.residual < 0.0 {
+            return Err("BathFit: a negative residual".to_owned());
+        }
+        Ok(BathFit {
+            energies: raw.energies,
+            weights: raw.weights,
+            residual: raw.residual,
+            status: raw.status,
+        })
+    }
 }
 
 /// Whether the data can be fitted.
@@ -527,5 +585,53 @@ mod tests {
             ),
             Err(Error::InvalidInput(_))
         ));
+    }
+
+    /// A fitted bath is JSON and comes back, its energies, weights,
+    /// residual and status; a weight without an energy, a negative
+    /// weight and energies out of order are refused. The status and the
+    /// settings are JSON too.
+    #[test]
+    fn a_fit_is_json_and_comes_back() {
+        let fit = BathFit {
+            energies: vec![-1.0, 2.0],
+            weights: vec![0.5, 0.25],
+            residual: 1e-12,
+            status: FitStatus::Solved,
+        };
+        let json = serde_json::to_string(&fit).expect("serialize");
+        assert_eq!(
+            json,
+            r#"{"energies":[-1.0,2.0],"weights":[0.5,0.25],"residual":1e-12,"status":"Solved"}"#
+        );
+        let back: BathFit = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back.energies, fit.energies);
+        assert_eq!(back.weights, fit.weights);
+        assert_eq!(back.residual, fit.residual);
+        assert_eq!(back.status, fit.status);
+        let value = serde_json::to_value(&fit).expect("value");
+        for (field, bad) in [
+            ("weights", serde_json::json!([0.5])),
+            ("weights", serde_json::json!([0.5, -0.25])),
+            ("energies", serde_json::json!([2.0, -1.0])),
+            ("residual", serde_json::json!(-1.0)),
+        ] {
+            let mut broken = value.clone();
+            broken[field] = bad;
+            let err = serde_json::from_value::<BathFit>(broken).expect_err(field);
+            assert!(err.to_string().contains("BathFit"), "{err}");
+        }
+        assert_eq!(
+            serde_json::to_string(&FitStatus::LocalMinimum).expect("status"),
+            r#""LocalMinimum""#
+        );
+        let opts = BathFitOpts::new();
+        let back: BathFitOpts = serde_json::to_string(&opts)
+            .map(|json| serde_json::from_str(&json).expect("settings"))
+            .expect("settings");
+        assert_eq!(
+            (back.tolerance, back.max_steps),
+            (opts.tolerance, opts.max_steps)
+        );
     }
 }

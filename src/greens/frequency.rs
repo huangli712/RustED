@@ -10,6 +10,9 @@ use std::collections::BTreeMap;
 
 use std::f64::consts::PI;
 
+#[cfg(feature = "parallel")]
+use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
+
 use crate::basis::{FactorId, Space};
 use crate::complex::Complex;
 use crate::error::Error;
@@ -22,25 +25,28 @@ type Key = Vec<(u8, usize, usize)>;
 
 impl TermList {
     /// `G(i omega_n)` at the Matsubara indices `ns`:
-    /// `(1/Z) sum (w_m + w_n) K_mn / (i omega_n - (E_n - E_m))`.
+    /// `(1/Z) sum (w_m + w_n) K_mn / (i omega_n - (E_n - E_m))`. The
+    /// values are independent sums, evaluated at the same time with the
+    /// feature `parallel`.
     pub fn iomega(&self, ns: &[i64]) -> Vec<Complex> {
-        ns.iter()
-            .map(|&n| {
-                let z = Complex::new(0.0, iomega(self.beta, n));
-                let mut sum = Complex::ZERO;
-                for row in &self.rows {
-                    for term in &row.terms {
-                        sum += term.strength / (z - Complex::from(term.en - row.em));
-                    }
-                }
-                sum.scale(1.0 / self.z_shift)
-            })
-            .collect()
+        #[cfg(feature = "parallel")]
+        let out: Vec<Complex> = ns
+            .par_iter()
+            .map(|&n| self.pole_sum(Complex::new(0.0, iomega(self.beta, n))))
+            .collect();
+        #[cfg(not(feature = "parallel"))]
+        let out: Vec<Complex> = ns
+            .iter()
+            .map(|&n| self.pole_sum(Complex::new(0.0, iomega(self.beta, n))))
+            .collect();
+        out
     }
 
     /// The retarded Green's function `G^R(omega + i eta)` on the
     /// `grid`:
-    /// `(1/Z) sum (w_m + w_n) K_mn / (omega + i eta - (E_n - E_m))`.
+    /// `(1/Z) sum (w_m + w_n) K_mn / (omega + i eta - (E_n - E_m))`,
+    /// its values evaluated at the same time with the feature
+    /// `parallel`.
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for a non-positive or non-finite
@@ -51,23 +57,36 @@ impl TermList {
                 "TermList::retarded: eta must be finite and positive, got {eta}"
             )));
         }
-        grid.iter()
-            .map(|&omega| {
-                if !omega.is_finite() {
-                    return Err(Error::InvalidInput(format!(
-                        "TermList::retarded: the frequency {omega} is not finite"
-                    )));
-                }
-                let z = Complex::new(omega, eta);
-                let mut sum = Complex::ZERO;
-                for row in &self.rows {
-                    for term in &row.terms {
-                        sum += term.strength / (z - Complex::from(term.en - row.em));
-                    }
-                }
-                Ok(sum.scale(1.0 / self.z_shift))
-            })
-            .collect()
+        for &omega in grid {
+            if !omega.is_finite() {
+                return Err(Error::InvalidInput(format!(
+                    "TermList::retarded: the frequency {omega} is not finite"
+                )));
+            }
+        }
+        #[cfg(feature = "parallel")]
+        let out: Vec<Complex> = grid
+            .par_iter()
+            .map(|&omega| self.pole_sum(Complex::new(omega, eta)))
+            .collect();
+        #[cfg(not(feature = "parallel"))]
+        let out: Vec<Complex> = grid
+            .iter()
+            .map(|&omega| self.pole_sum(Complex::new(omega, eta)))
+            .collect();
+        Ok(out)
+    }
+
+    /// The sum of the poles at `z`:
+    /// `(1/Z) sum (w_m + w_n) K_mn / (z - (E_n - E_m))`.
+    fn pole_sum(&self, z: Complex) -> Complex {
+        let mut sum = Complex::ZERO;
+        for row in &self.rows {
+            for term in &row.terms {
+                sum += term.strength / (z - Complex::from(term.en - row.em));
+            }
+        }
+        sum.scale(1.0 / self.z_shift)
     }
 
     /// The `k`-th high-frequency moment of the poles,
@@ -292,5 +311,31 @@ mod tests {
             terms.retarded(&[f64::NAN], 0.1),
             Err(Error::InvalidInput(_))
         ));
+    }
+
+    /// With the feature `parallel`, the values evaluated at the same
+    /// time are those of the sums done alone, bit by bit.
+    #[cfg(feature = "parallel")]
+    #[test]
+    fn the_parallel_evaluation_is_the_serial_one() {
+        let (space, h) = hubbard(2, 1.0, 4.0, 0.7);
+        let state = thermal(&h, &space, 5.0);
+        let terms = lehmann(&state, 4)
+            .term_list(0, 3, &LehmannOpts::default())
+            .expect("terms");
+        let ns: Vec<i64> = (-200..200).collect();
+        let found = terms.iomega(&ns);
+        let expected: Vec<Complex> = ns
+            .iter()
+            .map(|&n| terms.pole_sum(Complex::new(0.0, iomega(terms.beta, n))))
+            .collect();
+        assert_eq!(found, expected);
+        let grid: Vec<f64> = (-150..150).map(|k| k as f64 / 9.0).collect();
+        let found = terms.retarded(&grid, 0.2).expect("retarded");
+        let expected: Vec<Complex> = grid
+            .iter()
+            .map(|&omega| terms.pole_sum(Complex::new(omega, 0.2)))
+            .collect();
+        assert_eq!(found, expected);
     }
 }

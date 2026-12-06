@@ -6,6 +6,9 @@
 //           representation
 //
 
+#[cfg(feature = "parallel")]
+use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
+
 use crate::complex::Complex;
 use crate::error::Error;
 use crate::greens::Lehmann;
@@ -58,34 +61,50 @@ impl Lehmann {
     /// with `K_mn = <m|c_a|n> conj(<m|c_b|n>)`.
     fn realtime(&self, a: usize, b: usize, grid: &[f64]) -> Result<Vec<[Complex; 3]>, Error> {
         let channel = self.channel(a, b, "realtime")?;
-        let mut out = Vec::with_capacity(grid.len());
         for &t in grid {
             if !t.is_finite() {
                 return Err(Error::InvalidInput(format!(
                     "Lehmann::realtime: the time {t} is not finite"
                 )));
             }
-            let (mut gtr, mut les) = (Complex::ZERO, Complex::ZERO);
-            for pair in &self.pairs {
-                let kernel = &pair.kernels[channel];
-                for (m, em) in pair.rows.iter().enumerate() {
-                    let wm = (-self.beta * em).exp();
-                    for (n, en) in pair.cols.iter().enumerate() {
-                        let k = kernel.get(m, n);
-                        if k == Complex::ZERO {
-                            continue;
-                        }
-                        let phase = Complex::from_polar(1.0, (em - en) * t);
-                        gtr += k.scale(wm) * phase;
-                        les += k.scale((-self.beta * en).exp()) * phase;
+        }
+        let weights = self.weights();
+        #[cfg(feature = "parallel")]
+        let out: Vec<[Complex; 3]> = grid
+            .par_iter()
+            .map(|&t| self.real(channel, &weights, t))
+            .collect();
+        #[cfg(not(feature = "parallel"))]
+        let out: Vec<[Complex; 3]> = grid
+            .iter()
+            .map(|&t| self.real(channel, &weights, t))
+            .collect();
+        Ok(out)
+    }
+
+    /// `(G^>, G^<, G^R)` at one time, the sums of the channel over the
+    /// pairs of blocks.
+    fn real(&self, channel: usize, weights: &[(Vec<f64>, Vec<f64>)], t: f64) -> [Complex; 3] {
+        let (mut gtr, mut les) = (Complex::ZERO, Complex::ZERO);
+        for (pair, (rows, cols)) in self.pairs.iter().zip(weights) {
+            let Some(kernel) = pair.kernels[channel].as_ref() else {
+                continue;
+            };
+            for (m, em) in pair.rows.iter().enumerate() {
+                for (n, en) in pair.cols.iter().enumerate() {
+                    let k = kernel.get(m, n);
+                    if k == Complex::ZERO {
+                        continue;
                     }
+                    let phase = Complex::from_polar(1.0, (em - en) * t);
+                    gtr += k.scale(rows[m]) * phase;
+                    les += k.scale(cols[n]) * phase;
                 }
             }
-            let gtr = gtr * Complex::new(0.0, -1.0 / self.z_shift);
-            let les = les * Complex::new(0.0, 1.0 / self.z_shift);
-            out.push([gtr, les, gtr - les]);
         }
-        Ok(out)
+        let gtr = gtr * Complex::new(0.0, -1.0 / self.z_shift);
+        let les = les * Complex::new(0.0, 1.0 / self.z_shift);
+        [gtr, les, gtr - les]
     }
 }
 

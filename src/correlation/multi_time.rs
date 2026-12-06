@@ -140,9 +140,10 @@ impl Search<'_> {
 /// A Green's function of several imaginary times on a thermal state:
 /// `G(t_1, ..., t_k) = (1/Z) <T A_1(t_1) ... A_k(t_k) B>`, with the
 /// operators `A_1` to `A_k` at the times and `B` at the time zero.
-/// The operators at the times are single fermionic ladder operators;
-/// the time ordering sorts them by decreasing time with the sign of
-/// the permutation, `B` staying the earliest.
+/// Every operator at a time is even or odd in the fermionic ladder
+/// operators, each of its terms alike; the time ordering sorts them by
+/// decreasing time with the sign of the transpositions of two odd ones,
+/// `B` staying the earliest.
 #[derive(Clone, Debug)]
 pub struct MultiTime {
     /// The inverse temperature.
@@ -173,8 +174,9 @@ impl MultiTime {
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` without two to four operators or
-    /// with an operator at a time that is not a single fermionic ladder
-    /// operator, the errors of `Diagonalized::connect`, and
+    /// with an operator at a time whose terms are not all even or all
+    /// odd in the fermionic ladder operators, the errors of
+    /// `Diagonalized::connect`, and
     /// `Error::CapacityExceeded` when the chains of an ordering need
     /// more than the budget.
     pub fn new(
@@ -190,19 +192,23 @@ impl MultiTime {
             )));
         }
         let k = operators.len() - 1;
+        let mut parities = Vec::with_capacity(k);
         for op in &operators[..k] {
-            if !ladder(&diag.space, op) {
-                return Err(Error::InvalidInput(
-                    "MultiTime::new: an operator at a time must be a single fermionic ladder operator"
-                        .to_owned(),
-                ));
+            match oddness(&diag.space, op) {
+                Some(odd) => parities.push(odd),
+                None => {
+                    return Err(Error::InvalidInput(
+                        "MultiTime::new: the terms of an operator at a time must be all even or all odd in the fermionic ladder operators"
+                            .to_owned(),
+                    ));
+                }
             }
         }
         let linked = links(diag, operators)?;
         let mut orders = Vec::new();
         let mut lists = Vec::new();
         for order in orderings(k) {
-            let found = chains(ts, &linked, &order, k, sign(&order));
+            let found = chains(ts, &linked, &order, k, sign(&order, &parities));
             let requested = found.len() * size_of::<Chain>();
             ensure(requested, opts.budget)?;
             orders.push(order);
@@ -391,10 +397,16 @@ fn orderings(k: usize) -> Vec<Vec<usize>> {
     found
 }
 
-/// The sign of the permutation `order`: the parity of its inversions.
-fn sign(order: &[usize]) -> Complex {
+/// The sign of the permutation `order` of operators odd in the fermionic
+/// ladder operators where `parities` says so: the parity of the pairs of
+/// odd operators it meets in the wrong order.
+fn sign(order: &[usize], parities: &[bool]) -> Complex {
     let inversions = (0..order.len())
-        .flat_map(|a| (a + 1..order.len()).map(move |b| usize::from(order[a] > order[b])))
+        .flat_map(|a| {
+            (a + 1..order.len()).map(move |b| {
+                usize::from(order[a] > order[b] && parities[order[a]] && parities[order[b]])
+            })
+        })
         .sum::<usize>();
     if inversions.is_multiple_of(2) {
         Complex::ONE
@@ -442,16 +454,23 @@ pub(super) fn chains(
     found
 }
 
-/// Whether `op` is a single fermionic ladder operator of the space.
-fn ladder(space: &Space, op: &Expr) -> bool {
-    op.terms.len() == 1
-        && op.terms[0].ops.len() == 1
-        && match &op.terms[0].ops[0] {
-            Elem::Annihilate(id) | Elem::Create(id) => {
-                matches!(space.factor(*id), Factor::Fermion { .. })
-            }
-            _ => false,
-        }
+/// Whether the operator `op` is odd in the fermionic ladder operators:
+/// `Some(true)` when every term holds an odd number of them,
+/// `Some(false)` when every term holds an even number, `None` when the
+/// terms differ, the sign of a time ordering being then no number.
+fn oddness(space: &Space, op: &Expr) -> Option<bool> {
+    let count = |term: &crate::ops::Term| {
+        term.ops
+            .iter()
+            .filter(|elem| {
+                matches!(elem, Elem::Create(id) | Elem::Annihilate(id)
+                    if matches!(space.factor(*id), Factor::Fermion { .. }))
+            })
+            .count()
+    };
+    let mut parities = op.terms.iter().map(|term| count(term) % 2 == 1);
+    let first = parities.next()?;
+    parities.all(|odd| odd == first).then_some(first)
 }
 
 #[cfg(test)]
@@ -787,13 +806,14 @@ mod tests {
             build(&[c(0), c(1), c(2), c(3), c(0)]),
             Err(Error::InvalidInput(_))
         ));
-        // an operator at a time that is not a single ladder operator
-        assert!(matches!(build(&[n(0), c(1)]), Err(Error::InvalidInput(_))));
-        let sum = c(0) + c(1);
+        // an operator at a time whose terms are of both parities; an
+        // even operator and a sum of odd operators are taken
         assert!(matches!(
-            build(&[sum.clone(), c(1)]),
+            build(&[n(0) + c(1), c(1)]),
             Err(Error::InvalidInput(_))
         ));
+        assert!(build(&[n(0), c(1)]).is_ok());
+        assert!(build(&[c(0) + c(1), c(1)]).is_ok());
         // a chain does not fit the budget
         let found = MultiTime::new(
             &state,
@@ -821,6 +841,162 @@ mod tests {
         assert!(matches!(function.grid(&[]), Err(Error::InvalidInput(_))));
         assert!(matches!(
             function.grid(&[0.1, beta]),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+    /// The eigenstates of every block of the state one after the other:
+    /// their shifted energies, their weights and the `operators` between
+    /// them, dense over all the blocks.
+    fn global(state: &ThermalState, operators: &[Expr]) -> (Vec<f64>, Vec<f64>, Vec<Matrix>) {
+        let diag = state.diagonalized();
+        let (mut energies, mut weights, mut offset) = (Vec::new(), Vec::new(), Vec::new());
+        for block in 0..diag.blocks.len() {
+            offset.push(energies.len());
+            energies.extend(diag.blocks[block].evals.iter().map(|e| e - diag.emin));
+            weights.extend_from_slice(state.weights(block));
+        }
+        let size = energies.len();
+        let matrices = operators
+            .iter()
+            .map(|op| {
+                let mut matrix = Matrix::zeros_shape(size, size);
+                for source in 0..diag.blocks.len() {
+                    for (target, link) in diag.connect(op, source, 0.0).expect("connect") {
+                        for i in 0..link.nrows() {
+                            for j in 0..link.ncols() {
+                                matrix.set(offset[target] + i, offset[source] + j, link.get(i, j));
+                            }
+                        }
+                    }
+                }
+                matrix
+            })
+            .collect();
+        (energies, weights, matrices)
+    }
+
+    /// `(1/Z) <O_a(t_a) O_b(t_b) B>` from the dense matrices of the
+    /// operators `[O_a, O_b, B]`, `O_a` sitting at the later time.
+    fn dense(
+        energies: &[f64],
+        weights: &[f64],
+        matrices: &[Matrix; 3],
+        times: [f64; 2],
+    ) -> Complex {
+        let size = energies.len();
+        let [first, second, last] = matrices;
+        let mut sum = Complex::ZERO;
+        for m in 0..size {
+            for n in 0..size {
+                // `<m|O_a(t_a)|n>`
+                let a =
+                    first.get(m, n) * Complex::from((times[0] * (energies[n] - energies[m])).exp());
+                if a == Complex::ZERO {
+                    continue;
+                }
+                for p in 0..size {
+                    // `<n|O_b(t_b)|p>`
+                    let b = second.get(n, p)
+                        * Complex::from((times[1] * (energies[p] - energies[n])).exp());
+                    if b == Complex::ZERO {
+                        continue;
+                    }
+                    sum += (a * b * last.get(p, m)).scale(weights[m]);
+                }
+            }
+        }
+        sum.scale(1.0 / weights.iter().sum::<f64>())
+    }
+
+    /// Operators of every kind at the times, both orders of the times
+    /// against the dense definition `<T A_1(t_1) A_2(t_2) B>`: even
+    /// ones, odd ones that are no single ladder operator, a sum of odd
+    /// ones, and a sign only when two odd ones trade their times; the
+    /// operator at the time zero may mix the parities. An operator at a
+    /// time with terms of both parities is rejected.
+    #[test]
+    fn operators_of_either_parity_follow_their_definition() {
+        let beta = 6.0;
+        let (space, h) = hubbard(1, 1.0, 3.0, 0.8);
+        let state = thermal(&h, &space, beta);
+        let opts = MultiTimeOpts::default();
+        let plus = Expr::new(
+            Complex::ONE,
+            vec![
+                Elem::Create(FactorId::new(0)),
+                Elem::Annihilate(FactorId::new(1)),
+            ],
+        );
+        let minus = Expr::new(
+            Complex::ONE,
+            vec![
+                Elem::Create(FactorId::new(1)),
+                Elem::Annihilate(FactorId::new(0)),
+            ],
+        );
+        let sz = Expr::new(Complex::from(0.5), vec![Elem::Number(FactorId::new(0))])
+            - Expr::new(Complex::from(0.5), vec![Elem::Number(FactorId::new(1))]);
+        // an odd operator of three ladder operators
+        let three = Expr::new(
+            Complex::ONE,
+            vec![
+                Elem::Annihilate(FactorId::new(1)),
+                Elem::Create(FactorId::new(0)),
+                Elem::Annihilate(FactorId::new(0)),
+            ],
+        );
+        let mixed = n(0) + c(1);
+        // the operators and whether the two at the times are both odd
+        let cases = [
+            (vec![n(0), plus.clone(), mixed.clone()], false),
+            (vec![plus, minus, sz], false),
+            (vec![n(0), c(1), mixed.clone()], false),
+            (vec![three.clone(), cd(0), mixed.clone()], true),
+            (vec![c(0) + c(1), three, n(0)], true),
+            (vec![c(1), cd(0), mixed.clone()], true),
+        ];
+        let times = [
+            [0.3, 0.8],
+            [0.8, 0.3],
+            [0.15, 0.55],
+            [0.6, 0.25],
+            [0.45, 0.1],
+        ];
+        for (case, (operators, odd)) in cases.into_iter().enumerate() {
+            let function = MultiTime::new(&state, &operators, &opts).expect("multi");
+            let (energies, weights, matrices) = global(&state, &operators);
+            let [first, second, last]: [&Matrix; 3] = [&matrices[0], &matrices[1], &matrices[2]];
+            for pair in times {
+                let [t1, t2] = pair.map(|t| t * beta);
+                let found = function.tau(&[&[t1, t2]]).expect("tau")[0];
+                // the operators by decreasing time
+                let (a, b) = if t1 > t2 {
+                    (first, second)
+                } else {
+                    (second, first)
+                };
+                let exact = dense(
+                    &energies,
+                    &weights,
+                    &[a.clone(), b.clone(), last.clone()],
+                    [t1.max(t2), t1.min(t2)],
+                );
+                // two odd operators change sign when the order of the
+                // times is the other one
+                let sign = if t1 > t2 || !odd {
+                    Complex::ONE
+                } else {
+                    Complex::from(-1.0)
+                };
+                let error = (found - sign * exact).abs();
+                assert!(
+                    error < 1e-11 * (1.0 + exact.abs()),
+                    "the case {case} at {pair:?}: {found} vs {exact}"
+                );
+            }
+        }
+        assert!(matches!(
+            MultiTime::new(&state, &[mixed, c(1), n(0)], &opts),
             Err(Error::InvalidInput(_))
         ));
     }

@@ -11,7 +11,7 @@ use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
 
-use crate::linalg::frobenius;
+use crate::linalg::hermiticity;
 
 /// Largest dense matrix `Csr::to_dense` builds, in bytes.
 const DENSE_LIMIT: usize = 64 << 20;
@@ -247,7 +247,6 @@ impl Csr {
                 self.nrows, self.ncols
             )));
         }
-        let tolerance = HERMITICITY_TOLERANCE * frobenius(self.values.iter());
         let mut worst = 0.0f64;
         for row in 0..self.nrows {
             for k in self.row_ptr[row]..self.row_ptr[row + 1] {
@@ -255,9 +254,10 @@ impl Csr {
                 worst = worst.max((self.values[k] - mirror).abs());
             }
         }
-        if worst > tolerance {
+        let (violation, tolerance) = hermiticity(worst, HERMITICITY_TOLERANCE, self.values.iter());
+        if violation > tolerance {
             return Err(Error::HermiticityViolation {
-                violation: worst,
+                violation,
                 tolerance,
             });
         }
@@ -397,6 +397,17 @@ mod tests {
         broken.push((1, 0, Complex::from(1e-3)));
         let csr = Csr::from_entries(2, 2, broken).expect("csr");
         let err = csr.check_hermitian().expect_err("not hermitian");
+        assert!(matches!(err, Error::HermiticityViolation { .. }), "{err:?}");
+        // a norm beyond the largest number leaves the check relative
+        let huge = vec![
+            (0, 0, Complex::from(1.4e308)),
+            (1, 1, Complex::from(1.4e308)),
+            (0, 1, Complex::from(1e307)),
+        ];
+        let err = Csr::from_entries(2, 2, huge)
+            .expect("csr")
+            .check_hermitian()
+            .expect_err("not hermitian, huge entries");
         assert!(matches!(err, Error::HermiticityViolation { .. }), "{err:?}");
         let err = Csr::from_entries(1, 2, vec![(0, 1, Complex::ONE)])
             .expect("csr")

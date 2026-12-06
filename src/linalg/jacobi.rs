@@ -13,19 +13,51 @@ use crate::linalg::Matrix;
 /// Maximum number of Jacobi sweeps.
 const MAX_SWEEPS: usize = 100;
 
+/// The largest magnitude `scale` of the `values` and the Frobenius
+/// norm over it, `sqrt(sum (|z| / scale)^2)`: both are finite for
+/// finite values, where the norm itself may exceed the largest number.
+pub(crate) fn norm_scale<'a>(values: impl Iterator<Item = &'a Complex> + Clone) -> (f64, f64) {
+    let scale = values.clone().map(|z| z.abs()).fold(0.0, f64::max);
+    if scale == 0.0 || !scale.is_finite() {
+        return (scale, 0.0);
+    }
+    (
+        scale,
+        values
+            .map(|z| (z.abs() / scale).powi(2))
+            .sum::<f64>()
+            .sqrt(),
+    )
+}
+
 /// Frobenius norm `sqrt(sum |z|^2)` of the `values`, scaled by their
 /// largest magnitude so that the squares neither overflow nor
 /// underflow.
 pub(crate) fn frobenius<'a>(values: impl Iterator<Item = &'a Complex> + Clone) -> f64 {
-    let scale = values.clone().map(|z| z.abs()).fold(0.0, f64::max);
-    if scale == 0.0 || !scale.is_finite() {
-        return scale;
+    let (scale, normalized) = norm_scale(values);
+    if normalized == 0.0 {
+        scale
+    } else {
+        scale * normalized
     }
-    scale
-        * values
-            .map(|z| (z.abs() / scale).powi(2))
-            .sum::<f64>()
-            .sqrt()
+}
+
+/// The Hermiticity test of a block: the violation and the tolerance it
+/// is compared with, `tolerance` times the Frobenius norm of the
+/// `values`. When that norm exceeds the largest number, both are taken
+/// over the largest magnitude of the values instead, which changes
+/// neither the comparison nor its outcome.
+pub(crate) fn hermiticity<'a>(
+    worst: f64,
+    tolerance: f64,
+    values: impl Iterator<Item = &'a Complex> + Clone,
+) -> (f64, f64) {
+    let norm = frobenius(values.clone());
+    if norm.is_finite() {
+        return (worst, tolerance * norm);
+    }
+    let (scale, normalized) = norm_scale(values);
+    (worst / scale, tolerance * normalized)
 }
 
 /// Hermiticity violation of `a`, `max |a_ij - a_ji^*|` over all the
@@ -41,7 +73,13 @@ pub(crate) fn hermiticity_violation(a: &Matrix) -> f64 {
             worst = worst.max((a.get(i, j) - a.get(j, i).conj()).abs());
         }
     }
-    worst / (1.0 + frobenius(a.raw().iter()))
+    let norm = frobenius(a.raw().iter());
+    if norm.is_finite() {
+        return worst / (1.0 + norm);
+    }
+    // the norm exceeds the largest number: over the largest magnitude
+    let (scale, normalized) = norm_scale(a.raw().iter());
+    (worst / scale) / (1.0 / scale + normalized)
 }
 
 /// Off-diagonal norm of the real symmetric `n * n` matrix `m`.
@@ -315,5 +353,17 @@ mod tests {
         b.set(1, 1, Complex::from(1e200));
         b.set(0, 1, Complex::from(2e200));
         assert!(hermiticity_violation(&b) > 1e-13);
+    }
+
+    /// A norm beyond the largest number: the violation stays relative to
+    /// the entries and a non-Hermitian block is still caught.
+    #[test]
+    fn hermiticity_of_huge_entries() {
+        let mut a = Matrix::zeros(2);
+        a.set(0, 0, Complex::from(1.4e308));
+        a.set(1, 1, Complex::from(1.4e308));
+        assert_eq!(hermiticity_violation(&a), 0.0);
+        a.set(0, 1, Complex::from(1e307));
+        assert!(hermiticity_violation(&a) > 1e-13);
     }
 }

@@ -34,7 +34,7 @@ impl ThermalState {
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for a `beta` that is not finite or
-    /// negative.
+    /// negative, or for a spectrum without any state.
     pub fn new(diag: Diagonalized, beta: f64) -> Result<ThermalState, Error> {
         if !beta.is_finite() || beta < 0.0 {
             return Err(Error::InvalidInput(format!(
@@ -53,6 +53,11 @@ impl ThermalState {
             })
             .collect();
         let z_shift: f64 = weights.iter().flatten().sum();
+        if z_shift == 0.0 {
+            return Err(Error::InvalidInput(
+                "ThermalState::new: the spectrum holds no state".to_owned(),
+            ));
+        }
         Ok(ThermalState {
             diag,
             beta,
@@ -96,12 +101,19 @@ impl ThermalState {
     pub fn expectation(&self, op: &Expr) -> Result<Complex, Error> {
         let mut sum = Complex::ZERO;
         for (b, block) in self.diag.blocks.iter().enumerate() {
-            let eig = self
+            // an operator diagonal in the Fock basis needs no matrix
+            if let Some(diagonal) = self.diag.rotated_diagonal(op, b, 0.0)? {
+                for (n, w) in self.weights[b].iter().enumerate() {
+                    sum += diagonal[n].scale(*w);
+                }
+                continue;
+            }
+            let diagonal = self
                 .diag
-                .rotated(op, b, b, 0.0)?
-                .unwrap_or_else(|| Matrix::zeros(block.basis.len()));
+                .diagonal_of_rotated(op, b, b, 0.0)?
+                .unwrap_or_else(|| vec![Complex::ZERO; block.basis.len()]);
             for (n, w) in self.weights[b].iter().enumerate() {
-                sum += eig.get(n, n).scale(*w);
+                sum += diagonal[n].scale(*w);
             }
         }
         Ok(sum.scale(1.0 / self.z_shift))
@@ -129,11 +141,15 @@ impl ThermalState {
                 "ThermalState::expectation_matrix: non-finite element".to_owned(),
             ));
         }
-        let eig = block.evecs.adjoint().matmul(a).matmul(&block.evecs);
+        let diagonal = block
+            .evecs
+            .adjoint()
+            .matmul(a)
+            .diagonal_of_product(&block.evecs);
         let index = self.diag.index_of(basis)?;
         let mut sum = Complex::ZERO;
         for (k, w) in self.weights[index].iter().enumerate() {
-            sum += eig.get(k, k).scale(*w);
+            sum += diagonal[k].scale(*w);
         }
         Ok(sum.scale(1.0 / self.z_shift))
     }
@@ -241,6 +257,16 @@ mod tests {
         let physical =
             state.shifted_partition_function() * (-state.beta() * state.energy_min()).exp();
         assert!((physical - (1.0 + 1.0f64.exp())).abs() < 1e-13);
+    }
+
+    /// A spectrum without any state has no thermal state: `Z` would
+    /// vanish and every expectation value would be undefined.
+    #[test]
+    fn an_empty_spectrum_is_rejected() {
+        let (space, h) = hubbard(1, 0.0, 1.0, 0.0);
+        let diag = diagonalize(&h, &space, &[], &DiagOpts::default()).expect("no blocks");
+        let err = ThermalState::new(diag, 1.0).expect_err("no state");
+        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
     }
 
     /// `expectation_matrix` agrees with the expression of the same
