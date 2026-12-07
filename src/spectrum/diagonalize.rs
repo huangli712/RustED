@@ -230,7 +230,7 @@ impl Diagonalized {
     fn sector(&self, block: usize) -> Cow<'_, Sector> {
         match &self.blocks[block].basis {
             BlockBasis::Fock(sector) => Cow::Borrowed(sector),
-            BlockBasis::Projected(_) => Cow::Owned(Sector::from_states(self.held[block].clone())),
+            BlockBasis::Projected(_) => Cow::Owned(Sector::from_sorted(self.held[block].clone())),
         }
     }
 
@@ -478,6 +478,88 @@ impl Diagonalized {
         Ok(out)
     }
 
+    /// The blocks of the spectrum `other` the operator `d` at time `t`
+    /// connects the block `from` of this spectrum to, each with its
+    /// matrix elements `V_q^dag T_q^dag D T_p V_p` between the
+    /// eigenstates: the columns are the eigenstates of the block `from`
+    /// of this spectrum, the rows those of the block `q` of `other`.
+    /// The transition table is built onto the union of the blocks of
+    /// `other` and restricted to each block, as `Self::connect` does;
+    /// blocks joined by a zero matrix are left out.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` when the two spectra do not come
+    /// from the same space, for an unknown block, or for an operator
+    /// that does not act on the space or maps a state of the block
+    /// `from` outside the blocks of `other`, and the other errors of
+    /// `Self::connect`.
+    pub fn cross(
+        &self,
+        other: &Diagonalized,
+        d: &Expr,
+        from: usize,
+        t: f64,
+    ) -> Result<Vec<(usize, Matrix)>, Error> {
+        if self.space != other.space {
+            return Err(Error::InvalidInput(
+                "Diagonalized::cross: the two spectra do not come from the same space".to_owned(),
+            ));
+        }
+        let source = self
+            .blocks
+            .get(from)
+            .ok_or_else(|| Error::InvalidInput(format!("Diagonalized::cross: no block {from}")))?;
+        let union = other.union();
+        let start = self.sector(from);
+        let onto = d.transitions(&self.space, &start, &union, t)?;
+        let mut out = Vec::new();
+        for (to, target) in other.blocks.iter().enumerate() {
+            // the entries landing in the target block, their rows and
+            // columns counted in the states the blocks are made of
+            let goal = other.held(to);
+            let part = match d.cached_transitions(
+                &self.space,
+                source.basis.sector(),
+                target.basis.sector(),
+                t,
+            ) {
+                Some(cached) => cached.restrict(
+                    through(target.basis.sector().states(), goal),
+                    through(source.basis.sector().states(), start.states()),
+                ),
+                None => onto.restrict(through(union.states(), goal), |col: usize| Some(col)),
+            };
+            if part.is_empty() {
+                continue;
+            }
+            let eig = match (&source.basis, &target.basis) {
+                (BlockBasis::Fock(_), BlockBasis::Fock(_)) => {
+                    ensure(
+                        dense(target.evecs.nrows(), source.basis.len(), 1),
+                        DENSE_BUDGET,
+                    )?;
+                    left_factor(&part, &target.evecs, source.basis.len()).matmul(&source.evecs)
+                }
+                _ => {
+                    ensure(dense(goal.len(), start.len(), 1), DENSE_BUDGET)?;
+                    let dense = projected(
+                        to_dense(&part, goal.len(), start.len()),
+                        &source.basis,
+                        start.states(),
+                        &target.basis,
+                        goal,
+                    );
+                    if dense.raw().iter().all(|z| *z == Complex::ZERO) {
+                        continue;
+                    }
+                    target.evecs.adjoint().matmul(&dense).matmul(&source.evecs)
+                }
+            };
+            out.push((to, eig));
+        }
+        Ok(out)
+    }
+
     /// The entries of a transition table precomputed for the pair of
     /// sectors of the blocks `source` and `to`, the elements as they
     /// were given, their rows and columns the positions among the
@@ -501,7 +583,7 @@ impl Diagonalized {
 
     /// The sector holding the states of all the blocks.
     fn union(&self) -> Sector {
-        Sector::from_states(
+        Sector::from_sorted(
             self.blocks
                 .iter()
                 .flat_map(|block| block.basis.sector().states().iter().copied())
@@ -988,6 +1070,134 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// What `cross` owes from the block `source` of `a` to the blocks
+    /// of `b`: `V_q^dag T_q^dag D T_p V_p` with the dense block `D` of
+    /// the operator between the states the blocks are made of, built
+    /// once onto the union of the blocks of `b`.
+    fn dense_cross(
+        a: &Diagonalized,
+        b: &Diagonalized,
+        op: &Expr,
+        source: usize,
+    ) -> Vec<(usize, Matrix)> {
+        let from = &a.blocks[source];
+        let start = a.sector(source);
+        let union = b.union();
+        let all = op
+            .assemble(&a.space, &start, &union, 0.0)
+            .expect("assemble");
+        // the rows of the transform of a projected block for the states
+        // it is made of
+        let rows = |block: &BlockSpectrum, states: &[State]| -> Option<Matrix> {
+            let projection = match &block.basis {
+                BlockBasis::Fock(_) => return None,
+                BlockBasis::Projected(projection) => projection,
+            };
+            let transform = projection.transform();
+            let mut out = Matrix::zeros_shape(states.len(), transform.ncols());
+            for (i, &state) in states.iter().enumerate() {
+                let row = block
+                    .basis
+                    .sector()
+                    .position(state)
+                    .expect("a state of the sector");
+                for k in 0..transform.ncols() {
+                    out.set(i, k, transform.get(row, k));
+                }
+            }
+            Some(out)
+        };
+        b.blocks
+            .iter()
+            .enumerate()
+            .filter_map(|(j, target)| {
+                // the block over the states the two blocks are made of
+                let goal = b.held(j);
+                let mut part = Matrix::zeros_shape(goal.len(), start.len());
+                for (row, &state) in goal.iter().enumerate() {
+                    let in_union = union.position(state).expect("a state of the union");
+                    for col in 0..start.len() {
+                        part.set(row, col, all.get(in_union, col));
+                    }
+                }
+                let mut dense = part;
+                if let Some(t) = rows(target, goal) {
+                    dense = t.adjoint().matmul(&dense);
+                }
+                if let Some(t) = rows(from, start.states()) {
+                    dense = dense.matmul(&t);
+                }
+                if dense.raw().iter().all(|z| *z == Complex::ZERO) {
+                    return None;
+                }
+                Some((j, target.evecs.adjoint().matmul(&dense).matmul(&from.evecs)))
+            })
+            .collect()
+    }
+
+    /// `cross` is `dense_cross` from every block, within `1e-13`.
+    fn assert_cross_is_dense(a: &Diagonalized, b: &Diagonalized) {
+        for op in sample_ops() {
+            for source in 0..a.blocks.len() {
+                let expected = dense_cross(a, b, &op, source);
+                let found = a.cross(b, &op, source, 0.0).expect("cross");
+                assert_eq!(found.len(), expected.len(), "the block {source}");
+                for ((j, found), (k, expected)) in found.iter().zip(&expected) {
+                    assert_eq!(j, k);
+                    let worst = found
+                        .raw()
+                        .iter()
+                        .zip(expected.raw())
+                        .map(|(x, y)| (*x - *y).abs())
+                        .fold(0.0, f64::max);
+                    assert!(worst <= 1e-13, "the block {source} to {j}: {worst}");
+                }
+            }
+        }
+    }
+
+    /// `cross` is the dense block of the operator between two spectra,
+    /// rotated by the eigenvectors of both: two different random
+    /// eigenbases over the particle-number blocks of a Hubbard cluster,
+    /// and over Fock blocks with projected ones.
+    #[test]
+    fn cross_is_the_rotated_dense_block_between_two_spectra() {
+        let (space, _) = hubbard(3, 1.0, 4.0, 0.7);
+        let mut rng = Rng(2026_1206);
+        let blocks = fock_blocks(&space, 6);
+        let a = random_eigenbases(&space, blocks.clone(), &mut rng);
+        let b = random_eigenbases(&space, blocks, &mut rng);
+        assert_cross_is_dense(&a, &b);
+        let blocks = mixed_blocks(&space, &mut rng);
+        let a = random_eigenbases(&space, blocks.clone(), &mut rng);
+        let b = random_eigenbases(&space, blocks, &mut rng);
+        assert_cross_is_dense(&a, &b);
+    }
+
+    /// `cross` refuses two spectra of different spaces, an unknown
+    /// block and an operator mapping a state of the block outside the
+    /// blocks of the other spectrum.
+    #[test]
+    fn cross_refuses_what_it_cannot_do() {
+        let (space, _) = hubbard(2, 1.0, 4.0, 0.7);
+        let (other, _) = hubbard(3, 1.0, 4.0, 0.7);
+        let mut rng = Rng(2026_1206);
+        let a = random_eigenbases(&space, fock_blocks(&space, 4), &mut rng);
+        let b = random_eigenbases(&space, fock_blocks(&space, 4), &mut rng);
+        let c = random_eigenbases(&other, fock_blocks(&other, 6), &mut rng);
+        let op = &sample_ops()[4];
+        let refused = |found: Result<Vec<(usize, Matrix)>, Error>| {
+            matches!(found, Err(Error::InvalidInput(_)))
+        };
+        assert!(refused(a.cross(&c, op, 0, 0.0)));
+        assert!(refused(a.cross(&b, op, 9, 0.0)));
+        // the empty and the one-particle blocks alone: `c_0^dag` leaves
+        // them from every one-particle state but `|0>`
+        let low = random_eigenbases(&space, fock_blocks(&space, 1), &mut rng);
+        let create = Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(1))]);
+        assert!(refused(a.cross(&low, &create, 1, 0.0)));
     }
 
     /// `connect` is `V_to^dag T_to^dag D T_from V_from` with the dense

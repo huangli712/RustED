@@ -22,11 +22,29 @@ pub struct ThermalState {
     /// The inverse temperature.
     pub(super) beta: f64,
 
-    /// The Boltzmann weights `e^{-beta (E_n - E_min)}` of every block.
+    /// The Boltzmann weights `e^{-beta (E_n - E_min)}` of every block; a
+    /// masked state holds exactly `0`.
     pub(super) weights: Vec<Vec<f64>>,
 
-    /// `Z_shift`, the sum of the weights.
+    /// `Z_shift`, the sum of the weights before any masking.
     pub(super) z_shift: f64,
+
+    /// Per block, whether the weight of a state is masked by
+    /// `ThermalState::truncate`: the state is then no trace origin and
+    /// counts with the weight zero.
+    masked: Vec<Vec<bool>>,
+}
+
+/// A thermal state whose weights below a cutoff are masked, with the
+/// weight the masking carried away.
+#[derive(Clone, Debug)]
+pub struct Truncated {
+    /// The state with the masked weights.
+    pub state: ThermalState,
+
+    /// The sum of the masked weights over the `Z_shift` before the
+    /// masking.
+    pub omitted: f64,
 }
 
 impl ThermalState {
@@ -58,11 +76,13 @@ impl ThermalState {
                 "ThermalState::new: the spectrum holds no state".to_owned(),
             ));
         }
+        let masked: Vec<Vec<bool>> = weights.iter().map(|w| vec![false; w.len()]).collect();
         Ok(ThermalState {
             diag,
             beta,
             weights,
             z_shift,
+            masked,
         })
     }
 
@@ -89,6 +109,62 @@ impl ThermalState {
     /// The Boltzmann weights of the eigenstates of the block `block`.
     pub fn weights(&self, block: usize) -> &[f64] {
         &self.weights[block]
+    }
+
+    /// Per state of the block `block`, whether its weight is masked.
+    pub(crate) fn mask(&self, block: usize) -> &[bool] {
+        &self.masked[block]
+    }
+
+    /// The state with every weight `w_n / Z_shift < cutoff` masked:
+    /// the weight is set to exactly zero, no eigenstate is removed. The
+    /// other weights, `emin`, `Z_shift` and the diagonalization are
+    /// kept, and so are the intermediate states and the energies of
+    /// the propagation.
+    ///
+    /// A masked state is no origin of a trace and counts with the
+    /// weight zero in every evaluator; the omitted weight bounds their
+    /// difference from the untruncated state by `omitted` times the
+    /// largest value the evaluated kernel takes on a masked state.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for a `cutoff` that is not finite
+    /// or lies outside `[0, 1)`, and when every state would be masked.
+    pub fn truncate(self, cutoff: f64) -> Result<Truncated, Error> {
+        if !cutoff.is_finite() || cutoff < 0.0 || cutoff >= 1.0 {
+            return Err(Error::InvalidInput(format!(
+                "ThermalState::truncate: cutoff must be finite and in [0, 1), got {cutoff}"
+            )));
+        }
+        if cutoff == 0.0 {
+            return Ok(Truncated {
+                state: self,
+                omitted: 0.0,
+            });
+        }
+        let mut state = self;
+        let mut omitted = 0.0;
+        let mut kept = 0.0;
+        for (weights, masked) in state.weights.iter_mut().zip(&mut state.masked) {
+            for (weight, masked) in weights.iter_mut().zip(masked) {
+                if *weight / state.z_shift < cutoff {
+                    *masked = true;
+                    omitted += *weight;
+                    *weight = 0.0;
+                } else {
+                    kept += *weight;
+                }
+            }
+        }
+        if kept == 0.0 {
+            return Err(Error::InvalidInput(format!(
+                "ThermalState::truncate: the cutoff {cutoff} masks every state"
+            )));
+        }
+        Ok(Truncated {
+            omitted: omitted / state.z_shift,
+            state,
+        })
     }
 
     /// The expectation value `sum_n w_n <n|O|n> / Z_shift` of the
@@ -178,9 +254,13 @@ impl ThermalState {
                                 continue;
                             }
                             for m in 0..ca.nrows() {
-                                for (n, w) in self.weights[b].iter().enumerate() {
+                                for (n, &w) in self.weights[b].iter().enumerate() {
+                                    // a masked state has the weight zero
+                                    if w == 0.0 {
+                                        continue;
+                                    }
                                     let z = cb.get(m, n).conj() * ca.get(m, n);
-                                    rho[a * k + bb] += z.scale(*w);
+                                    rho[a * k + bb] += z.scale(w);
                                 }
                             }
                         }
@@ -218,7 +298,8 @@ mod tests {
 
     use crate::testing::Rng;
 
-    use crate::testing::{hermitian, hubbard, mixed_blocks, thermal};
+    use crate::realtime::reduced_thermal;
+    use crate::testing::{atom, hermitian, hubbard, mixed_blocks, quarter_level, thermal};
 
     /// The Hubbard atom: `Z`, `n_up = n_down` and `d` against the
     /// closed forms.
@@ -372,5 +453,91 @@ mod tests {
             state.expectation(&leaving),
             Err(Error::InvalidInput(_))
         ));
+    }
+
+    /// The weights below the cutoff are masked and nothing else changes:
+    /// the occupied state of the single level with `e^{-beta eps} = 1/4`
+    /// carries `0.2` away, its weight is exactly zero while `Z_shift`,
+    /// the other weights and the diagonalization stay. A cutoff of zero
+    /// masks nothing; a cutoff outside `[0, 1)` or one that would mask
+    /// every state is refused.
+    #[test]
+    fn truncate_masks_the_low_weights() {
+        let (space, h, mode) = quarter_level(1.0);
+        let state = thermal(&h, &space, 1.0);
+        let (z, emin) = (state.shifted_partition_function(), state.energy_min());
+        assert!((state.n(mode).expect("n") - 0.2).abs() < 1e-12);
+        let plain = state.clone().truncate(0.0).expect("zero cutoff");
+        assert_eq!(plain.omitted, 0.0);
+        for b in 0..state.diagonalized().blocks.len() {
+            assert_eq!(plain.state.weights(b), state.weights(b));
+            assert_eq!(plain.state.mask(b), state.mask(b));
+        }
+
+        let cut = state.truncate(0.3).expect("truncate");
+        assert!((cut.omitted - 0.2).abs() < 1e-12);
+        let state = cut.state;
+        // the empty state keeps its weight, the occupied one is masked
+        assert_eq!(state.weights(0), [1.0]);
+        assert_eq!(state.mask(0), [false]);
+        assert_eq!(state.weights(1), [0.0]);
+        assert_eq!(state.mask(1), [true]);
+        assert_eq!(state.shifted_partition_function(), z);
+        assert_eq!(state.energy_min(), emin);
+        assert_eq!(state.diagonalized().blocks.len(), 2);
+        assert!(state.n(mode).expect("n").abs() < 1e-12);
+        // `<H>` is the masked `eps e^{-beta eps} / Z_shift`
+        assert!(state.energy().abs() < 1e-12);
+
+        for cutoff in [-0.1, 1.0, f64::NAN, f64::INFINITY] {
+            let err = state.clone().truncate(cutoff).expect_err("refused");
+            assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+        }
+        // the weights `0.8` and `0.2` both lie below `0.9`
+        let err = state.truncate(0.9).expect_err("everything masked");
+        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+    }
+
+    /// The Hubbard atom at `beta = 20`, half filled with `U = 3`: the
+    /// empty and the doubly occupied states carry `e^{-30}` each, the
+    /// cutoff `1e-6` masks them and reports their weight to rounding; the
+    /// error of a linear expectation value stays below `omitted` times
+    /// the largest diagonal element of the operator.
+    #[test]
+    fn the_atom_at_low_temperature() {
+        let (u, mu, beta) = (3.0, 1.5, 20.0);
+        let (space, h, up, _) = atom(u, mu);
+        let state = thermal(&h, &space, beta);
+        let cut = state.clone().truncate(1e-6).expect("truncate");
+        let tiny = (-30f64).exp();
+        let analytic = 2.0 * tiny / (2.0 + 2.0 * tiny);
+        assert!(
+            (cut.omitted - analytic).abs() <= 1e-16 * analytic,
+            "{} vs {analytic}",
+            cut.omitted
+        );
+        let number = Expr::new(Complex::ONE, vec![Elem::Number(up)]);
+        let error = (cut.state.expectation(&number).expect("<n>")
+            - state.expectation(&number).expect("<n>"))
+        .abs();
+        assert!(
+            error <= cut.omitted * (1.0 + 1e-15),
+            "{error} vs {}",
+            cut.omitted
+        );
+        // the empty and the doubly occupied states alone are masked
+        let masked: usize = (0..cut.state.diagonalized().blocks.len())
+            .map(|b| cut.state.mask(b).iter().filter(|&&m| m).count())
+            .sum();
+        assert_eq!(masked, 2);
+        // the reduced density matrix carries the trace that is left
+        let reduced = reduced_thermal(std::slice::from_ref(&up), &cut.state).expect("reduced");
+        let trace: Complex = (0..reduced.nrows())
+            .map(|i| reduced.get(i, i))
+            .fold(Complex::ZERO, |sum, z| sum + z);
+        assert!(
+            (trace - Complex::from(1.0 - cut.omitted)).abs() < 1e-12,
+            "{trace}"
+        );
     }
 }
