@@ -380,15 +380,19 @@ fn pruned(ts: &ThermalState, links: &[FromBlocks; 4]) -> ChannelTerms {
                             &diag.blocks[*t_block].evals,
                             &diag.blocks[*u_block].evals,
                         );
-                        let (w_m, w_s, w_t, w_u) = (
-                            ts.weights(m_block),
-                            ts.weights(*s_block),
-                            ts.weights(*t_block),
-                            ts.weights(*u_block),
-                        );
-                        let emin = diag.emin;
+                        let (w_m, emin, beta) = (ts.weights(m_block), diag.emin, ts.beta());
+                        // the states met on the way keep their weight before
+                        // the masking
+                        let unmasked = |evals: &[f64]| -> Vec<f64> {
+                            evals.iter().map(|e| (-beta * (e - emin)).exp()).collect()
+                        };
+                        let (w_s, w_t, w_u) = (unmasked(e_s), unmasked(e_t), unmasked(e_u));
                         // latest[m, s], middle[s, t], early[t, u], last[u, m]
                         for m in 0..latest.nrows() {
+                            // a masked state is no origin of a trace
+                            if ts.mask(m_block)[m] {
+                                continue;
+                            }
                             for s in 0..latest.ncols() {
                                 let first = latest.get(m, s);
                                 if first == Complex::ZERO {
@@ -466,7 +470,10 @@ mod tests {
     use crate::basis::Spin;
 
     use crate::models::hubbard_chain;
+    use crate::spectrum::Truncated;
     use crate::testing::thermal;
+
+    use crate::testing::{dense_weights, ordered_diagonal};
 
     /// The pair correlation `<T c_up(t1) c_down(t2) c^dag_up(t3) c^dag_down(0)>` of the Hubbard atom by its closed form: six chains of eigenstates contribute, three from the empty state and three from the singly occupied one.
     ///
@@ -951,5 +958,160 @@ mod tests {
             two_particle(&state, &opts),
             Err(Error::CapacityExceeded { limit: 1, .. })
         ));
+    }
+
+    /// The dimer at `beta = 5` with the channels `(up0, down0, up0,
+    /// down0)` and `(up0, up1, up0, up1)`, whole and truncated at
+    /// `0.05`: the space, the Hamiltonian, the two states and the
+    /// channels.
+    fn truncated() -> (Space, Expr, ThermalState, Truncated, Vec<Channel>) {
+        let dimer = hubbard_chain(2, 0.6, 2.3, 1.1).expect("chain");
+        let (up0, down0, up1) = (
+            dimer.mode(0, Spin::Up),
+            dimer.mode(0, Spin::Down),
+            dimer.mode(1, Spin::Up),
+        );
+        let state = thermal(&dimer.hamiltonian, &dimer.space, 5.0);
+        let cut = state.clone().truncate(0.05).expect("truncate");
+        let channels = vec![(up0, down0, up0, down0), (up0, up1, up0, up1)];
+        (dimer.space, dimer.hamiltonian, state, cut, channels)
+    }
+
+    /// A masked state is no origin of the chains: on the truncated dimer
+    /// the pair correlation of times in decreasing order is the dense
+    /// trace over the unmasked states alone, its distance to the
+    /// untruncated one stays below `omitted` times the largest diagonal
+    /// element of the time-ordered product on a masked state, and a
+    /// cutoff of zero changes nothing.
+    #[test]
+    fn masked_states_in_the_pair_correlation() {
+        let (beta, cutoff) = (5.0, 0.05);
+        let (space, h, state, cut, channels) = truncated();
+        let plain = state.clone().truncate(0.0).expect("zero").state;
+        let opts = TwoParticleOpts {
+            channels: channels.clone(),
+            ..TwoParticleOpts::default()
+        };
+        let full = two_particle(&state, &opts).expect("full");
+        let masked = two_particle(&cut.state, &opts).expect("masked");
+        let same = two_particle(&plain, &opts).expect("plain");
+
+        // the dense weights decide which eigenstates the cutoff masks
+        let [first, _, _, _] = operators(&space, &channels[0]).expect("operators");
+        let (evals, _) = ordered_diagonal(&space, &h, &[], &[], &first);
+        let weights = dense_weights(&evals, beta);
+        let hidden: Vec<usize> = (0..evals.len()).filter(|&i| weights[i] < cutoff).collect();
+        assert!(!hidden.is_empty() && hidden.len() < evals.len());
+        // the times in decreasing order
+        let triples: Vec<(f64, f64, f64)> = [
+            [0.9, 0.5, 0.2],
+            [0.6, 0.55, 0.05],
+            [0.3, 0.2, 0.1],
+            [0.95, 0.9, 0.85],
+        ]
+        .iter()
+        .map(|&[a, b, c]| (beta * a, beta * b, beta * c))
+        .collect();
+        let ns = [(-2, 0, 1), (1, 1, 1), (3, -1, 0)];
+        for (channel, ops) in channels.iter().enumerate() {
+            assert!(
+                masked.candidates(channel).expect("candidates")
+                    < full.candidates(channel).expect("candidates")
+            );
+            let whole = full.tau(channel, &triples).expect("tau");
+            assert_eq!(whole, same.tau(channel, &triples).expect("tau"));
+            assert_eq!(
+                full.imfreq(channel, &ns).expect("imfreq"),
+                same.imfreq(channel, &ns).expect("imfreq")
+            );
+            let found = masked.tau(channel, &triples).expect("tau");
+            let [ci, cj, cdk, cdl] = operators(&space, ops).expect("operators");
+            for (k, &(t1, t2, t3)) in triples.iter().enumerate() {
+                let (_, diag) =
+                    ordered_diagonal(&space, &h, &[&ci, &cj, &cdk], &[t1, t2, t3], &cdl);
+                let dense: Complex = (0..evals.len())
+                    .filter(|&i| !hidden.contains(&i))
+                    .map(|i| diag[i].scale(weights[i]))
+                    .fold(Complex::ZERO, |sum, z| sum + z);
+                assert!(
+                    (found[k] - dense).abs() < 1e-11 * (1.0 + dense.abs()),
+                    "channel {channel} at ({t1}, {t2}, {t3}): {} vs {dense}",
+                    found[k]
+                );
+                let bound = cut.omitted * hidden.iter().map(|&i| diag[i].abs()).fold(0.0, f64::max);
+                assert!(
+                    (whole[k] - found[k]).abs() <= bound * (1.0 + 1e-12),
+                    "channel {channel} at ({t1}, {t2}, {t3}): {} vs {bound}",
+                    (whole[k] - found[k]).abs()
+                );
+            }
+        }
+    }
+
+    /// `chi(i w_1, i w_2, i w_3)` of the truncated dimer is the Fourier
+    /// integral of its `chi(t1, t2, t3)`: the numerical integration over
+    /// the six orderings agrees, and the truncation changed the function.
+    #[test]
+    fn the_matsubara_function_of_a_truncated_state() {
+        let beta = 5.0;
+        let (_, _, state, cut, channels) = truncated();
+        let opts = TwoParticleOpts {
+            channels,
+            ..TwoParticleOpts::default()
+        };
+        let full = two_particle(&state, &opts).expect("full");
+        let masked = two_particle(&cut.state, &opts).expect("masked");
+        let triples = [
+            (0, 1, 2),
+            (-1, 2, 1),
+            (1, -1, 0),
+            (1, 0, 1),
+            (0, -1, 2),
+            (2, 1, 1),
+            (1, 1, 1),
+        ];
+        let (nodes, weights) = gauss(32);
+        let count = nodes.len();
+        for channel in 0..opts.channels.len() {
+            // the times of the six orderings on the unit cube, with the
+            // weight of the rule and the Jacobian `beta^3 u1^2 u2`
+            let mut points: Vec<((f64, f64, f64), f64)> =
+                Vec::with_capacity(6 * count * count * count);
+            for [p, q, r] in ORDERINGS {
+                for (u1, w1) in nodes.iter().zip(&weights) {
+                    for (u2, w2) in nodes.iter().zip(&weights) {
+                        for (u3, w3) in nodes.iter().zip(&weights) {
+                            let mut t = [0.0; 3];
+                            t[p] = beta * u1;
+                            t[q] = beta * u1 * u2;
+                            t[r] = beta * u1 * u2 * u3;
+                            points.push((
+                                (t[0], t[1], t[2]),
+                                beta.powi(3) * u1 * u1 * u2 * w1 * w2 * w3,
+                            ));
+                        }
+                    }
+                }
+            }
+            let times: Vec<(f64, f64, f64)> = points.iter().map(|(time, _)| *time).collect();
+            let values = masked.tau(channel, &times).expect("tau");
+            let analytic = masked.imfreq(channel, &triples).expect("imfreq");
+            let whole = full.imfreq(channel, &triples).expect("imfreq");
+            for ((analytic, &whole), &(n1, n2, n3)) in analytic.iter().zip(&whole).zip(&triples) {
+                let mut integral = Complex::ZERO;
+                for (point, value) in points.iter().zip(&values) {
+                    let ((t1, t2, t3), factor) = point;
+                    let exponent =
+                        iomega(beta, n1) * t1 + iomega(beta, n2) * t2 - iomega(beta, n3) * t3;
+                    integral += Complex::new(0.0, exponent).exp().scale(*factor) * *value;
+                }
+                assert!(
+                    (integral - *analytic).abs() < 1e-9 * (1.0 + analytic.abs()),
+                    "channel {channel} at ({n1}, {n2}, {n3}): {integral} vs {analytic}"
+                );
+                // the masked chains carried weight
+                assert!((whole - *analytic).abs() > 1e-6);
+            }
+        }
     }
 }

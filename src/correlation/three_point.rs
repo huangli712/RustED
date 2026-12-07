@@ -695,4 +695,89 @@ mod tests {
             "{found:?}"
         );
     }
+
+    /// On a truncated dimer the three-point function is the Fourier
+    /// integral of the function of the two times built on the same
+    /// truncated state, the truncation changes it, and a cutoff of zero
+    /// changes nothing.
+    #[test]
+    fn the_matsubara_function_of_a_truncated_state() {
+        let (beta, cutoff) = (5.0, 0.05);
+        let (space, h) = hubbard(2, 1.0, 4.0, 0.7);
+        let state = thermal(&h, &space, beta);
+        let cut = state.clone().truncate(cutoff).expect("truncate");
+        let plain = state.clone().truncate(0.0).expect("zero").state;
+        let (nodes, weights) = rule(32);
+        // Per pair of nodes, the points of the two triangles and the
+        // element of area `dT dt`.
+        let mut areas = Vec::new();
+        for (&outer, &w_outer) in nodes.iter().zip(&weights) {
+            let big = beta * outer;
+            for (&inner, &w_inner) in nodes.iter().zip(&weights) {
+                let small = big * inner;
+                areas.push(([big, small], [small, big], w_outer * w_inner * beta * big));
+            }
+        }
+        for channel in [
+            ThreePointChannel::Pp,
+            ThreePointChannel::Ph,
+            ThreePointChannel::CrossedPh,
+        ] {
+            let found =
+                three_point(&cut.state, channel, &ThreePointOpts::new(ATOM)).expect("three point");
+            let (operators, sign, ordering) = definition(channel, ATOM);
+            let function =
+                MultiTime::new(&cut.state, &operators, &MultiTimeOpts::default()).expect("multi");
+            // The values at the points of the two triangles, the third
+            // operator sitting just after the time zero.
+            let points: Vec<[f64; 3]> = areas
+                .iter()
+                .flat_map(|(first, second, _)| {
+                    [[first[0], first[1], 0.0], [second[0], second[1], 0.0]]
+                })
+                .collect();
+            let borrowed: Vec<&[f64]> = points.iter().map(|p| p.as_slice()).collect();
+            let values = function.tau(&borrowed).expect("tau");
+            for n1 in [-2, 0, 1, 2] {
+                for n2 in [-2, 0, 1, 2] {
+                    let first = Complex::new(0.0, -iomega(beta, n1));
+                    let second = Complex::new(0.0, sign * iomega(beta, n2));
+                    let phase = |tau1: f64, tau2: f64| {
+                        (first * Complex::from(tau1) + second * Complex::from(tau2)).exp()
+                    };
+                    let mut expected = Complex::ZERO;
+                    for ((first_point, second_point, area), pair) in
+                        areas.iter().zip(values.as_chunks::<2>().0)
+                    {
+                        let integrand = phase(first_point[0], first_point[1]) * pair[0]
+                            + phase(second_point[0], second_point[1]) * pair[1];
+                        expected += integrand.scale(*area);
+                    }
+                    expected = expected.scale(ordering);
+                    let value = found.imfreq(&[(n1, n2)])[0];
+                    assert!(
+                        (value - expected).abs() < 1e-10,
+                        "{channel:?}, ({n1}, {n2}): {value:?} vs {expected:?}"
+                    );
+                }
+            }
+            // a cutoff of zero changes nothing, the truncation changed the
+            // function
+            let whole = three_point(&state, channel, &ThreePointOpts::new(ATOM))
+                .expect("three point")
+                .imfreq(&pairs());
+            let same = three_point(&plain, channel, &ThreePointOpts::new(ATOM))
+                .expect("three point")
+                .imfreq(&pairs());
+            assert_eq!(whole, same, "{channel:?}");
+            let found = found.imfreq(&pairs());
+            assert!(
+                whole
+                    .iter()
+                    .zip(&found)
+                    .any(|(x, y)| (*x - *y).abs() > 1e-6),
+                "{channel:?}"
+            );
+        }
+    }
 }

@@ -6,6 +6,7 @@
 //           representation
 //
 
+use std::f64::consts::PI;
 use std::mem::size_of;
 
 use crate::basis::{Factor, Space};
@@ -160,6 +161,12 @@ pub struct MultiTime {
 
     /// Per ordering, its chains.
     chains: Vec<Vec<Chain>>,
+
+    /// For two operators of the same parity, whether they are odd in
+    /// the fermionic ladder operators: the statistics of
+    /// `MultiTime::matsubara`. `None` for more operators or for a pair
+    /// of different parities, whose average vanishes.
+    fermionic: Option<bool>,
 }
 
 impl MultiTime {
@@ -205,6 +212,12 @@ impl MultiTime {
             }
         }
         let linked = links(diag, operators)?;
+        // the statistics of the transform of the two-point function
+        let fermionic = if k == 1 && oddness(&diag.space, &operators[1]) == Some(parities[0]) {
+            Some(parities[0])
+        } else {
+            None
+        };
         let mut orders = Vec::new();
         let mut lists = Vec::new();
         for order in orderings(k) {
@@ -220,6 +233,7 @@ impl MultiTime {
             k,
             orderings: orders,
             chains: lists,
+            fermionic,
         })
     }
 
@@ -294,6 +308,73 @@ impl MultiTime {
             out.push(self.value(found, &order, times));
         }
         Ok(out)
+    }
+
+    /// `G(i w_n)`, the transform of the two-point function
+    /// `G(tau) = (1/Z) <T A(tau) B>` over `[0, beta]`: every chain of
+    /// eigenstates contributes `c (exp((r + i w_n) beta) - 1) / (r + i w_n)`,
+    /// `c` its matrix element times the weight of its origin (masked by
+    /// `ThermalState::truncate`), `r` the rate of its time, and `beta c`
+    /// where `r + i w_n` vanishes. The statistics is that of the
+    /// operators: two odd ones take the fermionic frequencies
+    /// `(2 n + 1) pi / beta`, two even ones the bosonic `2 n pi / beta`.
+    /// `G` is the function itself: with `A = c_a` and `B = c^dag_a` it is
+    /// the negative of the single-particle Green's function.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for other than two operators, for
+    /// operators of different parities, at `beta = 0` and for a
+    /// Matsubara index out of range.
+    pub fn matsubara(&self, ns: &[i64]) -> Result<Vec<Complex>, Error> {
+        if self.k != 1 {
+            return Err(Error::InvalidInput(format!(
+                "MultiTime::matsubara: the transform needs two operators, the function has {}",
+                self.k + 1
+            )));
+        }
+        let Some(odd) = self.fermionic else {
+            return Err(Error::InvalidInput(
+                "MultiTime::matsubara: the operators at the time and at the time zero have different parities, the average vanishes"
+                    .to_owned(),
+            ));
+        };
+        if self.beta == 0.0 {
+            return Err(Error::InvalidInput(
+                "MultiTime::matsubara: beta must be positive".to_owned(),
+            ));
+        }
+        ns.iter()
+            .map(|&n| {
+                if n.unsigned_abs() > 1 << 52 {
+                    return Err(Error::InvalidInput(format!(
+                        "MultiTime::matsubara: the Matsubara index {n} is out of range"
+                    )));
+                }
+                let omega = (2.0 * n as f64 + if odd { 1.0 } else { 0.0 }) * PI / self.beta;
+                // `exp(i w beta)` is `-1` for the fermionic frequencies and
+                // `1` for the bosonic ones
+                let sign = if odd { -1.0 } else { 1.0 };
+                let mut sum = Complex::ZERO;
+                for chain in &self.chains[0] {
+                    let coefficient = chain.matrix.scale(chain.weight);
+                    let (rate, pole) = (chain.rates[0], Complex::new(chain.rates[0], omega));
+                    sum += coefficient
+                        * if pole.abs() * self.beta < 1e-3 {
+                            // the limit through the series of
+                            // `beta (exp(x) - 1) / x`
+                            let x = pole.scale(self.beta);
+                            Complex::from(self.beta)
+                                * (Complex::ONE
+                                    + x.scale(0.5)
+                                    + (x * x).scale(1.0 / 6.0)
+                                    + (x * x * x).scale(1.0 / 24.0))
+                        } else {
+                            (Complex::from(sign * (self.beta * rate).exp()) - Complex::ONE) / pole
+                        };
+                }
+                Ok(sum.scale(1.0 / self.z_shift))
+            })
+            .collect()
     }
 
     /// `G` on the `k`-fold grid `axis x ... x axis`, in the row-major
@@ -418,7 +499,8 @@ fn sign(order: &[usize], parities: &[bool]) -> Complex {
 /// The chains of the sequence `order` of the operators:
 /// `operators[order[0]]` sits at the latest time, ...,
 /// `operators[order[k-1]]` at the earliest positive time and
-/// `operators[last]` at the time zero, where it acts first.
+/// `operators[last]` at the time zero, where it acts first. The chains
+/// of a state `m_0` whose weight is masked are left out.
 pub(super) fn chains(
     ts: &ThermalState,
     links: &Links,
@@ -438,7 +520,12 @@ pub(super) fn chains(
     let mut found = Vec::new();
     let mut path: Vec<f64> = Vec::with_capacity(search.action.len() + 1);
     for (block, spectrum) in diag.blocks.iter().enumerate() {
+        let masked = ts.mask(block);
         for (m, energy) in spectrum.evals.iter().enumerate() {
+            // a masked state is no origin of a trace
+            if masked[m] {
+                continue;
+            }
             path.push(energy - diag.emin);
             search.step(
                 0,
@@ -458,7 +545,7 @@ pub(super) fn chains(
 /// `Some(true)` when every term holds an odd number of them,
 /// `Some(false)` when every term holds an even number, `None` when the
 /// terms differ, the sign of a time ordering being then no number.
-fn oddness(space: &Space, op: &Expr) -> Option<bool> {
+pub(super) fn oddness(space: &Space, op: &Expr) -> Option<bool> {
     let count = |term: &crate::ops::Term| {
         term.ops
             .iter()
@@ -479,14 +566,16 @@ mod tests {
 
     use std::slice::from_ref;
 
-    use crate::basis::FactorId;
+    use crate::basis::{FactorId, Sector};
     use crate::correlation::TwoParticleOpts;
     use crate::greens::LehmannOpts;
 
     use crate::constant;
-    use crate::correlation::two_particle;
-    use crate::greens::lehmann_single;
-    use crate::testing::{hubbard, thermal};
+    use crate::correlation::{susceptibility, two_particle};
+    use crate::greens::{iomega, lehmann_single};
+    use crate::linalg::eigh;
+    use crate::models::hubbard_chain;
+    use crate::testing::{atom, dense_weights, hubbard, ordered_diagonal, thermal};
 
     /// The annihilator of the mode.
     fn c(mode: usize) -> Expr {
@@ -999,5 +1088,275 @@ mod tests {
             MultiTime::new(&state, &[mixed, c(1), n(0)], &opts),
             Err(Error::InvalidInput(_))
         ));
+    }
+
+    /// A masked state is no origin of the chains: on the Hubbard atom
+    /// at `beta = 20` truncated at `1e-6` and on the dimer at `beta = 5`
+    /// truncated at `0.05`, the functions of one to three times are the
+    /// dense traces over the unmasked states alone, their distance to
+    /// the untruncated functions stays below `omitted` times the largest
+    /// diagonal element of the time-ordered product on a masked state,
+    /// and a cutoff of zero changes nothing.
+    #[test]
+    fn masked_states_are_no_origins() {
+        let dimer = hubbard(2, 0.6, 2.3, 1.1);
+        let (space, h, _, _) = atom(3.0, 1.5);
+        let models = [(space, h, 20.0, 1e-6), (dimer.0, dimer.1, 5.0, 0.05)];
+        let cases: Vec<Vec<Expr>> = vec![
+            vec![c(0), c(1), cd(1), cd(0)],
+            vec![c(0), cd(0), n(0)],
+            vec![n(0), cd(1), c(1)],
+            vec![n(0), n(1)],
+        ];
+        // the times as fractions of the inverse temperature, decreasing
+        let points: Vec<Vec<Vec<f64>>> = vec![
+            vec![
+                vec![0.6, 0.35, 0.15],
+                vec![0.95, 0.5, 0.05],
+                vec![0.2, 0.1, 0.025],
+            ],
+            vec![vec![0.45, 0.15], vec![0.75, 0.1]],
+            vec![vec![0.55, 0.3]],
+            vec![vec![0.4]],
+        ];
+        let opts = MultiTimeOpts::default();
+        for (space, h, beta, cutoff) in models {
+            let state = thermal(&h, &space, beta);
+            let cut = state.clone().truncate(cutoff).expect("truncate");
+            let plain = state.clone().truncate(0.0).expect("zero").state;
+            // the dense weights decide which eigenstates the cutoff masks
+            let (evals, _) = ordered_diagonal(&space, &h, &[], &[], &n(0));
+            let weights = dense_weights(&evals, beta);
+            let hidden: Vec<usize> = (0..evals.len()).filter(|&i| weights[i] < cutoff).collect();
+            assert!(!hidden.is_empty() && hidden.len() < evals.len());
+            for (case, operators) in cases.iter().enumerate() {
+                let full = MultiTime::new(&state, operators, &opts).expect("full");
+                let masked = MultiTime::new(&cut.state, operators, &opts).expect("masked");
+                let same = MultiTime::new(&plain, operators, &opts).expect("plain");
+                assert!(masked.len() < full.len(), "the case {case}");
+                let times: Vec<Vec<f64>> = points[case]
+                    .iter()
+                    .map(|point| point.iter().map(|&x| x * beta).collect())
+                    .collect();
+                let borrowed: Vec<&[f64]> = times.iter().map(|t| t.as_slice()).collect();
+                let whole = full.tau(&borrowed).expect("tau");
+                let found = masked.tau(&borrowed).expect("tau");
+                assert_eq!(whole, same.tau(&borrowed).expect("tau"));
+                for (k, times) in times.iter().enumerate() {
+                    let k_times = times.len();
+                    let at_times: Vec<&Expr> = operators[..k_times].iter().collect();
+                    let (_, diag) =
+                        ordered_diagonal(&space, &h, &at_times, times, &operators[k_times]);
+                    let dense: Complex = (0..evals.len())
+                        .filter(|&i| !hidden.contains(&i))
+                        .map(|i| diag[i].scale(weights[i]))
+                        .fold(Complex::ZERO, |sum, z| sum + z);
+                    assert!(
+                        (found[k] - dense).abs() < 1e-11 * (1.0 + dense.abs()),
+                        "beta {beta}, the case {case} at {times:?}: {} vs {dense}",
+                        found[k]
+                    );
+                    let bound =
+                        cut.omitted * hidden.iter().map(|&i| diag[i].abs()).fold(0.0, f64::max);
+                    assert!(
+                        (whole[k] - found[k]).abs() <= bound * (1.0 + 1e-12),
+                        "beta {beta}, the case {case} at {times:?}: {} vs {bound}",
+                        (whole[k] - found[k]).abs()
+                    );
+                }
+            }
+        }
+    }
+
+    /// The Matsubara transform of the two-point function: with `A = c_a`
+    /// and `B = c^dag_a` it is the negative of the single-particle
+    /// function of `TermList::iomega`, on the dimer and against the closed
+    /// form of the half-filled Hubbard atom; an odd string agrees with a
+    /// direct sum over the eigenstates, an even pair with
+    /// `Susceptibility::imfreq`; the terms of equal energy take their limit
+    /// at `n = 0`; the trapezoidal rule on a fine grid agrees, on the plain
+    /// and on the truncated state; other than two operators, a pair of
+    /// different parities and an index out of range are refused.
+    #[test]
+    fn the_matsubara_transform_of_two_points() {
+        let (t, u, mu, beta) = (0.6, 2.3, 1.1, 5.0);
+        let dimer = hubbard_chain(2, t, u, mu).expect("chain");
+        let (space, h) = (dimer.space.clone(), dimer.hamiltonian.clone());
+        let state = thermal(&h, &space, beta);
+        let opts = MultiTimeOpts::default();
+        let ns: Vec<i64> = (-8..=8).collect();
+
+        // `<T c(tau) c^dag>` is the negative of the single-particle
+        // function
+        let lehmann = lehmann_single(
+            &state,
+            LehmannOpts {
+                channels: vec![
+                    (FactorId::new(0), FactorId::new(0)),
+                    (FactorId::new(2), FactorId::new(2)),
+                ],
+                ..Default::default()
+            },
+        )
+        .expect("lehmann");
+        let ladder = MultiTime::new(&state, &[c(0), cd(0)], &opts).expect("multi");
+        for (channel, mode) in [(0, 0usize), (1, 2)] {
+            let function = if mode == 0 {
+                &ladder
+            } else {
+                &MultiTime::new(&state, &[c(mode), cd(mode)], &opts).expect("multi")
+            };
+            let found = function.matsubara(&ns).expect("matsubara");
+            let expected: Vec<Complex> = lehmann
+                .term_list(channel, channel, &LehmannOpts::default())
+                .expect("terms")
+                .iomega(&ns)
+                .into_iter()
+                .map(|z| -z)
+                .collect();
+            assert!(distance(&found, &expected) < 1e-12, "the mode {mode}");
+        }
+
+        // an odd string against the direct sum over the eigenstates of the
+        // whole space
+        let string = Expr::new(
+            Complex::ONE,
+            vec![
+                Elem::Annihilate(FactorId::new(0)),
+                Elem::Annihilate(FactorId::new(1)),
+                Elem::Annihilate(FactorId::new(2)),
+            ],
+        );
+        let dagger = string.dagger();
+        let function =
+            MultiTime::new(&state, &[string.clone(), dagger.clone()], &opts).expect("multi");
+        let found = function.matsubara(&ns).expect("matsubara");
+        assert!(found.iter().any(|z| z.abs() > 1e-3));
+        let whole = Sector::new(&space, &[]).expect("sector");
+        let dense = |op: &Expr| op.assemble(&space, &whole, &whole, 0.0).expect("block");
+        let (evals, vectors) = eigh(&dense(&h)).expect("eigh");
+        let rotate = |op: &Expr| vectors.adjoint().matmul(&dense(op)).matmul(&vectors);
+        let (first, second) = (rotate(&string), rotate(&dagger));
+        let weights = dense_weights(&evals, beta);
+        let size = evals.len();
+        for (&index, &value) in ns.iter().zip(&found) {
+            let omega = iomega(beta, index);
+            let mut expected = Complex::ZERO;
+            for m in 0..size {
+                for k in 0..size {
+                    let kernel = first.get(m, k) * second.get(k, m);
+                    if kernel == Complex::ZERO || weights[m] == 0.0 {
+                        continue;
+                    }
+                    let pole = Complex::new(evals[m] - evals[k], omega);
+                    let integral = if pole == Complex::ZERO {
+                        Complex::from(beta)
+                    } else {
+                        (pole.scale(beta).exp() - Complex::ONE) / pole
+                    };
+                    expected += kernel.scale(weights[m]) * integral;
+                }
+            }
+            assert!(
+                (value - expected).abs() < 1e-12 * (1.0 + expected.abs()),
+                "n = {index}: {value} vs {expected}"
+            );
+        }
+
+        // an even pair is the bosonic correlation
+        let pair = MultiTime::new(&state, &[n(0), n(1)], &opts).expect("multi");
+        let found = pair.matsubara(&ns).expect("matsubara");
+        let chi = susceptibility(&state, &[(n(0), n(1))]).expect("susceptibility");
+        let expected = chi.imfreq(0, &ns).expect("imfreq");
+        assert!(distance(&found, &expected) < 1e-12);
+
+        // the half-filled Hubbard atom: `- i w / ((i w)^2 - (U / 2)^2)`
+        let big = 2.4;
+        let (space, h) = hubbard(1, 0.0, big, big / 2.0);
+        let state = thermal(&h, &space, beta);
+        let function = MultiTime::new(&state, &[c(0), cd(0)], &opts).expect("multi");
+        let found = function.matsubara(&ns).expect("matsubara");
+        for (&index, &value) in ns.iter().zip(&found) {
+            let z = Complex::new(0.0, iomega(beta, index));
+            let expected = -z / (z * z - Complex::from(big * big / 4.0));
+            assert!(
+                (value - expected).abs() < 1e-12,
+                "n = {index}: {value} vs {expected}"
+            );
+        }
+
+        // the terms of equal energy: the spin flip of the atom at `mu`,
+        // constant in time, `beta` times the weight of the doublet at
+        // `n = 0` and nothing elsewhere
+        let (mu, beta) = (0.5, 4.0);
+        let (space, h) = hubbard(1, 0.0, 1.0, mu);
+        let state = thermal(&h, &space, beta);
+        let flip = |a: usize, b: usize| {
+            Expr::new(
+                Complex::ONE,
+                vec![
+                    Elem::Create(FactorId::new(a)),
+                    Elem::Annihilate(FactorId::new(b)),
+                ],
+            )
+        };
+        let function = MultiTime::new(&state, &[flip(0, 1), flip(1, 0)], &opts).expect("multi");
+        let ns = [-2, 0, 3];
+        let found = function.matsubara(&ns).expect("matsubara");
+        let exact = Complex::from(1.0 / (2.0 + 2.0 * (-beta * mu).exp()));
+        for (&index, &value) in ns.iter().zip(&found) {
+            let expected = if index == 0 {
+                exact.scale(beta)
+            } else {
+                Complex::ZERO
+            };
+            assert!(
+                (value - expected).abs() < 1e-12,
+                "n = {index}: {value} vs {expected}"
+            );
+        }
+
+        // the trapezoidal rule on a fine grid, on the plain and on the
+        // truncated state
+        let (t, u, mu, beta) = (0.6, 2.3, 1.1, 5.0);
+        let dimer = hubbard_chain(2, t, u, mu).expect("chain");
+        let plain = thermal(&dimer.hamiltonian, &dimer.space, beta);
+        let cut = plain.clone().truncate(0.05).expect("truncate").state;
+        let steps = 80_000;
+        let points: Vec<f64> = (0..=steps)
+            .map(|k| beta * k as f64 / steps as f64)
+            .collect();
+        let borrowed: Vec<&[f64]> = points.iter().map(from_ref).collect();
+        for state in [&plain, &cut] {
+            let function = MultiTime::new(state, &[c(0), cd(0)], &opts).expect("multi");
+            let values = function.tau(&borrowed).expect("tau");
+            let ns = [-3, 0, 2];
+            let found = function.matsubara(&ns).expect("matsubara");
+            for (&index, &value) in ns.iter().zip(&found) {
+                let omega = iomega(beta, index);
+                let mut integral = Complex::ZERO;
+                for k in 0..=steps {
+                    let weight = if k == 0 || k == steps { 0.5 } else { 1.0 };
+                    let phase = Complex::new(0.0, omega * points[k]).exp();
+                    integral += phase * values[k].scale(weight);
+                }
+                let integral = integral.scale(beta / steps as f64);
+                assert!(
+                    (value - integral).abs() < 1e-6 * (1.0 + integral.abs()),
+                    "n = {index}: {value} vs {integral}"
+                );
+            }
+            // other than two operators, a pair of different parities and
+            // an index out of range are refused
+            let three = MultiTime::new(state, &[c(0), c(1), cd(1), cd(0)], &opts).expect("multi");
+            assert!(matches!(three.matsubara(&[0]), Err(Error::InvalidInput(_))));
+            let mixed = MultiTime::new(state, &[c(0), n(0)], &opts).expect("multi");
+            assert!(matches!(mixed.matsubara(&[0]), Err(Error::InvalidInput(_))));
+            assert!(matches!(
+                function.matsubara(&[1 << 53]),
+                Err(Error::InvalidInput(_))
+            ));
+            assert!(function.matsubara(&[1 << 52]).is_ok());
+        }
     }
 }

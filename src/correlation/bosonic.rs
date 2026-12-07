@@ -31,6 +31,10 @@ struct Part {
     /// block it acts on, the columns `n` of the kernels.
     cols: Vec<f64>,
 
+    /// Per row, whether the weight of the eigenstate is masked: it is
+    /// then no origin of a trace.
+    row_masked: Vec<bool>,
+
     /// Per channel, the kernel `A[m, n] B[n, m]`, `None` where the pair
     /// of blocks is connected by the channel in one direction alone.
     kernels: Vec<Option<Matrix>>,
@@ -118,6 +122,10 @@ impl Susceptibility {
             };
             let columns: Vec<f64> = part.cols.iter().map(|&en| (-tau * en).exp()).collect();
             for (m, &em) in part.rows.iter().enumerate() {
+                // a masked state is no origin of a trace
+                if part.row_masked[m] {
+                    continue;
+                }
                 let row = (-(self.beta - tau) * em).exp();
                 if row == 0.0 {
                     continue;
@@ -147,8 +155,11 @@ impl Susceptibility {
     }
 
     /// `chi_AB(i Omega_n)` of the `channel` at the bosonic Matsubara
-    /// indices `ns`, `Omega_n = 2 n pi / beta`:
-    /// `(1/Z) sum_{mn} <m|A|n><n|B|m> (w_n - w_m) / (i Omega_n + E_m - E_n)`.
+    /// indices `ns`, `Omega_n = 2 n pi / beta`: the transform of
+    /// `chi_AB(tau)` of `Self::tau`,
+    /// `(1/Z) sum_{mn} <m|A|n><n|B|m> (w_n - w_m) / (i Omega_n + E_m - E_n)`
+    /// over the states `m` that are not masked, the weights of the
+    /// states `n` met on the way being unchanged.
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for an unknown channel.
@@ -193,6 +204,10 @@ impl Susceptibility {
             };
             let width = part.cols.len();
             for (m, &em) in part.rows.iter().enumerate() {
+                // a masked state is no origin of a trace
+                if part.row_masked[m] {
+                    continue;
+                }
                 for (k, &en) in part.cols.iter().enumerate() {
                     let coefficient = kernel.get(m, k);
                     if coefficient != Complex::ZERO {
@@ -241,10 +256,9 @@ impl Susceptibility {
     }
 }
 
-/// The elementwise product `a_ij b_ji`: `a` the operator from the
-/// columns to the rows of the kernel, `b` the same operator from the
-/// rows back to the columns.
-fn hadamard_reverse(a: &Matrix, b: &Matrix) -> Matrix {
+/// `a_ij b_ji`: `a` the operator from the columns to the rows of the
+/// kernel, `b` the same operator from the rows back to the columns.
+pub(super) fn hadamard_reverse(a: &Matrix, b: &Matrix) -> Matrix {
     let mut out = Matrix::zeros_shape(a.nrows(), a.ncols());
     for i in 0..a.nrows() {
         for j in 0..a.ncols() {
@@ -271,23 +285,58 @@ fn even(op: &Expr, diag: &Diagonalized) -> bool {
     })
 }
 
+/// The matrix of the operator leading the block it acts on to the block
+/// `target` among the `links`, `None` when it does not lead there.
+pub(super) fn leading(links: &[(usize, Matrix)], target: usize) -> Option<&Matrix> {
+    links
+        .iter()
+        .find(|(found, _)| *found == target)
+        .map(|(_, matrix)| matrix)
+}
+
 /// The matrix of the operator `op` between the eigenstates of the block
 /// `source` and those of the block `target`, `None` when the operator
 /// does not lead there.
 ///
 /// # Errors
 /// Returns the errors of `Diagonalized::connect`.
-fn leading_to(
+pub(super) fn leading_to(
     diag: &Diagonalized,
     op: &Expr,
     source: usize,
     target: usize,
 ) -> Result<Option<Matrix>, Error> {
-    Ok(diag
-        .connect(op, source, 0.0)?
-        .into_iter()
-        .find(|(found, _)| *found == target)
-        .map(|(_, matrix)| matrix))
+    Ok(leading(&diag.connect(op, source, 0.0)?, target).cloned())
+}
+
+/// The links of the first operators `a` of the pairs `(a, b)` away from
+/// the block they act on: per pair, the blocks `a` leads it to with the
+/// matrix elements between the eigenstates.
+pub(crate) type Forward = Vec<Vec<(usize, Matrix)>>;
+
+/// The block `source` paired with every block the first operators `a`
+/// of the `operators` `(a, b)` lead it to, itself included, with the
+/// links of the `a`: the targets and, per pair, the links to look them
+/// up in.
+///
+/// # Errors
+/// Returns the errors of `Diagonalized::connect`.
+pub(crate) fn leading_pairs(
+    diag: &Diagonalized,
+    operators: &[(&Expr, &Expr)],
+    source: usize,
+) -> Result<(BTreeSet<usize>, Forward), Error> {
+    let forward: Forward = operators
+        .iter()
+        .map(|(a, _)| diag.connect(a, source, 0.0))
+        .collect::<Result<_, Error>>()?;
+    let mut targets = BTreeSet::from([source]);
+    for links in &forward {
+        for (target, _) in links {
+            targets.insert(*target);
+        }
+    }
+    Ok((targets, forward))
 }
 
 /// The bosonic correlation functions of the `operators` `(A, B)` on the
@@ -318,28 +367,24 @@ pub fn susceptibility(
     }
     let mut means = vec![(Complex::ZERO, Complex::ZERO); operators.len()];
     let mut parts = Vec::with_capacity(diag.blocks.len());
+    let borrowed: Vec<(&Expr, &Expr)> = operators.iter().map(|(a, b)| (a, b)).collect();
     for (source, block) in diag.blocks.iter().enumerate() {
         let (weights, size) = (ts.weights(source), block.evals.len());
         // the blocks the first operators lead this one to, itself included
-        let mut targets = BTreeSet::from([source]);
-        for (a, _) in operators {
-            for (target, _) in diag.connect(a, source, 0.0)? {
-                targets.insert(target);
-            }
-        }
+        let (targets, forward) = leading_pairs(diag, &borrowed, source)?;
         for target in targets {
             let mut kernels = Vec::with_capacity(operators.len());
-            for (channel, (a, b)) in operators.iter().enumerate() {
+            for (channel, ((a, b), links)) in operators.iter().zip(&forward).enumerate() {
                 // `<m|A|n>`: from the columns of the kernel to its rows
-                let x = leading_to(diag, a, source, target)?;
+                let x = leading(links, target);
                 if x.is_none() && target != source {
                     kernels.push(None);
                     continue;
                 }
                 // `<n|B|m>`: from the rows back to the columns
                 let y = leading_to(diag, b, target, source)?;
-                let kernel = match (x, y) {
-                    (Some(x), Some(y)) => hadamard_reverse(&x, &y),
+                let kernel = match (x, y.as_ref()) {
+                    (Some(x), Some(y)) => hadamard_reverse(x, y),
                     _ => Matrix::zeros_shape(diag.blocks[target].evals.len(), size),
                 };
                 if target == source {
@@ -365,6 +410,7 @@ pub fn susceptibility(
                     .map(|e| e - diag.emin)
                     .collect(),
                 cols: block.evals.iter().map(|e| e - diag.emin).collect(),
+                row_masked: ts.mask(target).to_vec(),
                 kernels,
             });
         }
@@ -392,7 +438,7 @@ mod tests {
     use crate::greens::lehmann_single;
     use crate::models::hubbard_chain;
     use crate::ops::constant;
-    use crate::testing::{hubbard, thermal};
+    use crate::testing::{atom, dense_weights, gauss, hubbard, ordered_diagonal, thermal};
 
     /// The coefficient matrix `a_ij` of a quadratic operator
     /// `sum a_ij c^dag_i c_j`.
@@ -754,5 +800,154 @@ mod tests {
         assert!(matches!(chi.tau(0, &[4.1]), Err(Error::InvalidInput(_))));
         assert!(matches!(chi.imfreq(1, &[0]), Err(Error::InvalidInput(_))));
         assert!(chi.tau(0, &[beta]).is_ok());
+    }
+
+    /// A cutoff of zero changes nothing, bit for bit.
+    #[test]
+    fn a_zero_cutoff_changes_nothing() {
+        let (space, h) = hubbard(2, 0.6, 2.3, 1.1);
+        let beta = 5.0;
+        let state = thermal(&h, &space, beta);
+        let plain = state.clone().truncate(0.0).expect("zero").state;
+        let ids = space.original_order();
+        let number = |id: FactorId| Expr::new(Complex::ONE, vec![Elem::Number(id)]);
+        let flip = |a: FactorId, b: FactorId| {
+            Expr::new(Complex::ONE, vec![Elem::Create(a), Elem::Annihilate(b)])
+        };
+        let operators = [
+            (number(ids[0]), number(ids[1])),
+            (flip(ids[0], ids[1]), flip(ids[1], ids[0])),
+        ];
+        let a = susceptibility(&state, &operators).expect("full");
+        let b = susceptibility(&plain, &operators).expect("plain");
+        let taus = [0.0, 0.7, 2.5, beta];
+        let ns = [-3, 0, 2];
+        for channel in 0..operators.len() {
+            assert_eq!(a.means(channel), b.means(channel));
+            assert_eq!(a.tau(channel, &taus), b.tau(channel, &taus));
+            assert_eq!(
+                a.tau_connected(channel, &taus),
+                b.tau_connected(channel, &taus)
+            );
+            assert_eq!(a.imfreq(channel, &ns), b.imfreq(channel, &ns));
+            assert_eq!(
+                a.imfreq_connected(channel, &ns),
+                b.imfreq_connected(channel, &ns)
+            );
+        }
+    }
+
+    /// A masked state is no origin of the bosonic correlation. On the
+    /// Hubbard atom at `beta = 20`, half filled, truncated at `1e-6`:
+    /// `chi(tau)` is the dense trace over the unmasked states, its
+    /// distance to the untruncated function stays below `omitted` times
+    /// the largest diagonal element of `A(tau) B` on a masked state (the
+    /// connected part counting the error of the product of the means),
+    /// and `chi(i Omega_n)` is the transform of the masked `chi(tau)`.
+    #[test]
+    fn masked_states_in_the_susceptibility() {
+        let (u, mu, beta, cutoff) = (3.0, 1.5, 20.0, 1e-6);
+        let (space, h, up, down) = atom(u, mu);
+        let state = thermal(&h, &space, beta);
+        let cut = state.clone().truncate(cutoff).expect("truncate");
+        let number = |id: FactorId| Expr::new(Complex::ONE, vec![Elem::Number(id)]);
+        let flip = |a: FactorId, b: FactorId| {
+            Expr::new(Complex::ONE, vec![Elem::Create(a), Elem::Annihilate(b)])
+        };
+        let total = number(up) + number(down);
+        let operators = [
+            (number(up), number(down)),
+            (total.clone(), total),
+            (flip(up, down), flip(down, up)),
+        ];
+        let full = susceptibility(&state, &operators).expect("full");
+        let masked = susceptibility(&cut.state, &operators).expect("masked");
+
+        // the dense weights decide which eigenstates the cutoff masks
+        let (evals, _) = ordered_diagonal(&space, &h, &[], &[], &operators[0].0);
+        let weights = dense_weights(&evals, beta);
+        let hidden: Vec<usize> = (0..evals.len()).filter(|&i| weights[i] < cutoff).collect();
+        assert_eq!(hidden.len(), 2);
+        let hidden_weight: f64 = hidden.iter().map(|&i| weights[i]).sum();
+        assert!((hidden_weight - cut.omitted).abs() < 1e-12 * cut.omitted);
+        // the trace over the unmasked or the masked states alone
+        let trace = |diag: &[Complex], unmasked: bool| -> Complex {
+            (0..evals.len())
+                .filter(|&i| unmasked == !hidden.contains(&i))
+                .map(|i| diag[i].scale(weights[i]))
+                .fold(Complex::ZERO, |sum, z| sum + z)
+        };
+        // the largest diagonal element on a masked state
+        let largest =
+            |diag: &[Complex]| -> f64 { hidden.iter().map(|&i| diag[i].abs()).fold(0.0, f64::max) };
+
+        let taus = [0.0, 1.0, 4.0, 9.0, 17.0, 19.9, beta];
+        for (channel, (a, b)) in operators.iter().enumerate() {
+            let (_, diag_a) = ordered_diagonal(&space, &h, &[], &[], a);
+            let (_, diag_b) = ordered_diagonal(&space, &h, &[], &[], b);
+            let (mean_a, mean_b) = masked.means(channel).expect("means");
+            assert!((mean_a - trace(&diag_a, true)).abs() < 1e-12);
+            assert!((mean_b - trace(&diag_b, true)).abs() < 1e-12);
+            let error_a = cut.omitted * largest(&diag_a);
+            let error_b = cut.omitted * largest(&diag_b);
+            let (whole_a, whole_b) = full.means(channel).expect("means");
+            let means = error_a * whole_b.abs() + whole_a.abs() * error_b + error_a * error_b;
+            for &tau in &taus {
+                let (_, diag) = ordered_diagonal(&space, &h, &[a], &[tau], b);
+                let dense = trace(&diag, true);
+                let found = masked.tau(channel, &[tau]).expect("tau")[0];
+                assert!(
+                    (found - dense).abs() < 1e-12 * (1.0 + dense.abs()),
+                    "channel {channel}, tau {tau}: {found} vs {dense}"
+                );
+                let bound = cut.omitted * largest(&diag);
+                let whole = full.tau(channel, &[tau]).expect("tau")[0];
+                assert!(
+                    (whole - found).abs() <= bound * (1.0 + 1e-12),
+                    "channel {channel}, tau {tau}: {} vs {bound}",
+                    (whole - found).abs()
+                );
+                let whole = full.tau_connected(channel, &[tau]).expect("tau")[0];
+                let found = masked.tau_connected(channel, &[tau]).expect("tau")[0];
+                assert!((whole - found).abs() <= (bound + means) * (1.0 + 1e-12));
+            }
+        }
+
+        // `chi(i Omega_n)` is the transform of the masked `chi(tau)`, the
+        // connected part included
+        let (nodes, rule) = gauss(40);
+        let points: Vec<f64> = nodes.iter().map(|&x| beta * x).collect();
+        let ns = [-3, -1, 0, 1, 4];
+        for channel in 0..operators.len() {
+            let bare = masked.tau(channel, &points).expect("tau");
+            let connected = masked.tau_connected(channel, &points).expect("tau");
+            let bare_axis = masked.imfreq(channel, &ns).expect("imfreq");
+            let connected_axis = masked.imfreq_connected(channel, &ns).expect("imfreq");
+            for (k, &n) in ns.iter().enumerate() {
+                let omega = 2.0 * n as f64 * PI / beta;
+                let transform = |values: &[Complex]| -> Complex {
+                    points
+                        .iter()
+                        .zip(&rule)
+                        .zip(values)
+                        .map(|((&tau, &w), &value)| {
+                            Complex::new(0.0, omega * tau).exp() * value.scale(beta * w)
+                        })
+                        .fold(Complex::ZERO, |sum, z| sum + z)
+                };
+                let expected = transform(&bare);
+                assert!(
+                    (bare_axis[k] - expected).abs() < 1e-11 * (1.0 + expected.abs()),
+                    "channel {channel}, n {n}: {} vs {expected}",
+                    bare_axis[k]
+                );
+                let expected = transform(&connected);
+                assert!(
+                    (connected_axis[k] - expected).abs() < 1e-11 * (1.0 + expected.abs()),
+                    "connected, channel {channel}, n {n}: {} vs {expected}",
+                    connected_axis[k]
+                );
+            }
+        }
     }
 }

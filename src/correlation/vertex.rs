@@ -380,24 +380,24 @@ mod tests {
             / a3
     }
 
-    /// The two-particle function `chi_ijkl(i w_1, i w_2, i w_3)` of the
-    /// Hubbard atom `U n_up n_down - mu (n_up + n_down)` by a dense
-    /// enumeration of its chains of eigenstates, the mode 0 up and the
-    /// mode 1 down: every chain `m -> s -> t -> u -> m` joined by the
-    /// operators in the order of the times contributes its matrix
-    /// elements, the Boltzmann weight of `m` and the integral of the
+    /// Per origin state `m` of the Hubbard atom `U n_up n_down -
+    /// mu (n_up + n_down)`: the sum of the chains `m -> s -> t -> u -> m`
+    /// of the two-particle function `chi_ijkl(i w_1, i w_2, i w_3)`, the
+    /// mode 0 up and the mode 1 down, per unit of the Boltzmann weight of
+    /// `m`, and the sum of their magnitudes, before the division by `Z`.
+    /// Every chain joined by the operators in the order of the times
+    /// contributes its matrix elements and the integral of the
     /// exponential over its tetrahedron.
-    fn atom_chi(
+    fn atom_origins(
         channel: (usize, usize, usize, usize),
         u: f64,
         mu: f64,
         beta: f64,
         triple: (i64, i64, i64),
-    ) -> Complex {
+    ) -> (Vec<Complex>, Vec<f64>) {
         let (i, j, k, l) = channel;
         // The states `|0>`, `|up>`, `|down>` and `|up down>`.
         let energies = [0.0, -mu, -mu, u - 2.0 * mu];
-        let z = energies.iter().map(|e| (-beta * e).exp()).sum::<f64>();
 
         // The annihilators, `<row|c|col>`: `c_up |up> = |0>` and
         // `c_up |up down> = |down>`; `c_down |down> = |0>` and
@@ -431,7 +431,8 @@ mod tests {
             Complex::ZERO,
         ];
 
-        let mut sum = Complex::ZERO;
+        let mut sums = vec![Complex::ZERO; 4];
+        let mut sizes = vec![0.0; 4];
         for (p, q, r) in [
             (0, 1, 2),
             (0, 2, 1),
@@ -471,14 +472,107 @@ mod tests {
                             let a1 = Complex::from(energies[m] - energies[s]) + phases[p];
                             let a2 = Complex::from(energies[s] - energies[t]) + phases[q];
                             let a3 = Complex::from(energies[t] - energies[last]) + phases[r];
-                            let weight = sign * product * (-beta * energies[m]).exp();
-                            sum += tetrahedron(beta, a1, a2, a3).scale(weight);
+                            let integral = tetrahedron(beta, a1, a2, a3);
+                            let factor = sign * product;
+                            sums[m] += integral.scale(factor);
+                            // the bound of the integral: its closed form;
+                            // where that fails on a removable singularity,
+                            // the integral of the absolute value, the same
+                            // integral of the real parts; where that fails
+                            // too, the volume times the largest value of the
+                            // integrand
+                            let magnitude = if integral.is_finite() {
+                                integral.abs()
+                            } else {
+                                let absolute = tetrahedron(
+                                    beta,
+                                    Complex::from(a1.re),
+                                    Complex::from(a2.re),
+                                    Complex::from(a3.re),
+                                );
+                                if absolute.is_finite() {
+                                    absolute.re
+                                } else {
+                                    let grown: f64 =
+                                        [a1, a2, a3].iter().map(|a| a.re.max(0.0)).sum();
+                                    beta.powi(3) / 6.0 * (beta * grown).exp()
+                                }
+                            };
+                            sizes[m] += magnitude * factor.abs();
                         }
                     }
                 }
             }
         }
-        sum / Complex::from(z)
+        (sums, sizes)
+    }
+
+    /// The two-particle function `chi_ijkl(i w_1, i w_2, i w_3)` of the
+    /// Hubbard atom: the chains of every origin.
+    fn atom_chi(
+        channel: (usize, usize, usize, usize),
+        u: f64,
+        mu: f64,
+        beta: f64,
+        triple: (i64, i64, i64),
+    ) -> Complex {
+        let energies = [0.0, -mu, -mu, u - 2.0 * mu];
+        let z: f64 = energies.iter().map(|e| (-beta * e).exp()).sum();
+        let (sums, _) = atom_origins(channel, u, mu, beta, triple);
+        (0..4)
+            .map(|m| sums[m].scale((-beta * energies[m]).exp()))
+            .fold(Complex::ZERO, |total, value| total + value)
+            / Complex::from(z)
+    }
+
+    /// Per origin state `m` of the Hubbard atom: the terms of
+    /// `G_ab(i w_n) = (1/Z) sum (w_m + w_n) <m|c_a|n><n|c^dag_b|m> /
+    /// (i w_n - (E_n - E_m))`, `a` and `b` numbering the modes up and
+    /// down, their sum and the sum of their magnitudes, before the
+    /// division by `Z`.
+    fn atom_green(
+        a: usize,
+        b: usize,
+        u: f64,
+        mu: f64,
+        beta: f64,
+        n: i64,
+    ) -> (Vec<Complex>, Vec<f64>) {
+        let energies = [0.0, -mu, -mu, u - 2.0 * mu];
+        // `<row|c|col>`: `c_up |up> = |0>` and `c_up |up down> = |down>`;
+        // `c_down |down> = |0>` and `c_down |up down> = -|up>`
+        let up = [
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0; 4],
+            [0.0, 0.0, 0.0, 1.0],
+            [0.0; 4],
+        ];
+        let down = [
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, -1.0],
+            [0.0; 4],
+            [0.0; 4],
+        ];
+        let annihilate = [&up, &down];
+        let z = Complex::new(0.0, iomega(beta, n));
+        let mut sums = vec![Complex::ZERO; 4];
+        let mut sizes = vec![0.0; 4];
+        for m in 0..4 {
+            for state in 0..4 {
+                // `<m|c_a|n> conj(<m|c_b|n>)`, real
+                let (first, second) = (annihilate[a][m][state], annihilate[b][m][state]);
+                if first == 0.0 || second == 0.0 {
+                    continue;
+                }
+                let kernel = Complex::from(first * second);
+                let delta = Complex::from(energies[state] - energies[m]);
+                let weight = (-beta * energies[m]).exp() + (-beta * energies[state]).exp();
+                let term = Complex::from(weight) / (z - delta);
+                sums[m] += kernel * term;
+                sizes[m] += term.abs();
+            }
+        }
+        (sums, sizes)
     }
 
     /// Off the lines of its Wick part, the vertex of the Hubbard atom
@@ -582,5 +676,90 @@ mod tests {
             full.bubble_tau(0, &[(0.0, beta, 0.5)]),
             Err(Error::InvalidInput(_))
         ));
+    }
+
+    /// A masked state is no origin of the chains of the vertex. On the
+    /// Hubbard atom truncated at `0.01` the empty and the doubly occupied
+    /// states are masked: off the lines of its Wick part the vertex is
+    /// the two-particle function of the unmasked origins alone, and on
+    /// every triple its distance to the untruncated vertex stays below
+    /// `omitted` times the largest contribution of a masked origin, the
+    /// chains of the two-particle function and the single-particle
+    /// functions of the Wick part alike. A cutoff of zero changes
+    /// nothing.
+    #[test]
+    fn masked_states_in_the_vertex() {
+        let (u, mu, beta, cutoff) = (2.3, 0.7, 6.5, 0.01);
+        let (space, h) = hubbard(1, 0.0, u, mu);
+        let state = thermal(&h, &space, beta);
+        let cut = state.clone().truncate(cutoff).expect("truncate");
+        let plain = state.clone().truncate(0.0).expect("zero").state;
+        let channels = [(0, 1, 0, 1), (0, 0, 0, 0), (0, 1, 1, 0), (1, 0, 0, 1)];
+        let opts = options(&channels, DENSE_BUDGET);
+        let full = vertex(&state, &opts).expect("vertex");
+        let masked = vertex(&cut.state, &opts).expect("vertex");
+        let same = vertex(&plain, &opts).expect("vertex");
+
+        let energies = [0.0, -mu, -mu, u - 2.0 * mu];
+        let weights: Vec<f64> = energies.iter().map(|e| (-beta * e).exp()).collect();
+        let z: f64 = weights.iter().sum();
+        // the empty and the doubly occupied states alone lie below the cutoff
+        let hidden: Vec<usize> = (0..4).filter(|&m| weights[m] / z < cutoff).collect();
+        assert_eq!(hidden, [0, 3]);
+        let full_value = |sums: &[Complex]| -> Complex {
+            (0..4)
+                .map(|m| sums[m].scale(weights[m]))
+                .fold(Complex::ZERO, |sum, z| sum + z)
+                / Complex::from(z)
+        };
+        // `omitted` times the largest sum of magnitudes on a masked origin
+        let reach = |sizes: &[f64]| -> f64 {
+            cut.omitted * hidden.iter().map(|&m| sizes[m]).fold(0.0, f64::max)
+        };
+        let points = triples(3);
+        for (index, &(i, j, k, l)) in channels.iter().enumerate() {
+            let whole = full.imfreq(index, &points).expect("imfreq");
+            assert_eq!(whole, same.imfreq(index, &points).expect("imfreq"));
+            let found = masked.imfreq(index, &points).expect("imfreq");
+            for ((&found, &whole), &(n1, n2, n3)) in found.iter().zip(&whole).zip(&points) {
+                let (sums, sizes) = atom_origins((i, j, k, l), u, mu, beta, (n1, n2, n3));
+                let mut bound = reach(&sizes);
+                // off the lines of its Wick part the vertex is the
+                // two-particle function alone
+                if n1 != n3 && n2 != n3 && n1 + n2 + 1 != 0 {
+                    let two: Complex = (0..4)
+                        .filter(|m| !hidden.contains(m))
+                        .map(|m| sums[m].scale(weights[m]))
+                        .fold(Complex::ZERO, |sum, z| sum + z)
+                        / Complex::from(z);
+                    assert!(
+                        (found - two).abs() < 1e-13 * (1.0 + two.abs()),
+                        "({i}, {j}, {k}, {l}) at ({n1}, {n2}, {n3}): {found} vs {two}"
+                    );
+                }
+                // the Wick part `beta (d(n2, n3) G_il G_jk - d(n1, n3) G_ik G_jl)`:
+                // the change of a product is bounded by the reach of
+                // either factor times the value of the other one
+                let product = |first: (usize, usize, i64), second: (usize, usize, i64)| -> f64 {
+                    let (x, sx) = atom_green(first.0, first.1, u, mu, beta, first.2);
+                    let (y, sy) = atom_green(second.0, second.1, u, mu, beta, second.2);
+                    let (reach_x, reach_y) = (reach(&sx), reach(&sy));
+                    reach_x * full_value(&y).abs()
+                        + full_value(&x).abs() * reach_y
+                        + reach_x * reach_y
+                };
+                if n2 == n3 {
+                    bound += beta * product((i, l, n1), (j, k, n2));
+                }
+                if n1 == n3 {
+                    bound += beta * product((i, k, n1), (j, l, n2));
+                }
+                assert!(
+                    (whole - found).abs() <= bound * (1.0 + 1e-9) + 1e-12,
+                    "({i}, {j}, {k}, {l}) at ({n1}, {n2}, {n3}): {} vs {bound}",
+                    (whole - found).abs()
+                );
+            }
+        }
     }
 }
