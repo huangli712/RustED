@@ -25,6 +25,8 @@ pub(crate) use expr::Cached;
 
 pub(crate) use transitions::HERMITICITY_TOLERANCE;
 
+pub(crate) use transitions::leaking;
+
 pub(crate) use apply::occupation;
 
 #[cfg(test)]

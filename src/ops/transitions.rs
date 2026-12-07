@@ -40,6 +40,10 @@ pub struct Entry {
     pub value: Complex,
 }
 
+/// An application of a term landing outside the target sector: its
+/// column, the target state and its value.
+type Outside = (usize, State, Complex);
+
 /// The non-zero entries of an operator block between two sectors,
 /// sorted by `(col, row)` with equal positions merged.
 #[derive(Clone, Debug, PartialEq)]
@@ -134,10 +138,34 @@ impl Expr {
         }
         check_expr(space, self)?;
         count_scan();
+        let (entries, outside) = self.scan(space, from, to, t)?;
+        for (col, _, sum) in merged_outside(outside) {
+            if sum != Complex::ZERO {
+                return Err(Error::InvalidInput(format!(
+                    "Expr::transitions: a term maps column {col} outside the target sector"
+                )));
+            }
+        }
+        Ok(merge(entries))
+    }
+
+    /// The applications of the terms at time `t` on the states of
+    /// `from` (columns): the entries landing in `to`, and those landing
+    /// outside as `(column, target state, value)`, neither sorted nor
+    /// merged.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for a term with a non-finite
+    /// coefficient at time `t`.
+    fn scan(
+        &self,
+        space: &Space,
+        from: &Sector,
+        to: &Sector,
+        t: f64,
+    ) -> Result<(Vec<Entry>, Vec<Outside>), Error> {
         let mut entries = Vec::new();
-        // the applications landing outside `to`: they count once their
-        // sums per column and state do not vanish
-        let mut outside: Vec<(usize, State, Complex)> = Vec::new();
+        let mut outside = Vec::new();
         for (col, &state) in from.states().iter().enumerate() {
             for term in &self.terms {
                 let coef = term.coef.at(t);
@@ -155,21 +183,7 @@ impl Expr {
                 }
             }
         }
-        outside.sort_by_key(|&(col, target, _)| (col, target));
-        let mut first = 0;
-        while first < outside.len() {
-            let (col, target) = (outside[first].0, outside[first].1);
-            let last = first
-                + outside[first..].partition_point(|entry| entry.0 == col && entry.1 == target);
-            let sum = carried(outside[first..last].iter().map(|entry| entry.2));
-            if sum != Complex::ZERO {
-                return Err(Error::InvalidInput(format!(
-                    "Expr::transitions: a term maps column {col} outside the target sector"
-                )));
-            }
-            first = last;
-        }
-        Ok(merge(entries))
+        Ok((entries, outside))
     }
 
     /// The transition table precomputed for the block `from -> to` of
@@ -289,6 +303,55 @@ impl Expr {
             }
         }
     }
+}
+
+/// Number of pairs of a state of `sector` and a target state outside
+/// of it that the sum of the `exprs` maps onto each other at time
+/// zero: the applications of every term are summed per state and
+/// target state as in `Expr::transitions`, and the pairs whose sum does
+/// not vanish are counted. Zero means that the operators map the sector
+/// into itself. An expression with a precomputed table for the block of
+/// the sector maps nothing outside it.
+///
+/// # Errors
+/// Returns the errors of `Expr::transitions` for an operator that does
+/// not act on the kind of factor it names, names a factor outside
+/// `space` or holds a term with a non-finite coefficient.
+pub(crate) fn leaking(space: &Space, sector: &Sector, exprs: &[Expr]) -> Result<usize, Error> {
+    let mut outside = Vec::new();
+    for expr in exprs {
+        if expr
+            .cached_transitions(space, sector, sector, 0.0)
+            .is_some()
+        {
+            continue;
+        }
+        check_expr(space, expr)?;
+        let (_, more) = expr.scan(space, sector, sector, 0.0)?;
+        outside.extend(more);
+    }
+    Ok(merged_outside(outside)
+        .into_iter()
+        .filter(|(_, _, sum)| *sum != Complex::ZERO)
+        .count())
+}
+
+/// The applications `outside`, a `(column, target state, value)` each,
+/// sorted by `(column, target state)` with the applications of equal
+/// pairs summed: one `(column, target state, sum)` per pair.
+fn merged_outside(mut outside: Vec<Outside>) -> Vec<Outside> {
+    outside.sort_by_key(|&(col, target, _)| (col, target));
+    let mut merged = Vec::new();
+    let mut first = 0;
+    while first < outside.len() {
+        let (col, target) = (outside[first].0, outside[first].1);
+        let last =
+            first + outside[first..].partition_point(|entry| entry.0 == col && entry.1 == target);
+        let sum = carried(outside[first..last].iter().map(|entry| entry.2));
+        merged.push((col, target, sum));
+        first = last;
+    }
+    merged
 }
 
 /// The sum of the `values` with the rounding of its additions carried
