@@ -10,6 +10,7 @@ mod csr;
 mod eig;
 mod householder;
 mod jacobi;
+mod krylov;
 mod lanczos;
 mod matrix;
 
@@ -25,4 +26,7 @@ pub use lanczos::lanczos;
 
 pub(crate) use eig::eigh_threaded;
 pub(crate) use jacobi::hermiticity;
+pub(crate) use krylov::{Krylov, Product, tridiagonalize};
+pub(crate) use lanczos::deflated;
 pub(crate) use lanczos::orthogonalize;
+pub(crate) use lanczos::project;

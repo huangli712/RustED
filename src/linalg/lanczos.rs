@@ -168,8 +168,49 @@ pub fn lanczos<F>(dim: usize, matvec: F, opts: &LanczosOpts) -> Result<Lanczos, 
 where
     F: Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
 {
+    deflated(dim, matvec, opts, &[])
+}
+
+/// `lanczos` in the orthogonal complement of the orthonormal `deflate`,
+/// an invariant subspace of the operator: the start vector, every Krylov
+/// vector and every fresh direction of a restart are made orthogonal to
+/// `deflate` as well, and the limit of the iterations, the completeness
+/// of the space and the restarts count the effective dimension
+/// `dim - deflate.len()`. The operator stays the original one, so that
+/// the residuals are those of `matvec` and no pair is taken from the
+/// artificial zero modes the excluded directions would be in a
+/// projected operator. Without `deflate` the run is the one of
+/// `lanczos`.
+///
+/// # Errors
+/// Returns the errors of `lanczos`, the effective dimension in place of
+/// the dimension, and `Error::InvalidInput` for a vector of `deflate`
+/// of the wrong length, a `deflate` that spans the whole space and a
+/// start vector that lies in the deflated subspace.
+pub(crate) fn deflated<F>(
+    dim: usize,
+    matvec: F,
+    opts: &LanczosOpts,
+    deflate: &[Vec<Complex>],
+) -> Result<Lanczos, Error>
+where
+    F: Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
+{
     validate(dim, opts)?;
-    let max_iter = opts.max_iter.min(dim);
+    let effective = dim - deflate.len();
+    if let Some(short) = deflate.iter().position(|v| v.len() != dim) {
+        return Err(Error::InvalidInput(format!(
+            "lanczos: the deflation vector {short} has {} elements on a space of dimension {dim}",
+            deflate[short].len()
+        )));
+    }
+    if opts.n_eigen > effective {
+        return Err(Error::InvalidInput(format!(
+            "lanczos: {} eigenpairs wanted in a complement of dimension {effective}",
+            opts.n_eigen
+        )));
+    }
+    let max_iter = opts.max_iter.min(effective);
     let mut rng = Rng(SEED);
     let mut basis: Vec<Vec<Complex>> = Vec::with_capacity(max_iter);
     let mut alphas: Vec<f64> = Vec::with_capacity(max_iter);
@@ -182,6 +223,14 @@ where
         }
         None => random_unit(dim, &mut rng),
     };
+    if !deflate.is_empty() {
+        if orthogonalize(&mut v, deflate) <= 1e-8 {
+            return Err(Error::InvalidInput(
+                "lanczos: the start vector lies in the deflated subspace".to_owned(),
+            ));
+        }
+        normalize(&mut v);
+    }
     let mut previous: Option<Vec<Complex>> = None;
     // the position of the first vector of the Krylov block under
     // construction
@@ -206,6 +255,10 @@ where
                 *x -= beta * y;
             }
         }
+        // the rounding that left the complement along the way
+        if !deflate.is_empty() {
+            project(&mut w, deflate);
+        }
         let beta = orthogonalize(&mut w, &basis);
         alphas.push(alpha);
         if beta <= BREAKDOWN * scale(alpha, betas.last()) {
@@ -214,11 +267,11 @@ where
             betas.push(0.0);
             previous = None;
             block = basis.len();
-            if basis.len() == dim {
-                // the basis spans the space: the check below ends the run
+            if basis.len() >= effective {
+                // the basis spans the complement: the check below ends the run
                 v = Vec::new();
             } else {
-                let Some(fresh) = fresh_unit(&basis, dim, &mut rng) else {
+                let Some(fresh) = fresh_unit(&basis, deflate, dim, &mut rng) else {
                     return Err(Error::NotConverged {
                         iterations: basis.len(),
                         residual: worst,
@@ -240,13 +293,13 @@ where
         let due = k >= opts.n_eigen
             && ((k.is_multiple_of(CHECK_INTERVAL) && depth >= MIN_KRYLOV)
                 || k == max_iter
-                || k == dim);
+                || k >= effective);
         if due {
             let found = ritz(&basis, &alphas, &betas, dim, &matvec, opts.n_eigen)?;
             worst = found.residuals.iter().copied().fold(0.0, f64::max);
             // a converged pair is trusted from MIN_KRYLOV vectors of the
             // current block on, before that only from a complete space
-            if worst <= opts.tol && (depth >= MIN_KRYLOV || k == dim) {
+            if worst <= opts.tol && (depth >= MIN_KRYLOV || k >= effective) {
                 return Ok(found);
             }
         }
@@ -430,16 +483,24 @@ fn random_unit(dim: usize, rng: &mut Rng) -> Vec<Complex> {
 }
 
 /// A pseudo-random vector of the unit norm, orthogonal to the
-/// orthonormal `basis`; `None` when no direction is left.
-fn fresh_unit(basis: &[Vec<Complex>], dim: usize, rng: &mut Rng) -> Option<Vec<Complex>> {
+/// orthonormal `basis` and to the orthonormal `deflate`; `None` when no
+/// direction is left.
+fn fresh_unit(
+    basis: &[Vec<Complex>],
+    deflate: &[Vec<Complex>],
+    dim: usize,
+    rng: &mut Rng,
+) -> Option<Vec<Complex>> {
     (0..8).find_map(|_| {
         let mut v = random_unit(dim, rng);
-        if orthogonalize(&mut v, basis) > 1e-8 {
-            normalize(&mut v);
-            Some(v)
-        } else {
-            None
+        if orthogonalize(&mut v, basis) <= 1e-8 {
+            return None;
         }
+        if !deflate.is_empty() && orthogonalize(&mut v, deflate) <= 1e-8 {
+            return None;
+        }
+        normalize(&mut v);
+        Some(v)
     })
 }
 
@@ -465,7 +526,7 @@ pub(crate) fn orthogonalize(v: &mut [Complex], basis: &[Vec<Complex>]) -> f64 {
 /// the result is the same whatever the threads; the chunks are shared
 /// among the threads when the feature `parallel` is on and the work is
 /// large.
-fn project(v: &mut [Complex], basis: &[Vec<Complex>]) {
+pub(crate) fn project(v: &mut [Complex], basis: &[Vec<Complex>]) {
     for block in basis.chunks(BLOCK) {
         #[cfg(feature = "parallel")]
         if v.len().saturating_mul(block.len()) >= PARALLEL_PROJECT {
@@ -633,6 +694,77 @@ mod tests {
     /// only from a complete space: the eigenvector of a higher
     /// eigenvalue as the start vector, with a budget of one iteration,
     /// has a zero residual and must still not pass for the lowest pair.
+    /// `deflated` finds the lowest pair of the complement of its vectors,
+    /// through the restarts in the complement too: the searches of
+    /// `diag(1, 2, 3)`, each one deflated by the vectors found before,
+    /// give `1, 2, 3`, the last one in a complement of dimension one; on
+    /// `diag(1, 1, 2)` the partner of the twofold level comes first.
+    #[test]
+    fn the_deflated_searches_enumerate_the_levels() {
+        let opts = LanczosOpts {
+            n_eigen: 1,
+            max_iter: 3,
+            tol: 1e-12,
+            start: None,
+        };
+        for (diagonal, expected) in [
+            (vec![1.0, 2.0, 3.0], vec![1.0, 2.0, 3.0]),
+            (vec![1.0, 1.0, 2.0], vec![1.0, 1.0, 2.0]),
+        ] {
+            let mut data = Vec::new();
+            for (i, &e) in diagonal.iter().enumerate() {
+                for j in 0..diagonal.len() {
+                    data.push(if i == j {
+                        Complex::from(e)
+                    } else {
+                        Complex::ZERO
+                    });
+                }
+            }
+            let product = product(Matrix::from_vec(3, 3, data));
+            let mut known: Vec<Vec<Complex>> = Vec::new();
+            for &level in &expected {
+                let found = deflated(3, &product, &opts, &known).expect("search");
+                assert!((found.eigenvalues()[0] - level).abs() < 1e-12);
+                assert!(found.residuals()[0] <= opts.tol);
+                // orthonormal to the states kept before
+                let mut state = found.eigenvector(0).to_vec();
+                for v in &known {
+                    let overlap: Complex = state.iter().zip(v).map(|(a, b)| a.conj() * *b).sum();
+                    assert!(overlap.abs() < 1e-12, "{overlap}");
+                }
+                orthogonalize(&mut state, &known);
+                normalize(&mut state);
+                known.push(state);
+            }
+        }
+        // a wrong deflation vector, the whole space deflated and a start
+        // inside the deflated subspace are refused
+        let product = product(Matrix::identity(3));
+        let whole: Vec<Vec<Complex>> = (0..3)
+            .map(|i| {
+                (0..3)
+                    .map(|j| Complex::from(if i == j { 1.0 } else { 0.0 }))
+                    .collect()
+            })
+            .collect();
+        let first = vec![Complex::ONE, Complex::ZERO, Complex::ZERO];
+        assert!(deflated(3, &product, &opts, &[vec![Complex::ONE; 2]]).is_err());
+        assert!(deflated(3, &product, &opts, &whole).is_err());
+        assert!(
+            deflated(
+                3,
+                &product,
+                &LanczosOpts {
+                    start: Some(first),
+                    ..opts.clone()
+                },
+                &[vec![Complex::ONE, Complex::ZERO, Complex::ZERO]]
+            )
+            .is_err()
+        );
+    }
+
     #[test]
     fn a_shallow_krylov_space_accepts_nothing() {
         let diagonal = || {
