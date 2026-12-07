@@ -6,6 +6,7 @@
 /tools/edref/target/
 .cortexkit/
 /tools/edref/target-nqist/
+/tools/edref/env-edrixs/
 /tools/external/pomerol/src/
 /tools/external/pomerol/build/
 /tools/external/pomerol/run/
