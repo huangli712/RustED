@@ -26,6 +26,12 @@ use crate::greens::{Lehmann, LehmannOpts};
 /// bounds non-negative and at most `original` terms: the weights are
 /// taken as stored, a merged term is not one of a single pair of
 /// eigenstates.
+///
+/// A state whose weight is masked (`ThermalState::truncate`) keeps
+/// its terms with the weight zero: they count for `retarded`,
+/// `spectral_function` and `moment`, which weight both ends, and are
+/// left out by `tau` and `iomega`, which take it as the origin of the
+/// trace; the poles touching a masked state are not merged.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(try_from = "TermListData")]
 pub struct TermList {
@@ -205,6 +211,10 @@ impl TermList {
     fn at(&self, tau: f64) -> Complex {
         let mut sum = Complex::ZERO;
         for pair in &self.rows {
+            // a masked state is no origin of a trace
+            if pair.masked {
+                continue;
+            }
             let row = (-(self.beta - tau) * pair.em).exp();
             if row == 0.0 {
                 continue;
@@ -277,11 +287,22 @@ pub(super) struct Row {
     /// Shifted energy `E_m - E_min` of the target eigenstate.
     pub(super) em: f64,
 
-    /// Its thermal weight `exp(-beta (E_m - E_min))`.
+    /// Its thermal weight `exp(-beta (E_m - E_min))`, zero when masked.
     wm: f64,
+
+    /// Whether the weight of the target eigenstate is masked: the row
+    /// is then no origin of a trace. A row without a mask is not
+    /// written.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(super) masked: bool,
 
     /// One term per source eigenstate.
     pub(super) terms: Vec<Term>,
+}
+
+/// Whether the flag is false.
+fn is_false(flag: &bool) -> bool {
+    !*flag
 }
 
 /// A row as deserialized, before its weight is checked.
@@ -292,6 +313,10 @@ struct RowData {
 
     /// Its thermal weight.
     wm: f64,
+
+    /// Whether the weight is masked.
+    #[serde(default)]
+    masked: bool,
 
     /// One term per source eigenstate.
     terms: Vec<Term>,
@@ -313,6 +338,7 @@ impl TryFrom<RowData> for Row {
         Ok(Row {
             em: raw.em,
             wm: raw.wm,
+            masked: raw.masked,
             terms: raw.terms,
         })
     }
@@ -332,12 +358,21 @@ pub(super) struct Term {
     /// The kernel element `<m|c_a|n><n|c^dag_b|m>`.
     coeff: Complex,
 
-    /// The thermal weight `w_m + w_n`.
+    /// The thermal weight `w_m + w_n`, a masked end counting zero.
     weight: f64,
 
     /// The coefficient times the weight: the residue at the pole, the
     /// real part being the strength in the spectral function.
     pub(super) strength: Complex,
+
+    /// The coefficient times the weight before the masking: the
+    /// residue of the pole in the Matsubara transform of `TermList::tau`,
+    /// which leaves the weights of the states met on the way unchanged.
+    pub(super) matsubara: Complex,
+
+    /// Whether the weight of the source eigenstate is masked.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(super) masked: bool,
 }
 
 /// A term as deserialized, before its weight is checked.
@@ -354,6 +389,15 @@ struct TermData {
 
     /// The coefficient times the weight.
     strength: Complex,
+
+    /// The residue in the Matsubara transform, `None` in a list written
+    /// before the masking existed.
+    #[serde(default)]
+    matsubara: Option<Complex>,
+
+    /// Whether the weight of the source eigenstate is masked.
+    #[serde(default)]
+    masked: bool,
 }
 
 impl TryFrom<TermData> for Term {
@@ -369,11 +413,19 @@ impl TryFrom<TermData> for Term {
                 raw.weight
             ));
         }
+        let matsubara = raw
+            .matsubara
+            .unwrap_or_else(|| raw.coeff * Complex::from(raw.weight));
+        if !matsubara.is_finite() {
+            return Err("TermList: a term is not finite".to_owned());
+        }
         Ok(Term {
             en: raw.en,
             coeff: raw.coeff,
             weight: raw.weight,
             strength: raw.strength,
+            matsubara,
+            masked: raw.masked,
         })
     }
 }
@@ -411,31 +463,44 @@ impl Lehmann {
                     .cols
                     .iter()
                     .enumerate()
-                    .map(|(n, &en)| (en, kernel.map_or(Complex::ZERO, |k| k.get(m, n))))
+                    .map(|(n, &en)| {
+                        (
+                            en,
+                            kernel.map_or(Complex::ZERO, |k| k.get(m, n)),
+                            pair.col_masked[n],
+                        )
+                    })
                     .collect();
-                rows.push(row(self.beta, em, terms));
+                rows.push(row(self.beta, em, pair.row_masked[m], terms));
             }
         }
         build(self.beta, self.z_shift, rows, opts)
     }
 }
 
-/// The row of the target eigenstate of shifted energy `em`: its
-/// `(source energy, coefficient)` terms with their weights.
-fn row(beta: f64, em: f64, terms: Vec<(f64, Complex)>) -> Row {
-    let wm = (-beta * em).exp();
+/// The row of the target eigenstate of shifted energy `em`, its weight
+/// being `masked`: the `(source energy, coefficient, masked)` terms of
+/// the source eigenstates with their weights.
+fn row(beta: f64, em: f64, masked: bool, terms: Vec<(f64, Complex, bool)>) -> Row {
+    let full = (-beta * em).exp();
+    let wm = if masked { 0.0 } else { full };
     Row {
         em,
         wm,
+        masked,
         terms: terms
             .into_iter()
-            .map(|(en, coeff)| {
-                let weight = wm + (-beta * en).exp();
+            .map(|(en, coeff, masked)| {
+                let column = (-beta * en).exp();
+                let weight = if masked { wm } else { wm + column };
+                let unmasked = full + column;
                 Term {
                     en,
                     coeff,
                     weight,
                     strength: coeff * Complex::from(weight),
+                    matsubara: coeff * Complex::from(unmasked),
+                    masked,
                 }
             })
             .collect(),
@@ -461,11 +526,16 @@ fn build(beta: f64, z_shift: f64, rows: Vec<Row>, opts: &LehmannOpts) -> Result<
         }
     }
     let original: usize = rows.iter().map(|row| row.terms.len()).sum();
+    // the terms free to merge, and those touching a masked state: the
+    // latter keep their exact weight, a merged row would rebuild it from
+    // the energies
     let mut kept: Vec<Row> = Vec::new();
+    let mut pinned: Vec<Row> = Vec::new();
     let mut pruned = 0.0;
     let mut omitted = 0.0;
     for row in rows {
-        let mut terms = Vec::new();
+        let mut free = Vec::new();
+        let mut fixed = Vec::new();
         for term in row.terms {
             let strength = term.coeff.abs() * term.weight;
             let wn = term.weight - row.wm;
@@ -476,15 +546,27 @@ fn build(beta: f64, z_shift: f64, rows: Vec<Row>, opts: &LehmannOpts) -> Result<
                 omitted += term.weight;
             } else if opts.coeff_tol > 0.0 && strength / z_shift <= opts.coeff_tol {
                 pruned += strength;
+            } else if row.masked || term.masked {
+                fixed.push(term);
             } else {
-                terms.push(term);
+                free.push(term);
             }
         }
-        if !terms.is_empty() {
+        let (em, wm, masked) = (row.em, row.wm, row.masked);
+        if !free.is_empty() {
             kept.push(Row {
-                em: row.em,
-                wm: row.wm,
-                terms,
+                em,
+                wm,
+                masked,
+                terms: free,
+            });
+        }
+        if !fixed.is_empty() {
+            pinned.push(Row {
+                em,
+                wm,
+                masked,
+                terms: fixed,
             });
         }
     }
@@ -494,6 +576,7 @@ fn build(beta: f64, z_shift: f64, rows: Vec<Row>, opts: &LehmannOpts) -> Result<
         kept = rows;
         merged = bound;
     }
+    kept.extend(pinned);
     Ok(TermList {
         beta,
         z_shift,
@@ -562,11 +645,14 @@ fn merge(beta: f64, rows: Vec<Row>, pole_tol: f64) -> (Vec<Row>, f64) {
         out.push(Row {
             em: base,
             wm,
+            masked: false,
             terms: vec![Term {
                 en,
                 coeff,
                 weight,
                 strength,
+                matsubara: strength,
+                masked: false,
             }],
         });
     }
@@ -611,10 +697,10 @@ mod tests {
                 let terms = (0..cols)
                     .map(|_| {
                         let en = 4.0 * rng.next();
-                        (en, Complex::new(rng.next() - 0.5, rng.next() - 0.5))
+                        (en, Complex::new(rng.next() - 0.5, rng.next() - 0.5), false)
                     })
                     .collect();
-                row(beta, em, terms)
+                row(beta, em, false, terms)
             })
             .collect()
     }
@@ -728,9 +814,10 @@ mod tests {
         let rows = vec![row(
             beta,
             em,
+            false,
             vec![
-                (em + pole - spread / 2.0, Complex::from(c)),
-                (em + pole + spread / 2.0, Complex::from(-c)),
+                (em + pole - spread / 2.0, Complex::from(c), false),
+                (em + pole + spread / 2.0, Complex::from(-c), false),
             ],
         )];
         let exact = build(beta, z, rows.clone(), &LehmannOpts::default()).expect("exact");
@@ -788,12 +875,17 @@ mod tests {
             row(
                 beta,
                 0.0,
-                vec![(0.0, Complex::ONE), (2.0, Complex::from(2.0))],
+                false,
+                vec![(0.0, Complex::ONE, false), (2.0, Complex::from(2.0), false)],
             ),
             row(
                 beta,
                 2.0,
-                vec![(0.0, Complex::from(3.0)), (2.0, Complex::from(4.0))],
+                false,
+                vec![
+                    (0.0, Complex::from(3.0), false),
+                    (2.0, Complex::from(4.0), false),
+                ],
             ),
         ]
     }

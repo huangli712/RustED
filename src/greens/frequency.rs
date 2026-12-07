@@ -24,22 +24,41 @@ use crate::spectrum::ThermalState;
 type Key = Vec<(u8, usize, usize)>;
 
 impl TermList {
-    /// `G(i omega_n)` at the Matsubara indices `ns`:
-    /// `(1/Z) sum (w_m + w_n) K_mn / (i omega_n - (E_n - E_m))`. The
-    /// values are independent sums, evaluated at the same time with the
-    /// feature `parallel`.
+    /// `G(i omega_n)` at the Matsubara indices `ns`: the transform of
+    /// `G(tau)` of `Self::tau` over `[0, beta]`, the sum of
+    /// `(1/Z) (w_m + w_n) K_mn / (i omega_n - (E_n - E_m))` over the terms
+    /// whose target eigenstate `m` is not masked, the weights being
+    /// those before the masking. The values are independent sums,
+    /// evaluated at the same time with the feature `parallel`.
     pub fn iomega(&self, ns: &[i64]) -> Vec<Complex> {
         #[cfg(feature = "parallel")]
         let out: Vec<Complex> = ns
             .par_iter()
-            .map(|&n| self.pole_sum(Complex::new(0.0, iomega(self.beta, n))))
+            .map(|&n| self.transform(Complex::new(0.0, iomega(self.beta, n))))
             .collect();
         #[cfg(not(feature = "parallel"))]
         let out: Vec<Complex> = ns
             .iter()
-            .map(|&n| self.pole_sum(Complex::new(0.0, iomega(self.beta, n))))
+            .map(|&n| self.transform(Complex::new(0.0, iomega(self.beta, n))))
             .collect();
         out
+    }
+
+    /// The sum of the poles at `z` of the transform of the imaginary-time
+    /// function: the rows of a masked target eigenstate are left out, a
+    /// source eigenstate met on the way keeps its weight.
+    fn transform(&self, z: Complex) -> Complex {
+        let mut sum = Complex::ZERO;
+        for row in &self.rows {
+            // a masked state is no origin of a trace
+            if row.masked {
+                continue;
+            }
+            for term in &row.terms {
+                sum += term.matsubara / (z - Complex::from(term.en - row.em));
+            }
+        }
+        sum.scale(1.0 / self.z_shift)
     }
 
     /// The retarded Green's function `G^R(omega + i eta)` on the
@@ -189,7 +208,7 @@ mod tests {
 
     use crate::greens::lehmann_single;
 
-    use crate::testing::{hubbard, thermal};
+    use crate::testing::{hubbard, quarter_level, thermal};
 
     /// The Lehmann representation of all the channels among the first
     /// `n` modes of the thermal state.
@@ -337,5 +356,164 @@ mod tests {
             .map(|&omega| terms.pole_sum(Complex::new(omega, 0.2)))
             .collect();
         assert_eq!(found, expected);
+    }
+
+    /// `exp(z) - 1` of a complex `z` away from the origin.
+    fn exp_m1(z: Complex) -> Complex {
+        let e = z.exp();
+        Complex::new(e.re - 1.0, e.im)
+    }
+
+    /// The largest distance between two lists, relative to the values.
+    fn gap(a: &[Complex], b: &[Complex]) -> f64 {
+        a.iter()
+            .zip(b)
+            .map(|(&x, &y)| (x - y).abs() / (1.0 + y.abs()))
+            .fold(0.0, f64::max)
+    }
+
+    /// The single level with `e^{-beta eps} = 1/4` truncated at `0.3`:
+    /// `G(i w_n)` is the transform of the masked `G(tau)`,
+    /// `1 / (i w_n - eps)`, while the retarded continuation weights both
+    /// ends with the masked weights, `0.8 / (omega + i eta - eps)`: the
+    /// two are different objects.
+    #[test]
+    fn the_single_level_after_truncation() {
+        let (beta, eta) = (3.0, 0.2);
+        let (space, h, mode) = quarter_level(beta);
+        let state = thermal(&h, &space, beta);
+        let cut = state.truncate(0.3).expect("truncate");
+        assert!((cut.omitted - 0.2).abs() < 1e-12);
+        let eps = 4f64.ln() / beta;
+        let channels = LehmannOpts {
+            channels: vec![(mode, mode)],
+            ..Default::default()
+        };
+        let lehmann = lehmann_single(&cut.state, channels).expect("lehmann");
+        let terms = lehmann
+            .term_list(0, 0, &LehmannOpts::default())
+            .expect("terms");
+        let ns = [-7, -1, 0, 1, 4];
+        for (&n, value) in ns.iter().zip(terms.iomega(&ns)) {
+            let expected = Complex::ONE / (Complex::new(0.0, iomega(beta, n)) - Complex::from(eps));
+            assert!(
+                (value - expected).abs() < 1e-12,
+                "n = {n}: {value} vs {expected}"
+            );
+        }
+        let omegas = [-1.0, 0.0, eps, 2.0 + eps];
+        let found = terms.retarded(&omegas, eta).expect("retarded");
+        for (value, &omega) in found.iter().zip(&omegas) {
+            let expected =
+                Complex::from(1.0 - cut.omitted) / (Complex::new(omega, eta) - Complex::from(eps));
+            assert!((*value - expected).abs() < 1e-12, "{value} vs {expected}");
+        }
+        // the spectral function integrates to `1 - omitted`, not to `1`
+        assert!((terms.moment(0).re - (1.0 - cut.omitted)).abs() < 1e-12);
+    }
+
+    /// On a truncated dimer `G(i w_n)` is the transform of the masked
+    /// `G(tau)`: every term integrated from its origin, the states met
+    /// on the way keeping their weight, against a sum over the pairs of
+    /// the representation written here. The retarded continuation is
+    /// the sum with both ends weighted by the masked weights; the two
+    /// differ.
+    #[test]
+    fn the_matsubara_function_of_a_truncated_state() {
+        let (beta, eta, cutoff) = (5.0, 0.2, 0.05);
+        let (space, h) = hubbard(2, 1.0, 4.0, 2.0);
+        let state = thermal(&h, &space, beta)
+            .truncate(cutoff)
+            .expect("truncate")
+            .state;
+        let lehmann = lehmann(&state, 4);
+        assert!(
+            lehmann
+                .pairs
+                .iter()
+                .any(|pair| pair.row_masked.iter().any(|&m| m))
+        );
+        assert!(
+            lehmann
+                .pairs
+                .iter()
+                .any(|pair| pair.col_masked.iter().any(|&m| m))
+        );
+        let ns: Vec<i64> = (-6..=6).collect();
+        let omegas: Vec<f64> = (-20..=20).map(|k| k as f64 * 0.3).collect();
+        let mut apart = 0.0f64;
+        for a in 0..4usize {
+            for b in 0..4usize {
+                let terms = lehmann
+                    .term_list(a, b, &LehmannOpts::default())
+                    .expect("terms");
+                let channel = lehmann.channel(a, b, "test").expect("channel");
+                // `G(i w_n)`: every term integrated from its origin, the
+                // states met on the way keeping their weight
+                let transform = |z: Complex| {
+                    let mut sum = Complex::ZERO;
+                    for pair in &lehmann.pairs {
+                        let Some(kernel) = pair.kernels[channel].as_ref() else {
+                            continue;
+                        };
+                        for (m, &em) in pair.rows.iter().enumerate() {
+                            if pair.row_masked[m] {
+                                continue;
+                            }
+                            for (k, &en) in pair.cols.iter().enumerate() {
+                                let x = z - Complex::from(en - em);
+                                let origin = (-beta * em).exp();
+                                sum -= kernel.get(m, k).scale(origin) * exp_m1(x.scale(beta)) / x;
+                            }
+                        }
+                    }
+                    sum.scale(1.0 / lehmann.z_shift)
+                };
+                // the retarded continuation: both ends weighted by the
+                // masked weights
+                let continuation = |z: Complex| {
+                    let mut sum = Complex::ZERO;
+                    for pair in &lehmann.pairs {
+                        let Some(kernel) = pair.kernels[channel].as_ref() else {
+                            continue;
+                        };
+                        for (m, &em) in pair.rows.iter().enumerate() {
+                            let wm = if pair.row_masked[m] {
+                                0.0
+                            } else {
+                                (-beta * em).exp()
+                            };
+                            for (k, &en) in pair.cols.iter().enumerate() {
+                                let wn = if pair.col_masked[k] {
+                                    0.0
+                                } else {
+                                    (-beta * en).exp()
+                                };
+                                sum +=
+                                    kernel.get(m, k).scale(wm + wn) / (z - Complex::from(en - em));
+                            }
+                        }
+                    }
+                    sum.scale(1.0 / lehmann.z_shift)
+                };
+                let found = terms.iomega(&ns);
+                let expected: Vec<Complex> = ns
+                    .iter()
+                    .map(|&n| transform(Complex::new(0.0, iomega(beta, n))))
+                    .collect();
+                assert!(gap(&found, &expected) < 1e-12, "({a}, {b})");
+                let found = terms.retarded(&omegas, eta).expect("retarded");
+                let expected: Vec<Complex> = omegas
+                    .iter()
+                    .map(|&omega| continuation(Complex::new(omega, eta)))
+                    .collect();
+                assert!(gap(&found, &expected) < 1e-12, "({a}, {b})");
+                for &n in &ns {
+                    let z = Complex::new(0.0, iomega(beta, n));
+                    apart = apart.max((transform(z) - continuation(z)).abs());
+                }
+            }
+        }
+        assert!(apart > 1e-3, "the case is no test: {apart}");
     }
 }

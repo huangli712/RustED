@@ -61,14 +61,26 @@ impl Lehmann {
     }
 
     /// The Boltzmann weights `e^{-beta E}` of the rows and of the
-    /// columns of every pair of blocks, taken once for a grid.
+    /// columns of every pair of blocks, taken once for a grid; a masked
+    /// state has the weight zero.
     pub(super) fn weights(&self) -> Vec<(Vec<f64>, Vec<f64>)> {
         self.pairs
             .iter()
             .map(|pair| {
+                let weight = |e: f64, masked: bool| {
+                    if masked { 0.0 } else { (-self.beta * e).exp() }
+                };
                 (
-                    pair.rows.iter().map(|em| (-self.beta * em).exp()).collect(),
-                    pair.cols.iter().map(|en| (-self.beta * en).exp()).collect(),
+                    pair.rows
+                        .iter()
+                        .zip(&pair.row_masked)
+                        .map(|(&em, &masked)| weight(em, masked))
+                        .collect(),
+                    pair.cols
+                        .iter()
+                        .zip(&pair.col_masked)
+                        .map(|(&en, &masked)| weight(en, masked))
+                        .collect(),
                 )
             })
             .collect()

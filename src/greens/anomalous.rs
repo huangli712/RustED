@@ -78,7 +78,9 @@ impl Anomalous {
     /// `w_n = (2 n + 1) pi / beta`, for the channel
     /// `(modes[a], modes[b])`:
     /// `(1/Z) sum_{mn} (w_m + w_n) <m|c_a|n><n|c_b|m> /
-    /// (i w_n - (E_n - E_m))`.
+    /// (i w_n - (E_n - E_m))`, the transform of `F_ab(tau)` of
+    /// `Anomalous::tau`: the terms of a masked state `m` are left out,
+    /// the weights of the states `n` met on the way are unchanged.
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for a channel that was not
@@ -117,6 +119,10 @@ impl Anomalous {
                 continue;
             };
             for (m, em) in pair.rows.iter().enumerate() {
+                // a masked state is no origin of a trace
+                if pair.row_masked[m] {
+                    continue;
+                }
                 let wm = (-self.terms.beta * em).exp();
                 for (k, en) in pair.cols.iter().enumerate() {
                     let pole = Complex::from(en - em);
@@ -230,6 +236,8 @@ pub fn anomalous_single(ts: &ThermalState, opts: AnomalousOpts) -> Result<Anomal
                     .map(|e| e - diag.emin)
                     .collect(),
                 cols: block.evals.iter().map(|e| e - diag.emin).collect(),
+                row_masked: ts.mask(target).to_vec(),
+                col_masked: ts.mask(source).to_vec(),
                 kernels,
             });
         }
@@ -590,5 +598,41 @@ mod tests {
             anomalous.imfreq(0, 0, &[0]),
             Err(Error::InvalidInput(_))
         ));
+    }
+
+    /// A masked state is no origin of the anomalous functions: with the
+    /// cutoff `0.02` the two singlets of the pairing atom are masked,
+    /// and `F` on both axes is what is left of the closed form, the
+    /// terms of the singly occupied states. The Matsubara function is
+    /// the transform of the masked function of the imaginary time.
+    #[test]
+    fn masked_states_in_the_anomalous_functions() {
+        let (u, mu, delta, beta, cutoff) = (2.3, 0.7, 0.4, 6.5, 0.02);
+        let state = atom(u, mu, delta, beta, false);
+        let cut = state.truncate(cutoff).expect("truncate");
+        // the ground level is the doubly degenerate singly occupied one
+        let (_, f) = closed(u, mu, delta, beta);
+        // the first two terms have the singlets as origins, the last two
+        // the singly occupied states
+        let kept = &f[2..4];
+        let anomalous = anomalous_single(
+            &cut.state,
+            AnomalousOpts {
+                channels: vec![(FactorId::new(0), FactorId::new(1))],
+            },
+        )
+        .expect("anomalous");
+        let taus = [0.0, 0.4, 2.0, 5.0, beta];
+        let expected: Vec<Complex> = taus.iter().map(|&tau| in_time(kept, beta, tau)).collect();
+        let found = anomalous.tau(0, 1, &taus).expect("F(tau)");
+        assert!(distance(&found, &expected) < 1e-12, "F(tau)");
+        let ns = [-5, -1, 0, 3, 8];
+        let z = |n: i64| Complex::new(0.0, iomega(beta, n));
+        let expected: Vec<Complex> = ns.iter().map(|&n| on_the_axis(kept, z(n))).collect();
+        let found = anomalous.imfreq(0, 1, &ns).expect("F(iw)");
+        assert!(distance(&found, &expected) < 1e-12, "F(iw)");
+        // the singlets carry weight: the untruncated function differs
+        let full: Vec<Complex> = ns.iter().map(|&n| on_the_axis(&f, z(n))).collect();
+        assert!(distance(&found, &full) > 1e-3);
     }
 }

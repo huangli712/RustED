@@ -37,6 +37,16 @@ pub(super) struct Pair {
     /// Shifted energies `E_n - E_min` of the source eigenstates (columns).
     pub(super) cols: Vec<f64>,
 
+    /// Per target eigenstate, whether its thermal weight is masked: it
+    /// is then no origin of a trace and has the weight zero. A list
+    /// without a mask is not written.
+    #[serde(skip_serializing_if = "none_masked")]
+    pub(super) row_masked: Vec<bool>,
+
+    /// Per source eigenstate, whether its thermal weight is masked.
+    #[serde(skip_serializing_if = "none_masked")]
+    pub(super) col_masked: Vec<bool>,
+
     /// Per channel, the kernel `<m|F_a|n><n|F_b|m>` of the Lehmann sum:
     /// `None` for a channel the pair does not both link or whose kernel
     /// vanishes on it, no element being kept for it.
@@ -53,8 +63,31 @@ struct PairData {
     /// Shifted energies of the source eigenstates.
     cols: Vec<f64>,
 
+    /// Per target eigenstate, whether its weight is masked.
+    #[serde(default)]
+    row_masked: Vec<bool>,
+
+    /// Per source eigenstate, whether its weight is masked.
+    #[serde(default)]
+    col_masked: Vec<bool>,
+
     /// Per channel, the kernel or `None`.
     kernels: Vec<Option<Matrix>>,
+}
+
+/// Whether no state is masked.
+fn none_masked(masked: &[bool]) -> bool {
+    masked.iter().all(|&state| !state)
+}
+
+/// The masks of the `len` states: an absent list, written before the
+/// masking existed, masks nothing; one of another length is refused.
+fn masks(masked: Vec<bool>, len: usize, what: &str) -> Result<Vec<bool>, String> {
+    match masked.len() {
+        0 => Ok(vec![false; len]),
+        found if found == len => Ok(masked),
+        found => Err(format!("Pair: {found} masks for the {len} {what}")),
+    }
 }
 
 impl TryFrom<PairData> for Pair {
@@ -76,9 +109,13 @@ impl TryFrom<PairData> for Pair {
                 raw.cols.len()
             ));
         }
+        let row_masked = masks(raw.row_masked, raw.rows.len(), "target eigenstates")?;
+        let col_masked = masks(raw.col_masked, raw.cols.len(), "source eigenstates")?;
         Ok(Pair {
             rows: raw.rows,
             cols: raw.cols,
+            row_masked,
+            col_masked,
             kernels: raw.kernels,
         })
     }
@@ -268,6 +305,10 @@ impl Lehmann {
             let columns: Vec<f64> = pair.cols.iter().map(|en| (-tau * en).exp()).collect();
             let width = columns.len();
             for (m, em) in pair.rows.iter().enumerate() {
+                // a masked state is no origin of a trace
+                if pair.row_masked[m] {
+                    continue;
+                }
                 let row = (-(self.beta - tau) * em).exp();
                 if row == 0.0 {
                     continue;
@@ -299,20 +340,80 @@ impl Lehmann {
                     "Lehmann::anticommutator: the channel ({a}, {b}) was not computed"
                 ))
             })?;
+        let weights = self.weights();
         let mut sum = Complex::ZERO;
-        for pair in &self.pairs {
+        for (pair, (rows, cols)) in self.pairs.iter().zip(&weights) {
             let Some(kernel) = pair.kernels[channel].as_ref() else {
                 continue;
             };
-            for (m, em) in pair.rows.iter().enumerate() {
-                let wm = (-self.beta * em).exp();
-                for (n, en) in pair.cols.iter().enumerate() {
-                    let wn = (-self.beta * en).exp();
-                    sum += kernel.get(m, n).scale(wm + wn);
+            for (m, _) in pair.rows.iter().enumerate() {
+                for (n, _) in pair.cols.iter().enumerate() {
+                    sum += kernel.get(m, n).scale(rows[m] + cols[n]);
                 }
             }
         }
         Ok(sum.scale(1.0 / self.z_shift))
+    }
+
+    /// The density matrix `rho_ab = <c^dag_b c_a>` of the modes, in the
+    /// order of `Lehmann::modes` and row-major with `a` the row and `b`
+    /// the column: the kernel of the channel `(a, b)` summed over the
+    /// weights of its source eigenstates,
+    /// `(1/Z_shift) sum_{mn} w_n <m|c_a|n><n|c^dag_b|m>`, a masked state
+    /// counting with the weight zero. A pair of modes whose channel was
+    /// not computed gives zero.
+    pub fn density_matrix(&self) -> Vec<Complex> {
+        let k = self.modes.len();
+        let weights = self.weights();
+        let mut rho = vec![Complex::ZERO; k * k];
+        for (channel, &(a, b)) in self.channels.iter().enumerate() {
+            rho[a * k + b] = self.occupied(channel, &weights);
+        }
+        rho.iter().map(|z| z.scale(1.0 / self.z_shift)).collect()
+    }
+
+    /// The occupation `<n_mode>`: the diagonal element of the density
+    /// matrix of the channel `(mode, mode)`.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for a mode that is not among the
+    /// modes of the representation or without its computed channel.
+    pub fn n(&self, mode: FactorId) -> Result<f64, Error> {
+        let a = self.modes.iter().position(|&m| m == mode).ok_or_else(|| {
+            Error::InvalidInput(format!(
+                "Lehmann::n: the mode {} is not among the modes of the representation",
+                mode.index()
+            ))
+        })?;
+        let channel = self.channel(a, a, "n")?;
+        Ok(self
+            .occupied(channel, &self.weights())
+            .scale(1.0 / self.z_shift)
+            .re)
+    }
+
+    /// The sum of the kernel of the `channel` over the weights of the
+    /// source eigenstates of every pair, `sum_{mn} w_n K_mn`, a masked
+    /// state counting with the weight zero.
+    fn occupied(&self, channel: usize, weights: &[(Vec<f64>, Vec<f64>)]) -> Complex {
+        let mut sum = Complex::ZERO;
+        for (pair, (_, cols)) in self.pairs.iter().zip(weights) {
+            let Some(kernel) = pair.kernels[channel].as_ref() else {
+                continue;
+            };
+            let width = cols.len();
+            for line in kernel.raw().chunks_exact(width) {
+                let mut acc = Complex::ZERO;
+                for (z, &w) in line.iter().zip(cols) {
+                    // a masked state has the weight zero
+                    if w != 0.0 {
+                        acc += z.scale(w);
+                    }
+                }
+                sum += acc;
+            }
+        }
+        sum
     }
 }
 
@@ -428,6 +529,8 @@ pub fn lehmann_single(ts: &ThermalState, opts: LehmannOpts) -> Result<Lehmann, E
                     .map(|e| e - diag.emin)
                     .collect(),
                 cols: block.evals.iter().map(|e| e - diag.emin).collect(),
+                row_masked: ts.mask(target).to_vec(),
+                col_masked: ts.mask(source).to_vec(),
                 kernels,
             });
         }
@@ -445,12 +548,14 @@ pub fn lehmann_single(ts: &ThermalState, opts: LehmannOpts) -> Result<Lehmann, E
 mod tests {
     use super::*;
 
+    use std::f64::consts::PI;
+
     use crate::basis::{BlockBasis, Charge, Factor, Sector, Space, Spin};
     use crate::ops::Term;
     use crate::spectrum::{DiagOpts, ThermalState};
 
     use crate::spectrum::diagonalize;
-    use crate::testing::{hubbard, thermal};
+    use crate::testing::{atom, empty_level, hubbard, quarter_level, thermal};
 
     /// One channel `(a, a)` of the mode `a`.
     fn diagonal(a: FactorId) -> LehmannOpts {
@@ -836,5 +941,324 @@ mod tests {
         ] {
             assert!((x - y).abs() <= 1e-12 * y);
         }
+    }
+
+    /// A masked state is no origin of a trace and counts with the weight
+    /// zero where both ends are weighted: the single level with
+    /// `e^{-beta eps} = 1/4` truncated at `0.3` loses `0.2`, and
+    /// `G(tau) = -0.8 exp(-eps tau)`, the anticommutator `0.8` (the
+    /// integral of the spectral function), the spectral function the
+    /// Lorentzian of strength `0.8`, and `G^> = G^R = -i 0.8
+    /// exp(-i eps t)`, `G^< = 0`.
+    #[test]
+    fn masked_states_in_the_lehmann_representation() {
+        let beta = 3.0;
+        let (space, h, mode) = quarter_level(beta);
+        let state = thermal(&h, &space, beta);
+        let cut = state.truncate(0.3).expect("truncate");
+        assert!((cut.omitted - 0.2).abs() < 1e-12);
+        let lehmann = lehmann_single(&cut.state, diagonal(mode)).expect("lehmann");
+        let eps = 4f64.ln() / beta;
+        let strength = Complex::from(1.0 - cut.omitted);
+        let taus = [0.0, 0.5, 1.7, beta];
+        let g = lehmann.tau(0, 0, &taus).expect("tau");
+        for (g, &tau) in g.iter().zip(&taus) {
+            let expected = strength.scale((-eps * tau).exp());
+            assert!((*g + expected).abs() < 1e-12, "{g} vs {expected}");
+        }
+        let anti = lehmann.anticommutator(0, 0).expect("sum");
+        assert!((anti - strength).abs() < 1e-12, "{anti}");
+        let (eta, omegas) = (0.2, [-1.0, 0.0, eps, 2.0 + eps]);
+        let a = lehmann
+            .spectral_function(0, 0, &omegas, eta)
+            .expect("spectral");
+        for (a, &omega) in a.iter().zip(&omegas) {
+            let d = omega - eps;
+            let expected = strength.re * eta / (PI * (d * d + eta * eta));
+            assert!((a - expected).abs() < 1e-12, "{a} vs {expected}");
+        }
+        let times = [0.0, 0.7, -2.3, 12.5];
+        let gtr = lehmann.greens_gtr(0, 0, &times).expect(">");
+        let les = lehmann.greens_les(0, 0, &times).expect("<");
+        let ret = lehmann.greens_ret(0, 0, &times).expect("R");
+        for k in 0..times.len() {
+            let phase = Complex::from_polar(1.0, -eps * times[k]);
+            let expected = strength * phase * Complex::new(0.0, -1.0);
+            assert!((gtr[k] - expected).abs() < 1e-12);
+            assert_eq!(les[k], Complex::ZERO);
+            assert!((ret[k] - expected).abs() < 1e-12);
+        }
+    }
+
+    /// An empty level at `beta eps = 40` truncated at `1e-10`: the
+    /// particle pole is kept, the anticommutator is `1 - omitted`, and
+    /// `G(0^+)` differs from `-(1 - n)` by at most the omitted weight.
+    #[test]
+    fn the_particle_pole_of_an_empty_level_is_kept() {
+        let beta = 2.0;
+        let (space, h, mode) = empty_level(beta);
+        let state = thermal(&h, &space, beta);
+        let cut = state.truncate(1e-10).expect("truncate");
+        let tiny = (-40f64).exp();
+        assert!((cut.omitted - tiny / (1.0 + tiny)).abs() < 1e-17);
+        let lehmann = lehmann_single(&cut.state, diagonal(mode)).expect("lehmann");
+        let anti = lehmann.anticommutator(0, 0).expect("sum");
+        assert!((anti.re - (1.0 - cut.omitted)).abs() < 1e-15, "{anti}");
+        let g0 = lehmann.tau(0, 0, &[0.0]).expect("tau")[0];
+        let n = cut.state.n(mode).expect("n");
+        assert!((g0 + Complex::from(1.0 - n)).abs() <= cut.omitted * (1.0 + 1e-12));
+    }
+
+    /// The masks are JSON: a masked representation comes back with its
+    /// masks and the same values, one without a mask writes none, and a
+    /// mask of another length than the states of its pair is refused.
+    #[test]
+    fn the_masks_are_json() {
+        let (beta, u) = (20.0, 3.0);
+        let (space, h, up, _) = atom(u, u / 2.0);
+        let state = thermal(&h, &space, beta);
+        let cut = state.clone().truncate(1e-6).expect("truncate");
+        let opts = diagonal(up);
+        let found = lehmann_single(&cut.state, opts.clone()).expect("lehmann");
+        assert!(
+            found
+                .pairs
+                .iter()
+                .any(|pair| pair.row_masked.iter().any(|&m| m))
+        );
+        let json = serde_json::to_string(&found).expect("serialize");
+        let back: Lehmann = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back.pairs.len(), found.pairs.len());
+        for (x, y) in back.pairs.iter().zip(&found.pairs) {
+            assert_eq!(x.row_masked, y.row_masked);
+            assert_eq!(x.col_masked, y.col_masked);
+        }
+        let taus = [0.0, 4.0, 10.0, beta];
+        let x = found.tau(0, 0, &taus).expect("tau");
+        let y = back.tau(0, 0, &taus).expect("tau");
+        assert!(x.iter().zip(&y).all(|(x, y)| (*x - *y).abs() <= 1e-13));
+
+        // without a masked state the representation writes no mask
+        let plain = lehmann_single(&state, opts).expect("lehmann");
+        assert!(
+            plain
+                .pairs
+                .iter()
+                .all(|pair| pair.row_masked.iter().all(|&m| !m))
+        );
+        let json = serde_json::to_string(&plain).expect("serialize");
+        assert!(!json.contains("masked"), "{json}");
+        let back: Lehmann = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(
+            back.tau(0, 0, &taus).expect("tau"),
+            plain.tau(0, 0, &taus).expect("tau")
+        );
+
+        let mut value = serde_json::to_value(&found).expect("value");
+        let pair = found
+            .pairs
+            .iter()
+            .position(|pair| pair.rows.len() != 1)
+            .expect("a pair of two rows");
+        value["pairs"][pair]["row_masked"] = serde_json::json!([true]);
+        let error = serde_json::from_value::<Lehmann>(value).expect_err("length");
+        assert!(error.to_string().contains("masks for"), "{error}");
+    }
+
+    /// A cutoff of zero changes nothing: the representation of the state
+    /// `truncate(0.0)` returns, and its term lists, evaluate bit for bit
+    /// as those of the state itself, with and without approximations.
+    #[test]
+    fn a_zero_cutoff_changes_nothing() {
+        let (space, h) = hubbard(2, 0.6, 2.3, 1.1);
+        let beta = 5.0;
+        let state = thermal(&h, &space, beta);
+        let plain = state.clone().truncate(0.0).expect("zero").state;
+        let modes = space.original_order();
+        let opts = LehmannOpts {
+            channels: vec![(modes[0], modes[0]), (modes[2], modes[2])],
+            ..Default::default()
+        };
+        let a = lehmann_single(&state, opts.clone()).expect("lehmann");
+        let b = lehmann_single(&plain, opts).expect("lehmann");
+        let taus = [0.0, 0.3, 1.7, 4.0, beta];
+        let times = [0.0, 0.3, 1.7, 4.0, 12.5, -0.9];
+        let omegas = [-3.0, -0.5, 0.0, 1.1, 4.0];
+        let ns = [-3, -1, 0, 2, 7];
+        for c in 0..2usize {
+            assert_eq!(
+                a.tau(c, c, &taus).expect("tau"),
+                b.tau(c, c, &taus).expect("tau")
+            );
+            assert_eq!(
+                a.spectral_function(c, c, &omegas, 0.1).expect("spectral"),
+                b.spectral_function(c, c, &omegas, 0.1).expect("spectral")
+            );
+            assert_eq!(
+                a.greens_gtr(c, c, &times).expect(">"),
+                b.greens_gtr(c, c, &times).expect(">")
+            );
+            assert_eq!(
+                a.greens_les(c, c, &times).expect("<"),
+                b.greens_les(c, c, &times).expect("<")
+            );
+            assert_eq!(
+                a.greens_ret(c, c, &times).expect("R"),
+                b.greens_ret(c, c, &times).expect("R")
+            );
+            assert_eq!(
+                a.anticommutator(c, c).expect("sum"),
+                b.anticommutator(c, c).expect("sum")
+            );
+            for list in [
+                LehmannOpts::default(),
+                LehmannOpts {
+                    pole_tol: 1e-3,
+                    coeff_tol: 1e-4,
+                    thermal_cutoff: 1e-6,
+                    ..Default::default()
+                },
+            ] {
+                let x = a.term_list(c, c, &list).expect("terms");
+                let y = b.term_list(c, c, &list).expect("terms");
+                assert_eq!(x.len(), y.len());
+                assert_eq!(x.tau(&taus).expect("tau"), y.tau(&taus).expect("tau"));
+                assert_eq!(x.iomega(&ns), y.iomega(&ns));
+                assert_eq!(
+                    x.retarded(&omegas, 0.1).expect("retarded"),
+                    y.retarded(&omegas, 0.1).expect("retarded")
+                );
+                assert_eq!(
+                    x.spectral_function(&omegas, 0.1).expect("spectral"),
+                    y.spectral_function(&omegas, 0.1).expect("spectral")
+                );
+                assert_eq!(x.moment(2), y.moment(2));
+            }
+        }
+    }
+
+    /// `Lehmann::density_matrix` and `Lehmann::n` are those of the thermal
+    /// state up to the order of the sums: on the Hubbard atom, the dimer
+    /// and the dimer with an imaginary hopping, with every pair of modes
+    /// a channel in a scrambled order and on a truncated state. A pair of
+    /// modes without its channel gives zero; a mode that is not listed or
+    /// without its diagonal channel is refused.
+    #[test]
+    fn the_density_matrix_from_the_kernels() {
+        let dimer = hubbard(2, 1.0, 4.0, 2.0);
+        let ids = dimer.0.original_order();
+        let hop = Complex::new(0.0, 0.7);
+        let imaginary = dimer.1.clone()
+            + Expr::new(hop, vec![Elem::Create(ids[0]), Elem::Annihilate(ids[2])])
+            + Expr::new(
+                hop.conj(),
+                vec![Elem::Create(ids[2]), Elem::Annihilate(ids[0])],
+            );
+        let atom = hubbard(1, 0.0, 1.7, 0.6);
+        let models = [
+            (atom.0, atom.1, 4.0, None),
+            (dimer.0.clone(), dimer.1, 5.0, Some(0.05)),
+            (dimer.0, imaginary, 5.0, None),
+        ];
+        for (space, h, beta, cutoff) in models {
+            let state = thermal(&h, &space, beta);
+            let state = match cutoff {
+                Some(cutoff) => state.truncate(cutoff).expect("truncate").state,
+                None => state,
+            };
+            let modes = space.original_order();
+            let k = modes.len();
+            // every pair of modes a channel, the diagonal ones last
+            let mut channels: Vec<(FactorId, FactorId)> = (0..k)
+                .flat_map(|a| (0..k).map(move |b| (modes[a], modes[b])))
+                .collect();
+            channels.reverse();
+            let lehmann = lehmann_single(
+                &state,
+                LehmannOpts {
+                    channels,
+                    ..Default::default()
+                },
+            )
+            .expect("lehmann");
+            // the modes follow their first appearance, the last one first here
+            assert_eq!(lehmann.modes()[0], modes[k - 1]);
+            let position = |mode: FactorId| {
+                lehmann
+                    .modes()
+                    .iter()
+                    .position(|&m| m == mode)
+                    .expect("listed")
+            };
+            let expected = state.density_matrix(modes).expect("rho");
+            let found = lehmann.density_matrix();
+            assert_eq!(found.len(), k * k);
+            for (a, &first) in modes.iter().enumerate() {
+                for (b, &second) in modes.iter().enumerate() {
+                    let x = found[position(first) * k + position(second)];
+                    let y = expected[a * k + b];
+                    assert!(
+                        (x - y).abs() < 1e-13 * (1.0 + y.abs()),
+                        "({a}, {b}): {x} vs {y}"
+                    );
+                }
+                let x = lehmann.n(first).expect("n");
+                let y = state.n(first).expect("n");
+                assert!((x - y).abs() < 1e-13, "the mode {first:?}: {x} vs {y}");
+            }
+        }
+
+        // Two modes with an imaginary hopping, the diagonal channel of
+        // the second one missing.
+        let ids = [FactorId::new(0), FactorId::new(1)];
+        let space = Space::new(vec![
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Up,
+            },
+            Factor::Fermion {
+                site: 1,
+                orbital: 0,
+                spin: Spin::Up,
+            },
+        ])
+        .expect("Space::new");
+        let hop = Complex::new(0.0, 0.4);
+        let h = Expr::from_terms(vec![
+            Term::new(Complex::from(-0.3), vec![Elem::Number(ids[0])]),
+            Term::new(Complex::from(-0.3), vec![Elem::Number(ids[1])]),
+            Term::new(hop, vec![Elem::Create(ids[0]), Elem::Annihilate(ids[1])]),
+            Term::new(
+                hop.conj(),
+                vec![Elem::Create(ids[1]), Elem::Annihilate(ids[0])],
+            ),
+        ]);
+        let state = thermal(&h, &space, 5.0);
+        let lehmann = lehmann_single(
+            &state,
+            LehmannOpts {
+                channels: vec![(ids[0], ids[0]), (ids[0], ids[1]), (ids[1], ids[0])],
+                ..Default::default()
+            },
+        )
+        .expect("lehmann");
+        let found = lehmann.density_matrix();
+        let reference = state.density_matrix(&ids).expect("rho");
+        for slot in 0..3 {
+            assert!(
+                (found[slot] - reference[slot]).abs() < 1e-13,
+                "the entry {slot}"
+            );
+        }
+        // the channel `(1, 1)` is missing: zero where the state holds `<n_1>`
+        assert_eq!(found[3], Complex::ZERO);
+        assert!(reference[3].re > 1e-3);
+        assert!((lehmann.n(ids[0]).expect("n") - reference[0].re).abs() < 1e-13);
+        assert!(matches!(lehmann.n(ids[1]), Err(Error::InvalidInput(_))));
+        assert!(matches!(
+            lehmann.n(FactorId::new(7)),
+            Err(Error::InvalidInput(_))
+        ));
     }
 }
