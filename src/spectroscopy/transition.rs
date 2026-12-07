@@ -1,0 +1,1193 @@
+//
+// Project : RustED (风荷)
+// File    : src/spectroscopy/transition.rs
+// Author  : Li Huang (email: huangli at caep.cn)
+// Purpose : the X-ray transitions, the light and their operators
+//
+
+use std::f64::consts::{FRAC_1_SQRT_2, PI};
+
+use crate::basis::{Factor, FactorId, Space};
+use crate::complex::Complex;
+use crate::error::Error;
+use crate::ops::{Elem, Expr, Term};
+
+use crate::models::gaunt;
+use crate::models::real_order;
+
+/// A deviation of at most this amount is rounding.
+const TOLERANCE: f64 = 1e-12;
+
+/// The magnetic numbers of the real `p` harmonics `(x, y, z)`.
+const CARTESIAN: [isize; 3] = [-1, 1, 0];
+
+/// An X-ray transition between a core shell and valence orbitals: the
+/// absorbed photon takes an electron from a core orbital to a valence
+/// one. The core shell and the valence shell are complete shells of
+/// `4 l + 2` spin orbitals `2 a + s`, the orbital `a` in the order of
+/// `EDRIXS` and the spin `s` (0 up, 1 down), the angular momentum `l`
+/// following from the number of the modes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Transition {
+    /// The core orbitals, among them the hole is left.
+    pub core: Vec<FactorId>,
+
+    /// The valence orbitals the electron reaches.
+    pub valence: Vec<FactorId>,
+
+    /// The multipole of the transition.
+    pub kind: TransitionKind,
+}
+
+/// The multipole of a transition and its radial matrix element.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TransitionKind {
+    /// An electric dipole transition.
+    Dipole {
+        /// The radial matrix element.
+        radial: f64,
+    },
+
+    /// An electric quadrupole transition.
+    Quadrupole {
+        /// The radial matrix element.
+        radial: f64,
+    },
+}
+
+/// The light incident on the sample.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Light {
+    /// Linearly polarized along the unit vector `epsilon`.
+    Linear {
+        /// The polarization vector.
+        epsilon: [f64; 3],
+    },
+
+    /// Circularly polarized, traveling along the unit vector `axis`: the
+    /// polarization `(e_1 + i handedness e_2) / sqrt(2)` in the
+    /// transverse frame `(e_1, e_2)` of the axis, a right-handed one
+    /// with the axis. With the axis as the quantization axis the
+    /// handedness `+1` raises the magnetic number of the electron by
+    /// one and `-1` lowers it.
+    Circular {
+        /// `+1` or `-1`.
+        handedness: i8,
+
+        /// The direction of propagation.
+        axis: [f64; 3],
+    },
+
+    /// Isotropic: the average over the three linear polarizations `x`,
+    /// `y` and `z`, defined for a dipole transition alone.
+    Isotropic,
+
+    /// Unpolarized light traveling along the `direction` of
+    /// `transition_operators`: the average over the two linear
+    /// polarizations transverse to it.
+    Unpolarized,
+}
+
+/// The polarization of the outgoing photon that is counted.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Analysis {
+    /// Linear, perpendicular to the scattering plane.
+    Sigma,
+
+    /// Linear, in the scattering plane.
+    Pi,
+
+    /// Both linear channels; the intensities are summed.
+    Unanalyzed,
+}
+
+/// The scattering geometry of RIXS: the outgoing photon leaves under
+/// the `angle` from the direction `incoming` of the incident one. The
+/// scattering plane holds `incoming` and, for linearly polarized
+/// incident light, its polarization; otherwise the first transverse
+/// vector of `incoming`. The `azimuth` turns the plane around the
+/// incident direction.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Geometry {
+    /// The direction of the incident photon, a unit vector.
+    pub incoming: [f64; 3],
+
+    /// The scattering angle, between `0` and `pi`.
+    pub angle: f64,
+
+    /// The azimuth of the scattering plane, in radians.
+    pub azimuth: f64,
+
+    /// The polarization of the outgoing photon that is counted.
+    pub analysis: Analysis,
+}
+
+impl Geometry {
+    /// The outgoing photon leaves along the incident direction, both
+    /// transverse polarizations counted.
+    pub fn headon(incoming: [f64; 3]) -> Geometry {
+        Geometry {
+            incoming,
+            angle: 0.0,
+            azimuth: 0.0,
+            analysis: Analysis::Unanalyzed,
+        }
+    }
+
+    /// The outgoing photon is scattered by `angle`, its `pi`
+    /// polarization counted.
+    pub fn pi(incoming: [f64; 3], angle: f64) -> Geometry {
+        Geometry {
+            incoming,
+            angle,
+            azimuth: 0.0,
+            analysis: Analysis::Pi,
+        }
+    }
+
+    /// The outgoing photon is scattered by `angle`, its `sigma`
+    /// polarization counted.
+    pub fn sigma(incoming: [f64; 3], angle: f64) -> Geometry {
+        Geometry {
+            incoming,
+            angle,
+            azimuth: 0.0,
+            analysis: Analysis::Sigma,
+        }
+    }
+}
+
+/// The angular momenta of the core shell and of the valence shell of
+/// the `transition`.
+fn shells(space: &Space, transition: &Transition) -> Result<(usize, usize), Error> {
+    let n = space.n_factors();
+    for (name, modes) in [
+        ("core", transition.core.as_slice()),
+        ("valence", transition.valence.as_slice()),
+    ] {
+        for id in modes {
+            if id.index() >= n || !matches!(space.factor(*id), Factor::Fermion { .. }) {
+                return Err(Error::InvalidInput(format!(
+                    "transition: the {name} mode {} is not a fermion of the space",
+                    id.index()
+                )));
+            }
+        }
+        let count = modes.len();
+        if !(2..=18).contains(&count) || count % 4 != 2 {
+            return Err(Error::InvalidInput(format!(
+                "transition: the {name} shell is `4 l + 2` spin orbitals of `l` at most 4, got {count} modes"
+            )));
+        }
+    }
+    if transition
+        .valence
+        .iter()
+        .any(|id| transition.core.contains(id))
+    {
+        return Err(Error::InvalidInput(
+            "transition: a core orbital is among the valence orbitals".to_owned(),
+        ));
+    }
+    Ok((
+        (transition.core.len() - 2) / 4,
+        (transition.valence.len() - 2) / 4,
+    ))
+}
+
+/// The dot product.
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+/// The cross product.
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+/// Whether `v` is a unit vector.
+fn unit(v: [f64; 3]) -> bool {
+    (dot(v, v) - 1.0).abs() <= TOLERANCE
+}
+
+/// The transverse frame `(e_1, e_2)` of the unit vector `axis`, right
+/// handed with it: `e_1` lies in the plane of the axis and `z`, or is
+/// `x` when the axis is along `z`.
+fn transverse(axis: [f64; 3]) -> ([f64; 3], [f64; 3]) {
+    let mut first = cross(axis, [0.0, 0.0, 1.0]);
+    if dot(first, first) <= TOLERANCE {
+        first = [1.0, 0.0, 0.0];
+    }
+    let norm = dot(first, first).sqrt();
+    let first = first.map(|x| x / norm);
+    (first, cross(axis, first))
+}
+
+/// The real vector as a complex one.
+fn complex(v: [f64; 3]) -> [Complex; 3] {
+    v.map(Complex::from)
+}
+
+/// The matrix `<v| T |c>` over the spin orbitals of the valence shell
+/// (the rows) and of the core shell (the columns), without the radial
+/// matrix element: `T` is `epsilon . r^` for a dipole transition and
+/// `(epsilon . r^)(k . r^)` for a quadrupole one, the photon traveling
+/// along `k`.
+fn angular(
+    transition: &Transition,
+    lc: usize,
+    lv: usize,
+    epsilon: [Complex; 3],
+    k: [f64; 3],
+) -> Vec<Vec<Complex>> {
+    let orbital = |mv: isize, mc: isize| -> Complex {
+        match transition.kind {
+            TransitionKind::Dipole { .. } => CARTESIAN
+                .iter()
+                .zip(epsilon)
+                .map(|(&mi, e)| e.scale((4.0 * PI / 3.0).sqrt() * gaunt(lv, mv, 1, mi, lc, mc)))
+                .sum(),
+            TransitionKind::Quadrupole { .. } => {
+                // the real quadrupole harmonics: the component
+                // `sum_ij epsilon_i k_j G(2 M, 1 i, 1 j)` of the
+                // symmetrized `epsilon (x) k` tensor times `<v| Y_2M |c>`
+                real_order(2)
+                    .iter()
+                    .map(|&m2| {
+                        let tensor: Complex = (0..3)
+                            .flat_map(|i| (0..3).map(move |j| (i, j)))
+                            .map(|(i, j)| {
+                                epsilon[i]
+                                    .scale(k[j] * gaunt(2, m2, 1, CARTESIAN[i], 1, CARTESIAN[j]))
+                            })
+                            .sum();
+                        // `r_i = sqrt(4 pi / 3) Y_{1 i}` on the unit sphere
+                        tensor
+                            .scale(4.0 * PI / 3.0)
+                            .scale(gaunt(lv, mv, 2, m2, lc, mc))
+                    })
+                    .sum()
+            }
+        }
+    };
+    let (core, valence) = (real_order(lc), real_order(lv));
+    // the spin orbital `2 a + s` carries the spin `s` on both sides
+    (0..2 * valence.len())
+        .map(|v| {
+            (0..2 * core.len())
+                .map(|c| {
+                    if v % 2 == c % 2 {
+                        orbital(valence[v / 2], core[c / 2])
+                    } else {
+                        Complex::ZERO
+                    }
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// The absorption operator of the polarization `epsilon`, the photon
+/// traveling along `k`:
+/// `sum_{vc} radial <v| T |c> c_v^dag c_c`.
+fn absorption(
+    transition: &Transition,
+    lc: usize,
+    lv: usize,
+    epsilon: [Complex; 3],
+    k: [f64; 3],
+) -> Expr {
+    let radial = match transition.kind {
+        TransitionKind::Dipole { radial } | TransitionKind::Quadrupole { radial } => radial,
+    };
+    let matrix = angular(transition, lc, lv, epsilon, k);
+    let mut terms = Vec::new();
+    for (v, valence) in transition.valence.iter().enumerate() {
+        for (c, core) in transition.core.iter().enumerate() {
+            let value = matrix[v][c].scale(radial);
+            if value != Complex::ZERO {
+                terms.push(Term::new(
+                    value,
+                    vec![Elem::Create(*valence), Elem::Annihilate(*core)],
+                ));
+            }
+        }
+    }
+    Expr::from_terms(terms)
+}
+
+/// The polarizations of the `light` and the direction it travels along;
+/// `direction` is the one given to `transition_operators`. A dipole
+/// transition traveling nowhere takes `[0, 0, 1]`.
+fn channels(
+    light: &Light,
+    direction: Option<[f64; 3]>,
+    quadrupole: bool,
+) -> Result<(Vec<[Complex; 3]>, [f64; 3]), Error> {
+    let refuse = |what: &str| Error::InvalidInput(format!("transition_operators: {what}"));
+    if direction.is_some_and(|k| !unit(k)) {
+        return Err(refuse("the direction is not a unit vector"));
+    }
+    Ok(match light {
+        Light::Linear { epsilon } => {
+            if !unit(*epsilon) {
+                return Err(refuse("the polarization is not a unit vector"));
+            }
+            if direction.is_some_and(|k| dot(*epsilon, k).abs() > TOLERANCE) {
+                return Err(refuse(
+                    "the polarization is not transverse to the direction",
+                ));
+            }
+            if quadrupole && direction.is_none() {
+                return Err(refuse("a quadrupole transition needs the direction"));
+            }
+            (
+                vec![complex(*epsilon)],
+                direction.unwrap_or([0.0, 0.0, 1.0]),
+            )
+        }
+        Light::Circular { handedness, axis } => {
+            if handedness.abs() != 1 {
+                return Err(refuse("the handedness is `+1` or `-1`"));
+            }
+            if !unit(*axis) {
+                return Err(refuse("the axis is not a unit vector"));
+            }
+            if direction.is_some_and(|k| dot(*axis, k) < 1.0 - TOLERANCE) {
+                return Err(refuse("the direction is not the axis"));
+            }
+            let (first, second) = transverse(*axis);
+            let h = f64::from(*handedness);
+            (
+                vec![std::array::from_fn(|i| {
+                    Complex::new(first[i], h * second[i]).scale(FRAC_1_SQRT_2)
+                })],
+                *axis,
+            )
+        }
+        Light::Isotropic => {
+            if quadrupole {
+                return Err(refuse(
+                    "isotropic light is defined for a dipole transition alone",
+                ));
+            }
+            if direction.is_some() {
+                return Err(refuse("isotropic light has no direction"));
+            }
+            (
+                vec![
+                    complex([1.0, 0.0, 0.0]),
+                    complex([0.0, 1.0, 0.0]),
+                    complex([0.0, 0.0, 1.0]),
+                ],
+                [0.0, 0.0, 1.0],
+            )
+        }
+        Light::Unpolarized => {
+            let Some(k) = direction else {
+                return Err(refuse("unpolarized light needs the direction"));
+            };
+            let (first, second) = transverse(k);
+            (vec![complex(first), complex(second)], k)
+        }
+    })
+}
+
+/// The absorption operators of the `transition` under the `light`, one
+/// per orthogonal polarization channel: the spectra are averaged over
+/// the channels, the operators are not. A dipole transition needs the
+/// polarization alone, a quadrupole one also the `direction` of the
+/// photon; isotropic light is `x`, `y`, `z` and unpolarized light the
+/// two polarizations transverse to `direction`.
+///
+/// The matrix elements are those of the normalized spherical tensors:
+/// `<l_v m_v| C^k_q |l_c m_c>` with `C^k_q = sqrt(4 pi / (2 k + 1))
+/// Y_{kq}`, a linear polarization `epsilon` giving `epsilon . r^` and a
+/// quadrupole one `(epsilon . r^)(k . r^)`, the contraction of the five
+/// spherical components of the symmetrized `epsilon (x) k` tensor with
+/// the `C^2_q`, evaluated through the Gaunt coefficients of the real
+/// harmonics.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for a core or a valence shell that is
+/// not a complete shell of fermions of `space`, a polarization, an axis
+/// or a direction that is not a unit vector, a polarization that is not
+/// transverse to the direction, a quadrupole transition without its
+/// direction or under isotropic light, unpolarized light without its
+/// direction, and a handedness that is not `+1` or `-1`.
+pub fn transition_operators(
+    space: &Space,
+    transition: &Transition,
+    light: &Light,
+    direction: Option<[f64; 3]>,
+) -> Result<Vec<Expr>, Error> {
+    let (lc, lv) = shells(space, transition)?;
+    let quadrupole = matches!(transition.kind, TransitionKind::Quadrupole { .. });
+    let (polarizations, k) = channels(light, direction, quadrupole)?;
+    Ok(polarizations
+        .iter()
+        .map(|epsilon| absorption(transition, lc, lv, *epsilon, k))
+        .collect())
+}
+
+/// The direction of the outgoing photon and its polarization channels,
+/// unit vectors transverse to it: `sigma` perpendicular to the
+/// scattering plane and `pi` in it.
+fn outgoing(light: &Light, geometry: &Geometry) -> Result<([f64; 3], Vec<[f64; 3]>), Error> {
+    let refuse = |what: &str| Error::InvalidInput(format!("outgoing_operators: {what}"));
+    let incoming = geometry.incoming;
+    if !unit(incoming) {
+        return Err(refuse("the incident direction is not a unit vector"));
+    }
+    if !geometry.angle.is_finite() || !(0.0..=PI).contains(&geometry.angle) {
+        return Err(refuse("the scattering angle lies between 0 and pi"));
+    }
+    if !geometry.azimuth.is_finite() {
+        return Err(refuse("the azimuth is not finite"));
+    }
+    // the reference vector of the scattering plane
+    let first = match light {
+        Light::Linear { epsilon } => {
+            if !unit(*epsilon) {
+                return Err(refuse("the incident polarization is not a unit vector"));
+            }
+            if dot(*epsilon, incoming).abs() > TOLERANCE {
+                return Err(refuse(
+                    "the incident polarization is not transverse to the incident direction",
+                ));
+            }
+            *epsilon
+        }
+        Light::Circular { axis, .. } => {
+            if !unit(*axis) || dot(*axis, incoming).abs() < 1.0 - TOLERANCE {
+                return Err(refuse(
+                    "the circular light does not travel along the incident direction",
+                ));
+            }
+            transverse(*axis).0
+        }
+        _ => transverse(incoming).0,
+    };
+    let mut reference = first;
+    let second = cross(incoming, reference);
+    // the azimuth turns the plane around the incident direction
+    let (sin, cos) = geometry.azimuth.sin_cos();
+    for i in 0..3 {
+        reference[i] = cos * first[i] + sin * second[i];
+    }
+    let sigma = cross(incoming, reference);
+    let (sin, cos) = geometry.angle.sin_cos();
+    let direction = std::array::from_fn(|i| cos * incoming[i] + sin * reference[i]);
+    let pi = cross(direction, sigma);
+    let polarizations = match geometry.analysis {
+        Analysis::Sigma => vec![sigma],
+        Analysis::Pi => vec![pi],
+        Analysis::Unanalyzed => vec![sigma, pi],
+    };
+    Ok((direction, polarizations))
+}
+
+/// The emission operators `D_out^dag` of the `transition` for the
+/// outgoing photon of the `geometry`, one per polarization channel
+/// counted: the outgoing direction and the `sigma` and `pi` polarizations
+/// follow from the incident direction, the scattering angle and, for
+/// linearly polarized incident light, its polarization. An emission
+/// operator is the Hermitian conjugate of the absorption operator of
+/// the outgoing polarization, `D_out^dag = sum_{vc} radial <v| T |c>^*
+/// c_c^dag c_v`: the amplitude of the outgoing photon enters conjugated.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for the errors of
+/// `transition_operators` about the shells, for an incident direction,
+/// a polarization or a scattering angle out of place.
+pub fn outgoing_operators(
+    space: &Space,
+    transition: &Transition,
+    incoming: &Light,
+    geometry: Geometry,
+) -> Result<Vec<Expr>, Error> {
+    let (lc, lv) = shells(space, transition)?;
+    let (direction, polarizations) = outgoing(incoming, &geometry)?;
+    Ok(polarizations
+        .iter()
+        .map(|epsilon| absorption(transition, lc, lv, complex(*epsilon), direction).dagger())
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::basis::{Sector, Spin};
+
+    /// The nodes and the weights of the Gauss-Legendre rule of eight
+    /// points on `[-1, 1]`.
+    const GAUSS: [(f64, f64); 4] = [
+        (0.1834346424956498, 0.362683783378362),
+        (0.525532409916329, 0.31370664587788727),
+        (0.7966664774136267, 0.22238103445337448),
+        (0.9602898564975363, 0.10122853629037626),
+    ];
+
+    /// A space holding a valence shell of the angular momentum `lv`
+    /// and a core shell of `lc`, and the transition between them.
+    fn model(lv: usize, lc: usize, kind: TransitionKind) -> (Space, Transition) {
+        let valence: Vec<FactorId> = (0..4 * lv + 2).map(FactorId::new).collect();
+        let core: Vec<FactorId> = (4 * lv + 2..4 * lv + 4 * lc + 4)
+            .map(FactorId::new)
+            .collect();
+        let factors = (0..4 * lv + 4 * lc + 4)
+            .map(|a| Factor::Fermion {
+                site: 0,
+                orbital: a,
+                spin: Spin::Up,
+            })
+            .collect();
+        let space = Space::new(factors).expect("Space::new");
+        let transition = Transition {
+            core,
+            valence,
+            kind,
+        };
+        (space, transition)
+    }
+
+    /// The matrix `<valence| D |core>` of the operator `d` between the
+    /// one-electron states of the shells, the rows and the columns in
+    /// the order of the modes of the transition.
+    fn matrix(space: &Space, transition: &Transition, d: &Expr) -> Vec<Vec<Complex>> {
+        let (valence, core) = (transition.valence.as_slice(), transition.core.as_slice());
+        let rows = Sector::from_occupations(space, &[(valence, 1), (core, 0)]).expect("rows");
+        let columns = Sector::from_occupations(space, &[(valence, 0), (core, 1)]).expect("cols");
+        let m = d.assemble(space, &columns, &rows, 0.0).expect("assemble");
+        (0..m.nrows())
+            .map(|i| (0..m.ncols()).map(|j| m.get(i, j)).collect())
+            .collect()
+    }
+
+    /// The largest distance between the two matrices.
+    fn distance(a: &[Vec<Complex>], b: &[Vec<Complex>]) -> f64 {
+        a.iter()
+            .zip(b)
+            .flat_map(|(x, y)| x.iter().zip(y))
+            .map(|(x, y)| (*x - *y).abs())
+            .fold(0.0, f64::max)
+    }
+
+    /// A polynomial on the unit sphere.
+    type Polynomial = Box<dyn Fn(f64, f64, f64) -> f64>;
+
+    /// The integral of `f` over the unit sphere: eight Gauss-Legendre
+    /// points in the cosine of the polar angle and sixteen trapezoidal
+    /// ones in the azimuth, exact for the polynomials of the tests.
+    fn integral(f: &dyn Fn(f64, f64, f64) -> f64) -> f64 {
+        let mut total = 0.0;
+        for &(node, weight) in &GAUSS {
+            for sign in [1.0, -1.0] {
+                let c = sign * node;
+                let s = (1.0 - c * c).sqrt();
+                for k in 0..16 {
+                    let phi = 2.0 * PI * k as f64 / 16.0;
+                    total += weight * (2.0 * PI / 16.0) * f(s * phi.cos(), s * phi.sin(), c);
+                }
+            }
+        }
+        total
+    }
+
+    /// The Cartesian form of the real harmonic of the orbital `a` of
+    /// the shell `l` on the unit sphere, for `l` at most 2, and its
+    /// norm.
+    fn harmonic(l: usize, a: usize) -> (Polynomial, f64) {
+        let poly: Polynomial = match (l, real_order(l)[a]) {
+            (0, 0) => Box::new(|_, _, _| 1.0),
+            (1, -1) => Box::new(|x, _, _| x),
+            (1, 1) => Box::new(|_, y, _| y),
+            (1, 0) => Box::new(|_, _, z| z),
+            (2, 0) => Box::new(|_, _, z| 3.0 * z * z - 1.0),
+            (2, -1) => Box::new(|x, _, z| x * z),
+            (2, 1) => Box::new(|_, y, z| y * z),
+            (2, -2) => Box::new(|x, y, _| x * x - y * y),
+            (2, 2) => Box::new(|x, y, _| x * y),
+            _ => unreachable!("a harmonic of the tests"),
+        };
+        let norm = integral(&|x, y, z| poly(x, y, z).powi(2)).sqrt();
+        (poly, norm)
+    }
+
+    /// `<v| T |c>` by the Cartesian forms and the integral over the
+    /// sphere, for shells of `l` at most 2: `T` is the dipole
+    /// `epsilon . r` or the quadrupole `(epsilon . r)(k . r)`, without
+    /// the radial element.
+    fn reference(
+        transition: &Transition,
+        lc: usize,
+        lv: usize,
+        epsilon: [Complex; 3],
+        k: [f64; 3],
+    ) -> Vec<Vec<Complex>> {
+        let value = |a: usize, b: usize| -> Complex {
+            let (pv, nv) = harmonic(lv, a);
+            let (pc, nc) = harmonic(lc, b);
+            let dipole = |x: f64, y: f64, z: f64| -> Complex {
+                epsilon[0] * x + epsilon[1] * y + epsilon[2] * z
+            };
+            let integrand = |x: f64, y: f64, z: f64| -> f64 { pv(x, y, z) * pc(x, y, z) };
+            match transition.kind {
+                TransitionKind::Dipole { .. } => Complex::new(
+                    integral(&|x, y, z| dipole(x, y, z).re * integrand(x, y, z)),
+                    integral(&|x, y, z| dipole(x, y, z).im * integrand(x, y, z)),
+                ),
+                TransitionKind::Quadrupole { .. } => {
+                    let quadrupole = |x: f64, y: f64, z: f64| -> Complex {
+                        dipole(x, y, z) * (k[0] * x + k[1] * y + k[2] * z)
+                    };
+                    Complex::new(
+                        integral(&|x, y, z| quadrupole(x, y, z).re * integrand(x, y, z)),
+                        integral(&|x, y, z| quadrupole(x, y, z).im * integrand(x, y, z)),
+                    )
+                }
+            }
+            .scale(1.0 / (nv * nc))
+        };
+        (0..2 * (2 * lv + 1))
+            .map(|v| {
+                (0..2 * (2 * lc + 1))
+                    .map(|c| {
+                        if v % 2 == c % 2 {
+                            value(v / 2, c / 2)
+                        } else {
+                            Complex::ZERO
+                        }
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// The operators of the `light` as matrices.
+    fn operators(
+        space: &Space,
+        transition: &Transition,
+        light: &Light,
+        direction: Option<[f64; 3]>,
+    ) -> Vec<Vec<Vec<Complex>>> {
+        transition_operators(space, transition, light, direction)
+            .expect("operators")
+            .iter()
+            .map(|d| matrix(space, transition, d))
+            .collect()
+    }
+
+    /// The dipole elements are those of the Cartesian forms for `s` to
+    /// `p` and `p` to `d`, the quadrupole ones for `s` to `d` and
+    /// `p` to `f` being covered by the selection rules below: real,
+    /// linear and circular polarizations alike.
+    #[test]
+    fn the_elements_are_those_of_the_cartesian_forms() {
+        for (lv, lc, kind) in [
+            (1, 0, TransitionKind::Dipole { radial: 1.0 }),
+            (2, 1, TransitionKind::Dipole { radial: 1.0 }),
+            (2, 0, TransitionKind::Quadrupole { radial: 1.0 }),
+        ] {
+            let (space, transition) = model(lv, lc, kind);
+            let quadrupole = matches!(kind, TransitionKind::Quadrupole { .. });
+            let lights = [
+                Light::Linear {
+                    epsilon: [1.0, 0.0, 0.0],
+                },
+                Light::Linear {
+                    epsilon: [FRAC_1_SQRT_2, FRAC_1_SQRT_2, 0.0],
+                },
+                Light::Circular {
+                    handedness: 1,
+                    axis: [0.0, 0.0, 1.0],
+                },
+                Light::Circular {
+                    handedness: -1,
+                    axis: [0.0, 0.0, 1.0],
+                },
+            ];
+            for light in &lights {
+                let found = operators(&space, &transition, light, Some([0.0, 0.0, 1.0]));
+                assert_eq!(found.len(), 1);
+                // the polarization vector the channel carries
+                let epsilon = match light {
+                    Light::Linear { epsilon } => complex(*epsilon),
+                    Light::Circular { handedness, .. } => [
+                        Complex::from(FRAC_1_SQRT_2),
+                        Complex::new(0.0, f64::from(*handedness) * FRAC_1_SQRT_2),
+                        Complex::ZERO,
+                    ],
+                    _ => unreachable!("the lights of the test"),
+                };
+                let expected = reference(&transition, lc, lv, epsilon, [0.0, 0.0, 1.0]);
+                let worst = distance(&found[0], &expected);
+                assert!(worst <= 1e-13, "lv {lv} lc {lc} {light:?}: {worst}");
+            }
+            // the dipole alone goes without a direction
+            let bare = transition_operators(&space, &transition, &lights[0], None);
+            assert_eq!(bare.is_err(), quadrupole);
+        }
+    }
+
+    /// Outside the selection rules everything vanishes: a dipole
+    /// changes `l` by one and keeps the spin, a quadrupole by zero or
+    /// two, and a known element is right, `<d z^2| z |p z>` is
+    /// `2 / sqrt(15)`.
+    #[test]
+    fn the_selection_rules_hold() {
+        for (lv, lc, kind, allowed) in [
+            (1, 0, TransitionKind::Dipole { radial: 1.0 }, true),
+            (2, 0, TransitionKind::Dipole { radial: 1.0 }, false),
+            (2, 0, TransitionKind::Quadrupole { radial: 1.0 }, true),
+            (2, 1, TransitionKind::Quadrupole { radial: 1.0 }, false),
+            (3, 1, TransitionKind::Quadrupole { radial: 1.0 }, true),
+            (4, 2, TransitionKind::Quadrupole { radial: 1.0 }, true),
+        ] {
+            let (space, transition) = model(lv, lc, kind);
+            let found = operators(
+                &space,
+                &transition,
+                &Light::Linear {
+                    epsilon: [1.0, 0.0, 0.0],
+                },
+                Some([0.0, 0.0, 1.0]),
+            );
+            assert_eq!(found.len(), 1);
+            let mut non_zero = 0;
+            for (v, row) in found[0].iter().enumerate() {
+                for (c, z) in row.iter().enumerate() {
+                    if *z != Complex::ZERO {
+                        assert!(allowed, "lv {lv} lc {lc}");
+                        assert_eq!(v % 2, c % 2, "the spin is kept");
+                        non_zero += 1;
+                    }
+                }
+            }
+            assert_eq!(non_zero != 0, allowed, "lv {lv} lc {lc}");
+        }
+        let (space, transition) = model(2, 1, TransitionKind::Dipole { radial: 1.0 });
+        let z = operators(
+            &space,
+            &transition,
+            &Light::Linear {
+                epsilon: [0.0, 0.0, 1.0],
+            },
+            None,
+        )
+        .remove(0);
+        // `z` keeps the magnetic number: `<d z^2| z |p z>` is
+        // `2 / sqrt(15)`, `<d zx| z |p x>` and `<d zy| z |p y>` are
+        // `1 / sqrt(5)`, the orbitals in the order `(z^2, zx, zy,
+        // x^2 - y^2, xy)` and `(x, y, z)`
+        for (v, row) in z.iter().enumerate() {
+            for (c, &value) in row.iter().enumerate() {
+                let expected = match (v / 2, c / 2) {
+                    (0, 2) => 2.0 / 15.0_f64.sqrt(),
+                    (1, 0) | (2, 1) => 1.0 / 5.0_f64.sqrt(),
+                    _ => 0.0,
+                };
+                let expected = if v % 2 == c % 2 { expected } else { 0.0 };
+                assert!((value.re - expected).abs() <= 1e-14, "{v} {c}: {value}");
+            }
+        }
+    }
+
+    /// Summed over the three linear polarizations and over the complete
+    /// valence shell, the dipole strength does not depend on the core
+    /// orbital; summed over the real harmonics of degree 2, neither
+    /// does the quadrupole one.
+    #[test]
+    fn the_summed_strength_does_not_depend_on_the_core_orbital() {
+        for (lv, lc, degree) in [
+            (1, 0, 1),
+            (2, 1, 1),
+            (3, 2, 1),
+            (2, 0, 2),
+            (3, 1, 2),
+            (4, 2, 2),
+        ] {
+            let mut strength = vec![0.0; 2 * lc + 1];
+            for mk in real_order(degree) {
+                for (c, mc) in real_order(lc).iter().enumerate() {
+                    strength[c] += real_order(lv)
+                        .iter()
+                        .map(|mv| {
+                            (4.0 * PI / (2 * degree + 1) as f64)
+                                * gaunt(lv, *mv, degree, mk, lc, *mc).powi(2)
+                        })
+                        .sum::<f64>();
+                }
+            }
+            for s in &strength[1..] {
+                assert!(
+                    (s - strength[0]).abs() <= 1e-12 * strength[0],
+                    "lv {lv} lc {lc} k {degree}"
+                );
+            }
+        }
+    }
+
+    /// Isotropic light is the three linear polarizations, unpolarized
+    /// light the two transverse ones, which are orthogonal, and
+    /// circular light the coherent sum `(e_1 + i e_2) / sqrt(2)` that
+    /// changes the magnetic number by the handedness.
+    #[test]
+    fn the_light_gives_its_channels() {
+        let (space, transition) = model(2, 1, TransitionKind::Dipole { radial: 1.0 });
+        let linear = |e: [f64; 3]| {
+            operators(&space, &transition, &Light::Linear { epsilon: e }, None).remove(0)
+        };
+        let isotropic = operators(&space, &transition, &Light::Isotropic, None);
+        assert_eq!(isotropic.len(), 3);
+        for (found, e) in isotropic
+            .iter()
+            .zip([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
+        {
+            assert!(distance(found, &linear(e)) <= 1e-14);
+        }
+        let unpolarized = operators(
+            &space,
+            &transition,
+            &Light::Unpolarized,
+            Some([0.0, 0.0, 1.0]),
+        );
+        assert_eq!(unpolarized.len(), 2);
+        let overlap: f64 = unpolarized[0]
+            .iter()
+            .zip(&unpolarized[1])
+            .flat_map(|(a, b)| a.iter().zip(b))
+            .map(|(a, b)| (*a * *b).re)
+            .sum();
+        assert!(overlap.abs() <= 1e-14);
+        let (x, y) = (linear([1.0, 0.0, 0.0]), linear([0.0, 1.0, 0.0]));
+        assert!(distance(&unpolarized[0], &x) <= 1e-14);
+        assert!(distance(&unpolarized[1], &y) <= 1e-14);
+
+        // circular light along `z`: `(x + i y) / sqrt(2)`, which raises
+        // the magnetic number by one
+        let plus = operators(
+            &space,
+            &transition,
+            &Light::Circular {
+                handedness: 1,
+                axis: [0.0, 0.0, 1.0],
+            },
+            None,
+        )
+        .remove(0);
+        for ((v, row), xr) in plus.iter().enumerate().zip(&x) {
+            for ((c, &value), &xv) in row.iter().enumerate().zip(xr) {
+                let expected = (xv + Complex::I * y[v][c]).scale(FRAC_1_SQRT_2);
+                assert!((value - expected).abs() <= 1e-14);
+            }
+        }
+    }
+
+    /// The unitary change from the complex harmonics to the real ones
+    /// of the order of `EDRIXS`, by their definition:
+    /// `Y_{l,m} = sum_mu t[mu][a] Y_l^mu`.
+    fn change(l: usize) -> Vec<Vec<Complex>> {
+        let mus: Vec<isize> = (-(l as isize)..=(l as isize)).collect();
+        mus.iter()
+            .map(|&mu| {
+                real_order(l)
+                    .iter()
+                    .map(|&m| {
+                        // `(-1)^m`, the same for `m` and `-m`
+                        let sign = if m.rem_euclid(2) == 0 { 1.0 } else { -1.0 };
+                        if m == 0 {
+                            Complex::from(f64::from(u8::from(mu == 0)))
+                        } else if m < 0 {
+                            // `(Y^m + (-1)^m Y^{-m}) / sqrt(2)`
+                            match mu {
+                                mu if mu == m => Complex::from(FRAC_1_SQRT_2),
+                                mu if mu == -m => Complex::from(sign * FRAC_1_SQRT_2),
+                                _ => Complex::ZERO,
+                            }
+                        } else {
+                            // `i (Y^{-m} - (-1)^m Y^m) / sqrt(2)`
+                            match mu {
+                                mu if mu == -m => Complex::new(0.0, FRAC_1_SQRT_2),
+                                mu if mu == m => Complex::new(0.0, -sign * FRAC_1_SQRT_2),
+                                _ => Complex::ZERO,
+                            }
+                        }
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// The product of two matrices.
+    fn product(a: &[Vec<Complex>], b: &[Vec<Complex>]) -> Vec<Vec<Complex>> {
+        (0..a.len())
+            .map(|i| {
+                (0..b[0].len())
+                    .map(|j| (0..b.len()).map(|k| a[i][k] * b[k][j]).sum::<Complex>())
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// The adjoint of the matrix.
+    fn adjoint(a: &[Vec<Complex>]) -> Vec<Vec<Complex>> {
+        (0..a[0].len())
+            .map(|i| (0..a.len()).map(|j| a[j][i].conj()).collect())
+            .collect()
+    }
+
+    /// Circular light of handedness `h` along the quantization axis is
+    /// `- h C^1_h`: in the complex harmonics it changes the magnetic
+    /// number by `h` and its elements are `- h sqrt(2 / 5)` times the
+    /// Clebsch-Gordan coefficients `<1 m_c, 1 h | 2 m_v>` of a `p` to
+    /// `d` transition, `sqrt(2 / 5)` being
+    /// `sqrt((2 l_c + 1) / (2 l_v + 1)) <1 0, 1 0 | 2 0>`.
+    #[test]
+    fn circular_light_is_the_spherical_component_in_the_complex_basis() {
+        let (space, transition) = model(2, 1, TransitionKind::Dipole { radial: 1.0 });
+        for handedness in [1, -1] {
+            let found = operators(
+                &space,
+                &transition,
+                &Light::Circular {
+                    handedness,
+                    axis: [0.0, 0.0, 1.0],
+                },
+                None,
+            )
+            .remove(0);
+            // the spin-up block of the operator, then the complex basis
+            let block: Vec<Vec<Complex>> = (0..5)
+                .map(|a| (0..3).map(|b| found[2 * a][2 * b]).collect())
+                .collect();
+            let complex = product(&product(&change(2), &block), &adjoint(&change(1)));
+            // `<1 m_c, 1 h | 2 m_c + h>`
+            let cg = |mc: isize| -> f64 {
+                match mc * handedness as isize {
+                    1 => 1.0,
+                    0 => FRAC_1_SQRT_2,
+                    -1 => 1.0 / 6.0_f64.sqrt(),
+                    _ => unreachable!("a magnetic number of the `p` shell"),
+                }
+            };
+            for (i, mv) in (-(2isize)..=2).enumerate() {
+                for (j, mc) in (-(1isize)..=1).enumerate() {
+                    let expected = if mv == mc + handedness as isize {
+                        Complex::from(-f64::from(handedness) * (2.0_f64 / 5.0).sqrt() * cg(mc))
+                    } else {
+                        Complex::ZERO
+                    };
+                    assert!(
+                        (complex[i][j] - expected).abs() <= 1e-13,
+                        "handedness {handedness}: m_v {mv} m_c {mc}: {} vs {expected}",
+                        complex[i][j]
+                    );
+                }
+            }
+        }
+    }
+
+    /// The scattering geometry gives the outgoing direction and the
+    /// `sigma` and `pi` polarizations by hand: `z` in, `x` polarized,
+    /// scattered by 90 degrees in the `x z` plane leaves along `x` with
+    /// the `pi` polarization along `z` and the `sigma` one along `y`;
+    /// the head-on geometry leaves along `z` with both transverse
+    /// polarizations; the azimuth turns the plane.
+    #[test]
+    fn the_geometry_gives_the_outgoing_polarizations() {
+        let horizontal = Light::Linear {
+            epsilon: [1.0, 0.0, 0.0],
+        };
+        let vertical = Light::Linear {
+            epsilon: [0.0, 0.0, 1.0],
+        };
+        let (direction, polarizations) =
+            outgoing(&horizontal, &Geometry::pi([0.0, 0.0, 1.0], PI / 2.0)).expect("pi");
+        assert!((direction[0] - 1.0).abs() <= 1e-14 && direction[1].abs() <= 1e-14);
+        assert_eq!(polarizations.len(), 1);
+        assert!((polarizations[0][2] - 1.0).abs() <= 1e-14);
+        let (direction, polarizations) =
+            outgoing(&horizontal, &Geometry::sigma([0.0, 0.0, 1.0], PI / 2.0)).expect("sigma");
+        assert!((direction[0] - 1.0).abs() <= 1e-14);
+        assert_eq!(polarizations.len(), 1);
+        assert!((polarizations[0][1] - 1.0).abs() <= 1e-14);
+        let (direction, polarizations) =
+            outgoing(&horizontal, &Geometry::headon([0.0, 0.0, 1.0])).expect("headon");
+        assert!((direction[2] - 1.0).abs() <= 1e-14);
+        assert_eq!(polarizations.len(), 2);
+        for e in &polarizations {
+            assert!(e[2].abs() <= 1e-14 && unit(*e));
+        }
+        // the plane is turned by the azimuth: the outgoing photon
+        // leaves along `y`
+        let turned = Geometry {
+            azimuth: PI / 2.0,
+            ..Geometry::pi([0.0, 0.0, 1.0], PI / 2.0)
+        };
+        let (direction, _) = outgoing(&horizontal, &turned).expect("azimuth");
+        assert!(direction[0].abs() <= 1e-14 && (direction[1] - 1.0).abs() <= 1e-14);
+        // `x` in, `z` polarized: the `x z` plane is seen from the side
+        let (direction, polarizations) =
+            outgoing(&vertical, &Geometry::pi([1.0, 0.0, 0.0], PI / 2.0)).expect("pi");
+        assert!((direction[2] - 1.0).abs() <= 1e-14);
+        assert!((polarizations[0][0] - 1.0).abs() <= 1e-14);
+        // unpolarized light takes the first transverse vector of `z`,
+        // which is `x`
+        let (direction, _) = outgoing(
+            &Light::Unpolarized,
+            &Geometry::sigma([0.0, 0.0, 1.0], PI / 2.0),
+        )
+        .expect("unpolarized");
+        assert!((direction[0] - 1.0).abs() <= 1e-14);
+        // refused: an incident polarization along the line of flight, a
+        // direction that is not a unit vector, an angle beyond `pi`
+        assert!(outgoing(&vertical, &Geometry::pi([0.0, 0.0, 1.0], PI / 2.0)).is_err());
+        assert!(outgoing(&vertical, &Geometry::sigma([2.0, 0.0, 0.0], PI / 2.0)).is_err());
+        assert!(outgoing(&vertical, &Geometry::sigma([1.0, 0.0, 0.0], -0.1)).is_err());
+    }
+
+    /// The emission operator is the Hermitian conjugate of the
+    /// absorption operator of the outgoing polarization: `z` in, `x`
+    /// polarized, scattered by 90 degrees leaves `pi` polarized along
+    /// `z`.
+    #[test]
+    fn the_emission_operator_is_the_adjunct_of_the_absorption() {
+        let (space, transition) = model(1, 0, TransitionKind::Dipole { radial: 2.0 });
+        let emission = outgoing_operators(
+            &space,
+            &transition,
+            &Light::Linear {
+                epsilon: [1.0, 0.0, 0.0],
+            },
+            Geometry::pi([0.0, 0.0, 1.0], PI / 2.0),
+        )
+        .expect("emission");
+        assert_eq!(emission.len(), 1);
+        // `<core| D^dag |valence>`: the columns are the valence states
+        let (valence, core) = (transition.valence.as_slice(), transition.core.as_slice());
+        let rows = Sector::from_occupations(&space, &[(valence, 0), (core, 1)]).expect("rows");
+        let columns = Sector::from_occupations(&space, &[(valence, 1), (core, 0)]).expect("cols");
+        let found = emission[0]
+            .assemble(&space, &columns, &rows, 0.0)
+            .expect("assemble");
+        let absorption = operators(
+            &space,
+            &transition,
+            &Light::Linear {
+                epsilon: [0.0, 0.0, 1.0],
+            },
+            None,
+        )
+        .remove(0);
+        for (v, row) in absorption.iter().enumerate() {
+            for (c, &value) in row.iter().enumerate() {
+                assert!((found.get(c, v) - value.conj()).abs() <= 1e-14);
+            }
+        }
+    }
+
+    /// What cannot serve is refused: a polarization, an axis or a
+    /// direction that is not a unit vector, a polarization that is not
+    /// transverse to the direction, a quadrupole transition without its
+    /// direction or under isotropic light, unpolarized light without its
+    /// direction, a handedness of another value, a shell of another
+    /// size and a shell outside the space.
+    #[test]
+    fn bad_light_and_bad_transitions_are_refused() {
+        let (space, transition) = model(2, 1, TransitionKind::Dipole { radial: 1.0 });
+        let quadrupole = Transition {
+            kind: TransitionKind::Quadrupole { radial: 1.0 },
+            ..transition.clone()
+        };
+        let refused =
+            |found: Result<Vec<Expr>, Error>| matches!(found, Err(Error::InvalidInput(_)));
+        let z = [0.0, 0.0, 1.0];
+        let lights = [
+            (
+                Light::Linear {
+                    epsilon: [2.0, 0.0, 0.0],
+                },
+                None,
+                &transition,
+            ),
+            (
+                Light::Linear {
+                    epsilon: [1.0, 0.0, 0.0],
+                },
+                Some([1.0, 0.0, 0.0]),
+                &transition,
+            ),
+            (
+                Light::Linear {
+                    epsilon: [1.0, 0.0, 0.0],
+                },
+                Some([2.0, 0.0, 0.0]),
+                &transition,
+            ),
+            (
+                Light::Linear {
+                    epsilon: [1.0, 0.0, 0.0],
+                },
+                None,
+                &quadrupole,
+            ),
+            (Light::Isotropic, None, &quadrupole),
+            (Light::Isotropic, Some(z), &transition),
+            (Light::Unpolarized, None, &transition),
+            (
+                Light::Circular {
+                    handedness: 0,
+                    axis: z,
+                },
+                None,
+                &transition,
+            ),
+            (
+                Light::Circular {
+                    handedness: 1,
+                    axis: [2.0, 0.0, 0.0],
+                },
+                None,
+                &transition,
+            ),
+            (
+                Light::Circular {
+                    handedness: 1,
+                    axis: z,
+                },
+                Some([1.0, 0.0, 0.0]),
+                &transition,
+            ),
+        ];
+        for (light, direction, of) in &lights {
+            assert!(
+                refused(transition_operators(&space, of, light, *direction)),
+                "{light:?}"
+            );
+        }
+        // shells of another size, and outside a smaller space
+        let short = Transition {
+            core: transition.core[..3].to_vec(),
+            ..transition.clone()
+        };
+        assert!(refused(transition_operators(
+            &space,
+            &short,
+            &Light::Isotropic,
+            None
+        )));
+        let (small, _) = model(0, 0, TransitionKind::Dipole { radial: 1.0 });
+        assert!(refused(transition_operators(
+            &small,
+            &transition,
+            &Light::Isotropic,
+            None
+        )));
+    }
+}

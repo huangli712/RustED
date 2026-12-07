@@ -1,0 +1,1266 @@
+//
+// Project : RustED (风荷)
+// File    : src/spectroscopy/xas.rs
+// Author  : Li Huang (email: huangli at caep.cn)
+// Purpose : the X-ray absorption spectrum
+//
+
+use std::f64::consts::PI;
+
+use serde::{Deserialize, Serialize};
+
+use crate::complex::Complex;
+use crate::correlation::Broadening;
+use crate::error::Error;
+use crate::linalg::{Matrix, eigh};
+use crate::ops::Expr;
+use crate::realtime::RealTime;
+use crate::spectrum::{Diagonalized, ThermalState};
+
+use crate::correlation::line;
+
+/// A spectrum on a grid of energies.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Spectrum {
+    /// The energies of the grid, as they were given.
+    pub omega: Vec<f64>,
+
+    /// The intensity at each energy of the grid.
+    pub intensity: Vec<f64>,
+}
+
+/// The options of an X-ray absorption spectrum.
+#[derive(Clone, Debug)]
+pub struct XasOpts {
+    /// The incident photon energies, at least one.
+    pub omega: Vec<f64>,
+
+    /// The energy added to the excitation energies `E_n - E_m`: it
+    /// places the spectrum when the Hamiltonians do not carry the
+    /// binding energy of the core level.
+    pub edge: f64,
+
+    /// The initial states of a population below it are left out.
+    pub cutoff: f64,
+
+    /// The line shape of the lifetime of the core hole, of unit
+    /// integral.
+    pub broadening: Broadening,
+
+    /// `xas_lanczos` accepts the solution of the resolvent when its
+    /// certified error, relative to the norm of the solution, is at most
+    /// this; `xas` does not use it.
+    pub tolerance: f64,
+
+    /// The largest number of Krylov vectors `xas_lanczos` builds for one
+    /// right-hand side: it fails when the certificate does not hold by
+    /// then.
+    pub krylov: usize,
+}
+
+/// A grid is usable: at least one value, all finite.
+pub(super) fn check_grid(grid: &[f64], what: &str) -> Result<(), Error> {
+    if grid.is_empty() {
+        return Err(Error::InvalidInput(format!("the grid of {what} is empty")));
+    }
+    if grid.iter().any(|x| !x.is_finite()) {
+        return Err(Error::InvalidInput(format!(
+            "a value of the grid of {what} is not finite"
+        )));
+    }
+    Ok(())
+}
+
+/// The options the spectra share are usable: a finite edge, a cutoff
+/// in `[0, 1)` and a broadening of finite positive width.
+pub(super) fn check_common(edge: f64, cutoff: f64, broadening: Broadening) -> Result<(), Error> {
+    if !edge.is_finite() {
+        return Err(Error::InvalidInput("the edge is not finite".to_owned()));
+    }
+    if !cutoff.is_finite() || !(0.0..1.0).contains(&cutoff) {
+        return Err(Error::InvalidInput(
+            "the cutoff lies in `[0, 1)`".to_owned(),
+        ));
+    }
+    let (width, what) = match broadening {
+        Broadening::Lorentzian(eta) => (eta, "half width"),
+        Broadening::Gaussian(sigma) => (sigma, "standard deviation"),
+    };
+    if !width.is_finite() || width <= 0.0 {
+        return Err(Error::InvalidInput(format!(
+            "the {what} of the broadening must be finite and positive, got {width}"
+        )));
+    }
+    Ok(())
+}
+
+/// The options of an absorption spectrum are usable.
+fn check(opts: &XasOpts) -> Result<(), Error> {
+    check_grid(&opts.omega, "energies")?;
+    check_common(opts.edge, opts.cutoff, opts.broadening)
+}
+
+/// The X-ray absorption spectrum of the `initial` thermal state under
+/// the absorption operator `d`, per polarization channel:
+/// `I(omega) = sum_m p_m sum_n |<n| D |m>|^2 L(omega - edge - E_n +
+/// E_m)` over the initial eigenstates `m` of the population `p_m` and
+/// the eigenstates `n` of the one-core-hole spectrum `hole`, `L` the
+/// unit line shape of the broadening. The populations are those of the
+/// `ThermalState`: a masked state weighs nothing, a state of a
+/// population below `opts.cutoff` is left out. The spectra of the
+/// channels of a light are averaged by the caller. The energies are the
+/// absolute eigenvalues of the two spectra.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for an empty or non-finite grid, a
+/// non-finite edge, a `cutoff` outside `[0, 1)`, a width of the
+/// broadening that is not finite and positive, and for spectra that do
+/// not come from the same space, and the errors of
+/// `Diagonalized::cross` for an operator that maps an initial state
+/// outside the blocks of `hole`.
+pub fn xas(
+    initial: &ThermalState,
+    hole: &Diagonalized,
+    d: &Expr,
+    opts: &XasOpts,
+) -> Result<Spectrum, Error> {
+    check(opts)?;
+    let first = initial.diagonalized();
+    if first.space != hole.space {
+        return Err(Error::InvalidInput(
+            "xas: the initial and the intermediate states do not come from the same space"
+                .to_owned(),
+        ));
+    }
+    let z = initial.shifted_partition_function();
+    // the lines: their position on the photon energy axis and their
+    // integrated intensity
+    let mut lines = Vec::new();
+    for (p, block) in first.blocks.iter().enumerate() {
+        for (q, matrix) in first.cross(hole, d, p, 0.0)? {
+            let target = &hole.blocks[q];
+            for (m, &weight) in initial.weights(p).iter().enumerate() {
+                let population = weight / z;
+                if population < opts.cutoff {
+                    continue;
+                }
+                for (n, &energy) in target.evals.iter().enumerate() {
+                    let intensity = matrix.get(n, m).abs_sqr() * population;
+                    if intensity == 0.0 {
+                        continue;
+                    }
+                    lines.push((opts.edge + energy - block.evals[m], intensity));
+                }
+            }
+        }
+    }
+    let intensity = opts
+        .omega
+        .iter()
+        .map(|&omega| {
+            lines
+                .iter()
+                .map(|&(position, intensity)| intensity * line(opts.broadening, omega - position))
+                .sum()
+        })
+        .collect();
+    Ok(Spectrum {
+        omega: opts.omega.clone(),
+        intensity,
+    })
+}
+
+/// A deviation of at most this fraction of the largest entry of a
+/// density matrix is rounding.
+const HERMITICITY: f64 = 1e-10;
+
+/// The density matrix of the states without a core hole at an instant,
+/// in the eigenbasis of the Hamiltonian they evolve under.
+#[derive(Clone, Debug)]
+pub struct Transient {
+    /// The spectrum of the states without a core hole: after a quench
+    /// the post-quench one, the eigenvectors those of `RealTime::post`.
+    spectrum: Diagonalized,
+
+    /// Per block, the density matrix in the eigenbasis of the block.
+    rho: Vec<Matrix>,
+}
+
+impl Transient {
+    /// The density matrices `rho`, one per block of the `spectrum`, in
+    /// the eigenbasis of the block: finite, Hermitian and positive
+    /// semidefinite.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for a number of matrices other than
+    /// the number of blocks, a matrix of another order than its block, a
+    /// non-finite entry, a matrix that is not Hermitian or not positive
+    /// semidefinite beyond rounding, and the errors of `eigh`.
+    pub fn new(spectrum: Diagonalized, rho: Vec<Matrix>) -> Result<Transient, Error> {
+        if rho.len() != spectrum.blocks.len() {
+            return Err(Error::InvalidInput(format!(
+                "Transient::new: {} density matrices for {} blocks",
+                rho.len(),
+                spectrum.blocks.len()
+            )));
+        }
+        for (b, (block, matrix)) in spectrum.blocks.iter().zip(&rho).enumerate() {
+            let n = block.basis.len();
+            if matrix.nrows() != n || matrix.ncols() != n {
+                return Err(Error::InvalidInput(format!(
+                    "Transient::new: the density matrix of the block {b} is {}x{}, the block has {n} states",
+                    matrix.nrows(),
+                    matrix.ncols()
+                )));
+            }
+            if matrix.raw().iter().any(|z| !z.is_finite()) {
+                return Err(Error::InvalidInput(format!(
+                    "Transient::new: the density matrix of the block {b} holds a non-finite entry"
+                )));
+            }
+            let scale = matrix.raw().iter().map(|z| z.abs()).fold(0.0, f64::max);
+            for i in 0..n {
+                for j in 0..n {
+                    if (matrix.get(i, j) - matrix.get(j, i).conj()).abs() > HERMITICITY * scale {
+                        return Err(Error::InvalidInput(format!(
+                            "Transient::new: the density matrix of the block {b} is not Hermitian"
+                        )));
+                    }
+                }
+            }
+            let (values, _) = eigh(matrix)?;
+            if values.iter().any(|&e| e < -HERMITICITY * scale) {
+                return Err(Error::InvalidInput(format!(
+                    "Transient::new: the density matrix of the block {b} is not positive semidefinite"
+                )));
+            }
+        }
+        Ok(Transient { spectrum, rho })
+    }
+
+    /// The density matrix at the time `t` of the quench `real_time`: the
+    /// initial density matrix of every block in the eigenbasis of the
+    /// post-quench Hamiltonian carries the phase
+    /// `e^{-i (E_k - E_l) t}`, `rho_kl(t) = M_kl e^{-i (E_k - E_l) t}`.
+    /// The populations of the eigenbasis do not change, the time
+    /// dependence lies in the coherences alone.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for a time that is not finite.
+    pub fn from_real_time(real_time: &RealTime, t: f64) -> Result<Transient, Error> {
+        if !t.is_finite() {
+            return Err(Error::InvalidInput(format!(
+                "Transient::from_real_time: the time {t} is not finite"
+            )));
+        }
+        let post = real_time.post();
+        let mut rho = Vec::with_capacity(post.blocks.len());
+        for (b, block) in post.blocks.iter().enumerate() {
+            let n = block.evals.len();
+            let mut f = Matrix::zeros(n);
+            for k in 0..n {
+                for l in 0..n {
+                    let phase = Complex::from_polar(1.0, -(block.evals[k] - block.evals[l]) * t);
+                    f.set(k, l, real_time.initial(b).get(k, l) * phase);
+                }
+            }
+            rho.push(f);
+        }
+        // the density matrix of a quench is Hermitian and positive
+        // semidefinite by construction
+        Ok(Transient {
+            spectrum: post.clone(),
+            rho,
+        })
+    }
+
+    /// The spectrum of the states without a core hole.
+    pub fn spectrum(&self) -> &Diagonalized {
+        &self.spectrum
+    }
+
+    /// The density matrix of the block `block`, in the eigenbasis of the
+    /// block.
+    pub fn rho(&self, block: usize) -> Option<&Matrix> {
+        self.rho.get(block)
+    }
+}
+
+/// `sum_{m m'} row_m rho_{m m'} conj(row_{m'})`: the intensity the
+/// amplitudes `row` carry through the density matrix `rho`, real for a
+/// Hermitian `rho`.
+pub(super) fn coherence(rho: &Matrix, row: &[Complex]) -> f64 {
+    let mut sum = Complex::ZERO;
+    for (m, &x) in row.iter().enumerate() {
+        if x == Complex::ZERO {
+            continue;
+        }
+        let mut t = Complex::ZERO;
+        for (k, &y) in row.iter().enumerate() {
+            t += rho.get(m, k) * y.conj();
+        }
+        sum += x * t;
+    }
+    sum.re
+}
+
+/// The transient X-ray absorption spectrum of the density matrix `rho`
+/// under the absorption operator `d`, per polarization channel: the
+/// populations of `xas` give way to the whole density matrix,
+/// `I(omega) = (gamma / pi) sum_n sum_{m m'} <n| D |m> rho_{m m'}
+/// conj(<n| D |m'>) / [(omega - edge - E_n + E_m + i gamma) (omega -
+/// edge - E_n + E_m' - i gamma)]`: the amplitude of every intermediate
+/// state `n` is the resolvent at the complex energy `omega + i gamma`,
+/// and the amplitudes towards the eigenstates `m` of one block
+/// interfere through their coherences. The line is the Lorentzian of the
+/// broadening; for a diagonal `rho` this is `xas` without any cutoff.
+/// The `cutoff` is not applied: a coherence carries the weight of both
+/// of its states.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for the errors of `xas` about the
+/// options and for a broadening that is not Lorentzian, for a `hole` of
+/// another space than the spectrum of `rho`, and the errors of
+/// `Diagonalized::cross` for an operator that maps a state outside the
+/// blocks of `hole`.
+pub fn xas_transient(
+    rho: &Transient,
+    hole: &Diagonalized,
+    d: &Expr,
+    opts: &XasOpts,
+) -> Result<Spectrum, Error> {
+    check_grid(&opts.omega, "energies")?;
+    check_common(opts.edge, opts.cutoff, opts.broadening)?;
+    let Broadening::Lorentzian(gamma) = opts.broadening else {
+        return Err(Error::InvalidInput(
+            "xas_transient: the transient spectrum broadens Lorentzian, the amplitude carries the resolvent at the complex energy"
+                .to_owned(),
+        ));
+    };
+    let first = rho.spectrum();
+    if first.space != hole.space {
+        return Err(Error::InvalidInput(
+            "xas_transient: the states without a core hole and the intermediate ones do not come from the same space"
+                .to_owned(),
+        ));
+    }
+    let mut intensity = vec![0.0; opts.omega.len()];
+    // the amplitude of one intermediate state towards every initial
+    // eigenstate, at one energy
+    let mut row = Vec::new();
+    for (p, block) in first.blocks.iter().enumerate() {
+        let density = &rho.rho[p];
+        for (q, matrix) in first.cross(hole, d, p, 0.0)? {
+            let target = &hole.blocks[q];
+            for (n, &energy) in target.evals.iter().enumerate() {
+                for (i, &omega) in opts.omega.iter().enumerate() {
+                    row.clear();
+                    for (m, &initial) in block.evals.iter().enumerate() {
+                        // `1 / (omega - edge - (E_n - E_m) + i gamma)`
+                        let denominator = Complex::new(omega - opts.edge - energy + initial, gamma);
+                        row.push(
+                            matrix.get(n, m) * denominator.conj() * (1.0 / denominator.abs_sqr()),
+                        );
+                    }
+                    intensity[i] += gamma / PI * coherence(density, &row);
+                }
+            }
+        }
+    }
+    Ok(Spectrum {
+        omega: opts.omega.clone(),
+        intensity,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use std::f64::consts::PI;
+
+    use crate::basis::{BlockBasis, Factor, FactorId, Sector, Space, Spin, State};
+    use crate::complex::Complex;
+    use crate::linalg::Matrix;
+    use crate::models::{CoulombTensor, Shell, Shells};
+    use crate::ops::{Elem, Term};
+    use crate::realtime::RealTime;
+    use crate::spectroscopy::{
+        Light, RixsOpts, Transition, TransitionKind, spectroscopy_sectors, transition_operators,
+    };
+    use crate::spectrum::{DiagOpts, diagonalize};
+
+    use crate::linalg::eigh;
+    use crate::models::{coulomb_expr, spin_orbit};
+    use crate::spectroscopy::{rixs, rixs_transient};
+    use crate::testing::coherent_levels;
+
+    /// A space of `n` fermionic modes on one site.
+    fn fermions(n: usize) -> Space {
+        let factors = (0..n)
+            .map(|a| Factor::Fermion {
+                site: 0,
+                orbital: a,
+                spin: Spin::Up,
+            })
+            .collect();
+        Space::new(factors).expect("Space::new")
+    }
+
+    /// The Fock blocks of the `sectors`.
+    fn blocks(sectors: &[Sector]) -> Vec<BlockBasis> {
+        sectors.iter().cloned().map(BlockBasis::Fock).collect()
+    }
+
+    /// A uniform grid from `start` by the `step`.
+    fn grid(start: f64, step: f64, count: usize) -> Vec<f64> {
+        (0..count).map(|k| start + step * k as f64).collect()
+    }
+
+    /// The trapezoid integral of `y` on a uniform grid of the `step`.
+    fn trapezoid(y: &[f64], step: f64) -> f64 {
+        step * (y.iter().sum::<f64>() - 0.5 * (y[0] + y[y.len() - 1]))
+    }
+
+    /// The Gaussian of the standard deviation `sigma` at `x`.
+    fn gaussian(x: f64, sigma: f64) -> f64 {
+        (-x * x / (2.0 * sigma * sigma)).exp() / (sigma * (2.0 * PI).sqrt())
+    }
+
+    /// The Lorentzian of the half width `eta` at `x`.
+    fn lorentzian(x: f64, eta: f64) -> f64 {
+        eta / (PI * (x * x + eta * eta))
+    }
+
+    /// `coef` times the number operator of the mode `a`.
+    fn number(coef: f64, a: usize) -> Expr {
+        Expr::from_terms(vec![Term::new(
+            Complex::from(coef),
+            vec![Elem::Number(FactorId::new(a))],
+        )])
+    }
+
+    /// `coef` times the product of the number operators of `a` and `b`.
+    fn pair(coef: f64, a: usize, b: usize) -> Expr {
+        Expr::from_terms(vec![Term::new(
+            Complex::from(coef),
+            vec![
+                Elem::Number(FactorId::new(a)),
+                Elem::Number(FactorId::new(b)),
+            ],
+        )])
+    }
+
+    /// `c_a^dag c_b`.
+    fn excitation(a: usize, b: usize) -> Expr {
+        Expr::from_terms(vec![Term::new(
+            Complex::ONE,
+            vec![
+                Elem::Create(FactorId::new(a)),
+                Elem::Annihilate(FactorId::new(b)),
+            ],
+        )])
+    }
+
+    /// The free ion with one electron in a `p` shell over a full `s`
+    /// core shell: the Coulomb repulsion and the spin-orbit coupling
+    /// `zeta` of the valence shell, the dipole transition from the core
+    /// shell to the valence one. The space holds the six valence spin
+    /// orbitals, then the two core ones.
+    fn ion(zeta: f64) -> (Space, Expr, Transition) {
+        let space = fermions(8);
+        let ids: Vec<FactorId> = (0..8).map(FactorId::new).collect();
+        let (valence, core) = (ids[..6].to_vec(), ids[6..].to_vec());
+        let shells = Shells {
+            shells: vec![Shell {
+                l: 1,
+                f: vec![4.0, 2.0],
+            }],
+            inter: vec![],
+        };
+        let coulomb = coulomb_expr(
+            &space,
+            &CoulombTensor::from_shells(&shells).expect("tensor"),
+            &valence,
+        )
+        .expect("coulomb");
+        let h = coulomb
+            + Expr::from_one_body(&space, &valence, &spin_orbit(1, zeta)).expect("spin orbit")
+            + number(-5.0, 6)
+            + number(-5.0, 7);
+        let transition = Transition {
+            core,
+            valence,
+            kind: TransitionKind::Dipole { radial: 1.0 },
+        };
+        (space, h, transition)
+    }
+
+    /// Whether every `found` is its `expected` within `tolerance`,
+    /// absolute and relative to the expected value.
+    fn agree(found: &[f64], expected: &[f64], tolerance: f64) -> bool {
+        found.len() == expected.len()
+            && found
+                .iter()
+                .zip(expected)
+                .all(|(x, y)| (x - y).abs() <= tolerance * (1.0 + y.abs()))
+    }
+
+    /// A lone valence level and a lone core level give one line at
+    /// `edge + epsilon_v - epsilon_c` of unit integrated intensity: the
+    /// spectrum is the Gaussian or the Lorentzian itself, and the
+    /// trapezoid integral of the Gaussian over a grid of ten points per
+    /// standard deviation is one.
+    #[test]
+    fn a_lone_level_gives_one_line() {
+        let space = fermions(2);
+        // the valence level at `-1`, the core level at `-5`
+        let h = number(-1.0, 0) + number(-5.0, 1);
+        let opts = DiagOpts::default();
+        let first = diagonalize(
+            &h,
+            &space,
+            &blocks(&[Sector::from_states(&space, vec![0b10]).expect("sector")]),
+            &opts,
+        )
+        .expect("initial");
+        let second = diagonalize(
+            &h,
+            &space,
+            &blocks(&[Sector::from_states(&space, vec![0b01]).expect("sector")]),
+            &opts,
+        )
+        .expect("hole");
+        let initial = ThermalState::new(first, 1.0).expect("state");
+        let d = excitation(0, 1);
+
+        // `2001` points by `0.01` from `-6` to `14`, the line at `4`
+        let omega = grid(-6.0, 0.01, 2001);
+        let opts = XasOpts {
+            omega: omega.clone(),
+            edge: 0.0,
+            cutoff: 0.0,
+            broadening: Broadening::Gaussian(0.1),
+            tolerance: 1e-10,
+            krylov: 300,
+        };
+        let found = xas(&initial, &second, &d, &opts).expect("xas");
+        assert_eq!(found.omega, omega);
+        let expected: Vec<f64> = omega.iter().map(|&w| gaussian(w - 4.0, 0.1)).collect();
+        assert!(agree(&found.intensity, &expected, 1e-14), "the Gaussian");
+        assert!((trapezoid(&found.intensity, 0.01) - 1.0).abs() <= 1e-12);
+
+        let opts = XasOpts {
+            broadening: Broadening::Lorentzian(0.2),
+            ..opts
+        };
+        let found = xas(&initial, &second, &d, &opts).expect("xas");
+        let expected: Vec<f64> = omega.iter().map(|&w| lorentzian(w - 4.0, 0.2)).collect();
+        assert!(agree(&found.intensity, &expected, 1e-14), "the Lorentzian");
+
+        // the edge moves the line
+        let opts = XasOpts {
+            edge: 1.5,
+            broadening: Broadening::Gaussian(0.1),
+            ..opts
+        };
+        let found = xas(&initial, &second, &d, &opts).expect("xas");
+        let expected: Vec<f64> = omega.iter().map(|&w| gaussian(w - 5.5, 0.1)).collect();
+        assert!(agree(&found.intensity, &expected, 1e-14), "the edge");
+    }
+
+    /// The Hubbard atom over a core shell has two lines: the empty
+    /// valence orbital absorbs at `edge - epsilon_c - mu` with the two
+    /// core spins, the singly occupied one at `edge - epsilon_c - mu +
+    /// U`; their intensities are in the ratio of the populations, and
+    /// their sum is the thermal expectation of `D^dag D`.
+    #[test]
+    fn the_hubbard_atom_has_two_lines() {
+        let space = fermions(4);
+        let (u, mu, beta, edge) = (4.0, 0.7, 5.0, 1.3);
+        let h = pair(u, 0, 1) + number(-mu, 0) + number(-mu, 1) + number(-5.0, 2) + number(-5.0, 3);
+        let opts = DiagOpts::default();
+        // the initial states: no valence electron, or one, over the full
+        // core shell
+        let first = diagonalize(
+            &h,
+            &space,
+            &blocks(&[
+                Sector::from_states(&space, vec![0b1100]).expect("sector"),
+                Sector::from_states(&space, vec![0b1101, 0b1110]).expect("sector"),
+            ]),
+            &opts,
+        )
+        .expect("initial");
+        // the intermediate states: one valence electron, or two, over
+        // one core hole
+        let second = diagonalize(
+            &h,
+            &space,
+            &blocks(&[Sector::from_states(
+                &space,
+                vec![0b0101, 0b1001, 0b0110, 0b1010, 0b0111, 0b1011],
+            )
+            .expect("sector")]),
+            &opts,
+        )
+        .expect("hole");
+        let initial = ThermalState::new(first, beta).expect("state");
+        // the core electron keeps its spin
+        let d = excitation(0, 2) + excitation(1, 3);
+
+        // the populations: `Z = 1 + 2 exp(beta mu)`
+        let single = (beta * mu).exp();
+        let z = 1.0 + 2.0 * single;
+        let (empty, occupied) = (1.0 / z, single / z);
+        let (low, high) = (edge + 5.0 - mu, edge + 5.0 - mu + u);
+
+        // `1861` points by `0.005` from `3` to `12.3`: the lines at
+        // `5.6` and `9.6`, ten points per standard deviation
+        let omega = grid(3.0, 0.005, 1861);
+        let opts = XasOpts {
+            omega: omega.clone(),
+            edge,
+            cutoff: 0.0,
+            broadening: Broadening::Gaussian(0.05),
+            tolerance: 1e-10,
+            krylov: 300,
+        };
+        let found = xas(&initial, &second, &d, &opts).expect("xas");
+        let expected: Vec<f64> = omega
+            .iter()
+            .map(|&w| {
+                2.0 * empty * gaussian(w - low, 0.05) + 2.0 * occupied * gaussian(w - high, 0.05)
+            })
+            .collect();
+        assert!(agree(&found.intensity, &expected, 1e-13));
+        // the integrated intensities: below `7.6` the low line, above
+        // the high one, the point `920` being `7.6`
+        let (below, above) = found.intensity.split_at(920);
+        assert!((trapezoid(below, 0.005) - 2.0 * empty).abs() <= 1e-12);
+        assert!((trapezoid(above, 0.005) - 2.0 * occupied).abs() <= 1e-12);
+        // the sum is `<D^dag D> = 2 - n_v`
+        let d_squared = Expr::from_terms(
+            (0..2)
+                .flat_map(|s| {
+                    let (v, c) = (FactorId::new(s), FactorId::new(2 + s));
+                    [
+                        Term::new(Complex::ONE, vec![Elem::Number(c)]),
+                        Term::new(Complex::from(-1.0), vec![Elem::Number(c), Elem::Number(v)]),
+                    ]
+                })
+                .collect(),
+        );
+        let total = initial.expectation(&d_squared).expect("expectation").re;
+        assert!((trapezoid(&found.intensity, 0.005) - total).abs() <= 1e-10);
+        // the ratio of the high line to the low one is `exp(beta mu)`
+        let ratio = trapezoid(above, 0.005) / trapezoid(below, 0.005);
+        assert!((ratio - single).abs() <= 1e-10 * single);
+
+        // a cutoff between the two populations leaves the empty orbital
+        // out
+        let opts = XasOpts {
+            cutoff: 0.5 * (empty + occupied),
+            ..opts
+        };
+        let found = xas(&initial, &second, &d, &opts).expect("xas");
+        let expected: Vec<f64> = omega
+            .iter()
+            .map(|&w| 2.0 * occupied * gaussian(w - high, 0.05))
+            .collect();
+        assert!(agree(&found.intensity, &expected, 1e-13));
+    }
+
+    /// For a free ion the absorption does not depend on the light:
+    /// isotropic light is the average of the three linear channels, and
+    /// equals each linear channel, unpolarized light along any direction
+    /// and circular light.
+    #[test]
+    fn isotropic_light_is_any_light_for_a_free_ion() {
+        let (space, h, transition) = ion(0.3);
+        let valence = transition.valence.clone();
+        let (first, holes) =
+            spectroscopy_sectors(&space, &h, &h, &transition, &[(valence.as_slice(), 1)])
+                .expect("sectors");
+        let opts = DiagOpts::default();
+        let initial = ThermalState::new(
+            diagonalize(&h, &space, &blocks(&first), &opts).expect("initial"),
+            20.0,
+        )
+        .expect("state");
+        let hole = diagonalize(&h, &space, &blocks(&holes), &opts).expect("hole");
+        let opts = XasOpts {
+            omega: grid(-1.0, 0.05, 201),
+            edge: 0.0,
+            cutoff: 0.0,
+            broadening: Broadening::Lorentzian(0.2),
+            tolerance: 1e-10,
+            krylov: 300,
+        };
+        // the spectrum averaged over the channels of the light
+        let spectrum = |light: &Light, direction: Option<[f64; 3]>| -> Vec<f64> {
+            let operators =
+                transition_operators(&space, &transition, light, direction).expect("operators");
+            let mut sum = vec![0.0; opts.omega.len()];
+            for d in &operators {
+                let found = xas(&initial, &hole, d, &opts).expect("xas");
+                for (s, &i) in sum.iter_mut().zip(&found.intensity) {
+                    *s += i;
+                }
+            }
+            sum.iter().map(|s| s / operators.len() as f64).collect()
+        };
+        let isotropic = spectrum(&Light::Isotropic, None);
+        // not a trivial spectrum
+        assert!(isotropic.iter().all(|i| i.is_finite()) && isotropic.iter().sum::<f64>() > 0.0);
+        let linear = [
+            Light::Linear {
+                epsilon: [1.0, 0.0, 0.0],
+            },
+            Light::Linear {
+                epsilon: [0.0, 1.0, 0.0],
+            },
+            Light::Linear {
+                epsilon: [0.0, 0.0, 1.0],
+            },
+        ];
+        let mut average = vec![0.0; isotropic.len()];
+        for light in &linear {
+            let found = spectrum(light, None);
+            // each linear channel is the isotropic spectrum
+            assert!(agree(&found, &isotropic, 1e-12), "{light:?}");
+            for (a, &f) in average.iter_mut().zip(&found) {
+                *a += f / 3.0;
+            }
+        }
+        assert!(agree(&average, &isotropic, 1e-14));
+        let axis = [0.0, 0.0, 1.0];
+        let found = spectrum(&Light::Unpolarized, Some(axis));
+        assert!(agree(&found, &isotropic, 1e-12));
+        let diagonal = 1.0 / 3.0_f64.sqrt();
+        let found = spectrum(&Light::Unpolarized, Some([diagonal, diagonal, diagonal]));
+        assert!(agree(&found, &isotropic, 1e-12));
+        let found = spectrum(
+            &Light::Circular {
+                handedness: 1,
+                axis,
+            },
+            None,
+        );
+        assert!(agree(&found, &isotropic, 1e-12));
+    }
+
+    /// An empty or non-finite grid, a width that is not finite and
+    /// positive, a cutoff outside `[0, 1)`, a non-finite edge and
+    /// spectra of different spaces are refused.
+    #[test]
+    fn bad_options_are_refused() {
+        let space = fermions(2);
+        let h = number(-1.0, 0) + number(-5.0, 1);
+        let opts = DiagOpts::default();
+        let first = diagonalize(
+            &h,
+            &space,
+            &blocks(&[Sector::from_states(&space, vec![0b10]).expect("sector")]),
+            &opts,
+        )
+        .expect("initial");
+        let second = diagonalize(
+            &h,
+            &space,
+            &blocks(&[Sector::from_states(&space, vec![0b01]).expect("sector")]),
+            &opts,
+        )
+        .expect("hole");
+        let initial = ThermalState::new(first, 1.0).expect("state");
+        let d = excitation(0, 1);
+        let refused = |opts: XasOpts| {
+            matches!(
+                xas(&initial, &second, &d, &opts),
+                Err(Error::InvalidInput(_))
+            )
+        };
+        let good = XasOpts {
+            omega: vec![0.0, 1.0],
+            edge: 0.0,
+            cutoff: 0.0,
+            broadening: Broadening::Lorentzian(0.1),
+            tolerance: 1e-10,
+            krylov: 300,
+        };
+        assert!(xas(&initial, &second, &d, &good).is_ok());
+        assert!(refused(XasOpts {
+            omega: vec![],
+            ..good.clone()
+        }));
+        assert!(refused(XasOpts {
+            omega: vec![0.0, f64::NAN],
+            ..good.clone()
+        }));
+        for broadening in [
+            Broadening::Lorentzian(0.0),
+            Broadening::Lorentzian(-0.1),
+            Broadening::Lorentzian(f64::INFINITY),
+            Broadening::Gaussian(0.0),
+            Broadening::Gaussian(f64::NAN),
+        ] {
+            assert!(
+                refused(XasOpts {
+                    broadening,
+                    ..good.clone()
+                }),
+                "{broadening:?}"
+            );
+        }
+        for cutoff in [-0.1, 1.0, f64::NAN] {
+            assert!(refused(XasOpts {
+                cutoff,
+                ..good.clone()
+            }));
+        }
+        assert!(refused(XasOpts {
+            edge: f64::NAN,
+            ..good.clone()
+        }));
+        // another space
+        let other = fermions(3);
+        let foreign = diagonalize(
+            &(number(-1.0, 0) + number(-5.0, 1) + number(-5.0, 2)),
+            &other,
+            &blocks(&[Sector::from_states(&other, vec![0b001, 0b010, 0b100]).expect("sector")]),
+            &opts,
+        )
+        .expect("hole");
+        assert!(matches!(
+            xas(&initial, &foreign, &d, &good),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+
+    /// The sector of the `states`.
+    fn sector(space: &Space, states: Vec<State>) -> Sector {
+        Sector::from_states(space, states).expect("sector")
+    }
+
+    /// The diagonal matrix of the `entries`.
+    fn diagonal(entries: &[f64]) -> Matrix {
+        let mut m = Matrix::zeros(entries.len());
+        for (k, &e) in entries.iter().enumerate() {
+            m.set(k, k, Complex::from(e));
+        }
+        m
+    }
+
+    /// The density matrix of the thermal state at the instant: per block
+    /// the populations on the diagonal of the eigenbasis.
+    fn thermal(state: &ThermalState) -> Transient {
+        let z = state.shifted_partition_function();
+        let first = state.diagonalized();
+        let rho = (0..first.blocks.len())
+            .map(|b| diagonal(&state.weights(b).iter().map(|w| w / z).collect::<Vec<f64>>()))
+            .collect();
+        Transient::new(first.clone(), rho).expect("transient")
+    }
+
+    /// The Hubbard atom over a core shell: the valence orbital `(0, 1)`
+    /// and the core orbital `(2, 3)`, the spins up and down, the core
+    /// level at `-5`; the states without a core hole and the ones with
+    /// one core hole.
+    fn atom(u: f64, mu: f64) -> (Space, Expr, Sector, Sector) {
+        let space = fermions(4);
+        let h = pair(u, 0, 1) + number(-mu, 0) + number(-mu, 1) + number(-5.0, 2) + number(-5.0, 3);
+        let ground = sector(&space, vec![0b1100, 0b1101, 0b1110, 0b1111]);
+        let excited = sector(&space, vec![0b0101, 0b1001, 0b0110, 0b1010, 0b0111, 0b1011]);
+        (space, h, ground, excited)
+    }
+
+    /// The absorption of the atom moves a core electron into the valence
+    /// orbital, keeping its spin.
+    fn absorption() -> Expr {
+        excitation(0, 2) + excitation(1, 3)
+    }
+
+    /// The principal logarithm.
+    fn log(z: Complex) -> Complex {
+        Complex::new(z.abs().ln(), z.im.atan2(z.re))
+    }
+
+    /// A thermal density matrix gives the thermal spectra; without a
+    /// quench the phase changes nothing, so the spectra do not depend on
+    /// the time; a Gaussian line is refused.
+    #[test]
+    fn a_thermal_density_matrix_is_the_thermal_spectrum() {
+        let (space, h, ground, excited) = atom(4.0, 0.7);
+        let opts = DiagOpts::default();
+        let first = diagonalize(&h, &space, &blocks(std::slice::from_ref(&ground)), &opts)
+            .expect("initial");
+        let state = ThermalState::new(first, 5.0).expect("state");
+        let hole = diagonalize(&h, &space, &blocks(&[excited]), &opts).expect("hole");
+        let d = absorption();
+        let xas_opts = XasOpts {
+            omega: grid(2.0, 0.1, 80),
+            edge: 1.3,
+            cutoff: 0.0,
+            broadening: Broadening::Lorentzian(0.2),
+            tolerance: 1e-10,
+            krylov: 300,
+        };
+        let rixs_opts = RixsOpts {
+            omega_in: grid(2.0, 0.25, 40),
+            loss: grid(-1.0, 0.05, 201),
+            edge: 1.3,
+            gamma_h: 0.3,
+            cutoff: 0.0,
+            broadening: Broadening::Lorentzian(0.15),
+            elastic: true,
+            elastic_tolerance: 0.0,
+            tolerance: 1e-10,
+            krylov: 300,
+        };
+        let expected_xas = xas(&state, &hole, &d, &xas_opts).expect("xas");
+        let expected_rixs = rixs(&state, &hole, &d, &d.dagger(), &rixs_opts).expect("rixs");
+        assert!(
+            expected_xas
+                .intensity
+                .iter()
+                .fold(0.0_f64, |p, &x| p.max(x))
+                > 0.1
+        );
+        let quench = RealTime::quench_constant(&h, &h, &space, &blocks(&[ground]), 5.0, &opts)
+            .expect("quench");
+        // the thermal matrix itself, and the quench without a quench at
+        // three instants
+        let matrices = [
+            thermal(&state),
+            Transient::from_real_time(&quench, 0.0).expect("transient"),
+            Transient::from_real_time(&quench, 0.3).expect("transient"),
+            Transient::from_real_time(&quench, 1.7).expect("transient"),
+        ];
+        for rho in &matrices {
+            let found = xas_transient(rho, &hole, &d, &xas_opts).expect("xas_transient");
+            assert!(agree(&found.intensity, &expected_xas.intensity, 1e-12));
+            let found =
+                rixs_transient(rho, &hole, &d, &d.dagger(), &rixs_opts).expect("rixs_transient");
+            for (a, b) in found.intensity.iter().zip(&expected_rixs.intensity) {
+                assert!(agree(a, b, 1e-12));
+            }
+        }
+        assert!(matches!(
+            xas_transient(
+                &matrices[0],
+                &hole,
+                &d,
+                &XasOpts {
+                    broadening: Broadening::Gaussian(0.2),
+                    ..xas_opts.clone()
+                }
+            ),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+
+    /// A pure ground state gives the zero-temperature spectrum: every
+    /// intermediate state takes the line of its amplitude off the ground
+    /// state, by dense matrices.
+    #[test]
+    fn a_pure_ground_state_is_the_zero_temperature_spectrum() {
+        let (space, h, ground, excited) = atom(4.0, 0.7);
+        let opts = DiagOpts::default();
+        let first = diagonalize(&h, &space, &blocks(std::slice::from_ref(&ground)), &opts)
+            .expect("initial");
+        let hole =
+            diagonalize(&h, &space, &blocks(std::slice::from_ref(&excited)), &opts).expect("hole");
+        let rho = Transient::new(first, vec![diagonal(&[1.0, 0.0, 0.0, 0.0])]).expect("transient");
+        let d = absorption();
+        let (edge, gamma) = (1.3, 0.2);
+        let xas_opts = XasOpts {
+            omega: grid(2.0, 0.1, 80),
+            edge,
+            cutoff: 0.0,
+            broadening: Broadening::Lorentzian(gamma),
+            tolerance: 1e-10,
+            krylov: 300,
+        };
+        let found = xas_transient(&rho, &hole, &d, &xas_opts).expect("xas_transient");
+        // the dense reference: the lowest eigenstate of the ground sector
+        let (eg, vg) =
+            eigh(&h.assemble(&space, &ground, &ground, 0.0).expect("assemble")).expect("eigh");
+        let (eh, vh) = eigh(
+            &h.assemble(&space, &excited, &excited, 0.0)
+                .expect("assemble"),
+        )
+        .expect("eigh");
+        let absorb = d
+            .assemble(&space, &ground, &excited, 0.0)
+            .expect("assemble");
+        let lifted: Vec<Complex> = (0..excited.len())
+            .map(|r| {
+                (0..ground.len())
+                    .map(|c| absorb.get(r, c) * vg.get(c, 0))
+                    .sum()
+            })
+            .collect();
+        let expected: Vec<f64> = xas_opts
+            .omega
+            .iter()
+            .map(|&w| {
+                (0..excited.len())
+                    .map(|k| {
+                        let overlap: Complex = (0..excited.len())
+                            .map(|r| vh.get(r, k).conj() * lifted[r])
+                            .sum();
+                        overlap.abs_sqr() * lorentzian(w - edge - eh[k] + eg[0], gamma)
+                    })
+                    .sum()
+            })
+            .collect();
+        assert!(expected.iter().fold(0.0_f64, |p, &x| p.max(x)) > 0.1);
+        assert!(agree(&found.intensity, &expected, 1e-12));
+    }
+
+    /// Two coherent levels: after the quench the state without a core
+    /// hole is the superposition `sum_k c_k |k>`, and the absorption is
+    /// the interference of the two paths through the one state with a
+    /// core hole,
+    /// `gamma / pi |sum_k c_k <n| D |k> e^{-i E_k t} / (omega - edge - E_n + E_k + i gamma)|^2`,
+    /// which the populations alone do not give.
+    #[test]
+    fn two_coherent_levels_interfere() {
+        let model = coherent_levels();
+        let (edge, gamma) = (0.0, 0.2);
+        let xas_opts = XasOpts {
+            omega: grid(2.0, 0.05, 101),
+            edge,
+            cutoff: 0.0,
+            broadening: Broadening::Lorentzian(gamma),
+            tolerance: 1e-10,
+            krylov: 300,
+        };
+        for t in [0.0, 0.37, 1.3] {
+            let rho = Transient::from_real_time(&model.quench, t).expect("transient");
+            let found =
+                xas_transient(&rho, &model.hole, &model.d, &xas_opts).expect("xas_transient");
+            let mut incoherent = vec![0.0; xas_opts.omega.len()];
+            for (i, &omega) in xas_opts.omega.iter().enumerate() {
+                let total: Complex = (0..2)
+                    .map(|k| {
+                        model.c[k]
+                            * model.absorption[k]
+                            * Complex::from_polar(1.0, -model.energies[k] * t)
+                            / Complex::new(
+                                omega - edge - model.energies[2] + model.energies[k],
+                                gamma,
+                            )
+                    })
+                    .sum();
+                let expected = gamma / PI * total.abs_sqr();
+                assert!(
+                    (found.intensity[i] - expected).abs() <= 1e-12 * (1.0 + expected),
+                    "t = {t}: {} vs {expected}",
+                    found.intensity[i]
+                );
+                incoherent[i] = (0..2)
+                    .map(|k| {
+                        model.c[k].abs_sqr()
+                            * model.absorption[k].abs_sqr()
+                            * lorentzian(
+                                omega - edge - model.energies[2] + model.energies[k],
+                                gamma,
+                            )
+                    })
+                    .sum();
+            }
+            // the coherences count
+            assert!(!agree(&found.intensity, &incoherent, 1e-3), "t = {t}");
+        }
+    }
+
+    /// The integral of the absorption over the energy is the analytic sum
+    /// `sum_{m m'} D_m rho_{m m'} conj(D_{m'}) 2 i gamma / (Delta_{m'} -
+    /// Delta_m + 2 i gamma)`: the trapezoid rule on the grid, without
+    /// its endpoint error, and with the tails of the lines beyond the
+    /// grid; for a diagonal `rho` it is `sum_n <n| D rho D^dag |n>`.
+    #[test]
+    fn the_energy_integral_is_the_analytic_sum() {
+        let model = coherent_levels();
+        let (edge, gamma, t) = (0.0, 0.2, 0.37);
+        let coherent = Transient::from_real_time(&model.quench, t).expect("transient");
+        let bare = Transient::new(
+            model.quench.post().clone(),
+            vec![diagonal(&[model.c[0].abs_sqr(), model.c[1].abs_sqr()])],
+        )
+        .expect("transient");
+        // `2501` energies by `0.004` from `-3` to `7`, fifty points per
+        // half width
+        let xas_opts = XasOpts {
+            omega: grid(-3.0, 0.004, 2501),
+            edge,
+            cutoff: 0.0,
+            broadening: Broadening::Lorentzian(gamma),
+            tolerance: 1e-10,
+            krylov: 300,
+        };
+        let (absorption, energies) = (model.absorption, model.energies);
+        // the matrix of the coherences `rho_{m m'}(t)`, with or without
+        // the off-diagonal ones
+        let coherences = |diagonal_only: bool| -> [[Complex; 2]; 2] {
+            std::array::from_fn(|m| {
+                std::array::from_fn(|n| {
+                    if diagonal_only && m != n {
+                        Complex::ZERO
+                    } else {
+                        model.c[m]
+                            * model.c[n].conj()
+                            * Complex::from_polar(1.0, -(energies[m] - energies[n]) * t)
+                    }
+                })
+            })
+        };
+        // the terms `coef (gamma / pi) / ((omega - a + i gamma) (omega - b - i gamma))` of the closed form
+        let terms = |matrix: &[[Complex; 2]; 2]| -> Vec<(Complex, f64, f64)> {
+            (0..2)
+                .flat_map(|m| {
+                    (0..2).map(move |n| {
+                        (
+                            absorption[m] * matrix[m][n] * absorption[n].conj(),
+                            edge + energies[2] - energies[m],
+                            edge + energies[2] - energies[n],
+                        )
+                    })
+                })
+                .collect()
+        };
+        // the integral of the closed form over the whole axis
+        let analytic = |matrix: &[[Complex; 2]; 2]| -> f64 {
+            terms(matrix)
+                .iter()
+                .map(|&(coef, a, b)| {
+                    (coef * Complex::new(0.0, 2.0 * gamma) / Complex::new(b - a, 2.0 * gamma)).re
+                })
+                .sum()
+        };
+        // the primitive of a term, vanishing at the positive infinity
+        let primitive = |coef: Complex, a: f64, b: f64, omega: f64| -> Complex {
+            coef * Complex::from(gamma / PI)
+                * (log(Complex::new(omega - a, gamma)) - log(Complex::new(omega - b, -gamma)))
+                / Complex::new(a - b, -2.0 * gamma)
+        };
+        // the derivative of a term
+        let derivative = |coef: Complex, a: f64, b: f64, omega: f64| -> Complex {
+            let left = Complex::new(omega - a, gamma);
+            let right = Complex::new(omega - b, -gamma);
+            -Complex::from(gamma / PI) * coef * (left + right) / (left * left * right * right)
+        };
+        // the slope of the closed form at `omega`
+        let slope = |matrix: &[[Complex; 2]; 2], omega: f64| -> Complex {
+            terms(matrix)
+                .iter()
+                .map(|&(coef, a, b)| derivative(coef, a, b, omega))
+                .sum()
+        };
+        // the integral of the terms beyond `omega`: the primitive drops
+        // from its value to zero towards the positive infinity, and rises
+        // from `coef 2 i gamma / (a - b - 2 i gamma)` to its value
+        // towards the negative infinity
+        let tail = |matrix: &[[Complex; 2]; 2], omega: f64| -> f64 {
+            terms(matrix)
+                .iter()
+                .map(|&(coef, a, b)| {
+                    let value = primitive(coef, a, b, omega);
+                    if omega > 0.0 {
+                        -value.re
+                    } else {
+                        let limit = coef * Complex::new(0.0, 2.0 * gamma)
+                            / Complex::new(a - b, -2.0 * gamma);
+                        (value - limit).re
+                    }
+                })
+                .sum()
+        };
+        // for the diagonal matrix the sum is `<D rho D^dag>` over the one
+        // state with a core hole
+        let norm: f64 = (0..2)
+            .map(|m| (absorption[m] * coherences(true)[m][m] * absorption[m].conj()).re)
+            .sum();
+        assert!((analytic(&coherences(true)) - norm).abs() <= 1e-12);
+        for (rho, matrix) in [(&coherent, coherences(false)), (&bare, coherences(true))] {
+            let found =
+                xas_transient(rho, &model.hole, &model.d, &xas_opts).expect("xas_transient");
+            // the trapezoid rule without its endpoint error of order
+            // `h^2`, and with the tails of the lines beyond the grid
+            let integral = trapezoid(&found.intensity, 0.004)
+                - (0.004_f64.powi(2) / 12.0) * (slope(&matrix, 7.0) - slope(&matrix, -3.0)).re
+                + tail(&matrix, 7.0)
+                + tail(&matrix, -3.0);
+            let analytic = analytic(&matrix);
+            assert!(
+                (integral - analytic).abs() <= 1e-12 * (1.0 + analytic.abs()),
+                "{integral} vs {analytic}"
+            );
+        }
+    }
+
+    /// A density matrix that is not Hermitian or not positive
+    /// semidefinite, a matrix of another order than its block, a wrong
+    /// number of matrices and a non-finite entry are refused, so are a
+    /// time that is not finite and a hole of another space.
+    #[test]
+    fn a_density_matrix_must_be_hermitian_and_positive() {
+        let (space, h, ground, _) = atom(4.0, 0.7);
+        let opts = DiagOpts::default();
+        let first = diagonalize(&h, &space, &blocks(std::slice::from_ref(&ground)), &opts)
+            .expect("initial");
+        let refused = |rho: Vec<Matrix>| {
+            matches!(
+                Transient::new(first.clone(), rho),
+                Err(Error::InvalidInput(_))
+            )
+        };
+        let mut skewed = Matrix::zeros(4);
+        skewed.set(0, 0, Complex::ONE);
+        skewed.set(0, 1, Complex::from(0.2));
+        assert!(refused(vec![skewed]));
+        assert!(refused(vec![diagonal(&[1.5, 0.0, 0.0, -0.5])]));
+        assert!(refused(vec![Matrix::zeros(3)]));
+        assert!(refused(vec![]));
+        let mut infinite = Matrix::zeros(4);
+        infinite.set(0, 0, Complex::new(f64::NAN, 0.0));
+        assert!(refused(vec![infinite]));
+        // the thermal density matrix of a level passes
+        let rho = Transient::new(first, vec![Matrix::identity(4).scale(Complex::from(0.25))])
+            .expect("transient");
+        assert!(matches!(
+            Transient::from_real_time(
+                &RealTime::quench_constant(&h, &h, &space, &blocks(&[ground]), 5.0, &opts)
+                    .expect("quench"),
+                f64::NAN
+            ),
+            Err(Error::InvalidInput(_))
+        ));
+        // a hole of another space
+        let other = fermions(2);
+        let foreign = diagonalize(
+            &number(-1.0, 0),
+            &other,
+            &blocks(&[sector(&other, vec![0b01])]),
+            &opts,
+        )
+        .expect("hole");
+        assert!(matches!(
+            xas_transient(
+                &rho,
+                &foreign,
+                &absorption(),
+                &XasOpts {
+                    omega: vec![0.0],
+                    edge: 0.0,
+                    cutoff: 0.0,
+                    broadening: Broadening::Lorentzian(0.2),
+                    tolerance: 1e-10,
+                    krylov: 300,
+                }
+            ),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+}
