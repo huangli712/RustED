@@ -11,13 +11,19 @@
 //! `dense-<D>`, the eigendecomposition of a random Hermitian matrix of
 //! order `D`; `lanczos-63504`, the lowest eigenpair of the half-filled
 //! spin-zero sector of the 10-site Hubbard chain; `two-time-512-300`,
-//! one tracked mode on 512 states over 300 steps; and `lehmann-16`, one
+//! one tracked mode on 512 states over 300 steps; `lehmann-16`, one
 //! channel of the 8-site Hubbard chain, 16 spin orbitals in the sectors
-//! of `N_up` and `N_down`. Every measurement prints one line: the case,
-//! the stage, the seconds and the peak resident set of the process so
-//! far in KiB. `CAPACITY_BUDGET_GIB` replaces, in GiB, the default byte
-//! budget of the `diagonalize` and `lehmann` stages of `lehmann-16`,
-//! whose single channel needs more than the default.
+//! of `N_up` and `N_down`; and `truncate-16`, the same chain at
+//! `beta = 20`, `G(tau)` and the density matrix of one mode before and
+//! after `ThermalState::truncate` masks the weights below `1e-8`; and
+//! `density-16`, the same chain with the occupation of one mode taken
+//! from the kernels of its Lehmann representation and from
+//! `ThermalState::n`. Every measurement prints one line: the case, the
+//! stage, the seconds and the peak resident set of the process so far in
+//! KiB. `CAPACITY_BUDGET_GIB` replaces, in GiB, the default byte budget
+//! of the `diagonalize` and `lehmann` stages of `lehmann-16`,
+//! `truncate-16` and `density-16`, whose single channel needs more than
+//! the default.
 
 use std::env::args;
 use std::env::var;
@@ -257,14 +263,155 @@ fn lehmann() {
     eprintln!("G(0+) = {:.9}, G(beta) = {:.9}", g[0].re, g[1000].re);
 }
 
+/// The thermal state of the 8-site Hubbard chain at the inverse
+/// temperature `beta`, on the 81 sectors of `N_up` and `N_down`, the
+/// largest of 4900 states, its diagonalization reported under the
+/// `case`; with the byte budget of `CAPACITY_BUDGET_GIB` or the default,
+/// whose single channel needs more than the default.
+fn chain_state(case: &str, beta: f64) -> (ThermalState, usize) {
+    let model = hubbard_chain(8, 1.0, 4.0, 2.0).expect("model");
+    let mut blocks = Vec::new();
+    for up in 0..=8 {
+        for down in 0..=8 {
+            blocks.push(BlockBasis::Fock(
+                Sector::new(&model.space, &[Charge::NUp(up), Charge::NDown(down)]).expect("sector"),
+            ));
+        }
+    }
+    let budget = match var("CAPACITY_BUDGET_GIB") {
+        Ok(gib) => {
+            gib.trim()
+                .parse::<usize>()
+                .expect("CAPACITY_BUDGET_GIB: the budget in GiB")
+                * (1 << 30)
+        }
+        Err(_) => DENSE_BUDGET,
+    };
+    let start = Instant::now();
+    let diag = diagonalize(
+        &model.hamiltonian,
+        &model.space,
+        &blocks,
+        &DiagOpts {
+            budget,
+            ..DiagOpts::default()
+        },
+    )
+    .expect("diagonalize");
+    report(case, "diagonalize", start.elapsed());
+    (
+        ThermalState::new(diag, beta).expect("thermal state"),
+        budget,
+    )
+}
+
+/// The 8-site Hubbard chain at `beta = 20`, one channel: its Lehmann
+/// representation, `G(tau)` on 101 points and the density matrix of the
+/// mode, before and after the weights below `1e-8` are masked by
+/// `ThermalState::truncate`; an evaluation reports the shortest of three
+/// runs.
+fn truncate() {
+    let (beta, cutoff) = (20.0, 1e-8);
+    let (state, budget) = chain_state("truncate-16", beta);
+    let start = Instant::now();
+    let cut = state.clone().truncate(cutoff).expect("truncate");
+    report("truncate-16", "truncate", start.elapsed());
+    let zero: usize = (0..state.diagonalized().blocks.len())
+        .map(|b| cut.state.weights(b).iter().filter(|&&w| w == 0.0).count())
+        .sum();
+    eprintln!(
+        "omitted {:.3e}, {zero} states of the weight zero",
+        cut.omitted
+    );
+
+    let grid: Vec<f64> = (0..=100).map(|k| beta * k as f64 / 100.0).collect();
+    for (name, state) in [("plain", &state), ("truncated", &cut.state)] {
+        let start = Instant::now();
+        let lehmann = lehmann_single(
+            state,
+            LehmannOpts {
+                channels: vec![(FactorId::new(0), FactorId::new(0))],
+                budget,
+                ..LehmannOpts::default()
+            },
+        )
+        .expect("lehmann");
+        report("truncate-16", &format!("lehmann-{name}"), start.elapsed());
+
+        let mut best = Duration::MAX;
+        let (mut first, mut last) = (0.0, 0.0);
+        for _ in 0..3 {
+            let start = Instant::now();
+            let g = lehmann.tau(0, 0, &grid).expect("tau");
+            best = best.min(start.elapsed());
+            first = g[0].re;
+            last = g[100].re;
+        }
+        report("truncate-16", &format!("tau-101-{name}"), best);
+        eprintln!("{name}: G(0+) = {first:.9}, G(beta) = {last:.9}");
+        drop(lehmann);
+
+        let mut best = Duration::MAX;
+        let mut occupation = 0.0;
+        for _ in 0..3 {
+            let start = Instant::now();
+            let rho = state.density_matrix(&[FactorId::new(0)]).expect("rho");
+            best = best.min(start.elapsed());
+            occupation = rho[0].re;
+        }
+        report("truncate-16", &format!("density-matrix-{name}"), best);
+        eprintln!("{name}: <n> = {occupation:.9}");
+    }
+}
+
+/// The 8-site Hubbard chain at `beta = 20`, one channel: the occupation
+/// of the mode 0 from the kernels of its Lehmann representation and from
+/// `ThermalState::n`, which connects the mode block by block; an
+/// evaluation reports the shortest of three runs.
+fn density() {
+    let (state, budget) = chain_state("density-16", 20.0);
+    let start = Instant::now();
+    let lehmann = lehmann_single(
+        &state,
+        LehmannOpts {
+            channels: vec![(FactorId::new(0), FactorId::new(0))],
+            budget,
+            ..LehmannOpts::default()
+        },
+    )
+    .expect("lehmann");
+    report("density-16", "lehmann", start.elapsed());
+
+    let mode = FactorId::new(0);
+    let mut best = Duration::MAX;
+    let mut from_state = 0.0;
+    for _ in 0..3 {
+        let start = Instant::now();
+        from_state = state.n(mode).expect("n");
+        best = best.min(start.elapsed());
+    }
+    report("density-16", "n-state", best);
+    let mut best = Duration::MAX;
+    let mut from_kernels = 0.0;
+    for _ in 0..3 {
+        let start = Instant::now();
+        from_kernels = lehmann.n(mode).expect("n");
+        best = best.min(start.elapsed());
+    }
+    report("density-16", "n-kernels", best);
+    eprintln!("<n_0> = {from_state:.12} from the state, {from_kernels:.12} from the kernels");
+}
+
 fn main() {
-    let case = args()
-        .nth(1)
-        .expect("a case: dense-<D>, lanczos-63504, two-time-512-300 or lehmann-16");
+    let case = args().nth(1).expect(
+        "a case: dense-<D>, lanczos-63504, two-time-512-300, lehmann-16, truncate-16 or density-16",
+    );
     match case.as_str() {
         "lanczos-63504" => lanczos_case(),
         "two-time-512-300" => two_time(),
         "lehmann-16" => lehmann(),
+        "truncate-16" => truncate(),
+        "density-16" => density(),
         _ => dense(
             case.strip_prefix("dense-")
                 .expect("a known case")

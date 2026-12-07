@@ -351,3 +351,156 @@ A scalar observable stores its blocks like a tracked mode, 100 MiB for
 100 steps on 256 states in `p8-observables-256-100-2`, although only
 `expectation_matrix` reads them: the user keeps the storage as it is
 (2026-12-05).
+
+### The masked weights and the occupations from the kernels (2026-12-06)
+
+`benches/capacity.rs` runs the cases `truncate-16` and `density-16`:
+the 8-site Hubbard chain `t = 1`, `U = 4`, `mu = 2` at `beta = 20`, in
+the 81 sectors of `N_up` and `N_down` (65,536 states, the largest sector
+4900), the channel `(0, 0)` alone, the budget raised to 6 GiB through
+`CAPACITY_BUDGET_GIB`. Release, the shortest of three runs per
+evaluation. The two cases ran at the same time on the 18 cores, which
+slowed the diagonalizations down.
+
+#### `ThermalState::truncate` at `1e-8`
+
+| `truncate-16` | plain | truncated |
+|---|---:|---:|
+| states keeping their weight | 65,536 | 8 |
+| `lehmann_single` | 45.5 s | 46.3 s |
+| `Lehmann::tau`, 101 points | 4.665 s | 0.009 s |
+| `ThermalState::density_matrix`, one mode | 40.7 s | 42.5 s |
+| `G(0^+)` | -0.500000000 | -0.499999991 |
+| `G(beta)` | -0.500000000 | about -1e-9 |
+
+`omitted = 1.85e-8`. The diagonalization took 452 s (a peak of
+4.2 GiB), the whole case 13.6 min with a peak of 7.9 GiB for the two
+states and the kernels.
+
+`Lehmann::tau` passes the rows of the masked origins by: 518 times
+faster. The masked `G(tau)` is the particle part alone, though. At half
+filling and `beta = 20` the hole contribution, the value `-0.5` at
+`tau = beta`, is carried by chains whose origin is a high-energy state
+of the neighbouring sectors, of a population below `1e-8`: the masked
+function falls from `-0.5` to `0` where the true one is symmetric,
+`G(tau) = G(beta - tau)`. The truncation is exact for `tau` small
+against `beta` (the error is bounded by `omitted` times the kernel on
+the masked states, see `docs/conventions.md`) and useless near
+`tau = beta` here. `density_matrix` does not profit: its time is that
+of the connections of the mode, the loop over the weights being a small
+part.
+
+#### `Lehmann::n` against `ThermalState::n`
+
+| `density-16`, the mode 0 | `ThermalState::n` | `Lehmann::n` |
+|---|---:|---:|
+| `beta = 20` | 36.983 s | 0.144 s |
+
+257 times faster, the gate of 5 met: `ThermalState::n` connects the
+mode block by block, two dense products per block, `Lehmann::n` sums
+the kernels it already holds. Both give `<n_0> = 0.5`. The
+diagonalization took 634 s here, `lehmann_single` 37.1 s.
+
+### The finite-temperature Lanczos method (2026-12-06)
+
+`ftlm` on the half-filled sector of the eight-site Hubbard chain,
+`hubbard(8, 1.0, 4.0, 2.0)`, 12870 states: twenty random starts of a
+Krylov dimension of 100, the feature `parallel` on 18 threads, release
+(`cargo test --release the_half_filled_chain -- --ignored --nocapture`).
+
+| `beta` | `E` | `C` | `S` |
+|---|---:|---:|---:|
+| 2 | -19.207 +- 0.048 | 3.00 +- 0.09 | 4.03 +- 2.32 |
+| 5 | -20.063 +- 0.026 | 2.05 +- 0.24 | 1.48 +- 16.37 |
+
+The twenty starts took 1.75 s. The energy and the heat capacity carry
+the error of twenty samples; the entropy, the logarithm of the
+partition function, does not: at `beta = 5` the exponential sits on a
+few low-energy samples and its error bar is worthless with `R = 20`.
+The entropy needs many more starts, or a low-temperature correction
+outside the method.
+
+The statistical acceptance of the tests is the `Sz = 0` sector of the
+spin-1/2 Heisenberg chain of ten sites (252 states), `R = 200`, five
+seeds: 168.7 s in debug, one thousand tridiagonalizations of 252
+vectors, each seed within four standard errors of the exact energy and
+bond correlation, the mean of the five within two standard errors of
+that mean. The test is ignored as heavy; a lighter copy, the chain of
+nine sites (126 states), `R = 40`, three seeds, runs in the regular
+suite with the module in 3 s.
+
+### The executables (2026-12-06)
+
+The five executables of `src/bin/` on their default command line and on
+the reference command line of `tests/executables/expected/`: the
+smallest of three runs in debug and of five in release, the binaries
+run directly, 18 cores.
+
+| program | command line | debug | release |
+|---|---|---:|---:|
+| `rusted-dmft` | default: `beta = 20`, 64 points, 27 iterations | 0.87 s | 0.14 s |
+| `rusted-dmft` | reference: `beta = 10`, 32 points, 19 iterations | 0.51 s | 0.09 s |
+| `rusted-impurity` | default: the Hubbard atom | 3.3 ms | 1.6 ms |
+| `rusted-impurity` | reference | 2.9 ms | 2.0 ms |
+| `rusted-spin` | default: the chain of 8 sites, 16 pairs per sector | 0.20 s | 0.04 s |
+| `rusted-spin` | reference: the ring of 6 sites | 5.3 ms | 1.7 ms |
+| `rusted-quench` | default: the dimer, 101 times | 3.5 ms | 2.1 ms |
+| `rusted-quench` | reference | 2.1 ms | 1.9 ms |
+| `rusted-xas` | default: `siam`, 101 energies, 3 incident ones | 6.0 ms | 2.6 ms |
+| `rusted-xas` | reference | 4.2 ms | 2.3 ms |
+| `rusted-xas` | `1v1c` on the default grids | 68 ms | 14 ms |
+
+The whole of `tests/executables.rs`, thirty-six runs of the programs,
+the five of a refused command line included, and their comparisons,
+takes 1.2 s in debug. The release build of the five
+binaries takes 9.5 s once the library is built. The DMFT loop is the
+only program whose time is not that of its start: each of its
+iterations solves the impurity on a bath of three levels per spin, eight
+modes, and fits the bath again.
+
+### The superconducting impurity (2026-12-06)
+
+The Nambu star bath of `src/dmft/bath_nambu.rs` fitted to the Bethe
+hybridization function of `t = 1` and `mu = 0.3` at `beta = 20` on the
+first 32 Matsubara points, `BathFitOpts` by default: the largest
+deviation from the data relative to its largest entry, and the time in
+debug. The grid is `[-2, -0.25, 0.25, 2]`, the levels are built one at
+a time over `[0.25, 2]`.
+
+| levels | deviation | time |
+|---:|---:|---:|
+| 2 | 1.50e-2 | 0.06 s |
+| 3 | 7.28e-4 | 0.17 s |
+| 4 | 1.06e-5 | 0.47 s |
+| 6 | 1.07e-6 | 2.4 s |
+| 8 | 8.43e-7 | 10.7 s |
+| 10 | 1.11e-6 | 21.6 s |
+
+Up to four levels the deviation is the smallest one a bath of positive
+residues reaches, found independently with a general least squares over
+the same parametrization in Python; beyond it stays near `1e-6`, the
+fit ends in a local minimum. A fit that starts from the energies of a
+bath fitted before, the second iteration of a loop on, took 81 ms for
+three levels.
+
+The loop of `bethe_sc_dmft` in debug. The normal branch and `bethe_dmft`
+agree step by step on the repulsive Hubbard atom `U = 3`, 25 iterations
+with the linear mixing of `0.5`, the test with both mixings in 7.5 s.
+`U = 0` without a source ends at a Green's function that deviates from
+the continuous one by `0.047` with three fitted levels on
+`uniform_grid(-2, 2, 3)`: the discretization error of that bath, whose
+normal fit deviates by `0.026` at the lattice solution. At the
+continuous solution one application of the map moves by `0.028` with
+three levels and by `0.0029` with four, the Nambu fit by `6.7e-4` and
+by `9.8e-6`.
+
+The attractive Hubbard atom `U = -2` at `beta = 20` with one fitted
+level ends superconducting: 168 iterations with the linear mixing of
+`0.3` from a seed of `0.1`, 24 with the Broyden mixing of `0.5` and a
+memory of 5 from a seed of `0.5`, the pairing order parameter `0.78474`
+in both and the Nambu Green's functions equal within `1e-6`, the test
+in 3.9 s. A seed of `0.1` with the Broyden mixing ends at the normal
+solution: the basin of the superconducting answer is narrow with a bath
+of one level. Three levels are out of reach of the dense solver: the
+residues of full rank make fourteen modes, the first iteration took
+275 s and the second asked for 5 GiB against the budget of 2 GiB.
