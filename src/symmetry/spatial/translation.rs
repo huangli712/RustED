@@ -623,7 +623,7 @@ mod tests {
             Err(Error::InvalidInput(_))
         ));
         // the sector of the particles on the sites 0 and 1 is not closed
-        let sector = Sector::from_states(vec![0b0001, 0b0100]);
+        let sector = Sector::from_sorted(vec![0b0001, 0b0100]);
         assert!(matches!(
             Translation::new(&model.space, &sector, &image),
             Err(Error::InvalidInput(_))

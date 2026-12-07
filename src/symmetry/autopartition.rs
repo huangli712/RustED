@@ -126,7 +126,7 @@ impl Partition {
     pub fn blocks(&self) -> Vec<BlockBasis> {
         self.subspaces
             .iter()
-            .map(|states| BlockBasis::Fock(Sector::from_states(states.clone())))
+            .map(|states| BlockBasis::Fock(Sector::from_sorted(states.clone())))
             .collect()
     }
 }
@@ -497,7 +497,7 @@ mod tests {
             n_orbitals: 0,
         };
         let joined = spectrum(&model, &partition.blocks());
-        let whole = BlockBasis::Fock(Sector::from_states(
+        let whole = BlockBasis::Fock(Sector::from_sorted(
             sectors
                 .iter()
                 .flat_map(|sector| sector.states().iter().copied())

@@ -1286,7 +1286,7 @@ mod tests {
         let (two, pairs) = space_of_pairs(2, false);
         let block = Sector::new(&two, &[Charge::NUp(1), Charge::NDown(1)]).expect("sector");
         assert!(Su2::new(&two, std::slice::from_ref(&block), &pairs).is_ok());
-        let partial = Sector::from_states(vec![0b00_01_10]);
+        let partial = Sector::from_sorted(vec![0b00_01_10]);
         assert!(matches!(
             Su2::new(&two, std::slice::from_ref(&partial), &pairs),
             Err(Error::InvalidInput(_))
