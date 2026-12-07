@@ -510,7 +510,7 @@ pub fn bethe_dmft(
 }
 
 /// The difference `a - b` of two fields of the Matsubara axis.
-fn difference(a: &[Matrix], b: &[Matrix]) -> Vec<Matrix> {
+pub(super) fn difference(a: &[Matrix], b: &[Matrix]) -> Vec<Matrix> {
     a.iter()
         .zip(b)
         .map(|(x, y)| {
@@ -527,7 +527,7 @@ fn difference(a: &[Matrix], b: &[Matrix]) -> Vec<Matrix> {
 
 /// The real inner product of two fields of the Matsubara axis, over
 /// every element of every matrix.
-fn dot(a: &[Matrix], b: &[Matrix]) -> f64 {
+pub(super) fn dot(a: &[Matrix], b: &[Matrix]) -> f64 {
     a.iter()
         .zip(b)
         .map(|(x, y)| {
@@ -583,7 +583,7 @@ fn least_squares(a: &[Vec<f64>], b: &[f64]) -> Option<Vec<f64>> {
 /// combination of the changes that comes closest to the residual, their
 /// Gram matrix giving the metric, the linear mixing again when every
 /// change lies along the others.
-fn mixed(
+pub(super) fn mixed(
     input: &[Matrix],
     output: &[Matrix],
     residual: &[Matrix],
@@ -692,7 +692,7 @@ fn weiss(g: &[Matrix], t: f64) -> Vec<Matrix> {
 
 /// `max |a - b| / (1 + |b|)` over the matrices, not a number when
 /// one of the changes is.
-fn distance(a: &[Matrix], b: &[Matrix]) -> f64 {
+pub(super) fn distance(a: &[Matrix], b: &[Matrix]) -> f64 {
     let mut largest = 0.0f64;
     for (x, y) in a.iter().zip(b) {
         for i in 0..x.nrows() {

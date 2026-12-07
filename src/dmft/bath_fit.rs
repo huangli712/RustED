@@ -224,7 +224,7 @@ fn project(p: &[f64]) -> Vec<f64> {
 ///
 /// # Errors
 /// Returns the errors of `eigh`.
-fn step(jacobian: &[f64], residuals: &[f64], lambda: f64) -> Result<Vec<f64>, Error> {
+pub(super) fn step(jacobian: &[f64], residuals: &[f64], lambda: f64) -> Result<Vec<f64>, Error> {
     let rows = residuals.len();
     let size = jacobian.len() / rows;
     let mut normal = Matrix::zeros_shape(size, size);
