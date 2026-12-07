@@ -8,15 +8,22 @@
 
 mod drive;
 mod evolution;
+mod floquet;
 mod lindblad;
+mod otoc;
 mod quench;
 mod reduced;
+mod wigner;
 
 pub use evolution::{Evolution, EvolutionOpts, Tracked};
+pub use floquet::Floquet;
 pub use lindblad::{Lindblad, LindbladOpts};
 pub use quench::RealTime;
+pub use wigner::{Wigner, Window};
 
 pub use drive::{drive, halving_error, midpoint_steps};
+pub use floquet::{floquet, floquet_error};
 pub use lindblad::lindblad;
+pub use otoc::otoc;
 pub use reduced::{entanglement_entropy, partial_trace};
-pub use reduced::{reduced_evolution_operator, reduced_pure, reduced_thermal};
+pub use reduced::{reduced_evolution_operator, reduced_pure, reduced_thermal, renyi_entropy};

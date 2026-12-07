@@ -353,6 +353,57 @@ pub fn entanglement_entropy(rho: &Matrix) -> Result<f64, Error> {
         .sum())
 }
 
+/// The Rényi entropy `S_alpha = ln(sum_i lambda_i^alpha) / (1 - alpha)`
+/// of the Hermitian positive matrix `rho`, the eigenvalues below
+/// `1e-12` being taken as zeros. The order `alpha` infinite gives the
+/// largest eigenvalue alone, `- ln lambda_max`.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for a matrix that is not square or
+/// without an eigenvalue above the cutoff, for an `alpha` that is not
+/// positive, is `1` (the von Neumann entropy, `entanglement_entropy`)
+/// or is not a number, and the errors of `eigh`.
+pub fn renyi_entropy(rho: &Matrix, alpha: f64) -> Result<f64, Error> {
+    if rho.nrows() != rho.ncols() {
+        return Err(Error::InvalidInput(format!(
+            "renyi_entropy: the matrix must be square, it is {} x {}",
+            rho.nrows(),
+            rho.ncols()
+        )));
+    }
+    if alpha.is_nan() || alpha <= 0.0 {
+        return Err(Error::InvalidInput(format!(
+            "renyi_entropy: alpha must be positive, got {alpha}"
+        )));
+    }
+    if alpha == 1.0 {
+        return Err(Error::InvalidInput(
+            "renyi_entropy: the order 1 is the von Neumann entropy, see entanglement_entropy"
+                .to_owned(),
+        ));
+    }
+    let (values, _) = eigh(rho)?;
+    let kept: Vec<f64> = values
+        .iter()
+        .copied()
+        .filter(|&value| value > ENTROPY_CUTOFF)
+        .collect();
+    let Some(&largest) = kept.last() else {
+        return Err(Error::InvalidInput(
+            "renyi_entropy: the matrix has no eigenvalue above 1e-12".to_owned(),
+        ));
+    };
+    if alpha.is_infinite() {
+        return Ok(-largest.ln());
+    }
+    Ok(kept
+        .iter()
+        .map(|&value| value.powf(alpha))
+        .sum::<f64>()
+        .ln()
+        / (1.0 - alpha))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -743,6 +794,158 @@ mod tests {
             "{} entries",
             traced.nrows()
         );
+    }
+
+    /// The Rényi entropies: a Bell state gives `ln 2` at every order, a
+    /// pure state `0`, the maximally mixed state of `d` levels `ln d`, the
+    /// ground state of the Hubbard dimer its closed form on the spectrum
+    /// `(covalent / 2, covalent / 2, ionic / 2, ionic / 2)`; the entropy
+    /// of a product of states adds, it does not grow with the order, the
+    /// order `1 + 1e-7` is the von Neumann entropy within `1e-6`, the
+    /// infinite order is `- ln lambda_max`, and an order that is not
+    /// positive, is `1` or is not a number is refused.
+    #[test]
+    fn renyi_entropies() {
+        let orders = [0.25, 0.5, 0.9, 1.5, 2.0, 7.0];
+        let close = |found: f64, expected: f64, what: &str| {
+            assert!(
+                (found - expected).abs() < 1e-13 * (1.0 + expected.abs()),
+                "{what}: {found} vs {expected}"
+            );
+        };
+
+        // the maximally mixed state of `d` levels and a pure state
+        for d in [2usize, 3, 5] {
+            let mut mixed = Matrix::zeros_shape(d, d);
+            for k in 0..d {
+                mixed.set(k, k, Complex::from(1.0 / d as f64));
+            }
+            for &alpha in &orders {
+                close(
+                    renyi_entropy(&mixed, alpha).expect("entropy"),
+                    (d as f64).ln(),
+                    "mixed",
+                );
+            }
+            close(
+                renyi_entropy(&mixed, f64::INFINITY).expect("entropy"),
+                (d as f64).ln(),
+                "mixed, infinite",
+            );
+            let mut pure = Matrix::zeros_shape(d, d);
+            pure.set(0, 0, Complex::ONE);
+            for &alpha in &orders {
+                assert_eq!(renyi_entropy(&pure, alpha).expect("entropy"), 0.0);
+            }
+            assert_eq!(renyi_entropy(&pure, f64::INFINITY).expect("entropy"), 0.0);
+        }
+
+        // the spectrum `(p, 1 - p)` in closed form, and a product of two
+        // such states
+        let spectrum =
+            |p: f64, alpha: f64| (p.powf(alpha) + (1.0 - p).powf(alpha)).ln() / (1.0 - alpha);
+        let (p, q) = (0.7, 0.4);
+        let mut a = Matrix::zeros_shape(2, 2);
+        a.set(0, 0, Complex::from(p));
+        a.set(1, 1, Complex::from(1.0 - p));
+        let mut b = Matrix::zeros_shape(2, 2);
+        b.set(0, 0, Complex::from(q));
+        b.set(1, 1, Complex::from(1.0 - q));
+        let mut product = Matrix::zeros_shape(4, 4);
+        for i in 0..2 {
+            for j in 0..2 {
+                product.set(2 * i + j, 2 * i + j, a.get(i, i) * b.get(j, j));
+            }
+        }
+        for &alpha in &orders {
+            let first = renyi_entropy(&a, alpha).expect("entropy");
+            close(first, spectrum(p, alpha), "the closed form");
+            let second = renyi_entropy(&b, alpha).expect("entropy");
+            close(
+                renyi_entropy(&product, alpha).expect("entropy"),
+                first + second,
+                "the product",
+            );
+        }
+
+        // the Bell state
+        let root = Complex::from(FRAC_1_SQRT_2);
+        let space = Space::new((0..2).map(fermion).collect()).expect("space");
+        let basis = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
+        let mut psi = Matrix::zeros_shape(space.dim(), 1);
+        psi.set(1, 0, root);
+        psi.set(2, 0, root);
+        let bell =
+            reduced_pure(&space, &[FactorId::new(0)], &[(1.0, &basis, &psi)]).expect("reduction");
+        for &alpha in &orders {
+            close(
+                renyi_entropy(&bell, alpha).expect("entropy"),
+                2.0f64.ln(),
+                "the Bell state",
+            );
+        }
+        close(
+            renyi_entropy(&bell, f64::INFINITY).expect("entropy"),
+            2.0f64.ln(),
+            "the Bell state, infinite",
+        );
+
+        // the ground state of the Hubbard dimer
+        let (t, u) = (0.7, 4.0);
+        let model = hubbard_dimer(t, u, 0.0).expect("model");
+        let sector =
+            Sector::new(&model.space, &[Charge::NUp(1), Charge::NDown(1)]).expect("sector");
+        let diagonalized = diagonalize(
+            &model.hamiltonian,
+            &model.space,
+            &[BlockBasis::Fock(sector)],
+            &DiagOpts::default(),
+        )
+        .expect("diagonalize");
+        let block = &diagonalized.blocks[0];
+        let psi = column(&block.evecs, ground(block));
+        let system = [model.mode(0, Spin::Up), model.mode(0, Spin::Down)];
+        let rho =
+            reduced_pure(&model.space, &system, &[(1.0, &block.basis, &psi)]).expect("reduction");
+        let ratio = u / (u * u + 16.0 * t * t).sqrt();
+        let (covalent, ionic) = ((1.0 + ratio) / 2.0, (1.0 - ratio) / 2.0);
+        let closed = |alpha: f64| {
+            (2.0 * (covalent / 2.0).powf(alpha) + 2.0 * (ionic / 2.0).powf(alpha)).ln()
+                / (1.0 - alpha)
+        };
+        let mut previous = f64::INFINITY;
+        for &alpha in &orders {
+            let found = renyi_entropy(&rho, alpha).expect("entropy");
+            close(found, closed(alpha), "the dimer");
+            assert!(
+                found <= previous + 1e-13,
+                "the order {alpha}: {found} after {previous}"
+            );
+            previous = found;
+        }
+        let near = renyi_entropy(&rho, 1.0 + 1e-7).expect("entropy");
+        let von_neumann = entanglement_entropy(&rho).expect("entropy");
+        assert!((near - von_neumann).abs() < 1e-6, "{near} vs {von_neumann}");
+        close(
+            renyi_entropy(&rho, f64::INFINITY).expect("entropy"),
+            -(covalent / 2.0).ln(),
+            "the dimer, infinite",
+        );
+
+        for alpha in [0.0, -1.0, 1.0, f64::NAN, f64::NEG_INFINITY] {
+            assert!(
+                matches!(renyi_entropy(&rho, alpha), Err(Error::InvalidInput(_))),
+                "{alpha}"
+            );
+        }
+        assert!(matches!(
+            renyi_entropy(&Matrix::zeros_shape(2, 3), 2.0),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(matches!(
+            renyi_entropy(&Matrix::zeros(3), 2.0),
+            Err(Error::InvalidInput(_))
+        ));
     }
 
     /// Operators of the wrong shape, systems outside the space and

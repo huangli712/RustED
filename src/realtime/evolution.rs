@@ -346,6 +346,13 @@ pub struct Evolution {
     /// The shifted partition function.
     z_shift: f64,
 
+    /// The inverse temperature of the initial state.
+    beta: f64,
+
+    /// The eigenvalues of the blocks of `h0` shifted by `emin`, per
+    /// block.
+    shifted: Vec<Vec<f64>>,
+
     /// The Boltzmann weights of the eigenstates of `h0`, per block.
     weights: Vec<Vec<f64>>,
 
@@ -579,6 +586,11 @@ impl Evolution {
             .map(|e| e.iter().map(|&x| (-beta * (x - emin)).exp()).collect())
             .collect();
         let z_shift: f64 = weights.iter().flatten().sum();
+        // the shifted eigenvalues stay for the mixed branches
+        let shifted: Vec<Vec<f64>> = evals
+            .iter()
+            .map(|e| e.iter().map(|x| x - emin).collect())
+            .collect();
 
         let patterns: Vec<Vec<(usize, usize)>> =
             operators.iter().map(|c| layout.pattern(c)).collect();
@@ -691,16 +703,7 @@ impl Evolution {
                     }
                 }
                 if n < nsteps {
-                    let step = &distinct[which[n]].1;
-                    carrier = match (&carrier, step) {
-                        (Carrier::Diagonal(x), Propagator::Blocks(u)) => {
-                            Carrier::Diagonal(x.iter().zip(u).map(|(x, u)| u.matmul(x)).collect())
-                        }
-                        (Carrier::Diagonal(x), dense) => {
-                            Carrier::Dense(dense.on(&layout).matmul(&layout.embed(x)))
-                        }
-                        (Carrier::Dense(x), dense) => Carrier::Dense(dense.on(&layout).matmul(x)),
-                    };
+                    carrier = carried(&carrier, &distinct[which[n]].1, &layout);
                 }
             }
         }
@@ -711,6 +714,8 @@ impl Evolution {
             layout,
             emin,
             z_shift,
+            beta,
+            shifted,
             weights,
             modes: modes.to_vec(),
             mixed,
@@ -739,6 +744,11 @@ impl Evolution {
     /// `Z_shift`, the sum of the Boltzmann weights of the initial state.
     pub fn shifted_partition_function(&self) -> f64 {
         self.z_shift
+    }
+
+    /// The inverse temperature of the initial state.
+    pub fn beta(&self) -> f64 {
+        self.beta
     }
 
     /// The tracked annihilation operators.
@@ -790,6 +800,11 @@ impl Evolution {
 
     /// The stored blocks of the tracked operator `op` at `t_n`.
     fn blocks(&self, op: usize, n: usize) -> Result<&[Option<Matrix>], Error> {
+        if op >= self.history.len() {
+            return Err(Error::InvalidInput(format!(
+                "Evolution: there is no operator {op}"
+            )));
+        }
         if n > self.nsteps {
             return Err(Error::InvalidInput(format!(
                 "Evolution: the time index {n} is beyond the {} steps",
@@ -814,6 +829,108 @@ impl Evolution {
             }
         }
         acc
+    }
+
+    /// The imaginary time `tau` of the mixed branches, in `[0, beta]`.
+    fn check_tau(&self, tau: f64) -> Result<(), Error> {
+        if !tau.is_finite() || tau < 0.0 || tau > self.beta {
+            return Err(Error::InvalidInput(format!(
+                "Evolution: tau must lie in [0, beta] = [0, {}], got {tau}",
+                self.beta
+            )));
+        }
+        Ok(())
+    }
+
+    /// `sum over the pairs of sum_ij x_ij conj(y_ij)` weighted by
+    /// `e^{-(beta - tau) e}` on the rows and `e^{-tau e}` on the
+    /// columns, the other way round for `transpose`: the kernel of the
+    /// mixed branches, `c(t_n)` on the rows and `c^dag` at `t = 0` on
+    /// the columns.
+    fn mixed(
+        &self,
+        x: &[Option<Matrix>],
+        y: &[Option<Matrix>],
+        tau: f64,
+        transpose: bool,
+    ) -> Complex {
+        let weight = |s: f64| -> Vec<Vec<f64>> {
+            self.shifted
+                .iter()
+                .map(|e| e.iter().map(|&e| (-s * e).exp()).collect())
+                .collect()
+        };
+        let (late, early) = (weight(self.beta - tau), weight(tau));
+        let mut acc = Complex::ZERO;
+        for (k, &(p, q)) in self.pairs.iter().enumerate() {
+            if let (Some(x), Some(y)) = (&x[k], &y[k]) {
+                let (rows, cols) = if transpose {
+                    (&early[p], &late[q])
+                } else {
+                    (&late[p], &early[q])
+                };
+                for (i, &row) in rows.iter().enumerate() {
+                    for (j, &col) in cols.iter().enumerate() {
+                        acc += (x.get(i, j) * y.get(i, j).conj()).scale(row * col);
+                    }
+                }
+            }
+        }
+        acc
+    }
+
+    /// `Tr[rho0 A_1 ... A_m]` of the tracked operators `chain`, each
+    /// `(operator, time, dagger)` in the order of the product: the
+    /// stored operator at `t_n`, its adjoint for `dagger`. The blocks of
+    /// the operators are multiplied along the chains of blocks and
+    /// traced, with the weights of the block they return to, over the
+    /// chains that close.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for an empty chain, an operator or
+    /// a time out of range.
+    pub(crate) fn chain(&self, chain: &[(usize, usize, bool)]) -> Result<Complex, Error> {
+        if chain.is_empty() {
+            return Err(Error::InvalidInput(
+                "Evolution::chain: no operator".to_owned(),
+            ));
+        }
+        // the open chains `(first block, last block, product)`
+        let mut open: Vec<(usize, usize, Matrix)> = Vec::new();
+        for (position, &(op, n, dagger)) in chain.iter().enumerate() {
+            let blocks = self.blocks(op, n)?;
+            let mut next: Vec<(usize, usize, Matrix)> = Vec::new();
+            for (k, &(p, q)) in self.pairs.iter().enumerate() {
+                let Some(block) = &blocks[k] else {
+                    continue;
+                };
+                // the adjoint of a block takes the pair `(q, p)`
+                let (rows, cols, part): (usize, usize, Cow<Matrix>) = if dagger {
+                    (q, p, Cow::Owned(block.adjoint()))
+                } else {
+                    (p, q, Cow::Borrowed(block))
+                };
+                if position == 0 {
+                    next.push((rows, cols, part.into_owned()));
+                    continue;
+                }
+                for (first, last, product) in &open {
+                    if *last == rows {
+                        next.push((*first, cols, product.matmul(&part)));
+                    }
+                }
+            }
+            open = next;
+        }
+        let mut acc = Complex::ZERO;
+        for (first, last, product) in &open {
+            if first == last {
+                for (i, &w) in self.weights[*first].iter().enumerate() {
+                    acc += product.get(i, i).scale(w);
+                }
+            }
+        }
+        Ok(acc * Complex::from(1.0 / self.z_shift))
     }
 
     /// The position of the tracked `mode`.
@@ -865,6 +982,40 @@ impl Evolution {
             return Ok(Complex::ZERO);
         }
         Ok(self.greens_gtr(mode, n, np)? - self.greens_les(mode, n, np)?)
+    }
+
+    /// `G^{t tau}(t_n, tau) = -(1 / Z) Tr[e^{-(beta - tau) H0} c(t_n)
+    /// e^{-tau H0} c^dag]` of the tracked `mode`: the real-time branch
+    /// `c(t_n)` under the evolution, the imaginary-time one under the
+    /// initial Hamiltonian `H0`. Their weights come from the stored
+    /// eigenvalues, not from the Boltzmann weights, which may have
+    /// underflowed.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for a mode that is not tracked, a
+    /// time index beyond the steps or `tau` outside `[0, beta]`.
+    pub fn greens_mixed(&self, mode: FactorId, n: usize, tau: f64) -> Result<Complex, Error> {
+        let k = self.mode_index(mode)?;
+        self.check_tau(tau)?;
+        let value = self.mixed(self.blocks(k, n)?, self.blocks(k, 0)?, tau, false);
+        Ok(value.scale(-1.0 / self.z_shift))
+    }
+
+    /// `G^{tau t}(tau, t_n) = +(1 / Z) Tr[e^{-(beta - tau) H0} c^dag
+    /// e^{-tau H0} c(t_n)]` of the tracked `mode`.
+    ///
+    /// # Errors
+    /// Returns the errors of `Evolution::greens_mixed`.
+    pub fn greens_mixed_transpose(
+        &self,
+        mode: FactorId,
+        n: usize,
+        tau: f64,
+    ) -> Result<Complex, Error> {
+        let k = self.mode_index(mode)?;
+        self.check_tau(tau)?;
+        let value = self.mixed(self.blocks(k, n)?, self.blocks(k, 0)?, tau, true);
+        Ok(value.scale(1.0 / self.z_shift))
     }
 
     /// `<A(t_n)> = Tr[rho0 W_n^dag A W_n]` at `t_n = n dt` of the
@@ -939,6 +1090,54 @@ enum Carrier {
     /// Dense on the whole space, `X = W V`, once a step Hamiltonian
     /// mixes the blocks.
     Dense(Matrix),
+}
+
+/// The carrier after the `step`: `U_+ = U U_-`, block by block while
+/// both keep the blocks, dense from the first step that mixes them.
+fn carried(carrier: &Carrier, step: &Propagator, layout: &Layout) -> Carrier {
+    match (carrier, step) {
+        (Carrier::Diagonal(x), Propagator::Blocks(u)) => {
+            Carrier::Diagonal(x.iter().zip(u).map(|(x, u)| u.matmul(x)).collect())
+        }
+        (Carrier::Diagonal(x), dense) => Carrier::Dense(dense.on(layout).matmul(&layout.embed(x))),
+        (Carrier::Dense(x), dense) => Carrier::Dense(dense.on(layout).matmul(x)),
+    }
+}
+
+/// The cumulative propagator `U_{N-1} ... U_0` of the `nsteps` steps of
+/// width `dt` built one at a time by `step(k)`, a matrix on the whole
+/// space: the step propagators are accumulated block by block while
+/// every step keeps the blocks, densely from the first one that mixes
+/// them.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` when the blocks are not disjoint Fock
+/// sectors covering the space or a step matrix is of the wrong shape or
+/// has a non-finite element, and the errors of `step` and `eigh`.
+pub(crate) fn cumulative(
+    space: &Space,
+    blocks: &[BlockBasis],
+    dt: f64,
+    nsteps: usize,
+    mut step: impl FnMut(usize) -> Result<Matrix, Error>,
+) -> Result<Matrix, Error> {
+    let layout = Layout::new(blocks, space)?;
+    let dim = layout.dim();
+    let identity: Vec<Matrix> = layout
+        .rows
+        .iter()
+        .map(|rows| Matrix::identity(rows.len()))
+        .collect();
+    let mut carrier = Carrier::Diagonal(identity);
+    for k in 0..nsteps {
+        let m = step(k)?;
+        check_matrix(&m, dim, "a step Hamiltonian")?;
+        carrier = carried(&carrier, &propagator(&m, dt, &layout)?, &layout);
+    }
+    Ok(match carrier {
+        Carrier::Diagonal(x) => layout.embed(&x),
+        Carrier::Dense(x) => x,
+    })
 }
 
 /// `exp(-i h dt)` for the Hermitian `h` of a step: block by block when
@@ -1633,5 +1832,225 @@ mod tests {
             observables: &[],
         };
         assert!(Evolution::piecewise_matrices(&bad, &[], &space, tracked, &opts).is_err());
+    }
+
+    /// `e^{-s (h - E_min)}` of the Hermitian `h`.
+    fn decay(h: &Matrix, s: f64) -> Matrix {
+        let (e, v) = eigh(h).expect("eigh");
+        let emin = e.iter().copied().fold(f64::INFINITY, f64::min);
+        let mut phase = Matrix::zeros(e.len());
+        for (k, &x) in e.iter().enumerate() {
+            phase.set(k, k, Complex::from((-s * (x - emin)).exp()));
+        }
+        v.matmul(&phase).matmul(&v.adjoint())
+    }
+
+    /// The matrix of the expression on the whole `space`.
+    fn whole(space: &Space, expr: &Expr) -> Matrix {
+        let all = Sector::new(space, &[]).expect("sector");
+        expr.assemble(space, &all, &all, 0.0).expect("assemble")
+    }
+
+    /// The `U` quench of the Hubbard dimer, `U` from 0 to 1.4, the first
+    /// mode tracked: the evolution and the dense `h0`, `h1` and `c`.
+    fn mixed_dimer(nt: usize, dt: f64, beta: f64) -> (Evolution, Matrix, Matrix, Matrix) {
+        let (space, h0) = hubbard(2, -0.6, 0.0, -0.2);
+        let (_, h1) = hubbard(2, -0.6, 1.4, -0.2);
+        let mode = FactorId::new(0);
+        let evo = Evolution::quench(
+            &h0,
+            &h1,
+            nt,
+            &space,
+            &fock_blocks(&space),
+            Tracked {
+                modes: std::slice::from_ref(&mode),
+                observables: &[],
+            },
+            &EvolutionOpts::new(dt, beta),
+        )
+        .expect("evolution");
+        (
+            evo,
+            whole(&space, &h0),
+            whole(&space, &h1),
+            annihilate(&space, mode),
+        )
+    }
+
+    /// The mixed branches of the `U` quench of the Hubbard dimer are
+    /// their dense definition, `c(t_n)` the propagated annihilator and
+    /// `c^dag` the static one.
+    #[test]
+    fn the_mixed_branches_match_the_dense_definition() {
+        let (nt, dt, beta) = (5, 0.3, 4.0);
+        let (evo, h0, h1, c) = mixed_dimer(nt, dt, beta);
+        let mode = FactorId::new(0);
+        let z = decay(&h0, beta).trace().re;
+        for tau in [0.0, 0.4, beta / 2.0, beta - 0.7, beta] {
+            let (late, early) = (decay(&h0, beta - tau), decay(&h0, tau));
+            for n in 0..=nt {
+                let u = propagate(&h1, n as f64 * dt).0;
+                let ct = u.adjoint().matmul(&c).matmul(&u);
+                // `-Tr[e^{-(beta - tau) h0} c(t) e^{-tau h0} c^dag] / Z`
+                let expected = late
+                    .matmul(&ct)
+                    .matmul(&early)
+                    .matmul(&c.adjoint())
+                    .trace()
+                    .scale(-1.0 / z);
+                let found = evo.greens_mixed(mode, n, tau).expect("mixed");
+                let missed = (found - expected).abs();
+                assert!(missed <= 1e-12, "G^t-tau({n}, {tau}): {missed}");
+                // `Tr[e^{-(beta - tau) h0} c^dag e^{-tau h0} c(t)] / Z`
+                let expected = late
+                    .matmul(&c.adjoint())
+                    .matmul(&early)
+                    .matmul(&ct)
+                    .trace()
+                    .scale(1.0 / z);
+                let found = evo.greens_mixed_transpose(mode, n, tau).expect("mixed");
+                let missed = (found - expected).abs();
+                assert!(missed <= 1e-12, "G^tau-t({n}, {tau}): {missed}");
+            }
+        }
+    }
+
+    /// `G^{t tau}` is `-i G^>` at `tau = 0` and `i G^<` at `tau = beta`;
+    /// `G^{tau t}` is `-i G^<` at `tau = 0` and `i G^>` at `tau = beta`.
+    #[test]
+    fn the_mixed_branches_meet_the_real_time_ones() {
+        let (nt, dt, beta) = (5, 0.3, 4.0);
+        let (evo, _, _, _) = mixed_dimer(nt, dt, beta);
+        let mode = FactorId::new(0);
+        let i = Complex::new(0.0, 1.0);
+        for n in 0..=nt {
+            let gtr = evo.greens_gtr(mode, n, 0).expect("greater");
+            let les = evo.greens_les(mode, n, 0).expect("lesser");
+            let found = evo.greens_mixed(mode, n, 0.0).expect("mixed");
+            let missed = (found + i * gtr).abs();
+            assert!(missed <= 1e-12, "t_{n}: {missed}");
+            let found = evo.greens_mixed(mode, n, beta).expect("mixed");
+            let missed = (found - i * les).abs();
+            assert!(missed <= 1e-12, "t_{n}: {missed}");
+            let found = evo.greens_mixed_transpose(mode, n, 0.0).expect("mixed");
+            let missed = (found + i * les).abs();
+            assert!(missed <= 1e-12, "t_{n}: {missed}");
+            let found = evo.greens_mixed_transpose(mode, n, beta).expect("mixed");
+            let missed = (found - i * gtr).abs();
+            assert!(missed <= 1e-12, "t_{n}: {missed}");
+        }
+    }
+
+    /// At `t = 0` the mixed branches are the imaginary-time Green's
+    /// function: `G^{t tau}(0, tau) = G(tau)` and
+    /// `G^{tau t}(tau, 0) = -G(beta - tau)`.
+    #[test]
+    fn at_zero_time_the_mixed_branches_are_lehmann() {
+        let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
+        let (dt, beta, nt) = (0.25, 8.0, 2);
+        let mode = FactorId::new(0);
+        let evo = Evolution::quench(
+            &h,
+            &h,
+            nt,
+            &space,
+            &fock_blocks(&space),
+            Tracked {
+                modes: std::slice::from_ref(&mode),
+                observables: &[],
+            },
+            &EvolutionOpts::new(dt, beta),
+        )
+        .expect("evolution");
+        let lehmann = lehmann_single(
+            &thermal(&h, &space, beta),
+            LehmannOpts {
+                channels: vec![(mode, mode)],
+                ..Default::default()
+            },
+        )
+        .expect("lehmann");
+        let grid: Vec<f64> = (0..=40).map(|k| beta * k as f64 / 40.0).collect();
+        let backward: Vec<f64> = grid.iter().map(|x| beta - x).collect();
+        let forward = lehmann.tau(0, 0, &grid).expect("tau");
+        let backward = lehmann.tau(0, 0, &backward).expect("tau");
+        for (k, &tau) in grid.iter().enumerate() {
+            let found = evo.greens_mixed(mode, 0, tau).expect("mixed");
+            let missed = (found - forward[k]).abs();
+            assert!(missed <= 1e-12, "tau {tau}: {missed}");
+            let found = evo.greens_mixed_transpose(mode, 0, tau).expect("mixed");
+            let missed = (found + backward[k]).abs();
+            assert!(missed <= 1e-12, "tau {tau}: {missed}");
+        }
+    }
+
+    /// Without a quench the mixed branches are the sums over the
+    /// eigenstates of `h0`,
+    /// `-(1 / Z) sum e^{-(beta - tau) e_a} |c_ab|^2 e^{-tau e_b} e^{-i (e_a - e_b) t}`,
+    /// the two weights exchanged for the transposed branch.
+    #[test]
+    fn without_a_quench_the_mixed_branches_are_the_spectral_sums() {
+        let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
+        let (nt, dt, beta) = (6, 0.25, 8.0);
+        let mode = FactorId::new(0);
+        let evo = Evolution::quench(
+            &h,
+            &h,
+            nt,
+            &space,
+            &fock_blocks(&space),
+            Tracked {
+                modes: std::slice::from_ref(&mode),
+                observables: &[],
+            },
+            &EvolutionOpts::new(dt, beta),
+        )
+        .expect("evolution");
+        let (e, v) = eigh(&whole(&space, &h)).expect("eigh");
+        let emin = e.iter().copied().fold(f64::INFINITY, f64::min);
+        let shifted: Vec<f64> = e.iter().map(|x| x - emin).collect();
+        let z: f64 = shifted.iter().map(|x| (-beta * x).exp()).sum();
+        let c = v.adjoint().matmul(&annihilate(&space, mode)).matmul(&v);
+        for tau in [0.0, 0.9, beta / 2.0, beta] {
+            for n in 0..=nt {
+                let t = n as f64 * dt;
+                // the transposed branch carries `tau` on `a` and `beta - tau` on `b`
+                let (mut plain, mut reverse) = (Complex::ZERO, Complex::ZERO);
+                for (a, &ea) in shifted.iter().enumerate() {
+                    for (b, &eb) in shifted.iter().enumerate() {
+                        let kernel = c.get(a, b) * c.get(a, b).conj();
+                        // `<a|c(t)|b> = c_ab e^{i (e_a - e_b) t}`
+                        let phase = Complex::from_polar(1.0, (ea - eb) * t);
+                        plain +=
+                            (kernel * phase).scale((-(beta - tau) * ea).exp() * (-tau * eb).exp());
+                        reverse +=
+                            (kernel * phase).scale((-tau * ea).exp() * (-(beta - tau) * eb).exp());
+                    }
+                }
+                let found = evo.greens_mixed(mode, n, tau).expect("mixed");
+                let missed = (found + plain.scale(1.0 / z)).abs();
+                assert!(missed <= 1e-12, "t_{n}, tau {tau}: {missed}");
+                let found = evo.greens_mixed_transpose(mode, n, tau).expect("mixed");
+                let missed = (found - reverse.scale(1.0 / z)).abs();
+                assert!(missed <= 1e-12, "t_{n}, tau {tau}: {missed}");
+            }
+        }
+    }
+
+    /// An imaginary time outside `[0, beta]`, an unknown mode and a time
+    /// index beyond the steps are refused.
+    #[test]
+    fn an_imaginary_time_outside_the_interval_is_refused() {
+        let (evo, _, _, _) = mixed_dimer(2, 0.3, 4.0);
+        let mode = FactorId::new(0);
+        assert_eq!(evo.beta(), 4.0);
+        assert!(evo.greens_mixed(mode, 0, 4.0).is_ok());
+        for tau in [-0.1, 4.1, f64::NAN] {
+            assert!(evo.greens_mixed(mode, 0, tau).is_err(), "{tau}");
+            assert!(evo.greens_mixed_transpose(mode, 0, tau).is_err(), "{tau}");
+        }
+        assert!(evo.greens_mixed(FactorId::new(9), 0, 1.0).is_err());
+        assert!(evo.greens_mixed(mode, 3, 1.0).is_err());
     }
 }
