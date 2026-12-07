@@ -8,17 +8,27 @@
 
 use crate::basis::BlockBasis;
 use crate::basis::Charge;
+use crate::basis::Factor;
+use crate::basis::FactorId;
 use crate::basis::Projection;
 use crate::basis::Sector;
 use crate::basis::Space;
+use crate::basis::Spin;
 use crate::complex::Complex;
 use crate::linalg::Matrix;
+use crate::ops::Elem;
 use crate::ops::Expr;
+use crate::realtime::RealTime;
 use crate::spectrum::DiagOpts;
+use crate::spectrum::Diagonalized;
 use crate::spectrum::ThermalState;
+
+use std::f64::consts::PI;
 
 use crate::models::hubbard_chain;
 
+use crate::linalg::eigh;
+use crate::ops::hermitian_pair;
 use crate::spectrum::diagonalize;
 
 /// Small deterministic xorshift generator.
@@ -96,4 +106,232 @@ pub(crate) fn thermal(h: &Expr, space: &Space, beta: f64) -> ThermalState {
     let diag =
         diagonalize(h, space, &fock_blocks(space), &DiagOpts::default()).expect("diagonalize");
     ThermalState::new(diag, beta).expect("thermal state")
+}
+
+/// A single fermionic level with `e^{-beta eps} = 1 / 4` at the inverse
+/// temperature `beta`: its space, Hamiltonian and mode.
+pub(crate) fn quarter_level(beta: f64) -> (Space, Expr, FactorId) {
+    level(4f64.ln() / beta)
+}
+
+/// A single fermionic level with `beta eps = 40`, all but empty: its
+/// space, Hamiltonian and mode.
+pub(crate) fn empty_level(beta: f64) -> (Space, Expr, FactorId) {
+    level(40.0 / beta)
+}
+
+/// A single fermionic level of the energy `eps`: its space, Hamiltonian
+/// and mode.
+fn level(eps: f64) -> (Space, Expr, FactorId) {
+    let mode = FactorId::new(0);
+    let space = Space::new(vec![Factor::Fermion {
+        site: 0,
+        orbital: 0,
+        spin: Spin::Up,
+    }])
+    .expect("Space::new");
+    let h = Expr::new(Complex::from(eps), vec![Elem::Number(mode)]);
+    (space, h, mode)
+}
+
+/// The Hubbard atom `(u, mu)`: its space, Hamiltonian and the spin-up
+/// and spin-down modes.
+pub(crate) fn atom(u: f64, mu: f64) -> (Space, Expr, FactorId, FactorId) {
+    let model = hubbard_chain(1, 0.0, u, mu).expect("atom");
+    let (up, down) = (model.mode(0, Spin::Up), model.mode(0, Spin::Down));
+    (model.space, model.hamiltonian, up, down)
+}
+
+/// The dense eigenvalues of `h` on the whole `space` and, per
+/// eigenstate, the diagonal element of the time-ordered product
+/// `ops[0](times[0]) ... ops[k-1](times[k-1]) last` in the eigenbasis,
+/// `ops[0]` sitting at the latest time:
+/// `<m| ops[0](times[0]) ... last |m>`.
+pub(crate) fn ordered_diagonal(
+    space: &Space,
+    h: &Expr,
+    ops: &[&Expr],
+    times: &[f64],
+    last: &Expr,
+) -> (Vec<f64>, Vec<Complex>) {
+    let whole = Sector::new(space, &[]).expect("sector");
+    let dense = |op: &Expr| op.assemble(space, &whole, &whole, 0.0).expect("block");
+    let (evals, vectors) = eigh(&dense(h)).expect("eigh");
+    let rotate = |op: &Expr| vectors.adjoint().matmul(&dense(op)).matmul(&vectors);
+    let mut product = rotate(last);
+    for (op, &tau) in ops.iter().zip(times).rev() {
+        let mut evolved = rotate(op);
+        for i in 0..evals.len() {
+            for j in 0..evals.len() {
+                let phase = (tau * (evals[i] - evals[j])).exp();
+                evolved.set(i, j, evolved.get(i, j).scale(phase));
+            }
+        }
+        product = evolved.matmul(&product);
+    }
+    let diagonal = (0..evals.len()).map(|m| product.get(m, m)).collect();
+    (evals, diagonal)
+}
+
+/// The Boltzmann weights of the dense `evals` at the inverse
+/// temperature `beta`, normalized to sum to one.
+pub(crate) fn dense_weights(evals: &[f64], beta: f64) -> Vec<f64> {
+    let emin = evals.iter().copied().fold(f64::INFINITY, f64::min);
+    let weights: Vec<f64> = evals.iter().map(|e| (-beta * (e - emin)).exp()).collect();
+    let z: f64 = weights.iter().sum();
+    weights.iter().map(|w| w / z).collect()
+}
+
+/// The nodes and the weights of the Gauss-Legendre rule of `n` points
+/// on `[0, 1]`.
+pub(crate) fn gauss(n: usize) -> (Vec<f64>, Vec<f64>) {
+    let mut nodes = Vec::with_capacity(n);
+    let mut weights = Vec::with_capacity(n);
+    for k in 1..=n {
+        // Newton's method on the Legendre polynomial of degree `n`,
+        // started near its `k`-th root on `[-1, 1]`
+        let mut x = (PI * (k as f64 - 0.25) / (n as f64 + 0.5)).cos();
+        for _ in 0..100 {
+            let (previous, current) = legendre(n, x);
+            let step = current * (x * x - 1.0) / (n as f64 * (x * current - previous));
+            x -= step;
+            if step.abs() < 1e-15 {
+                break;
+            }
+        }
+        let (previous, current) = legendre(n, x);
+        let derivative = n as f64 * (x * current - previous) / (x * x - 1.0);
+        nodes.push(0.5 * (1.0 - x));
+        weights.push(1.0 / ((1.0 - x * x) * derivative * derivative));
+    }
+    (nodes, weights)
+}
+
+/// The Legendre polynomials of degrees `n - 1` and `n` at `x`.
+fn legendre(n: usize, x: f64) -> (f64, f64) {
+    let (mut previous, mut current) = (1.0, x);
+    for degree in 2..=n {
+        let next = ((2 * degree - 1) as f64 * x * current - (degree - 1) as f64 * previous)
+            / degree as f64;
+        previous = current;
+        current = next;
+    }
+    (previous, current)
+}
+
+/// Two valence levels `v1`, `v2` over a core level `c` after a quench:
+/// the states without a core hole hold one electron in `v1` or in `v2`,
+/// the state with a core hole has both levels occupied. The quench goes
+/// from a Hamiltonian mixing the two levels to the diagonal one, so that
+/// the ground state is a coherent superposition of the two.
+pub(crate) struct CoherentLevels {
+    /// The quench, at a temperature where the initial state is the ground
+    /// state of the mixing Hamiltonian.
+    pub(crate) quench: RealTime,
+
+    /// The spectrum of the state with a core hole.
+    pub(crate) hole: Diagonalized,
+
+    /// The absorption: a core electron moves into `v1` or into `v2`.
+    pub(crate) d: Expr,
+
+    /// The coefficients `<k|s>` of the ground state `s` of the mixing
+    /// Hamiltonian over the eigenstates `|1>`, `|2>` of the post-quench
+    /// one.
+    pub(crate) c: [Complex; 2],
+
+    /// `<n| D |k>` over those eigenstates, `n` the state with a core
+    /// hole.
+    pub(crate) absorption: [Complex; 2],
+
+    /// `<k| D^dag |n>` over those eigenstates.
+    pub(crate) emission: [Complex; 2],
+
+    /// The energies of `|1>`, of `|2>` and of `n`.
+    pub(crate) energies: [f64; 3],
+}
+
+/// The two coherent valence levels: `v1` at `-1`, `v2` at `-0.4`, the
+/// core level at `-5`, the two levels mixed by `0.6 + 0.35 i` before the
+/// quench.
+pub(crate) fn coherent_levels() -> CoherentLevels {
+    let space = Space::new(
+        (0..3)
+            .map(|a| Factor::Fermion {
+                site: 0,
+                orbital: a,
+                spin: Spin::Up,
+            })
+            .collect(),
+    )
+    .expect("Space::new");
+    let level =
+        |a: usize, eps: f64| Expr::new(Complex::from(eps), vec![Elem::Number(FactorId::new(a))]);
+    let lift = |a: usize| {
+        Expr::new(
+            Complex::ONE,
+            vec![
+                Elem::Create(FactorId::new(a)),
+                Elem::Annihilate(FactorId::new(2)),
+            ],
+        )
+    };
+    let h1 = level(0, -1.0) + level(1, -0.4) + level(2, -5.0);
+    let h0 = h1.clone()
+        + hermitian_pair(
+            &[
+                Elem::Create(FactorId::new(0)),
+                Elem::Annihilate(FactorId::new(1)),
+            ],
+            Complex::new(0.6, 0.35),
+        );
+    // `|1>` holds `v1` and `c`, `|2>` holds `v2` and `c`, `n` holds `v1`
+    // and `v2`
+    let initial = Sector::from_states(&space, vec![0b101, 0b110]).expect("sector");
+    let opts = DiagOpts::default();
+    let quench = RealTime::quench_constant(
+        &h0,
+        &h1,
+        &space,
+        &[BlockBasis::Fock(initial.clone())],
+        60.0,
+        &opts,
+    )
+    .expect("quench");
+    let hole = diagonalize(
+        &h1,
+        &space,
+        &[BlockBasis::Fock(
+            Sector::from_states(&space, vec![0b011]).expect("sector"),
+        )],
+        &opts,
+    )
+    .expect("hole");
+    // the ground state of `h0` over the Fock states `|1>`, `|2>`
+    let (_, ground) = eigh(
+        &h0.assemble(&space, &initial, &initial, 0.0)
+            .expect("assemble"),
+    )
+    .expect("eigh");
+    let vectors = &quench.post().blocks[0].evecs;
+    // a vector over the Fock states `|1>`, `|2>`, in the eigenbasis
+    let rotate = |fock: [Complex; 2]| -> [Complex; 2] {
+        std::array::from_fn(|k| (0..2).map(|r| vectors.get(r, k).conj() * fock[r]).sum())
+    };
+    // over the Fock states `<n| D |1>` and `<n| D |2>` are `1` and `-1`,
+    // and so are `<1| D^dag |n>` and `<2| D^dag |n>`
+    let signs = [Complex::ONE, Complex::from(-1.0)];
+    CoherentLevels {
+        c: rotate([ground.get(0, 0), ground.get(1, 0)]),
+        absorption: rotate(signs),
+        emission: rotate(signs),
+        energies: [
+            quench.post().blocks[0].evals[0],
+            quench.post().blocks[0].evals[1],
+            hole.blocks[0].evals[0],
+        ],
+        quench,
+        hole,
+        d: lift(0) + lift(1),
+    }
 }

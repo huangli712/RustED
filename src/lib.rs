@@ -19,6 +19,25 @@
 //!   correlation functions through Lehmann sums
 //! * propagate quenched and driven systems in real time
 //! * use the impurity solver as a DMFT engine
+//! * build atomic models: angular momentum, crystal fields, Coulomb
+//!   tensors and X-ray transitions, and compute X-ray spectra
+//! * enumerate the thermally relevant states and estimate thermodynamic
+//!   sums by the finite-temperature Lanczos method
+//! * analyse the level statistics and the diagonal ensemble of a quench
+//! * average a star bath over a symmetry group
+//!
+//! The modules are private and their public items are re-exported flat.
+//! `basis` builds the Fock sectors, `ops` the operator expressions,
+//! `linalg` the dense and the sparse linear algebra with the Lanczos
+//! solver, `spectrum` the diagonalization, the thermal state and the
+//! Lanczos enumerations, `greens` and `correlation` the Green's and the
+//! correlation functions with the level statistics, `realtime` the
+//! propagation in time, `symmetry` the conserved charges, `models` the
+//! Hubbard, Kanamori, spin and impurity models and the atomic shells,
+//! `spectroscopy` the X-ray spectra, `dmft` the impurity solver, the
+//! bath discretizations, the bath symmetries and the mean-field loop.
+//! The executables in `src/bin` share the command line of
+//! `src/bin/common`.
 //!
 
 #![forbid(unsafe_code)]
@@ -34,30 +53,42 @@ mod linalg;
 mod models;
 mod ops;
 mod realtime;
+mod spectroscopy;
 mod spectrum;
 mod symmetry;
 
 pub use basis::{BlockBasis, Charge, Factor, FactorId, Projection, Sector, Space, Spin, State};
 pub use complex::Complex;
 pub use correlation::{
-    Channel, MultiTime, MultiTimeOpts, Susceptibility, ThreePoint, ThreePointChannel,
-    ThreePointOpts, TwoParticle, TwoParticleOpts, Vertex, VertexOpts,
+    Broadening, Channel, DiagonalEnsemble, LevelStatistics, MultiTime, MultiTimeOpts, Response,
+    Susceptibility, ThreePoint, ThreePointChannel, ThreePointOpts, TwoParticle, TwoParticleOpts,
+    Vertex, VertexOpts,
 };
 pub use dmft::{
     Bath, BathFit, BathFitOpts, BathMethod, DmftHistory, DmftOpts, DmftStep, FitStatus,
-    FullSpectrum, GroundState, ImpurityInput, ImpurityOutput, ImpuritySolver, Matrices, MatrixBath,
-    SolverMode,
+    FullSpectrum, GroundState, GroupAction, ImpurityInput, ImpurityOutput, ImpuritySolver,
+    Matrices, MatrixBath, Permutation, ScBath, ScDmftOpts, ScDmftResult, ScDmftStep,
+    ScImpurityInput, ScImpurityOutput, SolverMode,
 };
 pub use error::Error;
 pub use greens::{Anomalous, AnomalousOpts, Lehmann, LehmannOpts, TermList};
 pub use linalg::{Csr, Lanczos, LanczosOpts, Matrix, MatrixRef};
-pub use models::{BathCoupling, Heisenberg, KanamoriParams, Kondo, LocalHamiltonian, Model};
+pub use models::{
+    BathCoupling, CoulombTensor, CrystalField, Heisenberg, InterShell, KanamoriParams, Kondo,
+    LocalHamiltonian, Model, Shell, Shells, WannierHr,
+};
 pub use models::{PhononCoupling, PhononSpec, SpinBoson};
 pub use ops::{Coef, Elem, Entry, Expr, Term, TransitionTable};
-pub use realtime::{Evolution, EvolutionOpts, Lindblad, LindbladOpts, RealTime, Tracked};
+pub use realtime::{
+    Evolution, EvolutionOpts, Floquet, Lindblad, LindbladOpts, RealTime, Tracked, Wigner, Window,
+};
+pub use spectroscopy::{
+    Analysis, Geometry, Light, RixsOpts, Spectrum, Spectrum2D, Transient, Transition,
+    TransitionKind, XasOpts,
+};
 pub use spectrum::{
-    BlockSpectrum, DiagOpts, Diagonalized, GroundLevel, PartialBlock, PartialSpectrum,
-    SpinCorrelation, ThermalState,
+    BlockSpectrum, DiagOpts, Diagonalized, Estimate, Ftlm, FtlmOpts, GroundLevel, PartialBlock,
+    PartialSpectrum, PartialThermal, SpinCorrelation, Start, ThermalState, Truncated,
 };
 pub use symmetry::{
     Irrep, Member, Method, Parity, Partition, PartitionOpts, PointGroup, Status, Su2,
@@ -66,26 +97,35 @@ pub use symmetry::{
 
 pub use capacity::{DENSE_BUDGET, LIND_BLAD_DIM};
 
-pub use correlation::{susceptibility, three_point, two_particle, vertex};
+pub use correlation::{
+    diagonal_ensemble, kullback_leibler, level_statistics, response, susceptibility, three_point,
+    two_particle, vertex,
+};
 pub use dmft::{
-    bethe_delta, bethe_dmft, bethe_g, fit_imtime, fit_matrix, fit_matsubara, fit_star, refine_star,
-    solve_impurity, uniform_grid,
+    bethe_delta, bethe_dmft, bethe_g, bethe_sc_dmft, break_symmetry, fit_imtime, fit_matrix,
+    fit_matsubara, fit_star, refine_star, solve_impurity, symmetrize, uniform_grid,
 };
 pub use greens::{anomalous_single, iomega, lehmann_single, moments};
 pub use linalg::{eigh, eigh_householder, eigh_jacobi, eigh_with_budget, lanczos};
+pub use models::{angular_momentum, coulomb_expr, crystal_field, gaunt, spin_orbit, wigner_3j};
 pub use models::{
-    heisenberg_model, hubbard_atom, hubbard_chain, hubbard_cluster, hubbard_dimer,
+    heisenberg_model, hr_to_expr, hubbard_atom, hubbard_chain, hubbard_cluster, hubbard_dimer,
     kanamori_cluster, kondo_model, spin_boson_model,
 };
 pub use models::{impurity_model, kanamori_offdiag_terms};
 pub use ops::{apply_elem, apply_term, constant, hermitian_pair, to_dense};
 pub use realtime::{
-    drive, entanglement_entropy, halving_error, lindblad, midpoint_steps, partial_trace,
-    reduced_evolution_operator, reduced_pure, reduced_thermal,
+    drive, entanglement_entropy, floquet, floquet_error, halving_error, lindblad, midpoint_steps,
+    otoc, partial_trace, reduced_evolution_operator, reduced_pure, reduced_thermal, renyi_entropy,
+};
+pub use spectroscopy::{
+    outgoing_operators, rixs, rixs_lanczos, rixs_transient, spectroscopy_sectors,
+    transition_operators, xas, xas_lanczos, xas_transient,
 };
 pub use spectrum::{
-    diagonalize, diagonalize_lowest, spin_correlation, spin_dot, spin_magnetization, spin_sminus,
-    spin_splus, spin_structure_factor, spin_sz, spin_total_squared,
+    diagonalize, diagonalize_lowest, diagonalize_thermal, ftlm, ftlm_tail, spin_correlation,
+    spin_dot, spin_magnetization, spin_sminus, spin_splus, spin_structure_factor, spin_sz,
+    spin_total_squared,
 };
 pub use symmetry::{
     autopartition, build_blocks, check_block_invariance, combination, connected_components,
