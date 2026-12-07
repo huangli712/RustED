@@ -1,0 +1,14 @@
+# rusted-spin: lattice ring sites 6 j 1 delta 0.8 field 0.1 levels 5 states 12 degeneracy 0.000000001 tol 0.0000000001 max-iter 400
+# level: index, energy, degeneracy, gap from the ground level
+# correlation: the distance r, <S_0 . S_r> of the ground level
+level 0 -2.621057165707093e0 1 0.000000000000000e0
+level 1 -2.134436240016205e0 1 4.866209256908882e-1
+level 2 -1.934436240016204e0 1 6.866209256908891e-1
+level 3 -1.867544398635634e0 1 7.535127670714590e-1
+level 4 -1.400000000000000e0 1 1.221057165707093e0
+correlation 0 7.500000000000000e-1
+correlation 1 -4.662676210889756e-1
+correlation 2 2.085045520705220e-1
+correlation 3 -2.322320269120668e-1
+correlation 4 2.085045520705218e-1
+correlation 5 -4.662676210889752e-1
