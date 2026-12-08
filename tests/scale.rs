@@ -26,8 +26,9 @@
 //! seconds and its peak resident memory, which must stay under 8 GiB,
 //! and asserts them. `iterations` counts the recursion products of the
 //! search; the residual checks and the recombinations of a thick restart
-//! take products of their own, not counted. `hubbard_l14_momentum`
-//! prints a line on its progress every 30 s while it searches.
+//! take products of their own, not counted. `hubbard_l14_momentum` and
+//! `heisenberg_l26_parity` print a line on their progress every 30 s
+//! while they search.
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -167,6 +168,16 @@ fn watch(case: &'static str, start: Instant, done: Arc<AtomicBool>) {
             resident().unwrap_or(0) as f64 / (1u64 << 30) as f64
         );
     }
+}
+
+/// The search of a case under `watch`: prints that the search begins
+/// and returns what stops the lines.
+fn watching(case: &'static str) -> Arc<AtomicBool> {
+    println!("{case}: the search begins");
+    let done = Arc::new(AtomicBool::new(false));
+    let signal = Arc::clone(&done);
+    thread::spawn(move || watch(case, Instant::now(), signal));
+    done
 }
 
 /// The gates of a lowest state: the eigenvalue within `1e-8` of the
@@ -496,6 +507,7 @@ fn heisenberg_l26_parity() {
     assert_eq!(fixed, 0);
     assert_eq!(projection.len(), 5_200_300);
     let block = BlockBasis::Projected(projection);
+    let done = watching(case);
     let found = diagonalize_lowest(
         &model.hamiltonian,
         &model.space,
@@ -503,6 +515,7 @@ fn heisenberg_l26_parity() {
         &options(),
     )
     .expect("lowest");
+    done.store(true, Ordering::Release);
     lowest_gate(case, &found.blocks[0], REF_HEISENBERG, start);
 }
 
@@ -564,10 +577,7 @@ fn hubbard_l14_momentum() {
     );
     assert_eq!(projection.len(), 841_332);
     let block = BlockBasis::Projected(projection);
-    println!("{case}: the search begins");
-    let done = Arc::new(AtomicBool::new(false));
-    let signal = Arc::clone(&done);
-    thread::spawn(move || watch(case, Instant::now(), signal));
+    let done = watching(case);
     let found = diagonalize_lowest(
         &model.hamiltonian,
         &model.space,

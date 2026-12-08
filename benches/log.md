@@ -649,7 +649,7 @@ of `cargo test --release --test scale --no-run`, under `/usr/bin/time
 -v` and `timeout 2h`, one test a run (`--exact`). `iterations` counts
 the recursion products of the passes, the thick restarts and the
 verification pass included; the seconds are those of the whole case.
-Eight of the twelve cases were run. The other four and the four full
+Nine of the twelve cases were run. The other three and the four full
 runs of the bench were left undone with the leave of the user, the
 whole set taking hours at the 6 to 10 s a product of these sectors.
 
@@ -663,8 +663,9 @@ whole set taking hours at the 6 to 10 s a product of these sectors.
 | `heisenberg_l26_lowest` | `E0 = -11.553638852185`, `-2.6e-13` against the reference; residual `2.7e-11` | 213 | 2,048.8 | 4.81 GiB |
 | `heisenberg_l26_ftlm` | with the gate the user set on `emin`: `+3.963e-7` against the reference, at most `1e-6` and not below it beyond `1e-8` (the plan asked `1e-8`); the entropy `+3.6e-15`, `E(0) = -0.260510`, `E(5) = -11.206938 +- 0.039721`, `0.347` above the ground state (at most `0.7`), `E(20) = -11.528138 +- 0.006138`, `0.026` above it (at most `0.25`) | 200, four starts of 50 in two shards, 902.906 s and 852.486 s | 1756.0 | 0.78 GiB |
 | `hubbard_l14_momentum` | `E0 = -8.088349103862`, `-3.9e-13` against the reference; residual `2.8e-11` | 85, one pass without a restart | 1,137.4 | 3.08 GiB |
+| `heisenberg_l26_parity` | `E0 = -11.553638852185`, `-3.1e-13` against the reference; residual `4.4e-11` | 170 | 1,570.9 | 2.99 GiB |
 
-Not run: `heisenberg_l26_thermal`, `heisenberg_l26_parity`,
+Not run: `heisenberg_l26_thermal`,
 `hubbard_l14_lowest` and `hubbard_l14_parity`;
 of the bench, the four cases in full (their stages and their short
 search are in the section above). `hubbard_l8_projected` ran while the
@@ -682,6 +683,14 @@ product; the peak of 3.08 GiB. The case ran later, at the request of
 the user, under a load of the machine of about 20, with a line on its
 progress every 30 s (`watch` of `tests/scale.rs`): the operator was
 built in about 85 s, then the products.
+
+The ground state of the `Sz = 0` sector of 26 spins `1/2` lies in the
+even block of the rotation by `pi` about the `x` axis, 5,200,300
+states, no fixed point: 170 products in two passes, the search and its
+verification, 26 min; the peak of 2.99 GiB, in the default budget (a
+basis of 18 vectors, thick restarts). The case ran at the request of
+the user too, with the line of progress: the operator in about 60 s on
+about three cores, then about 9 s a product.
 
 The gate of `heisenberg_l26_ftlm` on `emin` does not fit the method.
 `emin` is the lowest Ritz value met, here of four random start vectors
