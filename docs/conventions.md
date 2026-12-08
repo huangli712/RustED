@@ -1370,12 +1370,14 @@ The Hubbard rings are at `t = 1`, `U = 4`, `mu = 0`, the spin ring at
    ring of 8 sites, 1764 states, against the lowest eigenvalue of the
    sector within `1e-10`.
 
-Seven cases ran on 2026-12-08, `benches/log.md` holding the numbers;
-the other five were left undone with the leave of the user. Seven
+Eight cases ran on 2026-12-08, `benches/log.md` holding the numbers;
+the other four were left undone with the leave of the user. Eight
 passed, `heisenberg_l26_ftlm` with the gate on `emin` the user set that
 day: the lowest Ritz value of a Krylov space of 50 on the whole sector
 is `4e-7` above the ground state, where the plan asked `1e-8`; the path
-is not the cause (`FTLM without a stored basis`).
+is not the cause (`FTLM without a stored basis`). The ground state of
+the ring of 14 Hubbard sites was met in the block of the momentum `0`,
+85 products in one pass.
 
 ## Public interface changes
 

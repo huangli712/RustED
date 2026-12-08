@@ -649,9 +649,9 @@ of `cargo test --release --test scale --no-run`, under `/usr/bin/time
 -v` and `timeout 2h`, one test a run (`--exact`). `iterations` counts
 the recursion products of the passes, the thick restarts and the
 verification pass included; the seconds are those of the whole case.
-Seven of the twelve cases were run. The other five and the four full
+Eight of the twelve cases were run. The other four and the four full
 runs of the bench were left undone with the leave of the user, the
-whole set taking hours at the 6 to 9 s a product of these sectors.
+whole set taking hours at the 6 to 10 s a product of these sectors.
 
 | case | the quantities of its gate | `iterations` | seconds | peak |
 |---|---|---:|---:|---:|
@@ -662,9 +662,10 @@ whole set taking hours at the 6 to 9 s a product of these sectors.
 | `hubbard_l8_projected` | 36 blocks, the momentum and the parity ones of four sectors; every mean within `1e-9` relatively of the dense projection, the largest difference met `1.2e-7`, an error bar within the rounding of its samples | | 1,076.0 | 0.64 GiB |
 | `heisenberg_l26_lowest` | `E0 = -11.553638852185`, `-2.6e-13` against the reference; residual `2.7e-11` | 213 | 2,048.8 | 4.81 GiB |
 | `heisenberg_l26_ftlm` | with the gate the user set on `emin`: `+3.963e-7` against the reference, at most `1e-6` and not below it beyond `1e-8` (the plan asked `1e-8`); the entropy `+3.6e-15`, `E(0) = -0.260510`, `E(5) = -11.206938 +- 0.039721`, `0.347` above the ground state (at most `0.7`), `E(20) = -11.528138 +- 0.006138`, `0.026` above it (at most `0.25`) | 200, four starts of 50 in two shards, 902.906 s and 852.486 s | 1756.0 | 0.78 GiB |
+| `hubbard_l14_momentum` | `E0 = -8.088349103862`, `-3.9e-13` against the reference; residual `2.8e-11` | 85, one pass without a restart | 1,137.4 | 3.08 GiB |
 
 Not run: `heisenberg_l26_thermal`, `heisenberg_l26_parity`,
-`hubbard_l14_lowest`, `hubbard_l14_momentum` and `hubbard_l14_parity`;
+`hubbard_l14_lowest` and `hubbard_l14_parity`;
 of the bench, the four cases in full (their stages and their short
 search are in the section above). `hubbard_l8_projected` ran while the
 closing tests of the documentation step did, and took longer for it.
@@ -673,6 +674,14 @@ The lowest state of the `Sz = 0` sector of 26 spins `1/2`: 213
 recursion products for the main search, the verification pass and its
 checks, 34 min; the peak of 4.81 GiB is the 21 vectors of the basis, the
 sector and the vectors of the block, within the budget of 5 GiB.
+
+The ground state of the `(7, 7)` sector of the Hubbard ring of 14
+sites lies in the block of the momentum `0`, 841,332 states: 85
+products in one pass, without a restart, 19 min at about 12 s a
+product; the peak of 3.08 GiB. The case ran later, at the request of
+the user, under a load of the machine of about 20, with a line on its
+progress every 30 s (`watch` of `tests/scale.rs`): the operator was
+built in about 85 s, then the products.
 
 The gate of `heisenberg_l26_ftlm` on `emin` does not fit the method.
 `emin` is the lowest Ritz value met, here of four random start vectors

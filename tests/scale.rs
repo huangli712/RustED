@@ -26,8 +26,14 @@
 //! seconds and its peak resident memory, which must stay under 8 GiB,
 //! and asserts them. `iterations` counts the recursion products of the
 //! search; the residual checks and the recombinations of a thick restart
-//! take products of their own, not counted.
+//! take products of their own, not counted. `hubbard_l14_momentum`
+//! prints a line on its progress every 30 s while it searches.
 
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
+use std::thread;
+use std::time::Duration;
 use std::time::Instant;
 
 use rusted::BlockBasis;
@@ -92,18 +98,40 @@ const STEPS: usize = 800;
 /// independent scripts met 110 and 110 for the searches alone.
 const THERMAL_STEPS: usize = 1200;
 
-/// The peak resident set of the process so far, in bytes: `VmHWM` of
-/// `/proc/self/status`, in KiB; `None` off Linux.
-fn peak() -> Option<u64> {
+/// The seconds between two lines on the progress of a search.
+const PROGRESS: u64 = 30;
+
+/// The `VmHWM` or `VmRSS` of `/proc/self/status`, in bytes; `None` off
+/// Linux.
+fn memory(field: &str) -> Option<u64> {
     let status = std::fs::read_to_string("/proc/self/status").ok()?;
-    let kib = status
-        .lines()
-        .find_map(|line| line.strip_prefix("VmHWM:"))?;
+    let kib = status.lines().find_map(|line| line.strip_prefix(field))?;
     kib.trim()
         .trim_end_matches(" kB")
         .parse::<u64>()
         .ok()?
         .checked_mul(1024)
+}
+
+/// The peak resident set of the process so far, in bytes.
+fn peak() -> Option<u64> {
+    memory("VmHWM:")
+}
+
+/// The resident set of the process, in bytes.
+fn resident() -> Option<u64> {
+    memory("VmRSS:")
+}
+
+/// The processor time of the process, user and system, in seconds:
+/// `utime` and `stime` of `/proc/self/stat`, in clock ticks of a hundredth
+/// of a second; `None` off Linux.
+fn processor() -> Option<f64> {
+    let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
+    let mut fields = stat.rsplit_once(')')?.1.split_whitespace().skip(11);
+    let user: u64 = fields.next()?.parse().ok()?;
+    let system: u64 = fields.next()?.parse().ok()?;
+    Some((user + system) as f64 / 100.0)
 }
 
 /// The end of a case: the seconds since `start` and the peak resident
@@ -120,6 +148,25 @@ fn finished(case: &str, start: Instant) {
         peak <= 8 << 30,
         "{case}: the peak resident memory is {peak} bytes"
     );
+}
+
+/// A line on the progress of a search every `PROGRESS` seconds until
+/// `done` is set: the seconds since `start`, the processor time of the
+/// process, which tells the building of the operator from its products,
+/// and its resident memory. The searches report nothing themselves.
+fn watch(case: &'static str, start: Instant, done: Arc<AtomicBool>) {
+    while !done.load(Ordering::Acquire) {
+        thread::sleep(Duration::from_secs(PROGRESS));
+        if done.load(Ordering::Acquire) {
+            return;
+        }
+        println!(
+            "{case}: {:.0} s in the search, processor {:.0} s, resident {:.2} GiB",
+            start.elapsed().as_secs_f64(),
+            processor().unwrap_or(0.0),
+            resident().unwrap_or(0) as f64 / (1u64 << 30) as f64
+        );
+    }
 }
 
 /// The gates of a lowest state: the eigenvalue within `1e-8` of the
@@ -517,6 +564,10 @@ fn hubbard_l14_momentum() {
     );
     assert_eq!(projection.len(), 841_332);
     let block = BlockBasis::Projected(projection);
+    println!("{case}: the search begins");
+    let done = Arc::new(AtomicBool::new(false));
+    let signal = Arc::clone(&done);
+    thread::spawn(move || watch(case, Instant::now(), signal));
     let found = diagonalize_lowest(
         &model.hamiltonian,
         &model.space,
@@ -524,6 +575,7 @@ fn hubbard_l14_momentum() {
         &options(),
     )
     .expect("lowest");
+    done.store(true, Ordering::Release);
     lowest_gate(case, &found.blocks[0], REF_HUBBARD14, start);
 }
 
