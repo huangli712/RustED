@@ -11,7 +11,7 @@ use std::mem::size_of;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::basis::{Factor, FactorId, Space, Spin, State};
+use crate::basis::{Factor, FactorId, Ranking, Space, Spin, State};
 use crate::error::Error;
 use crate::ops::Expr;
 
@@ -46,10 +46,22 @@ pub enum Charge {
 /// The occupation-number sector of a space with fixed charges,
 /// serialized as its states; a sector deserialized holds them strictly
 /// ascending.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Sector {
     /// The states of the sector, ascending.
     states: Vec<State>,
+
+    /// The positions of the states from their bits, when the sector is
+    /// one of fixed numbers of set bits in groups of one-bit slots and
+    /// the charges fix these numbers; `None` when the positions come
+    /// from the list of the states by the binary search.
+    ranking: Option<Ranking>,
+}
+
+impl PartialEq for Sector {
+    fn eq(&self, other: &Self) -> bool {
+        self.states == other.states
+    }
 }
 
 impl Serialize for Sector {
@@ -72,7 +84,10 @@ impl<'de> Deserialize<'de> for Sector {
                 "Sector: the states are not strictly ascending",
             ));
         }
-        Ok(Sector { states })
+        Ok(Sector {
+            states,
+            ranking: None,
+        })
     }
 }
 
@@ -91,6 +106,7 @@ impl Sector {
         let mut ranges: Vec<(usize, usize)> =
             (0..n).map(|slot| (0, space.levels(slot) - 1)).collect();
         let targets = Targets::new(space, charges, &mut ranges)?;
+        let ranking = ranking(space, &ranges, &targets);
 
         let size = count_states(space, &ranges, &targets);
         let requested = size.saturating_mul(size_of::<State>() as u128);
@@ -126,7 +142,7 @@ impl Sector {
             targets: &targets,
         };
         enumerate(&plan, n, (0, 0, 0), 0, &mut states);
-        Ok(Sector { states })
+        Ok(Sector { states, ranking })
     }
 
     /// The sector of `space` with an even or an odd number of
@@ -219,7 +235,10 @@ impl Sector {
                 "Sector::from_states: a state is given twice".to_owned(),
             ));
         }
-        Ok(Sector { states })
+        Ok(Sector {
+            states,
+            ranking: None,
+        })
     }
 
     /// Number of pairs of a state of the sector and a target state
@@ -330,7 +349,9 @@ impl Sector {
             }
             states = next;
         }
-        Ok(Sector::from_sorted(states))
+        let mut sector = Sector::from_sorted(states);
+        sector.ranking = Some(Ranking::from_groups(&parts));
+        Ok(sector)
     }
 
     /// The sector of exactly the `states`, sorted and without
@@ -338,13 +359,19 @@ impl Sector {
     pub(crate) fn from_sorted(mut states: Vec<State>) -> Sector {
         states.sort_unstable();
         states.dedup();
-        Sector { states }
+        Sector {
+            states,
+            ranking: None,
+        }
     }
 
     /// The position of the state `s`, `None` when it is not in the
     /// sector.
     pub fn position(&self, s: State) -> Option<usize> {
-        self.states.binary_search(&s).ok()
+        match &self.ranking {
+            Some(ranking) => ranking.rank(s),
+            None => self.states.binary_search(&s).ok(),
+        }
     }
 }
 
@@ -452,6 +479,57 @@ impl Targets {
             && self.nfermion.is_none_or(|k| nup + ndown == k)
             && self.sz2.is_none_or(|z| total == z)
     }
+}
+
+/// The ranking table of the sector of `targets` in `space`: `None`
+/// unless every slot is a one-bit slot (a fermion or a spin `1/2`) and
+/// the charges fix one number of set bits for each of the three groups,
+/// the up fermions, the down fermions and the spins. The numbers `(a,
+/// b, c)` of the groups follow the charges as `accumulate` and
+/// `Targets::holds` count them: `NUp` fixes `a`, `NDown` `b`,
+/// `NFermion` `a + b` and `Sz` `a - b + 2c - |S|`, over the `|S|` spins.
+fn ranking(space: &Space, ranges: &[(usize, usize)], targets: &Targets) -> Option<Ranking> {
+    let (mut ups, mut downs, mut spins) = (0usize, 0usize, 0usize);
+    for slot in 0..space.n_factors() {
+        match space.stored(slot) {
+            Factor::Fermion { spin: Spin::Up, .. } => ups += 1,
+            Factor::Fermion {
+                spin: Spin::Down, ..
+            } => downs += 1,
+            Factor::Spin { s2: 1, .. } => spins += 1,
+            _ => return None,
+        }
+    }
+    // without `Sz` the spins hold any number of set bits
+    if spins > 0 && targets.sz2.is_none() {
+        return None;
+    }
+    let mut found: Option<(usize, usize, usize)> = None;
+    for a in 0..=ups {
+        for b in 0..=downs {
+            let fermions = targets.nup.is_none_or(|k| a == k)
+                && targets.ndown.is_none_or(|k| b == k)
+                && targets.nfermion.is_none_or(|k| a + b == k);
+            if !fermions {
+                continue;
+            }
+            let c = match targets.sz2 {
+                None => 0,
+                Some(z) => {
+                    let twice = z + spins as isize - a as isize + b as isize;
+                    if !(0..=2 * spins as isize).contains(&twice) || twice & 1 != 0 {
+                        continue;
+                    }
+                    (twice / 2) as usize
+                }
+            };
+            // a second solution leaves the numbers undetermined
+            if found.replace((a, b, c)).is_some() {
+                return None;
+            }
+        }
+    }
+    Ranking::new(space, ranges, &[found?])
 }
 
 /// Everything the enumeration of a sector walks over.
@@ -586,6 +664,8 @@ fn enumerate(plan: &Plan, remaining: usize, acc: Acc, state: State, out: &mut Ve
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use super::*;
 
     use crate::basis::BlockBasis;
@@ -594,6 +674,7 @@ mod tests {
     use crate::ops::{Elem, Term};
     use crate::spectrum::DiagOpts;
 
+    use crate::models::hubbard_chain;
     use crate::ops::apply_term;
     use crate::spectrum::diagonalize;
 
@@ -1023,6 +1104,261 @@ mod tests {
         assert!(
             matches!(err, Error::CapacityExceeded { requested, limit } if requested > limit),
             "{err:?}"
+        );
+    }
+
+    /// A chain of `sites` spins `1/2`.
+    fn spin_chain(sites: usize) -> Space {
+        let factors: Vec<Factor> = (0..sites)
+            .map(|site| Factor::Spin { site, s2: 1 })
+            .collect();
+        Space::new(factors).expect("Space::new")
+    }
+
+    /// `ups` spin-up fermions, `downs` spin-down fermions and `spins`
+    /// spins `1/2`, in this order.
+    fn mixed(ups: usize, downs: usize, spins: usize) -> Space {
+        let ups = (0..ups).map(|site| Factor::Fermion {
+            site,
+            orbital: 0,
+            spin: Spin::Up,
+        });
+        let downs = (0..downs).map(|site| Factor::Fermion {
+            site,
+            orbital: 0,
+            spin: Spin::Down,
+        });
+        let spins = (0..spins).map(|site| Factor::Spin { site, s2: 1 });
+        Space::new(ups.chain(downs).chain(spins).collect()).expect("Space::new")
+    }
+
+    /// Sectors whose states are ranked from their bits: a spin chain, a
+    /// Hubbard chain with the bits of the two spins interleaved, a
+    /// spinless chain, and two mixed spaces.
+    fn ranked() -> Vec<(Space, Vec<Charge>)> {
+        vec![
+            (spin_chain(8), vec![Charge::Sz(0)]),
+            (
+                hubbard_chain(6, 1.0, 4.0, 2.0).expect("chain").space,
+                vec![Charge::NUp(3), Charge::NDown(3)],
+            ),
+            (fermions(8), vec![Charge::NFermion(4)]),
+            (mixed(4, 4, 0), vec![Charge::NFermion(3), Charge::NUp(2)]),
+            (mixed(3, 2, 1), vec![Charge::NUp(2), Charge::Sz(0)]),
+        ]
+    }
+
+    /// Every state of a ranked sector is found at its position from its
+    /// bits; a state with a bit flipped, with one of its ones moved to
+    /// a slot of another kind, or with a bit outside the occupation
+    /// fields is not in the sector.
+    #[test]
+    fn the_states_of_a_ranked_sector_are_found_from_their_bits() {
+        for (space, charges) in ranked() {
+            let sector = Sector::new(&space, &charges).expect("sector");
+            assert!(sector.ranking.is_some(), "{charges:?}");
+            // the kind of the slot whose bit is `bit`: up, down or spin
+            let kind = |bit: u32| match space.stored(slot_of(&space, bit)) {
+                Factor::Fermion { spin: Spin::Up, .. } => 0,
+                Factor::Fermion {
+                    spin: Spin::Down, ..
+                } => 1,
+                _ => 2,
+            };
+            for (i, &s) in sector.states().iter().enumerate() {
+                assert_eq!(sector.position(s), Some(i), "{s:#x}");
+                assert_eq!(sector.position(s | (1 << 127)), None);
+                for bit in 0..space.bits() {
+                    assert_eq!(sector.position(s ^ (1 << bit)), None, "{s:#x}, bit {bit}");
+                    // a one moved from a slot of another kind
+                    if let Some(from) =
+                        (0..space.bits()).find(|&b| (s >> b) & 1 == 1 && kind(b) != kind(bit))
+                    {
+                        let moved = (s | (1 << bit)) & !(1 << from);
+                        assert_eq!(sector.position(moved), None, "{moved:#x}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// The storage slot whose occupation field starts at `bit`.
+    fn slot_of(space: &Space, bit: u32) -> usize {
+        (0..space.n_factors())
+            .find(|slot| space.offset(*slot) == bit)
+            .expect("a bit of the space")
+    }
+
+    /// Sectors with a boson of any number of levels, with a spin above
+    /// `1/2`, or whose charges leave the numbers of the groups
+    /// undetermined have no table: the positions come from the binary
+    /// search and stay right.
+    #[test]
+    fn the_other_sectors_keep_the_binary_search() {
+        let fermion = |spin| Factor::Fermion {
+            site: 0,
+            orbital: 0,
+            spin,
+        };
+        let with =
+            |factor: Factor| Space::new(vec![fermion(Spin::Up), factor]).expect("Space::new");
+        let boson = |n_max| Factor::Boson {
+            site: 0,
+            orbital: 0,
+            n_max,
+        };
+        let cases: Vec<(Space, Vec<Charge>)> = vec![
+            (with(boson(2)), vec![Charge::NFermion(1)]),
+            (with(boson(1)), vec![Charge::NFermion(1)]),
+            (
+                with(boson(1)),
+                vec![Charge::NFermion(1), Charge::NBoson(FactorId::new(1), 0)],
+            ),
+            (
+                with(boson(1)),
+                vec![Charge::NFermion(1), Charge::NBoson(FactorId::new(1), 1)],
+            ),
+            (
+                with(Factor::Spin { site: 0, s2: 2 }),
+                vec![Charge::NFermion(1), Charge::Sz(1)],
+            ),
+            (mixed(4, 4, 0), vec![Charge::NFermion(4)]),
+            (mixed(2, 2, 1), vec![Charge::NUp(1)]),
+            (fermions(4), vec![]),
+        ];
+        for (space, charges) in cases {
+            let sector = Sector::new(&space, &charges).expect("sector");
+            assert!(sector.ranking.is_none(), "{charges:?}");
+            for (i, &s) in sector.states().iter().enumerate() {
+                assert_eq!(sector.position(s), Some(i));
+            }
+        }
+    }
+
+    /// The sectors of a list of states and of a parity have no table
+    /// and find their states by the binary search.
+    #[test]
+    fn the_sectors_of_a_list_of_states_have_no_table() {
+        let space = fermions(4);
+        let listed = Sector::from_states(&space, vec![0b0101, 0b1010]).expect("sector");
+        assert!(listed.ranking.is_none());
+        for (i, &s) in listed.states().iter().enumerate() {
+            assert_eq!(listed.position(s), Some(i));
+        }
+        assert_eq!(listed.position(0b1001), None);
+        let sorted = Sector::from_sorted(vec![0b0011, 0b0101, 0b0110, 0b0110]);
+        assert!(sorted.ranking.is_none());
+        for (i, &s) in sorted.states().iter().enumerate() {
+            assert_eq!(sorted.position(s), Some(i));
+        }
+        for even in [true, false] {
+            let parity = Sector::fermion_parity(&space, even).expect("parity");
+            assert!(parity.ranking.is_none());
+            for (i, &s) in parity.states().iter().enumerate() {
+                assert_eq!(parity.position(s), Some(i));
+            }
+        }
+    }
+
+    /// A sector read back from JSON equals the one it was written from
+    /// and finds its states without the table.
+    #[test]
+    fn a_sector_read_back_has_no_table_and_is_equal() {
+        let space = mixed(3, 3, 0);
+        let sector = Sector::new(&space, &[Charge::NUp(2), Charge::NDown(1)]).expect("sector");
+        assert!(sector.ranking.is_some());
+        let json = serde_json::to_string(&sector).expect("serialize");
+        let back: Sector = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back, sector);
+        assert!(back.ranking.is_none());
+        for (i, &s) in back.states().iter().enumerate() {
+            assert_eq!(back.position(s), Some(i));
+            assert_eq!(sector.position(s), Some(i));
+        }
+    }
+
+    /// The ranked positions are those of the binary search: 500
+    /// pseudo-random states per sector, states of the sector with a bit
+    /// flipped and states over the whole range of the occupation fields.
+    #[test]
+    fn the_ranked_positions_are_those_of_the_binary_search() {
+        for (seed, (space, charges)) in ranked().into_iter().enumerate() {
+            let sector = Sector::new(&space, &charges).expect("sector");
+            let fields = (1u128 << space.bits()) - 1;
+            let mut noise = 0x9E37_79B9_7F4A_7C15u128 ^ seed as u128;
+            for _ in 0..500 {
+                noise ^= noise << 13;
+                noise ^= noise >> 7;
+                noise ^= noise << 17;
+                let i = (noise % sector.len() as u128) as usize;
+                let inside = sector.state(i);
+                assert_eq!(sector.position(inside), Some(i));
+                let bit = (noise % u128::from(space.bits())) as u32;
+                let flipped = inside ^ (1 << bit);
+                let anywhere = noise & fields | (noise & (1 << 127));
+                for s in [flipped, anywhere] {
+                    assert_eq!(
+                        sector.position(s),
+                        sector.states().binary_search(&s).ok(),
+                        "{s:#x}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The largest ranked sector of the plan, the `Sz = 0` sector of 26
+    /// spins `1/2` with 10,400,600 states: a thousand positions are
+    /// looked up, and ten million states of the sector are ranked and
+    /// searched, the times printed.
+    #[test]
+    #[ignore = "minutes: the Sz = 0 sector of 26 spins 1/2"]
+    fn the_sz_zero_sector_of_26_spins_is_ranked() {
+        let space = spin_chain(26);
+        let start = Instant::now();
+        let sector = Sector::new(&space, &[Charge::Sz(0)]).expect("sector");
+        eprintln!(
+            "Sector::new, {} states: {:.3} s",
+            sector.len(),
+            start.elapsed().as_secs_f64()
+        );
+        assert_eq!(sector.len(), 10_400_600);
+        assert!(sector.ranking.is_some());
+        for k in 0..1000 {
+            let i = (k * 10_401) % sector.len();
+            assert_eq!(sector.position(sector.state(i)), Some(i));
+        }
+
+        // ten million states of the sector, thirteen sites drawn one by one
+        let mut sites: Vec<u32> = (0..26).collect();
+        let mut noise = 0x9E37_79B9_7F4A_7C15u128;
+        let mut states = Vec::with_capacity(10_000_000);
+        for _ in 0..10_000_000 {
+            for i in 0..13 {
+                noise ^= noise << 13;
+                noise ^= noise >> 7;
+                noise ^= noise << 17;
+                sites.swap(i, i + (noise % (26 - i) as u128) as usize);
+            }
+            states.push(sites[..13].iter().fold(0, |s, &p| s | (1u128 << p)));
+        }
+        let start = Instant::now();
+        let mut ranked = 0usize;
+        for &s in &states {
+            ranked += sector.position(s).expect("in the sector");
+        }
+        let by_rank = start.elapsed();
+        let start = Instant::now();
+        let mut searched = 0usize;
+        for &s in &states {
+            searched += sector.states().binary_search(&s).expect("in the sector");
+        }
+        let by_search = start.elapsed();
+        assert_eq!(ranked, searched);
+        eprintln!(
+            "ten million lookups: ranked in {:.3} s, binary search in {:.3} s",
+            by_rank.as_secs_f64(),
+            by_search.as_secs_f64()
         );
     }
 }

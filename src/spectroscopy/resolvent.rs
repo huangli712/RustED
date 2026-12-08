@@ -299,7 +299,8 @@ impl<'a> Path<'a> {
     /// the absorption `d`.
     ///
     /// # Errors
-    /// Returns the errors of `Csr::matvec` and of `solve`.
+    /// Returns the errors of `Projection::materialize`, `Csr::matvec`
+    /// and `solve`.
     fn propagated(
         &self,
         d: &Csr,
@@ -308,17 +309,19 @@ impl<'a> Path<'a> {
         m: usize,
         shifts: &[Complex],
     ) -> Result<(Vec<Complex>, Vec<Vec<Complex>>), Error> {
-        // the eigenstate over the states of the sector, the transform of
-        // a projected block applied
+        // the transform of a projected block, materialized once
+        let transform = match basis {
+            BlockBasis::Fock(_) => None,
+            BlockBasis::Projected(projection) => Some(projection.materialize()?),
+        };
+        // the eigenstate over the states of the sector, the transform
+        // applied
         let state: Vec<Complex> = (0..basis.sector().len())
-            .map(|a| match basis {
-                BlockBasis::Fock(_) => vectors.get(a, m),
-                BlockBasis::Projected(projection) => {
-                    let transform = projection.transform();
-                    (0..transform.ncols())
-                        .map(|r| transform.get(a, r) * vectors.get(r, m))
-                        .sum()
-                }
+            .map(|a| match transform {
+                None => vectors.get(a, m),
+                Some(transform) => (0..transform.ncols())
+                    .map(|r| transform.get(a, r) * vectors.get(r, m))
+                    .sum(),
             })
             .collect();
         let lifted = d.matvec(&state)?;
@@ -372,8 +375,9 @@ impl Emission {
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for final blocks sharing a state,
-    /// and the errors of `Expr::transitions` for an operator that maps a
-    /// state of the hole blocks outside the final blocks.
+    /// the errors of `Expr::transitions` for an operator that maps a
+    /// state of the hole blocks outside the final blocks, and of
+    /// `Projection::materialize`.
     fn new(path: &Path, d_out: &Expr) -> Result<Emission, Error> {
         let first = path.first;
         let union = Sector::from_sorted(
@@ -397,21 +401,27 @@ impl Emission {
             .transitions(path.space, &path.union, &union, 0.0)?
             .to_csr(union.len(), path.union.len())?;
         let mut finals = Vec::with_capacity(first.blocks.len());
-        for block in &first.blocks {
+        // the transforms of the final blocks, materialized once
+        let transforms: Vec<Option<&Matrix>> = first
+            .blocks
+            .iter()
+            .map(|block| match &block.basis {
+                BlockBasis::Fock(_) => Ok(None),
+                BlockBasis::Projected(projection) => Ok(Some(projection.materialize()?)),
+            })
+            .collect::<Result<_, Error>>()?;
+        for (block, transform) in first.blocks.iter().zip(&transforms) {
             let sector = block.basis.sector();
             // the eigenvectors over the states of the sector, the
             // transform of a projected block applied
             let vectors: Vec<Vec<Complex>> = (0..sector.len())
                 .map(|a| {
                     (0..block.evals.len())
-                        .map(|f| match &block.basis {
-                            BlockBasis::Fock(_) => block.evecs.get(a, f),
-                            BlockBasis::Projected(projection) => {
-                                let transform = projection.transform();
-                                (0..transform.ncols())
-                                    .map(|r| transform.get(a, r) * block.evecs.get(r, f))
-                                    .sum()
-                            }
+                        .map(|f| match transform {
+                            None => block.evecs.get(a, f),
+                            Some(transform) => (0..transform.ncols())
+                                .map(|r| transform.get(a, r) * block.evecs.get(r, f))
+                                .sum(),
                         })
                         .collect()
                 })

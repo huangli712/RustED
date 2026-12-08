@@ -1,0 +1,10 @@
+# Reference energies for the scale-up acceptance
+# command, run from the root of the repository (2026-12-08; numpy 2.1.3, scipy 1.18.1 of tools/edref/env-edrixs; independent of RustED):
+#   /usr/bin/time -v tools/edref/env-edrixs/bin/python -B tools/edref/python/ref_scale_e0.py
+# (0:46.03 minutes; peak 1.18 GiB measured as Maximum resident set size)
+L=12 Hubbard ring (6 up, 6 down), 853776 states, t=1 U=4 mu=0: E0 = -6.920353562419, residual 1.84e-14
+[Hubbard ring] 25.7 s
+orbit construction agrees with the explicit projection for L = 6, 8, 10, every momentum
+Sz=0 sector of L=26: 10400600 states, 400024 translation orbits, 400024 held at k=pi
+L=26 Heisenberg ring, k=pi block of 400024 states: E0 = -11.553638852185, residual 2.00e-14, defect 3.5e-15
+[Heisenberg L=26] 19.8 s

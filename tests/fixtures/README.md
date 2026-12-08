@@ -72,3 +72,35 @@ a weak incident energy being held to `1e-6` of the peak of its channel.
 The cases are kept small on purpose: the tests run in a debug build and
 take about 11 s, while a `d^2` ion over a `p` core shell (720 states with
 a core hole) took 959 s.
+
+## `scale/`
+
+The references of the acceptance at `1e7` states, `tests/scale.rs`: the
+text outputs of five entry scripts of `tools/edref/python/` and of the
+helper they import, independent of RustED (numpy 2.1.3 and scipy 1.18.1
+of the project environment `tools/edref/env-edrixs`). Each entry script
+was run from the root of the repository under `/usr/bin/time -v`, with
+`-B` so that no bytecode is written into the repository:
+
+    /usr/bin/time -v tools/edref/env-edrixs/bin/python -B tools/edref/python/<script>
+
+`ref_scale_table.py` is the helper (`assemble`, which keeps 32 bytes per
+matrix entry at the peak where about 60 would be needed otherwise) and
+is not run on its own; `ref_scale_restart.py` runs twice, without an
+argument and with `hubbard15`, its two outputs kept one after the other
+in `ref_restart.txt`. The Hamiltonians are built in the mode order
+`2 * site + spin` with the Jordan-Wigner signs. The numbers are those of
+2026-12-08, every one reproduced to the last printed digit from the run
+the plan was made with.
+
+| script | kept as | what it gives | wall time | peak |
+|---|---|---|---:|---:|
+| `ref_scale_e0.py` | `ref_e0.txt` | the ground state of the `Sz = 0` sector of the `S = 1/2` Heisenberg ring of 26 sites (`J = 1`, `delta = 1`, no field), 10,400,600 states, through the 400,024 orbits the momentum `pi` keeps, `E0 = -11.553638852185`, residual `2.0e-14`; the ground state of the `(6, 6)` sector of the Hubbard ring of 12 sites (`t = 1`, `U = 4`, `mu = 0`), 853,776 states, `E0 = -6.920353562419`, residual `1.8e-14` | 0:46 | 1.18 GiB |
+| `ref_scale_hubbard14.py` | `ref_hubbard14.txt` | the ground state of the `(7, 7)` sector of the Hubbard ring of 14 sites (`t = 1`, `U = 4`, `mu = 0`), 11,778,624 states, `E0 = -8.088349103862`, residual `2.1e-9` of the Ritz vector regenerated in a second pass, in the momentum block `0` (`<psi| T |psi> = 1`) | 8:04 | 3.78 GiB |
+| `ref_scale_orbits.py` | `ref_orbits.txt` | the dimensions of the momentum blocks of the `(6, 6)` and the `(7, 7)` sector, summing to the sector | 0:10 | 1.50 GiB |
+| `ref_scale_thermal.py` | `ref_thermal.txt` | the lowest Ritz value of a plain Lanczos run on the block of the momentum `pi` after 30, 40 and 50 steps; the finite-temperature Lanczos method on the whole Heisenberg sector with 6 random start vectors of a Krylov space of 60, at `beta = 0`, `5` and `20` | 3:11 | 4.97 GiB |
+| `ref_scale_restart.py` | `ref_restart.txt` | the recursion products of the thick-restart Lanczos on the two sectors under the budgets of the acceptance (a true residual of `1e-10`, 20 vectors of a block at least before a pair is accepted), and the second state of the Heisenberg sector with the first deflated | 8:21, then 3:01 | 5.98 GiB |
+
+The gates of the acceptance are looser than the references: `1e-8` on a
+ground state, `1e-10` on a residual, and the gates on the iterations
+several times the recursion products met here.

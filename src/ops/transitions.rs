@@ -106,12 +106,27 @@ impl TransitionTable {
     /// # Errors
     /// Returns the errors of `Csr::from_entries`.
     pub fn to_csr(&self, rows: usize, cols: usize) -> Result<Csr, Error> {
+        self.to_csr_within(rows, cols, None)
+    }
+
+    /// `to_csr` with the buffers of the conversion reserved: the buffer
+    /// that sorts a row for `longest` entries at most when it is given,
+    /// the other buffers for the entries of the table.
+    ///
+    /// # Errors
+    /// Returns the errors of `Csr::from_entries`.
+    pub(crate) fn to_csr_within(
+        &self,
+        rows: usize,
+        cols: usize,
+        longest: Option<usize>,
+    ) -> Result<Csr, Error> {
         let entries = self
             .entries
             .iter()
             .map(|entry| (entry.row, entry.col, entry.value))
             .collect();
-        Csr::from_entries(rows, cols, entries)
+        Csr::from_entries_within(rows, cols, entries, longest)
     }
 }
 
@@ -133,13 +148,31 @@ impl Expr {
         to: &Sector,
         t: f64,
     ) -> Result<TransitionTable, Error> {
+        self.transitions_within(space, from, to, t, 0, 0)
+    }
+
+    /// `transitions` with the buffers of the scan reserved for `inside`
+    /// entries and `outside` applications: no buffer grows while the
+    /// counts stay within.
+    ///
+    /// # Errors
+    /// Returns the errors of `transitions`.
+    pub(crate) fn transitions_within(
+        &self,
+        space: &Space,
+        from: &Sector,
+        to: &Sector,
+        t: f64,
+        inside: usize,
+        outside: usize,
+    ) -> Result<TransitionTable, Error> {
         if let Some(cached) = self.cached_transitions(space, from, to, t) {
             return Ok(cached.clone());
         }
         check_expr(space, self)?;
         count_scan();
-        let (entries, outside) = self.scan(space, from, to, t)?;
-        for (col, _, sum) in merged_outside(outside) {
+        let (entries, leaked) = self.scan(space, from, to, t, inside, outside)?;
+        for (col, _, sum) in merged_outside(leaked, outside) {
             if sum != Complex::ZERO {
                 return Err(Error::InvalidInput(format!(
                     "Expr::transitions: a term maps column {col} outside the target sector"
@@ -152,7 +185,8 @@ impl Expr {
     /// The applications of the terms at time `t` on the states of
     /// `from` (columns): the entries landing in `to`, and those landing
     /// outside as `(column, target state, value)`, neither sorted nor
-    /// merged.
+    /// merged; the buffers are reserved for `inside` entries and
+    /// `outside` applications.
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for a term with a non-finite
@@ -163,9 +197,11 @@ impl Expr {
         from: &Sector,
         to: &Sector,
         t: f64,
+        inside: usize,
+        outside: usize,
     ) -> Result<(Vec<Entry>, Vec<Outside>), Error> {
-        let mut entries = Vec::new();
-        let mut outside = Vec::new();
+        let mut entries = Vec::with_capacity(inside);
+        let mut outside = Vec::with_capacity(outside);
         for (col, &state) in from.states().iter().enumerate() {
             for term in &self.terms {
                 let coef = term.coef.at(t);
@@ -265,8 +301,8 @@ impl Expr {
     ///
     /// # Errors
     /// Returns the errors of `Expr::assemble`, and
-    /// `Error::CapacityExceeded` when the product with a transform
-    /// exceeds the budget of 2 GiB.
+    /// `Error::CapacityExceeded` when the dense form of a projection or
+    /// the product with a transform exceeds the budget of 2 GiB.
     pub fn assemble_projected(
         &self,
         space: &Space,
@@ -274,7 +310,7 @@ impl Expr {
         to: &BlockBasis,
         t: f64,
     ) -> Result<Matrix, Error> {
-        match (transform_of(to), transform_of(from)) {
+        match (transform_of(to)?, transform_of(from)?) {
             (None, None) => self.assemble(space, from.sector(), to.sector(), t),
             // `T_to^dag D` from the entries of `D`, then the product
             // with `T_from`
@@ -327,10 +363,10 @@ pub(crate) fn leaking(space: &Space, sector: &Sector, exprs: &[Expr]) -> Result<
             continue;
         }
         check_expr(space, expr)?;
-        let (_, more) = expr.scan(space, sector, sector, 0.0)?;
+        let (_, more) = expr.scan(space, sector, sector, 0.0, 0, 0)?;
         outside.extend(more);
     }
-    Ok(merged_outside(outside)
+    Ok(merged_outside(outside, 0)
         .into_iter()
         .filter(|(_, _, sum)| *sum != Complex::ZERO)
         .count())
@@ -338,10 +374,11 @@ pub(crate) fn leaking(space: &Space, sector: &Sector, exprs: &[Expr]) -> Result<
 
 /// The applications `outside`, a `(column, target state, value)` each,
 /// sorted by `(column, target state)` with the applications of equal
-/// pairs summed: one `(column, target state, sum)` per pair.
-fn merged_outside(mut outside: Vec<Outside>) -> Vec<Outside> {
+/// pairs summed: one `(column, target state, sum)` per pair, in a list
+/// reserved for `capacity` pairs.
+fn merged_outside(mut outside: Vec<Outside>, capacity: usize) -> Vec<Outside> {
     outside.sort_by_key(|&(col, target, _)| (col, target));
-    let mut merged = Vec::new();
+    let mut merged = Vec::with_capacity(capacity);
     let mut first = 0;
     while first < outside.len() {
         let (col, target) = (outside[first].0, outside[first].1);
@@ -357,7 +394,7 @@ fn merged_outside(mut outside: Vec<Outside>) -> Vec<Outside> {
 /// The sum of the `values` with the rounding of its additions carried
 /// along, real and imaginary parts apart: a small value among large
 /// ones is not lost.
-fn carried(values: impl Iterator<Item = Complex>) -> Complex {
+pub(crate) fn carried(values: impl Iterator<Item = Complex>) -> Complex {
     // `[sum, error]` of the real and of the imaginary part
     let mut parts = [0.0f64; 4];
     for z in values {
@@ -376,10 +413,14 @@ fn carried(values: impl Iterator<Item = Complex>) -> Complex {
 }
 
 /// The transform of a projected block basis, `None` for a Fock block.
-fn transform_of(basis: &BlockBasis) -> Option<&Matrix> {
+///
+/// # Errors
+/// Returns `Error::CapacityExceeded` when the dense form of a
+/// structured projection exceeds the budget of 2 GiB.
+fn transform_of(basis: &BlockBasis) -> Result<Option<&Matrix>, Error> {
     match basis {
-        BlockBasis::Fock(_) => None,
-        BlockBasis::Projected(projection) => Some(projection.transform()),
+        BlockBasis::Fock(_) => Ok(None),
+        BlockBasis::Projected(projection) => Ok(Some(projection.materialize()?)),
     }
 }
 

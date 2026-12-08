@@ -125,24 +125,14 @@ pub struct Diagonalized {
 
 /// The states the basis of every block is made of, ascending: those of
 /// its sector for a Fock block, those its transform holds for a
-/// projected block.
+/// projected block, read from the data of a structured one without its
+/// dense form.
 fn held_of(blocks: &[BlockSpectrum]) -> Vec<Vec<State>> {
     blocks
         .iter()
         .map(|block| match &block.basis {
             BlockBasis::Fock(_) => block.basis.sector().states().to_vec(),
-            BlockBasis::Projected(projection) => {
-                let transform = projection.transform();
-                let width = projection.len();
-                projection
-                    .from()
-                    .states()
-                    .iter()
-                    .enumerate()
-                    .filter(|(p, _)| (0..width).any(|k| transform.get(*p, k) != Complex::ZERO))
-                    .map(|(_, &state)| state)
-                    .collect()
-            }
+            BlockBasis::Projected(projection) => projection.held_states(),
         })
         .collect()
 }
@@ -427,8 +417,9 @@ impl Diagonalized {
     /// # Errors
     /// Returns `Error::InvalidInput` for an unknown block or an operator
     /// that does not act on the space or maps a state of `from` outside
-    /// the blocks, `Error::CapacityExceeded` when a dense block exceeds
-    /// the budget of 2 GiB, and the other errors of `Expr::transitions`.
+    /// the blocks, `Error::CapacityExceeded` when a dense block or the
+    /// dense form of a projection exceeds the budget of 2 GiB, and the
+    /// other errors of `Expr::transitions`.
     pub fn connect(&self, op: &Expr, from: usize, t: f64) -> Result<Vec<(usize, Matrix)>, Error> {
         let source = self.blocks.get(from).ok_or_else(|| {
             Error::InvalidInput(format!("Diagonalized::connect: no block {from}"))
@@ -466,7 +457,7 @@ impl Diagonalized {
                         start.states(),
                         &target.basis,
                         goal,
-                    );
+                    )?;
                     if dense.raw().iter().all(|z| *z == Complex::ZERO) {
                         continue;
                     }
@@ -548,7 +539,7 @@ impl Diagonalized {
                         start.states(),
                         &target.basis,
                         goal,
-                    );
+                    )?;
                     if dense.raw().iter().all(|z| *z == Complex::ZERO) {
                         continue;
                     }
@@ -652,19 +643,22 @@ fn through<'a>(of: &'a [State], states: &'a [State]) -> impl Fn(usize) -> Option
 /// `start` and `goal` the block bases `from` and `to` are made of, the
 /// transforms of projected blocks reduced to those states: the block
 /// itself between two Fock blocks.
+///
+/// # Errors
+/// Returns the errors of `Projection::materialize`.
 fn projected(
     block: Matrix,
     from: &BlockBasis,
     start: &[State],
     to: &BlockBasis,
     goal: &[State],
-) -> Matrix {
-    let reduced = |basis: &BlockBasis, states: &[State]| -> Option<Matrix> {
+) -> Result<Matrix, Error> {
+    let reduced = |basis: &BlockBasis, states: &[State]| -> Result<Option<Matrix>, Error> {
         let projection = match basis {
-            BlockBasis::Fock(_) => return None,
+            BlockBasis::Fock(_) => return Ok(None),
             BlockBasis::Projected(projection) => projection,
         };
-        let transform = projection.transform();
+        let transform = projection.materialize()?;
         let mut out = Matrix::zeros_shape(states.len(), transform.ncols());
         for (i, &state) in states.iter().enumerate() {
             let row = basis
@@ -675,15 +669,15 @@ fn projected(
                 out.set(i, k, transform.get(row, k));
             }
         }
-        Some(out)
+        Ok(Some(out))
     };
-    let left = match reduced(to, goal) {
+    let left = match reduced(to, goal)? {
         Some(t) => t.adjoint().matmul(&block),
         None => block,
     };
-    match reduced(from, start) {
-        Some(t) => left.matmul(&t),
-        None => left,
+    match reduced(from, start)? {
+        Some(t) => Ok(left.matmul(&t)),
+        None => Ok(left),
     }
 }
 

@@ -1,0 +1,19 @@
+# Product counts of thick-restart Lanczos on the 1e7-dimensional sectors
+# command, run from the root of the repository (2026-12-08; numpy 2.1.3, scipy 1.18.1 of tools/edref/env-edrixs; independent of RustED):
+#   /usr/bin/time -v tools/edref/env-edrixs/bin/python -B tools/edref/python/ref_scale_restart.py
+#   /usr/bin/time -v tools/edref/env-edrixs/bin/python -B tools/edref/python/ref_scale_restart.py hubbard15
+# (8:21.19 and 3:01.46 minutes; peak 5.98 GiB measured as Maximum resident set size for both runs; the tables are assembled by ref_scale_table.py)
+# the rule of todo 7 of the plan: m + k(m) + 3 <= cap, k = min(4, m / 2), true residual 1e-10, depth >= 20
+# 'iterations' counts recursion products, 'checks' the products of the true-residual checks
+# the first run: the lowest state of the Heisenberg sector under 5 GiB and 4 GiB, its second state deflating the first, the lowest state of the Hubbard sector under 5 GiB
+# the second run: the cap of the parity block of the Hubbard ring (5,891,028 states, 2 GiB: cap 22, m 15) on the whole sector, its proxy
+Heisenberg L=26 Sz=0: 10400600 states, 151016712 entries, built in 35 s
+Heisenberg lowest, 5 GiB (cap 32): dim 10400600, m 25, k 4, deflated 0: E = -11.553638852185, residual 3.14e-11, iterations 105, checks 2, restarts 4, one product 0.22 s, wall 84 s
+Heisenberg lowest, 4 GiB (cap 25): dim 10400600, m 18, k 4, deflated 0: E = -11.553638852185, residual 3.53e-11, iterations 110, checks 3, restarts 7, one product 0.22 s, wall 88 s
+Heisenberg second state, 4 GiB (cap 25): dim 10400600, m 18, k 4, deflated 1: E = -11.384556427953, residual 8.72e-11, iterations 110, checks 1, restarts 7, one product 0.22 s, wall 101 s
+Hubbard L=14 (7,7): 11778624 states, 189364032 entries, built in 52 s
+Hubbard lowest, 5 GiB (cap 28): dim 11778624, m 21, k 4, deflated 0: E = -8.088349103862, residual 5.01e-11, iterations 145, checks 3, restarts 8, one product 0.27 s, wall 139 s
+
+Hubbard L=14 (7,7): 11778624 states, 189364032 entries, built in 46 s
+parity block 5,891,028 states, 2 GiB: cap 22, m 15
+Hubbard lowest, m 15 (the cap of the parity block): dim 11778624, m 15, k 4, deflated 0: E = -8.088349103862, residual 4.35e-11, iterations 150, checks 3, restarts 13, one product 0.27 s, wall 135 s

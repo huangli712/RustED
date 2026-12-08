@@ -207,32 +207,54 @@ pub fn partial_trace(space: &Space, system: &[FactorId], op: &Matrix) -> Result<
     Ok(out)
 }
 
-/// The amplitude of the column `column` of the state `psi`, given on
-/// the `basis`, on the `state` of the whole space.
-fn amplitude(basis: &BlockBasis, psi: &Matrix, column: usize, state: State) -> Complex {
-    let sector = basis.sector();
-    let Some(row) = sector.position(state) else {
-        return Complex::ZERO;
-    };
-    match basis {
-        BlockBasis::Fock(_) => psi.get(row, column),
-        BlockBasis::Projected(projection) => {
-            let transform = projection.transform();
-            (0..transform.ncols())
+/// A block basis with the transform of its projection materialized: the
+/// amplitudes given on the block are read on the states of the whole
+/// space from it.
+struct Lifted<'a> {
+    /// The basis.
+    basis: &'a BlockBasis,
+
+    /// The transform of a projected block, `None` for a Fock block.
+    transform: Option<&'a Matrix>,
+}
+
+impl<'a> Lifted<'a> {
+    /// The `basis` with the transform of its projection materialized.
+    ///
+    /// # Errors
+    /// Returns the errors of `Projection::materialize`.
+    fn new(basis: &'a BlockBasis) -> Result<Lifted<'a>, Error> {
+        let transform = match basis {
+            BlockBasis::Fock(_) => None,
+            BlockBasis::Projected(projection) => Some(projection.materialize()?),
+        };
+        Ok(Lifted { basis, transform })
+    }
+
+    /// The amplitude of the column `column` of the state `psi`, given on
+    /// the basis, on the `state` of the whole space.
+    fn amplitude(&self, psi: &Matrix, column: usize, state: State) -> Complex {
+        let Some(row) = self.basis.sector().position(state) else {
+            return Complex::ZERO;
+        };
+        match self.transform {
+            None => psi.get(row, column),
+            Some(transform) => (0..transform.ncols())
                 .map(|k| transform.get(row, k) * psi.get(k, column))
-                .fold(Complex::ZERO, |acc, z| acc + z)
+                .fold(Complex::ZERO, |acc, z| acc + z),
         }
     }
 }
 
 /// Add to `out` the reduced density matrix of the pure state, the
-/// column `column` of `psi` on the `basis`, weighted by `weight`.
+/// column `column` of `psi`, given on the lifted `basis`, weighted by
+/// `weight`.
 fn accumulate(
     split: &Split,
     table: &[Vec<(State, usize, f64)>],
     out: &mut Matrix,
     weight: f64,
-    basis: &BlockBasis,
+    basis: &Lifted<'_>,
     psi: &Matrix,
     column: usize,
 ) {
@@ -242,7 +264,7 @@ fn accumulate(
     for (a, row) in m.iter_mut().enumerate() {
         for (b, slot) in row.iter_mut().enumerate() {
             let (state, _, sign) = table[a][b];
-            *slot = amplitude(basis, psi, column, state).scale(sign);
+            *slot = basis.amplitude(psi, column, state).scale(sign);
         }
     }
     // `rho_A += weight m m^dag`
@@ -264,7 +286,9 @@ fn accumulate(
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for an empty system or one outside the
-/// space and for amplitudes without one entry per state of their block.
+/// space and for amplitudes without one entry per state of their block,
+/// and `Error::CapacityExceeded` when the dense form of a structured
+/// projection of a block exceeds the budget of 2 GiB.
 pub fn reduced_pure(
     space: &Space,
     system: &[FactorId],
@@ -281,8 +305,9 @@ pub fn reduced_pure(
                 basis.len()
             )));
         }
+        let lifted = Lifted::new(basis)?;
         for column in 0..psi.ncols() {
-            accumulate(&split, &table, &mut out, weight, basis, psi, column);
+            accumulate(&split, &table, &mut out, weight, &lifted, psi, column);
         }
     }
     Ok(out)
@@ -293,24 +318,18 @@ pub fn reduced_pure(
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for an empty system or one outside the
-/// space of the state.
+/// space of the state, and `Error::CapacityExceeded` when the dense form
+/// of a structured projection of a block exceeds the budget of 2 GiB.
 pub fn reduced_thermal(system: &[FactorId], state: &ThermalState) -> Result<Matrix, Error> {
     let diagonalized = state.diagonalized();
     let split = Split::new(&diagonalized.space, system)?;
     let table = split.table(diagonalized.space.dim());
     let mut out = Matrix::zeros_shape(split.system, split.system);
     for (index, block) in diagonalized.blocks.iter().enumerate() {
+        let lifted = Lifted::new(&block.basis)?;
         for (k, &weight) in state.weights(index).iter().enumerate() {
             if weight != 0.0 {
-                accumulate(
-                    &split,
-                    &table,
-                    &mut out,
-                    weight,
-                    &block.basis,
-                    &block.evecs,
-                    k,
-                );
+                accumulate(&split, &table, &mut out, weight, &lifted, &block.evecs, k);
             }
         }
     }

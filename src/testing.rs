@@ -10,26 +10,162 @@ use crate::basis::BlockBasis;
 use crate::basis::Charge;
 use crate::basis::Factor;
 use crate::basis::FactorId;
+use crate::basis::Kind;
 use crate::basis::Projection;
 use crate::basis::Sector;
 use crate::basis::Space;
 use crate::basis::Spin;
 use crate::complex::Complex;
 use crate::linalg::Matrix;
+use crate::models::Model;
 use crate::ops::Elem;
 use crate::ops::Expr;
+use crate::ops::Term;
 use crate::realtime::RealTime;
 use crate::spectrum::DiagOpts;
 use crate::spectrum::Diagonalized;
 use crate::spectrum::ThermalState;
+use crate::symmetry::Symmetries;
 
 use std::f64::consts::PI;
 
 use crate::models::hubbard_chain;
+use crate::models::hubbard_cluster;
 
 use crate::linalg::eigh;
 use crate::ops::hermitian_pair;
 use crate::spectrum::diagonalize;
+use crate::symmetry::{particle_hole, spin_inversion};
+
+/// A ring of `sites` Hubbard sites with the nearest-neighbour hopping
+/// `t`, the interaction `u` and the chemical potential `mu`: the chain
+/// closed into a ring, invariant under the translation by one site.
+pub(crate) fn hubbard_ring(sites: usize, t: f64, u: f64, mu: f64) -> Model {
+    let eps = vec![0.0; sites];
+    let interactions = vec![u; sites];
+    let bonds: Vec<(usize, usize, f64)> = (0..sites).map(|i| (i, (i + 1) % sites, t)).collect();
+    hubbard_cluster(sites, &eps, &bonds, &interactions, mu).expect("ring")
+}
+
+/// The symmetries of the Hubbard `model` of `sites` sites: the spin
+/// inversion of its pairs, the pairs of `S^2`, the translation by one
+/// site and the reflection.
+pub(crate) fn ring_symmetries(model: &Model, sites: usize) -> Symmetries {
+    let pairs: Vec<(FactorId, FactorId)> = (0..sites)
+        .map(|site| (model.mode(site, Spin::Up), model.mode(site, Spin::Down)))
+        .collect();
+    let rotation: Vec<FactorId> = (0..sites)
+        .flat_map(|i| {
+            let next = (i + 1) % sites;
+            [model.mode(next, Spin::Up), model.mode(next, Spin::Down)]
+        })
+        .collect();
+    let reflection: Vec<FactorId> = (0..sites)
+        .flat_map(|i| {
+            let back = (sites - i) % sites;
+            [model.mode(back, Spin::Up), model.mode(back, Spin::Down)]
+        })
+        .collect();
+    Symmetries {
+        involution: spin_inversion(&pairs),
+        pairs,
+        rotation,
+        reflection,
+    }
+}
+
+/// The particle-hole transformation `c -> (-1)^site c^dag` of the modes
+/// of the Hubbard `model` of `sites` sites: an involution on the
+/// half-filled sectors that keeps the hopping of a bipartite ring.
+pub(crate) fn ring_particle_hole(model: &Model, sites: usize) -> Vec<Expr> {
+    let mut modes = Vec::new();
+    for site in 0..sites {
+        for spin in [Spin::Up, Spin::Down] {
+            modes.push((
+                model.mode(site, spin),
+                if site.is_multiple_of(2) { 1.0 } else { -1.0 },
+            ));
+        }
+    }
+    particle_hole(&modes)
+}
+
+/// The translation by one site of the modes of the Hubbard `model` of
+/// `sites` sites: `(i, sigma)` goes to `(i + 1, sigma)`.
+pub(crate) fn ring_translation(model: &Model, sites: usize) -> Vec<FactorId> {
+    (0..2 * sites)
+        .map(|k| {
+            model.mode_of(
+                (k / 2 + 1) % sites,
+                0,
+                if k % 2 == 0 { Spin::Up } else { Spin::Down },
+            )
+        })
+        .collect()
+}
+
+/// The blocks a symmetry holds as orbits or images, the ones that are
+/// not empty.
+pub(crate) fn structured(blocks: Vec<BlockBasis>) -> Vec<BlockBasis> {
+    blocks
+        .into_iter()
+        .filter(|block| {
+            matches!(
+                block,
+                BlockBasis::Projected(projection)
+                    if !matches!(projection.kind(), Kind::Dense(_)) && !projection.is_empty()
+            )
+        })
+        .collect()
+}
+
+/// The ring current of the spin `spin` of a Hubbard ring of `sites`
+/// sites, `i (c^dag_j c_{j+1} - c^dag_{j+1} c_j)` summed over the ring:
+/// Hermitian, invariant under the translation, of imaginary matrix
+/// elements.
+pub(crate) fn ring_current(model: &Model, sites: usize, spin: Spin) -> Expr {
+    let mut terms = Vec::new();
+    for site in 0..sites {
+        let (a, b) = (model.mode(site, spin), model.mode((site + 1) % sites, spin));
+        terms.push(Term::new(
+            Complex::I,
+            vec![Elem::Create(a), Elem::Annihilate(b)],
+        ));
+        terms.push(Term::new(
+            -Complex::I,
+            vec![Elem::Create(b), Elem::Annihilate(a)],
+        ));
+    }
+    Expr::from_terms(terms)
+}
+
+/// `S^+_0 S^-_1 + S^-_0 S^+_1` between the first two sites of a Hubbard
+/// `model` as fermion bilinears, `S^+_i = c^dag_{i up} c_{i down}`:
+/// Hermitian, not invariant under the translation.
+pub(crate) fn spin_exchange(model: &Model) -> Expr {
+    let up = |site| model.mode(site, Spin::Up);
+    let down = |site| model.mode(site, Spin::Down);
+    Expr::from_terms(vec![
+        Term::new(
+            Complex::ONE,
+            vec![
+                Elem::Create(up(0)),
+                Elem::Annihilate(down(0)),
+                Elem::Create(down(1)),
+                Elem::Annihilate(up(1)),
+            ],
+        ),
+        Term::new(
+            Complex::ONE,
+            vec![
+                Elem::Create(down(0)),
+                Elem::Annihilate(up(0)),
+                Elem::Create(up(1)),
+                Elem::Annihilate(down(1)),
+            ],
+        ),
+    ])
+}
 
 /// Small deterministic xorshift generator.
 pub(crate) struct Rng(pub(crate) u64);

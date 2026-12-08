@@ -343,10 +343,11 @@ impl Su2 {
 
     /// The projection of the sector `k` onto the coupled basis.
     pub fn projection(&self, k: usize) -> Projection {
-        Projection {
-            from: self.blocks[k].from.clone(),
-            transform: self.blocks[k].transform.clone(),
-        }
+        Projection::new(
+            self.blocks[k].from.clone(),
+            self.blocks[k].transform.clone(),
+        )
+        .expect("Su2::projection: the coupled basis has a row per state of its sector")
     }
 
     /// The coupled bases as projected blocks, in the given order.

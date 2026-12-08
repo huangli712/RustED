@@ -163,6 +163,7 @@ fn run() -> Result<(), String> {
             max_iter,
             tol,
             start: None,
+            ..Default::default()
         },
     )
     .map_err(message)?;

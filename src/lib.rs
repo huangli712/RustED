@@ -25,6 +25,10 @@
 //!   sums by the finite-temperature Lanczos method
 //! * analyse the level statistics and the diagonal ensemble of a quench
 //! * average a star bath over a symmetry group
+//! * act on sectors of `1e7` states and on their projected blocks
+//!   without a dense matrix, cut a call into shards (`Shard`,
+//!   `ftlm_part`, `ftlm_merge`) and solve by the block Davidson method
+//!   (`Eigensolver`, `davidson`)
 //!
 //! The modules are private and their public items are re-exported flat.
 //! `basis` builds the Fock sectors, `ops` the operator expressions,
@@ -57,7 +61,9 @@ mod spectroscopy;
 mod spectrum;
 mod symmetry;
 
-pub use basis::{BlockBasis, Charge, Factor, FactorId, Projection, Sector, Space, Spin, State};
+pub use basis::{
+    BlockBasis, Charge, Factor, FactorId, Projection, Sector, Shard, Space, Spin, State,
+};
 pub use complex::Complex;
 pub use correlation::{
     Broadening, Channel, DiagonalEnsemble, LevelStatistics, MultiTime, MultiTimeOpts, Response,
@@ -72,7 +78,7 @@ pub use dmft::{
 };
 pub use error::Error;
 pub use greens::{Anomalous, AnomalousOpts, Lehmann, LehmannOpts, TermList};
-pub use linalg::{Csr, Lanczos, LanczosOpts, Matrix, MatrixRef};
+pub use linalg::{Csr, Eigensolver, Lanczos, LanczosOpts, Matrix, MatrixRef};
 pub use models::{
     BathCoupling, CoulombTensor, CrystalField, Heisenberg, InterShell, KanamoriParams, Kondo,
     LocalHamiltonian, Model, Shell, Shells, WannierHr,
@@ -87,8 +93,8 @@ pub use spectroscopy::{
     TransitionKind, XasOpts,
 };
 pub use spectrum::{
-    BlockSpectrum, DiagOpts, Diagonalized, Estimate, Ftlm, FtlmOpts, GroundLevel, PartialBlock,
-    PartialSpectrum, PartialThermal, SpinCorrelation, Start, ThermalState, Truncated,
+    BlockSpectrum, DiagOpts, Diagonalized, Estimate, Ftlm, FtlmOpts, FtlmPart, GroundLevel,
+    PartialBlock, PartialSpectrum, PartialThermal, SpinCorrelation, Start, ThermalState, Truncated,
 };
 pub use symmetry::{
     Irrep, Member, Method, Parity, Partition, PartitionOpts, PointGroup, Status, Su2,
@@ -106,7 +112,7 @@ pub use dmft::{
     fit_matsubara, fit_star, refine_star, solve_impurity, symmetrize, uniform_grid,
 };
 pub use greens::{anomalous_single, iomega, lehmann_single, moments};
-pub use linalg::{eigh, eigh_householder, eigh_jacobi, eigh_with_budget, lanczos};
+pub use linalg::{davidson, eigh, eigh_householder, eigh_jacobi, eigh_with_budget, lanczos};
 pub use models::{angular_momentum, coulomb_expr, crystal_field, gaunt, spin_orbit, wigner_3j};
 pub use models::{
     heisenberg_model, hr_to_expr, hubbard_atom, hubbard_chain, hubbard_cluster, hubbard_dimer,
@@ -123,9 +129,9 @@ pub use spectroscopy::{
     transition_operators, xas, xas_lanczos, xas_transient,
 };
 pub use spectrum::{
-    diagonalize, diagonalize_lowest, diagonalize_thermal, ftlm, ftlm_tail, spin_correlation,
-    spin_dot, spin_magnetization, spin_sminus, spin_splus, spin_structure_factor, spin_sz,
-    spin_total_squared,
+    diagonalize, diagonalize_lowest, diagonalize_thermal, ftlm, ftlm_merge, ftlm_part, ftlm_tail,
+    spin_correlation, spin_dot, spin_magnetization, spin_sminus, spin_splus, spin_structure_factor,
+    spin_sz, spin_total_squared,
 };
 pub use symmetry::{
     autopartition, build_blocks, check_block_invariance, combination, connected_components,

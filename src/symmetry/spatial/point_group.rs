@@ -174,8 +174,8 @@ impl PointGroup {
     /// eigenspace gives a projection without columns.
     ///
     /// # Errors
-    /// Returns the errors of `Translation::project`, `eigh` and
-    /// `Projection::new`.
+    /// Returns the errors of `Translation::project`,
+    /// `Projection::materialize`, `eigh` and `Projection::new`.
     fn subspaces(&self, irrep: &Irrep) -> Result<Vec<Projection>, Error> {
         let momentum = match *irrep {
             Irrep::One { momentum, .. } | Irrep::Two { momentum } => momentum,
@@ -184,12 +184,12 @@ impl PointGroup {
         if forward.is_empty() {
             return Ok(Vec::new());
         }
-        let transformed = self.reflected(forward.transform());
+        let transformed = self.reflected(forward.materialize()?);
         match *irrep {
             Irrep::One { sign, .. } => {
                 // the reflection inside the sector of the momentum,
                 // diagonalized
-                let restricted = forward.transform().adjoint().matmul(&transformed);
+                let restricted = forward.materialize()?.adjoint().matmul(&transformed);
                 let (values, vectors) = eigh(&restricted)?;
                 let chosen: Vec<usize> = (0..values.len())
                     .filter(|&a| f64::from(sign) * values[a] > 0.5)
@@ -203,7 +203,7 @@ impl PointGroup {
                 }
                 Ok(vec![Projection::new(
                     self.sector().clone(),
-                    forward.transform().matmul(&vectors).matmul(&pick),
+                    forward.materialize()?.matmul(&vectors).matmul(&pick),
                 )?])
             }
             Irrep::Two { .. } => {
@@ -212,8 +212,8 @@ impl PointGroup {
                 // partner functions are its symmetric and
                 // antisymmetric combinations with the images
                 let backward = self.rotation.project(self.order() - momentum)?;
-                let overlap = backward.transform().adjoint().matmul(&transformed);
-                let images = backward.transform().matmul(&overlap);
+                let overlap = backward.materialize()?.adjoint().matmul(&transformed);
+                let images = backward.materialize()?.matmul(&overlap);
                 let mut partner = Matrix::zeros_shape(images.nrows(), images.ncols());
                 let mut mirror = Matrix::zeros_shape(images.nrows(), images.ncols());
                 for row in 0..images.nrows() {
@@ -221,12 +221,12 @@ impl PointGroup {
                         partner.set(
                             row,
                             column,
-                            forward.transform().get(row, column) + images.get(row, column),
+                            forward.materialize()?.get(row, column) + images.get(row, column),
                         );
                         mirror.set(
                             row,
                             column,
-                            forward.transform().get(row, column) - images.get(row, column),
+                            forward.materialize()?.get(row, column) - images.get(row, column),
                         );
                     }
                 }

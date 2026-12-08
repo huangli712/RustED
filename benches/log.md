@@ -504,3 +504,202 @@ solution: the basin of the superconducting answer is narrow with a bath
 of one level. Three levels are out of reach of the dense solver: the
 residues of full rank make fourteen modes, the first iteration took
 275 s and the second asked for 5 GiB against the budget of 2 GiB.
+
+### The Lanczos search after the thick restart (2026-12-08)
+
+The thick restart and the verification search were built into
+`src/linalg/lanczos.rs` without a change of the run that never
+restarts: the golden values of three fixed cases, recorded before the
+change, are reproduced to the bit. The lowest five eigenpairs of the
+4900-state block of the 8-site Hubbard chain, the test
+`lowest_five_of_the_4900_block`, take that path, the default budget
+holding the 300 vectors asked for. `cargo test --release --lib --no-run`,
+then the binary with `--ignored --exact
+linalg::lanczos::tests::lowest_five_of_the_4900_block --nocapture`,
+under `/usr/bin/time -v`.
+
+| stage | time |
+|---|---:|
+| `lanczos`, 165 iterations, residuals below 2.6e-13 | 0.643 s |
+| the dense spectrum, `eigh` of the 4900 x 4900 block | 155.8 s |
+| the whole test | 157.0 s |
+
+The peak resident set of the process is 1,525,776 KiB, the dense
+spectrum and its copies: the search itself holds its basis of 165
+vectors, 12.9 MB.
+
+### The finite-temperature Lanczos method without the Krylov bases (2026-12-08)
+
+`ftlm-12870`: the `Sz = 0` sector of the spin-1/2 ring of 16 sites,
+12,870 states, 20 random starts of a Krylov space of 100 vectors at
+`beta = 5`, the Hamiltonian its own observable; `ftlm-free-12870`: the
+same with a budget of seven vectors per start, which holds the start
+vectors without their Krylov bases. `cargo bench --bench capacity --
+<case>`, the release profile of `cargo bench`.
+
+| case | budget | before | after |
+|---|---|---:|---:|
+| `ftlm-12870` | default, the bases kept | 2.615 s, 429,560 KiB | 2.429 s, 430,152 KiB |
+| `ftlm-free-12870` | `7 * 12870 * 16` bytes | refused, `CapacityExceeded { requested: 20592000, limit: 1441440 }` | 1.232 s, 37,120 KiB |
+
+Both cases print the same sums to the six digits of the bench, `Z =
+1.620992 +- 0.267406`, `E = -6.990245 +- 0.024885`, `C = 1.9779 +-
+0.2182`, and the stored case the same numbers before and after the
+change. The free path handles one start vector at a time, its budget
+holds one sample, and spends no time on the reorthogonalization.
+
+### The block Davidson method on a Kanamori block (2026-12-08)
+
+`davidson-kanamori`: a block of the Kanamori atom, five orbitals with
+`U = 4`, `U' = 2`, `J = 1`, at five electrons and `Sz = 1/2`, 100
+states, its diagonal 16, 18 or 20 and four to seven entries per row;
+the lowest five eigenpairs at a residual of `1e-10`, by the Lanczos
+search and by the block Davidson one of two correction vectors. `cargo
+bench --bench capacity -- davidson-kanamori`.
+
+| method | products | seconds | residual of the lowest pair |
+|---|---:|---:|---:|
+| Lanczos | 100 | 0.009 | 5.2e-15 |
+| Davidson, block 2 | 20 | 0.000 | 1.4e-14 |
+
+`E0 = 10.000000000` with both. The Lanczos search ends with the
+complete space, the Davidson one at the twenty products the depth rule
+asks for.
+
+### The momentum block of the thirteen-site Hubbard ring (2026-12-08)
+
+The momentum `6` block of the sector of 6 spin-up and 6 spin-down
+electrons of the 13-site Hubbard ring (`t = 1`, `U = 4`, `mu = 2`):
+2,944,656 states, the block held as the orbits the momentum keeps,
+226,512 states, its lowest eigenpair by `diagonalize_lowest` on the
+structured projection, nothing dense generated. The ignored test
+`spectrum::partial::tests::the_momentum_block_of_the_thirteen_site_ring`
+of the release profile: `cargo test --release --lib -- --ignored
+--nocapture the_momentum_block_of_the_thirteen_site_ring`.
+
+| stage | seconds | peak resident memory |
+|---|---:|---:|
+| `Sector::new`, the 2,944,656 states | 0.156 | |
+| `Translation::new` and `projection(6)`, the block of 226,512 states | 1.610 | |
+| `diagonalize_lowest`, 100 iterations, `E0 = -32.353917567`, residual `1.874e-11` | 261.281 | 0.853 GiB |
+
+Recorded without a threshold; the peak is under the 8 GiB the test
+asserts. The whole run took 263.1 s of wall time and 56 m 10 s of
+processor time, the threads of the feature `parallel` on the rows of
+the sector: one product walks the 2,944,656 states once per term of the
+Hamiltonian.
+
+### The stages of the two sectors of `1e7` states (2026-12-08)
+
+Measured before the runs of the acceptance, so that the times of its
+cases could be foreseen. The bench gives what the public interface
+allows: `cargo bench --bench capacity -- <case> brief` ends
+`lanczos-26-heisenberg` and `lanczos-14-hubbard-ring` after a short
+search, the lowest state looked for in a basis of 25 vectors with one
+thick restart allowed, which the search refuses once the restart is
+spent (`NotConverged`, by design); the stage lines hold the seconds and
+the resident memory in kB. What only the crate can measure is in the
+two ignored tests of `ops::action`, `cargo test --release --lib --
+--ignored --nocapture --exact ops::action::tests::<name>`: the operator
+with its Hermiticity check, a product, and a product on a million rows
+split into the position lookups it makes, timed alone, and the rest,
+the collection of the rows (three measurements each, the smallest
+kept).
+
+| stage | Heisenberg ring, 26 sites, `Sz = 0` | Hubbard ring, 14 sites, `(7, 7)` |
+|---|---:|---:|
+| the sector, 10,400,600 / 11,778,624 states | 0.387 s | 0.615 s |
+| the projection: `Z2::new`, the even block of 5,200,300 states / `Translation::new`, the momentum block `0` of 841,332 states | 11.896 s | 6.978 s |
+| one million position lookups | 0.454 s | 0.483 s |
+| the arithmetic of a reorthogonalization step, a vector against five others | 0.365 s | 0.431 s |
+| the operator with its Hermiticity check, the rows path | 70.4 s | 106.6 s |
+| a product, the rows path, the threads of `parallel` on the rows | 6.397 s | 8.977 s |
+| a product on a million rows, one thread | 3.330 s | 5.373 s |
+| the lookups it makes, timed alone | 3.208 s | 4.512 s |
+| the collection of the rows, the rest | 0.122 s | 0.861 s |
+| one reorthogonalization step against the basis, 25 / 21 vectors | 0.208 s | 0.244 s |
+| the short search, 25 / 38 recursion products with the operator built | 234.256 s | 456.441 s |
+| the peak resident memory of the bench, the search in a budget of 5 GiB | 5.04 GiB | 5.62 GiB |
+| the peak resident memory of the test of `ops::action` | 4.500 GiB | 4.394 GiB |
+
+The product is the position lookups: 96% of it on the Heisenberg
+sector and 84% on the Hubbard one, one thread, the collection of the
+rows the rest. A recursion step of the search costs about 6.3 s on the
+Heisenberg sector and 8.7 s on the Hubbard one (the short search without
+the operator built, by its recursion products), where the model of the
+plan, made before any measurement at this size, foretold 1.8 to 6 s.
+The times of the cases foreseen from these numbers, before they ran:
+
+| case | recursion products foreseen | time foreseen |
+|---|---:|---:|
+| `hubbard_l12_ring_lowest` | about 220, one pass without a restart | 3 min |
+| `hubbard_l12_ring_thermal_ftlm` | about 600 | 7 min |
+| `hubbard_l8_projected`, `su2_l8_block` | small blocks | 5 min |
+| `hubbard_l12_ring_momentum` | 12 blocks of about 80 each | 12 min |
+| `heisenberg_l26_ftlm` | 200, two shards, the path without a basis | 25 min |
+| `heisenberg_l26_lowest` | about 220, the main search and its verification | 25 min |
+| `heisenberg_l26_thermal` | about 440 | 50 min |
+| `heisenberg_l26_parity`, `hubbard_l14_momentum`, `hubbard_l14_parity` | about 220 each | 20 to 40 min each |
+| `hubbard_l14_lowest` | about 300 | 45 min |
+
+### The acceptance cases at `1e7` states (2026-12-08)
+
+`tests/scale.rs`, each case on its own in release, on the test binary
+of `cargo test --release --test scale --no-run`, under `/usr/bin/time
+-v` and `timeout 2h`, one test a run (`--exact`). `iterations` counts
+the recursion products of the passes, the thick restarts and the
+verification pass included; the seconds are those of the whole case.
+Seven of the twelve cases were run. The other five and the four full
+runs of the bench were left undone with the leave of the user, the
+whole set taking hours at the 6 to 9 s a product of these sectors.
+
+| case | the quantities of its gate | `iterations` | seconds | peak |
+|---|---|---:|---:|---:|
+| `su2_l8_block` | the lowest pair of the `S = 0` block, 1,764 states, `-4.603526299989`, the sector's own within `-1.8e-15`; residual `1.3e-11` | 60 | 9.4 | 2.67 GiB |
+| `hubbard_l12_ring_lowest` | `E0 = -6.920353562419`, `+4.6e-13` against the reference; residual `5.2e-11` | 115 | 91.7 | 1.54 GiB |
+| `hubbard_l12_ring_thermal_ftlm` | `emin` `+5.1e-13` against the reference; the entropy at `beta = 0` off `ln D` by `+2.1e-14` | | 216.0 | 2.96 GiB |
+| `hubbard_l12_ring_momentum` | the twelve momentum blocks, 71,112 to 71,188 states, their residuals at most `9.7e-11`; the smallest of their lowest eigenvalues `-6.920353562419`, the reference | 75 to 120 a block | 957.2 | 0.30 GiB |
+| `hubbard_l8_projected` | 36 blocks, the momentum and the parity ones of four sectors; every mean within `1e-9` relatively of the dense projection, the largest difference met `1.2e-7`, an error bar within the rounding of its samples | | 1,076.0 | 0.64 GiB |
+| `heisenberg_l26_lowest` | `E0 = -11.553638852185`, `-2.6e-13` against the reference; residual `2.7e-11` | 213 | 2,048.8 | 4.81 GiB |
+| `heisenberg_l26_ftlm` | with the gate the user set on `emin`: `+3.963e-7` against the reference, at most `1e-6` and not below it beyond `1e-8` (the plan asked `1e-8`); the entropy `+3.6e-15`, `E(0) = -0.260510`, `E(5) = -11.206938 +- 0.039721`, `0.347` above the ground state (at most `0.7`), `E(20) = -11.528138 +- 0.006138`, `0.026` above it (at most `0.25`) | 200, four starts of 50 in two shards, 902.906 s and 852.486 s | 1756.0 | 0.78 GiB |
+
+Not run: `heisenberg_l26_thermal`, `heisenberg_l26_parity`,
+`hubbard_l14_lowest`, `hubbard_l14_momentum` and `hubbard_l14_parity`;
+of the bench, the four cases in full (their stages and their short
+search are in the section above). `hubbard_l8_projected` ran while the
+closing tests of the documentation step did, and took longer for it.
+
+The lowest state of the `Sz = 0` sector of 26 spins `1/2`: 213
+recursion products for the main search, the verification pass and its
+checks, 34 min; the peak of 4.81 GiB is the 21 vectors of the basis, the
+sector and the vectors of the block, within the budget of 5 GiB.
+
+The gate of `heisenberg_l26_ftlm` on `emin` does not fit the method.
+`emin` is the lowest Ritz value met, here of four random start vectors
+in a Krylov space of 50 on the whole sector, not a converged
+eigenvalue: the lowest state of the same sector needs 105 products for
+a residual of `1e-10`. The gate was set from the reference run on the
+orbits of the momentum `pi`, 400,024 states, where 50 steps reach
+`2.7e-13` of the ground state; a random start vector of the whole
+sector, all momenta, converges more slowly, and the reference FTLM
+itself, with 60 vectors and six starts, has one shift `5e-8` above the
+ground state (`ref_thermal.txt`). The path is not the cause: with the
+bases kept and with the free recurrence `emin` is the same at every
+Krylov dimension on the rings of 14 and 18 sites (the `Sz = 0` sectors
+of 3,432 and 48,620 states, four random starts):
+
+| Krylov dimension | 40 | 50 | 60 | 70 | 80 | 100 |
+|---|---:|---:|---:|---:|---:|---:|
+| 14 sites, both paths | `+1.7e-9` | `-2e-14` | `-2e-14` | | | |
+| 18 sites, both paths | `+3.9e-10` | `1e-14` | `1e-14` | `1e-14` | `1e-14` | `1e-14` |
+
+`emin - E0`, the two paths equal to `1e-14` in every entry. A run of
+the two paths on the sector of 26 sites itself was not completed: its
+preliminary search for `E0`, in the default budget, was refused at its
+verification (`CapacityExceeded { requested: 2163324800, limit:
+2147483648 }`, thirteen vectors against the twelve the budget holds).
+The gate was left as the plan wrote it for the user to decide, and the
+user set it on 2026-12-08: the Krylov space of 50 kept, `emin` at most
+`1e-6` above the reference and not below it beyond `1e-8`. The case ran
+again with that gate and passes (the row above; the first run, with
+the gate of the plan, took 30:25.41).

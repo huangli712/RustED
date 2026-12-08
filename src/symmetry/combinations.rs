@@ -268,8 +268,8 @@ pub fn build_blocks(
             (false, true) => {
                 blocks = match Z2::new(space, sector, &symmetries.involution) {
                     Ok(symmetry) => vec![
-                        BlockBasis::Projected(symmetry.project(Parity::Even)?),
-                        BlockBasis::Projected(symmetry.project(Parity::Odd)?),
+                        BlockBasis::Projected(symmetry.projection(Parity::Even)?),
+                        BlockBasis::Projected(symmetry.projection(Parity::Odd)?),
                     ],
                     Err(_) => vec![BlockBasis::Fock(sector.clone())],
                 };
@@ -291,8 +291,8 @@ pub fn build_blocks(
 /// # Errors
 /// Returns `Error::InvalidInput` for a `tolerance` that is not finite
 /// and non-negative and for a block the Hamiltonian leaves, and the
-/// errors of `Expr::transitions`, `Expr::assemble` and
-/// `Expr::assemble_projected`.
+/// errors of `Expr::transitions`, `Expr::assemble`,
+/// `Expr::assemble_projected` and `Projection::materialize`.
 pub fn check_block_invariance(
     space: &Space,
     hamiltonian: &Expr,
@@ -323,7 +323,7 @@ pub fn check_block_invariance(
             }
         };
         let dense = &assembled[position].1;
-        let transform = projection.transform();
+        let transform = projection.materialize()?;
         let image = dense.matmul(transform);
         let inside = transform.matmul(&transform.adjoint().matmul(&image));
         let largest = dense.raw().iter().map(|z| z.abs()).fold(0.0, f64::max);
@@ -420,7 +420,7 @@ fn spatial_blocks(
             Ok(translation) => {
                 let mut blocks = Vec::new();
                 for momentum in 0..translation.order() {
-                    let projection = translation.project(momentum)?;
+                    let projection = translation.projection(momentum)?;
                     if !projection.is_empty() {
                         blocks.push(BlockBasis::Projected(projection));
                     }
@@ -446,7 +446,7 @@ fn basis_of(block: &BlockBasis) -> Projection {
 /// `vectors`.
 ///
 /// # Errors
-/// Returns the errors of `Projection::new`.
+/// Returns the errors of `Projection::materialize` and `Projection::new`.
 fn carried(basis: &Projection, vectors: &Matrix, a: Range<usize>) -> Result<BlockBasis, Error> {
     let mut pick = Matrix::zeros_shape(vectors.nrows(), a.len());
     for (column, a) in a.enumerate() {
@@ -454,7 +454,7 @@ fn carried(basis: &Projection, vectors: &Matrix, a: Range<usize>) -> Result<Bloc
             pick.set(row, column, vectors.get(row, a));
         }
     }
-    let transform = basis.transform().matmul(&pick);
+    let transform = basis.materialize()?.matmul(&pick);
     Ok(BlockBasis::Projected(Projection::new(
         basis.from().clone(),
         transform,
@@ -546,13 +546,13 @@ fn s_squared(pairs: &[(FactorId, FactorId)]) -> Expr {
 /// The block of the columns `chosen` of the `basis`.
 ///
 /// # Errors
-/// Returns the errors of `Projection::new`.
+/// Returns the errors of `Projection::materialize` and `Projection::new`.
 fn selected(basis: &Projection, chosen: &[usize]) -> Result<BlockBasis, Error> {
     let mut pick = Matrix::zeros_shape(basis.len(), chosen.len());
     for (column, &a) in chosen.iter().enumerate() {
         pick.set(a, column, Complex::ONE);
     }
-    let transform = basis.transform().matmul(&pick);
+    let transform = basis.materialize()?.matmul(&pick);
     Ok(BlockBasis::Projected(Projection::new(
         basis.from().clone(),
         transform,
@@ -617,7 +617,7 @@ fn resolved_by_spin(
 /// # Errors
 /// Returns `Error::InvalidInput` when the involution is not one on a
 /// block, an eigenvalue of its square root of one missing; and the
-/// errors of `eigh` and `eigenspaces`.
+/// errors of `Projection::materialize`, `eigh` and `eigenspaces`.
 fn resolved_by_involution(
     space: &Space,
     sector: &Sector,
@@ -625,12 +625,21 @@ fn resolved_by_involution(
     blocks: &[BlockBasis],
 ) -> Result<Vec<BlockBasis>, Error> {
     let Ok(symmetry) = Z2::new(space, sector, involution) else {
-        return Ok(blocks.to_vec());
+        // the sector keeps its blocks, as dense projections
+        return blocks
+            .iter()
+            .map(|block| match block {
+                BlockBasis::Fock(_) => Ok(block.clone()),
+                BlockBasis::Projected(projection) => {
+                    Ok(BlockBasis::Projected(projection.clone().into_dense()?))
+                }
+            })
+            .collect();
     };
     let mut out = Vec::new();
     for block in blocks {
         let basis = basis_of(block);
-        let transform = basis.transform();
+        let transform = basis.materialize()?;
         let mut image = Matrix::zeros_shape(transform.nrows(), transform.ncols());
         for row in 0..transform.nrows() {
             let (at, amplitude) = symmetry.image(row);
@@ -656,13 +665,13 @@ fn resolved_by_involution(
 mod tests {
     use super::*;
 
-    use crate::basis::{BlockBasis, Charge, FactorId, Sector, Spin};
+    use crate::basis::{BlockBasis, Charge, FactorId, Kind, Sector, Spin};
     use crate::models::Model;
     use crate::spectrum::{DiagOpts, Diagonalized};
 
     use crate::models::hubbard_cluster;
     use crate::spectrum::diagonalize;
-    use crate::symmetry::spin_inversion;
+    use crate::symmetry::{particle_hole, spin_inversion};
 
     /// A ring of `sites` Hubbard sites with the nearest-neighbour
     /// hopping `t`, the interaction `u` and the chemical potential
@@ -885,5 +894,96 @@ mod tests {
             err.to_string().ends_with("fall back to [Su2, Translation]"),
             "{err}"
         );
+    }
+
+    /// Over `TABLE`: the blocks of the momenta without a point group,
+    /// `Su2` or an involution hold the orbits of the translation, the
+    /// blocks of an involution alone hold the images of the symmetry (a
+    /// sector it leaves stays a Fock block), and every other combination
+    /// holds dense matrices.
+    #[test]
+    fn the_structured_projections_come_from_the_single_symmetries() {
+        let model = ring(4, 1.0, 4.0, 2.0);
+        let symmetries = symmetries_of(&model);
+        for entry in TABLE {
+            if entry.status == Status::Experimental {
+                continue;
+            }
+            let methods = entry.methods;
+            let has = |method| methods.contains(&method);
+            let orbits = has(Method::Translation)
+                && !has(Method::PointGroup)
+                && !has(Method::Su2)
+                && !has(Method::Involution);
+            let images = has(Method::Involution)
+                && !has(Method::Translation)
+                && !has(Method::PointGroup)
+                && !has(Method::Su2);
+            let blocks = build_blocks(&model.space, &model.hamiltonian, &symmetries, methods)
+                .expect("blocks");
+            assert!(!blocks.is_empty(), "{methods:?}");
+            for block in &blocks {
+                // a sector a symmetry leaves stays a Fock block, whatever the methods
+                let BlockBasis::Projected(projection) = block else {
+                    continue;
+                };
+                let kind = match &projection.kind {
+                    Kind::Dense(_) => 'd',
+                    Kind::Orbits(_) => 'o',
+                    Kind::Images(_) => 'i',
+                };
+                assert_eq!(
+                    kind,
+                    if orbits {
+                        'o'
+                    } else if images {
+                        'i'
+                    } else {
+                        'd'
+                    },
+                    "{methods:?}"
+                );
+            }
+        }
+    }
+
+    /// `Numbers`, `Involution` and `Translation` with a particle-hole
+    /// involution that leaves every sector but the half-filled one: the
+    /// blocks of the other sectors keep their momenta as dense
+    /// projections, and the spectra join into the full one.
+    #[test]
+    fn an_involution_leaving_the_sectors_keeps_dense_blocks() {
+        let model = ring(4, 1.0, 4.0, 2.0);
+        let mut symmetries = symmetries_of(&model);
+        let mut modes = Vec::new();
+        for site in 0..4 {
+            for spin in [Spin::Up, Spin::Down] {
+                modes.push((
+                    model.mode(site, spin),
+                    if site.is_multiple_of(2) { 1.0 } else { -1.0 },
+                ));
+            }
+        }
+        symmetries.involution = particle_hole(&modes);
+        let blocks = build_blocks(
+            &model.space,
+            &model.hamiltonian,
+            &symmetries,
+            &[Method::Numbers, Method::Involution, Method::Translation],
+        )
+        .expect("blocks");
+        assert!(blocks.iter().all(|block| matches!(
+            block,
+            BlockBasis::Projected(projection) if matches!(projection.kind, Kind::Dense(_))
+        )));
+        let whole = vec![BlockBasis::Fock(
+            Sector::new(&model.space, &[]).expect("sector"),
+        )];
+        let joined = spectrum(&model, &blocks);
+        let full = spectrum(&model, &whole);
+        assert_eq!(joined.len(), 256);
+        for (a, b) in joined.iter().zip(&full) {
+            assert!((a - b).abs() < 1e-12, "{a} vs {b}");
+        }
     }
 }

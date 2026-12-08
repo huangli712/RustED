@@ -7,20 +7,245 @@
 //
 
 use std::f64::consts::TAU;
+use std::mem::size_of;
+use std::sync::OnceLock;
 
-use crate::basis::{Factor, FactorId, Projection, Sector, Space, State};
+use serde::{Deserialize, Serialize};
+
+use crate::basis::{Factor, FactorId, Kind, Projection, Sector, Space, State};
 use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
 
-/// An orbit of the states of the sector under the translation.
-struct Orbit {
+/// An orbit of the states of the sector under the translation, its
+/// amplitudes being exactly `+1` or `-1`.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Orbit {
     /// The positions `(position, amplitude)` of the states with
-    /// `T^r |s> = amplitude |state>`, `r = 0, ..., p - 1`.
-    path: Vec<(usize, Complex)>,
+    /// `T^r |s> = amplitude |state>`, `r = 0, ..., p - 1`, the lowest
+    /// state first.
+    pub(crate) path: Vec<(usize, Complex)>,
 
     /// The sign of the stabilizer, `T^p |s> = sign |s>`.
-    stabilizer: f64,
+    pub(crate) stabilizer: f64,
+}
+
+/// The orbits of the states of a sector that the momentum
+/// `2 pi momentum / order` holds, in the order of the sector: each one
+/// is a column of the projection, `p^(-1/2) sum_r e^{-i k r} T^r |s>`.
+/// The lookup tables of the projection over the states of the sector
+/// are built the first time an action on the block asks for them and
+/// kept from then on; a clone does not copy them.
+pub(crate) struct OrbitBasis {
+    /// The order of the translation.
+    pub(crate) order: usize,
+
+    /// The index of the momentum, `2 pi momentum / order`.
+    pub(crate) momentum: usize,
+
+    /// The orbits held, in their order.
+    pub(crate) orbits: Vec<Orbit>,
+
+    /// The lookup tables over the states of the sector, built on the
+    /// first call of `tables`.
+    tables: OnceLock<OrbitTables>,
+}
+
+impl Clone for OrbitBasis {
+    /// The orbits are copied, the lookup tables are not: a clone builds
+    /// them again when asked for.
+    fn clone(&self) -> OrbitBasis {
+        OrbitBasis {
+            order: self.order,
+            momentum: self.momentum,
+            orbits: self.orbits.clone(),
+            tables: OnceLock::new(),
+        }
+    }
+}
+
+impl PartialEq for OrbitBasis {
+    /// Two bases are equal when their orders, their momenta and their
+    /// orbits are.
+    fn eq(&self, other: &Self) -> bool {
+        self.order == other.order && self.momentum == other.momentum && self.orbits == other.orbits
+    }
+}
+
+/// The lookup tables of the orbits a momentum holds over the states of
+/// the sector, nine to thirteen bytes per state.
+pub(crate) struct OrbitTables {
+    /// `members[a]`: the positions of the members of the orbit `a` in
+    /// the sector, by rotation number `r = 0, ..., p_a - 1`, the order
+    /// of `orbits[a].path`.
+    pub(crate) members: Vec<Vec<u32>>,
+
+    /// For every state of the sector, the orbit it belongs to,
+    /// `u32::MAX` outside the orbits held.
+    pub(crate) orbit_of: Vec<u32>,
+
+    /// The rotation number of every state in its orbit, `u32::MAX`
+    /// outside the orbits held.
+    pub(crate) rotation: Vec<u32>,
+
+    /// The sign of the amplitude of every state in the path of its
+    /// orbit, `+1` or `-1`, zero outside the orbits held.
+    pub(crate) sign: Vec<i8>,
+}
+
+impl OrbitTables {
+    /// Memory of the tables, in bytes, by the capacity of their
+    /// allocations.
+    pub(crate) fn bytes(&self) -> usize {
+        self.members
+            .iter()
+            .map(|path| path.capacity() * size_of::<u32>() + size_of::<Vec<u32>>())
+            .sum::<usize>()
+            + (self.orbit_of.capacity() + self.rotation.capacity()) * size_of::<u32>()
+            + self.sign.capacity() * size_of::<i8>()
+    }
+}
+
+impl OrbitBasis {
+    /// The orbits the momentum `2 pi momentum / order` holds on the
+    /// `sector`.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` when the order is zero or the
+    /// momentum index is not below it, an orbit is empty or its period
+    /// does not divide the order, the momentum does not hold an orbit,
+    /// a position lies outside the sector, in two orbits or from
+    /// `u32::MAX` on, or an amplitude or a stabilizer sign is not
+    /// exactly `+1` or `-1`.
+    pub(crate) fn new(
+        order: usize,
+        momentum: usize,
+        orbits: Vec<Orbit>,
+        sector: &Sector,
+    ) -> Result<OrbitBasis, Error> {
+        if order == 0 || momentum >= order {
+            return Err(Error::InvalidInput(format!(
+                "OrbitBasis::new: the momentum {momentum} is not below the order {order}"
+            )));
+        }
+        let dim = sector.len();
+        // the positions met so far: a position lies in one orbit
+        let mut seen = vec![false; dim];
+        for (a, orbit) in orbits.iter().enumerate() {
+            let period = orbit.path.len();
+            if period == 0 || !order.is_multiple_of(period) {
+                return Err(Error::InvalidInput(format!(
+                    "OrbitBasis::new: the orbit {a} has the period {period}, which does not divide the order {order}"
+                )));
+            }
+            if orbit.stabilizer != 1.0 && orbit.stabilizer != -1.0 {
+                return Err(Error::InvalidInput(format!(
+                    "OrbitBasis::new: the stabilizer sign {} of the orbit {a} is not +1 or -1",
+                    orbit.stabilizer
+                )));
+            }
+            if !Self::holds(orbit, order, momentum) {
+                return Err(Error::InvalidInput(format!(
+                    "OrbitBasis::new: the momentum {momentum} does not hold the orbit {a} of the period {period} and the stabilizer sign {}",
+                    orbit.stabilizer
+                )));
+            }
+            for &(position, amplitude) in &orbit.path {
+                if position >= dim || position >= u32::MAX as usize {
+                    return Err(Error::InvalidInput(format!(
+                        "OrbitBasis::new: the orbit {a} names the position {position}, outside the sector or from u32::MAX on"
+                    )));
+                }
+                if seen[position] {
+                    return Err(Error::InvalidInput(format!(
+                        "OrbitBasis::new: the position {position} lies in two orbits"
+                    )));
+                }
+                seen[position] = true;
+                if amplitude.im != 0.0 || (amplitude.re != 1.0 && amplitude.re != -1.0) {
+                    return Err(Error::InvalidInput(format!(
+                        "OrbitBasis::new: the amplitude {amplitude} of the position {position} is not +1 or -1"
+                    )));
+                }
+            }
+        }
+        Ok(OrbitBasis {
+            order,
+            momentum,
+            orbits,
+            tables: OnceLock::new(),
+        })
+    }
+
+    /// The lookup tables over the `dim` states of the sector, built on
+    /// the first call and kept from then on.
+    pub(crate) fn tables(&self, dim: usize) -> &OrbitTables {
+        self.tables.get_or_init(|| {
+            let mut members = Vec::with_capacity(self.orbits.len());
+            let mut orbit_of = vec![u32::MAX; dim];
+            let mut rotation = vec![u32::MAX; dim];
+            let mut sign = vec![0i8; dim];
+            for (a, orbit) in self.orbits.iter().enumerate() {
+                // the constructor checked every position against the
+                // sector and against `u32::MAX`, and the orbits are
+                // fewer than the states
+                let mut path = Vec::with_capacity(orbit.path.len());
+                for (r, &(position, amplitude)) in orbit.path.iter().enumerate() {
+                    path.push(position as u32);
+                    orbit_of[position] = a as u32;
+                    rotation[position] = r as u32;
+                    sign[position] = if amplitude.re < 0.0 { -1 } else { 1 };
+                }
+                members.push(path);
+            }
+            OrbitTables {
+                members,
+                orbit_of,
+                rotation,
+                sign,
+            }
+        })
+    }
+
+    /// The positions of the sector the orbits cover.
+    pub(crate) fn positions(&self) -> Vec<usize> {
+        self.orbits
+            .iter()
+            .flat_map(|orbit| orbit.path.iter().map(|&(position, _)| position))
+            .collect()
+    }
+
+    /// The dense transform of the projection on a sector of `rows`
+    /// states.
+    pub(crate) fn transform(&self, rows: usize) -> Matrix {
+        let k = TAU * self.momentum as f64 / self.order as f64;
+        let mut transform = Matrix::zeros_shape(rows, self.orbits.len());
+        for (column, orbit) in self.orbits.iter().enumerate() {
+            let norm = 1.0 / (orbit.path.len() as f64).sqrt();
+            for (r, &(position, amplitude)) in orbit.path.iter().enumerate() {
+                let angle = k * r as f64;
+                transform.set(
+                    position,
+                    column,
+                    amplitude.scale(norm) * Complex::new(angle.cos(), -angle.sin()),
+                );
+            }
+        }
+        transform
+    }
+
+    /// Whether the orbit lies in the sector of the momentum
+    /// `2 pi momentum / order`: `e^{-i k p}` is its stabilizer sign,
+    /// `2 momentum p` being `0` modulo `2 order` for the sign `+1` and
+    /// `order` for the sign `-1`.
+    pub(crate) fn holds(orbit: &Orbit, order: usize, momentum: usize) -> bool {
+        let rest = (2 * momentum as u128 * orbit.path.len() as u128) % (2 * order as u128);
+        if orbit.stabilizer < 0.0 {
+            rest == order as u128
+        } else {
+            rest == 0
+        }
+    }
 }
 
 /// The translation of the fermionic modes on a Fock sector, a
@@ -200,7 +425,7 @@ impl Translation {
         }
         self.orbits
             .iter()
-            .filter(|orbit| Self::holds(orbit, self.order, momentum))
+            .filter(|orbit| OrbitBasis::holds(orbit, self.order, momentum))
             .count()
     }
 
@@ -208,50 +433,49 @@ impl Translation {
     /// `k = 2 pi momentum / order`: the columns are the orthonormal
     /// states `|k, a> = p^(-1/2) sum_r e^{-i k r} T^r |s_a>` of the
     /// orbits `s_a` of the period `p` whose stabilizer sign is
-    /// `e^{-i k p}`.
+    /// `e^{-i k p}`. The projection holds these orbits, its dense
+    /// matrix being generated the first time it is asked for.
+    ///
+    /// At ten million states build the one block needed,
+    /// `projection(momentum)`, not every block through `build_blocks`: a
+    /// block holds a copy of its sector, and the 14 momentum blocks of
+    /// `L = 14` take about 8 GiB together. `project` generates the dense
+    /// matrix, for a block whose transform fits `DENSE_BUDGET`.
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` when the momentum index is not
-    /// below the order of the translation.
-    pub fn project(&self, momentum: usize) -> Result<Projection, Error> {
+    /// below the order of the translation, and the errors of
+    /// `OrbitBasis::new`.
+    pub fn projection(&self, momentum: usize) -> Result<Projection, Error> {
         if momentum >= self.order {
             return Err(Error::InvalidInput(format!(
-                "Translation::project: the momentum index {momentum} is not below the order {}",
+                "Translation::projection: the momentum index {momentum} is not below the order {}",
                 self.order
             )));
         }
-        let orbits: Vec<&Orbit> = self
+        let orbits: Vec<Orbit> = self
             .orbits
             .iter()
-            .filter(|orbit| Self::holds(orbit, self.order, momentum))
+            .filter(|orbit| OrbitBasis::holds(orbit, self.order, momentum))
+            .cloned()
             .collect();
-        let k = TAU * momentum as f64 / self.order as f64;
-        let mut transform = Matrix::zeros_shape(self.sector.len(), orbits.len());
-        for (column, orbit) in orbits.iter().enumerate() {
-            let norm = 1.0 / (orbit.path.len() as f64).sqrt();
-            for (r, &(position, amplitude)) in orbit.path.iter().enumerate() {
-                let angle = k * r as f64;
-                transform.set(
-                    position,
-                    column,
-                    amplitude.scale(norm) * Complex::new(angle.cos(), -angle.sin()),
-                );
-            }
-        }
-        Projection::new(self.sector.clone(), transform)
+        let basis = OrbitBasis::new(self.order, momentum, orbits, &self.sector)?;
+        Ok(Projection::structured(
+            self.sector.clone(),
+            Kind::Orbits(Box::new(basis)),
+        ))
     }
 
-    /// Whether the orbit lies in the sector of the momentum
-    /// `2 pi momentum / order`: `e^{-i k p}` is its stabilizer sign,
-    /// `2 momentum p` being `0` modulo `2 order` for the sign `+1` and
-    /// `order` for the sign `-1`.
-    fn holds(orbit: &Orbit, order: usize, momentum: usize) -> bool {
-        let rest = (2 * momentum * orbit.path.len()) % (2 * order);
-        if orbit.stabilizer < 0.0 {
-            rest == order
-        } else {
-            rest == 0
-        }
+    /// The projection of the sector onto the momentum
+    /// `k = 2 pi momentum / order` as a dense projection: `projection`
+    /// holding its matrix.
+    ///
+    /// # Errors
+    /// Returns the errors of `Translation::projection`, and
+    /// `Error::CapacityExceeded` when the dense transform exceeds the
+    /// budget of 2 GiB.
+    pub fn project(&self, momentum: usize) -> Result<Projection, Error> {
+        self.projection(momentum)?.into_dense()
     }
 }
 
@@ -636,5 +860,152 @@ mod tests {
             translation.project(4),
             Err(Error::InvalidInput(_))
         ));
+    }
+
+    /// The dense matrix of the momentum block built from the images of
+    /// the states alone: the orbits walked from their lowest position,
+    /// the amplitude the product of the images, the phase `e^{-i k r}`
+    /// over the square root of the period.
+    fn expected(translation: &Translation, momentum: usize) -> Matrix {
+        let sector = translation.sector();
+        let dim = sector.len();
+        let order = translation.order();
+        let k = TAU * momentum as f64 / order as f64;
+        let mut seen = vec![false; dim];
+        let mut columns: Vec<Vec<(usize, Complex)>> = Vec::new();
+        for first in 0..dim {
+            if seen[first] {
+                continue;
+            }
+            let mut path = Vec::new();
+            let mut amplitude = Complex::ONE;
+            let mut at = first;
+            while !seen[at] {
+                seen[at] = true;
+                path.push((at, amplitude));
+                let (next, sign) = translation.image(at);
+                amplitude *= sign;
+                at = next;
+            }
+            assert_eq!(at, first, "the orbit closes");
+            let period = path.len();
+            let rest = (2 * momentum * period) % (2 * order);
+            let held = if amplitude.re < 0.0 {
+                rest == order
+            } else {
+                rest == 0
+            };
+            if !held {
+                continue;
+            }
+            let norm = 1.0 / (period as f64).sqrt();
+            columns.push(
+                path.iter()
+                    .enumerate()
+                    .map(|(r, &(position, amplitude))| {
+                        let angle = k * r as f64;
+                        (
+                            position,
+                            amplitude.scale(norm) * Complex::new(angle.cos(), -angle.sin()),
+                        )
+                    })
+                    .collect(),
+            );
+        }
+        let mut matrix = Matrix::zeros_shape(dim, columns.len());
+        for (c, column) in columns.iter().enumerate() {
+            for &(position, value) in column {
+                matrix.set(position, c, value);
+            }
+        }
+        matrix
+    }
+
+    /// Every momentum block of the `sector` under the translation
+    /// `image` of the `space`.
+    fn check_momenta(space: &Space, sector: &Sector, image: &[FactorId]) {
+        let translation = Translation::new(space, sector, image).expect("translation");
+        for momentum in 0..translation.order() {
+            let projection = translation.projection(momentum).expect("projection");
+            assert!(matches!(projection.kind, Kind::Orbits(_)));
+            assert!(projection.dense.get().is_none());
+            assert_eq!(projection.len(), translation.dimension(momentum));
+            let transform = projection.transform();
+            assert!(std::ptr::eq(transform, projection.transform()));
+            assert!(std::ptr::eq(
+                transform,
+                projection.materialize().expect("materialize")
+            ));
+            let cloned = projection.clone();
+            assert!(!std::ptr::eq(transform, cloned.transform()));
+            assert_eq!(*transform, *cloned.transform());
+            let dense_form = expected(&translation, momentum);
+            assert_eq!(*transform, dense_form);
+            unitary(&projection, 1e-13);
+            // the states held are those of the orbits of the momentum
+            let mut states: Vec<State> = sector
+                .states()
+                .iter()
+                .enumerate()
+                .filter(|(p, _)| {
+                    (0..dense_form.ncols()).any(|c| dense_form.get(*p, c) != Complex::ZERO)
+                })
+                .map(|(_, &state)| state)
+                .collect();
+            states.sort_unstable();
+            assert_eq!(projection.held_states(), states);
+            let dense = translation.project(momentum).expect("project");
+            assert!(matches!(dense.kind, Kind::Dense(_)));
+            assert_eq!(*dense.transform(), *transform);
+            assert_eq!(dense.held_states(), states);
+            assert_eq!(
+                dense,
+                Projection::new(sector.clone(), dense_form.clone()).expect("dense")
+            );
+        }
+        assert!(matches!(
+            translation.projection(translation.order()),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+
+    /// Every momentum of the Hubbard rings of 4 and 6 sites and of the
+    /// spinless fermion rings of 4 and 5 sites, the odd particle numbers
+    /// giving the antiperiodic momenta: the structured projection has
+    /// the dimension of the momentum block and no dense form yet; the
+    /// transform it generates once and keeps is the matrix built from
+    /// the images of the states, bit for bit, and orthonormal; the
+    /// states it holds are those of its orbits; `project` gives the
+    /// dense projection of the same transform.
+    #[test]
+    fn the_structured_projections_are_the_dense_ones() {
+        let hubbard = [
+            (4usize, ring(4, 1.0, 4.0, 2.0)),
+            (6, ring(6, 1.0, 4.0, 2.0)),
+        ];
+        for (sites, model) in &hubbard {
+            let image = by_one_site(model, *sites);
+            for n in 0..=2 * sites {
+                let sector = Sector::new(&model.space, &[Charge::NFermion(n)]).expect("sector");
+                check_momenta(&model.space, &sector, &image);
+            }
+        }
+        for sites in [4usize, 5] {
+            let space = Space::new(
+                (0..sites)
+                    .map(|site| Factor::Fermion {
+                        site,
+                        orbital: 0,
+                        spin: Spin::Up,
+                    })
+                    .collect(),
+            )
+            .expect("Space::new");
+            let image: Vec<FactorId> = (0..sites).map(|k| FactorId::new((k + 1) % sites)).collect();
+            for n in 0..=sites {
+                let sector = Sector::new(&space, &[Charge::NFermion(n)]).expect("sector");
+                check_momenta(&space, &sector, &image);
+            }
+        }
     }
 }

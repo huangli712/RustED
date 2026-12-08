@@ -53,6 +53,22 @@ impl Csr {
         cols: usize,
         entries: Vec<(usize, usize, Complex)>,
     ) -> Result<Csr, Error> {
+        Csr::from_entries_within(rows, cols, entries, None)
+    }
+
+    /// `from_entries` with the buffer that sorts the entries of a row
+    /// reserved for `longest` entries when it is given: no buffer grows
+    /// while every row holds at most that many entries.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` when a triple lies outside the
+    /// matrix.
+    pub(crate) fn from_entries_within(
+        rows: usize,
+        cols: usize,
+        entries: Vec<(usize, usize, Complex)>,
+        longest: Option<usize>,
+    ) -> Result<Csr, Error> {
         for &(row, col, _) in &entries {
             if row >= rows || col >= cols {
                 return Err(Error::InvalidInput(format!(
@@ -84,7 +100,10 @@ impl Csr {
         let mut row_ptr = Vec::with_capacity(rows + 1);
         let mut written = 0usize;
         row_ptr.push(0);
-        let mut line: Vec<(usize, Complex)> = Vec::new();
+        let mut line: Vec<(usize, Complex)> = match longest {
+            Some(longest) => Vec::with_capacity(longest),
+            None => Vec::new(),
+        };
         for row in 0..rows {
             let (from, to) = (start[row], start[row + 1]);
             line.clear();
@@ -163,6 +182,13 @@ impl Csr {
     pub fn bytes(&self) -> usize {
         self.nnz() * (size_of::<usize>() + size_of::<Complex>())
             + self.row_ptr.len() * size_of::<usize>()
+    }
+
+    /// Memory the matrix holds, in bytes, by the capacity of its
+    /// allocations: the columns, the values and the row pointers.
+    pub(crate) fn capacity_bytes(&self) -> usize {
+        (self.cols.capacity() + self.row_ptr.capacity()) * size_of::<usize>()
+            + self.values.capacity() * size_of::<Complex>()
     }
 
     /// The element `(row, col)`, zero when the matrix holds no entry

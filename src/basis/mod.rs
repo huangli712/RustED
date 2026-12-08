@@ -8,10 +8,16 @@
 
 mod block;
 mod factor;
+mod rank;
 mod sector;
+mod shard;
 mod space;
 
 pub use block::{BlockBasis, Projection};
 pub use factor::{Factor, FactorId, Spin};
 pub use sector::{Charge, Sector};
+pub use shard::Shard;
 pub use space::{Space, State};
+
+pub(crate) use block::Kind;
+pub(crate) use rank::Ranking;

@@ -25,3 +25,6 @@ pub use combinations::TABLE;
 pub use autopartition::{autopartition, connected_components, zigzag};
 pub use combinations::{build_blocks, check_block_invariance, combination};
 pub use z2::{particle_hole, spin_inversion};
+
+pub(crate) use spatial::{Orbit, OrbitBasis, OrbitTables};
+pub(crate) use z2::ImageBasis;

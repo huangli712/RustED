@@ -12,3 +12,5 @@ mod translation;
 
 pub use point_group::{Irrep, PointGroup};
 pub use translation::Translation;
+
+pub(crate) use translation::{Orbit, OrbitBasis, OrbitTables};

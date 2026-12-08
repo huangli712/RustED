@@ -7,20 +7,27 @@
 //
 
 use std::f64::consts::FRAC_1_SQRT_2;
+use std::mem::size_of;
+use std::sync::OnceLock;
 
-use crate::basis::{FactorId, Projection, Sector, Space, State};
+use serde::{Deserialize, Serialize};
+
+use crate::basis::{FactorId, Kind, Projection, Sector, Space, State};
 use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
 use crate::ops::{Elem, Expr, Term};
 
+use crate::capacity::DENSE_BUDGET;
+
+use crate::capacity::{dense, ensure};
 use crate::ops::apply_term;
 
 /// Tolerance on the phases of a symmetry.
 const PHASE_TOLERANCE: f64 = 1e-12;
 
 /// An eigenspace of an involutive symmetry.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Parity {
     /// The eigenvalue `+1`.
     Even,
@@ -31,7 +38,7 @@ pub enum Parity {
 
 impl Parity {
     /// The eigenvalue.
-    fn sign(self) -> f64 {
+    pub(crate) fn sign(self) -> f64 {
         match self {
             Parity::Even => 1.0,
             Parity::Odd => -1.0,
@@ -173,42 +180,294 @@ impl Z2 {
 
     /// The projection of the sector onto the eigenspace of `parity`:
     /// the orthonormal basis made of the orbits `(|s> + p R|s>) / sqrt 2)`
-    /// and of the fixed states of eigenvalue `p`.
+    /// and of the fixed states of eigenvalue `p`. The projection holds
+    /// the images of the states and their phases, its dense matrix being
+    /// generated the first time it is asked for; when a phase is not
+    /// exactly `+1` or `-1` it holds the dense matrix from the start.
+    ///
+    /// At ten million states build the one block needed,
+    /// `projection(parity)`, not every block through `build_blocks`: a
+    /// block holds a copy of its sector, and the 14 momentum blocks of
+    /// `L = 14` take about 8 GiB together. `project` generates the dense
+    /// matrix, for a block whose transform fits `DENSE_BUDGET`.
     ///
     /// # Errors
-    /// Returns the errors of `Projection::new`.
-    pub fn project(&self, parity: Parity) -> Result<Projection, Error> {
+    /// Returns the errors of `ImageBasis::new`, and
+    /// `Error::CapacityExceeded` when the dense matrix of a symmetry
+    /// whose phases are not real exceeds the budget of 2 GiB.
+    pub fn projection(&self, parity: Parity) -> Result<Projection, Error> {
+        let real = self
+            .phase
+            .iter()
+            .all(|&phase| phase.im == 0.0 && (phase.re == 1.0 || phase.re == -1.0));
+        if real {
+            let basis =
+                ImageBasis::new(parity, self.image.clone(), self.phase.clone(), &self.sector)?;
+            return Ok(Projection::structured(
+                self.sector.clone(),
+                Kind::Images(Box::new(basis)),
+            ));
+        }
+        // a phase that is not real: the dense matrix, once it fits
+        let columns = columns(&self.image, &self.phase, parity.sign());
         let dim = self.sector.len();
-        let sign = parity.sign();
-        let mut columns: Vec<Vec<(usize, Complex)>> = Vec::new();
-        let mut seen = vec![false; dim];
-        for s in 0..dim {
-            if seen[s] {
-                continue;
+        ensure(dense(dim, columns.len(), 1), DENSE_BUDGET)?;
+        Projection::new(self.sector.clone(), filled(dim, &columns))
+    }
+
+    /// The projection of the sector onto the eigenspace of `parity` as
+    /// a dense projection: `projection` holding its matrix.
+    ///
+    /// # Errors
+    /// Returns the errors of `Z2::projection`, and
+    /// `Error::CapacityExceeded` when the dense transform exceeds the
+    /// budget of 2 GiB.
+    pub fn project(&self, parity: Parity) -> Result<Projection, Error> {
+        self.projection(parity)?.into_dense()
+    }
+}
+
+/// The images of the states of a sector under an involutive symmetry,
+/// with their phases, and the parity of the eigenspace the projection
+/// is built for: its columns are the fixed states of the eigenvalue and
+/// the orthonormal states `(|s> + p R|s>) / sqrt 2` of the other
+/// orbits, by ascending `s`. The phases are exactly `+1` or `-1`. The
+/// column of every state is found in a table built the first time an
+/// action on the block asks for it and kept from then on; a clone does
+/// not copy it.
+pub(crate) struct ImageBasis {
+    /// The parity of the eigenspace.
+    pub(crate) parity: Parity,
+
+    /// For each state of the sector, the position of its image.
+    pub(crate) image: Vec<usize>,
+
+    /// The phase of each image.
+    pub(crate) phase: Vec<Complex>,
+
+    /// The column of every state of the sector, built on the first
+    /// call of `columns`.
+    column: OnceLock<Vec<u32>>,
+}
+
+impl Clone for ImageBasis {
+    /// The images and the phases are copied, the table of the columns
+    /// is not: a clone builds it again when asked for.
+    fn clone(&self) -> ImageBasis {
+        ImageBasis {
+            parity: self.parity,
+            image: self.image.clone(),
+            phase: self.phase.clone(),
+            column: OnceLock::new(),
+        }
+    }
+}
+
+impl PartialEq for ImageBasis {
+    /// Two bases are equal when their parities, their images and their
+    /// phases are.
+    fn eq(&self, other: &Self) -> bool {
+        self.parity == other.parity && self.image == other.image && self.phase == other.phase
+    }
+}
+
+impl ImageBasis {
+    /// The images and the phases of an involution on the `sector`, for
+    /// the eigenspace of the `parity`.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` when a table does not have one
+    /// entry per state of the sector, an image lies outside the sector,
+    /// the images do not form an involution, a phase is not exactly
+    /// `+1` or `-1`, or the phases of a state and of its image do not
+    /// multiply to one.
+    pub(crate) fn new(
+        parity: Parity,
+        image: Vec<usize>,
+        phase: Vec<Complex>,
+        sector: &Sector,
+    ) -> Result<ImageBasis, Error> {
+        let dim = sector.len();
+        if image.len() != dim || phase.len() != dim {
+            return Err(Error::InvalidInput(format!(
+                "ImageBasis::new: {} images and {} phases for {dim} states",
+                image.len(),
+                phase.len()
+            )));
+        }
+        for (s, (&t, &sign)) in image.iter().zip(&phase).enumerate() {
+            if t >= dim {
+                return Err(Error::InvalidInput(format!(
+                    "ImageBasis::new: the state {s} has the image {t}, outside the sector"
+                )));
             }
-            let t = self.image[s];
-            seen[s] = true;
+            if image[t] != s {
+                return Err(Error::InvalidInput(format!(
+                    "ImageBasis::new: the images do not form an involution, the state {s} maps onto {t}, which maps onto {}",
+                    image[t]
+                )));
+            }
+            if sign.im != 0.0 || (sign.re != 1.0 && sign.re != -1.0) {
+                return Err(Error::InvalidInput(format!(
+                    "ImageBasis::new: the phase {sign} of the state {s} is not +1 or -1"
+                )));
+            }
+        }
+        // the phases of a state and of its image multiply to one
+        if (0..dim).any(|s| phase[s] * phase[image[s]] != Complex::ONE) {
+            return Err(Error::InvalidInput(
+                "ImageBasis::new: the phases of a state and of its image are not compatible"
+                    .to_owned(),
+            ));
+        }
+        Ok(ImageBasis {
+            parity,
+            image,
+            phase,
+            column: OnceLock::new(),
+        })
+    }
+
+    /// The column of every state of the sector, built on the first call
+    /// and kept from then on: `u32::MAX` outside the block. A fixed
+    /// state held is its own column, the states of a pair share the
+    /// column of the one met first, the columns numbered by ascending
+    /// representative as the transform of the projection numbers them.
+    pub(crate) fn columns(&self) -> &[u32] {
+        self.column.get_or_init(|| {
+            let mut column = vec![u32::MAX; self.image.len()];
+            let mut next = 0u32;
+            let sign = self.parity.sign();
+            for (s, &t) in self.image.iter().enumerate() {
+                if t == s {
+                    if self.phase[s].re == sign {
+                        column[s] = next;
+                        next += 1;
+                    }
+                } else if t > s {
+                    column[s] = next;
+                    column[t] = next;
+                    next += 1;
+                }
+            }
+            column
+        })
+    }
+
+    /// Memory of the table of the columns, in bytes, by the capacity of
+    /// its allocation.
+    pub(crate) fn columns_bytes(&self) -> usize {
+        self.column
+            .get()
+            .map_or(0, Vec::capacity)
+            .saturating_mul(size_of::<u32>())
+    }
+
+    /// Whether the state `s` carries a column of the block: a fixed
+    /// state of the eigenvalue, or the first of a pair.
+    pub(crate) fn represents(&self, s: usize) -> bool {
+        let t = self.image[s];
+        if t == s {
+            self.phase[s].re == self.parity.sign()
+        } else {
+            t > s
+        }
+    }
+
+    /// The coefficient of the state `s` in the column it belongs to,
+    /// the entry of the transform of the projection: `1` for a fixed
+    /// state, `w` for the first of a pair and `p eps w` for its image,
+    /// `w = 1 / sqrt 2`, `p` the eigenvalue of the parity, `eps` the
+    /// phase of the image; zero outside the block.
+    pub(crate) fn coefficient(&self, s: usize) -> Complex {
+        let t = self.image[s];
+        if t == s {
+            if self.phase[s].re == self.parity.sign() {
+                Complex::ONE
+            } else {
+                Complex::ZERO
+            }
+        } else if t > s {
+            Complex::from(FRAC_1_SQRT_2)
+        } else {
+            self.phase[t].scale(self.parity.sign() * FRAC_1_SQRT_2)
+        }
+    }
+
+    /// Dimension of the projection: half the states the symmetry moves
+    /// and its fixed states of the eigenvalue.
+    pub(crate) fn dimension(&self) -> usize {
+        let sign = self.parity.sign();
+        let mut fixed = 0;
+        let mut moved = 0;
+        for (s, &t) in self.image.iter().enumerate() {
             if t == s {
                 if self.phase[s].re == sign {
-                    columns.push(vec![(s, Complex::ONE)]);
+                    fixed += 1;
                 }
-                continue;
-            }
-            seen[t] = true;
-            // `R |s> = phase |t>`: the eigenvector `|s> + p phase |t>`
-            columns.push(vec![
-                (s, Complex::from(FRAC_1_SQRT_2)),
-                (t, self.phase[s].scale(sign * FRAC_1_SQRT_2)),
-            ]);
-        }
-        let mut transform = Matrix::zeros_shape(dim, columns.len());
-        for (column, entries) in columns.iter().enumerate() {
-            for &(row, value) in entries {
-                transform.set(row, column, value);
+            } else {
+                moved += 1;
             }
         }
-        Projection::new(self.sector.clone(), transform)
+        fixed + moved / 2
     }
+
+    /// The positions of the sector the columns cover: the states the
+    /// symmetry moves and its fixed states of the eigenvalue.
+    pub(crate) fn positions(&self) -> Vec<usize> {
+        let sign = self.parity.sign();
+        (0..self.image.len())
+            .filter(|&s| self.image[s] != s || self.phase[s].re == sign)
+            .collect()
+    }
+
+    /// The dense transform of the projection on a sector of `rows`
+    /// states.
+    pub(crate) fn transform(&self, rows: usize) -> Matrix {
+        filled(rows, &columns(&self.image, &self.phase, self.parity.sign()))
+    }
+}
+
+/// The columns of the projection onto the eigenspace of the sign
+/// `sign`: the fixed states whose phase has that sign, and the states
+/// `(|s> + sign phase |t>) / sqrt 2` of the pairs `(s, t)` by
+/// ascending `s`. A fixed state is taken by the real part of its
+/// phase, as `Z2::project` always did.
+fn columns(image: &[usize], phase: &[Complex], sign: f64) -> Vec<Vec<(usize, Complex)>> {
+    let mut columns: Vec<Vec<(usize, Complex)>> = Vec::new();
+    let mut seen = vec![false; image.len()];
+    for s in 0..image.len() {
+        if seen[s] {
+            continue;
+        }
+        let t = image[s];
+        seen[s] = true;
+        if t == s {
+            if phase[s].re == sign {
+                columns.push(vec![(s, Complex::ONE)]);
+            }
+            continue;
+        }
+        seen[t] = true;
+        // `R |s> = phase |t>`: the eigenvector `|s> + p phase |t>`
+        columns.push(vec![
+            (s, Complex::from(FRAC_1_SQRT_2)),
+            (t, phase[s].scale(sign * FRAC_1_SQRT_2)),
+        ]);
+    }
+    columns
+}
+
+/// The matrix of `rows` rows whose columns are the `columns`, an
+/// entry `(row, value)` each.
+fn filled(rows: usize, columns: &[Vec<(usize, Complex)>]) -> Matrix {
+    let mut transform = Matrix::zeros_shape(rows, columns.len());
+    for (column, entries) in columns.iter().enumerate() {
+        for &(row, value) in entries {
+            transform.set(row, column, value);
+        }
+    }
+    transform
 }
 
 /// The factors of the spin inversion `exp(-i pi S_x)` exchanging the
@@ -279,7 +538,7 @@ pub fn particle_hole(modes: &[(FactorId, f64)]) -> Vec<Expr> {
 mod tests {
     use super::*;
 
-    use crate::basis::{BlockBasis, Charge, Factor, Spin};
+    use crate::basis::{BlockBasis, Charge, Factor, Kind, Space, Spin};
     use crate::ops::Expr;
     use crate::spectrum::{DiagOpts, Diagonalized};
 
@@ -461,5 +720,158 @@ mod tests {
             Z2::new(&model.space, &odd, &factors),
             Err(Error::InvalidInput(_))
         ));
+    }
+
+    /// The unitary of the symmetry on its sector, `R |s> = phase |image>`:
+    /// a matrix from the image of every state.
+    fn unitary(symmetry: &Z2) -> Matrix {
+        let dim = symmetry.sector().len();
+        let mut r = Matrix::zeros_shape(dim, dim);
+        for s in 0..dim {
+            let (t, phase) = symmetry.image(s);
+            r.set(t, s, phase);
+        }
+        r
+    }
+
+    /// `R v`, the unitary applied to the column `v` state by state.
+    fn applied(r: &Matrix, v: &[Complex]) -> Vec<Complex> {
+        (0..r.nrows())
+            .map(|row| (0..r.ncols()).map(|col| r.get(row, col) * v[col]).sum())
+            .collect()
+    }
+
+    /// The columns of the `transform` lie in the eigenspace of the
+    /// `parity` of the unitary `r`: `R v = p v` and `(I + p R) v = v`
+    /// bit for bit, and they are orthonormal.
+    fn check_eigenspace(r: &Matrix, transform: &Matrix, parity: Parity) {
+        let dim = r.nrows();
+        for a in 0..transform.ncols() {
+            let column: Vec<Complex> = (0..dim).map(|row| transform.get(row, a)).collect();
+            let image = applied(r, &column);
+            for row in 0..dim {
+                assert_eq!(image[row], column[row].scale(parity.sign()), "R v = p v");
+                assert_eq!(
+                    (column[row] + image[row].scale(parity.sign())).scale(0.5),
+                    column[row],
+                    "(I + p R) v = v"
+                );
+            }
+            for b in 0..transform.ncols() {
+                let product: Complex = (0..dim)
+                    .map(|row| column[row].conj() * transform.get(row, b))
+                    .sum();
+                let expected = if a == b { Complex::ONE } else { Complex::ZERO };
+                assert!(
+                    (product - expected).abs() < 1e-14,
+                    "the columns {a} and {b}: {product}"
+                );
+            }
+        }
+    }
+
+    /// The spin inversion on the spin-zero sectors and the particle-hole
+    /// transformation at half filling of the 4-site chain: the
+    /// structured projection of each parity has the dimension of the
+    /// eigenspace and no dense form yet; the transform it generates once
+    /// and keeps, the same for a clone, is made of columns of the
+    /// eigenspace of the parity orthonormal to `1e-14`; `project` gives
+    /// the dense projection of the same transform, serialized with the
+    /// keys `from` and `transform` only, the structured one with `from`
+    /// and `images`.
+    #[test]
+    fn the_structured_projections_are_the_dense_ones() {
+        let model = hubbard_chain(4, 1.0, 4.0, 2.0).expect("model");
+        let pairs: Vec<(FactorId, FactorId)> = (0..4)
+            .map(|site| (model.mode(site, Spin::Up), model.mode(site, Spin::Down)))
+            .collect();
+        let mut cases: Vec<(Sector, Vec<Expr>)> = Vec::new();
+        for n in 0..=4 {
+            let sector =
+                Sector::new(&model.space, &[Charge::NUp(n), Charge::NDown(n)]).expect("sector");
+            cases.push((sector, spin_inversion(&pairs)));
+        }
+        // c -> (-1)^site c^dag keeps the hopping of the bipartite chain
+        let mut modes = Vec::new();
+        for site in 0..4 {
+            for spin in [Spin::Up, Spin::Down] {
+                modes.push((
+                    model.mode(site, spin),
+                    if site.is_multiple_of(2) { 1.0 } else { -1.0 },
+                ));
+            }
+        }
+        cases.push((
+            Sector::new(&model.space, &[Charge::NFermion(4)]).expect("sector"),
+            particle_hole(&modes),
+        ));
+        for (sector, factors) in cases {
+            let symmetry = Z2::new(&model.space, &sector, &factors).expect("symmetry");
+            let r = unitary(&symmetry);
+            for parity in [Parity::Even, Parity::Odd] {
+                let projection = symmetry.projection(parity).expect("projection");
+                assert!(matches!(projection.kind, Kind::Images(_)));
+                assert!(projection.dense.get().is_none());
+                assert_eq!(projection.len(), symmetry.dimension(parity));
+                let transform = projection.transform();
+                assert!(std::ptr::eq(transform, projection.transform()));
+                let cloned = projection.clone();
+                assert!(!std::ptr::eq(transform, cloned.transform()));
+                assert_eq!(*transform, *cloned.transform());
+                check_eigenspace(&r, transform, parity);
+                let value = serde_json::to_value(&projection).expect("json");
+                let keys: Vec<&str> = value
+                    .as_object()
+                    .expect("object")
+                    .keys()
+                    .map(String::as_str)
+                    .collect();
+                assert_eq!(keys, ["from", "images"]);
+                let dense = symmetry.project(parity).expect("project");
+                assert!(matches!(dense.kind, Kind::Dense(_)));
+                assert_eq!(
+                    dense,
+                    Projection::new(sector.clone(), transform.clone()).expect("dense")
+                );
+                let value = serde_json::to_value(&dense).expect("json");
+                let keys: Vec<&str> = value
+                    .as_object()
+                    .expect("object")
+                    .keys()
+                    .map(String::as_str)
+                    .collect();
+                assert_eq!(keys, ["from", "transform"]);
+            }
+        }
+    }
+
+    /// A symmetry whose phases are not real, the particle-hole
+    /// transformation of three spinless modes: the projection holds its
+    /// dense matrix, the one `project` gives, and its columns lie in
+    /// the eigenspace.
+    #[test]
+    fn a_symmetry_with_imaginary_phases_projects_dense() {
+        let space = Space::new(
+            (0..3)
+                .map(|site| Factor::Fermion {
+                    site,
+                    orbital: 0,
+                    spin: Spin::Up,
+                })
+                .collect(),
+        )
+        .expect("Space::new");
+        let sector = Sector::new(&space, &[]).expect("sector");
+        let modes: Vec<(FactorId, f64)> = (0..3).map(|k| (FactorId::new(k), 1.0)).collect();
+        let symmetry = Z2::new(&space, &sector, &particle_hole(&modes)).expect("symmetry");
+        assert!((0..sector.len()).any(|s| symmetry.image(s).1.im != 0.0));
+        let r = unitary(&symmetry);
+        for parity in [Parity::Even, Parity::Odd] {
+            let projection = symmetry.projection(parity).expect("projection");
+            assert!(matches!(projection.kind, Kind::Dense(_)));
+            assert_eq!(projection, symmetry.project(parity).expect("project"));
+            assert_eq!(projection.len(), symmetry.dimension(parity));
+            check_eigenspace(&r, projection.transform(), parity);
+        }
     }
 }

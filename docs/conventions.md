@@ -17,9 +17,10 @@ library itself never adapts to another convention.
   boson (`0..=n_max` levels) and `bits(s2)` bits per spin (`s2 + 1`
   levels, the value `m` meaning `S^z = m - S`).
 * A `Sector` holds the states of fixed charges in ascending order;
-  `Sector::position` is a binary search. A sector is enumerated only
-  after its size is counted, and a state list beyond 2 GiB is refused
-  with `Error::CapacityExceeded`.
+  `Sector::position` ranks a state from its bits where the sector can
+  be ranked and is a binary search elsewhere (Combinadic index). A
+  sector is enumerated only after its size is counted, and a state
+  list beyond 2 GiB is refused with `Error::CapacityExceeded`.
   `Sector::from_states(space, states)` builds a sector from an explicit
   list of states of the space (a constrained space), sorted ascending;
   the empty list, a state twice and a state outside the bit layout are
@@ -32,6 +33,36 @@ library itself never adapts to another convention.
   counted. Zero means that the operators map the sector into itself.
 * The twice-spin charge `Charge::Sz(z)` is `z = n_up - n_down` over the
   fermions plus `2m - s2` over the spin factors.
+
+## Combinadic index
+
+`Sector::position` ranks a state from its bits on the sectors that lend
+themselves to it and is a binary search on the others; the list of the
+states is kept and served the same way in both cases.
+
+ * A sector is ranked when every slot of the space is a one-bit slot, an
+   up or a down fermion or a spin `1/2`, and the charges fix one triple
+   `(a, b, c)` of numbers among the up fermions, the down fermions and
+   the spins: `NUp` fixes `a`, `NDown` `b`, `NFermion` the sum `a + b`,
+   and `Sz` the difference `a - b` plus `2c` less the number of spins.
+   A candidate whose spin number does not fit the spins is skipped; no
+   solution left, or several, leaves the sector unranked. `Sector::new`
+   builds the table of binomial coefficients before it enumerates, and
+   `Sector::from_occupations` ranks the groups of its occupations in
+   the same way.
+ * The position of a state counts the states of the sector below it:
+   over its set bits, from the highest, the product over the groups of
+   the binomial coefficients that place the particles still free below
+   that bit. A bit outside the groups, or a group not at its number,
+   gives `None`. The coefficients are exact to `C(128, 64)` in a
+   `u128`.
+ * Nothing of it is written: a sector read from JSON holds no table and
+   ranks nothing, `Sector::from_states`, `from_sorted` and
+   `fermion_parity` never do, and the position is the binary search
+   there. `states()`, `state()` and the serialization are unchanged.
+ * On the `Sz = 0` sector of 26 spins `1/2`, 10,400,600 states, a lookup
+   takes about `0.31 us` ranked and `0.54 us` by the binary search, in
+   release.
 
 ## Operators
 
@@ -74,6 +105,135 @@ library itself never adapts to another convention.
 
 * `Expr::normalize` groups the operators of every term by factor and
   merges like terms; it never changes a transition table.
+
+## Operator action
+
+The entries that work without a dense matrix, `diagonalize_lowest`,
+`diagonalize_thermal`, `ftlm`, `ftlm_tail` and the two `expectation`s of
+their results, apply an operator on a block through one internal
+representation chosen once, at the construction for the block, within
+the allowances they are given; the representation itself is not public.
+
+ * On a Fock block the candidates are tried in this order and the first
+   whose bounds fit both allowances is taken: the transition table the
+   expression keeps already (`Expr::from_dense_matrix`), the transition
+   table from the bounds before any scan, the transition table from the
+   counts of a scan of the compiled terms, and the rows path.
+ * The rows path holds the terms of the adjoint expression, compiled
+   into steps on the bits of a state, and the sector. The product of a
+   row is the sum over these terms applied to the state of the row of
+   `conj(coef * amplitude) x[s]`, `s` the state reached: one
+   conjugation per element, on the coefficient of the row. A term that
+   leaves the state unchanged takes the index of the row, one that
+   moves the state outside the sector contributes nothing; the position
+   of `s` is a lookup (`Combinadic index`).
+ * The rows are taken in slices of 4096, the sum of a row never split;
+   under the feature `parallel` the slices are spread over the threads
+   from `65536` rows on. The product is the same bit for bit with one
+   thread or many.
+ * The table and the rows agree in rounding only: the sparse matrix
+   accumulates a row in the order of the column index, the rows path in
+   the order of the terms. Given `+1e16`, `-1e16` and `+1` from the
+   columns 0, 2 and 1, the matrix gives exactly `0` and the rows
+   exactly `1`. A product equal to the dense block bit for bit is
+   promised for the table path alone.
+ * The leak rule is the one of `Expr::transitions`: the applications of
+   all the terms summed per state and target state, a pair whose sum
+   does not vanish is a leak. The Hermiticity check is the one of
+   `Csr::check_hermitian`, every entry against the conjugate of its
+   mirror, the tolerance over the Frobenius norm of the entries. It
+   streams over the columns and is the larger part of the construction
+   on a large sector: about 70 s against 6.4 s a product on the `Sz =
+   0` sector of 26 spins `1/2`, in release.
+
+## Structural projections
+
+A `BlockBasis::Projected` holds a `Projection` of a sector onto the
+subspace of a symmetry: `from`, the projected sector, and a transform
+`T` whose columns are the projected basis vectors in the Fock basis of
+the sector. `T` is held as a dense matrix or as the data of the symmetry
+it comes from, the orbits of a translation or the images of an
+involution.
+
+ * `Z2::projection(parity)` and `Translation::projection(momentum)` give
+   the structured form, `Kind::Orbits` and `Kind::Images` of the crate;
+   `Z2::project` and `Translation::project` are
+   `projection(..)?.into_dense()`, the dense transform of the same
+   matrix. `Z2::projection` gives the dense one, once the budget is
+   checked, when a phase is not exactly `+1` or `-1`: a symmetry with
+   imaginary phases projects dense. `Su2::projection`, `Projection::new`
+   and `Projection::identity` give dense transforms.
+ * `transform()` returns the dense matrix: the one held, or the one
+   generated from the data the first time it is asked for and kept from
+   then on; a clone generates it again. It panics when the matrix
+   exceeds the dense budget of 2 GiB: such a projection is for the
+   entries that act on its data. Inside the crate `materialize` returns
+   `Error::CapacityExceeded` instead, before anything is allocated.
+   `len`, `is_empty` and `from` generate nothing.
+ * Three forms in JSON. A dense projection is written with the keys
+   `from` and `transform`, byte for byte as before this change, and the
+   files written before are read. A structured one writes its canonical
+   data only, `from` with `orbits` or `from` with `images`, never the
+   matrix; read back, the data is checked (the involution, the phases,
+   the lengths, the order and the momentum, the period of every orbit,
+   a position in one orbit at most) and the tables of the action are
+   built again on first use.
+ * `build_blocks` returns structured projections for the blocks of the
+   momenta alone or with the Fock methods (`Orbits`) and for those of
+   the involution with the Fock methods (`Images`); the blocks of the
+   point group, of `Su2` and of every mix of two symmetries are dense,
+   and a sector a symmetry leaves stays a Fock block. An involution
+   that leaves the sectors, the particle-hole transformation with the
+   translation, keeps dense blocks.
+ * A large block is built on its own: `Translation::new` or `Z2::new`
+   once the sector, then `projection` for the one block wanted, dropped
+   once used. `build_blocks` builds every block of its sectors, which
+   on a sector of `1e7` states is the one thing not to do.
+ * The two formulas. The lift of a vector `x` of the block is `u = T
+   x`: `u[s] = T[s, a] x[a]` for a state `s` of the sector in the
+   column `a`, `0` for a state in no column. The restriction of a
+   vector `z` over the states of the sector is `y = T^dag z`:
+   `y[a] = sum_s conj(T[s, a]) z[s]` over the states of the column `a`.
+   Through a dense transform the lift walks the rows and the
+   restriction the columns, a row read once for all its columns. For
+   the orbits a state is placed by its orbit and its rotation and takes
+   `sign e^{-i k r} / sqrt(period)`; for the images it takes the entry
+   of its column, `1 / sqrt 2` for a member of a pair and `1` for a
+   fixed state of the parity.
+
+## Projected action
+
+On a projected block the entries without a dense matrix act through the
+compression `T^dag O T`: a vector of the block is lifted to the states
+of the sector, `T x`, the operator is applied there by the rows path,
+and the image is restricted, `T^dag (O T x)`. A structured block
+generates nothing dense; a block held as a dense transform is taken the
+same way, through its transform.
+
+ * The operator is whatever it is on the sector, compressed. One the
+   symmetry does not leave invariant is accepted and gives its
+   compression, exactly as `Expr::assemble_projected` would; whether a
+   block is invariant under an operator is `check_block_invariance`, a
+   check apart that these entries do not make. The leak rule is the one
+   of `Expr::transitions` on the sector.
+ * Hermitian, when the entry asks it, means Hermitian on the states the
+   block holds, the members of its orbits or the representatives of its
+   columns with their images, with the absolute tolerance of the sector;
+   a dense transform asks every matrix element of the sector. This is
+   more than the compression being Hermitian, which an operator can be
+   without being so on the held states: `c^dag_0 c_1 + c^dag_1 c_0 +
+   c^dag_2 c_3` compresses to a Hermitian operator on the parity blocks
+   of the particle-hole transformation, and is refused.
+ * A product on a structured block needs two vectors over the states of
+   the sector beside those of the block, the lifted vector and its
+   image; `ftlm` counts them in its budget.
+ * A dense transform is borrowed from the block and charged nowhere; its
+   restriction is the same bit for bit with one thread or many, the sum
+   of a column taken in the order of the rows.
+ * The product agrees with the assembled block within
+   `1e-13 (1 + |y|_inf)`, the diagonal and the quadratic form as much;
+   the entries agree with the dense path on the eigenvalues within
+   `1e-10` and on the expectations within `1e-12`.
 
 ## Green's functions
 
@@ -561,7 +721,7 @@ the ones next to the edge of the truncation are off.
 ## Partial thermal spectra
 
 The thermal enumeration `diagonalize_thermal`
-(`src/spectrum/partial.rs`) keeps the states of the Fock blocks in
+(`src/spectrum/partial.rs`) keeps the states of the blocks in
 ascending order, each one the lowest state in the orthogonal complement of
 the ones kept before. The Lanczos search `deflated` of
 `src/linalg/lanczos.rs` takes a list of orthonormal vectors to deflate:
@@ -570,7 +730,10 @@ of a restart orthogonal to them, and counts the limit of the iterations,
 the completeness and the restarts in the effective dimension, the
 dimension less the number of the vectors; the operator stays the original
 one, and without the list the run is the one of `lanczos`. The residual of
-every kept pair is taken against the sparse matrix itself.
+every kept pair is the true one, against the product of the block as
+`Operator action` gives it. The search is the Lanczos one or the block
+Davidson one of `opts.method`, under the budgets of `Krylov budgets and
+thick restart`.
 
 A probe of the lowest state `E_p^0` of every block gives `E_ref`, their
 minimum. A block is skipped as a whole when
@@ -591,10 +754,113 @@ complete, and no start can be given. `PartialThermal::expectation` changes
 by at most `2 max_n |<n|O|n>| bound / (1 + bound)` against the full
 thermal average.
 
+## Krylov budgets and thick restart
+
+`LanczosOpts` carries what a search may hold: `budget`, the bytes of
+the vectors the solver holds at one time (`DENSE_BUDGET`, 2 GiB, by
+default); `max_iter`, the largest Krylov dimension of a pass; and
+`max_restarts`, the largest number of thick restarts of a pass (`1000`
+by default). A vector over a space of `dim` states is `16 dim` bytes.
+
+ * The capacity is the number of vectors the budget holds. A basis of
+   `max_iter` vectors is kept whole, with the `n_eigen` Ritz vectors and
+   three working ones, when `max_iter + n_eigen + 3` fits: the search
+   is then the Lanczos method with full reorthogonalization, without a
+   restart, its Ritz pairs screened by the Sturm count, as before this
+   change. Otherwise the budget holds the basis down, to the largest
+   `m` with `m + k(m) + 3` fitting and `k(m) = min(2 n_eigen + 2,
+   m / 2)`, and the search thick-restarts once the basis is full, at
+   most `max_restarts` times.
+ * Below `2 n_eigen + 4` vectors the search is refused before anything
+   is built: `Error::CapacityExceeded` with `requested` what is held and
+   the smallest basis with its kept vectors and the three working ones,
+   `limit` the budget.
+ * A thick restart keeps the `k(m)` lowest Ritz vectors, formed beside
+   the old basis, and goes on from the residual: the projection becomes
+   an arrow over a block tridiagonal matrix. The estimated residual
+   `beta_last |y[last]|` screens the pairs, the true residual decides,
+   and the eigendecomposition of the projection is checked against
+   `1e-12 |T|_F` in place of the Sturm count.
+ * The depth rule: a pair is accepted once the current Krylov block
+   holds 20 vectors, earlier only when the space is complete, and the
+   count starts again at every restart onto a fresh direction. A matrix
+   whose recurrence breaks down at every step before that, the identity
+   of order 30, ends in `Error::NotConverged`, and no verification
+   search runs.
+ * A pass that thick-restarted is verified: the budget less the
+   `n_eigen` result vectors is admitted again and a second pass runs
+   from another start of the internal generator, orthogonal to the
+   deflated vectors and ignoring `opts.start`; the lower sum of the
+   eigenvalues wins, equal sums keep the main result, and the
+   verification starts no third pass. When that admission fails,
+   `requested` is the need of the whole call and `limit` the whole
+   budget. So the default budget, 12 vectors on a sector of 10,400,600
+   states, refuses a search that thick-restarted at its verification,
+   `Error::CapacityExceeded { requested: 2163324800, limit:
+   2147483648 }`: thirteen vectors are asked for. The cases of the
+   acceptance give such a search 5 GiB (`Scale acceptance`).
+ * `iterations`, in the result of the solver and in every
+   `PartialBlock`, counts the products of the recurrence: every vector
+   generated by the passes, the thick restarts and the verification
+   pass included, the two passes added. The products of the
+   true-residual checks are not in it. The limit of the iterations, the
+   completeness of the space and the restarts are counted in the
+   effective dimension, the dimension less the deflated vectors.
+ * The Lanczos method and the Davidson one share these rules. The
+   thermal enumeration hands the partners of a level it has found to
+   the next search as deflated vectors, so that the verification search
+   cannot find one of them again.
+
+## Block Davidson
+
+`davidson(dim, matvec, diagonal, opts)` is the block Davidson method for
+the lowest eigenpairs of a Hermitian operator given by its product and
+its diagonal. `LanczosOpts` selects it for the entries of the spectrum
+with `method: Eigensolver::Davidson` and tunes it with `block`, the
+number of correction vectors of a round (`DEFAULT_BLOCK`, `1`, by
+default). `lanczos` refuses the method, which needs the diagonal.
+
+ * A round adds to the orthonormal subspace `V` the Jacobi corrections
+   `r / (D - theta)` of the lowest Ritz pairs whose residual exceeds
+   `tol`, `block` at a time, and random orthogonal vectors when the
+   corrections collapse. The first vector of every round is a Krylov
+   vector, the image by the operator of the last vector orthogonalized,
+   until `V` holds 20 of them: with the Jacobi corrections alone a
+   search on the two rings of three sites held the eigenvectors of two
+   small invariant subspaces exactly and offered a higher exact pair as
+   the lowest Ritz pair. After a restart the chain starts again from
+   the lowest Ritz vector.
+ * `FLOOR`, `1e-4` times the range of the diagonal: a denominator
+   `D - theta` of a smaller magnitude takes the signed floor, `+floor`
+   at exactly zero; a diagonal of zero range leaves the correction
+   unpreconditioned.
+ * `COLLAPSE`, `1e-8`: a candidate whose norm after its
+   orthogonalization falls below this fraction of the norm it had is
+   dropped. A candidate that shrank much is scaled and orthogonalized
+   once more, the projections being relative to the size the vector
+   had.
+ * The block is cut to `n_eigen`: no round adds more vectors than pairs
+   are wanted.
+ * The projection `V^dag A V` is kept and extended by a row and a
+   column per vector; the residual of a Ritz pair is the exact one,
+   `(A V) y - theta V y`. A converged pair is accepted once the search
+   used 20 products or its subspace spans the space.
+ * The capacity rule is `2 (m + k(m)) + 3 <= cap`, a vector and its
+   image per subspace vector, with the smallest subspace `n_eigen +
+   block`; the `Error::CapacityExceeded` of the main pass and of the
+   verification pass is raised before their initial blocks. The
+   subspace holds at most `max_iter` vectors when the budget holds
+   them; otherwise it restarts once full, keeping `k(m)` Ritz vectors
+   through temporary slots, at most `max_restarts` times.
+ * `iterations` counts the products of both passes, as for the Lanczos
+   method; a search that restarted is verified by a second one within
+   the same budget less its result vectors (`Krylov budgets and thick
+   restart`).
+
 ## Finite-temperature Lanczos
 
 `ftlm` (`src/spectrum/ftlm.rs`) estimates the traces `Tr[O e^{-beta H}]`
-over `R_p` start vectors of every Fock block,
+over `R_p` start vectors of every block,
 `(D_p / R_p) sum_r <r| O e^{-beta H} |r>`: the vectors uniform on the
 unit sphere from a pseudo-random generator of the seed (`Start::Random`),
 or the `D_p` unit basis vectors (`Start::Basis`, no sampling error). The
@@ -610,9 +876,10 @@ Hermitian ones. The sums are shifted by the lowest Ritz value met,
 `F = E_min - ln Z / beta` (`None` at `beta = 0`),
 `S = ln Z + beta (E - E_min)` and `C = beta^2 (<H^2> - <H>^2)`; at
 `beta = 0`, `S = ln D`. The start vectors are handled in parallel, as
-many at a time as the budget holds the Krylov bases of; a fixed seed
-gives the same result, in parallel or not. An observable must not leave
-a block.
+many at a time as the budget holds the samples of (`FTLM without a
+stored basis`); a fixed seed gives the same result, in parallel or not.
+An observable must not leave a block. A call is cut into shards by
+`ftlm_part` and `ftlm_merge` (`Shards`).
 
 `ftlm_tail` estimates the spectral mass above a threshold per block,
 `sum_{E_j > above[p]} e^{-beta (E_j - e_ref)} / z_kept`, with the shift
@@ -621,6 +888,98 @@ diagnostic of what the enumeration left out, to be set against its
 `bound` only when the degenerate cluster at a threshold is kept as a
 whole. Its standard error covers the sampling alone; a Krylov dimension
 below the dimension of a block biases the step function.
+
+## FTLM without a stored basis
+
+`ftlm` chooses a path per block, by `opts.budget` alone, and
+`ftlm_tail` takes the same: the Krylov bases of the start vectors are
+kept when they fit, and a block whose bases do not fit is handled by
+the three-term recurrence without them.
+
+ * The stored path keeps the Krylov bases, built with full
+   reorthogonalization, of the start vectors handled at the same time:
+   `Q_m e^{-beta T_m} e_1` is exact for a Krylov dimension equal to the
+   dimension of the block. It is taken when the peak of one sample fits
+   `opts.budget`, and as many start vectors are handled at the same
+   time as the budget holds samples of that peak.
+ * The free path, `Tridiagonal` and `tridiagonalize_free`, runs the
+   recurrence without its basis and regenerates the vectors in a second
+   pass, with the coefficients of the first, for the exponentials
+   (`exp_minus`); the product of the operator must be deterministic. It
+   is taken when its `5 + betas + observables` vectors of a block fit
+   the budget, one start vector at a time; below that the block is
+   refused with `Error::CapacityExceeded`, `requested` the peak of one
+   sample and `limit` the budget of the call.
+ * The free path is an approximation: the regenerated basis is
+   orthogonal in rounding only, and the loss grows with the Krylov
+   dimension. On the diagonal matrix of order 40 at `beta = 1e6` with
+   `m = 40` it is off by `4.6e-5` relatively, where the stored basis is
+   off by `3.5e-5`; on a block of 400 states at `m = 30` the sums are
+   those of the stored bases within `1e-9`. `Estimate.error` is the
+   sampling error alone and does not cover this bias.
+ * `FtlmOpts.budget` is the memory of the working vectors of the start
+   vectors handled at the same time: the Krylov bases or the vectors of
+   the recurrence, the exponentials and the images of the observables,
+   and for a projected block the two vectors over the states of the
+   parent sector as well (`Projected action`). The operators, the
+   contributions and the samples of the whole call are accounted beside
+   them: together they never exceed `opts.budget` and the dense budget
+   added, and the small dense problem of a Krylov space is checked
+   against the dense budget before anything runs.
+ * The parallel strategy follows the block: one whose product is itself
+   shared among the threads, the rows path from `65536` states on,
+   handles one start vector at a time; any other handles as many at a
+   time as the budget holds samples. A fixed seed gives the same result
+   in parallel or not.
+
+## Shards
+
+A `Shard { index, count }` names one of `count` parts of a call:
+`Shard::new` refuses `count == 0` and `index >= count`, `holds(i)` is
+`i % count == index`, and `Shard::whole()` is the one shard that holds
+everything. A call cut into shards gives the result of the whole call,
+bit for bit, once its parts are put together.
+
+ * By block, through `LanczosOpts.shard`. `diagonalize_lowest`
+   processes the blocks at the positions `b` of the complete list with
+   `b % count == index`, each one as the call without shards does.
+   `diagonalize_thermal` enumerates the blocks of the shard alone, with
+   their positions in the complete list (the seeds of their start
+   vectors come from them), its arrays counted in the order of the
+   shard, `skipped` pointing into the blocks returned and `emin` the
+   lowest eigenvalue of the shard. A shard without a block gives a
+   spectrum without blocks, and the thermal enumeration of a shard
+   whose blocks are all empty is refused as that of empty blocks.
+ * By block and start vector, `ftlm_part(h, space, blocks, betas,
+   observables, opts, shard)`: of the block at the position `b` it
+   takes the start vectors of the numbers `i` with
+   `(b + i) % count == index`. The `FtlmPart` it returns, which is
+   JSON, holds the shard, the inverse temperatures, the number of
+   observables, a manifest of every block of the input (its dimension,
+   its number of start vectors, the kind of the start) and what every
+   start vector adds to the traces.
+ * A part is not an estimate: every start vector carries its own shift,
+   its lowest Ritz value. `ftlm_merge(&[FtlmPart])` splices the start
+   vectors back in the order of the blocks and of their numbers and
+   sums them on the scale of the lowest Ritz value met over all the
+   parts, as `ftlm` does.
+ * `ftlm_merge` refuses what it cannot take, with a message telling
+   what is wrong: parts that do not agree on the inverse temperatures or
+   on the blocks of the input, a shard twice, a number of shard not
+   below their count, a start vector outside the list of the blocks or
+   not one of its own shard, a start vector of a block missing (the
+   message names every block and the numbers missing) or met twice,
+   traces without a row of `3 + observables` finite numbers per inverse
+   temperature, and no start vector at all. That the parts come of one
+   Hamiltonian, one set of observables and one seed is for the caller
+   to make sure of. The rows of the reduction are held within the dense
+   budget.
+ * A shard judges its transition tables as the call without shards
+   would at the same point: a table is taken only if the whole call
+   would still take it there, so that the parts merge into the whole
+   bit for bit. `ftlm` keeps its own loop over the blocks, through the
+   body `ftlm_part` uses, and does not go through a part itself.
+ * `ftlm_tail` is not sharded.
 
 ## Bath symmetries
 
@@ -952,6 +1311,96 @@ within `1e-8` of the peak of its channel and the scattering of the four
 channels of the fixture within `1e-8` of the peak of its incident
 energy. Its reference file lies with every second absorption point and
 every point of its scattering on the grid of the fixture.
+
+## Scale acceptance
+
+`tests/scale.rs` holds twelve cases, all ignored, that run the entries
+without a dense matrix on sectors of `1e7` states against numbers
+computed independently of RustED, in numpy and scipy: the scripts
+`tools/edref/python/ref_scale_*.py`, their outputs kept in
+`tests/fixtures/scale/` and described in `tests/fixtures/README.md`. A
+case runs on its own, in release, on the test binary of
+`cargo test --release --test scale --no-run`:
+`/usr/bin/time -v timeout 2h <binary> --ignored --nocapture --exact
+<name>`. It prints the quantities of its gate, its `iterations`, its
+seconds and its peak resident memory, read from `VmHWM`, which must
+stay under 8 GiB. `cargo test --test scale` compiles the cases and runs
+none. A reference energy is met within `1e-8` and every residual within
+`1e-10`; the gates on `iterations`, 800 recursion products (1200 for
+the thermal enumeration), are several times what the references met.
+The Hubbard rings are at `t = 1`, `U = 4`, `mu = 0`, the spin ring at
+`J = 1`, `delta = 1`, no field.
+
+ * `heisenberg_l26_lowest`: the `Sz = 0` sector of 26 spins `1/2`,
+   10,400,600 states, the lowest pair in a budget of 5 GiB against
+   `E0 = -11.553638852185`.
+ * `heisenberg_l26_thermal`: the same sector, the thermal enumeration
+   at `beta = 40` keeping two states in a budget of 4 GiB, the
+   reference energy and the two states kept.
+ * `heisenberg_l26_ftlm`: the same sector, four random start vectors of
+   a Krylov space of 50 in two shards, merged: the lowest Ritz value at
+   most `1e-6` above the reference and not below it beyond `1e-8` (a
+   Ritz value of that space, not a converged eigenvalue), the entropy
+   `ln D` at `beta = 0` within `1e-9`, and the energies at `beta = 5`
+   and `20` above the ground state by at most `0.7` and `0.25`.
+ * `heisenberg_l26_parity`: the even block of the rotation by `pi`
+   about `x`, 5,200,300 states and no fixed point, against the
+   reference energy.
+ * `hubbard_l14_lowest`: the `(7, 7)` sector of the ring of 14 sites,
+   11,778,624 states, the lowest pair in a budget of 5 GiB against
+   `E0 = -8.088349103862`.
+ * `hubbard_l14_momentum` and `hubbard_l14_parity`: the momentum block
+   `0` of the same sector, 841,332 states, and its even block under the
+   spin inversion, 5,891,028 states and 3432 fixed points, each against
+   the reference energy.
+ * `hubbard_l12_ring_lowest`, `hubbard_l12_ring_momentum` and
+   `hubbard_l12_ring_thermal_ftlm`: the `(6, 6)` sector of the ring of
+   12 sites, 853,776 states: the lowest pair against
+   `E0 = -6.920353562419`; the twelve momentum blocks, the smallest of
+   their lowest eigenvalues against the same; the thermal enumeration
+   at `beta = 30` and the entropy at `beta = 0` of two random start
+   vectors, `ln 853776` within `1e-9`.
+ * `hubbard_l8_projected`: the momentum and the parity blocks of four
+   sectors of the ring of 8 sites, the three entries on a block held as
+   the data of its projection against the same block held as its dense
+   transform, from the same start vectors, every mean within `1e-9`
+   relatively; an error bar beyond that within `1e-11` of the moments
+   its samples are made of, the rounding of the samples.
+ * `su2_l8_block`: the block `S = 0` of the `(4, 4)` sector of the
+   ring of 8 sites, 1764 states, against the lowest eigenvalue of the
+   sector within `1e-10`.
+
+Seven cases ran on 2026-12-08, `benches/log.md` holding the numbers;
+the other five were left undone with the leave of the user. Seven
+passed, `heisenberg_l26_ftlm` with the gate on `emin` the user set that
+day: the lowest Ritz value of a Krylov space of 50 on the whole sector
+is `4e-7` above the ground state, where the plan asked `1e-8`; the path
+is not the cause (`FTLM without a stored basis`).
+
+## Public interface changes
+
+What the scale-up of 2026-12-08 changed in the interface of the crate,
+for a caller of the versions before it.
+
+ * `LanczosOpts` gained `budget`, `max_restarts`, `shard`, `method` and
+   `block`: a struct literal that names every field does not compile
+   any longer, `..Default::default()` completes it. Options read from
+   JSON written before carry the defaults for the five, and are written
+   with them from now on.
+ * New at the root of the crate: `Shard`, `Eigensolver`, `davidson`,
+   `FtlmPart`, `ftlm_part` and `ftlm_merge`.
+ * The blocks of `build_blocks` are serialized in three forms
+   (`Structural projections`). A dense projection is written as before,
+   byte for byte, and every file written before is read; a structured
+   projection writes its canonical data, which the versions before do
+   not read.
+ * `Projection::transform()` panics for a structured projection whose
+   dense form does not fit the dense budget.
+ * `diagonalize_lowest`, `diagonalize_thermal`, `ftlm`, `ftlm_tail` and
+   the two `expectation`s take a projected block in either form; before
+   they refused one held as a dense transform. On the Lanczos path of
+   `xas_lanczos` and `rixs_lanczos` the one-core-hole blocks must still
+   be Fock blocks.
 
 ## Errors
 

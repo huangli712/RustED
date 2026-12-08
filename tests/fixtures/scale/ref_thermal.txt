@@ -1,0 +1,23 @@
+# Lanczos depth and finite-temperature references for the scale-up acceptance
+# command, run from the root of the repository (2026-12-08; numpy 2.1.3, scipy 1.18.1 of tools/edref/env-edrixs; independent of RustED):
+#   /usr/bin/time -v tools/edref/env-edrixs/bin/python -B tools/edref/python/ref_scale_thermal.py
+# (3:10.96 minutes; peak 4.97 GiB measured as Maximum resident set size)
+   lowest Ritz value after 30 steps: -11.553638837925 (excess over the reference E0 +1.43e-08)
+   lowest Ritz value after 40 steps: -11.553638852183 (excess over the reference E0 +1.92e-12)
+   lowest Ritz value after 50 steps: -11.553638852185 (excess over the reference E0 -2.66e-13)
+[Ritz values] 11.8 s
+Sz=0 sector: 10400600 states, 151016712 entries, table built in 31.0 s
+one product: 0.20 s
+   sample 0: shift -11.553638852, E(5) = -11.326147, E(20) = -11.544805
+   sample 1: shift -11.553638852, E(5) = -11.226832, E(20) = -11.545977
+   sample 2: shift -11.553638802, E(5) = -11.251981, E(20) = -11.387044
+   sample 3: shift -11.553638849, E(5) = -11.019844, E(20) = -11.536328
+   sample 4: shift -11.553638852, E(5) = -11.191362, E(20) = -11.548905
+   sample 5: shift -11.553638852, E(5) = -11.132365, E(20) = -11.551489
+beta = 0.0: energy mean -0.259993, sd 0.001131, min -0.261716, max -0.258828  |  S mean 0.000000, sd 0.000000
+beta = 0.0: ratio estimator sum(A) / sum(Z) = -0.259993 (+11.293646 above E0; the form RustED's ftlm uses)
+beta = 5.0: energy mean -11.191422, sd 0.105829, min -11.326147, max -11.019844  |  S mean -13.576612, sd 0.316334
+beta = 5.0: ratio estimator sum(A) / sum(Z) = -11.211793 (+0.341846 above E0; the form RustED's ftlm uses)
+beta = 20.0: energy mean -11.519091, sd 0.064894, min -11.551489, max -11.387044  |  S mean -16.165027, sd 1.068416
+beta = 20.0: ratio estimator sum(A) / sum(Z) = -11.539479 (+0.014160 above E0; the form RustED's ftlm uses)
+[FTLM full sector] 178.7 s

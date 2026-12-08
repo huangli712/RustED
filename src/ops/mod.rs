@@ -6,11 +6,13 @@
 //           their action on Fock sectors
 //
 
+mod action;
 mod apply;
 mod elem;
 mod expr;
 mod import;
 mod normalize;
+mod step;
 mod transitions;
 
 pub use elem::Elem;
@@ -21,13 +23,23 @@ pub use apply::{apply_elem, apply_term};
 pub use expr::{constant, hermitian_pair};
 pub use transitions::to_dense;
 
+pub(crate) use action::Action;
 pub(crate) use expr::Cached;
+pub(crate) use step::Compiled;
 
 pub(crate) use transitions::HERMITICITY_TOLERANCE;
 
+pub(crate) use step::compile;
+pub(crate) use transitions::carried;
 pub(crate) use transitions::leaking;
 
 pub(crate) use apply::occupation;
+
+#[cfg(test)]
+pub(crate) use action::PARALLEL_ROWS;
+
+#[cfg(test)]
+pub(crate) use action::{Allocations, allocations, forget_allocations};
 
 #[cfg(test)]
 pub(crate) use transitions::scans;
