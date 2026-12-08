@@ -26,9 +26,9 @@
 //! seconds and its peak resident memory, which must stay under 8 GiB,
 //! and asserts them. `iterations` counts the recursion products of the
 //! search; the residual checks and the recombinations of a thick restart
-//! take products of their own, not counted. `hubbard_l14_momentum` and
-//! `heisenberg_l26_parity` print a line on their progress every 30 s
-//! while they search.
+//! take products of their own, not counted. `hubbard_l14_momentum`,
+//! `heisenberg_l26_parity` and `hubbard_l14_parity` print a line on their
+//! progress every 30 s while they search.
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -617,6 +617,7 @@ fn hubbard_l14_parity() {
     assert_eq!(fixed, 3432);
     assert_eq!(projection.len(), 5_891_028);
     let block = BlockBasis::Projected(projection);
+    let done = watching(case);
     let found = diagonalize_lowest(
         &model.hamiltonian,
         &model.space,
@@ -624,6 +625,7 @@ fn hubbard_l14_parity() {
         &options(),
     )
     .expect("lowest");
+    done.store(true, Ordering::Release);
     lowest_gate(case, &found.blocks[0], REF_HUBBARD14, start);
 }
 
