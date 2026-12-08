@@ -26,9 +26,10 @@
 //! seconds and its peak resident memory, which must stay under 8 GiB,
 //! and asserts them. `iterations` counts the recursion products of the
 //! search; the residual checks and the recombinations of a thick restart
-//! take products of their own, not counted. `hubbard_l14_momentum`,
-//! `heisenberg_l26_parity` and `hubbard_l14_parity` print a line on their
-//! progress every 30 s while they search.
+//! take products of their own, not counted. Five cases, `hubbard_l14_momentum`,
+//! `heisenberg_l26_parity`, `hubbard_l14_parity`, `heisenberg_l26_thermal` and
+//! `hubbard_l14_lowest`, print a line on their progress every 30 s while
+//! they search.
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -332,6 +333,7 @@ fn heisenberg_l26_thermal() {
     let sector = Sector::new(&model.space, &[Charge::Sz(0)]).expect("sector");
     assert_eq!(sector.len(), 10_400_600);
     let block = BlockBasis::Fock(sector);
+    let done = watching(case);
     let found = diagonalize_thermal(
         &model.hamiltonian,
         &model.space,
@@ -347,6 +349,7 @@ fn heisenberg_l26_thermal() {
         },
     )
     .expect("thermal");
+    done.store(true, Ordering::Release);
     let kept = &found.blocks[0];
     println!(
         "{case}: emin = {:.12}, emin - reference = {:+.3e}, {} states kept, the highest {:.12}, \
@@ -538,6 +541,7 @@ fn hubbard_l14_lowest() {
     );
     assert_eq!(sector.len(), 11_778_624);
     let block = BlockBasis::Fock(sector);
+    let done = watching(case);
     let found = diagonalize_lowest(
         &model.hamiltonian,
         &model.space,
@@ -551,6 +555,7 @@ fn hubbard_l14_lowest() {
         },
     )
     .expect("lowest");
+    done.store(true, Ordering::Release);
     lowest_gate(case, &found.blocks[0], REF_HUBBARD14, start);
 }
 
