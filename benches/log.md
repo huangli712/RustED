@@ -642,6 +642,54 @@ The times of the cases foreseen from these numbers, before they ran:
 | `heisenberg_l26_parity`, `hubbard_l14_momentum`, `hubbard_l14_parity` | about 220 each | 20 to 40 min each |
 | `hubbard_l14_lowest` | about 300 | 45 min |
 
+### `ftlm-26-heisenberg` in full (2026-12-08)
+
+The bench binary alone, of `cargo bench --bench capacity --no-run`,
+under `/usr/bin/time -v`, at the request of the user: the computation
+of the case `heisenberg_l26_ftlm` of the acceptance, the finite
+temperature Lanczos method with four random start vectors of a Krylov
+space of 50 in two shards, after the stages the bench shares.
+
+| stage | seconds | the peak resident set so far |
+|---|---:|---:|
+| the sector, 10,400,600 states | 0.576 | 0.16 GiB |
+| one million position lookups | 0.851 | 0.16 GiB |
+| the shard 0 of the two | 902.659 | 0.78 GiB |
+| the shard 1 of the two | 843.579 | 0.78 GiB |
+
+29:07.68 in all, the processor time of 5 h 49 min, about
+12 cores on the average; `emin = -11.553638455913`, `E(0) = -0.260510`,
+`E(5) = -11.206938`, `E(20) = -11.528138`, `S(0) = 16.157374`, the
+values of the case of the acceptance, whose shards took 902.9 s and
+852.5 s. A first start was stopped after two minutes and begun again:
+the monitor of the process watched the wrapper `/usr/bin/time`, not the
+bench (the section in the evidence of step 13); the bench was not at
+fault.
+
+### `lanczos-26-heisenberg` in full (2026-12-08)
+
+The bench binary alone, of `cargo bench --bench capacity --no-run`,
+under `/usr/bin/time -v`, at the request of the user: after the stages
+the bench shares, the computation of the case `heisenberg_l26_lowest`
+of the acceptance, the lowest state of the sector in a budget of 5 GiB.
+
+| stage | seconds | the peak resident set so far |
+|---|---:|---:|
+| the sector, 10,400,600 states | 0.733 | 0.16 GiB |
+| the even parity block, 5,200,300 states | 14.402 | 0.93 GiB |
+| one million position lookups | 0.541 | 0.93 GiB |
+| the arithmetic of a reorthogonalization step | 0.767 | 1.48 GiB |
+| the search, the main pass and its verification | 2112.241 | 5.20 GiB |
+
+The parity block is dropped once timed: the search runs on the whole
+sector, as the case of the acceptance does.
+
+35:29.65 in all, the processor time of 6 h 33 min, about
+11 cores on the average; 213 recursion products, `E0 = -11.553638852185`,
+the residual `2.733e-11`, the values of the case of the acceptance, whose
+search took 2,048.8 s; the peak resident set 5.20 GiB, above the
+4.81 GiB of that case as the short search of the bench was (5.04 GiB).
+
 ### The acceptance cases at `1e7` states (2026-12-08)
 
 `tests/scale.rs`, each case on its own in release, on the test binary
@@ -652,7 +700,9 @@ verification pass included; the seconds are those of the whole case.
 The twelve cases were run, seven in a first wave and five later at the
 request of the user. The four full runs of the bench were left undone
 with the leave of the user, the whole set taking hours at the 6 to 10
-s a product of these sectors.
+s a product of these sectors; `ftlm-26-heisenberg` and
+`lanczos-26-heisenberg` ran in full later, at the request of the user
+too (the sections before).
 
 | case | the quantities of its gate | `iterations` | seconds | peak |
 |---|---|---:|---:|---:|
@@ -669,10 +719,9 @@ s a product of these sectors.
 | `heisenberg_l26_thermal` | `emin = -11.553638852185`, `-1.9e-13` from the reference; two states kept, the highest `-11.384556427953`, their residuals `2.4e-12` and `1.8e-11` | 461, the two searches and their verification passes | 3,816.0 | 4.35 GiB |
 | `hubbard_l14_lowest` | `E0 = -8.088349103863`, `-7.8e-13` against the reference; residual `4.7e-11` | 288 | 2,617.7 | 4.75 GiB |
 
-Not run: of the bench, the four cases in full (their stages and their
-short search are in the section above). `hubbard_l8_projected` ran
-while the closing tests of the documentation step did, and took longer
-for it.
+Not run: of the bench, two cases in full, `thermal-26-heisenberg`
+and `lanczos-14-hubbard-ring`. `hubbard_l8_projected` ran while the
+closing tests of the documentation step did, and took longer for it.
 
 The lowest state of the `Sz = 0` sector of 26 spins `1/2`: 213
 recursion products for the main search, the verification pass and its
