@@ -131,6 +131,15 @@ the allowances they are given; the representation itself is not public.
    under the feature `parallel` the slices are spread over the threads
    from `65536` rows on. The product is the same bit for bit with one
    thread or many.
+ * The sparse matrix of the table path is multiplied in the same way:
+   `Csr::matvec` stays on one thread, and `Action::apply` hands the
+   rows of the table to the threads from `65536` rows on, the sum of a
+   row never split, the product the same to the bit. Measured in
+   release on the `Sz = 0` sector of the ring of twenty spins, 184,756
+   states: 3.8 ms alone, 1.2 ms among 18 threads; on the ring of
+   twenty-two, 705,432 states: 20 ms and 5.4 ms. Sixty-four vectors at
+   once take as long one shared product at a time as a pool of serial
+   ones, 0.10 s against 0.09 s.
  * The table and the rows agree in rounding only: the sparse matrix
    accumulates a row in the order of the column index, the rows path in
    the order of the terms. Given `+1e16`, `-1e16` and `+1` from the
@@ -145,14 +154,24 @@ the allowances they are given; the representation itself is not public.
    streams over the columns and is the larger part of the construction
    on a large sector: about 70 s against 6.4 s a product on the `Sz =
    0` sector of 26 spins `1/2`, in release.
- * The bounds of the transition table count the applications, states
-   times terms, a zero coefficient included. The Heisenberg expression
-   with the sixteen Moriya terms of a zero Dm a bond, 380 terms on the
-   ring of twenty, pushed them over the default allowance on its
-   `Sz = 0` sector of 184,756 states and the rows were taken, 0.35 s a
-   product in release. With three terms a bond the table is taken
-   under the same allowance: 51 MB, 4.5 s to build, 4 to 10 ms a
-   product.
+ * The bounds of the transition table are those of its three moments:
+   the scan, the applications inside and outside alive together with
+   the merged ones outside beside them; the merge, the merged entries
+   beside the entries; the conversion, the table beside the arrays
+   of the sparse matrix. Before any scan every application, states
+   times terms, is taken as outside, then as inside; after a scan the
+   counts give the bytes. Until 2026-12-11 the peak was three times
+   the bytes of the scan: the Heisenberg expression with the sixteen
+   Moriya terms of a zero Dm a bond, 380 terms on the ring of twenty,
+   went over the default allowance on its `Sz = 0` sector of 184,756
+   states and the rows were taken, 0.35 s a product in release. With
+   three terms a bond the table is taken under the same allowance:
+   51 MB held, 2.2 s to build, 4 to 10 ms a product on one thread,
+   1.2 to 1.7 ms shared among the threads; its peak bound is 344 MiB
+   for 257 MiB measured. The ring of twenty-two, 705,432 states, takes
+   the table too, a bound of 1.41 GiB for 0.81 GiB measured, the
+   difference the capacity of the merged entries reserved and never
+   written.
 
 ## Structural projections
 
@@ -1256,7 +1275,8 @@ the three-term recurrence without them.
    added, and the small dense problem of a Krylov space is checked
    against the dense budget before anything runs.
  * The parallel strategy follows the block: one whose product is itself
-   shared among the threads, the rows path from `65536` states on,
+   shared among the threads, the rows path and the table from `65536`
+   states on,
    handles one start vector at a time; any other handles as many at a
    time as the budget holds samples. A fixed seed gives the same result
    in parallel or not.
@@ -1338,6 +1358,14 @@ left out.
    for a shell of `dm[s]` nonzero alone: a shell of the Dm zero keeps
    three terms a bond (`Operator action`). A bond of a site onto itself
    has no Dzyaloshinskii-Moriya term.
+ * The builders leave a term of the coefficient zero out, a coefficient
+   that is not a number staying: the exchange `S^z S^z` at `j[s]` zero
+   and the two terms of the plane at `j[s]` zero or `delta[s]` one
+   (`heisenberg_lattice`); the coupling at `j_k` zero (`kondo_lattice`);
+   the exchange of a shell at `j[s]` zero (`tj_lattice`); the hopping
+   of a shell at `t[s]` zero in every builder and in `current` and
+   `bond_kinetic`. A `U` of zero keeps its term, a `mu` of zero writes
+   none, as before.
  * `tj_lattice`: the hopping kept out of the doubly occupied sites, a
    hop of the spin `s` from `b` to `a` being
    `(1 - n_{a, -s}) c^dag_{as} c_{bs} (1 - n_{b, -s})`, and the exchange
@@ -2143,6 +2171,14 @@ where both take the Lanczos recursion.
   for the blocks of 1,225 states of six bath levels per spin, and
   `4.2e-8` on 200, `6.1e-10` on 400 and `1.5e-14` on 512 for the blocks
   of 15,876 states of eight.
+* The solve of the shifts of a start is the elimination with partial
+  pivoting that the Hessenberg form of the projected matrix allows, a
+  work of the order `m^2` for `m` vectors; until 2026-12-11 it was a
+  Gauss-Jordan elimination of the whole matrix, of the order `m^3`.
+  Measured in release at `m = 512`: one solve 0.56 ms against 60 ms,
+  and the 64 Matsubara shifts of a start 0.045 s against 4.25 s, 37
+  per cent of the 11.5 s of a start on the eight levels; the two
+  solutions agree within `1.1e-15`.
 * The references of the tests: on the eight-mode model of three bath
   levels per spin the solve with nothing left out meets the full
   spectrum within `2.8e-13` with the Lanczos search at `1e-12`, and
@@ -2243,9 +2279,10 @@ norm_error }` are exported flat.
     `|t|` and with the spectrum: at the default tolerance of `1e-12`
     it exceeds the tolerance from `32` vectors on unless `theta_max
     |t|` is below `2.2`. A long time is refused for that alone, and
-    the caller gives `tolerance`. `StateOpts` names `krylov` alone, so
-    the steps of `evolve_state` and `evolve_quench` are certified at
-    `1e-12`. The floor of `s` at `1` makes the couplings a breakdown
+    the caller gives `tolerance`: `PropagatorOpts::tolerance`, and for
+    the steps of `evolve_state` and `evolve_quench`
+    `StateOpts::tolerance`, `1e-12` by default. The floor of `s` at `1`
+    makes the couplings a breakdown
     drops, below `32 eps max(|alpha|, |beta|, 1)`, count.
   * The bound is tight where the integral it bounds is not tiny: on a
     spectrum of the width `30` with `24` vectors the ratio of the
@@ -2283,11 +2320,15 @@ is given.
    `evolve_state`.
  * The state is recorded on the step `0` and on every `stride`-th step
    after it, at the time `k dt`.
- * `StateOpts { observables, system, krylov }`: the operators of a
-   single time, constant and measured on the recorded steps only; the
-   factors of the subsystem whose entanglement entropy is recorded; the
-   number of Krylov vectors of a step, `0` choosing it as
-   `PropagatorOpts::krylov` does.
+ * `StateOpts { observables, system, krylov, tolerance }`: the operators
+   of a single time, constant and measured on the recorded steps only;
+   the factors of the subsystem whose entanglement entropy is recorded;
+   the number of Krylov vectors of a step, `0` choosing it as
+   `PropagatorOpts::krylov` does; the relative error a step is
+   certified to, given to `PropagatorOpts::tolerance`, `1e-12` by
+   default. A step whose length times the width of the spectrum is
+   above `2.2` is certified on the default with `16` vectors alone and
+   ends in `NotConverged`: give a larger tolerance or shorter steps.
  * Every step is one call of `exp_iht` on the action of the Hamiltonian
    of the step on the block: a step that `exp_iht` does not certify
    within its tolerance is `Error::NotConverged`, and `norm_error` is
@@ -2308,7 +2349,10 @@ is given.
    and signed by the environment modes below the system; the matrix and
    the workspace of its eigendecomposition are billed against
    `DENSE_BUDGET` before anything is allocated, and the entropy is
-   `entanglement_entropy(rho)`. The sign cancels between the two
+   `entanglement_entropy(rho)`: with its cutoff of `1e-12`, the entropy
+   of a graded spectrum, as that of the left half chain of the ring of
+   twenty spins, is given to about `1e-10` ("Dense Hermitian
+   eigendecomposition"). The sign cancels between the two
    amplitudes of a matrix element in a block of a fixed particle number
    unless an environment mode lies between the modes of the system.
  * Refused, all `Error::InvalidInput` with the name of the function at

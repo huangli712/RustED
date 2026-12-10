@@ -1453,3 +1453,135 @@ table running at the same time until 01:37:
 | `cargo test --test spin_vs_fermion` | 3 passed | 0.00 |
 | `cargo clippy --all-targets -- -D warnings` | nothing reported | |
 | `rustfmt --edition 2024 --check` on every `.rs` of `src` and `tests` | exit 0, no diff | |
+
+## Follow-up decisions (2026-12-11)
+
+The ten points left open by the final acceptance were put to the user
+one by one on 2026-12-11. Two of them were measured first and the user
+left their decision to the measurements; what was measured is here, in
+release on an otherwise idle machine unless said.
+
+### The sparse product among the threads
+
+`Csr::matvec` was on one thread while the rows path had been shared from
+`65536` rows on: since the step 24 the large Heisenberg blocks take the
+sparse matrix and had lost the threads. Measured on the `Sz = 0` sector
+of the ring, 18 threads, the quickest of twelve products:
+
+| ring | rows | entries | alone | among the threads |
+|---|---:|---:|---:|---:|
+| 20 | 184,756 | 2,066,052 | 3.8 ms | 1.2 ms |
+| 22 | 705,432 | 8,834,696 | 20 ms | 5.4 ms |
+
+Sixty-four vectors against the ring of 20, the quickest of three
+rounds: a pool of serial products 0.09 s, one shared product at a time
+0.10 s, a pool of shared products 0.15 s. Since the change
+`Action::apply` hands the rows of the table to the threads from `65536`
+rows on (`Csr::matvec_shared`), the sum of a row never split, the
+product the same to the bit; `rows_parallel` says so, and the typicality
+codes take one start vector at a time on such a block.
+
+### The solve of the shifts of an Arnoldi basis
+
+Every shift was a Gauss-Jordan elimination of the whole `m x m`
+projected matrix. The matrix is `z I - H`, it changes with the shift, so
+one factorization cannot serve every shift; the Hessenberg form allows
+an elimination of the order `m^2` a shift (`solve_shifted`). Measured on
+a random Hessenberg matrix, the quickest of 64:
+
+| `m` | full elimination | Hessenberg solve | 64 shifts |
+|---:|---:|---:|---|
+| 256 | 7.2 ms | 0.11 ms | 0.61 s against 0.012 s |
+| 512 | 60 ms | 0.56 ms | 4.25 s against 0.045 s |
+
+The two solutions agree within `1.1e-15`. The 4.25 s were 37 per cent of
+the 11.5 s of a start on the eight bath levels (the step 26 probe).
+
+### The bounds of the transition table
+
+The peak of the candidate was bounded by three times the bytes of the
+scan, and before any scan every application was charged twice. The
+bounds are now the largest of the three moments of the construction:
+the scan with the merged applications outside beside it, the merge with
+the merged entries beside the entries, the table beside the arrays of
+the sparse matrix. Measured on the `Sz = 0` sector, the high water mark
+of the process during the build under the default allowance:
+
+| ring | before any scan | from the counts | measured | path |
+|---|---:|---:|---:|---|
+| 20 | 2.66 GB, now 0.99 GiB | 516 MiB, now 344 MiB | 257 MiB | table, the counting pass gone |
+| 22 | 4.47 GB | 2.115 GiB, now 1.41 GiB | 0.81 GiB | rows, now table |
+
+The bound is above the measurement by the capacity of the merged
+entries, reserved for every application and written for the entries
+alone. The old bound refused the ring of twenty-two by five per cent.
+Three more cases, each in a process of its own: the ring of 18, 48,620
+states, 1,338,480 applications inside and none outside, a bound of
+117,304 kB for 62,444 kB measured; `S^x_0 S^x_1` on the ring of 20, a
+leak refused after the scan, 97,240 inside and 87,516 outside, 14,965 kB
+for 10,856 kB; `S^z_0 S^z_1` and three-spin products that cancel outside
+on the ring of 20, 184,756 inside and 875,160 outside, 87,819 kB for
+66,716 kB. The height of the bound is under no unit test: the tests of
+`src/ops/action.rs` take it from the same functions as the build.
+
+### The gate and the cases again
+
+The debug gate on the text of the ten changes, from 04:16 to 04:22 on
+2026-12-11:
+
+| suite | the cases | seconds |
+|---|---|---:|
+| `cargo test --lib` | 825 passed, 0 failed, 13 ignored | 223.94 |
+| `cargo test --test dmft_bethe` | 2 passed | 1.23 |
+| `cargo test --test dmft_lanczos` | 3 passed, 2 ignored | 7.63 |
+| `cargo test --test edrixs_fixtures` | 13 passed, 1 ignored | 9.60 |
+| `cargo test --test executables` | 13 passed | 20.20 |
+| `cargo test --test feynman_fixtures` | 4 passed | 1.23 |
+| `cargo test --test fixture_roundtrip` | 1 passed | 0.00 |
+| `cargo test --test kb_eigh` | 1 passed | 0.11 |
+| `cargo test --test krylov_comparison` | 1 passed | 1.00 |
+| `cargo test --test nqist_fixtures` | 9 passed | 11.21 |
+| `cargo test --test pomerol_fixture` | 1 passed | 0.08 |
+| `cargo test --test pomerol_pairing` | 1 passed | 0.01 |
+| `cargo test --test pomerol_three_point` | 1 passed | 0.01 |
+| `cargo test --test pomerol_two_particle` | 1 passed | 1.10 |
+| `cargo test --test pyed_multi_time` | 1 passed | 6.98 |
+| `cargo test --test scale` | 0 passed, 12 ignored | 0.00 |
+| `cargo test --test scale_phase2` | 0 passed, 8 ignored | 0.00 |
+| `cargo test --test scale_phase4` | 0 passed, 2 ignored | 0.00 |
+| `cargo test --test scale_phase5` | 0 passed, 1 ignored | 0.00 |
+| `cargo test --test seth2016_table1` | 2 passed | 35.42 |
+| `cargo test --test spin_vs_fermion` | 3 passed | 0.34 |
+| `cargo clippy --all-targets -- -D warnings` | nothing reported | |
+| `rustfmt --edition 2024 --check` on every `.rs` of `src` and `tests` | exit 0, no diff | |
+
+The release cases, built at 03:18 on a text whose production code is
+that of the final text, the nine first four at a time from 03:18 to
+03:32, then the solver cases one at a time. In brackets the final
+acceptance of the same day, four at a time as well, and the two solver
+cases of 2026-12-10, alone:
+
+| case | seconds | peak GiB |
+|---|---:|---:|
+| `time_reversal_hubbard_square4x3` | 3.00 [3.04] | 0.011 [0.011] |
+| `state_heisenberg_l14` | 13.65 [18.6] | 0.014 [0.015] |
+| `tpq_heisenberg_l22` | 83.79 [108.34] | 1.321 [2.403] |
+| `conductivity_hubbard_l12` | 326.91 [420.51] | 0.526 [0.526] |
+| `state_heisenberg_l20` | 368.25 [493.30] | 0.500 [0.501] |
+| `conductivity_hubbard_l12_pi` | 495.72 [615.08] | 0.649 [0.649] |
+| `ltlm_heisenberg_l22` | 585.55 [821.06] | 2.017 [4.417] |
+| `momentum2d_hubbard_square4x4` | 491.09 [591.31] | 0.994 [0.994] |
+| `dynamics_heisenberg_l22` | 470.31 [593.32] | 3.494 [3.497] |
+| `the_quadrupole_absorption_of_cerium_by_lanczos` | 128.96 among four [43.8 alone] | 0.029 |
+| `six_bath_levels_agree_with_the_dense_diagonalization` | 84.99 [544] | 0.020 [0.021] |
+| `eight_bath_levels_agree_with_the_dense_diagonalization` | 1898.27 [2762] | 0.179 [0.175] |
+
+All exit 0, no gate changed. The two cases of the ring of 22 spins take
+the sparse matrix since the bounds changed: their products were those of
+the rows path. The two solver cases are faster by the Hessenberg solve:
+the six levels by 6.4, the eliminations being nearly the whole of a
+start there, the eight levels by 1.5. `state_heisenberg_l14` keeps its
+3.83e-15 against the script, `dynamics_heisenberg_l22` misses the
+reference by 5.7e-11 at the worst, `momentum2d_hubbard_square4x4` its
+`E0` by 2.2e-13. The cases of `tests/scale.rs` at `1e7` states were not
+run again: they take no sparse matrix and their path is the same.

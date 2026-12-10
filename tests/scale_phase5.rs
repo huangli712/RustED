@@ -87,7 +87,8 @@ fn twelve_bath_levels_are_solved() {
     let (found, report) = solver.solve_with_report(&input).expect("the solution");
     let elapsed = clock.elapsed().as_secs_f64();
     eprintln!(
-        "twelve bath levels: {elapsed:.2} s, {} states kept, {:.3e} left out, capped {}, max residual {:.3e}, asymmetry {:.3e}, {} products, the occupations {:?}",
+        "twelve bath levels: {elapsed:.2} s, {} states kept, {:.3e} left out, capped {}, max \
+         residual {:.3e}, asymmetry {:.3e}, {} products, the occupations {:?}",
         report.kept,
         report.omitted,
         report.capped,

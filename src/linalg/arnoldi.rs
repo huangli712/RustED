@@ -79,7 +79,7 @@ impl Arnoldi {
                     "arnoldi: the shift {z} is not finite"
                 )));
             }
-            let y = eliminate(&self.hessenberg, z, Complex::from(self.norm))?;
+            let y = solve_shifted(&self.hessenberg, z, Complex::from(self.norm))?;
             let mut x = vec![Complex::ZERO; self.basis[0].len()];
             for (coordinate, q) in y.iter().zip(&self.basis) {
                 for (value, &entry) in x.iter_mut().zip(q) {
@@ -196,64 +196,68 @@ where
     })
 }
 
-/// The solution `y` of `(z I - H) y = rhs e_1`, `H` of order `k`, by the
-/// Gauss-Jordan elimination with partial pivoting: at the column `col`
-/// the row of the largest entry of the column is taken as the pivot row,
-/// scaled to the pivot `1` and subtracted from every other row, the
-/// right-hand side undergoing the same operations.
+/// The solution `y` of `(z I - H) y = rhs e_1`, `H` an upper Hessenberg
+/// matrix of order `k`: the elimination with partial pivoting that the
+/// form allows, a work of the order `k^2`. At the column `col` the two
+/// rows that can hold it, `col` and `col + 1`, are compared and the one
+/// of the larger entry taken as the pivot row; the entry below the
+/// diagonal is annihilated, and the upper triangular result is solved
+/// backwards.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` when a pivot is below `SINGULAR`.
-fn eliminate(h: &Matrix, z: Complex, rhs: Complex) -> Result<Vec<Complex>, Error> {
+fn solve_shifted(h: &Matrix, z: Complex, rhs: Complex) -> Result<Vec<Complex>, Error> {
     let k = h.nrows();
     let mut work = Matrix::zeros_shape(k, k);
     for i in 0..k {
         for j in 0..k {
-            let entry = if i == j {
-                z - h.get(i, j)
-            } else {
-                -h.get(i, j)
-            };
-            work.set(i, j, entry);
+            work.set(i, j, -h.get(i, j));
         }
+        work.add_to(i, i, z);
     }
     let mut y = vec![Complex::ZERO; k];
     y[0] = rhs;
     let raw = work.raw_mut();
-    for col in 0..k {
-        let pivot = (col..k)
-            .max_by(|&a, &b| raw[a * k + col].abs().total_cmp(&raw[b * k + col].abs()))
-            .expect("a column");
-        let lead = raw[pivot * k + col];
+    for col in 0..k.saturating_sub(1) {
+        let (lead, below) = (raw[col * k + col], raw[(col + 1) * k + col]);
+        if lead.abs() < below.abs() {
+            let (head, tail) = raw.split_at_mut((col + 1) * k);
+            let (_, upper) = head.split_at_mut(col * k);
+            let (lower, _) = tail.split_at_mut(k);
+            upper.swap_with_slice(lower);
+            y.swap(col, col + 1);
+        }
+        let lead = raw[col * k + col];
         if lead.abs() <= SINGULAR {
             return Err(Error::InvalidInput(format!(
                 "arnoldi: the shift {z} makes the projected system singular"
             )));
         }
-        if pivot != col {
-            let (head, from_pivot) = raw.split_at_mut(pivot * k);
-            let (pivot_row, _) = from_pivot.split_at_mut(k);
-            let (_, from_col) = head.split_at_mut(col * k);
-            let (row, _) = from_col.split_at_mut(k);
-            pivot_row.swap_with_slice(row);
-            y.swap(pivot, col);
-        }
-        for entry in &mut raw[col * k..col * k + k] {
-            *entry /= lead;
-        }
-        y[col] /= lead;
-        let scaled: Vec<Complex> = raw[col * k..col * k + k].to_vec();
-        for (r, row) in raw.chunks_exact_mut(k).enumerate() {
-            if r != col {
-                let factor = row[col];
-                if factor != Complex::ZERO {
-                    for (entry, &value) in row.iter_mut().zip(&scaled) {
-                        *entry -= factor * value;
-                    }
-                    y[r] = y[r] - factor * y[col];
-                }
+        let factor = raw[(col + 1) * k + col] / lead;
+        if factor != Complex::ZERO {
+            let (head, tail) = raw.split_at_mut((col + 1) * k);
+            let (_, upper) = head.split_at_mut(col * k);
+            let (_, upper) = upper.split_at_mut(col);
+            let (lower, _) = tail.split_at_mut(k);
+            let (_, lower) = lower.split_at_mut(col);
+            for (entry, &value) in lower.iter_mut().zip(upper.iter()) {
+                *entry -= factor * value;
             }
+            y[col + 1] = y[col + 1] - factor * y[col];
         }
+    }
+    for i in (0..k).rev() {
+        let lead = raw[i * k + i];
+        if lead.abs() <= SINGULAR {
+            return Err(Error::InvalidInput(format!(
+                "arnoldi: the shift {z} makes the projected system singular"
+            )));
+        }
+        let mut sum = y[i];
+        for (entry, &value) in y[i + 1..].iter().zip(&raw[i * k + i + 1..(i + 1) * k]) {
+            sum -= value * *entry;
+        }
+        y[i] = sum / lead;
     }
     Ok(y)
 }
@@ -500,9 +504,9 @@ mod tests {
     }
 
     /// `x` of `(z - a) x = b` by the LU decomposition with partial
-    /// pivoting, a way apart from the Gauss-Jordan elimination of the
-    /// module: the factors in place under and above the diagonal, the
-    /// forward and the backward substitution.
+    /// pivoting, a way apart from the elimination of the module: the
+    /// factors in place under and above the diagonal, the forward and the
+    /// backward substitution.
     fn lu(a: &Matrix, b: &[Complex], z: Complex) -> Vec<Complex> {
         let n = a.nrows();
         let mut m: Vec<Vec<Complex>> = (0..n)
@@ -904,5 +908,141 @@ mod tests {
             arnoldi_resolvent(60, product(&wide), &right, &zs, &opts),
             "the tolerance",
         );
+    }
+
+    /// The solution `y` of `(z I - H) y = rhs e_1` by the Gauss-Jordan
+    /// elimination with partial pivoting on the whole matrix, whatever its
+    /// form: the reference of `solve_shifted`, which uses the Hessenberg
+    /// form of `H`.
+    fn gauss_jordan(h: &Matrix, z: Complex, rhs: Complex) -> Result<Vec<Complex>, Error> {
+        let k = h.nrows();
+        let mut work = Matrix::zeros_shape(k, k);
+        for i in 0..k {
+            for j in 0..k {
+                let entry = if i == j {
+                    z - h.get(i, j)
+                } else {
+                    -h.get(i, j)
+                };
+                work.set(i, j, entry);
+            }
+        }
+        let mut y = vec![Complex::ZERO; k];
+        y[0] = rhs;
+        let raw = work.raw_mut();
+        for col in 0..k {
+            let pivot = (col..k)
+                .max_by(|&a, &b| raw[a * k + col].abs().total_cmp(&raw[b * k + col].abs()))
+                .expect("a column");
+            let lead = raw[pivot * k + col];
+            if lead.abs() <= SINGULAR {
+                return Err(Error::InvalidInput(format!(
+                    "arnoldi: the shift {z} makes the projected system singular"
+                )));
+            }
+            if pivot != col {
+                let (head, from_pivot) = raw.split_at_mut(pivot * k);
+                let (pivot_row, _) = from_pivot.split_at_mut(k);
+                let (_, from_col) = head.split_at_mut(col * k);
+                let (row, _) = from_col.split_at_mut(k);
+                pivot_row.swap_with_slice(row);
+                y.swap(pivot, col);
+            }
+            for entry in &mut raw[col * k..col * k + k] {
+                *entry /= lead;
+            }
+            y[col] /= lead;
+            let scaled: Vec<Complex> = raw[col * k..col * k + k].to_vec();
+            for (r, row) in raw.chunks_exact_mut(k).enumerate() {
+                if r != col {
+                    let factor = row[col];
+                    if factor != Complex::ZERO {
+                        for (entry, &value) in row.iter_mut().zip(&scaled) {
+                            *entry -= factor * value;
+                        }
+                        y[r] = y[r] - factor * y[col];
+                    }
+                }
+            }
+        }
+        Ok(y)
+    }
+
+    /// The solve of a Hessenberg matrix is the full Gauss-Jordan
+    /// elimination on every order and shift tried, and both refuse a
+    /// shift that makes the system singular.
+    #[test]
+    fn the_hessenberg_solve_is_the_full_elimination() {
+        let mut rng = Rng(0x5A17F);
+        for &k in &[1usize, 2, 3, 7, 16, 60] {
+            let mut h = Matrix::zeros_shape(k, k);
+            for row in 0..k {
+                for column in row.saturating_sub(1)..k {
+                    h.set(
+                        row,
+                        column,
+                        Complex::new(rng.next() - 0.5, rng.next() - 0.5),
+                    );
+                }
+            }
+            let rhs = Complex::new(rng.next() - 0.5, rng.next() - 0.5);
+            for shift in 0..8u32 {
+                let z = Complex::new(
+                    2.0 * f64::from(shift) - 8.0 + 0.125 * rng.next(),
+                    -1.0 + 0.25 * rng.next(),
+                );
+                let full = gauss_jordan(&h, z, rhs).expect("the full elimination");
+                let hessenberg = solve_shifted(&h, z, rhs).expect("the Hessenberg solve");
+                let worst = full
+                    .iter()
+                    .zip(&hessenberg)
+                    .map(|(a, b)| (*a - *b).abs())
+                    .fold(0.0, f64::max);
+                let scale = full.iter().map(|c| c.abs()).fold(0.0, f64::max).max(1.0);
+                assert!(
+                    worst <= 1e-12 * scale,
+                    "k {k}, z {z}: {worst:e} against the scale {scale:e}"
+                );
+            }
+            if k == 1 {
+                let singular = h.get(0, 0);
+                assert!(matches!(
+                    solve_shifted(&h, singular, rhs),
+                    Err(Error::InvalidInput(_))
+                ));
+                assert!(matches!(
+                    gauss_jordan(&h, singular, rhs),
+                    Err(Error::InvalidInput(_))
+                ));
+            }
+        }
+        // a pivot of zero, then one of `1e-200`, above an entry of one: the
+        // rows are compared, and the full elimination is the reference
+        for diagonal in [0.0, 1e-200] {
+            let mut h = Matrix::zeros_shape(2, 2);
+            h.set(0, 0, Complex::from(diagonal));
+            h.set(0, 1, Complex::ONE);
+            h.set(1, 0, Complex::ONE);
+            h.set(1, 1, Complex::ONE);
+            let full = gauss_jordan(&h, Complex::ZERO, Complex::ONE).expect("the full elimination");
+            let hessenberg =
+                solve_shifted(&h, Complex::ZERO, Complex::ONE).expect("the Hessenberg solve");
+            let worst = full
+                .iter()
+                .zip(&hessenberg)
+                .map(|(a, b)| (*a - *b).abs())
+                .fold(0.0, f64::max);
+            assert!(worst <= 1e-12, "the diagonal {diagonal:e}: {worst:e}");
+        }
+        // the shift on the first diagonal entry leaves a column of zeros
+        // below a zero pivot
+        let mut h = Matrix::zeros_shape(2, 2);
+        for (at, value) in [(0, 1.0), (1, 1.0), (3, 2.0)] {
+            h.set(at / 2, at % 2, Complex::from(value));
+        }
+        assert!(matches!(
+            solve_shifted(&h, Complex::ONE, Complex::ONE),
+            Err(Error::InvalidInput(_))
+        ));
     }
 }

@@ -3390,7 +3390,16 @@ mod tests {
                 limit
             }
         );
-        assert_eq!(allocations().compilations, 1);
+        // the table of the Hamiltonian comes from the bounds before any
+        // scan: nothing is compiled, and the observable is refused before
+        // its compilation
+        assert_eq!(
+            allocations(),
+            Allocations {
+                conversions: 1,
+                ..Allocations::default()
+            }
+        );
     }
 
     /// The contributions of a block are reserved before its samples

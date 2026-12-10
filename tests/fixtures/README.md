@@ -97,13 +97,20 @@ perpendicular photon frames (`isotropic_quadrupole` of
 |---|---|---|
 | `spectra_siam` | `model_siam(('s', 'p'), 0, ...)`: one valence orbital holding one electron over a full `p` core shell | 2 / 6 |
 | `spectra_1v1c` | `model_1v1c(('d', 'p'), ...)`: a `d^8` ion, the cubic crystal field `10 Dq = 1.5`, the spin-orbit coupling of both shells and a Zeeman field along `z` | 45 / 60 |
-| `spectra_2v1c` | `model_2v1c(('d', 'p', 's'), ...)`: a `d` shell holding one electron and an empty `p` shell over a full `s` core shell, the absorption reaching the `p` shell | 16 / 240 on the side of `EDRIXS`, 10 / 120 in RustED |
+| `spectra_2v1c` | `model_2v1c(('d', 'p', 's'), ...)`: a `d` shell holding one electron and an empty `p` shell over a full `s` core shell, the absorption reaching the `p` shell | 16 / 240 on the side of `EDRIXS`, 10 / 120 in RustED; the fixture holds the eigenvalues of the 10 / 120 of the configurations `d^1` and `d^1 p^1` alone |
 
 `tests/edrixs_fixtures.rs` compares the eigenvalues within `1e-9`
 where both sides hold the same states, then the spectra within `1e-8`
 of the peak of their channel (of their incident energy in the
 scattering) by the diagonalization and within `1e-6` by the Lanczos path,
 a weak incident energy being held to `1e-6` of the peak of its channel.
+For `spectra_2v1c` EDRIXS holds 16 initial and 240 intermediate states,
+the valence electrons of the other configurations sitting on the `p`
+shell; they lie 3.08 eV and more above the ground state and carry no
+weight, and the spectra are those of every state. Since 2026-12-11 the
+fixture holds the eigenvalues of the configurations `d^1` and `d^1 p^1`
+alone, which RustED holds, and the eigenvalues of the case are compared;
+before, the 16 and the 240 were held and the comparison was skipped.
 The cases are kept small on purpose: the tests run in a debug build and
 the whole suite takes about 10 s. One case is ignored and runs in a
 release build alone,

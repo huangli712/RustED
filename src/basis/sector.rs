@@ -36,7 +36,8 @@ pub enum Charge {
     NFermion(usize),
 
     /// Twice the total spin projection: `n_up - n_down` over the
-    /// fermions plus `2m - s2` over the spin factors.
+    /// fermions plus `2m` over the spin factors, from `-s2` to `s2` for
+    /// a spin of `s2`.
     Sz(isize),
 
     /// Occupation of the bosonic factor `FactorId`.

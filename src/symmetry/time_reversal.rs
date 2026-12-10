@@ -74,7 +74,8 @@ impl TimeReversal {
             for (name, id) in [("up", up), ("down", down)] {
                 if id.index() >= count || !matches!(space.factor(id), Factor::Fermion { .. }) {
                     return Err(Error::InvalidInput(format!(
-                        "TimeReversal::new: the {name} mode of the pair {p} is not a fermionic mode of the space"
+                        "TimeReversal::new: the {name} mode of the pair {p} is not a fermionic \
+                         mode of the space"
                     )));
                 }
                 if image[id.index()].is_some() {
@@ -113,7 +114,8 @@ impl TimeReversal {
                 Factor::Spin { s2, .. } if s2 % 2 == 1 => {}
                 Factor::Spin { s2, .. } => {
                     return Err(Error::InvalidInput(format!(
-                        "TimeReversal::new: the spin {} of twice the spin {s2} is not of a half-integer spin",
+                        "TimeReversal::new: the spin {} of twice the spin {s2} is not of a \
+                         half-integer spin",
                         id.index()
                     )));
                 }
@@ -185,7 +187,8 @@ impl TimeReversal {
             }
             let position = sector.position(next).ok_or_else(|| {
                 Error::InvalidInput(format!(
-                    "TimeReversal::new: the image of the state {state} under the time reversal lies outside the sector"
+                    "TimeReversal::new: the image of the state {state} under the time reversal \
+                     lies outside the sector"
                 ))
             })?;
             images.push(position);
@@ -278,7 +281,8 @@ impl TimeReversal {
         }
         if largest > tolerance {
             return Err(Error::InvalidInput(format!(
-                "TimeReversal::check: the operator is not invariant under the time reversal on the sector, the largest deviation {largest:e} is above the tolerance {tolerance:e}"
+                "TimeReversal::check: the operator is not invariant under the time reversal on the \
+                 sector, the largest deviation {largest:e} is above the tolerance {tolerance:e}"
             )));
         }
         Ok(largest)
@@ -360,14 +364,16 @@ pub fn kramers_partners(
         let meeting = overlap.abs();
         if tr.square < 0.0 && meeting > tolerance {
             return Err(Error::InvalidInput(format!(
-                "kramers_partners: the eigenvector {c} of the eigenvalue {energy} meets its Kramers partner, the overlap {meeting:e} being above the tolerance {tolerance:e}"
+                "kramers_partners: the eigenvector {c} of the eigenvalue {energy} meets its \
+                 Kramers partner, the overlap {meeting:e} being above the tolerance {tolerance:e}"
             )));
         }
         // `<T v | T v>`
         let norm: Complex = partner.iter().map(|w| w.conj() * *w).sum();
         if (norm - Complex::ONE).abs() > 1e-12 {
             return Err(Error::InvalidInput(format!(
-                "kramers_partners: the Kramers partner of the eigenvector {c} is not a unit vector, its squared norm being {norm}"
+                "kramers_partners: the Kramers partner of the eigenvector {c} is not a unit \
+                 vector, its squared norm being {norm}"
             )));
         }
         // `H T v` against `E T v`
@@ -379,7 +385,8 @@ pub fn kramers_partners(
             .fold(0.0, f64::max);
         if residual > tolerance * (1.0 + energy.abs()) {
             return Err(Error::InvalidInput(format!(
-                "kramers_partners: the Kramers partner of the eigenvector {c} is no vector of the eigenvalue {energy}, the residual {residual:e} being above the tolerance {:.3e}",
+                "kramers_partners: the Kramers partner of the eigenvector {c} is no vector of the \
+                 eigenvalue {energy}, the residual {residual:e} being above the tolerance {:.3e}",
                 tolerance * (1.0 + energy.abs())
             )));
         }

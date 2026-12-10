@@ -69,10 +69,13 @@ pub struct LanczosSolver {
     /// of a start, its basis at most. A positive number, `200` by
     /// default. The basis a resolvent needs grows with the width of the
     /// spectrum and shrinks with the distance of the lowest Matsubara
-    /// point from the real axis: on the blocks of 1,225 states of six
-    /// bath levels per spin at `beta = 20` the worst residual of a
-    /// start is `8.6e-7` on 200 vectors and `1.9e-11` on 400, for the
-    /// `tolerance` of `1e-10`.
+    /// point from the real axis, for the `tolerance` of `1e-10` at
+    /// `beta = 20`: on the blocks of 1,225 states of six bath levels
+    /// per spin the worst residual of a start is `8.6e-7` on 200
+    /// vectors and `1.9e-11` on 400; on the blocks of 15,876 states of
+    /// eight bath levels per spin it is `4.2e-8` on 200 vectors and
+    /// `6.1e-10` on 400, and the start is certified on 512. The default
+    /// then ends in `Error::NotConverged`, and `krylov` is to be raised.
     pub krylov: usize,
 
     /// The true residual a resolvent is certified to, relative to the

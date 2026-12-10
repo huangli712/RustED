@@ -45,7 +45,12 @@ pub struct PropagatorOpts {
 
     /// The relative error the result is certified to: the difference
     /// `|e^{-iHt} v - psi(t)|` is at most this many times `|v|` at
-    /// every time.
+    /// every time. The certificate carries a rounding margin that grows
+    /// with the number of vectors, with `|t|` and with the width of the
+    /// spectrum: with `krylov` left to the certificate, a call whose
+    /// `|t|` times the width of the spectrum is above `2.2` is certified
+    /// on the default tolerance with `16` vectors alone, and ends in
+    /// `Error::NotConverged` unless the tolerance is larger.
     pub tolerance: f64,
 
     /// The bytes the outputs and the vectors of the recurrence may

@@ -7,6 +7,13 @@
 
 use std::mem::size_of;
 
+#[cfg(feature = "parallel")]
+use rayon::iter::IndexedParallelIterator;
+#[cfg(feature = "parallel")]
+use rayon::iter::ParallelIterator;
+#[cfg(feature = "parallel")]
+use rayon::slice::ParallelSliceMut;
+
 use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
@@ -18,6 +25,11 @@ const DENSE_LIMIT: usize = 64 << 20;
 
 /// Hermiticity tolerance relative to the Frobenius norm.
 const HERMITICITY_TOLERANCE: f64 = 1e-12;
+
+/// Rows of one task of the product: the rows are handed to the threads
+/// in slices of this many, the sum of a row is never split.
+#[cfg(feature = "parallel")]
+const ROWS: usize = 4096;
 
 /// A matrix in the compressed sparse row format: the entries of a row
 /// are contiguous, with ascending columns.
@@ -209,12 +221,29 @@ impl Csr {
             .unwrap_or(Complex::ZERO)
     }
 
-    /// The product `A x` of the matrix by the vector `x`.
+    /// The product `A x` of the matrix by the vector `x`, on one thread.
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` when `x` does not have one element
     /// per column.
     pub fn matvec(&self, x: &[Complex]) -> Result<Vec<Complex>, Error> {
+        self.matvec_shared(x, usize::MAX)
+    }
+
+    /// `matvec` with the rows shared among the threads when the matrix
+    /// has `min_rows` rows at least, under the feature `parallel`: the
+    /// rows are handed to the threads in slices of `ROWS`, the sum of a
+    /// row is never split, so the product is that of `matvec` to the
+    /// bit.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` when `x` does not have one element
+    /// per column.
+    pub(crate) fn matvec_shared(
+        &self,
+        x: &[Complex],
+        min_rows: usize,
+    ) -> Result<Vec<Complex>, Error> {
         if x.len() != self.ncols {
             return Err(Error::InvalidInput(format!(
                 "Csr::matvec: the vector has {} elements, the matrix {cols} columns",
@@ -222,14 +251,27 @@ impl Csr {
                 cols = self.ncols
             )));
         }
-        let mut y = vec![Complex::ZERO; self.nrows];
-        for (row, y_row) in y.iter_mut().enumerate() {
-            let mut sum = Complex::ZERO;
-            for k in self.row_ptr[row]..self.row_ptr[row + 1] {
-                sum += self.values[k] * x[self.cols[k]];
+        let product = |first: usize, rows: &mut [Complex]| {
+            for (offset, y_row) in rows.iter_mut().enumerate() {
+                let row = first + offset;
+                let mut sum = Complex::ZERO;
+                for k in self.row_ptr[row]..self.row_ptr[row + 1] {
+                    sum += self.values[k] * x[self.cols[k]];
+                }
+                *y_row = sum;
             }
-            *y_row = sum;
+        };
+        let mut y = vec![Complex::ZERO; self.nrows];
+        #[cfg(feature = "parallel")]
+        if self.nrows >= min_rows {
+            y.par_chunks_mut(ROWS)
+                .enumerate()
+                .for_each(|(index, rows)| product(index * ROWS, rows));
+            return Ok(y);
         }
+        #[cfg(not(feature = "parallel"))]
+        let _ = min_rows;
+        product(0, &mut y);
         Ok(y)
     }
 
@@ -357,6 +399,32 @@ mod tests {
             }
             assert!((got - sum).abs() < 1e-15, "row {row}");
         }
+    }
+
+    /// The product with the rows shared among the threads is the serial
+    /// one to the bit, over several slices of rows; a short vector is
+    /// refused as by `matvec`.
+    #[test]
+    fn the_shared_product_is_the_serial_one() {
+        let mut rng = Rng(97);
+        let (rows, cols) = (9_000, 11);
+        let entries = triples(rows, cols, 27_000, &mut rng);
+        let csr = Csr::from_entries(rows, cols, entries).expect("csr");
+        let x: Vec<Complex> = triples(1, cols, cols, &mut rng)
+            .into_iter()
+            .map(|(_, _, value)| value)
+            .collect();
+        let serial = csr.matvec(&x).expect("serial");
+        assert_eq!(csr.matvec_shared(&x, 1).expect("shared"), serial);
+        assert_eq!(
+            csr.matvec_shared(&x, rows).expect("at the threshold"),
+            serial
+        );
+        let short = vec![Complex::ZERO; cols - 1];
+        assert!(matches!(
+            csr.matvec_shared(&short, 1),
+            Err(Error::InvalidInput(_))
+        ));
     }
 
     /// Equal positions are summed, zero values dropped, and the columns

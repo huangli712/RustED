@@ -597,7 +597,8 @@ fn on_block<'a>(
             violation,
             tolerance,
         }) => Err(Error::InvalidInput(format!(
-            "{caller}: the {what} operator is not Hermitian on the block {b}: the violation {violation} is above {tolerance}"
+            "{caller}: the {what} operator is not Hermitian on the block {b}: the violation \
+             {violation} is above {tolerance}"
         ))),
         other => other,
     }

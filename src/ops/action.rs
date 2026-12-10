@@ -566,10 +566,7 @@ impl<'a> Action<'a> {
             return Ok(csr_bounds(cached.len(), dim, longest)
                 .is_some_and(|bounds| bounds.within(peak_allowance, resident_allowance)));
         }
-        let early = scan_bounds(dim, expr.terms.len()).and_then(|(inside, outside, n)| {
-            Some((inside, outside, table_bounds(inside, outside, n, dim)?))
-        });
-        if let Some((_, _, bounds)) = early
+        if let Some(bounds) = scan_bounds(dim, expr.terms.len())
             && bounds.within(peak_allowance, resident_allowance)
         {
             return Ok(true);
@@ -745,15 +742,16 @@ impl<'a> Action<'a> {
     }
 
     /// Whether `apply` shares the rows among the threads: the rows path
-    /// of a block, Fock, structured or of a dense transform, whose sector
-    /// counts `PARALLEL_ROWS` states at least, when the feature
-    /// `parallel` is on. The threads are taken there, and a caller that
-    /// would start pools of its own handles one vector at a time instead.
+    /// of a block, Fock, structured or of a dense transform, and the
+    /// sparse matrix of a block, whose sector counts `PARALLEL_ROWS`
+    /// states at least, when the feature `parallel` is on. The threads
+    /// are taken there, and a caller that would start pools of its own
+    /// handles one vector at a time instead.
     pub(crate) fn rows_parallel(&self) -> bool {
         #[cfg(feature = "parallel")]
         {
             match self {
-                Action::Table { .. } => false,
+                Action::Table { matrix, .. } => matrix.nrows() >= PARALLEL_ROWS,
                 Action::Rows(rows)
                 | Action::Orbits { fock: rows, .. }
                 | Action::Orbits2 { fock: rows, .. }
@@ -780,7 +778,7 @@ impl<'a> Action<'a> {
     /// `min_rows` rows of the block on.
     fn apply_with(&self, x: &[Complex], min_rows: usize) -> Result<Vec<Complex>, Error> {
         match self {
-            Action::Table { matrix, .. } => matrix.matvec(x),
+            Action::Table { matrix, .. } => matrix.matvec_shared(x, min_rows),
             Action::Rows(rows) => rows.apply(x, min_rows),
             Action::Orbits { .. }
             | Action::Orbits2 { .. }
@@ -1107,7 +1105,7 @@ impl<'a> Action<'a> {
     /// a Fock one, of the sector for a projected one.
     fn image(&self, u: &[Complex], min_rows: usize) -> Result<Vec<Complex>, Error> {
         match self {
-            Action::Table { matrix, .. } => matrix.matvec(u),
+            Action::Table { matrix, .. } => matrix.matvec_shared(u, min_rows),
             Action::Rows(rows)
             | Action::Orbits { fock: rows, .. }
             | Action::Orbits2 { fock: rows, .. }
@@ -1278,19 +1276,17 @@ fn build<'a>(
         );
     }
     // b. the transition table from the bounds before any scan
-    if table {
-        let early = scan_bounds(dim, expr.terms.len()).and_then(|(inside, outside, n)| {
-            Some((inside, outside, table_bounds(inside, outside, n, dim)?))
+    if table
+        && let Some(bounds) = scan_bounds(dim, expr.terms.len())
+        && bounds.within(peak_allowance, resident_allowance)
+    {
+        let applications = dim * expr.terms.len();
+        let table =
+            expr.transitions_within(space, sector, sector, 0.0, applications, applications)?;
+        return Ok(Action::Table {
+            matrix: to_matrix(&table, dim, table.len().min(dim), check)?,
+            diagonal: OnceLock::new(),
         });
-        if let Some((inside, outside, bounds)) = early
-            && bounds.within(peak_allowance, resident_allowance)
-        {
-            let table = expr.transitions_within(space, sector, sector, 0.0, inside, outside)?;
-            return Ok(Action::Table {
-                matrix: to_matrix(&table, dim, table.len().min(dim), check)?,
-                diagonal: OnceLock::new(),
-            });
-        }
     }
     by_rows(
         space,
@@ -1876,34 +1872,51 @@ fn csr_bounds(n: usize, dim: usize, longest: usize) -> Option<Bounds> {
     })
 }
 
-/// The bounds of the transition-table candidate: the scan and the merge
-/// of `inside` entries and `outside` applications within three times
-/// their bytes, then the table with the conversion of `n` entries.
+/// The bounds of the transition-table candidate from the counts of a
+/// scan, the peak the largest of its three moments. In the scan the
+/// `inside` applications, of the size of `Entry`, and the `outside`
+/// ones, of the size of `Outside`, are alive together, and the merged
+/// applications outside beside them. Then the merged entries are built
+/// beside the entries. Then the table, whose capacity stays that of the
+/// entries, stands beside the conversion of its `n` entries. The sort of
+/// a buffer takes half of its bytes, freed before the buffer of the
+/// merge is reserved.
 ///
 /// Returns `None` when a bound does not fit a `usize`.
 fn table_bounds(inside: usize, outside: usize, n: usize, dim: usize) -> Option<Bounds> {
-    let scanned = size_of::<Entry>()
+    let (entry, leak) = (size_of::<Entry>(), size_of::<Outside>());
+    let scan = entry
         .checked_mul(inside)?
-        .checked_add(size_of::<Outside>().checked_mul(outside)?)?;
+        .checked_add(leak.checked_mul(outside)?)?;
     let csr = csr_bounds(n, dim, n.min(dim))?;
     Some(Bounds {
-        peak: scanned.checked_mul(3)?.max(
-            size_of::<Entry>()
-                .checked_mul(inside)?
-                .checked_add(csr.peak)?,
-        ),
+        peak: scan
+            .checked_add(leak.checked_mul(outside)?)?
+            .max(entry.checked_mul(inside)?.checked_mul(2)?)
+            .max(entry.checked_mul(inside)?.checked_add(csr.peak)?),
         resident: csr.resident,
     })
 }
 
 /// The bounds of the transition-table candidate before any scan: at
-/// most one application inside and one outside per state and term, as
-/// many merged entries.
+/// most one application per state and term, each landing inside or
+/// outside, so at most `dim` times `terms` of them outside in the scan
+/// and as many inside in the merge and in the conversion, as many
+/// merged entries.
 ///
 /// Returns `None` when a bound does not fit a `usize`.
-fn scan_bounds(dim: usize, terms: usize) -> Option<(usize, usize, usize)> {
+fn scan_bounds(dim: usize, terms: usize) -> Option<Bounds> {
+    let (entry, leak) = (size_of::<Entry>(), size_of::<Outside>());
     let applications = dim.checked_mul(terms)?;
-    Some((applications, applications, applications))
+    let csr = csr_bounds(applications, dim, applications.min(dim))?;
+    Some(Bounds {
+        peak: leak
+            .checked_mul(2)?
+            .checked_mul(applications)?
+            .max(entry.checked_mul(2)?.checked_mul(applications)?)
+            .max(entry.checked_mul(applications)?.checked_add(csr.peak)?),
+        resident: csr.resident,
+    })
 }
 
 /// The bytes of one compiled representation of the expression: its
@@ -2517,12 +2530,11 @@ mod tests {
         let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
         let sector = sector_of_two(&space);
         let dim = sector.len();
-        let applications = dim * h.terms.len();
         let terms = compile(&space, &h, 0.0).expect("compiled");
         let mut column = Column::new(h.terms.len());
         let counts = count(&sector, &terms, &mut column).expect("counted");
         Sizing {
-            early: table_bounds(applications, applications, applications, dim).expect("bounds"),
+            early: scan_bounds(dim, h.terms.len()).expect("bounds"),
             counted: table_bounds(counts.inside, counts.outside, counts.entries, dim)
                 .expect("bounds"),
             terms: compiled_bytes(&h).expect("bytes"),
@@ -2754,6 +2766,66 @@ mod tests {
         )
         .expect("table");
         assert_eq!(table.apply(&x).expect("apply")[3], Complex::ZERO);
+    }
+
+    /// The product of the sparse matrix shared among the threads is the
+    /// serial one to the bit: on a small table, below the threshold, and
+    /// on the 92,378 states of the nine-fermion sector of 19 modes, which
+    /// takes the threads at the default threshold.
+    #[test]
+    fn the_shared_table_product_is_the_serial_one() {
+        let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
+        let sector = sector_of_two(&space);
+        let small =
+            build(&space, &h, &sector, true, DENSE_BUDGET, DENSE_BUDGET, true).expect("table");
+        assert!(matches!(small, Action::Table { .. }));
+        let x = random(sector.len(), 0x5A17);
+        let serial = small.apply_with(&x, usize::MAX).expect("serial");
+        assert_eq!(small.apply_with(&x, 1).expect("shared"), serial);
+        assert_eq!(small.apply(&x).expect("below the threshold"), serial);
+        assert!(!small.rows_parallel());
+
+        // nineteen spinless fermions with a nearest-neighbour hopping
+        let ids: Vec<FactorId> = (0..19).map(FactorId::new).collect();
+        let space = Space::new(
+            ids.iter()
+                .map(|id| Factor::Fermion {
+                    site: id.index(),
+                    orbital: 0,
+                    spin: Spin::Up,
+                })
+                .collect(),
+        )
+        .expect("Space::new");
+        let mut hopping = Expr::default();
+        for pair in ids.windows(2) {
+            hopping = hopping
+                + hermitian_pair(
+                    &[Elem::Create(pair[1]), Elem::Annihilate(pair[0])],
+                    Complex::ONE,
+                );
+        }
+        let sector = Sector::new(&space, &[Charge::NFermion(9)]).expect("sector");
+        assert_eq!(sector.len(), 92_378);
+        let large = build(
+            &space,
+            &hopping,
+            &sector,
+            false,
+            DENSE_BUDGET,
+            DENSE_BUDGET,
+            true,
+        )
+        .expect("table");
+        assert!(matches!(large, Action::Table { .. }));
+        let x = random(sector.len(), 0x7531);
+        let serial = large.apply_with(&x, usize::MAX).expect("serial");
+        assert_eq!(large.apply(&x).expect("at the threshold"), serial);
+        assert_eq!(large.apply_with(&x, 1).expect("one row enough"), serial);
+        #[cfg(feature = "parallel")]
+        assert!(large.rows_parallel());
+        #[cfg(not(feature = "parallel"))]
+        assert!(!large.rows_parallel());
     }
 
     /// The parallel product is the serial one bit for bit, with a single

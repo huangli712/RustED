@@ -37,16 +37,28 @@ pub struct StateOpts {
     /// The largest number of Krylov vectors of a step, given to
     /// `exp_iht`: `0` leaves it to its certificate.
     pub krylov: usize,
+
+    /// The relative error every step is certified to by `exp_iht`,
+    /// `1e-12` by default. Its certificate carries a rounding margin
+    /// that grows with the number of vectors, with the length of the
+    /// step and with the width of the spectrum: with `krylov` left to
+    /// the certificate, a step whose length times the width of the
+    /// spectrum is above `2.2` is certified on the default tolerance
+    /// with `16` vectors alone, and the evolution then ends in
+    /// `Error::NotConverged` unless the tolerance is larger or the
+    /// steps shorter.
+    pub tolerance: f64,
 }
 
 impl Default for StateOpts {
-    /// No observable, no subsystem and the basis left to the
-    /// certificate.
+    /// No observable, no subsystem, the basis left to the certificate
+    /// and the tolerance of `exp_iht`.
     fn default() -> Self {
         StateOpts {
             observables: Vec::new(),
             system: None,
             krylov: 0,
+            tolerance: 1e-12,
         }
     }
 }
@@ -82,7 +94,8 @@ pub struct StateEvolution {
 /// is recorded at the step `0` and then every `stride` steps, the
 /// observables of `opts` measured and the entropy of its subsystem
 /// computed. Every step is one action of `exp_iht` on the state, the
-/// product being the action of the step on the block.
+/// product being the action of the step on the block, certified to the
+/// `tolerance` of `opts`.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a step `dt` that is not finite and
@@ -275,6 +288,7 @@ impl<'a, 'b> Run<'a, 'b> {
         Ok(Run {
             propagator: PropagatorOpts {
                 krylov: opts.krylov,
+                tolerance: opts.tolerance,
                 ..PropagatorOpts::default()
             },
             expectations: vec![Vec::new(); observables.len()],
@@ -490,6 +504,7 @@ mod tests {
             observables: observables.clone(),
             system: Some(left.clone()),
             krylov: 0,
+            tolerance: 1e-12,
         };
         let out = evolve_quench(
             &space,
@@ -848,6 +863,7 @@ mod tests {
             observables,
             system: None,
             krylov: 64,
+            tolerance: 1e-12,
         };
         let started = std::time::Instant::now();
         let out = evolve_quench(
@@ -932,5 +948,57 @@ mod tests {
             evolve_quench(&space, h, &basis, &psi, 0.01, 10, 1, &opts),
             Err(Error::InvalidInput(_))
         ));
+    }
+
+    /// A long step is certified on the tolerance the options give: the
+    /// rounding margin of the certificate grows with the vectors, the
+    /// step and the spectrum, so a step of `1` on the ring of eight spins
+    /// is refused on the default tolerance, its bound still far below
+    /// `1e-9`, and taken on `1e-8`, with the result of ten short steps.
+    #[test]
+    fn a_long_step_takes_the_tolerance_of_the_options() {
+        let ring = Lattice::chain(8, true).expect("ring");
+        let model = heisenberg_lattice(
+            &ring,
+            &Exchange {
+                j: vec![1.0],
+                delta: vec![0.0],
+                dm: vec![0.0],
+                field: 0.0,
+            },
+        )
+        .expect("model");
+        let space = &model.space;
+        let basis = BlockBasis::Fock(Sector::new(space, &[]).expect("sector"));
+        // a state without a symmetry, whose Krylov space is the whole sector
+        let psi: Vec<Complex> = (0..basis.len())
+            .map(|k| {
+                Complex::new(
+                    ((k * 37 + 1) % 61) as f64 / 61.0 - 0.5,
+                    ((k * 53 + 2) % 59) as f64 / 59.0 - 0.5,
+                )
+            })
+            .collect();
+        let opts = StateOpts {
+            observables: vec![model.hamiltonian.clone()],
+            ..StateOpts::default()
+        };
+        let Err(Error::NotConverged { residual, .. }) =
+            evolve_quench(space, &model.hamiltonian, &basis, &psi, 1.0, 1, 1, &opts)
+        else {
+            panic!("the step of 1 is certified on the default tolerance");
+        };
+        assert!(residual < 1e-9, "the bound {residual:e}");
+        let loose = StateOpts {
+            tolerance: 1e-8,
+            ..opts.clone()
+        };
+        let one = evolve_quench(space, &model.hamiltonian, &basis, &psi, 1.0, 1, 1, &loose)
+            .expect("one step of 1");
+        let ten = evolve_quench(space, &model.hamiltonian, &basis, &psi, 0.1, 10, 1, &opts)
+            .expect("ten steps of 0.1");
+        let (a, b) = (one.expectations[0][1], ten.expectations[0][10]);
+        assert!((a - b).abs() <= 1e-7, "{a} against {b}");
+        assert!(one.energy_error <= 1e-7, "{}", one.energy_error);
     }
 }

@@ -437,6 +437,10 @@ pub fn reduced_evolution_operator(
 
 /// The von Neumann entropy `- tr rho ln rho` of the Hermitian positive
 /// matrix `rho`, the eigenvalues below `1e-12` being taken as zeros.
+/// An eigenvalue that the eigendecomposition gives within about
+/// `1e-14` of the cutoff may fall on either side of it: on a graded
+/// spectrum, whose eigenvalues decay over many orders of magnitude, the
+/// entropy is given to about `1e-10`.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a matrix that is not square, and
@@ -460,7 +464,12 @@ pub fn entanglement_entropy(rho: &Matrix) -> Result<f64, Error> {
 /// The Rényi entropy `S_alpha = ln(sum_i lambda_i^alpha) / (1 - alpha)`
 /// of the Hermitian positive matrix `rho`, the eigenvalues below
 /// `1e-12` being taken as zeros. The order `alpha` infinite gives the
-/// largest eigenvalue alone, `- ln lambda_max`.
+/// largest eigenvalue alone, `- ln lambda_max`. An eigenvalue that the
+/// eigendecomposition gives within about `1e-14` of the cutoff may fall
+/// on either side of it, and an order below `1` weighs the eigenvalues
+/// near the cutoff the more: `lambda^alpha` is `1e-6` at the cutoff for
+/// an `alpha` of one half, so a graded spectrum gives a result that
+/// depends on the cutoff.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a matrix that is not square or

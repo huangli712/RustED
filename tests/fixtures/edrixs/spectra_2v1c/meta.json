@@ -3,7 +3,7 @@
   "version": "0.4.0",
   "hamiltonian": "model_2v1c(('d', 'p', 's'), shell_level = (0, 2.5, -7), v1_soc = (0.08, 0.08), v2_soc = (0.1, 0.1), v_tot_noccu = 1, slater = (s, s), trans_to_which = 2, v1_cfmat = cf_cubic_d(1.5))",
   "command": "tools/edref/env-edrixs/bin/python tools/edref/python/edrixs_ref.py",
-  "generated": "2026-12-06",
+  "generated": "2026-12-11",
   "conventions": {
     "basis": "complex spherical harmonics m = -l ... l, the shells one after the other",
     "spin_orbital": "2 i + s: the orbital i, the spin s (0 up, 1 down)",
@@ -20,10 +20,11 @@
   "rtol": 1e-12,
   "filling": "one electron in the first valence shell, none in the second, the core shell full",
   "dimensions": {
-    "initial": 16,
-    "intermediate": 240,
+    "initial": 10,
+    "intermediate": 120,
     "with_strength": 120
   },
+  "states": "the eigenvalues of the configurations of the filling alone, initial and with a core hole; the spectra take every state of EDRIXS: 16 initial and 240 with a core hole, the others of configurations 3.08 eV and more above the ground state and without weight",
   "temperature_K": 300.0,
   "momentum_transfer": "zero: the dipole approximation, no site phase",
   "tolerance": "the diagonalized spectra within 1e-8 of the peak of their channel (XAS) or of their incident energy (RIXS), the Lanczos ones within 1e-6; a channel without a peak is rounding, 1e-12"

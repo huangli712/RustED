@@ -1465,6 +1465,8 @@ fn the_spectra_of_two_valence_shells_agree_with_edrixs() {
             radial: edrixs_radial(1, 0, 1),
         },
     };
+    // the fixture holds the eigenvalues of the configurations `d^1` and
+    // `d^1 p^1` alone, the states of the sector: both are compared
     compare("spectra_2v1c", &space, &h, &transition, &[(d, 1), (p, 0)]);
 }
 

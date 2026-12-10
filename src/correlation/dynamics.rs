@@ -1629,7 +1629,8 @@ pub fn dynamics_merge(parts: &[DynamicsPart]) -> Result<Dynamics, Error> {
     for (k, part) in parts.iter().enumerate() {
         if part.shard.count == 0 || part.shard.index >= part.shard.count {
             return Err(Error::InvalidInput(format!(
-                "{CALLER}: the part {k} is the shard {} of {} shards, the index of a shard is below their number",
+                "{CALLER}: the part {k} is the shard {} of {} shards, the index of a shard is \
+                 below their number",
                 part.shard.index, part.shard.count
             )));
         }
@@ -1713,20 +1714,23 @@ pub fn dynamics_merge(parts: &[DynamicsPart]) -> Result<Dynamics, Error> {
                 let before = &part.samples[n - 1];
                 if before.b > sample.b || (before.b == sample.b && before.i >= sample.i) {
                     return Err(Error::InvalidInput(format!(
-                        "{CALLER}: the samples of the part {k} are not in the order of the blocks and of the start vectors, from the sample {n}"
+                        "{CALLER}: the samples of the part {k} are not in the order of the blocks \
+                         and of the start vectors, from the sample {n}"
                     )));
                 }
             }
             let Some(block) = part.blocks.get(sample.b) else {
                 return Err(Error::InvalidInput(format!(
-                    "{CALLER}: the part {k} holds a sample of the block {}, the input has {} blocks",
+                    "{CALLER}: the part {k} holds a sample of the block {}, the input has {} \
+                     blocks",
                     sample.b,
                     part.blocks.len()
                 )));
             };
             if sample.i >= block.count {
                 return Err(Error::InvalidInput(format!(
-                    "{CALLER}: the part {k} holds the start vector {} of the block {}, which has {}",
+                    "{CALLER}: the part {k} holds the start vector {} of the block {}, which has \
+                     {}",
                     sample.i, sample.b, block.count
                 )));
             }
@@ -1735,19 +1739,22 @@ pub fn dynamics_merge(parts: &[DynamicsPart]) -> Result<Dynamics, Error> {
                 .holds(sample.b % part.shard.count + sample.i % part.shard.count)
             {
                 return Err(Error::InvalidInput(format!(
-                    "{CALLER}: the part {k}, the shard {} of {}, holds the start vector {} of the block {}, not one of its own",
+                    "{CALLER}: the part {k}, the shard {} of {}, holds the start vector {} of the \
+                     block {}, not one of its own",
                     part.shard.index, part.shard.count, sample.i, sample.b
                 )));
             }
             if !sample.lines.shift.is_finite() {
                 return Err(Error::InvalidInput(format!(
-                    "{CALLER}: the part {k} holds a start vector of the block {} whose Ritz value is not finite",
+                    "{CALLER}: the part {k} holds a start vector of the block {} whose Ritz value \
+                     is not finite",
                     sample.b
                 )));
             }
             if sample.lines.rows.len() != part.betas.len() {
                 return Err(Error::InvalidInput(format!(
-                    "{CALLER}: the part {k} holds a start vector of the block {} with {} rows for {} inverse temperatures",
+                    "{CALLER}: the part {k} holds a start vector of the block {} with {} rows for \
+                     {} inverse temperatures",
                     sample.b,
                     sample.lines.rows.len(),
                     part.betas.len()
@@ -1756,7 +1763,8 @@ pub fn dynamics_merge(parts: &[DynamicsPart]) -> Result<Dynamics, Error> {
             for row in &sample.lines.rows {
                 if row.len() != width + 2 {
                     return Err(Error::InvalidInput(format!(
-                        "{CALLER}: the part {k} holds a start vector of the block {} with a row of {} numbers for {} frequencies",
+                        "{CALLER}: the part {k} holds a start vector of the block {} with a row of \
+                         {} numbers for {} frequencies",
                         sample.b,
                         row.len(),
                         width
@@ -1764,7 +1772,8 @@ pub fn dynamics_merge(parts: &[DynamicsPart]) -> Result<Dynamics, Error> {
                 }
                 if row.iter().any(|x| !x.is_finite()) {
                     return Err(Error::InvalidInput(format!(
-                        "{CALLER}: the part {k} holds a start vector of the block {} with a row that is not finite",
+                        "{CALLER}: the part {k} holds a start vector of the block {} with a row \
+                         that is not finite",
                         sample.b
                     )));
                 }

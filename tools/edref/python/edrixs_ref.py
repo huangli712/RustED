@@ -201,15 +201,45 @@ def resonances(omega, spectrum, count=6, flank=15):
     return omega[sorted(chosen)]
 
 
-def spectra(name, source, problem, slater, eloss, gamma_c, gamma_f, thin, thout, temperature, filling):
-    """The absorption and the scattering of the model `problem`, the outputs of a model function of EDRIXS, with the Slater integrals `slater`."""
+def on_the_orbitals(code, shells):
+    """Whether the state ``code`` holds exactly ``count`` electrons on the ``norbs`` orbitals from the orbital ``first``, for
+    every ``(count, first, norbs)`` of ``shells``."""
+    for count, first, norbs in shells:
+        if (code & (((1 << norbs) - 1) << first)).bit_count() != count:
+            return False
+    return True
+
+
+def of_the_shells(hamiltonian, basis_spec, shells):
+    """The eigenvalues of the states of ``basis_spec`` that satisfy ``shells``, among the eigenvalues of the whole
+    ``hamiltonian``: the eigenvectors of the states of other configurations have no weight on them."""
+    basis = edrixs.build_fock_basis(basis_spec)
+    kept = np.array([on_the_orbitals(int(basis.decode(at)), shells) for at in range(len(basis))])
+    values, vectors = np.linalg.eigh(hamiltonian)
+    pure = np.linalg.norm(vectors[~kept, :], axis=0) < 1e-10
+    assert int(pure.sum()) == int(kept.sum()), (int(pure.sum()), int(kept.sum()))
+    return values[pure], len(basis)
+
+
+def spectra(name, source, problem, slater, eloss, gamma_c, gamma_f, thin, thout, temperature, filling, states=None):
+    """The absorption and the scattering of the model `problem`, the outputs of a model function of EDRIXS, with the Slater
+    integrals `slater`. The spectra take every initial state EDRIXS holds; `states`, a pair of lists of `(count, first,
+    norbs)`, keeps for the eigenvalues written the states holding ``count`` electrons on the ``norbs`` orbitals from the
+    orbital ``first``, initial and with a core hole, when EDRIXS holds states of other configurations as well."""
     *definition, shift = problem
     n_i = len(edrixs.build_fock_basis(definition[2]))
     hmat_i, hmat_n, trans_ops = edrixs.get_ops(*definition, backend='dense')
     eval_i, evec_i = edrixs.solvers.ed(hmat_i, n_i, shift=shift)
+    compared_i, held_i = (eval_i, n_i)
+    compared_n, held_n = None, None
+    if states is not None:
+        compared_i, held_i = of_the_shells(np.asarray(hmat_i()), definition[2], states[0])
+        compared_n, held_n = of_the_shells(np.asarray(hmat_n()), definition[5], states[1])
     probabilities = edrixs.boltz_dist(eval_i, temperature)
     # the excitation energies towards the intermediate states carrying strength span the incident energies
     energies_n, strength = strengths(np.asarray(hmat_n()), np.asarray([op() for op in trans_ops]), evec_i, probabilities)
+    if compared_n is None:
+        compared_n = energies_n
     carried = energies_n[strength > 1e-8 * strength.max()]
     populated = eval_i[probabilities > 1e-12]
     ominc = np.linspace(carried.min() - populated.max() - 1.0, carried.max() - populated.min() + 1.0, 501)
@@ -226,8 +256,8 @@ def spectra(name, source, problem, slater, eloss, gamma_c, gamma_f, thin, thout,
         'thin': float(thin),
         'thout': float(thout),
         'slater': slater,
-        'energies_initial': (eval_i - eval_i.min()).tolist(),
-        'energies_intermediate': (energies_n - eval_i.min()).tolist(),
+        'energies_initial': (compared_i - eval_i.min()).tolist(),
+        'energies_intermediate': (compared_n - eval_i.min()).tolist(),
         'ominc': ominc.tolist(),
         'inc': inc.tolist(),
         'eloss': eloss.tolist(),
@@ -238,7 +268,12 @@ def spectra(name, source, problem, slater, eloss, gamma_c, gamma_f, thin, thout,
         'rixs_peak': {key: rixs[:, :, k].max(axis=1).tolist() for k, (key, _) in enumerate(RIXS_CHANNELS)},
     }, {
         'filling': filling,
-        'dimensions': {'initial': n_i, 'intermediate': int(len(energies_n)), 'with_strength': int(len(carried))},
+        'dimensions': {'initial': int(len(compared_i)), 'intermediate': int(len(compared_n)),
+                       'with_strength': int(len(carried))},
+        **({} if states is None else {
+            'states': ('the eigenvalues of the configurations of the filling alone, initial and with a core hole; the spectra '
+                       f'take every state of EDRIXS: {held_i} initial and {held_n} with a core hole, the others of '
+                       'configurations 3.08 eV and more above the ground state and without weight')}),
         'temperature_K': float(temperature),
         'momentum_transfer': 'zero: the dipole approximation, no site phase',
         'tolerance': 'the diagonalized spectra within 1e-8 of the peak of their channel (XAS) or of their incident energy (RIXS), the Lanczos ones within 1e-6; a channel without a peak is rounding, 1e-12',
@@ -339,7 +374,10 @@ def main():
             edrixs.model_2v1c(('d', 'p', 's'), shell_level=(0.0, 2.5, -7.0), v1_soc=(0.08, 0.08), v2_soc=(0.1, 0.1),
                               v_tot_noccu=1, slater=(integrals['dps'], integrals['dps']), trans_to_which=2, v1_cfmat=cf),
             named['dps'], eloss, 0.2, 0.1, thin, thout, 300.0,
-            'one electron in the first valence shell, none in the second, the core shell full')
+            'one electron in the first valence shell, none in the second, the core shell full',
+            # the valence electron on the d shell alone, the second electron of a core hole on the p shell: the
+            # other configurations have no weight and RustED does not hold them
+            states=([(1, 0, 10)], [(1, 0, 10), (1, 10, 6)]))
 
     # the ions of the built-in atomic data of EDRIXS: the cubic field of the f shell in the
     # Wybourne form B^4_0 = b4, B^4_4 = sqrt(5 / 14) b4, B^6_0 = b6, B^6_4 = - sqrt(7 / 2) b6

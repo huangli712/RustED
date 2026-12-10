@@ -68,6 +68,7 @@ struct Step {
 /// `sum_i u[i] n_iup n_idown - mu N`; the spin `s` of the site `i` is
 /// the mode `2 i + s`. The phase `phi` is that of the flux of
 /// `hopping.flux` on the bonds of the first shell.
+/// A shell of `hopping.t` of the amplitude zero writes no term.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a list `u` that is not one
@@ -129,6 +130,9 @@ pub fn bond_kinetic(lattice: &Lattice, hopping: &Hopping, axis: usize) -> Result
 /// shell of `dm[s]` nonzero alone, sixteen a bond: a shell of the Dm
 /// zero keeps the three terms of the exchange. The model has no
 /// fermions, its `n_orbitals` being `0`.
+/// A term of the coefficient zero is left out, a coefficient that is not a
+/// number staying: the exchange zero, the exchange in the plane at the
+/// anisotropy one, the Dm zero.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for lists `delta` and `dm` that are
@@ -156,14 +160,20 @@ pub fn heisenberg_lattice(lattice: &Lattice, exchange: &Exchange) -> Result<Mode
         let j = exchange.j[shell];
         for bond in lattice.neighbours(shell)? {
             let (a, b) = (ids[bond.from], ids[bond.to]);
-            terms.push(Term::new(Complex::from(j), vec![Elem::Sz(a), Elem::Sz(b)]));
-            let planar = Complex::from(j * (1.0 - exchange.delta[shell]) / 2.0);
-            terms.push(Term::new(planar, vec![Elem::Splus(a), Elem::Sminus(b)]));
-            terms.push(Term::new(planar, vec![Elem::Sminus(a), Elem::Splus(b)]));
-            // a shell of the Dm zero would give sixteen terms of the
-            // coefficient zero a bond: left out, the expression is three
-            // terms a bond and its transition table fits the allowance of
-            // a large sector
+            // a term of the coefficient zero is left out: that of `S^z S^z`
+            // at the exchange zero, the two of the plane at the exchange
+            // zero or at the anisotropy one, the sixteen of the Dm zero.
+            // The expression stays short and its transition table fits
+            // the allowance of a large sector
+            if j != 0.0 {
+                terms.push(Term::new(Complex::from(j), vec![Elem::Sz(a), Elem::Sz(b)]));
+            }
+            let planar = j * (1.0 - exchange.delta[shell]) / 2.0;
+            if planar != 0.0 {
+                let planar = Complex::from(planar);
+                terms.push(Term::new(planar, vec![Elem::Splus(a), Elem::Sminus(b)]));
+                terms.push(Term::new(planar, vec![Elem::Sminus(a), Elem::Splus(b)]));
+            }
             if bond.from != bond.to && exchange.dm[shell] != 0.0 {
                 terms.extend(moriya(a, b, &bond.vector, exchange.dm[shell]));
             }
@@ -194,6 +204,8 @@ pub fn heisenberg_lattice(lattice: &Lattice, exchange: &Exchange) -> Result<Mode
 /// occupied site, which does not belong to the Hilbert space of the
 /// t-J model. Diagonalize it on a block of the states without double
 /// occupancy, or compare it with a reference taken in the same states.
+/// A shell of `hopping.t` of the amplitude zero and a shell of `j` of the
+/// exchange zero write no term.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` when `hopping.t` is shorter than `j`
@@ -216,8 +228,10 @@ pub fn tj_lattice(
     let space = Space::new(fermions(sites))?;
     let mut terms = Vec::new();
     for (shell, &exchange) in j.iter().enumerate().take(lattice.shells()) {
-        for bond in lattice.neighbours(shell)? {
-            terms.extend(superexchange(bond.from, bond.to, exchange));
+        if exchange != 0.0 {
+            for bond in lattice.neighbours(shell)? {
+                terms.extend(superexchange(bond.from, bond.to, exchange));
+            }
         }
     }
     for step in steps(lattice, hopping, "tj_lattice", 0, 0.0)? {
@@ -257,6 +271,8 @@ pub fn tj_lattice(
 /// coupling `j_k sum_i s_i . S_i`, with `- mu N`. The spin `s` of the
 /// site `i` is the mode `2 i + s`, the localized spin of the site `i`
 /// the factor `2 n + i`, `n` the number of sites.
+/// A shell of `hopping.t` of the amplitude zero and a coupling `j_k` of zero
+/// write no term.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a flux the lattice does not take,
@@ -276,28 +292,32 @@ pub fn kondo_lattice(
     for site in 0..sites {
         let localized = FactorId::new(2 * sites + site);
         let (up, down) = (at(site, 0), at(site, 1));
-        let half = Complex::from(j_k / 2.0);
-        terms.push(Term::new(half, vec![Elem::Sz(localized), Elem::Number(up)]));
-        terms.push(Term::new(
-            half.scale(-1.0),
-            vec![Elem::Sz(localized), Elem::Number(down)],
-        ));
-        terms.push(Term::new(
-            half,
-            vec![
-                Elem::Splus(localized),
-                Elem::Create(down),
-                Elem::Annihilate(up),
-            ],
-        ));
-        terms.push(Term::new(
-            half,
-            vec![
-                Elem::Sminus(localized),
-                Elem::Create(up),
-                Elem::Annihilate(down),
-            ],
-        ));
+        // a coupling zero gives four terms of the coefficient zero a
+        // site: left out
+        if j_k != 0.0 {
+            let half = Complex::from(j_k / 2.0);
+            terms.push(Term::new(half, vec![Elem::Sz(localized), Elem::Number(up)]));
+            terms.push(Term::new(
+                half.scale(-1.0),
+                vec![Elem::Sz(localized), Elem::Number(down)],
+            ));
+            terms.push(Term::new(
+                half,
+                vec![
+                    Elem::Splus(localized),
+                    Elem::Create(down),
+                    Elem::Annihilate(up),
+                ],
+            ));
+            terms.push(Term::new(
+                half,
+                vec![
+                    Elem::Sminus(localized),
+                    Elem::Create(up),
+                    Elem::Annihilate(down),
+                ],
+            ));
+        }
     }
     Ok(Model {
         space,
@@ -608,6 +628,11 @@ fn steps(
     check_flux(name, lattice, hopping.flux)?;
     let mut out = Vec::new();
     for shell in 0..hopping.t.len().min(lattice.shells()) {
+        // a shell of the amplitude zero gives terms of the coefficient
+        // zero in every order: left out
+        if hopping.t[shell] == 0.0 {
+            continue;
+        }
         for bond in lattice.neighbours(shell)? {
             let flux = if shell == 0 {
                 flux_phase(lattice, &bond, hopping.flux)
@@ -1178,5 +1203,78 @@ mod tests {
                 field: 0.0,
             }
         )));
+    }
+
+    /// A term whose coefficient is zero is not written: the exchange in
+    /// the plane at the anisotropy one, a shell of the exchange, of the
+    /// hopping or of the coupling zero. The numbers are those of the same
+    /// terms left in: the Ising ring is the ring of the terms `S^z S^z`
+    /// alone, to the bit.
+    #[test]
+    fn terms_of_a_zero_coefficient_are_left_out() {
+        let ring = Lattice::chain(4, true).expect("ring");
+        let sites = ring.sites();
+        let bonds = ring.neighbours(0).expect("bonds").len();
+        let exchange = |j: f64, delta: f64, dm: f64| Exchange {
+            j: vec![j],
+            delta: vec![delta],
+            dm: vec![dm],
+            field: 0.0,
+        };
+        let hopping = |t: f64| Hopping {
+            t: vec![t],
+            flux: 0.0,
+        };
+        let terms = |model: &Model| model.hamiltonian.terms.len();
+
+        let ising = heisenberg_lattice(&ring, &exchange(1.0, 1.0, 0.0)).expect("Ising");
+        let heisenberg = heisenberg_lattice(&ring, &exchange(1.0, 0.0, 0.0)).expect("Heisenberg");
+        let moriya = heisenberg_lattice(&ring, &exchange(0.0, 0.0, 1.0)).expect("Moriya");
+        assert_eq!(terms(&ising), bonds);
+        assert_eq!(terms(&heisenberg), 3 * bonds);
+        assert_eq!(terms(&moriya), 16 * bonds);
+        // a coefficient that is not a number is not zero: left in
+        let undefined = heisenberg_lattice(&ring, &exchange(1.0, f64::NAN, 0.0)).expect("nan");
+        assert_eq!(terms(&undefined), 3 * bonds);
+
+        let mut hand = Expr::default();
+        for bond in ring.neighbours(0).expect("bonds") {
+            hand = hand
+                + Expr::from_terms(vec![Term::new(
+                    Complex::ONE,
+                    vec![
+                        Elem::Sz(FactorId::new(bond.from)),
+                        Elem::Sz(FactorId::new(bond.to)),
+                    ],
+                )]);
+        }
+        let space = Space::new(
+            (0..sites)
+                .map(|site| Factor::Spin { site, s2: 1 })
+                .collect(),
+        )
+        .expect("space");
+        let sector = Sector::new(&space, &[]).expect("sector");
+        let hand_block = hand
+            .assemble(&space, &sector, &sector, 0.0)
+            .expect("assemble");
+        assert_eq!(block(&ising, &[]), hand_block);
+
+        let free = kondo_lattice(&ring, &hopping(1.0), 0.0, 0.0).expect("no coupling");
+        let kondo = kondo_lattice(&ring, &hopping(1.0), 1.0, 0.0).expect("Kondo");
+        assert_eq!(terms(&free), 4 * bonds);
+        assert_eq!(terms(&kondo), 4 * bonds + 4 * sites);
+
+        let superexchange = superexchange(0, 1, 1.0).len();
+        let hopping_only = tj_lattice(&ring, &hopping(1.0), vec![0.0], 0.0).expect("no exchange");
+        let tj = tj_lattice(&ring, &hopping(1.0), vec![1.0], 0.0).expect("t-J");
+        assert_eq!(terms(&hopping_only), 4 * bonds);
+        assert_eq!(terms(&tj), 4 * bonds + superexchange * bonds);
+
+        let atomic = hubbard_lattice(&ring, &hopping(0.0), &vec![1.0; sites], 0.5).expect("atomic");
+        assert_eq!(terms(&atomic), 3 * sites);
+        let hubbard =
+            hubbard_lattice(&ring, &hopping(1.0), &vec![1.0; sites], 0.0).expect("Hubbard");
+        assert_eq!(terms(&hubbard), 4 * bonds + sites);
     }
 }

@@ -162,7 +162,8 @@ impl Orbit2Basis {
             let period = orbit.path.len();
             if period == 0 || !group.is_multiple_of(period) {
                 return Err(Error::InvalidInput(format!(
-                    "Orbit2Basis::new: the orbit {a} has the period {period}, which does not divide the order {group} of the group"
+                    "Orbit2Basis::new: the orbit {a} has the period {period}, which does not \
+                     divide the order {group} of the group"
                 )));
             }
             if orbit.labels.len() != period {
@@ -175,7 +176,8 @@ impl Orbit2Basis {
             for &(i, j) in &orbit.labels {
                 if i as usize >= lx || j as usize >= ly {
                     return Err(Error::InvalidInput(format!(
-                        "Orbit2Basis::new: the label ({i}, {j}) of the orbit {a} is not below the orders ({lx}, {ly})"
+                        "Orbit2Basis::new: the label ({i}, {j}) of the orbit {a} is not below the \
+                         orders ({lx}, {ly})"
                     )));
                 }
                 let element = i as usize * ly + j as usize;
@@ -190,31 +192,36 @@ impl Orbit2Basis {
             for &(i, j, sign) in &orbit.stabilizer {
                 if i as usize >= lx || j as usize >= ly {
                     return Err(Error::InvalidInput(format!(
-                        "Orbit2Basis::new: the element ({i}, {j}) of the stabilizer of the orbit {a} is not below the orders ({lx}, {ly})"
+                        "Orbit2Basis::new: the element ({i}, {j}) of the stabilizer of the orbit \
+                         {a} is not below the orders ({lx}, {ly})"
                     )));
                 }
                 if sign != 1.0 && sign != -1.0 {
                     return Err(Error::InvalidInput(format!(
-                        "Orbit2Basis::new: the stabilizer sign {sign} of the orbit {a} is not +1 or -1"
+                        "Orbit2Basis::new: the stabilizer sign {sign} of the orbit {a} is not +1 \
+                         or -1"
                     )));
                 }
                 let element = i as usize * ly + j as usize;
                 if elements[element] {
                     return Err(Error::InvalidInput(format!(
-                        "Orbit2Basis::new: the element ({i}, {j}) appears twice in the stabilizer of the orbit {a}"
+                        "Orbit2Basis::new: the element ({i}, {j}) appears twice in the stabilizer \
+                         of the orbit {a}"
                     )));
                 }
                 elements[element] = true;
             }
             if !Self::holds(orbit, lx, ly, kx, ky)? {
                 return Err(Error::InvalidInput(format!(
-                    "Orbit2Basis::new: the momentum ({kx}, {ky}) does not hold the orbit {a} of the period {period}"
+                    "Orbit2Basis::new: the momentum ({kx}, {ky}) does not hold the orbit {a} of \
+                     the period {period}"
                 )));
             }
             for &(position, amplitude) in &orbit.path {
                 if position >= dim || position >= u32::MAX as usize {
                     return Err(Error::InvalidInput(format!(
-                        "Orbit2Basis::new: the orbit {a} names the position {position}, outside the sector or from u32::MAX on"
+                        "Orbit2Basis::new: the orbit {a} names the position {position}, outside \
+                         the sector or from u32::MAX on"
                     )));
                 }
                 if seen[position] {
@@ -225,7 +232,8 @@ impl Orbit2Basis {
                 seen[position] = true;
                 if amplitude.im != 0.0 || (amplitude.re != 1.0 && amplitude.re != -1.0) {
                     return Err(Error::InvalidInput(format!(
-                        "Orbit2Basis::new: the amplitude {amplitude} of the position {position} is not +1 or -1"
+                        "Orbit2Basis::new: the amplitude {amplitude} of the position {position} is \
+                         not +1 or -1"
                     )));
                 }
             }
@@ -422,7 +430,8 @@ impl Translation2d {
                     && !matches!(space.factor(FactorId::new(k)), Factor::Fermion { .. })
                 {
                     return Err(Error::InvalidInput(format!(
-                        "Translation2d::new: the factor {k} is not a fermion and does not move in {name}"
+                        "Translation2d::new: the factor {k} is not a fermion and does not move in \
+                         {name}"
                     )));
                 }
                 target[k] = id.index();
@@ -468,7 +477,9 @@ impl Translation2d {
         }
         if (0..count).any(|k| target_x[target_y[k]] != target_y[target_x[k]]) {
             return Err(Error::InvalidInput(
-                "Translation2d::new: the translations x and y do not commute as permutations of the modes".to_owned(),
+                "Translation2d::new: the translations x and y do not commute as permutations of \
+                 the modes"
+                    .to_owned(),
             ));
         }
         // the image of every state
@@ -479,7 +490,8 @@ impl Translation2d {
                 let (next, sign) = shift(space, target, state);
                 let position = sector.position(next).ok_or_else(|| {
                     Error::InvalidInput(format!(
-                        "Translation2d::new: the image of the state {state} under {name} lies outside the sector"
+                        "Translation2d::new: the image of the state {state} under {name} lies \
+                         outside the sector"
                     ))
                 })?;
                 shifted.push((position, sign));
@@ -632,7 +644,8 @@ impl Translation2d {
     pub fn projection(&self, kx: usize, ky: usize) -> Result<Projection, Error> {
         if kx >= self.lx || ky >= self.ly {
             return Err(Error::InvalidInput(format!(
-                "Translation2d::projection: the momentum ({kx}, {ky}) is not below the orders ({}, {})",
+                "Translation2d::projection: the momentum ({kx}, {ky}) is not below the orders ({}, \
+                 {})",
                 self.lx, self.ly
             )));
         }
