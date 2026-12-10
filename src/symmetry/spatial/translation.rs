@@ -480,12 +480,12 @@ impl Translation {
 }
 
 /// The least common multiple of `a` and `b`.
-fn lcm(a: usize, b: usize) -> usize {
+pub(super) fn lcm(a: usize, b: usize) -> usize {
     a / gcd(a, b) * b
 }
 
 /// The greatest common divisor of `a` and `b`.
-fn gcd(mut a: usize, mut b: usize) -> usize {
+pub(super) fn gcd(mut a: usize, mut b: usize) -> usize {
     while b != 0 {
         (a, b) = (b, a % b);
     }
@@ -496,7 +496,7 @@ fn gcd(mut a: usize, mut b: usize) -> usize {
 /// fermionic modes, given as the slot of the image of every slot: the
 /// image state and the sign of the permutation of the occupied modes,
 /// which is the sign of the reordering of their images.
-fn shift(space: &Space, target: &[usize], state: State) -> (State, Complex) {
+pub(super) fn shift(space: &Space, target: &[usize], state: State) -> (State, Complex) {
     let mut image: State = 0;
     let mut occupied: Vec<usize> = Vec::new();
     for (k, &slot) in target.iter().enumerate() {

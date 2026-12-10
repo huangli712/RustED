@@ -930,6 +930,7 @@ mod tests {
                 let kind = match &projection.kind {
                     Kind::Dense(_) => 'd',
                     Kind::Orbits(_) => 'o',
+                    Kind::Orbits2(_) => 't',
                     Kind::Images(_) => 'i',
                 };
                 assert_eq!(

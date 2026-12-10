@@ -10,7 +10,7 @@ use std::f64::consts::PI;
 use serde::{Deserialize, Serialize};
 
 use crate::complex::Complex;
-use crate::correlation::Broadening;
+use crate::correlation::{Broadening, Width};
 use crate::error::Error;
 use crate::linalg::{Matrix, eigh};
 use crate::ops::Expr;
@@ -47,6 +47,10 @@ pub struct XasOpts {
     /// integral.
     pub broadening: Broadening,
 
+    /// Whether every line takes the width of the broadening, or the
+    /// Lorentzian half width a table gives at its position.
+    pub width: Width,
+
     /// `xas_lanczos` accepts the solution of the resolvent when its
     /// certified error, relative to the norm of the solution, is at most
     /// this; `xas` does not use it.
@@ -56,6 +60,14 @@ pub struct XasOpts {
     /// right-hand side: it fails when the certificate does not hold by
     /// then.
     pub krylov: usize,
+}
+
+impl XasOpts {
+    /// The options with the `width` of the lines.
+    pub fn width(mut self, width: Width) -> Self {
+        self.width = width;
+        self
+    }
 }
 
 /// A grid is usable: at least one value, all finite.
@@ -82,22 +94,74 @@ pub(super) fn check_common(edge: f64, cutoff: f64, broadening: Broadening) -> Re
             "the cutoff lies in `[0, 1)`".to_owned(),
         ));
     }
-    let (width, what) = match broadening {
-        Broadening::Lorentzian(eta) => (eta, "half width"),
-        Broadening::Gaussian(sigma) => (sigma, "standard deviation"),
+    let checked = |what: &str, width: f64| -> Result<(), Error> {
+        if !width.is_finite() || width <= 0.0 {
+            return Err(Error::InvalidInput(format!(
+                "the {what} of the broadening must be finite and positive, got {width}"
+            )));
+        }
+        Ok(())
     };
-    if !width.is_finite() || width <= 0.0 {
-        return Err(Error::InvalidInput(format!(
-            "the {what} of the broadening must be finite and positive, got {width}"
-        )));
+    match broadening {
+        Broadening::Lorentzian(eta) => checked("half width", eta)?,
+        Broadening::Gaussian(sigma) => checked("standard deviation", sigma)?,
+        Broadening::Voigt { sigma, gamma } => {
+            checked("standard deviation", sigma)?;
+            checked("half width", gamma)?;
+        }
     }
     Ok(())
 }
 
 /// The options of an absorption spectrum are usable.
-fn check(opts: &XasOpts) -> Result<(), Error> {
+pub(super) fn check(opts: &XasOpts) -> Result<(), Error> {
     check_grid(&opts.omega, "energies")?;
-    check_common(opts.edge, opts.cutoff, opts.broadening)
+    check_common(opts.edge, opts.cutoff, opts.broadening)?;
+    opts.width.check(opts.broadening)
+}
+
+/// The lines of the transitions from the `initial` thermal state under
+/// the `operator` to the eigenstates of `final_spectrum`: their position
+/// `edge + E_f - E_m` on the energy axis and their integrated intensity
+/// `p_m |<f| D |m>|^2`, in the order of the initial blocks, the target
+/// blocks, the initial states and the final states. The populations are
+/// those of the `ThermalState`: a masked state weighs nothing, a state
+/// of a population below `cutoff` is left out, and a line of zero
+/// intensity is not a line. The absorption, the photoemission and the
+/// vibronic spectra sum the lines with their line shapes.
+///
+/// # Errors
+/// Returns the errors of `Diagonalized::cross` for an operator that maps
+/// an initial state outside the blocks of `final_spectrum`.
+pub(super) fn collect(
+    initial: &ThermalState,
+    final_spectrum: &Diagonalized,
+    operator: &Expr,
+    edge: f64,
+    cutoff: f64,
+) -> Result<Vec<(f64, f64)>, Error> {
+    let first = initial.diagonalized();
+    let z = initial.shifted_partition_function();
+    let mut lines = Vec::new();
+    for (p, block) in first.blocks.iter().enumerate() {
+        for (q, matrix) in first.cross(final_spectrum, operator, p, 0.0)? {
+            let target = &final_spectrum.blocks[q];
+            for (m, &weight) in initial.weights(p).iter().enumerate() {
+                let population = weight / z;
+                if population < cutoff {
+                    continue;
+                }
+                for (n, &energy) in target.evals.iter().enumerate() {
+                    let intensity = matrix.get(n, m).abs_sqr() * population;
+                    if intensity == 0.0 {
+                        continue;
+                    }
+                    lines.push((edge + energy - block.evals[m], intensity));
+                }
+            }
+        }
+    }
+    Ok(lines)
 }
 
 /// The X-ray absorption spectrum of the `initial` thermal state under
@@ -105,8 +169,9 @@ fn check(opts: &XasOpts) -> Result<(), Error> {
 /// `I(omega) = sum_m p_m sum_n |<n| D |m>|^2 L(omega - edge - E_n +
 /// E_m)` over the initial eigenstates `m` of the population `p_m` and
 /// the eigenstates `n` of the one-core-hole spectrum `hole`, `L` the
-/// unit line shape of the broadening. The populations are those of the
-/// `ThermalState`: a masked state weighs nothing, a state of a
+/// unit line shape of the broadening, or of the half width a table of
+/// widths gives at the position of the line. The populations are those
+/// of the `ThermalState`: a masked state weighs nothing, a state of a
 /// population below `opts.cutoff` is left out. The spectra of the
 /// channels of a light are averaged by the caller. The energies are the
 /// absolute eigenvalues of the two spectra.
@@ -114,8 +179,9 @@ fn check(opts: &XasOpts) -> Result<(), Error> {
 /// # Errors
 /// Returns `Error::InvalidInput` for an empty or non-finite grid, a
 /// non-finite edge, a `cutoff` outside `[0, 1)`, a width of the
-/// broadening that is not finite and positive, and for spectra that do
-/// not come from the same space, and the errors of
+/// broadening that is not finite and positive, a table of widths that
+/// is not usable, and for spectra that do not come from the same
+/// space, and the errors of
 /// `Diagonalized::cross` for an operator that maps an initial state
 /// outside the blocks of `hole`.
 pub fn xas(
@@ -132,27 +198,12 @@ pub fn xas(
                 .to_owned(),
         ));
     }
-    let z = initial.shifted_partition_function();
-    // the lines: their position on the photon energy axis and their
-    // integrated intensity
+    // the lines: their position on the photon energy axis, their
+    // integrated intensity and their line shape
     let mut lines = Vec::new();
-    for (p, block) in first.blocks.iter().enumerate() {
-        for (q, matrix) in first.cross(hole, d, p, 0.0)? {
-            let target = &hole.blocks[q];
-            for (m, &weight) in initial.weights(p).iter().enumerate() {
-                let population = weight / z;
-                if population < opts.cutoff {
-                    continue;
-                }
-                for (n, &energy) in target.evals.iter().enumerate() {
-                    let intensity = matrix.get(n, m).abs_sqr() * population;
-                    if intensity == 0.0 {
-                        continue;
-                    }
-                    lines.push((opts.edge + energy - block.evals[m], intensity));
-                }
-            }
-        }
+    for &(position, intensity) in &collect(initial, hole, d, opts.edge, opts.cutoff)? {
+        let shape = opts.width.at(opts.broadening, position)?;
+        lines.push((position, intensity, shape));
     }
     let intensity = opts
         .omega
@@ -160,7 +211,7 @@ pub fn xas(
         .map(|&omega| {
             lines
                 .iter()
-                .map(|&(position, intensity)| intensity * line(opts.broadening, omega - position))
+                .map(|&(position, intensity, shape)| intensity * line(shape, omega - position))
                 .sum()
         })
         .collect();
@@ -319,7 +370,8 @@ pub(super) fn coherence(rho: &Matrix, row: &[Complex]) -> f64 {
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for the errors of `xas` about the
-/// options and for a broadening that is not Lorentzian, for a `hole` of
+/// options, for a broadening that is not Lorentzian or a table of
+/// widths, for a `hole` of
 /// another space than the spectrum of `rho`, and the errors of
 /// `Diagonalized::cross` for an operator that maps a state outside the
 /// blocks of `hole`.
@@ -337,6 +389,12 @@ pub fn xas_transient(
                 .to_owned(),
         ));
     };
+    if matches!(opts.width, Width::Table(_)) {
+        return Err(Error::InvalidInput(
+            "xas_transient: the transient spectrum takes the width of the broadening, the amplitude carries the resolvent at the complex energy"
+                .to_owned(),
+        ));
+    }
     let first = rho.spectrum();
     if first.space != hole.space {
         return Err(Error::InvalidInput(
@@ -392,7 +450,7 @@ mod tests {
 
     use crate::linalg::eigh;
     use crate::models::{coulomb_expr, spin_orbit};
-    use crate::spectroscopy::{rixs, rixs_transient};
+    use crate::spectroscopy::{rixs, rixs_transient, xas_lanczos};
     use crate::testing::coherent_levels;
 
     /// A space of `n` fermionic modes on one site.
@@ -541,6 +599,7 @@ mod tests {
             edge: 0.0,
             cutoff: 0.0,
             broadening: Broadening::Gaussian(0.1),
+            width: Width::Constant,
             tolerance: 1e-10,
             krylov: 300,
         };
@@ -623,6 +682,7 @@ mod tests {
             edge,
             cutoff: 0.0,
             broadening: Broadening::Gaussian(0.05),
+            width: Width::Constant,
             tolerance: 1e-10,
             krylov: 300,
         };
@@ -671,6 +731,96 @@ mod tests {
         assert!(agree(&found.intensity, &expected, 1e-13));
     }
 
+    /// The collector gives the lines of the absorption: the core-hole
+    /// atom of the two lines has two of them at `edge - epsilon_c - mu`
+    /// and two at `edge - epsilon_c - mu + U`, one per core spin, of the
+    /// populations as weights; a cutoff between the populations leaves
+    /// the first pair out; `xas` is the sum of the collected lines under
+    /// the line shape, to the bit.
+    #[test]
+    fn the_collector_gives_the_lines_of_the_absorption() {
+        let space = fermions(4);
+        let (u, mu, beta) = (4.0, 0.7, 5.0);
+        let h = pair(u, 0, 1) + number(-mu, 0) + number(-mu, 1) + number(-5.0, 2) + number(-5.0, 3);
+        let opts = DiagOpts::default();
+        let first = diagonalize(
+            &h,
+            &space,
+            &blocks(&[
+                Sector::from_states(&space, vec![0b1100]).expect("sector"),
+                Sector::from_states(&space, vec![0b1101, 0b1110]).expect("sector"),
+            ]),
+            &opts,
+        )
+        .expect("initial");
+        let second = diagonalize(
+            &h,
+            &space,
+            &blocks(&[Sector::from_states(
+                &space,
+                vec![0b0101, 0b1001, 0b0110, 0b1010, 0b0111, 0b1011],
+            )
+            .expect("sector")]),
+            &opts,
+        )
+        .expect("hole");
+        let initial = ThermalState::new(first, beta).expect("state");
+        // the core electron keeps its spin
+        let d = excitation(0, 2) + excitation(1, 3);
+        // the populations: `Z = 1 + 2 exp(beta mu)`
+        let single = (beta * mu).exp();
+        let (empty, occupied) = (1.0 / (1.0 + 2.0 * single), single / (1.0 + 2.0 * single));
+
+        for (edge, cutoff, pairs) in [(1.3, 0.0, 2usize), (-0.6, 0.5 * (empty + occupied), 1)] {
+            // the lines in the order of the collector
+            let found = collect(&initial, &second, &d, edge, cutoff).expect("collect");
+            let mut sorted = found.clone();
+            sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
+            assert_eq!(sorted.len(), 2 * pairs, "edge {edge}, cutoff {cutoff}");
+            // the lines of the singly occupied valence orbital, the
+            // higher ones; the cutoff leaves out the pair of the empty one
+            let (low, high) = (edge + 5.0 - mu, edge + 5.0 - mu + u);
+            for (position, weight) in &sorted[2 * (pairs - 1)..] {
+                assert!(
+                    (position - high).abs() <= 1e-14,
+                    "{position} against {high}"
+                );
+                assert!(
+                    (weight - occupied).abs() <= 1e-12,
+                    "{weight} against {occupied}"
+                );
+            }
+            for (position, weight) in &sorted[..2 * (pairs - 1)] {
+                assert!((position - low).abs() <= 1e-14, "{position} against {low}");
+                assert!((weight - empty).abs() <= 1e-12, "{weight} against {empty}");
+            }
+            // the spectrum is the sum of the lines under the line shape
+            let opts = XasOpts {
+                omega: grid(3.0, 0.005, 1861),
+                edge,
+                cutoff,
+                broadening: Broadening::Lorentzian(0.2),
+                width: Width::Constant,
+                tolerance: 1e-10,
+                krylov: 300,
+            };
+            let spectrum = xas(&initial, &second, &d, &opts).expect("xas");
+            let expected: Vec<f64> = opts
+                .omega
+                .iter()
+                .map(|&w| {
+                    found
+                        .iter()
+                        .map(|&(position, weight)| {
+                            weight * line(Broadening::Lorentzian(0.2), w - position)
+                        })
+                        .sum()
+                })
+                .collect();
+            assert_eq!(spectrum.intensity, expected, "edge {edge}, cutoff {cutoff}");
+        }
+    }
+
     /// For a free ion the absorption does not depend on the light:
     /// isotropic light is the average of the three linear channels, and
     /// equals each linear channel, unpolarized light along any direction
@@ -694,6 +844,7 @@ mod tests {
             edge: 0.0,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.2),
+            width: Width::Constant,
             tolerance: 1e-10,
             krylov: 300,
         };
@@ -785,6 +936,7 @@ mod tests {
             edge: 0.0,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.1),
+            width: Width::Constant,
             tolerance: 1e-10,
             krylov: 300,
         };
@@ -833,6 +985,137 @@ mod tests {
         .expect("hole");
         assert!(matches!(
             xas(&initial, &foreign, &d, &good),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+
+    /// Two valence levels give two lines, at `1` and `3`: the table of
+    /// the widths makes them Lorentzians of the half widths interpolated
+    /// at their positions. The Lanczos path and the transient spectrum,
+    /// which take the resolvent at the width of the broadening, refuse a
+    /// table.
+    #[test]
+    fn the_table_of_the_widths_takes_the_position_of_the_line() {
+        let space = fermions(3);
+        // the valence levels at `-1` and `1`, the core level at `-5`
+        let h = number(-1.0, 0) + number(1.0, 1) + number(-5.0, 2);
+        let opts = DiagOpts::default();
+        let first = diagonalize(
+            &h,
+            &space,
+            &blocks(&[Sector::from_states(&space, vec![0b100]).expect("sector")]),
+            &opts,
+        )
+        .expect("initial");
+        let excited = Sector::from_states(&space, vec![0b001, 0b010]).expect("sector");
+        let hole =
+            diagonalize(&h, &space, &blocks(std::slice::from_ref(&excited)), &opts).expect("hole");
+        let initial = ThermalState::new(first, 1.0).expect("state");
+        let d = excitation(0, 2) + excitation(1, 2);
+        // the lines at `edge - 1 + 5 = 1` and `edge + 1 + 5 = 3`
+        let opts = XasOpts {
+            omega: grid(-4.0, 0.01, 1201),
+            edge: -3.0,
+            cutoff: 0.0,
+            broadening: Broadening::Lorentzian(0.3),
+            width: Width::Constant,
+            tolerance: 1e-10,
+            krylov: 300,
+        };
+        let plain = xas(&initial, &hole, &d, &opts).expect("xas");
+        let expected: Vec<f64> = opts
+            .omega
+            .iter()
+            .map(|&w| lorentzian(w - 1.0, 0.3) + lorentzian(w - 3.0, 0.3))
+            .collect();
+        assert!(
+            agree(&plain.intensity, &expected, 1e-13),
+            "the width of the broadening"
+        );
+
+        let table = opts
+            .clone()
+            .width(Width::Table(vec![(0.0, 0.1), (4.0, 0.5)]));
+        let found = xas(&initial, &hole, &d, &table).expect("xas");
+        let expected: Vec<f64> = opts
+            .omega
+            .iter()
+            .map(|&w| lorentzian(w - 1.0, 0.2) + lorentzian(w - 3.0, 0.4))
+            .collect();
+        assert!(
+            agree(&found.intensity, &expected, 1e-13),
+            "the table of the widths"
+        );
+        // `omega = 2` is the `600`-th point
+        let at = lorentzian(1.0, 0.2) + lorentzian(-1.0, 0.4);
+        assert!(
+            (found.intensity[600] - at).abs() <= 1e-12,
+            "{} against {at}",
+            found.intensity[600]
+        );
+
+        // bad tables, and a table with another profile than the Lorentzian
+        for width in [
+            Width::Table(vec![]),
+            Width::Table(vec![(1.0, 0.1), (0.0, 0.2)]),
+            Width::Table(vec![(0.0, 0.1), (0.0, 0.2)]),
+            Width::Table(vec![(0.0, 0.0)]),
+        ] {
+            let bad = opts.clone().width(width.clone());
+            assert!(
+                matches!(xas(&initial, &hole, &d, &bad), Err(Error::InvalidInput(_))),
+                "{width:?}"
+            );
+        }
+        let voigt = XasOpts {
+            broadening: Broadening::Voigt {
+                sigma: 0.1,
+                gamma: 0.1,
+            },
+            ..opts.clone()
+        };
+        assert!(xas(&initial, &hole, &d, &voigt).is_ok());
+        let bad = voigt.width(Width::Table(vec![(0.0, 0.1)]));
+        assert!(matches!(
+            xas(&initial, &hole, &d, &bad),
+            Err(Error::InvalidInput(_))
+        ));
+        for broadening in [
+            Broadening::Voigt {
+                sigma: 0.0,
+                gamma: 0.1,
+            },
+            Broadening::Voigt {
+                sigma: 0.1,
+                gamma: 0.0,
+            },
+            Broadening::Voigt {
+                sigma: 0.1,
+                gamma: f64::NAN,
+            },
+        ] {
+            let bad = XasOpts {
+                broadening,
+                ..opts.clone()
+            };
+            assert!(
+                matches!(xas(&initial, &hole, &d, &bad), Err(Error::InvalidInput(_))),
+                "{broadening:?}"
+            );
+        }
+
+        // the Lanczos path and the transient spectrum take no table
+        let table = opts.clone().width(Width::Table(vec![(0.0, 0.1)]));
+        let blocks = blocks(std::slice::from_ref(&excited));
+        assert!(xas_lanczos(&initial, &h, &space, &blocks, &d, &opts).is_ok());
+        assert!(matches!(
+            xas_lanczos(&initial, &h, &space, &blocks, &d, &table),
+            Err(Error::InvalidInput(_))
+        ));
+        let rho = thermal(&initial);
+        assert!(xas_transient(&rho, &hole, &d, &opts).is_ok());
+        assert!(matches!(
+            xas_transient(&rho, &hole, &d, &table),
             Err(Error::InvalidInput(_))
         ));
     }
@@ -902,6 +1185,7 @@ mod tests {
             edge: 1.3,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.2),
+            width: Width::Constant,
             tolerance: 1e-10,
             krylov: 300,
         };
@@ -912,6 +1196,7 @@ mod tests {
             gamma_h: 0.3,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.15),
+            width: Width::Constant,
             elastic: true,
             elastic_tolerance: 0.0,
             tolerance: 1e-10,
@@ -978,6 +1263,7 @@ mod tests {
             edge,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(gamma),
+            width: Width::Constant,
             tolerance: 1e-10,
             krylov: 300,
         };
@@ -1033,6 +1319,7 @@ mod tests {
             edge,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(gamma),
+            width: Width::Constant,
             tolerance: 1e-10,
             krylov: 300,
         };
@@ -1097,6 +1384,7 @@ mod tests {
             edge,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(gamma),
+            width: Width::Constant,
             tolerance: 1e-10,
             krylov: 300,
         };
@@ -1256,6 +1544,7 @@ mod tests {
                     edge: 0.0,
                     cutoff: 0.0,
                     broadening: Broadening::Lorentzian(0.2),
+                    width: Width::Constant,
                     tolerance: 1e-10,
                     krylov: 300,
                 }

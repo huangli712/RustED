@@ -6,7 +6,7 @@
 //           on a thermal state, and the absorption and emission spectra
 //
 
-use std::f64::consts::PI;
+use std::f64::consts::{PI, SQRT_2};
 
 use crate::complex::Complex;
 use crate::correlation::multi_time::oddness;
@@ -16,6 +16,7 @@ use crate::ops::Expr;
 use crate::spectrum::ThermalState;
 
 use crate::correlation::bosonic::{hadamard_reverse, leading, leading_pairs, leading_to};
+use crate::linalg::faddeeva;
 
 /// The line shape of the absorption and the emission spectra, of unit
 /// integral.
@@ -28,6 +29,92 @@ pub enum Broadening {
     /// A Gaussian of the standard deviation `sigma`,
     /// `exp(-x^2 / (2 sigma^2)) / (sigma sqrt(2 pi))`.
     Gaussian(f64),
+
+    /// A Voigt profile, the convolution of a Gaussian of the standard
+    /// deviation `sigma` and a Lorentzian of the half width `gamma`:
+    /// `Re w(z) / (sigma sqrt(2 pi))` with `z = (x + i gamma) / (sigma
+    /// sqrt 2)`, `w` the Faddeeva function. It tends to the Gaussian as
+    /// `gamma -> 0` and to the Lorentzian as `sigma -> 0`; its relative
+    /// error is of the order of `1e-4`.
+    Voigt {
+        /// The standard deviation of the Gaussian.
+        sigma: f64,
+
+        /// The half width of the Lorentzian.
+        gamma: f64,
+    },
+}
+
+/// The width of the lines of the spectra of the X-ray spectroscopy, `L`
+/// the line shape of the broadening of the options.
+#[derive(Clone, Debug)]
+pub enum Width {
+    /// Every line takes the width of `L`.
+    Constant,
+
+    /// The lines are Lorentzian, of the half width interpolated
+    /// linearly between the `(energy, half width)` of the table at the
+    /// position of the line and held at the ends of the table; `L` is
+    /// then the Lorentzian alone.
+    Table(Vec<(f64, f64)>),
+}
+
+impl Width {
+    /// The line shape of the line at the `position`.
+    pub(crate) fn at(&self, broadening: Broadening, position: f64) -> Result<Broadening, Error> {
+        self.check(broadening)?;
+        match self {
+            Width::Constant => Ok(broadening),
+            Width::Table(table) => Ok(Broadening::Lorentzian(half_width(table, position))),
+        }
+    }
+
+    /// The width is usable: a table is not empty, holds finite energies
+    /// in strict ascent and finite positive half widths, and goes with
+    /// the Lorentzian alone.
+    pub(crate) fn check(&self, broadening: Broadening) -> Result<(), Error> {
+        let Width::Table(table) = self else {
+            return Ok(());
+        };
+        let refuse = |what: &str| Error::InvalidInput(format!("the table of the widths {what}"));
+        if !matches!(broadening, Broadening::Lorentzian(_)) {
+            return Err(refuse("goes with the Lorentzian broadening alone"));
+        }
+        if table.is_empty() {
+            return Err(refuse("is empty"));
+        }
+        if table
+            .iter()
+            .any(|&(energy, half)| !energy.is_finite() || !half.is_finite() || half <= 0.0)
+        {
+            return Err(refuse(
+                "holds an energy that is not finite or a half width not finite and positive",
+            ));
+        }
+        if table.windows(2).any(|pair| pair[0].0 >= pair[1].0) {
+            return Err(refuse("holds energies that do not ascend strictly"));
+        }
+        Ok(())
+    }
+}
+
+/// The half width of the `table` at the `energy`: linear between its
+/// points, held at its ends. The table is not empty and ascends.
+fn half_width(table: &[(f64, f64)], energy: f64) -> f64 {
+    if energy <= table[0].0 {
+        return table[0].1;
+    }
+    let last = table.len() - 1;
+    if energy >= table[last].0 {
+        return table[last].1;
+    }
+    let next = table
+        .iter()
+        .position(|&(point, _)| point >= energy)
+        .unwrap_or(last);
+    let (previous, following) = (table[next - 1], table[next]);
+    let share = (energy - previous.0) / (following.0 - previous.0);
+    previous.1 + share * (following.1 - previous.1)
 }
 
 /// The terms of one pair of blocks of a response.
@@ -158,6 +245,10 @@ impl Response {
         match broadening {
             Broadening::Lorentzian(eta) => width(eta, "eta")?,
             Broadening::Gaussian(sigma) => width(sigma, "sigma")?,
+            Broadening::Voigt { sigma, gamma } => {
+                width(sigma, "sigma")?;
+                width(gamma, "gamma")?
+            }
         };
         frequencies(omega)?;
         Ok(omega
@@ -279,6 +370,10 @@ pub(crate) fn line(broadening: Broadening, x: f64) -> f64 {
         Broadening::Gaussian(sigma) => {
             (-x * x / (2.0 * sigma * sigma)).exp() / (sigma * (2.0 * PI).sqrt())
         }
+        Broadening::Voigt { sigma, gamma } => {
+            let scale = sigma * SQRT_2;
+            faddeeva(Complex::new(x / scale, gamma / scale)).re / (sigma * (2.0 * PI).sqrt())
+        }
     }
 }
 
@@ -308,12 +403,19 @@ mod tests {
 
     use std::f64::consts::PI;
 
-    use crate::basis::{Factor, FactorId, Sector, Space};
+    use serde_json::Value;
+
+    use crate::basis::{BlockBasis, Charge, Factor, FactorId, Sector, Space};
+    use crate::correlation::{DynamicsOpts, TransportOpts};
     use crate::greens::{LehmannOpts, lehmann_single};
     use crate::linalg::eigh;
+    use crate::models::{Exchange, Hopping, Lattice};
     use crate::ops::Elem;
+    use crate::spectrum::{DiagOpts, ThermalState};
 
-    use crate::correlation::susceptibility;
+    use crate::correlation::{conductivity, response_functions, susceptibility};
+    use crate::models::{bond_kinetic, current, heisenberg_lattice, hubbard_lattice};
+    use crate::spectrum::{diagonalize, diagonalize_thermal, spin_sz};
     use crate::testing::{atom, dense_weights, hubbard, thermal};
 
     /// The annihilator of the mode.
@@ -753,5 +855,469 @@ mod tests {
             chi.retarded(&[f64::NAN], 0.1).is_err()
                 && chi.spectral_function(&[f64::NAN], 0.1).is_err()
         );
+    }
+
+    /// The regular conductivity of `conductivity` is the retarded
+    /// response of the current line by line: on the half-filled block of
+    /// the Hubbard ring of four sites at `beta = 5`, its low states kept
+    /// and the others left out, every pair of eigenstates of the kernel
+    /// with a gap gives the line `pi (w_m - w_n) K / (Z V Delta)` with
+    /// `K = <m|J|n><n|J|m>` and `Delta = E_n - E_m`, the weights and `Z`
+    /// counted as `conductivity` does, over the kept states alone, a
+    /// state left out weighing nothing; convolved with the Lorentzian the
+    /// lines are `sigma_reg`.
+    #[test]
+    fn the_conductivity_is_the_response_line_by_line() {
+        let lattice = Lattice::chain(4, true).expect("lattice");
+        let hopping = Hopping {
+            t: vec![1.0],
+            flux: 0.0,
+        };
+        let model = hubbard_lattice(&lattice, &hopping, &[4.0; 4], 2.0).expect("model");
+        let j = current(&lattice, &hopping, 0).expect("current");
+        let tau = bond_kinetic(&lattice, &hopping, 0).expect("bond_kinetic");
+        let (space, h) = (&model.space, &model.hamiltonian);
+        let blocks = [BlockBasis::Fock(
+            Sector::new(space, &[Charge::NFermion(4)]).expect("sector"),
+        )];
+        let volume = lattice.volume();
+        let (beta, degeneracy, width) = (5.0, 1e-8, 0.1);
+        // the states kept: the lowest ones up to a gap of the spectrum,
+        // so that no multiplet is cut by the limit
+        let diagonalized =
+            diagonalize(h, space, &blocks, &DiagOpts::default()).expect("diagonalize");
+        let e: Vec<f64> = diagonalized.blocks[0].evals.clone();
+        let cut = (5..e.len())
+            .find(|&k| e[k] - e[k - 1] > 0.1)
+            .expect("a gap of the spectrum");
+        let dynamics = DynamicsOpts {
+            cutoff: 0.0,
+            max_states: cut,
+            ..DynamicsOpts::default()
+        };
+        let opts = TransportOpts {
+            beta: Some(beta),
+            degeneracy,
+            width,
+            dynamics: dynamics.clone(),
+        };
+        let omega: Vec<f64> = (-48..=48).map(|n| 0.25 * n as f64).collect();
+        let found =
+            conductivity(h, space, &blocks, &j, &tau, volume, &omega, &opts).expect("conductivity");
+
+        // the states `diagonalize_thermal` kept are the lowest `cut` ones
+        let kept = diagonalize_thermal(
+            h,
+            space,
+            &blocks,
+            beta,
+            dynamics.cutoff,
+            dynamics.max_states,
+            &dynamics.lanczos,
+        )
+        .expect("low states");
+        assert_eq!(kept.blocks[0].evals.len(), cut);
+        for (k, &energy) in kept.blocks[0].evals.iter().enumerate() {
+            assert!(
+                (energy - e[k]).abs() <= 1e-8,
+                "the state {k}: {energy} against {}",
+                e[k]
+            );
+        }
+
+        // the response on the thermal state of every state of the block
+        let state = ThermalState::new(diagonalized, beta).expect("thermal state");
+        let retarded = response(&state, &j, &j).expect("response");
+        let emin = state.diagonalized().emin;
+        let z: f64 = e[..cut]
+            .iter()
+            .map(|&energy| (-beta * (energy - emin)).exp())
+            .sum();
+        let mut lines = Vec::new();
+        for part in &retarded.parts {
+            // `J` maps the block into itself: its rows and its columns
+            // are the same eigenstates, the ones of the block
+            assert!(part.rows.iter().eq(part.cols.iter()));
+            assert!(
+                part.rows
+                    .iter()
+                    .zip(&e)
+                    .all(|(&shifted, &energy)| (shifted + emin - energy).abs() <= 1e-12)
+            );
+            for (m, &em) in part.rows.iter().enumerate() {
+                for (n, &en) in part.cols.iter().enumerate() {
+                    let kernel = part.kernel.get(m, n).re;
+                    let gap = en - em;
+                    if kernel == 0.0 || gap.abs() <= degeneracy {
+                        continue;
+                    }
+                    let (w_m, w_n) = (
+                        if m < cut { part.wm[m] } else { 0.0 },
+                        if n < cut { part.wn[n] } else { 0.0 },
+                    );
+                    if w_m != w_n {
+                        lines.push((gap, PI * (w_m - w_n) * kernel / (z * volume * gap)));
+                    }
+                }
+            }
+        }
+        assert!(!lines.is_empty());
+        // the lines at the two sides of zero frequency: the kept pairs
+        // and the pairs with a state left out, in a direction each
+        println!(
+            "the block of {} states, {cut} kept: {} lines from the kernel, {} of the call",
+            e.len(),
+            lines.len(),
+            found.lines.len()
+        );
+        for (n, &omega) in omega.iter().enumerate() {
+            let expected: f64 = lines
+                .iter()
+                .map(|&(at, weight)| weight * line(Broadening::Lorentzian(width), omega - at))
+                .sum();
+            assert!(
+                (found.sigma_reg[n] - expected).abs() <= 1e-10,
+                "at {omega}: {} against {}",
+                found.sigma_reg[n],
+                expected
+            );
+        }
+    }
+
+    /// The fixture of SciPy, `tests/fixtures/lineshape.json`.
+    fn lineshape() -> Value {
+        serde_json::from_str(include_str!("../../tests/fixtures/lineshape.json"))
+            .expect("lineshape.json")
+    }
+
+    /// The numbers of a list of the fixture.
+    fn numbers(value: &Value) -> Vec<f64> {
+        value
+            .as_array()
+            .expect("a list")
+            .iter()
+            .map(|x| x.as_f64().expect("a number"))
+            .collect()
+    }
+
+    /// The Gaussian of unit integral.
+    fn gaussian(x: f64, sigma: f64) -> f64 {
+        (-x * x / (2.0 * sigma * sigma)).exp() / (sigma * (2.0 * PI).sqrt())
+    }
+
+    /// The Lorentzian of unit integral.
+    fn lorentzian(x: f64, eta: f64) -> f64 {
+        eta / (PI * (x * x + eta * eta))
+    }
+
+    /// A case of the fixture: its Voigt profile, its regular grid and
+    /// the values of SciPy on it.
+    fn profile(case: &Value) -> (Broadening, Vec<f64>, Vec<f64>) {
+        let broadening = Broadening::Voigt {
+            sigma: case["sigma"].as_f64().expect("sigma"),
+            gamma: case["gamma"].as_f64().expect("gamma"),
+        };
+        let start = case["start"].as_f64().expect("start");
+        let step = case["step"].as_f64().expect("step");
+        let values = numbers(&case["value"]);
+        let grid: Vec<f64> = (0..values.len()).map(|k| start + step * k as f64).collect();
+        (broadening, grid, values)
+    }
+
+    /// The Voigt profile agrees with the profile of SciPy, and a lone
+    /// line of the absorption takes it.
+    #[test]
+    fn the_voigt_profile_agrees_with_scipy() {
+        let data = lineshape();
+        let cases = data["voigt"].as_array().expect("the cases");
+        assert_eq!(cases.len(), 2);
+        let mut worst: f64 = 0.0;
+        for case in cases {
+            let (broadening, grid, values) = profile(case);
+            for (x, &expected) in grid.iter().zip(&values) {
+                let relative = (line(broadening, *x) - expected).abs() / expected.abs();
+                worst = worst.max(relative);
+            }
+        }
+        assert!(worst <= 1e-4, "the worst relative error {worst:e}");
+
+        // a lone line: the field split of the atom, the ground state alone
+        let (u, mu, field, beta) = (1.7, 0.6, 0.9, 40.0);
+        let (space, h, up, down) = magnetized(u, mu, field);
+        let state = thermal(&h, &space, beta);
+        let omegas: Vec<f64> = (-40..=40).map(|k| field + 0.1 * f64::from(k)).collect();
+        let broadening = Broadening::Voigt {
+            sigma: 0.3,
+            gamma: 0.2,
+        };
+        let found = response(&state, &sminus(up, down), &splus(up, down))
+            .expect("response")
+            .absorption(&omegas, broadening)
+            .expect("the absorption");
+        for (x, &value) in omegas.iter().zip(&found) {
+            let expected = line(broadening, x - field);
+            assert!(
+                (value - expected).abs() <= 1e-13 * expected,
+                "at {x}: {value} against {expected}"
+            );
+        }
+    }
+
+    /// As `gamma -> 0` the Voigt profile is the Gaussian on a bounded
+    /// interval about the centre, as `sigma -> 0` the Lorentzian away
+    /// from it.
+    #[test]
+    fn the_voigt_profile_has_its_limits() {
+        let thin = Broadening::Voigt {
+            sigma: 1.0,
+            gamma: 1e-6,
+        };
+        let mut worst: f64 = 0.0;
+        for step in -300..=300 {
+            let x = 0.01 * f64::from(step);
+            worst = worst.max((line(thin, x) - gaussian(x, 1.0)).abs());
+        }
+        assert!(worst <= 1e-4, "against the Gaussian on |x| <= 3: {worst:e}");
+        // the exact profile parts from the Gaussian at `x = 3` already
+        let data = lineshape();
+        let (_, grid, values) = profile(&data["voigt"][0]);
+        let k = 220;
+        let relative = (values[k] - gaussian(grid[k], 1.0)).abs() / gaussian(grid[k], 1.0);
+        assert!(
+            (1.2e-5..=1.4e-5).contains(&relative),
+            "at x = 3: {relative:e}"
+        );
+
+        let narrow = Broadening::Voigt {
+            sigma: 1e-3,
+            gamma: 1.0,
+        };
+        let mut worst: f64 = 0.0;
+        for step in -80..=80 {
+            let x = 0.1 * f64::from(step);
+            if x.abs() >= 0.5 {
+                let relative = (line(narrow, x) - lorentzian(x, 1.0)).abs() / lorentzian(x, 1.0);
+                worst = worst.max(relative);
+            }
+        }
+        assert!(
+            worst <= 1e-4,
+            "against the Lorentzian on 0.5 <= |x| <= 8: {worst:e}"
+        );
+    }
+
+    /// The Voigt profile is of unit integral: its area over the wide
+    /// grid of the fixture and the Lorentzian tail beyond it, and the
+    /// area of the reference of SciPy the same way.
+    #[test]
+    fn the_voigt_profile_is_of_unit_integral() {
+        let data = lineshape();
+        let cases = data["area"].as_array().expect("the cases");
+        assert_eq!(cases.len(), 2);
+        for case in cases {
+            let (broadening, grid, values) = profile(case);
+            let gamma = case["gamma"].as_f64().expect("gamma");
+            let step = case["step"].as_f64().expect("step");
+            let end = grid[grid.len() - 1];
+            let tail = 1. - (2. / PI) * (end / gamma).atan();
+            let reference = integrate(&values, step) + tail;
+            assert!((reference - 1.0).abs() <= 1e-9, "SciPy: {reference}");
+            let ours: Vec<f64> = grid.iter().map(|&x| line(broadening, x)).collect();
+            let area = integrate(&ours, step) + tail;
+            assert!((area - 1.0).abs() <= 1e-4, "the profile: {area}");
+        }
+    }
+
+    /// A Voigt profile without a Gaussian or without a Lorentzian part
+    /// is refused, as a profile of no width is.
+    #[test]
+    fn a_voigt_profile_of_no_width_is_refused() {
+        let (space, h, up, down) = magnetized(1.7, 0.6, 0.9);
+        let state = thermal(&h, &space, 3.0);
+        let pair = response(&state, &splus(up, down), &sminus(up, down)).expect("response");
+        for broadening in [
+            Broadening::Voigt {
+                sigma: 0.0,
+                gamma: 0.2,
+            },
+            Broadening::Voigt {
+                sigma: 0.3,
+                gamma: 0.0,
+            },
+            Broadening::Voigt {
+                sigma: f64::NAN,
+                gamma: 0.2,
+            },
+            Broadening::Voigt {
+                sigma: 0.3,
+                gamma: f64::INFINITY,
+            },
+        ] {
+            assert!(
+                matches!(
+                    pair.absorption(&[0.9], broadening),
+                    Err(Error::InvalidInput(_))
+                ),
+                "{broadening:?}"
+            );
+            assert!(
+                matches!(
+                    pair.emission(&[0.9], broadening),
+                    Err(Error::InvalidInput(_))
+                ),
+                "{broadening:?}"
+            );
+        }
+    }
+
+    /// The table of the widths gives the Lorentzian of the half width
+    /// interpolated linearly at the position of the line and held at the
+    /// ends of the table; the constant width leaves the broadening.
+    #[test]
+    fn the_table_of_the_widths_interpolates() {
+        let broadening = Broadening::Gaussian(0.3);
+        assert!(matches!(
+            Width::Constant.at(broadening, 7.0),
+            Ok(Broadening::Gaussian(0.3))
+        ));
+        assert!(
+            Width::Constant
+                .check(Broadening::Voigt {
+                    sigma: 1.0,
+                    gamma: 0.1
+                })
+                .is_ok()
+        );
+
+        let table = Width::Table(vec![(0.0, 0.1), (4.0, 0.5), (6.0, 0.5)]);
+        for (position, half) in [
+            (-3.0, 0.1),
+            (0.0, 0.1),
+            (1.0, 0.2),
+            (2.0, 0.3),
+            (4.0, 0.5),
+            (5.0, 0.5),
+            (9.0, 0.5),
+        ] {
+            match table.at(Broadening::Lorentzian(0.3), position) {
+                Ok(Broadening::Lorentzian(eta)) => {
+                    assert!(
+                        (eta - half).abs() <= 1e-15,
+                        "at {position}: {eta} against {half}"
+                    );
+                }
+                other => panic!("at {position}: {other:?}"),
+            }
+        }
+    }
+
+    /// A table that is empty, out of order, of a half width that is not
+    /// finite and positive, or that goes with another profile than the
+    /// Lorentzian is refused.
+    #[test]
+    fn a_bad_table_of_the_widths_is_refused() {
+        let table = |entries: &[(f64, f64)]| Width::Table(entries.to_vec());
+        for width in [
+            table(&[]),
+            table(&[(1.0, 0.1), (0.0, 0.2)]),
+            table(&[(0.0, 0.1), (0.0, 0.2)]),
+            table(&[(0.0, 0.0)]),
+            table(&[(0.0, -0.1)]),
+            table(&[(f64::NAN, 0.1)]),
+            table(&[(0.0, f64::INFINITY)]),
+        ] {
+            assert!(
+                matches!(
+                    width.check(Broadening::Lorentzian(0.3)),
+                    Err(Error::InvalidInput(_))
+                ),
+                "{width:?}"
+            );
+            assert!(
+                width.at(Broadening::Lorentzian(0.3), 1.0).is_err(),
+                "{width:?}"
+            );
+        }
+        for broadening in [
+            Broadening::Gaussian(0.3),
+            Broadening::Voigt {
+                sigma: 1.0,
+                gamma: 0.1,
+            },
+        ] {
+            assert!(matches!(
+                table(&[(0.0, 0.1)]).check(broadening),
+                Err(Error::InvalidInput(_))
+            ));
+        }
+    }
+
+    /// The first-order response function of `response_functions` is
+    /// minus the retarded response rebuilt in the time domain from the
+    /// lines of `response`,
+    /// `<<B; A>>^R(t) = -i sum_{mn} (p_m - p_n) <m|B|n><n|A|m>
+    /// e^{i (E_m - E_n) t}` for `t > 0`, while `R^{(1)}(g) = i <[B(g),
+    /// A]>`: on the Heisenberg chain of eight spins with `A = S^z_0` and
+    /// `B = S^z_5`, value by value to `1e-12`.
+    #[test]
+    fn the_first_order_response_function_is_the_retarded_response() {
+        let lattice = Lattice::chain(8, false).expect("the chain");
+        let exchange = Exchange {
+            j: vec![1.0],
+            delta: vec![0.0],
+            dm: vec![0.0],
+            field: 0.0,
+        };
+        let model = heisenberg_lattice(&lattice, &exchange).expect("the model");
+        // the sectors of the total spin projection, the charge twice
+        // the projection: `-2` per spin pointing down
+        let blocks: Vec<BlockBasis> = (0..=8)
+            .map(|down| {
+                BlockBasis::Fock(
+                    Sector::new(&model.space, &[Charge::Sz(8 - 2 * down as isize)])
+                        .expect("the sector"),
+                )
+            })
+            .collect();
+        let diag = diagonalize(
+            &model.hamiltonian,
+            &model.space,
+            &blocks,
+            &DiagOpts::default(),
+        )
+        .expect("the diagonalization");
+        let state = ThermalState::new(diag, 3.0).expect("the thermal state");
+        let (a, b) = (spin_sz(FactorId::new(0)), spin_sz(FactorId::new(5)));
+        let retarded = response(&state, &a, &b).expect("the response");
+        let grid = [0.2, 0.5, 0.9, 1.6, 2.7];
+        let found = response_functions(&state, state.diagonalized(), &a, &b, &grid, &[], &[])
+            .expect("the response functions");
+        assert_eq!(found.first.len(), grid.len());
+        let mut size = 0.0f64;
+        for (k, &t) in grid.iter().enumerate() {
+            let mut value = Complex::ZERO;
+            for part in &retarded.parts {
+                for (m, &em) in part.rows.iter().enumerate() {
+                    for (n, &en) in part.cols.iter().enumerate() {
+                        let kernel = part.kernel.get(m, n);
+                        if kernel == Complex::ZERO {
+                            continue;
+                        }
+                        value += kernel.scale(part.wm[m] - part.wn[n])
+                            * Complex::from_polar(1.0, (em - en) * t);
+                    }
+                }
+            }
+            // `-i`, and the weights over `Z_shift`
+            let value = value.scale(1.0 / retarded.z_shift) * Complex::new(0.0, -1.0);
+            size += value.re * value.re;
+            assert!(value.im.abs() <= 1e-12, "t = {t}: {value}");
+            assert!(
+                (value.re + found.first[k]).abs() <= 1e-12,
+                "t = {t}: the response {value}, the response function {}",
+                found.first[k]
+            );
+        }
+        assert!(size >= 1e-6, "{size:e}");
     }
 }

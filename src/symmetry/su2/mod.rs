@@ -10,4 +10,4 @@
 mod basis;
 mod reduced;
 
-pub use basis::{Member, Su2};
+pub use basis::{AngularObject, Member, Su2};

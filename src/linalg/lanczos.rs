@@ -88,7 +88,7 @@ pub(crate) struct Rng(pub(crate) u64);
 
 impl Rng {
     /// The next uniform number in `[0, 1)`.
-    fn next(&mut self) -> f64 {
+    pub(crate) fn next(&mut self) -> f64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;

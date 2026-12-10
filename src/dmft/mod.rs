@@ -13,6 +13,7 @@ mod bath_symmetry;
 mod bethe;
 mod bethe_sc;
 mod solver;
+mod solver_lanczos;
 mod solver_t0;
 
 pub use bath_fit::{BathFit, BathFitOpts, FitStatus};
@@ -24,6 +25,7 @@ pub use solver::{
     BathMethod, FullSpectrum, ImpurityInput, ImpurityOutput, ImpuritySolver, ScBath,
     ScImpurityInput, ScImpurityOutput, SolverMode,
 };
+pub use solver_lanczos::{LanczosReport, LanczosSolver};
 pub use solver_t0::GroundState;
 
 pub use bath_fit::{fit_star, refine_star};

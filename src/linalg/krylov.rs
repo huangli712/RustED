@@ -7,6 +7,8 @@
 //           the operator applied to that vector
 //
 
+use std::sync::OnceLock;
+
 use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
@@ -19,8 +21,15 @@ use crate::linalg::project;
 /// subspace.
 const BREAKDOWN: f64 = 32.0 * f64::EPSILON;
 
+/// A start vector whose norm off the deflating vectors is below this
+/// fraction of its norm lies in their span.
+const DEFLATED: f64 = 1e-8;
+
 /// The product of an operator: `matvec(x)` is `H x`.
 pub(crate) type Product<'a> = dyn Fn(&[Complex]) -> Result<Vec<Complex>, Error> + 'a;
+
+/// The eigendecomposition of a tridiagonal matrix, kept once taken.
+type Decomposition = Result<(Vec<f64>, Matrix), Error>;
 
 /// The Lanczos tridiagonalization of a Hermitian operator `H` on the
 /// Krylov space of a start vector `b`: the orthonormal basis
@@ -46,6 +55,9 @@ pub(crate) struct Krylov {
     /// Whether the recursion ended by a breakdown before the `m`-th
     /// vector: the start vector spans an invariant subspace.
     invariant: bool,
+
+    /// The eigendecomposition of `T_k`, taken once.
+    eigen: OnceLock<Decomposition>,
 }
 
 impl Krylov {
@@ -53,6 +65,39 @@ impl Krylov {
     /// by a breakdown before the `m`-th vector.
     pub(crate) fn invariant(&self) -> bool {
         self.invariant
+    }
+
+    /// The vectors of the basis, `q_1, ..., q_k`.
+    pub(crate) fn basis(&self) -> &[Vec<Complex>] {
+        &self.basis
+    }
+
+    /// The diagonal of `T_k`.
+    pub(crate) fn alphas(&self) -> &[f64] {
+        &self.alphas
+    }
+
+    /// The off-diagonal of `T_k`: `betas[j]` couples the vectors `j` and
+    /// `j + 1`, the last one being zero.
+    pub(crate) fn betas(&self) -> &[f64] {
+        &self.betas
+    }
+
+    /// The norm of the start vector.
+    pub(crate) fn norm(&self) -> f64 {
+        self.norm
+    }
+
+    /// The eigendecomposition of `T_k`: the eigenvalues ascending and the
+    /// normalized eigenvectors by columns, taken once and kept.
+    ///
+    /// # Errors
+    /// Returns the errors of `eigh`.
+    pub(crate) fn eigen(&self) -> Result<(&[f64], &Matrix), Error> {
+        match self.eigen.get_or_init(|| eigh(&self.matrix())) {
+            Ok((values, vectors)) => Ok((values.as_slice(), vectors)),
+            Err(error) => Err(error.clone()),
+        }
     }
 
     /// `exp(-beta (H - shift)) b` for every `beta` of `betas`, in their
@@ -63,15 +108,16 @@ impl Krylov {
     /// # Errors
     /// Returns the errors of `eigh`.
     pub(crate) fn exp_minus(&self, betas: &[f64], shift: f64) -> Result<Vec<Vec<Complex>>, Error> {
-        let (values, vectors) = eigh(&self.matrix())?;
-        Ok(betas
+        let (values, vectors) = self.eigen()?;
+        let coordinates: Vec<Vec<Complex>> = betas
             .iter()
             .map(|&beta| {
-                self.on_eigen(&values, &vectors, |theta| {
+                self.coordinates(values, vectors, |theta| {
                     Complex::from((-beta * (theta - shift)).exp())
                 })
             })
-            .collect())
+            .collect();
+        self.expand(&coordinates)
     }
 
     /// `(z - H)^-1 b`, the resolvent, for every `z` of `zs` in their
@@ -82,15 +128,16 @@ impl Krylov {
     /// # Errors
     /// Returns the errors of `eigh`.
     pub(crate) fn resolvents(&self, zs: &[Complex]) -> Result<Vec<Vec<Complex>>, Error> {
-        let (values, vectors) = eigh(&self.matrix())?;
-        Ok(zs
+        let (values, vectors) = self.eigen()?;
+        let coordinates: Vec<Vec<Complex>> = zs
             .iter()
             .map(|z| {
-                self.on_eigen(&values, &vectors, |theta| {
+                self.coordinates(values, vectors, |theta| {
                     Complex::ONE / (*z - Complex::from(theta))
                 })
             })
-            .collect())
+            .collect();
+        self.expand(&coordinates)
     }
 
     /// The spectral measure of the start vector: the eigenvalues of
@@ -100,11 +147,40 @@ impl Krylov {
     /// # Errors
     /// Returns the errors of `eigh`.
     pub(crate) fn spectral_measure(&self) -> Result<(Vec<f64>, Vec<f64>), Error> {
-        let (values, vectors) = eigh(&self.matrix())?;
+        let (values, vectors) = self.eigen()?;
         let weights = (0..values.len())
             .map(|i| vectors.get(0, i).abs_sqr() * self.norm * self.norm)
             .collect();
-        Ok((values, weights))
+        Ok((values.to_vec(), weights))
+    }
+
+    /// The vectors `sum_j coordinates[k][j] q_j` over the stored basis,
+    /// one per `coordinates[k]`, in the order of the vectors of the basis.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for a list of coordinates that is
+    /// not as long as the basis.
+    pub(crate) fn expand(&self, coordinates: &[Vec<Complex>]) -> Result<Vec<Vec<Complex>>, Error> {
+        if coordinates
+            .iter()
+            .any(|vector| vector.len() != self.basis.len())
+        {
+            return Err(Error::InvalidInput(format!(
+                "Krylov::expand: one coordinate per vector of the basis, {} vectors",
+                self.basis.len()
+            )));
+        }
+        let mut out = Vec::with_capacity(coordinates.len());
+        for coordinates in coordinates {
+            let mut vector = vec![Complex::ZERO; self.basis[0].len()];
+            for (coordinate, q) in coordinates.iter().zip(&self.basis) {
+                for (x, &y) in vector.iter_mut().zip(q) {
+                    *x += *coordinate * y;
+                }
+            }
+            out.push(vector);
+        }
+        Ok(out)
     }
 
     /// The tridiagonal matrix `T_k`.
@@ -121,15 +197,14 @@ impl Krylov {
         t
     }
 
-    /// `|b| Q_k f(T_k) e_1` for the eigendecomposition `values`,
-    /// `vectors` of `T_k`.
-    fn on_eigen(
+    /// The coordinates of `|b| f(T_k) e_1` on the basis, in the
+    /// eigendecomposition `values`, `vectors` of `T_k`.
+    fn coordinates(
         &self,
         values: &[f64],
         vectors: &Matrix,
         f: impl Fn(f64) -> Complex,
     ) -> Vec<Complex> {
-        // `|b| f(T_k) e_1` in the coordinates of the basis
         let mut coordinates = vec![Complex::ZERO; self.alphas.len()];
         for (i, &theta) in values.iter().enumerate() {
             let weight = f(theta) * vectors.get(0, i) * Complex::from(self.norm);
@@ -137,13 +212,7 @@ impl Krylov {
                 *coordinate += weight * vectors.get(j, i);
             }
         }
-        let mut out = vec![Complex::ZERO; self.basis[0].len()];
-        for (coordinate, q) in coordinates.into_iter().zip(&self.basis) {
-            for (x, &y) in out.iter_mut().zip(q) {
-                *x += coordinate * y;
-            }
-        }
-        out
+        coordinates
     }
 }
 
@@ -151,7 +220,9 @@ impl Krylov {
 /// product `matvec(x) = H x` on the Krylov space of the `start` vector
 /// `b`: at most `m` vectors, the dimension of the space at most. The
 /// recursion ends with `invariant` set when the basis spans an invariant
-/// subspace before the `m`-th vector.
+/// subspace before the `m`-th vector. The Krylov space is that of the
+/// start vector alone; `tridiagonalize_deflated` keeps it orthogonal to
+/// given vectors.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for an empty space, `m = 0`, a start
@@ -163,6 +234,34 @@ pub(crate) fn tridiagonalize(
     matvec: &Product,
     start: &[Complex],
     m: usize,
+) -> Result<Krylov, Error> {
+    tridiagonalize_deflated(dim, matvec, start, m, &[])
+}
+
+/// The Lanczos tridiagonalization of the Hermitian operator given by its
+/// product `matvec(x) = H x` on the Krylov space of the `start` vector
+/// `b`, kept orthogonal to the deflating vectors `deflate`, which must
+/// be orthonormal: the operator is `P H P`, `P` projecting onto their
+/// complement. The start vector is projected onto the complement and
+/// normalized, and every new vector is reorthogonalized twice against
+/// the basis and twice against the deflating vectors. At most `m`
+/// vectors, the dimension of the space at most; the recursion ends with
+/// `invariant` set when the basis spans an invariant subspace before the
+/// `m`-th vector. Without deflating vectors the result is that of
+/// `tridiagonalize`, bit for bit.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for what `tridiagonalize` refuses, for
+/// a deflating vector of another length than the space and for a start
+/// vector lying in the span of the deflating vectors, its norm off them
+/// below `1e-8` of its norm; the errors of `matvec` are passed on
+/// unchanged.
+pub(crate) fn tridiagonalize_deflated(
+    dim: usize,
+    matvec: &Product,
+    start: &[Complex],
+    m: usize,
+    deflate: &[Vec<Complex>],
 ) -> Result<Krylov, Error> {
     if dim == 0 {
         return Err(Error::InvalidInput(
@@ -180,14 +279,35 @@ pub(crate) fn tridiagonalize(
             start.len()
         )));
     }
-    let norm_start = norm(start);
-    if start.iter().any(|z| !z.is_finite()) || norm_start == 0.0 {
+    if start.iter().any(|z| !z.is_finite()) {
+        return Err(Error::InvalidInput(
+            "tridiagonalize: the start vector must be finite and non-zero".to_owned(),
+        ));
+    }
+    for vector in deflate {
+        if vector.len() != dim {
+            return Err(Error::InvalidInput(format!(
+                "tridiagonalize_deflated: a deflating vector has {} elements on a space of dimension {dim}",
+                vector.len()
+            )));
+        }
+    }
+    // the start vector on the complement of the deflating vectors
+    let mut first: Vec<Complex> = start.to_vec();
+    let whole = norm(start);
+    project(&mut first, deflate);
+    project(&mut first, deflate);
+    let norm_start = norm(&first);
+    if norm_start == 0.0 || (!deflate.is_empty() && norm_start <= DEFLATED * whole) {
         return Err(Error::InvalidInput(
             "tridiagonalize: the start vector must be finite and non-zero".to_owned(),
         ));
     }
     let m = m.min(dim);
-    let mut v: Vec<Complex> = start.iter().map(|z| z.scale(norm_start.recip())).collect();
+    for x in first.iter_mut() {
+        *x = x.scale(norm_start.recip());
+    }
+    let mut v = first;
     let mut basis: Vec<Vec<Complex>> = Vec::with_capacity(m);
     let mut alphas: Vec<f64> = Vec::with_capacity(m);
     let mut betas: Vec<f64> = Vec::new();
@@ -213,9 +333,11 @@ pub(crate) fn tridiagonalize(
             }
         }
         // the basis is kept whole: the new direction is orthogonal to
-        // every vector of it, twice
+        // every vector of it and to the deflating vectors, twice
         project(&mut w, &basis);
         project(&mut w, &basis);
+        project(&mut w, deflate);
+        project(&mut w, deflate);
         let beta = norm(&w);
         alphas.push(alpha);
         if beta <= BREAKDOWN * scale(alpha, betas.last()) {
@@ -242,6 +364,7 @@ pub(crate) fn tridiagonalize(
         betas,
         norm: norm_start,
         invariant,
+        eigen: OnceLock::new(),
     })
 }
 
@@ -268,11 +391,11 @@ fn scale(alpha: f64, beta: Option<&f64>) -> f64 {
 /// alone, three vectors alive at a time.
 ///
 /// An approximation. The basis is neither kept nor reorthogonalized, so
-/// the vectors that `Tridiagonal::exp_minus` regenerates from the
-/// `alphas` and the `betas` are orthonormal up to rounding only: when
-/// the spectral cluster is dense, the Krylov dimension large or the
-/// start vector spans the whole space, the error of the exponentials is
-/// far beyond the machine precision. On the diagonal matrix
+/// the vectors that `Tridiagonal::expand` regenerates from the `alphas`
+/// and the `betas` are orthonormal up to rounding only: when the
+/// spectral cluster is dense, the Krylov dimension large or the start
+/// vector spans the whole space, the error of the exponentials is far
+/// beyond the machine precision. On the diagonal matrix
 /// `diag([0, 1e-6, linspace(1, 2, 37), 1e6])` of order 40 at
 /// `beta = 1e6`, with a start vector of equal components and `m = 40`,
 /// it is about `4e-5`. The nodes of the spectral measure repeat through
@@ -288,7 +411,7 @@ pub(crate) struct Tridiagonal {
     /// The off-diagonal of `T_k`: `betas[j]` couples the vectors `j` and
     /// `j + 1`. The last one is the coupling that left the basis; it is
     /// zero when the start vector spans an invariant subspace or the
-    /// `m`-th vector is reached.
+    /// `m`-th vector is reached, the measured one being `terminal`.
     betas: Vec<f64>,
 
     /// The norm of the start vector.
@@ -296,9 +419,36 @@ pub(crate) struct Tridiagonal {
 
     /// Number of steps taken, the vectors of the basis generated.
     steps: usize,
+
+    /// The coupling that leaves the basis after the last vector taken:
+    /// the one measured at the `m`-th step, zero when the recursion
+    /// ended by a breakdown, the basis spanning an invariant subspace.
+    terminal: f64,
+
+    /// The eigendecomposition of `T_k`, taken once.
+    eigen: OnceLock<Decomposition>,
 }
 
 impl Tridiagonal {
+    /// The eigendecomposition of `T_k`: the eigenvalues ascending and the
+    /// normalized eigenvectors by columns, taken once and kept.
+    ///
+    /// # Errors
+    /// Returns the errors of `eigh`.
+    pub(crate) fn eigen(&self) -> Result<(&[f64], &Matrix), Error> {
+        match self.eigen.get_or_init(|| eigh(&self.matrix())) {
+            Ok((values, vectors)) => Ok((values.as_slice(), vectors)),
+            Err(error) => Err(error.clone()),
+        }
+    }
+
+    /// The coupling that leaves the basis after the last vector taken:
+    /// the one measured at the `m`-th step, zero when the recursion
+    /// ended by a breakdown, the basis spanning an invariant subspace.
+    pub(crate) fn terminal(&self) -> f64 {
+        self.terminal
+    }
+
     /// The spectral measure of the start vector: the eigenvalues of
     /// `T_k` with the weights `|b|^2 |<e_1, v_i>|^2`, `v_i` the
     /// normalized eigenvectors, whose sum is `|b|^2`.
@@ -306,11 +456,11 @@ impl Tridiagonal {
     /// # Errors
     /// Returns the errors of `eigh`.
     pub(crate) fn spectral_measure(&self) -> Result<(Vec<f64>, Vec<f64>), Error> {
-        let (values, vectors) = eigh(&self.matrix())?;
+        let (values, vectors) = self.eigen()?;
         let weights = (0..values.len())
             .map(|i| vectors.get(0, i).abs_sqr() * self.norm * self.norm)
             .collect();
-        Ok((values, weights))
+        Ok((values.to_vec(), weights))
     }
 
     /// `exp(-beta (H - shift)) b` for every `beta` of `betas`, in their
@@ -344,7 +494,7 @@ impl Tridiagonal {
                 start.len()
             )));
         }
-        let (values, vectors) = eigh(&self.matrix())?;
+        let (values, vectors) = self.eigen()?;
         // `|b| f(T_k) e_1` in the coordinates of the eigenvectors, for
         // every inverse temperature
         let coordinates: Vec<Vec<Complex>> = betas
@@ -362,7 +512,48 @@ impl Tridiagonal {
                 coordinates
             })
             .collect();
-        let mut out = vec![vec![Complex::ZERO; dim]; betas.len()];
+        self.expand(dim, matvec, start, &coordinates)
+    }
+
+    /// The vectors `sum_j coordinates[k][j] q_j` for every
+    /// `coordinates[k]`, in their order: the second pass of the basis
+    /// without storage, which regenerates the vectors `q_1, ..., q_k` of
+    /// the basis one by one with the very recurrence of the first pass,
+    /// from the normalized `start` and the `alphas` and the `betas`, and
+    /// accumulates the coordinates on them. The coordinates carry the
+    /// norm of the start vector themselves; nothing is multiplied here.
+    ///
+    /// The product must be the one of the first pass, the same vector in
+    /// giving the same vector out.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for a start vector of another
+    /// length than the space, a list of coordinates that is not as long
+    /// as the basis and when `matvec` returns a vector of another
+    /// length, and the errors of `matvec`.
+    pub(crate) fn expand(
+        &self,
+        dim: usize,
+        matvec: &Product,
+        start: &[Complex],
+        coordinates: &[Vec<Complex>],
+    ) -> Result<Vec<Vec<Complex>>, Error> {
+        if start.len() != dim {
+            return Err(Error::InvalidInput(format!(
+                "Tridiagonal::expand: the start vector has {} elements on a space of dimension {dim}",
+                start.len()
+            )));
+        }
+        if coordinates
+            .iter()
+            .any(|vector| vector.len() != self.alphas.len())
+        {
+            return Err(Error::InvalidInput(format!(
+                "Tridiagonal::expand: one coordinate per vector of the basis, {} vectors",
+                self.alphas.len()
+            )));
+        }
+        let mut out = vec![vec![Complex::ZERO; dim]; coordinates.len()];
         // the second pass: `q_1 = b / |b|`, then the recurrence of the
         // first pass with its coefficients, its order of subtraction and
         // its number of steps
@@ -372,7 +563,7 @@ impl Tridiagonal {
             let beta = self.betas[j];
             // the vector `j` of the regenerated basis carries the
             // coordinate `j` of every output
-            for (o, coordinates) in out.iter_mut().zip(&coordinates) {
+            for (o, coordinates) in out.iter_mut().zip(coordinates) {
                 for (x, &y) in o.iter_mut().zip(&v) {
                     *x += coordinates[j] * y;
                 }
@@ -384,7 +575,7 @@ impl Tridiagonal {
             let mut w = matvec(&v)?;
             if w.len() != dim {
                 return Err(Error::InvalidInput(format!(
-                    "Tridiagonal::exp_minus: the product returns {} elements on a space of dimension {dim}",
+                    "Tridiagonal::expand: the product returns {} elements on a space of dimension {dim}",
                     w.len()
                 )));
             }
@@ -468,6 +659,7 @@ pub(crate) fn tridiagonalize_free(
     let mut betas: Vec<f64> = Vec::with_capacity(m);
     let mut previous: Option<Vec<Complex>> = None;
     let mut steps = 0usize;
+    let mut terminal = 0.0;
     while steps < m {
         let mut w = matvec(&v)?;
         if w.len() != dim {
@@ -495,7 +687,9 @@ pub(crate) fn tridiagonalize_free(
             break;
         }
         if steps == m {
-            // the coupling that leaves the basis is dropped
+            // the coupling that leaves the basis is kept apart and
+            // dropped from the `betas`
+            terminal = beta;
             betas.push(0.0);
             break;
         }
@@ -511,8 +705,11 @@ pub(crate) fn tridiagonalize_free(
         betas,
         norm: norm_start,
         steps,
+        terminal,
+        eigen: OnceLock::new(),
     })
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1062,5 +1259,382 @@ mod tests {
         for (x, y) in free.betas.iter().zip(&stored.betas) {
             assert!((x - y).abs() <= 1e-14, "{x} against {y}");
         }
+    }
+
+    /// The bits of the real and the imaginary parts of the values.
+    fn bits(values: &[Complex]) -> Vec<u64> {
+        values
+            .iter()
+            .flat_map(|z| [z.re.to_bits(), z.im.to_bits()])
+            .collect()
+    }
+
+    /// The bits of the values.
+    fn bits_of(values: &[f64]) -> Vec<u64> {
+        values.iter().map(|x| x.to_bits()).collect()
+    }
+
+    /// A 64-bit fingerprint of the bits: FNV-1a over their bytes, the
+    /// least significant one first.
+    fn fingerprint(bits: &[u64]) -> u64 {
+        bits.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &value| {
+            (0..8).fold(hash, |hash, k| {
+                (hash ^ ((value >> (8 * k)) & 0xff)).wrapping_mul(0x0100_0000_01b3)
+            })
+        })
+    }
+
+    /// The numbers are those taken before `eigen`, `expand` and
+    /// `tridiagonalize_deflated` were introduced, bit for bit: the
+    /// fingerprints of the bits on three fixed inputs, the first values
+    /// written out. The dumps are in the evidence of the step.
+    #[test]
+    fn the_accessors_left_the_numbers_unchanged() {
+        let mut rng = Rng(2026_1203);
+        let a = hermitian(12, false, &mut rng);
+        let b = start(12, &mut rng);
+        let k = tridiagonalize(12, &product(&a), &b, 12).expect("tridiagonalize");
+        let out = k.exp_minus(&[0.3, 2.0], 0.5).expect("exp");
+        assert_eq!(
+            bits(&out[0])[..4],
+            [
+                0xbfd13e6cfaf5b436,
+                0x3fd7e5a552c831ae,
+                0xbfde8b80bf24d3a0,
+                0x3fe48410de34968b
+            ]
+        );
+        assert_eq!(fingerprint(&bits(&out[0])), 0xf1f00a8654bd928c);
+        assert_eq!(fingerprint(&bits(&out[1])), 0xdaf495c08e2e5f3f);
+
+        let mut rng = Rng(77);
+        let a = hermitian(20, true, &mut rng);
+        let b = start(20, &mut rng);
+        let k = tridiagonalize(20, &product(&a), &b, 9).expect("tridiagonalize");
+        let zs = [Complex::new(1.3, 0.4), Complex::new(-0.7, 0.05)];
+        let out = k.resolvents(&zs).expect("resolvents");
+        assert_eq!(fingerprint(&bits(&out[0])), 0xeb6a42c253a75d8b);
+        assert_eq!(fingerprint(&bits(&out[1])), 0xc95fe36ffc541138);
+        assert_eq!(fingerprint(&bits_of(&k.alphas)), 0xf7659c183f108ac0);
+        assert_eq!(fingerprint(&bits_of(&k.betas)), 0x1145ada216dc1427);
+        assert_eq!(k.norm.to_bits(), 0x3ffc8585c291c8b8);
+        let expected = [
+            0xf50906a3ac6a03c1,
+            0x66334f51fab4fef5,
+            0x621fdf3cf38a0f06,
+            0x2bae04b70f9f89b2,
+            0xe806e74e19778c4d,
+            0xed2ee69d2ae701ac,
+            0x91d5ea33baadf63e,
+            0x3446e6e1124003d9,
+            0xcfc912c7344033ed,
+        ];
+        for (q, &hash) in k.basis.iter().zip(&expected) {
+            assert_eq!(fingerprint(&bits(q)), hash);
+        }
+
+        let mut rng = Rng(5);
+        let a = hermitian(16, false, &mut rng);
+        let b = start(16, &mut rng);
+        let matvec = product(&a);
+        let free = tridiagonalize_free(16, &matvec, &b, 10).expect("free");
+        let betas = [0.7, 1.3, 4.0];
+        let out = free.exp_minus(16, &matvec, &b, &betas, -0.2).expect("exp");
+        let expected = [0xb120d2bc4ffd390d, 0x971355f9d4af94b2, 0xca16a49b495d4927];
+        for (v, &hash) in out.iter().zip(&expected) {
+            assert_eq!(fingerprint(&bits(v)), hash);
+        }
+        assert_eq!(fingerprint(&bits_of(&free.alphas)), 0x0084177bcec7c081);
+        assert_eq!(fingerprint(&bits_of(&free.betas)), 0x9efbd3f2c6ad82c5);
+        assert_eq!(free.steps, 10);
+
+        // `expand` alone, on the coordinates of `eigen`, is `exp_minus`
+        let (values, vectors) = free.eigen().expect("eigen");
+        let coordinates: Vec<Vec<Complex>> = betas
+            .iter()
+            .map(|&beta| {
+                let mut coordinates = vec![Complex::ZERO; free.alphas.len()];
+                for (i, &theta) in values.iter().enumerate() {
+                    let weight = Complex::from((-beta * (theta + 0.2)).exp())
+                        * vectors.get(0, i)
+                        * Complex::from(free.norm);
+                    for (j, coordinate) in coordinates.iter_mut().enumerate() {
+                        *coordinate += weight * vectors.get(j, i);
+                    }
+                }
+                coordinates
+            })
+            .collect();
+        let expanded = free.expand(16, &matvec, &b, &coordinates).expect("expand");
+        for (x, y) in expanded.iter().zip(&out) {
+            assert_eq!(bits(x), bits(y));
+        }
+    }
+
+    /// `eigen` is the eigendecomposition of the tridiagonal matrix of
+    /// both paths, taken once.
+    #[test]
+    fn eigen_is_that_of_the_tridiagonal_matrix_and_is_taken_once() {
+        let mut rng = Rng(41);
+        let a = hermitian(14, false, &mut rng);
+        let b = start(14, &mut rng);
+        let matvec = product(&a);
+        let stored = tridiagonalize(14, &matvec, &b, 7).expect("stored");
+        let free = tridiagonalize_free(14, &matvec, &b, 7).expect("free");
+        let (exact, _) = eigh(&stored.matrix()).expect("eigh");
+        let (exact_free, _) = eigh(&free.matrix()).expect("eigh");
+        let (values, vectors) = stored.eigen().expect("eigen");
+        let (free_values, free_vectors) = free.eigen().expect("eigen");
+        assert_eq!(values.len(), 7);
+        for ((x, y), z) in values.iter().zip(&exact).zip(&exact_free) {
+            assert!((x - y).abs() < 1e-14 && (x - z).abs() < 1e-14, "{x}");
+        }
+        for (values, vectors, matrix) in [
+            (values, vectors, stored.matrix()),
+            (free_values, free_vectors, free.matrix()),
+        ] {
+            for r in 0..7 {
+                for c in 0..7 {
+                    // `(V diag(values) V^dag)_rc`
+                    let entry: Complex = (0..7)
+                        .map(|i| {
+                            vectors.get(r, i) * Complex::from(values[i]) * vectors.get(c, i).conj()
+                        })
+                        .sum();
+                    assert!((entry - matrix.get(r, c)).abs() < 1e-13);
+                }
+            }
+        }
+        let again = stored.eigen().expect("eigen");
+        assert!(std::ptr::eq(values.as_ptr(), again.0.as_ptr()));
+        assert!(std::ptr::eq(vectors, again.1));
+        let again = free.eigen().expect("eigen");
+        assert!(std::ptr::eq(free_values.as_ptr(), again.0.as_ptr()));
+        assert!(std::ptr::eq(free_vectors, again.1));
+    }
+
+    /// `terminal` is the coupling of the last vector of the basis with
+    /// the next one, and zero on an invariant subspace.
+    #[test]
+    fn the_terminal_coupling_is_the_one_that_leaves_the_basis() {
+        let mut rng = Rng(60);
+        let n = 60;
+        let a = hermitian(n, false, &mut rng);
+        let b = start(n, &mut rng);
+        let matvec = product(&a);
+        let stored = tridiagonalize(n, &matvec, &b, 20).expect("stored");
+        let free = tridiagonalize_free(n, &matvec, &b, 20).expect("free");
+        assert_eq!((stored.alphas.len(), free.steps), (20, 20));
+        assert!(free.terminal() > 0.0);
+        // `H q_20 - alpha_20 q_20 - beta_19 q_19` from the stored basis
+        let last = &stored.basis[19];
+        let image = matvec(last).expect("matvec");
+        let mut next: Vec<Complex> = image
+            .iter()
+            .zip(last)
+            .map(|(&h, &q)| h - q.scale(stored.alphas[19]))
+            .collect();
+        for (x, &y) in next.iter_mut().zip(&stored.basis[18]) {
+            *x -= y.scale(stored.betas[18]);
+        }
+        assert!((norm(&next) - free.terminal()).abs() < 1e-12);
+        // it points to the twenty-first vector of the longer basis
+        let longer = tridiagonalize(n, &matvec, &b, 21).expect("stored");
+        let overlap = inner(&longer.basis[20], &next);
+        assert!((overlap.abs() - norm(&next)).abs() < 1e-12);
+
+        // a start vector in an invariant subspace of dimension three: the
+        // first three coordinates of a block-diagonal matrix
+        let mut a = hermitian(n, false, &mut rng);
+        for r in 0..n {
+            for c in 0..n {
+                if (r < 3) != (c < 3) {
+                    a.set(r, c, Complex::ZERO);
+                }
+            }
+        }
+        let mut b = vec![Complex::ZERO; n];
+        for x in &mut b[..3] {
+            *x = Complex::new(rng.next() - 0.5, rng.next() - 0.5);
+        }
+        let matvec = product(&a);
+        let free = tridiagonalize_free(n, &matvec, &b, 40).expect("free");
+        assert_eq!((free.steps, free.terminal()), (3, 0.0));
+        let stored = tridiagonalize(n, &matvec, &b, 40).expect("stored");
+        assert!(stored.invariant());
+        assert_eq!(stored.alphas.len(), 3);
+    }
+
+    /// The deflated basis stays out of the span of the deflating vectors
+    /// and its measure loses their weight; without deflating vectors the
+    /// numbers are those of `tridiagonalize`, and `expand` on the
+    /// deflated path is the plain path on `P H P`.
+    #[test]
+    fn the_deflated_basis_stays_out_of_the_deflated_states() {
+        let mut rng = Rng(23);
+        let n = 60;
+        let a = hermitian(n, false, &mut rng);
+        let b = start(n, &mut rng);
+        let matvec = product(&a);
+        let (values, vectors) = eigh(&a).expect("eigh");
+        let deflate: Vec<Vec<Complex>> = (0..2)
+            .map(|i| (0..n).map(|r| vectors.get(r, i)).collect())
+            .collect();
+        let k = tridiagonalize_deflated(n, &matvec, &b, 20, &deflate).expect("deflated");
+        assert!(!k.invariant());
+        assert_eq!(k.alphas.len(), 20);
+        for q in &k.basis {
+            for v in &deflate {
+                assert!(inner(q, v).abs() < 1e-13);
+            }
+        }
+        // the Ritz values keep away from the two deflated eigenvalues,
+        // the weights add up to the norm of the projected start vector
+        let width = values[n - 1] - values[0];
+        let (ritz, weights) = k.spectral_measure().expect("measure");
+        assert!(
+            ritz.iter()
+                .all(|theta| (theta - values[0]).abs() > 1e-6 * width
+                    && (theta - values[1]).abs() > 1e-6 * width)
+        );
+        let removed = |v: &Vec<Complex>| inner(v, &b).abs_sqr();
+        let kept = norm(&b).powi(2) - removed(&deflate[0]) - removed(&deflate[1]);
+        assert!((weights.iter().sum::<f64>() - kept).abs() < 1e-12);
+
+        // without deflating vectors: `tridiagonalize` bit for bit
+        let plain = tridiagonalize(n, &matvec, &b, 20).expect("plain");
+        let empty = tridiagonalize_deflated(n, &matvec, &b, 20, &[]).expect("empty");
+        assert_eq!(plain.alphas, empty.alphas);
+        assert_eq!(plain.betas, empty.betas);
+        assert_eq!(plain.norm.to_bits(), empty.norm.to_bits());
+        for (x, y) in plain.basis.iter().zip(&empty.basis) {
+            assert_eq!(bits(x), bits(y));
+        }
+
+        // `P H P` and `P b` written out
+        let project_columns = |m: &Matrix| -> Matrix {
+            let mut out = Matrix::zeros_shape(n, n);
+            for c in 0..n {
+                let mut column: Vec<Complex> = (0..n).map(|r| m.get(r, c)).collect();
+                for v in &deflate {
+                    let overlap = inner(v, &column);
+                    for (x, &y) in column.iter_mut().zip(v) {
+                        *x -= y * overlap;
+                    }
+                }
+                for (r, &x) in column.iter().enumerate() {
+                    out.set(r, c, x);
+                }
+            }
+            out
+        };
+        let projected = project_columns(&project_columns(&a).adjoint());
+        let mut start = b.clone();
+        for v in &deflate {
+            let overlap = inner(v, &b);
+            for (x, &y) in start.iter_mut().zip(v) {
+                *x -= y * overlap;
+            }
+        }
+        let betas = [0.5, 3.0];
+        let (theta, vecs) = k.eigen().expect("eigen");
+        let coordinates: Vec<Vec<Complex>> = betas
+            .iter()
+            .map(|&beta| {
+                let mut coordinates = vec![Complex::ZERO; k.alphas.len()];
+                for (i, &value) in theta.iter().enumerate() {
+                    let weight = Complex::from((-beta * value).exp())
+                        * vecs.get(0, i)
+                        * Complex::from(k.norm);
+                    for (j, coordinate) in coordinates.iter_mut().enumerate() {
+                        *coordinate += weight * vecs.get(j, i);
+                    }
+                }
+                coordinates
+            })
+            .collect();
+        let found = k.expand(&coordinates).expect("expand");
+        let product = product(&projected);
+        let reference = tridiagonalize(n, &product, &start, 20)
+            .expect("plain")
+            .exp_minus(&betas, 0.0)
+            .expect("exp");
+        for (x, y) in found.iter().zip(&reference) {
+            assert!(gap(x, y) < 1e-12);
+        }
+        // the free path on the same operator
+        let free = tridiagonalize_free(n, &product, &start, 20).expect("free");
+        let found = free
+            .exp_minus(n, &product, &start, &betas, 0.0)
+            .expect("exp");
+        for (x, y) in found.iter().zip(&reference) {
+            assert!(gap(x, y) < 1e-10);
+        }
+    }
+
+    /// `expand` refuses coordinates of another length than the basis and
+    /// a start vector of another length than the space;
+    /// `tridiagonalize_deflated` refuses a deflating vector of another
+    /// length than the space and a start vector in the span of the
+    /// deflating vectors, and what `tridiagonalize` refuses.
+    #[test]
+    fn the_second_pass_and_the_deflation_refuse_what_they_cannot_use() {
+        let mut rng = Rng(8);
+        let a = hermitian(6, false, &mut rng);
+        let b = start(6, &mut rng);
+        let matvec = product(&a);
+        let stored = tridiagonalize(6, &matvec, &b, 4).expect("stored");
+        let free = tridiagonalize_free(6, &matvec, &b, 4).expect("free");
+        let short = vec![Complex::ZERO; 3];
+        let good = vec![Complex::ZERO; 4];
+        assert!(matches!(
+            stored.expand(std::slice::from_ref(&short)),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(matches!(
+            free.expand(6, &matvec, &b, std::slice::from_ref(&short)),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(matches!(
+            free.expand(5, &matvec, &b, std::slice::from_ref(&good)),
+            Err(Error::InvalidInput(_))
+        ));
+        let failing = |_x: &[Complex]| -> Result<Vec<Complex>, Error> { Ok(Vec::new()) };
+        assert!(matches!(
+            free.expand(6, &failing, &b, std::slice::from_ref(&good)),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(
+            free.expand(6, &matvec, &b, std::slice::from_ref(&good))
+                .expect("expand")
+                .len()
+                == 1
+        );
+
+        let (_, vectors) = eigh(&a).expect("eigh");
+        let low: Vec<Complex> = (0..6).map(|r| vectors.get(r, 0)).collect();
+        assert!(matches!(
+            tridiagonalize_deflated(6, &matvec, &b, 4, &[vec![Complex::ONE; 5]]),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(matches!(
+            tridiagonalize_deflated(6, &matvec, &low, 4, std::slice::from_ref(&low)),
+            Err(Error::InvalidInput(_))
+        ));
+        for found in [
+            tridiagonalize_deflated(0, &matvec, &[], 1, &[]),
+            tridiagonalize_deflated(6, &matvec, &b, 0, &[]),
+            tridiagonalize_deflated(6, &matvec, &low[..5], 1, &[]),
+            tridiagonalize_deflated(6, &matvec, &[Complex::ZERO; 6], 1, &[]),
+            tridiagonalize_deflated(6, &failing, &b, 4, &[]),
+        ] {
+            assert!(matches!(found, Err(Error::InvalidInput(_))));
+        }
+        // an eigenstate is a start vector on a one-dimensional space
+        // once its own direction is deflated: refused as zero
+        let kept = tridiagonalize_deflated(6, &matvec, &b, 4, std::slice::from_ref(&low))
+            .expect("deflated");
+        assert_eq!(kept.alphas.len(), 4);
+        assert!(inner(&kept.basis[0], &low).abs() < 1e-14);
     }
 }

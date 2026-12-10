@@ -29,6 +29,27 @@
 //!   without a dense matrix, cut a call into shards (`Shard`,
 //!   `ftlm_part`, `ftlm_merge`) and solve by the block Davidson method
 //!   (`Eigensolver`, `davidson`)
+//! * build lattice models and their currents (`Lattice`, `hubbard_lattice`,
+//!   `current`), correct the Lanczos sums at low temperature and by
+//!   canonical thermal pure quantum states (`ltlm`, `canonical_tpq`), and
+//!   compute dynamical correlation functions and the optical conductivity
+//!   (`dynamics_zero`, `conductivity`)
+//! * build the X-ray spectra of an ion from the atomic data of EDRIXS
+//!   the crate holds (`atom_data`), with the Voigt line shape and a
+//!   width varying with the energy, in local axes turned at will, by the
+//!   dipole, quadrupole, magnetic dipole and octupole transitions, the
+//!   photoemission and the phonon satellites (`xas`, `rixs`, `xps`,
+//!   `xas_vibronic`)
+//! * act on a state vector by the exponential of a Hamiltonian with a
+//!   certificate (`exp_iht`), evolve a state vector in real time with its
+//!   single-time expectation values and its entanglement (`evolve_state`,
+//!   `evolve_quench`), take the Green's functions on a contour
+//!   (`contour_green`), the response functions of the second and the third
+//!   order (`response_functions`) and the harmonics of a current under a
+//!   Peierls pulse (`hhg`)
+//! * solve an impurity problem at a finite temperature on its lowest
+//!   eigenpairs by Lanczos, the resolvents by the Arnoldi factorization
+//!   (`LanczosSolver`)
 //!
 //! The modules are private and their public items are re-exported flat.
 //! `basis` builds the Fock sectors, `ops` the operator expressions,
@@ -41,7 +62,8 @@
 //! `spectroscopy` the X-ray spectra, `dmft` the impurity solver, the
 //! bath discretizations, the bath symmetries and the mean-field loop.
 //! The executables in `src/bin` share the command line of
-//! `src/bin/common`.
+//! `src/bin/common`; `rusted-dmft` picks its impurity solver by
+//! `--solver`.
 //!
 
 #![forbid(unsafe_code)]
@@ -66,76 +88,96 @@ pub use basis::{
 };
 pub use complex::Complex;
 pub use correlation::{
-    Broadening, Channel, DiagonalEnsemble, LevelStatistics, MultiTime, MultiTimeOpts, Response,
-    Susceptibility, ThreePoint, ThreePointChannel, ThreePointOpts, TwoParticle, TwoParticleOpts,
-    Vertex, VertexOpts,
+    Broadening, Channel, DiagonalEnsemble, Drude, Dynamics, DynamicsOpts, DynamicsPart,
+    LevelStatistics, MultiTime, MultiTimeOpts, Nonlinear, Response, SpinComponent, Susceptibility,
+    Terminator, ThreePoint, ThreePointChannel, ThreePointOpts, Transport, TransportOpts,
+    TwoParticle, TwoParticleOpts, Vertex, VertexOpts, Width,
 };
 pub use dmft::{
     Bath, BathFit, BathFitOpts, BathMethod, DmftHistory, DmftOpts, DmftStep, FitStatus,
     FullSpectrum, GroundState, GroupAction, ImpurityInput, ImpurityOutput, ImpuritySolver,
-    Matrices, MatrixBath, Permutation, ScBath, ScDmftOpts, ScDmftResult, ScDmftStep,
-    ScImpurityInput, ScImpurityOutput, SolverMode,
+    LanczosReport, LanczosSolver, Matrices, MatrixBath, Permutation, ScBath, ScDmftOpts,
+    ScDmftResult, ScDmftStep, ScImpurityInput, ScImpurityOutput, SolverMode,
 };
 pub use error::Error;
-pub use greens::{Anomalous, AnomalousOpts, Lehmann, LehmannOpts, TermList};
-pub use linalg::{Csr, Eigensolver, Lanczos, LanczosOpts, Matrix, MatrixRef};
+pub use greens::{Anomalous, AnomalousOpts, Branch, ContourGreen, Lehmann, LehmannOpts, TermList};
+pub use linalg::{
+    ArnoldiOpts, Csr, Eigensolver, Lanczos, LanczosOpts, Matrix, MatrixRef, Propagated,
+    PropagatorOpts, ResolventOpts, Shifted,
+};
 pub use models::{
-    BathCoupling, CoulombTensor, CrystalField, Heisenberg, InterShell, KanamoriParams, Kondo,
-    LocalHamiltonian, Model, Shell, Shells, WannierHr,
+    AtomicShells, BathCoupling, Bond, CoulombTensor, CrystalField, Exchange, Heisenberg, Hopping,
+    InterShell, KanamoriParams, Kondo, Lattice, LocalHamiltonian, Model, Shell, Shells, WannierHr,
+    Wybourne,
 };
 pub use models::{PhononCoupling, PhononSpec, SpinBoson};
 pub use ops::{Coef, Elem, Entry, Expr, Term, TransitionTable};
 pub use realtime::{
-    Evolution, EvolutionOpts, Floquet, Lindblad, LindbladOpts, RealTime, Tracked, Wigner, Window,
+    Evolution, EvolutionOpts, Floquet, Hhg, Lindblad, LindbladOpts, Pulse, RealTime,
+    StateEvolution, StateOpts, Tracked, Wigner, Window,
 };
 pub use spectroscopy::{
-    Analysis, Geometry, Light, RixsOpts, Spectrum, Spectrum2D, Transient, Transition,
-    TransitionKind, XasOpts,
+    Analysis, Geometry, Light, Phonon, RixsOpts, Rotation, Spectrum, Spectrum2D, Transient,
+    Transition, TransitionKind, XasOpts, XpsOpts,
 };
 pub use spectrum::{
-    BlockSpectrum, DiagOpts, Diagonalized, Estimate, Ftlm, FtlmOpts, FtlmPart, GroundLevel,
-    PartialBlock, PartialSpectrum, PartialThermal, SpinCorrelation, Start, ThermalState, Truncated,
+    BlockSpectrum, DiagOpts, Diagonalized, Estimate, Ftlm, FtlmOpts, FtlmPart, GroundLevel, Ltlm,
+    LtlmOpts, PartialBlock, PartialSpectrum, PartialThermal, SpinCorrelation, Start, ThermalState,
+    Tpq, TpqOpts, TpqState, Truncated,
 };
 pub use symmetry::{
-    Irrep, Member, Method, Parity, Partition, PartitionOpts, PointGroup, Status, Su2,
-    SupportedCombination, Symmetries, TABLE, Translation, Z2,
+    AngularObject, Irrep, Kramers, Member, Method, Orbital, Parity, Partition, PartitionOpts,
+    PointGroup, Status, Su2, SuN, SuNMember, SupportedCombination, Symmetries, TABLE, TimeReversal,
+    Translation, Translation2d, Z2,
 };
 
 pub use capacity::{DENSE_BUDGET, LIND_BLAD_DIM};
 
 pub use correlation::{
-    diagonal_ensemble, kullback_leibler, level_statistics, response, susceptibility, three_point,
-    two_particle, vertex,
+    conductivity, density_scattering, diagonal_ensemble, dynamics_low, dynamics_merge,
+    dynamics_thermal, dynamics_thermal_part, dynamics_zero, kullback_leibler, level_statistics,
+    response, response_functions, spin_scattering, susceptibility, three_point, two_particle,
+    vertex,
 };
 pub use dmft::{
     bethe_delta, bethe_dmft, bethe_g, bethe_sc_dmft, break_symmetry, fit_imtime, fit_matrix,
     fit_matsubara, fit_star, refine_star, solve_impurity, symmetrize, uniform_grid,
 };
-pub use greens::{anomalous_single, iomega, lehmann_single, moments};
-pub use linalg::{davidson, eigh, eigh_householder, eigh_jacobi, eigh_with_budget, lanczos};
-pub use models::{angular_momentum, coulomb_expr, crystal_field, gaunt, spin_orbit, wigner_3j};
+pub use greens::{anomalous_single, contour_green, iomega, lehmann_single, moments};
+pub use linalg::{
+    arnoldi_resolvent, davidson, eigh, eigh_householder, eigh_jacobi, eigh_with_budget, exp_iht,
+    lanczos, resolvent,
+};
 pub use models::{
-    heisenberg_model, hr_to_expr, hubbard_atom, hubbard_chain, hubbard_cluster, hubbard_dimer,
-    kanamori_cluster, kondo_model, spin_boson_model,
+    angular_momentum, clebsch_gordan, coulomb_expr, crystal_field, crystal_field_wybourne, cubic_f,
+    gaunt, jj_basis, spin_orbit, wigner_3j,
+};
+pub use models::{atom_data, atom_keys, edge_data, edge_data_all, elements};
+pub use models::{
+    bond_kinetic, current, heisenberg_lattice, heisenberg_model, hr_to_expr, hubbard_atom,
+    hubbard_chain, hubbard_cluster, hubbard_dimer, hubbard_lattice, kanamori_cluster,
+    kondo_lattice, kondo_model, spin_boson_model, tj_lattice,
 };
 pub use models::{impurity_model, kanamori_offdiag_terms};
 pub use ops::{apply_elem, apply_term, constant, hermitian_pair, to_dense};
 pub use realtime::{
-    drive, entanglement_entropy, floquet, floquet_error, halving_error, lindblad, midpoint_steps,
-    otoc, partial_trace, reduced_evolution_operator, reduced_pure, reduced_thermal, renyi_entropy,
+    drive, entanglement_entropy, evolve_quench, evolve_state, floquet, floquet_error,
+    halving_error, hhg, lindblad, midpoint_steps, otoc, partial_trace, reduced_evolution_operator,
+    reduced_pure, reduced_state, reduced_thermal, renyi_entropy,
 };
 pub use spectroscopy::{
-    outgoing_operators, rixs, rixs_lanczos, rixs_transient, spectroscopy_sectors,
-    transition_operators, xas, xas_lanczos, xas_transient,
+    euler, franck_condon, outgoing_operators, rixs, rixs_lanczos, rixs_transient, rotated_light,
+    rotated_scattering, rotation, spectroscopy_sectors, transition_operators, xas, xas_lanczos,
+    xas_transient, xas_vibronic, xps,
 };
 pub use spectrum::{
-    diagonalize, diagonalize_lowest, diagonalize_thermal, ftlm, ftlm_merge, ftlm_part, ftlm_tail,
-    spin_correlation, spin_dot, spin_magnetization, spin_sminus, spin_splus, spin_structure_factor,
-    spin_sz, spin_total_squared,
+    canonical_tpq, diagonalize, diagonalize_lowest, diagonalize_thermal, ftlm, ftlm_merge,
+    ftlm_part, ftlm_tail, ltlm, spin_correlation, spin_dot, spin_magnetization, spin_sminus,
+    spin_splus, spin_structure_factor, spin_sz, spin_total_squared,
 };
 pub use symmetry::{
     autopartition, build_blocks, check_block_invariance, combination, connected_components,
-    particle_hole, spin_inversion, zigzag,
+    kramers_partners, particle_hole, spin_inversion, zigzag,
 };
 
 #[cfg(test)]

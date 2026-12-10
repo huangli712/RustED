@@ -6,6 +6,7 @@
 //           and expectation values from start vectors in every block
 //
 
+use std::f64::consts::TAU;
 use std::mem::size_of;
 
 #[cfg(test)]
@@ -18,13 +19,14 @@ use serde::{Deserialize, Serialize};
 use crate::basis::{BlockBasis, Shard, Space};
 use crate::complex::Complex;
 use crate::error::Error;
+use crate::linalg::Rng;
 use crate::ops::{Action, Expr};
 use crate::spectrum::partial::Noise;
 
 use crate::capacity::{DENSE_BUDGET, EIGH_COPIES};
 
 use crate::capacity::dense;
-use crate::linalg::{tridiagonalize, tridiagonalize_free};
+use crate::linalg::{normalize, tridiagonalize, tridiagonalize_free};
 
 #[cfg(test)]
 thread_local! {
@@ -308,9 +310,10 @@ fn thermodynamics(beta: f64, e_ref: f64, sums: &Sums) -> Ftlm {
             error: sums.spread(&gradient),
         })
     };
-    // `S = ln Z + beta (E - E_min)`, `Z` on the scale of `E_min`
+    // `S = ln Z + beta (U - E_min)`, `Z` on the scale of `E_min`: `Z`
+    // enters through `U = A / Z` as well
     gradient.fill(0.0);
-    gradient[0] = 1.0 / z;
+    gradient[0] = (1.0 - beta * u) / z;
     gradient[1] = beta / z;
     let entropy = Estimate {
         mean: z.ln() + beta * (u - e_ref),
@@ -343,7 +346,7 @@ fn thermodynamics(beta: f64, e_ref: f64, sums: &Sums) -> Ftlm {
 /// How the start vectors of a block are handled: the Krylov basis kept,
 /// or the three-term recurrence without it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Path {
+pub(crate) enum Path {
     /// The Krylov basis of every start vector is kept and
     /// reorthogonalized: the exponentials are exact for a Krylov
     /// dimension equal to the dimension of the block.
@@ -378,7 +381,7 @@ impl Path {
     /// budget: the Krylov basis of the stored path; the vectors of the
     /// free recurrence that it allocates, the exponentials and the images
     /// included when there are observables.
-    fn admitted(self, krylov: usize, betas: usize, observables: usize) -> usize {
+    pub(crate) fn admitted(self, krylov: usize, betas: usize, observables: usize) -> usize {
         match self {
             Path::Basis => krylov,
             Path::Free => self.vectors(krylov, betas, observables),
@@ -402,7 +405,7 @@ impl Path {
 /// # Errors
 /// Returns `Error::CapacityExceeded` when neither fits, the Krylov basis
 /// requested against the budget.
-fn path(
+pub(crate) fn path(
     dim: usize,
     krylov: usize,
     betas: usize,
@@ -431,7 +434,7 @@ fn path(
 /// start vector and its image.
 ///
 /// Returns `None` when it does not fit a `usize`.
-fn sample_peak(
+pub(crate) fn sample_peak(
     action: &Action,
     krylov: usize,
     path: Path,
@@ -462,10 +465,10 @@ fn per_sample(betas: usize, observables: usize) -> Option<usize> {
 /// The bytes one call may hold: at its peak, and the part of it the
 /// operators built for its blocks may hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Limits {
+pub(crate) struct Limits {
     /// Bytes alive at the peak of the call: the budget of the vectors
     /// and the dense budget.
-    total: usize,
+    pub(crate) total: usize,
 
     /// Bytes the operators built for the blocks may hold: the dense
     /// budget.
@@ -478,7 +481,7 @@ impl Limits {
     /// # Errors
     /// Returns `Error::CapacityExceeded` when the two budgets do not fit
     /// a `usize`.
-    fn new(budget: usize) -> Result<Limits, Error> {
+    pub(crate) fn new(budget: usize) -> Result<Limits, Error> {
         Ok(Limits {
             total: budget
                 .checked_add(DENSE_BUDGET)
@@ -501,7 +504,7 @@ struct Run {
 
 /// `Error::CapacityExceeded` for a count that does not fit a `usize`:
 /// the largest number of bytes against the `limit`.
-fn uncountable(limit: usize) -> Error {
+pub(crate) fn uncountable(limit: usize) -> Error {
     Error::CapacityExceeded {
         requested: usize::MAX,
         limit,
@@ -510,15 +513,16 @@ fn uncountable(limit: usize) -> Error {
 
 /// What a call holds at a moment: the operators built for the block under
 /// way and the contributions kept from the blocks passed, by the
-/// capacity of their allocations.
+/// capacity of their allocations. `ltlm` charges what it keeps for its
+/// whole call the same way, the eigenvectors of its low states among it.
 #[derive(Debug, Default)]
-struct Held {
+pub(crate) struct Held {
     /// Bytes held by the operators.
-    resident: usize,
+    pub(crate) resident: usize,
 
     /// Bytes held by the kept contributions and the records of the
     /// blocks.
-    kept: usize,
+    pub(crate) kept: usize,
 }
 
 impl Held {
@@ -528,7 +532,7 @@ impl Held {
     /// # Errors
     /// Returns `Error::CapacityExceeded` when what is held already
     /// exceeds a limit, or does not fit a `usize`.
-    fn allowances(&self, limits: Limits) -> Result<(usize, usize), Error> {
+    pub(crate) fn allowances(&self, limits: Limits) -> Result<(usize, usize), Error> {
         if self.resident > limits.resident {
             return Err(Error::CapacityExceeded {
                 requested: self.resident,
@@ -558,7 +562,7 @@ impl Held {
     /// # Errors
     /// Returns `Error::CapacityExceeded`, before a sample starts, when
     /// they do not fit the limits or a `usize`.
-    fn admit(
+    pub(crate) fn admit(
         &self,
         kept: usize,
         peak: usize,
@@ -593,7 +597,7 @@ impl Held {
 /// # Errors
 /// Returns `Error::CapacityExceeded` with the bytes of the small problem
 /// against the dense budget.
-fn small_problem(krylov: usize) -> Result<usize, Error> {
+pub(crate) fn small_problem(krylov: usize) -> Result<usize, Error> {
     let small = dense(krylov, krylov, EIGH_COPIES + 1);
     if small > DENSE_BUDGET {
         return Err(Error::CapacityExceeded {
@@ -732,6 +736,25 @@ fn random_unit(dim: usize, seed: u64, b: usize, i: usize) -> Vec<Complex> {
     v
 }
 
+/// A vector of the unit norm whose direction is isotropic: every
+/// component a Gaussian number `N(0, 1) + i N(0, 1)`, by the Box-Muller
+/// transform of two numbers of the `rng`, the vector normalized then.
+/// Projected onto a subspace and normalized again the vector is isotropic
+/// in that subspace too, which the vectors of `random_unit`, uniform in
+/// the cube, are not: `ltlm` starts from them.
+pub(crate) fn gaussian_unit(dim: usize, rng: &mut Rng) -> Vec<Complex> {
+    let mut v: Vec<Complex> = (0..dim)
+        .map(|_| {
+            // the radius `sqrt(-2 ln u)` of a number `u` in `(0, 1]` and
+            // the angle `2 pi w` of a number `w` in `[0, 1)`
+            let radius = (-2.0 * (1.0 - rng.next()).ln()).sqrt();
+            Complex::from_polar(radius, TAU * rng.next())
+        })
+        .collect();
+    normalize(&mut v);
+    v
+}
+
 /// The start vector `i` of the block `b` of `dim` states.
 fn start_of(start: Start, dim: usize, seed: u64, b: usize, i: usize) -> Vec<Complex> {
     match start {
@@ -747,7 +770,7 @@ fn start_of(start: Start, dim: usize, seed: u64, b: usize, i: usize) -> Vec<Comp
 /// The results of the `task` over `0..count`, in their order: over the
 /// indices in parallel when the feature `parallel` is on, `at_once` of
 /// them at the same time at most.
-fn over<T: Send>(
+pub(crate) fn over<T: Send>(
     count: usize,
     at_once: usize,
     task: impl Fn(usize) -> Result<T, Error> + Sync + Send,
@@ -2277,6 +2300,84 @@ mod tests {
     #[test]
     fn random_starts_land_within_the_error_bars() {
         within_the_error_bars(9, 40, 126, &[11, 22, 33]);
+    }
+
+    /// The standard error of the entropy follows the gradient of
+    /// `S = ln Z + beta (U - E_min)` with `U = A / Z`: `Z` enters through
+    /// `U` as well, `dS / dZ = (1 - beta U) / Z`. The gradient `1 / Z`
+    /// alone, the defect of the first version, reports another error.
+    #[test]
+    fn the_error_of_the_entropy_takes_the_dependence_on_the_partition_sum() {
+        let (beta, e_ref) = (3.0, -1.0);
+        // `U = 4` and `<H^2> = 17`: the two terms of the gradient apart
+        let (z, a, b) = (2.0, 8.0, 34.0);
+        let mut sums = Sums::new(3);
+        sums.total = vec![z, a, b];
+        // unit variances, the covariance of `Z` and `A` a quarter
+        for k in 0..3 {
+            sums.covariance[k][k] = 1.0;
+        }
+        sums.covariance[0][1] = 0.25;
+        sums.covariance[1][0] = 0.25;
+        let found = thermodynamics(beta, e_ref, &sums);
+        let u = a / z;
+        assert_eq!(found.entropy.mean, z.ln() + beta * (u - e_ref));
+        let (dz, da) = ((1.0 - beta * u) / z, beta / z);
+        let expected = (dz * dz + da * da + 2.0 * dz * da * 0.25).sqrt();
+        assert_eq!(found.entropy.error, expected);
+        // the gradients of the other quantities are those of before
+        assert_eq!(found.partition.error, 1.0);
+        let (dz, da) = (-a / (z * z), 1.0 / z);
+        let expected = (dz * dz + da * da + 2.0 * dz * da * 0.25).sqrt();
+        assert_eq!(found.energy.error, expected);
+        let Some(free) = &found.free else {
+            panic!("no free energy at beta = {beta}");
+        };
+        assert!(
+            (free.error - 1.0 / (beta * z)).abs() <= 1e-15,
+            "{}",
+            free.error
+        );
+    }
+
+    /// Ten independent seeds of forty start vectors of a complete Krylov
+    /// space on the `Sz = 0` sector of the chain of nine sites: the
+    /// standard error of the entropy that each seed reports against the
+    /// scatter of the ten estimates, within a factor of two. The gradient
+    /// `1 / Z` alone, the defect of the first version, reported more than
+    /// ten times the scatter here; two hundred seeds give the ratio 0.98.
+    #[test]
+    fn the_error_of_the_entropy_is_that_of_the_scatter_of_the_seeds() {
+        let model = chain(9, 0.3);
+        let (space, h) = (&model.space, &model.hamiltonian);
+        let blocks = [BlockBasis::Fock(
+            Sector::new(space, &[Charge::Sz(1)]).expect("sector"),
+        )];
+        let beta = 2.0;
+        let seeds: Vec<u64> = (0..10).map(|k| 7 * k + 11).collect();
+        let (mut estimates, mut errors) = (Vec::new(), Vec::new());
+        for &seed in &seeds {
+            let opts = FtlmOpts {
+                samples: 40,
+                krylov: 126,
+                seed,
+                ..FtlmOpts::default()
+            };
+            let found = ftlm(h, space, &blocks, &[beta], &[], &opts).expect("ftlm")[0].clone();
+            estimates.push(found.entropy.mean);
+            errors.push(found.entropy.error);
+        }
+        let count = estimates.len() as f64;
+        let mean = estimates.iter().sum::<f64>() / count;
+        let scatter =
+            (estimates.iter().map(|s| (s - mean).powi(2)).sum::<f64>() / (count - 1.0)).sqrt();
+        let reported = errors.iter().sum::<f64>() / count;
+        let ratio = reported / scatter;
+        println!("the entropy: reported {reported}, scatter {scatter}, ratio {ratio}");
+        assert!(
+            (0.5..=2.0).contains(&ratio),
+            "the error {reported} against the scatter {scatter}"
+        );
     }
 
     /// The statistical acceptance of the plan: the `Sz = 0` sector of

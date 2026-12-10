@@ -9,6 +9,7 @@
 use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
 use crate::complex::Complex;
+use crate::error::Error;
 
 /// The Wigner 3j symbol `(j1 j2 j3; m1 m2 m3)` by Racah's formula, the
 /// angular momenta and their projections given twice: `j1` is `2 j1`,
@@ -69,6 +70,28 @@ pub fn wigner_3j(j1: i64, m1: i64, j2: i64, m2: i64, j3: i64, m3: i64) -> f64 {
         };
     }
     phase * triangle * projection * sum
+}
+
+/// The Clebsch-Gordan coefficient `<j1 m1 j2 m2 | j3 m3>`, the angular
+/// momenta and their projections given twice as in `wigner_3j`:
+/// `delta_{m1 + m2, m3} (-1)^{(j1 - j2 + m3) / 2} sqrt(2 j3 + 1)
+/// wigner_3j(j1, m1, j2, m2, j3, -m3)`, in the Condon-Shortley
+/// convention, the highest weight of the total spin `J` being
+/// `|j1, J - j2> |j2, j2>` with a positive sign. Zero when a selection
+/// rule fails, as `wigner_3j`.
+///
+/// # Errors
+/// Never: a coefficient that a selection rule forbids is zero.
+pub fn clebsch_gordan(j1: i64, m1: i64, j2: i64, m2: i64, j3: i64, m3: i64) -> Result<f64, Error> {
+    if m1 + m2 != m3 || j3 < 0 || (j1 - j2 + m3) % 2 != 0 {
+        return Ok(0.0);
+    }
+    let sign = if ((j1 - j2 + m3) / 2) % 2 == 0 {
+        1.0
+    } else {
+        -1.0
+    };
+    Ok(sign * (j3 as f64 + 1.0).sqrt() * wigner_3j(j1, m1, j2, m2, j3, -m3))
 }
 
 /// The Gaunt coefficient of the real spherical harmonics,
@@ -506,6 +529,78 @@ mod tests {
                 (found - expected).abs() < 1e-14,
                 "{a:?} {b:?} {c:?}: {found} vs {expected}"
             );
+        }
+    }
+
+    /// The Clebsch-Gordan coefficients are those of the Condon-Shortley
+    /// convention: two spin-1/2 give the triplet and the singlet of the
+    /// stretched first spin positive, a spin 1 and a spin 1/2 follow;
+    /// normalized and orthogonal, `sum_{m1 m2} <j1 m1 j2 m2
+    /// | J M> <j1 m1 j2 m2 | J' M'>` being `delta_{J J'} delta_{M M'}`
+    /// within `1e-14`, and zero when the projections do not add up.
+    #[test]
+    fn the_clebsch_gordan_coefficients_are_orthonormal() {
+        let coefficient = |j1: i64, m1: i64, j2: i64, m2: i64, j3: i64, m3: i64| -> f64 {
+            clebsch_gordan(j1, m1, j2, m2, j3, m3).expect("a coefficient")
+        };
+        for (a, b, big, m, expected) in [
+            (1, 1, 2, 2, 1.0),
+            (1, -1, 2, 0, FRAC_1_SQRT_2),
+            (-1, 1, 2, 0, FRAC_1_SQRT_2),
+            (-1, -1, 2, -2, 1.0),
+            (1, -1, 0, 0, FRAC_1_SQRT_2),
+            (-1, 1, 0, 0, -FRAC_1_SQRT_2),
+        ] {
+            let found = coefficient(1, a, 1, b, big, m);
+            assert!(
+                (found - expected).abs() <= 1e-15,
+                "{found} against {expected}"
+            );
+        }
+        let (two_thirds, one_third) = ((2.0_f64 / 3.0).sqrt(), (1.0_f64 / 3.0).sqrt());
+        for (a, b, big, m, expected) in [
+            (2, 1, 3, 3, 1.0),
+            (0, 1, 3, 1, two_thirds),
+            (2, -1, 3, 1, one_third),
+            (0, 1, 1, 1, -one_third),
+            (2, -1, 1, 1, two_thirds),
+        ] {
+            let found = coefficient(2, a, 1, b, big, m);
+            assert!(
+                (found - expected).abs() <= 1e-15,
+                "{found} against {expected}"
+            );
+        }
+        // the projections do not add up, and a total spin out of reach
+        assert_eq!(coefficient(1, 1, 1, 1, 2, 0), 0.0);
+        assert_eq!(coefficient(1, 1, 1, -1, 3, 0), 0.0);
+        for (j1, j2) in [(1_i64, 1), (2, 1), (4, 3), (5, 5), (6, 0)] {
+            for big in (j1 - j2).abs()..=j1 + j2 {
+                if (j1 + j2 + big) % 2 != 0 {
+                    continue;
+                }
+                for other in (j1 - j2).abs()..=j1 + j2 {
+                    if (j1 + j2 + other) % 2 != 0 {
+                        continue;
+                    }
+                    for m in (-big..=big).step_by(2) {
+                        for n in (-other..=other).step_by(2) {
+                            let mut sum = 0.0;
+                            for m1 in (-j1..=j1).step_by(2) {
+                                for m2 in (-j2..=j2).step_by(2) {
+                                    sum += coefficient(j1, m1, j2, m2, big, m)
+                                        * coefficient(j1, m1, j2, m2, other, n);
+                                }
+                            }
+                            let expected = f64::from(big == other && m == n);
+                            assert!(
+                                (sum - expected).abs() <= 1e-14,
+                                "{j1} {j2}: {big} {m} against {other} {n}"
+                            );
+                        }
+                    }
+                }
+            }
         }
     }
 }

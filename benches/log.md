@@ -420,6 +420,25 @@ few low-energy samples and its error bar is worthless with `R = 20`.
 The entropy needs many more starts, or a low-temperature correction
 outside the method.
 
+Correction (2026-12-09): the error bars of the entropy in the table
+above came from a gradient that missed the dependence of `U = A / Z` on
+`Z`, `dS / dZ = 1 / Z` instead of `(1 - beta U) / Z`, and were larger
+than the sampling error by the order of `1 + beta |E_min|`. The same
+twenty starts with the gradient corrected, in release (2.47 s, another
+test running beside):
+
+| `beta` | `E` | `C` | `S` |
+|---|---:|---:|---:|
+| 2 | -19.207 +- 0.048 | 3.00 +- 0.09 | 4.03 +- 0.051 |
+| 5 | -20.063 +- 0.026 | 2.05 +- 0.24 | 1.48 +- 0.090 |
+
+The estimates are those of the first table. Twenty seeds of the same
+twenty starts put the reported error of the entropy at `0.87` and
+`0.99` of the scatter of the seeds at `beta = 2` and `5`, the energy at
+`0.92` and `0.80`, the heat capacity at `0.92` and `0.86`: the entropy
+carries the error of twenty samples like the other two, and the
+sentences above on the entropy are withdrawn.
+
 The statistical acceptance of the tests is the `Sz = 0` sector of the
 spin-1/2 Heisenberg chain of ten sites (252 states), `R = 200`, five
 seeds: 168.7 s in debug, one thousand tridiagonalizations of 252
@@ -504,6 +523,16 @@ solution: the basin of the superconducting answer is narrow with a bath
 of one level. Three levels are out of reach of the dense solver: the
 residues of full rank make fourteen modes, the first iteration took
 275 s and the second asked for 5 GiB against the budget of 2 GiB.
+
+## Phase 1 acceptance (2026-12-08)
+
+The records of the first segment of the scale-up, made on 2026-12-08:
+the Lanczos search, the finite-temperature Lanczos method without the
+Krylov bases, the block Davidson method, the momentum block of the
+thirteen-site Hubbard ring, the two sectors of `1e7` states, the two
+benchmarks in full and the acceptance cases at `1e7` states. The cases
+that must pass are on their own in the sections that follow; those of
+`1e7` states are written and not run.
 
 ### The Lanczos search after the thick restart (2026-12-08)
 
@@ -798,3 +827,629 @@ user set it on 2026-12-08: the Krylov space of 50 kept, `emin` at most
 `1e-6` above the reference and not below it beyond `1e-8`. The case ran
 again with that gate and passes (the row above; the first run, with
 the gate of the plan, took 30:25.41).
+
+## Phase 2 acceptance (2026-12-09)
+
+`tests/scale_phase2.rs`, five cases on their own in release, on the test
+binary of `cargo test --release --test scale_phase2 --no-run`, under
+`/usr/bin/time -v` and `timeout 2h`, one test a run (`--exact`); the
+seconds are those a case prints from its start to its end, the peak
+the resident memory `/usr/bin/time` reports at its exit. No gate is
+set on the seconds. The references come from
+`tools/edref/python/ref_phase2.py`, independent of RustED (numpy and
+scipy), run with the project environment
+`tools/edref/env-edrixs/bin/python -B`, one case a run; its output is
+kept at the end of this section. The five cases ran twice, before and
+after the lines on their progress were added to the file; the rows are
+of the second run. The Hubbard models are at `t = 1`, `U = 4`,
+`mu = 0`, the spin ring at `J = 1`, `delta = 1`, no field.
+
+| case | the quantities of its gate | seconds | peak |
+|---|---|---:|---:|
+| `time_reversal_hubbard_square4x3` | the `(2, 2)` sector of the `4 x 3` torus under the flux `0.5`, 4,356 states, `T^2 = +1`; the deviation of `T H T^-1 - H` `2.0e-15`, at most `1e-10`, the reference `0`; under the flux `0.25` refused, the deviation `2`, the reference `2.0` | 3.1 | 0.01 GiB |
+| `tpq_heisenberg_l22` | the `Sz = 0` sector of the ring of 22 spins, 705,432 states, two start vectors of a Krylov space of 100; the energy at `beta = 10` `-9.707967792 +- 2.216e-2`, `+3.268e-2` from the reference `-9.740649523`, the window `4.870e-2`; at `beta = 20` `-9.774466470 +- 5.614e-3`, `+8.091e-3`, the window `4.891e-2` | 46.0 | 2.39 GiB |
+| `conductivity_hubbard_l12` | the block of the momentum `0` of the `(6, 6)` sector of the Hubbard ring of 12 sites, 71,188 states: `<tau> = 11.407132076`, `D_opt = 0.089723751`, the sum rule `2.986380194`, its residual `1.8e-15`, at most `1e-6` of it; 200 lines, 70 of a weight above `1e-6`; the reference `<tau>` and `D_opt` the same nine digits | 251.4 | 0.53 GiB |
+| `ltlm_heisenberg_l22` | the same sector, four low states, the reference within `1e-12`, their residuals at most `5.4e-11`, the cap reached; at `beta = 10` the energy `-9.742722920 +- 1.513e-3`, `-2.07e-3` from the reference `-9.740649523 +- 1.365e-3`, the window `7.220e-3`, the entropy `0.627660562 +- 1.835e-2`, the reference `0.652010939 +- 1.660e-2`, the window `8.750e-2`; at `beta = 20` the energy `-9.782564478 +- 1.414e-5`, `-6.7e-6` from the reference `-9.782557755 +- 1.515e-5`, the window `1.737e-4`, the entropy `0.106915933 +- 3.137e-4`, the reference `0.107062734 +- 3.368e-4`, the window `2.638e-3` | 380.5 | 4.45 GiB |
+| `momentum2d_hubbard_square4x4` | the block of the momentum `(0, 0)` of the `(4, 4)` sector of the `4 x 4` torus, 3,312,400 states: 207,184 states, the dimension of the reference; `E0 = -17.534897796641`, `-2.2e-13` against the reference; residual `4.0e-11`; 75 recursion products | 438.9 | 0.99 GiB |
+
+The five passed. Not run: `ltlm_heisenberg_l26` and
+`dynamics_heisenberg_l26`, the `Sz = 0` sector of the ring of 26 spins,
+written only; they are not among the cases that must pass, so a case is
+run by its name. In the first run, without the lines on the progress,
+the cases took 1.8, 39.1, 228.4, 435.6 and 491.1 s with the peaks 0.01,
+2.40, 0.53, 4.47 and 0.99 GiB; the printed quantities were the same, the
+estimates depending on the seed only.
+
+What the lines on the progress tell, printed every 30 s: the processor
+time of the process and its resident memory. In
+`momentum2d_hubbard_square4x4` the sector, the two translations and the
+block of 207,184 states took 6 s; the first 30 s of the search ran at
+1 core in 0.65 GiB, the following 390 s at 13 to 16 cores, the resident
+memory rising from 0.76 to 0.98 GiB. In `ltlm_heisenberg_l22` the first
+240 s ran at 11 to 14 cores in 0.5 to 1.2 GiB, then 30 s at 2 cores
+while the resident memory rose to 3.13 GiB, then 90 s at 3 cores in
+4.36 to 4.37 GiB. In `conductivity_hubbard_l12` the first 120 s ran at
+11 to 14 cores, 60 s at 5 to 6, the last 30 s at 14, in 0.19 to 0.27
+GiB.
+
+The lowest state of the block of the momentum `0` of the Hubbard ring of
+12 sites is not the ground state of the ring: `-6.670141145793` against
+`-6.920353562419`, which lies in the block of the momentum `pi`, as a
+ring of `4 n` sites has its ground state at the flux `pi`. The case
+closes the sum rule on the lowest state of the momentum `0`, as the plan
+wrote it; the sum rule is an identity of the spectral measure and closes
+on the lowest state of any block. The gate was left as the plan wrote it
+for the user to decide whether the case should take the block of the
+momentum `pi` instead.
+
+The user chose to add a case on that block and to keep this one:
+`conductivity_hubbard_l12_pi`, run on 2026-12-09 on the binary of the
+final file, in the same way as the five.
+
+| case | the quantities of its gate | seconds | peak |
+|---|---|---:|---:|
+| `conductivity_hubbard_l12_pi` | the block of the momentum `pi` of the `(6, 6)` sector of the Hubbard ring of 12 sites, 71,188 states, the dimension of `ref_orbits.txt`; its lowest state `-6.920353562419`, `+3.5e-13` from the ground state of the ring, the residual `5.8e-11` in 75 recursion products; `<tau> = 11.672063631` and `D_opt = -0.114030713`, of it degenerate `0`, the nine digits of the script; the sum rule `3.055739113`, the residual `1.8e-15`; 200 lines, 68 of a weight above `1e-6` | 268.3 | 0.65 GiB |
+
+It passed. The search of the ground state took the first 60 s at about
+12 cores in 0.20 GiB; the conductivity the following 210 s at 11 to 14
+cores, one interval of 30 s at 6, the resident memory rising from 0.20
+to 0.32 GiB.
+
+The script, in the project environment, under `/usr/bin/time -v`:
+
+| case | seconds | peak |
+|---|---:|---:|
+| `check` | 4.3 | 0.09 GiB |
+| `time_reversal` | 1.8 | 0.86 GiB |
+| `ltlm` (the reference of `tpq` too) | 89.7 | 0.80 GiB |
+| `conductivity` | 28.4 | 0.60 GiB |
+| `conductivity_pi` | 26.9 | 0.61 GiB |
+| `momentum2d` | 59.0 | 2.78 GiB |
+
+`check` runs the machinery against dense constructions on small
+lattices: the hops against the Jordan-Wigner tensor products, the blocks
+of the momentum zero of a ring and of two tori against the traces of
+the group and three defects (`1e-14`), and the correction against the
+exact spectrum of the ring of 12 spins with the eigenvectors of the
+complement as its start vectors (`1e-9`). The reference lines were the
+same with the `python3` of the system, of another scipy.
+
+Two errors of the script were caught by its disagreement with RustED on
+the case of the conductivity, the sum rule of RustED closing in both:
+the ground state was searched with the hopping alone, the interaction
+left out; and the bond across the boundary of the ring carried its
+current with the displacement of the other bonds, against the Peierls
+substitution. That current is not translation invariant: its projection
+on the block of the momentum `0` is `1 - 2 / 12` of the current, and
+`S = sum_m |J_0m|^2 / (E_m - E_0)` and `<J^2>` came out at `25 / 36` of
+theirs, `3.213111824` for `4.626881027`. With the two corrected the
+`D_opt` of RustED is the one of the script to the nine digits printed,
+`<tau>` too: two constructions of the block and of the measure, the
+orbits of the translation in real arithmetic on the one side and the
+structured projection in complex arithmetic on the other.
+
+The output of the script, the project environment:
+
+```text
+[time_reversal] the (2, 2) sector of the 4 by 3 torus: 4356 states, T^2 = +1 on 4356 of them
+[time_reversal] the flux 0.5, 6 flux quanta on 12 plaquettes: the largest element of H 8.0, of T H T^-1 - H 0.0e+00
+[time_reversal] the flux 0.25, 3 flux quanta on 12 plaquettes: the largest element of H 8.0, of T H T^-1 - H 2.0e+00
+[time_reversal] the whole case: 1.4 s, the peak 0.86 GiB
+
+[ltlm] the Sz = 0 sector of the ring of 22 spins: 705432 states, 8834696 entries, one-sided Hermiticity defect 2.9e-15
+[ltlm] the table: 1.6 s, the peak 0.35 GiB
+[ltlm] the low state 0: E = -9.786880651766, residual 2.1e-11, 80 steps
+[ltlm] the low state 1: E = -9.588107240606, residual 1.4e-11, 90 steps
+[ltlm] the low state 2: E = -9.471090152201, residual 1.4e-11, 90 steps
+[ltlm] the low state 3: E = -9.334834758319, residual 1.9e-12, 100 steps
+[ltlm] a start vector: 707182.494443 of its norm off the low states
+[ltlm] a start vector: 706690.464647 of its norm off the low states
+[ltlm] a start vector: 706337.857960 of its norm off the low states
+[ltlm] a start vector: 705120.535901 of its norm off the low states
+[ltlm] a start vector: 704627.610254 of its norm off the low states
+[ltlm] a start vector: 705577.696050 of its norm off the low states
+[ltlm] a start vector: 707735.337136 of its norm off the low states
+[ltlm] a start vector: 705547.017595 of its norm off the low states
+[ltlm] the recursion products: 87.7 s, the peak 0.80 GiB
+[ltlm] beta = 10: energy -9.740649523005 +- 1.365e-03, entropy 0.652010938993 +- 1.660e-02
+[ltlm] beta = 20: energy -9.782557755371 +- 1.515e-05, entropy 0.107062734003 +- 3.368e-04
+[tpq] beta = 10: the energy of reference -9.740649523005, the window 5e-3 max(1, |E|) = 4.870e-02
+[tpq] beta = 20: the energy of reference -9.782557755371, the window 5e-3 max(1, |E|) = 4.891e-02
+[ltlm] the whole case: 87.7 s, the peak 0.80 GiB
+
+[conductivity] the tables: 853776 states, 11176704 entries: 3.5 s, the peak 0.57 GiB
+[conductivity] the block of the momentum 0: 71188 states, 71188 by the traces, the defect of the block 7.8e-13
+[conductivity] the ground state: E0 = -6.670141145793 (the Hamiltonian on the sector -6.670141145793), residual 1.1e-12, 90 steps
+[conductivity] <tau> = 11.407132076129, <J^2> = 16.689245736
+[conductivity] the ground state: 4.3 s, the peak 0.57 GiB
+[conductivity] the dimension 40: the measure sums to 16.689245736, S = 4.626881027, D_opt = 0.089723751
+[conductivity] the dimension 60: the measure sums to 16.689245736, S = 4.626881027, D_opt = 0.089723751
+[conductivity] the dimension 80: the measure sums to 16.689245736, S = 4.626881027, D_opt = 0.089723751
+[conductivity] the dimension 100: the measure sums to 16.689245736, S = 4.626881027, D_opt = 0.089723751
+[conductivity] the dimension 120: the measure sums to 16.689245736, S = 4.626881027, D_opt = 0.089723751
+[conductivity] the dimension 150: the measure sums to 16.689245736, S = 4.626881027, D_opt = 0.089723751
+[conductivity] the dimension 200: the measure sums to 16.689245736, S = 4.626881027, D_opt = 0.089723751
+[conductivity] the dimension 250: the measure sums to 16.689245736, S = 4.626881027, D_opt = 0.089723751
+[conductivity] the dimension 300: the measure sums to 16.689245736, S = 4.626881027, D_opt = 0.089723751
+[conductivity] pi <tau> / V = 2.986380194, 2 pi D_opt + 2 pi S / V = 2.986380194
+[conductivity] the whole case: 20.1 s, the peak 0.60 GiB
+
+[momentum2d] the sector: 3312400 states, the table 88109840 entries: 18.5 s, the peak 2.78 GiB
+[momentum2d] the orbits: 16.3 s, the peak 2.78 GiB
+[momentum2d] one-sided Hermiticity defect 2.9e-15, the defect of the block 7.8e-13
+[momentum2d] the dimension of the block (0, 0): 207184 by the orbits, 207184 by the traces; 207184 orbits, 3312400 states
+[momentum2d] the checks: 3.3 s, the peak 2.78 GiB
+[momentum2d] the lowest eigenvalue of the block (0, 0), 207184 states: -17.534897796641, residual 4.1e-12, 80 steps
+[momentum2d] the whole case: 20.3 s, the peak 2.78 GiB
+
+[conductivity_pi] the tables: 853776 states, 11176704 entries: 3.1 s, the peak 0.57 GiB
+[conductivity_pi] the block of the momentum pi: 71188 states, 71188 by the traces, the defect of the block 7.7e-13
+[conductivity_pi] the ground state: E0 = -6.920353562419 (the Hamiltonian on the sector -6.920353562419), residual 1.4e-12, 80 steps
+[conductivity_pi] <tau> = 11.672063630562, <J^2> = 20.332579912
+[conductivity_pi] the ground state: 6.1 s, the peak 0.57 GiB
+[conductivity_pi] the dimension 40: the measure sums to 20.332579912, S = 7.204400371, D_opt = -0.114030713
+[conductivity_pi] the dimension 60: the measure sums to 20.332579912, S = 7.204400371, D_opt = -0.114030713
+[conductivity_pi] the dimension 80: the measure sums to 20.332579912, S = 7.204400371, D_opt = -0.114030713
+[conductivity_pi] the dimension 100: the measure sums to 20.332579912, S = 7.204400371, D_opt = -0.114030713
+[conductivity_pi] the dimension 120: the measure sums to 20.332579912, S = 7.204400371, D_opt = -0.114030713
+[conductivity_pi] the dimension 150: the measure sums to 20.332579912, S = 7.204400371, D_opt = -0.114030713
+[conductivity_pi] the dimension 200: the measure sums to 20.332579912, S = 7.204400371, D_opt = -0.114030713
+[conductivity_pi] the dimension 250: the measure sums to 20.332579912, S = 7.204400371, D_opt = -0.114030713
+[conductivity_pi] the dimension 300: the measure sums to 20.332579912, S = 7.204400371, D_opt = -0.114030713
+[conductivity_pi] pi <tau> / V = 3.055739113, 2 pi D_opt + 2 pi S / V = 3.055739113
+[conductivity_pi] the whole case: 26.9 s, the peak 0.61 GiB
+```
+
+## Phase 3 acceptance (2026-12-09)
+
+The third segment is the spectroscopy on the atomic data: the table of
+EDRIXS built into the crate, the Voigt line shape, a width varying with
+the energy and the local axes, the magnetic dipole and the octupole, the
+photoemission, the phonon satellites, the Clebsch-Gordan coefficients,
+the free coupling trees, the `jj` basis and the crystal field of the `f`
+shell, the orbital SU(N). Its cases are unit tests and integration
+tests; one is ignored and runs in a release build alone. The seconds are
+those of a debug build, the release ones in brackets.
+
+| suite | the cases | seconds | release |
+|---|---|---:|---:|
+| `cargo test --test edrixs_fixtures` | 13 passed, 1 ignored | 9.68 | 1.05 |
+| `cargo test --release --test edrixs_fixtures -- --ignored` | 1 passed, `the_quadrupole_absorption_of_cerium_by_lanczos` | | 43.81 |
+| `spectra_from_atom_data` alone | the `d^8` ion of nickel, 45 initial and 60 core-hole states, the dipole absorption in five channels and the scattering in four channels at eight incident energies, on the two paths; the `f^1` ion of cerium, 14 and 546 states, the quadrupole absorption in five channels, the isotropic one by six photon frames, on the path of the diagonalization | 5.34 | 0.65 |
+| `cargo test --lib spectroscopy::xps` | 4 | 0.26 | 0.05 |
+| `cargo test --lib spectroscopy::vibronic` | 6 | 2.76 | 0.34 |
+| `cargo test --test executables` | 11 | 1.87 | |
+| `cargo test --lib` | 760 passed, 0 failed, 12 ignored | 229.54 | |
+
+The ignored case is the ten spectra of the `f^1` ion on the Lanczos
+path, four polarized channels and six frames of the isotropic one.
+`xas_lanczos` builds the action of the Hamiltonian of the core-hole
+states, 1,273 terms on 546 states, at every call: 4.3 s to 5.0 s a
+spectrum in a release build and 38 s to 50 s in a debug one, the path of
+the diagonalization of a spectrum 0.03 s. The dimension of the Krylov
+space is no part of it, 250 vectors giving the spectra of 546 within
+`1e-13` in the same seconds. The memory is small, 33 MB. Before the case
+was split off, the test took 416 s alone in a debug build; it is left to
+a release build by decision, the path of the diagonalization staying in
+the debug suite.
+
+The references come from `tools/edref/python/edrixs_ref.py`, run with
+the project environment `tools/edref/env-edrixs/bin/python -B`, the
+fourteen spectra cases in 12.6 s and 340 MB at the peak. The two ions
+take every atomic parameter from `get_atom_data` of EDRIXS, the Slater
+integrals and the spin-orbit couplings of `3d8` and `3d9_2p5`, of `4f1`
+and `4f2_2p5`, at the scale `0.8`; the `F^0`, zero in the table, are the
+`get_F0` of EDRIXS. The grid of `atom_ce` spans the `L3` edge alone, 501
+points from `-117.96` to `-108.28`, the `L2` edge lying 366 eV higher.
+The `f^1` ion misses EDRIXS, in every channel, by at most `7.2e-5`
+tolerances of `1e-8` of the peak on the path of the diagonalization and
+by `6.4e-7` tolerances of `1e-6` on the Lanczos one.
+
+Two points of the comparison were settled on the way. The operator of
+RustED is `2 / 3` of `normalization` times the quadrupole operator of
+EDRIXS, the radial matrix element reproducing EDRIXS `3 / (2
+normalization)`: with the factor of the dipole alone the absorption came
+out at `4 / 9` of EDRIXS. The isotropic channel of EDRIXS is the average
+of the five components of the quadrupole operator, each taken as the
+operator, which the quadrupole of RustED refuses, taking no isotropic
+light: it is `4 / 3` of the average of the absorption over the
+perpendicular photon frames, exact, and six frames reproduce it, three
+of the cube axes and three of the diagonals of the cube faces.
+
+### The state-vector channel of the ring of 14 spins (2026-12-09)
+
+The precision gate of the state-vector real-time channel,
+`state_heisenberg_l14`, ignored and run alone in a release build: the
+anisotropy quench `delta = 0.6 -> 0` of the Heisenberg ring of 14 spins
+in the sector `Sz = 0`, 3432 states, from the ground state before the
+quench, `dt = 0.01`, 500 steps, 64 Krylov vectors a step, the eight
+correlations `<S^z_0 S^z_r>` recorded at `t = 0` to `5`.
+
+| suite | the cases | seconds | peak memory |
+|---|---|---:|---:|
+| `cargo test --lib realtime::state` | 6 passed, 1 ignored | 12.62 | |
+| `cargo test --lib realtime::reduced` | 12 passed | 0.01 | |
+| `cargo test --release --lib realtime::state::tests::state_heisenberg_l14 -- --ignored --exact --nocapture` | 1 passed | 12.47 | 35,308 kB |
+
+The largest difference from the 48 values of
+`tools/edref/python/ref_state_evolution.py` is `3.8e-15` against the
+`1e-9` of the gate; the norm is kept to `1.4e-14` and the energy after
+the quench to `1.3e-13`. The seconds and the memory of the gate are
+those of the test binary under `/usr/bin/time -v`, 23.55 s of user time
+on 226 per cent of a processor; the other two rows are debug builds. A
+first run of the same test took 10.42 s and 35,512 kB.
+The script takes 37.9 s for the ring of 14 spins with numpy, and checks
+itself on the ring of 8 spins against an explicit time stepping, to
+`1.1e-9`.
+
+## Phase 4 acceptance (2026-12-10)
+
+The fourth segment is the real time and the response beyond the linear
+one: the Krylov exponential action, the state-vector channel with the
+entanglement, the contour Green's functions, the nonlinear response
+functions and the high harmonics. Its cases are unit tests and
+integration tests; two are ignored and run in a release build alone,
+`tests/scale_phase4.rs`. The seconds are those of a debug build.
+
+| suite | the cases | seconds |
+|---|---|---:|
+| `cargo test --lib linalg::propagate` | 12 | 5.54 |
+| `cargo test --lib linalg::eig` | 7 | 0.26 |
+| `cargo test --lib realtime::reduced` | 13 | 3.62 |
+| `cargo test --lib realtime::state` | 6 passed, 1 ignored | 11.80 |
+| `cargo test --lib realtime::hhg` | 5 | 1.91 |
+| `cargo test --lib greens::contour` | 6 | 0.01 |
+| `cargo test --lib correlation::nonlinear` | 8 | 4.30 |
+| `cargo test --lib correlation::response` | 14 | 1.67 |
+| `cargo test --test edrixs_fixtures` | 13 passed, 1 ignored | 10.72 |
+| `cargo test --test executables` | 11 | 1.61 |
+| `cargo test --test pomerol_fixture` | 1 | 0.10 |
+| `cargo test --lib` | 803 passed, 0 failed, 13 ignored | 259.84 |
+
+The two cases of `tests/scale_phase4.rs` ran on their own in release, the
+first on the test binary of `cargo test --release --test scale_phase4
+--no-run`, the second on the one of `cargo test --release --lib
+--no-run`, under `/usr/bin/time -v` and a timeout of two hours, one test
+a run (`--exact`). The seconds are those a case prints from its start to
+its end, the peak the resident memory `/usr/bin/time` reports at its
+exit. No gate is set on the seconds.
+
+| case | the quantities of its gate | seconds | peak |
+|---|---|---:|---:|
+| `state_heisenberg_l14` | the precision gate of the state-vector channel, the anisotropy quench of the ring of 14 spins, 3432 states, 500 steps of `dt = 0.01`, 64 Krylov vectors a step; the 48 correlations within `3.8e-15` of `tools/edref/python/ref_state_evolution.py`, the gate `1e-9`; the norm kept to `1.4e-14`, the energy to `1.3e-13` | 18.2 | 0.014 GiB |
+| `state_heisenberg_l20` | the scale gate, the same quench `delta = 0.6 -> 0` on the ring of 20 spins, the sector `Sz = 0` of 184,756 states, from the ground state searched in the default budget, `dt = 0.05`, 200 steps, 24 Krylov vectors a step; `<S^z_0 S^z_r>` for `r = 1, 5, 10` and the entropy of the left half chain every 20 steps, 11 records; the record at the instant 0 equal to the ground level; the norm kept to `1.1e-13`, the energy to `1.0e-12`, the gates `1e-9` | 92.913 | 0.500 GiB |
+
+The first run of `state_heisenberg_l20` failed: the ground state found
+in 46.0 s, then `the evolution: NotConverged { iterations: 61, residual:
+0.1452140732034421 }`. Two defects of the library came out of it, both
+changed by decision of the user.
+
+ * The dense eigensolver did not converge on the reduced density matrix
+   of the left half chain, 1024 x 1024: `eigh` and `eigh_householder`
+   gave that error in 1.1 s, `eigh_jacobi` converged in 63 s. The matrix
+   is graded, its eigenvalues running from `0.5` down to `1e-30`; the QL
+   iterations measured an off-diagonal against its two neighbours alone,
+   which along the small eigenvalues asks for `1e-39` while the
+   off-diagonals sit at the rounding of the matrix. A block that this
+   test does not split within 60 sweeps now turns the test lenient for
+   the rest of the matrix (`Dense Hermitian eigendecomposition` of the
+   conventions); what converged before is unchanged to the bit, kept by
+   `the_unrestarted_search_is_unchanged_to_the_bit` and
+   `a_lattice_hybridization_is_fitted`, two tests of exact bits. The
+   stall is kept by
+   `graded_matrices_converge` and by
+   `the_entropy_of_half_the_ring_of_sixteen_spins`, the ring of 16 being
+   the smallest whose half chain met it. On the matrix of order 1024 the
+   two paths agree within `3.6e-14` on the spectrum and `3.3e-10` on the
+   entropy, the Householder path 1.3 s, the Jacobi sweeps 66 s.
+ * The propagation took 19.7 s a step by the rows path: the Heisenberg
+   expression held 380 terms, the sixteen Moriya terms of the zero Dm a
+   bond among them, and their applications pushed the bound of the
+   transition table over the default allowance. The sparse matrix itself
+   holds 51 MB and gives a product in 4 to 10 ms against 0.35 s. The
+   builder writes the Moriya terms for a shell of a nonzero Dm alone
+   now: the ground state of the case in 7.6 s against 46.0 s, the case
+   in 92.913 s where the steps alone needed 66 min by the
+   measurement of a probe, `seth2016_table1` in 38.47 s in a debug build
+   where it took 55.69 s. The precision gate of the ring of 14 took
+   18.33 s of wall clock where it took 12.47 s: the table of a small
+   block is applied by one thread, and the rows were the quicker on
+   3432 states.
+
+The failure paths of `state_heisenberg_l20`, a copy of the file with one
+wrong figure each, run by name in release: the sector of 184,755 states
+fails at its dimension, the tolerance of the residual at `1e-15` in the
+search (`NotConverged { iterations: 300, residual: 5.2e-14 }`), six
+Krylov vectors at the first step (`NotConverged { iterations: 6,
+residual: 4.3e-9 }`), the tolerance of the conservation at `1e-16` on
+the norm (`1.1e-13`); the four exit with 101. Not run:
+`state_heisenberg_l26`, 10,400,600 states, written for a run by hand.
+
+The records of the two cases:
+
+```
+
+running 1 test
+
+state_heisenberg_l14: 3432 states, 500 steps, 18.2 s
+state_heisenberg_l14: the norm kept to 1.3655743202889425e-14, the energy kept to 1.2523337734902335e-13
+state_heisenberg_l14: the largest difference from the script 3.83026943495679e-15
+test realtime::state::tests::state_heisenberg_l14 ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 815 filtered out; finished in 18.33s
+
+
+
+running 1 test
+test state_heisenberg_l20 ... state_heisenberg_l20: the work begins
+state_heisenberg_l20: 184756 states, the ground state -5.770439180996, its residual 6.0e-14, 90 products, 7.6 s
+state_heisenberg_l20: 30 s in, processor 65 s, resident 0.25 GiB
+state_heisenberg_l20: 60 s in, processor 131 s, resident 0.25 GiB
+state_heisenberg_l20: t =  0.00, <S^z_0 S^z_1> = -0.214061971
+state_heisenberg_l20: t =  1.00, <S^z_0 S^z_1> = -0.142564822
+state_heisenberg_l20: t =  2.00, <S^z_0 S^z_1> = -0.131505923
+state_heisenberg_l20: t =  3.00, <S^z_0 S^z_1> = -0.132806746
+state_heisenberg_l20: t =  4.00, <S^z_0 S^z_1> = -0.132289993
+state_heisenberg_l20: t =  5.00, <S^z_0 S^z_1> = -0.131204111
+state_heisenberg_l20: t =  6.00, <S^z_0 S^z_1> = -0.135186838
+state_heisenberg_l20: t =  7.00, <S^z_0 S^z_1> = -0.153264204
+state_heisenberg_l20: t =  8.00, <S^z_0 S^z_1> = -0.161335069
+state_heisenberg_l20: t =  9.00, <S^z_0 S^z_1> = -0.129392251
+state_heisenberg_l20: t = 10.00, <S^z_0 S^z_1> = -0.135849273
+state_heisenberg_l20: t =  0.00, <S^z_0 S^z_5> = -0.172505131
+state_heisenberg_l20: t =  1.00, <S^z_0 S^z_5> = -0.057184184
+state_heisenberg_l20: t =  2.00, <S^z_0 S^z_5> = -0.007899933
+state_heisenberg_l20: t =  3.00, <S^z_0 S^z_5> = -0.003515764
+state_heisenberg_l20: t =  4.00, <S^z_0 S^z_5> = +0.002170016
+state_heisenberg_l20: t =  5.00, <S^z_0 S^z_5> = -0.000001485
+state_heisenberg_l20: t =  6.00, <S^z_0 S^z_5> = -0.032320479
+state_heisenberg_l20: t =  7.00, <S^z_0 S^z_5> = -0.075890206
+state_heisenberg_l20: t =  8.00, <S^z_0 S^z_5> = -0.082561476
+state_heisenberg_l20: t =  9.00, <S^z_0 S^z_5> = -0.034536282
+state_heisenberg_l20: t = 10.00, <S^z_0 S^z_5> = -0.002367175
+state_heisenberg_l20: t =  0.00, <S^z_0 S^z_10> = +0.170877772
+state_heisenberg_l20: t =  1.00, <S^z_0 S^z_10> = +0.057749221
+state_heisenberg_l20: t =  2.00, <S^z_0 S^z_10> = +0.002218866
+state_heisenberg_l20: t =  3.00, <S^z_0 S^z_10> = -0.023662353
+state_heisenberg_l20: t =  4.00, <S^z_0 S^z_10> = -0.062836335
+state_heisenberg_l20: t =  5.00, <S^z_0 S^z_10> = -0.010002853
+state_heisenberg_l20: t =  6.00, <S^z_0 S^z_10> = +0.037950393
+state_heisenberg_l20: t =  7.00, <S^z_0 S^z_10> = +0.064013645
+state_heisenberg_l20: t =  8.00, <S^z_0 S^z_10> = +0.078927393
+state_heisenberg_l20: t =  9.00, <S^z_0 S^z_10> = +0.031928036
+state_heisenberg_l20: t = 10.00, <S^z_0 S^z_10> = +0.000771062
+state_heisenberg_l20: the record at the instant 0 against the ground level, 0e0
+state_heisenberg_l20: the entropy of the left half chain, at most 6.931472
+state_heisenberg_l20: t =  0.00, the entropy of the left half chain 1.067889759
+state_heisenberg_l20: t =  1.00, the entropy of the left half chain 1.474667274
+state_heisenberg_l20: t =  2.00, the entropy of the left half chain 2.077452735
+state_heisenberg_l20: t =  3.00, the entropy of the left half chain 2.567265622
+state_heisenberg_l20: t =  4.00, the entropy of the left half chain 2.672388788
+state_heisenberg_l20: t =  5.00, the entropy of the left half chain 2.678505654
+state_heisenberg_l20: t =  6.00, the entropy of the left half chain 2.402678143
+state_heisenberg_l20: t =  7.00, the entropy of the left half chain 2.145441548
+state_heisenberg_l20: t =  8.00, the entropy of the left half chain 2.101754973
+state_heisenberg_l20: t =  9.00, the entropy of the left half chain 2.238100288
+state_heisenberg_l20: t = 10.00, the entropy of the left half chain 2.422121491
+state_heisenberg_l20: the norm kept to 1.1e-13, the energy kept to 1.0e-12
+state_heisenberg_l20: 92.913 s, peak 0.500 GiB
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 92.92s
+
+```
+
+## Phase 5 acceptance (2026-12-10)
+
+The fifth segment is the impurity solver beyond the full spectrum: the
+Arnoldi factorization with the shifted solves, and the finite-temperature
+Lanczos impurity solver on the kept eigenpairs of the blocks. Its cases
+are unit tests and integration tests; two are ignored and run in a release
+build alone, `tests/dmft_lanczos.rs`. The seconds are those of a debug
+build.
+
+| suite | the cases | seconds |
+|---|---|---:|
+| `cargo test --lib linalg::arnoldi` | 6 passed | 0.13 |
+| `cargo test --lib spectrum::partial` | 24 passed, 2 ignored | 128.57 |
+| `cargo test --lib dmft::solver::tests` | 19 passed | 0.26 |
+| `cargo test --lib dmft::solver_lanczos` | 3 passed | 0.20 |
+| `cargo test --test dmft_lanczos` | 3 passed, 2 ignored | 23.25 |
+| `cargo test --test dmft_bethe` | 2 passed | 0.95 |
+| `cargo test --test edrixs_fixtures` | 13 passed, 1 ignored | 8.63 |
+| `cargo test --test executables` | 11 passed | 1.37 |
+| `cargo test --test krylov_comparison` | 1 passed | 0.95 |
+| `cargo test --test pomerol_fixture` | 1 passed | 0.08 |
+| `cargo test --test seth2016_table1` | 2 passed | 32.73 |
+| `cargo test --lib` | 819 passed, 13 ignored | 204.50 |
+
+The chain of the gate ran from 15:40:17 to 15:44:58; `cargo test --lib`
+took 204.50 s of it, for the 819 cases passed, none failed and 13
+ignored. The figure of `spectrum::partial` is that of a run of the
+module alone.
+
+The two cases of `tests/dmft_lanczos.rs` ran on their own in release, on
+the test binary of `cargo test --release --test dmft_lanczos --no-run`,
+under `/usr/bin/time -v` and a timeout of ninety minutes, one test a run
+(`--exact`). The seconds are those a case prints from the start of the
+solve to its end, the peak the resident memory `/usr/bin/time` reports at
+its exit. No gate is set on the seconds.
+
+| case | the quantities of its gate | seconds | peak |
+|---|---|---:|---:|
+| `six_bath_levels_agree_with_the_dense_diagonalization` | six levels per spin, 14 modes, 16,384 states, the largest block of 1,225: `g_iw` against the dense diagonalization within `1e-8` on a basis of 400 vectors | 538.95 | 0.020 GiB |
+| `eight_bath_levels_agree_with_the_dense_diagonalization` | eight levels per spin, 18 modes, 262,144 states, the largest block of 15,876: `g_iw` against the dense diagonalization within `1e-8` on a basis of 512 vectors | 2762.23 | 0.185 GiB |
+
+The output of `six` (`dmft_lanczos_six.json`, 538.95 s by the case,
+8:58.95 by `/usr/bin/time`, a peak of 21128 kB):
+
+```text
+running 1 test
+test six_bath_levels_agree_with_the_dense_diagonalization has been running for over 60 seconds
+dmft_lanczos_six.json: 538.95 s, 60 states kept for 60 origins in the reference, 6.669e-8 left out, capped false, max residual 9.243e-15, asymmetry 1.385e-15, 105616 products; the Green's function 5.315e-12, the off-diagonal 0.000e0, the occupations 4.005e-13
+test six_bath_levels_agree_with_the_dense_diagonalization ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 538.95s
+	User time (seconds): 555.54
+	System time (seconds): 6.01
+	Percent of CPU this job got: 104%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 8:58.95
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 21128
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 592826
+	Voluntary context switches: 135257
+	Involuntary context switches: 3311667
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 0
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+```
+The output of `eight` (`dmft_lanczos.json`, 2762.23 s by the case,
+46:02.24 by `/usr/bin/time`, a peak of 193940 kB):
+
+```text
+running 1 test
+test eight_bath_levels_agree_with_the_dense_diagonalization has been running for over 60 seconds
+dmft_lanczos.json: 2762.23 s, 60 states kept for 62 origins in the reference, 4.429e-6 left out, capped false, max residual 1.506e-14, asymmetry 3.020e-15, 138240 products; the Green's function 3.539e-11, the off-diagonal 0.000e0, the occupations 7.037e-13
+test eight_bath_levels_agree_with_the_dense_diagonalization ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 2762.23s
+	User time (seconds): 2815.61
+	System time (seconds): 25.96
+	Percent of CPU this job got: 102%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 46:02.24
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 193940
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 4193203
+	Voluntary context switches: 925992
+	Involuntary context switches: 7167057
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 0
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+```
+
+The same loop on the command line, `rusted-dmft` in release on `--beta 10
+--n 32 --levels 3 --max-iter 40 --tolerance 1e-6`, the reference command
+line of the program, by the two solvers: 19 iterations by either, the
+occupations after the loop within `3.0e-14` and every number of the loop
+within `6.4e-10`. By `lanczos` the last solve kept 16 states, `omitted` was
+`2.075e-8`, and its resolvents are certified to `4.1e-15`. Three runs a
+solver, `/usr/bin/time` for the wall clock and the resident memory, the peak
+that of the first run. No gate is set on the seconds.
+
+| solver | seconds | peak |
+|---|---:|---:|
+| `spectrum` | 0.13, 0.10, 0.11 | 6748 kB |
+| `lanczos` | 0.84, 0.84, 0.86 | 4464 kB |
+
+By `spectrum` the output is the reference file, byte for byte. Measured on
+2026-12-11 at 00:27, after the keys of the solver entered `rusted-dmft`.
+
+The gate after the last changes, on 2026-12-11 from 00:00 to 00:49:
+
+| suite | the cases | seconds |
+|---|---|---:|
+| `cargo test --lib spectrum::partial` | 25 passed, 2 ignored | 137.84 |
+| `cargo test --lib dmft::` | 76 passed, 1 ignored | 10.74 |
+| `cargo test --test dmft_lanczos` | 3 passed, 2 ignored | 24.22 |
+| `cargo test --test executables` | 13 passed | 44.74 |
+| `cargo test --test scale_phase5` | 1 ignored | 0.00 |
+| `cargo test --bins` | 5 passed in each of the five programs | 0.00 |
+| `cargo clippy --all-targets -- -D warnings` | nothing reported | |
+
+`cargo test --lib` was not run again in whole: the suite has one case more
+than the 819 of the table above, and the modules touched were run.
+`tests/scale_phase5.rs` holds the case of twelve bath levels per spin, 26
+modes and the largest block of 2,944,656 states, written and not run.
+
+## Final acceptance (2026-12-11)
+
+The cases that must pass are the ignored ones of the five segments. They
+ran once more in release on the sources at the end of the plan, each by
+its name alone in its process, on the test binaries that
+`cargo test --release --lib --test scale_phase2 --test scale_phase4
+--no-run` built at 01:18, under `/usr/bin/time -v` and a timeout of two
+hours. By the leave of the user four cases ran at a time, the quick ones
+first. The machine has 18 logical processors and several of the cases
+use more than one thread, so the seconds are those of a loaded machine:
+they are above the seconds of the phase sections above, where a case ran
+alone. The gates do not depend on the load, and every case passed with
+exit code 0.
+
+| case | the gates, as the case prints them | seconds | peak |
+|---|---|---:|---:|
+| `time_reversal_hubbard_square4x3` | 4356 states, `T^2 = +1`, the deviation of `T H T^-1 - H` 1.959e-15, at most 1e-10 | 3.04 | 0.011 GiB |
+| `state_heisenberg_l14` | 3432 states, 500 steps; the norm kept to 1.4e-14, the energy to 1.3e-13; 3.83e-15 against the script | 18.6 | 0.015 GiB |
+| `tpq_heisenberg_l22` | beta 10: energy -9.707967792 +- 2.216e-2 against -9.740649523, the window 4.870e-2; beta 20: energy -9.774466470 +- 5.614e-3 against -9.782557755, the window 4.891e-2 | 108.34 | 2.403 GiB |
+| `conductivity_hubbard_l12` | `<tau>` 11.407132076, `D_opt` 0.089723751, the sum rule 2.986380194 with the residual 1.776e-15, 200 lines | 420.51 | 0.526 GiB |
+| `state_heisenberg_l20` | 184756 states; the ground state -5.770439180996, residual 6.0e-14, 5.6 s; the entropy of the left half chain 1.067889759 at `t = 0` and 2.6785 at `t = 5`, at most 6.931472; the norm kept to 1.1e-13, the energy to 1.0e-12 | 493.30 | 0.501 GiB |
+| `conductivity_hubbard_l12_pi` | the lowest state of the block -6.920353562419, +3.517e-13 against the ground state of the ring; `<tau>` 11.672063631 against 11.672063630562, `D_opt` -0.114030713 against -0.114030713, the sum rule 3.055739113 | 615.08 | 0.649 GiB |
+| `ltlm_heisenberg_l22` | 4 low states, `emin` -9.786880651766; beta 10: energy -9.742722920 +- 1.513e-3 against -9.740649523, the window 7.220e-3, the entropy 0.627660562 +- 1.835e-2 against 0.652010939, the window 8.750e-2; beta 20: energy -9.782564478 +- 1.414e-5 against -9.782557755, the window 1.737e-4, the entropy 0.106915933 +- 3.137e-4 against 0.107062734, the window 2.638e-3 | 821.06 | 4.417 GiB |
+| `momentum2d_hubbard_square4x4` | the block of the momentum (0, 0) of 207184 states; `E0` -17.534897796641, -2.238e-13 against the reference, the window 1e-8; residual 4.007e-11 | 591.31 | 0.994 GiB |
+| `dynamics_heisenberg_l22` | 705432 states, 300 Krylov vectors; `S(pi)` 3.527175309865492 against 3.527175309866415; `S(pi, omega)` at 21 points, at most 5.689e-11 against the reference, the gate 1e-6 of 8.548514083119983 | 593.32 | 3.497 GiB |
+
+The seconds are those the case prints from its start to its end, and the
+peak is the resident set size `/usr/bin/time` measured, the same to three
+digits. Alone, in the phase sections above: `time_reversal_hubbard_square4x3`
+3.1, `state_heisenberg_l14` 18.2, `state_heisenberg_l20` 92.913,
+`tpq_heisenberg_l22` 46.0, `conductivity_hubbard_l12` 251.4,
+`conductivity_hubbard_l12_pi` 268.3, `ltlm_heisenberg_l22` 380.5,
+`momentum2d_hubbard_square4x4` 438.9. `dynamics_heisenberg_l22` had no
+seconds in this log before, and alone it has not been measured.
+
+The case of eight bath levels,
+`eight_bath_levels_agree_with_the_dense_diagonalization` of
+`tests/dmft_lanczos.rs`, was not run again, by the decision of the user:
+its result is the one of 2026-12-10 in the Phase 5 section, 2762.23 s and
+3.5e-11 against the reference with the gate 1e-8. The cases of `1e7`
+states are written and not run: `ltlm_heisenberg_l26` and
+`dynamics_heisenberg_l26` of `tests/scale_phase2.rs`,
+`state_heisenberg_l26` of `tests/scale_phase4.rs`, and
+`twelve_bath_levels_are_solved` of `tests/scale_phase5.rs`.
+
+The debug gate after the review of the code, which changed doc comments
+only, from 01:33 to 01:42 on 2026-12-11, with the release cases of the
+table running at the same time until 01:37:
+
+| suite | the cases | seconds |
+|---|---|---:|
+| `cargo test --lib` | 820 passed, 0 failed, 13 ignored | 356.64 |
+| `cargo test --test dmft_bethe` | 2 passed | 4.00 |
+| `cargo test --test dmft_lanczos` | 3 passed, 2 ignored | 25.00 |
+| `cargo test --test edrixs_fixtures` | 13 passed, 1 ignored | 10.00 |
+| `cargo test --test executables` | 13 passed | 47.00 |
+| `cargo test --test feynman_fixtures` | 4 passed | 1.00 |
+| `cargo test --test fixture_roundtrip` | 1 passed | 1.00 |
+| `cargo test --test kb_eigh` | 1 passed | 0.00 |
+| `cargo test --test krylov_comparison` | 1 passed | 2.00 |
+| `cargo test --test nqist_fixtures` | 9 passed | 12.00 |
+| `cargo test --test pomerol_fixture` | 1 passed | 0.00 |
+| `cargo test --test pomerol_pairing` | 1 passed | 1.00 |
+| `cargo test --test pomerol_three_point` | 1 passed | 0.00 |
+| `cargo test --test pomerol_two_particle` | 1 passed | 2.00 |
+| `cargo test --test pyed_multi_time` | 1 passed | 8.00 |
+| `cargo test --test scale` | 0 passed, 12 ignored | 0.00 |
+| `cargo test --test scale_phase2` | 0 passed, 8 ignored | 1.00 |
+| `cargo test --test scale_phase4` | 0 passed, 2 ignored | 0.00 |
+| `cargo test --test scale_phase5` | 0 passed, 1 ignored | 0.00 |
+| `cargo test --test seth2016_table1` | 2 passed | 35.00 |
+| `cargo test --test spin_vs_fermion` | 3 passed | 0.00 |
+| `cargo clippy --all-targets -- -D warnings` | nothing reported | |
+| `rustfmt --edition 2024 --check` on every `.rs` of `src` and `tests` | exit 0, no diff | |

@@ -128,8 +128,10 @@ pub struct Member {
     /// Twice the projection `M`.
     pub m2: isize,
 
-    /// Twice the intermediate total spins `S_1, ..., S_{n-1}`, the
-    /// spin of the first `k` objects for `k < n`.
+    /// Twice the intermediate total spins of the tree. By `Su2::new`
+    /// they are `S_1, ..., S_{n-1}`, the spin of the first `k` objects
+    /// for `k < n`, the root alone left out; by `Su2::with_tree` every
+    /// intermediate spin of the tree in its order, the root last.
     pub tree: Vec<usize>,
 
     /// The number of fermions of every pair.
@@ -310,6 +312,267 @@ impl Su2 {
         })
     }
 
+    /// The coupled basis of the `sectors` of `space` by the free
+    /// coupling `tree` over the spin `objects`: the node `k < n` is the
+    /// object `k`, `n` their number, and the node `n + k` is the fusion
+    /// `tree[k] = (a, b)` of two nodes defined before it, a node being a
+    /// child at most once, every object a child once; the last node is
+    /// the root. The other factors are untouched, as by `Su2::new`,
+    /// whose tree is `[(0, 1), (n, 2), (n + 1, 3), ...]` over its
+    /// objects.
+    ///
+    /// Two multiplets of total spin `S_a` and `S_b` are fused as a
+    /// multiplet and an object are coupled by `Su2::new`: the highest
+    /// weight of the total spin `S` is `|S_a, S - S_b> |S_b, S_b>`, made
+    /// orthogonal to the members of the multiplets of larger total spin,
+    /// and the `2S + 1` members are generated from it by the normalized
+    /// `S^-` of the objects under the two nodes. The label `tree` of a
+    /// member holds the intermediate spins of the tree in its order, the
+    /// root last.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` when a pair names a mode that is
+    /// not a fermion or that lies in two pairs, when a spin names a
+    /// factor that is not a spin, when there is no object, when a fusion
+    /// names a node before it is defined or twice, couples a node with
+    /// itself, or leaves an object out, and when a sector holds only
+    /// part of a block.
+    pub fn with_tree(
+        space: &Space,
+        sectors: &[Sector],
+        objects: &[AngularObject],
+        tree: &[(usize, usize)],
+    ) -> Result<Su2, Error> {
+        let refuse = |what: String| Error::InvalidInput(format!("Su2::with_tree: {what}"));
+        let n = objects.len();
+        if n == 0 {
+            return Err(refuse("there is no spin to couple".to_owned()));
+        }
+        if tree.len() != n - 1 {
+            return Err(refuse(format!(
+                "{} objects are coupled by {} fusions, {} being needed",
+                n,
+                tree.len(),
+                n - 1
+            )));
+        }
+        // the objects, the modes taken by the pairs and the pairs
+        let mut taken = vec![false; space.n_factors()];
+        let mut built = Vec::with_capacity(n);
+        let mut pairs = Vec::new();
+        for (k, object) in objects.iter().enumerate() {
+            match *object {
+                AngularObject::Pair(up, down) => {
+                    for id in [up, down] {
+                        if !matches!(space.factor(id), Factor::Fermion { .. }) {
+                            return Err(refuse(format!(
+                                "the mode {} of the pair {k} is not a fermion",
+                                id.index()
+                            )));
+                        }
+                        if taken[id.index()] {
+                            return Err(refuse(format!(
+                                "the mode {} lies in two pairs",
+                                id.index()
+                            )));
+                        }
+                        taken[id.index()] = true;
+                    }
+                    pairs.push((up, down));
+                    built.push(Object::Pair {
+                        up: space.bit_offset(up),
+                        down: space.bit_offset(down),
+                    });
+                }
+                AngularObject::Spin(id) => match space.factor(id) {
+                    Factor::Spin { s2, .. } => built.push(Object::Spin {
+                        bit: space.bit_offset(id),
+                        s2: *s2,
+                        mask: (1 << space.bit_width(id)) - 1,
+                    }),
+                    _ => return Err(refuse(format!("the object {k} is not a spin factor"))),
+                },
+            }
+        }
+        // the tree: a child at most once, every object a child once, so
+        // that the fusions join the objects into one tree whose root is
+        // the last node
+        let total = 2 * n - 1;
+        let mut used = vec![false; total];
+        for (k, &(a, b)) in tree.iter().enumerate() {
+            if a >= n + k || b >= n + k {
+                return Err(refuse(format!(
+                    "the fusion {k} couples a node that is not defined yet"
+                )));
+            }
+            if a == b {
+                return Err(refuse(format!(
+                    "the fusion {k} couples the node {a} with itself"
+                )));
+            }
+            for node in [a, b] {
+                if used[node] {
+                    return Err(refuse(format!("the node {node} is coupled twice")));
+                }
+                used[node] = true;
+            }
+        }
+        // one object alone is the root, uncoupled
+        for (k, &reached) in used.iter().enumerate().take(n) {
+            if n > 1 && !reached {
+                return Err(refuse(format!("the object {k} is not coupled")));
+            }
+        }
+        // the objects under every node and the digit of every pair in
+        // the occupation class
+        let mut digit = vec![0; n];
+        for k in 0..n {
+            if k > 0 && matches!(built[k - 1], Object::Pair { .. }) {
+                digit[k] = digit[k - 1] + 1;
+            }
+        }
+        let count = pairs.len();
+        let mut under: Vec<Vec<usize>> = (0..n).map(|k| vec![k]).collect();
+        under.resize(total, Vec::new());
+        for (k, &(a, b)) in tree.iter().enumerate() {
+            under[n + k] = [under[a].as_slice(), under[b].as_slice()].concat();
+        }
+        // the bits of the spin objects, and the occupation classes of
+        // the states of the sectors over every node
+        let mut spin: State = 0;
+        for object in &built {
+            spin |= match *object {
+                Object::Pair { up, down } => (1 << up) | (1 << down),
+                Object::Spin { bit, mask, .. } => mask << bit,
+            };
+        }
+        let mut allowed: Vec<HashSet<State>> = vec![HashSet::new(); total];
+        for &state in sectors.iter().flat_map(|sector| sector.states().iter()) {
+            let reference = state & spin;
+            let mut class = vec![0 as State; total];
+            for (k, object) in built.iter().enumerate() {
+                if let Object::Pair { .. } = *object {
+                    class[k] = State::from(object.particles(reference)) << (2 * digit[k]);
+                }
+            }
+            for (k, &(a, b)) in tree.iter().enumerate() {
+                class[n + k] = class[a] + class[b];
+            }
+            for node in 0..total {
+                allowed[node].insert(class[node]);
+            }
+        }
+        // the multiplets of every node, the root last
+        let mut nodes: Vec<Vec<Multiplet>> = (0..total).map(|_| Vec::new()).collect();
+        for (k, object) in built.iter().enumerate() {
+            nodes[k] = object
+                .multiplets()
+                .into_iter()
+                .map(|local| Multiplet {
+                    class: if matches!(object, Object::Pair { .. }) {
+                        State::from(local.n) << (2 * digit[k])
+                    } else {
+                        0
+                    },
+                    tree: Vec::new(),
+                    s2: local.j2,
+                    members: local
+                        .codes
+                        .iter()
+                        .map(|&code| vec![(object.with(0, code), Complex::ONE)])
+                        .collect(),
+                })
+                .collect();
+        }
+        for (k, &(a, b)) in tree.iter().enumerate() {
+            let mut fused = Vec::new();
+            for left in &nodes[a] {
+                for right in &nodes[b] {
+                    let class = left.class + right.class;
+                    if !allowed[n + k].contains(&class) {
+                        continue;
+                    }
+                    fused.extend(fuse(
+                        &under[n + k].iter().map(|&k| built[k]).collect::<Vec<_>>(),
+                        left,
+                        right,
+                        class,
+                        "Su2::with_tree",
+                    )?);
+                }
+            }
+            nodes[n + k] = fused;
+        }
+        // the members of every class and projection, as by `Su2::new`
+        let multiplets = &nodes[total - 1];
+        let mut index: HashMap<(State, isize), Vec<(usize, usize)>> = HashMap::new();
+        for (a, multiplet) in multiplets.iter().enumerate() {
+            for (i, _) in multiplet.members.iter().enumerate() {
+                let key = (multiplet.class, multiplet.s2 as isize - 2 * i as isize);
+                index.entry(key).or_default().push((a, i));
+            }
+        }
+        let rank = ranks(space, &pairs, &taken);
+        let mut blocks = Vec::with_capacity(sectors.len());
+        for (n, sector) in sectors.iter().enumerate() {
+            // the blocks of the sector and their numbers of states
+            let mut groups: BTreeMap<(State, State, isize), usize> = BTreeMap::new();
+            for &state in sector.states() {
+                let reference = state & spin;
+                let class = class_by(&built, &digit, reference);
+                let key = (class, state & !spin, twice_sz_of(&built, reference));
+                *groups.entry(key).or_default() += 1;
+            }
+            let mut members = Vec::new();
+            let mut columns: Vec<Vec<(usize, Complex)>> = Vec::new();
+            for (&(class, rest, m2), &size) in &groups {
+                let list = index
+                    .get(&(class, m2))
+                    .ok_or_else(|| refuse(format!("no multiplet reaches the sector {n}")))?;
+                let mut reached: BTreeSet<State> = BTreeSet::new();
+                for &(a, i) in list {
+                    let multiplet = &multiplets[a];
+                    let mut column = Vec::new();
+                    for &(reference, amplitude) in &multiplet.members[i] {
+                        reached.insert(reference);
+                        let state = reference | rest;
+                        let row = sector.position(state).ok_or_else(|| {
+                            refuse(format!("the sector {n} holds only part of a block"))
+                        })?;
+                        column.push((row, amplitude.scale(ordering_sign(space, &rank, state))));
+                    }
+                    members.push(Member {
+                        s2: multiplet.s2,
+                        m2,
+                        tree: multiplet.tree.clone(),
+                        occupation: occupations(class, count),
+                        rest,
+                    });
+                    columns.push(column);
+                }
+                if reached.len() != size {
+                    return Err(refuse(format!("the sector {n} holds only part of a block")));
+                }
+            }
+            let mut transform = Matrix::zeros_shape(sector.len(), columns.len());
+            for (column, entries) in columns.iter().enumerate() {
+                for &(row, amplitude) in entries {
+                    transform.set(row, column, amplitude);
+                }
+            }
+            blocks.push(Block {
+                from: sector.clone(),
+                members,
+                transform,
+            });
+        }
+        Ok(Su2 {
+            space: space.clone(),
+            pairs,
+            blocks,
+        })
+    }
+
     /// The space of the sectors.
     pub fn space(&self) -> &Space {
         &self.space
@@ -367,6 +630,17 @@ impl Su2 {
             .filter(|member| member.s2 == s2 && member.m2 == m2)
             .count()
     }
+}
+
+/// A spin object of a free coupling tree, `Su2::with_tree`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AngularObject {
+    /// The spin-1/2 made of the spin-up and the spin-down mode of a
+    /// fermion pair.
+    Pair(FactorId, FactorId),
+
+    /// The spin `S` of a spin-`S` factor.
+    Spin(FactorId),
 }
 
 /// The spin objects of the `pairs` and of the spin factors of the
@@ -478,6 +752,80 @@ fn twice_sz_of(objects: &[Object], state: State) -> isize {
     objects.iter().map(|object| object.twice_sz(state)).sum()
 }
 
+/// The occupations `n_i` of the fermion pairs of the `state` over the
+/// `objects` in any order, packed as `n_i 4^i` with `digit` the digit
+/// `i` of every pair.
+fn class_by(objects: &[Object], digit: &[usize], state: State) -> State {
+    objects
+        .iter()
+        .zip(digit)
+        .filter(|(object, _)| matches!(object, Object::Pair { .. }))
+        .map(|(object, &d)| State::from(object.particles(state)) << (2 * d))
+        .sum()
+}
+
+/// The multiplets of the fusion of the multiplet `a` of one node with
+/// the multiplet `b` of another, both over disjoint objects among the
+/// `objects` under the two nodes, of the class `class`: the highest
+/// weight of the total spin `S` is `|S_a, S - S_b> |S_b, S_b>`, made
+/// orthogonal to the members of the multiplets of larger total spin;
+/// the `2S + 1` members are generated from it by the normalized `S^-`
+/// of the `objects`. The tree of the fused multiplet is that of `a`,
+/// then that of `b`, then the spin of the fused node.
+fn fuse(
+    objects: &[Object],
+    a: &Multiplet,
+    b: &Multiplet,
+    class: State,
+    caller: &str,
+) -> Result<Vec<Multiplet>, Error> {
+    let mut built: Vec<Multiplet> = Vec::new();
+    let lowest = a.s2.abs_diff(b.s2);
+    let mut s2 = a.s2 + b.s2;
+    loop {
+        // `|S_a, S - S_b> |S_b, S_b>`: the product of the two members
+        let mut product: BTreeMap<State, Complex> = BTreeMap::new();
+        for &(state_a, amplitude_a) in &a.members[(a.s2 + b.s2 - s2) / 2] {
+            for &(state_b, amplitude_b) in &b.members[0] {
+                *product.entry(state_a | state_b).or_insert(Complex::ZERO) +=
+                    amplitude_a * amplitude_b;
+            }
+        }
+        let mut current: Vec<(State, Complex)> = product
+            .into_iter()
+            .filter(|(_, amplitude)| amplitude.abs_sqr() > PRUNED)
+            .collect();
+        for higher in &built {
+            orthogonalize(&higher.members[(higher.s2 - s2) / 2], &mut current);
+        }
+        normalize(&mut current, caller)?;
+        // the members are generated downwards by `S^-`
+        let mut members = Vec::new();
+        let mut m2 = s2 as isize;
+        while m2 > -(s2 as isize) {
+            let mut next = lower(objects, &current);
+            let norm = lowering(s2, m2);
+            for (_, amplitude) in &mut next {
+                *amplitude = amplitude.scale(1.0 / norm);
+            }
+            members.push(current);
+            current = next;
+            m2 -= 2;
+        }
+        members.push(current);
+        built.push(Multiplet {
+            class,
+            tree: [a.tree.as_slice(), b.tree.as_slice(), &[s2]].concat(),
+            s2,
+            members,
+        });
+        if s2 == lowest {
+            return Ok(built);
+        }
+        s2 -= 2;
+    }
+}
+
 /// The classes of the `states` over the first `k` objects for every
 /// `k`, the `pairs` first.
 fn prefixes(
@@ -565,7 +913,7 @@ fn couple_pair(
         for higher in &built {
             orthogonalize(&higher.members[(higher.s2 - s2) / 2], &mut current);
         }
-        normalize(&mut current)?;
+        normalize(&mut current, "Su2::new")?;
         // the members are generated downwards by `S^-`
         let mut members = Vec::new();
         let mut m2 = s2 as isize;
@@ -643,17 +991,18 @@ fn orthogonalize(u: &[(State, Complex)], v: &mut Vec<(State, Complex)>) {
 /// The sparse vector scaled to the unit norm.
 ///
 /// # Errors
-/// Returns `Error::InvalidInput` when the vector vanishes.
-fn normalize(vector: &mut [(State, Complex)]) -> Result<(), Error> {
+/// Returns `Error::InvalidInput`, naming the `caller`, when the vector
+/// vanishes.
+fn normalize(vector: &mut [(State, Complex)], caller: &str) -> Result<(), Error> {
     let norm: f64 = vector
         .iter()
         .map(|(_, amplitude)| amplitude.abs_sqr())
         .sum::<f64>()
         .sqrt();
     if norm < 1e-8 {
-        return Err(Error::InvalidInput(
-            "Su2::new: the highest weight of a multiplet vanishes".to_owned(),
-        ));
+        return Err(Error::InvalidInput(format!(
+            "{caller}: the highest weight of a multiplet vanishes"
+        )));
     }
     for (_, amplitude) in vector.iter_mut() {
         *amplitude = amplitude.scale(1.0 / norm);
@@ -673,6 +1022,7 @@ mod tests {
     use crate::models::Model;
     use crate::ops::{Elem, Expr, Term};
 
+    use crate::linalg::eigh;
     use crate::models::hubbard_chain;
     use crate::ops::apply_term;
 
@@ -1352,5 +1702,302 @@ mod tests {
         );
         unitary(&coupled);
         spin_gates(&space, &pairs, &coupled);
+    }
+
+    /// The objects of `Su2::new` in its order: the pairs, then the spin
+    /// factors of the space.
+    fn objects_of_new(space: &Space, pairs: &[(FactorId, FactorId)]) -> Vec<AngularObject> {
+        let mut objects: Vec<AngularObject> = pairs
+            .iter()
+            .map(|&(up, down)| AngularObject::Pair(up, down))
+            .collect();
+        for k in 0..space.n_factors() {
+            let id = FactorId::new(k);
+            if matches!(space.factor(id), Factor::Spin { .. }) {
+                objects.push(AngularObject::Spin(id));
+            }
+        }
+        objects
+    }
+
+    /// The tree that couples the `n` objects one by one from the left,
+    /// `[(0, 1), (n, 2), (n + 1, 3), ...]`: the tree of `Su2::new`.
+    fn sequential(n: usize) -> Vec<(usize, usize)> {
+        (0..n - 1)
+            .map(|k| if k == 0 { (0, 1) } else { (n + k - 1, k + 1) })
+            .collect()
+    }
+
+    /// The Heisenberg ring `J sum_j S_j . S_{j + 1}` over the `pairs` of
+    /// its sites, the modes of a pair adjacent.
+    fn heisenberg_ring(pairs: &[(FactorId, FactorId)], j: f64) -> Expr {
+        let sites = pairs.len();
+        let quarter = Complex::from(0.25 * j);
+        let half = Complex::from(0.5 * j);
+        let mut terms = Vec::new();
+        for (site, &(up, down)) in pairs.iter().enumerate() {
+            let (next_up, next_down) = pairs[(site + 1) % sites];
+            for (a, b, sign) in [
+                (up, next_up, 1.0),
+                (down, next_down, 1.0),
+                (up, next_down, -1.0),
+                (down, next_up, -1.0),
+            ] {
+                terms.push(Term::new(
+                    quarter.scale(sign),
+                    vec![Elem::Number(a), Elem::Number(b)],
+                ));
+            }
+            // `J S^-_j S^+_{j + 1} / 2` and `J S^+_j S^-_{j + 1} / 2`
+            terms.push(Term::new(
+                half,
+                vec![
+                    Elem::Create(down),
+                    Elem::Create(next_up),
+                    Elem::Annihilate(next_down),
+                    Elem::Annihilate(up),
+                ],
+            ));
+            terms.push(Term::new(
+                half,
+                vec![
+                    Elem::Create(up),
+                    Elem::Create(next_down),
+                    Elem::Annihilate(next_up),
+                    Elem::Annihilate(down),
+                ],
+            ));
+        }
+        Expr::from_terms(terms)
+    }
+
+    /// The spectrum of `h` over the `sectors`, the operator carried into
+    /// every sector by the `basis` of its blocks.
+    fn spectrum(
+        h: &Expr,
+        space: &Space,
+        sectors: &[Sector],
+        basis: impl Fn(usize) -> BlockBasis,
+    ) -> Vec<f64> {
+        let mut levels = Vec::new();
+        for (k, _) in sectors.iter().enumerate() {
+            let block = basis(k);
+            let matrix = h
+                .assemble_projected(space, &block, &block, 0.0)
+                .expect("the block");
+            levels.extend(eigh(&matrix).expect("eigh").0);
+        }
+        levels.sort_by(f64::total_cmp);
+        levels
+    }
+
+    /// The sequential tree is the tree of `Su2::new`: the same pairs,
+    /// sectors and members, the transforms equal within `1e-13`. The
+    /// labels differ by a mapping only: `Su2::new` keeps
+    /// `S_1, ..., S_{n-1}`, the tree `S_2, ..., S_n`, the root last; the
+    /// label of the tree with `S_1`, the spin of the first pair, put in
+    /// front and the root taken off is the label of `Su2::new`.
+    #[test]
+    fn the_sequential_tree_is_the_tree_of_new() {
+        let mut cases = vec![
+            space_of_pairs(4, false),
+            space_of_pairs(3, true),
+            space_of_pairs(5, false),
+        ];
+        cases.push((
+            Space::new(vec![
+                Factor::Fermion {
+                    site: 0,
+                    orbital: 0,
+                    spin: Spin::Up,
+                },
+                Factor::Fermion {
+                    site: 0,
+                    orbital: 0,
+                    spin: Spin::Down,
+                },
+                Factor::Spin { site: 1, s2: 2 },
+                Factor::Spin { site: 2, s2: 4 },
+            ])
+            .expect("space"),
+            vec![(FactorId::new(0), FactorId::new(1))],
+        ));
+        for (space, pairs) in cases {
+            let sectors = sectors_of_sz(&space);
+            let by_new = Su2::new(&space, &sectors, &pairs).expect("Su2::new");
+            let objects = objects_of_new(&space, &pairs);
+            let n = objects.len();
+            let by_tree =
+                Su2::with_tree(&space, &sectors, &objects, &sequential(n)).expect("with_tree");
+            assert_eq!(by_tree.pairs(), by_new.pairs());
+            assert_eq!(by_tree.space(), by_new.space());
+            assert_eq!(by_tree.len(), by_new.len());
+            for k in 0..by_new.len() {
+                let (old, new) = (by_new.members(k), by_tree.members(k));
+                assert_eq!(old.len(), new.len(), "the sector {k}");
+                for (a, b) in old.iter().zip(new) {
+                    assert_eq!((a.s2, a.m2), (b.s2, b.m2), "{a:?} against {b:?}");
+                    assert_eq!(a.occupation, b.occupation);
+                    assert_eq!(a.rest, b.rest);
+                    assert_eq!(a.tree.len(), n - 1);
+                    assert_eq!(b.tree.len(), n - 1);
+                    // the first label is the spin of the first pair: one
+                    // electron a spin 1/2, none or two none
+                    let first = usize::from(a.occupation[0] == 1);
+                    assert_eq!(a.tree[0], first);
+                    assert_eq!(b.tree[n - 2], a.s2);
+                    assert_eq!(b.tree[..n - 2], a.tree[1..], "{a:?} against {b:?}");
+                }
+                let (old, new) = (
+                    by_new.projection(k).transform().clone(),
+                    by_tree.projection(k).transform().clone(),
+                );
+                assert_eq!(old.nrows(), new.nrows());
+                for row in 0..old.nrows() {
+                    for col in 0..old.ncols() {
+                        let difference = (old.get(row, col) - new.get(row, col)).abs();
+                        assert!(difference <= 1e-13, "the sector {k}: {difference}");
+                    }
+                }
+            }
+            unitary(&by_tree);
+            spin_gates(&space, &pairs, &by_tree);
+        }
+    }
+
+    /// A balanced tree gives the same multiplets: four fermion pairs
+    /// coupled as two pairs and then the two of them give the 42
+    /// singlets, the 48 doublets, the 27 triplets, the 8 quartets and
+    /// the quintet of the sequential tree, the labels the spins of the
+    /// two pairs and the total spin; unitary, with the gates on every
+    /// member.
+    #[test]
+    fn a_balanced_tree_gives_the_same_multiplets() {
+        let (space, pairs) = space_of_pairs(4, false);
+        let sectors = sectors_of_sz(&space);
+        let objects = objects_of_new(&space, &pairs);
+        let by_new = Su2::new(&space, &sectors, &pairs).expect("Su2::new");
+        let balanced = Su2::with_tree(&space, &sectors, &objects, &[(0, 1), (2, 3), (4, 5)])
+            .expect("with_tree");
+        assert_eq!(
+            (0..=4)
+                .map(|s2| balanced.multiplicity(s2))
+                .collect::<Vec<_>>(),
+            vec![42, 48, 27, 8, 1]
+        );
+        for s2 in 0..=4 {
+            assert_eq!(balanced.multiplicity(s2), by_new.multiplicity(s2));
+        }
+        for k in 0..balanced.len() {
+            for member in balanced.members(k) {
+                assert_eq!(member.tree.len(), 3);
+                // the spins of two pairs each, from none to two
+                assert!(member.tree[0] <= 2 && member.tree[1] <= 2);
+                assert!(member.tree[0].abs_diff(member.tree[1]) <= member.s2);
+                assert!(member.s2 <= member.tree[0] + member.tree[1]);
+                assert_eq!(member.tree[2], member.s2);
+            }
+        }
+        unitary(&balanced);
+        spin_gates(&space, &pairs, &balanced);
+    }
+
+    /// The Heisenberg ring of four sites has the same spectrum in the
+    /// bases of two trees, and in the Fock basis: 256 levels within
+    /// `1e-12` of one another.
+    #[test]
+    fn the_heisenberg_ring_has_one_spectrum_under_two_trees() {
+        let (space, pairs) = space_of_pairs(4, false);
+        let sectors = sectors_of_sz(&space);
+        let objects = objects_of_new(&space, &pairs);
+        let h = heisenberg_ring(&pairs, 1.0);
+        let sequential = Su2::with_tree(&space, &sectors, &objects, &sequential(4))
+            .expect("the sequential tree");
+        let balanced = Su2::with_tree(&space, &sectors, &objects, &[(0, 1), (2, 3), (4, 5)])
+            .expect("the balanced tree");
+        let fock = spectrum(&h, &space, &sectors, |k| {
+            BlockBasis::Fock(sectors[k].clone())
+        });
+        assert_eq!(fock.len(), 256);
+        for coupled in [&sequential, &balanced] {
+            let levels = spectrum(&h, &space, &sectors, |k| {
+                BlockBasis::Projected(coupled.projection(k))
+            });
+            assert_eq!(levels.len(), 256);
+            assert!(
+                levels
+                    .iter()
+                    .zip(&fock)
+                    .all(|(x, y)| (x - y).abs() <= 1e-12)
+            );
+        }
+        // the singlet ground state at `- 2 J`, a triplet at `- J`
+        assert!((fock[0] + 2.0).abs() <= 1e-12);
+        for level in &fock[1..4] {
+            assert!((level + 1.0).abs() <= 1e-12);
+        }
+    }
+
+    /// A tree out of place is refused: a wrong number of fusions, a node
+    /// coupled twice, an object left out, a node coupled with itself, a
+    /// node before it is defined; a pair of one mode twice, a spin that
+    /// is not a factor of spin, no object.
+    #[test]
+    fn bad_trees_are_refused() {
+        let (space, pairs) = space_of_pairs(4, false);
+        let sectors = sectors_of_sz(&space);
+        let objects = objects_of_new(&space, &pairs);
+        let refused = |objects: &[AngularObject], tree: Vec<(usize, usize)>| {
+            matches!(
+                Su2::with_tree(&space, &sectors, objects, &tree),
+                Err(Error::InvalidInput(_))
+            )
+        };
+        for tree in [
+            vec![],
+            vec![(0, 1), (4, 4), (5, 3)],
+            vec![(0, 1), (1, 2), (4, 3)],
+            vec![(0, 1), (2, 3), (4, 0)],
+            vec![(0, 1), (2, 2), (4, 5)],
+            vec![(0, 1), (4, 5), (6, 3)],
+            vec![(0, 1), (0, 2), (4, 3)],
+            vec![(0, 1), (2, 3), (4, 5), (6, 6)],
+        ] {
+            assert!(refused(&objects, tree.clone()), "{tree:?}");
+        }
+        assert!(Su2::with_tree(&space, &sectors, &objects, &sequential(4)).is_ok());
+        // one object alone: no fusion, a sector of every state
+        let all = Sector::new(&space, &[]).expect("every state");
+        let lone = Su2::with_tree(&space, std::slice::from_ref(&all), &objects[..1], &[])
+            .expect("one object alone");
+        assert_eq!(lone.members(0).len(), 256);
+        unitary(&lone);
+        assert!(refused(&[], vec![]));
+        // the children of a fusion in the other order: legal
+        assert!(Su2::with_tree(&space, &sectors, &objects, &[(0, 1), (2, 3), (5, 4)]).is_ok());
+        // the objects out of place
+        let (up, down) = (pairs[0].0, pairs[0].1);
+        assert!(refused(
+            &[
+                AngularObject::Pair(up, up),
+                objects[1],
+                objects[2],
+                objects[3]
+            ],
+            sequential(4)
+        ));
+        assert!(refused(
+            &[AngularObject::Spin(up), objects[1], objects[2], objects[3]],
+            sequential(4)
+        ));
+        assert!(refused(
+            &[
+                AngularObject::Pair(up, down),
+                AngularObject::Pair(down, pairs[1].0),
+                objects[2],
+                objects[3]
+            ],
+            sequential(4)
+        ));
     }
 }

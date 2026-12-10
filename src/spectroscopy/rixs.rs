@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::complex::Complex;
-use crate::correlation::Broadening;
+use crate::correlation::{Broadening, Width};
 use crate::error::Error;
 use crate::linalg::Matrix;
 use crate::ops::Expr;
@@ -58,6 +58,10 @@ pub struct RixsOpts {
     /// integral.
     pub broadening: Broadening,
 
+    /// Whether every line takes the width of the broadening, or the
+    /// Lorentzian half width a table gives at its energy loss.
+    pub width: Width,
+
     /// Whether the elastic channel is kept.
     pub elastic: bool,
 
@@ -76,11 +80,20 @@ pub struct RixsOpts {
     pub krylov: usize,
 }
 
+impl RixsOpts {
+    /// The options with the `width` of the lines.
+    pub fn width(mut self, width: Width) -> Self {
+        self.width = width;
+        self
+    }
+}
+
 /// The options of a RIXS spectrum are usable.
 pub(super) fn check(opts: &RixsOpts) -> Result<(), Error> {
     check_grid(&opts.omega_in, "incident energies")?;
     check_grid(&opts.loss, "energy losses")?;
     check_common(opts.edge, opts.cutoff, opts.broadening)?;
+    opts.width.check(opts.broadening)?;
     if !opts.gamma_h.is_finite() || opts.gamma_h <= 0.0 {
         return Err(Error::InvalidInput(format!(
             "the half width of the lifetime of the core hole must be finite and positive, got {}",
@@ -119,8 +132,9 @@ pub(super) fn check(opts: &RixsOpts) -> Result<(), Error> {
 /// # Errors
 /// Returns `Error::InvalidInput` for an empty or non-finite grid, a
 /// non-finite edge, a `cutoff` outside `[0, 1)`, a width of the
-/// broadening that is not finite and positive, a `gamma_h` that is not
-/// finite and positive, a negative or non-finite `elastic_tolerance`,
+/// broadening that is not finite and positive, a table of widths that
+/// is not usable, a `gamma_h` that is not finite and positive, a
+/// negative or non-finite `elastic_tolerance`,
 /// and for spectra that do not come from the same space, and the errors
 /// of `Diagonalized::cross` for an operator that maps a state outside
 /// the blocks of the other spectrum.
@@ -196,8 +210,9 @@ pub fn rixs(
                             continue;
                         }
                         let strength = population * scattered.abs_sqr();
+                        let shape = opts.width.at(opts.broadening, loss)?;
                         for (j, &ell) in opts.loss.iter().enumerate() {
-                            intensity[i][j] += strength * line(opts.broadening, ell - loss);
+                            intensity[i][j] += strength * line(shape, ell - loss);
                         }
                     }
                 }
@@ -308,10 +323,11 @@ pub fn rixs_transient(
                             paths.clear();
                             for (m, &c) in amplitudes.iter().enumerate() {
                                 let loss = final_energy - block.evals[m];
+                                let shape = opts.width.at(opts.broadening, loss)?;
                                 if !opts.elastic && loss.abs() <= opts.elastic_tolerance {
                                     paths.push(Complex::ZERO);
                                 } else {
-                                    paths.push(c.scale(line(opts.broadening, ell - loss).sqrt()));
+                                    paths.push(c.scale(line(shape, ell - loss).sqrt()));
                                 }
                             }
                             intensity[i][j] += coherence(density, &paths);
@@ -340,7 +356,7 @@ mod tests {
     use crate::spectroscopy::XasOpts;
     use crate::spectrum::{DiagOpts, diagonalize};
 
-    use crate::spectroscopy::xas_transient;
+    use crate::spectroscopy::{rixs_lanczos, xas_transient};
     use crate::testing::coherent_levels;
 
     /// A space of `n` fermionic modes on one site.
@@ -467,6 +483,7 @@ mod tests {
             gamma_h: 0.3,
             cutoff: 0.0,
             broadening,
+            width: Width::Constant,
             elastic: true,
             elastic_tolerance: 0.0,
             tolerance: 1e-10,
@@ -659,6 +676,7 @@ mod tests {
             gamma_h: 0.2,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.15),
+            width: Width::Constant,
             elastic: true,
             elastic_tolerance: 0.0,
             tolerance: 1e-10,
@@ -755,6 +773,7 @@ mod tests {
             gamma_h: 0.2,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.1),
+            width: Width::Constant,
             elastic: true,
             elastic_tolerance: 0.0,
             tolerance: 1e-10,
@@ -791,6 +810,129 @@ mod tests {
         assert!((opts.loss[peak] - 0.6).abs() <= 1e-12);
     }
 
+    /// The table of the widths sets the Lorentzian of every final-state
+    /// line by its energy loss, on the path of the diagonalization and on
+    /// the Lanczos path: the lines at the losses `0` and `0.6` of the two
+    /// valence levels take the half widths `0.1` and `0.4`.
+    #[test]
+    fn the_table_of_the_widths_takes_the_energy_loss() {
+        let space = fermions(3);
+        // `v1` at `-1` occupied, `v2` at `-0.4` empty, the core at `-5`
+        let h = number(-1.0, 0) + number(-0.4, 1) + number(-5.0, 2);
+        let opts = DiagOpts::default();
+        let first = diagonalize(
+            &h,
+            &space,
+            &blocks(&[Sector::from_states(&space, vec![0b101, 0b110]).expect("sector")]),
+            &opts,
+        )
+        .expect("initial");
+        let excited = Sector::from_states(&space, vec![0b011]).expect("sector");
+        let hole =
+            diagonalize(&h, &space, &blocks(std::slice::from_ref(&excited)), &opts).expect("hole");
+        let initial = ThermalState::new(first, 60.0)
+            .expect("state")
+            .truncate(1e-12)
+            .expect("truncate")
+            .state;
+        let d_in = excitation(0, 2) + excitation(1, 2);
+        let opts = RixsOpts {
+            omega_in: grid(1.0, 0.3, 21),
+            loss: grid(-0.5, 0.05, 41),
+            edge: 0.0,
+            gamma_h: 0.2,
+            cutoff: 0.0,
+            broadening: Broadening::Lorentzian(0.2),
+            width: Width::Constant,
+            elastic: true,
+            elastic_tolerance: 0.0,
+            tolerance: 1e-10,
+            krylov: 300,
+        };
+        let table = opts
+            .clone()
+            .width(Width::Table(vec![(0.0, 0.1), (0.6, 0.4)]));
+        let found = rixs(&initial, &hole, &d_in, &d_in.dagger(), &table).expect("rixs");
+        let solved = rixs_lanczos(
+            &initial,
+            &h,
+            &space,
+            &blocks(std::slice::from_ref(&excited)),
+            &d_in,
+            &d_in.dagger(),
+            &table,
+        )
+        .expect("rixs by Lanczos");
+        for (i, &omega) in opts.omega_in.iter().enumerate() {
+            // the core-hole state lies `4.6` above the initial one
+            let propagator = 1.0 / ((omega - 4.6).powi(2) + 0.2_f64.powi(2));
+            for (j, &ell) in opts.loss.iter().enumerate() {
+                let expected = propagator * (lorentzian(ell, 0.1) + lorentzian(ell - 0.6, 0.4));
+                assert!(
+                    (found.intensity[i][j] - expected).abs() <= 1e-12 * (1.0 + expected),
+                    "{omega} {ell}: {} against {expected}",
+                    found.intensity[i][j]
+                );
+                assert!(
+                    (solved.intensity[i][j] - expected).abs() <= 1e-6 * (1.0 + expected),
+                    "by Lanczos at {omega} {ell}: {} against {expected}",
+                    solved.intensity[i][j]
+                );
+            }
+        }
+
+        // bad tables, and a table with another profile than the Lorentzian
+        for width in [
+            Width::Table(vec![]),
+            Width::Table(vec![(1.0, 0.1), (0.0, 0.2)]),
+            Width::Table(vec![(0.0, 0.0)]),
+        ] {
+            let bad = opts.clone().width(width.clone());
+            assert!(
+                matches!(
+                    rixs(&initial, &hole, &d_in, &d_in.dagger(), &bad),
+                    Err(Error::InvalidInput(_))
+                ),
+                "{width:?}"
+            );
+        }
+        let voigt = RixsOpts {
+            broadening: Broadening::Voigt {
+                sigma: 0.05,
+                gamma: 0.05,
+            },
+            ..opts.clone()
+        };
+        assert!(rixs(&initial, &hole, &d_in, &d_in.dagger(), &voigt).is_ok());
+        let bad = voigt.width(Width::Table(vec![(0.0, 0.1)]));
+        assert!(matches!(
+            rixs(&initial, &hole, &d_in, &d_in.dagger(), &bad),
+            Err(Error::InvalidInput(_))
+        ));
+        for broadening in [
+            Broadening::Voigt {
+                sigma: 0.0,
+                gamma: 0.1,
+            },
+            Broadening::Voigt {
+                sigma: 0.1,
+                gamma: 0.0,
+            },
+        ] {
+            let bad = RixsOpts {
+                broadening,
+                ..opts.clone()
+            };
+            assert!(
+                matches!(
+                    rixs(&initial, &hole, &d_in, &d_in.dagger(), &bad),
+                    Err(Error::InvalidInput(_))
+                ),
+                "{broadening:?}"
+            );
+        }
+    }
+
     /// The integral over the energy loss is the norm of the scattered
     /// state, `sum_m p_m ||D_out R_m D_in|m>||^2`: the final states are
     /// complete, the elastic channel is kept and the cutoff is zero.
@@ -824,6 +966,7 @@ mod tests {
             gamma_h: 0.3,
             cutoff: 0.0,
             broadening: Broadening::Gaussian(0.05),
+            width: Width::Constant,
             elastic: true,
             elastic_tolerance: 0.0,
             tolerance: 1e-10,
@@ -929,6 +1072,7 @@ mod tests {
             gamma_h: 0.2,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.1),
+            width: Width::Constant,
             elastic: true,
             elastic_tolerance: 0.0,
             tolerance: 1e-10,
@@ -1126,6 +1270,7 @@ mod tests {
             edge: 1.3,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.2),
+            width: Width::Constant,
             tolerance: 1e-10,
             krylov: 300,
         };
@@ -1167,6 +1312,7 @@ mod tests {
             edge: 1.3,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.2),
+            width: Width::Constant,
             tolerance: 1e-10,
             krylov: 300,
         };
@@ -1229,6 +1375,7 @@ mod tests {
             gamma_h: 0.2,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.1),
+            width: Width::Constant,
             elastic: true,
             elastic_tolerance: 0.0,
             tolerance: 1e-10,

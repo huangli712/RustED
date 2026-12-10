@@ -16,7 +16,8 @@ use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
 
-/// Maximum number of QL iterations per eigenvalue.
+/// Maximum number of QL iterations per eigenvalue under one deflation
+/// test.
 const MAX_ITERATIONS: usize = 60;
 
 /// Side of the blocks the in-place transpose exchanges.
@@ -38,7 +39,8 @@ const THREADS_FROM: usize = 32;
 /// # Errors
 /// Returns `Error::NotConverged` when the QL iterations do not make
 /// the off-diagonal elements of some eigenvalue negligible within
-/// `MAX_ITERATIONS` iterations.
+/// `MAX_ITERATIONS` iterations, under the test of the neighbours and
+/// again once it is lenient.
 pub(crate) fn eigh_real(a: &Matrix, threads: bool) -> Result<(Vec<f64>, Matrix), Error> {
     let n = a.nrows();
     let m: Vec<f64> = a.raw().iter().map(|z| z.re).collect();
@@ -266,15 +268,36 @@ fn tridiagonal_complex(a: &Matrix, n: usize, threads: bool) -> (Vec<f64>, Vec<f6
 /// eigenvectors of `q t q^T` as its columns when it enters as `q`. The
 /// two columns a rotation acts on are contiguous: the whole pair
 /// streams through the cache once per rotation.
+///
+/// An off-diagonal is negligible below `EPSILON` times the sum of its
+/// two neighbours. A block that this test does not split within
+/// `MAX_ITERATIONS` sweeps makes the test lenient for the rest of the
+/// matrix: an off-diagonal below `EPSILON` times the largest entry of
+/// the matrix is negligible as well, the rounding of the matrix. A
+/// graded matrix, whose smallest eigenvalues lie far below that entry,
+/// asks for it: the off-diagonals among its small eigenvalues are
+/// rounding that never passes the test of the neighbours, and the
+/// iterations did not end. What converged before is unchanged to the
+/// bit.
 fn ql(d: &mut [f64], e: &mut [f64], z: &mut [f64]) -> Result<(), Error> {
     let n = d.len();
+    // the largest entry of the matrix, the scale of its rounding
+    let largest = d
+        .iter()
+        .chain(e.iter())
+        .fold(0.0f64, |largest, &value| largest.max(value.abs()));
+    // whether the rounding of the matrix counts as negligible too
+    let mut lenient = false;
     for l in 0..n {
         let mut iterations = 0;
         loop {
             // `l..=m` is the unreduced part: `e[m]` is negligible
             let mut m = l;
             while m + 1 < n {
-                let scale = d[m].abs() + d[m + 1].abs();
+                let mut scale = d[m].abs() + d[m + 1].abs();
+                if lenient {
+                    scale = scale.max(largest);
+                }
                 if e[m].abs() <= f64::EPSILON * scale {
                     break;
                 }
@@ -285,13 +308,18 @@ fn ql(d: &mut [f64], e: &mut [f64], z: &mut [f64]) -> Result<(), Error> {
             }
             iterations += 1;
             if iterations > MAX_ITERATIONS {
-                let residual = e[l..m]
-                    .iter()
-                    .fold(0.0f64, |worst, &value| worst.max(value.abs()));
-                return Err(Error::NotConverged {
-                    iterations,
-                    residual,
-                });
+                if lenient {
+                    let residual = e[l..m]
+                        .iter()
+                        .fold(0.0f64, |worst, &value| worst.max(value.abs()));
+                    return Err(Error::NotConverged {
+                        iterations,
+                        residual,
+                    });
+                }
+                // the neighbours alone do not split this block: from here
+                // the rounding of the matrix counts
+                lenient = true;
             }
             // the Wilkinson-like shift
             let mut g = (d[l + 1] - d[l]) / (2.0 * e[l]);

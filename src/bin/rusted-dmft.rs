@@ -12,15 +12,22 @@
 //! field to `t^2 G`, as `examples/bethe_dmft.rs` does. Every iteration
 //! is written with its residual, then the occupations after the loop.
 //!
+//! `--solver` picks the impurity solver: `spectrum`, the default and
+//! the full spectrum, `ground` or `lanczos`, the latter with `--cutoff`,
+//! `--max-states` and `--krylov`. By `lanczos` the report of the last
+//! solve ends the output, four comments `# lanczos`.
+//!
 //! `rusted-dmft --help` lists the keys.
 
 mod common;
 
+use std::cell::RefCell;
 use std::process::ExitCode;
 
 use rusted::{
-    BathMethod, Complex, DmftOpts, Elem, Expr, Factor, FactorId, FullSpectrum, ImpurityInput,
-    Matrix, SolverMode, Space, Spin,
+    BathMethod, Complex, DmftOpts, Elem, Error, Expr, Factor, FactorId, FullSpectrum, GroundState,
+    ImpurityInput, ImpurityOutput, ImpuritySolver, LanczosReport, LanczosSolver, Matrix,
+    SolverMode, Space, Spin,
 };
 
 use rusted::{bethe_delta, bethe_dmft, iomega, uniform_grid};
@@ -63,10 +70,34 @@ const KEYS: &[Key] = &[
         Some("0"),
         "the iterations the Broyden mixing remembers, none for 0",
     ),
+    key(
+        "solver",
+        Kind::Text,
+        Some("spectrum"),
+        "the impurity solver: spectrum, ground or lanczos",
+    ),
+    key(
+        "cutoff",
+        Kind::Float,
+        Some("1e-9"),
+        "of lanczos: the shifted weight a kept state is above",
+    ),
+    key(
+        "max-states",
+        Kind::Int,
+        Some("20"),
+        "of lanczos: the states kept at most",
+    ),
+    key(
+        "krylov",
+        Kind::Int,
+        Some("200"),
+        "of lanczos: the vectors of a Krylov basis",
+    ),
 ];
 
 /// The line about the program.
-const ABOUT: &str = "The Hubbard model on the Bethe lattice at half filling: the dynamical mean-field loop with the full-spectrum impurity solver on a finite bath.";
+const ABOUT: &str = "The Hubbard model on the Bethe lattice at half filling: the dynamical mean-field loop on a finite bath, the impurity solver by `--solver`.";
 
 fn main() -> ExitCode {
     match run() {
@@ -75,6 +106,25 @@ fn main() -> ExitCode {
             eprintln!("rusted-dmft: {message}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// The Lanczos solver behind the trait the loop calls, keeping the
+/// report of its last solve: the loop reaches a solver through
+/// `ImpuritySolver::solve` alone, which carries no report.
+struct Reported {
+    solver: LanczosSolver,
+    last: RefCell<Option<LanczosReport>>,
+}
+
+impl ImpuritySolver for Reported {
+    /// # Errors
+    ///
+    /// Returns the errors of `LanczosSolver::solve_with_report`.
+    fn solve(&self, input: &ImpurityInput) -> Result<ImpurityOutput, Error> {
+        let (output, report) = self.solver.solve_with_report(input)?;
+        *self.last.borrow_mut() = Some(report);
+        Ok(output)
     }
 }
 
@@ -103,6 +153,21 @@ fn run() -> Result<(), String> {
         at_least("max-iter", 1)?,
     );
     let memory = at_least("memory", 0)?;
+    let (max_states, krylov) = (at_least("max-states", 1)?, at_least("krylov", 1)?);
+    let (solver, cutoff) = (settings.text("solver")?, settings.real("cutoff")?);
+    if !cutoff.is_finite() || !(0.0..1.0).contains(&cutoff) {
+        return Err(format!("--cutoff is in [0, 1), got {cutoff}"));
+    }
+    let mode = match solver {
+        "spectrum" => SolverMode::Spectrum,
+        "ground" => SolverMode::GroundState,
+        "lanczos" => SolverMode::Lanczos,
+        other => {
+            return Err(format!(
+                "--solver is one of spectrum, ground, lanczos, got {other}"
+            ));
+        }
+    };
     let (tolerance, mixing) = (settings.real("tolerance")?, settings.real("mixing")?);
     // the impurity: one orbital of two spins, at half filling
     let mu = u / 2.0;
@@ -149,7 +214,7 @@ fn run() -> Result<(), String> {
         beta,
         mu,
         h_int,
-        mode: SolverMode::Spectrum,
+        mode,
         ensemble: &[],
     };
     let opts = DmftOpts {
@@ -158,7 +223,32 @@ fn run() -> Result<(), String> {
         mixing,
         memory,
     };
-    let history = bethe_dmft(&input, t, &FullSpectrum, &opts).map_err(|error| error.to_string())?;
+    // the solver of the loop; the Lanczos one keeps the report of its last solve
+    let (history, report) = match solver {
+        "spectrum" => (
+            bethe_dmft(&input, t, &FullSpectrum, &opts).map_err(|error| error.to_string())?,
+            None,
+        ),
+        "ground" => (
+            bethe_dmft(&input, t, &GroundState::default(), &opts)
+                .map_err(|error| error.to_string())?,
+            None,
+        ),
+        _ => {
+            let reported = Reported {
+                solver: LanczosSolver {
+                    cutoff,
+                    max_states,
+                    krylov,
+                    ..Default::default()
+                },
+                last: RefCell::new(None),
+            };
+            let history =
+                bethe_dmft(&input, t, &reported, &opts).map_err(|error| error.to_string())?;
+            (history, reported.last.into_inner())
+        }
+    };
     println!(
         "# rusted-dmft: u {u} t {t} beta {beta} n {n} levels {levels} max-iter {max_iter} tolerance {tolerance} mixing {mixing} memory {memory}"
     );
@@ -186,6 +276,12 @@ fn run() -> Result<(), String> {
             .map(|value| format!("{value:.15e}"))
             .collect();
         println!("occupation {}", occupations.join(" "));
+    }
+    if let Some(report) = report {
+        println!("# lanczos kept {}", report.kept);
+        println!("# lanczos omitted {:.15e}", report.omitted);
+        println!("# lanczos capped {}", report.capped);
+        println!("# lanczos max_residual {:.15e}", report.max_residual);
     }
     Ok(())
 }

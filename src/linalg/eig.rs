@@ -272,6 +272,68 @@ mod tests {
         }
     }
 
+    /// A graded matrix of order `n`: the Fourier matrix, a unitary
+    /// whatever the order, carrying the eigenvalues `ratio^i`, so that
+    /// the spectrum runs from `1` down to `ratio^{n-1}`. Hermitian to the
+    /// bit, the lower triangle mirroring the upper.
+    fn graded(n: usize, ratio: f64) -> Matrix {
+        let mut v = Matrix::zeros(n);
+        for j in 0..n {
+            for k in 0..n {
+                let angle = 2.0 * std::f64::consts::PI * (j as f64) * (k as f64) / n as f64;
+                v.set(
+                    j,
+                    k,
+                    Complex::new(angle.cos(), angle.sin()).scale(1.0 / (n as f64).sqrt()),
+                );
+            }
+        }
+        let mut lambda = Matrix::zeros(n);
+        for i in 0..n {
+            lambda.set(i, i, Complex::from(ratio.powi(i as i32)));
+        }
+        let full = v.matmul(&lambda).matmul(&v.adjoint());
+        let mut a = Matrix::zeros(n);
+        for i in 0..n {
+            for j in i..n {
+                let z = full.get(i, j);
+                a.set(i, j, z);
+                a.set(j, i, z.conj());
+            }
+        }
+        a
+    }
+
+    /// A graded matrix converges: the eigenvalues of the matrix of order
+    /// 64 run from `1` down to `1e-63`, the rounding of the matrix from
+    /// about the sixteenth on. An off-diagonal is negligible below the
+    /// rounding of the matrix: against its two neighbours alone the ones
+    /// among the smallest eigenvalues never were, and the Householder
+    /// path gave up after 61 sweeps.
+    #[test]
+    fn graded_matrices_converge() {
+        let a = graded(64, 0.1);
+        let trace = a.trace().re;
+        let (reference, _) = eigh_jacobi(&a).expect("eigh_jacobi");
+        for solve in [eigh as Solver, eigh_householder as Solver] {
+            let (w, v) = solve(&a).expect("the eigensolver");
+            for (mine, theirs) in w.iter().zip(&reference) {
+                assert!((mine - theirs).abs() < 1e-13, "{mine} vs {theirs}");
+            }
+            assert!((w.iter().sum::<f64>() - trace).abs() < 1e-13, "the trace");
+            let mut d = Matrix::zeros(64);
+            for (i, value) in w.iter().enumerate() {
+                d.set(i, i, Complex::from(*value));
+            }
+            let back = v.matmul(&d).matmul(&v.adjoint());
+            for i in 0..64 {
+                for j in 0..64 {
+                    assert!((back.get(i, j) - a.get(i, j)).abs() < 1e-13);
+                }
+            }
+        }
+    }
+
     /// The route of `eigh` follows the matrix order: Jacobi up to the
     /// routing threshold, Householder above.
     #[test]

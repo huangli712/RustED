@@ -6,13 +6,20 @@
 //           entanglement entropy of a set of modes
 //
 
+use std::mem::size_of;
+
 use crate::basis::{BlockBasis, Factor, FactorId, Space, State};
 use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
+use crate::ops::Action;
 use crate::spectrum::ThermalState;
 
+use crate::capacity::{DENSE_BUDGET, EIGH_COPIES};
+
+use crate::capacity::{dense, ensure};
 use crate::linalg::eigh;
+use crate::ops::constant;
 
 /// Eigenvalues of a density matrix below this cutoff are taken as
 /// zeros in the entropy.
@@ -313,6 +320,84 @@ pub fn reduced_pure(
     Ok(out)
 }
 
+/// The reduced density matrix of the `system` factors in the pure
+/// state `psi`, its amplitudes being given on the block `basis`:
+/// `tr_B |psi><psi|`, the matrix on the Fock space of the `system`
+/// factors in the order of their bits, with the sign of the fermions of
+/// `partial_trace`.
+///
+/// Only the states of the sector of the block are walked, never those
+/// of the whole space. On a projected block the amplitudes are lifted
+/// to the sector through the data of the projection, by `Action::lift`,
+/// nothing dense being built; the states that share a configuration of
+/// the environment are summed together.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for amplitudes without one entry per
+/// state of their block, for an empty system or one outside the space,
+/// and `Error::CapacityExceeded` when the reduced matrix with the
+/// workspace of its eigendecomposition, or the data of the projection
+/// on a projected block, exceeds the budget of 2 GiB.
+pub fn reduced_state(
+    space: &Space,
+    system: &[FactorId],
+    basis: &BlockBasis,
+    psi: &[Complex],
+) -> Result<Matrix, Error> {
+    if psi.len() != basis.len() {
+        return Err(Error::InvalidInput(format!(
+            "reduced_state: one amplitude per state of the block, {} amplitudes for {} states",
+            psi.len(),
+            basis.len()
+        )));
+    }
+    let split = Split::new(space, system)?;
+    let sector = basis.sector();
+    // the reduced matrix with the workspace of the eigendecomposition
+    // it is taken for, and the list of the states of the sector: billed
+    // before anything is allocated
+    let entry = sector
+        .len()
+        .saturating_mul(size_of::<(usize, usize, Complex)>());
+    let bytes = dense(split.system, split.system, EIGH_COPIES + 1).saturating_add(entry);
+    ensure(bytes, DENSE_BUDGET)?;
+    // the amplitudes on the states of the sector: those of the block on
+    // a Fock block, the block lifted on a projected one
+    let lifted = match basis {
+        BlockBasis::Fock(_) => None,
+        BlockBasis::Projected(_) => {
+            Some(Action::on_block(space, &constant(Complex::ONE), basis, false)?.lift(psi)?)
+        }
+    };
+    // the environment index, the system index and the signed amplitude
+    // of every state of the sector, in the order of the environment
+    let mut listed: Vec<(usize, usize, Complex)> = sector
+        .states()
+        .iter()
+        .enumerate()
+        .map(|(position, &state)| {
+            let (a, b, sign) = split.split(state);
+            let amplitude = match &lifted {
+                None => psi[position],
+                Some(amplitudes) => amplitudes[position],
+            };
+            (b, a, amplitude.scale(sign))
+        })
+        .collect();
+    listed.sort_unstable_by_key(|&(b, _, _)| b);
+    let mut out = Matrix::zeros_shape(split.system, split.system);
+    // `rho_A += m m^dag` over the states of one configuration of the
+    // environment
+    for group in listed.chunk_by(|x, y| x.0 == y.0) {
+        for &(_, a, x) in group {
+            for &(_, c, y) in group {
+                out.add_to(a, c, x * y.conj());
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// The reduced density matrix of the `system` factors in the thermal
 /// `state`.
 ///
@@ -428,14 +513,21 @@ mod tests {
     use super::*;
 
     use std::f64::consts::FRAC_1_SQRT_2;
+    use std::slice::from_ref;
 
     use crate::basis::{Charge, Sector, Spin};
+    use crate::linalg::LanczosOpts;
+    use crate::models::{Exchange, Hopping, Lattice};
     use crate::ops::{Elem, Expr};
     use crate::spectrum::{BlockSpectrum, DiagOpts};
+    use crate::symmetry::Translation;
+    use crate::testing::Rng;
 
-    use crate::models::hubbard_dimer;
+    use crate::linalg::{eigh, norm};
+    use crate::models::{heisenberg_lattice, hubbard_dimer, hubbard_lattice};
     use crate::ops::constant;
-    use crate::spectrum::diagonalize;
+    use crate::spectrum::{diagonalize, diagonalize_lowest};
+    use crate::testing::{fock_blocks, hubbard, ring_translation};
 
     /// A fermionic mode of the `site`.
     fn fermion(site: usize) -> Factor {
@@ -468,6 +560,18 @@ mod tests {
             && a.ncols() == b.ncols()
             && (0..a.nrows())
                 .all(|i| (0..a.ncols()).all(|j| (a.get(i, j) - b.get(i, j)).abs() < tolerance))
+    }
+
+    /// A pseudo-random vector of the unit norm.
+    fn drawn(n: usize, rng: &mut Rng) -> Vec<Complex> {
+        let mut v: Vec<Complex> = (0..n)
+            .map(|_| Complex::new(rng.next() - 0.5, rng.next() - 0.5))
+            .collect();
+        let factor = norm(&v).recip();
+        for z in v.iter_mut() {
+            *z = z.scale(factor);
+        }
+        v
     }
 
     /// The ground state of the Hubbard dimer is the superposition of
@@ -999,5 +1103,161 @@ mod tests {
             entanglement_entropy(&Matrix::zeros_shape(2, 3)),
             Err(Error::InvalidInput(_))
         ));
+    }
+
+    /// `reduced_state` on every Fock block of a chain of three sites is
+    /// `reduced_pure` of the same state: the sectors of a particle
+    /// number and the whole space; the mode 0, the mode 2 and the modes
+    /// 1 and 3 with the mode 2 between them. The sign of the environment
+    /// modes below the system cancels between the two amplitudes of a
+    /// matrix element unless the block mixes particle numbers or an
+    /// environment mode lies between the modes of the system.
+    #[test]
+    fn the_state_reduces_like_the_matrix_on_a_fock_block() {
+        let (space, _) = hubbard(3, 1.0, 2.0, 0.0);
+        let mut blocks = fock_blocks(&space);
+        blocks.push(BlockBasis::Fock(
+            Sector::new(&space, &[]).expect("the whole space"),
+        ));
+        assert_eq!(blocks.len(), 8);
+        assert_eq!(blocks[7].len(), 64);
+        let systems: [&[FactorId]; 3] = [
+            &[FactorId::new(0)],
+            &[FactorId::new(2)],
+            &[FactorId::new(1), FactorId::new(3)],
+        ];
+        let mut rng = Rng(41);
+        for system in systems {
+            for basis in &blocks {
+                let psi = drawn(basis.len(), &mut rng);
+                let expected = reduced_pure(
+                    &space,
+                    system,
+                    &[(1.0, basis, &Matrix::from_vec(basis.len(), 1, psi.clone()))],
+                )
+                .expect("reduced");
+                let found = reduced_state(&space, system, basis, &psi).expect("reduced");
+                assert!(
+                    agree(&found, &expected, 1e-14),
+                    "the system of {} modes, the block of {} states",
+                    system.len(),
+                    basis.len()
+                );
+            }
+        }
+    }
+
+    /// `reduced_state` on a projected block, for a system inside the
+    /// ring, is `reduced_pure` of the state lifted to the sector.
+    #[test]
+    fn the_state_reduces_like_the_matrix_on_a_projected_block() {
+        let lattice = Lattice::chain(4, true).expect("ring");
+        let hopping = Hopping {
+            t: vec![1.0],
+            flux: 0.0,
+        };
+        let model = hubbard_lattice(&lattice, &hopping, &[2.0; 4], 0.0).expect("model");
+        let image = ring_translation(&model, 4);
+        let space = model.space;
+        let sector = Sector::new(&space, &[Charge::NUp(2), Charge::NDown(2)]).expect("sector");
+        assert_eq!(sector.len(), 36);
+        let translation = Translation::new(&space, &sector, &image).expect("translation");
+        // the mode 1, the modes 2 and 3, and the modes 1 and 3 with the
+        // mode 2 between them
+        let systems: [&[FactorId]; 3] = [
+            &[FactorId::new(1)],
+            &[FactorId::new(2), FactorId::new(3)],
+            &[FactorId::new(1), FactorId::new(3)],
+        ];
+        let mut rng = Rng(43);
+        for system in systems {
+            for momentum in 0..translation.order() {
+                let basis =
+                    BlockBasis::Projected(translation.projection(momentum).expect("projection"));
+                let psi = drawn(basis.len(), &mut rng);
+                let expected = reduced_pure(
+                    &space,
+                    system,
+                    &[(1.0, &basis, &Matrix::from_vec(basis.len(), 1, psi.clone()))],
+                )
+                .expect("reduced");
+                let found = reduced_state(&space, system, &basis, &psi).expect("reduced");
+                assert!(
+                    agree(&found, &expected, 1e-14),
+                    "the momentum {momentum}, {} modes of the system, {} states of the block",
+                    system.len(),
+                    basis.len()
+                );
+            }
+        }
+    }
+
+    /// Amplitudes without one entry per state, an empty system and one
+    /// outside the space are rejected.
+    #[test]
+    fn the_state_reduction_is_refused_on_what_it_cannot_do() {
+        let (space, _) = hubbard(2, 1.0, 2.0, 0.0);
+        let basis = &fock_blocks(&space)[2];
+        assert_eq!(basis.len(), 6);
+        let psi = vec![Complex::ONE; basis.len()];
+        assert!(matches!(
+            reduced_state(&space, &[FactorId::new(0)], basis, &psi[..1]),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(matches!(
+            reduced_state(&space, &[], basis, &psi),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(matches!(
+            reduced_state(&space, &[FactorId::new(9)], basis, &psi),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+
+    /// The entropy of the left half chain of the ground state of the ring
+    /// of sixteen spins: a `256 x 256` reduced density matrix whose
+    /// eigenvalues run from `0.59` down to the rounding of one. The
+    /// eigensolver takes an off-diagonal below the rounding of the matrix
+    /// as negligible: against its two neighbours alone the ones among the
+    /// smallest eigenvalues never fell below their threshold, and `eigh`
+    /// did not converge. The half chain of the ring of fourteen keeps its
+    /// smallest eigenvalue around `1e-13` and met nothing. The entropy is
+    /// the one `eigh_jacobi` gives on the same matrix, within `1e-14`.
+    #[test]
+    fn the_entropy_of_half_the_ring_of_sixteen_spins() {
+        let sites = 16;
+        let lattice = Lattice::chain(sites, true).expect("the ring");
+        let exchange = Exchange {
+            j: vec![1.0],
+            delta: vec![0.0],
+            dm: vec![0.0],
+            field: 0.0,
+        };
+        let model = heisenberg_lattice(&lattice, &exchange).expect("the model");
+        let space = model.space;
+        let basis = BlockBasis::Fock(Sector::new(&space, &[Charge::Sz(0)]).expect("the sector"));
+        let search = LanczosOpts {
+            tol: 1e-13,
+            ..LanczosOpts::default()
+        };
+        let lowest = diagonalize_lowest(&model.hamiltonian, &space, from_ref(&basis), &search)
+            .expect("the lowest state");
+        let left: Vec<FactorId> = (0..sites / 2).map(FactorId::new).collect();
+        let rho = reduced_state(&space, &left, &basis, &lowest.blocks[0].evecs[0])
+            .expect("the reduced state");
+        assert_eq!(rho.nrows(), 256);
+        let (values, vectors) = eigh(&rho).expect("eigh");
+        assert!(
+            (values.iter().sum::<f64>() - 1.0).abs() < 1e-13,
+            "the trace"
+        );
+        let mut d = Matrix::zeros(256);
+        for (i, value) in values.iter().enumerate() {
+            d.set(i, i, Complex::from(*value));
+        }
+        let back = vectors.matmul(&d).matmul(&vectors.adjoint());
+        assert!(agree(&back, &rho, 1e-13), "the matrix is not rebuilt");
+        let found = entanglement_entropy(&rho).expect("the entropy");
+        assert!((found - 1.2796494536579166).abs() < 1e-12, "{found}");
     }
 }

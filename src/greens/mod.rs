@@ -8,6 +8,7 @@
 //
 
 mod anomalous;
+mod contour;
 mod frequency;
 mod lehmann;
 mod realtime_eq;
@@ -15,9 +16,11 @@ mod retarded;
 mod term_list;
 
 pub use anomalous::{Anomalous, AnomalousOpts};
+pub use contour::{Branch, ContourGreen};
 pub use lehmann::{Lehmann, LehmannOpts};
 pub use term_list::TermList;
 
 pub use anomalous::anomalous_single;
+pub use contour::contour_green;
 pub use frequency::{iomega, moments};
 pub use lehmann::lehmann_single;

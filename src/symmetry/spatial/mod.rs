@@ -9,8 +9,11 @@
 
 mod point_group;
 mod translation;
+mod translation2d;
 
 pub use point_group::{Irrep, PointGroup};
 pub use translation::Translation;
+pub use translation2d::Translation2d;
 
 pub(crate) use translation::{Orbit, OrbitBasis, OrbitTables};
+pub(crate) use translation2d::{Orbit2, Orbit2Basis};

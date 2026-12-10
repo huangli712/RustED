@@ -10,112 +10,18 @@ use std::f64::consts::PI;
 
 use crate::basis::{BlockBasis, Sector, Space};
 use crate::complex::Complex;
-use crate::correlation::Broadening;
+use crate::correlation::{Broadening, Width};
 use crate::error::Error;
-use crate::linalg::{Csr, Krylov, Matrix, Product};
+use crate::linalg::{Csr, Matrix};
 use crate::ops::Expr;
 use crate::spectroscopy::rixs::{RixsOpts, Spectrum2D};
 use crate::spectroscopy::xas::{Spectrum, XasOpts};
 use crate::spectrum::{Diagonalized, ThermalState};
 
 use crate::correlation::line;
-use crate::linalg::tridiagonalize;
+use crate::linalg::solve_resolvent;
 use crate::spectroscopy::rixs::check;
 use crate::spectroscopy::xas::{check_common, check_grid};
-
-/// The number of Krylov vectors the resolvent starts with.
-const START: usize = 8;
-
-/// The solutions of `(z - H) x = b` for every `z` of `zs`, `H` given by
-/// its product `matvec(x) = H x`: the Lanczos tridiagonalization of the
-/// Krylov space of `b`, from `START` vectors doubled up to `max` (the
-/// dimension of the space at most), shared by every `z`. Every `z` lies
-/// in the upper half plane: `|(z - H)^-1| = 1 / min_j |z - E_j| <= 1 /
-/// Im z`, so the true residual bounds the error,
-/// `|x - x_m| <= |b - (z - H) x_m| / Im z`, computed with one more
-/// product per `z` at every size of the basis. A `z` is accepted once
-/// the bound is at most `tolerance` times the norm of its solution; the
-/// closeness of two successive approximations is no criterion. A zero
-/// `b` has the zero solution.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` for an empty space, `max = 0`, a
-/// `tolerance` that is not finite and positive and a `z` that is not
-/// finite or not in the upper half plane; `Error::NotConverged`, with
-/// the largest relative bound left, when a `z` is still uncertified on a
-/// basis that cannot grow: `max` vectors, the whole space, or the
-/// invariant subspace of `b`; the errors of the product and of the
-/// eigendecompositions pass on.
-pub(crate) fn solve(
-    matvec: &Product,
-    b: &[Complex],
-    zs: &[Complex],
-    tolerance: f64,
-    max: usize,
-) -> Result<Vec<Vec<Complex>>, Error> {
-    let dim = b.len();
-    if dim == 0 || max == 0 {
-        return Err(Error::InvalidInput(
-            "resolvent: an empty space or no Krylov vector".to_owned(),
-        ));
-    }
-    if !tolerance.is_finite() || tolerance <= 0.0 {
-        return Err(Error::InvalidInput(format!(
-            "resolvent: the tolerance must be finite and positive, got {tolerance}"
-        )));
-    }
-    for z in zs {
-        if !z.is_finite() || z.im <= 0.0 {
-            return Err(Error::InvalidInput(format!(
-                "resolvent: the shift {z} is not finite in the upper half plane"
-            )));
-        }
-    }
-    // a zero right-hand side has the zero solution
-    if norm(b) == 0.0 {
-        return Ok(zs.iter().map(|_| vec![Complex::ZERO; dim]).collect());
-    }
-    let cap = max.min(dim);
-    let mut done: Vec<Option<Vec<Complex>>> = zs.iter().map(|_| None).collect();
-    let mut m = START.min(cap);
-    loop {
-        let krylov: Krylov = tridiagonalize(dim, matvec, b, m)?;
-        let pending: Vec<usize> = (0..zs.len()).filter(|k| done[*k].is_none()).collect();
-        let shifts: Vec<Complex> = pending.iter().map(|&k| zs[k]).collect();
-        let candidates = krylov.resolvents(&shifts)?;
-        let mut worst: f64 = 0.0;
-        for (k, x) in pending.iter().zip(candidates) {
-            let product = matvec(&x)?;
-            // `b - (z - H) x`, its norm over `Im z` bounds the error
-            let residual: Vec<Complex> = b
-                .iter()
-                .zip(&x)
-                .zip(&product)
-                .map(|((&b, &x), &hx)| b + hx - zs[*k] * x)
-                .collect();
-            let bound = norm(&residual) / zs[*k].im;
-            if bound <= tolerance * norm(&x) {
-                done[*k] = Some(x);
-            } else {
-                worst = worst.max(bound / norm(&x).max(f64::MIN_POSITIVE));
-            }
-        }
-        if done.iter().all(Option::is_some) {
-            return Ok(done
-                .into_iter()
-                .map(|s| s.expect("a certified solution"))
-                .collect());
-        }
-        // the basis cannot grow: what is left is not certified
-        if krylov.invariant() || m == cap {
-            return Err(Error::NotConverged {
-                iterations: m,
-                residual: worst,
-            });
-        }
-        m = cap.min(m.saturating_mul(2));
-    }
-}
 
 /// What certifies a solution of the resolvent.
 struct Certificate {
@@ -300,7 +206,7 @@ impl<'a> Path<'a> {
     ///
     /// # Errors
     /// Returns the errors of `Projection::materialize`, `Csr::matvec`
-    /// and `solve`.
+    /// and `solve_resolvent`.
     fn propagated(
         &self,
         d: &Csr,
@@ -332,7 +238,7 @@ impl<'a> Path<'a> {
                 continue;
             }
             let product = |x: &[Complex]| hole.product.matvec(x);
-            let solved = solve(
+            let solved = solve_resolvent(
                 &product,
                 &b,
                 shifts,
@@ -474,7 +380,8 @@ impl Emission {
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for the errors of `xas` about the
-/// options and for a broadening that is not Lorentzian, the errors of
+/// options, for a broadening that is not Lorentzian or a table of
+/// widths, the errors of
 /// the Lanczos path about the hole blocks, `Error::NotConverged` when a
 /// solution of the resolvent is not certified within `opts.krylov`
 /// vectors, and the errors of `Expr::transitions`.
@@ -494,6 +401,12 @@ pub fn xas_lanczos(
                 .to_owned(),
         ));
     };
+    if matches!(opts.width, Width::Table(_)) {
+        return Err(Error::InvalidInput(
+            "xas_lanczos: the Lanczos version takes the width of the broadening, the resolvent is taken at the complex energy"
+                .to_owned(),
+        ));
+    }
     let path = Path::new(
         initial,
         h_hole,
@@ -600,8 +513,9 @@ pub fn rixs_lanczos(
                             continue;
                         }
                         let strength = population * scattered.abs_sqr();
+                        let shape = opts.width.at(opts.broadening, loss)?;
                         for (j, &ell) in opts.loss.iter().enumerate() {
-                            intensity[i][j] += strength * line(opts.broadening, ell - loss);
+                            intensity[i][j] += strength * line(shape, ell - loss);
                         }
                     }
                 }
@@ -613,11 +527,6 @@ pub fn rixs_lanczos(
         loss: opts.loss.clone(),
         intensity,
     })
-}
-
-/// The norm of `v`.
-fn norm(v: &[Complex]) -> f64 {
-    v.iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt()
 }
 
 /// `a^dag b`.
@@ -646,6 +555,11 @@ mod tests {
 
     use crate::models::{coulomb_expr, crystal_field, spin_orbit};
     use crate::testing::hermitian;
+
+    /// The norm of `v`.
+    fn norm(v: &[Complex]) -> f64 {
+        v.iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt()
+    }
 
     /// The product by the matrix `a`.
     fn product(a: &Matrix) -> impl Fn(&[Complex]) -> Result<Vec<Complex>, Error> + '_ {
@@ -826,7 +740,7 @@ mod tests {
             let a = hermitian(n, real, &mut rng);
             let b = random(n, &mut rng);
             let matvec = product(&a);
-            let solved = solve(&matvec, &b, &zs, 1e-12, n).expect("solve");
+            let solved = solve_resolvent(&matvec, &b, &zs, 1e-12, n).expect("solve");
             assert_eq!(solved.len(), zs.len());
             for (x, &z) in solved.iter().zip(&zs) {
                 assert!(gap(x, &dense(&a, &b, z)) < 1e-12, "n = {n}, z = {z}");
@@ -849,7 +763,7 @@ mod tests {
             .map(|&re| Complex::new(re, gamma))
             .collect();
         let matvec = product(&a);
-        let solved = solve(&matvec, &b, &zs, 1e-6, n).expect("solve");
+        let solved = solve_resolvent(&matvec, &b, &zs, 1e-6, n).expect("solve");
         for (x, &z) in solved.iter().zip(&zs) {
             let expected = dense(&a, &b, z);
             let error = gap(x, &expected) * norm(&expected);
@@ -874,13 +788,14 @@ mod tests {
         let b: Vec<Complex> = (0..n).map(|r| vectors.get(r, 3)).collect();
         let z = Complex::new(0.9, 0.2);
         let matvec = product(&a);
-        let solved = solve(&matvec, &b, &[z], 1e-12, n).expect("solve");
+        let solved = solve_resolvent(&matvec, &b, &[z], 1e-12, n).expect("solve");
         let expected: Vec<Complex> = b
             .iter()
             .map(|x| *x / (z - Complex::from(values[3])))
             .collect();
         assert!(gap(&solved[0], &expected) < 1e-12);
-        let zero = solve(&matvec, &vec![Complex::ZERO; n], &[z], 1e-12, n).expect("solve");
+        let zero =
+            solve_resolvent(&matvec, &vec![Complex::ZERO; n], &[z], 1e-12, n).expect("solve");
         assert!(zero[0].iter().all(|x| *x == Complex::ZERO));
     }
 
@@ -897,14 +812,14 @@ mod tests {
         let zs = [Complex::new(0.4, 0.3)];
         let matvec = product(&a);
         assert!(matches!(
-            solve(&matvec, &b, &zs, 1e-20, n),
+            solve_resolvent(&matvec, &b, &zs, 1e-20, n),
             Err(Error::NotConverged {
                 iterations,
                 residual
             }) if iterations == n && residual > 0.0
         ));
         assert!(matches!(
-            solve(&matvec, &b, &zs, 1e-14, 2),
+            solve_resolvent(&matvec, &b, &zs, 1e-14, 2),
             Err(Error::NotConverged {
                 iterations,
                 residual
@@ -917,7 +832,7 @@ mod tests {
             })
         };
         assert!(matches!(
-            solve(&failing, &b, &zs, 1e-6, 4),
+            solve_resolvent(&failing, &b, &zs, 1e-6, 4),
             Err(Error::NotConverged {
                 iterations: 3,
                 residual: 0.5
@@ -1001,6 +916,7 @@ mod tests {
             edge: 0.0,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.3),
+            width: Width::Constant,
             tolerance: 1e-11,
             krylov: 270,
         };
@@ -1018,6 +934,7 @@ mod tests {
             gamma_h: 0.3,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.2),
+            width: Width::Constant,
             elastic: false,
             elastic_tolerance: 0.05,
             tolerance: 1e-11,
@@ -1065,7 +982,7 @@ mod tests {
             ([Complex::new(f64::INFINITY, 0.2)], 1e-6, 6),
         ] {
             assert!(matches!(
-                solve(&matvec, &b, &zs, tolerance, max),
+                solve_resolvent(&matvec, &b, &zs, tolerance, max),
                 Err(Error::InvalidInput(_))
             ));
         }
@@ -1096,6 +1013,7 @@ mod tests {
             edge: 0.0,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.3),
+            width: Width::Constant,
             tolerance: 1e-11,
             krylov: 270,
         };

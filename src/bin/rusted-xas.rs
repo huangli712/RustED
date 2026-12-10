@@ -26,7 +26,7 @@ use std::process::ExitCode;
 use rusted::{
     Analysis, BlockBasis, Broadening, Complex, CoulombTensor, CrystalField, DiagOpts, Diagonalized,
     Elem, Expr, Factor, FactorId, Geometry, InterShell, Light, Matrix, RixsOpts, Sector, Shell,
-    Shells, Space, Spin, Term, ThermalState, Transition, TransitionKind, XasOpts,
+    Shells, Space, Spin, Term, ThermalState, Transition, TransitionKind, Width, XasOpts,
 };
 
 use rusted::{
@@ -691,6 +691,7 @@ fn run() -> Result<(), String> {
         edge: 0.0,
         cutoff,
         broadening: Broadening::Lorentzian(eta),
+        width: Width::Constant,
         tolerance: 1e-8,
         krylov,
     };
@@ -707,6 +708,7 @@ fn run() -> Result<(), String> {
         gamma_h,
         cutoff,
         broadening: Broadening::Lorentzian(gamma_f),
+        width: Width::Constant,
         elastic,
         elastic_tolerance: 0.0,
         tolerance: 1e-8,

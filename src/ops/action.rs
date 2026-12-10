@@ -28,7 +28,7 @@ use crate::linalg::{Csr, Matrix};
 
 use crate::ops::step::Step;
 use crate::ops::{Compiled, Entry, Expr, TransitionTable};
-use crate::symmetry::{ImageBasis, OrbitBasis, OrbitTables};
+use crate::symmetry::{ImageBasis, Orbit2Basis, OrbitBasis, OrbitTables};
 
 use crate::capacity::DENSE_BUDGET;
 use crate::ops::HERMITICITY_TOLERANCE;
@@ -62,8 +62,9 @@ type Outside = (usize, State, Complex);
 /// the block with a vector and the dimension of the block. A Fock block
 /// is applied through its transition table, as a sparse matrix or row
 /// by row from the states of the sector, whatever the allowances hold.
-/// A block projected by the orbits of a translation or by the images of
-/// an involution is applied as its compression `T^dag O T`: the vector
+/// A block projected by the orbits of a translation, of two
+/// translations or by the images of an involution is applied as its
+/// compression `T^dag O T`: the vector
 /// is lifted to the states of the sector, the operator is applied to it
 /// row by row there, and the image is restricted to the block; nothing
 /// dense is generated.
@@ -97,6 +98,20 @@ pub(crate) enum Action<'a> {
 
         /// The orbits held, borrowed from the block.
         basis: &'a OrbitBasis,
+
+        /// The diagonal of the compressed operator, formed on the first
+        /// call.
+        diagonal: OnceLock<Vec<f64>>,
+    },
+
+    /// A momentum block of a Fock sector under two translations: the
+    /// orbits their momentum holds, the operator compressed into them.
+    Orbits2 {
+        /// The operator on the states of the sector.
+        fock: FockRows<'a>,
+
+        /// The orbits held, borrowed from the block.
+        basis: &'a Orbit2Basis,
 
         /// The diagonal of the compressed operator, formed on the first
         /// call.
@@ -146,6 +161,14 @@ impl fmt::Debug for Action<'_> {
                 basis.orbits.len(),
                 fock.sector.len(),
                 basis.momentum
+            ),
+            Action::Orbits2 { fock, basis, .. } => write!(
+                f,
+                "Orbits2({} orbits over {} states at the momentum ({}, {}))",
+                basis.orbits.len(),
+                fock.sector.len(),
+                basis.kx,
+                basis.ky
             ),
             Action::Images { fock, basis, .. } => write!(
                 f,
@@ -605,6 +628,9 @@ impl<'a> Action<'a> {
             Action::Orbits { fock, basis, .. } => fock
                 .bytes()
                 .saturating_add(basis.tables(fock.sector.len()).bytes()),
+            Action::Orbits2 { fock, basis, .. } => fock
+                .bytes()
+                .saturating_add(basis.tables(fock.sector.len()).bytes()),
             Action::Images { fock, basis, .. } => {
                 fock.bytes().saturating_add(basis.columns_bytes())
             }
@@ -618,6 +644,7 @@ impl<'a> Action<'a> {
             Action::Table { matrix, .. } => matrix.nrows(),
             Action::Rows(rows) => rows.sector.len(),
             Action::Orbits { basis, .. } => basis.orbits.len(),
+            Action::Orbits2 { basis, .. } => basis.orbits.len(),
             Action::Images { basis, .. } => basis.dimension(),
             Action::Transformed { transform, .. } => transform.ncols(),
         }
@@ -631,6 +658,7 @@ impl<'a> Action<'a> {
             Action::Table { matrix, .. } => matrix.nrows(),
             Action::Rows(rows)
             | Action::Orbits { fock: rows, .. }
+            | Action::Orbits2 { fock: rows, .. }
             | Action::Images { fock: rows, .. }
             | Action::Transformed { fock: rows, .. } => rows.sector.len(),
         }
@@ -662,6 +690,19 @@ impl<'a> Action<'a> {
                     basis.orbits.len(),
                     |s| tables.orbit_of[s],
                     |s| orbit_coefficient(basis, tables, s),
+                )
+            }),
+            Action::Orbits2 {
+                fock,
+                basis,
+                diagonal,
+            } => diagonal.get_or_init(|| {
+                let tables = basis.tables(fock.sector.len());
+                compressed_diagonal(
+                    fock,
+                    basis.orbits.len(),
+                    |s| tables.orbit_of[s],
+                    |s| tables.coefficient[s],
                 )
             }),
             Action::Images {
@@ -715,6 +756,7 @@ impl<'a> Action<'a> {
                 Action::Table { .. } => false,
                 Action::Rows(rows)
                 | Action::Orbits { fock: rows, .. }
+                | Action::Orbits2 { fock: rows, .. }
                 | Action::Images { fock: rows, .. }
                 | Action::Transformed { fock: rows, .. } => rows.sector.len() >= PARALLEL_ROWS,
             }
@@ -740,7 +782,10 @@ impl<'a> Action<'a> {
         match self {
             Action::Table { matrix, .. } => matrix.matvec(x),
             Action::Rows(rows) => rows.apply(x, min_rows),
-            Action::Orbits { .. } | Action::Images { .. } | Action::Transformed { .. } => {
+            Action::Orbits { .. }
+            | Action::Orbits2 { .. }
+            | Action::Images { .. }
+            | Action::Transformed { .. } => {
                 let lifted = self.lift(x)?;
                 let image = self.image(&lifted, min_rows)?;
                 self.restrict(&image)
@@ -882,6 +927,35 @@ impl<'a> Action<'a> {
                     diagonal: OnceLock::new(),
                 })
             }
+            // the lookup tables, twenty bytes per state, then the mark
+            // of the states held
+            Kind::Orbits2(orbits) => {
+                let beside = dim
+                    .checked_mul(size_of::<u32>() + size_of::<Complex>())
+                    .and_then(|n| {
+                        n.checked_add(orbits.orbits.len().checked_mul(size_of::<Vec<u32>>())?)
+                    })
+                    .and_then(|n| n.checked_add(dim))
+                    .ok_or_else(uncountable)?;
+                ensure(beside, peak_allowance)?;
+                let tables = orbits.tables(dim);
+                ensure(tables.bytes(), resident_allowance)?;
+                let held: Vec<bool> = tables.orbit_of.iter().map(|&a| a != u32::MAX).collect();
+                let fock = compressed(
+                    space,
+                    expr,
+                    sector,
+                    Some(&held),
+                    check,
+                    allowances,
+                    tables.bytes(),
+                )?;
+                Ok(Action::Orbits2 {
+                    fock,
+                    basis: orbits,
+                    diagonal: OnceLock::new(),
+                })
+            }
             Kind::Images(images) => {
                 let beside = dim
                     .checked_mul(size_of::<u32>())
@@ -951,6 +1025,13 @@ impl<'a> Action<'a> {
                     })
                 })
             }
+            Action::Orbits2 { fock, basis, .. } => {
+                let tables = basis.tables(fock.sector.len());
+                scatter(fock.sector.len(), PARALLEL_ROWS, x, |s| {
+                    (tables.orbit_of[s] != u32::MAX)
+                        .then(|| (tables.orbit_of[s] as usize, tables.coefficient[s]))
+                })
+            }
             Action::Images { fock, basis, .. } => {
                 let columns = basis.columns();
                 scatter(fock.sector.len(), PARALLEL_ROWS, x, |s| {
@@ -1003,6 +1084,17 @@ impl<'a> Action<'a> {
                         .sum()
                 })
             }
+            Action::Orbits2 { fock, basis, .. } => {
+                let tables = basis.tables(fock.sector.len());
+                gather(basis.orbits.len(), total, PARALLEL_ROWS, |a| {
+                    tables.members[a]
+                        .iter()
+                        .map(|&position| {
+                            tables.coefficient[position as usize].conj() * z[position as usize]
+                        })
+                        .sum()
+                })
+            }
             Action::Images { basis, .. } => restrict_images(basis, PARALLEL_ROWS, z),
             Action::Transformed {
                 fock, transform, ..
@@ -1018,6 +1110,7 @@ impl<'a> Action<'a> {
             Action::Table { matrix, .. } => matrix.matvec(u),
             Action::Rows(rows)
             | Action::Orbits { fock: rows, .. }
+            | Action::Orbits2 { fock: rows, .. }
             | Action::Images { fock: rows, .. }
             | Action::Transformed { fock: rows, .. } => rows.apply(u, min_rows),
         }
@@ -2964,7 +3057,10 @@ mod tests {
         assert!(
             matches!(
                 action,
-                Action::Orbits { .. } | Action::Images { .. } | Action::Transformed { .. }
+                Action::Orbits { .. }
+                    | Action::Orbits2 { .. }
+                    | Action::Images { .. }
+                    | Action::Transformed { .. }
             ),
             "{action:?}"
         );
@@ -3068,6 +3164,10 @@ mod tests {
                     check_compressed(space, &exchange, block, seed);
                 }
                 Kind::Dense(_) => panic!("a dense block came out of `structured`"),
+                // `build_blocks` does not build the blocks of two translations
+                Kind::Orbits2(_) => {
+                    panic!("a block of two translations came out of `build_blocks`")
+                }
             }
             if seed % 5 == 1 {
                 check_compressed(space, &n0, block, seed);

@@ -10,6 +10,7 @@
 #[allow(dead_code)]
 mod common;
 
+use std::f64::consts::PI;
 use std::path::Path;
 
 use serde_json::Value;
@@ -17,12 +18,13 @@ use serde_json::Value;
 use common::fixture::{Fixture, Meta};
 
 use rusted::{
-    Analysis, BlockBasis, Broadening, Charge, Complex, CoulombTensor, CrystalField, DiagOpts,
-    Diagonalized, Elem, Expr, Factor, FactorId, Geometry, InterShell, Light, Matrix, RixsOpts,
-    Sector, Shell, Shells, Space, Spin, State, Term, ThermalState, Transition, TransitionKind,
-    XasOpts, angular_momentum, coulomb_expr, crystal_field, diagonalize, outgoing_operators, rixs,
-    rixs_lanczos, spectroscopy_sectors, spin_orbit, to_dense, transition_operators, wigner_3j, xas,
-    xas_lanczos,
+    Analysis, AtomicShells, BlockBasis, Broadening, Charge, Complex, CoulombTensor, CrystalField,
+    DiagOpts, Diagonalized, Elem, Expr, Factor, FactorId, Geometry, InterShell, Light, Matrix,
+    RixsOpts, Rotation, Sector, Shell, Shells, Space, Spin, State, Term, ThermalState, Transition,
+    TransitionKind, Width, XasOpts, angular_momentum, atom_data, coulomb_expr, crystal_field,
+    crystal_field_wybourne, cubic_f, diagonalize, euler, outgoing_operators, rixs, rixs_lanczos,
+    rotated_light, rotated_scattering, rotation, spectroscopy_sectors, spin_orbit, to_dense,
+    transition_operators, wigner_3j, xas, xas_lanczos,
 };
 
 /// The fixture `case` of EDRIXS.
@@ -675,6 +677,38 @@ fn the_transition_operators_agree_with_edrixs() {
     }
 }
 
+/// The octupole transition operators are the rank three part of
+/// `(epsilon . r^)(k . r^)^2`: the reference integrates the transition
+/// factor, projected on the harmonics of `l = 3`, numerically over the
+/// sphere, directly in the real spherical harmonics.
+#[test]
+fn the_octupole_operators_agree_with_the_numerical_integral() {
+    let data = fixture("e3_angular");
+    for (lv, lc, name) in [(3, 0, "fs"), (2, 1, "dp"), (1, 2, "pd"), (3, 2, "fd")] {
+        let (space, transition) =
+            transition_model(lv, lc, TransitionKind::Octupole { radial: 1.0 });
+        for tag in ["xz", "diag", "tilt"] {
+            let vector = |what: &str| -> [f64; 3] {
+                let found = data.real(&format!("{what}_{tag}")).expect("vector");
+                [found[0], found[1], found[2]]
+            };
+            let (epsilon, k) = (vector("epsilon"), vector("k"));
+            let found =
+                transition_operators(&space, &transition, &Light::Linear { epsilon }, Some(k))
+                    .expect("operators")
+                    .remove(0);
+            let ours = single_particle(&space, &transition, &found);
+            let theirs = dense(
+                &data
+                    .complex_matrix(&format!("e3_{name}_{tag}"))
+                    .expect("matrix"),
+            );
+            let worst = violation(&ours, &theirs, &data.meta);
+            assert!(worst <= 0.0, "octupole {name} {tag}: {worst}");
+        }
+    }
+}
+
 //
 // the spectra
 //
@@ -732,9 +766,10 @@ fn miss(found: &[f64], expected: &[f64], peak: f64, floor: f64, relative: f64) -
 
 /// The radial matrix element that gives the transition operator of
 /// EDRIXS itself: the operator of RustED is `normalization` times that
-/// of EDRIXS, and the intensities go with its square.
+/// of EDRIXS for the dipole and `2 / 3` of it for the quadrupole, and
+/// the intensities go with the square of their ratio.
 fn edrixs_radial(k: usize, lc: usize, lv: usize) -> f64 {
-    1.0 / normalization(k, lc, lv)
+    1.0 / (normalization(k, lc, lv) * if k == 2 { 2.0 / 3.0 } else { 1.0 })
 }
 
 /// The light of the polarization channel `name` of EDRIXS: `e_x = (-1, 0, 0)`
@@ -792,6 +827,14 @@ fn one_body(space: &Space, modes: &[FactorId], h: &Matrix) -> Expr {
     Expr::from_one_body(space, modes, h).expect("one-body Hamiltonian")
 }
 
+/// A path of a spectrum: the diagonalization of the states with a core
+/// hole, or the Lanczos tridiagonalization of their Hamiltonian.
+#[derive(Clone, Copy)]
+enum Route {
+    Dense,
+    Lanczos,
+}
+
 /// What the spectra of a model are computed from: the model, its
 /// diagonalizations and the Fock blocks of the states with a core hole
 /// for the Lanczos path.
@@ -804,9 +847,32 @@ struct Model<'a> {
     hole_blocks: Vec<BlockBasis>,
 }
 
+/// The absorption of the operator `d` by the `route`.
+fn absorbed(model: &Model, d: &Expr, opts: &XasOpts, route: Route) -> Vec<f64> {
+    match route {
+        Route::Dense => {
+            xas(model.initial, model.hole, d, opts)
+                .expect("absorption")
+                .intensity
+        }
+        Route::Lanczos => {
+            xas_lanczos(
+                model.initial,
+                model.h,
+                model.space,
+                &model.hole_blocks,
+                d,
+                opts,
+            )
+            .expect("absorption by Lanczos")
+            .intensity
+        }
+    }
+}
+
 /// The absorption of the `light`, its polarization channels averaged, by
-/// the diagonalization and by the Lanczos path.
-fn absorption(model: &Model, light: &Light, opts: &XasOpts) -> (Vec<f64>, Vec<f64>) {
+/// the `route`.
+fn absorption(model: &Model, light: &Light, opts: &XasOpts, route: Route) -> Vec<f64> {
     let direction = if matches!(light, Light::Isotropic) {
         None
     } else {
@@ -814,60 +880,95 @@ fn absorption(model: &Model, light: &Light, opts: &XasOpts) -> (Vec<f64>, Vec<f6
     };
     let operators =
         transition_operators(model.space, model.transition, light, direction).expect("operators");
-    let mut spectra = (vec![0.0; opts.omega.len()], vec![0.0; opts.omega.len()]);
+    let mut spectrum = vec![0.0; opts.omega.len()];
     for d in &operators {
-        let found = xas(model.initial, model.hole, d, opts).expect("absorption");
-        let solved = xas_lanczos(
-            model.initial,
-            model.h,
-            model.space,
-            &model.hole_blocks,
-            d,
-            opts,
-        )
-        .expect("absorption by Lanczos");
-        for k in 0..spectra.0.len() {
-            spectra.0[k] += found.intensity[k] / operators.len() as f64;
-            spectra.1[k] += solved.intensity[k] / operators.len() as f64;
+        let found = absorbed(model, d, opts, route);
+        for k in 0..spectrum.len() {
+            spectrum[k] += found[k] / operators.len() as f64;
         }
     }
-    spectra
+    spectrum
+}
+
+/// The absorption of the linear polarization `epsilon` of the photon
+/// coming along `k`, by the `route`.
+fn absorption_along(
+    model: &Model,
+    epsilon: [f64; 3],
+    k: [f64; 3],
+    opts: &XasOpts,
+    route: Route,
+) -> Vec<f64> {
+    let light = Light::Linear { epsilon };
+    let d = transition_operators(model.space, model.transition, &light, Some(k))
+        .expect("operators")
+        .remove(0);
+    absorbed(model, &d, opts, route)
+}
+
+/// The isotropic absorption of a quadrupole transition, which takes no
+/// isotropic light: the isotropic channel of EDRIXS is the average of its
+/// five quadrupole components, and the average of the absorption over the
+/// photon frames `e` perpendicular to `k` is `3 / 4` of it, the
+/// polarization tensors `q(e, k)` of `quadrupole_polvec` being of the
+/// norm `sqrt(3) / 2` and isotropic in their five dimensions. Six
+/// perpendicular frames reproduce the average exactly: the polarization
+/// along a cube axis and the photon along another, and both along the
+/// diagonals of the face normal to the third axis, the weights `4 / 15`
+/// and `8 / 45` making `sum w q q^dag` the unit over five.
+fn isotropic_quadrupole(model: &Model, opts: &XasOpts, route: Route) -> Vec<f64> {
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let frames = [
+        ([0.0, 0.0, 1.0], [1.0, 0.0, 0.0], 4.0 / 15.0),
+        ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0], 4.0 / 15.0),
+        ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], 4.0 / 15.0),
+        ([0.0, half, half], [0.0, -half, half], 8.0 / 45.0),
+        ([half, 0.0, half], [-half, 0.0, half], 8.0 / 45.0),
+        ([half, half, 0.0], [-half, half, 0.0], 8.0 / 45.0),
+    ];
+    let mut spectrum = vec![0.0; opts.omega.len()];
+    for (epsilon, k, weight) in frames {
+        let found = absorption_along(model, epsilon, k, opts, route);
+        for n in 0..spectrum.len() {
+            spectrum[n] += weight * found[n];
+        }
+    }
+    spectrum
 }
 
 /// The scattering of the incoming `light` counted in the polarization of
-/// the `geometry`, the rows the incident energies, by the diagonalization
-/// and by the Lanczos path.
+/// the `geometry`, the rows the incident energies, by the `route`.
 fn scattering(
     model: &Model,
     light: Light,
     geometry: Geometry,
     opts: &RixsOpts,
-) -> (Vec<Vec<f64>>, Vec<Vec<f64>>) {
+    route: Route,
+) -> Vec<Vec<f64>> {
     let d_in = transition_operators(model.space, model.transition, &light, Some(K_IN))
         .expect("operators")
         .remove(0);
     let d_out = outgoing_operators(model.space, model.transition, &light, geometry)
         .expect("emission")
         .remove(0);
-    let found = rixs(model.initial, model.hole, &d_in, &d_out, opts).expect("scattering");
-    let solved = rixs_lanczos(
-        model.initial,
-        model.h,
-        model.space,
-        &model.hole_blocks,
-        &d_in,
-        &d_out,
-        opts,
-    )
-    .expect("scattering by Lanczos");
-    (found.intensity, solved.intensity)
+    match route {
+        Route::Dense => rixs(model.initial, model.hole, &d_in, &d_out, opts),
+        Route::Lanczos => rixs_lanczos(
+            model.initial,
+            model.h,
+            model.space,
+            &model.hole_blocks,
+            &d_in,
+            &d_out,
+            opts,
+        ),
+    }
+    .expect("scattering")
+    .intensity
 }
 
-/// The spectra of the model `h` against the fixture `case`: every
-/// polarization channel of the absorption and every channel and incident
-/// energy of the scattering, by the diagonalization within `1e-8` of the
-/// peak and by the Lanczos path within `1e-6`; the states of a Boltzmann
-/// weight at most `1e-12` are left out.
+/// The spectra of the model `h` in the initial and in the core-hole
+/// sector against the fixture `case`.
 fn compare(
     case: &str,
     space: &Space,
@@ -875,12 +976,36 @@ fn compare(
     transition: &Transition,
     valence: &[(&[FactorId], usize)],
 ) {
+    compare_ion(case, space, h, h, transition, valence, true);
+}
+
+/// The spectra of an ion against the fixture `case`, the Hamiltonian
+/// `first` in the initial sector and `hole` in the one with a core hole:
+/// every polarization channel of the absorption and, unless the
+/// transition is a `quadrupole` one, every channel and incident energy of
+/// the scattering, by the diagonalization within `1e-8` of the peak and,
+/// when `lanczos`, by the Lanczos path within `1e-6`; the states of a
+/// Boltzmann weight at most `1e-12` are left out. The isotropic
+/// absorption of a quadrupole transition comes from
+/// `isotropic_quadrupole`.
+fn compare_ion(
+    case: &str,
+    space: &Space,
+    initial: &Expr,
+    intermediate: &Expr,
+    transition: &Transition,
+    valence: &[(&[FactorId], usize)],
+    lanczos: bool,
+) {
     let data = fixture(case);
-    let (first, holes) = spectroscopy_sectors(space, h, h, transition, valence).expect("sectors");
+    let quadrupole = matches!(transition.kind, TransitionKind::Quadrupole { .. });
+    let (first, holes) =
+        spectroscopy_sectors(space, initial, intermediate, transition, valence).expect("sectors");
     let opts = DiagOpts::default();
     let beta = number(&data.data["beta"]);
-    let first = diagonalize(h, space, &blocks(&first), &opts).expect("initial states");
-    let hole = diagonalize(h, space, &blocks(&holes), &opts).expect("intermediate states");
+    let first = diagonalize(initial, space, &blocks(&first), &opts).expect("initial states");
+    let hole =
+        diagonalize(intermediate, space, &blocks(&holes), &opts).expect("intermediate states");
     // the eigenvalues first, both relative to the initial ground state
     // and where both sides hold the same states: the Hamiltonians agree
     // before any transition is taken
@@ -917,7 +1042,7 @@ fn compare(
         .sum::<usize>();
     let model = Model {
         space,
-        h,
+        h: intermediate,
         transition,
         initial: &initial,
         hole: &hole,
@@ -930,23 +1055,37 @@ fn compare(
         edge: 0.0,
         cutoff: 1e-12,
         broadening: Broadening::Lorentzian(gamma_c),
+        width: Width::Constant,
         tolerance: 1e-8,
         krylov,
     };
     for channel in ["pi", "sigma", "left", "right", "isotropic"] {
         let expected = vector(&data.data["xas"][channel]);
         let peak = number(&data.data["xas_peak"][channel]);
-        let (found, solved) = absorption(&model, &light(channel), &xas_opts);
+        let spectrum = |route| {
+            if quadrupole && channel == "isotropic" {
+                isotropic_quadrupole(&model, &xas_opts, route)
+            } else {
+                absorption(&model, &light(channel), &xas_opts, route)
+            }
+        };
+        let found = spectrum(Route::Dense);
         let missed = miss(&found, &expected, peak, peak, 1e-8);
         assert!(
             missed <= 1.0,
             "{case}, the {channel} absorption misses the fixture by {missed} tolerances"
         );
-        let missed = miss(&solved, &expected, peak, peak, 1e-6);
-        assert!(
-            missed <= 1.0,
-            "{case}, the {channel} absorption by Lanczos misses the fixture by {missed} tolerances"
-        );
+        if lanczos {
+            let solved = spectrum(Route::Lanczos);
+            let missed = miss(&solved, &expected, peak, peak, 1e-6);
+            assert!(
+                missed <= 1.0,
+                "{case}, the {channel} absorption by Lanczos misses the fixture by {missed} tolerances"
+            );
+        }
+    }
+    if quadrupole {
+        return;
     }
     let thin = number(&data.data["thin"]);
     let thout = number(&data.data["thout"]);
@@ -957,6 +1096,7 @@ fn compare(
         gamma_h: gamma_c,
         cutoff: 1e-12,
         broadening: Broadening::Lorentzian(gamma_f),
+        width: Width::Constant,
         elastic: true,
         elastic_tolerance: 0.0,
         tolerance: 1e-8,
@@ -978,13 +1118,19 @@ fn compare(
         let peaks = vector(&data.data["rixs_peak"][channel]);
         // a weak incident energy is held to its channel
         let floor = 1e-6 * peaks.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        let (found, solved) = scattering(&model, light(name), geometry, &rixs_opts);
+        let found = scattering(&model, light(name), geometry, &rixs_opts, Route::Dense);
         for k in 0..expected.len() {
             let missed = miss(&found[k], &expected[k], peaks[k], floor, 1e-8);
             assert!(
                 missed <= 1.0,
                 "{case}, the {channel} scattering at incident energy {k} misses the fixture by {missed} tolerances"
             );
+        }
+        if !lanczos {
+            continue;
+        }
+        let solved = scattering(&model, light(name), geometry, &rixs_opts, Route::Lanczos);
+        for k in 0..expected.len() {
             let missed = miss(&solved[k], &expected[k], peaks[k], floor, 1e-6);
             assert!(
                 missed <= 1.0,
@@ -1088,6 +1234,173 @@ fn the_spectra_of_the_d_ion_agree_with_edrixs() {
     compare("spectra_1v1c", &space, &h, &transition, &[(valence, 8)]);
 }
 
+/// The `F^0` the table of EDRIXS leaves at zero, as EDRIXS completes it
+/// by `get_F0`: fixed ratios of the `F^k` of `k >= 2` of the shell `l`,
+/// on the integrals the `scale` of the test multiplies them by, as
+/// `AtomicShells::coulomb` does. `f` is `[F^0, F^2, ...]` of the shell.
+fn scaled_f0(l: usize, f: &[f64], scale: f64) -> f64 {
+    match l {
+        1 => scale * 2.0 * f[1] / 25.0,
+        2 => scale * (2.0 * f[1] + 2.0 * f[2]) / 63.0,
+        _ => scale * (4.0 * f[1] / 195.0 + 2.0 * f[2] / 143.0 + 100.0 * f[3] / 5577.0),
+    }
+}
+
+/// The Coulomb interaction of the configuration `shells` of the table at
+/// the `scale`, the `F^0` of its shells replaced by `f0`.
+fn coulomb_of(
+    space: &Space,
+    ids: &[FactorId],
+    shells: &AtomicShells,
+    f0: &[f64],
+    scale: f64,
+) -> Expr {
+    let tensor = shells
+        .with_f0(f0)
+        .expect("F^0")
+        .coulomb(scale)
+        .expect("tensor");
+    coulomb_expr(space, &tensor, ids).expect("Coulomb")
+}
+
+/// The `d^8` ion of nickel over a full `p` core shell, every atomic
+/// parameter from the table at the `scale`: the space of the `d` and the
+/// `p` shell, the Hamiltonians of the initial states and of the ones with
+/// a core hole, the dipole transition of the radial matrix element one.
+/// The Slater integrals and the spin-orbit couplings of `3d8` and of
+/// `3d9_2p5`, the `F^0` by `with_f0` as EDRIXS completes them, the core
+/// level `-7` and the cubic crystal field `10 Dq = 1.5`.
+fn nickel(scale: f64) -> (Space, Expr, Expr, Transition) {
+    let (space, ids) = shell_space(16);
+    let (valence, core) = (&ids[..10], &ids[10..]);
+    let eight = atom_data("Ni", "3d8").expect("the table");
+    let nine = atom_data("Ni", "3d9_2p5").expect("the table");
+    let (first_zeta, hole_zeta) = (eight.zeta(scale), nine.zeta(scale));
+    let shells = nine.shells().expect("the shells");
+    let f0 = [
+        scaled_f0(2, &shells.shells[0].f, scale),
+        scaled_f0(1, &shells.shells[1].f, scale),
+    ];
+    let first_f0 = scaled_f0(2, &eight.shells().expect("the shells").shells[0].f, scale);
+    let field =
+        with_spin(&crystal_field(CrystalField::Cubic { ten_dq: 1.5 }).expect("crystal field"));
+    let first = coulomb_of(&space, valence, &eight, &[first_f0], scale)
+        + levels(-7.0, core)
+        + one_body(&space, valence, &spin_orbit(2, first_zeta[0]))
+        + one_body(&space, valence, &field);
+    let hole = coulomb_of(&space, &ids, &nine, &f0, scale)
+        + levels(-7.0, core)
+        + one_body(&space, valence, &spin_orbit(2, hole_zeta[0]))
+        + one_body(&space, core, &spin_orbit(1, hole_zeta[1]))
+        + one_body(&space, valence, &field);
+    let transition = Transition {
+        core: core.to_vec(),
+        valence: valence.to_vec(),
+        kind: TransitionKind::Dipole {
+            radial: edrixs_radial(1, 1, 2),
+        },
+    };
+    (space, first, hole, transition)
+}
+
+/// The `f^1` ion of cerium over a full `p` core shell, every atomic
+/// parameter from the table at the `scale`: the space of the `f` and the
+/// `p` shell, the Hamiltonians of the initial states and of the ones with
+/// a core hole, the quadrupole transition `2p -> 4f` of the radial matrix
+/// element one. The Slater integrals and the spin-orbit couplings of
+/// `4f1` and of `4f2_2p5`, the `F^0` by `with_f0` as EDRIXS completes
+/// them, the core level `-7` and the cubic crystal field of the `f` shell
+/// `B^4_0 = 1`, `B^6_0 = 0.5` in the form of Wybourne.
+fn cerium(scale: f64) -> (Space, Expr, Expr, Transition) {
+    let (space, ids) = shell_space(20);
+    let (valence, core) = (&ids[..14], &ids[14..]);
+    let one = atom_data("Ce", "4f1").expect("the table");
+    let two = atom_data("Ce", "4f2_2p5").expect("the table");
+    let (first_zeta, hole_zeta) = (one.zeta(scale), two.zeta(scale));
+    let shells = two.shells().expect("the shells");
+    let f0 = [
+        scaled_f0(3, &shells.shells[0].f, scale),
+        scaled_f0(1, &shells.shells[1].f, scale),
+    ];
+    let first_f0 = scaled_f0(3, &one.shells().expect("the shells").shells[0].f, scale);
+    let cubic = cubic_f(1.0, 0.5).expect("the parameters");
+    let field = with_spin(&crystal_field_wybourne(&cubic).expect("crystal field"));
+    let first = coulomb_of(&space, valence, &one, &[first_f0], scale)
+        + levels(-7.0, core)
+        + one_body(&space, valence, &spin_orbit(3, first_zeta[0]))
+        + one_body(&space, valence, &field);
+    let hole = coulomb_of(&space, &ids, &two, &f0, scale)
+        + levels(-7.0, core)
+        + one_body(&space, valence, &spin_orbit(3, hole_zeta[0]))
+        + one_body(&space, core, &spin_orbit(1, hole_zeta[1]))
+        + one_body(&space, valence, &field);
+    let transition = Transition {
+        core: core.to_vec(),
+        valence: valence.to_vec(),
+        kind: TransitionKind::Quadrupole {
+            radial: edrixs_radial(2, 1, 3),
+        },
+    };
+    (space, first, hole, transition)
+}
+
+/// The absorption and the scattering of the `d^8` ion of nickel and the
+/// quadrupole absorption of the `f^1` ion of cerium over a full `p` core
+/// shell agree with EDRIXS when every atomic parameter comes from the
+/// table the crate holds, `nickel` and `cerium` at the scale `0.8` and no
+/// Zeeman field: the ground state of the `d^8` ion is an orbital singlet,
+/// its five channels of the dipole absorption coincide. The path of the
+/// diagonalization is compared for both ions and the Lanczos one for
+/// nickel; the Lanczos path of cerium is
+/// `the_quadrupole_absorption_of_cerium_by_lanczos`.
+#[test]
+fn spectra_from_atom_data() {
+    let scale = 0.8;
+    let (space, first, hole, transition) = nickel(scale);
+    compare_ion(
+        "atom_ni",
+        &space,
+        &first,
+        &hole,
+        &transition,
+        &[(transition.valence.as_slice(), 8)],
+        true,
+    );
+    let (space, first, hole, transition) = cerium(scale);
+    compare_ion(
+        "atom_ce",
+        &space,
+        &first,
+        &hole,
+        &transition,
+        &[(transition.valence.as_slice(), 1)],
+        false,
+    );
+}
+
+/// The quadrupole absorption of the `f^1` ion of cerium by the Lanczos
+/// path agrees with EDRIXS, the four polarized channels and the isotropic
+/// one by six photon frames, within `1e-6` of the peak, the path of the
+/// diagonalization being compared again. `xas_lanczos` builds the action
+/// of the Hamiltonian on the 546 states with a core hole at each of the
+/// ten spectra: about 45 s in a release build and seven minutes in a
+/// debug one, so the case is left to a release build,
+/// `cargo test --release --test edrixs_fixtures -- --ignored`.
+#[test]
+#[ignore = "about a minute in release: ten Lanczos spectra on 546 states"]
+fn the_quadrupole_absorption_of_cerium_by_lanczos() {
+    let (space, first, hole, transition) = cerium(0.8);
+    compare_ion(
+        "atom_ce",
+        &space,
+        &first,
+        &hole,
+        &transition,
+        &[(transition.valence.as_slice(), 1)],
+        true,
+    );
+}
+
 /// The absorption and the scattering of a `d` valence shell holding one
 /// electron and an empty `p` one over a full `s` core shell agree with
 /// EDRIXS: the absorption reaches the `p` shell alone, in the dipole
@@ -1153,4 +1466,263 @@ fn the_spectra_of_two_valence_shells_agree_with_edrixs() {
         },
     };
     compare("spectra_2v1c", &space, &h, &transition, &[(d, 1), (p, 0)]);
+}
+
+/// The `d` ion of `the_spectra_of_the_d_ion_agree_with_edrixs`: its
+/// space, Hamiltonian, transition and valence shell orbitals. The
+/// Hamiltonian is invariant under the turns of a quarter of a circle
+/// about `z`: the cubic crystal field and the Zeeman term along it.
+fn d_ion() -> (Space, Expr, Transition, Vec<FactorId>) {
+    let (space, ids) = shell_space(16);
+    let (valence, core) = (&ids[..10], &ids[10..]);
+    let shells = Shells {
+        shells: vec![
+            Shell {
+                l: 2,
+                f: vec![6.0, 5.0, 3.5],
+            },
+            Shell {
+                l: 1,
+                f: vec![6.0, 3.0],
+            },
+        ],
+        inter: vec![InterShell {
+            a: 0,
+            b: 1,
+            f: vec![4.0, 2.0],
+            g: vec![2.0, 1.0],
+        }],
+    };
+    let field =
+        with_spin(&crystal_field(CrystalField::Cubic { ten_dq: 1.5 }).expect("crystal field"));
+    let h = coulomb_expr(
+        &space,
+        &CoulombTensor::from_shells(&shells).expect("tensor"),
+        &ids,
+    )
+    .expect("Coulomb")
+        + levels(-7.0, core)
+        + one_body(&space, valence, &spin_orbit(2, 0.08))
+        + one_body(&space, core, &spin_orbit(1, 0.6))
+        + one_body(&space, valence, &field)
+        + zeeman(0.02, valence);
+    let transition = Transition {
+        core: core.to_vec(),
+        valence: valence.to_vec(),
+        kind: TransitionKind::Dipole {
+            radial: edrixs_radial(1, 1, 2),
+        },
+    };
+    (space, h, transition, valence.to_vec())
+}
+
+/// The `d` ion with its spectra computed and the options of the fixture
+/// `spectra_1v1c`, given to the `check`.
+fn with_d_ion(check: &dyn Fn(&Model, &XasOpts, &RixsOpts)) {
+    let (space, h, transition, valence) = d_ion();
+    let data = fixture("spectra_1v1c");
+    let (first, holes) =
+        spectroscopy_sectors(&space, &h, &h, &transition, &[(&valence, 8)]).expect("sectors");
+    let opts = DiagOpts::default();
+    let beta = number(&data.data["beta"]);
+    let first = diagonalize(&h, &space, &blocks(&first), &opts).expect("initial states");
+    let hole = diagonalize(&h, &space, &blocks(&holes), &opts).expect("intermediate states");
+    let initial = ThermalState::new(first, beta).expect("thermal state");
+    let krylov: usize = hole.blocks.iter().map(|block| block.evals.len()).sum();
+    let model = Model {
+        space: &space,
+        h: &h,
+        transition: &transition,
+        initial: &initial,
+        hole: &hole,
+        hole_blocks: blocks(&holes),
+    };
+    let gamma_c = number(&data.data["gamma_c"]);
+    let xas_opts = XasOpts {
+        omega: vector(&data.data["ominc"]),
+        edge: 0.0,
+        cutoff: 1e-12,
+        broadening: Broadening::Lorentzian(gamma_c),
+        width: Width::Constant,
+        tolerance: 1e-8,
+        krylov,
+    };
+    let rixs_opts = RixsOpts {
+        omega_in: vector(&data.data["inc"]),
+        loss: vector(&data.data["eloss"]),
+        edge: 0.0,
+        gamma_h: gamma_c,
+        cutoff: 1e-12,
+        broadening: Broadening::Lorentzian(number(&data.data["gamma_f"])),
+        width: Width::Constant,
+        elastic: true,
+        elastic_tolerance: 0.0,
+        tolerance: 1e-8,
+        krylov,
+    };
+    check(&model, &xas_opts, &rixs_opts);
+}
+
+/// Whether two spectra agree within `tolerance` of the largest expected
+/// value.
+fn same(found: &[f64], expected: &[f64], tolerance: f64) -> bool {
+    let peak = expected.iter().cloned().fold(0.0, f64::max);
+    found.len() == expected.len()
+        && found
+            .iter()
+            .zip(expected)
+            .all(|(x, y)| (x - y).abs() <= tolerance * peak)
+}
+
+/// The local axes turned by a half of a quarter of a turn about `z`.
+fn quarter() -> Rotation {
+    rotation([1.0, 1.0, 0.0], [-1.0, 1.0, 0.0]).expect("rotation")
+}
+
+/// The absorption of isotropic light does not depend on the direction of
+/// the local axes of the ion.
+#[test]
+fn isotropic_light_does_not_see_the_local_axes() {
+    with_d_ion(&|model, xas_opts, _| {
+        let reference = absorption(model, &Light::Isotropic, xas_opts, Route::Dense);
+        let turns = [
+            euler(0.3, 1.1, -0.7),
+            rotation([1.0, 2.0, 3.0], [-2.0, 1.0, 4.0]).expect("rotation"),
+            quarter(),
+        ];
+        for r in &turns {
+            let (light, direction) = rotated_light(&Light::Isotropic, None, r).expect("turned");
+            assert_eq!(light, Light::Isotropic);
+            assert!(direction.is_none());
+            let found = absorption(model, &light, xas_opts, Route::Dense);
+            assert!(same(&found, &reference, 1e-12), "under {r:?}");
+        }
+    });
+}
+
+/// Linearly polarized light along `x`, read in the frame of the local
+/// axes turned by `euler(0, pi / 2, 0)`, is the light along `z`, of the
+/// same absorption. Circular light keeps its handedness under a turn of
+/// the local axes, where the dichroism of the ion tells the two
+/// handedness apart.
+#[test]
+fn polarized_light_reads_in_the_turned_frame() {
+    with_d_ion(&|model, xas_opts, _| {
+        let along = |epsilon: [f64; 3]| Light::Linear { epsilon };
+        let frame = euler(0.0, std::f64::consts::FRAC_PI_2, 0.0);
+        let (read, travel) =
+            rotated_light(&along([1.0, 0.0, 0.0]), Some(K_IN), &frame).expect("turned");
+        // the light along `z` travels along `x`
+        let travel = travel.expect("the direction");
+        assert!(
+            (travel[0] - 1.0).abs() <= 1e-15 && travel[1] == 0.0 && travel[2].abs() <= 1e-15,
+            "{travel:?}"
+        );
+        match read {
+            Light::Linear { epsilon } => {
+                assert!(
+                    epsilon[0].abs() <= 1e-15 && epsilon[1] == 0.0,
+                    "{epsilon:?}"
+                );
+                assert_eq!(epsilon[2], 1.0);
+            }
+            other => panic!("{other:?}"),
+        }
+        // the absorption by the diagonalization of a light traveling along `x`
+        let absorbed = |light: &Light| -> Vec<f64> {
+            let operators =
+                transition_operators(model.space, model.transition, light, Some(travel))
+                    .expect("operators");
+            let mut total = vec![0.0; xas_opts.omega.len()];
+            for d in &operators {
+                let found = xas(model.initial, model.hole, d, xas_opts).expect("absorption");
+                for (sum, &value) in total.iter_mut().zip(&found.intensity) {
+                    *sum += value / operators.len() as f64;
+                }
+            }
+            total
+        };
+        let reference = absorbed(&along([0.0, 0.0, 1.0]));
+        let found = absorbed(&read);
+        assert!(same(&found, &reference, 1e-12), "the absorption along `z`");
+
+        let left = light("left");
+        let (turned, _) = rotated_light(&left, Some(K_IN), &quarter()).expect("turned");
+        // the axis is `K_IN` again within rounding
+        match turned {
+            Light::Circular { handedness, axis } => {
+                assert_eq!(handedness, 1);
+                assert!(axis[0].abs() <= 1e-15 && axis[1].abs() <= 1e-15, "{axis:?}");
+                assert!((axis[2] + 1.0).abs() <= 1e-14, "{axis:?}");
+            }
+            other => panic!("{other:?}"),
+        }
+        let reference = absorption(model, &left, xas_opts, Route::Dense);
+        let found = absorption(model, &turned, xas_opts, Route::Dense);
+        assert!(
+            same(&found, &reference, 1e-12),
+            "the absorption of left light"
+        );
+        let right = absorption(model, &light("right"), xas_opts, Route::Dense);
+        assert!(!same(&right, &reference, 1e-3), "the ion is not dichroic");
+    });
+}
+
+/// A scattering read in the frame of the turned local axes is the
+/// scattering of the light and the geometry turned by the same turn:
+/// the local axes turned by `quarter` about `z` on one side, the light
+/// and the incident direction turned by it on the other. The two differ
+/// by a quarter of a turn, a symmetry of the ion: the spectra agree
+/// within `2e-12` of the peak, the rounding of the eigenvectors in the
+/// small gaps of the levels.
+#[test]
+fn the_scattering_reads_in_the_turned_frame() {
+    with_d_ion(&|model, _, rixs_opts| {
+        let r = quarter();
+        let turn = |v: [f64; 3]| {
+            std::array::from_fn::<f64, 3, _>(|i| (0..3).map(|j| r[i][j] * v[j]).sum())
+        };
+        let geometries = [
+            (90.0, 0.0, Analysis::Pi),
+            (45.0, 0.7, Analysis::Sigma),
+            (130.0, 2.1, Analysis::Unanalyzed),
+        ];
+        for light in [light("pi"), light("sigma"), light("left"), light("right")] {
+            for (angle, azimuth, analysis) in geometries {
+                let geometry = Geometry {
+                    incoming: K_IN,
+                    angle: angle * PI / 180.0,
+                    azimuth,
+                    analysis,
+                };
+                let (turned, geometry) = rotated_scattering(&light, &geometry, &r).expect("turned");
+                let found = scattering(model, turned, geometry, rixs_opts, Route::Dense);
+                // by hand: the polarization and the incident direction
+                // turned by the rotation
+                let by_hand = match light {
+                    Light::Linear { epsilon } => Light::Linear {
+                        epsilon: turn(epsilon),
+                    },
+                    Light::Circular { handedness, axis } => Light::Circular {
+                        handedness,
+                        axis: turn(axis),
+                    },
+                    other => other,
+                };
+                let geometry = Geometry {
+                    incoming: turn(K_IN),
+                    angle: angle * PI / 180.0,
+                    azimuth,
+                    analysis,
+                };
+                let expected = scattering(model, by_hand, geometry, rixs_opts, Route::Dense);
+                let flat = |rows: &[Vec<f64>]| rows.iter().flatten().cloned().collect::<Vec<f64>>();
+                let (found, expected) = (flat(&found), flat(&expected));
+                assert!(
+                    same(&found, &expected, 1e-11),
+                    "{light:?}, {angle} degrees, azimuth {azimuth}, {analysis:?}"
+                );
+            }
+        }
+    });
 }

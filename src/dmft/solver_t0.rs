@@ -358,7 +358,7 @@ fn ground_level(
 
 /// `c^dag_a |0>` or `c_a |0>`: the image of the ground `state` on the
 /// sector `from` under the impurity `mode`, on the sector `to`.
-fn seed(
+pub(super) fn seed(
     space: &Space,
     mode: FactorId,
     add: bool,

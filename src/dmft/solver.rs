@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::basis::{BlockBasis, Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::complex::Complex;
+use crate::dmft::solver_lanczos::LanczosSolver;
 use crate::dmft::solver_t0::GroundState;
 use crate::dmft::{Bath, BathFitOpts, MatrixBath};
 use crate::error::Error;
@@ -25,6 +26,7 @@ use crate::dmft::bath_nambu::MERGE;
 use crate::dmft::bath_nambu::{
     check as check_levels, couplings, delta as delta_nambu, fit as fit_nambu,
 };
+use crate::dmft::solver_lanczos::correlators;
 use crate::dmft::{fit_imtime, fit_matrix, fit_matsubara, fit_star};
 use crate::greens::{anomalous_single, iomega, lehmann_single};
 use crate::ops::constant;
@@ -40,6 +42,11 @@ pub enum SolverMode {
     /// The zero temperature of the ensemble of the input, by Lanczos
     /// continued fractions from its ground state.
     GroundState,
+
+    /// The finite temperature on the lowest eigenpairs of the blocks,
+    /// found by Lanczos, the resolvents by the Arnoldi factorizations of
+    /// the shifted Krylov spaces: `LanczosSolver`.
+    Lanczos,
 }
 
 /// How the bath of the impurity modes is discretized.
@@ -744,6 +751,7 @@ pub fn solve_impurity(input: &ImpurityInput) -> Result<ImpurityOutput, Error> {
     match input.mode {
         SolverMode::Spectrum => FullSpectrum.solve(input),
         SolverMode::GroundState => GroundState::default().solve(input),
+        SolverMode::Lanczos => LanczosSolver::default().solve(input),
     }
 }
 
@@ -776,7 +784,8 @@ pub struct ScImpurityInput<'a> {
     /// impurity without `- mu N` and without the bath, its static
     /// pairing included, the thermodynamics, the grid of the fitted
     /// bath and the real frequencies. The solver runs in
-    /// `SolverMode::Spectrum` only and takes the Matsubara data only.
+    /// `SolverMode::Spectrum`, or in `SolverMode::Lanczos` with the
+    /// default `LanczosSolver`, and takes the Matsubara data only.
     pub normal: ImpurityInput<'a>,
 
     /// The anomalous hybridization `Delta_s,ab(i omega_n)`, one matrix
@@ -835,8 +844,11 @@ impl ScImpurityOutput {
     }
 }
 
-/// The superconducting impurity problem on the finite-temperature full
-/// spectrum: the Nambu bath gives one bath fermion per coupling vector
+/// The superconducting impurity problem at the finite temperature, on
+/// the full spectrum of the `SolverMode::Spectrum` of the normal input
+/// or on its lowest eigenpairs by the `LanczosSolver` of its
+/// `SolverMode::Lanczos`: the Nambu bath gives one bath fermion per
+/// coupling vector
 /// of its residues, the Hamiltonian of the impurity, of the bath and of
 /// their couplings `Psi^dag t b + h.c.` is diagonalized on the whole
 /// Fock space, block by block on the sectors its terms keep (the fermion
@@ -844,7 +856,7 @@ impl ScImpurityOutput {
 /// number), and the Nambu Green's function comes from the Lehmann
 /// representation. An impurity without any anomalous part, in the data,
 /// in its Hamiltonian or in the bath given directly, takes the normal
-/// path of `FullSpectrum`.
+/// path of the solver of the mode, `FullSpectrum` or `LanczosSolver`.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for an input the solver cannot use, and
@@ -867,7 +879,7 @@ pub(crate) fn solve_sc_impurity(
         // Nambu star bath stands for
         let (output, bath, residual) = match &input.bath {
             ScBath::Fitted => {
-                let output = FullSpectrum.solve(normal)?;
+                let output = solve_impurity(normal)?;
                 let residual = output
                     .baths
                     .iter()
@@ -887,12 +899,12 @@ pub(crate) fn solve_sc_impurity(
                 let star = star_levels(levels, orbitals).expect("a bath without anomalous block");
                 let output = if star.is_empty() {
                     let none: Vec<Vec<(f64, f64)>> = vec![Vec::new(); orbitals];
-                    FullSpectrum.solve(&ImpurityInput {
+                    solve_impurity(&ImpurityInput {
                         bath: BathMethod::Star(&none),
                         ..normal.clone()
                     })?
                 } else {
-                    FullSpectrum.solve(&ImpurityInput {
+                    solve_impurity(&ImpurityInput {
                         bath: BathMethod::MatrixStar(&star),
                         ..normal.clone()
                     })?
@@ -914,7 +926,6 @@ pub(crate) fn solve_sc_impurity(
             &BathFitOpts::default(),
         )?,
     };
-    let size = 2 * orbitals;
     // the bath fermions, one per coupling vector of the residues
     let mut factors: Vec<Factor> = (0..normal.space.n_factors())
         .map(|k| *normal.space.factor(FactorId::new(k)))
@@ -965,6 +976,27 @@ pub(crate) fn solve_sc_impurity(
     for &mode in normal.modes {
         hamiltonian = hamiltonian + Expr::new(Complex::from(-normal.mu), vec![Elem::Number(mode)]);
     }
+    if normal.mode == SolverMode::Lanczos {
+        // the kept states enumerated the same way, the resolvents by the
+        // Arnoldi factorizations of the starts
+        let blocks = conserved_blocks(&space, &hamiltonian)?;
+        let zs: Vec<Complex> = (0..normal.delta_iw.len())
+            .map(|n| Complex::new(0.0, iomega(normal.beta, n as i64)))
+            .collect();
+        let (g, f, ret, occupations, _) = correlators(
+            &space,
+            &hamiltonian,
+            &blocks,
+            normal.modes,
+            normal.beta,
+            &zs,
+            normal.omega,
+            normal.eta,
+            true,
+            &LanczosSolver::default(),
+        )?;
+        return nambu_output(normal, &levels, bath_residual, &g, &f, ret, occupations);
+    }
     let blocks = conserved_blocks(&space, &hamiltonian)?;
     let diagonalized = diagonalize(&hamiltonian, &space, &blocks, opts)?;
     let state = ThermalState::new(diagonalized, normal.beta)?;
@@ -982,18 +1014,16 @@ pub(crate) fn solve_sc_impurity(
     let anomalous = anomalous_single(&state, AnomalousOpts { channels })?;
     let count = normal.delta_iw.len();
     let ns: Vec<i64> = (0..count).map(|n| n as i64).collect();
-    let mut g = vec![Matrix::zeros_shape(size, size); count];
+    let mut g = vec![Matrix::zeros_shape(orbitals, orbitals); count];
+    let mut f = vec![Matrix::zeros_shape(orbitals, orbitals); count];
     let mut ret = vec![Matrix::zeros_shape(orbitals, orbitals); normal.omega.len()];
     for a in 0..orbitals {
         for b in 0..orbitals {
             let list = lehmann.term_list(a, b, &lehmann_opts)?;
             let paired = anomalous.imfreq(a, b, &ns)?;
             for (n, (g_ab, f_ab)) in list.iomega(&ns).into_iter().zip(paired).enumerate() {
-                // `G~ = -G^*` and `F^dag = -F^*`
                 g[n].set(a, b, g_ab);
-                g[n].set(a, orbitals + b, f_ab);
-                g[n].set(orbitals + a, b, -f_ab.conj());
-                g[n].set(orbitals + a, orbitals + b, -g_ab.conj());
+                f[n].set(a, b, f_ab);
             }
             if !normal.omega.is_empty() {
                 for (k, z) in list
@@ -1006,12 +1036,57 @@ pub(crate) fn solve_sc_impurity(
             }
         }
     }
+    let occupations = normal
+        .modes
+        .iter()
+        .map(|mode| state.n(*mode))
+        .collect::<Result<Vec<f64>, Error>>()?;
+    nambu_output(normal, &levels, bath_residual, &g, &f, ret, occupations)
+}
+
+/// The superconducting solution from the upper blocks of the Nambu
+/// Green's function: `G_ab(i omega_n)` and `F_ab(i omega_n)`, one
+/// `orbitals x orbitals` matrix per Matsubara index, the retarded
+/// `G^R_ab(omega + i eta)` and the occupations of the modes. The Nambu
+/// matrix is `[[G, F], [-F*, -G*]]`, its self-energy
+/// `Sigma_N = i omega_n + mu tau_z - Delta_N - G_N^{-1}` is taken with
+/// the bath `levels` actually used, and the normal component carries the
+/// particle blocks. The full spectrum and the Lanczos solver end here.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for a singular Nambu Green's function.
+fn nambu_output(
+    normal: &ImpurityInput,
+    levels: &[(f64, Matrix)],
+    bath_residual: f64,
+    g_blocks: &[Matrix],
+    f_blocks: &[Matrix],
+    ret: Vec<Matrix>,
+    occupations: Vec<f64>,
+) -> Result<ScImpurityOutput, Error> {
+    let orbitals = normal.modes.len();
+    let size = 2 * orbitals;
+    let count = normal.delta_iw.len();
+    let mut g = vec![Matrix::zeros_shape(size, size); count];
+    for n in 0..count {
+        for a in 0..orbitals {
+            for b in 0..orbitals {
+                let g_ab = g_blocks[n].get(a, b);
+                let f_ab = f_blocks[n].get(a, b);
+                // `G~ = -G^*` and `F^dag = -F^*`
+                g[n].set(a, b, g_ab);
+                g[n].set(a, orbitals + b, f_ab);
+                g[n].set(orbitals + a, b, -f_ab.conj());
+                g[n].set(orbitals + a, orbitals + b, -g_ab.conj());
+            }
+        }
+    }
     // `Sigma_N = i omega + mu tau_z - Delta_N - G_N^{-1}` with the bath
     // actually used
     let mut sigma = Vec::with_capacity(count);
     for (n, green) in g.iter().enumerate() {
         let w = iomega(normal.beta, n as i64);
-        let mut g0 = delta_nambu(&levels, size, Complex::new(0.0, w)).scale(Complex::from(-1.0));
+        let mut g0 = delta_nambu(levels, size, Complex::new(0.0, w)).scale(Complex::from(-1.0));
         for i in 0..size {
             let mu = if i < orbitals { normal.mu } else { -normal.mu };
             g0.add_to(i, i, Complex::new(mu, w));
@@ -1035,11 +1110,6 @@ pub(crate) fn solve_sc_impurity(
             }
         }
     }
-    let occupations = normal
-        .modes
-        .iter()
-        .map(|mode| state.n(*mode))
-        .collect::<Result<Vec<f64>, Error>>()?;
     let a_omega = spectral(&ret);
     Ok(ScImpurityOutput {
         normal: ImpurityOutput {
@@ -1054,7 +1124,7 @@ pub(crate) fn solve_sc_impurity(
         },
         g_nambu_iw: g,
         sigma_nambu_iw: sigma,
-        bath: levels,
+        bath: levels.to_vec(),
         bath_residual,
     })
 }
@@ -1087,15 +1157,15 @@ pub(super) fn normal_path(input: &ScImpurityInput) -> Result<bool, Error> {
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a solver mode other than
-/// `SolverMode::Spectrum`, for imaginary-time data, for anomalous
+/// `SolverMode::Spectrum` and `SolverMode::Lanczos`, for imaginary-time
+/// data, for anomalous
 /// hybridization data that do not match the normal ones, for a bath
 /// that is not one and for a fitted bath without its number of levels.
 fn check_sc(input: &ScImpurityInput) -> Result<usize, Error> {
     let normal = &input.normal;
-    if normal.mode != SolverMode::Spectrum {
+    if !matches!(normal.mode, SolverMode::Spectrum | SolverMode::Lanczos) {
         return Err(Error::InvalidInput(
-            "a superconducting impurity problem is solved on the finite-temperature spectrum only"
-                .to_owned(),
+            "a superconducting impurity problem is solved on the spectrum or by Lanczos".to_owned(),
         ));
     }
     if !normal.delta_tau.is_empty() || !normal.taus.is_empty() {
@@ -1366,7 +1436,10 @@ fn wrap(output: ImpurityOutput, bath: Vec<(f64, Matrix)>, bath_residual: f64) ->
 ///
 /// # Errors
 /// Returns the errors of `Sector::new` and `Sector::fermion_parity`.
-fn conserved_blocks(space: &Space, hamiltonian: &Expr) -> Result<Vec<BlockBasis>, Error> {
+pub(super) fn conserved_blocks(
+    space: &Space,
+    hamiltonian: &Expr,
+) -> Result<Vec<BlockBasis>, Error> {
     // what the terms keep: the two spin-resolved numbers, the number and
     // its parity
     let (mut resolved, mut total, mut parity) = (true, true, true);
@@ -2446,15 +2519,14 @@ mod tests {
         out
     }
 
-    #[test]
-    fn an_impurity_without_bath_is_its_bdg_matrix() {
+    fn check_bdg_matrix_of_an_impurity_without_bath(mode: SolverMode) {
         let count = 8;
         // one spinless mode: the particle and the hole are `1 / (i omega)`,
         // the self-energy vanishes
         let (space, ids) = modes(1);
         let empty: Vec<(f64, Matrix)> = Vec::new();
         let zero = none(1, count);
-        let input = problem(
+        let mut input = problem(
             &space,
             &ids,
             &zero,
@@ -2462,6 +2534,7 @@ mod tests {
             Expr::default(),
             ScBath::Given(empty),
         );
+        input.normal.mode = mode;
         let found = solve_sc_impurity(&input, &DiagOpts::default()).expect("the solution");
         assert!(found.bath().is_empty());
         assert_eq!(found.bath_residual(), 0.0);
@@ -2478,6 +2551,21 @@ mod tests {
             assert!(agree(&found.sigma_nambu_iw[n..n + 1], &[zero], 1e-13));
         }
 
+        // the other mode gives the same figures within `1e-10`
+        input.normal.mode = if mode == SolverMode::Spectrum {
+            SolverMode::Lanczos
+        } else {
+            SolverMode::Spectrum
+        };
+        let other = solve_sc_impurity(&input, &DiagOpts::default()).expect("the other mode");
+        assert!(
+            agree(&other.g_nambu_iw, &found.g_nambu_iw, 1e-10),
+            "{mode:?}"
+        );
+        assert!(
+            agree(&other.sigma_nambu_iw, &found.sigma_nambu_iw, 1e-10),
+            "{mode:?}"
+        );
         // two spinless modes: a one-body Hamiltonian with a complex
         // hopping, a static pairing and a chemical potential
         let (space, ids) = modes(2);
@@ -2509,7 +2597,8 @@ mod tests {
         pairing.set(1, 0, -d);
         let empty: Vec<(f64, Matrix)> = Vec::new();
         let zero = none(2, count);
-        let input = problem(&space, &ids, &zero, &zero, h_int, ScBath::Given(empty));
+        let mut input = problem(&space, &ids, &zero, &zero, h_int, ScBath::Given(empty));
+        input.normal.mode = mode;
         let found = solve_sc_impurity(&input, &DiagOpts::default()).expect("the solution");
         let h_n = bdg(&h, &pairing);
         for n in 0..count {
@@ -2522,10 +2611,35 @@ mod tests {
             let product = a.matmul(&found.g_nambu_iw[n]);
             assert!(agree(&[product], &[Matrix::identity(4)], 1e-12));
         }
+        // the other mode gives the same figures within `1e-10`
+        input.normal.mode = if mode == SolverMode::Spectrum {
+            SolverMode::Lanczos
+        } else {
+            SolverMode::Spectrum
+        };
+        let other = solve_sc_impurity(&input, &DiagOpts::default()).expect("the other mode");
+        assert!(
+            agree(&other.g_nambu_iw, &found.g_nambu_iw, 1e-10),
+            "{mode:?}"
+        );
+        assert!(
+            agree(&other.sigma_nambu_iw, &found.sigma_nambu_iw, 1e-10),
+            "{mode:?}"
+        );
     }
 
     #[test]
-    fn an_atomic_superconductor_has_the_lehmann_nambu_function() {
+    fn an_impurity_without_bath_is_its_bdg_matrix() {
+        check_bdg_matrix_of_an_impurity_without_bath(SolverMode::Spectrum);
+    }
+
+    /// The same assertions with the Lanczos solver of the mode.
+    #[test]
+    fn an_impurity_without_bath_is_its_bdg_matrix_by_lanczos() {
+        check_bdg_matrix_of_an_impurity_without_bath(SolverMode::Lanczos);
+    }
+
+    fn check_lehmann_nambu_function_of_the_atomic_superconductor(mode: SolverMode) {
         // one orbital with a repulsion and a static pairing
         let (space, ids) = atom();
         let (u, d) = (1.7, Complex::new(0.45, -0.2));
@@ -2540,7 +2654,8 @@ mod tests {
         let count = 10;
         let empty: Vec<(f64, Matrix)> = Vec::new();
         let zero = none(2, count);
-        let input = problem(&space, &ids, &zero, &zero, h_int, ScBath::Given(empty));
+        let mut input = problem(&space, &ids, &zero, &zero, h_int, ScBath::Given(empty));
+        input.normal.mode = mode;
         let found = solve_sc_impurity(&input, &DiagOpts::default()).expect("the solution");
         // the reference: the states `|0>`, `|up>`, `|down>` and
         // `|up down>` with the matrix elements of the modes by hand
@@ -2594,10 +2709,35 @@ mod tests {
             let found = &found.g_nambu_iw[n as usize];
             assert!(agree(std::slice::from_ref(found), &[expected], 1e-12));
         }
+        // the other mode gives the same figures within `1e-10`
+        input.normal.mode = if mode == SolverMode::Spectrum {
+            SolverMode::Lanczos
+        } else {
+            SolverMode::Spectrum
+        };
+        let other = solve_sc_impurity(&input, &DiagOpts::default()).expect("the other mode");
+        assert!(
+            agree(&other.g_nambu_iw, &found.g_nambu_iw, 1e-10),
+            "{mode:?}"
+        );
+        assert!(
+            agree(&other.sigma_nambu_iw, &found.sigma_nambu_iw, 1e-10),
+            "{mode:?}"
+        );
     }
 
     #[test]
-    fn a_non_interacting_impurity_with_a_bath_is_the_bdg_inverse() {
+    fn an_atomic_superconductor_has_the_lehmann_nambu_function() {
+        check_lehmann_nambu_function_of_the_atomic_superconductor(SolverMode::Spectrum);
+    }
+
+    /// The same assertions with the Lanczos solver of the mode.
+    #[test]
+    fn an_atomic_superconductor_has_the_lehmann_nambu_function_by_lanczos() {
+        check_lehmann_nambu_function_of_the_atomic_superconductor(SolverMode::Lanczos);
+    }
+
+    fn check_bdg_inverse_of_a_non_interacting_impurity_with_a_bath(mode: SolverMode) {
         // one orbital, no interaction, a Nambu star bath of two levels
         // and three bath fermions with phases
         let (space, ids) = atom();
@@ -2608,7 +2748,7 @@ mod tests {
         ];
         let count = 9;
         let zero = none(2, count);
-        let input = problem(
+        let mut input = problem(
             &space,
             &ids,
             &zero,
@@ -2616,6 +2756,7 @@ mod tests {
             Expr::default(),
             ScBath::Given(levels.clone()),
         );
+        input.normal.mode = mode;
         let found = solve_sc_impurity(&input, &DiagOpts::default()).expect("the solution");
         assert!(same_levels(found.bath(), &levels));
         assert_eq!(found.bath_residual(), 0.0);
@@ -2658,6 +2799,32 @@ mod tests {
             }
             assert!(agree(&found.g_nambu_iw[n..n + 1], &[expected], 1e-10));
         }
+        // the other mode gives the same figures within `1e-10`
+        input.normal.mode = if mode == SolverMode::Spectrum {
+            SolverMode::Lanczos
+        } else {
+            SolverMode::Spectrum
+        };
+        let other = solve_sc_impurity(&input, &DiagOpts::default()).expect("the other mode");
+        assert!(
+            agree(&other.g_nambu_iw, &found.g_nambu_iw, 1e-10),
+            "{mode:?}"
+        );
+        assert!(
+            agree(&other.sigma_nambu_iw, &found.sigma_nambu_iw, 1e-10),
+            "{mode:?}"
+        );
+    }
+
+    #[test]
+    fn a_non_interacting_impurity_with_a_bath_is_the_bdg_inverse() {
+        check_bdg_inverse_of_a_non_interacting_impurity_with_a_bath(SolverMode::Spectrum);
+    }
+
+    /// The same assertions with the Lanczos solver of the mode.
+    #[test]
+    fn a_non_interacting_impurity_with_a_bath_is_the_bdg_inverse_by_lanczos() {
+        check_bdg_inverse_of_a_non_interacting_impurity_with_a_bath(SolverMode::Lanczos);
     }
 
     #[test]

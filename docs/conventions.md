@@ -145,6 +145,14 @@ the allowances they are given; the representation itself is not public.
    streams over the columns and is the larger part of the construction
    on a large sector: about 70 s against 6.4 s a product on the `Sz =
    0` sector of 26 spins `1/2`, in release.
+ * The bounds of the transition table count the applications, states
+   times terms, a zero coefficient included. The Heisenberg expression
+   with the sixteen Moriya terms of a zero Dm a bond, 380 terms on the
+   ring of twenty, pushed them over the default allowance on its
+   `Sz = 0` sector of 184,756 states and the rows were taken, 0.35 s a
+   product in release. With three terms a bond the table is taken
+   under the same allowance: 51 MB, 4.5 s to build, 4 to 10 ms a
+   product.
 
 ## Structural projections
 
@@ -335,6 +343,51 @@ coming first:
 * The populations are those of the thermal state, a state masked by
   `ThermalState::truncate` counting with the weight zero at both ends.
 
+## Nonlinear response functions
+
+`response_functions(thermal, diagonalized, a, b, first, second, third)`
+gives the response functions of the observable `B = b` to the
+perturbation `-E(t) A`, `A = a`, on the thermal state, in the time
+domain (`hbar = 1`), the real parts.
+
+* `R^{(n)}(g_1, ..., g_n) = i^n <[[[B(T_0), A(T_1)], A(T_2)], ...,
+  A(T_n)]>`, the nested commutator of Mukamel, PRE 68, 021111 (2003),
+  with the absolute times `T_0 = g_1 + ... + g_n`, `T_j = g_{j+1} + ...
+  + g_n` and `T_n = 0`: `g_1` the interval between `B` and the nearest
+  `A`, `g_n` the one between the two earliest `A`, every `g_j > 0`. The
+  orders `n = 1, 2, 3` are the slices `first`, `second` and `third`,
+  one value returned per point.
+* The average is the thermal one, `sum_n p_n <n| ... |n>`, a state
+  masked by `ThermalState::truncate` counting with the population zero.
+  The operators are taken at the time `0`, their coefficients held
+  constant, and must be Hermitian: `max |O_nm - O_mn^dag|` is taken
+  against `1e-12` times the Frobenius norm, as `Csr::check_hermitian`
+  does.
+* `i^n` times the nested commutator of Hermitian operators is real on
+  a thermal state. The real part is returned, and an imaginary part
+  above `1e-12` times the scale is `Error::InvalidInput`, the scale
+  being the larger of the largest real part and the largest population
+  times the modulus of a value of an ordered product. An order
+  vanishing by a symmetry is rounding alone, its real part as much as
+  its imaginary one, and is returned as zero.
+* The first order is minus the retarded response of `response`:
+  `response(thermal, a, b)` gives `<<B; A>>^R(t) = -i <[B(t), A]>` for
+  `t > 0`, and `R^{(1)}(g) = i <[B(g), A]>`. Under the drive
+  `- lambda E(t) A`, with the pulse over at the time `t`,
+  `<B(t)> = <B> + sum_n lambda^n L_n(t)` with
+  `L_n = int R^{(n)}(g) prod_j E(t - s_j) dg` over the ordered
+  intervals, `s_j = g_1 + ... + g_j`. The perturbation series of
+  `evolve_state` is the one of the pulse it is given, sampled at the
+  midpoints of its steps.
+* `diagonalized` is the diagonalization the thermal state was built
+  from, `thermal.diagonalized()`; one of other blocks is refused. The
+  propagation is dense, `Diagonalized::connect` giving both operators
+  between the eigenstates of every pair of blocks. The dimension of the
+  whole diagonalization is admitted by the dense budget before
+  anything is built, `Error::CapacityExceeded` otherwise; an interval
+  that is not finite and positive is `Error::InvalidInput`, and so is
+  an operator taking a state of a block outside the diagonalization.
+
 ## Atomic shells
 
 The atomic presets (`wigner_3j`, `gaunt`, `angular_momentum`, `spin_orbit`,
@@ -444,6 +497,135 @@ compares them with the outputs of `EDRIXS 0.4.0`.
   compared through their two-electron Hamiltonians. The two-electron
   states of `EDRIXS` are the occupation lists of its spin orbitals with
   the same Jordan-Wigner sign as `RustED`, mode 0 the lowest bit.
+
+## Atomic data
+
+`atom_data(element, key)`, `edge_data`, `edge_data_all`, `elements`
+and `atom_keys` (`src/models/atom_data.rs`) read the atomic data of
+EDRIXS built into the crate: the table `src/models/atom_data/table.txt`,
+embedded by `include_str!`, parsed at the first call and kept, 62
+elements, 11,876 configurations and 1,411 edges. The numbers are those
+of the Cowan code (`rcn31`), relativistic Hartree-Fock values of the
+free ions in eV, as EDRIXS 0.4.0 holds them in
+`edrixs/atom_data/<Symbol>.json`
+(https://github.com/anx_vm/edrixs), a free software under
+GPL-3.0-or-later as RustED is. `src/models/atom_data/NOTICE` tells the
+source, the license, the format of the table and the two commands.
+
+ * A configuration key names one to three shells, `3d8`, `3d9_2p5` or
+   `3d0_4p1_2p5`, a shell being written `n l^N`. `AtomicShells` gives
+   the `l` of the shells in `orbitals` and their electrons in
+   `occupations`, the flat list of the Slater integrals in `slater` as
+   the table holds it, and `soc`, one a shell. A record of a core hole
+   holds one electron more in a valence shell and the core shell one
+   electron short of its full count, `3d9_2p5` for the edge `L` of
+   `Ni`: there the last `soc` is the core shell's. A shell of fewer
+   than two electrons takes the record of the two-electron one, `4f0`
+   and `4f1` of `Ce` the same.
+ * An edge key, `K`, `L1`, `L2`, `L3`, `L23`, `M1` to `M5`, `M23`,
+   `M45`, `N1` to `N7` with `N23`, `N45` and `N67`, `O1` to `O5` with
+   `O23` and `O45`, `P1` to `P3` with `P23`, holds the energies `ene`
+   and the widths `gamma`: one a line, two for a merged edge in the
+   order of its lines, `L23` being `L2` then `L3`. `gamma` is the full
+   width at half maximum: the half width of the Lorentzian is half of
+   it, the `gamma_c` of EDRIXS. Two edges of the files, `O45` of `U`
+   and of `Pu`, hold two energies and one width: the table keeps them
+   as they are, and `edge_data_all` refuses them, no line of theirs
+   being given.
+ * The flat `slater` list follows `slater_integrals_name` of
+   `edrixs/utils.py`: one shell `[F_11]`, two shells `[F_11, F_12,
+   G_12, F_22]`, three shells `[F_11, F_12, G_12, F_22, F_13, G_13,
+   F_23, G_23, F_33]`. `F_aa` is `F^k` for `k = 0, 2, ..., 2 l_a`;
+   `F_ab` for `a < b` is `F^k` for `k = 0, 2, ..., 2 min(l_a, l_b)`;
+   `G_ab` is `G^k` for `k = |l_a - l_b|, |l_a - l_b| + 2, ..., l_a +
+   l_b`, as many of either. The file holds a prefix, which the zeros
+   EDRIXS pads on the right complete: `Ni 3d8_2p5` has seven numbers
+   of the nine, `F_22 = [0, 0]` being the rest.
+ * `AtomicShells::shells()` cuts the list into the `Shells` of "Atomic
+   shells" by the rule above; a list longer than the full one, or a
+   number of shells out of one to three, gives `Error::InvalidInput`.
+   `coulomb(scale)` multiplies the `F^k` of `k >= 2` and every `G^k` by
+   the scale and leaves the `F^0`, which a model fixes otherwise and
+   `with_f0` sets, one a shell, on the list completed to its full
+   length. `zeta` scales the spin-orbit couplings. The table holds
+   neither a scale nor a default of `U`.
+ * An element, a configuration or an edge the table does not hold gives
+   `Error::InvalidInput`. `elements()` gives the symbols in the order
+   of the alphabet and `atom_keys(element)` the configurations of an
+   element, the edges apart. A malformed embedded table, which the
+   tests of the module rule out, panics with the line, the element and
+   the key.
+ * The table is written from the files of the project environment by
+   `tools/edref/python/atom_data_export.py`, and `--check` reads it
+   back and compares it with them value by value: `0 differences` on
+   the table shipped.
+ * A spectrum of an ion built from the table alone, as
+   `tests/edrixs_fixtures.rs` compares with EDRIXS (`atom_ni`, the
+   `d^8` ion of nickel by the dipole transition; `atom_ce`, the `f^1`
+   ion of cerium by the quadrupole one `2p -> 4f`): the initial
+   states hold the valence shell alone, `3d8`, the ones with a core
+   hole the core shell too, `3d9_2p5`, and the Hamiltonian of the
+   initial states carries the level of the full core shell as well,
+   the constant EDRIXS adds to both sectors. The `F^0`, zero in the
+   table, are the `get_F0` of EDRIXS on the scaled integrals,
+   `(2 F^2 + 2 F^4) / 63` for `d`, `2 F^2 / 25` for `p` and
+   `4 F^2 / 195 + 2 F^4 / 143 + 100 F^6 / 5577` for `f`, `with_f0`
+   giving them to the side of RustED. The `L2` edge lies `3 / 2` of
+   the spin-orbit constant of the core shell above the `L3` one, the
+   `f^1` ion at 366 eV: the grid of `atom_ce` spans the `L3` edge
+   alone.
+
+## jj basis
+
+`jj_basis(l, s2)` of `src/models/atomic.rs` is the basis of the
+eigenstates `|j m>` of `l . S` of one electron of the orbital `l` and
+the spin `s2 / 2`: the columns are the states, `j` from `|l - s|` to
+`l + s` and `m` from `j` down to `- j` within a `j`; the rows are the
+spin orbitals `2 a + s` of `spin_orbit`, the orbital `a` in the order
+of `real_order` and the spin `s` the projection `s2 / 2 - s`. A state
+is `sum T[row][column] |spin orbital>`: `T^dag H T` carries `H` from
+the spin orbitals to the `jj` basis. The coefficients are those of
+`clebsch_gordan` in the complex harmonics, the orbital rows changed
+to the real ones by the unitary change `real_basis_transform(l)`, the
+matrix `t` of `Y_{l,m} = sum_mu t[mu][a] Y_l^mu` that `to_real`
+applies. For the `f` shell and the spin 1/2 `T^dag spin_orbit T` is
+the diagonal of `l / 2` for the eight states of `j = 7 / 2` and
+`-(l + 1) / 2` for the six of `j = 5 / 2`; the phases of the states
+follow the Clebsch-Gordan coefficients.
+
+## f-shell crystal field
+
+`crystal_field_wybourne` of `src/models/atomic.rs` is a crystal field
+of a `d` or an `f` shell in the form of Wybourne, `Wybourne { l,
+terms }` with the terms `(k, q, Re B^k_q, Im B^k_q)` of `q >= 0`:
+`V = sum_{k q} B^k_q C^k_q` with `C^k_q = sqrt(4 pi / (2 k + 1))
+Y_kq`, a term of `q > 0` standing with its partner `B^k_{-q} =
+(-1)^q conj(B^k_q)` and `B^k_0` real. In the complex harmonics the
+matrix is `(V)_{m' m} = (2 l + 1) sum_{k q} B^k_q (-1)^{m'} (l 0 k 0
+| l 0) (l -m' k q | l m)`, the integral of the three spherical
+harmonics, then `to_real`: the field is Hermitian, real and of zero
+trace, all three checked within `1e-14`. Refused: a shell beyond `f`,
+a `k` that is not a positive even number at most `2 l`, a `q` outside
+`0 ..= k`, a `B^k_q` that is not finite and an imaginary `B^k_0`. The
+field of a `d` shell of `crystal_field` is untouched.
+
+`cubic_f(b4, b6)` is the cubic field of an `f` shell, `B^4_0 = b4`,
+`B^4_4 = sqrt(5 / 14) b4`, `B^6_0 = b6` and `B^6_4 = - sqrt(7 / 2)
+b6`, its levels a triplet, a singlet and a triplet. For a `d` shell
+`B^4_4 = sqrt(5 / 14) B^4_0` is the cubic field of `10 Dq = B^4_0 /
+2.1`: `t_2g` at `- 4 / 21` and `e_g` at `6 / 21` for `B^4_0 = 1`.
+
+The fields of `crystal_field` in the form of Wybourne, by
+`ref_cf.py`. The tetragonal one is `B^2_0 = - 7 Ds`,
+`B^4_0 = 2.1 10Dq - 21 Dt` and `B^4_4 = sqrt(5 / 14) 2.1 10Dq`, the
+matrix of RustED being traceless. The trigonal one is, in the frame of
+its threefold axis `[111]` turned to `z`, `B^2_0 = - 7 Dsigma`,
+`B^4_0 = - 21 Dtau` and `B^4_3 = - 2 sqrt(70) Dq`: the matrix of
+RustED is carried there by a rotation of the frame, the form of
+Wybourne being tied to the axis of the field. The reference of the
+field is `tests/fixtures/cf_f.json`, the numerical integral over the
+sphere of ten fields of complex `B^k_q`; the formula of the three
+symbols is that integral within `1e-14` by exact arithmetic.
 
 ## Wannier90 hoppings
 
@@ -631,6 +813,118 @@ of one `Space`; a core hole is one electron less in the core shell.
   The exchange with an `s` shell is `G^l / (2 l + 1)` on every orbital
   of the shell `l`.
 
+* Voigt, widths and rotations. `Broadening::Voigt { sigma, gamma }` is
+  the convolution of a Gaussian of the standard deviation `sigma` and a
+  Lorentzian of the half width `gamma`, `Re w(z) / (sigma sqrt(2 pi))`
+  with `z = (x + i gamma) / (sigma sqrt 2)`, `w` the Faddeeva function
+  of `src/linalg/faddeeva.rs`: the four rational approximations of
+  Humlicek (J. Quant. Spectrosc. Radiat. Transfer 27 (1982) 437), of a
+  relative error of the order of `1e-4`, `3.8e-5` at most over the two
+  hundred points of `tests/fixtures/lineshape.json`, the lower half
+  plane by `w(z) = 2 e^{-z^2} - w(-z)`. The profile tends to the
+  Gaussian as `gamma -> 0` and to the Lorentzian as `sigma -> 0`, and is
+  of unit integral within `1e-4`. The response of
+  `src/correlation/response.rs`, `xas`, `rixs`, `rixs_lanczos` and
+  `rixs_transient` take it; `xas_lanczos` and `xas_transient` broaden
+  Lorentzian alone, their amplitude carrying the resolvent at the width
+  of the broadening.
+* `XasOpts` and `RixsOpts` hold a `width`. `Width::Constant` gives
+  every line the width of the broadening; `Width::Table` holds pairs
+  `(energy, half width)` and makes every line a Lorentzian of the half
+  width interpolated linearly between the points at the position of the
+  line, the photon energy of the absorption or the energy loss of the
+  scattering, and held at the ends of the table. The table goes with
+  `Broadening::Lorentzian` alone; it is not empty, its energies are
+  finite and ascend strictly and its half widths are finite and
+  positive. The half width `gamma_h` of the core hole stays. The method
+  `width` of the two types sets it; `xas_lanczos` and `xas_transient`
+  refuse a table.
+* A `Rotation` turns the local coordinate axes of the ion: a matrix
+  whose columns are the local axes in the laboratory frame, a vector `v`
+  of the laboratory reading `r^T v` in the local frame.
+  `rotation(x_axis, y_axis)` orthonormalizes two axes, the third being
+  their cross product; `euler(alpha, beta, gamma)` turns by the Euler
+  angles `z - y - z` of the moving frame, and `euler(0, pi / 2, 0)`
+  makes the laboratory `x` axis the local `z` axis. The absorption and
+  the emission operators are built from the light in the frame of the
+  ion, so the spectrum of the ion seen in turned local axes is the
+  spectrum of the light of `rotated_light`, which reads the
+  polarization, the axis and the direction in the turned frame, or of
+  the light and the geometry of `rotated_scattering`, which reads the
+  incident direction too: the `azimuth` of linearly polarized light
+  stands, its scattering plane being held by the polarization, and is
+  taken again in the turned frame for the other light. A matrix that is
+  not a rotation, columns of unit length, orthogonal, of determinant
+  `1` within `1e-12`, is refused.
+* Magnetic dipole and octupole. `TransitionKind::MagneticDipole {
+  radial_l, radial_s }` is `(L + 2 S) . (k x epsilon)` within a shell:
+  `k` is the `direction` given to `transition_operators`, `epsilon`
+  the polarization of `Light::Linear`, and the core and the valence
+  shell are of one angular momentum, otherwise `Error::InvalidInput`.
+  `L` acts on the orbital in the basis of the real harmonics, by
+  `angular_momentum`, `2 S` on the spin by the Pauli matrices, and
+  `radial_l` and `radial_s` weigh the two parts.
+  `TransitionKind::Octupole { radial }` is the rank three part of
+  `(epsilon . r^)(k . r^)^2`: the two factors `k . r^` go to the rank
+  two, `sum_jk k_j k_k gaunt(2, m, 1, j, 1, k)`, then with
+  `epsilon . r^` to the rank three, `(4 pi / 3)^(3/2)` aside, the sums
+  over the Cartesian components `-1, 1, 0`; the selection rules are
+  those of the last Gaunt coefficient, `|l_v - l_c| <= 3 <= l_v + l_c`
+  and `l_v + l_c + 3` even. Both need the `direction` and take no
+  isotropic light, and their emission operators are the Hermitian
+  conjugates of the absorption ones, as for the dipole and the
+  quadrupole. The octupole operators agree with the numerical
+  integration of `tests/fixtures/edrixs/e3_angular` within `1e-12`.
+* The isotropic absorption of a rank-two transition. The quadrupole
+  takes no isotropic light. The `isotropic` channel of EDRIXS for a
+  quadrupole spectrum is the average of its five components, each
+  taken as the operator. The polarization tensors `q(e, k)` of
+  `quadrupole_polvec` are of the norm `sqrt(3) / 2` for `e`
+  perpendicular to `k` and isotropic in their five dimensions, so the
+  average of the absorption over the perpendicular photon frames is
+  `3 / 4` of that channel, and six frames reproduce it exactly: `e`
+  along a cube axis and `k` along another, `4 / 15` a frame; both
+  along the two diagonals of the face normal to the third axis,
+  `8 / 45` a frame; `sum w q q^dag` is the unit over five.
+  `isotropic_quadrupole` of `tests/edrixs_fixtures.rs` builds the
+  isotropic absorption of the `f^1` ion of cerium this way, on the
+  path of the diagonalization in `spectra_from_atom_data` and on the
+  Lanczos one in `the_quadrupole_absorption_of_cerium_by_lanczos`, a
+  case run in a release build alone: `xas_lanczos` builds the action
+  of the Hamiltonian on the states with a core hole at every call.
+* Core-level photoemission. `xps` of `src/spectroscopy/xps.rs` is
+  `I(Omega) = sum_c sum_n p_n sum_f |<f| c |n>|^2 L(Omega - edge -
+  E_f + E_n)`: `cores` holds one removal `c` per channel, an operator
+  of one annihilation alone, the channels adding incoherently, a spin
+  sum being two channels of the caller; `final_spectrum` is
+  diagonalized on the states of one core electron fewer, of the same
+  space. `XpsOpts { omega, edge, cutoff, broadening }` takes every
+  `Broadening`, every line of the width of the broadening; `cutoff`
+  lies in `[0, 1)`, and the messages begin with `xps:`. The lines
+  come from `collect` of `src/spectroscopy/xas.rs`, the collector of
+  the absorption too, `(edge + E_f - E_m, p_m |<f| D |m>|^2)` over
+  the initial states of a population not below the cutoff. The
+  integral of the spectrum is the thermal occupation of the removed
+  electrons, the channels summed. The spectra and the lines are those
+  of `tools/edref/python/ref_xps.py` within `1e-10`.
+* Vibronic spectra. `xas_vibronic` of `src/spectroscopy/vibronic.rs`
+  is the absorption with the core hole coupled to a dispersionless
+  phonon, `H_f + omega0 b^dag b + M (b^dag + b)`, the oscillator in
+  its vacuum before the absorption: every electronic line of the
+  weight `w` at `omega_i` becomes its Franck-Condon series, the copy
+  `n` at `omega_i - M^2 / omega0 + n omega0` of the weight
+  `w e^{-g} g^n / n!`, `g = (M / omega0)^2`, the factors by
+  `franck_condon(g, n)`, not normalized. The copies of a line stop
+  where the factors have accumulated `0.999999` or at
+  `Phonon { n_max }`, the first reached; a coupling of zero is the
+  absorption itself, to the bit. The electronic lines come from
+  `collect`, every copy takes the line shape at its own position, and
+  a table of widths follows the copies. The series is the explicit
+  diagonalization with a boson factor within `1e-8`: `Factor::Boson`
+  in the space, `M n_h (b^dag + b)` with `n_h` the number of the core
+  holes, the sectors by the fermion charges alone holding every
+  occupation of the boson.
+
 ## Times
 
 The `tstp + 1` convention of `nQIST` (a Hamiltonian piece labelled by
@@ -753,6 +1047,41 @@ the searches is not found when a search ends before the space is
 complete, and no start can be given. `PartialThermal::expectation` changes
 by at most `2 max_n |<n|O|n>| bound / (1 + bound)` against the full
 thermal average.
+
+## Dense Hermitian eigendecomposition
+
+`eigh(a)` is `A = V diag(w) V^dag` of a Hermitian matrix: the eigenvalues
+in ascending order and the unitary of the eigenvectors. Cyclic Jacobi
+sweeps up to the order 3, Householder reduction to a tridiagonal matrix
+and implicit QL iterations with shifts above, a routing measured by
+`benches/eigh_threshold.rs`; under the feature `parallel` the rows of
+the reduction are shared among the threads, the results those of one
+thread bit for bit. `eigh_jacobi` and `eigh_householder` take one path
+whatever the order, `eigh_with_budget` the budget in place of the
+default 2 GiB.
+
+ * An off-diagonal of the QL iterations is negligible below `EPSILON`
+   times the sum of its two neighbours. A block that this test does
+   not split within 60 sweeps turns the test lenient for the rest of
+   the matrix: an off-diagonal below `EPSILON` times the largest entry
+   is negligible as well. A graded matrix asks for it: the spectrum of
+   the reduced density matrix of the left half chain of the ground
+   state of the ring of twenty at `delta = 0.6` runs from `0.5` down
+   to `1e-30`, the off-diagonals among its small eigenvalues are
+   rounding that never passes the test of the neighbours, and `eigh`
+   returned `NotConverged` after 61 sweeps. What converged before the
+   lenient test is unchanged to the bit.
+ * Measured in release on that matrix of order 1024: the Householder
+   path 1.3 s, the Jacobi sweeps 66 s, the two spectra within
+   `3.6e-14`, the two entropies within `3.3e-10`.
+ * Refused: `InvalidInput` for a matrix that is not square, holds a
+   non-finite element or is not Hermitian within `1e-12`;
+   `CapacityExceeded` beyond the budget; `NotConverged` when a block
+   resists 60 sweeps under each test.
+ * Kept by `graded_matrices_converge`, a Fourier mixture of the order
+   64 whose spectrum runs down to `1e-63`, and by
+   `the_entropy_of_half_the_ring_of_sixteen_spins`, the `256 x 256`
+   matrix of the ring of sixteen that failed the same way.
 
 ## Krylov budgets and thick restart
 
@@ -932,6 +1261,430 @@ the three-term recurrence without them.
    time as the budget holds samples. A fixed seed gives the same result
    in parallel or not.
 
+## Lattices and model builders
+
+`Lattice` (`src/models/lattice.rs`) describes a lattice of `cells` cells
+and the sites of a cell, `sites` in all: `chain(length, periodic)`,
+`square(lx, ly, periodic)`, `triangular`, `honeycomb` and `kagome` of
+the same three, the flag an axis, and `cubic(l)`, `bcc(l)` and `fcc(l)`,
+periodic in every direction. An edge of zero gives `Error::InvalidInput`.
+
+ * The site `(i, j)` of an `lx` by `ly` lattice has the index `ly i + j`,
+   the direction `y` being the fastest, as the chain counts its sites
+   from `0`. `position(site)` gives the coordinates in units of the
+   lattice constants and `volume()` the volume of the lattice, its cells
+   times that of a cell: `5` for a chain of five sites, `12` for the
+   square lattice of 3 by 4 cells, `6 sqrt(3)` for the triangular, the
+   honeycomb and the kagome ones of 3 by 4 cells.
+ * `neighbours(s)` gives every unordered pair of sites at the distance
+   of the shell `s` once, as a `Bond { from, to, vector }` taken from the
+   site of the smaller index; `directed(s)` gives both directions. The
+   shells follow the distance: on the square lattice of 4 by 4 they lie
+   at `1`, `sqrt(2)`, `2` and `sqrt(5)`.
+ * A bond across the boundary of a periodic lattice carries the
+   displacement of the nearest image, the difference of the positions
+   plus `-1`, `0` or `1` period along each axis. A periodic image is a
+   whole period away, the extent of the block: `chain(2, true)` has two
+   bonds on its first shell, both from the site `0` to the site `1`, of
+   the vectors `-1` and `+1`.
+ * `shift(axis)` gives the image of every site under the translation of
+   one cell along the axis, `[1, 2, 3, 4, 0]` on the ring of five sites;
+   on a lattice that is not periodic along the axis, or for an axis the
+   lattice has not, it gives `Error::InvalidInput`.
+ * The coordination numbers of the periodic lattices: chain `2`, square
+   `4`, triangular `6`, honeycomb `3`, kagome `4`, cubic `6`, `bcc` `8`
+   and `fcc` `12`.
+
+The builders of `src/models/builders.rs` take a lattice and parameters
+by shells of distance, `Hopping { t, flux }` and `Exchange { j, delta,
+dm, field }`; only the shells the lists name are used, the others being
+left out.
+
+ * `hubbard_lattice(lattice, hopping, u, mu)`: over the bonds of the
+   shells `0 .. t.len()`,
+   `t[s] (e^{i phi} c^dag_i c_j + e^{-i phi} c^dag_j c_i)`, then
+   `sum_i u[i] n_iup n_idown - mu N`; the spin `s` of the site `i` is
+   the mode `2 i + s`. On a ring it is `hubbard_cluster` with the same
+   bonds.
+ * The flux is in units of the flux quantum and sits on the bonds of the
+   first shell alone: the whole flux on the bond across the boundary of
+   a chain; on the square and the cubic lattice the Landau gauge,
+   `2 pi flux x` on a bond along `+y` in the column `x` and
+   `2 pi flux lx y` on a bond along `+x` across the boundary in the row
+   `y`, the bonds being taken from the site of the smaller index. The
+   flux through the lattice, `flux` times its plaquettes, must be a
+   whole number of quanta: `0.5` is taken on the square lattice of 4 by
+   3 and refused on 3 by 3.
+ * Under the Peierls substitution `phi -> phi + A d_axis` on every bond,
+   `d_axis` the component of the displacement of the bond along the
+   axis, `current(lattice, hopping, axis)` is `dH / dA` at `A = 0`, a
+   bond contributing `i t[s] d_axis (e^{i phi} c^dag_i c_j - e^{-i phi}
+   c^dag_j c_i)` a spin, and `bond_kinetic` is `d^2H / dA^2`, the same
+   with `- t[s] d_axis^2` and the sum in the place of the difference.
+   Both are Hermitian and both are reproduced by the central differences
+   of the Peierls Hamiltonian (`1e-7`).
+ * On a ring the current is the translation invariant
+   `i t sum_j (c^dag_j c_{j+1} - c^dag_{j+1} c_j)`. The bond across the
+   boundary is taken from the site `0` towards the site `length - 1` and
+   has the displacement `-1`, which turns its term around: written with
+   the displacement `+1` of the other bonds it would be another
+   operator, whose projection on a momentum block is `1 - 2 / length`
+   times the current.
+ * `heisenberg_lattice(lattice, exchange)`: the site `i` is the spin
+   factor `i`; over the bonds of the shells `0 .. j.len()`,
+   `j[s] (S_i^z S_j^z + (1 - delta[s]) (S_i^x S_j^x + S_i^y S_j^y))`,
+   `D . (S_i x S_j)` with `D = dm[s] d_hat` along the bond, and the
+   field `- field sum_i S_i^z`. The sixteen terms of `D` are written
+   for a shell of `dm[s]` nonzero alone: a shell of the Dm zero keeps
+   three terms a bond (`Operator action`). A bond of a site onto itself
+   has no Dzyaloshinskii-Moriya term.
+ * `tj_lattice`: the hopping kept out of the doubly occupied sites, a
+   hop of the spin `s` from `b` to `a` being
+   `(1 - n_{a, -s}) c^dag_{as} c_{bs} (1 - n_{b, -s})`, and the exchange
+   `j[s] (S_i . S_j - n_i n_j / 4)`; `hopping.t` must cover the shells
+   of `j`. The expression annihilates every state of a doubly occupied
+   site: diagonalize it on a block without them, as the reference does,
+   `tools/edref/python/ref_tj_ring.py`, Jordan-Wigner operators and the
+   Gutzwiller projection, the ring of four sites at `1e-10`.
+ * `kondo_lattice`: the itinerant electrons of `hopping`, a localized
+   spin `1/2` on every site, the factor `2 n + i` for `n` sites, and the
+   coupling `j_k sum_i s_i . S_i`. `chain(1, false)` with `t = [1.0]`
+   gives the lattice without hopping.
+
+## Krylov coefficients and the resolvent
+
+The Lanczos recurrences of `src/linalg/krylov.rs` come in two forms, as
+"Partial thermal spectra" and "FTLM without a stored basis" tell: the
+stored basis `Krylov` and the basis-free `Tridiagonal`.
+
+ * `Krylov::eigen()` is the eigendecomposition of the Jacobi matrix,
+   taken once and kept: the values ascending, the eigenvectors by
+   columns. `exp_minus`, `resolvents` and `spectral_measure` go through
+   it, `basis()` gives the stored basis and `expand(coordinates)` the
+   vector `sum_k coordinates[k] q_k` of that basis. The accessors
+   changed none of the numbers: the outputs on three fixed inputs were
+   the same bit for bit before and after.
+ * `Tridiagonal::eigen()` is kept the same way; `alphas`, `betas`,
+   `norm` and `steps` are the recurrence itself; `terminal()` is the
+   coupling measured at the step the recurrence stopped, the one the
+   terminator continues from, and `0` when it stopped by a breakdown, on
+   an invariant subspace. `expand(dim, matvec, start, coordinates)` is
+   the second pass that builds the vector of the coordinates: one call
+   serves every inverse temperature.
+ * `tridiagonalize_deflated(dim, matvec, start, m, deflate)` builds the
+   basis of `start` in the complement of the rows of `deflate`: the
+   start is projected against them twice and normalized, and every new
+   vector is orthogonalized twice against the basis and twice against
+   them. With an empty table it is `tridiagonalize` bit for bit. A start
+   whose norm off the deflating vectors is below `1e-8` of its norm is
+   refused: it lies in their span, and its rounding would otherwise be
+   normalized into a direction. The deflating vectors must be
+   orthonormal, and neither `Krylov` nor `Tridiagonal` keeps a copy of
+   them: the stored basis is built orthogonal to them in its first pass,
+   and on the basis-free path the caller passes the projected product
+   `P H P` to both passes.
+ * A start vector lying in an invariant subspace exactly ends the
+   recurrence with the subspace: one of dimension three, a block diagonal
+   matrix and a start on its first three coordinates, in three steps on
+   both paths. A subspace put together from the eigenvectors of `eigh`
+   is invariant to the accuracy of the gap: eigenvalues a few
+   hundredths apart give a third coupling of `1e-11` to `1e-13`, and the
+   recurrence goes on in the rounding.
+
+`resolvent(dim, matvec, b, zs, opts)` (`src/linalg/resolvent.rs`) gives
+`(z - H)^-1 b` for every `z` of `zs`: one Krylov basis of `b` serves
+them all, of `8` vectors at first, doubling up to `opts.krylov` or, at
+`0`, up to what `opts.budget` holds. A solution is returned once its
+true residual over `|Im z|` bounds its error by `opts.tolerance` times
+its norm, in either half plane. A `z` on the real axis or not finite
+gives `Error::InvalidInput`; a basis that cannot grow and leaves a `z`
+uncertified gives `Error::NotConverged`, with the size of the basis and
+the largest bound left. The solver of the X-ray spectra, `solve`, moved
+here from `spectroscopy`: its callers pass the upper half plane only,
+where the two forms of the divisor agree.
+
+## Two-dimensional translations
+
+`Translation2d::new(space, sector, x, y)` (`src/symmetry/spatial/
+translation2d.rs`) is the counterpart of `Translation` for the two
+translations of a periodic lattice of two dimensions. `x` and `y` map the
+factor `k` onto `x[k]` and `y[k]`: permutations of the fermionic modes
+that move no other factor, neither the identity, commuting as
+permutations of the modes and on every state of the sector, the
+positions and the signs compared; the sector must be closed under both.
+On the square lattice they are the images of the sites by
+`Lattice::shift`, the spin `s` of a site going to the spin `s` of its
+image.
+
+ * The sign of a translation is the sign of the permutation of the
+   occupied modes: the parity of the inversions among the images of all
+   of them taken in the order of the modes, the modes of the two spins
+   together, the sign of the reordering that puts the images back in
+   ascending order. Counted spin by spin it would be the sign of another
+   operator, which does not commute with the Hamiltonian; on a state the
+   translation maps onto itself the two agree, which is what a trace
+   needs.
+ * The states of an orbit of the period `p` lie in the sector of the
+   momentum `(kx, ky)` exactly when `e^{-i k . (a, b)}` is the sign of
+   every `(a, b)` of its stabilizer, tested in integers: `2 (kx a ly +
+   ky b lx)` is `0` modulo `2 lx ly` for the sign `+1` and `lx ly` for
+   the sign `-1`. The orbits are walked from their lowest state by the
+   pairs `(a, b)` in lexicographic order, `x^a` then `y^b`.
+ * `order_x`, `order_y`, `orbits`, `representative(a)`, `period(a)`,
+   `stabilizer(a)`, `holds(a, kx, ky)`, `dimension(kx, ky)` and
+   `image_x` and `image_y`, with the amplitude of the image, tell the
+   structure; `projection(kx, ky)` gives the structured projection
+   `Kind::Orbits2` and `project` its dense form.
+ * On the block the operator acts as on the momentum blocks of
+   `Translation`, through `Action::Orbits2`: a vector is lifted by
+   scattering the coefficient of a state into the column of its orbit,
+   the operator of the sector acts, and the result is restricted by
+   gathering `conj(coefficient) z` over the members of an orbit. The
+   lookup tables take twenty bytes a state and are not serialized: a
+   document holds the orders, the momentum and the orbits, with their
+   members, their labels and their stabilizers, and `Orbit2Basis::new`
+   checks that the momentum holds every orbit before the tables are
+   built again.
+ * `build_blocks` gives no block of two translations: the block is built
+   from the translations and given to the calls in a list.
+ * The reference is `tools/edref/python/ref_orbits2d.py`, the dimensions
+   from the traces of the elements of the group `Z_lx x Z_ly` and the
+   number of orbits by the lemma of Burnside. On the `4 x 4` torus the
+   `(4, 4)` sector of the Hubbard model, 3,312,400 states, has 207,184
+   orbits, all of them held at `(0, 0)`, and the dimensions of the
+   sixteen momenta add up to the sector; the nine blocks of the `3 x 3`
+   torus carry the whole spectrum of its sector.
+
+## Time reversal
+
+`TimeReversal::new(space, sector, pairs, spins)` (`src/symmetry/
+time_reversal.rs`) is the time reversal on a Fock sector.
+`T c^dag_up T^-1 = c^dag_down` and `T c^dag_down T^-1 = - c^dag_up` on
+the fermions, `pairs` naming the modes `(up, down)` it exchanges, every
+fermionic mode exactly once; `T |S, m> = (-1)^(S - m) |S, -m>` on the
+spin factors, `spins` naming every one of them, of a half-integer spin;
+the bosonic modes stay. The image of a state replaces every occupied
+mode by its image, an occupied down mode carrying `-1`, and the sign of
+the reordering that puts the images back in ascending order multiplies
+the amplitude. For spins `1/2`, `T |up> = |down>` and
+`T |down> = - |up>`: the state of the up electron on the site `a` and
+the down electron on the site `b`, written `c^dag_{a up} c^dag_{b down}`
+in ascending order, is turned into `- c^dag_{a down} c^dag_{b up}` for
+`a` apart from `b` and into `+` when they share the site. `T^2` is the
+sign `(-1)` to the number of the fermions plus that of the spins, a
+constant of the sector, read by `squares_to()`.
+
+ * The closure of the sector under the reversal is checked on its
+   states, `Sector` telling no charge: a sector of a fixed number of
+   fermions or of equal numbers of spin up and spin down passes, `(1,
+   0)` is refused. `check` and `kramers_partners` compare the `space`
+   handed to them with the one of the reversal, two lattices of the same
+   sites sharing one space, the flux not being part of it.
+ * `apply(v)` turns a vector: `(T v)[image[s]] = coefficient[s]
+   conj(v[s])`.
+ * `check(space, h, tolerance)` gives the largest deviation of
+   `T H = H T` on the sector, the components of `T (H e_i)` and of
+   `H (T e_i)` compared for every unit vector, in absolute value; above
+   the tolerance it gives `Error::InvalidInput` with the deviation in
+   its message. A real hopping and an interaction invariant under the
+   rotations of the spin pass, under the flux of `pi` a plaquette as
+   well; a flux of a quarter, a Zeeman field and a hopping of `i lambda`
+   between the spins fail by `2 t`, `2 h S^z_max` and `2 lambda`.
+ * `kramers_partners(space, h, diagonalized, block, tr, tolerance)` is
+   for a Fock block on the sector of the reversal only: for every
+   eigenvector `v` of the block the partner `T v` is a unit vector
+   (`1e-12`), orthogonal to `v` when `T^2 = -1`, and
+   `(H - E) T v` lies below `tolerance (1 + |E|)`; `Kramers { partners }`
+   gives them in the order of the eigenvalues. The overlap `<v | T v>`
+   is zero beyond the rounding by the antiunitarity alone.
+ * On the `4 x 3` torus the `(2, 2)` sector of the Hubbard model, 4,356
+   states, passes under the flux `0.5`, six flux quanta, with a
+   deviation of `2e-15` (`tests/scale_phase2.rs`); under the flux `0.25`
+   the check refuses it.
+
+## Free coupling trees
+
+`Su2::with_tree` of `src/symmetry/su2/basis.rs` couples the spin
+objects of a `Space` by a tree of the caller, where `Su2::new`
+couples the fermion pairs one by one from the left and then the spin
+factors. `AngularObject::Pair(up, down)` is the spin 1/2 of a fermion
+pair and `AngularObject::Spin(id)` the spin `S` of a spin-`S` factor;
+the node `k < n` is the object `k` and the node `n + k` the fusion
+`tree[k] = (a, b)` of two nodes defined before it, `n` the number of
+objects. A node is a child at most once and every object a child once
+when there are two or more, so that the `n - 1` fusions join the
+objects into one tree whose root is the last node; one object alone
+is the root and the tree empty. Everything else is refused, the
+messages beginning with `Su2::with_tree:`.
+
+Two multiplets of total spin `S_a` and `S_b` are fused as a multiplet
+and an object are coupled by `Su2::new`: the highest weight of the
+total spin `S` is `|S_a, S - S_b> |S_b, S_b>`, made orthogonal to the
+members of the multiplets of larger total spin, and the `2 S + 1`
+members are generated from it by the normalized `S^-` of the objects
+under the two nodes. The occupations of the pairs are kept apart, as
+the classes of `Su2::new`: a multiplet of a node is built for the
+occupations the sectors hold alone. The ordering sign of `Su2::new`
+turns the Fock states into the order of the pairs.
+
+`Member.tree` holds twice the intermediate spins. By `Su2::new` they
+are `S_1, ..., S_{n-1}`, the spin of the first `k` objects, the root
+left out; by `Su2::with_tree` every intermediate spin of the tree in
+its order, the root last. The tree `[(0, 1), (n, 2), (n + 1, 3), ...]`
+over the objects of `Su2::new` gives the members and the transforms
+of `Su2::new` to the bit, its labels being `S_2, ..., S_n`.
+
+`Su2::new` itself is unchanged. The Clebsch-Gordan coefficients of
+`clebsch_gordan` of `src/models/angular.rs` are those of the
+Condon-Shortley convention, the stretched first spin positive:
+`<j1 m1 j2 m2 | J M> = delta_{m1 + m2, M} (-1)^(j1 - j2 + M)
+sqrt(2 J + 1) (j1 j2 J; m1 m2 -M)`, every quantum number twice as in
+`wigner_3j`, and zero when a selection rule fails. The coupled basis
+of `Su2` takes the stretched second spin positive: the two
+conventions differ by `(-1)^(j1 + j2 - J)`.
+
+## Orbital SU(N)
+
+`SuN` of `src/symmetry/sun.rs` gives the irreducible bases of Fock
+sectors under the orbital SU(N): `Orbital::Spinful(up, down)` and
+`Orbital::Spinless(id)` name the orbitals, which cover every fermion
+mode of the space and are all of one kind; the generators are
+`E_ab = sum_sigma c^dag_{a sigma} c_{b sigma}`. On a sector closed
+under them the representation decomposes into the irreducible ones of
+the highest weights `lambda = (lambda_1 >= ... >= lambda_N >= 0)`, each
+once; a sector of a fixed `N_up` and `N_down` keeps one component of
+every spin multiplet.
+
+The bases are built by the weights, the orbital occupations
+`w = (n_1, ..., n_N)` of the states. On every weight the kernel of
+`M = sum_{a < b} E_ba E_ab` is taken by `eigh`: an eigenvalue at most
+`1e-12` of the larger of one and the largest eigenvalue of the weight
+is in the kernel, the operator `E_ab` of `a < b` moving a fermion from
+the orbital `b` to the orbital `a` and so raising the weight. A kernel
+of one dimension is a highest weight state `|lambda>` of `lambda = w`;
+none is no highest weight; more is refused, a factor beside the
+orbitals giving the same highest weight once per occupation of it. The
+members follow from `|lambda>` by the lowering operators `E_ba`, the
+weights taken from the largest down, every new vector made orthogonal
+to the members of its weight and kept when the norm left is more than
+`1e-12` of the norm of the member it comes from: the image of a member
+an operator annihilates is rounding alone. The dimension is the one of
+the formula of Weyl, and the dimensions add up to the dimension of the
+sector.
+
+`SuN::member(block, k)` names the members of the bases of a sector one
+after the other, the bases by ascending highest weight and the members
+of a basis by ascending weight; `highest`, `members` and `dimension`
+count them. `projection(block, lambda)` is the dense transform onto
+one basis, `casimir(block, lambda)` the quadratic Casimir
+`(1 / dim) Tr sum_{ab} E_ab E_ba - n^2 / N`, which is
+`sum_i lambda_i (lambda_i + N + 1 - 2 i) - n^2 / N` with
+`n = sum lambda_i`. A dense path: the `N (N - 1)` generators and four
+working matrices of every sector are checked against `DENSE_BUDGET`
+before they are built.
+
+The Kanamori interaction of `kanamori_cluster` is invariant under the
+cubic group and the spin, and not under the orbital SU(3): with
+`U' = U - 2 J` the six orbital-symmetric singlets of two electrons
+stand at `U' + J` (`^1 E`, `^1 T_2`) and `U + 2 J` (`^1 A_1`), and the
+commutator of the Hamiltonian with the generators is not zero. It
+commutes with them when `J = 0` and `U' = U` alone, a constant on a
+sector.
+
+## Low-temperature Lanczos correction
+
+`ltlm` (`src/spectrum/ltlm.rs`) splits the states of a block `b` of
+`D_b` states in two: the `M_b` low states `|b k>`, enumerated once at the
+largest inverse temperature by `diagonalize_thermal` with
+`LtlmOpts.cutoff`, `LtlmOpts.max_states` and `LtlmOpts.lanczos`, and the
+other `D_b - M_b` states, estimated over `R_b` start vectors Gaussian in
+their orthogonal complement (`gaussian_unit`: every component
+`N(0, 1) + i N(0, 1)` by Box-Muller, projected onto the complement and
+normalized), where they are isotropic and `E |r><r|` is
+`P_b / (D_b - M_b)`. With `E_ref` the lowest energy the enumeration found
+over every block, `|psi_b r> = e^{-beta (H - E_ref) / 2} |b r>` and
+`w_b k = e^{-beta (E_b k - E_ref)}`,
+
+ * `Z = sum_b [ sum_k w_b k + ((D_b - M_b) / R_b) sum_r <psi_b r|psi_b r> ]`
+   and `N[O] = sum_b [ sum_k w_b k <b k|O|b k>`
+   `+ ((D_b - M_b) / R_b) sum_r <psi_b r|O|psi_b r> ]`,
+   `<O> = N[O] / Z`: the symmetric form, every numerator a diagonal one.
+   The Hamiltonian is one of the observables for the energy,
+   `<psi|H^2|psi> = |H psi|^2` gives the heat capacity, and the estimate
+   is exact for any `O`, commuting with `H` or not, once every state is a
+   low state.
+ * `<r| e^{-beta (H - shift)} |r>` and `|psi>` come from the Krylov space
+   of the start vector in the complement of the low states, of dimension
+   at most `LtlmOpts.krylov` and `D_b - M_b`: the spectral measure for
+   the partition function, one eigendecomposition and `expand` for every
+   `|psi>` at once. Each start vector shifts its own sums by its lowest
+   Ritz value; the rows are rescaled to `E_ref` when they are summed,
+   `E_ref` being the lowest Ritz value met when there is no enumeration.
+ * `Ltlm` holds the enumeration (`low`, the `PartialThermal`, `None` for
+   `max_states = 0`), the rows of `ftlm` for every inverse temperature
+   (`results`, `emin` being `E_ref`), and the share of the low states in
+   the partition function (`kept`).
+ * The standard errors are a stratified Jackknife over the start
+   vectors: for every start vector of a block the totals without it, the
+   random part of the block rescaled to `R_b - 1` start vectors, give
+   `theta_{b,-r}`, and the variance of a quantity is
+   `sum_b (R_b - 1) / R_b sum_r (theta_{b,-r} - mean_r theta_{b,-r})^2`.
+   A block of fewer than two start vectors gives none: `samples = 1`
+   gives estimates without error bars. `Estimate.error` is the sampling
+   error alone, and the ratio `N / Z` of two estimates is biased by
+   `O(1 / R)`.
+ * The path of a block, the memory of its samples, the admission of the
+   call and the samples handled at the same time are those of `ftlm`,
+   the Hamiltonian counted as one more observable for its image. The
+   eigenvectors of the low states are kept for the whole call and counted
+   in it. A block on the free path runs the recurrence on `P H P`, the
+   same product in its two passes: an approximation of the same kind as
+   in `ftlm`, with no claim of exactness.
+ * A shard in `LtlmOpts.lanczos` is refused when the low states are
+   enumerated, since the enumeration couples the blocks through `E_ref`
+   and its rules: a shard of it is no piece of the whole. An observable
+   that is not Hermitian on a block or leaves it is refused with
+   `Error::InvalidInput`, the cause in the message.
+
+## Canonical thermal pure quantum states
+
+`canonical_tpq` (`src/spectrum/tpq.rs`) estimates the traces over the
+states of a block `b` of `D_b` states from `R_b` start vectors `|b r>`,
+as `D_b / R_b` times their sum: Gaussian ones (`Start::Random`), or the
+`D_b` unit vectors of the block (`Start::Basis`), whose sums are the
+exact traces. With `s_br` the lowest Ritz value of the Krylov space of a
+start vector, `(theta_j, w_j)` its spectral measure and `E_0` the lowest
+`s_br` met,
+
+ * `Z = sum_b (D_b / R_b) sum_r e^{-beta (s_br - E_0)} Z_br`, with
+   `Z_br = sum_j w_j e^{-beta (theta_j - s_br)}`,
+   `U = [sum_b (D_b / R_b) sum_r sum_j w_j theta_j e^{-beta (theta_j - E_0)}]`
+   `/ Z`, the same with `theta_j^2` for `<H^2>`, and
+   `<O> = [sum_b (D_b / R_b) sum_r e^{-beta (s_br - E_0)} <v_br|O|v_br>] / Z`
+   for `|v_br> = e^{-beta (H - s_br) / 2} |b r>`, the energies `theta_j`
+   those of `H` itself.
+ * `Tpq` gives `F = E_0 - ln Z / beta`, `S = ln Z + beta (U - E_0)` and
+   `C = beta^2 (<H^2> - U^2)` at every inverse temperature, the partition
+   function on the scale of `E_0`, the observables, and the states of the
+   start vector `TpqOpts::keep` names, of unit norm (`TpqState`). For one
+   block and one start vector these are the quantities of that single
+   state, `F_r = s_r - ln(D_b Z_r) / beta` and `S_r = beta (U_r - F_r)`
+   among them. The inverse temperatures must be positive.
+ * Every start vector is tridiagonalized once, at most `TpqOpts.krylov`
+   vectors: its spectral measure serves every inverse temperature, and
+   the vectors `|v_br>` come from one eigendecomposition. The path of a
+   block, the memory of its samples, the admission of the call and the
+   samples handled at the same time are those of `ftlm`.
+ * With `Start::Random` the standard errors are the stratified Jackknife
+   of `ltlm`, and `Estimate.error` is the sampling error alone: by the
+   typicality of a random state the error of the energy of `R` start
+   vectors is about `sqrt(Tr((H - U)^2 A^2) / (R Z^2))`,
+   `A = e^{-beta (H - E_0)}`. On the sector of spin projection zero of
+   the chain of ten sites at `beta = 2` that is `0.14` for `R = 4`, the
+   thermal state spanning an effective dimension of `6.8`: more start
+   vectors are needed than at a higher temperature or in a larger block.
+   With `Start::Basis` the errors are zero.
+
 ## Shards
 
 A `Shard { index, count }` names one of `count` parts of a call:
@@ -980,6 +1733,137 @@ bit for bit, once its parts are put together.
    bit for bit. `ftlm` keeps its own loop over the blocks, through the
    body `ftlm_part` uses, and does not go through a part itself.
  * `ftlm_tail` is not sharded.
+
+## Dynamical correlation functions
+
+The engine of the continued fraction, `src/correlation/dynamics.rs`,
+gives the spectra of two operators `a` and `b`, the Fourier transform of
+the correlation `<a(t) b^dag>`, on a grid of frequencies, every line
+broadened by the Lorentzian of the half width `DynamicsOpts::broadening`
+and of unit integral; `Dynamics { omega, value, error, norm }` holds the
+spectrum, its standard error and its integral. `DynamicsOpts` bounds the
+Krylov space an operator is applied in by `krylov`, the dimension of the
+block at most, and the memory by `budget`, as `FtlmOpts::budget` does;
+it names the `terminator` of a diagonal spectrum, `None` or
+`SquareRoot`, and carries the options of the enumeration of the low
+states.
+
+ * `dynamics_zero(h, space, blocks, a, b, omega, opts)`: the states of
+   the ground level, by `diagonalize_lowest` and `ground_level`, each
+   with the weight `1 / g`. With `b` unset the spectrum of `a^dag a`,
+   Hermitian or not, comes from the spectral measure of the Krylov space
+   of `a |n>`, the energies those of `H`; with `b` set the cross spectrum
+   comes from the resolvent between `b^dag |n>` and `a |n>` across the
+   real axis. The integral of a diagonal spectrum is the norm of
+   `a |n>`.
+ * `dynamics_low(.., betas, ..)`: the states kept by
+   `diagonalize_thermal` at the largest inverse temperature, the
+   populations over the kept subspace alone, as `ltlm` counts them, and
+   the energies of the lines those of `H`.
+ * `dynamics_thermal(.., betas, a, omega, opts)`: the form of the
+   finite-temperature Lanczos method, on stored bases. A start vector
+   gives the basis of `|r>` and that of `a |r>` in the block `a` maps
+   its block into, and the overlap matrix `M = Q~^dag a Q`; the
+   numerator of a line carries `e^{-beta (eps_i - s_r)} <r|i> <i|a^dag
+   a|r>` over the Ritz states, the amplitude `<r|i>` once, and the
+   denominator `|<r|i>|^2` times the Boltzmann factor.
+   `dynamics_thermal_part(.., shard)` handles the pairs `(block, start
+   vector)` the shard holds and `dynamics_merge` makes the checks of
+   `ftlm_merge` and the reduction of the whole call; the errors are the
+   stratified Jackknife of `ltlm`.
+ * Where an operator maps a block: `Sector::leaking` tells the operators
+   mapping the block into itself; otherwise the blocks are tried in
+   ascending order of their sectors with `Expr::transitions`, the first
+   holding the whole image being the target, an empty table meaning a
+   jump to nothing. A target block not among the `blocks` gives
+   `Error::InvalidInput`; a vector that is zero adds nothing.
+ * In a cross spectrum the resolvent is not taken once a frequency: the
+   other image is projected onto the Krylov basis once and the resolvent
+   is evaluated with the eigendecomposition of the Jacobi matrix, the
+   same Galerkin solution without a vector of the block a frequency.
+ * The rows of a start vector of the finite-temperature form are exact,
+   `9e-17` against the explicit sums; the Jackknife error of eight start
+   vectors is small on heavy-tailed start vectors, by a third at times,
+   so the agreement of an estimate with the exact spectrum is judged on
+   32 of them.
+ * The reference is `tools/edref/python/ref_dynamics.py`: the `Sz = 0`
+   sector of the ring of 22 spins, 705,432 states, the operator
+   `sqrt(3 / L) sum_j (-1)^j S^z_j`, whose square is `S(pi)` in the
+   convention of `spin_structure_factor`: the sum rule
+   `3.527175309866415` met to `2.6e-13` and the spectrum at 21
+   frequencies to `5.7e-11` by `dynamics_heisenberg_l22` in a budget of
+   4 GiB.
+
+## Optical conductivity and Drude weight
+
+`conductivity` (`src/correlation/transport.rs`) gives the optical
+conductivity of a lattice from its current `J = dH / dA` and the kinetic
+energy of its bonds `tau = d^2H / dA^2`, the two `current` and
+`bond_kinetic` of `models` give under the Peierls substitution, in units
+`hbar = e = k_B = 1` and for the volume `Lattice::volume()`. The regular
+part is made of unbroadened lines `(Delta, w)`, gathered in
+`Transport::lines` in ascending order of the position and broadened into
+`sigma_reg` by the Lorentzian of the half width `TransportOpts::width`.
+
+ * A line stands for a pair of states. From a kept state `n`, of the
+   weight `p_n`, to a state `m` kept too, one line
+   `pi (p_n - p_m) |J_nm|^2 / (V Delta)` at `Delta = E_m - E_n`; to a
+   state left out, two lines, at `Delta` and at `-Delta`, each of the
+   weight `pi p_n |J_nm|^2 / (V Delta)`: the commutator counts both
+   directions of a pair, and a state left out is not counted from
+   itself. A pair of a gap within `degeneracy` gives no line. With every
+   state kept this is `pi (1 - e^{-beta omega}) C_JJ(omega) / (V omega)`
+   away from zero frequency, `C_JJ` the correlation function of `J`: the
+   spectral function of the retarded response `<<J; J>>^R` over `V`,
+   every line divided by its own position, not by the frequency of a
+   grid.
+ * The populations are those of the kept subspace alone. At zero
+   temperature (`beta = None`) the kept states are the ground level,
+   every state of it with the weight `1 / g`; otherwise they are the low
+   states `diagonalize_thermal` keeps at `beta`, with
+   `p_n = e^{-beta (E_n - E_ref)} / Z_kept`, the blocks being taken in
+   the order they are listed, as `diagonalize_thermal` takes them.
+ * The Drude weight is that of Kohn,
+   `D_opt = (<tau> / 2 - sum_n p_n S_n) / V` with
+   `S_n = sum_{|E_m - E_n| > degeneracy} |J_nm|^2 / (E_m - E_n)`. At zero
+   temperature it is the curvature of the lowest energy under the vector
+   potential, `d^2 E_0 / dA^2 / (2 V)`, negative on a ring of `4n` sites,
+   whose lowest energy sits at the flux `pi`. It is split into
+   `Drude::kohn = D_opt - D_deg` and
+   `D_deg = beta / (2 V) sum_n p_n |P_{E_n} J|n>|^2`, the projection on
+   the kept states degenerate with `n`: a diagnostic of the temperature,
+   zero at zero temperature, taking no part in the sum rule.
+ * The sum rule `2 pi D_opt + sum_lines w = pi <tau> / V` holds on the
+   unbroadened lines: `Transport::sum_rule` is the right side and
+   `Transport::residual` what the two sides miss each other, which the
+   Krylov approximation of the transitions to the states left out and a
+   degenerate multiplet cut by the limit on the low states make
+   non-zero.
+ * The transitions to the states left out come from the Krylov spectral
+   measure of the image of `J` off the kept states, of at most
+   `TransportOpts::dynamics.krylov` vectors, kept orthogonal to them. An
+   image that vanishes to the rounding gives none: it is told from the
+   scale of the current on eight basis vectors of the block.
+ * `J` and `tau` must be Hermitian and map every block into itself;
+   otherwise `Error::InvalidInput`, as for a volume, a degeneracy or a
+   width that is not finite and positive and for an inverse temperature
+   that is not finite and positive.
+ * `spin_scattering` and `density_scattering` build the operators
+   `O_q = (1 / sqrt(L)) sum_j e^{i q x_j} O_j` of the dynamical structure
+   factor over the spin sites, `S^z_j` or `S^+_j`, or over the fermionic
+   modes, `n_j`; `S(q, omega)` is the correlation function `dynamics_*`
+   gives for them. With `S^z_j` its integral is a third of the static
+   structure factor of `spin_structure_factor`,
+   `S(q) = (1 / N) sum_{ij} e^{iq (r_i - r_j)} <S_i . S_j>`, on a state
+   invariant under the rotations of the spin.
+ * The reference is `tools/edref/python/ref_transport.py`, numpy over
+   Jordan-Wigner fermions and explicit Lehmann sums: the ring of six
+   spinless fermions (`<tau> = 4`, `D_opt = 1 / 3`, no line) and the
+   Hubbard ring of four sites (`<tau> = 3.252050`, `S = 5.045147`,
+   `D_opt = -0.854780` at zero temperature, and `D_deg = 0.010008` at
+   `beta = 5` with every state kept), their lines and their conductivities
+   met to `1e-10`; the open Heisenberg chain of eight sites gives the
+   structure factor of `S^z_q` at `q = pi / 2` and `pi`.
 
 ## Bath symmetries
 
@@ -1191,6 +2075,91 @@ occupations, the residual and the deviation of the bath.
   Hubbard atom `U = -2` at `beta = 20` with a bath of one fitted level
   ends superconducting with the linear and with the Broyden mixing at
   one fixed point (the numbers in `benches/log.md`).
+## Finite-temperature Lanczos impurity solver
+
+`LanczosSolver` (`src/dmft/solver_lanczos.rs`) is the impurity solver
+for an impurity whose full spectrum is out of reach:
+`SolverMode::Lanczos` in the input, and `solve_with_report(input)`
+returns the `LanczosReport` beside the output. The Matsubara and the
+retarded Green's functions are the sums of the resolvents
+`q(z) = <u | (z - H)^-1 | u'>` of the Hamiltonian between the starts
+`c^dag |n>` and `c |n>` of the kept states, on the blocks the starts
+land in, with the shifted energies folded into the shifts:
+
+ * `G_ab(z) = (1 / Z) sum_n w_n [q^{++}_ab(E_n + z) - q^{--}_ba(E_n - z)]`
+ * `F_ab(z) = (1 / Z) sum_n w_n [q^{+-}_ab(E_n + z) - q^{+-}_ba(E_n - z)]`
+
+the conventions of `lehmann_single` and `anomalous_single`. The bath,
+the Weiss field and the self-energy are those of `FullSpectrum`, and a
+superconducting input takes the branch of `Superconducting impurity`
+with these functions in place of the full spectrum.
+
+The solver is in the manner of the Lanczos solver of EDIpack, which
+keeps the low-lying states of `e^{-beta (E - E_0)}` below a cutoff and
+evaluates the resolvents on the Krylov spaces of `c |n>` and
+`c^dag |n>` (Amaricci et al., Comput. Phys. Commun. 273, 108261
+(2022)), and at the scale of Liebsch and Ishida, who solved clusters of
+twelve to fifteen levels, the largest sector of `4.1e7` states on
+thirty-two processors, by full diagonalization up to about eight levels
+and by the excited states of an Arnoldi process beyond (J. Phys.:
+Condens. Matter 24, 053201 (2012)): eight bath levels per spin is
+their cluster of nine levels, the largest sector of 15,876 states. The
+resolvents come here from an Arnoldi factorization with shifted solves,
+where both take the Lanczos recursion.
+
+* The kept states come from `enumerate_by_weight` of
+  `src/spectrum/partial.rs`: the searches of `Partial thermal spectra`
+  under the rule of the weight alone. A first pass probes the lowest
+  state of every block; `Z_0` is the sum of their shifted weights and
+  `N` their number. The blocks are taken by their lowest state,
+  ascending, and a block of whole weight at most `cutoff Z_0 / N` is
+  left out. In an entered block the states come in ascending order and
+  the first level of shifted weight at most `cutoff Z_0` ends the
+  block: its first state that is not the partner of a state kept, two
+  eigenvalues being of one level within `1e-8 (1 + |E|)`.
+  The lowest state of all is always kept, a level never cut, and the
+  partition function `Z_K` of the kept states is at least
+  `Z_0 (1 - N cutoff)`: a state of normalized weight above
+  `cutoff / (1 - N cutoff)` is kept.
+* `omitted` is the weight owed over `Z_K`: the whole weight of a block
+  left out and `(D_p - k_p)` times the weight of the state that ended
+  an entered block. A conditional estimate, not a certificate, about
+  `cutoff` times the dimension of a block that ends by the rule: the
+  solve reports `2.0e-9` for `1e-9` on the three bath levels per spin
+  of the mean-field loop, `6.7e-8` for `1e-10` on six and `4.4e-6` on
+  eight.
+* `max_states` ends the enumeration where it is reached and leaves out
+  the blocks of the least weight; `capped` tells it and no limit is
+  refused. The default `20` holds the 12 states the three-level model
+  needs at `beta = 15`.
+* A start gives one Arnoldi basis (`arnoldi_resolvent`), of `krylov`
+  vectors at most, that solves every frequency; a resolvent is returned
+  when its true residual is at most `tolerance` times the norm of its
+  start, and the solve fails with `Error::NotConverged` when the basis
+  does not certify it. The basis needed grows with the width of the
+  spectrum and shrinks with the distance of the lowest Matsubara point
+  from the real axis: at `beta = 20` and `tolerance = 1e-10` the worst
+  residual of a start is `8.6e-7` on 200 vectors and `1.9e-11` on 400
+  for the blocks of 1,225 states of six bath levels per spin, and
+  `4.2e-8` on 200, `6.1e-10` on 400 and `1.5e-14` on 512 for the blocks
+  of 15,876 states of eight.
+* The references of the tests: on the eight-mode model of three bath
+  levels per spin the solve with nothing left out meets the full
+  spectrum within `2.8e-13` with the Lanczos search at `1e-12`, and
+  within `1.1e-11` with its default; the mean-field loop with the
+  default options takes the 33 iterations of the loop with the full
+  spectrum and ends within `6.0e-13`; six bath levels per spin, 16,384
+  states, meet the dense diagonalization of the reference script within
+  `5.3e-12` in nine minutes and eight, 262,144 states, within
+  `3.5e-11` in forty-six minutes (the numbers in `benches/log.md`).
+* `diagonalize_thermal` is not used: it takes the blocks in the order
+  they are listed, and a block ends only when it is exhausted or the
+  omitted weight over all the blocks is small, so the blocks listed
+  before the relevant ones are enumerated whole. On the star bath of
+  eight levels per spin, the sectors by particle number, a limit of 600
+  states is spent on the 502 states of the blocks `(0, 0)` to `(0, 7)`
+  and 98 of `(1, 2)`: the block of the ground state is never reached.
+
 ## Eigenstate thermalization
 
 `level_statistics` (`src/correlation/eth.rs`) takes a spectrum and
@@ -1240,6 +2209,246 @@ strictly monotone table and returns the inverse temperature whose
 linearly interpolated energy is the mean energy of the ensemble, a point
 of the table giving its own; a mean energy outside the table is refused.
 
+## Krylov exponential action
+
+`src/linalg/propagate.rs`: `exp_iht(dim, matvec, v, times, opts)` gives
+`e^{-iHt} v` for every `t` of `times`, `H` a Hermitian operator of the
+dimension `dim` given by its product `matvec(x) = H x`, with a
+certificate of the error of the result. `PropagatorOpts { krylov,
+tolerance, budget }` and `Propagated { vectors, iterations, defect,
+norm_error }` are exported flat.
+
+  * The start vector is tridiagonalized once by the three-term
+    recurrence, that of Lanczos without reorthogonalization and
+    without keeping the basis, and a second pass of the same
+    recurrence expands every result; all the times share the two
+    passes. Three vectors of the space and one output per time are
+    alive, billed against `opts.budget` before anything is allocated.
+  * The certificate: the approximation `psi_m(t)` of `m` vectors
+    leaves the basis by the coupling `beta_m`, and `|e^{-iHt} v -
+    psi_m(t)|` is at most `|v| [beta_m B(|t|) + 64 m eps |t| s]`, `s`
+    the larger of `1` and of the largest eigenvalue of `T_m` in
+    absolute value. `B(T)` bounds the integral of `|e_m^T e^{-isT_m}
+    e_1|` over `[0, T]`, by the smaller of a bound of the energy and
+    one of a series on each of `256` pieces. A result is returned once
+    its error is certified at `opts.tolerance`; otherwise
+    `Error::NotConverged`, with the number of vectors of the last
+    attempt and the largest relative bound.
+  * With `krylov` of `0` the basis is tried with `16`, `32`, `64`,
+    `128` and `256` vectors, the dimension of the space at most, and
+    the first certified one is kept; a positive `krylov` is used as it
+    is, never enlarged, and cut to what `budget` holds, `budget / (16
+    dim)` vectors: `12` at `1e7` states under the default budget.
+  * The margin `64 m eps |t| s` grows with the number of vectors, with
+    `|t|` and with the spectrum: at the default tolerance of `1e-12`
+    it exceeds the tolerance from `32` vectors on unless `theta_max
+    |t|` is below `2.2`. A long time is refused for that alone, and
+    the caller gives `tolerance`. `StateOpts` names `krylov` alone, so
+    the steps of `evolve_state` and `evolve_quench` are certified at
+    `1e-12`. The floor of `s` at `1` makes the couplings a breakdown
+    drops, below `32 eps max(|alpha|, |beta|, 1)`, count.
+  * The bound is tight where the integral it bounds is not tiny: on a
+    spectrum of the width `30` with `24` vectors the ratio of the
+    bound without the margin to the integral is `1.0017` at `t = 1`
+    and `1.00004` at `t = 2`. On a dense spectrum it is a floor: the
+    coupling the recurrence measures without reorthogonalization stays
+    of the order of the spectrum at every dimension, and the bound
+    comes down by what reaches the last vector alone.
+  * The norm of the result is kept at every dimension of the basis and
+    says nothing of the error: `norm_error` is a diagnostic, growing
+    when the recurrence loses the orthogonality of its vectors.
+  * Refused, `Error::InvalidInput`: no time or one that is not finite,
+    a `v` that is zero, not finite or of another length than `dim`,
+    and a `tolerance` that is not finite and positive.
+
+## State-vector real-time channel
+
+`src/realtime/state.rs` evolves one state vector on one block in real
+time, for a block too large for the dense evolution of `Evolution` and
+for operators of a single time: `StateEvolution { times, expectations,
+entropies, norm_error, energy_error }` holds what was recorded, the
+expectation value of the operator `o` at the recorded step `k` being
+`expectations[o][k]` and `entropies[k]` being empty unless a subsystem
+is given.
+
+ * `evolve_state(space, steps, basis, psi, dt, stride, opts)`: `steps[k]`
+   is the Hamiltonian of the step `k`, constant over the step of `dt`,
+   and `steps.len()` steps are taken from the state `psi`. A driven
+   problem takes the Hamiltonian at the midpoints of the steps, as
+   `midpoint_steps` lists them and `Evolution::piecewise` follows them.
+ * `evolve_quench(space, h, basis, psi, dt, nt, stride, opts)`: the
+   constant Hamiltonian `h`, its operator being built once;
+   `energy_error` is the absolute change of `<H>` from the first step
+   to the last, which the evolution conserves, and `0` for
+   `evolve_state`.
+ * The state is recorded on the step `0` and on every `stride`-th step
+   after it, at the time `k dt`.
+ * `StateOpts { observables, system, krylov }`: the operators of a
+   single time, constant and measured on the recorded steps only; the
+   factors of the subsystem whose entanglement entropy is recorded; the
+   number of Krylov vectors of a step, `0` choosing it as
+   `PropagatorOpts::krylov` does.
+ * Every step is one call of `exp_iht` on the action of the Hamiltonian
+   of the step on the block: a step that `exp_iht` does not certify
+   within its tolerance is `Error::NotConverged`, and `norm_error` is
+   the largest bound of the norm over the steps. The operators of two
+   times still go through `Evolution`.
+ * The operator of a step and the observables are built by
+   `Action::on_block`: on a Fock block by its leak rule, on a projected
+   one by `check_block_invariance`, so that an operator leaving the
+   block is `Error::InvalidInput` before a step is taken. On a
+   projected block the observables commute with the projection: the
+   double occupancy of one site is refused on a block of a momentum,
+   the sum of it over the sites is taken.
+ * `reduced_state(space, system, basis, psi)`, in
+   `src/realtime/reduced.rs`, is the reduced density matrix of the
+   subsystem in the state `psi`: the states of the sector alone, a
+   projected block lifted by `Action::lift`, the amplitudes grouped by
+   the configuration of the environment as `reduced_pure` groups them
+   and signed by the environment modes below the system; the matrix and
+   the workspace of its eigendecomposition are billed against
+   `DENSE_BUDGET` before anything is allocated, and the entropy is
+   `entanglement_entropy(rho)`. The sign cancels between the two
+   amplitudes of a matrix element in a block of a fixed particle number
+   unless an environment mode lies between the modes of the system.
+ * Refused, all `Error::InvalidInput` with the name of the function at
+   the head of the message: a step that is not finite and positive, no
+   step, a stride of `0`, a state without one amplitude per state of the
+   block.
+ * `RealTime::quench_constant` starts from the thermal state at the
+   inverse temperature given: for the state to be the ground state the
+   weight of the first excited state has to be small, and `60` leaves
+   `1.5e-2` of it on the XXZ ring of 8 spins, whose gap is `0.07`. The
+   comparisons of the tests agree with the dense evolution to
+   `1.2e-14`.
+ * The reference is `tools/edref/python/ref_state_evolution.py`: the
+   anisotropy quench `delta = 0.6 -> 0` of the ring of 14 spins, the
+   `Sz = 0` sector of 3432 states, `<S^z_0 S^z_r(t)>` for `r < 8` and
+   `t < 6`; `state_heisenberg_l14`, in a release build, meets the 48
+   values to `3.8e-15`.
+
+## High-harmonic generation
+
+`src/realtime/hhg.rs`: `hhg(space, basis, psi, lattice, hopping, u,
+mu, pulse, axis, dt, nt, omegas, window, krylov)` gives the current
+of the state `psi` on the block `basis` under the pulse `pulse`
+along the axis `axis`, and its spectrum; `Hhg` holds the instants,
+the current, the frequencies and the intensity.
+
+  * `Pulse { e0, omega, t0, sigma }` is the pulse of Murakami, PRB
+    103, 035110 (2021), with `u = t - t0`: the field `E(t) = E0 g(u)
+    [cos(Omega u) - (u / (Omega sigma^2)) sin(Omega u)]` and the
+    vector potential `A(t) = -(E0 / Omega) g(u) sin(Omega u)`, `E =
+    -dA/dt`, the envelope `g(u) = exp[-u^2 / (2 sigma^2)]`;
+    `vector_potential` and `field` are the two. A bond of the
+    displacement `d` along the axis carries the Peierls phase
+    `A(t) d` (`e = hbar = 1`).
+  * The step `k` of the width `dt` is driven by the Peierls
+    Hamiltonian `hubbard_peierls` at the vector potential of the
+    midpoint of the step, `(k + 1/2) dt`, and the state crosses a
+    step by `exp_iht` with at most `krylov` vectors: the series of
+    the drive is the one of the pulse sampled at the midpoints, as
+    for `evolve_state`. At the end `t_k = k dt` of a step the current
+    operator `J_axis = dH / dA`, `current_at` at `A(t_k)`, and the
+    state are taken at the same instant and `<psi(t_k)|J_axis(t_k)
+    |psi(t_k)>` is recorded: `nt + 1` values from the instant `0`.
+  * The spectrum is `I(omega) = omega^2 |sum_k (J_k - J_bar) w(t_k)
+    e^{i omega t_k} dt|^2`, `J_bar` the mean of the record and
+    `w(t) = exp[-(t - t0)^2 / (2 window^2)]` the window, at every
+    frequency of `omegas` as given: the multiples of `Omega` are not
+    assumed.
+  * The hopping must carry no flux: the state is taken to be the one
+    before the pulse, without one. The system keeps oscillating after
+    the pulse, so the record has to outlast it by several windows:
+    cut `2.5` windows after the centre of the pulse, the dimer
+    without the interaction left `4e-2` of its third harmonic between
+    the harmonics; `6` windows leave `4.3e-7` at `3.5 Omega`.
+  * What is found between the harmonics is the tail of the lines
+    around: the harmonics and the side bands `w0 +- n Omega` of the
+    transition frequency `w0`. For the dimer, `w0 = 2`: at `Omega =
+    2.5` the ratio `I(3.5 Omega) / I(3 Omega)` is `4.3e-7` for `E0 =
+    0.2` and `2.3e-6` for `E0 = 1`; in resonance, `Omega = 2`, it is
+    `1.5e-4` at `E0 = 0.2` and `5.3e-3` at `E0 = 0.5`; at `Omega =
+    1.5` the side band `w0 + 2 Omega = 5` lies a quarter from `3.5
+    Omega` and the ratio is `2.8e-2`.
+  * Refused, `Error::InvalidInput` with `hhg:` at the head of the
+    message: an `omega` of the pulse, a `sigma` or a `window` that is
+    not finite and positive, an `e0` or a `t0` that is not finite,
+    `omegas` empty or holding a frequency that is not finite, a flux
+    in the hopping, a step that is not finite and positive, no step,
+    a state without one amplitude per state of the block, and a
+    space other than the one of the lattice. The lattice, the `u`
+    and the `axis` are judged by `hubbard_peierls` and `current_at`.
+  * The tests: the Hubbard dimer agrees with the dense drive by the
+    same step Hamiltonians, `Evolution::piecewise` tracking the
+    current and the kinetic energy of the bonds at the vector
+    potential zero, to `2.9e-14` over 400 steps; on a chain, every
+    bond of the displacement `1`, `J(a) = cos(a) J(0) + sin(a) tau`.
+    The open chain of 4 sites without the interaction agrees with
+    `tools/edref/python/ref_hhg.py`, the single particles by a
+    Runge-Kutta scheme under the Hamiltonians of the midpoints, to
+    `3.6e-15`. For the dimer without the interaction the six
+    intensities are those of the script, `1e-6` for the odd harmonics
+    and `3.5 Omega`, `1e-5` for the even ones, which stand below
+    `2e-11` of the third; the spectrum is even in the frequency.
+
+## Contour Green's functions
+
+`src/greens/contour.rs` gives `G_c(z_1, z_2) = -i Tr[rho T_c c_a(z_1)
+c_b^dag(z_2)]` on the L-shaped contour from one `Lehmann`
+representation, with `c_a(z) = e^{i z H} c_a e^{-i z H}`: the Matsubara
+function on the imaginary branch, the two-branch Keldysh form on the
+forward and the backward branch, and the three-branch
+Konstantinov-Perel form on all three. The form of the definition is
+the one of KeldyshED.jl; no paper accompanies it, and the branches are
+tied together by the identities below.
+
+ * `Branch::{Forward, Backward, Imaginary}`: `z = t` on the two real
+   branches, any finite `t`; `z = -i tau` on the imaginary branch,
+   `tau` in `[0, beta]`.
+ * The order along the contour: the forward branch with the time
+   ascending, the backward branch with the time descending, a smaller
+   `t` lying later there, the imaginary branch with `tau` ascending,
+   and every point of a branch after every point of the branch before
+   it. `T_c` puts the operator of the later point on the left, the
+   exchange of the two fermion operators giving a minus sign.
+ * `ContourGreen::new(lehmann, a, b)` takes a channel of the
+   representation and `component(branch1, time1, branch2, time2)` one
+   point on each of two branches; `contour_green(..)` is the two in one
+   call. Two points coinciding on a branch, a `tau` outside
+   `[0, beta]`, a time that is not finite and a channel that was not
+   computed are `Error::InvalidInput`, the message naming the method.
+ * A representation with a masked state is refused: the identities
+   below hold for the thermal trace over every state alone.
+ * The sum is the kernel `K_rc` of `Lehmann`, the row state `r` and the
+   column state `c`, with the phase `e^{i (E_r - E_c) (t_1 - t_2)}` and
+   the weight of `tau`, `e^{-(beta - tau) E}` for the origin of the
+   trace and `e^{-tau E}` for the other state. The origin is the row
+   state and the factor `-i` when `z_1` lies later, the column state
+   and `+i` otherwise. The real part of a point of the imaginary branch
+   is zero; `tau` is zero between two real points, the `tau` of the
+   imaginary point when there is one, and the distance of the two
+   points on the imaginary branch.
+ * With `G^>`, `G^<` and `G(tau)` the functions of `Lehmann`:
+   `G(t, -i 0) = G^<(t)`, `G(t, -i beta) = -G^>(t)`,
+   `G(-i 0, t) = G^>(-t)` and `G(-i beta, t) = -G^<(-t)`, the real
+   point lying on either real branch; `G(-i tau_1, -i tau_2)` is
+   `i G(tau_1 - tau_2)` for `tau_1 > tau_2` and
+   `-i G(beta + tau_1 - tau_2)` for `tau_1 < tau_2`, the
+   antiperiodicity `G(tau - beta) = -G(tau)` included; from the
+   forward branch to itself `G^>(t_1 - t_2)` for `t_1 > t_2` and
+   `G^<(t_1 - t_2)` for `t_1 < t_2`, from the backward branch to
+   itself the other way round; from the forward to the backward branch
+   `G^<(t_1 - t_2)`, from the backward to the forward one
+   `G^>(t_1 - t_2)`. On the Hubbard dimer at `beta = 5` the identities
+   hold to `2.3e-16`.
+ * The reference is `tools/edref/python/ref_contour.py`, the dimer by
+   dense matrices of numpy and `c(z)` explicit for each of its complex
+   times, the trace and the ordering taken literally; the arrangement
+   of its exponentials is checked against the definition at 40 digits
+   by `mpmath`. `tests/fixtures/contour.json` holds 27 cases, and
+   `contour_green` meets its 54 values to `3e-15`.
+
 ## Executables
 
 The five executables `rusted-dmft`, `rusted-impurity`, `rusted-spin`,
@@ -1280,6 +2489,18 @@ and imaginary part, a matrix a column per mode.
 * `rusted-xas`: `xas` the incident energy and the absorption;
   `rixs_pi`, `rixs_sigma` the incident energy, the energy loss and the
   intensity.
+
+`--solver` picks the impurity solver of `rusted-dmft`: `spectrum`,
+the default and the full spectrum, `ground`, the zero temperature of
+the ensemble, or `lanczos`, `LanczosSolver` with `--cutoff`,
+`--max-states` and `--krylov`, `1e-9`, `20` and `200` by default. By
+`lanczos` four comments end the output, `# lanczos kept`, `# lanczos
+omitted`, `# lanczos capped` and `# lanczos max_residual`, the report
+of the last solve of the loop: the loop reaches a solver through
+`ImpuritySolver::solve`, which carries no report, so the program
+wraps the solver in an adapter that keeps the report of the last
+`solve_with_report`. By `spectrum` the output is that of the
+reference file, unchanged.
 
 The presets `siam`, `1v1c` and `2v1c` of `rusted-xas` are the models of
 the EDRIXS fixtures `spectra_siam`, `spectra_1v1c` and `spectra_2v1c`:
@@ -1385,6 +2606,41 @@ in the parity block of the rotation by `pi` about the `x` axis, 170
 products in two passes; the thermal enumeration of that sector at
 `beta = 40` kept two states in 461 products.
 
+`tests/scale_phase2.rs` holds the acceptance of the second scale-up at
+a million states on the same pattern: six cases, all ignored, against
+`tools/edref/python/ref_phase2.py`, and two written and not run,
+`ltlm_heisenberg_l26` and `dynamics_heisenberg_l26`, which are not among
+the cases that must pass: a case is run by its name. A reference energy
+is met within `1e-8`, every residual within `1e-10`; no gate is set on
+the seconds. The six passed on 2026-12-09, `benches/log.md` holding the
+numbers.
+
+ * `ltlm_heisenberg_l22`: the `Sz = 0` sector of the ring of 22 spins,
+   705,432 states, at `beta = 10` and `20` with four low states and
+   eight start vectors of a Krylov space of 100: the four low states
+   against the reference, and the energy and the entropy within three
+   standard errors of the reference, two of the estimate and `1e-4` and
+   `1e-3`.
+ * `tpq_heisenberg_l22`: the same sector with two start vectors, the
+   energy within `5e-3 max(1, |E|)` of the reference of `ltlm`, the size
+   of the typicality error.
+ * `momentum2d_hubbard_square4x4`: the block of the momentum `(0, 0)`
+   of the `(4, 4)` sector of the `4 x 4` torus, 3,312,400 states, its
+   dimension and its lowest eigenvalue against the reference.
+ * `time_reversal_hubbard_square4x3`: the `(2, 2)` sector of the `4 x 3`
+   torus, 4,356 states, passes `TimeReversal::check` under the flux
+   `0.5` and fails it under the flux `0.25`.
+ * `conductivity_hubbard_l12`: the block of the momentum `0` of the
+   `(6, 6)` sector of the Hubbard ring of 12 sites, the residual of the
+   sum rule within `1e-6` of it. The ground state of the ring lies in
+   the block of the momentum `pi`; the case closes the sum rule on the
+   lowest state of the momentum `0`, as the plan wrote it.
+ * `conductivity_hubbard_l12_pi`: the block of the momentum `pi` of the
+   same sector, which holds the ground state of the ring, added by the
+   decision of the user: its lowest eigenvalue against the reference of
+   the ring, `<tau>` and `D_opt` against the reference within `1e-8`,
+   and the sum rule.
+
 ## Public interface changes
 
 What the scale-up of 2026-12-08 changed in the interface of the crate,
@@ -1409,6 +2665,52 @@ for a caller of the versions before it.
    they refused one held as a dense transform. On the Lanczos path of
    `xas_lanczos` and `rixs_lanczos` the one-core-hole blocks must still
    be Fock blocks.
+
+The second scale-up, of 2026-12-09, added thirty-nine names to the root
+of the crate and removed none, 229 before and 268 after:
+
+ * the lattices and their models: `Lattice`, `Bond`, `Hopping`,
+   `Exchange`, `hubbard_lattice`, `heisenberg_lattice`, `tj_lattice`,
+   `kondo_lattice`, `current` and `bond_kinetic`;
+ * the resolvent and the symmetries: `ResolventOpts`, `resolvent`,
+   `Translation2d`, `TimeReversal`, `Kramers` and `kramers_partners`;
+ * the thermal sums and the spectra: `Ltlm`, `LtlmOpts`, `ltlm`, `Tpq`,
+   `TpqOpts`, `TpqState`, `canonical_tpq`, `Terminator`, `Dynamics`,
+   `DynamicsOpts`, `DynamicsPart`, `dynamics_zero`, `dynamics_low`,
+   `dynamics_thermal`, `dynamics_thermal_part` and `dynamics_merge`;
+ * the transport: `SpinComponent`, `TransportOpts`, `Transport`,
+   `Drude`, `conductivity`, `spin_scattering` and `density_scattering`.
+
+A block of two translations, `Translation2d::projection`, is written in
+a form of its own, with the orders, the momentum and the orbits: the
+forms of before are read as before, and this one the versions before do
+not read.
+
+The steps after the tenth, of 2026-12-09 to 2026-12-11, added
+forty-seven names to the root of the crate and removed none, 268
+before and 315 after:
+
+ * the response and the Green's functions on the contour:
+   `Nonlinear`, `response_functions`, `Width`, `Branch`,
+   `ContourGreen` and `contour_green`;
+ * the linear algebra: `ArnoldiOpts`, `Shifted`, `arnoldi_resolvent`,
+   `PropagatorOpts`, `Propagated` and `exp_iht`;
+ * the atomic data and the momenta of the models: `AtomicShells`,
+   `atom_data`, `atom_keys`, `edge_data`, `edge_data_all`, `elements`,
+   `Wybourne`, `crystal_field_wybourne`, `cubic_f`, `clebsch_gordan`
+   and `jj_basis`;
+ * the propagation in time: `StateEvolution`, `StateOpts`,
+   `evolve_state`, `evolve_quench`, `reduced_state`, `Pulse`, `Hhg`
+   and `hhg`;
+ * the spectra: `XpsOpts`, `xps`, `Phonon`, `franck_condon`,
+   `xas_vibronic`, `Rotation`, `rotation`, `euler`, `rotated_light`
+   and `rotated_scattering`;
+ * the symmetries: `AngularObject`, `Orbital`, `SuN` and `SuNMember`;
+ * the impurity solver: `LanczosSolver` and `LanczosReport`.
+
+The count is that of the names in the re-exports in braces, as in the
+paragraph above; `Complex` and `Error` are re-exported alone, and with
+them the totals are 231 and 317.
 
 ## Errors
 

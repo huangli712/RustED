@@ -14,7 +14,7 @@ use crate::basis::{Sector, State};
 use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
-use crate::symmetry::{ImageBasis, Orbit, OrbitBasis, Parity};
+use crate::symmetry::{ImageBasis, Orbit, Orbit2, Orbit2Basis, OrbitBasis, Parity};
 
 use crate::capacity::DENSE_BUDGET;
 
@@ -56,9 +56,10 @@ impl BlockBasis {
 /// The projection of a sector onto a subspace: the columns of the
 /// transform are the projected basis vectors in the Fock basis of the
 /// sector. The transform is held as a dense matrix, or as the data of
-/// the symmetry it comes from, the orbits of a translation or the
-/// images of an involution, from which the matrix is generated the
-/// first time it is asked for and kept from then on. One deserialized
+/// the symmetry it comes from, the orbits of a translation, of two
+/// translations or the images of an involution, from which the matrix is
+/// generated the first time it is asked for and kept from then on. One
+/// deserialized
 /// with a transform has one row per state of its sector; its columns
 /// are not checked for orthonormality.
 pub struct Projection {
@@ -80,6 +81,10 @@ pub(crate) enum Kind {
 
     /// The orbits of a translation that its momentum holds.
     Orbits(Box<OrbitBasis>),
+
+    /// The orbits of two commuting translations that their momentum
+    /// holds.
+    Orbits2(Box<Orbit2Basis>),
 
     /// The images of an involution with their phases.
     Images(Box<ImageBasis>),
@@ -106,6 +111,7 @@ impl PartialEq for Projection {
             && match (&self.kind, &other.kind) {
                 (Kind::Dense(a), Kind::Dense(b)) => a == b,
                 (Kind::Orbits(a), Kind::Orbits(b)) => a == b,
+                (Kind::Orbits2(a), Kind::Orbits2(b)) => a == b,
                 (Kind::Images(a), Kind::Images(b)) => a == b,
                 _ => false,
             }
@@ -129,6 +135,16 @@ impl fmt::Debug for Projection {
                 basis.orbits.len(),
                 basis.momentum,
                 basis.order
+            ),
+            Kind::Orbits2(basis) => write!(
+                f,
+                "Projection {{ from: {:?}, orbits: {} held at the momentum ({}, {}) of the orders ({}, {}) }}",
+                self.from,
+                basis.orbits.len(),
+                basis.kx,
+                basis.ky,
+                basis.lx,
+                basis.ly
             ),
             Kind::Images(basis) => write!(
                 f,
@@ -249,6 +265,7 @@ impl Projection {
         match &self.kind {
             Kind::Dense(matrix) => matrix.ncols(),
             Kind::Orbits(basis) => basis.orbits.len(),
+            Kind::Orbits2(basis) => basis.orbits.len(),
             Kind::Images(basis) => basis.dimension(),
         }
     }
@@ -269,6 +286,7 @@ impl Projection {
                 .filter(|&p| (0..matrix.ncols()).any(|k| matrix.get(p, k) != Complex::ZERO))
                 .collect(),
             Kind::Orbits(basis) => basis.positions(),
+            Kind::Orbits2(basis) => basis.positions(),
             Kind::Images(basis) => basis.positions(),
         };
         positions.sort_unstable();
@@ -288,6 +306,7 @@ impl Projection {
         Ok(match &self.kind {
             Kind::Dense(matrix) => matrix.clone(),
             Kind::Orbits(basis) => basis.transform(rows),
+            Kind::Orbits2(basis) => basis.transform(rows),
             Kind::Images(basis) => basis.transform(rows),
         })
     }
@@ -308,6 +327,10 @@ struct ProjectionRef<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     orbits: Option<OrbitRef<'a>>,
 
+    /// The orbits of two translations.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    orbits2: Option<Orbit2Ref<'a>>,
+
     /// The images of an involution.
     #[serde(skip_serializing_if = "Option::is_none")]
     images: Option<ImageRef<'a>>,
@@ -324,6 +347,21 @@ struct OrbitRef<'a> {
 
     /// The orbits held, in their order.
     orbits: &'a [Orbit],
+}
+
+/// The orbits of two translations a momentum holds.
+#[derive(Serialize)]
+struct Orbit2Ref<'a> {
+    /// The orders of the two translations.
+    lx: usize,
+    ly: usize,
+
+    /// The indices of the momentum.
+    kx: usize,
+    ky: usize,
+
+    /// The orbits held, in their order.
+    orbits: &'a [Orbit2],
 }
 
 /// The images of an involution with their phases.
@@ -354,6 +392,10 @@ struct ProjectionData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     orbits: Option<OrbitData>,
 
+    /// The orbits of two translations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    orbits2: Option<Orbit2Data>,
+
     /// The images of an involution.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     images: Option<ImageData>,
@@ -370,6 +412,21 @@ struct OrbitData {
 
     /// The orbits held, in their order.
     orbits: Vec<Orbit>,
+}
+
+/// The orbits of two translations a momentum holds.
+#[derive(Deserialize)]
+struct Orbit2Data {
+    /// The orders of the two translations.
+    lx: usize,
+    ly: usize,
+
+    /// The indices of the momentum.
+    kx: usize,
+    ky: usize,
+
+    /// The orbits held, in their order.
+    orbits: Vec<Orbit2>,
 }
 
 /// The images of an involution with their phases.
@@ -389,8 +446,8 @@ impl Serialize for Projection {
     /// Only the canonical data: the dense transform, or the orbits or
     /// the images a structured projection is held as.
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let (transform, orbits, images) = match &self.kind {
-            Kind::Dense(matrix) => (Some(matrix), None, None),
+        let (transform, orbits, orbits2, images) = match &self.kind {
+            Kind::Dense(matrix) => (Some(matrix), None, None, None),
             Kind::Orbits(basis) => (
                 None,
                 Some(OrbitRef {
@@ -399,8 +456,22 @@ impl Serialize for Projection {
                     orbits: &basis.orbits,
                 }),
                 None,
+                None,
+            ),
+            Kind::Orbits2(basis) => (
+                None,
+                None,
+                Some(Orbit2Ref {
+                    lx: basis.lx,
+                    ly: basis.ly,
+                    kx: basis.kx,
+                    ky: basis.ky,
+                    orbits: &basis.orbits,
+                }),
+                None,
             ),
             Kind::Images(basis) => (
+                None,
                 None,
                 None,
                 Some(ImageRef {
@@ -414,6 +485,7 @@ impl Serialize for Projection {
             from: &self.from,
             transform,
             orbits,
+            orbits2,
             images,
         }
         .serialize(serializer)
@@ -421,8 +493,9 @@ impl Serialize for Projection {
 }
 
 impl<'de> Deserialize<'de> for Projection {
-    /// Exactly one of the transform, the orbits and the images, the
-    /// structured data checked as its constructor checks it.
+    /// Exactly one of the transform, the orbits of a translation, those
+    /// of two translations and the images, the structured data checked as
+    /// its constructor checks it.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Projection, D::Error> {
         ProjectionData::deserialize(deserializer)?
             .try_into()
@@ -439,12 +512,14 @@ impl TryFrom<ProjectionData> for Projection {
                 from,
                 transform: Some(transform),
                 orbits: None,
+                orbits2: None,
                 images: None,
             } => Projection::new(from, transform).map_err(|err| err.to_string()),
             ProjectionData {
                 from,
                 transform: None,
                 orbits: Some(data),
+                orbits2: None,
                 images: None,
             } => {
                 let basis =
@@ -459,6 +534,22 @@ impl TryFrom<ProjectionData> for Projection {
                 from,
                 transform: None,
                 orbits: None,
+                orbits2: Some(data),
+                images: None,
+            } => {
+                let basis =
+                    Orbit2Basis::new(data.lx, data.ly, data.kx, data.ky, data.orbits, &from)
+                        .map_err(|err| err.to_string())?;
+                Ok(Projection::structured(
+                    from,
+                    Kind::Orbits2(Box::new(basis)),
+                ))
+            }
+            ProjectionData {
+                from,
+                transform: None,
+                orbits: None,
+                orbits2: None,
                 images: Some(data),
             } => {
                 let basis =
@@ -470,7 +561,7 @@ impl TryFrom<ProjectionData> for Projection {
                 ))
             }
             _ => Err(
-                "Projection: exactly one of a transform, the orbits of a translation and the images of an involution"
+                "Projection: exactly one of a transform, the orbits of a translation, the orbits of two translations and the images of an involution"
                     .to_owned(),
             ),
         }

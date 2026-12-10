@@ -12,6 +12,7 @@ use crate::complex::Complex;
 use crate::error::Error;
 use crate::ops::{Elem, Expr, Term};
 
+use crate::models::angular_momentum;
 use crate::models::gaunt;
 use crate::models::real_order;
 
@@ -50,6 +51,24 @@ pub enum TransitionKind {
 
     /// An electric quadrupole transition.
     Quadrupole {
+        /// The radial matrix element.
+        radial: f64,
+    },
+
+    /// A magnetic dipole transition, `(L + 2 S) . (k x epsilon)` with
+    /// `k` the direction of the photon and `epsilon` its polarization:
+    /// the core and the valence shell are of one angular momentum.
+    MagneticDipole {
+        /// The radial matrix element of the orbital part `L`.
+        radial_l: f64,
+
+        /// The radial matrix element of the spin part `2 S`.
+        radial_s: f64,
+    },
+
+    /// An electric octupole transition, the rank three part of the third
+    /// order of the long-wavelength expansion.
+    Octupole {
         /// The radial matrix element.
         radial: f64,
     },
@@ -157,6 +176,169 @@ impl Geometry {
     }
 }
 
+/// A rotation of the local coordinate axes of the ion: `r[i][j]` is the
+/// `i`-th component in the laboratory of its `j`-th axis, the columns
+/// being the local axes in the laboratory frame, so that a vector `v`
+/// of the laboratory reads `r^T v` in the local frame.
+pub type Rotation = [[f64; 3]; 3];
+
+/// The rotation of the local axes which make the `x_axis` and the
+/// `y_axis` their first two: the first is normalized, the second is
+/// made orthogonal to the first and normalized, the third is their
+/// cross product.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for a vector that is zero or not
+/// finite, and for a `y_axis` parallel to the `x_axis`.
+pub fn rotation(x_axis: [f64; 3], y_axis: [f64; 3]) -> Result<Rotation, Error> {
+    let refuse = |what: &str| Error::InvalidInput(format!("rotation: {what}"));
+    let norm = dot(x_axis, x_axis).sqrt();
+    if !norm.is_finite() || norm == 0.0 {
+        return Err(refuse("the x axis is the zero vector or is not finite"));
+    }
+    let first = x_axis.map(|x| x / norm);
+    let offset = dot(first, y_axis);
+    let second = std::array::from_fn(|i| y_axis[i] - offset * first[i]);
+    let norm = dot(second, second).sqrt();
+    if !norm.is_finite() || norm <= 1e-12 * dot(y_axis, y_axis).sqrt() {
+        return Err(refuse(
+            "the y axis is zero, not finite or parallel to the x axis",
+        ));
+    }
+    let second = second.map(|x| x / norm);
+    let third = cross(first, second);
+    Ok(std::array::from_fn(|i| [first[i], second[i], third[i]]))
+}
+
+/// The rotation of the Euler angles `alpha`, `beta` and `gamma` in the
+/// convention `z - y - z` of the moving frame: the local axes start
+/// along the laboratory ones and turn by `alpha` about the local `z`
+/// axis, by `beta` about the new local `y` axis and by `gamma` about the
+/// new local `z` axis. The columns of the matrix are the axes thus
+/// turned: with `euler(0, pi / 2, 0)` the laboratory `x` axis reads as
+/// the local `z` axis.
+pub fn euler(alpha: f64, beta: f64, gamma: f64) -> Rotation {
+    let about_z = |angle: f64| {
+        let (sin, cos) = angle.sin_cos();
+        [[cos, -sin, 0.0], [sin, cos, 0.0], [0.0, 0.0, 1.0]]
+    };
+    let (sin, cos) = beta.sin_cos();
+    let about_y = [[cos, 0.0, sin], [0.0, 1.0, 0.0], [-sin, 0.0, cos]];
+    times(&times(&about_z(alpha), &about_y), &about_z(gamma))
+}
+
+/// The light and its `direction` of propagation read in the frame of
+/// the local axes turned by the `r`: the polarization of linear light,
+/// the axis of circular light and the `direction` become `r^T v`. The
+/// handedness of circular light stands, a rotation keeping the
+/// orientation; isotropic light has no direction.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` if `r` is not a rotation: columns of
+/// unit length, orthogonal, of determinant `1`, within `1e-12`.
+pub fn rotated_light(
+    light: &Light,
+    direction: Option<[f64; 3]>,
+    r: &Rotation,
+) -> Result<(Light, Option<[f64; 3]>), Error> {
+    check(r, "rotated_light")?;
+    let light = match *light {
+        Light::Linear { epsilon } => Light::Linear {
+            epsilon: local(r, epsilon),
+        },
+        Light::Circular { handedness, axis } => Light::Circular {
+            handedness,
+            axis: local(r, axis),
+        },
+        Light::Isotropic => Light::Isotropic,
+        Light::Unpolarized => Light::Unpolarized,
+    };
+    Ok((light, direction.map(|v| local(r, v))))
+}
+
+/// The light and the geometry of a scattering read in the frame of the
+/// local axes turned by the `r`: the light as `rotated_light` gives it,
+/// the incident direction as `r^T incoming`, the scattering angle and
+/// the analysis unchanged. The scattering plane of linearly polarized
+/// light is held by the polarization and turns with the light, so its
+/// `azimuth` stands. Otherwise the plane is set by the first transverse
+/// vector of the incident direction, a rule of the laboratory frame,
+/// and the `azimuth` is taken again in the turned frame.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` if `r` is not a rotation, and for the
+/// light that is not linearly polarized and does not travel along the
+/// incident direction, by `transverse`.
+pub fn rotated_scattering(
+    light: &Light,
+    geometry: &Geometry,
+    r: &Rotation,
+) -> Result<(Light, Geometry), Error> {
+    check(r, "rotated_scattering")?;
+    let incoming = geometry.incoming;
+    // the reference vector of the scattering plane before the turn, as
+    // `outgoing` takes it
+    let first = match light {
+        Light::Linear { epsilon } => *epsilon,
+        Light::Circular { axis, .. } => transverse(*axis).0,
+        _ => transverse(incoming).0,
+    };
+    let second = cross(incoming, first);
+    let (sin, cos) = geometry.azimuth.sin_cos();
+    let reference = std::array::from_fn(|i| cos * first[i] + sin * second[i]);
+    let (light, _) = rotated_light(light, None, r)?;
+    let (incoming, reference) = (local(r, incoming), local(r, reference));
+    let azimuth = match light {
+        Light::Linear { .. } => geometry.azimuth,
+        _ => {
+            let first = transverse(incoming).0;
+            let second = cross(incoming, first);
+            dot(reference, second).atan2(dot(reference, first))
+        }
+    };
+    Ok((
+        light,
+        Geometry {
+            incoming,
+            angle: geometry.angle,
+            azimuth,
+            analysis: geometry.analysis,
+        },
+    ))
+}
+
+/// The vector `v` of the laboratory in the frame of the local axes,
+/// `r^T v`.
+fn local(r: &Rotation, v: [f64; 3]) -> [f64; 3] {
+    std::array::from_fn(|j| (0..3).map(|i| r[i][j] * v[i]).sum())
+}
+
+/// The product of two matrices.
+fn times(a: &Rotation, b: &Rotation) -> Rotation {
+    std::array::from_fn(|i| std::array::from_fn(|j| (0..3).map(|k| a[i][k] * b[k][j]).sum()))
+}
+
+/// The matrix is a rotation: its columns are of unit length and
+/// orthogonal, of determinant `1`, within the tolerance.
+fn check(r: &Rotation, caller: &str) -> Result<(), Error> {
+    let (a, b, c) = (
+        std::array::from_fn(|i| r[i][0]),
+        std::array::from_fn(|i| r[i][1]),
+        std::array::from_fn(|i| r[i][2]),
+    );
+    let unit = |v: [f64; 3]| (dot(v, v) - 1.0).abs() <= TOLERANCE;
+    let orthogonal = [(a, b), (a, c), (b, c)]
+        .iter()
+        .all(|(one, other)| dot(*one, *other).abs() <= TOLERANCE);
+    let determinant = dot(a, cross(b, c));
+    if !unit(a) || !unit(b) || !unit(c) || !orthogonal || (determinant - 1.0).abs() > TOLERANCE {
+        return Err(Error::InvalidInput(format!(
+            "{caller}: the matrix is not a rotation: orthonormal columns, determinant 1"
+        )));
+    }
+    Ok(())
+}
+
 /// The angular momenta of the core shell and of the valence shell of
 /// the `transition`.
 fn shells(space: &Space, transition: &Transition) -> Result<(usize, usize), Error> {
@@ -189,10 +371,17 @@ fn shells(space: &Space, transition: &Transition) -> Result<(usize, usize), Erro
             "transition: a core orbital is among the valence orbitals".to_owned(),
         ));
     }
-    Ok((
+    let (lc, lv) = (
         (transition.core.len() - 2) / 4,
         (transition.valence.len() - 2) / 4,
-    ))
+    );
+    if matches!(transition.kind, TransitionKind::MagneticDipole { .. }) && lc != lv {
+        return Err(Error::InvalidInput(format!(
+            "transition: a magnetic dipole transition is within shells of one angular momentum, \
+             core {lc} and valence {lv}"
+        )));
+    }
+    Ok((lc, lv))
 }
 
 /// The dot product.
@@ -207,6 +396,13 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
         a[2] * b[0] - a[0] * b[2],
         a[0] * b[1] - a[1] * b[0],
     ]
+}
+
+/// The cross product `k x epsilon` of a real and a complex vector.
+fn crossed(k: [f64; 3], epsilon: [Complex; 3]) -> [Complex; 3] {
+    std::array::from_fn(|i| {
+        epsilon[(i + 2) % 3].scale(k[(i + 1) % 3]) - epsilon[(i + 1) % 3].scale(k[(i + 2) % 3])
+    })
 }
 
 /// Whether `v` is a unit vector.
@@ -234,9 +430,10 @@ fn complex(v: [f64; 3]) -> [Complex; 3] {
 
 /// The matrix `<v| T |c>` over the spin orbitals of the valence shell
 /// (the rows) and of the core shell (the columns), without the radial
-/// matrix element: `T` is `epsilon . r^` for a dipole transition and
-/// `(epsilon . r^)(k . r^)` for a quadrupole one, the photon traveling
-/// along `k`.
+/// matrix element: `T` is `epsilon . r^` for a dipole transition,
+/// `(epsilon . r^)(k . r^)` for a quadrupole one and the rank three part
+/// of `(epsilon . r^)(k . r^)^2` for an octupole one, the photon
+/// traveling along `k`.
 fn angular(
     transition: &Transition,
     lc: usize,
@@ -272,6 +469,11 @@ fn angular(
                     })
                     .sum()
             }
+            TransitionKind::Octupole { .. } => octupole(epsilon, k, lv, mv, lc, mc),
+            // the magnetic dipole acts within a shell, by `magnetic`
+            TransitionKind::MagneticDipole { .. } => {
+                unreachable!("the magnetic dipole is built by `magnetic`")
+            }
         }
     };
     let (core, valence) = (real_order(lc), real_order(lv));
@@ -291,6 +493,89 @@ fn angular(
         .collect()
 }
 
+/// `<v| (epsilon . r^)(k . r^)^2 |c>` in its rank three part, without
+/// `radial`: the two factors `k . r^` go to the rank two, the component
+/// `sum_jk k_j k_k gaunt(2, m, 1, j, 1, k)` of the symmetrized `k (x) k`
+/// tensor, then with `epsilon . r^` to the rank three; the sums over the
+/// Cartesian components follow `CARTESIAN`, and `r^ = sqrt(4 pi / 3) Y_1`
+/// three times gives the factor. The selection rules are those of the
+/// last Gaunt coefficient, `|l_v - l_c| <= 3 <= l_v + l_c` and `l_v + l_c
+/// + 3` even.
+fn octupole(
+    epsilon: [Complex; 3],
+    k: [f64; 3],
+    lv: usize,
+    mv: isize,
+    lc: usize,
+    mc: isize,
+) -> Complex {
+    let mut total = Complex::ZERO;
+    for &m3 in real_order(3).iter() {
+        let mut rank = Complex::ZERO;
+        for &m in real_order(2).iter() {
+            // the component `m` of the rank two of `k (x) k`
+            let tensor: f64 = (0..3)
+                .flat_map(|j| (0..3).map(move |n| (j, n)))
+                .map(|(j, n)| k[j] * k[n] * gaunt(2, m, 1, CARTESIAN[j], 1, CARTESIAN[n]))
+                .sum();
+            let vector: Complex = (0..3)
+                .map(|i| epsilon[i].scale(tensor * gaunt(3, m3, 2, m, 1, CARTESIAN[i])))
+                .sum();
+            rank += vector;
+        }
+        total += rank.scale(gaunt(lv, mv, 3, m3, lc, mc));
+    }
+    total.scale((4.0 * PI / 3.0).powf(1.5))
+}
+
+/// The matrix `<v| (L + 2 S) . n |c>` over the spin orbitals of the
+/// valence shell (the rows) and of the core shell (the columns), the two
+/// shells of the angular momentum `l` and `n = k x epsilon`: `L` acts on
+/// the orbital, `L_x = (L_+ + L_-) / 2` and `L_y = (L_+ - L_-) / 2 i` in
+/// the basis of the real harmonics, `2 S` on the spin by the Pauli
+/// matrices, the radial elements `radial_l` of `L` and `radial_s` of
+/// `2 S`.
+fn magnetic(l: usize, n: [Complex; 3], radial_l: f64, radial_s: f64) -> Vec<Vec<Complex>> {
+    let (lz, ladd, lminus) = angular_momentum(l);
+    let two_i = Complex::new(0.0, 2.0);
+    let mut rows = Vec::new();
+    for a in 0..lz.nrows() {
+        for s in 0..2 {
+            let mut row = Vec::new();
+            for b in 0..lz.nrows() {
+                for t in 0..2 {
+                    let orbital = n[0].scale(0.5) * (ladd.get(a, b) + lminus.get(a, b))
+                        + (n[1] / two_i) * (ladd.get(a, b) - lminus.get(a, b))
+                        + n[2] * lz.get(a, b);
+                    // `2 S . n` between the spins `s` and `t`, up and down:
+                    // `n_z (1 - 2 s)` on the diagonal, off it
+                    // `n_x + i (2 s - 1) n_y`, the Pauli matrices
+                    let spin = if s == t {
+                        n[2].scale(1.0 - 2.0 * f64::from(s))
+                    } else {
+                        n[0] + Complex::I.scale(f64::from(2 * s - 1)) * n[1]
+                    };
+                    // `L` keeps the spin, `S` the orbital
+                    let value = if s == t {
+                        orbital.scale(radial_l)
+                    } else {
+                        Complex::ZERO
+                    };
+                    let value = value
+                        + if a == b {
+                            spin.scale(radial_s)
+                        } else {
+                            Complex::ZERO
+                        };
+                    row.push(value);
+                }
+            }
+            rows.push(row);
+        }
+    }
+    rows
+}
+
 /// The absorption operator of the polarization `epsilon`, the photon
 /// traveling along `k`:
 /// `sum_{vc} radial <v| T |c> c_v^dag c_c`.
@@ -301,10 +586,15 @@ fn absorption(
     epsilon: [Complex; 3],
     k: [f64; 3],
 ) -> Expr {
-    let radial = match transition.kind {
-        TransitionKind::Dipole { radial } | TransitionKind::Quadrupole { radial } => radial,
+    let (radial, matrix) = match transition.kind {
+        TransitionKind::Dipole { radial }
+        | TransitionKind::Quadrupole { radial }
+        | TransitionKind::Octupole { radial } => (radial, angular(transition, lc, lv, epsilon, k)),
+        // the radial elements of the magnetic dipole are within its matrix
+        TransitionKind::MagneticDipole { radial_l, radial_s } => {
+            (1.0, magnetic(lc, crossed(k, epsilon), radial_l, radial_s))
+        }
     };
-    let matrix = angular(transition, lc, lv, epsilon, k);
     let mut terms = Vec::new();
     for (v, valence) in transition.valence.iter().enumerate() {
         for (c, core) in transition.core.iter().enumerate() {
@@ -322,11 +612,13 @@ fn absorption(
 
 /// The polarizations of the `light` and the direction it travels along;
 /// `direction` is the one given to `transition_operators`. A dipole
-/// transition traveling nowhere takes `[0, 0, 1]`.
+/// transition traveling nowhere takes `[0, 0, 1]`; a transition beyond
+/// the dipole, named by `higher`, needs its direction and takes no
+/// isotropic light.
 fn channels(
     light: &Light,
     direction: Option<[f64; 3]>,
-    quadrupole: bool,
+    higher: Option<&str>,
 ) -> Result<(Vec<[Complex; 3]>, [f64; 3]), Error> {
     let refuse = |what: &str| Error::InvalidInput(format!("transition_operators: {what}"));
     if direction.is_some_and(|k| !unit(k)) {
@@ -342,8 +634,8 @@ fn channels(
                     "the polarization is not transverse to the direction",
                 ));
             }
-            if quadrupole && direction.is_none() {
-                return Err(refuse("a quadrupole transition needs the direction"));
+            if let (Some(what), None) = (higher, direction) {
+                return Err(refuse(&format!("{what} needs the direction")));
             }
             (
                 vec![complex(*epsilon)],
@@ -370,7 +662,7 @@ fn channels(
             )
         }
         Light::Isotropic => {
-            if quadrupole {
+            if higher.is_some() {
                 return Err(refuse(
                     "isotropic light is defined for a dipole transition alone",
                 ));
@@ -400,9 +692,10 @@ fn channels(
 /// The absorption operators of the `transition` under the `light`, one
 /// per orthogonal polarization channel: the spectra are averaged over
 /// the channels, the operators are not. A dipole transition needs the
-/// polarization alone, a quadrupole one also the `direction` of the
-/// photon; isotropic light is `x`, `y`, `z` and unpolarized light the
-/// two polarizations transverse to `direction`.
+/// polarization alone; a quadrupole, an octupole or a magnetic dipole
+/// one also the `direction` of the photon; isotropic light is `x`, `y`,
+/// `z` and unpolarized light the two polarizations transverse to
+/// `direction`.
 ///
 /// The matrix elements are those of the normalized spherical tensors:
 /// `<l_v m_v| C^k_q |l_c m_c>` with `C^k_q = sqrt(4 pi / (2 k + 1))
@@ -410,15 +703,18 @@ fn channels(
 /// quadrupole one `(epsilon . r^)(k . r^)`, the contraction of the five
 /// spherical components of the symmetrized `epsilon (x) k` tensor with
 /// the `C^2_q`, evaluated through the Gaunt coefficients of the real
-/// harmonics.
+/// harmonics. An octupole transition takes the rank three part of
+/// `(epsilon . r^)(k . r^)^2`, and a magnetic dipole one, within a
+/// shell, the operator `(L + 2 S) . (k x epsilon)`.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a core or a valence shell that is
 /// not a complete shell of fermions of `space`, a polarization, an axis
 /// or a direction that is not a unit vector, a polarization that is not
-/// transverse to the direction, a quadrupole transition without its
-/// direction or under isotropic light, unpolarized light without its
-/// direction, and a handedness that is not `+1` or `-1`.
+/// transverse to the direction, a transition beyond the dipole without
+/// its direction or under isotropic light, a magnetic dipole transition
+/// between shells of different angular momenta, unpolarized light
+/// without its direction, and a handedness that is not `+1` or `-1`.
 pub fn transition_operators(
     space: &Space,
     transition: &Transition,
@@ -426,8 +722,13 @@ pub fn transition_operators(
     direction: Option<[f64; 3]>,
 ) -> Result<Vec<Expr>, Error> {
     let (lc, lv) = shells(space, transition)?;
-    let quadrupole = matches!(transition.kind, TransitionKind::Quadrupole { .. });
-    let (polarizations, k) = channels(light, direction, quadrupole)?;
+    let higher = match transition.kind {
+        TransitionKind::Dipole { .. } => None,
+        TransitionKind::Quadrupole { .. } => Some("a quadrupole transition"),
+        TransitionKind::MagneticDipole { .. } => Some("a magnetic dipole transition"),
+        TransitionKind::Octupole { .. } => Some("an octupole transition"),
+    };
+    let (polarizations, k) = channels(light, direction, higher)?;
     Ok(polarizations
         .iter()
         .map(|epsilon| absorption(transition, lc, lv, *epsilon, k))
@@ -498,12 +799,15 @@ fn outgoing(light: &Light, geometry: &Geometry) -> Result<([f64; 3], Vec<[f64; 3
 /// linearly polarized incident light, its polarization. An emission
 /// operator is the Hermitian conjugate of the absorption operator of
 /// the outgoing polarization, `D_out^dag = sum_{vc} radial <v| T |c>^*
-/// c_c^dag c_v`: the amplitude of the outgoing photon enters conjugated.
+/// c_c^dag c_v`: the amplitude of the outgoing photon enters conjugated,
+/// for a transition beyond the dipole with the outgoing direction in
+/// place of the incident one.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for the errors of
-/// `transition_operators` about the shells, for an incident direction,
-/// a polarization or a scattering angle out of place.
+/// `transition_operators` about the shells, among them a magnetic dipole
+/// transition between shells of different angular momenta, for an
+/// incident direction, a polarization or a scattering angle out of place.
 pub fn outgoing_operators(
     space: &Space,
     transition: &Transition,
@@ -650,6 +954,9 @@ mod tests {
                         integral(&|x, y, z| quadrupole(x, y, z).re * integrand(x, y, z)),
                         integral(&|x, y, z| quadrupole(x, y, z).im * integrand(x, y, z)),
                     )
+                }
+                TransitionKind::Octupole { .. } | TransitionKind::MagneticDipole { .. } => {
+                    unreachable!("the multipoles beyond the Cartesian forms of the tests")
                 }
             }
             .scale(1.0 / (nv * nc))
@@ -1189,5 +1496,444 @@ mod tests {
             &Light::Isotropic,
             None
         )));
+    }
+
+    /// Outside its selection rules an octupole transition vanishes, `l`
+    /// changing by three or by one, the sum of the three angular momenta
+    /// even: the matrices of `s` to `p`, `s` to `d` and `p` to `f` are
+    /// zero, while those of `s` to `f`, `p` to `d`, `d` to `p` and `d` to
+    /// `f` are not.
+    #[test]
+    fn the_octupole_keeps_the_selection_rules() {
+        let half = FRAC_1_SQRT_2;
+        for (epsilon, k) in [
+            ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+            ([half, -half, 0.0], [half, half, 0.0]),
+        ] {
+            let light = Light::Linear { epsilon };
+            for (lv, lc, allowed) in [
+                (1, 0, false),
+                (2, 0, false),
+                (3, 1, false),
+                (3, 0, true),
+                (2, 1, true),
+                (1, 2, true),
+                (3, 2, true),
+            ] {
+                let (space, transition) = model(lv, lc, TransitionKind::Octupole { radial: 1.0 });
+                let found = operators(&space, &transition, &light, Some(k)).remove(0);
+                let worst = found.iter().flatten().map(|x| x.abs()).fold(0.0, f64::max);
+                if allowed {
+                    assert!(worst > 1e-2, "lv {lv} lc {lc}: {worst}");
+                } else {
+                    assert!(worst <= 1e-14, "lv {lv} lc {lc}: {worst}");
+                }
+            }
+        }
+    }
+
+    /// The magnetic dipole operator `(L + 2 S) . (k x epsilon)` is `L`
+    /// along the cross product in its orbital part and `2 S` along it in
+    /// its spin one. In the real `p` shell `(x, y, z)` the closed forms
+    /// `<a| L_q |b> = i epsilon_{q b a}` and the Pauli matrices hold for
+    /// the three pairs of axes, the orbital part keeping the spin and the
+    /// spin one the orbital; in the `d` shell the orbital block along `z`
+    /// is the `L_z` of `angular_momentum`. A transition between shells of
+    /// different angular momenta, one without its direction or under
+    /// isotropic light is refused, an octupole one without its direction
+    /// or under isotropic light as well.
+    #[test]
+    fn the_magnetic_dipole_is_the_angular_momentum_along_the_cross_product() {
+        // `<a| L_q |b> = i epsilon_{q b a}`: `L_q |b> = i sum_a epsilon_{q b a} |a>`,
+        // the axes `x`, `y`, `z` in their order
+        let l = [
+            [
+                [Complex::ZERO, Complex::ZERO, Complex::ZERO],
+                [Complex::ZERO, Complex::ZERO, -Complex::I],
+                [Complex::ZERO, Complex::I, Complex::ZERO],
+            ],
+            [
+                [Complex::ZERO, Complex::ZERO, Complex::I],
+                [Complex::ZERO, Complex::ZERO, Complex::ZERO],
+                [-Complex::I, Complex::ZERO, Complex::ZERO],
+            ],
+            [
+                [Complex::ZERO, -Complex::I, Complex::ZERO],
+                [Complex::I, Complex::ZERO, Complex::ZERO],
+                [Complex::ZERO, Complex::ZERO, Complex::ZERO],
+            ],
+        ];
+
+        // `2 S_q`: the Pauli matrices, the spin up then down
+        let s = [
+            [[Complex::ZERO, Complex::ONE], [Complex::ONE, Complex::ZERO]],
+            [[Complex::ZERO, -Complex::I], [Complex::I, Complex::ZERO]],
+            [
+                [Complex::ONE, Complex::ZERO],
+                [Complex::ZERO, -Complex::ONE],
+            ],
+        ];
+        let (x, y, z) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+        for (k, epsilon, q) in [(x, y, 2), (y, z, 0), (z, x, 1)] {
+            let light = Light::Linear { epsilon };
+            for (radial_l, radial_s) in [(1.0, 0.0), (0.0, 1.0), (0.3, 0.7)] {
+                let kind = TransitionKind::MagneticDipole { radial_l, radial_s };
+                // the `p` shell
+                let (space, transition) = model(1, 1, kind);
+                let found = operators(&space, &transition, &light, Some(k)).remove(0);
+                for a in 0..3 {
+                    for b in 0..3 {
+                        for up in 0..2 {
+                            for down in 0..2 {
+                                // `L` keeps the spin, `S` the orbital
+                                let orbital = if up == down {
+                                    l[q][a][b].scale(radial_l)
+                                } else {
+                                    Complex::ZERO
+                                };
+                                let spin = if a == b {
+                                    s[q][up][down].scale(radial_s)
+                                } else {
+                                    Complex::ZERO
+                                };
+                                let value = found[2 * a + up][2 * b + down];
+                                assert!(
+                                    (value - orbital - spin).abs() <= 1e-14,
+                                    "the `p` shell, the axis {q}, ({a}, {up}) ({b}, {down}): \
+                                     {value} against {}",
+                                    orbital + spin
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // the `d` shell: the orbital block along `z` is the `L_z` of `angular_momentum`
+        let kind = TransitionKind::MagneticDipole {
+            radial_l: 1.0,
+            radial_s: 0.0,
+        };
+        let (space, transition) = model(2, 2, kind);
+        let found =
+            operators(&space, &transition, &Light::Linear { epsilon: y }, Some(x)).remove(0);
+        let (lz, _, _) = angular_momentum(2);
+        for a in 0..5 {
+            for b in 0..5 {
+                for spin in 0..2 {
+                    assert!((found[2 * a + spin][2 * b + spin] - lz.get(a, b)).abs() <= 1e-14);
+                }
+                assert_eq!(found[2 * a][2 * b + 1], Complex::ZERO);
+                assert_eq!(found[2 * a + 1][2 * b], Complex::ZERO);
+            }
+        }
+        let refused =
+            |found: Result<Vec<Expr>, Error>| matches!(found, Err(Error::InvalidInput(_)));
+        // shells of different angular momenta, by the emission as well
+        let (space, wrong) = model(1, 0, kind);
+        let light = Light::Linear { epsilon: y };
+        assert!(refused(transition_operators(
+            &space,
+            &wrong,
+            &light,
+            Some(x)
+        )));
+        assert!(refused(outgoing_operators(
+            &space,
+            &wrong,
+            &light,
+            Geometry::pi(x, 0.5)
+        )));
+        // without the direction, and under isotropic light
+        let (small, magnetic) = model(1, 1, kind);
+        let (wide, octupole) = model(3, 0, TransitionKind::Octupole { radial: 1.0 });
+        for (space, transition, epsilon) in [(&small, &magnetic, y), (&wide, &octupole, x)] {
+            let linear = Light::Linear { epsilon };
+            assert!(refused(transition_operators(
+                space, transition, &linear, None
+            )));
+            assert!(refused(transition_operators(
+                space,
+                transition,
+                &Light::Isotropic,
+                None
+            )));
+        }
+    }
+
+    /// The emission operators of the octupole and the magnetic dipole
+    /// transitions are the Hermitian conjugates of the absorption
+    /// operators of the outgoing polarization and direction, as for the
+    /// dipole: `z` in, `x` polarized, scattered by 90 degrees leaves
+    /// `pi` polarized along `z`, traveling along `x`.
+    #[test]
+    fn the_emission_of_the_higher_multipoles_is_the_adjunct_of_the_absorption() {
+        let linear = |epsilon| Light::Linear { epsilon };
+        for (lv, lc, kind) in [
+            (2, 0, TransitionKind::Octupole { radial: 1.5 }),
+            (3, 1, TransitionKind::Octupole { radial: 1.5 }),
+            (
+                1,
+                1,
+                TransitionKind::MagneticDipole {
+                    radial_l: 0.3,
+                    radial_s: 0.7,
+                },
+            ),
+            (
+                2,
+                2,
+                TransitionKind::MagneticDipole {
+                    radial_l: 1.1,
+                    radial_s: -0.4,
+                },
+            ),
+        ] {
+            let (space, transition) = model(lv, lc, kind);
+            let emission = outgoing_operators(
+                &space,
+                &transition,
+                &linear([1.0, 0.0, 0.0]),
+                Geometry::pi([0.0, 0.0, 1.0], PI / 2.0),
+            )
+            .expect("emission");
+            assert_eq!(emission.len(), 1);
+            // `<core| D^dag |valence>`: the columns are the valence states
+            let (valence, core) = (transition.valence.as_slice(), transition.core.as_slice());
+            let rows = Sector::from_occupations(&space, &[(valence, 0), (core, 1)]).expect("rows");
+            let columns =
+                Sector::from_occupations(&space, &[(valence, 1), (core, 0)]).expect("cols");
+            let found = emission[0]
+                .assemble(&space, &columns, &rows, 0.0)
+                .expect("assemble");
+            let absorption = operators(
+                &space,
+                &transition,
+                &linear([0.0, 0.0, 1.0]),
+                Some([1.0, 0.0, 0.0]),
+            )
+            .remove(0);
+            for (v, row) in absorption.iter().enumerate() {
+                for (c, &value) in row.iter().enumerate() {
+                    assert!(
+                        (found.get(c, v) - value.conj()).abs() <= 1e-14,
+                        "lv {lv} lc {lc} {kind:?}: the element ({v}, {c})"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The columns of the matrix, its local axes in the laboratory.
+    fn columns(r: &Rotation) -> ([f64; 3], [f64; 3], [f64; 3]) {
+        (
+            std::array::from_fn(|i| r[i][0]),
+            std::array::from_fn(|i| r[i][1]),
+            std::array::from_fn(|i| r[i][2]),
+        )
+    }
+
+    /// Two vectors agree within rounding.
+    fn near(a: [f64; 3], b: [f64; 3]) {
+        for i in 0..3 {
+            assert!((a[i] - b[i]).abs() <= 1e-14, "{a:?} against {b:?}");
+        }
+    }
+
+    /// The matrix is a rotation: orthonormal columns of determinant
+    /// one.
+    fn orthonormal(r: &Rotation) {
+        let (a, b, c) = columns(r);
+        for (one, other) in [(a, b), (a, c), (b, c)] {
+            assert!(dot(one, other).abs() <= 1e-15, "{one:?} against {other:?}");
+        }
+        for v in [a, b, c] {
+            assert!((dot(v, v) - 1.0).abs() <= 1e-15, "{v:?}");
+        }
+        assert!((dot(a, cross(b, c)) - 1.0).abs() <= 1e-15);
+    }
+
+    /// The rotation of two axes is orthonormal of determinant one and
+    /// holds the first axis; zero and parallel axes are refused.
+    #[test]
+    fn the_rotation_of_two_axes_is_orthonormal() {
+        let r = rotation([2.0, 0.0, 0.0], [1.0, 1.0, 0.0]).expect("rotation");
+        assert_eq!(columns(&r).0, [1.0, 0.0, 0.0]);
+        assert_eq!(columns(&r).1, [0.0, 1.0, 0.0]);
+        assert_eq!(columns(&r).2, [0.0, 0.0, 1.0]);
+
+        // the `x` axis is kept, the `y` one is made orthogonal to it
+        let r = rotation([1.0, 2.0, 3.0], [-2.0, 1.0, 4.0]).expect("rotation");
+        orthonormal(&r);
+        let (first, second, _) = columns(&r);
+        near(first, [1.0, 2.0, 3.0].map(|x| x / 14.0f64.sqrt()));
+        assert!(dot(first, second).abs() <= 1e-15);
+
+        let refused = [
+            ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]),
+            ([1.0, 0.0, 0.0], [0.0, 0.0, 0.0]),
+            ([1.0, 0.0, 0.0], [2.0, 0.0, 0.0]),
+            ([1.0, 0.0, 0.0], [-3.0, 0.0, 0.0]),
+            ([f64::NAN, 0.0, 0.0], [1.0, 0.0, 0.0]),
+            ([1.0, 0.0, 0.0], [f64::INFINITY, 0.0, 0.0]),
+        ];
+        for (x_axis, y_axis) in refused {
+            assert!(
+                matches!(rotation(x_axis, y_axis), Err(Error::InvalidInput(_))),
+                "{x_axis:?} and {y_axis:?}"
+            );
+        }
+    }
+
+    /// The Euler angles turn the frame by `z`, `y` and `z`: the matrix
+    /// is the rotation of its own columns, `euler(0, pi / 2, 0)` makes
+    /// the laboratory `x` axis the local `z` axis, and a lone angle
+    /// turns the axes about `z` by it.
+    #[test]
+    fn the_euler_angles_turn_z_y_z() {
+        let angles = [
+            (0.3, 0.0, 0.0),
+            (0.0, 1.1, 0.0),
+            (0.0, 0.0, -0.7),
+            (0.3, 1.1, -0.7),
+        ];
+        for (alpha, beta, gamma) in angles {
+            let r = euler(alpha, beta, gamma);
+            orthonormal(&r);
+            let (first, second, _) = columns(&r);
+            let by_axes = rotation(first, second).expect("rotation");
+            let (a, b, c) = columns(&by_axes);
+            let (x, y, z) = columns(&r);
+            near(a, x);
+            near(b, y);
+            near(c, z);
+        }
+
+        let r = euler(0.0, std::f64::consts::FRAC_PI_2, 0.0);
+        near(local(&r, [1.0, 0.0, 0.0]), [0.0, 0.0, 1.0]);
+        near(local(&r, [0.0, 1.0, 0.0]), [0.0, 1.0, 0.0]);
+        near(local(&r, [0.0, 0.0, 1.0]), [-1.0, 0.0, 0.0]);
+
+        let r = euler(1.0, 0.0, 0.0);
+        near(columns(&r).0, [1.0f64.cos(), 1.0f64.sin(), 0.0]);
+        near(
+            local(&r, [1.0, 0.0, 0.0]),
+            [1.0f64.cos(), -1.0f64.sin(), 0.0],
+        );
+    }
+
+    /// The light read in the local frame: the polarization, the axis
+    /// and the direction are `r^T v`, the handedness stands, and the
+    /// isotropic light has nothing to turn.
+    #[test]
+    fn the_light_reads_in_the_local_frame() {
+        let r = rotation([1.0, 1.0, 0.0], [-1.0, 1.0, 0.0]).expect("rotation");
+        let half = 0.5f64.sqrt();
+        let linear = Light::Linear {
+            epsilon: [1.0, 0.0, 0.0],
+        };
+        let (turned, direction) =
+            rotated_light(&linear, Some([0.0, 1.0, 0.0]), &r).expect("turned");
+        match turned {
+            Light::Linear { epsilon } => near(epsilon, [half, -half, 0.0]),
+            other => panic!("{other:?}"),
+        }
+        near(direction.expect("the direction"), [half, half, 0.0]);
+
+        let circular = Light::Circular {
+            handedness: 1,
+            axis: [0.0, 0.0, 1.0],
+        };
+        let (turned, direction) = rotated_light(&circular, None, &r).expect("turned");
+        match turned {
+            Light::Circular { handedness, axis } => {
+                assert_eq!(handedness, 1);
+                near(axis, [0.0, 0.0, 1.0]);
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(direction.is_none());
+
+        for light in [Light::Isotropic, Light::Unpolarized] {
+            let (turned, direction) =
+                rotated_light(&light, Some([1.0, 0.0, 0.0]), &r).expect("turned");
+            assert_eq!(turned, light);
+            near(direction.expect("the direction"), [half, -half, 0.0]);
+        }
+    }
+
+    /// A scattering read in the local frame gives the outgoing photon
+    /// and its polarizations turned by `r^T`, for linear, circular and
+    /// unpolarized light, any azimuth and any analysis; the azimuth of
+    /// linearly polarized light stands.
+    #[test]
+    fn the_scattering_reads_in_the_local_frame() {
+        let r = rotation([1.0, 1.0, 0.0], [-1.0, 1.0, 0.0]).expect("rotation");
+        let incoming = [0.6, 0.0, -0.8];
+        let lights = [
+            Light::Linear {
+                epsilon: [0.0, 1.0, 0.0],
+            },
+            Light::Circular {
+                handedness: -1,
+                axis: incoming,
+            },
+            Light::Unpolarized,
+        ];
+        for light in &lights {
+            for azimuth in [0.0, 0.4, 2.9] {
+                for analysis in [Analysis::Sigma, Analysis::Pi, Analysis::Unanalyzed] {
+                    let geometry = Geometry {
+                        incoming,
+                        angle: 1.1,
+                        azimuth,
+                        analysis,
+                    };
+                    let (direction, polarizations) = outgoing(light, &geometry).expect("outgoing");
+                    let (turned, geometry) =
+                        rotated_scattering(light, &geometry, &r).expect("turned");
+                    if matches!(light, Light::Linear { .. }) {
+                        assert_eq!(geometry.azimuth, azimuth);
+                    }
+                    let (found, found_polarizations) =
+                        outgoing(&turned, &geometry).expect("outgoing");
+                    near(found, local(&r, direction));
+                    assert_eq!(found_polarizations.len(), polarizations.len());
+                    for (a, b) in found_polarizations.iter().zip(&polarizations) {
+                        near(*a, local(&r, *b));
+                    }
+                }
+            }
+        }
+    }
+
+    /// A matrix that is no rotation is refused: scaled, reflected,
+    /// sheared.
+    #[test]
+    fn a_matrix_that_is_no_rotation_is_refused() {
+        let good = rotation([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]).expect("rotation");
+        let scaled = std::array::from_fn(|i| std::array::from_fn(|j| 1.000001 * good[i][j]));
+        let reflected = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]];
+        let sheared = [[1.0, 0.1, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        for bad in [&scaled, &reflected, &sheared] {
+            let light = Light::Linear {
+                epsilon: [1.0, 0.0, 0.0],
+            };
+            assert!(
+                matches!(
+                    rotated_light(&light, None, bad),
+                    Err(Error::InvalidInput(_))
+                ),
+                "{bad:?}"
+            );
+            let geometry = Geometry::headon([0.0, 0.0, -1.0]);
+            assert!(
+                matches!(
+                    rotated_scattering(&light, &geometry, bad),
+                    Err(Error::InvalidInput(_))
+                ),
+                "{bad:?}"
+            );
+        }
     }
 }

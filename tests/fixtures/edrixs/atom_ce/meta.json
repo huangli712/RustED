@@ -1,0 +1,33 @@
+{
+  "source": "edrixs",
+  "version": "0.4.0",
+  "hamiltonian": "get_atom_data('Ce', '4f', 1, edge='L3'): model_1v1c(('f', 'p'), shell_level = (0, -7), v_soc = (0.0696, 0.0848), c_soc = 243.7552, v_noccu = 1, slater = (s, s) of the table scaled by 0.8, the radial matrix element 1",
+  "command": "tools/edref/env-edrixs/bin/python tools/edref/python/edrixs_ref.py",
+  "generated": "2026-12-09",
+  "conventions": {
+    "basis": "complex spherical harmonics m = -l ... l, the shells one after the other",
+    "spin_orbital": "2 i + s: the orbital i, the spin s (0 up, 1 down)",
+    "fock_state": "occupation bit string, the spin orbital 0 the lowest bit; the Jordan-Wigner sign counts the occupied spin orbitals below the operator",
+    "umat": "umat[i, j, k, l] multiplies f^dag_i f^dag_j f_k f_l, the factor 1/2 included",
+    "crystal_field": "10Dq > 0 puts e_g above t2g; the real order dz2, dzx, dzy, dx2-y2, dxy; tetragonal d1 = E(dxy) - E(dzx), d3 = E(dx2-y2) - E(dz2)",
+    "spin_orbit": "atom_hsoc(case, soc) is soc L.S for 'p', 'd' and 'f', and -soc L_eff.S for 't2g' (T-P equivalence dzx ~ py, dzy ~ px, dxy ~ pz)",
+    "transition": "dipole_trans_oper(l_v, l_c)[pol] and quadrupole_trans_oper(l_v, l_c)[i]: the valence shell l_v in the rows, the core shell l_c in the columns, the spin orbitals 2 a + s; dipole_<vv><cc>_<pol> with the valence shell <vv> and the core shell <cc>, pol x, y or z; quadrupole_polvec_<tag> is quadrupole_polvec(epsilon, k) of the polarization epsilon and the direction k of the tag xz (epsilon x, k z) or diag (epsilon (x - y)/sqrt(2), k (x + y)/sqrt(2))",
+    "spectra": "edrixs.xas and edrixs.rixs of the dense backend at 300 K, the Boltzmann weights over all the initial eigenstates; I(omega) = sum_i p_i sum_n |<n| T |i>|^2 gamma_c / pi / ((omega - E_n + E_i)^2 + gamma_c^2), the energies absolute, the edge at 0; the emission through conj(outgoing), the final states those of the initial Hamiltonian, no elastic line removed; inc: the strongest local maxima of the isotropic absorption and the flanks of the strongest one; ominc: the excitation energies towards the intermediate states carrying more than 1e-8 of the largest strength, and 1 eV on either side; the dipole approximation: zero momentum transfer, no site phase",
+    "spectra_geometry": "thin = pi/2: k_in = (0, 0, -1), e_x = (-1, 0, 0), e_y = (0, 1, 0), e_x cross e_y = k_in; pi = ('linear', 0), sigma = ('linear', pi/2), left = (e_x + i e_y)/sqrt(2), right = (e_x - i e_y)/sqrt(2), isotropic = the average of x, y and z; thout = pi/3: k_out = (-1/2, 0, sqrt(3)/2), the scattering angle thin + thout, the outgoing pi = ('linear', 0) = (sqrt(3)/2, 0, 1/2), sigma = ('linear', pi/2) = e_y; rusted: Light::Linear, Light::Circular of handedness 1 for left and -1 for right of the axis k_in, Light::Isotropic, Geometry::pi and Geometry::sigma of the angle thin + thout, the operator radial sqrt((2 l_c + 1)/(2 l_v + 1)) C(l_c 0 1 0 | l_v 0) times the one of EDRIXS",
+    "transition_normalization": "rusted = sqrt((2 l_c + 1)/(2 l_v + 1)) C(l_c 0 k 0 | l_v 0) * edrixs for the dipole; rusted = 2/3 sqrt((2 l_c + 1)/(2 l_v + 1)) C(l_c 0 2 0 | l_v 0) * sum_i quadrupole_polvec(epsilon, k)[i] quadrupole_trans_oper[l_v, l_c][i] for the quadrupole",
+    "atomic_data": "get_atom_data of EDRIXS at the scale 0.8: the Slater integrals and the spin-orbit couplings of the initial and of the core-hole configuration; F^0, zero in the table, by get_F0 of EDRIXS on the scaled integrals"
+  },
+  "atol": 1e-12,
+  "rtol": 1e-12,
+  "filling": "1 electrons in the valence shell, the core shell full",
+  "dimensions": {
+    "initial": 14,
+    "intermediate": 546,
+    "with_strength": 546,
+    "in_the_window": 364
+  },
+  "temperature_K": 300.0,
+  "momentum_transfer": "zero: no site phase",
+  "tolerance": "the diagonalized spectra within 1e-8 of the peak of their channel (XAS) or of their incident energy (RIXS), the Lanczos ones within 1e-6",
+  "transition": "the quadrupole transition 2p -> 4f of edrixs, the radial matrix element one; a polarized channel contracts the five components with quadrupole_polvec(e, k), the isotropic one is their average"
+}

@@ -380,7 +380,7 @@ mod tests {
     use crate::ops::Expr;
 
     use crate::linalg::eigh;
-    use crate::models::{hubbard_chain, kanamori_cluster};
+    use crate::models::{clebsch_gordan, hubbard_chain, kanamori_cluster};
 
     /// The non-empty sectors of a fixed twice the `S^z`, ascending.
     fn sectors_of_sz(space: &Space) -> Vec<Sector> {
@@ -740,6 +740,44 @@ mod tests {
                 coupled.block(elem, from, to),
                 Err(Error::InvalidInput(_))
             ));
+        }
+    }
+
+    /// The Clebsch-Gordan coefficients of `crate::models::clebsch_gordan`,
+    /// by the Wigner 3j symbol, are those of the coupled basis of `Su2`
+    /// for angular momenta up to 3, whole and half alike, up to the sign
+    /// `(-1)^(j1 + j2 - J)`: the coupled basis takes the stretched second
+    /// spin positive, the Condon-Shortley convention the stretched first
+    /// one.
+    #[test]
+    fn the_public_clebsch_gordan_is_the_convention() {
+        for j1 in 0..=6usize {
+            for j2 in 0..=6 {
+                let coupling = Coupling::new(j1, j2);
+                for big in j1.abs_diff(j2)..=j1 + j2 {
+                    for m in (-(big as isize)..=big as isize).step_by(2) {
+                        for m1 in (-(j1 as isize)..=j1 as isize).step_by(2) {
+                            for m2 in (-(j2 as isize)..=j2 as isize).step_by(2) {
+                                let found = clebsch_gordan(
+                                    j1 as i64, m1 as i64, j2 as i64, m2 as i64, big as i64,
+                                    m as i64,
+                                )
+                                .expect("a coefficient");
+                                let expected = coupling.coefficient(big, m, m1, m2)
+                                    * if ((j1 + j2 - big) / 2) % 2 == 0 {
+                                        1.0
+                                    } else {
+                                        -1.0
+                                    };
+                                assert!(
+                                    (found - expected).abs() <= 1e-12,
+                                    "{j1} {j2}: {big} {m} {m1} {m2}: {found} against {expected}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
