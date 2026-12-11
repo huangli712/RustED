@@ -87,6 +87,116 @@ pub struct StateEvolution {
     pub energy_error: f64,
 }
 
+/// The recording of an evolution on a block.
+struct Run<'a, 'b> {
+    /// The options of the propagator of a step.
+    propagator: PropagatorOpts,
+
+    /// The observables on the block.
+    observables: Vec<Action<'a>>,
+
+    /// The subsystem whose entropy is recorded.
+    system: Option<&'b [FactorId]>,
+
+    /// What was recorded.
+    times: Vec<f64>,
+
+    /// The expectation value of every observable on every recorded
+    /// step.
+    expectations: Vec<Vec<Complex>>,
+
+    /// The entropy of the subsystem on every recorded step.
+    entropies: Vec<f64>,
+
+    /// The largest difference of the norm of the state from that of the
+    /// start.
+    norm_error: f64,
+
+    /// The change of the energy.
+    energy_error: f64,
+}
+
+impl<'a, 'b> Run<'a, 'b> {
+    /// The recording on the block `basis` of the observables and of the
+    /// subsystem of `opts`.
+    ///
+    /// # Errors
+    /// Returns the errors of `observable`.
+    fn new(
+        space: &Space,
+        basis: &'a BlockBasis,
+        opts: &'b StateOpts,
+    ) -> Result<Run<'a, 'b>, Error> {
+        let observables: Vec<Action<'a>> = opts
+            .observables
+            .iter()
+            .map(|expr| observable(space, expr, basis))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Run {
+            propagator: PropagatorOpts {
+                krylov: opts.krylov,
+                tolerance: opts.tolerance,
+                ..PropagatorOpts::default()
+            },
+            expectations: vec![Vec::new(); observables.len()],
+            observables,
+            system: opts.system.as_deref(),
+            times: Vec::new(),
+            entropies: Vec::new(),
+            norm_error: 0.0,
+            energy_error: 0.0,
+        })
+    }
+
+    /// Record the state `psi` on the step `step` of the width `dt`.
+    ///
+    /// # Errors
+    /// Returns the errors of the observables, of `reduced_state` and of
+    /// `entanglement_entropy`.
+    fn record(
+        &mut self,
+        space: &Space,
+        basis: &BlockBasis,
+        step: usize,
+        dt: f64,
+        psi: &[Complex],
+    ) -> Result<(), Error> {
+        self.times.push(step as f64 * dt);
+        for (action, values) in self.observables.iter().zip(&mut self.expectations) {
+            values.push(expectation(action, psi)?);
+        }
+        if let Some(system) = self.system {
+            let rho = reduced_state(space, system, basis, psi)?;
+            self.entropies.push(entanglement_entropy(&rho)?);
+        }
+        Ok(())
+    }
+
+    /// One step of the width `dt` under the Hamiltonian whose action on
+    /// the block is `action`: the state becomes `e^{-iH dt}` applied to
+    /// it.
+    ///
+    /// # Errors
+    /// Returns the errors of `exp_iht` and of the product.
+    fn advance(&mut self, psi: &mut Vec<Complex>, dt: f64, action: &Action) -> Result<(), Error> {
+        let step = exp_iht(psi.len(), |x| action.apply(x), psi, &[dt], &self.propagator)?;
+        *psi = step.vectors.into_iter().next().expect("one time");
+        self.norm_error = self.norm_error.max(step.norm_error);
+        Ok(())
+    }
+
+    /// What was recorded.
+    fn into_evolution(self) -> StateEvolution {
+        StateEvolution {
+            times: self.times,
+            expectations: self.expectations,
+            entropies: self.entropies,
+            norm_error: self.norm_error,
+            energy_error: self.energy_error,
+        }
+    }
+}
+
 /// The evolution of the state `psi` on the block `basis` of `space`
 /// under the piecewise-constant Hamiltonian `steps`: `steps[k]` acts on
 /// `[k dt, (k + 1) dt)`, a driven Hamiltonian being sampled by the
@@ -238,116 +348,6 @@ pub(super) fn observable<'a>(
 pub(super) fn expectation(action: &Action, psi: &[Complex]) -> Result<Complex, Error> {
     let image = action.apply(psi)?;
     Ok(inner(psi, &image))
-}
-
-/// The recording of an evolution on a block.
-struct Run<'a, 'b> {
-    /// The options of the propagator of a step.
-    propagator: PropagatorOpts,
-
-    /// The observables on the block.
-    observables: Vec<Action<'a>>,
-
-    /// The subsystem whose entropy is recorded.
-    system: Option<&'b [FactorId]>,
-
-    /// What was recorded.
-    times: Vec<f64>,
-
-    /// The expectation value of every observable on every recorded
-    /// step.
-    expectations: Vec<Vec<Complex>>,
-
-    /// The entropy of the subsystem on every recorded step.
-    entropies: Vec<f64>,
-
-    /// The largest difference of the norm of the state from that of the
-    /// start.
-    norm_error: f64,
-
-    /// The change of the energy.
-    energy_error: f64,
-}
-
-impl<'a, 'b> Run<'a, 'b> {
-    /// The recording on the block `basis` of the observables and of the
-    /// subsystem of `opts`.
-    ///
-    /// # Errors
-    /// Returns the errors of `observable`.
-    fn new(
-        space: &Space,
-        basis: &'a BlockBasis,
-        opts: &'b StateOpts,
-    ) -> Result<Run<'a, 'b>, Error> {
-        let observables: Vec<Action<'a>> = opts
-            .observables
-            .iter()
-            .map(|expr| observable(space, expr, basis))
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(Run {
-            propagator: PropagatorOpts {
-                krylov: opts.krylov,
-                tolerance: opts.tolerance,
-                ..PropagatorOpts::default()
-            },
-            expectations: vec![Vec::new(); observables.len()],
-            observables,
-            system: opts.system.as_deref(),
-            times: Vec::new(),
-            entropies: Vec::new(),
-            norm_error: 0.0,
-            energy_error: 0.0,
-        })
-    }
-
-    /// Record the state `psi` on the step `step` of the width `dt`.
-    ///
-    /// # Errors
-    /// Returns the errors of the observables, of `reduced_state` and of
-    /// `entanglement_entropy`.
-    fn record(
-        &mut self,
-        space: &Space,
-        basis: &BlockBasis,
-        step: usize,
-        dt: f64,
-        psi: &[Complex],
-    ) -> Result<(), Error> {
-        self.times.push(step as f64 * dt);
-        for (action, values) in self.observables.iter().zip(&mut self.expectations) {
-            values.push(expectation(action, psi)?);
-        }
-        if let Some(system) = self.system {
-            let rho = reduced_state(space, system, basis, psi)?;
-            self.entropies.push(entanglement_entropy(&rho)?);
-        }
-        Ok(())
-    }
-
-    /// One step of the width `dt` under the Hamiltonian whose action on
-    /// the block is `action`: the state becomes `e^{-iH dt}` applied to
-    /// it.
-    ///
-    /// # Errors
-    /// Returns the errors of `exp_iht` and of the product.
-    fn advance(&mut self, psi: &mut Vec<Complex>, dt: f64, action: &Action) -> Result<(), Error> {
-        let step = exp_iht(psi.len(), |x| action.apply(x), psi, &[dt], &self.propagator)?;
-        *psi = step.vectors.into_iter().next().expect("one time");
-        self.norm_error = self.norm_error.max(step.norm_error);
-        Ok(())
-    }
-
-    /// What was recorded.
-    fn into_evolution(self) -> StateEvolution {
-        StateEvolution {
-            times: self.times,
-            expectations: self.expectations,
-            entropies: self.entropies,
-            norm_error: self.norm_error,
-            energy_error: self.energy_error,
-        }
-    }
 }
 
 #[cfg(test)]

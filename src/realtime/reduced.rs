@@ -180,40 +180,6 @@ impl Split {
     }
 }
 
-/// The partial trace of the operator `op` on the whole space over the
-/// modes outside the `system`: the matrix on the Fock space of the
-/// `system` factors, in the order of their bits, `tr_B[op]`. The trace
-/// carries the sign of the fermions: `tr[rho_A O]` returns the
-/// expectation value in the whole space of any operator `O` on the
-/// `system` factors, Jordan-Wigner strings included.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` for an operator that does not act on
-/// the whole space and for an empty system or one outside the space.
-pub fn partial_trace(space: &Space, system: &[FactorId], op: &Matrix) -> Result<Matrix, Error> {
-    let dim = space.dim();
-    if op.nrows() != dim || op.ncols() != dim {
-        return Err(Error::InvalidInput(format!(
-            "partial_trace: the operator must act on the {dim} states of the whole space, it is a {} x {} matrix",
-            op.nrows(),
-            op.ncols()
-        )));
-    }
-    let split = Split::new(space, system)?;
-    let table = split.table(dim);
-    let mut out = Matrix::zeros_shape(split.system, split.system);
-    for (row, states) in table.iter().enumerate() {
-        for (column, others) in table.iter().enumerate() {
-            let mut acc = Complex::ZERO;
-            for (&(_, state, sign), &(_, other, other_sign)) in states.iter().zip(others) {
-                acc += op.get(state, other).scale(sign * other_sign);
-            }
-            out.set(row, column, acc);
-        }
-    }
-    Ok(out)
-}
-
 /// A block basis with the transform of its projection materialized: the
 /// amplitudes given on the block are read on the states of the whole
 /// space from it.
@@ -251,6 +217,40 @@ impl<'a> Lifted<'a> {
                 .fold(Complex::ZERO, |acc, z| acc + z),
         }
     }
+}
+
+/// The partial trace of the operator `op` on the whole space over the
+/// modes outside the `system`: the matrix on the Fock space of the
+/// `system` factors, in the order of their bits, `tr_B[op]`. The trace
+/// carries the sign of the fermions: `tr[rho_A O]` returns the
+/// expectation value in the whole space of any operator `O` on the
+/// `system` factors, Jordan-Wigner strings included.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for an operator that does not act on
+/// the whole space and for an empty system or one outside the space.
+pub fn partial_trace(space: &Space, system: &[FactorId], op: &Matrix) -> Result<Matrix, Error> {
+    let dim = space.dim();
+    if op.nrows() != dim || op.ncols() != dim {
+        return Err(Error::InvalidInput(format!(
+            "partial_trace: the operator must act on the {dim} states of the whole space, it is a {} x {} matrix",
+            op.nrows(),
+            op.ncols()
+        )));
+    }
+    let split = Split::new(space, system)?;
+    let table = split.table(dim);
+    let mut out = Matrix::zeros_shape(split.system, split.system);
+    for (row, states) in table.iter().enumerate() {
+        for (column, others) in table.iter().enumerate() {
+            let mut acc = Complex::ZERO;
+            for (&(_, state, sign), &(_, other, other_sign)) in states.iter().zip(others) {
+                acc += op.get(state, other).scale(sign * other_sign);
+            }
+            out.set(row, column, acc);
+        }
+    }
+    Ok(out)
 }
 
 /// Add to `out` the reduced density matrix of the pure state, the
