@@ -33,7 +33,7 @@ pub use tpq::canonical_tpq;
 
 pub(crate) use ftlm::{Held, Limits, Path};
 pub(crate) use ltlm::{Draw, Temperatures};
-pub(crate) use partial::enumerate_by_weight;
 
 pub(crate) use ftlm::{gaussian_unit, over, path, sample_peak, small_problem, uncountable};
 pub(crate) use ltlm::{gaussian_start, per_draw, quantities, refused, stratified};
+pub(crate) use partial::enumerate_by_weight;
