@@ -13,6 +13,18 @@ use crate::linalg::Matrix;
 use crate::ops::{Elem, Expr};
 use crate::spectrum::Diagonalized;
 
+/// A thermal state whose weights below a cutoff are masked, with the
+/// weight the masking carried away.
+#[derive(Clone, Debug)]
+pub struct Truncated {
+    /// The state with the masked weights.
+    pub state: ThermalState,
+
+    /// The sum of the masked weights over the `Z_shift` before the
+    /// masking.
+    pub omitted: f64,
+}
+
 /// The thermal state of a diagonalized Hamiltonian.
 #[derive(Clone, Debug)]
 pub struct ThermalState {
@@ -33,18 +45,6 @@ pub struct ThermalState {
     /// `ThermalState::truncate`: the state is then no trace origin and
     /// counts with the weight zero.
     masked: Vec<Vec<bool>>,
-}
-
-/// A thermal state whose weights below a cutoff are masked, with the
-/// weight the masking carried away.
-#[derive(Clone, Debug)]
-pub struct Truncated {
-    /// The state with the masked weights.
-    pub state: ThermalState,
-
-    /// The sum of the masked weights over the `Z_shift` before the
-    /// masking.
-    pub omitted: f64,
 }
 
 impl ThermalState {
