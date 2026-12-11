@@ -17,97 +17,6 @@ use crate::linalg::{norm, tridiagonalize};
 /// The number of Krylov vectors the resolvent starts with.
 const START: usize = 8;
 
-/// The solutions of `(z - H) x = b` for every `z` of `zs`, `H` given by
-/// its product `matvec(x) = H x`: the Lanczos tridiagonalization of the
-/// Krylov space of `b`, from `START` vectors doubled up to `max` (the
-/// dimension of the space at most), shared by every `z`. Every `z` lies
-/// off the real axis: `|(z - H)^-1| = 1 / min_j |z - E_j| <= 1 /
-/// |Im z|`, so the true residual bounds the error,
-/// `|x - x_m| <= |b - (z - H) x_m| / |Im z|`, computed with one more
-/// product per `z` at every size of the basis. A `z` is accepted once
-/// the bound is at most `tolerance` times the norm of its solution; the
-/// closeness of two successive approximations is no criterion. A zero
-/// `b` has the zero solution.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` for an empty space, `max = 0`, a
-/// `tolerance` that is not finite and positive and a `z` that is not
-/// finite or lies on the real axis; `Error::NotConverged`, with
-/// the largest relative bound left, when a `z` is still uncertified on a
-/// basis that cannot grow: `max` vectors, the whole space, or the
-/// invariant subspace of `b`; the errors of the product and of the
-/// eigendecompositions pass on.
-pub(crate) fn solve(
-    matvec: &Product,
-    b: &[Complex],
-    zs: &[Complex],
-    tolerance: f64,
-    max: usize,
-) -> Result<Vec<Vec<Complex>>, Error> {
-    let dim = b.len();
-    if dim == 0 || max == 0 {
-        return Err(Error::InvalidInput(
-            "resolvent: an empty space or no Krylov vector".to_owned(),
-        ));
-    }
-    if !tolerance.is_finite() || tolerance <= 0.0 {
-        return Err(Error::InvalidInput(format!(
-            "resolvent: the tolerance must be finite and positive, got {tolerance}"
-        )));
-    }
-    for z in zs {
-        if !z.is_finite() || z.im == 0.0 {
-            return Err(Error::InvalidInput(format!(
-                "resolvent: the shift {z} is not finite or lies on the real axis"
-            )));
-        }
-    }
-    // a zero right-hand side has the zero solution
-    if norm(b) == 0.0 {
-        return Ok(zs.iter().map(|_| vec![Complex::ZERO; dim]).collect());
-    }
-    let cap = max.min(dim);
-    let mut done: Vec<Option<Vec<Complex>>> = zs.iter().map(|_| None).collect();
-    let mut m = START.min(cap);
-    loop {
-        let krylov: Krylov = tridiagonalize(dim, matvec, b, m)?;
-        let pending: Vec<usize> = (0..zs.len()).filter(|k| done[*k].is_none()).collect();
-        let shifts: Vec<Complex> = pending.iter().map(|&k| zs[k]).collect();
-        let candidates = krylov.resolvents(&shifts)?;
-        let mut worst: f64 = 0.0;
-        for (k, x) in pending.iter().zip(candidates) {
-            let product = matvec(&x)?;
-            // `b - (z - H) x`, its norm over `|Im z|` bounds the error
-            let residual: Vec<Complex> = b
-                .iter()
-                .zip(&x)
-                .zip(&product)
-                .map(|((&b, &x), &hx)| b + hx - zs[*k] * x)
-                .collect();
-            let bound = norm(&residual) / zs[*k].im.abs();
-            if bound <= tolerance * norm(&x) {
-                done[*k] = Some(x);
-            } else {
-                worst = worst.max(bound / norm(&x).max(f64::MIN_POSITIVE));
-            }
-        }
-        if done.iter().all(Option::is_some) {
-            return Ok(done
-                .into_iter()
-                .map(|s| s.expect("a certified solution"))
-                .collect());
-        }
-        // the basis cannot grow: what is left is not certified
-        if krylov.invariant() || m == cap {
-            return Err(Error::NotConverged {
-                iterations: m,
-                residual: worst,
-            });
-        }
-        m = cap.min(m.saturating_mul(2));
-    }
-}
-
 /// The options of the resolvent.
 #[derive(Clone, Copy, Debug)]
 pub struct ResolventOpts {
@@ -199,6 +108,97 @@ where
 /// The bytes of one vector of the dimension `dim`.
 fn vector_bytes(dim: usize) -> usize {
     dim.saturating_mul(size_of::<Complex>())
+}
+
+/// The solutions of `(z - H) x = b` for every `z` of `zs`, `H` given by
+/// its product `matvec(x) = H x`: the Lanczos tridiagonalization of the
+/// Krylov space of `b`, from `START` vectors doubled up to `max` (the
+/// dimension of the space at most), shared by every `z`. Every `z` lies
+/// off the real axis: `|(z - H)^-1| = 1 / min_j |z - E_j| <= 1 /
+/// |Im z|`, so the true residual bounds the error,
+/// `|x - x_m| <= |b - (z - H) x_m| / |Im z|`, computed with one more
+/// product per `z` at every size of the basis. A `z` is accepted once
+/// the bound is at most `tolerance` times the norm of its solution; the
+/// closeness of two successive approximations is no criterion. A zero
+/// `b` has the zero solution.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for an empty space, `max = 0`, a
+/// `tolerance` that is not finite and positive and a `z` that is not
+/// finite or lies on the real axis; `Error::NotConverged`, with
+/// the largest relative bound left, when a `z` is still uncertified on a
+/// basis that cannot grow: `max` vectors, the whole space, or the
+/// invariant subspace of `b`; the errors of the product and of the
+/// eigendecompositions pass on.
+pub(crate) fn solve(
+    matvec: &Product,
+    b: &[Complex],
+    zs: &[Complex],
+    tolerance: f64,
+    max: usize,
+) -> Result<Vec<Vec<Complex>>, Error> {
+    let dim = b.len();
+    if dim == 0 || max == 0 {
+        return Err(Error::InvalidInput(
+            "resolvent: an empty space or no Krylov vector".to_owned(),
+        ));
+    }
+    if !tolerance.is_finite() || tolerance <= 0.0 {
+        return Err(Error::InvalidInput(format!(
+            "resolvent: the tolerance must be finite and positive, got {tolerance}"
+        )));
+    }
+    for z in zs {
+        if !z.is_finite() || z.im == 0.0 {
+            return Err(Error::InvalidInput(format!(
+                "resolvent: the shift {z} is not finite or lies on the real axis"
+            )));
+        }
+    }
+    // a zero right-hand side has the zero solution
+    if norm(b) == 0.0 {
+        return Ok(zs.iter().map(|_| vec![Complex::ZERO; dim]).collect());
+    }
+    let cap = max.min(dim);
+    let mut done: Vec<Option<Vec<Complex>>> = zs.iter().map(|_| None).collect();
+    let mut m = START.min(cap);
+    loop {
+        let krylov: Krylov = tridiagonalize(dim, matvec, b, m)?;
+        let pending: Vec<usize> = (0..zs.len()).filter(|k| done[*k].is_none()).collect();
+        let shifts: Vec<Complex> = pending.iter().map(|&k| zs[k]).collect();
+        let candidates = krylov.resolvents(&shifts)?;
+        let mut worst: f64 = 0.0;
+        for (k, x) in pending.iter().zip(candidates) {
+            let product = matvec(&x)?;
+            // `b - (z - H) x`, its norm over `|Im z|` bounds the error
+            let residual: Vec<Complex> = b
+                .iter()
+                .zip(&x)
+                .zip(&product)
+                .map(|((&b, &x), &hx)| b + hx - zs[*k] * x)
+                .collect();
+            let bound = norm(&residual) / zs[*k].im.abs();
+            if bound <= tolerance * norm(&x) {
+                done[*k] = Some(x);
+            } else {
+                worst = worst.max(bound / norm(&x).max(f64::MIN_POSITIVE));
+            }
+        }
+        if done.iter().all(Option::is_some) {
+            return Ok(done
+                .into_iter()
+                .map(|s| s.expect("a certified solution"))
+                .collect());
+        }
+        // the basis cannot grow: what is left is not certified
+        if krylov.invariant() || m == cap {
+            return Err(Error::NotConverged {
+                iterations: m,
+                residual: worst,
+            });
+        }
+        m = cap.min(m.saturating_mul(2));
+    }
 }
 
 #[cfg(test)]
