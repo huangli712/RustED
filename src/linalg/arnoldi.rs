@@ -26,6 +26,21 @@ const START: usize = 8;
 /// A pivot of the projected system below this makes it singular.
 const SINGULAR: f64 = 1e-300;
 
+/// The solutions of the shifted systems and what certifies them.
+#[derive(Clone, Debug)]
+pub struct Shifted {
+    /// `x(z)` for every `z` of `zs`, in their order.
+    pub solutions: Vec<Vec<Complex>>,
+
+    /// The true residual `|b - (z - H) x(z)|` of every solution, at most
+    /// the tolerance times the norm of `b`.
+    pub residuals: Vec<f64>,
+
+    /// The number of the vectors of the last basis built: a solution
+    /// certified on a smaller basis is kept as it was.
+    pub iterations: usize,
+}
+
 /// The Arnoldi factorization of a linear operator given by its product
 /// `matvec(x) = H x` on the Krylov space of the vector `b`: the
 /// orthonormal basis `q_1, ..., q_k` of that space, `q_1 = b / |b|`, with
@@ -90,6 +105,37 @@ impl Arnoldi {
             out.push((x, announced));
         }
         Ok(out)
+    }
+}
+
+/// The options of the shifted solves.
+#[derive(Clone, Copy, Debug)]
+pub struct ArnoldiOpts {
+    /// The largest number of Krylov vectors, the dimension of the space
+    /// at most. `0` leaves it to the budget: the basis doubles from `8`
+    /// vectors up to what the budget holds.
+    pub krylov: usize,
+
+    /// The true residual a solution is certified to: `|b - (z - H) x|` is
+    /// at most this times the norm of `b`.
+    pub tolerance: f64,
+
+    /// The bytes the basis, the projected matrix and the solutions may
+    /// take: `16 dim` a vector of the space, the basis, the two of the
+    /// recursion and, a shift, the solution kept, the candidate and its
+    /// product; `16 m^2` each for the entries, the projected matrix and
+    /// the copy the elimination works on.
+    pub budget: usize,
+}
+
+impl Default for ArnoldiOpts {
+    /// A `krylov` of `0`, a `tolerance` of `1e-10` and the `DENSE_BUDGET`.
+    fn default() -> Self {
+        ArnoldiOpts {
+            krylov: 0,
+            tolerance: 1e-10,
+            budget: DENSE_BUDGET,
+        }
     }
 }
 
@@ -262,37 +308,6 @@ fn solve_shifted(h: &Matrix, z: Complex, rhs: Complex) -> Result<Vec<Complex>, E
     Ok(y)
 }
 
-/// The options of the shifted solves.
-#[derive(Clone, Copy, Debug)]
-pub struct ArnoldiOpts {
-    /// The largest number of Krylov vectors, the dimension of the space
-    /// at most. `0` leaves it to the budget: the basis doubles from `8`
-    /// vectors up to what the budget holds.
-    pub krylov: usize,
-
-    /// The true residual a solution is certified to: `|b - (z - H) x|` is
-    /// at most this times the norm of `b`.
-    pub tolerance: f64,
-
-    /// The bytes the basis, the projected matrix and the solutions may
-    /// take: `16 dim` a vector of the space, the basis, the two of the
-    /// recursion and, a shift, the solution kept, the candidate and its
-    /// product; `16 m^2` each for the entries, the projected matrix and
-    /// the copy the elimination works on.
-    pub budget: usize,
-}
-
-impl Default for ArnoldiOpts {
-    /// A `krylov` of `0`, a `tolerance` of `1e-10` and the `DENSE_BUDGET`.
-    fn default() -> Self {
-        ArnoldiOpts {
-            krylov: 0,
-            tolerance: 1e-10,
-            budget: DENSE_BUDGET,
-        }
-    }
-}
-
 /// The solutions of `(z - H) x = b` for every `z` of `zs`, `H` a linear
 /// operator on the space of the dimension `dim`, given by its product
 /// `matvec(x) = H x`: one Arnoldi basis of `b` serves every `z`. It
@@ -415,21 +430,6 @@ where
         residuals,
         iterations: steps,
     })
-}
-
-/// The solutions of the shifted systems and what certifies them.
-#[derive(Clone, Debug)]
-pub struct Shifted {
-    /// `x(z)` for every `z` of `zs`, in their order.
-    pub solutions: Vec<Vec<Complex>>,
-
-    /// The true residual `|b - (z - H) x(z)|` of every solution, at most
-    /// the tolerance times the norm of `b`.
-    pub residuals: Vec<f64>,
-
-    /// The number of the vectors of the last basis built: a solution
-    /// certified on a smaller basis is kept as it was.
-    pub iterations: usize,
 }
 
 /// The bytes of a round on a basis of `m` vectors: the basis, the two
