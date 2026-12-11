@@ -20,6 +20,23 @@ use crate::capacity::DENSE_BUDGET;
 
 use crate::capacity::{dense, ensure};
 
+/// How the transform of a projection is held.
+#[derive(Clone)]
+pub(crate) enum Kind {
+    /// The dense matrix.
+    Dense(Matrix),
+
+    /// The orbits of a translation that its momentum holds.
+    Orbits(Box<OrbitBasis>),
+
+    /// The orbits of two commuting translations that their momentum
+    /// holds.
+    Orbits2(Box<Orbit2Basis>),
+
+    /// The images of an involution with their phases.
+    Images(Box<ImageBasis>),
+}
+
 /// The basis of a block.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum BlockBasis {
@@ -71,90 +88,6 @@ pub struct Projection {
 
     /// The dense form of a structured projection, once generated.
     pub(crate) dense: OnceLock<Matrix>,
-}
-
-/// How the transform of a projection is held.
-#[derive(Clone)]
-pub(crate) enum Kind {
-    /// The dense matrix.
-    Dense(Matrix),
-
-    /// The orbits of a translation that its momentum holds.
-    Orbits(Box<OrbitBasis>),
-
-    /// The orbits of two commuting translations that their momentum
-    /// holds.
-    Orbits2(Box<Orbit2Basis>),
-
-    /// The images of an involution with their phases.
-    Images(Box<ImageBasis>),
-}
-
-impl Clone for Projection {
-    /// The sector and the data are copied, the dense form kept is not:
-    /// a clone generates it again when asked for.
-    fn clone(&self) -> Projection {
-        Projection {
-            from: self.from.clone(),
-            kind: self.kind.clone(),
-            dense: OnceLock::new(),
-        }
-    }
-}
-
-impl PartialEq for Projection {
-    /// Two projections are equal when their sectors are and their
-    /// transforms are held the same way with the same data; a dense
-    /// and a structured one are never equal, whatever their columns.
-    fn eq(&self, other: &Self) -> bool {
-        self.from == other.from
-            && match (&self.kind, &other.kind) {
-                (Kind::Dense(a), Kind::Dense(b)) => a == b,
-                (Kind::Orbits(a), Kind::Orbits(b)) => a == b,
-                (Kind::Orbits2(a), Kind::Orbits2(b)) => a == b,
-                (Kind::Images(a), Kind::Images(b)) => a == b,
-                _ => false,
-            }
-    }
-}
-
-impl fmt::Debug for Projection {
-    /// The dense transform, or the kind of a structured projection
-    /// with its dimension.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.kind {
-            Kind::Dense(matrix) => f
-                .debug_struct("Projection")
-                .field("from", &self.from)
-                .field("transform", matrix)
-                .finish(),
-            Kind::Orbits(basis) => write!(
-                f,
-                "Projection {{ from: {:?}, orbits: {} held at the momentum {} of the order {} }}",
-                self.from,
-                basis.orbits.len(),
-                basis.momentum,
-                basis.order
-            ),
-            Kind::Orbits2(basis) => write!(
-                f,
-                "Projection {{ from: {:?}, orbits: {} held at the momentum ({}, {}) of the orders ({}, {}) }}",
-                self.from,
-                basis.orbits.len(),
-                basis.kx,
-                basis.ky,
-                basis.lx,
-                basis.ly
-            ),
-            Kind::Images(basis) => write!(
-                f,
-                "Projection {{ from: {:?}, images: a projection of the dimension {} onto the eigenspace of the parity {:?} }}",
-                self.from,
-                basis.dimension(),
-                basis.parity
-            ),
-        }
-    }
 }
 
 impl Projection {
@@ -312,134 +245,82 @@ impl Projection {
     }
 }
 
-/// `Projection` as serialized: the sector and the one of its dense
-/// transform, its orbits or its images it holds.
-#[derive(Serialize)]
-struct ProjectionRef<'a> {
-    /// The projected sector.
-    from: &'a Sector,
-
-    /// The transform.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    transform: Option<&'a Matrix>,
-
-    /// The orbits of a translation.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    orbits: Option<OrbitRef<'a>>,
-
-    /// The orbits of two translations.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    orbits2: Option<Orbit2Ref<'a>>,
-
-    /// The images of an involution.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    images: Option<ImageRef<'a>>,
+impl Clone for Projection {
+    /// The sector and the data are copied, the dense form kept is not:
+    /// a clone generates it again when asked for.
+    fn clone(&self) -> Projection {
+        Projection {
+            from: self.from.clone(),
+            kind: self.kind.clone(),
+            dense: OnceLock::new(),
+        }
+    }
 }
 
-/// The orbits of a translation a momentum holds.
-#[derive(Serialize)]
-struct OrbitRef<'a> {
-    /// The order of the translation.
-    order: usize,
-
-    /// The index of the momentum.
-    momentum: usize,
-
-    /// The orbits held, in their order.
-    orbits: &'a [Orbit],
+impl fmt::Debug for Projection {
+    /// The dense transform, or the kind of a structured projection
+    /// with its dimension.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.kind {
+            Kind::Dense(matrix) => f
+                .debug_struct("Projection")
+                .field("from", &self.from)
+                .field("transform", matrix)
+                .finish(),
+            Kind::Orbits(basis) => write!(
+                f,
+                "Projection {{ from: {:?}, orbits: {} held at the momentum {} of the order {} }}",
+                self.from,
+                basis.orbits.len(),
+                basis.momentum,
+                basis.order
+            ),
+            Kind::Orbits2(basis) => write!(
+                f,
+                "Projection {{ from: {:?}, orbits: {} held at the momentum ({}, {}) of the orders ({}, {}) }}",
+                self.from,
+                basis.orbits.len(),
+                basis.kx,
+                basis.ky,
+                basis.lx,
+                basis.ly
+            ),
+            Kind::Images(basis) => write!(
+                f,
+                "Projection {{ from: {:?}, images: a projection of the dimension {} onto the eigenspace of the parity {:?} }}",
+                self.from,
+                basis.dimension(),
+                basis.parity
+            ),
+        }
+    }
 }
 
-/// The orbits of two translations a momentum holds.
-#[derive(Serialize)]
-struct Orbit2Ref<'a> {
-    /// The orders of the two translations.
-    lx: usize,
-    ly: usize,
-
-    /// The indices of the momentum.
-    kx: usize,
-    ky: usize,
-
-    /// The orbits held, in their order.
-    orbits: &'a [Orbit2],
+impl<'de> Deserialize<'de> for Projection {
+    /// Exactly one of the transform, the orbits of a translation, those
+    /// of two translations and the images, the structured data checked as
+    /// its constructor checks it.
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Projection, D::Error> {
+        ProjectionData::deserialize(deserializer)?
+            .try_into()
+            .map_err(serde::de::Error::custom)
+    }
 }
 
-/// The images of an involution with their phases.
-#[derive(Serialize)]
-struct ImageRef<'a> {
-    /// The parity of the eigenspace.
-    parity: Parity,
-
-    /// For each state of the sector, the position of its image.
-    image: &'a [usize],
-
-    /// The phase of each image.
-    phase: &'a [Complex],
-}
-
-/// `Projection` as deserialized, before its data is checked against
-/// its sector.
-#[derive(Deserialize)]
-struct ProjectionData {
-    /// The projected sector.
-    from: Sector,
-
-    /// The transform.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    transform: Option<Matrix>,
-
-    /// The orbits of a translation.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    orbits: Option<OrbitData>,
-
-    /// The orbits of two translations.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    orbits2: Option<Orbit2Data>,
-
-    /// The images of an involution.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    images: Option<ImageData>,
-}
-
-/// The orbits of a translation a momentum holds.
-#[derive(Deserialize)]
-struct OrbitData {
-    /// The order of the translation.
-    order: usize,
-
-    /// The index of the momentum.
-    momentum: usize,
-
-    /// The orbits held, in their order.
-    orbits: Vec<Orbit>,
-}
-
-/// The orbits of two translations a momentum holds.
-#[derive(Deserialize)]
-struct Orbit2Data {
-    /// The orders of the two translations.
-    lx: usize,
-    ly: usize,
-
-    /// The indices of the momentum.
-    kx: usize,
-    ky: usize,
-
-    /// The orbits held, in their order.
-    orbits: Vec<Orbit2>,
-}
-
-/// The images of an involution with their phases.
-#[derive(Deserialize)]
-struct ImageData {
-    /// The parity of the eigenspace.
-    parity: Parity,
-
-    /// For each state of the sector, the position of its image.
-    image: Vec<usize>,
-
-    /// The phase of each image.
-    phase: Vec<Complex>,
+impl PartialEq for Projection {
+    /// Two projections are equal when their sectors are and their
+    /// transforms are held the same way with the same data; a dense
+    /// and a structured one are never equal, whatever their columns.
+    fn eq(&self, other: &Self) -> bool {
+        self.from == other.from
+            && match (&self.kind, &other.kind) {
+                (Kind::Dense(a), Kind::Dense(b)) => a == b,
+                (Kind::Orbits(a), Kind::Orbits(b)) => a == b,
+                (Kind::Orbits2(a), Kind::Orbits2(b)) => a == b,
+                (Kind::Images(a), Kind::Images(b)) => a == b,
+                _ => false,
+            }
+    }
 }
 
 impl Serialize for Projection {
@@ -489,17 +370,6 @@ impl Serialize for Projection {
             images,
         }
         .serialize(serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for Projection {
-    /// Exactly one of the transform, the orbits of a translation, those
-    /// of two translations and the images, the structured data checked as
-    /// its constructor checks it.
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Projection, D::Error> {
-        ProjectionData::deserialize(deserializer)?
-            .try_into()
-            .map_err(serde::de::Error::custom)
     }
 }
 
@@ -566,6 +436,136 @@ impl TryFrom<ProjectionData> for Projection {
             ),
         }
     }
+}
+
+/// `Projection` as serialized: the sector and the one of its dense
+/// transform, its orbits or its images it holds.
+#[derive(Serialize)]
+struct ProjectionRef<'a> {
+    /// The projected sector.
+    from: &'a Sector,
+
+    /// The transform.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    transform: Option<&'a Matrix>,
+
+    /// The orbits of a translation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    orbits: Option<OrbitRef<'a>>,
+
+    /// The orbits of two translations.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    orbits2: Option<Orbit2Ref<'a>>,
+
+    /// The images of an involution.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    images: Option<ImageRef<'a>>,
+}
+
+/// `Projection` as deserialized, before its data is checked against
+/// its sector.
+#[derive(Deserialize)]
+struct ProjectionData {
+    /// The projected sector.
+    from: Sector,
+
+    /// The transform.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    transform: Option<Matrix>,
+
+    /// The orbits of a translation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    orbits: Option<OrbitData>,
+
+    /// The orbits of two translations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    orbits2: Option<Orbit2Data>,
+
+    /// The images of an involution.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    images: Option<ImageData>,
+}
+
+/// The orbits of a translation a momentum holds.
+#[derive(Serialize)]
+struct OrbitRef<'a> {
+    /// The order of the translation.
+    order: usize,
+
+    /// The index of the momentum.
+    momentum: usize,
+
+    /// The orbits held, in their order.
+    orbits: &'a [Orbit],
+}
+
+/// The orbits of a translation a momentum holds.
+#[derive(Deserialize)]
+struct OrbitData {
+    /// The order of the translation.
+    order: usize,
+
+    /// The index of the momentum.
+    momentum: usize,
+
+    /// The orbits held, in their order.
+    orbits: Vec<Orbit>,
+}
+
+/// The orbits of two translations a momentum holds.
+#[derive(Serialize)]
+struct Orbit2Ref<'a> {
+    /// The orders of the two translations.
+    lx: usize,
+    ly: usize,
+
+    /// The indices of the momentum.
+    kx: usize,
+    ky: usize,
+
+    /// The orbits held, in their order.
+    orbits: &'a [Orbit2],
+}
+
+/// The orbits of two translations a momentum holds.
+#[derive(Deserialize)]
+struct Orbit2Data {
+    /// The orders of the two translations.
+    lx: usize,
+    ly: usize,
+
+    /// The indices of the momentum.
+    kx: usize,
+    ky: usize,
+
+    /// The orbits held, in their order.
+    orbits: Vec<Orbit2>,
+}
+
+/// The images of an involution with their phases.
+#[derive(Serialize)]
+struct ImageRef<'a> {
+    /// The parity of the eigenspace.
+    parity: Parity,
+
+    /// For each state of the sector, the position of its image.
+    image: &'a [usize],
+
+    /// The phase of each image.
+    phase: &'a [Complex],
+}
+
+/// The images of an involution with their phases.
+#[derive(Deserialize)]
+struct ImageData {
+    /// The parity of the eigenspace.
+    parity: Parity,
+
+    /// For each state of the sector, the position of its image.
+    image: Vec<usize>,
+
+    /// The phase of each image.
+    phase: Vec<Complex>,
 }
 
 #[cfg(test)]
