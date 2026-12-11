@@ -34,11 +34,84 @@ pub(super) const MERGE: f64 = 1e-12;
 const WINDOW: usize = 10;
 const STALL: f64 = 0.3;
 
+/// The energies over which a new level is tried, spread logarithmically
+/// over the range of the grid.
+const CANDIDATES: usize = 24;
+
 /// The residual of a fit as a function of its parameters.
 type Model<'a> = &'a dyn Fn(&[f64]) -> Result<Vec<f64>, Error>;
 
 /// The levels of a Nambu star bath, their energies ascending.
 type Levels = Vec<(f64, Matrix)>;
+
+/// The least squares solver of one real design shared by the data of
+/// many entries: the eigendecomposition of the normal matrix of its
+/// columns is taken once, the components along the eigenvalues below
+/// `1e-12` times the largest one left out, so that two levels of one
+/// energy stay harmless.
+struct LeastSquares {
+    /// The eigenvalues of the normal matrix, ascending.
+    values: Vec<f64>,
+
+    /// The columns of the design.
+    columns: Vec<Vec<f64>>,
+
+    /// The eigenvectors of the normal matrix.
+    vectors: Matrix,
+}
+
+impl LeastSquares {
+    /// # Errors
+    /// Returns the errors of `eigh`.
+    fn new(columns: Vec<Vec<f64>>) -> Result<LeastSquares, Error> {
+        let width = columns.len();
+        let mut gram = Matrix::zeros_shape(width, width);
+        for i in 0..width {
+            for j in 0..width {
+                let entry: f64 = (0..columns[i].len())
+                    .map(|n| columns[i][n] * columns[j][n])
+                    .sum();
+                gram.set(i, j, Complex::from(entry));
+            }
+        }
+        let (values, vectors) = eigh(&gram)?;
+        Ok(LeastSquares {
+            values,
+            columns,
+            vectors,
+        })
+    }
+
+    /// The coefficients of the columns that come closest to the `data`.
+    fn solve(&self, data: &[f64]) -> Vec<f64> {
+        let width = self.columns.len();
+        let high = self
+            .values
+            .iter()
+            .fold(0.0f64, |largest, value| largest.max(*value));
+        let right: Vec<f64> = self
+            .columns
+            .iter()
+            .map(|column| column.iter().zip(data).map(|(c, d)| c * d).sum())
+            .collect();
+        (0..width)
+            .map(|i| {
+                self.values
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, value)| **value > 1e-12 * high)
+                    // the component of the solution along the eigenvector `k`
+                    .map(|(k, value)| {
+                        let projection: f64 = (0..width)
+                            .map(|j| self.vectors.get(j, k).re * right[j])
+                            .sum();
+                        self.vectors.get(i, k).re * projection / value
+                    })
+                    .sum()
+            })
+            .collect()
+    }
+}
 
 /// The largest absolute entry of the matrix.
 fn largest(matrix: &Matrix) -> f64 {
@@ -189,74 +262,6 @@ fn root(a: &Matrix) -> Result<Matrix, Error> {
         }
     }
     Ok(out)
-}
-/// The least squares solver of one real design shared by the data of
-/// many entries: the eigendecomposition of the normal matrix of its
-/// columns is taken once, the components along the eigenvalues below
-/// `1e-12` times the largest one left out, so that two levels of one
-/// energy stay harmless.
-struct LeastSquares {
-    /// The eigenvalues of the normal matrix, ascending.
-    values: Vec<f64>,
-
-    /// The columns of the design.
-    columns: Vec<Vec<f64>>,
-
-    /// The eigenvectors of the normal matrix.
-    vectors: Matrix,
-}
-
-impl LeastSquares {
-    /// # Errors
-    /// Returns the errors of `eigh`.
-    fn new(columns: Vec<Vec<f64>>) -> Result<LeastSquares, Error> {
-        let width = columns.len();
-        let mut gram = Matrix::zeros_shape(width, width);
-        for i in 0..width {
-            for j in 0..width {
-                let entry: f64 = (0..columns[i].len())
-                    .map(|n| columns[i][n] * columns[j][n])
-                    .sum();
-                gram.set(i, j, Complex::from(entry));
-            }
-        }
-        let (values, vectors) = eigh(&gram)?;
-        Ok(LeastSquares {
-            values,
-            columns,
-            vectors,
-        })
-    }
-
-    /// The coefficients of the columns that come closest to the `data`.
-    fn solve(&self, data: &[f64]) -> Vec<f64> {
-        let width = self.columns.len();
-        let high = self
-            .values
-            .iter()
-            .fold(0.0f64, |largest, value| largest.max(*value));
-        let right: Vec<f64> = self
-            .columns
-            .iter()
-            .map(|column| column.iter().zip(data).map(|(c, d)| c * d).sum())
-            .collect();
-        (0..width)
-            .map(|i| {
-                self.values
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, value)| **value > 1e-12 * high)
-                    // the component of the solution along the eigenvector `k`
-                    .map(|(k, value)| {
-                        let projection: f64 = (0..width)
-                            .map(|j| self.vectors.get(j, k).re * right[j])
-                            .sum();
-                        self.vectors.get(i, k).re * projection / value
-                    })
-                    .sum()
-            })
-            .collect()
-    }
 }
 
 /// The residues of the levels of the `energies` whose hybridization
@@ -490,10 +495,6 @@ fn merge(mut levels: Vec<(f64, Matrix)>) -> Vec<(f64, Matrix)> {
     }
     out
 }
-
-/// The energies over which a new level is tried, spread logarithmically
-/// over the range of the grid.
-const CANDIDATES: usize = 24;
 
 /// The objective of the least squares residues of the `energies`, the
 /// data alone.
