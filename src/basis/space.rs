@@ -225,6 +225,16 @@ impl Space {
     }
 }
 
+impl<'de> Deserialize<'de> for Space {
+    fn deserialize<D>(deserializer: D) -> Result<Space, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let factors = Vec::<Factor>::deserialize(deserializer)?;
+        Space::new(factors).map_err(serde::de::Error::custom)
+    }
+}
+
 impl Serialize for Space {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
@@ -234,16 +244,6 @@ impl Serialize for Space {
             .map(|k| self.factor(FactorId::new(k)))
             .collect();
         factors.serialize(serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for Space {
-    fn deserialize<D>(deserializer: D) -> Result<Space, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let factors = Vec::<Factor>::deserialize(deserializer)?;
-        Space::new(factors).map_err(serde::de::Error::custom)
     }
 }
 
