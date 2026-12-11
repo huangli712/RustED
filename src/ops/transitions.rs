@@ -27,6 +27,10 @@ use crate::ops::apply_term;
 /// Hermiticity tolerance relative to the Frobenius norm.
 pub(crate) const HERMITICITY_TOLERANCE: f64 = 1e-12;
 
+/// An application of a term landing outside the target sector: its
+/// column, the target state and its value.
+type Outside = (usize, State, Complex);
+
 /// One non-zero entry `value` of an operator block at `(row, col)`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Entry {
@@ -39,10 +43,6 @@ pub struct Entry {
     /// Matrix element.
     pub value: Complex,
 }
-
-/// An application of a term landing outside the target sector: its
-/// column, the target state and its value.
-type Outside = (usize, State, Complex);
 
 /// The non-zero entries of an operator block between two sectors,
 /// sorted by `(col, row)` with equal positions merged.
