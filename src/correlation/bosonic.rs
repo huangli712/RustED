@@ -19,6 +19,11 @@ use crate::spectrum::{Diagonalized, ThermalState};
 #[cfg(feature = "parallel")]
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 
+/// The links of the first operators `a` of the pairs `(a, b)` away from
+/// the block they act on: per pair, the blocks `a` leads it to with the
+/// matrix elements between the eigenstates.
+pub(crate) type Forward = Vec<Vec<(usize, Matrix)>>;
+
 /// The terms of a pair of blocks of the bosonic correlation functions.
 #[derive(Clone, Debug)]
 struct Part {
@@ -308,11 +313,6 @@ pub(super) fn leading_to(
 ) -> Result<Option<Matrix>, Error> {
     Ok(leading(&diag.connect(op, source, 0.0)?, target).cloned())
 }
-
-/// The links of the first operators `a` of the pairs `(a, b)` away from
-/// the block they act on: per pair, the blocks `a` leads it to with the
-/// matrix elements between the eigenstates.
-pub(crate) type Forward = Vec<Vec<(usize, Matrix)>>;
 
 /// The block `source` paired with every block the first operators `a`
 /// of the `operators` `(a, b)` lead it to, itself included, with the
