@@ -26,6 +26,10 @@ use super::{
     stratified, uncountable,
 };
 
+/// The spectral measure of a Krylov space: the Ritz values and the
+/// weights, whose sum is the squared norm of the start vector.
+type Measure = (Vec<f64>, Vec<f64>);
+
 /// The options of the canonical thermal pure quantum states.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TpqOpts {
@@ -178,10 +182,6 @@ struct Call<'a> {
     /// The limits of the whole call.
     limits: Limits,
 }
-
-/// The spectral measure of a Krylov space: the Ritz values and the
-/// weights, whose sum is the squared norm of the start vector.
-type Measure = (Vec<f64>, Vec<f64>);
 
 /// The number of the start vectors of a block of `dim` states under the
 /// `opts`: none for a block without a state.
