@@ -44,6 +44,89 @@ pub enum Charge {
     NBoson(FactorId, usize),
 }
 
+/// Everything the enumeration of a sector walks over.
+struct Plan<'a> {
+    /// The space.
+    space: &'a Space,
+
+    /// Allowed occupations of each slot.
+    ranges: &'a [(usize, usize)],
+
+    /// Charge bounds of the slots below each slot.
+    rest: &'a [(Acc, Acc)],
+
+    /// The charges of the sector.
+    targets: &'a Targets,
+}
+
+/// The charges of a sector, resolved against a space.
+struct Targets {
+    /// Target number of spin-up fermions.
+    nup: Option<usize>,
+
+    /// Target number of spin-down fermions.
+    ndown: Option<usize>,
+
+    /// Target total number of fermions.
+    nfermion: Option<usize>,
+
+    /// Target twice the total spin projection.
+    sz2: Option<isize>,
+}
+
+impl Targets {
+    /// Resolve `charges` against `space` and narrow `ranges`.
+    fn new(
+        space: &Space,
+        charges: &[Charge],
+        ranges: &mut [(usize, usize)],
+    ) -> Result<Targets, Error> {
+        let mut targets = Targets {
+            nup: None,
+            ndown: None,
+            nfermion: None,
+            sz2: None,
+        };
+        for charge in charges {
+            match charge {
+                Charge::NUp(k) => targets.nup = set_once(targets.nup, *k, "NUp")?,
+                Charge::NDown(k) => targets.ndown = set_once(targets.ndown, *k, "NDown")?,
+                Charge::NFermion(k) => {
+                    targets.nfermion = set_once(targets.nfermion, *k, "NFermion")?
+                }
+                Charge::Sz(z) => targets.sz2 = set_once(targets.sz2, *z, "Sz")?,
+                Charge::NBoson(id, n) => {
+                    let slot = space.slot(*id);
+                    let Factor::Boson { n_max, .. } = space.stored(slot) else {
+                        return Err(Error::InvalidInput(format!(
+                            "Sector::new: NBoson names the factor {}, which is not a boson",
+                            id.index()
+                        )));
+                    };
+                    if ranges[slot].0 >= ranges[slot].1 {
+                        return Err(Error::InvalidInput(format!(
+                            "Sector::new: NBoson names the factor {} twice",
+                            id.index()
+                        )));
+                    }
+                    ranges[slot] = if *n <= *n_max { (*n, *n) } else { (1, 0) };
+                }
+            }
+        }
+        Ok(targets)
+    }
+
+    /// Whether the accumulated charges `acc` are those of the sector.
+    fn holds(&self, acc: Acc) -> bool {
+        let (nup, ndown, sz2) = acc;
+        let total = sz2 + nup as isize - ndown as isize;
+        self.nup.is_none_or(|k| nup == k)
+            && self.ndown.is_none_or(|k| ndown == k)
+            && self.nfermion.is_none_or(|k| nup + ndown == k)
+            && self.sz2.is_none_or(|z| total == z)
+    }
+}
+
 /// The occupation-number sector of a space with fixed charges,
 /// serialized as its states; a sector deserialized holds them strictly
 /// ascending.
@@ -57,39 +140,6 @@ pub struct Sector {
     /// the charges fix these numbers; `None` when the positions come
     /// from the list of the states by the binary search.
     ranking: Option<Ranking>,
-}
-
-impl PartialEq for Sector {
-    fn eq(&self, other: &Self) -> bool {
-        self.states == other.states
-    }
-}
-
-impl Serialize for Sector {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        self.states.serialize(serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for Sector {
-    fn deserialize<D>(deserializer: D) -> Result<Sector, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let states = Vec::<State>::deserialize(deserializer)?;
-        if states.windows(2).any(|pair| pair[0] >= pair[1]) {
-            return Err(serde::de::Error::custom(
-                "Sector: the states are not strictly ascending",
-            ));
-        }
-        Ok(Sector {
-            states,
-            ranking: None,
-        })
-    }
 }
 
 impl Sector {
@@ -376,6 +426,39 @@ impl Sector {
     }
 }
 
+impl<'de> Deserialize<'de> for Sector {
+    fn deserialize<D>(deserializer: D) -> Result<Sector, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let states = Vec::<State>::deserialize(deserializer)?;
+        if states.windows(2).any(|pair| pair[0] >= pair[1]) {
+            return Err(serde::de::Error::custom(
+                "Sector: the states are not strictly ascending",
+            ));
+        }
+        Ok(Sector {
+            states,
+            ranking: None,
+        })
+    }
+}
+
+impl PartialEq for Sector {
+    fn eq(&self, other: &Self) -> bool {
+        self.states == other.states
+    }
+}
+
+impl Serialize for Sector {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        self.states.serialize(serializer)
+    }
+}
+
 /// The binomial coefficient `n` over `k`, exact for `n` at most 128.
 fn choose(n: usize, k: usize) -> u128 {
     (1..=k).fold(1, |acc: u128, i| acc * (n - k + i) as u128 / i as u128)
@@ -412,74 +495,6 @@ fn combinations(bits: &[u128], k: usize) -> Vec<u128> {
         }
     }
     out
-}
-
-/// The charges of a sector, resolved against a space.
-struct Targets {
-    /// Target number of spin-up fermions.
-    nup: Option<usize>,
-
-    /// Target number of spin-down fermions.
-    ndown: Option<usize>,
-
-    /// Target total number of fermions.
-    nfermion: Option<usize>,
-
-    /// Target twice the total spin projection.
-    sz2: Option<isize>,
-}
-
-impl Targets {
-    /// Resolve `charges` against `space` and narrow `ranges`.
-    fn new(
-        space: &Space,
-        charges: &[Charge],
-        ranges: &mut [(usize, usize)],
-    ) -> Result<Targets, Error> {
-        let mut targets = Targets {
-            nup: None,
-            ndown: None,
-            nfermion: None,
-            sz2: None,
-        };
-        for charge in charges {
-            match charge {
-                Charge::NUp(k) => targets.nup = set_once(targets.nup, *k, "NUp")?,
-                Charge::NDown(k) => targets.ndown = set_once(targets.ndown, *k, "NDown")?,
-                Charge::NFermion(k) => {
-                    targets.nfermion = set_once(targets.nfermion, *k, "NFermion")?
-                }
-                Charge::Sz(z) => targets.sz2 = set_once(targets.sz2, *z, "Sz")?,
-                Charge::NBoson(id, n) => {
-                    let slot = space.slot(*id);
-                    let Factor::Boson { n_max, .. } = space.stored(slot) else {
-                        return Err(Error::InvalidInput(format!(
-                            "Sector::new: NBoson names the factor {}, which is not a boson",
-                            id.index()
-                        )));
-                    };
-                    if ranges[slot].0 >= ranges[slot].1 {
-                        return Err(Error::InvalidInput(format!(
-                            "Sector::new: NBoson names the factor {} twice",
-                            id.index()
-                        )));
-                    }
-                    ranges[slot] = if *n <= *n_max { (*n, *n) } else { (1, 0) };
-                }
-            }
-        }
-        Ok(targets)
-    }
-
-    /// Whether the accumulated charges `acc` are those of the sector.
-    fn holds(&self, acc: Acc) -> bool {
-        let (nup, ndown, sz2) = acc;
-        let total = sz2 + nup as isize - ndown as isize;
-        self.nup.is_none_or(|k| nup == k)
-            && self.ndown.is_none_or(|k| ndown == k)
-            && self.nfermion.is_none_or(|k| nup + ndown == k)
-            && self.sz2.is_none_or(|z| total == z)
-    }
 }
 
 /// The ranking table of the sector of `targets` in `space`: `None`
@@ -531,21 +546,6 @@ fn ranking(space: &Space, ranges: &[(usize, usize)], targets: &Targets) -> Optio
         }
     }
     Ranking::new(space, ranges, &[found?])
-}
-
-/// Everything the enumeration of a sector walks over.
-struct Plan<'a> {
-    /// The space.
-    space: &'a Space,
-
-    /// Allowed occupations of each slot.
-    ranges: &'a [(usize, usize)],
-
-    /// Charge bounds of the slots below each slot.
-    rest: &'a [(Acc, Acc)],
-
-    /// The charges of the sector.
-    targets: &'a Targets,
 }
 
 /// Set `slot` to `value`, rejecting a second setting of a charge.
