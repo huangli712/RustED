@@ -27,9 +27,9 @@
 //! Without `--ignored` the cases are listed and none runs; the two at
 //! `1e7` states are not among the cases that must pass.
 //!
-//! The references come from `tools/edref/python/ref_phase2.py`,
-//! independent of RustED (numpy and scipy); its output is kept in
-//! `benches/log.md`. Every case prints the quantities of its gates, its
+//! The references come from `ref_phase2.py`, independent of RustED
+//! (numpy and scipy), removed from the repository; its output is kept
+//! in `benches/log.md`. Every case prints the quantities of its gates, its
 //! seconds and its peak resident memory, which must stay under 8 GiB,
 //! and asserts them. No gate is set on the seconds. The cases that take
 //! minutes, `ltlm_heisenberg_l22`, `momentum2d_hubbard_square4x4`,

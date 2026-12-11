@@ -459,7 +459,7 @@ mod tests {
     }
 
     /// The fixture of the definition, `tests/fixtures/contour.json` by
-    /// `tools/edref/python/ref_contour.py`: the dimer diagonalized by
+    /// `ref_contour.py`: the dimer diagonalized by
     /// numpy, `c(z)` an explicit matrix for each of its complex times,
     /// the trace and the ordering taken literally, on the nine pairs of
     /// branches and three pairs of points each.

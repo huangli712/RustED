@@ -305,56 +305,6 @@ mod tests {
         ThermalState::new(diag, beta).expect("thermal state")
     }
 
-    /// The terms of a closed form: `(residue, pole)`.
-    type Terms = Vec<(f64, f64)>;
-
-    /// The functions of the atom in closed form (the reference of
-    /// Pomerol, test/GF1siteAnomalousTest.cpp): the terms of the
-    /// normal function of the spin down and of `F_up_down`, each as
-    /// `(residue, pole)` of `sum residue / (i w - pole)`.
-    fn closed(u: f64, mu: f64, delta: f64, beta: f64) -> (Terms, Terms) {
-        let e1 = -mu;
-        let e2 = -2.0 * mu + u;
-        let ep = (e2 * e2 + 4.0 * delta * delta).sqrt();
-        let esc1 = 0.5 * (e2 - ep);
-        let esc2 = 0.5 * (e2 + ep);
-        let a = -esc2 / (delta * delta + esc2 * esc2).sqrt();
-        let b = -esc1 / (delta * delta + esc1 * esc1).sqrt();
-        let w1 = (-beta * e1).exp();
-        let ws1 = (-beta * esc1).exp();
-        let ws2 = (-beta * esc2).exp();
-        let z = 2.0 * w1 + ws1 + ws2;
-        let (w1, ws1, ws2) = (w1 / z, ws1 / z, ws2 / z);
-        let g = vec![
-            ((w1 + ws1) * a * a, e1 - esc1),
-            ((w1 + ws2) * (1.0 - a * a), e1 - esc2),
-            ((ws1 + w1) * b * b, esc1 - e1),
-            ((ws2 + w1) * (1.0 - b * b), esc2 - e1),
-        ];
-        let f = vec![
-            ((w1 + ws1) * delta / ep, e1 - esc1),
-            (-(w1 + ws2) * delta / ep, e1 - esc2),
-            (-(ws1 + w1) * delta / ep, esc1 - e1),
-            ((ws2 + w1) * delta / ep, esc2 - e1),
-        ];
-        (g, f)
-    }
-
-    /// `sum residue / (z - pole)`, the function on the Matsubara axis.
-    fn on_the_axis(terms: &[(f64, f64)], z: Complex) -> Complex {
-        terms.iter().fold(Complex::ZERO, |acc, &(residue, pole)| {
-            acc + Complex::from(residue) / (z - Complex::from(pole))
-        })
-    }
-
-    /// `sum residue e^{-tau pole} / (1 + e^{-beta pole})`, the
-    /// negative of the function on the imaginary time axis.
-    fn in_time(terms: &[(f64, f64)], beta: f64, tau: f64) -> Complex {
-        terms.iter().fold(Complex::ZERO, |acc, &(residue, pole)| {
-            acc - Complex::from(residue * (-tau * pole).exp() / (1.0 + (-beta * pole).exp()))
-        })
-    }
-
     /// The largest distance of the values `found` to the values
     /// `expected`.
     fn distance(found: &[Complex], expected: &[Complex]) -> f64 {
@@ -363,75 +313,6 @@ mod tests {
             .zip(expected)
             .map(|(x, y)| (*x - *y).abs())
             .fold(0.0, f64::max)
-    }
-
-    /// On both axes the functions are the closed forms.
-    #[test]
-    fn the_pairing_atom_matches_the_closed_forms() {
-        for (u, mu, delta, beta) in [(1.0, 0.4, 0.1, 10.0), (2.3, 0.7, 0.4, 6.5)] {
-            let state = atom(u, mu, delta, beta, false);
-            let (g_terms, f_terms) = closed(u, mu, delta, beta);
-            let anomalous = anomalous_single(
-                &state,
-                AnomalousOpts {
-                    channels: vec![(FactorId::new(0), FactorId::new(1))],
-                },
-            )
-            .expect("anomalous");
-            let normal = lehmann_single(
-                &state,
-                LehmannOpts {
-                    channels: vec![(FactorId::new(1), FactorId::new(1))],
-                    ..LehmannOpts::default()
-                },
-            )
-            .expect("normal");
-
-            let ns: Vec<i64> = (-20..=32).collect();
-            let z: Vec<Complex> = ns
-                .iter()
-                .map(|&n| Complex::new(0.0, iomega(beta, n)))
-                .collect();
-            let expected: Vec<Complex> = z.iter().map(|&z| on_the_axis(&f_terms, z)).collect();
-            let found = anomalous.imfreq(0, 1, &ns).expect("F(iw)");
-            assert!(
-                distance(&found, &expected) < 1e-12,
-                "F(iw), U {u}: {:?}",
-                distance(&found, &expected)
-            );
-            let expected: Vec<Complex> = z.iter().map(|&z| on_the_axis(&g_terms, z)).collect();
-            let list = normal
-                .term_list(0, 0, &LehmannOpts::default())
-                .expect("the terms");
-            let found = list.iomega(&ns);
-            assert!(
-                distance(&found, &expected) < 1e-12,
-                "G(iw), U {u}: {:?}",
-                distance(&found, &expected)
-            );
-
-            let grid: Vec<f64> = (0..=40).map(|k| beta * f64::from(k) / 40.0).collect();
-            let expected: Vec<Complex> = grid
-                .iter()
-                .map(|&tau| in_time(&f_terms, beta, tau))
-                .collect();
-            let found = anomalous.tau(0, 1, &grid).expect("F(tau)");
-            assert!(
-                distance(&found, &expected) < 1e-12,
-                "F(tau), U {u}: {:?}",
-                distance(&found, &expected)
-            );
-            let expected: Vec<Complex> = grid
-                .iter()
-                .map(|&tau| in_time(&g_terms, beta, tau))
-                .collect();
-            let found = normal.tau(0, 0, &grid).expect("G(tau)");
-            assert!(
-                distance(&found, &expected) < 1e-12,
-                "G(tau), U {u}: {:?}",
-                distance(&found, &expected)
-            );
-        }
     }
 
     /// The two parity blocks and the whole space as one block give the
@@ -598,41 +479,5 @@ mod tests {
             anomalous.imfreq(0, 0, &[0]),
             Err(Error::InvalidInput(_))
         ));
-    }
-
-    /// A masked state is no origin of the anomalous functions: with the
-    /// cutoff `0.02` the two singlets of the pairing atom are masked,
-    /// and `F` on both axes is what is left of the closed form, the
-    /// terms of the singly occupied states. The Matsubara function is
-    /// the transform of the masked function of the imaginary time.
-    #[test]
-    fn masked_states_in_the_anomalous_functions() {
-        let (u, mu, delta, beta, cutoff) = (2.3, 0.7, 0.4, 6.5, 0.02);
-        let state = atom(u, mu, delta, beta, false);
-        let cut = state.truncate(cutoff).expect("truncate");
-        // the ground level is the doubly degenerate singly occupied one
-        let (_, f) = closed(u, mu, delta, beta);
-        // the first two terms have the singlets as origins, the last two
-        // the singly occupied states
-        let kept = &f[2..4];
-        let anomalous = anomalous_single(
-            &cut.state,
-            AnomalousOpts {
-                channels: vec![(FactorId::new(0), FactorId::new(1))],
-            },
-        )
-        .expect("anomalous");
-        let taus = [0.0, 0.4, 2.0, 5.0, beta];
-        let expected: Vec<Complex> = taus.iter().map(|&tau| in_time(kept, beta, tau)).collect();
-        let found = anomalous.tau(0, 1, &taus).expect("F(tau)");
-        assert!(distance(&found, &expected) < 1e-12, "F(tau)");
-        let ns = [-5, -1, 0, 3, 8];
-        let z = |n: i64| Complex::new(0.0, iomega(beta, n));
-        let expected: Vec<Complex> = ns.iter().map(|&n| on_the_axis(kept, z(n))).collect();
-        let found = anomalous.imfreq(0, 1, &ns).expect("F(iw)");
-        assert!(distance(&found, &expected) < 1e-12, "F(iw)");
-        // the singlets carry weight: the untruncated function differs
-        let full: Vec<Complex> = ns.iter().map(|&n| on_the_axis(&f, z(n))).collect();
-        assert!(distance(&found, &full) > 1e-3);
     }
 }

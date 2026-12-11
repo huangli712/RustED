@@ -371,7 +371,7 @@ mod tests {
     /// `<S^z_0 S^z_r(t)>` of the anisotropy quench of the ring of 14
     /// spins, `delta = 0.6` before and `0` after, in the sector
     /// `Sz = 0`: `r = 0..7` and `t = 0..5`, by
-    /// `tools/edref/python/ref_state_evolution.py`.
+    /// `ref_state_evolution.py`.
     const REFERENCE: [[f64; 8]; 6] = [
         [
             0.2500000000000001,

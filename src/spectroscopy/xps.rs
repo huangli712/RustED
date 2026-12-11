@@ -147,7 +147,7 @@ mod tests {
     use crate::spectroscopy::xas::collect;
     use crate::spectrum::diagonalize;
 
-    /// The reference of `tools/edref/python/ref_xps.py`.
+    /// The reference of `ref_xps.py`.
     const REFERENCE: &str = include_str!("../../tests/fixtures/xps.json");
 
     /// The reference of the photoemission.

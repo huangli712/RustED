@@ -698,7 +698,7 @@ mod tests {
         }
     }
 
-    /// The reference of `tools/edref/python/ref_cf.py`.
+    /// The reference of `ref_cf.py`.
     const REFERENCE: &str = include_str!("../../tests/fixtures/cf_f.json");
 
     /// The reference of the crystal field in the form of Wybourne.

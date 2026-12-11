@@ -1,9 +1,10 @@
 # Conventions
 
-The conventions of `RustED` are fixed once, here. Benchmark fixtures
-record them in their metadata and the reference tools under
-`tools/edref` translate the conventions of the compared codes; the
-library itself never adapts to another convention.
+The conventions of `RustED` are fixed once, here; the library itself
+never adapts to another convention. The reference scripts and the
+comparison suites that this document names were removed from the
+repository on 2026-12-11; they are kept here as the record of how the
+numbers of the tests were checked.
 
 ## Hilbert space
 
@@ -412,7 +413,7 @@ domain (`hbar = 1`), the real parts.
 The atomic presets (`wigner_3j`, `gaunt`, `angular_momentum`, `spin_orbit`,
 `crystal_field`, `CoulombTensor`, `coulomb_expr`) follow the conventions
 of `EDRIXS` wherever the two share a basis; `tests/edrixs_fixtures.rs`
-compares them with the outputs of `EDRIXS 0.4.0`.
+compared them with the outputs of `EDRIXS 0.4.0`.
 
 * The real spherical harmonics are those of `EDRIXS` (`tmat_c2r`):
   `Y_{l,0}` is the complex harmonic `Y_l^0` with the Condon-Shortley
@@ -574,12 +575,11 @@ source, the license, the format of the table and the two commands.
    element, the edges apart. A malformed embedded table, which the
    tests of the module rule out, panics with the line, the element and
    the key.
- * The table is written from the files of the project environment by
-   `tools/edref/python/atom_data_export.py`, and `--check` reads it
-   back and compares it with them value by value: `0 differences` on
-   the table shipped.
+* The table was written from the files of the project environment by
+  `atom_data_export.py`, and its `--check` read it back and compared
+  it with them value by value: `0 differences` on the table shipped.
  * A spectrum of an ion built from the table alone, as
-   `tests/edrixs_fixtures.rs` compares with EDRIXS (`atom_ni`, the
+   `tests/edrixs_fixtures.rs` compared with EDRIXS (`atom_ni`, the
    `d^8` ion of nickel by the dipole transition; `atom_ce`, the `f^1`
    ion of cerium by the quadrupole one `2p -> 4f`): the initial
    states hold the valence shell alone, `3d8`, the ones with a core
@@ -736,7 +736,7 @@ of one `Space`; a core hole is one electron less in the core shell.
   applied to `sum_i quadrupole_polvec(epsilon, k)_i
   quadrupole_trans_oper(l_v, l_c)_i` for `epsilon` transverse to `k`
   (their operator is `3 (epsilon . r^)(k . r^) / 2`). The factor lives
-  in the radial matrix element; the fixtures record it.
+  in the radial matrix element.
 
 * `xas` is `I(omega) = sum_m p_m sum_n |<n| D |m>|^2 L(omega -
   edge - E_n + E_m)`: the populations `p_m` are those of the
@@ -806,10 +806,10 @@ of one `Space`; a core hole is one electron less in the core shell.
   `elastic_tolerance` has the amplitude zero unless `elastic`. For a
   diagonal matrix both spectra are those of `xas` and of `rixs` without
   any cutoff.
-* The spectra are checked against `EDRIXS 0.4.0` on three models
-  (`tests/fixtures/edrixs/spectra_{siam,1v1c,2v1c}`, see
-  `tests/fixtures/README.md`). To reproduce the operator of `EDRIXS`
-  itself the radial matrix element of a `Transition` is the reciprocal
+* The spectra were checked against `EDRIXS 0.4.0` on three models
+  (the presets `siam`, `1v1c` and `2v1c` of `rusted-xas`). To reproduce
+  the operator of `EDRIXS` itself the radial matrix element of a
+  `Transition` is the reciprocal
   of the factor above, `1 / (sqrt((2 l_c + 1) / (2 l_v + 1)) C(l_c 0 1 0 |
   l_v 0))`, the intensities going with its square. At `thin = pi / 2`
   the light of `EDRIXS` travels along `-z`, its `pi` polarization is
@@ -892,8 +892,8 @@ of one `Space`; a core hole is one electron less in the core shell.
   and `l_v + l_c + 3` even. Both need the `direction` and take no
   isotropic light, and their emission operators are the Hermitian
   conjugates of the absorption ones, as for the dipole and the
-  quadrupole. The octupole operators agree with the numerical
-  integration of `tests/fixtures/edrixs/e3_angular` within `1e-12`.
+  quadrupole. The octupole operators agreed with the numerical
+  integration of the removed case `e3_angular` within `1e-12`.
 * The isotropic absorption of a rank-two transition. The quadrupole
   takes no isotropic light. The `isotropic` channel of EDRIXS for a
   quadrupole spectrum is the average of its five components, each
@@ -905,7 +905,7 @@ of one `Space`; a core hole is one electron less in the core shell.
   along a cube axis and `k` along another, `4 / 15` a frame; both
   along the two diagonals of the face normal to the third axis,
   `8 / 45` a frame; `sum w q q^dag` is the unit over five.
-  `isotropic_quadrupole` of `tests/edrixs_fixtures.rs` builds the
+  `isotropic_quadrupole` of `tests/edrixs_fixtures.rs` built the
   isotropic absorption of the `f^1` ion of cerium this way, on the
   path of the diagonalization in `spectra_from_atom_data` and on the
   Lanczos one in `the_quadrupole_absorption_of_cerium_by_lanczos`, a
@@ -925,7 +925,7 @@ of one `Space`; a core hole is one electron less in the core shell.
   the initial states of a population not below the cutoff. The
   integral of the spectrum is the thermal occupation of the removed
   electrons, the channels summed. The spectra and the lines are those
-  of `tools/edref/python/ref_xps.py` within `1e-10`.
+  of `ref_xps.py` within `1e-10`.
 * Vibronic spectra. `xas_vibronic` of `src/spectroscopy/vibronic.rs`
   is the absorption with the core hole coupled to a dispersionless
   phonon, `H_f + omega0 b^dag b + M (b^dag + b)`, the oscillator in
@@ -947,9 +947,9 @@ of one `Space`; a core hole is one electron less in the core shell.
 ## Times
 
 The `tstp + 1` convention of `nQIST` (a Hamiltonian piece labelled by
-a time step applies to the interval that follows it) is handled by
-`tools/edref` when it exports the fixtures. `RustED` works with plain
-times `t` and does not replicate it.
+a time step applies to the interval that follows it) was handled by
+the reference exporter of the removed fixtures. `RustED` works with
+plain times `t` and does not replicate it.
 
 The Wigner transform (`src/realtime/wigner.rs`) samples the central
 times `T_j = j dt` and the differences `tau_k = 2 k dt`,
@@ -1375,7 +1375,7 @@ left out.
    `j[s] (S_i . S_j - n_i n_j / 4)`; `hopping.t` must cover the shells
    of `j`. The expression annihilates every state of a doubly occupied
    site: diagonalize it on a block without them, as the reference does,
-   `tools/edref/python/ref_tj_ring.py`, Jordan-Wigner operators and the
+   `ref_tj_ring.py`, Jordan-Wigner operators and the
    Gutzwiller projection, the ring of four sites at `1e-10`.
  * `kondo_lattice`: the itinerant electrons of `hopping`, a localized
    spin `1/2` on every site, the factor `2 n + i` for `n` sites, and the
@@ -1478,7 +1478,7 @@ image.
    built again.
  * `build_blocks` gives no block of two translations: the block is built
    from the translations and given to the calls in a list.
- * The reference is `tools/edref/python/ref_orbits2d.py`, the dimensions
+ * The reference is `ref_orbits2d.py`, the dimensions
    from the traces of the elements of the group `Z_lx x Z_ly` and the
    number of orbits by the lemma of Burnside. On the `4 x 4` torus the
    `(4, 4)` sector of the Hubbard model, 3,312,400 states, has 207,184
@@ -1817,7 +1817,7 @@ states.
    vectors is small on heavy-tailed start vectors, by a third at times,
    so the agreement of an estimate with the exact spectrum is judged on
    32 of them.
- * The reference is `tools/edref/python/ref_dynamics.py`: the `Sz = 0`
+ * The reference is `ref_dynamics.py`: the `Sz = 0`
    sector of the ring of 22 spins, 705,432 states, the operator
    `sqrt(3 / L) sum_j (-1)^j S^z_j`, whose square is `S(pi)` in the
    convention of `spin_structure_factor`: the sum rule
@@ -1887,7 +1887,7 @@ part is made of unbroadened lines `(Delta, w)`, gathered in
    structure factor of `spin_structure_factor`,
    `S(q) = (1 / N) sum_{ij} e^{iq (r_i - r_j)} <S_i . S_j>`, on a state
    invariant under the rotations of the spin.
- * The reference is `tools/edref/python/ref_transport.py`, numpy over
+ * The reference is `ref_transport.py`, numpy over
    Jordan-Wigner fermions and explicit Lehmann sums: the ring of six
    spinless fermions (`<tau> = 4`, `D_opt = 1 / 3`, no line) and the
    Hubbard ring of four sites (`<tau> = 3.252050`, `S = 5.045147`,
@@ -2368,7 +2368,7 @@ is given.
    `1.5e-2` of it on the XXZ ring of 8 spins, whose gap is `0.07`. The
    comparisons of the tests agree with the dense evolution to
    `1.2e-14`.
- * The reference is `tools/edref/python/ref_state_evolution.py`: the
+ * The reference is `ref_state_evolution.py`: the
    anisotropy quench `delta = 0.6 -> 0` of the ring of 14 spins, the
    `Sz = 0` sector of 3432 states, `<S^z_0 S^z_r(t)>` for `r < 8` and
    `t < 6`; `state_heisenberg_l14`, in a release build, meets the 48
@@ -2432,7 +2432,7 @@ the current, the frequencies and the intensity.
     potential zero, to `2.9e-14` over 400 steps; on a chain, every
     bond of the displacement `1`, `J(a) = cos(a) J(0) + sin(a) tau`.
     The open chain of 4 sites without the interaction agrees with
-    `tools/edref/python/ref_hhg.py`, the single particles by a
+    `ref_hhg.py`, the single particles by a
     Runge-Kutta scheme under the Hamiltonians of the midpoints, to
     `3.6e-15`. For the dimer without the interaction the six
     intensities are those of the script, `1e-6` for the odd harmonics
@@ -2489,7 +2489,7 @@ tied together by the identities below.
    `G^<(t_1 - t_2)`, from the backward to the forward one
    `G^>(t_1 - t_2)`. On the Hubbard dimer at `beta = 5` the identities
    hold to `2.3e-16`.
- * The reference is `tools/edref/python/ref_contour.py`, the dimer by
+ * The reference is `ref_contour.py`, the dimer by
    dense matrices of numpy and `c(z)` explicit for each of its complex
    times, the trace and the ordering taken literally; the arrangement
    of its exponentials is checked against the definition at 40 digits
@@ -2550,7 +2550,7 @@ wraps the solver in an adapter that keeps the report of the last
 reference file, unchanged.
 
 The presets `siam`, `1v1c` and `2v1c` of `rusted-xas` are the models of
-the EDRIXS fixtures `spectra_siam`, `spectra_1v1c` and `spectra_2v1c`:
+the removed EDRIXS fixtures `spectra_siam`, `spectra_1v1c` and `spectra_2v1c`:
 the shells, the levels, the spin-orbit couplings, the crystal field and
 the Zeeman field are those of the fixtures, the Slater integrals, the
 broadenings `eta`, `gamma-h` and `gamma-f`, the polarization, the
@@ -2572,20 +2572,14 @@ made once and checked by hand: a comment as text, a number within
 and `rusted-quench` is also the one compared with the library, value by
 value within `1e-10`, and so is a command line of every other model,
 lattice and observable of the three programs. `rusted-xas` is compared
-with the library on the `1v1c` preset and with the fixtures of its
-three presets on the parameters of each, the Slater integrals given on
-the command line key by key: the absorption of the five polarizations
-within `1e-8` of the peak of its channel and the scattering of the four
-channels of the fixture within `1e-8` of the peak of its incident
-energy. Its reference file lies with every second absorption point and
-every point of its scattering on the grid of the fixture.
+with the library on the `1v1c` preset.
 
 ## Scale acceptance
 
 `tests/scale.rs` holds twelve cases, all ignored, that run the entries
 without a dense matrix on sectors of `1e7` states against numbers
 computed independently of RustED, in numpy and scipy: the scripts
-`tools/edref/python/ref_scale_*.py`, their outputs kept in
+`ref_scale_*.py`, their outputs kept in
 `tests/fixtures/scale/` and described in `tests/fixtures/README.md`. A
 case runs on its own, in release, on the test binary of
 `cargo test --release --test scale --no-run`:
@@ -2655,7 +2649,7 @@ products in two passes; the thermal enumeration of that sector at
 
 `tests/scale_phase2.rs` holds the acceptance of the second scale-up at
 a million states on the same pattern: six cases, all ignored, against
-`tools/edref/python/ref_phase2.py`, and two written and not run,
+`ref_phase2.py`, and two written and not run,
 `ltlm_heisenberg_l26` and `dynamics_heisenberg_l26`, which are not among
 the cases that must pass: a case is run by its name. A reference energy
 is met within `1e-8`, every residual within `1e-10`; no gate is set on

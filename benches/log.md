@@ -836,9 +836,8 @@ binary of `cargo test --release --test scale_phase2 --no-run`, under
 seconds are those a case prints from its start to its end, the peak
 the resident memory `/usr/bin/time` reports at its exit. No gate is
 set on the seconds. The references come from
-`tools/edref/python/ref_phase2.py`, independent of RustED (numpy and
-scipy), run with the project environment
-`tools/edref/env-edrixs/bin/python -B`, one case a run; its output is
+`ref_phase2.py`, independent of RustED (numpy and scipy), one case a
+run; its output is
 kept at the end of this section. The five cases ran twice, before and
 after the lines on their progress were added to the file; the rows are
 of the second run. The Hubbard models are at `t = 1`, `U = 4`,
@@ -1033,9 +1032,8 @@ was split off, the test took 416 s alone in a debug build; it is left to
 a release build by decision, the path of the diagonalization staying in
 the debug suite.
 
-The references come from `tools/edref/python/edrixs_ref.py`, run with
-the project environment `tools/edref/env-edrixs/bin/python -B`, the
-fourteen spectra cases in 12.6 s and 340 MB at the peak. The two ions
+The references come from `edrixs_ref.py`, the fourteen spectra cases
+in 12.6 s and 340 MB at the peak. The two ions
 take every atomic parameter from `get_atom_data` of EDRIXS, the Slater
 integrals and the spin-orbit couplings of `3d8` and `3d9_2p5`, of `4f1`
 and `4f2_2p5`, at the scale `0.8`; the `F^0`, zero in the table, are the
@@ -1072,7 +1070,7 @@ correlations `<S^z_0 S^z_r>` recorded at `t = 0` to `5`.
 | `cargo test --release --lib realtime::state::tests::state_heisenberg_l14 -- --ignored --exact --nocapture` | 1 passed | 12.47 | 35,308 kB |
 
 The largest difference from the 48 values of
-`tools/edref/python/ref_state_evolution.py` is `3.8e-15` against the
+`ref_state_evolution.py` is `3.8e-15` against the
 `1e-9` of the gate; the norm is kept to `1.4e-14` and the energy after
 the quench to `1.3e-13`. The seconds and the memory of the gate are
 those of the test binary under `/usr/bin/time -v`, 23.55 s of user time
@@ -1116,7 +1114,7 @@ exit. No gate is set on the seconds.
 
 | case | the quantities of its gate | seconds | peak |
 |---|---|---:|---:|
-| `state_heisenberg_l14` | the precision gate of the state-vector channel, the anisotropy quench of the ring of 14 spins, 3432 states, 500 steps of `dt = 0.01`, 64 Krylov vectors a step; the 48 correlations within `3.8e-15` of `tools/edref/python/ref_state_evolution.py`, the gate `1e-9`; the norm kept to `1.4e-14`, the energy to `1.3e-13` | 18.2 | 0.014 GiB |
+| `state_heisenberg_l14` | the precision gate of the state-vector channel, the anisotropy quench of the ring of 14 spins, 3432 states, 500 steps of `dt = 0.01`, 64 Krylov vectors a step; the 48 correlations within `3.8e-15` of `ref_state_evolution.py`, the gate `1e-9`; the norm kept to `1.4e-14`, the energy to `1.3e-13` | 18.2 | 0.014 GiB |
 | `state_heisenberg_l20` | the scale gate, the same quench `delta = 0.6 -> 0` on the ring of 20 spins, the sector `Sz = 0` of 184,756 states, from the ground state searched in the default budget, `dt = 0.05`, 200 steps, 24 Krylov vectors a step; `<S^z_0 S^z_r>` for `r = 1, 5, 10` and the entropy of the left half chain every 20 steps, 11 records; the record at the instant 0 equal to the ground level; the norm kept to `1.1e-13`, the energy to `1.0e-12`, the gates `1e-9` | 92.913 | 0.500 GiB |
 
 The first run of `state_heisenberg_l20` failed: the ground state found

@@ -3149,7 +3149,7 @@ mod tests {
     /// of `spin_structure_factor`, the ground state being a singlet; on
     /// 300 Krylov vectors, at the half width `0.1`, on the grid from `0`
     /// to `4` by `0.02`. Against the Lanczos reference of
-    /// `tools/edref/python/ref_dynamics.py`, an enumeration and a Lanczos
+    /// `ref_dynamics.py`, an enumeration and a Lanczos
     /// of its own (numpy, full reorthogonalization, 300 vectors from `a
     /// |0>` itself): the weight within `1e-6` relative, the spectrum
     /// within `1e-6` of its maximum at every tenth point of the grid.

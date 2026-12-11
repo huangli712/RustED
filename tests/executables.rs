@@ -108,10 +108,7 @@ const QUENCH: &[&str] = &[
 ];
 
 /// The command line of the reference file of `rusted-xas`: the `siam`
-/// preset on the parameters of the EDRIXS fixture `spectra_siam`, on a
-/// grid of 41 incident energies and 21 energy losses; every second
-/// absorption point and every point of the scattering lies on the grid
-/// of the fixture.
+/// preset on a grid of 41 incident energies and 21 energy losses.
 const XAS: &[&str] = &[
     "--model",
     "siam",

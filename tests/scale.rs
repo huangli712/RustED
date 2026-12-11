@@ -19,9 +19,10 @@
 //! command run the one case it names. Without `--ignored` the cases are
 //! listed and none runs.
 //!
-//! The references come from the scripts `tools/edref/python/ref_scale_*.py`,
-//! independent of RustED (numpy and scipy); their outputs are kept in
-//! `tests/fixtures/scale/`, their commands in `tests/fixtures/README.md`.
+//! The references come from the scripts `ref_scale_*.py`, independent
+//! of RustED (numpy and scipy), removed from the repository; their
+//! outputs are kept in `tests/fixtures/scale/`, described in
+//! `tests/fixtures/README.md`.
 //! Every case prints the quantities of its gates, its `iterations`, its
 //! seconds and its peak resident memory, which must stay under 8 GiB,
 //! and asserts them. `iterations` counts the recursion products of the

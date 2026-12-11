@@ -274,7 +274,7 @@ mod tests {
     /// `t = 1`, started in its ground state of four electrons under the
     /// pulse `CHAIN`: every 25th step from the step `0` to the step
     /// `400` of the width `0.025`, then the largest `|J|` over the
-    /// steps, by `tools/edref/python/ref_hhg.py`.
+    /// steps, by `ref_hhg.py`.
     const REFERENCE: [f64; 18] = [
         0.008649065000364635,
         0.006134442160865283,
@@ -299,7 +299,7 @@ mod tests {
     /// `I(omega)` of the dimer without the interaction under the pulse
     /// `SPECTRUM`, the record of the width `0.02` outlasting the pulse
     /// by six windows of the width `4`: the first five harmonics and
-    /// `3.5 Omega`, by `tools/edref/python/ref_hhg.py`.
+    /// `3.5 Omega`, by `ref_hhg.py`.
     const HARMONICS: [(f64, f64); 6] = [
         (2.5, 26.25213472261451),
         (5.0, 2.492837147575047e-16),

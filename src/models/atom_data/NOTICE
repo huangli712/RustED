@@ -39,15 +39,11 @@ edge such as `L23`, which holds `L2` then `L3`. Two edges, `O45` of
 `U` and of `Pu`, hold two energies and one width. Every entry of the
 files is kept.
 
-Regeneration and check
-----------------------
+Check
+-----
 
-Run with the project environment, from the root of the repository:
-
-    tools/edref/env-edrixs/bin/python -B tools/edref/python/atom_data_export.py
-    tools/edref/env-edrixs/bin/python -B tools/edref/python/atom_data_export.py --check
-
-The first command writes the table. The second reads it back and
-compares it with the files value by value; on 2026-12-09 it reported
-`0 differences` over 62 elements, 11,876 configurations and 1,411
-edges.
+The table was written from these files by a script over the package
+`edrixs.atom_data`, since removed from the repository. A second run of
+the script read the table back and compared it with the files value by
+value; on 2026-12-09 it reported `0 differences` over 62 elements,
+11,876 configurations and 1,411 edges.
