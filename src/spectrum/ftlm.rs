@@ -35,6 +35,9 @@ thread_local! {
     static DISPATCHED: RefCell<Vec<(Path, usize)>> = const { RefCell::new(Vec::new()) };
 }
 
+/// The samples of a run that was not cut, in the order of the blocks.
+struct Data<'a>(&'a [(usize, bool, Vec<Contribution>)]);
+
 /// The start vectors of the finite-temperature Lanczos method.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Start {
@@ -268,81 +271,6 @@ impl Sums {
     }
 }
 
-/// The thermodynamics of the `sums` at the inverse temperature `beta`,
-/// the exponentials shifted by `e_ref`, the traces those of `H` itself:
-/// every quantity with the standard error the covariance of the sums
-/// gives, by the first order.
-fn thermodynamics(beta: f64, e_ref: f64, sums: &Sums) -> Ftlm {
-    let total = &sums.total;
-    let (z, a, b) = (total[0], total[1], total[2]);
-    let width = total.len();
-    // `<H>` and `<H^2>` against the shifted exponential
-    let u = a / z;
-    let mut gradient = vec![0.0f64; width];
-    gradient[0] = 1.0;
-    let partition = Estimate {
-        mean: z,
-        error: sums.spread(&gradient),
-    };
-    // `E = A / Z`
-    gradient[0] = -a / (z * z);
-    gradient[1] = 1.0 / z;
-    let energy = Estimate {
-        mean: u,
-        error: sums.spread(&gradient),
-    };
-    // `C = beta^2 (B / Z - (A / Z)^2)`
-    gradient[0] = (2.0 * u * a - b) / (z * z);
-    gradient[1] = -2.0 * u / z;
-    gradient[2] = 1.0 / z;
-    let heat = Estimate {
-        mean: beta * beta * (b / z - u * u),
-        error: beta * beta * sums.spread(&gradient),
-    };
-    // `F = e_ref - ln Z / beta`
-    let free = if beta == 0.0 {
-        None
-    } else {
-        gradient.fill(0.0);
-        gradient[0] = -1.0 / (beta * z);
-        Some(Estimate {
-            mean: e_ref - z.ln() / beta,
-            error: sums.spread(&gradient),
-        })
-    };
-    // `S = ln Z + beta (U - E_min)`, `Z` on the scale of `E_min`: `Z`
-    // enters through `U = A / Z` as well
-    gradient.fill(0.0);
-    gradient[0] = (1.0 - beta * u) / z;
-    gradient[1] = beta / z;
-    let entropy = Estimate {
-        mean: z.ln() + beta * (u - e_ref),
-        error: sums.spread(&gradient),
-    };
-    // `<O> = O_trace / Z`
-    let observables = (0..width - 3)
-        .map(|j| {
-            gradient.fill(0.0);
-            gradient[0] = -total[3 + j] / (z * z);
-            gradient[3 + j] = 1.0 / z;
-            Estimate {
-                mean: total[3 + j] / z,
-                error: sums.spread(&gradient),
-            }
-        })
-        .collect();
-    Ftlm {
-        beta,
-        emin: e_ref,
-        partition,
-        energy,
-        free,
-        entropy,
-        heat,
-        observables,
-    }
-}
-
 /// How the start vectors of a block are handled: the Krylov basis kept,
 /// or the three-term recurrence without it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -397,71 +325,6 @@ impl Path {
     }
 }
 
-/// The path of a block of `dim` states whose start vectors take at most
-/// `krylov` Krylov vectors, `betas` inverse temperatures and
-/// `observables` observables: the stored basis when it fits the
-/// `budget`, otherwise the free recurrence when its vectors do.
-///
-/// # Errors
-/// Returns `Error::CapacityExceeded` when neither fits, the Krylov basis
-/// requested against the budget.
-pub(crate) fn path(
-    dim: usize,
-    krylov: usize,
-    betas: usize,
-    observables: usize,
-    budget: usize,
-) -> Result<Path, Error> {
-    let basis = Path::Basis.bytes(dim, krylov, betas, observables);
-    if basis <= budget {
-        return Ok(Path::Basis);
-    }
-    let free = Path::Free.bytes(dim, krylov, betas, observables);
-    if free <= budget {
-        return Ok(Path::Free);
-    }
-    Err(Error::CapacityExceeded {
-        requested: basis,
-        limit: budget,
-    })
-}
-
-/// The bytes one start vector of the block holds at its peak: the
-/// vectors of its path, each of the dimension of the block, the
-/// small dense problem of the spectral measure with the copies of
-/// `eigh`, and for a block projected by a structured form the two
-/// vectors over the states of its sector the product needs, the lifted
-/// start vector and its image.
-///
-/// Returns `None` when it does not fit a `usize`.
-pub(crate) fn sample_peak(
-    action: &Action,
-    krylov: usize,
-    path: Path,
-    betas: usize,
-    observables: usize,
-) -> Option<usize> {
-    path.vectors(krylov, betas, observables)
-        .checked_mul(action.dim())?
-        .checked_mul(size_of::<Complex>())?
-        .checked_add(dense(krylov, krylov, EIGH_COPIES + 1))?
-        .checked_add(action.lifted_bytes()?)
-}
-
-/// The bytes one start vector adds to the contributions kept for the
-/// reduction: its record and, per inverse temperature, the slot of a row
-/// and the row of `3 + observables` numbers.
-///
-/// Returns `None` when it does not fit a `usize`.
-fn per_sample(betas: usize, observables: usize) -> Option<usize> {
-    observables
-        .checked_add(3)?
-        .checked_mul(8)?
-        .checked_add(size_of::<Vec<f64>>())?
-        .checked_mul(betas)?
-        .checked_add(size_of::<Contribution>())
-}
-
 /// The bytes one call may hold: at its peak, and the part of it the
 /// operators built for its blocks may hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -500,15 +363,6 @@ struct Run {
 
     /// Whether the transition-table representation may be chosen.
     table: bool,
-}
-
-/// `Error::CapacityExceeded` for a count that does not fit a `usize`:
-/// the largest number of bytes against the `limit`.
-pub(crate) fn uncountable(limit: usize) -> Error {
-    Error::CapacityExceeded {
-        requested: usize::MAX,
-        limit,
-    }
 }
 
 /// What a call holds at a moment: the operators built for the block under
@@ -587,6 +441,319 @@ impl Held {
         }
         let room = limits.total - self.resident - 2 * kept;
         Ok(at_once(peak, budget).min(room / peak.max(1)).max(1))
+    }
+}
+
+/// The inputs of a call as its blocks are taken one by one.
+#[derive(Clone, Copy)]
+struct Call<'a> {
+    /// The Hamiltonian.
+    h: &'a Expr,
+
+    /// The space.
+    space: &'a Space,
+
+    /// The inverse temperatures.
+    betas: &'a [f64],
+
+    /// The observables.
+    observables: &'a [Expr],
+
+    /// The options.
+    opts: &'a FtlmOpts,
+
+    /// The limits of the whole call.
+    limits: Limits,
+
+    /// Whether the transition-table representation may be chosen.
+    table: bool,
+}
+
+/// The start vectors of a block a run takes: the numbers
+/// `first + k * step`, `k = 0..count`, among those of the block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Progression {
+    /// The smallest number taken.
+    first: usize,
+
+    /// The step from one number taken to the next.
+    step: usize,
+
+    /// The number of the start vectors taken.
+    count: usize,
+}
+
+impl Progression {
+    /// The `k`-th number taken.
+    fn at(&self, k: usize) -> usize {
+        self.first + k * self.step
+    }
+
+    /// The numbers of the start vectors the `shard` takes among the
+    /// `count` of the block at the position `b` of the complete list:
+    /// those with `(b + i) % shard.count == shard.index`, judged by a
+    /// modular addition that cannot overflow.
+    fn of(b: usize, count: usize, shard: Shard) -> Progression {
+        let step = shard.count;
+        let first = (shard.index + step - b % step) % step;
+        Progression {
+            first,
+            step,
+            count: if first < count {
+                (count - first).div_ceil(step)
+            } else {
+                0
+            },
+        }
+    }
+}
+
+/// What the call without shards holds before the block under way of a
+/// shard: the records of the blocks and the contributions of the blocks
+/// before it, with every one of their samples, and what the operators of
+/// the block hold meanwhile. It serves the choice of the representation
+/// of the operators of the shard alone, so that a block is represented
+/// as it is when the call is not cut.
+#[derive(Debug, Default)]
+struct Whole {
+    /// Bytes held by the operators.
+    resident: usize,
+
+    /// Bytes held by the kept contributions and the records of the
+    /// blocks.
+    kept: usize,
+}
+
+impl Whole {
+    /// The allowances of the next operator of the block as the call
+    /// without shards sees them: by subtractions that stop at zero,
+    /// since a call that could not hold what it holds already keeps no
+    /// transition table.
+    fn allowances(&self, limits: Limits) -> (usize, usize) {
+        (
+            limits
+                .total
+                .saturating_sub(self.resident.saturating_add(self.kept)),
+            limits.resident.saturating_sub(self.resident),
+        )
+    }
+}
+
+/// What `ftlm_tail` measures: the threshold of every block, the shift
+/// `e_ref` with the denominator `z_kept` of the enumeration the
+/// thresholds come from, and the inverse temperature.
+#[derive(Clone, Copy)]
+struct Tail<'a> {
+    /// The largest eigenvalue kept in every block, or below its lowest
+    /// one when it kept none.
+    above: &'a [f64],
+
+    /// The shift `e_ref` and the denominator `z_kept`.
+    reference: (f64, f64),
+
+    /// The inverse temperature.
+    beta: f64,
+}
+
+/// The parts of a run spliced back: every block with start vectors with
+/// its entry in the manifest and its samples, by their numbers.
+struct Gathered<'a> {
+    /// The inverse temperatures.
+    betas: &'a [f64],
+
+    /// The number of the observables.
+    observables: usize,
+
+    /// Every block with start vectors: its entry in the manifest and its
+    /// samples, by their numbers.
+    blocks: Vec<(&'a Manifest, Vec<&'a Sample>)>,
+}
+
+/// The blocks of a run as `assemble` visits them: every block once, its
+/// samples in their order.
+trait Source<'a> {
+    /// Hand every block to the `visitor`: its number of states, whether
+    /// its samples are sampled ones, and its contributions.
+    fn visit(
+        &mut self,
+        visitor: &mut dyn FnMut(usize, bool, &mut dyn Iterator<Item = &'a Contribution>),
+    );
+}
+
+impl<'a> Source<'a> for Data<'a> {
+    fn visit(
+        &mut self,
+        visitor: &mut dyn FnMut(usize, bool, &mut dyn Iterator<Item = &'a Contribution>),
+    ) {
+        let data = self.0;
+        for (dim, sampled, contributions) in data {
+            visitor(*dim, *sampled, &mut contributions.iter());
+        }
+    }
+}
+
+impl<'a> Source<'a> for Gathered<'a> {
+    fn visit(
+        &mut self,
+        visitor: &mut dyn FnMut(usize, bool, &mut dyn Iterator<Item = &'a Contribution>),
+    ) {
+        for (block, samples) in &self.blocks {
+            let sampled = block.start == Start::Random;
+            visitor(
+                block.dim,
+                sampled,
+                &mut samples.iter().map(|sample| &sample.contribution),
+            );
+        }
+    }
+}
+
+/// The thermodynamics of the `sums` at the inverse temperature `beta`,
+/// the exponentials shifted by `e_ref`, the traces those of `H` itself:
+/// every quantity with the standard error the covariance of the sums
+/// gives, by the first order.
+fn thermodynamics(beta: f64, e_ref: f64, sums: &Sums) -> Ftlm {
+    let total = &sums.total;
+    let (z, a, b) = (total[0], total[1], total[2]);
+    let width = total.len();
+    // `<H>` and `<H^2>` against the shifted exponential
+    let u = a / z;
+    let mut gradient = vec![0.0f64; width];
+    gradient[0] = 1.0;
+    let partition = Estimate {
+        mean: z,
+        error: sums.spread(&gradient),
+    };
+    // `E = A / Z`
+    gradient[0] = -a / (z * z);
+    gradient[1] = 1.0 / z;
+    let energy = Estimate {
+        mean: u,
+        error: sums.spread(&gradient),
+    };
+    // `C = beta^2 (B / Z - (A / Z)^2)`
+    gradient[0] = (2.0 * u * a - b) / (z * z);
+    gradient[1] = -2.0 * u / z;
+    gradient[2] = 1.0 / z;
+    let heat = Estimate {
+        mean: beta * beta * (b / z - u * u),
+        error: beta * beta * sums.spread(&gradient),
+    };
+    // `F = e_ref - ln Z / beta`
+    let free = if beta == 0.0 {
+        None
+    } else {
+        gradient.fill(0.0);
+        gradient[0] = -1.0 / (beta * z);
+        Some(Estimate {
+            mean: e_ref - z.ln() / beta,
+            error: sums.spread(&gradient),
+        })
+    };
+    // `S = ln Z + beta (U - E_min)`, `Z` on the scale of `E_min`: `Z`
+    // enters through `U = A / Z` as well
+    gradient.fill(0.0);
+    gradient[0] = (1.0 - beta * u) / z;
+    gradient[1] = beta / z;
+    let entropy = Estimate {
+        mean: z.ln() + beta * (u - e_ref),
+        error: sums.spread(&gradient),
+    };
+    // `<O> = O_trace / Z`
+    let observables = (0..width - 3)
+        .map(|j| {
+            gradient.fill(0.0);
+            gradient[0] = -total[3 + j] / (z * z);
+            gradient[3 + j] = 1.0 / z;
+            Estimate {
+                mean: total[3 + j] / z,
+                error: sums.spread(&gradient),
+            }
+        })
+        .collect();
+    Ftlm {
+        beta,
+        emin: e_ref,
+        partition,
+        energy,
+        free,
+        entropy,
+        heat,
+        observables,
+    }
+}
+
+/// The path of a block of `dim` states whose start vectors take at most
+/// `krylov` Krylov vectors, `betas` inverse temperatures and
+/// `observables` observables: the stored basis when it fits the
+/// `budget`, otherwise the free recurrence when its vectors do.
+///
+/// # Errors
+/// Returns `Error::CapacityExceeded` when neither fits, the Krylov basis
+/// requested against the budget.
+pub(crate) fn path(
+    dim: usize,
+    krylov: usize,
+    betas: usize,
+    observables: usize,
+    budget: usize,
+) -> Result<Path, Error> {
+    let basis = Path::Basis.bytes(dim, krylov, betas, observables);
+    if basis <= budget {
+        return Ok(Path::Basis);
+    }
+    let free = Path::Free.bytes(dim, krylov, betas, observables);
+    if free <= budget {
+        return Ok(Path::Free);
+    }
+    Err(Error::CapacityExceeded {
+        requested: basis,
+        limit: budget,
+    })
+}
+
+/// The bytes one start vector of the block holds at its peak: the
+/// vectors of its path, each of the dimension of the block, the
+/// small dense problem of the spectral measure with the copies of
+/// `eigh`, and for a block projected by a structured form the two
+/// vectors over the states of its sector the product needs, the lifted
+/// start vector and its image.
+///
+/// Returns `None` when it does not fit a `usize`.
+pub(crate) fn sample_peak(
+    action: &Action,
+    krylov: usize,
+    path: Path,
+    betas: usize,
+    observables: usize,
+) -> Option<usize> {
+    path.vectors(krylov, betas, observables)
+        .checked_mul(action.dim())?
+        .checked_mul(size_of::<Complex>())?
+        .checked_add(dense(krylov, krylov, EIGH_COPIES + 1))?
+        .checked_add(action.lifted_bytes()?)
+}
+
+/// The bytes one start vector adds to the contributions kept for the
+/// reduction: its record and, per inverse temperature, the slot of a row
+/// and the row of `3 + observables` numbers.
+///
+/// Returns `None` when it does not fit a `usize`.
+fn per_sample(betas: usize, observables: usize) -> Option<usize> {
+    observables
+        .checked_add(3)?
+        .checked_mul(8)?
+        .checked_add(size_of::<Vec<f64>>())?
+        .checked_mul(betas)?
+        .checked_add(size_of::<Contribution>())
+}
+
+/// `Error::CapacityExceeded` for a count that does not fit a `usize`:
+/// the largest number of bytes against the `limit`.
+pub(crate) fn uncountable(limit: usize) -> Error {
+    Error::CapacityExceeded {
+        requested: usize::MAX,
+        limit,
     }
 }
 
@@ -905,31 +1072,6 @@ fn ftlm_as(
     )
 }
 
-/// The inputs of a call as its blocks are taken one by one.
-#[derive(Clone, Copy)]
-struct Call<'a> {
-    /// The Hamiltonian.
-    h: &'a Expr,
-
-    /// The space.
-    space: &'a Space,
-
-    /// The inverse temperatures.
-    betas: &'a [f64],
-
-    /// The observables.
-    observables: &'a [Expr],
-
-    /// The options.
-    opts: &'a FtlmOpts,
-
-    /// The limits of the whole call.
-    limits: Limits,
-
-    /// Whether the transition-table representation may be chosen.
-    table: bool,
-}
-
 /// The number of the start vectors of a block of `dim` states under the
 /// `opts`: the samples of a random start, the states of the block for a
 /// basis start, none for a block without a state.
@@ -940,76 +1082,6 @@ fn samples_of(dim: usize, opts: &FtlmOpts) -> usize {
     match opts.start {
         Start::Random => opts.samples,
         Start::Basis => dim,
-    }
-}
-
-/// The start vectors of a block a run takes: the numbers
-/// `first + k * step`, `k = 0..count`, among those of the block.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Progression {
-    /// The smallest number taken.
-    first: usize,
-
-    /// The step from one number taken to the next.
-    step: usize,
-
-    /// The number of the start vectors taken.
-    count: usize,
-}
-
-impl Progression {
-    /// The `k`-th number taken.
-    fn at(&self, k: usize) -> usize {
-        self.first + k * self.step
-    }
-
-    /// The numbers of the start vectors the `shard` takes among the
-    /// `count` of the block at the position `b` of the complete list:
-    /// those with `(b + i) % shard.count == shard.index`, judged by a
-    /// modular addition that cannot overflow.
-    fn of(b: usize, count: usize, shard: Shard) -> Progression {
-        let step = shard.count;
-        let first = (shard.index + step - b % step) % step;
-        Progression {
-            first,
-            step,
-            count: if first < count {
-                (count - first).div_ceil(step)
-            } else {
-                0
-            },
-        }
-    }
-}
-
-/// What the call without shards holds before the block under way of a
-/// shard: the records of the blocks and the contributions of the blocks
-/// before it, with every one of their samples, and what the operators of
-/// the block hold meanwhile. It serves the choice of the representation
-/// of the operators of the shard alone, so that a block is represented
-/// as it is when the call is not cut.
-#[derive(Debug, Default)]
-struct Whole {
-    /// Bytes held by the operators.
-    resident: usize,
-
-    /// Bytes held by the kept contributions and the records of the
-    /// blocks.
-    kept: usize,
-}
-
-impl Whole {
-    /// The allowances of the next operator of the block as the call
-    /// without shards sees them: by subtractions that stop at zero,
-    /// since a call that could not hold what it holds already keeps no
-    /// transition table.
-    fn allowances(&self, limits: Limits) -> (usize, usize) {
-        (
-            limits
-                .total
-                .saturating_sub(self.resident.saturating_add(self.kept)),
-            limits.resident.saturating_sub(self.resident),
-        )
     }
 }
 
@@ -1214,32 +1286,6 @@ fn operator<'a>(
         }
     }
     Ok(action)
-}
-
-/// The blocks of a run as `assemble` visits them: every block once, its
-/// samples in their order.
-trait Source<'a> {
-    /// Hand every block to the `visitor`: its number of states, whether
-    /// its samples are sampled ones, and its contributions.
-    fn visit(
-        &mut self,
-        visitor: &mut dyn FnMut(usize, bool, &mut dyn Iterator<Item = &'a Contribution>),
-    );
-}
-
-/// The samples of a run that was not cut, in the order of the blocks.
-struct Data<'a>(&'a [(usize, bool, Vec<Contribution>)]);
-
-impl<'a> Source<'a> for Data<'a> {
-    fn visit(
-        &mut self,
-        visitor: &mut dyn FnMut(usize, bool, &mut dyn Iterator<Item = &'a Contribution>),
-    ) {
-        let data = self.0;
-        for (dim, sampled, contributions) in data {
-            visitor(*dim, *sampled, &mut contributions.iter());
-        }
-    }
 }
 
 /// The thermodynamics of the samples of a run at every inverse
@@ -1475,36 +1521,6 @@ fn part_within(call: &Call<'_>, blocks: &[BlockBasis], shard: Shard) -> Result<F
         blocks: manifest,
         samples,
     })
-}
-
-/// The parts of a run spliced back: every block with start vectors with
-/// its entry in the manifest and its samples, by their numbers.
-struct Gathered<'a> {
-    /// The inverse temperatures.
-    betas: &'a [f64],
-
-    /// The number of the observables.
-    observables: usize,
-
-    /// Every block with start vectors: its entry in the manifest and its
-    /// samples, by their numbers.
-    blocks: Vec<(&'a Manifest, Vec<&'a Sample>)>,
-}
-
-impl<'a> Source<'a> for Gathered<'a> {
-    fn visit(
-        &mut self,
-        visitor: &mut dyn FnMut(usize, bool, &mut dyn Iterator<Item = &'a Contribution>),
-    ) {
-        for (block, samples) in &self.blocks {
-            let sampled = block.start == Start::Random;
-            visitor(
-                block.dim,
-                sampled,
-                &mut samples.iter().map(|sample| &sample.contribution),
-            );
-        }
-    }
 }
 
 /// The estimate of `ftlm` from the `parts` of its shards: the parts
@@ -1808,22 +1824,6 @@ pub fn ftlm_tail(
         opts,
         true,
     )
-}
-
-/// What `ftlm_tail` measures: the threshold of every block, the shift
-/// `e_ref` with the denominator `z_kept` of the enumeration the
-/// thresholds come from, and the inverse temperature.
-#[derive(Clone, Copy)]
-struct Tail<'a> {
-    /// The largest eigenvalue kept in every block, or below its lowest
-    /// one when it kept none.
-    above: &'a [f64],
-
-    /// The shift `e_ref` and the denominator `z_kept`.
-    reference: (f64, f64),
-
-    /// The inverse temperature.
-    beta: f64,
 }
 
 /// `ftlm_tail` with the transition-table representation refused
