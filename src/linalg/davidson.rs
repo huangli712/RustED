@@ -31,145 +31,6 @@ const FLOOR: f64 = 1e-4;
 /// had before its orthogonalization is dropped.
 const COLLAPSE: f64 = 1e-8;
 
-/// The `opts.n_eigen` lowest eigenpairs `H v = theta v` of the
-/// Hermitian operator `matvec` on a space of dimension `dim`, whose
-/// diagonal `D` on the space is `diagonal`, by the block Davidson
-/// method: the subspace of orthonormal vectors grows by the Jacobi
-/// corrections `r / (D - theta)` of the lowest Ritz pairs whose residual
-/// exceeds `opts.tol`, `opts.block` at a time, random orthogonal vectors
-/// when the corrections collapse, until the wanted pairs are converged.
-/// The first vector of every round is a Krylov vector of the start
-/// vector, the image by the operator of the last one orthogonalized,
-/// until the subspace holds 20 of them: a subspace that holds that Krylov
-/// space represents the lowest pairs as the Lanczos method does, while
-/// the Jacobi corrections alone may converge an eigenvector of a higher
-/// level exactly and offer it as the lowest Ritz pair. A Ritz residual is
-/// the exact one, `(A V) y - theta V y`, and a converged pair is accepted
-/// once the search used 20 products or its subspace spans the space.
-///
-/// The subspace holds at most `opts.max_iter` vectors, each with its
-/// image by the operator, when `opts.budget` holds them; otherwise the
-/// budget holds it down and the search restarts once it is full: the
-/// lowest Ritz vectors are kept and the search goes on, at most
-/// `opts.max_restarts` times. A start vector inside an invariant
-/// subspace of more dimensions than the subspace holds would stay
-/// trapped there through the restarts, so a search that restarted is
-/// repeated once from pseudo-random vectors within what `opts.budget`
-/// holds beside the result of the first one, and the lower eigenvalues
-/// of the two are returned. Guaranteed: every returned pair is
-/// orthonormal to the others and has a residual within `opts.tol`, and
-/// fewer than `opts.n_eigen` such pairs is `Error::NotConverged`. Not
-/// guaranteed: that the pairs are the lowest ones for a start vector
-/// built against the internal seed; a start vector that does not depend
-/// on the seed gives the lowest pairs. Every option counts as for
-/// `lanczos` but `method`, which this entry ignores, and `block`.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` for the unusable options of `lanczos`,
-/// for a block of no vector, for a diagonal of another length than the
-/// space and when `matvec` returns a vector of another length, the
-/// errors of `matvec`, `Error::CapacityExceeded` when `opts.budget`
-/// cannot hold the smallest subspace the search needs, and
-/// `Error::NotConverged` when the pairs are not accepted before the
-/// subspace reaches `opts.max_iter` vectors, before `opts.max_restarts`
-/// restarts, or when a number that is not finite appears.
-pub fn davidson<F>(
-    dim: usize,
-    matvec: F,
-    diagonal: &[f64],
-    opts: &LanczosOpts,
-) -> Result<Lanczos, Error>
-where
-    F: Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
-{
-    davidson_deflated(dim, matvec, diagonal, opts, &[])
-}
-
-/// `davidson` in the orthogonal complement of the orthonormal `deflate`,
-/// an invariant subspace of the operator: every vector of the subspace
-/// is made orthogonal to `deflate`, and the completeness of the space
-/// and the restarts count the effective dimension `dim -
-/// deflate.len()`. The operator stays the original one and the diagonal
-/// its diagonal. The start vectors of the verification search are
-/// orthogonal to `deflate` as well.
-///
-/// # Errors
-/// Returns the errors of `davidson`, the effective dimension in place of
-/// the dimension, and `Error::InvalidInput` for a vector of `deflate` of
-/// the wrong length, a `deflate` that leaves fewer dimensions than
-/// eigenpairs wanted and a start vector that lies in the deflated
-/// subspace.
-pub(crate) fn davidson_deflated<F>(
-    dim: usize,
-    matvec: F,
-    diagonal: &[f64],
-    opts: &LanczosOpts,
-    deflate: &[Vec<Complex>],
-) -> Result<Lanczos, Error>
-where
-    F: Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
-{
-    validate(dim, opts)?;
-    let effective = complement(dim, opts, deflate)?;
-    if diagonal.len() != dim {
-        return Err(Error::InvalidInput(format!(
-            "davidson: the diagonal has {} elements on a space of dimension {dim}",
-            diagonal.len()
-        )));
-    }
-    let search = Search {
-        dim,
-        matvec: &matvec,
-        diagonal,
-        opts,
-        deflate,
-    };
-    let mut rng = Rng(SEED);
-    let capacity = admitted(opts.budget, 0, dim, opts, effective)?;
-    let main = pass(&search, capacity, opts.start.clone(), &mut rng)?;
-    if main.tally.restarts == 0 {
-        return Ok(main.found);
-    }
-    // the result of the main search stays: the verification search is
-    // admitted within what the budget holds beside it
-    let held = opts
-        .n_eigen
-        .saturating_mul(dim)
-        .saturating_mul(size_of::<Complex>());
-    let capacity = admitted(opts.budget.saturating_sub(held), held, dim, opts, effective)?;
-    note_start();
-    let verification = match pass(&search, capacity, None, &mut rng) {
-        Err(Error::NotConverged {
-            iterations,
-            residual,
-        }) => {
-            return Err(Error::NotConverged {
-                iterations: iterations + main.tally.products,
-                residual,
-            });
-        }
-        other => other?,
-    };
-    // the lower eigenvalues of the two, those of the main search when
-    // the sums are equal
-    let sum = |found: &Lanczos| found.eigenvalues().iter().sum::<f64>();
-    let found = if sum(&verification.found) < sum(&main.found) {
-        verification.found
-    } else {
-        main.found
-    };
-    let products = main.tally.products + verification.tally.products;
-    let eigenvectors = (0..found.eigenvalues().len())
-        .map(|i| found.eigenvector(i).to_vec())
-        .collect();
-    Ok(Lanczos::new(
-        found.eigenvalues().to_vec(),
-        eigenvectors,
-        found.residuals().to_vec(),
-        products,
-    ))
-}
-
 /// The capacity of one pass of the Davidson search: at most `m` vectors
 /// in its subspace, `kept` of them kept at a restart; `pressed` when the
 /// budget holds the subspace below the size asked for, the one case a
@@ -203,101 +64,6 @@ struct Found {
 
     /// The products and the restarts of the pass.
     tally: Tally,
-}
-
-/// The largest subspace the capacity `cap` holds with its restart,
-/// `2 (m + k(m)) + 3 <= cap`, zero when none does: a vector with its
-/// image takes two, the restart forms `2 k` beside them, and three more
-/// are the working vectors.
-fn davidson_capacity(cap: usize, n_eigen: usize) -> usize {
-    let mut m = cap.saturating_sub(3) / 2;
-    while m > 0 && 2 * (m + retained(m, n_eigen)) + 3 > cap {
-        m -= 1;
-    }
-    m
-}
-
-/// The capacity of a pass with the `pass_budget` bytes for the vectors
-/// of the `dim` states, `held` bytes of the result of another pass
-/// alive: the size asked for when it fits without a restart,
-/// `2 m + 3` vectors; otherwise the largest subspace that fits with its
-/// restart.
-///
-/// # Errors
-/// Returns `Error::CapacityExceeded` when the budget holds a subspace
-/// smaller than the smallest one a restarting search needs, `n_eigen`
-/// vectors and a block of corrections, the bytes of that one beside the
-/// `held` ones against `opts.budget`, before anything is built.
-fn admitted(
-    pass_budget: usize,
-    held: usize,
-    dim: usize,
-    opts: &LanczosOpts,
-    effective: usize,
-) -> Result<Capacity, Error> {
-    let m_dim = opts.max_iter.min(effective);
-    let block = opts.block.min(opts.n_eigen).min(effective);
-    let Some(vec_bytes) = dim.checked_mul(size_of::<Complex>()) else {
-        return Err(Error::CapacityExceeded {
-            requested: usize::MAX,
-            limit: opts.budget,
-        });
-    };
-    let cap = pass_budget / vec_bytes;
-    let plain = m_dim.checked_mul(2).and_then(|need| need.checked_add(3));
-    if plain.is_some_and(|need| need <= cap) {
-        return Ok(Capacity {
-            m: m_dim,
-            kept: retained(m_dim, opts.n_eigen),
-            pressed: false,
-        });
-    }
-    let m = davidson_capacity(cap, opts.n_eigen);
-    let smallest = opts.n_eigen + block;
-    if m < smallest {
-        let requested = retained(smallest, opts.n_eigen)
-            .checked_add(smallest)
-            .and_then(|need| need.checked_mul(2))
-            .and_then(|need| need.checked_add(3))
-            .and_then(|need| need.checked_mul(vec_bytes))
-            .and_then(|need| need.checked_add(held))
-            .unwrap_or(usize::MAX);
-        return Err(Error::CapacityExceeded {
-            requested,
-            limit: opts.budget,
-        });
-    }
-    Ok(Capacity {
-        m,
-        kept: retained(m, opts.n_eigen),
-        pressed: true,
-    })
-}
-
-/// One pass of the search from the `start` vector when one is given,
-/// within the `capacity`, counted.
-///
-/// # Errors
-/// Returns the errors of `Search::run`.
-fn pass(
-    search: &Search<'_>,
-    capacity: Capacity,
-    start: Option<Vec<Complex>>,
-    rng: &mut Rng,
-) -> Result<Found, Error> {
-    let mut tally = Tally::default();
-    let found = search.run(capacity, start, rng, &mut tally);
-    note_pass(tally.products, tally.restarts);
-    found.map(|found| Found { found, tally })
-}
-
-/// `Error::NotConverged` for a number that is not finite: the residual
-/// is not one either.
-fn stuck(tally: &Tally) -> Error {
-    Error::NotConverged {
-        iterations: tally.products,
-        residual: f64::INFINITY,
-    }
 }
 
 /// The Davidson search of one call: the space, the operator with its
@@ -707,6 +473,240 @@ impl Subspace {
                 self.projection.set(r, c, entry);
             }
         }
+    }
+}
+
+/// The `opts.n_eigen` lowest eigenpairs `H v = theta v` of the
+/// Hermitian operator `matvec` on a space of dimension `dim`, whose
+/// diagonal `D` on the space is `diagonal`, by the block Davidson
+/// method: the subspace of orthonormal vectors grows by the Jacobi
+/// corrections `r / (D - theta)` of the lowest Ritz pairs whose residual
+/// exceeds `opts.tol`, `opts.block` at a time, random orthogonal vectors
+/// when the corrections collapse, until the wanted pairs are converged.
+/// The first vector of every round is a Krylov vector of the start
+/// vector, the image by the operator of the last one orthogonalized,
+/// until the subspace holds 20 of them: a subspace that holds that Krylov
+/// space represents the lowest pairs as the Lanczos method does, while
+/// the Jacobi corrections alone may converge an eigenvector of a higher
+/// level exactly and offer it as the lowest Ritz pair. A Ritz residual is
+/// the exact one, `(A V) y - theta V y`, and a converged pair is accepted
+/// once the search used 20 products or its subspace spans the space.
+///
+/// The subspace holds at most `opts.max_iter` vectors, each with its
+/// image by the operator, when `opts.budget` holds them; otherwise the
+/// budget holds it down and the search restarts once it is full: the
+/// lowest Ritz vectors are kept and the search goes on, at most
+/// `opts.max_restarts` times. A start vector inside an invariant
+/// subspace of more dimensions than the subspace holds would stay
+/// trapped there through the restarts, so a search that restarted is
+/// repeated once from pseudo-random vectors within what `opts.budget`
+/// holds beside the result of the first one, and the lower eigenvalues
+/// of the two are returned. Guaranteed: every returned pair is
+/// orthonormal to the others and has a residual within `opts.tol`, and
+/// fewer than `opts.n_eigen` such pairs is `Error::NotConverged`. Not
+/// guaranteed: that the pairs are the lowest ones for a start vector
+/// built against the internal seed; a start vector that does not depend
+/// on the seed gives the lowest pairs. Every option counts as for
+/// `lanczos` but `method`, which this entry ignores, and `block`.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for the unusable options of `lanczos`,
+/// for a block of no vector, for a diagonal of another length than the
+/// space and when `matvec` returns a vector of another length, the
+/// errors of `matvec`, `Error::CapacityExceeded` when `opts.budget`
+/// cannot hold the smallest subspace the search needs, and
+/// `Error::NotConverged` when the pairs are not accepted before the
+/// subspace reaches `opts.max_iter` vectors, before `opts.max_restarts`
+/// restarts, or when a number that is not finite appears.
+pub fn davidson<F>(
+    dim: usize,
+    matvec: F,
+    diagonal: &[f64],
+    opts: &LanczosOpts,
+) -> Result<Lanczos, Error>
+where
+    F: Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
+{
+    davidson_deflated(dim, matvec, diagonal, opts, &[])
+}
+
+/// `davidson` in the orthogonal complement of the orthonormal `deflate`,
+/// an invariant subspace of the operator: every vector of the subspace
+/// is made orthogonal to `deflate`, and the completeness of the space
+/// and the restarts count the effective dimension `dim -
+/// deflate.len()`. The operator stays the original one and the diagonal
+/// its diagonal. The start vectors of the verification search are
+/// orthogonal to `deflate` as well.
+///
+/// # Errors
+/// Returns the errors of `davidson`, the effective dimension in place of
+/// the dimension, and `Error::InvalidInput` for a vector of `deflate` of
+/// the wrong length, a `deflate` that leaves fewer dimensions than
+/// eigenpairs wanted and a start vector that lies in the deflated
+/// subspace.
+pub(crate) fn davidson_deflated<F>(
+    dim: usize,
+    matvec: F,
+    diagonal: &[f64],
+    opts: &LanczosOpts,
+    deflate: &[Vec<Complex>],
+) -> Result<Lanczos, Error>
+where
+    F: Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
+{
+    validate(dim, opts)?;
+    let effective = complement(dim, opts, deflate)?;
+    if diagonal.len() != dim {
+        return Err(Error::InvalidInput(format!(
+            "davidson: the diagonal has {} elements on a space of dimension {dim}",
+            diagonal.len()
+        )));
+    }
+    let search = Search {
+        dim,
+        matvec: &matvec,
+        diagonal,
+        opts,
+        deflate,
+    };
+    let mut rng = Rng(SEED);
+    let capacity = admitted(opts.budget, 0, dim, opts, effective)?;
+    let main = pass(&search, capacity, opts.start.clone(), &mut rng)?;
+    if main.tally.restarts == 0 {
+        return Ok(main.found);
+    }
+    // the result of the main search stays: the verification search is
+    // admitted within what the budget holds beside it
+    let held = opts
+        .n_eigen
+        .saturating_mul(dim)
+        .saturating_mul(size_of::<Complex>());
+    let capacity = admitted(opts.budget.saturating_sub(held), held, dim, opts, effective)?;
+    note_start();
+    let verification = match pass(&search, capacity, None, &mut rng) {
+        Err(Error::NotConverged {
+            iterations,
+            residual,
+        }) => {
+            return Err(Error::NotConverged {
+                iterations: iterations + main.tally.products,
+                residual,
+            });
+        }
+        other => other?,
+    };
+    // the lower eigenvalues of the two, those of the main search when
+    // the sums are equal
+    let sum = |found: &Lanczos| found.eigenvalues().iter().sum::<f64>();
+    let found = if sum(&verification.found) < sum(&main.found) {
+        verification.found
+    } else {
+        main.found
+    };
+    let products = main.tally.products + verification.tally.products;
+    let eigenvectors = (0..found.eigenvalues().len())
+        .map(|i| found.eigenvector(i).to_vec())
+        .collect();
+    Ok(Lanczos::new(
+        found.eigenvalues().to_vec(),
+        eigenvectors,
+        found.residuals().to_vec(),
+        products,
+    ))
+}
+
+/// The largest subspace the capacity `cap` holds with its restart,
+/// `2 (m + k(m)) + 3 <= cap`, zero when none does: a vector with its
+/// image takes two, the restart forms `2 k` beside them, and three more
+/// are the working vectors.
+fn davidson_capacity(cap: usize, n_eigen: usize) -> usize {
+    let mut m = cap.saturating_sub(3) / 2;
+    while m > 0 && 2 * (m + retained(m, n_eigen)) + 3 > cap {
+        m -= 1;
+    }
+    m
+}
+
+/// The capacity of a pass with the `pass_budget` bytes for the vectors
+/// of the `dim` states, `held` bytes of the result of another pass
+/// alive: the size asked for when it fits without a restart,
+/// `2 m + 3` vectors; otherwise the largest subspace that fits with its
+/// restart.
+///
+/// # Errors
+/// Returns `Error::CapacityExceeded` when the budget holds a subspace
+/// smaller than the smallest one a restarting search needs, `n_eigen`
+/// vectors and a block of corrections, the bytes of that one beside the
+/// `held` ones against `opts.budget`, before anything is built.
+fn admitted(
+    pass_budget: usize,
+    held: usize,
+    dim: usize,
+    opts: &LanczosOpts,
+    effective: usize,
+) -> Result<Capacity, Error> {
+    let m_dim = opts.max_iter.min(effective);
+    let block = opts.block.min(opts.n_eigen).min(effective);
+    let Some(vec_bytes) = dim.checked_mul(size_of::<Complex>()) else {
+        return Err(Error::CapacityExceeded {
+            requested: usize::MAX,
+            limit: opts.budget,
+        });
+    };
+    let cap = pass_budget / vec_bytes;
+    let plain = m_dim.checked_mul(2).and_then(|need| need.checked_add(3));
+    if plain.is_some_and(|need| need <= cap) {
+        return Ok(Capacity {
+            m: m_dim,
+            kept: retained(m_dim, opts.n_eigen),
+            pressed: false,
+        });
+    }
+    let m = davidson_capacity(cap, opts.n_eigen);
+    let smallest = opts.n_eigen + block;
+    if m < smallest {
+        let requested = retained(smallest, opts.n_eigen)
+            .checked_add(smallest)
+            .and_then(|need| need.checked_mul(2))
+            .and_then(|need| need.checked_add(3))
+            .and_then(|need| need.checked_mul(vec_bytes))
+            .and_then(|need| need.checked_add(held))
+            .unwrap_or(usize::MAX);
+        return Err(Error::CapacityExceeded {
+            requested,
+            limit: opts.budget,
+        });
+    }
+    Ok(Capacity {
+        m,
+        kept: retained(m, opts.n_eigen),
+        pressed: true,
+    })
+}
+
+/// One pass of the search from the `start` vector when one is given,
+/// within the `capacity`, counted.
+///
+/// # Errors
+/// Returns the errors of `Search::run`.
+fn pass(
+    search: &Search<'_>,
+    capacity: Capacity,
+    start: Option<Vec<Complex>>,
+    rng: &mut Rng,
+) -> Result<Found, Error> {
+    let mut tally = Tally::default();
+    let found = search.run(capacity, start, rng, &mut tally);
+    note_pass(tally.products, tally.restarts);
+    found.map(|found| Found { found, tally })
+}
+
+/// `Error::NotConverged` for a number that is not finite: the residual
+/// is not one either.
+fn stuck(tally: &Tally) -> Error {
+    Error::NotConverged {
+        iterations: tally.products,
+        residual: f64::INFINITY,
     }
 }
 
