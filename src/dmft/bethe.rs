@@ -16,6 +16,16 @@ use crate::linalg::eigh;
 
 use crate::dmft::solver::hybridization;
 
+/// `Matrices` as deserialized, before its arrays are checked.
+#[derive(Deserialize)]
+struct MatricesData {
+    /// Real parts.
+    real: Vec<Vec<Vec<f64>>>,
+
+    /// Imaginary parts.
+    imag: Vec<Vec<Vec<f64>>>,
+}
+
 /// A list of matrices as nested arrays of their real and imaginary
 /// parts, for serialization; a list deserialized holds the arrays of
 /// matrices of one shape, the two parts entry by entry. The floats come
@@ -112,16 +122,6 @@ impl Matrices {
     }
 }
 
-/// `Matrices` as deserialized, before its arrays are checked.
-#[derive(Deserialize)]
-struct MatricesData {
-    /// Real parts.
-    real: Vec<Vec<Vec<f64>>>,
-
-    /// Imaginary parts.
-    imag: Vec<Vec<Vec<f64>>>,
-}
-
 impl TryFrom<MatricesData> for Matrices {
     type Error = String;
 
@@ -134,37 +134,30 @@ impl TryFrom<MatricesData> for Matrices {
     }
 }
 
-/// What is wrong with the two `parts` of a list of matrices when they
-/// are not those of matrices of one shape with finite elements.
-fn problem(real: &[Vec<Vec<f64>>], imag: &[Vec<Vec<f64>>]) -> Result<(), String> {
-    let width = |matrix: &[Vec<f64>]| matrix.first().map_or(0, |row| row.len());
-    if real.len() != imag.len() {
-        return Err(format!(
-            "Matrices: {} matrices in the real part and {} in the imaginary one",
-            real.len(),
-            imag.len()
-        ));
-    }
-    for (real, imag) in real.iter().zip(imag) {
-        if real.len() != imag.len() || width(real) != width(imag) {
-            return Err(
-                "Matrices: an imaginary matrix without the shape of its real one".to_owned(),
-            );
-        }
-        if real.iter().chain(imag).any(|row| row.len() != width(real)) {
-            return Err("Matrices: a matrix whose rows differ in length".to_owned());
-        }
-    }
-    if real
-        .iter()
-        .chain(imag)
-        .flatten()
-        .flatten()
-        .any(|x| !x.is_finite())
-    {
-        return Err("Matrices: an element is not finite".to_owned());
-    }
-    Ok(())
+/// `DmftStep` as deserialized, before its parts are checked against each
+/// other.
+#[derive(Deserialize)]
+struct DmftStepData {
+    /// The Weiss field of the step.
+    delta: Matrices,
+
+    /// The Green's function.
+    g: Matrices,
+
+    /// The self-energy.
+    sigma: Matrices,
+
+    /// The occupations.
+    occupations: Vec<f64>,
+
+    /// The new Weiss field.
+    weiss: Matrices,
+
+    /// The relative change of the Weiss field.
+    residual: f64,
+
+    /// The largest residual of the bath discretizations.
+    bath: f64,
 }
 
 /// One iteration of the loop; one deserialized holds its four lists of
@@ -231,32 +224,6 @@ impl DmftStep {
     }
 }
 
-/// `DmftStep` as deserialized, before its parts are checked against each
-/// other.
-#[derive(Deserialize)]
-struct DmftStepData {
-    /// The Weiss field of the step.
-    delta: Matrices,
-
-    /// The Green's function.
-    g: Matrices,
-
-    /// The self-energy.
-    sigma: Matrices,
-
-    /// The occupations.
-    occupations: Vec<f64>,
-
-    /// The new Weiss field.
-    weiss: Matrices,
-
-    /// The relative change of the Weiss field.
-    residual: f64,
-
-    /// The largest residual of the bath discretizations.
-    bath: f64,
-}
-
 impl TryFrom<DmftStepData> for DmftStep {
     type Error = String;
 
@@ -275,6 +242,16 @@ impl TryFrom<DmftStepData> for DmftStep {
     }
 }
 
+/// `DmftHistory` as deserialized, before its end is checked.
+#[derive(Deserialize)]
+struct DmftHistoryData {
+    /// The iterations.
+    steps: Vec<DmftStep>,
+
+    /// Whether the loop ended within the tolerance.
+    converged: bool,
+}
+
 /// The history of a loop; one deserialized is not converged without a
 /// step.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -285,16 +262,6 @@ pub struct DmftHistory {
 
     /// Whether the loop ended within the tolerance.
     pub converged: bool,
-}
-
-/// `DmftHistory` as deserialized, before its end is checked.
-#[derive(Deserialize)]
-struct DmftHistoryData {
-    /// The iterations.
-    steps: Vec<DmftStep>,
-
-    /// Whether the loop ended within the tolerance.
-    converged: bool,
 }
 
 impl TryFrom<DmftHistoryData> for DmftHistory {
@@ -348,6 +315,39 @@ impl Default for DmftOpts {
     fn default() -> DmftOpts {
         DmftOpts::new()
     }
+}
+
+/// What is wrong with the two `parts` of a list of matrices when they
+/// are not those of matrices of one shape with finite elements.
+fn problem(real: &[Vec<Vec<f64>>], imag: &[Vec<Vec<f64>>]) -> Result<(), String> {
+    let width = |matrix: &[Vec<f64>]| matrix.first().map_or(0, |row| row.len());
+    if real.len() != imag.len() {
+        return Err(format!(
+            "Matrices: {} matrices in the real part and {} in the imaginary one",
+            real.len(),
+            imag.len()
+        ));
+    }
+    for (real, imag) in real.iter().zip(imag) {
+        if real.len() != imag.len() || width(real) != width(imag) {
+            return Err(
+                "Matrices: an imaginary matrix without the shape of its real one".to_owned(),
+            );
+        }
+        if real.iter().chain(imag).any(|row| row.len() != width(real)) {
+            return Err("Matrices: a matrix whose rows differ in length".to_owned());
+        }
+    }
+    if real
+        .iter()
+        .chain(imag)
+        .flatten()
+        .flatten()
+        .any(|x| !x.is_finite())
+    {
+        return Err("Matrices: an element is not finite".to_owned());
+    }
+    Ok(())
 }
 
 /// The principal square root.
