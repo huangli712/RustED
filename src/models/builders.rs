@@ -1301,6 +1301,9 @@ mod tests {
             // a coefficient that is not a number is not zero: left in
             let undefined = current(&square, &hopping(f64::NAN), axis).expect("not a number");
             assert_eq!(number(&undefined), 4 * bonds.len());
+            // a coefficient that is tiny is not zero either: left in
+            let tiny = current(&square, &hopping(1e-13), axis).expect("tiny");
+            assert_eq!(number(&tiny), 4 * along(axis));
         }
         // the axis normal to the plane: no bond along it, no term
         let normal = current(&square, &hopping(1.0), 2).expect("current");

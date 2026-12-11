@@ -1585,3 +1585,189 @@ start there, the eight levels by 1.5. `state_heisenberg_l14` keeps its
 reference by 5.7e-11 at the worst, `momentum2d_hubbard_square4x4` its
 `E0` by 2.2e-13. The cases of `tests/scale.rs` at `1e7` states were not
 run again: they take no sparse matrix and their path is the same.
+
+## The bonds across the axis, the long lines, the gate again (2026-12-11)
+
+The fourth of the points left open after the follow-up, then the gate
+and every case on the text of the change. The change is the commit
+`ada8211` and three lines of a test after it, not committed.
+
+`current`, `current_at` and `bond_kinetic` wrote four terms of the
+coefficient zero for every bond across the axis. `bond_terms` of
+`src/models/builders.rs` leaves such a bond out now: a coefficient that
+is not a number keeps its terms, and the three functions and the
+convention say so. The operators are the same to the bit.
+`the_terms_left_out_change_no_operator` builds them on the 3 x 3 square
+with a flux, three axes and the two orders of the derivative, and finds
+them equal to those of the terms over every bond of the lattice, on the
+block of two electrons up and two down. The counting test has the
+square too: half the terms along an axis, none along the axis normal to
+the plane, every term for a hopping that is not a number and, by the
+three lines after the commit, for one of `1e-13`. The seventeen lines
+over 100 columns in the tests of three of the four files (13 in
+`src/correlation/dynamics.rs`, 2 in `src/correlation/transport.rs`, 2
+in `src/symmetry/spatial/translation2d.rs`) were wrapped; the tokens
+of the three files, as the lexer of `proc-macro2` gives them (a string
+cooked and joined with the one next to it), are those of `4bb67bf`,
+24515, 12845 and 10914. One line over 100 columns remains in the four
+files, a doc comment of `src/correlation/dynamics.rs` holding a
+command; 115 remain in the other files, none of them touched.
+
+The breaks, each in a copy of the tree outside the repository, the
+twelve tests of the module of the builders:
+
+| break | caught by |
+|---|---|
+| the branch never taken | `terms_of_a_zero_coefficient_are_left_out` |
+| a coefficient that is not a number left out too | the same |
+| a threshold of `1e-12` for the coefficient zero | the same, by the three lines after the commit; before them nothing, 12 passed |
+| the sign of the backward term of the current | `current_and_bond_kinetic_are_the_peierls_derivatives` |
+| the sign of the backward term of the kinetic energy | the same |
+
+The new test guards the leaving out alone: its reference is the formula
+of the production code over every bond.
+
+The debug gate, from 20:44 to 21:01, one `cargo test --no-fail-fast`
+on the text with the three lines, the machine carrying other cases
+meanwhile:
+
+| suite | the cases | seconds |
+|---|---|---:|
+| `cargo test --lib` | 826 passed, 13 ignored | 705.38 |
+| the unit tests of `rusted-dmft` | 5 passed | 0.00 |
+| the unit tests of `rusted-impurity` | 5 passed | 0.01 |
+| the unit tests of `rusted-quench` | 5 passed | 0.01 |
+| the unit tests of `rusted-spin` | 5 passed | 0.00 |
+| the unit tests of `rusted-xas` | 5 passed | 0.01 |
+| `cargo test --test dmft_bethe` | 2 passed | 4.77 |
+| `cargo test --test dmft_lanczos` | 3 passed, 2 ignored | 25.20 |
+| `cargo test --test edrixs_fixtures` | 13 passed, 1 ignored | 32.45 |
+| `cargo test --test executables` | 13 passed | 53.03 |
+| `cargo test --test feynman_fixtures` | 4 passed | 5.12 |
+| `cargo test --test fixture_roundtrip` | 1 passed | 0.00 |
+| `cargo test --test kb_eigh` | 1 passed | 0.64 |
+| `cargo test --test krylov_comparison` | 1 passed | 7.14 |
+| `cargo test --test nqist_fixtures` | 9 passed | 40.09 |
+| `cargo test --test pomerol_fixture` | 1 passed | 1.09 |
+| `cargo test --test pomerol_pairing` | 1 passed | 0.09 |
+| `cargo test --test pomerol_three_point` | 1 passed | 0.05 |
+| `cargo test --test pomerol_two_particle` | 1 passed | 2.60 |
+| `cargo test --test pyed_multi_time` | 1 passed | 21.46 |
+| `cargo test --test scale` | 0 passed, 12 ignored | 0.00 |
+| `cargo test --test scale_phase2` | 0 passed, 8 ignored | 0.00 |
+| `cargo test --test scale_phase4` | 0 passed, 2 ignored | 0.00 |
+| `cargo test --test scale_phase5` | 0 passed, 1 ignored | 0.00 |
+| `cargo test --test seth2016_table1` | 2 passed | 91.02 |
+| `cargo test --test spin_vs_fermion` | 3 passed | 0.83 |
+| the doc-tests | 0 passed | 0.00 |
+| `cargo clippy --all-targets -- -D warnings` | nothing reported | |
+| `cargo fmt --all --check` | exit 0, no diff | |
+| `rustfmt --edition 2024 --check` on every `.rs` of `src` and `tests` | exit 0, no diff | |
+
+908 passed, 0 failed, 39 ignored; `cargo test` in 1006 s.
+The same gate ran from 14:11 to 14:15 on the text of the commit alone:
+the same suites and counts, exit 0 each, `cargo test` in 269 s. The
+machine was restarted at about 20:24 and `/tmp` emptied with it: the
+log of that gate and the files of the chain of the afternoon are gone,
+their figures are those the session read as they were written.
+
+The release cases, the test binaries built at 14:16 on the text of the
+commit, every ignored case that is meant to run by its exact name, one
+test thread, thirty-five cases, all exit 0 and no gate changed. In
+brackets the figures of the run before: the follow-up of the night for
+the twelve of the acceptance (four at a time as here, the two solver
+cases alone), the acceptance of 2026-12-08 for the cases of
+`tests/scale.rs`; the lib cases without brackets have no earlier figure
+in this log. The ten of the acceptance four at a time from 14:23 to
+14:35, the cerium case among them; the seventeen older ones from 14:35
+to 15:14, thirteen four at a time and four two at a time; the two
+solver cases alone from 15:14 to 15:52; the six cases of
+`tests/scale.rs` at `1e7` states two at a time from 15:53, four of them
+done by 18:41.
+
+| case | seconds | peak GiB |
+|---|---:|---:|
+| `time_reversal_hubbard_square4x3` | 1.84 [3.00] | 0.011 [0.011] |
+| `state_heisenberg_l14` | 11.61 [13.65] | 0.015 [0.014] |
+| `the_quadrupole_absorption_of_cerium_by_lanczos` | 106.7 [128.96 among four] | 0.029 [0.029] |
+| `tpq_heisenberg_l22` | 49.86 [83.79] | 1.320 [1.321] |
+| `state_heisenberg_l20` | 316.5 [368.25] | 0.500 [0.500] |
+| `conductivity_hubbard_l12` | 278.6 [326.91] | 0.525 [0.526] |
+| `conductivity_hubbard_l12_pi` | 424.5 [495.72] | 0.648 [0.649] |
+| `ltlm_heisenberg_l22` | 440.4 [585.55] | 2.122 [2.017] |
+| `momentum2d_hubbard_square4x4` | 404.5 [491.09] | 0.994 [0.994] |
+| `dynamics_heisenberg_l22` | 389.1 [470.31] | 3.505 [3.494] |
+| `six_bath_levels_agree_with_the_dense_diagonalization` | 104.8 [84.99] | 0.020 [0.020] |
+| `eight_bath_levels_agree_with_the_dense_diagonalization` | 2,237.0 [1898.27] | 0.176 [0.179] |
+
+| case | seconds | peak GiB |
+|---|---:|---:|
+| `su2_l8_block` | 17.28 [9.4] | 2.673 [2.67] |
+| `hubbard_l12_ring_lowest` | 49.70 [91.7] | 1.818 [1.54] |
+| `the_dense_blocks_of_the_eight_site_ring` | 169.4 | 3.856 |
+| `the_half_filled_chain_of_eight_sites_in_release` | 2.24 | 0.385 |
+| `five_seeds_of_the_heisenberg_sector_land_within_the_error_bars` | 10.77 | 0.103 |
+| `momentum_blocks_of_the_half_filled_eight_site_ring` | 4.94 | 0.426 |
+| `lowest_five_of_the_4900_block` | 247.9 | 1.456 |
+| `twenty_spin_orbitals_at_half_filling` | 180.5 | 0.451 |
+| `memory_gate_d512_nt300` | 20.52 | 1.223 |
+| `hubbard_l12_ring_momentum` | 1,056.8 [957.2] | 0.305 [0.30] |
+| `hubbard_l12_ring_thermal_ftlm` | 180.8 [216.0] | 2.718 [2.96] |
+| `hubbard_l8_projected` | 997.7 [1,076.0] | 0.694 [0.64] |
+| `the_momentum_block_of_the_thirteen_site_ring` | 425.0 | 0.855 |
+| `the_sz_zero_sector_of_26_spins_is_ranked` | 11.27 | 0.309 |
+| `hubbard_l14_momentum` | 1,110.2 [1,137.4] | 3.078 [3.08] |
+| `the_sector_of_26_spins_is_applied_row_by_row` | 171.1 | 4.501 |
+| `the_sector_of_the_fourteen_site_ring_is_applied_row_by_row` | 317.6 | 4.395 |
+
+| case | seconds | peak GiB |
+|---|---:|---:|
+| `heisenberg_l26_lowest` | 3,121.6 [2,048.8] | 4.810 [4.81] |
+| `hubbard_l14_lowest` | 5,354.1 [2,617.7] | 4.745 [4.75] |
+| `heisenberg_l26_parity` | 2,578.3 [1,570.9] | 2.988 [2.99] |
+| `hubbard_l14_parity` | 4,755.9 [3,294.0] | 3.121 [3.12] |
+| `heisenberg_l26_thermal` | 4,483.1 [3,816.0] | 4.345 [4.35] |
+| `heisenberg_l26_ftlm` | 1,601.3 [1,756.0] | 0.779 [0.78] |
+
+The record of the last two was lost in the restart; they ran again from
+20:34 to 22:15, one at a time, on the binary of 14:16: the
+first with the debug gate of the evening (17 minutes) and the lib cases
+below (20 minutes) as its load, the second after them. The thirteen
+cases of the lib test binary ran again on the binary
+of 21:03, built from the text with the three lines (the test module is
+the only code that differs), three at a time from 21:03 to
+those of 14:16. In brackets the figures of the afternoon:
+
+| case | seconds | peak GiB |
+|---|---:|---:|
+| `the_dense_blocks_of_the_eight_site_ring` | 344.8 [169.4] | 3.856 [3.856] |
+| `the_sector_of_26_spins_is_applied_row_by_row` | 299.2 [171.1] | 4.501 [4.501] |
+| `the_sector_of_the_fourteen_site_ring_is_applied_row_by_row` | 388.5 [317.6] | 4.395 [4.395] |
+| `dynamics_heisenberg_l22` | 611.8 [389.1] | 3.500 [3.505] |
+| `lowest_five_of_the_4900_block` | 743.4 [247.9] | 1.455 [1.456] |
+| `the_momentum_block_of_the_thirteen_site_ring` | 476.4 [425.0] | 0.855 [0.855] |
+| `twenty_spin_orbitals_at_half_filling` | 350.5 [180.5] | 0.404 [0.451] |
+| `memory_gate_d512_nt300` | 45.03 [20.52] | 1.222 [1.223] |
+| `five_seeds_of_the_heisenberg_sector_land_within_the_error_bars` | 23.07 [10.77] | 0.104 [0.103] |
+| `the_sz_zero_sector_of_26_spins_is_ranked` | 32.44 [11.27] | 0.309 [0.309] |
+| `momentum_blocks_of_the_half_filled_eight_site_ring` | 52.67 [4.94] | 0.426 [0.426] |
+| `the_half_filled_chain_of_eight_sites_in_release` | 5.52 [2.24] | 0.376 [0.385] |
+| `state_heisenberg_l14` | 48.98 [11.61] | 0.015 [0.015] |
+
+The two solver cases took longer than in the night (104.8 s against
+84.99, 2,237.0 s against 1,898.27) and the other ten of the acceptance
+less (`tpq_heisenberg_l22` 49.86 s against 83.79,
+`dynamics_heisenberg_l22` 389.1 s against 470.31); the machine was not
+mine alone meanwhile (another session had a test binary and editors on
+it), and the cause of neither difference was looked for. Of the
+thirty-five cases the change is on the path of the two conductivity
+cases alone, on a ring along their axis where no bond is left out. The
+six cases at `1e7` states took 0.9 to 2.0 times the seconds
+of 2026-12-08, when they ran under other loads: the first four two at a
+time, the fifth with the gate and the lib cases of the evening as its
+load, the sixth after them.
+
+Not run, four ignored cases that say so themselves:
+`ltlm_heisenberg_l26` and `dynamics_heisenberg_l26` ("written only,
+not run"), `state_heisenberg_l26` (written, not run, by the plan) and
+`twelve_bath_levels_are_solved` ("no reference at this size").
