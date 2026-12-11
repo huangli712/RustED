@@ -58,6 +58,22 @@ const RESTRICT_COLUMNS: usize = 64;
 /// target state and its value.
 type Outside = (usize, State, Complex);
 
+/// An allocation the tests of the admission tell apart.
+#[derive(Clone, Copy)]
+enum Stage {
+    /// The conversion of a transition table into a sparse matrix.
+    Conversion,
+
+    /// The compilation of the expression.
+    Compilation,
+
+    /// The buffers of the scan of a column.
+    Workspace,
+
+    /// The adjoint of the compiled terms.
+    Adjoint,
+}
+
 /// The action of an operator on the vectors of a block: the product of
 /// the block with a vector and the dimension of the block. A Fock block
 /// is applied through its transition table, as a sparse matrix or row
@@ -145,340 +161,6 @@ pub(crate) enum Action<'a> {
         /// call.
         diagonal: OnceLock<Vec<f64>>,
     },
-}
-
-impl fmt::Debug for Action<'_> {
-    /// The representation and its dimensions.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Action::Table { matrix, .. } => {
-                write!(f, "Table({} x {})", matrix.nrows(), matrix.ncols())
-            }
-            Action::Rows(rows) => write!(f, "Rows({} states)", rows.sector.len()),
-            Action::Orbits { fock, basis, .. } => write!(
-                f,
-                "Orbits({} orbits over {} states at the momentum {})",
-                basis.orbits.len(),
-                fock.sector.len(),
-                basis.momentum
-            ),
-            Action::Orbits2 { fock, basis, .. } => write!(
-                f,
-                "Orbits2({} orbits over {} states at the momentum ({}, {}))",
-                basis.orbits.len(),
-                fock.sector.len(),
-                basis.kx,
-                basis.ky
-            ),
-            Action::Images { fock, basis, .. } => write!(
-                f,
-                "Images({} columns over {} states of the parity {:?})",
-                basis.dimension(),
-                fock.sector.len(),
-                basis.parity
-            ),
-            Action::Transformed {
-                fock, transform, ..
-            } => write!(
-                f,
-                "Transformed({} columns over {} states)",
-                transform.ncols(),
-                fock.sector.len()
-            ),
-        }
-    }
-}
-
-/// An operator applied row by row on the Fock states of a `sector`: the
-/// adjoint of the operator compiled, applied to the state of every row.
-/// `(O x)_r` is the sum of `conj(a_s) x_s` over the states `|s>` the
-/// adjoint maps `|r>` onto with the coefficient `a_s`, since
-/// `O_rs = <r|O|s> = conj(<s|O^dag|r>)`: the conjugate is taken of the
-/// coefficient times the amplitude as a whole. The expression must map
-/// the sector into itself once its terms are summed.
-#[derive(Debug)]
-pub(crate) struct FockRows<'a> {
-    /// The sector, borrowed.
-    sector: &'a Sector,
-
-    /// The adjoint of the operator at the time `0.0`.
-    adjoint: Vec<Compiled>,
-
-    /// The diagonal of the operator, formed on the first call.
-    diagonal: OnceLock<Vec<f64>>,
-}
-
-/// The bytes a candidate allocates at its peak and holds once built.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Bounds {
-    /// Largest number of bytes alive at the same time while the
-    /// candidate is built, the representation itself included.
-    peak: usize,
-
-    /// Number of bytes the built representation holds.
-    resident: usize,
-}
-
-impl Bounds {
-    /// Whether both stay within the allowances.
-    fn within(self, peak: usize, resident: usize) -> bool {
-        self.peak <= peak && self.resident <= resident
-    }
-}
-
-/// What the scan of the columns with the compiled terms counts: the
-/// applications landing inside and outside of the sector, and the
-/// entries left in the sector once they are merged.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Counts {
-    /// Applications landing inside the sector.
-    inside: usize,
-
-    /// Applications landing outside of the sector.
-    outside: usize,
-
-    /// Merged entries of the sector, the zeros dropped.
-    entries: usize,
-}
-
-/// The buffers of the scan of one column: the applications landing
-/// inside and outside of the sector, and their merged forms.
-struct Column {
-    /// The applications landing inside, in the order of the terms.
-    entries: Vec<Entry>,
-
-    /// The applications landing outside, in the order of the terms.
-    outside: Vec<Outside>,
-
-    /// The applications inside merged by row, the zeros dropped.
-    merged: Vec<Entry>,
-
-    /// The applications outside merged by target state.
-    leaks: Vec<Outside>,
-}
-
-impl Column {
-    /// The buffers of the scan of a column by `terms` terms: one
-    /// application of each kind per term at most, and their merged
-    /// forms.
-    fn new(terms: usize) -> Column {
-        note(Stage::Workspace);
-        Column {
-            entries: Vec::with_capacity(terms),
-            outside: Vec::with_capacity(terms),
-            merged: Vec::with_capacity(terms),
-            leaks: Vec::with_capacity(terms),
-        }
-    }
-
-    /// Scan the column `col` with the compiled `terms`: the applications
-    /// landing inside and outside, as `Expr::scan` applies them.
-    fn scan(&mut self, sector: &Sector, terms: &[Compiled], col: usize) {
-        self.entries.clear();
-        self.outside.clear();
-        let state = sector.state(col);
-        for term in terms {
-            let Some((target, amplitude)) = chain(&term.steps, state) else {
-                continue;
-            };
-            let value = term.coef * Complex::from(amplitude);
-            // a term that leaves the state unchanged lands on the column
-            // itself, without a lookup
-            let row = if target == state {
-                Some(col)
-            } else {
-                sector.position(target)
-            };
-            match row {
-                Some(row) => self.entries.push(Entry { row, col, value }),
-                None => self.outside.push((col, target, value)),
-            }
-        }
-    }
-
-    /// Merge the applications of the scanned column: the entries of
-    /// equal rows summed in the order of the scan and the zeros dropped,
-    /// as the transition table merges them; the applications outside
-    /// summed per target state, as `Expr::transitions` sums them before
-    /// it refuses a leak.
-    fn merge(&mut self) {
-        self.entries.sort_by_key(|entry| entry.row);
-        self.merged.clear();
-        for entry in self.entries.iter().copied() {
-            match self.merged.last_mut() {
-                Some(last) if last.row == entry.row => last.value += entry.value,
-                _ => self.merged.push(entry),
-            }
-        }
-        self.merged.retain(|entry| entry.value != Complex::ZERO);
-        self.outside.sort_by_key(|&(_, target, _)| target);
-        self.leaks.clear();
-        let mut first = 0;
-        while first < self.outside.len() {
-            let (col, target) = (self.outside[first].0, self.outside[first].1);
-            let last = first + self.outside[first..].partition_point(|e| e.1 == target);
-            let sum = carried(self.outside[first..last].iter().map(|e| e.2));
-            self.leaks.push((col, target, sum));
-            first = last;
-        }
-    }
-}
-
-/// The Hermiticity test of a range of columns: the worst violation and
-/// the squares of the merged entries.
-struct Violation {
-    /// Largest `|H_rc - conj(H_cr)|` met.
-    worst: f64,
-
-    /// The merged entries, for the Frobenius norm.
-    squares: Squares,
-}
-
-/// The Frobenius norm of values met one by one: their largest magnitude
-/// and the sum of the squared magnitudes over its square, scaled afresh
-/// when a larger magnitude comes, as `norm_scale` scales them.
-#[derive(Clone, Copy, Debug, Default)]
-struct Squares {
-    /// Largest magnitude met.
-    scale: f64,
-
-    /// Sum of the squared magnitudes over the square of `scale`.
-    total: f64,
-}
-
-impl Squares {
-    /// Take the value into the sum.
-    fn add(&mut self, value: &Complex) {
-        let magnitude = value.abs();
-        if magnitude == 0.0 {
-            return;
-        }
-        if !magnitude.is_finite() {
-            // beyond the largest number the normalized sum stays empty
-            self.scale = magnitude;
-            self.total = 0.0;
-        } else if self.scale.is_finite() {
-            if self.scale == 0.0 {
-                self.scale = magnitude;
-                self.total = 1.0;
-            } else if magnitude <= self.scale {
-                self.total += (magnitude / self.scale).powi(2);
-            } else {
-                self.total = self.total * (self.scale / magnitude).powi(2) + 1.0;
-                self.scale = magnitude;
-            }
-        }
-    }
-
-    /// Take the values of `other` into the sum.
-    fn merge(&mut self, other: Squares) {
-        if other.scale == 0.0 {
-            return;
-        }
-        if self.scale == 0.0 || !other.scale.is_finite() {
-            *self = other;
-        } else if self.scale.is_finite() && other.scale <= self.scale {
-            self.total += other.total * (other.scale / self.scale).powi(2);
-        } else if self.scale.is_finite() {
-            self.total = self.total * (self.scale / other.scale).powi(2) + other.total;
-            self.scale = other.scale;
-        }
-    }
-
-    /// The norm `scale sqrt(total)`.
-    fn norm(&self) -> f64 {
-        if self.total == 0.0 {
-            self.scale
-        } else {
-            self.scale * self.total.sqrt()
-        }
-    }
-
-    /// The norm over `scale`, `sqrt(total)`.
-    fn normalized(&self) -> f64 {
-        self.total.sqrt()
-    }
-}
-
-/// An allocation the tests of the admission tell apart.
-#[derive(Clone, Copy)]
-enum Stage {
-    /// The conversion of a transition table into a sparse matrix.
-    Conversion,
-
-    /// The compilation of the expression.
-    Compilation,
-
-    /// The buffers of the scan of a column.
-    Workspace,
-
-    /// The adjoint of the compiled terms.
-    Adjoint,
-}
-
-/// The allocations started on this thread, one counter per stage.
-#[cfg(test)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Allocations {
-    /// Conversions started.
-    pub(crate) conversions: usize,
-
-    /// Compilations started.
-    pub(crate) compilations: usize,
-
-    /// Column workspaces started.
-    pub(crate) workspaces: usize,
-
-    /// Adjoints started.
-    pub(crate) adjoints: usize,
-}
-
-#[cfg(test)]
-thread_local! {
-    /// The allocations started on this thread.
-    static ALLOCATED: Cell<Allocations> = const {
-        Cell::new(Allocations {
-            conversions: 0,
-            compilations: 0,
-            workspaces: 0,
-            adjoints: 0,
-        })
-    };
-}
-
-/// Count the start of a `stage` on this thread; nothing outside the
-/// tests.
-#[cfg(test)]
-fn note(stage: Stage) {
-    ALLOCATED.with(|allocated| {
-        let mut count = allocated.get();
-        match stage {
-            Stage::Conversion => count.conversions += 1,
-            Stage::Compilation => count.compilations += 1,
-            Stage::Workspace => count.workspaces += 1,
-            Stage::Adjoint => count.adjoints += 1,
-        }
-        allocated.set(count);
-    });
-}
-
-/// Count the start of a `stage` on this thread; nothing outside the
-/// tests.
-#[cfg(not(test))]
-fn note(_: Stage) {}
-
-/// The allocations started on this thread, for the tests of the other
-/// modules.
-#[cfg(test)]
-pub(crate) fn allocations() -> Allocations {
-    ALLOCATED.with(Cell::get)
-}
-
-/// Forget the allocations started so far, for the tests of the other
-/// modules.
-#[cfg(test)]
-pub(crate) fn forget_allocations() {
-    ALLOCATED.with(|allocated| allocated.set(Allocations::default()));
 }
 
 impl<'a> Action<'a> {
@@ -1127,6 +809,67 @@ impl<'a> Action<'a> {
     }
 }
 
+impl fmt::Debug for Action<'_> {
+    /// The representation and its dimensions.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Action::Table { matrix, .. } => {
+                write!(f, "Table({} x {})", matrix.nrows(), matrix.ncols())
+            }
+            Action::Rows(rows) => write!(f, "Rows({} states)", rows.sector.len()),
+            Action::Orbits { fock, basis, .. } => write!(
+                f,
+                "Orbits({} orbits over {} states at the momentum {})",
+                basis.orbits.len(),
+                fock.sector.len(),
+                basis.momentum
+            ),
+            Action::Orbits2 { fock, basis, .. } => write!(
+                f,
+                "Orbits2({} orbits over {} states at the momentum ({}, {}))",
+                basis.orbits.len(),
+                fock.sector.len(),
+                basis.kx,
+                basis.ky
+            ),
+            Action::Images { fock, basis, .. } => write!(
+                f,
+                "Images({} columns over {} states of the parity {:?})",
+                basis.dimension(),
+                fock.sector.len(),
+                basis.parity
+            ),
+            Action::Transformed {
+                fock, transform, ..
+            } => write!(
+                f,
+                "Transformed({} columns over {} states)",
+                transform.ncols(),
+                fock.sector.len()
+            ),
+        }
+    }
+}
+
+/// An operator applied row by row on the Fock states of a `sector`: the
+/// adjoint of the operator compiled, applied to the state of every row.
+/// `(O x)_r` is the sum of `conj(a_s) x_s` over the states `|s>` the
+/// adjoint maps `|r>` onto with the coefficient `a_s`, since
+/// `O_rs = <r|O|s> = conj(<s|O^dag|r>)`: the conjugate is taken of the
+/// coefficient times the amplitude as a whole. The expression must map
+/// the sector into itself once its terms are summed.
+#[derive(Debug)]
+pub(crate) struct FockRows<'a> {
+    /// The sector, borrowed.
+    sector: &'a Sector,
+
+    /// The adjoint of the operator at the time `0.0`.
+    adjoint: Vec<Compiled>,
+
+    /// The diagonal of the operator, formed on the first call.
+    diagonal: OnceLock<Vec<f64>>,
+}
+
 impl FockRows<'_> {
     /// Memory of the compiled adjoint, in bytes, by the capacity of its
     /// allocations.
@@ -1215,6 +958,263 @@ impl FockRows<'_> {
             *out = sum;
         }
     }
+}
+
+/// The bytes a candidate allocates at its peak and holds once built.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Bounds {
+    /// Largest number of bytes alive at the same time while the
+    /// candidate is built, the representation itself included.
+    peak: usize,
+
+    /// Number of bytes the built representation holds.
+    resident: usize,
+}
+
+impl Bounds {
+    /// Whether both stay within the allowances.
+    fn within(self, peak: usize, resident: usize) -> bool {
+        self.peak <= peak && self.resident <= resident
+    }
+}
+
+/// What the scan of the columns with the compiled terms counts: the
+/// applications landing inside and outside of the sector, and the
+/// entries left in the sector once they are merged.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Counts {
+    /// Applications landing inside the sector.
+    inside: usize,
+
+    /// Applications landing outside of the sector.
+    outside: usize,
+
+    /// Merged entries of the sector, the zeros dropped.
+    entries: usize,
+}
+
+/// The buffers of the scan of one column: the applications landing
+/// inside and outside of the sector, and their merged forms.
+struct Column {
+    /// The applications landing inside, in the order of the terms.
+    entries: Vec<Entry>,
+
+    /// The applications landing outside, in the order of the terms.
+    outside: Vec<Outside>,
+
+    /// The applications inside merged by row, the zeros dropped.
+    merged: Vec<Entry>,
+
+    /// The applications outside merged by target state.
+    leaks: Vec<Outside>,
+}
+
+impl Column {
+    /// The buffers of the scan of a column by `terms` terms: one
+    /// application of each kind per term at most, and their merged
+    /// forms.
+    fn new(terms: usize) -> Column {
+        note(Stage::Workspace);
+        Column {
+            entries: Vec::with_capacity(terms),
+            outside: Vec::with_capacity(terms),
+            merged: Vec::with_capacity(terms),
+            leaks: Vec::with_capacity(terms),
+        }
+    }
+
+    /// Scan the column `col` with the compiled `terms`: the applications
+    /// landing inside and outside, as `Expr::scan` applies them.
+    fn scan(&mut self, sector: &Sector, terms: &[Compiled], col: usize) {
+        self.entries.clear();
+        self.outside.clear();
+        let state = sector.state(col);
+        for term in terms {
+            let Some((target, amplitude)) = chain(&term.steps, state) else {
+                continue;
+            };
+            let value = term.coef * Complex::from(amplitude);
+            // a term that leaves the state unchanged lands on the column
+            // itself, without a lookup
+            let row = if target == state {
+                Some(col)
+            } else {
+                sector.position(target)
+            };
+            match row {
+                Some(row) => self.entries.push(Entry { row, col, value }),
+                None => self.outside.push((col, target, value)),
+            }
+        }
+    }
+
+    /// Merge the applications of the scanned column: the entries of
+    /// equal rows summed in the order of the scan and the zeros dropped,
+    /// as the transition table merges them; the applications outside
+    /// summed per target state, as `Expr::transitions` sums them before
+    /// it refuses a leak.
+    fn merge(&mut self) {
+        self.entries.sort_by_key(|entry| entry.row);
+        self.merged.clear();
+        for entry in self.entries.iter().copied() {
+            match self.merged.last_mut() {
+                Some(last) if last.row == entry.row => last.value += entry.value,
+                _ => self.merged.push(entry),
+            }
+        }
+        self.merged.retain(|entry| entry.value != Complex::ZERO);
+        self.outside.sort_by_key(|&(_, target, _)| target);
+        self.leaks.clear();
+        let mut first = 0;
+        while first < self.outside.len() {
+            let (col, target) = (self.outside[first].0, self.outside[first].1);
+            let last = first + self.outside[first..].partition_point(|e| e.1 == target);
+            let sum = carried(self.outside[first..last].iter().map(|e| e.2));
+            self.leaks.push((col, target, sum));
+            first = last;
+        }
+    }
+}
+
+/// The Hermiticity test of a range of columns: the worst violation and
+/// the squares of the merged entries.
+struct Violation {
+    /// Largest `|H_rc - conj(H_cr)|` met.
+    worst: f64,
+
+    /// The merged entries, for the Frobenius norm.
+    squares: Squares,
+}
+
+/// The Frobenius norm of values met one by one: their largest magnitude
+/// and the sum of the squared magnitudes over its square, scaled afresh
+/// when a larger magnitude comes, as `norm_scale` scales them.
+#[derive(Clone, Copy, Debug, Default)]
+struct Squares {
+    /// Largest magnitude met.
+    scale: f64,
+
+    /// Sum of the squared magnitudes over the square of `scale`.
+    total: f64,
+}
+
+impl Squares {
+    /// Take the value into the sum.
+    fn add(&mut self, value: &Complex) {
+        let magnitude = value.abs();
+        if magnitude == 0.0 {
+            return;
+        }
+        if !magnitude.is_finite() {
+            // beyond the largest number the normalized sum stays empty
+            self.scale = magnitude;
+            self.total = 0.0;
+        } else if self.scale.is_finite() {
+            if self.scale == 0.0 {
+                self.scale = magnitude;
+                self.total = 1.0;
+            } else if magnitude <= self.scale {
+                self.total += (magnitude / self.scale).powi(2);
+            } else {
+                self.total = self.total * (self.scale / magnitude).powi(2) + 1.0;
+                self.scale = magnitude;
+            }
+        }
+    }
+
+    /// Take the values of `other` into the sum.
+    fn merge(&mut self, other: Squares) {
+        if other.scale == 0.0 {
+            return;
+        }
+        if self.scale == 0.0 || !other.scale.is_finite() {
+            *self = other;
+        } else if self.scale.is_finite() && other.scale <= self.scale {
+            self.total += other.total * (other.scale / self.scale).powi(2);
+        } else if self.scale.is_finite() {
+            self.total = self.total * (self.scale / other.scale).powi(2) + other.total;
+            self.scale = other.scale;
+        }
+    }
+
+    /// The norm `scale sqrt(total)`.
+    fn norm(&self) -> f64 {
+        if self.total == 0.0 {
+            self.scale
+        } else {
+            self.scale * self.total.sqrt()
+        }
+    }
+
+    /// The norm over `scale`, `sqrt(total)`.
+    fn normalized(&self) -> f64 {
+        self.total.sqrt()
+    }
+}
+
+/// The allocations started on this thread, one counter per stage.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Allocations {
+    /// Conversions started.
+    pub(crate) conversions: usize,
+
+    /// Compilations started.
+    pub(crate) compilations: usize,
+
+    /// Column workspaces started.
+    pub(crate) workspaces: usize,
+
+    /// Adjoints started.
+    pub(crate) adjoints: usize,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The allocations started on this thread.
+    static ALLOCATED: Cell<Allocations> = const {
+        Cell::new(Allocations {
+            conversions: 0,
+            compilations: 0,
+            workspaces: 0,
+            adjoints: 0,
+        })
+    };
+}
+
+/// Count the start of a `stage` on this thread; nothing outside the
+/// tests.
+#[cfg(test)]
+fn note(stage: Stage) {
+    ALLOCATED.with(|allocated| {
+        let mut count = allocated.get();
+        match stage {
+            Stage::Conversion => count.conversions += 1,
+            Stage::Compilation => count.compilations += 1,
+            Stage::Workspace => count.workspaces += 1,
+            Stage::Adjoint => count.adjoints += 1,
+        }
+        allocated.set(count);
+    });
+}
+
+/// Count the start of a `stage` on this thread; nothing outside the
+/// tests.
+#[cfg(not(test))]
+fn note(_: Stage) {}
+
+/// The allocations started on this thread, for the tests of the other
+/// modules.
+#[cfg(test)]
+pub(crate) fn allocations() -> Allocations {
+    ALLOCATED.with(Cell::get)
+}
+
+/// Forget the allocations started so far, for the tests of the other
+/// modules.
+#[cfg(test)]
+pub(crate) fn forget_allocations() {
+    ALLOCATED.with(|allocated| allocated.set(Allocations::default()));
 }
 
 /// The representation of the operator `expr` on the Fock `sector` of
