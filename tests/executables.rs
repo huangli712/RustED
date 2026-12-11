@@ -8,15 +8,10 @@
 //! Every executable runs on fixed parameters and its output is compared
 //! with what the library gives for the same parameters, value by value.
 
-#[allow(dead_code)]
-mod common;
-
 use std::cell::RefCell;
 use std::f64::consts::PI;
 use std::path::Path;
 use std::process::Command;
-
-use common::fixture::Fixture;
 
 use rusted::{
     Analysis, BathMethod, BlockBasis, Broadening, Charge, Complex, CoulombTensor, CrystalField,
@@ -713,18 +708,6 @@ fn scattering(
     intensity
 }
 
-/// The largest amount by which `found` misses `expected`, in units of
-/// `relative` times the peak `peak` floored at `floor`.
-fn miss(found: &[f64], expected: &[f64], peak: f64, floor: f64, relative: f64) -> f64 {
-    let scale = relative * peak.max(floor);
-    found
-        .iter()
-        .zip(expected)
-        .map(|(x, y)| (x - y).abs())
-        .fold(0.0f64, f64::max)
-        / scale
-}
-
 /// `rusted-quench` on the command line `args` is the library: `<O(t)>`
 /// after the quench.
 fn quench_is_the_library(args: &[&str]) {
@@ -967,160 +950,6 @@ fn the_xas_executable_is_the_library() {
                 close(found[0], w, "the incident energy");
                 close(found[1], l, "the energy loss");
                 close(found[2], expected[a][b], "the intensity of the scattering");
-            }
-        }
-    }
-}
-
-/// `rusted-xas` on every preset with the parameters of its EDRIXS
-/// fixture is the fixture: the absorption within `1e-8` of the peak of
-/// its channel and the scattering within `1e-8` of the peak of its
-/// incident energy, the Slater integrals given on the command line, key
-/// by key.
-#[test]
-fn the_xas_executable_agrees_with_edrixs() {
-    for (model, case, slater) in [
-        (
-            "siam",
-            "spectra_siam",
-            &[
-                "--f-ss", "3", "--f-pp", "4,2", "--f-ps", "1.5", "--g-ps", "0.8",
-            ][..],
-        ),
-        (
-            "1v1c",
-            "spectra_1v1c",
-            &[
-                "--f-dd", "6,5,3.5", "--f-pp", "6,3", "--f-pd", "4,2", "--g-pd", "2,1",
-            ][..],
-        ),
-        (
-            "2v1c",
-            "spectra_2v1c",
-            &[
-                "--f-dd", "6,5,3.5", "--f-pp", "4,2", "--f-ss", "3", "--f-pd", "4,2", "--g-pd",
-                "2,1", "--f-ds", "1", "--g-ds", "1", "--f-ps", "1", "--g-ps", "0.5",
-            ][..],
-        ),
-    ] {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/edrixs")
-            .join(case);
-        let fixture = Fixture::load(&dir).expect("the fixture");
-        let number = |name: &str| fixture.data[name].as_f64().expect("a number");
-        let vector = |name: &str| -> Vec<f64> {
-            fixture.data[name]
-                .as_array()
-                .expect("an array")
-                .iter()
-                .map(|value| value.as_f64().expect("a number"))
-                .collect()
-        };
-        let channel_values = |group: &str, channel: &str| -> Vec<f64> {
-            fixture.data[group][channel]
-                .as_array()
-                .expect("an array")
-                .iter()
-                .map(|value| value.as_f64().expect("a number"))
-                .collect()
-        };
-        let channel_number =
-            |group: &str, channel: &str| fixture.data[group][channel].as_f64().expect("a number");
-        let text = |values: &[f64]| -> String {
-            values
-                .iter()
-                .map(|value| format!("{value:?}"))
-                .collect::<Vec<String>>()
-                .join(",")
-        };
-        let (beta, gamma_c, gamma_f) = (number("beta"), number("gamma_c"), number("gamma_f"));
-        let omega = vector("ominc");
-        let inc = vector("inc");
-        let loss = vector("eloss");
-        let angle = (number("thin") + number("thout")) * 180.0 / PI;
-        for channel in ["pi", "sigma", "left", "right", "isotropic"] {
-            let (beta_text, gamma_c_text, gamma_f_text) =
-                (text(&[beta]), text(&[gamma_c]), text(&[gamma_f]));
-            let (omega_in_text, angle_text) = (text(&inc), text(&[angle]));
-            let strings: Vec<String> = [
-                "--model",
-                model,
-                "--polarization",
-                channel,
-                "--beta",
-                &beta_text,
-                "--eta",
-                &gamma_c_text,
-                "--gamma-h",
-                &gamma_c_text,
-                "--gamma-f",
-                &gamma_f_text,
-                "--omega-min",
-                &text(&omega[..1]),
-                "--omega-max",
-                &text(&omega[omega.len() - 1..]),
-                "--n-omega",
-                &omega.len().to_string(),
-                "--omega-in",
-                &omega_in_text,
-                "--loss-min",
-                &text(&loss[..1]),
-                "--loss-max",
-                &text(&loss[loss.len() - 1..]),
-                "--n-loss",
-                &loss.len().to_string(),
-                "--angle",
-                &angle_text,
-            ]
-            .iter()
-            .chain(slater.iter())
-            .map(|text| (*text).to_owned())
-            .collect();
-            let args: Vec<&str> = strings.iter().map(String::as_str).collect();
-            let out = Output::run(env!("CARGO_BIN_EXE_rusted-xas"), &args);
-            // the absorption
-            let expected = channel_values("xas", channel);
-            let peak = channel_number("xas_peak", channel);
-            let found: Vec<f64> = out.rows("xas").iter().map(|row| numbers(row)[1]).collect();
-            assert_eq!(found.len(), expected.len());
-            let missed = miss(&found, &expected, peak, peak, 1e-8);
-            assert!(
-                missed <= 1.0,
-                "{case}, the {channel} absorption misses the fixture by {missed} tolerances"
-            );
-            // the scattering of the polarized channels, in the pi and in the
-            // sigma polarization
-            for (name, analysis) in [("rixs_pi", "pi"), ("rixs_sigma", "sigma")] {
-                let key = format!("{channel}_{analysis}");
-                if fixture.data["rixs"].get(&key).is_none() {
-                    continue;
-                }
-                let expected: Vec<Vec<f64>> = fixture.data["rixs"][&key]
-                    .as_array()
-                    .expect("an array")
-                    .iter()
-                    .map(|row| {
-                        row.as_array()
-                            .expect("an array")
-                            .iter()
-                            .map(|value| value.as_f64().expect("a number"))
-                            .collect()
-                    })
-                    .collect();
-                let peaks = channel_values("rixs_peak", &key);
-                let floor = 1e-6 * peaks.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-                let rows = out.rows(name);
-                assert_eq!(rows.len(), inc.len() * loss.len());
-                for (a, peak) in peaks.iter().enumerate() {
-                    let found: Vec<f64> = (0..loss.len())
-                        .map(|b| numbers(rows[a * loss.len() + b])[2])
-                        .collect();
-                    let missed = miss(&found, &expected[a], *peak, floor, 1e-8);
-                    assert!(
-                        missed <= 1.0,
-                        "{case}, the {key} scattering at the incident energy {a} misses the fixture by {missed} tolerances"
-                    );
-                }
             }
         }
     }

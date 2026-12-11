@@ -54,80 +54,6 @@ pub struct LevelStatistics {
     pub density: f64,
 }
 
-/// The statistics of the levels of the spectrum `evals`. The energies
-/// are sorted and the ones within `1e-12 (1 + |E|)` of their neighbour
-/// merged into one level, of the degeneracy met and the mean energy: a
-/// degeneracy makes no spacing. The spacings of the consecutive levels
-/// give the ratios of the consecutive spacings, their mean and their
-/// histogram on `bins` bins of equal width on `[0, 1]`.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` for no bin, an energy that is not
-/// finite and fewer than three distinct levels, which leave no ratio.
-pub fn level_statistics(evals: &[f64], bins: usize) -> Result<LevelStatistics, Error> {
-    if bins == 0 {
-        return Err(Error::InvalidInput(
-            "level_statistics: at least one bin".to_owned(),
-        ));
-    }
-    if evals.iter().any(|e| !e.is_finite()) {
-        return Err(Error::InvalidInput(
-            "level_statistics: the energies are finite".to_owned(),
-        ));
-    }
-    // the energies ascending, the ones within the tolerance of their
-    // neighbour one level: the sum of the energies and their number
-    let mut sorted = evals.to_vec();
-    sorted.sort_by(f64::total_cmp);
-    let mut clusters: Vec<(f64, usize)> = Vec::new();
-    let mut previous = 0.0f64;
-    for &e in &sorted {
-        match clusters.last_mut() {
-            Some((sum, count)) if e - previous <= DEGENERATE * (1.0 + e.abs()) => {
-                *sum += e;
-                *count += 1;
-            }
-            _ => clusters.push((e, 1)),
-        }
-        previous = e;
-    }
-    let degeneracies: Vec<usize> = clusters.iter().map(|(_, count)| *count).collect();
-    let levels: Vec<f64> = clusters
-        .iter()
-        .map(|(sum, count)| sum / *count as f64)
-        .collect();
-    if levels.len() < 3 {
-        return Err(Error::InvalidInput(format!(
-            "level_statistics: at least three levels leave a ratio of spacings, got {}",
-            levels.len()
-        )));
-    }
-    let spacings: Vec<f64> = levels.windows(2).map(|pair| pair[1] - pair[0]).collect();
-    let ratios: Vec<f64> = spacings
-        .windows(2)
-        .map(|pair| pair[0].min(pair[1]) / pair[0].max(pair[1]))
-        .collect();
-    let mean_ratio = ratios.iter().sum::<f64>() / ratios.len() as f64;
-    let mut histogram = vec![0.0f64; bins];
-    for &ratio in &ratios {
-        let bin = ((ratio * bins as f64) as usize).min(bins - 1);
-        histogram[bin] += 1.0;
-    }
-    for fraction in &mut histogram {
-        *fraction /= ratios.len() as f64;
-    }
-    let density = (levels.len() - 1) as f64 / (levels[levels.len() - 1] - levels[0]);
-    Ok(LevelStatistics {
-        levels,
-        degeneracies,
-        spacings,
-        ratios,
-        mean_ratio,
-        histogram,
-        density,
-    })
-}
-
 /// The diagonal ensemble of a real-time evolution, by
 /// `diagonal_ensemble`.
 #[derive(Clone, Debug, PartialEq)]
@@ -156,137 +82,6 @@ pub struct DiagonalEnsemble {
     /// The von Neumann entropy `-Tr[rho_DE ln rho_DE]`, in units of
     /// `k_B`.
     pub entropy: f64,
-}
-
-/// The diagonal ensemble of the evolution `real_time`: the initial
-/// density matrix with the coherence between two distinct energy levels
-/// of the post-quench Hamiltonian removed and the one inside a level
-/// kept, `rho_DE = sum_E P_E rho0 P_E`, per block in the eigenbasis of
-/// the block. The eigenvalues within `1e-12 (1 + |E|)` of their
-/// neighbour are one level, over all the blocks, at their mean energy;
-/// the probability of a level is the trace of the initial density
-/// matrix in it and the entropy those of the blocks put together.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` for an evolution without a state and
-/// the errors of `entanglement_entropy`.
-pub fn diagonal_ensemble(real_time: &RealTime) -> Result<DiagonalEnsemble, Error> {
-    let post = real_time.post();
-    // every eigenstate with its energy and its block
-    let mut ordered: Vec<(f64, usize, usize)> = post
-        .blocks
-        .iter()
-        .enumerate()
-        .flat_map(|(b, block)| {
-            block
-                .evals
-                .iter()
-                .enumerate()
-                .map(move |(k, &energy)| (energy, b, k))
-        })
-        .collect();
-    if ordered.is_empty() {
-        return Err(Error::InvalidInput(
-            "diagonal_ensemble: the evolution has no state".to_owned(),
-        ));
-    }
-    ordered.sort_by(|a, b| a.0.total_cmp(&b.0));
-    // the sums of the energies and the numbers of the states of the
-    // levels, and the level of every eigenstate
-    let mut sums: Vec<f64> = Vec::new();
-    let mut degeneracies: Vec<usize> = Vec::new();
-    let mut level: Vec<Vec<usize>> = post
-        .blocks
-        .iter()
-        .map(|block| vec![0usize; block.basis.len()])
-        .collect();
-    let mut previous = 0.0f64;
-    for &(energy, b, k) in &ordered {
-        match sums.last_mut() {
-            Some(sum) if energy - previous <= DEGENERATE * (1.0 + energy.abs()) => {
-                *sum += energy;
-                *degeneracies.last_mut().expect("a level") += 1;
-            }
-            _ => {
-                sums.push(energy);
-                degeneracies.push(1);
-            }
-        }
-        level[b][k] = sums.len() - 1;
-        previous = energy;
-    }
-    let energies: Vec<f64> = sums
-        .iter()
-        .zip(&degeneracies)
-        .map(|(sum, &count)| sum / count as f64)
-        .collect();
-    // the blocks with the coherence between two levels removed
-    let mut blocks = Vec::with_capacity(post.blocks.len());
-    let mut probabilities = vec![0.0f64; energies.len()];
-    let mut entropy = 0.0;
-    for (b, block) in post.blocks.iter().enumerate() {
-        let mut ensemble = real_time.initial(b).clone();
-        for k in 0..block.basis.len() {
-            for l in 0..block.basis.len() {
-                if level[b][k] != level[b][l] {
-                    ensemble.set(k, l, Complex::ZERO);
-                }
-            }
-            probabilities[level[b][k]] += ensemble.get(k, k).re;
-        }
-        entropy += entanglement_entropy(&ensemble)?;
-        blocks.push(ensemble);
-    }
-    let energy = probabilities
-        .iter()
-        .zip(&energies)
-        .map(|(p, e)| p * e)
-        .sum();
-    Ok(DiagonalEnsemble {
-        blocks,
-        energies,
-        degeneracies,
-        probabilities,
-        energy,
-        entropy,
-    })
-}
-
-/// The Kullback-Leibler divergence `sum_i p_i ln(p_i / q_i)` of the
-/// distribution `p` from the distribution `q`, both on the same groups:
-/// a group without weight in `p` counts nothing, a group with weight in
-/// `p` and none in `q` gives an infinite divergence.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` for two vectors of different lengths
-/// or with an element that is not finite and non-negative, or that do
-/// not sum to one.
-pub fn kullback_leibler(p: &[f64], q: &[f64]) -> Result<f64, Error> {
-    if p.len() != q.len() {
-        return Err(Error::InvalidInput(format!(
-            "kullback_leibler: two distributions on the same groups, {} against {}",
-            p.len(),
-            q.len()
-        )));
-    }
-    let distribution = |v: &[f64]| {
-        v.iter().all(|x| x.is_finite() && *x >= 0.0) && (v.iter().sum::<f64>() - 1.0).abs() <= 1e-9
-    };
-    if !distribution(p) || !distribution(q) {
-        return Err(Error::InvalidInput(
-            "kullback_leibler: finite non-negative weights that sum to one".to_owned(),
-        ));
-    }
-    let mut out = 0.0;
-    for (&p, &q) in p.iter().zip(q) {
-        if p > 0.0 {
-            if q == 0.0 {
-                return Ok(f64::INFINITY);
-            }
-            out += p * (p / q).ln();
-        }
-    }
-    Ok(out.max(0.0))
 }
 
 impl DiagonalEnsemble {
@@ -518,6 +313,211 @@ impl DiagonalEnsemble {
             self.energy
         )))
     }
+}
+
+/// The statistics of the levels of the spectrum `evals`. The energies
+/// are sorted and the ones within `1e-12 (1 + |E|)` of their neighbour
+/// merged into one level, of the degeneracy met and the mean energy: a
+/// degeneracy makes no spacing. The spacings of the consecutive levels
+/// give the ratios of the consecutive spacings, their mean and their
+/// histogram on `bins` bins of equal width on `[0, 1]`.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for no bin, an energy that is not
+/// finite and fewer than three distinct levels, which leave no ratio.
+pub fn level_statistics(evals: &[f64], bins: usize) -> Result<LevelStatistics, Error> {
+    if bins == 0 {
+        return Err(Error::InvalidInput(
+            "level_statistics: at least one bin".to_owned(),
+        ));
+    }
+    if evals.iter().any(|e| !e.is_finite()) {
+        return Err(Error::InvalidInput(
+            "level_statistics: the energies are finite".to_owned(),
+        ));
+    }
+    // the energies ascending, the ones within the tolerance of their
+    // neighbour one level: the sum of the energies and their number
+    let mut sorted = evals.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let mut clusters: Vec<(f64, usize)> = Vec::new();
+    let mut previous = 0.0f64;
+    for &e in &sorted {
+        match clusters.last_mut() {
+            Some((sum, count)) if e - previous <= DEGENERATE * (1.0 + e.abs()) => {
+                *sum += e;
+                *count += 1;
+            }
+            _ => clusters.push((e, 1)),
+        }
+        previous = e;
+    }
+    let degeneracies: Vec<usize> = clusters.iter().map(|(_, count)| *count).collect();
+    let levels: Vec<f64> = clusters
+        .iter()
+        .map(|(sum, count)| sum / *count as f64)
+        .collect();
+    if levels.len() < 3 {
+        return Err(Error::InvalidInput(format!(
+            "level_statistics: at least three levels leave a ratio of spacings, got {}",
+            levels.len()
+        )));
+    }
+    let spacings: Vec<f64> = levels.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    let ratios: Vec<f64> = spacings
+        .windows(2)
+        .map(|pair| pair[0].min(pair[1]) / pair[0].max(pair[1]))
+        .collect();
+    let mean_ratio = ratios.iter().sum::<f64>() / ratios.len() as f64;
+    let mut histogram = vec![0.0f64; bins];
+    for &ratio in &ratios {
+        let bin = ((ratio * bins as f64) as usize).min(bins - 1);
+        histogram[bin] += 1.0;
+    }
+    for fraction in &mut histogram {
+        *fraction /= ratios.len() as f64;
+    }
+    let density = (levels.len() - 1) as f64 / (levels[levels.len() - 1] - levels[0]);
+    Ok(LevelStatistics {
+        levels,
+        degeneracies,
+        spacings,
+        ratios,
+        mean_ratio,
+        histogram,
+        density,
+    })
+}
+
+/// The diagonal ensemble of the evolution `real_time`: the initial
+/// density matrix with the coherence between two distinct energy levels
+/// of the post-quench Hamiltonian removed and the one inside a level
+/// kept, `rho_DE = sum_E P_E rho0 P_E`, per block in the eigenbasis of
+/// the block. The eigenvalues within `1e-12 (1 + |E|)` of their
+/// neighbour are one level, over all the blocks, at their mean energy;
+/// the probability of a level is the trace of the initial density
+/// matrix in it and the entropy those of the blocks put together.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for an evolution without a state and
+/// the errors of `entanglement_entropy`.
+pub fn diagonal_ensemble(real_time: &RealTime) -> Result<DiagonalEnsemble, Error> {
+    let post = real_time.post();
+    // every eigenstate with its energy and its block
+    let mut ordered: Vec<(f64, usize, usize)> = post
+        .blocks
+        .iter()
+        .enumerate()
+        .flat_map(|(b, block)| {
+            block
+                .evals
+                .iter()
+                .enumerate()
+                .map(move |(k, &energy)| (energy, b, k))
+        })
+        .collect();
+    if ordered.is_empty() {
+        return Err(Error::InvalidInput(
+            "diagonal_ensemble: the evolution has no state".to_owned(),
+        ));
+    }
+    ordered.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // the sums of the energies and the numbers of the states of the
+    // levels, and the level of every eigenstate
+    let mut sums: Vec<f64> = Vec::new();
+    let mut degeneracies: Vec<usize> = Vec::new();
+    let mut level: Vec<Vec<usize>> = post
+        .blocks
+        .iter()
+        .map(|block| vec![0usize; block.basis.len()])
+        .collect();
+    let mut previous = 0.0f64;
+    for &(energy, b, k) in &ordered {
+        match sums.last_mut() {
+            Some(sum) if energy - previous <= DEGENERATE * (1.0 + energy.abs()) => {
+                *sum += energy;
+                *degeneracies.last_mut().expect("a level") += 1;
+            }
+            _ => {
+                sums.push(energy);
+                degeneracies.push(1);
+            }
+        }
+        level[b][k] = sums.len() - 1;
+        previous = energy;
+    }
+    let energies: Vec<f64> = sums
+        .iter()
+        .zip(&degeneracies)
+        .map(|(sum, &count)| sum / count as f64)
+        .collect();
+    // the blocks with the coherence between two levels removed
+    let mut blocks = Vec::with_capacity(post.blocks.len());
+    let mut probabilities = vec![0.0f64; energies.len()];
+    let mut entropy = 0.0;
+    for (b, block) in post.blocks.iter().enumerate() {
+        let mut ensemble = real_time.initial(b).clone();
+        for k in 0..block.basis.len() {
+            for l in 0..block.basis.len() {
+                if level[b][k] != level[b][l] {
+                    ensemble.set(k, l, Complex::ZERO);
+                }
+            }
+            probabilities[level[b][k]] += ensemble.get(k, k).re;
+        }
+        entropy += entanglement_entropy(&ensemble)?;
+        blocks.push(ensemble);
+    }
+    let energy = probabilities
+        .iter()
+        .zip(&energies)
+        .map(|(p, e)| p * e)
+        .sum();
+    Ok(DiagonalEnsemble {
+        blocks,
+        energies,
+        degeneracies,
+        probabilities,
+        energy,
+        entropy,
+    })
+}
+
+/// The Kullback-Leibler divergence `sum_i p_i ln(p_i / q_i)` of the
+/// distribution `p` from the distribution `q`, both on the same groups:
+/// a group without weight in `p` counts nothing, a group with weight in
+/// `p` and none in `q` gives an infinite divergence.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for two vectors of different lengths
+/// or with an element that is not finite and non-negative, or that do
+/// not sum to one.
+pub fn kullback_leibler(p: &[f64], q: &[f64]) -> Result<f64, Error> {
+    if p.len() != q.len() {
+        return Err(Error::InvalidInput(format!(
+            "kullback_leibler: two distributions on the same groups, {} against {}",
+            p.len(),
+            q.len()
+        )));
+    }
+    let distribution = |v: &[f64]| {
+        v.iter().all(|x| x.is_finite() && *x >= 0.0) && (v.iter().sum::<f64>() - 1.0).abs() <= 1e-9
+    };
+    if !distribution(p) || !distribution(q) {
+        return Err(Error::InvalidInput(
+            "kullback_leibler: finite non-negative weights that sum to one".to_owned(),
+        ));
+    }
+    let mut out = 0.0;
+    for (&p, &q) in p.iter().zip(q) {
+        if p > 0.0 {
+            if q == 0.0 {
+                return Ok(f64::INFINITY);
+            }
+            out += p * (p / q).ln();
+        }
+    }
+    Ok(out.max(0.0))
 }
 
 #[cfg(test)]
