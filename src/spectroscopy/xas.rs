@@ -19,6 +19,10 @@ use crate::spectrum::{Diagonalized, ThermalState};
 
 use crate::correlation::line;
 
+/// A deviation of at most this fraction of the largest entry of a
+/// density matrix is rounding.
+const HERMITICITY: f64 = 1e-10;
+
 /// A spectrum on a grid of energies.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Spectrum {
@@ -69,161 +73,6 @@ impl XasOpts {
         self
     }
 }
-
-/// A grid is usable: at least one value, all finite.
-pub(super) fn check_grid(grid: &[f64], what: &str) -> Result<(), Error> {
-    if grid.is_empty() {
-        return Err(Error::InvalidInput(format!("the grid of {what} is empty")));
-    }
-    if grid.iter().any(|x| !x.is_finite()) {
-        return Err(Error::InvalidInput(format!(
-            "a value of the grid of {what} is not finite"
-        )));
-    }
-    Ok(())
-}
-
-/// The options the spectra share are usable: a finite edge, a cutoff
-/// in `[0, 1)` and a broadening of finite positive width.
-pub(super) fn check_common(edge: f64, cutoff: f64, broadening: Broadening) -> Result<(), Error> {
-    if !edge.is_finite() {
-        return Err(Error::InvalidInput("the edge is not finite".to_owned()));
-    }
-    if !cutoff.is_finite() || !(0.0..1.0).contains(&cutoff) {
-        return Err(Error::InvalidInput(
-            "the cutoff lies in `[0, 1)`".to_owned(),
-        ));
-    }
-    let checked = |what: &str, width: f64| -> Result<(), Error> {
-        if !width.is_finite() || width <= 0.0 {
-            return Err(Error::InvalidInput(format!(
-                "the {what} of the broadening must be finite and positive, got {width}"
-            )));
-        }
-        Ok(())
-    };
-    match broadening {
-        Broadening::Lorentzian(eta) => checked("half width", eta)?,
-        Broadening::Gaussian(sigma) => checked("standard deviation", sigma)?,
-        Broadening::Voigt { sigma, gamma } => {
-            checked("standard deviation", sigma)?;
-            checked("half width", gamma)?;
-        }
-    }
-    Ok(())
-}
-
-/// The options of an absorption spectrum are usable.
-pub(super) fn check(opts: &XasOpts) -> Result<(), Error> {
-    check_grid(&opts.omega, "energies")?;
-    check_common(opts.edge, opts.cutoff, opts.broadening)?;
-    opts.width.check(opts.broadening)
-}
-
-/// The lines of the transitions from the `initial` thermal state under
-/// the `operator` to the eigenstates of `final_spectrum`: their position
-/// `edge + E_f - E_m` on the energy axis and their integrated intensity
-/// `p_m |<f| D |m>|^2`, in the order of the initial blocks, the target
-/// blocks, the initial states and the final states. The populations are
-/// those of the `ThermalState`: a masked state weighs nothing, a state
-/// of a population below `cutoff` is left out, and a line of zero
-/// intensity is not a line. The absorption, the photoemission and the
-/// vibronic spectra sum the lines with their line shapes.
-///
-/// # Errors
-/// Returns the errors of `Diagonalized::cross` for an operator that maps
-/// an initial state outside the blocks of `final_spectrum`.
-pub(super) fn collect(
-    initial: &ThermalState,
-    final_spectrum: &Diagonalized,
-    operator: &Expr,
-    edge: f64,
-    cutoff: f64,
-) -> Result<Vec<(f64, f64)>, Error> {
-    let first = initial.diagonalized();
-    let z = initial.shifted_partition_function();
-    let mut lines = Vec::new();
-    for (p, block) in first.blocks.iter().enumerate() {
-        for (q, matrix) in first.cross(final_spectrum, operator, p, 0.0)? {
-            let target = &final_spectrum.blocks[q];
-            for (m, &weight) in initial.weights(p).iter().enumerate() {
-                let population = weight / z;
-                if population < cutoff {
-                    continue;
-                }
-                for (n, &energy) in target.evals.iter().enumerate() {
-                    let intensity = matrix.get(n, m).abs_sqr() * population;
-                    if intensity == 0.0 {
-                        continue;
-                    }
-                    lines.push((edge + energy - block.evals[m], intensity));
-                }
-            }
-        }
-    }
-    Ok(lines)
-}
-
-/// The X-ray absorption spectrum of the `initial` thermal state under
-/// the absorption operator `d`, per polarization channel:
-/// `I(omega) = sum_m p_m sum_n |<n| D |m>|^2 L(omega - edge - E_n +
-/// E_m)` over the initial eigenstates `m` of the population `p_m` and
-/// the eigenstates `n` of the one-core-hole spectrum `hole`, `L` the
-/// unit line shape of the broadening, or of the half width a table of
-/// widths gives at the position of the line. The populations are those
-/// of the `ThermalState`: a masked state weighs nothing, a state of a
-/// population below `opts.cutoff` is left out. The spectra of the
-/// channels of a light are averaged by the caller. The energies are the
-/// absolute eigenvalues of the two spectra.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` for an empty or non-finite grid, a
-/// non-finite edge, a `cutoff` outside `[0, 1)`, a width of the
-/// broadening that is not finite and positive, a table of widths that
-/// is not usable, and for spectra that do not come from the same
-/// space, and the errors of
-/// `Diagonalized::cross` for an operator that maps an initial state
-/// outside the blocks of `hole`.
-pub fn xas(
-    initial: &ThermalState,
-    hole: &Diagonalized,
-    d: &Expr,
-    opts: &XasOpts,
-) -> Result<Spectrum, Error> {
-    check(opts)?;
-    let first = initial.diagonalized();
-    if first.space != hole.space {
-        return Err(Error::InvalidInput(
-            "xas: the initial and the intermediate states do not come from the same space"
-                .to_owned(),
-        ));
-    }
-    // the lines: their position on the photon energy axis, their
-    // integrated intensity and their line shape
-    let mut lines = Vec::new();
-    for &(position, intensity) in &collect(initial, hole, d, opts.edge, opts.cutoff)? {
-        let shape = opts.width.at(opts.broadening, position)?;
-        lines.push((position, intensity, shape));
-    }
-    let intensity = opts
-        .omega
-        .iter()
-        .map(|&omega| {
-            lines
-                .iter()
-                .map(|&(position, intensity, shape)| intensity * line(shape, omega - position))
-                .sum()
-        })
-        .collect();
-    Ok(Spectrum {
-        omega: opts.omega.clone(),
-        intensity,
-    })
-}
-
-/// A deviation of at most this fraction of the largest entry of a
-/// density matrix is rounding.
-const HERMITICITY: f64 = 1e-10;
 
 /// The density matrix of the states without a core hole at an instant,
 /// in the eigenbasis of the Hamiltonian they evolve under.
@@ -337,6 +186,100 @@ impl Transient {
     }
 }
 
+/// A grid is usable: at least one value, all finite.
+pub(super) fn check_grid(grid: &[f64], what: &str) -> Result<(), Error> {
+    if grid.is_empty() {
+        return Err(Error::InvalidInput(format!("the grid of {what} is empty")));
+    }
+    if grid.iter().any(|x| !x.is_finite()) {
+        return Err(Error::InvalidInput(format!(
+            "a value of the grid of {what} is not finite"
+        )));
+    }
+    Ok(())
+}
+
+/// The options the spectra share are usable: a finite edge, a cutoff
+/// in `[0, 1)` and a broadening of finite positive width.
+pub(super) fn check_common(edge: f64, cutoff: f64, broadening: Broadening) -> Result<(), Error> {
+    if !edge.is_finite() {
+        return Err(Error::InvalidInput("the edge is not finite".to_owned()));
+    }
+    if !cutoff.is_finite() || !(0.0..1.0).contains(&cutoff) {
+        return Err(Error::InvalidInput(
+            "the cutoff lies in `[0, 1)`".to_owned(),
+        ));
+    }
+    let checked = |what: &str, width: f64| -> Result<(), Error> {
+        if !width.is_finite() || width <= 0.0 {
+            return Err(Error::InvalidInput(format!(
+                "the {what} of the broadening must be finite and positive, got {width}"
+            )));
+        }
+        Ok(())
+    };
+    match broadening {
+        Broadening::Lorentzian(eta) => checked("half width", eta)?,
+        Broadening::Gaussian(sigma) => checked("standard deviation", sigma)?,
+        Broadening::Voigt { sigma, gamma } => {
+            checked("standard deviation", sigma)?;
+            checked("half width", gamma)?;
+        }
+    }
+    Ok(())
+}
+
+/// The options of an absorption spectrum are usable.
+pub(super) fn check(opts: &XasOpts) -> Result<(), Error> {
+    check_grid(&opts.omega, "energies")?;
+    check_common(opts.edge, opts.cutoff, opts.broadening)?;
+    opts.width.check(opts.broadening)
+}
+
+/// The lines of the transitions from the `initial` thermal state under
+/// the `operator` to the eigenstates of `final_spectrum`: their position
+/// `edge + E_f - E_m` on the energy axis and their integrated intensity
+/// `p_m |<f| D |m>|^2`, in the order of the initial blocks, the target
+/// blocks, the initial states and the final states. The populations are
+/// those of the `ThermalState`: a masked state weighs nothing, a state
+/// of a population below `cutoff` is left out, and a line of zero
+/// intensity is not a line. The absorption, the photoemission and the
+/// vibronic spectra sum the lines with their line shapes.
+///
+/// # Errors
+/// Returns the errors of `Diagonalized::cross` for an operator that maps
+/// an initial state outside the blocks of `final_spectrum`.
+pub(super) fn collect(
+    initial: &ThermalState,
+    final_spectrum: &Diagonalized,
+    operator: &Expr,
+    edge: f64,
+    cutoff: f64,
+) -> Result<Vec<(f64, f64)>, Error> {
+    let first = initial.diagonalized();
+    let z = initial.shifted_partition_function();
+    let mut lines = Vec::new();
+    for (p, block) in first.blocks.iter().enumerate() {
+        for (q, matrix) in first.cross(final_spectrum, operator, p, 0.0)? {
+            let target = &final_spectrum.blocks[q];
+            for (m, &weight) in initial.weights(p).iter().enumerate() {
+                let population = weight / z;
+                if population < cutoff {
+                    continue;
+                }
+                for (n, &energy) in target.evals.iter().enumerate() {
+                    let intensity = matrix.get(n, m).abs_sqr() * population;
+                    if intensity == 0.0 {
+                        continue;
+                    }
+                    lines.push((edge + energy - block.evals[m], intensity));
+                }
+            }
+        }
+    }
+    Ok(lines)
+}
+
 /// `sum_{m m'} row_m rho_{m m'} conj(row_{m'})`: the intensity the
 /// amplitudes `row` carry through the density matrix `rho`, real for a
 /// Hermitian `rho`.
@@ -353,6 +296,63 @@ pub(super) fn coherence(rho: &Matrix, row: &[Complex]) -> f64 {
         sum += x * t;
     }
     sum.re
+}
+
+/// The X-ray absorption spectrum of the `initial` thermal state under
+/// the absorption operator `d`, per polarization channel:
+/// `I(omega) = sum_m p_m sum_n |<n| D |m>|^2 L(omega - edge - E_n +
+/// E_m)` over the initial eigenstates `m` of the population `p_m` and
+/// the eigenstates `n` of the one-core-hole spectrum `hole`, `L` the
+/// unit line shape of the broadening, or of the half width a table of
+/// widths gives at the position of the line. The populations are those
+/// of the `ThermalState`: a masked state weighs nothing, a state of a
+/// population below `opts.cutoff` is left out. The spectra of the
+/// channels of a light are averaged by the caller. The energies are the
+/// absolute eigenvalues of the two spectra.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for an empty or non-finite grid, a
+/// non-finite edge, a `cutoff` outside `[0, 1)`, a width of the
+/// broadening that is not finite and positive, a table of widths that
+/// is not usable, and for spectra that do not come from the same
+/// space, and the errors of
+/// `Diagonalized::cross` for an operator that maps an initial state
+/// outside the blocks of `hole`.
+pub fn xas(
+    initial: &ThermalState,
+    hole: &Diagonalized,
+    d: &Expr,
+    opts: &XasOpts,
+) -> Result<Spectrum, Error> {
+    check(opts)?;
+    let first = initial.diagonalized();
+    if first.space != hole.space {
+        return Err(Error::InvalidInput(
+            "xas: the initial and the intermediate states do not come from the same space"
+                .to_owned(),
+        ));
+    }
+    // the lines: their position on the photon energy axis, their
+    // integrated intensity and their line shape
+    let mut lines = Vec::new();
+    for &(position, intensity) in &collect(initial, hole, d, opts.edge, opts.cutoff)? {
+        let shape = opts.width.at(opts.broadening, position)?;
+        lines.push((position, intensity, shape));
+    }
+    let intensity = opts
+        .omega
+        .iter()
+        .map(|&omega| {
+            lines
+                .iter()
+                .map(|&(position, intensity, shape)| intensity * line(shape, omega - position))
+                .sum()
+        })
+        .collect();
+    Ok(Spectrum {
+        omega: opts.omega.clone(),
+        intensity,
+    })
 }
 
 /// The transient X-ray absorption spectrum of the density matrix `rho`
