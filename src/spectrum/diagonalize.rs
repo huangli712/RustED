@@ -38,6 +38,20 @@ const STRIP_BYTES: usize = if cfg!(test) { 1 << 10 } else { 1 << 22 };
 #[cfg(feature = "parallel")]
 const PARALLEL_DIAGONAL: usize = if cfg!(test) { 1 } else { 1 << 22 };
 
+/// `BlockSpectrum` as deserialized, before its parts are checked against
+/// each other.
+#[derive(Deserialize)]
+struct BlockSpectrumData {
+    /// The basis of the block.
+    basis: BlockBasis,
+
+    /// The eigenvalues.
+    evals: Vec<f64>,
+
+    /// The eigenvectors.
+    evecs: Matrix,
+}
+
 /// One diagonalized block; one deserialized holds as many eigenvalues
 /// as its block has states, finite and ascending, and a square matrix
 /// of eigenvectors of that order.
@@ -52,20 +66,6 @@ pub struct BlockSpectrum {
 
     /// The eigenvectors in the columns, in the basis of the block.
     pub evecs: Matrix,
-}
-
-/// `BlockSpectrum` as deserialized, before its parts are checked against
-/// each other.
-#[derive(Deserialize)]
-struct BlockSpectrumData {
-    /// The basis of the block.
-    basis: BlockBasis,
-
-    /// The eigenvalues.
-    evals: Vec<f64>,
-
-    /// The eigenvectors.
-    evecs: Matrix,
 }
 
 impl TryFrom<BlockSpectrumData> for BlockSpectrum {
@@ -100,6 +100,20 @@ impl TryFrom<BlockSpectrumData> for BlockSpectrum {
     }
 }
 
+/// `Diagonalized` as deserialized, before its blocks are checked
+/// against each other.
+#[derive(Deserialize)]
+struct DiagonalizedData {
+    /// The space.
+    space: Space,
+
+    /// The diagonalized blocks.
+    blocks: Vec<BlockSpectrum>,
+
+    /// The smallest eigenvalue.
+    emin: f64,
+}
+
 /// The blocks of a Hamiltonian in their eigenbases; one deserialized
 /// holds blocks the states of which belong to its space, a Fock block
 /// alone on its sector and no two sectors sharing a state, and `emin`
@@ -121,91 +135,6 @@ pub struct Diagonalized {
     /// once at the construction.
     #[serde(skip)]
     held: Vec<Vec<State>>,
-}
-
-/// The states the basis of every block is made of, ascending: those of
-/// its sector for a Fock block, those its transform holds for a
-/// projected block, read from the data of a structured one without its
-/// dense form.
-fn held_of(blocks: &[BlockSpectrum]) -> Vec<Vec<State>> {
-    blocks
-        .iter()
-        .map(|block| match &block.basis {
-            BlockBasis::Fock(_) => block.basis.sector().states().to_vec(),
-            BlockBasis::Projected(projection) => projection.held_states(),
-        })
-        .collect()
-}
-
-/// `Diagonalized` as deserialized, before its blocks are checked
-/// against each other.
-#[derive(Deserialize)]
-struct DiagonalizedData {
-    /// The space.
-    space: Space,
-
-    /// The diagonalized blocks.
-    blocks: Vec<BlockSpectrum>,
-
-    /// The smallest eigenvalue.
-    emin: f64,
-}
-
-impl TryFrom<DiagonalizedData> for Diagonalized {
-    type Error = String;
-
-    fn try_from(raw: DiagonalizedData) -> Result<Diagonalized, String> {
-        let lowest = raw
-            .blocks
-            .iter()
-            .filter_map(|block| block.evals.first())
-            .copied()
-            .fold(f64::INFINITY, f64::min);
-        let right = if lowest.is_finite() {
-            (raw.emin - lowest).abs() <= 1e-12 * (1.0 + lowest.abs())
-        } else {
-            raw.emin == 0.0
-        };
-        if !right {
-            return Err(format!(
-                "Diagonalized: emin {} is not the lowest eigenvalue {lowest}",
-                raw.emin
-            ));
-        }
-        // the sectors met, and those a Fock block holds alone
-        let (mut seen, mut alone) = (BTreeSet::new(), BTreeSet::new());
-        for block in &raw.blocks {
-            let sector = block.basis.sector().states().to_vec();
-            if sector.iter().any(|state| !raw.space.holds(*state)) {
-                return Err(
-                    "Diagonalized: a state of a block is not a state of the space".to_owned(),
-                );
-            }
-            match &block.basis {
-                BlockBasis::Fock(_) if !seen.insert(sector.clone()) => {
-                    return Err(
-                        "Diagonalized: a Fock block on the sector of another block".to_owned()
-                    );
-                }
-                BlockBasis::Projected(_) if alone.contains(&sector) => {
-                    return Err(
-                        "Diagonalized: a projected block on the sector of a Fock block".to_owned(),
-                    );
-                }
-                _ => {}
-            }
-            if matches!(block.basis, BlockBasis::Fock(_)) {
-                alone.insert(sector);
-            }
-        }
-        let held = held_of(&raw.blocks);
-        Ok(Diagonalized {
-            space: raw.space,
-            blocks: raw.blocks,
-            emin: raw.emin,
-            held,
-        })
-    }
 }
 
 impl Diagonalized {
@@ -633,6 +562,104 @@ impl Diagonalized {
     }
 }
 
+impl TryFrom<DiagonalizedData> for Diagonalized {
+    type Error = String;
+
+    fn try_from(raw: DiagonalizedData) -> Result<Diagonalized, String> {
+        let lowest = raw
+            .blocks
+            .iter()
+            .filter_map(|block| block.evals.first())
+            .copied()
+            .fold(f64::INFINITY, f64::min);
+        let right = if lowest.is_finite() {
+            (raw.emin - lowest).abs() <= 1e-12 * (1.0 + lowest.abs())
+        } else {
+            raw.emin == 0.0
+        };
+        if !right {
+            return Err(format!(
+                "Diagonalized: emin {} is not the lowest eigenvalue {lowest}",
+                raw.emin
+            ));
+        }
+        // the sectors met, and those a Fock block holds alone
+        let (mut seen, mut alone) = (BTreeSet::new(), BTreeSet::new());
+        for block in &raw.blocks {
+            let sector = block.basis.sector().states().to_vec();
+            if sector.iter().any(|state| !raw.space.holds(*state)) {
+                return Err(
+                    "Diagonalized: a state of a block is not a state of the space".to_owned(),
+                );
+            }
+            match &block.basis {
+                BlockBasis::Fock(_) if !seen.insert(sector.clone()) => {
+                    return Err(
+                        "Diagonalized: a Fock block on the sector of another block".to_owned()
+                    );
+                }
+                BlockBasis::Projected(_) if alone.contains(&sector) => {
+                    return Err(
+                        "Diagonalized: a projected block on the sector of a Fock block".to_owned(),
+                    );
+                }
+                _ => {}
+            }
+            if matches!(block.basis, BlockBasis::Fock(_)) {
+                alone.insert(sector);
+            }
+        }
+        let held = held_of(&raw.blocks);
+        Ok(Diagonalized {
+            space: raw.space,
+            blocks: raw.blocks,
+            emin: raw.emin,
+            held,
+        })
+    }
+}
+
+/// Options of a diagonalization.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct DiagOpts {
+    /// Maximal size of the dense matrix of one block, and of the
+    /// working memory of one round of blocks (five dense matrices per
+    /// block), in bytes.
+    pub budget: usize,
+
+    /// Whether the dense blocks are diagonalized in parallel, and the
+    /// rows of every eigendecomposition shared among the threads. The
+    /// feature `parallel` is needed for it: without the feature the
+    /// blocks are diagonalized one after the other, on one thread each,
+    /// whatever the flag says.
+    pub parallel: bool,
+}
+
+impl Default for DiagOpts {
+    /// The default budget of 2 GiB, the dense blocks
+    /// diagonalized in parallel with the feature `parallel`.
+    fn default() -> DiagOpts {
+        DiagOpts {
+            budget: DENSE_BUDGET,
+            parallel: cfg!(feature = "parallel"),
+        }
+    }
+}
+
+/// The states the basis of every block is made of, ascending: those of
+/// its sector for a Fock block, those its transform holds for a
+/// projected block, read from the data of a structured one without its
+/// dense form.
+fn held_of(blocks: &[BlockSpectrum]) -> Vec<Vec<State>> {
+    blocks
+        .iter()
+        .map(|block| match &block.basis {
+            BlockBasis::Fock(_) => block.basis.sector().states().to_vec(),
+            BlockBasis::Projected(projection) => projection.held_states(),
+        })
+        .collect()
+}
+
 /// The position, in the ascending `states`, of the `index`-th state
 /// of `of`: `None` outside them.
 fn through<'a>(of: &'a [State], states: &'a [State]) -> impl Fn(usize) -> Option<usize> + 'a {
@@ -678,33 +705,6 @@ fn projected(
     match reduced(from, start)? {
         Some(t) => Ok(left.matmul(&t)),
         None => Ok(left),
-    }
-}
-
-/// Options of a diagonalization.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-pub struct DiagOpts {
-    /// Maximal size of the dense matrix of one block, and of the
-    /// working memory of one round of blocks (five dense matrices per
-    /// block), in bytes.
-    pub budget: usize,
-
-    /// Whether the dense blocks are diagonalized in parallel, and the
-    /// rows of every eigendecomposition shared among the threads. The
-    /// feature `parallel` is needed for it: without the feature the
-    /// blocks are diagonalized one after the other, on one thread each,
-    /// whatever the flag says.
-    pub parallel: bool,
-}
-
-impl Default for DiagOpts {
-    /// The default budget of 2 GiB, the dense blocks
-    /// diagonalized in parallel with the feature `parallel`.
-    fn default() -> DiagOpts {
-        DiagOpts {
-            budget: DENSE_BUDGET,
-            parallel: cfg!(feature = "parallel"),
-        }
     }
 }
 
