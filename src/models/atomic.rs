@@ -17,6 +17,65 @@ use crate::models::angular::{clebsch_gordan, real_transform, wigner_3j};
 /// exact zero.
 const RESIDUE: f64 = 1e-12;
 
+/// A crystal field of a `d` shell.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CrystalField {
+    /// The cubic field of `10Dq`: `e_g` is `10Dq` above `t_2g` for
+    /// `10Dq > 0`.
+    Cubic {
+        /// The cubic splitting `10Dq`.
+        ten_dq: f64,
+    },
+
+    /// The tetragonal field `D4h` of `10Dq`, `Ds` and `Dt`.
+    Tetragonal {
+        /// The cubic splitting `10Dq`.
+        ten_dq: f64,
+
+        /// The tetragonal `Ds`.
+        ds: f64,
+
+        /// The tetragonal `Dt`.
+        dt: f64,
+    },
+
+    /// The trigonal field of `Dq`, `Dsigma` and `Dtau`, the threefold
+    /// axis along the `[111]` direction of the cubic axes.
+    Trigonal {
+        /// The cubic splitting is `10Dq`.
+        dq: f64,
+
+        /// The trigonal `Dsigma`.
+        dsigma: f64,
+
+        /// The trigonal `Dtau`.
+        dtau: f64,
+    },
+
+    /// The square planar field, the tetragonal field of `10Dq` and `Ds`
+    /// with the two axial ligands removed.
+    SquarePlanar {
+        /// The cubic splitting `10Dq`.
+        ten_dq: f64,
+
+        /// The tetragonal `Ds`.
+        ds: f64,
+    },
+}
+
+/// A crystal field in the form of Wybourne, `sum_{k q} B^k_q C^k_q`
+/// with `C^k_q = sqrt(4 pi / (2 k + 1)) Y_kq`, over the shell `l`: a
+/// real field gives the terms of `q >= 0` alone, a term of `q > 0`
+/// standing with its partner `B^k_{-q} = (-1)^q conj(B^k_q)`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Wybourne {
+    /// The shell `l`: a `d` or an `f` shell.
+    pub l: usize,
+
+    /// The terms `(k, q, Re B^k_q, Im B^k_q)` of `q >= 0`.
+    pub terms: Vec<(usize, isize, f64, f64)>,
+}
+
 /// The magnetic quantum numbers of the orbitals of the shell `l` in the
 /// basis of the real spherical harmonics, in the order of EDRIXS:
 /// `-1, 1, 0` for the `p` shell, then `0, -1, 1, -2, 2, ...` for the
@@ -96,52 +155,6 @@ fn trigonal(dq: f64, dsigma: f64, dtau: f64) -> Matrix {
         h.set(b, 3, z);
     }
     h
-}
-
-/// A crystal field of a `d` shell.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum CrystalField {
-    /// The cubic field of `10Dq`: `e_g` is `10Dq` above `t_2g` for
-    /// `10Dq > 0`.
-    Cubic {
-        /// The cubic splitting `10Dq`.
-        ten_dq: f64,
-    },
-
-    /// The tetragonal field `D4h` of `10Dq`, `Ds` and `Dt`.
-    Tetragonal {
-        /// The cubic splitting `10Dq`.
-        ten_dq: f64,
-
-        /// The tetragonal `Ds`.
-        ds: f64,
-
-        /// The tetragonal `Dt`.
-        dt: f64,
-    },
-
-    /// The trigonal field of `Dq`, `Dsigma` and `Dtau`, the threefold
-    /// axis along the `[111]` direction of the cubic axes.
-    Trigonal {
-        /// The cubic splitting is `10Dq`.
-        dq: f64,
-
-        /// The trigonal `Dsigma`.
-        dsigma: f64,
-
-        /// The trigonal `Dtau`.
-        dtau: f64,
-    },
-
-    /// The square planar field, the tetragonal field of `10Dq` and `Ds`
-    /// with the two axial ligands removed.
-    SquarePlanar {
-        /// The cubic splitting `10Dq`.
-        ten_dq: f64,
-
-        /// The tetragonal `Ds`.
-        ds: f64,
-    },
 }
 
 /// The orbital angular momentum operators `L_z`, `L_+` and `L_-` of the
@@ -307,19 +320,6 @@ pub fn crystal_field(kind: CrystalField) -> Result<Matrix, Error> {
         h.set(a, a, Complex::from(-0.4 * ten_dq - ds + 4.0 * dt));
     }
     Ok(h)
-}
-
-/// A crystal field in the form of Wybourne, `sum_{k q} B^k_q C^k_q`
-/// with `C^k_q = sqrt(4 pi / (2 k + 1)) Y_kq`, over the shell `l`: a
-/// real field gives the terms of `q >= 0` alone, a term of `q > 0`
-/// standing with its partner `B^k_{-q} = (-1)^q conj(B^k_q)`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Wybourne {
-    /// The shell `l`: a `d` or an `f` shell.
-    pub l: usize,
-
-    /// The terms `(k, q, Re B^k_q, Im B^k_q)` of `q >= 0`.
-    pub terms: Vec<(usize, isize, f64, f64)>,
 }
 
 /// The crystal field `w` in the form of Wybourne of a `d` or an `f`
