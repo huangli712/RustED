@@ -24,6 +24,28 @@ use crate::capacity::DENSE_BUDGET;
 
 use crate::capacity::{dense, ensure};
 
+/// A pair of connected blocks as deserialized, before its kernels are
+/// checked against its energies.
+#[derive(Deserialize)]
+struct PairData {
+    /// Shifted energies of the target eigenstates.
+    rows: Vec<f64>,
+
+    /// Shifted energies of the source eigenstates.
+    cols: Vec<f64>,
+
+    /// Per target eigenstate, whether its weight is masked.
+    #[serde(default)]
+    row_masked: Vec<bool>,
+
+    /// Per source eigenstate, whether its weight is masked.
+    #[serde(default)]
+    col_masked: Vec<bool>,
+
+    /// Per channel, the kernel or `None`.
+    kernels: Vec<Option<Matrix>>,
+}
+
 /// The Lehmann terms of one pair of connected blocks, serialized with
 /// its energies and its kernels, `null` for a channel without one. A
 /// deserialized pair holds finite energies and, per channel, a kernel
@@ -51,43 +73,6 @@ pub(super) struct Pair {
     /// `None` for a channel the pair does not both link or whose kernel
     /// vanishes on it, no element being kept for it.
     pub(super) kernels: Vec<Option<Matrix>>,
-}
-
-/// A pair of connected blocks as deserialized, before its kernels are
-/// checked against its energies.
-#[derive(Deserialize)]
-struct PairData {
-    /// Shifted energies of the target eigenstates.
-    rows: Vec<f64>,
-
-    /// Shifted energies of the source eigenstates.
-    cols: Vec<f64>,
-
-    /// Per target eigenstate, whether its weight is masked.
-    #[serde(default)]
-    row_masked: Vec<bool>,
-
-    /// Per source eigenstate, whether its weight is masked.
-    #[serde(default)]
-    col_masked: Vec<bool>,
-
-    /// Per channel, the kernel or `None`.
-    kernels: Vec<Option<Matrix>>,
-}
-
-/// Whether no state is masked.
-fn none_masked(masked: &[bool]) -> bool {
-    masked.iter().all(|&state| !state)
-}
-
-/// The masks of the `len` states: an absent list, written before the
-/// masking existed, masks nothing; one of another length is refused.
-fn masks(masked: Vec<bool>, len: usize, what: &str) -> Result<Vec<bool>, String> {
-    match masked.len() {
-        0 => Ok(vec![false; len]),
-        found if found == len => Ok(masked),
-        found => Err(format!("Pair: {found} masks for the {len} {what}")),
-    }
 }
 
 impl TryFrom<PairData> for Pair {
@@ -157,6 +142,26 @@ impl Default for LehmannOpts {
     }
 }
 
+/// A representation as deserialized, before its channels and its pairs
+/// are checked against its modes.
+#[derive(Deserialize)]
+struct LehmannData {
+    /// The inverse temperature.
+    beta: f64,
+
+    /// The shifted partition function.
+    z_shift: f64,
+
+    /// The modes of the channels.
+    modes: Vec<FactorId>,
+
+    /// The channels, as pairs of indices into `modes`.
+    channels: Vec<(usize, usize)>,
+
+    /// The connected pairs of blocks.
+    pairs: Vec<Pair>,
+}
+
 /// The single-particle Lehmann representation of the chosen channels,
 /// serialized with its pairs. A deserialized representation holds
 /// distinct modes, channels indexing them and, on every pair, one
@@ -179,75 +184,6 @@ pub struct Lehmann {
 
     /// The connected pairs of blocks.
     pub(super) pairs: Vec<Pair>,
-}
-
-/// A representation as deserialized, before its channels and its pairs
-/// are checked against its modes.
-#[derive(Deserialize)]
-struct LehmannData {
-    /// The inverse temperature.
-    beta: f64,
-
-    /// The shifted partition function.
-    z_shift: f64,
-
-    /// The modes of the channels.
-    modes: Vec<FactorId>,
-
-    /// The channels, as pairs of indices into `modes`.
-    channels: Vec<(usize, usize)>,
-
-    /// The connected pairs of blocks.
-    pairs: Vec<Pair>,
-}
-
-impl TryFrom<LehmannData> for Lehmann {
-    type Error = String;
-
-    fn try_from(raw: LehmannData) -> Result<Lehmann, String> {
-        if !raw.beta.is_finite() || raw.beta < 0.0 {
-            return Err(format!(
-                "Lehmann: beta must be finite and non-negative, got {}",
-                raw.beta
-            ));
-        }
-        if !raw.z_shift.is_finite() || raw.z_shift <= 0.0 {
-            return Err(format!(
-                "Lehmann: z_shift must be finite and positive, got {}",
-                raw.z_shift
-            ));
-        }
-        if (0..raw.modes.len()).any(|a| raw.modes[..a].contains(&raw.modes[a])) {
-            return Err("Lehmann: a mode appears twice".to_owned());
-        }
-        if raw
-            .channels
-            .iter()
-            .any(|&(a, b)| a >= raw.modes.len() || b >= raw.modes.len())
-        {
-            return Err(format!(
-                "Lehmann: a channel does not index the {} modes",
-                raw.modes.len()
-            ));
-        }
-        if raw
-            .pairs
-            .iter()
-            .any(|pair| pair.kernels.len() != raw.channels.len())
-        {
-            return Err(format!(
-                "Lehmann: a pair does not carry one kernel per channel, {} channels",
-                raw.channels.len()
-            ));
-        }
-        Ok(Lehmann {
-            beta: raw.beta,
-            z_shift: raw.z_shift,
-            modes: raw.modes,
-            channels: raw.channels,
-            pairs: raw.pairs,
-        })
-    }
 }
 
 impl Lehmann {
@@ -414,6 +350,70 @@ impl Lehmann {
             }
         }
         sum
+    }
+}
+
+impl TryFrom<LehmannData> for Lehmann {
+    type Error = String;
+
+    fn try_from(raw: LehmannData) -> Result<Lehmann, String> {
+        if !raw.beta.is_finite() || raw.beta < 0.0 {
+            return Err(format!(
+                "Lehmann: beta must be finite and non-negative, got {}",
+                raw.beta
+            ));
+        }
+        if !raw.z_shift.is_finite() || raw.z_shift <= 0.0 {
+            return Err(format!(
+                "Lehmann: z_shift must be finite and positive, got {}",
+                raw.z_shift
+            ));
+        }
+        if (0..raw.modes.len()).any(|a| raw.modes[..a].contains(&raw.modes[a])) {
+            return Err("Lehmann: a mode appears twice".to_owned());
+        }
+        if raw
+            .channels
+            .iter()
+            .any(|&(a, b)| a >= raw.modes.len() || b >= raw.modes.len())
+        {
+            return Err(format!(
+                "Lehmann: a channel does not index the {} modes",
+                raw.modes.len()
+            ));
+        }
+        if raw
+            .pairs
+            .iter()
+            .any(|pair| pair.kernels.len() != raw.channels.len())
+        {
+            return Err(format!(
+                "Lehmann: a pair does not carry one kernel per channel, {} channels",
+                raw.channels.len()
+            ));
+        }
+        Ok(Lehmann {
+            beta: raw.beta,
+            z_shift: raw.z_shift,
+            modes: raw.modes,
+            channels: raw.channels,
+            pairs: raw.pairs,
+        })
+    }
+}
+
+/// Whether no state is masked.
+fn none_masked(masked: &[bool]) -> bool {
+    masked.iter().all(|&state| !state)
+}
+
+/// The masks of the `len` states: an absent list, written before the
+/// masking existed, masks nothing; one of another length is refused.
+fn masks(masked: Vec<bool>, len: usize, what: &str) -> Result<Vec<bool>, String> {
+    match masked.len() {
+        0 => Ok(vec![false; len]),
+        found if found == len => Ok(masked),
+        found => Err(format!("Pair: {found} masks for the {len} {what}")),
     }
 }
 
