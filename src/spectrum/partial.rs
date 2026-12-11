@@ -43,6 +43,125 @@ pub struct PartialSpectrum {
     pub opts: LanczosOpts,
 }
 
+impl PartialSpectrum {
+    /// The ground level: the lowest eigenvalue over the blocks and the
+    /// orthonormal states of that level, two eigenvalues of one level
+    /// when they differ by at most `degeneracy (1 + |E|)`. Inside a
+    /// block the partners of the level come from searches of `h` from
+    /// generic vectors orthogonal to the states found.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for a `degeneracy` that is not
+    /// finite and non-negative or a spectrum without a state, and the
+    /// errors of `diagonalize_lowest` for the blocks of the level.
+    pub fn ground_level(&self, h: &Expr, degeneracy: f64) -> Result<GroundLevel, Error> {
+        if !degeneracy.is_finite() || degeneracy < 0.0 {
+            return Err(Error::InvalidInput(
+                "PartialSpectrum::ground_level: degeneracy must be finite and non-negative"
+                    .to_owned(),
+            ));
+        }
+        let energy = self
+            .blocks
+            .iter()
+            .filter_map(|block| block.evals.first())
+            .copied()
+            .fold(f64::INFINITY, f64::min);
+        if !energy.is_finite() {
+            return Err(Error::InvalidInput(
+                "PartialSpectrum::ground_level: the spectrum holds no state".to_owned(),
+            ));
+        }
+        let width = degeneracy * (1.0 + energy.abs());
+        let shard = shard_of(&self.opts, "PartialSpectrum::ground_level")?;
+        let mut states = Vec::new();
+        for (local, block) in self.blocks.iter().enumerate() {
+            // the position of the block in the complete list the shard
+            // was taken of, the seed of the search for its partners: the
+            // shard keeps the blocks in their order
+            let b = shard
+                .index
+                .saturating_add(shard.count.saturating_mul(local));
+            if block
+                .evals
+                .first()
+                .is_none_or(|e| (e - energy).abs() > width)
+            {
+                continue;
+            }
+            let action = Action::on_block(&self.space, h, &block.basis, true)?;
+            let known: Vec<Vec<Complex>> = block
+                .evals
+                .iter()
+                .zip(&block.evecs)
+                .filter(|(e, _)| (**e - energy).abs() <= width)
+                .map(|(_, v)| v.clone())
+                .collect();
+            let complete =
+                complete_level(&action, energy, width, known, &self.opts, SEED ^ b as u64);
+            states.extend(complete?.into_iter().map(|state| (local, state)));
+        }
+        Ok(GroundLevel { energy, states })
+    }
+
+    /// `<psi|O|psi>` averaged over the orthonormal states of the
+    /// `level`: the expectation value of `O` at zero temperature, the
+    /// operator applied to the block through its transition table when it
+    /// fits the budget, on the fly otherwise.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for a level without a state, and
+    /// the errors of `Expr::transitions`: among others
+    /// `Error::InvalidInput` for an operator that leaves a block.
+    pub fn expectation(&self, level: &GroundLevel, op: &Expr) -> Result<Complex, Error> {
+        self.expectation_as(level, op, true)
+    }
+
+    /// `expectation` with the transition-table representation refused
+    /// when `table` is false.
+    ///
+    /// # Errors
+    /// Returns the errors of `expectation`.
+    fn expectation_as(
+        &self,
+        level: &GroundLevel,
+        op: &Expr,
+        table: bool,
+    ) -> Result<Complex, Error> {
+        if level.states.is_empty() {
+            return Err(Error::InvalidInput(
+                "PartialSpectrum::expectation: the level holds no state".to_owned(),
+            ));
+        }
+        let mut sum = Complex::ZERO;
+        for (b, state) in &level.states {
+            let block = self.blocks.get(*b).ok_or_else(|| {
+                Error::InvalidInput(format!("PartialSpectrum::expectation: no block {b}"))
+            })?;
+            let action = Action::on_block_as(&self.space, op, &block.basis, false, table)?;
+            sum += action.quadratic(state)?;
+        }
+        Ok(sum.scale(1.0 / level.states.len() as f64))
+    }
+}
+
+/// The lowest state of a block in the complement of the states kept
+/// before.
+#[derive(Clone)]
+struct Lowest {
+    /// The eigenvalue.
+    energy: f64,
+
+    /// The eigenvector, of unit norm.
+    state: Vec<Complex>,
+
+    /// The residual `|H v - E v|` against the sparse matrix.
+    residual: f64,
+
+    /// Krylov iterations of the search.
+    iterations: usize,
+}
+
 /// The lowest eigenpairs of one Fock block.
 #[derive(Clone, Debug)]
 pub struct PartialBlock {
@@ -116,6 +235,135 @@ pub struct PartialThermal {
     /// their probe: skipped as a whole by the rule of the block, or not
     /// reached when the enumeration ended.
     pub skipped: Vec<(usize, f64)>,
+}
+
+impl PartialThermal {
+    /// `<O> = sum_n w_n <n|O|n> / Z_K` over the kept states, the weights
+    /// `e^{-beta (E_n - E_ref)}`, by the action of `O` on the block
+    /// through its transition table when it fits the budget, on the fly
+    /// otherwise. The
+    /// omitted states change the thermal average by at most
+    /// `2 max_n |<n|O|n>| bound / (1 + bound)`, `n` over every state,
+    /// under the premise of `diagonalize_thermal`.
+    ///
+    /// # Errors
+    /// Returns the errors of `Expr::transitions`: among others
+    /// `Error::InvalidInput` for an operator that leaves a block.
+    pub fn expectation(&self, op: &Expr) -> Result<Complex, Error> {
+        self.expectation_as(op, true)
+    }
+
+    /// `expectation` with the transition-table representation refused
+    /// when `table` is false.
+    ///
+    /// # Errors
+    /// Returns the errors of `expectation`.
+    fn expectation_as(&self, op: &Expr, table: bool) -> Result<Complex, Error> {
+        let mut sum = Complex::ZERO;
+        for block in &self.blocks {
+            if block.evals.is_empty() {
+                continue;
+            }
+            let action = Action::on_block_as(&self.space, op, &block.basis, false, table)?;
+            for (energy, state) in block.evals.iter().zip(&block.evecs) {
+                let weight = (-self.beta * (energy - self.emin)).exp();
+                sum += action.quadratic(state)?.scale(weight);
+            }
+        }
+        Ok(sum.scale(1.0 / self.z_kept))
+    }
+}
+
+/// The rules of the thermal enumeration.
+struct Rule {
+    /// The inverse temperature.
+    beta: f64,
+
+    /// The bound on the omitted shifted weight over `Z_K`.
+    cutoff: f64,
+
+    /// The largest number of kept states.
+    max_states: usize,
+}
+
+impl Rule {
+    /// # Errors
+    ///
+    /// Returns `Error::InvalidInput` for a `beta` that is not finite and
+    /// non-negative, a `cutoff` that is not finite and in `[0, 1)`, and
+    /// no state allowed.
+    fn check(&self) -> Result<(), Error> {
+        if !self.beta.is_finite() || self.beta < 0.0 {
+            return Err(Error::InvalidInput(format!(
+                "diagonalize_thermal: beta must be finite and non-negative, got {}",
+                self.beta
+            )));
+        }
+        if !self.cutoff.is_finite() || self.cutoff < 0.0 || self.cutoff >= 1.0 {
+            return Err(Error::InvalidInput(format!(
+                "diagonalize_thermal: cutoff must be finite and in [0, 1), got {}",
+                self.cutoff
+            )));
+        }
+        if self.max_states == 0 {
+            return Err(Error::InvalidInput(
+                "diagonalize_thermal: at least one state must be allowed".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// The states kept so far and the weight omitted per block.
+struct Tally {
+    /// `Z_K`.
+    z_kept: f64,
+
+    /// Number of the kept states.
+    count: usize,
+
+    /// The largest kept eigenvalue.
+    last: f64,
+
+    /// The omitted weight `b_p` of every block.
+    tails: Vec<f64>,
+
+    /// Whether the rule of the tail ended the enumeration.
+    settled: bool,
+}
+
+impl Tally {
+    /// The block `b` of `dim` states holds `kept` states once the state
+    /// of the eigenvalue `energy` is kept.
+    fn keep(&mut self, rule: &Rule, e_ref: f64, b: usize, dim: usize, kept: usize, energy: f64) {
+        self.z_kept += (-rule.beta * (energy - e_ref)).exp();
+        self.count += 1;
+        self.last = energy;
+        self.tails[b] = shifted((dim - kept) as f64, -rule.beta * (self.last - e_ref));
+        if self.tails.iter().sum::<f64>() <= rule.cutoff * self.z_kept {
+            self.settled = true;
+        }
+    }
+}
+
+/// A small linear congruential generator, for the generic vectors.
+pub(crate) struct Noise(pub(crate) u64);
+
+impl Noise {
+    /// The next complex number, both parts uniform in `[-1, 1)`.
+    pub(crate) fn next(&mut self) -> Complex {
+        Complex::new(self.uniform() * 2.0 - 1.0, self.uniform() * 2.0 - 1.0)
+    }
+
+    /// The next uniform number in `[0, 1)`: the high 53 bits of the next
+    /// state of the generator.
+    fn uniform(&mut self) -> f64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
 }
 
 /// The `opts.n_eigen` lowest eigenpairs of the Hermitian `h` on the
@@ -500,234 +748,6 @@ thread_local! {
     static ENTERED: Cell<usize> = const { Cell::new(0) };
 }
 
-impl PartialSpectrum {
-    /// The ground level: the lowest eigenvalue over the blocks and the
-    /// orthonormal states of that level, two eigenvalues of one level
-    /// when they differ by at most `degeneracy (1 + |E|)`. Inside a
-    /// block the partners of the level come from searches of `h` from
-    /// generic vectors orthogonal to the states found.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` for a `degeneracy` that is not
-    /// finite and non-negative or a spectrum without a state, and the
-    /// errors of `diagonalize_lowest` for the blocks of the level.
-    pub fn ground_level(&self, h: &Expr, degeneracy: f64) -> Result<GroundLevel, Error> {
-        if !degeneracy.is_finite() || degeneracy < 0.0 {
-            return Err(Error::InvalidInput(
-                "PartialSpectrum::ground_level: degeneracy must be finite and non-negative"
-                    .to_owned(),
-            ));
-        }
-        let energy = self
-            .blocks
-            .iter()
-            .filter_map(|block| block.evals.first())
-            .copied()
-            .fold(f64::INFINITY, f64::min);
-        if !energy.is_finite() {
-            return Err(Error::InvalidInput(
-                "PartialSpectrum::ground_level: the spectrum holds no state".to_owned(),
-            ));
-        }
-        let width = degeneracy * (1.0 + energy.abs());
-        let shard = shard_of(&self.opts, "PartialSpectrum::ground_level")?;
-        let mut states = Vec::new();
-        for (local, block) in self.blocks.iter().enumerate() {
-            // the position of the block in the complete list the shard
-            // was taken of, the seed of the search for its partners: the
-            // shard keeps the blocks in their order
-            let b = shard
-                .index
-                .saturating_add(shard.count.saturating_mul(local));
-            if block
-                .evals
-                .first()
-                .is_none_or(|e| (e - energy).abs() > width)
-            {
-                continue;
-            }
-            let action = Action::on_block(&self.space, h, &block.basis, true)?;
-            let known: Vec<Vec<Complex>> = block
-                .evals
-                .iter()
-                .zip(&block.evecs)
-                .filter(|(e, _)| (**e - energy).abs() <= width)
-                .map(|(_, v)| v.clone())
-                .collect();
-            let complete =
-                complete_level(&action, energy, width, known, &self.opts, SEED ^ b as u64);
-            states.extend(complete?.into_iter().map(|state| (local, state)));
-        }
-        Ok(GroundLevel { energy, states })
-    }
-
-    /// `<psi|O|psi>` averaged over the orthonormal states of the
-    /// `level`: the expectation value of `O` at zero temperature, the
-    /// operator applied to the block through its transition table when it
-    /// fits the budget, on the fly otherwise.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` for a level without a state, and
-    /// the errors of `Expr::transitions`: among others
-    /// `Error::InvalidInput` for an operator that leaves a block.
-    pub fn expectation(&self, level: &GroundLevel, op: &Expr) -> Result<Complex, Error> {
-        self.expectation_as(level, op, true)
-    }
-
-    /// `expectation` with the transition-table representation refused
-    /// when `table` is false.
-    ///
-    /// # Errors
-    /// Returns the errors of `expectation`.
-    fn expectation_as(
-        &self,
-        level: &GroundLevel,
-        op: &Expr,
-        table: bool,
-    ) -> Result<Complex, Error> {
-        if level.states.is_empty() {
-            return Err(Error::InvalidInput(
-                "PartialSpectrum::expectation: the level holds no state".to_owned(),
-            ));
-        }
-        let mut sum = Complex::ZERO;
-        for (b, state) in &level.states {
-            let block = self.blocks.get(*b).ok_or_else(|| {
-                Error::InvalidInput(format!("PartialSpectrum::expectation: no block {b}"))
-            })?;
-            let action = Action::on_block_as(&self.space, op, &block.basis, false, table)?;
-            sum += action.quadratic(state)?;
-        }
-        Ok(sum.scale(1.0 / level.states.len() as f64))
-    }
-}
-
-impl PartialThermal {
-    /// `<O> = sum_n w_n <n|O|n> / Z_K` over the kept states, the weights
-    /// `e^{-beta (E_n - E_ref)}`, by the action of `O` on the block
-    /// through its transition table when it fits the budget, on the fly
-    /// otherwise. The
-    /// omitted states change the thermal average by at most
-    /// `2 max_n |<n|O|n>| bound / (1 + bound)`, `n` over every state,
-    /// under the premise of `diagonalize_thermal`.
-    ///
-    /// # Errors
-    /// Returns the errors of `Expr::transitions`: among others
-    /// `Error::InvalidInput` for an operator that leaves a block.
-    pub fn expectation(&self, op: &Expr) -> Result<Complex, Error> {
-        self.expectation_as(op, true)
-    }
-
-    /// `expectation` with the transition-table representation refused
-    /// when `table` is false.
-    ///
-    /// # Errors
-    /// Returns the errors of `expectation`.
-    fn expectation_as(&self, op: &Expr, table: bool) -> Result<Complex, Error> {
-        let mut sum = Complex::ZERO;
-        for block in &self.blocks {
-            if block.evals.is_empty() {
-                continue;
-            }
-            let action = Action::on_block_as(&self.space, op, &block.basis, false, table)?;
-            for (energy, state) in block.evals.iter().zip(&block.evecs) {
-                let weight = (-self.beta * (energy - self.emin)).exp();
-                sum += action.quadratic(state)?.scale(weight);
-            }
-        }
-        Ok(sum.scale(1.0 / self.z_kept))
-    }
-}
-
-/// The rules of the thermal enumeration.
-struct Rule {
-    /// The inverse temperature.
-    beta: f64,
-
-    /// The bound on the omitted shifted weight over `Z_K`.
-    cutoff: f64,
-
-    /// The largest number of kept states.
-    max_states: usize,
-}
-
-impl Rule {
-    /// # Errors
-    ///
-    /// Returns `Error::InvalidInput` for a `beta` that is not finite and
-    /// non-negative, a `cutoff` that is not finite and in `[0, 1)`, and
-    /// no state allowed.
-    fn check(&self) -> Result<(), Error> {
-        if !self.beta.is_finite() || self.beta < 0.0 {
-            return Err(Error::InvalidInput(format!(
-                "diagonalize_thermal: beta must be finite and non-negative, got {}",
-                self.beta
-            )));
-        }
-        if !self.cutoff.is_finite() || self.cutoff < 0.0 || self.cutoff >= 1.0 {
-            return Err(Error::InvalidInput(format!(
-                "diagonalize_thermal: cutoff must be finite and in [0, 1), got {}",
-                self.cutoff
-            )));
-        }
-        if self.max_states == 0 {
-            return Err(Error::InvalidInput(
-                "diagonalize_thermal: at least one state must be allowed".to_owned(),
-            ));
-        }
-        Ok(())
-    }
-}
-
-/// The lowest state of a block in the complement of the states kept
-/// before.
-#[derive(Clone)]
-struct Lowest {
-    /// The eigenvalue.
-    energy: f64,
-
-    /// The eigenvector, of unit norm.
-    state: Vec<Complex>,
-
-    /// The residual `|H v - E v|` against the sparse matrix.
-    residual: f64,
-
-    /// Krylov iterations of the search.
-    iterations: usize,
-}
-
-/// The states kept so far and the weight omitted per block.
-struct Tally {
-    /// `Z_K`.
-    z_kept: f64,
-
-    /// Number of the kept states.
-    count: usize,
-
-    /// The largest kept eigenvalue.
-    last: f64,
-
-    /// The omitted weight `b_p` of every block.
-    tails: Vec<f64>,
-
-    /// Whether the rule of the tail ended the enumeration.
-    settled: bool,
-}
-
-impl Tally {
-    /// The block `b` of `dim` states holds `kept` states once the state
-    /// of the eigenvalue `energy` is kept.
-    fn keep(&mut self, rule: &Rule, e_ref: f64, b: usize, dim: usize, kept: usize, energy: f64) {
-        self.z_kept += (-rule.beta * (energy - e_ref)).exp();
-        self.count += 1;
-        self.last = energy;
-        self.tails[b] = shifted((dim - kept) as f64, -rule.beta * (self.last - e_ref));
-        if self.tails.iter().sum::<f64>() <= rule.cutoff * self.z_kept {
-            self.settled = true;
-        }
-    }
-}
-
 /// `diagonalize_thermal` with the `starts` of the searches and the
 /// transition-table representation refused when `table` is false:
 /// `starts(block, taken, dim)` is a generic vector of `dim` elements for
@@ -1025,26 +1045,6 @@ fn orthogonalize(v: &mut [Complex], known: &[Vec<Complex>]) -> f64 {
         }
     }
     v.iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt()
-}
-
-/// A small linear congruential generator, for the generic vectors.
-pub(crate) struct Noise(pub(crate) u64);
-
-impl Noise {
-    /// The next complex number, both parts uniform in `[-1, 1)`.
-    pub(crate) fn next(&mut self) -> Complex {
-        Complex::new(self.uniform() * 2.0 - 1.0, self.uniform() * 2.0 - 1.0)
-    }
-
-    /// The next uniform number in `[0, 1)`: the high 53 bits of the next
-    /// state of the generator.
-    fn uniform(&mut self) -> f64 {
-        self.0 = self
-            .0
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        (self.0 >> 11) as f64 / (1u64 << 53) as f64
-    }
 }
 
 #[cfg(test)]
