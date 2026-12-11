@@ -33,6 +33,32 @@ const PIECES: usize = 256;
 /// The largest number of terms of a series summed on a piece.
 const TERMS: usize = 1 << 20;
 
+/// One tridiagonalization of `m` vectors and what it gives, before the
+/// acceptance is judged.
+struct Attempt {
+    /// The approximation of `e^{-iHt} v` at every time, in the order of
+    /// the times.
+    vectors: Vec<Vec<Complex>>,
+
+    /// The bound of the error at every time over `|v|`, the quantity
+    /// judged: the coupling leaving the basis and the margin of the
+    /// rounding.
+    estimates: Vec<f64>,
+
+    /// The number of vectors the recursion took.
+    iterations: usize,
+
+    /// The largest difference of the norm of a vector from `|v|`.
+    norm_error: f64,
+}
+
+impl Attempt {
+    /// The bound of the error at the worst time over `|v|`.
+    fn defect(&self) -> f64 {
+        self.estimates.iter().copied().fold(0.0, f64::max)
+    }
+}
+
 /// The options of the propagator.
 #[derive(Clone, Copy, Debug)]
 pub struct PropagatorOpts {
@@ -92,6 +118,21 @@ pub struct Propagated {
     /// error. It grows when the recurrence loses the orthogonality of
     /// its vectors.
     pub norm_error: f64,
+}
+
+impl From<Attempt> for Propagated {
+    /// The attempt as the result of the propagation: its defect, the
+    /// bound of the error at the worst time over `|v|`, with its vectors,
+    /// its number of vectors and its norm error.
+    fn from(found: Attempt) -> Propagated {
+        let defect = found.defect();
+        Propagated {
+            vectors: found.vectors,
+            iterations: found.iterations,
+            defect,
+            norm_error: found.norm_error,
+        }
+    }
 }
 
 /// `e^{-iHt} v` for every `t` of `times`, in their order: `H` a
@@ -215,47 +256,6 @@ where
 /// The bytes of one vector of the dimension `dim`.
 fn vector_bytes(dim: usize) -> usize {
     dim.saturating_mul(size_of::<Complex>())
-}
-
-/// One tridiagonalization of `m` vectors and what it gives, before the
-/// acceptance is judged.
-struct Attempt {
-    /// The approximation of `e^{-iHt} v` at every time, in the order of
-    /// the times.
-    vectors: Vec<Vec<Complex>>,
-
-    /// The bound of the error at every time over `|v|`, the quantity
-    /// judged: the coupling leaving the basis and the margin of the
-    /// rounding.
-    estimates: Vec<f64>,
-
-    /// The number of vectors the recursion took.
-    iterations: usize,
-
-    /// The largest difference of the norm of a vector from `|v|`.
-    norm_error: f64,
-}
-
-impl Attempt {
-    /// The bound of the error at the worst time over `|v|`.
-    fn defect(&self) -> f64 {
-        self.estimates.iter().copied().fold(0.0, f64::max)
-    }
-}
-
-impl From<Attempt> for Propagated {
-    /// The attempt as the result of the propagation: its defect, the
-    /// bound of the error at the worst time over `|v|`, with its vectors,
-    /// its number of vectors and its norm error.
-    fn from(found: Attempt) -> Propagated {
-        let defect = found.defect();
-        Propagated {
-            vectors: found.vectors,
-            iterations: found.iterations,
-            defect,
-            norm_error: found.norm_error,
-        }
-    }
 }
 
 /// The attempt once its bound is judged against `tolerance`.
