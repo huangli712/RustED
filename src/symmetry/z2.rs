@@ -250,27 +250,6 @@ pub(crate) struct ImageBasis {
     column: OnceLock<Vec<u32>>,
 }
 
-impl Clone for ImageBasis {
-    /// The images and the phases are copied, the table of the columns
-    /// is not: a clone builds it again when asked for.
-    fn clone(&self) -> ImageBasis {
-        ImageBasis {
-            parity: self.parity,
-            image: self.image.clone(),
-            phase: self.phase.clone(),
-            column: OnceLock::new(),
-        }
-    }
-}
-
-impl PartialEq for ImageBasis {
-    /// Two bases are equal when their parities, their images and their
-    /// phases are.
-    fn eq(&self, other: &Self) -> bool {
-        self.parity == other.parity && self.image == other.image && self.phase == other.phase
-    }
-}
-
 impl ImageBasis {
     /// The images and the phases of an involution on the `sector`, for
     /// the eigenspace of the `parity`.
@@ -425,6 +404,27 @@ impl ImageBasis {
     /// states.
     pub(crate) fn transform(&self, rows: usize) -> Matrix {
         filled(rows, &columns(&self.image, &self.phase, self.parity.sign()))
+    }
+}
+
+impl Clone for ImageBasis {
+    /// The images and the phases are copied, the table of the columns
+    /// is not: a clone builds it again when asked for.
+    fn clone(&self) -> ImageBasis {
+        ImageBasis {
+            parity: self.parity,
+            image: self.image.clone(),
+            phase: self.phase.clone(),
+            column: OnceLock::new(),
+        }
+    }
+}
+
+impl PartialEq for ImageBasis {
+    /// Two bases are equal when their parities, their images and their
+    /// phases are.
+    fn eq(&self, other: &Self) -> bool {
+        self.parity == other.parity && self.image == other.image && self.phase == other.phase
     }
 }
 

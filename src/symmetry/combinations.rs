@@ -21,57 +21,6 @@ use crate::symmetry::{Parity, PartitionOpts, PointGroup, Su2, Translation, Z2};
 use crate::linalg::eigh;
 use crate::symmetry::autopartition;
 
-/// A symmetry method: a way of cutting the Hilbert space into blocks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Method {
-    /// The particle numbers `N_up` and `N_down` fixed by Fock sectors.
-    Numbers,
-
-    /// The spin projection `Sz` fixed by Fock sectors.
-    Sz,
-
-    /// The automatic partition of the sectors by the Hamiltonian.
-    AutoPartition,
-
-    /// An involutive symmetry and its two eigenspaces.
-    Involution,
-
-    /// The total spin `S^2` resolved inside the sectors of a fixed
-    /// `Sz`: listed without `Numbers` or `Sz` it takes the sectors of
-    /// `Sz` itself.
-    Su2,
-
-    /// The momenta of a translation of the fermionic modes.
-    Translation,
-
-    /// The irreducible representations of a point group.
-    PointGroup,
-}
-
-/// The verification status of a combination of methods.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Status {
-    /// The union of the spectra of its blocks is the full spectrum, as
-    /// a unit test checks on the 4-site Hubbard ring.
-    Verified,
-
-    /// Registered without a test: the automatic partition cuts the
-    /// sectors that the point group and the SU(2) basis need whole, so
-    /// the methods are applied one after the other and the blocks a
-    /// symmetry leaves are kept unreduced.
-    Experimental,
-}
-
-/// A supported combination of symmetry methods.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SupportedCombination {
-    /// The methods, ascending and without repetition.
-    pub methods: &'static [Method],
-
-    /// The verification status.
-    pub status: Status,
-}
-
 /// The table of the supported combinations. The Fock sectors come
 /// first: `Numbers`, or `Sz`, or both. `AutoPartition` then refines
 /// sectors of either kind. An `Involution` projects a whole Fock sector
@@ -148,6 +97,79 @@ pub const TABLE: [SupportedCombination; 41] = [
     experimental(&[Method::AutoPartition, Method::Su2, Method::PointGroup]),
 ];
 
+/// A symmetry method: a way of cutting the Hilbert space into blocks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Method {
+    /// The particle numbers `N_up` and `N_down` fixed by Fock sectors.
+    Numbers,
+
+    /// The spin projection `Sz` fixed by Fock sectors.
+    Sz,
+
+    /// The automatic partition of the sectors by the Hamiltonian.
+    AutoPartition,
+
+    /// An involutive symmetry and its two eigenspaces.
+    Involution,
+
+    /// The total spin `S^2` resolved inside the sectors of a fixed
+    /// `Sz`: listed without `Numbers` or `Sz` it takes the sectors of
+    /// `Sz` itself.
+    Su2,
+
+    /// The momenta of a translation of the fermionic modes.
+    Translation,
+
+    /// The irreducible representations of a point group.
+    PointGroup,
+}
+
+/// The verification status of a combination of methods.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// The union of the spectra of its blocks is the full spectrum, as
+    /// a unit test checks on the 4-site Hubbard ring.
+    Verified,
+
+    /// Registered without a test: the automatic partition cuts the
+    /// sectors that the point group and the SU(2) basis need whole, so
+    /// the methods are applied one after the other and the blocks a
+    /// symmetry leaves are kept unreduced.
+    Experimental,
+}
+
+/// A supported combination of symmetry methods.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SupportedCombination {
+    /// The methods, ascending and without repetition.
+    pub methods: &'static [Method],
+
+    /// The verification status.
+    pub status: Status,
+}
+
+/// What the symmetry methods need on top of the Hamiltonian: the
+/// symmetries of the space their blocks are built with.
+#[derive(Clone, Default)]
+pub struct Symmetries {
+    /// The pair `(c_up, c_down)` of every site, for the total spin of
+    /// `Method::Su2`.
+    pub pairs: Vec<(FactorId, FactorId)>,
+
+    /// The operators of the involutive symmetry for `Method::Involution`,
+    /// as `Z2::new` takes them.
+    pub involution: Vec<Expr>,
+
+    /// The images of the modes under the translation by one lattice
+    /// spacing, for `Method::Translation` and for the rotation of
+    /// `Method::PointGroup`.
+    pub rotation: Vec<FactorId>,
+
+    /// The images of the modes under a reflection, for
+    /// `Method::PointGroup`.
+    pub reflection: Vec<FactorId>,
+}
+
 /// The entry of `TABLE` with the methods `methods`.
 const fn entry(methods: &'static [Method]) -> SupportedCombination {
     listed(methods, Status::Verified)
@@ -192,28 +214,6 @@ pub fn combination(methods: &[Method]) -> Result<&'static SupportedCombination, 
         "the combination {wanted:?} is not supported; fall back to {:?}",
         fallback.map_or(&[][..], |entry| entry.methods)
     )))
-}
-
-/// What the symmetry methods need on top of the Hamiltonian: the
-/// symmetries of the space their blocks are built with.
-#[derive(Clone, Default)]
-pub struct Symmetries {
-    /// The pair `(c_up, c_down)` of every site, for the total spin of
-    /// `Method::Su2`.
-    pub pairs: Vec<(FactorId, FactorId)>,
-
-    /// The operators of the involutive symmetry for `Method::Involution`,
-    /// as `Z2::new` takes them.
-    pub involution: Vec<Expr>,
-
-    /// The images of the modes under the translation by one lattice
-    /// spacing, for `Method::Translation` and for the rotation of
-    /// `Method::PointGroup`.
-    pub rotation: Vec<FactorId>,
-
-    /// The images of the modes under a reflection, for
-    /// `Method::PointGroup`.
-    pub reflection: Vec<FactorId>,
 }
 
 /// The blocks of the `methods` on the `space` with the `symmetries`,

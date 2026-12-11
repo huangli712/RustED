@@ -68,28 +68,6 @@ pub struct SuN {
     blocks: Vec<Block>,
 }
 
-/// The irreducible bases of one sector.
-#[derive(Clone, Debug)]
-struct Block {
-    /// The sector.
-    from: Sector,
-
-    /// The member of every column of every basis, the bases by
-    /// ascending highest weight, the members of a basis by ascending
-    /// weight.
-    members: Vec<SuNMember>,
-
-    /// The first member of every basis in `members`, then the end.
-    starts: Vec<usize>,
-
-    /// The transform of every basis: the columns are its members in
-    /// the Fock basis of the sector.
-    transforms: Vec<Matrix>,
-
-    /// The highest weight of every basis.
-    highest: Vec<Vec<usize>>,
-}
-
 impl SuN {
     /// The irreducible bases of the `sectors` of `space` under the
     /// orbital SU(N) of the `orbitals`, which cover every fermion mode
@@ -278,105 +256,26 @@ impl SuN {
     }
 }
 
-/// The modes of every orbital, checked: all of one kind, every one a
-/// fermion of the space in one orbital alone, every fermion mode of the
-/// space in an orbital.
-///
-/// # Errors
-///
-/// Returns `Error::InvalidInput` when there is no orbital and when the
-/// orbitals are of two kinds, for a mode that is not a fermion of the space,
-/// for a mode that lies in two orbitals and for a fermion mode that lies in no
-/// orbital.
-fn modes_of(space: &Space, orbitals: &[Orbital]) -> Result<Vec<Vec<FactorId>>, Error> {
-    let refuse = |what: String| Error::InvalidInput(format!("SuN::new: {what}"));
-    if orbitals.is_empty() {
-        return Err(refuse("there is no orbital".to_owned()));
-    }
-    let spinful = matches!(orbitals[0], Orbital::Spinful(..));
-    let mut modes = Vec::with_capacity(orbitals.len());
-    for (k, orbital) in orbitals.iter().enumerate() {
-        if spinful != matches!(orbital, Orbital::Spinful(..)) {
-            return Err(refuse(format!(
-                "the orbitals are of two kinds, the orbital {k} apart from the first"
-            )));
-        }
-        modes.push(match *orbital {
-            Orbital::Spinful(up, down) => vec![up, down],
-            Orbital::Spinless(id) => vec![id],
-        });
-    }
-    let mut taken = vec![false; space.n_factors()];
-    for (k, orbital) in modes.iter().enumerate() {
-        for &id in orbital {
-            if id.index() >= space.n_factors()
-                || !matches!(space.factor(id), Factor::Fermion { .. })
-            {
-                return Err(refuse(format!(
-                    "the mode {} of the orbital {k} is not a fermion of the space",
-                    id.index()
-                )));
-            }
-            if taken[id.index()] {
-                return Err(refuse(format!(
-                    "the mode {} lies in two orbitals",
-                    id.index()
-                )));
-            }
-            taken[id.index()] = true;
-        }
-    }
-    for (k, &covered) in taken.iter().enumerate() {
-        if !covered && matches!(space.factor(FactorId::new(k)), Factor::Fermion { .. }) {
-            return Err(refuse(format!(
-                "the fermion mode {k} is in no orbital: the orbitals leave a part of the space"
-            )));
-        }
-    }
-    Ok(modes)
-}
+/// The irreducible bases of one sector.
+#[derive(Clone, Debug)]
+struct Block {
+    /// The sector.
+    from: Sector,
 
-/// The expression `E_ab = sum_sigma c^dag_{a sigma} c_{b sigma}`.
-fn generator(modes: &[Vec<FactorId>], a: usize, b: usize) -> Expr {
-    Expr::from_terms(
-        modes[a]
-            .iter()
-            .zip(&modes[b])
-            .map(|(&create, &annihilate)| {
-                Term::new(
-                    Complex::ONE,
-                    vec![Elem::Create(create), Elem::Annihilate(annihilate)],
-                )
-            })
-            .collect(),
-    )
-}
+    /// The member of every column of every basis, the bases by
+    /// ascending highest weight, the members of a basis by ascending
+    /// weight.
+    members: Vec<SuNMember>,
 
-/// The weight of the `state`: the numbers of fermions of every orbital.
-fn weight(modes: &[Vec<FactorId>], space: &Space, state: State) -> Vec<usize> {
-    modes
-        .iter()
-        .map(|orbital| {
-            orbital
-                .iter()
-                .filter(|&&id| (state >> space.bit_offset(id)) & 1 == 1)
-                .count()
-        })
-        .collect()
-}
+    /// The first member of every basis in `members`, then the end.
+    starts: Vec<usize>,
 
-/// The dimension of the irreducible representation of `SU(N)` of the
-/// highest weight `lambda`, the formula of Weyl: `prod_{i < j}
-/// (lambda_i - lambda_j + j - i) / (j - i)`.
-fn weyl(lambda: &[usize]) -> usize {
-    let n = lambda.len();
-    let mut dimension = 1.0_f64;
-    for i in 0..n {
-        for j in i + 1..n {
-            dimension *= (lambda[i] - lambda[j] + j - i) as f64 / (j - i) as f64;
-        }
-    }
-    dimension.round() as usize
+    /// The transform of every basis: the columns are its members in
+    /// the Fock basis of the sector.
+    transforms: Vec<Matrix>,
+
+    /// The highest weight of every basis.
+    highest: Vec<Vec<usize>>,
 }
 
 impl Block {
@@ -512,6 +411,107 @@ impl Block {
             highest: weights,
         })
     }
+}
+
+/// The modes of every orbital, checked: all of one kind, every one a
+/// fermion of the space in one orbital alone, every fermion mode of the
+/// space in an orbital.
+///
+/// # Errors
+///
+/// Returns `Error::InvalidInput` when there is no orbital and when the
+/// orbitals are of two kinds, for a mode that is not a fermion of the space,
+/// for a mode that lies in two orbitals and for a fermion mode that lies in no
+/// orbital.
+fn modes_of(space: &Space, orbitals: &[Orbital]) -> Result<Vec<Vec<FactorId>>, Error> {
+    let refuse = |what: String| Error::InvalidInput(format!("SuN::new: {what}"));
+    if orbitals.is_empty() {
+        return Err(refuse("there is no orbital".to_owned()));
+    }
+    let spinful = matches!(orbitals[0], Orbital::Spinful(..));
+    let mut modes = Vec::with_capacity(orbitals.len());
+    for (k, orbital) in orbitals.iter().enumerate() {
+        if spinful != matches!(orbital, Orbital::Spinful(..)) {
+            return Err(refuse(format!(
+                "the orbitals are of two kinds, the orbital {k} apart from the first"
+            )));
+        }
+        modes.push(match *orbital {
+            Orbital::Spinful(up, down) => vec![up, down],
+            Orbital::Spinless(id) => vec![id],
+        });
+    }
+    let mut taken = vec![false; space.n_factors()];
+    for (k, orbital) in modes.iter().enumerate() {
+        for &id in orbital {
+            if id.index() >= space.n_factors()
+                || !matches!(space.factor(id), Factor::Fermion { .. })
+            {
+                return Err(refuse(format!(
+                    "the mode {} of the orbital {k} is not a fermion of the space",
+                    id.index()
+                )));
+            }
+            if taken[id.index()] {
+                return Err(refuse(format!(
+                    "the mode {} lies in two orbitals",
+                    id.index()
+                )));
+            }
+            taken[id.index()] = true;
+        }
+    }
+    for (k, &covered) in taken.iter().enumerate() {
+        if !covered && matches!(space.factor(FactorId::new(k)), Factor::Fermion { .. }) {
+            return Err(refuse(format!(
+                "the fermion mode {k} is in no orbital: the orbitals leave a part of the space"
+            )));
+        }
+    }
+    Ok(modes)
+}
+
+/// The expression `E_ab = sum_sigma c^dag_{a sigma} c_{b sigma}`.
+fn generator(modes: &[Vec<FactorId>], a: usize, b: usize) -> Expr {
+    Expr::from_terms(
+        modes[a]
+            .iter()
+            .zip(&modes[b])
+            .map(|(&create, &annihilate)| {
+                Term::new(
+                    Complex::ONE,
+                    vec![Elem::Create(create), Elem::Annihilate(annihilate)],
+                )
+            })
+            .collect(),
+    )
+}
+
+/// The weight of the `state`: the numbers of fermions of every orbital.
+fn weight(modes: &[Vec<FactorId>], space: &Space, state: State) -> Vec<usize> {
+    modes
+        .iter()
+        .map(|orbital| {
+            orbital
+                .iter()
+                .filter(|&&id| (state >> space.bit_offset(id)) & 1 == 1)
+                .count()
+        })
+        .collect()
+}
+
+/// The dimension of the irreducible representation of `SU(N)` of the
+/// highest weight `lambda`, the formula of Weyl: `prod_{i < j}
+/// (lambda_i - lambda_j + j - i) / (j - i)`.
+fn weyl(lambda: &[usize]) -> usize {
+    let n = lambda.len();
+    let mut dimension = 1.0_f64;
+    for i in 0..n {
+        for j in i + 1..n {
+            dimension *= (lambda[i] - lambda[j] + j - i) as f64 / (j - i) as f64;
+        }
+    }
+    dimension.round() as usize
 }
 
 /// The members `(weight, vector)` of the irreducible basis of the
