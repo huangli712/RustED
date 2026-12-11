@@ -98,25 +98,6 @@ impl Width {
     }
 }
 
-/// The half width of the `table` at the `energy`: linear between its
-/// points, held at its ends. The table is not empty and ascends.
-fn half_width(table: &[(f64, f64)], energy: f64) -> f64 {
-    if energy <= table[0].0 {
-        return table[0].1;
-    }
-    let last = table.len() - 1;
-    if energy >= table[last].0 {
-        return table[last].1;
-    }
-    let next = table
-        .iter()
-        .position(|&(point, _)| point >= energy)
-        .unwrap_or(last);
-    let (previous, following) = (table[next - 1], table[next]);
-    let share = (energy - previous.0) / (following.0 - previous.0);
-    previous.1 + share * (following.1 - previous.1)
-}
-
 /// The terms of one pair of blocks of a response.
 #[derive(Clone, Debug)]
 struct Part {
@@ -275,6 +256,25 @@ impl Response {
             })
             .collect())
     }
+}
+
+/// The half width of the `table` at the `energy`: linear between its
+/// points, held at its ends. The table is not empty and ascends.
+fn half_width(table: &[(f64, f64)], energy: f64) -> f64 {
+    if energy <= table[0].0 {
+        return table[0].1;
+    }
+    let last = table.len() - 1;
+    if energy >= table[last].0 {
+        return table[last].1;
+    }
+    let next = table
+        .iter()
+        .position(|&(point, _)| point >= energy)
+        .unwrap_or(last);
+    let (previous, following) = (table[next - 1], table[next]);
+    let share = (energy - previous.0) / (following.0 - previous.0);
+    previous.1 + share * (following.1 - previous.1)
 }
 
 /// The retarded response `<<B; A>>^R` of the operators `B = b` and `A = a`

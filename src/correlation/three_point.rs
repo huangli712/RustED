@@ -44,6 +44,19 @@ pub enum ThreePointChannel {
     CrossedPh,
 }
 
+/// One region of the square of the two times: `tau_1 > tau_2`, or the
+/// other way.
+#[derive(Clone, Debug)]
+struct Region {
+    /// The chains of the operators by decreasing time, with the sign of
+    /// the region.
+    chains: Vec<Chain>,
+
+    /// Whether the operator at `tau_1` is the latest one; the one at
+    /// `tau_2` is it otherwise.
+    latest_is_first: bool,
+}
+
 /// The settings of a three-point susceptibility.
 #[derive(Clone, Debug)]
 pub struct ThreePointOpts {
@@ -64,19 +77,6 @@ impl ThreePointOpts {
             budget: DENSE_BUDGET,
         }
     }
-}
-
-/// One region of the square of the two times: `tau_1 > tau_2`, or the
-/// other way.
-#[derive(Clone, Debug)]
-struct Region {
-    /// The chains of the operators by decreasing time, with the sign of
-    /// the region.
-    chains: Vec<Chain>,
-
-    /// Whether the operator at `tau_1` is the latest one; the one at
-    /// `tau_2` is it otherwise.
-    latest_is_first: bool,
 }
 
 /// A three-point susceptibility on a thermal state:
