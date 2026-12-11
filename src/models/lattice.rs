@@ -13,9 +13,20 @@ use crate::error::Error;
 /// a bond lies on the shell of a given distance.
 const TOLERANCE: f64 = 1e-9;
 
-/// The height of the hexagonal cell, `sqrt(3) / 2`.
-fn height() -> f64 {
-    3.0f64.sqrt() / 2.0
+/// A bond of a lattice, from the site `from` to the site `to` or to
+/// one of its periodic images.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bond {
+    /// The site the bond starts from.
+    pub from: usize,
+
+    /// The site the bond ends on.
+    pub to: usize,
+
+    /// The displacement between the two points: the position of `to`
+    /// minus the position of `from`, plus a period of the lattice in
+    /// the periodic directions.
+    pub vector: [f64; 3],
 }
 
 /// A named lattice of whole cells.
@@ -34,22 +45,6 @@ pub struct Lattice {
     periodic: [bool; 3],
     positions: Vec<[f64; 3]>,
     shells: Vec<f64>,
-}
-
-/// A bond of a lattice, from the site `from` to the site `to` or to
-/// one of its periodic images.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Bond {
-    /// The site the bond starts from.
-    pub from: usize,
-
-    /// The site the bond ends on.
-    pub to: usize,
-
-    /// The displacement between the two points: the position of `to`
-    /// minus the position of `from`, plus a period of the lattice in
-    /// the periodic directions.
-    pub vector: [f64; 3],
 }
 
 impl Lattice {
@@ -152,6 +147,181 @@ impl Lattice {
             &[[0.0; 3], [0.5, 0.5, 0.0], [0.5, 0.0, 0.5], [0.0, 0.5, 0.5]],
         )
     }
+}
+
+impl Lattice {
+    /// The name of the lattice: `chain`, `square`, `triangular`,
+    /// `honeycomb`, `kagome`, `cubic`, `bcc` or `fcc`.
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// The number of sites.
+    pub fn sites(&self) -> usize {
+        self.positions.len()
+    }
+
+    /// The number of cells, the product of the cells along the three
+    /// axes: the length for a chain.
+    pub fn cells(&self) -> usize {
+        self.cells[0] * self.cells[1] * self.cells[2]
+    }
+
+    /// The position of a site.
+    ///
+    /// # Panics
+    /// Panics if `site` is not below the number of sites.
+    pub fn position(&self, site: usize) -> [f64; 3] {
+        self.positions[site]
+    }
+
+    /// The volume of the whole lattice: the number of cells times the
+    /// volume of a cell, `sqrt(3) / 2` for the hexagonal cell and `1`
+    /// otherwise.
+    pub fn volume(&self) -> f64 {
+        self.cells() as f64 * cell_volume(self.name)
+    }
+
+    /// The number of the shells of distance, met from the site `0` to
+    /// every site and to its nearest periodic images; two distances
+    /// within `1e-9` are one shell.
+    pub fn shells(&self) -> usize {
+        self.shells.len()
+    }
+
+    /// The geometric bonds on the shell of distance `shell`: every
+    /// bond once, from the site of the smaller index. A bond and the
+    /// reversed one are the same bond; two displacements between the
+    /// same sites are two bonds, as on a ring of two sites.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` if `shell` is not a shell.
+    pub fn neighbours(&self, shell: usize) -> Result<Vec<Bond>, Error> {
+        let distance = self.distance(shell)?;
+        let vectors = cell_vectors(self.name);
+        let offsets = offsets(self.periodic);
+        let mut bonds = Vec::new();
+        for from in 0..self.positions.len() {
+            for to in 0..self.positions.len() {
+                for offset in &offsets {
+                    let image = translation(vectors, products(*offset, self.cells));
+                    let vector = std::array::from_fn(|k| {
+                        image[k] + self.positions[to][k] - self.positions[from][k]
+                    });
+                    if (norm(vector) - distance).abs() <= TOLERANCE {
+                        let bond = Bond { from, to, vector };
+                        if representative(bond) == bond {
+                            bonds.push(bond);
+                        }
+                    }
+                }
+            }
+        }
+        bonds.sort_by(|a, b| {
+            a.from
+                .cmp(&b.from)
+                .then(a.to.cmp(&b.to))
+                .then(compare(a.vector, b.vector))
+        });
+        Ok(bonds)
+    }
+
+    /// The bonds of the shell of distance `shell`, each in both
+    /// directions: `(from, to, d)` and `(to, from, -d)`.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` if `shell` is not a shell.
+    pub fn directed(&self, shell: usize) -> Result<Vec<Bond>, Error> {
+        let mut bonds = Vec::new();
+        for bond in self.neighbours(shell)? {
+            bonds.push(bond);
+            bonds.push(reversed(bond));
+        }
+        Ok(bonds)
+    }
+
+    /// The image of every site after a translation by one cell along
+    /// the axis `axis`.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` if the lattice has no such axis
+    /// or is open along it.
+    pub fn shift(&self, axis: usize) -> Result<Vec<usize>, Error> {
+        if axis >= self.axes() {
+            return Err(Error::InvalidInput(format!(
+                "Lattice::shift: no axis {axis} on the {} lattice",
+                self.name
+            )));
+        }
+        if !self.periodic[axis] {
+            return Err(Error::InvalidInput(format!(
+                "Lattice::shift: the {} lattice is open along the axis {axis}",
+                self.name
+            )));
+        }
+        let per_cell = self.per_cell();
+        Ok((0..self.sites())
+            .map(|site| {
+                let (cell, basis) = (site / per_cell, site % per_cell);
+                let mut coordinates = self.coordinates(cell);
+                coordinates[axis] = (coordinates[axis] + 1) % self.cells[axis];
+                self.cell_of(coordinates) * per_cell + basis
+            })
+            .collect())
+    }
+
+    /// The distance of a shell.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::InvalidInput` for a shell the lattice does not have.
+    fn distance(&self, shell: usize) -> Result<f64, Error> {
+        self.shells.get(shell).copied().ok_or_else(|| {
+            Error::InvalidInput(format!(
+                "Lattice::neighbours: the shell {shell} is not one of the {} shells",
+                self.shells.len()
+            ))
+        })
+    }
+
+    /// The number of axes along which the lattice extends.
+    fn axes(&self) -> usize {
+        match self.name {
+            "chain" => 1,
+            "square" | "triangular" | "honeycomb" | "kagome" => 2,
+            _ => 3,
+        }
+    }
+
+    /// The number of sites in a cell.
+    fn per_cell(&self) -> usize {
+        match self.name {
+            "honeycomb" | "bcc" => 2,
+            "kagome" => 3,
+            "fcc" => 4,
+            _ => 1,
+        }
+    }
+
+    /// The coordinates of the cell of the index `cell`.
+    fn coordinates(&self, cell: usize) -> [usize; 3] {
+        let rest = cell / self.cells[2];
+        [
+            rest / self.cells[1],
+            rest % self.cells[1],
+            cell % self.cells[2],
+        ]
+    }
+
+    /// The index of the cell of the coordinates `coordinates`.
+    fn cell_of(&self, coordinates: [usize; 3]) -> usize {
+        (coordinates[0] * self.cells[1] + coordinates[1]) * self.cells[2] + coordinates[2]
+    }
+}
+
+/// The height of the hexagonal cell, `sqrt(3) / 2`.
+fn height() -> f64 {
+    3.0f64.sqrt() / 2.0
 }
 
 /// The two-dimensional lattice `name` of `lx` by `ly` cells with the
@@ -331,176 +501,6 @@ fn representative(bond: Bond) -> Bond {
         bond
     } else {
         reversed(bond)
-    }
-}
-
-impl Lattice {
-    /// The name of the lattice: `chain`, `square`, `triangular`,
-    /// `honeycomb`, `kagome`, `cubic`, `bcc` or `fcc`.
-    pub fn name(&self) -> &'static str {
-        self.name
-    }
-
-    /// The number of sites.
-    pub fn sites(&self) -> usize {
-        self.positions.len()
-    }
-
-    /// The number of cells, the product of the cells along the three
-    /// axes: the length for a chain.
-    pub fn cells(&self) -> usize {
-        self.cells[0] * self.cells[1] * self.cells[2]
-    }
-
-    /// The position of a site.
-    ///
-    /// # Panics
-    /// Panics if `site` is not below the number of sites.
-    pub fn position(&self, site: usize) -> [f64; 3] {
-        self.positions[site]
-    }
-
-    /// The volume of the whole lattice: the number of cells times the
-    /// volume of a cell, `sqrt(3) / 2` for the hexagonal cell and `1`
-    /// otherwise.
-    pub fn volume(&self) -> f64 {
-        self.cells() as f64 * cell_volume(self.name)
-    }
-
-    /// The number of the shells of distance, met from the site `0` to
-    /// every site and to its nearest periodic images; two distances
-    /// within `1e-9` are one shell.
-    pub fn shells(&self) -> usize {
-        self.shells.len()
-    }
-
-    /// The geometric bonds on the shell of distance `shell`: every
-    /// bond once, from the site of the smaller index. A bond and the
-    /// reversed one are the same bond; two displacements between the
-    /// same sites are two bonds, as on a ring of two sites.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` if `shell` is not a shell.
-    pub fn neighbours(&self, shell: usize) -> Result<Vec<Bond>, Error> {
-        let distance = self.distance(shell)?;
-        let vectors = cell_vectors(self.name);
-        let offsets = offsets(self.periodic);
-        let mut bonds = Vec::new();
-        for from in 0..self.positions.len() {
-            for to in 0..self.positions.len() {
-                for offset in &offsets {
-                    let image = translation(vectors, products(*offset, self.cells));
-                    let vector = std::array::from_fn(|k| {
-                        image[k] + self.positions[to][k] - self.positions[from][k]
-                    });
-                    if (norm(vector) - distance).abs() <= TOLERANCE {
-                        let bond = Bond { from, to, vector };
-                        if representative(bond) == bond {
-                            bonds.push(bond);
-                        }
-                    }
-                }
-            }
-        }
-        bonds.sort_by(|a, b| {
-            a.from
-                .cmp(&b.from)
-                .then(a.to.cmp(&b.to))
-                .then(compare(a.vector, b.vector))
-        });
-        Ok(bonds)
-    }
-
-    /// The bonds of the shell of distance `shell`, each in both
-    /// directions: `(from, to, d)` and `(to, from, -d)`.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` if `shell` is not a shell.
-    pub fn directed(&self, shell: usize) -> Result<Vec<Bond>, Error> {
-        let mut bonds = Vec::new();
-        for bond in self.neighbours(shell)? {
-            bonds.push(bond);
-            bonds.push(reversed(bond));
-        }
-        Ok(bonds)
-    }
-
-    /// The image of every site after a translation by one cell along
-    /// the axis `axis`.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` if the lattice has no such axis
-    /// or is open along it.
-    pub fn shift(&self, axis: usize) -> Result<Vec<usize>, Error> {
-        if axis >= self.axes() {
-            return Err(Error::InvalidInput(format!(
-                "Lattice::shift: no axis {axis} on the {} lattice",
-                self.name
-            )));
-        }
-        if !self.periodic[axis] {
-            return Err(Error::InvalidInput(format!(
-                "Lattice::shift: the {} lattice is open along the axis {axis}",
-                self.name
-            )));
-        }
-        let per_cell = self.per_cell();
-        Ok((0..self.sites())
-            .map(|site| {
-                let (cell, basis) = (site / per_cell, site % per_cell);
-                let mut coordinates = self.coordinates(cell);
-                coordinates[axis] = (coordinates[axis] + 1) % self.cells[axis];
-                self.cell_of(coordinates) * per_cell + basis
-            })
-            .collect())
-    }
-
-    /// The distance of a shell.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Error::InvalidInput` for a shell the lattice does not have.
-    fn distance(&self, shell: usize) -> Result<f64, Error> {
-        self.shells.get(shell).copied().ok_or_else(|| {
-            Error::InvalidInput(format!(
-                "Lattice::neighbours: the shell {shell} is not one of the {} shells",
-                self.shells.len()
-            ))
-        })
-    }
-
-    /// The number of axes along which the lattice extends.
-    fn axes(&self) -> usize {
-        match self.name {
-            "chain" => 1,
-            "square" | "triangular" | "honeycomb" | "kagome" => 2,
-            _ => 3,
-        }
-    }
-
-    /// The number of sites in a cell.
-    fn per_cell(&self) -> usize {
-        match self.name {
-            "honeycomb" | "bcc" => 2,
-            "kagome" => 3,
-            "fcc" => 4,
-            _ => 1,
-        }
-    }
-
-    /// The coordinates of the cell of the index `cell`.
-    fn coordinates(&self, cell: usize) -> [usize; 3] {
-        let rest = cell / self.cells[2];
-        [
-            rest / self.cells[1],
-            rest % self.cells[1],
-            cell % self.cells[2],
-        ]
-    }
-
-    /// The index of the cell of the coordinates `coordinates`.
-    fn cell_of(&self, coordinates: [usize; 3]) -> usize {
-        (coordinates[0] * self.cells[1] + coordinates[1]) * self.cells[2] + coordinates[2]
     }
 }
 
