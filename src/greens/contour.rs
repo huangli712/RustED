@@ -32,38 +32,6 @@ pub enum Branch {
     Imaginary,
 }
 
-/// The rank of a branch along the contour: the forward branch comes
-/// first, the backward branch after it, the imaginary branch last.
-fn rank(branch: Branch) -> u8 {
-    match branch {
-        Branch::Forward => 0,
-        Branch::Backward => 1,
-        Branch::Imaginary => 2,
-    }
-}
-
-/// The name of a branch, for the messages.
-fn named(branch: Branch) -> &'static str {
-    match branch {
-        Branch::Forward => "forward",
-        Branch::Backward => "backward",
-        Branch::Imaginary => "imaginary",
-    }
-}
-
-/// Whether the point `(branch1, time1)` lies later on the contour than
-/// the point `(branch2, time2)`: on the backward branch the later point
-/// is the one of the smaller time, on the two other branches the one of
-/// the larger time, and a point of a later branch lies after every
-/// point of an earlier one.
-fn comes_later(branch1: Branch, time1: f64, branch2: Branch, time2: f64) -> bool {
-    match (branch1, branch2) {
-        (Branch::Backward, Branch::Backward) => time1 < time2,
-        _ if branch1 == branch2 => time1 > time2,
-        _ => rank(branch1) > rank(branch2),
-    }
-}
-
 /// `G_c(z_1, z_2) = -i Tr[rho T_c c_a(z_1) c_b^dag(z_2)]` on the
 /// contour, for one channel `(a, b)` of a Lehmann representation.
 ///
@@ -218,6 +186,38 @@ impl<'a> ContourGreen<'a> {
         }
         // `-i` with the row state the origin, `+i` with the column one
         sum.scale(1.0 / self.lehmann.z_shift) * Complex::new(0.0, if later { -1.0 } else { 1.0 })
+    }
+}
+
+/// The rank of a branch along the contour: the forward branch comes
+/// first, the backward branch after it, the imaginary branch last.
+fn rank(branch: Branch) -> u8 {
+    match branch {
+        Branch::Forward => 0,
+        Branch::Backward => 1,
+        Branch::Imaginary => 2,
+    }
+}
+
+/// The name of a branch, for the messages.
+fn named(branch: Branch) -> &'static str {
+    match branch {
+        Branch::Forward => "forward",
+        Branch::Backward => "backward",
+        Branch::Imaginary => "imaginary",
+    }
+}
+
+/// Whether the point `(branch1, time1)` lies later on the contour than
+/// the point `(branch2, time2)`: on the backward branch the later point
+/// is the one of the smaller time, on the two other branches the one of
+/// the larger time, and a point of a later branch lies after every
+/// point of an earlier one.
+fn comes_later(branch1: Branch, time1: f64, branch2: Branch, time2: f64) -> bool {
+    match (branch1, branch2) {
+        (Branch::Backward, Branch::Backward) => time1 < time2,
+        _ if branch1 == branch2 => time1 > time2,
+        _ => rank(branch1) > rank(branch2),
     }
 }
 
