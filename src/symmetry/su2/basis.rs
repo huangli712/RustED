@@ -17,6 +17,17 @@ use crate::linalg::Matrix;
 /// dropped.
 const PRUNED: f64 = 1e-30;
 
+/// A spin object of a free coupling tree, `Su2::with_tree`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AngularObject {
+    /// The spin-1/2 made of the spin-up and the spin-down mode of a
+    /// fermion pair.
+    Pair(FactorId, FactorId),
+
+    /// The spin `S` of a spin-`S` factor.
+    Spin(FactorId),
+}
+
 /// A spin object of the coupling tree.
 #[derive(Clone, Copy)]
 enum Object {
@@ -630,17 +641,6 @@ impl Su2 {
             .filter(|member| member.s2 == s2 && member.m2 == m2)
             .count()
     }
-}
-
-/// A spin object of a free coupling tree, `Su2::with_tree`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AngularObject {
-    /// The spin-1/2 made of the spin-up and the spin-down mode of a
-    /// fermion pair.
-    Pair(FactorId, FactorId),
-
-    /// The spin `S` of a spin-`S` factor.
-    Spin(FactorId),
 }
 
 /// The spin objects of the `pairs` and of the spin factors of the
