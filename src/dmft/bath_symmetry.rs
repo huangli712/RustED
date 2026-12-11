@@ -14,36 +14,6 @@ use crate::linalg::Matrix;
 /// orbitals grow as `2^n n!`.
 const MAX_GROUP: usize = 100_000;
 
-/// A signed permutation of the orbitals: the orbital `i` is taken to
-/// `signs[i]` times the orbital `targets[i]`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Permutation {
-    /// The image of every orbital.
-    pub targets: Vec<usize>,
-
-    /// The sign of every orbital, `1` or `-1`.
-    pub signs: Vec<f64>,
-}
-
-impl Permutation {
-    /// The identity on `order` orbitals.
-    pub fn identity(order: usize) -> Self {
-        Self {
-            targets: (0..order).collect(),
-            signs: vec![1.0; order],
-        }
-    }
-
-    /// The matrix `P`, `P[i, targets[i]] = signs[i]`.
-    fn matrix(&self) -> Matrix {
-        let mut p = Matrix::zeros(self.targets.len());
-        for (i, (&target, &sign)) in self.targets.iter().zip(&self.signs).enumerate() {
-            p.set(i, target, Complex::from(sign));
-        }
-        p
-    }
-}
-
 /// The generators of the symmetry group of a star bath. The orbitals of
 /// the weights are the fermionic modes of the impurity, the spin-up
 /// orbital `2 a` before the spin-down orbital `2 a + 1` of every site
@@ -73,6 +43,45 @@ pub enum GroupAction {
 
     /// The group the actions generate.
     Composite(Vec<GroupAction>),
+}
+
+/// The group generated on the orbitals.
+struct Group {
+    /// The elements, the identity first.
+    elements: Vec<Element>,
+
+    /// The chemical potential of the particle-hole elements.
+    mu: Option<f64>,
+}
+
+/// A signed permutation of the orbitals: the orbital `i` is taken to
+/// `signs[i]` times the orbital `targets[i]`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Permutation {
+    /// The image of every orbital.
+    pub targets: Vec<usize>,
+
+    /// The sign of every orbital, `1` or `-1`.
+    pub signs: Vec<f64>,
+}
+
+impl Permutation {
+    /// The identity on `order` orbitals.
+    pub fn identity(order: usize) -> Self {
+        Self {
+            targets: (0..order).collect(),
+            signs: vec![1.0; order],
+        }
+    }
+
+    /// The matrix `P`, `P[i, targets[i]] = signs[i]`.
+    fn matrix(&self) -> Matrix {
+        let mut p = Matrix::zeros(self.targets.len());
+        for (i, (&target, &sign)) in self.targets.iter().zip(&self.signs).enumerate() {
+            p.set(i, target, Complex::from(sign));
+        }
+        p
+    }
 }
 
 /// An element of the symmetry group: a signed permutation, with the hole
@@ -107,15 +116,6 @@ impl Element {
     fn image(&self, weight: &Matrix) -> Matrix {
         self.matrix.matmul(weight).matmul(&self.matrix.adjoint())
     }
-}
-
-/// The group generated on the orbitals.
-struct Group {
-    /// The elements, the identity first.
-    elements: Vec<Element>,
-
-    /// The chemical potential of the particle-hole elements.
-    mu: Option<f64>,
 }
 
 /// The order of the square weights of the `levels`, once they are
