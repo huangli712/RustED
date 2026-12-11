@@ -50,22 +50,6 @@ struct Between {
     blocks: Vec<Vec<Option<Matrix>>>,
 }
 
-/// The nested commutators on one thermal state.
-struct Nested<'a> {
-    /// The diagonalization the thermal state was built from.
-    diag: &'a Diagonalized,
-
-    /// The populations `p_n` of the eigenstates of every block, zero
-    /// for a state without weight.
-    populations: Vec<Vec<f64>>,
-
-    /// The perturbation `A`.
-    a: Between,
-
-    /// The observable `B`.
-    b: Between,
-}
-
 impl Between {
     /// The operator `op` between the eigenstates of every pair of
     /// blocks, by `Diagonalized::connect` of every block: the part of
@@ -122,6 +106,22 @@ impl Between {
         }
         Ok(())
     }
+}
+
+/// The nested commutators on one thermal state.
+struct Nested<'a> {
+    /// The diagonalization the thermal state was built from.
+    diag: &'a Diagonalized,
+
+    /// The populations `p_n` of the eigenstates of every block, zero
+    /// for a state without weight.
+    populations: Vec<Vec<f64>>,
+
+    /// The perturbation `A`.
+    a: Between,
+
+    /// The observable `B`.
+    b: Between,
 }
 
 impl Nested<'_> {
