@@ -32,6 +32,31 @@ use crate::greens::{anomalous_single, iomega, lehmann_single};
 use crate::ops::constant;
 use crate::spectrum::diagonalize;
 
+/// The impurity with its bath: the space, the Hamiltonian, the chain of
+/// every impurity mode and the star bath of a hybridization with
+/// off-diagonal elements, if any.
+type Built = (Space, Expr, Vec<Option<Bath>>, Option<MatrixBath>);
+
+/// The bath of a superconducting impurity problem: a star bath in the
+/// Nambu spinor `(c, c^dag)` of the impurity modes, whose hybridization
+/// function is
+/// `Delta_N(z) = sum_k R_k / (z - eps_k) + tau_x R_k^T tau_x / (z + eps_k)`.
+#[derive(Clone, Debug)]
+pub enum ScBath {
+    /// The star bath given directly: the `(energy, residue)` of its
+    /// positive levels, ascending, the residues Hermitian positive
+    /// semidefinite matrices over the spinor. The values of the
+    /// hybridization data of the input are not read, their number of
+    /// Matsubara indices sets the points of the output.
+    Given(Vec<(f64, Matrix)>),
+
+    /// The star bath fitted to the Matsubara data by the
+    /// Levenberg-Marquardt method: `BathMethod::Fitted(poles)` of the
+    /// normal input gives the number of its positive levels, the
+    /// positive energies of its grid the range of their start.
+    Fitted,
+}
+
 /// The mode of an impurity solver.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum SolverMode {
@@ -150,6 +175,27 @@ pub struct ImpurityInput<'a> {
     pub eta: f64,
 }
 
+/// A superconducting impurity problem: the normal one, its anomalous
+/// hybridization and its Nambu bath.
+#[derive(Clone)]
+pub struct ScImpurityInput<'a> {
+    /// The normal problem: the hybridization function the Nambu bath
+    /// represents with the anomalous one, the Hamiltonian of the
+    /// impurity without `- mu N` and without the bath, its static
+    /// pairing included, the thermodynamics, the grid of the fitted
+    /// bath and the real frequencies. The solver runs in
+    /// `SolverMode::Spectrum`, or in `SolverMode::Lanczos` with the
+    /// default `LanczosSolver`, and takes the Matsubara data only.
+    pub normal: ImpurityInput<'a>,
+
+    /// The anomalous hybridization `Delta_s,ab(i omega_n)`, one matrix
+    /// per Matsubara index of the normal problem.
+    pub anomalous: &'a [Matrix],
+
+    /// The Nambu bath.
+    pub bath: ScBath,
+}
+
 /// The solution of an impurity problem on the Matsubara axis.
 #[derive(Clone, Debug)]
 pub struct ImpurityOutput {
@@ -184,6 +230,54 @@ pub struct ImpurityOutput {
     /// `G_0^{-1} = omega + i eta + mu - Delta`, the hybridization function
     /// of the bath the impurity saw.
     pub sigma_omega: Vec<Matrix>,
+}
+
+/// The solution of a superconducting impurity problem on the Matsubara
+/// axis.
+#[derive(Clone, Debug)]
+pub struct ScImpurityOutput {
+    /// The normal component: `G_ab` and `Sigma_ab` are the particle
+    /// blocks of the Nambu functions, with the occupations and the
+    /// retarded Green's function with its spectral function. On the
+    /// superconducting path `baths` is empty, `matrix_bath` is `None`
+    /// and the retarded self-energy is empty: it would need the Nambu
+    /// function on the real axis.
+    pub normal: ImpurityOutput,
+
+    /// `G_N(i omega_n) = [[G, F], [-F*, -G*]]`, the Green's function of
+    /// the Nambu spinor `-<T Psi Psi^dag>`, one `2n x 2n` matrix per
+    /// Matsubara index.
+    pub g_nambu_iw: Vec<Matrix>,
+
+    /// `Sigma_N(i omega_n) = (i omega_n + mu tau_z - Delta_N) - G_N^{-1}`
+    /// with the hybridization function of the bath actually used: the
+    /// convention of `ImpurityOutput::sigma_iw`, whose particle block it
+    /// carries.
+    pub sigma_nambu_iw: Vec<Matrix>,
+
+    /// The Nambu star bath actually used: the `(energy, residue)` of its
+    /// positive levels, ascending.
+    bath: Vec<(f64, Matrix)>,
+
+    /// The largest deviation of the hybridization function of that bath
+    /// from the data on the Matsubara axis; of the bath discretization
+    /// of the normal path there; `0` for a bath given directly.
+    bath_residual: f64,
+}
+
+impl ScImpurityOutput {
+    /// The Nambu star bath actually used: the `(energy, residue)` of its
+    /// positive levels, ascending.
+    pub fn bath(&self) -> &[(f64, Matrix)] {
+        &self.bath
+    }
+
+    /// The largest deviation of the hybridization function of that bath
+    /// from the data on the Matsubara axis; of the bath discretization of
+    /// the normal path there; `0` for a bath given directly.
+    pub fn bath_residual(&self) -> f64 {
+        self.bath_residual
+    }
 }
 
 /// The solver on the finite-temperature full spectrum: the bath of
@@ -385,11 +479,6 @@ fn check(input: &ImpurityInput) -> Result<bool, Error> {
     }
     Ok(off_diagonal)
 }
-
-/// The impurity with its bath: the space, the Hamiltonian, the chain of
-/// every impurity mode and the star bath of a hybridization with
-/// off-diagonal elements, if any.
-type Built = (Space, Expr, Vec<Option<Bath>>, Option<MatrixBath>);
 
 /// The impurity with its bath: the space of the bath, the Hamiltonian
 /// `h_int - mu N + bath` on it, and the chain of every impurity mode,
@@ -752,95 +841,6 @@ pub fn solve_impurity(input: &ImpurityInput) -> Result<ImpurityOutput, Error> {
         SolverMode::Spectrum => FullSpectrum.solve(input),
         SolverMode::GroundState => GroundState::default().solve(input),
         SolverMode::Lanczos => LanczosSolver::default().solve(input),
-    }
-}
-
-/// The bath of a superconducting impurity problem: a star bath in the
-/// Nambu spinor `(c, c^dag)` of the impurity modes, whose hybridization
-/// function is
-/// `Delta_N(z) = sum_k R_k / (z - eps_k) + tau_x R_k^T tau_x / (z + eps_k)`.
-#[derive(Clone, Debug)]
-pub enum ScBath {
-    /// The star bath given directly: the `(energy, residue)` of its
-    /// positive levels, ascending, the residues Hermitian positive
-    /// semidefinite matrices over the spinor. The values of the
-    /// hybridization data of the input are not read, their number of
-    /// Matsubara indices sets the points of the output.
-    Given(Vec<(f64, Matrix)>),
-
-    /// The star bath fitted to the Matsubara data by the
-    /// Levenberg-Marquardt method: `BathMethod::Fitted(poles)` of the
-    /// normal input gives the number of its positive levels, the
-    /// positive energies of its grid the range of their start.
-    Fitted,
-}
-
-/// A superconducting impurity problem: the normal one, its anomalous
-/// hybridization and its Nambu bath.
-#[derive(Clone)]
-pub struct ScImpurityInput<'a> {
-    /// The normal problem: the hybridization function the Nambu bath
-    /// represents with the anomalous one, the Hamiltonian of the
-    /// impurity without `- mu N` and without the bath, its static
-    /// pairing included, the thermodynamics, the grid of the fitted
-    /// bath and the real frequencies. The solver runs in
-    /// `SolverMode::Spectrum`, or in `SolverMode::Lanczos` with the
-    /// default `LanczosSolver`, and takes the Matsubara data only.
-    pub normal: ImpurityInput<'a>,
-
-    /// The anomalous hybridization `Delta_s,ab(i omega_n)`, one matrix
-    /// per Matsubara index of the normal problem.
-    pub anomalous: &'a [Matrix],
-
-    /// The Nambu bath.
-    pub bath: ScBath,
-}
-
-/// The solution of a superconducting impurity problem on the Matsubara
-/// axis.
-#[derive(Clone, Debug)]
-pub struct ScImpurityOutput {
-    /// The normal component: `G_ab` and `Sigma_ab` are the particle
-    /// blocks of the Nambu functions, with the occupations and the
-    /// retarded Green's function with its spectral function. On the
-    /// superconducting path `baths` is empty, `matrix_bath` is `None`
-    /// and the retarded self-energy is empty: it would need the Nambu
-    /// function on the real axis.
-    pub normal: ImpurityOutput,
-
-    /// `G_N(i omega_n) = [[G, F], [-F*, -G*]]`, the Green's function of
-    /// the Nambu spinor `-<T Psi Psi^dag>`, one `2n x 2n` matrix per
-    /// Matsubara index.
-    pub g_nambu_iw: Vec<Matrix>,
-
-    /// `Sigma_N(i omega_n) = (i omega_n + mu tau_z - Delta_N) - G_N^{-1}`
-    /// with the hybridization function of the bath actually used: the
-    /// convention of `ImpurityOutput::sigma_iw`, whose particle block it
-    /// carries.
-    pub sigma_nambu_iw: Vec<Matrix>,
-
-    /// The Nambu star bath actually used: the `(energy, residue)` of its
-    /// positive levels, ascending.
-    bath: Vec<(f64, Matrix)>,
-
-    /// The largest deviation of the hybridization function of that bath
-    /// from the data on the Matsubara axis; of the bath discretization
-    /// of the normal path there; `0` for a bath given directly.
-    bath_residual: f64,
-}
-
-impl ScImpurityOutput {
-    /// The Nambu star bath actually used: the `(energy, residue)` of its
-    /// positive levels, ascending.
-    pub fn bath(&self) -> &[(f64, Matrix)] {
-        &self.bath
-    }
-
-    /// The largest deviation of the hybridization function of that bath
-    /// from the data on the Matsubara axis; of the bath discretization of
-    /// the normal path there; `0` for a bath given directly.
-    pub fn bath_residual(&self) -> f64 {
-        self.bath_residual
     }
 }
 
