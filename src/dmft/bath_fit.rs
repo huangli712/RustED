@@ -36,6 +36,22 @@ pub enum FitStatus {
     Exhausted,
 }
 
+/// `BathFit` as deserialized, before its parts are checked.
+#[derive(Deserialize)]
+struct BathFitData {
+    /// On-site energies of the star bath.
+    energies: Vec<f64>,
+
+    /// Weights of the poles.
+    weights: Vec<f64>,
+
+    /// Root mean square relative distance to the data.
+    residual: f64,
+
+    /// How the fit ended.
+    status: FitStatus,
+}
+
 /// The settings of the fit.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct BathFitOpts {
@@ -82,22 +98,6 @@ pub struct BathFit {
 
     /// How the fit ended.
     pub status: FitStatus,
-}
-
-/// `BathFit` as deserialized, before its parts are checked.
-#[derive(Deserialize)]
-struct BathFitData {
-    /// On-site energies of the star bath.
-    energies: Vec<f64>,
-
-    /// Weights of the poles.
-    weights: Vec<f64>,
-
-    /// Root mean square relative distance to the data.
-    residual: f64,
-
-    /// How the fit ended.
-    status: FitStatus,
 }
 
 impl TryFrom<BathFitData> for BathFit {

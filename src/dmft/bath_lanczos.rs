@@ -33,6 +33,28 @@ const BREAKDOWN: f64 = 1e-13;
 /// lengthen the chain.
 const DROPPED: f64 = 1e-13;
 
+/// `Bath` as deserialized, before its parts are checked.
+#[derive(Deserialize)]
+struct BathData {
+    /// On-site energies of the chain.
+    energies: Vec<f64>,
+
+    /// Hoppings of the chain.
+    hoppings: Vec<f64>,
+
+    /// Square of the coupling to the first site.
+    weight: f64,
+
+    /// Weights of the measure.
+    weights: Vec<f64>,
+
+    /// Energies of the grid.
+    grid: Vec<f64>,
+
+    /// Root mean square relative distance to the data.
+    residual: f64,
+}
+
 /// The chain bath of a discretized hybridization function
 /// `Delta(z) = sum_k w_k / (z - eps_k)`, a positive measure on a grid
 /// of energies, tridiagonalized into a chain; one deserialized holds a
@@ -62,77 +84,6 @@ pub struct Bath {
     /// The root mean square relative distance of the measure to the
     /// data it was fitted to.
     pub residual: f64,
-}
-
-/// `Bath` as deserialized, before its parts are checked.
-#[derive(Deserialize)]
-struct BathData {
-    /// On-site energies of the chain.
-    energies: Vec<f64>,
-
-    /// Hoppings of the chain.
-    hoppings: Vec<f64>,
-
-    /// Square of the coupling to the first site.
-    weight: f64,
-
-    /// Weights of the measure.
-    weights: Vec<f64>,
-
-    /// Energies of the grid.
-    grid: Vec<f64>,
-
-    /// Root mean square relative distance to the data.
-    residual: f64,
-}
-
-impl TryFrom<BathData> for Bath {
-    type Error = String;
-
-    fn try_from(raw: BathData) -> Result<Bath, String> {
-        if raw.energies.is_empty() {
-            return Err("Bath: a chain without a site".to_owned());
-        }
-        if raw.hoppings.len() + 1 != raw.energies.len() {
-            return Err(format!(
-                "Bath: {} hoppings for {} on-site energies",
-                raw.hoppings.len(),
-                raw.energies.len()
-            ));
-        }
-        if raw.weights.len() != raw.grid.len() {
-            return Err(format!(
-                "Bath: {} weights on a grid of {} energies",
-                raw.weights.len(),
-                raw.grid.len()
-            ));
-        }
-        let numbers = raw
-            .energies
-            .iter()
-            .chain(&raw.hoppings)
-            .chain(&raw.weights)
-            .chain(&raw.grid)
-            .copied()
-            .chain([raw.weight, raw.residual]);
-        if numbers.clone().any(|x| !x.is_finite()) {
-            return Err("Bath: an element is not finite".to_owned());
-        }
-        if raw.weight < 0.0 || raw.weights.iter().any(|w| *w < 0.0) {
-            return Err("Bath: a negative weight".to_owned());
-        }
-        if raw.residual < 0.0 {
-            return Err("Bath: a negative residual".to_owned());
-        }
-        Ok(Bath {
-            energies: raw.energies,
-            hoppings: raw.hoppings,
-            weight: raw.weight,
-            weights: raw.weights,
-            grid: raw.grid,
-            residual: raw.residual,
-        })
-    }
 }
 
 impl Bath {
@@ -201,6 +152,68 @@ impl Bath {
     }
 }
 
+impl TryFrom<BathData> for Bath {
+    type Error = String;
+
+    fn try_from(raw: BathData) -> Result<Bath, String> {
+        if raw.energies.is_empty() {
+            return Err("Bath: a chain without a site".to_owned());
+        }
+        if raw.hoppings.len() + 1 != raw.energies.len() {
+            return Err(format!(
+                "Bath: {} hoppings for {} on-site energies",
+                raw.hoppings.len(),
+                raw.energies.len()
+            ));
+        }
+        if raw.weights.len() != raw.grid.len() {
+            return Err(format!(
+                "Bath: {} weights on a grid of {} energies",
+                raw.weights.len(),
+                raw.grid.len()
+            ));
+        }
+        let numbers = raw
+            .energies
+            .iter()
+            .chain(&raw.hoppings)
+            .chain(&raw.weights)
+            .chain(&raw.grid)
+            .copied()
+            .chain([raw.weight, raw.residual]);
+        if numbers.clone().any(|x| !x.is_finite()) {
+            return Err("Bath: an element is not finite".to_owned());
+        }
+        if raw.weight < 0.0 || raw.weights.iter().any(|w| *w < 0.0) {
+            return Err("Bath: a negative weight".to_owned());
+        }
+        if raw.residual < 0.0 {
+            return Err("Bath: a negative residual".to_owned());
+        }
+        Ok(Bath {
+            energies: raw.energies,
+            hoppings: raw.hoppings,
+            weight: raw.weight,
+            weights: raw.weights,
+            grid: raw.grid,
+            residual: raw.residual,
+        })
+    }
+}
+
+/// `MatrixBath` as deserialized, before its parts are checked.
+#[derive(Deserialize)]
+struct MatrixBathData {
+    /// The energies of the levels.
+    energies: Vec<f64>,
+
+    /// The weights of the levels.
+    weights: Vec<Matrix>,
+
+    /// The residual of the fit.
+    residual: f64,
+}
+
 /// The star bath of a hybridization function with off-diagonal elements,
 /// `Delta(z) = sum_k W_k / (z - eps_k)`, with Hermitian positive
 /// semidefinite weights; one deserialized holds as many weights as
@@ -218,33 +231,6 @@ pub struct MatrixBath {
     /// The root mean square relative distance of the measure to the
     /// data it was fitted to.
     pub residual: f64,
-}
-
-/// `MatrixBath` as deserialized, before its parts are checked.
-#[derive(Deserialize)]
-struct MatrixBathData {
-    /// The energies of the levels.
-    energies: Vec<f64>,
-
-    /// The weights of the levels.
-    weights: Vec<Matrix>,
-
-    /// The residual of the fit.
-    residual: f64,
-}
-
-impl TryFrom<MatrixBathData> for MatrixBath {
-    type Error = String;
-
-    fn try_from(raw: MatrixBathData) -> Result<MatrixBath, String> {
-        let bath = MatrixBath {
-            energies: raw.energies,
-            weights: raw.weights,
-            residual: raw.residual,
-        };
-        bath.problem()?;
-        Ok(bath)
-    }
 }
 
 impl MatrixBath {
@@ -427,6 +413,20 @@ impl MatrixBath {
                 Ok(coupling)
             })
             .collect()
+    }
+}
+
+impl TryFrom<MatrixBathData> for MatrixBath {
+    type Error = String;
+
+    fn try_from(raw: MatrixBathData) -> Result<MatrixBath, String> {
+        let bath = MatrixBath {
+            energies: raw.energies,
+            weights: raw.weights,
+            residual: raw.residual,
+        };
+        bath.problem()?;
+        Ok(bath)
     }
 }
 

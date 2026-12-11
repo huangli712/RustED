@@ -3,12 +3,4 @@
 
 # Rust build artifacts
 /target/
-/tools/edref/target/
 .cortexkit/
-/tools/edref/target-nqist/
-/tools/edref/env-edrixs/
-/tools/external/pomerol/src/
-/tools/external/pomerol/build/
-/tools/external/pomerol/run/
-/tools/external/triqs/src/
-/tools/external/pyed/src/
