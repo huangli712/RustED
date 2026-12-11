@@ -36,14 +36,16 @@ pub use lanczos::lanczos;
 pub use propagate::exp_iht;
 pub use resolvent::resolvent;
 
+pub(crate) use krylov::{Krylov, Product, Tridiagonal};
+pub(crate) use lanczos::Rng;
+
+pub(crate) use lanczos::{MIN_KRYLOV, SEED};
+
 pub(crate) use davidson::davidson_deflated;
 pub(crate) use eig::eigh_threaded;
 pub(crate) use faddeeva::faddeeva;
 pub(crate) use jacobi::hermiticity;
-pub(crate) use krylov::{
-    Krylov, Product, Tridiagonal, tridiagonalize, tridiagonalize_deflated, tridiagonalize_free,
-};
-pub(crate) use lanczos::{MIN_KRYLOV, Rng, SEED};
+pub(crate) use krylov::{tridiagonalize, tridiagonalize_deflated, tridiagonalize_free};
 pub(crate) use lanczos::{
     complement, inner, norm, normalize, note_pass, note_start, orthogonalize, project, random_unit,
     retained, solve, validate,
