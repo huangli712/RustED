@@ -17,6 +17,32 @@ use crate::complex::Complex;
 use crate::error::Error;
 use crate::greens::{Lehmann, LehmannOpts};
 
+/// A term list as deserialized, before its counts are checked against
+/// its rows.
+#[derive(Deserialize)]
+struct TermListData {
+    /// The inverse temperature.
+    beta: f64,
+
+    /// The shifted partition function.
+    z_shift: f64,
+
+    /// The rows.
+    rows: Vec<Row>,
+
+    /// Number of terms before the approximations.
+    original: usize,
+
+    /// Sum of the pruned coefficients.
+    pruned: f64,
+
+    /// The merged-pole bound.
+    merged: f64,
+
+    /// Sum of the weights dropped by the thermal cutoff.
+    omitted: f64,
+}
+
 /// The terms of one channel of a Lehmann representation, materialized
 /// row by row, with the approximations of the options applied and
 /// their error bounds. A zero tolerance switches its approximation
@@ -57,78 +83,6 @@ pub struct TermList {
 
     /// Sum of `w_m + w_n` over the terms dropped by the thermal cutoff.
     omitted: f64,
-}
-
-/// A term list as deserialized, before its counts are checked against
-/// its rows.
-#[derive(Deserialize)]
-struct TermListData {
-    /// The inverse temperature.
-    beta: f64,
-
-    /// The shifted partition function.
-    z_shift: f64,
-
-    /// The rows.
-    rows: Vec<Row>,
-
-    /// Number of terms before the approximations.
-    original: usize,
-
-    /// Sum of the pruned coefficients.
-    pruned: f64,
-
-    /// The merged-pole bound.
-    merged: f64,
-
-    /// Sum of the weights dropped by the thermal cutoff.
-    omitted: f64,
-}
-
-impl TryFrom<TermListData> for TermList {
-    type Error = String;
-
-    fn try_from(raw: TermListData) -> Result<TermList, String> {
-        if !raw.beta.is_finite() || raw.beta < 0.0 {
-            return Err(format!(
-                "TermList: beta must be finite and non-negative, got {}",
-                raw.beta
-            ));
-        }
-        if !raw.z_shift.is_finite() || raw.z_shift <= 0.0 {
-            return Err(format!(
-                "TermList: z_shift must be finite and positive, got {}",
-                raw.z_shift
-            ));
-        }
-        for (name, value) in [
-            ("pruned", raw.pruned),
-            ("merged", raw.merged),
-            ("omitted", raw.omitted),
-        ] {
-            if !value.is_finite() || value < 0.0 {
-                return Err(format!(
-                    "TermList: {name} must be finite and non-negative, got {value}"
-                ));
-            }
-        }
-        let len: usize = raw.rows.iter().map(|row| row.terms.len()).sum();
-        if raw.original < len {
-            return Err(format!(
-                "TermList: {len} terms for {} before the approximations",
-                raw.original
-            ));
-        }
-        Ok(TermList {
-            beta: raw.beta,
-            z_shift: raw.z_shift,
-            rows: raw.rows,
-            original: raw.original,
-            pruned: raw.pruned,
-            merged: raw.merged,
-            omitted: raw.omitted,
-        })
-    }
 }
 
 impl TermList {
@@ -278,6 +232,69 @@ impl TermList {
     }
 }
 
+impl TryFrom<TermListData> for TermList {
+    type Error = String;
+
+    fn try_from(raw: TermListData) -> Result<TermList, String> {
+        if !raw.beta.is_finite() || raw.beta < 0.0 {
+            return Err(format!(
+                "TermList: beta must be finite and non-negative, got {}",
+                raw.beta
+            ));
+        }
+        if !raw.z_shift.is_finite() || raw.z_shift <= 0.0 {
+            return Err(format!(
+                "TermList: z_shift must be finite and positive, got {}",
+                raw.z_shift
+            ));
+        }
+        for (name, value) in [
+            ("pruned", raw.pruned),
+            ("merged", raw.merged),
+            ("omitted", raw.omitted),
+        ] {
+            if !value.is_finite() || value < 0.0 {
+                return Err(format!(
+                    "TermList: {name} must be finite and non-negative, got {value}"
+                ));
+            }
+        }
+        let len: usize = raw.rows.iter().map(|row| row.terms.len()).sum();
+        if raw.original < len {
+            return Err(format!(
+                "TermList: {len} terms for {} before the approximations",
+                raw.original
+            ));
+        }
+        Ok(TermList {
+            beta: raw.beta,
+            z_shift: raw.z_shift,
+            rows: raw.rows,
+            original: raw.original,
+            pruned: raw.pruned,
+            merged: raw.merged,
+            omitted: raw.omitted,
+        })
+    }
+}
+
+/// A row as deserialized, before its weight is checked.
+#[derive(Deserialize)]
+struct RowData {
+    /// Shifted energy of the target eigenstate.
+    em: f64,
+
+    /// Its thermal weight.
+    wm: f64,
+
+    /// Whether the weight is masked.
+    #[serde(default)]
+    masked: bool,
+
+    /// One term per source eigenstate.
+    terms: Vec<Term>,
+}
+
 /// The terms of one target eigenstate, serialized with its weight. A
 /// deserialized row holds a finite energy and a finite, non-negative
 /// weight.
@@ -300,28 +317,6 @@ pub(super) struct Row {
     pub(super) terms: Vec<Term>,
 }
 
-/// Whether the flag is false.
-fn is_false(flag: &bool) -> bool {
-    !*flag
-}
-
-/// A row as deserialized, before its weight is checked.
-#[derive(Deserialize)]
-struct RowData {
-    /// Shifted energy of the target eigenstate.
-    em: f64,
-
-    /// Its thermal weight.
-    wm: f64,
-
-    /// Whether the weight is masked.
-    #[serde(default)]
-    masked: bool,
-
-    /// One term per source eigenstate.
-    terms: Vec<Term>,
-}
-
 impl TryFrom<RowData> for Row {
     type Error = String;
 
@@ -342,6 +337,31 @@ impl TryFrom<RowData> for Row {
             terms: raw.terms,
         })
     }
+}
+
+/// A term as deserialized, before its weight is checked.
+#[derive(Deserialize)]
+struct TermData {
+    /// Shifted energy of the source eigenstate.
+    en: f64,
+
+    /// The kernel element.
+    coeff: Complex,
+
+    /// The thermal weight `w_m + w_n`.
+    weight: f64,
+
+    /// The coefficient times the weight.
+    strength: Complex,
+
+    /// The residue in the Matsubara transform, `None` in a list written
+    /// before the masking existed.
+    #[serde(default)]
+    matsubara: Option<Complex>,
+
+    /// Whether the weight of the source eigenstate is masked.
+    #[serde(default)]
+    masked: bool,
 }
 
 /// The term `c exp(-(beta - tau) (E_m - E_min)) exp(-tau (E_n -
@@ -373,31 +393,6 @@ pub(super) struct Term {
     /// Whether the weight of the source eigenstate is masked.
     #[serde(default, skip_serializing_if = "is_false")]
     pub(super) masked: bool,
-}
-
-/// A term as deserialized, before its weight is checked.
-#[derive(Deserialize)]
-struct TermData {
-    /// Shifted energy of the source eigenstate.
-    en: f64,
-
-    /// The kernel element.
-    coeff: Complex,
-
-    /// The thermal weight `w_m + w_n`.
-    weight: f64,
-
-    /// The coefficient times the weight.
-    strength: Complex,
-
-    /// The residue in the Matsubara transform, `None` in a list written
-    /// before the masking existed.
-    #[serde(default)]
-    matsubara: Option<Complex>,
-
-    /// Whether the weight of the source eigenstate is masked.
-    #[serde(default)]
-    masked: bool,
 }
 
 impl TryFrom<TermData> for Term {
@@ -476,6 +471,11 @@ impl Lehmann {
         }
         build(self.beta, self.z_shift, rows, opts)
     }
+}
+
+/// Whether the flag is false.
+fn is_false(flag: &bool) -> bool {
+    !*flag
 }
 
 /// The row of the target eigenstate of shifted energy `em`, its weight
