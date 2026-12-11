@@ -65,63 +65,6 @@ pub(crate) struct Orbit2Basis {
     tables: OnceLock<Orbit2Tables>,
 }
 
-impl Clone for Orbit2Basis {
-    /// The orbits are copied, the lookup tables are not: a clone builds
-    /// them again when asked for.
-    fn clone(&self) -> Orbit2Basis {
-        Orbit2Basis {
-            lx: self.lx,
-            ly: self.ly,
-            kx: self.kx,
-            ky: self.ky,
-            orbits: self.orbits.clone(),
-            tables: OnceLock::new(),
-        }
-    }
-}
-
-impl PartialEq for Orbit2Basis {
-    /// Two bases are equal when their orders, their momenta and their
-    /// orbits are.
-    fn eq(&self, other: &Self) -> bool {
-        self.lx == other.lx
-            && self.ly == other.ly
-            && self.kx == other.kx
-            && self.ky == other.ky
-            && self.orbits == other.orbits
-    }
-}
-
-/// The lookup tables of the orbits a momentum holds over the states of
-/// the sector, twenty bytes per state.
-pub(crate) struct Orbit2Tables {
-    /// `members[a]`: the positions of the members of the orbit `a` in the
-    /// sector, in the order of `orbits[a].path`.
-    pub(crate) members: Vec<Vec<u32>>,
-
-    /// For every state of the sector, the orbit it belongs to,
-    /// `u32::MAX` outside the orbits held.
-    pub(crate) orbit_of: Vec<u32>,
-
-    /// For every state of the sector, the entry of the transform at the
-    /// column of its orbit, the coefficient of the state in the lift:
-    /// zero outside the orbits held.
-    pub(crate) coefficient: Vec<Complex>,
-}
-
-impl Orbit2Tables {
-    /// Memory of the tables, in bytes, by the capacity of their
-    /// allocations.
-    pub(crate) fn bytes(&self) -> usize {
-        self.members
-            .iter()
-            .map(|path| path.capacity() * size_of::<u32>() + size_of::<Vec<u32>>())
-            .sum::<usize>()
-            + self.orbit_of.capacity() * size_of::<u32>()
-            + self.coefficient.capacity() * size_of::<Complex>()
-    }
-}
-
 impl Orbit2Basis {
     /// The orbits the momentum `(2 pi kx / lx, 2 pi ky / ly)` holds on
     /// the `sector`.
@@ -359,6 +302,63 @@ impl Orbit2Basis {
             .1
             .scale(1.0 / (orbit.path.len() as f64).sqrt())
             * Complex::new(angle.cos(), -angle.sin())
+    }
+}
+
+impl Clone for Orbit2Basis {
+    /// The orbits are copied, the lookup tables are not: a clone builds
+    /// them again when asked for.
+    fn clone(&self) -> Orbit2Basis {
+        Orbit2Basis {
+            lx: self.lx,
+            ly: self.ly,
+            kx: self.kx,
+            ky: self.ky,
+            orbits: self.orbits.clone(),
+            tables: OnceLock::new(),
+        }
+    }
+}
+
+impl PartialEq for Orbit2Basis {
+    /// Two bases are equal when their orders, their momenta and their
+    /// orbits are.
+    fn eq(&self, other: &Self) -> bool {
+        self.lx == other.lx
+            && self.ly == other.ly
+            && self.kx == other.kx
+            && self.ky == other.ky
+            && self.orbits == other.orbits
+    }
+}
+
+/// The lookup tables of the orbits a momentum holds over the states of
+/// the sector, twenty bytes per state.
+pub(crate) struct Orbit2Tables {
+    /// `members[a]`: the positions of the members of the orbit `a` in the
+    /// sector, in the order of `orbits[a].path`.
+    pub(crate) members: Vec<Vec<u32>>,
+
+    /// For every state of the sector, the orbit it belongs to,
+    /// `u32::MAX` outside the orbits held.
+    pub(crate) orbit_of: Vec<u32>,
+
+    /// For every state of the sector, the entry of the transform at the
+    /// column of its orbit, the coefficient of the state in the lift:
+    /// zero outside the orbits held.
+    pub(crate) coefficient: Vec<Complex>,
+}
+
+impl Orbit2Tables {
+    /// Memory of the tables, in bytes, by the capacity of their
+    /// allocations.
+    pub(crate) fn bytes(&self) -> usize {
+        self.members
+            .iter()
+            .map(|path| path.capacity() * size_of::<u32>() + size_of::<Vec<u32>>())
+            .sum::<usize>()
+            + self.orbit_of.capacity() * size_of::<u32>()
+            + self.coefficient.capacity() * size_of::<Complex>()
     }
 }
 
