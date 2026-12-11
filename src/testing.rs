@@ -37,6 +37,51 @@ use crate::ops::hermitian_pair;
 use crate::spectrum::diagonalize;
 use crate::symmetry::{particle_hole, spin_inversion};
 
+/// Small deterministic xorshift generator.
+pub(crate) struct Rng(pub(crate) u64);
+
+impl Rng {
+    /// The next number in `[0, 1)`.
+    pub(crate) fn next(&mut self) -> f64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+/// Two valence levels `v1`, `v2` over a core level `c` after a quench:
+/// the states without a core hole hold one electron in `v1` or in `v2`,
+/// the state with a core hole has both levels occupied. The quench goes
+/// from a Hamiltonian mixing the two levels to the diagonal one, so that
+/// the ground state is a coherent superposition of the two.
+pub(crate) struct CoherentLevels {
+    /// The quench, at a temperature where the initial state is the ground
+    /// state of the mixing Hamiltonian.
+    pub(crate) quench: RealTime,
+
+    /// The spectrum of the state with a core hole.
+    pub(crate) hole: Diagonalized,
+
+    /// The absorption: a core electron moves into `v1` or into `v2`.
+    pub(crate) d: Expr,
+
+    /// The coefficients `<k|s>` of the ground state `s` of the mixing
+    /// Hamiltonian over the eigenstates `|1>`, `|2>` of the post-quench
+    /// one.
+    pub(crate) c: [Complex; 2],
+
+    /// `<n| D |k>` over those eigenstates, `n` the state with a core
+    /// hole.
+    pub(crate) absorption: [Complex; 2],
+
+    /// `<k| D^dag |n>` over those eigenstates.
+    pub(crate) emission: [Complex; 2],
+
+    /// The energies of `|1>`, of `|2>` and of `n`.
+    pub(crate) energies: [f64; 3],
+}
+
 /// A ring of `sites` Hubbard sites with the nearest-neighbour hopping
 /// `t`, the interaction `u` and the chemical potential `mu`: the chain
 /// closed into a ring, invariant under the translation by one site.
@@ -165,19 +210,6 @@ pub(crate) fn spin_exchange(model: &Model) -> Expr {
             ],
         ),
     ])
-}
-
-/// Small deterministic xorshift generator.
-pub(crate) struct Rng(pub(crate) u64);
-
-impl Rng {
-    /// The next number in `[0, 1)`.
-    pub(crate) fn next(&mut self) -> f64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 >> 11) as f64 / (1u64 << 53) as f64
-    }
 }
 
 /// A random Hermitian matrix with entries in the unit square, real
@@ -353,38 +385,6 @@ fn legendre(n: usize, x: f64) -> (f64, f64) {
         current = next;
     }
     (previous, current)
-}
-
-/// Two valence levels `v1`, `v2` over a core level `c` after a quench:
-/// the states without a core hole hold one electron in `v1` or in `v2`,
-/// the state with a core hole has both levels occupied. The quench goes
-/// from a Hamiltonian mixing the two levels to the diagonal one, so that
-/// the ground state is a coherent superposition of the two.
-pub(crate) struct CoherentLevels {
-    /// The quench, at a temperature where the initial state is the ground
-    /// state of the mixing Hamiltonian.
-    pub(crate) quench: RealTime,
-
-    /// The spectrum of the state with a core hole.
-    pub(crate) hole: Diagonalized,
-
-    /// The absorption: a core electron moves into `v1` or into `v2`.
-    pub(crate) d: Expr,
-
-    /// The coefficients `<k|s>` of the ground state `s` of the mixing
-    /// Hamiltonian over the eigenstates `|1>`, `|2>` of the post-quench
-    /// one.
-    pub(crate) c: [Complex; 2],
-
-    /// `<n| D |k>` over those eigenstates, `n` the state with a core
-    /// hole.
-    pub(crate) absorption: [Complex; 2],
-
-    /// `<k| D^dag |n>` over those eigenstates.
-    pub(crate) emission: [Complex; 2],
-
-    /// The energies of `|1>`, of `|2>` and of `n`.
-    pub(crate) energies: [f64; 3],
 }
 
 /// The two coherent valence levels: `v1` at `-1`, `v2` at `-0.4`, the
