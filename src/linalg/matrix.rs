@@ -29,6 +29,20 @@ const BLOCK_BYTES: usize = 1 << 19;
 #[cfg(feature = "parallel")]
 const PARALLEL_PRODUCT: usize = 1 << 22;
 
+/// A matrix as deserialized, before its shape is checked against its
+/// elements.
+#[derive(Deserialize)]
+struct MatrixData {
+    /// Number of rows.
+    rows: usize,
+
+    /// Number of columns.
+    cols: usize,
+
+    /// Row-major elements.
+    data: Vec<Complex>,
+}
+
 /// Dense complex matrix, row-major: its shape and its row-major elements
 /// serialized, a deserialized matrix holding the elements its shape
 /// announces, all finite. The floats come back within the rounding of
@@ -271,35 +285,38 @@ impl Matrix {
     }
 }
 
-/// One block of rows of a product: the rows of `left`, `inner` elements
-/// each, times the `inner x cols` matrix `right`, summed into the rows
-/// of `out`.
-fn block_product(
-    left: &[Complex],
-    out: &mut [Complex],
-    right: &[Complex],
-    inner: usize,
-    cols: usize,
-) {
-    for (k, row_of_right) in right.chunks_exact(cols).enumerate() {
-        for (row_of_out, row_of_left) in out.chunks_exact_mut(cols).zip(left.chunks_exact(inner)) {
-            let value = row_of_left[k];
-            if value == Complex::ZERO {
-                continue;
-            }
-            for (element, &factor) in row_of_out.iter_mut().zip(row_of_right) {
-                *element += value * factor;
-            }
-        }
-    }
-}
-
 impl Serialize for Matrix {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
     {
         self.as_view().serialize(serializer)
+    }
+}
+
+impl TryFrom<MatrixData> for Matrix {
+    type Error = String;
+
+    fn try_from(raw: MatrixData) -> Result<Matrix, String> {
+        let expected = elements(raw.rows, raw.cols)
+            .ok_or_else(|| format!("Matrix: the shape {}x{} overflows", raw.rows, raw.cols))?;
+        if expected != raw.data.len() {
+            return Err(format!(
+                "Matrix: {} elements for a {}x{} matrix, {} announced",
+                expected,
+                raw.rows,
+                raw.cols,
+                raw.data.len()
+            ));
+        }
+        if raw.data.iter().any(|z| !z.is_finite()) {
+            return Err("Matrix: an element is not finite".to_owned());
+        }
+        Ok(Matrix {
+            rows: raw.rows,
+            cols: raw.cols,
+            data: raw.data,
+        })
     }
 }
 
@@ -355,50 +372,33 @@ impl<'a> MatrixRef<'a> {
     }
 }
 
+/// One block of rows of a product: the rows of `left`, `inner` elements
+/// each, times the `inner x cols` matrix `right`, summed into the rows
+/// of `out`.
+fn block_product(
+    left: &[Complex],
+    out: &mut [Complex],
+    right: &[Complex],
+    inner: usize,
+    cols: usize,
+) {
+    for (k, row_of_right) in right.chunks_exact(cols).enumerate() {
+        for (row_of_out, row_of_left) in out.chunks_exact_mut(cols).zip(left.chunks_exact(inner)) {
+            let value = row_of_left[k];
+            if value == Complex::ZERO {
+                continue;
+            }
+            for (element, &factor) in row_of_out.iter_mut().zip(row_of_right) {
+                *element += value * factor;
+            }
+        }
+    }
+}
+
 /// Number of elements a `rows * cols` matrix holds, `None` when the
 /// product overflows.
 fn elements(rows: usize, cols: usize) -> Option<usize> {
     rows.checked_mul(cols)
-}
-
-/// A matrix as deserialized, before its shape is checked against its
-/// elements.
-#[derive(Deserialize)]
-struct MatrixData {
-    /// Number of rows.
-    rows: usize,
-
-    /// Number of columns.
-    cols: usize,
-
-    /// Row-major elements.
-    data: Vec<Complex>,
-}
-
-impl TryFrom<MatrixData> for Matrix {
-    type Error = String;
-
-    fn try_from(raw: MatrixData) -> Result<Matrix, String> {
-        let expected = elements(raw.rows, raw.cols)
-            .ok_or_else(|| format!("Matrix: the shape {}x{} overflows", raw.rows, raw.cols))?;
-        if expected != raw.data.len() {
-            return Err(format!(
-                "Matrix: {} elements for a {}x{} matrix, {} announced",
-                expected,
-                raw.rows,
-                raw.cols,
-                raw.data.len()
-            ));
-        }
-        if raw.data.iter().any(|z| !z.is_finite()) {
-            return Err("Matrix: an element is not finite".to_owned());
-        }
-        Ok(Matrix {
-            rows: raw.rows,
-            cols: raw.cols,
-            data: raw.data,
-        })
-    }
 }
 
 #[cfg(test)]
