@@ -6,9 +6,11 @@
 //           and the projections onto its momenta
 //
 
-use std::f64::consts::TAU;
-use std::mem::size_of;
 use std::sync::OnceLock;
+
+use std::f64::consts::TAU;
+
+use std::mem::size_of;
 
 use serde::{Deserialize, Serialize};
 
@@ -49,61 +51,6 @@ pub(crate) struct OrbitBasis {
     /// The lookup tables over the states of the sector, built on the
     /// first call of `tables`.
     tables: OnceLock<OrbitTables>,
-}
-
-impl Clone for OrbitBasis {
-    /// The orbits are copied, the lookup tables are not: a clone builds
-    /// them again when asked for.
-    fn clone(&self) -> OrbitBasis {
-        OrbitBasis {
-            order: self.order,
-            momentum: self.momentum,
-            orbits: self.orbits.clone(),
-            tables: OnceLock::new(),
-        }
-    }
-}
-
-impl PartialEq for OrbitBasis {
-    /// Two bases are equal when their orders, their momenta and their
-    /// orbits are.
-    fn eq(&self, other: &Self) -> bool {
-        self.order == other.order && self.momentum == other.momentum && self.orbits == other.orbits
-    }
-}
-
-/// The lookup tables of the orbits a momentum holds over the states of
-/// the sector, nine to thirteen bytes per state.
-pub(crate) struct OrbitTables {
-    /// `members[a]`: the positions of the members of the orbit `a` in
-    /// the sector, by rotation number `r = 0, ..., p_a - 1`, the order
-    /// of `orbits[a].path`.
-    pub(crate) members: Vec<Vec<u32>>,
-
-    /// For every state of the sector, the orbit it belongs to,
-    /// `u32::MAX` outside the orbits held.
-    pub(crate) orbit_of: Vec<u32>,
-
-    /// The rotation number of every state in its orbit, `u32::MAX`
-    /// outside the orbits held.
-    pub(crate) rotation: Vec<u32>,
-
-    /// The sign of the amplitude of every state in the path of its
-    /// orbit, `+1` or `-1`, zero outside the orbits held.
-    pub(crate) sign: Vec<i8>,
-}
-
-impl OrbitTables {
-    /// Memory of the tables, in bytes, by the capacity of their
-    /// allocations.
-    pub(crate) fn bytes(&self) -> usize {
-        self.members
-            .iter()
-            .map(|path| path.capacity() * size_of::<u32>() + size_of::<Vec<u32>>())
-            .sum::<usize>()
-            + (self.orbit_of.capacity() + self.rotation.capacity()) * size_of::<u32>()
-            + self.sign.capacity() * size_of::<i8>()
-    }
 }
 
 impl OrbitBasis {
@@ -245,6 +192,61 @@ impl OrbitBasis {
         } else {
             rest == 0
         }
+    }
+}
+
+impl Clone for OrbitBasis {
+    /// The orbits are copied, the lookup tables are not: a clone builds
+    /// them again when asked for.
+    fn clone(&self) -> OrbitBasis {
+        OrbitBasis {
+            order: self.order,
+            momentum: self.momentum,
+            orbits: self.orbits.clone(),
+            tables: OnceLock::new(),
+        }
+    }
+}
+
+impl PartialEq for OrbitBasis {
+    /// Two bases are equal when their orders, their momenta and their
+    /// orbits are.
+    fn eq(&self, other: &Self) -> bool {
+        self.order == other.order && self.momentum == other.momentum && self.orbits == other.orbits
+    }
+}
+
+/// The lookup tables of the orbits a momentum holds over the states of
+/// the sector, nine to thirteen bytes per state.
+pub(crate) struct OrbitTables {
+    /// `members[a]`: the positions of the members of the orbit `a` in
+    /// the sector, by rotation number `r = 0, ..., p_a - 1`, the order
+    /// of `orbits[a].path`.
+    pub(crate) members: Vec<Vec<u32>>,
+
+    /// For every state of the sector, the orbit it belongs to,
+    /// `u32::MAX` outside the orbits held.
+    pub(crate) orbit_of: Vec<u32>,
+
+    /// The rotation number of every state in its orbit, `u32::MAX`
+    /// outside the orbits held.
+    pub(crate) rotation: Vec<u32>,
+
+    /// The sign of the amplitude of every state in the path of its
+    /// orbit, `+1` or `-1`, zero outside the orbits held.
+    pub(crate) sign: Vec<i8>,
+}
+
+impl OrbitTables {
+    /// Memory of the tables, in bytes, by the capacity of their
+    /// allocations.
+    pub(crate) fn bytes(&self) -> usize {
+        self.members
+            .iter()
+            .map(|path| path.capacity() * size_of::<u32>() + size_of::<Vec<u32>>())
+            .sum::<usize>()
+            + (self.orbit_of.capacity() + self.rotation.capacity()) * size_of::<u32>()
+            + self.sign.capacity() * size_of::<i8>()
     }
 }
 
