@@ -22,6 +22,12 @@ const TOLERANCE: f64 = 1e-12;
 /// The magnetic numbers of the real `p` harmonics `(x, y, z)`.
 const CARTESIAN: [isize; 3] = [-1, 1, 0];
 
+/// A rotation of the local coordinate axes of the ion: `r[i][j]` is the
+/// `i`-th component in the laboratory of its `j`-th axis, the columns
+/// being the local axes in the laboratory frame, so that a vector `v`
+/// of the laboratory reads `r^T v` in the local frame.
+pub type Rotation = [[f64; 3]; 3];
+
 /// An X-ray transition between a core shell and valence orbitals: the
 /// absorbed photon takes an electron from a core orbital to a valence
 /// one. The core shell and the valence shell are complete shells of
@@ -175,12 +181,6 @@ impl Geometry {
         }
     }
 }
-
-/// A rotation of the local coordinate axes of the ion: `r[i][j]` is the
-/// `i`-th component in the laboratory of its `j`-th axis, the columns
-/// being the local axes in the laboratory frame, so that a vector `v`
-/// of the laboratory reads `r^T v` in the local frame.
-pub type Rotation = [[f64; 3]; 3];
 
 /// The rotation of the local axes which make the `x_axis` and the
 /// `y_axis` their first two: the first is normalized, the second is

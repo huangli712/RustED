@@ -255,16 +255,6 @@ impl<'a> Path<'a> {
     }
 }
 
-/// The positions of the states of the `sector` in the `union`.
-fn positions(sector: &Sector, union: &Sector) -> Result<Vec<usize>, Error> {
-    sector
-        .states()
-        .iter()
-        .map(|s| union.position(*s))
-        .collect::<Option<Vec<usize>>>()
-        .ok_or_else(|| Error::InvalidInput("a block holds a state outside the union".to_owned()))
-}
-
 /// The emission from the hole blocks into the final blocks.
 struct Emission {
     /// The emission operator from the union of the hole blocks to the
@@ -364,6 +354,16 @@ impl Emission {
             })
             .collect()
     }
+}
+
+/// The positions of the states of the `sector` in the `union`.
+fn positions(sector: &Sector, union: &Sector) -> Result<Vec<usize>, Error> {
+    sector
+        .states()
+        .iter()
+        .map(|s| union.position(*s))
+        .collect::<Option<Vec<usize>>>()
+        .ok_or_else(|| Error::InvalidInput("a block holds a state outside the union".to_owned()))
 }
 
 /// The X-ray absorption spectrum of the `initial` thermal state under
