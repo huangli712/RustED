@@ -24,6 +24,17 @@ use crate::linalg::{arnoldi_resolvent, inner, norm};
 use crate::ops::apply_elem;
 use crate::spectrum::enumerate_by_weight;
 
+/// What `correlators` returns: `G` on the Matsubara points, `F` there,
+/// `G` on the points of the real axis, the occupations of the modes and
+/// the report of the searches.
+type Correlators = (
+    Vec<Matrix>,
+    Vec<Matrix>,
+    Vec<Matrix>,
+    Vec<f64>,
+    LanczosReport,
+);
+
 /// The impurity solver on the lowest eigenpairs of the blocks, for an
 /// impurity whose full spectrum is out of reach. The thermally relevant
 /// eigenpairs of every conserved block come from a Lanczos enumeration by
@@ -88,60 +99,6 @@ pub struct LanczosSolver {
 
     /// The options of the Lanczos searches for the lowest eigenpairs.
     pub lanczos: LanczosOpts,
-}
-
-impl Default for LanczosSolver {
-    /// A `cutoff` of `1e-9`, `20` states, `200` Krylov vectors, a
-    /// `tolerance` of `1e-10`, the `DENSE_BUDGET` and the default Lanczos
-    /// options.
-    fn default() -> Self {
-        LanczosSolver {
-            cutoff: 1e-9,
-            max_states: 20,
-            krylov: 200,
-            tolerance: 1e-10,
-            budget: DENSE_BUDGET,
-            lanczos: LanczosOpts::default(),
-        }
-    }
-}
-
-/// What the solve of `LanczosSolver` kept, and what certifies it.
-#[derive(Clone, Copy, Debug)]
-pub struct LanczosReport {
-    /// The number of the kept eigenpairs, over all the blocks.
-    pub kept: usize,
-
-    /// The bound `sum_p b_p / Z_K` on the shifted weight of the omitted
-    /// states over the shifted partition function `Z_K` of the kept
-    /// ones: the whole weight of a block left out, and `(D_p - k_p)`
-    /// times the weight of the state that ended an entered block, which
-    /// counts every state left in it at that weight. A conditional
-    /// estimate, not a certificate: it is about `cutoff` times the
-    /// dimension of a block that ends by the rule, and the Green's
-    /// functions are normalized by `Z_K` alone.
-    pub omitted: f64,
-
-    /// Whether the limit `max_states` ended the enumeration with states
-    /// left.
-    pub capped: bool,
-
-    /// The largest true residual of a resolvent over the norm of its
-    /// start, over every start and every frequency. At most the
-    /// `tolerance`: the solve fails otherwise.
-    pub max_residual: f64,
-
-    /// The largest deviation, over the frequencies and the pairs of
-    /// modes, of `G_ab(z)` from `conj(G_ba(conj z))` and of `F_ab(z)`
-    /// from `-F_ba(-z)`. The two sides come from the resolvents of two
-    /// different starts, so the figure is a consistency check of the
-    /// solves at the level of their residuals; the solve does not fail
-    /// on it.
-    pub asymmetry: f64,
-
-    /// The products `H x`: the Arnoldi recursions and the certificates,
-    /// every start and every round of the bases.
-    pub products: usize,
 }
 
 impl LanczosSolver {
@@ -230,12 +187,66 @@ impl LanczosSolver {
     }
 }
 
+impl Default for LanczosSolver {
+    /// A `cutoff` of `1e-9`, `20` states, `200` Krylov vectors, a
+    /// `tolerance` of `1e-10`, the `DENSE_BUDGET` and the default Lanczos
+    /// options.
+    fn default() -> Self {
+        LanczosSolver {
+            cutoff: 1e-9,
+            max_states: 20,
+            krylov: 200,
+            tolerance: 1e-10,
+            budget: DENSE_BUDGET,
+            lanczos: LanczosOpts::default(),
+        }
+    }
+}
+
 impl ImpuritySolver for LanczosSolver {
     /// # Errors
     /// Returns the errors of `LanczosSolver::solve_with_report`.
     fn solve(&self, input: &ImpurityInput) -> Result<ImpurityOutput, Error> {
         self.solve_with_report(input).map(|(output, _)| output)
     }
+}
+
+/// What the solve of `LanczosSolver` kept, and what certifies it.
+#[derive(Clone, Copy, Debug)]
+pub struct LanczosReport {
+    /// The number of the kept eigenpairs, over all the blocks.
+    pub kept: usize,
+
+    /// The bound `sum_p b_p / Z_K` on the shifted weight of the omitted
+    /// states over the shifted partition function `Z_K` of the kept
+    /// ones: the whole weight of a block left out, and `(D_p - k_p)`
+    /// times the weight of the state that ended an entered block, which
+    /// counts every state left in it at that weight. A conditional
+    /// estimate, not a certificate: it is about `cutoff` times the
+    /// dimension of a block that ends by the rule, and the Green's
+    /// functions are normalized by `Z_K` alone.
+    pub omitted: f64,
+
+    /// Whether the limit `max_states` ended the enumeration with states
+    /// left.
+    pub capped: bool,
+
+    /// The largest true residual of a resolvent over the norm of its
+    /// start, over every start and every frequency. At most the
+    /// `tolerance`: the solve fails otherwise.
+    pub max_residual: f64,
+
+    /// The largest deviation, over the frequencies and the pairs of
+    /// modes, of `G_ab(z)` from `conj(G_ba(conj z))` and of `F_ab(z)`
+    /// from `-F_ba(-z)`. The two sides come from the resolvents of two
+    /// different starts, so the figure is a consistency check of the
+    /// solves at the level of their residuals; the solve does not fail
+    /// on it.
+    pub asymmetry: f64,
+
+    /// The products `H x`: the Arnoldi recursions and the certificates,
+    /// every start and every round of the bases.
+    pub products: usize,
 }
 
 /// The block holding the images of the states of the sector `from`
@@ -253,17 +264,6 @@ fn target(space: &Space, blocks: &[&BlockBasis], from: &Sector, elem: Elem) -> O
     }
     None
 }
-
-/// What `correlators` returns: `G` on the Matsubara points, `F` there,
-/// `G` on the points of the real axis, the occupations of the modes and
-/// the report of the searches.
-type Correlators = (
-    Vec<Matrix>,
-    Vec<Matrix>,
-    Vec<Matrix>,
-    Vec<f64>,
-    LanczosReport,
-);
 
 /// The single-particle Green's functions of the Hamiltonian on its kept
 /// lowest eigenpairs, the states `|n>` of the energies `E_n = E_ref + e_n`
