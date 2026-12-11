@@ -57,42 +57,6 @@ pub enum SpinComponent {
     Plus,
 }
 
-/// The options of `conductivity`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct TransportOpts {
-    /// The inverse temperature. `None`, the default, takes the ground
-    /// level; otherwise the low states `diagonalize_thermal` keeps at
-    /// that inverse temperature, over the kept subspace alone.
-    pub beta: Option<f64>,
-
-    /// The energy gap below which two states count as degenerate: the
-    /// pairs of no gap give no line to the regular conductivity and no
-    /// term to the sum of the Drude weight, `1e-8`.
-    pub degeneracy: f64,
-
-    /// The half width of the Lorentzian the lines of the regular
-    /// conductivity are broadened with, `0.1`.
-    pub width: f64,
-
-    /// The options of the Krylov machinery: the vectors of a basis, the
-    /// budget, the cutoff and the number of the low states and the
-    /// Lanczos searches.
-    pub dynamics: DynamicsOpts,
-}
-
-impl Default for TransportOpts {
-    /// The ground level, the degeneracy `1e-8`, the half width `0.1` and
-    /// the default options of the dynamics.
-    fn default() -> Self {
-        Self {
-            beta: None,
-            degeneracy: 1e-8,
-            width: 0.1,
-            dynamics: DynamicsOpts::default(),
-        }
-    }
-}
-
 /// The Drude weight of a lattice.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Drude {
@@ -145,6 +109,42 @@ struct Kept {
 
     /// The states, orthonormal.
     states: Vec<Vec<Complex>>,
+}
+
+/// The options of `conductivity`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TransportOpts {
+    /// The inverse temperature. `None`, the default, takes the ground
+    /// level; otherwise the low states `diagonalize_thermal` keeps at
+    /// that inverse temperature, over the kept subspace alone.
+    pub beta: Option<f64>,
+
+    /// The energy gap below which two states count as degenerate: the
+    /// pairs of no gap give no line to the regular conductivity and no
+    /// term to the sum of the Drude weight, `1e-8`.
+    pub degeneracy: f64,
+
+    /// The half width of the Lorentzian the lines of the regular
+    /// conductivity are broadened with, `0.1`.
+    pub width: f64,
+
+    /// The options of the Krylov machinery: the vectors of a basis, the
+    /// budget, the cutoff and the number of the low states and the
+    /// Lanczos searches.
+    pub dynamics: DynamicsOpts,
+}
+
+impl Default for TransportOpts {
+    /// The ground level, the degeneracy `1e-8`, the half width `0.1` and
+    /// the default options of the dynamics.
+    fn default() -> Self {
+        Self {
+            beta: None,
+            degeneracy: 1e-8,
+            width: 0.1,
+            dynamics: DynamicsOpts::default(),
+        }
+    }
 }
 
 /// The optical conductivity of the current `J = dH / dA` and the kinetic
