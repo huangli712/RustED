@@ -65,79 +65,6 @@ impl Default for MultiTimeOpts {
     }
 }
 
-/// The search of the chains of one sequence of operators.
-struct Search<'a> {
-    /// The operators, in the order they act.
-    action: Vec<usize>,
-
-    /// The links of the operators.
-    links: &'a Links,
-
-    /// The thermal state.
-    ts: &'a ThermalState,
-
-    /// The sign of the sequence.
-    sign: Complex,
-}
-
-impl Search<'_> {
-    /// One step of the search: the operator `self.action[level]` acts
-    /// on the eigenstate `current`, `first` being `m_0`, `product` the
-    /// matrix elements met so far and `path` the shifted energies of
-    /// the states met so far.
-    fn step(
-        &self,
-        level: usize,
-        current: (usize, usize),
-        first: (usize, usize),
-        product: Complex,
-        path: &mut Vec<f64>,
-        found: &mut Vec<Chain>,
-    ) {
-        let diag = self.ts.diagonalized();
-        for (target, matrix) in &self.links[self.action[level]][current.0] {
-            for row in 0..matrix.nrows() {
-                let element = matrix.get(row, current.1);
-                if element == Complex::ZERO {
-                    continue;
-                }
-                let product = product * element;
-                if level + 1 == self.action.len() {
-                    // the operator at the latest time closes the chain
-                    if (*target, row) == first {
-                        found.push(self.chain(product, path, first));
-                    }
-                    continue;
-                }
-                path.push(diag.blocks[*target].evals[row] - diag.emin);
-                self.step(level + 1, (*target, row), first, product, path, found);
-                path.pop();
-            }
-        }
-    }
-
-    /// The closed chain of the states met, `path` holding the shifted
-    /// energies of `m_0` and then of the state after every operator but
-    /// the last.
-    fn chain(&self, product: Complex, path: &[f64], first: (usize, usize)) -> Chain {
-        let k = path.len() - 1;
-        let mut rates = [0.0; 3];
-        for (slot, rate) in rates.iter_mut().enumerate().take(k) {
-            let before = if slot == 0 {
-                path[0]
-            } else {
-                path[k + 1 - slot]
-            };
-            *rate = before - path[k - slot];
-        }
-        Chain {
-            matrix: self.sign * product,
-            rates,
-            weight: self.ts.weights(first.0)[first.1],
-        }
-    }
-}
-
 /// A Green's function of several imaginary times on a thermal state:
 /// `G(t_1, ..., t_k) = (1/Z) <T A_1(t_1) ... A_k(t_k) B>`, with the
 /// operators `A_1` to `A_k` at the times and `B` at the time zero.
@@ -441,6 +368,79 @@ impl MultiTime {
             } else {
                 self.scatter(found, axis, indices, slot + 1, t, out);
             }
+        }
+    }
+}
+
+/// The search of the chains of one sequence of operators.
+struct Search<'a> {
+    /// The operators, in the order they act.
+    action: Vec<usize>,
+
+    /// The links of the operators.
+    links: &'a Links,
+
+    /// The thermal state.
+    ts: &'a ThermalState,
+
+    /// The sign of the sequence.
+    sign: Complex,
+}
+
+impl Search<'_> {
+    /// One step of the search: the operator `self.action[level]` acts
+    /// on the eigenstate `current`, `first` being `m_0`, `product` the
+    /// matrix elements met so far and `path` the shifted energies of
+    /// the states met so far.
+    fn step(
+        &self,
+        level: usize,
+        current: (usize, usize),
+        first: (usize, usize),
+        product: Complex,
+        path: &mut Vec<f64>,
+        found: &mut Vec<Chain>,
+    ) {
+        let diag = self.ts.diagonalized();
+        for (target, matrix) in &self.links[self.action[level]][current.0] {
+            for row in 0..matrix.nrows() {
+                let element = matrix.get(row, current.1);
+                if element == Complex::ZERO {
+                    continue;
+                }
+                let product = product * element;
+                if level + 1 == self.action.len() {
+                    // the operator at the latest time closes the chain
+                    if (*target, row) == first {
+                        found.push(self.chain(product, path, first));
+                    }
+                    continue;
+                }
+                path.push(diag.blocks[*target].evals[row] - diag.emin);
+                self.step(level + 1, (*target, row), first, product, path, found);
+                path.pop();
+            }
+        }
+    }
+
+    /// The closed chain of the states met, `path` holding the shifted
+    /// energies of `m_0` and then of the state after every operator but
+    /// the last.
+    fn chain(&self, product: Complex, path: &[f64], first: (usize, usize)) -> Chain {
+        let k = path.len() - 1;
+        let mut rates = [0.0; 3];
+        for (slot, rate) in rates.iter_mut().enumerate().take(k) {
+            let before = if slot == 0 {
+                path[0]
+            } else {
+                path[k + 1 - slot]
+            };
+            *rate = before - path[k - slot];
+        }
+        Chain {
+            matrix: self.sign * product,
+            rates,
+            weight: self.ts.weights(first.0)[first.1],
         }
     }
 }
