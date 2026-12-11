@@ -1096,7 +1096,8 @@ mod tests {
                 changed(&value, |v| {
                     v["orbits2"]["orbits"][0]["stabilizer"] = json!([[0, 0, 1.0], [2, 1, 1.0]]);
                 }),
-                "the element (2, 1) of the stabilizer of the orbit 0 is not below the orders (2, 2)",
+                "the element (2, 1) of the stabilizer of the orbit 0 is not below the orders (2, \
+                 2)",
             ),
             (
                 changed(&value, |v| {
@@ -1319,7 +1320,8 @@ mod tests {
             assert!(
                 matches!(
                     translation.projection(kx, ky),
-                    Err(Error::InvalidInput(ref message)) if message.starts_with("Translation2d::projection:")
+                    Err(Error::InvalidInput(ref message))
+                        if message.starts_with("Translation2d::projection:")
                 ),
                 "({kx}, {ky})"
             );

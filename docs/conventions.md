@@ -1364,8 +1364,11 @@ left out.
    (`heisenberg_lattice`); the coupling at `j_k` zero (`kondo_lattice`);
    the exchange of a shell at `j[s]` zero (`tj_lattice`); the hopping
    of a shell at `t[s]` zero in every builder and in `current` and
-   `bond_kinetic`. A `U` of zero keeps its term, a `mu` of zero writes
-   none, as before.
+   `bond_kinetic`; the terms of a bond across the axis in `current`,
+   `current_at` and `bond_kinetic`, of the coefficient zero in the two
+   orders of the derivative (the current along the axis normal to a
+   plane has no term and is the operator zero). A `U` of zero keeps
+   its term, a `mu` of zero writes none, as before.
  * `tj_lattice`: the hopping kept out of the doubly occupied sites, a
    hop of the spin `s` from `b` to `a` being
    `(1 - n_{a, -s}) c^dag_{as} c_{bs} (1 - n_{b, -s})`, and the exchange

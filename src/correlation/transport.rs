@@ -1303,7 +1303,8 @@ mod tests {
         let d_opt = found.drude.kohn + found.drude.degenerate;
         assert!(d_opt < 0.0, "{d_opt}");
         println!(
-            "the curvature of the lowest energy over the vector potential {curvature}, over 2 V {} against D_opt {d_opt}",
+            "the curvature of the lowest energy over the vector potential {curvature}, over 2 V {} \
+             against D_opt {d_opt}",
             curvature / (2.0 * volume)
         );
         assert!(
@@ -1358,7 +1359,8 @@ mod tests {
                 found.residual
             );
             println!(
-                "{what}: inside the grid the lines {inside}, sigma_reg integrated by the trapezoidal rule {integral}"
+                "{what}: inside the grid the lines {inside}, sigma_reg integrated by the \
+                 trapezoidal rule {integral}"
             );
         }
     }

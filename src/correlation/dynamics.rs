@@ -2335,7 +2335,8 @@ mod tests {
             matches!(
                 &refused,
                 Error::InvalidInput(message) if message
-                    == "dynamics_zero: the block the operator maps the block 0 into is not among the blocks"
+                    == "dynamics_zero: the block the operator maps the block 0 into is not among \
+                        the blocks"
             ),
             "{refused:?}"
         );
@@ -3014,7 +3015,8 @@ mod tests {
         assert!(
             matches!(
                 &invalid,
-                Error::InvalidInput(message) if message == "dynamics_thermal_part: the shard 2 of 2 shards"
+                Error::InvalidInput(message) if message == "dynamics_thermal_part: the shard 2 of \
+                                                            2 shards"
             ),
             "{invalid:?}"
         );
@@ -3025,7 +3027,8 @@ mod tests {
         );
         refused(
             dynamics_thermal(h, space, &blocks, &[2.0], &splus(0), &omega, &opts),
-            "dynamics_thermal: the block the operator maps the block 0 into is not among the blocks",
+            "dynamics_thermal: the block the operator maps the block 0 into is not among the \
+             blocks",
         );
 
         // the parts
@@ -3051,7 +3054,8 @@ mod tests {
         dynamics_merge(&[first.clone(), second.clone()]).expect("merge");
         refused(
             dynamics_merge(std::slice::from_ref(&first)),
-            "dynamics_merge: the start vectors are not all here: the block 0 misses 2 of its 4 start vectors, the numbers [1, 3]",
+            "dynamics_merge: the start vectors are not all here: the block 0 misses 2 of its 4 \
+             start vectors, the numbers [1, 3]",
         );
         refused(
             dynamics_merge(&[first.clone(), first.clone()]),
@@ -3067,13 +3071,15 @@ mod tests {
         other.betas[0] = 3.0;
         refused(
             dynamics_merge(&[first.clone(), other]),
-            "dynamics_merge: the part 1 was taken on other inverse temperatures than the first part",
+            "dynamics_merge: the part 1 was taken on other inverse temperatures than the first \
+             part",
         );
         let mut other = second.clone();
         other.blocks[0].dim += 1;
         refused(
             dynamics_merge(&[first.clone(), other]),
-            "dynamics_merge: the part 1 was taken on the block 0 of 21 states, 4 start vectors against 20, 4",
+            "dynamics_merge: the part 1 was taken on the block 0 of 21 states, 4 start vectors \
+             against 20, 4",
         );
         let mut other = second.clone();
         other.shard = Shard { index: 1, count: 3 };
@@ -3085,7 +3091,8 @@ mod tests {
         other.samples[0].i = 0;
         refused(
             dynamics_merge(&[first.clone(), other]),
-            "dynamics_merge: the part 1, the shard 1 of 2, holds the start vector 0 of the block 0, not one of its own",
+            "dynamics_merge: the part 1, the shard 1 of 2, holds the start vector 0 of the block \
+             0, not one of its own",
         );
         let mut other = second.clone();
         other.samples[0].i = 4;
@@ -3103,31 +3110,36 @@ mod tests {
         other.samples[0].lines.shift = f64::NAN;
         refused(
             dynamics_merge(&[first.clone(), other]),
-            "dynamics_merge: the part 1 holds a start vector of the block 0 whose Ritz value is not finite",
+            "dynamics_merge: the part 1 holds a start vector of the block 0 whose Ritz value is \
+             not finite",
         );
         let mut other = second.clone();
         other.samples[0].lines.rows.clear();
         refused(
             dynamics_merge(&[first.clone(), other]),
-            "dynamics_merge: the part 1 holds a start vector of the block 0 with 0 rows for 1 inverse temperatures",
+            "dynamics_merge: the part 1 holds a start vector of the block 0 with 0 rows for 1 \
+             inverse temperatures",
         );
         let mut other = second.clone();
         other.samples[0].lines.rows[0].pop();
         refused(
             dynamics_merge(&[first.clone(), other]),
-            "dynamics_merge: the part 1 holds a start vector of the block 0 with a row of 22 numbers for 21 frequencies",
+            "dynamics_merge: the part 1 holds a start vector of the block 0 with a row of 22 \
+             numbers for 21 frequencies",
         );
         let mut other = second.clone();
         other.samples[0].lines.rows[0][0] = f64::NAN;
         refused(
             dynamics_merge(&[first.clone(), other]),
-            "dynamics_merge: the part 1 holds a start vector of the block 0 with a row that is not finite",
+            "dynamics_merge: the part 1 holds a start vector of the block 0 with a row that is not \
+             finite",
         );
         let mut other = second.clone();
         other.samples.swap(0, 1);
         refused(
             dynamics_merge(&[first.clone(), other]),
-            "dynamics_merge: the samples of the part 1 are not in the order of the blocks and of the start vectors, from the sample 1",
+            "dynamics_merge: the samples of the part 1 are not in the order of the blocks and of \
+             the start vectors, from the sample 1",
         );
     }
 
@@ -3221,7 +3233,8 @@ mod tests {
         for (n, &(at, expected)) in SPECTRUM.iter().enumerate() {
             let missed = (found.value[0][10 * n].re - expected).abs();
             println!(
-                "dynamics_heisenberg_l22: S(pi, {:.1}) = {:.16e}, the reference {expected:.16e}, missed {missed:.3e}",
+                "dynamics_heisenberg_l22: S(pi, {:.1}) = {:.16e}, the reference {expected:.16e}, \
+                 missed {missed:.3e}",
                 at,
                 found.value[0][10 * n].re
             );

@@ -95,7 +95,8 @@ pub fn hubbard_lattice(
 /// every bond, the first derivative of the hopping of the lattice with
 /// respect to `A`, a bond `(i, j, d)` of the shell `s` contributing
 /// `i t[s] d_axis (e^{i phi} c^dag_i c_j - e^{-i phi} c^dag_j c_i)` per
-/// spin.
+/// spin. A bond across the axis writes no term, its terms being of the
+/// coefficient zero; a hopping that is not a number keeps its terms.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a flux the lattice does not take
@@ -111,7 +112,8 @@ pub fn current(lattice: &Lattice, hopping: &Hopping, axis: usize) -> Result<Expr
 /// hopping of the lattice with respect to `A`, a bond `(i, j, d)` of
 /// the shell `s` contributing
 /// `- t[s] d_axis^2 (e^{i phi} c^dag_i c_j + e^{-i phi} c^dag_j c_i)`
-/// per spin.
+/// per spin. A bond across the axis writes no term, its terms being of
+/// the coefficient zero; a hopping that is not a number keeps its terms.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a flux the lattice does not take
@@ -370,7 +372,8 @@ pub(crate) fn hubbard_peierls(
 
 /// The current operator at the vector potential `a` along the axis
 /// `axis`: the first derivative of the Peierls phases of the bonds with
-/// respect to `a`. The vector potential zero gives `current`.
+/// respect to `a`. The vector potential zero gives `current`. The terms
+/// of a bond across the axis are left out as in `current`.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a flux the lattice does not take
@@ -681,6 +684,12 @@ fn bond_terms(
                 (forward * (-d), backward * (-d))
             }
         };
+        // a bond across the axis gives terms of the coefficient zero in the
+        // two orders of the derivative: left out, a coefficient that is not
+        // a number staying
+        if forward == Complex::ZERO && backward == Complex::ZERO {
+            continue;
+        }
         for spin in 0..2 {
             let (i, j) = (at(step.from, spin), at(step.to, spin));
             terms.push(Term::new(
@@ -1276,5 +1285,73 @@ mod tests {
         let hubbard =
             hubbard_lattice(&ring, &hopping(1.0), &vec![1.0; sites], 0.0).expect("Hubbard");
         assert_eq!(terms(&hubbard), 4 * bonds + sites);
+
+        // the square lattice: a bond across the axis gives terms of the
+        // coefficient zero to the current and to the kinetic energy of the
+        // bonds, left out; a hopping that is not a number keeps its terms
+        let square = Lattice::square(3, 3, [true; 2]).expect("square");
+        let bonds = square.neighbours(0).expect("bonds");
+        let along = |axis: usize| bonds.iter().filter(|bond| bond.vector[axis] != 0.0).count();
+        let number = |operator: &Expr| operator.terms.len();
+        for axis in 0..2 {
+            let operator = current(&square, &hopping(1.0), axis).expect("current");
+            assert_eq!(number(&operator), 4 * along(axis));
+            let kinetic = bond_kinetic(&square, &hopping(1.0), axis).expect("kinetic");
+            assert_eq!(number(&kinetic), 4 * along(axis));
+            // a coefficient that is not a number is not zero: left in
+            let undefined = current(&square, &hopping(f64::NAN), axis).expect("not a number");
+            assert_eq!(number(&undefined), 4 * bonds.len());
+        }
+        // the axis normal to the plane: no bond along it, no term
+        let normal = current(&square, &hopping(1.0), 2).expect("current");
+        assert_eq!(number(&normal), 0);
+    }
+
+    /// The current and the kinetic energy of the bonds along an axis are,
+    /// to the bit, those of the terms over every bond of the lattice, the
+    /// bonds across the axis included with the coefficient zero.
+    #[test]
+    fn the_terms_left_out_change_no_operator() {
+        let square = Lattice::square(3, 3, [true; 2]).expect("square");
+        let (t, flux) = (1.3, 1.0 / 3.0);
+        let hopping = Hopping { t: vec![t], flux };
+        let charges = [Charge::NUp(2), Charge::NDown(2)];
+        for axis in 0..3 {
+            let built = [
+                current(&square, &hopping, axis).expect("current"),
+                bond_kinetic(&square, &hopping, axis).expect("kinetic"),
+            ];
+            for (order, operator) in built.iter().enumerate() {
+                let mut terms = Vec::new();
+                for bond in square.neighbours(0).expect("bonds") {
+                    let forward = Complex::from_polar(t, flux_phase(&square, &bond, flux));
+                    let backward = forward.conj();
+                    let (forward, backward) = match order {
+                        0 => {
+                            let d = bond.vector[axis];
+                            (forward * Complex::I * d, backward * Complex::I * (-d))
+                        }
+                        _ => {
+                            let d = bond.vector[axis] * bond.vector[axis];
+                            (forward * (-d), backward * (-d))
+                        }
+                    };
+                    for spin in 0..2 {
+                        let (i, j) = (at(bond.from, spin), at(bond.to, spin));
+                        terms.push(Term::new(
+                            forward,
+                            vec![Elem::Create(i), Elem::Annihilate(j)],
+                        ));
+                        terms.push(Term::new(
+                            backward,
+                            vec![Elem::Create(j), Elem::Annihilate(i)],
+                        ));
+                    }
+                }
+                let every = operator_block(&Expr::from_terms(terms), 9, &charges);
+                let left_out = operator_block(operator, 9, &charges);
+                assert_eq!(left_out, every, "the axis {axis}, the order {}", order + 1);
+            }
+        }
     }
 }
