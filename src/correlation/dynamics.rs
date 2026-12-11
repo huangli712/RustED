@@ -397,6 +397,16 @@ impl Jump<'_> {
     }
 }
 
+/// The broadened spectrum of one state at every frequency, and the
+/// weight of its unbroadened spectrum.
+struct Spectrum {
+    /// The spectrum at every frequency.
+    value: Vec<Complex>,
+
+    /// The integral of the unbroadened spectrum, `<w|v>`.
+    weight: Complex,
+}
+
 /// How `expr` acts from the block at `source` of the `blocks`: into the
 /// block itself when the block is a Fock sector the operator maps into
 /// itself, otherwise into the smallest block of the list whose sector
@@ -707,16 +717,6 @@ fn continued(
         denominator = z - Complex::from(alpha) - Complex::from(beta * beta) / denominator;
     }
     Complex::from(weight) / denominator
-}
-
-/// The broadened spectrum of one state at every frequency, and the
-/// weight of its unbroadened spectrum.
-struct Spectrum {
-    /// The spectrum at every frequency.
-    value: Vec<Complex>,
-
-    /// The integral of the unbroadened spectrum, `<w|v>`.
-    weight: Complex,
 }
 
 /// The spectrum of the state of energy `energy` whose `v` and `w` are
