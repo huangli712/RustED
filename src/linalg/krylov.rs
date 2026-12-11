@@ -216,176 +216,6 @@ impl Krylov {
     }
 }
 
-/// The Lanczos tridiagonalization of the Hermitian operator given by its
-/// product `matvec(x) = H x` on the Krylov space of the `start` vector
-/// `b`: at most `m` vectors, the dimension of the space at most. The
-/// recursion ends with `invariant` set when the basis spans an invariant
-/// subspace before the `m`-th vector. The Krylov space is that of the
-/// start vector alone; `tridiagonalize_deflated` keeps it orthogonal to
-/// given vectors.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` for an empty space, `m = 0`, a start
-/// vector of another length than the space, zero or not finite, and
-/// when `matvec` returns a vector of another length; the errors of
-/// `matvec` are passed on unchanged.
-pub(crate) fn tridiagonalize(
-    dim: usize,
-    matvec: &Product,
-    start: &[Complex],
-    m: usize,
-) -> Result<Krylov, Error> {
-    tridiagonalize_deflated(dim, matvec, start, m, &[])
-}
-
-/// The Lanczos tridiagonalization of the Hermitian operator given by its
-/// product `matvec(x) = H x` on the Krylov space of the `start` vector
-/// `b`, kept orthogonal to the deflating vectors `deflate`, which must
-/// be orthonormal: the operator is `P H P`, `P` projecting onto their
-/// complement. The start vector is projected onto the complement and
-/// normalized, and every new vector is reorthogonalized twice against
-/// the basis and twice against the deflating vectors. At most `m`
-/// vectors, the dimension of the space at most; the recursion ends with
-/// `invariant` set when the basis spans an invariant subspace before the
-/// `m`-th vector. Without deflating vectors the result is that of
-/// `tridiagonalize`, bit for bit.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` for what `tridiagonalize` refuses, for
-/// a deflating vector of another length than the space and for a start
-/// vector lying in the span of the deflating vectors, its norm off them
-/// below `1e-8` of its norm; the errors of `matvec` are passed on
-/// unchanged.
-pub(crate) fn tridiagonalize_deflated(
-    dim: usize,
-    matvec: &Product,
-    start: &[Complex],
-    m: usize,
-    deflate: &[Vec<Complex>],
-) -> Result<Krylov, Error> {
-    if dim == 0 {
-        return Err(Error::InvalidInput(
-            "tridiagonalize: the space has the dimension 0".to_owned(),
-        ));
-    }
-    if m == 0 {
-        return Err(Error::InvalidInput(
-            "tridiagonalize: at least one Krylov vector is needed".to_owned(),
-        ));
-    }
-    if start.len() != dim {
-        return Err(Error::InvalidInput(format!(
-            "tridiagonalize: the start vector has {} elements on a space of dimension {dim}",
-            start.len()
-        )));
-    }
-    if start.iter().any(|z| !z.is_finite()) {
-        return Err(Error::InvalidInput(
-            "tridiagonalize: the start vector must be finite and non-zero".to_owned(),
-        ));
-    }
-    for vector in deflate {
-        if vector.len() != dim {
-            return Err(Error::InvalidInput(format!(
-                "tridiagonalize_deflated: a deflating vector has {} elements on a space of dimension {dim}",
-                vector.len()
-            )));
-        }
-    }
-    // the start vector on the complement of the deflating vectors
-    let mut first: Vec<Complex> = start.to_vec();
-    let whole = norm(start);
-    project(&mut first, deflate);
-    project(&mut first, deflate);
-    let norm_start = norm(&first);
-    if norm_start == 0.0 || (!deflate.is_empty() && norm_start <= DEFLATED * whole) {
-        return Err(Error::InvalidInput(
-            "tridiagonalize: the start vector must be finite and non-zero".to_owned(),
-        ));
-    }
-    let m = m.min(dim);
-    for x in first.iter_mut() {
-        *x = x.scale(norm_start.recip());
-    }
-    let mut v = first;
-    let mut basis: Vec<Vec<Complex>> = Vec::with_capacity(m);
-    let mut alphas: Vec<f64> = Vec::with_capacity(m);
-    let mut betas: Vec<f64> = Vec::new();
-    let mut previous: Option<Vec<Complex>> = None;
-    let mut invariant = false;
-    while basis.len() < m {
-        basis.push(v.clone());
-        let mut w = matvec(&v)?;
-        if w.len() != dim {
-            return Err(Error::InvalidInput(format!(
-                "tridiagonalize: the product returns {} elements on a space of dimension {dim}",
-                w.len()
-            )));
-        }
-        let alpha = inner(&v, &w).re;
-        for (x, &y) in w.iter_mut().zip(&v) {
-            *x -= y.scale(alpha);
-        }
-        if let Some(previous) = &previous {
-            let beta = betas[betas.len() - 1];
-            for (x, &y) in w.iter_mut().zip(previous) {
-                *x -= y.scale(beta);
-            }
-        }
-        // the basis is kept whole: the new direction is orthogonal to
-        // every vector of it and to the deflating vectors, twice
-        project(&mut w, &basis);
-        project(&mut w, &basis);
-        project(&mut w, deflate);
-        project(&mut w, deflate);
-        let beta = norm(&w);
-        alphas.push(alpha);
-        if beta <= BREAKDOWN * scale(alpha, betas.last()) {
-            // an invariant subspace
-            betas.push(0.0);
-            invariant = basis.len() < m;
-            break;
-        }
-        if basis.len() == m {
-            // the coupling that leaves the basis is dropped
-            betas.push(0.0);
-            break;
-        }
-        betas.push(beta);
-        for x in w.iter_mut() {
-            *x = x.scale(beta.recip());
-        }
-        previous = Some(v);
-        v = w;
-    }
-    Ok(Krylov {
-        basis,
-        alphas,
-        betas,
-        norm: norm_start,
-        invariant,
-        eigen: OnceLock::new(),
-    })
-}
-
-/// The inner product `a^dag b`.
-fn inner(a: &[Complex], b: &[Complex]) -> Complex {
-    a.iter()
-        .zip(b)
-        .map(|(&x, &y)| x.conj() * y)
-        .fold(Complex::ZERO, |sum, term| sum + term)
-}
-
-/// The norm of `v`.
-fn norm(v: &[Complex]) -> f64 {
-    v.iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt()
-}
-
-/// The scale of the tridiagonal matrix at the current step.
-fn scale(alpha: f64, beta: Option<&f64>) -> f64 {
-    alpha.abs().max(beta.copied().unwrap_or(0.0)).max(1.0)
-}
-
 /// The Lanczos tridiagonalization of a Hermitian operator on the Krylov
 /// space of a start vector, without the basis: the three-term recurrence
 /// alone, three vectors alive at a time.
@@ -610,6 +440,176 @@ impl Tridiagonal {
         }
         t
     }
+}
+
+/// The Lanczos tridiagonalization of the Hermitian operator given by its
+/// product `matvec(x) = H x` on the Krylov space of the `start` vector
+/// `b`: at most `m` vectors, the dimension of the space at most. The
+/// recursion ends with `invariant` set when the basis spans an invariant
+/// subspace before the `m`-th vector. The Krylov space is that of the
+/// start vector alone; `tridiagonalize_deflated` keeps it orthogonal to
+/// given vectors.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for an empty space, `m = 0`, a start
+/// vector of another length than the space, zero or not finite, and
+/// when `matvec` returns a vector of another length; the errors of
+/// `matvec` are passed on unchanged.
+pub(crate) fn tridiagonalize(
+    dim: usize,
+    matvec: &Product,
+    start: &[Complex],
+    m: usize,
+) -> Result<Krylov, Error> {
+    tridiagonalize_deflated(dim, matvec, start, m, &[])
+}
+
+/// The Lanczos tridiagonalization of the Hermitian operator given by its
+/// product `matvec(x) = H x` on the Krylov space of the `start` vector
+/// `b`, kept orthogonal to the deflating vectors `deflate`, which must
+/// be orthonormal: the operator is `P H P`, `P` projecting onto their
+/// complement. The start vector is projected onto the complement and
+/// normalized, and every new vector is reorthogonalized twice against
+/// the basis and twice against the deflating vectors. At most `m`
+/// vectors, the dimension of the space at most; the recursion ends with
+/// `invariant` set when the basis spans an invariant subspace before the
+/// `m`-th vector. Without deflating vectors the result is that of
+/// `tridiagonalize`, bit for bit.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for what `tridiagonalize` refuses, for
+/// a deflating vector of another length than the space and for a start
+/// vector lying in the span of the deflating vectors, its norm off them
+/// below `1e-8` of its norm; the errors of `matvec` are passed on
+/// unchanged.
+pub(crate) fn tridiagonalize_deflated(
+    dim: usize,
+    matvec: &Product,
+    start: &[Complex],
+    m: usize,
+    deflate: &[Vec<Complex>],
+) -> Result<Krylov, Error> {
+    if dim == 0 {
+        return Err(Error::InvalidInput(
+            "tridiagonalize: the space has the dimension 0".to_owned(),
+        ));
+    }
+    if m == 0 {
+        return Err(Error::InvalidInput(
+            "tridiagonalize: at least one Krylov vector is needed".to_owned(),
+        ));
+    }
+    if start.len() != dim {
+        return Err(Error::InvalidInput(format!(
+            "tridiagonalize: the start vector has {} elements on a space of dimension {dim}",
+            start.len()
+        )));
+    }
+    if start.iter().any(|z| !z.is_finite()) {
+        return Err(Error::InvalidInput(
+            "tridiagonalize: the start vector must be finite and non-zero".to_owned(),
+        ));
+    }
+    for vector in deflate {
+        if vector.len() != dim {
+            return Err(Error::InvalidInput(format!(
+                "tridiagonalize_deflated: a deflating vector has {} elements on a space of dimension {dim}",
+                vector.len()
+            )));
+        }
+    }
+    // the start vector on the complement of the deflating vectors
+    let mut first: Vec<Complex> = start.to_vec();
+    let whole = norm(start);
+    project(&mut first, deflate);
+    project(&mut first, deflate);
+    let norm_start = norm(&first);
+    if norm_start == 0.0 || (!deflate.is_empty() && norm_start <= DEFLATED * whole) {
+        return Err(Error::InvalidInput(
+            "tridiagonalize: the start vector must be finite and non-zero".to_owned(),
+        ));
+    }
+    let m = m.min(dim);
+    for x in first.iter_mut() {
+        *x = x.scale(norm_start.recip());
+    }
+    let mut v = first;
+    let mut basis: Vec<Vec<Complex>> = Vec::with_capacity(m);
+    let mut alphas: Vec<f64> = Vec::with_capacity(m);
+    let mut betas: Vec<f64> = Vec::new();
+    let mut previous: Option<Vec<Complex>> = None;
+    let mut invariant = false;
+    while basis.len() < m {
+        basis.push(v.clone());
+        let mut w = matvec(&v)?;
+        if w.len() != dim {
+            return Err(Error::InvalidInput(format!(
+                "tridiagonalize: the product returns {} elements on a space of dimension {dim}",
+                w.len()
+            )));
+        }
+        let alpha = inner(&v, &w).re;
+        for (x, &y) in w.iter_mut().zip(&v) {
+            *x -= y.scale(alpha);
+        }
+        if let Some(previous) = &previous {
+            let beta = betas[betas.len() - 1];
+            for (x, &y) in w.iter_mut().zip(previous) {
+                *x -= y.scale(beta);
+            }
+        }
+        // the basis is kept whole: the new direction is orthogonal to
+        // every vector of it and to the deflating vectors, twice
+        project(&mut w, &basis);
+        project(&mut w, &basis);
+        project(&mut w, deflate);
+        project(&mut w, deflate);
+        let beta = norm(&w);
+        alphas.push(alpha);
+        if beta <= BREAKDOWN * scale(alpha, betas.last()) {
+            // an invariant subspace
+            betas.push(0.0);
+            invariant = basis.len() < m;
+            break;
+        }
+        if basis.len() == m {
+            // the coupling that leaves the basis is dropped
+            betas.push(0.0);
+            break;
+        }
+        betas.push(beta);
+        for x in w.iter_mut() {
+            *x = x.scale(beta.recip());
+        }
+        previous = Some(v);
+        v = w;
+    }
+    Ok(Krylov {
+        basis,
+        alphas,
+        betas,
+        norm: norm_start,
+        invariant,
+        eigen: OnceLock::new(),
+    })
+}
+
+/// The inner product `a^dag b`.
+fn inner(a: &[Complex], b: &[Complex]) -> Complex {
+    a.iter()
+        .zip(b)
+        .map(|(&x, &y)| x.conj() * y)
+        .fold(Complex::ZERO, |sum, term| sum + term)
+}
+
+/// The norm of `v`.
+fn norm(v: &[Complex]) -> f64 {
+    v.iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt()
+}
+
+/// The scale of the tridiagonal matrix at the current step.
+fn scale(alpha: f64, beta: Option<&f64>) -> f64 {
+    alpha.abs().max(beta.copied().unwrap_or(0.0)).max(1.0)
 }
 
 /// The Lanczos tridiagonalization of the Hermitian operator given by its
