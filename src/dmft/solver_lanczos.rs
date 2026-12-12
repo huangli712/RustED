@@ -8,8 +8,9 @@
 
 use std::cell::Cell;
 
+use fir::complex::Complex;
+
 use crate::basis::{BlockBasis, FactorId, Sector, Space};
-use crate::complex::Complex;
 use crate::dmft::{ImpurityInput, ImpurityOutput, ImpuritySolver};
 use crate::error::Error;
 use crate::linalg::{ArnoldiOpts, LanczosOpts, Matrix};

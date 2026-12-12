@@ -6,8 +6,9 @@
 //           of the ground state by Lanczos continued fractions
 //
 
+use fir::complex::Complex;
+
 use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
-use crate::complex::Complex;
 use crate::dmft::{ImpurityInput, ImpurityOutput, ImpuritySolver};
 use crate::error::Error;
 use crate::linalg::{Csr, LanczosOpts, Matrix};

@@ -5,7 +5,8 @@
 // Purpose : the dynamical mean-field loop on the Bethe lattice
 //
 
-use crate::complex::Complex;
+use fir::complex::Complex;
+
 use crate::dmft::{BathMethod, ImpurityInput, ImpurityOutput, ImpuritySolver};
 use crate::error::Error;
 use crate::linalg::Matrix;

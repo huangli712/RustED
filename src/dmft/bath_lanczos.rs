@@ -11,7 +11,8 @@
 
 use std::f64::consts::PI;
 
-use crate::complex::Complex;
+use fir::complex::Complex;
+
 use crate::error::Error;
 use crate::linalg::Matrix;
 

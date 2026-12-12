@@ -5,8 +5,9 @@
 // Purpose : the superconducting dynamical mean-field loop on the Bethe lattice
 //
 
+use fir::complex::Complex;
+
 use crate::basis::FactorId;
-use crate::complex::Complex;
 use crate::dmft::bethe::DmftOpts;
 use crate::dmft::solver::{ImpurityInput, ScBath, ScImpurityInput};
 use crate::error::Error;

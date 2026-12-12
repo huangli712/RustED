@@ -8,11 +8,11 @@
 
 use std::collections::BTreeSet;
 
+use fir::complex::Complex;
 #[cfg(feature = "parallel")]
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 
 use crate::basis::FactorId;
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
 use crate::ops::{Elem, Expr};

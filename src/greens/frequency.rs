@@ -10,11 +10,11 @@ use std::collections::BTreeMap;
 
 use std::f64::consts::PI;
 
+use fir::complex::Complex;
 #[cfg(feature = "parallel")]
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 
 use crate::basis::{FactorId, Space};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::greens::TermList;
 use crate::ops::{Elem, Expr, Term};

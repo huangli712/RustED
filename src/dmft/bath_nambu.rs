@@ -7,7 +7,8 @@
 //           its fit to the hybridization data on the Matsubara axis
 //
 
-use crate::complex::Complex;
+use fir::complex::Complex;
+
 use crate::dmft::BathFitOpts;
 use crate::error::Error;
 use crate::linalg::Matrix;

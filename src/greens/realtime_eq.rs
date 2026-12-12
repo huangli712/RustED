@@ -6,10 +6,10 @@
 //           representation
 //
 
+use fir::complex::Complex;
 #[cfg(feature = "parallel")]
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::greens::Lehmann;
 

@@ -8,8 +8,9 @@
 
 use std::collections::BTreeSet;
 
+use fir::complex::Complex;
+
 use crate::basis::{Factor, FactorId};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::greens::{Lehmann, lehmann::Pair};
 use crate::linalg::Matrix;

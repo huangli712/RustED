@@ -8,8 +8,9 @@
 
 use std::f64::consts::PI;
 
+use fir::complex::Complex;
+
 use crate::basis::{BlockBasis, Charge, Factor, FactorId, Sector, Space, Spin};
-use crate::complex::Complex;
 use crate::dmft::solver_lanczos::LanczosSolver;
 use crate::dmft::solver_t0::GroundState;
 use crate::dmft::{Bath, BathFitOpts, MatrixBath};
