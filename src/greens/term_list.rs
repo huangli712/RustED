@@ -9,57 +9,25 @@
 #[cfg(feature = "parallel")]
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 
-use serde::{Deserialize, Serialize};
-
 use std::f64::consts::PI;
 
 use crate::complex::Complex;
 use crate::error::Error;
 use crate::greens::{Lehmann, LehmannOpts};
 
-/// A term list as deserialized, before its counts are checked against
-/// its rows.
-#[derive(Deserialize)]
-struct TermListData {
-    /// The inverse temperature.
-    beta: f64,
-
-    /// The shifted partition function.
-    z_shift: f64,
-
-    /// The rows.
-    rows: Vec<Row>,
-
-    /// Number of terms before the approximations.
-    original: usize,
-
-    /// Sum of the pruned coefficients.
-    pruned: f64,
-
-    /// The merged-pole bound.
-    merged: f64,
-
-    /// Sum of the weights dropped by the thermal cutoff.
-    omitted: f64,
-}
-
 /// The terms of one channel of a Lehmann representation, materialized
 /// row by row, with the approximations of the options applied and
 /// their error bounds. A zero tolerance switches its approximation
 /// off: the evaluations are then those of `Lehmann`, bit by bit. The
-/// list is serialized with every quantity its evaluations and bounds
-/// read, a deserialized one holding them finite, the weights and the
-/// bounds non-negative and at most `original` terms: the weights are
-/// taken as stored, a merged term is not one of a single pair of
-/// eigenstates.
+/// weights are taken as stored, a merged term is not one of a single
+/// pair of eigenstates.
 ///
 /// A state whose weight is masked (`ThermalState::truncate`) keeps
 /// its terms with the weight zero: they count for `retarded`,
 /// `spectral_function` and `moment`, which weight both ends, and are
 /// left out by `tau` and `iomega`, which take it as the origin of the
 /// trace; the poles touching a masked state are not merged.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(try_from = "TermListData")]
+#[derive(Clone, Debug)]
 pub struct TermList {
     /// The inverse temperature.
     pub(super) beta: f64,
@@ -232,74 +200,8 @@ impl TermList {
     }
 }
 
-impl TryFrom<TermListData> for TermList {
-    type Error = String;
-
-    fn try_from(raw: TermListData) -> Result<TermList, String> {
-        if !raw.beta.is_finite() || raw.beta < 0.0 {
-            return Err(format!(
-                "TermList: beta must be finite and non-negative, got {}",
-                raw.beta
-            ));
-        }
-        if !raw.z_shift.is_finite() || raw.z_shift <= 0.0 {
-            return Err(format!(
-                "TermList: z_shift must be finite and positive, got {}",
-                raw.z_shift
-            ));
-        }
-        for (name, value) in [
-            ("pruned", raw.pruned),
-            ("merged", raw.merged),
-            ("omitted", raw.omitted),
-        ] {
-            if !value.is_finite() || value < 0.0 {
-                return Err(format!(
-                    "TermList: {name} must be finite and non-negative, got {value}"
-                ));
-            }
-        }
-        let len: usize = raw.rows.iter().map(|row| row.terms.len()).sum();
-        if raw.original < len {
-            return Err(format!(
-                "TermList: {len} terms for {} before the approximations",
-                raw.original
-            ));
-        }
-        Ok(TermList {
-            beta: raw.beta,
-            z_shift: raw.z_shift,
-            rows: raw.rows,
-            original: raw.original,
-            pruned: raw.pruned,
-            merged: raw.merged,
-            omitted: raw.omitted,
-        })
-    }
-}
-
-/// A row as deserialized, before its weight is checked.
-#[derive(Deserialize)]
-struct RowData {
-    /// Shifted energy of the target eigenstate.
-    em: f64,
-
-    /// Its thermal weight.
-    wm: f64,
-
-    /// Whether the weight is masked.
-    #[serde(default)]
-    masked: bool,
-
-    /// One term per source eigenstate.
-    terms: Vec<Term>,
-}
-
-/// The terms of one target eigenstate, serialized with its weight. A
-/// deserialized row holds a finite energy and a finite, non-negative
-/// weight.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(try_from = "RowData")]
+/// The terms of one target eigenstate with its weight.
+#[derive(Clone, Debug)]
 pub(super) struct Row {
     /// Shifted energy `E_m - E_min` of the target eigenstate.
     pub(super) em: f64,
@@ -308,69 +210,17 @@ pub(super) struct Row {
     wm: f64,
 
     /// Whether the weight of the target eigenstate is masked: the row
-    /// is then no origin of a trace. A row without a mask is not
-    /// written.
-    #[serde(default, skip_serializing_if = "is_false")]
+    /// is then no origin of a trace.
     pub(super) masked: bool,
 
     /// One term per source eigenstate.
     pub(super) terms: Vec<Term>,
 }
 
-impl TryFrom<RowData> for Row {
-    type Error = String;
-
-    fn try_from(raw: RowData) -> Result<Row, String> {
-        if !raw.em.is_finite() {
-            return Err(format!("TermList: em must be finite, got {}", raw.em));
-        }
-        if !raw.wm.is_finite() || raw.wm < 0.0 {
-            return Err(format!(
-                "TermList: wm must be finite and non-negative, got {}",
-                raw.wm
-            ));
-        }
-        Ok(Row {
-            em: raw.em,
-            wm: raw.wm,
-            masked: raw.masked,
-            terms: raw.terms,
-        })
-    }
-}
-
-/// A term as deserialized, before its weight is checked.
-#[derive(Deserialize)]
-struct TermData {
-    /// Shifted energy of the source eigenstate.
-    en: f64,
-
-    /// The kernel element.
-    coeff: Complex,
-
-    /// The thermal weight `w_m + w_n`.
-    weight: f64,
-
-    /// The coefficient times the weight.
-    strength: Complex,
-
-    /// The residue in the Matsubara transform, `None` in a list written
-    /// before the masking existed.
-    #[serde(default)]
-    matsubara: Option<Complex>,
-
-    /// Whether the weight of the source eigenstate is masked.
-    #[serde(default)]
-    masked: bool,
-}
-
 /// The term `c exp(-(beta - tau) (E_m - E_min)) exp(-tau (E_n -
 /// E_min))` of the imaginary-time Green's function, a pole at
-/// `E_n - E_m`. It is serialized with every quantity the evaluations
-/// and the bounds read, a deserialized one holding them finite, with a
-/// non-negative weight.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-#[serde(try_from = "TermData")]
+/// `E_n - E_m`.
+#[derive(Clone, Copy, Debug)]
 pub(super) struct Term {
     /// Shifted energy `E_n - E_min` of the source eigenstate.
     pub(super) en: f64,
@@ -391,38 +241,7 @@ pub(super) struct Term {
     pub(super) matsubara: Complex,
 
     /// Whether the weight of the source eigenstate is masked.
-    #[serde(default, skip_serializing_if = "is_false")]
     pub(super) masked: bool,
-}
-
-impl TryFrom<TermData> for Term {
-    type Error = String;
-
-    fn try_from(raw: TermData) -> Result<Term, String> {
-        if !raw.en.is_finite() || !raw.coeff.is_finite() || !raw.strength.is_finite() {
-            return Err("TermList: a term is not finite".to_owned());
-        }
-        if !raw.weight.is_finite() || raw.weight < 0.0 {
-            return Err(format!(
-                "TermList: weight must be finite and non-negative, got {}",
-                raw.weight
-            ));
-        }
-        let matsubara = raw
-            .matsubara
-            .unwrap_or_else(|| raw.coeff * Complex::from(raw.weight));
-        if !matsubara.is_finite() {
-            return Err("TermList: a term is not finite".to_owned());
-        }
-        Ok(Term {
-            en: raw.en,
-            coeff: raw.coeff,
-            weight: raw.weight,
-            strength: raw.strength,
-            matsubara,
-            masked: raw.masked,
-        })
-    }
 }
 
 /// A term located by its pole, while poles are merged.
@@ -471,11 +290,6 @@ impl Lehmann {
         }
         build(self.beta, self.z_shift, rows, opts)
     }
-}
-
-/// Whether the flag is false.
-fn is_false(flag: &bool) -> bool {
-    !*flag
 }
 
 /// The row of the target eigenstate of shifted energy `em`, its weight
@@ -1030,117 +844,5 @@ mod tests {
                 .collect();
             assert_eq!(found, expected);
         }
-    }
-
-    /// A list is JSON and comes back with the same evaluations and the
-    /// same bounds, the floats within the rounding of the parser, with
-    /// and without the approximations and for a channel of noise.
-    #[test]
-    fn a_list_is_json_and_comes_back() {
-        let (space, h) = hubbard(3, 1.0, 4.0, 2.0);
-        let beta = 6.0;
-        let state = thermal(&h, &space, beta);
-        let plain = LehmannOpts {
-            channels: vec![
-                (FactorId::new(0), FactorId::new(0)),
-                (FactorId::new(0), FactorId::new(1)),
-                (FactorId::new(0), FactorId::new(2)),
-            ],
-            ..Default::default()
-        };
-        let rough = LehmannOpts {
-            pole_tol: 1e-3,
-            coeff_tol: 1e-4,
-            thermal_cutoff: 1e-6,
-            ..plain.clone()
-        };
-        let lehmann = lehmann_single(&state, plain.clone()).expect("lehmann");
-        let times = grid(beta, 25);
-        let ns: Vec<i64> = (0..8).map(|n| n as i64).collect();
-        let omegas: Vec<f64> = (-4..=4).map(|k| k as f64).collect();
-        // the channel `(0, 1)` is noise, of one site and both spins: it
-        // is kept term by term, then pruned to an empty list
-        for (a, b, opts) in [
-            (0, 0, &plain),
-            (0, 1, &plain),
-            (0, 2, &rough),
-            (0, 1, &rough),
-        ] {
-            let found = lehmann.term_list(a, b, opts).expect("terms");
-            let json = serde_json::to_string(&found).expect("serialize");
-            let back: TermList = serde_json::from_str(&json).expect("deserialize");
-            assert_eq!(back.len(), found.len());
-            assert_eq!(back.original_len(), found.original_len());
-            assert_eq!(back.rows.len(), found.rows.len());
-            assert!(
-                gap(
-                    &found.tau(&times).expect("tau"),
-                    &back.tau(&times).expect("tau")
-                ) <= 1e-13
-            );
-            let x = found.iomega(&ns);
-            let y = back.iomega(&ns);
-            assert!(gap(&x, &y) <= 1e-13);
-            let x = found
-                .spectral_function(&omegas, 0.1)
-                .expect("spectral function");
-            let y = back
-                .spectral_function(&omegas, 0.1)
-                .expect("spectral function");
-            assert!(x.iter().zip(&y).all(|(x, y)| (x - y).abs() <= 1e-13));
-            for (x, y) in [
-                (found.tau_error(), back.tau_error()),
-                (found.spectral_error(0.1), back.spectral_error(0.1)),
-                (found.prune_bound(), back.prune_bound()),
-                (found.merge_bound(), back.merge_bound()),
-                (found.omitted_weight(), back.omitted_weight()),
-            ] {
-                assert!((x - y).abs() <= 1e-13 * x.abs().max(1e-300));
-            }
-        }
-    }
-
-    /// A list that comes back is refused with a negative `beta`, a
-    /// partition function that is not positive, a negative bound or
-    /// weight, or more terms than before the approximations.
-    #[test]
-    fn a_list_is_checked_when_it_comes_back() {
-        let (space, h) = hubbard(3, 1.0, 4.0, 2.0);
-        let state = thermal(&h, &space, 6.0);
-        let lehmann = lehmann_single(
-            &state,
-            LehmannOpts {
-                channels: vec![(FactorId::new(0), FactorId::new(0))],
-                ..Default::default()
-            },
-        )
-        .expect("lehmann");
-        let found = lehmann
-            .term_list(0, 0, &LehmannOpts::default())
-            .expect("terms");
-        assert!(!found.rows.is_empty());
-        let refused = |change: fn(&mut serde_json::Value), what: &str| {
-            let mut value = serde_json::to_value(&found).expect("value");
-            change(&mut value);
-            let error = serde_json::from_value::<TermList>(value).expect_err(what);
-            assert!(error.to_string().contains(what), "{error}");
-        };
-        refused(|v| v["beta"] = serde_json::json!(-1.0), "beta must be");
-        refused(|v| v["z_shift"] = serde_json::json!(0.0), "z_shift must be");
-        refused(|v| v["pruned"] = serde_json::json!(-1.0), "pruned must be");
-        refused(|v| v["merged"] = serde_json::json!(-1.0), "merged must be");
-        refused(
-            |v| v["omitted"] = serde_json::json!(-1.0),
-            "omitted must be",
-        );
-        refused(|v| v["original"] = serde_json::json!(0), "terms for");
-        refused(
-            |v| v["rows"][0]["wm"] = serde_json::json!(-1.0),
-            "wm must be",
-        );
-        refused(
-            |v| v["rows"][0]["terms"][0]["weight"] = serde_json::json!(-1.0),
-            "weight must be",
-        );
     }
 }

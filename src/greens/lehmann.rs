@@ -11,8 +11,6 @@ use std::collections::BTreeSet;
 #[cfg(feature = "parallel")]
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 
-use serde::{Deserialize, Serialize};
-
 use crate::basis::FactorId;
 use crate::complex::Complex;
 use crate::error::Error;
@@ -24,34 +22,9 @@ use crate::capacity::DENSE_BUDGET;
 
 use crate::capacity::{dense, ensure};
 
-/// A pair of connected blocks as deserialized, before its kernels are
-/// checked against its energies.
-#[derive(Deserialize)]
-struct PairData {
-    /// Shifted energies of the target eigenstates.
-    rows: Vec<f64>,
-
-    /// Shifted energies of the source eigenstates.
-    cols: Vec<f64>,
-
-    /// Per target eigenstate, whether its weight is masked.
-    #[serde(default)]
-    row_masked: Vec<bool>,
-
-    /// Per source eigenstate, whether its weight is masked.
-    #[serde(default)]
-    col_masked: Vec<bool>,
-
-    /// Per channel, the kernel or `None`.
-    kernels: Vec<Option<Matrix>>,
-}
-
-/// The Lehmann terms of one pair of connected blocks, serialized with
-/// its energies and its kernels, `null` for a channel without one. A
-/// deserialized pair holds finite energies and, per channel, a kernel
-/// of the shape of the pair.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(try_from = "PairData")]
+/// The Lehmann terms of one pair of connected blocks with its
+/// energies and its kernels, `None` for a channel without one.
+#[derive(Clone, Debug)]
 pub(super) struct Pair {
     /// Shifted energies `E_m - E_min` of the target eigenstates (rows).
     pub(super) rows: Vec<f64>,
@@ -60,13 +33,10 @@ pub(super) struct Pair {
     pub(super) cols: Vec<f64>,
 
     /// Per target eigenstate, whether its thermal weight is masked: it
-    /// is then no origin of a trace and has the weight zero. A list
-    /// without a mask is not written.
-    #[serde(skip_serializing_if = "none_masked")]
+    /// is then no origin of a trace and has the weight zero.
     pub(super) row_masked: Vec<bool>,
 
     /// Per source eigenstate, whether its thermal weight is masked.
-    #[serde(skip_serializing_if = "none_masked")]
     pub(super) col_masked: Vec<bool>,
 
     /// Per channel, the kernel `<m|F_a|n><n|F_b|m>` of the Lehmann sum:
@@ -75,39 +45,8 @@ pub(super) struct Pair {
     pub(super) kernels: Vec<Option<Matrix>>,
 }
 
-impl TryFrom<PairData> for Pair {
-    type Error = String;
-
-    fn try_from(raw: PairData) -> Result<Pair, String> {
-        if raw.rows.iter().chain(&raw.cols).any(|e| !e.is_finite()) {
-            return Err("Pair: an energy is not finite".to_owned());
-        }
-        if raw
-            .kernels
-            .iter()
-            .flatten()
-            .any(|k| k.nrows() != raw.rows.len() || k.ncols() != raw.cols.len())
-        {
-            return Err(format!(
-                "Pair: a kernel does not have the shape {}x{} of the pair",
-                raw.rows.len(),
-                raw.cols.len()
-            ));
-        }
-        let row_masked = masks(raw.row_masked, raw.rows.len(), "target eigenstates")?;
-        let col_masked = masks(raw.col_masked, raw.cols.len(), "source eigenstates")?;
-        Ok(Pair {
-            rows: raw.rows,
-            cols: raw.cols,
-            row_masked,
-            col_masked,
-            kernels: raw.kernels,
-        })
-    }
-}
-
 /// Options of the single-particle Lehmann representation.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub struct LehmannOpts {
     /// The channels `(a, b)` of `G_ab(tau) = -<T c_a(tau) c^dag_b>`.
     pub channels: Vec<(FactorId, FactorId)>,
@@ -142,33 +81,11 @@ impl Default for LehmannOpts {
     }
 }
 
-/// A representation as deserialized, before its channels and its pairs
-/// are checked against its modes.
-#[derive(Deserialize)]
-struct LehmannData {
-    /// The inverse temperature.
-    beta: f64,
-
-    /// The shifted partition function.
-    z_shift: f64,
-
-    /// The modes of the channels.
-    modes: Vec<FactorId>,
-
-    /// The channels, as pairs of indices into `modes`.
-    channels: Vec<(usize, usize)>,
-
-    /// The connected pairs of blocks.
-    pairs: Vec<Pair>,
-}
-
-/// The single-particle Lehmann representation of the chosen channels,
-/// serialized with its pairs. A deserialized representation holds
-/// distinct modes, channels indexing them and, on every pair, one
-/// kernel per channel: its evaluations do not depend on a space, so
-/// the modes are not checked against one.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(try_from = "LehmannData")]
+/// The single-particle Lehmann representation of the chosen channels
+/// and its pairs: distinct modes, channels indexing them and, on every
+/// pair, one kernel per channel. Its evaluations do not depend on a
+/// space.
+#[derive(Clone, Debug)]
 pub struct Lehmann {
     /// The inverse temperature.
     pub(super) beta: f64,
@@ -350,70 +267,6 @@ impl Lehmann {
             }
         }
         sum
-    }
-}
-
-impl TryFrom<LehmannData> for Lehmann {
-    type Error = String;
-
-    fn try_from(raw: LehmannData) -> Result<Lehmann, String> {
-        if !raw.beta.is_finite() || raw.beta < 0.0 {
-            return Err(format!(
-                "Lehmann: beta must be finite and non-negative, got {}",
-                raw.beta
-            ));
-        }
-        if !raw.z_shift.is_finite() || raw.z_shift <= 0.0 {
-            return Err(format!(
-                "Lehmann: z_shift must be finite and positive, got {}",
-                raw.z_shift
-            ));
-        }
-        if (0..raw.modes.len()).any(|a| raw.modes[..a].contains(&raw.modes[a])) {
-            return Err("Lehmann: a mode appears twice".to_owned());
-        }
-        if raw
-            .channels
-            .iter()
-            .any(|&(a, b)| a >= raw.modes.len() || b >= raw.modes.len())
-        {
-            return Err(format!(
-                "Lehmann: a channel does not index the {} modes",
-                raw.modes.len()
-            ));
-        }
-        if raw
-            .pairs
-            .iter()
-            .any(|pair| pair.kernels.len() != raw.channels.len())
-        {
-            return Err(format!(
-                "Lehmann: a pair does not carry one kernel per channel, {} channels",
-                raw.channels.len()
-            ));
-        }
-        Ok(Lehmann {
-            beta: raw.beta,
-            z_shift: raw.z_shift,
-            modes: raw.modes,
-            channels: raw.channels,
-            pairs: raw.pairs,
-        })
-    }
-}
-
-/// Whether no state is masked.
-fn none_masked(masked: &[bool]) -> bool {
-    masked.iter().all(|&state| !state)
-}
-
-/// The masks of the `len` states: an absent list, written before the
-/// masking existed, masks nothing; one of another length is refused.
-fn masks(masked: Vec<bool>, len: usize, what: &str) -> Result<Vec<bool>, String> {
-    match masked.len() {
-        0 => Ok(vec![false; len]),
-        found if found == len => Ok(masked),
-        found => Err(format!("Pair: {found} masks for the {len} {what}")),
     }
 }
 
@@ -800,149 +653,6 @@ mod tests {
             assert_eq!(found, expected);
         }
     }
-
-    /// The representation of `G_00` and `G_03` of the 3-site chain on
-    /// its spin-resolved sectors, the modes being `0` and `3`: the
-    /// second channel keeps no kernel.
-    fn spin_resolved() -> Lehmann {
-        let (space, h) = hubbard(3, 1.0, 4.0, 2.0);
-        let blocks: Vec<BlockBasis> = (0..=3)
-            .flat_map(|up| (0..=3).map(move |down| (up, down)))
-            .map(|(up, down)| {
-                BlockBasis::Fock(
-                    Sector::new(&space, &[Charge::NUp(up), Charge::NDown(down)]).expect("sector"),
-                )
-            })
-            .collect();
-        let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
-        let state = ThermalState::new(diag, 6.0).expect("thermal state");
-        lehmann_single(
-            &state,
-            LehmannOpts {
-                channels: vec![
-                    (FactorId::new(0), FactorId::new(0)),
-                    (FactorId::new(0), FactorId::new(3)),
-                ],
-                ..Default::default()
-            },
-        )
-        .expect("lehmann")
-    }
-
-    /// A representation is JSON and comes back with the same values, the
-    /// floats within the rounding of the parser, a channel without a
-    /// kernel staying without one.
-    #[test]
-    fn a_representation_is_json_and_comes_back() {
-        let found = spin_resolved();
-        assert!(!found.pairs.is_empty());
-        assert!(found.pairs.iter().all(|pair| pair.kernels[0].is_some()));
-        assert!(found.pairs.iter().all(|pair| pair.kernels[1].is_none()));
-        let json = serde_json::to_string(&found).expect("serialize");
-        let back: Lehmann = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(back.modes, found.modes);
-        assert_eq!(back.channels, found.channels);
-        assert!((back.beta - found.beta).abs() <= 1e-14);
-        assert!(((back.z_shift - found.z_shift) / found.z_shift).abs() <= 1e-14);
-        assert_eq!(back.pairs.len(), found.pairs.len());
-        for (x, y) in back.pairs.iter().zip(&found.pairs) {
-            assert_eq!(x.rows.len(), y.rows.len());
-            assert_eq!(x.cols.len(), y.cols.len());
-            assert_eq!(x.kernels.len(), y.kernels.len());
-            assert!(
-                x.rows
-                    .iter()
-                    .zip(&y.rows)
-                    .all(|(x, y)| (x - y).abs() <= 1e-13)
-            );
-            assert!(
-                x.cols
-                    .iter()
-                    .zip(&y.cols)
-                    .all(|(x, y)| (x - y).abs() <= 1e-13)
-            );
-            for (x, y) in x.kernels.iter().zip(&y.kernels) {
-                assert_eq!(x.is_some(), y.is_some());
-                if let (Some(x), Some(y)) = (x, y) {
-                    assert!(
-                        x.raw()
-                            .iter()
-                            .zip(y.raw())
-                            .all(|(x, y)| (*x - *y).abs() <= 1e-13)
-                    );
-                }
-            }
-        }
-        let grid = [0.0, 3.0, 6.0];
-        for (a, b) in [(0, 0), (0, 1)] {
-            let x = found.tau(a, b, &grid).expect("tau");
-            let y = back.tau(a, b, &grid).expect("tau");
-            assert!(x.iter().zip(&y).all(|(x, y)| (*x - *y).abs() <= 1e-13));
-        }
-    }
-
-    /// A representation that comes back is refused with a channel that
-    /// does not index its modes, a mode twice, a pair without one kernel
-    /// per channel, a kernel of another shape than its pair, a negative
-    /// `beta` or a partition function that is not positive.
-    #[test]
-    fn a_representation_is_checked_when_it_comes_back() {
-        let found = spin_resolved();
-        let refused = |change: fn(&mut serde_json::Value), what: &str| {
-            let mut value = serde_json::to_value(&found).expect("value");
-            change(&mut value);
-            let error = serde_json::from_value::<Lehmann>(value).expect_err(what);
-            assert!(error.to_string().contains(what), "{error}");
-        };
-        refused(
-            |v| v["channels"][0] = serde_json::json!([0, 7]),
-            "does not index",
-        );
-        refused(|v| v["modes"][1] = serde_json::json!(0), "appears twice");
-        refused(
-            |v| {
-                v["pairs"][0]["kernels"]
-                    .as_array_mut()
-                    .expect("kernels")
-                    .pop();
-            },
-            "one kernel per channel",
-        );
-        refused(
-            |v| {
-                v["pairs"][0]["kernels"][0] =
-                    serde_json::json!({"rows": 1, "cols": 1, "data": [{"re": 0.0, "im": 0.0}]})
-            },
-            "the shape",
-        );
-        refused(|v| v["beta"] = serde_json::json!(-1.0), "beta must be");
-        refused(|v| v["z_shift"] = serde_json::json!(0.0), "z_shift must be");
-    }
-
-    /// The options are JSON and come back, the floats within the
-    /// rounding of the parser.
-    #[test]
-    fn the_options_are_json() {
-        let opts = LehmannOpts {
-            channels: vec![(FactorId::new(0), FactorId::new(1))],
-            budget: 1234,
-            pole_tol: 1e-3,
-            coeff_tol: 1e-4,
-            thermal_cutoff: 1e-6,
-        };
-        let json = serde_json::to_string(&opts).expect("serialize");
-        let back: LehmannOpts = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(back.channels, opts.channels);
-        assert_eq!(back.budget, 1234);
-        for (x, y) in [
-            (back.pole_tol, 1e-3),
-            (back.coeff_tol, 1e-4),
-            (back.thermal_cutoff, 1e-6),
-        ] {
-            assert!((x - y).abs() <= 1e-12 * y);
-        }
-    }
-
     /// A masked state is no origin of a trace and counts with the weight
     /// zero where both ends are weighted: the single level with
     /// `e^{-beta eps} = 1/4` truncated at `0.3` loses `0.2`, and
@@ -1009,11 +719,10 @@ mod tests {
         assert!((g0 + Complex::from(1.0 - n)).abs() <= cut.omitted * (1.0 + 1e-12));
     }
 
-    /// The masks are JSON: a masked representation comes back with its
-    /// masks and the same values, one without a mask writes none, and a
-    /// mask of another length than the states of its pair is refused.
+    /// A masked state is masked in its pair, and a state without a
+    /// masked one leaves every mask unset.
     #[test]
-    fn the_masks_are_json() {
+    fn the_masks_follow_the_truncation() {
         let (beta, u) = (20.0, 3.0);
         let (space, h, up, _) = atom(u, u / 2.0);
         let state = thermal(&h, &space, beta);
@@ -1026,19 +735,7 @@ mod tests {
                 .iter()
                 .any(|pair| pair.row_masked.iter().any(|&m| m))
         );
-        let json = serde_json::to_string(&found).expect("serialize");
-        let back: Lehmann = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(back.pairs.len(), found.pairs.len());
-        for (x, y) in back.pairs.iter().zip(&found.pairs) {
-            assert_eq!(x.row_masked, y.row_masked);
-            assert_eq!(x.col_masked, y.col_masked);
-        }
-        let taus = [0.0, 4.0, 10.0, beta];
-        let x = found.tau(0, 0, &taus).expect("tau");
-        let y = back.tau(0, 0, &taus).expect("tau");
-        assert!(x.iter().zip(&y).all(|(x, y)| (*x - *y).abs() <= 1e-13));
-
-        // without a masked state the representation writes no mask
+        // without a masked state no mask is set
         let plain = lehmann_single(&state, opts).expect("lehmann");
         assert!(
             plain
@@ -1046,23 +743,6 @@ mod tests {
                 .iter()
                 .all(|pair| pair.row_masked.iter().all(|&m| !m))
         );
-        let json = serde_json::to_string(&plain).expect("serialize");
-        assert!(!json.contains("masked"), "{json}");
-        let back: Lehmann = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(
-            back.tau(0, 0, &taus).expect("tau"),
-            plain.tau(0, 0, &taus).expect("tau")
-        );
-
-        let mut value = serde_json::to_value(&found).expect("value");
-        let pair = found
-            .pairs
-            .iter()
-            .position(|pair| pair.rows.len() != 1)
-            .expect("a pair of two rows");
-        value["pairs"][pair]["row_masked"] = serde_json::json!([true]);
-        let error = serde_json::from_value::<Lehmann>(value).expect_err("length");
-        assert!(error.to_string().contains("masks for"), "{error}");
     }
 
     /// A cutoff of zero changes nothing: the representation of the state
