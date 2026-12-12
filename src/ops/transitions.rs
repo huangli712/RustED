@@ -14,11 +14,12 @@ use std::mem::size_of;
 
 use fir::complex::Complex;
 
-use crate::basis::{BlockBasis, Factor, Sector, Space, State};
+use crate::basis::{Factor, Sector, Space, State};
 use crate::dense::Matrix;
 use crate::error::Error;
 use crate::iterative::Csr;
 use crate::ops::{Elem, Expr};
+use crate::symmetry::BlockBasis;
 
 use crate::capacity::DENSE_BUDGET;
 
@@ -374,6 +375,25 @@ pub(crate) fn leaking(space: &Space, sector: &Sector, exprs: &[Expr]) -> Result<
         .count())
 }
 
+impl Sector {
+    /// Number of pairs of a state of the sector and a target state
+    /// outside of it that the sum of the `ops` maps onto each other at
+    /// time zero. The terms of all the `ops` are applied to every state
+    /// of the sector and their amplitudes are summed per state and
+    /// target state, the rounding carried along as for a transition
+    /// table; the pairs whose sum does not vanish are counted. Zero
+    /// means that the operators map the sector into itself:
+    /// applications cancelling between the terms do not count.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` when an operator names a factor
+    /// outside `space`, does not act on the kind of factor it names or
+    /// holds a term with a non-finite coefficient.
+    pub fn leaking(&self, space: &Space, ops: &[Expr]) -> Result<usize, Error> {
+        leaking(space, self, ops)
+    }
+}
+
 /// The applications `outside`, a `(column, target state, value)` each,
 /// sorted by `(column, target state)` with the applications of equal
 /// pairs summed: one `(column, target state, sum)` per pair, in a list
@@ -530,8 +550,9 @@ mod tests {
 
     use std::sync::Arc;
 
-    use crate::basis::{Charge, FactorId, Projection, Spin};
+    use crate::basis::{Charge, FactorId, Spin};
     use crate::ops::{Coef, Term};
+    use crate::symmetry::Projection;
 
     use crate::models::hubbard_chain;
     use crate::ops::hermitian_pair;

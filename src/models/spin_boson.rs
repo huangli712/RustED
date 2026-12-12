@@ -80,9 +80,10 @@ pub fn spin_boson_model(parameters: &SpinBoson) -> Result<Model, Error> {
 mod tests {
     use super::*;
 
-    use crate::basis::{BlockBasis, Sector};
+    use crate::basis::Sector;
     use crate::dense::Matrix;
     use crate::diagonalization::{DiagOpts, Diagonalized};
+    use crate::symmetry::BlockBasis;
 
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;

@@ -200,9 +200,10 @@ pub fn kondo_lattice(
 mod tests {
     use super::*;
 
-    use crate::basis::{BlockBasis, Charge, Sector};
+    use crate::basis::{Charge, Sector};
     use crate::dense::Matrix;
     use crate::diagonalization::{DiagOpts, Diagonalized};
+    use crate::symmetry::BlockBasis;
 
     use crate::diagonalization::diagonalize;
 

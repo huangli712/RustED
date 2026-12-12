@@ -22,10 +22,11 @@ use rayon::iter::{
 #[cfg(feature = "parallel")]
 use rayon::slice::ParallelSliceMut;
 
-use crate::basis::{BlockBasis, Kind, Sector, Space, State};
+use crate::basis::{Sector, Space, State};
 use crate::dense::Matrix;
 use crate::error::Error;
 use crate::iterative::Csr;
+use crate::symmetry::{BlockBasis, Kind};
 
 use crate::ops::step::Step;
 use crate::ops::{Compiled, Entry, Expr, TransitionTable};
@@ -1972,11 +1973,11 @@ mod tests {
 
     use super::*;
 
-    use crate::basis::{Charge, Factor, FactorId, Kind, Projection, Spin};
+    use crate::basis::{Charge, Factor, FactorId, Spin};
     use crate::dense::Matrix;
     use crate::models::Heisenberg;
     use crate::ops::{Elem, Term};
-    use crate::symmetry::{Method, Parity, PointGroup, Translation, Z2};
+    use crate::symmetry::{Kind, Method, Parity, PointGroup, Projection, Translation, Z2};
     use crate::testing::Rng;
 
     use crate::iterative::orthogonalize;

@@ -33,7 +33,6 @@ pub(crate) use transitions::HERMITICITY_TOLERANCE;
 
 pub(crate) use step::compile;
 pub(crate) use transitions::carried;
-pub(crate) use transitions::leaking;
 
 pub(crate) use apply::occupation;
 pub(crate) use spin::spin_of;

@@ -240,8 +240,9 @@ fn moriya(a: FactorId, b: FactorId, vector: &[f64; 3], dm: f64) -> Vec<Term> {
 mod tests {
     use super::*;
 
-    use crate::basis::{BlockBasis, Sector};
+    use crate::basis::Sector;
     use crate::diagonalization::{DiagOpts, Diagonalized};
+    use crate::symmetry::BlockBasis;
 
     use crate::diagonalization::diagonalize;
 
