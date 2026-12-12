@@ -439,7 +439,7 @@ mod tests {
     use fir::complex::Complex;
 
     use crate::atomic::{CoulombTensor, Shell, Shells};
-    use crate::basis::{BlockBasis, Factor, FactorId, Sector, Space, Spin, State};
+    use crate::basis::{Factor, FactorId, Sector, Space, Spin, State};
     use crate::dense::Matrix;
     use crate::diagonalization::{DiagOpts, diagonalize};
     use crate::ops::{Elem, Term};
@@ -447,6 +447,7 @@ mod tests {
     use crate::spectroscopy::{
         Light, RixsOpts, Transition, TransitionKind, spectroscopy_sectors, transition_operators,
     };
+    use crate::symmetry::BlockBasis;
 
     use crate::atomic::{coulomb_expr, spin_orbit};
     use crate::dense::eigh;

@@ -138,10 +138,11 @@ mod tests {
     use serde_json::Value;
 
     use crate::atomic::{CoulombTensor, InterShell, Shell, Shells};
-    use crate::basis::{BlockBasis, Factor, FactorId, Sector, Space, Spin};
+    use crate::basis::{Factor, FactorId, Sector, Space, Spin};
     use crate::diagonalization::DiagOpts;
     use crate::models::{Hopping, Lattice};
     use crate::ops::Term;
+    use crate::symmetry::BlockBasis;
 
     use crate::atomic::{coulomb_expr, spin_orbit};
     use crate::diagonalization::diagonalize;

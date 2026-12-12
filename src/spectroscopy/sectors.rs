@@ -160,11 +160,12 @@ mod tests {
 
     use fir::complex::Complex;
 
-    use crate::basis::{BlockBasis, Spin};
+    use crate::basis::Spin;
     use crate::dense::eigh;
     use crate::diagonalization::{DiagOpts, Diagonalized, diagonalize};
     use crate::ops::{Elem, Term};
     use crate::spectroscopy::TransitionKind;
+    use crate::symmetry::BlockBasis;
 
     /// A space of `n` fermionic modes on one site, `orbital` the index.
     fn space(n: usize) -> (Space, Vec<FactorId>) {

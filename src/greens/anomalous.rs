@@ -258,9 +258,10 @@ pub fn anomalous_single(ts: &ThermalState, opts: AnomalousOpts) -> Result<Anomal
 mod tests {
     use super::*;
 
-    use crate::basis::{BlockBasis, Sector, Space, Spin};
+    use crate::basis::{Sector, Space, Spin};
     use crate::diagonalization::DiagOpts;
     use crate::greens::LehmannOpts;
+    use crate::symmetry::BlockBasis;
 
     use crate::diagonalization::diagonalize;
     use crate::greens::lehmann_single;

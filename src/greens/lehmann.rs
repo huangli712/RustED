@@ -403,9 +403,10 @@ mod tests {
 
     use std::f64::consts::PI;
 
-    use crate::basis::{BlockBasis, Charge, Factor, Sector, Space, Spin};
+    use crate::basis::{Charge, Factor, Sector, Space, Spin};
     use crate::diagonalization::{DiagOpts, ThermalState};
     use crate::ops::Term;
+    use crate::symmetry::BlockBasis;
 
     use crate::diagonalization::diagonalize;
     use crate::testing::{atom, empty_level, hubbard, quarter_level, thermal};
