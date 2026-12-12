@@ -17,8 +17,6 @@ use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 #[cfg(feature = "parallel")]
 use rayon::slice::{ParallelSlice, ParallelSliceMut};
 
-use serde::{Deserialize, Serialize};
-
 use crate::basis::Shard;
 use crate::complex::Complex;
 use crate::error::Error;
@@ -86,7 +84,7 @@ thread_local! {
 type Product<'a> = dyn Fn(&[Complex]) -> Result<Vec<Complex>, Error> + 'a;
 
 /// The eigensolver of a search for the lowest eigenpairs.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Eigensolver {
     /// The Lanczos method, the default: the product of the operator
     /// alone.
@@ -494,7 +492,7 @@ struct Verdict {
 }
 
 /// The options of the Lanczos eigensolver.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct LanczosOpts {
     /// Number of lowest eigenpairs wanted.
     pub n_eigen: usize,
@@ -518,28 +516,23 @@ pub struct LanczosOpts {
     /// and a search that thick-restarted is run again from another
     /// pseudo-random start beside its result; `Error::CapacityExceeded`
     /// when the budget holds neither.
-    #[serde(default = "default_budget")]
     pub budget: usize,
 
     /// Largest number of thick restarts of one pass of the search. A
     /// positive number, `DEFAULT_RESTARTS` by default.
-    #[serde(default = "default_restarts")]
     pub max_restarts: usize,
 
     /// The shard of the blocks the options are handed with: only the
     /// blocks at the positions `b` of the complete list with
     /// `b % count == index` are processed, all of them when `None`.
-    #[serde(default)]
     pub shard: Option<Shard>,
 
     /// The eigensolver of the search.
-    #[serde(default)]
     pub method: Eigensolver,
 
     /// Number of correction vectors one round of the Davidson method adds
     /// to its subspace at most. A positive number, `DEFAULT_BLOCK` by
     /// default.
-    #[serde(default = "default_block")]
     pub block: usize,
 }
 
@@ -615,21 +608,6 @@ impl Lanczos {
             iterations,
         }
     }
-}
-
-/// The default budget of the vectors of the solver.
-fn default_budget() -> usize {
-    DENSE_BUDGET
-}
-
-/// The default largest number of thick restarts.
-fn default_restarts() -> usize {
-    DEFAULT_RESTARTS
-}
-
-/// The default number of correction vectors of the Davidson method.
-fn default_block() -> usize {
-    DEFAULT_BLOCK
 }
 
 /// The `opts.n_eigen` lowest eigenpairs `H v = theta v` of the
@@ -1617,38 +1595,6 @@ mod tests {
         assert!((found.eigenvalues()[0] - 0.5).abs() < 1e-14);
         assert!(found.iterations() > 2);
         assert!((found.eigenvector(0)[4].abs() - 1.0).abs() < 1e-10);
-    }
-
-    /// The options are JSON and come back, the start vector, the shard,
-    /// the eigensolver and the block included; the options written
-    /// without the budget, the restarts, the shard, the eigensolver and
-    /// the block, the format before they existed, are read with their
-    /// defaults.
-    #[test]
-    fn the_options_are_json() {
-        let opts = LanczosOpts {
-            n_eigen: 2,
-            max_iter: 40,
-            tol: 1e-8,
-            start: Some(vec![Complex::ONE, Complex::I]),
-            budget: 4096,
-            max_restarts: 7,
-            shard: Some(Shard::new(1, 3).expect("shard")),
-            method: Eigensolver::Davidson,
-            block: 4,
-        };
-        let json = serde_json::to_string(&opts).expect("serialize");
-        let back: LanczosOpts = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(back, opts);
-
-        let old: LanczosOpts =
-            serde_json::from_str(r#"{"n_eigen":1,"max_iter":100,"tol":1e-10,"start":null}"#)
-                .expect("the options without the budget, the restarts and the shard");
-        assert_eq!(old.budget, DENSE_BUDGET);
-        assert_eq!(old.max_restarts, DEFAULT_RESTARTS);
-        assert_eq!(old.shard, None);
-        assert_eq!(old.method, Eigensolver::Lanczos);
-        assert_eq!(old.block, DEFAULT_BLOCK);
     }
 
     /// A start vector whose Krylov space closes exactly at the 20th

@@ -16,8 +16,6 @@ use rayon::slice::{ParallelSlice, ParallelSliceMut};
 #[cfg(feature = "parallel")]
 use rayon::current_num_threads;
 
-use serde::{Deserialize, Serialize};
-
 use crate::complex::Complex;
 
 /// The bytes of rows of a product one block holds: the block stays in the
@@ -29,27 +27,8 @@ const BLOCK_BYTES: usize = 1 << 19;
 #[cfg(feature = "parallel")]
 const PARALLEL_PRODUCT: usize = 1 << 22;
 
-/// A matrix as deserialized, before its shape is checked against its
-/// elements.
-#[derive(Deserialize)]
-struct MatrixData {
-    /// Number of rows.
-    rows: usize,
-
-    /// Number of columns.
-    cols: usize,
-
-    /// Row-major elements.
-    data: Vec<Complex>,
-}
-
-/// Dense complex matrix, row-major: its shape and its row-major elements
-/// serialized, a deserialized matrix holding the elements its shape
-/// announces, all finite. The floats come back within the rounding of
-/// the JSON parser: `serde_json` parses them exactly with its
-/// `float_roundtrip` feature.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(try_from = "MatrixData")]
+/// Dense complex matrix, row-major.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Matrix {
     /// Number of rows.
     rows: usize,
@@ -285,43 +264,8 @@ impl Matrix {
     }
 }
 
-impl Serialize for Matrix {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        self.as_view().serialize(serializer)
-    }
-}
-
-impl TryFrom<MatrixData> for Matrix {
-    type Error = String;
-
-    fn try_from(raw: MatrixData) -> Result<Matrix, String> {
-        let expected = elements(raw.rows, raw.cols)
-            .ok_or_else(|| format!("Matrix: the shape {}x{} overflows", raw.rows, raw.cols))?;
-        if expected != raw.data.len() {
-            return Err(format!(
-                "Matrix: {} elements for a {}x{} matrix, {} announced",
-                expected,
-                raw.rows,
-                raw.cols,
-                raw.data.len()
-            ));
-        }
-        if raw.data.iter().any(|z| !z.is_finite()) {
-            return Err("Matrix: an element is not finite".to_owned());
-        }
-        Ok(Matrix {
-            rows: raw.rows,
-            cols: raw.cols,
-            data: raw.data,
-        })
-    }
-}
-
 /// A borrowed view of a row-major `rows * cols` slice.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MatrixRef<'a> {
     /// Number of rows.
     rows: usize,
@@ -406,43 +350,6 @@ mod tests {
     use super::*;
 
     use crate::testing::Rng;
-
-    /// A matrix is its shape and its row-major elements in JSON, a
-    /// complex number its two parts; a deserialized matrix holds the
-    /// elements its shape announces, all finite.
-    #[test]
-    fn serde_round_trip() {
-        let m = Matrix::from_vec(
-            2,
-            2,
-            vec![
-                Complex::ONE,
-                Complex::new(0.0, -0.5),
-                Complex::from(-2.25),
-                Complex::ZERO,
-            ],
-        );
-        let json = serde_json::to_string(&m).expect("serialize");
-        assert_eq!(
-            json,
-            r#"{"rows":2,"cols":2,"data":[{"re":1.0,"im":0.0},{"re":0.0,"im":-0.5},{"re":-2.25,"im":0.0},{"re":0.0,"im":0.0}]}"#
-        );
-        let back: Matrix = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(back, m);
-        let err =
-            serde_json::from_str::<Matrix>(r#"{"rows":2,"cols":2,"data":[{"re":1.0,"im":0.0}]}"#)
-                .expect_err("fewer elements than the shape");
-        assert!(err.to_string().contains("elements"), "{err}");
-        let err =
-            serde_json::from_str::<Matrix>(r#"{"rows":18446744073709551615,"cols":2,"data":[]}"#)
-                .expect_err("an overflowing shape");
-        assert!(err.to_string().contains("overflow"), "{err}");
-        assert!(
-            serde_json::from_str::<Matrix>(r#"{"rows":1,"cols":1,"data":[{"re":null,"im":0.0}]}"#)
-                .is_err(),
-            "an element that is not a number"
-        );
-    }
 
     /// Constructors, element access and the real conversion round-trip.
     #[test]
