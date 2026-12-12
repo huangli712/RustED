@@ -12,9 +12,9 @@ use fir::complex::Complex;
 
 use crate::basis::{Factor, FactorId};
 use crate::correlation::multi_time::{Chain, Links};
+use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
-use crate::spectrum::ThermalState;
 
 use crate::capacity::DENSE_BUDGET;
 
@@ -292,9 +292,9 @@ mod tests {
 
     use crate::basis::{BlockBasis, Sector, Space, Spin};
     use crate::correlation::{MultiTime, MultiTimeOpts};
-    use crate::spectrum::DiagOpts;
+    use crate::diagonalization::DiagOpts;
 
-    use crate::spectrum::diagonalize;
+    use crate::diagonalization::diagonalize;
     use crate::testing::{hubbard, thermal};
 
     /// The Hubbard atom `U n_up n_down - mu (n_up + n_down)`, the mode

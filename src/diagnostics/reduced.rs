@@ -12,9 +12,9 @@ use fir::complex::Complex;
 
 use crate::basis::{BlockBasis, Factor, FactorId, Space, State};
 use crate::dense::Matrix;
+use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::ops::Action;
-use crate::spectrum::ThermalState;
 
 use crate::capacity::{DENSE_BUDGET, EIGH_COPIES};
 
@@ -526,18 +526,18 @@ mod tests {
     use std::slice::from_ref;
 
     use crate::basis::{Charge, Sector, Spin};
+    use crate::diagonalization::{BlockSpectrum, DiagOpts};
     use crate::iterative::LanczosOpts;
     use crate::models::{Exchange, Hopping, Lattice};
     use crate::ops::{Elem, Expr};
-    use crate::spectrum::{BlockSpectrum, DiagOpts};
     use crate::symmetry::Translation;
     use crate::testing::Rng;
 
     use crate::dense::eigh;
+    use crate::diagonalization::{diagonalize, diagonalize_lowest};
     use crate::iterative::norm;
     use crate::models::{heisenberg_lattice, hubbard_dimer, hubbard_lattice};
     use crate::ops::constant;
-    use crate::spectrum::{diagonalize, diagonalize_lowest};
     use crate::testing::{fock_blocks, hubbard, ring_translation};
 
     /// A fermionic mode of the `site`.

@@ -55,13 +55,13 @@
 //! `basis` builds the Fock sectors, `ops` the operator expressions and
 //! spin operators, `dense` and `iterative` the dense and the iterative
 //! linear algebra, `lineshape` the Gaussian, Lorentzian and Voigt line
-//! shapes, `spectrum` the diagonalization and thermal states,
-//! `stochastic` the finite-temperature Lanczos, canonical TPQ and Krylov
-//! dynamics, `diagnostics` the reduced density matrices, entanglement,
-//! level statistics, Kramers partners and static spin observables,
-//! `greens` and `correlation` the Green's and Lehmann correlation
-//! functions, `realtime` the propagation in time, `symmetry` the
-//! conserved charges, `atomic` the angular momentum algebra, crystal
+//! shapes, `diagonalization` the exact and the partial diagonalization
+//! and the thermal states, `stochastic` the finite-temperature Lanczos,
+//! canonical TPQ and Krylov dynamics, `diagnostics` the reduced density
+//! matrices, entanglement, level statistics, Kramers partners and static
+//! spin observables, `greens` and `correlation` the Green's and Lehmann
+//! correlation functions, `realtime` the propagation in time, `symmetry`
+//! the conserved charges, `atomic` the angular momentum algebra, crystal
 //! fields, Coulomb tensors and atomic data, `models` the Hubbard,
 //! Kanamori, spin, Kondo, spin-boson and impurity models, `spectroscopy`
 //! the X-ray spectra, `dmft` the impurity solver, the bath
@@ -79,6 +79,7 @@ mod capacity;
 mod correlation;
 mod dense;
 mod diagnostics;
+mod diagonalization;
 mod dmft;
 mod error;
 mod greens;
@@ -88,7 +89,6 @@ mod models;
 mod ops;
 mod realtime;
 mod spectroscopy;
-mod spectrum;
 mod stochastic;
 mod symmetry;
 
@@ -100,6 +100,10 @@ pub use correlation::{
 };
 pub use dense::{Matrix, MatrixRef};
 pub use diagnostics::{DiagonalEnsemble, Kramers, LevelStatistics, SpinCorrelation};
+pub use diagonalization::{
+    BlockSpectrum, DiagOpts, Diagonalized, GroundLevel, PartialBlock, PartialSpectrum,
+    PartialThermal, ThermalState, Truncated,
+};
 pub use dmft::{
     Bath, BathFit, BathFitOpts, BathMethod, DmftHistory, DmftOpts, DmftStep, FitStatus,
     FullSpectrum, GroundState, GroupAction, ImpurityInput, ImpurityOutput, ImpuritySolver,
@@ -125,10 +129,6 @@ pub use realtime::{
 pub use spectroscopy::{
     Analysis, Geometry, Light, Phonon, RixsOpts, Rotation, Spectrum, Spectrum2D, Transient,
     Transition, TransitionKind, XasOpts, XpsOpts,
-};
-pub use spectrum::{
-    BlockSpectrum, DiagOpts, Diagonalized, GroundLevel, PartialBlock, PartialSpectrum,
-    PartialThermal, ThermalState, Truncated,
 };
 pub use stochastic::{
     Drude, Dynamics, DynamicsOpts, DynamicsPart, Estimate, Ftlm, FtlmOpts, FtlmPart, Ltlm,
@@ -157,6 +157,7 @@ pub use diagnostics::{
     partial_trace, reduced_evolution_operator, reduced_pure, reduced_state, reduced_thermal,
     renyi_entropy, spin_correlation, spin_magnetization, spin_structure_factor,
 };
+pub use diagonalization::{diagonalize, diagonalize_lowest, diagonalize_thermal};
 pub use dmft::{
     bethe_delta, bethe_dmft, bethe_g, bethe_sc_dmft, break_symmetry, fit_imtime, fit_matrix,
     fit_matsubara, fit_star, refine_star, solve_impurity, symmetrize, uniform_grid,
@@ -182,7 +183,6 @@ pub use spectroscopy::{
     rotated_scattering, rotation, spectroscopy_sectors, transition_operators, xas, xas_lanczos,
     xas_transient, xas_vibronic, xps,
 };
-pub use spectrum::{diagonalize, diagonalize_lowest, diagonalize_thermal};
 pub use stochastic::{
     canonical_tpq, conductivity, density_scattering, dynamics_low, dynamics_merge,
     dynamics_thermal, dynamics_thermal_part, dynamics_zero, ftlm, ftlm_merge, ftlm_part, ftlm_tail,

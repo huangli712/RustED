@@ -12,10 +12,10 @@ use fir::complex::Complex;
 
 use crate::basis::{Factor, FactorId};
 use crate::dense::Matrix;
+use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::greens::{Lehmann, lehmann::Pair};
 use crate::ops::{Elem, Expr};
-use crate::spectrum::ThermalState;
 
 use crate::greens::iomega;
 use crate::greens::lehmann::kept;
@@ -259,11 +259,11 @@ mod tests {
     use super::*;
 
     use crate::basis::{BlockBasis, Sector, Space, Spin};
+    use crate::diagonalization::DiagOpts;
     use crate::greens::LehmannOpts;
-    use crate::spectrum::DiagOpts;
 
+    use crate::diagonalization::diagonalize;
     use crate::greens::lehmann_single;
-    use crate::spectrum::diagonalize;
 
     /// The Hubbard atom with a pairing term
     /// `delta (c^dag_up c^dag_down + h.c.)`, the mode 0 being up and

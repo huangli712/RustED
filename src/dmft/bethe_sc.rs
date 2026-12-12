@@ -9,11 +9,11 @@ use fir::complex::Complex;
 
 use crate::basis::FactorId;
 use crate::dense::Matrix;
+use crate::diagonalization::DiagOpts;
 use crate::dmft::bethe::DmftOpts;
 use crate::dmft::solver::{ImpurityInput, ScBath, ScImpurityInput};
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
-use crate::spectrum::DiagOpts;
 
 use crate::dmft::bath_nambu::delta as delta_nambu;
 use crate::dmft::bethe::{difference, distance, dot, mixed};

@@ -1,12 +1,12 @@
 //
 // Project : RustED (风荷)
-// File    : src/spectrum/thermo.rs
+// File    : src/diagonalization/thermo.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : thermodynamic quantities of the thermal state
 //
 
+use crate::diagonalization::ThermalState;
 use crate::error::Error;
-use crate::spectrum::ThermalState;
 
 impl ThermalState {
     /// The first two moments of the shifted eigenvalues `e_n = E_n -

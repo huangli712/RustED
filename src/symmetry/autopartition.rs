@@ -405,13 +405,13 @@ mod tests {
     use std::collections::BTreeSet;
 
     use crate::basis::{Charge, Spin};
+    use crate::diagonalization::{DiagOpts, Diagonalized};
     use crate::models::{KanamoriParams, Model};
     use crate::ops::Term;
-    use crate::spectrum::{DiagOpts, Diagonalized};
 
+    use crate::diagonalization::diagonalize;
     use crate::models::{hubbard_atom, hubbard_chain, hubbard_dimer, kanamori_cluster};
     use crate::ops::{apply_elem, occupation};
-    use crate::spectrum::diagonalize;
 
     /// The particle-number sectors of the modes of the model.
     fn particle_sectors(model: &Model) -> Vec<Sector> {

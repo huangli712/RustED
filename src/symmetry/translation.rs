@@ -535,12 +535,12 @@ mod tests {
     use std::f64::consts::FRAC_1_SQRT_2;
 
     use crate::basis::{BlockBasis, Charge, Spin};
+    use crate::diagonalization::{DiagOpts, Diagonalized};
     use crate::models::Model;
-    use crate::spectrum::{DiagOpts, Diagonalized};
 
     use crate::dense::eigh;
+    use crate::diagonalization::diagonalize;
     use crate::models::hubbard_cluster;
-    use crate::spectrum::diagonalize;
 
     /// A ring of `sites` Hubbard sites with the nearest-neighbour
     /// hopping `t`, the interaction `u` and the chemical potential `mu`.

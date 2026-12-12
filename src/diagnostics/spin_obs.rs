@@ -9,9 +9,9 @@
 use fir::complex::Complex;
 
 use crate::basis::FactorId;
+use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
-use crate::spectrum::ThermalState;
 
 use crate::ops::{spin_of, spin_sz};
 
@@ -110,12 +110,12 @@ mod tests {
     use std::f64::consts::PI;
 
     use crate::basis::{BlockBasis, Factor, Sector, Space, Spin};
+    use crate::diagonalization::DiagOpts;
     use crate::models::{Heisenberg, Model};
-    use crate::spectrum::DiagOpts;
 
+    use crate::diagonalization::diagonalize;
     use crate::models::heisenberg_model;
     use crate::ops::{constant, spin_dot, spin_total_squared};
-    use crate::spectrum::diagonalize;
 
     /// The thermal state at the inverse temperature `beta` of the
     /// `model` on the whole space.

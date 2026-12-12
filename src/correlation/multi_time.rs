@@ -13,9 +13,9 @@ use fir::complex::Complex;
 
 use crate::basis::{Factor, Space};
 use crate::dense::Matrix;
+use crate::diagonalization::{Diagonalized, ThermalState};
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
-use crate::spectrum::{Diagonalized, ThermalState};
 
 use crate::capacity::DENSE_BUDGET;
 

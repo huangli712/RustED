@@ -22,9 +22,9 @@ use super::{DynamicsOpts, Held, Limits};
 use crate::capacity::EIGH_COPIES;
 
 use crate::capacity::dense;
+use crate::diagonalization::{diagonalize_lowest, diagonalize_thermal};
 use crate::iterative::{inner, tridiagonalize_deflated};
 use crate::lineshape::line;
-use crate::spectrum::{diagonalize_lowest, diagonalize_thermal};
 
 use super::dynamics::{admitted, check_whole};
 use super::uncountable;
@@ -668,18 +668,18 @@ mod tests {
 
     use crate::basis::{Charge, Sector, Spin};
     use crate::dense::Matrix;
+    use crate::diagonalization::{DiagOpts, ThermalState};
     use crate::iterative::LanczosOpts;
     use crate::iterative::Shard;
     use crate::models::{Heisenberg, Hopping, Lattice, Model};
-    use crate::spectrum::{DiagOpts, ThermalState};
 
     use crate::dense::eigh;
     use crate::diagnostics::spin_structure_factor;
+    use crate::diagonalization::diagonalize;
     use crate::models::{
         bond_kinetic, current, heisenberg_model, hubbard_lattice, hubbard_peierls,
     };
     use crate::ops::hermitian_pair;
-    use crate::spectrum::diagonalize;
     use crate::stochastic::{dynamics_low, dynamics_zero};
     use crate::testing::fock_blocks;
 

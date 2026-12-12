@@ -12,15 +12,16 @@ use fir::complex::Complex;
 
 use crate::basis::{BlockBasis, Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::dense::Matrix;
+use crate::diagonalization::{DiagOpts, ThermalState};
 use crate::dmft::solver_lanczos::LanczosSolver;
 use crate::dmft::solver_t0::GroundState;
 use crate::dmft::{Bath, BathFitOpts, MatrixBath};
 use crate::error::Error;
 use crate::greens::{AnomalousOpts, LehmannOpts};
 use crate::ops::{Elem, Expr};
-use crate::spectrum::{DiagOpts, ThermalState};
 
-use crate::dmft::bath_lanczos::chain;
+use crate::diagonalization::diagonalize;
+use crate::dmft::bath_discretize::chain;
 use crate::dmft::bath_nambu::MERGE;
 use crate::dmft::bath_nambu::{
     check as check_levels, couplings, delta as delta_nambu, fit as fit_nambu,
@@ -29,7 +30,6 @@ use crate::dmft::solver_lanczos::correlators;
 use crate::dmft::{fit_imtime, fit_matrix, fit_matsubara, fit_star};
 use crate::greens::{anomalous_single, iomega, lehmann_single};
 use crate::ops::constant;
-use crate::spectrum::diagonalize;
 
 /// The impurity with its bath: the space, the Hamiltonian, the chain of
 /// every impurity mode and the star bath of a hybridization with

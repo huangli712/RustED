@@ -13,9 +13,9 @@ use fir::complex::Complex;
 
 use crate::basis::Factor;
 use crate::dense::Matrix;
+use crate::diagonalization::{Diagonalized, ThermalState};
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
-use crate::spectrum::{Diagonalized, ThermalState};
 
 #[cfg(feature = "parallel")]
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};

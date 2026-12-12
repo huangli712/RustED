@@ -12,10 +12,10 @@ use fir::complex::Complex;
 
 use crate::correlation::multi_time::oddness;
 use crate::dense::Matrix;
+use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::lineshape::Broadening;
 use crate::ops::Expr;
-use crate::spectrum::ThermalState;
 
 use crate::correlation::bosonic::{hadamard_reverse, leading, leading_pairs, leading_to};
 use crate::lineshape::line;
@@ -294,16 +294,16 @@ mod tests {
 
     use crate::basis::{BlockBasis, Charge, Factor, FactorId, Sector, Space};
     use crate::dense::eigh;
+    use crate::diagonalization::{DiagOpts, ThermalState};
     use crate::greens::{LehmannOpts, lehmann_single};
     use crate::models::{Exchange, Hopping, Lattice};
     use crate::ops::Elem;
-    use crate::spectrum::{DiagOpts, ThermalState};
     use crate::stochastic::{DynamicsOpts, TransportOpts};
 
     use crate::correlation::{response_functions, susceptibility};
+    use crate::diagonalization::{diagonalize, diagonalize_thermal};
     use crate::models::{bond_kinetic, current, heisenberg_lattice, hubbard_lattice};
     use crate::ops::spin_sz;
-    use crate::spectrum::{diagonalize, diagonalize_thermal};
     use crate::stochastic::conductivity;
     use crate::testing::{atom, dense_weights, hubbard, thermal};
 

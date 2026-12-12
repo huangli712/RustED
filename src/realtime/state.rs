@@ -357,19 +357,19 @@ mod tests {
 
     use crate::basis::{Charge, Factor, Sector, Spin};
     use crate::dense::Matrix;
+    use crate::diagonalization::DiagOpts;
     use crate::iterative::LanczosOpts;
     use crate::models::{Exchange, Hopping, Lattice, Model};
     use crate::ops::{Elem, Term};
     use crate::realtime::{EvolutionOpts, RealTime, Tracked};
-    use crate::spectrum::DiagOpts;
     use crate::stochastic::TpqOpts;
     use crate::symmetry::Translation;
 
     use crate::dense::eigh;
     use crate::diagnostics::{entanglement_entropy, reduced_pure};
+    use crate::diagonalization::{diagonalize, diagonalize_lowest};
     use crate::models::{heisenberg_lattice, hubbard_lattice};
     use crate::realtime::{drive, midpoint_steps};
-    use crate::spectrum::{diagonalize, diagonalize_lowest};
     use crate::stochastic::canonical_tpq;
     use crate::testing::{fock_blocks, hubbard, ring_translation};
 

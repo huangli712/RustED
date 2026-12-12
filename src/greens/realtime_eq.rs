@@ -114,9 +114,9 @@ mod tests {
 
     use crate::basis::{FactorId, Sector};
     use crate::dense::Matrix;
+    use crate::diagonalization::ThermalState;
     use crate::greens::LehmannOpts;
     use crate::ops::{Elem, Expr};
-    use crate::spectrum::ThermalState;
 
     use crate::dense::eigh;
     use crate::greens::lehmann_single;

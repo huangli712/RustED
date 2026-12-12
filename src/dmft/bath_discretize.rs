@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/dmft/bath_lanczos.rs
+// File    : src/dmft/bath_discretize.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : a hybridization function discretized into a bath: a
 //           positive measure on a fixed grid by non-negative least

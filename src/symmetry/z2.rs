@@ -538,11 +538,11 @@ mod tests {
     use super::*;
 
     use crate::basis::{BlockBasis, Charge, Factor, Kind, Space, Spin};
+    use crate::diagonalization::{DiagOpts, Diagonalized};
     use crate::ops::Expr;
-    use crate::spectrum::{DiagOpts, Diagonalized};
 
+    use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
-    use crate::spectrum::diagonalize;
 
     /// The eigenspaces of the symmetry of `h` on `sector` have the
     /// dimensions `(D +/- tr R) / 2` and their spectra join into the

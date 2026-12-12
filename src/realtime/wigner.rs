@@ -272,9 +272,9 @@ mod tests {
     use super::*;
 
     use crate::basis::{Factor, Space, Spin};
+    use crate::diagonalization::ThermalState;
     use crate::ops::{Elem, Expr, Term};
     use crate::realtime::{EvolutionOpts, Tracked, midpoint_steps};
-    use crate::spectrum::ThermalState;
     use crate::testing::{fock_blocks, hubbard, quarter_level, thermal};
 
     /// The windows of the tests.

@@ -10,11 +10,11 @@ use std::f64::consts::PI;
 use fir::complex::Complex;
 
 use crate::dense::{Matrix, eigh};
+use crate::diagonalization::{Diagonalized, ThermalState};
 use crate::error::Error;
 use crate::lineshape::{Broadening, Width};
 use crate::ops::Expr;
 use crate::realtime::RealTime;
-use crate::spectrum::{Diagonalized, ThermalState};
 
 use crate::lineshape::line;
 
@@ -441,12 +441,12 @@ mod tests {
     use crate::atomic::{CoulombTensor, Shell, Shells};
     use crate::basis::{BlockBasis, Factor, FactorId, Sector, Space, Spin, State};
     use crate::dense::Matrix;
+    use crate::diagonalization::{DiagOpts, diagonalize};
     use crate::ops::{Elem, Term};
     use crate::realtime::RealTime;
     use crate::spectroscopy::{
         Light, RixsOpts, Transition, TransitionKind, spectroscopy_sectors, transition_operators,
     };
-    use crate::spectrum::{DiagOpts, diagonalize};
 
     use crate::atomic::{coulomb_expr, spin_orbit};
     use crate::dense::eigh;

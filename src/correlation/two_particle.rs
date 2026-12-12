@@ -13,9 +13,9 @@ use fir::complex::Complex;
 
 use crate::basis::{Factor, FactorId, Space};
 use crate::dense::Matrix;
+use crate::diagonalization::{Diagonalized, ThermalState};
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
-use crate::spectrum::{Diagonalized, ThermalState};
 
 use crate::capacity::DENSE_BUDGET;
 
@@ -470,8 +470,8 @@ mod tests {
 
     use crate::basis::Spin;
 
+    use crate::diagonalization::Truncated;
     use crate::models::hubbard_chain;
-    use crate::spectrum::Truncated;
     use crate::testing::thermal;
 
     use crate::testing::{dense_weights, ordered_diagonal};

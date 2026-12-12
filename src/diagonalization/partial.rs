@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/spectrum/partial.rs
+// File    : src/diagonalization/partial.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the lowest eigenpairs of Fock blocks by the Lanczos method
 //           on their sparse matrices, and the ground level
@@ -1056,13 +1056,13 @@ mod tests {
     use super::*;
 
     use crate::basis::{Charge, Factor, FactorId, Kind, Projection, Sector, Spin};
+    use crate::diagonalization::{DiagOpts, Diagonalized, ThermalState};
     use crate::iterative::Shard;
     use crate::ops::{Elem, Term};
-    use crate::spectrum::{DiagOpts, Diagonalized, ThermalState};
     use crate::symmetry::{Method, Parity, PointGroup, Translation, Z2};
 
     use crate::dense::{Matrix, eigh};
-    use crate::spectrum::diagonalize;
+    use crate::diagonalization::diagonalize;
     use crate::symmetry::build_blocks;
 
     use crate::testing::hubbard;

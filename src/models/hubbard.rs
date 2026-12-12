@@ -320,9 +320,9 @@ mod tests {
 
     use crate::basis::{BlockBasis, Charge, Projection, Sector};
     use crate::dense::Matrix;
-    use crate::spectrum::DiagOpts;
+    use crate::diagonalization::DiagOpts;
 
-    use crate::spectrum::diagonalize;
+    use crate::diagonalization::diagonalize;
 
     /// The dense Hamiltonian of the model on the sector of the charges.
     fn block(model: &Model, charges: &[Charge]) -> Matrix {

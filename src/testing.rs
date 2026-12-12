@@ -18,14 +18,14 @@ use crate::basis::Sector;
 use crate::basis::Space;
 use crate::basis::Spin;
 use crate::dense::Matrix;
+use crate::diagonalization::DiagOpts;
+use crate::diagonalization::Diagonalized;
+use crate::diagonalization::ThermalState;
 use crate::models::Model;
 use crate::ops::Elem;
 use crate::ops::Expr;
 use crate::ops::Term;
 use crate::realtime::RealTime;
-use crate::spectrum::DiagOpts;
-use crate::spectrum::Diagonalized;
-use crate::spectrum::ThermalState;
 use crate::symmetry::Symmetries;
 
 use std::f64::consts::PI;
@@ -34,8 +34,8 @@ use crate::models::hubbard_chain;
 use crate::models::hubbard_cluster;
 
 use crate::dense::eigh;
+use crate::diagonalization::diagonalize;
 use crate::ops::hermitian_pair;
-use crate::spectrum::diagonalize;
 use crate::symmetry::{particle_hole, spin_inversion};
 
 /// Small deterministic xorshift generator.

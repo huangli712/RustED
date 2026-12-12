@@ -98,7 +98,6 @@ pub enum Eigensolver {
 
 /// A small xorshift generator, for the pseudo-random vectors of the
 /// solver.
-#[derive(Clone, Copy, Debug)]
 pub(crate) struct Rng(pub(crate) u64);
 
 impl Rng {

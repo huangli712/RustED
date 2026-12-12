@@ -8,11 +8,11 @@
 use fir::complex::Complex;
 
 use crate::dense::Matrix;
+use crate::diagonalization::{Diagonalized, ThermalState};
 use crate::error::Error;
 use crate::lineshape::{Broadening, Width};
 use crate::ops::Expr;
 use crate::spectroscopy::xas::Transient;
-use crate::spectrum::{Diagonalized, ThermalState};
 
 use crate::lineshape::line;
 use crate::spectroscopy::xas::{check_common, check_grid, coherence};
@@ -351,9 +351,9 @@ mod tests {
 
     use crate::basis::{BlockBasis, Factor, FactorId, Projection, Sector, Space, Spin, State};
     use crate::dense::eigh;
+    use crate::diagonalization::{DiagOpts, diagonalize};
     use crate::ops::{Elem, Term};
     use crate::spectroscopy::XasOpts;
-    use crate::spectrum::{DiagOpts, diagonalize};
 
     use crate::spectroscopy::{rixs_lanczos, xas_transient};
     use crate::testing::coherent_levels;

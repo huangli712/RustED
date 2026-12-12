@@ -526,13 +526,13 @@ mod tests {
     use super::*;
 
     use crate::basis::{BlockBasis, Factor, FactorId, Sector, Space, Spin};
+    use crate::diagonalization::{DiagOpts, ThermalState};
     use crate::ops::{Elem, Term};
     use crate::realtime::RealTime;
-    use crate::spectrum::{DiagOpts, ThermalState};
     use crate::testing::Rng;
 
     use crate::dense::eigh;
-    use crate::spectrum::diagonalize;
+    use crate::diagonalization::diagonalize;
     use crate::testing::{fock_blocks, hermitian, hubbard};
 
     /// The ratios of the spacings of the levels in the middle of the

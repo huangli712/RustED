@@ -642,12 +642,12 @@ mod tests {
 
     use crate::basis::BlockBasis;
     use crate::dense::Matrix;
+    use crate::diagonalization::DiagOpts;
     use crate::ops::{Elem, Term};
-    use crate::spectrum::DiagOpts;
 
+    use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
     use crate::ops::apply_term;
-    use crate::spectrum::diagonalize;
 
     /// The binomial coefficient.
     fn binomial(n: usize, k: usize) -> usize {

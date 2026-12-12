@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/spectrum/mod.rs
+// File    : src/diagonalization/mod.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : block diagonalization, partial eigenspectra, thermal states
 //           and thermodynamic quantities

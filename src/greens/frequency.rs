@@ -15,10 +15,10 @@ use fir::complex::Complex;
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 
 use crate::basis::{FactorId, Space};
+use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::greens::TermList;
 use crate::ops::{Elem, Expr, Term};
-use crate::spectrum::ThermalState;
 
 /// The sort key of an operator string.
 type Key = Vec<(u8, usize, usize)>;

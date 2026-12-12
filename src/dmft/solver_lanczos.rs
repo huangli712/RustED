@@ -19,12 +19,12 @@ use crate::ops::{Action, Elem, Expr};
 
 use crate::capacity::DENSE_BUDGET;
 
+use crate::diagonalization::enumerate_by_weight;
 use crate::dmft::solver::{build, conserved_blocks, dyson, hybridization, real_axis, spectral};
 use crate::dmft::solver_t0::seed;
 use crate::greens::iomega;
 use crate::iterative::{arnoldi_resolvent, inner, norm};
 use crate::ops::apply_elem;
-use crate::spectrum::enumerate_by_weight;
 
 /// What `correlators` returns: `G` on the Matsubara points, `F` there,
 /// `G` on the points of the real axis, the occupations of the modes and
@@ -536,13 +536,13 @@ mod tests {
     use super::*;
 
     use crate::basis::{Factor, Spin};
+    use crate::diagonalization::{DiagOpts, ThermalState};
     use crate::dmft::{BathMethod, FullSpectrum, SolverMode};
     use crate::greens::{AnomalousOpts, LehmannOpts};
-    use crate::spectrum::{DiagOpts, ThermalState};
 
+    use crate::diagonalization::diagonalize;
     use crate::dmft::uniform_grid;
     use crate::greens::{anomalous_single, lehmann_single};
-    use crate::spectrum::diagonalize;
 
     /// The space of one orbital, `up` then `down`, and its modes.
     fn atom() -> (Space, Vec<FactorId>) {

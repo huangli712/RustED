@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/spectrum/diagonalize.rs
+// File    : src/diagonalization/diagonalize.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : diagonalization of a Hamiltonian on a list of blocks
 //
@@ -780,7 +780,7 @@ mod tests {
 
     use crate::testing::Rng;
 
-    use crate::spectrum::ThermalState;
+    use crate::diagonalization::ThermalState;
 
     use crate::testing::{hermitian, hubbard, mixed_blocks};
 

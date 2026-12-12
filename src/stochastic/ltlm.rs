@@ -12,15 +12,15 @@ use std::mem::size_of;
 use fir::complex::Complex;
 
 use crate::basis::{BlockBasis, Space};
+use crate::diagonalization::{PartialBlock, PartialThermal};
 use crate::error::Error;
 use crate::iterative::{Krylov, LanczosOpts, Product, Rng, Tridiagonal};
 use crate::ops::{Action, Expr};
-use crate::spectrum::{PartialBlock, PartialThermal};
 
 use crate::capacity::DENSE_BUDGET;
 
+use crate::diagonalization::diagonalize_thermal;
 use crate::iterative::{inner, normalize, project, tridiagonalize_deflated, tridiagonalize_free};
-use crate::spectrum::diagonalize_thermal;
 
 use super::{Estimate, Ftlm, Held, Limits, Path};
 

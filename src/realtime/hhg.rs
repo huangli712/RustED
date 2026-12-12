@@ -236,13 +236,13 @@ mod tests {
     use std::slice::from_ref;
 
     use crate::basis::{Charge, Sector};
+    use crate::diagonalization::DiagOpts;
     use crate::models::Model;
     use crate::ops::Expr;
     use crate::realtime::{Evolution, EvolutionOpts, Tracked};
-    use crate::spectrum::DiagOpts;
 
+    use crate::diagonalization::diagonalize;
     use crate::models::{bond_kinetic, current, hubbard_lattice};
-    use crate::spectrum::diagonalize;
 
     /// The pulse of the test of the chain of 4 sites: `E0 = 0.8`,
     /// `Omega = 1.5`, centred at `5` and of the width `1.5`.

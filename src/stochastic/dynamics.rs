@@ -23,9 +23,9 @@ use crate::ops::{Action, Expr};
 use crate::capacity::{DENSE_BUDGET, EIGH_COPIES};
 
 use crate::capacity::dense;
+use crate::diagonalization::{diagonalize_lowest, diagonalize_thermal};
 use crate::iterative::{inner, tridiagonalize};
 use crate::lineshape::line;
-use crate::spectrum::{diagonalize_lowest, diagonalize_thermal};
 
 use super::{Estimate, Held, Limits};
 

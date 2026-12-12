@@ -241,9 +241,9 @@ mod tests {
     use super::*;
 
     use crate::basis::{BlockBasis, Sector};
-    use crate::spectrum::{DiagOpts, Diagonalized};
+    use crate::diagonalization::{DiagOpts, Diagonalized};
 
-    use crate::spectrum::diagonalize;
+    use crate::diagonalization::diagonalize;
 
     /// The sorted eigenvalues of the Hamiltonian of the `model` on its
     /// whole space.

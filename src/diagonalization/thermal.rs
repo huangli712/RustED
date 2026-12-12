@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/spectrum/thermal.rs
+// File    : src/diagonalization/thermal.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the thermal state of diagonalized blocks and its
 //           expectation values
@@ -10,9 +10,9 @@ use fir::complex::Complex;
 
 use crate::basis::{BlockBasis, FactorId};
 use crate::dense::Matrix;
+use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
-use crate::spectrum::Diagonalized;
 
 /// A thermal state whose weights below a cutoff are masked, with the
 /// weight the masking carried away.
@@ -295,7 +295,7 @@ mod tests {
     use super::*;
 
     use crate::basis::{Factor, Sector, Space, Spin};
-    use crate::spectrum::{DiagOpts, diagonalize};
+    use crate::diagonalization::{DiagOpts, diagonalize};
 
     use crate::testing::Rng;
 

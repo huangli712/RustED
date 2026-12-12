@@ -14,9 +14,9 @@ use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 
 use crate::basis::FactorId;
 use crate::dense::Matrix;
+use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
-use crate::spectrum::ThermalState;
 
 use crate::capacity::DENSE_BUDGET;
 
@@ -404,10 +404,10 @@ mod tests {
     use std::f64::consts::PI;
 
     use crate::basis::{BlockBasis, Charge, Factor, Sector, Space, Spin};
+    use crate::diagonalization::{DiagOpts, ThermalState};
     use crate::ops::Term;
-    use crate::spectrum::{DiagOpts, ThermalState};
 
-    use crate::spectrum::diagonalize;
+    use crate::diagonalization::diagonalize;
     use crate::testing::{atom, empty_level, hubbard, quarter_level, thermal};
 
     /// One channel `(a, a)` of the mode `a`.

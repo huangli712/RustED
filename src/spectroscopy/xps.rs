@@ -5,11 +5,11 @@
 // Purpose : the core-level photoemission spectrum
 //
 
+use crate::diagonalization::{Diagonalized, ThermalState};
 use crate::error::Error;
 use crate::lineshape::Broadening;
 use crate::ops::{Elem, Expr};
 use crate::spectroscopy::Spectrum;
-use crate::spectrum::{Diagonalized, ThermalState};
 
 use crate::lineshape::line;
 use crate::spectroscopy::xas::{check_common, check_grid, collect};
@@ -139,15 +139,15 @@ mod tests {
 
     use crate::atomic::{CoulombTensor, InterShell, Shell, Shells};
     use crate::basis::{BlockBasis, Factor, FactorId, Sector, Space, Spin};
+    use crate::diagonalization::DiagOpts;
     use crate::models::{Hopping, Lattice};
     use crate::ops::Term;
-    use crate::spectrum::DiagOpts;
 
     use crate::atomic::{coulomb_expr, spin_orbit};
+    use crate::diagonalization::diagonalize;
     use crate::lineshape::line;
     use crate::models::hubbard_lattice;
     use crate::spectroscopy::xas::collect;
-    use crate::spectrum::diagonalize;
 
     /// The reference of `ref_xps.py`.
     const REFERENCE: &str = include_str!("../../tests/fixtures/xps.json");

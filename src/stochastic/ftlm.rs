@@ -18,11 +18,11 @@ use fir::complex::Complex;
 use rayon::iter::{IntoParallelIterator, ParallelIterator};
 
 use crate::basis::{BlockBasis, Space};
+use crate::diagonalization::Noise;
 use crate::error::Error;
 use crate::iterative::Rng;
 use crate::iterative::Shard;
 use crate::ops::{Action, Expr};
-use crate::spectrum::Noise;
 
 use crate::capacity::{DENSE_BUDGET, EIGH_COPIES};
 
@@ -1986,10 +1986,10 @@ mod tests {
     use std::time::Instant;
 
     use crate::basis::{BlockBasis, Charge, Factor, FactorId, Kind, Projection, Sector, Spin};
+    use crate::diagonalization::{DiagOpts, ThermalState};
     use crate::iterative::Shard;
     use crate::models::{Heisenberg, Model};
     use crate::ops::{Action, Allocations, Elem, Term};
-    use crate::spectrum::{DiagOpts, ThermalState};
     use crate::symmetry::{Method, Translation};
 
     use crate::capacity::EIGH_COPIES;
@@ -1997,9 +1997,9 @@ mod tests {
 
     use crate::capacity::dense;
     use crate::dense::{Matrix, eigh};
+    use crate::diagonalization::diagonalize;
     use crate::models::{heisenberg_model, hubbard_chain};
     use crate::ops::{allocations, forget_allocations};
-    use crate::spectrum::diagonalize;
     use crate::symmetry::build_blocks;
 
     use crate::testing::hubbard;

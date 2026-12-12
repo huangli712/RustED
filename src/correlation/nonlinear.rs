@@ -9,9 +9,9 @@
 use fir::complex::Complex;
 
 use crate::dense::Matrix;
+use crate::diagonalization::{Diagonalized, ThermalState};
 use crate::error::Error;
 use crate::ops::Expr;
-use crate::spectrum::{Diagonalized, ThermalState};
 
 use crate::capacity::DENSE_BUDGET;
 use crate::ops::HERMITICITY_TOLERANCE;
@@ -474,17 +474,17 @@ mod tests {
     use super::*;
 
     use crate::basis::{BlockBasis, Charge, Factor, FactorId, Sector, Space, Spin};
+    use crate::diagonalization::DiagOpts;
     use crate::models::{Exchange, Hopping, Lattice};
     use crate::ops::{Elem, Term};
     use crate::realtime::StateOpts;
-    use crate::spectrum::DiagOpts;
 
     use crate::correlation::response;
     use crate::dense::eigh;
+    use crate::diagonalization::diagonalize;
     use crate::models::{heisenberg_lattice, hubbard_lattice};
     use crate::ops::{spin_sminus, spin_splus};
     use crate::realtime::evolve_state;
-    use crate::spectrum::diagonalize;
     use crate::testing::{fock_blocks, hubbard, thermal};
 
     /// The isotropic Heisenberg chain of `sites` spins `1/2`, the spin

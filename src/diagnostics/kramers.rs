@@ -8,9 +8,9 @@
 use fir::complex::Complex;
 
 use crate::basis::{BlockBasis, Space};
+use crate::diagonalization::{BlockSpectrum, Diagonalized};
 use crate::error::Error;
 use crate::ops::{Action, Expr};
-use crate::spectrum::{BlockSpectrum, Diagonalized};
 use crate::symmetry::TimeReversal;
 
 /// The Kramers partners of the eigenvectors of a block: `T v` for every
@@ -125,12 +125,12 @@ mod tests {
 
     use crate::basis::{Charge, FactorId, Projection, Sector};
     use crate::dense::Matrix;
+    use crate::diagonalization::DiagOpts;
     use crate::models::{Exchange, Hopping, Lattice, Model};
     use crate::ops::{Elem, Term};
-    use crate::spectrum::DiagOpts;
 
+    use crate::diagonalization::diagonalize;
     use crate::models::{heisenberg_lattice, hubbard_lattice};
-    use crate::spectrum::diagonalize;
 
     /// The pairs `(up, down)` of the `sites` sites of a lattice model,
     /// the spin `s` of the site `i` being the mode `2 i + s`.

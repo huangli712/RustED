@@ -10,11 +10,11 @@ use fir::complex::Complex;
 
 use crate::basis::{BlockBasis, Space};
 use crate::dense::Matrix;
+use crate::diagonalization::{DiagOpts, Diagonalized, ThermalState};
 use crate::error::Error;
 use crate::ops::Expr;
-use crate::spectrum::{DiagOpts, Diagonalized, ThermalState};
 
-use crate::spectrum::diagonalize;
+use crate::diagonalization::diagonalize;
 
 /// The evolution of the thermal state of `h0` under the constant `h1`
 /// after a quench at `t = 0`, block by block:

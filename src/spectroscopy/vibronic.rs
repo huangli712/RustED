@@ -5,10 +5,10 @@
 // Purpose : the absorption coupled to a phonon, the Franck-Condon series
 //
 
+use crate::diagonalization::{Diagonalized, ThermalState};
 use crate::error::Error;
 use crate::ops::Expr;
 use crate::spectroscopy::{Spectrum, XasOpts};
-use crate::spectrum::{Diagonalized, ThermalState};
 
 use crate::lineshape::line;
 use crate::spectroscopy::xas::{check, collect};
@@ -180,13 +180,13 @@ mod tests {
 
     use crate::atomic::{CoulombTensor, Shell, Shells};
     use crate::basis::{BlockBasis, Charge, Factor, FactorId, Sector, Space, Spin};
+    use crate::diagonalization::DiagOpts;
     use crate::lineshape::{Broadening, Width};
     use crate::ops::{Elem, Term};
-    use crate::spectrum::DiagOpts;
 
     use crate::atomic::{coulomb_expr, spin_orbit};
+    use crate::diagonalization::diagonalize;
     use crate::spectroscopy::xas;
-    use crate::spectrum::diagonalize;
 
     /// The inverse temperature: the phonon of the tests, of the
     /// frequency `0.2`, lies `80` over its vacuum.

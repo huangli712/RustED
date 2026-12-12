@@ -82,10 +82,10 @@ mod tests {
 
     use crate::basis::{BlockBasis, Sector};
     use crate::dense::Matrix;
-    use crate::spectrum::{DiagOpts, Diagonalized};
+    use crate::diagonalization::{DiagOpts, Diagonalized};
 
     use crate::dense::eigh;
-    use crate::spectrum::diagonalize;
+    use crate::diagonalization::diagonalize;
 
     /// The sorted eigenvalues of the `expr` on the `blocks` of the
     /// `space`.

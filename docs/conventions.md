@@ -592,7 +592,7 @@ tells the source, the license, the format of the table and the check.
 
 ## jj basis
 
-`jj_basis(l, s2)` of `src/models/atomic.rs` is the basis of the
+`jj_basis(l, s2)` of `src/atomic/shell.rs` is the basis of the
 eigenstates `|j m>` of `l . S` of one electron of the orbital `l` and
 the spin `s2 / 2`: the columns are the states, `j` from `|l - s|` to
 `l + s` and `m` from `j` down to `- j` within a `j`; the rows are the
@@ -610,7 +610,7 @@ follow the Clebsch-Gordan coefficients.
 
 ## f-shell crystal field
 
-`crystal_field_wybourne` of `src/models/atomic.rs` is a crystal field
+`crystal_field_wybourne` of `src/atomic/shell.rs` is a crystal field
 of a `d` or an `f` shell in the form of Wybourne, `Wybourne { l,
 terms }` with the terms `(k, q, Re B^k_q, Im B^k_q)` of `q >= 0`:
 `V = sum_{k q} B^k_q C^k_q` with `C^k_q = sqrt(4 pi / (2 k + 1))
@@ -1030,7 +1030,7 @@ the ones next to the edge of the truncation are off.
 ## Partial thermal spectra
 
 The thermal enumeration `diagonalize_thermal`
-(`src/spectrum/partial.rs`) keeps the states of the blocks in
+(`src/diagonalization/partial.rs`) keeps the states of the blocks in
 ascending order, each one the lowest state in the orthogonal complement of
 the ones kept before. The Lanczos search `deflated` of
 `src/iterative/lanczos.rs` takes a list of orthonormal vectors to deflate:
@@ -1203,7 +1203,7 @@ default). `lanczos` refuses the method, which needs the diagonal.
 
 ## Finite-temperature Lanczos
 
-`ftlm` (`src/spectrum/ftlm.rs`) estimates the traces `Tr[O e^{-beta H}]`
+`ftlm` (`src/stochastic/ftlm.rs`) estimates the traces `Tr[O e^{-beta H}]`
 over `R_p` start vectors of every block,
 `(D_p / R_p) sum_r <r| O e^{-beta H} |r>`: the vectors uniform on the
 unit sphere from a pseudo-random generator of the seed (`Start::Random`),
@@ -1311,10 +1311,10 @@ periodic in every direction. An edge of zero gives `Error::InvalidInput`.
    `4`, triangular `6`, honeycomb `3`, kagome `4`, cubic `6`, `bcc` `8`
    and `fcc` `12`.
 
-The builders of `src/models/builders.rs` take a lattice and parameters
-by shells of distance, `Hopping { t, flux }` and `Exchange { j, delta,
-dm, field }`; only the shells the lists name are used, the others being
-left out.
+The builders of `src/models/hubbard.rs`, `src/models/spin.rs` and
+`src/models/kondo.rs` take a lattice and parameters by shells of
+distance, `Hopping { t, flux }` and `Exchange { j, delta, dm, field }`;
+only the shells the lists name are used, the others being left out.
 
  * `hubbard_lattice(lattice, hopping, u, mu)`: over the bonds of the
    shells `0 .. t.len()`,
@@ -1562,7 +1562,7 @@ over the objects of `Su2::new` gives the members and the transforms
 of `Su2::new` to the bit, its labels being `S_2, ..., S_n`.
 
 `Su2::new` itself is unchanged. The Clebsch-Gordan coefficients of
-`clebsch_gordan` of `src/models/angular.rs` are those of the
+`clebsch_gordan` of `src/atomic/angular.rs` are those of the
 Condon-Shortley convention, the stretched first spin positive:
 `<j1 m1 j2 m2 | J M> = delta_{m1 + m2, M} (-1)^(j1 - j2 + M)
 sqrt(2 J + 1) (j1 j2 J; m1 m2 -M)`, every quantum number twice as in
@@ -1620,7 +1620,7 @@ sector.
 
 ## Low-temperature Lanczos correction
 
-`ltlm` (`src/spectrum/ltlm.rs`) splits the states of a block `b` of
+`ltlm` (`src/stochastic/ltlm.rs`) splits the states of a block `b` of
 `D_b` states in two: the `M_b` low states `|b k>`, enumerated once at the
 largest inverse temperature by `diagonalize_thermal` with
 `LtlmOpts.cutoff`, `LtlmOpts.max_states` and `LtlmOpts.lanczos`, and the
@@ -1675,7 +1675,7 @@ over every block, `|psi_b r> = e^{-beta (H - E_ref) / 2} |b r>` and
 
 ## Canonical thermal pure quantum states
 
-`canonical_tpq` (`src/spectrum/tpq.rs`) estimates the traces over the
+`canonical_tpq` (`src/stochastic/tpq.rs`) estimates the traces over the
 states of a block `b` of `D_b` states from `R_b` start vectors `|b r>`,
 as `D_b / R_b` times their sum: Gaussian ones (`Start::Random`), or the
 `D_b` unit vectors of the block (`Start::Basis`), whose sums are the
@@ -1763,7 +1763,7 @@ bit for bit, once its parts are put together.
 
 ## Dynamical correlation functions
 
-The engine of the continued fraction, `src/correlation/dynamics.rs`,
+The engine of the continued fraction, `src/stochastic/dynamics.rs`,
 gives the spectra of two operators `a` and `b`, the Fourier transform of
 the correlation `<a(t) b^dag>`, on a grid of frequencies, every line
 broadened by the Lorentzian of the half width `DynamicsOpts::broadening`
@@ -1823,7 +1823,7 @@ states.
 
 ## Optical conductivity and Drude weight
 
-`conductivity` (`src/correlation/transport.rs`) gives the optical
+`conductivity` (`src/stochastic/transport.rs`) gives the optical
 conductivity of a lattice from its current `J = dH / dA` and the kinetic
 energy of its bonds `tau = d^2H / dA^2`, the two `current` and
 `bond_kinetic` of `models` give under the Peierls substitution, in units
@@ -2135,7 +2135,7 @@ resolvents come here from an Arnoldi factorization with shifted solves,
 where both take the Lanczos recursion.
 
 * The kept states come from `enumerate_by_weight` of
-  `src/spectrum/partial.rs`: the searches of `Partial thermal spectra`
+  `src/diagonalization/partial.rs`: the searches of `Partial thermal spectra`
   under the rule of the weight alone. A first pass probes the lowest
   state of every block; `Z_0` is the sum of their shifted weights and
   `N` their number. The blocks are taken by their lowest state,
@@ -2197,7 +2197,7 @@ where both take the Lanczos recursion.
 
 ## Eigenstate thermalization
 
-`level_statistics` (`src/correlation/eth.rs`) takes a spectrum and
+`level_statistics` (`src/diagnostics/eth.rs`) takes a spectrum and
 returns its `LevelStatistics`: the energies sorted and the ones within
 `1e-12 (1 + |E|)` of their neighbour merged into one level, of the
 degeneracy met and the mean energy, so that a degeneracy makes no
@@ -2341,7 +2341,7 @@ is given.
    double occupancy of one site is refused on a block of a momentum,
    the sum of it over the sites is taken.
  * `reduced_state(space, system, basis, psi)`, in
-   `src/realtime/reduced.rs`, is the reduced density matrix of the
+   `src/diagnostics/reduced.rs`, is the reduced density matrix of the
    subsystem in the state `psi`: the states of the sector alone, a
    projected block lifted by `Action::lift`, the amplitudes grouped by
    the configuration of the environment as `reduced_pure` groups them

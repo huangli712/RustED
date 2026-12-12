@@ -667,11 +667,11 @@ mod tests {
     use super::*;
 
     use crate::basis::{BlockBasis, Charge, FactorId, Kind, Sector, Spin};
+    use crate::diagonalization::{DiagOpts, Diagonalized};
     use crate::models::Model;
-    use crate::spectrum::{DiagOpts, Diagonalized};
 
+    use crate::diagonalization::diagonalize;
     use crate::models::hubbard_cluster;
-    use crate::spectrum::diagonalize;
     use crate::symmetry::{particle_hole, spin_inversion};
 
     /// A ring of `sites` Hubbard sites with the nearest-neighbour
