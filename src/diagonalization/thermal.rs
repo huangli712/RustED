@@ -8,11 +8,12 @@
 
 use fir::complex::Complex;
 
-use crate::basis::{BlockBasis, FactorId};
+use crate::basis::FactorId;
 use crate::dense::Matrix;
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
+use crate::symmetry::BlockBasis;
 
 /// A thermal state whose weights below a cutoff are masked, with the
 /// weight the masking carried away.
@@ -299,7 +300,7 @@ mod tests {
 
     use crate::testing::Rng;
 
-    use crate::diagnostics::reduced_thermal;
+    use crate::diagonalization::reduced_thermal;
     use crate::testing::{atom, hermitian, hubbard, mixed_blocks, quarter_level, thermal};
 
     /// The Hubbard atom: `Z`, `n_up = n_down` and `d` against the

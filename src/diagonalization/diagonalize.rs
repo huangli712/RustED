@@ -16,10 +16,11 @@ use std::mem::take;
 
 use fir::complex::Complex;
 
-use crate::basis::{BlockBasis, Sector, Space, State};
+use crate::basis::{Sector, Space, State};
 use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::{Expr, TransitionTable};
+use crate::symmetry::BlockBasis;
 
 use crate::capacity::{DENSE_BUDGET, EIGH_COPIES};
 
@@ -774,9 +775,10 @@ mod tests {
 
     use std::f64::consts::FRAC_1_SQRT_2;
 
-    use crate::basis::{Charge, Factor, FactorId, Projection, Spin};
+    use crate::basis::{Charge, Factor, FactorId, Spin};
     use crate::greens::{LehmannOpts, lehmann_single};
     use crate::ops::{Elem, Term};
+    use crate::symmetry::Projection;
 
     use crate::testing::Rng;
 
