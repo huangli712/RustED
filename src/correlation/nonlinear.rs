@@ -473,11 +473,12 @@ pub fn response_functions(
 mod tests {
     use super::*;
 
-    use crate::basis::{BlockBasis, Charge, Factor, FactorId, Sector, Space, Spin};
+    use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
     use crate::diagonalization::DiagOpts;
     use crate::models::{Exchange, Hopping, Lattice};
     use crate::ops::{Elem, Term};
     use crate::realtime::StateOpts;
+    use crate::symmetry::BlockBasis;
 
     use crate::correlation::response;
     use crate::dense::eigh;

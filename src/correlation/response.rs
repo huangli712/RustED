@@ -292,13 +292,14 @@ mod tests {
 
     use std::f64::consts::PI;
 
-    use crate::basis::{BlockBasis, Charge, Factor, FactorId, Sector, Space};
+    use crate::basis::{Charge, Factor, FactorId, Sector, Space};
     use crate::dense::eigh;
     use crate::diagonalization::{DiagOpts, ThermalState};
     use crate::greens::{LehmannOpts, lehmann_single};
     use crate::models::{Exchange, Hopping, Lattice};
     use crate::ops::Elem;
     use crate::stochastic::{DynamicsOpts, TransportOpts};
+    use crate::symmetry::BlockBasis;
 
     use crate::correlation::{response_functions, susceptibility};
     use crate::diagonalization::{diagonalize, diagonalize_thermal};

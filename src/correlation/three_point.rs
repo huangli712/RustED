@@ -290,9 +290,10 @@ mod tests {
 
     use std::f64::consts::PI;
 
-    use crate::basis::{BlockBasis, Sector, Space, Spin};
+    use crate::basis::{Sector, Space, Spin};
     use crate::correlation::{MultiTime, MultiTimeOpts};
     use crate::diagonalization::DiagOpts;
+    use crate::symmetry::BlockBasis;
 
     use crate::diagonalization::diagonalize;
     use crate::testing::{hubbard, thermal};
