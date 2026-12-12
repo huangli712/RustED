@@ -141,26 +141,6 @@ impl ThreePoint {
     }
 }
 
-/// `exp(z) - 1`, without the loss of the subtraction near the origin.
-fn exp_m1(z: Complex) -> Complex {
-    let (sin, cos) = (0.5 * z.im).sin_cos();
-    // `exp(re) cos(im) - 1` is `(exp(re) - 1) cos(im) - (1 - cos(im))`, with
-    // `cos(im)` and `1 - cos(im)` free of their cancellation
-    Complex::new(
-        z.re.exp_m1() * (2.0 * cos * cos - 1.0) - 2.0 * sin * sin,
-        z.re.exp() * z.im.sin(),
-    )
-}
-
-/// `(exp(z) - 1) / z`, `1` at the origin.
-fn exprel(z: Complex) -> Complex {
-    if z == Complex::ZERO {
-        Complex::ONE
-    } else {
-        exp_m1(z) / z
-    }
-}
-
 /// The triangle integral over `beta^2` by its series:
 /// `sum_{m, n} x^m y^n / ((m + n + 2) (n + 1) m! n!)`.
 fn series(x: Complex, y: Complex) -> Complex {
@@ -193,7 +173,7 @@ fn triangle(beta: f64, a: Complex, c: Complex) -> Complex {
     if dx.max(dy).max(dp) < SERIES_LIMIT {
         return series(x, y).scale(beta * beta);
     }
-    let (e_x, g_x, g_y, g_p) = (x.exp(), exprel(x), exprel(y), exprel(p));
+    let (e_x, g_x, g_y, g_p) = (x.exp(), x.exprel(), y.exprel(), p.exprel());
     let scaled = if dp >= dx && dp >= dy {
         (e_x * g_y - g_x) / p
     } else if dx >= dy {

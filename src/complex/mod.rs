@@ -2,11 +2,7 @@
 // Project : RustED (风荷)
 // File    : src/complex/mod.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : complex-number arithmetic
+// Purpose : the complex number type, re-exported from Fir
 //
 
-mod funcs;
-mod ops;
-mod types;
-
-pub use types::Complex;
+pub use fir::complex::Complex;
