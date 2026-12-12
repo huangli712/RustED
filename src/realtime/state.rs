@@ -8,8 +8,9 @@
 
 use std::slice::from_ref;
 
+use fir::complex::Complex;
+
 use crate::basis::{BlockBasis, FactorId, Space};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::PropagatorOpts;
 use crate::ops::{Action, Expr};

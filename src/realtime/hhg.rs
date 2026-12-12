@@ -5,8 +5,9 @@
 // Purpose : the current and its harmonics under a Peierls pulse
 //
 
+use fir::complex::Complex;
+
 use crate::basis::{BlockBasis, Space};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::PropagatorOpts;
 use crate::models::{Hopping, Lattice};

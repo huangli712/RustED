@@ -17,9 +17,9 @@ mod common;
 
 use std::process::ExitCode;
 
+use fir::complex::Complex;
 use rusted::{
-    BlockBasis, Charge, Complex, DiagOpts, FactorId, KanamoriParams, LehmannOpts, Sector,
-    ThermalState,
+    BlockBasis, Charge, DiagOpts, FactorId, KanamoriParams, LehmannOpts, Sector, ThermalState,
 };
 
 use rusted::{

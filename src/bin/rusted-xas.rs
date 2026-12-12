@@ -23,10 +23,11 @@ mod common;
 use std::f64::consts::PI;
 use std::process::ExitCode;
 
+use fir::complex::Complex;
 use rusted::{
-    Analysis, BlockBasis, Broadening, Complex, CoulombTensor, CrystalField, DiagOpts, Diagonalized,
-    Elem, Expr, Factor, FactorId, Geometry, InterShell, Light, Matrix, RixsOpts, Sector, Shell,
-    Shells, Space, Spin, Term, ThermalState, Transition, TransitionKind, Width, XasOpts,
+    Analysis, BlockBasis, Broadening, CoulombTensor, CrystalField, DiagOpts, Diagonalized, Elem,
+    Expr, Factor, FactorId, Geometry, InterShell, Light, Matrix, RixsOpts, Sector, Shell, Shells,
+    Space, Spin, Term, ThermalState, Transition, TransitionKind, Width, XasOpts,
 };
 
 use rusted::{

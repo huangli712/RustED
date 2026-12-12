@@ -17,9 +17,8 @@ mod common;
 
 use std::process::ExitCode;
 
-use rusted::{
-    BlockBasis, Charge, Complex, DiagOpts, Elem, Expr, FactorId, Model, RealTime, Sector, Term,
-};
+use fir::complex::Complex;
+use rusted::{BlockBasis, Charge, DiagOpts, Elem, Expr, FactorId, Model, RealTime, Sector, Term};
 
 use rusted::{hubbard_atom, hubbard_dimer, uniform_grid};
 

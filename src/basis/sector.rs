@@ -634,12 +634,13 @@ fn enumerate(plan: &Plan, remaining: usize, acc: Acc, state: State, out: &mut Ve
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
-
     use super::*;
 
+    use std::time::Instant;
+
+    use fir::complex::Complex;
+
     use crate::basis::BlockBasis;
-    use crate::complex::Complex;
     use crate::linalg::Matrix;
     use crate::ops::{Elem, Term};
     use crate::spectrum::DiagOpts;

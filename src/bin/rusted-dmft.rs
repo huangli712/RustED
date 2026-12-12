@@ -24,8 +24,9 @@ mod common;
 use std::cell::RefCell;
 use std::process::ExitCode;
 
+use fir::complex::Complex;
 use rusted::{
-    BathMethod, Complex, DmftOpts, Elem, Error, Expr, Factor, FactorId, FullSpectrum, GroundState,
+    BathMethod, DmftOpts, Elem, Error, Expr, Factor, FactorId, FullSpectrum, GroundState,
     ImpurityInput, ImpurityOutput, ImpuritySolver, LanczosReport, LanczosSolver, Matrix,
     SolverMode, Space, Spin,
 };

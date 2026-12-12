@@ -7,8 +7,9 @@
 
 use std::f64::consts::TAU;
 
+use fir::complex::Complex;
+
 use crate::basis::{BlockBasis, Sector, Space};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::{Matrix, eigh};
 use crate::ops::Expr;

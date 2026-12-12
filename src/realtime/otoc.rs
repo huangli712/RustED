@@ -5,7 +5,8 @@
 // Purpose : the out-of-time-order correlator of an evolution
 //
 
-use crate::complex::Complex;
+use fir::complex::Complex;
+
 use crate::error::Error;
 use crate::realtime::evolution::Evolution;
 

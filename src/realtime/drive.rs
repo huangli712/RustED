@@ -77,8 +77,9 @@ pub fn halving_error(coarse: &Evolution, fine: &Evolution) -> Result<f64, Error>
 mod tests {
     use super::*;
 
+    use fir::complex::Complex;
+
     use crate::basis::{Factor, FactorId, Sector};
-    use crate::complex::Complex;
 
     use crate::ops::{spin_sminus, spin_splus, spin_sz};
 

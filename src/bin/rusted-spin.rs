@@ -17,9 +17,8 @@ mod common;
 
 use std::process::ExitCode;
 
-use rusted::{
-    BlockBasis, Charge, Complex, Elem, Expr, FactorId, Heisenberg, LanczosOpts, Sector, Term,
-};
+use fir::complex::Complex;
+use rusted::{BlockBasis, Charge, Elem, Expr, FactorId, Heisenberg, LanczosOpts, Sector, Term};
 
 use rusted::{diagonalize_lowest, heisenberg_model};
 

@@ -6,8 +6,9 @@
 //           Hamiltonian after a quench
 //
 
+use fir::complex::Complex;
+
 use crate::basis::{BlockBasis, Space};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
 use crate::ops::Expr;

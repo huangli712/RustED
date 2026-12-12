@@ -8,8 +8,9 @@
 use std::fmt;
 use std::sync::OnceLock;
 
+use fir::complex::Complex;
+
 use crate::basis::{Sector, State};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
 use crate::symmetry::{ImageBasis, Orbit2Basis, OrbitBasis};
