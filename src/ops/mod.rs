@@ -12,6 +12,7 @@ mod elem;
 mod expr;
 mod import;
 mod normalize;
+mod spin;
 mod step;
 mod transitions;
 
@@ -21,6 +22,7 @@ pub use transitions::{Entry, TransitionTable};
 
 pub use apply::{apply_elem, apply_term};
 pub use expr::{constant, hermitian_pair};
+pub use spin::{spin_dot, spin_sminus, spin_splus, spin_sz, spin_total_squared};
 pub use transitions::to_dense;
 
 pub(crate) use action::Action;
@@ -34,6 +36,7 @@ pub(crate) use transitions::carried;
 pub(crate) use transitions::leaking;
 
 pub(crate) use apply::occupation;
+pub(crate) use spin::spin_of;
 
 #[cfg(test)]
 pub(crate) use action::PARALLEL_ROWS;
