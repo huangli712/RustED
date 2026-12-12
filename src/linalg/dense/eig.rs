@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/linalg/eig.rs
+// File    : src/linalg/dense/eig.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the Hermitian eigendecomposition entry points
 //
@@ -14,9 +14,9 @@ use crate::linalg::Matrix;
 use crate::capacity::{DENSE_BUDGET, EIGH_COPIES};
 
 use crate::capacity::ensure;
-use crate::linalg::householder::eigh_complex as householder_complex;
-use crate::linalg::householder::eigh_real as householder_real;
-use crate::linalg::jacobi::{eigh_complex, eigh_real, hermiticity_violation};
+use crate::linalg::dense::householder::eigh_complex as householder_complex;
+use crate::linalg::dense::householder::eigh_real as householder_real;
+use crate::linalg::dense::jacobi::{eigh_complex, eigh_real, hermiticity_violation};
 
 /// The largest matrix order that takes the Jacobi path in `eigh`; a
 /// larger one takes the Householder path. A routing threshold measured

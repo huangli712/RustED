@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/linalg/jacobi.rs
+// File    : src/linalg/dense/jacobi.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : cyclic Jacobi eigensolvers for real symmetric and complex
 //           Hermitian matrices

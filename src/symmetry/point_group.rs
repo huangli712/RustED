@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/symmetry/spatial/point_group.rs
+// File    : src/symmetry/point_group.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the irreducible representations of the dihedral group on a
 //           Fock sector and their invariant subspaces

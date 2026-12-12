@@ -207,31 +207,32 @@ fn problem(real: &[Vec<Vec<f64>>], imag: &[Vec<Vec<f64>>]) -> Result<(), String>
     Ok(())
 }
 
-/// The principal square root.
-fn sqrt(z: Complex) -> Complex {
-    let (modulus, half) = (z.abs().sqrt(), z.arg() / 2.0);
-    Complex::new(modulus * half.cos(), modulus * half.sin())
-}
-
 /// The Green's function of the Bethe lattice of the half bandwidth
 /// `2 t` without interaction: the solution of
-/// `G^{-1} = z + mu - t^2 G` that decays as `1 / z`.
+/// `G^{-1} = z + mu - t^2 G` that decays as `1 / z`. On the real
+/// axis the sign of the imaginary part of `z`, a signed zero
+/// included, picks the retarded or the advanced solution.
 pub fn bethe_g(z: Complex, mu: f64, t: f64) -> Complex {
     let w = z + Complex::from(mu);
     if t == 0.0 {
         return Complex::ONE / w;
     }
-    let root = sqrt(w * w - Complex::from(4.0 * t * t));
+    let mut root = (w * w - Complex::from(4.0 * t * t)).sqrt();
     // `Delta = t^2 G` solves `Delta^2 - w Delta + t^2 = 0`: the two
     // roots `(w -+ root) / 2` multiply to `t^2`, the physical one has
     // the smaller modulus, and `G = 1 / Delta` is the inverse of the
-    // larger one without the cancellation of the difference
-    let (small, large) = ((w - root).scale(0.5), (w + root).scale(0.5));
-    if small.abs() <= large.abs() {
-        Complex::ONE / large
-    } else {
-        Complex::ONE / small
+    // larger one without the cancellation of the difference. The
+    // larger one is `w + root` once `root` carries the sign of the
+    // imaginary part of `z`: `Re(w root*)` is
+    // `Im(w) (Re(w)^2 + Im(root)^2) / Im(root)`, positive then. On
+    // the real axis inside the band the two moduli are equal and that
+    // sign alone tells the retarded solution from the advanced one.
+    // It is read off `z` itself: the addition of `mu` would turn a
+    // negative zero into a positive one.
+    if root.im.is_sign_negative() != z.im.is_sign_negative() {
+        root = -root;
     }
+    Complex::ONE / (w + root).scale(0.5)
 }
 
 /// The Weiss field of the Bethe lattice without interaction, `t^2 G`,
@@ -757,6 +758,43 @@ mod tests {
             let decayed = bethe_g(far, mu, t) * far;
             let leading = Complex::ONE - Complex::from(mu) / far;
             assert!((decayed - leading).abs() < 1e-10);
+        }
+    }
+
+    /// On the real axis inside the band the two solutions have the same
+    /// modulus and the sign of the imaginary part of `z` alone tells
+    /// them apart: a positive zero, like the points just above the
+    /// axis, gives the retarded solution of a negative imaginary part
+    /// and a negative one the advanced solution, on both halves of the
+    /// band. Off the axis the imaginary part of `G` is opposite to
+    /// that of `z`, and the equation holds on the axis as well.
+    #[test]
+    fn the_branch_on_the_real_axis_is_set_by_the_sign_of_zero() {
+        let (mu, t) = (0.3, 1.0);
+        for re in [-1.5f64, -0.9, 0.0, 0.7, 1.5] {
+            assert!((re + mu).abs() < 2.0 * t, "inside the band");
+            let upper = bethe_g(Complex::new(re, 1e-9), mu, t);
+            let lower = bethe_g(Complex::new(re, -1e-9), mu, t);
+            let plus = bethe_g(Complex::new(re, 0.0), mu, t);
+            let minus = bethe_g(Complex::new(re, -0.0), mu, t);
+            assert!(upper.im < 0.0 && plus.im < 0.0, "{re} + 0i: {plus:?}");
+            assert!(lower.im > 0.0 && minus.im > 0.0, "{re} - 0i: {minus:?}");
+            assert!((plus - upper).abs() < 1e-7, "{re} + 0i against +1e-9i");
+            assert!((minus - lower).abs() < 1e-7, "{re} - 0i against -1e-9i");
+            for (z, g) in [
+                (Complex::new(re, 0.0), plus),
+                (Complex::new(re, -0.0), minus),
+            ] {
+                let inverse = Complex::ONE / g;
+                assert!((inverse - (z + Complex::from(mu) - g.scale(t * t))).abs() < 1e-13);
+            }
+        }
+        for k in 0..40 {
+            let z = Complex::new(0.0, iomega(5.0, k));
+            for (mu, t) in [(0.0f64, 1.0f64), (0.3, 1.0), (-0.7, 2.0)] {
+                let g = bethe_g(z, mu, t);
+                assert!(g.im < 0.0, "{z:?}: {g:?}");
+            }
         }
     }
 

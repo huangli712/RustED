@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/linalg/lanczos.rs
+// File    : src/linalg/iterative/lanczos.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : Lanczos eigensolver for the lowest eigenpairs of a large
 //           Hermitian operator given through its product

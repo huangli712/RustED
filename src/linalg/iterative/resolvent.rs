@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/linalg/resolvent.rs
+// File    : src/linalg/iterative/resolvent.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the resolvent of a Hermitian operator by the Lanczos
 //           tridiagonalization, with certified solutions

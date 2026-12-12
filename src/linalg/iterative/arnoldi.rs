@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/linalg/arnoldi.rs
+// File    : src/linalg/iterative/arnoldi.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the Arnoldi factorization of a linear operator with the
 //           shifted solves certified by their true residuals

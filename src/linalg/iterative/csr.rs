@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/linalg/csr.rs
+// File    : src/linalg/iterative/csr.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : sparse matrices in the compressed sparse row format
 //

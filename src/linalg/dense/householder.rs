@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/linalg/householder.rs
+// File    : src/linalg/dense/householder.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : Householder tridiagonalization and implicit QL for real
 //           symmetric and complex Hermitian matrices
@@ -498,8 +498,8 @@ fn norm_complex(x: &[Complex]) -> f64 {
 mod tests {
     use super::*;
 
-    use crate::linalg::jacobi::eigh_complex as jacobi_complex;
-    use crate::linalg::jacobi::eigh_real as jacobi_real;
+    use crate::linalg::dense::jacobi::eigh_complex as jacobi_complex;
+    use crate::linalg::dense::jacobi::eigh_real as jacobi_real;
 
     use crate::testing::Rng;
 

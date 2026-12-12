@@ -38,6 +38,10 @@ const STALL: f64 = 0.3;
 /// over the range of the grid.
 const CANDIDATES: usize = 24;
 
+/// The candidates at which the last level of a fit starts besides the
+/// best one, spread over the candidates.
+const LAST_STARTS: [usize; 3] = [3, 11, 19];
+
 /// The residual of a fit as a function of its parameters.
 type Model<'a> = &'a dyn Fn(&[f64]) -> Result<Vec<f64>, Error>;
 
@@ -532,10 +536,32 @@ fn add(
     scale: f64,
     opts: &BathFitOpts,
 ) -> Result<(), Error> {
+    let eps = best(energies, range, normal, anomalous, beta, scale)?;
+    place(energies, eps, normal, anomalous, beta, scale, opts)
+}
+
+/// The `k`-th of the `CANDIDATES` energies over the `range`.
+fn candidate(range: (f64, f64), k: usize) -> f64 {
+    range.0 * (range.1 / range.0).powf(k as f64 / (CANDIDATES - 1) as f64)
+}
+
+/// The energy of the candidate that lowers the objective most when a
+/// level is added to the `energies` there.
+///
+/// # Errors
+/// Returns the errors of `eigh`.
+fn best(
+    energies: &[f64],
+    range: (f64, f64),
+    normal: &[Matrix],
+    anomalous: &[Matrix],
+    beta: f64,
+    scale: f64,
+) -> Result<f64, Error> {
     let mut best: Option<(f64, f64)> = None;
     for k in 0..CANDIDATES {
-        let eps = range.0 * (range.1 / range.0).powf(k as f64 / (CANDIDATES - 1) as f64);
-        let mut trial = energies.clone();
+        let eps = candidate(range, k);
+        let mut trial = energies.to_vec();
         trial.push(eps);
         trial.sort_by(f64::total_cmp);
         let value = objective(&trial, normal, anomalous, beta, scale)?;
@@ -543,7 +569,24 @@ fn add(
             best = Some((value, eps));
         }
     }
-    energies.push(best.expect("a candidate").1);
+    Ok(best.expect("a candidate").1)
+}
+
+/// The `energies` with a new level at the energy `eps`, all the energies
+/// refined together.
+///
+/// # Errors
+/// Returns the errors of `eigh` and of `step`.
+fn place(
+    energies: &mut Vec<f64>,
+    eps: f64,
+    normal: &[Matrix],
+    anomalous: &[Matrix],
+    beta: f64,
+    scale: f64,
+    opts: &BathFitOpts,
+) -> Result<(), Error> {
+    energies.push(eps);
     energies.sort_by(f64::total_cmp);
     *energies = refine(energies, normal, anomalous, beta, scale, opts)?.0;
     Ok(())
@@ -751,6 +794,98 @@ fn constrain(
     Ok((levels(&y)?, ended, iterations))
 }
 
+/// The levels the fit reaches from the complete `energies`: they are
+/// refined once more, and the fit stands when their least squares
+/// residues are positive semidefinite; else the energies and the
+/// residues move together under the constraint, from the fit projected
+/// onto it. Returns the levels, whether the fit stands, whether the run
+/// ended, and the iterations.
+///
+/// # Errors
+/// Returns the errors of `eigh` and of `step`.
+fn settle(
+    energies: &[f64],
+    normal: &[Matrix],
+    anomalous: &[Matrix],
+    beta: f64,
+    scale: f64,
+    opts: &BathFitOpts,
+) -> Result<(Levels, bool, bool, usize), Error> {
+    let refined = refine(energies, normal, anomalous, beta, scale, opts)?;
+    let residues = residues(&refined.0, normal, anomalous, beta)?;
+    let lowest = residues
+        .iter()
+        .map(|residue| hermitian_eigh(residue).map(|(values, _)| values[0]))
+        .collect::<Result<Vec<f64>, Error>>()?
+        .into_iter()
+        .fold(0.0f64, f64::min);
+    let start: Levels = refined
+        .0
+        .iter()
+        .copied()
+        .zip(residues)
+        .map(|(eps, residue)| Ok((eps, projected(&residue)?)))
+        .collect::<Result<Levels, Error>>()?;
+    if lowest >= -1e-9 * scale {
+        return Ok((start, true, refined.1, refined.2));
+    }
+    let constrained = constrain(&start, normal, anomalous, beta, scale, opts)?;
+    Ok((
+        constrained.0,
+        false,
+        constrained.1,
+        refined.2 + constrained.2,
+    ))
+}
+
+/// The levels of the fit with its last level added to the `energies`,
+/// all the others given: the level starts where it lowers the objective
+/// most and again at the candidates of `LAST_STARTS`, every start
+/// settled by `settle`; the bath that deviates least from the data is
+/// kept, a fit that stands ends the tries at once. The objective of the
+/// candidates is flat near the end of a fit, all of them lower it about
+/// as much, and it does not tell which start leads to a fit that stands
+/// or needs a negative weight and stays far from the data under the
+/// constraint. Returns the levels, whether the run ended, and the
+/// iterations.
+///
+/// # Errors
+/// Returns the errors of `eigh` and of `step`.
+fn complete(
+    energies: &[f64],
+    range: (f64, f64),
+    normal: &[Matrix],
+    anomalous: &[Matrix],
+    beta: f64,
+    scale: f64,
+    opts: &BathFitOpts,
+) -> Result<(Levels, bool, usize), Error> {
+    let mut starts = vec![best(energies, range, normal, anomalous, beta, scale)?];
+    starts.extend(LAST_STARTS.iter().map(|&k| candidate(range, k)));
+    let mut kept: Option<(Levels, f64, usize)> = None;
+    for (index, &eps) in starts.iter().enumerate() {
+        if starts[..index].contains(&eps) {
+            continue;
+        }
+        let mut trial = energies.to_vec();
+        place(&mut trial, eps, normal, anomalous, beta, scale, opts)?;
+        let (levels, stands, ended, iterations) =
+            settle(&trial, normal, anomalous, beta, scale, opts)?;
+        if !ended {
+            return Ok((levels, false, iterations));
+        }
+        let found = deviation(&levels, normal, anomalous, beta);
+        if kept.as_ref().is_none_or(|(_, high, _)| found < *high) {
+            kept = Some((levels, found, iterations));
+        }
+        if stands {
+            break;
+        }
+    }
+    let (levels, _, iterations) = kept.expect("a start");
+    Ok((levels, true, iterations))
+}
+
 /// The Nambu star bath with `poles` positive levels fitted to the normal
 /// hybridization `normal` and the anomalous one `anomalous` on the
 /// Matsubara axis: the squared Frobenius distance of the two upper
@@ -763,7 +898,10 @@ fn constrain(
 /// from the positive ones of the `grid` when it holds exactly `poles` of
 /// them, a bath fitted before; else the levels are built one at a time,
 /// a new one where it lowers the objective most, the others refined
-/// with it after every addition. The least squares residues of a fit
+/// with it after every addition, the last one also started at the
+/// candidates of `LAST_STARTS`: of the fits reached the one that
+/// deviates least from the data is returned, one that stands at once.
+/// The least squares residues of a fit
 /// that are not positive semidefinite, a fit that needs a negative
 /// weight, give way to a run with the energies and the residues moving
 /// together under the constraint. The run ends below the tolerance of
@@ -852,42 +990,16 @@ pub(super) fn fit(
     } else {
         Vec::new()
     };
-    while energies.len() < poles {
+    while energies.len() + 1 < poles {
         add(&mut energies, range, normal, anomalous, beta, scale, opts)?;
     }
-    let found = refine(&energies, normal, anomalous, beta, scale, opts)?;
-    energies = found.0;
-    let mut ended = found.1;
-    let mut iterations = found.2;
-    let lowest = residues(&energies, normal, anomalous, beta)?
-        .iter()
-        .map(|residue| hermitian_eigh(residue).map(|(values, _)| values[0]))
-        .collect::<Result<Vec<f64>, Error>>()?
-        .into_iter()
-        .fold(0.0f64, f64::min);
-    let levels: Vec<(f64, Matrix)>;
-    if lowest >= -1e-9 * scale {
-        // the least squares residues positive semidefinite: the fit
-        // stands, the residues by their square root
-        levels = energies
-            .iter()
-            .zip(residues(&energies, normal, anomalous, beta)?)
-            .map(|(eps, residue)| Ok((*eps, projected(&residue)?)))
-            .collect::<Result<Vec<(f64, Matrix)>, Error>>()?;
+    let (levels, ended, iterations) = if energies.len() == poles {
+        // the grid holds all the levels of the start
+        let found = settle(&energies, normal, anomalous, beta, scale, opts)?;
+        (found.0, found.2, found.3)
     } else {
-        // a residue that needs a negative weight: the energies and the
-        // residues move together under the constraint, from the
-        // projected fit
-        let start = energies
-            .iter()
-            .zip(residues(&energies, normal, anomalous, beta)?)
-            .map(|(eps, residue)| Ok((*eps, projected(&residue)?)))
-            .collect::<Result<Vec<(f64, Matrix)>, Error>>()?;
-        let found = constrain(&start, normal, anomalous, beta, scale, opts)?;
-        levels = found.0;
-        ended = found.1;
-        iterations += found.2;
-    }
+        complete(&energies, range, normal, anomalous, beta, scale, opts)?
+    };
     let levels = merge(levels);
     let residual = deviation(&levels, normal, anomalous, beta);
     if !ended {
@@ -1205,12 +1317,63 @@ mod tests {
                 "{poles} levels: the residual {residual}"
             );
             // the residues are those of a normal bath, without an
-            // anomalous coupling
+            // anomalous coupling beyond the noise of a constrained run
+            assert!(levels.iter().all(|(_, residue)| {
+                residue.get(0, 1).abs() <= SYMMETRY * (1.0 + largest(residue))
+                    && residue.get(1, 0).abs() <= SYMMETRY * (1.0 + largest(residue))
+            }));
+        }
+    }
+
+    /// The hybridization of the Bethe lattice on 32 Matsubara points of
+    /// a spinless mode with the hopping `hopping`, every entry scaled by
+    /// the `factor`: the normal one, the zero anomalous one and the
+    /// largest entry of the data.
+    fn lattice(beta: f64, mu: f64, hopping: f64, factor: f64) -> (Vec<Matrix>, Vec<Matrix>, f64) {
+        let normal: Vec<Matrix> = (0..32)
+            .map(|n| {
+                let mut matrix = Matrix::zeros_shape(1, 1);
+                matrix.set(
+                    0,
+                    0,
+                    bethe_delta(Complex::new(0.0, iomega(beta, n as i64)), mu, hopping)
+                        .scale(factor),
+                );
+                matrix
+            })
+            .collect();
+        let high = normal.iter().map(largest).fold(0.0f64, f64::max);
+        (normal, vec![Matrix::zeros_shape(1, 1); 32], high)
+    }
+
+    /// The fit of six levels does not depend on the last bits of the
+    /// data: the hopping, the data, `beta` or `mu` changed by one ulp
+    /// give a bath as good as the one of the unchanged data. The last
+    /// level used to start at one candidate, the one of the smallest
+    /// least squares objective, flat enough for those bits to pick
+    /// another one, and baths thousands of times further from the data
+    /// came out of them.
+    #[test]
+    fn the_fit_does_not_depend_on_the_last_bits_of_the_data() {
+        let (beta, mu, hopping) = (20.0, 0.3, 1.0);
+        let grid = uniform_grid(-2.0, 2.0, 17).expect("the grid");
+        let (normal, anomalous, _) = lattice(beta, mu, hopping, 1.0);
+        let (_, plain) =
+            fit(&normal, &anomalous, beta, 6, &grid, &BathFitOpts::default()).expect("the fit");
+        let changed = [
+            ("the hopping", hopping + f64::EPSILON, 1.0, beta, mu),
+            ("the data", hopping, 1.0 + f64::EPSILON, beta, mu),
+            ("beta", hopping, 1.0, beta + beta * f64::EPSILON, mu),
+            ("mu", hopping, 1.0, beta, mu + mu * f64::EPSILON),
+        ];
+        for (what, hopping, factor, beta, mu) in changed {
+            let (normal, anomalous, high) = lattice(beta, mu, hopping, factor);
+            let (_, residual) =
+                fit(&normal, &anomalous, beta, 6, &grid, &BathFitOpts::default()).expect("the fit");
+            assert!(residual < 1e-5 * high, "{what}: the residual {residual}");
             assert!(
-                levels
-                    .iter()
-                    .all(|(_, residue)| residue.get(0, 1) == Complex::ZERO
-                        && residue.get(1, 0) == Complex::ZERO)
+                residual < 4.0 * plain,
+                "{what}: the residual {residual} against {plain}"
             );
         }
     }

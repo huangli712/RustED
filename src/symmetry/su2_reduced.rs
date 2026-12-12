@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/symmetry/su2/reduced.rs
+// File    : src/symmetry/su2_reduced.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the blocks of the ladder operators of the fermion pairs
 //           between the SU(2) coupled bases, from the reduced matrix
@@ -18,9 +18,9 @@ use crate::error::Error;
 use crate::linalg::Matrix;
 use crate::ops::Elem;
 
-use crate::symmetry::su2::basis::{Member, Su2};
+use crate::symmetry::su2::{Member, Su2};
 
-use crate::symmetry::su2::basis::lowering;
+use crate::symmetry::su2::lowering;
 
 /// The amplitudes whose absolute value falls below this value are
 /// dropped.
@@ -379,8 +379,9 @@ mod tests {
     use crate::models::{KanamoriParams, Model};
     use crate::ops::Expr;
 
+    use crate::atomic::clebsch_gordan;
     use crate::linalg::eigh;
-    use crate::models::{clebsch_gordan, hubbard_chain, kanamori_cluster};
+    use crate::models::{hubbard_chain, kanamori_cluster};
 
     /// The non-empty sectors of a fixed twice the `S^z`, ascending.
     fn sectors_of_sz(space: &Space) -> Vec<Sector> {
@@ -743,7 +744,7 @@ mod tests {
         }
     }
 
-    /// The Clebsch-Gordan coefficients of `crate::models::clebsch_gordan`,
+    /// The Clebsch-Gordan coefficients of `crate::atomic::clebsch_gordan`,
     /// by the Wigner 3j symbol, are those of the coupled basis of `Su2`
     /// for angular momenta up to 3, whole and half alike, up to the sign
     /// `(-1)^(j1 + j2 - J)`: the coupled basis takes the stretched second

@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/symmetry/spatial/translation.rs
+// File    : src/symmetry/translation.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the translation of the fermionic modes of a Fock sector
 //           and the projections onto its momenta

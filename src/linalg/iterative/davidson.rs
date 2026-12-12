@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/linalg/davidson.rs
+// File    : src/linalg/iterative/davidson.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : block Davidson eigensolver for the lowest eigenpairs of a
 //           large Hermitian operator given through its product and its

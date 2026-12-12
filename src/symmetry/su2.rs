@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/symmetry/su2/basis.rs
+// File    : src/symmetry/su2.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the SU(2) coupled basis of the Fock sectors of a fixed
 //           coupling tree

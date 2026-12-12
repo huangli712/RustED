@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/symmetry/spatial/translation2d.rs
+// File    : src/symmetry/translation2d.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : two commuting translations of the fermionic modes of a Fock
 //           sector and the projections onto their momenta
@@ -15,7 +15,7 @@ use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
 
-use crate::symmetry::spatial::translation::{lcm, shift};
+use crate::symmetry::translation::{lcm, shift};
 
 /// An orbit of the states of the sector under two commuting translations
 /// `x` and `y`, its amplitudes being exactly `+1` or `-1`.

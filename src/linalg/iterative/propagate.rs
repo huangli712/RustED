@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/linalg/propagate.rs
+// File    : src/linalg/iterative/propagate.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the action of the real-time exponential e^{-iHt} on a vector
 //           by the Lanczos recurrence without a basis, with a certificate
