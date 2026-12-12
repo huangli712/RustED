@@ -11,11 +11,12 @@ use std::mem::size_of;
 
 use fir::complex::Complex;
 
-use crate::basis::{BlockBasis, Space};
+use crate::basis::Space;
 use crate::diagonalization::{PartialBlock, PartialThermal};
 use crate::error::Error;
 use crate::iterative::{Krylov, LanczosOpts, Product, Rng, Tridiagonal};
 use crate::ops::{Action, Expr};
+use crate::symmetry::BlockBasis;
 
 use crate::capacity::DENSE_BUDGET;
 

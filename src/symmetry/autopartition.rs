@@ -11,9 +11,10 @@ use std::mem;
 
 use fir::complex::Complex;
 
-use crate::basis::{BlockBasis, Factor, FactorId, Sector, Space, State};
+use crate::basis::{Factor, FactorId, Sector, Space, State};
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
+use crate::symmetry::BlockBasis;
 
 use crate::ops::apply_term;
 

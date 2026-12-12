@@ -11,10 +11,11 @@ use std::mem::size_of;
 
 use fir::complex::Complex;
 
-use crate::basis::{BlockBasis, Factor, FactorId, Space};
+use crate::basis::{Factor, FactorId, Space};
 use crate::error::Error;
 use crate::lineshape::Broadening;
 use crate::ops::{Action, Elem, Expr, Term};
+use crate::symmetry::BlockBasis;
 
 use super::dynamics::{Call, Places};
 use super::{DynamicsOpts, Held, Limits};
@@ -674,8 +675,7 @@ mod tests {
     use crate::models::{Heisenberg, Hopping, Lattice, Model};
 
     use crate::dense::eigh;
-    use crate::diagnostics::spin_structure_factor;
-    use crate::diagonalization::diagonalize;
+    use crate::diagonalization::{diagonalize, spin_structure_factor};
     use crate::models::{
         bond_kinetic, current, heisenberg_model, hubbard_lattice, hubbard_peierls,
     };

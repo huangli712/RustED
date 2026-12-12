@@ -12,9 +12,10 @@ use super::translation::Translation;
 
 use fir::complex::Complex;
 
-use crate::basis::{FactorId, Projection, Sector, Space};
+use crate::basis::{FactorId, Sector, Space};
 use crate::dense::Matrix;
 use crate::error::Error;
+use crate::symmetry::Projection;
 
 use crate::dense::eigh;
 
@@ -264,9 +265,10 @@ mod tests {
 
     use std::f64::consts::{FRAC_1_SQRT_2, TAU};
 
-    use crate::basis::{BlockBasis, Charge, State};
+    use crate::basis::{Charge, State};
     use crate::diagonalization::{DiagOpts, Diagonalized};
     use crate::models::Model;
+    use crate::symmetry::BlockBasis;
 
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_cluster;

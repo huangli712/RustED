@@ -10,9 +10,10 @@ use std::collections::BTreeMap;
 
 use fir::complex::Complex;
 
-use crate::basis::{Factor, FactorId, Projection, Sector, Space, State};
+use crate::basis::{Factor, FactorId, Sector, Space, State};
 use crate::dense::Matrix;
 use crate::error::Error;
+use crate::symmetry::Projection;
 
 use crate::capacity::DENSE_BUDGET;
 use crate::ops::{Elem, Expr, Term};

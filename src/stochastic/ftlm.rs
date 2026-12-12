@@ -17,12 +17,13 @@ use fir::complex::Complex;
 #[cfg(feature = "parallel")]
 use rayon::iter::{IntoParallelIterator, ParallelIterator};
 
-use crate::basis::{BlockBasis, Space};
+use crate::basis::Space;
 use crate::diagonalization::Noise;
 use crate::error::Error;
 use crate::iterative::Rng;
 use crate::iterative::Shard;
 use crate::ops::{Action, Expr};
+use crate::symmetry::BlockBasis;
 
 use crate::capacity::{DENSE_BUDGET, EIGH_COPIES};
 
@@ -1985,12 +1986,12 @@ mod tests {
 
     use std::time::Instant;
 
-    use crate::basis::{BlockBasis, Charge, Factor, FactorId, Kind, Projection, Sector, Spin};
+    use crate::basis::{Charge, Factor, FactorId, Sector, Spin};
     use crate::diagonalization::{DiagOpts, ThermalState};
     use crate::iterative::Shard;
     use crate::models::{Heisenberg, Model};
     use crate::ops::{Action, Allocations, Elem, Term};
-    use crate::symmetry::{Method, Translation};
+    use crate::symmetry::{BlockBasis, Kind, Method, Projection, Translation};
 
     use crate::capacity::EIGH_COPIES;
     use crate::ops::PARALLEL_ROWS;

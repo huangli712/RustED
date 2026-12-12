@@ -14,9 +14,10 @@ use std::mem::size_of;
 
 use fir::complex::Complex;
 
-use crate::basis::{Factor, FactorId, Kind, Projection, Sector, Space, State};
+use crate::basis::{Factor, FactorId, Sector, Space, State};
 use crate::dense::Matrix;
 use crate::error::Error;
+use crate::symmetry::{Kind, Projection};
 
 /// An orbit of the states of the sector under the translation, its
 /// amplitudes being exactly `+1` or `-1`.
@@ -534,9 +535,10 @@ mod tests {
 
     use std::f64::consts::FRAC_1_SQRT_2;
 
-    use crate::basis::{BlockBasis, Charge, Spin};
+    use crate::basis::{Charge, Spin};
     use crate::diagonalization::{DiagOpts, Diagonalized};
     use crate::models::Model;
+    use crate::symmetry::BlockBasis;
 
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;

@@ -12,9 +12,10 @@ use std::sync::OnceLock;
 
 use fir::complex::Complex;
 
-use crate::basis::{Factor, FactorId, Kind, Projection, Sector, Space, State};
+use crate::basis::{Factor, FactorId, Sector, Space, State};
 use crate::dense::Matrix;
 use crate::error::Error;
+use crate::symmetry::{Kind, Projection};
 
 use crate::symmetry::translation::{lcm, shift};
 
@@ -677,10 +678,11 @@ impl Translation2d {
 mod tests {
     use super::*;
 
-    use crate::basis::{BlockBasis, Charge, Spin};
+    use crate::basis::{Charge, Spin};
     use crate::dense::Matrix;
     use crate::models::{Hopping, Lattice, Model};
     use crate::ops::Action;
+    use crate::symmetry::BlockBasis;
     use crate::testing::Rng;
 
     use crate::dense::eigh;

@@ -13,11 +13,13 @@ use std::ops::Range;
 
 use fir::complex::Complex;
 
-use crate::basis::{BlockBasis, Charge, Factor, FactorId, Projection, Sector, Space, Spin};
+use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::{Elem, Expr, Term};
-use crate::symmetry::{Parity, PartitionOpts, PointGroup, Su2, Translation, Z2};
+use crate::symmetry::{
+    BlockBasis, Parity, PartitionOpts, PointGroup, Projection, Su2, Translation, Z2,
+};
 
 use crate::dense::eigh;
 use crate::symmetry::autopartition;
@@ -666,9 +668,10 @@ fn resolved_by_involution(
 mod tests {
     use super::*;
 
-    use crate::basis::{BlockBasis, Charge, FactorId, Kind, Sector, Spin};
+    use crate::basis::{Charge, FactorId, Sector, Spin};
     use crate::diagonalization::{DiagOpts, Diagonalized};
     use crate::models::Model;
+    use crate::symmetry::{BlockBasis, Kind};
 
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_cluster;

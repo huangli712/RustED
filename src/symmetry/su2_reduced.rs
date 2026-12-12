@@ -376,9 +376,10 @@ mod tests {
 
     use std::f64::consts::FRAC_1_SQRT_2;
 
-    use crate::basis::{BlockBasis, Charge, Sector, Space, Spin};
+    use crate::basis::{Charge, Sector, Space, Spin};
     use crate::models::{KanamoriParams, Model};
     use crate::ops::Expr;
+    use crate::symmetry::BlockBasis;
 
     use crate::atomic::clebsch_gordan;
     use crate::dense::eigh;

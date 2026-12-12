@@ -12,10 +12,11 @@ use std::sync::OnceLock;
 
 use fir::complex::Complex;
 
-use crate::basis::{FactorId, Kind, Projection, Sector, Space, State};
+use crate::basis::{FactorId, Sector, Space, State};
 use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::{Elem, Expr, Term};
+use crate::symmetry::{Kind, Projection};
 
 use crate::capacity::DENSE_BUDGET;
 
@@ -537,9 +538,10 @@ pub fn particle_hole(modes: &[(FactorId, f64)]) -> Vec<Expr> {
 mod tests {
     use super::*;
 
-    use crate::basis::{BlockBasis, Charge, Factor, Kind, Space, Spin};
+    use crate::basis::{Charge, Factor, Space, Spin};
     use crate::diagonalization::{DiagOpts, Diagonalized};
     use crate::ops::Expr;
+    use crate::symmetry::{BlockBasis, Kind};
 
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;

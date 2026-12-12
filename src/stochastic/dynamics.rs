@@ -12,13 +12,14 @@ use std::sync::OnceLock;
 
 use fir::complex::Complex;
 
-use crate::basis::{BlockBasis, Space};
+use crate::basis::Space;
 use crate::dense::Matrix;
 use crate::error::Error;
 use crate::iterative::LanczosOpts;
 use crate::iterative::Shard;
 use crate::lineshape::Broadening;
 use crate::ops::{Action, Expr};
+use crate::symmetry::BlockBasis;
 
 use crate::capacity::{DENSE_BUDGET, EIGH_COPIES};
 
@@ -1831,10 +1832,11 @@ pub fn dynamics_merge(parts: &[DynamicsPart]) -> Result<Dynamics, Error> {
 mod tests {
     use super::*;
 
-    use crate::basis::{Charge, FactorId, Projection, Sector};
+    use crate::basis::{Charge, FactorId, Sector};
     use crate::iterative::Krylov;
     use crate::models::{Heisenberg, Model};
     use crate::ops::{Elem, Term};
+    use crate::symmetry::Projection;
 
     use crate::dense::Matrix;
     use crate::dense::eigh;
