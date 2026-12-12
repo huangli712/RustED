@@ -1432,7 +1432,7 @@ where the two forms of the divisor agree.
 
 ## Two-dimensional translations
 
-`Translation2d::new(space, sector, x, y)` (`src/symmetry/spatial/
+`Translation2d::new(space, sector, x, y)` (`src/symmetry/
 translation2d.rs`) is the counterpart of `Translation` for the two
 translations of a periodic lattice of two dimensions. `x` and `y` map the
 factor `k` onto `x[k]` and `y[k]`: permutations of the fermionic modes
@@ -1531,7 +1531,7 @@ constant of the sector, read by `squares_to()`.
 
 ## Free coupling trees
 
-`Su2::with_tree` of `src/symmetry/su2/basis.rs` couples the spin
+`Su2::with_tree` of `src/symmetry/su2.rs` couples the spin
 objects of a `Space` by a tree of the caller, where `Su2::new`
 couples the fermion pairs one by one from the left and then the spin
 factors. `AngularObject::Pair(up, down)` is the spin 1/2 of a fermion
