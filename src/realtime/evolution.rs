@@ -13,14 +13,14 @@ use std::mem::size_of;
 use fir::complex::Complex;
 
 use crate::basis::{BlockBasis, FactorId, Sector, Space, State};
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 use crate::ops::{Elem, Expr};
 
 use crate::capacity::DENSE_BUDGET;
 
 use crate::capacity::{dense, ensure, two_time};
-use crate::linalg::eigh;
+use crate::dense::eigh;
 
 /// Squared distance below which two step Hamiltonians share their
 /// propagator.

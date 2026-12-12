@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/linalg/dense/matrix.rs
+// File    : src/dense/matrix.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the dense complex matrix type: storage, constructors,
 //           element access and the basic operations

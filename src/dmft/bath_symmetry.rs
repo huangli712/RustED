@@ -8,8 +8,8 @@
 
 use fir::complex::Complex;
 
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 
 /// The largest group handled: the groups of signed permutations on `n`
 /// orbitals grow as `2^n n!`.
@@ -412,7 +412,7 @@ mod tests {
 
     use crate::dmft::MatrixBath;
 
-    use crate::linalg::eigh;
+    use crate::dense::eigh;
 
     /// A level of the energy `eps` with the weight of the `entries`, row
     /// after row.

@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/linalg/iterative/arnoldi.rs
+// File    : src/iterative/arnoldi.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the Arnoldi factorization of a linear operator with the
 //           shifted solves certified by their true residuals
@@ -11,11 +11,11 @@ use std::mem::size_of;
 use fir::complex::Complex;
 
 use crate::capacity::DENSE_BUDGET;
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 
 use crate::capacity::{dense, ensure};
-use crate::linalg::{inner, norm};
+use crate::iterative::{inner, norm};
 
 /// A direction left below this multiple of the norm of the vector it was
 /// taken from spans nothing new: the basis built so far is invariant.
@@ -456,7 +456,8 @@ mod tests {
 
     use crate::testing::Rng;
 
-    use crate::linalg::{eigh, tridiagonalize};
+    use crate::dense::eigh;
+    use crate::iterative::tridiagonalize;
     use crate::testing::hermitian;
 
     /// The product by the matrix `a`.

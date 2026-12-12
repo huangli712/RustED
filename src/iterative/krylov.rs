@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/linalg/iterative/krylov.rs
+// File    : src/iterative/krylov.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the Lanczos tridiagonalization of a Hermitian operator on
 //           the Krylov space of a start vector, and the functions of
@@ -11,11 +11,11 @@ use std::sync::OnceLock;
 
 use fir::complex::Complex;
 
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 
-use crate::linalg::eigh;
-use crate::linalg::project;
+use crate::dense::eigh;
+use crate::iterative::project;
 
 /// A coupling below this many machine epsilons of the scale of the
 /// tridiagonal matrix ends the recursion: the basis spans an invariant

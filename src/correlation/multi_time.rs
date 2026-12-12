@@ -12,8 +12,8 @@ use std::mem::size_of;
 use fir::complex::Complex;
 
 use crate::basis::{Factor, Space};
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 use crate::ops::{Elem, Expr};
 use crate::spectrum::{Diagonalized, ThermalState};
 
@@ -573,8 +573,8 @@ mod tests {
 
     use crate::constant;
     use crate::correlation::{susceptibility, two_particle};
+    use crate::dense::eigh;
     use crate::greens::{iomega, lehmann_single};
-    use crate::linalg::eigh;
     use crate::models::hubbard_chain;
     use crate::testing::{atom, dense_weights, hubbard, ordered_diagonal, thermal};
 

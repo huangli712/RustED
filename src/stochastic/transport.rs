@@ -12,8 +12,8 @@ use std::mem::size_of;
 use fir::complex::Complex;
 
 use crate::basis::{BlockBasis, Factor, FactorId, Space};
-use crate::correlation::Broadening;
 use crate::error::Error;
+use crate::lineshape::Broadening;
 use crate::ops::{Action, Elem, Expr, Term};
 
 use super::dynamics::{Call, Places};
@@ -22,8 +22,8 @@ use super::{DynamicsOpts, Held, Limits};
 use crate::capacity::EIGH_COPIES;
 
 use crate::capacity::dense;
-use crate::correlation::line;
-use crate::linalg::{inner, tridiagonalize_deflated};
+use crate::iterative::{inner, tridiagonalize_deflated};
+use crate::lineshape::line;
 use crate::spectrum::{diagonalize_lowest, diagonalize_thermal};
 
 use super::dynamics::{admitted, check_whole};
@@ -666,13 +666,15 @@ fn check(caller: &str, opts: &DynamicsOpts, omega: &[f64]) -> Result<Limits, Err
 mod tests {
     use super::*;
 
-    use crate::basis::{Charge, Sector, Shard, Spin};
-    use crate::linalg::{LanczosOpts, Matrix};
+    use crate::basis::{Charge, Sector, Spin};
+    use crate::dense::Matrix;
+    use crate::iterative::LanczosOpts;
+    use crate::iterative::Shard;
     use crate::models::{Heisenberg, Hopping, Lattice, Model};
     use crate::spectrum::{DiagOpts, ThermalState};
 
+    use crate::dense::eigh;
     use crate::diagnostics::spin_structure_factor;
-    use crate::linalg::eigh;
     use crate::models::{
         bond_kinetic, current, heisenberg_model, hubbard_lattice, hubbard_peierls,
     };

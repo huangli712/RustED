@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/linalg/iterative/mod.rs
+// File    : src/iterative/mod.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : sparse CSR matrices and Krylov eigensolvers, resolvents
 //           and time propagators
@@ -13,12 +13,14 @@ mod krylov;
 mod lanczos;
 mod propagate;
 mod resolvent;
+mod shard;
 
 pub use arnoldi::{ArnoldiOpts, Shifted};
 pub use csr::Csr;
 pub use lanczos::{Eigensolver, Lanczos, LanczosOpts};
 pub use propagate::{Propagated, PropagatorOpts};
 pub use resolvent::ResolventOpts;
+pub use shard::Shard;
 
 pub use arnoldi::arnoldi_resolvent;
 pub use davidson::davidson;

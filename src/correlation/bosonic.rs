@@ -12,8 +12,8 @@ use std::f64::consts::PI;
 use fir::complex::Complex;
 
 use crate::basis::Factor;
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 use crate::ops::{Elem, Expr};
 use crate::spectrum::{Diagonalized, ThermalState};
 

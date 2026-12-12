@@ -11,15 +11,15 @@ use std::mem::size_of;
 use fir::complex::Complex;
 
 use crate::basis::{BlockBasis, Factor, FactorId, Space, State};
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 use crate::ops::Action;
 use crate::spectrum::ThermalState;
 
 use crate::capacity::{DENSE_BUDGET, EIGH_COPIES};
 
 use crate::capacity::{dense, ensure};
-use crate::linalg::eigh;
+use crate::dense::eigh;
 use crate::ops::constant;
 
 /// Eigenvalues of a density matrix below this cutoff are taken as
@@ -526,14 +526,15 @@ mod tests {
     use std::slice::from_ref;
 
     use crate::basis::{Charge, Sector, Spin};
-    use crate::linalg::LanczosOpts;
+    use crate::iterative::LanczosOpts;
     use crate::models::{Exchange, Hopping, Lattice};
     use crate::ops::{Elem, Expr};
     use crate::spectrum::{BlockSpectrum, DiagOpts};
     use crate::symmetry::Translation;
     use crate::testing::Rng;
 
-    use crate::linalg::{eigh, norm};
+    use crate::dense::eigh;
+    use crate::iterative::norm;
     use crate::models::{heisenberg_lattice, hubbard_dimer, hubbard_lattice};
     use crate::ops::constant;
     use crate::spectrum::{diagonalize, diagonalize_lowest};

@@ -10,8 +10,8 @@ use std::f64::consts::TAU;
 use fir::complex::Complex;
 
 use crate::basis::{BlockBasis, Sector, Space};
+use crate::dense::{Matrix, eigh};
 use crate::error::Error;
-use crate::linalg::{Matrix, eigh};
 use crate::ops::Expr;
 use crate::realtime::drive::midpoint_steps;
 use crate::realtime::evolution::cumulative;

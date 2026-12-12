@@ -11,9 +11,9 @@ use std::collections::BTreeSet;
 use fir::complex::Complex;
 
 use crate::basis::{Factor, FactorId};
+use crate::dense::Matrix;
 use crate::error::Error;
 use crate::greens::{Lehmann, lehmann::Pair};
-use crate::linalg::Matrix;
 use crate::ops::{Elem, Expr};
 use crate::spectrum::ThermalState;
 

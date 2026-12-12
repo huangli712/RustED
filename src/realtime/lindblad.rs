@@ -8,12 +8,12 @@
 
 use fir::complex::Complex;
 
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 
 use crate::capacity::LIND_BLAD_DIM;
 
-use crate::linalg::eigh;
+use crate::dense::eigh;
 
 /// Relative tolerance above which a matrix is not Hermitian.
 const HERMITICITY: f64 = 1e-12;

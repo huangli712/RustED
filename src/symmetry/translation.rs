@@ -15,8 +15,8 @@ use std::mem::size_of;
 use fir::complex::Complex;
 
 use crate::basis::{Factor, FactorId, Kind, Projection, Sector, Space, State};
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 
 /// An orbit of the states of the sector under the translation, its
 /// amplitudes being exactly `+1` or `-1`.
@@ -538,7 +538,7 @@ mod tests {
     use crate::models::Model;
     use crate::spectrum::{DiagOpts, Diagonalized};
 
-    use crate::linalg::eigh;
+    use crate::dense::eigh;
     use crate::models::hubbard_cluster;
     use crate::spectrum::diagonalize;
 

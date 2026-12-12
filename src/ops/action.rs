@@ -23,8 +23,9 @@ use rayon::iter::{
 use rayon::slice::ParallelSliceMut;
 
 use crate::basis::{BlockBasis, Kind, Sector, Space, State};
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::{Csr, Matrix};
+use crate::iterative::Csr;
 
 use crate::ops::step::Step;
 use crate::ops::{Compiled, Entry, Expr, TransitionTable};
@@ -1972,13 +1973,13 @@ mod tests {
     use super::*;
 
     use crate::basis::{Charge, Factor, FactorId, Kind, Projection, Spin};
-    use crate::linalg::Matrix;
+    use crate::dense::Matrix;
     use crate::models::Heisenberg;
     use crate::ops::{Elem, Term};
     use crate::symmetry::{Method, Parity, PointGroup, Translation, Z2};
     use crate::testing::Rng;
 
-    use crate::linalg::orthogonalize;
+    use crate::iterative::orthogonalize;
     use crate::models::{heisenberg_model, hubbard_chain, hubbard_cluster};
     use crate::ops::{hermitian_pair, to_dense};
     use crate::symmetry::build_blocks;
@@ -2988,7 +2989,7 @@ mod tests {
         let basis: Vec<Vec<Complex>> = (0..25).map(|k| random(sector.len(), k as u64)).collect();
         let mut v = random(sector.len(), 0x99);
         let start = Instant::now();
-        let norm = crate::linalg::orthogonalize(&mut v, &basis);
+        let norm = crate::iterative::orthogonalize(&mut v, &basis);
         eprintln!(
             "one reorthogonalization against 25 vectors: {:.3} s",
             start.elapsed().as_secs_f64()

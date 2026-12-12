@@ -11,14 +11,14 @@ use std::collections::BTreeMap;
 use fir::complex::Complex;
 
 use crate::basis::{Factor, FactorId, Projection, Sector, Space, State};
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 
 use crate::capacity::DENSE_BUDGET;
 use crate::ops::{Elem, Expr, Term};
 
 use crate::capacity::{dense, ensure};
-use crate::linalg::eigh;
+use crate::dense::eigh;
 use crate::ops::to_dense;
 
 /// The amplitudes whose squared norm falls below this fraction of the

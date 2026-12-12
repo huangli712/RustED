@@ -13,8 +13,8 @@ use fir::complex::Complex;
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 
 use crate::basis::FactorId;
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 use crate::ops::{Elem, Expr};
 use crate::spectrum::ThermalState;
 

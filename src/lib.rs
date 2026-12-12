@@ -53,20 +53,22 @@
 //!
 //! The modules are private and their public items are re-exported flat.
 //! `basis` builds the Fock sectors, `ops` the operator expressions and
-//! spin operators, `linalg` the dense and iterative linear algebra,
-//! `spectrum` the diagonalization and thermal states, `stochastic` the
-//! finite-temperature Lanczos, canonical TPQ and Krylov dynamics,
-//! `diagnostics` the reduced density matrices, entanglement, level
-//! statistics, Kramers partners and static spin observables, `greens`
-//! and `correlation` the Green's and Lehmann correlation functions,
-//! `realtime` the propagation in time, `symmetry` the conserved charges,
-//! `atomic` the angular momentum algebra, crystal fields, Coulomb
-//! tensors and atomic data, `models` the Hubbard, Kanamori, spin, Kondo,
-//! spin-boson and impurity models, `spectroscopy` the X-ray spectra,
-//! `dmft` the impurity solver, the bath discretizations, the bath
-//! symmetries and the mean-field loop. The executables in `src/bin`
-//! share the command line of `src/bin/common`; `rusted-dmft` picks its
-//! impurity solver by `--solver`.
+//! spin operators, `dense` and `iterative` the dense and the iterative
+//! linear algebra, `lineshape` the Gaussian, Lorentzian and Voigt line
+//! shapes, `spectrum` the diagonalization and thermal states,
+//! `stochastic` the finite-temperature Lanczos, canonical TPQ and Krylov
+//! dynamics, `diagnostics` the reduced density matrices, entanglement,
+//! level statistics, Kramers partners and static spin observables,
+//! `greens` and `correlation` the Green's and Lehmann correlation
+//! functions, `realtime` the propagation in time, `symmetry` the
+//! conserved charges, `atomic` the angular momentum algebra, crystal
+//! fields, Coulomb tensors and atomic data, `models` the Hubbard,
+//! Kanamori, spin, Kondo, spin-boson and impurity models, `spectroscopy`
+//! the X-ray spectra, `dmft` the impurity solver, the bath
+//! discretizations, the bath symmetries and the mean-field loop. The
+//! executable `rusted` takes the commands `dmft`, `impurity`, `spin`,
+//! `quench` and `xas` from `src/cli`; `rusted dmft` picks its impurity
+//! solver by `--solver`.
 //!
 
 #![forbid(unsafe_code)]
@@ -75,11 +77,13 @@ mod atomic;
 mod basis;
 mod capacity;
 mod correlation;
+mod dense;
 mod diagnostics;
 mod dmft;
 mod error;
 mod greens;
-mod linalg;
+mod iterative;
+mod lineshape;
 mod models;
 mod ops;
 mod realtime;
@@ -89,13 +93,12 @@ mod stochastic;
 mod symmetry;
 
 pub use atomic::{AtomicShells, CoulombTensor, CrystalField, InterShell, Shell, Shells, Wybourne};
-pub use basis::{
-    BlockBasis, Charge, Factor, FactorId, Projection, Sector, Shard, Space, Spin, State,
-};
+pub use basis::{BlockBasis, Charge, Factor, FactorId, Projection, Sector, Space, Spin, State};
 pub use correlation::{
-    Broadening, Channel, MultiTime, MultiTimeOpts, Nonlinear, Response, Susceptibility, ThreePoint,
-    ThreePointChannel, ThreePointOpts, TwoParticle, TwoParticleOpts, Vertex, VertexOpts, Width,
+    Channel, MultiTime, MultiTimeOpts, Nonlinear, Response, Susceptibility, ThreePoint,
+    ThreePointChannel, ThreePointOpts, TwoParticle, TwoParticleOpts, Vertex, VertexOpts,
 };
+pub use dense::{Matrix, MatrixRef};
 pub use diagnostics::{DiagonalEnsemble, Kramers, LevelStatistics, SpinCorrelation};
 pub use dmft::{
     Bath, BathFit, BathFitOpts, BathMethod, DmftHistory, DmftOpts, DmftStep, FitStatus,
@@ -105,10 +108,11 @@ pub use dmft::{
 };
 pub use error::Error;
 pub use greens::{Anomalous, AnomalousOpts, Branch, ContourGreen, Lehmann, LehmannOpts, TermList};
-pub use linalg::{
-    ArnoldiOpts, Csr, Eigensolver, Lanczos, LanczosOpts, Matrix, MatrixRef, Propagated,
-    PropagatorOpts, ResolventOpts, Shifted,
+pub use iterative::{
+    ArnoldiOpts, Csr, Eigensolver, Lanczos, LanczosOpts, Propagated, PropagatorOpts, ResolventOpts,
+    Shard, Shifted,
 };
+pub use lineshape::{Broadening, Width};
 pub use models::{
     BathCoupling, Bond, Exchange, Heisenberg, Hopping, KanamoriParams, Kondo, Lattice,
     LocalHamiltonian, Model, PhononCoupling, PhononSpec, SpinBoson, WannierHr,
@@ -147,6 +151,7 @@ pub use atomic::{
 pub use correlation::{
     response, response_functions, susceptibility, three_point, two_particle, vertex,
 };
+pub use dense::{eigh, eigh_householder, eigh_jacobi, eigh_with_budget};
 pub use diagnostics::{
     diagonal_ensemble, entanglement_entropy, kramers_partners, kullback_leibler, level_statistics,
     partial_trace, reduced_evolution_operator, reduced_pure, reduced_state, reduced_thermal,
@@ -157,10 +162,7 @@ pub use dmft::{
     fit_matsubara, fit_star, refine_star, solve_impurity, symmetrize, uniform_grid,
 };
 pub use greens::{anomalous_single, contour_green, iomega, lehmann_single, moments};
-pub use linalg::{
-    arnoldi_resolvent, davidson, eigh, eigh_householder, eigh_jacobi, eigh_with_budget, exp_iht,
-    lanczos, resolvent,
-};
+pub use iterative::{arnoldi_resolvent, davidson, exp_iht, lanczos, resolvent};
 pub use models::{
     bond_kinetic, current, heisenberg_lattice, heisenberg_model, hr_to_expr, hubbard_atom,
     hubbard_chain, hubbard_cluster, hubbard_dimer, hubbard_lattice, impurity_model,

@@ -13,19 +13,21 @@ use std::mem::size_of;
 use std::cell::RefCell;
 
 use fir::complex::Complex;
+
 #[cfg(feature = "parallel")]
 use rayon::iter::{IntoParallelIterator, ParallelIterator};
 
-use crate::basis::{BlockBasis, Shard, Space};
+use crate::basis::{BlockBasis, Space};
 use crate::error::Error;
-use crate::linalg::Rng;
+use crate::iterative::Rng;
+use crate::iterative::Shard;
 use crate::ops::{Action, Expr};
 use crate::spectrum::Noise;
 
 use crate::capacity::{DENSE_BUDGET, EIGH_COPIES};
 
 use crate::capacity::dense;
-use crate::linalg::{normalize, tridiagonalize, tridiagonalize_free};
+use crate::iterative::{normalize, tridiagonalize, tridiagonalize_free};
 
 #[cfg(test)]
 thread_local! {
@@ -1983,9 +1985,8 @@ mod tests {
 
     use std::time::Instant;
 
-    use crate::basis::{
-        BlockBasis, Charge, Factor, FactorId, Kind, Projection, Sector, Shard, Spin,
-    };
+    use crate::basis::{BlockBasis, Charge, Factor, FactorId, Kind, Projection, Sector, Spin};
+    use crate::iterative::Shard;
     use crate::models::{Heisenberg, Model};
     use crate::ops::{Action, Allocations, Elem, Term};
     use crate::spectrum::{DiagOpts, ThermalState};
@@ -1995,7 +1996,7 @@ mod tests {
     use crate::ops::PARALLEL_ROWS;
 
     use crate::capacity::dense;
-    use crate::linalg::{Matrix, eigh};
+    use crate::dense::{Matrix, eigh};
     use crate::models::{heisenberg_model, hubbard_chain};
     use crate::ops::{allocations, forget_allocations};
     use crate::spectrum::diagonalize;

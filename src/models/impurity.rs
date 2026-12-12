@@ -464,9 +464,9 @@ mod tests {
     use super::*;
 
     use crate::basis::{Charge, Sector};
-    use crate::linalg::Matrix;
+    use crate::dense::Matrix;
 
-    use crate::linalg::eigh;
+    use crate::dense::eigh;
 
     /// The matrix of the Hamiltonian on the whole space.
     fn full(model: &Model) -> Matrix {

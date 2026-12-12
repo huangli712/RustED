@@ -15,14 +15,15 @@ use std::mem::size_of;
 use fir::complex::Complex;
 
 use crate::basis::{BlockBasis, Factor, Sector, Space, State};
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::{Csr, Matrix};
+use crate::iterative::Csr;
 use crate::ops::{Elem, Expr};
 
 use crate::capacity::DENSE_BUDGET;
 
 use crate::capacity::{dense, ensure};
-use crate::linalg::hermiticity;
+use crate::dense::hermiticity;
 use crate::ops::apply_term;
 
 /// Hermiticity tolerance relative to the Frobenius norm.

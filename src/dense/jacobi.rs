@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/linalg/dense/jacobi.rs
+// File    : src/dense/jacobi.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : cyclic Jacobi eigensolvers for real symmetric and complex
 //           Hermitian matrices
@@ -8,8 +8,8 @@
 
 use fir::complex::Complex;
 
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 
 /// Maximum number of Jacobi sweeps.
 const MAX_SWEEPS: usize = 100;

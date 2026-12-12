@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/linalg/iterative/resolvent.rs
+// File    : src/iterative/resolvent.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the resolvent of a Hermitian operator by the Lanczos
 //           tridiagonalization, with certified solutions
@@ -10,10 +10,10 @@ use fir::complex::Complex;
 
 use crate::capacity::DENSE_BUDGET;
 use crate::error::Error;
-use crate::linalg::{Krylov, Product};
+use crate::iterative::{Krylov, Product};
 
 use crate::capacity::ensure;
-use crate::linalg::{norm, tridiagonalize};
+use crate::iterative::{norm, tridiagonalize};
 
 /// The number of Krylov vectors the resolvent starts with.
 const START: usize = 8;
@@ -206,10 +206,10 @@ pub(crate) fn solve(
 mod tests {
     use super::*;
 
-    use crate::linalg::Matrix;
+    use crate::dense::Matrix;
     use crate::testing::Rng;
 
-    use crate::linalg::eigh;
+    use crate::dense::eigh;
     use crate::testing::hermitian;
 
     /// The product by the matrix `a`.

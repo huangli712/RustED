@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/basis/shard.rs
+// File    : src/iterative/shard.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : one of the slices a large calculation is cut into
 //

@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/linalg/iterative/davidson.rs
+// File    : src/iterative/davidson.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : block Davidson eigensolver for the lowest eigenpairs of a
 //           large Hermitian operator given through its product and its
@@ -12,16 +12,18 @@ use std::mem::size_of;
 
 use fir::complex::Complex;
 
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::{Lanczos, LanczosOpts, Matrix, Product, Rng};
+use crate::iterative::{Lanczos, LanczosOpts, Product, Rng};
 
 use crate::capacity::{DENSE_BUDGET, EIGH_COPIES};
-use crate::linalg::{MIN_KRYLOV, SEED};
+use crate::iterative::{MIN_KRYLOV, SEED};
 
 use crate::capacity::{dense, ensure};
-use crate::linalg::{
-    complement, eigh, inner, norm, normalize, note_pass, note_start, project, random_unit,
-    retained, validate,
+use crate::dense::eigh;
+use crate::iterative::{
+    complement, inner, norm, normalize, note_pass, note_start, project, random_unit, retained,
+    validate,
 };
 
 /// Smallest magnitude of a denominator `D - theta` of a Jacobi
@@ -793,12 +795,12 @@ mod tests {
     use std::time::Instant;
 
     use crate::basis::{Charge, Sector};
-    use crate::linalg::{Csr, Eigensolver};
+    use crate::iterative::{Csr, Eigensolver};
     use crate::models::Model;
 
-    use crate::linalg::eigh;
-    use crate::linalg::lanczos;
-    use crate::linalg::{forget_passes, passes_run, solve, verification_starts};
+    use crate::dense::eigh;
+    use crate::iterative::lanczos;
+    use crate::iterative::{forget_passes, passes_run, solve, verification_starts};
     use crate::models::{KanamoriParams, hubbard_chain, hubbard_cluster, kanamori_cluster};
 
     use crate::testing::Rng;

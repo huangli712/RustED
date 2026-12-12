@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/linalg/faddeeva.rs
+// File    : src/lineshape/faddeeva.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the Faddeeva function by the rational approximations of Humlicek
 //

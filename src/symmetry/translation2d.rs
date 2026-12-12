@@ -13,8 +13,8 @@ use std::sync::OnceLock;
 use fir::complex::Complex;
 
 use crate::basis::{Factor, FactorId, Kind, Projection, Sector, Space, State};
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 
 use crate::symmetry::translation::{lcm, shift};
 
@@ -678,12 +678,12 @@ mod tests {
     use super::*;
 
     use crate::basis::{BlockBasis, Charge, Spin};
-    use crate::linalg::Matrix;
+    use crate::dense::Matrix;
     use crate::models::{Hopping, Lattice, Model};
     use crate::ops::Action;
     use crate::testing::Rng;
 
-    use crate::linalg::eigh;
+    use crate::dense::eigh;
     use crate::models::{hubbard_lattice, hubbard_peierls};
 
     /// The Hubbard model on the periodic `lattice`, the hopping `1` and

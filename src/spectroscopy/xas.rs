@@ -9,14 +9,14 @@ use std::f64::consts::PI;
 
 use fir::complex::Complex;
 
-use crate::correlation::{Broadening, Width};
+use crate::dense::{Matrix, eigh};
 use crate::error::Error;
-use crate::linalg::{Matrix, eigh};
+use crate::lineshape::{Broadening, Width};
 use crate::ops::Expr;
 use crate::realtime::RealTime;
 use crate::spectrum::{Diagonalized, ThermalState};
 
-use crate::correlation::line;
+use crate::lineshape::line;
 
 /// A deviation of at most this fraction of the largest entry of a
 /// density matrix is rounding.
@@ -440,7 +440,7 @@ mod tests {
 
     use crate::atomic::{CoulombTensor, Shell, Shells};
     use crate::basis::{BlockBasis, Factor, FactorId, Sector, Space, Spin, State};
-    use crate::linalg::Matrix;
+    use crate::dense::Matrix;
     use crate::ops::{Elem, Term};
     use crate::realtime::RealTime;
     use crate::spectroscopy::{
@@ -449,7 +449,7 @@ mod tests {
     use crate::spectrum::{DiagOpts, diagonalize};
 
     use crate::atomic::{coulomb_expr, spin_orbit};
-    use crate::linalg::eigh;
+    use crate::dense::eigh;
     use crate::spectroscopy::{rixs, rixs_transient, xas_lanczos};
     use crate::testing::coherent_levels;
 

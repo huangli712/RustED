@@ -17,14 +17,14 @@ use std::mem::take;
 use fir::complex::Complex;
 
 use crate::basis::{BlockBasis, Sector, Space, State};
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 use crate::ops::{Expr, TransitionTable};
 
 use crate::capacity::{DENSE_BUDGET, EIGH_COPIES};
 
 use crate::capacity::{dense, ensure};
-use crate::linalg::eigh_threaded;
+use crate::dense::eigh_threaded;
 use crate::ops::to_dense;
 
 /// The bytes of rows of `V^dag D` one strip holds, the unit the rows of

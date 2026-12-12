@@ -803,7 +803,7 @@ of one `Space`; a core hole is one electron less in the core shell.
   diagonal matrix both spectra are those of `xas` and of `rixs` without
   any cutoff.
 * The spectra were checked against `EDRIXS 0.4.0` on three models
-  (the presets `siam`, `1v1c` and `2v1c` of `rusted-xas`). To reproduce
+  (the presets `siam`, `1v1c` and `2v1c` of `rusted xas`). To reproduce
   the operator of `EDRIXS` itself the radial matrix element of a
   `Transition` is the reciprocal
   of the factor above, `1 / (sqrt((2 l_c + 1) / (2 l_v + 1)) C(l_c 0 1 0 |
@@ -832,7 +832,7 @@ of one `Space`; a core hole is one electron less in the core shell.
   the convolution of a Gaussian of the standard deviation `sigma` and a
   Lorentzian of the half width `gamma`, `Re w(z) / (sigma sqrt(2 pi))`
   with `z = (x + i gamma) / (sigma sqrt 2)`, `w` the Faddeeva function
-  of `src/linalg/faddeeva.rs`: the four rational approximations of
+  of `src/lineshape/faddeeva.rs`: the four rational approximations of
   Humlicek (J. Quant. Spectrosc. Radiat. Transfer 27 (1982) 437), of a
   relative error of the order of `1e-4`, `3.8e-5` at most over the two
   hundred points of `tests/fixtures/lineshape.json`, the lower half
@@ -1033,7 +1033,7 @@ The thermal enumeration `diagonalize_thermal`
 (`src/spectrum/partial.rs`) keeps the states of the blocks in
 ascending order, each one the lowest state in the orthogonal complement of
 the ones kept before. The Lanczos search `deflated` of
-`src/linalg/lanczos.rs` takes a list of orthonormal vectors to deflate:
+`src/iterative/lanczos.rs` takes a list of orthonormal vectors to deflate:
 it makes its start vector, every Krylov vector and every fresh direction
 of a restart orthogonal to them, and counts the limit of the iterations,
 the completeness and the restarts in the effective dimension, the
@@ -1380,7 +1380,7 @@ left out.
 
 ## Krylov coefficients and the resolvent
 
-The Lanczos recurrences of `src/linalg/krylov.rs` come in two forms, as
+The Lanczos recurrences of `src/iterative/krylov.rs` come in two forms, as
 "Partial thermal spectra" and "FTLM without a stored basis" tell: the
 stored basis `Krylov` and the basis-free `Tridiagonal`.
 
@@ -1418,7 +1418,7 @@ stored basis `Krylov` and the basis-free `Tridiagonal`.
    hundredths apart give a third coupling of `1e-11` to `1e-13`, and the
    recurrence goes on in the rounding.
 
-`resolvent(dim, matvec, b, zs, opts)` (`src/linalg/resolvent.rs`) gives
+`resolvent(dim, matvec, b, zs, opts)` (`src/iterative/resolvent.rs`) gives
 `(z - H)^-1 b` for every `z` of `zs`: one Krylov basis of `b` serves
 them all, of `8` vectors at first, doubling up to `opts.krylov` or, at
 `0`, up to what `opts.budget` holds. A solution is returned once its
@@ -2246,7 +2246,7 @@ of the table giving its own; a mean energy outside the table is refused.
 
 ## Krylov exponential action
 
-`src/linalg/propagate.rs`: `exp_iht(dim, matvec, v, times, opts)` gives
+`src/iterative/propagate.rs`: `exp_iht(dim, matvec, v, times, opts)` gives
 `e^{-iHt} v` for every `t` of `times`, `H` a Hermitian operator of the
 dimension `dim` given by its product `matvec(x) = H x`, with a
 certificate of the error of the result. `PropagatorOpts { krylov,
@@ -2494,13 +2494,12 @@ tied together by the identities below.
 
 ## Executables
 
-The five executables `rusted-dmft`, `rusted-impurity`, `rusted-spin`,
-`rusted-quench` and `rusted-xas` are the binaries of the crate in
-`src/bin/`. They share the command line of `src/bin/common/args.rs`,
-included by the `mod common;` of every one of them: a `.rs` file under
-`src/bin/` is a program of its own to Cargo, so the shared module lives
-in the directory `common/`. The module is compiled into every program
-and each one uses a part of it, which its `allow(dead_code)` says.
+The executable `rusted` takes five commands, `dmft`, `impurity`,
+`spin`, `quench` and `xas`: `rusted <command> --key value ...`. Its
+source is `src/main.rs`, which dispatches on the first word to the
+module of the command in `src/cli/`; the modules share the command
+line of `src/cli/args.rs`. `rusted --help` lists the commands, and
+`rusted <command> --help` the keys of a command.
 
 The command line is a list of `--key value` pairs. A key takes `true` or
 `false`, an integer, a finite number, a text or a list of texts
@@ -2514,38 +2513,38 @@ lattice, an observable or a polarization that is not taken is refused
 the same way. `--help` prints the keys with their types, their defaults
 and their help, and exits with `0`.
 
-The output is text: lines of comments, `#`, naming the program, its
+The output is text: lines of comments, `#`, naming the command, its
 parameters and its columns, then rows of a name and numbers in the
 format `.15e`, sixteen significant digits. A row is `name value` for a
 scalar and `name index values` for a table, a complex number its real
 and imaginary part, a matrix a column per mode.
 
-* `rusted-dmft`: `iteration` the index, the residual of the Weiss
+* `rusted dmft`: `iteration` the index, the residual of the Weiss
   field, the residual of the bath and the occupations; `converged`,
   `iterations`, `occupation` after the loop.
-* `rusted-impurity`: `energy`, `free`, `entropy`, `heat`,
+* `rusted impurity`: `energy`, `free`, `entropy`, `heat`,
   `ln-partition`, `occupation`, `g_tau`, `g_iw` and `a_omega`.
-* `rusted-spin`: `level` the index, the energy, the degeneracy and the
+* `rusted spin`: `level` the index, the energy, the degeneracy and the
   gap; `correlation` the distance and `<S_0 . S_r>`.
-* `rusted-quench`: `expectation` the time, the real and the imaginary
+* `rusted quench`: `expectation` the time, the real and the imaginary
   part of `<O(t)>`.
-* `rusted-xas`: `xas` the incident energy and the absorption;
+* `rusted xas`: `xas` the incident energy and the absorption;
   `rixs_pi`, `rixs_sigma` the incident energy, the energy loss and the
   intensity.
 
-`--solver` picks the impurity solver of `rusted-dmft`: `spectrum`,
+`--solver` picks the impurity solver of `rusted dmft`: `spectrum`,
 the default and the full spectrum, `ground`, the zero temperature of
 the ensemble, or `lanczos`, `LanczosSolver` with `--cutoff`,
 `--max-states` and `--krylov`, `1e-9`, `20` and `200` by default. By
 `lanczos` four comments end the output, `# lanczos kept`, `# lanczos
 omitted`, `# lanczos capped` and `# lanczos max_residual`, the report
 of the last solve of the loop: the loop reaches a solver through
-`ImpuritySolver::solve`, which carries no report, so the program
+`ImpuritySolver::solve`, which carries no report, so the command
 wraps the solver in an adapter that keeps the report of the last
 `solve_with_report`. By `spectrum` the output is that of the
 reference file, unchanged.
 
-The presets `siam`, `1v1c` and `2v1c` of `rusted-xas` are the models of
+The presets `siam`, `1v1c` and `2v1c` of `rusted xas` are the models of
 the removed EDRIXS fixtures `spectra_siam`, `spectra_1v1c` and `spectra_2v1c`:
 the shells, the levels, the spin-orbit couplings, the crystal field and
 the Zeeman field are those of the fixtures, the Slater integrals, the
@@ -2560,14 +2559,15 @@ lv 0)` with `C(j1 0 j2 0 | J 0) = (-1)^(j1 - j2) sqrt(2 J + 1) (j1 j2 J;
 0 0 0)`: `-1` for `siam`, `p` to `s`, `sqrt(5 / 2)` for `1v1c`, `p` to
 `d`, and `sqrt(3)` for `2v1c`, `s` to `p`.
 
-`tests/executables.rs` runs each program through `CARGO_BIN_EXE_*` on
-fixed parameters. On the reference command line of a program the output
+`tests/executables.rs` runs the executable through
+`CARGO_BIN_EXE_rusted` on fixed parameters. On the reference command
+line of a command the output
 is compared with its reference file in `tests/executables/expected/`,
 made once and checked by hand: a comment as text, a number within
-`1e-10`. The reference command line of `rusted-impurity`, `rusted-spin`
-and `rusted-quench` is also the one compared with the library, value by
+`1e-10`. The reference command line of `rusted impurity`, `rusted spin`
+and `rusted quench` is also the one compared with the library, value by
 value within `1e-10`, and so is a command line of every other model,
-lattice and observable of the three programs. `rusted-xas` is compared
+lattice and observable of the three commands. `rusted xas` is compared
 with the library on the `1v1c` preset.
 
 ## Scale acceptance

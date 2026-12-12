@@ -9,15 +9,16 @@
 use fir::complex::Complex;
 
 use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
+use crate::dense::Matrix;
 use crate::dmft::{ImpurityInput, ImpurityOutput, ImpuritySolver};
 use crate::error::Error;
-use crate::linalg::{Csr, LanczosOpts, Matrix};
+use crate::iterative::{Csr, LanczosOpts};
 use crate::ops::{Elem, Expr};
 
 use crate::dmft::solver::{build, dyson, hybridization, real_axis, spectral};
 use crate::greens::iomega;
-use crate::linalg::lanczos;
-use crate::linalg::orthogonalize;
+use crate::iterative::lanczos;
+use crate::iterative::orthogonalize;
 use crate::ops::apply_elem;
 
 /// The Ritz residual asked of the ground state.
@@ -475,8 +476,8 @@ mod tests {
 
     use crate::dmft::{BathMethod, SolverMode};
 
+    use crate::dense::eigh;
     use crate::dmft::{solve_impurity, uniform_grid};
-    use crate::linalg::eigh;
     use crate::ops::constant;
 
     /// The space of `count` spinless fermionic modes and their ids.

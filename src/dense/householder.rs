@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/linalg/dense/householder.rs
+// File    : src/dense/householder.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : Householder tridiagonalization and implicit QL for real
 //           symmetric and complex Hermitian matrices
@@ -13,8 +13,8 @@ use rayon::iter::{IndexedParallelIterator, IntoParallelIterator, ParallelIterato
 #[cfg(feature = "parallel")]
 use rayon::slice::ParallelSliceMut;
 
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 
 /// Maximum number of QL iterations per eigenvalue under one deflation
 /// test.
@@ -498,8 +498,8 @@ fn norm_complex(x: &[Complex]) -> f64 {
 mod tests {
     use super::*;
 
-    use crate::linalg::dense::jacobi::eigh_complex as jacobi_complex;
-    use crate::linalg::dense::jacobi::eigh_real as jacobi_real;
+    use crate::dense::jacobi::eigh_complex as jacobi_complex;
+    use crate::dense::jacobi::eigh_real as jacobi_real;
 
     use crate::testing::Rng;
 

@@ -816,7 +816,7 @@ mod tests {
     use super::*;
 
     use crate::basis::{Charge, Sector, Space};
-    use crate::linalg::Matrix;
+    use crate::dense::Matrix;
     use crate::models::Model;
 
     use crate::models::hubbard_peierls;

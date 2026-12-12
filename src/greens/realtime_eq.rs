@@ -113,13 +113,13 @@ mod tests {
     use super::*;
 
     use crate::basis::{FactorId, Sector};
+    use crate::dense::Matrix;
     use crate::greens::LehmannOpts;
-    use crate::linalg::Matrix;
     use crate::ops::{Elem, Expr};
     use crate::spectrum::ThermalState;
 
+    use crate::dense::eigh;
     use crate::greens::lehmann_single;
-    use crate::linalg::eigh;
 
     use crate::testing::{hubbard, thermal};
 

@@ -15,8 +15,8 @@ use std::f64::consts::SQRT_2;
 use fir::complex::Complex;
 
 use crate::basis::{Factor, FactorId};
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 use crate::ops::Elem;
 
 use crate::symmetry::su2::{Member, Su2};
@@ -381,7 +381,7 @@ mod tests {
     use crate::ops::Expr;
 
     use crate::atomic::clebsch_gordan;
-    use crate::linalg::eigh;
+    use crate::dense::eigh;
     use crate::models::{hubbard_chain, kanamori_cluster};
 
     /// The non-empty sectors of a fixed twice the `S^z`, ascending.

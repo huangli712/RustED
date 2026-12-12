@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/linalg/iterative/propagate.rs
+// File    : src/iterative/propagate.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the action of the real-time exponential e^{-iHt} on a vector
 //           by the Lanczos recurrence without a basis, with a certificate
@@ -12,13 +12,13 @@ use std::mem::size_of;
 use fir::complex::Complex;
 
 use crate::error::Error;
-use crate::linalg::Product;
+use crate::iterative::Product;
 
 use crate::capacity::DENSE_BUDGET;
 
 use crate::capacity::ensure;
-use crate::linalg::norm;
-use crate::linalg::tridiagonalize_free;
+use crate::iterative::norm;
+use crate::iterative::tridiagonalize_free;
 
 /// The numbers of Krylov vectors tried in turn when `krylov` is `0`.
 const LADDER: [usize; 5] = [16, 32, 64, 128, 256];
@@ -505,10 +505,10 @@ fn ln_factorial(m: usize) -> f64 {
 mod tests {
     use super::*;
 
-    use crate::linalg::Matrix;
+    use crate::dense::Matrix;
     use crate::testing::Rng;
 
-    use crate::linalg::eigh;
+    use crate::dense::eigh;
     use crate::testing::hermitian;
 
     /// The product by the matrix `a`.

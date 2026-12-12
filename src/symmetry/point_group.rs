@@ -13,10 +13,10 @@ use super::translation::Translation;
 use fir::complex::Complex;
 
 use crate::basis::{FactorId, Projection, Sector, Space};
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 
-use crate::linalg::eigh;
+use crate::dense::eigh;
 
 /// An irreducible representation of the dihedral group `D_n`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

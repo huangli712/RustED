@@ -161,7 +161,7 @@ mod tests {
     use fir::complex::Complex;
 
     use crate::basis::{BlockBasis, Spin};
-    use crate::linalg::eigh;
+    use crate::dense::eigh;
     use crate::ops::{Elem, Term};
     use crate::spectroscopy::TransitionKind;
     use crate::spectrum::{DiagOpts, Diagonalized, diagonalize};

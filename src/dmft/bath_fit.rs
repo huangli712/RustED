@@ -10,12 +10,12 @@ use std::f64::consts::PI;
 
 use fir::complex::Complex;
 
+use crate::dense::Matrix;
 use crate::dmft::Bath;
 use crate::error::Error;
-use crate::linalg::Matrix;
 
+use crate::dense::eigh;
 use crate::dmft::fit_matsubara;
-use crate::linalg::eigh;
 
 /// Relative tolerance of the eigenvalues of the damped normal matrix:
 /// the smaller ones are discarded.

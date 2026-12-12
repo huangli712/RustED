@@ -319,7 +319,7 @@ mod tests {
     use std::f64::consts::PI;
 
     use crate::basis::{BlockBasis, Charge, Projection, Sector};
-    use crate::linalg::Matrix;
+    use crate::dense::Matrix;
     use crate::spectrum::DiagOpts;
 
     use crate::spectrum::diagonalize;

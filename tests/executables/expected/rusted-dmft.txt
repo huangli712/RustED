@@ -1,4 +1,4 @@
-# rusted-dmft: u 3 t 1 beta 10 n 32 levels 3 max-iter 40 tolerance 0.000001 mixing 0.5 memory 0
+# rusted dmft: u 3 t 1 beta 10 n 32 levels 3 max-iter 40 tolerance 0.000001 mixing 0.5 memory 0
 # iteration: index, residual of the Weiss field, residual of the bath, occupations
 # occupation: the occupations after the loop
 iteration 0 3.783935327093214e-1 6.244613103905738e-2 4.832347345934809e-1 4.832347345934757e-1

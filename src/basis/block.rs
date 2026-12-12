@@ -11,8 +11,8 @@ use std::sync::OnceLock;
 use fir::complex::Complex;
 
 use crate::basis::{Sector, State};
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 use crate::symmetry::{ImageBasis, Orbit2Basis, OrbitBasis};
 
 use crate::capacity::DENSE_BUDGET;

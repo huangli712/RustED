@@ -7,14 +7,14 @@
 
 use fir::complex::Complex;
 
-use crate::correlation::{Broadening, Width};
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
+use crate::lineshape::{Broadening, Width};
 use crate::ops::Expr;
 use crate::spectroscopy::xas::Transient;
 use crate::spectrum::{Diagonalized, ThermalState};
 
-use crate::correlation::line;
+use crate::lineshape::line;
 use crate::spectroscopy::xas::{check_common, check_grid, coherence};
 
 /// A spectrum on a grid of incident energies and energy losses.
@@ -350,7 +350,7 @@ mod tests {
     use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
     use crate::basis::{BlockBasis, Factor, FactorId, Projection, Sector, Space, Spin, State};
-    use crate::linalg::eigh;
+    use crate::dense::eigh;
     use crate::ops::{Elem, Term};
     use crate::spectroscopy::XasOpts;
     use crate::spectrum::{DiagOpts, diagonalize};

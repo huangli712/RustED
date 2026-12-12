@@ -9,11 +9,11 @@ use fir::complex::Complex;
 
 use crate::basis::{BlockBasis, Space};
 use crate::error::Error;
-use crate::linalg::PropagatorOpts;
+use crate::iterative::PropagatorOpts;
 use crate::models::{Hopping, Lattice};
 use crate::ops::Action;
 
-use crate::linalg::exp_iht;
+use crate::iterative::exp_iht;
 use crate::models::{current_at, hubbard_peierls};
 use crate::realtime::state::{check, expectation, observable};
 

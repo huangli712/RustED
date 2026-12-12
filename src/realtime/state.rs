@@ -12,13 +12,13 @@ use fir::complex::Complex;
 
 use crate::basis::{BlockBasis, FactorId, Space};
 use crate::error::Error;
-use crate::linalg::PropagatorOpts;
+use crate::iterative::PropagatorOpts;
 use crate::ops::{Action, Expr};
 
 use crate::check_block_invariance;
 use crate::diagnostics::{entanglement_entropy, reduced_state};
-use crate::linalg::exp_iht;
-use crate::linalg::inner;
+use crate::iterative::exp_iht;
+use crate::iterative::inner;
 
 /// The tolerance an observable on a projected block is judged by
 /// `check_block_invariance` with.
@@ -356,7 +356,8 @@ mod tests {
     use super::*;
 
     use crate::basis::{Charge, Factor, Sector, Spin};
-    use crate::linalg::{LanczosOpts, Matrix};
+    use crate::dense::Matrix;
+    use crate::iterative::LanczosOpts;
     use crate::models::{Exchange, Hopping, Lattice, Model};
     use crate::ops::{Elem, Term};
     use crate::realtime::{EvolutionOpts, RealTime, Tracked};
@@ -364,8 +365,8 @@ mod tests {
     use crate::stochastic::TpqOpts;
     use crate::symmetry::Translation;
 
+    use crate::dense::eigh;
     use crate::diagnostics::{entanglement_entropy, reduced_pure};
-    use crate::linalg::eigh;
     use crate::models::{heisenberg_lattice, hubbard_lattice};
     use crate::realtime::{drive, midpoint_steps};
     use crate::spectrum::{diagonalize, diagonalize_lowest};

@@ -1,4 +1,4 @@
-# rusted-impurity: model atom u 4 t 0.5 mu 1.7 beta 10
+# rusted impurity: model atom u 4 t 0.5 mu 1.7 beta 10
 # occupation: per mode
 # g_tau: tau, then G(tau) per mode
 # g_iw: Matsubara index, frequency, then the real and the imaginary part of G(i omega) per mode

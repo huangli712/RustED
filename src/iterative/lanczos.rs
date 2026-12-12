@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/linalg/iterative/lanczos.rs
+// File    : src/iterative/lanczos.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : Lanczos eigensolver for the lowest eigenpairs of a large
 //           Hermitian operator given through its product
@@ -18,14 +18,14 @@ use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 #[cfg(feature = "parallel")]
 use rayon::slice::{ParallelSlice, ParallelSliceMut};
 
-use crate::basis::Shard;
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
+use crate::iterative::Shard;
 
 use crate::capacity::DENSE_BUDGET;
 
-use crate::linalg::davidson_deflated;
-use crate::linalg::eigh;
+use crate::dense::eigh;
+use crate::iterative::davidson_deflated;
 
 /// Default largest Krylov dimension.
 const DEFAULT_MAX_ITER: usize = 300;
@@ -1346,7 +1346,7 @@ mod tests {
     use std::mem::size_of;
 
     use crate::basis::{Charge, Sector};
-    use crate::linalg::Csr;
+    use crate::iterative::Csr;
 
     use crate::models::{hubbard_chain, hubbard_cluster};
 

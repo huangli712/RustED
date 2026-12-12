@@ -9,8 +9,8 @@
 use fir::complex::Complex;
 
 use crate::basis::{BlockBasis, Space};
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 use crate::ops::Expr;
 use crate::spectrum::{DiagOpts, Diagonalized, ThermalState};
 

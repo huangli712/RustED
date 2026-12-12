@@ -201,7 +201,7 @@ mod tests {
     use super::*;
 
     use crate::basis::{BlockBasis, Charge, Sector};
-    use crate::linalg::Matrix;
+    use crate::dense::Matrix;
     use crate::spectrum::{DiagOpts, Diagonalized};
 
     use crate::spectrum::diagonalize;

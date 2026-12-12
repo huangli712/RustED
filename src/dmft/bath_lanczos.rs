@@ -13,10 +13,10 @@ use std::f64::consts::PI;
 
 use fir::complex::Complex;
 
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 
-use crate::linalg::eigh;
+use crate::dense::eigh;
 
 /// Relative tolerance of the eigenvalues of the normal matrix of the
 /// passive set: the smaller ones are discarded.

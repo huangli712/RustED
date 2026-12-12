@@ -11,12 +11,12 @@ use std::f64::consts::PI;
 use fir::complex::Complex;
 
 use crate::basis::{BlockBasis, Charge, Factor, FactorId, Sector, Space, Spin};
+use crate::dense::Matrix;
 use crate::dmft::solver_lanczos::LanczosSolver;
 use crate::dmft::solver_t0::GroundState;
 use crate::dmft::{Bath, BathFitOpts, MatrixBath};
 use crate::error::Error;
 use crate::greens::{AnomalousOpts, LehmannOpts};
-use crate::linalg::Matrix;
 use crate::ops::{Elem, Expr};
 use crate::spectrum::{DiagOpts, ThermalState};
 
@@ -1519,8 +1519,8 @@ pub(super) fn conserved_blocks(
 mod tests {
     use super::*;
 
+    use crate::dense::eigh;
     use crate::dmft::uniform_grid;
-    use crate::linalg::eigh;
 
     /// The space of `count` spinless fermionic modes and their ids.
     fn modes(count: usize) -> (Space, Vec<FactorId>) {

@@ -18,7 +18,7 @@ mod vertex;
 pub use bosonic::Susceptibility;
 pub use multi_time::{MultiTime, MultiTimeOpts};
 pub use nonlinear::Nonlinear;
-pub use response::{Broadening, Response, Width};
+pub use response::Response;
 pub use three_point::{ThreePoint, ThreePointChannel, ThreePointOpts};
 pub use two_particle::{Channel, TwoParticle, TwoParticleOpts};
 pub use vertex::{Vertex, VertexOpts};
@@ -29,5 +29,3 @@ pub use response::response;
 pub use three_point::three_point;
 pub use two_particle::two_particle;
 pub use vertex::vertex;
-
-pub(crate) use response::line;

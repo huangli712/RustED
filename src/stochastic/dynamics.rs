@@ -12,17 +12,19 @@ use std::sync::OnceLock;
 
 use fir::complex::Complex;
 
-use crate::basis::{BlockBasis, Shard, Space};
-use crate::correlation::Broadening;
+use crate::basis::{BlockBasis, Space};
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::{LanczosOpts, Matrix};
+use crate::iterative::LanczosOpts;
+use crate::iterative::Shard;
+use crate::lineshape::Broadening;
 use crate::ops::{Action, Expr};
 
 use crate::capacity::{DENSE_BUDGET, EIGH_COPIES};
 
 use crate::capacity::dense;
-use crate::correlation::line;
-use crate::linalg::{inner, tridiagonalize};
+use crate::iterative::{inner, tridiagonalize};
+use crate::lineshape::line;
 use crate::spectrum::{diagonalize_lowest, diagonalize_thermal};
 
 use super::{Estimate, Held, Limits};
@@ -1830,12 +1832,12 @@ mod tests {
     use super::*;
 
     use crate::basis::{Charge, FactorId, Projection, Sector};
-    use crate::linalg::Krylov;
+    use crate::iterative::Krylov;
     use crate::models::{Heisenberg, Model};
     use crate::ops::{Elem, Term};
 
-    use crate::linalg::Matrix;
-    use crate::linalg::eigh;
+    use crate::dense::Matrix;
+    use crate::dense::eigh;
     use crate::models::heisenberg_model;
     use crate::testing::{fock_blocks, hubbard};
 

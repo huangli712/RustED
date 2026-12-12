@@ -7,11 +7,11 @@
 
 use fir::complex::Complex;
 
+use crate::dense::Matrix;
 use crate::dmft::{BathMethod, ImpurityInput, ImpurityOutput, ImpuritySolver};
 use crate::error::Error;
-use crate::linalg::Matrix;
 
-use crate::linalg::eigh;
+use crate::dense::eigh;
 
 use crate::dmft::solver::hybridization;
 

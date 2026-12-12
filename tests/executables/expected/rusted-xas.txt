@@ -1,4 +1,4 @@
-# rusted-xas: model siam beta 38.68174036839847 polarization pi eta 0.2 gamma-h 0.2 gamma-f 0.1 angle 150 azimuth 0 elastic true cutoff 0.000000000001
+# rusted xas: model siam beta 38.68174036839847 polarization pi eta 0.2 gamma-h 0.2 gamma-f 0.1 angle 150 azimuth 0 elastic true cutoff 0.000000000001
 # xas: incident energy, the absorption of the polarization, its channels averaged
 # rixs_pi, rixs_sigma: incident energy, energy loss, the intensity counted in the pi or the sigma polarization
 xas 4.516666666666623e0 1.588293921638426e-2

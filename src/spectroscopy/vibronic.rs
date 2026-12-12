@@ -10,7 +10,7 @@ use crate::ops::Expr;
 use crate::spectroscopy::{Spectrum, XasOpts};
 use crate::spectrum::{Diagonalized, ThermalState};
 
-use crate::correlation::line;
+use crate::lineshape::line;
 use crate::spectroscopy::xas::{check, collect};
 
 /// The cumulative Franck-Condon weight at which the copies of a line
@@ -180,7 +180,7 @@ mod tests {
 
     use crate::atomic::{CoulombTensor, Shell, Shells};
     use crate::basis::{BlockBasis, Charge, Factor, FactorId, Sector, Space, Spin};
-    use crate::correlation::{Broadening, Width};
+    use crate::lineshape::{Broadening, Width};
     use crate::ops::{Elem, Term};
     use crate::spectrum::DiagOpts;
 

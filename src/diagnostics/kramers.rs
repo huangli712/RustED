@@ -124,7 +124,7 @@ mod tests {
     use super::*;
 
     use crate::basis::{Charge, FactorId, Projection, Sector};
-    use crate::linalg::Matrix;
+    use crate::dense::Matrix;
     use crate::models::{Exchange, Hopping, Lattice, Model};
     use crate::ops::{Elem, Term};
     use crate::spectrum::DiagOpts;

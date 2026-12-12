@@ -141,6 +141,18 @@ const XAS: &[&str] = &[
     "150",
 ];
 
+/// The executable of the crate.
+const EXECUTABLE: &str = env!("CARGO_BIN_EXE_rusted");
+
+/// The program on the `command` and the `args`, its outcome unchecked.
+fn run(command: &str, args: &[&str]) -> std::process::Output {
+    Command::new(EXECUTABLE)
+        .arg(command)
+        .args(args)
+        .output()
+        .expect("the executable")
+}
+
 /// The output of an executable: the tokens of every line, the comments
 /// left out.
 #[derive(Clone, Debug)]
@@ -150,13 +162,10 @@ struct Output {
 }
 
 impl Output {
-    /// The executable on the `args`: its output, the executable must
-    /// succeed.
-    fn run(executable: &str, args: &[&str]) -> Output {
-        let out = Command::new(executable)
-            .args(args)
-            .output()
-            .expect("the executable");
+    /// The program on the `command` and the `args`: its output, the
+    /// program must succeed.
+    fn run(command: &str, args: &[&str]) -> Output {
+        let out = run(command, args);
         assert!(
             out.status.success(),
             "the executable failed: {}",
@@ -274,7 +283,7 @@ fn impurity_model(args: &[&str]) -> Model {
 /// thermodynamic quantities, the occupations, `G(tau)`, `G(i omega)` and
 /// the spectral function of every mode.
 fn impurity_is_the_library(args: &[&str]) {
-    let out = Output::run(env!("CARGO_BIN_EXE_rusted-impurity"), args);
+    let out = Output::run("impurity", args);
     let model = impurity_model(args);
     let (beta, eta) = (
         real_of(args, "--beta", "10.0"),
@@ -443,7 +452,7 @@ fn spin_is_the_library(args: &[&str]) {
         real_of(args, "--field", "0.0"),
         real_of(args, "--degeneracy", "1e-9"),
     );
-    let out = Output::run(env!("CARGO_BIN_EXE_rusted-spin"), args);
+    let out = Output::run("spin", args);
     let mut bonds: Vec<(usize, usize, f64, f64)> =
         (0..sites - 1).map(|i| (i, i + 1, j, delta)).collect();
     match value(args, "--lattice").unwrap_or("chain") {
@@ -709,7 +718,7 @@ fn scattering(
 /// `rusted-quench` on the command line `args` is the library: `<O(t)>`
 /// after the quench.
 fn quench_is_the_library(args: &[&str]) {
-    let out = Output::run(env!("CARGO_BIN_EXE_rusted-quench"), args);
+    let out = Output::run("quench", args);
     let (t, u0, u1, mu, beta, t_max) = (
         real_of(args, "--t", "0.5"),
         real_of(args, "--u0", "0.0"),
@@ -833,7 +842,7 @@ fn the_quench_executable_is_the_library() {
 #[test]
 fn the_xas_executable_is_the_library() {
     let out = Output::run(
-        env!("CARGO_BIN_EXE_rusted-xas"),
+        "xas",
         &[
             "--model",
             "1v1c",
@@ -953,13 +962,10 @@ fn the_xas_executable_is_the_library() {
     }
 }
 
-/// The output of the executable on the command line `args`, the
-/// comments included.
-fn stdout(executable: &str, args: &[&str]) -> String {
-    let out = Command::new(executable)
-        .args(args)
-        .output()
-        .expect("the executable");
+/// The output of the program on the `command` and the command line
+/// `args`, the comments included.
+fn stdout(command: &str, args: &[&str]) -> String {
+    let out = run(command, args);
     assert!(
         out.status.success(),
         "the executable failed: {}",
@@ -1006,15 +1012,16 @@ fn against_reference(found: &str, expected: &str, what: &str) {
     }
 }
 
-/// The program gives its reference file on its reference command line.
-fn reproduced(program: &str, executable: &str, args: &[&str]) {
-    against_reference(&stdout(executable, args), &reference(program), program);
+/// The program `name`, run on the `command` and the command line
+/// `args`, gives its reference file on that line.
+fn reproduced(program: &str, command: &str, args: &[&str]) {
+    against_reference(&stdout(command, args), &reference(program), program);
 }
 
 /// `rusted-dmft` gives its reference file.
 #[test]
 fn the_dmft_reference_file_is_reproduced() {
-    reproduced("rusted-dmft", env!("CARGO_BIN_EXE_rusted-dmft"), DMFT);
+    reproduced("rusted-dmft", "dmft", DMFT);
 }
 
 /// The command line of the loop by the Lanczos solver: the parameters
@@ -1212,7 +1219,7 @@ fn report_is_the_library(output: &str, report: &LanczosReport, what: &str) {
 /// keeps shows, a basis of eight vectors is not certified.
 #[test]
 fn the_dmft_loop_by_lanczos_is_the_library() {
-    let out = stdout(env!("CARGO_BIN_EXE_rusted-dmft"), LANCZOS);
+    let out = stdout("dmft", LANCZOS);
     let (history, report) = dmft_library(LANCZOS);
     let report = report.expect("the report of the last solve");
     let iterations = rows_of(&out, "iteration ");
@@ -1254,11 +1261,7 @@ fn the_dmft_loop_by_lanczos_is_the_library() {
     let (_, report) = dmft_library(&capped);
     let report = report.expect("the report of the last solve");
     assert!(report.capped, "the cap is not reached");
-    report_is_the_library(
-        &stdout(env!("CARGO_BIN_EXE_rusted-dmft"), &capped),
-        &report,
-        "the cap",
-    );
+    report_is_the_library(&stdout("dmft", &capped), &report, "the cap");
     // `--krylov` is read: a basis of eight vectors is not certified
     let mut small = LANCZOS.to_vec();
     let at = small
@@ -1266,10 +1269,7 @@ fn the_dmft_loop_by_lanczos_is_the_library() {
         .position(|arg| *arg == "256")
         .expect("the basis");
     small[at] = "8";
-    let out = Command::new(env!("CARGO_BIN_EXE_rusted-dmft"))
-        .args(&small)
-        .output()
-        .expect("the executable");
+    let out = run("dmft", &small);
     assert!(
         !out.status.success(),
         "a basis of eight vectors was certified"
@@ -1287,16 +1287,8 @@ fn the_two_solvers_end_at_the_same_occupations() {
         .position(|arg| *arg == "lanczos")
         .expect("the solver");
     spectrum[at] = "spectrum";
-    let by_lanczos = rows_of(
-        &stdout(env!("CARGO_BIN_EXE_rusted-dmft"), LANCZOS),
-        "occupation ",
-    )[0]
-    .clone();
-    let by_spectrum = rows_of(
-        &stdout(env!("CARGO_BIN_EXE_rusted-dmft"), &spectrum),
-        "occupation ",
-    )[0]
-    .clone();
+    let by_lanczos = rows_of(&stdout("dmft", LANCZOS), "occupation ")[0].clone();
+    let by_spectrum = rows_of(&stdout("dmft", &spectrum), "occupation ")[0].clone();
     assert_eq!(by_lanczos.len(), by_spectrum.len());
     for (a, b) in by_lanczos.iter().zip(&by_spectrum) {
         assert!((a - b).abs() <= 1e-6, "{a} against {b}");
@@ -1305,29 +1297,25 @@ fn the_two_solvers_end_at_the_same_occupations() {
 /// `rusted-impurity` gives its reference file.
 #[test]
 fn the_impurity_reference_file_is_reproduced() {
-    reproduced(
-        "rusted-impurity",
-        env!("CARGO_BIN_EXE_rusted-impurity"),
-        IMPURITY,
-    );
+    reproduced("rusted-impurity", "impurity", IMPURITY);
 }
 
 /// `rusted-spin` gives its reference file.
 #[test]
 fn the_spin_reference_file_is_reproduced() {
-    reproduced("rusted-spin", env!("CARGO_BIN_EXE_rusted-spin"), SPIN);
+    reproduced("rusted-spin", "spin", SPIN);
 }
 
 /// `rusted-quench` gives its reference file.
 #[test]
 fn the_quench_reference_file_is_reproduced() {
-    reproduced("rusted-quench", env!("CARGO_BIN_EXE_rusted-quench"), QUENCH);
+    reproduced("rusted-quench", "quench", QUENCH);
 }
 
 /// `rusted-xas` gives its reference file.
 #[test]
 fn the_xas_reference_file_is_reproduced() {
-    reproduced("rusted-xas", env!("CARGO_BIN_EXE_rusted-xas"), XAS);
+    reproduced("rusted-xas", "xas", XAS);
 }
 
 /// A refused command line leaves the standard output empty, the reason
@@ -1335,47 +1323,16 @@ fn the_xas_reference_file_is_reproduced() {
 /// parameters before it writes anything.
 #[test]
 fn a_refused_command_line_prints_nothing() {
-    for (program, executable, args) in [
-        (
-            "rusted-dmft",
-            env!("CARGO_BIN_EXE_rusted-dmft"),
-            &["--t", "0"][..],
-        ),
-        (
-            "rusted-dmft",
-            env!("CARGO_BIN_EXE_rusted-dmft"),
-            &["--solver", "nope"][..],
-        ),
-        (
-            "rusted-dmft",
-            env!("CARGO_BIN_EXE_rusted-dmft"),
-            &["--cutoff", "1.5"][..],
-        ),
-        (
-            "rusted-impurity",
-            env!("CARGO_BIN_EXE_rusted-impurity"),
-            &["--model", "nope"][..],
-        ),
-        (
-            "rusted-spin",
-            env!("CARGO_BIN_EXE_rusted-spin"),
-            &["--sites", "1"][..],
-        ),
-        (
-            "rusted-quench",
-            env!("CARGO_BIN_EXE_rusted-quench"),
-            &["--observable", "nope"][..],
-        ),
-        (
-            "rusted-xas",
-            env!("CARGO_BIN_EXE_rusted-xas"),
-            &["--polarization", "nope"][..],
-        ),
+    for (program, command, args) in [
+        ("rusted-dmft", "dmft", &["--t", "0"][..]),
+        ("rusted-dmft", "dmft", &["--solver", "nope"][..]),
+        ("rusted-dmft", "dmft", &["--cutoff", "1.5"][..]),
+        ("rusted-impurity", "impurity", &["--model", "nope"][..]),
+        ("rusted-spin", "spin", &["--sites", "1"][..]),
+        ("rusted-quench", "quench", &["--observable", "nope"][..]),
+        ("rusted-xas", "xas", &["--polarization", "nope"][..]),
     ] {
-        let out = Command::new(executable)
-            .args(args)
-            .output()
-            .expect("the executable");
+        let out = run(command, args);
         assert_eq!(out.status.code(), Some(1), "{program}: the exit code");
         assert!(
             out.stdout.is_empty(),

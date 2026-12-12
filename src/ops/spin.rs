@@ -74,7 +74,7 @@ mod tests {
 
     use crate::basis::{Sector, Spin};
 
-    use crate::linalg::eigh;
+    use crate::dense::eigh;
 
     /// The total spin squared on two spin-1/2 sites has eigenvalues `0`
     /// (singlet) and `2` (triplet), and non-spin factors are rejected.

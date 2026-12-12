@@ -17,7 +17,7 @@ use crate::basis::Projection;
 use crate::basis::Sector;
 use crate::basis::Space;
 use crate::basis::Spin;
-use crate::linalg::Matrix;
+use crate::dense::Matrix;
 use crate::models::Model;
 use crate::ops::Elem;
 use crate::ops::Expr;
@@ -33,7 +33,7 @@ use std::f64::consts::PI;
 use crate::models::hubbard_chain;
 use crate::models::hubbard_cluster;
 
-use crate::linalg::eigh;
+use crate::dense::eigh;
 use crate::ops::hermitian_pair;
 use crate::spectrum::diagonalize;
 use crate::symmetry::{particle_hole, spin_inversion};

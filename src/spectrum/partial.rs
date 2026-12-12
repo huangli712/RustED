@@ -11,11 +11,12 @@ use std::cell::Cell;
 
 use fir::complex::Complex;
 
-use crate::basis::{BlockBasis, Shard, Space};
+use crate::basis::{BlockBasis, Space};
 use crate::error::Error;
-use crate::linalg::{Eigensolver, LanczosOpts};
+use crate::iterative::Shard;
+use crate::iterative::{Eigensolver, LanczosOpts};
 
-use crate::linalg::solve;
+use crate::iterative::solve;
 use crate::ops::{Action, Expr};
 
 /// Seed of the generic vectors of the searches for the partners of a
@@ -1054,12 +1055,13 @@ mod tests {
 
     use super::*;
 
-    use crate::basis::{Charge, Factor, FactorId, Kind, Projection, Sector, Shard, Spin};
+    use crate::basis::{Charge, Factor, FactorId, Kind, Projection, Sector, Spin};
+    use crate::iterative::Shard;
     use crate::ops::{Elem, Term};
     use crate::spectrum::{DiagOpts, Diagonalized, ThermalState};
     use crate::symmetry::{Method, Parity, PointGroup, Translation, Z2};
 
-    use crate::linalg::{Matrix, eigh};
+    use crate::dense::{Matrix, eigh};
     use crate::spectrum::diagonalize;
     use crate::symmetry::build_blocks;
 

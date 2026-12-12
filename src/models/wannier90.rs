@@ -12,8 +12,8 @@ use std::path::Path;
 use fir::complex::Complex;
 
 use crate::basis::{FactorId, Space};
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 use crate::ops::Expr;
 
 /// The largest number of degeneracies Wannier90 writes on one line.
@@ -311,7 +311,7 @@ mod tests {
     use std::f64::consts::PI;
 
     use crate::basis::{Charge, Factor, Sector, Spin};
-    use crate::linalg::eigh;
+    use crate::dense::eigh;
 
     /// The file written by hand after the specification of Wannier90: two
     /// Wannier functions, 17 lattice vectors, the degeneracies over two

@@ -13,12 +13,12 @@ use fir::complex::Complex;
 
 use crate::basis::{BlockBasis, Space};
 use crate::error::Error;
-use crate::linalg::{Krylov, Product, Tridiagonal};
+use crate::iterative::{Krylov, Product, Tridiagonal};
 use crate::ops::{Action, Expr};
 
 use crate::capacity::DENSE_BUDGET;
 
-use crate::linalg::{inner, normalize, tridiagonalize, tridiagonalize_free};
+use crate::iterative::{inner, normalize, tridiagonalize, tridiagonalize_free};
 
 use super::{Draw, Estimate, Held, Limits, Path, Start, Temperatures};
 
@@ -756,12 +756,12 @@ mod tests {
     use super::*;
 
     use crate::basis::{Charge, FactorId, Sector};
-    use crate::linalg::Matrix;
+    use crate::dense::Matrix;
     use crate::models::{Heisenberg, Model};
     use crate::ops::{Elem, Term};
     use crate::stochastic::FtlmOpts;
 
-    use crate::linalg::eigh;
+    use crate::dense::eigh;
     use crate::models::heisenberg_model;
     use crate::stochastic::ftlm;
     use crate::testing::{fock_blocks, hubbard, thermal};

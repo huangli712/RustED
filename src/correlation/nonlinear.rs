@@ -8,8 +8,8 @@
 
 use fir::complex::Complex;
 
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 use crate::ops::Expr;
 use crate::spectrum::{Diagonalized, ThermalState};
 
@@ -480,7 +480,7 @@ mod tests {
     use crate::spectrum::DiagOpts;
 
     use crate::correlation::response;
-    use crate::linalg::eigh;
+    use crate::dense::eigh;
     use crate::models::{heisenberg_lattice, hubbard_lattice};
     use crate::ops::{spin_sminus, spin_splus};
     use crate::realtime::evolve_state;

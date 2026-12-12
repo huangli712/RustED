@@ -641,7 +641,7 @@ mod tests {
     use fir::complex::Complex;
 
     use crate::basis::BlockBasis;
-    use crate::linalg::Matrix;
+    use crate::dense::Matrix;
     use crate::ops::{Elem, Term};
     use crate::spectrum::DiagOpts;
 

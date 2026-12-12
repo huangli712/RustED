@@ -8,8 +8,8 @@
 
 use fir::complex::Complex;
 
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 use crate::ops::Expr;
 use crate::realtime::RealTime;
 
@@ -531,7 +531,7 @@ mod tests {
     use crate::spectrum::{DiagOpts, ThermalState};
     use crate::testing::Rng;
 
-    use crate::linalg::eigh;
+    use crate::dense::eigh;
     use crate::spectrum::diagonalize;
     use crate::testing::{fock_blocks, hermitian, hubbard};
 

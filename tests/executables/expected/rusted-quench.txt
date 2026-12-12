@@ -1,4 +1,4 @@
-# rusted-quench: model dimer t 0.5 u0 0 u1 1 mu 0.3 beta 5 observable double t-max 8 n-t 9
+# rusted quench: model dimer t 0.5 u0 0 u1 1 mu 0.3 beta 5 observable double t-max 8 n-t 9
 # expectation: time, the real and the imaginary part of <O(t)>
 expectation 0.000000000000000e0 7.824444704742971e-1 0.000000000000000e0
 expectation 1.000000000000000e0 6.157454263155745e-1 -1.348268798217901e-33

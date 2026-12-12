@@ -11,9 +11,10 @@ use std::cell::Cell;
 use fir::complex::Complex;
 
 use crate::basis::{BlockBasis, FactorId, Sector, Space};
+use crate::dense::Matrix;
 use crate::dmft::{ImpurityInput, ImpurityOutput, ImpuritySolver};
 use crate::error::Error;
-use crate::linalg::{ArnoldiOpts, LanczosOpts, Matrix};
+use crate::iterative::{ArnoldiOpts, LanczosOpts};
 use crate::ops::{Action, Elem, Expr};
 
 use crate::capacity::DENSE_BUDGET;
@@ -21,7 +22,7 @@ use crate::capacity::DENSE_BUDGET;
 use crate::dmft::solver::{build, conserved_blocks, dyson, hybridization, real_axis, spectral};
 use crate::dmft::solver_t0::seed;
 use crate::greens::iomega;
-use crate::linalg::{arnoldi_resolvent, inner, norm};
+use crate::iterative::{arnoldi_resolvent, inner, norm};
 use crate::ops::apply_elem;
 use crate::spectrum::enumerate_by_weight;
 

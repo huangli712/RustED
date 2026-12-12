@@ -14,12 +14,12 @@ use std::ops::Range;
 use fir::complex::Complex;
 
 use crate::basis::{BlockBasis, Charge, Factor, FactorId, Projection, Sector, Space, Spin};
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 use crate::ops::{Elem, Expr, Term};
 use crate::symmetry::{Parity, PartitionOpts, PointGroup, Su2, Translation, Z2};
 
-use crate::linalg::eigh;
+use crate::dense::eigh;
 use crate::symmetry::autopartition;
 
 /// The table of the supported combinations. The Fock sectors come

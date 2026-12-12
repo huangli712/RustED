@@ -13,13 +13,13 @@ use fir::complex::Complex;
 
 use crate::basis::{BlockBasis, Space};
 use crate::error::Error;
-use crate::linalg::{Krylov, LanczosOpts, Product, Rng, Tridiagonal};
+use crate::iterative::{Krylov, LanczosOpts, Product, Rng, Tridiagonal};
 use crate::ops::{Action, Expr};
 use crate::spectrum::{PartialBlock, PartialThermal};
 
 use crate::capacity::DENSE_BUDGET;
 
-use crate::linalg::{inner, normalize, project, tridiagonalize_deflated, tridiagonalize_free};
+use crate::iterative::{inner, normalize, project, tridiagonalize_deflated, tridiagonalize_free};
 use crate::spectrum::diagonalize_thermal;
 
 use super::{Estimate, Ftlm, Held, Limits, Path};
@@ -887,13 +887,14 @@ pub fn ltlm(
 mod tests {
     use super::*;
 
-    use crate::basis::{Charge, FactorId, Sector, Shard};
-    use crate::linalg::Matrix;
+    use crate::basis::{Charge, FactorId, Sector};
+    use crate::dense::Matrix;
+    use crate::iterative::Shard;
     use crate::models::{Heisenberg, Model};
     use crate::ops::{Elem, Term};
     use crate::stochastic::FtlmOpts;
 
-    use crate::linalg::eigh;
+    use crate::dense::eigh;
     use crate::models::heisenberg_model;
     use crate::stochastic::ftlm;
     use crate::testing::{atom, fock_blocks, hubbard, thermal};

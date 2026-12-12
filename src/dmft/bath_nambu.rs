@@ -9,13 +9,13 @@
 
 use fir::complex::Complex;
 
+use crate::dense::Matrix;
 use crate::dmft::BathFitOpts;
 use crate::error::Error;
-use crate::linalg::Matrix;
 
+use crate::dense::eigh;
 use crate::dmft::bath_fit::step;
 use crate::greens::iomega;
-use crate::linalg::eigh;
 
 /// The relative tolerance within which a residue is Hermitian and
 /// positive semidefinite.

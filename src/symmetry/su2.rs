@@ -11,8 +11,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use fir::complex::Complex;
 
 use crate::basis::{BlockBasis, Factor, FactorId, Projection, Sector, Space, State};
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 
 /// The amplitudes whose squared norm falls below this value are
 /// dropped.
@@ -1023,7 +1023,7 @@ mod tests {
     use crate::models::Model;
     use crate::ops::{Elem, Expr, Term};
 
-    use crate::linalg::eigh;
+    use crate::dense::eigh;
     use crate::models::hubbard_chain;
     use crate::ops::apply_term;
 

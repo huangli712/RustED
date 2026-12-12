@@ -11,16 +11,17 @@ use std::f64::consts::PI;
 use fir::complex::Complex;
 
 use crate::basis::{BlockBasis, Sector, Space};
-use crate::correlation::{Broadening, Width};
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::{Csr, Matrix};
+use crate::iterative::Csr;
+use crate::lineshape::{Broadening, Width};
 use crate::ops::Expr;
 use crate::spectroscopy::rixs::{RixsOpts, Spectrum2D};
 use crate::spectroscopy::xas::{Spectrum, XasOpts};
 use crate::spectrum::{Diagonalized, ThermalState};
 
-use crate::correlation::line;
-use crate::linalg::solve_resolvent;
+use crate::iterative::solve_resolvent;
+use crate::lineshape::line;
 use crate::spectroscopy::rixs::check;
 use crate::spectroscopy::xas::{check_common, check_grid};
 
@@ -543,7 +544,7 @@ mod tests {
     use super::*;
 
     use crate::basis::{Factor, FactorId, Projection, Spin};
-    use crate::linalg::eigh;
+    use crate::dense::eigh;
     use crate::ops::{Elem, Term};
     use crate::spectroscopy::{
         Geometry, Light, Transition, TransitionKind, outgoing_operators, rixs,

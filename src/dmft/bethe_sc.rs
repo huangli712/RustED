@@ -8,10 +8,10 @@
 use fir::complex::Complex;
 
 use crate::basis::FactorId;
+use crate::dense::Matrix;
 use crate::dmft::bethe::DmftOpts;
 use crate::dmft::solver::{ImpurityInput, ScBath, ScImpurityInput};
 use crate::error::Error;
-use crate::linalg::Matrix;
 use crate::ops::{Elem, Expr};
 use crate::spectrum::DiagOpts;
 

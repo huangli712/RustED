@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/linalg/iterative/csr.rs
+// File    : src/iterative/csr.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : sparse matrices in the compressed sparse row format
 //
@@ -15,10 +15,10 @@ use rayon::iter::ParallelIterator;
 #[cfg(feature = "parallel")]
 use rayon::slice::ParallelSliceMut;
 
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 
-use crate::linalg::hermiticity;
+use crate::dense::hermiticity;
 
 /// Largest dense matrix `Csr::to_dense` builds, in bytes.
 const DENSE_LIMIT: usize = 64 << 20;

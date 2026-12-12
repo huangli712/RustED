@@ -10,13 +10,13 @@
 use fir::complex::Complex;
 
 use crate::basis::{Factor, FactorId, Sector, Space, State};
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 use crate::ops::{Cached, Elem, Entry, Expr, Term, TransitionTable};
 
 use crate::ops::HERMITICITY_TOLERANCE;
 
-use crate::linalg::hermiticity;
+use crate::dense::hermiticity;
 use crate::ops::{apply_term, occupation};
 
 impl Expr {

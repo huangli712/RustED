@@ -30,7 +30,7 @@ mod tests {
     use super::*;
 
     use crate::basis::{Factor, FactorId, Sector, Space, Spin};
-    use crate::linalg::{Matrix, eigh};
+    use crate::dense::{Matrix, eigh};
     use crate::models::{KanamoriParams, kanamori_cluster};
     use crate::ops::{Elem, Expr, Term, constant};
     use crate::realtime::{Evolution, EvolutionOpts, Tracked};
