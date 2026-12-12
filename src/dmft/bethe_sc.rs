@@ -11,13 +11,15 @@ use crate::basis::FactorId;
 use crate::dense::Matrix;
 use crate::diagonalization::DiagOpts;
 use crate::dmft::bethe::DmftOpts;
-use crate::dmft::solver::{ImpurityInput, ScBath, ScImpurityInput};
+use crate::dmft::solver::ImpurityInput;
+use crate::dmft::solver_sc::{ScBath, ScImpurityInput};
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
 
 use crate::dmft::bath_nambu::delta as delta_nambu;
 use crate::dmft::bethe::{difference, distance, dot, mixed};
-use crate::dmft::solver::{hybridization, normal_path, solve_sc_impurity};
+use crate::dmft::solver::hybridization;
+use crate::dmft::solver_sc::{normal_path, solve_sc_impurity};
 use crate::greens::iomega;
 
 /// The settings of the superconducting loop on the Bethe lattice.

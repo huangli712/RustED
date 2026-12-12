@@ -55,20 +55,21 @@
 //! `basis` builds the Fock sectors, `ops` the operator expressions and
 //! spin operators, `dense` and `iterative` the dense and the iterative
 //! linear algebra, `lineshape` the Gaussian, Lorentzian and Voigt line
-//! shapes, `diagonalization` the exact and the partial diagonalization
-//! and the thermal states, `stochastic` the finite-temperature Lanczos,
-//! canonical TPQ and Krylov dynamics, `diagnostics` the reduced density
-//! matrices, entanglement, level statistics, Kramers partners and static
-//! spin observables, `greens` and `correlation` the Green's and Lehmann
-//! correlation functions, `realtime` the propagation in time, `symmetry`
-//! the conserved charges, `atomic` the angular momentum algebra, crystal
-//! fields, Coulomb tensors and atomic data, `models` the Hubbard,
-//! Kanamori, spin, Kondo, spin-boson and impurity models, `spectroscopy`
-//! the X-ray spectra, `dmft` the impurity solver, the bath
-//! discretizations, the bath symmetries and the mean-field loop. The
-//! executable `rusted` takes the commands `dmft`, `impurity`, `spin`,
-//! `quench` and `xas` from `src/cli`; `rusted dmft` picks its impurity
-//! solver by `--solver`.
+//! shapes, `diagonalization` the exact and the partial diagonalization,
+//! the thermal states, the reduced density matrices and the entropies,
+//! the Kramers partners and the static spin observables, `stochastic`
+//! the finite-temperature Lanczos, canonical TPQ and Krylov dynamics,
+//! `greens` and `correlation` the Green's and Lehmann correlation
+//! functions, `realtime` the propagation in time with the level
+//! statistics and the diagonal ensemble of a quench, `symmetry` the
+//! conserved charges and the blocks of a sector or of its projection,
+//! `atomic` the angular momentum algebra, crystal fields, Coulomb
+//! tensors and atomic data, `models` the Hubbard, Kanamori, spin, Kondo,
+//! spin-boson and impurity models, `spectroscopy` the X-ray spectra,
+//! `dmft` the impurity solver, the bath discretizations, the bath
+//! symmetries and the mean-field loop. The executable `rusted` takes
+//! the commands `dmft`, `impurity`, `spin`, `quench` and `xas` from
+//! `src/cli`; `rusted dmft` picks its impurity solver by `--solver`.
 //!
 
 #![forbid(unsafe_code)]
@@ -78,7 +79,6 @@ mod basis;
 mod capacity;
 mod correlation;
 mod dense;
-mod diagnostics;
 mod diagonalization;
 mod dmft;
 mod error;
@@ -93,16 +93,15 @@ mod stochastic;
 mod symmetry;
 
 pub use atomic::{AtomicShells, CoulombTensor, CrystalField, InterShell, Shell, Shells, Wybourne};
-pub use basis::{BlockBasis, Charge, Factor, FactorId, Projection, Sector, Space, Spin, State};
+pub use basis::{Charge, Factor, FactorId, Sector, Space, Spin, State};
 pub use correlation::{
     Channel, MultiTime, MultiTimeOpts, Nonlinear, Response, Susceptibility, ThreePoint,
     ThreePointChannel, ThreePointOpts, TwoParticle, TwoParticleOpts, Vertex, VertexOpts,
 };
 pub use dense::{Matrix, MatrixRef};
-pub use diagnostics::{DiagonalEnsemble, Kramers, LevelStatistics, SpinCorrelation};
 pub use diagonalization::{
-    BlockSpectrum, DiagOpts, Diagonalized, GroundLevel, PartialBlock, PartialSpectrum,
-    PartialThermal, ThermalState, Truncated,
+    BlockSpectrum, DiagOpts, Diagonalized, GroundLevel, Kramers, PartialBlock, PartialSpectrum,
+    PartialThermal, SpinCorrelation, ThermalState, Truncated,
 };
 pub use dmft::{
     Bath, BathFit, BathFitOpts, BathMethod, DmftHistory, DmftOpts, DmftStep, FitStatus,
@@ -123,8 +122,8 @@ pub use models::{
 };
 pub use ops::{Coef, Elem, Entry, Expr, Term, TransitionTable};
 pub use realtime::{
-    Evolution, EvolutionOpts, Floquet, Hhg, Lindblad, LindbladOpts, Pulse, RealTime,
-    StateEvolution, StateOpts, Tracked, Wigner, Window,
+    DiagonalEnsemble, Evolution, EvolutionOpts, Floquet, Hhg, LevelStatistics, Lindblad,
+    LindbladOpts, Pulse, RealTime, StateEvolution, StateOpts, Tracked, Wigner, Window,
 };
 pub use spectroscopy::{
     Analysis, Geometry, Light, Phonon, RixsOpts, Rotation, Spectrum, Spectrum2D, Transient,
@@ -135,9 +134,9 @@ pub use stochastic::{
     LtlmOpts, SpinComponent, Start, Terminator, Tpq, TpqOpts, TpqState, Transport, TransportOpts,
 };
 pub use symmetry::{
-    AngularObject, Irrep, Member, Method, Orbital, Parity, Partition, PartitionOpts, PointGroup,
-    Status, Su2, SuN, SuNMember, SupportedCombination, Symmetries, TimeReversal, Translation,
-    Translation2d, Z2,
+    AngularObject, BlockBasis, Irrep, Member, Method, Orbital, Parity, Partition, PartitionOpts,
+    PointGroup, Projection, Status, Su2, SuN, SuNMember, SupportedCombination, Symmetries,
+    TimeReversal, Translation, Translation2d, Z2,
 };
 
 pub use capacity::{DENSE_BUDGET, LIND_BLAD_DIM};
@@ -152,12 +151,11 @@ pub use correlation::{
     response, response_functions, susceptibility, three_point, two_particle, vertex,
 };
 pub use dense::{eigh, eigh_householder, eigh_jacobi, eigh_with_budget};
-pub use diagnostics::{
-    diagonal_ensemble, entanglement_entropy, kramers_partners, kullback_leibler, level_statistics,
+pub use diagonalization::{
+    diagonalize, diagonalize_lowest, diagonalize_thermal, entanglement_entropy, kramers_partners,
     partial_trace, reduced_evolution_operator, reduced_pure, reduced_state, reduced_thermal,
     renyi_entropy, spin_correlation, spin_magnetization, spin_structure_factor,
 };
-pub use diagonalization::{diagonalize, diagonalize_lowest, diagonalize_thermal};
 pub use dmft::{
     bethe_delta, bethe_dmft, bethe_g, bethe_sc_dmft, break_symmetry, fit_imtime, fit_matrix,
     fit_matsubara, fit_star, refine_star, solve_impurity, symmetrize, uniform_grid,
@@ -175,8 +173,8 @@ pub use ops::{
     spin_total_squared, to_dense,
 };
 pub use realtime::{
-    drive, evolve_quench, evolve_state, floquet, floquet_error, halving_error, hhg, lindblad,
-    midpoint_steps, otoc,
+    diagonal_ensemble, drive, evolve_quench, evolve_state, floquet, floquet_error, halving_error,
+    hhg, kullback_leibler, level_statistics, lindblad, midpoint_steps, otoc,
 };
 pub use spectroscopy::{
     euler, franck_condon, outgoing_operators, rixs, rixs_lanczos, rixs_transient, rotated_light,

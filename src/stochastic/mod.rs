@@ -4,9 +4,13 @@
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : finite-temperature Lanczos, low-temperature correction,
 //           canonical thermal pure quantum states, dynamical
-//           correlation functions and optical transport
+//           correlation functions and optical transport, the blocks a
+//           call takes under its budget and the start vectors drawn
+//           in them
 //
 
+mod block;
+mod draw;
 mod dynamics;
 mod ftlm;
 mod ltlm;
@@ -27,8 +31,8 @@ pub use ltlm::ltlm;
 pub use tpq::canonical_tpq;
 pub use transport::{conductivity, density_scattering, spin_scattering};
 
-use ftlm::{Held, Limits, Path};
-use ltlm::{Draw, Temperatures};
+use block::{Held, Limits, Path};
+use draw::{Draw, Temperatures};
 
-use ftlm::{gaussian_unit, over, path, sample_peak, small_problem, uncountable};
-use ltlm::{gaussian_start, per_draw, quantities, refused, stratified};
+use block::{gaussian_unit, over, path, sample_peak, small_problem, uncountable};
+use draw::{gaussian_start, per_draw, quantities, refused, stratified};

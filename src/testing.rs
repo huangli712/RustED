@@ -8,12 +8,9 @@
 
 use fir::complex::Complex;
 
-use crate::basis::BlockBasis;
 use crate::basis::Charge;
 use crate::basis::Factor;
 use crate::basis::FactorId;
-use crate::basis::Kind;
-use crate::basis::Projection;
 use crate::basis::Sector;
 use crate::basis::Space;
 use crate::basis::Spin;
@@ -26,6 +23,9 @@ use crate::ops::Elem;
 use crate::ops::Expr;
 use crate::ops::Term;
 use crate::realtime::RealTime;
+use crate::symmetry::BlockBasis;
+use crate::symmetry::Kind;
+use crate::symmetry::Projection;
 use crate::symmetry::Symmetries;
 
 use std::f64::consts::PI;

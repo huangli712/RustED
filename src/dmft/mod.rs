@@ -14,6 +14,7 @@ mod bethe;
 mod bethe_sc;
 mod solver;
 mod solver_lanczos;
+mod solver_sc;
 mod solver_t0;
 
 pub use bath_discretize::{Bath, MatrixBath};
@@ -22,10 +23,10 @@ pub use bath_symmetry::{GroupAction, Permutation};
 pub use bethe::{DmftHistory, DmftOpts, DmftStep, Matrices};
 pub use bethe_sc::{ScDmftOpts, ScDmftResult, ScDmftStep};
 pub use solver::{
-    BathMethod, FullSpectrum, ImpurityInput, ImpurityOutput, ImpuritySolver, ScBath,
-    ScImpurityInput, ScImpurityOutput, SolverMode,
+    BathMethod, FullSpectrum, ImpurityInput, ImpurityOutput, ImpuritySolver, SolverMode,
 };
 pub use solver_lanczos::{LanczosReport, LanczosSolver};
+pub use solver_sc::{ScBath, ScImpurityInput, ScImpurityOutput};
 pub use solver_t0::GroundState;
 
 pub use bath_discretize::{fit_imtime, fit_matrix, fit_matsubara, uniform_grid};
