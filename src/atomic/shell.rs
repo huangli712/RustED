@@ -9,8 +9,8 @@
 
 use fir::complex::Complex;
 
+use crate::dense::Matrix;
 use crate::error::Error;
-use crate::linalg::Matrix;
 
 use crate::atomic::angular::{clebsch_gordan, real_transform, wigner_3j};
 
@@ -441,7 +441,7 @@ pub fn cubic_f(b4: f64, b6: f64) -> Result<Wybourne, Error> {
 mod tests {
     use super::*;
 
-    use crate::linalg::eigh;
+    use crate::dense::eigh;
 
     /// The largest `|a_ij - b_ij|`.
     fn deviation(a: &Matrix, b: &Matrix) -> f64 {

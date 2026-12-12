@@ -415,7 +415,7 @@ mod tests {
     use super::*;
 
     use crate::basis::{Charge, Sector, Spin};
-    use crate::linalg::eigh;
+    use crate::dense::eigh;
     use crate::models::{KanamoriParams, kanamori_cluster};
     use crate::ops::to_dense;
 
