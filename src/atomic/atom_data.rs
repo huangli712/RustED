@@ -10,9 +10,7 @@ use std::sync::OnceLock;
 use crate::atomic::coulomb::{CoulombTensor, InterShell, Shell, Shells};
 use crate::error::Error;
 
-/// The table of the atomic data, written by
-/// `tools/edref/python/atom_data_export.py` from the files of EDRIXS.
-const TEXT: &str = include_str!("atom_data/table.txt");
+use crate::atomic::atom_table::TEXT;
 
 /// A configuration or an edge of an element: its key and the numbers
 /// on both sides of the bar.

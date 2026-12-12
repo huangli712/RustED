@@ -8,6 +8,7 @@
 
 mod angular;
 mod atom_data;
+mod atom_table;
 mod coulomb;
 mod shell;
 
