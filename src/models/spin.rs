@@ -5,8 +5,9 @@
 // Purpose : the Heisenberg models of spin-S sites and spin-1/2 lattices
 //
 
+use fir::complex::Complex;
+
 use crate::basis::{Factor, FactorId, Space};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::models::{Lattice, Model};
 use crate::ops::{Elem, Expr, Term};

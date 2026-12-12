@@ -10,8 +10,9 @@ use std::f64::consts::FRAC_1_SQRT_2;
 
 use super::translation::Translation;
 
+use fir::complex::Complex;
+
 use crate::basis::{FactorId, Projection, Sector, Space};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
 

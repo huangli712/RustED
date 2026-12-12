@@ -8,8 +8,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use fir::complex::Complex;
+
 use crate::basis::{BlockBasis, Factor, FactorId, Projection, Sector, Space, State};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
 

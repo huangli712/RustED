@@ -6,8 +6,9 @@
 //           check of an operator against it
 //
 
+use fir::complex::Complex;
+
 use crate::basis::{BlockBasis, Factor, FactorId, Sector, Space, State};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::ops::{Action, Expr};
 

@@ -9,8 +9,9 @@
 use std::fs::read_to_string;
 use std::path::Path;
 
+use fir::complex::Complex;
+
 use crate::basis::{FactorId, Space};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
 use crate::ops::Expr;

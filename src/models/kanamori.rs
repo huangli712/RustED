@@ -6,8 +6,9 @@
 //           multi-orbital cluster, in the form of the Feynman reference
 //
 
+use fir::complex::Complex;
+
 use crate::basis::{Factor, FactorId, Space, Spin};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::models::Model;
 use crate::ops::{Elem, Expr, Term};

@@ -12,8 +12,9 @@ use std::f64::consts::TAU;
 
 use std::mem::size_of;
 
+use fir::complex::Complex;
+
 use crate::basis::{Factor, FactorId, Kind, Projection, Sector, Space, State};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
 

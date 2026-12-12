@@ -12,8 +12,9 @@ use std::rc::Rc;
 
 use std::f64::consts::SQRT_2;
 
+use fir::complex::Complex;
+
 use crate::basis::{Factor, FactorId};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
 use crate::ops::Elem;

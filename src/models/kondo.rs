@@ -5,8 +5,9 @@
 // Purpose : the Kondo impurity and Kondo lattice models
 //
 
+use fir::complex::Complex;
+
 use crate::basis::{Factor, FactorId, Space, Spin};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::models::{Hopping, Lattice, Model};
 use crate::ops::{Elem, Expr, Term};

@@ -5,8 +5,9 @@
 // Purpose : the spin-boson model of a localized spin coupled to bosonic modes
 //
 
+use fir::complex::Complex;
+
 use crate::basis::{Factor, FactorId, Space};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::models::Model;
 use crate::ops::{Elem, Expr};

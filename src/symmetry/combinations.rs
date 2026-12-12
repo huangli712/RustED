@@ -11,8 +11,9 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::ops::Range;
 
+use fir::complex::Complex;
+
 use crate::basis::{BlockBasis, Charge, Factor, FactorId, Projection, Sector, Space, Spin};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
 use crate::ops::{Elem, Expr, Term};

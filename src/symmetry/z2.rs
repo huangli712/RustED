@@ -10,8 +10,9 @@ use std::f64::consts::FRAC_1_SQRT_2;
 use std::mem::size_of;
 use std::sync::OnceLock;
 
+use fir::complex::Complex;
+
 use crate::basis::{FactorId, Kind, Projection, Sector, Space, State};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
 use crate::ops::{Elem, Expr, Term};
