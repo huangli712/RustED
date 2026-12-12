@@ -5,8 +5,6 @@
 // Purpose : the resonant inelastic X-ray scattering spectrum
 //
 
-use serde::{Deserialize, Serialize};
-
 use crate::complex::Complex;
 use crate::correlation::{Broadening, Width};
 use crate::error::Error;
@@ -19,7 +17,7 @@ use crate::correlation::line;
 use crate::spectroscopy::xas::{check_common, check_grid, coherence};
 
 /// A spectrum on a grid of incident energies and energy losses.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Spectrum2D {
     /// The incident photon energies, as they were given.
     pub omega_in: Vec<f64>,

@@ -10,8 +10,6 @@
 use std::borrow::Cow;
 use std::mem::size_of;
 
-use serde::{Deserialize, Serialize};
-
 use crate::basis::{BlockBasis, FactorId, Sector, Space, State};
 use crate::complex::Complex;
 use crate::error::Error;
@@ -31,7 +29,7 @@ const SAME_MATRIX: f64 = 1e-24;
 type Stored = Vec<Vec<Vec<Option<Matrix>>>>;
 
 /// The settings of an evolution.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug)]
 pub struct EvolutionOpts {
     /// The width `dt` of a step: the step `k` acts on `[k dt, (k+1) dt)`.
     pub dt: f64,
@@ -1640,18 +1638,6 @@ mod tests {
             "history {history} B, workspace {workspace} B, peak limit {} B",
             1.24 * 1024.0 * 1024.0 * 1024.0
         );
-    }
-
-    /// The settings are JSON and come back.
-    #[test]
-    fn the_settings_are_json() {
-        let opts = EvolutionOpts {
-            budget: 4096,
-            ..EvolutionOpts::new(0.25, 8.0)
-        };
-        let json = serde_json::to_string(&opts).expect("serialize");
-        let back: EvolutionOpts = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!((back.dt, back.beta, back.budget), (0.25, 8.0, 4096));
     }
 
     /// The evolution is billed before the first step by the two-time

@@ -14,8 +14,6 @@ use std::collections::BTreeSet;
 use std::mem::size_of;
 use std::mem::take;
 
-use serde::{Deserialize, Serialize};
-
 use crate::basis::{BlockBasis, Sector, Space, State};
 use crate::complex::Complex;
 use crate::error::Error;
@@ -38,25 +36,10 @@ const STRIP_BYTES: usize = if cfg!(test) { 1 << 10 } else { 1 << 22 };
 #[cfg(feature = "parallel")]
 const PARALLEL_DIAGONAL: usize = if cfg!(test) { 1 } else { 1 << 22 };
 
-/// `BlockSpectrum` as deserialized, before its parts are checked against
-/// each other.
-#[derive(Deserialize)]
-struct BlockSpectrumData {
-    /// The basis of the block.
-    basis: BlockBasis,
-
-    /// The eigenvalues.
-    evals: Vec<f64>,
-
-    /// The eigenvectors.
-    evecs: Matrix,
-}
-
-/// One diagonalized block; one deserialized holds as many eigenvalues
-/// as its block has states, finite and ascending, and a square matrix
-/// of eigenvectors of that order.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(try_from = "BlockSpectrumData")]
+/// One diagonalized block: as many eigenvalues as its block has
+/// states, finite and ascending, and a square matrix of eigenvectors of
+/// that order.
+#[derive(Clone, Debug)]
 pub struct BlockSpectrum {
     /// The basis of the block.
     pub basis: BlockBasis,
@@ -68,59 +51,9 @@ pub struct BlockSpectrum {
     pub evecs: Matrix,
 }
 
-impl TryFrom<BlockSpectrumData> for BlockSpectrum {
-    type Error = String;
-
-    fn try_from(raw: BlockSpectrumData) -> Result<BlockSpectrum, String> {
-        let states = raw.basis.len();
-        if raw.evals.len() != states {
-            return Err(format!(
-                "BlockSpectrum: {} eigenvalues for a block of {states} states",
-                raw.evals.len()
-            ));
-        }
-        if raw.evecs.nrows() != states || raw.evecs.ncols() != states {
-            return Err(format!(
-                "BlockSpectrum: eigenvectors of {}x{} for a block of {states} states",
-                raw.evecs.nrows(),
-                raw.evecs.ncols()
-            ));
-        }
-        if raw.evals.iter().any(|e| !e.is_finite()) {
-            return Err("BlockSpectrum: an eigenvalue is not finite".to_owned());
-        }
-        if raw.evals.windows(2).any(|pair| pair[0] > pair[1]) {
-            return Err("BlockSpectrum: the eigenvalues are out of order".to_owned());
-        }
-        Ok(BlockSpectrum {
-            basis: raw.basis,
-            evals: raw.evals,
-            evecs: raw.evecs,
-        })
-    }
-}
-
-/// `Diagonalized` as deserialized, before its blocks are checked
-/// against each other.
-#[derive(Deserialize)]
-struct DiagonalizedData {
-    /// The space.
-    space: Space,
-
-    /// The diagonalized blocks.
-    blocks: Vec<BlockSpectrum>,
-
-    /// The smallest eigenvalue.
-    emin: f64,
-}
-
-/// The blocks of a Hamiltonian in their eigenbases; one deserialized
-/// holds blocks the states of which belong to its space, a Fock block
-/// alone on its sector and no two sectors sharing a state, and `emin`
-/// their lowest eigenvalue. The eigenvectors are not checked for
-/// orthonormality: that costs the cube of the order of a block.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(try_from = "DiagonalizedData")]
+/// The blocks of a Hamiltonian in their eigenbases, `emin` their
+/// lowest eigenvalue.
+#[derive(Clone, Debug)]
 pub struct Diagonalized {
     /// The space.
     pub space: Space,
@@ -133,7 +66,6 @@ pub struct Diagonalized {
 
     /// The states the basis of every block is made of, ascending, taken
     /// once at the construction.
-    #[serde(skip)]
     held: Vec<Vec<State>>,
 }
 
@@ -562,65 +494,8 @@ impl Diagonalized {
     }
 }
 
-impl TryFrom<DiagonalizedData> for Diagonalized {
-    type Error = String;
-
-    fn try_from(raw: DiagonalizedData) -> Result<Diagonalized, String> {
-        let lowest = raw
-            .blocks
-            .iter()
-            .filter_map(|block| block.evals.first())
-            .copied()
-            .fold(f64::INFINITY, f64::min);
-        let right = if lowest.is_finite() {
-            (raw.emin - lowest).abs() <= 1e-12 * (1.0 + lowest.abs())
-        } else {
-            raw.emin == 0.0
-        };
-        if !right {
-            return Err(format!(
-                "Diagonalized: emin {} is not the lowest eigenvalue {lowest}",
-                raw.emin
-            ));
-        }
-        // the sectors met, and those a Fock block holds alone
-        let (mut seen, mut alone) = (BTreeSet::new(), BTreeSet::new());
-        for block in &raw.blocks {
-            let sector = block.basis.sector().states().to_vec();
-            if sector.iter().any(|state| !raw.space.holds(*state)) {
-                return Err(
-                    "Diagonalized: a state of a block is not a state of the space".to_owned(),
-                );
-            }
-            match &block.basis {
-                BlockBasis::Fock(_) if !seen.insert(sector.clone()) => {
-                    return Err(
-                        "Diagonalized: a Fock block on the sector of another block".to_owned()
-                    );
-                }
-                BlockBasis::Projected(_) if alone.contains(&sector) => {
-                    return Err(
-                        "Diagonalized: a projected block on the sector of a Fock block".to_owned(),
-                    );
-                }
-                _ => {}
-            }
-            if matches!(block.basis, BlockBasis::Fock(_)) {
-                alone.insert(sector);
-            }
-        }
-        let held = held_of(&raw.blocks);
-        Ok(Diagonalized {
-            space: raw.space,
-            blocks: raw.blocks,
-            emin: raw.emin,
-            held,
-        })
-    }
-}
-
 /// Options of a diagonalization.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug)]
 pub struct DiagOpts {
     /// Maximal size of the dense matrix of one block, and of the
     /// working memory of one round of blocks (five dense matrices per
@@ -1606,70 +1481,6 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].0, 1);
         assert_eq!(found[0].1.get(0, 0), huge.scale(FRAC_1_SQRT_2));
-    }
-
-    /// The options are JSON and come back.
-    #[test]
-    fn the_options_are_json() {
-        let opts = DiagOpts {
-            budget: 1234,
-            parallel: false,
-        };
-        let json = serde_json::to_string(&opts).expect("serialize");
-        let back: DiagOpts = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!((back.budget, back.parallel), (1234, false));
-    }
-
-    /// A diagonalization is JSON and comes back, its space as the
-    /// factors and its blocks with their bases, eigenvalues and
-    /// eigenvectors, Fock and projected: the thermal state of the
-    /// reloaded spectrum gives the expectations of the original. A block
-    /// with fewer eigenvalues than states, a lowest eigenvalue that is
-    /// not the lowest and a Fock block twice on its sector are refused.
-    #[test]
-    fn the_spectrum_is_json_and_comes_back() {
-        let (space, h) = hubbard(2, 1.0, 4.0, 0.0);
-        let one = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
-        let two = Sector::new(&space, &[Charge::NFermion(2)]).expect("sector");
-        let projected = vec![BlockBasis::Projected(Projection::identity(two))];
-        for blocks in [fock_blocks(&space, 2), projected] {
-            let fock = matches!(blocks[0], BlockBasis::Fock(_));
-            let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
-            let json = serde_json::to_string(&diag).expect("serialize");
-            let tag = if fock {
-                r#""basis":{"Fock":["#
-            } else {
-                r#""basis":{"Projected":{"from":["#
-            };
-            assert!(json.starts_with(r#"{"space":[{"Fermion""#), "{json}");
-            assert!(json.contains(tag), "{json}");
-            let back: Diagonalized = serde_json::from_str(&json).expect("deserialize");
-            let mine = ThermalState::new(diag, 5.0)
-                .expect("state")
-                .expectation(&one)
-                .expect("n");
-            let theirs = ThermalState::new(back, 5.0)
-                .expect("state")
-                .expectation(&one)
-                .expect("n");
-            assert!((mine - theirs).abs() < 1e-12, "{mine} vs {theirs}");
-        }
-        let blocks = fock_blocks(&space, 2);
-        let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
-        let value = serde_json::to_value(&diag).expect("value");
-        let mut broken = value.clone();
-        broken["blocks"][2]["evals"] = serde_json::json!([0.0]);
-        let err = serde_json::from_value::<Diagonalized>(broken).expect_err("few eigenvalues");
-        assert!(err.to_string().contains("BlockSpectrum"), "{err}");
-        let mut broken = value.clone();
-        broken["emin"] = serde_json::json!(7.0);
-        let err = serde_json::from_value::<Diagonalized>(broken).expect_err("a wrong emin");
-        assert!(err.to_string().contains("Diagonalized"), "{err}");
-        let mut broken = value;
-        let extra = broken["blocks"][0].clone();
-        broken["blocks"].as_array_mut().expect("array").push(extra);
-        let err = serde_json::from_value::<Diagonalized>(broken).expect_err("a Fock block twice");
-        assert!(err.to_string().contains("Diagonalized"), "{err}");
     }
 
     /// The Hubbard atom spectrum `{0, -mu, -mu, U - 2 mu}`.

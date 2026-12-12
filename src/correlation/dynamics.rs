@@ -10,8 +10,6 @@ use std::f64::consts::PI;
 use std::mem::size_of;
 use std::sync::OnceLock;
 
-use serde::{Deserialize, Serialize};
-
 use crate::basis::{BlockBasis, Shard, Space};
 use crate::complex::Complex;
 use crate::error::Error;
@@ -140,14 +138,14 @@ pub struct Dynamics {
 /// `dynamics_thermal_part` returns and `dynamics_merge` takes: the
 /// shard, the inverse temperatures, the frequencies, the list of every
 /// block of the input, and what every start vector the shard took adds,
-/// in the order of the blocks and of the start vectors. It is JSON.
+/// in the order of the blocks and of the start vectors.
 ///
 /// `dynamics_merge` checks that the parts of a run agree on the inverse
 /// temperatures, on the frequencies and on the blocks, and that every
 /// start vector of every block comes exactly once; that they come of one
 /// Hamiltonian, one operator and one seed is for the caller to make
 /// sure of.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct DynamicsPart {
     /// The shard the part is one of.
     shard: Shard,
@@ -169,7 +167,7 @@ pub struct DynamicsPart {
 /// One block of the complete list of the input as every part names it:
 /// with the inverse temperatures and the frequencies, the identity of
 /// the run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Manifest {
     /// The number of the states of the block.
     dim: usize,
@@ -183,7 +181,7 @@ struct Manifest {
 /// of its `shift`: per row, the numerators of the correlation function
 /// at every frequency, their sum, and the denominator they are divided
 /// by.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 struct Lines {
     /// The lowest Ritz value of the Krylov space of the start vector.
     shift: f64,
@@ -196,7 +194,7 @@ struct Lines {
 /// One start vector of a sharded estimate, as a part keeps it: the
 /// position `b` of its block in the complete list of the blocks, its
 /// number `i` among the start vectors of the block, and what it adds.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 struct Sample {
     /// The position of the block in the complete list of the blocks.
     b: usize,
@@ -205,7 +203,6 @@ struct Sample {
     i: usize,
 
     /// The lowest Ritz value of the start vector and what it adds.
-    #[serde(flatten)]
     lines: Lines,
 }
 
@@ -1540,8 +1537,7 @@ pub fn dynamics_thermal(
 /// vector of are built.
 ///
 /// The part keeps the numerators and the denominators of every start
-/// vector it took, and is written as JSON: the caller holds that memory,
-/// about three times the data while it is written.
+/// vector it took: the caller holds that memory.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a shard without shards or whose
@@ -2497,7 +2493,7 @@ mod tests {
     /// is the explicit thermal Lehmann sum within three standard errors
     /// at every frequency, and `norm` is `<a^2> = 1 / 4` within three
     /// errors and `1e-12`; with eight start vectors in two shards the
-    /// merge is the call itself, and through JSON within `1e-12`; a
+    /// merge is the call itself; a
     /// start vector of thirty vectors gives the numerator and the
     /// denominator of its two Krylov spaces, computed densely, to
     /// `1e-10`; with `a` the identity `norm` is `1`.
@@ -2583,21 +2579,6 @@ mod tests {
         assert_eq!(second.samples.len(), 4);
         let merged = dynamics_merge(&[first.clone(), second.clone()]).expect("merge");
         assert_eq!(merged, whole);
-        // and through JSON, both parts of it: a number read back need not
-        // be the one written to the last bit
-        let through = |part: &DynamicsPart| {
-            let text = serde_json::to_string(part).expect("json");
-            serde_json::from_str(&text).expect("json")
-        };
-        let from_json = dynamics_merge(&[through(&first), through(&second)]).expect("merge");
-        agree(
-            &from_json.value[0],
-            &whole.value[0],
-            1e-12,
-            "the spectrum through JSON",
-        );
-        assert!((from_json.norm[0].mean - whole.norm[0].mean).abs() <= 1e-12);
-
         // one start vector of thirty vectors: its numerator and its
         // denominator are those of the two Krylov spaces, computed
         // densely

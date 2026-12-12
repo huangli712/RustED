@@ -7,8 +7,6 @@
 
 use std::f64::consts::PI;
 
-use serde::{Deserialize, Serialize};
-
 use crate::complex::Complex;
 use crate::correlation::{Broadening, Width};
 use crate::error::Error;
@@ -24,7 +22,7 @@ use crate::correlation::line;
 const HERMITICITY: f64 = 1e-10;
 
 /// A spectrum on a grid of energies.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Spectrum {
     /// The energies of the grid, as they were given.
     pub omega: Vec<f64>,

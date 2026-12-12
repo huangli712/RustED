@@ -14,7 +14,6 @@ use std::cell::RefCell;
 
 #[cfg(feature = "parallel")]
 use rayon::iter::{IntoParallelIterator, ParallelIterator};
-use serde::{Deserialize, Serialize};
 
 use crate::basis::{BlockBasis, Shard, Space};
 use crate::complex::Complex;
@@ -39,7 +38,7 @@ thread_local! {
 struct Data<'a>(&'a [(usize, bool, Vec<Contribution>)]);
 
 /// The start vectors of the finite-temperature Lanczos method.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Start {
     /// Vectors uniform on the unit sphere, from a pseudo-random
     /// generator of the seed: the estimates carry their standard errors.
@@ -135,7 +134,7 @@ pub struct Ftlm {
 /// temperature: `<r| e^{-beta (H - shift)} |r>`, the first two moments of
 /// the shifted energy and `<r| O e^{-beta (H - shift)} |r>` per
 /// observable, `shift` the lowest Ritz value of the vector.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 struct Contribution {
     /// The lowest Ritz value of the start vector.
     shift: f64,
@@ -150,7 +149,7 @@ struct Contribution {
 /// position `b` of its block in the complete list of the blocks, its
 /// number `i` among the start vectors of the block, and what it adds to
 /// the traces.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 struct Sample {
     /// The position of the block in the complete list of the blocks.
     b: usize,
@@ -159,14 +158,13 @@ struct Sample {
     i: usize,
 
     /// The lowest Ritz value of the start vector and its traces.
-    #[serde(flatten)]
     contribution: Contribution,
 }
 
 /// One block of the complete list of the input of an estimate as every
 /// part of the run names it: with the inverse temperatures and the
 /// number of the observables, the identity of the run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Manifest {
     /// The number of the states of the block.
     dim: usize,
@@ -183,13 +181,13 @@ struct Manifest {
 /// `ftlm_part` returns and `ftlm_merge` takes: the shard, the inverse
 /// temperatures, the manifest of every block of the input, and the
 /// contribution of every start vector the shard took, in the order of
-/// the blocks and of the start vectors. It is JSON.
+/// the blocks and of the start vectors.
 ///
 /// `ftlm_merge` checks that the parts of a run agree on the inverse
 /// temperatures and on the blocks, and that every start vector of every
 /// block comes exactly once; that they come of one Hamiltonian, one set
 /// of observables and one seed is for the caller to make sure of.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FtlmPart {
     /// The shard the part is one of.
     shard: Shard,
@@ -1385,9 +1383,8 @@ fn assemble(
 /// and the samples of the shard and by the layout of the records of the
 /// part.
 ///
-/// The part keeps the traces of every start vector it took, and is
-/// written as JSON: the caller holds that memory, about three times the
-/// data while it is written.
+/// The part keeps the traces of every start vector it took: the
+/// caller holds that memory.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a shard without shards or whose
@@ -4055,7 +4052,7 @@ mod tests {
     /// every field equal, for random starts of 7 samples in a Krylov
     /// space of the dimension of the blocks and for basis starts, over
     /// one, two, three and seventeen shards, the parts handed over in
-    /// another order, and the parts through a JSON round trip; in the
+    /// another order; in the
     /// data spliced back every start vector of every block comes once,
     /// by its number. One block of four start vectors in two shards: the
     /// four come once each. Parts without a start vector merge with the
@@ -4115,25 +4112,6 @@ mod tests {
                 let mut shuffled = parts.clone();
                 shuffled.reverse();
                 assert_eq!(ftlm_merge(&shuffled).expect("merge"), whole);
-                // through JSON and back: `serde_json`, without its
-                // `float_roundtrip` feature, parses a double one ulp off at
-                // times, so the parts read back agree to the rounding and
-                // their estimate within `1e-12`, not bit for bit
-                let back: Vec<FtlmPart> = shuffled
-                    .iter()
-                    .map(|part| {
-                        serde_json::from_str(&serde_json::to_string(part).expect("json"))
-                            .expect("back")
-                    })
-                    .collect();
-                for (one, other) in back.iter().zip(&shuffled) {
-                    part_to_the_rounding(one, other);
-                }
-                let merged = ftlm_merge(&back).expect("merge");
-                assert_eq!(merged.len(), whole.len());
-                for (one, other) in merged.iter().zip(&whole) {
-                    estimate_to_the_rounding(one, other);
-                }
             }
         }
         // one block of four start vectors in two shards
@@ -4334,8 +4312,7 @@ mod tests {
 
     /// `ftlm_merge` refuses what it cannot take and tells what is wrong;
     /// `ftlm_part` refuses a shard built through its fields, without
-    /// shards or with an index beyond their number; a part read back from
-    /// JSON goes through the same checks.
+    /// shards or with an index beyond their number.
     #[test]
     fn merge_refuses_what_it_cannot_take() {
         let (space, h, blocks) = chain_of_shards();
@@ -4532,31 +4509,19 @@ mod tests {
                 other => panic!("{other:?}"),
             }
         }
-        // through JSON: a shard without shards, a start vector of another
-        // shard, a manifest of other numbers, a row missing
-        let json = serde_json::to_value(&parts[0]).expect("json");
-        let back =
-            |bad: serde_json::Value| -> FtlmPart { serde_json::from_value(bad).expect("back") };
-        let mut bad = json.clone();
-        bad["shard"]["count"] = serde_json::json!(0);
+        // a part built through its fields: a shard without shards, a
+        // manifest of other numbers
+        let mut bad = parts[0].clone();
+        bad.shard = Shard { index: 0, count: 0 };
         refused(
-            &[back(bad), parts[1].clone()],
+            &[bad, parts[1].clone()],
             "the part 0 is the shard 0 of 0 shards",
         );
-        let mut bad = json.clone();
-        bad["samples"][0]["i"] = serde_json::json!(1);
-        refused(&[back(bad), parts[1].clone()], "not one of its own");
-        let mut bad = json.clone();
-        bad["blocks"][0]["count"] = serde_json::json!(5);
+        let mut bad = parts[0].clone();
+        bad.blocks[0].count = 5;
         refused(
-            &[back(bad), parts[1].clone()],
+            &[bad, parts[1].clone()],
             "the block 0 of 8 states, 4 start vectors of Random against 8, 5 and Random",
-        );
-        let mut bad = json.clone();
-        bad["samples"][0]["rows"] = serde_json::json!([[0.0, 0.0, 0.0, 0.0]]);
-        refused(
-            &[back(bad), parts[1].clone()],
-            "with 1 rows of traces for 2 inverse temperatures",
         );
     }
 
@@ -4607,66 +4572,5 @@ mod tests {
             3,
         );
         assert_eq!(ftlm_merge(&parts).expect("merge"), whole);
-    }
-
-    /// Two parts of the same run whose numbers differ by the rounding
-    /// only, a part and its copy through JSON: the shard, the inverse
-    /// temperatures, the manifest and the numbers of the start vectors
-    /// equal, every Ritz value and every trace within four ulps of the
-    /// other.
-    fn part_to_the_rounding(one: &FtlmPart, other: &FtlmPart) {
-        assert_eq!(
-            (one.shard, &one.betas, one.observables, &one.blocks),
-            (other.shard, &other.betas, other.observables, &other.blocks)
-        );
-        assert_eq!(one.samples.len(), other.samples.len());
-        for (a, b) in one.samples.iter().zip(&other.samples) {
-            assert_eq!((a.b, a.i), (b.b, b.i));
-            let (x, y) = (&a.contribution, &b.contribution);
-            assert!(
-                (x.shift - y.shift).abs() <= 4.0 * f64::EPSILON * y.shift.abs(),
-                "{} against {}",
-                x.shift,
-                y.shift
-            );
-            assert_eq!(
-                (x.rows.len(), x.rows.first().map(Vec::len)),
-                (y.rows.len(), y.rows.first().map(Vec::len))
-            );
-            for (ra, rb) in x.rows.iter().zip(&y.rows) {
-                assert_eq!(ra.len(), rb.len());
-                for (p, q) in ra.iter().zip(rb) {
-                    assert!(
-                        (p - q).abs() <= 4.0 * f64::EPSILON * q.abs(),
-                        "{p} against {q}"
-                    );
-                }
-            }
-        }
-    }
-
-    /// Two estimates of the same run whose samples differ by the
-    /// rounding only: the means and the errors of every quantity within
-    /// `1e-12` of the other, beside the mean of the quantity.
-    fn estimate_to_the_rounding(one: &Ftlm, other: &Ftlm) {
-        assert_eq!(one.free.is_some(), other.free.is_some());
-        assert_eq!(one.observables.len(), other.observables.len());
-        let mut pairs = vec![
-            (&one.partition, &other.partition),
-            (&one.energy, &other.energy),
-            (&one.entropy, &other.entropy),
-            (&one.heat, &other.heat),
-        ];
-        for (x, y) in one.free.iter().zip(&other.free) {
-            pairs.push((x, y));
-        }
-        for (x, y) in one.observables.iter().zip(&other.observables) {
-            pairs.push((x, y));
-        }
-        for (x, y) in pairs {
-            let room = 1e-12 * (1.0 + y.mean.abs());
-            assert!((x.mean - y.mean).abs() <= room, "{x:?} against {y:?}");
-            assert!((x.error - y.error).abs() <= room, "{x:?} against {y:?}");
-        }
     }
 }
