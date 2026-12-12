@@ -8,8 +8,6 @@
 
 use std::f64::consts::PI;
 
-use serde::{Deserialize, Serialize};
-
 use crate::basis::{BlockBasis, Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::complex::Complex;
 use crate::dmft::solver_lanczos::LanczosSolver;
@@ -58,7 +56,7 @@ pub enum ScBath {
 }
 
 /// The mode of an impurity solver.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SolverMode {
     /// The finite-temperature full spectrum of the Hamiltonian of the
     /// impurity and of its bath.
@@ -1592,15 +1590,6 @@ mod tests {
     /// The Fermi function.
     fn fermi(energy: f64, beta: f64) -> f64 {
         1.0 / (1.0 + (beta * energy).exp())
-    }
-
-    /// The mode of a solver is JSON and comes back.
-    #[test]
-    fn the_mode_is_json() {
-        let json = serde_json::to_string(&SolverMode::GroundState).expect("mode");
-        assert_eq!(json, r#""GroundState""#);
-        let back: SolverMode = serde_json::from_str(r#""Spectrum""#).expect("mode");
-        assert_eq!(back, SolverMode::Spectrum);
     }
 
     /// The blocks of a Hamiltonian are the finest particle-number

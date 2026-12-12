@@ -5,8 +5,6 @@
 // Purpose : the dynamical mean-field loop on the Bethe lattice
 //
 
-use serde::{Deserialize, Serialize};
-
 use crate::complex::Complex;
 use crate::dmft::{BathMethod, ImpurityInput, ImpurityOutput, ImpuritySolver};
 use crate::error::Error;
@@ -16,23 +14,9 @@ use crate::linalg::eigh;
 
 use crate::dmft::solver::hybridization;
 
-/// `Matrices` as deserialized, before its arrays are checked.
-#[derive(Deserialize)]
-struct MatricesData {
-    /// Real parts.
-    real: Vec<Vec<Vec<f64>>>,
-
-    /// Imaginary parts.
-    imag: Vec<Vec<Vec<f64>>>,
-}
-
 /// A list of matrices as nested arrays of their real and imaginary
-/// parts, for serialization; a list deserialized holds the arrays of
-/// matrices of one shape, the two parts entry by entry. The floats come
-/// back within the rounding of the JSON parser: `serde_json` parses
-/// them exactly with its `float_roundtrip` feature.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "MatricesData")]
+/// parts, the two parts entry by entry.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Matrices {
     /// `real[n][a][b]`: the real part of the matrix of the Matsubara
     /// index `n`.
@@ -85,18 +69,6 @@ impl Matrices {
         same(&self.real, &other.real) && same(&self.imag, &other.imag)
     }
 
-    /// Whether the list has as many matrices as `other`, each of the
-    /// same shape.
-    fn shares_shape(&self, other: &Matrices) -> bool {
-        let same = |a: &[Vec<Vec<f64>>], b: &[Vec<Vec<f64>>]| {
-            a.len() == b.len()
-                && a.iter().zip(b).all(|(a, b)| {
-                    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.len() == y.len())
-                })
-        };
-        same(&self.real, &other.real) && same(&self.imag, &other.imag)
-    }
-
     /// The matrices of the arrays, one per Matsubara index.
     ///
     /// # Errors
@@ -122,49 +94,10 @@ impl Matrices {
     }
 }
 
-impl TryFrom<MatricesData> for Matrices {
-    type Error = String;
-
-    fn try_from(raw: MatricesData) -> Result<Matrices, String> {
-        problem(&raw.real, &raw.imag)?;
-        Ok(Matrices {
-            real: raw.real,
-            imag: raw.imag,
-        })
-    }
-}
-
-/// `DmftStep` as deserialized, before its parts are checked against each
-/// other.
-#[derive(Deserialize)]
-struct DmftStepData {
-    /// The Weiss field of the step.
-    delta: Matrices,
-
-    /// The Green's function.
-    g: Matrices,
-
-    /// The self-energy.
-    sigma: Matrices,
-
-    /// The occupations.
-    occupations: Vec<f64>,
-
-    /// The new Weiss field.
-    weiss: Matrices,
-
-    /// The relative change of the Weiss field.
-    residual: f64,
-
-    /// The largest residual of the bath discretizations.
-    bath: f64,
-}
-
-/// One iteration of the loop; one deserialized holds its four lists of
-/// matrices of one shape, an occupation for every row of their
-/// matrices, and a finite residual and bath discretization error.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "DmftStepData")]
+/// One iteration of the loop: its four lists of matrices of one shape,
+/// an occupation for every row of their matrices, and a finite residual
+/// and bath discretization error.
+#[derive(Clone, Debug, PartialEq)]
 pub struct DmftStep {
     /// The Weiss field `Delta(i omega_n)` the impurity was solved
     /// with.
@@ -192,70 +125,8 @@ pub struct DmftStep {
     pub bath: f64,
 }
 
-impl DmftStep {
-    /// What is wrong with the step when its parts do not belong to one
-    /// iteration.
-    fn problem(&self) -> Result<(), String> {
-        if [&self.g, &self.sigma, &self.weiss]
-            .iter()
-            .any(|other| !self.delta.shares_shape(other))
-        {
-            return Err(
-                "DmftStep: the Green's function, the self-energy or the new Weiss field without the shape of the Weiss field of the step"
-                    .to_owned(),
-            );
-        }
-        let order = self.delta.real.first().map_or(0, |matrix| matrix.len());
-        if self.occupations.len() != order {
-            return Err(format!(
-                "DmftStep: {} occupations for matrices of the order {order}",
-                self.occupations.len()
-            ));
-        }
-        if self.occupations.iter().any(|n| !n.is_finite()) {
-            return Err("DmftStep: an occupation is not finite".to_owned());
-        }
-        for (name, value) in [("residual", self.residual), ("bath", self.bath)] {
-            if !value.is_finite() || value < 0.0 {
-                return Err(format!("DmftStep: {name} must be finite and non-negative"));
-            }
-        }
-        Ok(())
-    }
-}
-
-impl TryFrom<DmftStepData> for DmftStep {
-    type Error = String;
-
-    fn try_from(raw: DmftStepData) -> Result<DmftStep, String> {
-        let step = DmftStep {
-            delta: raw.delta,
-            g: raw.g,
-            sigma: raw.sigma,
-            occupations: raw.occupations,
-            weiss: raw.weiss,
-            residual: raw.residual,
-            bath: raw.bath,
-        };
-        step.problem()?;
-        Ok(step)
-    }
-}
-
-/// `DmftHistory` as deserialized, before its end is checked.
-#[derive(Deserialize)]
-struct DmftHistoryData {
-    /// The iterations.
-    steps: Vec<DmftStep>,
-
-    /// Whether the loop ended within the tolerance.
-    converged: bool,
-}
-
-/// The history of a loop; one deserialized is not converged without a
-/// step.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "DmftHistoryData")]
+/// The history of a loop.
+#[derive(Clone, Debug, PartialEq)]
 pub struct DmftHistory {
     /// The iterations, in order.
     pub steps: Vec<DmftStep>,
@@ -264,22 +135,8 @@ pub struct DmftHistory {
     pub converged: bool,
 }
 
-impl TryFrom<DmftHistoryData> for DmftHistory {
-    type Error = String;
-
-    fn try_from(raw: DmftHistoryData) -> Result<DmftHistory, String> {
-        if raw.converged && raw.steps.is_empty() {
-            return Err("DmftHistory: converged without a step".to_owned());
-        }
-        Ok(DmftHistory {
-            steps: raw.steps,
-            converged: raw.converged,
-        })
-    }
-}
-
 /// The settings of the loop.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DmftOpts {
     /// Maximal number of iterations.
     pub max_iter: usize,
@@ -764,25 +621,11 @@ mod tests {
         (space, ids, delta)
     }
 
-    /// The settings of the loop are JSON and come back.
+    /// The loop of two iterations holds two steps, the matrices of the
+    /// arrays of a step rebuild the arrays, and arrays that are not
+    /// those of matrices of one shape are refused.
     #[test]
-    fn the_settings_are_json() {
-        let opts = DmftOpts {
-            max_iter: 7,
-            ..DmftOpts::new()
-        };
-        let json = serde_json::to_string(&opts).expect("serialize");
-        let back: DmftOpts = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(back, opts);
-    }
-
-    /// The history is JSON and comes back unchanged: `Matrices` as
-    /// nested arrays of the two parts, the matrices rebuilt from them.
-    /// Arrays that are not those of matrices of one shape, a step whose
-    /// matrices disagree and a loop converged without a step are
-    /// refused.
-    #[test]
-    fn the_history_is_json_and_comes_back() {
+    fn the_matrices_of_a_step_rebuild_its_arrays() {
         let (t, mu, beta, n) = (1.0, 0.3, 10.0, 4);
         let (space, ids, delta) = start(n);
         let input = ImpurityInput {
@@ -807,57 +650,25 @@ mod tests {
         };
         let history = bethe_dmft(&input, t, &NonInteracting, &opts).expect("loop");
         assert_eq!(history.steps.len(), 2);
-        let json = serde_json::to_string(&history).expect("serialize");
-        assert!(
-            json.starts_with(r#"{"steps":[{"delta":{"real":[[["#),
-            "{json}"
-        );
-        let back: DmftHistory = serde_json::from_str(&json).expect("deserialize");
-        // the floats come back within the rounding of the JSON parser:
-        // `serde_json` parses exactly with its `float_roundtrip` feature
-        assert_eq!(back.converged, history.converged);
-        assert_eq!(back.steps.len(), history.steps.len());
-        for (back, step) in back.steps.iter().zip(&history.steps) {
-            for (back, mine) in [
-                (&back.delta, &step.delta),
-                (&back.g, &step.g),
-                (&back.sigma, &step.sigma),
-                (&back.weiss, &step.weiss),
-            ] {
-                let mine = mine.matrices().expect("matrices");
-                assert!(back.agrees(&mine, 1e-14), "{back:?} vs {mine:?}");
-            }
-            for (a, b) in back.occupations.iter().zip(&step.occupations) {
-                assert!((a - b).abs() < 1e-14);
-            }
-            assert!((back.residual - step.residual).abs() < 1e-14);
-            assert!((back.bath - step.bath).abs() < 1e-14);
-        }
         let step = &history.steps[0];
         let green = step.g.matrices().expect("matrices");
         assert_eq!(Matrices::new(&green), step.g);
         for bad in [
-            r#"{"real":[[[1.0]]],"imag":[[[1.0]],[[2.0]]]}"#,
-            r#"{"real":[[[1.0,2.0],[3.0]]],"imag":[[[0.0,0.0],[0.0,0.0]]]}"#,
-            r#"{"real":[[[1.0]]],"imag":[[[null]]]}"#,
+            Matrices {
+                real: vec![vec![vec![1.0]]],
+                imag: vec![vec![vec![1.0]], vec![vec![2.0]]],
+            },
+            Matrices {
+                real: vec![vec![vec![1.0, 2.0], vec![3.0]]],
+                imag: vec![vec![vec![0.0, 0.0], vec![0.0, 0.0]]],
+            },
+            Matrices {
+                real: vec![vec![vec![1.0]]],
+                imag: vec![vec![vec![f64::NAN]]],
+            },
         ] {
-            assert!(serde_json::from_str::<Matrices>(bad).is_err(), "{bad}");
+            assert!(bad.matrices().is_err(), "{bad:?}");
         }
-        let step = serde_json::to_value(&history.steps[0]).expect("value");
-        let mut broken = step.clone();
-        broken["sigma"] = serde_json::json!({ "real": [], "imag": [] });
-        let err = serde_json::from_value::<DmftStep>(broken).expect_err("another shape");
-        assert!(err.to_string().contains("DmftStep"), "{err}");
-        let mut broken = step;
-        broken["occupations"] = serde_json::json!([]);
-        let err = serde_json::from_value::<DmftStep>(broken).expect_err("no occupation");
-        assert!(err.to_string().contains("DmftStep"), "{err}");
-        let err = serde_json::from_str::<DmftHistory>(r#"{"steps":[],"converged":true}"#)
-            .expect_err("converged without a step");
-        assert!(err.to_string().contains("DmftHistory"), "{err}");
-        let empty: DmftHistory = serde_json::from_str(r#"{"steps":[],"converged":false}"#)
-            .expect("a loop that did not run");
-        assert!(!empty.converged);
     }
 
     /// The Bethe lattice without interaction: the loop with a solver

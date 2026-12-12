@@ -11,8 +11,6 @@
 
 use std::f64::consts::PI;
 
-use serde::{Deserialize, Serialize};
-
 use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
@@ -33,35 +31,10 @@ const BREAKDOWN: f64 = 1e-13;
 /// lengthen the chain.
 const DROPPED: f64 = 1e-13;
 
-/// `Bath` as deserialized, before its parts are checked.
-#[derive(Deserialize)]
-struct BathData {
-    /// On-site energies of the chain.
-    energies: Vec<f64>,
-
-    /// Hoppings of the chain.
-    hoppings: Vec<f64>,
-
-    /// Square of the coupling to the first site.
-    weight: f64,
-
-    /// Weights of the measure.
-    weights: Vec<f64>,
-
-    /// Energies of the grid.
-    grid: Vec<f64>,
-
-    /// Root mean square relative distance to the data.
-    residual: f64,
-}
-
 /// The chain bath of a discretized hybridization function
 /// `Delta(z) = sum_k w_k / (z - eps_k)`, a positive measure on a grid
-/// of energies, tridiagonalized into a chain; one deserialized holds a
-/// hop less than on-site energies, a weight for every energy of its
-/// grid, the weights not negative.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(try_from = "BathData")]
+/// of energies, tridiagonalized into a chain.
+#[derive(Clone, Debug)]
 pub struct Bath {
     /// On-site energies of the chain: the diagonal of the Jacobi
     /// matrix.
@@ -152,75 +125,10 @@ impl Bath {
     }
 }
 
-impl TryFrom<BathData> for Bath {
-    type Error = String;
-
-    fn try_from(raw: BathData) -> Result<Bath, String> {
-        if raw.energies.is_empty() {
-            return Err("Bath: a chain without a site".to_owned());
-        }
-        if raw.hoppings.len() + 1 != raw.energies.len() {
-            return Err(format!(
-                "Bath: {} hoppings for {} on-site energies",
-                raw.hoppings.len(),
-                raw.energies.len()
-            ));
-        }
-        if raw.weights.len() != raw.grid.len() {
-            return Err(format!(
-                "Bath: {} weights on a grid of {} energies",
-                raw.weights.len(),
-                raw.grid.len()
-            ));
-        }
-        let numbers = raw
-            .energies
-            .iter()
-            .chain(&raw.hoppings)
-            .chain(&raw.weights)
-            .chain(&raw.grid)
-            .copied()
-            .chain([raw.weight, raw.residual]);
-        if numbers.clone().any(|x| !x.is_finite()) {
-            return Err("Bath: an element is not finite".to_owned());
-        }
-        if raw.weight < 0.0 || raw.weights.iter().any(|w| *w < 0.0) {
-            return Err("Bath: a negative weight".to_owned());
-        }
-        if raw.residual < 0.0 {
-            return Err("Bath: a negative residual".to_owned());
-        }
-        Ok(Bath {
-            energies: raw.energies,
-            hoppings: raw.hoppings,
-            weight: raw.weight,
-            weights: raw.weights,
-            grid: raw.grid,
-            residual: raw.residual,
-        })
-    }
-}
-
-/// `MatrixBath` as deserialized, before its parts are checked.
-#[derive(Deserialize)]
-struct MatrixBathData {
-    /// The energies of the levels.
-    energies: Vec<f64>,
-
-    /// The weights of the levels.
-    weights: Vec<Matrix>,
-
-    /// The residual of the fit.
-    residual: f64,
-}
-
 /// The star bath of a hybridization function with off-diagonal elements,
 /// `Delta(z) = sum_k W_k / (z - eps_k)`, with Hermitian positive
-/// semidefinite weights; one deserialized holds as many weights as
-/// energies, every one square and of the order of the first, Hermitian
-/// and positive semidefinite.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "MatrixBathData")]
+/// semidefinite weights.
+#[derive(Clone, Debug, PartialEq)]
 pub struct MatrixBath {
     /// The energies of the levels, ascending and distinct.
     pub energies: Vec<f64>,
@@ -413,20 +321,6 @@ impl MatrixBath {
                 Ok(coupling)
             })
             .collect()
-    }
-}
-
-impl TryFrom<MatrixBathData> for MatrixBath {
-    type Error = String;
-
-    fn try_from(raw: MatrixBathData) -> Result<MatrixBath, String> {
-        let bath = MatrixBath {
-            energies: raw.energies,
-            weights: raw.weights,
-            residual: raw.residual,
-        };
-        bath.problem()?;
-        Ok(bath)
     }
 }
 
@@ -1360,41 +1254,6 @@ mod tests {
         ));
     }
 
-    /// A chain bath is JSON and comes back, and one without a site,
-    /// with a hop too many, without the weight of an energy of its grid
-    /// or with a negative weight is refused.
-    #[test]
-    fn a_chain_is_json_and_comes_back() {
-        let bath = Bath {
-            energies: vec![0.0, 1.0],
-            hoppings: vec![0.5],
-            weight: 1.0,
-            weights: vec![0.6, 0.4],
-            grid: vec![-1.0, 1.0],
-            residual: 0.0,
-        };
-        let json = serde_json::to_string(&bath).expect("serialize");
-        let back: Bath = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(back.energies, bath.energies);
-        assert_eq!(back.hoppings, bath.hoppings);
-        assert_eq!(back.weight, bath.weight);
-        assert_eq!(back.weights, bath.weights);
-        assert_eq!(back.grid, bath.grid);
-        assert_eq!(back.residual, bath.residual);
-        let value = serde_json::to_value(&bath).expect("value");
-        for (field, bad) in [
-            ("energies", serde_json::json!([])),
-            ("hoppings", serde_json::json!([0.5, 0.2])),
-            ("weights", serde_json::json!([0.5])),
-            ("weight", serde_json::json!(-1.0)),
-        ] {
-            let mut broken = value.clone();
-            broken[field] = bad;
-            let err = serde_json::from_value::<Bath>(broken).expect_err(field);
-            assert!(err.to_string().contains("Bath"), "{err}");
-        }
-    }
-
     /// `Bath::from_star` is the chain of the star bath: the same
     /// function on the Matsubara axis and away from it and the same
     /// moments, the levels ascending and those of one energy merged, the
@@ -1558,8 +1417,7 @@ mod tests {
     /// level without weight left out, the couplings of every level with
     /// `B B^dag = W` and a fermion per eigenvalue that is not zero. A
     /// weight that is not Hermitian or not positive semidefinite, an
-    /// energy that is not a number and no level are rejected, and the
-    /// bath is JSON and comes back.
+    /// energy that is not a number and no level are rejected.
     #[test]
     fn a_matrix_star_bath_given_directly_is_its_levels() {
         let (cos, sin) = (0.6f64.sqrt(), 0.8f64.sqrt());
@@ -1605,9 +1463,6 @@ mod tests {
                 1e-14
             ));
         }
-        let json = serde_json::to_string(&bath).expect("serialize");
-        let back: MatrixBath = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(back, bath);
         let not_hermitian = Matrix::from_vec(
             2,
             2,
