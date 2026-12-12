@@ -57,10 +57,9 @@ states is kept and served the same way in both cases.
    that bit. A bit outside the groups, or a group not at its number,
    gives `None`. The coefficients are exact to `C(128, 64)` in a
    `u128`.
- * Nothing of it is written: a sector read from JSON holds no table and
-   ranks nothing, `Sector::from_states`, `from_sorted` and
-   `fermion_parity` never do, and the position is the binary search
-   there. `states()`, `state()` and the serialization are unchanged.
+ * `Sector::from_states`, `from_sorted` and `fermion_parity` hold no
+   table and rank nothing: the position is the binary search there.
+   `states()` and `state()` are unchanged.
  * On the `Sz = 0` sector of 26 spins `1/2`, 10,400,600 states, a lookup
    takes about `0.31 us` ranked and `0.54 us` by the binary search, in
    release.
@@ -198,14 +197,12 @@ involution.
    entries that act on its data. Inside the crate `materialize` returns
    `Error::CapacityExceeded` instead, before anything is allocated.
    `len`, `is_empty` and `from` generate nothing.
- * Three forms in JSON. A dense projection is written with the keys
-   `from` and `transform`, byte for byte as before this change, and the
-   files written before are read. A structured one writes its canonical
-   data only, `from` with `orbits` or `from` with `images`, never the
-   matrix; read back, the data is checked (the involution, the phases,
-   the lengths, the order and the momentum, the period of every orbit,
-   a position in one orbit at most) and the tables of the action are
-   built again on first use.
+ * A projection is held in one of its forms: a dense transform, or the
+   canonical data of a structured one, the orbits of a translation or
+   the images of an involution, never the matrix. The constructor of the
+   data checks it (the involution, the phases, the lengths, the order
+   and the momentum, the period of every orbit, a position in one orbit
+   at most) and the tables of the action are built on first use.
  * `build_blocks` returns structured projections for the blocks of the
    momenta alone or with the Fock methods (`Orbits`) and for those of
    the involution with the Fock methods (`Images`); the blocks of the
@@ -333,8 +330,7 @@ function of the imaginary time against its anticommutator continuation,
 the Matsubara transform against the retarded one) no longer hold
 exactly: their difference is estimated from `omitted` and the size of
 the evaluated kernel, not by an unconditional `O(cutoff)`. The
-serialized representations carry the masks and the weights before the
-masking; a document written without them masks nothing.
+representations carry the masks and the weights before the masking.
 
 ## Retarded response
 
@@ -1471,11 +1467,11 @@ image.
    scattering the coefficient of a state into the column of its orbit,
    the operator of the sector acts, and the result is restricted by
    gathering `conj(coefficient) z` over the members of an orbit. The
-   lookup tables take twenty bytes a state and are not serialized: a
-   document holds the orders, the momentum and the orbits, with their
-   members, their labels and their stabilizers, and `Orbit2Basis::new`
-   checks that the momentum holds every orbit before the tables are
-   built again.
+   lookup tables take twenty bytes a state and a clone does not copy
+   them: the basis holds the orders, the momentum and the orbits, with
+   their members, their labels and their stabilizers, and
+   `Orbit2Basis::new` checks that the momentum holds every orbit before
+   the tables are built.
  * `build_blocks` gives no block of two translations: the block is built
    from the translations and given to the calls in a list.
  * The reference is `ref_orbits2d.py`, the dimensions
@@ -1737,9 +1733,9 @@ bit for bit, once its parts are put together.
  * By block and start vector, `ftlm_part(h, space, blocks, betas,
    observables, opts, shard)`: of the block at the position `b` it
    takes the start vectors of the numbers `i` with
-   `(b + i) % count == index`. The `FtlmPart` it returns, which is
-   JSON, holds the shard, the inverse temperatures, the number of
-   observables, a manifest of every block of the input (its dimension,
+   `(b + i) % count == index`. The `FtlmPart` it returns holds the
+   shard, the inverse temperatures, the number of observables, a
+   manifest of every block of the input (its dimension,
    its number of start vectors, the kind of the start) and what every
    start vector adds to the traces.
  * A part is not an estimate: every start vector carries its own shift,
@@ -2686,6 +2682,10 @@ numbers.
 
 What the scale-up of 2026-12-08 changed in the interface of the crate,
 for a caller of the versions before it.
+
+On 2026-12-12 the crate dropped `serde`: no public type is `Serialize`
+or `Deserialize` any more. The sentences on JSON below describe the
+scale-up as it was made.
 
  * `LanczosOpts` gained `budget`, `max_restarts`, `shard`, `method` and
    `block`: a struct literal that names every field does not compile

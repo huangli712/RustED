@@ -10,15 +10,10 @@
 //! The single-band Hubbard model on the Bethe lattice at half filling:
 //! the loop starts from the non-interacting Weiss field, solves the
 //! impurity on a finite bath at every iteration and updates the Weiss
-//! field to `t^2 G`. The history of the loop is written as JSON.
+//! field to `t^2 G`. The iterations and, of the last one, the Green's
+//! function, the self-energy and the Weiss field are printed as text.
 //!
-//! Run it in release: `cargo run --release --example bethe_dmft`, with
-//! an optional output path.
-
-use std::env;
-use std::fs::File;
-
-use serde_json::to_writer_pretty;
+//! Run it in release: `cargo run --release --example bethe_dmft`.
 
 use rusted::{
     BathMethod, Complex, DmftOpts, Elem, Expr, Factor, FactorId, FullSpectrum, ImpurityInput,
@@ -99,10 +94,25 @@ fn main() {
         },
         history.steps.len()
     );
-    let path = env::args()
-        .nth(1)
-        .unwrap_or_else(|| "bethe_dmft.json".to_owned());
-    to_writer_pretty(File::create(&path).expect("the output file"), &history)
-        .expect("the history is serialized");
-    println!("the history is in {path}");
+    if let Some(last) = history.steps.last() {
+        let g = last.g.matrices().expect("the Green's function");
+        let sigma = last.sigma.matrices().expect("the self-energy");
+        let weiss = last.weiss.matrices().expect("the Weiss field");
+        println!(
+            "# matsubara: index, i omega_n, the up-spin element of G, Sigma and the Weiss field of the next iteration, real and imaginary parts"
+        );
+        for (k, ((g, sigma), weiss)) in g.iter().zip(&sigma).zip(&weiss).enumerate() {
+            let (g, sigma, weiss) = (g.get(0, 0), sigma.get(0, 0), weiss.get(0, 0));
+            println!(
+                "matsubara {k} {:.15e} {:.15e} {:.15e} {:.15e} {:.15e} {:.15e} {:.15e}",
+                iomega(beta, k as i64),
+                g.re,
+                g.im,
+                sigma.re,
+                sigma.im,
+                weiss.re,
+                weiss.im
+            );
+        }
+    }
 }
