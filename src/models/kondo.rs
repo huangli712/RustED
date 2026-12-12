@@ -2,16 +2,16 @@
 // Project : RustED (风荷)
 // File    : src/models/kondo.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the Kondo model of a localized spin coupled to a bath of
-//           fermions, and the spin-boson model
+// Purpose : the Kondo impurity and Kondo lattice models
 //
 
 use crate::basis::{Factor, FactorId, Space, Spin};
 use crate::complex::Complex;
 use crate::error::Error;
-use crate::models::Model;
-use crate::ops::{Elem, Expr};
+use crate::models::{Hopping, Lattice, Model};
+use crate::ops::{Elem, Expr, Term};
 
+use crate::models::lattice::{at, bond_terms, chemical_potential, fermions};
 use crate::ops::constant;
 
 /// The parameters of a Kondo model: a localized spin coupled by the
@@ -37,23 +37,6 @@ pub struct Kondo {
 
     /// The chemical potential `mu` of the bath: the term `- mu N`.
     pub mu: f64,
-}
-
-/// The parameters of a spin-boson model: a localized spin `S` with the
-/// coupling `lambda_k` of every bosonic mode to `S^z`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct SpinBoson {
-    /// Twice the spin `S` of the localized spin.
-    pub spin: usize,
-
-    /// The maximal retained occupation number of every bosonic mode.
-    pub n_max: usize,
-
-    /// The frequency `omega_k` of every bosonic mode.
-    pub omega: Vec<f64>,
-
-    /// The coupling `lambda_k` of every bosonic mode to `S^z`.
-    pub lambda: Vec<f64>,
 }
 
 /// The Kondo model of the `parameters` on the product of the bath and
@@ -152,48 +135,63 @@ pub fn kondo_model(parameters: &Kondo) -> Result<Model, Error> {
     })
 }
 
-/// The spin-boson model of the `parameters`,
-/// `sum_k omega_k b^dag_k b_k + sum_k lambda_k S^z (b_k + b^dag_k)`: the
-/// bosonic mode `k` is the factor `k`, the localized spin the factor
-/// `omega.len()`.
+/// The Kondo lattice: the itinerant electrons of `hopping` on the
+/// sites of the lattice, a localized spin `1/2` on every site and the
+/// coupling `j_k sum_i s_i . S_i`, with `- mu N`. The spin `s` of the
+/// site `i` is the mode `2 i + s`, the localized spin of the site `i`
+/// the factor `2 n + i`, `n` the number of sites.
+/// A shell of `hopping.t` of the amplitude zero and a coupling `j_k` of zero
+/// write no term.
 ///
 /// # Errors
-/// Returns `Error::InvalidInput` without a bosonic mode or without one
-/// coupling per frequency, and the errors of `Space::new`.
-pub fn spin_boson_model(parameters: &SpinBoson) -> Result<Model, Error> {
-    let modes = parameters.omega.len();
-    if modes == 0 || modes != parameters.lambda.len() {
-        return Err(Error::InvalidInput(
-            "spin_boson_model: one frequency and one coupling per bosonic mode, at least one mode"
-                .to_owned(),
-        ));
-    }
-    let mut factors: Vec<Factor> = (0..modes)
-        .map(|k| Factor::Boson {
-            site: k,
-            orbital: 0,
-            n_max: parameters.n_max,
-        })
-        .collect();
-    factors.push(Factor::Spin {
-        site: 0,
-        s2: parameters.spin,
-    });
+/// Returns `Error::InvalidInput` for a flux the lattice does not take,
+/// and the errors of `Lattice::neighbours` and of `Space::new`.
+pub fn kondo_lattice(
+    lattice: &Lattice,
+    hopping: &Hopping,
+    j_k: f64,
+    mu: f64,
+) -> Result<Model, Error> {
+    let sites = lattice.sites();
+    let mut factors = fermions(sites);
+    factors.extend((0..sites).map(|site| Factor::Spin { site, s2: 1 }));
     let space = Space::new(factors)?;
-    let localized = FactorId::new(modes);
-    let mut expr = constant(Complex::ZERO);
-    for k in 0..modes {
-        let mode = FactorId::new(k);
-        let coupling = Complex::from(parameters.lambda[k]);
-        expr = expr
-            + Expr::new(Complex::from(parameters.omega[k]), vec![Elem::Number(mode)])
-            + Expr::new(coupling, vec![Elem::Sz(localized), Elem::Annihilate(mode)])
-            + Expr::new(coupling, vec![Elem::Sz(localized), Elem::Create(mode)]);
+    let mut terms = bond_terms(lattice, hopping, "kondo_lattice", 0, 0.0, 0)?.terms;
+    terms.extend(chemical_potential(sites, mu));
+    for site in 0..sites {
+        let localized = FactorId::new(2 * sites + site);
+        let (up, down) = (at(site, 0), at(site, 1));
+        // a coupling zero gives four terms of the coefficient zero a
+        // site: left out
+        if j_k != 0.0 {
+            let half = Complex::from(j_k / 2.0);
+            terms.push(Term::new(half, vec![Elem::Sz(localized), Elem::Number(up)]));
+            terms.push(Term::new(
+                half.scale(-1.0),
+                vec![Elem::Sz(localized), Elem::Number(down)],
+            ));
+            terms.push(Term::new(
+                half,
+                vec![
+                    Elem::Splus(localized),
+                    Elem::Create(down),
+                    Elem::Annihilate(up),
+                ],
+            ));
+            terms.push(Term::new(
+                half,
+                vec![
+                    Elem::Sminus(localized),
+                    Elem::Create(up),
+                    Elem::Annihilate(down),
+                ],
+            ));
+        }
     }
     Ok(Model {
         space,
-        hamiltonian: expr,
-        n_orbitals: 0,
+        hamiltonian: Expr::from_terms(terms),
+        n_orbitals: 1,
     })
 }
 
@@ -205,7 +203,6 @@ mod tests {
     use crate::linalg::Matrix;
     use crate::spectrum::{DiagOpts, Diagonalized};
 
-    use crate::linalg::eigh;
     use crate::spectrum::diagonalize;
 
     /// The sorted eigenvalues of the `expr` on the `blocks` of the
@@ -374,89 +371,122 @@ mod tests {
         assert!(agree(&found, &expected, 1e-12), "{found:?}");
     }
 
-    /// The eigenvalues of the dense matrix of the spin-boson model built
-    /// from the boson matrix elements `b |n> = sqrt(n) |n - 1>`, a block
-    /// of the occupations of every value of `S^z`.
-    fn reference(spin: usize, n_max: usize, omega: &[f64], lambda: &[f64]) -> Vec<f64> {
-        let modes = omega.len();
-        let side = n_max + 1;
-        let dim = side.pow(modes as u32);
-        let index = |occupations: &[usize]| -> usize {
-            occupations
-                .iter()
-                .rev()
-                .fold(0, |index, &n| index * side + n)
-        };
-        let mut values = Vec::new();
-        for v in 0..=spin {
-            let m = v as f64 - spin as f64 / 2.0;
-            let mut a = Matrix::zeros_shape(dim, dim);
-            for column in 0..dim {
-                let mut rest = column;
-                let mut occupations = Vec::with_capacity(modes);
-                for _ in 0..modes {
-                    occupations.push(rest % side);
-                    rest /= side;
-                }
-                let diagonal: f64 = omega
-                    .iter()
-                    .zip(&occupations)
-                    .map(|(&w, &n)| w * n as f64)
-                    .sum();
-                a.set(column, column, Complex::from(diagonal));
-                for k in 0..modes {
-                    let coupling = Complex::from(lambda[k] * m);
-                    if occupations[k] < n_max {
-                        let mut target = occupations.clone();
-                        target[k] += 1;
-                        let entry = coupling.scale(((occupations[k] + 1) as f64).sqrt());
-                        a.set(index(&target), column, entry);
-                    }
-                    if occupations[k] > 0 {
-                        let mut target = occupations.clone();
-                        target[k] -= 1;
-                        let entry = coupling.scale((occupations[k] as f64).sqrt());
-                        a.set(index(&target), column, entry);
-                    }
-                }
-            }
-            values.extend(eigh(&a).expect("eigh").0);
-        }
-        values.sort_by(f64::total_cmp);
-        values
+    /// The dense Hamiltonian of the model on the sector of the charges.
+    fn block(model: &Model, charges: &[Charge]) -> Matrix {
+        let sector = Sector::new(&model.space, charges).expect("sector");
+        model
+            .hamiltonian
+            .assemble(&model.space, &sector, &sector, 0.0)
+            .expect("assemble")
     }
 
-    /// The spin-boson model has the spectrum of the dense matrix built
-    /// from the boson matrix elements, for spins 1/2 and 1 and for one
-    /// and two bosonic modes.
+    /// The largest distance between two matrices.
+    fn distance(a: &Matrix, b: &Matrix) -> f64 {
+        (0..a.nrows())
+            .flat_map(|i| (0..a.ncols()).map(move |j| (a.get(i, j) - b.get(i, j)).abs()))
+            .fold(0.0, f64::max)
+    }
+
+    /// The Kondo lattice of one site is the Kondo model of one bath
+    /// site; with two sites it is the model written by hand.
     #[test]
-    fn spin_boson_matches_the_dense_reference() {
-        for (spin, n_max) in [(1usize, 4usize), (2, 3), (1, 2)] {
-            for (omega, lambda) in [(vec![1.1], vec![0.7]), (vec![1.1, 0.6], vec![0.7, -0.4])] {
-                let model = spin_boson_model(&SpinBoson {
-                    spin,
-                    n_max,
-                    omega: omega.clone(),
-                    lambda: lambda.clone(),
-                })
-                .expect("model");
-                let sector = Sector::new(&model.space, &[]).expect("sector");
-                let found = spectrum(
-                    &model.hamiltonian,
-                    &model.space,
-                    &[BlockBasis::Fock(sector)],
-                );
-                let expected = reference(spin, n_max, &omega, &lambda);
-                assert_eq!(found.len(), expected.len());
-                assert!(agree(&found, &expected, 1e-12), "{spin} {n_max}: {found:?}");
-            }
+    fn kondo_lattice_is_the_kondo_model() {
+        let hopping = Hopping {
+            t: vec![1.0],
+            flux: 0.0,
+        };
+        let one = Lattice::chain(1, false).expect("lattice");
+        let built = kondo_lattice(&one, &hopping, 0.4, 0.0).expect("model");
+        let model = kondo_model(&Kondo {
+            spin: 1,
+            impurity: 0,
+            j_h: 0.4,
+            epsilon: vec![0.0],
+            hopping: vec![],
+            mu: 0.0,
+        })
+        .expect("model");
+        assert!(distance(&block(&built, &[]), &block(&model, &[])) < 1e-14);
+
+        let two = Lattice::chain(2, false).expect("lattice");
+        let built = kondo_lattice(&two, &hopping, 0.4, 0.0).expect("model");
+        let mut hand = Vec::new();
+        for spin in 0..2 {
+            let (a, b) = (at(0, spin), at(1, spin));
+            hand.push(Term::new(
+                Complex::ONE,
+                vec![Elem::Create(a), Elem::Annihilate(b)],
+            ));
+            hand.push(Term::new(
+                Complex::ONE,
+                vec![Elem::Create(b), Elem::Annihilate(a)],
+            ));
         }
+        for site in 0..2 {
+            let (localized, up, down) = (FactorId::new(4 + site), at(site, 0), at(site, 1));
+            let half = Complex::from(0.2);
+            hand.push(Term::new(half, vec![Elem::Sz(localized), Elem::Number(up)]));
+            hand.push(Term::new(
+                half.scale(-1.0),
+                vec![Elem::Sz(localized), Elem::Number(down)],
+            ));
+            hand.push(Term::new(
+                half,
+                vec![
+                    Elem::Splus(localized),
+                    Elem::Create(down),
+                    Elem::Annihilate(up),
+                ],
+            ));
+            hand.push(Term::new(
+                half,
+                vec![
+                    Elem::Sminus(localized),
+                    Elem::Create(up),
+                    Elem::Annihilate(down),
+                ],
+            ));
+        }
+        let mut factors = fermions(2);
+        factors.extend((0..2).map(|site| Factor::Spin { site, s2: 1 }));
+        let model = Model {
+            space: Space::new(factors).expect("space"),
+            hamiltonian: Expr::from_terms(hand),
+            n_orbitals: 1,
+        };
+        assert!(distance(&block(&built, &[]), &block(&model, &[])) < 1e-14);
+    }
+
+    /// A zero coupling leaves out its terms, and an unsupported flux
+    /// is rejected.
+    #[test]
+    fn kondo_lattice_zero_coupling_and_invalid_flux() {
+        let ring = Lattice::chain(4, true).expect("ring");
+        let sites = ring.sites();
+        let bonds = ring.neighbours(0).expect("bonds").len();
+        let hopping = Hopping {
+            t: vec![1.0],
+            flux: 0.0,
+        };
+        let free = kondo_lattice(&ring, &hopping, 0.0, 0.0).expect("no coupling");
+        let kondo = kondo_lattice(&ring, &hopping, 1.0, 0.0).expect("Kondo");
+        assert_eq!(free.hamiltonian.terms.len(), 4 * bonds);
+        assert_eq!(kondo.hamiltonian.terms.len(), 4 * bonds + 4 * sites);
+
+        let honeycomb = Lattice::honeycomb(3, 3, [true; 2]).expect("lattice");
+        let flux = Hopping {
+            t: vec![1.0],
+            flux: 0.25,
+        };
+        assert!(matches!(
+            kondo_lattice(&honeycomb, &flux, 0.4, 0.0),
+            Err(Error::InvalidInput(_))
+        ));
     }
 
     /// A bath without a site, a localized spin coupled outside the bath,
-    /// a hopping that is not between two distinct bath sites, a
-    /// spinless localized spin, bosonic modes without one coupling per
-    /// frequency and a truncation to a single level are rejected.
+    /// a hopping that is not between two distinct bath sites and a
+    /// spinless localized spin are rejected.
     #[test]
     fn invalid_parameters_are_rejected() {
         let kondo = Kondo {
@@ -479,32 +509,6 @@ mod tests {
                 _ => model.spin = 0,
             }
             assert!(matches!(kondo_model(&model), Err(Error::InvalidInput(_))));
-        }
-        let boson = SpinBoson {
-            spin: 1,
-            n_max: 2,
-            omega: vec![1.0],
-            lambda: vec![0.3],
-        };
-        let mut model = boson.clone();
-        model.lambda = Vec::new();
-        assert!(matches!(
-            spin_boson_model(&model),
-            Err(Error::InvalidInput(_))
-        ));
-        for changes in 0..2 {
-            let mut model = boson.clone();
-            match changes {
-                0 => {
-                    model.omega = Vec::new();
-                    model.lambda = Vec::new();
-                }
-                _ => model.n_max = 0,
-            }
-            assert!(matches!(
-                spin_boson_model(&model),
-                Err(Error::InvalidInput(_))
-            ));
         }
     }
 }

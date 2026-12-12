@@ -80,7 +80,7 @@ mod tests {
     use crate::basis::{Factor, FactorId, Sector};
     use crate::complex::Complex;
 
-    use crate::spectrum::{spin_sminus, spin_splus, spin_sz};
+    use crate::ops::{spin_sminus, spin_splus, spin_sz};
 
     /// The angular frequency of the drive.
     const OMEGA: f64 = 2.5;

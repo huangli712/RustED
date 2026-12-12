@@ -15,9 +15,9 @@ use crate::linalg::PropagatorOpts;
 use crate::ops::{Action, Expr};
 
 use crate::check_block_invariance;
+use crate::diagnostics::{entanglement_entropy, reduced_state};
 use crate::linalg::exp_iht;
 use crate::linalg::inner;
-use crate::realtime::{entanglement_entropy, reduced_state};
 
 /// The tolerance an observable on a projected block is judged by
 /// `check_block_invariance` with.
@@ -359,13 +359,16 @@ mod tests {
     use crate::models::{Exchange, Hopping, Lattice, Model};
     use crate::ops::{Elem, Term};
     use crate::realtime::{EvolutionOpts, RealTime, Tracked};
-    use crate::spectrum::{DiagOpts, TpqOpts};
+    use crate::spectrum::DiagOpts;
+    use crate::stochastic::TpqOpts;
     use crate::symmetry::Translation;
 
+    use crate::diagnostics::{entanglement_entropy, reduced_pure};
     use crate::linalg::eigh;
     use crate::models::{heisenberg_lattice, hubbard_lattice};
-    use crate::realtime::{drive, entanglement_entropy, midpoint_steps, reduced_pure};
-    use crate::spectrum::{canonical_tpq, diagonalize, diagonalize_lowest};
+    use crate::realtime::{drive, midpoint_steps};
+    use crate::spectrum::{diagonalize, diagonalize_lowest};
+    use crate::stochastic::canonical_tpq;
     use crate::testing::{fock_blocks, hubbard, ring_translation};
 
     /// `<S^z_0 S^z_r(t)>` of the anisotropy quench of the ring of 14

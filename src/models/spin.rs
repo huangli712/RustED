@@ -2,14 +2,13 @@
 // Project : RustED (风荷)
 // File    : src/models/spin.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the Heisenberg model of spin-S sites: XXZ bonds between
-//           the sites and a field along Sz
+// Purpose : the Heisenberg models of spin-S sites and spin-1/2 lattices
 //
 
 use crate::basis::{Factor, FactorId, Space};
 use crate::complex::Complex;
 use crate::error::Error;
-use crate::models::Model;
+use crate::models::{Lattice, Model};
 use crate::ops::{Elem, Expr, Term};
 
 /// The parameters of a Heisenberg model: spin-`S` sites with XXZ
@@ -90,6 +89,150 @@ pub fn heisenberg_model(parameters: &Heisenberg) -> Result<Model, Error> {
         hamiltonian: Expr::from_terms(terms),
         n_orbitals: 0,
     })
+}
+
+/// The exchange of a lattice of spins `1/2` by shells of distance.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Exchange {
+    /// The isotropic exchange `j[s]` of the shell `s` of distance.
+    pub j: Vec<f64>,
+
+    /// The Ising anisotropy `delta[s]` of the shell `s`: the exchange in
+    /// the `xy` plane is `j[s] (1 - delta[s])`.
+    pub delta: Vec<f64>,
+
+    /// The Dzyaloshinskii-Moriya amplitude `dm[s]` of the shell `s`, the
+    /// vector `D = dm[s] d_hat` along the bond.
+    pub dm: Vec<f64>,
+
+    /// The field `h` along `S^z`, the term `- h sum_i S_i^z`.
+    pub field: f64,
+}
+
+/// The Heisenberg model of spins `1/2` on the lattice, the site `i`
+/// being the spin factor `i`: over the bonds of the shells
+/// `0 .. exchange.j.len()`,
+/// `j[s] (S_i^z S_j^z + (1 - delta[s]) (S_i^x S_j^x + S_i^y S_j^y))`
+/// `+ D . (S_i x S_j)` with `D = dm[s] d_hat` along the bond, and the
+/// field `- field sum_i S_i^z`. The terms of `D` are written for a
+/// shell of `dm[s]` nonzero alone, sixteen a bond: a shell of the Dm
+/// zero keeps the three terms of the exchange. The model has no
+/// fermions, its `n_orbitals` being `0`.
+/// A term of the coefficient zero is left out, a coefficient that is not a
+/// number staying: the exchange zero, the exchange in the plane at the
+/// anisotropy one, the Dm zero.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for lists `delta` and `dm` that are
+/// not as long as `j`, and the errors of `Lattice::neighbours` and of
+/// `Space::new`.
+pub fn heisenberg_lattice(lattice: &Lattice, exchange: &Exchange) -> Result<Model, Error> {
+    if exchange.delta.len() != exchange.j.len() || exchange.dm.len() != exchange.j.len() {
+        return Err(Error::InvalidInput(format!(
+            "heisenberg_lattice: one delta and one dm per shell, got {} and {} for {} shells",
+            exchange.delta.len(),
+            exchange.dm.len(),
+            exchange.j.len()
+        )));
+    }
+    let sites = lattice.sites();
+    let ids: Vec<FactorId> = (0..sites).map(FactorId::new).collect();
+    let space = Space::new(
+        ids.iter()
+            .enumerate()
+            .map(|(site, _)| Factor::Spin { site, s2: 1 })
+            .collect(),
+    )?;
+    let mut terms = Vec::new();
+    for shell in 0..exchange.j.len().min(lattice.shells()) {
+        let j = exchange.j[shell];
+        for bond in lattice.neighbours(shell)? {
+            let (a, b) = (ids[bond.from], ids[bond.to]);
+            // a term of the coefficient zero is left out: that of `S^z S^z`
+            // at the exchange zero, the two of the plane at the exchange
+            // zero or at the anisotropy one, the sixteen of the Dm zero.
+            // The expression stays short and its transition table fits
+            // the allowance of a large sector
+            if j != 0.0 {
+                terms.push(Term::new(Complex::from(j), vec![Elem::Sz(a), Elem::Sz(b)]));
+            }
+            let planar = j * (1.0 - exchange.delta[shell]) / 2.0;
+            if planar != 0.0 {
+                let planar = Complex::from(planar);
+                terms.push(Term::new(planar, vec![Elem::Splus(a), Elem::Sminus(b)]));
+                terms.push(Term::new(planar, vec![Elem::Sminus(a), Elem::Splus(b)]));
+            }
+            if bond.from != bond.to && exchange.dm[shell] != 0.0 {
+                terms.extend(moriya(a, b, &bond.vector, exchange.dm[shell]));
+            }
+        }
+    }
+    if exchange.field != 0.0 {
+        let field = Complex::from(-exchange.field);
+        for &id in &ids {
+            terms.push(Term::new(field, vec![Elem::Sz(id)]));
+        }
+    }
+    Ok(Model {
+        space,
+        hamiltonian: Expr::from_terms(terms),
+        n_orbitals: 0,
+    })
+}
+
+/// The components `S^x`, `S^y` and `S^z` of the spin `id` as
+/// combinations of `S^+`, `S^-` and `S^z`.
+fn spin_x(id: FactorId) -> Vec<(Complex, Elem)> {
+    vec![
+        (Complex::from(0.5), Elem::Splus(id)),
+        (Complex::from(0.5), Elem::Sminus(id)),
+    ]
+}
+
+/// The component `S^y` of the spin `id`.
+fn spin_y(id: FactorId) -> Vec<(Complex, Elem)> {
+    vec![
+        (Complex::I.scale(-0.5), Elem::Splus(id)),
+        (Complex::I.scale(0.5), Elem::Sminus(id)),
+    ]
+}
+
+/// The component `S^z` of the spin `id`.
+fn spin_z(id: FactorId) -> Vec<(Complex, Elem)> {
+    vec![(Complex::ONE, Elem::Sz(id))]
+}
+
+/// The terms of `coef` times the product of the spin components `a`
+/// and `b` of two sites, which commute.
+fn product(coef: f64, a: &[(Complex, Elem)], b: &[(Complex, Elem)]) -> Vec<Term> {
+    a.iter()
+        .flat_map(|(x, e)| {
+            b.iter()
+                .map(move |(y, f)| Term::new(*x * *y * Complex::from(coef), vec![*e, *f]))
+        })
+        .collect()
+}
+
+/// The terms of `D . (S_a x S_b)` for the Dzyaloshinskii-Moriya vector
+/// `dm` times the unit vector along the bond `vector`, between the
+/// spins `a` and `b`.
+fn moriya(a: FactorId, b: FactorId, vector: &[f64; 3], dm: f64) -> Vec<Term> {
+    let length = vector[0].hypot(vector[1]).hypot(vector[2]);
+    let (dx, dy, dz) = (
+        dm * vector[0] / length,
+        dm * vector[1] / length,
+        dm * vector[2] / length,
+    );
+    let (xa, ya, za) = (spin_x(a), spin_y(a), spin_z(a));
+    let (xb, yb, zb) = (spin_x(b), spin_y(b), spin_z(b));
+    let mut terms = Vec::new();
+    terms.extend(product(-dx, &ya, &zb));
+    terms.extend(product(dx, &za, &yb));
+    terms.extend(product(dy, &za, &xb));
+    terms.extend(product(-dy, &xa, &zb));
+    terms.extend(product(dz, &xa, &yb));
+    terms.extend(product(-dz, &ya, &xb));
+    terms
 }
 
 #[cfg(test)]
@@ -262,5 +405,141 @@ mod tests {
                 "{bond:?}"
             );
         }
+        let ring = Lattice::chain(4, true).expect("lattice");
+        assert!(matches!(
+            heisenberg_lattice(
+                &ring,
+                &Exchange {
+                    j: vec![1.0],
+                    delta: vec![],
+                    dm: vec![0.0],
+                    field: 0.0,
+                }
+            ),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+
+    /// The Heisenberg ring is the Heisenberg model with the same bonds,
+    /// isotropic and anisotropic, in a field.
+    #[test]
+    fn heisenberg_ring_is_the_model() {
+        let lattice = Lattice::chain(6, true).expect("lattice");
+        let bonds = |j: f64, delta: f64| -> Vec<(usize, usize, f64, f64)> {
+            (0..6).map(|i| (i, (i + 1) % 6, j, delta)).collect()
+        };
+        let built = heisenberg_lattice(
+            &lattice,
+            &Exchange {
+                j: vec![1.0],
+                delta: vec![0.0],
+                dm: vec![0.0],
+                field: 0.0,
+            },
+        )
+        .expect("model");
+        let model = heisenberg_model(&Heisenberg {
+            sites: vec![1; 6],
+            bonds: bonds(1.0, 1.0),
+            field: 0.0,
+        })
+        .expect("model");
+        assert!(agree(&spectrum(&built), &spectrum(&model), 1e-14));
+
+        // `j (1 - delta)` is the exchange of the model and `1 / (1 - delta)`
+        // its anisotropy; the field of the model has the opposite sign
+        let built = heisenberg_lattice(
+            &lattice,
+            &Exchange {
+                j: vec![1.0],
+                delta: vec![0.5],
+                dm: vec![0.0],
+                field: 0.3,
+            },
+        )
+        .expect("model");
+        let model = heisenberg_model(&Heisenberg {
+            sites: vec![1; 6],
+            bonds: bonds(0.5, 2.0),
+            field: -0.3,
+        })
+        .expect("model");
+        assert!(agree(&spectrum(&built), &spectrum(&model), 1e-14));
+    }
+
+    /// The dimer with a Dzyaloshinskii-Moriya vector has the levels
+    /// `J / 4`, `J / 4` and `- J / 4 +- sqrt(J^2 + D^2) / 2`, whatever
+    /// the direction of the vector.
+    #[test]
+    fn dimer_with_a_dzyaloshinskii_moriya_vector() {
+        let (j, d) = (1.0, 0.7);
+        let lattice = Lattice::chain(2, false).expect("lattice");
+        let model = heisenberg_lattice(
+            &lattice,
+            &Exchange {
+                j: vec![j],
+                delta: vec![0.0],
+                dm: vec![d],
+                field: 0.0,
+            },
+        )
+        .expect("model");
+        let root = (j * j + d * d).sqrt() / 2.0;
+        let mut expected = vec![j / 4.0, j / 4.0, -j / 4.0 - root, -j / 4.0 + root];
+        expected.sort_by(f64::total_cmp);
+        assert!(agree(&spectrum(&model), &expected, 1e-12));
+    }
+
+    /// Zero exchange, Ising anisotropy and zero DM leave out zero terms,
+    /// while a NaN coefficient stays.
+    #[test]
+    fn heisenberg_lattice_leaves_out_zero_coefficients() {
+        let ring = Lattice::chain(4, true).expect("ring");
+        let sites = ring.sites();
+        let bonds = ring.neighbours(0).expect("bonds").len();
+        let exchange = |j: f64, delta: f64, dm: f64| Exchange {
+            j: vec![j],
+            delta: vec![delta],
+            dm: vec![dm],
+            field: 0.0,
+        };
+        let terms = |model: &Model| model.hamiltonian.terms.len();
+
+        let ising = heisenberg_lattice(&ring, &exchange(1.0, 1.0, 0.0)).expect("Ising");
+        let heisenberg = heisenberg_lattice(&ring, &exchange(1.0, 0.0, 0.0)).expect("Heisenberg");
+        let moriya = heisenberg_lattice(&ring, &exchange(0.0, 0.0, 1.0)).expect("Moriya");
+        assert_eq!(terms(&ising), bonds);
+        assert_eq!(terms(&heisenberg), 3 * bonds);
+        assert_eq!(terms(&moriya), 16 * bonds);
+        // a coefficient that is not a number is not zero: left in
+        let undefined = heisenberg_lattice(&ring, &exchange(1.0, f64::NAN, 0.0)).expect("nan");
+        assert_eq!(terms(&undefined), 3 * bonds);
+
+        let mut hand = Expr::default();
+        for bond in ring.neighbours(0).expect("bonds") {
+            hand = hand
+                + Expr::from_terms(vec![Term::new(
+                    Complex::ONE,
+                    vec![
+                        Elem::Sz(FactorId::new(bond.from)),
+                        Elem::Sz(FactorId::new(bond.to)),
+                    ],
+                )]);
+        }
+        let space = Space::new(
+            (0..sites)
+                .map(|site| Factor::Spin { site, s2: 1 })
+                .collect(),
+        )
+        .expect("space");
+        let sector = Sector::new(&space, &[]).expect("sector");
+        let ising_block = ising
+            .hamiltonian
+            .assemble(&ising.space, &sector, &sector, 0.0)
+            .expect("assemble");
+        let hand_block = hand
+            .assemble(&space, &sector, &sector, 0.0)
+            .expect("assemble");
+        assert_eq!(ising_block, hand_block);
     }
 }

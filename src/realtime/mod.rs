@@ -13,7 +13,6 @@ mod hhg;
 mod lindblad;
 mod otoc;
 mod quench;
-mod reduced;
 mod state;
 mod wigner;
 
@@ -30,8 +29,4 @@ pub use floquet::{floquet, floquet_error};
 pub use hhg::hhg;
 pub use lindblad::lindblad;
 pub use otoc::otoc;
-pub use reduced::{entanglement_entropy, partial_trace};
-pub use reduced::{
-    reduced_evolution_operator, reduced_pure, reduced_state, reduced_thermal, renyi_entropy,
-};
 pub use state::{evolve_quench, evolve_state};
