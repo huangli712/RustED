@@ -5,7 +5,8 @@
 // Purpose : the resonant inelastic X-ray scattering spectrum
 //
 
-use crate::complex::Complex;
+use fir::complex::Complex;
+
 use crate::correlation::{Broadening, Width};
 use crate::error::Error;
 use crate::linalg::Matrix;

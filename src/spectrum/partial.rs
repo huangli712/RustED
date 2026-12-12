@@ -9,8 +9,9 @@
 #[cfg(test)]
 use std::cell::Cell;
 
+use fir::complex::Complex;
+
 use crate::basis::{BlockBasis, Shard, Space};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::{Eigensolver, LanczosOpts};
 

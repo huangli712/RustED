@@ -14,8 +14,9 @@ use std::collections::BTreeSet;
 use std::mem::size_of;
 use std::mem::take;
 
+use fir::complex::Complex;
+
 use crate::basis::{BlockBasis, Sector, Space, State};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
 use crate::ops::{Expr, TransitionTable};

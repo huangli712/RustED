@@ -158,8 +158,9 @@ fn root(parent: &mut [usize], mut i: usize) -> usize {
 mod tests {
     use super::*;
 
+    use fir::complex::Complex;
+
     use crate::basis::{BlockBasis, Spin};
-    use crate::complex::Complex;
     use crate::linalg::eigh;
     use crate::ops::{Elem, Term};
     use crate::spectroscopy::TransitionKind;

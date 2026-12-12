@@ -176,9 +176,10 @@ fn check_phonon(phonon: &Phonon) -> Result<f64, Error> {
 mod tests {
     use super::*;
 
+    use fir::complex::Complex;
+
     use crate::atomic::{CoulombTensor, Shell, Shells};
     use crate::basis::{BlockBasis, Charge, Factor, FactorId, Sector, Space, Spin};
-    use crate::complex::Complex;
     use crate::correlation::{Broadening, Width};
     use crate::ops::{Elem, Term};
     use crate::spectrum::DiagOpts;

@@ -7,7 +7,8 @@
 
 use std::f64::consts::PI;
 
-use crate::complex::Complex;
+use fir::complex::Complex;
+
 use crate::correlation::{Broadening, Width};
 use crate::error::Error;
 use crate::linalg::{Matrix, eigh};
@@ -435,9 +436,10 @@ mod tests {
 
     use std::f64::consts::PI;
 
+    use fir::complex::Complex;
+
     use crate::atomic::{CoulombTensor, Shell, Shells};
     use crate::basis::{BlockBasis, Factor, FactorId, Sector, Space, Spin, State};
-    use crate::complex::Complex;
     use crate::linalg::Matrix;
     use crate::ops::{Elem, Term};
     use crate::realtime::RealTime;

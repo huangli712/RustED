@@ -8,8 +8,9 @@
 
 use std::f64::consts::PI;
 
+use fir::complex::Complex;
+
 use crate::basis::{BlockBasis, Sector, Space};
-use crate::complex::Complex;
 use crate::correlation::{Broadening, Width};
 use crate::error::Error;
 use crate::linalg::{Csr, Matrix};

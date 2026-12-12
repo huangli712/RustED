@@ -134,11 +134,11 @@ fn check(cores: &[Expr], opts: &XpsOpts) -> Result<(), Error> {
 mod tests {
     use super::*;
 
+    use fir::complex::Complex;
     use serde_json::Value;
 
     use crate::atomic::{CoulombTensor, InterShell, Shell, Shells};
     use crate::basis::{BlockBasis, Factor, FactorId, Sector, Space, Spin};
-    use crate::complex::Complex;
     use crate::models::{Hopping, Lattice};
     use crate::ops::Term;
     use crate::spectrum::DiagOpts;
