@@ -52,6 +52,7 @@ const ORBIT_BYTES: usize = 3 * size_of::<u32>() + size_of::<i8>();
 
 /// Smallest number of columns a range of a restriction through a dense
 /// transform takes: fewer ranges than threads when the block is narrow.
+#[cfg(feature = "parallel")]
 const RESTRICT_COLUMNS: usize = 64;
 
 /// An application of a term landing outside the sector: its column, the
@@ -1631,7 +1632,7 @@ fn restrict_transformed(
         return y;
     }
     #[cfg(not(feature = "parallel"))]
-    let _ = min_rows;
+    let _ = (rows, min_rows);
     range(0, &mut y);
     y
 }
@@ -1690,6 +1691,8 @@ fn restrict_images(basis: &ImageBasis, min_rows: usize, z: &[Complex]) -> Vec<Co
             });
         return out;
     }
+    #[cfg(not(feature = "parallel"))]
+    let _ = min_rows;
     let mut k = 0usize;
     for s in 0..total {
         if basis.represents(s) {
