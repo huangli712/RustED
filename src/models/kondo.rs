@@ -6,8 +6,6 @@
 //           fermions, and the spin-boson model
 //
 
-use serde::{Deserialize, Serialize};
-
 use crate::basis::{Factor, FactorId, Space, Spin};
 use crate::complex::Complex;
 use crate::error::Error;
@@ -19,7 +17,7 @@ use crate::ops::constant;
 /// The parameters of a Kondo model: a localized spin coupled by the
 /// exchange `j_h` to the spin of the electrons on the bath site
 /// `impurity`, the bath being a cluster of non-interacting sites.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Kondo {
     /// Twice the spin `S` of the localized spin.
     pub spin: usize,
@@ -43,7 +41,7 @@ pub struct Kondo {
 
 /// The parameters of a spin-boson model: a localized spin `S` with the
 /// coupling `lambda_k` of every bosonic mode to `S^z`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SpinBoson {
     /// Twice the spin `S` of the localized spin.
     pub spin: usize,
@@ -508,30 +506,5 @@ mod tests {
                 Err(Error::InvalidInput(_))
             ));
         }
-    }
-
-    /// The parameters are JSON and come back.
-    #[test]
-    fn the_parameters_are_json() {
-        let model = Kondo {
-            spin: 2,
-            impurity: 1,
-            j_h: 0.5,
-            epsilon: vec![0.0],
-            hopping: vec![(1, 2, 1.0)],
-            mu: 0.0,
-        };
-        let json = serde_json::to_string(&model).expect("serialize");
-        let back: Kondo = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(back, model);
-        let boson = SpinBoson {
-            spin: 1,
-            n_max: 4,
-            omega: vec![0.5],
-            lambda: vec![0.1],
-        };
-        let json = serde_json::to_string(&boson).expect("serialize");
-        let back: SpinBoson = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(back, boson);
     }
 }

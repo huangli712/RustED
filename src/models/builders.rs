@@ -8,8 +8,6 @@
 
 use std::f64::consts::PI;
 
-use serde::{Deserialize, Serialize};
-
 use crate::basis::{Factor, FactorId, Space, Spin};
 use crate::complex::Complex;
 use crate::error::Error;
@@ -18,7 +16,7 @@ use crate::ops::{Elem, Expr, Term};
 
 /// The hopping of a lattice model by shells of distance, and the flux
 /// through the lattice.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Hopping {
     /// The hopping amplitude `t[s]` of the shell `s` of distance, taken
     /// as it is: a bond `(i, j)` of the shell contributes
@@ -35,7 +33,7 @@ pub struct Hopping {
 }
 
 /// The exchange of a lattice of spins `1/2` by shells of distance.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Exchange {
     /// The isotropic exchange `j[s]` of the shell `s` of distance.
     pub j: Vec<f64>,

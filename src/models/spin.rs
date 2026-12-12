@@ -6,8 +6,6 @@
 //           the sites and a field along Sz
 //
 
-use serde::{Deserialize, Serialize};
-
 use crate::basis::{Factor, FactorId, Space};
 use crate::complex::Complex;
 use crate::error::Error;
@@ -16,7 +14,7 @@ use crate::ops::{Elem, Expr, Term};
 
 /// The parameters of a Heisenberg model: spin-`S` sites with XXZ
 /// bonds, in a field along `S^z`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Heisenberg {
     /// Twice the spin of every site, `S_i = sites[i] / 2`.
     pub sites: Vec<usize>,
@@ -264,18 +262,5 @@ mod tests {
                 "{bond:?}"
             );
         }
-    }
-
-    /// The parameters are JSON and come back.
-    #[test]
-    fn the_parameters_are_json() {
-        let model = Heisenberg {
-            sites: vec![1, 1],
-            bonds: vec![(0, 1, 1.0, 0.0)],
-            field: 0.25,
-        };
-        let json = serde_json::to_string(&model).expect("serialize");
-        let back: Heisenberg = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(back, model);
     }
 }

@@ -6,8 +6,6 @@
 //           and the truncated phonon of the joint space
 //
 
-use serde::{Deserialize, Serialize};
-
 use crate::basis::{Factor, FactorId, Space, Spin};
 use crate::complex::Complex;
 use crate::error::Error;
@@ -18,7 +16,7 @@ use crate::ops::{Elem, Expr, Term};
 /// the nQIST reference. The mode of the orbital `orb` with the spin
 /// `spin` (`0` up, `1` down) is `spin norb + orb`, where `norb` is the
 /// orbital count of the variant.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum LocalHamiltonian {
     /// A single orbital with the crystal fields `eps_up` and `eps_do`
     /// in the particle-hole symmetric form.
@@ -260,7 +258,7 @@ impl LocalHamiltonian {
 
 /// A bath level coupled to the impurity mode `imp_mode`: the energy
 /// `eps n_b` and the hybridization `v (c^dag_imp c_b + h.c.)`.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BathCoupling {
     /// The impurity mode the level couples to.
     pub imp_mode: usize,
@@ -275,7 +273,7 @@ pub struct BathCoupling {
 /// A coupling of a fermionic operator string to the phonon: the
 /// term `lambda F (b + b^dag)`, where `F` is the product of the
 /// operators `ops` in their list order.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PhononCoupling {
     /// The operator string `(mode, cre)` of `F`.
     pub ops: Vec<(usize, bool)>,
@@ -286,7 +284,7 @@ pub struct PhononCoupling {
 
 /// A truncated phonon of `nph` levels with the energy `omega b^dag b`
 /// and the couplings of `couplings`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PhononSpec {
     /// Number of retained phonon levels (`nph = 1` removes the mode).
     pub nph: usize,
@@ -560,40 +558,6 @@ mod tests {
         };
         assert_eq!(model.mode_of(usize::MAX, 0, Spin::Up), FactorId::new(0));
         assert_eq!(model.mode_of(usize::MAX, 0, Spin::Down), FactorId::new(1));
-    }
-
-    /// The parameters of the impurity models are JSON and come back.
-    #[test]
-    fn the_parameters_are_json() {
-        let local = LocalHamiltonian::TwoBand {
-            mu: 0.5,
-            u: 4.0,
-            j: 0.3,
-            delta: 0.1,
-            bz: 0.0,
-        };
-        let json = serde_json::to_string(&local).expect("serialize");
-        let back: LocalHamiltonian = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(back, local);
-        let level = BathCoupling {
-            imp_mode: 1,
-            eps: -0.5,
-            v: 0.25,
-        };
-        let json = serde_json::to_string(&level).expect("serialize");
-        let back: BathCoupling = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(back, level);
-        let phonon = PhononSpec {
-            nph: 4,
-            omega: 0.5,
-            couplings: vec![PhononCoupling {
-                ops: vec![(0, true), (1, false)],
-                lambda: 0.1,
-            }],
-        };
-        let json = serde_json::to_string(&phonon).expect("serialize");
-        let back: PhononSpec = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(back, phonon);
     }
 
     /// The spin-flip and pair-hopping terms are the hand-written
