@@ -10,7 +10,7 @@ use std::f64::consts::PI;
 
 use fir::complex::Complex;
 
-use crate::basis::{BlockBasis, Charge, Factor, FactorId, Sector, Space, Spin};
+use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::dense::Matrix;
 use crate::diagonalization::{DiagOpts, ThermalState};
 use crate::dmft::solver_lanczos::LanczosSolver;
@@ -19,6 +19,7 @@ use crate::dmft::{Bath, BathFitOpts, MatrixBath};
 use crate::error::Error;
 use crate::greens::{AnomalousOpts, LehmannOpts};
 use crate::ops::{Elem, Expr};
+use crate::symmetry::BlockBasis;
 
 use crate::diagonalization::diagonalize;
 use crate::dmft::bath_discretize::chain;

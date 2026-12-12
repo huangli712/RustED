@@ -12,10 +12,11 @@ use std::mem::size_of;
 
 use fir::complex::Complex;
 
-use crate::basis::{BlockBasis, FactorId, Sector, Space, State};
+use crate::basis::{FactorId, Sector, Space, State};
 use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
+use crate::symmetry::BlockBasis;
 
 use crate::capacity::DENSE_BUDGET;
 
@@ -1190,8 +1191,9 @@ fn check_matrix(a: &Matrix, dim: usize, what: &str) -> Result<(), Error> {
 mod tests {
     use super::*;
 
-    use crate::basis::{Factor, Projection, Spin};
+    use crate::basis::{Factor, Spin};
     use crate::greens::LehmannOpts;
+    use crate::symmetry::Projection;
 
     use crate::greens::lehmann_single;
 

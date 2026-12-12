@@ -6,10 +6,11 @@
 //           and the error estimate of a halved step
 //
 
-use crate::basis::{BlockBasis, Space};
+use crate::basis::Space;
 use crate::error::Error;
 use crate::ops::Expr;
 use crate::realtime::{Evolution, EvolutionOpts, Tracked};
+use crate::symmetry::BlockBasis;
 
 /// The step Hamiltonians of the midpoint rule for the driven
 /// Hamiltonian `h(t)`: the step `k` of the `nt` steps of width `dt`

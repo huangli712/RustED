@@ -10,12 +10,13 @@ use std::cell::Cell;
 
 use fir::complex::Complex;
 
-use crate::basis::{BlockBasis, FactorId, Sector, Space};
+use crate::basis::{FactorId, Sector, Space};
 use crate::dense::Matrix;
 use crate::dmft::{ImpurityInput, ImpurityOutput, ImpuritySolver};
 use crate::error::Error;
 use crate::iterative::{ArnoldiOpts, LanczosOpts};
 use crate::ops::{Action, Elem, Expr};
+use crate::symmetry::BlockBasis;
 
 use crate::capacity::DENSE_BUDGET;
 

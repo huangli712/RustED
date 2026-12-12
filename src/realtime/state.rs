@@ -10,13 +10,14 @@ use std::slice::from_ref;
 
 use fir::complex::Complex;
 
-use crate::basis::{BlockBasis, FactorId, Space};
+use crate::basis::{FactorId, Space};
 use crate::error::Error;
 use crate::iterative::PropagatorOpts;
 use crate::ops::{Action, Expr};
+use crate::symmetry::BlockBasis;
 
 use crate::check_block_invariance;
-use crate::diagnostics::{entanglement_entropy, reduced_state};
+use crate::diagonalization::{entanglement_entropy, reduced_state};
 use crate::iterative::exp_iht;
 use crate::iterative::inner;
 
@@ -366,8 +367,9 @@ mod tests {
     use crate::symmetry::Translation;
 
     use crate::dense::eigh;
-    use crate::diagnostics::{entanglement_entropy, reduced_pure};
-    use crate::diagonalization::{diagonalize, diagonalize_lowest};
+    use crate::diagonalization::{
+        diagonalize, diagonalize_lowest, entanglement_entropy, reduced_pure,
+    };
     use crate::models::{heisenberg_lattice, hubbard_lattice};
     use crate::realtime::{drive, midpoint_steps};
     use crate::stochastic::canonical_tpq;
