@@ -298,7 +298,7 @@ mod tests {
 
     use crate::testing::Rng;
 
-    use crate::realtime::reduced_thermal;
+    use crate::diagnostics::reduced_thermal;
     use crate::testing::{atom, hermitian, hubbard, mixed_blocks, quarter_level, thermal};
 
     /// The Hubbard atom: `Z`, `n_up = n_down` and `d` against the

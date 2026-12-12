@@ -12,9 +12,9 @@ use crate::complex::Complex;
 use crate::error::Error;
 use crate::ops::{Elem, Expr, Term};
 
-use crate::models::angular_momentum;
-use crate::models::gaunt;
-use crate::models::real_order;
+use crate::atomic::angular_momentum;
+use crate::atomic::gaunt;
+use crate::atomic::real_order;
 
 /// A deviation of at most this amount is rounding.
 const TOLERANCE: f64 = 1e-12;

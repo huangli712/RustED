@@ -435,10 +435,10 @@ mod tests {
 
     use std::f64::consts::PI;
 
+    use crate::atomic::{CoulombTensor, Shell, Shells};
     use crate::basis::{BlockBasis, Factor, FactorId, Sector, Space, Spin, State};
     use crate::complex::Complex;
     use crate::linalg::Matrix;
-    use crate::models::{CoulombTensor, Shell, Shells};
     use crate::ops::{Elem, Term};
     use crate::realtime::RealTime;
     use crate::spectroscopy::{
@@ -446,8 +446,8 @@ mod tests {
     };
     use crate::spectrum::{DiagOpts, diagonalize};
 
+    use crate::atomic::{coulomb_expr, spin_orbit};
     use crate::linalg::eigh;
-    use crate::models::{coulomb_expr, spin_orbit};
     use crate::spectroscopy::{rixs, rixs_transient, xas_lanczos};
     use crate::testing::coherent_levels;
 

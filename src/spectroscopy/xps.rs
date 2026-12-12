@@ -136,14 +136,16 @@ mod tests {
 
     use serde_json::Value;
 
+    use crate::atomic::{CoulombTensor, InterShell, Shell, Shells};
     use crate::basis::{BlockBasis, Factor, FactorId, Sector, Space, Spin};
     use crate::complex::Complex;
-    use crate::models::{CoulombTensor, Hopping, InterShell, Lattice, Shell, Shells};
+    use crate::models::{Hopping, Lattice};
     use crate::ops::Term;
     use crate::spectrum::DiagOpts;
 
+    use crate::atomic::{coulomb_expr, spin_orbit};
     use crate::correlation::line;
-    use crate::models::{coulomb_expr, hubbard_lattice, spin_orbit};
+    use crate::models::hubbard_lattice;
     use crate::spectroscopy::xas::collect;
     use crate::spectrum::diagonalize;
 

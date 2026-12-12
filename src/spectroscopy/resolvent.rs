@@ -551,9 +551,9 @@ mod tests {
     use crate::spectrum::{DiagOpts, diagonalize};
     use crate::testing::Rng;
 
-    use crate::models::{CoulombTensor, CrystalField, Shell, Shells};
+    use crate::atomic::{CoulombTensor, CrystalField, Shell, Shells};
 
-    use crate::models::{coulomb_expr, crystal_field, spin_orbit};
+    use crate::atomic::{coulomb_expr, crystal_field, spin_orbit};
     use crate::testing::hermitian;
 
     /// The norm of `v`.
