@@ -481,8 +481,9 @@ mod tests {
     use crate::correlation::response;
     use crate::linalg::eigh;
     use crate::models::{heisenberg_lattice, hubbard_lattice};
+    use crate::ops::{spin_sminus, spin_splus};
     use crate::realtime::evolve_state;
-    use crate::spectrum::{diagonalize, spin_sminus, spin_splus};
+    use crate::spectrum::diagonalize;
     use crate::testing::{fock_blocks, hubbard, thermal};
 
     /// The isotropic Heisenberg chain of `sites` spins `1/2`, the spin

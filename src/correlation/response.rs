@@ -406,16 +406,18 @@ mod tests {
     use serde_json::Value;
 
     use crate::basis::{BlockBasis, Charge, Factor, FactorId, Sector, Space};
-    use crate::correlation::{DynamicsOpts, TransportOpts};
     use crate::greens::{LehmannOpts, lehmann_single};
     use crate::linalg::eigh;
     use crate::models::{Exchange, Hopping, Lattice};
     use crate::ops::Elem;
     use crate::spectrum::{DiagOpts, ThermalState};
+    use crate::stochastic::{DynamicsOpts, TransportOpts};
 
-    use crate::correlation::{conductivity, response_functions, susceptibility};
+    use crate::correlation::{response_functions, susceptibility};
     use crate::models::{bond_kinetic, current, heisenberg_lattice, hubbard_lattice};
-    use crate::spectrum::{diagonalize, diagonalize_thermal, spin_sz};
+    use crate::ops::spin_sz;
+    use crate::spectrum::{diagonalize, diagonalize_thermal};
+    use crate::stochastic::conductivity;
     use crate::testing::{atom, dense_weights, hubbard, thermal};
 
     /// The annihilator of the mode.
