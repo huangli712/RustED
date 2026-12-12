@@ -11,11 +11,8 @@ use std::mem::size_of;
 
 use crate::basis::{Factor, FactorId, Ranking, Space, Spin, State};
 use crate::error::Error;
-use crate::ops::Expr;
 
 use crate::capacity::DENSE_BUDGET;
-
-use crate::ops::leaking;
 
 /// Charges accumulated over the slots visited so far: `(n_up, n_down,
 /// 2 S^z)`.
@@ -287,23 +284,6 @@ impl Sector {
             states,
             ranking: None,
         })
-    }
-
-    /// Number of pairs of a state of the sector and a target state
-    /// outside of it that the sum of the `ops` maps onto each other at
-    /// time zero. The terms of all the `ops` are applied to every state
-    /// of the sector and their amplitudes are summed per state and
-    /// target state, the rounding carried along as for a transition
-    /// table; the pairs whose sum does not vanish are counted. Zero
-    /// means that the operators map the sector into itself:
-    /// applications cancelling between the terms do not count.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` when an operator names a factor
-    /// outside `space`, does not act on the kind of factor it names or
-    /// holds a term with a non-finite coefficient.
-    pub fn leaking(&self, space: &Space, ops: &[Expr]) -> Result<usize, Error> {
-        leaking(space, self, ops)
     }
 
     /// The sector of `space` in which every group of `groups` holds its
@@ -640,10 +620,10 @@ mod tests {
 
     use fir::complex::Complex;
 
-    use crate::basis::BlockBasis;
     use crate::dense::Matrix;
     use crate::diagonalization::DiagOpts;
-    use crate::ops::{Elem, Term};
+    use crate::ops::{Elem, Expr, Term};
+    use crate::symmetry::BlockBasis;
 
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
