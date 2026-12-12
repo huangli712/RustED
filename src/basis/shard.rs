@@ -5,15 +5,13 @@
 // Purpose : one of the slices a large calculation is cut into
 //
 
-use serde::{Deserialize, Serialize};
-
 use crate::error::Error;
 
 /// One of the `count` shards a calculation is cut into: the shard
 /// `(index, count)` holds the items at the positions `i` of the complete
 /// list of items with `i % count == index`, the blocks of a spectrum or
 /// the `(block, sample)` pairs of a finite-temperature Lanczos estimate.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shard {
     /// The index of the shard, `0..count`.
     pub index: usize,
@@ -99,15 +97,5 @@ mod tests {
         let whole = Shard::whole();
         assert_eq!(whole, Shard { index: 0, count: 1 });
         assert!((0..100).all(|i| whole.holds(i)));
-    }
-
-    /// The shard is JSON and comes back.
-    #[test]
-    fn the_shard_is_json() {
-        let shard = Shard::new(2, 5).expect("shard");
-        let json = serde_json::to_string(&shard).expect("serialize");
-        assert_eq!(json, r#"{"index":2,"count":5}"#);
-        let back: Shard = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(back, shard);
     }
 }

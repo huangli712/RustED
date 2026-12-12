@@ -8,13 +8,11 @@
 use std::fmt;
 use std::sync::OnceLock;
 
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
 use crate::basis::{Sector, State};
 use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
-use crate::symmetry::{ImageBasis, Orbit, Orbit2, Orbit2Basis, OrbitBasis, Parity};
+use crate::symmetry::{ImageBasis, Orbit2Basis, OrbitBasis};
 
 use crate::capacity::DENSE_BUDGET;
 
@@ -38,7 +36,7 @@ pub(crate) enum Kind {
 }
 
 /// The basis of a block.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum BlockBasis {
     /// The occupation-number states of a sector.
     Fock(Sector),
@@ -75,10 +73,9 @@ impl BlockBasis {
 /// sector. The transform is held as a dense matrix, or as the data of
 /// the symmetry it comes from, the orbits of a translation, of two
 /// translations or the images of an involution, from which the matrix is
-/// generated the first time it is asked for and kept from then on. One
-/// deserialized
-/// with a transform has one row per state of its sector; its columns
-/// are not checked for orthonormality.
+/// generated the first time it is asked for and kept from then on. A
+/// transform has one row per state of its sector; its columns are not
+/// checked for orthonormality.
 pub struct Projection {
     /// The projected sector.
     pub(crate) from: Sector,
@@ -296,17 +293,6 @@ impl fmt::Debug for Projection {
     }
 }
 
-impl<'de> Deserialize<'de> for Projection {
-    /// Exactly one of the transform, the orbits of a translation, those
-    /// of two translations and the images, the structured data checked as
-    /// its constructor checks it.
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Projection, D::Error> {
-        ProjectionData::deserialize(deserializer)?
-            .try_into()
-            .map_err(serde::de::Error::custom)
-    }
-}
-
 impl PartialEq for Projection {
     /// Two projections are equal when their sectors are and their
     /// transforms are held the same way with the same data; a dense
@@ -323,251 +309,6 @@ impl PartialEq for Projection {
     }
 }
 
-impl Serialize for Projection {
-    /// Only the canonical data: the dense transform, or the orbits or
-    /// the images a structured projection is held as.
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let (transform, orbits, orbits2, images) = match &self.kind {
-            Kind::Dense(matrix) => (Some(matrix), None, None, None),
-            Kind::Orbits(basis) => (
-                None,
-                Some(OrbitRef {
-                    order: basis.order,
-                    momentum: basis.momentum,
-                    orbits: &basis.orbits,
-                }),
-                None,
-                None,
-            ),
-            Kind::Orbits2(basis) => (
-                None,
-                None,
-                Some(Orbit2Ref {
-                    lx: basis.lx,
-                    ly: basis.ly,
-                    kx: basis.kx,
-                    ky: basis.ky,
-                    orbits: &basis.orbits,
-                }),
-                None,
-            ),
-            Kind::Images(basis) => (
-                None,
-                None,
-                None,
-                Some(ImageRef {
-                    parity: basis.parity,
-                    image: &basis.image,
-                    phase: &basis.phase,
-                }),
-            ),
-        };
-        ProjectionRef {
-            from: &self.from,
-            transform,
-            orbits,
-            orbits2,
-            images,
-        }
-        .serialize(serializer)
-    }
-}
-
-impl TryFrom<ProjectionData> for Projection {
-    type Error = String;
-
-    fn try_from(raw: ProjectionData) -> Result<Projection, String> {
-        match raw {
-            ProjectionData {
-                from,
-                transform: Some(transform),
-                orbits: None,
-                orbits2: None,
-                images: None,
-            } => Projection::new(from, transform).map_err(|err| err.to_string()),
-            ProjectionData {
-                from,
-                transform: None,
-                orbits: Some(data),
-                orbits2: None,
-                images: None,
-            } => {
-                let basis =
-                    OrbitBasis::new(data.order, data.momentum, data.orbits, &from)
-                        .map_err(|err| err.to_string())?;
-                Ok(Projection::structured(
-                    from,
-                    Kind::Orbits(Box::new(basis)),
-                ))
-            }
-            ProjectionData {
-                from,
-                transform: None,
-                orbits: None,
-                orbits2: Some(data),
-                images: None,
-            } => {
-                let basis =
-                    Orbit2Basis::new(data.lx, data.ly, data.kx, data.ky, data.orbits, &from)
-                        .map_err(|err| err.to_string())?;
-                Ok(Projection::structured(
-                    from,
-                    Kind::Orbits2(Box::new(basis)),
-                ))
-            }
-            ProjectionData {
-                from,
-                transform: None,
-                orbits: None,
-                orbits2: None,
-                images: Some(data),
-            } => {
-                let basis =
-                    ImageBasis::new(data.parity, data.image, data.phase, &from)
-                        .map_err(|err| err.to_string())?;
-                Ok(Projection::structured(
-                    from,
-                    Kind::Images(Box::new(basis)),
-                ))
-            }
-            _ => Err(
-                "Projection: exactly one of a transform, the orbits of a translation, the orbits of two translations and the images of an involution"
-                    .to_owned(),
-            ),
-        }
-    }
-}
-
-/// `Projection` as serialized: the sector and the one of its dense
-/// transform, its orbits or its images it holds.
-#[derive(Serialize)]
-struct ProjectionRef<'a> {
-    /// The projected sector.
-    from: &'a Sector,
-
-    /// The transform.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    transform: Option<&'a Matrix>,
-
-    /// The orbits of a translation.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    orbits: Option<OrbitRef<'a>>,
-
-    /// The orbits of two translations.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    orbits2: Option<Orbit2Ref<'a>>,
-
-    /// The images of an involution.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    images: Option<ImageRef<'a>>,
-}
-
-/// `Projection` as deserialized, before its data is checked against
-/// its sector.
-#[derive(Deserialize)]
-struct ProjectionData {
-    /// The projected sector.
-    from: Sector,
-
-    /// The transform.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    transform: Option<Matrix>,
-
-    /// The orbits of a translation.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    orbits: Option<OrbitData>,
-
-    /// The orbits of two translations.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    orbits2: Option<Orbit2Data>,
-
-    /// The images of an involution.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    images: Option<ImageData>,
-}
-
-/// The orbits of a translation a momentum holds.
-#[derive(Serialize)]
-struct OrbitRef<'a> {
-    /// The order of the translation.
-    order: usize,
-
-    /// The index of the momentum.
-    momentum: usize,
-
-    /// The orbits held, in their order.
-    orbits: &'a [Orbit],
-}
-
-/// The orbits of a translation a momentum holds.
-#[derive(Deserialize)]
-struct OrbitData {
-    /// The order of the translation.
-    order: usize,
-
-    /// The index of the momentum.
-    momentum: usize,
-
-    /// The orbits held, in their order.
-    orbits: Vec<Orbit>,
-}
-
-/// The orbits of two translations a momentum holds.
-#[derive(Serialize)]
-struct Orbit2Ref<'a> {
-    /// The orders of the two translations.
-    lx: usize,
-    ly: usize,
-
-    /// The indices of the momentum.
-    kx: usize,
-    ky: usize,
-
-    /// The orbits held, in their order.
-    orbits: &'a [Orbit2],
-}
-
-/// The orbits of two translations a momentum holds.
-#[derive(Deserialize)]
-struct Orbit2Data {
-    /// The orders of the two translations.
-    lx: usize,
-    ly: usize,
-
-    /// The indices of the momentum.
-    kx: usize,
-    ky: usize,
-
-    /// The orbits held, in their order.
-    orbits: Vec<Orbit2>,
-}
-
-/// The images of an involution with their phases.
-#[derive(Serialize)]
-struct ImageRef<'a> {
-    /// The parity of the eigenspace.
-    parity: Parity,
-
-    /// For each state of the sector, the position of its image.
-    image: &'a [usize],
-
-    /// The phase of each image.
-    phase: &'a [Complex],
-}
-
-/// The images of an involution with their phases.
-#[derive(Deserialize)]
-struct ImageData {
-    /// The parity of the eigenspace.
-    parity: Parity,
-
-    /// For each state of the sector, the position of its image.
-    image: Vec<usize>,
-
-    /// The phase of each image.
-    phase: Vec<Complex>,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -576,6 +317,8 @@ mod tests {
     use crate::basis::Factor;
     use crate::basis::Space;
     use crate::basis::Spin;
+    use crate::symmetry::Orbit;
+    use crate::symmetry::Parity;
 
     /// A space of two fermions.
     fn space() -> Space {
@@ -665,253 +408,6 @@ mod tests {
         .expect("orbits")
     }
 
-    /// A copy of the JSON `value` changed by the `change`.
-    fn changed(
-        value: &serde_json::Value,
-        change: impl FnOnce(&mut serde_json::Value),
-    ) -> serde_json::Value {
-        let mut copy = value.clone();
-        change(&mut copy);
-        copy
-    }
-
-    /// A dense projection is written exactly as before, `from` then
-    /// `transform`, inside a block too (the three strings were written
-    /// by the derived serialization the structure had before its
-    /// structured kinds came); the JSON of before reads back dense.
-    #[test]
-    fn the_dense_projection_is_written_as_before() {
-        let sector = Sector::new(&space(), &[Charge::NFermion(2)]).expect("sector");
-        let projection =
-            Projection::new(sector, Matrix::from_real(1, 2, &[1.0, 0.0])).expect("projection");
-        let json = r#"{"from":[3],"transform":{"rows":1,"cols":2,"data":[{"re":1.0,"im":0.0},{"re":0.0,"im":0.0}]}}"#;
-        assert_eq!(serde_json::to_string(&projection).expect("json"), json);
-        let identity = Projection::identity(Sector::new(&space(), &[]).expect("sector"));
-        assert_eq!(
-            serde_json::to_string(&identity).expect("json"),
-            r#"{"from":[0,1,2,3],"transform":{"rows":4,"cols":4,"data":[{"re":1.0,"im":0.0},{"re":0.0,"im":0.0},{"re":0.0,"im":0.0},{"re":0.0,"im":0.0},{"re":0.0,"im":0.0},{"re":1.0,"im":0.0},{"re":0.0,"im":0.0},{"re":0.0,"im":0.0},{"re":0.0,"im":0.0},{"re":0.0,"im":0.0},{"re":1.0,"im":0.0},{"re":0.0,"im":0.0},{"re":0.0,"im":0.0},{"re":0.0,"im":0.0},{"re":0.0,"im":0.0},{"re":1.0,"im":0.0}]}}"#
-        );
-        let odd = Sector::new(&space(), &[Charge::NFermion(1)]).expect("sector");
-        let block = BlockBasis::Projected(Projection::identity(odd));
-        assert_eq!(
-            serde_json::to_string(&block).expect("json"),
-            r#"{"Projected":{"from":[1,2],"transform":{"rows":2,"cols":2,"data":[{"re":1.0,"im":0.0},{"re":0.0,"im":0.0},{"re":0.0,"im":0.0},{"re":1.0,"im":0.0}]}}}"#
-        );
-        let back: Projection = serde_json::from_str(json).expect("the JSON of before");
-        assert!(matches!(back.kind, Kind::Dense(_)));
-        assert_eq!(back, projection);
-    }
-
-    /// A projection held as images and one held as orbits round trip
-    /// through JSON with their canonical data alone, no transform in
-    /// it; they read back equal, without the dense form generated.
-    #[test]
-    fn the_structured_projections_round_trip() {
-        let all = Sector::new(&three(), &[]).expect("sector");
-        let one = Sector::new(&three(), &[Charge::NFermion(1)]).expect("sector");
-        let of_images = Projection::structured(
-            all.clone(),
-            Kind::Images(Box::new(images(&all, Parity::Odd))),
-        );
-        let of_orbits =
-            Projection::structured(one.clone(), Kind::Orbits(Box::new(particle(&one, 3, 1))));
-        for (projection, key) in [(&of_images, "images"), (&of_orbits, "orbits")] {
-            let value = serde_json::to_value(projection).expect("json");
-            let object = value.as_object().expect("object");
-            assert!(object.get("transform").is_none(), "{key}");
-            let keys: Vec<&str> = object.keys().map(String::as_str).collect();
-            assert_eq!(keys, ["from", key]);
-            let back: Projection = serde_json::from_value(value).expect("read");
-            assert_eq!(back, *projection);
-            assert!(back.dense.get().is_none());
-            assert_eq!(back.len(), projection.len());
-            let json = serde_json::to_string(projection).expect("json");
-            assert!(!json.contains("transform"), "{key}");
-        }
-        let value = serde_json::to_value(&of_images).expect("json");
-        assert_eq!(value["from"], serde_json::json!([0, 1, 2, 3, 4, 5, 6, 7]));
-        assert_eq!(value["images"]["parity"], serde_json::json!("Odd"));
-        assert_eq!(
-            value["images"]["image"],
-            serde_json::json!([1, 0, 3, 2, 4, 5, 6, 7])
-        );
-        assert_eq!(
-            value["images"]["phase"][0],
-            serde_json::json!({"re": 1.0, "im": 0.0})
-        );
-        assert_eq!(
-            value["images"]["phase"][2],
-            serde_json::json!({"re": -1.0, "im": 0.0})
-        );
-        let value = serde_json::to_value(&of_orbits).expect("json");
-        assert_eq!(value["from"], serde_json::json!([1, 2, 4]));
-        assert_eq!(value["orbits"]["order"], serde_json::json!(3));
-        assert_eq!(value["orbits"]["momentum"], serde_json::json!(1));
-        assert_eq!(
-            value["orbits"]["orbits"][0]["stabilizer"],
-            serde_json::json!(1.0)
-        );
-        assert_eq!(
-            value["orbits"]["orbits"][0]["path"],
-            serde_json::json!([[0, {"re": 1.0, "im": 0.0}], [1, {"re": 1.0, "im": 0.0}], [2, {"re": 1.0, "im": 0.0}]])
-        );
-    }
-
-    /// A structured projection is refused on reading when its data is
-    /// not canonical: an `image` that is not an involution, phases that
-    /// are not exactly `+1` or `-1`, phases of a pair that are not
-    /// compatible, a length that is not the number of states, an index
-    /// outside the sector, an order of zero, a momentum beyond the
-    /// order, an empty orbit, a period that does not divide the order,
-    /// a position outside the sector, an amplitude or a stabilizer sign
-    /// that is not exactly `+1` or `-1`, a position in two orbits, an
-    /// orbit the momentum does not hold; and a JSON naming two forms or
-    /// none. The short orbit of the order four at the momentum one, of
-    /// the period two and the stabilizer sign `-1`, is read.
-    #[test]
-    fn bad_structured_json_is_refused() {
-        use serde_json::json;
-
-        let all = Sector::new(&three(), &[]).expect("sector");
-        let one = Sector::new(&three(), &[Charge::NFermion(1)]).expect("sector");
-        let basis = images(&all, Parity::Even);
-        let of_images =
-            serde_json::to_value(Projection::structured(all, Kind::Images(Box::new(basis))))
-                .expect("json");
-        let basis = particle(&one, 3, 1);
-        let of_orbits =
-            serde_json::to_value(Projection::structured(one, Kind::Orbits(Box::new(basis))))
-                .expect("json");
-        let plus = json!({"re": 1.0, "im": 0.0});
-        let cases: Vec<(serde_json::Value, &str)> = vec![
-            (
-                changed(&of_images, |v| {
-                    v["images"]["image"] = json!([2, 0, 1, 3, 4, 5, 6, 7]);
-                }),
-                "not form an involution",
-            ),
-            (
-                changed(&of_images, |v| {
-                    v["images"]["phase"][0] = json!({"re": 0.0, "im": 1.0});
-                    v["images"]["phase"][1] = json!({"re": 0.0, "im": -1.0});
-                }),
-                "is not +1 or -1",
-            ),
-            (
-                changed(&of_images, |v| {
-                    v["images"]["phase"][0] = json!({"re": 2.0, "im": 0.0});
-                    v["images"]["phase"][1] = json!({"re": 0.5, "im": 0.0});
-                }),
-                "is not +1 or -1",
-            ),
-            (
-                changed(&of_images, |v| {
-                    v["images"]["phase"][1] = json!({"re": -1.0, "im": 0.0});
-                }),
-                "are not compatible",
-            ),
-            (
-                changed(&of_images, |v| {
-                    v["images"]["image"]
-                        .as_array_mut()
-                        .expect("the images")
-                        .pop();
-                }),
-                "7 images and 8 phases for 8 states",
-            ),
-            (
-                changed(&of_images, |v| v["images"]["image"][0] = json!(8)),
-                "outside the sector",
-            ),
-            (
-                changed(&of_orbits, |v| v["orbits"]["order"] = json!(0)),
-                "not below the order 0",
-            ),
-            (
-                changed(&of_orbits, |v| v["orbits"]["momentum"] = json!(3)),
-                "not below the order 3",
-            ),
-            (
-                changed(&of_orbits, |v| v["orbits"]["orbits"][0]["path"] = json!([])),
-                "has the period 0",
-            ),
-            (
-                changed(&of_orbits, |v| {
-                    v["orbits"]["order"] = json!(4);
-                    v["orbits"]["momentum"] = json!(0);
-                }),
-                "does not divide the order 4",
-            ),
-            (
-                changed(&of_orbits, |v| {
-                    v["orbits"]["orbits"][0]["path"][0][0] = json!(3)
-                }),
-                "outside the sector or from u32::MAX on",
-            ),
-            (
-                changed(&of_orbits, |v| {
-                    v["orbits"]["orbits"][0]["path"][0][1] = json!({"re": 0.0, "im": 1.0});
-                }),
-                "is not +1 or -1",
-            ),
-            (
-                changed(&of_orbits, |v| {
-                    v["orbits"]["orbits"][0]["path"][0][1] = json!({"re": 2.0, "im": 0.0});
-                }),
-                "is not +1 or -1",
-            ),
-            (
-                changed(&of_orbits, |v| {
-                    v["orbits"]["orbits"][0]["stabilizer"] = json!(0.0)
-                }),
-                "stabilizer sign 0 of the orbit 0 is not +1 or -1",
-            ),
-            (
-                // the orbit of the period two at the momentum one of the order four, held with the sign `-1` only
-                changed(&of_orbits, |v| {
-                    v["orbits"]["order"] = json!(4);
-                    v["orbits"]["momentum"] = json!(1);
-                    v["orbits"]["orbits"][0]["path"] = json!([[0, plus], [1, plus]]);
-                }),
-                "does not hold the orbit",
-            ),
-            (
-                // two orbits of the lowest position, at the momentum zero
-                changed(&of_orbits, |v| {
-                    v["orbits"]["momentum"] = json!(0);
-                    v["orbits"]["orbits"] = json!([{"path": [[0, plus], [1, plus], [2, plus]], "stabilizer": 1.0}, {"path": [[0, plus]], "stabilizer": 1.0}]);
-                }),
-                "lies in two orbits",
-            ),
-            (
-                changed(&of_orbits, |v| {
-                    v["transform"] = json!({"rows": 3, "cols": 1, "data": [plus, plus, plus]});
-                }),
-                "exactly one of a transform",
-            ),
-            (
-                changed(&of_orbits, |v| {
-                    v.as_object_mut().expect("object").remove("orbits");
-                }),
-                "exactly one of a transform",
-            ),
-        ];
-        for (value, fragment) in cases {
-            let err =
-                serde_json::from_value::<Projection>(value.clone()).expect_err("the JSON is read");
-            assert!(err.to_string().contains(fragment), "{value}: {err}");
-        }
-        // the short orbit the integer quotient would refuse is read
-        let short = changed(&of_orbits, |v| {
-            v["orbits"]["order"] = json!(4);
-            v["orbits"]["momentum"] = json!(1);
-            v["orbits"]["orbits"][0]["path"] = json!([[0, plus], [1, plus]]);
-            v["orbits"]["orbits"][0]["stabilizer"] = json!(-1.0);
-        });
-        let read: Projection = serde_json::from_value(short).expect("the short orbit");
-        assert!(matches!(read.kind, Kind::Orbits(_)));
-    }
-
     /// Two projections of the same kind are equal with the same data, a
     /// dense and a structured one never whatever their columns: their
     /// transforms are compared as matrices here, and both structured
@@ -970,9 +466,57 @@ mod tests {
         );
     }
 
+    /// An image basis is refused when its data is not canonical: an
+    /// `image` that is not an involution, phases that are not exactly
+    /// `+1` or `-1`, phases of a pair that are not compatible, a length
+    /// that is not the number of states, an index outside the sector.
+    #[test]
+    fn bad_images_are_refused() {
+        let all = Sector::new(&three(), &[]).expect("sector");
+        let good = images(&all, Parity::Even);
+        let refused = |image: Vec<usize>, phase: Vec<Complex>, fragment: &str| match ImageBasis::new(
+            Parity::Even,
+            image,
+            phase,
+            &all,
+        ) {
+            Err(Error::InvalidInput(message)) => {
+                assert!(message.contains(fragment), "{message}")
+            }
+            Err(other) => panic!("{fragment}: {other:?}"),
+            Ok(_) => panic!("{fragment}: the images are accepted"),
+        };
+        refused(
+            vec![2, 0, 1, 3, 4, 5, 6, 7],
+            good.phase.clone(),
+            "not form an involution",
+        );
+        let mut phase = good.phase.clone();
+        phase[0] = Complex::new(0.0, 1.0);
+        phase[1] = Complex::new(0.0, -1.0);
+        refused(good.image.clone(), phase, "is not +1 or -1");
+        let mut phase = good.phase.clone();
+        phase[0] = Complex::new(2.0, 0.0);
+        phase[1] = Complex::new(0.5, 0.0);
+        refused(good.image.clone(), phase, "is not +1 or -1");
+        let mut phase = good.phase.clone();
+        phase[1] = -Complex::ONE;
+        refused(good.image.clone(), phase, "are not compatible");
+        let mut image = good.image.clone();
+        image.pop();
+        refused(
+            image,
+            good.phase.clone(),
+            "7 images and 8 phases for 8 states",
+        );
+        let mut image = good.image.clone();
+        image[0] = 8;
+        refused(image, good.phase, "outside the sector");
+    }
+
     /// The dimension, the emptiness, the states held, a clone, a
-    /// comparison, the debug text and the serialization leave the dense
-    /// form ungenerated; `transform` and `materialize` generate it once.
+    /// comparison and the debug text leave the dense form ungenerated;
+    /// `transform` and `materialize` generate it once.
     #[test]
     fn nothing_generates_the_dense_form_but_asking_for_it() {
         let all = Sector::new(&three(), &[]).expect("sector");
@@ -986,8 +530,6 @@ mod tests {
         assert!(projection.clone() == projection);
         assert!(projection != Projection::identity(all));
         assert!(format!("{projection:?}").contains("images"));
-        let json = serde_json::to_string(&projection).expect("json");
-        assert!(!json.contains("transform"));
         assert!(projection.dense.get().is_none());
         let first = projection.transform();
         assert!(std::ptr::eq(

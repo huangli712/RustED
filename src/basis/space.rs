@@ -6,8 +6,6 @@
 //           factors and the bit layout of a state
 //
 
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
 use crate::basis::{Factor, FactorId};
 use crate::error::Error;
 
@@ -19,8 +17,7 @@ pub type State = u128;
 /// Number of bits a `State` holds.
 const STATE_BITS: u32 = u128::BITS;
 
-/// The composite Hilbert space of a list of elementary factors,
-/// serialized as the factors in the order of their identifiers.
+/// The composite Hilbert space of a list of elementary factors.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Space {
     /// The factors in storage order.
@@ -222,28 +219,6 @@ impl Space {
                 let field = (state >> self.offset(slot)) & ((1 << self.width(slot)) - 1);
                 usize::try_from(field).is_ok_and(|field| field < self.levels(slot))
             })
-    }
-}
-
-impl<'de> Deserialize<'de> for Space {
-    fn deserialize<D>(deserializer: D) -> Result<Space, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let factors = Vec::<Factor>::deserialize(deserializer)?;
-        Space::new(factors).map_err(serde::de::Error::custom)
-    }
-}
-
-impl Serialize for Space {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let factors: Vec<&Factor> = (0..self.n_factors())
-            .map(|k| self.factor(FactorId::new(k)))
-            .collect();
-        factors.serialize(serializer)
     }
 }
 

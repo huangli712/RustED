@@ -6,10 +6,8 @@
 // identifiers
 //
 
-use serde::{Deserialize, Serialize};
-
 /// Spin projection of a fermionic mode.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Spin {
     /// Spin up.
     Up,
@@ -19,7 +17,7 @@ pub enum Spin {
 }
 
 /// One elementary factor of a Hilbert space.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Factor {
     /// A fermionic spin orbital with the occupations 0 and 1.
     Fermion {
@@ -57,7 +55,7 @@ pub enum Factor {
 
 /// The identifier of a factor: its position in the list handed to
 /// `Space::new`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct FactorId(usize);
 
 impl FactorId {

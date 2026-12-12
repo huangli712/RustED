@@ -9,8 +9,6 @@ use std::collections::BTreeMap;
 
 use std::mem::size_of;
 
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
 use crate::basis::{Factor, FactorId, Ranking, Space, Spin, State};
 use crate::error::Error;
 use crate::ops::Expr;
@@ -127,9 +125,8 @@ impl Targets {
     }
 }
 
-/// The occupation-number sector of a space with fixed charges,
-/// serialized as its states; a sector deserialized holds them strictly
-/// ascending.
+/// The occupation-number sector of a space with fixed charges, its
+/// states strictly ascending.
 #[derive(Clone, Debug)]
 pub struct Sector {
     /// The states of the sector, ascending.
@@ -426,39 +423,11 @@ impl Sector {
     }
 }
 
-impl<'de> Deserialize<'de> for Sector {
-    fn deserialize<D>(deserializer: D) -> Result<Sector, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let states = Vec::<State>::deserialize(deserializer)?;
-        if states.windows(2).any(|pair| pair[0] >= pair[1]) {
-            return Err(serde::de::Error::custom(
-                "Sector: the states are not strictly ascending",
-            ));
-        }
-        Ok(Sector {
-            states,
-            ranking: None,
-        })
-    }
-}
-
 impl PartialEq for Sector {
     fn eq(&self, other: &Self) -> bool {
         self.states == other.states
     }
 }
-
-impl Serialize for Sector {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        self.states.serialize(serializer)
-    }
-}
-
 /// The binomial coefficient `n` over `k`, exact for `n` at most 128.
 fn choose(n: usize, k: usize) -> u128 {
     (1..=k).fold(1, |acc: u128, i| acc * (n - k + i) as u128 / i as u128)
@@ -1258,23 +1227,6 @@ mod tests {
             for (i, &s) in parity.states().iter().enumerate() {
                 assert_eq!(parity.position(s), Some(i));
             }
-        }
-    }
-
-    /// A sector read back from JSON equals the one it was written from
-    /// and finds its states without the table.
-    #[test]
-    fn a_sector_read_back_has_no_table_and_is_equal() {
-        let space = mixed(3, 3, 0);
-        let sector = Sector::new(&space, &[Charge::NUp(2), Charge::NDown(1)]).expect("sector");
-        assert!(sector.ranking.is_some());
-        let json = serde_json::to_string(&sector).expect("serialize");
-        let back: Sector = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(back, sector);
-        assert!(back.ranking.is_none());
-        for (i, &s) in back.states().iter().enumerate() {
-            assert_eq!(back.position(s), Some(i));
-            assert_eq!(sector.position(s), Some(i));
         }
     }
 
