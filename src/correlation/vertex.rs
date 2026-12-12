@@ -5,7 +5,8 @@
 // Purpose : the full two-particle vertex in Lehmann representation
 //
 
-use crate::complex::Complex;
+use fir::complex::Complex;
+
 use crate::correlation::{Channel, TwoParticle, TwoParticleOpts};
 use crate::error::Error;
 use crate::greens::{Lehmann, LehmannOpts};

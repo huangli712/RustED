@@ -9,8 +9,9 @@
 use std::collections::BTreeSet;
 use std::f64::consts::PI;
 
+use fir::complex::Complex;
+
 use crate::basis::Factor;
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
 use crate::ops::{Elem, Expr};

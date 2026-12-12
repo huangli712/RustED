@@ -8,8 +8,9 @@
 
 use std::mem::size_of;
 
+use fir::complex::Complex;
+
 use crate::basis::{Factor, FactorId};
-use crate::complex::Complex;
 use crate::correlation::multi_time::{Chain, Links};
 use crate::error::Error;
 use crate::ops::{Elem, Expr};

@@ -8,7 +8,8 @@
 
 use std::f64::consts::{PI, SQRT_2};
 
-use crate::complex::Complex;
+use fir::complex::Complex;
+
 use crate::correlation::multi_time::oddness;
 use crate::error::Error;
 use crate::linalg::Matrix;
