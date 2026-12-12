@@ -6,8 +6,9 @@
 //           two-site correlations and static structure factor
 //
 
+use fir::complex::Complex;
+
 use crate::basis::FactorId;
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
 use crate::spectrum::ThermalState;

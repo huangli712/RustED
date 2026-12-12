@@ -5,8 +5,9 @@
 // Purpose : Kramers partners of eigenvectors under time reversal
 //
 
+use fir::complex::Complex;
+
 use crate::basis::{BlockBasis, Space};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::ops::{Action, Expr};
 use crate::spectrum::{BlockSpectrum, Diagonalized};

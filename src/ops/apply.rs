@@ -6,8 +6,9 @@
 //           on a Fock state
 //
 
+use fir::complex::Complex;
+
 use crate::basis::{Factor, Space, State};
-use crate::complex::Complex;
 use crate::ops::Elem;
 
 /// Occupation of `slot` in `state`.

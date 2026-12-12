@@ -7,7 +7,8 @@
 
 use std::mem::size_of;
 
-use crate::complex::Complex;
+use fir::complex::Complex;
+
 use crate::error::Error;
 use crate::linalg::Matrix;
 
@@ -161,7 +162,7 @@ fn validate(name: &str, a: &Matrix) -> Result<(), Error> {
 mod tests {
     use super::*;
 
-    use crate::complex::Complex;
+    use fir::complex::Complex;
 
     use crate::testing::Rng;
 

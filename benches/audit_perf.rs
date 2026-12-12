@@ -29,10 +29,10 @@ use std::hint::black_box;
 use std::time::Duration;
 use std::time::Instant;
 
+use fir::complex::Complex;
 use rusted::BathMethod;
 use rusted::BlockBasis;
 use rusted::Charge;
-use rusted::Complex;
 use rusted::DiagOpts;
 use rusted::Elem;
 use rusted::Evolution;

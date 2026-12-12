@@ -10,7 +10,8 @@
 use std::f64;
 use std::mem::size_of;
 
-use crate::complex::Complex;
+use fir::complex::Complex;
+
 use crate::error::Error;
 use crate::linalg::{Lanczos, LanczosOpts, Matrix, Product, Rng};
 

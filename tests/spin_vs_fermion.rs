@@ -9,9 +9,10 @@
 
 use std::f64::consts::PI;
 
+use fir::complex::Complex;
 use rusted::{
-    BlockBasis, Charge, Complex, DiagOpts, Diagonalized, Elem, Expr, Factor, FactorId, Heisenberg,
-    Matrix, Model, Projection, Sector, Space, Spin,
+    BlockBasis, Charge, DiagOpts, Diagonalized, Elem, Expr, Factor, FactorId, Heisenberg, Matrix,
+    Model, Projection, Sector, Space, Spin,
 };
 
 use rusted::{constant, diagonalize, heisenberg_model};

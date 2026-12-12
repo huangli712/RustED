@@ -74,7 +74,6 @@
 mod atomic;
 mod basis;
 mod capacity;
-mod complex;
 mod correlation;
 mod diagnostics;
 mod dmft;
@@ -93,7 +92,6 @@ pub use atomic::{AtomicShells, CoulombTensor, CrystalField, InterShell, Shell, S
 pub use basis::{
     BlockBasis, Charge, Factor, FactorId, Projection, Sector, Shard, Space, Spin, State,
 };
-pub use complex::Complex;
 pub use correlation::{
     Broadening, Channel, MultiTime, MultiTimeOpts, Nonlinear, Response, Susceptibility, ThreePoint,
     ThreePointChannel, ThreePointOpts, TwoParticle, TwoParticleOpts, Vertex, VertexOpts, Width,

@@ -6,6 +6,8 @@
 //           the unit tests
 //
 
+use fir::complex::Complex;
+
 use crate::basis::BlockBasis;
 use crate::basis::Charge;
 use crate::basis::Factor;
@@ -15,7 +17,6 @@ use crate::basis::Projection;
 use crate::basis::Sector;
 use crate::basis::Space;
 use crate::basis::Spin;
-use crate::complex::Complex;
 use crate::linalg::Matrix;
 use crate::models::Model;
 use crate::ops::Elem;

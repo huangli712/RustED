@@ -9,8 +9,9 @@
 use std::f64::consts::PI;
 use std::mem::size_of;
 
+use fir::complex::Complex;
+
 use crate::basis::{BlockBasis, Factor, FactorId, Space};
-use crate::complex::Complex;
 use crate::correlation::Broadening;
 use crate::error::Error;
 use crate::ops::{Action, Elem, Expr, Term};

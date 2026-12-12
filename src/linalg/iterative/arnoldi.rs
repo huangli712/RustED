@@ -8,8 +8,9 @@
 
 use std::mem::size_of;
 
+use fir::complex::Complex;
+
 use crate::capacity::DENSE_BUDGET;
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
 

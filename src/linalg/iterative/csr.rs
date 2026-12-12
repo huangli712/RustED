@@ -7,6 +7,7 @@
 
 use std::mem::size_of;
 
+use fir::complex::Complex;
 #[cfg(feature = "parallel")]
 use rayon::iter::IndexedParallelIterator;
 #[cfg(feature = "parallel")]
@@ -14,7 +15,6 @@ use rayon::iter::ParallelIterator;
 #[cfg(feature = "parallel")]
 use rayon::slice::ParallelSliceMut;
 
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
 

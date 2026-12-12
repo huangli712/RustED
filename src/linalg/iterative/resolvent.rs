@@ -6,8 +6,9 @@
 //           tridiagonalization, with certified solutions
 //
 
+use fir::complex::Complex;
+
 use crate::capacity::DENSE_BUDGET;
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::{Krylov, Product};
 

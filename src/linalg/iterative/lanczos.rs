@@ -12,13 +12,13 @@ use std::mem::size_of;
 #[cfg(test)]
 use std::cell::{Cell, RefCell};
 
+use fir::complex::Complex;
 #[cfg(feature = "parallel")]
 use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 #[cfg(feature = "parallel")]
 use rayon::slice::{ParallelSlice, ParallelSliceMut};
 
 use crate::basis::Shard;
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
 

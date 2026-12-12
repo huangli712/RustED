@@ -12,9 +12,10 @@
 //! `cargo test --release --test scale_phase5 -- --ignored --nocapture`,
 //! and record the seconds and the peak memory in `benches/log.md`.
 
+use fir::complex::Complex;
 use rusted::{
-    BathMethod, Complex, Elem, Expr, Factor, FactorId, ImpurityInput, LanczosOpts, LanczosSolver,
-    Matrix, SolverMode, Space, Spin,
+    BathMethod, Elem, Expr, Factor, FactorId, ImpurityInput, LanczosOpts, LanczosSolver, Matrix,
+    SolverMode, Space, Spin,
 };
 
 /// Twelve bath levels per spin: twenty-four bath modes and the

@@ -15,9 +15,10 @@
 //!
 //! Run it in release: `cargo run --release --example bethe_dmft`.
 
+use fir::complex::Complex;
 use rusted::{
-    BathMethod, Complex, DmftOpts, Elem, Expr, Factor, FactorId, FullSpectrum, ImpurityInput,
-    Matrix, SolverMode, Space, Spin,
+    BathMethod, DmftOpts, Elem, Expr, Factor, FactorId, FullSpectrum, ImpurityInput, Matrix,
+    SolverMode, Space, Spin,
 };
 
 use rusted::{bethe_delta, bethe_dmft, iomega, uniform_grid};

@@ -6,10 +6,10 @@
 //           spectrum, the mean-field loop and a dense diagonalization
 //
 
+use fir::complex::Complex;
 use rusted::{
-    BathMethod, Complex, DmftOpts, Elem, Error, Expr, Factor, FactorId, FullSpectrum,
-    ImpurityInput, ImpuritySolver, LanczosOpts, LanczosSolver, Matrices, Matrix, SolverMode, Space,
-    Spin,
+    BathMethod, DmftOpts, Elem, Error, Expr, Factor, FactorId, FullSpectrum, ImpurityInput,
+    ImpuritySolver, LanczosOpts, LanczosSolver, Matrices, Matrix, SolverMode, Space, Spin,
 };
 
 use rusted::{bethe_delta, bethe_dmft, iomega, uniform_grid};

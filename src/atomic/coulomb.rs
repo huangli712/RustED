@@ -8,8 +8,9 @@
 
 use std::f64::consts::PI;
 
+use fir::complex::Complex;
+
 use crate::basis::{Factor, FactorId, Space};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::ops::{Elem, Expr, Term};
 

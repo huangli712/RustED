@@ -39,9 +39,9 @@ use std::thread;
 use std::time::Duration;
 use std::time::Instant;
 
+use fir::complex::Complex;
 use rusted::BlockBasis;
 use rusted::Charge;
-use rusted::Complex;
 use rusted::Elem;
 use rusted::Expr;
 use rusted::FactorId;

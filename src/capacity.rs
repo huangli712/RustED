@@ -8,7 +8,8 @@
 
 use std::mem::size_of;
 
-use crate::complex::Complex;
+use fir::complex::Complex;
+
 use crate::error::Error;
 
 /// The default budget of the large allocations, in bytes (2 GiB): the

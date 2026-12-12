@@ -13,10 +13,11 @@ use std::f64::consts::PI;
 use std::path::Path;
 use std::process::Command;
 
+use fir::complex::Complex;
 use rusted::{
-    Analysis, BathMethod, BlockBasis, Broadening, Charge, Complex, CoulombTensor, CrystalField,
-    DiagOpts, Diagonalized, DmftHistory, DmftOpts, Elem, Error, Expr, Factor, FactorId,
-    FullSpectrum, Geometry, Heisenberg, ImpurityInput, ImpurityOutput, ImpuritySolver, InterShell,
+    Analysis, BathMethod, BlockBasis, Broadening, Charge, CoulombTensor, CrystalField, DiagOpts,
+    Diagonalized, DmftHistory, DmftOpts, Elem, Error, Expr, Factor, FactorId, FullSpectrum,
+    Geometry, Heisenberg, ImpurityInput, ImpurityOutput, ImpuritySolver, InterShell,
     KanamoriParams, LanczosReport, LanczosSolver, LehmannOpts, Light, Matrix, Model, RealTime,
     RixsOpts, Sector, Shell, Shells, SolverMode, Space, Spin, Term, ThermalState, Transition,
     TransitionKind, Width, XasOpts,

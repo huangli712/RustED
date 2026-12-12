@@ -9,8 +9,9 @@
 
 use std::mem::size_of;
 
+use fir::complex::Complex;
+
 use crate::basis::{BlockBasis, Space};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::{Krylov, LanczosOpts, Product, Rng, Tridiagonal};
 use crate::ops::{Action, Expr};

@@ -8,8 +8,9 @@
 
 use std::mem::size_of;
 
+use fir::complex::Complex;
+
 use crate::basis::{BlockBasis, Factor, FactorId, Space, State};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::Matrix;
 use crate::ops::Action;

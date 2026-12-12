@@ -6,9 +6,10 @@
 //           finite bath, against the analytic solution
 //
 
+use fir::complex::Complex;
 use rusted::{
-    BathMethod, Complex, DmftOpts, DmftStep, Elem, Expr, Factor, FactorId, FullSpectrum,
-    ImpurityInput, Matrices, Matrix, SolverMode, Space, Spin,
+    BathMethod, DmftOpts, DmftStep, Elem, Expr, Factor, FactorId, FullSpectrum, ImpurityInput,
+    Matrices, Matrix, SolverMode, Space, Spin,
 };
 
 use rusted::{bethe_delta, bethe_dmft, bethe_g, constant, iomega, uniform_grid};

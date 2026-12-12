@@ -6,8 +6,9 @@
 //           expressions with their coefficients frozen at a time
 //
 
+use fir::complex::Complex;
+
 use crate::basis::{Factor, Space, State};
-use crate::complex::Complex;
 use crate::error::Error;
 
 use crate::ops::{Elem, Expr};

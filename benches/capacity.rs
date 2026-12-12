@@ -48,9 +48,9 @@ use std::fs::read_to_string;
 use std::time::Duration;
 use std::time::Instant;
 
+use fir::complex::Complex;
 use rusted::BlockBasis;
 use rusted::Charge;
-use rusted::Complex;
 use rusted::DENSE_BUDGET;
 use rusted::DiagOpts;
 use rusted::Elem;

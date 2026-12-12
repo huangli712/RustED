@@ -8,6 +8,7 @@
 
 use std::mem::size_of;
 
+use fir::complex::Complex;
 #[cfg(feature = "parallel")]
 use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 #[cfg(feature = "parallel")]
@@ -15,8 +16,6 @@ use rayon::slice::{ParallelSlice, ParallelSliceMut};
 
 #[cfg(feature = "parallel")]
 use rayon::current_num_threads;
-
-use crate::complex::Complex;
 
 /// The bytes of rows of a product one block holds: the block stays in the
 /// cache of its thread while the rows of `right` pass over it.

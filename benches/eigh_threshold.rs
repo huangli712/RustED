@@ -15,7 +15,7 @@
 use std::env::var;
 use std::time::Instant;
 
-use rusted::Complex;
+use fir::complex::Complex;
 use rusted::Matrix;
 
 use rusted::eigh_householder;

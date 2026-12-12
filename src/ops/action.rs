@@ -14,6 +14,7 @@ use std::sync::OnceLock;
 #[cfg(test)]
 use std::cell::Cell;
 
+use fir::complex::Complex;
 #[cfg(feature = "parallel")]
 use rayon::iter::{
     IndexedParallelIterator, IntoParallelIterator, IntoParallelRefMutIterator, ParallelIterator,
@@ -22,7 +23,6 @@ use rayon::iter::{
 use rayon::slice::ParallelSliceMut;
 
 use crate::basis::{BlockBasis, Kind, Sector, Space, State};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::{Csr, Matrix};
 

@@ -12,8 +12,9 @@ use std::cell::Cell;
 #[cfg(test)]
 use std::mem::size_of;
 
+use fir::complex::Complex;
+
 use crate::basis::{BlockBasis, Factor, Sector, Space, State};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::linalg::{Csr, Matrix};
 use crate::ops::{Elem, Expr};

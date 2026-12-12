@@ -9,8 +9,9 @@
 use std::ops::{Add, Sub};
 use std::sync::Arc;
 
+use fir::complex::Complex;
+
 use crate::basis::{Sector, Space, State};
-use crate::complex::Complex;
 use crate::ops::{Elem, TransitionTable};
 
 /// The coefficient of a term.

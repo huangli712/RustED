@@ -8,7 +8,8 @@
 
 use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
-use crate::complex::Complex;
+use fir::complex::Complex;
+
 use crate::error::Error;
 
 /// The Wigner 3j symbol `(j1 j2 j3; m1 m2 m3)` by Racah's formula, the

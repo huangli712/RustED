@@ -5,7 +5,7 @@
 // Purpose : the Faddeeva function by the rational approximations of Humlicek
 //
 
-use crate::complex::Complex;
+use fir::complex::Complex;
 
 /// `1 / sqrt(pi)` as the listing of Humlicek writes it.
 const OVER_ROOT_PI: f64 = 0.5641896;

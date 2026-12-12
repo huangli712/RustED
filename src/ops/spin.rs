@@ -5,8 +5,9 @@
 // Purpose : spin operator constructors as expressions
 //
 
+use fir::complex::Complex;
+
 use crate::basis::{Factor, FactorId, Space};
-use crate::complex::Complex;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
 

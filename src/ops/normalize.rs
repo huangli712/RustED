@@ -8,8 +8,9 @@
 
 use std::sync::Arc;
 
+use fir::complex::Complex;
+
 use crate::basis::{Factor, Space};
-use crate::complex::Complex;
 use crate::ops::{Coef, Elem, Expr, Term};
 
 impl Expr {
