@@ -10,8 +10,6 @@ use std::f64::consts::FRAC_1_SQRT_2;
 use std::mem::size_of;
 use std::sync::OnceLock;
 
-use serde::{Deserialize, Serialize};
-
 use crate::basis::{FactorId, Kind, Projection, Sector, Space, State};
 use crate::complex::Complex;
 use crate::error::Error;
@@ -27,7 +25,7 @@ use crate::ops::apply_term;
 const PHASE_TOLERANCE: f64 = 1e-12;
 
 /// An eigenspace of an involutive symmetry.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Parity {
     /// The eigenvalue `+1`.
     Even,
@@ -776,9 +774,7 @@ mod tests {
     /// eigenspace and no dense form yet; the transform it generates once
     /// and keeps, the same for a clone, is made of columns of the
     /// eigenspace of the parity orthonormal to `1e-14`; `project` gives
-    /// the dense projection of the same transform, serialized with the
-    /// keys `from` and `transform` only, the structured one with `from`
-    /// and `images`.
+    /// the dense projection of the same transform.
     #[test]
     fn the_structured_projections_are_the_dense_ones() {
         let model = hubbard_chain(4, 1.0, 4.0, 2.0).expect("model");
@@ -819,28 +815,12 @@ mod tests {
                 assert!(!std::ptr::eq(transform, cloned.transform()));
                 assert_eq!(*transform, *cloned.transform());
                 check_eigenspace(&r, transform, parity);
-                let value = serde_json::to_value(&projection).expect("json");
-                let keys: Vec<&str> = value
-                    .as_object()
-                    .expect("object")
-                    .keys()
-                    .map(String::as_str)
-                    .collect();
-                assert_eq!(keys, ["from", "images"]);
                 let dense = symmetry.project(parity).expect("project");
                 assert!(matches!(dense.kind, Kind::Dense(_)));
                 assert_eq!(
                     dense,
                     Projection::new(sector.clone(), transform.clone()).expect("dense")
                 );
-                let value = serde_json::to_value(&dense).expect("json");
-                let keys: Vec<&str> = value
-                    .as_object()
-                    .expect("object")
-                    .keys()
-                    .map(String::as_str)
-                    .collect();
-                assert_eq!(keys, ["from", "transform"]);
             }
         }
     }

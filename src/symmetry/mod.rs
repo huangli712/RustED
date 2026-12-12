@@ -31,5 +31,8 @@ pub use combinations::{build_blocks, check_block_invariance, combination};
 pub use time_reversal::kramers_partners;
 pub use z2::{particle_hole, spin_inversion};
 
-pub(crate) use spatial::{Orbit, Orbit2, Orbit2Basis, OrbitBasis, OrbitTables};
+pub(crate) use spatial::{Orbit2Basis, OrbitBasis, OrbitTables};
 pub(crate) use z2::ImageBasis;
+
+#[cfg(test)]
+pub(crate) use spatial::Orbit;

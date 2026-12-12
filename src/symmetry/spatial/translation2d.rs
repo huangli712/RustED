@@ -10,8 +10,6 @@ use std::f64::consts::TAU;
 use std::mem::size_of;
 use std::sync::OnceLock;
 
-use serde::{Deserialize, Serialize};
-
 use crate::basis::{Factor, FactorId, Kind, Projection, Sector, Space, State};
 use crate::complex::Complex;
 use crate::error::Error;
@@ -21,7 +19,7 @@ use crate::symmetry::spatial::translation::{lcm, shift};
 
 /// An orbit of the states of the sector under two commuting translations
 /// `x` and `y`, its amplitudes being exactly `+1` or `-1`.
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct Orbit2 {
     /// The positions `(position, amplitude)` of the states with
     /// `x^a y^b |s> = amplitude |state>` for the `(a, b)` of `labels`,
@@ -739,16 +737,6 @@ mod tests {
         matrix
     }
 
-    /// A copy of the JSON `value` changed by the `change`.
-    fn changed(
-        value: &serde_json::Value,
-        change: impl FnOnce(&mut serde_json::Value),
-    ) -> serde_json::Value {
-        let mut copy = value.clone();
-        change(&mut copy);
-        copy
-    }
-
     /// The nine momentum blocks of the `(2, 2)` sector of the `3 x 3`
     /// torus carry the whole sector: each holds `144` orbits, the nine
     /// add up to the `1296` states, every block is orthonormal, the union
@@ -947,56 +935,19 @@ mod tests {
         }
     }
 
-    /// A projection held as the orbits of two translations is written
-    /// with its canonical data alone, `from` then `orbits2`, and reads
-    /// back equal as a JSON value, as a JSON string and inside a block,
-    /// its dense form not generated on the way; a clone does not copy the
-    /// lookup tables; the dense projection reads back dense. An orbit of
-    /// the period `2` whose stabilizer carries the sign `-1` is read by
-    /// the momentum that holds it and refused by one that does not. Data
-    /// that is not canonical is refused on reading.
+    /// A projection held as the orbits of two translations generates its
+    /// dense form only when it is asked for; a clone does not copy the
+    /// lookup tables, and `into_dense` gives the dense projection. An
+    /// orbit of the period `2` whose stabilizer carries the sign `-1` is
+    /// held by the momentum that holds it and refused by one that does
+    /// not. Data that is not canonical is refused by `Orbit2Basis::new`.
     #[test]
-    fn the_projection_round_trips_and_its_bad_data_is_refused() {
-        use serde_json::json;
-
+    fn the_projection_is_lazy_and_its_bad_data_is_refused() {
         let lattice = Lattice::square(2, 2, [true; 2]).expect("lattice");
         let (model, sector) = square(&lattice, 1, 0.0);
         let (x, y) = translations(&lattice);
         let translation = Translation2d::new(&model.space, &sector, &x, &y).expect("translations");
         let projection = translation.projection(1, 0).expect("projection");
-        let value = serde_json::to_value(&projection).expect("json");
-        let keys: Vec<&str> = value
-            .as_object()
-            .expect("object")
-            .keys()
-            .map(String::as_str)
-            .collect();
-        assert_eq!(keys, ["from", "orbits2"]);
-        for (key, expected) in [("lx", 2), ("ly", 2), ("kx", 1), ("ky", 0)] {
-            assert_eq!(value["orbits2"][key], json!(expected), "{key}");
-        }
-        assert_eq!(
-            value["orbits2"]["orbits"][0]["labels"],
-            json!([[0, 0], [0, 1], [1, 0], [1, 1]])
-        );
-        assert_eq!(
-            value["orbits2"]["orbits"][0]["stabilizer"],
-            json!([[0, 0, 1.0]])
-        );
-        let back: Projection = serde_json::from_value(value).expect("read");
-        assert_eq!(back, projection);
-        let text = serde_json::to_string(&projection).expect("json");
-        assert!(!text.contains("transform"));
-        let back: Projection = serde_json::from_str(&text).expect("read");
-        assert_eq!(back, projection);
-        let block = BlockBasis::Projected(projection.clone());
-        let back: BlockBasis =
-            serde_json::from_str(&serde_json::to_string(&block).expect("json")).expect("read");
-        assert_eq!(back, block);
-        let BlockBasis::Projected(back) = back else {
-            panic!("a projected block");
-        };
-        assert!(back.dense.get().is_none());
         assert!(projection.dense.get().is_none());
         assert_ne!(
             projection,
@@ -1018,137 +969,121 @@ mod tests {
         assert_eq!(basis.tables(16).orbit_of.len(), 16);
         assert!(copy.tables.get().is_none());
         assert_eq!(copied, projection);
+        let canonical = basis.orbits.clone();
         // the dense projection
         let dense = projection.into_dense().expect("dense");
-        let back: Projection =
-            serde_json::from_str(&serde_json::to_string(&dense).expect("json")).expect("read");
-        assert_eq!(back, dense);
-        assert!(matches!(back.kind, Kind::Dense(_)));
+        assert!(matches!(dense.kind, Kind::Dense(_)));
         assert_eq!(dense.len(), 4);
 
+        let refused = |lx: usize, kx: usize, ky: usize, orbits: Vec<Orbit2>, fragment: &str| {
+            match Orbit2Basis::new(lx, 2, kx, ky, orbits, &sector) {
+                Err(Error::InvalidInput(message)) => {
+                    assert!(message.contains(fragment), "{message}")
+                }
+                Err(other) => panic!("{fragment}: {other:?}"),
+                Ok(_) => panic!("{fragment}: the orbits are accepted"),
+            }
+        };
+        let changed = |change: fn(&mut Vec<Orbit2>)| -> Vec<Orbit2> {
+            let mut orbits = canonical.clone();
+            change(&mut orbits);
+            orbits
+        };
         // an orbit of the period `2` whose stabilizer carries the sign
         // `-1`: the momentum `(1, 0)` holds it, `(0, 0)` does not
-        let projection = translation.projection(1, 0).expect("projection");
-        let value = serde_json::to_value(&projection).expect("json");
-        let short = changed(&value, |v| {
-            let orbit = &mut v["orbits2"]["orbits"][0];
-            let (first, second) = (orbit["path"][0].clone(), orbit["path"][1].clone());
-            orbit["path"] = json!([first, second]);
-            orbit["labels"] = json!([[0, 0], [1, 0]]);
-            orbit["stabilizer"] = json!([[0, 0, 1.0], [1, 0, -1.0]]);
-        });
-        let read: Projection = serde_json::from_value(short.clone()).expect("the short orbit");
+        let mut short = canonical.clone();
+        short[0].path.truncate(2);
+        short[0].labels = vec![(0, 0), (1, 0)];
+        short[0].stabilizer = vec![(0, 0, 1.0), (1, 0, -1.0)];
+        let held = Orbit2Basis::new(2, 2, 1, 0, short.clone(), &sector).expect("the short orbit");
+        let read = Projection::structured(sector.clone(), Kind::Orbits2(Box::new(held)));
         assert_eq!(read.len(), 4);
-        assert!(matches!(read.kind, Kind::Orbits2(_)));
 
         // what is not canonical is refused
-        let plus = json!({"re": 1.0, "im": 0.0});
-        let transform = json!({"rows": 16, "cols": 4, "data": vec![plus; 64]});
-        let cases = vec![
-            (
-                changed(&value, |v| v["orbits2"]["lx"] = json!(0)),
-                "not below the orders (0, 2)",
-            ),
-            (
-                changed(&value, |v| v["orbits2"]["ky"] = json!(2)),
-                "not below the orders (2, 2)",
-            ),
-            // the element `(1, 0)` of the sign `+1` is not held at `(1, 0)`
-            (
-                changed(&value, |v| {
-                    v["orbits2"]["orbits"][0]["stabilizer"] = json!([[0, 0, 1.0], [1, 0, 1.0]]);
-                }),
-                "does not hold the orbit 0 of the period 4",
-            ),
-            (
-                changed(&short, |v| v["orbits2"]["kx"] = json!(0)),
-                "does not hold the orbit 0 of the period 2",
-            ),
-            (
-                changed(&value, |v| v["orbits2"]["orbits"][0]["path"] = json!([])),
-                "has the period 0",
-            ),
-            (
-                changed(&value, |v| {
-                    v["orbits2"]["orbits"][0]["labels"] = json!([[0, 0]])
-                }),
-                "has 1 labels for 4 members",
-            ),
-            (
-                changed(&value, |v| {
-                    v["orbits2"]["orbits"][0]["labels"][0] = json!([2, 0])
-                }),
-                "the label (2, 0) of the orbit 0 is not below the orders (2, 2)",
-            ),
-            (
-                changed(&value, |v| {
-                    v["orbits2"]["orbits"][1]["labels"][0] = json!([0, 1])
-                }),
-                "the label (0, 1) appears twice in the orbit 1",
-            ),
-            (
-                changed(&value, |v| {
-                    v["orbits2"]["orbits"][0]["stabilizer"] = json!([[0, 0, 0.0]]);
-                }),
-                "the stabilizer sign 0 of the orbit 0 is not +1 or -1",
-            ),
-            (
-                changed(&value, |v| {
-                    v["orbits2"]["orbits"][0]["stabilizer"] = json!([[0, 0, 1.0], [2, 1, 1.0]]);
-                }),
-                "the element (2, 1) of the stabilizer of the orbit 0 is not below the orders (2, \
-                 2)",
-            ),
-            (
-                changed(&value, |v| {
-                    v["orbits2"]["orbits"][0]["stabilizer"] = json!([[0, 0, 1.0], [0, 0, 1.0]]);
-                }),
-                "the element (0, 0) appears twice in the stabilizer of the orbit 0",
-            ),
-            (
-                changed(&value, |v| {
-                    v["orbits2"]["orbits"][0]["path"][0][1] = json!({"re": 0.0, "im": 1.0});
-                }),
-                "is not +1 or -1",
-            ),
-            (
-                changed(&value, |v| {
-                    v["orbits2"]["orbits"][0]["path"][0][0] = json!(16)
-                }),
-                "outside the sector",
-            ),
-            (
-                changed(&value, |v| {
-                    let again = v["orbits2"]["orbits"][0].clone();
-                    v["orbits2"]["orbits"]
-                        .as_array_mut()
-                        .expect("the orbits")
-                        .push(again);
-                }),
-                "lies in two orbits",
-            ),
-            (
-                changed(&value, |v| v["transform"] = transform.clone()),
-                "exactly one of a transform",
-            ),
-            (
-                changed(&value, |v| {
-                    v["orbits"] = json!({"order": 2, "momentum": 0, "orbits": []});
-                }),
-                "exactly one of a transform",
-            ),
-            (
-                changed(&value, |v| {
-                    v.as_object_mut().expect("object").remove("orbits2");
-                }),
-                "exactly one of a transform",
-            ),
-        ];
-        for (value, fragment) in cases {
-            let err =
-                serde_json::from_value::<Projection>(value.clone()).expect_err("the JSON is read");
-            assert!(err.to_string().contains(fragment), "{value}: {err}");
-        }
+        refused(0, 1, 0, canonical.clone(), "not below the orders (0, 2)");
+        refused(2, 1, 2, canonical.clone(), "not below the orders (2, 2)");
+        // the element `(1, 0)` of the sign `+1` is not held at `(1, 0)`
+        refused(
+            2,
+            1,
+            0,
+            changed(|orbits| orbits[0].stabilizer = vec![(0, 0, 1.0), (1, 0, 1.0)]),
+            "does not hold the orbit 0 of the period 4",
+        );
+        refused(2, 0, 0, short, "does not hold the orbit 0 of the period 2");
+        refused(
+            2,
+            1,
+            0,
+            changed(|orbits| orbits[0].path = Vec::new()),
+            "has the period 0",
+        );
+        refused(
+            2,
+            1,
+            0,
+            changed(|orbits| orbits[0].labels = vec![(0, 0)]),
+            "has 1 labels for 4 members",
+        );
+        refused(
+            2,
+            1,
+            0,
+            changed(|orbits| orbits[0].labels[0] = (2, 0)),
+            "the label (2, 0) of the orbit 0 is not below the orders (2, 2)",
+        );
+        refused(
+            2,
+            1,
+            0,
+            changed(|orbits| orbits[1].labels[0] = (0, 1)),
+            "the label (0, 1) appears twice in the orbit 1",
+        );
+        refused(
+            2,
+            1,
+            0,
+            changed(|orbits| orbits[0].stabilizer = vec![(0, 0, 0.0)]),
+            "the stabilizer sign 0 of the orbit 0 is not +1 or -1",
+        );
+        refused(
+            2,
+            1,
+            0,
+            changed(|orbits| orbits[0].stabilizer = vec![(0, 0, 1.0), (2, 1, 1.0)]),
+            "the element (2, 1) of the stabilizer of the orbit 0 is not below the orders (2, 2)",
+        );
+        refused(
+            2,
+            1,
+            0,
+            changed(|orbits| orbits[0].stabilizer = vec![(0, 0, 1.0), (0, 0, 1.0)]),
+            "the element (0, 0) appears twice in the stabilizer of the orbit 0",
+        );
+        refused(
+            2,
+            1,
+            0,
+            changed(|orbits| orbits[0].path[0].1 = Complex::new(0.0, 1.0)),
+            "is not +1 or -1",
+        );
+        refused(
+            2,
+            1,
+            0,
+            changed(|orbits| orbits[0].path[0].0 = 16),
+            "outside the sector",
+        );
+        refused(
+            2,
+            1,
+            0,
+            changed(|orbits| {
+                let again = orbits[0].clone();
+                orbits.push(again);
+            }),
+            "lies in two orbits",
+        );
     }
 
     /// The sectors of the `2 x 2` torus have the orbits the reference

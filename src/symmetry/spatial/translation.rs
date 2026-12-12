@@ -12,8 +12,6 @@ use std::f64::consts::TAU;
 
 use std::mem::size_of;
 
-use serde::{Deserialize, Serialize};
-
 use crate::basis::{Factor, FactorId, Kind, Projection, Sector, Space, State};
 use crate::complex::Complex;
 use crate::error::Error;
@@ -21,7 +19,7 @@ use crate::linalg::Matrix;
 
 /// An orbit of the states of the sector under the translation, its
 /// amplitudes being exactly `+1` or `-1`.
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct Orbit {
     /// The positions `(position, amplitude)` of the states with
     /// `T^r |s> = amplitude |state>`, `r = 0, ..., p - 1`, the lowest
