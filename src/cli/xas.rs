@@ -21,8 +21,8 @@
 use std::f64::consts::PI;
 
 use rusted::{
-    Analysis, BlockBasis, Broadening, DiagOpts, Diagonalized, FactorId, Geometry, Light, RixsOpts,
-    Sector, ThermalState, Width, XasOpts,
+    Analyzer, BlockBasis, Broadening, DiagOpts, Diagonalized, FactorId, Light, RixsOpts,
+    ScatteringGeometry, Sector, ThermalState, Width, XasOpts,
 };
 
 use rusted::{
@@ -247,7 +247,7 @@ fn scattering(
     initial: &ThermalState,
     hole: &Diagonalized,
     light: &Light,
-    geometry: Geometry,
+    geometry: ScatteringGeometry,
     opts: &RixsOpts,
 ) -> Result<Vec<Vec<f64>>, String> {
     // the isotropic light has no direction: its linear channels are the
@@ -408,8 +408,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
         tolerance: 1e-8,
         krylov,
     };
-    for (name, analysis) in [("rixs_pi", Analysis::Pi), ("rixs_sigma", Analysis::Sigma)] {
-        let geometry = Geometry {
+    for (name, analysis) in [("rixs_pi", Analyzer::Pi), ("rixs_sigma", Analyzer::Sigma)] {
+        let geometry = ScatteringGeometry {
             incoming: K_IN,
             angle: angle * PI / 180.0,
             azimuth: azimuth * PI / 180.0,

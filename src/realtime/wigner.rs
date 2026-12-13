@@ -25,7 +25,7 @@ type Lesser = Vec<Vec<Complex>>;
 /// The window `g(tau)` of the Wigner transform on `[0, tau_max]`: even
 /// in `tau` and `1` at `tau = 0`.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Window {
+pub enum WignerWindow {
     /// `1`: a frequency resolution of about `pi / tau_max`, the side
     /// lobes of `sin(x) / x`.
     Rectangular,
@@ -46,13 +46,13 @@ pub enum Window {
     },
 }
 
-impl Window {
+impl WignerWindow {
     /// The window at `tau` of the support `[0, tau_max]`.
     fn value(self, tau: f64, tau_max: f64) -> f64 {
         match self {
-            Window::Rectangular => 1.0,
-            Window::Gaussian { sigma } => (-tau * tau / (2.0 * sigma * sigma)).exp(),
-            Window::CosineTaper { taper } => {
+            WignerWindow::Rectangular => 1.0,
+            WignerWindow::Gaussian { sigma } => (-tau * tau / (2.0 * sigma * sigma)).exp(),
+            WignerWindow::CosineTaper { taper } => {
                 let start = tau_max - taper;
                 if tau <= start {
                     1.0
@@ -68,17 +68,17 @@ impl Window {
     fn check(self, tau_max: f64) -> Result<(), Error> {
         let refuse = |what: &str| Error::InvalidInput(format!("Wigner::new: {what}"));
         match self {
-            Window::Rectangular => Ok(()),
-            Window::Gaussian { sigma } if sigma.is_finite() && sigma > 0.0 => Ok(()),
-            Window::Gaussian { .. } => Err(refuse(
+            WignerWindow::Rectangular => Ok(()),
+            WignerWindow::Gaussian { sigma } if sigma.is_finite() && sigma > 0.0 => Ok(()),
+            WignerWindow::Gaussian { .. } => Err(refuse(
                 "the Gaussian window needs a finite positive width sigma",
             )),
-            Window::CosineTaper { taper }
+            WignerWindow::CosineTaper { taper }
                 if taper.is_finite() && taper > 0.0 && taper <= tau_max =>
             {
                 Ok(())
             }
-            Window::CosineTaper { .. } => Err(refuse(
+            WignerWindow::CosineTaper { .. } => Err(refuse(
                 "the cosine taper needs a finite length taper in (0, tau_max]",
             )),
         }
@@ -108,7 +108,7 @@ pub struct Wigner<'a> {
     k_max: usize,
 
     /// The window.
-    window: Window,
+    window: WignerWindow,
 }
 
 impl<'a> Wigner<'a> {
@@ -123,7 +123,7 @@ impl<'a> Wigner<'a> {
         evolution: &'a Evolution,
         mode: FactorId,
         k_max: usize,
-        window: Window,
+        window: WignerWindow,
     ) -> Result<Wigner<'a>, Error> {
         let refuse = |what: String| Error::InvalidInput(format!("Wigner::new: {what}"));
         if k_max == 0 {
@@ -278,18 +278,18 @@ mod tests {
     use crate::testing::{fock_blocks, hubbard, quarter_level, thermal};
 
     /// The windows of the tests.
-    const WINDOWS: [Window; 3] = [
-        Window::Rectangular,
-        Window::Gaussian { sigma: 0.35 },
-        Window::CosineTaper { taper: 0.6 },
+    const WINDOWS: [WignerWindow; 3] = [
+        WignerWindow::Rectangular,
+        WignerWindow::Gaussian { sigma: 0.35 },
+        WignerWindow::CosineTaper { taper: 0.6 },
     ];
 
     /// The window `g(tau)` of the tests, written out once more.
-    fn g(kind: Window, tau: f64, tau_max: f64) -> f64 {
+    fn g(kind: WignerWindow, tau: f64, tau_max: f64) -> f64 {
         match kind {
-            Window::Rectangular => 1.0,
-            Window::Gaussian { sigma } => (-tau * tau / (2.0 * sigma * sigma)).exp(),
-            Window::CosineTaper { taper } => {
+            WignerWindow::Rectangular => 1.0,
+            WignerWindow::Gaussian { sigma } => (-tau * tau / (2.0 * sigma * sigma)).exp(),
+            WignerWindow::CosineTaper { taper } => {
                 if tau <= tau_max - taper {
                     1.0
                 } else {
@@ -302,7 +302,7 @@ mod tests {
     /// The kernel `A^g(x) = (h / pi) [g(0) / 2 + sum g(k h) cos(x k h) +
     /// g(tau_max) cos(x tau_max) / 2]` of the window on the grid of the
     /// step `h`.
-    fn kernel(kind: Window, h: f64, tau_max: f64, x: f64) -> f64 {
+    fn kernel(kind: WignerWindow, h: f64, tau_max: f64, x: f64) -> f64 {
         let steps = (tau_max / h + 0.5) as usize;
         let mut sum = 0.5 * g(kind, 0.0, tau_max);
         for k in 1..steps {
@@ -371,7 +371,13 @@ mod tests {
     }
 
     /// `A^W(omega)` of the poles under the window.
-    fn reference(poles: &[(f64, f64, f64)], kind: Window, h: f64, tau_max: f64, omega: f64) -> f64 {
+    fn reference(
+        poles: &[(f64, f64, f64)],
+        kind: WignerWindow,
+        h: f64,
+        tau_max: f64,
+        omega: f64,
+    ) -> f64 {
         poles
             .iter()
             .map(|&(e, a, _)| a * kernel(kind, h, tau_max, omega - e))
@@ -380,7 +386,13 @@ mod tests {
 
     /// `f^W(omega)` of the poles: the occupations averaged with the
     /// weights `A_l A^g_l`.
-    fn averaged(poles: &[(f64, f64, f64)], kind: Window, h: f64, tau_max: f64, omega: f64) -> f64 {
+    fn averaged(
+        poles: &[(f64, f64, f64)],
+        kind: WignerWindow,
+        h: f64,
+        tau_max: f64,
+        omega: f64,
+    ) -> f64 {
         let (mut top, mut bottom) = (0.0, 0.0);
         for &(e, a, f) in poles {
             let smeared = a * kernel(kind, h, tau_max, omega - e);
@@ -469,8 +481,13 @@ mod tests {
         let eps = 4f64.ln() / beta;
         let (nt, dt, k_max) = (120, 0.05, 20);
         let evolution = quench(&h, &h, nt, dt, beta, &space, mode);
-        let wigner =
-            Wigner::new(&evolution, mode, k_max, Window::Gaussian { sigma: 0.35 }).expect("wigner");
+        let wigner = Wigner::new(
+            &evolution,
+            mode,
+            k_max,
+            WignerWindow::Gaussian { sigma: 0.35 },
+        )
+        .expect("wigner");
         let omega: Vec<f64> = (-300..=300).map(|k| eps + 0.01 * k as f64).collect();
         let spectral = wigner.spectral_function(&omega).expect("spectral function");
         let found = wigner.distribution(&omega).expect("distribution");
@@ -570,8 +587,13 @@ mod tests {
         let drifts = |h0: &Expr, h1: &Expr, space: &Space| {
             let mode = FactorId::new(0);
             let evolution = quench(h0, h1, nt, dt, beta, space, mode);
-            let wigner = Wigner::new(&evolution, mode, k_max, Window::Gaussian { sigma: 0.35 })
-                .expect("wigner");
+            let wigner = Wigner::new(
+                &evolution,
+                mode,
+                k_max,
+                WignerWindow::Gaussian { sigma: 0.35 },
+            )
+            .expect("wigner");
             let spectral = wigner.spectral_function(&omega).expect("spectral function");
             let distribution = wigner.distribution(&omega).expect("distribution");
             (drift(&spectral), drift(&distribution))
@@ -626,7 +648,7 @@ mod tests {
             &EvolutionOpts::new(dt, beta),
         )
         .expect("evolution");
-        let kind = Window::Gaussian { sigma: 0.3 };
+        let kind = WignerWindow::Gaussian { sigma: 0.3 };
         let wigner = Wigner::new(&evolution, mode, k_max, kind).expect("wigner");
         let (h, tau_max) = (wigner.tau_step(), wigner.tau_max());
         let omega: Vec<f64> = (-100..=100).map(|k| 0.05 * k as f64).collect();
@@ -677,15 +699,47 @@ mod tests {
     fn the_impossible_windows_are_refused() {
         let (space, h, mode) = quarter_level(5.0);
         let evolution = quench(&h, &h, 40, 0.05, 5.0, &space, mode);
-        assert!(Wigner::new(&evolution, mode, 0, Window::Rectangular).is_err());
-        assert!(Wigner::new(&evolution, mode, 21, Window::Rectangular).is_err());
-        assert!(Wigner::new(&evolution, mode, 20, Window::Rectangular).is_ok());
-        assert!(Wigner::new(&evolution, FactorId::new(7), 10, Window::Rectangular).is_err());
-        assert!(Wigner::new(&evolution, mode, 10, Window::Gaussian { sigma: 0.0 }).is_err());
-        assert!(Wigner::new(&evolution, mode, 10, Window::Gaussian { sigma: f64::NAN }).is_err());
+        assert!(Wigner::new(&evolution, mode, 0, WignerWindow::Rectangular).is_err());
+        assert!(Wigner::new(&evolution, mode, 21, WignerWindow::Rectangular).is_err());
+        assert!(Wigner::new(&evolution, mode, 20, WignerWindow::Rectangular).is_ok());
+        assert!(Wigner::new(&evolution, FactorId::new(7), 10, WignerWindow::Rectangular).is_err());
+        assert!(Wigner::new(&evolution, mode, 10, WignerWindow::Gaussian { sigma: 0.0 }).is_err());
+        assert!(
+            Wigner::new(
+                &evolution,
+                mode,
+                10,
+                WignerWindow::Gaussian { sigma: f64::NAN }
+            )
+            .is_err()
+        );
         // `tau_max = 2 * 10 * 0.05 = 1`
-        assert!(Wigner::new(&evolution, mode, 10, Window::CosineTaper { taper: 1.1 }).is_err());
-        assert!(Wigner::new(&evolution, mode, 10, Window::CosineTaper { taper: 0.0 }).is_err());
-        assert!(Wigner::new(&evolution, mode, 10, Window::CosineTaper { taper: 1.0 }).is_ok());
+        assert!(
+            Wigner::new(
+                &evolution,
+                mode,
+                10,
+                WignerWindow::CosineTaper { taper: 1.1 }
+            )
+            .is_err()
+        );
+        assert!(
+            Wigner::new(
+                &evolution,
+                mode,
+                10,
+                WignerWindow::CosineTaper { taper: 0.0 }
+            )
+            .is_err()
+        );
+        assert!(
+            Wigner::new(
+                &evolution,
+                mode,
+                10,
+                WignerWindow::CosineTaper { taper: 1.0 }
+            )
+            .is_ok()
+        );
     }
 }

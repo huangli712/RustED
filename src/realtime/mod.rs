@@ -25,7 +25,7 @@ pub use hhg::{Hhg, Pulse};
 pub use lindblad::{Lindblad, LindbladOpts};
 pub use quench::RealTime;
 pub use state::{StateEvolution, StateOpts};
-pub use wigner::{Wigner, Window};
+pub use wigner::{Wigner, WignerWindow};
 
 pub use lindblad::LIND_BLAD_DIM;
 
