@@ -16,7 +16,7 @@ mod retarded;
 mod term_list;
 
 pub use anomalous::{Anomalous, AnomalousOpts};
-pub use contour::{Branch, ContourGreen};
+pub use contour::{ContourBranch, ContourGreen};
 pub use lehmann::{Lehmann, LehmannOpts};
 pub use term_list::TermList;
 

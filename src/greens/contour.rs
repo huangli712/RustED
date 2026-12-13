@@ -19,7 +19,7 @@ use super::Lehmann;
 /// returns along the backward branch to the time `0`, and turns down
 /// the imaginary branch from `-i 0` to `-i beta`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Branch {
+pub enum ContourBranch {
     /// The forward branch, `z = t`: of two points on it the one of the
     /// larger `t` lies later.
     Forward,
@@ -108,9 +108,9 @@ impl<'a> ContourGreen<'a> {
     /// `tau` outside `[0, beta]` and two points coinciding on a branch.
     pub fn component(
         &self,
-        branch1: Branch,
+        branch1: ContourBranch,
         time1: f64,
-        branch2: Branch,
+        branch2: ContourBranch,
         time2: f64,
     ) -> Result<Complex, Error> {
         for (branch, time) in [(branch1, time1), (branch2, time2)] {
@@ -119,7 +119,7 @@ impl<'a> ContourGreen<'a> {
                     "ContourGreen::component: the time {time} is not finite"
                 )));
             }
-            if branch == Branch::Imaginary && !(0.0..=self.lehmann.beta).contains(&time) {
+            if branch == ContourBranch::Imaginary && !(0.0..=self.lehmann.beta).contains(&time) {
                 return Err(Error::InvalidInput(format!(
                     "ContourGreen::component: tau = {time} is outside [0, {}]",
                     self.lehmann.beta
@@ -134,17 +134,17 @@ impl<'a> ContourGreen<'a> {
         }
         // the real part of a point, zero on the imaginary branch, and
         // the extent `tau` of the stretch between the points on it
-        let real = |branch: Branch, time: f64| {
-            if branch == Branch::Imaginary {
+        let real = |branch: ContourBranch, time: f64| {
+            if branch == ContourBranch::Imaginary {
                 0.0
             } else {
                 time
             }
         };
         let tau = match (branch1, branch2) {
-            (Branch::Imaginary, Branch::Imaginary) => (time1 - time2).abs(),
-            (Branch::Imaginary, _) => time1,
-            (_, Branch::Imaginary) => time2,
+            (ContourBranch::Imaginary, ContourBranch::Imaginary) => (time1 - time2).abs(),
+            (ContourBranch::Imaginary, _) => time1,
+            (_, ContourBranch::Imaginary) => time2,
             _ => 0.0,
         };
         Ok(self.value(
@@ -192,20 +192,20 @@ impl<'a> ContourGreen<'a> {
 
 /// The rank of a branch along the contour: the forward branch comes
 /// first, the backward branch after it, the imaginary branch last.
-fn rank(branch: Branch) -> u8 {
+fn rank(branch: ContourBranch) -> u8 {
     match branch {
-        Branch::Forward => 0,
-        Branch::Backward => 1,
-        Branch::Imaginary => 2,
+        ContourBranch::Forward => 0,
+        ContourBranch::Backward => 1,
+        ContourBranch::Imaginary => 2,
     }
 }
 
 /// The name of a branch, for the messages.
-fn named(branch: Branch) -> &'static str {
+fn named(branch: ContourBranch) -> &'static str {
     match branch {
-        Branch::Forward => "forward",
-        Branch::Backward => "backward",
-        Branch::Imaginary => "imaginary",
+        ContourBranch::Forward => "forward",
+        ContourBranch::Backward => "backward",
+        ContourBranch::Imaginary => "imaginary",
     }
 }
 
@@ -214,9 +214,9 @@ fn named(branch: Branch) -> &'static str {
 /// is the one of the smaller time, on the two other branches the one of
 /// the larger time, and a point of a later branch lies after every
 /// point of an earlier one.
-fn comes_later(branch1: Branch, time1: f64, branch2: Branch, time2: f64) -> bool {
+fn comes_later(branch1: ContourBranch, time1: f64, branch2: ContourBranch, time2: f64) -> bool {
     match (branch1, branch2) {
-        (Branch::Backward, Branch::Backward) => time1 < time2,
+        (ContourBranch::Backward, ContourBranch::Backward) => time1 < time2,
         _ if branch1 == branch2 => time1 > time2,
         _ => rank(branch1) > rank(branch2),
     }
@@ -234,9 +234,9 @@ pub fn contour_green(
     lehmann: &Lehmann,
     a: usize,
     b: usize,
-    branch1: Branch,
+    branch1: ContourBranch,
     time1: f64,
-    branch2: Branch,
+    branch2: ContourBranch,
     time2: f64,
 ) -> Result<Complex, Error> {
     ContourGreen::new(lehmann, a, b)?.component(branch1, time1, branch2, time2)
@@ -328,25 +328,25 @@ mod tests {
             let les = lehmann.greens_les(a, b, &times).expect("lesser");
             let listed = |t: f64| times.iter().position(|&x| x == t).expect("a listed time");
             for (k, &t) in times.iter().enumerate() {
-                for branch in [Branch::Forward, Branch::Backward] {
+                for branch in [ContourBranch::Forward, ContourBranch::Backward] {
                     let found = g
-                        .component(branch, t, Branch::Imaginary, 0.0)
+                        .component(branch, t, ContourBranch::Imaginary, 0.0)
                         .expect("component");
                     let gap = (found - les[k]).abs();
                     assert!(gap <= 1e-12, "({a}, {b}), t = {t}: {gap:e}");
                     let found = g
-                        .component(branch, t, Branch::Imaginary, beta)
+                        .component(branch, t, ContourBranch::Imaginary, beta)
                         .expect("component");
                     let gap = (found + gtr[k]).abs();
                     assert!(gap <= 1e-12, "({a}, {b}), t = {t}: {gap:e}");
                 }
                 let found = g
-                    .component(Branch::Imaginary, 0.0, Branch::Forward, t)
+                    .component(ContourBranch::Imaginary, 0.0, ContourBranch::Forward, t)
                     .expect("component");
                 let gap = (found - gtr[listed(-t)]).abs();
                 assert!(gap <= 1e-12, "({a}, {b}), t = {t}: {gap:e}");
                 let found = g
-                    .component(Branch::Imaginary, beta, Branch::Forward, t)
+                    .component(ContourBranch::Imaginary, beta, ContourBranch::Forward, t)
                     .expect("component");
                 let gap = (found + les[listed(-t)]).abs();
                 assert!(gap <= 1e-12, "({a}, {b}), t = {t}: {gap:e}");
@@ -371,9 +371,9 @@ mod tests {
             let read = |x: f64| {
                 let value = g
                     .component(
-                        Branch::Imaginary,
+                        ContourBranch::Imaginary,
                         x.max(0.0),
-                        Branch::Imaginary,
+                        ContourBranch::Imaginary,
                         (-x).max(0.0),
                     )
                     .expect("component");
@@ -393,7 +393,12 @@ mod tests {
                         continue;
                     }
                     let found = g
-                        .component(Branch::Imaginary, tau, Branch::Imaginary, other)
+                        .component(
+                            ContourBranch::Imaginary,
+                            tau,
+                            ContourBranch::Imaginary,
+                            other,
+                        )
                         .expect("component");
                     let want = if tau > other {
                         Complex::new(0.0, 1.0) * at(tau - other)
@@ -434,7 +439,7 @@ mod tests {
                     let gap = (found - expected).abs();
                     assert!(gap <= 1e-12, "({a}, {b}), {what}, ({t1}, {t2}): {gap:e}");
                 };
-                let (forward, backward) = (Branch::Forward, Branch::Backward);
+                let (forward, backward) = (ContourBranch::Forward, ContourBranch::Backward);
                 near(
                     g.component(forward, t1, forward, t2).expect("component"),
                     ordered,
@@ -476,9 +481,9 @@ mod tests {
         assert_eq!(fixture["channels"], serde_json::json!([[0, 0], [0, 2]]));
         let lehmann = dimer(beta);
         let branch = |name: &str| match name {
-            "Forward" => Branch::Forward,
-            "Backward" => Branch::Backward,
-            "Imaginary" => Branch::Imaginary,
+            "Forward" => ContourBranch::Forward,
+            "Backward" => ContourBranch::Backward,
+            "Imaginary" => ContourBranch::Imaginary,
             other => panic!("no branch {other}"),
         };
         let number = |value: &Value| value.as_f64().expect("a number");
@@ -519,10 +524,10 @@ mod tests {
         assert_eq!(lehmann.modes().len(), 4);
         let g = ContourGreen::new(&lehmann, 0, 1).expect("the contour function");
         for (b1, t1, b2, t2) in [
-            (Branch::Forward, 0.7, Branch::Imaginary, 1.1),
-            (Branch::Imaginary, 1.1, Branch::Backward, 0.7),
-            (Branch::Backward, 0.7, Branch::Forward, 1.3),
-            (Branch::Imaginary, 0.4, Branch::Imaginary, 3.3),
+            (ContourBranch::Forward, 0.7, ContourBranch::Imaginary, 1.1),
+            (ContourBranch::Imaginary, 1.1, ContourBranch::Backward, 0.7),
+            (ContourBranch::Backward, 0.7, ContourBranch::Forward, 1.3),
+            (ContourBranch::Imaginary, 0.4, ContourBranch::Imaginary, 3.3),
         ] {
             let found = g.component(b1, t1, b2, t2).expect("component");
             assert!(found.abs() <= 1e-14, "({t1}, {t2}): {found}");
@@ -546,16 +551,35 @@ mod tests {
             Err(error) => panic!("another refusal: {error}"),
             Ok(value) => panic!("evaluated to {value}"),
         };
-        for branch in [Branch::Forward, Branch::Backward, Branch::Imaginary] {
+        for branch in [
+            ContourBranch::Forward,
+            ContourBranch::Backward,
+            ContourBranch::Imaginary,
+        ] {
             refused(g.component(branch, 1.3, branch, 1.3));
         }
         for tau in [-0.1, beta + 0.1] {
-            refused(g.component(Branch::Imaginary, tau, Branch::Forward, 0.0));
-            refused(g.component(Branch::Forward, 0.0, Branch::Imaginary, tau));
+            refused(g.component(ContourBranch::Imaginary, tau, ContourBranch::Forward, 0.0));
+            refused(g.component(ContourBranch::Forward, 0.0, ContourBranch::Imaginary, tau));
         }
-        refused(g.component(Branch::Forward, f64::NAN, Branch::Forward, 0.0));
-        refused(g.component(Branch::Forward, 0.0, Branch::Backward, f64::INFINITY));
-        refused(g.component(Branch::Imaginary, f64::NAN, Branch::Imaginary, 0.0));
+        refused(g.component(
+            ContourBranch::Forward,
+            f64::NAN,
+            ContourBranch::Forward,
+            0.0,
+        ));
+        refused(g.component(
+            ContourBranch::Forward,
+            0.0,
+            ContourBranch::Backward,
+            f64::INFINITY,
+        ));
+        refused(g.component(
+            ContourBranch::Imaginary,
+            f64::NAN,
+            ContourBranch::Imaginary,
+            0.0,
+        ));
         // a channel that was not computed
         match ContourGreen::new(&lehmann, 0, 4) {
             Err(Error::InvalidInput(message)) => {

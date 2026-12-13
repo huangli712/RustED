@@ -500,7 +500,7 @@ mod tests {
     use crate::diagonalization::{DiagOpts, Diagonalized, ThermalState};
     use crate::iterative::Shard;
     use crate::ops::{Elem, Term};
-    use crate::symmetry::{Method, PointGroup, Z2};
+    use crate::symmetry::{PointGroup, SymmetryMethod, Z2};
 
     use crate::dense::{Matrix, eigh};
     use crate::diagonalization::diagonalize;
@@ -2038,7 +2038,7 @@ mod tests {
                 &five.space,
                 &five.hamiltonian,
                 &ring_symmetries(&five, 5),
-                &[Method::Numbers, Method::Involution],
+                &[SymmetryMethod::Numbers, SymmetryMethod::Involution],
             )
             .expect("blocks"),
         );
@@ -2114,7 +2114,7 @@ mod tests {
 
     /// The block of the multiplets of total spin `spin` of the sector
     /// `(n, n)` of a ring of `sites` sites among the `blocks` of
-    /// `[Method::Numbers, Method::Su2]`: a block that keeps its
+    /// `[SymmetryMethod::Numbers, SymmetryMethod::Su2]`: a block that keeps its
     /// transform in a dense form, told by its number of states, the
     /// number of the states of `S_z = spin` less that of `S_z = spin + 1`
     /// (the singlets are `C(s, n)^2 - C(s, n + 1) C(s, n - 1)`).
@@ -2154,7 +2154,7 @@ mod tests {
                 space,
                 h,
                 &ring_symmetries(&model, sites),
-                &[Method::Numbers, Method::Su2],
+                &[SymmetryMethod::Numbers, SymmetryMethod::Su2],
             )
             .expect("blocks");
             let n0 = Expr::new(Complex::ONE, vec![Elem::Number(model.mode(0, Spin::Up))]);
@@ -2252,8 +2252,13 @@ mod tests {
             start.elapsed().as_secs_f64()
         );
         let start = Instant::now();
-        let blocks =
-            build_blocks(space, h, &symmetries, &[Method::Numbers, Method::Su2]).expect("blocks");
+        let blocks = build_blocks(
+            space,
+            h,
+            &symmetries,
+            &[SymmetryMethod::Numbers, SymmetryMethod::Su2],
+        )
+        .expect("blocks");
         let spin = [
             multiplets_of(sites, 4, 0, &blocks),
             multiplets_of(sites, 4, 1, &blocks),
@@ -2566,8 +2571,13 @@ mod tests {
         let half = Sector::new(space, &[Charge::NUp(3), Charge::NDown(3)]).expect("sector");
         let momentum =
             Translation::new(space, &half, &ring_translation(&model, sites)).expect("translation");
-        let singlets =
-            build_blocks(space, h, &symmetries, &[Method::Numbers, Method::Su2]).expect("blocks");
+        let singlets = build_blocks(
+            space,
+            h,
+            &symmetries,
+            &[SymmetryMethod::Numbers, SymmetryMethod::Su2],
+        )
+        .expect("blocks");
         let blocks = vec![
             BlockBasis::Fock(
                 Sector::new(space, &[Charge::NUp(3), Charge::NDown(2)]).expect("sector"),
