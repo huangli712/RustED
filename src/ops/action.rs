@@ -1978,7 +1978,7 @@ mod tests {
     use crate::dense::Matrix;
     use crate::models::Heisenberg;
     use crate::ops::{Elem, Term};
-    use crate::symmetry::{Method, PointGroup, Z2};
+    use crate::symmetry::{PointGroup, SymmetryMethod, Z2};
     use crate::testing::Rng;
 
     use crate::iterative::orthogonalize;
@@ -3201,14 +3201,19 @@ mod tests {
         let model = hubbard_ring(sites, 1.0, 4.0, 2.0);
         let (space, h) = (&model.space, &model.hamiltonian);
         let mut symmetries = ring_symmetries(&model, sites);
-        let mut blocks = build_blocks(space, h, &symmetries, &[Method::Sz, Method::Translation])
-            .expect("momenta");
+        let mut blocks = build_blocks(
+            space,
+            h,
+            &symmetries,
+            &[SymmetryMethod::Sz, SymmetryMethod::Translation],
+        )
+        .expect("momenta");
         blocks.extend(
             build_blocks(
                 space,
                 h,
                 &symmetries,
-                &[Method::Numbers, Method::Involution],
+                &[SymmetryMethod::Numbers, SymmetryMethod::Involution],
             )
             .expect("parities"),
         );
@@ -3218,7 +3223,7 @@ mod tests {
                 space,
                 h,
                 &symmetries,
-                &[Method::Numbers, Method::Involution],
+                &[SymmetryMethod::Numbers, SymmetryMethod::Involution],
             )
             .expect("particle-hole"),
         );
@@ -3582,9 +3587,17 @@ mod tests {
         }
         // `S^2` alone and with the translation, the inversion with it
         for methods in [
-            vec![Method::Numbers, Method::Su2],
-            vec![Method::Numbers, Method::Su2, Method::Translation],
-            vec![Method::Numbers, Method::Involution, Method::Translation],
+            vec![SymmetryMethod::Numbers, SymmetryMethod::Su2],
+            vec![
+                SymmetryMethod::Numbers,
+                SymmetryMethod::Su2,
+                SymmetryMethod::Translation,
+            ],
+            vec![
+                SymmetryMethod::Numbers,
+                SymmetryMethod::Involution,
+                SymmetryMethod::Translation,
+            ],
         ] {
             blocks.extend(build_blocks(space, h, &symmetries, &methods).expect("blocks"));
         }
