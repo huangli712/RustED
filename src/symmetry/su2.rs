@@ -134,7 +134,7 @@ impl Object {
 /// in the order they are given, then the spin-`S` factors. The label
 /// `alpha` is the list of the intermediate total spins of the tree.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Member {
+pub struct Su2Member {
     /// Twice the total spin `S`.
     pub s2: usize,
 
@@ -162,7 +162,7 @@ struct Block {
     from: Sector,
 
     /// The member of every column.
-    members: Vec<Member>,
+    members: Vec<Su2Member>,
 
     /// The `sector.len() x members.len()` transform: the columns are
     /// the members in the Fock basis of the sector.
@@ -291,7 +291,7 @@ impl Su2 {
                         })?;
                         column.push((row, amplitude.scale(ordering_sign(space, &rank, state))));
                     }
-                    members.push(Member {
+                    members.push(Su2Member {
                         s2: multiplet.s2,
                         m2,
                         tree: multiplet.tree.clone(),
@@ -554,7 +554,7 @@ impl Su2 {
                         })?;
                         column.push((row, amplitude.scale(ordering_sign(space, &rank, state))));
                     }
-                    members.push(Member {
+                    members.push(Su2Member {
                         s2: multiplet.s2,
                         m2,
                         tree: multiplet.tree.clone(),
@@ -613,7 +613,7 @@ impl Su2 {
     }
 
     /// The member of every column of the sector `k`.
-    pub fn members(&self, k: usize) -> &[Member] {
+    pub fn members(&self, k: usize) -> &[Su2Member] {
         &self.blocks[k].members
     }
 
@@ -1248,7 +1248,7 @@ mod tests {
             vec![5, 4, 1]
         );
         // the triplet: one member in each of the sectors M = -1, 0, 1
-        let triplet: Vec<Member> = (0..coupled.len())
+        let triplet: Vec<Su2Member> = (0..coupled.len())
             .flat_map(|k| coupled.members(k).iter().cloned())
             .filter(|member| member.s2 == 2)
             .collect();
@@ -1261,42 +1261,42 @@ mod tests {
         assert_eq!(
             coupled.members(2).to_vec(),
             vec![
-                Member {
+                Su2Member {
                     s2: 0,
                     m2: 0,
                     tree: vec![0],
                     occupation: vec![0, 0],
                     rest: 0,
                 },
-                Member {
+                Su2Member {
                     s2: 0,
                     m2: 0,
                     tree: vec![0],
                     occupation: vec![2, 0],
                     rest: 0,
                 },
-                Member {
+                Su2Member {
                     s2: 2,
                     m2: 0,
                     tree: vec![1],
                     occupation: vec![1, 1],
                     rest: 0,
                 },
-                Member {
+                Su2Member {
                     s2: 0,
                     m2: 0,
                     tree: vec![1],
                     occupation: vec![1, 1],
                     rest: 0,
                 },
-                Member {
+                Su2Member {
                     s2: 0,
                     m2: 0,
                     tree: vec![0],
                     occupation: vec![0, 2],
                     rest: 0,
                 },
-                Member {
+                Su2Member {
                     s2: 0,
                     m2: 0,
                     tree: vec![0],

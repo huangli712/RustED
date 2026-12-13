@@ -37,71 +37,132 @@ use crate::symmetry::autopartition;
 /// its eigenvectors. A combination that is not listed is unsupported.
 pub const TABLE: [SupportedCombination; 41] = [
     entry(&[]),
-    entry(&[Method::Numbers]),
-    entry(&[Method::Sz]),
-    entry(&[Method::Numbers, Method::Sz]),
-    entry(&[Method::AutoPartition]),
-    entry(&[Method::Numbers, Method::AutoPartition]),
-    entry(&[Method::Sz, Method::AutoPartition]),
-    entry(&[Method::Numbers, Method::Sz, Method::AutoPartition]),
-    entry(&[Method::Involution]),
-    entry(&[Method::Numbers, Method::Involution]),
-    entry(&[Method::Sz, Method::Involution]),
-    entry(&[Method::Numbers, Method::Sz, Method::Involution]),
-    // `S^2`
-    entry(&[Method::Su2]),
-    entry(&[Method::Numbers, Method::Su2]),
-    entry(&[Method::Sz, Method::Su2]),
-    entry(&[Method::Numbers, Method::Sz, Method::Su2]),
-    // the momenta
-    entry(&[Method::Translation]),
-    entry(&[Method::Numbers, Method::Translation]),
-    entry(&[Method::Sz, Method::Translation]),
-    entry(&[Method::Numbers, Method::Sz, Method::Translation]),
-    entry(&[Method::Involution, Method::Translation]),
-    entry(&[Method::Numbers, Method::Involution, Method::Translation]),
-    entry(&[Method::Sz, Method::Involution, Method::Translation]),
+    entry(&[SymmetryMethod::Numbers]),
+    entry(&[SymmetryMethod::Sz]),
+    entry(&[SymmetryMethod::Numbers, SymmetryMethod::Sz]),
+    entry(&[SymmetryMethod::AutoPartition]),
+    entry(&[SymmetryMethod::Numbers, SymmetryMethod::AutoPartition]),
+    entry(&[SymmetryMethod::Sz, SymmetryMethod::AutoPartition]),
     entry(&[
-        Method::Numbers,
-        Method::Sz,
-        Method::Involution,
-        Method::Translation,
+        SymmetryMethod::Numbers,
+        SymmetryMethod::Sz,
+        SymmetryMethod::AutoPartition,
+    ]),
+    entry(&[SymmetryMethod::Involution]),
+    entry(&[SymmetryMethod::Numbers, SymmetryMethod::Involution]),
+    entry(&[SymmetryMethod::Sz, SymmetryMethod::Involution]),
+    entry(&[
+        SymmetryMethod::Numbers,
+        SymmetryMethod::Sz,
+        SymmetryMethod::Involution,
+    ]),
+    // `S^2`
+    entry(&[SymmetryMethod::Su2]),
+    entry(&[SymmetryMethod::Numbers, SymmetryMethod::Su2]),
+    entry(&[SymmetryMethod::Sz, SymmetryMethod::Su2]),
+    entry(&[
+        SymmetryMethod::Numbers,
+        SymmetryMethod::Sz,
+        SymmetryMethod::Su2,
+    ]),
+    // the momenta
+    entry(&[SymmetryMethod::Translation]),
+    entry(&[SymmetryMethod::Numbers, SymmetryMethod::Translation]),
+    entry(&[SymmetryMethod::Sz, SymmetryMethod::Translation]),
+    entry(&[
+        SymmetryMethod::Numbers,
+        SymmetryMethod::Sz,
+        SymmetryMethod::Translation,
+    ]),
+    entry(&[SymmetryMethod::Involution, SymmetryMethod::Translation]),
+    entry(&[
+        SymmetryMethod::Numbers,
+        SymmetryMethod::Involution,
+        SymmetryMethod::Translation,
+    ]),
+    entry(&[
+        SymmetryMethod::Sz,
+        SymmetryMethod::Involution,
+        SymmetryMethod::Translation,
+    ]),
+    entry(&[
+        SymmetryMethod::Numbers,
+        SymmetryMethod::Sz,
+        SymmetryMethod::Involution,
+        SymmetryMethod::Translation,
     ]),
     // the point group
-    entry(&[Method::PointGroup]),
-    entry(&[Method::Numbers, Method::PointGroup]),
-    entry(&[Method::Sz, Method::PointGroup]),
-    entry(&[Method::Numbers, Method::Sz, Method::PointGroup]),
-    entry(&[Method::Involution, Method::PointGroup]),
-    entry(&[Method::Numbers, Method::Involution, Method::PointGroup]),
-    entry(&[Method::Sz, Method::Involution, Method::PointGroup]),
+    entry(&[SymmetryMethod::PointGroup]),
+    entry(&[SymmetryMethod::Numbers, SymmetryMethod::PointGroup]),
+    entry(&[SymmetryMethod::Sz, SymmetryMethod::PointGroup]),
     entry(&[
-        Method::Numbers,
-        Method::Sz,
-        Method::Involution,
-        Method::PointGroup,
+        SymmetryMethod::Numbers,
+        SymmetryMethod::Sz,
+        SymmetryMethod::PointGroup,
+    ]),
+    entry(&[SymmetryMethod::Involution, SymmetryMethod::PointGroup]),
+    entry(&[
+        SymmetryMethod::Numbers,
+        SymmetryMethod::Involution,
+        SymmetryMethod::PointGroup,
+    ]),
+    entry(&[
+        SymmetryMethod::Sz,
+        SymmetryMethod::Involution,
+        SymmetryMethod::PointGroup,
+    ]),
+    entry(&[
+        SymmetryMethod::Numbers,
+        SymmetryMethod::Sz,
+        SymmetryMethod::Involution,
+        SymmetryMethod::PointGroup,
     ]),
     // `S^2` and the momenta
-    entry(&[Method::Su2, Method::Translation]),
-    entry(&[Method::Numbers, Method::Su2, Method::Translation]),
-    entry(&[Method::Sz, Method::Su2, Method::Translation]),
+    entry(&[SymmetryMethod::Su2, SymmetryMethod::Translation]),
     entry(&[
-        Method::Numbers,
-        Method::Sz,
-        Method::Su2,
-        Method::Translation,
+        SymmetryMethod::Numbers,
+        SymmetryMethod::Su2,
+        SymmetryMethod::Translation,
+    ]),
+    entry(&[
+        SymmetryMethod::Sz,
+        SymmetryMethod::Su2,
+        SymmetryMethod::Translation,
+    ]),
+    entry(&[
+        SymmetryMethod::Numbers,
+        SymmetryMethod::Sz,
+        SymmetryMethod::Su2,
+        SymmetryMethod::Translation,
     ]),
     // `S^2` and the point group
-    entry(&[Method::Su2, Method::PointGroup]),
-    entry(&[Method::Numbers, Method::Su2, Method::PointGroup]),
-    entry(&[Method::Sz, Method::Su2, Method::PointGroup]),
-    entry(&[Method::Numbers, Method::Sz, Method::Su2, Method::PointGroup]),
-    experimental(&[Method::AutoPartition, Method::Su2, Method::PointGroup]),
+    entry(&[SymmetryMethod::Su2, SymmetryMethod::PointGroup]),
+    entry(&[
+        SymmetryMethod::Numbers,
+        SymmetryMethod::Su2,
+        SymmetryMethod::PointGroup,
+    ]),
+    entry(&[
+        SymmetryMethod::Sz,
+        SymmetryMethod::Su2,
+        SymmetryMethod::PointGroup,
+    ]),
+    entry(&[
+        SymmetryMethod::Numbers,
+        SymmetryMethod::Sz,
+        SymmetryMethod::Su2,
+        SymmetryMethod::PointGroup,
+    ]),
+    experimental(&[
+        SymmetryMethod::AutoPartition,
+        SymmetryMethod::Su2,
+        SymmetryMethod::PointGroup,
+    ]),
 ];
 
 /// A symmetry method: a way of cutting the Hilbert space into blocks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Method {
+pub enum SymmetryMethod {
     /// The particle numbers `N_up` and `N_down` fixed by Fock sectors.
     Numbers,
 
@@ -128,7 +189,7 @@ pub enum Method {
 
 /// The verification status of a combination of methods.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Status {
+pub enum CombinationStatus {
     /// The union of the spectra of its blocks is the full spectrum, as
     /// a unit test checks on the 4-site Hubbard ring.
     Verified,
@@ -144,10 +205,10 @@ pub enum Status {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SupportedCombination {
     /// The methods, ascending and without repetition.
-    pub methods: &'static [Method],
+    pub methods: &'static [SymmetryMethod],
 
     /// The verification status.
-    pub status: Status,
+    pub status: CombinationStatus,
 }
 
 /// What the symmetry methods need on top of the Hamiltonian: the
@@ -155,35 +216,38 @@ pub struct SupportedCombination {
 #[derive(Clone, Default)]
 pub struct Symmetries {
     /// The pair `(c_up, c_down)` of every site, for the total spin of
-    /// `Method::Su2`.
+    /// `SymmetryMethod::Su2`.
     pub pairs: Vec<(FactorId, FactorId)>,
 
-    /// The operators of the involutive symmetry for `Method::Involution`,
+    /// The operators of the involutive symmetry for `SymmetryMethod::Involution`,
     /// as `Z2::new` takes them.
     pub involution: Vec<Expr>,
 
     /// The images of the modes under the translation by one lattice
-    /// spacing, for `Method::Translation` and for the rotation of
-    /// `Method::PointGroup`.
+    /// spacing, for `SymmetryMethod::Translation` and for the rotation of
+    /// `SymmetryMethod::PointGroup`.
     pub rotation: Vec<FactorId>,
 
     /// The images of the modes under a reflection, for
-    /// `Method::PointGroup`.
+    /// `SymmetryMethod::PointGroup`.
     pub reflection: Vec<FactorId>,
 }
 
 /// The entry of `TABLE` with the methods `methods`.
-const fn entry(methods: &'static [Method]) -> SupportedCombination {
-    listed(methods, Status::Verified)
+const fn entry(methods: &'static [SymmetryMethod]) -> SupportedCombination {
+    listed(methods, CombinationStatus::Verified)
 }
 
 /// The experimental entry of `TABLE` with the methods `methods`.
-const fn experimental(methods: &'static [Method]) -> SupportedCombination {
-    listed(methods, Status::Experimental)
+const fn experimental(methods: &'static [SymmetryMethod]) -> SupportedCombination {
+    listed(methods, CombinationStatus::Experimental)
 }
 
 /// The entry of `TABLE` with the methods `methods` and the `status`.
-const fn listed(methods: &'static [Method], status: Status) -> SupportedCombination {
+const fn listed(
+    methods: &'static [SymmetryMethod],
+    status: CombinationStatus,
+) -> SupportedCombination {
     SupportedCombination { methods, status }
 }
 
@@ -194,8 +258,8 @@ const fn listed(methods: &'static [Method], status: Status) -> SupportedCombinat
 /// Returns `Error::InvalidInput` for a combination that is not in the
 /// table, naming the first of its largest supported parts in the table
 /// as the fallback.
-pub fn combination(methods: &[Method]) -> Result<&'static SupportedCombination, Error> {
-    let wanted: Vec<Method> = methods
+pub fn combination(methods: &[SymmetryMethod]) -> Result<&'static SupportedCombination, Error> {
+    let wanted: Vec<SymmetryMethod> = methods
         .iter()
         .copied()
         .collect::<BTreeSet<_>>()
@@ -236,21 +300,22 @@ pub fn build_blocks(
     space: &Space,
     hamiltonian: &Expr,
     symmetries: &Symmetries,
-    methods: &[Method],
+    methods: &[SymmetryMethod],
 ) -> Result<Vec<BlockBasis>, Error> {
     let methods = combination(methods)?.methods;
     let sectors = fock_sectors(space, methods)?;
-    if methods.contains(&Method::AutoPartition) {
+    if methods.contains(&SymmetryMethod::AutoPartition) {
         let partition = autopartition(space, &sectors, hamiltonian, &PartitionOpts::default())?;
         return Ok(partition.blocks().to_vec());
     }
-    let spatial = methods.contains(&Method::Translation) || methods.contains(&Method::PointGroup);
+    let spatial = methods.contains(&SymmetryMethod::Translation)
+        || methods.contains(&SymmetryMethod::PointGroup);
     let mut out = Vec::new();
     for sector in &sectors {
         let mut blocks = spatial_blocks(space, sector, symmetries, methods)?;
         match (
-            methods.contains(&Method::Su2),
-            methods.contains(&Method::Involution),
+            methods.contains(&SymmetryMethod::Su2),
+            methods.contains(&SymmetryMethod::Involution),
         ) {
             // `S^2` diagonalized inside the spatial blocks
             (true, _) if spatial => {
@@ -350,7 +415,7 @@ pub fn check_block_invariance(
 ///
 /// # Errors
 /// Returns the errors of `Sector::new`.
-fn fock_sectors(space: &Space, methods: &[Method]) -> Result<Vec<Sector>, Error> {
+fn fock_sectors(space: &Space, methods: &[SymmetryMethod]) -> Result<Vec<Sector>, Error> {
     // the spin-up and the spin-down fermions, and the widest `Sz` the
     // factors carry
     let (mut up, mut down, mut wide) = (0usize, 0usize, 0usize);
@@ -365,7 +430,7 @@ fn fock_sectors(space: &Space, methods: &[Method]) -> Result<Vec<Sector>, Error>
         }
     }
     let mut sectors = Vec::new();
-    if methods.contains(&Method::Numbers) {
+    if methods.contains(&SymmetryMethod::Numbers) {
         for a in 0..=up {
             for b in 0..=down {
                 let sector = Sector::new(space, &[Charge::NUp(a), Charge::NDown(b)])?;
@@ -376,7 +441,7 @@ fn fock_sectors(space: &Space, methods: &[Method]) -> Result<Vec<Sector>, Error>
         }
         return Ok(sectors);
     }
-    if methods.contains(&Method::Sz) || methods.contains(&Method::Su2) {
+    if methods.contains(&SymmetryMethod::Sz) || methods.contains(&SymmetryMethod::Su2) {
         let bound = (up + down + wide) as isize;
         for sz in -bound..=bound {
             let sector = Sector::new(space, &[Charge::Sz(sz)])?;
@@ -401,9 +466,9 @@ fn spatial_blocks(
     space: &Space,
     sector: &Sector,
     symmetries: &Symmetries,
-    methods: &[Method],
+    methods: &[SymmetryMethod],
 ) -> Result<Vec<BlockBasis>, Error> {
-    if methods.contains(&Method::PointGroup) {
+    if methods.contains(&SymmetryMethod::PointGroup) {
         return match PointGroup::new(space, sector, &symmetries.rotation, &symmetries.reflection) {
             Ok(group) => {
                 let mut blocks = Vec::new();
@@ -417,7 +482,7 @@ fn spatial_blocks(
             Err(_) => Ok(vec![BlockBasis::Fock(sector.clone())]),
         };
     }
-    if methods.contains(&Method::Translation) {
+    if methods.contains(&SymmetryMethod::Translation) {
         return match Translation::new(space, sector, &symmetries.rotation) {
             Ok(translation) => {
                 let mut blocks = Vec::new();
@@ -748,7 +813,7 @@ mod tests {
         assert_eq!(full.len(), 256);
         let mut verified = 0;
         for entry in TABLE {
-            if entry.status == Status::Experimental {
+            if entry.status == CombinationStatus::Experimental {
                 continue;
             }
             verified += 1;
@@ -774,7 +839,11 @@ mod tests {
         let sector =
             Sector::new(&model.space, &[Charge::NUp(3), Charge::NDown(3)]).expect("sector");
         assert_eq!(sector.len(), 400);
-        let methods = [Method::Numbers, Method::Su2, Method::PointGroup];
+        let methods = [
+            SymmetryMethod::Numbers,
+            SymmetryMethod::Su2,
+            SymmetryMethod::PointGroup,
+        ];
         let spatial =
             spatial_blocks(&model.space, &sector, &symmetries, &methods).expect("spatial");
         let resolved =
@@ -800,14 +869,14 @@ mod tests {
             &model.space,
             &model.hamiltonian,
             &symmetries,
-            &[Method::Su2, Method::Involution],
+            &[SymmetryMethod::Su2, SymmetryMethod::Involution],
         )
         .expect_err("not in the table");
         assert!(
             err.to_string().ends_with("fall back to [Involution]"),
             "{err}"
         );
-        let methods = [Method::Numbers, Method::PointGroup];
+        let methods = [SymmetryMethod::Numbers, SymmetryMethod::PointGroup];
         let blocks =
             build_blocks(&model.space, &model.hamiltonian, &symmetries, &methods).expect("blocks");
         check_block_invariance(&model.space, &model.hamiltonian, &blocks, 1e-12)
@@ -841,8 +910,16 @@ mod tests {
     /// repetitions of its methods, the empty one included.
     #[test]
     fn lookup_ignores_order_and_repetition() {
-        let found = combination(&[Method::Sz, Method::Numbers, Method::Sz]).expect("entry");
-        assert_eq!(found.methods, &[Method::Numbers, Method::Sz]);
+        let found = combination(&[
+            SymmetryMethod::Sz,
+            SymmetryMethod::Numbers,
+            SymmetryMethod::Sz,
+        ])
+        .expect("entry");
+        assert_eq!(
+            found.methods,
+            &[SymmetryMethod::Numbers, SymmetryMethod::Sz]
+        );
         assert!(combination(&[]).expect("entry").methods.is_empty());
         assert_eq!(TABLE.len(), 41);
     }
@@ -852,20 +929,28 @@ mod tests {
     /// fallback.
     #[test]
     fn unsupported_combinations_name_the_fallback() {
-        let err = combination(&[Method::Numbers, Method::AutoPartition, Method::Involution])
-            .expect_err("not in the table");
+        let err = combination(&[
+            SymmetryMethod::Numbers,
+            SymmetryMethod::AutoPartition,
+            SymmetryMethod::Involution,
+        ])
+        .expect_err("not in the table");
         assert_eq!(
             err.to_string(),
             "invalid input: the combination [Numbers, AutoPartition, Involution] is not supported; fall back to [Numbers, AutoPartition]"
         );
-        let err = combination(&[Method::AutoPartition, Method::Involution])
+        let err = combination(&[SymmetryMethod::AutoPartition, SymmetryMethod::Involution])
             .expect_err("not in the table");
         assert_eq!(
             err.to_string(),
             "invalid input: the combination [AutoPartition, Involution] is not supported; fall back to [AutoPartition]"
         );
-        let err = combination(&[Method::Sz, Method::Involution, Method::AutoPartition])
-            .expect_err("not in the table");
+        let err = combination(&[
+            SymmetryMethod::Sz,
+            SymmetryMethod::Involution,
+            SymmetryMethod::AutoPartition,
+        ])
+        .expect_err("not in the table");
         assert!(
             err.to_string()
                 .ends_with("fall back to [Sz, AutoPartition]"),
@@ -879,20 +964,33 @@ mod tests {
     /// momenta add anything to the point group that contains them.
     #[test]
     fn experimental_and_unsupported_combinations() {
-        let found =
-            combination(&[Method::PointGroup, Method::AutoPartition, Method::Su2]).expect("entry");
+        let found = combination(&[
+            SymmetryMethod::PointGroup,
+            SymmetryMethod::AutoPartition,
+            SymmetryMethod::Su2,
+        ])
+        .expect("entry");
         assert_eq!(
             found.methods,
-            &[Method::AutoPartition, Method::Su2, Method::PointGroup]
+            &[
+                SymmetryMethod::AutoPartition,
+                SymmetryMethod::Su2,
+                SymmetryMethod::PointGroup
+            ]
         );
-        assert_eq!(found.status, Status::Experimental);
-        let err = combination(&[Method::Su2, Method::Involution]).expect_err("not in the table");
+        assert_eq!(found.status, CombinationStatus::Experimental);
+        let err = combination(&[SymmetryMethod::Su2, SymmetryMethod::Involution])
+            .expect_err("not in the table");
         assert!(
             err.to_string().ends_with("fall back to [Involution]"),
             "{err}"
         );
-        let err = combination(&[Method::Su2, Method::Translation, Method::PointGroup])
-            .expect_err("not in the table");
+        let err = combination(&[
+            SymmetryMethod::Su2,
+            SymmetryMethod::Translation,
+            SymmetryMethod::PointGroup,
+        ])
+        .expect_err("not in the table");
         assert!(
             err.to_string().ends_with("fall back to [Su2, Translation]"),
             "{err}"
@@ -909,19 +1007,19 @@ mod tests {
         let model = ring(4, 1.0, 4.0, 2.0);
         let symmetries = symmetries_of(&model);
         for entry in TABLE {
-            if entry.status == Status::Experimental {
+            if entry.status == CombinationStatus::Experimental {
                 continue;
             }
             let methods = entry.methods;
             let has = |method| methods.contains(&method);
-            let orbits = has(Method::Translation)
-                && !has(Method::PointGroup)
-                && !has(Method::Su2)
-                && !has(Method::Involution);
-            let images = has(Method::Involution)
-                && !has(Method::Translation)
-                && !has(Method::PointGroup)
-                && !has(Method::Su2);
+            let orbits = has(SymmetryMethod::Translation)
+                && !has(SymmetryMethod::PointGroup)
+                && !has(SymmetryMethod::Su2)
+                && !has(SymmetryMethod::Involution);
+            let images = has(SymmetryMethod::Involution)
+                && !has(SymmetryMethod::Translation)
+                && !has(SymmetryMethod::PointGroup)
+                && !has(SymmetryMethod::Su2);
             let blocks = build_blocks(&model.space, &model.hamiltonian, &symmetries, methods)
                 .expect("blocks");
             assert!(!blocks.is_empty(), "{methods:?}");
@@ -973,7 +1071,11 @@ mod tests {
             &model.space,
             &model.hamiltonian,
             &symmetries,
-            &[Method::Numbers, Method::Involution, Method::Translation],
+            &[
+                SymmetryMethod::Numbers,
+                SymmetryMethod::Involution,
+                SymmetryMethod::Translation,
+            ],
         )
         .expect("blocks");
         assert!(blocks.iter().all(|block| matches!(

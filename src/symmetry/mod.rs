@@ -18,9 +18,9 @@ mod time_reversal;
 mod z2;
 
 pub use autopartition::{Partition, PartitionOpts};
-pub use combinations::{Method, Status, SupportedCombination, Symmetries};
+pub use combinations::{CombinationStatus, SupportedCombination, Symmetries, SymmetryMethod};
 pub use point_group::{Irrep, PointGroup};
-pub use su2::{AngularObject, Member, Su2};
+pub use su2::{AngularObject, Su2, Su2Member};
 pub use sun::{Orbital, SuN, SuNMember};
 pub use time_reversal::TimeReversal;
 pub use z2::Z2;

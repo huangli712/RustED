@@ -20,7 +20,7 @@ pub use multi_time::{MultiTime, MultiTimeOpts};
 pub use nonlinear::Nonlinear;
 pub use response::Response;
 pub use three_point::{ThreePoint, ThreePointChannel, ThreePointOpts};
-pub use two_particle::{Channel, TwoParticle, TwoParticleOpts};
+pub use two_particle::{TwoParticle, TwoParticleChannel, TwoParticleOpts};
 pub use vertex::{Vertex, VertexOpts};
 
 pub use bosonic::susceptibility;

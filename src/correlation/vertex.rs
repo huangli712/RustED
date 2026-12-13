@@ -7,7 +7,7 @@
 
 use fir::complex::Complex;
 
-use crate::correlation::{Channel, TwoParticle, TwoParticleOpts};
+use crate::correlation::{TwoParticle, TwoParticleChannel, TwoParticleOpts};
 use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::greens::{Lehmann, LehmannOpts};
@@ -21,7 +21,7 @@ use crate::greens::lehmann_single;
 #[derive(Clone, Debug)]
 pub struct VertexOpts {
     /// The channels `(i, j, k, l)`.
-    pub channels: Vec<Channel>,
+    pub channels: Vec<TwoParticleChannel>,
 
     /// Maximal memory of the candidate chains of one channel, in bytes.
     pub budget: usize,
@@ -64,7 +64,7 @@ pub struct Vertex {
     beta: f64,
 
     /// The channels.
-    channels: Vec<Channel>,
+    channels: Vec<TwoParticleChannel>,
 
     /// The two-particle functions.
     chi: TwoParticle,

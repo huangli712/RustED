@@ -19,7 +19,7 @@ use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::Elem;
 
-use crate::symmetry::su2::{Member, Su2};
+use crate::symmetry::su2::{Su2, Su2Member};
 
 use crate::symmetry::su2::lowering;
 
@@ -184,7 +184,7 @@ impl Su2 {
         let q = isize::from(self.pairs()[k].0 == mode) - isize::from(self.pairs()[k].1 == mode);
         let source = self.members(from);
         let target = self.members(to);
-        let labels_of = |members: &[Member]| -> Vec<Label> {
+        let labels_of = |members: &[Su2Member]| -> Vec<Label> {
             members.iter().map(|member| self.label(member)).collect()
         };
         let (ket_labels, bra_labels) = (labels_of(source), labels_of(target));
@@ -216,7 +216,7 @@ impl Su2 {
     /// The label of the `member`: the spin of every object, the pairs
     /// by their occupation, then the spin factors; the total spin of
     /// the first `k` objects for every `k`.
-    fn label(&self, member: &Member) -> Label {
+    fn label(&self, member: &Su2Member) -> Label {
         let mut spins: Vec<usize> = member
             .occupation
             .iter()
