@@ -49,15 +49,15 @@ use rusted::Ftlm;
 use rusted::FtlmOpts;
 use rusted::Heisenberg;
 use rusted::LanczosOpts;
-use rusted::Method;
 use rusted::Model;
 use rusted::Parity;
 use rusted::PartialBlock;
 use rusted::Sector;
 use rusted::Shard;
 use rusted::Space;
-use rusted::Start;
+use rusted::StartKind;
 use rusted::Symmetries;
+use rusted::SymmetryMethod;
 use rusted::Term;
 use rusted::Translation;
 use rusted::Z2;
@@ -847,7 +847,7 @@ fn projected(
         *worst = worst.max(relative(case, "a kept eigenvalue", *x, *y, 0.0));
     }
     let opts = FtlmOpts {
-        start: Start::Random,
+        start: StartKind::Random,
         samples: 4,
         krylov: 100,
         ..FtlmOpts::default()
@@ -982,8 +982,13 @@ fn su2_l8_block() {
     let reference = found.blocks[0].evals[0];
     println!("{case}: the sector, E0 = {reference:.12}");
     let mark = Instant::now();
-    let blocks =
-        build_blocks(space, h, &symmetries, &[Method::Numbers, Method::Su2]).expect("blocks");
+    let blocks = build_blocks(
+        space,
+        h,
+        &symmetries,
+        &[SymmetryMethod::Numbers, SymmetryMethod::Su2],
+    )
+    .expect("blocks");
     let block = blocks
         .iter()
         .find(|block| {

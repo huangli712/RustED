@@ -102,8 +102,8 @@ pub use basis::{Charge, Factor, FactorId, Sector, Space, Spin, State};
 pub use bath::{Bath, BathFit, BathFitOpts, FitStatus, GroupAction, MatrixBath, Permutation};
 pub use blocks::{BlockBasis, Parity, Projection, Translation, Translation2d};
 pub use correlation::{
-    Channel, MultiTime, MultiTimeOpts, Nonlinear, Response, Susceptibility, ThreePoint,
-    ThreePointChannel, ThreePointOpts, TwoParticle, TwoParticleOpts, Vertex, VertexOpts,
+    MultiTime, MultiTimeOpts, Nonlinear, Response, Susceptibility, ThreePoint, ThreePointChannel,
+    ThreePointOpts, TwoParticle, TwoParticleChannel, TwoParticleOpts, Vertex, VertexOpts,
 };
 pub use dense::{Matrix, MatrixRef};
 pub use diagonalization::{
@@ -112,7 +112,9 @@ pub use diagonalization::{
 };
 pub use dmft::{DmftHistory, DmftOpts, DmftStep, Matrices, ScDmftOpts, ScDmftResult, ScDmftStep};
 pub use error::Error;
-pub use greens::{Anomalous, AnomalousOpts, Branch, ContourGreen, Lehmann, LehmannOpts, TermList};
+pub use greens::{
+    Anomalous, AnomalousOpts, ContourBranch, ContourGreen, Lehmann, LehmannOpts, TermList,
+};
 pub use iterative::{
     ArnoldiOpts, Csr, Eigensolver, Lanczos, LanczosOpts, Propagated, PropagatorOpts, ResolventOpts,
     Shard, Shifted,
@@ -125,23 +127,24 @@ pub use models::{
 pub use ops::{Coef, Elem, Entry, Expr, Term, TransitionTable};
 pub use realtime::{
     DiagonalEnsemble, Evolution, EvolutionOpts, Floquet, Hhg, LevelStatistics, Lindblad,
-    LindbladOpts, Pulse, RealTime, StateEvolution, StateOpts, Tracked, Wigner, Window,
+    LindbladOpts, Pulse, RealTime, StateEvolution, StateOpts, Tracked, Wigner, WignerWindow,
 };
 pub use solver::{
     BathMethod, FullSpectrum, GroundState, ImpurityInput, ImpurityOutput, ImpuritySolver,
     LanczosReport, LanczosSolver, ScBath, ScImpurityInput, ScImpurityOutput, SolverMode,
 };
 pub use spectroscopy::{
-    Analysis, Geometry, Light, Phonon, RixsOpts, Rotation, Spectrum, Spectrum2D, Transient,
-    Transition, TransitionKind, XasOpts, XpsOpts,
+    Analyzer, Light, Phonon, RixsOpts, Rotation, ScatteringGeometry, SpectralCurve,
+    SpectralCurve2D, Transient, Transition, TransitionKind, XasOpts, XpsOpts,
 };
 pub use stochastic::{
-    Drude, Dynamics, DynamicsOpts, DynamicsPart, Estimate, Ftlm, FtlmOpts, FtlmPart, Ltlm,
-    LtlmOpts, SpinComponent, Start, Terminator, Tpq, TpqOpts, TpqState, Transport, TransportOpts,
+    Drude, Dynamics, DynamicsOpts, DynamicsPart, DynamicsTerminator, Estimate, Ftlm, FtlmOpts,
+    FtlmPart, Ltlm, LtlmOpts, SpinComponent, StartKind, Tpq, TpqOpts, TpqState, Transport,
+    TransportOpts,
 };
 pub use symmetry::{
-    AngularObject, Irrep, Member, Method, Orbital, Partition, PartitionOpts, PointGroup, Status,
-    Su2, SuN, SuNMember, SupportedCombination, Symmetries, TimeReversal, Z2,
+    AngularObject, CombinationStatus, Irrep, Orbital, Partition, PartitionOpts, PointGroup, Su2,
+    Su2Member, SuN, SuNMember, SupportedCombination, Symmetries, SymmetryMethod, TimeReversal, Z2,
 };
 
 pub use budget::DENSE_BUDGET;

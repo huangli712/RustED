@@ -57,7 +57,7 @@ use rusted::LtlmOpts;
 use rusted::Model;
 use rusted::Sector;
 use rusted::SpinComponent;
-use rusted::Start;
+use rusted::StartKind;
 use rusted::TimeReversal;
 use rusted::TpqOpts;
 use rusted::Translation;
@@ -378,7 +378,7 @@ fn tpq_heisenberg_l22() {
     assert_eq!(sector.len(), 705_432);
     let block = BlockBasis::Fock(sector);
     let opts = TpqOpts {
-        start: Start::Random,
+        start: StartKind::Random,
         samples: 2,
         krylov: 100,
         budget: 4 << 30,

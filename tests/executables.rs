@@ -15,12 +15,12 @@ use std::process::Command;
 
 use fir::complex::Complex;
 use rusted::{
-    Analysis, BathMethod, BlockBasis, Broadening, Charge, CoulombTensor, CrystalField, DiagOpts,
+    Analyzer, BathMethod, BlockBasis, Broadening, Charge, CoulombTensor, CrystalField, DiagOpts,
     Diagonalized, DmftHistory, DmftOpts, Elem, Error, Expr, Factor, FactorId, FullSpectrum,
-    Geometry, Heisenberg, ImpurityInput, ImpurityOutput, ImpuritySolver, InterShell,
-    KanamoriParams, LanczosReport, LanczosSolver, LehmannOpts, Light, Matrix, Model, RealTime,
-    RixsOpts, Sector, Shell, Shells, SolverMode, Space, Spin, Term, ThermalState, Transition,
-    TransitionKind, Width, XasOpts,
+    Heisenberg, ImpurityInput, ImpurityOutput, ImpuritySolver, InterShell, KanamoriParams,
+    LanczosReport, LanczosSolver, LehmannOpts, Light, Matrix, Model, RealTime, RixsOpts,
+    ScatteringGeometry, Sector, Shell, Shells, SolverMode, Space, Spin, Term, ThermalState,
+    Transition, TransitionKind, Width, XasOpts,
 };
 
 use rusted::{
@@ -695,7 +695,7 @@ fn scattering(
     initial: &ThermalState,
     hole: &Diagonalized,
     light: &Light,
-    geometry: Geometry,
+    geometry: ScatteringGeometry,
     opts: &RixsOpts,
 ) -> Vec<Vec<f64>> {
     let incoming =
@@ -933,8 +933,8 @@ fn the_xas_executable_is_the_library() {
         tolerance: 1e-8,
         krylov,
     };
-    for (name, analysis) in [("rixs_pi", Analysis::Pi), ("rixs_sigma", Analysis::Sigma)] {
-        let geometry = Geometry {
+    for (name, analysis) in [("rixs_pi", Analyzer::Pi), ("rixs_sigma", Analyzer::Sigma)] {
+        let geometry = ScatteringGeometry {
             incoming: [0.0, 0.0, -1.0],
             angle: 90.0 * PI / 180.0,
             azimuth: 0.0,
