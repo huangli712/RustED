@@ -11,6 +11,7 @@ mod impurity;
 mod quench;
 mod spin;
 mod xas;
+mod xas_presets;
 
 pub use args::{Key, Kind};
 
