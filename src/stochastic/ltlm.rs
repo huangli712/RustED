@@ -25,7 +25,10 @@ use crate::iterative::{inner, project, tridiagonalize_deflated, tridiagonalize_f
 
 use super::{Draw, Estimate, Ftlm, Held, Limits, Path, Temperatures};
 
-use super::{gaussian_start, over, path, per_draw, quantities, refused, sample_peak, small_problem, stratified, uncountable};
+use super::{
+    gaussian_start, over, path, per_draw, quantities, refused, sample_peak, small_problem,
+    stratified, uncountable,
+};
 
 /// The options of the low-temperature Lanczos correction.
 #[derive(Clone, Debug, PartialEq)]

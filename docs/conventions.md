@@ -1933,7 +1933,7 @@ group the actions generate. A signed permutation takes the orbital `i` to
 
 ## Superconducting impurity
 
-`solve_sc_impurity` of `src/dmft/solver.rs` solves the problem that
+`solve_sc_impurity` of `src/dmft/solver_sc.rs` solves the problem that
 `ScImpurityInput` describes on the finite-temperature full spectrum:
 `normal`, an `ImpurityInput`; `anomalous`, the anomalous hybridization
 `Delta_s,ab(i w_n)` with one matrix per Matsubara index of the normal
@@ -2197,7 +2197,7 @@ where both take the Lanczos recursion.
 
 ## Eigenstate thermalization
 
-`level_statistics` (`src/diagnostics/eth.rs`) takes a spectrum and
+`level_statistics` (`src/realtime/eth.rs`) takes a spectrum and
 returns its `LevelStatistics`: the energies sorted and the ones within
 `1e-12 (1 + |E|)` of their neighbour merged into one level, of the
 degeneracy met and the mean energy, so that a degeneracy makes no
@@ -2341,7 +2341,7 @@ is given.
    double occupancy of one site is refused on a block of a momentum,
    the sum of it over the sites is taken.
  * `reduced_state(space, system, basis, psi)`, in
-   `src/diagnostics/reduced.rs`, is the reduced density matrix of the
+   `src/diagonalization/reduced.rs`, is the reduced density matrix of the
    subsystem in the state `psi`: the states of the sector alone, a
    projected block lifted by `Action::lift`, the amplitudes grouped by
    the configuration of the environment as `reduced_pure` groups them

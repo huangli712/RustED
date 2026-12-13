@@ -11,17 +11,19 @@ use fir::complex::Complex;
 use crate::basis::{Factor, FactorId, Space, Spin};
 use crate::dense::Matrix;
 use crate::diagonalization::{DiagOpts, ThermalState};
-use crate::dmft::solver::{BathMethod, SolverMode, ImpurityInput, ImpurityOutput};
-use crate::dmft::solver_lanczos::LanczosSolver;
 use crate::dmft::BathFitOpts;
+use crate::dmft::solver::{BathMethod, ImpurityInput, ImpurityOutput, SolverMode};
+use crate::dmft::solver_lanczos::LanczosSolver;
 use crate::error::Error;
 use crate::greens::{AnomalousOpts, LehmannOpts};
 use crate::ops::{Elem, Expr};
 
 use crate::diagonalization::diagonalize;
 use crate::dmft::bath_nambu::MERGE;
-use crate::dmft::bath_nambu::{check as check_levels, couplings, delta as delta_nambu, fit as fit_nambu};
-use crate::dmft::solver::{solve_impurity, spectral, conserved_blocks, check, invert};
+use crate::dmft::bath_nambu::{
+    check as check_levels, couplings, delta as delta_nambu, fit as fit_nambu,
+};
+use crate::dmft::solver::{check, conserved_blocks, invert, solve_impurity, spectral};
 use crate::dmft::solver_lanczos::correlators;
 use crate::greens::{anomalous_single, iomega, lehmann_single};
 
@@ -700,8 +702,8 @@ fn wrap(output: ImpurityOutput, bath: Vec<(f64, Matrix)>, bath_residual: f64) ->
 mod tests {
     use super::*;
 
-    use crate::dmft::solver::{ImpuritySolver, FullSpectrum};
     use crate::dense::eigh;
+    use crate::dmft::solver::{FullSpectrum, ImpuritySolver};
     use crate::dmft::uniform_grid;
 
     /// The space of `count` spinless fermionic modes and their ids.

@@ -71,7 +71,13 @@ impl Path {
 
     /// The bytes of the admitted vectors of a start vector of a block of
     /// `dim` states, saturated.
-    pub(super) fn bytes(self, dim: usize, krylov: usize, betas: usize, observables: usize) -> usize {
+    pub(super) fn bytes(
+        self,
+        dim: usize,
+        krylov: usize,
+        betas: usize,
+        observables: usize,
+    ) -> usize {
         self.admitted(krylov, betas, observables)
             .saturating_mul(dim)
             .saturating_mul(size_of::<Complex>())
