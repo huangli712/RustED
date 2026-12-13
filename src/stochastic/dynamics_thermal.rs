@@ -26,8 +26,32 @@ use super::Estimate;
 use super::{stratified, uncountable};
 
 use super::dynamics::{Call, Dynamics, DynamicsOpts, Sample};
+use super::parts::{Kept, Part, Words};
 
 use super::dynamics::{check, check_betas, check_whole, counted, spectra, take_blocks};
+use super::parts::{distinct, splice};
+
+/// How `dynamics_merge` names a start vector and its rows.
+const WORDS: Words = Words {
+    one: "a start vector",
+    rows: "rows",
+    row: "a row",
+    per: "frequencies",
+};
+
+impl Kept for Sample {
+    fn place(&self) -> (usize, usize) {
+        (self.b, self.i)
+    }
+
+    fn shift(&self) -> f64 {
+        self.lines.shift
+    }
+
+    fn rows(&self) -> &[Vec<f64>] {
+        &self.lines.rows
+    }
+}
 
 /// One shard's share of a finite-temperature correlation function, what
 /// `dynamics_thermal_part` returns and `dynamics_merge` takes: the
@@ -512,17 +536,20 @@ pub fn dynamics_merge(parts: &[DynamicsPart]) -> Result<Dynamics, Error> {
             )));
         }
     }
-    for (k, part) in parts.iter().enumerate() {
-        if parts[..k]
-            .iter()
-            .any(|other| other.shard.index == part.shard.index)
-        {
-            return Err(Error::InvalidInput(format!(
-                "{CALLER}: the part {k} is the shard {} of {} a second time",
-                part.shard.index, part.shard.count
-            )));
-        }
-    }
+    let counts: Vec<Vec<usize>> = parts
+        .iter()
+        .map(|part| part.blocks.iter().map(|block| block.count).collect())
+        .collect();
+    let read: Vec<Part<'_, '_, Sample>> = parts
+        .iter()
+        .zip(&counts)
+        .map(|(part, counts)| Part {
+            shard: part.shard,
+            counts,
+            samples: &part.samples,
+        })
+        .collect();
+    distinct(CALLER, &read)?;
     // the rows of the reduction of all the parts and the outputs: within
     // the dense budget, checked before the samples are read
     let width = first.omega.len();
@@ -549,120 +576,8 @@ pub fn dynamics_merge(parts: &[DynamicsPart]) -> Result<Dynamics, Error> {
             limit: DENSE_BUDGET,
         });
     }
-    for (k, part) in parts.iter().enumerate() {
-        for (n, sample) in part.samples.iter().enumerate() {
-            // the samples of a part come in the order of the blocks and
-            // of the start vectors
-            if n > 0 {
-                let before = &part.samples[n - 1];
-                if before.b > sample.b || (before.b == sample.b && before.i >= sample.i) {
-                    return Err(Error::InvalidInput(format!(
-                        "{CALLER}: the samples of the part {k} are not in the order of the blocks \
-                         and of the start vectors, from the sample {n}"
-                    )));
-                }
-            }
-            let Some(block) = part.blocks.get(sample.b) else {
-                return Err(Error::InvalidInput(format!(
-                    "{CALLER}: the part {k} holds a sample of the block {}, the input has {} \
-                     blocks",
-                    sample.b,
-                    part.blocks.len()
-                )));
-            };
-            if sample.i >= block.count {
-                return Err(Error::InvalidInput(format!(
-                    "{CALLER}: the part {k} holds the start vector {} of the block {}, which has \
-                     {}",
-                    sample.i, sample.b, block.count
-                )));
-            }
-            if !part
-                .shard
-                .holds(sample.b % part.shard.count + sample.i % part.shard.count)
-            {
-                return Err(Error::InvalidInput(format!(
-                    "{CALLER}: the part {k}, the shard {} of {}, holds the start vector {} of the \
-                     block {}, not one of its own",
-                    part.shard.index, part.shard.count, sample.i, sample.b
-                )));
-            }
-            if !sample.lines.shift.is_finite() {
-                return Err(Error::InvalidInput(format!(
-                    "{CALLER}: the part {k} holds a start vector of the block {} whose Ritz value \
-                     is not finite",
-                    sample.b
-                )));
-            }
-            if sample.lines.rows.len() != part.betas.len() {
-                return Err(Error::InvalidInput(format!(
-                    "{CALLER}: the part {k} holds a start vector of the block {} with {} rows for \
-                     {} inverse temperatures",
-                    sample.b,
-                    sample.lines.rows.len(),
-                    part.betas.len()
-                )));
-            }
-            for row in &sample.lines.rows {
-                if row.len() != width + 2 {
-                    return Err(Error::InvalidInput(format!(
-                        "{CALLER}: the part {k} holds a start vector of the block {} with a row of \
-                         {} numbers for {} frequencies",
-                        sample.b,
-                        row.len(),
-                        width
-                    )));
-                }
-                if row.iter().any(|x| !x.is_finite()) {
-                    return Err(Error::InvalidInput(format!(
-                        "{CALLER}: the part {k} holds a start vector of the block {} with a row \
-                         that is not finite",
-                        sample.b
-                    )));
-                }
-            }
-        }
-    }
-    // every block with start vectors: the samples of the parts put in
-    // the order of the numbers of the start vectors, each one exactly
-    // once; the blocks whose start vectors are not all here named together
-    let mut gathered: Vec<&Sample> = Vec::new();
-    let mut missing = Vec::new();
-    for (b, block) in first.blocks.iter().enumerate() {
-        if block.count == 0 {
-            continue;
-        }
-        let mut merged: Vec<&Sample> = parts
-            .iter()
-            .flat_map(|part| part.samples.iter().filter(|sample| sample.b == b))
-            .collect();
-        merged.sort_by_key(|sample| sample.i);
-        let numbers: Vec<usize> = merged.iter().map(|sample| sample.i).collect();
-        let absent: Vec<usize> = (0..block.count)
-            .filter(|i| numbers.binary_search(i).is_err())
-            .collect();
-        if !absent.is_empty() {
-            let told = if absent.len() == block.count {
-                ", none of them is here".to_owned()
-            } else if absent.len() <= 16 {
-                format!(", the numbers {absent:?}")
-            } else {
-                format!(", the first is {}", absent[0])
-            };
-            missing.push(format!(
-                "the block {b} misses {} of its {} start vectors{told}",
-                absent.len(),
-                block.count
-            ));
-        }
-        gathered.extend(merged);
-    }
-    if !missing.is_empty() {
-        return Err(Error::InvalidInput(format!(
-            "{CALLER}: the start vectors are not all here: {}",
-            missing.join(", ")
-        )));
-    }
+    let spliced = splice(CALLER, WORDS, &read, first.betas.len(), width + 2, width)?;
+    let gathered: Vec<&Sample> = spliced.into_iter().flatten().collect();
     let dims: Vec<usize> = first.blocks.iter().map(|block| block.dim).collect();
     reduce(
         CALLER,

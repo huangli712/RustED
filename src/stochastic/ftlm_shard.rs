@@ -29,8 +29,18 @@ use super::{over, path, sample_peak, small_problem, uncountable};
 use super::block::at_once;
 
 use super::ftlm::{Call, Contribution, Estimate, Ftlm, FtlmOpts, Progression, Run, Start, Whole};
+use super::parts::{Kept, Part, Words};
 
 use super::ftlm::{assemble, check, note, per_sample, samples_of, start_of, take_block};
+use super::parts::{distinct, splice};
+
+/// How `ftlm_merge` names a start vector and its rows.
+const WORDS: Words = Words {
+    one: "a sample",
+    rows: "rows of traces",
+    row: "a trace",
+    per: "observables",
+};
 
 /// One start vector of a sharded estimate, as a part keeps it: the
 /// position `b` of its block in the complete list of the blocks, its
@@ -46,6 +56,20 @@ struct Sample {
 
     /// The lowest Ritz value of the start vector and its traces.
     contribution: Contribution,
+}
+
+impl Kept for Sample {
+    fn place(&self) -> (usize, usize) {
+        (self.b, self.i)
+    }
+
+    fn shift(&self) -> f64 {
+        self.contribution.shift
+    }
+
+    fn rows(&self) -> &[Vec<f64>] {
+        &self.contribution.rows
+    }
 }
 
 /// One block of the complete list of the input of an estimate as every
@@ -399,17 +423,20 @@ fn gather(parts: &[FtlmPart]) -> Result<Gathered<'_>, Error> {
             )));
         }
     }
-    for (k, part) in parts.iter().enumerate() {
-        if parts[..k]
-            .iter()
-            .any(|other| other.shard.index == part.shard.index)
-        {
-            return Err(Error::InvalidInput(format!(
-                "ftlm_merge: the part {k} is the shard {} of {} a second time",
-                part.shard.index, part.shard.count
-            )));
-        }
-    }
+    let counts: Vec<Vec<usize>> = parts
+        .iter()
+        .map(|part| part.blocks.iter().map(|block| block.count).collect())
+        .collect();
+    let read: Vec<Part<'_, '_, Sample>> = parts
+        .iter()
+        .zip(&counts)
+        .map(|(part, counts)| Part {
+            shard: part.shard,
+            counts,
+            samples: &part.samples,
+        })
+        .collect();
+    distinct("ftlm_merge", &read)?;
     // the rows of the reduction of all the parts, the covariance and the
     // outputs: within the dense budget, checked before the samples are
     let width = first.observables + 3;
@@ -432,124 +459,20 @@ fn gather(parts: &[FtlmPart]) -> Result<Gathered<'_>, Error> {
             limit: DENSE_BUDGET,
         });
     }
-    for (k, part) in parts.iter().enumerate() {
-        for (n, sample) in part.samples.iter().enumerate() {
-            // the samples of a part come in the order of the blocks and
-            // of the start vectors
-            if n > 0 {
-                let before = &part.samples[n - 1];
-                if before.b > sample.b || (before.b == sample.b && before.i >= sample.i) {
-                    return Err(Error::InvalidInput(format!(
-                        "ftlm_merge: the samples of the part {k} are not in the order of the blocks and of the start vectors, from the sample {n}"
-                    )));
-                }
-            }
-            let Some(block) = part.blocks.get(sample.b) else {
-                return Err(Error::InvalidInput(format!(
-                    "ftlm_merge: the part {k} holds a sample of the block {}, the input has {} blocks",
-                    sample.b,
-                    part.blocks.len()
-                )));
-            };
-            if sample.i >= block.count {
-                return Err(Error::InvalidInput(format!(
-                    "ftlm_merge: the part {k} holds the start vector {} of the block {}, which has {}",
-                    sample.i, sample.b, block.count
-                )));
-            }
-            if (sample.b % part.shard.count + sample.i % part.shard.count) % part.shard.count
-                != part.shard.index
-            {
-                return Err(Error::InvalidInput(format!(
-                    "ftlm_merge: the part {k}, the shard {} of {}, holds the start vector {} of the block {}, not one of its own",
-                    part.shard.index, part.shard.count, sample.i, sample.b
-                )));
-            }
-            if !sample.contribution.shift.is_finite() {
-                return Err(Error::InvalidInput(format!(
-                    "ftlm_merge: the part {k} holds a start vector of the block {} whose Ritz value is not finite",
-                    sample.b
-                )));
-            }
-            if sample.contribution.rows.len() != part.betas.len() {
-                return Err(Error::InvalidInput(format!(
-                    "ftlm_merge: the part {k} holds a sample of the block {} with {} rows of traces for {} inverse temperatures",
-                    sample.b,
-                    sample.contribution.rows.len(),
-                    part.betas.len()
-                )));
-            }
-            for row in &sample.contribution.rows {
-                if row.len() != width {
-                    return Err(Error::InvalidInput(format!(
-                        "ftlm_merge: the part {k} holds a sample of the block {} with a trace of {} numbers for {} observables",
-                        sample.b,
-                        row.len(),
-                        first.observables
-                    )));
-                }
-                if row.iter().any(|x| !x.is_finite()) {
-                    return Err(Error::InvalidInput(format!(
-                        "ftlm_merge: the part {k} holds a sample of the block {} with a trace that is not finite",
-                        sample.b
-                    )));
-                }
-            }
-        }
-    }
-    // every block with start vectors: the runs of the parts put in the
-    // order of the numbers of the start vectors, each one exactly once;
-    // the blocks whose start vectors are not all here named together
-    let mut blocks = Vec::new();
-    let mut missing = Vec::new();
-    for (b, block) in first.blocks.iter().enumerate() {
-        // a block without a state has no start vector to find
-        if block.count == 0 {
-            continue;
-        }
-        // the samples of the block in every part: one run each, by the
-        // order of the parts, then by their numbers
-        let runs: Vec<(usize, usize)> = parts
-            .iter()
-            .map(|part| {
-                (
-                    part.samples.partition_point(|sample| sample.b < b),
-                    part.samples.partition_point(|sample| sample.b <= b),
-                )
-            })
-            .collect();
-        let mut merged: Vec<&Sample> = parts
-            .iter()
-            .zip(&runs)
-            .flat_map(|(part, &(next, end))| part.samples[next..end].iter())
-            .collect();
-        merged.sort_by_key(|sample| sample.i);
-        let numbers: Vec<usize> = merged.iter().map(|sample| sample.i).collect();
-        let absent: Vec<usize> = (0..block.count)
-            .filter(|i| numbers.binary_search(i).is_err())
-            .collect();
-        if !absent.is_empty() {
-            let told = if absent.len() == block.count {
-                ", none of them is here".to_owned()
-            } else if absent.len() <= 16 {
-                format!(", the numbers {absent:?}")
-            } else {
-                format!(", the first is {}", absent[0])
-            };
-            missing.push(format!(
-                "the block {b} misses {} of its {} start vectors{told}",
-                absent.len(),
-                block.count
-            ));
-        }
-        blocks.push((block, merged));
-    }
-    if !missing.is_empty() {
-        return Err(Error::InvalidInput(format!(
-            "ftlm_merge: the start vectors are not all here: {}",
-            missing.join(", ")
-        )));
-    }
+    let spliced = splice(
+        "ftlm_merge",
+        WORDS,
+        &read,
+        first.betas.len(),
+        width,
+        first.observables,
+    )?;
+    let blocks = first
+        .blocks
+        .iter()
+        .filter(|block| block.count > 0)
+        .zip(spliced)
+        .collect();
     Ok(Gathered {
         betas: &first.betas,
         observables: first.observables,
