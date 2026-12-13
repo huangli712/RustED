@@ -22,8 +22,9 @@ use crate::bath::MERGE;
 use crate::bath::{check as check_levels, couplings, delta as delta_nambu, fit as fit_nambu};
 use crate::diagonalization::diagonalize;
 use crate::greens::{anomalous_single, iomega, lehmann_single};
+use crate::solver::dyson::spectral;
 use crate::solver::lanczos::correlators;
-use crate::solver::spectrum::{check, conserved_blocks, invert, solve_impurity, spectral};
+use crate::solver::spectrum::{check, conserved_blocks, invert, solve_impurity};
 
 /// The bath of a superconducting impurity problem: a star bath in the
 /// Nambu spinor `(c, c^dag)` of the impurity modes, whose hybridization

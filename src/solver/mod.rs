@@ -7,6 +7,7 @@
 //           temperature and the superconducting impurity
 //
 
+mod dyson;
 mod lanczos;
 mod sc;
 mod spectrum;
@@ -21,8 +22,9 @@ pub use t0::GroundState;
 
 pub use spectrum::solve_impurity;
 
+pub(crate) use dyson::hybridization;
+
 pub(crate) use sc::{normal_path, solve_sc_impurity};
-pub(crate) use spectrum::hybridization;
 
 #[cfg(test)]
-pub(crate) use spectrum::dyson;
+pub(crate) use dyson::dyson;

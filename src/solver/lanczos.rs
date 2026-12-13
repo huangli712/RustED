@@ -24,7 +24,8 @@ use crate::diagonalization::enumerate_by_weight;
 use crate::greens::iomega;
 use crate::iterative::{arnoldi_resolvent, inner, norm};
 use crate::ops::apply_elem;
-use crate::solver::spectrum::{build, conserved_blocks, dyson, hybridization, real_axis, spectral};
+use crate::solver::dyson::{dyson, hybridization, real_axis, spectral};
+use crate::solver::spectrum::{build, conserved_blocks};
 use crate::solver::t0::seed;
 
 /// What `correlators` returns: `G` on the Matsubara points, `F` there,

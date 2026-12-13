@@ -19,7 +19,8 @@ use crate::greens::iomega;
 use crate::iterative::lanczos;
 use crate::iterative::orthogonalize;
 use crate::ops::apply_elem;
-use crate::solver::spectrum::{build, dyson, hybridization, real_axis, spectral};
+use crate::solver::dyson::{dyson, hybridization, real_axis, spectral};
+use crate::solver::spectrum::build;
 
 /// The Ritz residual asked of the ground state.
 const GROUND_TOL: f64 = 1e-12;
