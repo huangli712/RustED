@@ -12,7 +12,7 @@ use crate::error::Error;
 use crate::models::{Hopping, Lattice, Model};
 use crate::ops::{Elem, Expr, Term};
 
-use crate::models::lattice::{at, bond_terms, chemical_potential, fermions};
+use crate::models::hopping::{at, bond_terms, chemical_potential, fermions};
 use crate::ops::constant;
 
 /// The parameters of a Kondo model: a localized spin coupled by the

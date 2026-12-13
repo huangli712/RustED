@@ -12,7 +12,7 @@ use crate::error::Error;
 use crate::models::{Hopping, Lattice, Model};
 use crate::ops::{Elem, Expr, Term};
 
-use crate::models::lattice::{at, bond_terms, chemical_potential, fermions, steps};
+use crate::models::hopping::{at, bond_terms, chemical_potential, fermions, steps};
 
 /// A Hubbard cluster of `n_sites` sites with one orbital per site, in
 /// the form of the Feynman reference: the spin-orbital `(i, sigma)`
