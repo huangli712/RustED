@@ -17,9 +17,9 @@ use crate::diagonalization::{Diagonalized, ThermalState};
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
 
-use crate::capacity::DENSE_BUDGET;
+use crate::budget::DENSE_BUDGET;
 
-use crate::capacity::ensure;
+use crate::budget::ensure;
 use crate::greens::iomega;
 
 /// The orderings of the three operators at positive times by decreasing

@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/symmetry/block.rs
+// File    : src/blocks/block.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the basis of a block: a Fock sector or its projection
 //
@@ -11,13 +11,13 @@ use std::sync::OnceLock;
 use fir::complex::Complex;
 
 use crate::basis::{Sector, State};
+use crate::blocks::{ImageBasis, Orbit2Basis, OrbitBasis};
 use crate::dense::Matrix;
 use crate::error::Error;
-use crate::symmetry::{ImageBasis, Orbit2Basis, OrbitBasis};
 
-use crate::capacity::DENSE_BUDGET;
+use crate::budget::DENSE_BUDGET;
 
-use crate::capacity::{dense, ensure};
+use crate::budget::{dense, ensure};
 
 /// How the transform of a projection is held.
 #[derive(Clone)]
@@ -318,8 +318,8 @@ mod tests {
     use crate::basis::Factor;
     use crate::basis::Space;
     use crate::basis::Spin;
-    use crate::symmetry::Orbit;
-    use crate::symmetry::Parity;
+    use crate::blocks::Orbit;
+    use crate::blocks::Parity;
 
     /// A space of two fermions.
     fn space() -> Space {

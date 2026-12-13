@@ -8,11 +8,11 @@
 use fir::complex::Complex;
 
 use crate::basis::Space;
+use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::iterative::PropagatorOpts;
 use crate::models::{Hopping, Lattice};
 use crate::ops::Action;
-use crate::symmetry::BlockBasis;
 
 use crate::iterative::exp_iht;
 use crate::models::{current_at, hubbard_peierls};

@@ -10,11 +10,11 @@ use std::mem::size_of;
 
 use fir::complex::Complex;
 
-use crate::capacity::DENSE_BUDGET;
+use crate::budget::DENSE_BUDGET;
 use crate::dense::Matrix;
 use crate::error::Error;
 
-use crate::capacity::{dense, ensure};
+use crate::budget::{dense, ensure};
 use crate::iterative::{inner, norm};
 
 /// A direction left below this multiple of the norm of the vector it was

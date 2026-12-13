@@ -13,17 +13,17 @@ use std::sync::OnceLock;
 use fir::complex::Complex;
 
 use crate::basis::Space;
+use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
 use crate::error::Error;
 use crate::iterative::LanczosOpts;
 use crate::iterative::Shard;
 use crate::lineshape::Broadening;
 use crate::ops::{Action, Expr};
-use crate::symmetry::BlockBasis;
 
-use crate::capacity::{DENSE_BUDGET, EIGH_COPIES};
+use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
-use crate::capacity::dense;
+use crate::budget::dense;
 use crate::diagonalization::{diagonalize_lowest, diagonalize_thermal};
 use crate::iterative::{inner, tridiagonalize};
 use crate::lineshape::line;
@@ -1833,10 +1833,10 @@ mod tests {
     use super::*;
 
     use crate::basis::{Charge, FactorId, Sector};
+    use crate::blocks::Projection;
     use crate::iterative::Krylov;
     use crate::models::{Heisenberg, Model};
     use crate::ops::{Elem, Term};
-    use crate::symmetry::Projection;
 
     use crate::dense::Matrix;
     use crate::dense::eigh;

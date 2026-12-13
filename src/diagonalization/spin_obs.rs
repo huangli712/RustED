@@ -110,9 +110,9 @@ mod tests {
     use std::f64::consts::PI;
 
     use crate::basis::{Factor, Sector, Space, Spin};
+    use crate::blocks::BlockBasis;
     use crate::diagonalization::DiagOpts;
     use crate::models::{Heisenberg, Model};
-    use crate::symmetry::BlockBasis;
 
     use crate::diagonalization::diagonalize;
     use crate::models::heisenberg_model;

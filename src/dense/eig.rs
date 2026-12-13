@@ -12,9 +12,9 @@ use fir::complex::Complex;
 use crate::dense::Matrix;
 use crate::error::Error;
 
-use crate::capacity::{DENSE_BUDGET, EIGH_COPIES};
+use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
-use crate::capacity::ensure;
+use crate::budget::ensure;
 use crate::dense::householder::eigh_complex as householder_complex;
 use crate::dense::householder::eigh_real as householder_real;
 use crate::dense::jacobi::{eigh_complex, eigh_real, hermiticity_violation};

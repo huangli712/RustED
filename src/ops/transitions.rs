@@ -15,15 +15,15 @@ use std::mem::size_of;
 use fir::complex::Complex;
 
 use crate::basis::{Factor, Sector, Space, State};
+use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
 use crate::error::Error;
 use crate::iterative::Csr;
 use crate::ops::{Elem, Expr};
-use crate::symmetry::BlockBasis;
 
-use crate::capacity::DENSE_BUDGET;
+use crate::budget::DENSE_BUDGET;
 
-use crate::capacity::{dense, ensure};
+use crate::budget::{dense, ensure};
 use crate::dense::hermiticity;
 use crate::ops::apply_term;
 
@@ -551,8 +551,8 @@ mod tests {
     use std::sync::Arc;
 
     use crate::basis::{Charge, FactorId, Spin};
+    use crate::blocks::Projection;
     use crate::ops::{Coef, Term};
-    use crate::symmetry::Projection;
 
     use crate::models::hubbard_chain;
     use crate::ops::hermitian_pair;

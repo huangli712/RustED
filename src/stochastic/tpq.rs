@@ -12,12 +12,12 @@ use std::mem::size_of;
 use fir::complex::Complex;
 
 use crate::basis::Space;
+use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::iterative::{Krylov, Product, Tridiagonal};
 use crate::ops::{Action, Expr};
-use crate::symmetry::BlockBasis;
 
-use crate::capacity::DENSE_BUDGET;
+use crate::budget::DENSE_BUDGET;
 
 use crate::iterative::{inner, normalize, tridiagonalize, tridiagonalize_free};
 

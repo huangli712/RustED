@@ -12,7 +12,7 @@ use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::greens::{Lehmann, LehmannOpts};
 
-use crate::capacity::DENSE_BUDGET;
+use crate::budget::DENSE_BUDGET;
 
 use crate::correlation::two_particle;
 use crate::greens::lehmann_single;

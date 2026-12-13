@@ -8,10 +8,11 @@
 use fir::complex::Complex;
 
 use crate::basis::Space;
+use crate::blocks::BlockBasis;
 use crate::diagonalization::{BlockSpectrum, Diagonalized};
 use crate::error::Error;
 use crate::ops::{Action, Expr};
-use crate::symmetry::{BlockBasis, TimeReversal};
+use crate::symmetry::TimeReversal;
 
 /// The Kramers partners of the eigenvectors of a block: `T v` for every
 /// eigenvector `v`, in the order of the eigenvalues.
@@ -124,11 +125,11 @@ mod tests {
     use super::*;
 
     use crate::basis::{Charge, FactorId, Sector};
+    use crate::blocks::Projection;
     use crate::dense::Matrix;
     use crate::diagonalization::DiagOpts;
     use crate::models::{Exchange, Hopping, Lattice, Model};
     use crate::ops::{Elem, Term};
-    use crate::symmetry::Projection;
 
     use crate::diagonalization::diagonalize;
     use crate::models::{heisenberg_lattice, hubbard_lattice};

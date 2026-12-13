@@ -13,14 +13,14 @@ use std::mem::size_of;
 use fir::complex::Complex;
 
 use crate::basis::{FactorId, Sector, Space, State};
+use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
-use crate::symmetry::BlockBasis;
 
-use crate::capacity::DENSE_BUDGET;
+use crate::budget::DENSE_BUDGET;
 
-use crate::capacity::{dense, ensure, two_time};
+use crate::budget::{dense, ensure};
 use crate::dense::eigh;
 
 /// Squared distance below which two step Hamiltonians share their
@@ -1187,13 +1187,41 @@ fn check_matrix(a: &Matrix, dim: usize, what: &str) -> Result<(), Error> {
     Ok(())
 }
 
+/// The bytes of the history of a two-time evolution of `nsteps` steps
+/// on the pairs of connected blocks `(D_to, D_from)`: the rectangular
+/// block of every pair is stored at each of the `nsteps + 1` times,
+/// `(nsteps + 1) sum D_to D_from 16`.
+fn history(pairs: &[(usize, usize)], nsteps: usize) -> usize {
+    pairs
+        .iter()
+        .map(|&(to, from)| dense(to, from, 1))
+        .fold(0, usize::saturating_add)
+        .saturating_mul(nsteps.saturating_add(1))
+}
+
+/// The bytes of a two-time evolution of `nsteps` steps on the pairs
+/// of connected blocks `(D_to, D_from)` bridged by the tracked
+/// operators, one pair per bridged block and operator: its history and
+/// the four working matrices of the order `D_max` of the largest
+/// block, `(nsteps + 1) sum D_to D_from 16 + 4 D_max^2 16`. One block
+/// of `D = 512` on `N_t = 300` steps takes `1,279,262,720` bytes,
+/// below the accepted peak of 1.24 GiB.
+fn two_time(pairs: &[(usize, usize)], nsteps: usize) -> usize {
+    let largest = pairs
+        .iter()
+        .flat_map(|&(to, from)| [to, from])
+        .max()
+        .unwrap_or(0);
+    history(pairs, nsteps).saturating_add(dense(largest, largest, 4))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     use crate::basis::{Factor, Spin};
+    use crate::blocks::Projection;
     use crate::greens::LehmannOpts;
-    use crate::symmetry::Projection;
 
     use crate::greens::lehmann_single;
 
@@ -2041,5 +2069,24 @@ mod tests {
         }
         assert!(evo.greens_mixed(FactorId::new(9), 0, 1.0).is_err());
         assert!(evo.greens_mixed(mode, 3, 1.0).is_err());
+    }
+
+    /// The two-time gate of the roadmap: one block of `D = 512` on
+    /// `N_t = 300` steps takes `1,279,262,720` bytes, below the
+    /// accepted peak of 1.24 GiB; on block pairs the history is the
+    /// rectangular blocks times the number of times, the working
+    /// matrices those of the largest block.
+    #[test]
+    fn the_two_time_estimates_are_those_of_the_roadmap() {
+        assert_eq!(two_time(&[(512, 512)], 300), 1_279_262_720);
+        assert!((two_time(&[(512, 512)], 300) as f64) < 1.24 * 1_073_741_824.0);
+        assert_eq!(two_time(&[], 300), 0);
+        let pairs = [(2, 3), (3, 2), (3, 3)];
+        assert_eq!(history(&pairs, 4), 5 * (6 + 6 + 9) * 16);
+        assert_eq!(two_time(&pairs, 4), 5 * 21 * 16 + 4 * 9 * 16);
+        assert_eq!(
+            two_time(&[(usize::MAX, usize::MAX)], usize::MAX),
+            usize::MAX
+        );
     }
 }

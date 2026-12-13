@@ -11,10 +11,10 @@ use std::slice::from_ref;
 use fir::complex::Complex;
 
 use crate::basis::{FactorId, Space};
+use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::iterative::PropagatorOpts;
 use crate::ops::{Action, Expr};
-use crate::symmetry::BlockBasis;
 
 use crate::check_block_invariance;
 use crate::diagonalization::{entanglement_entropy, reduced_state};
@@ -357,6 +357,7 @@ mod tests {
     use super::*;
 
     use crate::basis::{Charge, Factor, Sector, Spin};
+    use crate::blocks::Translation;
     use crate::dense::Matrix;
     use crate::diagonalization::DiagOpts;
     use crate::iterative::LanczosOpts;
@@ -364,7 +365,6 @@ mod tests {
     use crate::ops::{Elem, Term};
     use crate::realtime::{EvolutionOpts, RealTime, Tracked};
     use crate::stochastic::TpqOpts;
-    use crate::symmetry::Translation;
 
     use crate::dense::eigh;
     use crate::diagonalization::{

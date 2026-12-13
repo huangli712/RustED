@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/dmft/bath_fit.rs
+// File    : src/bath/bath_fit.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : a star bath fitted to a hybridization function by the
 //           Levenberg-Marquardt method with an analytic Jacobian
@@ -10,12 +10,12 @@ use std::f64::consts::PI;
 
 use fir::complex::Complex;
 
+use crate::bath::Bath;
 use crate::dense::Matrix;
-use crate::dmft::Bath;
 use crate::error::Error;
 
+use crate::bath::fit_matsubara;
 use crate::dense::eigh;
-use crate::dmft::fit_matsubara;
 
 /// Relative tolerance of the eigenvalues of the damped normal matrix:
 /// the smaller ones are discarded.
@@ -401,7 +401,7 @@ pub fn fit_star(
 mod tests {
     use super::*;
 
-    use crate::dmft::uniform_grid;
+    use crate::bath::uniform_grid;
 
     /// The Matsubara data of the star bath `poles` `(eps_a, v_a)`:
     /// `n` frequencies at the inverse temperature `beta`.

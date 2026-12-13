@@ -13,10 +13,10 @@ use crate::diagonalization::{Diagonalized, ThermalState};
 use crate::error::Error;
 use crate::ops::Expr;
 
-use crate::capacity::DENSE_BUDGET;
+use crate::budget::DENSE_BUDGET;
 use crate::ops::HERMITICITY_TOLERANCE;
 
-use crate::capacity::{dense, ensure};
+use crate::budget::{dense, ensure};
 
 /// The tolerance of an imaginary part of a response function: the
 /// `1e-12` fold of its real scale.
@@ -474,11 +474,11 @@ mod tests {
     use super::*;
 
     use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
+    use crate::blocks::BlockBasis;
     use crate::diagonalization::DiagOpts;
     use crate::models::{Exchange, Hopping, Lattice};
     use crate::ops::{Elem, Term};
     use crate::realtime::StateOpts;
-    use crate::symmetry::BlockBasis;
 
     use crate::correlation::response;
     use crate::dense::eigh;

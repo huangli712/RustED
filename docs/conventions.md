@@ -1894,7 +1894,7 @@ part is made of unbroadened lines `(Delta, w)`, gathered in
 
 ## Bath symmetries
 
-The tools of `src/dmft/bath_symmetry.rs` act on the star bath as levels
+The tools of `src/bath/bath_symmetry.rs` act on the star bath as levels
 `(eps_k, W_k)`, the input of `MatrixBath::from_star`. The orbitals of the
 weights are the fermionic modes of the impurity, the spin-up orbital `2 a`
 before the spin-down orbital `2 a + 1` of every site `a`.
@@ -1933,7 +1933,7 @@ group the actions generate. A signed permutation takes the orbital `i` to
 
 ## Superconducting impurity
 
-`solve_sc_impurity` of `src/dmft/solver_sc.rs` solves the problem that
+`solve_sc_impurity` of `src/solver/sc.rs` solves the problem that
 `ScImpurityInput` describes on the finite-temperature full spectrum:
 `normal`, an `ImpurityInput`; `anomalous`, the anomalous hybridization
 `Delta_s,ab(i w_n)` with one matrix per Matsubara index of the normal
@@ -1947,7 +1947,7 @@ and takes the Matsubara data only.
   `anomalous_single`, the blocks of the holes `G~ = -G*` and `F^dag = -F*`,
   the entrywise conjugates without a transpose.
 * `ScBath::Given(levels)` is a star bath in that spinor, the levels of
-  `src/dmft/bath_nambu.rs`: positive energies ascending, every residue a
+  `src/bath/bath_nambu.rs`: positive energies ascending, every residue a
   Hermitian positive semidefinite matrix of order `2 n`. Its
   hybridization function is
   `Delta_N(z) = sum_k R_k / (z - eps_k) + tau_x R_k^T tau_x / (z + eps_k)`,
@@ -2104,7 +2104,7 @@ occupations, the residual and the deviation of the bath.
   one fixed point (the numbers in `benches/log.md`).
 ## Finite-temperature Lanczos impurity solver
 
-`LanczosSolver` (`src/dmft/solver_lanczos.rs`) is the impurity solver
+`LanczosSolver` (`src/solver/lanczos.rs`) is the impurity solver
 for an impurity whose full spectrum is out of reach:
 `SolverMode::Lanczos` in the input, and `solve_with_report(input)`
 returns the `LanczosReport` beside the output. The Matsubara and the

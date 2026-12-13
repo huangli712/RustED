@@ -19,9 +19,9 @@ use crate::error::Error;
 use crate::iterative::Rng;
 use crate::ops::Action;
 
-use crate::capacity::{DENSE_BUDGET, EIGH_COPIES};
+use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
-use crate::capacity::dense;
+use crate::budget::dense;
 use crate::iterative::normalize;
 
 /// How the start vectors of a block are handled: the Krylov basis kept,

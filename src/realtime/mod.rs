@@ -27,6 +27,8 @@ pub use quench::RealTime;
 pub use state::{StateEvolution, StateOpts};
 pub use wigner::{Wigner, Window};
 
+pub use lindblad::LIND_BLAD_DIM;
+
 pub use drive::{drive, halving_error, midpoint_steps};
 pub use eth::{diagonal_ensemble, kullback_leibler, level_statistics};
 pub use floquet::{floquet, floquet_error};

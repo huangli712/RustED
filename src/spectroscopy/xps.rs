@@ -139,10 +139,10 @@ mod tests {
 
     use crate::atomic::{CoulombTensor, InterShell, Shell, Shells};
     use crate::basis::{Factor, FactorId, Sector, Space, Spin};
+    use crate::blocks::BlockBasis;
     use crate::diagonalization::DiagOpts;
     use crate::models::{Hopping, Lattice};
     use crate::ops::Term;
-    use crate::symmetry::BlockBasis;
 
     use crate::atomic::{coulomb_expr, spin_orbit};
     use crate::diagonalization::diagonalize;

@@ -319,9 +319,9 @@ mod tests {
     use std::f64::consts::PI;
 
     use crate::basis::{Charge, Sector};
+    use crate::blocks::{BlockBasis, Projection};
     use crate::dense::Matrix;
     use crate::diagonalization::DiagOpts;
-    use crate::symmetry::{BlockBasis, Projection};
 
     use crate::diagonalization::diagonalize;
 

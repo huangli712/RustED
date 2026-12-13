@@ -259,9 +259,9 @@ mod tests {
     use super::*;
 
     use crate::basis::{Sector, Space, Spin};
+    use crate::blocks::BlockBasis;
     use crate::diagonalization::DiagOpts;
     use crate::greens::LehmannOpts;
-    use crate::symmetry::BlockBasis;
 
     use crate::diagonalization::diagonalize;
     use crate::greens::lehmann_single;

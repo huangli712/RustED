@@ -12,7 +12,7 @@ use std::mem::size_of;
 use crate::basis::{Factor, FactorId, Ranking, Space, Spin, State};
 use crate::error::Error;
 
-use crate::capacity::DENSE_BUDGET;
+use crate::budget::DENSE_BUDGET;
 
 /// Charges accumulated over the slots visited so far: `(n_up, n_down,
 /// 2 S^z)`.
@@ -620,10 +620,10 @@ mod tests {
 
     use fir::complex::Complex;
 
+    use crate::blocks::BlockBasis;
     use crate::dense::Matrix;
     use crate::diagonalization::DiagOpts;
     use crate::ops::{Elem, Expr, Term};
-    use crate::symmetry::BlockBasis;
 
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;

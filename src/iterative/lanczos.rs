@@ -22,7 +22,7 @@ use crate::dense::Matrix;
 use crate::error::Error;
 use crate::iterative::Shard;
 
-use crate::capacity::DENSE_BUDGET;
+use crate::budget::DENSE_BUDGET;
 
 use crate::dense::eigh;
 use crate::iterative::davidson_deflated;

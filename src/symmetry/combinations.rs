@@ -14,12 +14,11 @@ use std::ops::Range;
 use fir::complex::Complex;
 
 use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
+use crate::blocks::{BlockBasis, Parity, Projection, Translation};
 use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::{Elem, Expr, Term};
-use crate::symmetry::{
-    BlockBasis, Parity, PartitionOpts, PointGroup, Projection, Su2, Translation, Z2,
-};
+use crate::symmetry::{PartitionOpts, PointGroup, Su2, Z2};
 
 use crate::dense::eigh;
 use crate::symmetry::autopartition;
@@ -669,9 +668,9 @@ mod tests {
     use super::*;
 
     use crate::basis::{Charge, FactorId, Sector, Spin};
+    use crate::blocks::{BlockBasis, Kind};
     use crate::diagonalization::{DiagOpts, Diagonalized};
     use crate::models::Model;
-    use crate::symmetry::{BlockBasis, Kind};
 
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_cluster;

@@ -11,9 +11,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use fir::complex::Complex;
 
 use crate::basis::{Factor, FactorId, Sector, Space, State};
+use crate::blocks::{BlockBasis, Projection};
 use crate::dense::Matrix;
 use crate::error::Error;
-use crate::symmetry::{BlockBasis, Projection};
 
 /// The amplitudes whose squared norm falls below this value are
 /// dropped.

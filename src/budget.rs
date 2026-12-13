@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/capacity.rs
+// File    : src/budget.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the bytes the requests are billed for and the budgets they
 //           are checked against
@@ -21,12 +21,6 @@ use crate::error::Error;
 /// order 5000 takes about 400 MiB and is admitted.
 pub const DENSE_BUDGET: usize = 2 << 30;
 
-/// The largest dimension the Lindblad evolution accepts. The bound
-/// limits the storage of the stages, it does not make a stiff generator
-/// tractable: the explicit pair needs steps of the scale of the
-/// fastest rate.
-pub const LIND_BLAD_DIM: usize = 128;
-
 /// The number of dense matrices the eigendecomposition of a block works
 /// on: the complex Householder path holds the matrix itself, its
 /// reduced copy, the transformation, the product with the eigenvectors
@@ -41,34 +35,6 @@ pub fn dense(rows: usize, cols: usize, copies: usize) -> usize {
         .and_then(|n| n.checked_mul(copies))
         .and_then(|n| n.checked_mul(size_of::<Complex>()))
         .unwrap_or(usize::MAX)
-}
-
-/// The bytes of the history of a two-time evolution of `nsteps` steps
-/// on the pairs of connected blocks `(D_to, D_from)`: the rectangular
-/// block of every pair is stored at each of the `nsteps + 1` times,
-/// `(nsteps + 1) sum D_to D_from 16`.
-fn history(pairs: &[(usize, usize)], nsteps: usize) -> usize {
-    pairs
-        .iter()
-        .map(|&(to, from)| dense(to, from, 1))
-        .fold(0, usize::saturating_add)
-        .saturating_mul(nsteps.saturating_add(1))
-}
-
-/// The bytes of a two-time evolution of `nsteps` steps on the pairs
-/// of connected blocks `(D_to, D_from)` bridged by the tracked
-/// operators, one pair per bridged block and operator: its history and
-/// the four working matrices of the order `D_max` of the largest
-/// block, `(nsteps + 1) sum D_to D_from 16 + 4 D_max^2 16`. One block
-/// of `D = 512` on `N_t = 300` steps takes `1,279,262,720` bytes,
-/// below the accepted peak of 1.24 GiB.
-pub fn two_time(pairs: &[(usize, usize)], nsteps: usize) -> usize {
-    let largest = pairs
-        .iter()
-        .flat_map(|&(to, from)| [to, from])
-        .max()
-        .unwrap_or(0);
-    history(pairs, nsteps).saturating_add(dense(largest, largest, 4))
 }
 
 /// `Error::CapacityExceeded` when the `requested` bytes exceed the
@@ -94,25 +60,6 @@ mod tests {
         assert_eq!(dense(4900, 4900, 5), 5 * 384_160_000);
         assert_eq!(dense(usize::MAX, 2, 1), usize::MAX);
         assert_eq!(dense(2, 2, usize::MAX), usize::MAX);
-    }
-
-    /// The two-time gate of the roadmap: one block of `D = 512` on
-    /// `N_t = 300` steps takes `1,279,262,720` bytes, below the
-    /// accepted peak of 1.24 GiB; on block pairs the history is the
-    /// rectangular blocks times the number of times, the working
-    /// matrices those of the largest block.
-    #[test]
-    fn the_two_time_estimates_are_those_of_the_roadmap() {
-        assert_eq!(two_time(&[(512, 512)], 300), 1_279_262_720);
-        assert!((two_time(&[(512, 512)], 300) as f64) < 1.24 * 1_073_741_824.0);
-        assert_eq!(two_time(&[], 300), 0);
-        let pairs = [(2, 3), (3, 2), (3, 3)];
-        assert_eq!(history(&pairs, 4), 5 * (6 + 6 + 9) * 16);
-        assert_eq!(two_time(&pairs, 4), 5 * 21 * 16 + 4 * 9 * 16);
-        assert_eq!(
-            two_time(&[(usize::MAX, usize::MAX)], usize::MAX),
-            usize::MAX
-        );
     }
 
     /// Over the budget is `Error::CapacityExceeded` with the bytes,

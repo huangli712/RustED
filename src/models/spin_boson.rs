@@ -81,9 +81,9 @@ mod tests {
     use super::*;
 
     use crate::basis::Sector;
+    use crate::blocks::BlockBasis;
     use crate::dense::Matrix;
     use crate::diagonalization::{DiagOpts, Diagonalized};
-    use crate::symmetry::BlockBasis;
 
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;

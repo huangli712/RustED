@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/dmft/solver_lanczos.rs
+// File    : src/solver/lanczos.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the impurity solver on the lowest eigenpairs of the blocks,
 //           the resolvents by the Arnoldi factorization
@@ -11,21 +11,21 @@ use std::cell::Cell;
 use fir::complex::Complex;
 
 use crate::basis::{FactorId, Sector, Space};
+use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
-use crate::dmft::{ImpurityInput, ImpurityOutput, ImpuritySolver};
 use crate::error::Error;
 use crate::iterative::{ArnoldiOpts, LanczosOpts};
 use crate::ops::{Action, Elem, Expr};
-use crate::symmetry::BlockBasis;
+use crate::solver::{ImpurityInput, ImpurityOutput, ImpuritySolver};
 
-use crate::capacity::DENSE_BUDGET;
+use crate::budget::DENSE_BUDGET;
 
 use crate::diagonalization::enumerate_by_weight;
-use crate::dmft::solver::{build, conserved_blocks, dyson, hybridization, real_axis, spectral};
-use crate::dmft::solver_t0::seed;
 use crate::greens::iomega;
 use crate::iterative::{arnoldi_resolvent, inner, norm};
 use crate::ops::apply_elem;
+use crate::solver::spectrum::{build, conserved_blocks, dyson, hybridization, real_axis, spectral};
+use crate::solver::t0::seed;
 
 /// What `correlators` returns: `G` on the Matsubara points, `F` there,
 /// `G` on the points of the real axis, the occupations of the modes and
@@ -538,11 +538,11 @@ mod tests {
 
     use crate::basis::{Factor, Spin};
     use crate::diagonalization::{DiagOpts, ThermalState};
-    use crate::dmft::{BathMethod, FullSpectrum, SolverMode};
     use crate::greens::{AnomalousOpts, LehmannOpts};
+    use crate::solver::{BathMethod, FullSpectrum, SolverMode};
 
+    use crate::bath::uniform_grid;
     use crate::diagonalization::diagonalize;
-    use crate::dmft::uniform_grid;
     use crate::greens::{anomalous_single, lehmann_single};
 
     /// The space of one orbital, `up` then `down`, and its modes.

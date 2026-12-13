@@ -9,9 +9,9 @@
 use fir::complex::Complex;
 
 use crate::basis::{Factor, FactorId, Sector, Space, State};
+use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::ops::{Action, Expr};
-use crate::symmetry::BlockBasis;
 
 /// The time reversal `T = U K` of the states of a sector, `K` the complex
 /// conjugation: on the fermions

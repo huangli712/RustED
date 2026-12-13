@@ -23,19 +23,19 @@ use rayon::iter::{
 use rayon::slice::ParallelSliceMut;
 
 use crate::basis::{Sector, Space, State};
+use crate::blocks::{BlockBasis, Kind};
 use crate::dense::Matrix;
 use crate::error::Error;
 use crate::iterative::Csr;
-use crate::symmetry::{BlockBasis, Kind};
 
+use crate::blocks::{ImageBasis, Orbit2Basis, OrbitBasis, OrbitTables};
 use crate::ops::step::Step;
 use crate::ops::{Compiled, Entry, Expr, TransitionTable};
-use crate::symmetry::{ImageBasis, Orbit2Basis, OrbitBasis, OrbitTables};
 
-use crate::capacity::DENSE_BUDGET;
+use crate::budget::DENSE_BUDGET;
 use crate::ops::HERMITICITY_TOLERANCE;
 
-use crate::capacity::ensure;
+use crate::budget::ensure;
 use crate::ops::carried;
 use crate::ops::compile;
 use crate::ops::step::adjoint_of;
@@ -1974,10 +1974,11 @@ mod tests {
     use super::*;
 
     use crate::basis::{Charge, Factor, FactorId, Spin};
+    use crate::blocks::{Kind, Parity, Projection, Translation};
     use crate::dense::Matrix;
     use crate::models::Heisenberg;
     use crate::ops::{Elem, Term};
-    use crate::symmetry::{Kind, Method, Parity, PointGroup, Projection, Translation, Z2};
+    use crate::symmetry::{Method, PointGroup, Z2};
     use crate::testing::Rng;
 
     use crate::iterative::orthogonalize;

@@ -12,9 +12,9 @@ use std::mem;
 use fir::complex::Complex;
 
 use crate::basis::{Factor, FactorId, Sector, Space, State};
+use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
-use crate::symmetry::BlockBasis;
 
 use crate::ops::apply_term;
 

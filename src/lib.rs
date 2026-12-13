@@ -52,31 +52,35 @@
 //!   (`LanczosSolver`)
 //!
 //! The modules are private and their public items are re-exported flat.
-//! `basis` builds the Fock sectors, `ops` the operator expressions and
-//! spin operators, `dense` and `iterative` the dense and the iterative
-//! linear algebra, `lineshape` the Gaussian, Lorentzian and Voigt line
-//! shapes, `diagonalization` the exact and the partial diagonalization,
-//! the thermal states, the reduced density matrices and the entropies,
-//! the Kramers partners and the static spin observables, `stochastic`
-//! the finite-temperature Lanczos, canonical TPQ and Krylov dynamics,
-//! `greens` and `correlation` the Green's and Lehmann correlation
-//! functions, `realtime` the propagation in time with the level
-//! statistics and the diagonal ensemble of a quench, `symmetry` the
-//! conserved charges and the blocks of a sector or of its projection,
-//! `atomic` the angular momentum algebra, crystal fields, Coulomb
-//! tensors and atomic data, `models` the Hubbard, Kanamori, spin, Kondo,
-//! spin-boson and impurity models, `spectroscopy` the X-ray spectra,
-//! `dmft` the impurity solver, the bath discretizations, the bath
-//! symmetries and the mean-field loop. The executable `rusted` takes
-//! the commands `dmft`, `impurity`, `spin`, `quench` and `xas` from
-//! `src/cli`; `rusted dmft` picks its impurity solver by `--solver`.
+//! `basis` builds the Fock sectors, `blocks` the symmetry-adapted block
+//! bases, `ops` the operator expressions and spin operators, `dense` and
+//! `iterative` the dense and the iterative linear algebra, `lineshape`
+//! the Gaussian, Lorentzian and Voigt line shapes, `diagonalization` the
+//! exact and the partial diagonalization, the thermal states, the
+//! reduced density matrices and the entropies, the Kramers partners and
+//! the static spin observables, `stochastic` the finite-temperature
+//! Lanczos, canonical TPQ and Krylov dynamics, `greens` and
+//! `correlation` the Green's and Lehmann correlation functions,
+//! `realtime` the propagation in time with the level statistics and the
+//! diagonal ensemble of a quench, `symmetry` the conserved charges and
+//! the symmetries cutting a sector into blocks, `atomic` the angular
+//! momentum algebra, crystal fields, Coulomb tensors and atomic data,
+//! `models` the Hubbard, Kanamori, spin, Kondo, spin-boson and impurity
+//! models, `spectroscopy` the X-ray spectra, `bath` the
+//! discretizations, the fits and the symmetries of a star bath,
+//! `solver` the impurity solvers, `dmft` the mean-field loop. The
+//! executable `rusted` takes the commands `dmft`, `impurity`, `spin`,
+//! `quench` and `xas` from `src/cli`; `rusted dmft` picks its
+//! impurity solver by `--solver`.
 //!
 
 #![forbid(unsafe_code)]
 
 mod atomic;
 mod basis;
-mod capacity;
+mod bath;
+mod blocks;
+mod budget;
 mod correlation;
 mod dense;
 mod diagonalization;
@@ -88,12 +92,15 @@ mod lineshape;
 mod models;
 mod ops;
 mod realtime;
+mod solver;
 mod spectroscopy;
 mod stochastic;
 mod symmetry;
 
 pub use atomic::{AtomicShells, CoulombTensor, CrystalField, InterShell, Shell, Shells, Wybourne};
 pub use basis::{Charge, Factor, FactorId, Sector, Space, Spin, State};
+pub use bath::{Bath, BathFit, BathFitOpts, FitStatus, GroupAction, MatrixBath, Permutation};
+pub use blocks::{BlockBasis, Parity, Projection, Translation, Translation2d};
 pub use correlation::{
     Channel, MultiTime, MultiTimeOpts, Nonlinear, Response, Susceptibility, ThreePoint,
     ThreePointChannel, ThreePointOpts, TwoParticle, TwoParticleOpts, Vertex, VertexOpts,
@@ -103,12 +110,7 @@ pub use diagonalization::{
     BlockSpectrum, DiagOpts, Diagonalized, GroundLevel, Kramers, PartialBlock, PartialSpectrum,
     PartialThermal, SpinCorrelation, ThermalState, Truncated,
 };
-pub use dmft::{
-    Bath, BathFit, BathFitOpts, BathMethod, DmftHistory, DmftOpts, DmftStep, FitStatus,
-    FullSpectrum, GroundState, GroupAction, ImpurityInput, ImpurityOutput, ImpuritySolver,
-    LanczosReport, LanczosSolver, Matrices, MatrixBath, Permutation, ScBath, ScDmftOpts,
-    ScDmftResult, ScDmftStep, ScImpurityInput, ScImpurityOutput, SolverMode,
-};
+pub use dmft::{DmftHistory, DmftOpts, DmftStep, Matrices, ScDmftOpts, ScDmftResult, ScDmftStep};
 pub use error::Error;
 pub use greens::{Anomalous, AnomalousOpts, Branch, ContourGreen, Lehmann, LehmannOpts, TermList};
 pub use iterative::{
@@ -125,6 +127,10 @@ pub use realtime::{
     DiagonalEnsemble, Evolution, EvolutionOpts, Floquet, Hhg, LevelStatistics, Lindblad,
     LindbladOpts, Pulse, RealTime, StateEvolution, StateOpts, Tracked, Wigner, Window,
 };
+pub use solver::{
+    BathMethod, FullSpectrum, GroundState, ImpurityInput, ImpurityOutput, ImpuritySolver,
+    LanczosReport, LanczosSolver, ScBath, ScImpurityInput, ScImpurityOutput, SolverMode,
+};
 pub use spectroscopy::{
     Analysis, Geometry, Light, Phonon, RixsOpts, Rotation, Spectrum, Spectrum2D, Transient,
     Transition, TransitionKind, XasOpts, XpsOpts,
@@ -134,18 +140,22 @@ pub use stochastic::{
     LtlmOpts, SpinComponent, Start, Terminator, Tpq, TpqOpts, TpqState, Transport, TransportOpts,
 };
 pub use symmetry::{
-    AngularObject, BlockBasis, Irrep, Member, Method, Orbital, Parity, Partition, PartitionOpts,
-    PointGroup, Projection, Status, Su2, SuN, SuNMember, SupportedCombination, Symmetries,
-    TimeReversal, Translation, Translation2d, Z2,
+    AngularObject, Irrep, Member, Method, Orbital, Partition, PartitionOpts, PointGroup, Status,
+    Su2, SuN, SuNMember, SupportedCombination, Symmetries, TimeReversal, Z2,
 };
 
-pub use capacity::{DENSE_BUDGET, LIND_BLAD_DIM};
+pub use budget::DENSE_BUDGET;
+pub use realtime::LIND_BLAD_DIM;
 pub use symmetry::TABLE;
 
 pub use atomic::{
     angular_momentum, atom_data, atom_keys, clebsch_gordan, coulomb_expr, crystal_field,
     crystal_field_wybourne, cubic_f, edge_data, edge_data_all, elements, gaunt, jj_basis,
     spin_orbit, wigner_3j,
+};
+pub use bath::{
+    break_symmetry, fit_imtime, fit_matrix, fit_matsubara, fit_star, refine_star, symmetrize,
+    uniform_grid,
 };
 pub use correlation::{
     response, response_functions, susceptibility, three_point, two_particle, vertex,
@@ -156,10 +166,7 @@ pub use diagonalization::{
     partial_trace, reduced_evolution_operator, reduced_pure, reduced_state, reduced_thermal,
     renyi_entropy, spin_correlation, spin_magnetization, spin_structure_factor,
 };
-pub use dmft::{
-    bethe_delta, bethe_dmft, bethe_g, bethe_sc_dmft, break_symmetry, fit_imtime, fit_matrix,
-    fit_matsubara, fit_star, refine_star, solve_impurity, symmetrize, uniform_grid,
-};
+pub use dmft::{bethe_delta, bethe_dmft, bethe_g, bethe_sc_dmft};
 pub use greens::{anomalous_single, contour_green, iomega, lehmann_single, moments};
 pub use iterative::{arnoldi_resolvent, davidson, exp_iht, lanczos, resolvent};
 pub use models::{
@@ -176,6 +183,7 @@ pub use realtime::{
     diagonal_ensemble, drive, evolve_quench, evolve_state, floquet, floquet_error, halving_error,
     hhg, kullback_leibler, level_statistics, lindblad, midpoint_steps, otoc,
 };
+pub use solver::solve_impurity;
 pub use spectroscopy::{
     euler, franck_condon, outgoing_operators, rixs, rixs_lanczos, rixs_transient, rotated_light,
     rotated_scattering, rotation, spectroscopy_sectors, transition_operators, xas, xas_lanczos,

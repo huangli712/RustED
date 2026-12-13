@@ -8,12 +8,12 @@
 use fir::complex::Complex;
 
 use crate::dense::Matrix;
-use crate::dmft::{BathMethod, ImpurityInput, ImpurityOutput, ImpuritySolver};
 use crate::error::Error;
+use crate::solver::{BathMethod, ImpurityInput, ImpurityOutput, ImpuritySolver};
 
 use crate::dense::eigh;
 
-use crate::dmft::solver::hybridization;
+use crate::solver::hybridization;
 
 /// A list of matrices as nested arrays of their real and imaginary
 /// parts, the two parts entry by entry.
@@ -572,12 +572,12 @@ mod tests {
     use super::*;
 
     use crate::basis::{Factor, FactorId, Space, Spin};
-    use crate::dmft::{FullSpectrum, SolverMode};
     use crate::ops::{Elem, Expr};
+    use crate::solver::{FullSpectrum, SolverMode};
 
-    use crate::dmft::solver::dyson;
     use crate::greens::iomega;
     use crate::ops::constant;
+    use crate::solver::dyson;
 
     /// The solver of one mode without interaction and without bath:
     /// `G = (i omega + mu - Delta)^{-1}`, whatever the bath.

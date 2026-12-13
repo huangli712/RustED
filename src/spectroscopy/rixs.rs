@@ -350,11 +350,11 @@ mod tests {
     use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
     use crate::basis::{Factor, FactorId, Sector, Space, Spin, State};
+    use crate::blocks::{BlockBasis, Projection};
     use crate::dense::eigh;
     use crate::diagonalization::{DiagOpts, diagonalize};
     use crate::ops::{Elem, Term};
     use crate::spectroscopy::XasOpts;
-    use crate::symmetry::{BlockBasis, Projection};
 
     use crate::spectroscopy::{rixs_lanczos, xas_transient};
     use crate::testing::coherent_levels;

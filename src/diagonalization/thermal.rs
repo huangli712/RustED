@@ -9,11 +9,11 @@
 use fir::complex::Complex;
 
 use crate::basis::FactorId;
+use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
-use crate::symmetry::BlockBasis;
 
 /// A thermal state whose weights below a cutoff are masked, with the
 /// weight the masking carried away.

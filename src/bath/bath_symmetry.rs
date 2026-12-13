@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/dmft/bath_symmetry.rs
+// File    : src/bath/bath_symmetry.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the symmetries of a star bath: the average over a symmetry
 //           group and a field that breaks the symmetry
@@ -410,7 +410,7 @@ pub fn break_symmetry(
 mod tests {
     use super::*;
 
-    use crate::dmft::MatrixBath;
+    use crate::bath::MatrixBath;
 
     use crate::dense::eigh;
 

@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/dmft/solver_sc.rs
+// File    : src/solver/sc.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the superconducting impurity solver: the Nambu star bath, the
 //           Lehmann Nambu Green's function and the normal path
@@ -9,23 +9,21 @@
 use fir::complex::Complex;
 
 use crate::basis::{Factor, FactorId, Space, Spin};
+use crate::bath::BathFitOpts;
 use crate::dense::Matrix;
 use crate::diagonalization::{DiagOpts, ThermalState};
-use crate::dmft::BathFitOpts;
-use crate::dmft::solver::{BathMethod, ImpurityInput, ImpurityOutput, SolverMode};
-use crate::dmft::solver_lanczos::LanczosSolver;
 use crate::error::Error;
 use crate::greens::{AnomalousOpts, LehmannOpts};
 use crate::ops::{Elem, Expr};
+use crate::solver::lanczos::LanczosSolver;
+use crate::solver::spectrum::{BathMethod, ImpurityInput, ImpurityOutput, SolverMode};
 
+use crate::bath::MERGE;
+use crate::bath::{check as check_levels, couplings, delta as delta_nambu, fit as fit_nambu};
 use crate::diagonalization::diagonalize;
-use crate::dmft::bath_nambu::MERGE;
-use crate::dmft::bath_nambu::{
-    check as check_levels, couplings, delta as delta_nambu, fit as fit_nambu,
-};
-use crate::dmft::solver::{check, conserved_blocks, invert, solve_impurity, spectral};
-use crate::dmft::solver_lanczos::correlators;
 use crate::greens::{anomalous_single, iomega, lehmann_single};
+use crate::solver::lanczos::correlators;
+use crate::solver::spectrum::{check, conserved_blocks, invert, solve_impurity, spectral};
 
 /// The bath of a superconducting impurity problem: a star bath in the
 /// Nambu spinor `(c, c^dag)` of the impurity modes, whose hybridization
@@ -407,7 +405,7 @@ fn nambu_output(
 ///
 /// # Errors
 /// Returns the errors of `pairing`.
-pub(super) fn normal_path(input: &ScImpurityInput) -> Result<bool, Error> {
+pub(crate) fn normal_path(input: &ScImpurityInput) -> Result<bool, Error> {
     let normal = &input.normal;
     let orbitals = normal.modes.len();
     let paired = pairing(normal)?.raw().iter().any(|z| *z != Complex::ZERO);
@@ -702,9 +700,9 @@ fn wrap(output: ImpurityOutput, bath: Vec<(f64, Matrix)>, bath_residual: f64) ->
 mod tests {
     use super::*;
 
+    use crate::bath::uniform_grid;
     use crate::dense::eigh;
-    use crate::dmft::solver::{FullSpectrum, ImpuritySolver};
-    use crate::dmft::uniform_grid;
+    use crate::solver::spectrum::{FullSpectrum, ImpuritySolver};
 
     /// The space of `count` spinless fermionic modes and their ids.
     fn modes(count: usize) -> (Space, Vec<FactorId>) {

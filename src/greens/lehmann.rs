@@ -18,9 +18,9 @@ use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
 
-use crate::capacity::DENSE_BUDGET;
+use crate::budget::DENSE_BUDGET;
 
-use crate::capacity::{dense, ensure};
+use crate::budget::{dense, ensure};
 
 /// The Lehmann terms of one pair of connected blocks with its
 /// energies and its kernels, `None` for a channel without one.
@@ -404,9 +404,9 @@ mod tests {
     use std::f64::consts::PI;
 
     use crate::basis::{Charge, Factor, Sector, Space, Spin};
+    use crate::blocks::BlockBasis;
     use crate::diagonalization::{DiagOpts, ThermalState};
     use crate::ops::Term;
-    use crate::symmetry::BlockBasis;
 
     use crate::diagonalization::diagonalize;
     use crate::testing::{atom, empty_level, hubbard, quarter_level, thermal};

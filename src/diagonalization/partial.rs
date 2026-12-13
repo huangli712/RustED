@@ -12,10 +12,10 @@ use std::cell::Cell;
 use fir::complex::Complex;
 
 use crate::basis::Space;
+use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::iterative::Shard;
 use crate::iterative::{Eigensolver, LanczosOpts};
-use crate::symmetry::BlockBasis;
 
 use crate::iterative::solve;
 use crate::ops::{Action, Expr};
@@ -1057,10 +1057,11 @@ mod tests {
     use super::*;
 
     use crate::basis::{Charge, Factor, FactorId, Sector, Spin};
+    use crate::blocks::{Kind, Parity, Projection, Translation};
     use crate::diagonalization::{DiagOpts, Diagonalized, ThermalState};
     use crate::iterative::Shard;
     use crate::ops::{Elem, Term};
-    use crate::symmetry::{Kind, Method, Parity, PointGroup, Projection, Translation, Z2};
+    use crate::symmetry::{Method, PointGroup, Z2};
 
     use crate::dense::{Matrix, eigh};
     use crate::diagonalization::diagonalize;

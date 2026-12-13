@@ -180,10 +180,10 @@ mod tests {
 
     use crate::atomic::{CoulombTensor, Shell, Shells};
     use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
+    use crate::blocks::BlockBasis;
     use crate::diagonalization::DiagOpts;
     use crate::lineshape::{Broadening, Width};
     use crate::ops::{Elem, Term};
-    use crate::symmetry::BlockBasis;
 
     use crate::atomic::{coulomb_expr, spin_orbit};
     use crate::diagonalization::diagonalize;

@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/symmetry/translation.rs
+// File    : src/blocks/translation.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the translation of the fermionic modes of a Fock sector
 //           and the projections onto its momenta
@@ -15,9 +15,9 @@ use std::mem::size_of;
 use fir::complex::Complex;
 
 use crate::basis::{Factor, FactorId, Sector, Space, State};
+use crate::blocks::{Kind, Projection};
 use crate::dense::Matrix;
 use crate::error::Error;
-use crate::symmetry::{Kind, Projection};
 
 /// An orbit of the states of the sector under the translation, its
 /// amplitudes being exactly `+1` or `-1`.
@@ -391,7 +391,7 @@ impl Translation {
     }
 
     /// The image of every mode as a slot.
-    pub(super) fn target(&self) -> &[usize] {
+    pub(crate) fn target(&self) -> &[usize] {
         &self.target
     }
 
@@ -536,9 +536,9 @@ mod tests {
     use std::f64::consts::FRAC_1_SQRT_2;
 
     use crate::basis::{Charge, Spin};
+    use crate::blocks::BlockBasis;
     use crate::diagonalization::{DiagOpts, Diagonalized};
     use crate::models::Model;
-    use crate::symmetry::BlockBasis;
 
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;

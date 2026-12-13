@@ -7,10 +7,10 @@
 //
 
 use crate::basis::Space;
+use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::ops::Expr;
 use crate::realtime::{Evolution, EvolutionOpts, Tracked};
-use crate::symmetry::BlockBasis;
 
 /// The step Hamiltonians of the midpoint rule for the driven
 /// Hamiltonian `h(t)`: the step `k` of the `nt` steps of width `dt`

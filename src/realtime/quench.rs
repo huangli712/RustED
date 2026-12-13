@@ -9,11 +9,11 @@
 use fir::complex::Complex;
 
 use crate::basis::Space;
+use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
 use crate::diagonalization::{DiagOpts, Diagonalized, ThermalState};
 use crate::error::Error;
 use crate::ops::Expr;
-use crate::symmetry::BlockBasis;
 
 use crate::diagonalization::diagonalize;
 

@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/dmft/solver.rs
+// File    : src/solver/spectrum.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the impurity solvers: the finite-temperature full spectrum
 //           mode, the Dyson equation and the occupations
@@ -11,19 +11,18 @@ use std::f64::consts::PI;
 use fir::complex::Complex;
 
 use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
+use crate::bath::{Bath, BathFitOpts, MatrixBath};
+use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
 use crate::diagonalization::{DiagOpts, ThermalState};
-use crate::dmft::solver_lanczos::LanczosSolver;
-use crate::dmft::solver_t0::GroundState;
-use crate::dmft::{Bath, BathFitOpts, MatrixBath};
 use crate::error::Error;
 use crate::greens::LehmannOpts;
 use crate::ops::{Elem, Expr};
-use crate::symmetry::BlockBasis;
+use crate::solver::lanczos::LanczosSolver;
+use crate::solver::t0::GroundState;
 
+use crate::bath::{chain, fit_imtime, fit_matrix, fit_matsubara, fit_star};
 use crate::diagonalization::diagonalize;
-use crate::dmft::bath_discretize::chain;
-use crate::dmft::{fit_imtime, fit_matrix, fit_matsubara, fit_star};
 use crate::greens::{iomega, lehmann_single};
 use crate::ops::constant;
 
@@ -597,7 +596,7 @@ pub(super) fn invert(a: &Matrix) -> Result<Matrix, Error> {
 ///
 /// # Errors
 /// Returns the errors of `Bath::delta`.
-pub(super) fn hybridization(
+pub(crate) fn hybridization(
     input: &ImpurityInput,
     baths: &[Option<Bath>],
     matrix: Option<&MatrixBath>,
@@ -684,7 +683,7 @@ fn self_energy(z: Complex, mu: f64, delta: &Matrix, green: &Matrix) -> Result<Ma
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a singular Green's function.
-pub(super) fn dyson(
+pub(crate) fn dyson(
     input: &ImpurityInput,
     delta: &[Matrix],
     g: &[Matrix],
@@ -844,8 +843,8 @@ pub(super) fn conserved_blocks(
 mod tests {
     use super::*;
 
+    use crate::bath::uniform_grid;
     use crate::dense::eigh;
-    use crate::dmft::uniform_grid;
 
     /// The space of `count` spinless fermionic modes and their ids.
     fn modes(count: usize) -> (Space, Vec<FactorId>) {

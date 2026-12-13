@@ -526,10 +526,10 @@ mod tests {
     use super::*;
 
     use crate::basis::{Factor, FactorId, Sector, Space, Spin};
+    use crate::blocks::BlockBasis;
     use crate::diagonalization::{DiagOpts, ThermalState};
     use crate::ops::{Elem, Term};
     use crate::realtime::RealTime;
-    use crate::symmetry::BlockBasis;
     use crate::testing::Rng;
 
     use crate::dense::eigh;

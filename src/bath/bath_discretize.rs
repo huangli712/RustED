@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/dmft/bath_discretize.rs
+// File    : src/bath/bath_discretize.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : a hybridization function discretized into a bath: a
 //           positive measure on a fixed grid by non-negative least
@@ -302,7 +302,7 @@ impl MatrixBath {
     ///
     /// # Errors
     /// Returns the errors of `eigh`.
-    pub(super) fn couplings(&self) -> Result<Vec<Matrix>, Error> {
+    pub(crate) fn couplings(&self) -> Result<Vec<Matrix>, Error> {
         self.weights
             .iter()
             .map(|weight| {
@@ -659,7 +659,7 @@ fn assemble(grid: &[f64], weights: Vec<f64>, residual: f64) -> Result<Bath, Erro
 /// Returns `Error::InvalidInput` for an energy or a weight that is not
 /// finite, for a negative weight and for a measure without positive
 /// weight.
-pub(super) fn chain(levels: &[(f64, f64)], residual: f64) -> Result<Bath, Error> {
+pub(crate) fn chain(levels: &[(f64, f64)], residual: f64) -> Result<Bath, Error> {
     let mut poles: Vec<(f64, f64)> = Vec::with_capacity(levels.len());
     for &(eps, w) in levels {
         if !eps.is_finite() || !w.is_finite() || w < 0.0 {

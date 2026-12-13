@@ -17,9 +17,9 @@ use crate::diagonalization::{Diagonalized, ThermalState};
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
 
-use crate::capacity::DENSE_BUDGET;
+use crate::budget::DENSE_BUDGET;
 
-use crate::capacity::ensure;
+use crate::budget::ensure;
 
 /// The blocks an operator leads to from one block, with the matrix
 /// elements between the eigenstates of the two blocks.

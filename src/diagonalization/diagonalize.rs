@@ -17,14 +17,14 @@ use std::mem::take;
 use fir::complex::Complex;
 
 use crate::basis::{Sector, Space, State};
+use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::{Expr, TransitionTable};
-use crate::symmetry::BlockBasis;
 
-use crate::capacity::{DENSE_BUDGET, EIGH_COPIES};
+use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
-use crate::capacity::{dense, ensure};
+use crate::budget::{dense, ensure};
 use crate::dense::eigh_threaded;
 use crate::ops::to_dense;
 
@@ -776,9 +776,9 @@ mod tests {
     use std::f64::consts::FRAC_1_SQRT_2;
 
     use crate::basis::{Charge, Factor, FactorId, Spin};
+    use crate::blocks::Projection;
     use crate::greens::{LehmannOpts, lehmann_single};
     use crate::ops::{Elem, Term};
-    use crate::symmetry::Projection;
 
     use crate::testing::Rng;
 

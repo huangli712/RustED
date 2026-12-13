@@ -12,17 +12,17 @@ use std::mem::size_of;
 use fir::complex::Complex;
 
 use crate::basis::{Factor, FactorId, Space};
+use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::lineshape::Broadening;
 use crate::ops::{Action, Elem, Expr, Term};
-use crate::symmetry::BlockBasis;
 
 use super::dynamics::{Call, Places};
 use super::{DynamicsOpts, Held, Limits};
 
-use crate::capacity::EIGH_COPIES;
+use crate::budget::EIGH_COPIES;
 
-use crate::capacity::dense;
+use crate::budget::dense;
 use crate::diagonalization::{diagonalize_lowest, diagonalize_thermal};
 use crate::iterative::{inner, tridiagonalize_deflated};
 use crate::lineshape::line;

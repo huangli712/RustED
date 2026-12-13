@@ -11,16 +11,14 @@ use crate::basis::FactorId;
 use crate::dense::Matrix;
 use crate::diagonalization::DiagOpts;
 use crate::dmft::bethe::DmftOpts;
-use crate::dmft::solver::ImpurityInput;
-use crate::dmft::solver_sc::{ScBath, ScImpurityInput};
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
+use crate::solver::{ImpurityInput, ScBath, ScImpurityInput};
 
-use crate::dmft::bath_nambu::delta as delta_nambu;
+use crate::bath::delta as delta_nambu;
 use crate::dmft::bethe::{difference, distance, dot, mixed};
-use crate::dmft::solver::hybridization;
-use crate::dmft::solver_sc::{normal_path, solve_sc_impurity};
 use crate::greens::iomega;
+use crate::solver::{hybridization, normal_path, solve_sc_impurity};
 
 /// The settings of the superconducting loop on the Bethe lattice.
 #[derive(Clone, Debug, PartialEq)]
@@ -390,11 +388,12 @@ mod tests {
     use super::*;
 
     use crate::basis::{Factor, Space, Spin};
-    use crate::dmft::solver::ImpurityInput;
-    use crate::dmft::{BathFitOpts, BathMethod, FullSpectrum, Matrices, SolverMode};
+    use crate::bath::BathFitOpts;
+    use crate::dmft::Matrices;
+    use crate::solver::{BathMethod, FullSpectrum, ImpurityInput, SolverMode};
 
-    use crate::dmft::bath_nambu::fit as fit_nambu;
-    use crate::dmft::{bethe_delta, bethe_dmft, bethe_g, uniform_grid};
+    use crate::bath::{fit as fit_nambu, uniform_grid};
+    use crate::dmft::{bethe_delta, bethe_dmft, bethe_g};
 
     /// The thermodynamics and the Hamiltonian of the impurity.
     struct Case {

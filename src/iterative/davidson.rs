@@ -16,10 +16,10 @@ use crate::dense::Matrix;
 use crate::error::Error;
 use crate::iterative::{Lanczos, LanczosOpts, Product, Rng};
 
-use crate::capacity::{DENSE_BUDGET, EIGH_COPIES};
+use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 use crate::iterative::{MIN_KRYLOV, SEED};
 
-use crate::capacity::{dense, ensure};
+use crate::budget::{dense, ensure};
 use crate::dense::eigh;
 use crate::iterative::{
     complement, inner, norm, normalize, note_pass, note_start, project, random_unit, retained,

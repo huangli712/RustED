@@ -14,9 +14,9 @@ use fir::complex::Complex;
 use crate::error::Error;
 use crate::iterative::Product;
 
-use crate::capacity::DENSE_BUDGET;
+use crate::budget::DENSE_BUDGET;
 
-use crate::capacity::ensure;
+use crate::budget::ensure;
 use crate::iterative::norm;
 use crate::iterative::tridiagonalize_free;
 

@@ -14,13 +14,13 @@ use std::cell::RefCell;
 use fir::complex::Complex;
 
 use crate::basis::Space;
+use crate::blocks::BlockBasis;
 use crate::diagonalization::Noise;
 use crate::error::Error;
 use crate::iterative::Shard;
 use crate::ops::{Action, Expr};
-use crate::symmetry::BlockBasis;
 
-use crate::capacity::DENSE_BUDGET;
+use crate::budget::DENSE_BUDGET;
 
 use crate::iterative::{tridiagonalize, tridiagonalize_free};
 
@@ -1692,16 +1692,17 @@ mod tests {
     use std::time::Instant;
 
     use crate::basis::{Charge, Factor, FactorId, Sector, Spin};
+    use crate::blocks::{BlockBasis, Kind, Projection, Translation};
     use crate::diagonalization::{DiagOpts, ThermalState};
     use crate::iterative::Shard;
     use crate::models::{Heisenberg, Model};
     use crate::ops::{Action, Allocations, Elem, Term};
-    use crate::symmetry::{BlockBasis, Kind, Method, Projection, Translation};
+    use crate::symmetry::Method;
 
-    use crate::capacity::EIGH_COPIES;
+    use crate::budget::EIGH_COPIES;
     use crate::ops::PARALLEL_ROWS;
 
-    use crate::capacity::dense;
+    use crate::budget::dense;
     use crate::dense::{Matrix, eigh};
     use crate::diagonalization::diagonalize;
     use crate::models::{heisenberg_model, hubbard_chain};

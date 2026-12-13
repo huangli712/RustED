@@ -11,15 +11,15 @@ use std::mem::size_of;
 use fir::complex::Complex;
 
 use crate::basis::{Factor, FactorId, Space, State};
+use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
 use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::ops::Action;
-use crate::symmetry::BlockBasis;
 
-use crate::capacity::{DENSE_BUDGET, EIGH_COPIES};
+use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
-use crate::capacity::{dense, ensure};
+use crate::budget::{dense, ensure};
 use crate::dense::eigh;
 use crate::ops::constant;
 
@@ -527,11 +527,11 @@ mod tests {
     use std::slice::from_ref;
 
     use crate::basis::{Charge, Sector, Spin};
+    use crate::blocks::Translation;
     use crate::diagonalization::{BlockSpectrum, DiagOpts};
     use crate::iterative::LanczosOpts;
     use crate::models::{Exchange, Hopping, Lattice};
     use crate::ops::{Elem, Expr};
-    use crate::symmetry::Translation;
     use crate::testing::Rng;
 
     use crate::dense::eigh;

@@ -16,9 +16,9 @@ use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
 
-use crate::capacity::DENSE_BUDGET;
+use crate::budget::DENSE_BUDGET;
 
-use crate::capacity::ensure;
+use crate::budget::ensure;
 use crate::correlation::multi_time::{chains, links};
 use crate::greens::iomega;
 
@@ -291,9 +291,9 @@ mod tests {
     use std::f64::consts::PI;
 
     use crate::basis::{Sector, Space, Spin};
+    use crate::blocks::BlockBasis;
     use crate::correlation::{MultiTime, MultiTimeOpts};
     use crate::diagonalization::DiagOpts;
-    use crate::symmetry::BlockBasis;
 
     use crate::diagonalization::diagonalize;
     use crate::testing::{hubbard, thermal};

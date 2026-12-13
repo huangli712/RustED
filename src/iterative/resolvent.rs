@@ -8,11 +8,11 @@
 
 use fir::complex::Complex;
 
-use crate::capacity::DENSE_BUDGET;
+use crate::budget::DENSE_BUDGET;
 use crate::error::Error;
 use crate::iterative::{Krylov, Product};
 
-use crate::capacity::ensure;
+use crate::budget::ensure;
 use crate::iterative::{norm, tridiagonalize};
 
 /// The number of Krylov vectors the resolvent starts with.

@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/dmft/solver_t0.rs
+// File    : src/solver/t0.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the zero-temperature impurity solver: the spectral measures
 //           of the ground state by Lanczos continued fractions
@@ -10,16 +10,16 @@ use fir::complex::Complex;
 
 use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::dense::Matrix;
-use crate::dmft::{ImpurityInput, ImpurityOutput, ImpuritySolver};
 use crate::error::Error;
 use crate::iterative::{Csr, LanczosOpts};
 use crate::ops::{Elem, Expr};
+use crate::solver::{ImpurityInput, ImpurityOutput, ImpuritySolver};
 
-use crate::dmft::solver::{build, dyson, hybridization, real_axis, spectral};
 use crate::greens::iomega;
 use crate::iterative::lanczos;
 use crate::iterative::orthogonalize;
 use crate::ops::apply_elem;
+use crate::solver::spectrum::{build, dyson, hybridization, real_axis, spectral};
 
 /// The Ritz residual asked of the ground state.
 const GROUND_TOL: f64 = 1e-12;
@@ -474,11 +474,12 @@ mod tests {
 
     use std::fs::read_to_string;
 
-    use crate::dmft::{BathMethod, SolverMode};
+    use crate::solver::{BathMethod, SolverMode};
 
+    use crate::bath::uniform_grid;
     use crate::dense::eigh;
-    use crate::dmft::{solve_impurity, uniform_grid};
     use crate::ops::constant;
+    use crate::solver::solve_impurity;
 
     /// The space of `count` spinless fermionic modes and their ids.
     fn modes(count: usize) -> (Space, Vec<FactorId>) {

@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/dmft/bath_nambu.rs
+// File    : src/bath/bath_nambu.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the star bath of a superconducting impurity in the Nambu
 //           spinor: its hybridization function, its bath fermions and
@@ -9,12 +9,12 @@
 
 use fir::complex::Complex;
 
+use crate::bath::BathFitOpts;
 use crate::dense::Matrix;
-use crate::dmft::BathFitOpts;
 use crate::error::Error;
 
+use crate::bath::bath_fit::step;
 use crate::dense::eigh;
-use crate::dmft::bath_fit::step;
 use crate::greens::iomega;
 
 /// The relative tolerance within which a residue is Hermitian and
@@ -27,7 +27,7 @@ const RANK_CUTOFF: f64 = 1e-14;
 
 /// The relative distance of two energies below which two levels are
 /// one.
-pub(super) const MERGE: f64 = 1e-12;
+pub(crate) const MERGE: f64 = 1e-12;
 
 /// The accepted steps over which the objective of a fit is watched, and
 /// the relative change below which the fit stalled: a valley too flat to
@@ -158,7 +158,7 @@ fn hermitian_eigh(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
 /// # Errors
 /// Returns `Error::InvalidInput` for a level that is not one, and the
 /// errors of `eigh`.
-pub(super) fn check(levels: &[(f64, Matrix)], order: usize) -> Result<(), Error> {
+pub(crate) fn check(levels: &[(f64, Matrix)], order: usize) -> Result<(), Error> {
     let size = 2 * order;
     for (k, (eps, residue)) in levels.iter().enumerate() {
         let refuse =
@@ -199,7 +199,7 @@ pub(super) fn check(levels: &[(f64, Matrix)], order: usize) -> Result<(), Error>
 /// The hybridization function of the Nambu star bath `levels` at `z`, a
 /// matrix of the `size` twice the number of impurity modes:
 /// `Delta_N(z) = sum_k R_k / (z - eps_k) + tau_x R_k^T tau_x / (z + eps_k)`.
-pub(super) fn delta(levels: &[(f64, Matrix)], size: usize, z: Complex) -> Matrix {
+pub(crate) fn delta(levels: &[(f64, Matrix)], size: usize, z: Complex) -> Matrix {
     let mut out = Matrix::zeros_shape(size, size);
     for (eps, residue) in levels {
         let (own, image) = (z - Complex::from(*eps), z + Complex::from(*eps));
@@ -226,7 +226,7 @@ pub(super) fn delta(levels: &[(f64, Matrix)], size: usize, z: Complex) -> Matrix
 ///
 /// # Errors
 /// Returns the errors of `eigh`.
-pub(super) fn couplings(residue: &Matrix) -> Result<Vec<Vec<Complex>>, Error> {
+pub(crate) fn couplings(residue: &Matrix) -> Result<Vec<Vec<Complex>>, Error> {
     let size = residue.nrows();
     let (values, vectors) = hermitian_eigh(residue)?;
     let high = values
@@ -918,7 +918,7 @@ fn complete(
 /// positive and finite, `Error::NotConverged` when the step bound of the
 /// last run is reached above the tolerance while it still changes, and
 /// the errors of `eigh`.
-pub(super) fn fit(
+pub(crate) fn fit(
     normal: &[Matrix],
     anomalous: &[Matrix],
     beta: f64,
@@ -1017,7 +1017,8 @@ pub(super) fn fit(
 mod tests {
     use super::*;
 
-    use crate::dmft::{bethe_delta, uniform_grid};
+    use crate::bath::uniform_grid;
+    use crate::dmft::bethe_delta;
 
     /// `sum t t^dag` over the coupling vectors.
     fn residue(couplings: &[Vec<Complex>]) -> Matrix {

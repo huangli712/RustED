@@ -11,9 +11,13 @@ use fir::complex::Complex;
 use crate::dense::Matrix;
 use crate::error::Error;
 
-use crate::capacity::LIND_BLAD_DIM;
-
 use crate::dense::eigh;
+
+/// The largest dimension the Lindblad evolution accepts. The bound
+/// limits the storage of the stages, it does not make a stiff generator
+/// tractable: the explicit pair needs steps of the scale of the
+/// fastest rate.
+pub const LIND_BLAD_DIM: usize = 128;
 
 /// Relative tolerance above which a matrix is not Hermitian.
 const HERMITICITY: f64 = 1e-12;
