@@ -15,7 +15,7 @@ use crate::dense::Matrix;
 use crate::error::Error;
 
 use crate::dense::eigh;
-use crate::iterative::project;
+use crate::iterative::{inner, norm, project};
 
 /// A coupling below this many machine epsilons of the scale of the
 /// tridiagonal matrix ends the recursion: the basis spans an invariant
@@ -593,19 +593,6 @@ pub(crate) fn tridiagonalize_deflated(
         invariant,
         eigen: OnceLock::new(),
     })
-}
-
-/// The inner product `a^dag b`.
-fn inner(a: &[Complex], b: &[Complex]) -> Complex {
-    a.iter()
-        .zip(b)
-        .map(|(&x, &y)| x.conj() * y)
-        .fold(Complex::ZERO, |sum, term| sum + term)
-}
-
-/// The norm of `v`.
-fn norm(v: &[Complex]) -> f64 {
-    v.iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt()
 }
 
 /// The scale of the tridiagonal matrix at the current step.

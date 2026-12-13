@@ -14,6 +14,7 @@ mod lanczos;
 mod propagate;
 mod resolvent;
 mod shard;
+mod vector;
 
 pub use arnoldi::{ArnoldiOpts, Shifted};
 pub use csr::Csr;
@@ -29,16 +30,13 @@ pub use propagate::exp_iht;
 pub use resolvent::resolvent;
 
 pub(crate) use krylov::{Krylov, Product, Tridiagonal};
-pub(crate) use lanczos::Rng;
+pub(crate) use vector::{Rng, inner, norm, normalize, orthogonalize, project, random_unit};
 
 pub(crate) use lanczos::{MIN_KRYLOV, SEED};
 
 pub(crate) use davidson::davidson_deflated;
 pub(crate) use krylov::{tridiagonalize, tridiagonalize_deflated, tridiagonalize_free};
-pub(crate) use lanczos::{
-    complement, inner, norm, normalize, note_pass, note_start, orthogonalize, project, random_unit,
-    retained, solve, validate,
-};
+pub(crate) use lanczos::{complement, note_pass, note_start, retained, solve, validate};
 pub(crate) use resolvent::solve as solve_resolvent;
 
 #[cfg(test)]
