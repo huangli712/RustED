@@ -9,7 +9,7 @@ use crate::diagonalization::{Diagonalized, ThermalState};
 use crate::error::Error;
 use crate::lineshape::Broadening;
 use crate::ops::{Elem, Expr};
-use crate::spectroscopy::Spectrum;
+use crate::spectroscopy::SpectralCurve;
 
 use crate::lineshape::line;
 use crate::spectroscopy::xas::{check_common, check_grid, collect};
@@ -58,7 +58,7 @@ pub fn xps(
     final_spectrum: &Diagonalized,
     cores: &[Expr],
     opts: &XpsOpts,
-) -> Result<Spectrum, Error> {
+) -> Result<SpectralCurve, Error> {
     check(cores, opts)?;
     if initial.diagonalized().space != final_spectrum.space {
         return Err(Error::InvalidInput(
@@ -86,7 +86,7 @@ pub fn xps(
                 .sum()
         })
         .collect();
-    Ok(Spectrum {
+    Ok(SpectralCurve {
         omega: opts.omega.clone(),
         intensity,
     })
@@ -535,7 +535,7 @@ mod tests {
         assert_eq!(found.intensity, expected);
 
         let peak = found.intensity.iter().fold(0.0_f64, |top, &x| top.max(x));
-        let lorentzian = |gamma: f64| -> Spectrum {
+        let lorentzian = |gamma: f64| -> SpectralCurve {
             xps(
                 &initial,
                 &last,
@@ -585,7 +585,7 @@ mod tests {
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.1),
         };
-        let refused = |found: Result<Spectrum, Error>| match found {
+        let refused = |found: Result<SpectralCurve, Error>| match found {
             Err(Error::InvalidInput(what)) => {
                 assert!(what.starts_with("xps:"), "{what}");
                 true

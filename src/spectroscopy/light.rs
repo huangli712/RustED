@@ -52,7 +52,7 @@ pub enum Light {
 
 /// The polarization of the outgoing photon that is counted.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Analysis {
+pub enum Analyzer {
     /// Linear, perpendicular to the scattering plane.
     Sigma,
 
@@ -70,7 +70,7 @@ pub enum Analysis {
 /// vector of `incoming`. The `azimuth` turns the plane around the
 /// incident direction.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Geometry {
+pub struct ScatteringGeometry {
     /// The direction of the incident photon, a unit vector.
     pub incoming: [f64; 3],
 
@@ -81,40 +81,40 @@ pub struct Geometry {
     pub azimuth: f64,
 
     /// The polarization of the outgoing photon that is counted.
-    pub analysis: Analysis,
+    pub analysis: Analyzer,
 }
 
-impl Geometry {
+impl ScatteringGeometry {
     /// The outgoing photon leaves along the incident direction, both
     /// transverse polarizations counted.
-    pub fn headon(incoming: [f64; 3]) -> Geometry {
-        Geometry {
+    pub fn headon(incoming: [f64; 3]) -> ScatteringGeometry {
+        ScatteringGeometry {
             incoming,
             angle: 0.0,
             azimuth: 0.0,
-            analysis: Analysis::Unanalyzed,
+            analysis: Analyzer::Unanalyzed,
         }
     }
 
     /// The outgoing photon is scattered by `angle`, its `pi`
     /// polarization counted.
-    pub fn pi(incoming: [f64; 3], angle: f64) -> Geometry {
-        Geometry {
+    pub fn pi(incoming: [f64; 3], angle: f64) -> ScatteringGeometry {
+        ScatteringGeometry {
             incoming,
             angle,
             azimuth: 0.0,
-            analysis: Analysis::Pi,
+            analysis: Analyzer::Pi,
         }
     }
 
     /// The outgoing photon is scattered by `angle`, its `sigma`
     /// polarization counted.
-    pub fn sigma(incoming: [f64; 3], angle: f64) -> Geometry {
-        Geometry {
+    pub fn sigma(incoming: [f64; 3], angle: f64) -> ScatteringGeometry {
+        ScatteringGeometry {
             incoming,
             angle,
             azimuth: 0.0,
-            analysis: Analysis::Sigma,
+            analysis: Analyzer::Sigma,
         }
     }
 }
@@ -208,9 +208,9 @@ pub fn rotated_light(
 /// incident direction, by `transverse`.
 pub fn rotated_scattering(
     light: &Light,
-    geometry: &Geometry,
+    geometry: &ScatteringGeometry,
     r: &Rotation,
-) -> Result<(Light, Geometry), Error> {
+) -> Result<(Light, ScatteringGeometry), Error> {
     check(r, "rotated_scattering")?;
     let incoming = geometry.incoming;
     // the reference vector of the scattering plane before the turn, as
@@ -235,7 +235,7 @@ pub fn rotated_scattering(
     };
     Ok((
         light,
-        Geometry {
+        ScatteringGeometry {
             incoming,
             angle: geometry.angle,
             azimuth,
@@ -472,8 +472,8 @@ mod tests {
         ];
         for light in &lights {
             for azimuth in [0.0, 0.4, 2.9] {
-                for analysis in [Analysis::Sigma, Analysis::Pi, Analysis::Unanalyzed] {
-                    let geometry = Geometry {
+                for analysis in [Analyzer::Sigma, Analyzer::Pi, Analyzer::Unanalyzed] {
+                    let geometry = ScatteringGeometry {
                         incoming,
                         angle: 1.1,
                         azimuth,
@@ -516,7 +516,7 @@ mod tests {
                 ),
                 "{bad:?}"
             );
-            let geometry = Geometry::headon([0.0, 0.0, -1.0]);
+            let geometry = ScatteringGeometry::headon([0.0, 0.0, -1.0]);
             assert!(
                 matches!(
                     rotated_scattering(&light, &geometry, bad),

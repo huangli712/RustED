@@ -24,7 +24,7 @@ const HERMITICITY: f64 = 1e-10;
 
 /// A spectrum on a grid of energies.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Spectrum {
+pub struct SpectralCurve {
     /// The energies of the grid, as they were given.
     pub omega: Vec<f64>,
 
@@ -322,7 +322,7 @@ pub fn xas(
     hole: &Diagonalized,
     d: &Expr,
     opts: &XasOpts,
-) -> Result<Spectrum, Error> {
+) -> Result<SpectralCurve, Error> {
     check(opts)?;
     let first = initial.diagonalized();
     if first.space != hole.space {
@@ -348,7 +348,7 @@ pub fn xas(
                 .sum()
         })
         .collect();
-    Ok(Spectrum {
+    Ok(SpectralCurve {
         omega: opts.omega.clone(),
         intensity,
     })
@@ -379,7 +379,7 @@ pub fn xas_transient(
     hole: &Diagonalized,
     d: &Expr,
     opts: &XasOpts,
-) -> Result<Spectrum, Error> {
+) -> Result<SpectralCurve, Error> {
     check_grid(&opts.omega, "energies")?;
     check_common(opts.edge, opts.cutoff, opts.broadening)?;
     let Broadening::Lorentzian(gamma) = opts.broadening else {
@@ -424,7 +424,7 @@ pub fn xas_transient(
             }
         }
     }
-    Ok(Spectrum {
+    Ok(SpectralCurve {
         omega: opts.omega.clone(),
         intensity,
     })

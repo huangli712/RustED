@@ -8,7 +8,7 @@
 use crate::diagonalization::{Diagonalized, ThermalState};
 use crate::error::Error;
 use crate::ops::Expr;
-use crate::spectroscopy::{Spectrum, XasOpts};
+use crate::spectroscopy::{SpectralCurve, XasOpts};
 
 use crate::lineshape::line;
 use crate::spectroscopy::xas::{check, collect};
@@ -105,7 +105,7 @@ pub fn xas_vibronic(
     d: &Expr,
     phonon: &Phonon,
     opts: &XasOpts,
-) -> Result<Spectrum, Error> {
+) -> Result<SpectralCurve, Error> {
     check(opts)?;
     let g = check_phonon(phonon)?;
     if initial.diagonalized().space != hole.space {
@@ -139,7 +139,7 @@ pub fn xas_vibronic(
                 .sum()
         })
         .collect();
-    Ok(Spectrum {
+    Ok(SpectralCurve {
         omega: opts.omega.clone(),
         intensity,
     })
@@ -481,7 +481,7 @@ mod tests {
             ThermalState::new(solved(&bare, &h, &[block(&bare, 1, 2)]), BETA).expect("thermal");
         let hole = solved(&bare, &h, &[block(&bare, 2, 1)]);
         let opts = opts(Broadening::Lorentzian(0.1));
-        let series = |n_max: usize, m: f64| -> Spectrum {
+        let series = |n_max: usize, m: f64| -> SpectralCurve {
             xas_vibronic(
                 &initial,
                 &hole,

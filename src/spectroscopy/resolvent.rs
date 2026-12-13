@@ -18,8 +18,8 @@ use crate::error::Error;
 use crate::iterative::Csr;
 use crate::lineshape::{Broadening, Width};
 use crate::ops::Expr;
-use crate::spectroscopy::rixs::{RixsOpts, Spectrum2D};
-use crate::spectroscopy::xas::{Spectrum, XasOpts};
+use crate::spectroscopy::rixs::{RixsOpts, SpectralCurve2D};
+use crate::spectroscopy::xas::{SpectralCurve, XasOpts};
 
 use crate::iterative::{inner, solve_resolvent};
 use crate::lineshape::line;
@@ -395,7 +395,7 @@ pub fn xas_lanczos(
     hole_blocks: &[BlockBasis],
     d: &Expr,
     opts: &XasOpts,
-) -> Result<Spectrum, Error> {
+) -> Result<SpectralCurve, Error> {
     check_grid(&opts.omega, "energies")?;
     check_common(opts.edge, opts.cutoff, opts.broadening)?;
     let Broadening::Lorentzian(gamma) = opts.broadening else {
@@ -440,7 +440,7 @@ pub fn xas_lanczos(
             }
         }
     }
-    Ok(Spectrum {
+    Ok(SpectralCurve {
         omega: opts.omega.clone(),
         intensity,
     })
@@ -469,7 +469,7 @@ pub fn rixs_lanczos(
     d_in: &Expr,
     d_out: &Expr,
     opts: &RixsOpts,
-) -> Result<Spectrum2D, Error> {
+) -> Result<SpectralCurve2D, Error> {
     check(opts)?;
     let path = Path::new(
         initial,
@@ -525,7 +525,7 @@ pub fn rixs_lanczos(
             }
         }
     }
-    Ok(Spectrum2D {
+    Ok(SpectralCurve2D {
         omega_in: opts.omega_in.clone(),
         loss: opts.loss.clone(),
         intensity,
@@ -542,7 +542,7 @@ mod tests {
     use crate::diagonalization::{DiagOpts, diagonalize};
     use crate::ops::{Elem, Term};
     use crate::spectroscopy::{
-        Geometry, Light, Transition, TransitionKind, outgoing_operators, rixs,
+        Light, ScatteringGeometry, Transition, TransitionKind, outgoing_operators, rixs,
         spectroscopy_sectors, transition_operators, xas,
     };
     use crate::testing::Rng;
@@ -902,7 +902,7 @@ mod tests {
             &space,
             &transition,
             &light,
-            Geometry::pi([0.0, 0.0, 1.0], PI / 2.0),
+            ScatteringGeometry::pi([0.0, 0.0, 1.0], PI / 2.0),
         )
         .expect("emission")
         .remove(0);

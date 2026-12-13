@@ -16,13 +16,14 @@ mod xas;
 mod xps;
 
 pub use light::{
-    Analysis, Geometry, Light, Rotation, euler, rotated_light, rotated_scattering, rotation,
+    Analyzer, Light, Rotation, ScatteringGeometry, euler, rotated_light, rotated_scattering,
+    rotation,
 };
 
-pub use rixs::{RixsOpts, Spectrum2D};
+pub use rixs::{RixsOpts, SpectralCurve2D};
 pub use transition::{Transition, TransitionKind};
 pub use vibronic::Phonon;
-pub use xas::{Spectrum, Transient, XasOpts};
+pub use xas::{SpectralCurve, Transient, XasOpts};
 pub use xps::XpsOpts;
 
 pub use resolvent::{rixs_lanczos, xas_lanczos};

@@ -19,7 +19,7 @@ use crate::spectroscopy::xas::{check_common, check_grid, coherence};
 
 /// A spectrum on a grid of incident energies and energy losses.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Spectrum2D {
+pub struct SpectralCurve2D {
     /// The incident photon energies, as they were given.
     pub omega_in: Vec<f64>,
 
@@ -143,7 +143,7 @@ pub fn rixs(
     d_in: &Expr,
     d_out: &Expr,
     opts: &RixsOpts,
-) -> Result<Spectrum2D, Error> {
+) -> Result<SpectralCurve2D, Error> {
     check(opts)?;
     let first = initial.diagonalized();
     if first.space != hole.space {
@@ -218,7 +218,7 @@ pub fn rixs(
             }
         }
     }
-    Ok(Spectrum2D {
+    Ok(SpectralCurve2D {
         omega_in: opts.omega_in.clone(),
         loss: opts.loss.clone(),
         intensity,
@@ -251,7 +251,7 @@ pub fn rixs_transient(
     d_in: &Expr,
     d_out: &Expr,
     opts: &RixsOpts,
-) -> Result<Spectrum2D, Error> {
+) -> Result<SpectralCurve2D, Error> {
     check(opts)?;
     let first = rho.spectrum();
     if first.space != hole.space {
@@ -336,7 +336,7 @@ pub fn rixs_transient(
             }
         }
     }
-    Ok(Spectrum2D {
+    Ok(SpectralCurve2D {
         omega_in: opts.omega_in.clone(),
         loss: opts.loss.clone(),
         intensity,
@@ -494,7 +494,7 @@ mod tests {
     /// The RIXS spectrum of the atom: `initial` holds the states without
     /// a core hole, `hole` the ones with one core hole, the emission is
     /// the Hermitian conjugate of the absorption.
-    fn spectrum(initial: &ThermalState, hole: &Diagonalized, opts: &RixsOpts) -> Spectrum2D {
+    fn spectrum(initial: &ThermalState, hole: &Diagonalized, opts: &RixsOpts) -> SpectralCurve2D {
         let d_in = absorption();
         rixs(initial, hole, &d_in, &d_in.dagger(), opts).expect("rixs")
     }
@@ -510,7 +510,7 @@ mod tests {
         excited: &Sector,
         beta: f64,
         opts: &RixsOpts,
-    ) -> Spectrum2D {
+    ) -> SpectralCurve2D {
         let (hi, hh) = (
             h.assemble(space, ground, ground, 0.0).expect("assemble"),
             h.assemble(space, excited, excited, 0.0).expect("assemble"),
@@ -557,7 +557,7 @@ mod tests {
                 }
             }
         }
-        Spectrum2D {
+        SpectralCurve2D {
             omega_in: opts.omega_in.clone(),
             loss: opts.loss.clone(),
             intensity,
@@ -629,7 +629,7 @@ mod tests {
 
     /// Whether every intensity of `found` is its `expected` one within
     /// `tolerance`, absolute and relative to the expected value.
-    fn agree(found: &Spectrum2D, expected: &Spectrum2D, tolerance: f64) -> bool {
+    fn agree(found: &SpectralCurve2D, expected: &SpectralCurve2D, tolerance: f64) -> bool {
         found.omega_in == expected.omega_in
             && found.loss == expected.loss
             && found

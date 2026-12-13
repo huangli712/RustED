@@ -17,7 +17,7 @@ use crate::atomic::angular_momentum;
 use crate::atomic::gaunt;
 use crate::atomic::real_order;
 
-use super::light::{Analysis, Geometry, Light};
+use super::light::{Analyzer, Light, ScatteringGeometry};
 
 use super::light::TOLERANCE;
 
@@ -447,7 +447,7 @@ pub fn transition_operators(
 /// scattering plane and `pi` in it.
 pub(super) fn outgoing(
     light: &Light,
-    geometry: &Geometry,
+    geometry: &ScatteringGeometry,
 ) -> Result<([f64; 3], Vec<[f64; 3]>), Error> {
     let refuse = |what: &str| Error::InvalidInput(format!("outgoing_operators: {what}"));
     let incoming = geometry.incoming;
@@ -495,9 +495,9 @@ pub(super) fn outgoing(
     let direction = std::array::from_fn(|i| cos * incoming[i] + sin * reference[i]);
     let pi = cross(direction, sigma);
     let polarizations = match geometry.analysis {
-        Analysis::Sigma => vec![sigma],
-        Analysis::Pi => vec![pi],
-        Analysis::Unanalyzed => vec![sigma, pi],
+        Analyzer::Sigma => vec![sigma],
+        Analyzer::Pi => vec![pi],
+        Analyzer::Unanalyzed => vec![sigma, pi],
     };
     Ok((direction, polarizations))
 }
@@ -522,7 +522,7 @@ pub fn outgoing_operators(
     space: &Space,
     transition: &Transition,
     incoming: &Light,
-    geometry: Geometry,
+    geometry: ScatteringGeometry,
 ) -> Result<Vec<Expr>, Error> {
     let (lc, lv) = shells(space, transition)?;
     let (direction, polarizations) = outgoing(incoming, &geometry)?;
@@ -1024,18 +1024,24 @@ mod tests {
         let vertical = Light::Linear {
             epsilon: [0.0, 0.0, 1.0],
         };
-        let (direction, polarizations) =
-            outgoing(&horizontal, &Geometry::pi([0.0, 0.0, 1.0], PI / 2.0)).expect("pi");
+        let (direction, polarizations) = outgoing(
+            &horizontal,
+            &ScatteringGeometry::pi([0.0, 0.0, 1.0], PI / 2.0),
+        )
+        .expect("pi");
         assert!((direction[0] - 1.0).abs() <= 1e-14 && direction[1].abs() <= 1e-14);
         assert_eq!(polarizations.len(), 1);
         assert!((polarizations[0][2] - 1.0).abs() <= 1e-14);
-        let (direction, polarizations) =
-            outgoing(&horizontal, &Geometry::sigma([0.0, 0.0, 1.0], PI / 2.0)).expect("sigma");
+        let (direction, polarizations) = outgoing(
+            &horizontal,
+            &ScatteringGeometry::sigma([0.0, 0.0, 1.0], PI / 2.0),
+        )
+        .expect("sigma");
         assert!((direction[0] - 1.0).abs() <= 1e-14);
         assert_eq!(polarizations.len(), 1);
         assert!((polarizations[0][1] - 1.0).abs() <= 1e-14);
         let (direction, polarizations) =
-            outgoing(&horizontal, &Geometry::headon([0.0, 0.0, 1.0])).expect("headon");
+            outgoing(&horizontal, &ScatteringGeometry::headon([0.0, 0.0, 1.0])).expect("headon");
         assert!((direction[2] - 1.0).abs() <= 1e-14);
         assert_eq!(polarizations.len(), 2);
         for e in &polarizations {
@@ -1043,30 +1049,45 @@ mod tests {
         }
         // the plane is turned by the azimuth: the outgoing photon
         // leaves along `y`
-        let turned = Geometry {
+        let turned = ScatteringGeometry {
             azimuth: PI / 2.0,
-            ..Geometry::pi([0.0, 0.0, 1.0], PI / 2.0)
+            ..ScatteringGeometry::pi([0.0, 0.0, 1.0], PI / 2.0)
         };
         let (direction, _) = outgoing(&horizontal, &turned).expect("azimuth");
         assert!(direction[0].abs() <= 1e-14 && (direction[1] - 1.0).abs() <= 1e-14);
         // `x` in, `z` polarized: the `x z` plane is seen from the side
-        let (direction, polarizations) =
-            outgoing(&vertical, &Geometry::pi([1.0, 0.0, 0.0], PI / 2.0)).expect("pi");
+        let (direction, polarizations) = outgoing(
+            &vertical,
+            &ScatteringGeometry::pi([1.0, 0.0, 0.0], PI / 2.0),
+        )
+        .expect("pi");
         assert!((direction[2] - 1.0).abs() <= 1e-14);
         assert!((polarizations[0][0] - 1.0).abs() <= 1e-14);
         // unpolarized light takes the first transverse vector of `z`,
         // which is `x`
         let (direction, _) = outgoing(
             &Light::Unpolarized,
-            &Geometry::sigma([0.0, 0.0, 1.0], PI / 2.0),
+            &ScatteringGeometry::sigma([0.0, 0.0, 1.0], PI / 2.0),
         )
         .expect("unpolarized");
         assert!((direction[0] - 1.0).abs() <= 1e-14);
         // refused: an incident polarization along the line of flight, a
         // direction that is not a unit vector, an angle beyond `pi`
-        assert!(outgoing(&vertical, &Geometry::pi([0.0, 0.0, 1.0], PI / 2.0)).is_err());
-        assert!(outgoing(&vertical, &Geometry::sigma([2.0, 0.0, 0.0], PI / 2.0)).is_err());
-        assert!(outgoing(&vertical, &Geometry::sigma([1.0, 0.0, 0.0], -0.1)).is_err());
+        assert!(
+            outgoing(
+                &vertical,
+                &ScatteringGeometry::pi([0.0, 0.0, 1.0], PI / 2.0)
+            )
+            .is_err()
+        );
+        assert!(
+            outgoing(
+                &vertical,
+                &ScatteringGeometry::sigma([2.0, 0.0, 0.0], PI / 2.0)
+            )
+            .is_err()
+        );
+        assert!(outgoing(&vertical, &ScatteringGeometry::sigma([1.0, 0.0, 0.0], -0.1)).is_err());
     }
 
     /// The emission operator is the Hermitian conjugate of the
@@ -1082,7 +1103,7 @@ mod tests {
             &Light::Linear {
                 epsilon: [1.0, 0.0, 0.0],
             },
-            Geometry::pi([0.0, 0.0, 1.0], PI / 2.0),
+            ScatteringGeometry::pi([0.0, 0.0, 1.0], PI / 2.0),
         )
         .expect("emission");
         assert_eq!(emission.len(), 1);
@@ -1352,7 +1373,7 @@ mod tests {
             &space,
             &wrong,
             &light,
-            Geometry::pi(x, 0.5)
+            ScatteringGeometry::pi(x, 0.5)
         )));
         // without the direction, and under isotropic light
         let (small, magnetic) = model(1, 1, kind);
@@ -1404,7 +1425,7 @@ mod tests {
                 &space,
                 &transition,
                 &linear([1.0, 0.0, 0.0]),
-                Geometry::pi([0.0, 0.0, 1.0], PI / 2.0),
+                ScatteringGeometry::pi([0.0, 0.0, 1.0], PI / 2.0),
             )
             .expect("emission");
             assert_eq!(emission.len(), 1);
