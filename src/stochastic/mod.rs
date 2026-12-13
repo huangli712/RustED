@@ -20,11 +20,11 @@ mod parts;
 mod tpq;
 mod transport;
 
-pub use dynamics::{Dynamics, DynamicsOpts, Terminator};
+pub use dynamics::{Dynamics, DynamicsOpts, DynamicsTerminator};
 pub use dynamics_thermal::{
     DynamicsPart, dynamics_low, dynamics_merge, dynamics_thermal, dynamics_thermal_part,
 };
-pub use ftlm::{Estimate, Ftlm, FtlmOpts, Start};
+pub use ftlm::{Estimate, Ftlm, FtlmOpts, StartKind};
 pub use ftlm_shard::{FtlmPart, ftlm_merge, ftlm_part, ftlm_tail};
 pub use ltlm::{Ltlm, LtlmOpts};
 pub use tpq::{Tpq, TpqOpts, TpqState};

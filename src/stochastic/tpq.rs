@@ -21,7 +21,7 @@ use crate::budget::DENSE_BUDGET;
 
 use crate::iterative::{inner, normalize, tridiagonalize, tridiagonalize_free};
 
-use super::{Draw, Estimate, Held, Limits, Path, Start, Temperatures};
+use super::{Draw, Estimate, Held, Limits, Path, StartKind, Temperatures};
 
 use super::{
     gaussian_start, over, path, per_draw, quantities, refused, sample_peak, small_problem,
@@ -38,10 +38,10 @@ pub struct TpqOpts {
     /// The start vectors: Gaussian ones, or the unit vectors of the basis
     /// of every block, whose sums are the exact traces and carry no
     /// sampling error.
-    pub start: Start,
+    pub start: StartKind,
 
-    /// Start vectors per block for `Start::Random`, ignored for
-    /// `Start::Basis`. A block of fewer than two gives no standard error:
+    /// Start vectors per block for `StartKind::Random`, ignored for
+    /// `StartKind::Basis`. A block of fewer than two gives no standard error:
     /// the accuracy of one random start vector is that of a typical
     /// state, about the width of the spectrum over the square root of the
     /// dimension of the block up to factors that grow with the inverse
@@ -71,7 +71,7 @@ impl Default for TpqOpts {
     /// the seed `1`, the dense budget, no state kept.
     fn default() -> Self {
         Self {
-            start: Start::Random,
+            start: StartKind::Random,
             samples: 1,
             krylov: 200,
             seed: 1,
@@ -192,17 +192,17 @@ fn samples_of(dim: usize, opts: &TpqOpts) -> usize {
         return 0;
     }
     match opts.start {
-        Start::Random => opts.samples,
-        Start::Basis => dim,
+        StartKind::Random => opts.samples,
+        StartKind::Basis => dim,
     }
 }
 
 /// The start vector `r` of the block `b`: the unit vector `r` of the
-/// block for `Start::Basis`, a Gaussian one otherwise.
-fn start_of(kind: Start, dim: usize, seed: u64, b: usize, r: usize) -> Vec<Complex> {
+/// block for `StartKind::Basis`, a Gaussian one otherwise.
+fn start_of(kind: StartKind, dim: usize, seed: u64, b: usize, r: usize) -> Vec<Complex> {
     match kind {
-        Start::Random => gaussian_start(seed, b, r, dim, &[]),
-        Start::Basis => {
+        StartKind::Random => gaussian_start(seed, b, r, dim, &[]),
+        StartKind::Basis => {
             let mut v = vec![Complex::ZERO; dim];
             v[r] = Complex::ONE;
             v
@@ -227,7 +227,7 @@ fn check(opts: &TpqOpts, betas: &[f64]) -> Result<(), Error> {
             "canonical_tpq: the inverse temperatures must be finite and positive".to_owned(),
         ));
     }
-    if opts.start == Start::Random && opts.samples == 0 {
+    if opts.start == StartKind::Random && opts.samples == 0 {
         return Err(Error::InvalidInput(
             "canonical_tpq: at least one sample is needed".to_owned(),
         ));
@@ -628,8 +628,8 @@ fn reduce(
 /// of `D_b` states is estimated over `R_b` start vectors `|b r>`, as
 /// `D_b / R_b` times their sum.
 ///
-/// A start vector is a Gaussian one for `Start::Random`, or one of the
-/// `D_b` unit vectors of the block for `Start::Basis`, whose sums are the
+/// A start vector is a Gaussian one for `StartKind::Random`, or one of the
+/// `D_b` unit vectors of the block for `StartKind::Basis`, whose sums are the
 /// exact traces. With `s_br` the lowest Ritz value of the Krylov space of
 /// a start vector and `(theta_j, w_j)` its spectral measure,
 /// `Z_br = sum_j w_j e^{-beta (theta_j - s_br)}`, and with `E_0` the
@@ -657,14 +657,14 @@ fn reduce(
 /// start vector whose states are kept, of unit norm, at every inverse
 /// temperature (`Tpq::states`).
 ///
-/// With `Start::Random` the standard errors are a stratified Jackknife
+/// With `StartKind::Random` the standard errors are a stratified Jackknife
 /// over the start vectors of every block, as in `ltlm`; a block of fewer
 /// than two start vectors gives none. `Estimate.error` is the sampling
 /// error alone: the ratio `N / Z` of two estimates is biased by
 /// `O(1 / R)`, and a block whose Krylov bases do not fit `opts.budget`
 /// is handled by the three-term recurrence without them, an
 /// approximation (see `Tridiagonal`) of the same kind as in `ftlm`. With
-/// `Start::Basis` the errors are zero: nothing is sampled, and a Krylov
+/// `StartKind::Basis` the errors are zero: nothing is sampled, and a Krylov
 /// dimension below the dimension of a block is not covered.
 ///
 /// The path of a block, the memory of its samples, the admission of the
@@ -673,7 +673,7 @@ fn reduce(
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for no inverse temperature or one that
-/// is not finite and positive, no sample for `Start::Random`, no Krylov
+/// is not finite and positive, no sample for `StartKind::Random`, no Krylov
 /// vector, a kept block or start vector that is not there, an observable
 /// that is not Hermitian on a block or leaves it, and blocks without a
 /// state; `Error::HermiticityViolation` when `h` is not Hermitian on a
@@ -724,7 +724,7 @@ pub fn canonical_tpq(
         observables.len(),
         held.kept,
         limits.total,
-        opts.start == Start::Random,
+        opts.start == StartKind::Random,
         &data,
     )?;
     let states = kept
@@ -905,7 +905,7 @@ mod tests {
         let blocks = [BlockBasis::Fock(whole.clone())];
         let beta = 1e-8;
         let opts = TpqOpts {
-            start: Start::Basis,
+            start: StartKind::Basis,
             ..TpqOpts::default()
         };
         let found = canonical_tpq(&h, &space, &blocks, &[beta], &[], &opts).expect("canonical_tpq");
@@ -1031,7 +1031,7 @@ mod tests {
         let whole = Sector::new(&space, &[]).expect("sector");
         for beta in [0.5, 3.0, 40.0] {
             let opts = TpqOpts {
-                start: Start::Basis,
+                start: StartKind::Basis,
                 krylov: 16,
                 ..TpqOpts::default()
             };
@@ -1302,10 +1302,10 @@ mod tests {
     }
 
     /// What cannot be taken is refused: no inverse temperature, one that
-    /// is zero, negative or not finite, no sample for `Start::Random`, no
+    /// is zero, negative or not finite, no sample for `StartKind::Random`, no
     /// Krylov vector, a kept block or start vector that is not there, no
     /// state, an observable that is not Hermitian on a block or leaves
-    /// it. The number of samples is not read for `Start::Basis`. The
+    /// it. The number of samples is not read for `StartKind::Basis`. The
     /// budget of eight bytes is refused as `ftlm` refuses it, the same two
     /// numbers.
     #[test]
@@ -1354,7 +1354,7 @@ mod tests {
         ));
 
         // the kept block and the kept start vector
-        let kept = |keep: Option<(usize, usize)>, start: Start| TpqOpts {
+        let kept = |keep: Option<(usize, usize)>, start: StartKind| TpqOpts {
             keep,
             start,
             samples: 2,
@@ -1363,7 +1363,7 @@ mod tests {
         assert!(refused(
             &one,
             &[],
-            &kept(Some((blocks.len(), 0)), Start::Random),
+            &kept(Some((blocks.len(), 0)), StartKind::Random),
             "is not among the 5 blocks"
         ));
 
@@ -1377,7 +1377,7 @@ mod tests {
             &with_empty,
             &one,
             &[],
-            &kept(Some((0, 0)), Start::Random),
+            &kept(Some((0, 0)), StartKind::Random),
         ) {
             Err(Error::InvalidInput(message)) => {
                 assert_eq!(message, "canonical_tpq: the kept block 0 holds no state");
@@ -1387,13 +1387,13 @@ mod tests {
         assert!(refused(
             &one,
             &[],
-            &kept(Some((0, 2)), Start::Random),
+            &kept(Some((0, 2)), StartKind::Random),
             "the kept start vector 2 is not among the 2 of the block 0"
         ));
         assert!(refused(
             &one,
             &[],
-            &kept(Some((0, 1)), Start::Basis),
+            &kept(Some((0, 1)), StartKind::Basis),
             "the kept start vector 1 is not among the 1 of the block 0"
         ));
 
@@ -1467,9 +1467,9 @@ mod tests {
             }
         ));
 
-        // the number of samples is not read for `Start::Basis`
+        // the number of samples is not read for `StartKind::Basis`
         let unread = TpqOpts {
-            start: Start::Basis,
+            start: StartKind::Basis,
             samples: 0,
             ..TpqOpts::default()
         };

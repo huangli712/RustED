@@ -28,7 +28,9 @@ use super::{over, path, sample_peak, small_problem, uncountable};
 #[cfg(test)]
 use super::block::at_once;
 
-use super::ftlm::{Call, Contribution, Estimate, Ftlm, FtlmOpts, Progression, Run, Start, Whole};
+use super::ftlm::{
+    Call, Contribution, Estimate, Ftlm, FtlmOpts, Progression, Run, StartKind, Whole,
+};
 use super::parts::{Kept, Part, Words};
 
 use super::ftlm::{assemble, check, note, per_sample, samples_of, start_of, take_block};
@@ -85,7 +87,7 @@ struct Manifest {
     count: usize,
 
     /// The kind of the start vectors.
-    start: Start,
+    start: StartKind,
 }
 
 /// One shard's share of a finite-temperature Lanczos estimate, what
@@ -164,7 +166,7 @@ impl<'a> Source<'a> for Gathered<'a> {
         visitor: &mut dyn FnMut(usize, bool, &mut dyn Iterator<Item = &'a Contribution>),
     ) {
         for (block, samples) in &self.blocks {
-            let sampled = block.start == Start::Random;
+            let sampled = block.start == StartKind::Random;
             visitor(
                 block.dim,
                 sampled,
@@ -601,8 +603,8 @@ pub(super) fn tail_within(
         held.resident += action_bytes;
         let dim = action.dim();
         let count = match opts.start {
-            Start::Random => opts.samples,
-            Start::Basis => dim,
+            StartKind::Random => opts.samples,
+            StartKind::Basis => dim,
         };
         let krylov = opts.krylov.min(dim);
         small_problem(krylov)?;
@@ -636,7 +638,7 @@ pub(super) fn tail_within(
         };
         let gain = dim as f64 / count as f64;
         total += gain * masses.iter().sum::<f64>();
-        if opts.start == Start::Random && count > 1 {
+        if opts.start == StartKind::Random && count > 1 {
             let mean = masses.iter().sum::<f64>() / count as f64;
             variance += gain * gain * count as f64 / (count as f64 - 1.0)
                 * masses.iter().map(|m| (m - mean).powi(2)).sum::<f64>();
@@ -689,7 +691,7 @@ mod tests {
     use crate::diagonalization::DiagOpts;
     use crate::iterative::Shard;
     use crate::ops::{Action, Allocations, Elem, Term};
-    use crate::symmetry::Method;
+    use crate::symmetry::SymmetryMethod;
 
     use crate::ops::PARALLEL_ROWS;
 
@@ -773,7 +775,7 @@ mod tests {
             (e_ref, z),
             beta,
             &FtlmOpts {
-                start: Start::Basis,
+                start: StartKind::Basis,
                 ..FtlmOpts::default()
             },
         )
@@ -832,7 +834,7 @@ mod tests {
         let (space, h) = hubbard(6, 1.0, 4.0, 2.0);
         let blocks: Vec<BlockBasis> = fock_blocks(&space)[1..=2].to_vec();
         let opts = FtlmOpts {
-            start: Start::Basis,
+            start: StartKind::Basis,
             krylov: usize::MAX,
             ..FtlmOpts::default()
         };
@@ -944,7 +946,7 @@ mod tests {
         let (betas, krylov, dim) = ([0.0, 1.0, 5.0], 30, 400);
         let free = (5 + betas.len() + observables.len()) * dim * size_of::<Complex>();
         let opts = |budget: usize| FtlmOpts {
-            start: Start::Basis,
+            start: StartKind::Basis,
             krylov,
             budget,
             ..FtlmOpts::default()
@@ -1212,7 +1214,7 @@ mod tests {
         };
         // basis starts: the 8, 28 and 56 unit vectors of the blocks
         let basis = FtlmOpts {
-            start: Start::Basis,
+            start: StartKind::Basis,
             krylov: 10,
             ..FtlmOpts::default()
         };
@@ -1239,8 +1241,8 @@ mod tests {
                 // samples of a random start, the states of the block for
                 // a basis start
                 let expected = match opts.start {
-                    Start::Random => vec![opts.samples; blocks.len()],
-                    Start::Basis => blocks.iter().map(BlockBasis::len).collect(),
+                    StartKind::Random => vec![opts.samples; blocks.len()],
+                    StartKind::Basis => blocks.iter().map(BlockBasis::len).collect(),
                 };
                 assert_eq!(counts, expected);
                 assert_eq!(
@@ -1538,7 +1540,7 @@ mod tests {
             ..opts.clone()
         };
         let units = FtlmOpts {
-            start: Start::Basis,
+            start: StartKind::Basis,
             krylov: 4,
             ..opts.clone()
         };
@@ -1681,8 +1683,13 @@ mod tests {
         let half = Sector::new(space, &[Charge::NUp(3), Charge::NDown(3)]).expect("sector");
         let momentum =
             Translation::new(space, &half, &ring_translation(&model, sites)).expect("translation");
-        let singlets =
-            build_blocks(space, h, &symmetries, &[Method::Numbers, Method::Su2]).expect("blocks");
+        let singlets = build_blocks(
+            space,
+            h,
+            &symmetries,
+            &[SymmetryMethod::Numbers, SymmetryMethod::Su2],
+        )
+        .expect("blocks");
         let blocks = vec![
             BlockBasis::Fock(
                 Sector::new(space, &[Charge::NUp(3), Charge::NDown(2)]).expect("sector"),

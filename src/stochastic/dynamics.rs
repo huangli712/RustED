@@ -42,7 +42,7 @@ const LOST: f64 = 1e-8;
 
 /// The terminator of the continued fraction of a diagonal spectrum.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Terminator {
+pub enum DynamicsTerminator {
     /// None: the fraction ends where the tridiagonalization ended, and
     /// the spectrum is that of the Jacobi matrix of the Krylov space.
     #[default]
@@ -68,7 +68,7 @@ pub struct DynamicsOpts {
 
     /// The terminator of the continued fraction of a diagonal spectrum,
     /// used by `dynamics_zero` and `dynamics_low` when `b` is unset.
-    pub terminator: Terminator,
+    pub terminator: DynamicsTerminator,
 
     /// Start vectors per block for `dynamics_thermal`. A block of fewer
     /// than two gives no standard error.
@@ -103,7 +103,7 @@ impl Default for DynamicsOpts {
         Self {
             krylov: 300,
             broadening: 0.1,
-            terminator: Terminator::None,
+            terminator: DynamicsTerminator::None,
             samples: 20,
             seed: 1,
             budget: DENSE_BUDGET,
@@ -632,20 +632,20 @@ fn effective(alphas: &[f64], betas: &[f64]) -> Option<(f64, f64)> {
 /// `t(z) = 2 / (E + d)`, `E = z - a_inf` and `d` the product of the
 /// principal square roots of `E - 2 b_inf` and `E + 2 b_inf`, the branch
 /// continued from the positive infinity; with no terminator at all for
-/// `Terminator::None`. The spectrum is `-(1 / pi) Im G(omega + i eta)`.
+/// `DynamicsTerminator::None`. The spectrum is `-(1 / pi) Im G(omega + i eta)`.
 fn continued(
     alphas: &[f64],
     betas: &[f64],
     weight: f64,
     z: Complex,
-    terminator: Terminator,
+    terminator: DynamicsTerminator,
 ) -> Complex {
     let Some((&last, before)) = alphas.split_last() else {
         return Complex::ZERO;
     };
     let tail = match terminator {
-        Terminator::None => Complex::ZERO,
-        Terminator::SquareRoot => match effective(alphas, betas) {
+        DynamicsTerminator::None => Complex::ZERO,
+        DynamicsTerminator::SquareRoot => match effective(alphas, betas) {
             None => Complex::ZERO,
             Some((centre, coupling)) => {
                 let e = z - Complex::from(centre);
@@ -707,7 +707,7 @@ fn spectrum(
     let value: Vec<Complex> = match w {
         // the diagonal case
         None => match opts.terminator {
-            Terminator::None => {
+            DynamicsTerminator::None => {
                 let (theta, weights) = space.spectral_measure()?;
                 call.omega
                     .iter()
@@ -722,7 +722,7 @@ fn spectrum(
                     })
                     .collect()
             }
-            Terminator::SquareRoot => call
+            DynamicsTerminator::SquareRoot => call
                 .omega
                 .iter()
                 .map(|&omega| {
@@ -732,7 +732,7 @@ fn spectrum(
                         space.betas(),
                         weight.re,
                         z,
-                        Terminator::SquareRoot,
+                        DynamicsTerminator::SquareRoot,
                     );
                     Complex::from(-g.im / PI)
                 })
@@ -916,6 +916,9 @@ fn sample(
                 let wide = opts.krylov.min(target.basis.len());
                 let matvec = |x: &[Complex]| target.hamiltonian.apply(x);
                 let second = tridiagonalize(target.basis.len(), &matvec, &v, wide)?;
+                // the image may lie in an invariant subspace: its Krylov
+                // space ends before the `wide` vectors asked for
+                let wide = second.basis().len();
                 let (tilde, rotated) = second.eigen()?;
                 // the overlap matrix `Q~^dag a Q`
                 let mut overlap = Matrix::zeros_shape(wide, first.basis().len());
@@ -1544,7 +1547,13 @@ mod tests {
             Complex::new(-3.75, 0.2),
             Complex::new(-2.0, 1.0),
         ] {
-            let g = continued(krylov.alphas(), krylov.betas(), weight, z, Terminator::None);
+            let g = continued(
+                krylov.alphas(),
+                krylov.betas(),
+                weight,
+                z,
+                DynamicsTerminator::None,
+            );
             let expected = resolvent(z);
             assert!(
                 (g - expected).abs() <= 1e-12 * expected.abs(),
@@ -1558,7 +1567,7 @@ mod tests {
             krylov.betas(),
             weight,
             z,
-            Terminator::SquareRoot,
+            DynamicsTerminator::SquareRoot,
         );
         let ratio = g * z / Complex::from(weight);
         assert!(
@@ -1573,7 +1582,7 @@ mod tests {
                     krylov.betas(),
                     weight,
                     z,
-                    Terminator::SquareRoot,
+                    DynamicsTerminator::SquareRoot,
                 );
                 assert!(g.im <= 1e-12 * g.abs(), "Im G at {z}: {g}");
             }
@@ -2015,6 +2024,116 @@ mod tests {
         // the rounding
         assert!(found.norm[0].error <= 1e-12, "{}", found.norm[0].error);
         assert!(found.error[0].iter().all(|&error| error <= 1e-12));
+    }
+
+    /// The image of a start vector may lie in an invariant subspace
+    /// smaller than the Krylov space asked for: on the one-particle block
+    /// of the four-site Hubbard chain, eight states, `n_1` maps every
+    /// vector onto one basis state, whose Krylov space, that of the four
+    /// spin-down orbitals, ends after four vectors. A start vector of six
+    /// vectors asked for adds the numerator and the denominator of its two
+    /// Krylov spaces, computed densely with the four vectors of the second,
+    /// to `1e-10`; the thermal and the zero-temperature calls stand, and
+    /// two shards merge into the call.
+    #[test]
+    fn the_image_of_a_start_vector_ends_its_krylov_space() {
+        let (space, h) = hubbard(4, 1.0, 2.0, 0.5);
+        let sector = Sector::new(&space, &[Charge::NFermion(1)]).expect("sector");
+        assert_eq!(sector.len(), 8);
+        let blocks = [BlockBasis::Fock(sector.clone())];
+        let a = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(1))]);
+        let omega = grid(-2.5, 2.5, 0.1);
+        let beta = 2.0;
+        let opts = DynamicsOpts {
+            krylov: 6,
+            broadening: 0.2,
+            samples: 8,
+            ..DynamicsOpts::default()
+        };
+        let whole = dynamics_thermal(&h, &space, &blocks, &[beta], &a, &omega, &opts)
+            .expect("dynamics_thermal");
+        assert!(whole.value[0].iter().all(|x| x.is_finite()));
+        let found =
+            dynamics_zero(&h, &space, &blocks, &a, None, &omega, &opts).expect("dynamics_zero");
+        assert!(found.value[0].iter().all(|x| x.is_finite()));
+        let first = dynamics_thermal_part(
+            &h,
+            &space,
+            &blocks,
+            &[beta],
+            &a,
+            &omega,
+            &opts,
+            Shard::new(0, 2).expect("shard"),
+        )
+        .expect("part");
+        let second = dynamics_thermal_part(
+            &h,
+            &space,
+            &blocks,
+            &[beta],
+            &a,
+            &omega,
+            &opts,
+            Shard::new(1, 2).expect("shard"),
+        )
+        .expect("part");
+        assert_eq!(dynamics_merge(&[first, second]).expect("merge"), whole);
+
+        // one start vector: its numerator and its denominator are those of
+        // its two Krylov spaces, computed densely; the second ends after
+        // four of the six vectors asked for
+        let call = Call {
+            caller: "test",
+            h: &h,
+            space: &space,
+            betas: &[beta],
+            omega: &omega,
+            opts: &opts,
+            limits: Limits::new(opts.budget).expect("limits"),
+        };
+        let mut held = Held::default();
+        let mut places = Places::new(&blocks);
+        places.ensure(&call, 0, &mut held).expect("place");
+        let (peak, resident) = held.allowances(call.limits).expect("allowances");
+        let jump = jump_of("test", &space, &blocks, 0, &a, peak, resident).expect("jump");
+        let target = jump.target(0).expect("target");
+        places.ensure(&call, target, &mut held).expect("place");
+        let source = places.at(0, call.limits.total).expect("place");
+        let place = places.at(target, call.limits.total).expect("place");
+        let lines = sample(&call, opts.seed, 0, 0, source, &jump, Some(place)).expect("sample");
+        let start = gaussian_start(opts.seed, 0, 0, sector.len(), &[]);
+        let matvec = |x: &[Complex]| source.hamiltonian.apply(x);
+        let first = tridiagonalize(sector.len(), &matvec, &start, 6).expect("tridiagonalize");
+        let image = jump.apply("test", &start, None, place).expect("apply");
+        let matvec = |x: &[Complex]| place.hamiltonian.apply(x);
+        let second = tridiagonalize(sector.len(), &matvec, &image, 6).expect("tridiagonalize");
+        assert_eq!(second.basis().len(), 4);
+        let dense = a.assemble(&space, &sector, &sector, 0.0).expect("assemble");
+        let boltzmann = projected(&first, beta, lines.shift);
+        let window = projected(&second, 0.0, 0.0);
+        let numerator = inner(
+            &start,
+            &applied(
+                &boltzmann,
+                &applied(
+                    &dense.adjoint(),
+                    &applied(&window, &applied(&dense, &start)),
+                ),
+            ),
+        )
+        .re;
+        let denominator = inner(&start, &applied(&boltzmann, &start)).re;
+        assert!(
+            (lines.rows[0][omega.len()] - numerator).abs() <= 1e-10 * numerator.abs(),
+            "{} against {numerator}",
+            lines.rows[0][omega.len()]
+        );
+        assert!(
+            (lines.rows[0][omega.len() + 1] - denominator).abs() <= 1e-12 * denominator.abs(),
+            "{} against {denominator}",
+            lines.rows[0][omega.len() + 1]
+        );
     }
 
     /// The standard errors are the spread over independent groups: on

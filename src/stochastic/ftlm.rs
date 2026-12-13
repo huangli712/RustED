@@ -45,7 +45,7 @@ struct Data<'a>(&'a [(usize, bool, Vec<Contribution>)]);
 
 /// The start vectors of the finite-temperature Lanczos method.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Start {
+pub enum StartKind {
     /// Vectors uniform on the unit sphere, from a pseudo-random
     /// generator of the seed: the estimates carry their standard errors.
     Random,
@@ -58,8 +58,8 @@ pub enum Start {
 /// The options of the finite-temperature Lanczos method.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FtlmOpts {
-    /// Start vectors per block, ignored for `Start::Basis`: at least two
-    /// for `Start::Random`, whose standard errors need them.
+    /// Start vectors per block, ignored for `StartKind::Basis`: at least two
+    /// for `StartKind::Random`, whose standard errors need them.
     pub samples: usize,
 
     /// Largest Krylov dimension per start vector, the dimension of the
@@ -68,9 +68,9 @@ pub struct FtlmOpts {
     pub krylov: usize,
 
     /// The start vectors.
-    pub start: Start,
+    pub start: StartKind,
 
-    /// Seed of the pseudo-random generator of `Start::Random`.
+    /// Seed of the pseudo-random generator of `StartKind::Random`.
     pub seed: u64,
 
     /// Largest memory, in bytes, of the working vectors of the start
@@ -84,7 +84,7 @@ impl Default for FtlmOpts {
         Self {
             samples: 100,
             krylov: 200,
-            start: Start::Random,
+            start: StartKind::Random,
             seed: 0x2545_F491_4F6C_DD1D,
             budget: DENSE_BUDGET,
         }
@@ -98,7 +98,7 @@ pub struct Estimate {
     pub mean: f64,
 
     /// The standard error, the sampling error of the start vectors: zero
-    /// for `Start::Basis`. It does not cover the error of a Krylov
+    /// for `StartKind::Basis`. It does not cover the error of a Krylov
     /// dimension below the dimension of the block, nor the bias of the
     /// free recurrence of a block whose Krylov bases do not fit the budget.
     pub error: f64,
@@ -550,10 +550,16 @@ fn random_unit(dim: usize, seed: u64, b: usize, i: usize) -> Vec<Complex> {
 }
 
 /// The start vector `i` of the block `b` of `dim` states.
-pub(super) fn start_of(start: Start, dim: usize, seed: u64, b: usize, i: usize) -> Vec<Complex> {
+pub(super) fn start_of(
+    start: StartKind,
+    dim: usize,
+    seed: u64,
+    b: usize,
+    i: usize,
+) -> Vec<Complex> {
     match start {
-        Start::Random => random_unit(dim, seed, b, i),
-        Start::Basis => {
+        StartKind::Random => random_unit(dim, seed, b, i),
+        StartKind::Basis => {
             let mut v = vec![Complex::ZERO; dim];
             v[i] = Complex::ONE;
             v
@@ -568,9 +574,9 @@ pub(super) fn check(opts: &FtlmOpts, betas: &[f64]) -> Result<(), Error> {
             "ftlm: at least one Krylov vector is needed".to_owned(),
         ));
     }
-    if opts.start == Start::Random && opts.samples < 2 {
+    if opts.start == StartKind::Random && opts.samples < 2 {
         return Err(Error::InvalidInput(format!(
-            "ftlm: at least two samples for the standard errors of Start::Random, got {}",
+            "ftlm: at least two samples for the standard errors of StartKind::Random, got {}",
             opts.samples
         )));
     }
@@ -613,7 +619,7 @@ pub(super) fn check(opts: &FtlmOpts, betas: &[f64]) -> Result<(), Error> {
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for no Krylov vector, fewer than two
-/// samples for `Start::Random`, an inverse
+/// samples for `StartKind::Random`, an inverse
 /// temperature that is not finite and non-negative and blocks without a
 /// state; `Error::HermiticityViolation` when `h` or an observable is not
 /// Hermitian on a block or leaves it; `Error::CapacityExceeded` when
@@ -670,8 +676,8 @@ pub(super) fn samples_of(dim: usize, opts: &FtlmOpts) -> usize {
         return 0;
     }
     match opts.start {
-        Start::Random => opts.samples,
-        Start::Basis => dim,
+        StartKind::Random => opts.samples,
+        StartKind::Basis => dim,
     }
 }
 
@@ -728,7 +734,7 @@ pub(super) fn ftlm_within(
             &mut held,
             None,
         )?;
-        data.push((dim, opts.start == Start::Random, contributions));
+        data.push((dim, opts.start == StartKind::Random, contributions));
     }
     assemble(
         betas,
@@ -974,7 +980,7 @@ mod tests {
     use crate::diagonalization::{DiagOpts, ThermalState};
     use crate::models::{Heisenberg, Model};
     use crate::ops::{Action, Allocations, Elem, Term};
-    use crate::symmetry::Method;
+    use crate::symmetry::SymmetryMethod;
 
     use crate::budget::EIGH_COPIES;
     use crate::ops::PARALLEL_ROWS;
@@ -1077,7 +1083,7 @@ mod tests {
         let blocks = fock_blocks(&space);
         let op = number(&space);
         let opts = FtlmOpts {
-            start: Start::Basis,
+            start: StartKind::Basis,
             ..FtlmOpts::default()
         };
         let betas = [0.0, 0.7, 5.0];
@@ -2239,7 +2245,7 @@ mod tests {
         within_relative(x.heat.mean, y.heat.mean, "C");
     }
 
-    /// `ftlm` with `Start::Basis` and a Krylov space of the dimension of
+    /// `ftlm` with `StartKind::Basis` and a Krylov space of the dimension of
     /// the structured `block` is the thermal state of its dense
     /// spectrum: the energy, the entropy and the heat at the `beta`
     /// within `1e-10`, without an error of the start vectors; the dense
@@ -2276,7 +2282,7 @@ mod tests {
             &[beta],
             &[],
             &FtlmOpts {
-                start: Start::Basis,
+                start: StartKind::Basis,
                 krylov: dim,
                 ..FtlmOpts::default()
             },
@@ -2309,7 +2315,7 @@ mod tests {
 
     /// The full trace on the structured blocks: the momentum blocks `0`
     /// and `1` of the half-filled sector of the 6-site Hubbard ring and
-    /// the small parity blocks of the 5-site ring, with `Start::Basis`
+    /// the small parity blocks of the 5-site ring, with `StartKind::Basis`
     /// and a Krylov space of the dimension of the block, against the
     /// dense spectrum.
     #[test]
@@ -2330,7 +2336,7 @@ mod tests {
                 &five.space,
                 &five.hamiltonian,
                 &ring_symmetries(&five, 5),
-                &[Method::Numbers, Method::Involution],
+                &[SymmetryMethod::Numbers, SymmetryMethod::Involution],
             )
             .expect("blocks"),
         ) {
@@ -2366,7 +2372,7 @@ mod tests {
         }
     }
 
-    /// `ftlm` with `Start::Basis` and a Krylov space of the dimension of
+    /// `ftlm` with `StartKind::Basis` and a Krylov space of the dimension of
     /// the block on the singlets of `(2, 2)` on the ring of 5 sites, a
     /// block of 50 states that keeps a dense transform: the partition
     /// function, the energy, the entropy and the heat are those of the
@@ -2381,7 +2387,7 @@ mod tests {
             space,
             h,
             &ring_symmetries(&model, sites),
-            &[Method::Numbers, Method::Su2],
+            &[SymmetryMethod::Numbers, SymmetryMethod::Su2],
         )
         .expect("blocks")
         .into_iter()
@@ -2428,7 +2434,7 @@ mod tests {
             &[beta],
             &[],
             &FtlmOpts {
-                start: Start::Basis,
+                start: StartKind::Basis,
                 krylov: dim,
                 ..FtlmOpts::default()
             },
@@ -2487,7 +2493,7 @@ mod tests {
         let (space, h) = (&model.space, &model.hamiltonian);
         let symmetries = ring_symmetries(&model, sites);
         let n0 = Expr::new(Complex::ONE, vec![Elem::Number(model.mode(0, Spin::Up))]);
-        let dense_of = |methods: &[Method]| -> Vec<BlockBasis> {
+        let dense_of = |methods: &[SymmetryMethod]| -> Vec<BlockBasis> {
             build_blocks(space, h, &symmetries, methods)
                 .expect("blocks")
                 .into_iter()
@@ -2504,14 +2510,14 @@ mod tests {
         };
         // `C(6, 3)^2 - C(6, 4) C(6, 2) = 175` singlets and 189 triplets
         // in the 400 states of `(3, 3)`
-        let spin = dense_of(&[Method::Numbers, Method::Su2]);
+        let spin = dense_of(&[SymmetryMethod::Numbers, SymmetryMethod::Su2]);
         let of = |dimension: usize| -> BlockBasis {
             spin.iter()
                 .find(|block| block.len() == dimension)
                 .cloned()
                 .unwrap_or_else(|| panic!("the block of {dimension} states"))
         };
-        let largest = |methods: &[Method]| -> BlockBasis {
+        let largest = |methods: &[SymmetryMethod]| -> BlockBasis {
             dense_of(methods)
                 .into_iter()
                 .max_by_key(|block| block.len())
@@ -2522,11 +2528,19 @@ mod tests {
             ("the triplets", of(189)),
             (
                 "S^2 with the translation",
-                largest(&[Method::Numbers, Method::Su2, Method::Translation]),
+                largest(&[
+                    SymmetryMethod::Numbers,
+                    SymmetryMethod::Su2,
+                    SymmetryMethod::Translation,
+                ]),
             ),
             (
                 "the inversion with the translation",
-                largest(&[Method::Numbers, Method::Involution, Method::Translation]),
+                largest(&[
+                    SymmetryMethod::Numbers,
+                    SymmetryMethod::Involution,
+                    SymmetryMethod::Translation,
+                ]),
             ),
         ];
         let (krylov, betas) = (40usize, [0.5, 5.0]);
@@ -2546,9 +2560,9 @@ mod tests {
             let table_n0 = Action::of_matrix(&assembled_n0).expect("table");
             let dim = block.len();
             let mut starts: Vec<Vec<Complex>> = (0..3)
-                .map(|i| start_of(Start::Random, dim, 0x1234_5678, 0, i))
+                .map(|i| start_of(StartKind::Random, dim, 0x1234_5678, 0, i))
                 .collect();
-            starts.extend((0..3).map(|i| start_of(Start::Basis, dim, 0, 0, i)));
+            starts.extend((0..3).map(|i| start_of(StartKind::Basis, dim, 0, 0, i)));
             for path in [Path::Basis, Path::Free] {
                 for (i, start) in starts.iter().enumerate() {
                     let a = contribute(
