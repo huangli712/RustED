@@ -12,21 +12,25 @@
 mod block;
 mod draw;
 mod dynamics;
+mod dynamics_thermal;
 mod ftlm;
+mod ftlm_shard;
 mod ltlm;
 mod tpq;
 mod transport;
 
-pub use dynamics::{Dynamics, DynamicsOpts, DynamicsPart, Terminator};
-pub use ftlm::{Estimate, Ftlm, FtlmOpts, FtlmPart, Start};
+pub use dynamics::{Dynamics, DynamicsOpts, Terminator};
+pub use dynamics_thermal::{
+    DynamicsPart, dynamics_low, dynamics_merge, dynamics_thermal, dynamics_thermal_part,
+};
+pub use ftlm::{Estimate, Ftlm, FtlmOpts, Start};
+pub use ftlm_shard::{FtlmPart, ftlm_merge, ftlm_part, ftlm_tail};
 pub use ltlm::{Ltlm, LtlmOpts};
 pub use tpq::{Tpq, TpqOpts, TpqState};
 pub use transport::{Drude, SpinComponent, Transport, TransportOpts};
 
-pub use dynamics::{
-    dynamics_low, dynamics_merge, dynamics_thermal, dynamics_thermal_part, dynamics_zero,
-};
-pub use ftlm::{ftlm, ftlm_merge, ftlm_part, ftlm_tail};
+pub use dynamics::dynamics_zero;
+pub use ftlm::ftlm;
 pub use ltlm::ltlm;
 pub use tpq::canonical_tpq;
 pub use transport::{conductivity, density_scattering, spin_scattering};
