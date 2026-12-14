@@ -30,7 +30,7 @@ const LEFT: f64 = 1e-12;
 /// mode of the space, a spinful one by its two modes, a spinless one by
 /// its one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Orbital {
+pub enum SuNOrbital {
     /// The spin-up and the spin-down `FactorId` of a spinful orbital.
     Spinful(FactorId, FactorId),
 
@@ -61,7 +61,7 @@ pub struct SuN {
     space: Space,
 
     /// The orbitals, in the given order.
-    orbitals: Vec<Orbital>,
+    orbitals: Vec<SuNOrbital>,
 
     /// The modes of every orbital.
     modes: Vec<Vec<FactorId>>,
@@ -110,7 +110,7 @@ impl SuN {
     /// Weyl and when the bases do not carry the whole sector;
     /// `Error::CapacityExceeded` when the dense matrices do not fit
     /// `DENSE_BUDGET`.
-    pub fn new(space: &Space, sectors: &[Sector], orbitals: &[Orbital]) -> Result<SuN, Error> {
+    pub fn new(space: &Space, sectors: &[Sector], orbitals: &[SuNOrbital]) -> Result<SuN, Error> {
         let modes = modes_of(space, orbitals)?;
         let mut blocks = Vec::with_capacity(sectors.len());
         for (k, sector) in sectors.iter().enumerate() {
@@ -140,7 +140,7 @@ impl SuN {
     }
 
     /// The orbitals, in the given order.
-    pub fn orbitals(&self) -> &[Orbital] {
+    pub fn orbitals(&self) -> &[SuNOrbital] {
         &self.orbitals
     }
 
@@ -425,22 +425,22 @@ impl Block {
 /// orbitals are of two kinds, for a mode that is not a fermion of the space,
 /// for a mode that lies in two orbitals and for a fermion mode that lies in no
 /// orbital.
-fn modes_of(space: &Space, orbitals: &[Orbital]) -> Result<Vec<Vec<FactorId>>, Error> {
+fn modes_of(space: &Space, orbitals: &[SuNOrbital]) -> Result<Vec<Vec<FactorId>>, Error> {
     let refuse = |what: String| Error::InvalidInput(format!("SuN::new: {what}"));
     if orbitals.is_empty() {
         return Err(refuse("there is no orbital".to_owned()));
     }
-    let spinful = matches!(orbitals[0], Orbital::Spinful(..));
+    let spinful = matches!(orbitals[0], SuNOrbital::Spinful(..));
     let mut modes = Vec::with_capacity(orbitals.len());
     for (k, orbital) in orbitals.iter().enumerate() {
-        if spinful != matches!(orbital, Orbital::Spinful(..)) {
+        if spinful != matches!(orbital, SuNOrbital::Spinful(..)) {
             return Err(refuse(format!(
                 "the orbitals are of two kinds, the orbital {k} apart from the first"
             )));
         }
         modes.push(match *orbital {
-            Orbital::Spinful(up, down) => vec![up, down],
-            Orbital::Spinless(id) => vec![id],
+            SuNOrbital::Spinful(up, down) => vec![up, down],
+            SuNOrbital::Spinless(id) => vec![id],
         });
     }
     let mut taken = vec![false; space.n_factors()];
@@ -600,7 +600,7 @@ mod tests {
     use crate::models::{KanamoriParams, Model, kanamori_cluster};
 
     /// The space of `n` spinful orbitals, the modes `2 a + s`.
-    fn spinful(n: usize) -> (Space, Vec<Orbital>) {
+    fn spinful(n: usize) -> (Space, Vec<SuNOrbital>) {
         let mut factors = Vec::new();
         for a in 0..n {
             for spin in [Spin::Up, Spin::Down] {
@@ -612,13 +612,13 @@ mod tests {
             }
         }
         let orbitals = (0..n)
-            .map(|a| Orbital::Spinful(FactorId::new(2 * a), FactorId::new(2 * a + 1)))
+            .map(|a| SuNOrbital::Spinful(FactorId::new(2 * a), FactorId::new(2 * a + 1)))
             .collect();
         (Space::new(factors).expect("space"), orbitals)
     }
 
     /// The space of `n` spinless orbitals, the modes `a`.
-    fn spinless(n: usize) -> (Space, Vec<Orbital>) {
+    fn spinless(n: usize) -> (Space, Vec<SuNOrbital>) {
         let factors = (0..n)
             .map(|a| Factor::Fermion {
                 site: 0,
@@ -627,7 +627,7 @@ mod tests {
             })
             .collect();
         let orbitals = (0..n)
-            .map(|a| Orbital::Spinless(FactorId::new(a)))
+            .map(|a| SuNOrbital::Spinless(FactorId::new(a)))
             .collect();
         (Space::new(factors).expect("space"), orbitals)
     }
@@ -934,10 +934,10 @@ mod tests {
     }
 
     /// The orbitals of the Kanamori cluster of three orbitals.
-    fn kanamori_orbitals(model: &Model) -> Vec<Orbital> {
+    fn kanamori_orbitals(model: &Model) -> Vec<SuNOrbital> {
         (0..3)
             .map(|a| {
-                Orbital::Spinful(
+                SuNOrbital::Spinful(
                     model.mode_of(0, a, Spin::Up),
                     model.mode_of(0, a, Spin::Down),
                 )
@@ -1030,27 +1030,27 @@ mod tests {
     fn what_cannot_serve_is_refused() {
         let (space, orbitals) = spinful(2);
         let sectors = vec![sector(&space, 1, 1)];
-        let refused = |orbitals: &[Orbital], sectors: &[Sector]| {
+        let refused = |orbitals: &[SuNOrbital], sectors: &[Sector]| {
             matches!(
                 SuN::new(&space, sectors, orbitals),
                 Err(Error::InvalidInput(_))
             )
         };
-        let message = |orbitals: &[Orbital]| match SuN::new(&space, &sectors, orbitals) {
+        let message = |orbitals: &[SuNOrbital]| match SuN::new(&space, &sectors, orbitals) {
             Err(Error::InvalidInput(what)) => what,
             other => format!("{other:?}"),
         };
         // the mode of an orbital twice, a mode in two orbitals
         assert!(refused(
             &[
-                Orbital::Spinful(FactorId::new(0), FactorId::new(0)),
+                SuNOrbital::Spinful(FactorId::new(0), FactorId::new(0)),
                 orbitals[1]
             ],
             &sectors
         ));
         // the orbitals of two kinds
         assert!(refused(
-            &[orbitals[0], Orbital::Spinless(FactorId::new(2))],
+            &[orbitals[0], SuNOrbital::Spinless(FactorId::new(2))],
             &sectors
         ));
         // a mode that is not a fermion of the space: the spin factor
@@ -1073,8 +1073,8 @@ mod tests {
             &mixed,
             std::slice::from_ref(&there),
             &[
-                Orbital::Spinless(FactorId::new(0)),
-                Orbital::Spinless(FactorId::new(2)),
+                SuNOrbital::Spinless(FactorId::new(0)),
+                SuNOrbital::Spinless(FactorId::new(2)),
             ],
         ) {
             Err(Error::InvalidInput(what)) => {
@@ -1087,7 +1087,7 @@ mod tests {
         match SuN::new(
             &mixed,
             std::slice::from_ref(&there),
-            &[Orbital::Spinful(FactorId::new(0), FactorId::new(1))],
+            &[SuNOrbital::Spinful(FactorId::new(0), FactorId::new(1))],
         ) {
             Err(Error::InvalidInput(what)) => {
                 assert!(what.contains("a kernel of 3 dimensions"), "{what}")
@@ -1099,7 +1099,7 @@ mod tests {
         // no orbital, a mode out of the space
         assert!(refused(&[], &sectors));
         assert!(refused(
-            &[Orbital::Spinful(FactorId::new(0), FactorId::new(9))],
+            &[SuNOrbital::Spinful(FactorId::new(0), FactorId::new(9))],
             &sectors
         ));
         assert!(message(&[]).starts_with("SuN::new:"));

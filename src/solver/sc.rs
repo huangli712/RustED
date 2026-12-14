@@ -16,7 +16,7 @@ use crate::error::Error;
 use crate::greens::{AnomalousOpts, LehmannOpts};
 use crate::ops::{Elem, Expr};
 use crate::solver::lanczos::LanczosSolver;
-use crate::solver::spectrum::{BathMethod, ImpurityInput, ImpurityOutput, SolverMode};
+use crate::solver::types::{BathMethod, ImpurityInput, ImpurityOutput, SolverMode};
 
 use crate::bath::MERGE;
 use crate::bath::{check as check_levels, couplings, delta as delta_nambu, fit as fit_nambu};
@@ -24,7 +24,8 @@ use crate::diagonalization::diagonalize;
 use crate::greens::{anomalous_single, iomega, lehmann_single};
 use crate::solver::dyson::spectral;
 use crate::solver::lanczos::correlators;
-use crate::solver::spectrum::{check, conserved_blocks, invert, solve_impurity};
+use crate::solver::problem::{check, conserved_blocks};
+use crate::solver::spectrum::solve_impurity;
 
 /// The bath of a superconducting impurity problem: a star bath in the
 /// Nambu spinor `(c, c^dag)` of the impurity modes, whose hybridization
@@ -127,13 +128,14 @@ impl ScImpurityOutput {
 /// number), and the Nambu Green's function comes from the Lehmann
 /// representation. An impurity without any anomalous part, in the data,
 /// in its Hamiltonian or in the bath given directly, takes the normal
-/// path of the solver of the mode, `FullSpectrum` or `LanczosSolver`.
+/// path of the solver of the mode, `FullSpectrumSolver` or
+/// `LanczosSolver`.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for an input the solver cannot use, and
 /// the errors of the bath fit, of the diagonalization and of the Lehmann
 /// representation.
-pub(crate) fn solve_sc_impurity(
+pub fn solve_sc_impurity(
     input: &ScImpurityInput,
     opts: &DiagOpts,
 ) -> Result<ScImpurityOutput, Error> {
@@ -292,7 +294,7 @@ pub(crate) fn solve_sc_impurity(
         for b in 0..orbitals {
             let list = lehmann.term_list(a, b, &lehmann_opts)?;
             let paired = anomalous.imfreq(a, b, &ns)?;
-            for (n, (g_ab, f_ab)) in list.iomega(&ns).into_iter().zip(paired).enumerate() {
+            for (n, (g_ab, f_ab)) in list.imfreq(&ns).into_iter().zip(paired).enumerate() {
                 g[n].set(a, b, g_ab);
                 f[n].set(a, b, f_ab);
             }
@@ -362,13 +364,7 @@ fn nambu_output(
             let mu = if i < orbitals { normal.mu } else { -normal.mu };
             g0.add_to(i, i, Complex::new(mu, w));
         }
-        let inverse = invert(green)?;
-        for i in 0..size {
-            for j in 0..size {
-                g0.set(i, j, g0.get(i, j) - inverse.get(i, j));
-            }
-        }
-        sigma.push(g0);
+        sigma.push(g0.sub(&green.invert()?));
     }
     // the normal component: the particle blocks
     let mut g_normal = vec![Matrix::zeros_shape(orbitals, orbitals); count];
@@ -456,13 +452,7 @@ fn check_sc(input: &ScImpurityInput) -> Result<usize, Error> {
             "a superconducting impurity problem: one {orbitals} x {orbitals} anomalous hybridization matrix per Matsubara index"
         )));
     }
-    let finite = |matrix: &Matrix| {
-        matrix
-            .raw()
-            .iter()
-            .all(|z| z.re.is_finite() && z.im.is_finite())
-    };
-    if !input.anomalous.iter().all(finite) {
+    if !input.anomalous.iter().all(Matrix::is_finite) {
         return Err(Error::InvalidInput(
             "a superconducting impurity problem: the anomalous hybridization must be finite"
                 .to_owned(),
@@ -539,17 +529,6 @@ fn pairing(normal: &ImpurityInput) -> Result<Matrix, Error> {
     Ok(out)
 }
 
-/// The transpose of the matrix.
-fn transpose(a: &Matrix) -> Matrix {
-    let mut out = Matrix::zeros_shape(a.nrows(), a.ncols());
-    for i in 0..a.nrows() {
-        for j in 0..a.ncols() {
-            out.set(j, i, a.get(i, j));
-        }
-    }
-    out
-}
-
 /// The star bath of the normal path in place of the Nambu star bath
 /// `levels`: the particles of a residue are a level on its energy, its
 /// holes one on the opposite energy; `None` when a residue couples the
@@ -571,19 +550,10 @@ fn star_levels(levels: &[(f64, Matrix)], orbitals: usize) -> Option<Vec<(f64, Ma
             }
         }
         let empty = |matrix: &Matrix| matrix.raw().iter().all(|z| *z == Complex::ZERO);
-        let holes = transpose(&holes);
-        let add = |a: &Matrix, b: &Matrix| -> Matrix {
-            let mut out = a.clone();
-            for i in 0..orbitals {
-                for j in 0..orbitals {
-                    out.add_to(i, j, b.get(i, j));
-                }
-            }
-            out
-        };
+        let holes = holes.transpose();
         if *eps == 0.0 {
             // the two poles of the level are one
-            let both = add(&particles, &holes);
+            let both = particles.add(&holes);
             if !empty(&both) {
                 out.push((0.0, both));
             }
@@ -623,9 +593,9 @@ fn nambu_levels(output: &ImpurityOutput, orbitals: usize) -> Vec<(f64, Matrix)> 
         let (eps, particles, holes) = if eps > 0.0 {
             (eps, embed(0, 1.0), none)
         } else if eps < 0.0 {
-            (-eps, none, transpose(&embed(orbitals, 1.0)))
+            (-eps, none, embed(orbitals, 1.0).transpose())
         } else {
-            (eps, embed(0, 0.5), transpose(&embed(orbitals, 0.5)))
+            (eps, embed(0, 0.5), embed(orbitals, 0.5).transpose())
         };
         parts.push((eps, particles, holes));
     };
@@ -701,9 +671,11 @@ fn wrap(output: ImpurityOutput, bath: Vec<(f64, Matrix)>, bath_residual: f64) ->
 mod tests {
     use super::*;
 
-    use crate::bath::uniform_grid;
     use crate::dense::eigh;
-    use crate::solver::spectrum::{FullSpectrum, ImpuritySolver};
+    use crate::grid::uniform_grid;
+    use crate::solver::full_spectrum::FullSpectrumSolver;
+    use crate::solver::types::ImpuritySolver;
+    use crate::testing::inverse;
 
     /// The space of `count` spinless fermionic modes and their ids.
     fn modes(count: usize) -> (Space, Vec<FactorId>) {
@@ -880,45 +852,6 @@ mod tests {
                 out.set(i, size + j, pairing.get(i, j));
                 out.set(size + i, j, -pairing.get(i, j).conj());
                 out.set(size + i, size + j, -h.get(j, i));
-            }
-        }
-        out
-    }
-
-    /// The inverse of the square matrix by the Gauss-Jordan elimination
-    /// with partial pivoting, for the references of the tests.
-    fn inverse(a: &Matrix) -> Matrix {
-        let size = a.nrows();
-        let mut work = a.clone();
-        let mut out = Matrix::identity(size);
-        for col in 0..size {
-            let pivot = (col..size)
-                .max_by(|&x, &y| work.get(x, col).abs().total_cmp(&work.get(y, col).abs()))
-                .expect("a column");
-            for k in 0..size {
-                if pivot != col {
-                    let (x, y) = (work.get(pivot, k), work.get(col, k));
-                    work.set(pivot, k, y);
-                    work.set(col, k, x);
-                    let (x, y) = (out.get(pivot, k), out.get(col, k));
-                    out.set(pivot, k, y);
-                    out.set(col, k, x);
-                }
-            }
-            let lead = work.get(col, col);
-            assert!(lead.abs() > 1e-14, "a singular matrix");
-            for k in 0..size {
-                out.set(col, k, out.get(col, k) / lead);
-                work.set(col, k, work.get(col, k) / lead);
-            }
-            for r in 0..size {
-                if r != col {
-                    let factor = work.get(r, col);
-                    for k in 0..size {
-                        out.set(r, k, out.get(r, k) - factor * out.get(col, k));
-                        work.set(r, k, work.get(r, k) - factor * work.get(col, k));
-                    }
-                }
             }
         }
         out
@@ -1273,7 +1206,7 @@ mod tests {
         input.normal.eta = 0.1;
         let found = solve_sc_impurity(&input, &DiagOpts::default()).expect("the solution");
         // the normal solver on the star the Nambu bath stands for
-        let reference = FullSpectrum
+        let reference = FullSpectrumSolver
             .solve(&ImpurityInput {
                 bath: BathMethod::MatrixStar(&star),
                 ..input.normal.clone()
@@ -1326,7 +1259,7 @@ mod tests {
         input.normal.omega = &omega;
         input.normal.eta = 0.1;
         let found = solve_sc_impurity(&input, &DiagOpts::default()).expect("the solution");
-        let reference = FullSpectrum
+        let reference = FullSpectrumSolver
             .solve(&input.normal)
             .expect("the normal solution");
         assert!(equal(&found.normal.g_iw, &reference.g_iw));

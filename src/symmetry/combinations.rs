@@ -14,11 +14,11 @@ use std::ops::Range;
 use fir::complex::Complex;
 
 use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
-use crate::blocks::{BlockBasis, Parity, Projection, Translation};
+use crate::blocks::{BlockBasis, Parity, Projection};
 use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::{Elem, Expr, Term};
-use crate::symmetry::{PartitionOpts, PointGroup, Su2, Z2};
+use crate::symmetry::{PartitionOpts, PointGroup, Su2, Translation, Z2};
 
 use crate::dense::eigh;
 use crate::symmetry::autopartition;
@@ -35,7 +35,7 @@ use crate::symmetry::autopartition;
 /// they come before `Su2`, which then diagonalizes `S^2` inside their
 /// blocks, and before `Involution`, which then splits their blocks by
 /// its eigenvectors. A combination that is not listed is unsupported.
-pub const TABLE: [SupportedCombination; 41] = [
+pub const SYMMETRY_COMBINATIONS: [SupportedCombination; 41] = [
     entry(&[]),
     entry(&[SymmetryMethod::Numbers]),
     entry(&[SymmetryMethod::Sz]),
@@ -196,8 +196,8 @@ pub enum CombinationStatus {
 
     /// Registered without a test: the automatic partition cuts the
     /// sectors that the point group and the SU(2) basis need whole, so
-    /// the methods are applied one after the other and the blocks a
-    /// symmetry leaves are kept unreduced.
+    /// `build_blocks` takes the automatic partition alone when it is
+    /// listed and leaves the other methods of the entry out.
     Experimental,
 }
 
@@ -233,17 +233,17 @@ pub struct Symmetries {
     pub reflection: Vec<FactorId>,
 }
 
-/// The entry of `TABLE` with the methods `methods`.
+/// The entry of `SYMMETRY_COMBINATIONS` with the methods `methods`.
 const fn entry(methods: &'static [SymmetryMethod]) -> SupportedCombination {
     listed(methods, CombinationStatus::Verified)
 }
 
-/// The experimental entry of `TABLE` with the methods `methods`.
+/// The experimental entry of `SYMMETRY_COMBINATIONS` with the methods `methods`.
 const fn experimental(methods: &'static [SymmetryMethod]) -> SupportedCombination {
     listed(methods, CombinationStatus::Experimental)
 }
 
-/// The entry of `TABLE` with the methods `methods` and the `status`.
+/// The entry of `SYMMETRY_COMBINATIONS` with the methods `methods` and the `status`.
 const fn listed(
     methods: &'static [SymmetryMethod],
     status: CombinationStatus,
@@ -258,20 +258,22 @@ const fn listed(
 /// Returns `Error::InvalidInput` for a combination that is not in the
 /// table, naming the first of its largest supported parts in the table
 /// as the fallback.
-pub fn combination(methods: &[SymmetryMethod]) -> Result<&'static SupportedCombination, Error> {
+pub fn lookup_symmetry_combination(
+    methods: &[SymmetryMethod],
+) -> Result<&'static SupportedCombination, Error> {
     let wanted: Vec<SymmetryMethod> = methods
         .iter()
         .copied()
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    if let Some(found) = TABLE
+    if let Some(found) = SYMMETRY_COMBINATIONS
         .iter()
         .find(|entry| entry.methods == wanted.as_slice())
     {
         return Ok(found);
     }
-    let fallback = TABLE
+    let fallback = SYMMETRY_COMBINATIONS
         .iter()
         .rev()
         .filter(|entry| entry.methods.iter().all(|method| wanted.contains(method)))
@@ -288,21 +290,23 @@ pub fn combination(methods: &[SymmetryMethod]) -> Result<&'static SupportedCombi
 /// and then by the total spin (`Su2`) or the involution inside their
 /// blocks; Fock sectors carrying the SU(2) basis, gathered by total
 /// spin; Fock sectors projected onto the eigenspaces of the involution;
-/// or cut by the automatic partition of the `hamiltonian`. A sector a
-/// symmetry leaves stays whole.
+/// or cut by the automatic partition of the `hamiltonian`, which takes
+/// the sectors whole and is applied alone whatever else is listed. A
+/// sector a symmetry leaves stays whole.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a combination that is not in
-/// `TABLE`, `combination` naming the fallback, and for a symmetry that
-/// does not fit its sector; and the errors of `autopartition`, of the
-/// projections and of the eigendecompositions.
+/// `SYMMETRY_COMBINATIONS`, `lookup_symmetry_combination` naming the
+/// fallback, and for a symmetry that does not fit its sector; and the
+/// errors of `autopartition`, of the projections and of the
+/// eigendecompositions.
 pub fn build_blocks(
     space: &Space,
     hamiltonian: &Expr,
     symmetries: &Symmetries,
     methods: &[SymmetryMethod],
 ) -> Result<Vec<BlockBasis>, Error> {
-    let methods = combination(methods)?.methods;
+    let methods = lookup_symmetry_combination(methods)?.methods;
     let sectors = fock_sectors(space, methods)?;
     if methods.contains(&SymmetryMethod::AutoPartition) {
         let partition = autopartition(space, &sectors, hamiltonian, &PartitionOpts::default())?;
@@ -331,7 +335,9 @@ pub fn build_blocks(
                 blocks = resolved_by_involution(space, sector, &symmetries.involution, &blocks)?;
             }
             // the eigenspaces of the involution, a sector it leaves
-            // staying whole
+            // staying whole; the refusals of `Z2::new` being all of the
+            // invalid input, a factor that is no involution on the
+            // sector leaves it whole too
             (false, true) => {
                 blocks = match Z2::new(space, sector, &symmetries.involution) {
                     Ok(symmetry) => vec![
@@ -444,7 +450,7 @@ fn fock_sectors(space: &Space, methods: &[SymmetryMethod]) -> Result<Vec<Sector>
     if methods.contains(&SymmetryMethod::Sz) || methods.contains(&SymmetryMethod::Su2) {
         let bound = (up + down + wide) as isize;
         for sz in -bound..=bound {
-            let sector = Sector::new(space, &[Charge::Sz(sz)])?;
+            let sector = Sector::new(space, &[Charge::Sz2(sz)])?;
             if !sector.is_empty() {
                 sectors.push(sector);
             }
@@ -469,6 +475,9 @@ fn spatial_blocks(
     methods: &[SymmetryMethod],
 ) -> Result<Vec<BlockBasis>, Error> {
     if methods.contains(&SymmetryMethod::PointGroup) {
+        // a rotation or a reflection the sector is not closed under
+        // leaves it whole, as does one that is no permutation of the
+        // modes: `Translation::new` refuses both alike
         return match PointGroup::new(space, sector, &symmetries.rotation, &symmetries.reflection) {
             Ok(group) => {
                 let mut blocks = Vec::new();
@@ -812,7 +821,7 @@ mod tests {
         let full = spectrum(&model, &whole);
         assert_eq!(full.len(), 256);
         let mut verified = 0;
-        for entry in TABLE {
+        for entry in SYMMETRY_COMBINATIONS {
             if entry.status == CombinationStatus::Experimental {
                 continue;
             }
@@ -825,7 +834,7 @@ mod tests {
                 assert!((a - b).abs() < 1e-12, "{:?}: {a} vs {b}", entry.methods);
             }
         }
-        assert_eq!(verified + 1, TABLE.len());
+        assert_eq!(verified + 1, SYMMETRY_COMBINATIONS.len());
     }
 
     /// `S^2` resolves the blocks of the point group on the half-filled
@@ -910,7 +919,7 @@ mod tests {
     /// repetitions of its methods, the empty one included.
     #[test]
     fn lookup_ignores_order_and_repetition() {
-        let found = combination(&[
+        let found = lookup_symmetry_combination(&[
             SymmetryMethod::Sz,
             SymmetryMethod::Numbers,
             SymmetryMethod::Sz,
@@ -920,8 +929,13 @@ mod tests {
             found.methods,
             &[SymmetryMethod::Numbers, SymmetryMethod::Sz]
         );
-        assert!(combination(&[]).expect("entry").methods.is_empty());
-        assert_eq!(TABLE.len(), 41);
+        assert!(
+            lookup_symmetry_combination(&[])
+                .expect("entry")
+                .methods
+                .is_empty()
+        );
+        assert_eq!(SYMMETRY_COMBINATIONS.len(), 41);
     }
 
     /// A combination that is not in the table is rejected, naming the
@@ -929,7 +943,7 @@ mod tests {
     /// fallback.
     #[test]
     fn unsupported_combinations_name_the_fallback() {
-        let err = combination(&[
+        let err = lookup_symmetry_combination(&[
             SymmetryMethod::Numbers,
             SymmetryMethod::AutoPartition,
             SymmetryMethod::Involution,
@@ -939,13 +953,16 @@ mod tests {
             err.to_string(),
             "invalid input: the combination [Numbers, AutoPartition, Involution] is not supported; fall back to [Numbers, AutoPartition]"
         );
-        let err = combination(&[SymmetryMethod::AutoPartition, SymmetryMethod::Involution])
-            .expect_err("not in the table");
+        let err = lookup_symmetry_combination(&[
+            SymmetryMethod::AutoPartition,
+            SymmetryMethod::Involution,
+        ])
+        .expect_err("not in the table");
         assert_eq!(
             err.to_string(),
             "invalid input: the combination [AutoPartition, Involution] is not supported; fall back to [AutoPartition]"
         );
-        let err = combination(&[
+        let err = lookup_symmetry_combination(&[
             SymmetryMethod::Sz,
             SymmetryMethod::Involution,
             SymmetryMethod::AutoPartition,
@@ -964,7 +981,7 @@ mod tests {
     /// momenta add anything to the point group that contains them.
     #[test]
     fn experimental_and_unsupported_combinations() {
-        let found = combination(&[
+        let found = lookup_symmetry_combination(&[
             SymmetryMethod::PointGroup,
             SymmetryMethod::AutoPartition,
             SymmetryMethod::Su2,
@@ -979,13 +996,13 @@ mod tests {
             ]
         );
         assert_eq!(found.status, CombinationStatus::Experimental);
-        let err = combination(&[SymmetryMethod::Su2, SymmetryMethod::Involution])
+        let err = lookup_symmetry_combination(&[SymmetryMethod::Su2, SymmetryMethod::Involution])
             .expect_err("not in the table");
         assert!(
             err.to_string().ends_with("fall back to [Involution]"),
             "{err}"
         );
-        let err = combination(&[
+        let err = lookup_symmetry_combination(&[
             SymmetryMethod::Su2,
             SymmetryMethod::Translation,
             SymmetryMethod::PointGroup,
@@ -997,7 +1014,7 @@ mod tests {
         );
     }
 
-    /// Over `TABLE`: the blocks of the momenta without a point group,
+    /// Over `SYMMETRY_COMBINATIONS`: the blocks of the momenta without a point group,
     /// `Su2` or an involution hold the orbits of the translation, the
     /// blocks of an involution alone hold the images of the symmetry (a
     /// sector it leaves stays a Fock block), and every other combination
@@ -1006,7 +1023,7 @@ mod tests {
     fn the_structured_projections_come_from_the_single_symmetries() {
         let model = ring(4, 1.0, 4.0, 2.0);
         let symmetries = symmetries_of(&model);
-        for entry in TABLE {
+        for entry in SYMMETRY_COMBINATIONS {
             if entry.status == CombinationStatus::Experimental {
                 continue;
             }

@@ -140,8 +140,16 @@ impl Su2 {
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` when `elem` is not the ladder
-    /// operator of a mode of a pair and when a sector does not exist.
+    /// operator of a mode of a pair, when a sector does not exist, and
+    /// for a basis of a free tree made by `Su2::with_tree`, whose labels
+    /// are not those of the tree the reduced matrix elements follow.
     pub fn block(&self, elem: Elem, from: usize, to: usize) -> Result<Matrix, Error> {
+        if !self.sequential {
+            return Err(Error::InvalidInput(
+                "Su2::block: the reduced matrix elements follow the tree of Su2::new, not a free tree"
+                    .to_owned(),
+            ));
+        }
         if from >= self.len() || to >= self.len() {
             return Err(Error::InvalidInput(format!(
                 "Su2::block: the sectors {from} and {to} are not among the {} sectors",
@@ -380,6 +388,7 @@ mod tests {
     use crate::blocks::BlockBasis;
     use crate::models::{KanamoriParams, Model};
     use crate::ops::Expr;
+    use crate::symmetry::su2::Su2Unit;
 
     use crate::atomic::clebsch_gordan;
     use crate::dense::eigh;
@@ -388,7 +397,7 @@ mod tests {
     /// The non-empty sectors of a fixed twice the `S^z`, ascending.
     fn sectors_of_sz(space: &Space) -> Vec<Sector> {
         (-64..=64)
-            .filter_map(|m2| Sector::new(space, &[Charge::Sz(m2)]).ok())
+            .filter_map(|m2| Sector::new(space, &[Charge::Sz2(m2)]).ok())
             .filter(|sector| !sector.is_empty())
             .collect()
     }
@@ -465,7 +474,9 @@ mod tests {
         n: usize,
     ) -> BTreeMap<usize, Vec<Vec<f64>>> {
         let sectors: Vec<Sector> = (-64..=64)
-            .filter_map(|m2| Sector::new(&model.space, &[Charge::NFermion(n), Charge::Sz(m2)]).ok())
+            .filter_map(|m2| {
+                Sector::new(&model.space, &[Charge::NFermion(n), Charge::Sz2(m2)]).ok()
+            })
             .filter(|sector| !sector.is_empty())
             .collect();
         let coupled = Su2::new(&model.space, &sectors, pairs).expect("coupled basis");
@@ -601,6 +612,33 @@ mod tests {
             for to in 0..coupled.len() {
                 check(&chain.space, &coupled, from, to, &modes);
             }
+        }
+    }
+
+    /// The reduced blocks follow the sequential tree of `Su2::new`
+    /// alone: a basis of a free tree, here the balanced one over the four
+    /// sites, is refused by `Su2::block`, whose labels are those of the
+    /// tree that couples the objects one by one.
+    #[test]
+    fn the_blocks_of_a_free_tree_are_refused() {
+        let chain = hubbard_chain(4, 1.0, 4.0, 2.0).expect("chain");
+        let pairs = pairs_of(&chain, 4);
+        let sectors = sectors_of_sz(&chain.space);
+        let objects: Vec<Su2Unit> = pairs
+            .iter()
+            .map(|&(up, down)| Su2Unit::Pair(up, down))
+            .collect();
+        let balanced = Su2::with_tree(&chain.space, &sectors, &objects, &[(0, 1), (2, 3), (4, 5)])
+            .expect("the balanced tree");
+        let mode = pairs[0].0;
+        for (from, to) in [(4, 4), (5, 4), (4, 5)] {
+            assert!(
+                matches!(
+                    balanced.block(Elem::Create(mode), from, to),
+                    Err(Error::InvalidInput(_))
+                ),
+                "from {from} to {to}"
+            );
         }
     }
 

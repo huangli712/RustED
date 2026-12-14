@@ -172,7 +172,8 @@ impl TimeReversal {
                             }
                             next |= ((s2 - value) as State) << space.bit_offset(id);
                         }
-                        _ => next |= field,
+                        // a bosonic mode is the identity: its field stays in place
+                        _ => next |= field << space.bit_offset(id),
                     },
                 }
             }
@@ -252,11 +253,17 @@ impl TimeReversal {
     /// sides of `T H = H T`.
     ///
     /// # Errors
-    /// Returns `Error::InvalidInput` when the `space` is not that of the
-    /// reversal, the errors of `Action::on_block` for the operator on
-    /// the sector, and `Error::InvalidInput` when the largest deviation
-    /// is above the `tolerance`.
+    /// Returns `Error::InvalidInput` for a tolerance that is not finite or
+    /// negative, when the `space` is not that of the reversal, the errors
+    /// of `Action::on_block` for the operator on the sector, and
+    /// `Error::InvalidInput` when the largest deviation is above the
+    /// `tolerance`.
     pub fn check(&self, space: &Space, h: &Expr, tolerance: f64) -> Result<f64, Error> {
+        if !tolerance.is_finite() || tolerance < 0.0 {
+            return Err(Error::InvalidInput(
+                "TimeReversal::check: the tolerance must be finite and non-negative".to_owned(),
+            ));
+        }
         if *space != self.space {
             return Err(Error::InvalidInput(
                 "TimeReversal::check: the space is not that of the time reversal".to_owned(),
@@ -302,7 +309,7 @@ impl TimeReversal {
 mod tests {
     use super::*;
 
-    use crate::basis::Charge;
+    use crate::basis::{Charge, Spin};
     use crate::models::{Exchange, Hopping, Lattice, Model};
     use crate::testing::Rng;
 
@@ -525,6 +532,69 @@ mod tests {
         ));
     }
 
+    /// A bosonic mode is the identity under the time reversal: on a
+    /// space of two fermions and a boson of two levels the image of a
+    /// state keeps the boson occupation in its own bit field, the fermion
+    /// part following `T` alone, and `T^2` stays that of the fermions.
+    #[test]
+    fn the_bosonic_mode_is_the_identity() {
+        let space = Space::new(vec![
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Up,
+            },
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Down,
+            },
+            Factor::Boson {
+                site: 0,
+                orbital: 0,
+                n_max: 1,
+            },
+        ])
+        .expect("space");
+        // the fermions in the lowest bits, the boson above them
+        assert_eq!(space.bit_offset(FactorId::new(0)), 0);
+        assert_eq!(space.bit_offset(FactorId::new(1)), 1);
+        assert_eq!(space.bit_offset(FactorId::new(2)), 2);
+        let pairs = [(FactorId::new(0), FactorId::new(1))];
+        let sector = sector_of(&space, &[Charge::NFermion(1)]);
+        assert_eq!(sector.len(), 4);
+        let tr = TimeReversal::new(&space, &sector, &pairs, &[]).expect("time reversal");
+        // one fermion: `T^2 = (-1)^{N_f}`, the boson does not change it
+        assert_eq!(tr.squares_to(), -1.0);
+        // the boson occupation stays in its own bit field: `|s, n>` goes
+        // to `|T s, n>`, the image never a state of another boson number
+        let (up, down) = (FactorId::new(0), FactorId::new(1));
+        let (up, down) = (1 << space.bit_offset(up), 1 << space.bit_offset(down));
+        let boson: State = 1 << space.bit_offset(FactorId::new(2));
+        for (state, image) in [
+            (up, down),
+            (down, up),
+            (up | boson, down | boson),
+            (down | boson, up | boson),
+        ] {
+            let (state, image) = (state as State, image as State);
+            let at = sector.position(state).expect("the state");
+            let mut unit = vec![Complex::ZERO; sector.len()];
+            unit[at] = Complex::ONE;
+            let carried = tr.apply(&unit).expect("T e");
+            let mut expected = vec![Complex::ZERO; sector.len()];
+            // up -> down carries `+1`, down -> up carries `-1`
+            let sign = if state & down != 0 { -1.0 } else { 1.0 };
+            expected[sector.position(image).expect("the image")] = Complex::from(sign);
+            assert_eq!(carried, expected, "the state {state:b}");
+        }
+    }
+
+    /// The sector of the `charges` of the `space`.
+    fn sector_of(space: &Space, charges: &[Charge]) -> Sector {
+        Sector::new(space, charges).expect("sector")
+    }
+
     /// The Hubbard ring of four sites through no flux and through half a
     /// flux quantum, the exchange and the Dzyaloshinskii-Moriya term of
     /// the Heisenberg chain are invariant under the time reversal, their
@@ -555,6 +625,12 @@ mod tests {
             tr.check(&model.space, &model.hamiltonian, 1e-3),
             "TimeReversal::check:",
             "largest deviation"
+        ));
+        // a tolerance that is not a number would let every deviation pass
+        assert!(refused(
+            tr.check(&model.space, &model.hamiltonian, f64::NAN),
+            "TimeReversal::check:",
+            "the tolerance must be finite and non-negative"
         ));
         let deviation = tr
             .check(&model.space, &model.hamiltonian, 10.0)

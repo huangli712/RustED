@@ -14,7 +14,7 @@ use crate::basis::{FactorId, Sector, Space};
 use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
 use crate::error::Error;
-use crate::iterative::{ArnoldiOpts, LanczosOpts};
+use crate::iterative::{ArnoldiOpts, EigensolverOpts};
 use crate::ops::{Action, Elem, Expr};
 use crate::solver::{ImpurityInput, ImpurityOutput, ImpuritySolver};
 
@@ -22,11 +22,11 @@ use crate::budget::DENSE_BUDGET;
 
 use crate::diagonalization::enumerate_by_weight;
 use crate::greens::iomega;
-use crate::iterative::{arnoldi_resolvent, inner, norm};
+use crate::iterative::arnoldi_resolvent;
 use crate::ops::apply_elem;
-use crate::solver::dyson::{dyson, hybridization, real_axis, spectral};
-use crate::solver::spectrum::{build, conserved_blocks};
-use crate::solver::t0::seed;
+use crate::solver::dyson::output;
+use crate::solver::problem::{build, conserved_blocks, seed};
+use crate::vector::{inner, norm};
 
 /// What `correlators` returns: `G` on the Matsubara points, `F` there,
 /// `G` on the points of the real axis, the occupations of the modes and
@@ -52,7 +52,7 @@ type Correlators = (
 /// shifted Krylov spaces solve every frequency at once, and every
 /// resolvent is certified by its true residual (`arnoldi_resolvent`):
 /// the solve fails when one is not. The bath of the impurity modes, the
-/// Weiss field and the self-energy are those of `FullSpectrum`.
+/// Weiss field and the self-energy are those of `FullSpectrumSolver`.
 ///
 /// The kept states are normalized by their own partition function and
 /// the weight of the states left out is not corrected:
@@ -102,7 +102,7 @@ pub struct LanczosSolver {
     pub budget: usize,
 
     /// The options of the Lanczos searches for the lowest eigenpairs.
-    pub lanczos: LanczosOpts,
+    pub lanczos: EigensolverOpts,
 }
 
 impl LanczosSolver {
@@ -168,26 +168,8 @@ impl LanczosSolver {
             false,
             self,
         )?;
-        let a_omega = spectral(&ret);
-        let sigma_omega = real_axis(input, &baths, matrix_bath.as_ref(), &ret)?;
-        let sigma = dyson(
-            input,
-            &hybridization(input, &baths, matrix_bath.as_ref())?,
-            &g,
-        )?;
-        Ok((
-            ImpurityOutput {
-                g_iw: g,
-                sigma_iw: sigma,
-                occupations,
-                baths,
-                matrix_bath,
-                g_omega: ret,
-                a_omega,
-                sigma_omega,
-            },
-            report,
-        ))
+        let found = output(input, baths, matrix_bath, g, ret, || Ok(occupations))?;
+        Ok((found, report))
     }
 }
 
@@ -202,7 +184,7 @@ impl Default for LanczosSolver {
             krylov: 200,
             tolerance: 1e-10,
             budget: DENSE_BUDGET,
-            lanczos: LanczosOpts::default(),
+            lanczos: EigensolverOpts::default(),
         }
     }
 }
@@ -540,11 +522,11 @@ mod tests {
     use crate::basis::{Factor, Spin};
     use crate::diagonalization::{DiagOpts, ThermalState};
     use crate::greens::{AnomalousOpts, LehmannOpts};
-    use crate::solver::{BathMethod, FullSpectrum, SolverMode};
+    use crate::solver::{BathMethod, FullSpectrumSolver, SolverMode};
 
-    use crate::bath::uniform_grid;
     use crate::diagonalization::diagonalize;
     use crate::greens::{anomalous_single, lehmann_single};
+    use crate::grid::uniform_grid;
 
     /// The space of one orbital, `up` then `down`, and its modes.
     fn atom() -> (Space, Vec<FactorId>) {
@@ -774,7 +756,7 @@ mod tests {
                 }
             }
         }
-        let full = FullSpectrum.solve(&input).expect("the full spectrum");
+        let full = FullSpectrumSolver.solve(&input).expect("the full spectrum");
         let summed = away(&found.g_iw, &expected);
         let left_out = away(&full.g_iw, &expected);
         eprintln!(
@@ -859,7 +841,7 @@ the full spectrum against it {left_out:.3e}"
         let anomalous = anomalous_single(&state, AnomalousOpts { channels }).expect("anomalous");
         for a in 0..2 {
             for b in 0..2 {
-                let green = lehmann.term_list(a, b, &opts).expect("terms").iomega(&ns);
+                let green = lehmann.term_list(a, b, &opts).expect("terms").imfreq(&ns);
                 let paired = anomalous.imfreq(a, b, &ns).expect("imfreq");
                 for k in 0..ns.len() {
                     assert!((g[k].get(a, b) - green[k]).abs() <= 1e-12);

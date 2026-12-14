@@ -30,7 +30,7 @@ pub struct PartitionOpts {
 
 /// A partition of the states of Fock sectors into subspaces.
 #[derive(Clone, Debug)]
-pub struct Partition {
+pub struct FockPartition {
     /// The space of the states.
     space: Space,
 
@@ -51,7 +51,7 @@ pub struct Partition {
     subspaces: Vec<Vec<State>>,
 }
 
-impl Partition {
+impl FockPartition {
     /// The partition of the `states` (the states of the `sectors`, in
     /// that order) by the sets the `label` assigns them to: the sets
     /// are numbered in the order of their lowest state and must hold
@@ -62,7 +62,7 @@ impl Partition {
         states: Vec<State>,
         place: HashMap<State, usize>,
         label: Vec<usize>,
-    ) -> Partition {
+    ) -> FockPartition {
         let mut order: Vec<usize> = Vec::new();
         let mut label = label;
         for set in &mut label {
@@ -78,7 +78,7 @@ impl Partition {
         for (&state, &set) in states.iter().zip(&label) {
             subspaces[set].push(state);
         }
-        Partition {
+        FockPartition {
             space: space.clone(),
             sectors: sectors.to_vec(),
             states,
@@ -177,7 +177,7 @@ impl DisjointSets {
     }
 
     /// The sets of the subspaces of the `partition`.
-    fn of(partition: &Partition) -> DisjointSets {
+    fn of(partition: &FockPartition) -> DisjointSets {
         let mut sets = DisjointSets::new(partition.states.len());
         for subspace in &partition.subspaces {
             let first = partition.place[&subspace[0]];
@@ -219,7 +219,7 @@ pub fn connected_components(
     sectors: &[Sector],
     h: &Expr,
     opts: &PartitionOpts,
-) -> Result<Partition, Error> {
+) -> Result<FockPartition, Error> {
     let Some((states, place)) = numbered(sectors) else {
         return Err(Error::InvalidInput(
             "connected_components: the sectors share a state".to_owned(),
@@ -250,7 +250,9 @@ pub fn connected_components(
         join(breaker, "a symmetry breaker")?;
     }
     let label: Vec<usize> = (0..states.len()).map(|k| sets.find(k)).collect();
-    Ok(Partition::assemble(space, sectors, states, place, label))
+    Ok(FockPartition::assemble(
+        space, sectors, states, place, label,
+    ))
 }
 
 /// The creating and the annihilating elementary operator of every
@@ -272,7 +274,7 @@ fn ladder_pairs(space: &Space) -> Vec<(Vec<Elem>, Vec<Elem>)> {
 /// The position of the image of every state of the `partition` under
 /// the elementary operators `ops`, `usize::MAX` when the image is zero
 /// or outside the sectors.
-fn image(space: &Space, partition: &Partition, ops: &[Elem]) -> Vec<usize> {
+fn image(space: &Space, partition: &FockPartition, ops: &[Elem]) -> Vec<usize> {
     partition
         .states
         .iter()
@@ -303,7 +305,7 @@ fn image(space: &Space, partition: &Partition, ops: &[Elem]) -> Vec<usize> {
 /// merged subspaces stay invariant under the Hamiltonian. The symmetry
 /// breakers need no treatment here: phase I has already merged the
 /// subspaces their elements connect.
-pub fn zigzag(space: &Space, partition: Partition) -> Partition {
+pub fn zigzag(space: &Space, partition: FockPartition) -> FockPartition {
     // the connections of both operators of every pair
     let lists: Vec<(Vec<usize>, Vec<usize>)> = ladder_pairs(space)
         .iter()
@@ -326,7 +328,7 @@ pub fn zigzag(space: &Space, partition: Partition) -> Partition {
         }
     }
     let label: Vec<usize> = (0..partition.states.len()).map(|k| sets.find(k)).collect();
-    Partition::assemble(
+    FockPartition::assemble(
         space,
         &partition.sectors,
         partition.states,
@@ -392,7 +394,7 @@ pub fn autopartition(
     sectors: &[Sector],
     h: &Expr,
     opts: &PartitionOpts,
-) -> Result<Partition, Error> {
+) -> Result<FockPartition, Error> {
     Ok(zigzag(
         space,
         connected_components(space, sectors, h, opts)?,
@@ -440,7 +442,7 @@ mod tests {
     /// Whether every elementary ladder operator has at most one
     /// non-zero block in each row and in each column between the
     /// subspaces of the `partition`.
-    fn zigzag_holds(space: &Space, partition: &Partition) -> bool {
+    fn zigzag_holds(space: &Space, partition: &FockPartition) -> bool {
         for (creating, annihilating) in ladder_pairs(space) {
             for ops in [&creating, &annihilating] {
                 let mut blocks = BTreeSet::new();
@@ -633,7 +635,7 @@ mod tests {
     /// one spin sector, the number of blocks is between the number of
     /// spin sectors and the number of states, and every ladder operator
     /// connects a block to at most one block in either direction.
-    fn gates(model: &Model, sectors: &[Sector]) -> Partition {
+    fn gates(model: &Model, sectors: &[Sector]) -> FockPartition {
         let opts = PartitionOpts::default();
         let partition =
             autopartition(&model.space, sectors, &model.hamiltonian, &opts).expect("partition");

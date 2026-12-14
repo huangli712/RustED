@@ -11,16 +11,18 @@ use fir::complex::Complex;
 use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::dense::Matrix;
 use crate::error::Error;
-use crate::iterative::{Csr, LanczosOpts};
+use crate::iterative::EigensolverOpts;
 use crate::ops::{Elem, Expr};
+use crate::rng::Noise;
 use crate::solver::{ImpurityInput, ImpurityOutput, ImpuritySolver};
+use crate::sparse::Csr;
 
 use crate::greens::iomega;
 use crate::iterative::lanczos;
-use crate::iterative::orthogonalize;
 use crate::ops::apply_elem;
-use crate::solver::dyson::{dyson, hybridization, real_axis, spectral};
-use crate::solver::spectrum::build;
+use crate::solver::dyson::output;
+use crate::solver::problem::{build, seed};
+use crate::vector::orthogonalize;
 
 /// The Ritz residual asked of the ground state.
 const GROUND_TOL: f64 = 1e-12;
@@ -34,7 +36,7 @@ type Krylov = (Vec<Vec<Complex>>, Vec<f64>, Vec<f64>);
 /// particle-adding and the particle-removing spectral measures of every
 /// impurity mode, evaluated on the Matsubara axis of the input.
 #[derive(Clone, Copy, Debug)]
-pub struct GroundState {
+pub struct GroundStateSolver {
     /// Maximal Krylov dimension of a continued fraction.
     pub steps: usize,
 
@@ -46,11 +48,11 @@ pub struct GroundState {
     pub degeneracy: f64,
 }
 
-impl GroundState {
+impl GroundStateSolver {
     /// The default settings: `400` steps and search iterations, a
     /// degeneracy of `1e-9`.
-    pub fn new() -> GroundState {
-        GroundState {
+    pub fn new() -> GroundStateSolver {
+        GroundStateSolver {
             steps: 400,
             search: 400,
             degeneracy: 1e-9,
@@ -58,14 +60,14 @@ impl GroundState {
     }
 }
 
-impl Default for GroundState {
+impl Default for GroundStateSolver {
     /// The default settings.
-    fn default() -> GroundState {
-        GroundState::new()
+    fn default() -> GroundStateSolver {
+        GroundStateSolver::new()
     }
 }
 
-impl ImpuritySolver for GroundState {
+impl ImpuritySolver for GroundStateSolver {
     /// # Errors
     /// Returns `Error::InvalidInput` for settings that are not
     /// positive and an ensemble without a state or not conserved by the
@@ -78,14 +80,14 @@ impl ImpuritySolver for GroundState {
             || self.degeneracy <= 0.0
         {
             return Err(Error::InvalidInput(
-                "GroundState: positive steps, search and degeneracy".to_owned(),
+                "GroundStateSolver: positive steps, search and degeneracy".to_owned(),
             ));
         }
         let (space, hamiltonian, baths, matrix_bath) = build(input)?;
         let ensemble = Sector::new(&space, input.ensemble)?;
         if ensemble.is_empty() {
             return Err(Error::InvalidInput(
-                "GroundState: the ensemble has no state".to_owned(),
+                "GroundStateSolver: the ensemble has no state".to_owned(),
             ));
         }
         let (energy, states) = ground_level(
@@ -197,23 +199,7 @@ impl ImpuritySolver for GroundState {
                 *matrix = matrix.scale(share);
             }
         }
-        let a_omega = spectral(&ret);
-        let sigma_omega = real_axis(input, &baths, matrix_bath.as_ref(), &ret)?;
-        let sigma = dyson(
-            input,
-            &hybridization(input, &baths, matrix_bath.as_ref())?,
-            &g,
-        )?;
-        Ok(ImpurityOutput {
-            g_iw: g,
-            sigma_iw: sigma,
-            occupations,
-            baths,
-            matrix_bath,
-            g_omega: ret,
-            a_omega,
-            sigma_omega,
-        })
+        output(input, baths, matrix_bath, g, ret, || Ok(occupations))
     }
 }
 
@@ -246,7 +232,7 @@ fn neighbour(ensemble: &[Charge], spin: Spin, add: bool) -> Option<Vec<Charge>> 
             Charge::NFermion(n) => Charge::NFermion(shift(*n)?),
             Charge::NUp(n) if up => Charge::NUp(shift(*n)?),
             Charge::NDown(n) if !up => Charge::NDown(shift(*n)?),
-            Charge::Sz(s) => Charge::Sz(s + if up == add { 1 } else { -1 }),
+            Charge::Sz2(s) => Charge::Sz2(s + if up == add { 1 } else { -1 }),
             other => other.clone(),
         });
     }
@@ -265,7 +251,7 @@ fn csr(space: &Space, hamiltonian: &Expr, sector: &Sector) -> Result<Csr, Error>
         .and_then(|table| table.to_csr(len, len))
         .map_err(|error| match error {
             Error::InvalidInput(message) => Error::InvalidInput(format!(
-                "GroundState: the ensemble is not conserved by the Hamiltonian: {message}"
+                "GroundStateSolver: the ensemble is not conserved by the Hamiltonian: {message}"
             )),
             other => other,
         })
@@ -289,22 +275,22 @@ fn ground_level(
     let first = lanczos(
         dim,
         matvec,
-        &LanczosOpts {
+        &EigensolverOpts {
             max_iter: search,
             tol: GROUND_TOL,
-            ..LanczosOpts::default()
+            ..EigensolverOpts::default()
         },
     )?;
     let (energy, state) = (first.eigenvalues()[0], first.eigenvector(0));
     let mut states = vec![state.to_vec()];
-    let mut seed = 0x2545_F491_4F6C_DD1Du64;
+    // one state of the generator gives both parts of a number: the high
+    // 53 bits the real one, the 53 bits from the 24th the imaginary one
+    let mut generator = Noise(0x2545_F491_4F6C_DD1D);
     let mut noise = move || {
-        seed = seed
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
+        let state = generator.step();
         Complex::new(
-            ((seed >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0,
-            ((seed >> 24) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0,
+            ((state >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0,
+            ((state >> 24) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0,
         )
     };
     while states.len() < dim {
@@ -323,11 +309,11 @@ fn ground_level(
         let next = lanczos(
             dim,
             matvec,
-            &LanczosOpts {
+            &EigensolverOpts {
                 max_iter: search,
                 tol: 1e-10,
                 start: Some(start),
-                ..LanczosOpts::default()
+                ..EigensolverOpts::default()
             },
         )?;
         if (next.eigenvalues()[0] - energy).abs() > degeneracy * (1.0 + energy.abs()) {
@@ -357,35 +343,6 @@ fn ground_level(
         states.push(partner);
     }
     Ok((energy, states))
-}
-
-/// `c^dag_a |0>` or `c_a |0>`: the image of the ground `state` on the
-/// sector `from` under the impurity `mode`, on the sector `to`.
-pub(super) fn seed(
-    space: &Space,
-    mode: FactorId,
-    add: bool,
-    from: &Sector,
-    to: &Sector,
-    state: &[Complex],
-) -> Vec<Complex> {
-    let elem = if add {
-        Elem::Create(mode)
-    } else {
-        Elem::Annihilate(mode)
-    };
-    let mut out = vec![Complex::ZERO; to.len()];
-    for (col, &source) in from.states().iter().enumerate() {
-        if state[col] == Complex::ZERO {
-            continue;
-        }
-        let image = apply_elem(space, source, elem)
-            .and_then(|(target, amplitude)| to.position(target).map(|row| (row, amplitude)));
-        if let Some((row, amplitude)) = image {
-            out[row] += state[col] * amplitude;
-        }
-    }
-    out
 }
 
 /// The Lanczos basis and the Jacobi matrix of the Hermitian `matvec`
@@ -462,7 +419,7 @@ fn spin(space: &Space, mode: FactorId) -> Result<Spin, Error> {
     match *space.factor(mode) {
         Factor::Fermion { spin, .. } => Ok(spin),
         _ => Err(Error::InvalidInput(
-            "GroundState: the impurity modes must be fermions".to_owned(),
+            "GroundStateSolver: the impurity modes must be fermions".to_owned(),
         )),
     }
 }
@@ -477,8 +434,8 @@ mod tests {
 
     use crate::solver::{BathMethod, SolverMode};
 
-    use crate::bath::uniform_grid;
     use crate::dense::eigh;
+    use crate::grid::uniform_grid;
     use crate::ops::constant;
     use crate::solver::solve_impurity;
 
@@ -594,7 +551,7 @@ mod tests {
     fn the_atom_in_a_spin_resolved_ensemble() {
         let (u, mu, beta, n) = (1.7, 0.6, 8.0, 64);
         let (space, ids) = atom();
-        let ensemble = [Charge::NFermion(1), Charge::Sz(1)];
+        let ensemble = [Charge::NFermion(1), Charge::Sz2(1)];
         let input = ImpurityInput {
             omega: &[],
             eta: 0.0,
@@ -850,9 +807,9 @@ mod tests {
             assert!((found - exact).abs() < 1e-10, "{found} vs {exact}");
         }
         // twenty Krylov vectors resolve the continued fractions
-        let short = GroundState {
+        let short = GroundStateSolver {
             steps: 20,
-            ..GroundState::new()
+            ..GroundStateSolver::new()
         }
         .solve(&ground)
         .expect("short solution");
@@ -927,13 +884,13 @@ mod tests {
             ..input.clone()
         };
         assert!(matches!(
-            GroundState::new().solve(&unique),
+            GroundStateSolver::new().solve(&unique),
             Ok(ImpurityOutput { .. })
         ));
         assert!(matches!(
-            GroundState {
+            GroundStateSolver {
                 steps: 0,
-                ..GroundState::new()
+                ..GroundStateSolver::new()
             }
             .solve(&unique),
             Err(Error::InvalidInput(_))
@@ -992,9 +949,9 @@ mod tests {
         };
         // the continued fractions are truncated: the change from `200`
         // to `400` steps measures the truncation
-        let coarse = GroundState {
+        let coarse = GroundStateSolver {
             steps: 200,
-            ..GroundState::new()
+            ..GroundStateSolver::new()
         }
         .solve(&input)
         .expect("coarse solution");
@@ -1003,7 +960,7 @@ mod tests {
         eprintln!(
             "twenty spin orbitals: {:?} for {n} Matsubara indices with {} Krylov steps",
             started.elapsed(),
-            GroundState::new().steps
+            GroundStateSolver::new().steps
         );
         let truncation = coarse
             .g_iw

@@ -16,9 +16,7 @@ use crate::error::Error;
 
 use crate::greens::iomega;
 
-use super::spectrum::{BathMethod, ImpurityInput};
-
-use super::spectrum::invert;
+use super::types::{BathMethod, ImpurityInput, ImpurityOutput};
 
 /// The hybridization function `Delta_ab(i omega_n)` the impurity of the
 /// `input` saw with the `baths` and the `matrix` star bath, one matrix
@@ -98,7 +96,7 @@ fn self_energy(z: Complex, mu: f64, delta: &Matrix, green: &Matrix) -> Result<Ma
             g0.set(a, b, diagonal - delta.get(a, b));
         }
     }
-    let inverse = invert(green)?;
+    let inverse = green.invert()?;
     for a in 0..orbitals {
         for b in 0..orbitals {
             g0.set(a, b, g0.get(a, b) - inverse.get(a, b));
@@ -168,17 +166,56 @@ pub(super) fn spectral(ret: &[Matrix]) -> Vec<Matrix> {
         .collect()
 }
 
+/// The output of a normal-state solver from what it found: the Green's
+/// function `g` on the Matsubara axis and `ret` on the real frequencies
+/// of the `input`, the `baths` of its modes and their `matrix_bath`, and
+/// its `occupations`, asked for once the self-energies are found so that
+/// the errors of the real axis and of the Dyson equation come before
+/// theirs; the spectral function and the self-energy on the real axis and
+/// the self-energy on the Matsubara axis complete it.
+///
+/// # Errors
+/// Returns the errors of `real_axis`, of `hybridization`, of `dyson` and
+/// of `occupations`.
+pub(super) fn output(
+    input: &ImpurityInput,
+    baths: Vec<Option<Bath>>,
+    matrix_bath: Option<MatrixBath>,
+    g: Vec<Matrix>,
+    ret: Vec<Matrix>,
+    occupations: impl FnOnce() -> Result<Vec<f64>, Error>,
+) -> Result<ImpurityOutput, Error> {
+    let a_omega = spectral(&ret);
+    let sigma_omega = real_axis(input, &baths, matrix_bath.as_ref(), &ret)?;
+    let sigma = dyson(
+        input,
+        &hybridization(input, &baths, matrix_bath.as_ref())?,
+        &g,
+    )?;
+    let occupations = occupations()?;
+    Ok(ImpurityOutput {
+        g_iw: g,
+        sigma_iw: sigma,
+        occupations,
+        baths,
+        matrix_bath,
+        g_omega: ret,
+        a_omega,
+        sigma_omega,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::ops::{Elem, Expr, constant};
 
-    use crate::bath::uniform_grid;
     use crate::dense::eigh;
+    use crate::grid::uniform_grid;
 
     use crate::basis::{Charge, Factor, FactorId, Space, Spin};
 
-    use super::super::spectrum::SolverMode;
+    use super::super::types::SolverMode;
 
     use super::super::spectrum::solve_impurity;
 

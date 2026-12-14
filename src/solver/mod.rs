@@ -8,23 +8,26 @@
 //
 
 mod dyson;
+mod full_spectrum;
 mod lanczos;
+mod problem;
 mod sc;
 mod spectrum;
 mod t0;
+mod types;
 
+pub use full_spectrum::FullSpectrumSolver;
 pub use lanczos::{LanczosReport, LanczosSolver};
 pub use sc::{ScBath, ScImpurityInput, ScImpurityOutput};
-pub use spectrum::{
-    BathMethod, FullSpectrum, ImpurityInput, ImpurityOutput, ImpuritySolver, SolverMode,
-};
-pub use t0::GroundState;
+pub use t0::GroundStateSolver;
+pub use types::{BathMethod, ImpurityInput, ImpurityOutput, ImpuritySolver, SolverMode};
 
+pub use sc::solve_sc_impurity;
 pub use spectrum::solve_impurity;
 
 pub(crate) use dyson::hybridization;
 
-pub(crate) use sc::{normal_path, solve_sc_impurity};
+pub(crate) use sc::normal_path;
 
 #[cfg(test)]
 pub(crate) use dyson::dyson;

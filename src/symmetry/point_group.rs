@@ -8,7 +8,7 @@
 
 use std::f64::consts::FRAC_1_SQRT_2;
 
-use crate::blocks::Translation;
+use crate::symmetry::Translation;
 
 use fir::complex::Complex;
 
@@ -21,7 +21,7 @@ use crate::dense::eigh;
 
 /// An irreducible representation of the dihedral group `D_n`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Irrep {
+pub enum DihedralIrrep {
     /// A one-dimensional representation: the rotation acts by
     /// `e^{-i k}` with the wave number `k = 2 pi momentum / n` and the
     /// reflection by the `sign`. The momentum is `0` for `A1` and
@@ -107,31 +107,31 @@ impl PointGroup {
     /// The irreducible representations of the group: `A1` and `A2`,
     /// then `B1` and `B2` for an even `n`, then the two-dimensional
     /// ones by increasing wave number.
-    pub fn irreps(&self) -> Vec<Irrep> {
+    pub fn irreps(&self) -> Vec<DihedralIrrep> {
         let n = self.order();
         let mut irreps = vec![
-            Irrep::One {
+            DihedralIrrep::One {
                 momentum: 0,
                 sign: 1,
             },
-            Irrep::One {
+            DihedralIrrep::One {
                 momentum: 0,
                 sign: -1,
             },
         ];
         if n.is_multiple_of(2) {
             irreps.extend([
-                Irrep::One {
+                DihedralIrrep::One {
                     momentum: n / 2,
                     sign: 1,
                 },
-                Irrep::One {
+                DihedralIrrep::One {
                     momentum: n / 2,
                     sign: -1,
                 },
             ]);
         }
-        irreps.extend((1..n.div_ceil(2)).map(|momentum| Irrep::Two { momentum }));
+        irreps.extend((1..n.div_ceil(2)).map(|momentum| DihedralIrrep::Two { momentum }));
         irreps
     }
 
@@ -140,7 +140,7 @@ impl PointGroup {
     ///
     /// # Errors
     /// Returns the errors of `Self::project`.
-    pub fn dimension(&self, irrep: &Irrep) -> Result<usize, Error> {
+    pub fn dimension(&self, irrep: &DihedralIrrep) -> Result<usize, Error> {
         Ok(self.project(irrep)?.iter().map(Projection::len).sum())
     }
 
@@ -152,11 +152,11 @@ impl PointGroup {
     /// Returns `Error::InvalidInput` when the irrep is not an
     /// irreducible representation of the group, and the errors of
     /// `Translation::project`, `eigh` and `Projection::new`.
-    pub fn project(&self, irrep: &Irrep) -> Result<Vec<Projection>, Error> {
+    pub fn project(&self, irrep: &DihedralIrrep) -> Result<Vec<Projection>, Error> {
         let n = self.order();
         let valid = match *irrep {
-            Irrep::One { momentum, .. } => momentum == 0 || 2 * momentum == n,
-            Irrep::Two { momentum } => momentum > 0 && 2 * momentum < n,
+            DihedralIrrep::One { momentum, .. } => momentum == 0 || 2 * momentum == n,
+            DihedralIrrep::Two { momentum } => momentum > 0 && 2 * momentum < n,
         };
         if !valid {
             return Err(Error::InvalidInput(format!(
@@ -178,9 +178,9 @@ impl PointGroup {
     /// # Errors
     /// Returns the errors of `Translation::project`,
     /// `Projection::materialize`, `eigh` and `Projection::new`.
-    fn subspaces(&self, irrep: &Irrep) -> Result<Vec<Projection>, Error> {
+    fn subspaces(&self, irrep: &DihedralIrrep) -> Result<Vec<Projection>, Error> {
         let momentum = match *irrep {
-            Irrep::One { momentum, .. } | Irrep::Two { momentum } => momentum,
+            DihedralIrrep::One { momentum, .. } | DihedralIrrep::Two { momentum } => momentum,
         };
         let forward = self.rotation.project(momentum)?;
         if forward.is_empty() {
@@ -188,7 +188,7 @@ impl PointGroup {
         }
         let transformed = self.reflected(forward.materialize()?);
         match *irrep {
-            Irrep::One { sign, .. } => {
+            DihedralIrrep::One { sign, .. } => {
                 // the reflection inside the sector of the momentum,
                 // diagonalized
                 let restricted = forward.materialize()?.adjoint().matmul(&transformed);
@@ -208,7 +208,7 @@ impl PointGroup {
                     forward.materialize()?.matmul(&vectors).matmul(&pick),
                 )?])
             }
-            Irrep::Two { .. } => {
+            DihedralIrrep::Two { .. } => {
                 // the reflection maps the sector of the momentum `k`
                 // onto the one of `-k`: the overlap is unitary and the
                 // partner functions are its symmetric and
@@ -464,7 +464,7 @@ mod tests {
     /// the `2 sites` operations alone: the trace of the projector onto
     /// the momentum `m` is `sum_j cos(2 pi m j / sites) trace(T^j)`,
     /// the reflection splits it in the two eigenspaces.
-    fn burnside_ring(sites: usize, up: usize, down: usize) -> Vec<(Irrep, i64)> {
+    fn burnside_ring(sites: usize, up: usize, down: usize) -> Vec<(DihedralIrrep, i64)> {
         let rotations: Vec<i64> = (0..sites)
             .map(|step| trace(&ring_element(sites, step, false), up, down))
             .collect();
@@ -485,11 +485,17 @@ mod tests {
         for momentum in 0..=sites / 2 {
             let sector = projector(momentum, &rotations);
             if momentum > 0 && 2 * momentum < sites {
-                dimensions.push((Irrep::Two { momentum }, 2 * sector));
+                dimensions.push((DihedralIrrep::Two { momentum }, 2 * sector));
             } else {
                 let split = projector(momentum, &reflections);
-                dimensions.push((Irrep::One { momentum, sign: 1 }, (sector + split) / 2));
-                dimensions.push((Irrep::One { momentum, sign: -1 }, (sector - split) / 2));
+                dimensions.push((
+                    DihedralIrrep::One { momentum, sign: 1 },
+                    (sector + split) / 2,
+                ));
+                dimensions.push((
+                    DihedralIrrep::One { momentum, sign: -1 },
+                    (sector - split) / 2,
+                ));
             }
         }
         dimensions
@@ -510,23 +516,23 @@ mod tests {
         assert_eq!(
             irreps,
             vec![
-                Irrep::One {
+                DihedralIrrep::One {
                     momentum: 0,
                     sign: 1
                 },
-                Irrep::One {
+                DihedralIrrep::One {
                     momentum: 0,
                     sign: -1
                 },
-                Irrep::One {
+                DihedralIrrep::One {
                     momentum: 2,
                     sign: 1
                 },
-                Irrep::One {
+                DihedralIrrep::One {
                     momentum: 2,
                     sign: -1
                 },
-                Irrep::Two { momentum: 1 },
+                DihedralIrrep::Two { momentum: 1 },
             ]
         );
         let dimensions: Vec<usize> = irreps
@@ -625,7 +631,7 @@ mod tests {
         let mut partners: Vec<(usize, usize)> = Vec::new();
         for irrep in group.irreps() {
             let subspaces = group.project(&irrep).expect("subspaces");
-            if let Irrep::Two { .. } = irrep {
+            if let DihedralIrrep::Two { .. } = irrep {
                 assert_eq!(subspaces.len(), 2);
                 let start = projections.len();
                 partners.push((start, start + 1));
@@ -794,9 +800,9 @@ mod tests {
         let group = PointGroup::new(&model.space, &sector, &rotation_of(4), &reflection_of(4))
             .expect("point group");
         for irrep in [
-            Irrep::Two { momentum: 0 },
-            Irrep::Two { momentum: 2 },
-            Irrep::One {
+            DihedralIrrep::Two { momentum: 0 },
+            DihedralIrrep::Two { momentum: 2 },
+            DihedralIrrep::One {
                 momentum: 1,
                 sign: 1,
             },
@@ -813,7 +819,7 @@ mod tests {
         let group = PointGroup::new(&five.space, &sector, &rotation_of(5), &reflection_of(5))
             .expect("point group");
         assert!(matches!(
-            group.project(&Irrep::One {
+            group.project(&DihedralIrrep::One {
                 momentum: 2,
                 sign: 1
             }),

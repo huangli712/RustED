@@ -21,7 +21,7 @@ const PRUNED: f64 = 1e-30;
 
 /// A spin object of a free coupling tree, `Su2::with_tree`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AngularObject {
+pub enum Su2Unit {
     /// The spin-1/2 made of the spin-up and the spin-down mode of a
     /// fermion pair.
     Pair(FactorId, FactorId),
@@ -208,6 +208,11 @@ pub struct Su2 {
 
     /// The coupled basis of every sector, in the given order.
     blocks: Vec<Block>,
+
+    /// Whether the labels of the members are those of `Su2::new`, the
+    /// objects coupled one by one from the left: `Su2::block` reads them
+    /// so, and a basis of a free tree by `Su2::with_tree` is refused.
+    pub(super) sequential: bool,
 }
 
 impl Su2 {
@@ -322,6 +327,7 @@ impl Su2 {
             space: space.clone(),
             pairs: pairs.to_vec(),
             blocks,
+            sequential: true,
         })
     }
 
@@ -353,7 +359,7 @@ impl Su2 {
     pub fn with_tree(
         space: &Space,
         sectors: &[Sector],
-        objects: &[AngularObject],
+        objects: &[Su2Unit],
         tree: &[(usize, usize)],
     ) -> Result<Su2, Error> {
         let refuse = |what: String| Error::InvalidInput(format!("Su2::with_tree: {what}"));
@@ -375,9 +381,11 @@ impl Su2 {
         let mut pairs = Vec::new();
         for (k, object) in objects.iter().enumerate() {
             match *object {
-                AngularObject::Pair(up, down) => {
+                Su2Unit::Pair(up, down) => {
                     for id in [up, down] {
-                        if !matches!(space.factor(id), Factor::Fermion { .. }) {
+                        if id.index() >= space.n_factors()
+                            || !matches!(space.factor(id), Factor::Fermion { .. })
+                        {
                             return Err(refuse(format!(
                                 "the mode {} of the pair {k} is not a fermion",
                                 id.index()
@@ -397,7 +405,7 @@ impl Su2 {
                         down: space.bit_offset(down),
                     });
                 }
-                AngularObject::Spin(id) => match space.factor(id) {
+                Su2Unit::Spin(id) => match space.factor(id) {
                     Factor::Spin { s2, .. } => built.push(Object::Spin {
                         bit: space.bit_offset(id),
                         s2: *s2,
@@ -437,11 +445,14 @@ impl Su2 {
             }
         }
         // the objects under every node and the digit of every pair in
-        // the occupation class
+        // the occupation class: the digits follow the pairs alone, a
+        // spin object taking none
         let mut digit = vec![0; n];
-        for k in 0..n {
-            if k > 0 && matches!(built[k - 1], Object::Pair { .. }) {
-                digit[k] = digit[k - 1] + 1;
+        let mut pairs_so_far = 0;
+        for (k, object) in built.iter().enumerate() {
+            if matches!(object, Object::Pair { .. }) {
+                digit[k] = pairs_so_far;
+                pairs_so_far += 1;
             }
         }
         let count = pairs.len();
@@ -583,6 +594,7 @@ impl Su2 {
             space: space.clone(),
             pairs,
             blocks,
+            sequential: false,
         })
     }
 
@@ -655,7 +667,9 @@ fn objects_of(
     let mut objects = Vec::new();
     for &(up, down) in pairs {
         for id in [up, down] {
-            if !matches!(space.factor(id), Factor::Fermion { .. }) {
+            if id.index() >= space.n_factors()
+                || !matches!(space.factor(id), Factor::Fermion { .. })
+            {
                 return Err(Error::InvalidInput(format!(
                     "Su2::new: the mode {} of a pair is not a fermion",
                     id.index()
@@ -1081,7 +1095,7 @@ mod tests {
     /// The non-empty sectors of a fixed twice the `S^z`, ascending.
     fn sectors_of_sz(space: &Space) -> Vec<Sector> {
         (-64..=64)
-            .map(Charge::Sz)
+            .map(Charge::Sz2)
             .filter_map(|charge| Sector::new(space, &[charge]).ok())
             .filter(|sector| !sector.is_empty())
             .collect()
@@ -1627,6 +1641,8 @@ mod tests {
             std::slice::from_ref(&whole),
             &[(up_0, down_0), (down_0, up_1)],
         );
+        // a mode outside the space
+        rejected(std::slice::from_ref(&whole), &[(up_0, FactorId::new(9))]);
         // the whole space is accepted
         let pairs = [(up_0, down_0), (up_1, down_1)];
         assert!(Su2::new(&space, std::slice::from_ref(&whole), &pairs).is_ok());
@@ -1708,15 +1724,15 @@ mod tests {
 
     /// The objects of `Su2::new` in its order: the pairs, then the spin
     /// factors of the space.
-    fn objects_of_new(space: &Space, pairs: &[(FactorId, FactorId)]) -> Vec<AngularObject> {
-        let mut objects: Vec<AngularObject> = pairs
+    fn objects_of_new(space: &Space, pairs: &[(FactorId, FactorId)]) -> Vec<Su2Unit> {
+        let mut objects: Vec<Su2Unit> = pairs
             .iter()
-            .map(|&(up, down)| AngularObject::Pair(up, down))
+            .map(|&(up, down)| Su2Unit::Pair(up, down))
             .collect();
         for k in 0..space.n_factors() {
             let id = FactorId::new(k);
             if matches!(space.factor(id), Factor::Spin { .. }) {
-                objects.push(AngularObject::Spin(id));
+                objects.push(Su2Unit::Spin(id));
             }
         }
         objects
@@ -1867,6 +1883,94 @@ mod tests {
         }
     }
 
+    /// Two fermion pairs with a spin between them in the list of the
+    /// objects: the digit of the occupation class is that of the pair
+    /// among the pairs, not among the objects, so that the two pairs keep
+    /// their own digit. The sequential tree over `[pair, spin, pair]`
+    /// gives the multiplets of `Su2::new` over the same three objects: the
+    /// same counts by spin, unitary, with the gates on every member.
+    #[test]
+    fn a_spin_between_two_pairs_keeps_the_digits_of_the_pairs() {
+        let space = Space::new(vec![
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Up,
+            },
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Down,
+            },
+            Factor::Fermion {
+                site: 1,
+                orbital: 0,
+                spin: Spin::Up,
+            },
+            Factor::Fermion {
+                site: 1,
+                orbital: 0,
+                spin: Spin::Down,
+            },
+            Factor::Spin { site: 2, s2: 2 },
+        ])
+        .expect("space");
+        let pairs = vec![
+            (FactorId::new(0), FactorId::new(1)),
+            (FactorId::new(2), FactorId::new(3)),
+        ];
+        let sectors = sectors_of_sz(&space);
+        let by_new = Su2::new(&space, &sectors, &pairs).expect("Su2::new");
+        // the spin between the two pairs, coupled one by one from the
+        // left
+        let interleaved = [
+            Su2Unit::Pair(pairs[0].0, pairs[0].1),
+            Su2Unit::Spin(FactorId::new(4)),
+            Su2Unit::Pair(pairs[1].0, pairs[1].1),
+        ];
+        let by_tree =
+            Su2::with_tree(&space, &sectors, &interleaved, &[(0, 1), (2, 3)]).expect("with_tree");
+        assert_eq!(by_tree.len(), by_new.len());
+        for s2 in 0..=5 {
+            assert_eq!(
+                by_tree.multiplicity(s2),
+                by_new.multiplicity(s2),
+                "s2 = {s2}"
+            );
+        }
+        for k in 0..by_new.len() {
+            assert_eq!(
+                by_tree.members(k).len(),
+                by_new.members(k).len(),
+                "the sector {k}"
+            );
+            // the occupation of every member is that of its pairs, two
+            // digits of at most two electrons each
+            for member in by_tree.members(k) {
+                assert_eq!(member.occupation.len(), 2, "{member:?}");
+                assert!(member.occupation.iter().all(|&n| n <= 2), "{member:?}");
+            }
+        }
+        // the multiset of the occupations of a sector is that of `Su2::new`
+        for k in 0..by_new.len() {
+            let mut expected: Vec<Vec<u8>> = by_new
+                .members(k)
+                .iter()
+                .map(|member| member.occupation.clone())
+                .collect();
+            let mut found: Vec<Vec<u8>> = by_tree
+                .members(k)
+                .iter()
+                .map(|member| member.occupation.clone())
+                .collect();
+            expected.sort();
+            found.sort();
+            assert_eq!(found, expected, "the sector {k}");
+        }
+        unitary(&by_tree);
+        spin_gates(&space, &pairs, &by_tree);
+    }
+
     /// A balanced tree gives the same multiplets: four fermion pairs
     /// coupled as two pairs and then the two of them give the 42
     /// singlets, the 48 doublets, the 27 triplets, the 8 quartets and
@@ -1949,7 +2053,7 @@ mod tests {
         let (space, pairs) = space_of_pairs(4, false);
         let sectors = sectors_of_sz(&space);
         let objects = objects_of_new(&space, &pairs);
-        let refused = |objects: &[AngularObject], tree: Vec<(usize, usize)>| {
+        let refused = |objects: &[Su2Unit], tree: Vec<(usize, usize)>| {
             matches!(
                 Su2::with_tree(&space, &sectors, objects, &tree),
                 Err(Error::InvalidInput(_))
@@ -1980,22 +2084,27 @@ mod tests {
         // the objects out of place
         let (up, down) = (pairs[0].0, pairs[0].1);
         assert!(refused(
+            &[Su2Unit::Pair(up, up), objects[1], objects[2], objects[3]],
+            sequential(4)
+        ));
+        assert!(refused(
+            &[Su2Unit::Spin(up), objects[1], objects[2], objects[3]],
+            sequential(4)
+        ));
+        assert!(refused(
             &[
-                AngularObject::Pair(up, up),
-                objects[1],
+                Su2Unit::Pair(up, down),
+                Su2Unit::Pair(down, pairs[1].0),
                 objects[2],
                 objects[3]
             ],
             sequential(4)
         ));
-        assert!(refused(
-            &[AngularObject::Spin(up), objects[1], objects[2], objects[3]],
-            sequential(4)
-        ));
+        // a mode outside the space
         assert!(refused(
             &[
-                AngularObject::Pair(up, down),
-                AngularObject::Pair(down, pairs[1].0),
+                Su2Unit::Pair(up, FactorId::new(99)),
+                objects[1],
                 objects[2],
                 objects[3]
             ],
