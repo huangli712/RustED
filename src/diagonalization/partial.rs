@@ -76,7 +76,7 @@ impl PartialSpectrum {
             ));
         }
         let width = degeneracy * (1.0 + energy.abs());
-        let shard = shard_of(&self.opts, "PartialSpectrum::ground_level")?;
+        let shard = shard_of(&self.opts);
         let mut states = Vec::new();
         for (local, block) in self.blocks.iter().enumerate() {
             // the position of the block in the complete list the shard
@@ -227,22 +227,9 @@ pub fn diagonalize_lowest(
 }
 
 /// The shard of the blocks the options name, the whole list when they
-/// name none: judged here, since a shard built through its fields does
-/// not come through `lanczos`.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` for a shard without shards or whose
-/// index is not below their number.
-pub(super) fn shard_of(opts: &EigensolverOpts, what: &str) -> Result<Shard, Error> {
-    match opts.shard {
-        None => Ok(Shard::whole()),
-        Some(shard) if shard.count() > 0 && shard.index() < shard.count() => Ok(shard),
-        Some(shard) => Err(Error::InvalidInput(format!(
-            "{what}: the shard {} of {} shards",
-            shard.index(),
-            shard.count()
-        ))),
-    }
+/// name none.
+pub(super) fn shard_of(opts: &EigensolverOpts) -> Shard {
+    opts.shard.unwrap_or_else(Shard::whole)
 }
 
 /// `diagonalize_lowest` with the transition-table representation
@@ -262,7 +249,7 @@ fn lowest(
             "diagonalize_lowest: at least one eigenpair is wanted".to_owned(),
         ));
     }
-    let shard = shard_of(opts, "diagonalize_lowest")?;
+    let shard = shard_of(opts);
     let mut found = Vec::with_capacity(blocks.len());
     for (b, basis) in blocks.iter().enumerate() {
         // the blocks of the shard alone

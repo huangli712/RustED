@@ -347,7 +347,7 @@ pub(crate) fn enumerate_by_weight(
         max_states,
     };
     rule.check()?;
-    let shard = shard_of(opts, "diagonalize_thermal")?;
+    let shard = shard_of(opts);
     // the blocks of the shard with their positions in the complete list
     let held: Vec<(usize, &BlockBasis)> = blocks
         .iter()
@@ -482,7 +482,7 @@ pub(super) fn enumerate(
     // the blocks of the shard with their positions in the complete
     // list, the seeds of their start vectors taken from those: what
     // follows counts the blocks of the shard alone, by their order `l`
-    let shard = shard_of(opts, "diagonalize_thermal")?;
+    let shard = shard_of(opts);
     let held: Vec<(usize, &BlockBasis)> = blocks
         .iter()
         .enumerate()
