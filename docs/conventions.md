@@ -529,8 +529,9 @@ GPL-3.0-or-later as RustED is. The header of `src/atomic/atom_table.rs`
 tells the source, the license, the format of the table and the check.
 
  * A configuration key names one to three shells, `3d8`, `3d9_2p5` or
-   `3d0_4p1_2p5`, a shell being written `n l^N`. `ElementShells` gives
-   the `l` of the shells in `orbitals` and their electrons in
+   `3d0_4p1_2p5`, a shell being written `n l^N`. `ElementShells`
+   (`src/atomic/element_shells.rs`) gives the `l` of the shells in
+   `orbitals` and their electrons in
    `occupations`, the flat list of the Slater integrals in `slater` as
    the table holds it, and `soc`, one a shell. A record of a core hole
    holds one electron more in a valence shell and the core shell one
@@ -610,7 +611,7 @@ follow the Clebsch-Gordan coefficients.
 
 ## f-shell crystal field
 
-`crystal_field_wybourne` of `src/atomic/shell.rs` is a crystal field
+`crystal_field_wybourne` of `src/atomic/crystal_field.rs` is a crystal field
 of a `d` or an `f` shell in the form of Wybourne, `Wybourne { l,
 terms }` with the terms `(k, q, Re B^k_q, Im B^k_q)` of `q >= 0`:
 `V = sum_{k q} B^k_q C^k_q` with `C^k_q = sqrt(4 pi / (2 k + 1))
@@ -1769,17 +1770,22 @@ bit for bit, once its parts are put together.
 
 ## Dynamical correlation functions
 
-The engine of the continued fraction, `src/krylov_spectrum/dynamics.rs`,
-gives the spectra of two operators `a` and `b`, the Fourier transform of
-the correlation `<a(t) b^dag>`, on a grid of frequencies, every line
-broadened by the Lorentzian of the half width `DynamicsOpts::broadening`
-and of unit integral; `Dynamics { omega, value, error, norm }` holds the
-spectrum, its standard error and its integral. `DynamicsOpts` bounds the
-Krylov space an operator is applied in by `krylov`, the dimension of the
-block at most, and the memory by `budget`, as `FtlmOpts::budget` does;
-it names the `terminator` of a diagonal spectrum, `None` or
-`SquareRoot`, and carries the options of the enumeration of the low
-states.
+The engine of the continued fraction, in `src/krylov_spectrum/`, gives
+the spectra of two operators `a` and `b`, the Fourier transform of the
+correlation `<a(t) b^dag>`, on a grid of frequencies, every line
+broadened by the Lorentzian of a half width `broadening` and of unit
+integral; `Dynamics { omega, value, error, norm }` holds the spectrum,
+its standard error and its integral. Every entry has its own options:
+`DynamicsZeroOpts` for `dynamics_zero`, with `krylov`, `broadening`,
+`terminator`, `budget` and `lanczos`; `DynamicsLowOpts` for
+`dynamics_low`, the same with `cutoff` and `max_states`; and
+`DynamicsThermalOpts` for `dynamics_thermal`, with `krylov`,
+`broadening`, `samples`, `seed` and `budget`. All bound the Krylov
+space an operator is applied in by `krylov`, the dimension of the block
+at most, and the memory by `budget`, as `FtlmOpts::budget` does; the
+first two name the `terminator` of a diagonal spectrum, `None` or
+`SquareRoot`, and carry the options of the Lanczos searches in
+`lanczos`.
 
  * `dynamics_zero(h, space, blocks, a, b, omega, opts)`: the states of
    the ground level, by `diagonalize_lowest` and `ground_level`, each
@@ -1874,7 +1880,7 @@ part is made of unbroadened lines `(Delta, w)`, gathered in
    non-zero.
  * The transitions to the states left out come from the Krylov spectral
    measure of the image of `J` off the kept states, of at most
-   `TransportOpts::dynamics.krylov` vectors, kept orthogonal to them. An
+   `TransportOpts::krylov` vectors, kept orthogonal to them. An
    image that vanishes to the rounding gives none: it is told from the
    scale of the current on eight basis vectors of the block.
  * `J` and `tau` must be Hermitian and map every block into itself;
@@ -2840,6 +2846,35 @@ of the Lanczos spectra live in `src/iterative/resolvent.rs` and the
 thermal tests of the partial diagonalization in
 `src/diagonalization/partial_thermal.rs`. The messages of the errors
 name the new functions.
+
+The sixth stage of the audit remediation, of 2026-12-14, 314 names
+before it and 316 after:
+
+ * `DynamicsOpts` is three option types, one for an entry:
+   `DynamicsZeroOpts` for `dynamics_zero`, with `krylov`, `broadening`,
+   `terminator`, `budget` and `lanczos`; `DynamicsLowOpts` for
+   `dynamics_low`, the same with `cutoff` and `max_states`; and
+   `DynamicsThermalOpts` for `dynamics_thermal`, with `krylov`,
+   `broadening`, `samples`, `seed` and `budget`. Their defaults are the
+   values `DynamicsOpts` had.
+ * `TransportOpts` holds `krylov`, `budget`, `cutoff`, `max_states` and
+   `lanczos` itself, in place of its `dynamics`: the five of the nine
+   fields `conductivity` read.
+ * the setting `tol` of `rusted spin` is `tolerance`, as that of
+   `rusted dmft` is; the first line of its reference file names it so.
+
+Inside the modules the engine of the dynamical correlation functions is
+cut into files: `src/krylov_spectrum/dynamics.rs` holds the types,
+`admission.rs` the checks of a call and the budget a block is admitted
+under, `jump.rs` where an operator maps a block, `continued.rs` the
+continued fraction, `sampling.rs` the start vectors of a block and
+`zero.rs` the entry `dynamics_zero`. The trait `Source` of the samplers
+lives in `src/stochastic/ftlm.rs`. The helpers `gap`, `random`,
+`agree_within`, `sharded_chain` and `held_of` are defined once in
+`src/testing.rs`. The private items of the two modules that shared a
+name are renamed after their roles, `sample_block`, `KeptStates`,
+`lines_bytes`, `FtlmCall` and `check_ftlm` among them, and the two
+copies of `samples_of` are one function of `draw.rs`.
 
 ## Errors
 
