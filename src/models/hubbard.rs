@@ -183,7 +183,9 @@ pub(crate) fn hubbard_peierls(
     }
     let sites = lattice.sites();
     let space = Space::new(fermions(sites))?;
-    let mut terms = bond_terms(lattice, hopping, "hubbard_peierls", axis, a, 0)?.terms;
+    let mut terms = bond_terms(lattice, hopping, "hubbard_peierls", axis, a, 0)?
+        .terms()
+        .to_vec();
     for (site, &u) in u.iter().enumerate() {
         terms.push(Term::new(
             Complex::from(u),
@@ -341,7 +343,7 @@ mod tests {
             &DiagOpts::default(),
         )
         .expect("diagonalize")
-        .blocks[0]
+        .blocks()[0]
             .evals
             .clone()
     }
@@ -369,7 +371,7 @@ mod tests {
             &DiagOpts::default(),
         )
         .expect("diagonalize")
-        .blocks[0]
+        .blocks()[0]
             .evals
             .clone()
     }
@@ -649,7 +651,7 @@ mod tests {
             t: vec![t],
             flux: 0.0,
         };
-        let terms = |model: &Model| model.hamiltonian.terms.len();
+        let terms = |model: &Model| model.hamiltonian.terms().len();
 
         let exchange = superexchange(0, 1, 1.0).len();
         let hopping_only = tj_lattice(&ring, &hopping(1.0), vec![0.0], 0.0).expect("no exchange");

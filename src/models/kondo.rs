@@ -141,7 +141,9 @@ pub fn kondo_lattice(
     let mut factors = fermions(sites);
     factors.extend((0..sites).map(|site| Factor::Spin { site, s2: 1 }));
     let space = Space::new(factors)?;
-    let mut terms = bond_terms(lattice, hopping, "kondo_lattice", 0, 0.0, 0)?.terms;
+    let mut terms = bond_terms(lattice, hopping, "kondo_lattice", 0, 0.0, 0)?
+        .terms()
+        .to_vec();
     terms.extend(chemical_potential(sites, mu));
     for site in 0..sites {
         let localized = FactorId::new(2 * sites + site);
@@ -207,7 +209,7 @@ mod tests {
         let diagonalized: Diagonalized =
             diagonalize(expr, space, blocks, &DiagOpts::default()).expect("diagonalize");
         let mut values: Vec<f64> = diagonalized
-            .blocks
+            .blocks()
             .iter()
             .flat_map(|block| block.evals.iter().copied())
             .collect();
@@ -466,8 +468,8 @@ mod tests {
         };
         let free = kondo_lattice(&ring, &hopping, 0.0, 0.0).expect("no coupling");
         let kondo = kondo_lattice(&ring, &hopping, 1.0, 0.0).expect("Kondo");
-        assert_eq!(free.hamiltonian.terms.len(), 4 * bonds);
-        assert_eq!(kondo.hamiltonian.terms.len(), 4 * bonds + 4 * sites);
+        assert_eq!(free.hamiltonian.terms().len(), 4 * bonds);
+        assert_eq!(kondo.hamiltonian.terms().len(), 4 * bonds + 4 * sites);
 
         let honeycomb = Lattice::honeycomb(3, 3, [true; 2]).expect("lattice");
         let flux = Hopping {

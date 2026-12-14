@@ -509,7 +509,7 @@ mod tests {
         let square = Lattice::square(3, 3, [true; 2]).expect("square");
         let bonds = square.neighbours(0).expect("bonds");
         let along = |axis: usize| bonds.iter().filter(|bond| bond.vector[axis] != 0.0).count();
-        let number = |operator: &Expr| operator.terms.len();
+        let number = |operator: &Expr| operator.terms().len();
         for axis in 0..2 {
             let operator = lattice_current(&square, &hopping(1.0), axis).expect("current");
             assert_eq!(number(&operator), 4 * along(axis));

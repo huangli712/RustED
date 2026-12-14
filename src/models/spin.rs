@@ -265,7 +265,7 @@ mod tests {
         )
         .expect("diagonalize");
         let mut values: Vec<f64> = diagonalized
-            .blocks
+            .blocks()
             .iter()
             .flat_map(|block| block.evals.iter().copied())
             .collect();
@@ -512,7 +512,7 @@ mod tests {
             dm: vec![dm],
             field: 0.0,
         };
-        let terms = |model: &Model| model.hamiltonian.terms.len();
+        let terms = |model: &Model| model.hamiltonian.terms().len();
 
         let xx = heisenberg_lattice(&ring, &exchange(1.0, 0.0, 0.0)).expect("XX");
         let heisenberg = heisenberg_lattice(&ring, &exchange(1.0, 1.0, 0.0)).expect("Heisenberg");

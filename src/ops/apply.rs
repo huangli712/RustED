@@ -57,7 +57,7 @@ pub fn apply_term(space: &Space, state: State, ops: &[Elem]) -> Option<(State, C
 mod tests {
     use super::*;
 
-    use crate::basis::{FactorId, Spin};
+    use crate::basis::{Factor, FactorId, Spin};
 
     /// Fermions: creation carries the Jordan-Wigner sign of the modes
     /// below, annihilation the sign of the remaining lower modes.
