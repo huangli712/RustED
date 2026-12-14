@@ -639,7 +639,7 @@ mod tests {
     /// The largest `|<n|O|n>|` over the eigenstates of the dense `spectrum`.
     fn peak(op: &Expr, space: &Space, spectrum: &Diagonalized) -> f64 {
         let mut peak = 0.0f64;
-        for block in &spectrum.blocks {
+        for block in spectrum.blocks().iter() {
             let sector = block.basis.sector();
             let dense = op.assemble(space, sector, sector, 0.0).expect("assemble");
             let values = block.evecs.adjoint().matmul(&dense).matmul(&block.evecs);
@@ -953,7 +953,7 @@ mod tests {
             // the kept energies and weights are those of the thermal state
             let spectrum = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("dense");
             let z = spectrum
-                .blocks
+                .blocks()
                 .iter()
                 .map(|block| block.evals.len())
                 .sum::<usize>();
@@ -961,7 +961,7 @@ mod tests {
             let state = ThermalState::new(spectrum, beta).expect("thermal state");
             for (b, block) in found.blocks.iter().enumerate() {
                 for k in 0..block.evals.len() {
-                    let energy = state.diagonalized().blocks[b].evals[k];
+                    let energy = state.diagonalized().blocks()[b].evals[k];
                     let missed = (block.evals[k] - energy).abs();
                     assert!(
                         missed <= 1e-12 * (1.0 + energy.abs()),
@@ -1592,14 +1592,14 @@ mod tests {
         let dense: Vec<Vec<f64>> = blocks
             .iter()
             .map(|basis| {
-                let mut found = diagonalize(
+                let found = diagonalize(
                     &h,
                     &space,
                     std::slice::from_ref(basis),
                     &DiagOpts::default(),
                 )
                 .expect("dense");
-                found.blocks.remove(0).evals
+                found.blocks()[0].evals.clone()
             })
             .collect();
         let mut kept = 0usize;

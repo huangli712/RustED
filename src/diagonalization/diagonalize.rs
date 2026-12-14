@@ -61,7 +61,7 @@ pub struct Diagonalized {
     pub space: Space,
 
     /// The diagonalized blocks.
-    pub blocks: Vec<BlockSpectrum>,
+    blocks: Vec<BlockSpectrum>,
 
     /// The smallest eigenvalue over all blocks, `0.0` without states.
     pub emin: f64,
@@ -72,6 +72,32 @@ pub struct Diagonalized {
 }
 
 impl Diagonalized {
+    /// The diagonalized blocks.
+    pub fn blocks(&self) -> &[BlockSpectrum] {
+        &self.blocks
+    }
+
+    /// The spectrum of the `blocks` of the `space`: `emin` their lowest
+    /// eigenvalue, `0.0` without states, and `held` the states of their
+    /// bases, taken once.
+    pub(crate) fn from_blocks(space: Space, blocks: Vec<BlockSpectrum>) -> Diagonalized {
+        let mut emin = 0.0f64;
+        let mut any = false;
+        for block in &blocks {
+            if let Some(first) = block.evals.first() {
+                emin = if any { emin.min(*first) } else { *first };
+                any = true;
+            }
+        }
+        let held = held_of(&blocks);
+        Diagonalized {
+            space,
+            blocks,
+            emin,
+            held,
+        }
+    }
+
     /// The states the basis of the block is made of, ascending.
     fn held(&self, block: usize) -> &[State] {
         &self.held[block]
@@ -612,21 +638,7 @@ pub fn diagonalize(
         bytes += working;
     }
     out.extend(spectrums(round, opts.parallel)?);
-    let mut emin = 0.0f64;
-    let mut any = false;
-    for block in &out {
-        if let Some(first) = block.evals.first() {
-            emin = if any { emin.min(*first) } else { *first };
-            any = true;
-        }
-    }
-    let held = held_of(&out);
-    Ok(Diagonalized {
-        space: space.clone(),
-        blocks: out,
-        emin,
-        held,
-    })
+    Ok(Diagonalized::from_blocks(space.clone(), out))
 }
 
 /// The eigenbases of the dense `blocks`, in their order: every block

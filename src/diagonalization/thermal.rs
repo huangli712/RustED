@@ -62,7 +62,7 @@ impl ThermalState {
             )));
         }
         let weights: Vec<Vec<f64>> = diag
-            .blocks
+            .blocks()
             .iter()
             .map(|block| {
                 block
@@ -178,7 +178,7 @@ impl ThermalState {
     /// value here.
     pub fn expectation(&self, op: &Expr) -> Result<Complex, Error> {
         let mut sum = Complex::ZERO;
-        for (b, block) in self.diag.blocks.iter().enumerate() {
+        for (b, block) in self.diag.blocks().iter().enumerate() {
             // an operator diagonal in the Fock basis needs no matrix
             if let Some(diagonal) = self.diag.rotated_diagonal(op, b, 0.0)? {
                 for (n, w) in self.weights[b].iter().enumerate() {
@@ -205,7 +205,7 @@ impl ThermalState {
     /// Returns `Error::InvalidInput` for an unknown block, a matrix of
     /// the wrong shape or a non-finite element.
     pub fn expectation_matrix(&self, basis: &BlockBasis, a: &Matrix) -> Result<Complex, Error> {
-        let block = &self.diag.blocks[self.diag.index_of(basis)?];
+        let block = &self.diag.blocks()[self.diag.index_of(basis)?];
         let n = block.basis.len();
         if a.nrows() != n || a.ncols() != n {
             return Err(Error::InvalidInput(format!(
@@ -240,7 +240,7 @@ impl ThermalState {
     pub fn density_matrix(&self, modes: &[FactorId]) -> Result<Vec<Complex>, Error> {
         let k = modes.len();
         let mut rho = vec![Complex::ZERO; k * k];
-        for b in 0..self.diag.blocks.len() {
+        for b in 0..self.diag.blocks().len() {
             let linked: Vec<Vec<(usize, Matrix)>> = modes
                 .iter()
                 .map(|id| {
@@ -295,7 +295,7 @@ impl ThermalState {
     fn shifted_moments(&self) -> (f64, f64) {
         let mut first = 0.0;
         let mut second = 0.0;
-        for (b, block) in self.diag.blocks.iter().enumerate() {
+        for (b, block) in self.diag.blocks().iter().enumerate() {
             for (n, &weight) in self.weights[b].iter().enumerate() {
                 let e = block.evals[n] - self.diag.emin;
                 first += weight * e;
@@ -429,7 +429,7 @@ mod tests {
                 asym.set(i, j, Complex::from(rng.next() - 0.5));
             }
         }
-        let v = &state.diagonalized().blocks[0].evecs;
+        let v = &state.diagonalized().blocks()[0].evecs;
         let rotated = v.adjoint().matmul(&asym).matmul(v);
         let mut direct = Complex::ZERO;
         for (k, w) in state.weights(0).iter().enumerate() {
@@ -486,7 +486,7 @@ mod tests {
         ];
         for op in &ops {
             let mut expected = Complex::ZERO;
-            for (b, block) in state.diag.blocks.iter().enumerate() {
+            for (b, block) in state.diag.blocks().iter().enumerate() {
                 let basis = &block.basis;
                 let dense = op
                     .assemble_projected(&state.diag.space, basis, basis, 0.0)
@@ -523,7 +523,7 @@ mod tests {
         assert!((state.n(mode).expect("n") - 0.2).abs() < 1e-12);
         let plain = state.clone().truncate(0.0).expect("zero cutoff");
         assert_eq!(plain.omitted, 0.0);
-        for b in 0..state.diagonalized().blocks.len() {
+        for b in 0..state.diagonalized().blocks().len() {
             assert_eq!(plain.state.weights(b), state.weights(b));
             assert_eq!(plain.state.mask(b), state.mask(b));
         }
@@ -538,7 +538,7 @@ mod tests {
         assert_eq!(state.mask(1), [true]);
         assert_eq!(state.shifted_partition_function(), z);
         assert_eq!(state.energy_min(), emin);
-        assert_eq!(state.diagonalized().blocks.len(), 2);
+        assert_eq!(state.diagonalized().blocks().len(), 2);
         assert!(state.n(mode).expect("n").abs() < 1e-12);
         // `<H>` is the masked `eps e^{-beta eps} / Z_shift`
         assert!(state.energy().abs() < 1e-12);
@@ -580,7 +580,7 @@ mod tests {
             cut.omitted
         );
         // the empty and the doubly occupied states alone are masked
-        let masked: usize = (0..cut.state.diagonalized().blocks.len())
+        let masked: usize = (0..cut.state.diagonalized().blocks().len())
             .map(|b| cut.state.mask(b).iter().filter(|&&m| m).count())
             .sum();
         assert_eq!(masked, 2);
@@ -669,7 +669,7 @@ mod tests {
         assert!(free <= state.energy());
         let z: f64 = state
             .diagonalized()
-            .blocks
+            .blocks()
             .iter()
             .flat_map(|block| block.evals.iter())
             .map(|e| (-beta * e).exp())

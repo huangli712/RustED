@@ -83,8 +83,8 @@ impl PartialSpectrum {
             // was taken of, the seed of the search for its partners: the
             // shard keeps the blocks in their order
             let b = shard
-                .index
-                .saturating_add(shard.count.saturating_mul(local));
+                .index()
+                .saturating_add(shard.count().saturating_mul(local));
             if block
                 .evals
                 .first()
@@ -236,10 +236,11 @@ pub fn diagonalize_lowest(
 pub(super) fn shard_of(opts: &EigensolverOpts, what: &str) -> Result<Shard, Error> {
     match opts.shard {
         None => Ok(Shard::whole()),
-        Some(shard) if shard.count > 0 && shard.index < shard.count => Ok(shard),
+        Some(shard) if shard.count() > 0 && shard.index() < shard.count() => Ok(shard),
         Some(shard) => Err(Error::InvalidInput(format!(
             "{what}: the shard {} of {} shards",
-            shard.index, shard.count
+            shard.index(),
+            shard.count()
         ))),
     }
 }
@@ -493,7 +494,7 @@ mod tests {
     /// the dense ones.
     fn against_dense(partial: &PartialSpectrum, dense: &Diagonalized) -> f64 {
         let mut worst = 0.0f64;
-        for (low, full) in partial.blocks.iter().zip(&dense.blocks) {
+        for (low, full) in partial.blocks.iter().zip(dense.blocks().iter()) {
             assert_eq!(low.basis, full.basis);
             for k in 0..low.evals.len() {
                 worst = worst.max((low.evals[k] - full.evals[k]).abs());
@@ -612,7 +613,7 @@ mod tests {
         assert_eq!(level.states.len(), 1);
         let dense = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("dense");
         let lowest = dense
-            .blocks
+            .blocks()
             .iter()
             .map(|block| block.evals[0])
             .fold(f64::INFINITY, f64::min);
@@ -915,8 +916,8 @@ mod tests {
     fn check_entries(space: &Space, h: &Expr, block: &BlockBasis, op: &Expr) {
         let dim = block.len();
         let dense = dense_spectrum(space, h, block);
-        let expected = &dense.blocks[0].evals;
-        assert_eq!(dense.blocks[0].evecs.nrows(), dim);
+        let expected = &dense.blocks()[0].evals;
+        assert_eq!(dense.blocks()[0].evecs.nrows(), dim);
         let opts = EigensolverOpts {
             n_eigen: 2,
             ..EigensolverOpts::default()
@@ -966,7 +967,9 @@ mod tests {
             .expect("dense");
         let mut average = Complex::ZERO;
         for &k in &of_the_level {
-            let v: Vec<Complex> = (0..dim).map(|r| dense.blocks[0].evecs.get(r, k)).collect();
+            let v: Vec<Complex> = (0..dim)
+                .map(|r| dense.blocks()[0].evecs.get(r, k))
+                .collect();
             average += quadratic(&dense_op, &v);
         }
         let average = average.scale(1.0 / of_the_level.len() as f64);
@@ -1258,7 +1261,7 @@ mod tests {
                 let mut found = full.blocks[0].evals.clone();
                 found.sort_by(f64::total_cmp);
                 let dense = dense_spectrum(space, h, &block);
-                agree_within("every eigenvalue", &found, &dense.blocks[0].evals, 1e-10);
+                agree_within("every eigenvalue", &found, &dense.blocks()[0].evals, 1e-10);
                 let state = ThermalState::new(dense, 5.0).expect("state");
                 for expr in [h, &n0] {
                     let a = full.expectation(expr).expect("expectation");
@@ -1287,7 +1290,7 @@ mod tests {
             start.elapsed().as_secs_f64(),
             found.iterations
         );
-        agree_lowest("the block", &found.evals, &dense.blocks[0].evals, 1e-10);
+        agree_lowest("the block", &found.evals, &dense.blocks()[0].evals, 1e-10);
         assert_eq!(found.evals.len(), opts.n_eigen);
         for (e, r) in found.evals.iter().zip(&found.residuals) {
             assert!(*r <= opts.tolerance * (1.0 + e.abs()), "the residual {r}");
@@ -1490,9 +1493,7 @@ mod tests {
 
     /// A shard without a block gives a spectrum without blocks; a shard
     /// whose blocks are all empty gives their empty pairs, and its
-    /// thermal enumeration is refused as that of a list of empty blocks;
-    /// a shard built through its fields, without shards or with an index
-    /// beyond their number, is refused by both entries.
+    /// thermal enumeration is refused as that of a list of empty blocks.
     #[test]
     fn a_shard_without_a_block_or_a_state() {
         let (space, h, blocks) = sharded_chain();
@@ -1530,33 +1531,6 @@ mod tests {
             diagonalize_thermal(&h, &space, &listed, 5.0, 1e-6, 6, &shard),
             "empty blocks",
         );
-        // shards built through their fields
-        for shard in [Shard { index: 0, count: 0 }, Shard { index: 3, count: 2 }] {
-            let opts = EigensolverOpts {
-                shard: Some(shard),
-                ..opts.clone()
-            };
-            let lowest = diagonalize_lowest(&h, &space, &blocks, &opts).map(|_| ());
-            let thermal = diagonalize_thermal(&h, &space, &blocks, 5.0, 1e-6, 6, &opts).map(|_| ());
-            for (what, found) in [
-                ("diagonalize_lowest:", lowest),
-                ("diagonalize_thermal:", thermal),
-            ] {
-                match found {
-                    Err(Error::InvalidInput(message)) => {
-                        assert!(message.starts_with(what), "{message}");
-                        assert!(
-                            message.contains(&format!(
-                                "the shard {} of {} shards",
-                                shard.index, shard.count
-                            )),
-                            "{message}"
-                        );
-                    }
-                    other => panic!("{what}: {other:?}"),
-                }
-            }
-        }
     }
 
     /// The shards of projected blocks: a momentum block of `(3, 3)` on
