@@ -16,20 +16,20 @@ use crate::shard::Shard;
 
 use crate::budget::DENSE_BUDGET;
 
-use super::{Held, Limits};
+use super::{Held, Limits, StartKind};
 
 use super::uncountable;
 
 #[cfg(test)]
-use super::block::at_once;
+use super::at_once;
 #[cfg(test)]
 use super::sample_peak;
 
-use super::ftlm::{Call, Contribution, Ftlm, FtlmOpts, Progression, StartKind, Whole};
-use super::parts::{Kept, Part, Words};
+use super::ftlm::{Call, Contribution, Ftlm, FtlmOpts, Progression, Whole};
+use super::{Kept, Part, Words};
 
 use super::ftlm::{assemble, check, per_sample, samples_of, take_block};
-use super::parts::{distinct, splice};
+use super::{distinct, splice};
 
 /// How `ftlm_merge` names a start vector and its rows.
 const WORDS: Words = Words {

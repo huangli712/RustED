@@ -25,12 +25,12 @@ use crate::budget::DENSE_BUDGET;
 use crate::iterative::{tridiagonalize, tridiagonalize_free};
 use crate::rng::mixed;
 
-use super::{Held, Limits, Path};
+use super::{Held, Limits, Path, SampleEstimate, StartKind};
 
 use super::{over, path, sample_peak, small_problem, uncountable};
 
 #[cfg(test)]
-use super::block::at_once;
+use super::at_once;
 
 use super::ftlm_shard::Source;
 
@@ -43,21 +43,6 @@ thread_local! {
 
 /// The samples of a run that was not cut, in the order of the blocks.
 struct Data<'a>(&'a [(usize, bool, Vec<Contribution>)]);
-
-/// The start vectors of the finite-temperature Lanczos method.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StartKind {
-    /// Pseudo-random unit vectors from the generator of the seed, of
-    /// zero mean and the same covariance in every direction: the
-    /// estimates carry their standard errors. `ftlm` draws them uniform
-    /// in the cube and normalizes, `ltlm` and `canonical_tpq` take
-    /// isotropic Gaussian ones.
-    Random,
-
-    /// The unit basis vectors of every block, in order: no sampling, the
-    /// standard errors are zero and `samples` is ignored.
-    Basis,
-}
 
 /// The options of the finite-temperature Lanczos method.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,19 +78,6 @@ impl Default for FtlmOpts {
             budget: DENSE_BUDGET,
         }
     }
-}
-
-/// An estimate and its standard error.
-#[derive(Clone, Debug, PartialEq)]
-pub struct SampleEstimate {
-    /// The estimate.
-    pub mean: f64,
-
-    /// The standard error, the sampling error of the start vectors: zero
-    /// for `StartKind::Basis`. It does not cover the error of a Krylov
-    /// dimension below the dimension of the block, nor the bias of the
-    /// free recurrence of a block whose Krylov bases do not fit the budget.
-    pub error: f64,
 }
 
 /// The thermodynamic sums and the expectation values at one inverse

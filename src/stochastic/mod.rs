@@ -2,47 +2,39 @@
 // Project : RustED (风荷)
 // File    : src/stochastic/mod.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : finite-temperature Lanczos, low-temperature correction,
-//           canonical thermal pure quantum states, dynamical
-//           correlation functions and optical transport, the blocks a
-//           call takes under its budget and the start vectors drawn
-//           in them
+// Purpose : the estimates by sampling of the finite-temperature Lanczos
+//           method, of the canonical thermal pure quantum state and of the
+//           Krylov dynamics, cut into shards and merged again
 //
 
-mod block;
-mod draw;
-mod dynamics;
 mod dynamics_thermal;
 mod ftlm;
 mod ftlm_shard;
 mod ftlm_tail;
 mod ltlm;
-mod parts;
 mod tpq;
-mod transport;
 
-pub use dynamics::{Dynamics, DynamicsOpts, DynamicsTerminator};
-pub use dynamics_thermal::{
-    DynamicsPart, dynamics_low, dynamics_merge, dynamics_thermal, dynamics_thermal_part,
-};
-pub use ftlm::{Ftlm, FtlmOpts, SampleEstimate, StartKind};
+pub use dynamics_thermal::{DynamicsPart, dynamics_merge, dynamics_thermal, dynamics_thermal_part};
+pub use ftlm::{Ftlm, FtlmOpts};
 pub use ftlm_shard::{FtlmPart, ftlm_merge, ftlm_part};
 pub use ftlm_tail::ftlm_tail;
 pub use ltlm::{Ltlm, LtlmOpts};
 pub use tpq::{Tpq, TpqOpts, TpqState};
-pub use transport::{Drude, Transport, TransportOpts};
 
-pub use dynamics::dynamics_zero;
 pub use ftlm::ftlm;
 pub use ltlm::ltlm;
 pub use tpq::canonical_tpq;
-pub use transport::conductivity;
 
-use block::{Held, Limits, Operators, Path};
-use draw::{Draw, Plan, Temperatures};
-
-use block::{gaussian_unit, over, path, sample_peak, small_problem, uncountable};
-use draw::{
-    admit_draws, draw_all, gaussian_start, quantities, refused, rescaled, stratified,
-    stratum_totals,
+use crate::krylov_spectrum::{
+    Call, Draw, Dynamics, DynamicsOpts, Held, Kept, Limits, Operators, Part, Path, Plan, Sample,
+    SampleEstimate, StartKind, Temperatures, Words,
 };
+
+use crate::krylov_spectrum::{
+    admit_draws, check, check_betas, counted, distinct, draw_all, gaussian_start, over, path,
+    quantities, refused, rescaled, sample_peak, small_problem, splice, stratified, stratum_totals,
+    take_blocks, uncountable,
+};
+
+#[cfg(test)]
+use crate::krylov_spectrum::at_once;

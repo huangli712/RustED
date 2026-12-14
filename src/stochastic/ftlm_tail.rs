@@ -16,8 +16,8 @@ use crate::ops::{Action, Expr};
 
 use crate::iterative::{tridiagonalize, tridiagonalize_free};
 
-use super::ftlm::{FtlmOpts, Run, SampleEstimate, StartKind};
-use super::{Held, Limits, Path};
+use super::ftlm::{FtlmOpts, Run};
+use super::{Held, Limits, Path, SampleEstimate, StartKind};
 
 use super::ftlm::{check, note, start_of};
 use super::{over, path, sample_peak, small_problem, uncountable};
