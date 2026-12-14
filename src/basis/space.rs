@@ -9,13 +9,13 @@
 use crate::basis::{Factor, FactorId};
 use crate::error::Error;
 
+/// Number of bits a `State` holds.
+const STATE_BITS: u32 = u128::BITS;
+
 /// A state of a `Space`: the occupations of all factors packed in bit
 /// fields, fermions in the lowest bits, bosons above them and spins
 /// last.
 pub type State = u128;
-
-/// Number of bits a `State` holds.
-const STATE_BITS: u32 = u128::BITS;
 
 /// The composite Hilbert space of a list of elementary factors.
 #[derive(Clone, Debug, PartialEq)]
