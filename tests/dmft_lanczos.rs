@@ -8,8 +8,8 @@
 
 use fir::complex::Complex;
 use rusted::{
-    BathMethod, DmftOpts, Elem, Error, Expr, Factor, FactorId, FullSpectrum, ImpurityInput,
-    ImpuritySolver, LanczosOpts, LanczosSolver, Matrices, Matrix, SolverMode, Space, Spin,
+    BathMethod, DmftOpts, EigensolverOpts, Elem, Error, Expr, Factor, FactorId, FullSpectrumSolver,
+    ImpurityInput, ImpuritySolver, LanczosSolver, Matrix, SolverMode, Space, Spin,
 };
 
 use rusted::{bethe_delta, bethe_dmft, iomega, uniform_grid};
@@ -119,12 +119,12 @@ fn the_full_spectrum_is_reproduced_when_nothing_is_left_out() {
     let omega = uniform_grid(-4.0, 4.0, 21).expect("the grid");
     let eta = 0.1;
     let input = model.input(&omega, eta, beta);
-    let full = FullSpectrum.solve(&input).expect("the full spectrum");
+    let full = FullSpectrumSolver.solve(&input).expect("the full spectrum");
     let exact = LanczosSolver {
         cutoff: 0.0,
         max_states: 256,
-        lanczos: LanczosOpts {
-            tol: 1e-12,
+        lanczos: EigensolverOpts {
+            tolerance: 1e-12,
             ..Default::default()
         },
         ..Default::default()
@@ -180,21 +180,6 @@ fn opts() -> DmftOpts {
         mixing: 0.5,
         memory: 0,
     }
-}
-
-/// The matrices of a record.
-fn matrices(record: &Matrices) -> Vec<Matrix> {
-    (0..record.real.len())
-        .map(|n| {
-            let mut matrix = Matrix::zeros_shape(record.real[n].len(), record.real[n].len());
-            for (a, row) in record.real[n].iter().enumerate() {
-                for (b, &re) in row.iter().enumerate() {
-                    matrix.set(a, b, Complex::new(re, record.imag[n][a][b]));
-                }
-            }
-            matrix
-        })
-        .collect()
 }
 
 /// The non-interacting Weiss field of the Bethe lattice of `t = 1` on
@@ -259,7 +244,7 @@ fn the_mean_field_loop_ends_where_the_full_spectrum_ends() {
         mode: SolverMode::Lanczos,
         ensemble: &[],
     };
-    let full = bethe_dmft(&input, 1.0, &FullSpectrum, &opts()).expect("bethe_dmft");
+    let full = bethe_dmft(&input, 1.0, &FullSpectrumSolver, &opts()).expect("bethe_dmft");
     let solver = LanczosSolver::default();
     let by_lanczos = bethe_dmft(&input, 1.0, &solver, &opts()).expect("bethe_dmft");
     let iterations = full.steps.len();
@@ -276,7 +261,7 @@ fn the_mean_field_loop_ends_where_the_full_spectrum_ends() {
     for occupation in &found.occupations {
         assert!((occupation - 0.5).abs() <= 1e-6, "{occupation}");
     }
-    let gap = away(&matrices(&found.g), &matrices(&full.g));
+    let gap = away(&found.g, &full.g);
     eprintln!("the Green's functions of the last steps {gap:.3e}");
     assert!(gap <= 1e-6, "{gap:.3e}");
 }

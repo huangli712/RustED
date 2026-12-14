@@ -42,13 +42,13 @@ use std::time::Instant;
 use fir::complex::Complex;
 use rusted::BlockBasis;
 use rusted::Charge;
+use rusted::EigensolverOpts;
 use rusted::Elem;
 use rusted::Expr;
 use rusted::FactorId;
 use rusted::Ftlm;
 use rusted::FtlmOpts;
 use rusted::Heisenberg;
-use rusted::LanczosOpts;
 use rusted::Model;
 use rusted::Parity;
 use rusted::PartialBlock;
@@ -87,7 +87,7 @@ const REF_HUBBARD12: f64 = -6.920353562419;
 /// The window of every reference.
 const WINDOW: f64 = 1e-8;
 
-/// The residual of every pair, and the convergence criterion `tol` of
+/// The residual of every pair, and the convergence criterion `tolerance` of
 /// every search.
 const TOL: f64 = 1e-10;
 
@@ -207,10 +207,10 @@ fn lowest_gate(case: &str, block: &PartialBlock, reference: f64, start: Instant)
 }
 
 /// The options of every search: the residual at most `1e-10`.
-fn options() -> LanczosOpts {
-    LanczosOpts {
-        tol: TOL,
-        ..LanczosOpts::default()
+fn options() -> EigensolverOpts {
+    EigensolverOpts {
+        tolerance: TOL,
+        ..EigensolverOpts::default()
     }
 }
 
@@ -295,7 +295,7 @@ fn heisenberg_l26_lowest() {
     let case = "heisenberg_l26_lowest";
     let start = Instant::now();
     let model = heisenberg_ring();
-    let sector = Sector::new(&model.space, &[Charge::Sz(0)]).expect("sector");
+    let sector = Sector::new(&model.space, &[Charge::Sz2(0)]).expect("sector");
     println!(
         "{case}: the sector, {} states, built in {:.3} s",
         sector.len(),
@@ -307,7 +307,7 @@ fn heisenberg_l26_lowest() {
         &model.hamiltonian,
         &model.space,
         std::slice::from_ref(&block),
-        &LanczosOpts {
+        &EigensolverOpts {
             n_eigen: 1,
             max_iter: 300,
             budget: 5 << 30,
@@ -331,7 +331,7 @@ fn heisenberg_l26_thermal() {
     let case = "heisenberg_l26_thermal";
     let start = Instant::now();
     let model = heisenberg_ring();
-    let sector = Sector::new(&model.space, &[Charge::Sz(0)]).expect("sector");
+    let sector = Sector::new(&model.space, &[Charge::Sz2(0)]).expect("sector");
     assert_eq!(sector.len(), 10_400_600);
     let block = BlockBasis::Fock(sector);
     let done = watching(case);
@@ -342,7 +342,7 @@ fn heisenberg_l26_thermal() {
         40.0,
         1e-8,
         2,
-        &LanczosOpts {
+        &EigensolverOpts {
             n_eigen: 1,
             max_iter: 300,
             budget: 4 << 30,
@@ -402,7 +402,7 @@ fn heisenberg_l26_ftlm() {
     let case = "heisenberg_l26_ftlm";
     let start = Instant::now();
     let model = heisenberg_ring();
-    let sector = Sector::new(&model.space, &[Charge::Sz(0)]).expect("sector");
+    let sector = Sector::new(&model.space, &[Charge::Sz2(0)]).expect("sector");
     assert_eq!(sector.len(), 10_400_600);
     let block = BlockBasis::Fock(sector);
     let betas = [0.0, 5.0, 20.0];
@@ -496,7 +496,7 @@ fn heisenberg_l26_parity() {
     let case = "heisenberg_l26_parity";
     let start = Instant::now();
     let model = heisenberg_ring();
-    let sector = Sector::new(&model.space, &[Charge::Sz(0)]).expect("sector");
+    let sector = Sector::new(&model.space, &[Charge::Sz2(0)]).expect("sector");
     assert_eq!(sector.len(), 10_400_600);
     let mark = Instant::now();
     let symmetry = Z2::new(&model.space, &sector, &spin_rotation(26)).expect("symmetry");
@@ -547,7 +547,7 @@ fn hubbard_l14_lowest() {
         &model.hamiltonian,
         &model.space,
         std::slice::from_ref(&block),
-        &LanczosOpts {
+        &EigensolverOpts {
             n_eigen: 1,
             max_iter: 300,
             budget: 5 << 30,
@@ -810,7 +810,7 @@ fn projected(
         h,
         space,
         std::slice::from_ref(&held),
-        &LanczosOpts {
+        &EigensolverOpts {
             n_eigen: 2,
             ..opts.clone()
         },
@@ -820,7 +820,7 @@ fn projected(
         h,
         space,
         std::slice::from_ref(&dense),
-        &LanczosOpts {
+        &EigensolverOpts {
             n_eigen: 2,
             ..opts.clone()
         },
@@ -912,7 +912,7 @@ fn hubbard_l8_projected() {
             if held.is_empty() {
                 continue;
             }
-            let dense = BlockBasis::Projected(translation.project(m).expect("projection"));
+            let dense = BlockBasis::Projected(translation.dense_projection(m).expect("projection"));
             let mark = Instant::now();
             let what = format!("{case}, the momentum {m}");
             let states = held.len();
@@ -933,7 +933,8 @@ fn hubbard_l8_projected() {
                 if held.is_empty() {
                     continue;
                 }
-                let dense = BlockBasis::Projected(symmetry.project(parity).expect("projection"));
+                let dense =
+                    BlockBasis::Projected(symmetry.dense_projection(parity).expect("projection"));
                 let mark = Instant::now();
                 let what = format!("{case}, the parity {parity:?}");
                 let states = held.len();
@@ -1003,7 +1004,7 @@ fn su2_l8_block() {
         h,
         space,
         std::slice::from_ref(block),
-        &LanczosOpts {
+        &EigensolverOpts {
             n_eigen: 1,
             max_iter: 300,
             budget: 5 << 30,

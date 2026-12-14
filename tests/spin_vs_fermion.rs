@@ -191,7 +191,7 @@ fn the_spin_model_is_its_jordan_wigner_image() {
                 let mut on_fermions = Vec::new();
                 for up in 0..=sites {
                     let twice = 2 * up as isize - sites as isize;
-                    let sector = Sector::new(&spin.space, &[Charge::Sz(twice)]).expect("sector");
+                    let sector = Sector::new(&spin.space, &[Charge::Sz2(twice)]).expect("sector");
                     assert_eq!(sector.len(), binomial(sites, up));
                     on_spins.extend(spectrum(
                         &spin.hamiltonian,
@@ -230,7 +230,7 @@ fn the_matrices_agree_element_by_element() {
     let image = fermion_hamiltonian(sites, &bonds, 0.3);
     for up in 0..=sites {
         let twice = 2 * up as isize - sites as isize;
-        let sector = Sector::new(&spin.space, &[Charge::Sz(twice)]).expect("sector");
+        let sector = Sector::new(&spin.space, &[Charge::Sz2(twice)]).expect("sector");
         let block = BlockBasis::Fock(sector.clone());
         let on_spins = spin
             .hamiltonian

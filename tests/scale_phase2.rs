@@ -48,10 +48,10 @@ use std::f64::consts::PI;
 use rusted::BlockBasis;
 use rusted::Charge;
 use rusted::DynamicsOpts;
+use rusted::EigensolverOpts;
 use rusted::FactorId;
 use rusted::Heisenberg;
 use rusted::Hopping;
-use rusted::LanczosOpts;
 use rusted::Lattice;
 use rusted::LtlmOpts;
 use rusted::Model;
@@ -61,17 +61,17 @@ use rusted::StartKind;
 use rusted::TimeReversal;
 use rusted::TpqOpts;
 use rusted::Translation;
-use rusted::Translation2d;
+use rusted::Translation2D;
 use rusted::TransportOpts;
 
 use rusted::bond_kinetic;
 use rusted::canonical_tpq;
 use rusted::conductivity;
-use rusted::current;
 use rusted::diagonalize_lowest;
 use rusted::dynamics_zero;
 use rusted::heisenberg_model;
 use rusted::hubbard_lattice;
+use rusted::lattice_current;
 use rusted::ltlm;
 use rusted::spin_scattering;
 
@@ -132,7 +132,7 @@ const REF_RING12_DRUDE: f64 = -0.114030713;
 const REFERENCE: f64 = 1e-8;
 
 /// The window of an eigenvalue, the residual of every pair and the
-/// convergence criterion `tol` of every search.
+/// convergence criterion `tolerance` of every search.
 const WINDOW: f64 = 1e-8;
 const TOL: f64 = 1e-10;
 
@@ -279,7 +279,7 @@ fn ltlm_heisenberg_l22() {
     let case = "ltlm_heisenberg_l22";
     let start = Instant::now();
     let model = ring(22);
-    let sector = Sector::new(&model.space, &[Charge::Sz(0)]).expect("sector");
+    let sector = Sector::new(&model.space, &[Charge::Sz2(0)]).expect("sector");
     assert_eq!(sector.len(), 705_432);
     let block = BlockBasis::Fock(sector);
     let opts = LtlmOpts {
@@ -374,7 +374,7 @@ fn tpq_heisenberg_l22() {
     let case = "tpq_heisenberg_l22";
     let start = Instant::now();
     let model = ring(22);
-    let sector = Sector::new(&model.space, &[Charge::Sz(0)]).expect("sector");
+    let sector = Sector::new(&model.space, &[Charge::Sz2(0)]).expect("sector");
     assert_eq!(sector.len(), 705_432);
     let block = BlockBasis::Fock(sector);
     let opts = TpqOpts {
@@ -434,7 +434,7 @@ fn momentum2d_hubbard_square4x4() {
     assert_eq!(sector.len(), 3_312_400);
     let along = |axis: usize| moved(&lattice.shift(axis).expect("shift"));
     let translation =
-        Translation2d::new(&model.space, &sector, &along(0), &along(1)).expect("translations");
+        Translation2D::new(&model.space, &sector, &along(0), &along(1)).expect("translations");
     let projection = translation.projection(0, 0).expect("projection");
     println!(
         "{case}: the sector and the block of the momentum (0, 0), {} states, in {:.3} s",
@@ -452,12 +452,12 @@ fn momentum2d_hubbard_square4x4() {
         &model.hamiltonian,
         &model.space,
         std::slice::from_ref(&block),
-        &LanczosOpts {
-            tol: TOL,
+        &EigensolverOpts {
+            tolerance: TOL,
             budget: 4 << 30,
             max_iter: 300,
             max_restarts: 100,
-            ..LanczosOpts::default()
+            ..EigensolverOpts::default()
         },
     )
     .expect("lowest");
@@ -555,7 +555,7 @@ fn conductivity_hubbard_l12() {
         "{case}: the dimension of the block"
     );
     let block = BlockBasis::Projected(projection);
-    let j = current(&lattice, &hopping, 0).expect("current");
+    let j = lattice_current(&lattice, &hopping, 0).expect("current");
     let tau = bond_kinetic(&lattice, &hopping, 0).expect("bond_kinetic");
     let omega: Vec<f64> = (-120..=120).map(|n| 0.05 * f64::from(n)).collect();
     let opts = TransportOpts {
@@ -584,7 +584,7 @@ fn conductivity_hubbard_l12() {
     )
     .expect("conductivity");
     done.store(true, Ordering::Release);
-    let d_opt = found.drude.kohn + found.drude.degenerate;
+    let d_opt = found.drude.regular + found.drude.degenerate;
     println!(
         "{case}: <tau> = {:.9}, D_opt = {d_opt:.9}, of it degenerate {:.3e}; the sum rule \
          {:.9}, the residual {:.3e}; {} lines, {} of a weight above 1e-6; the integral of \
@@ -656,12 +656,12 @@ fn conductivity_hubbard_l12_pi() {
         &model.hamiltonian,
         &model.space,
         std::slice::from_ref(&block),
-        &LanczosOpts {
-            tol: TOL,
+        &EigensolverOpts {
+            tolerance: TOL,
             budget: 4 << 30,
             max_iter: 300,
             max_restarts: 100,
-            ..LanczosOpts::default()
+            ..EigensolverOpts::default()
         },
     )
     .expect("lowest");
@@ -684,7 +684,7 @@ fn conductivity_hubbard_l12_pi() {
         "{case}: the residual is {}",
         one.residuals[0]
     );
-    let j = current(&lattice, &hopping, 0).expect("current");
+    let j = lattice_current(&lattice, &hopping, 0).expect("current");
     let tau = bond_kinetic(&lattice, &hopping, 0).expect("bond_kinetic");
     let omega: Vec<f64> = (-120..=120).map(|n| 0.05 * f64::from(n)).collect();
     let opts = TransportOpts {
@@ -708,7 +708,7 @@ fn conductivity_hubbard_l12_pi() {
     )
     .expect("conductivity");
     done.store(true, Ordering::Release);
-    let d_opt = found.drude.kohn + found.drude.degenerate;
+    let d_opt = found.drude.regular + found.drude.degenerate;
     println!(
         "{case}: <tau> = {:.9} against {REF_RING12_TAU}, D_opt = {d_opt:.9} against \
          {REF_RING12_DRUDE}, of it degenerate {:.3e}; the sum rule {:.9}, the residual {:.3e}; \
@@ -750,7 +750,7 @@ fn ltlm_heisenberg_l26() {
     let case = "ltlm_heisenberg_l26";
     let start = Instant::now();
     let model = ring(26);
-    let sector = Sector::new(&model.space, &[Charge::Sz(0)]).expect("sector");
+    let sector = Sector::new(&model.space, &[Charge::Sz2(0)]).expect("sector");
     assert_eq!(sector.len(), 10_400_600);
     let block = BlockBasis::Fock(sector);
     let opts = LtlmOpts {
@@ -814,7 +814,7 @@ fn dynamics_heisenberg_l26() {
     let case = "dynamics_heisenberg_l26";
     let start = Instant::now();
     let model = ring(26);
-    let sector = Sector::new(&model.space, &[Charge::Sz(0)]).expect("sector");
+    let sector = Sector::new(&model.space, &[Charge::Sz2(0)]).expect("sector");
     assert_eq!(sector.len(), 10_400_600);
     let block = BlockBasis::Fock(sector);
     let sites: Vec<FactorId> = (0..26).map(FactorId::new).collect();
@@ -825,9 +825,9 @@ fn dynamics_heisenberg_l26() {
     let opts = DynamicsOpts {
         krylov: 40,
         budget: 6 << 30,
-        lanczos: LanczosOpts {
+        lanczos: EigensolverOpts {
             budget: 5 << 30,
-            ..LanczosOpts::default()
+            ..EigensolverOpts::default()
         },
         ..DynamicsOpts::default()
     };

@@ -8,8 +8,8 @@
 
 use fir::complex::Complex;
 use rusted::{
-    BathMethod, DmftOpts, DmftStep, Elem, Expr, Factor, FactorId, FullSpectrum, ImpurityInput,
-    Matrices, Matrix, SolverMode, Space, Spin,
+    BathMethod, DmftOpts, DmftStep, Elem, Expr, Factor, FactorId, FullSpectrumSolver,
+    ImpurityInput, Matrix, SolverMode, Space, Spin,
 };
 
 use rusted::{bethe_delta, bethe_dmft, bethe_g, constant, iomega, uniform_grid};
@@ -22,21 +22,6 @@ fn opts() -> DmftOpts {
         mixing: 0.5,
         memory: 0,
     }
-}
-
-/// The matrices of a record.
-fn matrices(record: &Matrices) -> Vec<Matrix> {
-    (0..record.real.len())
-        .map(|n| {
-            let mut matrix = Matrix::zeros_shape(record.real[n].len(), record.real[n].len());
-            for (a, row) in record.real[n].iter().enumerate() {
-                for (b, &re) in row.iter().enumerate() {
-                    matrix.set(a, b, Complex::new(re, record.imag[n][a][b]));
-                }
-            }
-            matrix
-        })
-        .collect()
 }
 
 /// `max |a - b| / (1 + |b|)` over the matrices.
@@ -131,9 +116,9 @@ fn the_loop_without_interaction_ends_at_the_non_interacting_solution() {
         mode: SolverMode::Spectrum,
         ensemble: &[],
     };
-    let history = bethe_dmft(&input, 1.0, &FullSpectrum, &opts()).expect("bethe_dmft");
+    let history = bethe_dmft(&input, 1.0, &FullSpectrumSolver, &opts()).expect("bethe_dmft");
     let last = report("U = 0, spinless", &history.steps);
-    let away = distance(&matrices(&last.g), &exact(u, beta, n, 1));
+    let away = distance(&last.g, &exact(u, beta, n, 1));
     eprintln!("distance to the analytic Green's function {away:.3e}");
     assert!(history.converged);
     assert!(last.residual <= opts().tolerance, "{}", last.residual);
@@ -185,7 +170,7 @@ fn the_loop_with_a_finite_bath_converges() {
         mode: SolverMode::Spectrum,
         ensemble: &[],
     };
-    let history = bethe_dmft(&input, 1.0, &FullSpectrum, &opts()).expect("bethe_dmft");
+    let history = bethe_dmft(&input, 1.0, &FullSpectrumSolver, &opts()).expect("bethe_dmft");
     let last = report("U = 2", &history.steps);
     assert!(history.converged);
     assert!(last.residual <= opts().tolerance, "{}", last.residual);

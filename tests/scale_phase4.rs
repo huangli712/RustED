@@ -6,11 +6,11 @@
 //           channel on the Heisenberg ring at 1e5 and 1e7 states
 //
 
-//! The anisotropy quench `delta = 0.6 -> 0` of the Heisenberg ring in
-//! the sector `Sz = 0`, from the ground state found by the Lanczos
-//! search, by `evolve_quench`: `200` steps of `0.05` with `24` Krylov
-//! vectors, `<S^z_0 S^z_r>` for `r = 1, 5, 10` recorded every `20`
-//! steps.
+//! The anisotropy quench `(j, delta) = (0.4, 2.5) -> (1, 1)` of the
+//! Heisenberg ring in the sector `Sz = 0`, from the ground state found
+//! by the Lanczos search, by `evolve_quench`: `200` steps of `0.05`
+//! with `24` Krylov vectors, `<S^z_0 S^z_r>` for `r = 1, 5, 10`
+//! recorded every `20` steps.
 //!
 //! Every case is ignored. `state_heisenberg_l20`, the ring of 20 spins
 //! and 184,756 states, is the case that must pass, in a release build;
@@ -61,11 +61,11 @@ use std::f64::consts::LN_2;
 use fir::complex::Complex;
 use rusted::BlockBasis;
 use rusted::Charge;
+use rusted::EigensolverOpts;
 use rusted::Elem;
 use rusted::Exchange;
 use rusted::Expr;
 use rusted::FactorId;
-use rusted::LanczosOpts;
 use rusted::Lattice;
 use rusted::Model;
 use rusted::Sector;
@@ -75,8 +75,9 @@ use rusted::diagonalize_lowest;
 use rusted::evolve_quench;
 use rusted::heisenberg_lattice;
 
-/// The anisotropy before the quench, `0` after it.
-const BEFORE: f64 = 0.6;
+/// The exchange and the anisotropy before the quench, `1` and `1` after
+/// it: the `S^z S^z` exchange `1` and the planar one `0.4` before.
+const BEFORE: (f64, f64) = (0.4, 2.5);
 
 /// The steps of the evolution, the width of a step and the Krylov
 /// vectors of a step.
@@ -179,12 +180,12 @@ fn watching(case: &'static str) -> Arc<AtomicBool> {
     done
 }
 
-/// The XXZ ring of `sites` spins `1/2`, `J = 1`, at the anisotropy
-/// `delta`.
-fn ring(sites: usize, delta: f64) -> Model {
+/// The XXZ ring of `sites` spins `1/2` of the exchange `j` at the
+/// anisotropy `delta`.
+fn ring(sites: usize, j: f64, delta: f64) -> Model {
     let lattice = Lattice::chain(sites, true).expect("the lattice");
     let exchange = Exchange {
-        j: vec![1.0],
+        j: vec![j],
         delta: vec![delta],
         dm: vec![0.0],
         field: 0.0,
@@ -209,16 +210,16 @@ fn zz(i: usize, j: usize) -> Expr {
 fn quench(case: &'static str, sites: usize, states: usize, budget: usize, entropy: bool) {
     let done = watching(case);
     let start = Instant::now();
-    let before = ring(sites, BEFORE);
-    let after = ring(sites, 0.0);
+    let before = ring(sites, BEFORE.0, BEFORE.1);
+    let after = ring(sites, 1.0, 1.0);
     let space = before.space;
-    let basis = BlockBasis::Fock(Sector::new(&space, &[Charge::Sz(0)]).expect("the sector"));
+    let basis = BlockBasis::Fock(Sector::new(&space, &[Charge::Sz2(0)]).expect("the sector"));
     assert_eq!(basis.len(), states, "{case}: the sector Sz = 0");
     // the ground state of the ring before the quench
-    let search = LanczosOpts {
-        tol: RESIDUAL,
+    let search = EigensolverOpts {
+        tolerance: RESIDUAL,
         budget,
-        ..LanczosOpts::default()
+        ..EigensolverOpts::default()
     };
     let ground = diagonalize_lowest(&before.hamiltonian, &space, from_ref(&basis), &search)
         .expect("the lowest state");
@@ -349,7 +350,7 @@ fn state_heisenberg_l20() {
         "state_heisenberg_l20",
         20,
         184_756,
-        LanczosOpts::default().budget,
+        EigensolverOpts::default().budget,
         true,
     );
 }

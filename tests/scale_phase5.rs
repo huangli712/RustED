@@ -14,8 +14,8 @@
 
 use fir::complex::Complex;
 use rusted::{
-    BathMethod, Elem, Expr, Factor, FactorId, ImpurityInput, LanczosOpts, LanczosSolver, Matrix,
-    SolverMode, Space, Spin,
+    BathMethod, EigensolverOpts, Elem, Expr, Factor, FactorId, ImpurityInput, LanczosSolver,
+    Matrix, SolverMode, Space, Spin,
 };
 
 /// Twelve bath levels per spin: twenty-four bath modes and the
@@ -78,7 +78,7 @@ fn twelve_bath_levels_are_solved() {
         max_states: 1 << 18,
         krylov: 512,
         budget,
-        lanczos: LanczosOpts {
+        lanczos: EigensolverOpts {
             budget,
             ..Default::default()
         },

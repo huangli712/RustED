@@ -15,18 +15,19 @@ use std::process::Command;
 
 use fir::complex::Complex;
 use rusted::{
-    Analyzer, BathMethod, BlockBasis, Broadening, Charge, CoulombTensor, CrystalField, DiagOpts,
-    Diagonalized, DmftHistory, DmftOpts, Elem, Error, Expr, Factor, FactorId, FullSpectrum,
-    Heisenberg, ImpurityInput, ImpurityOutput, ImpuritySolver, InterShell, KanamoriParams,
-    LanczosReport, LanczosSolver, LehmannOpts, Light, Matrix, Model, RealTime, RixsOpts,
-    ScatteringGeometry, Sector, Shell, Shells, SolverMode, Space, Spin, Term, ThermalState,
-    Transition, TransitionKind, Width, XasOpts,
+    BathMethod, BlockBasis, Broadening, Charge, CoulombTensor, CrystalField, DiagOpts,
+    Diagonalized, DmftHistory, DmftOpts, Elem, Error, Expr, Factor, FactorId, FullSpectrumSolver,
+    Heisenberg, ImpurityInput, ImpurityOutput, ImpuritySolver, IncidentLight, InterShell,
+    KanamoriParams, LanczosReport, LanczosSolver, LehmannOpts, LineWidth, Matrix, Model,
+    PolarizationAnalyzer, RixsOpts, ScatteringGeometry, Sector, SlaterShell, SlaterShells,
+    SolverMode, Space, SpectralQuench, Spin, Term, ThermalState, Transition, TransitionKind,
+    XasOpts,
 };
 
 use rusted::{
     bethe_delta, bethe_dmft, coulomb_expr, crystal_field, diagonalize, heisenberg_model,
-    hubbard_atom, hubbard_chain, hubbard_dimer, iomega, kanamori_cluster, lehmann_single,
-    outgoing_operators, rixs, spectroscopy_sectors, spin_orbit, transition_operators, uniform_grid,
+    hubbard_atom, hubbard_chain, hubbard_dimer, incoming_operators, iomega, kanamori_cluster,
+    lehmann_single, outgoing_operators, rixs, spectroscopy_sectors, spin_orbit, uniform_grid,
     wigner_3j, xas,
 };
 
@@ -353,7 +354,7 @@ fn impurity_is_the_library(args: &[&str]) {
                 .collect(),
         );
         let list = lehmann.term_list(a, a, &opts).expect("the terms");
-        on_matsubara.push(list.iomega(&ns));
+        on_matsubara.push(list.imfreq(&ns));
         spectral.push(
             list.spectral_function(&omega, eta)
                 .expect("the spectral function"),
@@ -469,8 +470,11 @@ fn spin_is_the_library(args: &[&str]) {
     let blocks: Vec<BlockBasis> = (0..=sites)
         .map(|k| {
             BlockBasis::Fock(
-                Sector::new(&model.space, &[Charge::Sz(2 * k as isize - sites as isize)])
-                    .expect("the sector"),
+                Sector::new(
+                    &model.space,
+                    &[Charge::Sz2(2 * k as isize - sites as isize)],
+                )
+                .expect("the sector"),
             )
         })
         .collect();
@@ -545,7 +549,9 @@ fn the_spin_executable_is_the_library() {
     ]);
 }
 
-/// A space of `count` spin orbitals `2 a + s`.
+/// A space of `count` spin orbitals on one site, the orbital `a` at
+/// the identifier `a`: the spin of a mode is read from its position,
+/// `2 a + s`, by the operators built here, not from the factor.
 fn shell_space(count: usize) -> Space {
     Space::new(
         (0..count)
@@ -621,13 +627,13 @@ fn ion() -> (Space, Expr, Transition, Vec<Vec<FactorId>>, Vec<usize>) {
     let space = shell_space(16);
     let ids: Vec<FactorId> = (0..16).map(FactorId::new).collect();
     let (valence, core) = (ids[..10].to_vec(), ids[10..].to_vec());
-    let shells = Shells {
+    let shells = SlaterShells {
         shells: vec![
-            Shell {
+            SlaterShell {
                 l: 2,
                 f: vec![6.0, 5.0, 3.5],
             },
-            Shell {
+            SlaterShell {
                 l: 1,
                 f: vec![6.0, 3.0],
             },
@@ -667,16 +673,15 @@ fn absorption(
     transition: &Transition,
     initial: &ThermalState,
     hole: &Diagonalized,
-    light: &Light,
+    light: &IncidentLight,
     opts: &XasOpts,
 ) -> Vec<f64> {
-    let direction = if matches!(light, Light::Isotropic) {
+    let direction = if matches!(light, IncidentLight::Isotropic) {
         None
     } else {
         Some([0.0, 0.0, -1.0])
     };
-    let operators =
-        transition_operators(space, transition, light, direction).expect("the operators");
+    let operators = incoming_operators(space, transition, light, direction).expect("the operators");
     let mut intensity = vec![0.0f64; opts.omega.len()];
     for d in &operators {
         let found = xas(initial, hole, d, opts).expect("the absorption");
@@ -694,12 +699,12 @@ fn scattering(
     transition: &Transition,
     initial: &ThermalState,
     hole: &Diagonalized,
-    light: &Light,
+    light: &IncidentLight,
     geometry: ScatteringGeometry,
     opts: &RixsOpts,
 ) -> Vec<Vec<f64>> {
     let incoming =
-        transition_operators(space, transition, light, Some([0.0, 0.0, -1.0])).expect("operators");
+        incoming_operators(space, transition, light, Some([0.0, 0.0, -1.0])).expect("operators");
     let outgoing = outgoing_operators(space, transition, light, geometry).expect("the emission");
     let mut intensity = vec![vec![0.0f64; opts.loss.len()]; opts.omega_in.len()];
     for d_in in &incoming {
@@ -738,7 +743,7 @@ fn quench_is_the_library(args: &[&str]) {
         make(u1).expect("the model after"),
     );
     let blocks = number_blocks(&after.space, after.space.n_factors());
-    let evolution = RealTime::quench_constant(
+    let evolution = SpectralQuench::quench_constant(
         &before.hamiltonian,
         &after.hamiltonian,
         &after.space,
@@ -894,7 +899,7 @@ fn the_xas_executable_is_the_library() {
         .expect("the intermediate states");
     let initial = ThermalState::new(first, beta).expect("the thermal state");
     let krylov: usize = hole.blocks.iter().map(|block| block.evals.len()).sum();
-    let light = Light::Circular {
+    let light = IncidentLight::Circular {
         handedness: 1,
         axis: [0.0, 0.0, -1.0],
     };
@@ -905,7 +910,7 @@ fn the_xas_executable_is_the_library() {
         edge: 0.0,
         cutoff: 1e-12,
         broadening: Broadening::Lorentzian(eta),
-        width: Width::Constant,
+        width: LineWidth::Constant,
         tolerance: 1e-8,
         krylov,
     };
@@ -927,13 +932,16 @@ fn the_xas_executable_is_the_library() {
         gamma_h,
         cutoff: 1e-12,
         broadening: Broadening::Lorentzian(gamma_f),
-        width: Width::Constant,
+        width: LineWidth::Constant,
         elastic: true,
         elastic_tolerance: 0.0,
         tolerance: 1e-8,
         krylov,
     };
-    for (name, analysis) in [("rixs_pi", Analyzer::Pi), ("rixs_sigma", Analyzer::Sigma)] {
+    for (name, analysis) in [
+        ("rixs_pi", PolarizationAnalyzer::Pi),
+        ("rixs_sigma", PolarizationAnalyzer::Sigma),
+    ] {
         let geometry = ScatteringGeometry {
             incoming: [0.0, 0.0, -1.0],
             angle: 90.0 * PI / 180.0,
@@ -1139,7 +1147,7 @@ fn dmft_library(args: &[&str]) -> (DmftHistory, Option<LanczosReport>) {
     };
     match value(args, "--solver").unwrap_or("spectrum") {
         "spectrum" => (
-            bethe_dmft(&input, t, &FullSpectrum, &opts).expect("the loop"),
+            bethe_dmft(&input, t, &FullSpectrumSolver, &opts).expect("the loop"),
             None,
         ),
         "lanczos" => {
