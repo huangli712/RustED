@@ -25,7 +25,7 @@ use crate::models::Model;
 use crate::ops::Elem;
 use crate::ops::Expr;
 use crate::ops::Term;
-use crate::realtime::RealTime;
+use crate::realtime::SpectralQuench;
 use crate::symmetry::Symmetries;
 
 use std::f64::consts::PI;
@@ -38,18 +38,8 @@ use crate::diagonalization::diagonalize;
 use crate::ops::hermitian_pair;
 use crate::symmetry::{particle_hole, spin_inversion};
 
-/// Small deterministic xorshift generator.
-pub(crate) struct Rng(pub(crate) u64);
-
-impl Rng {
-    /// The next number in `[0, 1)`.
-    pub(crate) fn next(&mut self) -> f64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 >> 11) as f64 / (1u64 << 53) as f64
-    }
-}
+/// The xorshift generator of the tests: the one of the library.
+pub(crate) use crate::rng::Rng;
 
 /// Two valence levels `v1`, `v2` over a core level `c` after a quench:
 /// the states without a core hole hold one electron in `v1` or in `v2`,
@@ -59,7 +49,7 @@ impl Rng {
 pub(crate) struct CoherentLevels {
     /// The quench, at a temperature where the initial state is the ground
     /// state of the mixing Hamiltonian.
-    pub(crate) quench: RealTime,
+    pub(crate) quench: SpectralQuench,
 
     /// The spectrum of the state with a core hole.
     pub(crate) hole: Diagonalized,
@@ -230,6 +220,46 @@ pub(crate) fn hermitian(n: usize, real: bool, rng: &mut Rng) -> Matrix {
         }
     }
     a
+}
+
+/// The inverse of the square matrix by the Gauss-Jordan elimination
+/// with partial pivoting: a reference for the tests, apart from
+/// `Matrix::invert`.
+pub(crate) fn inverse(a: &Matrix) -> Matrix {
+    let size = a.nrows();
+    let mut work = a.clone();
+    let mut out = Matrix::identity(size);
+    for col in 0..size {
+        let pivot = (col..size)
+            .max_by(|&x, &y| work.get(x, col).abs().total_cmp(&work.get(y, col).abs()))
+            .expect("a column");
+        for k in 0..size {
+            if pivot != col {
+                let (x, y) = (work.get(pivot, k), work.get(col, k));
+                work.set(pivot, k, y);
+                work.set(col, k, x);
+                let (x, y) = (out.get(pivot, k), out.get(col, k));
+                out.set(pivot, k, y);
+                out.set(col, k, x);
+            }
+        }
+        let lead = work.get(col, col);
+        assert!(lead.abs() > 1e-14, "a singular matrix");
+        for k in 0..size {
+            out.set(col, k, out.get(col, k) / lead);
+            work.set(col, k, work.get(col, k) / lead);
+        }
+        for r in 0..size {
+            if r != col {
+                let factor = work.get(r, col);
+                for k in 0..size {
+                    out.set(r, k, out.get(r, k) - factor * out.get(col, k));
+                    work.set(r, k, work.get(r, k) - factor * work.get(col, k));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// A chain of `n_sites` Hubbard sites (see `models::hubbard_chain`).
@@ -426,7 +456,7 @@ pub(crate) fn coherent_levels() -> CoherentLevels {
     // and `v2`
     let initial = Sector::from_states(&space, vec![0b101, 0b110]).expect("sector");
     let opts = DiagOpts::default();
-    let quench = RealTime::quench_constant(
+    let quench = SpectralQuench::quench_constant(
         &h0,
         &h1,
         &space,
