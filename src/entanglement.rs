@@ -412,7 +412,7 @@ pub fn reduced_thermal(system: &[FactorId], state: &ThermalState) -> Result<Matr
     let split = Split::new(&diagonalized.space, system)?;
     let table = split.table(diagonalized.space.dim());
     let mut out = Matrix::zeros_shape(split.system, split.system);
-    for (index, block) in diagonalized.blocks.iter().enumerate() {
+    for (index, block) in diagonalized.blocks().iter().enumerate() {
         let lifted = Lifted::new(&block.basis)?;
         for (k, &weight) in state.weights(index).iter().enumerate() {
             if weight != 0.0 {
@@ -590,7 +590,7 @@ mod tests {
                 &DiagOpts::default(),
             )
             .expect("diagonalize");
-            let block = &diagonalized.blocks[0];
+            let block = &diagonalized.blocks()[0];
             let psi = column(&block.evecs, ground(block));
             let system = [model.mode(0, Spin::Up), model.mode(0, Spin::Down)];
             let rho = reduced_ensemble(&model.space, &system, &[(1.0, &block.basis, &psi)])
@@ -813,7 +813,7 @@ mod tests {
         let reduced = reduced_thermal(&system, &thermal).expect("reduction");
         assert!((reduced.trace().re - 1.0).abs() < 1e-14);
         let mut rho = Matrix::zeros_shape(model.space.dim(), model.space.dim());
-        for (index, block) in thermal.diagonalized().blocks.iter().enumerate() {
+        for (index, block) in thermal.diagonalized().blocks().iter().enumerate() {
             let states = block.basis.sector().states();
             for (k, &weight) in thermal.weights(index).iter().enumerate() {
                 let psi = column(&block.evecs, k);
@@ -1023,7 +1023,7 @@ mod tests {
             &DiagOpts::default(),
         )
         .expect("diagonalize");
-        let block = &diagonalized.blocks[0];
+        let block = &diagonalized.blocks()[0];
         let psi = column(&block.evecs, ground(block));
         let system = [model.mode(0, Spin::Up), model.mode(0, Spin::Down)];
         let rho = reduced_ensemble(&model.space, &system, &[(1.0, &block.basis, &psi)])
