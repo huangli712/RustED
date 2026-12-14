@@ -51,14 +51,14 @@ impl TransientState {
     /// non-finite entry, a matrix that is not Hermitian or not positive
     /// semidefinite beyond rounding, and the errors of `eigh`.
     pub fn new(spectrum: Diagonalized, rho: Vec<Matrix>) -> Result<TransientState, Error> {
-        if rho.len() != spectrum.blocks.len() {
+        if rho.len() != spectrum.blocks().len() {
             return Err(Error::InvalidInput(format!(
                 "TransientState::new: {} density matrices for {} blocks",
                 rho.len(),
-                spectrum.blocks.len()
+                spectrum.blocks().len()
             )));
         }
-        for (b, (block, matrix)) in spectrum.blocks.iter().zip(&rho).enumerate() {
+        for (b, (block, matrix)) in spectrum.blocks().iter().zip(&rho).enumerate() {
             let n = block.basis.len();
             if matrix.nrows() != n || matrix.ncols() != n {
                 return Err(Error::InvalidInput(format!(
@@ -108,8 +108,8 @@ impl TransientState {
             )));
         }
         let post = real_time.post();
-        let mut rho = Vec::with_capacity(post.blocks.len());
-        for (b, block) in post.blocks.iter().enumerate() {
+        let mut rho = Vec::with_capacity(post.blocks().len());
+        for (b, block) in post.blocks().iter().enumerate() {
             let n = block.evals.len();
             let mut f = Matrix::zeros(n);
             for k in 0..n {
@@ -209,10 +209,10 @@ pub fn xas_transient(
     // the amplitude of one intermediate state towards every initial
     // eigenstate, at one energy
     let mut row = Vec::new();
-    for (p, block) in first.blocks.iter().enumerate() {
+    for (p, block) in first.blocks().iter().enumerate() {
         let density = &rho.rho[p];
         for (q, matrix) in first.cross(hole, d, p, 0.0)? {
-            let target = &hole.blocks[q];
+            let target = &hole.blocks()[q];
             for (n, &energy) in target.evals.iter().enumerate() {
                 for (i, &omega) in opts.omega.iter().enumerate() {
                     row.clear();
@@ -271,7 +271,7 @@ pub fn rixs_transient(
     }
     // the emission `V_r^dag D_out V_q` from every block of the states
     // with one core hole
-    let emission: Vec<Vec<(usize, Matrix)>> = (0..hole.blocks.len())
+    let emission: Vec<Vec<(usize, Matrix)>> = (0..hole.blocks().len())
         .map(|q| hole.cross(first, d_out, q, 0.0))
         .collect::<Result<_, _>>()?;
     let mut intensity = vec![vec![0.0; opts.loss.len()]; opts.omega_in.len()];
@@ -281,14 +281,14 @@ pub fn rixs_transient(
     // the amplitudes of one final state on its paths towards every
     // initial eigenstate, at one energy loss
     let mut paths = Vec::new();
-    for (p, block) in first.blocks.iter().enumerate() {
+    for (p, block) in first.blocks().iter().enumerate() {
         let density = rho.rho(p).expect("a block of the spectrum");
         let absorption = first.cross(hole, d_in, p, 0.0)?;
         for (i, &omega) in opts.omega_in.iter().enumerate() {
             // `R_nm = <n| D_in |m> / (omega_in - edge - (E_n - E_m) + i gamma_h)`
             propagated.clear();
             for (q, matrix) in &absorption {
-                let target = &hole.blocks[*q];
+                let target = &hole.blocks()[*q];
                 propagated.push(
                     target
                         .evals
@@ -316,8 +316,8 @@ pub fn rixs_transient(
             // `C_fm = sum_n <f| D_out |n> R_nm`, the sum over the
             // intermediate states of every block: the paths towards one
             // final state through different blocks interfere too
-            for r in 0..first.blocks.len() {
-                let final_block = &first.blocks[r];
+            for r in 0..first.blocks().len() {
+                let final_block = &first.blocks()[r];
                 for (f, &final_energy) in final_block.evals.iter().enumerate() {
                     let mut amplitudes = vec![Complex::ZERO; block.evals.len()];
                     for (s, (q, _)) in absorption.iter().enumerate() {

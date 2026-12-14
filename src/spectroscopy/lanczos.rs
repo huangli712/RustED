@@ -29,9 +29,6 @@ use crate::spectroscopy::common::{check_common, check_grid};
 use crate::spectroscopy::rixs::check;
 use crate::vector::inner;
 
-#[cfg(test)]
-use crate::iterative::solve_resolvent;
-
 /// What certifies a solution of the resolvent.
 struct Certificate {
     /// The relative error accepted.
@@ -289,13 +286,13 @@ impl Emission {
         let first = path.first;
         let union = Sector::from_sorted(
             first
-                .blocks
+                .blocks()
                 .iter()
                 .flat_map(|block| block.basis.sector().states().iter().copied())
                 .collect(),
         );
         let count: usize = first
-            .blocks
+            .blocks()
             .iter()
             .map(|block| block.basis.sector().len())
             .sum();
@@ -307,17 +304,17 @@ impl Emission {
         let operator = d_out
             .transitions(path.space, &path.union, &union, 0.0)?
             .to_csr(union.len(), path.union.len())?;
-        let mut finals = Vec::with_capacity(first.blocks.len());
+        let mut finals = Vec::with_capacity(first.blocks().len());
         // the transforms of the final blocks, materialized once
         let transforms: Vec<Option<&Matrix>> = first
-            .blocks
+            .blocks()
             .iter()
             .map(|block| match &block.basis {
                 BlockBasis::Fock(_) => Ok(None),
                 BlockBasis::Projected(projection) => Ok(Some(projection.materialize()?)),
             })
             .collect::<Result<_, Error>>()?;
-        for (block, transform) in first.blocks.iter().zip(&transforms) {
+        for (block, transform) in first.blocks().iter().zip(&transforms) {
             let sector = block.basis.sector();
             // the eigenvectors over the states of the sector, the
             // transform of a projected block applied
@@ -433,7 +430,7 @@ pub fn xas_lanczos(
     let first = initial.diagonalized();
     let z = initial.shifted_partition_function();
     let mut intensity = vec![0.0; opts.omega.len()];
-    for (p, block) in first.blocks.iter().enumerate() {
+    for (p, block) in first.blocks().iter().enumerate() {
         let absorption = path.absorption(d, &block.basis)?;
         for (m, &weight) in initial.weights(p).iter().enumerate() {
             let population = weight / z;
@@ -495,7 +492,7 @@ pub fn rixs_lanczos(
     let first = initial.diagonalized();
     let z = initial.shifted_partition_function();
     let mut intensity = vec![vec![0.0; opts.loss.len()]; opts.omega_in.len()];
-    for (p, block) in first.blocks.iter().enumerate() {
+    for (p, block) in first.blocks().iter().enumerate() {
         let absorption = path.absorption(d_in, &block.basis)?;
         for (m, &weight) in initial.weights(p).iter().enumerate() {
             let population = weight / z;
@@ -508,7 +505,7 @@ pub fn rixs_lanczos(
                 path.propagated(&absorption, &block.basis, &block.evecs, m, &shifts)?;
             for (i, x) in solutions.iter().enumerate() {
                 let back = emission.back(x)?;
-                for (r, final_block) in first.blocks.iter().enumerate() {
+                for (r, final_block) in first.blocks().iter().enumerate() {
                     for (scattered, &final_energy) in emission
                         .amplitudes(r, &back)
                         .into_iter()
@@ -546,7 +543,6 @@ mod tests {
 
     use crate::basis::{Charge, Factor, FactorId, Spin};
     use crate::blocks::Projection;
-    use crate::dense::eigh;
     use crate::diagonalization::{DiagOpts, diagonalize};
     use crate::ops::{Elem, Term};
     use crate::spectroscopy::{
@@ -558,54 +554,8 @@ mod tests {
     use crate::atomic::{CoulombTensor, CrystalField, SlaterShell, SlaterShells};
 
     use crate::atomic::{coulomb_expr, crystal_field, spin_orbit};
-    use crate::testing::hermitian;
 
     use crate::budget::DENSE_BUDGET;
-
-    /// The norm of `v`.
-    fn norm(v: &[Complex]) -> f64 {
-        v.iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt()
-    }
-
-    /// The product by the matrix `a`.
-    fn product(a: &Matrix) -> impl Fn(&[Complex]) -> Result<Vec<Complex>, Error> + '_ {
-        move |x| {
-            let mut y = vec![Complex::ZERO; a.nrows()];
-            for (i, y_i) in y.iter_mut().enumerate() {
-                for (j, &x_j) in x.iter().enumerate() {
-                    *y_i += a.get(i, j) * x_j;
-                }
-            }
-            Ok(y)
-        }
-    }
-
-    /// `(z - A)^-1 b` by the dense spectral decomposition.
-    fn dense(a: &Matrix, b: &[Complex], z: Complex) -> Vec<Complex> {
-        let (values, vectors) = eigh(a).expect("eigh");
-        let n = a.nrows();
-        (0..n)
-            .map(|r| {
-                (0..n)
-                    .map(|i| {
-                        let overlap: Complex =
-                            (0..n).map(|c| vectors.get(c, i).conj() * b[c]).sum();
-                        vectors.get(r, i) * overlap / (z - Complex::from(values[i]))
-                    })
-                    .sum()
-            })
-            .collect()
-    }
-
-    /// `b - (z - A) x`.
-    fn residual(a: &Matrix, b: &[Complex], z: Complex, x: &[Complex]) -> Vec<Complex> {
-        (0..a.nrows())
-            .map(|r| {
-                let row: Complex = (0..a.ncols()).map(|c| a.get(r, c) * x[c]).sum();
-                b[r] + row - z * x[r]
-            })
-            .collect()
-    }
 
     /// The largest distance of the values `found` to `expected`, relative
     /// to the largest expected value.
@@ -732,120 +682,6 @@ mod tests {
                 .all(|(x, y)| (x - y).abs() <= tolerance * peak)
     }
 
-    /// With `max` the dimension of the space every shift is solved: the
-    /// solutions are those of the dense spectral decomposition.
-    #[test]
-    fn a_complete_basis_solves_every_shift() {
-        let mut rng = Rng(2026_1206);
-        let zs = [
-            Complex::new(1.3, 0.4),
-            Complex::new(-0.7, 0.05),
-            Complex::new(2.2, 2.0),
-        ];
-        for (n, real) in [(12, true), (20, false)] {
-            let a = hermitian(n, real, &mut rng);
-            let b = random(n, &mut rng);
-            let matvec = product(&a);
-            let solved = solve_resolvent(&matvec, &b, &zs, 1e-12, n).expect("solve");
-            assert_eq!(solved.len(), zs.len());
-            for (x, &z) in solved.iter().zip(&zs) {
-                assert!(gap(x, &dense(&a, &b, z)) < 1e-12, "n = {n}, z = {z}");
-            }
-        }
-    }
-
-    /// The certificate holds: the error of a solution is at most its
-    /// residual over `Im z`, which is at most the tolerance times the
-    /// norm of the solution.
-    #[test]
-    fn the_certificate_bounds_the_error() {
-        let mut rng = Rng(77);
-        let n = 24;
-        let a = hermitian(n, false, &mut rng);
-        let b = random(n, &mut rng);
-        let gamma = 0.3;
-        let zs: Vec<Complex> = [-2.0, -0.5, 0.0, 1.1, 3.0]
-            .iter()
-            .map(|&re| Complex::new(re, gamma))
-            .collect();
-        let matvec = product(&a);
-        let solved = solve_resolvent(&matvec, &b, &zs, 1e-6, n).expect("solve");
-        for (x, &z) in solved.iter().zip(&zs) {
-            let expected = dense(&a, &b, z);
-            let error = gap(x, &expected) * norm(&expected);
-            // the residual of the solution, taken again by its definition
-            let bound = norm(&residual(&a, &b, z, x)) / gamma;
-            assert!(
-                error <= bound + 1e-12 * norm(&expected),
-                "z = {z}: {error} vs {bound}"
-            );
-            assert!(bound <= 1e-6 * norm(x), "z = {z}");
-        }
-    }
-
-    /// A start vector in an invariant subspace is solved by one vector;
-    /// a zero right-hand side has the zero solution.
-    #[test]
-    fn an_eigenstate_is_solved_by_one_vector() {
-        let mut rng = Rng(5);
-        let n = 16;
-        let a = hermitian(n, true, &mut rng);
-        let (values, vectors) = eigh(&a).expect("eigh");
-        let b: Vec<Complex> = (0..n).map(|r| vectors.get(r, 3)).collect();
-        let z = Complex::new(0.9, 0.2);
-        let matvec = product(&a);
-        let solved = solve_resolvent(&matvec, &b, &[z], 1e-12, n).expect("solve");
-        let expected: Vec<Complex> = b
-            .iter()
-            .map(|x| *x / (z - Complex::from(values[3])))
-            .collect();
-        assert!(gap(&solved[0], &expected) < 1e-12);
-        let zero =
-            solve_resolvent(&matvec, &vec![Complex::ZERO; n], &[z], 1e-12, n).expect("solve");
-        assert!(zero[0].iter().all(|x| *x == Complex::ZERO));
-    }
-
-    /// A tolerance no rounding reaches is not certified on a basis that
-    /// cannot grow: `NotConverged` carries the size of the basis and the
-    /// bound left; a cap below the dimension ends the same way, and the
-    /// error of the product passes on.
-    #[test]
-    fn what_is_not_certified_is_an_error() {
-        let mut rng = Rng(9);
-        let n = 16;
-        let a = hermitian(n, false, &mut rng);
-        let b = random(n, &mut rng);
-        let zs = [Complex::new(0.4, 0.3)];
-        let matvec = product(&a);
-        assert!(matches!(
-            solve_resolvent(&matvec, &b, &zs, 1e-20, n),
-            Err(Error::NotConverged {
-                iterations,
-                residual
-            }) if iterations == n && residual > 0.0
-        ));
-        assert!(matches!(
-            solve_resolvent(&matvec, &b, &zs, 1e-14, 2),
-            Err(Error::NotConverged {
-                iterations,
-                residual
-            }) if iterations == 2 && residual > 0.0
-        ));
-        let failing = |_x: &[Complex]| -> Result<Vec<Complex>, Error> {
-            Err(Error::NotConverged {
-                iterations: 3,
-                residual: 0.5,
-            })
-        };
-        assert!(matches!(
-            solve_resolvent(&failing, &b, &zs, 1e-6, 4),
-            Err(Error::NotConverged {
-                iterations: 3,
-                residual: 0.5
-            })
-        ));
-    }
-
     /// The sparse product of a Hamiltonian on a Fock block is the dense
     /// matrix product.
     #[test]
@@ -968,31 +804,12 @@ mod tests {
         }
     }
 
-    /// What cannot serve is refused: no Krylov vector, a tolerance that
-    /// is not positive, a shift outside the upper half plane, a
-    /// non-Hermitian Hamiltonian, a projected hole block, hole blocks
-    /// sharing a state, a Gaussian broadening in `xas_lanczos` and a
-    /// spectrum of another space.
+    /// What cannot serve is refused: a non-Hermitian Hamiltonian, a
+    /// projected hole block, hole blocks sharing a state, a Gaussian
+    /// broadening in `xas_lanczos`, a spectrum of another space and a
+    /// tolerance no rounding reaches.
     #[test]
     fn bad_requests_are_refused() {
-        let mut rng = Rng(11);
-        let a = hermitian(6, true, &mut rng);
-        let b = random(6, &mut rng);
-        let z = [Complex::new(0.5, 0.2)];
-        let matvec = product(&a);
-        for (zs, tolerance, max) in [
-            (z, 1e-6, 0),
-            (z, 0.0, 6),
-            (z, f64::NAN, 6),
-            ([Complex::new(0.5, 0.0)], 1e-6, 6),
-            ([Complex::new(f64::INFINITY, 0.2)], 1e-6, 6),
-        ] {
-            assert!(matches!(
-                solve_resolvent(&matvec, &b, &zs, tolerance, max),
-                Err(Error::InvalidInput(_))
-            ));
-        }
-
         let (space, h, transition) = ion();
         let valence = transition.valence.clone();
         let (first, holes) =

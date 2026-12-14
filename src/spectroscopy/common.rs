@@ -11,6 +11,8 @@ use crate::error::Error;
 use crate::lineshape::Broadening;
 use crate::ops::Expr;
 
+use crate::lineshape::line;
+
 /// A spectrum on a grid of energies.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SpectralCurve {
@@ -87,9 +89,9 @@ pub(super) fn collect(
     let first = initial.diagonalized();
     let z = initial.shifted_partition_function();
     let mut lines = Vec::new();
-    for (p, block) in first.blocks.iter().enumerate() {
+    for (p, block) in first.blocks().iter().enumerate() {
         for (q, matrix) in first.cross(final_spectrum, operator, p, 0.0)? {
-            let target = &final_spectrum.blocks[q];
+            let target = &final_spectrum.blocks()[q];
             for (m, &weight) in initial.weights(p).iter().enumerate() {
                 let population = weight / z;
                 if population < cutoff {
@@ -106,4 +108,19 @@ pub(super) fn collect(
         }
     }
     Ok(lines)
+}
+
+/// The intensity at every energy of the `omega` grid: the `lines`, by
+/// their position, their integrated intensity and their line shape,
+/// summed with their line shapes.
+pub(super) fn broaden(omega: &[f64], lines: &[(f64, f64, Broadening)]) -> Vec<f64> {
+    omega
+        .iter()
+        .map(|&omega| {
+            lines
+                .iter()
+                .map(|&(position, intensity, shape)| intensity * line(shape, omega - position))
+                .sum()
+        })
+        .collect()
 }

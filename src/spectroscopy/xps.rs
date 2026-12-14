@@ -116,9 +116,9 @@ fn check(cores: &[Expr], opts: &XpsOpts) -> Result<(), Error> {
     }
     for (c, core) in cores.iter().enumerate() {
         // the removal of one electron: terms of one annihilation alone
-        if core.terms.is_empty()
+        if core.terms().is_empty()
             || core
-                .terms
+                .terms()
                 .iter()
                 .any(|term| !matches!(term.ops.as_slice(), [Elem::Annihilate(_)]))
         {
@@ -486,7 +486,7 @@ mod tests {
                 cores
                     .iter()
                     .filter_map(
-                        |core| match core.terms.first().map(|term| term.ops.as_slice()) {
+                        |core| match core.terms().first().map(|term| term.ops.as_slice()) {
                             Some([Elem::Annihilate(id)]) => Some(*id),
                             _ => None,
                         },

@@ -11,8 +11,7 @@ use crate::lineshape::{Broadening, LineWidth};
 use crate::ops::Expr;
 use crate::spectroscopy::common::SpectralCurve;
 
-use crate::lineshape::line;
-use crate::spectroscopy::common::{check_common, check_grid, collect};
+use crate::spectroscopy::common::{broaden, check_common, check_grid, collect};
 
 /// The options of an X-ray absorption spectrum.
 #[derive(Clone, Debug)]
@@ -103,16 +102,7 @@ pub fn xas(
         let shape = opts.width.at(opts.broadening, position)?;
         lines.push((position, intensity, shape));
     }
-    let intensity = opts
-        .omega
-        .iter()
-        .map(|&omega| {
-            lines
-                .iter()
-                .map(|&(position, intensity, shape)| intensity * line(shape, omega - position))
-                .sum()
-        })
-        .collect();
+    let intensity = broaden(&opts.omega, &lines);
     Ok(SpectralCurve {
         omega: opts.omega.clone(),
         intensity,
@@ -132,6 +122,7 @@ mod tests {
     use crate::blocks::BlockBasis;
     use crate::dense::Matrix;
     use crate::diagonalization::{DiagOpts, diagonalize};
+    use crate::lineshape::line;
     use crate::ops::{Elem, Term};
     use crate::realtime::SpectralQuench;
     use crate::spectroscopy::{
@@ -833,7 +824,7 @@ mod tests {
     fn thermal(state: &ThermalState) -> TransientState {
         let z = state.shifted_partition_function();
         let first = state.diagonalized();
-        let rho = (0..first.blocks.len())
+        let rho = (0..first.blocks().len())
             .map(|b| diagonal(&state.weights(b).iter().map(|w| w / z).collect::<Vec<f64>>()))
             .collect();
         TransientState::new(first.clone(), rho).expect("transient")

@@ -10,8 +10,7 @@ use crate::error::Error;
 use crate::ops::Expr;
 use crate::spectroscopy::{SpectralCurve, XasOpts};
 
-use crate::lineshape::line;
-use crate::spectroscopy::common::collect;
+use crate::spectroscopy::common::{broaden, collect};
 use crate::spectroscopy::xas::check;
 
 /// The cumulative Franck-Condon weight at which the copies of a line
@@ -130,16 +129,7 @@ pub fn xas_vibronic(
             lines.push((at, weight * factor, shape));
         }
     }
-    let intensity = opts
-        .omega
-        .iter()
-        .map(|&omega| {
-            lines
-                .iter()
-                .map(|&(position, intensity, shape)| intensity * line(shape, omega - position))
-                .sum()
-        })
-        .collect();
+    let intensity = broaden(&opts.omega, &lines);
     Ok(SpectralCurve {
         omega: opts.omega.clone(),
         intensity,
@@ -183,6 +173,7 @@ mod tests {
     use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
     use crate::blocks::BlockBasis;
     use crate::diagonalization::DiagOpts;
+    use crate::lineshape::line;
     use crate::lineshape::{Broadening, LineWidth};
     use crate::ops::{Elem, Term};
 

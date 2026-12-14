@@ -153,21 +153,21 @@ pub fn rixs(
     }
     let z = initial.shifted_partition_function();
     // the final eigenstates, the blocks of `first` one after the other
-    let mut offset = Vec::with_capacity(first.blocks.len() + 1);
+    let mut offset = Vec::with_capacity(first.blocks().len() + 1);
     offset.push(0);
-    for block in &first.blocks {
+    for block in first.blocks().iter() {
         offset.push(offset[offset.len() - 1] + block.evals.len());
     }
     // the emission `V_r^dag D_out V_q` from every block of the states
     // with one core hole
-    let emission: Vec<Vec<(usize, Matrix)>> = (0..hole.blocks.len())
+    let emission: Vec<Vec<(usize, Matrix)>> = (0..hole.blocks().len())
         .map(|q| hole.cross(first, d_out, q, 0.0))
         .collect::<Result<_, _>>()?;
     let mut intensity = vec![vec![0.0; opts.loss.len()]; opts.omega_in.len()];
     // the amplitude of every final eigenstate, for one initial state at
     // one incident energy
     let mut amplitude = vec![Complex::ZERO; *offset.last().expect("one offset")];
-    for (p, block) in first.blocks.iter().enumerate() {
+    for (p, block) in first.blocks().iter().enumerate() {
         let absorption = first.cross(hole, d_in, p, 0.0)?;
         for (m, &weight) in initial.weights(p).iter().enumerate() {
             let population = weight / z;
@@ -178,7 +178,7 @@ pub fn rixs(
             for (i, &omega) in opts.omega_in.iter().enumerate() {
                 amplitude.fill(Complex::ZERO);
                 for (q, matrix) in &absorption {
-                    let target = &hole.blocks[*q];
+                    let target = &hole.blocks()[*q];
                     for (n, &excited) in target.evals.iter().enumerate() {
                         let value = matrix.get(n, m);
                         if value == Complex::ZERO {
@@ -189,13 +189,13 @@ pub fn rixs(
                             Complex::new(omega - opts.edge - excited + energy, opts.gamma_h);
                         let propagated = value * denominator.conj() * (1.0 / denominator.abs_sqr());
                         for (r, emitted) in &emission[*q] {
-                            for f in 0..first.blocks[*r].evals.len() {
+                            for f in 0..first.blocks()[*r].evals.len() {
                                 amplitude[offset[*r] + f] += emitted.get(f, n) * propagated;
                             }
                         }
                     }
                 }
-                for (r, final_block) in first.blocks.iter().enumerate() {
+                for (r, final_block) in first.blocks().iter().enumerate() {
                     for (f, &final_energy) in final_block.evals.iter().enumerate() {
                         let scattered = amplitude[offset[r] + f];
                         if scattered == Complex::ZERO {
@@ -640,7 +640,7 @@ mod tests {
         let initial = ThermalState::new(first.clone(), 5.0).expect("state");
         let z = initial.shifted_partition_function();
         let rho = first
-            .blocks
+            .blocks()
             .iter()
             .enumerate()
             .map(|(b, block)| {
@@ -1121,8 +1121,8 @@ mod tests {
         let first = diagonalize(&h, &space, &blocks(&[ground(&space)]), &opts).expect("initial");
         let hole = diagonalize(&h, &space, &blocks(&[excited(&space)]), &opts).expect("hole");
         // the pair lies lowest
-        assert!((first.blocks[0].evals[0] - first.blocks[0].evals[1]).abs() < 1e-12);
-        assert!(first.blocks[0].evals[2] - first.blocks[0].evals[1] > 0.1);
+        assert!((first.blocks()[0].evals[0] - first.blocks()[0].evals[1]).abs() < 1e-12);
+        assert!(first.blocks()[0].evals[2] - first.blocks()[0].evals[1] > 0.1);
         let psi = vec![
             Complex::new(0.5, -0.2),
             Complex::new(0.6, 0.1),
@@ -1154,7 +1154,7 @@ mod tests {
             &opts,
         )
         .expect("hole");
-        let evals = &first.blocks[0].evals;
+        let evals = &first.blocks()[0].evals;
         // `|12>` lies lowest, the pair is degenerate
         assert!(evals[1] - evals[0] > 0.1);
         assert!((evals[2] - evals[1]).abs() < 1e-12);
@@ -1186,8 +1186,9 @@ mod tests {
         turn.set(2, 1, Complex::from_polar(sin, 1.1));
         turn.set(2, 2, Complex::from(cos));
         let rho = pure(&psi);
-        let mut turned = first.clone();
-        turned.blocks[0].evecs = first.blocks[0].evecs.matmul(&turn);
+        let mut blocks = first.blocks().to_vec();
+        blocks[0].evecs = first.blocks()[0].evecs.matmul(&turn);
+        let turned = Diagonalized::from_blocks(first.space.clone(), blocks);
         let plain = TransientState::new(first.clone(), vec![rho.clone()]).expect("transient");
         let turned = TransientState::new(turned, vec![turn.adjoint().matmul(&rho).matmul(&turn)])
             .expect("transient");

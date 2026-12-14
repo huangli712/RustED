@@ -226,7 +226,7 @@ mod tests {
     /// The eigenvalues of the spectrum, all blocks together, ascending.
     fn levels(spectrum: &Diagonalized) -> Vec<f64> {
         let mut all: Vec<f64> = spectrum
-            .blocks
+            .blocks()
             .iter()
             .flat_map(|block| block.evals.iter().copied())
             .collect();
