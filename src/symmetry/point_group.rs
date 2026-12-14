@@ -318,7 +318,7 @@ mod tests {
         )
         .expect("diagonalize");
         let mut values: Vec<f64> = diagonalized
-            .blocks
+            .blocks()
             .iter()
             .flat_map(|block| block.evals.iter().copied())
             .collect();

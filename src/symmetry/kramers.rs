@@ -54,10 +54,10 @@ pub fn kramers_partners(
         basis,
         evals,
         evecs,
-    } = diagonalized.blocks.get(block).ok_or_else(|| {
+    } = diagonalized.blocks().get(block).ok_or_else(|| {
         Error::InvalidInput(format!(
             "kramers_partners: there is no block {block} among the {} diagonalized",
-            diagonalized.blocks.len()
+            diagonalized.blocks().len()
         ))
     })?;
     let BlockBasis::Fock(sector) = basis else {
@@ -242,7 +242,7 @@ mod tests {
             let block = BlockBasis::Fock(sector.clone());
             let diagonalized =
                 diagonalize(&h, &model.space, &[block], &DiagOpts::default()).expect("diagonalize");
-            let spectrum = &diagonalized.blocks[0];
+            let spectrum = &diagonalized.blocks()[0];
             assert_eq!(spectrum.evals.len(), 56);
             for pair in 0..28 {
                 assert!(
@@ -312,7 +312,7 @@ mod tests {
         .expect("partners");
         assert_eq!(kramers.partners.len(), 16);
         for (c, partner) in kramers.partners.iter().enumerate() {
-            let vector = column(&diagonalized.blocks[0].evecs, c);
+            let vector = column(&diagonalized.blocks()[0].evecs, c);
             let mut expected = vec![Complex::ZERO; sector.len()];
             for (i, &state) in sector.states().iter().enumerate() {
                 let up = (0..4)

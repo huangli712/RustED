@@ -249,80 +249,17 @@ impl Su2 {
             .iter()
             .flat_map(|sector| sector.states().iter().copied());
         let multiplets = couple(&objects, count, &prefixes(&objects, count, states))?;
-        // the members of every class and projection
-        let mut index: HashMap<(State, isize), Vec<(usize, usize)>> = HashMap::new();
-        for (a, multiplet) in multiplets.iter().enumerate() {
-            for (i, _) in multiplet.members.iter().enumerate() {
-                let key = (multiplet.class, multiplet.s2 as isize - 2 * i as isize);
-                index.entry(key).or_default().push((a, i));
-            }
-        }
-        // the bits of the spin objects, the other bits being untouched
-        let mut spin: State = 0;
-        for object in &objects {
-            spin |= match *object {
-                Object::Pair { up, down } => (1 << up) | (1 << down),
-                Object::Spin { bit, mask, .. } => mask << bit,
-            };
-        }
-        let rank = ranks(space, pairs, &taken);
-        let mut blocks = Vec::with_capacity(sectors.len());
-        for (n, sector) in sectors.iter().enumerate() {
-            // the blocks of the sector and their numbers of states
-            let mut groups: BTreeMap<(State, State, isize), usize> = BTreeMap::new();
-            for &state in sector.states() {
-                let reference = state & spin;
-                let class = class_of(&objects, count, reference);
-                let key = (class, state & !spin, twice_sz_of(&objects, reference));
-                *groups.entry(key).or_default() += 1;
-            }
-            let mut members = Vec::new();
-            let mut columns: Vec<Vec<(usize, Complex)>> = Vec::new();
-            for (&(class, rest, m2), &size) in &groups {
-                let list = index.get(&(class, m2)).ok_or_else(|| {
-                    Error::InvalidInput(format!("Su2::new: no multiplet reaches the sector {n}"))
-                })?;
-                let mut reached: BTreeSet<State> = BTreeSet::new();
-                for &(a, i) in list {
-                    let multiplet = &multiplets[a];
-                    let mut column = Vec::new();
-                    for &(reference, amplitude) in &multiplet.members[i] {
-                        reached.insert(reference);
-                        let state = reference | rest;
-                        let row = sector.position(state).ok_or_else(|| {
-                            Error::InvalidInput(format!(
-                                "Su2::new: the sector {n} holds only part of a block"
-                            ))
-                        })?;
-                        column.push((row, amplitude.scale(ordering_sign(space, &rank, state))));
-                    }
-                    members.push(Su2Member {
-                        s2: multiplet.s2,
-                        m2,
-                        tree: multiplet.tree.clone(),
-                        occupation: occupations(class, count),
-                        rest,
-                    });
-                    columns.push(column);
-                }
-                if reached.len() != size {
-                    return Err(Error::InvalidInput(format!(
-                        "Su2::new: the sector {n} holds only part of a block"
-                    )));
-                }
-            }
-            let mut transform = Matrix::zeros_shape(sector.len(), columns.len());
-            for (column, entries) in columns.iter().enumerate() {
-                for &(row, amplitude) in entries {
-                    transform.set(row, column, amplitude);
-                }
-            }
-            blocks.push(Block {
-                from: sector.clone(),
-                members,
-                transform,
-            });
-        }
+        // the blocks of the sectors on the multiplets
+        let blocks = blocks_of(
+            space,
+            sectors,
+            &multiplets,
+            &objects,
+            pairs,
+            &taken,
+            |reference| class_of(&objects, count, reference),
+            "Su2::new",
+        )?;
         Ok(Su2 {
             space: space.clone(),
             pairs: pairs.to_vec(),
@@ -455,7 +392,6 @@ impl Su2 {
                 pairs_so_far += 1;
             }
         }
-        let count = pairs.len();
         let mut under: Vec<Vec<usize>> = (0..n).map(|k| vec![k]).collect();
         under.resize(total, Vec::new());
         for (k, &(a, b)) in tree.iter().enumerate() {
@@ -527,69 +463,18 @@ impl Su2 {
             }
             nodes[n + k] = fused;
         }
-        // the members of every class and projection, as by `Su2::new`
+        // the blocks of the sectors on the multiplets of the root
         let multiplets = &nodes[total - 1];
-        let mut index: HashMap<(State, isize), Vec<(usize, usize)>> = HashMap::new();
-        for (a, multiplet) in multiplets.iter().enumerate() {
-            for (i, _) in multiplet.members.iter().enumerate() {
-                let key = (multiplet.class, multiplet.s2 as isize - 2 * i as isize);
-                index.entry(key).or_default().push((a, i));
-            }
-        }
-        let rank = ranks(space, &pairs, &taken);
-        let mut blocks = Vec::with_capacity(sectors.len());
-        for (n, sector) in sectors.iter().enumerate() {
-            // the blocks of the sector and their numbers of states
-            let mut groups: BTreeMap<(State, State, isize), usize> = BTreeMap::new();
-            for &state in sector.states() {
-                let reference = state & spin;
-                let class = class_by(&built, &digit, reference);
-                let key = (class, state & !spin, twice_sz_of(&built, reference));
-                *groups.entry(key).or_default() += 1;
-            }
-            let mut members = Vec::new();
-            let mut columns: Vec<Vec<(usize, Complex)>> = Vec::new();
-            for (&(class, rest, m2), &size) in &groups {
-                let list = index
-                    .get(&(class, m2))
-                    .ok_or_else(|| refuse(format!("no multiplet reaches the sector {n}")))?;
-                let mut reached: BTreeSet<State> = BTreeSet::new();
-                for &(a, i) in list {
-                    let multiplet = &multiplets[a];
-                    let mut column = Vec::new();
-                    for &(reference, amplitude) in &multiplet.members[i] {
-                        reached.insert(reference);
-                        let state = reference | rest;
-                        let row = sector.position(state).ok_or_else(|| {
-                            refuse(format!("the sector {n} holds only part of a block"))
-                        })?;
-                        column.push((row, amplitude.scale(ordering_sign(space, &rank, state))));
-                    }
-                    members.push(Su2Member {
-                        s2: multiplet.s2,
-                        m2,
-                        tree: multiplet.tree.clone(),
-                        occupation: occupations(class, count),
-                        rest,
-                    });
-                    columns.push(column);
-                }
-                if reached.len() != size {
-                    return Err(refuse(format!("the sector {n} holds only part of a block")));
-                }
-            }
-            let mut transform = Matrix::zeros_shape(sector.len(), columns.len());
-            for (column, entries) in columns.iter().enumerate() {
-                for &(row, amplitude) in entries {
-                    transform.set(row, column, amplitude);
-                }
-            }
-            blocks.push(Block {
-                from: sector.clone(),
-                members,
-                transform,
-            });
-        }
+        let blocks = blocks_of(
+            space,
+            sectors,
+            multiplets,
+            &built,
+            &pairs,
+            &taken,
+            |reference| class_by(&built, &digit, reference),
+            "Su2::with_tree",
+        )?;
         Ok(Su2 {
             space: space.clone(),
             pairs,
@@ -706,6 +591,145 @@ fn objects_of(
     Ok((objects, taken))
 }
 
+/// The multiplet of the spin `s2` built on its highest weight `current`,
+/// made orthogonal to the members of the same projection of the
+/// multiplets of `built`, of larger spins, and normalized; its members
+/// are generated downwards by `S^-` over the `objects`. The messages of
+/// the errors start with `caller`.
+fn lowered(
+    objects: &[Object],
+    built: &[Multiplet],
+    mut current: Vec<(State, Complex)>,
+    class: State,
+    tree: Vec<usize>,
+    s2: usize,
+    caller: &str,
+) -> Result<Multiplet, Error> {
+    for higher in built {
+        orthogonalize(&higher.members[(higher.s2 - s2) / 2], &mut current);
+    }
+    normalize(&mut current, caller)?;
+    // the members are generated downwards by `S^-`
+    let mut members = Vec::new();
+    let mut m2 = s2 as isize;
+    while m2 > -(s2 as isize) {
+        let mut next = lower(objects, &current);
+        let norm = lowering(s2, m2);
+        for (_, amplitude) in &mut next {
+            *amplitude = amplitude.scale(1.0 / norm);
+        }
+        members.push(current);
+        current = next;
+        m2 -= 2;
+    }
+    members.push(current);
+    Ok(Multiplet {
+        class,
+        tree,
+        s2,
+        members,
+    })
+}
+
+/// The blocks of the `sectors` on the `multiplets`, as by `Su2::new`
+/// and `Su2::with_tree`: the members of every class and projection
+/// indexed once, then for every sector its groups of states of one
+/// occupation class, of one part outside the spin `objects` and of one
+/// projection, each a column of the transform; `class` gives the
+/// occupation class of the reference state of a group. The messages of
+/// the errors start with `caller`.
+#[allow(clippy::too_many_arguments)]
+fn blocks_of(
+    space: &Space,
+    sectors: &[Sector],
+    multiplets: &[Multiplet],
+    objects: &[Object],
+    pairs: &[(FactorId, FactorId)],
+    taken: &[bool],
+    class: impl Fn(State) -> State,
+    caller: &str,
+) -> Result<Vec<Block>, Error> {
+    let count = pairs.len();
+    // the members of every class and projection
+    let mut index: HashMap<(State, isize), Vec<(usize, usize)>> = HashMap::new();
+    for (a, multiplet) in multiplets.iter().enumerate() {
+        for (i, _) in multiplet.members.iter().enumerate() {
+            let key = (multiplet.class, multiplet.s2 as isize - 2 * i as isize);
+            index.entry(key).or_default().push((a, i));
+        }
+    }
+    // the bits of the spin objects, the other bits being untouched
+    let mut spin: State = 0;
+    for object in objects {
+        spin |= match *object {
+            Object::Pair { up, down } => (1 << up) | (1 << down),
+            Object::Spin { bit, mask, .. } => mask << bit,
+        };
+    }
+    let rank = ranks(space, pairs, taken);
+    let mut blocks = Vec::with_capacity(sectors.len());
+    for (n, sector) in sectors.iter().enumerate() {
+        // the blocks of the sector and their numbers of states
+        let mut groups: BTreeMap<(State, State, isize), usize> = BTreeMap::new();
+        for &state in sector.states() {
+            let reference = state & spin;
+            let key = (
+                class(reference),
+                state & !spin,
+                twice_sz_of(objects, reference),
+            );
+            *groups.entry(key).or_default() += 1;
+        }
+        let mut members = Vec::new();
+        let mut columns: Vec<Vec<(usize, Complex)>> = Vec::new();
+        for (&(class, rest, m2), &size) in &groups {
+            let list = index.get(&(class, m2)).ok_or_else(|| {
+                Error::InvalidInput(format!("{caller}: no multiplet reaches the sector {n}"))
+            })?;
+            let mut reached: BTreeSet<State> = BTreeSet::new();
+            for &(a, i) in list {
+                let multiplet = &multiplets[a];
+                let mut column = Vec::new();
+                for &(reference, amplitude) in &multiplet.members[i] {
+                    reached.insert(reference);
+                    let state = reference | rest;
+                    let row = sector.position(state).ok_or_else(|| {
+                        Error::InvalidInput(format!(
+                            "{caller}: the sector {n} holds only part of a block"
+                        ))
+                    })?;
+                    column.push((row, amplitude.scale(ordering_sign(space, &rank, state))));
+                }
+                members.push(Su2Member {
+                    s2: multiplet.s2,
+                    m2,
+                    tree: multiplet.tree.clone(),
+                    occupation: occupations(class, count),
+                    rest,
+                });
+                columns.push(column);
+            }
+            if reached.len() != size {
+                return Err(Error::InvalidInput(format!(
+                    "{caller}: the sector {n} holds only part of a block"
+                )));
+            }
+        }
+        let mut transform = Matrix::zeros_shape(sector.len(), columns.len());
+        for (column, entries) in columns.iter().enumerate() {
+            for &(row, amplitude) in entries {
+                transform.set(row, column, amplitude);
+            }
+        }
+        blocks.push(Block {
+            from: sector.clone(),
+            members,
+            transform,
+        });
+    }
+    Ok(blocks)
+}
+
 /// The position of every mode in the order with the modes of the pairs
 /// adjacent, the other fermions behind.
 fn ranks(space: &Space, pairs: &[(FactorId, FactorId)], taken: &[bool]) -> Vec<usize> {
@@ -807,34 +831,19 @@ fn fuse(
                     amplitude_a * amplitude_b;
             }
         }
-        let mut current: Vec<(State, Complex)> = product
+        let current: Vec<(State, Complex)> = product
             .into_iter()
             .filter(|(_, amplitude)| amplitude.abs_sqr() > PRUNED)
             .collect();
-        for higher in &built {
-            orthogonalize(&higher.members[(higher.s2 - s2) / 2], &mut current);
-        }
-        normalize(&mut current, caller)?;
-        // the members are generated downwards by `S^-`
-        let mut members = Vec::new();
-        let mut m2 = s2 as isize;
-        while m2 > -(s2 as isize) {
-            let mut next = lower(objects, &current);
-            let norm = lowering(s2, m2);
-            for (_, amplitude) in &mut next {
-                *amplitude = amplitude.scale(1.0 / norm);
-            }
-            members.push(current);
-            current = next;
-            m2 -= 2;
-        }
-        members.push(current);
-        built.push(Multiplet {
+        built.push(lowered(
+            objects,
+            &built,
+            current,
             class,
-            tree: [a.tree.as_slice(), b.tree.as_slice(), &[s2]].concat(),
+            [a.tree.as_slice(), b.tree.as_slice(), &[s2]].concat(),
             s2,
-            members,
-        });
+            caller,
+        )?);
         if s2 == lowest {
             return Ok(built);
         }
@@ -922,34 +931,19 @@ fn couple_pair(
     let mut s2 = a.s2 + b.j2;
     loop {
         // `|S_k, S - j> |j, j>`
-        let mut current: Vec<(State, Complex)> = a.members[(a.s2 + b.j2 - s2) / 2]
+        let current: Vec<(State, Complex)> = a.members[(a.s2 + b.j2 - s2) / 2]
             .iter()
             .map(|&(state, amplitude)| (object.with(state, b.codes[0]), amplitude))
             .collect();
-        for higher in &built {
-            orthogonalize(&higher.members[(higher.s2 - s2) / 2], &mut current);
-        }
-        normalize(&mut current, "Su2::new")?;
-        // the members are generated downwards by `S^-`
-        let mut members = Vec::new();
-        let mut m2 = s2 as isize;
-        while m2 > -(s2 as isize) {
-            let mut next = lower(objects, &current);
-            let norm = lowering(s2, m2);
-            for (_, amplitude) in &mut next {
-                *amplitude = amplitude.scale(1.0 / norm);
-            }
-            members.push(current);
-            current = next;
-            m2 -= 2;
-        }
-        members.push(current);
-        built.push(Multiplet {
+        built.push(lowered(
+            objects,
+            &built,
+            current,
             class,
-            tree: tree.to_vec(),
+            tree.to_vec(),
             s2,
-            members,
-        });
+            "Su2::new",
+        )?);
         if s2 == lowest {
             return Ok(built);
         }

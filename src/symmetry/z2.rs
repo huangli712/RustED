@@ -65,7 +65,7 @@ impl Z2 {
                 // the terms of a factor map the state onto a few states,
                 // and must leave exactly one phase on one of them
                 let mut images: Vec<(State, Complex)> = Vec::new();
-                for term in &factor.terms {
+                for term in factor.terms().iter() {
                     let Some((state, amplitude)) = apply_term(space, reached[s], &term.ops) else {
                         continue;
                     };
@@ -306,7 +306,7 @@ mod tests {
         let diagonalized: Diagonalized =
             diagonalize(h, space, blocks, &DiagOpts::default()).expect("diagonalize");
         let mut all: Vec<f64> = diagonalized
-            .blocks
+            .blocks()
             .iter()
             .flat_map(|block| block.evals.iter().copied())
             .collect();

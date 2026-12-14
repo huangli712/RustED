@@ -228,7 +228,7 @@ pub fn connected_components(
     let mut sets = DisjointSets::new(states.len());
     let mut join = |op: &Expr, what: &str| -> Result<(), Error> {
         for (k, &state) in states.iter().enumerate() {
-            for term in &op.terms {
+            for term in op.terms().iter() {
                 let Some((next, amplitude)) = apply_term(space, state, &term.ops) else {
                     continue;
                 };
@@ -606,7 +606,7 @@ mod tests {
         )
         .expect("diagonalize");
         let mut all: Vec<f64> = diagonalized
-            .blocks
+            .blocks()
             .iter()
             .flat_map(|block| block.evals.iter().copied())
             .collect();
@@ -846,7 +846,7 @@ mod tests {
             let diagonalized = diagonalize(&conditional, &space, blocks, &DiagOpts::default())
                 .expect("diagonalize");
             let mut all: Vec<f64> = diagonalized
-                .blocks
+                .blocks()
                 .iter()
                 .flat_map(|block| block.evals.iter().copied())
                 .collect();
