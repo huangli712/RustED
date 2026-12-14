@@ -8,6 +8,7 @@
 
 mod bethe;
 mod bethe_sc;
+mod mixing;
 
 pub use bethe::{DmftHistory, DmftOpts, DmftStep, Matrices};
 pub use bethe_sc::{ScDmftOpts, ScDmftResult, ScDmftStep};

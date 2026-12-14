@@ -550,7 +550,7 @@ mod tests {
     fn a_structured_projection_beyond_the_budget_does_not_materialize() {
         let space = Space::new((0..18).map(|site| Factor::Spin { site, s2: 1 }).collect())
             .expect("Space::new");
-        let sector = Sector::new(&space, &[Charge::Sz(0)]).expect("sector");
+        let sector = Sector::new(&space, &[Charge::Sz2(0)]).expect("sector");
         let dim = sector.len();
         assert_eq!(dim, 48_620);
         let image: Vec<usize> = (0..dim).map(|s| s ^ 1).collect();

@@ -11,12 +11,13 @@ use crate::basis::FactorId;
 use crate::dense::Matrix;
 use crate::diagonalization::DiagOpts;
 use crate::dmft::bethe::DmftOpts;
+use crate::dmft::mixing::Mixer;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
 use crate::solver::{ImpurityInput, ScBath, ScImpurityInput};
 
 use crate::bath::delta as delta_nambu;
-use crate::dmft::bethe::{difference, distance, dot, mixed};
+use crate::dmft::mixing::distance;
 use crate::greens::iomega;
 use crate::solver::{hybridization, normal_path, solve_sc_impurity};
 
@@ -41,8 +42,8 @@ pub struct ScDmftOpts {
 pub struct ScDmftStep {
     /// The Nambu Weiss field `Delta_N(i omega_n)` the impurity was
     /// solved with: the data of the iteration, or the hybridization
-    /// function of a bath given directly. One `2n x 2n` matrix per
-    /// Matsubara index.
+    /// function of a bath given directly. One `n x 2n` matrix per
+    /// Matsubara index, the normal and the anomalous part side by side.
     pub weiss: Vec<Matrix>,
 
     /// The Green's function `G_N(i omega_n)` of the Nambu spinor.
@@ -141,11 +142,7 @@ pub fn bethe_sc_dmft(
     let mut anomalous: Vec<Matrix> = input.anomalous.to_vec();
     let mut steps: Vec<ScDmftStep> = Vec::new();
     let mut converged = false;
-    // the Broyden mixing: the input and the residual of the iteration
-    // before, and the changes of the last iterations, over the normal
-    // and the anomalous part of the field side by side
-    let mut before: Option<(Vec<Matrix>, Vec<Matrix>)> = None;
-    let mut history: Vec<(Vec<Matrix>, Vec<Matrix>)> = Vec::new();
+    let mut mixer = Mixer::default();
     // the energies of the fitted bath of the iteration before: the
     // start of the fit of a superconducting iteration
     let mut start: Option<Vec<f64>> = None;
@@ -186,30 +183,31 @@ pub fn bethe_sc_dmft(
             let output = solve_sc_impurity(&trial, &DiagOpts::default())?;
             let energies = (fitted && superconducting)
                 .then(|| output.bath().iter().map(|(eps, _)| *eps).collect());
-            // the Weiss field the impurity saw: its data, or what a bath
-            // given directly represents; the normal and the anomalous
-            // part side by side
-            let seen: Vec<Matrix> = if !superconducting {
-                let data = hybridization(
-                    &trial.normal,
-                    &output.normal.baths,
-                    output.normal.matrix_bath.as_ref(),
-                )?;
-                let empty = Matrix::zeros_shape(orbitals, orbitals);
-                data.iter().map(|d| side_by_side(d, &empty)).collect()
-            } else {
-                match &input.bath {
-                    ScBath::Fitted => delta
-                        .iter()
-                        .zip(&anomalous)
-                        .map(|(d, s)| side_by_side(d, s))
-                        .collect(),
-                    ScBath::Given(levels) => (0..count)
-                        .map(|n| {
-                            let z = Complex::new(0.0, iomega(normal.beta, n as i64));
-                            upper(&delta_nambu(levels, 2 * orbitals, z))
-                        })
-                        .collect(),
+            // the Weiss field the impurity saw, the normal and the
+            // anomalous part side by side: what a bath given directly
+            // represents, on both paths; else the data of the input on
+            // the superconducting path and what the discretization
+            // represents on the normal one
+            let seen: Vec<Matrix> = match &input.bath {
+                ScBath::Given(levels) => (0..count)
+                    .map(|n| {
+                        let z = Complex::new(0.0, iomega(normal.beta, n as i64));
+                        upper(&delta_nambu(levels, 2 * orbitals, z))
+                    })
+                    .collect(),
+                ScBath::Fitted if superconducting => delta
+                    .iter()
+                    .zip(&anomalous)
+                    .map(|(d, s)| side_by_side(d, s))
+                    .collect(),
+                ScBath::Fitted => {
+                    let data = hybridization(
+                        &trial.normal,
+                        &output.normal.baths,
+                        output.normal.matrix_bath.as_ref(),
+                    )?;
+                    let empty = Matrix::zeros_shape(orbitals, orbitals);
+                    data.iter().map(|d| side_by_side(d, &empty)).collect()
                 }
             };
             (output, seen, energies)
@@ -263,29 +261,13 @@ pub fn bethe_sc_dmft(
         if converged || fixed {
             break;
         }
+        // the normal and the anomalous part of the field side by side
         let current: Vec<Matrix> = delta
             .iter()
             .zip(&anomalous)
             .map(|(d, s)| side_by_side(d, s))
             .collect();
-        let change = difference(&target, &current);
-        // a residual that grows: the history misleads, it starts again
-        if before
-            .as_ref()
-            .is_some_and(|(_, r)| dot(&change, &change) > dot(r, r))
-        {
-            history.clear();
-        }
-        if dmft.memory > 0
-            && let Some((x, r)) = &before
-        {
-            history.push((difference(&current, x), difference(&change, r)));
-            if history.len() > dmft.memory {
-                history.remove(0);
-            }
-        }
-        let next = mixed(&current, &target, &change, dmft.mixing, &history);
-        before = Some((current, change));
+        let next = mixer.next(current, &target, dmft.mixing, dmft.memory);
         // the normal and the anomalous part of the field of the next
         // iteration
         for (n, m) in next.iter().enumerate() {
@@ -390,10 +372,12 @@ mod tests {
     use crate::basis::{Factor, Space, Spin};
     use crate::bath::BathFitOpts;
     use crate::dmft::Matrices;
-    use crate::solver::{BathMethod, FullSpectrum, ImpurityInput, SolverMode};
+    use crate::solver::{BathMethod, FullSpectrumSolver, ImpurityInput, SolverMode};
 
-    use crate::bath::{fit as fit_nambu, uniform_grid};
+    use crate::bath::fit as fit_nambu;
     use crate::dmft::{bethe_delta, bethe_dmft, bethe_g};
+    use crate::grid::uniform_grid;
+    use crate::testing::inverse;
 
     /// The thermodynamics and the Hamiltonian of the impurity.
     struct Case {
@@ -548,45 +532,6 @@ mod tests {
         out
     }
 
-    /// The inverse of the square matrix by the Gauss-Jordan elimination
-    /// with partial pivoting, for the references of the tests.
-    fn inverse(a: &Matrix) -> Matrix {
-        let size = a.nrows();
-        let mut work = a.clone();
-        let mut out = Matrix::identity(size);
-        for col in 0..size {
-            let pivot = (col..size)
-                .max_by(|&x, &y| work.get(x, col).abs().total_cmp(&work.get(y, col).abs()))
-                .expect("a column");
-            for k in 0..size {
-                if pivot != col {
-                    let (x, y) = (work.get(pivot, k), work.get(col, k));
-                    work.set(pivot, k, y);
-                    work.set(col, k, x);
-                    let (x, y) = (out.get(pivot, k), out.get(col, k));
-                    out.set(pivot, k, y);
-                    out.set(col, k, x);
-                }
-            }
-            let lead = work.get(col, col);
-            assert!(lead.abs() > 1e-14, "a singular matrix");
-            for k in 0..size {
-                out.set(col, k, out.get(col, k) / lead);
-                work.set(col, k, work.get(col, k) / lead);
-            }
-            for r in 0..size {
-                if r != col {
-                    let factor = work.get(r, col);
-                    for k in 0..size {
-                        out.set(r, k, out.get(r, k) - factor * out.get(col, k));
-                        work.set(r, k, work.get(r, k) - factor * work.get(col, k));
-                    }
-                }
-            }
-        }
-        out
-    }
-
     /// Whether two lists of matrices agree entry by entry.
     fn agree(found: &[Matrix], exact: &[Matrix], tolerance: f64) -> bool {
         found.len() == exact.len()
@@ -598,6 +543,54 @@ mod tests {
                         .zip(e.raw())
                         .all(|(a, b)| (*a - *b).abs() <= tolerance)
             })
+    }
+
+    /// A bath given directly and empty is no bath: on the normal path the
+    /// Weiss field the impurity saw vanishes, whatever the hybridization
+    /// data of the input hold, which the solver does not read.
+    #[test]
+    fn an_empty_bath_given_directly_is_no_bath() {
+        let (space, ids) = atom();
+        let (beta, mu, hopping, count) = (8.0, 0.3, 1.0, 9);
+        let case = Case {
+            beta,
+            mu,
+            h_int: Expr::default(),
+        };
+        // hybridization data the solver does not read
+        let mut unused = none(2, count);
+        for matrix in &mut unused {
+            for i in 0..2 {
+                for j in 0..2 {
+                    matrix.set(i, j, Complex::new(0.7, 0.0));
+                }
+            }
+        }
+        let anomalous = none(2, count);
+        let input = problem(
+            &space,
+            &ids,
+            &unused,
+            &anomalous,
+            &case,
+            ScBath::Given(vec![]),
+        );
+        let opts = ScDmftOpts {
+            dmft: DmftOpts::default(),
+            pairing_seed: Matrix::zeros_shape(2, 2),
+        };
+        let found = bethe_sc_dmft(&input, hopping, &opts).expect("the loop");
+        assert_eq!(found.steps.len(), 1);
+        let step = &found.steps[0];
+        assert!(
+            step.weiss
+                .iter()
+                .all(|m| m.raw().iter().all(|z| *z == Complex::ZERO)),
+            "{:?}",
+            step.weiss[0]
+        );
+        // the residual is the Bethe Weiss field of the impurity alone
+        assert!(step.residual > 0.1, "{:e}", step.residual);
     }
 
     #[test]
@@ -733,8 +726,8 @@ mod tests {
                 pairing_seed: Matrix::zeros_shape(2, 2),
             };
             let found = bethe_sc_dmft(&input, hopping, &opts).expect("the loop");
-            let reference =
-                bethe_dmft(&input.normal, hopping, &FullSpectrum, &dmft).expect("the normal loop");
+            let reference = bethe_dmft(&input.normal, hopping, &FullSpectrumSolver, &dmft)
+                .expect("the normal loop");
             assert_eq!(found.steps.len(), reference.steps.len());
             assert_eq!(found.converged, reference.converged);
             assert!(

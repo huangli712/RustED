@@ -8,11 +8,11 @@
 use fir::complex::Complex;
 
 use crate::dense::Matrix;
+use crate::dmft::mixing::Mixer;
 use crate::error::Error;
 use crate::solver::{BathMethod, ImpurityInput, ImpurityOutput, ImpuritySolver};
 
-use crate::dense::eigh;
-
+use crate::dmft::mixing::distance;
 use crate::solver::hybridization;
 
 /// A list of matrices as nested arrays of their real and imaginary
@@ -297,10 +297,7 @@ pub fn bethe_dmft(
     let mut delta: Vec<Matrix> = input.delta_iw.to_vec();
     let mut steps: Vec<DmftStep> = Vec::new();
     let mut converged = false;
-    // the Broyden mixing: the input and the residual of the iteration
-    // before, and the changes of the last `memory` iterations
-    let mut before: Option<(Vec<Matrix>, Vec<Matrix>)> = None;
-    let mut history: Vec<(Vec<Matrix>, Vec<Matrix>)> = Vec::new();
+    let mut mixer = Mixer::default();
     for _ in 0..opts.max_iter {
         let trial = ImpurityInput {
             delta_iw: &delta,
@@ -345,166 +342,9 @@ pub fn bethe_dmft(
         if converged || fixed {
             break;
         }
-        let residual = difference(&weiss, &delta);
-        // a residual that grows: the history misleads, it starts again
-        if before
-            .as_ref()
-            .is_some_and(|(_, r)| dot(&residual, &residual) > dot(r, r))
-        {
-            history.clear();
-        }
-        if opts.memory > 0
-            && let Some((x, r)) = &before
-        {
-            history.push((difference(&delta, x), difference(&residual, r)));
-            if history.len() > opts.memory {
-                history.remove(0);
-            }
-        }
-        let current = delta;
-        delta = mixed(&current, &weiss, &residual, opts.mixing, &history);
-        before = Some((current, residual));
+        delta = mixer.next(delta, &weiss, opts.mixing, opts.memory);
     }
     Ok(DmftHistory { steps, converged })
-}
-
-/// The difference `a - b` of two fields of the Matsubara axis.
-pub(super) fn difference(a: &[Matrix], b: &[Matrix]) -> Vec<Matrix> {
-    a.iter()
-        .zip(b)
-        .map(|(x, y)| {
-            let mut out = Matrix::zeros_shape(x.nrows(), x.ncols());
-            for i in 0..x.nrows() {
-                for j in 0..x.ncols() {
-                    out.set(i, j, x.get(i, j) - y.get(i, j));
-                }
-            }
-            out
-        })
-        .collect()
-}
-
-/// The real inner product of two fields of the Matsubara axis, over
-/// every element of every matrix.
-pub(super) fn dot(a: &[Matrix], b: &[Matrix]) -> f64 {
-    a.iter()
-        .zip(b)
-        .map(|(x, y)| {
-            (0..x.nrows())
-                .flat_map(|i| (0..x.ncols()).map(move |j| (x.get(i, j).conj() * y.get(i, j)).re))
-                .sum::<f64>()
-        })
-        .sum()
-}
-
-/// The coefficients of the least-squares problem `min |b - a c|` with the
-/// positive semidefinite real symmetric `a`: the pseudo-inverse of `a`
-/// with its eigenvalues below `1e-8` times the largest one left out,
-/// so that a history of nearly parallel changes stays harmless. `None`
-/// without an eigenvalue to keep.
-fn least_squares(a: &[Vec<f64>], b: &[f64]) -> Option<Vec<f64>> {
-    let n = b.len();
-    let mut gram = Matrix::zeros_shape(n, n);
-    for (i, row) in a.iter().enumerate() {
-        for (j, &value) in row.iter().enumerate() {
-            gram.set(i, j, Complex::from(value));
-        }
-    }
-    let (eigenvalues, vectors) = eigh(&gram).ok()?;
-    let largest = eigenvalues[n - 1];
-    let mut out = vec![0.0; n];
-    let mut kept = false;
-    for (k, &lambda) in eigenvalues.iter().enumerate() {
-        if lambda <= 1e-8 * largest {
-            continue;
-        }
-        kept = true;
-        // the component `q_k^T b / lambda_k` of the solution along the
-        // eigenvector `q_k`
-        let mut projection = 0.0;
-        for (i, &value) in b.iter().enumerate() {
-            projection += vectors.get(i, k).re * value;
-        }
-        let factor = projection / lambda;
-        for (i, component) in out.iter_mut().enumerate() {
-            *component += factor * vectors.get(i, k).re;
-        }
-    }
-    kept.then_some(out)
-}
-
-/// The input of the next iteration: the `input` of the one ending, the
-/// `output` `t^2 G` it gave, the `residual` `output - input` and the
-/// `history` of the changes of the input and of the residual of the
-/// last iterations. Without a history the linear mixing
-/// `(1 - mixing) input + mixing output`; with one the Broyden method,
-/// the linear mixing of `input` and of the residual less the
-/// combination of the changes that comes closest to the residual, their
-/// Gram matrix giving the metric, the linear mixing again when every
-/// change lies along the others.
-pub(super) fn mixed(
-    input: &[Matrix],
-    output: &[Matrix],
-    residual: &[Matrix],
-    mixing: f64,
-    history: &[(Vec<Matrix>, Vec<Matrix>)],
-) -> Vec<Matrix> {
-    let mut next: Vec<Matrix> = input
-        .iter()
-        .zip(output)
-        .map(|(x, y)| {
-            let mut out = Matrix::zeros_shape(x.nrows(), x.ncols());
-            for i in 0..x.nrows() {
-                for j in 0..x.ncols() {
-                    out.set(
-                        i,
-                        j,
-                        x.get(i, j).scale(1.0 - mixing) + y.get(i, j).scale(mixing),
-                    );
-                }
-            }
-            out
-        })
-        .collect();
-    if history.is_empty() {
-        return next;
-    }
-    // the Gram matrix of the changes of the residual, scaled by the
-    // first one, and its product with the residual
-    let scale = dot(&history[0].1, &history[0].1).max(1e-300);
-    let gram: Vec<Vec<f64>> = history
-        .iter()
-        .map(|(_, change)| {
-            history
-                .iter()
-                .map(|(_, other)| dot(change, other) / scale)
-                .collect()
-        })
-        .collect();
-    let rhs: Vec<f64> = history
-        .iter()
-        .map(|(_, change)| dot(change, residual) / scale)
-        .collect();
-    let Some(coefficients) = least_squares(&gram, &rhs) else {
-        return next;
-    };
-    // the Broyden correction, damped by the weight of the linear mixing
-    // like the residual itself
-    for (k, (change, difference)) in history.iter().enumerate() {
-        for (n, next) in next.iter_mut().enumerate() {
-            for i in 0..next.nrows() {
-                for j in 0..next.ncols() {
-                    let correction = change[n].get(i, j) + difference[n].get(i, j).scale(mixing);
-                    next.set(
-                        i,
-                        j,
-                        next.get(i, j) - correction.scale(mixing * coefficients[k]),
-                    );
-                }
-            }
-        }
-    }
-    next
 }
 
 /// Reject the `matrices` of the Matsubara axis, `name`d, unless there
@@ -537,34 +377,8 @@ fn check_answer(name: &str, matrices: &[Matrix], n: usize, order: usize) -> Resu
 /// The Weiss field `t^2 G`.
 fn weiss(g: &[Matrix], t: f64) -> Vec<Matrix> {
     g.iter()
-        .map(|matrix| {
-            let mut out = Matrix::zeros_shape(matrix.nrows(), matrix.ncols());
-            for a in 0..matrix.nrows() {
-                for b in 0..matrix.ncols() {
-                    out.set(a, b, matrix.get(a, b).scale(t * t));
-                }
-            }
-            out
-        })
+        .map(|matrix| matrix.scale(Complex::from(t * t)))
         .collect()
-}
-
-/// `max |a - b| / (1 + |b|)` over the matrices, not a number when
-/// one of the changes is.
-pub(super) fn distance(a: &[Matrix], b: &[Matrix]) -> f64 {
-    let mut largest = 0.0f64;
-    for (x, y) in a.iter().zip(b) {
-        for i in 0..x.nrows() {
-            for j in 0..x.ncols() {
-                let change = (x.get(i, j) - y.get(i, j)).abs() / (1.0 + y.get(i, j).abs());
-                // a change that is not a number is kept, `max` would drop it
-                if change.is_nan() || change > largest {
-                    largest = change;
-                }
-            }
-        }
-    }
-    largest
 }
 
 #[cfg(test)]
@@ -573,8 +387,9 @@ mod tests {
 
     use crate::basis::{Factor, FactorId, Space, Spin};
     use crate::ops::{Elem, Expr};
-    use crate::solver::{FullSpectrum, SolverMode};
+    use crate::solver::{FullSpectrumSolver, SolverMode};
 
+    use crate::dmft::mixing::least_squares;
     use crate::greens::iomega;
     use crate::ops::constant;
     use crate::solver::dyson;
@@ -1047,7 +862,7 @@ mod tests {
             max_iter: 20,
             ..DmftOpts::new()
         };
-        let history = bethe_dmft(&input, t, &FullSpectrum, &opts).expect("loop");
+        let history = bethe_dmft(&input, t, &FullSpectrumSolver, &opts).expect("loop");
         assert_eq!(history.steps.len(), 1);
         assert!(!history.converged);
         let step = &history.steps[0];
