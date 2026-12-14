@@ -9,6 +9,8 @@
 
 mod dynamics_thermal;
 mod ftlm;
+mod ftlm_block;
+mod ftlm_reduce;
 mod ftlm_shard;
 mod ftlm_tail;
 mod ltlm;

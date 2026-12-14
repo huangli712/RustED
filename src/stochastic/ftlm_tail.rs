@@ -19,7 +19,8 @@ use crate::iterative::{tridiagonalize, tridiagonalize_free};
 use super::ftlm::{FtlmOpts, Run};
 use super::{Held, Limits, Path, SampleEstimate, StartKind};
 
-use super::ftlm::{check_ftlm, note, uniform_or_basis_start};
+use super::ftlm::{check_ftlm, note};
+use super::ftlm_block::uniform_or_basis_start;
 use super::{over, path, sample_peak, small_problem, uncountable};
 
 /// What `ftlm_tail` measures: the threshold of every block, the shift

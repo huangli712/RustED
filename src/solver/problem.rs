@@ -216,7 +216,18 @@ pub(super) fn build(input: &ImpurityInput) -> Result<Built, Error> {
                 Bath::from_star(&levels[a])?
             }
             method => {
-                if diagonal.iter().all(|z| *z == Complex::ZERO) {
+                // whether the mode has a bath is read off the data its
+                // bath is fitted to: the Matsubara diagonal, or in
+                // imaginary time the real part of the diagonal there
+                let vacant = if input.delta_tau.is_empty() {
+                    diagonal.iter().all(|z| *z == Complex::ZERO)
+                } else {
+                    input
+                        .delta_tau
+                        .iter()
+                        .all(|matrix| matrix.get(a, a).re == 0.0)
+                };
+                if vacant {
                     baths.push(None);
                     continue;
                 }
@@ -421,6 +432,10 @@ mod tests {
     use crate::dense::eigh;
     use crate::diagonalization::{DiagOpts, diagonalize};
 
+    use crate::grid::uniform_grid;
+
+    use crate::solver::types::SolverMode;
+
     /// The space of one Hubbard site, the modes `(up, down)`, and their
     /// ids.
     fn atom() -> (Space, Vec<FactorId>) {
@@ -438,6 +453,62 @@ mod tests {
         ])
         .expect("space");
         (space, vec![FactorId::new(0), FactorId::new(1)])
+    }
+
+    /// Whether a mode has a bath is read off the data its bath is fitted
+    /// to: on the imaginary-time axis a mode whose Matsubara data vanish
+    /// while its imaginary-time data do not has a bath, a mode whose data
+    /// vanish on both axes none.
+    #[test]
+    fn a_bath_is_read_off_the_axis_it_is_fitted_on() {
+        let (space, modes) = atom();
+        let (beta, n) = (10.0, 128usize);
+        let zero = Matrix::zeros(2);
+        let delta_iw = vec![zero.clone(); 16];
+        let empty = vec![zero.clone(); n];
+        // the hybridization of a level of the energy `0.5` and of the
+        // weight `0.8` in imaginary time,
+        // `- w exp(-eps tau) / (1 + exp(-beta eps))`
+        let taus: Vec<f64> = (0..n).map(|j| beta * (j as f64 + 0.5) / n as f64).collect();
+        let given: Vec<Matrix> = taus
+            .iter()
+            .map(|&tau| {
+                let value = -0.8 * (-0.5 * tau).exp() / (1.0 + (-5.0f64).exp());
+                let mut matrix = Matrix::zeros(2);
+                matrix.set(0, 0, Complex::from(value));
+                matrix.set(1, 1, Complex::from(value));
+                matrix
+            })
+            .collect();
+        let grid = uniform_grid(-1.0, 1.0, 21).expect("grid");
+        let on_tau = ImpurityInput {
+            space: &space,
+            modes: &modes,
+            delta_iw: &delta_iw,
+            delta_tau: &given,
+            taus: &taus,
+            grid: &grid,
+            beta,
+            mu: 0.0,
+            h_int: Expr::default(),
+            mode: SolverMode::Spectrum,
+            ensemble: &[],
+            bath: BathMethod::Grid,
+            omega: &[],
+            eta: 0.1,
+        };
+        let (_, _, some, _) = build(&on_tau).expect("built");
+        let on_none = ImpurityInput {
+            delta_tau: &empty,
+            h_int: on_tau.h_int.clone(),
+            ..on_tau
+        };
+        let (_, _, none, _) = build(&on_none).expect("built");
+        assert!(none.iter().all(Option::is_none));
+        assert!(
+            some.iter().all(Option::is_some),
+            "a mode without Matsubara data was left without a bath although its data in imaginary time do not vanish"
+        );
     }
 
     /// The blocks of a Hamiltonian are the finest particle-number

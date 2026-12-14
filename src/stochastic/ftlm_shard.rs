@@ -25,10 +25,14 @@ use super::at_once;
 #[cfg(test)]
 use super::sample_peak;
 
-use super::ftlm::{Contribution, Ftlm, FtlmCall, FtlmOpts, Progression, Source, Whole};
+use super::ftlm::{Contribution, Ftlm, FtlmCall, FtlmOpts, Progression};
+use super::ftlm_block::Whole;
+use super::ftlm_reduce::Source;
 use super::{Kept, Part, Words};
 
-use super::ftlm::{assemble, check_ftlm, contribution_bytes, take_block_ftlm};
+use super::ftlm::{check_ftlm, contribution_bytes};
+use super::ftlm_block::take_block_ftlm;
+use super::ftlm_reduce::assemble;
 use super::{distinct, samples_of, splice};
 
 /// How `ftlm_merge` names a start vector and its rows.

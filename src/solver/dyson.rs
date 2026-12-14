@@ -20,8 +20,11 @@ use super::types::{BathMethod, ImpurityInput, ImpurityOutput};
 
 /// The hybridization function `Delta_ab(i omega_n)` the impurity of the
 /// `input` saw with the `baths` and the `matrix` star bath, one matrix
-/// per Matsubara index: the data of the input, or what a bath given
-/// directly represents.
+/// per Matsubara index. With a `Star` or `MatrixStar` bath it is the
+/// hybridization function of that bath, the one the impurity was solved
+/// with; with any other method the data `delta_iw` of the input, which
+/// the discretized bath of the solver was fitted to and stands for the
+/// field in its place.
 ///
 /// # Errors
 /// Returns the errors of `Bath::delta`.
