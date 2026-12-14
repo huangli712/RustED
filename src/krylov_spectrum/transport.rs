@@ -14,13 +14,15 @@ use fir::complex::Complex;
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
+use crate::iterative::EigensolverOpts;
 use crate::lineshape::Broadening;
 use crate::ops::{Action, Expr};
 
-use super::dynamics::{Call, Places};
-use super::{DynamicsOpts, Held, Limits};
+use super::dynamics::{Call, Engine};
+use super::jump::Places;
+use super::{Held, Limits};
 
-use crate::budget::EIGH_COPIES;
+use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
 use crate::budget::dense;
 use crate::diagonalization::{diagonalize_lowest, diagonalize_thermal};
@@ -28,7 +30,7 @@ use crate::iterative::tridiagonalize_deflated;
 use crate::lineshape::line;
 use crate::vector::inner;
 
-use super::dynamics::{admitted, check_whole};
+use super::admission::{admitted, check_frequency, check_krylov, check_whole};
 use super::uncountable;
 
 /// The bytes one line of the regular conductivity keeps.
@@ -120,21 +122,42 @@ pub struct TransportOpts {
     /// conductivity are broadened with, `0.1`.
     pub width: f64,
 
-    /// The options of the Krylov machinery: the vectors of a basis, the
-    /// budget, the cutoff and the number of the low states and the
-    /// Lanczos searches.
-    pub dynamics: DynamicsOpts,
+    /// Largest Krylov dimension per vector the current is applied to,
+    /// the dimension of the block at most, `300`.
+    pub krylov: usize,
+
+    /// Largest memory, in bytes, of the Krylov bases and the working
+    /// vectors handled at the same time, as `FtlmOpts::budget`, the dense
+    /// budget.
+    pub budget: usize,
+
+    /// The bound on the omitted weight of the enumeration of the low
+    /// states, its `cutoff`, `1e-9`.
+    pub cutoff: f64,
+
+    /// The largest number of low states enumerated, `20`.
+    pub max_states: usize,
+
+    /// The options of the Lanczos searches of the ground level and of the
+    /// low states.
+    pub lanczos: EigensolverOpts,
 }
 
 impl Default for TransportOpts {
-    /// The ground level, the degeneracy `1e-8`, the half width `0.1` and
-    /// the default options of the dynamics.
+    /// The ground level, the degeneracy `1e-8`, the half width `0.1`,
+    /// three hundred Krylov vectors, the dense budget, the cutoff
+    /// `1e-9`, twenty low states and the default options of the Lanczos
+    /// searches.
     fn default() -> Self {
         Self {
             beta: None,
             degeneracy: 1e-8,
             width: 0.1,
-            dynamics: DynamicsOpts::default(),
+            krylov: 300,
+            budget: DENSE_BUDGET,
+            cutoff: 1e-9,
+            max_states: 20,
+            lanczos: EigensolverOpts::default(),
         }
     }
 }
@@ -173,7 +196,7 @@ impl Default for TransportOpts {
 ///
 /// The transitions to the states left out come from the Krylov spectral
 /// measure of the image of `J` off the kept states, of at most
-/// `opts.dynamics.krylov` vectors, none to an image that vanishes to
+/// `opts.krylov` vectors, none to an image that vanishes to
 /// the rounding, told from the scale of the current on a few basis
 /// vectors of the block. `J` and `tau` must be Hermitian and map every
 /// block into itself; only the kept subspace is traced.
@@ -187,7 +210,7 @@ impl Default for TransportOpts {
 /// not Hermitian on it, and the errors of `diagonalize_lowest`, of
 /// `ground_level` and of `diagonalize_thermal`;
 /// `Error::CapacityExceeded` when a Krylov basis does not fit
-/// `opts.dynamics.budget`, or beside what the call holds.
+/// `opts.budget`, or beside what the call holds.
 #[allow(clippy::too_many_arguments)]
 pub fn conductivity(
     h: &Expr,
@@ -224,20 +247,23 @@ pub fn conductivity(
             "{CALLER}: the inverse temperature must be finite and positive, got {beta}"
         )));
     }
-    check_whole(CALLER, &opts.dynamics)?;
-    let limits = check(CALLER, &opts.dynamics, omega)?;
+    check_whole(CALLER, &opts.lanczos)?;
+    check_frequency(CALLER, omega)?;
+    check_krylov(CALLER, opts.krylov)?;
+    let limits = Limits::new(opts.budget)?;
+    let engine = Engine::plain(opts.krylov, opts.budget);
     let call = Call {
         caller: CALLER,
         h,
         space,
         betas: &[],
         omega,
-        opts: &opts.dynamics,
+        opts: &engine,
         limits,
     };
     let mut held = Held::default();
     // the outputs: a frequency and a value each
-    held.admit(0, 16 * omega.len(), opts.dynamics.budget, limits)?;
+    held.admit(0, 16 * omega.len(), opts.budget, limits)?;
     // the states kept and their weights
     let (kept, weights) = kept(h, space, blocks, opts)?;
     let mut places = Places::new(blocks);
@@ -273,7 +299,7 @@ pub fn conductivity(
         )?;
         held.resident += kinetic.bytes();
         let dim = place.basis.len();
-        let krylov = opts.dynamics.krylov.min(dim);
+        let krylov = opts.krylov.min(dim);
         // the vectors of the block a state works with: its images under
         // `J` and under `tau` and what is left of the first off the
         // states kept
@@ -287,7 +313,7 @@ pub fn conductivity(
         // of its image of a few basis vectors, spread over the block
         let mut scale = 0.0f64;
         let probes = dim.min(PROBES);
-        held.admit(0, vectors(2)?, opts.dynamics.budget, limits)?;
+        held.admit(0, vectors(2)?, opts.budget, limits)?;
         for k in 0..probes {
             let mut probe = vec![Complex::ZERO; dim];
             probe[k * dim / probes] = Complex::ONE;
@@ -327,7 +353,7 @@ pub fn conductivity(
             held.admit(
                 LINE * found.len(),
                 vectors(4)?,
-                opts.dynamics.budget,
+                opts.budget,
                 limits,
             )?;
             held.kept += LINE * found.len();
@@ -357,7 +383,7 @@ pub fn conductivity(
                 dense(krylov, krylov, EIGH_COPIES + 1),
                 vectors(kept.states.len())?,
             )?;
-            held.admit(LINE * 2 * krylov, peak, opts.dynamics.budget, limits)?;
+            held.admit(LINE * 2 * krylov, peak, opts.budget, limits)?;
             let matvec = |x: &[Complex]| place.hamiltonian.apply(x);
             let measure = tridiagonalize_deflated(dim, &matvec, &omitted, krylov, &kept.states)?;
             let (theta, masses) = measure.spectral_measure()?;
@@ -430,7 +456,7 @@ fn kept(
     opts: &TransportOpts,
 ) -> Result<(Vec<Kept>, Vec<Vec<f64>>), Error> {
     let Some(beta) = opts.beta else {
-        let found = diagonalize_lowest(h, space, blocks, &opts.dynamics.lanczos)?;
+        let found = diagonalize_lowest(h, space, blocks, &opts.lanczos)?;
         let level = found.ground_level(h, opts.degeneracy)?;
         let mut kept: Vec<Kept> = blocks.iter().map(|_| Kept::default()).collect();
         for (b, state) in level.states {
@@ -449,9 +475,9 @@ fn kept(
         space,
         blocks,
         beta,
-        opts.dynamics.cutoff,
-        opts.dynamics.max_states,
-        &opts.dynamics.lanczos,
+        opts.cutoff,
+        opts.max_states,
+        &opts.lanczos,
     )?;
     let kept: Vec<Kept> = found
         .blocks

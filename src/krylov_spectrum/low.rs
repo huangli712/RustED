@@ -15,9 +15,11 @@ use crate::ops::Expr;
 
 use crate::diagonalization::diagonalize_thermal;
 
-use super::{Dynamics, DynamicsOpts, SampleEstimate};
+use super::{Dynamics, Limits, SampleEstimate};
 
-use super::dynamics::{Call, check, check_betas, check_whole, spectra};
+use super::admission::{check_betas, check_broadening, check_frequency, check_krylov, check_whole};
+use super::dynamics::{Call, DynamicsLowOpts, Engine};
+use super::sampling::spectra;
 
 /// The dynamical correlation function of the operators `a` and `b` over
 /// the low states of the Hamiltonian `h` on the `blocks` of `space`, at
@@ -47,12 +49,15 @@ pub fn dynamics_low(
     a: &Expr,
     b: Option<&Expr>,
     omega: &[f64],
-    opts: &DynamicsOpts,
+    opts: &DynamicsLowOpts,
 ) -> Result<Dynamics, Error> {
     const CALLER: &str = "dynamics_low";
-    let limits = check(CALLER, opts, omega)?;
+    check_frequency(CALLER, omega)?;
+    check_broadening(CALLER, opts.broadening)?;
+    check_krylov(CALLER, opts.krylov)?;
+    let limits = Limits::new(opts.budget)?;
     check_betas(CALLER, betas)?;
-    check_whole(CALLER, opts)?;
+    check_whole(CALLER, &opts.lanczos)?;
     // the low states with their energies above the lowest one kept
     let largest = betas.iter().copied().fold(0.0, f64::max);
     let found = diagonalize_thermal(
@@ -82,13 +87,14 @@ pub fn dynamics_low(
         .flat_map(|block| block.evals.iter().copied())
         .collect();
     let raised = b.map(|b| b.dagger());
+    let engine = Engine::enumerated(opts.krylov, opts.broadening, opts.terminator, opts.budget);
     let call = Call {
         caller: CALLER,
         h,
         space,
         betas,
         omega,
-        opts,
+        opts: &engine,
         limits,
     };
     let spectra = spectra(&call, blocks, a, raised.as_ref(), &states)?;

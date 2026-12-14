@@ -9,26 +9,35 @@
 //           stochastic module share with them
 //
 
+mod admission;
 mod block;
+mod continued;
 mod draw;
 mod dynamics;
 mod estimate;
+mod jump;
 mod low;
 mod parts;
+mod sampling;
 mod transport;
+mod zero;
 
-pub use dynamics::{Dynamics, DynamicsOpts, DynamicsTerminator};
+pub use dynamics::{
+    Dynamics, DynamicsLowOpts, DynamicsTerminator, DynamicsThermalOpts, DynamicsZeroOpts,
+};
 pub use estimate::{SampleEstimate, StartKind};
 pub use transport::{Drude, Transport, TransportOpts};
 
-pub use dynamics::dynamics_zero;
 pub use low::dynamics_low;
 pub use transport::conductivity;
+pub use zero::dynamics_zero;
 
 pub(crate) use block::{Held, Limits, Operators, Path};
 pub(crate) use draw::{Draw, Plan, Temperatures};
-pub(crate) use dynamics::{Call, Sample};
+pub(crate) use dynamics::{Call, Engine, Sample};
 pub(crate) use parts::{Kept, Part, Words};
+
+pub(crate) use admission::{check_betas, check_broadening, check_frequency, check_krylov, counted};
 
 #[cfg(test)]
 pub(crate) use block::at_once;
@@ -37,5 +46,5 @@ pub(crate) use draw::{
     admit_draws, draw_all, gaussian_start, quantities, refused, rescaled, stratified,
     stratum_totals,
 };
-pub(crate) use dynamics::{check, check_betas, counted, take_blocks};
 pub(crate) use parts::{distinct, splice};
+pub(crate) use sampling::take_blocks;

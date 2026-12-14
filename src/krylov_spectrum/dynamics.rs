@@ -2,44 +2,19 @@
 // Project : RustED (风荷)
 // File    : src/krylov_spectrum/dynamics.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : dynamical correlation functions from the Krylov spaces of the
-//           applied operators: the blocks with their operators, and
-//           the zero temperature
+// Purpose : the types of the dynamical correlation functions: the options, the
+//           result, and the records a call and a start vector carry
 //
-
-use std::f64::consts::PI;
-use std::mem::size_of;
-use std::sync::OnceLock;
 
 use fir::complex::Complex;
 
 use crate::basis::Space;
-use crate::blocks::BlockBasis;
-use crate::dense::Matrix;
-use crate::error::Error;
 use crate::iterative::EigensolverOpts;
-use crate::lineshape::Broadening;
-use crate::ops::{Action, Expr};
+use crate::ops::Expr;
 
-use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
+use crate::budget::DENSE_BUDGET;
 
-use crate::budget::dense;
-use crate::diagonalization::diagonalize_lowest;
-use crate::iterative::tridiagonalize;
-use crate::lineshape::line;
-use crate::vector::inner;
-
-use super::{Held, Limits, SampleEstimate};
-
-use super::{gaussian_start, over, small_problem, uncountable};
-
-/// Two eigenvalues of one level when they differ by at most this many
-/// times `1 + |E|`: the ground multiplet of `dynamics_zero`.
-const DEGENERACY: f64 = 1e-8;
-
-/// The largest fraction of its weight the image of an operator may lose
-/// when it is restricted to the block it is taken to.
-const LOST: f64 = 1e-8;
+use super::{Limits, SampleEstimate};
 
 /// The terminator of the continued fraction of a diagonal spectrum.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -56,9 +31,9 @@ pub enum DynamicsTerminator {
     SquareRoot,
 }
 
-/// The options of the dynamical correlation functions.
+/// The options of `dynamics_zero`.
 #[derive(Clone, Debug, PartialEq)]
-pub struct DynamicsOpts {
+pub struct DynamicsZeroOpts {
     /// Largest Krylov dimension per vector an operator is applied to,
     /// the dimension of the block at most.
     pub krylov: usize,
@@ -68,11 +43,91 @@ pub struct DynamicsOpts {
     pub broadening: f64,
 
     /// The terminator of the continued fraction of a diagonal spectrum,
-    /// used by `dynamics_zero` and `dynamics_low` when `b` is unset.
+    /// used when `b` is unset.
     pub terminator: DynamicsTerminator,
 
-    /// Start vectors per block for `dynamics_thermal`. A block of fewer
-    /// than two gives no standard error.
+    /// Largest memory, in bytes, of the Krylov bases and the working
+    /// vectors handled at the same time, as `FtlmOpts::budget`.
+    pub budget: usize,
+
+    /// The options of the Lanczos search of the ground level.
+    pub lanczos: EigensolverOpts,
+}
+
+impl Default for DynamicsZeroOpts {
+    /// Three hundred Krylov vectors, the half width `0.1`, no terminator,
+    /// the dense budget and the default options of the Lanczos search.
+    fn default() -> Self {
+        Self {
+            krylov: 300,
+            broadening: 0.1,
+            terminator: DynamicsTerminator::None,
+            budget: DENSE_BUDGET,
+            lanczos: EigensolverOpts::default(),
+        }
+    }
+}
+
+/// The options of `dynamics_low`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DynamicsLowOpts {
+    /// Largest Krylov dimension per vector an operator is applied to,
+    /// the dimension of the block at most.
+    pub krylov: usize,
+
+    /// The half width `eta` of the Lorentzian every spectral line is
+    /// broadened with, of unit integral.
+    pub broadening: f64,
+
+    /// The terminator of the continued fraction of a diagonal spectrum,
+    /// used when `b` is unset.
+    pub terminator: DynamicsTerminator,
+
+    /// Largest memory, in bytes, of the Krylov bases and the working
+    /// vectors handled at the same time, as `FtlmOpts::budget`.
+    pub budget: usize,
+
+    /// The bound on the omitted weight of the enumeration of the low
+    /// states, its `cutoff`.
+    pub cutoff: f64,
+
+    /// The largest number of low states enumerated.
+    pub max_states: usize,
+
+    /// The options of the Lanczos searches of the ground level and of the
+    /// low states.
+    pub lanczos: EigensolverOpts,
+}
+
+impl Default for DynamicsLowOpts {
+    /// Three hundred Krylov vectors, the half width `0.1`, no terminator,
+    /// the dense budget, the cutoff `1e-9`, twenty low states and the
+    /// default options of the Lanczos searches.
+    fn default() -> Self {
+        Self {
+            krylov: 300,
+            broadening: 0.1,
+            terminator: DynamicsTerminator::None,
+            budget: DENSE_BUDGET,
+            cutoff: 1e-9,
+            max_states: 20,
+            lanczos: EigensolverOpts::default(),
+        }
+    }
+}
+
+/// The options of `dynamics_thermal`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DynamicsThermalOpts {
+    /// Largest Krylov dimension per vector an operator is applied to,
+    /// the dimension of the block at most.
+    pub krylov: usize,
+
+    /// The half width `eta` of the Lorentzian every spectral line is
+    /// broadened with, of unit integral.
+    pub broadening: f64,
+    /// Start vectors per block. A block of fewer than two gives no
+    /// standard error.
     pub samples: usize,
 
     /// Seed of the pseudo-random generator of the start vectors.
@@ -82,35 +137,18 @@ pub struct DynamicsOpts {
     /// vectors of the start vectors handled at the same time, as
     /// `FtlmOpts::budget`.
     pub budget: usize,
-
-    /// The bound on the omitted weight of the enumeration of
-    /// `dynamics_low`, its `cutoff`.
-    pub cutoff: f64,
-
-    /// The largest number of low states `dynamics_low` enumerates.
-    pub max_states: usize,
-
-    /// The options of the Lanczos searches of the ground level and of
-    /// the low states.
-    pub lanczos: EigensolverOpts,
 }
 
-impl Default for DynamicsOpts {
-    /// Three hundred Krylov vectors, the half width `0.1`, no
-    /// terminator, twenty start vectors, the seed `1`, the dense budget,
-    /// the cutoff `1e-9`, twenty low states and the default options of
-    /// the Lanczos searches.
+impl Default for DynamicsThermalOpts {
+    /// Three hundred Krylov vectors, the half width `0.1`, twenty start
+    /// vectors, the seed `1` and the dense budget.
     fn default() -> Self {
         Self {
             krylov: 300,
             broadening: 0.1,
-            terminator: DynamicsTerminator::None,
             samples: 20,
             seed: 1,
             budget: DENSE_BUDGET,
-            cutoff: 1e-9,
-            max_states: 20,
-            lanczos: EigensolverOpts::default(),
         }
     }
 }
@@ -182,173 +220,70 @@ pub(crate) struct Call<'a> {
     /// The frequencies.
     pub(crate) omega: &'a [f64],
 
-    /// The options.
-    pub(crate) opts: &'a DynamicsOpts,
+    /// What the engine reads of the options.
+    pub(crate) opts: &'a Engine,
 
     /// The limits of the whole call.
     pub(crate) limits: Limits,
 }
 
-/// A block with the Hamiltonian on it.
-pub(crate) struct Place<'a> {
-    /// The block.
-    pub(crate) basis: &'a BlockBasis,
+/// What the admissions, the spectra and the samples of a call read of
+/// the options: an entry puts it together from its own options.
+#[derive(Clone, Copy)]
+pub(crate) struct Engine {
+    /// Largest Krylov dimension per vector, the dimension of the block at
+    /// most.
+    pub(crate) krylov: usize,
 
-    /// The Hamiltonian on the block.
-    pub(crate) hamiltonian: Action<'a>,
+    /// The half width of the Lorentzian every line of the engine is
+    /// broadened with.
+    pub(crate) broadening: f64,
+
+    /// The terminator of the continued fraction of a diagonal spectrum.
+    pub(crate) terminator: DynamicsTerminator,
+
+    /// Start vectors per block, none for a call over enumerated states.
+    pub(crate) samples: usize,
+
+    /// Seed of the pseudo-random generator of the start vectors.
+    pub(crate) seed: u64,
+
+    /// Largest memory, in bytes, of the Krylov bases and the working
+    /// vectors handled at the same time.
+    pub(crate) budget: usize,
 }
 
-impl Place<'_> {
-    /// What the Hamiltonian holds.
-    fn bytes(&self) -> usize {
-        self.hamiltonian.bytes()
-    }
-}
-
-/// The blocks of a call with their Hamiltonians, built as the states or
-/// the start vectors need them.
-pub(crate) struct Places<'a> {
-    /// The blocks.
-    pub(crate) blocks: &'a [BlockBasis],
-
-    /// The blocks built so far, by their position.
-    pub(crate) found: Vec<Option<Place<'a>>>,
-}
-
-impl<'a> Places<'a> {
-    /// No block built.
-    pub(crate) fn new(blocks: &'a [BlockBasis]) -> Self {
+impl Engine {
+    /// The engine of a call over enumerated states, its lines broadened
+    /// with the half width `broadening` and a diagonal spectrum closed by
+    /// the `terminator`: the calls of `dynamics_zero` and `dynamics_low`.
+    pub(crate) fn enumerated(
+        krylov: usize,
+        broadening: f64,
+        terminator: DynamicsTerminator,
+        budget: usize,
+    ) -> Self {
         Self {
-            blocks,
-            found: blocks.iter().map(|_| None).collect(),
+            krylov,
+            broadening,
+            terminator,
+            samples: 0,
+            seed: 0,
+            budget,
         }
     }
 
-    /// The block at `b` with its Hamiltonian, built when it is the first
-    /// time it is asked for, within what the call holds (`held`).
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors of the allowances of the call and of
-    /// `Action::on_block_within`.
-    pub(crate) fn ensure(
-        &mut self,
-        call: &Call<'_>,
-        b: usize,
-        held: &mut Held,
-    ) -> Result<(), Error> {
-        if self.found[b].is_none() {
-            let (peak, resident) = held.allowances(call.limits)?;
-            let hamiltonian = Action::on_block_within(
-                call.space,
-                call.h,
-                &self.blocks[b],
-                true,
-                peak,
-                resident,
-                true,
-            )?;
-            held.resident += hamiltonian.bytes();
-            self.found[b] = Some(Place {
-                basis: &self.blocks[b],
-                hamiltonian,
-            });
-        }
-        Ok(())
+    /// The same with `samples` random start vectors of the seed `seed` in
+    /// a block: the call of `dynamics_thermal`.
+    pub(crate) fn sampled(self, samples: usize, seed: u64) -> Self {
+        Self { samples, seed, ..self }
     }
 
-    /// The block at `b` with its Hamiltonian.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Error::CapacityExceeded` through `uncountable` when the block
-    /// is not held.
-    pub(crate) fn at(&self, b: usize, limit: usize) -> Result<&Place<'a>, Error> {
-        self.found[b].as_ref().ok_or(uncountable(limit))
-    }
-
-    /// What the Hamiltonians hold.
-    fn bytes(&self) -> usize {
-        self.found.iter().flatten().map(Place::bytes).sum()
-    }
-}
-
-/// How an operator acts from a block.
-enum Jump<'a> {
-    /// Into the block itself, a Fock sector the operator maps into
-    /// itself.
-    Within(Action<'a>),
-
-    /// Into the block at the position `to` of the list, through the
-    /// transition table between the two sectors.
-    Leaves {
-        /// The transition table.
-        table: Action<'static>,
-
-        /// The position of the target block.
-        to: usize,
-    },
-
-    /// To nothing: every application vanishes.
-    Vanishes,
-}
-
-impl Jump<'_> {
-    /// The block the operator maps into, the block itself for one it
-    /// maps into itself, none when every application vanishes.
-    fn target(&self, source: usize) -> Option<usize> {
-        match self {
-            Jump::Within(_) => Some(source),
-            Jump::Leaves { to, .. } => Some(*to),
-            Jump::Vanishes => None,
-        }
-    }
-
-    /// What the operator holds.
-    fn bytes(&self) -> usize {
-        match self {
-            Jump::Within(action) => action.bytes(),
-            Jump::Leaves { table, .. } => table.bytes(),
-            Jump::Vanishes => 0,
-        }
-    }
-
-    /// `x` of the source block under the operator, in its target block.
-    /// A block that is not a Fock sector gives its vectors lifted by its
-    /// Hamiltonian (`source`), and the image of the operator must lie in
-    /// the target block: a restriction that loses of its weight is
-    /// refused.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Error::InvalidInput` when the image of the operator leaves the
-    /// block it is taken to, and the errors of the lifting of the vector, of
-    /// the transition table and of the restriction.
-    fn apply(
-        &self,
-        caller: &str,
-        x: &[Complex],
-        source: Option<&Place<'_>>,
-        target: &Place<'_>,
-    ) -> Result<Vec<Complex>, Error> {
-        match self {
-            Jump::Within(action) => action.apply(x),
-            Jump::Leaves { table, .. } => {
-                let image = match source {
-                    Some(source) => table.apply(&source.hamiltonian.lift(x)?)?,
-                    None => table.apply(x)?,
-                };
-                let kept = target.hamiltonian.restrict(&image)?;
-                let (whole, part) = (inner(&image, &image).re, inner(&kept, &kept).re);
-                if part < (1.0 - LOST) * whole {
-                    return Err(Error::InvalidInput(format!(
-                        "{caller}: the image of the operator leaves the block it is taken to"
-                    )));
-                }
-                Ok(kept)
-            }
-            Jump::Vanishes => Ok(vec![Complex::ZERO; target.basis.len()]),
-        }
+    /// The engine of a call that broadens no line of the engine and draws
+    /// no start vector, the call of `conductivity`: nothing reads the four
+    /// options left out.
+    pub(crate) fn plain(krylov: usize, budget: usize) -> Self {
+        Self::enumerated(krylov, 0.0, DynamicsTerminator::None, budget)
     }
 }
 
@@ -362,840 +297,16 @@ pub(crate) struct Spectrum {
     pub(crate) weight: Complex,
 }
 
-/// How `expr` acts from the block at `source` of the `blocks`: into the
-/// block itself when the block is a Fock sector the operator maps into
-/// itself, otherwise into the smallest block of the list whose sector
-/// holds its whole image, through the transition table between the two
-/// sectors; to nothing when every application vanishes. An operator
-/// whose image is in none of the blocks is refused, as one whose image
-/// spreads over several of them.
-///
-/// # Errors
-///
-/// Returns `Error::InvalidInput` when the block the operator maps the block
-/// `source` into is not among the `blocks`, and the errors of the operator on
-/// the block and of the transition table.
-fn jump_of<'a>(
-    caller: &str,
-    space: &'a Space,
-    blocks: &'a [BlockBasis],
-    source: usize,
-    expr: &'a Expr,
-    peak: usize,
-    resident: usize,
-) -> Result<Jump<'a>, Error> {
-    let basis = &blocks[source];
-    let sector = basis.sector();
-    let fock = matches!(basis, BlockBasis::Fock(_));
-    // the image of the sector stays in it: the operator is valid too
-    let inside = sector.leaking(space, std::slice::from_ref(expr))? == 0;
-    if fock && inside {
-        return Ok(Jump::Within(Action::on_block_within(
-            space, expr, basis, false, peak, resident, true,
-        )?));
-    }
-    // the blocks that may hold the image, the smallest sector first; a
-    // block that is no Fock sector may hold the image of its own sector
-    let mut candidates: Vec<usize> = (0..blocks.len())
-        .filter(|&to| (to != source || !fock) && !blocks[to].is_empty())
-        .collect();
-    candidates.sort_by_key(|&to| (blocks[to].sector().len(), blocks[to].len(), to));
-    for to in candidates {
-        match expr.transitions(space, sector, blocks[to].sector(), 0.0) {
-            // a term maps outside that block
-            Err(Error::InvalidInput(_)) => continue,
-            Err(error) => return Err(error),
-            Ok(table) if table.is_empty() => return Ok(Jump::Vanishes),
-            Ok(table) => {
-                return Ok(Jump::Leaves {
-                    table: Action::Table {
-                        matrix: table.to_csr(blocks[to].sector().len(), sector.len())?,
-                        diagonal: OnceLock::new(),
-                    },
-                    to,
-                });
-            }
-        }
-    }
-    Err(Error::InvalidInput(format!(
-        "{caller}: the block the operator maps the block {source} into is not among the blocks"
-    )))
-}
-
-/// The jump of the block at `b` as cached, built when it is the first
-/// time it is asked for; what it holds is charged to the call.
-///
-/// # Errors
-///
-/// Returns the errors of `build` and `Error::CapacityExceeded` through
-/// `uncountable` when the jump is not held.
-fn cached<'a, 'x>(
-    cache: &'x mut [Option<Jump<'a>>],
-    b: usize,
-    held: &mut Held,
-    build: impl FnOnce() -> Result<Jump<'a>, Error>,
-) -> Result<&'x Jump<'a>, Error> {
-    if cache[b].is_none() {
-        let jump = build()?;
-        held.resident += jump.bytes();
-        cache[b] = Some(jump);
-    }
-    cache[b]
-        .as_ref()
-        .ok_or(uncountable(held.kept.saturating_add(1)))
-}
-
-/// Reject unusable options and frequencies.
-///
-/// # Errors
-///
-/// Returns `Error::InvalidInput` for an option or a frequency that is not
-/// usable.
-pub(crate) fn check(caller: &str, opts: &DynamicsOpts, omega: &[f64]) -> Result<Limits, Error> {
-    if omega.is_empty() {
-        return Err(Error::InvalidInput(format!(
-            "{caller}: at least one frequency is needed"
-        )));
-    }
-    if omega.iter().any(|omega| !omega.is_finite()) {
-        return Err(Error::InvalidInput(format!(
-            "{caller}: the frequencies must be finite"
-        )));
-    }
-    if !opts.broadening.is_finite() || opts.broadening <= 0.0 {
-        return Err(Error::InvalidInput(format!(
-            "{caller}: the broadening must be finite and positive, got {}",
-            opts.broadening
-        )));
-    }
-    if opts.krylov == 0 {
-        return Err(Error::InvalidInput(format!(
-            "{caller}: at least one Krylov vector is needed"
-        )));
-    }
-    Limits::new(opts.budget)
-}
-
-/// Reject unusable inverse temperatures.
-///
-/// # Errors
-///
-/// Returns `Error::InvalidInput` for an inverse temperature that is not
-/// usable.
-pub(crate) fn check_betas(caller: &str, betas: &[f64]) -> Result<(), Error> {
-    if betas.is_empty() {
-        return Err(Error::InvalidInput(format!(
-            "{caller}: at least one inverse temperature is needed"
-        )));
-    }
-    if betas.iter().any(|beta| !beta.is_finite() || *beta < 0.0) {
-        return Err(Error::InvalidInput(format!(
-            "{caller}: the inverse temperatures must be finite and non-negative"
-        )));
-    }
-    Ok(())
-}
-
-/// Refuse the shard of the Lanczos options: the ground level and the low
-/// states are taken over the whole list.
-///
-/// # Errors
-///
-/// Returns `Error::InvalidInput` when the Lanczos options name a shard.
-pub(crate) fn check_whole(caller: &str, opts: &DynamicsOpts) -> Result<(), Error> {
-    if let Some(shard) = &opts.lanczos.shard {
-        return Err(Error::InvalidInput(format!(
-            "{caller}: the Lanczos options name the shard {} of {}; every block is taken",
-            shard.index(),
-            shard.count()
-        )));
-    }
-    Ok(())
-}
-
-/// A number of bytes no `usize` can hold is refused as beyond the
-/// `limit`.
-///
-/// # Errors
-///
-/// Returns `Error::CapacityExceeded` through `uncountable` for a number of
-/// bytes no `usize` can hold.
-pub(crate) fn counted(limit: usize, bytes: Option<usize>) -> Result<usize, Error> {
-    bytes.ok_or(uncountable(limit))
-}
-
-/// The bytes one sample holds at its peak: for every Krylov basis, of
-/// `krylov` vectors on a block of `dim` states, its vectors and six
-/// working ones on the same block, and besides them the small dense
-/// problems and what the products lift.
-fn peak(bases: &[(usize, usize)], small: usize, lifted: usize) -> Option<usize> {
-    let mut peak = small.checked_add(lifted)?;
-    for &(krylov, dim) in bases {
-        let vectors = (krylov + 6)
-            .checked_mul(dim)?
-            .checked_mul(size_of::<Complex>())?;
-        peak = peak.checked_add(vectors)?;
-    }
-    Some(peak)
-}
-
-/// Admit one sample before anything large is allocated, and give its
-/// peak: its Krylov bases must fit the budget of the options, and their
-/// vectors with the working ones, the small dense problems and what the
-/// products lift must fit the limit of the call.
-///
-/// # Errors
-///
-/// Returns `Error::CapacityExceeded` when the Krylov bases, the small dense
-/// problems or what the products lift do not fit the limit of the call, or
-/// through `uncountable` for a number of bytes no `usize` can hold, and the
-/// errors of `small_problem` and of `vectors`.
-pub(crate) fn admitted(
-    call: &Call<'_>,
-    bases: &[(usize, usize)],
-    small: usize,
-    lifted: usize,
-) -> Result<usize, Error> {
-    let limit = call.limits.total;
-    let vectors = |krylov: usize, dim: usize| {
-        krylov
-            .checked_mul(dim)
-            .ok_or(uncountable(limit))
-            .and_then(|n| {
-                n.checked_mul(size_of::<Complex>())
-                    .ok_or(uncountable(limit))
-            })
-    };
-    let mut basis = 0usize;
-    for &(krylov, dim) in bases {
-        small_problem(krylov)?;
-        basis = basis
-            .checked_add(vectors(krylov, dim)?)
-            .ok_or(uncountable(limit))?;
-    }
-    if basis > call.opts.budget {
-        return Err(Error::CapacityExceeded {
-            requested: basis,
-            limit: call.opts.budget,
-        });
-    }
-    let peak = peak(bases, small, lifted).ok_or(uncountable(limit))?;
-    if peak > limit {
-        return Err(Error::CapacityExceeded {
-            requested: peak,
-            limit,
-        });
-    }
-    Ok(peak)
-}
-
-/// The bytes one start vector adds to the records kept for the
-/// reduction: its rows and their slots.
-fn per_sample(omega: usize, betas: usize) -> Option<usize> {
-    omega
-        .checked_add(2)?
-        .checked_mul(8)?
-        .checked_add(size_of::<Vec<f64>>())?
-        .checked_mul(betas)?
-        .checked_add(size_of::<Lines>())
-}
-
-/// The square root of `z` in the right half-plane, the principal one.
-fn principal(z: Complex) -> Complex {
-    let r = z.abs();
-    let re = ((r + z.re) / 2.0).max(0.0).sqrt();
-    let im = ((r - z.re) / 2.0).max(0.0).sqrt();
-    Complex::new(re, if z.im < 0.0 { -im } else { im })
-}
-
-/// The centre and the coupling of the square-root terminator: the means
-/// of the diagonal elements and of the non-zero couplings of the last
-/// quarter of the Jacobi matrix, of all of them below four levels;
-/// `None` when every coupling there is zero, an invariant subspace.
-fn effective(alphas: &[f64], betas: &[f64]) -> Option<(f64, f64)> {
-    let n = alphas.len();
-    let from = if n < 4 { 0 } else { n - n.div_ceil(4) };
-    let couplings: Vec<f64> = betas[from..]
-        .iter()
-        .copied()
-        .filter(|&beta| beta != 0.0)
-        .collect();
-    if couplings.is_empty() {
-        return None;
-    }
-    let centre = alphas[from..].iter().sum::<f64>() / (n - from) as f64;
-    let coupling = couplings.iter().sum::<f64>() / couplings.len() as f64;
-    Some((centre, coupling))
-}
-
-/// The continued fraction of the Jacobi matrix of a Krylov space,
-/// `G(z) = |v|^2 / (z - a_0 - b_1^2 / (z - a_1 - ... - b_{N-1}^2 /
-/// (z - a_{N-1} - b_inf^2 t(z))))`, closed by the `terminator`: with
-/// `t(z) = 2 / (E + d)`, `E = z - a_inf` and `d` the product of the
-/// principal square roots of `E - 2 b_inf` and `E + 2 b_inf`, the branch
-/// continued from the positive infinity; with no terminator at all for
-/// `DynamicsTerminator::None`. The spectrum is `-(1 / pi) Im G(omega + i eta)`.
-fn continued(
-    alphas: &[f64],
-    betas: &[f64],
-    weight: f64,
-    z: Complex,
-    terminator: DynamicsTerminator,
-) -> Complex {
-    let Some((&last, before)) = alphas.split_last() else {
-        return Complex::ZERO;
-    };
-    let tail = match terminator {
-        DynamicsTerminator::None => Complex::ZERO,
-        DynamicsTerminator::SquareRoot => match effective(alphas, betas) {
-            None => Complex::ZERO,
-            Some((centre, coupling)) => {
-                let e = z - Complex::from(centre);
-                let wide = Complex::from(2.0 * coupling);
-                let d = principal(e - wide) * principal(e + wide);
-                Complex::from(2.0 * coupling * coupling) / (e + d)
-            }
-        },
-    };
-    let mut denominator = z - Complex::from(last) - tail;
-    for (&alpha, &beta) in before.iter().zip(betas).rev() {
-        denominator = z - Complex::from(alpha) - Complex::from(beta * beta) / denominator;
-    }
-    Complex::from(weight) / denominator
-}
-
-/// The spectrum of the state of energy `energy` whose `v` and `w` are
-/// taken in the block of `target`: from the Krylov space of `v` under
-/// the Hamiltonian of that block. Without `w` it is the diagonal one,
-/// `<v| L_eta(omega - (H - E_n)) |v>`, from the spectral measure of `v`
-/// or from its continued fraction closed by the terminator; with `w` the
-/// cross one, `<w| L_eta(omega - (H - E_n)) |v>`, from the resolvent
-/// between `w` and `v` across the real axis. A vector `v` that is zero
-/// gives nothing.
-///
-/// # Errors
-///
-/// Returns the errors of `admitted`, of `tridiagonalize`, of the spectral
-/// measure and of the eigendecomposition of the Krylov space.
-fn spectrum(
-    call: &Call<'_>,
-    target: &Place<'_>,
-    v: &[Complex],
-    w: Option<&[Complex]>,
-    energy: f64,
-) -> Result<Spectrum, Error> {
-    let opts = call.opts;
-    let dim = target.basis.len();
-    let weight = Complex::from(inner(v, v).re.max(0.0));
-    let nothing = || Spectrum {
-        value: vec![Complex::ZERO; call.omega.len()],
-        weight: Complex::ZERO,
-    };
-    if weight.re == 0.0 {
-        return Ok(nothing());
-    }
-    let krylov = opts.krylov.min(dim);
-    // the basis, its small dense problem and the working vectors:
-    // admitted before anything large is allocated
-    admitted(
-        call,
-        &[(krylov, dim)],
-        dense(krylov, krylov, EIGH_COPIES + 1),
-        target.hamiltonian.lifted_bytes().unwrap_or(0),
-    )?;
-    let matvec = |x: &[Complex]| target.hamiltonian.apply(x);
-    let space = tridiagonalize(dim, &matvec, v, krylov)?;
-    let lorentz = |x: f64| line(Broadening::Lorentzian(opts.broadening), x);
-    let value: Vec<Complex> = match w {
-        // the diagonal case
-        None => match opts.terminator {
-            DynamicsTerminator::None => {
-                let (theta, weights) = space.spectral_measure()?;
-                call.omega
-                    .iter()
-                    .map(|&omega| {
-                        Complex::from(
-                            theta
-                                .iter()
-                                .zip(&weights)
-                                .map(|(&theta, &mass)| mass * lorentz(omega - (theta - energy)))
-                                .sum::<f64>(),
-                        )
-                    })
-                    .collect()
-            }
-            DynamicsTerminator::SquareRoot => call
-                .omega
-                .iter()
-                .map(|&omega| {
-                    let z = Complex::new(omega + energy, opts.broadening);
-                    let g = continued(
-                        space.alphas(),
-                        space.betas(),
-                        weight.re,
-                        z,
-                        DynamicsTerminator::SquareRoot,
-                    );
-                    Complex::from(-g.im / PI)
-                })
-                .collect(),
-        },
-        // the cross case: the resolvent between `w` and `v` across the
-        // real axis
-        Some(w) => {
-            let (theta, vectors) = space.eigen()?;
-            // `w` on the basis of `v`, then on the Ritz vectors
-            let on_basis: Vec<Complex> = space.basis().iter().map(|q| inner(q, w)).collect();
-            let on_ritz: Vec<Complex> = (0..theta.len())
-                .map(|j| {
-                    on_basis
-                        .iter()
-                        .enumerate()
-                        .map(|(k, &p)| p * vectors.get(k, j))
-                        .sum()
-                })
-                .collect();
-            let start = space.norm();
-            let resolvent = |z: Complex| {
-                start
-                    * theta
-                        .iter()
-                        .enumerate()
-                        .map(|(j, &theta)| {
-                            vectors.get(0, j) * on_ritz[j].conj() / (z - Complex::from(theta))
-                        })
-                        .sum::<Complex>()
-            };
-            call.omega
-                .iter()
-                .map(|&omega| {
-                    let real = Complex::new(omega + energy, 0.0);
-                    let width = Complex::new(0.0, opts.broadening);
-                    (resolvent(real - width) - resolvent(real + width))
-                        / Complex::new(0.0, 2.0 * PI)
-                })
-                .collect()
-        }
-    };
-    Ok(Spectrum {
-        value,
-        weight: match w {
-            None => weight,
-            Some(w) => inner(w, v),
-        },
-    })
-}
-
-/// The spectrum of every state of `states`, in their order with its
-/// energy: each state is in the block at its position of the `blocks`,
-/// `v = a|n>` is taken where `a` maps that block and, when `raised` is
-/// given, `w = raised|n>` where it maps the block. A state whose images
-/// vanish, or fall in different blocks, adds nothing.
-///
-/// # Errors
-///
-/// Returns the errors of the allowances of the call, of `jump_of`, of the
-/// places of the blocks, of `Jump::apply` and of `spectrum`.
-pub(crate) fn spectra(
-    call: &Call<'_>,
-    blocks: &[BlockBasis],
-    a: &Expr,
-    raised: Option<&Expr>,
-    states: &[(usize, Vec<Complex>, f64)],
-) -> Result<Vec<Spectrum>, Error> {
-    let (caller, limits) = (call.caller, call.limits);
-    let mut held = Held::default();
-    let mut places = Places::new(blocks);
-    let mut within: Vec<Option<Jump>> = blocks.iter().map(|_| None).collect();
-    let mut across: Vec<Option<Jump>> = blocks.iter().map(|_| None).collect();
-    let mut found = Vec::with_capacity(states.len());
-    let nothing = || Spectrum {
-        value: vec![Complex::ZERO; call.omega.len()],
-        weight: Complex::ZERO,
-    };
-    for (b, state, energy) in states {
-        let (b, energy) = (*b, *energy);
-        let (peak, resident) = held.allowances(limits)?;
-        let jump = cached(&mut within, b, &mut held, || {
-            jump_of(caller, call.space, blocks, b, a, peak, resident)
-        })?;
-        let Some(to) = jump.target(b) else {
-            found.push(nothing());
-            continue;
-        };
-        let lift = match raised {
-            None => None,
-            Some(raised) => {
-                let (peak, resident) = held.allowances(limits)?;
-                Some(cached(&mut across, b, &mut held, || {
-                    jump_of(caller, call.space, blocks, b, raised, peak, resident)
-                })?)
-            }
-        };
-        // the two images must live in the same block: in different
-        // blocks the correlation function is zero
-        if lift.is_some_and(|lift| lift.target(b) != Some(to)) {
-            found.push(nothing());
-            continue;
-        }
-        // the source block needs its Hamiltonian to lift its vectors
-        // only when it is no Fock sector
-        let lifted = !matches!(blocks[b], BlockBasis::Fock(_));
-        if lifted {
-            places.ensure(call, b, &mut held)?;
-        }
-        places.ensure(call, to, &mut held)?;
-        let source = if lifted {
-            Some(places.at(b, limits.total)?)
-        } else {
-            None
-        };
-        let target = places.at(to, limits.total)?;
-        let v = jump.apply(caller, state, source, target)?;
-        let w = match lift {
-            None => None,
-            Some(lift) => Some(lift.apply(caller, state, source, target)?),
-        };
-        found.push(spectrum(call, target, &v, w.as_deref(), energy)?);
-    }
-    Ok(found)
-}
-
-/// What the start vector number `i` of the block `b` adds, for the
-/// operator `jump` from the block with its Hamiltonian (`source`) into
-/// `target`: two Krylov spaces, that of the start vector and that of its
-/// image under the operator, give the numerators and the denominators
-/// of the finite-temperature Lanczos method in its spectral form.
-///
-/// # Errors
-///
-/// Returns the errors of the two tridiagonalizations, of their
-/// eigendecompositions and of `Jump::apply`.
-fn sample(
-    call: &Call<'_>,
-    seed: u64,
-    b: usize,
-    i: usize,
-    source: &Place<'_>,
-    jump: &Jump<'_>,
-    target: Option<&Place<'_>>,
-) -> Result<Lines, Error> {
-    let opts = call.opts;
-    let lifted = !matches!(source.basis, BlockBasis::Fock(_));
-    let dim = source.basis.len();
-    let krylov = opts.krylov.min(dim);
-    let start = gaussian_start(seed, b, i, dim, &[]);
-    let matvec = |x: &[Complex]| source.hamiltonian.apply(x);
-    let first = tridiagonalize(dim, &matvec, &start, krylov)?;
-    let (eps, vectors) = first.eigen()?;
-    let shift = eps[0];
-    // the Boltzmann factors of the Ritz states of the start vector at
-    // every inverse temperature, `e^{-beta (eps_i - shift)}`, and their
-    // weights `|<r|i>|^2` in the partition function of the start vector
-    let weights: Vec<Vec<f64>> = call
-        .betas
-        .iter()
-        .map(|&beta| {
-            (0..eps.len())
-                .map(|k| (-beta * (eps[k] - shift)).exp())
-                .collect()
-        })
-        .collect();
-    let populations: Vec<f64> = (0..eps.len())
-        .map(|k| vectors.get(0, k).abs_sqr())
-        .collect();
-    // the amplitude of every pair of Ritz states of the two spaces and
-    // the transition between them
-    let spectral = match target {
-        // the operator maps the block to nothing: the denominators alone
-        None => None,
-        Some(target) => {
-            let v = jump.apply(call.caller, &start, lifted.then_some(source), target)?;
-            let norm = inner(&v, &v).re.sqrt();
-            if norm == 0.0 {
-                None
-            } else {
-                let wide = opts.krylov.min(target.basis.len());
-                let matvec = |x: &[Complex]| target.hamiltonian.apply(x);
-                let second = tridiagonalize(target.basis.len(), &matvec, &v, wide)?;
-                // the image may lie in an invariant subspace: its Krylov
-                // space ends before the `wide` vectors asked for
-                let wide = second.basis().len();
-                let (tilde, rotated) = second.eigen()?;
-                // the overlap matrix `Q~^dag a Q`
-                let mut overlap = Matrix::zeros_shape(wide, first.basis().len());
-                for (k, q) in first.basis().iter().enumerate() {
-                    let y = jump.apply(call.caller, q, lifted.then_some(source), target)?;
-                    for (j, qt) in second.basis().iter().enumerate() {
-                        overlap.set(j, k, inner(qt, &y));
-                    }
-                }
-                // `<j~|a|i>` in the coordinates of the Ritz states
-                let link = rotated.adjoint().matmul(&overlap).matmul(vectors);
-                let mut amplitudes = vec![0.0; first.basis().len() * wide];
-                let mut transitions = vec![0.0; first.basis().len() * wide];
-                for k in 0..first.basis().len() {
-                    for j in 0..wide {
-                        // `Re[ <r|i> <i|a^dag|j~> <j~| a r> ]`
-                        amplitudes[k * wide + j] = (vectors.get(0, k)
-                            * link.get(j, k).conj()
-                            * Complex::from(rotated.get(0, j).re * norm))
-                        .re;
-                        transitions[k * wide + j] = tilde[j] - eps[k];
-                    }
-                }
-                Some((amplitudes, transitions, wide))
-            }
-        }
-    };
-    let lorentz = |x: f64| line(Broadening::Lorentzian(opts.broadening), x);
-    let width = call.omega.len();
-    let mut rows = Vec::with_capacity(weights.len());
-    for weights in &weights {
-        let mut row = vec![0.0; width + 2];
-        for (k, &boltzmann) in weights.iter().enumerate() {
-            // the numerators: a line of the amplitude times the Boltzmann
-            // factor at every transition, and their sum
-            if let Some((amplitudes, transitions, wide)) = &spectral {
-                for j in 0..*wide {
-                    let value = boltzmann * amplitudes[k * wide + j];
-                    if value == 0.0 {
-                        continue;
-                    }
-                    let transition = transitions[k * wide + j];
-                    for (x, &omega) in row[..width].iter_mut().zip(call.omega) {
-                        *x += value * lorentz(omega - transition);
-                    }
-                    row[width] += value;
-                }
-            }
-            // the denominator
-            row[width + 1] += boltzmann * populations[k];
-        }
-        rows.push(row);
-    }
-    Ok(Lines { shift, rows })
-}
-
-/// The start vectors of the block `b` at the numbers `numbers` of the
-/// `blocks`, taken one sample at a time or as many at a time as the
-/// budget holds: the operators built within what the call holds
-/// (`held`), the two bases of a sample admitted before they are built.
-///
-/// # Errors
-///
-/// Returns the errors of the places of the blocks, of `jump_of`, of `counted`,
-/// of `admitted`, of `held.admit` and of `over`.
-fn take_block(
-    call: &Call<'_>,
-    blocks: &[BlockBasis],
-    b: usize,
-    a: &Expr,
-    numbers: &[usize],
-    held: &mut Held,
-) -> Result<Vec<Lines>, Error> {
-    let (caller, opts, limits) = (call.caller, call.opts, call.limits);
-    let mut places = Places::new(blocks);
-    places.ensure(call, b, held)?;
-    // where `a` maps the block
-    let (peak, resident) = held.allowances(limits)?;
-    let jump = jump_of(caller, call.space, blocks, b, a, peak, resident)?;
-    held.resident += jump.bytes();
-    let target = jump.target(b);
-    // the bases of one sample: one on the source block and, unless the
-    // operator maps it to nothing, one on the block it maps it into
-    let dim = blocks[b].len();
-    let krylov = opts.krylov.min(dim);
-    let mut bases = vec![(krylov, dim)];
-    let mut small = dense(krylov, krylov, EIGH_COPIES + 1);
-    let mut lifted = places
-        .at(b, limits.total)?
-        .hamiltonian
-        .lifted_bytes()
-        .unwrap_or(0);
-    if let Some(to) = target {
-        places.ensure(call, to, held)?;
-        let wide = opts.krylov.min(blocks[to].len());
-        bases.push((wide, blocks[to].len()));
-        // the second eigendecomposition, the overlap matrix, its two
-        // products and the amplitudes with the transitions
-        let squared = counted(limits.total, wide.checked_mul(wide))?;
-        let products = counted(limits.total, squared.checked_add(4 * wide * krylov))?
-            .checked_mul(size_of::<Complex>())
-            .ok_or(uncountable(limits.total))?;
-        small = counted(
-            limits.total,
-            dense(wide, wide, EIGH_COPIES + 1).checked_add(products),
-        )?;
-        lifted = lifted.saturating_add(
-            places
-                .at(to, limits.total)?
-                .hamiltonian
-                .lifted_bytes()
-                .unwrap_or(0),
-        );
-    }
-    let peak = admitted(call, &bases, small, lifted)?;
-    let records = per_sample(call.omega.len(), call.betas.len())
-        .and_then(|per| per.checked_mul(numbers.len()))
-        .ok_or(uncountable(limits.total))?;
-    let at_once = held.admit(records, peak, opts.budget, limits)?;
-    let source = places.at(b, limits.total)?;
-    let place = target.map(|to| places.at(to, limits.total)).transpose()?;
-    let one = |n: usize| sample(call, opts.seed, b, numbers[n], source, &jump, place);
-    // the product of the rows of a block takes the threads: one start
-    // vector at a time, outside the pools of `over`
-    let taken = if source.hamiltonian.rows_parallel()
-        || place.is_some_and(|place| place.hamiltonian.rows_parallel())
-    {
-        (0..numbers.len())
-            .map(one)
-            .collect::<Result<Vec<_>, Error>>()?
-    } else {
-        over(numbers.len(), at_once, one)?
-    };
-    held.kept += records;
-    held.resident -= jump.bytes() + places.bytes();
-    Ok(taken)
-}
-
-/// The start vectors of every non-empty block the `keep` names, in the
-/// order of the blocks and of their numbers.
-///
-/// # Errors
-///
-/// Returns `Error::CapacityExceeded` through `uncountable` for a count of
-/// samples no `usize` can hold, and the errors of `take_block`.
-pub(crate) fn take_blocks(
-    call: &Call<'_>,
-    blocks: &[BlockBasis],
-    a: &Expr,
-    keep: impl Fn(usize, usize) -> bool,
-) -> Result<Vec<Sample>, Error> {
-    let count = blocks.iter().filter(|basis| !basis.is_empty()).count();
-    let mut held = Held {
-        kept: size_of::<Sample>()
-            .checked_mul(count)
-            .and_then(|n| n.checked_mul(call.opts.samples))
-            .ok_or(uncountable(call.limits.total))?,
-        ..Held::default()
-    };
-    let mut samples = Vec::new();
-    for (b, basis) in blocks.iter().enumerate() {
-        if basis.is_empty() {
-            continue;
-        }
-        let numbers: Vec<usize> = (0..call.opts.samples).filter(|i| keep(b, *i)).collect();
-        if numbers.is_empty() {
-            continue;
-        }
-        let lines = take_block(call, blocks, b, a, &numbers, &mut held)?;
-        samples.extend(
-            numbers
-                .into_iter()
-                .zip(lines)
-                .map(|(i, lines)| Sample { b, i, lines }),
-        );
-    }
-    Ok(samples)
-}
-
-/// The dynamical correlation function of the operators `a` and `b` in
-/// the ground level of the Hamiltonian `h` on the `blocks` of `space`,
-/// at every frequency of `omega`, in their order,
-///
-/// `C_ba(omega) = sum_n p_n sum_m <n|b|m><m|a|n> L_eta(omega - (E_m - E_n))`,
-///
-/// over the states `|n>` of the ground level, each with the weight
-/// `1 / g`: the level is that of `diagonalize_lowest` and of
-/// `PartialSpectrum::ground_level`, the partners of a degenerate level
-/// included. Every line is broadened with the Lorentzian `L_eta` of half
-/// width `opts.broadening`. With `b` unset it is the self-correlation
-/// of `a`, `<a^dag a>`, real and positive; `a` and `b` need not be
-/// Hermitian, and no Hermiticity is checked.
-///
-/// The vector `v_n = a|n>` is taken in the block `a` maps the block of
-/// the state into and `w_n = b^dag|n>` where `b` maps it: both blocks
-/// must be among the `blocks`. In one block the Krylov space of `v_n`
-/// under the Hamiltonian of that block, at most `opts.krylov` vectors,
-/// gives the function: from its spectral measure when `b` is unset, or
-/// from its continued fraction closed by `opts.terminator`, and from the
-/// resolvent between `w_n` and `v_n` across the real axis otherwise. In
-/// two different blocks the function is zero, the Hamiltonian mixing no
-/// blocks. A vector that is zero adds nothing.
-///
-/// `norm` is `sum_n p_n <w_n|v_n>`, the integral of the unbroadened
-/// spectrum. The errors are zero: no vector is random.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` for no frequency or one that is not
-/// finite, a broadening that is not finite and positive, no Krylov
-/// vector, a shard in `opts.lanczos`, a block that an operator maps the
-/// block of a state into and that is not among the `blocks`, and the
-/// errors of `diagonalize_lowest`, of `PartialSpectrum::ground_level`
-/// and of the operators; `Error::CapacityExceeded` when a Krylov basis
-/// does not fit `opts.budget`.
-pub fn dynamics_zero(
-    h: &Expr,
-    space: &Space,
-    blocks: &[BlockBasis],
-    a: &Expr,
-    b: Option<&Expr>,
-    omega: &[f64],
-    opts: &DynamicsOpts,
-) -> Result<Dynamics, Error> {
-    const CALLER: &str = "dynamics_zero";
-    let limits = check(CALLER, opts, omega)?;
-    check_whole(CALLER, opts)?;
-    // the ground level: every state of it with the weight `1 / g`
-    let found = diagonalize_lowest(h, space, blocks, &opts.lanczos)?;
-    let level = found.ground_level(h, DEGENERACY)?;
-    let energy = level.energy;
-    let states: Vec<(usize, Vec<Complex>, f64)> = level
-        .states
-        .into_iter()
-        .map(|(b, state)| (b, state, energy))
-        .collect();
-    let weight = 1.0 / states.len() as f64;
-    let raised = b.map(|b| b.dagger());
-    let call = Call {
-        caller: CALLER,
-        h,
-        space,
-        betas: &[],
-        omega,
-        opts,
-        limits,
-    };
-    let spectra = spectra(&call, blocks, a, raised.as_ref(), &states)?;
-    let mut value = vec![Complex::ZERO; omega.len()];
-    let mut norm = Complex::ZERO;
-    for spectrum in &spectra {
-        for (x, &y) in value.iter_mut().zip(&spectrum.value) {
-            *x += y.scale(weight);
-        }
-        norm += spectrum.weight.scale(weight);
-    }
-    Ok(Dynamics {
-        omega: omega.to_vec(),
-        value: vec![value],
-        error: vec![vec![0.0; omega.len()]],
-        norm: vec![SampleEstimate {
-            mean: norm.re,
-            error: 0.0,
-        }],
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     use crate::basis::{Charge, FactorId, Sector};
-    use crate::blocks::Projection;
+    use crate::blocks::{BlockBasis, Projection};
+    use crate::error::Error;
     use crate::iterative::Krylov;
     use crate::models::{Heisenberg, Model};
-    use crate::ops::{Elem, Term};
+    use crate::ops::{Action, Elem, Term};
 
     use crate::dense::Matrix;
     use crate::dense::eigh;
@@ -1207,6 +318,17 @@ mod tests {
     use crate::{dynamics_merge, dynamics_thermal, dynamics_thermal_part};
 
     use crate::dynamics_low;
+    use crate::dynamics_zero;
+
+    use std::f64::consts::PI;
+
+    use crate::iterative::tridiagonalize;
+    use crate::vector::inner;
+
+    use super::super::continued::{continued, effective};
+    use super::super::jump::{Places, jump_of};
+    use super::super::sampling::sample;
+    use super::super::{Held, gaussian_start};
 
     /// The frequencies from `first` to `last` by the step `step`, the
     /// last one included.
