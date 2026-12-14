@@ -600,7 +600,7 @@ mod tests {
     use crate::diagonalization::diagonalize;
 
     use crate::testing::fock_blocks;
-    use crate::testing::hubbard;
+    use crate::testing::{agree_within, held_of, hubbard, sharded_chain};
 
     /// A space of `n` fermionic modes.
     fn modes(n: usize) -> Space {
@@ -657,43 +657,6 @@ mod tests {
                 .map(|i| Term::new(Complex::ONE, vec![Elem::Number(FactorId::new(i))]))
                 .collect(),
         )
-    }
-
-    /// Whether the `found` are as many as the `expected` and each one
-    /// within `tolerance` of that of its rank; `what` names the
-    /// comparison in the failure.
-    fn agree_within(what: &str, found: &[f64], expected: &[f64], tolerance: f64) {
-        assert_eq!(
-            found.len(),
-            expected.len(),
-            "{what}: {found:?} against {expected:?}"
-        );
-        for (a, b) in found.iter().zip(expected) {
-            assert!(
-                (a - b).abs() <= tolerance * (1.0 + b.abs()),
-                "{what}: {a} against {b}, the whole lists {found:?} and {expected:?}"
-            );
-        }
-    }
-
-    /// The sectors of 1 to 4 particles of the 6-site Hubbard chain: the
-    /// blocks of 12, 66, 220 and 495 states.
-    fn sharded_chain() -> (Space, Expr, Vec<BlockBasis>) {
-        let (space, h) = hubbard(6, 1.0, 4.0, 2.0);
-        let blocks: Vec<BlockBasis> = (1..=4)
-            .map(|n| BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(n)]).expect("sector")))
-            .collect();
-        assert_eq!(
-            blocks.iter().map(BlockBasis::len).collect::<Vec<_>>(),
-            [12, 66, 220, 495]
-        );
-        (space, h, blocks)
-    }
-
-    /// The positions of the blocks the shard `index` of `count` holds in
-    /// a list of `len` blocks.
-    fn held_of(len: usize, index: usize, count: usize) -> Vec<usize> {
-        (0..len).filter(|b| b % count == index).collect()
     }
 
     /// The diagonal Hamiltonian `sum_i levels[i] n_i`.
