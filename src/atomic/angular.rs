@@ -374,60 +374,6 @@ mod tests {
             .re
     }
 
-    /// `int |Y_lm|^2 Y_00` is `1 / sqrt(4 pi)` for every real harmonic up
-    /// to `l = 4`; the coefficients are symmetric in their three
-    /// harmonics and zero for an odd sum of the angular momenta, for a
-    /// broken triangle and for a projection beyond its angular momentum.
-    #[test]
-    fn the_real_coefficients_are_normalized_and_symmetric() {
-        for l in 0..=4usize {
-            for m in -(l as isize)..=l as isize {
-                assert!((gaunt(l, m, l, m, 0, 0) - 1.0 / (4.0 * PI).sqrt()).abs() < 1e-14);
-                assert_eq!(gaunt(l, m, l, l as isize + 1, 0, 0), 0.0);
-            }
-        }
-        let triples = [
-            ((2usize, 0isize), (2, 0), (2, 0)),
-            ((2, -2), (2, 0), (2, -2)),
-            ((2, 2), (2, 2), (2, 0)),
-            ((3, 2), (1, -1), (2, 1)),
-            ((4, 3), (2, -1), (2, 2)),
-            ((1, 1), (1, 1), (2, -2)),
-            ((3, -3), (1, 1), (4, 2)),
-            ((4, -3), (2, 1), (2, 2)),
-            ((3, -2), (2, 1), (1, 1)),
-            ((3, 0), (3, 0), (2, 0)),
-        ];
-        for &(a, b, c) in &triples {
-            let reference = gaunt(a.0, a.1, b.0, b.1, c.0, c.1);
-            assert!(reference.abs() > 1e-3, "the case is no test: {reference}");
-            for (x, y, z) in [
-                (a, b, c),
-                (a, c, b),
-                (b, a, c),
-                (b, c, a),
-                (c, a, b),
-                (c, b, a),
-            ] {
-                assert!((gaunt(x.0, x.1, y.0, y.1, z.0, z.1) - reference).abs() < 1e-14);
-            }
-        }
-        for (a, b, c) in [
-            ((1usize, 0isize), (1, 0), (1, 0)),
-            ((2, 1), (2, 1), (1, 0)),
-            ((4, 0), (1, 0), (2, 0)),
-            ((4, 4), (1, 1), (2, -2)),
-            ((1, 0), (1, 1), (3, -1)),
-            ((3, 1), (1, 0), (1, -1)),
-        ] {
-            assert_eq!(
-                gaunt(a.0, a.1, b.0, b.1, c.0, c.1),
-                0.0,
-                "{a:?} {b:?} {c:?}"
-            );
-        }
-    }
-
     /// The real harmonics of the convention are the Cartesian ones, and
     /// the product of two harmonics expands in the harmonics with the
     /// Gaunt coefficients: `sum G(l1 m1, l2 m2, l3 m3) Y_{l1,m1}` is
@@ -495,6 +441,60 @@ mod tests {
                     "{a:?} {b:?}: {sum} vs {product}"
                 );
             }
+        }
+    }
+
+    /// `int |Y_lm|^2 Y_00` is `1 / sqrt(4 pi)` for every real harmonic up
+    /// to `l = 4`; the coefficients are symmetric in their three
+    /// harmonics and zero for an odd sum of the angular momenta, for a
+    /// broken triangle and for a projection beyond its angular momentum.
+    #[test]
+    fn the_real_coefficients_are_normalized_and_symmetric() {
+        for l in 0..=4usize {
+            for m in -(l as isize)..=l as isize {
+                assert!((gaunt(l, m, l, m, 0, 0) - 1.0 / (4.0 * PI).sqrt()).abs() < 1e-14);
+                assert_eq!(gaunt(l, m, l, l as isize + 1, 0, 0), 0.0);
+            }
+        }
+        let triples = [
+            ((2usize, 0isize), (2, 0), (2, 0)),
+            ((2, -2), (2, 0), (2, -2)),
+            ((2, 2), (2, 2), (2, 0)),
+            ((3, 2), (1, -1), (2, 1)),
+            ((4, 3), (2, -1), (2, 2)),
+            ((1, 1), (1, 1), (2, -2)),
+            ((3, -3), (1, 1), (4, 2)),
+            ((4, -3), (2, 1), (2, 2)),
+            ((3, -2), (2, 1), (1, 1)),
+            ((3, 0), (3, 0), (2, 0)),
+        ];
+        for &(a, b, c) in &triples {
+            let reference = gaunt(a.0, a.1, b.0, b.1, c.0, c.1);
+            assert!(reference.abs() > 1e-3, "the case is no test: {reference}");
+            for (x, y, z) in [
+                (a, b, c),
+                (a, c, b),
+                (b, a, c),
+                (b, c, a),
+                (c, a, b),
+                (c, b, a),
+            ] {
+                assert!((gaunt(x.0, x.1, y.0, y.1, z.0, z.1) - reference).abs() < 1e-14);
+            }
+        }
+        for (a, b, c) in [
+            ((1usize, 0isize), (1, 0), (1, 0)),
+            ((2, 1), (2, 1), (1, 0)),
+            ((4, 0), (1, 0), (2, 0)),
+            ((4, 4), (1, 1), (2, -2)),
+            ((1, 0), (1, 1), (3, -1)),
+            ((3, 1), (1, 0), (1, -1)),
+        ] {
+            assert_eq!(
+                gaunt(a.0, a.1, b.0, b.1, c.0, c.1),
+                0.0,
+                "{a:?} {b:?} {c:?}"
+            );
         }
     }
 
