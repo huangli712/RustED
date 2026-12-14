@@ -20,8 +20,11 @@ use crate::solver::hybridization;
 /// and bath discretization error.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DmftStep {
-    /// The Weiss field `Delta(i omega_n)` the impurity was solved
-    /// with.
+    /// The Weiss field `Delta(i omega_n)` the impurity was solved with,
+    /// as `hybridization` reports it: the hybridization function of the
+    /// bath of a `Star` or `MatrixStar` method, the data of the input for
+    /// any other one, whose discretized bath is fitted to that data and
+    /// stands for it.
     pub weiss: Vec<Matrix>,
 
     /// The Green's function `G(i omega_n)` of the impurity.
@@ -179,7 +182,14 @@ pub fn bethe_dmft(
             "bethe_dmft: the impurity has no mode".to_owned(),
         ));
     }
-    check_answer("the Weiss field", input.delta_iw, n, order)?;
+    check_answer(
+        "bethe_dmft",
+        "the Weiss field",
+        input.delta_iw,
+        n,
+        order,
+        order,
+    )?;
     let fixed = matches!(input.bath, BathMethod::Star(_) | BathMethod::MatrixStar(_));
     let mut delta: Vec<Matrix> = input.delta_iw.to_vec();
     let mut steps: Vec<DmftStep> = Vec::new();
@@ -198,10 +208,24 @@ pub fn bethe_dmft(
             matrix_bath,
             ..
         } = solver.solve(&trial)?;
-        check_answer("the Green's function of the solver", &g_iw, n, order)?;
-        check_answer("the self-energy of the solver", &sigma_iw, n, order)?;
+        check_answer(
+            "bethe_dmft",
+            "the Green's function of the solver",
+            &g_iw,
+            n,
+            order,
+            order,
+        )?;
+        check_answer(
+            "bethe_dmft",
+            "the self-energy of the solver",
+            &sigma_iw,
+            n,
+            order,
+            order,
+        )?;
         let weiss = weiss(&g_iw, t);
-        check_answer("the new Weiss field", &weiss, n, order)?;
+        check_answer("bethe_dmft", "the new Weiss field", &weiss, n, order, order)?;
         // the Weiss field the impurity saw: its data, or what a bath
         // given directly represents
         let seen = hybridization(&trial, &baths, matrix_bath.as_ref())?;
@@ -235,26 +259,33 @@ pub fn bethe_dmft(
 }
 
 /// Reject the `matrices` of the Matsubara axis, `name`d, unless there
-/// is one finite square matrix of the `order` of the impurity per
-/// Matsubara index.
-fn check_answer(name: &str, matrices: &[Matrix], n: usize, order: usize) -> Result<(), Error> {
+/// is one finite `rows x columns` matrix per Matsubara index, on behalf
+/// of the loop `caller`.
+pub(super) fn check_answer(
+    caller: &str,
+    name: &str,
+    matrices: &[Matrix],
+    n: usize,
+    rows: usize,
+    columns: usize,
+) -> Result<(), Error> {
     if matrices.len() != n {
         return Err(Error::InvalidInput(format!(
-            "bethe_dmft: {name} holds {} matrices for {n} Matsubara indices",
+            "{caller}: {name} holds {} matrices for {n} Matsubara indices",
             matrices.len()
         )));
     }
     for matrix in matrices {
-        if matrix.nrows() != order || matrix.ncols() != order {
+        if matrix.nrows() != rows || matrix.ncols() != columns {
             return Err(Error::InvalidInput(format!(
-                "bethe_dmft: {name} holds a {}x{} matrix, the impurity has {order} modes",
+                "{caller}: {name} holds a {}x{} matrix, {rows}x{columns} being needed",
                 matrix.nrows(),
                 matrix.ncols()
             )));
         }
         if matrix.raw().iter().any(|z| !z.is_finite()) {
             return Err(Error::InvalidInput(format!(
-                "bethe_dmft: {name} holds a non-finite element"
+                "{caller}: {name} holds a non-finite element"
             )));
         }
     }

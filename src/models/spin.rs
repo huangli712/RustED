@@ -234,8 +234,8 @@ fn moriya(a: FactorId, b: FactorId, vector: &[f64; 3], dm: f64) -> Vec<Term> {
     let (xa, ya, za) = (spin_x(a), spin_y(a), spin_z(a));
     let (xb, yb, zb) = (spin_x(b), spin_y(b), spin_z(b));
     let mut terms = Vec::new();
-    terms.extend(product(-dx, &ya, &zb));
-    terms.extend(product(dx, &za, &yb));
+    terms.extend(product(dx, &ya, &zb));
+    terms.extend(product(-dx, &za, &yb));
     terms.extend(product(dy, &za, &xb));
     terms.extend(product(-dy, &xa, &zb));
     terms.extend(product(dz, &xa, &yb));
@@ -561,5 +561,73 @@ mod tests {
             .assemble(&space, &sector, &sector, 0.0)
             .expect("assemble");
         assert_eq!(xx_block, hand_block);
+    }
+
+    /// The Moriya terms are `D . (S_a x S_b)`, the cross product of the
+    /// two spins: along every axis the terms of `moriya` are those of
+    /// `D_x (S_a^y S_b^z - S_a^z S_b^y) + D_y (S_a^z S_b^x - S_a^x S_b^z)`
+    /// `+ D_z (S_a^x S_b^y - S_a^y S_b^x)` written with `S^x = (S^+ +
+    /// S^-) / 2` and `S^y = (S^+ - S^-) / (2 i)`. The levels of a dimer
+    /// depend on `D^2` alone and cannot tell the sign of a component.
+    #[test]
+    fn moriya_is_the_cross_product_of_the_two_spins() {
+        let (a, b) = (FactorId::new(0), FactorId::new(1));
+        let space = Space::new(
+            [(0usize, 1), (1, 1)]
+                .into_iter()
+                .map(|(site, s2)| Factor::Spin { site, s2 })
+                .collect(),
+        )
+        .expect("space");
+        let sector = Sector::new(&space, &[]).expect("sector");
+        // `S^x`, `S^y` and `S^z` of a spin as lists of a coefficient and
+        // an element
+        let x = |id| {
+            vec![
+                (Complex::from(0.5), Elem::Splus(id)),
+                (Complex::from(0.5), Elem::Sminus(id)),
+            ]
+        };
+        let y = |id| {
+            vec![
+                (Complex::I.scale(-0.5), Elem::Splus(id)),
+                (Complex::I.scale(0.5), Elem::Sminus(id)),
+            ]
+        };
+        let z = |id: FactorId| vec![(Complex::ONE, Elem::Sz(id))];
+        // the terms of `c` times a component of `a` and one of `b`
+        let times = |c: f64, u: Vec<(Complex, Elem)>, v: Vec<(Complex, Elem)>| -> Vec<Term> {
+            u.into_iter()
+                .flat_map(|(alpha, e)| {
+                    v.iter().map(move |(beta, f)| {
+                        Term::new(alpha * *beta * Complex::from(c), vec![e, *f])
+                    })
+                })
+                .collect()
+        };
+        for (axis, vector) in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+            .into_iter()
+            .enumerate()
+        {
+            let mut terms = Vec::new();
+            terms.extend(times(vector[0], y(a), z(b)));
+            terms.extend(times(-vector[0], z(a), y(b)));
+            terms.extend(times(vector[1], z(a), x(b)));
+            terms.extend(times(-vector[1], x(a), z(b)));
+            terms.extend(times(vector[2], x(a), y(b)));
+            terms.extend(times(-vector[2], y(a), x(b)));
+            let hand = Expr::from_terms(terms)
+                .assemble(&space, &sector, &sector, 0.0)
+                .expect("hand");
+            let found = Expr::from_terms(moriya(a, b, &vector, 1.0))
+                .assemble(&space, &sector, &sector, 0.0)
+                .expect("moriya");
+            assert_eq!(
+                found, hand,
+                "the component along the axis {axis} is not D . (S_a x S_b)"
+            );
+            // the axis does act: the comparison is not between two voids
+            assert!((0..4).any(|r| (0..4).any(|c| found.get(r, c).abs_sqr() > 0.0)));
+        }
     }
 }

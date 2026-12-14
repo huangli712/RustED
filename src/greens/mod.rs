@@ -11,6 +11,7 @@ mod anomalous;
 mod contour;
 mod frequency;
 mod lehmann;
+mod moments;
 mod realtime_eq;
 mod retarded;
 mod term_list;
@@ -22,5 +23,6 @@ pub use term_list::LehmannTerms;
 
 pub use anomalous::anomalous_single;
 pub use contour::contour_green;
-pub use frequency::{green_moments, iomega};
+pub use frequency::iomega;
 pub use lehmann::lehmann_single;
+pub use moments::green_moments;

@@ -10,7 +10,7 @@ use fir::complex::Complex;
 use crate::basis::FactorId;
 use crate::dense::Matrix;
 use crate::diagonalization::DiagOpts;
-use crate::dmft::bethe::DmftOpts;
+use crate::dmft::bethe::{DmftOpts, check_answer};
 use crate::dmft::mixing::Mixer;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
@@ -41,9 +41,11 @@ pub struct ScDmftOpts {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScDmftStep {
     /// The Nambu Weiss field `Delta_N(i omega_n)` the impurity was
-    /// solved with: the data of the iteration, or the hybridization
-    /// function of a bath given directly. One `n x 2n` matrix per
-    /// Matsubara index, the normal and the anomalous part side by side.
+    /// solved with: the hybridization function of a bath given directly;
+    /// else the data of the iteration, or on the normal path what
+    /// `hybridization` reports for the normal bath. One `n x 2n` matrix
+    /// per Matsubara index, the normal and the anomalous part side by
+    /// side.
     pub weiss: Vec<Matrix>,
 
     /// The Green's function `G_N(i omega_n)` of the Nambu spinor.
@@ -106,8 +108,9 @@ pub struct ScDmftResult {
 /// Returns `Error::InvalidInput` for a `t` that is not finite and
 /// positive, for settings that are not positive, for a pairing seed that
 /// is not a finite antisymmetric matrix over the impurity modes, for
-/// hybridization data without a Matsubara index, and the errors of the
-/// solver.
+/// hybridization data without a Matsubara index, for an answer of the
+/// solver or a Weiss field that is not one finite matrix of its shape
+/// per Matsubara index, and the errors of the solver.
 pub fn bethe_sc_dmft(
     input: &ScImpurityInput,
     t: f64,
@@ -212,6 +215,30 @@ pub fn bethe_sc_dmft(
             };
             (output, seen, energies)
         };
+        check_answer(
+            "bethe_sc_dmft",
+            "the Nambu Green's function of the solver",
+            &output.g_nambu_iw,
+            count,
+            2 * orbitals,
+            2 * orbitals,
+        )?;
+        check_answer(
+            "bethe_sc_dmft",
+            "the Nambu self-energy of the solver",
+            &output.sigma_nambu_iw,
+            count,
+            2 * orbitals,
+            2 * orbitals,
+        )?;
+        check_answer(
+            "bethe_sc_dmft",
+            "the Weiss field the impurity saw",
+            &seen,
+            count,
+            orbitals,
+            2 * orbitals,
+        )?;
         if let Some(energies) = energies {
             start = Some(energies);
         }
@@ -235,6 +262,14 @@ pub fn bethe_sc_dmft(
                 out
             })
             .collect();
+        check_answer(
+            "bethe_sc_dmft",
+            "the new Weiss field",
+            &new_weiss,
+            count,
+            2 * orbitals,
+            2 * orbitals,
+        )?;
         let pairing: Vec<Matrix> = new_weiss.iter().map(|m| corner(m, 0, 1)).collect();
         let order = pairing[0]
             .raw()
@@ -590,6 +625,42 @@ mod tests {
         );
         // the residual is the Bethe Weiss field of the impurity alone
         assert!(step.residual > 0.1, "{:e}", step.residual);
+    }
+
+    /// A hopping whose square exceeds the largest number makes the new
+    /// Weiss field `t^2 tau_z G_N tau_z` infinite or not a number: the
+    /// loop refuses it instead of reporting a residual that is not one.
+    #[test]
+    fn an_unusable_new_weiss_field_is_refused() {
+        let (space, ids) = atom();
+        let (beta, mu, hopping, count) = (8.0, 0.3, 1e200, 9);
+        let case = Case {
+            beta,
+            mu,
+            h_int: Expr::default(),
+        };
+        let delta = none(2, count);
+        let anomalous = none(2, count);
+        let input = problem(
+            &space,
+            &ids,
+            &delta,
+            &anomalous,
+            &case,
+            ScBath::Given(vec![]),
+        );
+        let opts = ScDmftOpts {
+            dmft: DmftOpts::default(),
+            pairing_seed: Matrix::zeros_shape(2, 2),
+        };
+        let found = bethe_sc_dmft(&input, hopping, &opts);
+        let Err(Error::InvalidInput(text)) = found else {
+            panic!("the loop did not refuse its new Weiss field")
+        };
+        assert_eq!(
+            text,
+            "bethe_sc_dmft: the new Weiss field holds a non-finite element"
+        );
     }
 
     #[test]
