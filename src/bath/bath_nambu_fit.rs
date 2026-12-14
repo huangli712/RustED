@@ -14,7 +14,7 @@ use crate::bath::bath_fit::step;
 
 use super::bath_nambu::{check, hermitian_eigh, largest};
 use super::bath_nambu_residues::{
-    deviation, flatten, merge, projected, residues, residuals, unflatten,
+    deviation, flatten, merge, projected, residuals, residues, unflatten,
 };
 
 /// The accepted steps over which the objective of a fit is watched, and
@@ -508,10 +508,10 @@ mod tests {
     use fir::complex::Complex;
 
     use crate::dmft::bethe_delta;
-    use crate::grid::uniform_grid;
     use crate::greens::iomega;
+    use crate::grid::uniform_grid;
 
-    use super::super::bath_nambu::{delta, SYMMETRY};
+    use super::super::bath_nambu::{SYMMETRY, delta};
 
     /// `sum t t^dag` over the coupling vectors.
     fn residue(couplings: &[Vec<Complex>]) -> Matrix {

@@ -15,7 +15,7 @@ use crate::error::Error;
 use crate::dense::eigh;
 use crate::greens::iomega;
 
-use super::bath_nambu::{delta, hermitian_eigh, MERGE};
+use super::bath_nambu::{MERGE, delta, hermitian_eigh};
 
 /// The least squares solver of one real design shared by the data of
 /// many entries: the eigendecomposition of the normal matrix of its
