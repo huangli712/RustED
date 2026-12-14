@@ -278,3 +278,97 @@ pub(crate) fn filled(rows: usize, columns: &[Vec<(usize, Complex)>]) -> Matrix {
     }
     transform
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::basis::Factor;
+    use crate::basis::Space;
+    use crate::basis::Spin;
+
+    /// A space of three spinless fermions.
+    fn three() -> Space {
+        Space::new(
+            (0..3)
+                .map(|site| Factor::Fermion {
+                    site,
+                    orbital: 0,
+                    spin: Spin::Up,
+                })
+                .collect(),
+        )
+        .expect("Space::new")
+    }
+
+    /// The images of an involution on the eight states of three fermions
+    /// for the eigenspace of the `parity`: the states `0` and `1`, `2`
+    /// and `3` exchanged, the others fixed; the phase `-1` on the second
+    /// pair and on the fixed states `5` and `7`.
+    fn images(sector: &Sector, parity: Parity) -> ImageBasis {
+        ImageBasis::new(
+            parity,
+            vec![1, 0, 3, 2, 4, 5, 6, 7],
+            vec![
+                Complex::ONE,
+                Complex::ONE,
+                -Complex::ONE,
+                -Complex::ONE,
+                Complex::ONE,
+                -Complex::ONE,
+                Complex::ONE,
+                -Complex::ONE,
+            ],
+            sector,
+        )
+        .expect("images")
+    }
+
+    /// An image basis is refused when its data is not canonical: an
+    /// `image` that is not an involution, phases that are not exactly
+    /// `+1` or `-1`, phases of a pair that are not compatible, a length
+    /// that is not the number of states, an index outside the sector.
+    #[test]
+    fn bad_images_are_refused() {
+        let all = Sector::new(&three(), &[]).expect("sector");
+        let good = images(&all, Parity::Even);
+        let refused = |image: Vec<usize>, phase: Vec<Complex>, fragment: &str| match ImageBasis::new(
+            Parity::Even,
+            image,
+            phase,
+            &all,
+        ) {
+            Err(Error::InvalidInput(message)) => {
+                assert!(message.contains(fragment), "{message}")
+            }
+            Err(other) => panic!("{fragment}: {other:?}"),
+            Ok(_) => panic!("{fragment}: the images are accepted"),
+        };
+        refused(
+            vec![2, 0, 1, 3, 4, 5, 6, 7],
+            good.phase.clone(),
+            "not form an involution",
+        );
+        let mut phase = good.phase.clone();
+        phase[0] = Complex::new(0.0, 1.0);
+        phase[1] = Complex::new(0.0, -1.0);
+        refused(good.image.clone(), phase, "is not +1 or -1");
+        let mut phase = good.phase.clone();
+        phase[0] = Complex::new(2.0, 0.0);
+        phase[1] = Complex::new(0.5, 0.0);
+        refused(good.image.clone(), phase, "is not +1 or -1");
+        let mut phase = good.phase.clone();
+        phase[1] = -Complex::ONE;
+        refused(good.image.clone(), phase, "are not compatible");
+        let mut image = good.image.clone();
+        image.pop();
+        refused(
+            image,
+            good.phase.clone(),
+            "7 images and 8 phases for 8 states",
+        );
+        let mut image = good.image.clone();
+        image[0] = 8;
+        refused(image, good.phase, "outside the sector");
+    }
+}

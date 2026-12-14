@@ -467,54 +467,6 @@ mod tests {
         );
     }
 
-    /// An image basis is refused when its data is not canonical: an
-    /// `image` that is not an involution, phases that are not exactly
-    /// `+1` or `-1`, phases of a pair that are not compatible, a length
-    /// that is not the number of states, an index outside the sector.
-    #[test]
-    fn bad_images_are_refused() {
-        let all = Sector::new(&three(), &[]).expect("sector");
-        let good = images(&all, Parity::Even);
-        let refused = |image: Vec<usize>, phase: Vec<Complex>, fragment: &str| match ImageBasis::new(
-            Parity::Even,
-            image,
-            phase,
-            &all,
-        ) {
-            Err(Error::InvalidInput(message)) => {
-                assert!(message.contains(fragment), "{message}")
-            }
-            Err(other) => panic!("{fragment}: {other:?}"),
-            Ok(_) => panic!("{fragment}: the images are accepted"),
-        };
-        refused(
-            vec![2, 0, 1, 3, 4, 5, 6, 7],
-            good.phase.clone(),
-            "not form an involution",
-        );
-        let mut phase = good.phase.clone();
-        phase[0] = Complex::new(0.0, 1.0);
-        phase[1] = Complex::new(0.0, -1.0);
-        refused(good.image.clone(), phase, "is not +1 or -1");
-        let mut phase = good.phase.clone();
-        phase[0] = Complex::new(2.0, 0.0);
-        phase[1] = Complex::new(0.5, 0.0);
-        refused(good.image.clone(), phase, "is not +1 or -1");
-        let mut phase = good.phase.clone();
-        phase[1] = -Complex::ONE;
-        refused(good.image.clone(), phase, "are not compatible");
-        let mut image = good.image.clone();
-        image.pop();
-        refused(
-            image,
-            good.phase.clone(),
-            "7 images and 8 phases for 8 states",
-        );
-        let mut image = good.image.clone();
-        image[0] = 8;
-        refused(image, good.phase, "outside the sector");
-    }
-
     /// The dimension, the emptiness, the states held, a clone, a
     /// comparison and the debug text leave the dense form ungenerated;
     /// `transform` and `materialize` generate it once.
