@@ -16,7 +16,8 @@ use crate::error::Error;
 /// dense matrices of an eigendecomposition or of the blocks of a full
 /// spectrum, the state list of a sector, the operators stored by a
 /// two-time evolution, the candidate chains of a channel of a
-/// correlation function and the kernels of a Lehmann representation.
+/// correlation function, the grid of a function of several imaginary
+/// times and the kernels of a Lehmann representation.
 /// It is a budget of bytes, not a limit of dimension: a dense matrix of
 /// order 5000 takes about 400 MiB and is admitted.
 pub const DENSE_BUDGET: usize = 2 << 30;

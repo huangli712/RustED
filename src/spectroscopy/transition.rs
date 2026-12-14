@@ -17,7 +17,7 @@ use crate::atomic::angular_momentum;
 use crate::atomic::gaunt;
 use crate::atomic::real_order;
 
-use super::light::{Analyzer, Light, ScatteringGeometry};
+use super::light::{IncidentLight, PolarizationAnalyzer, ScatteringGeometry};
 
 use super::light::TOLERANCE;
 
@@ -318,21 +318,21 @@ fn absorption(
 }
 
 /// The polarizations of the `light` and the direction it travels along;
-/// `direction` is the one given to `transition_operators`. A dipole
+/// `direction` is the one given to `incoming_operators`. A dipole
 /// transition traveling nowhere takes `[0, 0, 1]`; a transition beyond
 /// the dipole, named by `higher`, needs its direction and takes no
 /// isotropic light.
 fn channels(
-    light: &Light,
+    light: &IncidentLight,
     direction: Option<[f64; 3]>,
     higher: Option<&str>,
 ) -> Result<(Vec<[Complex; 3]>, [f64; 3]), Error> {
-    let refuse = |what: &str| Error::InvalidInput(format!("transition_operators: {what}"));
+    let refuse = |what: &str| Error::InvalidInput(format!("incoming_operators: {what}"));
     if direction.is_some_and(|k| !unit(k)) {
         return Err(refuse("the direction is not a unit vector"));
     }
     Ok(match light {
-        Light::Linear { epsilon } => {
+        IncidentLight::Linear { epsilon } => {
             if !unit(*epsilon) {
                 return Err(refuse("the polarization is not a unit vector"));
             }
@@ -349,7 +349,7 @@ fn channels(
                 direction.unwrap_or([0.0, 0.0, 1.0]),
             )
         }
-        Light::Circular { handedness, axis } => {
+        IncidentLight::Circular { handedness, axis } => {
             if handedness.abs() != 1 {
                 return Err(refuse("the handedness is `+1` or `-1`"));
             }
@@ -368,7 +368,7 @@ fn channels(
                 *axis,
             )
         }
-        Light::Isotropic => {
+        IncidentLight::Isotropic => {
             if higher.is_some() {
                 return Err(refuse(
                     "isotropic light is defined for a dipole transition alone",
@@ -386,7 +386,7 @@ fn channels(
                 [0.0, 0.0, 1.0],
             )
         }
-        Light::Unpolarized => {
+        IncidentLight::Unpolarized => {
             let Some(k) = direction else {
                 return Err(refuse("unpolarized light needs the direction"));
             };
@@ -422,10 +422,10 @@ fn channels(
 /// its direction or under isotropic light, a magnetic dipole transition
 /// between shells of different angular momenta, unpolarized light
 /// without its direction, and a handedness that is not `+1` or `-1`.
-pub fn transition_operators(
+pub fn incoming_operators(
     space: &Space,
     transition: &Transition,
-    light: &Light,
+    light: &IncidentLight,
     direction: Option<[f64; 3]>,
 ) -> Result<Vec<Expr>, Error> {
     let (lc, lv) = shells(space, transition)?;
@@ -446,7 +446,7 @@ pub fn transition_operators(
 /// unit vectors transverse to it: `sigma` perpendicular to the
 /// scattering plane and `pi` in it.
 pub(super) fn outgoing(
-    light: &Light,
+    light: &IncidentLight,
     geometry: &ScatteringGeometry,
 ) -> Result<([f64; 3], Vec<[f64; 3]>), Error> {
     let refuse = |what: &str| Error::InvalidInput(format!("outgoing_operators: {what}"));
@@ -462,7 +462,7 @@ pub(super) fn outgoing(
     }
     // the reference vector of the scattering plane
     let first = match light {
-        Light::Linear { epsilon } => {
+        IncidentLight::Linear { epsilon } => {
             if !unit(*epsilon) {
                 return Err(refuse("the incident polarization is not a unit vector"));
             }
@@ -473,7 +473,7 @@ pub(super) fn outgoing(
             }
             *epsilon
         }
-        Light::Circular { axis, .. } => {
+        IncidentLight::Circular { axis, .. } => {
             if !unit(*axis) || dot(*axis, incoming).abs() < 1.0 - TOLERANCE {
                 return Err(refuse(
                     "the circular light does not travel along the incident direction",
@@ -495,9 +495,9 @@ pub(super) fn outgoing(
     let direction = std::array::from_fn(|i| cos * incoming[i] + sin * reference[i]);
     let pi = cross(direction, sigma);
     let polarizations = match geometry.analysis {
-        Analyzer::Sigma => vec![sigma],
-        Analyzer::Pi => vec![pi],
-        Analyzer::Unanalyzed => vec![sigma, pi],
+        PolarizationAnalyzer::Sigma => vec![sigma],
+        PolarizationAnalyzer::Pi => vec![pi],
+        PolarizationAnalyzer::Unanalyzed => vec![sigma, pi],
     };
     Ok((direction, polarizations))
 }
@@ -515,13 +515,13 @@ pub(super) fn outgoing(
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for the errors of
-/// `transition_operators` about the shells, among them a magnetic dipole
+/// `incoming_operators` about the shells, among them a magnetic dipole
 /// transition between shells of different angular momenta, for an
 /// incident direction, a polarization or a scattering angle out of place.
 pub fn outgoing_operators(
     space: &Space,
     transition: &Transition,
-    incoming: &Light,
+    incoming: &IncidentLight,
     geometry: ScatteringGeometry,
 ) -> Result<Vec<Expr>, Error> {
     let (lc, lv) = shells(space, transition)?;
@@ -690,10 +690,10 @@ mod tests {
     fn operators(
         space: &Space,
         transition: &Transition,
-        light: &Light,
+        light: &IncidentLight,
         direction: Option<[f64; 3]>,
     ) -> Vec<Vec<Vec<Complex>>> {
-        transition_operators(space, transition, light, direction)
+        incoming_operators(space, transition, light, direction)
             .expect("operators")
             .iter()
             .map(|d| matrix(space, transition, d))
@@ -714,17 +714,17 @@ mod tests {
             let (space, transition) = model(lv, lc, kind);
             let quadrupole = matches!(kind, TransitionKind::Quadrupole { .. });
             let lights = [
-                Light::Linear {
+                IncidentLight::Linear {
                     epsilon: [1.0, 0.0, 0.0],
                 },
-                Light::Linear {
+                IncidentLight::Linear {
                     epsilon: [FRAC_1_SQRT_2, FRAC_1_SQRT_2, 0.0],
                 },
-                Light::Circular {
+                IncidentLight::Circular {
                     handedness: 1,
                     axis: [0.0, 0.0, 1.0],
                 },
-                Light::Circular {
+                IncidentLight::Circular {
                     handedness: -1,
                     axis: [0.0, 0.0, 1.0],
                 },
@@ -734,8 +734,8 @@ mod tests {
                 assert_eq!(found.len(), 1);
                 // the polarization vector the channel carries
                 let epsilon = match light {
-                    Light::Linear { epsilon } => complex(*epsilon),
-                    Light::Circular { handedness, .. } => [
+                    IncidentLight::Linear { epsilon } => complex(*epsilon),
+                    IncidentLight::Circular { handedness, .. } => [
                         Complex::from(FRAC_1_SQRT_2),
                         Complex::new(0.0, f64::from(*handedness) * FRAC_1_SQRT_2),
                         Complex::ZERO,
@@ -747,7 +747,7 @@ mod tests {
                 assert!(worst <= 1e-13, "lv {lv} lc {lc} {light:?}: {worst}");
             }
             // the dipole alone goes without a direction
-            let bare = transition_operators(&space, &transition, &lights[0], None);
+            let bare = incoming_operators(&space, &transition, &lights[0], None);
             assert_eq!(bare.is_err(), quadrupole);
         }
     }
@@ -770,7 +770,7 @@ mod tests {
             let found = operators(
                 &space,
                 &transition,
-                &Light::Linear {
+                &IncidentLight::Linear {
                     epsilon: [1.0, 0.0, 0.0],
                 },
                 Some([0.0, 0.0, 1.0]),
@@ -792,7 +792,7 @@ mod tests {
         let z = operators(
             &space,
             &transition,
-            &Light::Linear {
+            &IncidentLight::Linear {
                 epsilon: [0.0, 0.0, 1.0],
             },
             None,
@@ -858,9 +858,15 @@ mod tests {
     fn the_light_gives_its_channels() {
         let (space, transition) = model(2, 1, TransitionKind::Dipole { radial: 1.0 });
         let linear = |e: [f64; 3]| {
-            operators(&space, &transition, &Light::Linear { epsilon: e }, None).remove(0)
+            operators(
+                &space,
+                &transition,
+                &IncidentLight::Linear { epsilon: e },
+                None,
+            )
+            .remove(0)
         };
-        let isotropic = operators(&space, &transition, &Light::Isotropic, None);
+        let isotropic = operators(&space, &transition, &IncidentLight::Isotropic, None);
         assert_eq!(isotropic.len(), 3);
         for (found, e) in isotropic
             .iter()
@@ -871,7 +877,7 @@ mod tests {
         let unpolarized = operators(
             &space,
             &transition,
-            &Light::Unpolarized,
+            &IncidentLight::Unpolarized,
             Some([0.0, 0.0, 1.0]),
         );
         assert_eq!(unpolarized.len(), 2);
@@ -891,7 +897,7 @@ mod tests {
         let plus = operators(
             &space,
             &transition,
-            &Light::Circular {
+            &IncidentLight::Circular {
                 handedness: 1,
                 axis: [0.0, 0.0, 1.0],
             },
@@ -972,7 +978,7 @@ mod tests {
             let found = operators(
                 &space,
                 &transition,
-                &Light::Circular {
+                &IncidentLight::Circular {
                     handedness,
                     axis: [0.0, 0.0, 1.0],
                 },
@@ -1018,10 +1024,10 @@ mod tests {
     /// polarizations; the azimuth turns the plane.
     #[test]
     fn the_geometry_gives_the_outgoing_polarizations() {
-        let horizontal = Light::Linear {
+        let horizontal = IncidentLight::Linear {
             epsilon: [1.0, 0.0, 0.0],
         };
-        let vertical = Light::Linear {
+        let vertical = IncidentLight::Linear {
             epsilon: [0.0, 0.0, 1.0],
         };
         let (direction, polarizations) = outgoing(
@@ -1066,7 +1072,7 @@ mod tests {
         // unpolarized light takes the first transverse vector of `z`,
         // which is `x`
         let (direction, _) = outgoing(
-            &Light::Unpolarized,
+            &IncidentLight::Unpolarized,
             &ScatteringGeometry::sigma([0.0, 0.0, 1.0], PI / 2.0),
         )
         .expect("unpolarized");
@@ -1100,7 +1106,7 @@ mod tests {
         let emission = outgoing_operators(
             &space,
             &transition,
-            &Light::Linear {
+            &IncidentLight::Linear {
                 epsilon: [1.0, 0.0, 0.0],
             },
             ScatteringGeometry::pi([0.0, 0.0, 1.0], PI / 2.0),
@@ -1117,7 +1123,7 @@ mod tests {
         let absorption = operators(
             &space,
             &transition,
-            &Light::Linear {
+            &IncidentLight::Linear {
                 epsilon: [0.0, 0.0, 1.0],
             },
             None,
@@ -1148,38 +1154,38 @@ mod tests {
         let z = [0.0, 0.0, 1.0];
         let lights = [
             (
-                Light::Linear {
+                IncidentLight::Linear {
                     epsilon: [2.0, 0.0, 0.0],
                 },
                 None,
                 &transition,
             ),
             (
-                Light::Linear {
+                IncidentLight::Linear {
                     epsilon: [1.0, 0.0, 0.0],
                 },
                 Some([1.0, 0.0, 0.0]),
                 &transition,
             ),
             (
-                Light::Linear {
+                IncidentLight::Linear {
                     epsilon: [1.0, 0.0, 0.0],
                 },
                 Some([2.0, 0.0, 0.0]),
                 &transition,
             ),
             (
-                Light::Linear {
+                IncidentLight::Linear {
                     epsilon: [1.0, 0.0, 0.0],
                 },
                 None,
                 &quadrupole,
             ),
-            (Light::Isotropic, None, &quadrupole),
-            (Light::Isotropic, Some(z), &transition),
-            (Light::Unpolarized, None, &transition),
+            (IncidentLight::Isotropic, None, &quadrupole),
+            (IncidentLight::Isotropic, Some(z), &transition),
+            (IncidentLight::Unpolarized, None, &transition),
             (
-                Light::Circular {
+                IncidentLight::Circular {
                     handedness: 0,
                     axis: z,
                 },
@@ -1187,7 +1193,7 @@ mod tests {
                 &transition,
             ),
             (
-                Light::Circular {
+                IncidentLight::Circular {
                     handedness: 1,
                     axis: [2.0, 0.0, 0.0],
                 },
@@ -1195,7 +1201,7 @@ mod tests {
                 &transition,
             ),
             (
-                Light::Circular {
+                IncidentLight::Circular {
                     handedness: 1,
                     axis: z,
                 },
@@ -1205,7 +1211,7 @@ mod tests {
         ];
         for (light, direction, of) in &lights {
             assert!(
-                refused(transition_operators(&space, of, light, *direction)),
+                refused(incoming_operators(&space, of, light, *direction)),
                 "{light:?}"
             );
         }
@@ -1214,17 +1220,17 @@ mod tests {
             core: transition.core[..3].to_vec(),
             ..transition.clone()
         };
-        assert!(refused(transition_operators(
+        assert!(refused(incoming_operators(
             &space,
             &short,
-            &Light::Isotropic,
+            &IncidentLight::Isotropic,
             None
         )));
         let (small, _) = model(0, 0, TransitionKind::Dipole { radial: 1.0 });
-        assert!(refused(transition_operators(
+        assert!(refused(incoming_operators(
             &small,
             &transition,
-            &Light::Isotropic,
+            &IncidentLight::Isotropic,
             None
         )));
     }
@@ -1241,7 +1247,7 @@ mod tests {
             ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
             ([half, -half, 0.0], [half, half, 0.0]),
         ] {
-            let light = Light::Linear { epsilon };
+            let light = IncidentLight::Linear { epsilon };
             for (lv, lc, allowed) in [
                 (1, 0, false),
                 (2, 0, false),
@@ -1306,7 +1312,7 @@ mod tests {
         ];
         let (x, y, z) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
         for (k, epsilon, q) in [(x, y, 2), (y, z, 0), (z, x, 1)] {
-            let light = Light::Linear { epsilon };
+            let light = IncidentLight::Linear { epsilon };
             for (radial_l, radial_s) in [(1.0, 0.0), (0.0, 1.0), (0.3, 0.7)] {
                 let kind = TransitionKind::MagneticDipole { radial_l, radial_s };
                 // the `p` shell
@@ -1346,8 +1352,13 @@ mod tests {
             radial_s: 0.0,
         };
         let (space, transition) = model(2, 2, kind);
-        let found =
-            operators(&space, &transition, &Light::Linear { epsilon: y }, Some(x)).remove(0);
+        let found = operators(
+            &space,
+            &transition,
+            &IncidentLight::Linear { epsilon: y },
+            Some(x),
+        )
+        .remove(0);
         let (lz, _, _) = angular_momentum(2);
         for a in 0..5 {
             for b in 0..5 {
@@ -1362,13 +1373,8 @@ mod tests {
             |found: Result<Vec<Expr>, Error>| matches!(found, Err(Error::InvalidInput(_)));
         // shells of different angular momenta, by the emission as well
         let (space, wrong) = model(1, 0, kind);
-        let light = Light::Linear { epsilon: y };
-        assert!(refused(transition_operators(
-            &space,
-            &wrong,
-            &light,
-            Some(x)
-        )));
+        let light = IncidentLight::Linear { epsilon: y };
+        assert!(refused(incoming_operators(&space, &wrong, &light, Some(x))));
         assert!(refused(outgoing_operators(
             &space,
             &wrong,
@@ -1379,14 +1385,14 @@ mod tests {
         let (small, magnetic) = model(1, 1, kind);
         let (wide, octupole) = model(3, 0, TransitionKind::Octupole { radial: 1.0 });
         for (space, transition, epsilon) in [(&small, &magnetic, y), (&wide, &octupole, x)] {
-            let linear = Light::Linear { epsilon };
-            assert!(refused(transition_operators(
+            let linear = IncidentLight::Linear { epsilon };
+            assert!(refused(incoming_operators(
                 space, transition, &linear, None
             )));
-            assert!(refused(transition_operators(
+            assert!(refused(incoming_operators(
                 space,
                 transition,
-                &Light::Isotropic,
+                &IncidentLight::Isotropic,
                 None
             )));
         }
@@ -1399,7 +1405,7 @@ mod tests {
     /// `pi` polarized along `z`, traveling along `x`.
     #[test]
     fn the_emission_of_the_higher_multipoles_is_the_adjunct_of_the_absorption() {
-        let linear = |epsilon| Light::Linear { epsilon };
+        let linear = |epsilon| IncidentLight::Linear { epsilon };
         for (lv, lc, kind) in [
             (2, 0, TransitionKind::Octupole { radial: 1.5 }),
             (3, 1, TransitionKind::Octupole { radial: 1.5 }),

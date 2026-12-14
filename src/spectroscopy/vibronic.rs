@@ -11,7 +11,8 @@ use crate::ops::Expr;
 use crate::spectroscopy::{SpectralCurve, XasOpts};
 
 use crate::lineshape::line;
-use crate::spectroscopy::xas::{check, collect};
+use crate::spectroscopy::common::collect;
+use crate::spectroscopy::xas::check;
 
 /// The cumulative Franck-Condon weight at which the copies of a line
 /// stop.
@@ -19,7 +20,7 @@ const CARRIED: f64 = 0.999_999;
 
 /// A dispersionless phonon coupled to the number of the core holes.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Phonon {
+pub struct CoreHolePhonon {
     /// The frequency `omega0`, finite and positive.
     pub omega0: f64,
 
@@ -103,7 +104,7 @@ pub fn xas_vibronic(
     initial: &ThermalState,
     hole: &Diagonalized,
     d: &Expr,
-    phonon: &Phonon,
+    phonon: &CoreHolePhonon,
     opts: &XasOpts,
 ) -> Result<SpectralCurve, Error> {
     check(opts)?;
@@ -152,7 +153,7 @@ pub fn xas_vibronic(
 /// Returns `Error::InvalidInput` for a frequency of the phonon that is not
 /// finite and positive, for a coupling that is not finite and for a number of
 /// the copies of a line that is zero.
-fn check_phonon(phonon: &Phonon) -> Result<f64, Error> {
+fn check_phonon(phonon: &CoreHolePhonon) -> Result<f64, Error> {
     let refuse = |what: &str| Error::InvalidInput(format!("xas_vibronic: {what}"));
     if !phonon.omega0.is_finite() || phonon.omega0 <= 0.0 {
         return Err(refuse(&format!(
@@ -178,7 +179,7 @@ mod tests {
 
     use fir::complex::Complex;
 
-    use crate::atomic::{CoulombTensor, Shell, Shells};
+    use crate::atomic::{CoulombTensor, SlaterShell, SlaterShells};
     use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
     use crate::blocks::BlockBasis;
     use crate::diagonalization::DiagOpts;
@@ -252,8 +253,8 @@ mod tests {
     /// its spin.
     fn electronic(space: &Space, zeta: f64) -> (Expr, Expr) {
         let ids: Vec<FactorId> = (0..6).map(FactorId::new).collect();
-        let shells = Shells {
-            shells: vec![Shell {
+        let shells = SlaterShells {
+            shells: vec![SlaterShell {
                 l: 1,
                 f: vec![4.0, 2.0],
             }],
@@ -445,7 +446,7 @@ mod tests {
                 &initial,
                 &hole,
                 &d,
-                &Phonon {
+                &CoreHolePhonon {
                     omega0: OMEGA0,
                     coupling: m,
                     n_max: 13,
@@ -486,7 +487,7 @@ mod tests {
                 &initial,
                 &hole,
                 &d,
-                &Phonon {
+                &CoreHolePhonon {
                     omega0: OMEGA0,
                     coupling: m,
                     n_max,
@@ -519,7 +520,7 @@ mod tests {
             &initial,
             &hole,
             &d,
-            &Phonon {
+            &CoreHolePhonon {
                 omega0: OMEGA0,
                 coupling: m,
                 n_max: 1,
@@ -559,7 +560,7 @@ mod tests {
         let hole = solved(&bare, &h, &[block(&bare, 2, 1)]);
         let mut opts = opts(Broadening::Lorentzian(0.1));
         opts.width = Width::Table(vec![(2.0, 0.05), (9.0, 0.4)]);
-        let phonon = Phonon {
+        let phonon = CoreHolePhonon {
             omega0: OMEGA0,
             coupling: m,
             n_max: 13,
@@ -607,7 +608,7 @@ mod tests {
             &initial,
             &hole,
             &d,
-            &Phonon {
+            &CoreHolePhonon {
                 coupling: 0.0,
                 ..phonon
             },
@@ -638,7 +639,7 @@ mod tests {
             ThermalState::new(solved(&bare, &h, &[block(&bare, 1, 2)]), BETA).expect("thermal");
         let hole = solved(&bare, &h, &[block(&bare, 2, 1)]);
         let opts = opts(Broadening::Lorentzian(0.1));
-        let phonon = |omega0: f64, coupling: f64, n_max: usize| Phonon {
+        let phonon = |omega0: f64, coupling: f64, n_max: usize| CoreHolePhonon {
             omega0,
             coupling,
             n_max,

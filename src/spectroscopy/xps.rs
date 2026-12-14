@@ -12,7 +12,7 @@ use crate::ops::{Elem, Expr};
 use crate::spectroscopy::SpectralCurve;
 
 use crate::lineshape::line;
-use crate::spectroscopy::xas::{check_common, check_grid, collect};
+use crate::spectroscopy::common::{check_common, check_grid, collect};
 
 /// The options of a core-level photoemission spectrum.
 #[derive(Clone, Debug)]
@@ -137,7 +137,7 @@ mod tests {
     use fir::complex::Complex;
     use serde_json::Value;
 
-    use crate::atomic::{CoulombTensor, InterShell, Shell, Shells};
+    use crate::atomic::{CoulombTensor, InterShell, SlaterShell, SlaterShells};
     use crate::basis::{Factor, FactorId, Sector, Space, Spin};
     use crate::blocks::BlockBasis;
     use crate::diagonalization::DiagOpts;
@@ -148,7 +148,7 @@ mod tests {
     use crate::diagonalization::diagonalize;
     use crate::lineshape::line;
     use crate::models::hubbard_lattice;
-    use crate::spectroscopy::xas::collect;
+    use crate::spectroscopy::common::collect;
 
     /// The reference of `ref_xps.py`.
     const REFERENCE: &str = include_str!("../../tests/fixtures/xps.json");
@@ -209,10 +209,10 @@ mod tests {
         )
         .expect("Space::new");
         let (valence, core) = (ids[..2].to_vec(), ids[2..].to_vec());
-        let shells = Shells {
+        let shells = SlaterShells {
             shells: vec![
-                Shell { l: 0, f: vec![3.0] },
-                Shell {
+                SlaterShell { l: 0, f: vec![3.0] },
+                SlaterShell {
                     l: 1,
                     f: vec![4.0, 2.0],
                 },

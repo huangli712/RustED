@@ -15,11 +15,11 @@ pub(super) const TOLERANCE: f64 = 1e-12;
 /// `i`-th component in the laboratory of its `j`-th axis, the columns
 /// being the local axes in the laboratory frame, so that a vector `v`
 /// of the laboratory reads `r^T v` in the local frame.
-pub type Rotation = [[f64; 3]; 3];
+pub type FrameRotation = [[f64; 3]; 3];
 
 /// The light incident on the sample.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Light {
+pub enum IncidentLight {
     /// Linearly polarized along the unit vector `epsilon`.
     Linear {
         /// The polarization vector.
@@ -45,14 +45,14 @@ pub enum Light {
     Isotropic,
 
     /// Unpolarized light traveling along the `direction` of
-    /// `transition_operators`: the average over the two linear
+    /// `incoming_operators`: the average over the two linear
     /// polarizations transverse to it.
     Unpolarized,
 }
 
 /// The polarization of the outgoing photon that is counted.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Analyzer {
+pub enum PolarizationAnalyzer {
     /// Linear, perpendicular to the scattering plane.
     Sigma,
 
@@ -81,7 +81,7 @@ pub struct ScatteringGeometry {
     pub azimuth: f64,
 
     /// The polarization of the outgoing photon that is counted.
-    pub analysis: Analyzer,
+    pub analysis: PolarizationAnalyzer,
 }
 
 impl ScatteringGeometry {
@@ -92,7 +92,7 @@ impl ScatteringGeometry {
             incoming,
             angle: 0.0,
             azimuth: 0.0,
-            analysis: Analyzer::Unanalyzed,
+            analysis: PolarizationAnalyzer::Unanalyzed,
         }
     }
 
@@ -103,7 +103,7 @@ impl ScatteringGeometry {
             incoming,
             angle,
             azimuth: 0.0,
-            analysis: Analyzer::Pi,
+            analysis: PolarizationAnalyzer::Pi,
         }
     }
 
@@ -114,7 +114,7 @@ impl ScatteringGeometry {
             incoming,
             angle,
             azimuth: 0.0,
-            analysis: Analyzer::Sigma,
+            analysis: PolarizationAnalyzer::Sigma,
         }
     }
 }
@@ -127,8 +127,8 @@ impl ScatteringGeometry {
 /// # Errors
 /// Returns `Error::InvalidInput` for a vector that is zero or not
 /// finite, and for a `y_axis` parallel to the `x_axis`.
-pub fn rotation(x_axis: [f64; 3], y_axis: [f64; 3]) -> Result<Rotation, Error> {
-    let refuse = |what: &str| Error::InvalidInput(format!("rotation: {what}"));
+pub fn rotation_from_axes(x_axis: [f64; 3], y_axis: [f64; 3]) -> Result<FrameRotation, Error> {
+    let refuse = |what: &str| Error::InvalidInput(format!("rotation_from_axes: {what}"));
     let norm = dot(x_axis, x_axis).sqrt();
     if !norm.is_finite() || norm == 0.0 {
         return Err(refuse("the x axis is the zero vector or is not finite"));
@@ -152,9 +152,9 @@ pub fn rotation(x_axis: [f64; 3], y_axis: [f64; 3]) -> Result<Rotation, Error> {
 /// along the laboratory ones and turn by `alpha` about the local `z`
 /// axis, by `beta` about the new local `y` axis and by `gamma` about the
 /// new local `z` axis. The columns of the matrix are the axes thus
-/// turned: with `euler(0, pi / 2, 0)` the laboratory `x` axis reads as
+/// turned: with `rotation_zyz(0, pi / 2, 0)` the laboratory `x` axis reads as
 /// the local `z` axis.
-pub fn euler(alpha: f64, beta: f64, gamma: f64) -> Rotation {
+pub fn rotation_zyz(alpha: f64, beta: f64, gamma: f64) -> FrameRotation {
     let about_z = |angle: f64| {
         let (sin, cos) = angle.sin_cos();
         [[cos, -sin, 0.0], [sin, cos, 0.0], [0.0, 0.0, 1.0]]
@@ -174,21 +174,21 @@ pub fn euler(alpha: f64, beta: f64, gamma: f64) -> Rotation {
 /// Returns `Error::InvalidInput` if `r` is not a rotation: columns of
 /// unit length, orthogonal, of determinant `1`, within `1e-12`.
 pub fn rotated_light(
-    light: &Light,
+    light: &IncidentLight,
     direction: Option<[f64; 3]>,
-    r: &Rotation,
-) -> Result<(Light, Option<[f64; 3]>), Error> {
+    r: &FrameRotation,
+) -> Result<(IncidentLight, Option<[f64; 3]>), Error> {
     check(r, "rotated_light")?;
     let light = match *light {
-        Light::Linear { epsilon } => Light::Linear {
+        IncidentLight::Linear { epsilon } => IncidentLight::Linear {
             epsilon: local(r, epsilon),
         },
-        Light::Circular { handedness, axis } => Light::Circular {
+        IncidentLight::Circular { handedness, axis } => IncidentLight::Circular {
             handedness,
             axis: local(r, axis),
         },
-        Light::Isotropic => Light::Isotropic,
-        Light::Unpolarized => Light::Unpolarized,
+        IncidentLight::Isotropic => IncidentLight::Isotropic,
+        IncidentLight::Unpolarized => IncidentLight::Unpolarized,
     };
     Ok((light, direction.map(|v| local(r, v))))
 }
@@ -203,21 +203,21 @@ pub fn rotated_light(
 /// and the `azimuth` is taken again in the turned frame.
 ///
 /// # Errors
-/// Returns `Error::InvalidInput` if `r` is not a rotation, and for the
-/// light that is not linearly polarized and does not travel along the
-/// incident direction, by `transverse`.
+/// Returns `Error::InvalidInput` if `r` is not a rotation. The light
+/// and the geometry are taken as they are: `outgoing_operators`
+/// refuses a light that does not travel along the incident direction.
 pub fn rotated_scattering(
-    light: &Light,
+    light: &IncidentLight,
     geometry: &ScatteringGeometry,
-    r: &Rotation,
-) -> Result<(Light, ScatteringGeometry), Error> {
+    r: &FrameRotation,
+) -> Result<(IncidentLight, ScatteringGeometry), Error> {
     check(r, "rotated_scattering")?;
     let incoming = geometry.incoming;
     // the reference vector of the scattering plane before the turn, as
     // `outgoing` takes it
     let first = match light {
-        Light::Linear { epsilon } => *epsilon,
-        Light::Circular { axis, .. } => transverse(*axis).0,
+        IncidentLight::Linear { epsilon } => *epsilon,
+        IncidentLight::Circular { axis, .. } => transverse(*axis).0,
         _ => transverse(incoming).0,
     };
     let second = cross(incoming, first);
@@ -226,7 +226,7 @@ pub fn rotated_scattering(
     let (light, _) = rotated_light(light, None, r)?;
     let (incoming, reference) = (local(r, incoming), local(r, reference));
     let azimuth = match light {
-        Light::Linear { .. } => geometry.azimuth,
+        IncidentLight::Linear { .. } => geometry.azimuth,
         _ => {
             let first = transverse(incoming).0;
             let second = cross(incoming, first);
@@ -246,18 +246,18 @@ pub fn rotated_scattering(
 
 /// The vector `v` of the laboratory in the frame of the local axes,
 /// `r^T v`.
-fn local(r: &Rotation, v: [f64; 3]) -> [f64; 3] {
+fn local(r: &FrameRotation, v: [f64; 3]) -> [f64; 3] {
     std::array::from_fn(|j| (0..3).map(|i| r[i][j] * v[i]).sum())
 }
 
 /// The product of two matrices.
-fn times(a: &Rotation, b: &Rotation) -> Rotation {
+fn times(a: &FrameRotation, b: &FrameRotation) -> FrameRotation {
     std::array::from_fn(|i| std::array::from_fn(|j| (0..3).map(|k| a[i][k] * b[k][j]).sum()))
 }
 
 /// The matrix is a rotation: its columns are of unit length and
 /// orthogonal, of determinant `1`, within the tolerance.
-fn check(r: &Rotation, caller: &str) -> Result<(), Error> {
+fn check(r: &FrameRotation, caller: &str) -> Result<(), Error> {
     let (a, b, c) = (
         std::array::from_fn(|i| r[i][0]),
         std::array::from_fn(|i| r[i][1]),
@@ -315,7 +315,7 @@ mod tests {
     use super::super::transition::outgoing;
 
     /// The columns of the matrix, its local axes in the laboratory.
-    fn columns(r: &Rotation) -> ([f64; 3], [f64; 3], [f64; 3]) {
+    fn columns(r: &FrameRotation) -> ([f64; 3], [f64; 3], [f64; 3]) {
         (
             std::array::from_fn(|i| r[i][0]),
             std::array::from_fn(|i| r[i][1]),
@@ -332,7 +332,7 @@ mod tests {
 
     /// The matrix is a rotation: orthonormal columns of determinant
     /// one.
-    fn orthonormal(r: &Rotation) {
+    fn orthonormal(r: &FrameRotation) {
         let (a, b, c) = columns(r);
         for (one, other) in [(a, b), (a, c), (b, c)] {
             assert!(dot(one, other).abs() <= 1e-15, "{one:?} against {other:?}");
@@ -347,13 +347,13 @@ mod tests {
     /// holds the first axis; zero and parallel axes are refused.
     #[test]
     fn the_rotation_of_two_axes_is_orthonormal() {
-        let r = rotation([2.0, 0.0, 0.0], [1.0, 1.0, 0.0]).expect("rotation");
+        let r = rotation_from_axes([2.0, 0.0, 0.0], [1.0, 1.0, 0.0]).expect("rotation");
         assert_eq!(columns(&r).0, [1.0, 0.0, 0.0]);
         assert_eq!(columns(&r).1, [0.0, 1.0, 0.0]);
         assert_eq!(columns(&r).2, [0.0, 0.0, 1.0]);
 
         // the `x` axis is kept, the `y` one is made orthogonal to it
-        let r = rotation([1.0, 2.0, 3.0], [-2.0, 1.0, 4.0]).expect("rotation");
+        let r = rotation_from_axes([1.0, 2.0, 3.0], [-2.0, 1.0, 4.0]).expect("rotation");
         orthonormal(&r);
         let (first, second, _) = columns(&r);
         near(first, [1.0, 2.0, 3.0].map(|x| x / 14.0f64.sqrt()));
@@ -369,14 +369,17 @@ mod tests {
         ];
         for (x_axis, y_axis) in refused {
             assert!(
-                matches!(rotation(x_axis, y_axis), Err(Error::InvalidInput(_))),
+                matches!(
+                    rotation_from_axes(x_axis, y_axis),
+                    Err(Error::InvalidInput(_))
+                ),
                 "{x_axis:?} and {y_axis:?}"
             );
         }
     }
 
     /// The Euler angles turn the frame by `z`, `y` and `z`: the matrix
-    /// is the rotation of its own columns, `euler(0, pi / 2, 0)` makes
+    /// is the rotation of its own columns, `rotation_zyz(0, pi / 2, 0)` makes
     /// the laboratory `x` axis the local `z` axis, and a lone angle
     /// turns the axes about `z` by it.
     #[test]
@@ -388,10 +391,10 @@ mod tests {
             (0.3, 1.1, -0.7),
         ];
         for (alpha, beta, gamma) in angles {
-            let r = euler(alpha, beta, gamma);
+            let r = rotation_zyz(alpha, beta, gamma);
             orthonormal(&r);
             let (first, second, _) = columns(&r);
-            let by_axes = rotation(first, second).expect("rotation");
+            let by_axes = rotation_from_axes(first, second).expect("rotation");
             let (a, b, c) = columns(&by_axes);
             let (x, y, z) = columns(&r);
             near(a, x);
@@ -399,12 +402,12 @@ mod tests {
             near(c, z);
         }
 
-        let r = euler(0.0, std::f64::consts::FRAC_PI_2, 0.0);
+        let r = rotation_zyz(0.0, std::f64::consts::FRAC_PI_2, 0.0);
         near(local(&r, [1.0, 0.0, 0.0]), [0.0, 0.0, 1.0]);
         near(local(&r, [0.0, 1.0, 0.0]), [0.0, 1.0, 0.0]);
         near(local(&r, [0.0, 0.0, 1.0]), [-1.0, 0.0, 0.0]);
 
-        let r = euler(1.0, 0.0, 0.0);
+        let r = rotation_zyz(1.0, 0.0, 0.0);
         near(columns(&r).0, [1.0f64.cos(), 1.0f64.sin(), 0.0]);
         near(
             local(&r, [1.0, 0.0, 0.0]),
@@ -417,26 +420,26 @@ mod tests {
     /// isotropic light has nothing to turn.
     #[test]
     fn the_light_reads_in_the_local_frame() {
-        let r = rotation([1.0, 1.0, 0.0], [-1.0, 1.0, 0.0]).expect("rotation");
+        let r = rotation_from_axes([1.0, 1.0, 0.0], [-1.0, 1.0, 0.0]).expect("rotation");
         let half = 0.5f64.sqrt();
-        let linear = Light::Linear {
+        let linear = IncidentLight::Linear {
             epsilon: [1.0, 0.0, 0.0],
         };
         let (turned, direction) =
             rotated_light(&linear, Some([0.0, 1.0, 0.0]), &r).expect("turned");
         match turned {
-            Light::Linear { epsilon } => near(epsilon, [half, -half, 0.0]),
+            IncidentLight::Linear { epsilon } => near(epsilon, [half, -half, 0.0]),
             other => panic!("{other:?}"),
         }
         near(direction.expect("the direction"), [half, half, 0.0]);
 
-        let circular = Light::Circular {
+        let circular = IncidentLight::Circular {
             handedness: 1,
             axis: [0.0, 0.0, 1.0],
         };
         let (turned, direction) = rotated_light(&circular, None, &r).expect("turned");
         match turned {
-            Light::Circular { handedness, axis } => {
+            IncidentLight::Circular { handedness, axis } => {
                 assert_eq!(handedness, 1);
                 near(axis, [0.0, 0.0, 1.0]);
             }
@@ -444,7 +447,7 @@ mod tests {
         }
         assert!(direction.is_none());
 
-        for light in [Light::Isotropic, Light::Unpolarized] {
+        for light in [IncidentLight::Isotropic, IncidentLight::Unpolarized] {
             let (turned, direction) =
                 rotated_light(&light, Some([1.0, 0.0, 0.0]), &r).expect("turned");
             assert_eq!(turned, light);
@@ -458,21 +461,25 @@ mod tests {
     /// linearly polarized light stands.
     #[test]
     fn the_scattering_reads_in_the_local_frame() {
-        let r = rotation([1.0, 1.0, 0.0], [-1.0, 1.0, 0.0]).expect("rotation");
+        let r = rotation_from_axes([1.0, 1.0, 0.0], [-1.0, 1.0, 0.0]).expect("rotation");
         let incoming = [0.6, 0.0, -0.8];
         let lights = [
-            Light::Linear {
+            IncidentLight::Linear {
                 epsilon: [0.0, 1.0, 0.0],
             },
-            Light::Circular {
+            IncidentLight::Circular {
                 handedness: -1,
                 axis: incoming,
             },
-            Light::Unpolarized,
+            IncidentLight::Unpolarized,
         ];
         for light in &lights {
             for azimuth in [0.0, 0.4, 2.9] {
-                for analysis in [Analyzer::Sigma, Analyzer::Pi, Analyzer::Unanalyzed] {
+                for analysis in [
+                    PolarizationAnalyzer::Sigma,
+                    PolarizationAnalyzer::Pi,
+                    PolarizationAnalyzer::Unanalyzed,
+                ] {
                     let geometry = ScatteringGeometry {
                         incoming,
                         angle: 1.1,
@@ -482,7 +489,7 @@ mod tests {
                     let (direction, polarizations) = outgoing(light, &geometry).expect("outgoing");
                     let (turned, geometry) =
                         rotated_scattering(light, &geometry, &r).expect("turned");
-                    if matches!(light, Light::Linear { .. }) {
+                    if matches!(light, IncidentLight::Linear { .. }) {
                         assert_eq!(geometry.azimuth, azimuth);
                     }
                     let (found, found_polarizations) =
@@ -501,12 +508,12 @@ mod tests {
     /// sheared.
     #[test]
     fn a_matrix_that_is_no_rotation_is_refused() {
-        let good = rotation([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]).expect("rotation");
+        let good = rotation_from_axes([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]).expect("rotation");
         let scaled = std::array::from_fn(|i| std::array::from_fn(|j| 1.000001 * good[i][j]));
         let reflected = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]];
         let sheared = [[1.0, 0.1, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
         for bad in [&scaled, &reflected, &sheared] {
-            let light = Light::Linear {
+            let light = IncidentLight::Linear {
                 epsilon: [1.0, 0.0, 0.0],
             };
             assert!(

@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/spectroscopy/resolvent.rs
+// File    : src/spectroscopy/lanczos.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the resolvent of the core-hole Hamiltonian by the Lanczos
 //           tridiagonalization, and the spectra built through it
@@ -15,16 +15,22 @@ use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
 use crate::diagonalization::{Diagonalized, ThermalState};
 use crate::error::Error;
-use crate::iterative::Csr;
+use crate::iterative::ResolventOpts;
 use crate::lineshape::{Broadening, Width};
 use crate::ops::Expr;
+use crate::sparse::Csr;
+use crate::spectroscopy::common::SpectralCurve;
 use crate::spectroscopy::rixs::{RixsOpts, SpectralCurve2D};
-use crate::spectroscopy::xas::{SpectralCurve, XasOpts};
+use crate::spectroscopy::xas::XasOpts;
 
-use crate::iterative::{inner, solve_resolvent};
+use crate::iterative::resolvent;
 use crate::lineshape::line;
+use crate::spectroscopy::common::{check_common, check_grid};
 use crate::spectroscopy::rixs::check;
-use crate::spectroscopy::xas::{check_common, check_grid};
+use crate::vector::inner;
+
+#[cfg(test)]
+use crate::iterative::solve_resolvent;
 
 /// What certifies a solution of the resolvent.
 struct Certificate {
@@ -209,7 +215,8 @@ impl<'a> Path<'a> {
     ///
     /// # Errors
     /// Returns the errors of `Projection::materialize`, `Csr::matvec`
-    /// and `solve_resolvent`.
+    /// and `resolvent`, `Error::CapacityExceeded` among them when the
+    /// Krylov basis of a hole block does not fit the dense budget.
     fn propagated(
         &self,
         d: &Csr,
@@ -241,13 +248,14 @@ impl<'a> Path<'a> {
                 continue;
             }
             let product = |x: &[Complex]| hole.product.matvec(x);
-            let solved = solve_resolvent(
-                &product,
-                &b,
-                shifts,
-                self.certificate.tolerance,
-                self.certificate.krylov,
-            )?;
+            // the public resolvent bounds the Krylov basis by the dense
+            // budget before anything is built
+            let opts = ResolventOpts {
+                krylov: self.certificate.krylov,
+                tolerance: self.certificate.tolerance,
+                ..ResolventOpts::default()
+            };
+            let solved = resolvent(b.len(), product, &b, shifts, &opts)?;
             for (x, s) in out.iter_mut().zip(solved) {
                 for (&u, z) in hole.places.iter().zip(s) {
                     x[u] = z;
@@ -536,21 +544,23 @@ pub fn rixs_lanczos(
 mod tests {
     use super::*;
 
-    use crate::basis::{Factor, FactorId, Spin};
+    use crate::basis::{Charge, Factor, FactorId, Spin};
     use crate::blocks::Projection;
     use crate::dense::eigh;
     use crate::diagonalization::{DiagOpts, diagonalize};
     use crate::ops::{Elem, Term};
     use crate::spectroscopy::{
-        Light, ScatteringGeometry, Transition, TransitionKind, outgoing_operators, rixs,
-        spectroscopy_sectors, transition_operators, xas,
+        IncidentLight, ScatteringGeometry, Transition, TransitionKind, incoming_operators,
+        outgoing_operators, rixs, spectroscopy_sectors, xas,
     };
     use crate::testing::Rng;
 
-    use crate::atomic::{CoulombTensor, CrystalField, Shell, Shells};
+    use crate::atomic::{CoulombTensor, CrystalField, SlaterShell, SlaterShells};
 
     use crate::atomic::{coulomb_expr, crystal_field, spin_orbit};
     use crate::testing::hermitian;
+
+    use crate::budget::DENSE_BUDGET;
 
     /// The norm of `v`.
     fn norm(v: &[Complex]) -> f64 {
@@ -673,8 +683,8 @@ mod tests {
         let space = fermions(16);
         let ids: Vec<FactorId> = (0..16).map(FactorId::new).collect();
         let (valence, core) = (ids[..10].to_vec(), ids[10..].to_vec());
-        let shells = Shells {
-            shells: vec![Shell {
+        let shells = SlaterShells {
+            shells: vec![SlaterShell {
                 l: 2,
                 f: vec![6.0, 5.0, 3.5],
             }],
@@ -892,10 +902,10 @@ mod tests {
         )
         .expect("state");
         let hole = diagonalize(&h, &space, &blocks(&holes), &opts).expect("hole");
-        let light = Light::Linear {
+        let light = IncidentLight::Linear {
             epsilon: [1.0, 0.0, 0.0],
         };
-        let d_in = transition_operators(&space, &transition, &light, None)
+        let d_in = incoming_operators(&space, &transition, &light, None)
             .expect("operators")
             .remove(0);
         let d_out = outgoing_operators(
@@ -994,10 +1004,10 @@ mod tests {
             20.0,
         )
         .expect("state");
-        let d_in = transition_operators(
+        let d_in = incoming_operators(
             &space,
             &transition,
-            &Light::Linear {
+            &IncidentLight::Linear {
                 epsilon: [1.0, 0.0, 0.0],
             },
             None,
@@ -1069,5 +1079,62 @@ mod tests {
             ),
             Err(Error::NotConverged { .. })
         ));
+    }
+
+    /// A Krylov basis of a hole block that does not fit the dense budget
+    /// is refused before anything is built: the path goes through the
+    /// public resolvent, which bounds the basis by its budget.
+    #[test]
+    fn a_krylov_basis_beyond_the_budget_is_refused() {
+        // a hole block of the 12870 states of the half filling
+        let space = fermions(16);
+        let union = Sector::new(&space, &[Charge::NFermion(8)]).expect("sector");
+        let dim = union.len();
+        assert_eq!(dim, 12870);
+        let product = Csr::from_entries(dim, dim, Vec::new()).expect("product");
+        // the spectrum of the initial states is not asked of on the way
+        let small = fermions(1);
+        let block = BlockBasis::Fock(Sector::new(&small, &[]).expect("sector"));
+        let first = diagonalize(
+            &number(1.0, 0),
+            &small,
+            std::slice::from_ref(&block),
+            &DiagOpts::default(),
+        )
+        .expect("spectrum");
+        let path = Path {
+            space: &space,
+            first: &first,
+            holes: vec![Hole {
+                places: (0..dim).collect(),
+                product,
+            }],
+            union,
+            edge: 0.0,
+            gamma: 0.3,
+            // as many Krylov vectors as states: 12870 * 16 * 12870 bytes,
+            // beyond the 2 GiB of the dense budget
+            certificate: Certificate {
+                tolerance: 1e-6,
+                krylov: dim,
+            },
+        };
+        // the absorption carries the first state into the first state of
+        // the hole block, so that the right-hand side is not zero
+        let n = block.sector().len();
+        let absorption = Csr::from_entries(dim, n, vec![(0, 0, Complex::ONE)]).expect("absorption");
+        let vectors = Matrix::from_vec(
+            n,
+            n,
+            vec![Complex::ONE, Complex::ZERO, Complex::ZERO, Complex::ONE],
+        );
+        let shifts = [Complex::new(0.5, 0.3)];
+        match path.propagated(&absorption, &block, &vectors, 0, &shifts) {
+            Err(Error::CapacityExceeded { requested, limit }) => {
+                assert_eq!(requested, dim * 16 * dim);
+                assert_eq!(limit, DENSE_BUDGET);
+            }
+            other => panic!("{other:?}"),
+        }
     }
 }

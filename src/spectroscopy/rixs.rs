@@ -12,10 +12,9 @@ use crate::diagonalization::{Diagonalized, ThermalState};
 use crate::error::Error;
 use crate::lineshape::{Broadening, Width};
 use crate::ops::Expr;
-use crate::spectroscopy::xas::Transient;
 
 use crate::lineshape::line;
-use crate::spectroscopy::xas::{check_common, check_grid, coherence};
+use crate::spectroscopy::common::{check_common, check_grid};
 
 /// A spectrum on a grid of incident energies and energy losses.
 #[derive(Clone, Debug, PartialEq)]
@@ -225,124 +224,6 @@ pub fn rixs(
     })
 }
 
-/// The transient RIXS spectrum of the density matrix `rho`: the
-/// amplitudes of `rixs` between every initial eigenstate `m` and every
-/// final eigenstate `f`, `C_fm(omega_in) = sum_n <f| D_out |n> <n| D_in
-/// |m> / (omega_in - edge - E_n + E_m + i gamma_h)`, are carried by the
-/// whole density matrix and not by populations alone, and the lifetime
-/// of the final states enters as the real amplitude `g_f = sqrt(L)` on
-/// the path `(m, f)`,
-/// `I = sum_f sum_{m m'} rho_{m m'} C_fm C_fm'^* g_f(l - E_f + E_m) g_f(l
-/// - E_f + E_m')`: the paths towards one final state interfere. The
-/// phases the equilibrium line shape leaves open are fixed by this
-/// model. A path of an excitation energy of at most
-/// `opts.elastic_tolerance` has the amplitude zero unless
-/// `opts.elastic`. For a diagonal `rho` this is the Kramers-Heisenberg
-/// sum of `rixs` without any cutoff.
-///
-/// # Errors
-/// Returns the errors of `rixs` about the options, `Error::InvalidInput`
-/// for a `hole` of another space than the spectrum of `rho`, and the
-/// errors of `Diagonalized::cross` for an operator that maps a state
-/// outside the blocks of the other spectrum.
-pub fn rixs_transient(
-    rho: &Transient,
-    hole: &Diagonalized,
-    d_in: &Expr,
-    d_out: &Expr,
-    opts: &RixsOpts,
-) -> Result<SpectralCurve2D, Error> {
-    check(opts)?;
-    let first = rho.spectrum();
-    if first.space != hole.space {
-        return Err(Error::InvalidInput(
-            "rixs_transient: the states without a core hole and the intermediate ones do not come from the same space"
-                .to_owned(),
-        ));
-    }
-    // the emission `V_r^dag D_out V_q` from every block of the states
-    // with one core hole
-    let emission: Vec<Vec<(usize, Matrix)>> = (0..hole.blocks.len())
-        .map(|q| hole.cross(first, d_out, q, 0.0))
-        .collect::<Result<_, _>>()?;
-    let mut intensity = vec![vec![0.0; opts.loss.len()]; opts.omega_in.len()];
-    // per block of the absorption, the amplitude of every intermediate
-    // state towards every initial eigenstate at one incident energy
-    let mut propagated: Vec<Vec<Vec<Complex>>> = Vec::new();
-    // the amplitudes of one final state on its paths towards every
-    // initial eigenstate, at one energy loss
-    let mut paths = Vec::new();
-    for (p, block) in first.blocks.iter().enumerate() {
-        let density = rho.rho(p).expect("a block of the spectrum");
-        let absorption = first.cross(hole, d_in, p, 0.0)?;
-        for (i, &omega) in opts.omega_in.iter().enumerate() {
-            // `R_nm = <n| D_in |m> / (omega_in - edge - (E_n - E_m) + i gamma_h)`
-            propagated.clear();
-            for (q, matrix) in &absorption {
-                let target = &hole.blocks[*q];
-                propagated.push(
-                    target
-                        .evals
-                        .iter()
-                        .enumerate()
-                        .map(|(n, &energy)| {
-                            block
-                                .evals
-                                .iter()
-                                .enumerate()
-                                .map(|(m, &initial)| {
-                                    let denominator = Complex::new(
-                                        omega - opts.edge - energy + initial,
-                                        opts.gamma_h,
-                                    );
-                                    matrix.get(n, m)
-                                        * denominator.conj()
-                                        * (1.0 / denominator.abs_sqr())
-                                })
-                                .collect::<Vec<Complex>>()
-                        })
-                        .collect::<Vec<Vec<Complex>>>(),
-                );
-            }
-            for (s, (q, _)) in absorption.iter().enumerate() {
-                for (r, emitted) in &emission[*q] {
-                    let final_block = &first.blocks[*r];
-                    for (f, &final_energy) in final_block.evals.iter().enumerate() {
-                        // `C_fm = sum_n <f| D_out |n> R_nm`
-                        let amplitudes: Vec<Complex> = (0..block.evals.len())
-                            .map(|m| {
-                                propagated[s]
-                                    .iter()
-                                    .enumerate()
-                                    .map(|(n, row)| emitted.get(f, n) * row[m])
-                                    .sum()
-                            })
-                            .collect();
-                        for (j, &ell) in opts.loss.iter().enumerate() {
-                            paths.clear();
-                            for (m, &c) in amplitudes.iter().enumerate() {
-                                let loss = final_energy - block.evals[m];
-                                let shape = opts.width.at(opts.broadening, loss)?;
-                                if !opts.elastic && loss.abs() <= opts.elastic_tolerance {
-                                    paths.push(Complex::ZERO);
-                                } else {
-                                    paths.push(c.scale(line(shape, ell - loss).sqrt()));
-                                }
-                            }
-                            intensity[i][j] += coherence(density, &paths);
-                        }
-                    }
-                }
-            }
-        }
-    }
-    Ok(SpectralCurve2D {
-        omega_in: opts.omega_in.clone(),
-        loss: opts.loss.clone(),
-        intensity,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -354,9 +235,9 @@ mod tests {
     use crate::dense::eigh;
     use crate::diagonalization::{DiagOpts, diagonalize};
     use crate::ops::{Elem, Term};
-    use crate::spectroscopy::XasOpts;
+    use crate::spectroscopy::{TransientState, XasOpts};
 
-    use crate::spectroscopy::{rixs_lanczos, xas_transient};
+    use crate::spectroscopy::{rixs_lanczos, rixs_transient, xas_transient};
     use crate::testing::coherent_levels;
 
     /// A space of `n` fermionic modes on one site.
@@ -728,6 +609,58 @@ mod tests {
             assert!(agree(&found, &expected, 1e-12), "{broadening:?}");
             assert!(found.intensity.iter().flatten().any(|&i| i > 1e-3));
         }
+    }
+
+    /// The transient spectrum of a diagonal density matrix is the
+    /// Kramers-Heisenberg sum, the states with a core hole in several
+    /// blocks: the paths towards one final state through different blocks
+    /// of the intermediate states are summed before they interfere. The
+    /// empty valence orbital of the Hubbard atom reaches the two core
+    /// holes of a spin down through the absorption, both returning to the
+    /// same final state: the two states in two blocks, the interference
+    /// is lost unless the amplitudes are summed over the blocks.
+    #[test]
+    fn the_transient_spectrum_with_a_hole_in_several_blocks_is_the_dense_sum() {
+        let (space, h) = atom(4.0, 0.7);
+        let (ground, excited) = (ground(&space), excited(&space));
+        let opts = DiagOpts::default();
+        let first = diagonalize(&h, &space, &blocks(std::slice::from_ref(&ground)), &opts)
+            .expect("initial");
+        // the six states with one core hole in three blocks, the pair
+        // `1001` and `0110` the empty valence orbital reaches split over
+        // the first two
+        let split = [
+            Sector::from_states(&space, vec![0b1001, 0b0101, 0b0111]).expect("sector"),
+            Sector::from_states(&space, vec![0b0110, 0b1010, 0b1011]).expect("sector"),
+        ];
+        assert_eq!(split[0].len() + split[1].len(), excited.len());
+        let hole = diagonalize(&h, &space, &blocks(&split), &opts).expect("hole");
+        let whole =
+            diagonalize(&h, &space, &blocks(std::slice::from_ref(&excited)), &opts).expect("hole");
+        let initial = ThermalState::new(first.clone(), 5.0).expect("state");
+        let z = initial.shifted_partition_function();
+        let rho = first
+            .blocks
+            .iter()
+            .enumerate()
+            .map(|(b, block)| {
+                diagonal(
+                    &(0..block.evals.len())
+                        .map(|m| initial.weights(b)[m] / z)
+                        .collect::<Vec<f64>>(),
+                )
+            })
+            .collect();
+        let transient = TransientState::new(first, rho).expect("transient");
+        let opts = options(Broadening::Lorentzian(0.15));
+        let d = absorption();
+        let found = rixs_transient(&transient, &hole, &d, &d.dagger(), &opts).expect("rixs");
+        let expected = dense_rixs(&space, &h, &ground, &excited, 5.0, &opts);
+        // the paths through the two blocks do interfere: the sum block
+        // by block is not the answer
+        let whole = rixs_transient(&transient, &whole, &d, &d.dagger(), &opts).expect("rixs");
+        assert!(agree(&whole, &expected, 1e-12));
+        assert!(agree(&found, &expected, 1e-12));
     }
 
     /// Two valence levels without interaction scatter inelastically:
@@ -1255,10 +1188,10 @@ mod tests {
         let rho = pure(&psi);
         let mut turned = first.clone();
         turned.blocks[0].evecs = first.blocks[0].evecs.matmul(&turn);
-        let plain = Transient::new(first.clone(), vec![rho.clone()]).expect("transient");
-        let turned = Transient::new(turned, vec![turn.adjoint().matmul(&rho).matmul(&turn)])
+        let plain = TransientState::new(first.clone(), vec![rho.clone()]).expect("transient");
+        let turned = TransientState::new(turned, vec![turn.adjoint().matmul(&rho).matmul(&turn)])
             .expect("transient");
-        let bare = Transient::new(
+        let bare = TransientState::new(
             first,
             vec![diagonal(
                 &psi.iter().map(|z| z.abs_sqr()).collect::<Vec<f64>>(),
@@ -1304,9 +1237,10 @@ mod tests {
             Complex::new(0.3, -0.2),
         ];
         let (one, two) = (pure(&psi), pure(&other));
-        let mixed = Transient::new(first.clone(), vec![average(&one, &two)]).expect("transient");
-        let one = Transient::new(first.clone(), vec![one]).expect("transient");
-        let two = Transient::new(first, vec![two]).expect("transient");
+        let mixed =
+            TransientState::new(first.clone(), vec![average(&one, &two)]).expect("transient");
+        let one = TransientState::new(first.clone(), vec![one]).expect("transient");
+        let two = TransientState::new(first, vec![two]).expect("transient");
         let xas_opts = XasOpts {
             omega: grid(2.0, 0.1, 60),
             edge: 1.3,
@@ -1367,7 +1301,7 @@ mod tests {
         let model = coherent_levels();
         let d_out = model.d.dagger();
         let t = 0.37;
-        let rho = Transient::from_real_time(&model.quench, t).expect("transient");
+        let rho = TransientState::from_real_time(&model.quench, t).expect("transient");
         let opts = RixsOpts {
             omega_in: grid(1.0, 0.3, 21),
             loss: grid(-1.0, 0.05, 41),
