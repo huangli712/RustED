@@ -138,8 +138,8 @@ pub use iterative::{
     PropagatorOpts, ResolventOpts,
 };
 pub use krylov_spectrum::{
-    Drude, Dynamics, DynamicsOpts, DynamicsTerminator, SampleEstimate, StartKind, Transport,
-    TransportOpts,
+    Drude, Dynamics, DynamicsLowOpts, DynamicsTerminator, DynamicsThermalOpts, DynamicsZeroOpts,
+    SampleEstimate, StartKind, Transport, TransportOpts,
 };
 pub use lineshape::{Broadening, LineWidth};
 pub use models::{

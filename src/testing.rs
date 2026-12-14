@@ -502,3 +502,63 @@ pub(crate) fn coherent_levels() -> CoherentLevels {
         d: lift(0) + lift(1),
     }
 }
+
+/// The largest distance of the values `found` to `expected`,
+/// relative to the largest expected value.
+pub(crate) fn gap(found: &[Complex], expected: &[Complex]) -> f64 {
+    let scale = expected
+        .iter()
+        .map(|z| z.abs())
+        .fold(0.0, f64::max)
+        .max(1e-300);
+    found
+        .iter()
+        .zip(expected)
+        .map(|(x, y)| (*x - *y).abs())
+        .fold(0.0, f64::max)
+        / scale
+}
+
+/// A random vector.
+pub(crate) fn random(n: usize, rng: &mut Rng) -> Vec<Complex> {
+    (0..n)
+        .map(|_| Complex::new(rng.next() - 0.5, rng.next() - 0.5))
+        .collect()
+}
+
+/// Whether the `found` are as many as the `expected` and each one
+/// within `tolerance` of that of its rank; `what` names the
+/// comparison in the failure.
+pub(crate) fn agree_within(what: &str, found: &[f64], expected: &[f64], tolerance: f64) {
+    assert_eq!(
+        found.len(),
+        expected.len(),
+        "{what}: {found:?} against {expected:?}"
+    );
+    for (a, b) in found.iter().zip(expected) {
+        assert!(
+            (a - b).abs() <= tolerance * (1.0 + b.abs()),
+            "{what}: {a} against {b}, the whole lists {found:?} and {expected:?}"
+        );
+    }
+}
+
+/// The sectors of 1 to 4 particles of the 6-site Hubbard chain: the
+/// blocks of 12, 66, 220 and 495 states.
+pub(crate) fn sharded_chain() -> (Space, Expr, Vec<BlockBasis>) {
+    let (space, h) = hubbard(6, 1.0, 4.0, 2.0);
+    let blocks: Vec<BlockBasis> = (1..=4)
+        .map(|n| BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(n)]).expect("sector")))
+        .collect();
+    assert_eq!(
+        blocks.iter().map(BlockBasis::len).collect::<Vec<_>>(),
+        [12, 66, 220, 495]
+    );
+    (space, h, blocks)
+}
+
+/// The positions of the blocks the shard `index` of `count` holds in
+/// a list of `len` blocks.
+pub(crate) fn held_of(len: usize, index: usize, count: usize) -> Vec<usize> {
+    (0..len).filter(|b| b % count == index).collect()
+}
