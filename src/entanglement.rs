@@ -1227,7 +1227,7 @@ mod tests {
         let lattice = Lattice::chain(sites, true).expect("the ring");
         let exchange = Exchange {
             j: vec![1.0],
-            delta: vec![0.0],
+            delta: vec![1.0],
             dm: vec![0.0],
             field: 0.0,
         };
@@ -1235,7 +1235,7 @@ mod tests {
         let space = model.space;
         let basis = BlockBasis::Fock(Sector::new(&space, &[Charge::Sz2(0)]).expect("the sector"));
         let search = EigensolverOpts {
-            tol: 1e-13,
+            tolerance: 1e-13,
             ..EigensolverOpts::default()
         };
         let lowest = diagonalize_lowest(&model.hamiltonian, &space, from_ref(&basis), &search)

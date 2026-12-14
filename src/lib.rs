@@ -113,16 +113,16 @@ pub use bath::{
 };
 pub use blocks::{BlockBasis, Parity, Projection};
 pub use correlation::{
-    MultiTime, MultiTimeOpts, NonlinearResponse, Response, SpinCorrelation, Susceptibility,
-    ThreePoint, ThreePointChannel, ThreePointOpts, TwoParticle, TwoParticleChannel,
-    TwoParticleOpts, Vertex, VertexOpts,
+    ConnectedTwoParticle, MultiTime, MultiTimeOpts, NonlinearResponse, Response, SpinCorrelation,
+    Susceptibility, ThreePoint, ThreePointChannel, ThreePointOpts, TwoParticle, TwoParticleModes,
+    TwoParticleOpts, VertexOpts,
 };
-pub use dense::{Matrix, MatrixRef};
+pub use dense::Matrix;
 pub use diagonalization::{
     BlockSpectrum, DiagOpts, Diagonalized, GroundSubspace, PartialBlock, PartialSpectrum,
     PartialThermalState, ThermalState, TruncatedThermal,
 };
-pub use dmft::{DmftHistory, DmftOpts, DmftStep, Matrices, ScDmftOpts, ScDmftResult, ScDmftStep};
+pub use dmft::{DmftHistory, DmftOpts, DmftStep, ScDmftOpts, ScDmftResult, ScDmftStep};
 pub use error::Error;
 pub use greens::{
     AnomalousGreen, AnomalousOpts, ContourBranch, ContourGreen, LehmannOpts, LehmannTerms,
@@ -132,7 +132,7 @@ pub use iterative::{
     ArnoldiOpts, ArnoldiResolvent, Eigenpairs, Eigensolver, EigensolverOpts, Propagated,
     PropagatorOpts, ResolventOpts,
 };
-pub use lineshape::{Broadening, Width};
+pub use lineshape::{Broadening, LineWidth};
 pub use models::{
     BathCoupling, Bond, Exchange, Heisenberg, Hopping, KanamoriParams, Kondo, Lattice,
     LocalHamiltonian, Model, PhononCoupling, PhononSpec, SpinBoson, WannierHr,
