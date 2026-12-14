@@ -111,7 +111,7 @@ impl DiagonalEnsemble {
     ) -> Result<(Complex, Complex), Error> {
         let post = real_time.post();
         let (mut mean, mut second) = (Complex::ZERO, Complex::ZERO);
-        for (b, block) in post.blocks.iter().enumerate() {
+        for (b, block) in post.blocks().iter().enumerate() {
             let ensemble = self.block(b, block.basis.len())?;
             let rotated = post.op_in_eigenbasis(op, &block.basis, &block.basis, 0.0)?;
             // the square is a product of matrices: the fluctuation alone
@@ -422,7 +422,7 @@ pub fn diagonal_ensemble(real_time: &SpectralQuench) -> Result<DiagonalEnsemble,
     let post = real_time.post();
     // every eigenstate with its energy and its block
     let mut ordered: Vec<(f64, usize, usize)> = post
-        .blocks
+        .blocks()
         .iter()
         .enumerate()
         .flat_map(|(b, block)| {
@@ -443,7 +443,7 @@ pub fn diagonal_ensemble(real_time: &SpectralQuench) -> Result<DiagonalEnsemble,
     let sorted: Vec<f64> = ordered.iter().map(|&(energy, _, _)| energy).collect();
     let (energies, degeneracies, level_of) = cluster(&sorted);
     let mut level: Vec<Vec<usize>> = post
-        .blocks
+        .blocks()
         .iter()
         .map(|block| vec![0usize; block.basis.len()])
         .collect();
@@ -451,10 +451,10 @@ pub fn diagonal_ensemble(real_time: &SpectralQuench) -> Result<DiagonalEnsemble,
         level[b][k] = level_of[i];
     }
     // the blocks with the coherence between two levels removed
-    let mut blocks = Vec::with_capacity(post.blocks.len());
+    let mut blocks = Vec::with_capacity(post.blocks().len());
     let mut probabilities = vec![0.0f64; energies.len()];
     let mut entropy = 0.0;
-    for (b, block) in post.blocks.iter().enumerate() {
+    for (b, block) in post.blocks().iter().enumerate() {
         let mut ensemble = real_time.initial(b).clone();
         for k in 0..block.basis.len() {
             for l in 0..block.basis.len() {
@@ -776,7 +776,7 @@ mod tests {
         let dense = diagonalize(h, space, blocks, &DiagOpts::default()).expect("the spectrum");
         let state = ThermalState::new(dense, beta).expect("the thermal state");
         let (mut numerator, mut total) = (0.0f64, 0.0f64);
-        for (b, block) in state.diagonalized().blocks.iter().enumerate() {
+        for (b, block) in state.diagonalized().blocks().iter().enumerate() {
             for (&energy, &weight) in block.evals.iter().zip(state.weights(b)) {
                 numerator += energy * weight;
                 total += weight;
@@ -800,7 +800,7 @@ mod tests {
         assert!(gap.abs() <= 1e-12, "{gap}");
         assert!(found.entropy.abs() <= 1e-12, "{}", found.entropy);
         // the block of the ground state holds it alone, the others nothing
-        for (b, block) in evolution.post().blocks.iter().enumerate() {
+        for (b, block) in evolution.post().blocks().iter().enumerate() {
             let mut expected = Matrix::zeros(block.basis.len());
             if block.evals[0] == found.energies[0] {
                 expected.set(0, 0, Complex::ONE);
@@ -823,7 +823,7 @@ mod tests {
         let dense = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("the spectrum");
         let state = ThermalState::new(dense, beta).expect("the thermal state");
         let mut expected = vec![0.0f64; found.energies.len()];
-        for (b, block) in state.diagonalized().blocks.iter().enumerate() {
+        for (b, block) in state.diagonalized().blocks().iter().enumerate() {
             for (&energy, &weight) in block.evals.iter().zip(state.weights(b)) {
                 let level = found
                     .energies
@@ -936,7 +936,7 @@ mod tests {
         assert!(diagonal.abs() <= 1e-12, "{diagonal}");
         // the block of the level is the initial density matrix itself,
         // back in the Fock basis
-        let v = &evolution.post().blocks[0].evecs;
+        let v = &evolution.post().blocks()[0].evecs;
         let kept = v.matmul(&found.blocks[0]).matmul(&v.adjoint());
         let gap = apart(&kept, &rho);
         assert!(gap <= 1e-12, "{gap}");
@@ -976,7 +976,7 @@ mod tests {
         // the eigenbases of the doublet, the two lowest eigenvectors, do
         // differ
         let basis = |k: usize| {
-            let v = &evolutions[k].post().blocks[0].evecs;
+            let v = &evolutions[k].post().blocks()[0].evecs;
             (0..4)
                 .flat_map(|i| (0..2).map(move |j| v.get(i, j)))
                 .collect::<Vec<Complex>>()

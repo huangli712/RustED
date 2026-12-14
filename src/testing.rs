@@ -480,7 +480,7 @@ pub(crate) fn coherent_levels() -> CoherentLevels {
             .expect("assemble"),
     )
     .expect("eigh");
-    let vectors = &quench.post().blocks[0].evecs;
+    let vectors = &quench.post().blocks()[0].evecs;
     // a vector over the Fock states `|1>`, `|2>`, in the eigenbasis
     let rotate = |fock: [Complex; 2]| -> [Complex; 2] {
         std::array::from_fn(|k| (0..2).map(|r| vectors.get(r, k).conj() * fock[r]).sum())
@@ -493,9 +493,9 @@ pub(crate) fn coherent_levels() -> CoherentLevels {
         absorption: rotate(signs),
         emission: rotate(signs),
         energies: [
-            quench.post().blocks[0].evals[0],
-            quench.post().blocks[0].evals[1],
-            hole.blocks[0].evals[0],
+            quench.post().blocks()[0].evals[0],
+            quench.post().blocks()[0].evals[1],
+            hole.blocks()[0].evals[0],
         ],
         quench,
         hole,

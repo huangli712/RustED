@@ -14,10 +14,10 @@ use crate::error::Error;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shard {
     /// The index of the shard, `0..count`.
-    pub index: usize,
+    index: usize,
 
     /// The number of the shards the calculation is cut into.
-    pub count: usize,
+    count: usize,
 }
 
 impl Shard {
@@ -42,13 +42,18 @@ impl Shard {
 
     /// Whether the item at the position `i` of the complete list belongs
     /// to this shard.
-    ///
-    /// # Panics
-    /// Panics when `count` is zero, a shard built through its fields:
-    /// `Shard::new` refuses such a shard and every public entry point
-    /// validates the shard it is given.
     pub fn holds(&self, i: usize) -> bool {
         i % self.count == self.index
+    }
+
+    /// The index of the shard, `0..count`.
+    pub fn index(&self) -> usize {
+        self.index
+    }
+
+    /// The number of the shards the calculation is cut into.
+    pub fn count(&self) -> usize {
+        self.count
     }
 
     /// The shard that holds every item.
