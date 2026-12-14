@@ -184,7 +184,7 @@ involution.
 
  * `Z2::projection(parity)` and `Translation::projection(momentum)` give
    the structured form, `Kind::Orbits` and `Kind::Images` of the crate;
-   `Z2::project` and `Translation::project` are
+   `Z2::dense_projection` and `Translation::dense_projection` are
    `projection(..)?.into_dense()`, the dense transform of the same
    matrix. `Z2::projection` gives the dense one, once the budget is
    checked, when a phase is not exactly `+1` or `-1`: a symmetry with
@@ -306,9 +306,9 @@ The evaluators fall into four classes:
   masked state, which is not small near a corner of the time cube when
   a masked state lies above an occupied one.
 * The Matsubara transforms (`LehmannTerms::imfreq`, `AnomalousGreen::imfreq`,
-  `Susceptibility::imfreq`, `TwoParticle::imfreq`,
-  `ThreePoint::imfreq`, `Vertex::imfreq`) are the transforms of the
-  masked functions of the imaginary time: every kernel term is
+  `Susceptibility::imfreq`, `TwoParticle::imfreq`, `ThreePoint::imfreq`,
+  `ConnectedTwoParticle::imfreq`) are the transforms of the masked
+  functions of the imaginary time: every kernel term is
   integrated from its origin,
   `-p_m K_mn expm1(beta (i w - Delta_nm)) / (i w - Delta_nm)` with the
   masked origin population `p_m` and `Delta_nm = E_n - E_m`, the states
@@ -334,20 +334,20 @@ representations carry the masks and the weights before the masking.
 
 ## Retarded response
 
-`response(state, a, b)` builds the retarded response `<<B; A>>^R` of two
-operators of the same parity, every term alike, `B` evolving in time and
-coming first:
+`response(state, a, b)` builds the retarded response `<<A; B>>^R` of two
+operators of the same parity, every term alike, `A` evolving in time and
+coming first, the order of `susceptibility`:
 
-* `<<B; A>>^R(w) = sum_{mn} (p_m - xi p_n) <m|B|n><n|A|m> /
+* `<<A; B>>^R(w) = sum_{mn} (p_m - xi p_n) <m|A|n><n|B|m> /
   (w - (E_n - E_m) + i eta)`, the commutator `xi = 1` for an even pair,
   the anticommutator `xi = -1` for an odd one: `-i` times the Fourier
-  transform of `<[B(t), A]>` or `<{B(t), A}>` over the positive times,
+  transform of `<[A(t), B]>` or `<{A(t), B}>` over the positive times,
   the negative of the Kubo susceptibility of an even pair. The poles sit
-  at `E_n - E_m`. With `B = c_a` and `A = c^dag_a` it is the retarded
+  at `E_n - E_m`. With `A = c_a` and `B = c^dag_a` it is the retarded
   Green's function behind `SingleParticleGreen::spectral_function`.
-* `Response::spectral_function` is `- Im <<B; A>>^R(w + i eta) / pi`; its
-  integral is the anticommutator `<{B, A}>` for an odd pair, the real
-  part of the commutator `<[B, A]>` for an even one, zero for a
+* `Response::spectral_function` is `- Im <<A; B>>^R(w + i eta) / pi`; its
+  integral is the anticommutator `<{A, B}>` for an odd pair, the real
+  part of the commutator `<[A, B]>` for an even one, zero for a
   Hermitian pair, whose two lines weigh the same.
 * `Response::absorption` is `sum_{mn} p_m |<n|A|m>|^2 L(w - (E_n - E_m))`
   and `Response::emission` is
@@ -387,7 +387,7 @@ domain (`hbar = 1`), the real parts.
   vanishing by a symmetry is rounding alone, its real part as much as
   its imaginary one, and is returned as zero.
 * The first order is minus the retarded response of `response`:
-  `response(thermal, a, b)` gives `<<B; A>>^R(t) = -i <[B(t), A]>` for
+  `response(thermal, b, a)` gives `<<B; A>>^R(t) = -i <[B(t), A]>` for
   `t > 0`, and `R^{(1)}(g) = i <[B(g), A]>`. Under the drive
   `- lambda E(t) A`, with the pulse over at the time `t`,
   `<B(t)> = <B> + sum_n lambda^n L_n(t)` with
@@ -843,8 +843,8 @@ of one `Space`; a core hole is one electron less in the core shell.
   `rixs_transient` take it; `xas_lanczos` and `xas_transient` broaden
   Lorentzian alone, their amplitude carrying the resolvent at the width
   of the broadening.
-* `XasOpts` and `RixsOpts` hold a `width`. `Width::Constant` gives
-  every line the width of the broadening; `Width::Table` holds pairs
+* `XasOpts` and `RixsOpts` hold a `width`. `LineWidth::Constant` gives
+  every line the width of the broadening; `LineWidth::Table` holds pairs
   `(energy, half width)` and makes every line a Lorentzian of the half
   width interpolated linearly between the points at the position of the
   line, the photon energy of the absorption or the energy loss of the
@@ -974,11 +974,12 @@ weight at `+-tau_max` alone. Both use the same even window `g`:
   not commute: there the lesser component carries the time dependence
   and `f^W` drifts.
 
-The out-of-time-order correlator `otoc` (`src/realtime/otoc.rs`) is
-`F(t_n) = Tr[rho0 W^dag(t_n) V W(t_n) V]` with `V` at `t = 0`, for two
+The out-of-time-order correlator `OperatorEvolution::otoc(w, v)`
+(`src/realtime/otoc.rs`) is `F(t_n) = Tr[rho0 W^dag(t_n) V W(t_n) V]` with
+`V` at `t = 0`, for two
 operators in the index space of the stored operators of an `OperatorEvolution`:
 the tracked annihilation operators first, then the observables of
-`TrackSpec`, the index space of `OperatorEvolution::expectation_matrix`. `W` need
+`TrackSpec`, the index space of `OperatorEvolution::expectation`. `W` need
 not be Hermitian, its adjoint is the one of the stored blocks. The trace
 is the chain contraction `OperatorEvolution::chain`: the blocks of the factors
 are multiplied along the chains of blocks and traced, with the weights
@@ -1089,8 +1090,9 @@ default 2 GiB.
  * Measured in release on that matrix of order 1024: the Householder
    path 1.3 s, the Jacobi sweeps 66 s, the two spectra within
    `3.6e-14`, the two entropies within `3.3e-10`.
- * Refused: `InvalidInput` for a matrix that is not square, holds a
-   non-finite element or is not Hermitian within `1e-12`;
+ * Refused: `InvalidInput` for a matrix that is not square or holds a
+   non-finite element, `HermiticityViolation` for one that is not
+   Hermitian within `1e-12`;
    `CapacityExceeded` beyond the budget; `NotConverged` when a block
    resists 60 sweeps under each test.
  * Kept by `graded_matrices_converge`, a Fourier mixture of the order
@@ -1166,7 +1168,7 @@ default). `lanczos` refuses the method, which needs the diagonal.
 
  * A round adds to the orthonormal subspace `V` the Jacobi corrections
    `r / (D - theta)` of the lowest Ritz pairs whose residual exceeds
-   `tol`, `block` at a time, and random orthogonal vectors when the
+   `tolerance`, `block` at a time, and random orthogonal vectors when the
    corrections collapse. The first vector of every round is a Krylov
    vector, the image by the operator of the last vector orthogonalized,
    until `V` holds 20 of them: with the Jacobi corrections alone a
@@ -1348,15 +1350,17 @@ only the shells the lists name are used, the others being left out.
    times the current.
  * `heisenberg_lattice(lattice, exchange)`: the site `i` is the spin
    factor `i`; over the bonds of the shells `0 .. j.len()`,
-   `j[s] (S_i^z S_j^z + (1 - delta[s]) (S_i^x S_j^x + S_i^y S_j^y))`,
+   `j[s] (delta[s] S_i^z S_j^z + S_i^x S_j^x + S_i^y S_j^y)`,
    `D . (S_i x S_j)` with `D = dm[s] d_hat` along the bond, and the
-   field `- field sum_i S_i^z`. The sixteen terms of `D` are written
+   field `field sum_i S_i^z`, the convention of `heisenberg_model`: the
+   isotropic exchange at `delta[s]` one, the `XX` coupling at zero. The
+   sixteen terms of `D` are written
    for a shell of `dm[s]` nonzero alone: a shell of the Dm zero keeps
    three terms a bond (`Operator action`). A bond of a site onto itself
    has no Dzyaloshinskii-Moriya term.
  * The builders leave a term of the coefficient zero out, a coefficient
    that is not a number staying: the exchange `S^z S^z` at `j[s]` zero
-   and the two terms of the plane at `j[s]` zero or `delta[s]` one
+   or `delta[s]` zero, and the two terms of the plane at `j[s]` zero
    (`heisenberg_lattice`); the coupling at `j_k` zero (`kondo_lattice`);
    the exchange of a shell at `j[s]` zero (`tj_lattice`); the hopping
    of a shell at `t[s]` zero in every builder and in `lattice_current` and
@@ -1461,7 +1465,7 @@ image.
    `stabilizer(a)`, `holds(a, kx, ky)`, `dimension(kx, ky)` and
    `image_x` and `image_y`, with the amplitude of the image, tell the
    structure; `projection(kx, ky)` gives the structured projection
-   `Kind::Orbits2` and `project` its dense form.
+   `Kind::Orbits2` and `dense_projection` its dense form.
  * On the block the operator acts as on the momentum blocks of
    `Translation`, through `Action::Orbits2`: a vector is lifted by
    scattering the coefficient of a state into the column of its orbit,
@@ -1601,7 +1605,7 @@ sector.
 
 `SuN::member(block, k)` names the members of the bases of a sector one
 after the other, the bases by ascending highest weight and the members
-of a basis by ascending weight; `highest`, `members` and `dimension`
+of a basis by ascending weight; `highest`, `n_members` and `dimension`
 count them. `projection(block, lambda)` is the dense transform onto
 one basis, `casimir(block, lambda)` the quadratic Casimir
 `(1 / dim) Tr sum_{ab} E_ab E_ba - n^2 / N`, which is
@@ -1714,9 +1718,11 @@ start vector, `(theta_j, w_j)` its spectral measure and `E_0` the lowest
 
 ## Shards
 
-A `Shard { index, count }` names one of `count` parts of a call:
-`Shard::new` refuses `count == 0` and `index >= count`, `holds(i)` is
-`i % count == index`, and `Shard::whole()` is the one shard that holds
+A `Shard` names one of `count` parts of a call, `Shard::index` and
+`Shard::count` reading them: the fields are private and `Shard::new`,
+which refuses `count == 0` and `index >= count`, is the only way to build
+one, no entry checking a shard again. `holds(i)` is `i % count == index`,
+and `Shard::whole()` is the one shard that holds
 everything. A call cut into shards gives the result of the whole call,
 bit for bit, once its parts are put together.
 
@@ -1763,7 +1769,7 @@ bit for bit, once its parts are put together.
 
 ## Dynamical correlation functions
 
-The engine of the continued fraction, `src/stochastic/dynamics.rs`,
+The engine of the continued fraction, `src/krylov_spectrum/dynamics.rs`,
 gives the spectra of two operators `a` and `b`, the Fourier transform of
 the correlation `<a(t) b^dag>`, on a grid of frequencies, every line
 broadened by the Lorentzian of the half width `DynamicsOpts::broadening`
@@ -1823,7 +1829,7 @@ states.
 
 ## Optical conductivity and Drude weight
 
-`conductivity` (`src/stochastic/transport.rs`) gives the optical
+`conductivity` (`src/krylov_spectrum/transport.rs`) gives the optical
 conductivity of a lattice from its current `J = dH / dA` and the kinetic
 energy of its bonds `tau = d^2H / dA^2`, the two `lattice_current` and
 `bond_kinetic` of `models` give under the Peierls substitution, in units
@@ -2373,9 +2379,10 @@ is given.
 ## High-harmonic generation
 
 `src/realtime/hhg.rs`: `hhg(space, basis, psi, lattice, hopping, u,
-mu, pulse, axis, dt, nt, omegas, window, krylov)` gives the current
-of the state `psi` on the block `basis` under the pulse `pulse`
-along the axis `axis`, and its spectrum; `Hhg` holds the instants,
+mu, opts)` with `HhgOpts { pulse, axis, dt, nt, omegas, window,
+krylov }` gives the current of the state `psi` on the block `basis`
+under the pulse `opts.pulse` along the axis `opts.axis`, and its
+spectrum; `Hhg` holds the instants,
 the current, the frequencies and the intensity.
 
   * `Pulse { e0, omega, t0, sigma }` is the pulse of Murakami, PRB
@@ -2796,6 +2803,43 @@ Matsubara transform is `imfreq` on every type, `TermList::iomega` and
 errors name the new functions. `reduced_evolution_operator` is removed:
 a caller takes `partial_trace`, which it called. `solve_sc_impurity` is
 public and at the root of the crate.
+
+The fifth stage of the audit remediation, of 2026-12-14, followed the
+review of the names that mean something else than they say, 316 names
+before it and 314 after:
+
+ * `Vertex` `ConnectedTwoParticle`, `Width` `LineWidth`,
+   `TwoParticleChannel` `TwoParticleModes`, and `otoc`
+   `OperatorEvolution::otoc(w, v)`, a method of the evolution;
+ * inside the types `SuN::members` is `n_members`; `Z2::project`,
+   `Translation::project` and `Translation2D::project` are
+   `dense_projection`; `OperatorEvolution::expectation_matrix` is
+   `expectation`; `EigensolverOpts::tol` is `tolerance`; and the
+   `weiss` of a `DmftStep` is the Weiss field the solver was given
+   while `new_weiss` is the one it hands on, `delta` before.
+
+`MatrixRef`, `Matrix::as_view` and `Matrices` are removed: a `DmftStep`
+holds its four lists of matrices as `Vec<Matrix>`. `hhg` takes a
+`HhgOpts` in place of seven of its arguments. `response(state, a, b)`
+evolves its first argument, `<<A; B>>^R`, as `susceptibility` does: a
+caller that asks for `<<B; A>>^R` calls `response(state, b, a)`.
+`Exchange` takes the convention of `heisenberg_model`, the bond
+`j[s] (delta[s] S_i^z S_j^z + S_i^x S_j^x + S_i^y S_j^y)` and the field
+`field sum_i S_i^z`: a caller of the old `delta` takes `1` for the
+isotropic exchange and rescales `j` and `delta` otherwise. `eigh`
+returns `HermiticityViolation` for a matrix that is not Hermitian. The
+fields of `Shard`, the `blocks` of a `Diagonalized` and the `terms` of
+an `Expr` are private, read through `Shard::index`, `Shard::count`,
+`Diagonalized::blocks` and `Expr::terms`; no entry checks a shard
+again. `lindblad` lives in `open_system`. The `stochastic` module is
+cut in two: `krylov_spectrum` holds `dynamics_zero`, `dynamics_low`,
+`conductivity` and the machinery the samplers share, the budgets, the
+draws, the parts and the estimates; `stochastic` keeps `ftlm`, `ltlm`,
+`canonical_tpq`, `dynamics_thermal` and their shards. The solver tests
+of the Lanczos spectra live in `src/iterative/resolvent.rs` and the
+thermal tests of the partial diagonalization in
+`src/diagonalization/partial_thermal.rs`. The messages of the errors
+name the new functions.
 
 ## Errors
 
