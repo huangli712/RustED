@@ -10,16 +10,11 @@
 
 use std::mem::size_of;
 
-use fir::complex::Complex;
-
 use crate::error::Error;
 use crate::krylov_spectrum::{Held, Limits, Path, StartKind};
 use crate::ops::Action;
-use crate::rng::Rng;
 
-use crate::krylov_spectrum::{gaussian_unit, over, path, sample_peak, small_problem, uncountable};
-use crate::rng::mixed;
-use crate::vector::{normalize, project};
+use crate::krylov_spectrum::{over, path, sample_peak, small_problem, uncountable};
 
 /// The number of the start vectors of a block of `dim` states: the
 /// `samples` of a random start, the states of the block for a basis

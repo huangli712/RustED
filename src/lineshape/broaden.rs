@@ -56,12 +56,13 @@ pub enum LineWidth {
 }
 
 impl LineWidth {
-    /// The line shape of the line at the `position`.
-    pub(crate) fn at(&self, broadening: Broadening, position: f64) -> Result<Broadening, Error> {
-        self.check(broadening)?;
+    /// The line shape of the line at the `position`. The width is
+    /// usable: `check` accepted it with the `broadening`, as every
+    /// spectrum does before its lines are drawn.
+    pub(crate) fn at(&self, broadening: Broadening, position: f64) -> Broadening {
         match self {
-            LineWidth::Constant => Ok(broadening),
-            LineWidth::Table(table) => Ok(Broadening::Lorentzian(half_width(table, position))),
+            LineWidth::Constant => broadening,
+            LineWidth::Table(table) => Broadening::Lorentzian(half_width(table, position)),
         }
     }
 
@@ -271,7 +272,7 @@ mod tests {
         let broadening = Broadening::Gaussian(0.3);
         assert!(matches!(
             LineWidth::Constant.at(broadening, 7.0),
-            Ok(Broadening::Gaussian(0.3))
+            Broadening::Gaussian(0.3)
         ));
         assert!(
             LineWidth::Constant
@@ -292,15 +293,14 @@ mod tests {
             (5.0, 0.5),
             (9.0, 0.5),
         ] {
-            match table.at(Broadening::Lorentzian(0.3), position) {
-                Ok(Broadening::Lorentzian(eta)) => {
-                    assert!(
-                        (eta - half).abs() <= 1e-15,
-                        "at {position}: {eta} against {half}"
-                    );
-                }
-                other => panic!("at {position}: {other:?}"),
-            }
+            let Broadening::Lorentzian(eta) = table.at(Broadening::Lorentzian(0.3), position)
+            else {
+                panic!("at {position}: the table does not give a Lorentzian");
+            };
+            assert!(
+                (eta - half).abs() <= 1e-15,
+                "at {position}: {eta} against {half}"
+            );
         }
     }
 
@@ -324,10 +324,6 @@ mod tests {
                     width.check(Broadening::Lorentzian(0.3)),
                     Err(Error::InvalidInput(_))
                 ),
-                "{width:?}"
-            );
-            assert!(
-                width.at(Broadening::Lorentzian(0.3), 1.0).is_err(),
                 "{width:?}"
             );
         }

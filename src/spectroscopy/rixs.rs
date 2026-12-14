@@ -66,16 +66,6 @@ pub struct RixsOpts {
     /// A final state of an excitation energy `E_f - E_m` of at most
     /// this amount is elastic; the channel is dropped by `elastic`.
     pub elastic_tolerance: f64,
-
-    /// `rixs_lanczos` accepts the solution of the resolvent when its
-    /// certified error, relative to the norm of the solution, is at most
-    /// this; `rixs` does not use it.
-    pub tolerance: f64,
-
-    /// The largest number of Krylov vectors `rixs_lanczos` builds for one
-    /// right-hand side: it fails when the certificate does not hold by
-    /// then.
-    pub krylov: usize,
 }
 
 impl RixsOpts {
@@ -208,7 +198,7 @@ pub fn rixs(
                             continue;
                         }
                         let strength = population * scattered.abs_sqr();
-                        let shape = opts.width.at(opts.broadening, loss)?;
+                        let shape = opts.width.at(opts.broadening, loss);
                         for (j, &ell) in opts.loss.iter().enumerate() {
                             intensity[i][j] += strength * line(shape, ell - loss);
                         }
@@ -237,6 +227,7 @@ mod tests {
     use crate::ops::{Elem, Term};
     use crate::spectroscopy::{TransientState, XasOpts};
 
+    use crate::iterative::ResolventOpts;
     use crate::spectroscopy::{rixs_lanczos, rixs_transient, xas_transient};
     use crate::testing::coherent_levels;
 
@@ -367,8 +358,6 @@ mod tests {
             width: LineWidth::Constant,
             elastic: true,
             elastic_tolerance: 0.0,
-            tolerance: 1e-10,
-            krylov: 300,
         }
     }
 
@@ -560,8 +549,6 @@ mod tests {
             width: LineWidth::Constant,
             elastic: true,
             elastic_tolerance: 0.0,
-            tolerance: 1e-10,
-            krylov: 300,
         };
         let found = rixs(&initial, &hole, &d, &d.dagger(), &opts).expect("rixs");
         assert_eq!(found.omega_in, opts.omega_in);
@@ -709,8 +696,6 @@ mod tests {
             width: LineWidth::Constant,
             elastic: true,
             elastic_tolerance: 0.0,
-            tolerance: 1e-10,
-            krylov: 300,
         };
         let found = rixs(&initial, &hole, &d_in, &d_in.dagger(), &opts).expect("rixs");
         let without = RixsOpts {
@@ -779,8 +764,6 @@ mod tests {
             width: LineWidth::Constant,
             elastic: true,
             elastic_tolerance: 0.0,
-            tolerance: 1e-10,
-            krylov: 300,
         };
         let table = opts
             .clone()
@@ -794,6 +777,11 @@ mod tests {
             &d_in,
             &d_in.dagger(),
             &table,
+            &ResolventOpts {
+                tolerance: 1e-10,
+                krylov: 300,
+                ..ResolventOpts::default()
+            },
         )
         .expect("rixs by Lanczos");
         for (i, &omega) in opts.omega_in.iter().enumerate() {
@@ -902,8 +890,6 @@ mod tests {
             width: LineWidth::Constant,
             elastic: true,
             elastic_tolerance: 0.0,
-            tolerance: 1e-10,
-            krylov: 300,
         };
         let found = spectrum(&initial, &hole, &opts);
         for (i, &omega) in opts.omega_in.iter().enumerate() {
@@ -1008,8 +994,6 @@ mod tests {
             width: LineWidth::Constant,
             elastic: true,
             elastic_tolerance: 0.0,
-            tolerance: 1e-10,
-            krylov: 300,
         };
         assert!(rixs(&initial, &hole, &d, &d.dagger(), &good).is_ok());
         assert!(refused(RixsOpts {
@@ -1205,8 +1189,6 @@ mod tests {
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.2),
             width: LineWidth::Constant,
-            tolerance: 1e-10,
-            krylov: 300,
         };
         let plain_xas = xas_transient(&plain, &hole, &d, &xas_opts).expect("xas_transient");
         let turned_xas = xas_transient(&turned, &hole, &d, &xas_opts).expect("xas_transient");
@@ -1248,8 +1230,6 @@ mod tests {
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.2),
             width: LineWidth::Constant,
-            tolerance: 1e-10,
-            krylov: 300,
         };
         let mixed_xas = xas_transient(&mixed, &hole, &d, &xas_opts).expect("xas_transient");
         let one_xas = xas_transient(&one, &hole, &d, &xas_opts).expect("xas_transient");
@@ -1313,8 +1293,6 @@ mod tests {
             width: LineWidth::Constant,
             elastic: true,
             elastic_tolerance: 0.0,
-            tolerance: 1e-10,
-            krylov: 300,
         };
         let (absorption, emission, energies) = (model.absorption, model.emission, model.energies);
         let (mut kept, mut dropped) = (0.0, 0.0);

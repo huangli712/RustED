@@ -336,7 +336,7 @@ pub fn rixs_transient(
                         paths.clear();
                         for (m, &c) in amplitudes.iter().enumerate() {
                             let loss = final_energy - block.evals[m];
-                            let shape = opts.width.at(opts.broadening, loss)?;
+                            let shape = opts.width.at(opts.broadening, loss);
                             if !opts.elastic && loss.abs() <= opts.elastic_tolerance {
                                 paths.push(Complex::ZERO);
                             } else {

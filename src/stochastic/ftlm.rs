@@ -11,8 +11,6 @@ use std::mem::size_of;
 #[cfg(test)]
 use std::cell::RefCell;
 
-use fir::complex::Complex;
-
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
@@ -26,7 +24,7 @@ use super::{Held, Limits, Path, SampleEstimate, StartKind};
 
 use super::ftlm_block::take_block_ftlm;
 use super::ftlm_reduce::assemble;
-use super::{path, sample_peak, samples_of, uncountable};
+use super::{samples_of, uncountable};
 
 #[cfg(test)]
 use super::at_once;
@@ -394,6 +392,8 @@ mod tests {
 
     use std::time::Instant;
 
+    use fir::complex::Complex;
+
     use crate::basis::{Charge, Factor, FactorId, Sector, Spin};
     use crate::blocks::{BlockBasis, Kind, Projection};
     use crate::diagonalization::{DiagOpts, ThermalState};
@@ -411,6 +411,8 @@ mod tests {
     use crate::models::{heisenberg_model, hubbard_chain};
     use crate::ops::{allocations, forget_allocations};
     use crate::symmetry::build_blocks;
+
+    use super::super::{path, sample_peak};
 
     use crate::testing::hubbard;
     use crate::testing::hubbard_ring;

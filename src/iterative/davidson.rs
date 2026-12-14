@@ -29,6 +29,7 @@ use crate::dense::eigh;
 use crate::vector::{inner, norm, normalize, project, random_unit};
 
 use super::eigensolver::{admit, complement, note_pass, retained, validate, verified};
+use super::krylov::image;
 
 /// Smallest magnitude of a denominator `D - theta` of a Jacobi
 /// correction, this fraction of the range of the diagonal.
@@ -292,16 +293,9 @@ impl Search<'_> {
     /// Returns `Error::InvalidInput` for a product of another length than
     /// the space, and the errors of the operator.
     fn product(&self, v: &[Complex], tally: &mut Tally) -> Result<Vec<Complex>, Error> {
-        let image = (self.matvec)(v)?;
-        if image.len() != self.dim {
-            return Err(Error::InvalidInput(format!(
-                "davidson: the product returns {} elements on a space of dimension {}",
-                image.len(),
-                self.dim
-            )));
-        }
+        let product = image(self.matvec, v, "davidson")?;
         tally.products += 1;
-        Ok(image)
+        Ok(product)
     }
 
     /// A pseudo-random vector of the unit norm, orthogonal to the

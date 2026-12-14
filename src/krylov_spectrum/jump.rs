@@ -105,13 +105,13 @@ impl<'a> Places<'a> {
     }
 
     /// What the Hamiltonians hold.
-    pub(super) fn bytes(&self) -> usize {
+    pub(crate) fn bytes(&self) -> usize {
         self.found.iter().flatten().map(Place::bytes).sum()
     }
 }
 
 /// How an operator acts from a block.
-pub(super) enum Jump<'a> {
+pub(crate) enum Jump<'a> {
     /// Into the block itself, a Fock sector the operator maps into
     /// itself.
     Within(Action<'a>),
@@ -133,7 +133,7 @@ pub(super) enum Jump<'a> {
 impl Jump<'_> {
     /// The block the operator maps into, the block itself for one it
     /// maps into itself, none when every application vanishes.
-    pub(super) fn target(&self, source: usize) -> Option<usize> {
+    pub(crate) fn target(&self, source: usize) -> Option<usize> {
         match self {
             Jump::Within(_) => Some(source),
             Jump::Leaves { to, .. } => Some(*to),
@@ -142,7 +142,7 @@ impl Jump<'_> {
     }
 
     /// What the operator holds.
-    pub(super) fn bytes(&self) -> usize {
+    pub(crate) fn bytes(&self) -> usize {
         match self {
             Jump::Within(action) => action.bytes(),
             Jump::Leaves { table, .. } => table.bytes(),
@@ -161,7 +161,7 @@ impl Jump<'_> {
     /// Returns `Error::InvalidInput` when the image of the operator leaves the
     /// block it is taken to, and the errors of the lifting of the vector, of
     /// the transition table and of the restriction.
-    pub(super) fn apply(
+    pub(crate) fn apply(
         &self,
         caller: &str,
         x: &[Complex],
@@ -202,7 +202,7 @@ impl Jump<'_> {
 /// Returns `Error::InvalidInput` when the block the operator maps the block
 /// `source` into is not among the `blocks`, and the errors of the operator on
 /// the block and of the transition table.
-pub(super) fn jump_of<'a>(
+pub(crate) fn jump_of<'a>(
     caller: &str,
     space: &'a Space,
     blocks: &'a [BlockBasis],

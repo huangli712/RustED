@@ -27,7 +27,7 @@ use super::sample_peak;
 
 use super::ftlm::{Contribution, Ftlm, FtlmCall, FtlmOpts, Progression};
 use super::ftlm_block::Whole;
-use super::ftlm_reduce::Source;
+use super::ftlm_reduce::{Source, ftlm_reduction_bytes};
 use super::{Kept, Part, Words};
 
 use super::ftlm::{check_ftlm, contribution_bytes};
@@ -405,19 +405,18 @@ fn gather(parts: &[FtlmPart]) -> Result<Gathered<'_>, Error> {
     // the rows of the reduction of all the parts, the covariance and the
     // outputs: within the dense budget, checked before the samples are
     let width = first.observables + 3;
-    let reduction = parts
+    let count = parts
         .iter()
         .try_fold(0usize, |sum, part| sum.checked_add(part.samples.len()))
-        .and_then(|count| {
-            width
-                .checked_mul(8)?
-                .checked_add(size_of::<Vec<f64>>())?
-                .checked_add(size_of::<&FtlmSample>())?
-                .checked_mul(count)
-        })
-        .and_then(|n| n.checked_add(width.checked_mul(width)?.checked_mul(8)?))
-        .and_then(|n| n.checked_add(first.betas.len().checked_mul(size_of::<Ftlm>())?))
         .ok_or(uncountable(DENSE_BUDGET))?;
+    let reduction = ftlm_reduction_bytes(
+        first.observables,
+        first.betas.len(),
+        count,
+        0,
+        size_of::<&FtlmSample>(),
+        DENSE_BUDGET,
+    )?;
     if reduction > DENSE_BUDGET {
         return Err(Error::CapacityExceeded {
             requested: reduction,

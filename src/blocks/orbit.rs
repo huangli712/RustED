@@ -31,6 +31,14 @@ pub(crate) struct Orbit {
     pub(crate) stabilizer: f64,
 }
 
+/// The positions of the sector the orbits of the `paths` cover, in their
+/// order.
+pub(super) fn positions<'a>(paths: impl Iterator<Item = &'a [(usize, Complex)]>) -> Vec<usize> {
+    paths
+        .flat_map(|path| path.iter().map(|&(position, _)| position))
+        .collect()
+}
+
 /// The orbits of the states of a sector that the momentum
 /// `2 pi momentum / order` holds, in the order of the sector: each one
 /// is a column of the projection, `p^(-1/2) sum_r e^{-i k r} T^r |s>`.
@@ -163,10 +171,7 @@ impl OrbitBasis {
 
     /// The positions of the sector the orbits cover.
     pub(crate) fn positions(&self) -> Vec<usize> {
-        self.orbits
-            .iter()
-            .flat_map(|orbit| orbit.path.iter().map(|&(position, _)| position))
-            .collect()
+        positions(self.orbits.iter().map(|orbit| orbit.path.as_slice()))
     }
 
     /// The dense transform of the projection on a sector of `rows`

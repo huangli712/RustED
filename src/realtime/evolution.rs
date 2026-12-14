@@ -23,7 +23,7 @@ use crate::budget::DENSE_BUDGET;
 use crate::budget::{dense, ensure};
 use crate::dense::eigh;
 
-use super::history::{History, Stored, history, two_time};
+use super::history::{History, Stored, two_time};
 use super::kernel::{
     Carrier, Layout, Propagator, Steps, carried, check_matrix, propagator, same_matrix,
 };
@@ -830,6 +830,8 @@ mod tests {
     use crate::testing::Rng;
 
     use crate::testing::{fock_blocks, hermitian, hubbard, thermal};
+
+    use super::super::history::history;
 
     /// A space of `n` fermionic modes.
     fn fermions(n: usize) -> Space {

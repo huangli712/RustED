@@ -18,6 +18,8 @@ use crate::basis::Sector;
 use crate::dense::Matrix;
 use crate::error::Error;
 
+use super::orbit::positions;
+
 /// An orbit of the states of the sector under two commuting translations
 /// `x` and `y`, its amplitudes being exactly `+1` or `-1`.
 #[derive(Clone, PartialEq)]
@@ -269,10 +271,7 @@ impl Orbit2Basis {
 
     /// The positions of the sector the orbits cover.
     pub(crate) fn positions(&self) -> Vec<usize> {
-        self.orbits
-            .iter()
-            .flat_map(|orbit| orbit.path.iter().map(|&(position, _)| position))
-            .collect()
+        positions(self.orbits.iter().map(|orbit| orbit.path.as_slice()))
     }
 
     /// The dense transform of the projection on a sector of `rows`

@@ -108,13 +108,7 @@ impl Pass<'_> {
         let mut restarted = false;
         loop {
             basis.push(v.clone());
-            let mut w = matvec(&v)?;
-            if w.len() != dim {
-                return Err(Error::InvalidInput(format!(
-                    "lanczos: the product returns {} elements on a space of dimension {dim}",
-                    w.len()
-                )));
-            }
+            let mut w = image(matvec, &v, "lanczos")?;
             session.tally.products += 1;
             let alpha = inner(&v, &w).re;
             for (x, &y) in w.iter_mut().zip(&v) {

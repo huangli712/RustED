@@ -179,6 +179,45 @@ fn thermodynamics(beta: f64, e_ref: f64, sums: &Sums) -> Ftlm {
     }
 }
 
+/// The bytes the reduction of `count` samples of `observables`
+/// observables at `betas` inverse temperatures takes beside the `held`
+/// bytes: the rows of one inverse temperature, `8` bytes a number, the
+/// list that holds them and the `extra` bytes of a sample beside its
+/// row, the covariance of `3 + observables` numbers squared and the
+/// outputs, one `Ftlm` an inverse temperature.
+///
+/// # Errors
+/// Returns `Error::CapacityExceeded` for a byte count no `usize` can
+/// hold.
+pub(super) fn ftlm_reduction_bytes(
+    observables: usize,
+    betas: usize,
+    count: usize,
+    held: usize,
+    extra: usize,
+    limit: usize,
+) -> Result<usize, Error> {
+    let width = observables.checked_add(3);
+    let row = width
+        .and_then(|n| n.checked_mul(8))
+        .and_then(|n| n.checked_add(size_of::<Vec<f64>>()))
+        .and_then(|n| n.checked_add(extra));
+    row.and_then(|row| count.checked_mul(row))
+        .and_then(|rows| held.checked_add(rows))
+        .and_then(|n| {
+            width
+                .and_then(|width| width.checked_mul(width))
+                .and_then(|square| square.checked_mul(8))
+                .and_then(|square| n.checked_add(square))
+        })
+        .and_then(|n| {
+            betas
+                .checked_mul(size_of::<Ftlm>())
+                .and_then(|outputs| n.checked_add(outputs))
+        })
+        .ok_or(uncountable(limit))
+}
+
 /// The thermodynamics of the samples of a run at every inverse
 /// temperature of `betas`, for `observables` observables: the sums
 /// shifted by the lowest Ritz value met, `E_min`, summed as `ftlm` sums
@@ -217,20 +256,8 @@ pub(super) fn assemble(
     }
     // the rows of one inverse temperature, the covariance and the outputs
     // beside the kept contributions
-    let row = observables
-        .checked_add(3)
-        .and_then(|n| n.checked_mul(8))
-        .and_then(|n| n.checked_add(size_of::<Vec<f64>>()))
-        .and_then(|n| n.checked_add(extra))
-        .ok_or(uncountable(limit))?;
-    let rows = count
-        .and_then(|n| n.checked_mul(row))
-        .ok_or(uncountable(limit))?;
-    let needed = held
-        .checked_add(rows)
-        .and_then(|n| n.checked_add(width.checked_mul(width)?.checked_mul(8)?))
-        .and_then(|n| n.checked_add(betas.len().checked_mul(size_of::<Ftlm>())?))
-        .ok_or(uncountable(limit))?;
+    let count = count.ok_or(uncountable(limit))?;
+    let needed = ftlm_reduction_bytes(observables, betas.len(), count, held, extra, limit)?;
     if needed > limit {
         return Err(Error::CapacityExceeded {
             requested: needed,

@@ -18,7 +18,7 @@ use crate::ops::{Elem, Expr};
 use crate::solver::lanczos::LanczosSolver;
 use crate::solver::types::{BathMethod, ImpurityInput, ScImpurityOutput, SolverMode};
 
-use crate::bath::{check as check_levels, couplings, delta as delta_nambu, fit as fit_nambu};
+use crate::bath::{check as check_levels, couplings, fit as fit_nambu};
 use crate::diagonalization::diagonalize;
 use crate::greens::{anomalous_single, iomega, lehmann_single};
 use crate::solver::lanczos::correlators;
@@ -350,6 +350,7 @@ fn check_sc(input: &ScImpurityInput) -> Result<usize, Error> {
 mod tests {
     use super::*;
 
+    use crate::bath::delta as delta_nambu;
     use crate::dense::eigh;
     use crate::grid::uniform_grid;
     use crate::solver::full_spectrum::FullSpectrumSolver;

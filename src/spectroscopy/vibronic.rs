@@ -125,7 +125,7 @@ pub fn xas_vibronic(
                 continue;
             }
             let at = position - shift + n as f64 * phonon.omega0;
-            let shape = opts.width.at(opts.broadening, at)?;
+            let shape = opts.width.at(opts.broadening, at);
             lines.push((at, weight * factor, shape));
         }
     }
@@ -366,8 +366,6 @@ mod tests {
             cutoff: 0.0,
             broadening: shape,
             width: LineWidth::Constant,
-            tolerance: 1e-10,
-            krylov: 300,
         }
     }
 
@@ -574,7 +572,7 @@ mod tests {
                         })
                     })
                     .map(|(at, weight)| {
-                        let shape = opts.width.at(opts.broadening, at).expect("the shape");
+                        let shape = opts.width.at(opts.broadening, at);
                         weight * line(shape, omega - at)
                     })
                     .sum()

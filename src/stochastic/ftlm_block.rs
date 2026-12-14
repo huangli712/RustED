@@ -9,7 +9,6 @@ use std::mem::size_of;
 
 use fir::complex::Complex;
 
-use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::ops::{Action, Expr};
@@ -331,7 +330,7 @@ fn operator<'a>(
 mod tests {
     use super::*;
 
-    use crate::basis::{FactorId, Spin};
+    use crate::basis::{FactorId, Space, Spin};
     use crate::blocks::{BlockBasis, Kind};
     use crate::ops::{Elem, Term};
     use crate::symmetry::SymmetryMethod;

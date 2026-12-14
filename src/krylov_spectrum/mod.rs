@@ -21,9 +21,7 @@ mod sampling;
 mod transport;
 mod zero;
 
-pub use dynamics::{
-    Dynamics, DynamicsLowOpts, DynamicsTerminator, DynamicsThermalOpts, DynamicsZeroOpts,
-};
+pub use dynamics::{Dynamics, DynamicsLowOpts, DynamicsTerminator, DynamicsZeroOpts};
 pub use estimate::{SampleEstimate, StartKind};
 pub use transport::{Drude, Transport, TransportOpts};
 
@@ -32,15 +30,17 @@ pub use transport::conductivity;
 pub use zero::dynamics_zero;
 
 pub(crate) use block::{Held, Limits, Operators, Path};
-pub(crate) use dynamics::{Call, Engine, Sample};
+pub(crate) use dynamics::{Call, Engine, Lines};
+pub(crate) use jump::{Jump, Place, Places};
 pub(crate) use parts::{Kept, Part, Words};
 
-pub(crate) use admission::{check_betas, check_broadening, check_frequency, check_krylov, counted};
+pub(crate) use admission::{
+    admitted, check_betas, check_broadening, check_frequency, check_krylov, counted,
+};
 
 #[cfg(test)]
 pub(crate) use block::at_once;
-pub(crate) use block::{
-    gaussian_start, gaussian_unit, over, path, sample_peak, small_problem, uncountable,
-};
+pub(crate) use block::{gaussian_start, over, path, sample_peak, small_problem, uncountable};
+pub(crate) use continued::lines_bytes;
+pub(crate) use jump::jump_of;
 pub(crate) use parts::{distinct, splice};
-pub(crate) use sampling::take_blocks;

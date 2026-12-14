@@ -29,15 +29,6 @@ use crate::spectroscopy::common::{check_common, check_grid};
 use crate::spectroscopy::rixs::check;
 use crate::vector::inner;
 
-/// What certifies a solution of the resolvent.
-struct Certificate {
-    /// The relative error accepted.
-    tolerance: f64,
-
-    /// The largest number of Krylov vectors.
-    krylov: usize,
-}
-
 /// A one-core-hole block on the Lanczos path: a Fock block, its product
 /// sparse.
 struct Hole {
@@ -88,8 +79,9 @@ struct Path<'a> {
     /// The half width of the lifetime of the core hole, `Im z`.
     gamma: f64,
 
-    /// What certifies a solution of the resolvent.
-    certificate: Certificate,
+    /// The options of the resolvent: the tolerance certifies a solution,
+    /// the budget bounds the Krylov basis.
+    lanczos: ResolventOpts,
 }
 
 impl<'a> Path<'a> {
@@ -99,7 +91,7 @@ impl<'a> Path<'a> {
     /// # Errors
     /// Returns `Error::InvalidInput` for a spectrum of another space, a
     /// projected block, blocks sharing a state, a `gamma` that is not
-    /// finite and positive and a certificate without a positive
+    /// finite and positive and `lanczos` without a positive
     /// tolerance or without any Krylov vector, and the errors of
     /// `Expr::transitions` for a Hamiltonian that leaves a block or is
     /// not Hermitian.
@@ -110,7 +102,7 @@ impl<'a> Path<'a> {
         blocks: &[BlockBasis],
         edge: f64,
         gamma: f64,
-        certificate: Certificate,
+        lanczos: ResolventOpts,
     ) -> Result<Path<'a>, Error> {
         let first = initial.diagonalized();
         if first.space != *space {
@@ -124,13 +116,13 @@ impl<'a> Path<'a> {
                 "the half width of the lifetime of the core hole must be finite and positive, got {gamma}"
             )));
         }
-        if !certificate.tolerance.is_finite() || certificate.tolerance <= 0.0 {
+        if !lanczos.tolerance.is_finite() || lanczos.tolerance <= 0.0 {
             return Err(Error::InvalidInput(format!(
                 "the tolerance must be finite and positive, got {}",
-                certificate.tolerance
+                lanczos.tolerance
             )));
         }
-        if certificate.krylov == 0 {
+        if lanczos.krylov == 0 {
             return Err(Error::InvalidInput(
                 "at least one Krylov vector is needed".to_owned(),
             ));
@@ -179,7 +171,7 @@ impl<'a> Path<'a> {
             union,
             edge,
             gamma,
-            certificate,
+            lanczos,
         })
     }
 
@@ -245,14 +237,9 @@ impl<'a> Path<'a> {
                 continue;
             }
             let product = |x: &[Complex]| hole.product.matvec(x);
-            // the public resolvent bounds the Krylov basis by the dense
-            // budget before anything is built
-            let opts = ResolventOpts {
-                krylov: self.certificate.krylov,
-                tolerance: self.certificate.tolerance,
-                ..ResolventOpts::default()
-            };
-            let solved = resolvent(b.len(), product, &b, shifts, &opts)?;
+            // the public resolvent bounds the Krylov basis by the budget
+            // before anything is built
+            let solved = resolvent(b.len(), product, &b, shifts, &self.lanczos)?;
             for (x, s) in out.iter_mut().zip(solved) {
                 for (&u, z) in hole.places.iter().zip(s) {
                     x[u] = z;
@@ -383,15 +370,14 @@ fn positions(sector: &Sector, union: &Sector) -> Result<Vec<usize>, Error> {
 /// `I(omega) = sum_m p_m -(1 / pi) Im <m| D^dag (z_m - H_h)^-1 D |m>`.
 /// The hole blocks are Fock blocks, the blocks of the `initial` spectrum
 /// may be projected. The populations, the `cutoff` and the `edge` are
-/// those of `xas`; `tolerance` and `krylov` certify the solutions of the
-/// resolvent.
+/// those of `xas`; `lanczos` certifies the solutions of the resolvent.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for the errors of `xas` about the
 /// options, for a broadening that is not Lorentzian or a table of
 /// widths, the errors of
 /// the Lanczos path about the hole blocks, `Error::NotConverged` when a
-/// solution of the resolvent is not certified within `opts.krylov`
+/// solution of the resolvent is not certified within `lanczos.krylov`
 /// vectors, and the errors of `Expr::transitions`.
 pub fn xas_lanczos(
     initial: &ThermalState,
@@ -400,6 +386,7 @@ pub fn xas_lanczos(
     hole_blocks: &[BlockBasis],
     d: &Expr,
     opts: &XasOpts,
+    lanczos: &ResolventOpts,
 ) -> Result<SpectralCurve, Error> {
     check_grid(&opts.omega, "energies")?;
     check_common(opts.edge, opts.cutoff, opts.broadening)?;
@@ -422,10 +409,7 @@ pub fn xas_lanczos(
         hole_blocks,
         opts.edge,
         gamma,
-        Certificate {
-            tolerance: opts.tolerance,
-            krylov: opts.krylov,
-        },
+        *lanczos,
     )?;
     let first = initial.diagonalized();
     let z = initial.shifted_partition_function();
@@ -459,13 +443,14 @@ pub fn xas_lanczos(
 /// amplitudes, the energy losses and the line of the final states are
 /// those of `rixs`. The hole blocks are Fock blocks, the blocks of the
 /// `initial` spectrum may be projected. The options are those of `rixs`;
-/// `tolerance` and `krylov` certify the solutions of the resolvent.
+/// `lanczos` certifies the solutions of the resolvent.
 ///
 /// # Errors
 /// Returns the errors of `rixs` about the options, the errors of the
 /// Lanczos path about the hole blocks, `Error::NotConverged` when a
-/// solution of the resolvent is not certified within `opts.krylov`
+/// solution of the resolvent is not certified within `lanczos.krylov`
 /// vectors, and the errors of `Expr::transitions`.
+#[allow(clippy::too_many_arguments)]
 pub fn rixs_lanczos(
     initial: &ThermalState,
     h_hole: &Expr,
@@ -474,6 +459,7 @@ pub fn rixs_lanczos(
     d_in: &Expr,
     d_out: &Expr,
     opts: &RixsOpts,
+    lanczos: &ResolventOpts,
 ) -> Result<SpectralCurve2D, Error> {
     check(opts)?;
     let path = Path::new(
@@ -483,10 +469,7 @@ pub fn rixs_lanczos(
         hole_blocks,
         opts.edge,
         opts.gamma_h,
-        Certificate {
-            tolerance: opts.tolerance,
-            krylov: opts.krylov,
-        },
+        *lanczos,
     )?;
     let emission = Emission::new(&path, d_out)?;
     let first = initial.diagonalized();
@@ -521,7 +504,7 @@ pub fn rixs_lanczos(
                             continue;
                         }
                         let strength = population * scattered.abs_sqr();
-                        let shape = opts.width.at(opts.broadening, loss)?;
+                        let shape = opts.width.at(opts.broadening, loss);
                         for (j, &ell) in opts.loss.iter().enumerate() {
                             intensity[i][j] += strength * line(shape, ell - loss);
                         }
@@ -736,12 +719,22 @@ mod tests {
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.3),
             width: LineWidth::Constant,
-            tolerance: 1e-11,
-            krylov: 270,
         };
         let expected = xas(&initial, &hole, &d_in, &xas_opts).expect("xas");
-        let found = xas_lanczos(&initial, &h, &space, &blocks(&holes), &d_in, &xas_opts)
-            .expect("xas_lanczos");
+        let found = xas_lanczos(
+            &initial,
+            &h,
+            &space,
+            &blocks(&holes),
+            &d_in,
+            &xas_opts,
+            &ResolventOpts {
+                tolerance: 1e-11,
+                krylov: 270,
+                ..ResolventOpts::default()
+            },
+        )
+        .expect("xas_lanczos");
         assert!(expected.intensity.iter().all(|i| i.is_finite()));
         assert!(expected.intensity.iter().fold(0.0_f64, |p, &x| p.max(x)) > 0.1);
         assert!(agree(&found.intensity, &expected.intensity, 1e-10));
@@ -756,8 +749,6 @@ mod tests {
             width: LineWidth::Constant,
             elastic: false,
             elastic_tolerance: 0.05,
-            tolerance: 1e-11,
-            krylov: 270,
         };
         let expected = rixs(&initial, &hole, &d_in, &d_out, &rixs_opts).expect("rixs");
         let found = rixs_lanczos(
@@ -768,6 +759,11 @@ mod tests {
             &d_in,
             &d_out,
             &rixs_opts,
+            &ResolventOpts {
+                tolerance: 1e-11,
+                krylov: 270,
+                ..ResolventOpts::default()
+            },
         )
         .expect("rixs_lanczos");
         let peak = expected
@@ -814,8 +810,6 @@ mod tests {
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.3),
             width: LineWidth::Constant,
-            tolerance: 1e-11,
-            krylov: 270,
         };
         // a Gaussian line needs the eigenstates
         assert!(matches!(
@@ -828,6 +822,11 @@ mod tests {
                 &XasOpts {
                     broadening: Broadening::Gaussian(0.3),
                     ..xas_opts.clone()
+                },
+                &ResolventOpts {
+                    tolerance: 1e-11,
+                    krylov: 270,
+                    ..ResolventOpts::default()
                 }
             ),
             Err(Error::InvalidInput(_))
@@ -840,22 +839,73 @@ mod tests {
             Projection::new(holes[0].clone(), column).expect("projection"),
         )];
         assert!(matches!(
-            xas_lanczos(&initial, &h, &space, &projected, &d_in, &xas_opts),
+            xas_lanczos(
+                &initial,
+                &h,
+                &space,
+                &projected,
+                &d_in,
+                &xas_opts,
+                &ResolventOpts {
+                    tolerance: 1e-11,
+                    krylov: 270,
+                    ..ResolventOpts::default()
+                }
+            ),
             Err(Error::InvalidInput(_))
         ));
         // hole blocks sharing a state
         let twice = blocks(&[holes[0].clone(), holes[0].clone()]);
         assert!(matches!(
-            xas_lanczos(&initial, &h, &space, &twice, &d_in, &xas_opts),
+            xas_lanczos(
+                &initial,
+                &h,
+                &space,
+                &twice,
+                &d_in,
+                &xas_opts,
+                &ResolventOpts {
+                    tolerance: 1e-11,
+                    krylov: 270,
+                    ..ResolventOpts::default()
+                }
+            ),
             Err(Error::InvalidInput(_))
         ));
         // a Hamiltonian that is not Hermitian
         let tilted = h.clone() + excitation(0, 2);
-        assert!(xas_lanczos(&initial, &tilted, &space, &blocks(&holes), &d_in, &xas_opts).is_err());
+        assert!(
+            xas_lanczos(
+                &initial,
+                &tilted,
+                &space,
+                &blocks(&holes),
+                &d_in,
+                &xas_opts,
+                &ResolventOpts {
+                    tolerance: 1e-11,
+                    krylov: 270,
+                    ..ResolventOpts::default()
+                }
+            )
+            .is_err()
+        );
         // a spectrum of another space
         let other = fermions(4);
         assert!(matches!(
-            xas_lanczos(&initial, &h, &other, &blocks(&holes), &d_in, &xas_opts),
+            xas_lanczos(
+                &initial,
+                &h,
+                &other,
+                &blocks(&holes),
+                &d_in,
+                &xas_opts,
+                &ResolventOpts {
+                    tolerance: 1e-11,
+                    krylov: 270,
+                    ..ResolventOpts::default()
+                }
+            ),
             Err(Error::InvalidInput(_))
         ));
         // a tolerance no rounding reaches
@@ -866,9 +916,11 @@ mod tests {
                 &space,
                 &blocks(&holes),
                 &d_in,
-                &XasOpts {
+                &XasOpts { ..xas_opts.clone() },
+                &ResolventOpts {
                     tolerance: 1e-20,
-                    ..xas_opts.clone()
+                    krylov: 270,
+                    ..ResolventOpts::default()
                 }
             ),
             Err(Error::NotConverged { .. })
@@ -908,9 +960,10 @@ mod tests {
             gamma: 0.3,
             // as many Krylov vectors as states: 12870 * 16 * 12870 bytes,
             // beyond the 2 GiB of the dense budget
-            certificate: Certificate {
+            lanczos: ResolventOpts {
                 tolerance: 1e-6,
                 krylov: dim,
+                ..ResolventOpts::default()
             },
         };
         // the absorption carries the first state into the first state of

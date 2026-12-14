@@ -34,16 +34,6 @@ pub struct XasOpts {
     /// Whether every line takes the width of the broadening, or the
     /// Lorentzian half width a table gives at its position.
     pub width: LineWidth,
-
-    /// `xas_lanczos` accepts the solution of the resolvent when its
-    /// certified error, relative to the norm of the solution, is at most
-    /// this; `xas` does not use it.
-    pub tolerance: f64,
-
-    /// The largest number of Krylov vectors `xas_lanczos` builds for one
-    /// right-hand side: it fails when the certificate does not hold by
-    /// then.
-    pub krylov: usize,
 }
 
 impl XasOpts {
@@ -99,7 +89,7 @@ pub fn xas(
     // integrated intensity and their line shape
     let mut lines = Vec::new();
     for &(position, intensity) in &collect(initial, hole, d, opts.edge, opts.cutoff)? {
-        let shape = opts.width.at(opts.broadening, position)?;
+        let shape = opts.width.at(opts.broadening, position);
         lines.push((position, intensity, shape));
     }
     let intensity = broaden(&opts.omega, &lines);
@@ -132,6 +122,7 @@ mod tests {
 
     use crate::atomic::{coulomb_expr, spin_orbit};
     use crate::dense::eigh;
+    use crate::iterative::ResolventOpts;
     use crate::spectroscopy::{rixs, rixs_transient, xas_lanczos, xas_transient};
     use crate::testing::coherent_levels;
 
@@ -282,8 +273,6 @@ mod tests {
             cutoff: 0.0,
             broadening: Broadening::Gaussian(0.1),
             width: LineWidth::Constant,
-            tolerance: 1e-10,
-            krylov: 300,
         };
         let found = xas(&initial, &second, &d, &opts).expect("xas");
         assert_eq!(found.omega, omega);
@@ -365,8 +354,6 @@ mod tests {
             cutoff: 0.0,
             broadening: Broadening::Gaussian(0.05),
             width: LineWidth::Constant,
-            tolerance: 1e-10,
-            krylov: 300,
         };
         let found = xas(&initial, &second, &d, &opts).expect("xas");
         let expected: Vec<f64> = omega
@@ -483,8 +470,6 @@ mod tests {
                 cutoff,
                 broadening: Broadening::Lorentzian(0.2),
                 width: LineWidth::Constant,
-                tolerance: 1e-10,
-                krylov: 300,
             };
             let spectrum = xas(&initial, &second, &d, &opts).expect("xas");
             let expected: Vec<f64> = opts
@@ -527,8 +512,6 @@ mod tests {
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.2),
             width: LineWidth::Constant,
-            tolerance: 1e-10,
-            krylov: 300,
         };
         // the spectrum averaged over the channels of the light
         let spectrum = |light: &IncidentLight, direction: Option<[f64; 3]>| -> Vec<f64> {
@@ -622,8 +605,6 @@ mod tests {
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.1),
             width: LineWidth::Constant,
-            tolerance: 1e-10,
-            krylov: 300,
         };
         assert!(xas(&initial, &second, &d, &good).is_ok());
         assert!(refused(XasOpts {
@@ -704,8 +685,6 @@ mod tests {
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.3),
             width: LineWidth::Constant,
-            tolerance: 1e-10,
-            krylov: 300,
         };
         let plain = xas(&initial, &hole, &d, &opts).expect("xas");
         let expected: Vec<f64> = opts
@@ -792,9 +771,36 @@ mod tests {
         // the Lanczos path and the transient spectrum take no table
         let table = opts.clone().width(LineWidth::Table(vec![(0.0, 0.1)]));
         let blocks = blocks(std::slice::from_ref(&excited));
-        assert!(xas_lanczos(&initial, &h, &space, &blocks, &d, &opts).is_ok());
+        assert!(
+            xas_lanczos(
+                &initial,
+                &h,
+                &space,
+                &blocks,
+                &d,
+                &opts,
+                &ResolventOpts {
+                    tolerance: 1e-10,
+                    krylov: 300,
+                    ..ResolventOpts::default()
+                }
+            )
+            .is_ok()
+        );
         assert!(matches!(
-            xas_lanczos(&initial, &h, &space, &blocks, &d, &table),
+            xas_lanczos(
+                &initial,
+                &h,
+                &space,
+                &blocks,
+                &d,
+                &table,
+                &ResolventOpts {
+                    tolerance: 1e-10,
+                    krylov: 300,
+                    ..ResolventOpts::default()
+                }
+            ),
             Err(Error::InvalidInput(_))
         ));
         let rho = thermal(&initial);
@@ -871,8 +877,6 @@ mod tests {
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.2),
             width: LineWidth::Constant,
-            tolerance: 1e-10,
-            krylov: 300,
         };
         let rixs_opts = RixsOpts {
             omega_in: grid(2.0, 0.25, 40),
@@ -884,8 +888,6 @@ mod tests {
             width: LineWidth::Constant,
             elastic: true,
             elastic_tolerance: 0.0,
-            tolerance: 1e-10,
-            krylov: 300,
         };
         let expected_xas = xas(&state, &hole, &d, &xas_opts).expect("xas");
         let expected_rixs = rixs(&state, &hole, &d, &d.dagger(), &rixs_opts).expect("rixs");
@@ -951,8 +953,6 @@ mod tests {
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(gamma),
             width: LineWidth::Constant,
-            tolerance: 1e-10,
-            krylov: 300,
         };
         let found = xas_transient(&rho, &hole, &d, &xas_opts).expect("xas_transient");
         // the dense reference: the lowest eigenstate of the ground sector
@@ -1007,8 +1007,6 @@ mod tests {
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(gamma),
             width: LineWidth::Constant,
-            tolerance: 1e-10,
-            krylov: 300,
         };
         for t in [0.0, 0.37, 1.3] {
             let rho = TransientState::from_real_time(&model.quench, t).expect("transient");
@@ -1072,8 +1070,6 @@ mod tests {
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(gamma),
             width: LineWidth::Constant,
-            tolerance: 1e-10,
-            krylov: 300,
         };
         let (absorption, energies) = (model.absorption, model.energies);
         // the matrix of the coherences `rho_{m m'}(t)`, with or without
@@ -1232,8 +1228,6 @@ mod tests {
                     cutoff: 0.0,
                     broadening: Broadening::Lorentzian(0.2),
                     width: LineWidth::Constant,
-                    tolerance: 1e-10,
-                    krylov: 300,
                 }
             ),
             Err(Error::InvalidInput(_))

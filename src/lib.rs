@@ -138,8 +138,8 @@ pub use iterative::{
     PropagatorOpts, ResolventOpts,
 };
 pub use krylov_spectrum::{
-    Drude, Dynamics, DynamicsLowOpts, DynamicsTerminator, DynamicsThermalOpts, DynamicsZeroOpts,
-    SampleEstimate, StartKind, Transport, TransportOpts,
+    Drude, Dynamics, DynamicsLowOpts, DynamicsTerminator, DynamicsZeroOpts, SampleEstimate,
+    StartKind, Transport, TransportOpts,
 };
 pub use lineshape::{Broadening, LineWidth};
 pub use models::{
@@ -166,7 +166,8 @@ pub use spectroscopy::{
 };
 pub use statmech::{DiagonalEnsemble, LevelStatistics};
 pub use stochastic::{
-    DynamicsPart, Ftlm, FtlmOpts, FtlmPart, Ltlm, LtlmOpts, Tpq, TpqOpts, TpqState,
+    DynamicsPart, DynamicsThermalOpts, Ftlm, FtlmOpts, FtlmPart, Ltlm, LtlmOpts, Tpq, TpqOpts,
+    TpqState,
 };
 pub use symmetry::{
     CombinationStatus, DihedralIrrep, FockPartition, KramersPartners, PartitionOpts, PointGroup,

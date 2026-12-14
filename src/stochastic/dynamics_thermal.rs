@@ -26,7 +26,7 @@ use super::{stratified, uncountable};
 use super::{Call, Dynamics, DynamicsTerminator, DynamicsThermalOpts, Engine, Limits, Sample};
 use super::{Kept, Part, Words};
 
-use super::{check_betas, check_broadening, check_frequency, check_krylov, counted, take_blocks};
+use super::{check_betas, check_broadening, check_frequency, check_krylov, take_blocks};
 use super::{distinct, splice};
 
 /// How `dynamics_merge` names a start vector and its rows.
@@ -105,6 +105,37 @@ fn manifest_of(blocks: &[BlockBasis], samples: usize) -> Vec<ThermalManifest> {
         .collect()
 }
 
+/// The bytes the reduction of `count` samples of `width` frequencies at
+/// `betas` inverse temperatures takes beside the `held` bytes: the rows
+/// of one inverse temperature, `8` bytes a number, the list that holds
+/// them and a sample pointer a sample, and the outputs, a spectrum of
+/// `width` complex numbers, its norm and an estimate an inverse
+/// temperature.
+///
+/// # Errors
+/// Returns `Error::CapacityExceeded` for a byte count no `usize` can
+/// hold.
+fn dynamics_reduction_bytes(
+    limit: usize,
+    width: usize,
+    betas: usize,
+    count: usize,
+    held: usize,
+) -> Result<usize, Error> {
+    let row = width
+        .checked_add(2)
+        .and_then(|n| n.checked_mul(8))
+        .and_then(|n| n.checked_add(size_of::<Vec<f64>>() + size_of::<&Sample>()));
+    let outputs = width
+        .checked_mul(size_of::<Complex>() + size_of::<f64>())
+        .and_then(|n| n.checked_add(size_of::<SampleEstimate>()))
+        .and_then(|n| n.checked_mul(betas));
+    row.and_then(|row| row.checked_mul(count))
+        .and_then(|rows| outputs.and_then(|outputs| rows.checked_add(outputs)))
+        .and_then(|n| n.checked_add(held))
+        .ok_or(uncountable(limit))
+}
+
 /// The correlation function at every inverse temperature from what the
 /// start vectors add: every start vector rescaled to the reference
 /// energy, the lowest Ritz value met, and weighted by `D_b / R_b`; the
@@ -139,26 +170,7 @@ fn reduce_dynamics(
     }
     let width = omega.len();
     // the rows of one inverse temperature, and the outputs
-    let row = counted(
-        limit,
-        width
-            .checked_add(2)
-            .and_then(|n| n.checked_mul(8))
-            .and_then(|n| n.checked_add(size_of::<Vec<f64>>() + size_of::<&Sample>())),
-    )?;
-    let outputs = counted(
-        limit,
-        width
-            .checked_mul(size_of::<Complex>() + size_of::<f64>())
-            .and_then(|n| n.checked_add(size_of::<SampleEstimate>()))
-            .and_then(|n| n.checked_mul(betas.len())),
-    )?;
-    let needed = counted(
-        limit,
-        row.checked_mul(samples.len())
-            .and_then(|rows| rows.checked_add(outputs))
-            .and_then(|n| n.checked_add(held)),
-    )?;
+    let needed = dynamics_reduction_bytes(limit, width, betas.len(), samples.len(), held)?;
     if needed > limit {
         return Err(Error::CapacityExceeded {
             requested: needed,
@@ -454,19 +466,7 @@ pub fn dynamics_merge(parts: &[DynamicsPart]) -> Result<Dynamics, Error> {
         .iter()
         .try_fold(0usize, |n, part| n.checked_add(part.samples.len()))
         .ok_or(uncountable(DENSE_BUDGET))?;
-    let reduction = width
-        .checked_add(2)
-        .and_then(|n| n.checked_mul(8))
-        .and_then(|n| n.checked_add(size_of::<Vec<f64>>() + size_of::<&Sample>()))
-        .and_then(|n| n.checked_mul(count))
-        .and_then(|n| {
-            width
-                .checked_mul(size_of::<Complex>() + size_of::<f64>())
-                .and_then(|m| m.checked_add(size_of::<SampleEstimate>()))
-                .and_then(|m| m.checked_mul(first.betas.len()))
-                .and_then(|m| n.checked_add(m))
-        })
-        .ok_or(uncountable(DENSE_BUDGET))?;
+    let reduction = dynamics_reduction_bytes(DENSE_BUDGET, width, first.betas.len(), count, 0)?;
     if reduction > DENSE_BUDGET {
         return Err(Error::CapacityExceeded {
             requested: reduction,

@@ -898,7 +898,6 @@ fn the_xas_executable_is_the_library() {
     let hole = diagonalize(&h, &space, &blocks(&holes), &DiagOpts::default())
         .expect("the intermediate states");
     let initial = ThermalState::new(first, beta).expect("the thermal state");
-    let krylov: usize = hole.blocks().iter().map(|block| block.evals.len()).sum();
     let light = IncidentLight::Circular {
         handedness: 1,
         axis: [0.0, 0.0, -1.0],
@@ -911,8 +910,6 @@ fn the_xas_executable_is_the_library() {
         cutoff: 1e-12,
         broadening: Broadening::Lorentzian(eta),
         width: LineWidth::Constant,
-        tolerance: 1e-8,
-        krylov,
     };
     let expected = absorption(&space, &transition, &initial, &hole, &light, &xas_opts);
     let rows = out.rows("xas");
@@ -935,8 +932,6 @@ fn the_xas_executable_is_the_library() {
         width: LineWidth::Constant,
         elastic: true,
         elastic_tolerance: 0.0,
-        tolerance: 1e-8,
-        krylov,
     };
     for (name, analysis) in [
         ("rixs_pi", PolarizationAnalyzer::Pi),

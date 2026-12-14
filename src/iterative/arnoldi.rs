@@ -193,13 +193,7 @@ where
     while steps < m {
         basis.push(v.clone());
         steps += 1;
-        let mut w = matvec(&v)?;
-        if w.len() != dim {
-            return Err(Error::InvalidInput(format!(
-                "arnoldi: the product returns {} elements on a space of dimension {dim}",
-                w.len()
-            )));
-        }
+        let mut w = image(&matvec, &v, "arnoldi")?;
         // the norm of the direction taken, the scale of the breakdown
         let taken = norm(&w).max(f64::MIN_POSITIVE);
         // modified Gram-Schmidt, twice: the second pass adds what the
