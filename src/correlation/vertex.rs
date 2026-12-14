@@ -7,7 +7,7 @@
 
 use fir::complex::Complex;
 
-use crate::correlation::{TwoParticle, TwoParticleChannel, TwoParticleOpts};
+use crate::correlation::{TwoParticle, TwoParticleModes, TwoParticleOpts};
 use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::greens::{LehmannOpts, SingleParticleGreen};
@@ -21,7 +21,7 @@ use crate::greens::lehmann_single;
 #[derive(Clone, Debug)]
 pub struct VertexOpts {
     /// The channels `(i, j, k, l)`.
-    pub channels: Vec<TwoParticleChannel>,
+    pub channels: Vec<TwoParticleModes>,
 
     /// Maximal memory of the candidate chains of one channel, in bytes.
     pub budget: usize,
@@ -59,12 +59,12 @@ impl Default for VertexOpts {
 /// `beta G(i w_a)`. The Wick part therefore lives on the two lines
 /// `n_2 = n_3` and `n_1 = n_3` of the triples only.
 #[derive(Clone, Debug)]
-pub struct Vertex {
+pub struct ConnectedTwoParticle {
     /// The inverse temperature.
     beta: f64,
 
     /// The channels.
-    channels: Vec<TwoParticleChannel>,
+    channels: Vec<TwoParticleModes>,
 
     /// The two-particle functions.
     chi: TwoParticle,
@@ -73,7 +73,7 @@ pub struct Vertex {
     green: Vec<SingleParticleGreen>,
 }
 
-impl Vertex {
+impl ConnectedTwoParticle {
     /// The number of channels.
     pub fn len(&self) -> usize {
         self.channels.len()
@@ -93,7 +93,7 @@ impl Vertex {
     fn pairs(&self, channel: usize) -> Result<&SingleParticleGreen, Error> {
         self.green.get(channel).ok_or_else(|| {
             Error::InvalidInput(format!(
-                "Vertex: no channel {channel} of {}",
+                "ConnectedTwoParticle: no channel {channel} of {}",
                 self.green.len()
             ))
         })
@@ -167,7 +167,7 @@ impl Vertex {
                 .any(|&t| !t.is_finite() || !(0.0..self.beta).contains(&t))
             {
                 return Err(Error::InvalidInput(format!(
-                    "Vertex::bubble_tau: a time is outside [0, {})",
+                    "ConnectedTwoParticle::bubble_tau: a time is outside [0, {})",
                     self.beta
                 )));
             }
@@ -249,7 +249,7 @@ impl Vertex {
 ///
 /// # Errors
 /// Returns the errors of `two_particle` and of `lehmann_single`.
-pub fn vertex(ts: &ThermalState, opts: &VertexOpts) -> Result<Vertex, Error> {
+pub fn vertex(ts: &ThermalState, opts: &VertexOpts) -> Result<ConnectedTwoParticle, Error> {
     let chi = two_particle(
         ts,
         &TwoParticleOpts {
@@ -265,7 +265,7 @@ pub fn vertex(ts: &ThermalState, opts: &VertexOpts) -> Result<Vertex, Error> {
         };
         green.push(lehmann_single(ts, settings)?);
     }
-    Ok(Vertex {
+    Ok(ConnectedTwoParticle {
         beta: ts.beta(),
         channels: opts.channels.clone(),
         chi,

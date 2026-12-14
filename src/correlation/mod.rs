@@ -23,8 +23,8 @@ pub use nonlinear::NonlinearResponse;
 pub use response::Response;
 pub use spin_obs::SpinCorrelation;
 pub use three_point::{ThreePoint, ThreePointChannel, ThreePointOpts};
-pub use two_particle::{TwoParticle, TwoParticleChannel, TwoParticleOpts};
-pub use vertex::{Vertex, VertexOpts};
+pub use two_particle::{TwoParticle, TwoParticleModes, TwoParticleOpts};
+pub use vertex::{ConnectedTwoParticle, VertexOpts};
 
 pub use bosonic::susceptibility;
 pub use nonlinear::nonlinear_response;

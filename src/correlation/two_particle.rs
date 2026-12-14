@@ -35,7 +35,7 @@ const ORDERINGS: [[usize; 3]; 6] = [
 /// A channel `(i, j, k, l)` of the two-particle Green's function, the
 /// operators `c_i`, `c_j`, `c^dag_k` and `c^dag_l` in the order of the
 /// definition of `TwoParticle`.
-pub type TwoParticleChannel = (FactorId, FactorId, FactorId, FactorId);
+pub type TwoParticleModes = (FactorId, FactorId, FactorId, FactorId);
 
 /// The blocks an operator leads to from one block, with the matrix
 /// elements between the eigenstates of the two blocks.
@@ -127,7 +127,7 @@ struct ChannelTerms {
 #[derive(Clone, Debug)]
 pub struct TwoParticleOpts {
     /// The channels `(i, j, k, l)`.
-    pub channels: Vec<TwoParticleChannel>,
+    pub channels: Vec<TwoParticleModes>,
 
     /// Maximal memory of the candidate chains of one channel, in bytes.
     pub budget: usize,
@@ -316,7 +316,7 @@ fn ordering_sign(p: usize, q: usize, r: usize) -> Complex {
 /// # Errors
 /// Returns `Error::InvalidInput` for a mode outside the space or one
 /// that is not fermionic.
-fn operators(space: &Space, channel: &TwoParticleChannel) -> Result<[Expr; 4], Error> {
+fn operators(space: &Space, channel: &TwoParticleModes) -> Result<[Expr; 4], Error> {
     let modes = [channel.0, channel.1, channel.2, channel.3];
     for &mode in &modes {
         if !space.storage_order().contains(&mode) {
@@ -987,7 +987,7 @@ mod tests {
         Expr,
         ThermalState,
         TruncatedThermal,
-        Vec<TwoParticleChannel>,
+        Vec<TwoParticleModes>,
     ) {
         let dimer = hubbard_chain(2, 0.6, 2.3, 1.1).expect("chain");
         let (up0, down0, up1) = (

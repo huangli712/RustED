@@ -180,8 +180,9 @@ impl Response {
     }
 }
 
-/// The retarded response `<<B; A>>^R` of the operators `B = b` and `A = a`
-/// on the thermal state `state`.
+/// The retarded response `<<A; B>>^R` of the operators `A = a` and `B = b`
+/// on the thermal state `state`: as in `susceptibility`, the first
+/// operator is the one that evolves in time.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for operators that are not all even or
@@ -208,15 +209,15 @@ pub fn response(state: &ThermalState, a: &Expr, b: &Expr) -> Result<Response, Er
     };
     let mut parts = Vec::new();
     for source in 0..diag.blocks.len() {
-        let (targets, forward) = leading_pairs(diag, &[(b, a)], source)?;
+        let (targets, forward) = leading_pairs(diag, &[(a, b)], source)?;
         for target in targets {
-            // `<m|B|n>`: from the columns of the kernel to its rows
+            // `<m|A|n>`: from the columns of the kernel to its rows
             let x = leading(&forward[0], target);
             if x.is_none() && target != source {
                 continue;
             }
-            // `<n|A|m>`: from the rows back to the columns
-            let y = leading_to(diag, a, target, source)?;
+            // `<n|B|m>`: from the rows back to the columns
+            let y = leading_to(diag, b, target, source)?;
             let shape = (
                 diag.blocks[target].evals.len(),
                 diag.blocks[source].evals.len(),
@@ -253,8 +254,8 @@ pub fn response(state: &ThermalState, a: &Expr, b: &Expr) -> Result<Response, Er
     })
 }
 
-/// The strengths `|<n|A|m>|^2` at `[m][n]` from the link
-/// `y[n][m] = <n|A|m>` of `rows` targets and `cols` sources.
+/// The strengths `|<n|B|m>|^2` at `[m][n]` from the link
+/// `y[n][m] = <n|B|m>` of `rows` targets and `cols` sources.
 fn squares(y: &Matrix, rows: usize, cols: usize) -> Matrix {
     let mut out = Matrix::zeros_shape(rows, cols);
     for m in 0..rows {
@@ -384,7 +385,7 @@ mod tests {
                     },
                 )
                 .expect("lehmann");
-                let chi = response(state, &cd(mode), &c(mode)).expect("response");
+                let chi = response(state, &c(mode), &cd(mode)).expect("response");
                 let expected = lehmann
                     .spectral_function(0, 0, &omegas, eta)
                     .expect("spectral");
@@ -428,7 +429,7 @@ mod tests {
         let plain = thermal(&h, &space, 5.0);
         let cut = plain.clone().truncate(0.05).expect("truncate");
         for (state, anticommutator) in [(&plain, 1.0), (&cut.state, 1.0 - cut.omitted)] {
-            let found = response(state, &cd(0), &c(0))
+            let found = response(state, &c(0), &cd(0))
                 .expect("response")
                 .spectral_function(&omegas, eta)
                 .expect("spectral");
@@ -462,7 +463,7 @@ mod tests {
                 .expect("<-+>"))
         .re;
         assert!(commutator.abs() > 0.1, "{commutator}");
-        let found = response(&state, &sminus(up, down), &splus(up, down))
+        let found = response(&state, &splus(up, down), &sminus(up, down))
             .expect("response")
             .spectral_function(&omegas, eta)
             .expect("spectral");
@@ -539,7 +540,7 @@ mod tests {
             + (beta * (2.0 * mu - u)).exp();
         let difference = 2.0 * (beta * mu).exp() * (beta * field / 2.0).sinh() / z;
         let (eta, omegas) = (0.1, vec![-2.0, 0.0, field - 0.3, field, field + 0.3, 3.0]);
-        let chi = response(&state, &sminus(up, down), &splus(up, down)).expect("response");
+        let chi = response(&state, &splus(up, down), &sminus(up, down)).expect("response");
         let found = chi.retarded(&omegas, eta).expect("retarded");
         for (&w, &value) in omegas.iter().zip(&found) {
             let expected = Complex::from(difference) / Complex::new(w - field, eta);
@@ -602,7 +603,7 @@ mod tests {
             ],
         );
         let dagger = string.dagger();
-        let chi = response(&state, &dagger, &string).expect("response");
+        let chi = response(&state, &string, &dagger).expect("response");
 
         let whole = Sector::new(&space, &[]).expect("sector");
         let dense = |op: &Expr| op.assemble(&space, &whole, &whole, 0.0).expect("block");
@@ -645,7 +646,7 @@ mod tests {
             },
         )
         .expect("lehmann");
-        let chi = response(&state, &cd(0), &c(0)).expect("response");
+        let chi = response(&state, &c(0), &cd(0)).expect("response");
         let omegas: Vec<f64> = (-120..=120).map(|k| k as f64 * 0.25).collect();
         let spectrum = chi.spectral_function(&omegas, eta).expect("spectral");
         let absorbed = chi
@@ -712,7 +713,7 @@ mod tests {
                 "the case {case}"
             );
         }
-        let chi = response(&state, &cd(0), &c(0)).expect("response");
+        let chi = response(&state, &c(0), &cd(0)).expect("response");
         for eta in [0.0, -0.1, f64::NAN, f64::INFINITY] {
             assert!(matches!(
                 chi.retarded(&[0.0], eta),
@@ -886,7 +887,7 @@ mod tests {
             sigma: 0.3,
             gamma: 0.2,
         };
-        let found = response(&state, &sminus(up, down), &splus(up, down))
+        let found = response(&state, &splus(up, down), &sminus(up, down))
             .expect("response")
             .absorption(&omegas, broadening)
             .expect("the absorption");
@@ -905,7 +906,7 @@ mod tests {
     fn a_voigt_profile_of_no_width_is_refused() {
         let (space, h, up, down) = magnetized(1.7, 0.6, 0.9);
         let state = thermal(&h, &space, 3.0);
-        let pair = response(&state, &splus(up, down), &sminus(up, down)).expect("response");
+        let pair = response(&state, &sminus(up, down), &splus(up, down)).expect("response");
         for broadening in [
             Broadening::Voigt {
                 sigma: 0.0,
@@ -953,7 +954,7 @@ mod tests {
         let lattice = Lattice::chain(8, false).expect("the chain");
         let exchange = Exchange {
             j: vec![1.0],
-            delta: vec![0.0],
+            delta: vec![1.0],
             dm: vec![0.0],
             field: 0.0,
         };
@@ -977,7 +978,7 @@ mod tests {
         .expect("the diagonalization");
         let state = ThermalState::new(diag, 3.0).expect("the thermal state");
         let (a, b) = (spin_sz(FactorId::new(0)), spin_sz(FactorId::new(5)));
-        let retarded = response(&state, &a, &b).expect("the response");
+        let retarded = response(&state, &b, &a).expect("the response");
         let grid = [0.2, 0.5, 0.9, 1.6, 2.7];
         let found = nonlinear_response(&state, state.diagonalized(), &a, &b, &grid, &[], &[])
             .expect("the response functions");

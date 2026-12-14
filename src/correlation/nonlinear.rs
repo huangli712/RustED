@@ -371,7 +371,7 @@ fn real(values: [Vec<Complex>; 3], weights: [Vec<f64>; 3]) -> Result<[Vec<f64>; 
 ///
 /// `first`, `second` and `third` list the intervals of the three
 /// orders, a value returned per point. The first order is minus the
-/// retarded response of `response`: `response(thermal, a, b)` gives
+/// retarded response of `response`: `response(thermal, b, a)` gives
 /// `<<B; A>>^R(t) = -i <[B(t), A]>` for `t > 0` and `R^{(1)}(g) = i
 /// <[B(g), A]>`.
 ///
@@ -495,7 +495,7 @@ mod tests {
         let lattice = Lattice::chain(sites, false).expect("the chain");
         let exchange = Exchange {
             j: vec![1.0],
-            delta: vec![0.0],
+            delta: vec![1.0],
             dm: vec![0.0],
             field: 0.0,
         };
