@@ -27,7 +27,7 @@ use crate::rng::mixed;
 
 use super::{Held, Limits, Path, SampleEstimate, StartKind};
 
-use super::{over, path, sample_peak, small_problem, uncountable};
+use super::{over, path, sample_peak, samples_of, small_problem, uncountable};
 
 #[cfg(test)]
 use super::at_once;
@@ -212,7 +212,7 @@ pub(super) struct Run {
 
 /// The inputs of a call as its blocks are taken one by one.
 #[derive(Clone, Copy)]
-pub(super) struct Call<'a> {
+pub(super) struct FtlmCall<'a> {
     /// The Hamiltonian.
     pub(super) h: &'a Expr,
 
@@ -397,7 +397,7 @@ fn thermodynamics(beta: f64, e_ref: f64, sums: &Sums) -> Ftlm {
 /// and the row of `3 + observables` numbers.
 ///
 /// Returns `None` when it does not fit a `usize`.
-pub(super) fn per_sample(betas: usize, observables: usize) -> Option<usize> {
+pub(super) fn contribution_bytes(betas: usize, observables: usize) -> Option<usize> {
     observables
         .checked_add(3)?
         .checked_mul(8)?
@@ -535,7 +535,7 @@ fn random_unit(dim: usize, seed: u64, b: usize, i: usize) -> Vec<Complex> {
 }
 
 /// The start vector `i` of the block `b` of `dim` states.
-pub(super) fn start_of(
+pub(super) fn uniform_or_basis_start(
     start: StartKind,
     dim: usize,
     seed: u64,
@@ -553,7 +553,7 @@ pub(super) fn start_of(
 }
 
 /// Reject unusable options and inverse temperatures.
-pub(super) fn check(opts: &FtlmOpts, betas: &[f64]) -> Result<(), Error> {
+pub(super) fn check_ftlm(opts: &FtlmOpts, betas: &[f64]) -> Result<(), Error> {
     if opts.krylov == 0 {
         return Err(Error::InvalidInput(
             "ftlm: at least one Krylov vector is needed".to_owned(),
@@ -653,19 +653,6 @@ pub(super) fn ftlm_as(
     )
 }
 
-/// The number of the start vectors of a block of `dim` states under the
-/// `opts`: the samples of a random start, the states of the block for a
-/// basis start, none for a block without a state.
-pub(super) fn samples_of(dim: usize, opts: &FtlmOpts) -> usize {
-    if dim == 0 {
-        return 0;
-    }
-    match opts.start {
-        StartKind::Random => opts.samples,
-        StartKind::Basis => dim,
-    }
-}
-
 /// `ftlm_as` within the `limits` of the whole call: the operators of a
 /// block built one at a time, each within what the call holds already,
 /// their bytes charged while the block lasts; the samples of a block
@@ -684,8 +671,8 @@ pub(super) fn ftlm_within(
     run: Run,
 ) -> Result<Vec<Ftlm>, Error> {
     let Run { limits, table } = run;
-    check(opts, betas)?;
-    let call = Call {
+    check_ftlm(opts, betas)?;
+    let call = FtlmCall {
         h,
         space,
         betas,
@@ -707,14 +694,14 @@ pub(super) fn ftlm_within(
         if basis.is_empty() {
             continue;
         }
-        let (dim, contributions) = take_block(
+        let (dim, contributions) = take_block_ftlm(
             &call,
             basis,
             b,
             Progression {
                 first: 0,
                 step: 1,
-                count: samples_of(basis.len(), opts),
+                count: samples_of(basis.len(), opts.start, opts.samples),
             },
             &mut held,
             None,
@@ -744,15 +731,15 @@ pub(super) fn ftlm_within(
 ///
 /// # Errors
 /// Returns the errors of `ftlm`.
-pub(super) fn take_block(
-    call: &Call<'_>,
+pub(super) fn take_block_ftlm(
+    call: &FtlmCall<'_>,
     basis: &BlockBasis,
     b: usize,
     samples: Progression,
     held: &mut Held,
     mut whole: Option<&mut Whole>,
 ) -> Result<(usize, Vec<Contribution>), Error> {
-    let Call {
+    let FtlmCall {
         h,
         space: _,
         betas,
@@ -807,11 +794,11 @@ pub(super) fn take_block(
     }
     // the contributions of the block are reserved before its samples
     // start
-    let block = per_sample(betas.len(), observables.len())
+    let block = contribution_bytes(betas.len(), observables.len())
         .and_then(|per| per.checked_mul(count))
         .ok_or(uncountable(limits.total))?;
     let at_once = held.admit(block, peak, opts.budget, limits)?;
-    let start = |k: usize| start_of(opts.start, dim, opts.seed, b, samples.at(k));
+    let start = |k: usize| uniform_or_basis_start(opts.start, dim, opts.seed, b, samples.at(k));
     let contributions = if action.rows_parallel() {
         // the product of the rows of the block takes the threads: the
         // start vectors one at a time, outside the pools of `over`
@@ -848,7 +835,7 @@ pub(super) fn take_block(
 /// Returns the errors of `Action::on_block_within` and of
 /// `Action::table_under`.
 fn operator<'a>(
-    call: &Call<'_>,
+    call: &FtlmCall<'_>,
     expr: &Expr,
     basis: &'a BlockBasis,
     peak: usize,
@@ -1643,7 +1630,7 @@ mod tests {
     /// of `count` start vectors per block for every block of `blocks`.
     fn kept_bytes(blocks: usize, count: usize, betas: usize, observables: usize) -> usize {
         size_of::<(usize, bool, Vec<Contribution>)>() * blocks
-            + count * per_sample(betas, observables).expect("bytes")
+            + count * contribution_bytes(betas, observables).expect("bytes")
     }
 
     /// The small dense problem of a Krylov space is refused before any
@@ -2546,9 +2533,9 @@ mod tests {
             let table_n0 = Action::of_matrix(&assembled_n0).expect("table");
             let dim = block.len();
             let mut starts: Vec<Vec<Complex>> = (0..3)
-                .map(|i| start_of(StartKind::Random, dim, 0x1234_5678, 0, i))
+                .map(|i| uniform_or_basis_start(StartKind::Random, dim, 0x1234_5678, 0, i))
                 .collect();
-            starts.extend((0..3).map(|i| start_of(StartKind::Basis, dim, 0, 0, i)));
+            starts.extend((0..3).map(|i| uniform_or_basis_start(StartKind::Basis, dim, 0, 0, i)));
             for path in [Path::Basis, Path::Free] {
                 for (i, start) in starts.iter().enumerate() {
                     let a = contribute(

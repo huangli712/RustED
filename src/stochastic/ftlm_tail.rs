@@ -19,7 +19,7 @@ use crate::iterative::{tridiagonalize, tridiagonalize_free};
 use super::ftlm::{FtlmOpts, Run};
 use super::{Held, Limits, Path, SampleEstimate, StartKind};
 
-use super::ftlm::{check, note, start_of};
+use super::ftlm::{check_ftlm, note, uniform_or_basis_start};
 use super::{over, path, sample_peak, small_problem, uncountable};
 
 /// What `ftlm_tail` measures: the threshold of every block, the shift
@@ -131,7 +131,7 @@ pub(super) fn tail_within(
         beta,
     } = tail;
     let (e_ref, z_kept) = reference;
-    check(opts, &[beta])?;
+    check_ftlm(opts, &[beta])?;
     if above.len() != blocks.len() {
         return Err(Error::InvalidInput(format!(
             "ftlm_tail: {} thresholds for {} blocks",
@@ -178,7 +178,7 @@ pub(super) fn tail_within(
             opts.budget,
             limits,
         )?;
-        let start = |i: usize| start_of(opts.start, dim, opts.seed, b, i);
+        let start = |i: usize| uniform_or_basis_start(opts.start, dim, opts.seed, b, i);
         let masses = if action.rows_parallel() {
             // the product of the rows of the block takes the threads: the
             // start vectors one at a time, outside the pools of `over`

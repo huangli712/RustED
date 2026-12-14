@@ -25,14 +25,14 @@ use super::at_once;
 #[cfg(test)]
 use super::sample_peak;
 
-use super::ftlm::{Call, Contribution, Ftlm, FtlmOpts, Progression, Source, Whole};
+use super::ftlm::{Contribution, Ftlm, FtlmCall, FtlmOpts, Progression, Source, Whole};
 use super::{Kept, Part, Words};
 
-use super::ftlm::{assemble, check, per_sample, samples_of, take_block};
-use super::{distinct, splice};
+use super::ftlm::{assemble, check_ftlm, contribution_bytes, take_block_ftlm};
+use super::{distinct, samples_of, splice};
 
 /// How `ftlm_merge` names a start vector and its rows.
-const WORDS: Words = Words {
+const FTLM_WORDS: Words = Words {
     one: "a sample",
     rows: "rows of traces",
     row: "a trace",
@@ -44,7 +44,7 @@ const WORDS: Words = Words {
 /// number `i` among the start vectors of the block, and what it adds to
 /// the traces.
 #[derive(Clone, Debug, PartialEq)]
-struct Sample {
+struct FtlmSample {
     /// The position of the block in the complete list of the blocks.
     b: usize,
 
@@ -55,7 +55,7 @@ struct Sample {
     contribution: Contribution,
 }
 
-impl Kept for Sample {
+impl Kept for FtlmSample {
     fn place(&self) -> (usize, usize) {
         (self.b, self.i)
     }
@@ -73,7 +73,7 @@ impl Kept for Sample {
 /// part of the run names it: with the inverse temperatures and the
 /// number of the observables, the identity of the run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Manifest {
+struct FtlmManifest {
     /// The number of the states of the block.
     dim: usize,
 
@@ -107,11 +107,11 @@ pub struct FtlmPart {
     observables: usize,
 
     /// Every block of the input, in its order.
-    blocks: Vec<Manifest>,
+    blocks: Vec<FtlmManifest>,
 
     /// What the start vectors of the shard add to the traces, by block
     /// and by number of the start vector.
-    samples: Vec<Sample>,
+    samples: Vec<FtlmSample>,
 }
 
 /// The parts of a run spliced back: every block with start vectors with
@@ -125,7 +125,7 @@ struct Gathered<'a> {
 
     /// Every block with start vectors: its entry in the manifest and its
     /// samples, by their numbers.
-    blocks: Vec<(&'a Manifest, Vec<&'a Sample>)>,
+    blocks: Vec<(&'a FtlmManifest, Vec<&'a FtlmSample>)>,
 }
 
 impl<'a> Source<'a> for Gathered<'a> {
@@ -171,7 +171,7 @@ pub fn ftlm_part(
     shard: Shard,
 ) -> Result<FtlmPart, Error> {
     part_within(
-        &Call {
+        &FtlmCall {
             h,
             space,
             betas,
@@ -192,8 +192,12 @@ pub fn ftlm_part(
 ///
 /// # Errors
 /// Returns the errors of `ftlm_part`.
-fn part_within(call: &Call<'_>, blocks: &[BlockBasis], shard: Shard) -> Result<FtlmPart, Error> {
-    let Call {
+fn part_within(
+    call: &FtlmCall<'_>,
+    blocks: &[BlockBasis],
+    shard: Shard,
+) -> Result<FtlmPart, Error> {
+    let FtlmCall {
         h: _,
         space: _,
         betas,
@@ -202,20 +206,20 @@ fn part_within(call: &Call<'_>, blocks: &[BlockBasis], shard: Shard) -> Result<F
         limits,
         table: _,
     } = *call;
-    check(opts, betas)?;
+    check_ftlm(opts, betas)?;
     // the identity of the run: every block of the input, its number of
     // start vectors and the kind of the start
-    let manifest: Vec<Manifest> = blocks
+    let manifest: Vec<FtlmManifest> = blocks
         .iter()
-        .map(|basis| Manifest {
+        .map(|basis| FtlmManifest {
             dim: basis.len(),
-            count: samples_of(basis.len(), opts),
+            count: samples_of(basis.len(), opts.start, opts.samples),
             start: opts.start,
         })
         .collect();
     // what the part holds from the start: its manifest, the records of
     // its blocks and its inverse temperatures
-    let kept = size_of::<Manifest>()
+    let kept = size_of::<FtlmManifest>()
         .checked_add(size_of::<(usize, Progression, Vec<Contribution>)>())
         .and_then(|n| n.checked_mul(blocks.len()))
         .and_then(|n| n.checked_add(betas.len().checked_mul(size_of::<f64>())?))
@@ -236,7 +240,7 @@ fn part_within(call: &Call<'_>, blocks: &[BlockBasis], shard: Shard) -> Result<F
         let samples = Progression::of(b, manifest[b].count, shard);
         if samples.count > 0 {
             let (_, contributions) =
-                take_block(call, basis, b, samples, &mut held, Some(&mut whole))?;
+                take_block_ftlm(call, basis, b, samples, &mut held, Some(&mut whole))?;
             count = count
                 .checked_add(samples.count)
                 .ok_or(uncountable(limits.total))?;
@@ -244,13 +248,13 @@ fn part_within(call: &Call<'_>, blocks: &[BlockBasis], shard: Shard) -> Result<F
         }
         // the call without shards keeps the contributions of every
         // sample of the block once it is passed
-        whole.kept += per_sample(betas.len(), observables.len())
+        whole.kept += contribution_bytes(betas.len(), observables.len())
             .and_then(|per| per.checked_mul(manifest[b].count))
             .ok_or(uncountable(limits.total))?;
     }
     // the records of the shard beside the contributions of its blocks:
     // admitted before they are reserved
-    let records = size_of::<Sample>()
+    let records = size_of::<FtlmSample>()
         .checked_mul(count)
         .ok_or(uncountable(limits.total))?;
     let needed = held
@@ -269,7 +273,7 @@ fn part_within(call: &Call<'_>, blocks: &[BlockBasis], shard: Shard) -> Result<F
             contributions
                 .into_iter()
                 .enumerate()
-                .map(|(k, contribution)| Sample {
+                .map(|(k, contribution)| FtlmSample {
                     b,
                     i: progression.at(k),
                     contribution,
@@ -320,7 +324,7 @@ pub fn ftlm_merge(parts: &[FtlmPart]) -> Result<Vec<Ftlm>, Error> {
         betas,
         *observables,
         0,
-        size_of::<&Sample>(),
+        size_of::<&FtlmSample>(),
         DENSE_BUDGET,
         &mut gathered,
     )
@@ -384,7 +388,7 @@ fn gather(parts: &[FtlmPart]) -> Result<Gathered<'_>, Error> {
         .iter()
         .map(|part| part.blocks.iter().map(|block| block.count).collect())
         .collect();
-    let read: Vec<Part<'_, '_, Sample>> = parts
+    let read: Vec<Part<'_, '_, FtlmSample>> = parts
         .iter()
         .zip(&counts)
         .map(|(part, counts)| Part {
@@ -404,7 +408,7 @@ fn gather(parts: &[FtlmPart]) -> Result<Gathered<'_>, Error> {
             width
                 .checked_mul(8)?
                 .checked_add(size_of::<Vec<f64>>())?
-                .checked_add(size_of::<&Sample>())?
+                .checked_add(size_of::<&FtlmSample>())?
                 .checked_mul(count)
         })
         .and_then(|n| n.checked_add(width.checked_mul(width)?.checked_mul(8)?))
@@ -418,7 +422,7 @@ fn gather(parts: &[FtlmPart]) -> Result<Gathered<'_>, Error> {
     }
     let spliced = splice(
         "ftlm_merge",
-        WORDS,
+        FTLM_WORDS,
         &read,
         first.betas.len(),
         width,
@@ -942,7 +946,7 @@ mod tests {
             }
         }
         let table = high;
-        let per = per_sample(betas.len(), observables.len()).expect("bytes");
+        let per = contribution_bytes(betas.len(), observables.len()).expect("bytes");
         let records = size_of::<(usize, bool, Vec<Contribution>)>() * two.len();
         // the whole run before the second block: the records of the
         // blocks and the contributions of the first
@@ -973,7 +977,8 @@ mod tests {
         );
         // the second shard holds 8 of the 16 start vectors of the first
         // block: its own allowance before the second block holds the table
-        let kept = (size_of::<Manifest>() + size_of::<(usize, Progression, Vec<Contribution>)>())
+        let kept = (size_of::<FtlmManifest>()
+            + size_of::<(usize, Progression, Vec<Contribution>)>())
             * two.len()
             + betas.len() * size_of::<f64>()
             + 8 * per;
@@ -998,7 +1003,7 @@ mod tests {
         .expect("whole");
         let adjoints = allocations().adjoints;
         assert_eq!(adjoints, decided, "the whole run");
-        let call = Call {
+        let call = FtlmCall {
             h: &h,
             space: &space,
             betas: &betas,

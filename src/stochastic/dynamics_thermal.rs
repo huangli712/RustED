@@ -30,7 +30,7 @@ use super::{check_betas, check_broadening, check_frequency, check_krylov, counte
 use super::{distinct, splice};
 
 /// How `dynamics_merge` names a start vector and its rows.
-const WORDS: Words = Words {
+const DYNAMICS_WORDS: Words = Words {
     one: "a start vector",
     rows: "rows",
     row: "a row",
@@ -74,7 +74,7 @@ pub struct DynamicsPart {
     omega: Vec<f64>,
 
     /// Every block of the input, in its order.
-    blocks: Vec<Manifest>,
+    blocks: Vec<ThermalManifest>,
 
     /// What the start vectors of the shard add, by block and by number
     /// of the start vector.
@@ -85,7 +85,7 @@ pub struct DynamicsPart {
 /// with the inverse temperatures and the frequencies, the identity of
 /// the run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Manifest {
+struct ThermalManifest {
     /// The number of the states of the block.
     dim: usize,
 
@@ -95,10 +95,10 @@ struct Manifest {
 }
 
 /// Every block of the input as a part names it.
-fn manifest_of(blocks: &[BlockBasis], samples: usize) -> Vec<Manifest> {
+fn manifest_of(blocks: &[BlockBasis], samples: usize) -> Vec<ThermalManifest> {
     blocks
         .iter()
-        .map(|basis| Manifest {
+        .map(|basis| ThermalManifest {
             dim: basis.len(),
             count: if basis.is_empty() { 0 } else { samples },
         })
@@ -118,7 +118,7 @@ fn manifest_of(blocks: &[BlockBasis], samples: usize) -> Vec<Manifest> {
 /// Returns `Error::InvalidInput` when no start vector is met, and
 /// `Error::CapacityExceeded` when the rows of the reduction and the
 /// outputs do not fit beside what is held.
-fn reduce(
+fn reduce_dynamics(
     caller: &str,
     betas: &[f64],
     omega: &[f64],
@@ -270,8 +270,13 @@ pub fn dynamics_thermal(
     let limits = Limits::new(opts.budget)?;
     check_betas(CALLER, betas)?;
     check_samples(CALLER, opts.samples)?;
-    let engine = Engine::enumerated(opts.krylov, opts.broadening, DynamicsTerminator::None, opts.budget)
-        .sampled(opts.samples, opts.seed);
+    let engine = Engine::enumerated(
+        opts.krylov,
+        opts.broadening,
+        DynamicsTerminator::None,
+        opts.budget,
+    )
+    .sampled(opts.samples, opts.seed);
     let call = Call {
         caller: CALLER,
         h,
@@ -284,7 +289,7 @@ pub fn dynamics_thermal(
     let samples = take_blocks(&call, blocks, a, |_, _| true)?;
     let dims: Vec<usize> = blocks.iter().map(BlockBasis::len).collect();
     let gathered: Vec<&Sample> = samples.iter().collect();
-    reduce(
+    reduce_dynamics(
         CALLER,
         betas,
         omega,
@@ -327,8 +332,13 @@ pub fn dynamics_thermal_part(
     let limits = Limits::new(opts.budget)?;
     check_betas(CALLER, betas)?;
     check_samples(CALLER, opts.samples)?;
-    let engine = Engine::enumerated(opts.krylov, opts.broadening, DynamicsTerminator::None, opts.budget)
-        .sampled(opts.samples, opts.seed);
+    let engine = Engine::enumerated(
+        opts.krylov,
+        opts.broadening,
+        DynamicsTerminator::None,
+        opts.budget,
+    )
+    .sampled(opts.samples, opts.seed);
     let call = Call {
         caller: CALLER,
         h,
@@ -463,10 +473,17 @@ pub fn dynamics_merge(parts: &[DynamicsPart]) -> Result<Dynamics, Error> {
             limit: DENSE_BUDGET,
         });
     }
-    let spliced = splice(CALLER, WORDS, &read, first.betas.len(), width + 2, width)?;
+    let spliced = splice(
+        CALLER,
+        DYNAMICS_WORDS,
+        &read,
+        first.betas.len(),
+        width + 2,
+        width,
+    )?;
     let gathered: Vec<&Sample> = spliced.into_iter().flatten().collect();
     let dims: Vec<usize> = first.blocks.iter().map(|block| block.dim).collect();
-    reduce(
+    reduce_dynamics(
         CALLER,
         &first.betas,
         &first.omega,
@@ -484,6 +501,7 @@ mod tests {
     use crate::basis::{Charge, FactorId, Sector};
     use crate::models::{Heisenberg, Model};
     use crate::ops::Elem;
+    use crate::{DynamicsLowOpts, DynamicsZeroOpts};
 
     use crate::models::heisenberg_model;
 
@@ -539,7 +557,7 @@ mod tests {
         let blocks = [BlockBasis::Fock(even.clone())];
         let a = sz(0);
         let omega = grid(-1.0, 1.0, 0.1);
-        let opts = DynamicsOpts::default();
+        let opts = DynamicsZeroOpts::default();
         let refused = |found: Result<Dynamics, Error>, message: &str| match found {
             Err(Error::InvalidInput(found)) if found == message => {}
             other => panic!("{other:?}, wanted {message:?}"),
@@ -561,7 +579,7 @@ mod tests {
                     &a,
                     None,
                     &omega,
-                    &DynamicsOpts {
+                    &DynamicsZeroOpts {
                         broadening,
                         ..opts.clone()
                     },
@@ -577,14 +595,14 @@ mod tests {
                 &a,
                 None,
                 &omega,
-                &DynamicsOpts {
+                &DynamicsZeroOpts {
                     krylov: 0,
                     ..opts.clone()
                 },
             ),
             "dynamics_zero: at least one Krylov vector is needed",
         );
-        let sharded = DynamicsOpts {
+        let sharded = DynamicsZeroOpts {
             lanczos: EigensolverOpts {
                 shard: Some(Shard::new(0, 2).expect("shard")),
                 ..EigensolverOpts::default()
@@ -596,23 +614,69 @@ mod tests {
             "dynamics_zero: the Lanczos options name the shard 0 of 2; every block is taken",
         );
         refused(
-            dynamics_low(h, space, &blocks, &[], &a, None, &omega, &opts),
+            dynamics_low(
+                h,
+                space,
+                &blocks,
+                &[],
+                &a,
+                None,
+                &omega,
+                &DynamicsLowOpts::default(),
+            ),
             "dynamics_low: at least one inverse temperature is needed",
         );
         refused(
-            dynamics_low(h, space, &blocks, &[2.0, -1.0], &a, None, &omega, &opts),
+            dynamics_low(
+                h,
+                space,
+                &blocks,
+                &[2.0, -1.0],
+                &a,
+                None,
+                &omega,
+                &DynamicsLowOpts::default(),
+            ),
             "dynamics_low: the inverse temperatures must be finite and non-negative",
         );
         refused(
-            dynamics_low(h, space, &blocks, &[2.0], &a, None, &omega, &sharded),
+            dynamics_low(
+                h,
+                space,
+                &blocks,
+                &[2.0],
+                &a,
+                None,
+                &omega,
+                &DynamicsLowOpts {
+                    lanczos: sharded.lanczos.clone(),
+                    ..DynamicsLowOpts::default()
+                },
+            ),
             "dynamics_low: the Lanczos options name the shard 0 of 2; every block is taken",
         );
         refused(
-            dynamics_thermal(h, space, &blocks, &[], &a, &omega, &opts),
+            dynamics_thermal(
+                h,
+                space,
+                &blocks,
+                &[],
+                &a,
+                &omega,
+                &DynamicsThermalOpts::default(),
+            ),
             "dynamics_thermal: at least one inverse temperature is needed",
         );
         refused(
-            dynamics_thermal(h, space, &blocks, &[f64::INFINITY], &a, &omega, &opts),
+            dynamics_thermal(
+                h,
+                space,
+                &blocks,
+                &[f64::INFINITY],
+                &a,
+                &omega,
+                &DynamicsThermalOpts::default(),
+            ),
             "dynamics_thermal: the inverse temperatures must be finite and non-negative",
         );
         refused(
@@ -623,9 +687,9 @@ mod tests {
                 &[2.0],
                 &a,
                 &omega,
-                &DynamicsOpts {
+                &DynamicsThermalOpts {
                     samples: 0,
-                    ..opts.clone()
+                    ..DynamicsThermalOpts::default()
                 },
             ),
             "dynamics_thermal: at least one sample is needed",
@@ -636,16 +700,24 @@ mod tests {
             "dynamics_zero: the block the operator maps the block 0 into is not among the blocks",
         );
         refused(
-            dynamics_thermal(h, space, &blocks, &[2.0], &splus(0), &omega, &opts),
+            dynamics_thermal(
+                h,
+                space,
+                &blocks,
+                &[2.0],
+                &splus(0),
+                &omega,
+                &DynamicsThermalOpts::default(),
+            ),
             "dynamics_thermal: the block the operator maps the block 0 into is not among the \
              blocks",
         );
 
         // the parts
         refused(dynamics_merge(&[]), "dynamics_merge: no part to merge");
-        let opts = DynamicsOpts {
+        let opts = DynamicsThermalOpts {
             samples: 4,
-            ..opts.clone()
+            ..DynamicsThermalOpts::default()
         };
         let part = |index: usize| {
             dynamics_thermal_part(

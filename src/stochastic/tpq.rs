@@ -25,7 +25,7 @@ use crate::vector::{inner, normalize};
 use super::{Draw, Held, Limits, Operators, Path, Plan, SampleEstimate, StartKind, Temperatures};
 
 use super::{
-    admit_draws, draw_all, gaussian_start, quantities, refused, rescaled, stratified,
+    admit_draws, draw_all, gaussian_start, quantities, refused, rescaled, samples_of, stratified,
     stratum_totals, uncountable,
 };
 
@@ -152,7 +152,7 @@ struct Row {
 
 /// What a block adds to the sums: its start vectors and, for the one
 /// kept, its states.
-struct Taken {
+struct TpqTaken {
     /// The position of the block in the list given.
     b: usize,
 
@@ -169,7 +169,7 @@ struct Taken {
 
 /// The inputs of a call as its blocks are taken one by one.
 #[derive(Clone, Copy)]
-struct Call<'a> {
+struct TpqCall<'a> {
     /// The Hamiltonian.
     h: &'a Expr,
 
@@ -186,21 +186,15 @@ struct Call<'a> {
     limits: Limits,
 }
 
-/// The number of the start vectors of a block of `dim` states under the
-/// `opts`: none for a block without a state.
-fn samples_of(dim: usize, opts: &TpqOpts) -> usize {
-    if dim == 0 {
-        return 0;
-    }
-    match opts.start {
-        StartKind::Random => opts.samples,
-        StartKind::Basis => dim,
-    }
-}
-
 /// The start vector `r` of the block `b`: the unit vector `r` of the
 /// block for `StartKind::Basis`, a Gaussian one otherwise.
-fn start_of(kind: StartKind, dim: usize, seed: u64, b: usize, r: usize) -> Vec<Complex> {
+fn gaussian_or_basis_start(
+    kind: StartKind,
+    dim: usize,
+    seed: u64,
+    b: usize,
+    r: usize,
+) -> Vec<Complex> {
     match kind {
         StartKind::Random => gaussian_start(seed, b, r, dim, &[]),
         StartKind::Basis => {
@@ -217,7 +211,7 @@ fn start_of(kind: StartKind, dim: usize, seed: u64, b: usize, r: usize) -> Vec<C
 ///
 /// Returns `Error::InvalidInput` for an option or an inverse temperature that
 /// is not usable.
-fn check(opts: &TpqOpts, betas: &[f64]) -> Result<(), Error> {
+fn check_tpq(opts: &TpqOpts, betas: &[f64]) -> Result<(), Error> {
     if betas.is_empty() {
         return Err(Error::InvalidInput(
             "canonical_tpq: at least one inverse temperature is needed".to_owned(),
@@ -262,7 +256,7 @@ fn kept_of(opts: &TpqOpts, blocks: &[BlockBasis]) -> Result<Option<(usize, usize
             "canonical_tpq: the kept block {b} holds no state"
         )));
     }
-    let count = samples_of(basis.len(), opts);
+    let count = samples_of(basis.len(), opts.start, opts.samples);
     if r >= count {
         return Err(Error::InvalidInput(format!(
             "canonical_tpq: the kept start vector {r} is not among the {count} of the block {b}"
@@ -323,7 +317,7 @@ fn without_basis(
 /// # Errors
 /// Returns the errors of `tridiagonalize` or of `tridiagonalize_free`,
 /// of `eigh` and of the products.
-fn draw(
+fn draw_tpq(
     action: &Action,
     ops: &[Action],
     start: &[Complex],
@@ -395,15 +389,15 @@ fn draw(
 ///
 /// # Errors
 /// Returns the errors of `canonical_tpq`.
-fn take_block(
-    call: &Call<'_>,
+fn take_block_tpq(
+    call: &TpqCall<'_>,
     basis: &BlockBasis,
     b: usize,
     kept: Option<usize>,
     temperatures: &Temperatures<'_>,
     held: &mut Held,
-) -> Result<Taken, Error> {
-    let Call {
+) -> Result<TpqTaken, Error> {
+    let TpqCall {
         h,
         space,
         observables,
@@ -419,7 +413,7 @@ fn take_block(
     let ops = &operators.ops;
 
     let dim = action.dim();
-    let count = samples_of(dim, opts);
+    let count = samples_of(dim, opts.start, opts.samples);
     let krylov = opts.krylov.min(dim);
     // the states of the kept start vector are one image more
     let images = observables.len() + usize::from(kept.is_some());
@@ -438,8 +432,8 @@ fn take_block(
         limits,
     )?;
     let one = |r: usize| {
-        let start = start_of(opts.start, dim, opts.seed, b, r);
-        draw(
+        let start = gaussian_or_basis_start(opts.start, dim, opts.seed, b, r);
+        draw_tpq(
             action,
             ops,
             &start,
@@ -471,7 +465,7 @@ fn take_block(
         .fold(0usize, usize::saturating_add);
     // the operators of the block go with the block
     operators.release(held);
-    Ok(Taken {
+    Ok(TpqTaken {
         b,
         dim,
         draws,
@@ -491,13 +485,13 @@ fn take_block(
 /// Returns `Error::InvalidInput` when no state is met, and
 /// `Error::CapacityExceeded` when the rows of the reduction and the
 /// outputs do not fit beside what is held.
-fn reduce(
+fn reduce_tpq(
     betas: &[f64],
     observables: usize,
     held: usize,
     limit: usize,
     sampled: bool,
-    data: &[Taken],
+    data: &[TpqTaken],
 ) -> Result<Vec<Row>, Error> {
     let e_0 = data
         .iter()
@@ -644,7 +638,7 @@ pub fn canonical_tpq(
     observables: &[Expr],
     opts: &TpqOpts,
 ) -> Result<Tpq, Error> {
-    check(opts, betas)?;
+    check_tpq(opts, betas)?;
     let kept = kept_of(opts, blocks)?;
     let limits = Limits::new(opts.budget)?;
     let halves: Vec<f64> = betas.iter().map(|beta| beta / 2.0).collect();
@@ -652,7 +646,7 @@ pub fn canonical_tpq(
         betas,
         halves: &halves,
     };
-    let call = Call {
+    let call = TpqCall {
         h,
         space,
         observables,
@@ -661,20 +655,27 @@ pub fn canonical_tpq(
     };
     // the records of the blocks are kept for the whole call
     let mut held = Held {
-        kept: size_of::<Taken>()
+        kept: size_of::<TpqTaken>()
             .checked_mul(blocks.len())
             .ok_or(uncountable(limits.total))?,
         ..Held::default()
     };
-    let mut data: Vec<Taken> = Vec::with_capacity(blocks.len());
+    let mut data: Vec<TpqTaken> = Vec::with_capacity(blocks.len());
     for (b, basis) in blocks.iter().enumerate() {
         if basis.is_empty() {
             continue;
         }
         let kept = kept.filter(|&(k, _)| k == b).map(|(_, r)| r);
-        data.push(take_block(&call, basis, b, kept, &temperatures, &mut held)?);
+        data.push(take_block_tpq(
+            &call,
+            basis,
+            b,
+            kept,
+            &temperatures,
+            &mut held,
+        )?);
     }
-    let rows = reduce(
+    let rows = reduce_tpq(
         betas,
         observables.len(),
         held.kept,

@@ -107,7 +107,7 @@ pub struct Ltlm {
 
 /// A low state of a block and what it adds to the numerators: its
 /// energy, `<v|H|v>`, `<v|H^2|v>` and `<v|O|v>` for every observable.
-struct Kept {
+struct LowState {
     /// The energy `E_b k`.
     energy: f64,
 
@@ -123,9 +123,9 @@ struct Kept {
 
 /// What a block adds to the sums: its low states, the number of its
 /// other states and what the start vectors taken among them add.
-struct Taken {
+struct LtlmTaken {
     /// The low states, in the order the enumeration kept them.
-    kept: Vec<Kept>,
+    kept: Vec<LowState>,
 
     /// The states that are no low states, `D_b - M_b`.
     complement: usize,
@@ -136,7 +136,7 @@ struct Taken {
 
 /// The inputs of a call as its blocks are taken one by one.
 #[derive(Clone, Copy)]
-struct Call<'a> {
+struct LtlmCall<'a> {
     /// The Hamiltonian.
     h: &'a Expr,
 
@@ -174,7 +174,7 @@ struct Propagated {
 ///
 /// Returns `Error::InvalidInput` for an option or an inverse temperature that
 /// is not usable.
-fn check(opts: &LtlmOpts, betas: &[f64]) -> Result<(), Error> {
+fn check_ltlm(opts: &LtlmOpts, betas: &[f64]) -> Result<(), Error> {
     if betas.is_empty() {
         return Err(Error::InvalidInput(
             "ltlm: at least one inverse temperature is needed".to_owned(),
@@ -288,7 +288,7 @@ fn from_recurrence(
 /// # Errors
 /// Returns the errors of `tridiagonalize_deflated` or of
 /// `tridiagonalize_free`, of `eigh` and of the products.
-fn draw(
+fn draw_ltlm(
     action: &Action,
     ops: &[Action],
     low: &[Vec<Complex>],
@@ -351,15 +351,15 @@ fn draw(
 ///
 /// # Errors
 /// Returns the errors of `ltlm`.
-fn take_block(
-    call: &Call<'_>,
+fn take_block_ltlm(
+    call: &LtlmCall<'_>,
     basis: &BlockBasis,
     low: Option<&PartialBlock>,
     b: usize,
     temperatures: &Temperatures<'_>,
     held: &mut Held,
-) -> Result<Taken, Error> {
-    let Call {
+) -> Result<LtlmTaken, Error> {
+    let LtlmCall {
         h,
         space,
         observables,
@@ -384,7 +384,7 @@ fn take_block(
             .iter()
             .map(|op| Ok(inner(state, &op.apply(state)?).re))
             .collect::<Result<Vec<f64>, Error>>()?;
-        kept.push(Kept {
+        kept.push(LowState {
             energy,
             hamiltonian: inner(state, &acted).re,
             square: inner(&acted, &acted).re,
@@ -416,7 +416,7 @@ fn take_block(
             limits,
         )?;
         let one = |r: usize| {
-            draw(
+            draw_ltlm(
                 action,
                 ops,
                 states,
@@ -433,12 +433,12 @@ fn take_block(
     // the low states and what they add are kept for the reduction
     held.kept += kept
         .iter()
-        .fold(kept.capacity() * size_of::<Kept>(), |bytes, state| {
+        .fold(kept.capacity() * size_of::<LowState>(), |bytes, state| {
             bytes + state.observables.capacity() * size_of::<f64>()
         });
     // the operators of the block go with the block
     operators.release(held);
-    Ok(Taken {
+    Ok(LtlmTaken {
         kept,
         complement,
         draws,
@@ -456,13 +456,13 @@ fn take_block(
 /// Returns `Error::InvalidInput` when no state is met, and
 /// `Error::CapacityExceeded` when the rows of the reduction and the
 /// outputs do not fit beside what is held.
-fn reduce(
+fn reduce_ltlm(
     betas: &[f64],
     observables: usize,
     held: usize,
     limit: usize,
     low: Option<&PartialThermalState>,
-    data: &[Taken],
+    data: &[LtlmTaken],
 ) -> Result<(Vec<Ftlm>, Vec<SampleEstimate>), Error> {
     // the reference energy: the lowest energy of the enumeration over
     // every block, the lowest Ritz value met without an enumeration
@@ -634,7 +634,7 @@ pub fn ltlm(
     observables: &[Expr],
     opts: &LtlmOpts,
 ) -> Result<Ltlm, Error> {
-    check(opts, betas)?;
+    check_ltlm(opts, betas)?;
     let limits = Limits::new(opts.budget)?;
     // the low states, enumerated once at the largest inverse temperature
     let low = if opts.max_states == 0 {
@@ -656,7 +656,7 @@ pub fn ltlm(
         betas,
         halves: &halves,
     };
-    let call = Call {
+    let call = LtlmCall {
         h,
         space,
         observables,
@@ -666,13 +666,13 @@ pub fn ltlm(
     // the records of the blocks and the eigenvectors of the low states
     // are kept for the whole call
     let mut held = Held {
-        kept: size_of::<Taken>()
+        kept: size_of::<LtlmTaken>()
             .checked_mul(blocks.len())
             .and_then(|n| n.checked_add(low.as_ref().map_or(0, vectors_of)))
             .ok_or(uncountable(limits.total))?,
         ..Held::default()
     };
-    let mut data: Vec<Taken> = Vec::with_capacity(blocks.len());
+    let mut data: Vec<LtlmTaken> = Vec::with_capacity(blocks.len());
     for (b, basis) in blocks.iter().enumerate() {
         if basis.is_empty() {
             continue;
@@ -680,9 +680,16 @@ pub fn ltlm(
         // the enumeration keeps one entry per block, in the order of the
         // list
         let kept = low.as_ref().and_then(|low| low.blocks.get(b));
-        data.push(take_block(&call, basis, kept, b, &temperatures, &mut held)?);
+        data.push(take_block_ltlm(
+            &call,
+            basis,
+            kept,
+            b,
+            &temperatures,
+            &mut held,
+        )?);
     }
-    let (results, kept) = reduce(
+    let (results, kept) = reduce_ltlm(
         betas,
         observables.len(),
         held.kept,

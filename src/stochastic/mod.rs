@@ -27,14 +27,13 @@ pub use tpq::canonical_tpq;
 
 use crate::krylov_spectrum::{
     Call, Draw, Dynamics, DynamicsTerminator, DynamicsThermalOpts, Engine, Held, Kept, Limits,
-    Operators, Part, Path,
-    Plan, Sample, SampleEstimate, StartKind, Temperatures, Words,
+    Operators, Part, Path, Plan, Sample, SampleEstimate, StartKind, Temperatures, Words,
 };
 
 use crate::krylov_spectrum::{
     admit_draws, check_betas, check_broadening, check_frequency, check_krylov, counted, distinct,
-    draw_all, gaussian_start, over, path, quantities, refused, rescaled, sample_peak, small_problem,
-    splice, stratified, stratum_totals, take_blocks, uncountable,
+    draw_all, gaussian_start, over, path, quantities, refused, rescaled, sample_peak, samples_of,
+    small_problem, splice, stratified, stratum_totals, take_blocks, uncountable,
 };
 
 #[cfg(test)]
