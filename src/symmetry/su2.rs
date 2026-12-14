@@ -289,10 +289,10 @@ impl Su2 {
     /// # Errors
     /// Returns `Error::InvalidInput` when a pair names a mode that is
     /// not a fermion or that lies in two pairs, when a spin names a
-    /// factor that is not a spin, when there is no object, when a fusion
-    /// names a node before it is defined or twice, couples a node with
-    /// itself, or leaves an object out, and when a sector holds only
-    /// part of a block.
+    /// factor that is not a spin or lies in two objects, when there is no
+    /// object, when a fusion names a node before it is defined or twice,
+    /// couples a node with itself, or leaves an object out, and when a
+    /// sector holds only part of a block.
     pub fn with_tree(
         space: &Space,
         sectors: &[Sector],
@@ -312,7 +312,8 @@ impl Su2 {
                 n - 1
             )));
         }
-        // the objects, the modes taken by the pairs and the pairs
+        // the objects, the modes taken by the pairs and the spins, and
+        // the pairs
         let mut taken = vec![false; space.n_factors()];
         let mut built = Vec::with_capacity(n);
         let mut pairs = Vec::new();
@@ -342,14 +343,30 @@ impl Su2 {
                         down: space.bit_offset(down),
                     });
                 }
-                Su2Unit::Spin(id) => match space.factor(id) {
-                    Factor::Spin { s2, .. } => built.push(Object::Spin {
-                        bit: space.bit_offset(id),
-                        s2: *s2,
-                        mask: (1 << space.bit_width(id)) - 1,
-                    }),
-                    _ => return Err(refuse(format!("the object {k} is not a spin factor"))),
-                },
+                Su2Unit::Spin(id) => {
+                    // the range before `Space::factor`, which panics on a
+                    // foreign id
+                    if id.index() >= space.n_factors() {
+                        return Err(refuse(format!("the object {k} is not a spin factor")));
+                    }
+                    match space.factor(id) {
+                        Factor::Spin { s2, .. } => {
+                            if taken[id.index()] {
+                                return Err(refuse(format!(
+                                    "the spin {} lies in two objects",
+                                    id.index()
+                                )));
+                            }
+                            taken[id.index()] = true;
+                            built.push(Object::Spin {
+                                bit: space.bit_offset(id),
+                                s2: *s2,
+                                mask: (1 << space.bit_width(id)) - 1,
+                            });
+                        }
+                        _ => return Err(refuse(format!("the object {k} is not a spin factor"))),
+                    }
+                }
             }
         }
         // the tree: a child at most once, every object a child once, so
@@ -1441,6 +1458,52 @@ mod tests {
         );
         unitary(&coupled);
         spin_gates(&space, &pairs, &coupled);
+    }
+
+    /// A spin object of `with_tree` is checked as a mode of a pair is: a
+    /// spin outside the space and a spin coupled twice are refused, not a
+    /// panic on the one hand nor a basis built on the other.
+    #[test]
+    fn a_bad_spin_object_is_refused() {
+        let space = Space::new(vec![
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Up,
+            },
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Down,
+            },
+            Factor::Spin { site: 1, s2: 2 },
+        ])
+        .expect("space");
+        let sectors = sectors_of_sz(&space);
+        let pair = Su2Unit::Pair(FactorId::new(0), FactorId::new(1));
+        let spin = Su2Unit::Spin(FactorId::new(2));
+        // the reference: the pair and the spin are coupled
+        Su2::with_tree(&space, &sectors, &[pair, spin], &[(0, 1)]).expect("coupled");
+
+        // a spin outside the space
+        let outside = Su2Unit::Spin(FactorId::new(3));
+        let Err(err) = Su2::with_tree(&space, &sectors, &[pair, outside], &[(0, 1)]) else {
+            panic!("a spin outside the space was coupled")
+        };
+        let Error::InvalidInput(text) = err else {
+            panic!("refused by {err:?}")
+        };
+        assert_eq!(text, "Su2::with_tree: the object 1 is not a spin factor");
+
+        // the spin of the object 0 coupled again as the object 2
+        let objects = [spin, pair, spin];
+        let Err(err) = Su2::with_tree(&space, &sectors, &objects, &[(0, 1), (2, 3)]) else {
+            panic!("a spin coupled twice was accepted")
+        };
+        let Error::InvalidInput(text) = err else {
+            panic!("refused by {err:?}")
+        };
+        assert_eq!(text, "Su2::with_tree: the spin 2 lies in two objects");
     }
 
     /// The 4-site Hubbard chain by total spin over all the 256 states:
