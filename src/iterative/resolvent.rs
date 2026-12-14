@@ -207,7 +207,7 @@ mod tests {
     use crate::testing::Rng;
 
     use crate::dense::eigh;
-    use crate::testing::hermitian;
+    use crate::testing::{gap, hermitian, random};
 
     /// The product by the matrix `a`.
     fn product(a: &Matrix) -> impl Fn(&[Complex]) -> Result<Vec<Complex>, Error> + '_ {
@@ -246,29 +246,6 @@ mod tests {
                 let row: Complex = (0..a.ncols()).map(|c| a.get(r, c) * x[c]).sum();
                 b[r] + row - z * x[r]
             })
-            .collect()
-    }
-
-    /// The largest distance of the values `found` to `expected`,
-    /// relative to the largest expected value.
-    fn gap(found: &[Complex], expected: &[Complex]) -> f64 {
-        let scale = expected
-            .iter()
-            .map(|z| z.abs())
-            .fold(0.0, f64::max)
-            .max(1e-300);
-        found
-            .iter()
-            .zip(expected)
-            .map(|(x, y)| (*x - *y).abs())
-            .fold(0.0, f64::max)
-            / scale
-    }
-
-    /// A random vector.
-    fn random(n: usize, rng: &mut Rng) -> Vec<Complex> {
-        (0..n)
-            .map(|_| Complex::new(rng.next() - 0.5, rng.next() - 0.5))
             .collect()
     }
 
