@@ -14,7 +14,7 @@ use crate::basis::{Factor, FactorId};
 use crate::dense::Matrix;
 use crate::diagonalization::ThermalState;
 use crate::error::Error;
-use crate::greens::{Lehmann, lehmann::Pair};
+use crate::greens::{SingleParticleGreen, lehmann::Pair};
 use crate::ops::{Elem, Expr};
 
 use crate::greens::iomega;
@@ -35,17 +35,17 @@ pub struct AnomalousOpts {
 /// `F_ab(tau) = -(1/Z) sum_{mn} e^{-(beta - tau)(E_m - E_min)}
 /// e^{-tau (E_n - E_min)} <m|c_a|n><n|c_b|m>`.
 ///
-/// The terms are those of `Lehmann` with the kernel
+/// The terms are those of `SingleParticleGreen` with the kernel
 /// `<m|c_a|n><n|c_b|m>` in place of `<m|c_a|n><n|c^dag_b|m>`, so that
 /// the two functions share their evaluation on the imaginary time
 /// axis.
 #[derive(Clone, Debug)]
-pub struct Anomalous {
+pub struct AnomalousGreen {
     /// The terms, with the anomalous kernels.
-    terms: Lehmann,
+    terms: SingleParticleGreen,
 }
 
-impl Anomalous {
+impl AnomalousGreen {
     /// The modes of the channels, in order of first appearance.
     pub fn modes(&self) -> &[FactorId] {
         self.terms.modes()
@@ -61,17 +61,19 @@ impl Anomalous {
     /// Returns `Error::InvalidInput` for a channel that was not
     /// computed or a `tau` outside `[0, beta]`.
     pub fn tau(&self, a: usize, b: usize, grid: &[f64]) -> Result<Vec<Complex>, Error> {
-        self.terms.tau(a, b, grid)
+        self.terms.tau_as(a, b, grid, "AnomalousGreen::tau")
     }
 
     /// `F^dag_ab(tau) = -<T c^dag_a(tau) c^dag_b>` on the `grid` for
     /// the channel `(modes[a], modes[b])`: the conjugate of `F_ba(tau)`.
     ///
     /// # Errors
-    /// Returns the errors of `Anomalous::tau` for the channel
+    /// Returns the errors of `AnomalousGreen::tau` for the channel
     /// `(b, a)`.
     pub fn tau_dagger(&self, a: usize, b: usize, grid: &[f64]) -> Result<Vec<Complex>, Error> {
-        let found = self.terms.tau(b, a, grid)?;
+        let found = self
+            .terms
+            .tau_as(b, a, grid, "AnomalousGreen::tau_dagger")?;
         Ok(found.into_iter().map(|z| z.conj()).collect())
     }
 
@@ -80,14 +82,14 @@ impl Anomalous {
     /// `(modes[a], modes[b])`:
     /// `(1/Z) sum_{mn} (w_m + w_n) <m|c_a|n><n|c_b|m> /
     /// (i w_n - (E_n - E_m))`, the transform of `F_ab(tau)` of
-    /// `Anomalous::tau`: the terms of a masked state `m` are left out,
+    /// `AnomalousGreen::tau`: the terms of a masked state `m` are left out,
     /// the weights of the states `n` met on the way are unchanged.
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for a channel that was not
     /// computed.
     pub fn imfreq(&self, a: usize, b: usize, ns: &[i64]) -> Result<Vec<Complex>, Error> {
-        let channel = self.terms.channel(a, b, "imfreq")?;
+        let channel = self.terms.channel(a, b, "AnomalousGreen::imfreq")?;
         // the Boltzmann weights of the columns of every pair, taken once
         let columns: Vec<Vec<f64>> = self
             .terms
@@ -135,19 +137,6 @@ impl Anomalous {
     }
 }
 
-/// The elementwise product `a_ij b_ji`: `a` the operator from the
-/// columns to the rows of the kernel, `b` the same operator from the
-/// rows back to the columns.
-fn hadamard_reverse(a: &Matrix, b: &Matrix) -> Matrix {
-    let mut out = Matrix::zeros_shape(a.nrows(), a.ncols());
-    for i in 0..a.nrows() {
-        for j in 0..a.ncols() {
-            out.set(i, j, a.get(i, j) * b.get(j, i));
-        }
-    }
-    out
-}
-
 /// The matrix elements of an operator leading the block it acts on
 /// to the block `block`, `None` when it does not lead there.
 fn leading_to(list: &[(usize, Matrix)], block: usize) -> Option<&Matrix> {
@@ -166,11 +155,13 @@ fn leading_to(list: &[(usize, Matrix)], block: usize) -> Option<&Matrix> {
 /// # Errors
 /// Returns `Error::InvalidInput` for a channel naming a mode that is
 /// not a fermion, and the errors of `Diagonalized::connect`.
-pub fn anomalous_single(ts: &ThermalState, opts: AnomalousOpts) -> Result<Anomalous, Error> {
+pub fn anomalous_single(ts: &ThermalState, opts: AnomalousOpts) -> Result<AnomalousGreen, Error> {
     let diag = ts.diagonalized();
     for (a, b) in &opts.channels {
         for id in [*a, *b] {
-            if !matches!(diag.space.factor(id), Factor::Fermion { .. }) {
+            if id.index() >= diag.space.n_factors()
+                || !matches!(diag.space.factor(id), Factor::Fermion { .. })
+            {
                 return Err(Error::InvalidInput(format!(
                     "anomalous_single: the mode {} is not a fermion",
                     id.index()
@@ -221,7 +212,7 @@ pub fn anomalous_single(ts: &ThermalState, opts: AnomalousOpts) -> Result<Anomal
                         leading_to(&forward[*a], target),
                         leading_to(&backward[*b], source),
                     ) {
-                        (Some(first), Some(second)) => kept(hadamard_reverse(first, second)),
+                        (Some(first), Some(second)) => kept(first.hadamard_reverse(second)),
                         _ => None,
                     }
                 })
@@ -243,8 +234,8 @@ pub fn anomalous_single(ts: &ThermalState, opts: AnomalousOpts) -> Result<Anomal
             });
         }
     }
-    Ok(Anomalous {
-        terms: Lehmann {
+    Ok(AnomalousGreen {
+        terms: SingleParticleGreen {
             beta: ts.beta(),
             z_shift: ts.shifted_partition_function(),
             modes,
@@ -415,9 +406,9 @@ mod tests {
         assert!(normal.tau(0, 0, &[0.0]).expect("tau")[0].abs() > 0.1);
     }
 
-    /// A boson in a channel, a channel that was not computed, a time
-    /// outside `[0, beta]` and the dagger of a channel without its
-    /// reverse are rejected.
+    /// A boson in a channel, a mode outside the space, a channel that was
+    /// not computed, a time outside `[0, beta]` and the dagger of a
+    /// channel without its reverse are rejected.
     #[test]
     fn rejects_invalid_requests() {
         let space = Space::new(vec![
@@ -449,6 +440,15 @@ mod tests {
             &state,
             AnomalousOpts {
                 channels: vec![(FactorId::new(0), FactorId::new(2))],
+            },
+        );
+        assert!(matches!(found, Err(Error::InvalidInput(_))));
+
+        // a mode outside the space
+        let found = anomalous_single(
+            &state,
+            AnomalousOpts {
+                channels: vec![(FactorId::new(0), FactorId::new(7))],
             },
         );
         assert!(matches!(found, Err(Error::InvalidInput(_))));

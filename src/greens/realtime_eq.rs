@@ -11,19 +11,18 @@ use fir::complex::Complex;
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 
 use crate::error::Error;
-use crate::greens::Lehmann;
+use crate::greens::SingleParticleGreen;
 
-impl Lehmann {
+impl SingleParticleGreen {
     /// The index of the channel `(a, b)`, `a` and `b` being indices
-    /// into `Lehmann::modes`.
-    pub(super) fn channel(&self, a: usize, b: usize, what: &str) -> Result<usize, Error> {
+    /// into `SingleParticleGreen::modes`; the `caller` names the function asking for
+    /// it in the error.
+    pub(super) fn channel(&self, a: usize, b: usize, caller: &str) -> Result<usize, Error> {
         self.channels
             .iter()
             .position(|(x, y)| *x == a && *y == b)
             .ok_or_else(|| {
-                Error::InvalidInput(format!(
-                    "Lehmann::{what}: the channel ({a}, {b}) was not computed"
-                ))
+                Error::InvalidInput(format!("{caller}: the channel ({a}, {b}) was not computed"))
             })
     }
 
@@ -60,11 +59,11 @@ impl Lehmann {
     /// `G^<(t) = +i (1/Z_shift) sum_{mn} w_n K_mn e^{i (E_m - E_n) t}`
     /// with `K_mn = <m|c_a|n> conj(<m|c_b|n>)`.
     fn realtime(&self, a: usize, b: usize, grid: &[f64]) -> Result<Vec<[Complex; 3]>, Error> {
-        let channel = self.channel(a, b, "realtime")?;
+        let channel = self.channel(a, b, "SingleParticleGreen::realtime")?;
         for &t in grid {
             if !t.is_finite() {
                 return Err(Error::InvalidInput(format!(
-                    "Lehmann::realtime: the time {t} is not finite"
+                    "SingleParticleGreen::realtime: the time {t} is not finite"
                 )));
             }
         }
@@ -127,7 +126,7 @@ mod tests {
     const GRID: [f64; 6] = [0.0, 0.3, 1.7, 4.0, 12.5, -0.9];
 
     /// The Lehmann representation of the diagonal channel of `a`.
-    fn diagonal(state: &ThermalState, a: FactorId) -> Lehmann {
+    fn diagonal(state: &ThermalState, a: FactorId) -> SingleParticleGreen {
         let opts = LehmannOpts {
             channels: vec![(a, a)],
             ..Default::default()
@@ -143,7 +142,7 @@ mod tests {
         let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
         let beta = 8.0;
         let state = thermal(&h, &space, beta);
-        let a = space.original_order()[0];
+        let a = space.storage_order()[0];
         let lehmann = diagonal(&state, a);
         let gtr = lehmann.greens_gtr(0, 0, &GRID).expect("gtr");
         let les = lehmann.greens_les(0, 0, &GRID).expect("les");
@@ -209,7 +208,7 @@ mod tests {
     fn rejects_invalid_inputs() {
         let (space, h) = hubbard(1, 0.0, 1.7, 0.6);
         let state = thermal(&h, &space, 4.0);
-        let lehmann = diagonal(&state, space.original_order()[0]);
+        let lehmann = diagonal(&state, space.storage_order()[0]);
         assert!(lehmann.greens_gtr(0, 1, &[0.0]).is_err());
         assert!(lehmann.greens_les(1, 0, &[0.0]).is_err());
         assert!(lehmann.greens_ret(0, 0, &[f64::NAN]).is_err());

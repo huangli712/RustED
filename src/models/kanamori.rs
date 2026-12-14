@@ -14,14 +14,14 @@ use crate::models::Model;
 use crate::ops::{Elem, Expr, Term};
 
 /// The parameters of a Kanamori cluster: `n_sites` sites with
-/// `n_orbital` orbitals each, the site-orbital `m = site n_orbital + o`.
+/// `n_orbitals` orbitals each, the site-orbital `m = site n_orbitals + o`.
 #[derive(Clone, Debug)]
 pub struct KanamoriParams {
     /// Number of sites.
     pub n_sites: usize,
 
     /// Orbitals per site.
-    pub n_orbital: usize,
+    pub n_orbitals: usize,
 
     /// The on-site energies, per site-orbital.
     pub eps: Vec<f64>,
@@ -43,17 +43,17 @@ pub struct KanamoriParams {
 }
 
 impl KanamoriParams {
-    /// A one-site cluster with `n_orbital` orbitals, the uniform
+    /// A one-site cluster with `n_orbitals` orbitals, the uniform
     /// couplings `u`, `up` and `j`, and no one-body part.
-    pub fn uniform(n_orbital: usize, u: f64, up: f64, j: f64) -> KanamoriParams {
+    pub fn uniform(n_orbitals: usize, u: f64, up: f64, j: f64) -> KanamoriParams {
         KanamoriParams {
             n_sites: 1,
-            n_orbital,
-            eps: vec![0.0; n_orbital],
+            n_orbitals,
+            eps: vec![0.0; n_orbitals],
             hopping: Vec::new(),
-            u: vec![u; n_orbital],
-            up: vec![up; n_orbital],
-            j: vec![j; n_orbital],
+            u: vec![u; n_orbitals],
+            up: vec![up; n_orbitals],
+            j: vec![j; n_orbitals],
             mu: 0.0,
         }
     }
@@ -73,7 +73,7 @@ impl KanamoriParams {
 /// wrong lengths or a bond that is not between two distinct
 /// site-orbitals, and the errors of `Space::new`.
 pub fn kanamori_cluster(params: &KanamoriParams) -> Result<Model, Error> {
-    let (n_sites, n_orbital) = (params.n_sites, params.n_orbital);
+    let (n_sites, n_orbital) = (params.n_sites, params.n_orbitals);
     let n = n_sites * n_orbital;
     if n_sites == 0 || n_orbital == 0 {
         return Err(Error::InvalidInput(
@@ -304,7 +304,7 @@ mod tests {
         let mu = 0.25;
         let params = KanamoriParams {
             n_sites: 1,
-            n_orbital: 2,
+            n_orbitals: 2,
             eps: eps.to_vec(),
             hopping: hopping.to_vec(),
             u: u.to_vec(),

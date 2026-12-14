@@ -716,7 +716,7 @@ mod tests {
         let mut parts = Vec::new();
         for n in 0..=n_fermion {
             for sz2 in -(n as isize)..=(n as isize) {
-                let charges = [Charge::NFermion(n), Charge::Sz(sz2)];
+                let charges = [Charge::NFermion(n), Charge::Sz2(sz2)];
                 let Ok(sector) = Sector::new(&model.space, &charges) else {
                     continue;
                 };

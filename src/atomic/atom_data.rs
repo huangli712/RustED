@@ -7,7 +7,7 @@
 
 use std::sync::OnceLock;
 
-use crate::atomic::coulomb::{CoulombTensor, InterShell, Shell, Shells};
+use crate::atomic::coulomb::{CoulombTensor, InterShell, SlaterShell, SlaterShells};
 use crate::error::Error;
 
 use crate::atomic::atom_table::TEXT;
@@ -44,7 +44,7 @@ impl Table {
 /// table of EDRIXS the crate holds (`atom_data`): a key naming one to
 /// three shells, its Slater integrals and its spin-orbit couplings.
 #[derive(Clone, Debug, PartialEq)]
-pub struct AtomicShells {
+pub struct ElementShells {
     /// The symbol of the element.
     pub element: String,
 
@@ -64,7 +64,7 @@ pub struct AtomicShells {
     pub soc: Vec<f64>,
 }
 
-impl AtomicShells {
+impl ElementShells {
     /// The Slater integrals cut into the shells and the pairs of
     /// shells, as `CoulombTensor::from_shells` takes them.
     ///
@@ -82,7 +82,7 @@ impl AtomicShells {
     /// Returns `Error::InvalidInput` for a number of shells out of one
     /// to three and for a list of Slater integrals longer than the full
     /// one.
-    pub fn shells(&self) -> Result<Shells, Error> {
+    pub fn shells(&self) -> Result<SlaterShells, Error> {
         let (flat, _) = self.padded("shells")?;
         let l = &self.orbitals;
         let mut at = 0;
@@ -91,7 +91,7 @@ impl AtomicShells {
             at += count;
             block
         };
-        let mut shells = vec![Shell {
+        let mut shells = vec![SlaterShell {
             l: l[0],
             f: take(l[0] + 1),
         }];
@@ -106,12 +106,12 @@ impl AtomicShells {
                     g: take(count),
                 });
             }
-            shells.push(Shell {
+            shells.push(SlaterShell {
                 l: l[b],
                 f: take(l[b] + 1),
             });
         }
-        Ok(Shells { shells, inter })
+        Ok(SlaterShells { shells, inter })
     }
 
     /// The Coulomb interaction of the configuration, `scale` on the
@@ -145,8 +145,8 @@ impl AtomicShells {
     /// # Errors
     /// Returns `Error::InvalidInput` for a number of values other than
     /// the number of shells, and the errors of `shells` on the list.
-    pub fn with_f0(&self, f0: &[f64]) -> Result<AtomicShells, Error> {
-        let refuse = |what: String| Error::InvalidInput(format!("AtomicShells::with_f0: {what}"));
+    pub fn with_f0(&self, f0: &[f64]) -> Result<ElementShells, Error> {
+        let refuse = |what: String| Error::InvalidInput(format!("ElementShells::with_f0: {what}"));
         let count = self.orbitals.len();
         if f0.len() != count {
             return Err(refuse(format!(
@@ -177,7 +177,7 @@ impl AtomicShells {
     /// Returns `Error::InvalidInput` for a number of shells other than one to
     /// three and for more Slater integrals than the shells have `F^k`.
     fn padded(&self, caller: &str) -> Result<(Vec<f64>, Vec<usize>), Error> {
-        let refuse = |what: String| Error::InvalidInput(format!("AtomicShells::{caller}: {what}"));
+        let refuse = |what: String| Error::InvalidInput(format!("ElementShells::{caller}: {what}"));
         let l = &self.orbitals;
         if l.is_empty() || l.len() > 3 {
             return Err(refuse(format!("{} shells, one to three", l.len())));
@@ -198,7 +198,7 @@ impl AtomicShells {
 
 /// The symbols of the elements of the table, in the order of the
 /// alphabet.
-pub fn elements() -> &'static [&'static str] {
+pub fn atomic_elements() -> &'static [&'static str] {
     &table().symbols
 }
 
@@ -218,7 +218,7 @@ pub fn atom_keys(element: &str) -> Result<Vec<&'static str>, Error> {
 /// # Errors
 /// Returns `Error::InvalidInput` for an element or a configuration the
 /// table does not hold.
-pub fn atom_data(element: &str, key: &str) -> Result<AtomicShells, Error> {
+pub fn atom_data(element: &str, key: &str) -> Result<ElementShells, Error> {
     let found = find(element, "atom_data")?;
     let record = found
         .data
@@ -229,7 +229,7 @@ pub fn atom_data(element: &str, key: &str) -> Result<AtomicShells, Error> {
         })?;
     let (orbitals, occupations) =
         shells_of(key).map_err(|what| Error::InvalidInput(format!("atom_data: {what}")))?;
-    Ok(AtomicShells {
+    Ok(ElementShells {
         element: found.name.to_owned(),
         key: record.key.to_owned(),
         orbitals,
@@ -511,7 +511,7 @@ mod tests {
     fn the_whole_table_parses() {
         let table = parse(TEXT).expect("the table is well formed");
         assert_eq!(table.elements.len(), 62);
-        assert_eq!(elements(), table.symbols.as_slice());
+        assert_eq!(atomic_elements(), table.symbols.as_slice());
         let (mut keys, mut edges, mut unpaired) = (0, 0, 0);
         for element in &table.elements {
             let found = atom_keys(element.name).expect("the keys");
@@ -654,11 +654,11 @@ mod tests {
         assert_eq!(
             ni.shells,
             vec![
-                Shell {
+                SlaterShell {
                     l: 2,
                     f: vec![0.0, 14.021, 8.764]
                 },
-                Shell {
+                SlaterShell {
                     l: 1,
                     f: vec![0.0, 0.0]
                 },
@@ -681,15 +681,15 @@ mod tests {
         assert_eq!(
             fe.shells,
             vec![
-                Shell {
+                SlaterShell {
                     l: 2,
                     f: vec![0.0, 16.224, 10.323]
                 },
-                Shell {
+                SlaterShell {
                     l: 1,
                     f: vec![0.0, 0.0]
                 },
-                Shell {
+                SlaterShell {
                     l: 1,
                     f: vec![0.0, 0.0]
                 },
@@ -726,11 +726,11 @@ mod tests {
         assert_eq!(
             ce.shells,
             vec![
-                Shell {
+                SlaterShell {
                     l: 3,
                     f: vec![0.0, 12.436, 7.808, 5.619]
                 },
-                Shell {
+                SlaterShell {
                     l: 1,
                     f: vec![0.0, 0.0]
                 },
@@ -754,13 +754,13 @@ mod tests {
     fn the_scale_leaves_f0_alone() {
         let ni = atom_data("Ni", "3d8_2p5").expect("Ni 3d8_2p5");
         let scaled = ni.coulomb(0.8).expect("the tensor");
-        let by_hand = Shells {
+        let by_hand = SlaterShells {
             shells: vec![
-                Shell {
+                SlaterShell {
                     l: 2,
                     f: vec![0.0, 14.021 * 0.8, 8.764 * 0.8],
                 },
-                Shell {
+                SlaterShell {
                     l: 1,
                     f: vec![0.0, 0.0],
                 },
@@ -778,7 +778,7 @@ mod tests {
 
         // every `F^0` of the table is `0.0`: a record made by hand
         // tells that the scale leaves the `F^0` alone
-        let made = AtomicShells {
+        let made = ElementShells {
             element: "Ni".to_owned(),
             key: "3d8".to_owned(),
             orbitals: vec![2],
@@ -787,8 +787,8 @@ mod tests {
             soc: vec![0.083],
         };
         let kept = made.coulomb(0.8).expect("the tensor");
-        let expected = CoulombTensor::from_shells(&Shells {
-            shells: vec![Shell {
+        let expected = CoulombTensor::from_shells(&SlaterShells {
+            shells: vec![SlaterShell {
                 l: 2,
                 f: vec![5.0, 3.2, 1.6],
             }],
@@ -796,8 +796,8 @@ mod tests {
         })
         .expect("the tensor");
         assert!(distance(&kept, &expected) <= 1e-14);
-        let scaled_too = CoulombTensor::from_shells(&Shells {
-            shells: vec![Shell {
+        let scaled_too = CoulombTensor::from_shells(&SlaterShells {
+            shells: vec![SlaterShell {
                 l: 2,
                 f: vec![4.0, 3.2, 1.6],
             }],
@@ -870,13 +870,13 @@ mod tests {
 
         let ni = atom_data("Ni", "3d8_2p5").expect("Ni 3d8_2p5");
         assert!(matches!(ni.with_f0(&[1.0]), Err(Error::InvalidInput(_))));
-        let too_long = AtomicShells {
+        let too_long = ElementShells {
             slater: vec![0.0; 10],
             ..ni.clone()
         };
         assert!(matches!(too_long.shells(), Err(Error::InvalidInput(_))));
         assert!(matches!(too_long.coulomb(1.0), Err(Error::InvalidInput(_))));
-        let four = AtomicShells {
+        let four = ElementShells {
             orbitals: vec![0, 0, 0, 0],
             ..ni.clone()
         };

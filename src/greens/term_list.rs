@@ -14,22 +14,22 @@ use std::f64::consts::PI;
 use fir::complex::Complex;
 
 use crate::error::Error;
-use crate::greens::{Lehmann, LehmannOpts};
+use crate::greens::{LehmannOpts, SingleParticleGreen};
 
 /// The terms of one channel of a Lehmann representation, materialized
 /// row by row, with the approximations of the options applied and
 /// their error bounds. A zero tolerance switches its approximation
-/// off: the evaluations are then those of `Lehmann`, bit by bit. The
+/// off: the evaluations are then those of `SingleParticleGreen`, bit by bit. The
 /// weights are taken as stored, a merged term is not one of a single
 /// pair of eigenstates.
 ///
 /// A state whose weight is masked (`ThermalState::truncate`) keeps
 /// its terms with the weight zero: they count for `retarded`,
 /// `spectral_function` and `moment`, which weight both ends, and are
-/// left out by `tau` and `iomega`, which take it as the origin of the
+/// left out by `tau` and `imfreq`, which take it as the origin of the
 /// trace; the poles touching a masked state are not merged.
 #[derive(Clone, Debug)]
-pub struct TermList {
+pub struct LehmannTerms {
     /// The inverse temperature.
     pub(super) beta: f64,
 
@@ -54,7 +54,7 @@ pub struct TermList {
     omitted: f64,
 }
 
-impl TermList {
+impl LehmannTerms {
     /// Number of terms, the approximations applied.
     pub fn len(&self) -> usize {
         self.rows.iter().map(|row| row.terms.len()).sum()
@@ -108,7 +108,7 @@ impl TermList {
         self.omitted / self.z_shift
     }
 
-    /// `G(tau)` on the `grid`, as `Lehmann::tau` evaluates it: the
+    /// `G(tau)` on the `grid`, as `SingleParticleGreen::tau` evaluates it: the
     /// values are independent sums, evaluated at the same time with the
     /// feature `parallel`.
     ///
@@ -118,7 +118,7 @@ impl TermList {
         for &tau in grid {
             if !tau.is_finite() || tau < 0.0 || tau > self.beta {
                 return Err(Error::InvalidInput(format!(
-                    "TermList::tau: tau = {tau} is outside [0, {}]",
+                    "LehmannTerms::tau: tau = {tau} is outside [0, {}]",
                     self.beta
                 )));
             }
@@ -152,7 +152,7 @@ impl TermList {
     }
 
     /// The spectral function on the `grid` with a Lorentzian of the
-    /// half width `eta`, as `Lehmann::spectral_function` evaluates it.
+    /// half width `eta`, as `SingleParticleGreen::spectral_function` evaluates it.
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for a non-positive or non-finite
@@ -160,13 +160,13 @@ impl TermList {
     pub fn spectral_function(&self, grid: &[f64], eta: f64) -> Result<Vec<f64>, Error> {
         if !eta.is_finite() || eta <= 0.0 {
             return Err(Error::InvalidInput(format!(
-                "TermList::spectral_function: eta must be finite and positive, got {eta}"
+                "LehmannTerms::spectral_function: eta must be finite and positive, got {eta}"
             )));
         }
         for &omega in grid {
             if !omega.is_finite() {
                 return Err(Error::InvalidInput(format!(
-                    "TermList::spectral_function: the frequency {omega} is not finite"
+                    "LehmannTerms::spectral_function: the frequency {omega} is not finite"
                 )));
             }
         }
@@ -237,7 +237,7 @@ pub(super) struct Term {
     pub(super) strength: Complex,
 
     /// The coefficient times the weight before the masking: the
-    /// residue of the pole in the Matsubara transform of `TermList::tau`,
+    /// residue of the pole in the Matsubara transform of `LehmannTerms::tau`,
     /// which leaves the weights of the states met on the way unchanged.
     pub(super) matsubara: Complex,
 
@@ -260,15 +260,15 @@ struct Pole {
     weight: f64,
 }
 
-impl Lehmann {
+impl SingleParticleGreen {
     /// The terms of the channel `(a, b)`, `a` and `b` being indices
-    /// into `Lehmann::modes`, with the approximations of `opts` applied.
+    /// into `SingleParticleGreen::modes`, with the approximations of `opts` applied.
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for a channel that was not
     /// computed or a tolerance that is not finite and non-negative.
-    pub fn term_list(&self, a: usize, b: usize, opts: &LehmannOpts) -> Result<TermList, Error> {
-        let channel = self.channel(a, b, "term_list")?;
+    pub fn term_list(&self, a: usize, b: usize, opts: &LehmannOpts) -> Result<LehmannTerms, Error> {
+        let channel = self.channel(a, b, "SingleParticleGreen::term_list")?;
         let mut rows = Vec::new();
         for pair in &self.pairs {
             // without a kernel on the pair the row keeps its terms, zero
@@ -328,7 +328,12 @@ fn row(beta: f64, em: f64, masked: bool, terms: Vec<(f64, Complex, bool)>) -> Ro
 /// # Errors
 /// Returns `Error::InvalidInput` for a tolerance that is not finite
 /// and non-negative.
-fn build(beta: f64, z_shift: f64, rows: Vec<Row>, opts: &LehmannOpts) -> Result<TermList, Error> {
+fn build(
+    beta: f64,
+    z_shift: f64,
+    rows: Vec<Row>,
+    opts: &LehmannOpts,
+) -> Result<LehmannTerms, Error> {
     for (name, value) in [
         ("pole_tol", opts.pole_tol),
         ("coeff_tol", opts.coeff_tol),
@@ -336,7 +341,7 @@ fn build(beta: f64, z_shift: f64, rows: Vec<Row>, opts: &LehmannOpts) -> Result<
     ] {
         if !(value.is_finite() && value >= 0.0) {
             return Err(Error::InvalidInput(format!(
-                "TermList: {name} must be finite and non-negative, got {value}"
+                "LehmannTerms: {name} must be finite and non-negative, got {value}"
             )));
         }
     }
@@ -392,7 +397,7 @@ fn build(beta: f64, z_shift: f64, rows: Vec<Row>, opts: &LehmannOpts) -> Result<
         merged = bound;
     }
     kept.extend(pinned);
-    Ok(TermList {
+    Ok(LehmannTerms {
         beta,
         z_shift,
         rows: kept,
@@ -528,7 +533,7 @@ mod tests {
             .fold(0.0, f64::max)
     }
 
-    /// With every tolerance zero the term list is the `Lehmann`
+    /// With every tolerance zero the term list is the `SingleParticleGreen`
     /// representation bit by bit, on the imaginary-time and the
     /// frequency axes, also for a channel that vanishes exactly.
     #[test]

@@ -157,7 +157,7 @@ pub fn gaunt(l1: usize, m1: isize, l2: usize, m2: isize, l3: usize, m3: isize) -
 /// harmonics `Y_l^mu` to the real ones:
 /// `Y_{l,m} = sum_mu real_transform(l, m, mu) Y_l^mu`, zero where `mu`
 /// does not meet `m`.
-pub(crate) fn real_transform(l: usize, m: isize, mu: isize) -> Complex {
+pub(super) fn real_transform(l: usize, m: isize, mu: isize) -> Complex {
     if m.abs() > l as isize || mu.abs() > l as isize {
         return Complex::ZERO;
     }

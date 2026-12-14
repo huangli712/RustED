@@ -206,9 +206,11 @@ pub(crate) fn hubbard_peierls(
 /// `a` is written `(1 - n_{a, -s}) c^dag_{as} c_{bs} (1 - n_{b, -s})`.
 ///
 /// The expression is the t-J Hamiltonian on the states without a
-/// doubly occupied site only: it annihilates every state with a doubly
-/// occupied site, which does not belong to the Hilbert space of the
-/// t-J model. Diagonalize it on a block of the states without double
+/// doubly occupied site, which it leaves: a hop is kept out of the
+/// doubly occupied sites and the exchange never makes one. A state
+/// with a doubly occupied site does not belong to the Hilbert space
+/// of the t-J model, and the expression is not its Hamiltonian
+/// there. Diagonalize it on a block of the states without double
 /// occupancy, or compare it with a reference taken in the same states.
 /// A shell of `hopping.t` of the amplitude zero and a shell of `j` of the
 /// exchange zero write no term.
@@ -274,19 +276,18 @@ pub fn tj_lattice(
 
 /// The terms of the exchange `j (S_i . S_j - n_i n_j / 4)` between the
 /// fermion sites `i` and `j`, with `S^z = (n_up - n_down) / 2` and
-/// `S^+ = c^dag_up c_down`.
+/// `S^+ = c^dag_up c_down`: `- j (n_iu n_jd + n_id n_ju) / 2` and the two
+/// spin exchanges `j / 2`, the terms of `S_i . S_j` and of `n_i n_j / 4`
+/// on the diagonal cancelling each other.
 fn superexchange(i: usize, j: usize, exchange: f64) -> Vec<Term> {
     let (iu, id, ju, jd) = (at(i, 0), at(i, 1), at(j, 0), at(j, 1));
-    let quarter = Complex::from(exchange / 4.0);
     let half = Complex::from(exchange / 2.0);
     let number = |a: FactorId, b: FactorId, coef: Complex| {
         Term::new(coef, vec![Elem::Number(a), Elem::Number(b)])
     };
     vec![
-        number(iu, ju, quarter),
-        number(iu, jd, quarter.scale(-1.0)),
-        number(id, ju, quarter.scale(-1.0)),
-        number(id, jd, quarter),
+        number(iu, jd, half.scale(-1.0)),
+        number(id, ju, half.scale(-1.0)),
         Term::new(
             half,
             vec![
@@ -305,10 +306,6 @@ fn superexchange(i: usize, j: usize, exchange: f64) -> Vec<Term> {
                 Elem::Annihilate(jd),
             ],
         ),
-        number(iu, ju, quarter.scale(-1.0)),
-        number(iu, jd, quarter.scale(-1.0)),
-        number(id, ju, quarter.scale(-1.0)),
-        number(id, jd, quarter.scale(-1.0)),
     ]
 }
 

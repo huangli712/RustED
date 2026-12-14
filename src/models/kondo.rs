@@ -110,25 +110,9 @@ pub fn kondo_model(parameters: &Kondo) -> Result<Model, Error> {
                 + Expr::new(Complex::from(t), vec![Elem::Create(b), Elem::Annihilate(a)]);
         }
     }
-    // `j_h S . s`: `j_h / 2` multiplies `S^z (n_up - n_down)` and the
-    // flips `S^+ s^- + S^- s^+` with `s^+ = c^dag_up c_down`
+    // `j_h S . s`
     let (u, d) = (up(parameters.impurity), down(parameters.impurity));
-    let half = Complex::from(parameters.j_h / 2.0);
-    expr = expr
-        + Expr::new(half, vec![Elem::Sz(localized), Elem::Number(u)])
-        + Expr::new(half.scale(-1.0), vec![Elem::Sz(localized), Elem::Number(d)])
-        + Expr::new(
-            half,
-            vec![Elem::Splus(localized), Elem::Create(d), Elem::Annihilate(u)],
-        )
-        + Expr::new(
-            half,
-            vec![
-                Elem::Sminus(localized),
-                Elem::Create(u),
-                Elem::Annihilate(d),
-            ],
-        );
+    expr = expr + Expr::from_terms(exchange(parameters.j_h, localized, u, d).to_vec());
     Ok(Model {
         space,
         hamiltonian: expr,
@@ -165,28 +149,7 @@ pub fn kondo_lattice(
         // a coupling zero gives four terms of the coefficient zero a
         // site: left out
         if j_k != 0.0 {
-            let half = Complex::from(j_k / 2.0);
-            terms.push(Term::new(half, vec![Elem::Sz(localized), Elem::Number(up)]));
-            terms.push(Term::new(
-                half.scale(-1.0),
-                vec![Elem::Sz(localized), Elem::Number(down)],
-            ));
-            terms.push(Term::new(
-                half,
-                vec![
-                    Elem::Splus(localized),
-                    Elem::Create(down),
-                    Elem::Annihilate(up),
-                ],
-            ));
-            terms.push(Term::new(
-                half,
-                vec![
-                    Elem::Sminus(localized),
-                    Elem::Create(up),
-                    Elem::Annihilate(down),
-                ],
-            ));
+            terms.extend(exchange(j_k, localized, up, down));
         }
     }
     Ok(Model {
@@ -194,6 +157,37 @@ pub fn kondo_lattice(
         hamiltonian: Expr::from_terms(terms),
         n_orbitals: 1,
     })
+}
+
+/// The four terms of `j S . s`, the coupling of the localized spin
+/// `localized` to the spin of the pair `(up, down)`: `j / 2` multiplies
+/// `S^z (n_up - n_down)` and the flips `S^+ s^- + S^- s^+` with
+/// `s^+ = c^dag_up c_down`.
+fn exchange(j: f64, localized: FactorId, up: FactorId, down: FactorId) -> [Term; 4] {
+    let half = Complex::from(j / 2.0);
+    [
+        Term::new(half, vec![Elem::Sz(localized), Elem::Number(up)]),
+        Term::new(
+            half.scale(-1.0),
+            vec![Elem::Sz(localized), Elem::Number(down)],
+        ),
+        Term::new(
+            half,
+            vec![
+                Elem::Splus(localized),
+                Elem::Create(down),
+                Elem::Annihilate(up),
+            ],
+        ),
+        Term::new(
+            half,
+            vec![
+                Elem::Sminus(localized),
+                Elem::Create(up),
+                Elem::Annihilate(down),
+            ],
+        ),
+    ]
 }
 
 #[cfg(test)]

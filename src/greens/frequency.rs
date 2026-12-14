@@ -17,20 +17,20 @@ use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use crate::basis::{FactorId, Space};
 use crate::diagonalization::ThermalState;
 use crate::error::Error;
-use crate::greens::TermList;
+use crate::greens::LehmannTerms;
 use crate::ops::{Elem, Expr, Term};
 
 /// The sort key of an operator string.
 type Key = Vec<(u8, usize, usize)>;
 
-impl TermList {
+impl LehmannTerms {
     /// `G(i omega_n)` at the Matsubara indices `ns`: the transform of
     /// `G(tau)` of `Self::tau` over `[0, beta]`, the sum of
     /// `(1/Z) (w_m + w_n) K_mn / (i omega_n - (E_n - E_m))` over the terms
     /// whose target eigenstate `m` is not masked, the weights being
     /// those before the masking. The values are independent sums,
     /// evaluated at the same time with the feature `parallel`.
-    pub fn iomega(&self, ns: &[i64]) -> Vec<Complex> {
+    pub fn imfreq(&self, ns: &[i64]) -> Vec<Complex> {
         #[cfg(feature = "parallel")]
         let out: Vec<Complex> = ns
             .par_iter()
@@ -73,13 +73,13 @@ impl TermList {
     pub fn retarded(&self, grid: &[f64], eta: f64) -> Result<Vec<Complex>, Error> {
         if !eta.is_finite() || eta <= 0.0 {
             return Err(Error::InvalidInput(format!(
-                "TermList::retarded: eta must be finite and positive, got {eta}"
+                "LehmannTerms::retarded: eta must be finite and positive, got {eta}"
             )));
         }
         for &omega in grid {
             if !omega.is_finite() {
                 return Err(Error::InvalidInput(format!(
-                    "TermList::retarded: the frequency {omega} is not finite"
+                    "LehmannTerms::retarded: the frequency {omega} is not finite"
                 )));
             }
         }
@@ -137,7 +137,7 @@ pub fn iomega(beta: f64, n: i64) -> f64 {
 ///
 /// # Errors
 /// Returns the errors of `ThermalState::expectation`.
-pub fn moments(
+pub fn green_moments(
     state: &ThermalState,
     h: &Expr,
     a: FactorId,
@@ -204,7 +204,7 @@ fn key(ops: &[Elem]) -> Key {
 mod tests {
     use super::*;
 
-    use crate::greens::{Lehmann, LehmannOpts};
+    use crate::greens::{LehmannOpts, SingleParticleGreen};
 
     use crate::greens::lehmann_single;
 
@@ -212,7 +212,7 @@ mod tests {
 
     /// The Lehmann representation of all the channels among the first
     /// `n` modes of the thermal state.
-    fn lehmann(state: &ThermalState, n: usize) -> Lehmann {
+    fn lehmann(state: &ThermalState, n: usize) -> SingleParticleGreen {
         let channels = (0..n)
             .flat_map(|a| (0..n).map(move |b| (FactorId::new(a), FactorId::new(b))))
             .collect();
@@ -238,7 +238,7 @@ mod tests {
             .term_list(0, 0, &LehmannOpts::default())
             .expect("terms");
         let ns: Vec<i64> = (-12..=12).collect();
-        for (&n, value) in ns.iter().zip(terms.iomega(&ns)) {
+        for (&n, value) in ns.iter().zip(terms.imfreq(&ns)) {
             let z = Complex::new(0.0, iomega(beta, n));
             let expected = z / (z * z - Complex::from(u * u / 4.0));
             assert!(
@@ -246,7 +246,7 @@ mod tests {
                 "n = {n}: {value} vs {expected}"
             );
         }
-        let mu = moments(&state, &h, FactorId::new(0), FactorId::new(0), 4).expect("moments");
+        let mu = green_moments(&state, &h, FactorId::new(0), FactorId::new(0), 4).expect("moments");
         for (k, &value) in mu.iter().enumerate() {
             let expected = if k.is_multiple_of(2) {
                 Complex::from((u * u / 4.0).powi((k / 2) as i32))
@@ -304,9 +304,9 @@ mod tests {
                     .term_list(b, a, &LehmannOpts::default())
                     .expect("terms");
                 for n in 0..=10 {
-                    let value = transposed.iomega(&[n])[0];
+                    let value = transposed.imfreq(&[n])[0];
                     assert!(
-                        (terms.iomega(&[-n - 1])[0] - value.conj()).abs() < 1e-14,
+                        (terms.imfreq(&[-n - 1])[0] - value.conj()).abs() < 1e-14,
                         "({a}, {b}) n = {n}"
                     );
                 }
@@ -343,7 +343,7 @@ mod tests {
             .term_list(0, 3, &LehmannOpts::default())
             .expect("terms");
         let ns: Vec<i64> = (-200..200).collect();
-        let found = terms.iomega(&ns);
+        let found = terms.imfreq(&ns);
         let expected: Vec<Complex> = ns
             .iter()
             .map(|&n| terms.pole_sum(Complex::new(0.0, iomega(terms.beta, n))))
@@ -394,7 +394,7 @@ mod tests {
             .term_list(0, 0, &LehmannOpts::default())
             .expect("terms");
         let ns = [-7, -1, 0, 1, 4];
-        for (&n, value) in ns.iter().zip(terms.iomega(&ns)) {
+        for (&n, value) in ns.iter().zip(terms.imfreq(&ns)) {
             let expected = Complex::ONE / (Complex::new(0.0, iomega(beta, n)) - Complex::from(eps));
             assert!(
                 (value - expected).abs() < 1e-12,
@@ -447,7 +447,9 @@ mod tests {
                 let terms = lehmann
                     .term_list(a, b, &LehmannOpts::default())
                     .expect("terms");
-                let channel = lehmann.channel(a, b, "test").expect("channel");
+                let channel = lehmann
+                    .channel(a, b, "SingleParticleGreen::test")
+                    .expect("channel");
                 // `G(i w_n)`: every term integrated from its origin, the
                 // states met on the way keeping their weight
                 let transform = |z: Complex| {
@@ -496,7 +498,7 @@ mod tests {
                     }
                     sum.scale(1.0 / lehmann.z_shift)
                 };
-                let found = terms.iomega(&ns);
+                let found = terms.imfreq(&ns);
                 let expected: Vec<Complex> = ns
                     .iter()
                     .map(|&n| transform(Complex::new(0.0, iomega(beta, n))))

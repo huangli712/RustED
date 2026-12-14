@@ -15,12 +15,12 @@ mod realtime_eq;
 mod retarded;
 mod term_list;
 
-pub use anomalous::{Anomalous, AnomalousOpts};
+pub use anomalous::{AnomalousGreen, AnomalousOpts};
 pub use contour::{ContourBranch, ContourGreen};
-pub use lehmann::{Lehmann, LehmannOpts};
-pub use term_list::TermList;
+pub use lehmann::{LehmannOpts, SingleParticleGreen};
+pub use term_list::LehmannTerms;
 
 pub use anomalous::anomalous_single;
 pub use contour::contour_green;
-pub use frequency::{iomega, moments};
+pub use frequency::{green_moments, iomega};
 pub use lehmann::lehmann_single;

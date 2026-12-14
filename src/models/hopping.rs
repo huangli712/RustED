@@ -56,7 +56,7 @@ pub(super) struct Step {
 /// Returns `Error::InvalidInput` for a flux the lattice does not take
 /// and for an axis that is not `0`, `1` or `2`, and the errors of
 /// `Lattice::neighbours`.
-pub fn current(lattice: &Lattice, hopping: &Hopping, axis: usize) -> Result<Expr, Error> {
+pub fn lattice_current(lattice: &Lattice, hopping: &Hopping, axis: usize) -> Result<Expr, Error> {
     current_at(lattice, hopping, axis, 0.0)
 }
 
@@ -79,8 +79,8 @@ pub fn bond_kinetic(lattice: &Lattice, hopping: &Hopping, axis: usize) -> Result
 
 /// The current operator at the vector potential `a` along the axis
 /// `axis`: the first derivative of the Peierls phases of the bonds with
-/// respect to `a`. The vector potential zero gives `current`. The terms
-/// of a bond across the axis are left out as in `current`.
+/// respect to `a`. The vector potential zero gives `lattice_current`. The terms
+/// of a bond across the axis are left out as in `lattice_current`.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a flux the lattice does not take
@@ -407,7 +407,7 @@ mod tests {
             flux: 0.0,
         };
         assert!(matches!(
-            current(&lattice, &plain, 3),
+            lattice_current(&lattice, &plain, 3),
             Err(Error::InvalidInput(_))
         ));
         assert!(matches!(
@@ -437,7 +437,7 @@ mod tests {
         };
         for axis in 0..2 {
             let j = operator_block(
-                &current(&lattice, &hopping, axis).expect("current"),
+                &lattice_current(&lattice, &hopping, axis).expect("current"),
                 9,
                 &charges,
             );
@@ -487,7 +487,11 @@ mod tests {
             }
             operator_block(&Expr::from_terms(terms), 4, &charges)
         };
-        let j = operator_block(&current(&chain, &hopping, 0).expect("current"), 4, &charges);
+        let j = operator_block(
+            &lattice_current(&chain, &hopping, 0).expect("current"),
+            4,
+            &charges,
+        );
         let (plus, zero, minus) = (hand(h), hand(0.0), hand(-h));
         let first = blend(&plus, 1.0 / (2.0 * h), &minus, -1.0 / (2.0 * h), &zero, 0.0);
         assert!(distance(&first, &j) < 1e-7);
@@ -507,19 +511,20 @@ mod tests {
         let along = |axis: usize| bonds.iter().filter(|bond| bond.vector[axis] != 0.0).count();
         let number = |operator: &Expr| operator.terms.len();
         for axis in 0..2 {
-            let operator = current(&square, &hopping(1.0), axis).expect("current");
+            let operator = lattice_current(&square, &hopping(1.0), axis).expect("current");
             assert_eq!(number(&operator), 4 * along(axis));
             let kinetic = bond_kinetic(&square, &hopping(1.0), axis).expect("kinetic");
             assert_eq!(number(&kinetic), 4 * along(axis));
             // a coefficient that is not a number is not zero: left in
-            let undefined = current(&square, &hopping(f64::NAN), axis).expect("not a number");
+            let undefined =
+                lattice_current(&square, &hopping(f64::NAN), axis).expect("not a number");
             assert_eq!(number(&undefined), 4 * bonds.len());
             // a coefficient that is tiny is not zero either: left in
-            let tiny = current(&square, &hopping(1e-13), axis).expect("tiny");
+            let tiny = lattice_current(&square, &hopping(1e-13), axis).expect("tiny");
             assert_eq!(number(&tiny), 4 * along(axis));
         }
         // the axis normal to the plane: no bond along it, no term
-        let normal = current(&square, &hopping(1.0), 2).expect("current");
+        let normal = lattice_current(&square, &hopping(1.0), 2).expect("current");
         assert_eq!(number(&normal), 0);
     }
 
@@ -534,7 +539,7 @@ mod tests {
         let charges = [Charge::NUp(2), Charge::NDown(2)];
         for axis in 0..3 {
             let built = [
-                current(&square, &hopping, axis).expect("current"),
+                lattice_current(&square, &hopping, axis).expect("current"),
                 bond_kinetic(&square, &hopping, axis).expect("kinetic"),
             ];
             for (order, operator) in built.iter().enumerate() {

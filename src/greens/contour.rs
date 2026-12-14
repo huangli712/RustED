@@ -11,7 +11,7 @@ use fir::complex::Complex;
 
 use crate::error::Error;
 
-use super::Lehmann;
+use super::SingleParticleGreen;
 
 /// A branch of the contour.
 ///
@@ -40,8 +40,8 @@ pub enum ContourBranch {
 /// and `z = -i tau` on the imaginary one, `rho = e^{-beta H} / Z`, and
 /// `T_c` puts the operator of the later point on the left, the
 /// exchange of the two fermion operators giving a minus sign. With
-/// `G^>`, `G^<` and `G(tau)` the functions of `Lehmann::greens_gtr`,
-/// `Lehmann::greens_les` and `Lehmann::tau`, and `t` real:
+/// `G^>`, `G^<` and `G(tau)` the functions of `SingleParticleGreen::greens_gtr`,
+/// `SingleParticleGreen::greens_les` and `SingleParticleGreen::tau`, and `t` real:
 ///
 /// * `G(t, -i 0) = G^<(t)` and `G(t, -i beta) = -G^>(t)`;
 /// * `G(-i 0, t) = G^>(-t)` and `G(-i beta, t) = -G^<(-t)`;
@@ -56,7 +56,7 @@ pub enum ContourBranch {
 #[derive(Clone, Copy, Debug)]
 pub struct ContourGreen<'a> {
     /// The representation.
-    lehmann: &'a Lehmann,
+    lehmann: &'a SingleParticleGreen,
 
     /// The channel, its index among the channels of the representation.
     channel: usize,
@@ -71,7 +71,11 @@ impl<'a> ContourGreen<'a> {
     /// computed and for a representation with a masked state: the
     /// identities between the branches hold for the thermal trace over
     /// every state alone, so a truncated representation is refused.
-    pub fn new(lehmann: &'a Lehmann, a: usize, b: usize) -> Result<ContourGreen<'a>, Error> {
+    pub fn new(
+        lehmann: &'a SingleParticleGreen,
+        a: usize,
+        b: usize,
+    ) -> Result<ContourGreen<'a>, Error> {
         let channel = lehmann
             .channels
             .iter()
@@ -231,7 +235,7 @@ fn comes_later(branch1: ContourBranch, time1: f64, branch2: ContourBranch, time2
 /// `tau` outside `[0, beta]` and two points coinciding on a branch.
 #[allow(clippy::too_many_arguments)]
 pub fn contour_green(
-    lehmann: &Lehmann,
+    lehmann: &SingleParticleGreen,
     a: usize,
     b: usize,
     branch1: ContourBranch,
@@ -296,7 +300,7 @@ mod tests {
 
     /// The Lehmann representation of every channel of the dimer at the
     /// inverse temperature `beta`.
-    fn dimer(beta: f64) -> Lehmann {
+    fn dimer(beta: f64) -> SingleParticleGreen {
         let model = model();
         let state = thermal(&model.hamiltonian, &model.space, beta);
         lehmann_single(&state, every_channel(&model)).expect("lehmann")
@@ -304,7 +308,7 @@ mod tests {
 
     /// The same with every state of a relative weight below `0.05`
     /// masked: the representation and the weight the masking omits.
-    fn truncated(beta: f64) -> (Lehmann, f64) {
+    fn truncated(beta: f64) -> (SingleParticleGreen, f64) {
         let model = model();
         let state = thermal(&model.hamiltonian, &model.space, beta);
         let cut = state.truncate(0.05).expect("truncate");
@@ -313,7 +317,7 @@ mod tests {
     }
 
     /// At the two ends of the imaginary branch the contour function is
-    /// the lesser and the greater function of `Lehmann`: `G(t, -i 0) =
+    /// the lesser and the greater function of `SingleParticleGreen`: `G(t, -i 0) =
     /// G^<(t)`, `G(t, -i beta) = -G^>(t)`, `G(-i 0, t) = G^>(-t)` and
     /// `G(-i beta, t) = -G^<(-t)`, the real point lying on either real
     /// branch.

@@ -11,9 +11,9 @@ use std::f64::consts::PI;
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 
 use crate::error::Error;
-use crate::greens::Lehmann;
+use crate::greens::SingleParticleGreen;
 
-impl Lehmann {
+impl SingleParticleGreen {
     /// The spectral function `A(omega) = -(1/pi) Im G^R(omega + i eta)`
     /// of the channel `(a, b)` on the `grid`, with a Lorentzian of the
     /// half width `eta`:
@@ -33,16 +33,16 @@ impl Lehmann {
         grid: &[f64],
         eta: f64,
     ) -> Result<Vec<f64>, Error> {
-        let channel = self.channel(a, b, "spectral_function")?;
+        let channel = self.channel(a, b, "SingleParticleGreen::spectral_function")?;
         if !eta.is_finite() || eta <= 0.0 {
             return Err(Error::InvalidInput(format!(
-                "Lehmann::spectral_function: eta must be finite and positive, got {eta}"
+                "SingleParticleGreen::spectral_function: eta must be finite and positive, got {eta}"
             )));
         }
         for &omega in grid {
             if !omega.is_finite() {
                 return Err(Error::InvalidInput(format!(
-                    "Lehmann::spectral_function: the frequency {omega} is not finite"
+                    "SingleParticleGreen::spectral_function: the frequency {omega} is not finite"
                 )));
             }
         }
@@ -135,7 +135,7 @@ mod tests {
         let (u, mu, beta) = (1.7, 0.6, 40.0);
         let (space, h) = hubbard(1, 0.0, u, mu);
         let state = thermal(&h, &space, beta);
-        let a = space.original_order()[0];
+        let a = space.storage_order()[0];
         let lehmann = lehmann_single(
             &state,
             LehmannOpts {
@@ -172,7 +172,7 @@ mod tests {
     fn off_diagonal_channel() {
         let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
         let state = thermal(&h, &space, 8.0);
-        let ids = [space.original_order()[0], space.original_order()[2]];
+        let ids = [space.storage_order()[0], space.storage_order()[2]];
         let lehmann = lehmann_single(
             &state,
             LehmannOpts {
@@ -195,7 +195,7 @@ mod tests {
     fn rejects_invalid_inputs() {
         let (space, h) = hubbard(1, 0.0, 1.7, 0.6);
         let state = thermal(&h, &space, 4.0);
-        let a = space.original_order()[0];
+        let a = space.storage_order()[0];
         let lehmann = lehmann_single(
             &state,
             LehmannOpts {

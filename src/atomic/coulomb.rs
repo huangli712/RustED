@@ -27,7 +27,7 @@ type Integrals<'a> = Option<(&'a [f64], &'a [f64])>;
 /// An atomic shell of the angular momentum `l` and its direct Slater
 /// integrals `F^k` for `k = 0, 2, ..., 2 l`.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Shell {
+pub struct SlaterShell {
     /// The orbital angular momentum.
     pub l: usize,
 
@@ -36,15 +36,15 @@ pub struct Shell {
 }
 
 /// The Coulomb integrals between two distinct shells `a` and `b` of a
-/// `Shells`: the direct `F^k` for `k = 0, 2, ..., 2 min(l_a, l_b)` and
+/// `SlaterShells`: the direct `F^k` for `k = 0, 2, ..., 2 min(l_a, l_b)` and
 /// the exchange `G^k` for `k = |l_a - l_b|, |l_a - l_b| + 2, ...,
 /// l_a + l_b`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InterShell {
-    /// The first shell, its index in `Shells::shells`.
+    /// The first shell, its index in `SlaterShells::shells`.
     pub a: usize,
 
-    /// The second shell, its index in `Shells::shells`.
+    /// The second shell, its index in `SlaterShells::shells`.
     pub b: usize,
 
     /// The direct integrals.
@@ -57,9 +57,9 @@ pub struct InterShell {
 /// A set of atomic shells, the Coulomb integrals within the shells and
 /// between the pairs of shells that are listed.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Shells {
+pub struct SlaterShells {
     /// The shells.
-    pub shells: Vec<Shell>,
+    pub shells: Vec<SlaterShell>,
 
     /// The integrals between the pairs of shells, each pair at most
     /// once.
@@ -96,7 +96,7 @@ impl CoulombTensor {
     /// above 4, a list of integrals of the wrong length or holding a
     /// value that is not finite, a pair of shells that is not two
     /// distinct shells or that is listed twice.
-    pub fn from_shells(shells: &Shells) -> Result<CoulombTensor, Error> {
+    pub fn from_shells(shells: &SlaterShells) -> Result<CoulombTensor, Error> {
         let refuse =
             |what: String| Error::InvalidInput(format!("CoulombTensor::from_shells: {what}"));
         let n = shells.shells.len();
@@ -521,8 +521,8 @@ mod tests {
     #[test]
     fn the_d2_ion_has_the_free_ion_levels() {
         let (f0, f2, f4) = (5.0, 4.0, 2.0);
-        let shells = Shells {
-            shells: vec![Shell {
+        let shells = SlaterShells {
+            shells: vec![SlaterShell {
                 l: 2,
                 f: vec![f0, f2, f4],
             }],
@@ -553,8 +553,8 @@ mod tests {
     /// U_{jilk}` and `U_{ijkl} = U_{klij}`.
     #[test]
     fn the_slater_tensor_has_the_symmetries_of_a_two_body_interaction() {
-        let shells = Shells {
-            shells: vec![Shell {
+        let shells = SlaterShells {
+            shells: vec![SlaterShell {
                 l: 2,
                 f: vec![5.0, 4.0, 2.0],
             }],
@@ -584,15 +584,15 @@ mod tests {
     #[test]
     fn bad_shells_are_refused() {
         assert!(
-            CoulombTensor::from_shells(&Shells {
+            CoulombTensor::from_shells(&SlaterShells {
                 shells: vec![],
                 inter: vec![]
             })
             .is_err()
         );
         assert!(
-            CoulombTensor::from_shells(&Shells {
-                shells: vec![Shell {
+            CoulombTensor::from_shells(&SlaterShells {
+                shells: vec![SlaterShell {
                     l: 5,
                     f: vec![1.0; 6]
                 }],
@@ -601,15 +601,15 @@ mod tests {
             .is_err()
         );
         assert!(
-            CoulombTensor::from_shells(&Shells {
-                shells: vec![Shell { l: 2, f: vec![1.0] }],
+            CoulombTensor::from_shells(&SlaterShells {
+                shells: vec![SlaterShell { l: 2, f: vec![1.0] }],
                 inter: vec![],
             })
             .is_err()
         );
         assert!(
-            CoulombTensor::from_shells(&Shells {
-                shells: vec![Shell {
+            CoulombTensor::from_shells(&SlaterShells {
+                shells: vec![SlaterShell {
                     l: 1,
                     f: vec![1.0, f64::NAN]
                 }],
@@ -617,13 +617,13 @@ mod tests {
             })
             .is_err()
         );
-        let twice = Shells {
+        let twice = SlaterShells {
             shells: vec![
-                Shell {
+                SlaterShell {
                     l: 1,
                     f: vec![1.0, 2.0],
                 },
-                Shell {
+                SlaterShell {
                     l: 2,
                     f: vec![1.0, 2.0, 3.0],
                 },
@@ -666,13 +666,13 @@ mod tests {
     #[test]
     fn the_exchange_with_an_s_shell_is_the_same_for_every_orbital() {
         for (l, g) in [(1, 0.5), (2, 0.7), (3, 0.9)] {
-            let shells = Shells {
+            let shells = SlaterShells {
                 shells: vec![
-                    Shell {
+                    SlaterShell {
                         l,
                         f: vec![0.0; l + 1],
                     },
-                    Shell { l: 0, f: vec![0.0] },
+                    SlaterShell { l: 0, f: vec![0.0] },
                 ],
                 inter: vec![InterShell {
                     a: 0,

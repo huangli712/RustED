@@ -17,7 +17,7 @@ mod spin;
 mod spin_boson;
 mod wannier90;
 
-pub use hopping::{Hopping, bond_kinetic, current};
+pub use hopping::{Hopping, bond_kinetic, lattice_current};
 
 pub use impurity::{BathCoupling, LocalHamiltonian, PhononCoupling, PhononSpec};
 pub use kanamori::KanamoriParams;
@@ -36,7 +36,7 @@ pub use kanamori::kanamori_cluster;
 pub use kondo::{kondo_lattice, kondo_model};
 pub use spin::{heisenberg_lattice, heisenberg_model};
 pub use spin_boson::spin_boson_model;
-pub use wannier90::hr_to_expr;
+pub use wannier90::wannier_hr_to_expr;
 
 pub(crate) use hopping::current_at;
 

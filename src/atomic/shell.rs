@@ -70,7 +70,7 @@ pub enum CrystalField {
 /// standing with its partner `B^k_{-q} = (-1)^q conj(B^k_q)`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Wybourne {
-    /// The shell `l`: a `d` or an `f` shell.
+    /// The shell `l`: an `s`, a `p`, a `d` or an `f` shell.
     pub l: usize,
 
     /// The terms `(k, q, Re B^k_q, Im B^k_q)` of `q >= 0`.
@@ -97,7 +97,7 @@ pub(crate) fn real_order(l: usize) -> Vec<isize> {
 /// `Y_{l,m} = sum_mu t[mu][a] Y_l^mu`: the column `a` is the orbital
 /// `real_order(l)[a]`, the row `mu` the harmonic `Y_l^{mu - l}`; an
 /// operator `op` of the complex ones is `t^dag op t` in the real ones.
-pub(crate) fn real_basis_transform(l: usize) -> Matrix {
+fn real_basis_transform(l: usize) -> Matrix {
     let order = real_order(l);
     let n = order.len();
     let mut t = Matrix::zeros(n);
@@ -323,9 +323,9 @@ pub fn crystal_field(kind: CrystalField) -> Result<Matrix, Error> {
     Ok(h)
 }
 
-/// The crystal field `w` in the form of Wybourne of a `d` or an `f`
-/// shell, in the basis of the real spherical harmonics of `real_order`,
-/// without the spin. In the complex harmonics
+/// The crystal field `w` in the form of Wybourne of an `s`, a `p`, a
+/// `d` or an `f` shell, in the basis of the real spherical harmonics of
+/// `real_order`, without the spin. In the complex harmonics
 /// `(V)_{m' m} = (2 l + 1) sum_{k q} B^k_q (-1)^{m'} (l 0 k 0 | l 0)
 /// (l -m' k q | l m)`, the integral of the three spherical harmonics,
 /// then `to_real`. The field is Hermitian, real and of zero trace, its
@@ -342,7 +342,7 @@ pub fn crystal_field_wybourne(w: &Wybourne) -> Result<Matrix, Error> {
     let refuse = |what: String| Error::InvalidInput(format!("crystal_field_wybourne: {what}"));
     if l > 3 {
         return Err(refuse(format!(
-            "the shell is a `d` or an `f` shell, got l = {l}"
+            "the shell is at most an `f` shell, got l = {l}"
         )));
     }
     let n = 2 * l + 1;
@@ -418,11 +418,11 @@ pub fn crystal_field_wybourne(w: &Wybourne) -> Result<Matrix, Error> {
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a parameter that is not finite.
-pub fn cubic_f(b4: f64, b6: f64) -> Result<Wybourne, Error> {
+pub fn cubic_f_wybourne(b4: f64, b6: f64) -> Result<Wybourne, Error> {
     for (name, value) in [("B^4_0", b4), ("B^6_0", b6)] {
         if !value.is_finite() {
             return Err(Error::InvalidInput(format!(
-                "cubic_f: {name} is not finite"
+                "cubic_f_wybourne: {name} is not finite"
             )));
         }
     }
@@ -874,7 +874,7 @@ mod tests {
     /// The cubic fields split the shell as the cube does: for a `d`
     /// shell `t_2g` at `-4 / 21` and `e_g` at `6 / 21` when
     /// `B^4_0 = 21 Dq` with `B^4_4 = sqrt(5 / 14) B^4_0`, the
-    /// degeneracies `{3, 2}`; for an `f` shell with `cubic_f(1.0, 0.5)`
+    /// degeneracies `{3, 2}`; for an `f` shell with `cubic_f_wybourne(1.0, 0.5)`
     /// a triplet, a singlet and a triplet, the trace zero.
     #[test]
     fn the_cubic_fields_split_as_the_cube_does() {
@@ -889,7 +889,7 @@ mod tests {
         assert_eq!(degeneracies(&eigenvalues(&h)), vec![3, 2]);
         assert!((mean(&h)).abs() <= 1e-14);
 
-        let cubic = cubic_f(1.0, 0.5).expect("the parameters");
+        let cubic = cubic_f_wybourne(1.0, 0.5).expect("the parameters");
         let h = crystal_field_wybourne(&cubic).expect("the field");
         assert_eq!(h.nrows(), 7);
         let levels = eigenvalues(&h);
@@ -898,7 +898,7 @@ mod tests {
         counts.sort_unstable();
         assert_eq!(counts, vec![1, 3, 3]);
         assert!((mean(&h)).abs() <= 1e-14);
-        assert!(cubic_f(f64::NAN, 0.5).is_err());
+        assert!(cubic_f_wybourne(f64::NAN, 0.5).is_err());
     }
 
     /// The field in the form of Wybourne is the field of a `d` shell of

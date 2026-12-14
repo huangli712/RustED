@@ -220,16 +220,17 @@ fn header(line: Option<&str>, what: &str) -> Result<usize, Error> {
 /// functions cell by cell, the first direction counting slowest:
 /// `orbitals[(c_0 cells_1 + c_1) cells_2 + c_2][i]`. The degeneracies are
 /// divided out here, as Wannier90 keeps them apart from the hoppings;
-/// the `weights` are those of the lattice vectors, for instance the
-/// phases of a Bloch sum. The result is Hermitian with the hoppings and
-/// the weights, which `Expr::check_hermitian` verifies.
+/// the `weights` are those of the lattice vectors, real ones: a Bloch
+/// phase, which is complex, is not of them. The result is Hermitian with
+/// the hoppings and the weights, which `Expr::check_hermitian`
+/// verifies.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a direction without a cell, for a
 /// list of `orbitals` of another length than the cells times
 /// `num_wann`, for a weight that is not finite, and the errors of
 /// `Expr::from_one_body`.
-pub fn hr_to_expr(
+pub fn wannier_hr_to_expr(
     space: &Space,
     hr: &WannierHr,
     cells: [usize; 3],
@@ -246,19 +247,19 @@ pub fn hr_to_expr(
             .any(|h| h.nrows() != hr.num_wann || h.ncols() != hr.num_wann)
     {
         return Err(Error::InvalidInput(
-            "hr_to_expr: every lattice vector needs its degeneracy and its num_wann x num_wann matrix of hoppings"
+            "wannier_hr_to_expr: every lattice vector needs its degeneracy and its num_wann x num_wann matrix of hoppings"
                 .to_owned(),
         ));
     }
     if cells.contains(&0) {
         return Err(Error::InvalidInput(format!(
-            "hr_to_expr: the numbers of cells {cells:?} must be positive"
+            "wannier_hr_to_expr: the numbers of cells {cells:?} must be positive"
         )));
     }
     let count = volume * hr.num_wann;
     if orbitals.len() != count {
         return Err(Error::InvalidInput(format!(
-            "hr_to_expr: {} orbitals for {} cells and {} Wannier functions",
+            "wannier_hr_to_expr: {} orbitals for {} cells and {} Wannier functions",
             orbitals.len(),
             volume,
             hr.num_wann
@@ -270,7 +271,7 @@ pub fn hr_to_expr(
         let weight = weights(*point);
         if !weight.is_finite() {
             return Err(Error::InvalidInput(format!(
-                "hr_to_expr: the weight of the lattice vector {point:?} is not finite"
+                "wannier_hr_to_expr: the weight of the lattice vector {point:?} is not finite"
             )));
         }
         if weight == 0.0 {
@@ -479,7 +480,7 @@ mod tests {
                 .collect(),
         )
         .expect("Space::new");
-        let ids = space.original_order().to_vec();
+        let ids = space.storage_order().to_vec();
         (space, ids)
     }
 
@@ -520,7 +521,7 @@ mod tests {
         let hr = chain();
         let (space, ids) = fermions(4);
         let one = |_: [i32; 3]| 1.0;
-        let h = hr_to_expr(&space, &hr, [4, 1, 1], &ids, &one).expect("expr");
+        let h = wannier_hr_to_expr(&space, &hr, [4, 1, 1], &ids, &one).expect("expr");
         // the single-particle matrix is the Hamiltonian on the sector of
         // one particle
         let sector = Sector::new(&space, &[Charge::NFermion(1)]).expect("sector");
@@ -555,7 +556,7 @@ mod tests {
 
         // the Gamma point: both neighbours fall onto the single cell
         let (space, ids) = fermions(1);
-        let h = hr_to_expr(&space, &hr, [1, 1, 1], &ids, &one).expect("expr");
+        let h = wannier_hr_to_expr(&space, &hr, [1, 1, 1], &ids, &one).expect("expr");
         // the single-particle matrix is the Hamiltonian on the sector of
         // one particle
         let sector = Sector::new(&space, &[Charge::NFermion(1)]).expect("sector");
@@ -565,7 +566,7 @@ mod tests {
         // the Bloch sum at `k`: the phases are the weights
         let k = 0.7;
         let phases = |point: [i32; 3]| (k * point[0] as f64).cos();
-        let h = hr_to_expr(&space, &hr, [1, 1, 1], &ids, &phases).expect("expr");
+        let h = wannier_hr_to_expr(&space, &hr, [1, 1, 1], &ids, &phases).expect("expr");
         let dense = h.assemble(&space, &sector, &sector, 0.0).expect("matrix");
         assert!((dense.get(0, 0) + Complex::from(2.0 * k.cos())).abs() < 1e-14);
         h.check_hermitian(&space, &sector, 0.0).expect("Hermitian");
@@ -580,7 +581,7 @@ mod tests {
         let hr = hand_written();
         let (space, ids) = fermions(4);
         let weights = |point: [i32; 3]| 10.0 * point[0] as f64 + point[1] as f64 + 1.0;
-        let h = hr_to_expr(&space, &hr, [2, 1, 1], &ids, &weights).expect("expr");
+        let h = wannier_hr_to_expr(&space, &hr, [2, 1, 1], &ids, &weights).expect("expr");
         // the single-particle matrix is the Hamiltonian on the sector of
         // one particle
         let sector = Sector::new(&space, &[Charge::NFermion(1)]).expect("sector");
@@ -722,16 +723,16 @@ mod tests {
         let one = |_: [i32; 3]| 1.0;
         for cells in [[0, 1, 1], [4, 0, 1], [1, 1, 0]] {
             assert!(matches!(
-                hr_to_expr(&space, &hr, cells, &ids, &one),
+                wannier_hr_to_expr(&space, &hr, cells, &ids, &one),
                 Err(Error::InvalidInput(_))
             ));
         }
         assert!(matches!(
-            hr_to_expr(&space, &hr, [4, 1, 1], &ids[..3], &one),
+            wannier_hr_to_expr(&space, &hr, [4, 1, 1], &ids[..3], &one),
             Err(Error::InvalidInput(_))
         ));
         assert!(matches!(
-            hr_to_expr(&space, &hr, [4, 1, 1], &ids, &|_| f64::NAN),
+            wannier_hr_to_expr(&space, &hr, [4, 1, 1], &ids, &|_| f64::NAN),
             Err(Error::InvalidInput(_))
         ));
     }
