@@ -267,7 +267,7 @@ impl Susceptibility {
 /// bosonic. A mode outside the space is none of them: the operator is
 /// refused afterwards, by the operator layer.
 fn even(op: &Expr, diag: &Diagonalized) -> bool {
-    op.terms.iter().all(|term| {
+    op.terms().iter().all(|term| {
         term.ops
             .iter()
             .filter(|elem| {
@@ -357,9 +357,9 @@ pub fn susceptibility(
         }
     }
     let mut means = vec![(Complex::ZERO, Complex::ZERO); operators.len()];
-    let mut parts = Vec::with_capacity(diag.blocks.len());
+    let mut parts = Vec::with_capacity(diag.blocks().len());
     let borrowed: Vec<(&Expr, &Expr)> = operators.iter().map(|(a, b)| (a, b)).collect();
-    for (source, block) in diag.blocks.iter().enumerate() {
+    for (source, block) in diag.blocks().iter().enumerate() {
         let (weights, size) = (ts.weights(source), block.evals.len());
         // the blocks the first operators lead this one to, itself included
         let (targets, forward) = leading_pairs(diag, &borrowed, source)?;
@@ -376,7 +376,7 @@ pub fn susceptibility(
                 let y = leading_to(diag, b, target, source)?;
                 let kernel = match (x, y.as_ref()) {
                     (Some(x), Some(y)) => x.hadamard_reverse(y),
-                    _ => Matrix::zeros_shape(diag.blocks[target].evals.len(), size),
+                    _ => Matrix::zeros_shape(diag.blocks()[target].evals.len(), size),
                 };
                 if target == source {
                     let first = leading_to(diag, a, source, source)?
@@ -395,7 +395,7 @@ pub fn susceptibility(
                 continue;
             }
             parts.push(Part {
-                rows: diag.blocks[target]
+                rows: diag.blocks()[target]
                     .evals
                     .iter()
                     .map(|e| e - diag.emin)

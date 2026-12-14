@@ -62,7 +62,7 @@ impl Between {
     ///
     /// Returns the errors of `Diagonalized::connect`.
     fn of(diag: &Diagonalized, op: &Expr) -> Result<Between, Error> {
-        let count = diag.blocks.len();
+        let count = diag.blocks().len();
         let mut blocks: Vec<Vec<Option<Matrix>>> = vec![vec![None; count]; count];
         for (from, targets) in blocks.iter_mut().enumerate() {
             for (to, matrix) in diag.connect(op, from, 0.0)? {
@@ -143,8 +143,8 @@ impl Nested<'_> {
     fn average(&self, list: &[(&Between, f64)]) -> (Complex, f64) {
         let mut sum = Complex::ZERO;
         let mut weight = 0.0f64;
-        let count = self.diag.blocks.len();
-        for (origin, block) in self.diag.blocks.iter().enumerate() {
+        let count = self.diag.blocks().len();
+        for (origin, block) in self.diag.blocks().iter().enumerate() {
             let states: Vec<usize> = (0..block.evals.len())
                 .filter(|&n| self.populations[origin][n] > 0.0)
                 .collect();
@@ -159,7 +159,7 @@ impl Nested<'_> {
                 let Some(part) = part else {
                     continue;
                 };
-                let energies = &self.diag.blocks[to].evals;
+                let energies = &self.diag.blocks()[to].evals;
                 let mut product = Matrix::zeros_shape(part.nrows(), states.len());
                 for (column, &n) in states.iter().enumerate() {
                     let back = self.phase(block.evals[n], time);
@@ -200,7 +200,7 @@ impl Nested<'_> {
         // of its state
         for (from, part) in work.iter_mut().enumerate() {
             if let Some(w) = part {
-                for (n, &energy) in self.diag.blocks[from].evals.iter().enumerate() {
+                for (n, &energy) in self.diag.blocks()[from].evals.iter().enumerate() {
                     let phase = self.phase(energy, time);
                     for column in 0..w.ncols() {
                         let value = w.get(n, column);
@@ -235,7 +235,7 @@ impl Nested<'_> {
         // `e^{i H time}`
         for (to, part) in next.iter_mut().enumerate() {
             if let Some(w) = part {
-                for (m, &energy) in self.diag.blocks[to].evals.iter().enumerate() {
+                for (m, &energy) in self.diag.blocks()[to].evals.iter().enumerate() {
                     let phase = self.phase(energy, -time);
                     for column in 0..w.ncols() {
                         let value = w.get(m, column);
@@ -409,11 +409,11 @@ pub fn nonlinear_response(
         }
     }
     let own = thermal.diagonalized();
-    let same = diagonalized.blocks.len() == own.blocks.len()
+    let same = diagonalized.blocks().len() == own.blocks().len()
         && diagonalized
-            .blocks
+            .blocks()
             .iter()
-            .zip(&own.blocks)
+            .zip(own.blocks().iter())
             .all(|(block, own)| block.evals.len() == own.evals.len());
     if !same {
         return Err(Error::InvalidInput(
@@ -425,7 +425,7 @@ pub fn nonlinear_response(
     // or not, and the vectors of the largest block in every block, old
     // and new
     let sizes: Vec<usize> = diagonalized
-        .blocks
+        .blocks()
         .iter()
         .map(|block| block.basis.len())
         .collect();
@@ -442,7 +442,7 @@ pub fn nonlinear_response(
     let z_shift = thermal.shifted_partition_function();
     let nested = Nested {
         diag: diagonalized,
-        populations: (0..diagonalized.blocks.len())
+        populations: (0..diagonalized.blocks().len())
             .map(|block| {
                 thermal
                     .weights(block)
@@ -977,7 +977,7 @@ mod tests {
             })
             .collect();
         let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("the blocks");
-        assert_eq!(diag.blocks.len(), 1000);
+        assert_eq!(diag.blocks().len(), 1000);
         let state = ThermalState::new(diag, 5.0).expect("the state");
         let number = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
         let error = nonlinear_response(
@@ -1198,7 +1198,7 @@ mod tests {
         assert!(state.weights(0)[1] < 1e-16, "{:?}", state.weights(0));
         let held = state.diagonalized();
         let psi: Vec<Complex> = (0..basis.len())
-            .map(|i| held.blocks[0].evecs.get(i, 0))
+            .map(|i| held.blocks()[0].evecs.get(i, 0))
             .collect();
         let mode = |site: usize, spin: Spin| model.mode_of(site, 0, spin);
         let mut terms = Vec::new();

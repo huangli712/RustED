@@ -344,7 +344,7 @@ fn operators(space: &Space, channel: &TwoParticleModes) -> Result<[Expr; 4], Err
 /// # Errors
 /// Returns the errors of `Diagonalized::connect`.
 fn links(diag: &Diagonalized, operators: &[Expr; 4]) -> Result<[FromBlocks; 4], Error> {
-    let mut found: [FromBlocks; 4] = from_fn(|_| vec![Vec::new(); diag.blocks.len()]);
+    let mut found: [FromBlocks; 4] = from_fn(|_| vec![Vec::new(); diag.blocks().len()]);
     for (op, from) in operators.iter().zip(&mut found) {
         for (source, targets) in from.iter_mut().enumerate() {
             *targets = diag.connect(op, source, 0.0)?;
@@ -376,7 +376,7 @@ fn pruned(
         // `m` goes to `u` by the operator at the time zero, `u` to `t` by
         // the earliest operator, `t` to `s` by the middle one and `s`
         // back to `m` by the latest one
-        for (m_block, _) in diag.blocks.iter().enumerate() {
+        for (m_block, _) in diag.blocks().iter().enumerate() {
             for (u_block, last) in &links[3][m_block] {
                 for (t_block, early) in &links[*r][*u_block] {
                     for (s_block, middle) in &links[*q][*t_block] {
@@ -387,10 +387,10 @@ fn pruned(
                             continue;
                         };
                         let (e_m, e_s, e_t, e_u) = (
-                            &diag.blocks[m_block].evals,
-                            &diag.blocks[*s_block].evals,
-                            &diag.blocks[*t_block].evals,
-                            &diag.blocks[*u_block].evals,
+                            &diag.blocks()[m_block].evals,
+                            &diag.blocks()[*s_block].evals,
+                            &diag.blocks()[*t_block].evals,
+                            &diag.blocks()[*u_block].evals,
                         );
                         let (w_m, emin, beta) = (ts.weights(m_block), diag.emin, ts.beta());
                         // the states met on the way keep their weight before
@@ -591,7 +591,7 @@ mod tests {
     fn naive(ts: &ThermalState, links: &[FromBlocks; 4]) -> ChannelTerms {
         let diag = ts.diagonalized();
         let mut offsets = vec![0];
-        for block in &diag.blocks {
+        for block in diag.blocks().iter() {
             offsets.push(offsets[offsets.len() - 1] + block.evals.len());
         }
         let size = offsets[offsets.len() - 1];
@@ -618,7 +618,7 @@ mod tests {
             })
             .collect();
         let states: Vec<(f64, f64)> = diag
-            .blocks
+            .blocks()
             .iter()
             .enumerate()
             .flat_map(|(b, block)| {

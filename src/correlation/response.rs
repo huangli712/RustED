@@ -204,11 +204,11 @@ pub fn response(state: &ThermalState, a: &Expr, b: &Expr) -> Result<Response, Er
         if state.mask(block)[n] {
             0.0
         } else {
-            (-beta * (diag.blocks[block].evals[n] - emin)).exp()
+            (-beta * (diag.blocks()[block].evals[n] - emin)).exp()
         }
     };
     let mut parts = Vec::new();
-    for source in 0..diag.blocks.len() {
+    for source in 0..diag.blocks().len() {
         let (targets, forward) = leading_pairs(diag, &[(a, b)], source)?;
         for target in targets {
             // `<m|A|n>`: from the columns of the kernel to its rows
@@ -219,8 +219,8 @@ pub fn response(state: &ThermalState, a: &Expr, b: &Expr) -> Result<Response, Er
             // `<n|B|m>`: from the rows back to the columns
             let y = leading_to(diag, b, target, source)?;
             let shape = (
-                diag.blocks[target].evals.len(),
-                diag.blocks[source].evals.len(),
+                diag.blocks()[target].evals.len(),
+                diag.blocks()[source].evals.len(),
             );
             let kernel = match (x, y.as_ref()) {
                 (Some(x), Some(y)) => x.hadamard_reverse(y),
@@ -238,8 +238,16 @@ pub fn response(state: &ThermalState, a: &Expr, b: &Expr) -> Result<Response, Er
                 continue;
             }
             parts.push(Part {
-                rows: diag.blocks[target].evals.iter().map(|e| e - emin).collect(),
-                cols: diag.blocks[source].evals.iter().map(|e| e - emin).collect(),
+                rows: diag.blocks()[target]
+                    .evals
+                    .iter()
+                    .map(|e| e - emin)
+                    .collect(),
+                cols: diag.blocks()[source]
+                    .evals
+                    .iter()
+                    .map(|e| e - emin)
+                    .collect(),
                 wm: (0..shape.0).map(|m| weight(target, m)).collect(),
                 wn: (0..shape.1).map(|n| weight(source, n)).collect(),
                 kernel,
@@ -777,7 +785,7 @@ mod tests {
         // so that no multiplet is cut by the limit
         let diagonalized =
             diagonalize(h, space, &blocks, &DiagOpts::default()).expect("diagonalize");
-        let e: Vec<f64> = diagonalized.blocks[0].evals.clone();
+        let e: Vec<f64> = diagonalized.blocks()[0].evals.clone();
         let cut = (5..e.len())
             .find(|&k| e[k] - e[k - 1] > 0.1)
             .expect("a gap of the spectrum");

@@ -891,7 +891,7 @@ mod tests {
             .expect("transitions");
         let mut hand = Matrix::zeros(2);
         for (col, &state) in sector.states().iter().enumerate() {
-            for term in &hop.terms {
+            for term in hop.terms().iter() {
                 let Some((target, amplitude)) = apply_term(&space, state, &term.ops) else {
                     continue;
                 };
@@ -907,9 +907,9 @@ mod tests {
         // the spectrum is that of the dense matrix: `-t` and `+t`
         let blocks = [BlockBasis::Fock(sector.clone())];
         let diag = diagonalize(&hop, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
-        assert_eq!(diag.blocks[0].evals.len(), 2);
-        assert!((diag.blocks[0].evals[0] + t).abs() <= 1e-14);
-        assert!((diag.blocks[0].evals[1] - t).abs() <= 1e-14);
+        assert_eq!(diag.blocks()[0].evals.len(), 2);
+        assert!((diag.blocks()[0].evals[0] + t).abs() <= 1e-14);
+        assert!((diag.blocks()[0].evals[1] - t).abs() <= 1e-14);
 
         // an imported block maps nothing outside its sector
         let imported = Expr::from_dense_matrix(&space, &sector, &dense).expect("import");

@@ -259,7 +259,7 @@ mod tests {
                 correlation.dot
             );
         }
-        let mut evals = thermal.diagonalized().blocks[0].evals.clone();
+        let mut evals = thermal.diagonalized().blocks()[0].evals.clone();
         evals.sort_by(f64::total_cmp);
         assert!((evals[1] + j).abs() < 1e-12, "{}", evals[1]);
     }

@@ -446,7 +446,7 @@ impl Search<'_> {
                     }
                     continue;
                 }
-                path.push(diag.blocks[*target].evals[row] - diag.emin);
+                path.push(diag.blocks()[*target].evals[row] - diag.emin);
                 self.step(level + 1, (*target, row), first, product, path, found)?;
                 path.pop();
             }
@@ -485,7 +485,7 @@ pub(super) fn links(diag: &Diagonalized, operators: &[Expr]) -> Result<Links, Er
     operators
         .iter()
         .map(|op| {
-            (0..diag.blocks.len())
+            (0..diag.blocks().len())
                 .map(|from| diag.connect(op, from, 0.0))
                 .collect()
         })
@@ -557,7 +557,7 @@ pub(super) fn chains(
     };
     let mut found = Vec::new();
     let mut path: Vec<f64> = Vec::with_capacity(search.action.len() + 1);
-    for (block, spectrum) in diag.blocks.iter().enumerate() {
+    for (block, spectrum) in diag.blocks().iter().enumerate() {
         let masked = ts.mask(block);
         for (m, energy) in spectrum.evals.iter().enumerate() {
             // a masked state is no origin of a trace
@@ -596,7 +596,7 @@ pub(super) fn oddness(space: &Space, op: &Expr) -> Option<bool> {
             })
             .count()
     };
-    let mut parities = op.terms.iter().map(|term| count(term) % 2 == 1);
+    let mut parities = op.terms().iter().map(|term| count(term) % 2 == 1);
     let first = parities.next()?;
     parities.all(|odd| odd == first).then_some(first)
 }
@@ -661,14 +661,14 @@ mod tests {
     fn product(state: &ThermalState, a: &Expr, b: &Expr, t: f64) -> Complex {
         let diag = state.diagonalized();
         let mut sum = Complex::ZERO;
-        for source in 0..diag.blocks.len() {
+        for source in 0..diag.blocks().len() {
             for (target, first) in diag.connect(a, source, 0.0).expect("connect") {
                 let back = diag.connect(b, target, 0.0).expect("connect");
                 let Some((_, second)) = back.into_iter().find(|(block, _)| *block == source) else {
                     continue;
                 };
-                for (m, em) in diag.blocks[target].evals.iter().enumerate() {
-                    for (n, en) in diag.blocks[source].evals.iter().enumerate() {
+                for (m, em) in diag.blocks()[target].evals.iter().enumerate() {
+                    for (n, en) in diag.blocks()[source].evals.iter().enumerate() {
                         let element = first.get(m, n) * second.get(n, m);
                         sum += element.scale(state.weights(target)[m] * (t * (en - em)).exp());
                     }
@@ -1105,9 +1105,9 @@ mod tests {
     fn global(state: &ThermalState, operators: &[Expr]) -> (Vec<f64>, Vec<f64>, Vec<Matrix>) {
         let diag = state.diagonalized();
         let (mut energies, mut weights, mut offset) = (Vec::new(), Vec::new(), Vec::new());
-        for block in 0..diag.blocks.len() {
+        for block in 0..diag.blocks().len() {
             offset.push(energies.len());
-            energies.extend(diag.blocks[block].evals.iter().map(|e| e - diag.emin));
+            energies.extend(diag.blocks()[block].evals.iter().map(|e| e - diag.emin));
             weights.extend_from_slice(state.weights(block));
         }
         let size = energies.len();
@@ -1115,7 +1115,7 @@ mod tests {
             .iter()
             .map(|op| {
                 let mut matrix = Matrix::zeros_shape(size, size);
-                for source in 0..diag.blocks.len() {
+                for source in 0..diag.blocks().len() {
                     for (target, link) in diag.connect(op, source, 0.0).expect("connect") {
                         for i in 0..link.nrows() {
                             for j in 0..link.ncols() {
