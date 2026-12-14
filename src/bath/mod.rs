@@ -9,6 +9,8 @@
 mod bath_discretize;
 mod bath_fit;
 mod bath_nambu;
+mod bath_nambu_fit;
+mod bath_nambu_residues;
 mod bath_symmetry;
 mod star;
 
@@ -25,4 +27,5 @@ pub(crate) use bath_nambu::MERGE;
 
 pub(crate) use star::chain;
 
-pub(crate) use bath_nambu::{check, couplings, delta, fit};
+pub(crate) use bath_nambu::{check, couplings, delta};
+pub(crate) use bath_nambu_fit::fit;
