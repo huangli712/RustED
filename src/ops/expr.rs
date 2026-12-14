@@ -165,6 +165,31 @@ impl Expr {
         )
     }
 
+    /// The expression with every coefficient evaluated at the time `t`
+    /// and held constant from then on: the operator at `t`, `h(t)`,
+    /// frozen at `t`. A transition table the expression keeps is kept
+    /// when no coefficient depends on the time and dropped when one
+    /// does: a table built of a time-dependent expression holds at one
+    /// time alone.
+    pub fn freeze(self, t: f64) -> Expr {
+        let mut constant = true;
+        let terms = self
+            .terms
+            .into_iter()
+            .map(|term| {
+                constant &= matches!(term.coef, Coef::Const(_));
+                Term {
+                    coef: Coef::Const(term.coef.at(t)),
+                    ops: term.ops,
+                }
+            })
+            .collect();
+        Expr {
+            terms,
+            cache: if constant { self.cache } else { None },
+        }
+    }
+
     /// The Hermitian conjugate expression.
     pub fn dagger(&self) -> Expr {
         Expr::from_terms(self.terms.iter().map(Term::dagger).collect())
@@ -218,7 +243,7 @@ pub fn hermitian_pair(ops: &[Elem], coef: Complex) -> Expr {
 mod tests {
     use super::*;
 
-    use crate::basis::FactorId;
+    use crate::basis::{Factor, FactorId, Spin};
 
     /// Add, scale and conjugate combine the terms as expected.
     #[test]
@@ -270,5 +295,76 @@ mod tests {
         let e = Expr::from_terms(vec![term]).scale(Complex::from(2.0));
         assert_eq!(e.terms[0].coef.at(1.0), Complex::new(2.0, -2.0));
         assert_eq!(constant(Complex::ONE).terms[0].ops.len(), 0);
+    }
+
+    /// A frozen expression holds its coefficients at the time it was
+    /// frozen at, whatever the time they are read at, and leaves the
+    /// expression it comes from as it is. A transition table the
+    /// expression keeps is kept when no coefficient depends on the time
+    /// and dropped when one does: a table built of a time-dependent
+    /// expression holds at one time alone.
+    #[test]
+    fn a_frozen_expression_holds_its_coefficients() {
+        let space = Space::new(vec![Factor::Fermion {
+            site: 0,
+            orbital: 0,
+            spin: Spin::Up,
+        }])
+        .expect("space");
+        let sector = Sector::new(&space, &[]).expect("sector");
+        let a = FactorId::new(0);
+        let timed = Expr::from_terms(vec![
+            Term {
+                coef: Coef::Time(Arc::new(|t| Complex::new(t, -t))),
+                ops: vec![Elem::Number(a)],
+            },
+            Term::new(Complex::from(2.0), vec![Elem::Number(a)]),
+        ]);
+        let frozen = timed.clone().freeze(1.5);
+        assert_eq!(frozen.n_terms(), 2);
+        for t in [0.0, 1.5, 7.0] {
+            assert_eq!(frozen.terms()[0].coef.at(t), Complex::new(1.5, -1.5));
+            assert_eq!(frozen.terms()[1].coef.at(t), Complex::from(2.0));
+        }
+        assert_eq!(frozen.terms()[0].ops, [Elem::Number(a)]);
+        assert_eq!(timed.terms()[0].coef.at(2.0), Complex::new(2.0, -2.0));
+
+        // a transition table of the whole sector on each expression
+        let mut timed = timed;
+        let table = timed
+            .transitions(&space, &sector, &sector, 0.0)
+            .expect("table");
+        timed.cache = Some(Cached::new(
+            space.clone(),
+            sector.states().to_vec(),
+            sector.states().to_vec(),
+            None,
+            table,
+        ));
+        let mut plain = Expr::new(Complex::from(2.0), vec![Elem::Number(a)]);
+        let table = plain
+            .transitions(&space, &sector, &sector, 0.0)
+            .expect("table");
+        plain.cache = Some(Cached::new(
+            space.clone(),
+            sector.states().to_vec(),
+            sector.states().to_vec(),
+            None,
+            table,
+        ));
+        let frozen = timed.freeze(1.0);
+        assert!(
+            frozen
+                .cached_transitions(&space, &sector, &sector, 0.0)
+                .is_none(),
+            "a table built of a time-dependent coefficient was kept"
+        );
+        let frozen = plain.freeze(1.0);
+        assert!(
+            frozen
+                .cached_transitions(&space, &sector, &sector, 0.0)
+                .is_some(),
+            "the table of an expression without time dependence was dropped"
+        );
     }
 }

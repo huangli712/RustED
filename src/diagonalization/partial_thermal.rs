@@ -176,8 +176,9 @@ impl Tally {
     fn keep(&mut self, rule: &Rule, e_ref: f64, b: usize, dim: usize, kept: usize, energy: f64) {
         self.z_kept += (-rule.beta * (energy - e_ref)).exp();
         self.count += 1;
-        self.last = energy;
-        self.tails[b] = shifted((dim - kept) as f64, -rule.beta * (self.last - e_ref));
+        // the states left in the block weigh at most as much as the one kept
+        self.tails[b] = shifted((dim - kept) as f64, -rule.beta * (energy - e_ref));
+        self.last = self.last.max(energy);
         if self.tails.iter().sum::<f64>() <= rule.cutoff * self.z_kept {
             self.settled = true;
         }
@@ -675,6 +676,32 @@ mod tests {
     /// The Fock block of the fermion number `n` of the `space`.
     fn charged(space: &Space, n: usize) -> BlockBasis {
         BlockBasis::Fock(Sector::new(space, &[Charge::NFermion(n)]).expect("sector"))
+    }
+
+    /// `last` is the largest eigenvalue among the kept states, whatever
+    /// the order of the blocks: a block listed last that keeps low states
+    /// does not make it the energy of the state kept last.
+    #[test]
+    fn the_last_eigenvalue_is_the_largest_one_kept() {
+        let space = modes(2);
+        let h = diagonal(&[0.0, 6.0]);
+        let blocks = [charged(&space, 1), charged(&space, 2), charged(&space, 0)];
+        let found = diagonalize_thermal(
+            &h,
+            &space,
+            &blocks,
+            1.0,
+            1e-6,
+            10,
+            &EigensolverOpts::default(),
+        )
+        .expect("enumerated");
+        assert_eq!(kept(&found), 4);
+        assert!(
+            (found.last - 6.0).abs() < 1e-12,
+            "the largest kept eigenvalue is 6, got {}",
+            found.last
+        );
     }
 
     /// What the thermal enumeration keeps, replayed on dense spectra.

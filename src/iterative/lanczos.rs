@@ -15,6 +15,8 @@ use crate::rng::Rng;
 
 use super::eigensolver::{Capacity, Eigenpairs, Eigensolver, EigensolverOpts, Found, Shape, Tally};
 
+use super::krylov::image;
+
 #[cfg(test)]
 use crate::budget::DENSE_BUDGET;
 
@@ -296,8 +298,9 @@ impl Pass<'_> {
     ///
     /// # Errors
     /// Returns `Error::NotConverged` when the eigendecomposition of the
-    /// projection is not exact to `1e-12 |T|_F`, and the errors of
-    /// `eigh` and of `matvec`.
+    /// projection is not exact to `1e-12 |T|_F`, `Error::InvalidInput`
+    /// when `matvec` returns a vector of another length than its Ritz
+    /// vector, and the errors of `eigh` and of `matvec`.
     fn arrow_ritz(
         &self,
         basis: &[Vec<Complex>],
@@ -326,7 +329,7 @@ impl Pass<'_> {
                     *x += c * bb;
                 }
             }
-            let hv = matvec(&v)?;
+            let hv = image(matvec, &v, "lanczos")?;
             let residual = v
                 .iter()
                 .zip(&hv)
@@ -678,9 +681,10 @@ fn eigen_pair_is_exact(t: &Matrix, y: &Matrix, i: usize, theta: f64) -> bool {
 /// tridiagonal matrix ascending with their vectors and residuals.
 ///
 /// # Errors
-/// Returns the errors of the dense eigensolver and of `matvec`, and
-/// `Error::NotConverged` when the Sturm count disagrees with the
-/// spectrum of the tridiagonal matrix.
+/// Returns the errors of the dense eigensolver and of `matvec`,
+/// `Error::InvalidInput` when `matvec` returns a vector of another
+/// length than its Ritz vector, and `Error::NotConverged` when the Sturm
+/// count disagrees with the spectrum of the tridiagonal matrix.
 fn ritz(
     basis: &[Vec<Complex>],
     alphas: &[f64],
@@ -710,7 +714,7 @@ fn ritz(
                 *x += c * y;
             }
         }
-        let hv = matvec(&v)?;
+        let hv = image(matvec, &v, "lanczos")?;
         let residual = v
             .iter()
             .zip(&hv)
@@ -790,6 +794,62 @@ mod tests {
     use super::super::eigensolver::DEFAULT_RESTARTS;
 
     use super::super::eigensolver::{forget_passes, passes_run, verification_starts};
+
+    /// The certification of a run that did not restart pairs the product
+    /// with its Ritz vector component by component: a product of another
+    /// length is refused, an empty one would make the residual vanish and
+    /// certify a pair that was never checked.
+    #[test]
+    fn a_product_of_the_wrong_length_cannot_certify_a_pair() {
+        let silent: &Product = &|_: &[Complex]| Ok(Vec::new());
+        let basis = [
+            vec![Complex::ONE, Complex::ZERO],
+            vec![Complex::ZERO, Complex::ONE],
+        ];
+        let Err(err) = ritz(&basis, &[1.0, 2.0], &[0.0], 2, &silent, 1) else {
+            panic!("the check certified a pair by an empty product");
+        };
+        let Error::InvalidInput(text) = err else {
+            panic!("refused by {err:?}")
+        };
+        assert_eq!(
+            text,
+            "lanczos: the product returns 0 elements on a space of dimension 2"
+        );
+    }
+
+    /// The certification after a thick restart pairs the product with its
+    /// Ritz vector component by component: a product of another length is
+    /// refused, an empty one would make the residual vanish and certify a
+    /// pair that was never checked.
+    #[test]
+    fn a_product_of_the_wrong_length_cannot_certify_a_restarted_pair() {
+        let silent: &Product = &|_: &[Complex]| Ok(Vec::new());
+        let basis = [
+            vec![Complex::ONE, Complex::ZERO],
+            vec![Complex::ZERO, Complex::ONE],
+        ];
+        let opts = EigensolverOpts {
+            n_eigen: 1,
+            ..EigensolverOpts::default()
+        };
+        let pass = Pass {
+            dim: 2,
+            matvec: &silent,
+            opts: &opts,
+            deflate: &[],
+        };
+        let Err(err) = pass.arrow_ritz(&basis, &[1.0, 2.0], &[0.0, 0.0], &[], true) else {
+            panic!("the check certified a pair by an empty product");
+        };
+        let Error::InvalidInput(text) = err else {
+            panic!("refused by {err:?}")
+        };
+        assert_eq!(
+            text,
+            "lanczos: the product returns 0 elements on a space of dimension 2"
+        );
+    }
 
     /// The product by the matrix `a`.
     fn product(a: Matrix) -> impl Fn(&[Complex]) -> Result<Vec<Complex>, Error> {

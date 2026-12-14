@@ -12,7 +12,7 @@ use crate::budget::DENSE_BUDGET;
 use crate::dense::Matrix;
 use crate::error::Error;
 
-use super::krylov::vector_bytes;
+use super::krylov::{image, vector_bytes};
 use crate::budget::{dense, ensure};
 use crate::vector::{inner, norm};
 
@@ -325,8 +325,9 @@ fn solve_shifted(h: &Matrix, z: Complex, rhs: Complex) -> Result<Vec<Complex>, E
 /// # Errors
 /// Returns `Error::InvalidInput` for an empty space, a `b` of another
 /// length than `dim` or zero or not finite, a `tolerance` that is not
-/// finite and positive, a `z` that is not finite and a `z` on a Ritz
-/// value of the projected operator; `Error::CapacityExceeded` when the
+/// finite and positive, a `z` that is not finite, a `z` on a Ritz value
+/// of the projected operator and a `matvec` that returns a vector of
+/// another length than its argument; `Error::CapacityExceeded` when the
 /// first basis, its matrix and the solutions do not fit the budget,
 /// before anything is allocated; `Error::NotConverged`, with the size of
 /// the last basis and the worst true residual over the norm of `b`, when
@@ -396,7 +397,7 @@ where
         let candidates = factorization.shifts(&shifts)?;
         let mut worst = 0.0f64;
         for (&k, (x, _)) in pending.iter().zip(candidates) {
-            let product = matvec(&x)?;
+            let product = image(&matvec, &x, "arnoldi")?;
             // `b - (z - H) x`
             let residual: Vec<Complex> = b
                 .iter()
@@ -455,6 +456,40 @@ mod tests {
     use crate::dense::eigh;
     use crate::iterative::tridiagonalize;
     use crate::testing::hermitian;
+
+    /// The certification pairs the product with its candidate component
+    /// by component: a product of another length is refused, an empty one
+    /// would make the residual `|b - (z - H) x|` vanish and certify any
+    /// solution.
+    #[test]
+    fn a_product_of_the_wrong_length_cannot_certify_a_solution() {
+        let z = Complex::new(0.5, 1.0);
+        // the solution of `(z - H) x = b` for `H = diag(1, 2)` and `b = (1, 1)`
+        let exact = [
+            Complex::ONE / (z - Complex::ONE),
+            Complex::ONE / (z - Complex::from(2.0)),
+        ];
+        // right for the vectors of the basis, empty for the candidate
+        let matvec = |x: &[Complex]| -> Result<Vec<Complex>, Error> {
+            let candidate = x.iter().zip(exact).all(|(&a, b)| (a - b).abs_sqr() < 1e-18);
+            if candidate {
+                return Ok(Vec::new());
+            }
+            Ok(vec![x[0], Complex::from(2.0) * x[1]])
+        };
+        let b = [Complex::ONE, Complex::ONE];
+        let found = arnoldi_resolvent(2, matvec, &b, &[z], &ArnoldiOpts::default());
+        let Err(err) = found else {
+            panic!("certified by an empty product");
+        };
+        let Error::InvalidInput(text) = err else {
+            panic!("refused by {err:?}")
+        };
+        assert_eq!(
+            text,
+            "arnoldi: the product returns 0 elements on a space of dimension 2"
+        );
+    }
 
     /// The product by the matrix `a`.
     fn product(a: &Matrix) -> impl Fn(&[Complex]) -> Result<Vec<Complex>, Error> + '_ {

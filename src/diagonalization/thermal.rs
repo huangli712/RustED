@@ -129,6 +129,12 @@ impl ThermalState {
     /// difference from the untruncated state by `omitted` times the
     /// largest value the evaluated kernel takes on a masked state.
     ///
+    /// The thermodynamics of the truncated state keep the `Z_shift` of
+    /// the whole state: `ln_partition_function` and `free_energy` are
+    /// those of the untruncated state, while `energy`, `heat_capacity`
+    /// and `entropy` take the masked weights over that `Z_shift`, the
+    /// kept ones summing to `(1 - omitted) Z_shift`.
+    ///
     /// # Errors
     /// Returns `Error::InvalidInput` for a `cutoff` that is not finite
     /// or lies outside `[0, 1)`, and when every state would be masked.

@@ -38,6 +38,25 @@ pub(super) fn vector_bytes(dim: usize) -> usize {
     dim.saturating_mul(size_of::<Complex>())
 }
 
+/// The product `matvec(x)` of an operator, refused unless it holds one
+/// amplitude per component of `x`: a certification pairs the product
+/// with its vector component by component, so a shorter one would
+/// truncate its residual and an empty one make it vanish.
+pub(super) fn image<F>(matvec: &F, x: &[Complex], caller: &str) -> Result<Vec<Complex>, Error>
+where
+    F: Fn(&[Complex]) -> Result<Vec<Complex>, Error> + ?Sized,
+{
+    let product = matvec(x)?;
+    if product.len() != x.len() {
+        return Err(Error::InvalidInput(format!(
+            "{caller}: the product returns {} elements on a space of dimension {}",
+            product.len(),
+            x.len()
+        )));
+    }
+    Ok(product)
+}
+
 /// The Lanczos tridiagonalization of a Hermitian operator `H` on the
 /// Krylov space of a start vector `b`: the orthonormal basis
 /// `q_1, ..., q_k` of that space, `q_1 = b / |b|`, with
