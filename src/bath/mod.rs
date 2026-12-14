@@ -10,17 +10,16 @@ mod bath_discretize;
 mod bath_fit;
 mod bath_nambu;
 mod bath_symmetry;
-mod nnls;
 mod star;
 
 pub use star::{Bath, MatrixBath};
 
 pub use bath_fit::{BathFit, BathFitOpts, FitStatus};
-pub use bath_symmetry::{GroupAction, Permutation};
+pub use bath_symmetry::{BathGroupAction, BathPermutation};
 
-pub use bath_discretize::{fit_imtime, fit_matrix, fit_matsubara, uniform_grid};
+pub use bath_discretize::{fit_imtime, fit_matrix, fit_matsubara};
 pub use bath_fit::{fit_star, refine_star};
-pub use bath_symmetry::{break_symmetry, symmetrize};
+pub use bath_symmetry::{break_bath_symmetry, symmetrize_bath};
 
 pub(crate) use bath_nambu::MERGE;
 

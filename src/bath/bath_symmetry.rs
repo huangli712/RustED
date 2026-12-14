@@ -20,7 +20,7 @@ const MAX_GROUP: usize = 100_000;
 /// orbital `2 a` before the spin-down orbital `2 a + 1` of every site
 /// `a`.
 #[derive(Clone, Debug, PartialEq)]
-pub enum GroupAction {
+pub enum BathGroupAction {
     /// Spin flip, a rotation by `pi` about `S^x`: the orbital `2 a` taken
     /// to the orbital `2 a + 1`, the orbital `2 a + 1` to `- (2 a)`, the
     /// energies unchanged.
@@ -35,15 +35,15 @@ pub enum GroupAction {
         mu: f64,
 
         /// The orbitals the holes are taken from.
-        orbitals: Permutation,
+        orbitals: BathPermutation,
     },
 
     /// The orbitals permuted with signs, the energies unchanged:
     /// `(eps, W) -> (eps, P W P^dag)`.
-    Orbitals(Permutation),
+    Orbitals(BathPermutation),
 
     /// The group the actions generate.
-    Composite(Vec<GroupAction>),
+    Composite(Vec<BathGroupAction>),
 }
 
 /// The group generated on the orbitals.
@@ -58,7 +58,7 @@ struct Group {
 /// A signed permutation of the orbitals: the orbital `i` is taken to
 /// `signs[i]` times the orbital `targets[i]`.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Permutation {
+pub struct BathPermutation {
     /// The image of every orbital.
     pub targets: Vec<usize>,
 
@@ -66,7 +66,7 @@ pub struct Permutation {
     pub signs: Vec<f64>,
 }
 
-impl Permutation {
+impl BathPermutation {
     /// The identity on `order` orbitals.
     pub fn identity(order: usize) -> Self {
         Self {
@@ -99,16 +99,14 @@ struct Element {
 
 impl Element {
     /// The element `self` after `next`: the image of a weight under
-    /// `next`, then under `self`. Two hole conjugations undo the
-    /// transpose of the second permutation.
+    /// `next`, then under `self`. The signed permutations being real and
+    /// unitary, `Q^T = Q^dag` and `(Q^dag)^T = Q`, the composite of the
+    /// two is the product `P Q` whoever of the two conjugates the holes:
+    /// `P (Q W^T Q^dag)^T P^dag` and `P (Q^dag)^T W Q^T P^dag` are both
+    /// `(P Q) W (P Q)^dag`.
     fn after(&self, next: &Element) -> Element {
-        let matrix = if self.hole && !next.hole {
-            self.matrix.matmul(&next.matrix.adjoint())
-        } else {
-            self.matrix.matmul(&next.matrix)
-        };
         Element {
-            matrix,
+            matrix: self.matrix.matmul(&next.matrix),
             hole: self.hole ^ next.hole,
         }
     }
@@ -164,7 +162,7 @@ fn check(levels: &[(f64, Matrix)]) -> Result<usize, Error> {
 
 /// The matrix of a signed permutation on `order` orbitals, once it is
 /// one.
-fn signed(permutation: &Permutation, order: usize, what: &str) -> Result<Matrix, Error> {
+fn signed(permutation: &BathPermutation, order: usize, what: &str) -> Result<Matrix, Error> {
     if permutation.targets.len() != order || permutation.signs.len() != order {
         return Err(Error::InvalidInput(format!(
             "bath_symmetry: the {what} is defined on the {order} orbitals, got {} targets and {} signs",
@@ -196,15 +194,18 @@ fn signed(permutation: &Permutation, order: usize, what: &str) -> Result<Matrix,
 
 /// The generators of the `action` on `order` orbitals, with the chemical
 /// potential of the particle-hole ones.
-fn generators(action: &GroupAction, order: usize) -> Result<Vec<(Element, Option<f64>)>, Error> {
+fn generators(
+    action: &BathGroupAction,
+    order: usize,
+) -> Result<Vec<(Element, Option<f64>)>, Error> {
     match action {
-        GroupAction::SpinFlip => {
+        BathGroupAction::SpinFlip => {
             if !order.is_multiple_of(2) {
                 return Err(Error::InvalidInput(format!(
                     "bath_symmetry: the spin flip pairs the orbitals, an even number is needed, got {order}"
                 )));
             }
-            let permutation = Permutation {
+            let permutation = BathPermutation {
                 targets: (0..order).map(|i| i ^ 1).collect(),
                 signs: (0..order)
                     .map(|i| if i.is_multiple_of(2) { 1.0 } else { -1.0 })
@@ -218,7 +219,7 @@ fn generators(action: &GroupAction, order: usize) -> Result<Vec<(Element, Option
                 None,
             )])
         }
-        GroupAction::ParticleHole { mu, orbitals } => {
+        BathGroupAction::ParticleHole { mu, orbitals } => {
             if !mu.is_finite() {
                 return Err(Error::InvalidInput(format!(
                     "bath_symmetry: a finite chemical potential, got {mu}"
@@ -232,14 +233,14 @@ fn generators(action: &GroupAction, order: usize) -> Result<Vec<(Element, Option
                 Some(*mu),
             )])
         }
-        GroupAction::Orbitals(permutation) => Ok(vec![(
+        BathGroupAction::Orbitals(permutation) => Ok(vec![(
             Element {
                 matrix: signed(permutation, order, "permutation")?,
                 hole: false,
             },
             None,
         )]),
-        GroupAction::Composite(actions) => {
+        BathGroupAction::Composite(actions) => {
             if actions.is_empty() {
                 return Err(Error::InvalidInput(
                     "bath_symmetry: a composite of no action".to_owned(),
@@ -256,7 +257,7 @@ fn generators(action: &GroupAction, order: usize) -> Result<Vec<(Element, Option
 
 /// The group the `action` generates on `order` orbitals, by the closure
 /// of its generators under the product.
-fn group(action: &GroupAction, order: usize) -> Result<Group, Error> {
+fn group(action: &BathGroupAction, order: usize) -> Result<Group, Error> {
     let generators = generators(action, order)?;
     let mut mu = None;
     for (_, next) in &generators {
@@ -294,17 +295,6 @@ fn group(action: &GroupAction, order: usize) -> Result<Group, Error> {
     Ok(Group { elements, mu })
 }
 
-/// The transpose `M^T` of the matrix.
-fn transpose(m: &Matrix) -> Matrix {
-    let mut out = Matrix::zeros_shape(m.ncols(), m.nrows());
-    for i in 0..m.nrows() {
-        for j in 0..m.ncols() {
-            out.set(j, i, m.get(i, j));
-        }
-    }
-    out
-}
-
 /// Whether two energies are the same level.
 fn same(a: f64, b: f64) -> bool {
     (a - b).abs() <= 1e-12 * (1.0 + a.abs().max(b.abs()))
@@ -327,9 +317,9 @@ fn same(a: f64, b: f64) -> bool {
 /// the orbitals, the spin flip on an odd number of orbitals, a chemical
 /// potential that is not finite or not unique in a composite, a composite
 /// of no action and a group of more than `100000` elements.
-pub fn symmetrize(
+pub fn symmetrize_bath(
     levels: &[(f64, Matrix)],
-    action: &GroupAction,
+    action: &BathGroupAction,
 ) -> Result<Vec<(f64, Matrix)>, Error> {
     let order = check(levels)?;
     let group = group(action, order)?;
@@ -341,7 +331,7 @@ pub fn symmetrize(
                 let mu = group
                     .mu
                     .expect("a hole element comes with a chemical potential");
-                (2.0 * mu - eps, element.image(&transpose(weight)))
+                (2.0 * mu - eps, element.image(&weight.transpose()))
             } else {
                 (eps, element.image(weight))
             };
@@ -371,9 +361,9 @@ pub fn symmetrize(
 /// # Errors
 /// Returns `Error::InvalidInput` for an amplitude that is not finite and
 /// non-negative, a field that is not finite, of another number of rows
-/// than the weights or without a column, and what `symmetrize` refuses
+/// than the weights or without a column, and what `symmetrize_bath` refuses
 /// in the levels.
-pub fn break_symmetry(
+pub fn break_bath_symmetry(
     levels: &[(f64, Matrix)],
     field: &Matrix,
     amplitude: f64,
@@ -381,12 +371,12 @@ pub fn break_symmetry(
     let order = check(levels)?;
     if !amplitude.is_finite() || amplitude < 0.0 {
         return Err(Error::InvalidInput(format!(
-            "break_symmetry: the amplitude must be finite and non-negative, got {amplitude}"
+            "break_bath_symmetry: the amplitude must be finite and non-negative, got {amplitude}"
         )));
     }
     if field.nrows() != order || field.ncols() == 0 || field.raw().iter().any(|z| !z.is_finite()) {
         return Err(Error::InvalidInput(format!(
-            "break_symmetry: a finite field with {order} rows and at least one column, got {} rows and {} columns",
+            "break_bath_symmetry: a finite field with {order} rows and at least one column, got {} rows and {} columns",
             field.nrows(),
             field.ncols()
         )));
@@ -494,19 +484,19 @@ mod tests {
     /// The actions of one site: the spin flip, the particle-hole about
     /// `0.1`, the exchange of the orbitals and the spin flip with the
     /// particle-hole.
-    fn actions() -> Vec<GroupAction> {
-        let hole = || GroupAction::ParticleHole {
+    fn actions() -> Vec<BathGroupAction> {
+        let hole = || BathGroupAction::ParticleHole {
             mu: 0.1,
-            orbitals: Permutation::identity(2),
+            orbitals: BathPermutation::identity(2),
         };
         vec![
-            GroupAction::SpinFlip,
+            BathGroupAction::SpinFlip,
             hole(),
-            GroupAction::Orbitals(Permutation {
+            BathGroupAction::Orbitals(BathPermutation {
                 targets: vec![1, 0],
                 signs: vec![1.0, 1.0],
             }),
-            GroupAction::Composite(vec![GroupAction::SpinFlip, hole()]),
+            BathGroupAction::Composite(vec![BathGroupAction::SpinFlip, hole()]),
         ]
     }
 
@@ -514,8 +504,8 @@ mod tests {
     #[test]
     fn symmetrizing_twice_is_symmetrizing_once() {
         for action in actions() {
-            let once = symmetrize(&site(), &action).expect("symmetrize");
-            let twice = symmetrize(&once, &action).expect("symmetrize");
+            let once = symmetrize_bath(&site(), &action).expect("symmetrize");
+            let twice = symmetrize_bath(&once, &action).expect("symmetrize");
             let gap = baths_apart(&once, &twice);
             assert!(gap <= 1e-15, "{action:?}: {gap}");
         }
@@ -527,7 +517,7 @@ mod tests {
     #[test]
     fn the_symmetrized_bath_obeys_the_group() {
         for action in actions() {
-            let found = symmetrize(&site(), &action).expect("symmetrize");
+            let found = symmetrize_bath(&site(), &action).expect("symmetrize");
             let group = group(&action, 2).expect("group");
             for element in &group.elements {
                 for (eps, weight) in &found {
@@ -538,7 +528,7 @@ mod tests {
                             .find(|(other, _)| same(*other, 2.0 * mu - eps))
                             .expect("the partner level")
                             .1;
-                        let gap = apart(partner, &element.image(&transpose(weight)));
+                        let gap = apart(partner, &element.image(&weight.transpose()));
                         assert!(gap <= 1e-14, "{action:?}: the partner of {eps}: {gap}");
                     } else {
                         let gap = apart(weight, &element.image(weight));
@@ -556,7 +546,7 @@ mod tests {
     fn the_change_of_the_hybridization_is_purely_breaking() {
         let levels = site();
         for action in actions() {
-            let found = symmetrize(&levels, &action).expect("symmetrize");
+            let found = symmetrize_bath(&levels, &action).expect("symmetrize");
             let group = group(&action, 2).expect("group");
             let count = Complex::from(1.0 / group.elements.len() as f64);
             for z in [
@@ -572,7 +562,7 @@ mod tests {
                         let (energy, weight) = if element.hole {
                             (
                                 2.0 * group.mu.expect("the chemical potential") - eps,
-                                transpose(weight),
+                                weight.transpose(),
                             )
                         } else {
                             (eps, weight.clone())
@@ -620,7 +610,7 @@ mod tests {
                     // `-P d(2 mu - z)^T P^dag`: the minus sign of the pole
                     let image = if element.hole {
                         element
-                            .image(&transpose(&mirrored))
+                            .image(&mirrored.transpose())
                             .scale(Complex::from(-1.0))
                     } else {
                         element.image(&change)
@@ -673,11 +663,11 @@ mod tests {
             }
         }
         // the three-cycle: `1`, `c` and `c^2`
-        let cycle = GroupAction::Orbitals(Permutation {
+        let cycle = BathGroupAction::Orbitals(BathPermutation {
             targets: vec![1, 2, 0],
             signs: vec![1.0; 3],
         });
-        let found = symmetrize(&levels, &cycle).expect("symmetrize");
+        let found = symmetrize_bath(&levels, &cycle).expect("symmetrize");
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].0, 0.4);
         let gap = apart(&found[0].1, &circulant);
@@ -699,12 +689,12 @@ mod tests {
         let swap = |a: usize, b: usize| {
             let mut targets = vec![0, 1, 2];
             targets.swap(a, b);
-            GroupAction::Orbitals(Permutation {
+            BathGroupAction::Orbitals(BathPermutation {
                 targets,
                 signs: vec![1.0; 3],
             })
         };
-        let six = GroupAction::Composite(vec![swap(0, 1), swap(1, 2)]);
+        let six = BathGroupAction::Composite(vec![swap(0, 1), swap(1, 2)]);
         assert_eq!(group(&six, 3).expect("group").elements.len(), 6);
         // one diagonal entry, the trace over three, and one off-diagonal
         // entry, the real part of their sum over three
@@ -715,11 +705,11 @@ mod tests {
                 expected.set(a, b, if a == b { diagonal } else { off });
             }
         }
-        let found = symmetrize(&levels, &six).expect("symmetrize");
+        let found = symmetrize_bath(&levels, &six).expect("symmetrize");
         let gap = apart(&found[0].1, &expected);
         assert!(gap <= 1e-14, "{gap}");
         // the first transposition alone leaves the second one broken
-        let alone = symmetrize(&levels, &swap(0, 1)).expect("symmetrize");
+        let alone = symmetrize_bath(&levels, &swap(0, 1)).expect("symmetrize");
         let second = group(&swap(1, 2), 3).expect("group").elements[1].clone();
         let gap = apart(&second.image(&alone[0].1), &alone[0].1);
         assert!(gap > 1e-3, "{gap}");
@@ -730,11 +720,11 @@ mod tests {
     #[test]
     fn a_missing_partner_is_added() {
         let levels = vec![level(-0.4, 1, &[Complex::from(0.6)])];
-        let found = symmetrize(
+        let found = symmetrize_bath(
             &levels,
-            &GroupAction::ParticleHole {
+            &BathGroupAction::ParticleHole {
                 mu: 0.1,
-                orbitals: Permutation::identity(1),
+                orbitals: BathPermutation::identity(1),
             },
         )
         .expect("symmetrize");
@@ -754,19 +744,22 @@ mod tests {
     /// semidefinite.
     #[test]
     fn a_field_breaks_and_the_average_keeps_the_increment() {
-        let original = symmetrize(&site(), &GroupAction::SpinFlip).expect("symmetrize");
+        let original = symmetrize_bath(&site(), &BathGroupAction::SpinFlip).expect("symmetrize");
         // the field on the spin-up orbital
         let field = Matrix::from_vec(2, 1, vec![Complex::ONE, Complex::ZERO]);
-        let broken = break_symmetry(&original, &field, 0.3).expect("break");
+        let broken = break_bath_symmetry(&original, &field, 0.3).expect("break");
         assert_eq!(broken.len(), original.len());
-        let flip = group(&GroupAction::SpinFlip, 2).expect("group").elements[1].clone();
+        let flip = group(&BathGroupAction::SpinFlip, 2)
+            .expect("group")
+            .elements[1]
+            .clone();
         // no longer invariant under the flip
         for (eps, weight) in &broken {
             let gap = apart(&flip.image(weight), weight);
             assert!(gap > 1e-3, "{eps}: {gap}");
         }
         // the symmetrization is the group average of the broken bath
-        let healed = symmetrize(&broken, &GroupAction::SpinFlip).expect("symmetrize");
+        let healed = symmetrize_bath(&broken, &BathGroupAction::SpinFlip).expect("symmetrize");
         for ((_, found), (_, weight)) in healed.iter().zip(&broken) {
             let mut expected = Matrix::zeros(2);
             for a in 0..2 {
@@ -800,7 +793,7 @@ mod tests {
             2,
             vec![Complex::ONE, i, i.scale(2.0), Complex::from(0.5)],
         );
-        let broken = break_symmetry(&original, &field, 1.7).expect("break");
+        let broken = break_bath_symmetry(&original, &field, 1.7).expect("break");
         for (eps, weight) in &broken {
             let (values, _) = eigh(weight).expect("eigh");
             assert!(values[0] >= -1e-12, "{eps}: {}", values[0]);
@@ -812,7 +805,48 @@ mod tests {
     fn no_amplitude_is_the_identity() {
         let levels = site();
         let field = Matrix::from_vec(2, 3, vec![Complex::ONE; 6]);
-        assert_eq!(break_symmetry(&levels, &field, 0.0).expect("break"), levels);
+        assert_eq!(
+            break_bath_symmetry(&levels, &field, 0.0).expect("break"),
+            levels
+        );
+    }
+
+    /// The composite of a particle-hole element `Q` with a permutation
+    /// `P` is the product `Q P`, whatever the order of the two: the
+    /// transpose of the hole conjugation turns `P^dag` into `P` on the
+    /// way. A cycle `P` of three orbitals is told apart from its adjoint
+    /// by the exchange `Q` of two of them, `Q P` and `Q P^dag` being two
+    /// permutations; the element the group closes on is the product.
+    #[test]
+    fn a_hole_element_composes_with_the_product_of_the_permutations() {
+        let exchange = BathPermutation {
+            targets: vec![1, 0, 2],
+            signs: vec![1.0; 3],
+        };
+        let cycle = BathPermutation {
+            targets: vec![1, 2, 0],
+            signs: vec![1.0; 3],
+        };
+        let (q, p) = (exchange.matrix(), cycle.matrix());
+        assert!(apart(&p, &p.adjoint()) > 1e-3, "the cycle is not symmetric");
+        assert!(apart(&q.matmul(&p), &q.matmul(&p.adjoint())) > 1e-3);
+        let hole = Element {
+            matrix: q.clone(),
+            hole: true,
+        };
+        let plain = Element {
+            matrix: p.clone(),
+            hole: false,
+        };
+        let composite = hole.after(&plain);
+        assert!(composite.hole);
+        let gap = apart(&composite.matrix, &q.matmul(&p));
+        assert!(gap <= 1e-14, "{gap}");
+        // the other way round, the hole conjugation in the second place
+        let composite = plain.after(&hole);
+        assert!(composite.hole);
+        let gap = apart(&composite.matrix, &p.matmul(&q));
+        assert!(gap <= 1e-14, "{gap}");
     }
 
     /// A negative or non-finite amplitude, a field of another shape, a
@@ -824,43 +858,43 @@ mod tests {
         let levels = site();
         let field = Matrix::from_vec(2, 1, vec![Complex::ONE, Complex::ZERO]);
         for amplitude in [-0.1, f64::NAN, f64::INFINITY] {
-            assert!(break_symmetry(&levels, &field, amplitude).is_err());
+            assert!(break_bath_symmetry(&levels, &field, amplitude).is_err());
         }
-        assert!(break_symmetry(&levels, &Matrix::identity(3), 0.1).is_err());
-        assert!(break_symmetry(&levels, &Matrix::zeros_shape(2, 0), 0.1).is_err());
+        assert!(break_bath_symmetry(&levels, &Matrix::identity(3), 0.1).is_err());
+        assert!(break_bath_symmetry(&levels, &Matrix::zeros_shape(2, 0), 0.1).is_err());
         // the levels
-        assert!(symmetrize(&[], &GroupAction::SpinFlip).is_err());
+        assert!(symmetrize_bath(&[], &BathGroupAction::SpinFlip).is_err());
         let mut skewed = levels.clone();
         skewed[0].1.set(0, 1, Complex::ONE);
-        assert!(symmetrize(&skewed, &GroupAction::SpinFlip).is_err());
+        assert!(symmetrize_bath(&skewed, &BathGroupAction::SpinFlip).is_err());
         let mut mixed = levels.clone();
         mixed.push((0.5, Matrix::identity(3)));
-        assert!(symmetrize(&mixed, &GroupAction::SpinFlip).is_err());
-        assert!(break_symmetry(&mixed, &field, 0.1).is_err());
+        assert!(symmetrize_bath(&mixed, &BathGroupAction::SpinFlip).is_err());
+        assert!(break_bath_symmetry(&mixed, &field, 0.1).is_err());
         // the permutations
         for bad in [
-            Permutation {
+            BathPermutation {
                 targets: vec![0, 0],
                 signs: vec![1.0, 1.0],
             },
-            Permutation {
+            BathPermutation {
                 targets: vec![0, 1],
                 signs: vec![1.0, 2.0],
             },
-            Permutation {
+            BathPermutation {
                 targets: vec![0, 1, 2],
                 signs: vec![1.0; 3],
             },
-            Permutation {
+            BathPermutation {
                 targets: vec![0, 1],
                 signs: vec![1.0],
             },
         ] {
-            assert!(symmetrize(&levels, &GroupAction::Orbitals(bad.clone())).is_err());
+            assert!(symmetrize_bath(&levels, &BathGroupAction::Orbitals(bad.clone())).is_err());
             assert!(
-                symmetrize(
+                symmetrize_bath(
                     &levels,
-                    &GroupAction::ParticleHole {
+                    &BathGroupAction::ParticleHole {
                         mu: 0.0,
                         orbitals: bad,
                     }
@@ -884,14 +918,20 @@ mod tests {
                 Complex::ONE,
             ],
         )];
-        assert!(symmetrize(&odd, &GroupAction::SpinFlip).is_err());
+        assert!(symmetrize_bath(&odd, &BathGroupAction::SpinFlip).is_err());
         // two chemical potentials
-        let hole = |mu: f64| GroupAction::ParticleHole {
+        let hole = |mu: f64| BathGroupAction::ParticleHole {
             mu,
-            orbitals: Permutation::identity(2),
+            orbitals: BathPermutation::identity(2),
         };
-        assert!(symmetrize(&levels, &GroupAction::Composite(vec![hole(0.1), hole(0.2)])).is_err());
-        assert!(symmetrize(&levels, &GroupAction::Composite(Vec::new())).is_err());
-        assert!(symmetrize(&levels, &hole(f64::NAN)).is_err());
+        assert!(
+            symmetrize_bath(
+                &levels,
+                &BathGroupAction::Composite(vec![hole(0.1), hole(0.2)])
+            )
+            .is_err()
+        );
+        assert!(symmetrize_bath(&levels, &BathGroupAction::Composite(Vec::new())).is_err());
+        assert!(symmetrize_bath(&levels, &hole(f64::NAN)).is_err());
     }
 }

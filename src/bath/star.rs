@@ -186,7 +186,7 @@ impl MatrixBath {
                 }
             }
             let (eigenvalues, _) =
-                eigh(&hermitian_part(weight)).map_err(|error| error.to_string())?;
+                eigh(&weight.hermitian_part()).map_err(|error| error.to_string())?;
             if eigenvalues[0] < -1e-12 * (1.0 + largest) {
                 return Err("MatrixBath: a weight is not positive semidefinite".to_owned());
             }
@@ -254,13 +254,7 @@ impl MatrixBath {
                 continue;
             }
             match poles.iter_mut().find(|(found, _)| *found == eps) {
-                Some((_, found)) => {
-                    for i in 0..order {
-                        for j in 0..order {
-                            found.set(i, j, found.get(i, j) + weight.get(i, j));
-                        }
-                    }
-                }
+                Some((_, found)) => *found = found.add(weight),
                 None => poles.push((eps, weight.clone())),
             }
         }
@@ -269,7 +263,7 @@ impl MatrixBath {
             energies: poles.iter().map(|pole| pole.0).collect(),
             weights: poles
                 .into_iter()
-                .map(|pole| hermitian_part(&pole.1))
+                .map(|pole| pole.1.hermitian_part())
                 .collect(),
             residual: 0.0,
         };
@@ -293,7 +287,7 @@ impl MatrixBath {
             .iter()
             .map(|weight| {
                 let order = weight.nrows();
-                let (eigenvalues, vectors) = eigh(&hermitian_part(weight))?;
+                let (eigenvalues, vectors) = eigh(&weight.hermitian_part())?;
                 let largest = eigenvalues[order - 1].max(0.0);
                 let kept: Vec<usize> = (0..order)
                     .filter(|&k| eigenvalues[k] > 1e-13 * largest)
@@ -309,18 +303,6 @@ impl MatrixBath {
             })
             .collect()
     }
-}
-
-/// The Hermitian part `(a + a^dag) / 2` of the square `a`.
-fn hermitian_part(a: &Matrix) -> Matrix {
-    let order = a.nrows();
-    let mut out = Matrix::zeros_shape(order, order);
-    for i in 0..order {
-        for j in 0..order {
-            out.set(i, j, (a.get(i, j) + a.get(j, i).conj()).scale(0.5));
-        }
-    }
-    out
 }
 
 /// The Lanczos tridiagonalization of the diagonal matrix of the `grid`

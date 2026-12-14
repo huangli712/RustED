@@ -126,28 +126,13 @@ fn largest(matrix: &Matrix) -> f64 {
         .fold(0.0f64, |high, z| high.max(z.abs()))
 }
 
-/// Whether every entry of the matrix is finite.
-fn finite(matrix: &Matrix) -> bool {
-    matrix
-        .raw()
-        .iter()
-        .all(|z| z.re.is_finite() && z.im.is_finite())
-}
-
 /// The eigenvalues and the eigenvectors of the Hermitian part of the
 /// square matrix `a`.
 ///
 /// # Errors
 /// Returns the errors of `eigh`.
 fn hermitian_eigh(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
-    let size = a.nrows();
-    let mut part = a.clone();
-    for i in 0..size {
-        for j in 0..size {
-            part.set(i, j, (a.get(i, j) + a.get(j, i).conj()).scale(0.5));
-        }
-    }
-    eigh(&part)
+    eigh(&a.hermitian_part())
 }
 
 /// Whether the `levels` are a Nambu star bath of the spinor of `order`
@@ -174,7 +159,7 @@ pub(crate) fn check(levels: &[(f64, Matrix)], order: usize) -> Result<(), Error>
         if residue.nrows() != size || residue.ncols() != size {
             return Err(refuse(format!("has a residue that is not {size} x {size}")));
         }
-        if !finite(residue) {
+        if !residue.is_finite() {
             return Err(refuse("has a residue that is not finite".to_owned()));
         }
         let high = largest(residue);
@@ -936,7 +921,7 @@ pub(crate) fn fit(
         || first.ncols() != orbitals
         || anomalous.len() != normal.len()
         || normal.iter().chain(anomalous).any(|matrix| {
-            matrix.nrows() != orbitals || matrix.ncols() != orbitals || !finite(matrix)
+            matrix.nrows() != orbitals || matrix.ncols() != orbitals || !matrix.is_finite()
         })
     {
         return Err(Error::InvalidInput(format!(
@@ -1017,8 +1002,8 @@ pub(crate) fn fit(
 mod tests {
     use super::*;
 
-    use crate::bath::uniform_grid;
     use crate::dmft::bethe_delta;
+    use crate::grid::uniform_grid;
 
     /// `sum t t^dag` over the coupling vectors.
     fn residue(couplings: &[Vec<Complex>]) -> Matrix {

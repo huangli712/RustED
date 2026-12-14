@@ -6,6 +6,7 @@
 //           Levenberg-Marquardt method with an analytic Jacobian
 //
 
+#[cfg(test)]
 use std::f64::consts::PI;
 
 use fir::complex::Complex;
@@ -15,7 +16,8 @@ use crate::dense::Matrix;
 use crate::error::Error;
 
 use crate::bath::fit_matsubara;
-use crate::dense::eigh;
+use crate::dense::{eigh, spectral_solve};
+use crate::greens::iomega;
 
 /// Relative tolerance of the eigenvalues of the damped normal matrix:
 /// the smaller ones are discarded.
@@ -97,9 +99,7 @@ fn check_data(beta: f64, delta: &[Complex]) -> Result<(), Error> {
 
 /// The Matsubara frequencies and the relative scales of the data.
 fn axes(beta: f64, delta: &[Complex]) -> (Vec<f64>, Vec<f64>) {
-    let omegas: Vec<f64> = (0..delta.len())
-        .map(|n| (2 * n + 1) as f64 * PI / beta)
-        .collect();
+    let omegas: Vec<f64> = (0..delta.len()).map(|n| iomega(beta, n as i64)).collect();
     let scales: Vec<f64> = delta
         .iter()
         .map(|d| if d.abs() > 0.0 { 1.0 / d.abs() } else { 1.0 })
@@ -195,16 +195,10 @@ pub(super) fn step(jacobian: &[f64], residuals: &[f64], lambda: f64) -> Result<V
     let largest = values
         .iter()
         .fold(0.0f64, |high, value| high.max(value.abs()));
-    let mut out = vec![0.0; size];
-    for (k, &value) in values.iter().enumerate() {
-        if value > RANK_CUTOFF * largest {
-            let projection: f64 = (0..size).map(|i| vectors.get(i, k).re * right[i]).sum();
-            for (i, slot) in out.iter_mut().enumerate() {
-                *slot += projection / value * vectors.get(i, k).re;
-            }
-        }
-    }
-    Ok(out)
+    Ok(spectral_solve(&values, &vectors, &right, |value| {
+        value > RANK_CUTOFF * largest
+    })
+    .unwrap_or_else(|| vec![0.0; size]))
 }
 
 /// The star bath of the `start` `(eps_k, w_k)` refined by the
@@ -401,7 +395,7 @@ pub fn fit_star(
 mod tests {
     use super::*;
 
-    use crate::bath::uniform_grid;
+    use crate::grid::uniform_grid;
 
     /// The Matsubara data of the star bath `poles` `(eps_a, v_a)`:
     /// `n` frequencies at the inverse temperature `beta`.

@@ -15,35 +15,19 @@ use fir::complex::Complex;
 use crate::dense::Matrix;
 use crate::error::Error;
 
-use crate::dense::eigh;
+use crate::dense::{eigh, measure, non_negative_least_squares};
 
 use super::star::{Bath, MatrixBath};
 
 use super::star::tridiagonalize;
 
-use super::nnls::{measure, non_negative_least_squares};
+#[cfg(test)]
+use crate::grid::uniform_grid;
 
 /// A weight of the fit below this fraction of the total weight is a
 /// leftover of the roundoff of the solver and is dropped: it would only
 /// lengthen the chain.
 const DROPPED: f64 = 1e-13;
-
-/// The uniform grid of `points` energies from `low` to `high`, ends
-/// included.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` for less than two points or a bound
-/// that is not finite.
-pub fn uniform_grid(low: f64, high: f64, points: usize) -> Result<Vec<f64>, Error> {
-    if points < 2 || !low.is_finite() || !high.is_finite() {
-        return Err(Error::InvalidInput(
-            "uniform_grid: at least two points between finite bounds".to_owned(),
-        ));
-    }
-    Ok((0..points)
-        .map(|k| low + (high - low) * k as f64 / (points - 1) as f64)
-        .collect())
-}
 
 /// Whether the `grid` is finite, increasing and not empty.
 fn check_grid(grid: &[f64]) -> Result<(), Error> {
@@ -218,16 +202,21 @@ pub fn fit_matrix(beta: f64, delta: &[Matrix], grid: &[f64]) -> Result<MatrixBat
             "fit_matrix: the hybridization function must be finite".to_owned(),
         ));
     }
-    // the spectral weight of the data, summed over the frequencies: a
-    // Hermitian positive semidefinite matrix for the data of a measure
+    // the spectral weight of the data, summed over the frequencies:
+    // `-(Delta - Delta^dag) / (2 i omega_n) = sum_k W_k / (omega_n^2 + eps_k^2)`,
+    // Hermitian positive semidefinite whatever the sign of `eps_k`, its
+    // eigenvectors common to the weights when the weights share them
     let mut source = Matrix::zeros_shape(order, order);
     for (n, matrix) in delta.iter().enumerate() {
         let omega = (2 * n + 1) as f64 * PI / beta;
         for a in 0..order {
             for b in 0..order {
-                let part = matrix.get(a, b).im / omega;
-                let hermitian = 0.5 * (part + matrix.get(b, a).im / omega);
-                source.set(a, b, source.get(a, b) - Complex::from(hermitian));
+                let antihermitian = matrix.get(a, b) - matrix.get(b, a).conj();
+                source.set(
+                    a,
+                    b,
+                    source.get(a, b) + antihermitian / Complex::new(0.0, 2.0 * omega),
+                );
             }
         }
     }
@@ -635,6 +624,44 @@ mod tests {
         ));
     }
 
+    /// The Bethe semicircle `Delta(z) = (z - sqrt(z^2 - D^2)) / 2`: its
+    /// moments `D^2 / 4, 0, D^4 / 16, 0, D^6 / 8` to the resolution of
+    /// the grid and of the frequencies, and the chain reproducing its
+    /// own measure.
+    #[test]
+    fn the_bethe_semicircle_matches_its_moments() {
+        let (d, beta, n) = (2.0, 200.0, 1024);
+        let grid = uniform_grid(-d, d, 81).expect("grid");
+        let delta: Vec<Complex> = (0..n)
+            .map(|k| {
+                let omega = (2 * k + 1) as f64 * PI / beta;
+                Complex::new(0.0, (omega - (omega * omega + d * d).sqrt()) / 2.0)
+            })
+            .collect();
+        let bath = fit_matsubara(beta, &delta, &grid).expect("fit");
+        let moments = bath.moments(5);
+        assert!(bath.residual < 1e-3, "{}", bath.residual);
+        // the odd moments vanish by symmetry
+        assert!((moments[0] - 1.0).abs() < 1e-4, "{}", moments[0]);
+        assert!(moments[1].abs() < 1e-6, "{}", moments[1]);
+        assert!((moments[2] - 1.0).abs() < 1e-2, "{}", moments[2]);
+        assert!(moments[3].abs() < 1e-6, "{}", moments[3]);
+        assert!((moments[4] - 2.0).abs() < 0.1, "{}", moments[4]);
+        for z in [
+            Complex::new(0.0, 0.1),
+            Complex::new(0.3, 2.7),
+            Complex::new(-1.5, 0.02),
+        ] {
+            let sum = measure(&bath.weights, &bath.grid, z);
+            let difference = (bath.delta(z).expect("delta") - sum).abs();
+            assert!(
+                difference < 1e-10 * (1.0 + sum.abs()),
+                "{z:?}: {difference}"
+            );
+        }
+        assert!(bath.energies.len() <= grid.len());
+    }
+
     /// The hybridization matrix `sum_k W_k / (z - eps_k)` of the `levels`.
     fn matrix_star(levels: &[(f64, Matrix)], z: Complex) -> Matrix {
         let order = levels[0].1.nrows();
@@ -736,5 +763,59 @@ mod tests {
             let (eigenvalues, _) = eigh(weight).expect("eigh");
             assert!(eigenvalues[0] >= -1e-12, "{eigenvalues:?}");
         }
+    }
+
+    /// The weights `U diag(w) U^dag` of the `levels` `(eps, w)` in the
+    /// basis of the modes through the rotation of the phase `phase`
+    /// between the two eigenvectors: their common eigenvectors are then
+    /// complex, off the real axis.
+    fn phased(levels: &[(f64, [f64; 2])], phase: f64) -> Vec<(f64, Matrix)> {
+        let (cos, sin) = (0.6f64.sqrt(), 0.8f64.sqrt());
+        let mut unitary = Matrix::zeros_shape(2, 2);
+        unitary.set(0, 0, Complex::from(cos));
+        unitary.set(1, 0, Complex::from(sin) * Complex::from_polar(1.0, phase));
+        unitary.set(0, 1, Complex::from(-sin) * Complex::from_polar(1.0, -phase));
+        unitary.set(1, 1, Complex::from(cos));
+        levels
+            .iter()
+            .map(|&(eps, w)| {
+                let mut diagonal = Matrix::zeros_shape(2, 2);
+                diagonal.set(0, 0, Complex::from(w[0]));
+                diagonal.set(1, 1, Complex::from(w[1]));
+                (eps, unitary.matmul(&diagonal).matmul(&unitary.adjoint()))
+            })
+            .collect()
+    }
+
+    /// Weights with complex common eigenvectors are recovered too: the
+    /// basis of the channels follows the imaginary part of the data, the
+    /// weights and the hybridization away from the data are exact.
+    #[test]
+    fn a_matrix_measure_with_complex_common_eigenvectors_is_recovered() {
+        let (beta, n) = (10.0, 256);
+        let poles = [
+            (-1.0, [0.5, 0.25]),
+            (0.4, [0.125, 0.5]),
+            (2.0, [0.25, 0.125]),
+        ];
+        let levels = phased(&poles, 0.7);
+        // the weights are not real: the imaginary part carries the phase
+        assert!(levels.iter().any(|(_, w)| w.get(0, 1).im.abs() > 1e-3));
+        let data: Vec<Matrix> = (0..n)
+            .map(|k| matrix_star(&levels, Complex::new(0.0, (2 * k + 1) as f64 * PI / beta)))
+            .collect();
+        let grid = uniform_grid(-4.0, 4.0, 41).expect("grid");
+        let bath = fit_matrix(beta, &data, &grid).expect("fit");
+        assert_eq!(bath.energies.len(), 3);
+        for (found, &(eps, _)) in bath.energies.iter().zip(&poles) {
+            assert!((found - eps).abs() < 1e-12, "{found} vs {eps}");
+        }
+        let exact: Vec<Matrix> = levels.iter().map(|(_, weight)| weight.clone()).collect();
+        assert!(
+            agree_matrices(&bath.weights, &exact, 1e-9),
+            "{:?} vs {exact:?}",
+            bath.weights
+        );
+        assert!(bath.residual < 1e-9, "{}", bath.residual);
     }
 }
