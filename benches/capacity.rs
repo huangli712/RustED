@@ -53,9 +53,9 @@ use rusted::BlockBasis;
 use rusted::Charge;
 use rusted::DENSE_BUDGET;
 use rusted::DiagOpts;
+use rusted::EigensolverOpts;
 use rusted::Elem;
 use rusted::Error;
-use rusted::Evolution;
 use rusted::EvolutionOpts;
 use rusted::Expr;
 use rusted::Factor;
@@ -63,10 +63,10 @@ use rusted::FactorId;
 use rusted::FtlmOpts;
 use rusted::Heisenberg;
 use rusted::KanamoriParams;
-use rusted::LanczosOpts;
 use rusted::LehmannOpts;
 use rusted::Matrix;
 use rusted::Model;
+use rusted::OperatorEvolution;
 use rusted::Parity;
 use rusted::Sector;
 use rusted::Shard;
@@ -74,7 +74,7 @@ use rusted::Space;
 use rusted::Spin;
 use rusted::Term;
 use rusted::ThermalState;
-use rusted::Tracked;
+use rusted::TrackSpec;
 use rusted::Translation;
 use rusted::Z2;
 
@@ -200,9 +200,9 @@ fn lanczos_case() {
     let found = lanczos(
         dim,
         |x| csr.matvec(x),
-        &LanczosOpts {
+        &EigensolverOpts {
             n_eigen: 1,
-            ..LanczosOpts::default()
+            ..EigensolverOpts::default()
         },
     )
     .expect("lanczos");
@@ -229,7 +229,7 @@ fn ftlm_case(case: &str, budget: usize) {
     })
     .expect("model");
     let blocks = [BlockBasis::Fock(
-        Sector::new(&model.space, &[Charge::Sz(0)]).expect("sector"),
+        Sector::new(&model.space, &[Charge::Sz2(0)]).expect("sector"),
     )];
     let dim = blocks[0].sector().len();
     let start = Instant::now();
@@ -268,7 +268,7 @@ fn ftlm_case(case: &str, budget: usize) {
 /// same block, their products and their times.
 fn davidson_kanamori() {
     let model = kanamori_cluster(&KanamoriParams::uniform(5, 4.0, 2.0, 1.0)).expect("model");
-    let sector = Sector::new(&model.space, &[Charge::NFermion(5), Charge::Sz(1)]).expect("sector");
+    let sector = Sector::new(&model.space, &[Charge::NFermion(5), Charge::Sz2(1)]).expect("sector");
     let dim = sector.len();
     let csr = model
         .hamiltonian
@@ -277,11 +277,11 @@ fn davidson_kanamori() {
         .to_csr(dim, dim)
         .expect("csr");
     let diagonal: Vec<f64> = (0..dim).map(|r| csr.get(r, r).re).collect();
-    let opts = LanczosOpts {
+    let opts = EigensolverOpts {
         n_eigen: 5,
         block: 2,
-        tol: 1e-10,
-        ..LanczosOpts::default()
+        tolerance: 1e-10,
+        ..EigensolverOpts::default()
     };
     let start = Instant::now();
     let by_lanczos = lanczos(dim, |x: &[Complex]| csr.matvec(x), &opts).expect("lanczos");
@@ -308,12 +308,12 @@ fn two_time() {
     let h0 = hermitian(512, false, &mut rng);
     let h1 = hermitian(512, false, &mut rng);
     let modes = [FactorId::new(0)];
-    let tracked = Tracked {
+    let tracked = TrackSpec {
         modes: &modes,
         observables: &[],
     };
     let start = Instant::now();
-    let evo = Evolution::quench_matrices(
+    let evo = OperatorEvolution::quench_matrices(
         &h0,
         &h1,
         300,
@@ -625,13 +625,13 @@ fn a_brief_search(case: &str, model: &Model, basis: &BlockBasis, budget: usize) 
         &model.hamiltonian,
         &model.space,
         std::slice::from_ref(basis),
-        &LanczosOpts {
+        &EigensolverOpts {
             n_eigen: 1,
             max_iter: 25,
             max_restarts: 1,
-            tol: 1e-10,
+            tolerance: 1e-10,
             budget,
-            ..LanczosOpts::default()
+            ..EigensolverOpts::default()
         },
     );
     let seconds = start.elapsed().as_secs_f64();
@@ -656,7 +656,7 @@ fn a_brief_search(case: &str, model: &Model, basis: &BlockBasis, budget: usize) 
 fn lanczos_26_heisenberg(short: bool) {
     let case = "lanczos-26-heisenberg";
     let model = heisenberg_26();
-    let sector = sector(case, &model, &[Charge::Sz(0)]);
+    let sector = sector(case, &model, &[Charge::Sz2(0)]);
     let dim = sector.len();
     assert_eq!(dim, 10_400_600);
     let start = Instant::now();
@@ -677,13 +677,13 @@ fn lanczos_26_heisenberg(short: bool) {
         &model.hamiltonian,
         &model.space,
         std::slice::from_ref(&block),
-        &LanczosOpts {
+        &EigensolverOpts {
             n_eigen: 1,
             max_iter: 300,
-            tol: 1e-10,
+            tolerance: 1e-10,
             budget: 5 << 30,
             max_restarts: 100,
-            ..LanczosOpts::default()
+            ..EigensolverOpts::default()
         },
     )
     .expect("lowest");
@@ -702,7 +702,7 @@ fn lanczos_26_heisenberg(short: bool) {
 fn thermal_26_heisenberg(short: bool) {
     let case = "thermal-26-heisenberg";
     let model = heisenberg_26();
-    let sector = sector(case, &model, &[Charge::Sz(0)]);
+    let sector = sector(case, &model, &[Charge::Sz2(0)]);
     let dim = sector.len();
     assert_eq!(dim, 10_400_600);
     lookups(case, &sector);
@@ -719,12 +719,12 @@ fn thermal_26_heisenberg(short: bool) {
         40.0,
         1e-8,
         2,
-        &LanczosOpts {
+        &EigensolverOpts {
             n_eigen: 1,
             max_iter: 300,
-            tol: 1e-10,
+            tolerance: 1e-10,
             budget: 4 << 30,
-            ..LanczosOpts::default()
+            ..EigensolverOpts::default()
         },
     )
     .expect("thermal");
@@ -747,7 +747,7 @@ fn thermal_26_heisenberg(short: bool) {
 fn ftlm_26_heisenberg(short: bool) {
     let case = "ftlm-26-heisenberg";
     let model = heisenberg_26();
-    let sector = sector(case, &model, &[Charge::Sz(0)]);
+    let sector = sector(case, &model, &[Charge::Sz2(0)]);
     let dim = sector.len();
     assert_eq!(dim, 10_400_600);
     lookups(case, &sector);
@@ -820,13 +820,13 @@ fn lanczos_14_hubbard_ring(short: bool) {
         &model.hamiltonian,
         &model.space,
         std::slice::from_ref(&block),
-        &LanczosOpts {
+        &EigensolverOpts {
             n_eigen: 1,
             max_iter: 300,
-            tol: 1e-10,
+            tolerance: 1e-10,
             budget: 5 << 30,
             max_restarts: 100,
-            ..LanczosOpts::default()
+            ..EigensolverOpts::default()
         },
     )
     .expect("lowest");

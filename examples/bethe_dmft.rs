@@ -17,7 +17,7 @@
 
 use fir::complex::Complex;
 use rusted::{
-    BathMethod, DmftOpts, Elem, Expr, Factor, FactorId, FullSpectrum, ImpurityInput, Matrix,
+    BathMethod, DmftOpts, Elem, Expr, Factor, FactorId, FullSpectrumSolver, ImpurityInput, Matrix,
     SolverMode, Space, Spin,
 };
 
@@ -79,7 +79,7 @@ fn main() {
         mixing: 0.5,
         memory: 0,
     };
-    let history = bethe_dmft(&input, t, &FullSpectrum, &opts).expect("bethe_dmft");
+    let history = bethe_dmft(&input, t, &FullSpectrumSolver, &opts).expect("bethe_dmft");
     for (k, step) in history.steps.iter().enumerate() {
         println!(
             "iteration {k}: residual {:.3e}, bath {:.3e}, occupations {:.6} {:.6}",
@@ -96,13 +96,13 @@ fn main() {
         history.steps.len()
     );
     if let Some(last) = history.steps.last() {
-        let g = last.g.matrices().expect("the Green's function");
-        let sigma = last.sigma.matrices().expect("the self-energy");
-        let weiss = last.weiss.matrices().expect("the Weiss field");
+        let g = &last.g;
+        let sigma = &last.sigma;
+        let weiss = &last.new_weiss;
         println!(
             "# matsubara: index, i omega_n, the up-spin element of G, Sigma and the Weiss field of the next iteration, real and imaginary parts"
         );
-        for (k, ((g, sigma), weiss)) in g.iter().zip(&sigma).zip(&weiss).enumerate() {
+        for (k, ((g, sigma), weiss)) in g.iter().zip(sigma.iter()).zip(weiss.iter()).enumerate() {
             let (g, sigma, weiss) = (g.get(0, 0), sigma.get(0, 0), weiss.get(0, 0));
             println!(
                 "matsubara {k} {:.15e} {:.15e} {:.15e} {:.15e} {:.15e} {:.15e} {:.15e}",

@@ -35,23 +35,23 @@ use rusted::BlockBasis;
 use rusted::Charge;
 use rusted::DiagOpts;
 use rusted::Elem;
-use rusted::Evolution;
 use rusted::EvolutionOpts;
 use rusted::Expr;
 use rusted::Factor;
 use rusted::FactorId;
-use rusted::FullSpectrum;
+use rusted::FullSpectrumSolver;
 use rusted::ImpurityInput;
 use rusted::ImpuritySolver;
 use rusted::LehmannOpts;
 use rusted::Matrix;
+use rusted::OperatorEvolution;
 use rusted::Projection;
 use rusted::Sector;
 use rusted::SolverMode;
 use rusted::Space;
 use rusted::Spin;
 use rusted::ThermalState;
-use rusted::Tracked;
+use rusted::TrackSpec;
 
 use rusted::diagonalize;
 use rusted::eigh;
@@ -196,7 +196,7 @@ fn p2(nb: usize) {
     };
     let case = format!("p2-dmft-{nb}");
     let start = Instant::now();
-    let output = FullSpectrum.solve(&input);
+    let output = FullSpectrumSolver.solve(&input);
     report(&case, "solve", start.elapsed());
     match output {
         Ok(output) => {
@@ -372,12 +372,12 @@ fn evolution(case: &str, order: usize, steps: usize, count: usize) {
         .map(|_| hermitian(order, false, &mut rng))
         .collect();
     let modes = [FactorId::new(0)];
-    let tracked = Tracked {
+    let tracked = TrackSpec {
         modes: &modes,
         observables: &observables,
     };
     let start = Instant::now();
-    let evo = Evolution::piecewise_matrices(
+    let evo = OperatorEvolution::piecewise_matrices(
         &h0,
         &h_steps,
         &space,
