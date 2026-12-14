@@ -322,15 +322,6 @@ pub(super) fn validate(dim: usize, opts: &EigensolverOpts, caller: &str) -> Resu
             "a round of the Davidson method needs at least one vector".to_owned(),
         ));
     }
-    if let Some(shard) = &opts.shard
-        && (shard.count() == 0 || shard.index() >= shard.count())
-    {
-        return Err(refuse(format!(
-            "the shard {} of {} shards",
-            shard.index(),
-            shard.count()
-        )));
-    }
     Ok(())
 }
 

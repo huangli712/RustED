@@ -1155,8 +1155,7 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        // a zero budget, no restart allowed and a shard built through
-        // its fields beyond its list are refused
+        // a zero budget and no restart allowed are refused
         for (budget, max_restarts) in [(0usize, DEFAULT_RESTARTS), (DENSE_BUDGET, 0usize)] {
             opts = EigensolverOpts {
                 budget,
