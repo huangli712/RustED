@@ -47,7 +47,7 @@ use std::f64::consts::PI;
 
 use rusted::BlockBasis;
 use rusted::Charge;
-use rusted::DynamicsOpts;
+use rusted::DynamicsZeroOpts;
 use rusted::EigensolverOpts;
 use rusted::FactorId;
 use rusted::Heisenberg;
@@ -560,11 +560,8 @@ fn conductivity_hubbard_l12() {
     let omega: Vec<f64> = (-120..=120).map(|n| 0.05 * f64::from(n)).collect();
     let opts = TransportOpts {
         beta: None,
-        dynamics: DynamicsOpts {
-            krylov: 100,
-            budget: 4 << 30,
-            ..DynamicsOpts::default()
-        },
+        krylov: 100,
+        budget: 4 << 30,
         ..TransportOpts::default()
     };
     println!(
@@ -689,11 +686,8 @@ fn conductivity_hubbard_l12_pi() {
     let omega: Vec<f64> = (-120..=120).map(|n| 0.05 * f64::from(n)).collect();
     let opts = TransportOpts {
         beta: None,
-        dynamics: DynamicsOpts {
-            krylov: 100,
-            budget: 4 << 30,
-            ..DynamicsOpts::default()
-        },
+        krylov: 100,
+        budget: 4 << 30,
         ..TransportOpts::default()
     };
     let found = conductivity(
@@ -822,14 +816,14 @@ fn dynamics_heisenberg_l26() {
     let operator =
         spin_scattering(&model.space, &sites, &positions, PI, SpinComponent::Z).expect("operator");
     let omega: Vec<f64> = (-80..=80).map(|n| 0.05 * f64::from(n)).collect();
-    let opts = DynamicsOpts {
+    let opts = DynamicsZeroOpts {
         krylov: 40,
         budget: 6 << 30,
         lanczos: EigensolverOpts {
             budget: 5 << 30,
             ..EigensolverOpts::default()
         },
-        ..DynamicsOpts::default()
+        ..DynamicsZeroOpts::default()
     };
     let done = watching(case);
     let found = dynamics_zero(

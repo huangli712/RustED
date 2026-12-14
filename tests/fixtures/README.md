@@ -79,7 +79,7 @@ complex harmonics (`complex`) and in the real ones by `tmat_c2r`
 (`real`); `d_tetragonal` and `d_trigonal`, the parameters of the form
 of Wybourne of the fields `CrystalField::Tetragonal` and
 `CrystalField::Trigonal` of RustED, with the rotation of the frame for
-the trigonal one. The conventions are in the file; `src/atomic/shell.rs`
+the trigonal one. The conventions are in the file; `src/atomic/crystal_field.rs`
 compares within `1e-12`.
 
 ## `contour.json`
