@@ -650,9 +650,9 @@ mod tests {
         for (dm, field, invariant) in [(0.0, 0.0, true), (0.3, 0.0, true), (0.0, 0.2, false)] {
             let exchange = Exchange {
                 j: vec![1.0],
-                delta: vec![0.0],
+                delta: vec![1.0],
                 dm: vec![dm],
-                field,
+                field: -field,
             };
             let model = heisenberg_lattice(&chain, &exchange).expect("model");
             let tr = TimeReversal::new(&model.space, &sector(&model, &[]), &[], &spins)

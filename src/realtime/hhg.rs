@@ -443,12 +443,8 @@ mod tests {
         for (k, (&t, &j)) in found.time.iter().zip(&found.current).enumerate() {
             assert_eq!(t, k as f64 * dt);
             let a = DRIVEN.vector_potential(t);
-            let expected = a.cos() * dense.expectation_matrix(0, k).expect("the current").re
-                + a.sin()
-                    * dense
-                        .expectation_matrix(1, k)
-                        .expect("the kinetic energy")
-                        .re;
+            let expected = a.cos() * dense.expectation(0, k).expect("the current").re
+                + a.sin() * dense.expectation(1, k).expect("the kinetic energy").re;
             worst = worst.max((j - expected).abs());
             largest = largest.max(expected.abs());
         }

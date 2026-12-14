@@ -13,7 +13,7 @@ use crate::realtime::evolution::OperatorEvolution;
 /// `F(t_n) = Tr[rho0 W^dag(t_n) V W(t_n) V]` at `t_n = n dt`,
 /// `n = 0..=nsteps`, of two operators stored by the `evolution`: the
 /// tracked annihilation operators come first, then the observables, the
-/// index space of `OperatorEvolution::expectation_matrix`. `V` is taken at
+/// index space of `OperatorEvolution::expectation`. `V` is taken at
 /// `t = 0`; `W` need not be Hermitian. No parity is required: the
 /// product is of an even parity on its own.
 ///

@@ -210,7 +210,7 @@ impl Translation {
     /// At ten million states build the one block needed,
     /// `projection(momentum)`, not every block through `build_blocks`: a
     /// block holds a copy of its sector, and the 14 momentum blocks of
-    /// `L = 14` take about 8 GiB together. `project` generates the dense
+    /// `L = 14` take about 8 GiB together. `dense_projection` generates the dense
     /// matrix, for a block whose transform fits `DENSE_BUDGET`.
     ///
     /// # Errors
@@ -245,7 +245,7 @@ impl Translation {
     /// Returns the errors of `Translation::projection`, and
     /// `Error::CapacityExceeded` when the dense transform exceeds the
     /// budget of 2 GiB.
-    pub fn project(&self, momentum: usize) -> Result<Projection, Error> {
+    pub fn dense_projection(&self, momentum: usize) -> Result<Projection, Error> {
         self.projection(momentum)?.into_dense()
     }
 }
@@ -389,7 +389,7 @@ mod tests {
             assert_eq!(translation.dimension(momentum), 2);
         }
         // `k = pi/2`: the spin-up particles at the sites 0, 1, 2, 3
-        let projection = translation.project(1).expect("projection");
+        let projection = translation.dense_projection(1).expect("projection");
         let at = |state: State| projection.from().position(state).expect("row");
         for (state, expected) in [
             (0b0001, Complex::new(0.5, 0.0)),
@@ -435,7 +435,7 @@ mod tests {
             vec![1, 2, 1, 2]
         );
         for momentum in 0..4 {
-            let projection = translation.project(momentum).expect("projection");
+            let projection = translation.dense_projection(momentum).expect("projection");
             let row = projection.from().position(0b01_0001).expect("row");
             let weight: f64 = (0..projection.len())
                 .map(|col| projection.transform().get(row, col).abs_sqr())
@@ -445,7 +445,7 @@ mod tests {
         }
         // `k = pi/2`: `|up_0 up_2>` with `1/sqrt 2`, its image
         // `|up_1 up_3>` with `-i/sqrt 2`
-        let projection = translation.project(1).expect("projection");
+        let projection = translation.dense_projection(1).expect("projection");
         let at = |state: State| projection.from().position(state).expect("row");
         let value = projection.transform().get(at(0b01_0001), 1);
         assert!((value - Complex::from(FRAC_1_SQRT_2)).abs() < 1e-15);
@@ -463,7 +463,7 @@ mod tests {
         assert_eq!(translation.period(orbit), 2);
         assert_eq!(translation.stabilizer(orbit), 1.0);
         for momentum in 0..4 {
-            let projection = translation.project(momentum).expect("projection");
+            let projection = translation.dense_projection(momentum).expect("projection");
             let row = projection.from().position(0b0110_0110).expect("row");
             let weight: f64 = (0..projection.len())
                 .map(|col| projection.transform().get(row, col).abs_sqr())
@@ -487,7 +487,7 @@ mod tests {
         assert_eq!(translation.order(), 6);
         let blocks: Vec<BlockBasis> = (0..6)
             .map(|momentum| {
-                BlockBasis::Projected(translation.project(momentum).expect("projection"))
+                BlockBasis::Projected(translation.dense_projection(momentum).expect("projection"))
             })
             .collect();
         let dimensions: Vec<usize> = blocks.iter().map(BlockBasis::len).collect();
@@ -526,7 +526,7 @@ mod tests {
         assert_eq!(translation.order(), 8);
         let blocks: Vec<BlockBasis> = (0..8)
             .map(|momentum| {
-                BlockBasis::Projected(translation.project(momentum).expect("projection"))
+                BlockBasis::Projected(translation.dense_projection(momentum).expect("projection"))
             })
             .collect();
         let dimensions: Vec<usize> = blocks.iter().map(BlockBasis::len).collect();
@@ -634,7 +634,7 @@ mod tests {
         let translation = Translation::new(&model.space, &sector, &image).expect("translation");
         assert_eq!(translation.dimension(4), 0);
         assert!(matches!(
-            translation.project(4),
+            translation.dense_projection(4),
             Err(Error::InvalidInput(_))
         ));
     }
@@ -731,7 +731,7 @@ mod tests {
                 .collect();
             states.sort_unstable();
             assert_eq!(projection.held_states(), states);
-            let dense = translation.project(momentum).expect("project");
+            let dense = translation.dense_projection(momentum).expect("project");
             assert!(matches!(dense.kind, Kind::Dense(_)));
             assert_eq!(*dense.transform(), *transform);
             assert_eq!(dense.held_states(), states);
@@ -752,7 +752,7 @@ mod tests {
     /// the dimension of the momentum block and no dense form yet; the
     /// transform it generates once and keeps is the matrix built from
     /// the images of the states, bit for bit, and orthonormal; the
-    /// states it holds are those of its orbits; `project` gives the
+    /// states it holds are those of its orbits; `dense_projection` gives the
     /// dense projection of the same transform.
     #[test]
     fn the_structured_projections_are_the_dense_ones() {

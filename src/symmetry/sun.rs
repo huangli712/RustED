@@ -146,7 +146,7 @@ impl SuN {
 
     /// The number of members of the sector `block`, the members of its
     /// bases one after the other.
-    pub fn members(&self, block: usize) -> usize {
+    pub fn n_members(&self, block: usize) -> usize {
         self.blocks[block].members.len()
     }
 
@@ -789,7 +789,7 @@ mod tests {
         let sun = SuN::new(&space, &sectors, &orbitals).expect("the bases");
         assert_eq!(sun.len(), 3);
         assert_eq!(shapes(&sun, 0), vec![(vec![1, 1], 1), (vec![2, 0], 3)]);
-        assert_eq!(sun.members(0), 4);
+        assert_eq!(sun.n_members(0), 4);
         assert_eq!(
             (0..4)
                 .map(|k| (

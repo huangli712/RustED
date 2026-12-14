@@ -70,7 +70,7 @@ pub struct TrackSpec<'a, T> {
     /// Green's functions.
     pub modes: &'a [FactorId],
 
-    /// The observables tracked for `OperatorEvolution::expectation_matrix`.
+    /// The observables tracked for `OperatorEvolution::expectation`.
     pub observables: &'a [T],
 }
 
@@ -407,7 +407,7 @@ impl OperatorEvolution {
     /// initial state is thermal at the inverse temperature `beta` of
     /// `opts`. The modes of `tracked` are tracked for the Green's
     /// functions, its observables (evaluated at `t = 0`) for
-    /// `OperatorEvolution::expectation_matrix`. Identical steps share their
+    /// `OperatorEvolution::expectation`. Identical steps share their
     /// propagator; the steps are assembled one at a time and only the
     /// distinct ones are kept. While every step so far is block-diagonal
     /// the
@@ -757,7 +757,7 @@ impl OperatorEvolution {
     }
 
     /// Number of the tracked observables, the indices of
-    /// `OperatorEvolution::expectation_matrix`.
+    /// `OperatorEvolution::expectation`.
     pub fn n_observables(&self) -> usize {
         self.history.len() - self.modes.len()
     }
@@ -1025,7 +1025,7 @@ impl OperatorEvolution {
     /// # Errors
     /// Returns `Error::InvalidInput` when there is no such observable
     /// or the time index is beyond the steps.
-    pub fn expectation_matrix(&self, index: usize, n: usize) -> Result<Complex, Error> {
+    pub fn expectation(&self, index: usize, n: usize) -> Result<Complex, Error> {
         let op = self
             .modes
             .len()
@@ -1033,7 +1033,7 @@ impl OperatorEvolution {
             .filter(|op| *op < self.history.len())
             .ok_or_else(|| {
                 Error::InvalidInput(format!(
-                    "OperatorEvolution::expectation_matrix: there is no observable {index}"
+                    "OperatorEvolution::expectation: there is no observable {index}"
                 ))
             })?;
         let blocks = self.blocks(op, n)?;
@@ -1377,7 +1377,7 @@ mod tests {
         for (n, w) in cumulative.iter().enumerate() {
             let b = w.adjoint().matmul(&observable).matmul(w);
             let expected = rho.matmul(&b).trace();
-            let gap = (evo.expectation_matrix(0, n).expect("observable") - expected).abs();
+            let gap = (evo.expectation(0, n).expect("observable") - expected).abs();
             assert!(gap < 1e-13, "observable at {n}: {gap:.3e}");
         }
         assert_eq!(evo.history_bytes(), 3 * 4 * 64 * size_of::<Complex>());
@@ -1443,7 +1443,7 @@ mod tests {
         }
         let occupation = state.n(modes[0]).expect("n");
         for n in 0..=nt {
-            let gap = (evo.expectation_matrix(0, n).expect("n") - Complex::from(occupation)).abs();
+            let gap = (evo.expectation(0, n).expect("n") - Complex::from(occupation)).abs();
             assert!(gap < 1e-13, "n at {n}: {gap:.3e}");
         }
         let full = (nt + 1) * 3 * space.dim() * space.dim() * size_of::<Complex>();
@@ -1821,7 +1821,7 @@ mod tests {
             evo.greens_ret(modes[0], 0, 2).expect("later"),
             Complex::ZERO
         );
-        assert!(evo.expectation_matrix(0, 0).is_err());
+        assert!(evo.expectation(0, 0).is_err());
 
         assert!(OperatorEvolution::quench(&h, &h, 2, &space, &[], tracked, &opts).is_err());
         let partial = &blocks[..blocks.len() - 1];

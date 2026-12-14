@@ -427,9 +427,9 @@ mod tests {
         let spins: Vec<FactorId> = (0..5).map(FactorId::new).collect();
         let exchange = Exchange {
             j: vec![1.0],
-            delta: vec![0.0],
+            delta: vec![1.0],
             dm: vec![0.0],
-            field: 0.2,
+            field: -0.2,
         };
         let heisenberg = heisenberg_lattice(&chain, &exchange).expect("model");
         let whole = sector(&heisenberg, &[]);

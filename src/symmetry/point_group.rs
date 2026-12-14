@@ -151,7 +151,7 @@ impl PointGroup {
     /// # Errors
     /// Returns `Error::InvalidInput` when the irrep is not an
     /// irreducible representation of the group, and the errors of
-    /// `Translation::project`, `eigh` and `Projection::new`.
+    /// `Translation::dense_projection`, `eigh` and `Projection::new`.
     pub fn project(&self, irrep: &DihedralIrrep) -> Result<Vec<Projection>, Error> {
         let n = self.order();
         let valid = match *irrep {
@@ -176,13 +176,13 @@ impl PointGroup {
     /// eigenspace gives a projection without columns.
     ///
     /// # Errors
-    /// Returns the errors of `Translation::project`,
+    /// Returns the errors of `Translation::dense_projection`,
     /// `Projection::materialize`, `eigh` and `Projection::new`.
     fn subspaces(&self, irrep: &DihedralIrrep) -> Result<Vec<Projection>, Error> {
         let momentum = match *irrep {
             DihedralIrrep::One { momentum, .. } | DihedralIrrep::Two { momentum } => momentum,
         };
-        let forward = self.rotation.project(momentum)?;
+        let forward = self.rotation.dense_projection(momentum)?;
         if forward.is_empty() {
             return Ok(Vec::new());
         }
@@ -213,7 +213,7 @@ impl PointGroup {
                 // onto the one of `-k`: the overlap is unitary and the
                 // partner functions are its symmetric and
                 // antisymmetric combinations with the images
-                let backward = self.rotation.project(self.order() - momentum)?;
+                let backward = self.rotation.dense_projection(self.order() - momentum)?;
                 let overlap = backward.materialize()?.adjoint().matmul(&transformed);
                 let images = backward.materialize()?.matmul(&overlap);
                 let mut partner = Matrix::zeros_shape(images.nrows(), images.ncols());

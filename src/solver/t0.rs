@@ -277,7 +277,7 @@ fn ground_level(
         matvec,
         &EigensolverOpts {
             max_iter: search,
-            tol: GROUND_TOL,
+            tolerance: GROUND_TOL,
             ..EigensolverOpts::default()
         },
     )?;
@@ -311,7 +311,7 @@ fn ground_level(
             matvec,
             &EigensolverOpts {
                 max_iter: search,
-                tol: 1e-10,
+                tolerance: 1e-10,
                 start: Some(start),
                 ..EigensolverOpts::default()
             },

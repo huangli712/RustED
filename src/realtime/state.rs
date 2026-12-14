@@ -375,7 +375,8 @@ mod tests {
     use crate::testing::{fock_blocks, hubbard, ring_translation};
 
     /// `<S^z_0 S^z_r(t)>` of the anisotropy quench of the ring of 14
-    /// spins, `delta = 0.6` before and `0` after, in the sector
+    /// spins, `j = 0.4` and `delta = 2.5` before and `1` and `1` after, in
+    /// the sector
     /// `Sz = 0`: `r = 0..7` and `t = 0..5`, by
     /// `ref_state_evolution.py`.
     const REFERENCE: [[f64; 8]; 6] = [
@@ -441,12 +442,12 @@ mod tests {
         ],
     ];
 
-    /// The XXZ ring or the open chain of `n` spins at the anisotropy
-    /// `delta`.
-    fn heisenberg(n: usize, delta: f64, periodic: bool) -> Model {
+    /// The XXZ ring or the open chain of `n` spins of the exchange `j` at
+    /// the anisotropy `delta`, the convention of `Heisenberg`.
+    fn heisenberg(n: usize, j: f64, delta: f64, periodic: bool) -> Model {
         let lattice = Lattice::chain(n, periodic).expect("lattice");
         let exchange = Exchange {
-            j: vec![1.0],
+            j: vec![j],
             delta: vec![delta],
             dm: vec![0.0],
             field: 0.0,
@@ -498,8 +499,8 @@ mod tests {
     #[test]
     fn a_quench_of_the_xxz_chain_agrees_with_the_dense_evolution() {
         let n = 8;
-        let before = heisenberg(n, 0.6, false);
-        let after = heisenberg(n, 0.0, false);
+        let before = heisenberg(n, 0.4, 2.5, false);
+        let after = heisenberg(n, 1.0, 1.0, false);
         let space = before.space;
         let basis = BlockBasis::Fock(Sector::new(&space, &[Charge::Sz2(0)]).expect("sector"));
         assert_eq!(basis.len(), 70);
@@ -641,9 +642,7 @@ mod tests {
         )
         .expect("driven");
         for (k, n) in (0..=nt).step_by(stride).enumerate() {
-            let expected = dense
-                .expectation_matrix(0, n)
-                .expect("the expectation value");
+            let expected = dense.expectation(0, n).expect("the expectation value");
             let gap = (out.expectations[0][k] - expected).abs();
             assert!(gap <= 1e-8, "the step {n}: {gap:e}");
         }
@@ -778,7 +777,7 @@ mod tests {
     #[test]
     fn a_canonical_state_agrees_with_the_dense_evolution() {
         let n = 10;
-        let model = heisenberg(n, 0.0, false);
+        let model = heisenberg(n, 1.0, 1.0, false);
         let space = model.space;
         let basis = BlockBasis::Fock(Sector::new(&space, &[Charge::Sz2(0)]).expect("sector"));
         assert_eq!(basis.len(), 252);
@@ -850,14 +849,14 @@ mod tests {
     #[ignore]
     fn state_heisenberg_l14() {
         let n = 14;
-        let before = heisenberg(n, 0.6, true);
-        let after = heisenberg(n, 0.0, true);
+        let before = heisenberg(n, 0.4, 2.5, true);
+        let after = heisenberg(n, 1.0, 1.0, true);
         let space = before.space;
         let basis = BlockBasis::Fock(Sector::new(&space, &[Charge::Sz2(0)]).expect("sector"));
         assert_eq!(basis.len(), 3432);
         // the ground state of the ring before the quench
         let opts = EigensolverOpts {
-            tol: 1e-13,
+            tolerance: 1e-13,
             ..EigensolverOpts::default()
         };
         let lowest = diagonalize_lowest(&before.hamiltonian, &space, from_ref(&basis), &opts)
@@ -906,7 +905,7 @@ mod tests {
     /// What cannot be evolved is refused before anything is computed.
     #[test]
     fn what_cannot_be_evolved_is_refused() {
-        let model = heisenberg(8, 0.6, true);
+        let model = heisenberg(8, 0.4, 2.5, true);
         let space = model.space;
         let basis = BlockBasis::Fock(Sector::new(&space, &[Charge::Sz2(0)]).expect("sector"));
         let psi = lowest(&model.hamiltonian, &space, &basis);
@@ -968,7 +967,7 @@ mod tests {
             &ring,
             &Exchange {
                 j: vec![1.0],
-                delta: vec![0.0],
+                delta: vec![1.0],
                 dm: vec![0.0],
                 field: 0.0,
             },

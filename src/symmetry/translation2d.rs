@@ -328,7 +328,7 @@ impl Translation2D {
     /// Returns the errors of `Translation2D::projection`, and
     /// `Error::CapacityExceeded` when the dense transform exceeds the
     /// budget of 2 GiB.
-    pub fn project(&self, kx: usize, ky: usize) -> Result<Projection, Error> {
+    pub fn dense_projection(&self, kx: usize, ky: usize) -> Result<Projection, Error> {
         self.projection(kx, ky)?.into_dense()
     }
 }

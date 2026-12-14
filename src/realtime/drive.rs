@@ -51,7 +51,7 @@ pub fn drive(
 /// # Errors
 /// Returns `Error::InvalidInput` for a `fine` evolution that does not
 /// halve the step of the `coarse` one over the same time, and the
-/// errors of `OperatorEvolution::expectation_matrix`.
+/// errors of `OperatorEvolution::expectation`.
 pub fn halving_error(coarse: &OperatorEvolution, fine: &OperatorEvolution) -> Result<f64, Error> {
     let dt = coarse.dt();
     if fine.nsteps() != 2 * coarse.nsteps()
@@ -65,9 +65,8 @@ pub fn halving_error(coarse: &OperatorEvolution, fine: &OperatorEvolution) -> Re
     let mut error: f64 = 0.0;
     for index in 0..coarse.n_observables() {
         for n in 0..=coarse.nsteps() {
-            let difference = (coarse.expectation_matrix(index, n)?
-                - fine.expectation_matrix(index, 2 * n)?)
-            .abs();
+            let difference =
+                (coarse.expectation(index, n)? - fine.expectation(index, 2 * n)?).abs();
             error = error.max(difference);
         }
     }
@@ -222,13 +221,10 @@ mod tests {
         let (coarse, fine) = (&runs[runs.len() - 2], &runs[runs.len() - 1]);
         for (index, &value) in exact.iter().enumerate() {
             let coarse_value = coarse
-                .expectation_matrix(index, coarse.nsteps())
+                .expectation(index, coarse.nsteps())
                 .expect("value")
                 .re;
-            let fine_value = fine
-                .expectation_matrix(index, fine.nsteps())
-                .expect("value")
-                .re;
+            let fine_value = fine.expectation(index, fine.nsteps()).expect("value").re;
             let ratio = (fine_value - value).abs() / (coarse_value - fine_value).abs();
             assert!(
                 ratio > 0.25 && ratio < 0.42,

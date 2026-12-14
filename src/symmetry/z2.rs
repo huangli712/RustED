@@ -164,7 +164,7 @@ impl Z2 {
     /// At ten million states build the one block needed,
     /// `projection(parity)`, not every block through `build_blocks`: a
     /// block holds a copy of its sector, and the 14 momentum blocks of
-    /// `L = 14` take about 8 GiB together. `project` generates the dense
+    /// `L = 14` take about 8 GiB together. `dense_projection` generates the dense
     /// matrix, for a block whose transform fits `DENSE_BUDGET`.
     ///
     /// # Errors
@@ -198,7 +198,7 @@ impl Z2 {
     /// Returns the errors of `Z2::projection`, and
     /// `Error::CapacityExceeded` when the dense transform exceeds the
     /// budget of 2 GiB.
-    pub fn project(&self, parity: Parity) -> Result<Projection, Error> {
+    pub fn dense_projection(&self, parity: Parity) -> Result<Projection, Error> {
         self.projection(parity)?.into_dense()
     }
 }
@@ -284,8 +284,8 @@ mod tests {
     /// dimensions `(D +/- tr R) / 2` and their spectra join into the
     /// spectrum of the sector within `tol`.
     fn check_spectrum(space: &Space, h: &Expr, sector: &Sector, symmetry: &Z2, tol: f64) {
-        let even = symmetry.project(Parity::Even).expect("even");
-        let odd = symmetry.project(Parity::Odd).expect("odd");
+        let even = symmetry.dense_projection(Parity::Even).expect("even");
+        let odd = symmetry.dense_projection(Parity::Odd).expect("odd");
         assert_eq!(even.len(), symmetry.dimension(Parity::Even));
         assert_eq!(odd.len(), symmetry.dimension(Parity::Odd));
         let dim = sector.len();
@@ -510,7 +510,7 @@ mod tests {
     /// structured projection of each parity has the dimension of the
     /// eigenspace and no dense form yet; the transform it generates once
     /// and keeps, the same for a clone, is made of columns of the
-    /// eigenspace of the parity orthonormal to `1e-14`; `project` gives
+    /// eigenspace of the parity orthonormal to `1e-14`; `dense_projection` gives
     /// the dense projection of the same transform.
     #[test]
     fn the_structured_projections_are_the_dense_ones() {
@@ -552,7 +552,7 @@ mod tests {
                 assert!(!std::ptr::eq(transform, cloned.transform()));
                 assert_eq!(*transform, *cloned.transform());
                 check_eigenspace(&r, transform, parity);
-                let dense = symmetry.project(parity).expect("project");
+                let dense = symmetry.dense_projection(parity).expect("project");
                 assert!(matches!(dense.kind, Kind::Dense(_)));
                 assert_eq!(
                     dense,
@@ -564,7 +564,7 @@ mod tests {
 
     /// A symmetry whose phases are not real, the particle-hole
     /// transformation of three spinless modes: the projection holds its
-    /// dense matrix, the one `project` gives, and its columns lie in
+    /// dense matrix, the one `dense_projection` gives, and its columns lie in
     /// the eigenspace.
     #[test]
     fn a_symmetry_with_imaginary_phases_projects_dense() {
@@ -586,7 +586,10 @@ mod tests {
         for parity in [Parity::Even, Parity::Odd] {
             let projection = symmetry.projection(parity).expect("projection");
             assert!(matches!(projection.kind, Kind::Dense(_)));
-            assert_eq!(projection, symmetry.project(parity).expect("project"));
+            assert_eq!(
+                projection,
+                symmetry.dense_projection(parity).expect("project")
+            );
             assert_eq!(projection.len(), symmetry.dimension(parity));
             check_eigenspace(&r, projection.transform(), parity);
         }
