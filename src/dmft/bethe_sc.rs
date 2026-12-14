@@ -371,7 +371,6 @@ mod tests {
 
     use crate::basis::{Factor, Space, Spin};
     use crate::bath::BathFitOpts;
-    use crate::dmft::Matrices;
     use crate::solver::{BathMethod, FullSpectrumSolver, ImpurityInput, SolverMode};
 
     use crate::bath::fit as fit_nambu;
@@ -749,13 +748,13 @@ mod tests {
             };
             for (step, exact) in found.steps.iter().zip(&reference.steps) {
                 let g: Vec<Matrix> = step.g.iter().map(particles).collect();
-                assert_eq!(Matrices::new(&g), exact.g);
+                assert_eq!(g, exact.g);
                 let sigma: Vec<Matrix> = step.sigma.iter().map(particles).collect();
-                assert_eq!(Matrices::new(&sigma), exact.sigma);
+                assert_eq!(sigma, exact.sigma);
                 let weiss: Vec<Matrix> = step.weiss.iter().map(leading).collect();
-                assert_eq!(Matrices::new(&weiss), exact.delta);
+                assert_eq!(weiss, exact.weiss);
                 let new: Vec<Matrix> = step.new_weiss.iter().map(particles).collect();
-                assert_eq!(Matrices::new(&new), exact.weiss);
+                assert_eq!(new, exact.new_weiss);
                 assert_eq!(step.occupations, exact.occupations);
                 assert_eq!(step.residual, exact.residual);
                 assert_eq!(step.bath, exact.bath);

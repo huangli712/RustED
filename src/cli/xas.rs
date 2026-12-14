@@ -21,8 +21,8 @@
 use std::f64::consts::PI;
 
 use rusted::{
-    BlockBasis, Broadening, DiagOpts, Diagonalized, FactorId, IncidentLight, PolarizationAnalyzer,
-    RixsOpts, ScatteringGeometry, Sector, ThermalState, Width, XasOpts,
+    BlockBasis, Broadening, DiagOpts, Diagonalized, FactorId, IncidentLight, LineWidth,
+    PolarizationAnalyzer, RixsOpts, ScatteringGeometry, Sector, ThermalState, XasOpts,
 };
 
 use rusted::{
@@ -385,7 +385,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         edge: 0.0,
         cutoff,
         broadening: Broadening::Lorentzian(eta),
-        width: Width::Constant,
+        width: LineWidth::Constant,
         tolerance: 1e-8,
         krylov,
     };
@@ -402,7 +402,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         gamma_h,
         cutoff,
         broadening: Broadening::Lorentzian(gamma_f),
-        width: Width::Constant,
+        width: LineWidth::Constant,
         elastic,
         elastic_tolerance: 0.0,
         tolerance: 1e-8,

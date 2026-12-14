@@ -241,7 +241,7 @@ impl PartialEq for ImageBasis {
 /// `sign`: the fixed states whose phase has that sign, and the states
 /// `(|s> + sign phase |t>) / sqrt 2` of the pairs `(s, t)` by
 /// ascending `s`. A fixed state is taken by the real part of its
-/// phase, as `Z2::project` always did.
+/// phase, as `Z2::dense_projection` always did.
 pub(crate) fn columns(image: &[usize], phase: &[Complex], sign: f64) -> Vec<Vec<(usize, Complex)>> {
     let mut columns: Vec<Vec<(usize, Complex)>> = Vec::new();
     let mut seen = vec![false; image.len()];

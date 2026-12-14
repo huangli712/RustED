@@ -15,86 +15,6 @@ use crate::solver::{BathMethod, ImpurityInput, ImpurityOutput, ImpuritySolver};
 use crate::dmft::mixing::distance;
 use crate::solver::hybridization;
 
-/// A list of matrices as nested arrays of their real and imaginary
-/// parts, the two parts entry by entry.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Matrices {
-    /// `real[n][a][b]`: the real part of the matrix of the Matsubara
-    /// index `n`.
-    pub real: Vec<Vec<Vec<f64>>>,
-
-    /// `imag[n][a][b]`: the imaginary part.
-    pub imag: Vec<Vec<Vec<f64>>>,
-}
-
-impl Matrices {
-    /// The arrays of the `matrices`, one matrix per Matsubara index.
-    pub fn new(matrices: &[Matrix]) -> Matrices {
-        let part = |imag: bool| -> Vec<Vec<Vec<f64>>> {
-            matrices
-                .iter()
-                .map(|matrix| {
-                    (0..matrix.nrows())
-                        .map(|a| {
-                            (0..matrix.ncols())
-                                .map(|b| {
-                                    let entry = matrix.get(a, b);
-                                    if imag { entry.im } else { entry.re }
-                                })
-                                .collect()
-                        })
-                        .collect()
-                })
-                .collect()
-        };
-        Matrices {
-            real: part(false),
-            imag: part(true),
-        }
-    }
-
-    /// Whether the arrays are those of the `matrices`, entry by entry
-    /// up to `tolerance`.
-    pub fn agrees(&self, matrices: &[Matrix], tolerance: f64) -> bool {
-        let other = Matrices::new(matrices);
-        let same = |a: &[Vec<Vec<f64>>], b: &[Vec<Vec<f64>>]| -> bool {
-            let flat = |arrays: &[Vec<Vec<f64>>]| -> Vec<f64> {
-                arrays
-                    .iter()
-                    .flat_map(|matrix| matrix.iter().flat_map(|row| row.iter().copied()))
-                    .collect()
-            };
-            let (a, b) = (flat(a), flat(b));
-            a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < tolerance)
-        };
-        same(&self.real, &other.real) && same(&self.imag, &other.imag)
-    }
-
-    /// The matrices of the arrays, one per Matsubara index.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` when the arrays are not those of a
-    /// list of matrices: a different number of matrices in the two
-    /// parts, an imaginary matrix without the shape of its real one,
-    /// rows of different lengths in a matrix or an element that is not
-    /// finite.
-    pub fn matrices(&self) -> Result<Vec<Matrix>, Error> {
-        problem(&self.real, &self.imag).map_err(Error::InvalidInput)?;
-        Ok((0..self.real.len())
-            .map(|n| {
-                let rows = self.real[n].len();
-                let cols = self.real[n].first().map_or(0, |row| row.len());
-                let data = (0..rows)
-                    .flat_map(|a| {
-                        (0..cols).map(move |b| Complex::new(self.real[n][a][b], self.imag[n][a][b]))
-                    })
-                    .collect();
-                Matrix::from_vec(rows, cols, data)
-            })
-            .collect())
-    }
-}
-
 /// One iteration of the loop: its four lists of matrices of one shape,
 /// an occupation for every row of their matrices, and a finite residual
 /// and bath discretization error.
@@ -102,20 +22,20 @@ impl Matrices {
 pub struct DmftStep {
     /// The Weiss field `Delta(i omega_n)` the impurity was solved
     /// with.
-    pub delta: Matrices,
+    pub weiss: Vec<Matrix>,
 
     /// The Green's function `G(i omega_n)` of the impurity.
-    pub g: Matrices,
+    pub g: Vec<Matrix>,
 
     /// The self-energy `Sigma(i omega_n)`.
-    pub sigma: Matrices,
+    pub sigma: Vec<Matrix>,
 
     /// The occupations of the impurity modes.
     pub occupations: Vec<f64>,
 
     /// The Weiss field of the Bethe lattice for the next iteration,
     /// `t^2 G`.
-    pub weiss: Matrices,
+    pub new_weiss: Vec<Matrix>,
 
     /// The relative change of the Weiss field,
     /// `max |t^2 G - Delta| / (1 + |Delta|)`.
@@ -173,39 +93,6 @@ impl Default for DmftOpts {
     fn default() -> DmftOpts {
         DmftOpts::new()
     }
-}
-
-/// What is wrong with the two `parts` of a list of matrices when they
-/// are not those of matrices of one shape with finite elements.
-fn problem(real: &[Vec<Vec<f64>>], imag: &[Vec<Vec<f64>>]) -> Result<(), String> {
-    let width = |matrix: &[Vec<f64>]| matrix.first().map_or(0, |row| row.len());
-    if real.len() != imag.len() {
-        return Err(format!(
-            "Matrices: {} matrices in the real part and {} in the imaginary one",
-            real.len(),
-            imag.len()
-        ));
-    }
-    for (real, imag) in real.iter().zip(imag) {
-        if real.len() != imag.len() || width(real) != width(imag) {
-            return Err(
-                "Matrices: an imaginary matrix without the shape of its real one".to_owned(),
-            );
-        }
-        if real.iter().chain(imag).any(|row| row.len() != width(real)) {
-            return Err("Matrices: a matrix whose rows differ in length".to_owned());
-        }
-    }
-    if real
-        .iter()
-        .chain(imag)
-        .flatten()
-        .flatten()
-        .any(|x| !x.is_finite())
-    {
-        return Err("Matrices: an element is not finite".to_owned());
-    }
-    Ok(())
 }
 
 /// The Green's function of the Bethe lattice of the half bandwidth
@@ -326,11 +213,11 @@ pub fn bethe_dmft(
             .fold(0.0, f64::max)
             .max(matrix_bath.as_ref().map_or(0.0, |star| star.residual));
         steps.push(DmftStep {
-            delta: Matrices::new(&seen),
-            g: Matrices::new(&g_iw),
-            sigma: Matrices::new(&sigma_iw),
+            weiss: seen,
+            g: g_iw,
+            sigma: sigma_iw,
             occupations,
-            weiss: Matrices::new(&weiss),
+            new_weiss: weiss.clone(),
             residual,
             bath,
         });
@@ -467,25 +354,27 @@ mod tests {
         };
         let history = bethe_dmft(&input, t, &NonInteracting, &opts).expect("loop");
         assert_eq!(history.steps.len(), 2);
-        let step = &history.steps[0];
-        let green = step.g.matrices().expect("matrices");
-        assert_eq!(Matrices::new(&green), step.g);
-        for bad in [
-            Matrices {
-                real: vec![vec![vec![1.0]]],
-                imag: vec![vec![vec![1.0]], vec![vec![2.0]]],
-            },
-            Matrices {
-                real: vec![vec![vec![1.0, 2.0], vec![3.0]]],
-                imag: vec![vec![vec![0.0, 0.0], vec![0.0, 0.0]]],
-            },
-            Matrices {
-                real: vec![vec![vec![1.0]]],
-                imag: vec![vec![vec![f64::NAN]]],
-            },
-        ] {
-            assert!(bad.matrices().is_err(), "{bad:?}");
-        }
+    }
+
+    /// Whether two lists of matrices are those of one another, entry by
+    /// entry and real and imaginary part apart, within `tolerance`.
+    fn agrees(found: &[Matrix], expected: &[Matrix], tolerance: f64) -> bool {
+        let flat = |matrices: &[Matrix], imag: bool| -> Vec<f64> {
+            matrices
+                .iter()
+                .flat_map(|matrix| {
+                    matrix
+                        .raw()
+                        .iter()
+                        .map(move |&z| if imag { z.im } else { z.re })
+                })
+                .collect()
+        };
+        let same = |a: Vec<f64>, b: Vec<f64>| -> bool {
+            a.len() == b.len() && a.iter().zip(&b).all(|(x, y)| (x - y).abs() < tolerance)
+        };
+        same(flat(found, false), flat(expected, false))
+            && same(flat(found, true), flat(expected, true))
     }
 
     /// The Bethe lattice without interaction: the loop with a solver
@@ -526,7 +415,7 @@ mod tests {
                 matrix
             })
             .collect();
-        assert!(last.g.agrees(&exact, 1e-10));
+        assert!(agrees(&last.g, &exact, 1e-10));
         let weiss: Vec<Matrix> = exact
             .iter()
             .map(|matrix| {
@@ -535,9 +424,9 @@ mod tests {
                 out
             })
             .collect();
-        assert!(last.weiss.agrees(&weiss, 1e-10));
+        assert!(agrees(&last.new_weiss, &weiss, 1e-10));
         // the self-energy vanishes without interaction
-        assert!(last.sigma.agrees(&delta, 1e-10));
+        assert!(agrees(&last.sigma, &delta, 1e-10));
         // the iteration spirals in: its last step contracts
         let steps = &history.steps;
         assert!(steps[steps.len() - 2].residual > last.residual);
@@ -866,11 +755,10 @@ mod tests {
         assert_eq!(history.steps.len(), 1);
         assert!(!history.converged);
         let step = &history.steps[0];
-        let seen = step.delta.matrices().expect("matrices");
-        let weiss = step.weiss.matrices().expect("matrices");
+        let (seen, weiss) = (&step.weiss, &step.new_weiss);
         assert_eq!(step.bath, 0.0);
         let mut expected = 0.0f64;
-        for (k, (seen, weiss)) in seen.iter().zip(&weiss).enumerate() {
+        for (k, (seen, weiss)) in seen.iter().zip(weiss).enumerate() {
             let z = Complex::new(0.0, iomega(beta, k as i64));
             for (a, star) in levels.iter().enumerate() {
                 let exact = star.iter().fold(Complex::ZERO, |acc, &(eps, w)| {
@@ -940,11 +828,7 @@ mod tests {
                 linear.steps[plain - 1].clone(),
                 broyden.steps[mixed - 1].clone(),
             );
-            assert!(
-                mixed
-                    .weiss
-                    .agrees(&plain.weiss.matrices().expect("matrices"), 1e-9)
-            );
+            assert!(agrees(&mixed.new_weiss, &plain.new_weiss, 1e-9));
         }
         // the pseudo-inverse of a Gram matrix of parallel changes keeps
         // the one direction and leaves the other out

@@ -92,36 +92,39 @@ pub fn heisenberg_model(parameters: &Heisenberg) -> Result<Model, Error> {
     })
 }
 
-/// The exchange of a lattice of spins `1/2` by shells of distance.
+/// The exchange of a lattice of spins `1/2` by shells of distance, in the
+/// convention of `Heisenberg`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Exchange {
-    /// The isotropic exchange `j[s]` of the shell `s` of distance.
+    /// The exchange `j[s]` of the shell `s` of distance.
     pub j: Vec<f64>,
 
-    /// The Ising anisotropy `delta[s]` of the shell `s`: the exchange in
-    /// the `xy` plane is `j[s] (1 - delta[s])`.
+    /// The anisotropy `delta[s]` of the shell `s`: a bond of the shell is
+    /// `j[s] (delta[s] S_i^z S_j^z + (S_i^x S_j^x + S_i^y S_j^y))`, the
+    /// isotropic exchange at `delta = 1`, the `XX` coupling at `0` and
+    /// the Ising one at a large `delta`.
     pub delta: Vec<f64>,
 
     /// The Dzyaloshinskii-Moriya amplitude `dm[s]` of the shell `s`, the
     /// vector `D = dm[s] d_hat` along the bond.
     pub dm: Vec<f64>,
 
-    /// The field `h` along `S^z`, the term `- h sum_i S_i^z`.
+    /// The field `h` along `S^z`, the term `h sum_i S_i^z`.
     pub field: f64,
 }
 
 /// The Heisenberg model of spins `1/2` on the lattice, the site `i`
 /// being the spin factor `i`: over the bonds of the shells
 /// `0 .. exchange.j.len()`,
-/// `j[s] (S_i^z S_j^z + (1 - delta[s]) (S_i^x S_j^x + S_i^y S_j^y))`
+/// `j[s] (delta[s] S_i^z S_j^z + (S_i^x S_j^x + S_i^y S_j^y))`
 /// `+ D . (S_i x S_j)` with `D = dm[s] d_hat` along the bond, and the
-/// field `- field sum_i S_i^z`. The terms of `D` are written for a
-/// shell of `dm[s]` nonzero alone, sixteen a bond: a shell of the Dm
-/// zero keeps the three terms of the exchange. The model has no
-/// fermions, its `n_orbitals` being `0`.
+/// field `field sum_i S_i^z`, the convention of `heisenberg_model`. The
+/// terms of `D` are written for a shell of `dm[s]` nonzero alone,
+/// sixteen a bond: a shell of the Dm zero keeps the three terms of the
+/// exchange. The model has no fermions, its `n_orbitals` being `0`.
 /// A term of the coefficient zero is left out, a coefficient that is not a
-/// number staying: the exchange zero, the exchange in the plane at the
-/// anisotropy one, the Dm zero.
+/// number staying: the exchange zero, `S^z S^z` at the anisotropy zero,
+/// the Dm zero.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for lists `delta` and `dm` that are
@@ -150,14 +153,18 @@ pub fn heisenberg_lattice(lattice: &Lattice, exchange: &Exchange) -> Result<Mode
         for bond in lattice.neighbours(shell)? {
             let (a, b) = (ids[bond.from], ids[bond.to]);
             // a term of the coefficient zero is left out: that of `S^z S^z`
-            // at the exchange zero, the two of the plane at the exchange
-            // zero or at the anisotropy one, the sixteen of the Dm zero.
+            // at the exchange zero or at the anisotropy zero, the two of
+            // the plane at the exchange zero, the sixteen of the Dm zero.
             // The expression stays short and its transition table fits
             // the allowance of a large sector
-            if j != 0.0 {
-                terms.push(Term::new(Complex::from(j), vec![Elem::Sz(a), Elem::Sz(b)]));
+            let diagonal = j * exchange.delta[shell];
+            if diagonal != 0.0 {
+                terms.push(Term::new(
+                    Complex::from(diagonal),
+                    vec![Elem::Sz(a), Elem::Sz(b)],
+                ));
             }
-            let planar = j * (1.0 - exchange.delta[shell]) / 2.0;
+            let planar = j / 2.0;
             if planar != 0.0 {
                 let planar = Complex::from(planar);
                 terms.push(Term::new(planar, vec![Elem::Splus(a), Elem::Sminus(b)]));
@@ -169,7 +176,7 @@ pub fn heisenberg_lattice(lattice: &Lattice, exchange: &Exchange) -> Result<Mode
         }
     }
     if exchange.field != 0.0 {
-        let field = Complex::from(-exchange.field);
+        let field = Complex::from(exchange.field);
         for &id in &ids {
             terms.push(Term::new(field, vec![Elem::Sz(id)]));
         }
@@ -434,7 +441,7 @@ mod tests {
             &lattice,
             &Exchange {
                 j: vec![1.0],
-                delta: vec![0.0],
+                delta: vec![1.0],
                 dm: vec![0.0],
                 field: 0.0,
             },
@@ -448,13 +455,12 @@ mod tests {
         .expect("model");
         assert!(agree(&spectrum(&built), &spectrum(&model), 1e-14));
 
-        // `j (1 - delta)` is the exchange of the model and `1 / (1 - delta)`
-        // its anisotropy; the field of the model has the opposite sign
+        // the same exchange, anisotropy and field on both sides
         let built = heisenberg_lattice(
             &lattice,
             &Exchange {
                 j: vec![1.0],
-                delta: vec![0.5],
+                delta: vec![2.0],
                 dm: vec![0.0],
                 field: 0.3,
             },
@@ -462,8 +468,8 @@ mod tests {
         .expect("model");
         let model = heisenberg_model(&Heisenberg {
             sites: vec![1; 6],
-            bonds: bonds(0.5, 2.0),
-            field: -0.3,
+            bonds: bonds(1.0, 2.0),
+            field: 0.3,
         })
         .expect("model");
         assert!(agree(&spectrum(&built), &spectrum(&model), 1e-14));
@@ -480,7 +486,7 @@ mod tests {
             &lattice,
             &Exchange {
                 j: vec![j],
-                delta: vec![0.0],
+                delta: vec![1.0],
                 dm: vec![d],
                 field: 0.0,
             },
@@ -492,7 +498,8 @@ mod tests {
         assert!(agree(&spectrum(&model), &expected, 1e-12));
     }
 
-    /// Zero exchange, Ising anisotropy and zero DM leave out zero terms,
+    /// The exchange zero leaves out the three terms of the exchange, an
+    /// anisotropy of zero the `S^z S^z` one, the Dm zero its sixteen,
     /// while a NaN coefficient stays.
     #[test]
     fn heisenberg_lattice_leaves_out_zero_coefficients() {
@@ -507,11 +514,13 @@ mod tests {
         };
         let terms = |model: &Model| model.hamiltonian.terms.len();
 
-        let ising = heisenberg_lattice(&ring, &exchange(1.0, 1.0, 0.0)).expect("Ising");
-        let heisenberg = heisenberg_lattice(&ring, &exchange(1.0, 0.0, 0.0)).expect("Heisenberg");
+        let xx = heisenberg_lattice(&ring, &exchange(1.0, 0.0, 0.0)).expect("XX");
+        let heisenberg = heisenberg_lattice(&ring, &exchange(1.0, 1.0, 0.0)).expect("Heisenberg");
+        let none = heisenberg_lattice(&ring, &exchange(0.0, 1.0, 0.0)).expect("none");
         let moriya = heisenberg_lattice(&ring, &exchange(0.0, 0.0, 1.0)).expect("Moriya");
-        assert_eq!(terms(&ising), bonds);
+        assert_eq!(terms(&xx), 2 * bonds);
         assert_eq!(terms(&heisenberg), 3 * bonds);
+        assert_eq!(terms(&none), 0);
         assert_eq!(terms(&moriya), 16 * bonds);
         // a coefficient that is not a number is not zero: left in
         let undefined = heisenberg_lattice(&ring, &exchange(1.0, f64::NAN, 0.0)).expect("nan");
@@ -520,13 +529,22 @@ mod tests {
         let mut hand = Expr::default();
         for bond in ring.neighbours(0).expect("bonds") {
             hand = hand
-                + Expr::from_terms(vec![Term::new(
-                    Complex::ONE,
-                    vec![
-                        Elem::Sz(FactorId::new(bond.from)),
-                        Elem::Sz(FactorId::new(bond.to)),
-                    ],
-                )]);
+                + Expr::from_terms(vec![
+                    Term::new(
+                        Complex::from(0.5),
+                        vec![
+                            Elem::Splus(FactorId::new(bond.from)),
+                            Elem::Sminus(FactorId::new(bond.to)),
+                        ],
+                    ),
+                    Term::new(
+                        Complex::from(0.5),
+                        vec![
+                            Elem::Sminus(FactorId::new(bond.from)),
+                            Elem::Splus(FactorId::new(bond.to)),
+                        ],
+                    ),
+                ]);
         }
         let space = Space::new(
             (0..sites)
@@ -535,13 +553,13 @@ mod tests {
         )
         .expect("space");
         let sector = Sector::new(&space, &[]).expect("sector");
-        let ising_block = ising
+        let xx_block = xx
             .hamiltonian
-            .assemble(&ising.space, &sector, &sector, 0.0)
+            .assemble(&xx.space, &sector, &sector, 0.0)
             .expect("assemble");
         let hand_block = hand
             .assemble(&space, &sector, &sector, 0.0)
             .expect("assemble");
-        assert_eq!(ising_block, hand_block);
+        assert_eq!(xx_block, hand_block);
     }
 }
