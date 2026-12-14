@@ -20,11 +20,11 @@
 
 use fir::complex::Complex;
 use rusted::{
-    CoulombTensor, CrystalField, Elem, Expr, Factor, FactorId, InterShell, Matrix, Shell, Shells,
-    Space, Spin, Term, Transition, TransitionKind,
+    CoulombTensor, CrystalField, Elem, Expr, Factor, FactorId, InterShell, Matrix, SlaterShell,
+    SlaterShells, Space, Spin, Term, Transition, TransitionKind,
 };
 
-use rusted::{coulomb_expr, crystal_field, spin_orbit, wigner_3j};
+use rusted::{clebsch_gordan, coulomb_expr, crystal_field, spin_orbit};
 
 /// The Slater integrals of the shells.
 pub(super) struct Slater {
@@ -46,7 +46,7 @@ pub(super) struct Slater {
     /// `F0`, `F2` between a `p` and a `d` shell.
     pub(super) f_pd: Vec<f64>,
 
-    /// `G1`, `G2` between a `p` and a `d` shell.
+    /// `G1`, `G3` between a `p` and a `d` shell.
     pub(super) g_pd: Vec<f64>,
 
     /// `F0` between a `d` and an `s` shell.
@@ -75,7 +75,10 @@ pub(super) struct Preset {
     pub(super) counts: Vec<usize>,
 }
 
-/// A space of `count` spin orbitals `2 a + s`.
+/// A space of `count` spin orbitals on one site, the orbital `a` at
+/// the identifier `a`: the spin of a mode is read from its position,
+/// `2 a + s`, by the operators built here, not from the factor, the
+/// sectors of the presets being those of the particle number alone.
 fn shell_space(count: usize) -> Result<Space, String> {
     Space::new(
         (0..count)
@@ -137,17 +140,14 @@ fn with_spin(h: &Matrix) -> Matrix {
 /// The radial matrix element that gives the dipole transition operator of
 /// EDRIXS itself from the one of RustED, for a core shell of the angular
 /// momentum `lc` and a valence one of `lv`: the inverse of
-/// `sqrt((2 lc + 1) / (2 lv + 1)) C(lc 0 1 0 | lv 0)` with
-/// `C(j1 0 j2 0 | J 0) = (-1)^(j1 - j2) sqrt(2 J + 1) (j1 j2 J; 0 0 0)`.
-fn radial(lc: usize, lv: usize) -> f64 {
-    let sign = if (lc + 1).is_multiple_of(2) {
-        1.0
-    } else {
-        -1.0
-    };
-    let clebsch =
-        sign * ((2 * lv + 1) as f64).sqrt() * wigner_3j(2 * lc as i64, 0, 2, 0, 2 * lv as i64, 0);
-    1.0 / ((2.0 * lc as f64 + 1.0) / (2.0 * lv as f64 + 1.0)).sqrt() / clebsch
+/// `sqrt((2 lc + 1) / (2 lv + 1)) C(lc 0 1 0 | lv 0)`.
+///
+/// # Errors
+/// Never: the coefficient is one no selection rule forbids.
+fn radial(lc: usize, lv: usize) -> Result<f64, String> {
+    let clebsch = clebsch_gordan(2 * lc as i64, 0, 2, 0, 2 * lv as i64, 0)
+        .map_err(|error| error.to_string())?;
+    Ok(1.0 / ((2.0 * lc as f64 + 1.0) / (2.0 * lv as f64 + 1.0)).sqrt() / clebsch)
 }
 
 /// The preset of the `name` with the Slater integrals `slater`.
@@ -159,13 +159,13 @@ pub(super) fn preset(name: &str, slater: &Slater) -> Result<Preset, String> {
             let space = shell_space(8)?;
             let ids: Vec<FactorId> = (0..8).map(FactorId::new).collect();
             let (valence, core) = (ids[..2].to_vec(), ids[2..].to_vec());
-            let shells = Shells {
+            let shells = SlaterShells {
                 shells: vec![
-                    Shell {
+                    SlaterShell {
                         l: 0,
                         f: slater.f_ss.clone(),
                     },
-                    Shell {
+                    SlaterShell {
                         l: 1,
                         f: slater.f_pp.clone(),
                     },
@@ -190,7 +190,7 @@ pub(super) fn preset(name: &str, slater: &Slater) -> Result<Preset, String> {
                 core: core.clone(),
                 valence: valence.clone(),
                 kind: TransitionKind::Dipole {
-                    radial: radial(1, 0),
+                    radial: radial(1, 0)?,
                 },
             };
             Ok(Preset {
@@ -205,13 +205,13 @@ pub(super) fn preset(name: &str, slater: &Slater) -> Result<Preset, String> {
             let space = shell_space(16)?;
             let ids: Vec<FactorId> = (0..16).map(FactorId::new).collect();
             let (valence, core) = (ids[..10].to_vec(), ids[10..].to_vec());
-            let shells = Shells {
+            let shells = SlaterShells {
                 shells: vec![
-                    Shell {
+                    SlaterShell {
                         l: 2,
                         f: slater.f_dd.clone(),
                     },
-                    Shell {
+                    SlaterShell {
                         l: 1,
                         f: slater.f_pp.clone(),
                     },
@@ -240,7 +240,7 @@ pub(super) fn preset(name: &str, slater: &Slater) -> Result<Preset, String> {
                 core: core.clone(),
                 valence: valence.clone(),
                 kind: TransitionKind::Dipole {
-                    radial: radial(1, 2),
+                    radial: radial(1, 2)?,
                 },
             };
             Ok(Preset {
@@ -255,17 +255,17 @@ pub(super) fn preset(name: &str, slater: &Slater) -> Result<Preset, String> {
             let space = shell_space(18)?;
             let ids: Vec<FactorId> = (0..18).map(FactorId::new).collect();
             let (d, p, core) = (ids[..10].to_vec(), ids[10..16].to_vec(), ids[16..].to_vec());
-            let shells = Shells {
+            let shells = SlaterShells {
                 shells: vec![
-                    Shell {
+                    SlaterShell {
                         l: 2,
                         f: slater.f_dd.clone(),
                     },
-                    Shell {
+                    SlaterShell {
                         l: 1,
                         f: slater.f_pp.clone(),
                     },
-                    Shell {
+                    SlaterShell {
                         l: 0,
                         f: slater.f_ss.clone(),
                     },
@@ -308,7 +308,7 @@ pub(super) fn preset(name: &str, slater: &Slater) -> Result<Preset, String> {
                 core: core.clone(),
                 valence: p.clone(),
                 kind: TransitionKind::Dipole {
-                    radial: radial(0, 1),
+                    radial: radial(0, 1)?,
                 },
             };
             Ok(Preset {

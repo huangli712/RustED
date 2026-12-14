@@ -23,9 +23,9 @@ use std::cell::RefCell;
 
 use fir::complex::Complex;
 use rusted::{
-    BathMethod, DmftOpts, Elem, Error, Expr, Factor, FactorId, FullSpectrum, GroundState,
-    ImpurityInput, ImpurityOutput, ImpuritySolver, LanczosReport, LanczosSolver, Matrix,
-    SolverMode, Space, Spin,
+    BathMethod, DmftOpts, Elem, Error, Expr, Factor, FactorId, FullSpectrumSolver,
+    GroundStateSolver, ImpurityInput, ImpurityOutput, ImpuritySolver, LanczosReport, LanczosSolver,
+    Matrix, SolverMode, Space, Spin,
 };
 
 use rusted::{bethe_delta, bethe_dmft, iomega, uniform_grid};
@@ -215,11 +215,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
     // the solver of the loop; the Lanczos one keeps the report of its last solve
     let (history, report) = match solver {
         "spectrum" => (
-            bethe_dmft(&input, t, &FullSpectrum, &opts).map_err(|error| error.to_string())?,
+            bethe_dmft(&input, t, &FullSpectrumSolver, &opts).map_err(|error| error.to_string())?,
             None,
         ),
         "ground" => (
-            bethe_dmft(&input, t, &GroundState::default(), &opts)
+            bethe_dmft(&input, t, &GroundStateSolver::default(), &opts)
                 .map_err(|error| error.to_string())?,
             None,
         ),

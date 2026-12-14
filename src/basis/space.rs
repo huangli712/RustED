@@ -23,7 +23,7 @@ pub struct Space {
     /// The factors in storage order.
     factors: Vec<Factor>,
 
-    /// `original_order[slot]`: the identifier of the factor stored at
+    /// `storage_order[slot]`: the identifier of the factor stored at
     /// `slot`.
     original_order: Vec<FactorId>,
 
@@ -50,7 +50,7 @@ impl Space {
     /// The composite space of the elementary `factors`.
     ///
     /// The factors are stored fermions first, then bosons, then spins,
-    /// each group in the order of `factors`; `original_order` records
+    /// each group in the order of `factors`; `storage_order` records
     /// the mapping from storage slots to identifiers. A state packs the
     /// occupation of the first stored factor into the lowest bits.
     ///
@@ -151,8 +151,8 @@ impl Space {
     }
 
     /// The identifiers of the factors in storage order:
-    /// `original_order()[slot]` is the factor stored at `slot`.
-    pub fn original_order(&self) -> &[FactorId] {
+    /// `storage_order()[slot]` is the factor stored at `slot`.
+    pub fn storage_order(&self) -> &[FactorId] {
         &self.original_order
     }
 
@@ -312,13 +312,13 @@ mod tests {
             fermion(2),
         ];
         let space = build(factors.clone());
-        let ids: Vec<usize> = space.original_order().iter().map(|id| id.index()).collect();
+        let ids: Vec<usize> = space.storage_order().iter().map(|id| id.index()).collect();
         assert_eq!(ids, [0, 2, 5, 1, 4, 3]);
         for (i, factor) in factors.iter().enumerate() {
             assert_eq!(space.factor(FactorId::new(i)), factor);
         }
         for slot in 0..space.n_factors() {
-            assert_eq!(space.slot_of[space.original_order()[slot].index()], slot);
+            assert_eq!(space.slot_of[space.storage_order()[slot].index()], slot);
         }
         assert_eq!(space.offsets, [0, 1, 2, 3, 5, 6]);
         assert_eq!(space.widths, [1, 1, 1, 2, 1, 2]);

@@ -21,13 +21,13 @@
 use std::f64::consts::PI;
 
 use rusted::{
-    Analyzer, BlockBasis, Broadening, DiagOpts, Diagonalized, FactorId, Light, RixsOpts,
-    ScatteringGeometry, Sector, ThermalState, Width, XasOpts,
+    BlockBasis, Broadening, DiagOpts, Diagonalized, FactorId, IncidentLight, PolarizationAnalyzer,
+    RixsOpts, ScatteringGeometry, Sector, ThermalState, Width, XasOpts,
 };
 
 use rusted::{
-    diagonalize, outgoing_operators, rixs, spectroscopy_sectors, transition_operators,
-    uniform_grid, xas,
+    diagonalize, incoming_operators, outgoing_operators, rixs, spectroscopy_sectors, uniform_grid,
+    xas,
 };
 
 use crate::cli::{Key, Kind};
@@ -86,7 +86,7 @@ const KEYS: &[Key] = &[
         "g-pd",
         Kind::List,
         Some("2.0,1.0"),
-        "G1, G2 between a p and a d shell",
+        "G1, G3 between a p and a d shell",
     ),
     key(
         "f-ds",
@@ -190,20 +190,20 @@ const KEYS: &[Key] = &[
 const ABOUT: &str = "The X-ray absorption and scattering of three presets over a full core shell (siam, 1v1c, 2v1c), by the full spectrum: the Slater integrals, the broadenings, the polarization and the grids are on the command line, the rest of each model is that of the EDRIXS fixtures of the tests.";
 
 /// The light of the polarization `name`.
-fn light(name: &str) -> Result<Light, String> {
+fn light(name: &str) -> Result<IncidentLight, String> {
     match name {
-        "isotropic" => Ok(Light::Isotropic),
-        "pi" => Ok(Light::Linear {
+        "isotropic" => Ok(IncidentLight::Isotropic),
+        "pi" => Ok(IncidentLight::Linear {
             epsilon: [-1.0, 0.0, 0.0],
         }),
-        "sigma" => Ok(Light::Linear {
+        "sigma" => Ok(IncidentLight::Linear {
             epsilon: [0.0, 1.0, 0.0],
         }),
-        "left" => Ok(Light::Circular {
+        "left" => Ok(IncidentLight::Circular {
             handedness: 1,
             axis: K_IN,
         }),
-        "right" => Ok(Light::Circular {
+        "right" => Ok(IncidentLight::Circular {
             handedness: -1,
             axis: K_IN,
         }),
@@ -219,15 +219,15 @@ fn absorption(
     preset: &Preset,
     initial: &ThermalState,
     hole: &Diagonalized,
-    light: &Light,
+    light: &IncidentLight,
     opts: &XasOpts,
 ) -> Result<Vec<f64>, String> {
-    let direction = if matches!(light, Light::Isotropic) {
+    let direction = if matches!(light, IncidentLight::Isotropic) {
         None
     } else {
         Some(K_IN)
     };
-    let operators = transition_operators(&preset.space, &preset.transition, light, direction)
+    let operators = incoming_operators(&preset.space, &preset.transition, light, direction)
         .map_err(|error| error.to_string())?;
     let mut intensity = vec![0.0f64; opts.omega.len()];
     for d in &operators {
@@ -246,18 +246,18 @@ fn scattering(
     preset: &Preset,
     initial: &ThermalState,
     hole: &Diagonalized,
-    light: &Light,
+    light: &IncidentLight,
     geometry: ScatteringGeometry,
     opts: &RixsOpts,
 ) -> Result<Vec<Vec<f64>>, String> {
     // the isotropic light has no direction: its linear channels are the
     // ones averaged below
-    let direction = if matches!(light, Light::Isotropic) {
+    let direction = if matches!(light, IncidentLight::Isotropic) {
         None
     } else {
         Some(K_IN)
     };
-    let incoming = transition_operators(&preset.space, &preset.transition, light, direction)
+    let incoming = incoming_operators(&preset.space, &preset.transition, light, direction)
         .map_err(|error| error.to_string())?;
     let outgoing = outgoing_operators(&preset.space, &preset.transition, light, geometry)
         .map_err(|error| error.to_string())?;
@@ -408,7 +408,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
         tolerance: 1e-8,
         krylov,
     };
-    for (name, analysis) in [("rixs_pi", Analyzer::Pi), ("rixs_sigma", Analyzer::Sigma)] {
+    for (name, analysis) in [
+        ("rixs_pi", PolarizationAnalyzer::Pi),
+        ("rixs_sigma", PolarizationAnalyzer::Sigma),
+    ] {
         let geometry = ScatteringGeometry {
             incoming: K_IN,
             angle: angle * PI / 180.0,

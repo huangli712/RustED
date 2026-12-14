@@ -239,7 +239,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 .collect(),
         );
         let list = lehmann.term_list(a, a, &opts).map_err(message)?;
-        on_matsubara.push(list.iomega(&ns));
+        on_matsubara.push(list.imfreq(&ns));
         spectral.push(list.spectral_function(&omega, eta).map_err(message)?);
     }
     for (k, &tau) in taus.iter().enumerate() {

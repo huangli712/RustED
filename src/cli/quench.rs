@@ -14,7 +14,9 @@
 //! `rusted quench --help` lists the keys.
 
 use fir::complex::Complex;
-use rusted::{BlockBasis, Charge, DiagOpts, Elem, Expr, FactorId, Model, RealTime, Sector, Term};
+use rusted::{
+    BlockBasis, Charge, DiagOpts, Elem, Expr, FactorId, Model, Sector, SpectralQuench, Term,
+};
 
 use rusted::{hubbard_atom, hubbard_dimer, uniform_grid};
 
@@ -135,7 +137,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         .map(|k| Sector::new(&after.space, &[Charge::NFermion(k)]).map(BlockBasis::Fock))
         .collect::<Result<_, _>>()
         .map_err(message)?;
-    let evolution = RealTime::quench_constant(
+    let evolution = SpectralQuench::quench_constant(
         &before.hamiltonian,
         &after.hamiltonian,
         &after.space,

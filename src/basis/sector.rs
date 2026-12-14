@@ -33,7 +33,7 @@ pub enum Charge {
     /// Twice the total spin projection: `n_up - n_down` over the
     /// fermions plus `2m` over the spin factors, from `-s2` to `s2` for
     /// a spin of `s2`.
-    Sz(isize),
+    Sz2(isize),
 
     /// Occupation of the bosonic factor `FactorId`.
     NBoson(FactorId, usize),
@@ -89,7 +89,7 @@ impl Targets {
                 Charge::NFermion(k) => {
                     targets.nfermion = set_once(targets.nfermion, *k, "NFermion")?
                 }
-                Charge::Sz(z) => targets.sz2 = set_once(targets.sz2, *z, "Sz")?,
+                Charge::Sz2(z) => targets.sz2 = set_once(targets.sz2, *z, "Sz2")?,
                 Charge::NBoson(id, n) => {
                     let slot = space.slot(*id);
                     let Factor::Boson { n_max, .. } = space.stored(slot) else {
@@ -147,46 +147,19 @@ impl Sector {
     /// `Error::CapacityExceeded` when the state list would exceed the
     /// budget of 2 GiB.
     pub fn new(space: &Space, charges: &[Charge]) -> Result<Sector, Error> {
-        let n = space.n_factors();
-        let mut ranges: Vec<(usize, usize)> =
-            (0..n).map(|slot| (0, space.levels(slot) - 1)).collect();
-        let targets = Targets::new(space, charges, &mut ranges)?;
+        let (ranges, targets) = resolve(space, charges)?;
         let ranking = ranking(space, &ranges, &targets);
 
-        let size = count_states(space, &ranges, &targets);
-        let requested = size.saturating_mul(size_of::<State>() as u128);
-        if requested > DENSE_BUDGET as u128 {
-            return Err(Error::CapacityExceeded {
-                requested: usize::try_from(requested).unwrap_or(usize::MAX),
-                limit: DENSE_BUDGET,
-            });
-        }
-
-        let mut rest: Vec<(Acc, Acc)> = Vec::with_capacity(n + 1);
-        rest.push(((0, 0, 0), (0, 0, 0)));
-        for slot in 0..n {
-            let (low, high) = span(space, slot, ranges[slot].0, ranges[slot].1);
-            let (pmin, pmax) = rest[slot];
-            rest.push((
-                (pmin.0 + low.0, pmin.1 + low.1, pmin.2.saturating_add(low.2)),
-                (
-                    pmax.0 + high.0,
-                    pmax.1 + high.1,
-                    pmax.2.saturating_add(high.2),
-                ),
-            ));
-        }
-
-        let mut states = Vec::with_capacity(
-            usize::try_from(requested).unwrap_or(usize::MAX) / size_of::<State>(),
-        );
+        let capacity = request(count_states(space, &ranges, &targets))?;
+        let rest = rests(space, &ranges);
+        let mut states = Vec::with_capacity(capacity);
         let plan = Plan {
             space,
             ranges: &ranges,
             rest: &rest,
             targets: &targets,
         };
-        enumerate(&plan, n, (0, 0, 0), 0, &mut states);
+        enumerate(&plan, space.n_factors(), (0, 0, 0), 0, &mut states);
         Ok(Sector { states, ranking })
     }
 
@@ -201,32 +174,35 @@ impl Sector {
     ///
     /// # Errors
     /// Returns `Error::CapacityExceeded` when the state list would
-    /// exceed the budget of 2 GiB, and the errors of `Sector::new`.
+    /// exceed the budget of 2 GiB.
     pub fn fermion_parity(space: &Space, even: bool) -> Result<Sector, Error> {
         let modes = (0..space.n_factors())
             .filter(|slot| matches!(space.factor(FactorId::new(*slot)), Factor::Fermion { .. }))
             .count();
         // the remainder modulo 2 of the particle numbers of the sector
         let parity = usize::from(!even);
-        let mut sectors = Vec::new();
-        let mut size = 0usize;
-        for n in (0..=modes).filter(|n| n % 2 == parity) {
-            let sector = Sector::new(space, &[Charge::NFermion(n)])?;
-            size = size.saturating_add(sector.len());
-            sectors.push(sector);
+        let numbers: Vec<usize> = (0..=modes).filter(|n| n % 2 == parity).collect();
+
+        let mut size = 0u128;
+        for &n in &numbers {
+            let (ranges, targets) = resolve(space, &[Charge::NFermion(n)])?;
+            size = size.saturating_add(count_states(space, &ranges, &targets));
         }
-        let requested = size as u128 * size_of::<State>() as u128;
-        if requested > DENSE_BUDGET as u128 {
-            return Err(Error::CapacityExceeded {
-                requested: usize::try_from(requested).unwrap_or(usize::MAX),
-                limit: DENSE_BUDGET,
-            });
-        }
-        let mut states = Vec::with_capacity(
-            usize::try_from(requested).unwrap_or(usize::MAX) / size_of::<State>(),
-        );
-        for sector in &sectors {
-            states.extend_from_slice(&sector.states);
+        let capacity = request(size)?;
+
+        // the states of the sectors of a fixed particle number, one
+        // enumerated after the other into the one list
+        let mut states = Vec::with_capacity(capacity);
+        for &n in &numbers {
+            let (ranges, targets) = resolve(space, &[Charge::NFermion(n)])?;
+            let rest = rests(space, &ranges);
+            let plan = Plan {
+                space,
+                ranges: &ranges,
+                rest: &rest,
+                targets: &targets,
+            };
+            enumerate(&plan, space.n_factors(), (0, 0, 0), 0, &mut states);
         }
         Ok(Sector::from_sorted(states))
     }
@@ -452,7 +428,7 @@ fn combinations(bits: &[u128], k: usize) -> Vec<u128> {
 /// the up fermions, the down fermions and the spins. The numbers `(a,
 /// b, c)` of the groups follow the charges as `accumulate` and
 /// `Targets::holds` count them: `NUp` fixes `a`, `NDown` `b`,
-/// `NFermion` `a + b` and `Sz` `a - b + 2c - |S|`, over the `|S|` spins.
+/// `NFermion` `a + b` and `Sz2` `a - b + 2c - |S|`, over the `|S|` spins.
 fn ranking(space: &Space, ranges: &[(usize, usize)], targets: &Targets) -> Option<Ranking> {
     let (mut ups, mut downs, mut spins) = (0usize, 0usize, 0usize);
     for slot in 0..space.n_factors() {
@@ -465,7 +441,7 @@ fn ranking(space: &Space, ranges: &[(usize, usize)], targets: &Targets) -> Optio
             _ => return None,
         }
     }
-    // without `Sz` the spins hold any number of set bits
+    // without `Sz2` the spins hold any number of set bits
     if spins > 0 && targets.sz2.is_none() {
         return None;
     }
@@ -571,6 +547,52 @@ fn reachable(acc: Acc, rest: (Acc, Acc), targets: &Targets) -> bool {
             let zmax = sz2 + high.2 + (nup + high.0) as isize - (ndown + low.1) as isize;
             zmin <= z && z <= zmax
         })
+}
+
+/// The allowed occupations of each slot, narrowed by `NBoson`, and the
+/// charges of the sector, resolved against the space.
+fn resolve(space: &Space, charges: &[Charge]) -> Result<(Vec<(usize, usize)>, Targets), Error> {
+    let mut ranges: Vec<(usize, usize)> = (0..space.n_factors())
+        .map(|slot| (0, space.levels(slot) - 1))
+        .collect();
+    let targets = Targets::new(space, charges, &mut ranges)?;
+    Ok((ranges, targets))
+}
+
+/// The charge bounds of the slots below each slot.
+fn rests(space: &Space, ranges: &[(usize, usize)]) -> Vec<(Acc, Acc)> {
+    let mut rest: Vec<(Acc, Acc)> = Vec::with_capacity(space.n_factors() + 1);
+    rest.push(((0, 0, 0), (0, 0, 0)));
+    for slot in 0..space.n_factors() {
+        let (low, high) = span(space, slot, ranges[slot].0, ranges[slot].1);
+        let (pmin, pmax) = rest[slot];
+        rest.push((
+            (pmin.0 + low.0, pmin.1 + low.1, pmin.2.saturating_add(low.2)),
+            (
+                pmax.0 + high.0,
+                pmax.1 + high.1,
+                pmax.2.saturating_add(high.2),
+            ),
+        ));
+    }
+    rest
+}
+
+/// The number of states a list of `size` states may hold: the bytes
+/// are billed against the budget first.
+///
+/// # Errors
+/// Returns `Error::CapacityExceeded` when the list would exceed the
+/// budget.
+fn request(size: u128) -> Result<usize, Error> {
+    let requested = size.saturating_mul(size_of::<State>() as u128);
+    if requested > DENSE_BUDGET as u128 {
+        return Err(Error::CapacityExceeded {
+            requested: usize::try_from(requested).unwrap_or(usize::MAX),
+            limit: DENSE_BUDGET,
+        });
+    }
+    Ok(usize::try_from(requested).unwrap_or(usize::MAX) / size_of::<State>())
 }
 
 /// Number of states of the sector, counted without enumerating them.
@@ -699,7 +721,7 @@ mod tests {
                 Charge::NUp(2),
                 Charge::NDown(0),
                 Charge::NBoson(FactorId::new(4), 1),
-                Charge::Sz(2),
+                Charge::Sz2(2),
             ],
         )
         .expect("sector");
@@ -724,6 +746,31 @@ mod tests {
         let err = Sector::new(&space, &[Charge::NFermion(15)]).expect_err("too large");
         assert!(
             matches!(err, Error::CapacityExceeded { requested, limit } if requested > limit),
+            "{err:?}"
+        );
+    }
+
+    /// A parity sector beyond the budget is rejected by its count
+    /// alone: the even sector of 31 modes holds `2^30` states, 16 GiB,
+    /// and none of them is enumerated.
+    #[test]
+    fn rejects_a_parity_sector_beyond_the_budget_by_its_count() {
+        let factors: Vec<Factor> = (0..31)
+            .map(|site| Factor::Fermion {
+                site,
+                orbital: 0,
+                spin: Spin::Up,
+            })
+            .collect();
+        let space = Space::new(factors).expect("Space::new");
+        let err = Sector::fermion_parity(&space, true).expect_err("too large");
+        assert!(
+            matches!(
+                err,
+                Error::CapacityExceeded { requested, limit }
+                    if requested == (1usize << 30) * size_of::<State>()
+                        && limit == DENSE_BUDGET
+            ),
             "{err:?}"
         );
     }
@@ -1088,14 +1135,14 @@ mod tests {
     /// spinless chain, and two mixed spaces.
     fn ranked() -> Vec<(Space, Vec<Charge>)> {
         vec![
-            (spin_chain(8), vec![Charge::Sz(0)]),
+            (spin_chain(8), vec![Charge::Sz2(0)]),
             (
                 hubbard_chain(6, 1.0, 4.0, 2.0).expect("chain").space,
                 vec![Charge::NUp(3), Charge::NDown(3)],
             ),
             (fermions(8), vec![Charge::NFermion(4)]),
             (mixed(4, 4, 0), vec![Charge::NFermion(3), Charge::NUp(2)]),
-            (mixed(3, 2, 1), vec![Charge::NUp(2), Charge::Sz(0)]),
+            (mixed(3, 2, 1), vec![Charge::NUp(2), Charge::Sz2(0)]),
         ]
     }
 
@@ -1171,7 +1218,7 @@ mod tests {
             ),
             (
                 with(Factor::Spin { site: 0, s2: 2 }),
-                vec![Charge::NFermion(1), Charge::Sz(1)],
+                vec![Charge::NFermion(1), Charge::Sz2(1)],
             ),
             (mixed(4, 4, 0), vec![Charge::NFermion(4)]),
             (mixed(2, 2, 1), vec![Charge::NUp(1)]),
@@ -1250,7 +1297,7 @@ mod tests {
     fn the_sz_zero_sector_of_26_spins_is_ranked() {
         let space = spin_chain(26);
         let start = Instant::now();
-        let sector = Sector::new(&space, &[Charge::Sz(0)]).expect("sector");
+        let sector = Sector::new(&space, &[Charge::Sz2(0)]).expect("sector");
         eprintln!(
             "Sector::new, {} states: {:.3} s",
             sector.len(),

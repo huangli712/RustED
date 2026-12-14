@@ -13,10 +13,9 @@
 //!
 //! `rusted spin --help` lists the keys.
 
-use fir::complex::Complex;
-use rusted::{BlockBasis, Charge, Elem, Expr, FactorId, Heisenberg, LanczosOpts, Sector, Term};
+use rusted::{BlockBasis, Charge, EigensolverOpts, FactorId, Heisenberg, Sector};
 
-use rusted::{diagonalize_lowest, heisenberg_model};
+use rusted::{diagonalize_lowest, heisenberg_model, spin_dot};
 
 use crate::cli::{Key, Kind};
 
@@ -68,15 +67,6 @@ const KEYS: &[Key] = &[
 
 /// The line about the program.
 const ABOUT: &str = "The spin-1/2 Heisenberg chain or ring: the lowest levels with their degeneracy and the gap, by Lanczos in the sectors of S^z, and the correlations <S_0 . S_r> of the ground level.";
-
-/// `S_i . S_j`, the isotropic coupling of the sites `i` and `j`.
-fn dot(i: FactorId, j: FactorId) -> Expr {
-    Expr::from_terms(vec![
-        Term::new(Complex::ONE, vec![Elem::Sz(i), Elem::Sz(j)]),
-        Term::new(Complex::from(0.5), vec![Elem::Splus(i), Elem::Sminus(j)]),
-        Term::new(Complex::from(0.5), vec![Elem::Sminus(i), Elem::Splus(j)]),
-    ])
-}
 
 /// The program on the command line `args`.
 pub fn run(args: &[String]) -> Result<(), String> {
@@ -135,8 +125,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
     // the sectors of twice `S^z`, from `-sites` to `sites`
     let blocks: Vec<BlockBasis> = (0..=sites)
         .map(|k| {
-            Sector::new(&model.space, &[Charge::Sz(2 * k as isize - sites as isize)])
-                .map(BlockBasis::Fock)
+            Sector::new(
+                &model.space,
+                &[Charge::Sz2(2 * k as isize - sites as isize)],
+            )
+            .map(BlockBasis::Fock)
         })
         .collect::<Result<_, _>>()
         .map_err(message)?;
@@ -144,7 +137,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         &model.hamiltonian,
         &model.space,
         &blocks,
-        &LanczosOpts {
+        &EigensolverOpts {
             n_eigen: states,
             max_iter,
             tol,
@@ -186,7 +179,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             0.75
         } else {
             lowest
-                .expectation(&ground, &dot(FactorId::new(0), FactorId::new(r)))
+                .expectation(&ground, &spin_dot(FactorId::new(0), FactorId::new(r)))
                 .map_err(message)?
                 .re
         };
