@@ -13,7 +13,7 @@ use fir::complex::Complex;
 use crate::dense::{Matrix, eigh};
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
-use crate::lineshape::{Broadening, Width};
+use crate::lineshape::{Broadening, LineWidth};
 use crate::ops::Expr;
 use crate::realtime::SpectralQuench;
 use crate::spectroscopy::common::SpectralCurve;
@@ -192,7 +192,7 @@ pub fn xas_transient(
                 .to_owned(),
         ));
     };
-    if matches!(opts.width, Width::Table(_)) {
+    if matches!(opts.width, LineWidth::Table(_)) {
         return Err(Error::InvalidInput(
             "xas_transient: the transient spectrum takes the width of the broadening, the amplitude carries the resolvent at the complex energy"
                 .to_owned(),

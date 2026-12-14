@@ -927,7 +927,7 @@ mod tests {
             krylov: dim,
             seed: 7,
             lanczos: EigensolverOpts {
-                tol: 1e-14,
+                tolerance: 1e-14,
                 ..EigensolverOpts::default()
             },
             ..LtlmOpts::default()

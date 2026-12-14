@@ -183,7 +183,7 @@ mod tests {
     use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
     use crate::blocks::BlockBasis;
     use crate::diagonalization::DiagOpts;
-    use crate::lineshape::{Broadening, Width};
+    use crate::lineshape::{Broadening, LineWidth};
     use crate::ops::{Elem, Term};
 
     use crate::atomic::{coulomb_expr, spin_orbit};
@@ -374,7 +374,7 @@ mod tests {
             edge: 0.0,
             cutoff: 0.0,
             broadening: shape,
-            width: Width::Constant,
+            width: LineWidth::Constant,
             tolerance: 1e-10,
             krylov: 300,
         }
@@ -559,7 +559,7 @@ mod tests {
             ThermalState::new(solved(&bare, &h, &[block(&bare, 1, 2)]), BETA).expect("thermal");
         let hole = solved(&bare, &h, &[block(&bare, 2, 1)]);
         let mut opts = opts(Broadening::Lorentzian(0.1));
-        opts.width = Width::Table(vec![(2.0, 0.05), (9.0, 0.4)]);
+        opts.width = LineWidth::Table(vec![(2.0, 0.05), (9.0, 0.4)]);
         let phonon = CoreHolePhonon {
             omega0: OMEGA0,
             coupling: m,
@@ -596,7 +596,7 @@ mod tests {
             &d,
             &phonon,
             &XasOpts {
-                width: Width::Constant,
+                width: LineWidth::Constant,
                 ..opts.clone()
             },
         )

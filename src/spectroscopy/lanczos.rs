@@ -16,7 +16,7 @@ use crate::dense::Matrix;
 use crate::diagonalization::{Diagonalized, ThermalState};
 use crate::error::Error;
 use crate::iterative::ResolventOpts;
-use crate::lineshape::{Broadening, Width};
+use crate::lineshape::{Broadening, LineWidth};
 use crate::ops::Expr;
 use crate::sparse::Csr;
 use crate::spectroscopy::common::SpectralCurve;
@@ -412,7 +412,7 @@ pub fn xas_lanczos(
                 .to_owned(),
         ));
     };
-    if matches!(opts.width, Width::Table(_)) {
+    if matches!(opts.width, LineWidth::Table(_)) {
         return Err(Error::InvalidInput(
             "xas_lanczos: the Lanczos version takes the width of the broadening, the resolvent is taken at the complex energy"
                 .to_owned(),
@@ -922,7 +922,7 @@ mod tests {
             edge: 0.0,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.3),
-            width: Width::Constant,
+            width: LineWidth::Constant,
             tolerance: 1e-11,
             krylov: 270,
         };
@@ -940,7 +940,7 @@ mod tests {
             gamma_h: 0.3,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.2),
-            width: Width::Constant,
+            width: LineWidth::Constant,
             elastic: false,
             elastic_tolerance: 0.05,
             tolerance: 1e-11,
@@ -1019,7 +1019,7 @@ mod tests {
             edge: 0.0,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.3),
-            width: Width::Constant,
+            width: LineWidth::Constant,
             tolerance: 1e-11,
             krylov: 270,
         };

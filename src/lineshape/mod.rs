@@ -9,7 +9,7 @@
 mod broaden;
 mod faddeeva;
 
-pub use broaden::{Broadening, Width};
+pub use broaden::{Broadening, LineWidth};
 
 pub(crate) use broaden::line;
 use faddeeva::faddeeva;

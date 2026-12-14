@@ -7,7 +7,7 @@
 
 use crate::diagonalization::{Diagonalized, ThermalState};
 use crate::error::Error;
-use crate::lineshape::{Broadening, Width};
+use crate::lineshape::{Broadening, LineWidth};
 use crate::ops::Expr;
 use crate::spectroscopy::common::SpectralCurve;
 
@@ -34,7 +34,7 @@ pub struct XasOpts {
 
     /// Whether every line takes the width of the broadening, or the
     /// Lorentzian half width a table gives at its position.
-    pub width: Width,
+    pub width: LineWidth,
 
     /// `xas_lanczos` accepts the solution of the resolvent when its
     /// certified error, relative to the norm of the solution, is at most
@@ -49,7 +49,7 @@ pub struct XasOpts {
 
 impl XasOpts {
     /// The options with the `width` of the lines.
-    pub fn width(mut self, width: Width) -> Self {
+    pub fn width(mut self, width: LineWidth) -> Self {
         self.width = width;
         self
     }
@@ -290,7 +290,7 @@ mod tests {
             edge: 0.0,
             cutoff: 0.0,
             broadening: Broadening::Gaussian(0.1),
-            width: Width::Constant,
+            width: LineWidth::Constant,
             tolerance: 1e-10,
             krylov: 300,
         };
@@ -373,7 +373,7 @@ mod tests {
             edge,
             cutoff: 0.0,
             broadening: Broadening::Gaussian(0.05),
-            width: Width::Constant,
+            width: LineWidth::Constant,
             tolerance: 1e-10,
             krylov: 300,
         };
@@ -491,7 +491,7 @@ mod tests {
                 edge,
                 cutoff,
                 broadening: Broadening::Lorentzian(0.2),
-                width: Width::Constant,
+                width: LineWidth::Constant,
                 tolerance: 1e-10,
                 krylov: 300,
             };
@@ -535,7 +535,7 @@ mod tests {
             edge: 0.0,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.2),
-            width: Width::Constant,
+            width: LineWidth::Constant,
             tolerance: 1e-10,
             krylov: 300,
         };
@@ -630,7 +630,7 @@ mod tests {
             edge: 0.0,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.1),
-            width: Width::Constant,
+            width: LineWidth::Constant,
             tolerance: 1e-10,
             krylov: 300,
         };
@@ -712,7 +712,7 @@ mod tests {
             edge: -3.0,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.3),
-            width: Width::Constant,
+            width: LineWidth::Constant,
             tolerance: 1e-10,
             krylov: 300,
         };
@@ -729,7 +729,7 @@ mod tests {
 
         let table = opts
             .clone()
-            .width(Width::Table(vec![(0.0, 0.1), (4.0, 0.5)]));
+            .width(LineWidth::Table(vec![(0.0, 0.1), (4.0, 0.5)]));
         let found = xas(&initial, &hole, &d, &table).expect("xas");
         let expected: Vec<f64> = opts
             .omega
@@ -750,10 +750,10 @@ mod tests {
 
         // bad tables, and a table with another profile than the Lorentzian
         for width in [
-            Width::Table(vec![]),
-            Width::Table(vec![(1.0, 0.1), (0.0, 0.2)]),
-            Width::Table(vec![(0.0, 0.1), (0.0, 0.2)]),
-            Width::Table(vec![(0.0, 0.0)]),
+            LineWidth::Table(vec![]),
+            LineWidth::Table(vec![(1.0, 0.1), (0.0, 0.2)]),
+            LineWidth::Table(vec![(0.0, 0.1), (0.0, 0.2)]),
+            LineWidth::Table(vec![(0.0, 0.0)]),
         ] {
             let bad = opts.clone().width(width.clone());
             assert!(
@@ -769,7 +769,7 @@ mod tests {
             ..opts.clone()
         };
         assert!(xas(&initial, &hole, &d, &voigt).is_ok());
-        let bad = voigt.width(Width::Table(vec![(0.0, 0.1)]));
+        let bad = voigt.width(LineWidth::Table(vec![(0.0, 0.1)]));
         assert!(matches!(
             xas(&initial, &hole, &d, &bad),
             Err(Error::InvalidInput(_))
@@ -799,7 +799,7 @@ mod tests {
         }
 
         // the Lanczos path and the transient spectrum take no table
-        let table = opts.clone().width(Width::Table(vec![(0.0, 0.1)]));
+        let table = opts.clone().width(LineWidth::Table(vec![(0.0, 0.1)]));
         let blocks = blocks(std::slice::from_ref(&excited));
         assert!(xas_lanczos(&initial, &h, &space, &blocks, &d, &opts).is_ok());
         assert!(matches!(
@@ -879,7 +879,7 @@ mod tests {
             edge: 1.3,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.2),
-            width: Width::Constant,
+            width: LineWidth::Constant,
             tolerance: 1e-10,
             krylov: 300,
         };
@@ -890,7 +890,7 @@ mod tests {
             gamma_h: 0.3,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.15),
-            width: Width::Constant,
+            width: LineWidth::Constant,
             elastic: true,
             elastic_tolerance: 0.0,
             tolerance: 1e-10,
@@ -959,7 +959,7 @@ mod tests {
             edge,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(gamma),
-            width: Width::Constant,
+            width: LineWidth::Constant,
             tolerance: 1e-10,
             krylov: 300,
         };
@@ -1015,7 +1015,7 @@ mod tests {
             edge,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(gamma),
-            width: Width::Constant,
+            width: LineWidth::Constant,
             tolerance: 1e-10,
             krylov: 300,
         };
@@ -1080,7 +1080,7 @@ mod tests {
             edge,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(gamma),
-            width: Width::Constant,
+            width: LineWidth::Constant,
             tolerance: 1e-10,
             krylov: 300,
         };
@@ -1240,7 +1240,7 @@ mod tests {
                     edge: 0.0,
                     cutoff: 0.0,
                     broadening: Broadening::Lorentzian(0.2),
-                    width: Width::Constant,
+                    width: LineWidth::Constant,
                     tolerance: 1e-10,
                     krylov: 300,
                 }

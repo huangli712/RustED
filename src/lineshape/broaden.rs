@@ -44,7 +44,7 @@ pub enum Broadening {
 /// The width of the lines of the spectra of the X-ray spectroscopy, `L`
 /// the line shape of the broadening of the options.
 #[derive(Clone, Debug)]
-pub enum Width {
+pub enum LineWidth {
     /// Every line takes the width of `L`.
     Constant,
 
@@ -55,13 +55,13 @@ pub enum Width {
     Table(Vec<(f64, f64)>),
 }
 
-impl Width {
+impl LineWidth {
     /// The line shape of the line at the `position`.
     pub(crate) fn at(&self, broadening: Broadening, position: f64) -> Result<Broadening, Error> {
         self.check(broadening)?;
         match self {
-            Width::Constant => Ok(broadening),
-            Width::Table(table) => Ok(Broadening::Lorentzian(half_width(table, position))),
+            LineWidth::Constant => Ok(broadening),
+            LineWidth::Table(table) => Ok(Broadening::Lorentzian(half_width(table, position))),
         }
     }
 
@@ -69,7 +69,7 @@ impl Width {
     /// in strict ascent and finite positive half widths, and goes with
     /// the Lorentzian alone.
     pub(crate) fn check(&self, broadening: Broadening) -> Result<(), Error> {
-        let Width::Table(table) = self else {
+        let LineWidth::Table(table) = self else {
             return Ok(());
         };
         let refuse = |what: &str| Error::InvalidInput(format!("the table of the widths {what}"));
@@ -270,11 +270,11 @@ mod tests {
     fn the_table_of_the_widths_interpolates() {
         let broadening = Broadening::Gaussian(0.3);
         assert!(matches!(
-            Width::Constant.at(broadening, 7.0),
+            LineWidth::Constant.at(broadening, 7.0),
             Ok(Broadening::Gaussian(0.3))
         ));
         assert!(
-            Width::Constant
+            LineWidth::Constant
                 .check(Broadening::Voigt {
                     sigma: 1.0,
                     gamma: 0.1
@@ -282,7 +282,7 @@ mod tests {
                 .is_ok()
         );
 
-        let table = Width::Table(vec![(0.0, 0.1), (4.0, 0.5), (6.0, 0.5)]);
+        let table = LineWidth::Table(vec![(0.0, 0.1), (4.0, 0.5), (6.0, 0.5)]);
         for (position, half) in [
             (-3.0, 0.1),
             (0.0, 0.1),
@@ -309,7 +309,7 @@ mod tests {
     /// Lorentzian is refused.
     #[test]
     fn a_bad_table_of_the_widths_is_refused() {
-        let table = |entries: &[(f64, f64)]| Width::Table(entries.to_vec());
+        let table = |entries: &[(f64, f64)]| LineWidth::Table(entries.to_vec());
         for width in [
             table(&[]),
             table(&[(1.0, 0.1), (0.0, 0.2)]),
