@@ -44,18 +44,19 @@ struct Part {
     square: Matrix,
 }
 
-/// The retarded response `<<B; A>>^R` of the operators `B` and `A` on a
+/// The retarded response `<<A; B>>^R` of the operators `A` and `B` on a
 /// thermal state, both even or both odd in the fermionic ladder
 /// operators:
-/// `<<B; A>>^R(omega) = sum_{mn} (p_m - xi p_n) <m|B|n><n|A|m> /
+/// `<<A; B>>^R(omega) = sum_{mn} (p_m - xi p_n) <m|A|n><n|B|m> /
 /// (omega - (E_n - E_m) + i eta)`,
 /// the commutator `xi = 1` for an even pair, the anticommutator `xi = -1`
 /// for an odd one: `-i` times the Fourier transform of
-/// `<[B(t), A]>` or `<{B(t), A}>` over the positive times. `B` evolves
-/// in time and comes first. The populations are those of the thermal
-/// state, a state masked by `ThermalState::truncate` counting with the
-/// weight zero. With `B = c_a` and `A = c^dag_a` this is the retarded
-/// Green's function of `SingleParticleGreen::spectral_function`.
+/// `<[A(t), B]>` or `<{A(t), B}>` over the positive times. `A` evolves
+/// in time and comes first, as in `susceptibility`. The populations are
+/// those of the thermal state, a state masked by `ThermalState::truncate`
+/// counting with the weight zero. With `A = c_a` and `B = c^dag_a` this
+/// is the retarded Green's function of
+/// `SingleParticleGreen::spectral_function`.
 #[derive(Clone, Debug)]
 pub struct Response {
     /// The shifted partition function.
@@ -70,7 +71,7 @@ pub struct Response {
 }
 
 impl Response {
-    /// `<<B; A>>^R(omega + i eta)` on the `omega`, the sum over the
+    /// `<<A; B>>^R(omega + i eta)` on the `omega`, the sum over the
     /// pairs of eigenstates.
     ///
     /// # Errors
@@ -104,7 +105,7 @@ impl Response {
             .collect())
     }
 
-    /// The spectral function `-Im <<B; A>>^R(omega + i eta) / pi` on the
+    /// The spectral function `-Im <<A; B>>^R(omega + i eta) / pi` on the
     /// `omega`.
     ///
     /// # Errors
