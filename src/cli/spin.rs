@@ -52,7 +52,7 @@ const KEYS: &[Key] = &[
         "the relative distance of two energies of one level",
     ),
     key(
-        "tol",
+        "tolerance",
         Kind::Float,
         Some("1e-10"),
         "the residual of the Lanczos eigenpairs",
@@ -92,12 +92,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
         settings.real("delta")?,
         settings.real("field")?,
     );
-    let (degeneracy, tol) = (settings.real("degeneracy")?, settings.real("tol")?);
+    let (degeneracy, tol) = (settings.real("degeneracy")?, settings.real("tolerance")?);
     if degeneracy < 0.0 {
         return Err(format!("--degeneracy is not negative, got {degeneracy}"));
     }
     if tol <= 0.0 {
-        return Err(format!("--tol is positive, got {tol}"));
+        return Err(format!("--tolerance is positive, got {tol}"));
     }
     // the message of an error of the library
     let message = |error: rusted::Error| error.to_string();
@@ -117,7 +117,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     })
     .map_err(message)?;
     println!(
-        "# rusted spin: lattice {} sites {sites} j {j} delta {delta} field {field} levels {levels} states {states} degeneracy {degeneracy} tol {tol} max-iter {max_iter}",
+        "# rusted spin: lattice {} sites {sites} j {j} delta {delta} field {field} levels {levels} states {states} degeneracy {degeneracy} tolerance {tol} max-iter {max_iter}",
         settings.text("lattice")?
     );
     println!("# level: index, energy, degeneracy, gap from the ground level");
