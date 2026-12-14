@@ -484,7 +484,7 @@ fn check_sc(input: &ScImpurityInput) -> Result<usize, Error> {
 fn pairing(normal: &ImpurityInput) -> Result<Matrix, Error> {
     let orbitals = normal.modes.len();
     let mut out = Matrix::zeros_shape(orbitals, orbitals);
-    for term in &normal.h_int.terms {
+    for term in normal.h_int.terms().iter() {
         let change: isize = term
             .ops
             .iter()

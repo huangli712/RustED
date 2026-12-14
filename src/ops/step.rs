@@ -284,13 +284,13 @@ pub(crate) struct Compiled {
 /// the kind of factor it names, and for a non-finite coefficient, the
 /// operators of the whole expression validated before the coefficients.
 pub(crate) fn compile(space: &Space, expr: &Expr, t: f64) -> Result<Vec<Compiled>, Error> {
-    for term in &expr.terms {
+    for term in expr.terms().iter() {
         for elem in &term.ops {
             Step::new(space, *elem)?;
         }
     }
-    let mut compiled = Vec::with_capacity(expr.terms.len());
-    for term in &expr.terms {
+    let mut compiled = Vec::with_capacity(expr.terms().len());
+    for term in expr.terms().iter() {
         let coef = term.coef.at(t);
         if !coef.is_finite() {
             return Err(Error::InvalidInput(

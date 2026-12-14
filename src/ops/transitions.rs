@@ -206,7 +206,7 @@ impl Expr {
         let mut entries = Vec::with_capacity(inside);
         let mut outside = Vec::with_capacity(outside);
         for (col, &state) in from.states().iter().enumerate() {
-            for term in &self.terms {
+            for term in self.terms().iter() {
                 let coef = term.coef.at(t);
                 if !coef.is_finite() {
                     return Err(Error::InvalidInput(
@@ -488,7 +488,7 @@ pub(crate) fn scans() -> usize {
 
 /// Reject operators that do not act on the kind of factor they name.
 fn check_expr(space: &Space, expr: &Expr) -> Result<(), Error> {
-    for term in &expr.terms {
+    for term in expr.terms().iter() {
         for elem in &term.ops {
             let id = elem.factor();
             if id.index() >= space.n_factors() {

@@ -223,7 +223,7 @@ impl<'a> Action<'a> {
             return Ok(csr_bounds(cached.len(), dim, longest)
                 .is_some_and(|bounds| bounds.within(peak_allowance, resident_allowance)));
         }
-        if let Some(bounds) = scan_bounds(dim, expr.terms.len())
+        if let Some(bounds) = scan_bounds(dim, expr.terms().len())
             && bounds.within(peak_allowance, resident_allowance)
         {
             return Ok(true);
@@ -233,7 +233,7 @@ impl<'a> Action<'a> {
         // no table kept
         let terms_bytes =
             compiled_bytes(expr).ok_or_else(|| exceeded(usize::MAX, peak_allowance))?;
-        let workspace = workspace_bytes(expr.terms.len())
+        let workspace = workspace_bytes(expr.terms().len())
             .ok_or_else(|| exceeded(usize::MAX, peak_allowance))?;
         if terms_bytes
             .checked_add(workspace)
@@ -243,7 +243,7 @@ impl<'a> Action<'a> {
             return Ok(false);
         }
         let terms = compile(space, expr, 0.0)?;
-        let mut column = Column::new(expr.terms.len());
+        let mut column = Column::new(expr.terms().len());
         let counts = count(sector, &terms, &mut column)?;
         Ok(
             table_bounds(counts.inside, counts.outside, counts.entries, dim)
@@ -884,10 +884,10 @@ fn build<'a>(
     }
     // b. the transition table from the bounds before any scan
     if table
-        && let Some(bounds) = scan_bounds(dim, expr.terms.len())
+        && let Some(bounds) = scan_bounds(dim, expr.terms().len())
         && bounds.within(peak_allowance, resident_allowance)
     {
-        let applications = dim * expr.terms.len();
+        let applications = dim * expr.terms().len();
         let table =
             expr.transitions_within(space, sector, sector, 0.0, applications, applications)?;
         return Ok(Action::Table {
@@ -926,7 +926,7 @@ fn by_rows<'a>(
     // c. the compiled terms and one workspace of the columns
     let terms_bytes = compiled_bytes(expr).ok_or_else(|| exceeded(usize::MAX, peak_allowance))?;
     let workspace =
-        workspace_bytes(expr.terms.len()).ok_or_else(|| exceeded(usize::MAX, peak_allowance))?;
+        workspace_bytes(expr.terms().len()).ok_or_else(|| exceeded(usize::MAX, peak_allowance))?;
     ensure(
         terms_bytes
             .checked_add(workspace)
@@ -935,7 +935,7 @@ fn by_rows<'a>(
     )?;
     note(Stage::Compilation);
     let terms = compile(space, expr, 0.0)?;
-    let mut column = Column::new(expr.terms.len());
+    let mut column = Column::new(expr.terms().len());
     let counts = count(sector, &terms, &mut column)?;
     if table {
         let bounds = table_bounds(counts.inside, counts.outside, counts.entries, dim);
@@ -1014,7 +1014,7 @@ fn compressed<'a>(
     };
     let terms_bytes = compiled_bytes(expr).ok_or_else(|| exceeded(usize::MAX, allowances.peak))?;
     let workspace =
-        workspace_bytes(expr.terms.len()).ok_or_else(|| exceeded(usize::MAX, allowances.peak))?;
+        workspace_bytes(expr.terms().len()).ok_or_else(|| exceeded(usize::MAX, allowances.peak))?;
     within_peak(
         terms_bytes
             .checked_add(workspace)
@@ -1022,7 +1022,7 @@ fn compressed<'a>(
     )?;
     note(Stage::Compilation);
     let terms = compile(space, expr, 0.0)?;
-    let mut column = Column::new(expr.terms.len());
+    let mut column = Column::new(expr.terms().len());
     count(sector, &terms, &mut column)?;
     drop(column);
     ensure(terms_bytes, allowances.resident)?;
@@ -1499,7 +1499,7 @@ mod tests {
         let x = random(dim, 0x1357);
         let expected = matrix.matvec(&x).expect("matvec");
         let terms = compiled_bytes(&expr).expect("bytes");
-        let workspace = workspace_bytes(expr.terms.len()).expect("bytes");
+        let workspace = workspace_bytes(expr.terms().len()).expect("bytes");
 
         reset();
         let action = build(
@@ -1625,14 +1625,14 @@ mod tests {
         let sector = sector_of_two(&space);
         let dim = sector.len();
         let terms = compile(&space, &h, 0.0).expect("compiled");
-        let mut column = Column::new(h.terms.len());
+        let mut column = Column::new(h.terms().len());
         let counts = count(&sector, &terms, &mut column).expect("counted");
         Sizing {
-            early: scan_bounds(dim, h.terms.len()).expect("bounds"),
+            early: scan_bounds(dim, h.terms().len()).expect("bounds"),
             counted: table_bounds(counts.inside, counts.outside, counts.entries, dim)
                 .expect("bounds"),
             terms: compiled_bytes(&h).expect("bytes"),
-            workspace: workspace_bytes(h.terms.len()).expect("bytes"),
+            workspace: workspace_bytes(h.terms().len()).expect("bytes"),
         }
     }
 

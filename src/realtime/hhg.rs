@@ -371,7 +371,7 @@ mod tests {
             &DiagOpts::default(),
         )
         .expect("the diagonalization");
-        let block = &found.blocks[0];
+        let block = &found.blocks()[0];
         let gap = block.evals[1] - block.evals[0];
         let psi = (0..basis.len()).map(|i| block.evecs.get(i, 0)).collect();
         (basis, psi, gap)

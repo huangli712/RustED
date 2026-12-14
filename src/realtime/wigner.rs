@@ -351,8 +351,8 @@ mod tests {
         let c = Expr::new(Complex::ONE, vec![Elem::Annihilate(mode)]);
         let mut out = Vec::new();
         // `c` maps the block of one more particle into the next one
-        for t in 1..diag.blocks.len() {
-            let (fewer, more) = (&diag.blocks[t - 1], &diag.blocks[t]);
+        for t in 1..diag.blocks().len() {
+            let (fewer, more) = (&diag.blocks()[t - 1], &diag.blocks()[t]);
             // `<fewer| c |more>`
             let block = diag
                 .op_in_eigenbasis(&c, &more.basis, &fewer.basis, 0.0)

@@ -93,9 +93,9 @@ mod tests {
 
     /// The operator product `a b`, term by term.
     fn product(a: &Expr, b: &Expr) -> Expr {
-        let mut terms = Vec::with_capacity(a.terms.len() * b.terms.len());
-        for x in &a.terms {
-            for y in &b.terms {
+        let mut terms = Vec::with_capacity(a.terms().len() * b.terms().len());
+        for x in a.terms().iter() {
+            for y in b.terms().iter() {
                 let mut ops = x.ops.clone();
                 ops.extend_from_slice(&y.ops);
                 terms.push(Term::new(x.coef.at(0.0) * y.coef.at(0.0), ops));

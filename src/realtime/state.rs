@@ -468,7 +468,7 @@ mod tests {
     fn lowest(h: &Expr, space: &Space, basis: &BlockBasis) -> Vec<Complex> {
         let found =
             diagonalize(h, space, from_ref(basis), &DiagOpts::default()).expect("diagonalized");
-        let evecs = &found.blocks[0].evecs;
+        let evecs = &found.blocks()[0].evecs;
         (0..evecs.nrows()).map(|r| evecs.get(r, 0)).collect()
     }
 

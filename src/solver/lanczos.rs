@@ -671,14 +671,14 @@ mod tests {
         // the ground state is in it
         for (j, energies) in &listed {
             let source = dense.index_of(&kept.blocks[*j].basis).expect("the block");
-            let spectrum = &dense.blocks[source].evals;
+            let spectrum = &dense.blocks()[source].evals;
             for (k, &energy) in energies.iter().enumerate() {
                 let gap = (energy - spectrum[k]).abs();
                 assert!(gap <= 1e-9, "{energy} against {}", spectrum[k]);
             }
         }
         let ground = dense
-            .blocks
+            .blocks()
             .iter()
             .filter_map(|block| block.evals.first())
             .copied()
@@ -705,7 +705,7 @@ mod tests {
                 let op = annihilate(mode);
                 less.push(dense.connect(&op, source, 0.0).expect("connect"));
                 let mut found = Vec::new();
-                for from in 0..dense.blocks.len() {
+                for from in 0..dense.blocks().len() {
                     let reached = dense.connect(&op, from, 0.0).expect("connect");
                     if let Some((_, matrix)) = reached.into_iter().find(|(to, _)| *to == source) {
                         found.push((from, matrix));
@@ -714,7 +714,7 @@ mod tests {
                 more.push(found);
             }
             for &energy in energies {
-                let n = dense.blocks[source]
+                let n = dense.blocks()[source]
                     .evals
                     .iter()
                     .position(|e| (e - energy).abs() <= 1e-9)
@@ -726,7 +726,7 @@ mod tests {
                             let Some((_, second)) = by_b.iter().find(|(to, _)| to == target) else {
                                 continue;
                             };
-                            for (m, &e_m) in dense.blocks[*target].evals.iter().enumerate() {
+                            for (m, &e_m) in dense.blocks()[*target].evals.iter().enumerate() {
                                 let kernel = second.get(m, n).conj() * first.get(m, n);
                                 let pole = Complex::from(energy - e_m);
                                 for (k, matrix) in expected.iter_mut().enumerate() {
@@ -742,7 +742,7 @@ mod tests {
                             let Some((_, second)) = by_b.iter().find(|(to, _)| to == target) else {
                                 continue;
                             };
-                            for (m, &e_m) in dense.blocks[*target].evals.iter().enumerate() {
+                            for (m, &e_m) in dense.blocks()[*target].evals.iter().enumerate() {
                                 let kernel = first.get(n, m) * second.get(n, m).conj();
                                 let pole = Complex::from(e_m - energy);
                                 for (k, matrix) in expected.iter_mut().enumerate() {

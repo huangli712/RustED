@@ -341,7 +341,7 @@ pub(super) fn conserved_blocks(
     // what the terms keep: the two spin-resolved numbers, the number and
     // its parity
     let (mut resolved, mut total, mut parity) = (true, true, true);
-    for term in &hamiltonian.terms {
+    for term in hamiltonian.terms().iter() {
         let (mut up, mut down) = (0isize, 0isize);
         for elem in &term.ops {
             let id = elem.factor();
@@ -514,7 +514,7 @@ mod tests {
         );
         let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
         let mut found: Vec<f64> = diag
-            .blocks
+            .blocks()
             .iter()
             .flat_map(|block| block.evals.iter().copied())
             .collect();

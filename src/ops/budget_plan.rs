@@ -229,11 +229,11 @@ pub(super) fn scan_bounds(dim: usize, terms: usize) -> Option<Bounds> {
 /// Returns `None` when the bound does not fit a `usize`.
 pub(super) fn compiled_bytes(expr: &Expr) -> Option<usize> {
     let steps = expr
-        .terms
+        .terms()
         .iter()
         .try_fold(0usize, |sum, term| sum.checked_add(term.ops.len()))?;
     size_of::<Compiled>()
-        .checked_mul(expr.terms.len())?
+        .checked_mul(expr.terms().len())?
         .checked_add(size_of::<Step>().checked_mul(steps)?)
 }
 

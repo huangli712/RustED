@@ -89,16 +89,15 @@ impl Expr {
             }
         }
         let table = TransitionTable::from_entries(entries);
-        Ok(Expr {
-            terms,
-            cache: Some(Cached::new(
-                space.clone(),
-                sector.states().to_vec(),
-                sector.states().to_vec(),
-                None,
-                table,
-            )),
-        })
+        let mut expr = Expr::from_terms(terms);
+        expr.cache = Some(Cached::new(
+            space.clone(),
+            sector.states().to_vec(),
+            sector.states().to_vec(),
+            None,
+            table,
+        ));
+        Ok(expr)
     }
 
     /// The one-body operator `sum_ab h_ab c_a^dag c_b` on the `modes`,
@@ -279,7 +278,7 @@ mod tests {
         let expr = Expr::from_dense_matrix(&mixed, &all, &a).expect("import");
         let nonzeros = a.raw().iter().filter(|z| **z != Complex::ZERO).count();
         assert_eq!(expr.n_terms(), nonzeros);
-        let diagonal = &expr.terms[0].ops;
+        let diagonal = &expr.terms()[0].ops;
         assert_eq!(diagonal.len(), mixed.n_factors());
     }
 
@@ -357,7 +356,7 @@ mod tests {
         );
         let one = Expr::from_one_body(&space, &ids, &h).expect("expression");
         let non_zero = h.raw().iter().filter(|z| **z != Complex::ZERO).count();
-        assert_eq!(one.terms.len(), non_zero);
+        assert_eq!(one.terms().len(), non_zero);
         let all = Sector::new(&space, &[]).expect("sector");
         one.check_hermitian(&space, &all, 0.0).expect("Hermitian");
         let n1 = Sector::new(&space, &[Charge::NFermion(1)]).expect("sector");

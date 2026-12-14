@@ -50,10 +50,10 @@ impl SpectralQuench {
         let thermal = ThermalState::new(pre, beta)?;
         let post = diagonalize(h1, space, blocks, opts)?;
         let pre = thermal.diagonalized();
-        let mut initial = Vec::with_capacity(post.blocks.len());
-        for (b, block) in post.blocks.iter().enumerate() {
+        let mut initial = Vec::with_capacity(post.blocks().len());
+        for (b, block) in post.blocks().iter().enumerate() {
             // c_sk = sum_p conj(V1[p, k]) V0[p, s]
-            let overlap = block.evecs.adjoint().matmul(&pre.blocks[b].evecs);
+            let overlap = block.evecs.adjoint().matmul(&pre.blocks()[b].evecs);
             let mut scaled = overlap.clone();
             let weights = thermal.weights(b);
             for (s, w) in weights.iter().enumerate() {
@@ -89,7 +89,7 @@ impl SpectralQuench {
     /// `Error::InvalidInput` for a non-finite time.
     pub fn expectation(&self, op: &Expr, grid: &[f64]) -> Result<Vec<Complex>, Error> {
         let mut out = vec![Complex::ZERO; grid.len()];
-        for (b, block) in self.post.blocks.iter().enumerate() {
+        for (b, block) in self.post.blocks().iter().enumerate() {
             let rotated = self
                 .post
                 .rotated(op, b, b, 0.0)?
@@ -113,7 +113,7 @@ impl SpectralQuench {
         grid: &[f64],
     ) -> Result<Vec<Complex>, Error> {
         let b = self.post.index_of(basis)?;
-        let block = &self.post.blocks[b];
+        let block = &self.post.blocks()[b];
         let n = block.basis.len();
         if a.nrows() != n || a.ncols() != n {
             return Err(Error::InvalidInput(format!(
@@ -135,7 +135,7 @@ impl SpectralQuench {
 
     pub fn density_operator(&self, basis: &BlockBasis, t: f64) -> Result<Matrix, Error> {
         let b = self.post.index_of(basis)?;
-        let block = &self.post.blocks[b];
+        let block = &self.post.blocks()[b];
         if !t.is_finite() {
             return Err(Error::InvalidInput(format!(
                 "SpectralQuench: the time {t} is not finite"
@@ -161,7 +161,7 @@ impl SpectralQuench {
         grid: &[f64],
         out: &mut [Complex],
     ) -> Result<(), Error> {
-        let evals = &self.post.blocks[b].evals;
+        let evals = &self.post.blocks()[b].evals;
         let m = &self.initial[b];
         for (i, &t) in grid.iter().enumerate() {
             if !t.is_finite() {
@@ -272,8 +272,8 @@ mod tests {
         let pre = state.diagonalized();
         let n2 = Sector::new(&space, &[Charge::NFermion(2)]).expect("sector");
         let basis = BlockBasis::Fock(n2.clone());
-        let post_block = &rt.post().blocks[2];
-        let pre_block = &pre.blocks[2];
+        let post_block = &rt.post().blocks()[2];
+        let pre_block = &pre.blocks()[2];
         let dim = basis.len();
         // rho0 = V0 w V0^dag / Z in the Fock basis
         let mut rho0 = Matrix::zeros(dim);
@@ -425,7 +425,7 @@ mod tests {
         ];
         for op in &ops {
             let mut expected = vec![Complex::ZERO; GRID.len()];
-            for (b, block) in real.post.blocks.iter().enumerate() {
+            for (b, block) in real.post.blocks().iter().enumerate() {
                 let basis = &block.basis;
                 let dense = op
                     .assemble_projected(&real.post.space, basis, basis, 0.0)

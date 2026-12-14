@@ -21,7 +21,7 @@ impl Expr {
     /// reported by `Expr::transitions`).
     pub fn normalize(&self, space: &Space) -> Expr {
         let mut merged: Vec<Term> = Vec::new();
-        for term in &self.terms {
+        for term in self.terms().iter() {
             let Some(term) = canonical(space, term) else {
                 continue;
             };
@@ -206,14 +206,14 @@ mod tests {
         let normalized = expr.normalize(&space);
         assert_eq!(normalized.n_terms(), 2);
         let hop = normalized
-            .terms
+            .terms()
             .iter()
             .find(|term| term.ops.len() == 2)
             .expect("hopping term");
         assert_eq!(hop.ops, [Elem::Create(ids[0]), Elem::Annihilate(ids[1])]);
         assert_eq!(hop.coef.at(0.0), Complex::from(-1.0));
         let number = normalized
-            .terms
+            .terms()
             .iter()
             .find(|term| term.ops.len() == 1)
             .expect("number term");
@@ -251,7 +251,7 @@ mod tests {
             - Expr::new(Complex::ONE, vec![Elem::Number(ids[0])]);
         let normalized = expr.normalize(&space);
         assert_eq!(normalized.n_terms(), 1);
-        assert_eq!(normalized.terms[0].ops, [Elem::Number(ids[0])]);
+        assert_eq!(normalized.terms()[0].ops, [Elem::Number(ids[0])]);
     }
 
     /// Normalization keeps the transition tables, for random operator
@@ -312,8 +312,8 @@ mod tests {
         let expr = Expr::new(Complex::ONE, vec![Elem::Annihilate(FactorId::new(9))]);
         let normalized = expr.normalize(&space);
         assert_eq!(normalized.n_terms(), 1);
-        assert_eq!(normalized.terms[0].ops, expr.terms[0].ops);
-        assert_eq!(normalized.terms[0].coef.at(0.0), Complex::ONE);
+        assert_eq!(normalized.terms()[0].ops, expr.terms()[0].ops);
+        assert_eq!(normalized.terms()[0].coef.at(0.0), Complex::ONE);
         let all = Sector::new(&space, &[Charge::NFermion(1)]).expect("sector");
         assert!(
             expr.transitions(&space, &all, &all, 0.0)

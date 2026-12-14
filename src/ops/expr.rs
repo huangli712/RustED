@@ -127,7 +127,7 @@ impl Cached {
 #[derive(Clone, Default)]
 pub struct Expr {
     /// The terms of the sum.
-    pub terms: Vec<Term>,
+    terms: Vec<Term>,
 
     /// Transition table precomputed for one block, if any.
     pub(crate) cache: Option<Cached>,
@@ -137,6 +137,11 @@ impl Expr {
     /// The sum of `terms`.
     pub fn from_terms(terms: Vec<Term>) -> Expr {
         Expr { terms, cache: None }
+    }
+
+    /// The terms of the sum.
+    pub fn terms(&self) -> &[Term] {
+        &self.terms
     }
 
     /// The expression with the single term `coef` times `ops`.
