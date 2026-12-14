@@ -12,15 +12,18 @@ mod full_spectrum;
 mod lanczos;
 mod problem;
 mod sc;
+mod sc_nambu;
 mod spectrum;
 mod t0;
 mod types;
 
 pub use full_spectrum::FullSpectrumSolver;
 pub use lanczos::{LanczosReport, LanczosSolver};
-pub use sc::{ScBath, ScImpurityInput, ScImpurityOutput};
+pub use sc::{ScBath, ScImpurityInput};
 pub use t0::GroundStateSolver;
-pub use types::{BathMethod, ImpurityInput, ImpurityOutput, ImpuritySolver, SolverMode};
+pub use types::{
+    BathMethod, ImpurityInput, ImpurityOutput, ImpuritySolver, ScImpurityOutput, SolverMode,
+};
 
 pub use sc::solve_sc_impurity;
 pub use spectrum::solve_impurity;

@@ -15,9 +15,15 @@ use crate::realtime::{EvolutionOpts, OperatorEvolution, TrackSpec};
 /// The step Hamiltonians of the midpoint rule for the driven
 /// Hamiltonian `h(t)`: the step `k` of the `nt` steps of width `dt`
 /// carries the constant `h(t_k + dt / 2)`, `t_k = k dt`. The
-/// coefficients of `h(t)` are frozen at the midpoints.
+/// coefficients of `h(t)` are frozen at the midpoints: a coefficient
+/// that is itself a function of the time is read there and held.
 pub fn midpoint_steps(nt: usize, dt: f64, h: impl Fn(f64) -> Expr) -> Vec<Expr> {
-    (0..nt).map(|k| h((k as f64 + 0.5) * dt)).collect()
+    (0..nt)
+        .map(|k| {
+            let t = (k as f64 + 0.5) * dt;
+            h(t).freeze(t)
+        })
+        .collect()
 }
 
 /// The evolution of the thermal state of `h0` under the driven
@@ -77,11 +83,15 @@ pub fn halving_error(coarse: &OperatorEvolution, fine: &OperatorEvolution) -> Re
 mod tests {
     use super::*;
 
+    use std::sync::Arc;
+
     use fir::complex::Complex;
 
     use crate::basis::{Factor, FactorId, Sector};
 
     use crate::ops::{spin_sminus, spin_splus, spin_sz};
+
+    use crate::ops::{Coef, Term};
 
     /// The angular frequency of the drive.
     const OMEGA: f64 = 2.5;
@@ -277,6 +287,88 @@ mod tests {
             let t = (k as f64 + 0.5) * 0.5;
             assert!((matrix.get(0, 0).re + t).abs() < 1e-14);
             assert!((matrix.get(1, 1).re - t).abs() < 1e-14);
+        }
+    }
+
+    /// The expression with its coefficients made functions of the time,
+    /// `f(t)` times each of them: the time dependence carried by the
+    /// coefficients of the expression and not by the closure `h(t)`.
+    fn timed(expr: &Expr, f: fn(f64) -> f64) -> Expr {
+        Expr::from_terms(
+            expr.terms()
+                .iter()
+                .map(|term| {
+                    let c = term.coef.at(0.0);
+                    Term {
+                        coef: Coef::Time(Arc::new(move |t| c * Complex::from(f(t)))),
+                        ops: term.ops.clone(),
+                    }
+                })
+                .collect(),
+        )
+    }
+
+    /// A drive that carries its time dependence in its coefficients is
+    /// frozen at the midpoints too: whatever the time a step is
+    /// assembled at, it is the Hamiltonian of its midpoint.
+    #[test]
+    fn a_drive_in_the_coefficients_is_frozen_at_the_midpoints() {
+        let site = site();
+        let steps = midpoint_steps(3, 0.5, |_| {
+            timed(&site.sx, amplitude) + timed(&site.sz, field)
+        });
+        for (k, step) in steps.iter().enumerate() {
+            let t = (k as f64 + 0.5) * 0.5;
+            let found = step
+                .assemble(&site.space, &site.sector, &site.sector, t + 7.0)
+                .expect("matrix");
+            let exact = driven(&site, t)
+                .assemble(&site.space, &site.sector, &site.sector, 0.0)
+                .expect("matrix");
+            assert_eq!(found, exact, "the step {k}");
+        }
+    }
+
+    /// The same drive with its time dependence in the coefficients of
+    /// the expression: sampled at the midpoints, the rule is of second
+    /// order as well, while a coefficient read at the start of a step
+    /// makes it of the first one.
+    #[test]
+    fn a_drive_in_the_coefficients_converges_at_second_order() {
+        let (total, beta) = (1.6, 0.8);
+        let site = site();
+        let run = |nt: usize| {
+            let observables = [site.sz.clone(), site.sx.clone()];
+            let tracked = TrackSpec {
+                modes: &[],
+                observables: &observables,
+            };
+            let opts = EvolutionOpts {
+                dt: total / nt as f64,
+                beta,
+                budget: usize::MAX,
+            };
+            drive(
+                &driven(&site, 0.0),
+                |_| timed(&site.sx, amplitude) + timed(&site.sz, field),
+                nt,
+                &site.space,
+                &[BlockBasis::Fock(site.sector.clone())],
+                tracked,
+                &opts,
+            )
+        };
+        let runs: Vec<OperatorEvolution> = [20usize, 40, 80, 160, 320]
+            .iter()
+            .map(|&nt| run(nt).expect("evolution"))
+            .collect();
+        let errors: Vec<f64> = runs
+            .windows(2)
+            .map(|pair| halving_error(&pair[0], &pair[1]).expect("halving error"))
+            .collect();
+        for pair in errors.windows(2) {
+            let ratio = pair[0] / pair[1];
+            assert!(ratio > 3.5 && ratio < 4.5, "{errors:?}");
         }
     }
 }

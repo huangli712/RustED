@@ -10,6 +10,8 @@ mod drive;
 mod evolution;
 mod floquet;
 mod hhg;
+mod history;
+mod kernel;
 mod otoc;
 mod quench;
 mod state;

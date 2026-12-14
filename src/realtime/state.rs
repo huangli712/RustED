@@ -202,8 +202,10 @@ impl<'a, 'b> Run<'a, 'b> {
 /// The evolution of the state `psi` on the block `basis` of `space`
 /// under the piecewise-constant Hamiltonian `steps`: `steps[k]` acts on
 /// `[k dt, (k + 1) dt)`, a driven Hamiltonian being sampled by the
-/// caller at the midpoints of the steps (`midpoint_steps`). The state
-/// is recorded at the step `0` and then every `stride` steps, the
+/// caller at the midpoints of the steps (`midpoint_steps`). A
+/// coefficient of a step that depends on the time is read at the start
+/// `t_k = k dt` of the step and held there. The state is recorded at
+/// the step `0` and then every `stride` steps, the
 /// observables of `opts` measured and the entropy of its subsystem
 /// computed. Every step is one action of `exp_iht` on the state, the
 /// product being the action of the step on the block, certified to the
@@ -235,7 +237,10 @@ pub fn evolve_state(
     let mut state = psi.to_vec();
     run.record(space, basis, 0, dt, &state)?;
     for (k, step) in steps.iter().enumerate() {
-        let action = Action::on_block(space, step, basis, true)?;
+        // a coefficient depending on the time is read at the start of the
+        // step and held there
+        let frozen = step.clone().freeze(k as f64 * dt);
+        let action = Action::on_block(space, &frozen, basis, true)?;
         run.advance(&mut state, dt, &action)?;
         if (k + 1) % stride == 0 {
             run.record(space, basis, k + 1, dt, &state)?;
@@ -356,12 +361,16 @@ pub(super) fn expectation(action: &Action, psi: &[Complex]) -> Result<Complex, E
 mod tests {
     use super::*;
 
+    use std::f64::consts::FRAC_1_SQRT_2;
+
+    use std::sync::Arc;
+
     use crate::basis::{Charge, Factor, Sector, Spin};
     use crate::dense::Matrix;
     use crate::diagonalization::DiagOpts;
     use crate::iterative::EigensolverOpts;
     use crate::models::{Exchange, Hopping, Lattice, Model};
-    use crate::ops::{Elem, Term};
+    use crate::ops::{Coef, Elem, Term};
     use crate::realtime::{EvolutionOpts, SpectralQuench, TrackSpec};
     use crate::stochastic::TpqOpts;
     use crate::symmetry::Translation;
@@ -646,6 +655,39 @@ mod tests {
             let gap = (out.expectations[0][k] - expected).abs();
             assert!(gap <= 1e-8, "the step {n}: {gap:e}");
         }
+    }
+
+    /// A step whose coefficients depend on the time is evaluated at the
+    /// start `t_k = k dt` of the step and held there: `t S^z` on the
+    /// four steps of width `0.5` turns the `sigma^x` eigenstate by
+    /// `dt (t_0 + t_1 + t_2 + t_3)`.
+    #[test]
+    fn a_step_in_coefficients_is_taken_at_the_start_of_its_step() {
+        let space = Space::new(vec![Factor::Spin { site: 0, s2: 1 }]).expect("space");
+        let id = FactorId::new(0);
+        let basis = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
+        fn rising(t: f64) -> Complex {
+            Complex::from(t)
+        }
+        let step = Expr::from_terms(vec![Term {
+            coef: Coef::Time(Arc::new(rising)),
+            ops: vec![Elem::Sz(id)],
+        }]);
+        // the `sigma^x` eigenstate of the eigenvalue `1`, up to a phase
+        let psi = [Complex::from(FRAC_1_SQRT_2); 2];
+        let sigma_x = Expr::from_terms(vec![
+            Term::new(Complex::ONE, vec![Elem::Splus(id)]),
+            Term::new(Complex::ONE, vec![Elem::Sminus(id)]),
+        ]);
+        let opts = StateOpts {
+            observables: vec![sigma_x],
+            ..StateOpts::default()
+        };
+        let steps = vec![step; 4];
+        let out = evolve_state(&space, &steps, &basis, &psi, 0.5, 4, &opts).expect("evolved");
+        let turned: f64 = 0.5 * (0.0 + 0.5 + 1.0 + 1.5);
+        let found = out.expectations[0][1].re;
+        assert!((found - turned.cos()).abs() < 1e-10, "<sigma^x> is {found}");
     }
 
     /// The quench `U = 4 -> 0` of the ring of 8 Hubbard sites from the

@@ -15,7 +15,7 @@ use crate::dense::{Matrix, eigh};
 use crate::error::Error;
 use crate::ops::Expr;
 use crate::realtime::drive::midpoint_steps;
-use crate::realtime::evolution::cumulative;
+use crate::realtime::kernel::cumulative;
 
 /// The floor of the tolerance that gathers the eigenvalues of the
 /// cosine into degenerate clusters.
