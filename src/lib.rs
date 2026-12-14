@@ -56,21 +56,22 @@
 //! bases, `ops` the operator expressions and spin operators, `dense` and
 //! `iterative` the dense and the iterative linear algebra, `lineshape`
 //! the Gaussian, Lorentzian and Voigt line shapes, `diagonalization` the
-//! exact and the partial diagonalization, the thermal states, the
-//! reduced density matrices and the entropies, the Kramers partners and
-//! the static spin observables, `stochastic` the finite-temperature
-//! Lanczos, canonical TPQ and Krylov dynamics, `greens` and
-//! `correlation` the Green's and Lehmann correlation functions,
-//! `realtime` the propagation in time with the level statistics and the
-//! diagonal ensemble of a quench, `symmetry` the conserved charges and
-//! the symmetries cutting a sector into blocks, `atomic` the angular
-//! momentum algebra, crystal fields, Coulomb tensors and atomic data,
-//! `models` the Hubbard, Kanamori, spin, Kondo, spin-boson and impurity
-//! models, `spectroscopy` the X-ray spectra, `bath` the
-//! discretizations, the fits and the symmetries of a star bath,
-//! `solver` the impurity solvers, `dmft` the mean-field loop. The
-//! executable `rusted` takes the commands `dmft`, `impurity`, `spin`,
-//! `quench` and `xas` from `src/cli`; `rusted dmft` picks its
+//! exact and the partial diagonalization and the thermal states,
+//! `entanglement` the reduced density matrices and the entropies,
+//! `statmech` the level statistics and the diagonal ensemble of a quench,
+//! `stochastic` the finite-temperature Lanczos, canonical TPQ and Krylov
+//! dynamics, `greens` and `correlation` the Green's and Lehmann
+//! correlation functions, the response functions and the static spin
+//! observables, `realtime` the propagation in time, `symmetry` the
+//! conserved charges, the Kramers partners and the symmetries cutting a
+//! sector into blocks, `atomic` the angular momentum algebra, crystal
+//! fields, Coulomb tensors and atomic data, `models` the Hubbard,
+//! Kanamori, spin, Kondo, spin-boson and impurity models,
+//! `open_system` the Lindblad master equation, `spectroscopy` the X-ray
+//! spectra, `bath` the discretizations, the fits and the symmetries of a
+//! star bath, `solver` the impurity solvers, `dmft` the mean-field loop.
+//! The executable `rusted` takes the commands `dmft`, `impurity`,
+//! `spin`, `quench` and `xas` from `src/cli`; `rusted dmft` picks its
 //! impurity solver by `--solver`.
 //!
 
@@ -92,6 +93,7 @@ mod grid;
 mod iterative;
 mod lineshape;
 mod models;
+mod open_system;
 mod ops;
 mod realtime;
 mod rng;
@@ -137,10 +139,11 @@ pub use models::{
     BathCoupling, Bond, Exchange, Heisenberg, Hopping, KanamoriParams, Kondo, Lattice,
     LocalHamiltonian, Model, PhononCoupling, PhononSpec, SpinBoson, WannierHr,
 };
+pub use open_system::{Lindblad, LindbladOpts};
 pub use ops::{Coef, Elem, Entry, Expr, SpinComponent, Term, TransitionTable};
 pub use realtime::{
-    EvolutionOpts, Floquet, Hhg, Lindblad, LindbladOpts, OperatorEvolution, Pulse, SpectralQuench,
-    StateOpts, StateTrajectory, TrackSpec, Wigner, WignerWindow,
+    EvolutionOpts, Floquet, Hhg, HhgOpts, OperatorEvolution, Pulse, SpectralQuench, StateOpts,
+    StateTrajectory, TrackSpec, Wigner, WignerWindow,
 };
 pub use shard::Shard;
 pub use solver::{
@@ -166,7 +169,7 @@ pub use symmetry::{
 };
 
 pub use budget::DENSE_BUDGET;
-pub use realtime::LINDBLAD_MAX_DIM;
+pub use open_system::LINDBLAD_MAX_DIM;
 pub use symmetry::SYMMETRY_COMBINATIONS;
 
 pub use atomic::{
@@ -198,13 +201,13 @@ pub use models::{
     kanamori_offdiag_terms, kondo_lattice, kondo_model, lattice_current, spin_boson_model,
     tj_lattice, wannier_hr_to_expr,
 };
+pub use open_system::lindblad;
 pub use ops::{
     apply_elem, apply_term, constant, density_scattering, hermitian_pair, spin_dot,
     spin_scattering, spin_sminus, spin_splus, spin_sz, spin_total_squared, to_dense,
 };
 pub use realtime::{
-    drive, evolve_quench, evolve_state, floquet, floquet_error, halving_error, hhg, lindblad,
-    midpoint_steps, otoc,
+    drive, evolve_quench, evolve_state, floquet, floquet_error, halving_error, hhg, midpoint_steps,
 };
 pub use solver::{solve_impurity, solve_sc_impurity};
 pub use spectroscopy::{
