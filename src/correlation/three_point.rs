@@ -9,14 +9,14 @@
 use fir::complex::Complex;
 
 use crate::basis::{Factor, FactorId};
-use crate::correlation::multi_time::{Chain, Links};
+use crate::correlation::chains::{Chain, Links};
 use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
 
 use crate::budget::DENSE_BUDGET;
 
-use crate::correlation::multi_time::{chains, links};
+use crate::correlation::chains::{chains, links};
 use crate::greens::iomega;
 
 /// Below it the triangle integral is evaluated by its series: the

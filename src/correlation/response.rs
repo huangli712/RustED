@@ -10,14 +10,14 @@ use std::f64::consts::PI;
 
 use fir::complex::Complex;
 
-use crate::correlation::multi_time::oddness;
+use crate::correlation::chains::oddness;
 use crate::dense::Matrix;
 use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::lineshape::Broadening;
 use crate::ops::Expr;
 
-use crate::correlation::bosonic::{leading, leading_pairs, leading_to};
+use crate::correlation::chains::{leading, leading_pairs, leading_to};
 use crate::lineshape::line;
 
 /// The terms of one pair of blocks of a response.

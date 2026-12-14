@@ -9,6 +9,7 @@
 //
 
 mod bosonic;
+mod chains;
 mod multi_time;
 mod nonlinear;
 mod response;

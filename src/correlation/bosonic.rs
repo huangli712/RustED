@@ -6,7 +6,6 @@
 //           the imaginary time and the Matsubara axis
 //
 
-use std::collections::BTreeSet;
 use std::f64::consts::PI;
 
 use fir::complex::Complex;
@@ -17,13 +16,10 @@ use crate::diagonalization::{Diagonalized, ThermalState};
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
 
+use crate::correlation::chains::{leading, leading_pairs, leading_to};
+
 #[cfg(feature = "parallel")]
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
-
-/// The links of the first operators `a` of the pairs `(a, b)` away from
-/// the block they act on: per pair, the blocks `a` leads it to with the
-/// matrix elements between the eigenstates.
-pub(super) type Forward = Vec<Vec<(usize, Matrix)>>;
 
 /// The terms of a pair of blocks of the bosonic correlation functions.
 #[derive(Clone, Debug)]
@@ -279,55 +275,6 @@ fn even(op: &Expr, diag: &Diagonalized) -> bool {
             % 2
             == 0
     })
-}
-
-/// The matrix of the operator leading the block it acts on to the block
-/// `target` among the `links`, `None` when it does not lead there.
-pub(super) fn leading(links: &[(usize, Matrix)], target: usize) -> Option<&Matrix> {
-    links
-        .iter()
-        .find(|(found, _)| *found == target)
-        .map(|(_, matrix)| matrix)
-}
-
-/// The matrix of the operator `op` between the eigenstates of the block
-/// `source` and those of the block `target`, `None` when the operator
-/// does not lead there.
-///
-/// # Errors
-/// Returns the errors of `Diagonalized::connect`.
-pub(super) fn leading_to(
-    diag: &Diagonalized,
-    op: &Expr,
-    source: usize,
-    target: usize,
-) -> Result<Option<Matrix>, Error> {
-    Ok(leading(&diag.connect(op, source, 0.0)?, target).cloned())
-}
-
-/// The block `source` paired with every block the first operators `a`
-/// of the `operators` `(a, b)` lead it to, itself included, with the
-/// links of the `a`: the targets and, per pair, the links to look them
-/// up in.
-///
-/// # Errors
-/// Returns the errors of `Diagonalized::connect`.
-pub(super) fn leading_pairs(
-    diag: &Diagonalized,
-    operators: &[(&Expr, &Expr)],
-    source: usize,
-) -> Result<(BTreeSet<usize>, Forward), Error> {
-    let forward: Forward = operators
-        .iter()
-        .map(|(a, _)| diag.connect(a, source, 0.0))
-        .collect::<Result<_, Error>>()?;
-    let mut targets = BTreeSet::from([source]);
-    for links in &forward {
-        for (target, _) in links {
-            targets.insert(*target);
-        }
-    }
-    Ok((targets, forward))
 }
 
 /// The bosonic correlation functions of the `operators` `(A, B)` on the
