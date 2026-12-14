@@ -10,19 +10,21 @@ use fir::complex::Complex;
 use crate::error::Error;
 use crate::realtime::evolution::OperatorEvolution;
 
-/// `F(t_n) = Tr[rho0 W^dag(t_n) V W(t_n) V]` at `t_n = n dt`,
-/// `n = 0..=nsteps`, of two operators stored by the `evolution`: the
-/// tracked annihilation operators come first, then the observables, the
-/// index space of `OperatorEvolution::expectation`. `V` is taken at
-/// `t = 0`; `W` need not be Hermitian. No parity is required: the
-/// product is of an even parity on its own.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` for an operator out of range.
-pub fn otoc(evolution: &OperatorEvolution, w: usize, v: usize) -> Result<Vec<Complex>, Error> {
-    (0..=evolution.nsteps())
-        .map(|n| evolution.chain(&[(w, n, true), (v, 0, false), (w, n, false), (v, 0, false)]))
-        .collect()
+impl OperatorEvolution {
+    /// `F(t_n) = Tr[rho0 W^dag(t_n) V W(t_n) V]` at `t_n = n dt`,
+    /// `n = 0..=nsteps`, of two operators stored by the evolution: the
+    /// tracked annihilation operators come first, then the observables, the
+    /// index space of `OperatorEvolution::expectation`. `V` is taken at
+    /// `t = 0`; `W` need not be Hermitian. No parity is required: the
+    /// product is of an even parity on its own.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for an operator out of range.
+    pub fn otoc(&self, w: usize, v: usize) -> Result<Vec<Complex>, Error> {
+        (0..=self.nsteps())
+            .map(|n| self.chain(&[(w, n, true), (v, 0, false), (w, n, false), (v, 0, false)]))
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -192,7 +194,7 @@ mod tests {
         );
         let (dense_h, dense_v) = (dense(&space, &h), dense(&space, &v));
         // `W` the first observable, `V` the second
-        let found = otoc(&evolution, 1, 2).expect("otoc");
+        let found = evolution.otoc(1, 2).expect("otoc");
         let expected = reference(
             &dense_h,
             &dense_h,
@@ -206,7 +208,7 @@ mod tests {
         assert!(missed <= 1e-12, "{missed}");
         // `W` the tracked annihilation operator
         let c = Expr::new(Complex::ONE, vec![Elem::Annihilate(mode)]);
-        let found = otoc(&evolution, 0, 2).expect("otoc");
+        let found = evolution.otoc(0, 2).expect("otoc");
         let expected = reference(
             &dense_h,
             &dense_h,
@@ -240,7 +242,7 @@ mod tests {
                 observables: &[w.clone(), v.clone()],
             },
         );
-        let found = otoc(&evolution, 0, 1).expect("otoc");
+        let found = evolution.otoc(0, 1).expect("otoc");
         let expected = reference(
             &dense(space, h),
             &dense(space, h),
@@ -274,7 +276,7 @@ mod tests {
                 observables: std::slice::from_ref(&w),
             },
         );
-        let found = otoc(&evolution, 0, 0).expect("otoc");
+        let found = evolution.otoc(0, 0).expect("otoc");
         let missed = found
             .iter()
             .map(|f| (*f - Complex::ONE).abs())
@@ -295,7 +297,7 @@ mod tests {
                 observables: std::slice::from_ref(&w),
             },
         );
-        let found = otoc(&evolution, 0, 0).expect("otoc");
+        let found = evolution.otoc(0, 0).expect("otoc");
         let missed = found
             .iter()
             .map(|f| (*f - Complex::ONE).abs())
@@ -326,7 +328,7 @@ mod tests {
                     observables: &[w, v],
                 },
             );
-            let found = otoc(&evolution, 0, 1).expect("otoc");
+            let found = evolution.otoc(0, 1).expect("otoc");
             let missed = found
                 .iter()
                 .map(|f| (*f + Complex::ONE).abs())
@@ -356,13 +358,13 @@ mod tests {
         );
         let state = thermal(&h, &space, beta);
         let product_of = |w: &Expr| product(&product(&product(&w.dagger(), &v), w), &v);
-        let found = otoc(&evolution, 1, 2).expect("otoc");
+        let found = evolution.otoc(1, 2).expect("otoc");
         let expected = state.expectation(&product_of(&w)).expect("expectation");
         let missed = (found[0] - expected).abs();
         assert!(missed <= 1e-12, "{missed}");
         // and for the tracked annihilation operator
         let c = Expr::new(Complex::ONE, vec![Elem::Annihilate(mode)]);
-        let found = otoc(&evolution, 0, 2).expect("otoc");
+        let found = evolution.otoc(0, 2).expect("otoc");
         let expected = state.expectation(&product_of(&c)).expect("expectation");
         let missed = (found[0] - expected).abs();
         assert!(missed <= 1e-12, "{missed}");
@@ -389,7 +391,7 @@ mod tests {
                 observables: &[w.clone(), v.clone()],
             },
         );
-        let found = otoc(&evolution, 0, 1).expect("otoc");
+        let found = evolution.otoc(0, 1).expect("otoc");
         // the propagators of `h`
         let dense_h = dense(&space, &h);
         let (e, x) = eigh(&dense_h).expect("eigh");
@@ -428,8 +430,8 @@ mod tests {
                 observables: std::slice::from_ref(&w),
             },
         );
-        assert!(otoc(&evolution, 0, 0).is_ok());
-        assert!(otoc(&evolution, 1, 0).is_err());
-        assert!(otoc(&evolution, 0, 1).is_err());
+        assert!(evolution.otoc(0, 0).is_ok());
+        assert!(evolution.otoc(1, 0).is_err());
+        assert!(evolution.otoc(0, 1).is_err());
     }
 }

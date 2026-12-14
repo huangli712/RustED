@@ -82,23 +82,50 @@ pub struct Hhg {
     pub intensity: Vec<f64>,
 }
 
-/// The current of the state `psi` on the block `basis` of `space`
-/// under the pulse `pulse` along the axis `axis`, and its spectrum:
-/// the Hubbard model of the `lattice`, the `hopping` and the `u`, at
-/// the chemical potential `mu`, driven through the Peierls phases
-/// `A(t) d` of its bonds.
+/// The drive of `hhg` and the spectrum asked of it.
+#[derive(Clone, Debug)]
+pub struct HhgOpts {
+    /// The pulse driving the lattice.
+    pub pulse: Pulse,
+
+    /// The axis `axis` of the lattice the vector potential is along.
+    pub axis: usize,
+
+    /// The width `dt` of a step.
+    pub dt: f64,
+
+    /// The number `nt` of the steps: the record holds `nt + 1` values.
+    pub nt: usize,
+
+    /// The frequencies `omega` of the spectrum, at least one.
+    pub omegas: Vec<f64>,
+
+    /// The width `window` of the Gaussian window of the spectrum.
+    pub window: f64,
+
+    /// The largest number `krylov` of the vectors of a step, as the one
+    /// of `PropagatorOpts`.
+    pub krylov: usize,
+}
+
+/// The current of the state `psi` on the block `basis` of `space` under
+/// the pulse `opts.pulse` along the axis `opts.axis` of the lattice, and
+/// its spectrum: the Hubbard model of the `lattice`, the `hopping` and
+/// the `u`, at the chemical potential `mu`, driven through the Peierls
+/// phases `A(t) d` of its bonds.
 ///
-/// The step `k` of the width `dt` is driven by the Peierls Hamiltonian
-/// of the vector potential at the midpoint of the step, `(k + 1/2) dt`,
-/// the state going from one end of a step to the other by `exp_iht`
-/// with at most `krylov` vectors. At the end `t_k = k dt` of a step,
-/// the first record being the instant `0`, the current operator
-/// `J_axis = dH / dA` is taken at `A(t_k)` and its expectation value
-/// on the state of that instant is recorded, `nt + 1` values. The
-/// spectrum is
+/// The step `k` of the width `opts.dt` is driven by the Peierls
+/// Hamiltonian of the vector potential at the midpoint of the step,
+/// `(k + 1/2) dt`, the state going from one end of a step to the other by
+/// `exp_iht` with at most `opts.krylov` vectors. At the end `t_k = k dt`
+/// of a step, the first record being the instant `0`, the current
+/// operator `J_axis = dH / dA` is taken at `A(t_k)` and its expectation
+/// value on the state of that instant is recorded, `opts.nt + 1` values.
+/// The spectrum is
 /// `I(omega) = omega^2 |sum_k (J_k - J_bar) w(t_k) e^{i omega t_k} dt|^2`,
 /// `J_bar` the mean of the record and `w(t) = exp[-(t - t0)^2 / (2 window^2)]`
-/// the window, at every `omega` of `omegas`, whatever the frequency.
+/// the window of the width `opts.window`, at every `omega` of
+/// `opts.omegas`, whatever the frequency.
 /// The state `psi` is the one before the pulse; the current keeps
 /// oscillating after the pulse, so the record should outlast it by
 /// several windows.
@@ -124,35 +151,29 @@ pub fn hhg(
     hopping: &Hopping,
     u: &[f64],
     mu: f64,
-    pulse: &Pulse,
-    axis: usize,
-    dt: f64,
-    nt: usize,
-    omegas: &[f64],
-    window: f64,
-    krylov: usize,
+    opts: &HhgOpts,
 ) -> Result<Hhg, Error> {
-    check("hhg", basis, psi, dt, 1)?;
-    if nt == 0 {
+    check("hhg", basis, psi, opts.dt, 1)?;
+    if opts.nt == 0 {
         return Err(Error::InvalidInput(
             "hhg: at least one step is needed".to_owned(),
         ));
     }
-    positive("frequency of the pulse", pulse.omega)?;
-    positive("width of the envelope", pulse.sigma)?;
-    positive("window", window)?;
-    if !pulse.e0.is_finite() || !pulse.t0.is_finite() {
+    positive("frequency of the pulse", opts.pulse.omega)?;
+    positive("width of the envelope", opts.pulse.sigma)?;
+    positive("window", opts.window)?;
+    if !opts.pulse.e0.is_finite() || !opts.pulse.t0.is_finite() {
         return Err(Error::InvalidInput(format!(
             "hhg: e0 and t0 must be finite, got {} and {}",
-            pulse.e0, pulse.t0
+            opts.pulse.e0, opts.pulse.t0
         )));
     }
-    if omegas.is_empty() {
+    if opts.omegas.is_empty() {
         return Err(Error::InvalidInput(
             "hhg: at least one frequency is needed".to_owned(),
         ));
     }
-    if let Some(bad) = omegas.iter().find(|omega| !omega.is_finite()) {
+    if let Some(bad) = opts.omegas.iter().find(|omega| !omega.is_finite()) {
         return Err(Error::InvalidInput(format!(
             "hhg: every frequency must be finite, got {bad}"
         )));
@@ -164,52 +185,68 @@ pub fn hhg(
         )));
     }
     // the model of the lattice: its space must be the one of the block
-    let still = hubbard_peierls(lattice, hopping, u, mu, axis, 0.0)?;
+    let still = hubbard_peierls(lattice, hopping, u, mu, opts.axis, 0.0)?;
     if still.space != *space {
         return Err(Error::InvalidInput(
             "hhg: the space is not the one of the lattice".to_owned(),
         ));
     }
     let propagator = PropagatorOpts {
-        krylov,
+        krylov: opts.krylov,
         ..PropagatorOpts::default()
     };
     let mut state = psi.to_vec();
-    let mut time = Vec::with_capacity(nt + 1);
-    let mut current = Vec::with_capacity(nt + 1);
-    for k in 0..=nt {
-        let t = k as f64 * dt;
+    let mut time = Vec::with_capacity(opts.nt + 1);
+    let mut current = Vec::with_capacity(opts.nt + 1);
+    for k in 0..=opts.nt {
+        let t = k as f64 * opts.dt;
         // the state and the current operator at the same instant
-        let operator = current_at(lattice, hopping, axis, pulse.vector_potential(t))?;
+        let operator = current_at(lattice, hopping, opts.axis, opts.pulse.vector_potential(t))?;
         let action = observable(space, &operator, basis)?;
         current.push(expectation(&action, &state)?.re);
         time.push(t);
-        if k == nt {
+        if k == opts.nt {
             break;
         }
         // the Hamiltonian at the midpoint of the step
-        let mid = (k as f64 + 0.5) * dt;
-        let model = hubbard_peierls(lattice, hopping, u, mu, axis, pulse.vector_potential(mid))?;
+        let mid = (k as f64 + 0.5) * opts.dt;
+        let model = hubbard_peierls(
+            lattice,
+            hopping,
+            u,
+            mu,
+            opts.axis,
+            opts.pulse.vector_potential(mid),
+        )?;
         let action = Action::on_block(space, &model.hamiltonian, basis, true)?;
-        let step = exp_iht(state.len(), |x| action.apply(x), &state, &[dt], &propagator)?;
+        let step = exp_iht(
+            state.len(),
+            |x| action.apply(x),
+            &state,
+            &[opts.dt],
+            &propagator,
+        )?;
         state = step.vectors.into_iter().next().expect("one time");
     }
     // the spectrum: the current about its mean, under the window
     let mean = current.iter().sum::<f64>() / current.len() as f64;
-    let mut intensity = Vec::with_capacity(omegas.len());
-    for &omega in omegas {
+    let mut intensity = Vec::with_capacity(opts.omegas.len());
+    for &omega in &opts.omegas {
         let mut sum = Complex::ZERO;
         for (k, &j) in current.iter().enumerate() {
-            let t = k as f64 * dt;
-            let weight = (-(t - pulse.t0) * (t - pulse.t0) / (2.0 * window * window)).exp();
-            sum += Complex::from((j - mean) * weight * dt) * Complex::from_polar(1.0, omega * t);
+            let t = k as f64 * opts.dt;
+            let weight = (-(t - opts.pulse.t0) * (t - opts.pulse.t0)
+                / (2.0 * opts.window * opts.window))
+                .exp();
+            sum +=
+                Complex::from((j - mean) * weight * opts.dt) * Complex::from_polar(1.0, omega * t);
         }
         intensity.push(omega * omega * sum.abs_sqr());
     }
     Ok(Hhg {
         time,
         current,
-        omega: omegas.to_vec(),
+        omega: opts.omegas.clone(),
         intensity,
     })
 }
@@ -394,13 +431,15 @@ mod tests {
             &hopping,
             &u,
             mu,
-            &DRIVEN,
-            0,
-            dt,
-            nt,
-            &[2.5],
-            2.0,
-            0,
+            &HhgOpts {
+                pulse: DRIVEN,
+                axis: 0,
+                dt,
+                nt,
+                omegas: vec![2.5],
+                window: 2.0,
+                krylov: 0,
+            },
         )
         .expect("the current");
         assert_eq!(found.time.len(), nt + 1);
@@ -479,13 +518,15 @@ mod tests {
             &hopping,
             &u,
             mu,
-            &CHAIN,
-            0,
-            dt,
-            nt,
-            &[1.5],
-            2.0,
-            0,
+            &HhgOpts {
+                pulse: CHAIN,
+                axis: 0,
+                dt,
+                nt,
+                omegas: vec![1.5],
+                window: 2.0,
+                krylov: 0,
+            },
         )
         .expect("the current");
         let picked = REFERENCE.len() - 1;
@@ -530,13 +571,15 @@ mod tests {
             &hopping,
             &u,
             mu,
-            &SPECTRUM,
-            0,
-            dt,
-            nt,
-            &omegas,
-            window,
-            0,
+            &HhgOpts {
+                pulse: SPECTRUM,
+                axis: 0,
+                dt,
+                nt,
+                omegas: omegas.to_vec(),
+                window,
+                krylov: 0,
+            },
         )
         .expect("the spectrum");
         assert_eq!(found.omega, omegas);
@@ -599,13 +642,15 @@ mod tests {
                     hopping,
                     &u,
                     mu,
-                    pulse,
-                    0,
-                    dt,
-                    nt,
-                    omegas,
-                    window,
-                    0,
+                    &HhgOpts {
+                        pulse: *pulse,
+                        axis: 0,
+                        dt,
+                        nt,
+                        omegas: omegas.to_vec(),
+                        window,
+                        krylov: 0,
+                    },
                 )
             };
         let refused = |name: &str, found: Result<Hhg, Error>| match found {
@@ -617,6 +662,16 @@ mod tests {
         };
         let good = |pulse: &Pulse, hopping: &Hopping, omegas: &[f64], window: f64| {
             taken(pulse, hopping, 0.02, 2, omegas, window)
+        };
+        // the drive taken as it is: `DRIVEN` along the axis `0`
+        let drive = || HhgOpts {
+            pulse: DRIVEN,
+            axis: 0,
+            dt: 0.02,
+            nt: 2,
+            omegas: vec![2.5],
+            window: 2.0,
+            krylov: 0,
         };
         refused(
             "omega = 0",
@@ -734,13 +789,7 @@ mod tests {
                 &hopping,
                 &u,
                 mu,
-                &DRIVEN,
-                0,
-                0.02,
-                2,
-                &[2.5],
-                2.0,
-                0,
+                &drive(),
             ),
         );
         let (other, hopping3) = chain(3, 1.0);
@@ -754,13 +803,7 @@ mod tests {
                 &hopping3,
                 &[4.0; 3],
                 mu,
-                &DRIVEN,
-                0,
-                0.02,
-                2,
-                &[2.5],
-                2.0,
-                0,
+                &drive(),
             ),
         );
         // an axis that is not one of the three is that of the builders
@@ -772,13 +815,7 @@ mod tests {
             &hopping,
             &u,
             mu,
-            &DRIVEN,
-            3,
-            0.02,
-            2,
-            &[2.5],
-            2.0,
-            0,
+            &HhgOpts { axis: 3, ..drive() },
         )
         .expect_err("the axis 3");
         assert!(matches!(error, Error::InvalidInput(_)), "{error}");
