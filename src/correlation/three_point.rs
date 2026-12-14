@@ -6,8 +6,6 @@
 //           representation
 //
 
-use std::mem::size_of;
-
 use fir::complex::Complex;
 
 use crate::basis::{Factor, FactorId};
@@ -18,7 +16,6 @@ use crate::ops::{Elem, Expr};
 
 use crate::budget::DENSE_BUDGET;
 
-use crate::budget::ensure;
 use crate::correlation::multi_time::{chains, links};
 use crate::greens::iomega;
 
@@ -28,6 +25,11 @@ const SERIES_LIMIT: f64 = 0.25;
 
 /// The total order of the series of the triangle integral.
 const SERIES_ORDER: usize = 14;
+
+/// The logarithm above which an exponential is a normal number: below
+/// it a Boltzmann weight has underflowed into a subnormal number or into
+/// zero and carries no precision.
+const NORMAL: f64 = -708.0;
 
 /// A channel of the three-point susceptibility.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,8 +134,18 @@ impl ThreePoint {
                     for chain in &region.chains {
                         let a = Complex::from(chain.rates[0]) + latest;
                         let c = Complex::from(chain.rates[1]) + earlier;
-                        let weight = chain.matrix.scale(chain.weight);
-                        sum += weight * triangle(self.beta, a, c);
+                        // the closed form as it is while it is finite and
+                        // the weight of the chain a normal number: at a
+                        // low temperature the rates of a chain make it
+                        // overflow into a value that is not finite and the
+                        // weight underflows, the weight is then taken
+                        // into the exponentials
+                        let value = triangle(self.beta, a, c);
+                        sum += if value.is_finite() && chain.log_weight > NORMAL {
+                            chain.matrix.scale(chain.log_weight.exp()) * value
+                        } else {
+                            chain.matrix * weighted(self.beta, a, c, chain.log_weight)
+                        };
                     }
                 }
                 sum.scale(1.0 / self.z_shift)
@@ -181,6 +193,62 @@ fn triangle(beta: f64, a: Complex, c: Complex) -> Complex {
         (e_x * g_y - g_p) / x
     } else {
         (g_p - g_x) / y
+    };
+    scaled.scale(beta * beta)
+}
+
+/// `e^{log_weight}` times the integral of `triangle`, for a chain whose
+/// closed form overflows or underflows at a low temperature or whose
+/// weight is not a normal number. The weight of the origin of the chain
+/// is taken into every exponential, `w e^q` being `e^{log_weight + q}`.
+/// The weight is the Boltzmann factor of the origin and the rates the
+/// differences of the energies of its states, so these exponentials are
+/// Boltzmann factors of the states of the chain and never overflow: an
+/// origin whose weight underflowed gives the factor of the state the
+/// chain reaches, and no `0 * inf` arises. A relative exponential or a
+/// product is taken as it is while it is finite and its weight a normal
+/// number, and as the difference it stands for otherwise, whose terms
+/// are then too far apart for the subtraction to lose anything. The
+/// forms of the closed form are those of `triangle`.
+fn weighted(beta: f64, a: Complex, c: Complex, log_weight: f64) -> Complex {
+    let x = a.scale(beta);
+    let y = c.scale(beta);
+    let p = x + y;
+    let (dx, dy, dp) = (x.abs(), y.abs(), p.abs());
+    let weight = log_weight.exp();
+    let origin = Complex::from(weight);
+    // `w e^q`: the phase of `q` on the magnitude of the weight
+    let exponential = |q: Complex| Complex::from_polar((log_weight + q.re).exp(), q.im);
+    // whether `w e^q` is a normal number
+    let normal = |q: Complex| log_weight + q.re > NORMAL;
+    // `w exprel(q)`, `(w e^q - w) / q` once `exprel(q)` overflows or the
+    // weight is not a normal number
+    let relative = |q: Complex| {
+        let direct = q.exprel();
+        if direct.is_finite() && normal(Complex::ZERO) {
+            direct.scale(weight)
+        } else if q == Complex::ZERO {
+            origin
+        } else {
+            (exponential(q) - origin) / q
+        }
+    };
+    // `w e^x exprel(y)`, `(w e^{x + y} - w e^x) / y` once `exprel(y)`
+    // overflows or `w e^x` is not a normal number
+    let product = |x: Complex, y: Complex| {
+        let direct = y.exprel();
+        if direct.is_finite() && (y == Complex::ZERO || normal(x)) {
+            exponential(x) * direct
+        } else {
+            (exponential(x + y) - exponential(x)) / y
+        }
+    };
+    let scaled = if dp >= dx && dp >= dy {
+        (product(x, y) - relative(x)) / p
+    } else if dx >= dy {
+        (product(x, y) - relative(p)) / x
+    } else {
+        (relative(p) - relative(x)) / y
     };
     scaled.scale(beta * beta)
 }
@@ -252,7 +320,7 @@ pub fn three_point(
     let diag = ts.diagonalized();
     let (one, two, three, four) = opts.modes;
     for id in [one, two, three, four] {
-        if !diag.space.original_order().contains(&id) {
+        if !diag.space.storage_order().contains(&id) {
             return Err(Error::InvalidInput(format!("three_point: no mode {id:?}")));
         }
         if !matches!(*diag.space.factor(id), Factor::Fermion { .. }) {
@@ -264,9 +332,7 @@ pub fn three_point(
     let (operators, sign, ordering) = definition(channel, opts.modes);
     let linked: Links = links(diag, &operators)?;
     let region = |positions: &[usize], sign: f64, latest_is_first: bool| -> Result<Region, Error> {
-        let found = chains(ts, &linked, positions, 3, Complex::from(sign));
-        let requested = found.len() * size_of::<Chain>();
-        ensure(requested, opts.budget)?;
+        let found = chains(ts, &linked, positions, 3, Complex::from(sign), opts.budget)?;
         Ok(Region {
             chains: found,
             latest_is_first,
@@ -391,6 +457,58 @@ mod tests {
         }
     }
 
+    /// `e^{log_weight}` times `raw_triangle`, the factor taken into the
+    /// exponentials: a Boltzmann factor against a rate that overflows the
+    /// exponential stays finite, which the raw form does not at a low
+    /// temperature.
+    fn scaled_triangle(beta: f64, a: Complex, c: Complex, log_weight: f64) -> Complex {
+        let origin = Complex::from(log_weight.exp());
+        let exponential = |q: Complex| Complex::from_polar((log_weight + q.re).exp(), q.im);
+        // `e^{log_weight} (e^q - 1) / q`, `e^{log_weight}` at `q = 0`
+        let relative = |q: Complex| {
+            let direct = q.exprel();
+            if direct.is_finite() && log_weight > NORMAL {
+                origin * direct
+            } else if q == Complex::ZERO {
+                origin
+            } else {
+                (exponential(q) - origin) / q
+            }
+        };
+        let (x, y) = (a.scale(beta), c.scale(beta));
+        ((relative(x + y) - relative(x)) / y).scale(beta * beta)
+    }
+
+    /// The closed form of the atom divided by `e^{beta mu}`, its
+    /// Boltzmann factors inside the triangle integrals: finite at a low
+    /// temperature, where `closed` overflows.
+    fn scaled(channel: ThreePointChannel, u: f64, mu: f64, beta: f64, w1: f64, w2: f64) -> Complex {
+        // the partition function without `e^{beta mu}`
+        let z = 2.0 + (-beta * mu).exp() + (-beta * (u - mu)).exp();
+        let i1 = Complex::new(0.0, w1);
+        let i2 = Complex::new(0.0, w2);
+        let (k, m) = (Complex::from(u - mu), Complex::from(mu));
+        // the logarithm of the weight of the doubly occupied level
+        let double = -beta * (u - mu);
+        match channel {
+            ThreePointChannel::Pp => {
+                (scaled_triangle(beta, k - i1, -m - i2, double)
+                    + scaled_triangle(beta, k - i2, -m - i1, double))
+                    / Complex::from(z)
+            }
+            ThreePointChannel::Ph => {
+                (scaled_triangle(beta, k - i1, -k + i2, double)
+                    - scaled_triangle(beta, -k + i2, k - i1, 0.0))
+                    / Complex::from(z)
+            }
+            ThreePointChannel::CrossedPh => {
+                -(scaled_triangle(beta, -m - i1, m + i2, 0.0)
+                    + scaled_triangle(beta, -k + i2, k - i1, 0.0))
+                    / Complex::from(z)
+            }
+        }
+    }
+
     /// The nodes and the weights of the Gauss-Legendre rule of `n`
     /// points on `(0, 1)`.
     fn rule(n: usize) -> (Vec<f64>, Vec<f64>) {
@@ -459,6 +577,53 @@ mod tests {
         }
     }
 
+    /// At a low temperature a rate of a chain underflows the exponential
+    /// of the closed form of the triangle integral while another
+    /// overflows its relative exponential, and the weight of an origin
+    /// underflows, which lost the chain: the Hubbard atom at
+    /// `beta = 2000` keeps its closed forms. They are taken divided by
+    /// `e^{beta mu}`, which stays finite, and compared point by point,
+    /// a `NaN` failing.
+    #[test]
+    fn the_hubbard_atom_keeps_its_closed_forms_at_a_low_temperature() {
+        let (u, mu) = (1.3, 0.5);
+        let channels = [
+            ThreePointChannel::Pp,
+            ThreePointChannel::Ph,
+            ThreePointChannel::CrossedPh,
+        ];
+        // the divided closed form is the closed form
+        let beta = 7.0;
+        for channel in channels {
+            for (n1, n2) in pairs() {
+                let (w1, w2) = (iomega(beta, n1), iomega(beta, n2));
+                let direct = closed(channel, u, mu, beta, w1, w2);
+                let divided = scaled(channel, u, mu, beta, w1, w2);
+                assert!(
+                    (direct - divided).abs() < 1e-12,
+                    "{channel:?} ({n1}, {n2}): {direct} vs {divided}"
+                );
+            }
+        }
+
+        let beta = 2000.0;
+        assert!((u - mu) * beta > 710.0 && mu * beta > 710.0);
+        let state = atom(u, mu, beta);
+        for channel in channels {
+            let found = three_point(&state, channel, &ThreePointOpts::new(ATOM))
+                .expect("three point")
+                .imfreq(&pairs());
+            for (&(n1, n2), &value) in pairs().iter().zip(&found) {
+                let expected = scaled(channel, u, mu, beta, iomega(beta, n1), iomega(beta, n2));
+                let error = (value - expected).abs();
+                assert!(
+                    error < 1e-11 * (1.0 + expected.abs()),
+                    "{channel:?} ({n1}, {n2}): {value} vs {expected}"
+                );
+            }
+        }
+    }
+
     /// The triangle integral is the quadrature of its integrand, on
     /// generic, resonant, small, large and vanishing arguments.
     #[test]
@@ -491,6 +656,62 @@ mod tests {
             let error = (found - expected).abs() / expected.abs().max(1e-300);
             assert!(error < 1e-13, "({a:?}, {c:?}): {found:?} vs {expected:?}");
         }
+    }
+
+    /// The weighted triangle integral at the rates that make the closed
+    /// form of `triangle` overflow, with the weight taken into the
+    /// exponentials: a weight that is a normal number gives the closed
+    /// form again, here by its form in `c`, which stays finite, and an
+    /// origin whose weight underflowed, to `-1600` and to `-900`, gives
+    /// the integral in 80 digits. All are `w (exprel(a + c) - exprel(a))
+    /// / c` over `beta^2`.
+    #[test]
+    fn the_weighted_integral_takes_the_weight_into_the_exponentials() {
+        let beta = 2.0;
+        let a = Complex::new(-1000.0, 0.7).scale(1.0 / beta);
+        let c = Complex::new(1000.0, 0.7).scale(1.0 / beta);
+        assert!(!triangle(beta, a, c).is_finite());
+        // the weight outside: `(exprel(a + c) - exprel(a)) / c` over
+        // `beta^2`
+        let (x, y) = (a.scale(beta), c.scale(beta));
+        let expected = Complex::from(0.3) * ((x + y).exprel() - x.exprel()) / y;
+        let expected = expected.scale(beta * beta);
+        let found = weighted(beta, a, c, 0.3_f64.ln());
+        assert!(
+            (found - expected).abs() < 1e-13 * expected.abs(),
+            "{found} vs {expected}"
+        );
+
+        // `a beta`, `c beta` and the logarithm of a weight that
+        // underflowed
+        for (x, y, log_weight, expected) in [
+            (
+                Complex::new(1600.0, 0.7),
+                Complex::new(-500.0, 0.3),
+                -1600.0,
+                Complex::new(3.823686405002087e-6, 3.221708939530671e-6),
+            ),
+            (
+                Complex::new(1600.0, 0.7),
+                Complex::new(-1600.0, -0.7),
+                -1600.0,
+                Complex::new(1.195945997435077e-6, 1.005543876028519e-6),
+            ),
+            (
+                Complex::new(900.0, 0.7),
+                Complex::new(-800.0, 0.3),
+                -900.0,
+                Complex::new(4.250562869446804e-6, 3.57727407568204e-6),
+            ),
+        ] {
+            let (a, c) = (x.scale(1.0 / beta), y.scale(1.0 / beta));
+            assert!(!triangle(beta, a, c).is_finite());
+            let found = weighted(beta, a, c, log_weight);
+            let error = (found - expected).abs() / expected.abs();
+            assert!(error < 1e-12, "{found} vs {expected}");
+        }
+        // an origin whose whole chain weighs `e^{-800}`: nothing
+        assert!(weighted(beta, a, c, -800.0).abs() == 0.0);
     }
 
     /// The Matsubara function is the Fourier integral of the function

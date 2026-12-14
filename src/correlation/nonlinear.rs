@@ -28,7 +28,7 @@ const ORDERS: [&str; 3] = ["first", "second", "third"];
 /// The response functions of the first, the second and the third order
 /// in the time domain, the real parts.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Nonlinear {
+pub struct NonlinearResponse {
     /// `R^{(1)}(g)`, one value per interval of the `first`.
     pub first: Vec<f64>,
 
@@ -102,7 +102,7 @@ impl Between {
         let tolerance = HERMITICITY_TOLERANCE * norm.sqrt();
         if worst > tolerance {
             return Err(Error::InvalidInput(format!(
-                "response_functions: {what} is not Hermitian: {worst:e} against {tolerance:e}"
+                "nonlinear_response: {what} is not Hermitian: {worst:e} against {tolerance:e}"
             )));
         }
         Ok(())
@@ -305,7 +305,7 @@ fn intervals(name: &str, index: usize, g: &[f64]) -> Result<(), Error> {
     for (j, &gap) in g.iter().enumerate() {
         if !gap.is_finite() || gap <= 0.0 {
             return Err(Error::InvalidInput(format!(
-                "response_functions: {name}[{index}]: g_{} = {gap} is not finite and positive",
+                "nonlinear_response: {name}[{index}]: g_{} = {gap} is not finite and positive",
                 j + 1
             )));
         }
@@ -342,7 +342,7 @@ fn real(values: [Vec<Complex>; 3], weights: [Vec<f64>; 3]) -> Result<[Vec<f64>; 
             let imag = value.im.abs();
             if imag > REAL_TOLERANCE * scale {
                 return Err(Error::InvalidInput(format!(
-                    "response_functions: {}[{index}] is not real: {imag:e} over {scale:e}",
+                    "nonlinear_response: {}[{index}] is not real: {imag:e} over {scale:e}",
                     ORDERS[order]
                 )));
             }
@@ -389,7 +389,7 @@ fn real(values: [Vec<Complex>; 3], weights: [Vec<f64>; 3]) -> Result<[Vec<f64>; 
 /// response function that is not real; `Error::CapacityExceeded` when
 /// the dimension exceeds the dense budget; and the errors of
 /// `Diagonalized::connect`.
-pub fn response_functions(
+pub fn nonlinear_response(
     thermal: &ThermalState,
     diagonalized: &Diagonalized,
     a: &Expr,
@@ -397,7 +397,7 @@ pub fn response_functions(
     first: &[f64],
     second: &[[f64; 2]],
     third: &[[f64; 3]],
-) -> Result<Nonlinear, Error> {
+) -> Result<NonlinearResponse, Error> {
     let points: [Vec<Vec<f64>>; 3] = [
         first.iter().map(|&g| vec![g]).collect(),
         second.iter().map(|g| g.to_vec()).collect(),
@@ -417,7 +417,7 @@ pub fn response_functions(
             .all(|(block, own)| block.evals.len() == own.evals.len());
     if !same {
         return Err(Error::InvalidInput(
-            "response_functions: the diagonalization is not the one of the thermal state"
+            "nonlinear_response: the diagonalization is not the one of the thermal state"
                 .to_owned(),
         ));
     }
@@ -462,7 +462,7 @@ pub fn response_functions(
         weights[order] = size;
     }
     let [first, second, third] = real(values, weights)?;
-    Ok(Nonlinear {
+    Ok(NonlinearResponse {
         first,
         second,
         third,
@@ -605,7 +605,7 @@ mod tests {
         let blocks: Vec<BlockBasis> = (0..=sites)
             .map(|down| {
                 BlockBasis::Fock(
-                    Sector::new(space, &[Charge::Sz(sites as isize - 2 * down as isize)])
+                    Sector::new(space, &[Charge::Sz2(sites as isize - 2 * down as isize)])
                         .expect("the sector"),
                 )
             })
@@ -617,7 +617,7 @@ mod tests {
         ThermalState::new(diag, beta).expect("the thermal state")
     }
 
-    /// A value of `response_functions` against the definition `literal`
+    /// A value of `nonlinear_response` against the definition `literal`
     /// takes on the same point, to `1e-12`, and not vanishing.
     fn near(h: &Matrix, a: &Matrix, b: &Matrix, beta: f64, g: &[f64], value: f64) {
         let expected = literal(h, a, b, beta, g);
@@ -657,7 +657,7 @@ mod tests {
             [(40.0, 0.993760, -3.841440), (2.0, 0.856346, -3.310258)]
         {
             let state = spin_state(&h, &space, 1, beta);
-            let found = response_functions(
+            let found = nonlinear_response(
                 &state,
                 state.diagonalized(),
                 &a,
@@ -723,7 +723,7 @@ mod tests {
         let first = [0.5, 1.1];
         let second = [[0.4, 0.25], [0.9, 0.6], [0.5, 0.6]];
         let third = [[0.7, 0.15, 0.5], [0.6, 0.25, 0.4], [0.4, 0.3, 0.2]];
-        let found = response_functions(
+        let found = nonlinear_response(
             &state,
             state.diagonalized(),
             &a,
@@ -765,7 +765,7 @@ mod tests {
         let state = thermal(&h, &space, beta);
         let first = [0.35];
         let third = [[0.4, 0.3, 0.2], [0.8, 0.1, 0.5]];
-        let found = response_functions(
+        let found = nonlinear_response(
             &state,
             state.diagonalized(),
             &a,
@@ -806,7 +806,7 @@ mod tests {
         let first = [0.3, 1.1];
         let second = [[0.3, 0.5], [0.7, 0.2]];
         let third = [[0.4, 0.3, 0.2], [0.5, 0.15, 0.1]];
-        let found = response_functions(
+        let found = nonlinear_response(
             &state,
             state.diagonalized(),
             &a,
@@ -851,7 +851,7 @@ mod tests {
         // `R^{(1)}(0) = i <[A, A]>` vanishes
         let (step, steps) = (0.005, 12_000);
         let grid: Vec<f64> = (1..=steps).map(|k| k as f64 * step).collect();
-        let found = response_functions(&state, state.diagonalized(), &a, &a, &grid, &[], &[])
+        let found = nonlinear_response(&state, state.diagonalized(), &a, &a, &grid, &[], &[])
             .expect("the response functions");
         for w in [0.0, 0.8] {
             let mut sum = Complex::ZERO;
@@ -886,24 +886,24 @@ mod tests {
         let refused = |error: Error, text: &str| match error {
             Error::InvalidInput(message) => {
                 assert!(
-                    message.starts_with("response_functions:") && message.contains(text),
+                    message.starts_with("nonlinear_response:") && message.contains(text),
                     "{message}"
                 );
             }
             error => panic!("another refusal: {error}"),
         };
         refused(
-            response_functions(&state, diag, &number, &number, &[0.0], &[], &[])
+            nonlinear_response(&state, diag, &number, &number, &[0.0], &[], &[])
                 .expect_err("the interval zero"),
             "first[0]",
         );
         refused(
-            response_functions(&state, diag, &number, &number, &[], &[[0.3, -0.1]], &[])
+            nonlinear_response(&state, diag, &number, &number, &[], &[[0.3, -0.1]], &[])
                 .expect_err("a negative interval"),
             "second[0]",
         );
         refused(
-            response_functions(
+            nonlinear_response(
                 &state,
                 diag,
                 &number,
@@ -916,19 +916,19 @@ mod tests {
             "third[0]",
         );
         refused(
-            response_functions(&state, diag, &number, &number, &[f64::INFINITY], &[], &[])
+            nonlinear_response(&state, diag, &number, &number, &[f64::INFINITY], &[], &[])
                 .expect_err("an infinite interval"),
             "first[0]",
         );
         // a creation operator alone is not Hermitian
         let create = Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(0))]);
         refused(
-            response_functions(&state, diag, &create, &number, &[0.4], &[], &[])
+            nonlinear_response(&state, diag, &create, &number, &[0.4], &[], &[])
                 .expect_err("the perturbation is not Hermitian"),
             "the operator a is not Hermitian",
         );
         refused(
-            response_functions(&state, diag, &number, &create, &[0.4], &[], &[])
+            nonlinear_response(&state, diag, &number, &create, &[0.4], &[], &[])
                 .expect_err("the observable is not Hermitian"),
             "the operator b is not Hermitian",
         );
@@ -936,7 +936,7 @@ mod tests {
         let blocks = fock_blocks(&space);
         let other = diagonalize(&h, &space, &blocks[..1], &DiagOpts::default()).expect("one block");
         refused(
-            response_functions(&state, &other, &number, &number, &[0.4], &[], &[])
+            nonlinear_response(&state, &other, &number, &number, &[0.4], &[], &[])
                 .expect_err("another diagonalization"),
             "not the one of the thermal state",
         );
@@ -980,7 +980,7 @@ mod tests {
         assert_eq!(diag.blocks.len(), 1000);
         let state = ThermalState::new(diag, 5.0).expect("the state");
         let number = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
-        let error = response_functions(
+        let error = nonlinear_response(
             &state,
             state.diagonalized(),
             &number,
@@ -1134,7 +1134,7 @@ mod tests {
                 }
             }
         }
-        let found = response_functions(state, diag, a, b, &points1, &points2, &points3)
+        let found = nonlinear_response(state, diag, a, b, &points1, &points2, &points3)
             .expect("the response functions");
         let l1: f64 = scale1
             .iter()
@@ -1155,7 +1155,7 @@ mod tests {
     }
 
     /// The driven ring against the perturbation series of
-    /// `response_functions`: the three-site Hubbard ring at the flux
+    /// `nonlinear_response`: the three-site Hubbard ring at the flux
     /// `0.2`, where the two-electron ground state is a unique singlet,
     /// started in that state, under `H_0 - lambda E(t) A` with `A` the
     /// hopping over a bond, `B` the double occupancy of a site and the
@@ -1188,7 +1188,7 @@ mod tests {
         let model = hubbard_lattice(&ring, &hopping, &[0.5; 3], 0.0).expect("the model");
         let (space, h) = (&model.space, &model.hamiltonian);
         // two electrons of no spin projection: the sector of the singlet
-        let sector = Sector::new(space, &[Charge::NFermion(2), Charge::Sz(0)]).expect("sector");
+        let sector = Sector::new(space, &[Charge::NFermion(2), Charge::Sz2(0)]).expect("sector");
         let basis = BlockBasis::Fock(sector);
         let diag = diagonalize(h, space, std::slice::from_ref(&basis), &DiagOpts::default())
             .expect("the diagonalization");

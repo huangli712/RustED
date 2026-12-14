@@ -18,8 +18,8 @@ use crate::basis::{Factor, Sector, Space, State};
 use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
 use crate::error::Error;
-use crate::iterative::Csr;
 use crate::ops::{Elem, Expr};
+use crate::sparse::Csr;
 
 use crate::budget::DENSE_BUDGET;
 
@@ -745,7 +745,7 @@ mod tests {
         }])
         .expect("Space::new");
         let all = Sector::new(&space, &[]).expect("sector");
-        let b = space.original_order()[0];
+        let b = space.storage_order()[0];
         let annih = one(Elem::Annihilate(b))
             .assemble(&space, &all, &all, 0.0)
             .expect("assemble");
@@ -777,7 +777,7 @@ mod tests {
         for s2 in 1..=6 {
             let space = Space::new(vec![Factor::Spin { site: 0, s2 }]).expect("Space::new");
             let all = Sector::new(&space, &[]).expect("sector");
-            let s = space.original_order()[0];
+            let s = space.storage_order()[0];
             let block = |elem| {
                 one(elem)
                     .assemble(&space, &all, &all, 0.0)

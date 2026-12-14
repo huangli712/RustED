@@ -5,44 +5,41 @@
 // Purpose : the action of an operator on the vectors of a Fock block
 //
 
-use std::f64::consts::TAU;
 use std::fmt;
 use std::mem::size_of;
-use std::ops::Range;
 use std::sync::OnceLock;
 
-#[cfg(test)]
-use std::cell::Cell;
-
 use fir::complex::Complex;
-#[cfg(feature = "parallel")]
-use rayon::iter::{
-    IndexedParallelIterator, IntoParallelIterator, IntoParallelRefMutIterator, ParallelIterator,
-};
-#[cfg(feature = "parallel")]
-use rayon::slice::ParallelSliceMut;
 
-use crate::basis::{Sector, Space, State};
+use crate::basis::{Sector, Space};
 use crate::blocks::{BlockBasis, Kind};
 use crate::dense::Matrix;
 use crate::error::Error;
-use crate::iterative::Csr;
+use crate::sparse::Csr;
 
-use crate::blocks::{ImageBasis, Orbit2Basis, OrbitBasis, OrbitTables};
-use crate::ops::step::Step;
-use crate::ops::{Compiled, Entry, Expr, TransitionTable};
+use crate::blocks::{ImageBasis, Orbit2Basis, OrbitBasis};
+use crate::ops::Expr;
+
+use super::budget_plan::{Bounds, Stage};
+use super::fock_rows::FockRows;
+use super::stream_check::Column;
 
 use crate::budget::DENSE_BUDGET;
-use crate::ops::HERMITICITY_TOLERANCE;
+
+use super::budget_plan::ROWS;
 
 use crate::budget::ensure;
-use crate::ops::carried;
 use crate::ops::compile;
 use crate::ops::step::adjoint_of;
 
-/// Rows of one task of the product: the rows are handed to the threads
-/// in slices of this many, the sum of a row is never split.
-const ROWS: usize = 4096;
+use super::budget_plan::{
+    compiled_bytes, csr_bounds, exceeded, note, scan_bounds, table_bounds, workspace_bytes,
+};
+use super::projection::{
+    compressed_diagonal, gather, orbit_coefficient, restrict_images, restrict_transformed, scatter,
+    to_matrix,
+};
+use super::stream_check::{check_by_streaming, count};
 
 /// Smallest block whose product is shared among the threads.
 pub(crate) const PARALLEL_ROWS: usize = 1 << 16;
@@ -51,31 +48,6 @@ pub(crate) const PARALLEL_ROWS: usize = 1 << 16;
 /// sector: the position of a member, the orbit, the rotation and the
 /// sign.
 const ORBIT_BYTES: usize = 3 * size_of::<u32>() + size_of::<i8>();
-
-/// Smallest number of columns a range of a restriction through a dense
-/// transform takes: fewer ranges than threads when the block is narrow.
-#[cfg(feature = "parallel")]
-const RESTRICT_COLUMNS: usize = 64;
-
-/// An application of a term landing outside the sector: its column, the
-/// target state and its value.
-type Outside = (usize, State, Complex);
-
-/// An allocation the tests of the admission tell apart.
-#[derive(Clone, Copy)]
-enum Stage {
-    /// The conversion of a transition table into a sparse matrix.
-    Conversion,
-
-    /// The compilation of the expression.
-    Compilation,
-
-    /// The buffers of the scan of a column.
-    Workspace,
-
-    /// The adjoint of the compiled terms.
-    Adjoint,
-}
 
 /// The action of an operator on the vectors of a block: the product of
 /// the block with a vector and the dimension of the block. A Fock block
@@ -749,7 +721,6 @@ impl<'a> Action<'a> {
         Ok(match self {
             Action::Orbits { fock, basis, .. } => {
                 let tables = basis.tables(fock.sector.len());
-                let k = TAU * basis.momentum as f64 / basis.order as f64;
                 gather(basis.orbits.len(), total, PARALLEL_ROWS, |a| {
                     let members = &tables.members[a];
                     let norm = 1.0 / (members.len() as f64).sqrt();
@@ -757,11 +728,10 @@ impl<'a> Action<'a> {
                         .iter()
                         .enumerate()
                         .map(|(r, &position)| {
-                            let angle = k * r as f64;
                             let coefficient =
                                 Complex::from(f64::from(tables.sign[position as usize]))
                                     .scale(norm)
-                                    * Complex::new(angle.cos(), -angle.sin());
+                                    * basis.phase(r);
                             coefficient.conj() * z[position as usize]
                         })
                         .sum()
@@ -852,372 +822,6 @@ impl fmt::Debug for Action<'_> {
             ),
         }
     }
-}
-
-/// An operator applied row by row on the Fock states of a `sector`: the
-/// adjoint of the operator compiled, applied to the state of every row.
-/// `(O x)_r` is the sum of `conj(a_s) x_s` over the states `|s>` the
-/// adjoint maps `|r>` onto with the coefficient `a_s`, since
-/// `O_rs = <r|O|s> = conj(<s|O^dag|r>)`: the conjugate is taken of the
-/// coefficient times the amplitude as a whole. The expression must map
-/// the sector into itself once its terms are summed.
-#[derive(Debug)]
-pub(crate) struct FockRows<'a> {
-    /// The sector, borrowed.
-    sector: &'a Sector,
-
-    /// The adjoint of the operator at the time `0.0`.
-    adjoint: Vec<Compiled>,
-
-    /// The diagonal of the operator, formed on the first call.
-    diagonal: OnceLock<Vec<f64>>,
-}
-
-impl FockRows<'_> {
-    /// Memory of the compiled adjoint, in bytes, by the capacity of its
-    /// allocations.
-    fn bytes(&self) -> usize {
-        self.adjoint.capacity() * size_of::<Compiled>()
-            + self
-                .adjoint
-                .iter()
-                .map(|term| term.steps.capacity() * size_of::<Step>())
-                .sum::<usize>()
-    }
-
-    /// The diagonal of the operator: for every state the real part of the
-    /// sum of the terms of the adjoint that leave it unchanged, the
-    /// conjugate of the coefficient times the amplitude as in the
-    /// product.
-    fn diagonal(&self) -> &[f64] {
-        self.diagonal.get_or_init(|| {
-            (0..self.sector.len())
-                .map(|row| {
-                    let state = self.sector.state(row);
-                    let mut sum = Complex::ZERO;
-                    for term in &self.adjoint {
-                        if let Some((target, amplitude)) = chain(&term.steps, state)
-                            && target == state
-                        {
-                            sum += (term.coef * Complex::from(amplitude)).conj();
-                        }
-                    }
-                    sum.re
-                })
-                .collect()
-        })
-    }
-
-    /// The product with `x`, the rows in slices of `ROWS`, the sum of
-    /// every row in the order of the terms whatever the threads.
-    fn apply(&self, x: &[Complex], min_rows: usize) -> Result<Vec<Complex>, Error> {
-        let dim = self.sector.len();
-        if x.len() != dim {
-            return Err(Error::InvalidInput(format!(
-                "Action::apply: the vector has {} elements, the block {dim} states",
-                x.len()
-            )));
-        }
-        let mut y = vec![Complex::ZERO; dim];
-        #[cfg(feature = "parallel")]
-        if dim >= min_rows {
-            y.par_chunks_mut(ROWS)
-                .enumerate()
-                .for_each(|(index, rows)| self.product(rows, x, index * ROWS));
-            return Ok(y);
-        }
-        #[cfg(not(feature = "parallel"))]
-        let _ = min_rows;
-        for (index, rows) in y.chunks_mut(ROWS).enumerate() {
-            self.product(rows, x, index * ROWS);
-        }
-        Ok(y)
-    }
-
-    /// The rows `first..` of the product: every term of the adjoint
-    /// applied to the state of the row, its contribution looked up when
-    /// it moves the state.
-    fn product(&self, y: &mut [Complex], x: &[Complex], first: usize) {
-        for (offset, out) in y.iter_mut().enumerate() {
-            let row = first + offset;
-            let state = self.sector.state(row);
-            let mut sum = Complex::ZERO;
-            for term in &self.adjoint {
-                let Some((target, amplitude)) = chain(&term.steps, state) else {
-                    continue;
-                };
-                // a term that leaves the state unchanged needs no lookup;
-                // one that moves it outside the sector, alone or against
-                // others, contributes nothing
-                let column = if target == state {
-                    row
-                } else if let Some(column) = self.sector.position(target) {
-                    column
-                } else {
-                    continue;
-                };
-                sum += (term.coef * Complex::from(amplitude)).conj() * x[column];
-            }
-            *out = sum;
-        }
-    }
-}
-
-/// The bytes a candidate allocates at its peak and holds once built.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Bounds {
-    /// Largest number of bytes alive at the same time while the
-    /// candidate is built, the representation itself included.
-    peak: usize,
-
-    /// Number of bytes the built representation holds.
-    resident: usize,
-}
-
-impl Bounds {
-    /// Whether both stay within the allowances.
-    fn within(self, peak: usize, resident: usize) -> bool {
-        self.peak <= peak && self.resident <= resident
-    }
-}
-
-/// What the scan of the columns with the compiled terms counts: the
-/// applications landing inside and outside of the sector, and the
-/// entries left in the sector once they are merged.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Counts {
-    /// Applications landing inside the sector.
-    inside: usize,
-
-    /// Applications landing outside of the sector.
-    outside: usize,
-
-    /// Merged entries of the sector, the zeros dropped.
-    entries: usize,
-}
-
-/// The buffers of the scan of one column: the applications landing
-/// inside and outside of the sector, and their merged forms.
-struct Column {
-    /// The applications landing inside, in the order of the terms.
-    entries: Vec<Entry>,
-
-    /// The applications landing outside, in the order of the terms.
-    outside: Vec<Outside>,
-
-    /// The applications inside merged by row, the zeros dropped.
-    merged: Vec<Entry>,
-
-    /// The applications outside merged by target state.
-    leaks: Vec<Outside>,
-}
-
-impl Column {
-    /// The buffers of the scan of a column by `terms` terms: one
-    /// application of each kind per term at most, and their merged
-    /// forms.
-    fn new(terms: usize) -> Column {
-        note(Stage::Workspace);
-        Column {
-            entries: Vec::with_capacity(terms),
-            outside: Vec::with_capacity(terms),
-            merged: Vec::with_capacity(terms),
-            leaks: Vec::with_capacity(terms),
-        }
-    }
-
-    /// Scan the column `col` with the compiled `terms`: the applications
-    /// landing inside and outside, as `Expr::scan` applies them.
-    fn scan(&mut self, sector: &Sector, terms: &[Compiled], col: usize) {
-        self.entries.clear();
-        self.outside.clear();
-        let state = sector.state(col);
-        for term in terms {
-            let Some((target, amplitude)) = chain(&term.steps, state) else {
-                continue;
-            };
-            let value = term.coef * Complex::from(amplitude);
-            // a term that leaves the state unchanged lands on the column
-            // itself, without a lookup
-            let row = if target == state {
-                Some(col)
-            } else {
-                sector.position(target)
-            };
-            match row {
-                Some(row) => self.entries.push(Entry { row, col, value }),
-                None => self.outside.push((col, target, value)),
-            }
-        }
-    }
-
-    /// Merge the applications of the scanned column: the entries of
-    /// equal rows summed in the order of the scan and the zeros dropped,
-    /// as the transition table merges them; the applications outside
-    /// summed per target state, as `Expr::transitions` sums them before
-    /// it refuses a leak.
-    fn merge(&mut self) {
-        self.entries.sort_by_key(|entry| entry.row);
-        self.merged.clear();
-        for entry in self.entries.iter().copied() {
-            match self.merged.last_mut() {
-                Some(last) if last.row == entry.row => last.value += entry.value,
-                _ => self.merged.push(entry),
-            }
-        }
-        self.merged.retain(|entry| entry.value != Complex::ZERO);
-        self.outside.sort_by_key(|&(_, target, _)| target);
-        self.leaks.clear();
-        let mut first = 0;
-        while first < self.outside.len() {
-            let (col, target) = (self.outside[first].0, self.outside[first].1);
-            let last = first + self.outside[first..].partition_point(|e| e.1 == target);
-            let sum = carried(self.outside[first..last].iter().map(|e| e.2));
-            self.leaks.push((col, target, sum));
-            first = last;
-        }
-    }
-}
-
-/// The Hermiticity test of a range of columns: the worst violation and
-/// the squares of the merged entries.
-struct Violation {
-    /// Largest `|H_rc - conj(H_cr)|` met.
-    worst: f64,
-
-    /// The merged entries, for the Frobenius norm.
-    squares: Squares,
-}
-
-/// The Frobenius norm of values met one by one: their largest magnitude
-/// and the sum of the squared magnitudes over its square, scaled afresh
-/// when a larger magnitude comes, as `norm_scale` scales them.
-#[derive(Clone, Copy, Debug, Default)]
-struct Squares {
-    /// Largest magnitude met.
-    scale: f64,
-
-    /// Sum of the squared magnitudes over the square of `scale`.
-    total: f64,
-}
-
-impl Squares {
-    /// Take the value into the sum.
-    fn add(&mut self, value: &Complex) {
-        let magnitude = value.abs();
-        if magnitude == 0.0 {
-            return;
-        }
-        if !magnitude.is_finite() {
-            // beyond the largest number the normalized sum stays empty
-            self.scale = magnitude;
-            self.total = 0.0;
-        } else if self.scale.is_finite() {
-            if self.scale == 0.0 {
-                self.scale = magnitude;
-                self.total = 1.0;
-            } else if magnitude <= self.scale {
-                self.total += (magnitude / self.scale).powi(2);
-            } else {
-                self.total = self.total * (self.scale / magnitude).powi(2) + 1.0;
-                self.scale = magnitude;
-            }
-        }
-    }
-
-    /// Take the values of `other` into the sum.
-    fn merge(&mut self, other: Squares) {
-        if other.scale == 0.0 {
-            return;
-        }
-        if self.scale == 0.0 || !other.scale.is_finite() {
-            *self = other;
-        } else if self.scale.is_finite() && other.scale <= self.scale {
-            self.total += other.total * (other.scale / self.scale).powi(2);
-        } else if self.scale.is_finite() {
-            self.total = self.total * (self.scale / other.scale).powi(2) + other.total;
-            self.scale = other.scale;
-        }
-    }
-
-    /// The norm `scale sqrt(total)`.
-    fn norm(&self) -> f64 {
-        if self.total == 0.0 {
-            self.scale
-        } else {
-            self.scale * self.total.sqrt()
-        }
-    }
-
-    /// The norm over `scale`, `sqrt(total)`.
-    fn normalized(&self) -> f64 {
-        self.total.sqrt()
-    }
-}
-
-/// The allocations started on this thread, one counter per stage.
-#[cfg(test)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Allocations {
-    /// Conversions started.
-    pub(crate) conversions: usize,
-
-    /// Compilations started.
-    pub(crate) compilations: usize,
-
-    /// Column workspaces started.
-    pub(crate) workspaces: usize,
-
-    /// Adjoints started.
-    pub(crate) adjoints: usize,
-}
-
-#[cfg(test)]
-thread_local! {
-    /// The allocations started on this thread.
-    static ALLOCATED: Cell<Allocations> = const {
-        Cell::new(Allocations {
-            conversions: 0,
-            compilations: 0,
-            workspaces: 0,
-            adjoints: 0,
-        })
-    };
-}
-
-/// Count the start of a `stage` on this thread; nothing outside the
-/// tests.
-#[cfg(test)]
-fn note(stage: Stage) {
-    ALLOCATED.with(|allocated| {
-        let mut count = allocated.get();
-        match stage {
-            Stage::Conversion => count.conversions += 1,
-            Stage::Compilation => count.compilations += 1,
-            Stage::Workspace => count.workspaces += 1,
-            Stage::Adjoint => count.adjoints += 1,
-        }
-        allocated.set(count);
-    });
-}
-
-/// Count the start of a `stage` on this thread; nothing outside the
-/// tests.
-#[cfg(not(test))]
-fn note(_: Stage) {}
-
-/// The allocations started on this thread, for the tests of the other
-/// modules.
-#[cfg(test)]
-pub(crate) fn allocations() -> Allocations {
-    ALLOCATED.with(Cell::get)
-}
-
-/// Forget the allocations started so far, for the tests of the other
-/// modules.
-#[cfg(test)]
-pub(crate) fn forget_allocations() {
-    ALLOCATED.with(|allocated| allocated.set(Allocations::default()));
 }
 
 /// The representation of the operator `expr` on the Fock `sector` of
@@ -1377,88 +981,6 @@ fn by_rows<'a>(
     }))
 }
 
-/// The Hermiticity of the compiled `terms` on the Fock states of the
-/// `sector` by streaming, as `Csr::check_hermitian` judges a block:
-/// every entry `H_rc` against `conj(H_cr)` for the columns and the rows
-/// the `held` marks when it is given, for every state otherwise, and the
-/// tolerance over the Frobenius norm of the entries met. The columns are
-/// cut in as many fixed ranges as workspaces of one column fit beside
-/// the `terms_bytes` of the compiled terms and the `beside` bytes the
-/// caller holds, one range at least, a workspace of `workspace` bytes
-/// each.
-///
-/// # Errors
-/// Returns `Error::CapacityExceeded` when a workspace does not fit, and
-/// `Error::HermiticityViolation` when the operator is not Hermitian.
-fn check_by_streaming(
-    sector: &Sector,
-    terms: &[Compiled],
-    held: Option<&[bool]>,
-    terms_bytes: usize,
-    workspace: usize,
-    peak_allowance: usize,
-    beside: usize,
-) -> Result<(), Error> {
-    let dim = sector.len();
-    let together = |bytes: usize| {
-        bytes
-            .checked_add(beside)
-            .ok_or_else(|| exceeded(usize::MAX, peak_allowance))
-    };
-    // as many fixed ranges of columns as workspaces fit, one at least
-    let slots = peak_allowance.saturating_sub(together(terms_bytes)?) / workspace.max(1);
-    ensure(
-        together(
-            terms_bytes
-                .checked_add(workspace)
-                .ok_or_else(|| exceeded(usize::MAX, peak_allowance))?,
-        )?,
-        peak_allowance,
-    )?;
-    let parts = threads().min(slots);
-    let ranges: Vec<Range<usize>> = (0..parts)
-        .map(|k| k * dim / parts..(k + 1) * dim / parts)
-        .collect();
-    let mut columns: Vec<Column> = (0..parts).map(|_| Column::new(terms.len())).collect();
-    #[cfg(feature = "parallel")]
-    let found: Vec<Violation> = ranges
-        .into_par_iter()
-        .zip(columns.par_iter_mut())
-        .map(|(range, column)| worst_in(sector, terms, range, column, held))
-        .collect();
-    #[cfg(not(feature = "parallel"))]
-    let found: Vec<Violation> = ranges
-        .into_iter()
-        .zip(columns.iter_mut())
-        .map(|(range, column)| worst_in(sector, terms, range, column, held))
-        .collect();
-    drop(columns);
-    let mut worst = 0.0f64;
-    let mut squares = Squares::default();
-    for found in found {
-        worst = worst.max(found.worst);
-        squares.merge(found.squares);
-    }
-    // the criterion of `Csr::check_hermitian`, the sums taken column
-    // by column
-    let norm = squares.norm();
-    let (violation, tolerance) = if norm.is_finite() {
-        (worst, HERMITICITY_TOLERANCE * norm)
-    } else {
-        (
-            worst / squares.scale,
-            HERMITICITY_TOLERANCE * squares.normalized(),
-        )
-    };
-    if violation > tolerance {
-        return Err(Error::HermiticityViolation {
-            violation,
-            tolerance,
-        });
-    }
-    Ok(())
-}
-
 /// The operator `expr` on the Fock states of the `sector`, for its
 /// compression into a structured projection of it: the terms compiled,
 /// the leak rule of `Expr::transitions` run over every state of the
@@ -1529,444 +1051,6 @@ fn compressed<'a>(
     })
 }
 
-/// The coefficient of the state `position` of a momentum block in the
-/// column of its orbit, the entry of the transform of the projection:
-/// `p^{-1/2} A_r e^{-i k r}` from the lookup tables; `position` must be
-/// held.
-fn orbit_coefficient(basis: &OrbitBasis, tables: &OrbitTables, position: usize) -> Complex {
-    let members = &tables.members[tables.orbit_of[position] as usize];
-    let k = TAU * basis.momentum as f64 / basis.order as f64;
-    let angle = k * tables.rotation[position] as f64;
-    Complex::from(f64::from(tables.sign[position])).scale(1.0 / (members.len() as f64).sqrt())
-        * Complex::new(angle.cos(), -angle.sin())
-}
-
-/// The vector over the `total` states of a sector whose element `s` is
-/// the coefficient the `entry` of `s` gives times the element of `x` of
-/// the column it names, zero outside the block: a lift. The states are
-/// walked in slices of `ROWS`, among the threads when they are
-/// `min_rows` at least.
-fn scatter<T>(total: usize, min_rows: usize, x: &[Complex], entry: T) -> Vec<Complex>
-where
-    T: Fn(usize) -> Option<(usize, Complex)> + Sync,
-{
-    let fill = |first: usize, rows: &mut [Complex]| {
-        for (offset, out) in rows.iter_mut().enumerate() {
-            if let Some((a, coefficient)) = entry(first + offset) {
-                *out = coefficient * x[a];
-            }
-        }
-    };
-    let mut out = vec![Complex::ZERO; total];
-    #[cfg(feature = "parallel")]
-    if total >= min_rows {
-        out.par_chunks_mut(ROWS)
-            .enumerate()
-            .for_each(|(index, rows)| fill(index * ROWS, rows));
-        return out;
-    }
-    #[cfg(not(feature = "parallel"))]
-    let _ = min_rows;
-    fill(0, &mut out);
-    out
-}
-
-/// The vector of the `count` columns of a block whose element `a` is
-/// the `entry` of `a`: a restriction. The columns are walked in slices
-/// of `ROWS`, among the threads when the `total` states of the sector
-/// are `min_rows` at least.
-fn gather<T>(count: usize, total: usize, min_rows: usize, entry: T) -> Vec<Complex>
-where
-    T: Fn(usize) -> Complex + Sync,
-{
-    let fill = |first: usize, rows: &mut [Complex]| {
-        for (offset, out) in rows.iter_mut().enumerate() {
-            *out = entry(first + offset);
-        }
-    };
-    let mut out = vec![Complex::ZERO; count];
-    #[cfg(feature = "parallel")]
-    if total >= min_rows {
-        out.par_chunks_mut(ROWS)
-            .enumerate()
-            .for_each(|(index, rows)| fill(index * ROWS, rows));
-        return out;
-    }
-    #[cfg(not(feature = "parallel"))]
-    let _ = (total, min_rows);
-    fill(0, &mut out);
-    out
-}
-
-/// The vector of the columns of a dense `transform` restricted from the
-/// vector `z` over its rows, `y[a] = sum_r conj(T[r, a]) z[r]`: the
-/// columns cut in ranges, every range walking the rows in their order
-/// and reading a row of the transform once, for its columns, the
-/// transform keeping a row contiguous; a range a thread when the rows
-/// are `min_rows` at least. The sum of a column is taken in the order of
-/// the rows on one thread and among any number of them, and nothing is
-/// held beside the vector `y`.
-fn restrict_transformed(
-    transform: &Matrix,
-    rows: usize,
-    min_rows: usize,
-    z: &[Complex],
-) -> Vec<Complex> {
-    let cols = transform.ncols();
-    let raw = transform.raw();
-    let mut y = vec![Complex::ZERO; cols];
-    let range = |first: usize, columns: &mut [Complex]| {
-        let last = first + columns.len();
-        for (r, &value) in z.iter().enumerate() {
-            let row = &raw[r * cols..r * cols + cols];
-            for (out, &entry) in columns.iter_mut().zip(&row[first..last]) {
-                *out += entry.conj() * value;
-            }
-        }
-    };
-    #[cfg(feature = "parallel")]
-    if rows >= min_rows {
-        let parts = threads().min(cols / RESTRICT_COLUMNS).max(1);
-        let width = cols.div_ceil(parts);
-        y.par_chunks_mut(width)
-            .enumerate()
-            .for_each(|(index, columns)| range(index * width, columns));
-        return y;
-    }
-    #[cfg(not(feature = "parallel"))]
-    let _ = (rows, min_rows);
-    range(0, &mut y);
-    y
-}
-
-/// The vector of a parity block restricted from `z`, a vector over the
-/// states of its sector: the column of a fixed state takes `z` on it,
-/// the column of a pair the conjugates of its two coefficients. The
-/// columns are numbered by ascending representative, so the
-/// representatives of a slice of states fill a slice of columns: the
-/// slices are treated together among the threads when the states are
-/// `min_rows` at least.
-fn restrict_images(basis: &ImageBasis, min_rows: usize, z: &[Complex]) -> Vec<Complex> {
-    let total = basis.image.len();
-    let value = |s: usize| {
-        let t = basis.image[s];
-        if t == s {
-            z[s]
-        } else {
-            basis.coefficient(s).conj() * z[s] + basis.coefficient(t).conj() * z[t]
-        }
-    };
-    let mut out = vec![Complex::ZERO; basis.dimension()];
-    #[cfg(feature = "parallel")]
-    if total >= min_rows {
-        let chunks = total.div_ceil(ROWS);
-        let mut starts = Vec::with_capacity(chunks + 1);
-        let mut next = 0usize;
-        for s in 0..total {
-            if s.is_multiple_of(ROWS) {
-                starts.push(next);
-            }
-            if basis.represents(s) {
-                next += 1;
-            }
-        }
-        starts.push(next);
-        let mut parts = Vec::with_capacity(chunks);
-        let mut rest = out.as_mut_slice();
-        for pair in starts.windows(2) {
-            let (head, tail) = rest.split_at_mut(pair[1] - pair[0]);
-            parts.push(head);
-            rest = tail;
-        }
-        parts
-            .into_par_iter()
-            .enumerate()
-            .for_each(|(index, columns)| {
-                let first = index * ROWS;
-                let mut k = 0usize;
-                for s in first..(first + ROWS).min(total) {
-                    if basis.represents(s) {
-                        columns[k] = value(s);
-                        k += 1;
-                    }
-                }
-            });
-        return out;
-    }
-    #[cfg(not(feature = "parallel"))]
-    let _ = min_rows;
-    let mut k = 0usize;
-    for s in 0..total {
-        if basis.represents(s) {
-            out[k] = value(s);
-            k += 1;
-        }
-    }
-    out
-}
-
-/// The diagonal of the operator compressed into a block: one pass of the
-/// row collection over the states held. For a row `r'` the terms of the
-/// adjoint are applied to its state, and a term landing on the column
-/// state `r` with the coefficient `a_r` gives `O[r', r] = conj(a_r)` as
-/// in the product; the element of the diagonal of the column is
-/// `Re(conj(c_r') conj(a_r) c_r)`, `c` the coefficients of the lift.
-/// The conjugate goes with the coefficient of the row, not with the one
-/// of the landing state: otherwise a momentum block of a complex phase
-/// gets the transpose of the operator.
-fn compressed_diagonal(
-    fock: &FockRows<'_>,
-    count: usize,
-    column: impl Fn(usize) -> u32,
-    coefficient: impl Fn(usize) -> Complex,
-) -> Vec<f64> {
-    let sector = fock.sector;
-    let mut diagonal = vec![0.0f64; count];
-    for row in 0..sector.len() {
-        let a = column(row);
-        if a == u32::MAX {
-            continue;
-        }
-        let lifted = coefficient(row).conj();
-        let state = sector.state(row);
-        for term in &fock.adjoint {
-            let Some((target, amplitude)) = chain(&term.steps, state) else {
-                continue;
-            };
-            let other = if target == state {
-                Some(row)
-            } else {
-                sector.position(target)
-            };
-            if let Some(other) = other
-                && column(other) == a
-            {
-                let value = term.coef * Complex::from(amplitude);
-                diagonal[a as usize] += (lifted * value.conj() * coefficient(other)).re;
-            }
-        }
-    }
-    diagonal
-}
-
-/// The sparse matrix of the transition `table` on `dim` states, its
-/// longest row holding at most `longest` entries, checked to be
-/// Hermitian when `check`.
-///
-/// # Errors
-/// Returns the errors of `TransitionTable::to_csr_within` and of
-/// `Csr::check_hermitian`.
-fn to_matrix(
-    table: &TransitionTable,
-    dim: usize,
-    longest: usize,
-    check: bool,
-) -> Result<Csr, Error> {
-    note(Stage::Conversion);
-    let matrix = table.to_csr_within(dim, dim, Some(longest))?;
-    if check {
-        matrix.check_hermitian()?;
-    }
-    Ok(matrix)
-}
-
-/// Scan the columns of the `sector` with the compiled `terms`, column by
-/// column in `workspace`, and count the applications and the merged
-/// entries.
-///
-/// # Errors
-/// Returns the error of `Expr::transitions` for a column the terms map
-/// outside the sector once they are summed.
-fn count(sector: &Sector, terms: &[Compiled], workspace: &mut Column) -> Result<Counts, Error> {
-    let mut counts = Counts::default();
-    for col in 0..sector.len() {
-        workspace.scan(sector, terms, col);
-        workspace.merge();
-        counts.inside += workspace.entries.len();
-        counts.outside += workspace.outside.len();
-        counts.entries += workspace.merged.len();
-        if let Some((col, _, _)) = workspace
-            .leaks
-            .iter()
-            .find(|(_, _, sum)| *sum != Complex::ZERO)
-        {
-            return Err(Error::InvalidInput(format!(
-                "Expr::transitions: a term maps column {col} outside the target sector"
-            )));
-        }
-    }
-    Ok(counts)
-}
-
-/// The Hermiticity test of the columns of `range`, scanned in
-/// `workspace`: the merged entries `H_rc` of every column against
-/// `conj(H_cr)`, the terms applied to the state of the row and summed on
-/// the state of the column, as the transition table of the block would
-/// hold both. With `held`, the columns and the rows it does not mark are
-/// left out: the block of a structured projection.
-fn worst_in(
-    sector: &Sector,
-    terms: &[Compiled],
-    range: Range<usize>,
-    workspace: &mut Column,
-    held: Option<&[bool]>,
-) -> Violation {
-    let mut worst = 0.0f64;
-    let mut squares = Squares::default();
-    for col in range {
-        if held.is_some_and(|held| !held[col]) {
-            continue;
-        }
-        workspace.scan(sector, terms, col);
-        workspace.merge();
-        let column = sector.state(col);
-        for entry in &workspace.merged {
-            if held.is_some_and(|held| !held[entry.row]) {
-                continue;
-            }
-            let row = sector.state(entry.row);
-            let mut mirror = Complex::ZERO;
-            for term in terms {
-                if let Some((target, amplitude)) = chain(&term.steps, row)
-                    && target == column
-                {
-                    mirror += term.coef * Complex::from(amplitude);
-                }
-            }
-            worst = worst.max((entry.value - mirror.conj()).abs());
-            squares.add(&entry.value);
-        }
-    }
-    Violation { worst, squares }
-}
-
-/// Apply the `steps` in their order to `state`: the state reached and
-/// the product of the amplitudes, `None` when a step annihilates the
-/// state, as `apply_term` does.
-fn chain(steps: &[Step], state: State) -> Option<(State, f64)> {
-    let mut current = state;
-    let mut amplitude = 1.0;
-    for step in steps {
-        let (next, factor) = step.apply(current)?;
-        current = next;
-        amplitude *= factor;
-    }
-    Some((current, amplitude))
-}
-
-/// The bounds of the conversion of a table of `n` entries on `dim` rows
-/// whose longest row holds at most `longest` entries, by `size_of`: the
-/// tuples, the sorted columns and values, three arrays of `dim + 1`
-/// slots and the sorting buffer of one row at the peak; the columns, the
-/// values and the row pointers resident, their capacity kept.
-///
-/// Returns `None` when a bound does not fit a `usize`.
-fn csr_bounds(n: usize, dim: usize, longest: usize) -> Option<Bounds> {
-    let entry = size_of::<(usize, usize, Complex)>() + size_of::<usize>() + size_of::<Complex>();
-    let pair = size_of::<usize>() + size_of::<Complex>();
-    let slots = size_of::<usize>() * 3;
-    let rows = dim.checked_add(1)?;
-    Some(Bounds {
-        peak: entry
-            .checked_mul(n)?
-            .checked_add(slots.checked_mul(rows)?)?
-            .checked_add(pair.checked_mul(longest)?)?,
-        resident: pair
-            .checked_mul(n)?
-            .checked_add(size_of::<usize>() * rows)?,
-    })
-}
-
-/// The bounds of the transition-table candidate from the counts of a
-/// scan, the peak the largest of its three moments. In the scan the
-/// `inside` applications, of the size of `Entry`, and the `outside`
-/// ones, of the size of `Outside`, are alive together, and the merged
-/// applications outside beside them. Then the merged entries are built
-/// beside the entries. Then the table, whose capacity stays that of the
-/// entries, stands beside the conversion of its `n` entries. The sort of
-/// a buffer takes half of its bytes, freed before the buffer of the
-/// merge is reserved.
-///
-/// Returns `None` when a bound does not fit a `usize`.
-fn table_bounds(inside: usize, outside: usize, n: usize, dim: usize) -> Option<Bounds> {
-    let (entry, leak) = (size_of::<Entry>(), size_of::<Outside>());
-    let scan = entry
-        .checked_mul(inside)?
-        .checked_add(leak.checked_mul(outside)?)?;
-    let csr = csr_bounds(n, dim, n.min(dim))?;
-    Some(Bounds {
-        peak: scan
-            .checked_add(leak.checked_mul(outside)?)?
-            .max(entry.checked_mul(inside)?.checked_mul(2)?)
-            .max(entry.checked_mul(inside)?.checked_add(csr.peak)?),
-        resident: csr.resident,
-    })
-}
-
-/// The bounds of the transition-table candidate before any scan: at
-/// most one application per state and term, each landing inside or
-/// outside, so at most `dim` times `terms` of them outside in the scan
-/// and as many inside in the merge and in the conversion, as many
-/// merged entries.
-///
-/// Returns `None` when a bound does not fit a `usize`.
-fn scan_bounds(dim: usize, terms: usize) -> Option<Bounds> {
-    let (entry, leak) = (size_of::<Entry>(), size_of::<Outside>());
-    let applications = dim.checked_mul(terms)?;
-    let csr = csr_bounds(applications, dim, applications.min(dim))?;
-    Some(Bounds {
-        peak: leak
-            .checked_mul(2)?
-            .checked_mul(applications)?
-            .max(entry.checked_mul(2)?.checked_mul(applications)?)
-            .max(entry.checked_mul(applications)?.checked_add(csr.peak)?),
-        resident: csr.resident,
-    })
-}
-
-/// The bytes of one compiled representation of the expression: its
-/// terms and their steps, reserved as they are compiled.
-///
-/// Returns `None` when the bound does not fit a `usize`.
-fn compiled_bytes(expr: &Expr) -> Option<usize> {
-    let steps = expr
-        .terms
-        .iter()
-        .try_fold(0usize, |sum, term| sum.checked_add(term.ops.len()))?;
-    size_of::<Compiled>()
-        .checked_mul(expr.terms.len())?
-        .checked_add(size_of::<Step>().checked_mul(steps)?)
-}
-
-/// The bytes of one workspace of a column scan: the applications inside
-/// and outside, at most one per term, their merged forms and the buffer
-/// that sorts them, within three times the bytes of both kinds of
-/// applications.
-///
-/// Returns `None` when the bound does not fit a `usize`.
-fn workspace_bytes(terms: usize) -> Option<usize> {
-    (size_of::<Entry>() + size_of::<Outside>())
-        .checked_mul(3)?
-        .checked_mul(terms)
-}
-
-/// The threads a parallel check of the columns may use.
-#[cfg(feature = "parallel")]
-fn threads() -> usize {
-    rayon::current_num_threads().max(1)
-}
-
-/// The threads a parallel check of the columns may use.
-#[cfg(not(feature = "parallel"))]
-fn threads() -> usize {
-    1
-}
-
-/// `Error::CapacityExceeded` for `requested` bytes against `limit`.
-fn exceeded(requested: usize, limit: usize) -> Error {
-    Error::CapacityExceeded { requested, limit }
-}
-
 #[cfg(test)]
 mod tests {
     use std::time::Instant;
@@ -1974,16 +1058,16 @@ mod tests {
     use super::*;
 
     use crate::basis::{Charge, Factor, FactorId, Spin};
-    use crate::blocks::{Kind, Parity, Projection, Translation};
+    use crate::blocks::{Kind, Parity, Projection};
     use crate::dense::Matrix;
     use crate::models::Heisenberg;
-    use crate::ops::{Elem, Term};
+    use crate::ops::{Allocations, Elem, Term};
+    use crate::symmetry::Translation;
     use crate::symmetry::{PointGroup, SymmetryMethod, Z2};
     use crate::testing::Rng;
 
-    use crate::iterative::orthogonalize;
     use crate::models::{heisenberg_model, hubbard_chain, hubbard_cluster};
-    use crate::ops::{hermitian_pair, to_dense};
+    use crate::ops::{allocations, forget_allocations, hermitian_pair, to_dense};
     use crate::symmetry::build_blocks;
     use crate::testing::hubbard;
     use crate::testing::hubbard_ring;
@@ -1991,6 +1075,10 @@ mod tests {
         fock_blocks, ring_current, ring_particle_hole, ring_symmetries, ring_translation,
         spin_exchange, structured,
     };
+    use crate::vector::orthogonalize;
+
+    use super::super::budget_plan::threads;
+    use super::super::step::chain;
 
     /// The one-way hopping `c^dag_a c_b`.
     fn hopping(a: usize, b: usize) -> Expr {
@@ -2094,12 +1182,12 @@ mod tests {
 
     /// The allocations started on this thread.
     fn allocated() -> Allocations {
-        ALLOCATED.with(Cell::get)
+        allocations()
     }
 
     /// Forget the allocations started so far.
     fn reset() {
-        ALLOCATED.with(|allocated| allocated.set(Allocations::default()));
+        forget_allocations();
     }
 
     /// A pseudo-random vector of `dim` elements from the `seed`.
@@ -2952,7 +2040,7 @@ mod tests {
         };
         let model = heisenberg_model(&parameters).expect("model");
         let start = Instant::now();
-        let sector = Sector::new(&model.space, &[Charge::Sz(0)]).expect("sector");
+        let sector = Sector::new(&model.space, &[Charge::Sz2(0)]).expect("sector");
         eprintln!(
             "the sector, {} states: {:.3} s",
             sector.len(),
@@ -2991,7 +2079,7 @@ mod tests {
         let basis: Vec<Vec<Complex>> = (0..25).map(|k| random(sector.len(), k as u64)).collect();
         let mut v = random(sector.len(), 0x99);
         let start = Instant::now();
-        let norm = crate::iterative::orthogonalize(&mut v, &basis);
+        let norm = orthogonalize(&mut v, &basis);
         eprintln!(
             "one reorthogonalization against 25 vectors: {:.3} s",
             start.elapsed().as_secs_f64()

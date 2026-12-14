@@ -19,7 +19,7 @@ use crate::ops::{Elem, Expr};
 
 use crate::budget::DENSE_BUDGET;
 
-use crate::budget::ensure;
+use crate::budget::{dense, ensure};
 
 /// The blocks an operator leads to from one block, with the matrix
 /// elements between the eigenstates of the two blocks.
@@ -46,8 +46,12 @@ pub(super) struct Chain {
     /// operators are `0`.
     pub(super) rates: [f64; 3],
 
-    /// The Boltzmann weight of `m_0`.
-    pub(super) weight: f64,
+    /// The logarithm of the Boltzmann weight of `m_0`,
+    /// `-beta (E_{m_0} - E_min)`: the weight itself underflows at a low
+    /// temperature, while the propagation of the chain up to the time
+    /// `beta` turns the logarithm into the Boltzmann factor of the state
+    /// the chain reaches there, which does not.
+    pub(super) log_weight: f64,
 }
 
 /// The settings of the Green's functions of several imaginary times.
@@ -92,7 +96,7 @@ pub struct MultiTime {
 
     /// For two operators of the same parity, whether they are odd in
     /// the fermionic ladder operators: the statistics of
-    /// `MultiTime::matsubara`. `None` for more operators or for a pair
+    /// `MultiTime::imfreq`. `None` for more operators or for a pair
     /// of different parities, whose average vanishes.
     fermionic: Option<bool>,
 }
@@ -149,9 +153,7 @@ impl MultiTime {
         let mut orders = Vec::new();
         let mut lists = Vec::new();
         for order in orderings(k) {
-            let found = chains(ts, &linked, &order, k, sign(&order, &parities));
-            let requested = found.len() * size_of::<Chain>();
-            ensure(requested, opts.budget)?;
+            let found = chains(ts, &linked, &order, k, sign(&order, &parities), opts.budget)?;
             orders.push(order);
             lists.push(found);
         }
@@ -185,11 +187,14 @@ impl MultiTime {
     fn value(&self, found: usize, order: &[usize], times: &[f64]) -> Complex {
         let mut sum = Complex::ZERO;
         for chain in &self.chains[found] {
-            let mut decay = chain.weight;
+            // the weight of the origin in the exponent: at a low
+            // temperature it underflows while the rates, close to the
+            // time `beta`, grow it back into a finite factor
+            let mut exponent = chain.log_weight;
             for (slot, &rate) in chain.rates[..self.k].iter().enumerate() {
-                decay *= (times[order[slot]] * rate).exp();
+                exponent += times[order[slot]] * rate;
             }
-            sum += chain.matrix.scale(decay);
+            sum += chain.matrix.scale(exponent.exp());
         }
         sum.scale(1.0 / self.z_shift)
     }
@@ -253,29 +258,29 @@ impl MultiTime {
     /// Returns `Error::InvalidInput` for other than two operators, for
     /// operators of different parities, at `beta = 0` and for a
     /// Matsubara index out of range.
-    pub fn matsubara(&self, ns: &[i64]) -> Result<Vec<Complex>, Error> {
+    pub fn imfreq(&self, ns: &[i64]) -> Result<Vec<Complex>, Error> {
         if self.k != 1 {
             return Err(Error::InvalidInput(format!(
-                "MultiTime::matsubara: the transform needs two operators, the function has {}",
+                "MultiTime::imfreq: the transform needs two operators, the function has {}",
                 self.k + 1
             )));
         }
         let Some(odd) = self.fermionic else {
             return Err(Error::InvalidInput(
-                "MultiTime::matsubara: the operators at the time and at the time zero have different parities, the average vanishes"
+                "MultiTime::imfreq: the operators at the time and at the time zero have different parities, the average vanishes"
                     .to_owned(),
             ));
         };
         if self.beta == 0.0 {
             return Err(Error::InvalidInput(
-                "MultiTime::matsubara: beta must be positive".to_owned(),
+                "MultiTime::imfreq: beta must be positive".to_owned(),
             ));
         }
         ns.iter()
             .map(|&n| {
                 if n.unsigned_abs() > 1 << 52 {
                     return Err(Error::InvalidInput(format!(
-                        "MultiTime::matsubara: the Matsubara index {n} is out of range"
+                        "MultiTime::imfreq: the Matsubara index {n} is out of range"
                     )));
                 }
                 let omega = (2.0 * n as f64 + if odd { 1.0 } else { 0.0 }) * PI / self.beta;
@@ -284,21 +289,27 @@ impl MultiTime {
                 let sign = if odd { -1.0 } else { 1.0 };
                 let mut sum = Complex::ZERO;
                 for chain in &self.chains[0] {
-                    let coefficient = chain.matrix.scale(chain.weight);
                     let (rate, pole) = (chain.rates[0], Complex::new(chain.rates[0], omega));
-                    sum += coefficient
-                        * if pole.abs() * self.beta < 1e-3 {
-                            // the limit through the series of
-                            // `beta (exp(x) - 1) / x`
-                            let x = pole.scale(self.beta);
-                            Complex::from(self.beta)
-                                * (Complex::ONE
-                                    + x.scale(0.5)
-                                    + (x * x).scale(1.0 / 6.0)
-                                    + (x * x * x).scale(1.0 / 24.0))
-                        } else {
-                            (Complex::from(sign * (self.beta * rate).exp()) - Complex::ONE) / pole
-                        };
+                    let weight = chain.log_weight.exp();
+                    if pole.abs() * self.beta < 1e-3 {
+                        // the limit through the series of
+                        // `beta (exp(x) - 1) / x`
+                        let x = pole.scale(self.beta);
+                        sum += chain.matrix.scale(weight)
+                            * Complex::from(self.beta)
+                            * (Complex::ONE
+                                + x.scale(0.5)
+                                + (x * x).scale(1.0 / 6.0)
+                                + (x * x * x).scale(1.0 / 24.0));
+                        continue;
+                    }
+                    // `w exp(beta r)` is the Boltzmann weight of the state
+                    // the time leads to, `e^{-beta (E_1 - E_min)}`: taken
+                    // from the logarithm of the weight of the origin, it
+                    // neither overflows with a large rate nor vanishes
+                    // with an origin whose weight underflowed
+                    let grown = (chain.log_weight + self.beta * rate).exp();
+                    sum += chain.matrix * (Complex::from(sign * grown - weight) / pole);
                 }
                 Ok(sum.scale(1.0 / self.z_shift))
             })
@@ -316,7 +327,9 @@ impl MultiTime {
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for an empty axis or a time that
-    /// is not finite or outside `[0, beta)`.
+    /// is not finite or outside `[0, beta)`, and
+    /// `Error::CapacityExceeded` when the grid would exceed the budget
+    /// of 2 GiB.
     pub fn grid(&self, axis: &[f64]) -> Result<Vec<Complex>, Error> {
         if axis.is_empty() {
             return Err(Error::InvalidInput(
@@ -332,7 +345,11 @@ impl MultiTime {
                 self.beta
             )));
         }
-        let mut out = vec![Complex::new(f64::NAN, f64::NAN); axis.len().pow(self.k as u32)];
+        // the budget: a complex number per point of the grid, a number
+        // that overflows a `usize` or the budget alike
+        let points = axis.len().checked_pow(self.k as u32).unwrap_or(usize::MAX);
+        ensure(dense(points, 1, 1), DENSE_BUDGET)?;
+        let mut out = vec![Complex::new(f64::NAN, f64::NAN); points];
         let mut indices = vec![0usize; self.k];
         for found in 0..self.orderings.len() {
             self.scatter(found, axis, &mut indices, 0, f64::INFINITY, &mut out);
@@ -386,6 +403,10 @@ struct Search<'a> {
 
     /// The sign of the sequence.
     sign: Complex,
+
+    /// The bytes the chains may take: the search stops once they would
+    /// need more.
+    budget: usize,
 }
 
 impl Search<'_> {
@@ -401,7 +422,7 @@ impl Search<'_> {
         product: Complex,
         path: &mut Vec<f64>,
         found: &mut Vec<Chain>,
-    ) {
+    ) -> Result<(), Error> {
         let diag = self.ts.diagonalized();
         for (target, matrix) in &self.links[self.action[level]][current.0] {
             for row in 0..matrix.nrows() {
@@ -413,21 +434,30 @@ impl Search<'_> {
                 if level + 1 == self.action.len() {
                     // the operator at the latest time closes the chain
                     if (*target, row) == first {
-                        found.push(self.chain(product, path, first));
+                        // the budget stops the search here
+                        let limit = self.budget / size_of::<Chain>();
+                        if found.len() == limit {
+                            return Err(Error::CapacityExceeded {
+                                requested: (limit + 1) * size_of::<Chain>(),
+                                limit: self.budget,
+                            });
+                        }
+                        found.push(self.chain(product, path));
                     }
                     continue;
                 }
                 path.push(diag.blocks[*target].evals[row] - diag.emin);
-                self.step(level + 1, (*target, row), first, product, path, found);
+                self.step(level + 1, (*target, row), first, product, path, found)?;
                 path.pop();
             }
         }
+        Ok(())
     }
 
     /// The closed chain of the states met, `path` holding the shifted
     /// energies of `m_0` and then of the state after every operator but
     /// the last.
-    fn chain(&self, product: Complex, path: &[f64], first: (usize, usize)) -> Chain {
+    fn chain(&self, product: Complex, path: &[f64]) -> Chain {
         let k = path.len() - 1;
         let mut rates = [0.0; 3];
         for (slot, rate) in rates.iter_mut().enumerate().take(k) {
@@ -441,7 +471,7 @@ impl Search<'_> {
         Chain {
             matrix: self.sign * product,
             rates,
-            weight: self.ts.weights(first.0)[first.1],
+            log_weight: -self.ts.beta() * path[0],
         }
     }
 }
@@ -502,13 +532,19 @@ fn sign(order: &[usize], parities: &[bool]) -> Complex {
 /// `operators[order[k-1]]` at the earliest positive time and
 /// `operators[last]` at the time zero, where it acts first. The chains
 /// of a state `m_0` whose weight is masked are left out.
+///
+/// # Errors
+/// Returns `Error::CapacityExceeded` once the chains would need more
+/// than the `budget` bytes: the search stops there, a list growing by
+/// doubling holding at most twice the budget at that point.
 pub(super) fn chains(
     ts: &ThermalState,
     links: &Links,
     order: &[usize],
     last: usize,
     sign: Complex,
-) -> Vec<Chain> {
+    budget: usize,
+) -> Result<Vec<Chain>, Error> {
     let diag = ts.diagonalized();
     let mut action: Vec<usize> = order.iter().rev().copied().collect();
     action.insert(0, last);
@@ -517,6 +553,7 @@ pub(super) fn chains(
         links,
         ts,
         sign,
+        budget,
     };
     let mut found = Vec::new();
     let mut path: Vec<f64> = Vec::with_capacity(search.action.len() + 1);
@@ -535,24 +572,27 @@ pub(super) fn chains(
                 Complex::ONE,
                 &mut path,
                 &mut found,
-            );
+            )?;
             path.pop();
         }
     }
-    found
+    Ok(found)
 }
 
 /// Whether the operator `op` is odd in the fermionic ladder operators:
 /// `Some(true)` when every term holds an odd number of them,
 /// `Some(false)` when every term holds an even number, `None` when the
-/// terms differ, the sign of a time ordering being then no number.
+/// terms differ, the sign of a time ordering being then no number. A
+/// mode outside the space is none of them: the operator is refused
+/// afterwards, by the operator layer.
 pub(super) fn oddness(space: &Space, op: &Expr) -> Option<bool> {
     let count = |term: &crate::ops::Term| {
         term.ops
             .iter()
             .filter(|elem| {
                 matches!(elem, Elem::Create(id) | Elem::Annihilate(id)
-                    if matches!(space.factor(*id), Factor::Fermion { .. }))
+                    if space.storage_order().contains(id)
+                        && matches!(space.factor(*id), Factor::Fermion { .. }))
             })
             .count()
     };
@@ -567,7 +607,7 @@ mod tests {
 
     use std::slice::from_ref;
 
-    use crate::basis::{FactorId, Sector};
+    use crate::basis::{FactorId, Sector, Spin};
     use crate::correlation::TwoParticleOpts;
     use crate::greens::LehmannOpts;
 
@@ -639,7 +679,7 @@ mod tests {
     }
 
     /// With one time the function is the negative of the single-particle
-    /// Green's function of `Lehmann`, and its jump across the time zero
+    /// Green's function of `SingleParticleGreen`, and its jump across the time zero
     /// is the thermal anticommutator.
     #[test]
     fn the_two_point_function_is_the_lehmann_one() {
@@ -676,6 +716,58 @@ mod tests {
             let found = found[0] + found[1];
             let expected = lehmann.anticommutator(x, y).expect("anticommutator");
             assert!((found - expected).abs() < 1e-13, "the jump, ({a}, {b})");
+        }
+    }
+
+    /// At a low temperature the exponential of the rate times `beta`
+    /// overflows while the weight of the origin underflows: the chain
+    /// `|1> -> |0> -> |1>` of a lone mode of `800` at `beta = 1`, with
+    /// `c` at the time zero and `c^dag` at the time, starts at the
+    /// weight `e^{-800}`, zero, and its rate `+800` overflows the
+    /// exponential. Their product is the Boltzmann factor of the empty
+    /// level: the transform is `-1 / (level + i w_n)`, the value of the
+    /// lone mode at any temperature, and no `NaN`; close to the time
+    /// `beta` the chain weighs that factor again.
+    #[test]
+    fn the_matsubara_transform_stays_finite_at_a_low_temperature() {
+        let (beta, ns) = (1.0_f64, [-3i64, -1, 0, 2, 5]);
+        // the weight of the level `800` underflows and its rate
+        // overflows the exponential
+        assert!((-(800.0 * beta)).exp() == 0.0 && (800.0 * beta).exp().is_infinite());
+        for level in [3.0, 800.0] {
+            let space = Space::new(vec![Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Up,
+            }])
+            .expect("space");
+            let h = n(0).scale(Complex::from(level));
+            let state = thermal(&h, &space, beta);
+            // the chain of the occupied level, the only one: `c`
+            // annihilates the empty level
+            let function =
+                MultiTime::new(&state, &[cd(0), c(0)], &MultiTimeOpts::default()).expect("multi");
+            assert_eq!(function.len(), 1, "the chain of the occupied level alone");
+
+            let found = function.imfreq(&ns).expect("matsubara");
+            for (&n, &z) in ns.iter().zip(&found) {
+                let expected = -Complex::ONE / Complex::new(level, iomega(beta, n));
+                assert!(
+                    (z - expected).abs() < 1e-13,
+                    "level {level}, n {n}: {z} vs {expected}"
+                );
+            }
+
+            // `G(tau) = e^{-level (beta - tau)} / Z`
+            let t = beta - 1e-3;
+            let found = function.tau(&[&[t]]).expect("tau");
+            let expected =
+                Complex::from((-level * (beta - t)).exp() / state.shifted_partition_function());
+            assert!(
+                (found[0] - expected).abs() < 1e-12,
+                "level {level}: {} vs {expected}",
+                found[0]
+            );
         }
     }
 
@@ -882,6 +974,72 @@ mod tests {
         }
     }
 
+    /// The search of the chains stops at the budget instead of
+    /// collecting every chain first: with a budget of ten chains the
+    /// error reports the eleventh, not the many the orderings hold.
+    #[test]
+    fn the_search_of_the_chains_stops_at_the_budget() {
+        let beta = 5.0;
+        let (space, h) = hubbard(2, 1.0, 4.0, 0.7);
+        let state = thermal(&h, &space, beta);
+        let operators = [c(0), c(1), cd(2), cd(3)];
+        let full = MultiTime::new(&state, &operators, &MultiTimeOpts::default()).expect("multi");
+        assert!(full.len() > 11);
+
+        let budget = 10 * size_of::<Chain>();
+        let found = MultiTime::new(&state, &operators, &MultiTimeOpts { budget });
+        assert!(
+            matches!(
+                found,
+                Err(Error::CapacityExceeded { requested, limit })
+                    if requested == 11 * size_of::<Chain>() && limit == budget
+            ),
+            "{found:?}"
+        );
+    }
+
+    /// A grid beyond the budget, or whose number of points overflows a
+    /// `usize`, is refused before anything is allocated.
+    #[test]
+    fn a_grid_beyond_the_budget_is_refused() {
+        let beta = 5.0;
+        let (space, h) = hubbard(2, 1.0, 4.0, 0.7);
+        let state = thermal(&h, &space, beta);
+        let function = MultiTime::new(
+            &state,
+            &[c(0), cd(1), c(2), cd(3)],
+            &MultiTimeOpts::default(),
+        )
+        .expect("multi");
+
+        // `513^3` complex numbers take a little more than 2 GiB
+        let axis: Vec<f64> = (0..513).map(|i| beta * i as f64 / 513.0).collect();
+        let found = function.grid(&axis);
+        assert!(
+            matches!(
+                found,
+                Err(Error::CapacityExceeded { requested, limit })
+                    if requested == 513 * 513 * 513 * size_of::<Complex>()
+                        && limit == DENSE_BUDGET
+            ),
+            "{found:?}"
+        );
+
+        // `3_000_000^3` overflows a `usize`
+        let axis: Vec<f64> = (0..3_000_000)
+            .map(|i| beta * i as f64 / 3_000_000.0)
+            .collect();
+        let found = function.grid(&axis);
+        assert!(
+            matches!(
+                found,
+                Err(Error::CapacityExceeded { requested, limit })
+                    if requested == usize::MAX && limit == DENSE_BUDGET
+            ),
+            "{found:?}"
+        );
+    }
+
     /// Invalid requests are rejected.
     #[test]
     fn invalid_requests_are_rejected() {
@@ -904,6 +1062,13 @@ mod tests {
         ));
         assert!(build(&[n(0), c(1)]).is_ok());
         assert!(build(&[c(0) + c(1), c(1)]).is_ok());
+        // an operator naming a mode outside the space: refused by the
+        // operator layer, no panic on its parity
+        let outside = Expr::new(Complex::ONE, vec![Elem::Annihilate(FactorId::new(9))]);
+        assert!(matches!(
+            build(&[outside, c(0)]),
+            Err(Error::InvalidInput(_))
+        ));
         // a chain does not fit the budget
         let found = MultiTime::new(
             &state,
@@ -1171,7 +1336,7 @@ mod tests {
 
     /// The Matsubara transform of the two-point function: with `A = c_a`
     /// and `B = c^dag_a` it is the negative of the single-particle
-    /// function of `TermList::iomega`, on the dimer and against the closed
+    /// function of `LehmannTerms::imfreq`, on the dimer and against the closed
     /// form of the half-filled Hubbard atom; an odd string agrees with a
     /// direct sum over the eigenstates, an even pair with
     /// `Susceptibility::imfreq`; the terms of equal energy take their limit
@@ -1207,11 +1372,11 @@ mod tests {
             } else {
                 &MultiTime::new(&state, &[c(mode), cd(mode)], &opts).expect("multi")
             };
-            let found = function.matsubara(&ns).expect("matsubara");
+            let found = function.imfreq(&ns).expect("matsubara");
             let expected: Vec<Complex> = lehmann
                 .term_list(channel, channel, &LehmannOpts::default())
                 .expect("terms")
-                .iomega(&ns)
+                .imfreq(&ns)
                 .into_iter()
                 .map(|z| -z)
                 .collect();
@@ -1231,7 +1396,7 @@ mod tests {
         let dagger = string.dagger();
         let function =
             MultiTime::new(&state, &[string.clone(), dagger.clone()], &opts).expect("multi");
-        let found = function.matsubara(&ns).expect("matsubara");
+        let found = function.imfreq(&ns).expect("matsubara");
         assert!(found.iter().any(|z| z.abs() > 1e-3));
         let whole = Sector::new(&space, &[]).expect("sector");
         let dense = |op: &Expr| op.assemble(&space, &whole, &whole, 0.0).expect("block");
@@ -1266,7 +1431,7 @@ mod tests {
 
         // an even pair is the bosonic correlation
         let pair = MultiTime::new(&state, &[n(0), n(1)], &opts).expect("multi");
-        let found = pair.matsubara(&ns).expect("matsubara");
+        let found = pair.imfreq(&ns).expect("matsubara");
         let chi = susceptibility(&state, &[(n(0), n(1))]).expect("susceptibility");
         let expected = chi.imfreq(0, &ns).expect("imfreq");
         assert!(distance(&found, &expected) < 1e-12);
@@ -1276,7 +1441,7 @@ mod tests {
         let (space, h) = hubbard(1, 0.0, big, big / 2.0);
         let state = thermal(&h, &space, beta);
         let function = MultiTime::new(&state, &[c(0), cd(0)], &opts).expect("multi");
-        let found = function.matsubara(&ns).expect("matsubara");
+        let found = function.imfreq(&ns).expect("matsubara");
         for (&index, &value) in ns.iter().zip(&found) {
             let z = Complex::new(0.0, iomega(beta, index));
             let expected = -z / (z * z - Complex::from(big * big / 4.0));
@@ -1303,7 +1468,7 @@ mod tests {
         };
         let function = MultiTime::new(&state, &[flip(0, 1), flip(1, 0)], &opts).expect("multi");
         let ns = [-2, 0, 3];
-        let found = function.matsubara(&ns).expect("matsubara");
+        let found = function.imfreq(&ns).expect("matsubara");
         let exact = Complex::from(1.0 / (2.0 + 2.0 * (-beta * mu).exp()));
         for (&index, &value) in ns.iter().zip(&found) {
             let expected = if index == 0 {
@@ -1332,7 +1497,7 @@ mod tests {
             let function = MultiTime::new(state, &[c(0), cd(0)], &opts).expect("multi");
             let values = function.tau(&borrowed).expect("tau");
             let ns = [-3, 0, 2];
-            let found = function.matsubara(&ns).expect("matsubara");
+            let found = function.imfreq(&ns).expect("matsubara");
             for (&index, &value) in ns.iter().zip(&found) {
                 let omega = iomega(beta, index);
                 let mut integral = Complex::ZERO;
@@ -1350,14 +1515,14 @@ mod tests {
             // other than two operators, a pair of different parities and
             // an index out of range are refused
             let three = MultiTime::new(state, &[c(0), c(1), cd(1), cd(0)], &opts).expect("multi");
-            assert!(matches!(three.matsubara(&[0]), Err(Error::InvalidInput(_))));
+            assert!(matches!(three.imfreq(&[0]), Err(Error::InvalidInput(_))));
             let mixed = MultiTime::new(state, &[c(0), n(0)], &opts).expect("multi");
-            assert!(matches!(mixed.matsubara(&[0]), Err(Error::InvalidInput(_))));
+            assert!(matches!(mixed.imfreq(&[0]), Err(Error::InvalidInput(_))));
             assert!(matches!(
-                function.matsubara(&[1 << 53]),
+                function.imfreq(&[1 << 53]),
                 Err(Error::InvalidInput(_))
             ));
-            assert!(function.matsubara(&[1 << 52]).is_ok());
+            assert!(function.imfreq(&[1 << 52]).is_ok());
         }
     }
 }

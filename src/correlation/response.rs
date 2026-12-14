@@ -17,7 +17,7 @@ use crate::error::Error;
 use crate::lineshape::Broadening;
 use crate::ops::Expr;
 
-use crate::correlation::bosonic::{hadamard_reverse, leading, leading_pairs, leading_to};
+use crate::correlation::bosonic::{leading, leading_pairs, leading_to};
 use crate::lineshape::line;
 
 /// The terms of one pair of blocks of a response.
@@ -55,7 +55,7 @@ struct Part {
 /// in time and comes first. The populations are those of the thermal
 /// state, a state masked by `ThermalState::truncate` counting with the
 /// weight zero. With `B = c_a` and `A = c^dag_a` this is the retarded
-/// Green's function of `Lehmann::spectral_function`.
+/// Green's function of `SingleParticleGreen::spectral_function`.
 #[derive(Clone, Debug)]
 pub struct Response {
     /// The shifted partition function.
@@ -222,7 +222,7 @@ pub fn response(state: &ThermalState, a: &Expr, b: &Expr) -> Result<Response, Er
                 diag.blocks[source].evals.len(),
             );
             let kernel = match (x, y.as_ref()) {
-                (Some(x), Some(y)) => hadamard_reverse(x, y),
+                (Some(x), Some(y)) => x.hadamard_reverse(y),
                 _ => Matrix::zeros_shape(shape.0, shape.1),
             };
             let square = match &y {
@@ -301,9 +301,9 @@ mod tests {
     use crate::ops::Elem;
     use crate::stochastic::{DynamicsOpts, TransportOpts};
 
-    use crate::correlation::{response_functions, susceptibility};
+    use crate::correlation::{nonlinear_response, susceptibility};
     use crate::diagonalization::{diagonalize, diagonalize_thermal};
-    use crate::models::{bond_kinetic, current, heisenberg_lattice, hubbard_lattice};
+    use crate::models::{bond_kinetic, heisenberg_lattice, hubbard_lattice, lattice_current};
     use crate::ops::spin_sz;
     use crate::stochastic::conductivity;
     use crate::testing::{atom, dense_weights, hubbard, thermal};
@@ -365,7 +365,7 @@ mod tests {
     }
 
     /// With `B = c_a` and `A = c^dag_a` the response is the retarded
-    /// Green's function of `Lehmann`: the spectral function and the
+    /// Green's function of `SingleParticleGreen`: the spectral function and the
     /// retarded continuation of the dimer, whole and truncated.
     #[test]
     fn the_fermionic_channel_is_the_lehmann_function() {
@@ -764,7 +764,7 @@ mod tests {
             flux: 0.0,
         };
         let model = hubbard_lattice(&lattice, &hopping, &[4.0; 4], 2.0).expect("model");
-        let j = current(&lattice, &hopping, 0).expect("current");
+        let j = lattice_current(&lattice, &hopping, 0).expect("current");
         let tau = bond_kinetic(&lattice, &hopping, 0).expect("bond_kinetic");
         let (space, h) = (&model.space, &model.hamiltonian);
         let blocks = [BlockBasis::Fock(
@@ -941,7 +941,7 @@ mod tests {
         }
     }
 
-    /// The first-order response function of `response_functions` is
+    /// The first-order response function of `nonlinear_response` is
     /// minus the retarded response rebuilt in the time domain from the
     /// lines of `response`,
     /// `<<B; A>>^R(t) = -i sum_{mn} (p_m - p_n) <m|B|n><n|A|m>
@@ -963,7 +963,7 @@ mod tests {
         let blocks: Vec<BlockBasis> = (0..=8)
             .map(|down| {
                 BlockBasis::Fock(
-                    Sector::new(&model.space, &[Charge::Sz(8 - 2 * down as isize)])
+                    Sector::new(&model.space, &[Charge::Sz2(8 - 2 * down as isize)])
                         .expect("the sector"),
                 )
             })
@@ -979,7 +979,7 @@ mod tests {
         let (a, b) = (spin_sz(FactorId::new(0)), spin_sz(FactorId::new(5)));
         let retarded = response(&state, &a, &b).expect("the response");
         let grid = [0.2, 0.5, 0.9, 1.6, 2.7];
-        let found = response_functions(&state, state.diagonalized(), &a, &b, &grid, &[], &[])
+        let found = nonlinear_response(&state, state.diagonalized(), &a, &b, &grid, &[], &[])
             .expect("the response functions");
         assert_eq!(found.first.len(), grid.len());
         let mut size = 0.0f64;

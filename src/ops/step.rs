@@ -320,6 +320,20 @@ pub(crate) fn adjoint_of(terms: &[Compiled]) -> Vec<Compiled> {
         .collect()
 }
 
+/// Apply the `steps` in their order to `state`: the state reached and
+/// the product of the amplitudes, `None` when a step annihilates the
+/// state, as `apply_term` does.
+pub(super) fn chain(steps: &[Step], state: State) -> Option<(State, f64)> {
+    let mut current = state;
+    let mut amplitude = 1.0;
+    for step in steps {
+        let (next, factor) = step.apply(current)?;
+        current = next;
+        amplitude *= factor;
+    }
+    Some((current, amplitude))
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -328,6 +342,7 @@ mod tests {
 
     use crate::basis::{FactorId, Sector, Spin};
     use crate::ops::{Coef, Term};
+    use crate::rng::Noise;
 
     use crate::ops::apply_elem;
     use crate::ops::apply_term;
@@ -497,13 +512,8 @@ mod tests {
     fn the_chain_of_steps_is_the_term() {
         let (space, ids) = mixed();
         let pool = elems(&ids);
-        let mut noise = 0x2545_F491_4F6C_DD1Du64;
-        let mut next = move || {
-            noise = noise
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1_442_695_040_888_963_407);
-            (noise >> 11) as usize
-        };
+        let mut noise = Noise(0x2545_F491_4F6C_DD1D);
+        let mut next = move || (noise.step() >> 11) as usize;
         for length in [2usize, 3] {
             for _ in 0..400 {
                 let ops: Vec<Elem> = (0..length).map(|_| pool[next() % pool.len()]).collect();

@@ -10,7 +10,7 @@ use fir::complex::Complex;
 use crate::correlation::{TwoParticle, TwoParticleChannel, TwoParticleOpts};
 use crate::diagonalization::ThermalState;
 use crate::error::Error;
-use crate::greens::{Lehmann, LehmannOpts};
+use crate::greens::{LehmannOpts, SingleParticleGreen};
 
 use crate::budget::DENSE_BUDGET;
 
@@ -47,7 +47,7 @@ impl Default for VertexOpts {
 /// fermionic ones, `w_n = (2 n + 1) pi / beta`, `c_i`, `c_j` and `c^dag_k`
 /// carrying `exp(i w_1 t)`, `exp(i w_2 t)` and `exp(-i w_3 t)`, and the
 /// thermal average carries no further sign or factor. The Wick part is
-/// a product of the single-particle functions of `Lehmann`,
+/// a product of the single-particle functions of `SingleParticleGreen`,
 ///
 /// `chi0_ijkl = beta (d(n2, n3) G_il(i w_1) G_jk(i w_2)
 /// - d(n1, n3) G_ik(i w_1) G_jl(i w_2))`,
@@ -70,7 +70,7 @@ pub struct Vertex {
     chi: TwoParticle,
 
     /// Per channel, the single-particle functions of its modes.
-    green: Vec<Lehmann>,
+    green: Vec<SingleParticleGreen>,
 }
 
 impl Vertex {
@@ -90,7 +90,7 @@ impl Vertex {
     }
 
     /// The single-particle functions of the modes of the `channel`.
-    fn pairs(&self, channel: usize) -> Result<&Lehmann, Error> {
+    fn pairs(&self, channel: usize) -> Result<&SingleParticleGreen, Error> {
         self.green.get(channel).ok_or_else(|| {
             Error::InvalidInput(format!(
                 "Vertex: no channel {channel} of {}",
@@ -104,7 +104,7 @@ impl Vertex {
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for an unknown channel and the
-    /// errors of `Lehmann::term_list`.
+    /// errors of `SingleParticleGreen::term_list`.
     pub fn bubble(
         &self,
         channel: usize,
@@ -125,10 +125,10 @@ impl Vertex {
         let first: Vec<i64> = triples.iter().map(|triple| triple.0).collect();
         let second: Vec<i64> = triples.iter().map(|triple| triple.1).collect();
         let opts = LehmannOpts::default();
-        let g_ik = pairs.term_list(pi, pk, &opts)?.iomega(&first);
-        let g_jl = pairs.term_list(pj, pl, &opts)?.iomega(&second);
-        let g_il = pairs.term_list(pi, pl, &opts)?.iomega(&first);
-        let g_jk = pairs.term_list(pj, pk, &opts)?.iomega(&second);
+        let g_ik = pairs.term_list(pi, pk, &opts)?.imfreq(&first);
+        let g_jl = pairs.term_list(pj, pl, &opts)?.imfreq(&second);
+        let g_il = pairs.term_list(pi, pl, &opts)?.imfreq(&first);
+        let g_jk = pairs.term_list(pj, pk, &opts)?.imfreq(&second);
         Ok(triples
             .iter()
             .enumerate()
@@ -148,13 +148,13 @@ impl Vertex {
     /// The Wick parts `chi0_ijkl(t1, t2, t3)` of the `channel` at the
     /// time triples:
     /// `G_il(t1) G_jk(t2 - t3) - G_ik(t1 - t3) G_jl(t2)`, the
-    /// single-particle functions of `Lehmann::tau`, a function of a
+    /// single-particle functions of `SingleParticleGreen::tau`, a function of a
     /// negative time being its value at `t + beta` with the opposite
     /// sign. Its Fourier transform over the cube is `Self::bubble`.
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for an unknown channel, a time
-    /// outside `[0, beta)` and the errors of `Lehmann::tau`.
+    /// outside `[0, beta)` and the errors of `SingleParticleGreen::tau`.
     pub fn bubble_tau(
         &self,
         channel: usize,
@@ -219,7 +219,7 @@ impl Vertex {
     /// # Errors
     /// Returns `Error::InvalidInput` for an unknown channel, a time
     /// outside `[0, beta)` or two equal times, and the errors of
-    /// `Lehmann::tau`.
+    /// `SingleParticleGreen::tau`.
     pub fn tau(&self, channel: usize, triples: &[(f64, f64, f64)]) -> Result<Vec<Complex>, Error> {
         let chi = self.chi.tau(channel, triples)?;
         let bubble = self.bubble_tau(channel, triples)?;
@@ -232,7 +232,7 @@ impl Vertex {
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for an unknown channel and the
-    /// errors of `Lehmann::term_list`.
+    /// errors of `SingleParticleGreen::term_list`.
     pub fn imfreq(
         &self,
         channel: usize,

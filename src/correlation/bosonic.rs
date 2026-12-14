@@ -23,7 +23,7 @@ use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 /// The links of the first operators `a` of the pairs `(a, b)` away from
 /// the block they act on: per pair, the blocks `a` leads it to with the
 /// matrix elements between the eigenstates.
-pub(crate) type Forward = Vec<Vec<(usize, Matrix)>>;
+pub(super) type Forward = Vec<Vec<(usize, Matrix)>>;
 
 /// The terms of a pair of blocks of the bosonic correlation functions.
 #[derive(Clone, Debug)]
@@ -262,28 +262,18 @@ impl Susceptibility {
     }
 }
 
-/// `a_ij b_ji`: `a` the operator from the columns to the rows of the
-/// kernel, `b` the same operator from the rows back to the columns.
-pub(super) fn hadamard_reverse(a: &Matrix, b: &Matrix) -> Matrix {
-    let mut out = Matrix::zeros_shape(a.nrows(), a.ncols());
-    for i in 0..a.nrows() {
-        for j in 0..a.ncols() {
-            out.set(i, j, a.get(i, j) * b.get(j, i));
-        }
-    }
-    out
-}
-
 /// Whether every term of the `op` holds an even number of fermionic
 /// ladder operators: the statistics of the correlation functions is
-/// bosonic.
+/// bosonic. A mode outside the space is none of them: the operator is
+/// refused afterwards, by the operator layer.
 fn even(op: &Expr, diag: &Diagonalized) -> bool {
     op.terms.iter().all(|term| {
         term.ops
             .iter()
             .filter(|elem| {
                 matches!(elem, Elem::Create(id) | Elem::Annihilate(id)
-                    if matches!(diag.space.factor(*id), Factor::Fermion { .. }))
+                    if diag.space.storage_order().contains(id)
+                        && matches!(diag.space.factor(*id), Factor::Fermion { .. }))
             })
             .count()
             % 2
@@ -322,7 +312,7 @@ pub(super) fn leading_to(
 ///
 /// # Errors
 /// Returns the errors of `Diagonalized::connect`.
-pub(crate) fn leading_pairs(
+pub(super) fn leading_pairs(
     diag: &Diagonalized,
     operators: &[(&Expr, &Expr)],
     source: usize,
@@ -385,7 +375,7 @@ pub fn susceptibility(
                 // `<n|B|m>`: from the rows back to the columns
                 let y = leading_to(diag, b, target, source)?;
                 let kernel = match (x, y.as_ref()) {
-                    (Some(x), Some(y)) => hadamard_reverse(x, y),
+                    (Some(x), Some(y)) => x.hadamard_reverse(y),
                     _ => Matrix::zeros_shape(diag.blocks[target].evals.len(), size),
                 };
                 if target == source {
@@ -433,7 +423,7 @@ mod tests {
     use super::*;
 
     use crate::basis::{FactorId, Spin};
-    use crate::greens::{Lehmann, LehmannOpts};
+    use crate::greens::{LehmannOpts, SingleParticleGreen};
     use crate::ops::{Elem, Term};
 
     use crate::greens::lehmann_single;
@@ -481,7 +471,7 @@ mod tests {
 
     /// The Green's function matrix `G_ab(tau)` of the modes on the
     /// thermal state.
-    fn green(lehmann: &Lehmann, size: usize, tau: f64) -> Vec<Vec<Complex>> {
+    fn green(lehmann: &SingleParticleGreen, size: usize, tau: f64) -> Vec<Vec<Complex>> {
         (0..size)
             .map(|a| {
                 (0..size)
@@ -524,7 +514,7 @@ mod tests {
     fn free_fermions_follow_wick() {
         let (sites, t, mu, beta) = (3, 0.7, 0.3, 6.0);
         let (space, h) = hubbard(sites, t, 0.0, mu);
-        let ids = space.original_order();
+        let ids = space.storage_order();
         let size = ids.len();
         let state = thermal(&h, &space, beta);
         let channels: Vec<(FactorId, FactorId)> = ids
@@ -749,7 +739,7 @@ mod tests {
     #[test]
     fn invalid_requests_are_rejected() {
         let (space, h) = hubbard(1, 0.0, 1.0, 0.5);
-        let ids = space.original_order();
+        let ids = space.storage_order();
         let beta = 4.0;
         let state = thermal(&h, &space, beta);
         let number = Expr::new(Complex::ONE, vec![Elem::Number(ids[0])]);
@@ -760,6 +750,19 @@ mod tests {
         let leaving = Expr::new(Complex::ONE, vec![Elem::Annihilate(ids[0])]);
         assert!(matches!(
             susceptibility(&state, &[(leaving, number.clone())]),
+            Err(Error::InvalidInput(_))
+        ));
+        // an operator naming a mode outside the space: refused by the
+        // operator layer, no panic on its parity
+        let outside = Expr::new(
+            Complex::ONE,
+            vec![
+                Elem::Create(FactorId::new(9)),
+                Elem::Annihilate(FactorId::new(9)),
+            ],
+        );
+        assert!(matches!(
+            susceptibility(&state, &[(outside, number.clone())]),
             Err(Error::InvalidInput(_))
         ));
         // the spin flip leads every block of a fixed `(N_up, N_down)` to
@@ -810,7 +813,7 @@ mod tests {
         let beta = 5.0;
         let state = thermal(&h, &space, beta);
         let plain = state.clone().truncate(0.0).expect("zero").state;
-        let ids = space.original_order();
+        let ids = space.storage_order();
         let number = |id: FactorId| Expr::new(Complex::ONE, vec![Elem::Number(id)]);
         let flip = |a: FactorId, b: FactorId| {
             Expr::new(Complex::ONE, vec![Elem::Create(a), Elem::Annihilate(b)])

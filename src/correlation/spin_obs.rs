@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/diagonalization/spin_obs.rs
+// File    : src/correlation/spin_obs.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : static spin observables on a thermal state: magnetization,
 //           two-site correlations and static structure factor

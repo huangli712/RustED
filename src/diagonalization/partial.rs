@@ -7,19 +7,18 @@
 //           enumeration from them
 //
 
-#[cfg(test)]
-use std::cell::Cell;
-
 use fir::complex::Complex;
 
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::iterative::Shard;
-use crate::iterative::{Eigensolver, LanczosOpts};
+use crate::iterative::{Eigensolver, EigensolverOpts};
+use crate::rng::Noise;
+use crate::shard::Shard;
 
 use crate::iterative::solve;
 use crate::ops::{Action, Expr};
+use crate::rng::mixed;
 
 /// Seed of the generic vectors of the searches for the partners of a
 /// level.
@@ -44,7 +43,7 @@ pub struct PartialSpectrum {
     pub blocks: Vec<PartialBlock>,
 
     /// The options of the Lanczos searches.
-    pub opts: LanczosOpts,
+    pub opts: EigensolverOpts,
 }
 
 impl PartialSpectrum {
@@ -58,7 +57,7 @@ impl PartialSpectrum {
     /// Returns `Error::InvalidInput` for a `degeneracy` that is not
     /// finite and non-negative or a spectrum without a state, and the
     /// errors of `diagonalize_lowest` for the blocks of the level.
-    pub fn ground_level(&self, h: &Expr, degeneracy: f64) -> Result<GroundLevel, Error> {
+    pub fn ground_level(&self, h: &Expr, degeneracy: f64) -> Result<GroundSubspace, Error> {
         if !degeneracy.is_finite() || degeneracy < 0.0 {
             return Err(Error::InvalidInput(
                 "PartialSpectrum::ground_level: degeneracy must be finite and non-negative"
@@ -105,7 +104,7 @@ impl PartialSpectrum {
                 complete_level(&action, energy, width, known, &self.opts, SEED ^ b as u64);
             states.extend(complete?.into_iter().map(|state| (local, state)));
         }
-        Ok(GroundLevel { energy, states })
+        Ok(GroundSubspace { energy, states })
     }
 
     /// `<psi|O|psi>` averaged over the orthonormal states of the
@@ -117,7 +116,7 @@ impl PartialSpectrum {
     /// Returns `Error::InvalidInput` for a level without a state, and
     /// the errors of `Expr::transitions`: among others
     /// `Error::InvalidInput` for an operator that leaves a block.
-    pub fn expectation(&self, level: &GroundLevel, op: &Expr) -> Result<Complex, Error> {
+    pub fn expectation(&self, level: &GroundSubspace, op: &Expr) -> Result<Complex, Error> {
         self.expectation_as(level, op, true)
     }
 
@@ -128,7 +127,7 @@ impl PartialSpectrum {
     /// Returns the errors of `expectation`.
     fn expectation_as(
         &self,
-        level: &GroundLevel,
+        level: &GroundSubspace,
         op: &Expr,
         table: bool,
     ) -> Result<Complex, Error> {
@@ -189,33 +188,13 @@ pub struct PartialBlock {
 
 /// The ground level of a partial spectrum.
 #[derive(Clone, Debug)]
-pub struct GroundLevel {
+pub struct GroundSubspace {
     /// The lowest eigenvalue over the blocks.
     pub energy: f64,
 
     /// The orthonormal states of the level: the block and the vector in
     /// the basis of the block.
     pub states: Vec<(usize, Vec<Complex>)>,
-}
-
-/// A small linear congruential generator, for the generic vectors.
-pub(crate) struct Noise(pub(crate) u64);
-
-impl Noise {
-    /// The next complex number, both parts uniform in `[-1, 1)`.
-    pub(crate) fn next(&mut self) -> Complex {
-        Complex::new(self.uniform() * 2.0 - 1.0, self.uniform() * 2.0 - 1.0)
-    }
-
-    /// The next uniform number in `[0, 1)`: the high 53 bits of the next
-    /// state of the generator.
-    fn uniform(&mut self) -> f64 {
-        self.0 = self
-            .0
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        (self.0 >> 11) as f64 / (1u64 << 53) as f64
-    }
 }
 
 /// The `opts.n_eigen` lowest eigenpairs of the Hermitian `h` on the
@@ -242,7 +221,7 @@ pub fn diagonalize_lowest(
     h: &Expr,
     space: &Space,
     blocks: &[BlockBasis],
-    opts: &LanczosOpts,
+    opts: &EigensolverOpts,
 ) -> Result<PartialSpectrum, Error> {
     lowest(h, space, blocks, opts, true)
 }
@@ -254,7 +233,7 @@ pub fn diagonalize_lowest(
 /// # Errors
 /// Returns `Error::InvalidInput` for a shard without shards or whose
 /// index is not below their number.
-pub(super) fn shard_of(opts: &LanczosOpts, what: &str) -> Result<Shard, Error> {
+pub(super) fn shard_of(opts: &EigensolverOpts, what: &str) -> Result<Shard, Error> {
     match opts.shard {
         None => Ok(Shard::whole()),
         Some(shard) if shard.count > 0 && shard.index < shard.count => Ok(shard),
@@ -274,7 +253,7 @@ fn lowest(
     h: &Expr,
     space: &Space,
     blocks: &[BlockBasis],
-    opts: &LanczosOpts,
+    opts: &EigensolverOpts,
     table: bool,
 ) -> Result<PartialSpectrum, Error> {
     if opts.n_eigen == 0 {
@@ -294,7 +273,7 @@ fn lowest(
         } else {
             let action = Action::on_block_as(space, h, basis, true, table)?;
             let dim = action.dim();
-            let search = LanczosOpts {
+            let search = EigensolverOpts {
                 n_eigen: opts.n_eigen.min(dim),
                 ..opts.clone()
             };
@@ -335,16 +314,9 @@ fn lowest(
     })
 }
 
-// The blocks `enumerate_by_weight` entered on the thread, for its
-// tests: a block left out as a whole is never entered.
-#[cfg(test)]
-thread_local! {
-    pub(super) static ENTERED: Cell<usize> = const { Cell::new(0) };
-}
-
 /// The diagonal of the block for the Davidson method, `None` for the
 /// Lanczos one.
-fn block_diagonal<'a>(action: &'a Action, opts: &LanczosOpts) -> Option<&'a [f64]> {
+fn block_diagonal<'a>(action: &'a Action, opts: &EigensolverOpts) -> Option<&'a [f64]> {
     (opts.method == Eigensolver::Davidson).then(|| action.diagonal())
 }
 
@@ -360,14 +332,14 @@ pub(super) fn search(
     action: &Action,
     known: &[Vec<Complex>],
     start: Vec<Complex>,
-    opts: &LanczosOpts,
+    opts: &EigensolverOpts,
 ) -> Result<Lowest, Error> {
     let dim = action.dim();
     let found = solve(
         dim,
         |x| action.apply(x),
         block_diagonal(action, opts),
-        &LanczosOpts {
+        &EigensolverOpts {
             n_eigen: 1,
             start: Some(start),
             ..opts.clone()
@@ -399,12 +371,12 @@ pub(super) fn search(
 
 /// A generic vector of the `dim` elements of the block at the position
 /// `block` of the complete list, for the search of the state that follows
-/// `taken` kept ones: the seeds of `diagonalize_thermal`.
-pub(super) fn generic(block: usize, taken: usize, dim: usize) -> Vec<Complex> {
-    let mut noise = Noise(
-        SEED ^ (block as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
-            ^ (taken as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F),
-    );
+/// `taken` kept ones: the seeds of `diagonalize_thermal`. The `fallback`
+/// tells the draw apart from the ones before it, a start vector that
+/// lies in the span of the kept states being drawn again.
+pub(super) fn generic(block: usize, taken: usize, dim: usize, fallback: usize) -> Vec<Complex> {
+    let mut noise =
+        Noise(mixed(SEED, block, taken) ^ (fallback as u64).wrapping_mul(0x1656_677B_19E3_7ADC));
     (0..dim).map(|_| noise.next()).collect()
 }
 
@@ -432,7 +404,7 @@ fn complete_level(
     energy: f64,
     width: f64,
     mut known: Vec<Vec<Complex>>,
-    opts: &LanczosOpts,
+    opts: &EigensolverOpts,
     seed: u64,
 ) -> Result<Vec<Vec<Complex>>, Error> {
     let dim = action.dim();
@@ -449,7 +421,7 @@ fn complete_level(
             dim,
             |x| action.apply(x),
             block_diagonal(action, opts),
-            &LanczosOpts {
+            &EigensolverOpts {
                 n_eigen: 1,
                 start: Some(start),
                 ..opts.clone()
@@ -496,10 +468,11 @@ mod tests {
     use super::*;
 
     use crate::basis::{Charge, Factor, FactorId, Sector, Spin};
-    use crate::blocks::{Kind, Parity, Projection, Translation};
+    use crate::blocks::{Kind, Parity, Projection};
     use crate::diagonalization::{DiagOpts, Diagonalized, ThermalState};
-    use crate::iterative::Shard;
     use crate::ops::{Elem, Term};
+    use crate::shard::Shard;
+    use crate::symmetry::Translation;
     use crate::symmetry::{PointGroup, SymmetryMethod, Z2};
 
     use crate::dense::{Matrix, eigh};
@@ -512,7 +485,9 @@ mod tests {
         fock_blocks, ring_particle_hole, ring_symmetries, ring_translation, structured,
     };
 
-    use super::super::partial_thermal::{PartialThermal, Rule};
+    use super::super::partial_thermal::{PartialThermalState, Rule};
+
+    use super::super::partial_thermal::ENTERED;
 
     use super::super::partial_thermal::{diagonalize_thermal, enumerate, enumerate_by_weight};
 
@@ -544,13 +519,36 @@ mod tests {
     fn the_lowest_pairs_are_those_of_the_dense_spectrum() {
         let (space, h) = hubbard(3, 1.0, 4.0, 2.0);
         let blocks = fock_blocks(&space);
-        let opts = LanczosOpts {
+        let opts = EigensolverOpts {
             n_eigen: 3,
-            ..LanczosOpts::default()
+            ..EigensolverOpts::default()
         };
         let partial = diagonalize_lowest(&h, &space, &blocks, &opts).expect("lowest");
         let dense = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("dense");
         assert!(against_dense(&partial, &dense) < 1e-10);
+    }
+
+    /// A generic vector depends on the position of the block, on the
+    /// states kept before it and on the fallback: the draw that follows
+    /// a start vector lying in the span of the kept states is another
+    /// one, so that the fallbacks of the enumeration are not the same
+    /// vector again.
+    #[test]
+    fn a_fallback_draws_another_generic_vector() {
+        let apart = |a: &[Complex], b: &[Complex]| {
+            a.iter()
+                .zip(b)
+                .map(|(x, y)| (*x - *y).abs())
+                .fold(0.0f64, f64::max)
+        };
+        let first = generic(1, 2, 16, 0);
+        assert!(apart(&first, &generic(1, 2, 16, 0)) == 0.0);
+        for fallback in 1..FALLBACKS {
+            assert!(apart(&first, &generic(1, 2, 16, fallback)) > 1e-3);
+        }
+        // the block and the states kept still tell the draws apart
+        assert!(apart(&first, &generic(0, 2, 16, 0)) > 1e-3);
+        assert!(apart(&first, &generic(1, 3, 16, 0)) > 1e-3);
     }
 
     /// The Hubbard atom at half filling has a twofold ground level, the
@@ -565,7 +563,7 @@ mod tests {
         let n_up = Expr::new(Complex::ONE, vec![Elem::Number(modes[0])]);
         let n = Expr::new(Complex::ONE, vec![Elem::Number(modes[0])])
             + Expr::new(Complex::ONE, vec![Elem::Number(modes[1])]);
-        let opts = LanczosOpts::default();
+        let opts = EigensolverOpts::default();
         let whole = vec![BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"))];
         let numbers = fock_blocks(&space);
         let mut spins = Vec::new();
@@ -605,7 +603,7 @@ mod tests {
         let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
         let blocks = fock_blocks(&space);
         let partial =
-            diagonalize_lowest(&h, &space, &blocks, &LanczosOpts::default()).expect("lowest");
+            diagonalize_lowest(&h, &space, &blocks, &EigensolverOpts::default()).expect("lowest");
         let level = partial
             .ground_level(&h, 1e-8)
             .expect("a unique ground state");
@@ -639,7 +637,7 @@ mod tests {
         let empty = Sector::new(&space, &[Charge::NFermion(5)]).expect("sector");
         assert!(empty.is_empty());
         let blocks = fock_blocks(&space);
-        let opts = LanczosOpts::default();
+        let opts = EigensolverOpts::default();
         // an empty block holds no pair and stops nothing
         let mut with_empty = blocks.clone();
         with_empty.push(BlockBasis::Fock(empty));
@@ -662,7 +660,7 @@ mod tests {
             &h,
             &space,
             &blocks,
-            &LanczosOpts {
+            &EigensolverOpts {
                 n_eigen: 0,
                 ..opts.clone()
             },
@@ -714,7 +712,7 @@ mod tests {
     }
 
     /// Number of the states kept by the thermal enumeration `found`.
-    fn kept(found: &PartialThermal) -> usize {
+    fn kept(found: &PartialThermalState) -> usize {
         found.blocks.iter().map(|block| block.evals.len()).sum()
     }
 
@@ -824,7 +822,7 @@ mod tests {
     /// The largest distance between the kept eigenvalues of `found` and
     /// the lowest dense ones, once the kept states, the skipped blocks,
     /// `capped`, `Z_K` and the bound are those of the `replay`.
-    fn against_replay(found: &PartialThermal, spectra: &[Vec<f64>], replay: &Replay) -> f64 {
+    fn against_replay(found: &PartialThermalState, spectra: &[Vec<f64>], replay: &Replay) -> f64 {
         let kept: Vec<usize> = found.blocks.iter().map(|block| block.evals.len()).collect();
         assert_eq!(kept, replay.kept, "the kept states of every block");
         let skipped: Vec<usize> = found.skipped.iter().map(|(b, _)| *b).collect();
@@ -883,7 +881,7 @@ mod tests {
     fn the_levels_of_a_block_come_one_by_one() {
         let space = modes(3);
         let blocks = vec![charged(&space, 1)];
-        let opts = LanczosOpts::default();
+        let opts = EigensolverOpts::default();
         for levels in [[1.0, 2.0, 3.0], [-2.0, -1.0, 3.0]] {
             let h = diagonal(&levels);
             let found =
@@ -912,7 +910,7 @@ mod tests {
     #[test]
     fn the_kept_states_are_the_dense_replay() {
         let (beta, cutoff, limit) = (20.0, 1e-6, 64);
-        let opts = LanczosOpts::default();
+        let opts = EigensolverOpts::default();
         for (sites, t, u, mu) in [(1, 0.0, 4.0, 2.0), (2, 0.5, 1.0, 0.0), (3, 1.0, 4.0, 2.0)] {
             let (space, h) = hubbard(sites, t, u, mu);
             let blocks = fock_blocks(&space);
@@ -1040,7 +1038,7 @@ mod tests {
         let (space, h) = two_dimers(0.5, 3.0);
         let blocks = vec![charged(&space, 2)];
         let (beta, cutoff, limit) = (3.0, 1e-4, 64);
-        let opts = LanczosOpts::default();
+        let opts = EigensolverOpts::default();
         let found =
             diagonalize_thermal(&h, &space, &blocks, beta, cutoff, limit, &opts).expect("thermal");
         let dense = spectra(&h, &space, &blocks);
@@ -1079,7 +1077,7 @@ mod tests {
     /// bound, and a limit cuts the block it reaches.
     #[test]
     fn at_infinite_temperature_only_the_limit_ends_the_enumeration() {
-        let opts = LanczosOpts::default();
+        let opts = EigensolverOpts::default();
         // the atom: every block is exhausted
         let (space, h) = hubbard(1, 0.0, 4.0, 2.0);
         let blocks = fock_blocks(&space);
@@ -1121,7 +1119,7 @@ mod tests {
             ),
         ]);
         let blocks = vec![charged(&space, 0), charged(&space, 2)];
-        let opts = LanczosOpts::default();
+        let opts = EigensolverOpts::default();
         let found = diagonalize_thermal(&h, &space, &blocks, 1.0, 1e-6, 1, &opts);
         assert!(matches!(found, Err(Error::InvalidInput(_))), "{found:?}");
         let found = diagonalize_thermal(&h, &space, &blocks, 1.0, 1e-6, 2, &opts).expect("thermal");
@@ -1138,7 +1136,7 @@ mod tests {
         let h = diagonal(&[1000.0]);
         // by the index of the blocks: the level `1000` first, the empty state then
         let blocks = vec![charged(&space, 1), charged(&space, 0)];
-        let opts = LanczosOpts::default();
+        let opts = EigensolverOpts::default();
         let found = diagonalize_thermal(&h, &space, &blocks, 1.0, 1e-6, 1, &opts).expect("thermal");
         assert_eq!(found.skipped, vec![(0, 1000.0)]);
         assert_eq!(kept(&found), 1);
@@ -1171,22 +1169,30 @@ mod tests {
             .map(|(g, r)| g.conj() * *r)
             .sum();
         // twenty iterations of a block of 22 states: the search ends before the space is complete
-        let opts = LanczosOpts {
+        let opts = EigensolverOpts {
             max_iter: 20,
-            ..LanczosOpts::default()
+            ..EigensolverOpts::default()
         };
         let rule = Rule {
             beta: 5.0,
             cutoff: 1e-6,
             max_states: 1,
         };
-        let found = enumerate(&h, &space, &blocks, &rule, &opts, true, &mut |_, _, _| {
-            generic
-                .iter()
-                .zip(&ground)
-                .map(|(r, g)| *r - *g * overlap)
-                .collect()
-        })
+        let found = enumerate(
+            &h,
+            &space,
+            &blocks,
+            &rule,
+            &opts,
+            true,
+            &mut |_, _, _, _| {
+                generic
+                    .iter()
+                    .zip(&ground)
+                    .map(|(r, g)| *r - *g * overlap)
+                    .collect()
+            },
+        )
         .expect("thermal");
         assert!((found.emin - 1.0).abs() <= 1e-8, "{}", found.emin);
         assert!(found.blocks[0].evals.iter().all(|e| *e > 0.5));
@@ -1199,7 +1205,7 @@ mod tests {
     fn the_thermal_enumeration_rejects_what_it_cannot_take() {
         let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
         let blocks = fock_blocks(&space);
-        let opts = LanczosOpts::default();
+        let opts = EigensolverOpts::default();
         for (beta, cutoff, max_states) in [
             (-1.0, 1e-6, 8),
             (f64::NAN, 1e-6, 8),
@@ -1244,7 +1250,7 @@ mod tests {
     #[test]
     fn the_states_above_the_cutoff_come_in_any_order() {
         let limit = 64;
-        let opts = LanczosOpts::default();
+        let opts = EigensolverOpts::default();
         for (sites, t, u, mu) in [(1, 0.0, 4.0, 2.0), (2, 0.5, 1.0, 0.0), (3, 1.0, 4.0, 2.0)] {
             let (space, h) = hubbard(sites, t, u, mu);
             let blocks = fock_blocks(&space);
@@ -1430,13 +1436,13 @@ mod tests {
             beta,
             cutoff,
             limit,
-            &LanczosOpts::default(),
+            &EigensolverOpts::default(),
         )
         .expect("by weight");
         assert!(!found.capped);
         assert!(carried < dense.len(), "no block is left out");
         assert_eq!(
-            ENTERED.with(Cell::get),
+            ENTERED.with(|count| count.get()),
             carried,
             "the blocks entered against those that carry weight"
         );
@@ -1448,7 +1454,7 @@ mod tests {
     /// lowest state of all is kept under a cutoff no state is above.
     #[test]
     fn the_limit_leaves_out_the_least_weight() {
-        let opts = LanczosOpts::default();
+        let opts = EigensolverOpts::default();
         let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
         let blocks = fock_blocks(&space);
         let found =
@@ -1508,7 +1514,7 @@ mod tests {
         let (space, h) = two_dimers(0.5, 3.0);
         let blocks = vec![charged(&space, 2)];
         let (beta, cutoff, limit) = (3.0, 1e-4, 64);
-        let opts = LanczosOpts::default();
+        let opts = EigensolverOpts::default();
         let found = enumerate_by_weight(&h, &space, &blocks, beta, cutoff, limit, &opts)
             .expect("by weight");
         let dense = spectra(&h, &space, &blocks);
@@ -1556,20 +1562,29 @@ mod tests {
                     beta,
                     cutoff,
                     max_states,
-                    &LanczosOpts::default()
+                    &EigensolverOpts::default()
                 )
                 .is_err(),
                 "beta {beta}, cutoff {cutoff}, max_states {max_states}"
             );
         }
         assert!(
-            enumerate_by_weight(&h, &space, &[], 5.0, 1e-6, 8, &LanczosOpts::default()).is_err()
+            enumerate_by_weight(&h, &space, &[], 5.0, 1e-6, 8, &EigensolverOpts::default())
+                .is_err()
         );
         // the shard 1 of 2 holds the blocks of 66 and 495 states
         let held = held_of(blocks.len(), 1, 2);
         let alone: Vec<BlockBasis> = held.iter().map(|&b| blocks[b].clone()).collect();
-        let whole = enumerate_by_weight(&h, &space, &alone, 5.0, 1e-8, 6, &LanczosOpts::default())
-            .expect("the list");
+        let whole = enumerate_by_weight(
+            &h,
+            &space,
+            &alone,
+            5.0,
+            1e-8,
+            6,
+            &EigensolverOpts::default(),
+        )
+        .expect("the list");
         let part = enumerate_by_weight(
             &h,
             &space,
@@ -1577,9 +1592,9 @@ mod tests {
             5.0,
             1e-8,
             6,
-            &LanczosOpts {
+            &EigensolverOpts {
                 shard: Some(Shard::new(1, 2).expect("shard")),
-                ..LanczosOpts::default()
+                ..EigensolverOpts::default()
             },
         )
         .expect("the shard");
@@ -1613,9 +1628,9 @@ mod tests {
         let (space, h) = hubbard(6, 1.0, 4.0, 2.0);
         // the sectors of two, three and four fermions
         let blocks: Vec<BlockBasis> = fock_blocks(&space)[2..=4].to_vec();
-        let opts = LanczosOpts {
+        let opts = EigensolverOpts {
             n_eigen: 2,
-            ..LanczosOpts::default()
+            ..EigensolverOpts::default()
         };
         let table = lowest(&h, &space, &blocks, &opts, true).expect("table");
         let rows = lowest(&h, &space, &blocks, &opts, false).expect("rows");
@@ -1631,10 +1646,11 @@ mod tests {
             cutoff: 1e-6,
             max_states: 4,
         };
-        let mut starts = |block: usize, taken: usize, dim: usize| {
+        let mut starts = |block: usize, taken: usize, dim: usize, fallback: usize| {
             let mut noise = Noise(
                 SEED ^ (block as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
-                    ^ (taken as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F),
+                    ^ (taken as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F)
+                    ^ (fallback as u64).wrapping_mul(0x1656_677B_19E3_7ADC),
             );
             (0..dim).map(|_| noise.next()).collect()
         };
@@ -1700,13 +1716,13 @@ mod tests {
             &h,
             &space,
             &blocks,
-            &LanczosOpts {
+            &EigensolverOpts {
                 n_eigen: 2,
                 ..Default::default()
             },
         )
         .expect("lanczos");
-        let opts = LanczosOpts {
+        let opts = EigensolverOpts {
             n_eigen: 2,
             block: 2,
             method: Eigensolver::Davidson,
@@ -1834,9 +1850,9 @@ mod tests {
         let dense = dense_spectrum(space, h, block);
         let expected = &dense.blocks[0].evals;
         assert_eq!(dense.blocks[0].evecs.nrows(), dim);
-        let opts = LanczosOpts {
+        let opts = EigensolverOpts {
             n_eigen: 2,
-            ..LanczosOpts::default()
+            ..EigensolverOpts::default()
         };
         let low = diagonalize_lowest(h, space, std::slice::from_ref(block), &opts).expect("lowest");
         let found = &low.blocks[0];
@@ -1913,7 +1929,7 @@ mod tests {
             5.0,
             0.0,
             dim,
-            &LanczosOpts::default(),
+            &EigensolverOpts::default(),
         )
         .expect("thermal");
         assert_eq!(full.blocks[0].evals.len(), dim);
@@ -1944,9 +1960,9 @@ mod tests {
         let (space, h) = (&model.space, &model.hamiltonian);
         let symmetries = ring_symmetries(&model, sites);
         let n0 = Expr::new(Complex::ONE, vec![Elem::Number(model.mode(0, Spin::Up))]);
-        let opts = LanczosOpts {
+        let opts = EigensolverOpts {
             n_eigen: 2,
-            ..LanczosOpts::default()
+            ..EigensolverOpts::default()
         };
         for numbers in [[3usize, 3], [3, 2]] {
             let sector = Sector::new(space, &[Charge::NUp(numbers[0]), Charge::NDown(numbers[1])])
@@ -1988,7 +2004,7 @@ mod tests {
             let block = BlockBasis::Projected(translation.projection(k).expect("projection"));
             let lanczos =
                 diagonalize_lowest(h, space, std::slice::from_ref(&block), &opts).expect("lanczos");
-            let davidson = LanczosOpts {
+            let davidson = EigensolverOpts {
                 n_eigen: 2,
                 method: Eigensolver::Davidson,
                 block: 2,
@@ -2082,7 +2098,7 @@ mod tests {
             &model.hamiltonian,
             &model.space,
             std::slice::from_ref(&block),
-            &LanczosOpts::default(),
+            &EigensolverOpts::default(),
         )
         .expect("lowest");
         let found = &found.blocks[0];
@@ -2169,7 +2185,7 @@ mod tests {
                     5.0,
                     0.0,
                     dim,
-                    &LanczosOpts::default(),
+                    &EigensolverOpts::default(),
                 )
                 .expect("thermal");
                 let mut found = full.blocks[0].evals.clone();
@@ -2190,7 +2206,7 @@ mod tests {
     /// 4,900-state sector against the dense path: the eigenvalues within
     /// `1e-10`, the residuals within the tolerance, and no thick
     /// restart, at most `max_iter` products.
-    fn check_eight(space: &Space, h: &Expr, block: &BlockBasis, opts: &LanczosOpts) {
+    fn check_eight(space: &Space, h: &Expr, block: &BlockBasis, opts: &EigensolverOpts) {
         let start = Instant::now();
         let dense = dense_spectrum(space, h, block);
         let reference = start.elapsed().as_secs_f64();
@@ -2268,13 +2284,13 @@ mod tests {
             [1764, 2352]
         );
         eprintln!("S^2: {:.1} s", start.elapsed().as_secs_f64());
-        let low = LanczosOpts {
+        let low = EigensolverOpts {
             n_eigen: 2,
-            ..LanczosOpts::default()
+            ..EigensolverOpts::default()
         };
-        let four = LanczosOpts {
+        let four = EigensolverOpts {
             n_eigen: 4,
-            ..LanczosOpts::default()
+            ..EigensolverOpts::default()
         };
         for block in &point_group {
             check_eight(space, h, block, &low);
@@ -2351,9 +2367,9 @@ mod tests {
     #[test]
     fn the_shards_of_the_lowest_pairs_are_the_whole() {
         let (space, h, blocks) = sharded_chain();
-        let opts = LanczosOpts {
+        let opts = EigensolverOpts {
             n_eigen: 2,
-            ..LanczosOpts::default()
+            ..EigensolverOpts::default()
         };
         let whole = diagonalize_lowest(&h, &space, &blocks, &opts).expect("whole");
         let level = whole.ground_level(&h, 1e-8).expect("level");
@@ -2363,7 +2379,7 @@ mod tests {
                     &h,
                     &space,
                     &blocks,
-                    &LanczosOpts {
+                    &EigensolverOpts {
                         shard: Some(Shard::new(index, count).expect("shard")),
                         ..opts.clone()
                     },
@@ -2415,7 +2431,7 @@ mod tests {
     #[test]
     fn the_shards_of_the_thermal_enumeration_count_their_blocks_alone() {
         let (space, h, blocks) = sharded_chain();
-        let opts = LanczosOpts::default();
+        let opts = EigensolverOpts::default();
         let whole = diagonalize_thermal(&h, &space, &blocks, 5.0, 1e-8, 6, &opts).expect("whole");
         let dense: Vec<Vec<f64>> = blocks
             .iter()
@@ -2443,7 +2459,7 @@ mod tests {
                     5.0,
                     1e-8,
                     6,
-                    &LanczosOpts {
+                    &EigensolverOpts {
                         shard: Some(Shard::new(index, count).expect("shard")),
                         ..opts.clone()
                     },
@@ -2494,15 +2510,15 @@ mod tests {
     #[test]
     fn a_shard_without_a_block_or_a_state() {
         let (space, h, blocks) = sharded_chain();
-        let opts = LanczosOpts::default();
-        let refused = |found: Result<PartialThermal, Error>, what: &str| match found {
+        let opts = EigensolverOpts::default();
+        let refused = |found: Result<PartialThermalState, Error>, what: &str| match found {
             Err(Error::InvalidInput(message)) => {
                 assert!(message.contains("hold no state"), "{what}: {message}")
             }
             other => panic!("{what}: {other:?}"),
         };
         // no block
-        let shard = LanczosOpts {
+        let shard = EigensolverOpts {
             shard: Some(Shard::new(1, 2).expect("shard")),
             ..opts.clone()
         };
@@ -2516,7 +2532,7 @@ mod tests {
         let empty = BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(13)]).expect("sector"));
         assert!(empty.is_empty());
         let listed = [empty.clone(), blocks[0].clone()];
-        let shard = LanczosOpts {
+        let shard = EigensolverOpts {
             shard: Some(Shard::new(0, 2).expect("shard")),
             ..opts.clone()
         };
@@ -2530,7 +2546,7 @@ mod tests {
         );
         // shards built through their fields
         for shard in [Shard { index: 0, count: 0 }, Shard { index: 3, count: 2 }] {
-            let opts = LanczosOpts {
+            let opts = EigensolverOpts {
                 shard: Some(shard),
                 ..opts.clone()
             };
@@ -2597,9 +2613,9 @@ mod tests {
             panic!("a projected block");
         };
         assert!(matches!(dense.kind(), Kind::Dense(_)));
-        let opts = LanczosOpts {
+        let opts = EigensolverOpts {
             n_eigen: 3,
-            ..LanczosOpts::default()
+            ..EigensolverOpts::default()
         };
         let whole = diagonalize_lowest(h, space, &blocks, &opts).expect("whole");
         for index in 0..2 {
@@ -2607,7 +2623,7 @@ mod tests {
                 h,
                 space,
                 &blocks,
-                &LanczosOpts {
+                &EigensolverOpts {
                     shard: Some(Shard::new(index, 2).expect("shard")),
                     ..opts.clone()
                 },

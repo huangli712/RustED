@@ -163,6 +163,7 @@ mod tests {
     use super::*;
 
     use crate::basis::{Charge, FactorId, Sector, Spin};
+    use crate::testing::Rng;
 
     /// Two fermions, a boson with three levels and a spin 1/2.
     fn mixed() -> (Space, Vec<FactorId>) {
@@ -259,13 +260,8 @@ mod tests {
     fn normalization_keeps_transition_tables() {
         let (space, ids) = mixed();
         let all = Sector::new(&space, &[]).expect("sector");
-        let mut rng = 0x9e3779b97f4a7c15u64;
-        let mut pick = move |n: usize| {
-            rng ^= rng << 13;
-            rng ^= rng >> 7;
-            rng ^= rng << 17;
-            (rng >> 33) as usize % n
-        };
+        let mut rng = Rng(0x9e3779b97f4a7c15);
+        let mut pick = move |n: usize| (rng.step() >> 33) as usize % n;
         let mut terms = Vec::new();
         for _ in 0..60 {
             let mut ops = Vec::new();

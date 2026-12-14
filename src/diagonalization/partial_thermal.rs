@@ -7,28 +7,35 @@
 //           its observables
 //
 
+#[cfg(test)]
+use std::cell::Cell;
+
 use fir::complex::Complex;
 
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::iterative::LanczosOpts;
+use crate::iterative::EigensolverOpts;
 
 use crate::ops::{Action, Expr};
 
-use super::partial::{Lowest, Noise, PartialBlock};
+use super::partial::{Lowest, PartialBlock};
 
-use super::partial::{FALLBACKS, LEVEL, SEED};
+use super::partial::{FALLBACKS, LEVEL};
 
 use super::partial::{generic, orthogonalize, search, shard_of, shifted};
 
+// The blocks the enumeration by weight entered on the thread, for its
+// tests: a block left out as a whole is never entered.
 #[cfg(test)]
-use super::partial::ENTERED;
+thread_local! {
+    pub(super) static ENTERED: Cell<usize> = const { Cell::new(0) };
+}
 
 /// The thermally relevant eigenpairs of a Hamiltonian on Fock blocks,
 /// found by `diagonalize_thermal`.
 #[derive(Clone, Debug)]
-pub struct PartialThermal {
+pub struct PartialThermalState {
     /// The space.
     pub space: Space,
 
@@ -37,7 +44,7 @@ pub struct PartialThermal {
     pub blocks: Vec<PartialBlock>,
 
     /// The options of the Lanczos searches.
-    pub opts: LanczosOpts,
+    pub opts: EigensolverOpts,
 
     /// The inverse temperature.
     pub beta: f64,
@@ -68,7 +75,7 @@ pub struct PartialThermal {
     pub skipped: Vec<(usize, f64)>,
 }
 
-impl PartialThermal {
+impl PartialThermalState {
     /// `<O> = sum_n w_n <n|O|n> / Z_K` over the kept states, the weights
     /// `e^{-beta (E_n - E_ref)}`, by the action of `O` on the block
     /// through its transition table when it fits the budget, on the fly
@@ -177,6 +184,55 @@ impl Tally {
     }
 }
 
+/// The blocks of the `held` bases, empty until a state is kept.
+fn kept_blocks(held: &[(usize, &BlockBasis)]) -> Vec<PartialBlock> {
+    held.iter()
+        .map(|(_, basis)| PartialBlock {
+            basis: (*basis).clone(),
+            evals: Vec::new(),
+            evecs: Vec::new(),
+            residuals: Vec::new(),
+            iterations: 0,
+        })
+        .collect()
+}
+
+/// A generic vector of the `dim` elements of the block `b`, orthogonal
+/// to the `known` states: `starts(block, taken, dim, fallback)` is drawn
+/// again at every fallback, a start vector that lies in the span of the
+/// known states.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` when no such vector was drawn.
+fn fresh_start(
+    b: usize,
+    known: &[Vec<Complex>],
+    dim: usize,
+    mut starts: impl FnMut(usize, usize, usize, usize) -> Vec<Complex>,
+) -> Result<Vec<Complex>, Error> {
+    let mut fallbacks = 0;
+    let mut start = starts(b, known.len(), dim, fallbacks);
+    while orthogonalize(&mut start, known) < 1e-8 {
+        fallbacks += 1;
+        if fallbacks == FALLBACKS {
+            return Err(Error::InvalidInput(format!(
+                "diagonalize_thermal: no generic vector orthogonal to the kept states of block {b}"
+            )));
+        }
+        start = starts(b, known.len(), dim, fallbacks);
+    }
+    Ok(start)
+}
+
+/// Keep the state `low` in its `block`: its eigenvalue, its vector, its
+/// residual and the products of its search.
+fn record(block: &mut PartialBlock, low: &Lowest) {
+    block.evals.push(low.energy);
+    block.evecs.push(low.state.clone());
+    block.residuals.push(low.residual);
+    block.iterations += low.iterations;
+}
+
 /// The thermally relevant eigenpairs of the Hermitian `h` on the Fock
 /// `blocks` of `space` at the inverse temperature `beta`: the states of
 /// a block in ascending order, each one the lowest state in the
@@ -232,28 +288,14 @@ pub fn diagonalize_thermal(
     beta: f64,
     cutoff: f64,
     max_states: usize,
-    opts: &LanczosOpts,
-) -> Result<PartialThermal, Error> {
+    opts: &EigensolverOpts,
+) -> Result<PartialThermalState, Error> {
     let rule = Rule {
         beta,
         cutoff,
         max_states,
     };
-    enumerate(
-        h,
-        space,
-        blocks,
-        &rule,
-        opts,
-        true,
-        &mut |block, taken, dim| {
-            let mut noise = Noise(
-                SEED ^ (block as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
-                    ^ (taken as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F),
-            );
-            (0..dim).map(|_| noise.next()).collect()
-        },
-    )
+    enumerate(h, space, blocks, &rule, opts, true, &mut generic)
 }
 
 /// The thermally relevant eigenpairs by the rule of the weight, in the
@@ -297,8 +339,8 @@ pub(crate) fn enumerate_by_weight(
     beta: f64,
     cutoff: f64,
     max_states: usize,
-    opts: &LanczosOpts,
-) -> Result<PartialThermal, Error> {
+    opts: &EigensolverOpts,
+) -> Result<PartialThermalState, Error> {
     let rule = Rule {
         beta,
         cutoff,
@@ -317,7 +359,7 @@ pub(crate) fn enumerate_by_weight(
     for (l, &(b, basis)) in held.iter().enumerate() {
         if !basis.is_empty() {
             let action = Action::on_block_as(space, h, basis, true, true)?;
-            let start = generic(b, 0, action.dim());
+            let start = generic(b, 0, action.dim(), 0);
             probes.push((l, search(&action, &[], start, opts)?));
         }
     }
@@ -338,16 +380,7 @@ pub(crate) fn enumerate_by_weight(
     let mut order: Vec<usize> = (0..probes.len()).collect();
     order.sort_by(|&a, &c| probes[a].1.energy.total_cmp(&probes[c].1.energy));
 
-    let mut kept: Vec<PartialBlock> = held
-        .iter()
-        .map(|(_, basis)| PartialBlock {
-            basis: (*basis).clone(),
-            evals: Vec::new(),
-            evecs: Vec::new(),
-            residuals: Vec::new(),
-            iterations: 0,
-        })
-        .collect();
+    let mut kept: Vec<PartialBlock> = kept_blocks(&held);
     // the weight every block owes, its whole weight until it is entered
     let mut owed: Vec<f64> = probes
         .iter()
@@ -385,10 +418,7 @@ pub(crate) fn enumerate_by_weight(
                 owed[p] = shifted((dim - known.len()) as f64, -beta * (found.energy - e_ref));
                 break;
             }
-            block.evals.push(found.energy);
-            block.evecs.push(found.state.clone());
-            block.residuals.push(found.residual);
-            block.iterations += found.iterations;
+            record(block, &found);
             known.push(found.state.clone());
             z_kept += found_weight;
             count += 1;
@@ -399,18 +429,9 @@ pub(crate) fn enumerate_by_weight(
                 owed[p] = 0.0;
                 break;
             }
-            // a generic vector orthogonal to the kept states
-            let mut start = generic(b, known.len(), dim);
-            let mut fallbacks = 0;
-            while orthogonalize(&mut start, &known) < 1e-8 {
-                fallbacks += 1;
-                if fallbacks == FALLBACKS {
-                    return Err(Error::InvalidInput(format!(
-                        "diagonalize_thermal: no generic vector orthogonal to the kept states of block {b}"
-                    )));
-                }
-                start = generic(b, known.len(), dim);
-            }
+            // a generic vector orthogonal to the kept states, another
+            // one at every fallback
+            let start = fresh_start(b, &known, dim, generic)?;
             found = search(&action, &known, start, opts)?;
         }
     }
@@ -421,7 +442,7 @@ pub(crate) fn enumerate_by_weight(
         .filter(|(l, _)| kept[*l].evals.is_empty())
         .map(|(l, low)| (*l, low.energy))
         .collect();
-    Ok(PartialThermal {
+    Ok(PartialThermalState {
         space: space.clone(),
         blocks: kept,
         opts: opts.clone(),
@@ -437,9 +458,11 @@ pub(crate) fn enumerate_by_weight(
 
 /// `diagonalize_thermal` with the `starts` of the searches and the
 /// transition-table representation refused when `table` is false:
-/// `starts(block, taken, dim)` is a generic vector of `dim` elements for
-/// the block `block` that holds `taken` kept states, made orthogonal to
-/// them before the search.
+/// `starts(block, taken, dim, fallback)` is a generic vector of `dim`
+/// elements for the block `block` that holds `taken` kept states, made
+/// orthogonal to them before the search; `fallback` counts the draws
+/// before it, a start vector that lies in the span of the kept states
+/// being drawn again.
 ///
 /// # Errors
 /// Returns the errors of `diagonalize_thermal`, and
@@ -450,10 +473,10 @@ pub(super) fn enumerate(
     space: &Space,
     blocks: &[BlockBasis],
     rule: &Rule,
-    opts: &LanczosOpts,
+    opts: &EigensolverOpts,
     table: bool,
-    starts: &mut dyn FnMut(usize, usize, usize) -> Vec<Complex>,
-) -> Result<PartialThermal, Error> {
+    starts: &mut dyn FnMut(usize, usize, usize, usize) -> Vec<Complex>,
+) -> Result<PartialThermalState, Error> {
     rule.check()?;
     // the lowest state of every block: a probe, kept only once its block is entered
     // the blocks of the shard with their positions in the complete
@@ -471,7 +494,7 @@ pub(super) fn enumerate(
             None
         } else {
             let action = Action::on_block_as(space, h, basis, true, table)?;
-            Some(search(&action, &[], starts(b, 0, action.dim()), opts)?)
+            Some(search(&action, &[], starts(b, 0, action.dim(), 0), opts)?)
         });
     }
     let e_ref = lowest
@@ -485,16 +508,7 @@ pub(super) fn enumerate(
         ));
     }
 
-    let mut kept: Vec<PartialBlock> = held
-        .iter()
-        .map(|(_, basis)| PartialBlock {
-            basis: (*basis).clone(),
-            evals: Vec::new(),
-            evecs: Vec::new(),
-            residuals: Vec::new(),
-            iterations: 0,
-        })
-        .collect();
+    let mut kept: Vec<PartialBlock> = kept_blocks(&held);
     let mut tally = Tally {
         z_kept: 0.0,
         count: 0,
@@ -536,10 +550,7 @@ pub(super) fn enumerate(
         }
         let action = Action::on_block_as(space, h, basis, true, table)?;
         let block = &mut kept[l];
-        block.iterations = probe.iterations;
-        block.evals.push(probe.energy);
-        block.evecs.push(probe.state.clone());
-        block.residuals.push(probe.residual);
+        record(block, &probe);
         let mut known: Vec<Vec<Complex>> = vec![probe.state];
         tally.keep(rule, e_ref, l, dim, known.len(), probe.energy);
         while known.len() < dim && !tally.settled {
@@ -548,23 +559,11 @@ pub(super) fn enumerate(
                 capped = true;
                 break;
             }
-            // a generic vector orthogonal to the kept states
-            let mut start = starts(b, known.len(), dim);
-            let mut fallbacks = 0;
-            while orthogonalize(&mut start, &known) < 1e-8 {
-                fallbacks += 1;
-                if fallbacks == FALLBACKS {
-                    return Err(Error::InvalidInput(format!(
-                        "diagonalize_thermal: no generic vector orthogonal to the kept states of block {b}"
-                    )));
-                }
-                start = starts(b, known.len(), dim);
-            }
+            // a generic vector orthogonal to the kept states, another
+            // one at every fallback
+            let start = fresh_start(b, &known, dim, &mut *starts)?;
             let low = search(&action, &known, start, opts)?;
-            block.evals.push(low.energy);
-            block.evecs.push(low.state.clone());
-            block.residuals.push(low.residual);
-            block.iterations += low.iterations;
+            record(block, &low);
             known.push(low.state);
             tally.keep(rule, e_ref, l, dim, known.len(), low.energy);
         }
@@ -573,7 +572,7 @@ pub(super) fn enumerate(
             tally.tails[l] = 0.0;
         }
     }
-    Ok(PartialThermal {
+    Ok(PartialThermalState {
         space: space.clone(),
         blocks: kept,
         opts: opts.clone(),

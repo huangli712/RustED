@@ -19,7 +19,6 @@ use crate::ops::{Elem, Expr};
 
 use crate::budget::DENSE_BUDGET;
 
-use crate::budget::ensure;
 use crate::greens::iomega;
 
 /// The orderings of the three operators at positive times by decreasing
@@ -320,7 +319,7 @@ fn ordering_sign(p: usize, q: usize, r: usize) -> Complex {
 fn operators(space: &Space, channel: &TwoParticleChannel) -> Result<[Expr; 4], Error> {
     let modes = [channel.0, channel.1, channel.2, channel.3];
     for &mode in &modes {
-        if !space.original_order().contains(&mode) {
+        if !space.storage_order().contains(&mode) {
             return Err(Error::InvalidInput(format!(
                 "two_particle: no mode {mode:?}"
             )));
@@ -357,8 +356,20 @@ fn links(diag: &Diagonalized, operators: &[Expr; 4]) -> Result<[FromBlocks; 4], 
 /// The candidate chains of the six orderings of the operators: the
 /// blocks are chased along the operators and a chain of eigenstates is a
 /// candidate when its four matrix elements are all non-zero.
-fn pruned(ts: &ThermalState, links: &[FromBlocks; 4]) -> ChannelTerms {
+///
+/// # Errors
+/// Returns `Error::CapacityExceeded` once the candidates would need more
+/// than the `budget` bytes: the search stops there, the lists growing
+/// by doubling holding at most twice the budget at that point.
+fn pruned(
+    ts: &ThermalState,
+    links: &[FromBlocks; 4],
+    budget: usize,
+) -> Result<ChannelTerms, Error> {
     let diag = ts.diagonalized();
+    // the candidates the budget holds
+    let limit = budget / size_of::<Term>();
+    let mut count = 0usize;
     let mut terms: [Vec<Term>; 6] = from_fn(|_| Vec::new());
     for (k, [p, q, r]) in ORDERINGS.iter().enumerate() {
         let sign = ordering_sign(*p, *q, *r);
@@ -409,6 +420,14 @@ fn pruned(ts: &ThermalState, links: &[FromBlocks; 4]) -> ChannelTerms {
                                         if third == Complex::ZERO || fourth == Complex::ZERO {
                                             continue;
                                         }
+                                        // the budget stops the search here
+                                        if count == limit {
+                                            return Err(Error::CapacityExceeded {
+                                                requested: (limit + 1) * size_of::<Term>(),
+                                                limit: budget,
+                                            });
+                                        }
+                                        count += 1;
                                         terms[k].push(Term {
                                             matrix: sign * first * second * third * fourth,
                                             energies: [
@@ -428,7 +447,7 @@ fn pruned(ts: &ThermalState, links: &[FromBlocks; 4]) -> ChannelTerms {
             }
         }
     }
-    ChannelTerms { terms }
+    Ok(ChannelTerms { terms })
 }
 
 /// The two-particle Green's functions of the channels of `opts` on the
@@ -454,9 +473,7 @@ pub fn two_particle(ts: &ThermalState, opts: &TwoParticleOpts) -> Result<TwoPart
     let mut channels = Vec::with_capacity(opts.channels.len());
     for channel in &opts.channels {
         let operators = operators(&diag.space, channel)?;
-        let found = pruned(ts, &links(diag, &operators)?);
-        let requested = found.terms.iter().map(Vec::len).sum::<usize>() * size_of::<Term>();
-        ensure(requested, opts.budget)?;
+        let found = pruned(ts, &links(diag, &operators)?, opts.budget)?;
         channels.push(found);
     }
     Ok(TwoParticle::assemble(ts, channels))
@@ -466,15 +483,13 @@ pub fn two_particle(ts: &ThermalState, opts: &TwoParticleOpts) -> Result<TwoPart
 mod tests {
     use super::*;
 
-    use std::f64::consts::PI;
-
     use crate::basis::Spin;
 
-    use crate::diagonalization::Truncated;
+    use crate::diagonalization::TruncatedThermal;
     use crate::models::hubbard_chain;
     use crate::testing::thermal;
 
-    use crate::testing::{dense_weights, ordered_diagonal};
+    use crate::testing::{dense_weights, gauss, ordered_diagonal};
 
     /// The pair correlation `<T c_up(t1) c_down(t2) c^dag_up(t3) c^dag_down(0)>` of the Hubbard atom by its closed form: six chains of eigenstates contribute, three from the empty state and three from the singly occupied one.
     ///
@@ -540,7 +555,7 @@ mod tests {
                 .collect(),
         )
         .expect("space");
-        let ids: Vec<FactorId> = space.original_order().to_vec();
+        let ids: Vec<FactorId> = space.storage_order().to_vec();
         let number = |mode: FactorId| Expr::new(Complex::ONE, vec![Elem::Number(mode)]);
         let hop = |a: FactorId, b: FactorId, t: f64| {
             Expr::new(Complex::from(t), vec![Elem::Create(a), Elem::Annihilate(b)])
@@ -645,43 +660,6 @@ mod tests {
             }
         }
         ChannelTerms { terms }
-    }
-
-    /// The nodes and the weights of the Gauss-Legendre rule of `n` points
-    /// on `[0, 1]`.
-    fn gauss(n: usize) -> (Vec<f64>, Vec<f64>) {
-        let mut nodes = Vec::with_capacity(n);
-        let mut weights = Vec::with_capacity(n);
-        for k in 1..=n {
-            // Newton's method on the Legendre polynomial of degree `n`,
-            // started near its `k`-th root on `[-1, 1]`
-            let mut x = (PI * (k as f64 - 0.25) / (n as f64 + 0.5)).cos();
-            for _ in 0..100 {
-                let (previous, current) = legendre(n, x);
-                let step = current * (x * x - 1.0) / (n as f64 * (x * current - previous));
-                x -= step;
-                if step.abs() < 1e-15 {
-                    break;
-                }
-            }
-            let (previous, current) = legendre(n, x);
-            let derivative = n as f64 * (x * current - previous) / (x * x - 1.0);
-            nodes.push(0.5 * (1.0 - x));
-            weights.push(1.0 / ((1.0 - x * x) * derivative * derivative));
-        }
-        (nodes, weights)
-    }
-
-    /// The Legendre polynomials of degrees `n - 1` and `n` at `x`.
-    fn legendre(n: usize, x: f64) -> (f64, f64) {
-        let (mut previous, mut current) = (1.0, x);
-        for degree in 2..=n {
-            let next = ((2 * degree - 1) as f64 * x * current - (degree - 1) as f64 * previous)
-                / degree as f64;
-            previous = current;
-            current = next;
-        }
-        (previous, current)
     }
 
     /// The pair correlation of the Hubbard atom against its closed form.
@@ -798,7 +776,10 @@ mod tests {
             let channel = (modes[0], modes[1], modes[0], modes[1]);
             let operators = operators(&space, &channel).expect("operators");
             let links = links(state.diagonalized(), &operators).expect("links");
-            let kept = TwoParticle::assemble(&state, vec![pruned(&state, &links)]);
+            let kept = TwoParticle::assemble(
+                &state,
+                vec![pruned(&state, &links, DENSE_BUDGET).expect("candidates")],
+            );
             let plain = TwoParticle::assemble(&state, vec![naive(&state, &links)]);
             assert_eq!(
                 kept.candidates(0).expect("count"),
@@ -911,7 +892,7 @@ mod tests {
             },
         ])
         .expect("Space::new");
-        let (fermion, boson) = (mixed.original_order()[0], mixed.original_order()[1]);
+        let (fermion, boson) = (mixed.storage_order()[0], mixed.storage_order()[1]);
         assert!(matches!(
             operators(&mixed, &(fermion, fermion, boson, fermion)),
             Err(Error::InvalidInput(_))
@@ -961,6 +942,42 @@ mod tests {
         ));
     }
 
+    /// The search of the candidates stops at the budget instead of
+    /// collecting every chain first: with a budget of ten candidates the
+    /// error reports the eleventh, not the many the channel holds.
+    #[test]
+    fn the_search_of_the_candidates_stops_at_the_budget() {
+        let dimer = hubbard_chain(2, 0.6, 2.3, 1.1).expect("chain");
+        let (a, b, c, d) = (
+            dimer.mode(0, Spin::Up),
+            dimer.mode(1, Spin::Down),
+            dimer.mode(0, Spin::Down),
+            dimer.mode(1, Spin::Up),
+        );
+        let state = thermal(&dimer.hamiltonian, &dimer.space, 4.0);
+        let channels = vec![(a, b, c, d)];
+        let full = two_particle(
+            &state,
+            &TwoParticleOpts {
+                channels: channels.clone(),
+                ..TwoParticleOpts::default()
+            },
+        )
+        .expect("two-particle");
+        assert!(full.candidates(0).expect("count") > 10);
+
+        let budget = 10 * size_of::<Term>();
+        let found = two_particle(&state, &TwoParticleOpts { channels, budget });
+        assert!(
+            matches!(
+                found,
+                Err(Error::CapacityExceeded { requested, limit })
+                    if requested == 11 * size_of::<Term>() && limit == budget
+            ),
+            "{found:?}"
+        );
+    }
+
     /// The dimer at `beta = 5` with the channels `(up0, down0, up0,
     /// down0)` and `(up0, up1, up0, up1)`, whole and truncated at
     /// `0.05`: the space, the Hamiltonian, the two states and the
@@ -969,7 +986,7 @@ mod tests {
         Space,
         Expr,
         ThermalState,
-        Truncated,
+        TruncatedThermal,
         Vec<TwoParticleChannel>,
     ) {
         let dimer = hubbard_chain(2, 0.6, 2.3, 1.1).expect("chain");

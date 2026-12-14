@@ -156,7 +156,7 @@ fn steps(space: &Space, col: State, row: State) -> Vec<Elem> {
     let mut ops = Vec::new();
     for slot in 0..space.n_factors() {
         let (from, to) = (occupation(space, slot, col), occupation(space, slot, row));
-        let id = space.original_order()[slot];
+        let id = space.storage_order()[slot];
         let count = from.abs_diff(to);
         let chain = match space.stored(slot) {
             Factor::Fermion { .. } | Factor::Boson { .. } => {
@@ -182,7 +182,7 @@ fn steps(space: &Space, col: State, row: State) -> Vec<Elem> {
 /// The projector onto the occupations of `state`.
 fn pin(space: &Space, state: State) -> Vec<Elem> {
     (0..space.n_factors())
-        .map(|slot| Elem::Project(space.original_order()[slot], occupation(space, slot, state)))
+        .map(|slot| Elem::Project(space.storage_order()[slot], occupation(space, slot, state)))
         .collect()
 }
 
@@ -193,19 +193,7 @@ mod tests {
     use crate::basis::{Charge, FactorId, Spin};
 
     use crate::ops::scans;
-
-    /// Small deterministic xorshift generator.
-    struct Rng(u64);
-
-    impl Rng {
-        /// The next number in `[0, 1)`.
-        fn next(&mut self) -> f64 {
-            self.0 ^= self.0 << 13;
-            self.0 ^= self.0 >> 7;
-            self.0 ^= self.0 << 17;
-            (self.0 >> 11) as f64 / (1u64 << 53) as f64
-        }
-    }
+    use crate::testing::Rng;
 
     /// A random Hermitian matrix, with real elements when `real`.
     fn hermitian(n: usize, real: bool, rng: &mut Rng) -> Matrix {
