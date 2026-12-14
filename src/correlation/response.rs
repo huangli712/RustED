@@ -307,7 +307,7 @@ mod tests {
     use crate::dense::eigh;
     use crate::diagonalization::{DiagOpts, ThermalState};
     use crate::greens::{LehmannOpts, lehmann_single};
-    use crate::krylov_spectrum::{DynamicsOpts, TransportOpts};
+    use crate::krylov_spectrum::TransportOpts;
     use crate::models::{Exchange, Hopping, Lattice};
     use crate::ops::Elem;
 
@@ -790,16 +790,13 @@ mod tests {
         let cut = (5..e.len())
             .find(|&k| e[k] - e[k - 1] > 0.1)
             .expect("a gap of the spectrum");
-        let dynamics = DynamicsOpts {
-            cutoff: 0.0,
-            max_states: cut,
-            ..DynamicsOpts::default()
-        };
         let opts = TransportOpts {
             beta: Some(beta),
             degeneracy,
             width,
-            dynamics: dynamics.clone(),
+            cutoff: 0.0,
+            max_states: cut,
+            ..TransportOpts::default()
         };
         let omega: Vec<f64> = (-48..=48).map(|n| 0.25 * n as f64).collect();
         let found =
@@ -811,9 +808,9 @@ mod tests {
             space,
             &blocks,
             beta,
-            dynamics.cutoff,
-            dynamics.max_states,
-            &dynamics.lanczos,
+            opts.cutoff,
+            opts.max_states,
+            &opts.lanczos,
         )
         .expect("low states");
         assert_eq!(kept.blocks[0].evals.len(), cut);
