@@ -135,7 +135,7 @@ pub fn bethe_sc_dmft(
     }
     check_seed(&opts.pairing_seed, orbitals)?;
     let seeded = !pairing_field(&opts.pairing_seed, normal.modes)
-        .terms
+        .terms()
         .is_empty();
     let fixed = matches!(input.bath, ScBath::Given(_));
     let mut delta: Vec<Matrix> = normal.delta_iw.to_vec();

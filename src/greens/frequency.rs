@@ -167,8 +167,8 @@ fn powers(h: &Expr, a: FactorId, kmax: usize, space: &Space) -> Vec<Expr> {
 /// summed.
 fn product(x: &Expr, y: &Expr) -> Expr {
     let mut merged: BTreeMap<Key, (Vec<Elem>, Complex)> = BTreeMap::new();
-    for tx in &x.terms {
-        for ty in &y.terms {
+    for tx in x.terms().iter() {
+        for ty in y.terms().iter() {
             let mut ops = tx.ops.clone();
             ops.extend_from_slice(&ty.ops);
             let coef = tx.coef.at(0.0) * ty.coef.at(0.0);

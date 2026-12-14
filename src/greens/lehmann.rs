@@ -340,14 +340,14 @@ pub fn lehmann_single(ts: &ThermalState, opts: LehmannOpts) -> Result<SinglePart
     // takes most of them.
     let mut kernels = 0usize;
     let mut transient = 0usize;
-    for (source, block) in diag.blocks.iter().enumerate() {
+    for (source, block) in diag.blocks().iter().enumerate() {
         let connected = diag.connected(source, &ops, 0.0)?;
         let bytes: Vec<Vec<usize>> = connected
             .iter()
             .map(|targets| {
                 targets
                     .iter()
-                    .map(|&target| dense(diag.blocks[target].basis.len(), block.basis.len(), 1))
+                    .map(|&target| dense(diag.blocks()[target].basis.len(), block.basis.len(), 1))
                     .collect()
             })
             .collect();
@@ -364,7 +364,7 @@ pub fn lehmann_single(ts: &ThermalState, opts: LehmannOpts) -> Result<SinglePart
     ensure(kernels.saturating_add(transient), opts.budget)?;
 
     let mut pairs = Vec::new();
-    for (source, block) in diag.blocks.iter().enumerate() {
+    for (source, block) in diag.blocks().iter().enumerate() {
         let mut links: Vec<Vec<(usize, Matrix)>> = Vec::new();
         for op in &ops {
             links.push(diag.connect(op, source, 0.0)?);
@@ -391,7 +391,7 @@ pub fn lehmann_single(ts: &ThermalState, opts: LehmannOpts) -> Result<SinglePart
                 continue;
             }
             pairs.push(Pair {
-                rows: diag.blocks[target]
+                rows: diag.blocks()[target]
                     .evals
                     .iter()
                     .map(|e| e - diag.emin)

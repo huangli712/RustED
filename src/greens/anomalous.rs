@@ -197,7 +197,7 @@ pub fn anomalous_single(ts: &ThermalState, opts: AnomalousOpts) -> Result<Anomal
     };
 
     let mut pairs = Vec::new();
-    for (source, block) in diag.blocks.iter().enumerate() {
+    for (source, block) in diag.blocks().iter().enumerate() {
         // `<m|c|n>`: from the columns of the kernel to its rows
         let forward = links(source)?;
         let targets: BTreeSet<usize> = forward.iter().flatten().map(|(j, _)| *j).collect();
@@ -222,7 +222,7 @@ pub fn anomalous_single(ts: &ThermalState, opts: AnomalousOpts) -> Result<Anomal
                 continue;
             }
             pairs.push(Pair {
-                rows: diag.blocks[target]
+                rows: diag.blocks()[target]
                     .evals
                     .iter()
                     .map(|e| e - diag.emin)
