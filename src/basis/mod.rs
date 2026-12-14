@@ -6,13 +6,16 @@
 //           occupation-number sectors
 //
 
+mod charge;
 mod factor;
+mod occupations;
 mod rank;
 mod sector;
 mod space;
 
+pub use charge::Charge;
 pub use factor::{Factor, FactorId, Spin};
-pub use sector::{Charge, Sector};
+pub use sector::Sector;
 pub use space::{Space, State};
 
 pub(crate) use rank::Ranking;
