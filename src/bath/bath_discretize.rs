@@ -15,7 +15,7 @@ use fir::complex::Complex;
 use crate::dense::Matrix;
 use crate::error::Error;
 
-use crate::dense::{eigh, measure, non_negative_least_squares};
+use crate::dense::{eigh, non_negative_least_squares};
 
 use super::star::{Bath, MatrixBath};
 
@@ -59,6 +59,16 @@ fn kernel(eps: f64, tau: f64, beta: f64) -> f64 {
     let down = -eps * (beta - tau);
     let high = up.max(down);
     -(-high).exp() / (1.0 + (down.min(up) - high).exp())
+}
+
+/// The hybridization function `sum_k w_k / (z - eps_k)` of the measure.
+fn measure(weights: &[f64], grid: &[f64], z: Complex) -> Complex {
+    weights
+        .iter()
+        .zip(grid)
+        .fold(Complex::ZERO, |acc, (&w, &eps)| {
+            acc + Complex::from(w) / (z - Complex::from(eps))
+        })
 }
 
 /// The bath of the measure `weights` on the `grid`, of residual

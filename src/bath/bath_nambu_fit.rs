@@ -331,7 +331,9 @@ fn settle(
 /// all the others given: the level starts where it lowers the objective
 /// most and again at the candidates of `LAST_STARTS`, every start
 /// settled by `settle`; the bath that deviates least from the data is
-/// kept, a fit that stands ends the tries at once. The objective of the
+/// kept, a fit that stands ends the tries at once, and a start that
+/// does not end is passed over while a fit ended before it, the run
+/// reported when none did. The objective of the
 /// candidates is flat near the end of a fit, all of them lower it about
 /// as much, and it does not tell which start leads to a fit that stands
 /// or needs a negative weight and stays far from the data under the
@@ -352,6 +354,7 @@ fn complete(
     let mut starts = vec![best(energies, range, normal, anomalous, beta, scale)?];
     starts.extend(LAST_STARTS.iter().map(|&k| candidate(range, k)));
     let mut kept: Option<(Levels, f64, usize)> = None;
+    let mut stalled: Option<(Levels, usize)> = None;
     for (index, &eps) in starts.iter().enumerate() {
         if starts[..index].contains(&eps) {
             continue;
@@ -361,7 +364,10 @@ fn complete(
         let (levels, stands, ended, iterations) =
             settle(&trial, normal, anomalous, beta, scale, opts)?;
         if !ended {
-            return Ok((levels, false, iterations));
+            // the first run that does not end is the one reported when no
+            // start ended
+            stalled = stalled.or(Some((levels, iterations)));
+            continue;
         }
         let found = deviation(&levels, normal, anomalous, beta);
         if kept.as_ref().is_none_or(|(_, high, _)| found < *high) {
@@ -371,8 +377,13 @@ fn complete(
             break;
         }
     }
-    let (levels, _, iterations) = kept.expect("a start");
-    Ok((levels, true, iterations))
+    match kept {
+        Some((levels, _, iterations)) => Ok((levels, true, iterations)),
+        None => {
+            let (levels, iterations) = stalled.expect("a start");
+            Ok((levels, false, iterations))
+        }
+    }
 }
 
 /// The Nambu star bath with `poles` positive levels fitted to the normal
@@ -404,8 +415,8 @@ fn complete(
 /// Returns `Error::InvalidInput` for data that cannot be fitted, for a
 /// `grid` without a positive energy and for settings that are not
 /// positive and finite, `Error::NotConverged` when the step bound of the
-/// last run is reached above the tolerance while it still changes, and
-/// the errors of `eigh`.
+/// last run is reached above the tolerance while it still changes and no
+/// start of the last level ended, and the errors of `eigh`.
 pub(crate) fn fit(
     normal: &[Matrix],
     anomalous: &[Matrix],
@@ -685,6 +696,77 @@ mod tests {
             .is_err()
         );
     }
+
+    /// A start that does not end does not cost the fits that ended
+    /// before it: five levels in a step bound of three, three of the four
+    /// starts of the last level end and need a negative weight, the
+    /// fourth reaches the bound. The fit that ended and deviates least is
+    /// returned, where the tries used to be given up at the fourth start
+    /// with the deviation of its unfinished fit.
+    #[test]
+    fn a_start_that_does_not_end_does_not_cost_the_fits_that_ended() {
+        let t = vectors();
+        let exact = vec![
+            (0.7, residue(&[t[0].clone()])),
+            (1.3, residue(&[t[1].clone()])),
+            (2.4, residue(&[t[2].clone()])),
+        ];
+        let (beta, count) = (12.0, 48);
+        let (normal, anomalous, _) = data(&exact, beta, count);
+        let opts = BathFitOpts {
+            max_steps: 3,
+            ..BathFitOpts::default()
+        };
+        // the levels before the last one, as the fit builds them
+        let scale = normal
+            .iter()
+            .chain(&anomalous)
+            .map(largest)
+            .fold(0.0f64, f64::max);
+        let scale = if scale > 0.0 { scale } else { 1.0 };
+        let range = (0.25 * 3.0, 3.0);
+        let mut energies: Vec<f64> = Vec::new();
+        while energies.len() + 1 < 5 {
+            add(
+                &mut energies,
+                range,
+                &normal,
+                &anomalous,
+                beta,
+                scale,
+                &opts,
+            )
+            .expect("a level added");
+        }
+        // the four tries of the last level one by one
+        let mut starts = vec![
+            best(&energies, range, &normal, &anomalous, beta, scale).expect("the best candidate"),
+        ];
+        starts.extend(LAST_STARTS.iter().map(|&k| candidate(range, k)));
+        let mut deviations: Vec<f64> = Vec::new();
+        let mut stalled = 0;
+        for (index, &eps) in starts.iter().enumerate() {
+            if starts[..index].contains(&eps) {
+                continue;
+            }
+            let mut trial = energies.clone();
+            place(&mut trial, eps, &normal, &anomalous, beta, scale, &opts).expect("placed");
+            let (levels, _, ended, _) =
+                settle(&trial, &normal, &anomalous, beta, scale, &opts).expect("settled");
+            if ended {
+                deviations.push(deviation(&levels, &normal, &anomalous, beta));
+            } else {
+                stalled += 1;
+            }
+        }
+        assert_eq!((deviations.len(), stalled), (3, 1));
+        let least = deviations.iter().copied().fold(f64::INFINITY, f64::min);
+        let (levels, residual) =
+            fit(&normal, &anomalous, beta, 5, &[-3.0, 3.0], &opts).expect("the fit");
+        assert_eq!(levels.len(), 5);
+        assert_eq!(residual, least);
+    }
+
     #[test]
     fn a_lattice_hybridization_is_fitted() {
         // the Weiss field of the Bethe lattice on 32 Matsubara points of
