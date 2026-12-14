@@ -97,7 +97,7 @@ pub struct Transport {
 
 /// The states a call keeps in one block, with their energies.
 #[derive(Clone, Default)]
-struct Kept {
+struct KeptStates {
     /// The energies of the Hamiltonian, in ascending order.
     energies: Vec<f64>,
 
@@ -350,12 +350,7 @@ pub fn conductivity(
                 }
             }
             level += weight * within;
-            held.admit(
-                LINE * found.len(),
-                vectors(4)?,
-                opts.budget,
-                limits,
-            )?;
+            held.admit(LINE * found.len(), vectors(4)?, opts.budget, limits)?;
             held.kept += LINE * found.len();
             lines.extend(found);
 
@@ -454,11 +449,11 @@ fn kept(
     space: &Space,
     blocks: &[BlockBasis],
     opts: &TransportOpts,
-) -> Result<(Vec<Kept>, Vec<Vec<f64>>), Error> {
+) -> Result<(Vec<KeptStates>, Vec<Vec<f64>>), Error> {
     let Some(beta) = opts.beta else {
         let found = diagonalize_lowest(h, space, blocks, &opts.lanczos)?;
         let level = found.ground_level(h, opts.degeneracy)?;
-        let mut kept: Vec<Kept> = blocks.iter().map(|_| Kept::default()).collect();
+        let mut kept: Vec<KeptStates> = blocks.iter().map(|_| KeptStates::default()).collect();
         for (b, state) in level.states {
             kept[b].energies.push(level.energy);
             kept[b].states.push(state);
@@ -479,10 +474,10 @@ fn kept(
         opts.max_states,
         &opts.lanczos,
     )?;
-    let kept: Vec<Kept> = found
+    let kept: Vec<KeptStates> = found
         .blocks
         .iter()
-        .map(|block| Kept {
+        .map(|block| KeptStates {
             energies: block.evals.clone(),
             states: block.evecs.clone(),
         })
@@ -540,31 +535,6 @@ fn on_block<'a>(
     }
 }
 
-/// Reject unusable options and frequencies.
-///
-/// # Errors
-///
-/// Returns `Error::InvalidInput` for an option or a frequency that is not
-/// usable.
-fn check(caller: &str, opts: &DynamicsOpts, omega: &[f64]) -> Result<Limits, Error> {
-    if omega.is_empty() {
-        return Err(Error::InvalidInput(format!(
-            "{caller}: at least one frequency is needed"
-        )));
-    }
-    if omega.iter().any(|omega| !omega.is_finite()) {
-        return Err(Error::InvalidInput(format!(
-            "{caller}: the frequencies must be finite"
-        )));
-    }
-    if opts.krylov == 0 {
-        return Err(Error::InvalidInput(format!(
-            "{caller}: at least one Krylov vector is needed"
-        )));
-    }
-    Limits::new(opts.budget)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -573,6 +543,7 @@ mod tests {
     use crate::dense::Matrix;
     use crate::diagonalization::{DiagOpts, ThermalState};
     use crate::iterative::EigensolverOpts;
+    use crate::krylov_spectrum::{DynamicsLowOpts, DynamicsZeroOpts};
     use crate::models::{Heisenberg, Hopping, Lattice, Model};
     use crate::ops::{Elem, SpinComponent};
     use crate::shard::Shard;
@@ -1069,11 +1040,8 @@ mod tests {
     fn kept_all() -> TransportOpts {
         TransportOpts {
             beta: Some(5.0),
-            dynamics: DynamicsOpts {
-                cutoff: 0.0,
-                max_states: 256,
-                ..DynamicsOpts::default()
-            },
+            cutoff: 0.0,
+            max_states: 256,
             ..TransportOpts::default()
         }
     }
@@ -1318,10 +1286,10 @@ mod tests {
         )
         .expect("diagonalize");
         let thermal = ThermalState::new(diagonalized, 200.0).expect("thermal state");
-        let opts = DynamicsOpts {
+        let opts = DynamicsZeroOpts {
             krylov: sector.len(),
             broadening: 0.05,
-            ..DynamicsOpts::default()
+            ..DynamicsZeroOpts::default()
         };
         // `q = 0`: `S^z_q` is the total `S^z` over `sqrt(L)`, zero in the
         // sector of spin projection zero
@@ -1392,7 +1360,7 @@ mod tests {
                 &a,
                 None,
                 &[0.0],
-                &DynamicsOpts::default(),
+                &DynamicsZeroOpts::default(),
             )
             .expect("dynamics_zero");
             assert!(
@@ -1517,12 +1485,12 @@ mod tests {
         let mut at: Vec<f64> = of_a.iter().chain(&of_raised).map(|line| line.0).collect();
         at.sort_by(f64::total_cmp);
         at.dedup_by(|x, y| (*x - *y).abs() <= 1e-9);
-        let opts = DynamicsOpts {
+        let opts = DynamicsLowOpts {
             krylov: 70,
             broadening: 1e-7,
             cutoff: 0.0,
             max_states: 256,
-            ..DynamicsOpts::default()
+            ..DynamicsLowOpts::default()
         };
         for (op, told_lines, what) in [(&a, &of_a, "S_a"), (&raised, &of_raised, "S_{a^dag}")] {
             let found = dynamics_low(h, space, &blocks, &[beta], op, None, &at, &opts)
@@ -1598,12 +1566,8 @@ mod tests {
                 )
             );
         }
-        let dynamics = DynamicsOpts {
-            krylov: 0,
-            ..DynamicsOpts::default()
-        };
         let opts = TransportOpts {
-            dynamics: dynamics.clone(),
+            krylov: 0,
             ..TransportOpts::default()
         };
         assert_eq!(
@@ -1627,15 +1591,11 @@ mod tests {
             )),
             "conductivity: the frequencies must be finite"
         );
-        let dynamics = DynamicsOpts {
+        let opts = TransportOpts {
             lanczos: EigensolverOpts {
                 shard: Some(Shard::new(0, 2).expect("shard")),
                 ..EigensolverOpts::default()
             },
-            ..DynamicsOpts::default()
-        };
-        let opts = TransportOpts {
-            dynamics,
             ..TransportOpts::default()
         };
         assert_eq!(
@@ -1674,10 +1634,7 @@ mod tests {
         let (model, j, tau, volume) = hubbard(1.0);
         let blocks = fock_blocks(&model.space);
         let opts = TransportOpts {
-            dynamics: DynamicsOpts {
-                budget: 8,
-                ..DynamicsOpts::default()
-            },
+            budget: 8,
             ..TransportOpts::default()
         };
         match conductivity(

@@ -15,8 +15,8 @@ use crate::ops::Expr;
 
 use crate::diagonalization::diagonalize_lowest;
 
-use super::{Limits, SampleEstimate};
 use super::dynamics::{Call, Dynamics, DynamicsZeroOpts, Engine};
+use super::{Limits, SampleEstimate};
 
 use super::admission::{check_broadening, check_frequency, check_krylov, check_whole};
 use super::sampling::spectra;

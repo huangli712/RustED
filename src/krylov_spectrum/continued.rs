@@ -28,7 +28,7 @@ use super::admission::admitted;
 
 /// The bytes one start vector adds to the records kept for the
 /// reduction: its rows and their slots.
-pub(super) fn per_sample(omega: usize, betas: usize) -> Option<usize> {
+pub(super) fn lines_bytes(omega: usize, betas: usize) -> Option<usize> {
     omega
         .checked_add(2)?
         .checked_mul(8)?

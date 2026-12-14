@@ -28,7 +28,7 @@ use super::dynamics::{Call, Lines, Sample, Spectrum};
 use super::jump::{Jump, Place, Places};
 
 use super::admission::{admitted, counted};
-use super::continued::{per_sample, spectrum};
+use super::continued::{lines_bytes, spectrum};
 use super::jump::{cached, jump_of};
 use super::{gaussian_start, over, uncountable};
 
@@ -232,7 +232,7 @@ pub(super) fn sample(
 ///
 /// Returns the errors of the places of the blocks, of `jump_of`, of `counted`,
 /// of `admitted`, of `held.admit` and of `over`.
-fn take_block(
+fn sample_block(
     call: &Call<'_>,
     blocks: &[BlockBasis],
     b: usize,
@@ -282,7 +282,7 @@ fn take_block(
         );
     }
     let peak = admitted(call, &bases, small, lifted)?;
-    let records = per_sample(call.omega.len(), call.betas.len())
+    let records = lines_bytes(call.omega.len(), call.betas.len())
         .and_then(|per| per.checked_mul(numbers.len()))
         .ok_or(uncountable(limits.total))?;
     let at_once = held.admit(records, peak, opts.budget, limits)?;
@@ -311,7 +311,7 @@ fn take_block(
 /// # Errors
 ///
 /// Returns `Error::CapacityExceeded` through `uncountable` for a count of
-/// samples no `usize` can hold, and the errors of `take_block`.
+/// samples no `usize` can hold, and the errors of `sample_block`.
 pub(crate) fn take_blocks(
     call: &Call<'_>,
     blocks: &[BlockBasis],
@@ -335,7 +335,7 @@ pub(crate) fn take_blocks(
         if numbers.is_empty() {
             continue;
         }
-        let lines = take_block(call, blocks, b, a, &numbers, &mut held)?;
+        let lines = sample_block(call, blocks, b, a, &numbers, &mut held)?;
         samples.extend(
             numbers
                 .into_iter()

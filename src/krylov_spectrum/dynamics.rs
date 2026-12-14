@@ -276,7 +276,11 @@ impl Engine {
     /// The same with `samples` random start vectors of the seed `seed` in
     /// a block: the call of `dynamics_thermal`.
     pub(crate) fn sampled(self, samples: usize, seed: u64) -> Self {
-        Self { samples, seed, ..self }
+        Self {
+            samples,
+            seed,
+            ..self
+        }
     }
 
     /// The engine of a call that broadens no line of the engine and draws
@@ -329,6 +333,20 @@ mod tests {
     use super::super::jump::{Places, jump_of};
     use super::super::sampling::sample;
     use super::super::{Held, gaussian_start};
+
+    /// The options of `dynamics_low` with the settings `opts` gives
+    /// `dynamics_zero`: the same Krylov vectors, broadening, terminator,
+    /// budget and Lanczos options.
+    fn low_of(opts: &DynamicsZeroOpts) -> DynamicsLowOpts {
+        DynamicsLowOpts {
+            krylov: opts.krylov,
+            broadening: opts.broadening,
+            terminator: opts.terminator,
+            budget: opts.budget,
+            lanczos: opts.lanczos.clone(),
+            ..DynamicsLowOpts::default()
+        }
+    }
 
     /// The frequencies from `first` to `last` by the step `step`, the
     /// last one included.
@@ -586,9 +604,9 @@ mod tests {
         let blocks = [BlockBasis::Fock(sector.clone())];
         let a = sz(0);
         let omega = grid(-1.0, 2.0, 0.05);
-        let opts = DynamicsOpts {
+        let opts = DynamicsZeroOpts {
             broadening: 0.2,
-            ..DynamicsOpts::default()
+            ..DynamicsZeroOpts::default()
         };
         let expected = lehmann(
             h,
@@ -600,7 +618,7 @@ mod tests {
             (&omega, opts.broadening),
         );
         for (krylov, tolerance) in [(252, 1e-10), (40, 1e-6)] {
-            let opts = DynamicsOpts {
+            let opts = DynamicsZeroOpts {
                 krylov,
                 ..opts.clone()
             };
@@ -739,10 +757,10 @@ mod tests {
         let lower = Sector::new(space, &[Charge::Sz2(-2)]).expect("sector");
         assert_eq!((even.len(), odd.len(), lower.len()), (252, 210, 210));
         let omega = grid(0.0, 3.0, 0.05);
-        let opts = DynamicsOpts {
+        let opts = DynamicsZeroOpts {
             krylov: 210,
             broadening: 0.15,
-            ..DynamicsOpts::default()
+            ..DynamicsZeroOpts::default()
         };
         // `a = S^+_0` and `b = S^-_1`: `w = S^+_1|0>` and `v = S^+_0|0>`
         let blocks = [
@@ -785,7 +803,7 @@ mod tests {
         // `S^z_q` is not Hermitian: `b` unset is `<a^dag a>`
         let blocks = [BlockBasis::Fock(even.clone())];
         let a = szq(10, 2.0 * PI / 5.0);
-        let opts = DynamicsOpts {
+        let opts = DynamicsZeroOpts {
             krylov: 252,
             ..opts.clone()
         };
@@ -843,7 +861,7 @@ mod tests {
             &splus(0),
             None,
             &omega,
-            &DynamicsOpts {
+            &DynamicsZeroOpts {
                 budget: 8,
                 ..opts.clone()
             },
@@ -874,15 +892,24 @@ mod tests {
         let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
         let blocks = [BlockBasis::Fock(sector.clone())];
         let omega = grid(-1.0, 2.0, 0.05);
-        let opts = DynamicsOpts {
+        let opts = DynamicsZeroOpts {
             krylov: sector.len(),
             broadening: 0.2,
-            ..DynamicsOpts::default()
+            ..DynamicsZeroOpts::default()
         };
         let zero =
             dynamics_zero(h, space, &blocks, &sz(0), None, &omega, &opts).expect("dynamics_zero");
-        let low = dynamics_low(h, space, &blocks, &[50.0], &sz(0), None, &omega, &opts)
-            .expect("dynamics_low");
+        let low = dynamics_low(
+            h,
+            space,
+            &blocks,
+            &[50.0],
+            &sz(0),
+            None,
+            &omega,
+            &low_of(&opts),
+        )
+        .expect("dynamics_low");
         agree(
             &low.value[0],
             &zero.value[0],
@@ -896,15 +923,24 @@ mod tests {
         let blocks = fock_blocks(&space);
         let a = hopping(0, 1);
         let omega = grid(-2.0, 2.0, 0.05);
-        let opts = DynamicsOpts {
+        let opts = DynamicsZeroOpts {
             krylov: 16,
             broadening: 0.1,
-            ..DynamicsOpts::default()
+            ..DynamicsZeroOpts::default()
         };
         let zero =
             dynamics_zero(&h, &space, &blocks, &a, None, &omega, &opts).expect("dynamics_zero");
-        let low = dynamics_low(&h, &space, &blocks, &[50.0], &a, None, &omega, &opts)
-            .expect("dynamics_low");
+        let low = dynamics_low(
+            &h,
+            &space,
+            &blocks,
+            &[50.0],
+            &a,
+            None,
+            &omega,
+            &low_of(&opts),
+        )
+        .expect("dynamics_low");
         agree(
             &low.value[0],
             &zero.value[0],
@@ -924,9 +960,9 @@ mod tests {
             (&whole, &whole),
             (&omega, opts.broadening),
         );
-        let opts = DynamicsOpts {
+        let opts = DynamicsLowOpts {
             cutoff: 0.0,
-            ..opts.clone()
+            ..low_of(&opts)
         };
         let low = dynamics_low(&h, &space, &blocks, &[2.0], &a, None, &omega, &opts)
             .expect("dynamics_low");
@@ -961,7 +997,7 @@ mod tests {
         let blocks = fock_blocks(&space);
         let a = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
         let omega = grid(-1.0, 1.0, 0.05);
-        let opts = DynamicsOpts::default();
+        let opts = DynamicsZeroOpts::default();
         let zero =
             dynamics_zero(&h, &space, &blocks, &a, None, &omega, &opts).expect("dynamics_zero");
         let expected: Vec<Complex> = omega
@@ -970,8 +1006,17 @@ mod tests {
             .collect();
         agree(&zero.value[0], &expected, 1e-12, "the line of weight 1 / 2");
         assert_eq!(zero.norm[0].mean, 0.5);
-        let low = dynamics_low(&h, &space, &blocks, &[50.0], &a, None, &omega, &opts)
-            .expect("dynamics_low");
+        let low = dynamics_low(
+            &h,
+            &space,
+            &blocks,
+            &[50.0],
+            &a,
+            None,
+            &omega,
+            &low_of(&opts),
+        )
+        .expect("dynamics_low");
         agree(
             &low.value[0],
             &zero.value[0],
@@ -1001,11 +1046,11 @@ mod tests {
         let a = sz(0);
         let omega = grid(-1.0, 2.0, 0.05);
         let beta = 2.0;
-        let opts = DynamicsOpts {
+        let opts = DynamicsThermalOpts {
             krylov: 70,
             broadening: 0.2,
             samples: 32,
-            ..DynamicsOpts::default()
+            ..DynamicsThermalOpts::default()
         };
         let found = dynamics_thermal(h, space, &blocks, &[beta], &a, &omega, &opts)
             .expect("dynamics_thermal");
@@ -1041,7 +1086,7 @@ mod tests {
         assert!((found.norm[0].mean - 0.25).abs() <= 1e-12);
 
         // eight start vectors in two shards: the merge is the call itself
-        let opts = DynamicsOpts {
+        let opts = DynamicsThermalOpts {
             samples: 8,
             ..opts.clone()
         };
@@ -1076,17 +1121,24 @@ mod tests {
         // one start vector of thirty vectors: its numerator and its
         // denominator are those of the two Krylov spaces, computed
         // densely
-        let opts = DynamicsOpts {
+        let opts = DynamicsThermalOpts {
             krylov: 30,
             ..opts.clone()
         };
+        let engine = Engine::enumerated(
+            opts.krylov,
+            opts.broadening,
+            DynamicsTerminator::None,
+            opts.budget,
+        )
+        .sampled(opts.samples, opts.seed);
         let call = Call {
             caller: "test",
             h,
             space,
             betas: &[beta],
             omega: &omega,
-            opts: &opts,
+            opts: &engine,
             limits: Limits::new(opts.budget).expect("limits"),
         };
         let mut held = Held::default();
@@ -1133,7 +1185,7 @@ mod tests {
 
         // `a` the identity: every numerator is its denominator
         let identity = Expr::new(Complex::ONE, vec![]);
-        let opts = DynamicsOpts {
+        let opts = DynamicsThermalOpts {
             krylov: 70,
             ..opts.clone()
         };
@@ -1168,17 +1220,29 @@ mod tests {
         let a = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(1))]);
         let omega = grid(-2.5, 2.5, 0.1);
         let beta = 2.0;
-        let opts = DynamicsOpts {
+        let opts = DynamicsThermalOpts {
             krylov: 6,
             broadening: 0.2,
             samples: 8,
-            ..DynamicsOpts::default()
+            ..DynamicsThermalOpts::default()
         };
         let whole = dynamics_thermal(&h, &space, &blocks, &[beta], &a, &omega, &opts)
             .expect("dynamics_thermal");
         assert!(whole.value[0].iter().all(|x| x.is_finite()));
-        let found =
-            dynamics_zero(&h, &space, &blocks, &a, None, &omega, &opts).expect("dynamics_zero");
+        let found = dynamics_zero(
+            &h,
+            &space,
+            &blocks,
+            &a,
+            None,
+            &omega,
+            &DynamicsZeroOpts {
+                krylov: opts.krylov,
+                broadening: opts.broadening,
+                ..DynamicsZeroOpts::default()
+            },
+        )
+        .expect("dynamics_zero");
         assert!(found.value[0].iter().all(|x| x.is_finite()));
         let first = dynamics_thermal_part(
             &h,
@@ -1207,13 +1271,20 @@ mod tests {
         // one start vector: its numerator and its denominator are those of
         // its two Krylov spaces, computed densely; the second ends after
         // four of the six vectors asked for
+        let engine = Engine::enumerated(
+            opts.krylov,
+            opts.broadening,
+            DynamicsTerminator::None,
+            opts.budget,
+        )
+        .sampled(opts.samples, opts.seed);
         let call = Call {
             caller: "test",
             h: &h,
             space: &space,
             betas: &[beta],
             omega: &omega,
-            opts: &opts,
+            opts: &engine,
             limits: Limits::new(opts.budget).expect("limits"),
         };
         let mut held = Held::default();
@@ -1294,12 +1365,12 @@ mod tests {
         let mut squares = vec![0.0; omega.len()];
         let (mut all, mut largest) = (0.0f64, 0.0f64);
         for group in 0..groups {
-            let opts = DynamicsOpts {
+            let opts = DynamicsThermalOpts {
                 krylov: sector.len(),
                 broadening: 0.2,
                 samples: per,
                 seed: 1 + group as u64,
-                ..DynamicsOpts::default()
+                ..DynamicsThermalOpts::default()
             };
             let found = dynamics_thermal(h, space, &blocks, &[beta], &a, &omega, &opts)
                 .expect("dynamics_thermal");
@@ -1353,19 +1424,26 @@ mod tests {
         let a = splus(0);
         let omega = grid(0.0, 2.0, 0.05);
         let beta = 3.0;
-        let opts = DynamicsOpts {
+        let opts = DynamicsThermalOpts {
             krylov: 8,
             samples: 64,
-            ..DynamicsOpts::default()
+            ..DynamicsThermalOpts::default()
         };
         // how `a` leaves the first block and extinguishes the second
+        let engine = Engine::enumerated(
+            opts.krylov,
+            opts.broadening,
+            DynamicsTerminator::None,
+            opts.budget,
+        )
+        .sampled(opts.samples, opts.seed);
         let call = Call {
             caller: "test",
             h,
             space,
             betas: &[beta],
             omega: &omega,
-            opts: &opts,
+            opts: &engine,
             limits: Limits::new(opts.budget).expect("limits"),
         };
         let mut held = Held::default();
@@ -1541,11 +1619,11 @@ mod tests {
         let omega = grid(0.0, 4.0, 0.02);
         assert_eq!(omega.len(), 201);
         // the basis of 300 vectors on 705,432 states holds 3.39 GB
-        let opts = DynamicsOpts {
+        let opts = DynamicsZeroOpts {
             krylov: 300,
             broadening: 0.1,
             budget: 4 << 30,
-            ..DynamicsOpts::default()
+            ..DynamicsZeroOpts::default()
         };
         let began = std::time::Instant::now();
         let found =

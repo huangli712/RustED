@@ -17,12 +17,25 @@ use crate::error::Error;
 use crate::ops::Action;
 use crate::rng::Rng;
 
-use super::{Held, Limits, Path};
+use super::{Held, Limits, Path, StartKind};
 
 use crate::rng::mixed;
 use crate::vector::{normalize, project};
 
 use super::{gaussian_unit, over, path, sample_peak, small_problem, uncountable};
+
+/// The number of the start vectors of a block of `dim` states: the
+/// `samples` of a random start, the states of the block for a basis
+/// start, none for a block without a state.
+pub(crate) fn samples_of(dim: usize, start: StartKind, samples: usize) -> usize {
+    if dim == 0 {
+        return 0;
+    }
+    match start {
+        StartKind::Random => samples,
+        StartKind::Basis => dim,
+    }
+}
 
 /// What one start vector adds to the sums of a thermal estimate, per
 /// inverse temperature, on the scale of its `shift`: the rows of

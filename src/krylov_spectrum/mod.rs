@@ -43,7 +43,7 @@ pub(crate) use admission::{check_betas, check_broadening, check_frequency, check
 pub(crate) use block::at_once;
 pub(crate) use block::{gaussian_unit, over, path, sample_peak, small_problem, uncountable};
 pub(crate) use draw::{
-    admit_draws, draw_all, gaussian_start, quantities, refused, rescaled, stratified,
+    admit_draws, draw_all, gaussian_start, quantities, refused, rescaled, samples_of, stratified,
     stratum_totals,
 };
 pub(crate) use parts::{distinct, splice};
