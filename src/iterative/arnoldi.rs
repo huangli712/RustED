@@ -446,6 +446,7 @@ mod tests {
     use super::*;
 
     use crate::testing::Rng;
+    use crate::testing::product_by;
 
     use crate::dense::eigh;
     use crate::iterative::tridiagonalize;
@@ -483,19 +484,6 @@ mod tests {
             text,
             "arnoldi: the product returns 0 elements on a space of dimension 2"
         );
-    }
-
-    /// The product by the matrix `a`.
-    fn product(a: &Matrix) -> impl Fn(&[Complex]) -> Result<Vec<Complex>, Error> + '_ {
-        move |x| {
-            let mut y = vec![Complex::ZERO; a.nrows()];
-            for (i, y_i) in y.iter_mut().enumerate() {
-                for (j, &x_j) in x.iter().enumerate() {
-                    *y_i += a.get(i, j) * x_j;
-                }
-            }
-            Ok(y)
-        }
     }
 
     /// A vector of `n` numbers of both parts in `[-0.5, 0.5)`.
@@ -585,7 +573,7 @@ mod tests {
 
     /// The true residual `|b - (z - a) x|`.
     fn residual(a: &Matrix, b: &[Complex], z: Complex, x: &[Complex]) -> f64 {
-        let hx = product(a)(x).expect("the product");
+        let hx = product_by(a)(x).expect("the product");
         b.iter()
             .zip(x)
             .zip(&hx)
@@ -623,9 +611,9 @@ mod tests {
     #[test]
     fn a_hermitian_operator_agrees_with_the_lanczos_path_and_the_inverse() {
         let (a, b, zs) = hermitian_case();
-        let out = arnoldi_resolvent(60, product(&a), &b, &zs, &ArnoldiOpts::default())
+        let out = arnoldi_resolvent(60, product_by(&a), &b, &zs, &ArnoldiOpts::default())
             .expect("the shifted solves");
-        let krylov = tridiagonalize(60, &product(&a), &b, 60).expect("the Lanczos basis");
+        let krylov = tridiagonalize(60, &product_by(&a), &b, 60).expect("the Lanczos basis");
         let lanczos = krylov.resolvents(&zs).expect("the Lanczos resolvents");
         for (k, &z) in zs.iter().enumerate() {
             let inverse = spectral(&a, &b, z);
@@ -638,7 +626,7 @@ mod tests {
                 "Lanczos, the shift {k}"
             );
         }
-        let factorization = arnoldi(60, product(&a), &b, 60).expect("the factorization");
+        let factorization = arnoldi(60, product_by(&a), &b, 60).expect("the factorization");
         assert_eq!(factorization.steps(), 60);
         // tridiagonal: nothing beyond the first off-diagonals
         for i in 0usize..60 {
@@ -680,13 +668,13 @@ mod tests {
             Complex::new(0.6, -0.2),
             Complex::new(0.1, 2.0),
         ];
-        let out = arnoldi_resolvent(60, product(&a), &b, &zs, &ArnoldiOpts::default())
+        let out = arnoldi_resolvent(60, product_by(&a), &b, &zs, &ArnoldiOpts::default())
             .expect("the shifted solves");
         for (k, &z) in zs.iter().enumerate() {
             let inverse = lu(&a, &b, z);
             assert!(near(&out.solutions[k], &inverse, 1e-10), "the shift {k}");
         }
-        let factorization = arnoldi(60, product(&a), &b, 60).expect("the factorization");
+        let factorization = arnoldi(60, product_by(&a), &b, 60).expect("the factorization");
         // upper Hessenberg, and not tridiagonal: the operator is not Hermitian
         let mut beyond = 0.0f64;
         for i in 0..60 {
@@ -724,10 +712,10 @@ mod tests {
             *x = Complex::new(rng.next() - 0.5, rng.next() - 0.5);
         }
         let z = Complex::new(0.3, 0.9);
-        let factorization = arnoldi(6, product(&a), &b, 6).expect("the factorization");
+        let factorization = arnoldi(6, product_by(&a), &b, 6).expect("the factorization");
         assert_eq!(factorization.steps(), 3);
         assert_eq!(factorization.residual(), 0.0);
-        let out = arnoldi_resolvent(6, product(&a), &b, &[z], &ArnoldiOpts::default())
+        let out = arnoldi_resolvent(6, product_by(&a), &b, &[z], &ArnoldiOpts::default())
             .expect("the shifted solve");
         assert_eq!(out.iterations, 3);
         let inverse = lu(&a, &b, z);
@@ -763,14 +751,14 @@ mod tests {
         }
         let scaled = a.scale(Complex::from(1e-15));
         let z = Complex::new(0.3, 0.9).scale(1e-15);
-        let factorization = arnoldi(6, product(&scaled), &b, 6).expect("the factorization");
+        let factorization = arnoldi(6, product_by(&scaled), &b, 6).expect("the factorization");
         assert_eq!(
             factorization.steps(),
             3,
             "the scale of the operator is no breakdown"
         );
         assert_eq!(factorization.residual(), 0.0);
-        let out = arnoldi_resolvent(6, product(&scaled), &b, &[z], &ArnoldiOpts::default())
+        let out = arnoldi_resolvent(6, product_by(&scaled), &b, &[z], &ArnoldiOpts::default())
             .expect("the shifted solve");
         let inverse = lu(&scaled, &b, z);
         let size = inverse.iter().map(|x| x.abs()).fold(0.0f64, f64::max);
@@ -787,7 +775,7 @@ mod tests {
     #[test]
     fn the_residuals_are_the_true_ones() {
         let (a, b, zs) = hermitian_case();
-        let out = arnoldi_resolvent(60, product(&a), &b, &zs, &ArnoldiOpts::default())
+        let out = arnoldi_resolvent(60, product_by(&a), &b, &zs, &ArnoldiOpts::default())
             .expect("the shifted solves");
         for (k, &z) in zs.iter().enumerate() {
             let found = residual(&a, &b, z, &out.solutions[k]);
@@ -799,7 +787,7 @@ mod tests {
         }
         // the residual the identity announces is the true one for a shift
         // far from the poles
-        let five = arnoldi(60, product(&a), &b, 5).expect("the factorization");
+        let five = arnoldi(60, product_by(&a), &b, 5).expect("the factorization");
         let (x, announced) = five
             .shifts(&zs[1..2])
             .expect("the shifted solve")
@@ -814,7 +802,7 @@ mod tests {
         let a = ladder(10);
         let b: Vec<Complex> = vec![Complex::from(1.0 / 10.0f64.sqrt()); 10];
         let z = Complex::from(0.5 + 1e-13);
-        let factorization = arnoldi(10, product(&a), &b, 10).expect("the factorization");
+        let factorization = arnoldi(10, product_by(&a), &b, 10).expect("the factorization");
         assert_eq!(factorization.residual(), 0.0);
         let (x, announced) = factorization
             .shifts(&[z])
@@ -825,7 +813,7 @@ mod tests {
         assert_eq!(announced, 0.0);
         let found = residual(&a, &b, z, &x);
         assert!(found > 1e-6, "the true residual is {found:e}");
-        let error = arnoldi_resolvent(10, product(&a), &b, &[z], &ArnoldiOpts::default())
+        let error = arnoldi_resolvent(10, product_by(&a), &b, &[z], &ArnoldiOpts::default())
             .expect_err("the true residual refuses the shift");
         assert!(
             matches!(error, Error::NotConverged { iterations: 10, residual } if residual > 1e-6),
@@ -847,7 +835,7 @@ mod tests {
             Complex::new(0.0, 10.0),
             Complex::new(0.0, 5.0),
         ];
-        let out = arnoldi_resolvent(40, product(&a), &b, &zs, &ArnoldiOpts::default())
+        let out = arnoldi_resolvent(40, product_by(&a), &b, &zs, &ArnoldiOpts::default())
             .expect("the shifted solves");
         assert_eq!(out.iterations, 32);
         for (k, &z) in zs.iter().enumerate() {
@@ -863,7 +851,7 @@ mod tests {
                 krylov,
                 ..ArnoldiOpts::default()
             };
-            let alone = arnoldi_resolvent(40, product(&a), &b, &zs[k..k + 1], &opts)
+            let alone = arnoldi_resolvent(40, product_by(&a), &b, &zs[k..k + 1], &opts)
                 .expect("certified on the basis of that size");
             assert_eq!(alone.iterations, krylov, "the shift {k}");
             assert_eq!(out.solutions[k], alone.solutions[0], "the shift {k}");
@@ -881,7 +869,7 @@ mod tests {
             ..ArnoldiOpts::default()
         };
         // three vectors on a wide spectrum
-        let error = arnoldi_resolvent(60, product(&wide), &right, &zs[..1], &opts)
+        let error = arnoldi_resolvent(60, product_by(&wide), &right, &zs[..1], &opts)
             .expect_err("three vectors certify nothing");
         assert!(
             matches!(error, Error::NotConverged { iterations: 3, residual } if residual > 1e-10),
@@ -891,7 +879,7 @@ mod tests {
         let started = Cell::new(false);
         let counting = |x: &[Complex]| {
             started.set(true);
-            product(&wide)(x)
+            product_by(&wide)(x)
         };
         let opts = ArnoldiOpts {
             budget: 2 * 16 * 60,
@@ -911,7 +899,7 @@ mod tests {
             budget: 20 * 16 * 60,
             ..ArnoldiOpts::default()
         };
-        let error = arnoldi_resolvent(60, product(&wide), &right, &zs[..1], &opts)
+        let error = arnoldi_resolvent(60, product_by(&wide), &right, &zs[..1], &opts)
             .expect_err("ten vectors certify nothing");
         assert!(
             matches!(error, Error::NotConverged { iterations: 10, residual } if residual > 1e-10),
@@ -924,7 +912,7 @@ mod tests {
             .map(|i| if i == 0 { Complex::ONE } else { Complex::ZERO })
             .collect();
         let opts = ArnoldiOpts::default();
-        let error = arnoldi_resolvent(10, product(&ladder), &unit, &[Complex::ZERO], &opts)
+        let error = arnoldi_resolvent(10, product_by(&ladder), &unit, &[Complex::ZERO], &opts)
             .expect_err("a singular projected system");
         assert!(matches!(error, Error::InvalidInput(_)), "{error}");
         // the inputs of `arnoldi`
@@ -938,11 +926,14 @@ mod tests {
                 "{what}"
             )
         };
-        refused(arnoldi(0, product(&wide), &[], 4), "an empty space");
-        refused(arnoldi(60, product(&wide), &right, 0), "no vector");
-        refused(arnoldi(60, product(&wide), &right[..59], 4), "a short b");
-        refused(arnoldi(60, product(&wide), &zero, 4), "a zero b");
-        refused(arnoldi(60, product(&wide), &infinite, 4), "a b not finite");
+        refused(arnoldi(0, product_by(&wide), &[], 4), "an empty space");
+        refused(arnoldi(60, product_by(&wide), &right, 0), "no vector");
+        refused(arnoldi(60, product_by(&wide), &right[..59], 4), "a short b");
+        refused(arnoldi(60, product_by(&wide), &zero, 4), "a zero b");
+        refused(
+            arnoldi(60, product_by(&wide), &infinite, 4),
+            "a b not finite",
+        );
         refused(arnoldi(60, short, &right, 4), "a short product");
         // the inputs of `arnoldi_resolvent`
         let refused = |found: Result<ArnoldiResolvent, Error>, what: &str| {
@@ -952,20 +943,20 @@ mod tests {
             )
         };
         refused(
-            arnoldi_resolvent(0, product(&wide), &[], &zs, &opts),
+            arnoldi_resolvent(0, product_by(&wide), &[], &zs, &opts),
             "an empty space",
         );
         refused(
-            arnoldi_resolvent(60, product(&wide), &right[..59], &zs, &opts),
+            arnoldi_resolvent(60, product_by(&wide), &right[..59], &zs, &opts),
             "a short b",
         );
         refused(
-            arnoldi_resolvent(60, product(&wide), &zero, &zs, &opts),
+            arnoldi_resolvent(60, product_by(&wide), &zero, &zs, &opts),
             "a zero b",
         );
         let nowhere = [Complex::new(0.0, f64::INFINITY)];
         refused(
-            arnoldi_resolvent(60, product(&wide), &right, &nowhere, &opts),
+            arnoldi_resolvent(60, product_by(&wide), &right, &nowhere, &opts),
             "a z not finite",
         );
         let opts = ArnoldiOpts {
@@ -973,7 +964,7 @@ mod tests {
             ..ArnoldiOpts::default()
         };
         refused(
-            arnoldi_resolvent(60, product(&wide), &right, &zs, &opts),
+            arnoldi_resolvent(60, product_by(&wide), &right, &zs, &opts),
             "the tolerance",
         );
     }

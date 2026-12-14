@@ -285,46 +285,9 @@ mod tests {
     use crate::basis::Charge;
     use crate::basis::Factor;
     use crate::basis::Space;
-    use crate::basis::Spin;
     use crate::blocks::Orbit;
     use crate::blocks::Parity;
-
-    /// A space of three spinless fermions.
-    fn three() -> Space {
-        Space::new(
-            (0..3)
-                .map(|site| Factor::Fermion {
-                    site,
-                    orbital: 0,
-                    spin: Spin::Up,
-                })
-                .collect(),
-        )
-        .expect("Space::new")
-    }
-
-    /// The images of an involution on the eight states of three fermions
-    /// for the eigenspace of the `parity`: the states `0` and `1`, `2`
-    /// and `3` exchanged, the others fixed; the phase `-1` on the second
-    /// pair and on the fixed states `5` and `7`.
-    fn images(sector: &Sector, parity: Parity) -> ImageBasis {
-        ImageBasis::new(
-            parity,
-            vec![1, 0, 3, 2, 4, 5, 6, 7],
-            vec![
-                Complex::ONE,
-                Complex::ONE,
-                -Complex::ONE,
-                -Complex::ONE,
-                Complex::ONE,
-                -Complex::ONE,
-                Complex::ONE,
-                -Complex::ONE,
-            ],
-            sector,
-        )
-        .expect("images")
-    }
+    use crate::testing::{images, three};
 
     /// The orbit of the single particle of three spinless fermions, of
     /// the period three and the stabilizer sign `+1`, under a

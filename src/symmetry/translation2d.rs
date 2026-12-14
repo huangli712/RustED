@@ -340,40 +340,13 @@ mod tests {
     use crate::basis::{Charge, Spin};
     use crate::blocks::BlockBasis;
     use crate::dense::Matrix;
-    use crate::models::{Hopping, Lattice, Model};
+    use crate::models::{Hopping, Lattice};
     use crate::ops::Action;
     use crate::testing::Rng;
+    use crate::testing::{square, translations};
 
     use crate::dense::eigh;
     use crate::models::{hubbard_lattice, hubbard_peierls};
-
-    /// The Hubbard model on the periodic `lattice`, the hopping `1` and
-    /// `U = 4` on every site, and the `(n, n)` sector of its space.
-    fn square(lattice: &Lattice, n: usize, mu: f64) -> (Model, Sector) {
-        let hopping = Hopping {
-            t: vec![1.0],
-            flux: 0.0,
-        };
-        let u = vec![4.0; lattice.sites()];
-        let model = hubbard_lattice(lattice, &hopping, &u, mu).expect("model");
-        let sector =
-            Sector::new(&model.space, &[Charge::NUp(n), Charge::NDown(n)]).expect("sector");
-        (model, sector)
-    }
-
-    /// The translations of the modes by one cell along the two axes of
-    /// the `lattice`: the image of every factor, the spin `s` of a site
-    /// going to the spin `s` of its image.
-    fn translations(lattice: &Lattice) -> (Vec<FactorId>, Vec<FactorId>) {
-        let along = |axis: usize| -> Vec<FactorId> {
-            let shift = lattice.shift(axis).expect("shift");
-            (0..lattice.sites())
-                .flat_map(|site| [2 * shift[site], 2 * shift[site] + 1])
-                .map(FactorId::new)
-                .collect()
-        };
-        (along(0), along(1))
-    }
 
     /// The largest distance of two matrices of the same shape.
     fn distance(a: &Matrix, b: &Matrix) -> f64 {

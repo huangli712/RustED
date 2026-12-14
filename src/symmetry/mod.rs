@@ -25,7 +25,7 @@ mod z2;
 
 pub use autopartition::{FockPartition, PartitionOpts};
 pub use kramers::KramersPartners;
-pub use point_group::{DihedralIrrep, PointGroup};
+pub use point_group::{DihedralGroup, DihedralIrrep};
 pub use registry::{CombinationStatus, SupportedCombination, Symmetries, SymmetryMethod};
 pub use su2::{Su2, Su2Member, Su2Unit};
 pub use sun::{SuN, SuNMember, SuNOrbital};

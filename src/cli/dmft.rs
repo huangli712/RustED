@@ -148,7 +148,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         return Err(format!("--cutoff is in [0, 1), got {cutoff}"));
     }
     let mode = match solver {
-        "spectrum" => SolverMode::Spectrum,
+        "spectrum" => SolverMode::FullSpectrum,
         "ground" => SolverMode::GroundState,
         "lanczos" => SolverMode::Lanczos,
         other => {

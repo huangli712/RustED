@@ -503,22 +503,10 @@ mod tests {
 
     use crate::dense::Matrix;
     use crate::testing::Rng;
+    use crate::testing::product_by;
 
     use crate::dense::eigh;
     use crate::testing::hermitian;
-
-    /// The product by the matrix `a`.
-    fn product(a: &Matrix) -> impl Fn(&[Complex]) -> Result<Vec<Complex>, Error> + '_ {
-        move |x| {
-            let mut y = vec![Complex::ZERO; a.nrows()];
-            for (i, y_i) in y.iter_mut().enumerate() {
-                for (j, &x_j) in x.iter().enumerate() {
-                    *y_i += a.get(i, j) * x_j;
-                }
-            }
-            Ok(y)
-        }
-    }
 
     /// `e^{-i A t} b` by the dense spectral decomposition.
     fn dense(a: &Matrix, b: &[Complex], t: f64) -> Vec<Complex> {
@@ -632,7 +620,7 @@ mod tests {
         let v = start(60, &mut rng);
         let times = [0.05, 0.1, 0.2];
         let out =
-            exp_iht(60, product(&a), &v, &times, &PropagatorOpts::default()).expect("certified");
+            exp_iht(60, product_by(&a), &v, &times, &PropagatorOpts::default()).expect("certified");
         assert_eq!(out.vectors.len(), 3);
         for (k, &t) in times.iter().enumerate() {
             let miss = deviation(&a, &v, t, &out.vectors[k]);
@@ -654,7 +642,7 @@ mod tests {
         let v: Vec<Complex> = (0..40).map(|_| Complex::from(rng.next() - 0.5)).collect();
         let forward = exp_iht(
             40,
-            product(&a),
+            product_by(&a),
             &v,
             &[0.15, 0.3],
             &PropagatorOpts::default(),
@@ -662,7 +650,7 @@ mod tests {
         .expect("certified");
         let backward = exp_iht(
             40,
-            product(&a),
+            product_by(&a),
             &v,
             &[-0.15, -0.3],
             &PropagatorOpts::default(),
@@ -702,7 +690,7 @@ mod tests {
             tolerance: 1e-10,
             ..PropagatorOpts::default()
         };
-        let out = exp_iht(200, product(&a), &v, &[3.0], &opts).expect("certified");
+        let out = exp_iht(200, product_by(&a), &v, &[3.0], &opts).expect("certified");
         let miss = deviation(&a, &v, 3.0, &out.vectors[0]);
         assert!(
             miss <= 1e-11,
@@ -711,7 +699,7 @@ mod tests {
         );
         assert!(out.iterations >= 32, "{} vectors", out.iterations);
         assert!(matches!(
-            exp_iht(200, product(&a), &v, &[3.0], &PropagatorOpts::default()),
+            exp_iht(200, product_by(&a), &v, &[3.0], &PropagatorOpts::default()),
             Err(Error::NotConverged { .. })
         ));
     }
@@ -732,7 +720,7 @@ mod tests {
             tolerance: 1e-8,
             ..PropagatorOpts::default()
         };
-        let out = exp_iht(200, product(&a), &v, &[3.0], &loose).expect("certified");
+        let out = exp_iht(200, product_by(&a), &v, &[3.0], &loose).expect("certified");
         assert_eq!(out.iterations, 128);
         let miss = deviation(&a, &v, 3.0, &out.vectors[0]);
         assert!(
@@ -745,7 +733,7 @@ mod tests {
             ..PropagatorOpts::default()
         };
         assert!(matches!(
-            exp_iht(200, product(&a), &v, &[3.0], &strict),
+            exp_iht(200, product_by(&a), &v, &[3.0], &strict),
             Err(Error::NotConverged {
                 iterations: 200,
                 residual
@@ -761,7 +749,7 @@ mod tests {
         let mut rng = Rng(31);
         let a = spread(40, 20.0, &mut rng);
         let v = start(40, &mut rng);
-        let matvec = product(&a);
+        let matvec = product_by(&a);
         let one = attempt(40, &matvec, &v, &[3.0], 1).expect("the attempt");
         assert_eq!(one.iterations, 1);
         assert!(
@@ -773,7 +761,7 @@ mod tests {
         assert!(matches!(
             exp_iht(
                 40,
-                product(&a),
+                product_by(&a),
                 &v,
                 &[3.0],
                 &PropagatorOpts {
@@ -789,7 +777,7 @@ mod tests {
         assert!(matches!(
             exp_iht(
                 40,
-                product(&a),
+                product_by(&a),
                 &v,
                 &[10.0],
                 &PropagatorOpts {
@@ -809,7 +797,7 @@ mod tests {
         let a = spread(60, 30.0, &mut rng);
         let v = start(60, &mut rng);
         let times = [1.0, 2.0, 3.0];
-        let matvec = product(&a);
+        let matvec = product_by(&a);
         let found = attempt(60, &matvec, &v, &times, 24).expect("the attempt");
         assert_eq!(found.iterations, 24);
         let (theta, c, terminal) = coupling(60, &matvec, &v, 24);
@@ -836,7 +824,7 @@ mod tests {
         }
         // the public entry at the default tolerance refuses the input
         assert!(matches!(
-            exp_iht(60, product(&a), &v, &times, &PropagatorOpts::default()),
+            exp_iht(60, product_by(&a), &v, &times, &PropagatorOpts::default()),
             Err(Error::NotConverged { .. })
         ));
     }
@@ -851,7 +839,7 @@ mod tests {
             let v = start(30, &mut rng);
             for m in [1usize, 2, 3, 5, 8, 13, 21] {
                 for t in [0.3, 1.0, 2.5] {
-                    let found = attempt(30, &product(&a), &v, &[t], m).expect("the attempt");
+                    let found = attempt(30, &product_by(&a), &v, &[t], m).expect("the attempt");
                     let miss = deviation(&a, &v, t, &found.vectors[0]);
                     assert!(
                         miss <= found.estimates[0] + 1e-14,
@@ -876,7 +864,7 @@ mod tests {
             krylov: 16,
             ..PropagatorOpts::default()
         };
-        let out = exp_iht(40, product(&a), &v, &[0.05], &opts).expect("certified");
+        let out = exp_iht(40, product_by(&a), &v, &[0.05], &opts).expect("certified");
         let miss = deviation(&a, &v, 0.05, &out.vectors[0]);
         assert!(
             miss <= out.defect,
@@ -885,7 +873,7 @@ mod tests {
         );
         // by the bound of the energy alone the coupling that leaves is
         // bounded by more than the tolerance
-        let (theta, c, terminal) = coupling(40, &product(&a), &v, 16);
+        let (theta, c, terminal) = coupling(40, &product_by(&a), &v, 16);
         assert!(
             terminal * energy_alone(&theta, &c, 0.05) > 1e-12,
             "the bound of the energy alone is {:e}",
@@ -903,7 +891,7 @@ mod tests {
             a.set(j, i, Complex::ONE);
         }
         let v = [Complex::ONE, Complex::ZERO, Complex::ZERO];
-        let matvec = product(&a);
+        let matvec = product_by(&a);
         // `T_2 = [[0, 1], [1, 0]]`, `beta_2 = 1` and `f(s) = sin s`: the
         // integral is `t^2 / 2`, `5e-19` at `1e-9`
         let two = attempt(3, &matvec, &v, &[1e-9], 2).expect("the attempt");
@@ -1003,7 +991,7 @@ mod tests {
         let mut rng = Rng(43);
         let a = hermitian(4, false, &mut rng);
         let v = start(4, &mut rng);
-        let matvec = product(&a);
+        let matvec = product_by(&a);
         let opts = PropagatorOpts::default();
         let refused = |out: Result<Propagated, Error>| -> String {
             match out {

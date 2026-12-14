@@ -829,7 +829,7 @@ mod tests {
 
     use crate::testing::Rng;
 
-    use crate::testing::{fock_blocks, hermitian, hubbard, thermal};
+    use crate::testing::{fock_blocks, hermitian, hubbard, thermal, whole};
 
     use super::super::history::history;
 
@@ -1460,12 +1460,6 @@ mod tests {
             phase.set(k, k, Complex::from((-s * (x - emin)).exp()));
         }
         v.matmul(&phase).matmul(&v.adjoint())
-    }
-
-    /// The matrix of the expression on the whole `space`.
-    fn whole(space: &Space, expr: &Expr) -> Matrix {
-        let all = Sector::new(space, &[]).expect("sector");
-        expr.assemble(space, &all, &all, 0.0).expect("assemble")
     }
 
     /// The `U` quench of the Hubbard dimer, `U` from 0 to 1.4, the first

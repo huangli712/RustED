@@ -714,35 +714,14 @@ mod tests {
 
     use crate::basis::{Charge, FactorId, Sector};
     use crate::dense::Matrix;
-    use crate::models::{Heisenberg, Model};
     use crate::ops::{Elem, Term};
     use crate::stochastic::FtlmOpts;
 
     use crate::dense::eigh;
-    use crate::models::heisenberg_model;
     use crate::stochastic::ftlm;
-    use crate::testing::{fock_blocks, hubbard, thermal};
-
-    /// The given `value` is within `1e-12` relative of `expected`.
-    fn close(value: f64, expected: f64, what: &str) {
-        let missed = (value - expected).abs();
-        assert!(
-            missed <= 1e-12 * (1.0 + expected.abs()),
-            "{what}: {value} against {expected}, missed {missed:e}"
-        );
-    }
-
-    /// `a x` for the dense `a`.
-    fn applied(a: &Matrix, x: &[Complex]) -> Vec<Complex> {
-        (0..a.nrows())
-            .map(|i| x.iter().enumerate().map(|(j, &xj)| a.get(i, j) * xj).sum())
-            .collect()
-    }
-
-    /// `<x|y>`.
-    fn overlap(x: &[Complex], y: &[Complex]) -> Complex {
-        x.iter().zip(y).map(|(&a, &b)| a.conj() * b).sum()
-    }
+    use crate::testing::{
+        applied, chain_in_field, close, dense, fock_blocks, hopping, hubbard, overlap, thermal,
+    };
 
     /// The mean of `values` and the spread around it.
     fn statistics(values: &[f64]) -> (f64, f64) {
@@ -761,39 +740,6 @@ mod tests {
         (space, h, whole)
     }
 
-    /// The spin-1/2 Heisenberg chain of `sites` sites, open bonds of the
-    /// exchange `1`, in the field `field` along `S^z`.
-    fn chain(sites: usize, field: f64) -> Model {
-        heisenberg_model(&Heisenberg {
-            sites: vec![1; sites],
-            bonds: (0..sites - 1).map(|i| (i, i + 1, 1.0, 1.0)).collect(),
-            field,
-        })
-        .expect("model")
-    }
-
-    /// The hopping `c^dag_{i up} c_{j up} + h.c.` between the sites `i`
-    /// and `j`: Hermitian, not commuting with a Hubbard Hamiltonian of a
-    /// finite `U`.
-    fn hopping(i: usize, j: usize) -> Expr {
-        Expr::from_terms(vec![
-            Term::new(
-                Complex::ONE,
-                vec![
-                    Elem::Create(FactorId::new(2 * i)),
-                    Elem::Annihilate(FactorId::new(2 * j)),
-                ],
-            ),
-            Term::new(
-                Complex::ONE,
-                vec![
-                    Elem::Create(FactorId::new(2 * j)),
-                    Elem::Annihilate(FactorId::new(2 * i)),
-                ],
-            ),
-        ])
-    }
-
     /// `e^{-beta (H - E_0) / 2} r` through the eigendecomposition `(e, v)`
     /// of the dense Hamiltonian.
     fn propagated(e: &[f64], v: &Matrix, beta: f64, e_0: f64, r: &[Complex]) -> Vec<Complex> {
@@ -807,44 +753,6 @@ mod tests {
             }
         }
         psi
-    }
-
-    /// The dense thermodynamics of the Fock `sector` at the inverse
-    /// temperature `beta`, by `eigh`: the energy, the entropy, the heat
-    /// capacity and `<O>` of every operator of `observables`.
-    fn dense(
-        h: &Expr,
-        observables: &[Expr],
-        space: &Space,
-        sector: &Sector,
-        beta: f64,
-    ) -> (f64, f64, f64, Vec<f64>) {
-        let block = h.assemble(space, sector, sector, 0.0).expect("assemble");
-        let (e, v) = eigh(&block).expect("eigh");
-        let weights: Vec<f64> = e.iter().map(|x| (-beta * (x - e[0])).exp()).collect();
-        let z: f64 = weights.iter().sum();
-        let mean = |f: &dyn Fn(f64) -> f64| {
-            weights.iter().zip(&e).map(|(w, x)| w * f(*x)).sum::<f64>() / z
-        };
-        let energy = mean(&|x| x);
-        let second = mean(&|x| x * x);
-        let values = observables
-            .iter()
-            .map(|op| {
-                let dense = op.assemble(space, sector, sector, 0.0).expect("assemble");
-                let rotated = v.adjoint().matmul(&dense).matmul(&v);
-                (0..e.len())
-                    .map(|n| weights[n] * rotated.get(n, n).re)
-                    .sum::<f64>()
-                    / z
-            })
-            .collect();
-        (
-            energy,
-            z.ln() + beta * (energy - e[0]),
-            beta * beta * (second - energy * energy),
-            values,
-        )
     }
 
     /// At an inverse temperature close to zero the unit vectors of the
@@ -919,7 +827,7 @@ mod tests {
     /// formula is what the standard errors report, within a factor of two.
     #[test]
     fn the_chain_comes_within_the_error_bars_of_the_dense_thermodynamics() {
-        let model = chain(10, 0.0);
+        let model = chain_in_field(10, 0.0);
         let (space, h) = (&model.space, &model.hamiltonian);
         let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
         assert_eq!(sector.len(), 252);
@@ -1220,7 +1128,7 @@ mod tests {
     /// is the spread within a factor between `0.6` and `1.6`.
     #[test]
     fn the_error_bars_are_the_spread_over_the_seeds() {
-        let model = chain(8, 0.2);
+        let model = chain_in_field(8, 0.2);
         let (space, h) = (&model.space, &model.hamiltonian);
         let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
         assert_eq!(sector.len(), 70);

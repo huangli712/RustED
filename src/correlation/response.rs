@@ -319,17 +319,7 @@ mod tests {
     use crate::krylov_spectrum::conductivity;
     use crate::models::{bond_kinetic, heisenberg_lattice, hubbard_lattice, lattice_current};
     use crate::ops::spin_sz;
-    use crate::testing::{atom, dense_weights, hubbard, thermal};
-
-    /// The annihilator of the mode.
-    fn c(mode: usize) -> Expr {
-        Expr::new(Complex::ONE, vec![Elem::Annihilate(FactorId::new(mode))])
-    }
-
-    /// The creation operator of the mode.
-    fn cd(mode: usize) -> Expr {
-        Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(mode))])
-    }
+    use crate::testing::{atom, c, cd, dense_weights, hubbard, integrate, thermal};
 
     /// The Hubbard atom `(u, mu)` in the field `field` on its spin, the
     /// term `- field (n_up - n_down) / 2`: its space, Hamiltonian and the
@@ -369,12 +359,6 @@ mod tests {
     /// `S^z` of the factor.
     fn sz(s: FactorId) -> Expr {
         Expr::new(Complex::ONE, vec![Elem::Sz(s)])
-    }
-
-    /// The integral of the `values` on their grid of the step `step`, by
-    /// the trapezoidal rule.
-    fn integrate(values: &[f64], step: f64) -> f64 {
-        (values.iter().sum::<f64>() - (values[0] + values[values.len() - 1]) / 2.0) * step
     }
 
     /// With `B = c_a` and `A = c^dag_a` the response is the retarded
@@ -842,7 +826,7 @@ mod tests {
         let opts = TransportOpts {
             beta: Some(beta),
             degeneracy,
-            width,
+            broadening: width,
             cutoff: 0.0,
             max_states: cut,
             ..TransportOpts::default()

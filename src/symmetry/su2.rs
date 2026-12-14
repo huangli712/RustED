@@ -17,7 +17,7 @@ use crate::error::Error;
 
 /// The amplitudes whose squared norm falls below this value are
 /// dropped.
-const PRUNED: f64 = 1e-30;
+const PRUNED_NORM_SQ: f64 = 1e-30;
 
 /// A spin object of a free coupling tree, `Su2::with_tree`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -850,7 +850,7 @@ fn fuse(
         }
         let current: Vec<(State, Complex)> = product
             .into_iter()
-            .filter(|(_, amplitude)| amplitude.abs_sqr() > PRUNED)
+            .filter(|(_, amplitude)| amplitude.abs_sqr() > PRUNED_NORM_SQ)
             .collect();
         built.push(lowered(
             objects,
@@ -979,7 +979,7 @@ fn lower(objects: &[Object], vector: &[(State, Complex)]) -> Vec<(State, Complex
         }
     }
     out.into_iter()
-        .filter(|(_, amplitude)| amplitude.abs_sqr() > PRUNED)
+        .filter(|(_, amplitude)| amplitude.abs_sqr() > PRUNED_NORM_SQ)
         .collect()
 }
 
@@ -1011,7 +1011,7 @@ fn orthogonalize(u: &[(State, Complex)], v: &mut Vec<(State, Complex)>) {
     }
     *v = merged
         .into_iter()
-        .filter(|(_, amplitude)| amplitude.abs_sqr() > PRUNED)
+        .filter(|(_, amplitude)| amplitude.abs_sqr() > PRUNED_NORM_SQ)
         .collect();
 }
 

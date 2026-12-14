@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/solver/t0.rs
+// File    : src/solver/ground_state.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the zero-temperature impurity solver: the spectral measures
 //           of the ground state by Lanczos continued fractions
@@ -433,64 +433,12 @@ mod tests {
     use std::fs::read_to_string;
 
     use crate::solver::{BathMethod, SolverMode};
+    use crate::testing::{hubbard_site, matrices_agree, modes, none};
 
     use crate::dense::eigh;
     use crate::grid::uniform_grid;
     use crate::ops::constant;
     use crate::solver::solve_impurity;
-
-    /// The space of `count` spinless fermionic modes and their ids.
-    fn modes(count: usize) -> (Space, Vec<FactorId>) {
-        let space = Space::new(
-            (0..count)
-                .map(|site| Factor::Fermion {
-                    site,
-                    orbital: 0,
-                    spin: Spin::Up,
-                })
-                .collect(),
-        )
-        .expect("space");
-        let ids = (0..count).map(FactorId::new).collect();
-        (space, ids)
-    }
-
-    /// The space of one Hubbard site, the modes `(up, down)`, and their
-    /// ids.
-    fn atom() -> (Space, Vec<FactorId>) {
-        let space = Space::new(vec![
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Up,
-            },
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Down,
-            },
-        ])
-        .expect("space");
-        (space, vec![FactorId::new(0), FactorId::new(1)])
-    }
-
-    /// The hybridization function vanishing identically: `count`
-    /// matrices of `orbitals x orbitals`.
-    fn none(orbitals: usize, count: usize) -> Vec<Matrix> {
-        vec![Matrix::zeros_shape(orbitals, orbitals); count]
-    }
-
-    /// Whether two lists of matrices agree entry by entry.
-    fn agree(found: &[Matrix], exact: &[Matrix], tolerance: f64) -> bool {
-        found.len() == exact.len()
-            && found.iter().zip(exact).all(|(f, e)| {
-                f.nrows() == e.nrows()
-                    && f.ncols() == e.ncols()
-                    && (0..f.nrows()).all(|i| {
-                        (0..f.ncols()).all(|j| (f.get(i, j) - e.get(i, j)).abs() < tolerance)
-                    })
-            })
-    }
 
     /// A single level `eps_d = -1` at `mu = 0`: the ground state is the
     /// occupied level of energy `-1`, the Green's function is its removal
@@ -529,7 +477,7 @@ mod tests {
                 matrix
             })
             .collect();
-        assert!(agree(&output.g_iw, &pole, 1e-12));
+        assert!(matrices_agree(&output.g_iw, &pole, 1e-12));
         let level: Vec<Matrix> = (0..n)
             .map(|_| {
                 let mut matrix = Matrix::zeros_shape(1, 1);
@@ -537,7 +485,7 @@ mod tests {
                 matrix
             })
             .collect();
-        assert!(agree(&output.sigma_iw, &level, 1e-12));
+        assert!(matrices_agree(&output.sigma_iw, &level, 1e-12));
     }
 
     /// The Hubbard atom at zero temperature in the spin-resolved
@@ -550,7 +498,7 @@ mod tests {
     #[test]
     fn the_atom_in_a_spin_resolved_ensemble() {
         let (u, mu, beta, n) = (1.7, 0.6, 8.0, 64);
-        let (space, ids) = atom();
+        let (space, ids) = hubbard_site();
         let ensemble = [Charge::NFermion(1), Charge::Sz2(1)];
         let input = ImpurityInput {
             omega: &[],
@@ -581,8 +529,8 @@ mod tests {
             green[k].set(1, 1, Complex::ONE / (z - Complex::from(u - mu)));
             self_energy[k].set(1, 1, Complex::from(u));
         }
-        assert!(agree(&output.g_iw, &green, 1e-12));
-        assert!(agree(&output.sigma_iw, &self_energy, 1e-12));
+        assert!(matrices_agree(&output.g_iw, &green, 1e-12));
+        assert!(matrices_agree(&output.sigma_iw, &self_energy, 1e-12));
         // without the spin resolution the ground level is the doublet
         // `|up>, |down>` at an equal weight: the Green's function of
         // either spin half the removal pole onto the empty state and
@@ -605,7 +553,7 @@ mod tests {
             matrix.set(0, 0, value);
             matrix.set(1, 1, value);
         }
-        assert!(agree(&output.g_iw, &green, 1e-12));
+        assert!(matrices_agree(&output.g_iw, &green, 1e-12));
     }
 
     /// Two modes of different spins mixed by a hopping at zero
@@ -617,7 +565,7 @@ mod tests {
     #[test]
     fn spin_mixed_modes_have_off_diagonal_elements() {
         let (v, beta, n) = (0.7, 8.0, 64);
-        let (space, ids) = atom();
+        let (space, ids) = hubbard_site();
         let hop = Expr::new(
             Complex::from(v),
             vec![Elem::Create(ids[0]), Elem::Annihilate(ids[1])],
@@ -656,7 +604,7 @@ mod tests {
                 }
             }
         }
-        assert!(agree(&output.g_iw, &exact, 1e-12));
+        assert!(matrices_agree(&output.g_iw, &exact, 1e-12));
     }
 
     /// Two hopping modes with a bath level each at zero temperature, in
@@ -702,14 +650,14 @@ mod tests {
         };
         let spectrum = ImpurityInput {
             bath: BathMethod::Grid,
-            mode: SolverMode::Spectrum,
+            mode: SolverMode::FullSpectrum,
             ensemble: &[],
             ..ground.clone()
         };
         let ground = solve_impurity(&ground).expect("ground state");
         let spectrum = solve_impurity(&spectrum).expect("spectrum");
-        assert!(agree(&ground.g_iw, &spectrum.g_iw, 1e-10));
-        assert!(agree(&ground.sigma_iw, &spectrum.sigma_iw, 1e-10));
+        assert!(matrices_agree(&ground.g_iw, &spectrum.g_iw, 1e-10));
+        assert!(matrices_agree(&ground.sigma_iw, &spectrum.sigma_iw, 1e-10));
         // `(i omega + mu - h - Delta) G = 1` with `h = [[eps1, t], [t, eps2]]`
         let exact: Vec<Matrix> = (0..n)
             .map(|k| {
@@ -727,7 +675,7 @@ mod tests {
                 green
             })
             .collect();
-        assert!(agree(&ground.g_iw, &exact, 1e-10));
+        assert!(matrices_agree(&ground.g_iw, &exact, 1e-10));
         // the exact occupations from the single-particle levels
         let mut single = Matrix::zeros_shape(4, 4);
         single.set(0, 0, Complex::from(eps1 - mu));
@@ -757,7 +705,7 @@ mod tests {
     #[test]
     fn a_hubbard_impurity_with_baths_agrees_with_the_full_spectrum() {
         let (u, beta, n) = (2.0, 400.0, 32);
-        let (space, ids) = atom();
+        let (space, ids) = hubbard_site();
         // a bath of three levels per spin, away from the Fermi level
         let levels = [(-1.6, 0.3), (-0.3, 0.4), (0.9, 0.3)];
         let delta: Vec<Matrix> = (0..n)
@@ -796,13 +744,13 @@ mod tests {
         };
         let spectrum = ImpurityInput {
             bath: BathMethod::Grid,
-            mode: SolverMode::Spectrum,
+            mode: SolverMode::FullSpectrum,
             ..ground.clone()
         };
         let solved = solve_impurity(&ground).expect("ground state");
         let reference = solve_impurity(&spectrum).expect("spectrum");
-        assert!(agree(&solved.g_iw, &reference.g_iw, 1e-10));
-        assert!(agree(&solved.sigma_iw, &reference.sigma_iw, 1e-10));
+        assert!(matrices_agree(&solved.g_iw, &reference.g_iw, 1e-10));
+        assert!(matrices_agree(&solved.sigma_iw, &reference.sigma_iw, 1e-10));
         for (found, exact) in solved.occupations.iter().zip(&reference.occupations) {
             assert!((found - exact).abs() < 1e-10, "{found} vs {exact}");
         }
@@ -813,7 +761,7 @@ mod tests {
         }
         .solve(&ground)
         .expect("short solution");
-        assert!(agree(&short.g_iw, &solved.g_iw, 1e-12));
+        assert!(matrices_agree(&short.g_iw, &solved.g_iw, 1e-12));
     }
 
     /// A degenerate ground level, an ensemble that is not conserved, an
@@ -857,7 +805,7 @@ mod tests {
                 matrix
             })
             .collect();
-        assert!(agree(&output.g_iw, &pole, 1e-12));
+        assert!(matrices_agree(&output.g_iw, &pole, 1e-12));
         let ensemble = [Charge::NFermion(1)];
         let not_conserved = ImpurityInput {
             // a term moving the particle number out of the ensemble
@@ -908,7 +856,7 @@ mod tests {
         // the grid holds the nine levels only: with `omega` up to `4`,
         // the data cannot tell a level at `|eps| = 4` from its neighbours
         let grid = uniform_grid(-4.0, 4.0, 9).expect("grid");
-        let (space, ids) = atom();
+        let (space, ids) = hubbard_site();
         let delta: Vec<Matrix> = (0..n)
             .map(|k| {
                 let z = Complex::new(0.0, iomega(beta, k as i64));

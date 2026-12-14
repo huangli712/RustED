@@ -287,6 +287,12 @@ masking. A cutoff of zero masks nothing and the evaluations are then
 those of the state itself, bit for bit; a cutoff outside `[0, 1)` or one
 that would mask every state is refused.
 
+The thermodynamics of the truncated state keep the `Z_shift` of the
+whole state: `ln_partition_function` and `free_energy` are those of
+the untruncated state, while `energy`, `heat_capacity` and `entropy`
+take the masked weights over that `Z_shift`, the kept ones summing to
+`(1 - omitted) Z_shift`.
+
 A masked state is no origin of a trace and counts with the weight zero.
 The evaluators fall into four classes:
 
@@ -349,11 +355,12 @@ coming first, the order of `susceptibility`:
   integral is the anticommutator `<{A, B}>` for an odd pair, the real
   part of the commutator `<[A, B]>` for an even one, zero for a
   Hermitian pair, whose two lines weigh the same.
-* `Response::absorption` is `sum_{mn} p_m |<n|A|m>|^2 L(w - (E_n - E_m))`
+* `Response::absorption` is `sum_{mn} p_m |<n|B|m>|^2 L(w - (E_n - E_m))`
   and `Response::emission` is
-  `sum_{mn} p_n |<n|A|m>|^2 L(w + (E_n - E_m))`, defined by `A` alone:
-  what the state `m` absorbs in reaching `n`, what the state `n` gives
-  off in falling to `m`. `L` is a Lorentzian of half width `eta`,
+  `sum_{mn} p_n |<n|B|m>|^2 L(w + (E_n - E_m))`, over the pairs of
+  blocks `A` links, defined by `B` alone: what the state `m` absorbs
+  in reaching `n` through `B`, what the state `n` gives off in falling
+  to `m` through `B`. `L` is a Lorentzian of half width `eta`,
   `(eta / pi) / (x^2 + eta^2)`, or a Gaussian of standard deviation
   `sigma`, both of unit integral.
 * The populations are those of the thermal state, a state masked by
@@ -361,7 +368,7 @@ coming first, the order of `susceptibility`:
 
 ## Nonlinear response functions
 
-`nonlinear_response(thermal, diagonalized, a, b, first, second, third)`
+`nonlinear_response(thermal, a, b, first, second, third)`
 gives the response functions of the observable `B = b` to the
 perturbation `-E(t) A`, `A = a`, on the thermal state, in the time
 domain (`hbar = 1`), the real parts.
@@ -768,6 +775,9 @@ of one `Space`; a core hole is one electron less in the core shell.
   (z - H_h)^-1 |phi_m>` with `phi_m = D|m>`, which is the Lorentzian of
   half width `gamma`: `xas_lanczos` broadens Lorentzian alone, the line
   shape of `rixs_lanczos` applies to the final states as in `rixs`.
+  The Lanczos parameters, `krylov`, `tolerance` and `budget`, come
+  from a `ResolventOpts` argument: `XasOpts` and `RixsOpts` carry the
+  line shape and the energies alone.
   The resolvent is solved on the Krylov space of the right-hand side,
   from 8 vectors doubled up to `krylov`, every incident energy of one
   initial state sharing one basis. Since `|(z - H_h)^-1| <= 1 / Im z`,
@@ -1163,7 +1173,7 @@ by default). A vector over a space of `dim` states is `16 dim` bytes.
 `davidson(dim, matvec, diagonal, opts)` is the block Davidson method for
 the lowest eigenpairs of a Hermitian operator given by its product and
 its diagonal. `EigensolverOpts` selects it for the entries of the spectrum
-with `method: Eigensolver::Davidson` and tunes it with `block`, the
+with `method: EigenMethod::Davidson` and tunes it with `block`, the
 number of correction vectors of a round (`DEFAULT_BLOCK`, `1`, by
 default). `lanczos` refuses the method, which needs the diagonal.
 
@@ -1546,8 +1556,9 @@ the node `k < n` is the object `k` and the node `n + k` the fusion
 objects. A node is a child at most once and every object a child once
 when there are two or more, so that the `n - 1` fusions join the
 objects into one tree whose root is the last node; one object alone
-is the root and the tree empty. Everything else is refused, the
-messages beginning with `Su2::with_tree:`.
+is the root and the tree empty. A spin outside the space and a spin
+coupled twice are refused, and so is everything else, the messages
+beginning with `Su2::with_tree:`.
 
 Two multiplets of total spin `S_a` and `S_b` are fused as a multiplet
 and an object are coupled by `Su2::new`: the highest weight of the
@@ -1783,7 +1794,7 @@ its standard error and its integral. Every entry has its own options:
 `broadening`, `samples`, `seed` and `budget`. All bound the Krylov
 space an operator is applied in by `krylov`, the dimension of the block
 at most, and the memory by `budget`, as `FtlmOpts::budget` does; the
-first two name the `terminator` of a diagonal spectrum, `None` or
+first two name the `terminator` of a diagonal spectrum, `Open` or
 `SquareRoot`, and carry the options of the Lanczos searches in
 `lanczos`.
 
@@ -1842,7 +1853,7 @@ energy of its bonds `tau = d^2H / dA^2`, the two `lattice_current` and
 `hbar = e = k_B = 1` and for the volume `Lattice::volume()`. The regular
 part is made of unbroadened lines `(Delta, w)`, gathered in
 `Transport::lines` in ascending order of the position and broadened into
-`sigma_reg` by the Lorentzian of the half width `TransportOpts::width`.
+`sigma_reg` by the Lorentzian of the half width `TransportOpts::broadening`.
 
  * A line stands for a pair of states. From a kept state `n`, of the
    weight `p_n`, to a state `m` kept too, one line
@@ -1906,7 +1917,7 @@ part is made of unbroadened lines `(Delta, w)`, gathered in
 
 ## Bath symmetries
 
-The tools of `src/bath/bath_symmetry.rs` act on the star bath as levels
+The tools of `src/bath/star_symmetry.rs` act on the star bath as levels
 `(eps_k, W_k)`, the input of `MatrixBath::from_star`. The orbitals of the
 weights are the fermionic modes of the impurity, the spin-up orbital `2 a`
 before the spin-down orbital `2 a + 1` of every site `a`.
@@ -1945,11 +1956,12 @@ group the actions generate. A signed permutation takes the orbital `i` to
 
 ## Superconducting impurity
 
-`solve_sc_impurity` of `src/solver/sc.rs` solves the problem that
-`ScImpurityInput` describes on the finite-temperature full spectrum:
+`solve_sc_impurity` of `src/solver/superconducting.rs` solves the
+problem that `ScImpurityInput` describes on the finite-temperature full
+spectrum:
 `normal`, an `ImpurityInput`; `anomalous`, the anomalous hybridization
 `Delta_s,ab(i w_n)` with one matrix per Matsubara index of the normal
-problem; and `bath`, a `ScBath`. The solver runs in `SolverMode::Spectrum`
+problem; and `bath`, a `ScBath`. The solver runs in `SolverMode::FullSpectrum`
 and takes the Matsubara data only.
 
 * The Nambu spinor is `Psi = (c_1, ..., c_n, c_1^dag, ..., c_n^dag)` over
@@ -1959,7 +1971,7 @@ and takes the Matsubara data only.
   `anomalous_single`, the blocks of the holes `G~ = -G*` and `F^dag = -F*`,
   the entrywise conjugates without a transpose.
 * `ScBath::Given(levels)` is a star bath in that spinor, the levels of
-  `src/bath/bath_nambu.rs`: positive energies ascending, every residue a
+  `src/bath/nambu.rs`: positive energies ascending, every residue a
   Hermitian positive semidefinite matrix of order `2 n`. Its
   hybridization function is
   `Delta_N(z) = sum_k R_k / (z - eps_k) + tau_x R_k^T tau_x / (z + eps_k)`,
@@ -2074,8 +2086,9 @@ and takes the Matsubara data only.
 
 ## Superconducting DMFT loop
 
-`bethe_sc_dmft` of `src/dmft/bethe_sc.rs` is the Bethe lattice loop of
-the superconducting impurity: `bethe_sc_dmft(input, t, opts)` with the
+`bethe_sc_dmft` of `src/dmft/bethe_superconducting.rs` is the Bethe
+lattice loop of the superconducting impurity: `bethe_sc_dmft(input,
+t, opts)` with the
 `ScImpurityInput` of the first iteration and `ScDmftOpts { dmft:
 DmftOpts, pairing_seed: Matrix }`; it returns `ScDmftResult { steps,
 converged }`, a `ScDmftStep` per iteration with the Weiss field seen
@@ -2105,6 +2118,10 @@ occupations, the residual and the deviation of the bath.
   one the impurity saw, the data for a fitted bath and the function of
   the bath for one given directly; the mixing of `DmftOpts` acts on
   `[Delta | Delta_s]` as one matrix per Matsubara index.
+* The Green's function, the self-energy and the new Weiss field are
+  checked before the residual is taken, their shapes and their
+  finiteness, as `bethe_dmft` checks them; the messages begin with
+  `bethe_sc_dmft`.
 * The order parameter is the largest modulus of the anomalous part at
   the first Matsubara index.
 * The references of the tests: a bath given directly gives one step and
@@ -2116,7 +2133,7 @@ occupations, the residual and the deviation of the bath.
   one fixed point (the numbers in `benches/log.md`).
 ## Finite-temperature Lanczos impurity solver
 
-`LanczosSolver` (`src/solver/lanczos.rs`) is the impurity solver
+`LanczosSolver` (`src/solver/lanczos_solver.rs`) is the impurity solver
 for an impurity whose full spectrum is out of reach:
 `SolverMode::Lanczos` in the input, and `solve_with_report(input)`
 returns the `LanczosReport` beside the output. The Matsubara and the
@@ -2209,7 +2226,7 @@ where both take the Lanczos recursion.
 
 ## Eigenstate thermalization
 
-`level_statistics` (`src/statmech.rs`) takes a spectrum and
+`level_statistics` (`src/statmech/eth.rs`) takes a spectrum and
 returns its `LevelStatistics`: the energies sorted and the ones within
 `1e-12 (1 + |E|)` of their neighbour merged into one level, of the
 degeneracy met and the mean energy, so that a degeneracy makes no
@@ -2323,7 +2340,10 @@ is given.
    is the Hamiltonian of the step `k`, constant over the step of `dt`,
    and `steps.len()` steps are taken from the state `psi`. A driven
    problem takes the Hamiltonian at the midpoints of the steps, as
-   `midpoint_steps` lists them and `OperatorEvolution::piecewise` follows them.
+   `midpoint_steps` lists them and `OperatorEvolution::piecewise` follows
+   them: a step with time-dependent coefficients has them frozen at its
+   midpoint by `Expr::freeze`, and `evolve_state` freezes the step `k`
+   at `k dt` before the operator is built.
  * `evolve_quench(space, h, basis, psi, dt, nt, stride, opts)`: the
    constant Hamiltonian `h`, its operator being built once;
    `energy_error` is the absolute change of `<H>` from the first step
@@ -2353,7 +2373,8 @@ is given.
    double occupancy of one site is refused on a block of a momentum,
    the sum of it over the sites is taken.
  * `reduced_pure_state(space, system, basis, psi)`, in
-   `src/entanglement.rs`, is the reduced density matrix of the
+   `src/entanglement/reduced_density_matrices.rs`, is the reduced
+   density matrix of the
    subsystem in the state `psi`: the states of the sector alone, a
    projected block lifted by `Action::lift`, the amplitudes grouped by
    the configuration of the environment as `reduced_ensemble` groups them
@@ -2875,6 +2896,103 @@ lives in `src/stochastic/ftlm.rs`. The helpers `gap`, `random`,
 name are renamed after their roles, `sample_block`, `KeptStates`,
 `lines_bytes`, `FtlmCall` and `check_ftlm` among them, and the two
 copies of `samples_of` are one function of `draw.rs`.
+
+The seventh stage of the audit remediation, of 2026-12-15, 316 names
+before it and 316 after:
+
+ * `PointGroup` is `DihedralGroup`, the type and the variant
+   `SymmetryMethod::DihedralGroup`: the dihedral group `D_n`, a rotation
+   and a reflection. `Eigensolver`, the choice between `Lanczos` and
+   `Davidson`, is `EigenMethod`; `EigensolverOpts` keeps its name.
+ * `DynamicsTerminator::None` is `DynamicsTerminator::Open`: the
+   continued fraction ends where the tridiagonalization ended, with no
+   terminator appended. `SolverMode::Spectrum` is
+   `SolverMode::FullSpectrum`, as its solver is `FullSpectrumSolver`;
+   the setting `spectrum` of `rusted dmft` keeps its spelling.
+ * `TransportOpts::width` is `TransportOpts::broadening`, the half width
+   of the Lorentzian of the lines, as the three `Dynamics` options name
+   theirs; its message reads "the broadening must be finite and
+   positive".
+ * `XasOpts` and `RixsOpts` hold the line shape and the energies alone:
+   their `tolerance` and `krylov` are gone. `xas_lanczos` and
+   `rixs_lanczos` take a `ResolventOpts` instead, its `krylov`,
+   `tolerance` and `budget`.
+ * `LineWidth::at` gives the `Broadening` of a line and cannot fail:
+   every entry of a spectrum validates the width once, before a line is
+   made.
+ * `Expr::freeze(t)` is new: the expression with every time-dependent
+   coefficient evaluated at `t` and fixed. `midpoint_steps` returns the
+   steps frozen at their midpoints and `evolve_state` freezes the step
+   `k` at `k dt` before the operator is built, so that a driven problem
+   is integrated by the midpoint rule; before, the operators of
+   `evolve_state` were built at the time `0`.
+ * `nonlinear_response` takes one spectrum,
+   `nonlinear_response(thermal, a, b, first, second, third)`: its
+   `diagonalized` was the spectrum of `thermal` itself.
+ * `Response::absorption` and `Response::emission` are documented by
+   `B`, the operator they are computed from, over the pairs of blocks
+   `A` links; the code is unchanged, and so is the thermodynamics of a
+   truncated state, documented now: `ln_partition_function` and
+   `free_energy` keep the `Z_shift` of the whole state.
+
+The defects: the `x` component of `moriya` carries the sign of the cross
+product as `y` and `z` do; a product of the wrong length is refused
+where a solution is certified, in `arnoldi_resolvent`, in the two
+certificates of `lanczos` and in `resolvent`, as it was in the Krylov
+steps; `Su2::with_tree` refuses a spin outside the space and a spin
+coupled twice; a bath is vacant when the data on the axis of the fit
+is, not when the Matsubara diagonal alone is; `Tally::last` is the
+largest kept eigenvalue; the superconducting loop checks the Green's
+function, the self-energy and the new Weiss field before the residual
+is taken; the Nambu fit keeps a finished fit when a later start does
+not end. The messages of the new refusals begin with the name of the
+entry.
+
+The same rule is written once, the numbers unchanged: the bytes of a
+reduction by `ftlm_reduction_bytes` of `src/stochastic/ftlm_reduce.rs`
+and `dynamics_reduction_bytes` of
+`src/stochastic/dynamics_thermal.rs`, for the reduction and for the
+merge alike; the admission test and the bytes of a compilation of
+`table_under`, `build` and `by_rows` by `Bounds::fits` and
+`compilation_bytes` of `src/ops/budget_plan.rs`; `TridiagonalData` of
+`src/iterative/krylov.rs` holds what `Krylov` and `Tridiagonal` shared;
+the positions of the two orbit bases are one function of
+`src/blocks/orbit.rs`; the Matsubara points of `src/bath/discretize.rs`
+are `greens::iomega`.
+
+The files renamed, each under the directory it was in: `t0.rs` is
+`src/solver/ground_state.rs`, `sc.rs` is
+`src/solver/superconducting.rs`, `lanczos.rs` of the impurity solvers
+is `src/solver/lanczos_solver.rs`, `bethe_sc.rs` is
+`src/dmft/bethe_superconducting.rs`, `lanczos.rs` of the spectra is
+`src/spectroscopy/resolvent_spectra.rs`, and under `src/bath/` the
+prefix `bath_` is gone: `fit.rs`, `discretize.rs`, `nambu.rs`,
+`nambu_fit.rs`, `nambu_residues.rs` and `star_symmetry.rs`, whose
+messages begin with `star_symmetry:`.
+`src/iterative/lanczos.rs` keeps its name, the eigensolver itself.
+Split in the same stage: `entanglement.rs` and `statmech.rs`, single
+files at the root of the crate before, are
+`src/entanglement/reduced_density_matrices.rs` and
+`src/statmech/eth.rs`, each under a facade of its name;
+`ScImpurityOutput` lives in `src/solver/types.rs` and the Nambu
+assembly in `src/solver/sc_nambu.rs`; the kernel of the real-time
+evolution is `src/realtime/kernel.rs` and its history
+`src/realtime/history.rs`; the registry of the symmetries is
+`src/symmetry/registry.rs` and the invariance check
+`src/symmetry/invariance.rs`; `src/greens/moments.rs` holds the
+operator moments; the reduction of FTLM is
+`src/stochastic/ftlm_reduce.rs` and its block sampling
+`src/stochastic/ftlm_block.rs`; the thermal sampling is
+`src/stochastic/thermal_sampling.rs`.
+
+The helpers of the tests that two or more modules had written the same
+are defined once in `src/testing.rs`, 79 of them; the 17 that took a
+name of their own are renamed after their roles, `block_spectrum`,
+`chain_in_field`, `close_loosely`, `flux_ring`, `hamiltonian_block`,
+`hubbard_site`, `lehmann_sum`, `matrices_agree`, `nambu_block`,
+`number_operator`, `open_chain`, `product_by`, `product_with`,
+`spin_up_fermions`, `stepped_grid`, `total_number`, `values_close`. No
+test was added, removed or renamed.
 
 ## Errors
 

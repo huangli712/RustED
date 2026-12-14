@@ -13,7 +13,7 @@ use crate::error::Error;
 use crate::iterative::Product;
 use crate::rng::Rng;
 
-use super::eigensolver::{Capacity, Eigenpairs, Eigensolver, EigensolverOpts, Found, Shape, Tally};
+use super::eigensolver::{Capacity, EigenMethod, Eigenpairs, EigensolverOpts, Found, Shape, Tally};
 
 use super::krylov::image;
 
@@ -423,13 +423,13 @@ struct Verdict {
 /// before the current Krylov block holds 20 vectors without the space
 /// being complete, or when the Sturm count disagrees with the spectrum
 /// of the tridiagonal matrix, and `Error::InvalidInput` when
-/// `opts.method` is `Eigensolver::Davidson`: that method needs the
+/// `opts.method` is `EigenMethod::Davidson`: that method needs the
 /// diagonal of the operator, `davidson` is its entry.
 pub fn lanczos<F>(dim: usize, matvec: F, opts: &EigensolverOpts) -> Result<Eigenpairs, Error>
 where
     F: Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
 {
-    if opts.method == Eigensolver::Davidson {
+    if opts.method == EigenMethod::Davidson {
         return Err(Error::InvalidInput(
             "lanczos: the Davidson method needs the diagonal of the operator, call `davidson`"
                 .to_owned(),
@@ -444,7 +444,7 @@ where
 ///
 /// # Errors
 /// Returns the errors of `deflated` and of `davidson_deflated`, and
-/// `Error::InvalidInput` for `Eigensolver::Davidson` without a diagonal.
+/// `Error::InvalidInput` for `EigenMethod::Davidson` without a diagonal.
 pub(crate) fn solve<F>(
     dim: usize,
     matvec: F,
@@ -456,8 +456,8 @@ where
     F: Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
 {
     match opts.method {
-        Eigensolver::Lanczos => lanczos_deflated(dim, matvec, opts, deflate),
-        Eigensolver::Davidson => match diagonal {
+        EigenMethod::Lanczos => lanczos_deflated(dim, matvec, opts, deflate),
+        EigenMethod::Davidson => match diagonal {
             Some(diagonal) => davidson_deflated(dim, matvec, diagonal, opts, deflate),
             None => Err(Error::InvalidInput(
                 "lanczos: the Davidson method needs the diagonal of the operator".to_owned(),
@@ -467,11 +467,11 @@ where
 }
 
 /// `solve` without a diagonal: the Lanczos search of `lanczos_deflated`,
-/// whatever `opts.method` says when it is not `Eigensolver::Davidson`.
+/// whatever `opts.method` says when it is not `EigenMethod::Davidson`.
 ///
 /// # Errors
 /// Returns the errors of `lanczos_deflated`, and `Error::InvalidInput`
-/// for `Eigensolver::Davidson`.
+/// for `EigenMethod::Davidson`.
 fn deflated<F>(
     dim: usize,
     matvec: F,
@@ -776,6 +776,7 @@ mod tests {
 
     use crate::basis::{Charge, Sector};
     use crate::sparse::Csr;
+    use crate::testing::{diagonal_product, product_with, supported};
 
     use crate::models::{hubbard_chain, hubbard_cluster};
 
@@ -845,19 +846,6 @@ mod tests {
         );
     }
 
-    /// The product by the matrix `a`.
-    fn product(a: Matrix) -> impl Fn(&[Complex]) -> Result<Vec<Complex>, Error> {
-        move |x| {
-            let mut y = vec![Complex::ZERO; a.nrows()];
-            for (i, y_i) in y.iter_mut().enumerate() {
-                for (j, &x_j) in x.iter().enumerate() {
-                    *y_i += a.get(i, j) * x_j;
-                }
-            }
-            Ok(y)
-        }
-    }
-
     /// The `n_eigen` lowest eigenpairs of the dense matrix `a`.
     fn dense_lowest(a: &Matrix, n_eigen: usize) -> (Vec<f64>, Vec<Vec<Complex>>) {
         let (w, v) = eigh(a).expect("eigh");
@@ -916,7 +904,7 @@ mod tests {
         let mut rng = Rng(17);
         for real in [true, false] {
             let a = hermitian(30, real, &mut rng);
-            let matvec = product(a.clone());
+            let matvec = product_with(a.clone());
             let (expected, vectors) = dense_lowest(&a, 3);
             let opts = EigensolverOpts {
                 n_eigen: 3,
@@ -960,7 +948,7 @@ mod tests {
                     });
                 }
             }
-            let product = product(Matrix::from_vec(3, 3, data));
+            let product = product_with(Matrix::from_vec(3, 3, data));
             let mut known: Vec<Vec<Complex>> = Vec::new();
             for &level in &expected {
                 let found = deflated(3, &product, &opts, &known).expect("search");
@@ -979,7 +967,7 @@ mod tests {
         }
         // a wrong deflation vector, the whole space deflated and a start
         // inside the deflated subspace are refused
-        let product = product(Matrix::identity(3));
+        let product = product_with(Matrix::identity(3));
         let whole: Vec<Vec<Complex>> = (0..3)
             .map(|i| {
                 (0..3)
@@ -1009,7 +997,7 @@ mod tests {
         let diagonal = || {
             let mut a = Matrix::zeros(2);
             a.set(0, 0, Complex::from(3.0));
-            product(a)
+            product_with(a)
         };
         let opts = EigensolverOpts {
             n_eigen: 1,
@@ -1160,7 +1148,7 @@ mod tests {
     fn rejects_invalid_options_and_reports_stagnation() {
         let mut rng = Rng(5);
         let a = hermitian(30, false, &mut rng);
-        let matvec = product(a);
+        let matvec = product_with(a);
         let mut opts = EigensolverOpts::default();
         assert!(matches!(
             lanczos(0, &matvec, &opts),
@@ -1329,11 +1317,11 @@ mod tests {
         let mut rng = Rng(3);
         let a = hermitian(60, false, &mut rng);
         let (expected, _) = dense_lowest(&a, 3);
-        let first: Case = (60, Box::new(product(a)), None, expected);
+        let first: Case = (60, Box::new(product_with(a)), None, expected);
         let mut rng = Rng(9);
         let a = hermitian(200, true, &mut rng);
         let (expected, _) = dense_lowest(&a, 3);
-        let second: Case = (200, Box::new(product(a)), None, expected);
+        let second: Case = (200, Box::new(product_with(a)), None, expected);
         let model = hubbard_chain(4, 1.0, 4.0, 0.0).expect("model");
         let sector = Sector::new(&model.space, &[Charge::Sz2(0)]).expect("sector");
         let dim = sector.len();
@@ -1519,7 +1507,7 @@ mod tests {
         );
         let a = hermitian(4, true, &mut Rng(1));
         let (expected, _) = dense_lowest(&a, 1);
-        let matvec = product(a);
+        let matvec = product_with(a);
         let found = lanczos(4, &matvec, &EigensolverOpts::default()).expect("four states");
         assert!((found.eigenvalues()[0] - expected[0]).abs() < 1e-12);
     }
@@ -1530,31 +1518,6 @@ mod tests {
         let mut diagonal = vec![-1.0, 2.0, 2.5, 2.9, 3.0, 3.5, 4.0, 4.5, 4.9];
         diagonal.extend((0..21).map(|k| 10.0 + 1.5 * k as f64));
         diagonal
-    }
-
-    /// The product by the diagonal operator of the `entries`.
-    fn diagonal_product(entries: Vec<f64>) -> impl Fn(&[Complex]) -> Result<Vec<Complex>, Error> {
-        move |x| {
-            Ok(x.iter()
-                .zip(&entries)
-                .map(|(&x, &d)| x * Complex::from(d))
-                .collect())
-        }
-    }
-
-    /// A vector of the `dim` coordinates supported on the first
-    /// `support` of them, pseudo-random from the `seed`.
-    fn supported(dim: usize, support: usize, seed: u64) -> Vec<Complex> {
-        let mut rng = Rng(seed);
-        (0..dim)
-            .map(|k| {
-                if k < support {
-                    Complex::new(rng.next() - 0.5, rng.next() - 0.5)
-                } else {
-                    Complex::ZERO
-                }
-            })
-            .collect()
     }
 
     /// The main pass of `deflated` alone, from the start vector
@@ -1737,7 +1700,7 @@ mod tests {
         let dim = a.nrows();
         let (expected, _) = dense_lowest(&a, 1);
         assert!(lowest_inside >= expected[0] + 0.1);
-        let matvec = product(a);
+        let matvec = product_with(a);
         let opts = EigensolverOpts {
             n_eigen: 1,
             start: Some(supported(dim, 8, 7)),

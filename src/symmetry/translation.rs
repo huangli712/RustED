@@ -309,6 +309,7 @@ mod tests {
     use crate::dense::Matrix;
     use crate::diagonalization::{DiagOpts, Diagonalized};
     use crate::models::Model;
+    use crate::testing::agree;
 
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
@@ -367,11 +368,6 @@ mod tests {
                 assert!((product.get(row, col) - Complex::from(expected)).abs() < tolerance);
             }
         }
-    }
-
-    /// Whether two sorted lists of eigenvalues agree value by value.
-    fn agree(a: &[f64], b: &[f64], tolerance: f64) -> bool {
-        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < tolerance)
     }
 
     /// A single particle of the 4-site ring: the two orbits (spin up

@@ -198,40 +198,18 @@ mod tests {
 
     use crate::basis::{Charge, Sector};
     use crate::blocks::BlockBasis;
-    use crate::dense::Matrix;
-    use crate::diagonalization::{DiagOpts, Diagonalized};
-
-    use crate::diagonalization::diagonalize;
-
-    /// The sorted eigenvalues of the `expr` on the `blocks` of the
-    /// `space`.
-    fn spectrum(expr: &Expr, space: &Space, blocks: &[BlockBasis]) -> Vec<f64> {
-        let diagonalized: Diagonalized =
-            diagonalize(expr, space, blocks, &DiagOpts::default()).expect("diagonalize");
-        let mut values: Vec<f64> = diagonalized
-            .blocks()
-            .iter()
-            .flat_map(|block| block.evals.iter().copied())
-            .collect();
-        values.sort_by(f64::total_cmp);
-        values
-    }
+    use crate::testing::{agree, block_spectrum, distance, hamiltonian_block};
 
     /// The sorted eigenvalues of the Hamiltonian of the `model` in the
     /// sector of the `charges`.
     fn sector_spectrum(model: &Model, charges: &[Charge]) -> Vec<f64> {
-        spectrum(
+        block_spectrum(
             &model.hamiltonian,
             &model.space,
             &[BlockBasis::Fock(
                 Sector::new(&model.space, charges).expect("sector"),
             )],
         )
-    }
-
-    /// Whether two sorted lists of eigenvalues agree value by value.
-    fn agree(a: &[f64], b: &[f64], tolerance: f64) -> bool {
-        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < tolerance)
     }
 
     /// The Kondo dimer, a localized spin `S` and one bath site: without
@@ -360,29 +338,13 @@ mod tests {
         }
         expected.sort_by(f64::total_cmp);
         let sector = Sector::new(&model.space, &[]).expect("sector");
-        let found = spectrum(
+        let found = block_spectrum(
             &model.hamiltonian,
             &model.space,
             &[BlockBasis::Fock(sector)],
         );
         assert_eq!(found.len(), 128);
         assert!(agree(&found, &expected, 1e-12), "{found:?}");
-    }
-
-    /// The dense Hamiltonian of the model on the sector of the charges.
-    fn block(model: &Model, charges: &[Charge]) -> Matrix {
-        let sector = Sector::new(&model.space, charges).expect("sector");
-        model
-            .hamiltonian
-            .assemble(&model.space, &sector, &sector, 0.0)
-            .expect("assemble")
-    }
-
-    /// The largest distance between two matrices.
-    fn distance(a: &Matrix, b: &Matrix) -> f64 {
-        (0..a.nrows())
-            .flat_map(|i| (0..a.ncols()).map(move |j| (a.get(i, j) - b.get(i, j)).abs()))
-            .fold(0.0, f64::max)
     }
 
     /// The Kondo lattice of one site is the Kondo model of one bath
@@ -404,7 +366,12 @@ mod tests {
             mu: 0.0,
         })
         .expect("model");
-        assert!(distance(&block(&built, &[]), &block(&model, &[])) < 1e-14);
+        assert!(
+            distance(
+                &hamiltonian_block(&built, &[]),
+                &hamiltonian_block(&model, &[])
+            ) < 1e-14
+        );
 
         let two = Lattice::chain(2, false).expect("lattice");
         let built = kondo_lattice(&two, &hopping, 0.4, 0.0).expect("model");
@@ -452,7 +419,12 @@ mod tests {
             hamiltonian: Expr::from_terms(hand),
             n_orbitals: 1,
         };
-        assert!(distance(&block(&built, &[]), &block(&model, &[])) < 1e-14);
+        assert!(
+            distance(
+                &hamiltonian_block(&built, &[]),
+                &hamiltonian_block(&model, &[])
+            ) < 1e-14
+        );
     }
 
     /// A zero coupling leaves out its terms, and an unsupported flux

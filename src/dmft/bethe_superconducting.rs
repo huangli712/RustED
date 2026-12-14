@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/dmft/bethe_sc.rs
+// File    : src/dmft/bethe_superconducting.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the superconducting dynamical mean-field loop on the Bethe lattice
 //
@@ -407,6 +407,7 @@ mod tests {
     use crate::basis::{Factor, Space, Spin};
     use crate::bath::BathFitOpts;
     use crate::solver::{BathMethod, FullSpectrumSolver, ImpurityInput, SolverMode};
+    use crate::testing::{bdg, none, outer};
 
     use crate::bath::fit as fit_nambu;
     use crate::dmft::{bethe_delta, bethe_dmft, bethe_g};
@@ -477,7 +478,7 @@ mod tests {
                 beta: case.beta,
                 mu: case.mu,
                 h_int: case.h_int.clone(),
-                mode: SolverMode::Spectrum,
+                mode: SolverMode::FullSpectrum,
                 ensemble: &[],
                 bath: BathMethod::Grid,
                 omega: &[],
@@ -486,12 +487,6 @@ mod tests {
             anomalous,
             bath,
         }
-    }
-
-    /// The hybridization function vanishing identically: `count`
-    /// matrices of `orbitals x orbitals`.
-    fn none(orbitals: usize, count: usize) -> Vec<Matrix> {
-        vec![Matrix::zeros_shape(orbitals, orbitals); count]
     }
 
     /// The Weiss field of the Bethe lattice without interaction on every
@@ -533,37 +528,6 @@ mod tests {
                 Complex::new(-0.8, 0.4),
             ],
         ]
-    }
-
-    /// `sum t t^dag` over the coupling vectors.
-    fn outer(couplings: &[Vec<Complex>]) -> Matrix {
-        let size = couplings[0].len();
-        let mut out = Matrix::zeros_shape(size, size);
-        for t in couplings {
-            for i in 0..size {
-                for j in 0..size {
-                    out.add_to(i, j, t[i] * t[j].conj());
-                }
-            }
-        }
-        out
-    }
-
-    /// The BdG matrix `[[h, Delta], [-Delta*, -h^T]]` of the one-body
-    /// Hamiltonian `h` and the pairing `Delta`, `Delta*` its entrywise
-    /// conjugate.
-    fn bdg(h: &Matrix, pairing: &Matrix) -> Matrix {
-        let size = h.nrows();
-        let mut out = Matrix::zeros_shape(2 * size, 2 * size);
-        for i in 0..size {
-            for j in 0..size {
-                out.set(i, j, h.get(i, j));
-                out.set(i, size + j, pairing.get(i, j));
-                out.set(size + i, j, -pairing.get(i, j).conj());
-                out.set(size + i, size + j, -h.get(j, i));
-            }
-        }
-        out
     }
 
     /// Whether two lists of matrices agree entry by entry.

@@ -83,29 +83,9 @@ mod tests {
     use crate::basis::Sector;
     use crate::blocks::BlockBasis;
     use crate::dense::Matrix;
-    use crate::diagonalization::{DiagOpts, Diagonalized};
+    use crate::testing::{agree, block_spectrum};
 
     use crate::dense::eigh;
-    use crate::diagonalization::diagonalize;
-
-    /// The sorted eigenvalues of the `expr` on the `blocks` of the
-    /// `space`.
-    fn spectrum(expr: &Expr, space: &Space, blocks: &[BlockBasis]) -> Vec<f64> {
-        let diagonalized: Diagonalized =
-            diagonalize(expr, space, blocks, &DiagOpts::default()).expect("diagonalize");
-        let mut values: Vec<f64> = diagonalized
-            .blocks()
-            .iter()
-            .flat_map(|block| block.evals.iter().copied())
-            .collect();
-        values.sort_by(f64::total_cmp);
-        values
-    }
-
-    /// Whether two sorted lists of eigenvalues agree value by value.
-    fn agree(a: &[f64], b: &[f64], tolerance: f64) -> bool {
-        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < tolerance)
-    }
 
     /// The eigenvalues of the dense matrix of the spin-boson model built
     /// from the boson matrix elements `b |n> = sqrt(n) |n - 1>`, a block
@@ -174,7 +154,7 @@ mod tests {
                 })
                 .expect("model");
                 let sector = Sector::new(&model.space, &[]).expect("sector");
-                let found = spectrum(
+                let found = block_spectrum(
                     &model.hamiltonian,
                     &model.space,
                     &[BlockBasis::Fock(sector)],

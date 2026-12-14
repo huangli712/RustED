@@ -537,6 +537,7 @@ mod tests {
     use super::*;
 
     use crate::basis::{Sector, Spin};
+    use crate::testing::{adjoint, product};
 
     /// The nodes and the weights of the Gauss-Legendre rule of eight
     /// points on `[-1, 1]`.
@@ -944,24 +945,6 @@ mod tests {
                     })
                     .collect()
             })
-            .collect()
-    }
-
-    /// The product of two matrices.
-    fn product(a: &[Vec<Complex>], b: &[Vec<Complex>]) -> Vec<Vec<Complex>> {
-        (0..a.len())
-            .map(|i| {
-                (0..b[0].len())
-                    .map(|j| (0..b.len()).map(|k| a[i][k] * b[k][j]).sum::<Complex>())
-                    .collect()
-            })
-            .collect()
-    }
-
-    /// The adjoint of the matrix.
-    fn adjoint(a: &[Vec<Complex>]) -> Vec<Vec<Complex>> {
-        (0..a[0].len())
-            .map(|i| (0..a.len()).map(|j| a[j][i].conj()).collect())
             .collect()
     }
 

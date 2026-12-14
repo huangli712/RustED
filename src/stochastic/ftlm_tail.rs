@@ -243,7 +243,6 @@ fn mass(
 mod tests {
     use super::*;
 
-    use crate::basis::Sector;
     use crate::blocks::BlockBasis;
     use crate::ops::{Action, Allocations};
 
@@ -252,18 +251,9 @@ mod tests {
     use crate::dense::eigh;
     use crate::ops::{allocations, forget_allocations};
 
-    use crate::testing::{fock_blocks, hubbard};
+    use crate::testing::{close_loosely, fock_blocks, hubbard, table_bytes};
 
     use super::super::ftlm::DISPATCHED;
-
-    /// The given `value` is within `1e-11` relative of `expected`.
-    fn close(value: f64, expected: f64, what: &str) {
-        let missed = (value - expected).abs();
-        assert!(
-            missed <= 1e-11 * (1.0 + expected.abs()),
-            "{what}: {value} against {expected}"
-        );
-    }
 
     /// The tail is the dense mass above the thresholds: exact with the
     /// unit basis vectors, within four standard errors with random starts
@@ -320,7 +310,7 @@ mod tests {
             },
         )
         .expect("tail");
-        close(exact.mean, expected, "the tail");
+        close_loosely(exact.mean, expected, "the tail");
         assert_eq!(exact.error, 0.0);
         let sampled = ftlm_tail(
             &h,
@@ -375,14 +365,6 @@ mod tests {
     fn forget() {
         DISPATCHED.with(|dispatched| dispatched.borrow_mut().clear());
         forget_allocations();
-    }
-
-    /// The bytes of the sparse matrix of `expr` on the `sector`, built
-    /// with ample allowances.
-    fn table_bytes(space: &Space, expr: &Expr, sector: &Sector) -> usize {
-        Action::within(space, expr, sector, true, usize::MAX, usize::MAX, true)
-            .expect("table")
-            .bytes()
     }
 
     /// `ftlm_tail` reduces and releases every block: with the total limit

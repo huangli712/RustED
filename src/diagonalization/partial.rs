@@ -12,7 +12,7 @@ use fir::complex::Complex;
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::iterative::{Eigensolver, EigensolverOpts};
+use crate::iterative::{EigenMethod, EigensolverOpts};
 use crate::rng::Noise;
 use crate::shard::Shard;
 
@@ -305,7 +305,7 @@ fn lowest(
 /// The diagonal of the block for the Davidson method, `None` for the
 /// Lanczos one.
 fn block_diagonal<'a>(action: &'a Action, opts: &EigensolverOpts) -> Option<&'a [f64]> {
-    (opts.method == Eigensolver::Davidson).then(|| action.diagonal())
+    (opts.method == EigenMethod::Davidson).then(|| action.diagonal())
 }
 
 /// The lowest state of the block applied through `action` in the
@@ -461,7 +461,7 @@ mod tests {
     use crate::ops::Elem;
     use crate::shard::Shard;
     use crate::symmetry::Translation;
-    use crate::symmetry::{PointGroup, SymmetryMethod, Z2};
+    use crate::symmetry::{DihedralGroup, SymmetryMethod, Z2};
 
     use crate::dense::Matrix;
     use crate::diagonalization::diagonalize;
@@ -778,7 +778,7 @@ mod tests {
         let opts = EigensolverOpts {
             n_eigen: 2,
             block: 2,
-            method: Eigensolver::Davidson,
+            method: EigenMethod::Davidson,
             ..Default::default()
         };
         let by_davidson = diagonalize_lowest(&h, &space, &blocks, &opts).expect("davidson");
@@ -1047,7 +1047,7 @@ mod tests {
                 diagonalize_lowest(h, space, std::slice::from_ref(&block), &opts).expect("lanczos");
             let davidson = EigensolverOpts {
                 n_eigen: 2,
-                method: Eigensolver::Davidson,
+                method: EigenMethod::Davidson,
                 block: 2,
                 ..opts.clone()
             };
@@ -1293,8 +1293,9 @@ mod tests {
         assert_eq!(sector.len(), 4900);
         let start = Instant::now();
         // the point group: every block of every irrep
-        let group = PointGroup::new(space, &sector, &symmetries.rotation, &symmetries.reflection)
-            .expect("point group");
+        let group =
+            DihedralGroup::new(space, &sector, &symmetries.rotation, &symmetries.reflection)
+                .expect("point group");
         let point_group: Vec<BlockBasis> = group
             .irreps()
             .iter()

@@ -393,22 +393,7 @@ mod tests {
     use std::f64::consts::PI;
 
     use super::*;
-
-    /// The star bath `sum_a v_a^2 / (z - eps_a)`.
-    fn star(poles: &[(f64, f64)], z: Complex) -> Complex {
-        poles.iter().fold(Complex::ZERO, |acc, &(eps, v)| {
-            acc + Complex::from(v * v) / (z - Complex::from(eps))
-        })
-    }
-
-    /// Whether the `bath` reproduces the star `poles` at the `points`,
-    /// up to `tolerence` times `1 + |Delta|`.
-    fn reproduces(bath: &Bath, poles: &[(f64, f64)], points: &[Complex], tolerance: f64) -> bool {
-        points.iter().all(|&z| {
-            let exact = star(poles, z);
-            (bath.delta(z).expect("delta") - exact).abs() <= tolerance * (1.0 + exact.abs())
-        })
-    }
+    use crate::testing::{agree_matrices, matrix_star, reproduces, rotated};
 
     /// `Bath::from_star` is the chain of the star bath: the same
     /// function on the Matsubara axis and away from it and the same
@@ -463,47 +448,6 @@ mod tests {
                 "{bad:?}"
             );
         }
-    }
-
-    /// The hybridization matrix `sum_k W_k / (z - eps_k)` of the `levels`.
-    fn matrix_star(levels: &[(f64, Matrix)], z: Complex) -> Matrix {
-        let order = levels[0].1.nrows();
-        let mut out = Matrix::zeros_shape(order, order);
-        for &(eps, ref weight) in levels {
-            let factor = Complex::ONE / (z - Complex::from(eps));
-            for a in 0..order {
-                for b in 0..order {
-                    out.set(a, b, out.get(a, b) + weight.get(a, b) * factor);
-                }
-            }
-        }
-        out
-    }
-
-    /// The weights `U diag(w) U^dag` of the `levels` `(eps, w)` in the
-    /// basis of the modes, `U` the rotation of the cosine `cos` and the
-    /// sine `sin`: not diagonal unless the weights of a level are equal.
-    fn rotated(levels: &[(f64, [f64; 2])], cos: f64, sin: f64) -> Vec<(f64, Matrix)> {
-        levels
-            .iter()
-            .map(|&(eps, w)| {
-                let mut weight = Matrix::zeros_shape(2, 2);
-                weight.set(0, 0, Complex::from(w[0] * cos * cos + w[1] * sin * sin));
-                weight.set(1, 1, Complex::from(w[0] * sin * sin + w[1] * cos * cos));
-                weight.set(0, 1, Complex::from(w[0] * cos * sin - w[1] * sin * cos));
-                weight.set(1, 0, weight.get(0, 1));
-                (eps, weight)
-            })
-            .collect()
-    }
-
-    /// Whether two lists of matrices agree entry by entry.
-    fn agree_matrices(found: &[Matrix], exact: &[Matrix], tolerance: f64) -> bool {
-        found.len() == exact.len()
-            && found.iter().zip(exact).all(|(f, e)| {
-                (0..f.nrows())
-                    .all(|i| (0..f.ncols()).all(|j| (f.get(i, j) - e.get(i, j)).abs() < tolerance))
-            })
     }
 
     /// `MatrixBath::from_star` is the star bath of the levels: the same

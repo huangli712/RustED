@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/bath/bath_nambu_fit.rs
+// File    : src/bath/nambu_fit.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the fit of a Nambu star bath to the hybridization data on
 //           the Matsubara axis by the Levenberg-Marquardt method
@@ -10,12 +10,10 @@ use crate::bath::BathFitOpts;
 use crate::dense::Matrix;
 use crate::error::Error;
 
-use crate::bath::bath_fit::step;
+use crate::bath::fit::step;
 
-use super::bath_nambu::{check, hermitian_eigh, largest};
-use super::bath_nambu_residues::{
-    deviation, flatten, merge, projected, residuals, residues, unflatten,
-};
+use super::nambu::{check, hermitian_eigh, largest};
+use super::nambu_residues::{deviation, flatten, merge, projected, residuals, residues, unflatten};
 
 /// The accepted steps over which the objective of a fit is watched, and
 /// the relative change below which the fit stalled: a valley too flat to
@@ -521,66 +519,9 @@ mod tests {
     use crate::dmft::bethe_delta;
     use crate::greens::iomega;
     use crate::grid::uniform_grid;
+    use crate::testing::{nambu_block, residue, vectors};
 
-    use super::super::bath_nambu::{SYMMETRY, delta};
-
-    /// `sum t t^dag` over the coupling vectors.
-    fn residue(couplings: &[Vec<Complex>]) -> Matrix {
-        let size = couplings[0].len();
-        let mut out = Matrix::zeros_shape(size, size);
-        for t in couplings {
-            for i in 0..size {
-                for j in 0..size {
-                    out.add_to(i, j, t[i] * t[j].conj());
-                }
-            }
-        }
-        out
-    }
-
-    /// Four coupling vectors with phases, of the spinor
-    /// `(c_up, c_down, c_up^dag, c_down^dag)` of one orbital.
-    fn vectors() -> Vec<Vec<Complex>> {
-        vec![
-            vec![
-                Complex::new(0.7, -0.2),
-                Complex::new(0.1, 0.5),
-                Complex::new(-0.3, 0.4),
-                Complex::new(0.6, 0.9),
-            ],
-            vec![
-                Complex::new(-0.4, 0.1),
-                Complex::new(0.2, -0.6),
-                Complex::new(0.5, 0.3),
-                Complex::new(0.1, -0.7),
-            ],
-            vec![
-                Complex::new(0.3, 0.8),
-                Complex::new(-0.6, -0.2),
-                Complex::new(0.2, 0.1),
-                Complex::new(-0.8, 0.4),
-            ],
-            vec![
-                Complex::new(0.9, -0.5),
-                Complex::new(0.4, 0.7),
-                Complex::new(-0.1, -0.3),
-                Complex::new(0.3, 0.6),
-            ],
-        ]
-    }
-
-    /// The `rows`, `columns` block of a matrix in the Nambu spinor, `0`
-    /// the particles and `1` the holes.
-    fn block(matrix: &Matrix, rows: usize, columns: usize) -> Matrix {
-        let half = matrix.nrows() / 2;
-        let mut out = Matrix::zeros_shape(half, half);
-        for i in 0..half {
-            for j in 0..half {
-                out.set(i, j, matrix.get(rows * half + i, columns * half + j));
-            }
-        }
-        out
-    }
+    use super::super::nambu::{SYMMETRY, delta};
 
     /// The hybridization data of the `levels` on `count` Matsubara
     /// points: the normal and the anomalous blocks, and the largest
@@ -589,8 +530,8 @@ mod tests {
         let full: Vec<Matrix> = (0..count as i64)
             .map(|n| delta(levels, 4, Complex::new(0.0, iomega(beta, n))))
             .collect();
-        let normal: Vec<Matrix> = full.iter().map(|m| block(m, 0, 0)).collect();
-        let anomalous: Vec<Matrix> = full.iter().map(|m| block(m, 0, 1)).collect();
+        let normal: Vec<Matrix> = full.iter().map(|m| nambu_block(m, 0, 0)).collect();
+        let anomalous: Vec<Matrix> = full.iter().map(|m| nambu_block(m, 0, 1)).collect();
         let high = full.iter().map(largest).fold(0.0f64, f64::max);
         (normal, anomalous, high)
     }

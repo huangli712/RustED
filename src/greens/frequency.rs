@@ -125,30 +125,13 @@ mod tests {
     use super::*;
 
     use crate::basis::FactorId;
-    use crate::diagonalization::ThermalState;
 
-    use crate::greens::{LehmannOpts, SingleParticleGreen};
+    use crate::greens::LehmannOpts;
 
     use crate::greens::green_moments;
     use crate::greens::lehmann_single;
 
-    use crate::testing::{hubbard, quarter_level, thermal};
-
-    /// The Lehmann representation of all the channels among the first
-    /// `n` modes of the thermal state.
-    fn lehmann(state: &ThermalState, n: usize) -> SingleParticleGreen {
-        let channels = (0..n)
-            .flat_map(|a| (0..n).map(move |b| (FactorId::new(a), FactorId::new(b))))
-            .collect();
-        lehmann_single(
-            state,
-            LehmannOpts {
-                channels,
-                ..Default::default()
-            },
-        )
-        .expect("lehmann")
-    }
+    use crate::testing::{hubbard, lehmann, quarter_level, thermal};
 
     /// The half-filled Hubbard atom: `G(i omega_n) = i omega_n /
     /// ((i omega_n)^2 - (U/2)^2)` within `1e-12`, and the moments

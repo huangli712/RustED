@@ -33,7 +33,8 @@ use crate::ops::compile;
 use crate::ops::step::adjoint_of;
 
 use super::budget_plan::{
-    compiled_bytes, csr_bounds, exceeded, note, scan_bounds, table_bounds, workspace_bytes,
+    compilation_bytes, compiled_bytes, csr_bounds, exceeded, note, scan_bounds, table_bounds,
+    workspace_bytes,
 };
 use super::projection::{
     compressed_diagonal, gather, orbit_coefficient, restrict_images, restrict_transformed, scatter,
@@ -220,35 +221,33 @@ impl<'a> Action<'a> {
         let dim = sector.len();
         if let Some(cached) = expr.cached_transitions(space, sector, sector, 0.0) {
             let longest = cached.len().min(dim);
-            return Ok(csr_bounds(cached.len(), dim, longest)
-                .is_some_and(|bounds| bounds.within(peak_allowance, resident_allowance)));
+            return Ok(Bounds::fits(
+                csr_bounds(cached.len(), dim, longest),
+                peak_allowance,
+                resident_allowance,
+            ));
         }
-        if let Some(bounds) = scan_bounds(dim, expr.terms().len())
-            && bounds.within(peak_allowance, resident_allowance)
-        {
+        if Bounds::fits(
+            scan_bounds(dim, expr.terms().len()),
+            peak_allowance,
+            resident_allowance,
+        ) {
             return Ok(true);
         }
         // the compiled terms and one workspace of the columns go before
         // the counts: without room for them the rows path is refused and
         // no table kept
-        let terms_bytes =
-            compiled_bytes(expr).ok_or_else(|| exceeded(usize::MAX, peak_allowance))?;
-        let workspace = workspace_bytes(expr.terms().len())
-            .ok_or_else(|| exceeded(usize::MAX, peak_allowance))?;
-        if terms_bytes
-            .checked_add(workspace)
-            .ok_or_else(|| exceeded(usize::MAX, peak_allowance))?
-            > peak_allowance
-        {
+        if compilation_bytes(expr, peak_allowance)?.2 > peak_allowance {
             return Ok(false);
         }
         let terms = compile(space, expr, 0.0)?;
         let mut column = Column::new(expr.terms().len());
         let counts = count(sector, &terms, &mut column)?;
-        Ok(
-            table_bounds(counts.inside, counts.outside, counts.entries, dim)
-                .is_some_and(|bounds| bounds.within(peak_allowance, resident_allowance)),
-        )
+        Ok(Bounds::fits(
+            table_bounds(counts.inside, counts.outside, counts.entries, dim),
+            peak_allowance,
+            resident_allowance,
+        ))
     }
 
     /// The action through the sparse matrix of the dense `matrix`: the
@@ -863,8 +862,11 @@ fn build<'a>(
     if let Some(cached) = expr.cached_transitions(space, sector, sector, 0.0) {
         let longest = cached.len().min(dim);
         if table
-            && csr_bounds(cached.len(), dim, longest)
-                .is_some_and(|bounds| bounds.within(peak_allowance, resident_allowance))
+            && Bounds::fits(
+                csr_bounds(cached.len(), dim, longest),
+                peak_allowance,
+                resident_allowance,
+            )
         {
             return Ok(Action::Table {
                 matrix: to_matrix(cached, dim, longest, check)?,
@@ -884,8 +886,11 @@ fn build<'a>(
     }
     // b. the transition table from the bounds before any scan
     if table
-        && let Some(bounds) = scan_bounds(dim, expr.terms().len())
-        && bounds.within(peak_allowance, resident_allowance)
+        && Bounds::fits(
+            scan_bounds(dim, expr.terms().len()),
+            peak_allowance,
+            resident_allowance,
+        )
     {
         let applications = dim * expr.terms().len();
         let table =
@@ -924,32 +929,28 @@ fn by_rows<'a>(
 ) -> Result<Action<'a>, Error> {
     let dim = sector.len();
     // c. the compiled terms and one workspace of the columns
-    let terms_bytes = compiled_bytes(expr).ok_or_else(|| exceeded(usize::MAX, peak_allowance))?;
-    let workspace =
-        workspace_bytes(expr.terms().len()).ok_or_else(|| exceeded(usize::MAX, peak_allowance))?;
-    ensure(
-        terms_bytes
-            .checked_add(workspace)
-            .ok_or_else(|| exceeded(usize::MAX, peak_allowance))?,
-        peak_allowance,
-    )?;
+    let (terms_bytes, workspace, total) = compilation_bytes(expr, peak_allowance)?;
+    ensure(total, peak_allowance)?;
     note(Stage::Compilation);
     let terms = compile(space, expr, 0.0)?;
     let mut column = Column::new(expr.terms().len());
     let counts = count(sector, &terms, &mut column)?;
-    if table {
-        let bounds = table_bounds(counts.inside, counts.outside, counts.entries, dim);
-        if bounds.is_some_and(|b| b.within(peak_allowance, resident_allowance)) {
-            // the compiled terms and the workspace go before the table is built
-            drop(column);
-            drop(terms);
-            let table =
-                expr.transitions_within(space, sector, sector, 0.0, counts.inside, counts.outside)?;
-            return Ok(Action::Table {
-                matrix: to_matrix(&table, dim, table.len().min(dim), check)?,
-                diagonal: OnceLock::new(),
-            });
-        }
+    if table
+        && Bounds::fits(
+            table_bounds(counts.inside, counts.outside, counts.entries, dim),
+            peak_allowance,
+            resident_allowance,
+        )
+    {
+        // the compiled terms and the workspace go before the table is built
+        drop(column);
+        drop(terms);
+        let table =
+            expr.transitions_within(space, sector, sector, 0.0, counts.inside, counts.outside)?;
+        return Ok(Action::Table {
+            matrix: to_matrix(&table, dim, table.len().min(dim), check)?,
+            diagonal: OnceLock::new(),
+        });
     }
     // d. the rows path
     drop(column);
@@ -1063,7 +1064,7 @@ mod tests {
     use crate::models::Heisenberg;
     use crate::ops::{Allocations, Elem, Term};
     use crate::symmetry::Translation;
-    use crate::symmetry::{PointGroup, SymmetryMethod, Z2};
+    use crate::symmetry::{DihedralGroup, SymmetryMethod, Z2};
     use crate::testing::Rng;
 
     use crate::models::{heisenberg_model, hubbard_chain, hubbard_cluster};
@@ -2661,8 +2662,9 @@ mod tests {
         assert_eq!(sector.len(), 400);
         let mut blocks = Vec::new();
         // the point group of the ring: the blocks of every irrep
-        let group = PointGroup::new(space, &sector, &symmetries.rotation, &symmetries.reflection)
-            .expect("point group");
+        let group =
+            DihedralGroup::new(space, &sector, &symmetries.rotation, &symmetries.reflection)
+                .expect("point group");
         let irreps = group.irreps().len();
         for irrep in group.irreps() {
             blocks.extend(

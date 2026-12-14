@@ -25,7 +25,7 @@ use crate::symmetry::su2::lowering;
 
 /// The amplitudes whose absolute value falls below this value are
 /// dropped.
-const PRUNED: f64 = 1e-13;
+const PRUNED_ABS: f64 = 1e-13;
 
 /// The Clebsch-Gordan coefficients of the coupling of the angular
 /// momenta `j1 / 2` and `j2 / 2`, in the convention of the coupled
@@ -332,7 +332,7 @@ fn lower(member: &[(isize, isize, f64)], j1: usize, j2: usize) -> Vec<(isize, is
         }
     }
     out.into_iter()
-        .filter(|(_, amplitude)| amplitude.abs() > PRUNED)
+        .filter(|(_, amplitude)| amplitude.abs() > PRUNED_ABS)
         .map(|((m1, m2), amplitude)| (m1, m2, amplitude))
         .collect()
 }
@@ -361,7 +361,7 @@ fn orthogonalize(u: &[(isize, isize, f64)], v: &mut Vec<(isize, isize, f64)>) {
     }
     *v = merged
         .into_iter()
-        .filter(|(_, amplitude)| amplitude.abs() > PRUNED)
+        .filter(|(_, amplitude)| amplitude.abs() > PRUNED_ABS)
         .map(|((m1, m2), a)| (m1, m2, a))
         .collect();
 }

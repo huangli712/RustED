@@ -283,46 +283,7 @@ pub(crate) fn filled(rows: usize, columns: &[Vec<(usize, Complex)>]) -> Matrix {
 mod tests {
     use super::*;
 
-    use crate::basis::Factor;
-    use crate::basis::Space;
-    use crate::basis::Spin;
-
-    /// A space of three spinless fermions.
-    fn three() -> Space {
-        Space::new(
-            (0..3)
-                .map(|site| Factor::Fermion {
-                    site,
-                    orbital: 0,
-                    spin: Spin::Up,
-                })
-                .collect(),
-        )
-        .expect("Space::new")
-    }
-
-    /// The images of an involution on the eight states of three fermions
-    /// for the eigenspace of the `parity`: the states `0` and `1`, `2`
-    /// and `3` exchanged, the others fixed; the phase `-1` on the second
-    /// pair and on the fixed states `5` and `7`.
-    fn images(sector: &Sector, parity: Parity) -> ImageBasis {
-        ImageBasis::new(
-            parity,
-            vec![1, 0, 3, 2, 4, 5, 6, 7],
-            vec![
-                Complex::ONE,
-                Complex::ONE,
-                -Complex::ONE,
-                -Complex::ONE,
-                Complex::ONE,
-                -Complex::ONE,
-                Complex::ONE,
-                -Complex::ONE,
-            ],
-            sector,
-        )
-        .expect("images")
-    }
+    use crate::testing::{images, three};
 
     /// An image basis is refused when its data is not canonical: an
     /// `image` that is not an involution, phases that are not exactly

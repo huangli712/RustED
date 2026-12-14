@@ -431,29 +431,11 @@ mod tests {
 
     use crate::dense::eigh;
     use crate::diagonalization::{DiagOpts, diagonalize};
+    use crate::testing::hubbard_site;
 
     use crate::grid::uniform_grid;
 
     use crate::solver::types::SolverMode;
-
-    /// The space of one Hubbard site, the modes `(up, down)`, and their
-    /// ids.
-    fn atom() -> (Space, Vec<FactorId>) {
-        let space = Space::new(vec![
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Up,
-            },
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Down,
-            },
-        ])
-        .expect("space");
-        (space, vec![FactorId::new(0), FactorId::new(1)])
-    }
 
     /// Whether a mode has a bath is read off the data its bath is fitted
     /// to: on the imaginary-time axis a mode whose Matsubara data vanish
@@ -461,7 +443,7 @@ mod tests {
     /// vanish on both axes none.
     #[test]
     fn a_bath_is_read_off_the_axis_it_is_fitted_on() {
-        let (space, modes) = atom();
+        let (space, modes) = hubbard_site();
         let (beta, n) = (10.0, 128usize);
         let zero = Matrix::zeros(2);
         let delta_iw = vec![zero.clone(); 16];
@@ -491,7 +473,7 @@ mod tests {
             beta,
             mu: 0.0,
             h_int: Expr::default(),
-            mode: SolverMode::Spectrum,
+            mode: SolverMode::FullSpectrum,
             ensemble: &[],
             bath: BathMethod::Grid,
             omega: &[],
@@ -519,7 +501,7 @@ mod tests {
     /// the diagonalization: the whole space is returned.
     #[test]
     fn the_blocks_are_the_kept_particle_number_sectors() {
-        let (space, ids) = atom();
+        let (space, ids) = hubbard_site();
         let (up, down) = (ids[0], ids[1]);
         let one = |ops: Vec<Elem>| Expr::new(Complex::ONE, ops);
         let hubbard = one(vec![Elem::Number(up), Elem::Number(down)]);

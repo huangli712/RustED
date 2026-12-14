@@ -78,21 +78,12 @@ mod tests {
     use serde_json::Value;
 
     use super::*;
+    use crate::testing::numbers;
 
     /// The fixture of SciPy, `tests/fixtures/lineshape.json`.
     fn fixture() -> Value {
         serde_json::from_str(include_str!("../../tests/fixtures/lineshape.json"))
             .expect("lineshape.json")
-    }
-
-    /// The numbers of a list of the fixture.
-    fn numbers(value: &Value) -> Vec<f64> {
-        value
-            .as_array()
-            .expect("a list")
-            .iter()
-            .map(|x| x.as_f64().expect("a number"))
-            .collect()
     }
 
     /// The distance of `found` from `expected` in tolerances: the

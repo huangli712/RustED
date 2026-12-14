@@ -601,7 +601,7 @@ mod tests {
     use crate::diagonalization::diagonalize;
 
     use crate::testing::fock_blocks;
-    use crate::testing::{agree_within, held_of, hubbard, sharded_chain};
+    use crate::testing::{agree_within, held_of, hubbard, sharded_chain, total_number};
 
     /// A space of `n` fermionic modes.
     fn modes(n: usize) -> Space {
@@ -649,15 +649,6 @@ mod tests {
             }
         }
         peak
-    }
-
-    /// The operator of the total number of fermions of the `space`.
-    fn number(space: &Space) -> Expr {
-        Expr::from_terms(
-            (0..space.n_factors())
-                .map(|i| Term::new(Complex::ONE, vec![Elem::Number(FactorId::new(i))]))
-                .collect(),
-        )
     }
 
     /// The diagonal Hamiltonian `sum_i levels[i] n_i`.
@@ -967,7 +958,7 @@ mod tests {
                 }
             }
             // the expectation value of the number is within its bound
-            let op = number(&space);
+            let op = total_number(&space);
             let bound =
                 2.0 * peak(&op, &space, state.diagonalized()) * found.bound / (1.0 + found.bound);
             let missed = (found.expectation(&op).expect("partial")

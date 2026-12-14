@@ -70,7 +70,7 @@ fn main() {
         beta,
         mu,
         h_int,
-        mode: SolverMode::Spectrum,
+        mode: SolverMode::FullSpectrum,
         ensemble: &[],
     };
     let opts = DmftOpts {

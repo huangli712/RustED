@@ -364,40 +364,10 @@ impl Orbit2Tables {
 mod tests {
     use super::*;
 
-    use crate::basis::{Charge, FactorId};
     use crate::blocks::{Kind, Projection};
-    use crate::models::{Hopping, Lattice, Model};
+    use crate::models::Lattice;
     use crate::symmetry::Translation2D;
-
-    use crate::models::hubbard_lattice;
-
-    /// The Hubbard model on the periodic `lattice`, the hopping `1` and
-    /// `U = 4` on every site, and the `(n, n)` sector of its space.
-    fn square(lattice: &Lattice, n: usize, mu: f64) -> (Model, Sector) {
-        let hopping = Hopping {
-            t: vec![1.0],
-            flux: 0.0,
-        };
-        let u = vec![4.0; lattice.sites()];
-        let model = hubbard_lattice(lattice, &hopping, &u, mu).expect("model");
-        let sector =
-            Sector::new(&model.space, &[Charge::NUp(n), Charge::NDown(n)]).expect("sector");
-        (model, sector)
-    }
-
-    /// The translations of the modes by one cell along the two axes of
-    /// the `lattice`: the image of every factor, the spin `s` of a site
-    /// going to the spin `s` of its image.
-    fn translations(lattice: &Lattice) -> (Vec<FactorId>, Vec<FactorId>) {
-        let along = |axis: usize| -> Vec<FactorId> {
-            let shift = lattice.shift(axis).expect("shift");
-            (0..lattice.sites())
-                .flat_map(|site| [2 * shift[site], 2 * shift[site] + 1])
-                .map(FactorId::new)
-                .collect()
-        };
-        (along(0), along(1))
-    }
+    use crate::testing::{square, translations};
 
     /// A projection held as the orbits of two translations generates its
     /// dense form only when it is asked for; a clone does not copy the

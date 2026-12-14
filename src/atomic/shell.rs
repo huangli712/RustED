@@ -174,18 +174,7 @@ pub fn jj_basis(l: usize, s2: usize) -> Result<Matrix, Error> {
 mod tests {
     use super::*;
 
-    use crate::dense::eigh;
-
-    /// The largest `|a_ij - b_ij|`.
-    fn deviation(a: &Matrix, b: &Matrix) -> f64 {
-        let mut largest: f64 = 0.0;
-        for i in 0..a.nrows() {
-            for j in 0..a.ncols() {
-                largest = largest.max((a.get(i, j) - b.get(i, j)).abs());
-            }
-        }
-        largest
-    }
+    use crate::testing::{deviation, eigenvalues, values_close};
 
     /// `a - b`.
     fn difference(a: &Matrix, b: &Matrix) -> Matrix {
@@ -196,19 +185,6 @@ mod tests {
             }
         }
         d
-    }
-
-    /// The eigenvalues of the Hermitian matrix `h`, in ascending order.
-    fn eigenvalues(h: &Matrix) -> Vec<f64> {
-        eigh(h).expect("eigh").0
-    }
-
-    /// Every `a` is `b` within `1e-12`, absolute and relative.
-    fn close(a: &[f64], b: &[f64]) -> bool {
-        a.len() == b.len()
-            && a.iter()
-                .zip(b)
-                .all(|(x, y)| (x - y).abs() <= 1e-12 * (1.0 + y.abs()))
     }
 
     /// The angular momentum operators of the shells `s` to `g` obey the
@@ -257,7 +233,7 @@ mod tests {
             let values = eigenvalues(&spin_orbit(l, zeta));
             let mut expected = vec![-(l as f64 + 1.0) * zeta / 2.0; 2 * l];
             expected.extend(vec![l as f64 * zeta / 2.0; 2 * l + 2]);
-            assert!(close(&values, &expected), "l = {l}: {values:?}");
+            assert!(values_close(&values, &expected), "l = {l}: {values:?}");
         }
     }
 

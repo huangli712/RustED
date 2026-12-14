@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/spectroscopy/lanczos.rs
+// File    : src/spectroscopy/resolvent_spectra.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the resolvent of the core-hole Hamiltonian by the Lanczos
 //           tridiagonalization, and the spectra built through it
@@ -524,7 +524,7 @@ pub fn rixs_lanczos(
 mod tests {
     use super::*;
 
-    use crate::basis::{Charge, Factor, FactorId, Spin};
+    use crate::basis::{Charge, FactorId};
     use crate::blocks::Projection;
     use crate::diagonalization::{DiagOpts, diagonalize};
     use crate::ops::{Elem, Term};
@@ -532,44 +532,15 @@ mod tests {
         IncidentLight, ScatteringGeometry, Transition, TransitionKind, incoming_operators,
         outgoing_operators, rixs, spectroscopy_sectors, xas,
     };
-    use crate::testing::{Rng, gap, random};
+    use crate::testing::{
+        Rng, blocks, excitation, fermions, gap, number_operator, random, stepped_grid,
+    };
 
     use crate::atomic::{CoulombTensor, CrystalField, SlaterShell, SlaterShells};
 
     use crate::atomic::{coulomb_expr, crystal_field, spin_orbit};
 
     use crate::budget::DENSE_BUDGET;
-
-    /// A space of `n` fermionic modes on one site.
-    fn fermions(n: usize) -> Space {
-        let factors = (0..n)
-            .map(|a| Factor::Fermion {
-                site: 0,
-                orbital: a,
-                spin: Spin::Up,
-            })
-            .collect();
-        Space::new(factors).expect("Space::new")
-    }
-
-    /// `coef` times the number operator of the mode `a`.
-    fn number(coef: f64, a: usize) -> Expr {
-        Expr::from_terms(vec![Term::new(
-            Complex::from(coef),
-            vec![Elem::Number(FactorId::new(a))],
-        )])
-    }
-
-    /// `c_a^dag c_b`.
-    fn excitation(a: usize, b: usize) -> Expr {
-        Expr::from_terms(vec![Term::new(
-            Complex::ONE,
-            vec![
-                Elem::Create(FactorId::new(a)),
-                Elem::Annihilate(FactorId::new(b)),
-            ],
-        )])
-    }
 
     /// The orbital matrix `h` over the spin orbitals `2 a + s`.
     fn with_spin(h: &Matrix) -> Matrix {
@@ -611,7 +582,7 @@ mod tests {
             + Expr::from_one_body(&space, &valence, &spin_orbit(2, 0.25)).expect("spin orbit")
             + Expr::from_one_body(&space, &valence, &field).expect("field");
         for &c in &core {
-            h = h + number(-5.0, c.index());
+            h = h + number_operator(-5.0, c.index());
         }
         let transition = Transition {
             core,
@@ -619,16 +590,6 @@ mod tests {
             kind: TransitionKind::Dipole { radial: 1.0 },
         };
         (space, h, transition)
-    }
-
-    /// A uniform grid from `start` by the `step`.
-    fn grid(start: f64, step: f64, count: usize) -> Vec<f64> {
-        (0..count).map(|k| start + step * k as f64).collect()
-    }
-
-    /// The Fock blocks of the `sectors`.
-    fn blocks(sectors: &[Sector]) -> Vec<BlockBasis> {
-        sectors.iter().cloned().map(BlockBasis::Fock).collect()
     }
 
     /// Whether `found` is `expected` within `tolerance` times the largest
@@ -649,8 +610,8 @@ mod tests {
         let space = fermions(4);
         let h = excitation(0, 1)
             + excitation(1, 0)
-            + number(-0.7, 0)
-            + number(0.3, 2)
+            + number_operator(-0.7, 0)
+            + number_operator(0.3, 2)
             + Expr::from_terms(vec![Term::new(
                 Complex::from(4.0),
                 vec![
@@ -714,7 +675,7 @@ mod tests {
         .remove(0);
 
         let xas_opts = XasOpts {
-            omega: grid(8.5, 0.1, 60),
+            omega: stepped_grid(8.5, 0.1, 60),
             edge: 0.0,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.3),
@@ -740,8 +701,8 @@ mod tests {
         assert!(agree(&found.intensity, &expected.intensity, 1e-10));
 
         let rixs_opts = RixsOpts {
-            omega_in: grid(9.0, 0.4, 15),
-            loss: grid(-0.5, 0.1, 61),
+            omega_in: stepped_grid(9.0, 0.4, 15),
+            loss: stepped_grid(-0.5, 0.1, 61),
             edge: 0.0,
             gamma_h: 0.3,
             cutoff: 0.0,
@@ -805,7 +766,7 @@ mod tests {
         .expect("operators")
         .remove(0);
         let xas_opts = XasOpts {
-            omega: grid(8.5, 0.1, 60),
+            omega: stepped_grid(8.5, 0.1, 60),
             edge: 0.0,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.3),
@@ -942,7 +903,7 @@ mod tests {
         let small = fermions(1);
         let block = BlockBasis::Fock(Sector::new(&small, &[]).expect("sector"));
         let first = diagonalize(
-            &number(1.0, 0),
+            &number_operator(1.0, 0),
             &small,
             std::slice::from_ref(&block),
             &DiagOpts::default(),

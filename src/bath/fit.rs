@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/bath/bath_fit.rs
+// File    : src/bath/fit.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : a star bath fitted to a hybridization function by the
 //           Levenberg-Marquardt method with an analytic Jacobian

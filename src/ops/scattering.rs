@@ -144,62 +144,9 @@ mod tests {
 
     use std::f64::consts::PI;
 
-    use crate::basis::{Sector, Spin};
+    use crate::basis::Sector;
     use crate::dense::Matrix;
-    use crate::models::{Heisenberg, Model};
-
-    use crate::models::heisenberg_model;
-    use crate::ops::hermitian_pair;
-
-    /// The ring of `length` spinless fermions of the hopping `t`: its
-    /// space, the Hamiltonian, the current and the kinetic energy of the
-    /// bonds, a bond `(i, j)` as `builders` writes it,
-    /// `t (e^{i phi} c^dag_i c_j + h.c.)`: the coefficient of the forward
-    /// term is `t` for the Hamiltonian, `i t` for its first derivative
-    /// and `- t` for its second one.
-    fn spinless(length: usize, t: f64) -> (Space, Expr, Expr, Expr) {
-        let space = Space::new(
-            (0..length)
-                .map(|site| Factor::Fermion {
-                    site,
-                    orbital: 0,
-                    spin: Spin::Up,
-                })
-                .collect(),
-        )
-        .expect("Space::new");
-        let bonds = |coef: Complex| -> Expr {
-            (0..length)
-                .map(|site| {
-                    hermitian_pair(
-                        &[
-                            Elem::Create(FactorId::new(site)),
-                            Elem::Annihilate(FactorId::new((site + 1) % length)),
-                        ],
-                        coef,
-                    )
-                })
-                .reduce(|a, b| a + b)
-                .expect("a ring")
-        };
-        (
-            space,
-            bonds(Complex::from(t)),
-            bonds(Complex::new(0.0, t)),
-            bonds(Complex::from(-t)),
-        )
-    }
-
-    /// The spin-`1 / 2` Heisenberg chain of `sites` sites of the
-    /// exchange `1`, open.
-    fn chain(sites: usize) -> Model {
-        heisenberg_model(&Heisenberg {
-            sites: vec![1; sites],
-            bonds: (0..sites - 1).map(|i| (i, i + 1, 1.0, 1.0)).collect(),
-            field: 0.0,
-        })
-        .expect("model")
-    }
+    use crate::testing::{open_chain, spinless};
 
     /// `sum_j e^{i q x_j} O_j / sqrt(L)` densely on the `sector`.
     fn told(
@@ -246,7 +193,7 @@ mod tests {
     /// and the density `n_j`, and the dagger of `S^+_q` is `S^-_{-q}`.
     #[test]
     fn the_operators_of_the_structure_factor_are_written_as_told() {
-        let model = chain(4);
+        let model = open_chain(4);
         let space = &model.space;
         let sector = Sector::new(space, &[]).expect("sector");
         let sites: Vec<FactorId> = (0..4).map(FactorId::new).collect();
@@ -309,7 +256,7 @@ mod tests {
     fn what_cannot_be_taken_is_refused() {
         let (space, _, _, _) = spinless(6, -1.0);
         // the operators of the structure factor
-        let model = chain(4);
+        let model = open_chain(4);
         let spin = &model.space;
         let sites: Vec<FactorId> = (0..4).map(FactorId::new).collect();
         let message = |found: Result<Expr, Error>| match found {

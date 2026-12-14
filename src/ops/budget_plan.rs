@@ -136,6 +136,12 @@ impl Bounds {
     pub(super) fn within(self, peak: usize, resident: usize) -> bool {
         self.peak <= peak && self.resident <= resident
     }
+
+    /// Whether the `bounds` stay within the allowances: bounds no
+    /// `usize` can hold never do.
+    pub(super) fn fits(bounds: Option<Bounds>, peak: usize, resident: usize) -> bool {
+        bounds.is_some_and(|bounds| bounds.within(peak, resident))
+    }
 }
 
 /// What the scan of the columns with the compiled terms counts: the
@@ -247,6 +253,23 @@ pub(super) fn workspace_bytes(terms: usize) -> Option<usize> {
     (size_of::<Entry>() + size_of::<Outside>())
         .checked_mul(3)?
         .checked_mul(terms)
+}
+
+/// The bytes of the compiled terms of `expr` and of one workspace of
+/// their columns, and their sum: what is held before the columns are
+/// counted.
+///
+/// # Errors
+/// Returns `Error::CapacityExceeded` for a count of bytes no `usize` can
+/// hold.
+pub(super) fn compilation_bytes(expr: &Expr, limit: usize) -> Result<(usize, usize, usize), Error> {
+    let terms = compiled_bytes(expr).ok_or_else(|| exceeded(usize::MAX, limit))?;
+    let workspace =
+        workspace_bytes(expr.terms().len()).ok_or_else(|| exceeded(usize::MAX, limit))?;
+    let total = terms
+        .checked_add(workspace)
+        .ok_or_else(|| exceeded(usize::MAX, limit))?;
+    Ok((terms, workspace, total))
 }
 
 /// `Error::CapacityExceeded` for `requested` bytes against `limit`.

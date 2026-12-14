@@ -176,6 +176,7 @@ mod tests {
     use crate::lineshape::line;
     use crate::lineshape::{Broadening, LineWidth};
     use crate::ops::{Elem, Term};
+    use crate::testing::number_operator;
 
     use crate::atomic::{coulomb_expr, spin_orbit};
     use crate::diagonalization::diagonalize;
@@ -194,14 +195,6 @@ mod tests {
     /// The coupling of the plan: `g = 0.4`.
     fn coupling() -> f64 {
         0.4_f64.sqrt() * OMEGA0
-    }
-
-    /// `coef` times the number operator of the mode `a`.
-    fn number(coef: f64, a: usize) -> Expr {
-        Expr::from_terms(vec![Term::new(
-            Complex::from(coef),
-            vec![Elem::Number(FactorId::new(a))],
-        )])
     }
 
     /// `c_a^dag c_b`.
@@ -258,8 +251,8 @@ mod tests {
         )
         .expect("coulomb")
             + Expr::from_one_body(space, &ids, &spin_orbit(1, zeta)).expect("spin orbit")
-            + number(-5.0, 6)
-            + number(-5.0, 7);
+            + number_operator(-5.0, 6)
+            + number_operator(-5.0, 7);
         (h, excitation(0, 6) + excitation(1, 7))
     }
 

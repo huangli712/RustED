@@ -177,56 +177,11 @@ mod tests {
     use crate::dense::Matrix;
     use crate::diagonalization::DiagOpts;
     use crate::ops::{Elem, Expr, Term};
+    use crate::testing::{space, spin_up_fermions};
 
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
     use crate::ops::apply_term;
-
-    /// Two up and two down fermions, a boson with three levels and a
-    /// spin 1.
-    fn space() -> Space {
-        Space::new(vec![
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Up,
-            },
-            Factor::Fermion {
-                site: 1,
-                orbital: 0,
-                spin: Spin::Up,
-            },
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Down,
-            },
-            Factor::Fermion {
-                site: 1,
-                orbital: 0,
-                spin: Spin::Down,
-            },
-            Factor::Boson {
-                site: 0,
-                orbital: 0,
-                n_max: 2,
-            },
-            Factor::Spin { site: 0, s2: 2 },
-        ])
-        .expect("Space::new")
-    }
-
-    /// Space of `modes` spin-up fermions.
-    fn fermions(modes: usize) -> Space {
-        let factors: Vec<Factor> = (0..modes)
-            .map(|site| Factor::Fermion {
-                site,
-                orbital: 0,
-                spin: Spin::Up,
-            })
-            .collect();
-        Space::new(factors).expect("Space::new")
-    }
 
     /// The constrained one-particle space `{01, 10}` of two modes: the
     /// hopping maps it onto itself and its terms summed by column are
@@ -234,7 +189,7 @@ mod tests {
     /// 2x2 matrix, and `c_0 + c_0^dag` leaves it twice.
     #[test]
     fn the_constrained_space_of_two_modes() {
-        let space = fermions(2);
+        let space = spin_up_fermions(2);
         let (a, b) = (FactorId::new(0), FactorId::new(1));
         let sector = Sector::from_states(&space, vec![0b01, 0b10]).expect("sector");
         assert_eq!(sector.states(), [0b01, 0b10]);
@@ -300,7 +255,7 @@ mod tests {
     /// occupation beyond `n_max` are rejected.
     #[test]
     fn from_states_sorts_and_validates() {
-        let three = fermions(3);
+        let three = spin_up_fermions(3);
         let sector = Sector::from_states(&three, vec![0b100, 0b001, 0b010]).expect("sector");
         let listed = Sector::new(&three, &[Charge::NFermion(1)]).expect("sector");
         assert_eq!(sector.states(), listed.states());
@@ -331,7 +286,7 @@ mod tests {
     /// rejected.
     #[test]
     fn leaking_counts_what_survives_the_sum() {
-        let space = fermions(2);
+        let space = spin_up_fermions(2);
         let (a, b) = (FactorId::new(0), FactorId::new(1));
         let sector = Sector::from_states(&space, vec![0b01, 0b10]).expect("sector");
         assert_eq!(sector.leaking(&space, &[]).expect("leaking"), 0);
@@ -415,7 +370,7 @@ mod tests {
                 hubbard_chain(6, 1.0, 4.0, 2.0).expect("chain").space,
                 vec![Charge::NUp(3), Charge::NDown(3)],
             ),
-            (fermions(8), vec![Charge::NFermion(4)]),
+            (spin_up_fermions(8), vec![Charge::NFermion(4)]),
             (mixed(4, 4, 0), vec![Charge::NFermion(3), Charge::NUp(2)]),
             (mixed(3, 2, 1), vec![Charge::NUp(2), Charge::Sz2(0)]),
         ]
@@ -497,7 +452,7 @@ mod tests {
             ),
             (mixed(4, 4, 0), vec![Charge::NFermion(4)]),
             (mixed(2, 2, 1), vec![Charge::NUp(1)]),
-            (fermions(4), vec![]),
+            (spin_up_fermions(4), vec![]),
         ];
         for (space, charges) in cases {
             let sector = Sector::new(&space, &charges).expect("sector");
@@ -512,7 +467,7 @@ mod tests {
     /// and find their states by the binary search.
     #[test]
     fn the_sectors_of_a_list_of_states_have_no_table() {
-        let space = fermions(4);
+        let space = spin_up_fermions(4);
         let listed = Sector::from_states(&space, vec![0b0101, 0b1010]).expect("sector");
         assert!(listed.ranking.is_none());
         for (i, &s) in listed.states().iter().enumerate() {

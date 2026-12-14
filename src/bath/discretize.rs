@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/bath/bath_discretize.rs
+// File    : src/bath/discretize.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : a hybridization function discretized into a star bath: a positive
 //           measure on a fixed grid by non-negative least squares,
@@ -8,6 +8,7 @@
 //           a star bath of Hermitian positive weights
 //
 
+#[cfg(test)]
 use std::f64::consts::PI;
 
 use fir::complex::Complex;
@@ -16,6 +17,7 @@ use crate::dense::Matrix;
 use crate::error::Error;
 
 use crate::dense::{eigh, non_negative_least_squares};
+use crate::greens::iomega;
 
 use super::star::{Bath, MatrixBath};
 
@@ -114,7 +116,7 @@ fn matsubara_system(beta: f64, delta: &[Complex], grid: &[f64]) -> (Vec<f64>, Ve
     let mut a = Vec::with_capacity(2 * delta.len() * grid.len());
     let mut b = Vec::with_capacity(2 * delta.len());
     for (n, &datum) in delta.iter().enumerate() {
-        let omega = (2 * n + 1) as f64 * PI / beta;
+        let omega = iomega(beta, n as i64);
         let weight = relative(datum.abs());
         // `1 / (i omega - eps) = (-eps - i omega) / (omega^2 + eps^2)`
         for real in [true, false] {
@@ -155,7 +157,7 @@ pub fn fit_matsubara(beta: f64, delta: &[Complex], grid: &[f64]) -> Result<Bath,
         ));
     }
     let columns = grid.len();
-    let frequency = |n: usize| (2 * n + 1) as f64 * PI / beta;
+    let frequency = |n: usize| iomega(beta, n as i64);
     let (a, b) = matsubara_system(beta, delta, grid);
     let weights = non_negative_least_squares(&a, &b, columns)?;
     let mut residual = 0.0;
@@ -218,7 +220,7 @@ pub fn fit_matrix(beta: f64, delta: &[Matrix], grid: &[f64]) -> Result<MatrixBat
     // eigenvectors common to the weights when the weights share them
     let mut source = Matrix::zeros_shape(order, order);
     for (n, matrix) in delta.iter().enumerate() {
-        let omega = (2 * n + 1) as f64 * PI / beta;
+        let omega = iomega(beta, n as i64);
         for a in 0..order {
             for b in 0..order {
                 let antihermitian = matrix.get(a, b) - matrix.get(b, a).conj();
@@ -279,7 +281,7 @@ pub fn fit_matrix(beta: f64, delta: &[Matrix], grid: &[f64]) -> Result<MatrixBat
     };
     let mut residual = 0.0;
     for (n, matrix) in delta.iter().enumerate() {
-        let z = Complex::new(0.0, (2 * n + 1) as f64 * PI / beta);
+        let z = Complex::new(0.0, iomega(beta, n as i64));
         let found = bath.delta(z);
         for a in 0..order {
             for b in 0..order {
@@ -374,13 +376,7 @@ pub fn fit_imtime(beta: f64, taus: &[f64], delta: &[f64], grid: &[f64]) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The star bath `sum_a v_a^2 / (z - eps_a)`.
-    fn star(poles: &[(f64, f64)], z: Complex) -> Complex {
-        poles.iter().fold(Complex::ZERO, |acc, &(eps, v)| {
-            acc + Complex::from(v * v) / (z - Complex::from(eps))
-        })
-    }
+    use crate::testing::{agree_matrices, matrix_star, reproduces, rotated, star};
 
     /// The Matsubara data of the star bath: `n` frequencies at the
     /// inverse temperature `beta`.
@@ -404,15 +400,6 @@ mod tests {
             })
             .collect();
         (taus, delta)
-    }
-
-    /// Whether the `bath` reproduces the star `poles` at the `points`,
-    /// up to `tolerence` times `1 + |Delta|`.
-    fn reproduces(bath: &Bath, poles: &[(f64, f64)], points: &[Complex], tolerance: f64) -> bool {
-        points.iter().all(|&z| {
-            let exact = star(poles, z);
-            (bath.delta(z).expect("delta") - exact).abs() <= tolerance * (1.0 + exact.abs())
-        })
     }
 
     /// Whether the `bath` is the star `poles` exactly: the residual,
@@ -670,47 +657,6 @@ mod tests {
             );
         }
         assert!(bath.energies.len() <= grid.len());
-    }
-
-    /// The hybridization matrix `sum_k W_k / (z - eps_k)` of the `levels`.
-    fn matrix_star(levels: &[(f64, Matrix)], z: Complex) -> Matrix {
-        let order = levels[0].1.nrows();
-        let mut out = Matrix::zeros_shape(order, order);
-        for &(eps, ref weight) in levels {
-            let factor = Complex::ONE / (z - Complex::from(eps));
-            for a in 0..order {
-                for b in 0..order {
-                    out.set(a, b, out.get(a, b) + weight.get(a, b) * factor);
-                }
-            }
-        }
-        out
-    }
-
-    /// The weights `U diag(w) U^dag` of the `levels` `(eps, w)` in the
-    /// basis of the modes, `U` the rotation of the cosine `cos` and the
-    /// sine `sin`: not diagonal unless the weights of a level are equal.
-    fn rotated(levels: &[(f64, [f64; 2])], cos: f64, sin: f64) -> Vec<(f64, Matrix)> {
-        levels
-            .iter()
-            .map(|&(eps, w)| {
-                let mut weight = Matrix::zeros_shape(2, 2);
-                weight.set(0, 0, Complex::from(w[0] * cos * cos + w[1] * sin * sin));
-                weight.set(1, 1, Complex::from(w[0] * sin * sin + w[1] * cos * cos));
-                weight.set(0, 1, Complex::from(w[0] * cos * sin - w[1] * sin * cos));
-                weight.set(1, 0, weight.get(0, 1));
-                (eps, weight)
-            })
-            .collect()
-    }
-
-    /// Whether two lists of matrices agree entry by entry.
-    fn agree_matrices(found: &[Matrix], exact: &[Matrix], tolerance: f64) -> bool {
-        found.len() == exact.len()
-            && found.iter().zip(exact).all(|(f, e)| {
-                (0..f.nrows())
-                    .all(|i| (0..f.ncols()).all(|j| (f.get(i, j) - e.get(i, j)).abs() < tolerance))
-            })
     }
 
     /// A hybridization matrix whose weights share their eigenvectors is

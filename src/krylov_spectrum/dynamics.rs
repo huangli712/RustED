@@ -19,10 +19,10 @@ use super::{Limits, SampleEstimate};
 /// The terminator of the continued fraction of a diagonal spectrum.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DynamicsTerminator {
-    /// None: the fraction ends where the tridiagonalization ended, and
+    /// Open: the fraction ends where the tridiagonalization ended, and
     /// the spectrum is that of the Jacobi matrix of the Krylov space.
     #[default]
-    None,
+    Open,
 
     /// The square root: beyond its last level the fraction is closed as
     /// a semi-infinite chain of the mean diagonal element and the mean
@@ -61,7 +61,7 @@ impl Default for DynamicsZeroOpts {
         Self {
             krylov: 300,
             broadening: 0.1,
-            terminator: DynamicsTerminator::None,
+            terminator: DynamicsTerminator::Open,
             budget: DENSE_BUDGET,
             lanczos: EigensolverOpts::default(),
         }
@@ -107,7 +107,7 @@ impl Default for DynamicsLowOpts {
         Self {
             krylov: 300,
             broadening: 0.1,
-            terminator: DynamicsTerminator::None,
+            terminator: DynamicsTerminator::Open,
             budget: DENSE_BUDGET,
             cutoff: 1e-9,
             max_states: 20,
@@ -235,7 +235,7 @@ impl Engine {
     /// no start vector, the call of `conductivity`: nothing reads the four
     /// options left out.
     pub(crate) fn plain(krylov: usize, budget: usize) -> Self {
-        Self::enumerated(krylov, 0.0, DynamicsTerminator::None, budget)
+        Self::enumerated(krylov, 0.0, DynamicsTerminator::Open, budget)
     }
 }
 
@@ -256,13 +256,12 @@ mod tests {
     use crate::basis::{Charge, FactorId, Sector};
     use crate::blocks::BlockBasis;
     use crate::error::Error;
-    use crate::models::{Heisenberg, Model};
     use crate::ops::{Action, Elem, Term};
 
-    use crate::dense::Matrix;
-    use crate::dense::eigh;
-    use crate::models::heisenberg_model;
-    use crate::testing::{fock_blocks, hubbard};
+    use crate::testing::{
+        applied, chain, column, eigen, fock_blocks, grid, hubbard, lehmann_sum, lorentz, splus, sz,
+        thermal_states,
+    };
 
     use crate::dynamics_low;
     use crate::dynamics_zero;
@@ -286,42 +285,6 @@ mod tests {
             lanczos: opts.lanczos.clone(),
             ..DynamicsLowOpts::default()
         }
-    }
-
-    /// The frequencies from `first` to `last` by the step `step`, the
-    /// last one included.
-    fn grid(first: f64, last: f64, step: f64) -> Vec<f64> {
-        let count = ((last - first) / step).round() as usize + 1;
-        (0..count).map(|n| first + step * n as f64).collect()
-    }
-
-    /// `L_eta(x)`, the Lorentzian of the half width `eta`, of unit
-    /// integral.
-    fn lorentz(eta: f64, x: f64) -> f64 {
-        eta / (PI * (x * x + eta * eta))
-    }
-
-    /// The spin-1/2 Heisenberg chain of `sites` sites of the exchange
-    /// `1`, open or a `ring`, in the `field` on `S^z`.
-    fn chain(sites: usize, field: f64, ring: bool) -> Model {
-        heisenberg_model(&Heisenberg {
-            sites: vec![1; sites],
-            bonds: (0..if ring { sites } else { sites - 1 })
-                .map(|i| (i, (i + 1) % sites, 1.0, 1.0))
-                .collect(),
-            field,
-        })
-        .expect("model")
-    }
-
-    /// `S^z` of the site `site`.
-    fn sz(site: usize) -> Expr {
-        Expr::new(Complex::ONE, vec![Elem::Sz(FactorId::new(site))])
-    }
-
-    /// `S^+` of the site `site`.
-    fn splus(site: usize) -> Expr {
-        Expr::new(Complex::ONE, vec![Elem::Splus(FactorId::new(site))])
     }
 
     /// `S^-` of the site `site`.
@@ -364,25 +327,6 @@ mod tests {
         ])
     }
 
-    /// `a x` for the dense `a`.
-    fn applied(a: &Matrix, x: &[Complex]) -> Vec<Complex> {
-        (0..a.nrows())
-            .map(|m| (0..a.ncols()).map(|n| a.get(m, n) * x[n]).sum())
-            .collect()
-    }
-
-    /// The column `k` of the dense `a`.
-    fn column(a: &Matrix, k: usize) -> Vec<Complex> {
-        (0..a.nrows()).map(|m| a.get(m, k)).collect()
-    }
-
-    /// The eigenstates of the Hamiltonian on the Fock `sector`.
-    fn eigen(h: &Expr, space: &Space, sector: &Sector) -> (Vec<f64>, Matrix) {
-        let dense = h.assemble(space, sector, sector, 0.0).expect("assemble");
-        let (energies, vectors) = eigh(&dense).expect("eigh");
-        (energies, vectors)
-    }
-
     /// The states of the ground level of the Fock `sector`, each with
     /// the weight `1 / g`.
     fn ground(h: &Expr, space: &Space, sector: &Sector) -> Vec<(Sector, Vec<Complex>, f64)> {
@@ -400,28 +344,6 @@ mod tests {
             .collect()
     }
 
-    /// Every state of the Fock `sector` at the inverse temperature
-    /// `beta`, with the weight `e^{-beta (E - E_min)} / Z`.
-    fn thermal_states(
-        h: &Expr,
-        space: &Space,
-        sector: &Sector,
-        beta: f64,
-    ) -> Vec<(Sector, Vec<Complex>, f64)> {
-        let (energies, vectors) = eigen(h, space, sector);
-        let weights: Vec<f64> = energies
-            .iter()
-            .map(|energy| (-beta * (energy - energies[0])).exp())
-            .collect();
-        let kept: f64 = weights.iter().sum();
-        energies
-            .iter()
-            .zip(&weights)
-            .enumerate()
-            .map(|(n, (_, weight))| (sector.clone(), column(&vectors, n), weight / kept))
-            .collect()
-    }
-
     /// Every number of `value` within `tolerance` of `expected`, number
     /// by number.
     fn agree(value: &[Complex], expected: &[Complex], tolerance: f64, what: &str) {
@@ -433,61 +355,6 @@ mod tests {
                 "{what} at {n}: {x} against {y}, missed {missed:e}"
             );
         }
-    }
-
-    /// The explicit Lehmann sum `sum_n p_n sum_m <n|b|m><m|a|n>
-    /// L_eta(omega - (E_m - E_n))` over the `states`, each with its
-    /// source sector, its vector and its weight, at every frequency of
-    /// the `grid` with its broadening: `a` maps the source to the sector
-    /// `to_a` and `b` maps `to_b` back to it; by dense matrices.
-    fn lehmann(
-        h: &Expr,
-        a: &Expr,
-        b: Option<&Expr>,
-        space: &Space,
-        states: &[(Sector, Vec<Complex>, f64)],
-        targets: (&Sector, &Sector),
-        grid: (&[f64], f64),
-    ) -> Vec<Complex> {
-        let (to_a, to_b) = targets;
-        let (omega, eta) = grid;
-        let (energies, vectors) = eigen(h, space, to_a);
-        let mut found = vec![Complex::ZERO; omega.len()];
-        for (source, state, weight) in states {
-            // the energy of the state, in its own sector
-            let dense = h.assemble(space, source, source, 0.0).expect("assemble");
-            let energy = inner(state, &applied(&dense, state)).re;
-            // `v = a|n>` on the eigenstates of the target of `a`
-            let image = applied(
-                &a.assemble(space, source, to_a, 0.0).expect("assemble"),
-                state,
-            );
-            let v: Vec<Complex> = (0..energies.len())
-                .map(|m| inner(&column(&vectors, m), &image))
-                .collect();
-            // `w = b^dag|n>` there: `b` maps `to_b` to the source, its
-            // adjoint maps the source to `to_b`
-            let raised = match b {
-                None => image,
-                Some(b) => {
-                    let back = b
-                        .assemble(space, to_b, source, 0.0)
-                        .expect("assemble")
-                        .adjoint();
-                    applied(&back, state)
-                }
-            };
-            let w: Vec<Complex> = (0..energies.len())
-                .map(|m| inner(&column(&vectors, m), &raised))
-                .collect();
-            for m in 0..energies.len() {
-                let strength = Complex::from(*weight) * (w[m].conj() * v[m]);
-                for (x, &omega) in found.iter_mut().zip(omega) {
-                    *x += strength * Complex::from(lorentz(eta, omega - (energies[m] - energy)));
-                }
-            }
-        }
-        found
     }
 
     /// The peak of the resident set of the process, in bytes.
@@ -524,7 +391,7 @@ mod tests {
             broadening: 0.2,
             ..DynamicsZeroOpts::default()
         };
-        let expected = lehmann(
+        let expected = lehmann_sum(
             h,
             &a,
             None,
@@ -610,7 +477,7 @@ mod tests {
                 krylov.betas(),
                 weight,
                 z,
-                DynamicsTerminator::None,
+                DynamicsTerminator::Open,
             );
             let expected = resolvent(z);
             assert!(
@@ -693,7 +560,7 @@ mod tests {
             &opts,
         )
         .expect("dynamics_zero");
-        let expected = lehmann(
+        let expected = lehmann_sum(
             h,
             &splus(0),
             Some(&sminus(1)),
@@ -725,7 +592,7 @@ mod tests {
         };
         let found =
             dynamics_zero(h, space, &blocks, &a, None, &omega, &opts).expect("dynamics_zero");
-        let expected = lehmann(
+        let expected = lehmann_sum(
             h,
             &a,
             None,
@@ -867,7 +734,7 @@ mod tests {
 
         let whole = Sector::new(&space, &[]).expect("sector");
         assert_eq!(whole.len(), 16);
-        let expected = lehmann(
+        let expected = lehmann_sum(
             &h,
             &a,
             None,

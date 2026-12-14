@@ -321,17 +321,9 @@ mod tests {
     use crate::blocks::{BlockBasis, Projection};
     use crate::dense::Matrix;
     use crate::diagonalization::DiagOpts;
+    use crate::testing::{hamiltonian_block, hermiticity};
 
     use crate::diagonalization::diagonalize;
-
-    /// The dense Hamiltonian of the model on the sector of the charges.
-    fn block(model: &Model, charges: &[Charge]) -> Matrix {
-        let sector = Sector::new(&model.space, charges).expect("sector");
-        model
-            .hamiltonian
-            .assemble(&model.space, &sector, &sector, 0.0)
-            .expect("assemble")
-    }
 
     /// The eigenvalues of the model on the sector of the charges.
     fn levels(model: &Model, charges: &[Charge]) -> Vec<f64> {
@@ -374,13 +366,6 @@ mod tests {
         .blocks()[0]
             .evals
             .clone()
-    }
-
-    /// The largest departure of a matrix from Hermiticity.
-    fn hermiticity(m: &Matrix) -> f64 {
-        (0..m.nrows())
-            .flat_map(|i| (0..m.ncols()).map(move |j| (m.get(i, j) - m.get(j, i).conj()).abs()))
-            .fold(0.0, f64::max)
     }
 
     /// The largest difference of two lists of the same length.
@@ -591,8 +576,8 @@ mod tests {
                 0.0,
             )
         };
-        let a = block(&model(&lattice, 1.0 / 3.0).expect("model"), &charges);
-        let b = block(&model(&lattice, -1.0 / 3.0).expect("model"), &charges);
+        let a = hamiltonian_block(&model(&lattice, 1.0 / 3.0).expect("model"), &charges);
+        let b = hamiltonian_block(&model(&lattice, -1.0 / 3.0).expect("model"), &charges);
         assert!(hermiticity(&a) < 1e-14);
         for i in 0..a.nrows() {
             for j in 0..a.ncols() {

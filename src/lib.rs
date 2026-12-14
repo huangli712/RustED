@@ -28,7 +28,7 @@
 //! * act on sectors of `1e7` states and on their projected blocks
 //!   without a dense matrix, cut a call into shards (`Shard`,
 //!   `ftlm_part`, `ftlm_merge`) and solve by the block Davidson method
-//!   (`Eigensolver`, `davidson`)
+//!   (`EigenMethod`, `davidson`)
 //! * build lattice models and their currents (`Lattice`, `hubbard_lattice`,
 //!   `lattice_current`), correct the Lanczos sums at low temperature and by
 //!   canonical thermal pure quantum states (`ltlm`, `canonical_tpq`), and
@@ -134,7 +134,7 @@ pub use greens::{
     SingleParticleGreen,
 };
 pub use iterative::{
-    ArnoldiOpts, ArnoldiResolvent, Eigenpairs, Eigensolver, EigensolverOpts, Propagated,
+    ArnoldiOpts, ArnoldiResolvent, EigenMethod, Eigenpairs, EigensolverOpts, Propagated,
     PropagatorOpts, ResolventOpts,
 };
 pub use krylov_spectrum::{
@@ -170,7 +170,7 @@ pub use stochastic::{
     TpqState,
 };
 pub use symmetry::{
-    CombinationStatus, DihedralIrrep, FockPartition, KramersPartners, PartitionOpts, PointGroup,
+    CombinationStatus, DihedralGroup, DihedralIrrep, FockPartition, KramersPartners, PartitionOpts,
     Su2, Su2Member, Su2Unit, SuN, SuNMember, SuNOrbital, SupportedCombination, Symmetries,
     SymmetryMethod, TimeReversal, Translation, Translation2D, Z2,
 };

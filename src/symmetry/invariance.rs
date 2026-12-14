@@ -78,74 +78,14 @@ pub fn check_block_invariance(
 mod tests {
     use super::*;
 
-    use crate::basis::{FactorId, Sector, Spin};
+    use crate::basis::Sector;
     use crate::blocks::BlockBasis;
-    use crate::diagonalization::{DiagOpts, Diagonalized};
-    use crate::models::Model;
+    use crate::testing::{ring, spectrum, symmetries_of};
 
-    use crate::diagonalization::diagonalize;
     use crate::models::hubbard_cluster;
-    use crate::symmetry::spin_inversion;
-    use crate::symmetry::{Symmetries, SymmetryMethod};
+    use crate::symmetry::SymmetryMethod;
 
     use crate::symmetry::build_blocks;
-
-    /// A ring of `sites` Hubbard sites with the nearest-neighbour
-    /// hopping `t`, the interaction `u` and the chemical potential
-    /// `mu`; the spin-orbital `(i, sigma)` is the mode `2 i + sigma`.
-    fn ring(sites: usize, t: f64, u: f64, mu: f64) -> Model {
-        let eps = vec![0.0; sites];
-        let interactions = vec![u; sites];
-        let bonds: Vec<(usize, usize, f64)> = (0..sites).map(|i| (i, (i + 1) % sites, t)).collect();
-        hubbard_cluster(sites, &eps, &bonds, &interactions, mu).expect("ring")
-    }
-
-    /// The symmetries of a Hubbard ring.
-    fn symmetries_of(model: &Model) -> Symmetries {
-        let sites = model.space.n_factors() / 2;
-        let pairs: Vec<(FactorId, FactorId)> = (0..sites)
-            .map(|site| (model.mode(site, Spin::Up), model.mode(site, Spin::Down)))
-            .collect();
-        let rotation: Vec<FactorId> = (0..sites)
-            .flat_map(|i| {
-                let next = (i + 1) % sites;
-                [2 * next, 2 * next + 1]
-            })
-            .map(FactorId::new)
-            .collect();
-        let reflection: Vec<FactorId> = (0..sites)
-            .flat_map(|i| {
-                let back = (sites - i) % sites;
-                [2 * back, 2 * back + 1]
-            })
-            .map(FactorId::new)
-            .collect();
-        Symmetries {
-            involution: spin_inversion(&pairs),
-            pairs,
-            rotation,
-            reflection,
-        }
-    }
-
-    /// The sorted eigenvalues of the Hamiltonian of the `model` on the
-    /// `blocks`.
-    fn spectrum(model: &Model, blocks: &[BlockBasis]) -> Vec<f64> {
-        let diagonalized: Diagonalized = diagonalize(
-            &model.hamiltonian,
-            &model.space,
-            blocks,
-            &DiagOpts::default(),
-        )
-        .expect("diagonalize");
-        let mut all: Vec<f64> = diagonalized
-            .blocks()
-            .iter()
-            .flat_map(|block| block.evals.iter().copied())
-            .collect();
-        all.sort_by(f64::total_cmp);
-        all
-    }
     /// `build_blocks` refuses a combination that is not in the table,
     /// and the invariance check tells a Hamiltonian without the symmetry
     /// from one with it: the ring with one weaker bond has neither the
@@ -166,7 +106,7 @@ mod tests {
             err.to_string().ends_with("fall back to [Involution]"),
             "{err}"
         );
-        let methods = [SymmetryMethod::Numbers, SymmetryMethod::PointGroup];
+        let methods = [SymmetryMethod::Numbers, SymmetryMethod::DihedralGroup];
         let blocks =
             build_blocks(&model.space, &model.hamiltonian, &symmetries, &methods).expect("blocks");
         check_block_invariance(&model.space, &model.hamiltonian, &blocks, 1e-12)

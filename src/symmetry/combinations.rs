@@ -17,7 +17,7 @@ use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::{Elem, Expr, Term};
 use crate::symmetry::{
-    PartitionOpts, PointGroup, Su2, Symmetries, SymmetryMethod, Translation, Z2,
+    DihedralGroup, PartitionOpts, Su2, Symmetries, SymmetryMethod, Translation, Z2,
 };
 
 use crate::dense::eigh;
@@ -26,7 +26,7 @@ use crate::symmetry::lookup_symmetry_combination;
 
 /// The blocks of the `methods` on the `space` with the `symmetries`,
 /// the pipeline the table is verified with: the Fock sectors of the
-/// methods, cut by the spatial methods (`Translation`, `PointGroup`)
+/// methods, cut by the spatial methods (`Translation`, `DihedralGroup`)
 /// and then by the total spin (`Su2`) or the involution inside their
 /// blocks; Fock sectors carrying the SU(2) basis, gathered by total
 /// spin; Fock sectors projected onto the eigenspaces of the involution;
@@ -53,7 +53,7 @@ pub fn build_blocks(
         return Ok(partition.blocks().to_vec());
     }
     let spatial = methods.contains(&SymmetryMethod::Translation)
-        || methods.contains(&SymmetryMethod::PointGroup);
+        || methods.contains(&SymmetryMethod::DihedralGroup);
     let mut out = Vec::new();
     for sector in &sectors {
         let mut blocks = spatial_blocks(space, sector, symmetries, methods)?;
@@ -152,11 +152,12 @@ fn spatial_blocks(
     symmetries: &Symmetries,
     methods: &[SymmetryMethod],
 ) -> Result<Vec<BlockBasis>, Error> {
-    if methods.contains(&SymmetryMethod::PointGroup) {
+    if methods.contains(&SymmetryMethod::DihedralGroup) {
         // a rotation or a reflection the sector is not closed under
         // leaves it whole, as does one that is no permutation of the
         // modes: `Translation::new` refuses both alike
-        return match PointGroup::new(space, sector, &symmetries.rotation, &symmetries.reflection) {
+        return match DihedralGroup::new(space, sector, &symmetries.rotation, &symmetries.reflection)
+        {
             Ok(group) => {
                 let mut blocks = Vec::new();
                 for irrep in group.irreps() {
@@ -419,74 +420,14 @@ fn resolved_by_involution(
 mod tests {
     use super::*;
 
-    use crate::basis::{Charge, FactorId, Sector, Spin};
+    use crate::basis::{Charge, Sector, Spin};
     use crate::blocks::{BlockBasis, Kind};
-    use crate::diagonalization::{DiagOpts, Diagonalized};
-    use crate::models::Model;
+    use crate::testing::{ring, spectrum, symmetries_of};
 
-    use crate::diagonalization::diagonalize;
-    use crate::models::hubbard_cluster;
     use crate::symmetry::CombinationStatus;
-    use crate::symmetry::{particle_hole, spin_inversion};
+    use crate::symmetry::particle_hole;
 
     use crate::symmetry::SYMMETRY_COMBINATIONS;
-
-    /// A ring of `sites` Hubbard sites with the nearest-neighbour
-    /// hopping `t`, the interaction `u` and the chemical potential
-    /// `mu`; the spin-orbital `(i, sigma)` is the mode `2 i + sigma`.
-    fn ring(sites: usize, t: f64, u: f64, mu: f64) -> Model {
-        let eps = vec![0.0; sites];
-        let interactions = vec![u; sites];
-        let bonds: Vec<(usize, usize, f64)> = (0..sites).map(|i| (i, (i + 1) % sites, t)).collect();
-        hubbard_cluster(sites, &eps, &bonds, &interactions, mu).expect("ring")
-    }
-
-    /// The symmetries of a Hubbard ring.
-    fn symmetries_of(model: &Model) -> Symmetries {
-        let sites = model.space.n_factors() / 2;
-        let pairs: Vec<(FactorId, FactorId)> = (0..sites)
-            .map(|site| (model.mode(site, Spin::Up), model.mode(site, Spin::Down)))
-            .collect();
-        let rotation: Vec<FactorId> = (0..sites)
-            .flat_map(|i| {
-                let next = (i + 1) % sites;
-                [2 * next, 2 * next + 1]
-            })
-            .map(FactorId::new)
-            .collect();
-        let reflection: Vec<FactorId> = (0..sites)
-            .flat_map(|i| {
-                let back = (sites - i) % sites;
-                [2 * back, 2 * back + 1]
-            })
-            .map(FactorId::new)
-            .collect();
-        Symmetries {
-            involution: spin_inversion(&pairs),
-            pairs,
-            rotation,
-            reflection,
-        }
-    }
-
-    /// The sorted eigenvalues of the Hamiltonian of the `model` on the
-    /// `blocks`.
-    fn spectrum(model: &Model, blocks: &[BlockBasis]) -> Vec<f64> {
-        let diagonalized: Diagonalized = diagonalize(
-            &model.hamiltonian,
-            &model.space,
-            blocks,
-            &DiagOpts::default(),
-        )
-        .expect("diagonalize");
-        let mut all: Vec<f64> = diagonalized
-            .blocks()
-            .iter()
-            .flat_map(|block| block.evals.iter().copied())
-            .collect();
-        all.sort_by(f64::total_cmp);
-        all
-    }
 
     /// Every verified line of the table is checked on the 4-site
     /// Hubbard ring, whose translation, reflection, spin inversion and
@@ -532,7 +473,7 @@ mod tests {
         let methods = [
             SymmetryMethod::Numbers,
             SymmetryMethod::Su2,
-            SymmetryMethod::PointGroup,
+            SymmetryMethod::DihedralGroup,
         ];
         let spatial =
             spatial_blocks(&model.space, &sector, &symmetries, &methods).expect("spatial");
@@ -562,12 +503,12 @@ mod tests {
             let methods = entry.methods;
             let has = |method| methods.contains(&method);
             let orbits = has(SymmetryMethod::Translation)
-                && !has(SymmetryMethod::PointGroup)
+                && !has(SymmetryMethod::DihedralGroup)
                 && !has(SymmetryMethod::Su2)
                 && !has(SymmetryMethod::Involution);
             let images = has(SymmetryMethod::Involution)
                 && !has(SymmetryMethod::Translation)
-                && !has(SymmetryMethod::PointGroup)
+                && !has(SymmetryMethod::DihedralGroup)
                 && !has(SymmetryMethod::Su2);
             let blocks = build_blocks(&model.space, &model.hamiltonian, &symmetries, methods)
                 .expect("blocks");

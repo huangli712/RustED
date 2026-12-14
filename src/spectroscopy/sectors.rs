@@ -166,6 +166,7 @@ mod tests {
     use crate::diagonalization::{DiagOpts, Diagonalized, diagonalize};
     use crate::ops::{Elem, Term};
     use crate::spectroscopy::TransitionKind;
+    use crate::testing::{number_operator, pair};
 
     /// A space of `n` fermionic modes on one site, `orbital` the index.
     fn space(n: usize) -> (Space, Vec<FactorId>) {
@@ -178,25 +179,6 @@ mod tests {
             })
             .collect();
         (Space::new(factors).expect("Space::new"), ids)
-    }
-
-    /// `coef` times the number operator of the mode `a`.
-    fn number(coef: f64, a: usize) -> Expr {
-        Expr::from_terms(vec![Term::new(
-            Complex::from(coef),
-            vec![Elem::Number(FactorId::new(a))],
-        )])
-    }
-
-    /// `coef` times the product of the number operators of `a` and `b`.
-    fn pair(coef: f64, a: usize, b: usize) -> Expr {
-        Expr::from_terms(vec![Term::new(
-            Complex::from(coef),
-            vec![
-                Elem::Number(FactorId::new(a)),
-                Elem::Number(FactorId::new(b)),
-            ],
-        )])
     }
 
     /// `t c_a^dag c_b + t c_b^dag c_a`.
@@ -240,8 +222,11 @@ mod tests {
     #[test]
     fn closed_atomic_hamiltonians_pass() {
         let (space, ids) = space(4);
-        let h_initial =
-            number(-1.0, 0) + number(-1.0, 1) + pair(4.0, 0, 1) + number(-5.0, 2) + number(-5.0, 3);
+        let h_initial = number_operator(-1.0, 0)
+            + number_operator(-1.0, 1)
+            + pair(4.0, 0, 1)
+            + number_operator(-5.0, 2)
+            + number_operator(-5.0, 3);
         let core_valence = pair(2.0, 0, 2) + pair(2.0, 0, 3) + pair(2.0, 1, 2) + pair(2.0, 1, 3);
         let h_hole = h_initial.clone() + core_valence;
         let t = transition(&[2, 3], &[0, 1]);
@@ -265,7 +250,10 @@ mod tests {
     #[test]
     fn a_core_valence_hybridization_is_refused() {
         let (space, ids) = space(4);
-        let atomic = number(-1.0, 0) + number(-1.0, 1) + number(-5.0, 2) + number(-5.0, 3);
+        let atomic = number_operator(-1.0, 0)
+            + number_operator(-1.0, 1)
+            + number_operator(-5.0, 2)
+            + number_operator(-5.0, 3);
         let t = transition(&[2, 3], &[0, 1]);
         let valence: [&[FactorId]; 1] = [&ids[..2]];
         let mixed_initial = atomic.clone() + hopping(0.3, 0, 2);
@@ -287,7 +275,7 @@ mod tests {
     #[test]
     fn the_absorption_stays_inside_the_intermediate_states() {
         let (space, _) = space(2);
-        let h = number(-1.0, 0) + number(-5.0, 1);
+        let h = number_operator(-1.0, 0) + number_operator(-5.0, 1);
         let t = transition(&[1], &[0]);
         let empty: [&[FactorId]; 1] = [&[FactorId::new(0)]];
         let (initial, holes) =
@@ -325,12 +313,12 @@ mod tests {
         // both groups empty in the initial states: the hopping of the
         // one valence electron between the groups stays in the sectors
         // with a core hole
-        let h_initial = number(-1.0, 0)
-            + number(-1.0, 1)
-            + number(-0.5, 2)
-            + number(-0.5, 3)
-            + number(-5.0, 4)
-            + number(-5.0, 5);
+        let h_initial = number_operator(-1.0, 0)
+            + number_operator(-1.0, 1)
+            + number_operator(-0.5, 2)
+            + number_operator(-0.5, 3)
+            + number_operator(-5.0, 4)
+            + number_operator(-5.0, 5);
         let t = transition(&[4, 5], &[0, 1, 2, 3]);
         let valence: [(&[FactorId], usize); 2] = [(&ids[..2], 0), (&ids[2..4], 0)];
         // without a coupling the two sectors stay apart
@@ -383,12 +371,12 @@ mod tests {
     #[test]
     fn the_charges_follow_the_absorption() {
         let (space, ids) = space(6);
-        let h = number(-1.0, 0)
-            + number(-1.0, 1)
-            + number(-0.5, 2)
-            + number(-0.5, 3)
-            + number(-5.0, 4)
-            + number(-5.0, 5);
+        let h = number_operator(-1.0, 0)
+            + number_operator(-1.0, 1)
+            + number_operator(-0.5, 2)
+            + number_operator(-0.5, 3)
+            + number_operator(-5.0, 4)
+            + number_operator(-5.0, 5);
         let t = transition(&[4, 5], &[2, 3]);
         let valence: [(&[FactorId], usize); 2] = [(&ids[..2], 2), (&ids[2..4], 1)];
         let (initial, holes) = spectroscopy_sectors(&space, &h, &h, &t, &valence).expect("sectors");

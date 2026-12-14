@@ -191,7 +191,7 @@ fn p2(nb: usize) {
         beta,
         mu,
         h_int,
-        mode: SolverMode::Spectrum,
+        mode: SolverMode::FullSpectrum,
         ensemble: &[],
     };
     let case = format!("p2-dmft-{nb}");

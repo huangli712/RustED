@@ -17,7 +17,7 @@ use crate::ops::Expr;
 pub enum SolverMode {
     /// The finite-temperature full spectrum of the Hamiltonian of the
     /// impurity and of its bath.
-    Spectrum,
+    FullSpectrum,
 
     /// The zero temperature of the ensemble of the input, by Lanczos
     /// continued fractions from its ground state.

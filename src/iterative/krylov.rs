@@ -727,21 +727,9 @@ mod tests {
     use super::*;
 
     use crate::testing::Rng;
+    use crate::testing::product_by;
 
     use crate::testing::hermitian;
-
-    /// The product by the matrix `a`.
-    fn product(a: &Matrix) -> impl Fn(&[Complex]) -> Result<Vec<Complex>, Error> + '_ {
-        move |x| {
-            let mut y = vec![Complex::ZERO; a.nrows()];
-            for (i, y_i) in y.iter_mut().enumerate() {
-                for (j, &x_j) in x.iter().enumerate() {
-                    *y_i += a.get(i, j) * x_j;
-                }
-            }
-            Ok(y)
-        }
-    }
 
     /// `f(A) b` by the dense spectral decomposition.
     fn dense(a: &Matrix, b: &[Complex], f: impl Fn(f64) -> Complex) -> Vec<Complex> {
@@ -802,7 +790,7 @@ mod tests {
             let a = hermitian(n, real, &mut rng);
             let b = start(n, &mut rng);
             let norm_sqr = norm(&b).powi(2);
-            let matvec = product(&a);
+            let matvec = product_by(&a);
             let krylov = tridiagonalize(n, &matvec, &b, n + 5).expect("tridiagonalize");
             assert_eq!(krylov.tridiag.alphas.len(), n);
             assert!(!krylov.invariant());
@@ -852,7 +840,7 @@ mod tests {
         let n = 8;
         let a = hermitian(n, false, &mut rng);
         let (values, vectors) = eigh(&a).expect("eigh");
-        let matvec = product(&a);
+        let matvec = product_by(&a);
         let column = |i: usize| -> Vec<Complex> { (0..n).map(|r| vectors.get(r, i)).collect() };
         let (beta, z) = (1.1, Complex::new(-0.4, 2.0));
 
@@ -907,7 +895,7 @@ mod tests {
         for (n, real) in [(24, false), (30, true)] {
             let a = hermitian(n, real, &mut rng);
             let b = start(n, &mut rng);
-            let matvec = product(&a);
+            let matvec = product_by(&a);
             let krylov = tridiagonalize(n, &matvec, &b, n).expect("tridiagonalize");
             let basis = &krylov.basis;
             for (i, q) in basis.iter().enumerate() {
@@ -967,7 +955,7 @@ mod tests {
             Err(Error::InvalidInput(_))
         ));
         let identity = Matrix::identity(2);
-        let matvec = product(&identity);
+        let matvec = product_by(&identity);
         let b = [Complex::ONE, Complex::from(2.0)];
         assert!(matches!(
             tridiagonalize(2, &matvec, &b, 0),
@@ -998,7 +986,7 @@ mod tests {
         // `sigma_x`: two vectors, `m` cut to the dimension, the
         // tridiagonal matrix `[[0.8, 0.6], [0.6, -0.8]]`
         let flip = Matrix::from_real(2, 2, &[0.0, 1.0, 1.0, 0.0]);
-        let matvec = product(&flip);
+        let matvec = product_by(&flip);
         let krylov = tridiagonalize(2, &matvec, &b, 9).expect("tridiagonalize");
         assert_eq!(krylov.tridiag.alphas.len(), 2);
         assert!(!krylov.invariant());
@@ -1111,7 +1099,7 @@ mod tests {
         let mut rng = Rng(2026_1207);
         let a = hermitian(60, true, &mut rng);
         let b = start(60, &mut rng);
-        let matvec = product(&a);
+        let matvec = product_by(&a);
         let betas = [0.3, 1.0, 2.5];
         let free = tridiagonalize_free(60, &matvec, &b, 20).expect("free");
         assert_eq!(free.steps, 20);
@@ -1134,7 +1122,7 @@ mod tests {
         let mut rng = Rng(2026_1208);
         let a = hermitian(60, true, &mut rng);
         let b = start(60, &mut rng);
-        let matvec = product(&a);
+        let matvec = product_by(&a);
         let free = tridiagonalize_free(60, &matvec, &b, 12).expect("free");
         let stored = tridiagonalize(60, &matvec, &b, 12).expect("stored");
         let (found, found_weights) = free.spectral_measure().expect("measure");
@@ -1166,7 +1154,7 @@ mod tests {
             a.set(i, i, Complex::from(e));
         }
         let b = vec![Complex::ONE; n];
-        let matvec = product(&a);
+        let matvec = product_by(&a);
         let beta = 1e6;
 
         let free = tridiagonalize_free(n, &matvec, &b, n).expect("free");
@@ -1220,7 +1208,7 @@ mod tests {
                 .is_some_and(|m| m.starts_with("tridiagonalize_free: the product returns"))
         );
         let identity = Matrix::identity(2);
-        let matvec = product(&identity);
+        let matvec = product_by(&identity);
         let b = [Complex::ONE, Complex::from(2.0)];
         assert!(
             message(tridiagonalize_free(2, &matvec, &b, 0))
@@ -1266,7 +1254,7 @@ mod tests {
         // `sigma_x`: `m` cut to the dimension, the coefficients of the
         // stored path
         let flip = Matrix::from_real(2, 2, &[0.0, 1.0, 1.0, 0.0]);
-        let matvec = product(&flip);
+        let matvec = product_by(&flip);
         let free = tridiagonalize_free(2, &matvec, &b, 9).expect("free");
         let stored = tridiagonalize(2, &matvec, &b, 9).expect("stored");
         assert_eq!(free.steps, 2);
@@ -1312,7 +1300,7 @@ mod tests {
         let mut rng = Rng(2026_1203);
         let a = hermitian(12, false, &mut rng);
         let b = start(12, &mut rng);
-        let k = tridiagonalize(12, &product(&a), &b, 12).expect("tridiagonalize");
+        let k = tridiagonalize(12, &product_by(&a), &b, 12).expect("tridiagonalize");
         let out = k.exp_minus(&[0.3, 2.0], 0.5).expect("exp");
         assert_eq!(
             bits(&out[0])[..4],
@@ -1329,7 +1317,7 @@ mod tests {
         let mut rng = Rng(77);
         let a = hermitian(20, true, &mut rng);
         let b = start(20, &mut rng);
-        let k = tridiagonalize(20, &product(&a), &b, 9).expect("tridiagonalize");
+        let k = tridiagonalize(20, &product_by(&a), &b, 9).expect("tridiagonalize");
         let zs = [Complex::new(1.3, 0.4), Complex::new(-0.7, 0.05)];
         let out = k.resolvents(&zs).expect("resolvents");
         assert_eq!(fingerprint(&bits(&out[0])), 0xeb6a42c253a75d8b);
@@ -1355,7 +1343,7 @@ mod tests {
         let mut rng = Rng(5);
         let a = hermitian(16, false, &mut rng);
         let b = start(16, &mut rng);
-        let matvec = product(&a);
+        let matvec = product_by(&a);
         let free = tridiagonalize_free(16, &matvec, &b, 10).expect("free");
         let betas = [0.7, 1.3, 4.0];
         let out = free.exp_minus(16, &matvec, &b, &betas, -0.2).expect("exp");
@@ -1403,7 +1391,7 @@ mod tests {
         let mut rng = Rng(41);
         let a = hermitian(14, false, &mut rng);
         let b = start(14, &mut rng);
-        let matvec = product(&a);
+        let matvec = product_by(&a);
         let stored = tridiagonalize(14, &matvec, &b, 7).expect("stored");
         let free = tridiagonalize_free(14, &matvec, &b, 7).expect("free");
         let (exact, _) = eigh(&stored.tridiag.matrix()).expect("eigh");
@@ -1446,7 +1434,7 @@ mod tests {
         let n = 60;
         let a = hermitian(n, false, &mut rng);
         let b = start(n, &mut rng);
-        let matvec = product(&a);
+        let matvec = product_by(&a);
         let stored = tridiagonalize(n, &matvec, &b, 20).expect("stored");
         let free = tridiagonalize_free(n, &matvec, &b, 20).expect("free");
         assert_eq!((stored.tridiag.alphas.len(), free.steps), (20, 20));
@@ -1482,7 +1470,7 @@ mod tests {
         for x in &mut b[..3] {
             *x = Complex::new(rng.next() - 0.5, rng.next() - 0.5);
         }
-        let matvec = product(&a);
+        let matvec = product_by(&a);
         let free = tridiagonalize_free(n, &matvec, &b, 40).expect("free");
         assert_eq!((free.steps, free.terminal()), (3, 0.0));
         let stored = tridiagonalize(n, &matvec, &b, 40).expect("stored");
@@ -1500,7 +1488,7 @@ mod tests {
         let n = 60;
         let a = hermitian(n, false, &mut rng);
         let b = start(n, &mut rng);
-        let matvec = product(&a);
+        let matvec = product_by(&a);
         let (values, vectors) = eigh(&a).expect("eigh");
         let deflate: Vec<Vec<Complex>> = (0..2)
             .map(|i| (0..n).map(|r| vectors.get(r, i)).collect())
@@ -1579,7 +1567,7 @@ mod tests {
             })
             .collect();
         let found = k.expand(&coordinates).expect("expand");
-        let product = product(&projected);
+        let product = product_by(&projected);
         let reference = tridiagonalize(n, &product, &start, 20)
             .expect("plain")
             .exp_minus(&betas, 0.0)
@@ -1607,7 +1595,7 @@ mod tests {
         let mut rng = Rng(8);
         let a = hermitian(6, false, &mut rng);
         let b = start(6, &mut rng);
-        let matvec = product(&a);
+        let matvec = product_by(&a);
         let stored = tridiagonalize(6, &matvec, &b, 4).expect("stored");
         let free = tridiagonalize_free(6, &matvec, &b, 4).expect("free");
         let short = vec![Complex::ZERO; 3];

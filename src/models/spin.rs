@@ -250,6 +250,7 @@ mod tests {
     use crate::basis::Sector;
     use crate::blocks::BlockBasis;
     use crate::diagonalization::{DiagOpts, Diagonalized};
+    use crate::testing::agree;
 
     use crate::diagonalization::diagonalize;
 
@@ -271,11 +272,6 @@ mod tests {
             .collect();
         values.sort_by(f64::total_cmp);
         values
-    }
-
-    /// Whether two sorted lists of eigenvalues agree value by value.
-    fn agree(a: &[f64], b: &[f64], tolerance: f64) -> bool {
-        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < tolerance)
     }
 
     /// The energies

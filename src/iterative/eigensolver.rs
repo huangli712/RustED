@@ -58,7 +58,7 @@ thread_local! {
 
 /// The eigensolver of a search for the lowest eigenpairs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Eigensolver {
+pub enum EigenMethod {
     /// The Lanczos method, the default: the product of the operator
     /// alone.
     #[default]
@@ -140,7 +140,7 @@ pub struct EigensolverOpts {
     pub shard: Option<Shard>,
 
     /// The eigensolver of the search.
-    pub method: Eigensolver,
+    pub method: EigenMethod,
 
     /// Number of correction vectors one round of the Davidson method adds
     /// to its subspace at most. A positive number, `DEFAULT_BLOCK` by
@@ -158,7 +158,7 @@ impl Default for EigensolverOpts {
             budget: DENSE_BUDGET,
             max_restarts: DEFAULT_RESTARTS,
             shard: None,
-            method: Eigensolver::Lanczos,
+            method: EigenMethod::Lanczos,
             block: DEFAULT_BLOCK,
         }
     }

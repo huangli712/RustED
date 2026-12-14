@@ -6,26 +6,26 @@
 //           hybridization function, its fits, its Nambu form and its symmetries
 //
 
-mod bath_discretize;
-mod bath_fit;
-mod bath_nambu;
-mod bath_nambu_fit;
-mod bath_nambu_residues;
-mod bath_symmetry;
+mod discretize;
+mod fit;
+mod nambu;
+mod nambu_fit;
+mod nambu_residues;
 mod star;
+mod star_symmetry;
 
 pub use star::{Bath, MatrixBath};
 
-pub use bath_fit::{BathFit, BathFitOpts, FitStatus};
-pub use bath_symmetry::{BathGroupAction, BathPermutation};
+pub use fit::{BathFit, BathFitOpts, FitStatus};
+pub use star_symmetry::{BathGroupAction, BathPermutation};
 
-pub use bath_discretize::{fit_imtime, fit_matrix, fit_matsubara};
-pub use bath_fit::{fit_star, refine_star};
-pub use bath_symmetry::{break_bath_symmetry, symmetrize_bath};
+pub use discretize::{fit_imtime, fit_matrix, fit_matsubara};
+pub use fit::{fit_star, refine_star};
+pub use star_symmetry::{break_bath_symmetry, symmetrize_bath};
 
-pub(crate) use bath_nambu::MERGE;
+pub(crate) use nambu::MERGE;
 
 pub(crate) use star::chain;
 
-pub(crate) use bath_nambu::{check, couplings, delta};
-pub(crate) use bath_nambu_fit::fit;
+pub(crate) use nambu::{check, couplings, delta};
+pub(crate) use nambu_fit::fit;

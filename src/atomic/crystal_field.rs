@@ -284,33 +284,9 @@ pub fn cubic_f_wybourne(b4: f64, b6: f64) -> Result<Wybourne, Error> {
 mod tests {
     use super::*;
 
-    use crate::dense::eigh;
+    use crate::testing::{deviation, eigenvalues, values_close};
 
     use crate::atomic::shell::{real_basis_transform, spin_orbit};
-
-    /// The largest `|a_ij - b_ij|`.
-    fn deviation(a: &Matrix, b: &Matrix) -> f64 {
-        let mut largest: f64 = 0.0;
-        for i in 0..a.nrows() {
-            for j in 0..a.ncols() {
-                largest = largest.max((a.get(i, j) - b.get(i, j)).abs());
-            }
-        }
-        largest
-    }
-
-    /// The eigenvalues of the Hermitian matrix `h`, in ascending order.
-    fn eigenvalues(h: &Matrix) -> Vec<f64> {
-        eigh(h).expect("eigh").0
-    }
-
-    /// Every `a` is `b` within `1e-12`, absolute and relative.
-    fn close(a: &[f64], b: &[f64]) -> bool {
-        a.len() == b.len()
-            && a.iter()
-                .zip(b)
-                .all(|(x, y)| (x - y).abs() <= 1e-12 * (1.0 + y.abs()))
-    }
 
     /// The orbital matrix `h` in the spin orbitals `2 a + s`, the same
     /// for the spin up and down.
@@ -332,7 +308,10 @@ mod tests {
         let h = crystal_field(CrystalField::Cubic { ten_dq: 2.5 }).expect("cubic");
         let diagonal = (0..5).map(|a| h.get(a, a).re).collect::<Vec<_>>();
         assert_eq!(diagonal, [1.5, -1.0, -1.0, 1.5, -1.0]);
-        assert!(close(&eigenvalues(&h), &[-1.0, -1.0, -1.0, 1.5, 1.5]));
+        assert!(values_close(
+            &eigenvalues(&h),
+            &[-1.0, -1.0, -1.0, 1.5, 1.5]
+        ));
     }
 
     /// The tetragonal and trigonal fields without their own parameters
@@ -396,7 +375,7 @@ mod tests {
         expected.extend(vec![(eg + t2g) / 2.0 + half; 2]);
         expected.extend(vec![(eg + t2g) / 2.0 - half; 2]);
         expected.sort_by(f64::total_cmp);
-        assert!(close(&eigenvalues(&h), &expected));
+        assert!(values_close(&eigenvalues(&h), &expected));
         let trace: f64 = (0..5).map(|a| h.get(a, a).re).sum();
         assert!(trace.abs() <= 1e-12);
     }
@@ -452,7 +431,7 @@ mod tests {
             expected.extend(vec![(a + t) / 2.0 - zeta / 4.0 - half; 4]);
             expected.sort_by(f64::total_cmp);
             assert!(
-                close(&eigenvalues(&h), &expected),
+                values_close(&eigenvalues(&h), &expected),
                 "10Dq = {ten_dq}, zeta = {zeta}"
             );
         }
@@ -622,7 +601,7 @@ mod tests {
         let h = crystal_field_wybourne(&cubic).expect("the field");
         let mut expected = vec![-4.0 / 21.0; 3];
         expected.extend(vec![6.0 / 21.0; 2]);
-        assert!(close(&eigenvalues(&h), &expected));
+        assert!(values_close(&eigenvalues(&h), &expected));
         assert_eq!(degeneracies(&eigenvalues(&h)), vec![3, 2]);
         assert!((mean(&h)).abs() <= 1e-14);
 
@@ -714,7 +693,7 @@ mod tests {
                 "Dq {dq} Dsigma {dsigma} Dtau {dtau}"
             );
             // and the levels are the same, the rotation aside
-            assert!(close(
+            assert!(values_close(
                 &eigenvalues(&found),
                 &eigenvalues(&centered(&theirs))
             ));

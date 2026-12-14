@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/solver/sc.rs
+// File    : src/solver/superconducting.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the superconducting impurity solver: the Nambu star bath, the
 //           Lehmann Nambu Green's function and the normal path
@@ -15,13 +15,13 @@ use crate::diagonalization::{DiagOpts, ThermalState};
 use crate::error::Error;
 use crate::greens::{AnomalousOpts, LehmannOpts};
 use crate::ops::{Elem, Expr};
-use crate::solver::lanczos::LanczosSolver;
+use crate::solver::lanczos_solver::LanczosSolver;
 use crate::solver::types::{BathMethod, ImpurityInput, ScImpurityOutput, SolverMode};
 
 use crate::bath::{check as check_levels, couplings, fit as fit_nambu};
 use crate::diagonalization::diagonalize;
 use crate::greens::{anomalous_single, iomega, lehmann_single};
-use crate::solver::lanczos::correlators;
+use crate::solver::lanczos_solver::correlators;
 use crate::solver::problem::{check, conserved_blocks};
 use crate::solver::spectrum::solve_impurity;
 
@@ -56,7 +56,7 @@ pub struct ScImpurityInput<'a> {
     /// impurity without `- mu N` and without the bath, its static
     /// pairing included, the thermodynamics, the grid of the fitted
     /// bath and the real frequencies. The solver runs in
-    /// `SolverMode::Spectrum`, or in `SolverMode::Lanczos` with the
+    /// `SolverMode::FullSpectrum`, or in `SolverMode::Lanczos` with the
     /// default `LanczosSolver`, and takes the Matsubara data only.
     pub normal: ImpurityInput<'a>,
 
@@ -69,7 +69,7 @@ pub struct ScImpurityInput<'a> {
 }
 
 /// The superconducting impurity problem at the finite temperature, on
-/// the full spectrum of the `SolverMode::Spectrum` of the normal input
+/// the full spectrum of the `SolverMode::FullSpectrum` of the normal input
 /// or on its lowest eigenpairs by the `LanczosSolver` of its
 /// `SolverMode::Lanczos`: the Nambu bath gives one bath fermion per
 /// coupling vector
@@ -297,13 +297,13 @@ pub(crate) fn normal_path(input: &ScImpurityInput) -> Result<bool, Error> {
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a solver mode other than
-/// `SolverMode::Spectrum` and `SolverMode::Lanczos`, for imaginary-time
+/// `SolverMode::FullSpectrum` and `SolverMode::Lanczos`, for imaginary-time
 /// data, for anomalous
 /// hybridization data that do not match the normal ones, for a bath
 /// that is not one and for a fitted bath without its number of levels.
 fn check_sc(input: &ScImpurityInput) -> Result<usize, Error> {
     let normal = &input.normal;
-    if !matches!(normal.mode, SolverMode::Spectrum | SolverMode::Lanczos) {
+    if !matches!(normal.mode, SolverMode::FullSpectrum | SolverMode::Lanczos) {
         return Err(Error::InvalidInput(
             "a superconducting impurity problem is solved on the spectrum or by Lanczos".to_owned(),
         ));
@@ -356,59 +356,7 @@ mod tests {
     use crate::solver::full_spectrum::FullSpectrumSolver;
     use crate::solver::types::ImpuritySolver;
     use crate::testing::inverse;
-
-    /// The space of `count` spinless fermionic modes and their ids.
-    fn modes(count: usize) -> (Space, Vec<FactorId>) {
-        let space = Space::new(
-            (0..count)
-                .map(|site| Factor::Fermion {
-                    site,
-                    orbital: 0,
-                    spin: Spin::Up,
-                })
-                .collect(),
-        )
-        .expect("space");
-        let ids = (0..count).map(FactorId::new).collect();
-        (space, ids)
-    }
-
-    /// The space of one Hubbard site, the modes `(up, down)`, and their
-    /// ids.
-    fn atom() -> (Space, Vec<FactorId>) {
-        let space = Space::new(vec![
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Up,
-            },
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Down,
-            },
-        ])
-        .expect("space");
-        (space, vec![FactorId::new(0), FactorId::new(1)])
-    }
-
-    /// The hybridization function vanishing identically: `count`
-    /// matrices of `orbitals x orbitals`.
-    fn none(orbitals: usize, count: usize) -> Vec<Matrix> {
-        vec![Matrix::zeros_shape(orbitals, orbitals); count]
-    }
-
-    /// Whether two lists of matrices agree entry by entry.
-    fn agree(found: &[Matrix], exact: &[Matrix], tolerance: f64) -> bool {
-        found.len() == exact.len()
-            && found.iter().zip(exact).all(|(f, e)| {
-                f.nrows() == e.nrows()
-                    && f.ncols() == e.ncols()
-                    && (0..f.nrows()).all(|i| {
-                        (0..f.ncols()).all(|j| (f.get(i, j) - e.get(i, j)).abs() < tolerance)
-                    })
-            })
-    }
+    use crate::testing::{bdg, hubbard_site, matrices_agree, modes, nambu_block, none, outer};
     /// A superconducting impurity problem of the `space` and its
     /// `modes` with the hybridization data `delta` and `anomalous`, the
     /// Hamiltonian `h_int` and the Nambu `bath`: `beta = 8`, `mu = 0.3`,
@@ -432,7 +380,7 @@ mod tests {
                 beta: 8.0,
                 mu: 0.3,
                 h_int,
-                mode: SolverMode::Spectrum,
+                mode: SolverMode::FullSpectrum,
                 ensemble: &[],
                 bath: BathMethod::Grid,
                 omega: &[],
@@ -493,50 +441,6 @@ mod tests {
         ]
     }
 
-    /// `sum t t^dag` over the coupling vectors.
-    fn outer(couplings: &[Vec<Complex>]) -> Matrix {
-        let size = couplings[0].len();
-        let mut out = Matrix::zeros_shape(size, size);
-        for t in couplings {
-            for i in 0..size {
-                for j in 0..size {
-                    out.add_to(i, j, t[i] * t[j].conj());
-                }
-            }
-        }
-        out
-    }
-
-    /// The `rows`, `columns` block of a matrix in the Nambu spinor, `0`
-    /// the particles and `1` the holes.
-    fn block(matrix: &Matrix, rows: usize, columns: usize) -> Matrix {
-        let half = matrix.nrows() / 2;
-        let mut out = Matrix::zeros_shape(half, half);
-        for i in 0..half {
-            for j in 0..half {
-                out.set(i, j, matrix.get(rows * half + i, columns * half + j));
-            }
-        }
-        out
-    }
-
-    /// The BdG matrix `[[h, Delta], [-Delta*, -h^T]]` of the one-body
-    /// Hamiltonian `h` and the pairing `Delta`, `Delta*` its entrywise
-    /// conjugate.
-    fn bdg(h: &Matrix, pairing: &Matrix) -> Matrix {
-        let size = h.nrows();
-        let mut out = Matrix::zeros_shape(2 * size, 2 * size);
-        for i in 0..size {
-            for j in 0..size {
-                out.set(i, j, h.get(i, j));
-                out.set(i, size + j, pairing.get(i, j));
-                out.set(size + i, j, -pairing.get(i, j).conj());
-                out.set(size + i, size + j, -h.get(j, i));
-            }
-        }
-        out
-    }
-
     fn check_bdg_matrix_of_an_impurity_without_bath(mode: SolverMode) {
         let count = 8;
         // one spinless mode: the particle and the hole are `1 / (i omega)`,
@@ -564,24 +468,32 @@ mod tests {
             let mut expected = Matrix::zeros_shape(2, 2);
             expected.set(0, 0, Complex::ONE / z);
             expected.set(1, 1, Complex::ONE / (z - Complex::from(0.6)));
-            assert!(agree(&found.g_nambu_iw[n..n + 1], &[expected], 1e-13));
+            assert!(matrices_agree(
+                &found.g_nambu_iw[n..n + 1],
+                &[expected],
+                1e-13
+            ));
             let zero = Matrix::zeros_shape(2, 2);
-            assert!(agree(&found.sigma_nambu_iw[n..n + 1], &[zero], 1e-13));
+            assert!(matrices_agree(
+                &found.sigma_nambu_iw[n..n + 1],
+                &[zero],
+                1e-13
+            ));
         }
 
         // the other mode gives the same figures within `1e-10`
-        input.normal.mode = if mode == SolverMode::Spectrum {
+        input.normal.mode = if mode == SolverMode::FullSpectrum {
             SolverMode::Lanczos
         } else {
-            SolverMode::Spectrum
+            SolverMode::FullSpectrum
         };
         let other = solve_sc_impurity(&input, &DiagOpts::default()).expect("the other mode");
         assert!(
-            agree(&other.g_nambu_iw, &found.g_nambu_iw, 1e-10),
+            matrices_agree(&other.g_nambu_iw, &found.g_nambu_iw, 1e-10),
             "{mode:?}"
         );
         assert!(
-            agree(&other.sigma_nambu_iw, &found.sigma_nambu_iw, 1e-10),
+            matrices_agree(&other.sigma_nambu_iw, &found.sigma_nambu_iw, 1e-10),
             "{mode:?}"
         );
         // two spinless modes: a one-body Hamiltonian with a complex
@@ -627,28 +539,28 @@ mod tests {
                 a.add_to(i, i, Complex::new(mu, iomega(8.0, n as i64)));
             }
             let product = a.matmul(&found.g_nambu_iw[n]);
-            assert!(agree(&[product], &[Matrix::identity(4)], 1e-12));
+            assert!(matrices_agree(&[product], &[Matrix::identity(4)], 1e-12));
         }
         // the other mode gives the same figures within `1e-10`
-        input.normal.mode = if mode == SolverMode::Spectrum {
+        input.normal.mode = if mode == SolverMode::FullSpectrum {
             SolverMode::Lanczos
         } else {
-            SolverMode::Spectrum
+            SolverMode::FullSpectrum
         };
         let other = solve_sc_impurity(&input, &DiagOpts::default()).expect("the other mode");
         assert!(
-            agree(&other.g_nambu_iw, &found.g_nambu_iw, 1e-10),
+            matrices_agree(&other.g_nambu_iw, &found.g_nambu_iw, 1e-10),
             "{mode:?}"
         );
         assert!(
-            agree(&other.sigma_nambu_iw, &found.sigma_nambu_iw, 1e-10),
+            matrices_agree(&other.sigma_nambu_iw, &found.sigma_nambu_iw, 1e-10),
             "{mode:?}"
         );
     }
 
     #[test]
     fn an_impurity_without_bath_is_its_bdg_matrix() {
-        check_bdg_matrix_of_an_impurity_without_bath(SolverMode::Spectrum);
+        check_bdg_matrix_of_an_impurity_without_bath(SolverMode::FullSpectrum);
     }
 
     /// The same assertions with the Lanczos solver of the mode.
@@ -659,7 +571,7 @@ mod tests {
 
     fn check_lehmann_nambu_function_of_the_atomic_superconductor(mode: SolverMode) {
         // one orbital with a repulsion and a static pairing
-        let (space, ids) = atom();
+        let (space, ids) = hubbard_site();
         let (u, d) = (1.7, Complex::new(0.45, -0.2));
         let h_int = Expr::new(
             Complex::from(u),
@@ -725,28 +637,32 @@ mod tests {
                 }
             }
             let found = &found.g_nambu_iw[n as usize];
-            assert!(agree(std::slice::from_ref(found), &[expected], 1e-12));
+            assert!(matrices_agree(
+                std::slice::from_ref(found),
+                &[expected],
+                1e-12
+            ));
         }
         // the other mode gives the same figures within `1e-10`
-        input.normal.mode = if mode == SolverMode::Spectrum {
+        input.normal.mode = if mode == SolverMode::FullSpectrum {
             SolverMode::Lanczos
         } else {
-            SolverMode::Spectrum
+            SolverMode::FullSpectrum
         };
         let other = solve_sc_impurity(&input, &DiagOpts::default()).expect("the other mode");
         assert!(
-            agree(&other.g_nambu_iw, &found.g_nambu_iw, 1e-10),
+            matrices_agree(&other.g_nambu_iw, &found.g_nambu_iw, 1e-10),
             "{mode:?}"
         );
         assert!(
-            agree(&other.sigma_nambu_iw, &found.sigma_nambu_iw, 1e-10),
+            matrices_agree(&other.sigma_nambu_iw, &found.sigma_nambu_iw, 1e-10),
             "{mode:?}"
         );
     }
 
     #[test]
     fn an_atomic_superconductor_has_the_lehmann_nambu_function() {
-        check_lehmann_nambu_function_of_the_atomic_superconductor(SolverMode::Spectrum);
+        check_lehmann_nambu_function_of_the_atomic_superconductor(SolverMode::FullSpectrum);
     }
 
     /// The same assertions with the Lanczos solver of the mode.
@@ -758,7 +674,7 @@ mod tests {
     fn check_bdg_inverse_of_a_non_interacting_impurity_with_a_bath(mode: SolverMode) {
         // one orbital, no interaction, a Nambu star bath of two levels
         // and three bath fermions with phases
-        let (space, ids) = atom();
+        let (space, ids) = hubbard_site();
         let t = couplings_of();
         let levels = vec![
             (0.8, outer(&[t[0].clone()])),
@@ -815,28 +731,32 @@ mod tests {
                     expected.set(i, j, inverse.get(places[i], places[j]));
                 }
             }
-            assert!(agree(&found.g_nambu_iw[n..n + 1], &[expected], 1e-10));
+            assert!(matrices_agree(
+                &found.g_nambu_iw[n..n + 1],
+                &[expected],
+                1e-10
+            ));
         }
         // the other mode gives the same figures within `1e-10`
-        input.normal.mode = if mode == SolverMode::Spectrum {
+        input.normal.mode = if mode == SolverMode::FullSpectrum {
             SolverMode::Lanczos
         } else {
-            SolverMode::Spectrum
+            SolverMode::FullSpectrum
         };
         let other = solve_sc_impurity(&input, &DiagOpts::default()).expect("the other mode");
         assert!(
-            agree(&other.g_nambu_iw, &found.g_nambu_iw, 1e-10),
+            matrices_agree(&other.g_nambu_iw, &found.g_nambu_iw, 1e-10),
             "{mode:?}"
         );
         assert!(
-            agree(&other.sigma_nambu_iw, &found.sigma_nambu_iw, 1e-10),
+            matrices_agree(&other.sigma_nambu_iw, &found.sigma_nambu_iw, 1e-10),
             "{mode:?}"
         );
     }
 
     #[test]
     fn a_non_interacting_impurity_with_a_bath_is_the_bdg_inverse() {
-        check_bdg_inverse_of_a_non_interacting_impurity_with_a_bath(SolverMode::Spectrum);
+        check_bdg_inverse_of_a_non_interacting_impurity_with_a_bath(SolverMode::FullSpectrum);
     }
 
     /// The same assertions with the Lanczos solver of the mode.
@@ -974,7 +894,7 @@ mod tests {
     fn a_fitted_nambu_bath_is_the_data() {
         // the data of a Nambu star bath given directly: the fitted bath
         // gives the same Green's function
-        let (space, ids) = atom();
+        let (space, ids) = hubbard_site();
         let t = couplings_of();
         let exact = vec![
             (0.8, outer(&[t[0].clone()])),
@@ -984,8 +904,8 @@ mod tests {
         let full: Vec<Matrix> = (0..count as i64)
             .map(|n| delta_nambu(&exact, 4, Complex::new(0.0, iomega(8.0, n))))
             .collect();
-        let delta: Vec<Matrix> = full.iter().map(|m| block(m, 0, 0)).collect();
-        let anomalous: Vec<Matrix> = full.iter().map(|m| block(m, 0, 1)).collect();
+        let delta: Vec<Matrix> = full.iter().map(|m| nambu_block(m, 0, 0)).collect();
+        let anomalous: Vec<Matrix> = full.iter().map(|m| nambu_block(m, 0, 1)).collect();
         let h_int = Expr::new(
             Complex::from(1.3),
             vec![Elem::Number(ids[0]), Elem::Number(ids[1])],
@@ -1010,8 +930,12 @@ mod tests {
             found.bath_residual()
         );
         assert_eq!(found.bath().len(), 2);
-        assert!(agree(&found.g_nambu_iw, &reference.g_nambu_iw, 1e-7));
-        assert!(agree(
+        assert!(matrices_agree(
+            &found.g_nambu_iw,
+            &reference.g_nambu_iw,
+            1e-7
+        ));
+        assert!(matrices_agree(
             &found.sigma_nambu_iw,
             &reference.sigma_nambu_iw,
             1e-6
@@ -1045,7 +969,7 @@ mod tests {
         );
         input.normal.mode = SolverMode::GroundState;
         refused(&input);
-        input.normal.mode = SolverMode::Spectrum;
+        input.normal.mode = SolverMode::FullSpectrum;
         input.normal.delta_tau = &imtime;
         refused(&input);
         // anomalous data that do not match the normal ones, or are not finite

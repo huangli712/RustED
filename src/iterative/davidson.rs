@@ -709,9 +709,10 @@ mod tests {
     use std::time::Instant;
 
     use crate::basis::{Charge, Sector};
-    use crate::iterative::Eigensolver;
+    use crate::iterative::EigenMethod;
     use crate::models::Model;
     use crate::sparse::Csr;
+    use crate::testing::{diagonal_product, product_with, supported};
 
     use crate::dense::eigh;
     use crate::iterative::lanczos;
@@ -721,29 +722,6 @@ mod tests {
     use crate::testing::Rng;
 
     use crate::testing::hermitian;
-
-    /// The product by the matrix `a`.
-    fn product(a: Matrix) -> impl Fn(&[Complex]) -> Result<Vec<Complex>, Error> {
-        move |x| {
-            let mut y = vec![Complex::ZERO; a.nrows()];
-            for (i, y_i) in y.iter_mut().enumerate() {
-                for (j, &x_j) in x.iter().enumerate() {
-                    *y_i += a.get(i, j) * x_j;
-                }
-            }
-            Ok(y)
-        }
-    }
-
-    /// The product by the diagonal operator of the `entries`.
-    fn diagonal_product(entries: Vec<f64>) -> impl Fn(&[Complex]) -> Result<Vec<Complex>, Error> {
-        move |x| {
-            Ok(x.iter()
-                .zip(&entries)
-                .map(|(&x, &d)| x * Complex::from(d))
-                .collect())
-        }
-    }
 
     /// The diagonal of the dense matrix `a`.
     fn diagonal_of(a: &Matrix) -> Vec<f64> {
@@ -859,21 +837,6 @@ mod tests {
         a
     }
 
-    /// A vector of the `dim` coordinates supported on the first
-    /// `support` of them, pseudo-random from the `seed`.
-    fn supported(dim: usize, support: usize, seed: u64) -> Vec<Complex> {
-        let mut rng = Rng(seed);
-        (0..dim)
-            .map(|k| {
-                if k < support {
-                    Complex::new(rng.next() - 0.5, rng.next() - 0.5)
-                } else {
-                    Complex::ZERO
-                }
-            })
-            .collect()
-    }
-
     /// A block diagonal operator: an invariant subspace on the first
     /// `inside` coordinates whose eigenvalues lie at least `0.1` above
     /// the lowest one of the complement, with that lowest one.
@@ -934,14 +897,14 @@ mod tests {
                 tolerance: tol,
                 ..Default::default()
             };
-            let found = davidson(n, product(a.clone()), &diagonal, &opts).expect("davidson");
-            assert_lowest(&found, &expected[..n_eigen], &product(a.clone()), tol);
+            let found = davidson(n, product_with(a.clone()), &diagonal, &opts).expect("davidson");
+            assert_lowest(&found, &expected[..n_eigen], &product_with(a.clone()), tol);
             let by_lanczos = solve(
                 n,
-                product(a.clone()),
+                product_with(a.clone()),
                 None,
                 &EigensolverOpts {
-                    method: Eigensolver::Lanczos,
+                    method: EigenMethod::Lanczos,
                     ..opts.clone()
                 },
                 &[],
@@ -1048,7 +1011,7 @@ mod tests {
             matvec,
             None,
             &EigensolverOpts {
-                method: Eigensolver::Lanczos,
+                method: EigenMethod::Lanczos,
                 ..opts
             },
             &[],
@@ -1068,7 +1031,7 @@ mod tests {
     fn the_restarted_search_is_verified() {
         let a = near_diagonal(77);
         let dim = a.nrows();
-        let matvec = product(a.clone());
+        let matvec = product_with(a.clone());
         let diagonal = diagonal_of(&a);
         let expected = dense_lowest(&a, 1);
         let vector = dim * size_of::<Complex>();
@@ -1164,7 +1127,8 @@ mod tests {
             ..Default::default()
         };
         forget_passes();
-        let found = davidson(dim, product(a.clone()), &diagonal_of(&a), &opts).expect("rescued");
+        let found =
+            davidson(dim, product_with(a.clone()), &diagonal_of(&a), &opts).expect("rescued");
         assert!((found.eigenvalues()[0] - expected[0]).abs() <= 1e-9);
         assert!(found.residuals()[0] <= opts.tolerance);
         assert!(found.iterations() >= MIN_KRYLOV);
@@ -1185,7 +1149,7 @@ mod tests {
         let vector = dim * size_of::<Complex>();
         for (n_eigen, block) in [(1usize, 1usize), (2, 2), (3, 3)] {
             let a = low_block(n_eigen, 0.3, 13);
-            let matvec = product(a.clone());
+            let matvec = product_with(a.clone());
             let diagonal = diagonal_of(&a);
             let expected = dense_lowest(&a, n_eigen);
             let mut rng = Rng(99);
@@ -1293,7 +1257,7 @@ mod tests {
         let a = low_block(1, 0.0, 13);
         let err = davidson_deflated(
             dim,
-            product(a.clone()),
+            product_with(a.clone()),
             &diagonal_of(&a),
             &EigensolverOpts {
                 budget: 3 * vector - 1,
@@ -1316,7 +1280,7 @@ mod tests {
             max_restarts: 1,
             ..Default::default()
         };
-        match davidson(dim, product(a.clone()), &diagonal_of(&a), &opts) {
+        match davidson(dim, product_with(a.clone()), &diagonal_of(&a), &opts) {
             Err(Error::NotConverged {
                 iterations,
                 residual,
@@ -1337,7 +1301,7 @@ mod tests {
         let run = |block: usize| {
             davidson(
                 40,
-                product(a.clone()),
+                product_with(a.clone()),
                 &diagonal,
                 &EigensolverOpts {
                     n_eigen: 3,
@@ -1363,7 +1327,7 @@ mod tests {
         start[4] = Complex::ONE;
         start[7] = Complex::from(2.0);
         let diagonal = diagonal_of(&a);
-        let matvec = product(a);
+        let matvec = product_with(a);
         let opts = EigensolverOpts {
             n_eigen: 2,
             block: 2,
@@ -1416,7 +1380,7 @@ mod tests {
         let a = hermitian(4, true, &mut Rng(1));
         let diagonal = diagonal_of(&a);
         let as_davidson = EigensolverOpts {
-            method: Eigensolver::Davidson,
+            method: EigenMethod::Davidson,
             ..Default::default()
         };
         let message = |found: Result<Eigenpairs, Error>| match found {
@@ -1426,7 +1390,7 @@ mod tests {
         assert!(
             message(davidson(
                 4,
-                product(a.clone()),
+                product_with(a.clone()),
                 &diagonal[..3],
                 &Default::default()
             ))
@@ -1435,7 +1399,7 @@ mod tests {
         assert!(
             message(davidson(
                 4,
-                product(a.clone()),
+                product_with(a.clone()),
                 &diagonal,
                 &EigensolverOpts {
                     block: 0,
@@ -1445,11 +1409,11 @@ mod tests {
             .starts_with("davidson: a round of the Davidson method")
         );
         assert!(
-            message(lanczos(4, product(a.clone()), &as_davidson))
+            message(lanczos(4, product_with(a.clone()), &as_davidson))
                 .starts_with("lanczos: the Davidson method needs the diagonal")
         );
         assert!(
-            message(solve(4, product(a.clone()), None, &as_davidson, &[]))
+            message(solve(4, product_with(a.clone()), None, &as_davidson, &[]))
                 .starts_with("lanczos: the Davidson method needs the diagonal")
         );
         // a product of another length is refused, not truncated
@@ -1462,7 +1426,7 @@ mod tests {
         let mut bad = diagonal.clone();
         bad[2] = f64::NAN;
         assert!(matches!(
-            davidson(4, product(a), &bad, &Default::default()),
+            davidson(4, product_with(a), &bad, &Default::default()),
             Err(Error::NotConverged {
                 residual,
                 ..
@@ -1498,8 +1462,9 @@ mod tests {
             ..opts
         };
         assert!(3 < opts.n_eigen + opts.block);
-        let found = davidson(3, product(a.clone()), &diagonal_of(&a), &opts).expect("three states");
-        assert_lowest(&found, &expected, &product(a), opts.tolerance);
+        let found =
+            davidson(3, product_with(a.clone()), &diagonal_of(&a), &opts).expect("three states");
+        assert_lowest(&found, &expected, &product_with(a), opts.tolerance);
     }
 
     /// The images of the subspace are the products of its vectors, of the
@@ -1510,7 +1475,7 @@ mod tests {
         let dim = a.nrows();
         let mut rng = super::Rng(SEED);
         let (matvec, diagonal, opts) = (
-            product(a.clone()),
+            product_with(a.clone()),
             diagonal_of(&a),
             EigensolverOpts::default(),
         );
@@ -1531,7 +1496,7 @@ mod tests {
         }
         assert_eq!(tally.products, 3);
         for (v, image) in subspace.basis().iter().zip(&subspace.images) {
-            let product = product(a.clone())(v).expect("product");
+            let product = product_with(a.clone())(v).expect("product");
             assert_eq!(product.len(), dim);
             assert_eq!(image.len(), dim);
             for (x, y) in image.iter().zip(&product) {

@@ -143,29 +143,13 @@ mod tests {
     use super::*;
 
     use crate::basis::{Sector, Spin};
-
-    /// The binomial coefficient.
-    fn binomial(n: usize, k: usize) -> usize {
-        (1..=k).fold(1, |acc, i| acc * (n - k + i) / i)
-    }
-
-    /// Space of `modes` spin-up fermions.
-    fn fermions(modes: usize) -> Space {
-        let factors: Vec<Factor> = (0..modes)
-            .map(|site| Factor::Fermion {
-                site,
-                orbital: 0,
-                spin: Spin::Up,
-            })
-            .collect();
-        Space::new(factors).expect("Space::new")
-    }
+    use crate::testing::{binomial, spin_up_fermions};
 
     /// The sector of given occupations is the set of the states carrying
     /// them, ascending, and its size the product of the binomials.
     #[test]
     fn occupations_select_the_states_with_those_occupations() {
-        let space = fermions(7);
+        let space = spin_up_fermions(7);
         let ids: Vec<FactorId> = (0..7).map(FactorId::new).collect();
         let groups = [(&ids[..3], 2), (&ids[3..6], 1), (&ids[6..], 1)];
         let sector = Sector::from_occupations(&space, &groups).expect("sector");
@@ -193,7 +177,7 @@ mod tests {
     /// and the full band.
     #[test]
     fn a_single_group_gives_the_vacuum_and_the_full_band() {
-        let space = fermions(4);
+        let space = spin_up_fermions(4);
         let ids: Vec<FactorId> = (0..4).map(FactorId::new).collect();
         let vacuum = Sector::from_occupations(&space, &[(&ids[..], 0)]).expect("vacuum");
         assert_eq!(vacuum.states(), &[0]);
@@ -205,7 +189,7 @@ mod tests {
     /// outside the space and a space holding a boson are refused.
     #[test]
     fn occupations_must_cover_the_space_once() {
-        let space = fermions(4);
+        let space = spin_up_fermions(4);
         let ids: Vec<FactorId> = (0..4).map(FactorId::new).collect();
         let refused = |groups: &[(&[FactorId], usize)]| {
             matches!(
@@ -245,7 +229,7 @@ mod tests {
     #[test]
     fn occupations_beyond_the_budget_are_refused() {
         let ids: Vec<FactorId> = (0..60).map(FactorId::new).collect();
-        let space = fermions(60);
+        let space = spin_up_fermions(60);
         let err =
             Sector::from_occupations(&space, &[(&ids[..], 30)]).expect_err("beyond the budget");
         assert!(

@@ -407,45 +407,7 @@ mod tests {
     use super::*;
 
     use crate::basis::Sector;
-
-    /// The binomial coefficient.
-    fn binomial(n: usize, k: usize) -> usize {
-        (1..=k).fold(1, |acc, i| acc * (n - k + i) / i)
-    }
-
-    /// Two up and two down fermions, a boson with three levels and a
-    /// spin 1.
-    fn space() -> Space {
-        Space::new(vec![
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Up,
-            },
-            Factor::Fermion {
-                site: 1,
-                orbital: 0,
-                spin: Spin::Up,
-            },
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Down,
-            },
-            Factor::Fermion {
-                site: 1,
-                orbital: 0,
-                spin: Spin::Down,
-            },
-            Factor::Boson {
-                site: 0,
-                orbital: 0,
-                n_max: 2,
-            },
-            Factor::Spin { site: 0, s2: 2 },
-        ])
-        .expect("Space::new")
-    }
+    use crate::testing::{binomial, space};
 
     /// Fermion-only sectors have the binomial sizes and every state is
     /// found back at its position.

@@ -19,7 +19,7 @@ use crate::ops::Expr;
 /// which cuts the sectors the involution needs whole, nor with `Su2`,
 /// which needs the sectors of a fixed `Sz`. `Su2` resolves the total
 /// spin inside the sectors of a fixed `Sz`, which it takes itself when
-/// neither `Numbers` nor `Sz` is listed. `Translation` and `PointGroup`
+/// neither `Numbers` nor `Sz` is listed. `Translation` and `DihedralGroup`
 /// cut every Fock sector into momenta and irreducible representations;
 /// they come before `Su2`, which then diagonalizes `S^2` inside their
 /// blocks, and before `Involution`, which then splits their blocks by
@@ -81,30 +81,30 @@ pub const SYMMETRY_COMBINATIONS: [SupportedCombination; 41] = [
         SymmetryMethod::Translation,
     ]),
     // the point group
-    entry(&[SymmetryMethod::PointGroup]),
-    entry(&[SymmetryMethod::Numbers, SymmetryMethod::PointGroup]),
-    entry(&[SymmetryMethod::Sz, SymmetryMethod::PointGroup]),
+    entry(&[SymmetryMethod::DihedralGroup]),
+    entry(&[SymmetryMethod::Numbers, SymmetryMethod::DihedralGroup]),
+    entry(&[SymmetryMethod::Sz, SymmetryMethod::DihedralGroup]),
     entry(&[
         SymmetryMethod::Numbers,
         SymmetryMethod::Sz,
-        SymmetryMethod::PointGroup,
+        SymmetryMethod::DihedralGroup,
     ]),
-    entry(&[SymmetryMethod::Involution, SymmetryMethod::PointGroup]),
+    entry(&[SymmetryMethod::Involution, SymmetryMethod::DihedralGroup]),
     entry(&[
         SymmetryMethod::Numbers,
         SymmetryMethod::Involution,
-        SymmetryMethod::PointGroup,
+        SymmetryMethod::DihedralGroup,
     ]),
     entry(&[
         SymmetryMethod::Sz,
         SymmetryMethod::Involution,
-        SymmetryMethod::PointGroup,
+        SymmetryMethod::DihedralGroup,
     ]),
     entry(&[
         SymmetryMethod::Numbers,
         SymmetryMethod::Sz,
         SymmetryMethod::Involution,
-        SymmetryMethod::PointGroup,
+        SymmetryMethod::DihedralGroup,
     ]),
     // `S^2` and the momenta
     entry(&[SymmetryMethod::Su2, SymmetryMethod::Translation]),
@@ -125,27 +125,27 @@ pub const SYMMETRY_COMBINATIONS: [SupportedCombination; 41] = [
         SymmetryMethod::Translation,
     ]),
     // `S^2` and the point group
-    entry(&[SymmetryMethod::Su2, SymmetryMethod::PointGroup]),
+    entry(&[SymmetryMethod::Su2, SymmetryMethod::DihedralGroup]),
     entry(&[
         SymmetryMethod::Numbers,
         SymmetryMethod::Su2,
-        SymmetryMethod::PointGroup,
+        SymmetryMethod::DihedralGroup,
     ]),
     entry(&[
         SymmetryMethod::Sz,
         SymmetryMethod::Su2,
-        SymmetryMethod::PointGroup,
+        SymmetryMethod::DihedralGroup,
     ]),
     entry(&[
         SymmetryMethod::Numbers,
         SymmetryMethod::Sz,
         SymmetryMethod::Su2,
-        SymmetryMethod::PointGroup,
+        SymmetryMethod::DihedralGroup,
     ]),
     experimental(&[
         SymmetryMethod::AutoPartition,
         SymmetryMethod::Su2,
-        SymmetryMethod::PointGroup,
+        SymmetryMethod::DihedralGroup,
     ]),
 ];
 
@@ -172,8 +172,8 @@ pub enum SymmetryMethod {
     /// The momenta of a translation of the fermionic modes.
     Translation,
 
-    /// The irreducible representations of a point group.
-    PointGroup,
+    /// The irreducible representations of a dihedral group.
+    DihedralGroup,
 }
 
 /// The verification status of a combination of methods.
@@ -214,11 +214,11 @@ pub struct Symmetries {
 
     /// The images of the modes under the translation by one lattice
     /// spacing, for `SymmetryMethod::Translation` and for the rotation of
-    /// `SymmetryMethod::PointGroup`.
+    /// `SymmetryMethod::DihedralGroup`.
     pub rotation: Vec<FactorId>,
 
     /// The images of the modes under a reflection, for
-    /// `SymmetryMethod::PointGroup`.
+    /// `SymmetryMethod::DihedralGroup`.
     pub reflection: Vec<FactorId>,
 }
 
@@ -344,7 +344,7 @@ mod tests {
     #[test]
     fn experimental_and_unsupported_combinations() {
         let found = lookup_symmetry_combination(&[
-            SymmetryMethod::PointGroup,
+            SymmetryMethod::DihedralGroup,
             SymmetryMethod::AutoPartition,
             SymmetryMethod::Su2,
         ])
@@ -354,7 +354,7 @@ mod tests {
             &[
                 SymmetryMethod::AutoPartition,
                 SymmetryMethod::Su2,
-                SymmetryMethod::PointGroup
+                SymmetryMethod::DihedralGroup
             ]
         );
         assert_eq!(found.status, CombinationStatus::Experimental);
@@ -367,7 +367,7 @@ mod tests {
         let err = lookup_symmetry_combination(&[
             SymmetryMethod::Su2,
             SymmetryMethod::Translation,
-            SymmetryMethod::PointGroup,
+            SymmetryMethod::DihedralGroup,
         ])
         .expect_err("not in the table");
         assert!(

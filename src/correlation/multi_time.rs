@@ -374,17 +374,7 @@ mod tests {
     use crate::dense::eigh;
     use crate::greens::{iomega, lehmann_single};
     use crate::models::hubbard_chain;
-    use crate::testing::{atom, dense_weights, hubbard, ordered_diagonal, thermal};
-
-    /// The annihilator of the mode.
-    fn c(mode: usize) -> Expr {
-        Expr::new(Complex::ONE, vec![Elem::Annihilate(FactorId::new(mode))])
-    }
-
-    /// The creation operator of the mode.
-    fn cd(mode: usize) -> Expr {
-        Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(mode))])
-    }
+    use crate::testing::{atom, c, cd, dense_weights, hubbard, ordered_diagonal, thermal};
 
     /// The occupation of the mode.
     fn n(mode: usize) -> Expr {

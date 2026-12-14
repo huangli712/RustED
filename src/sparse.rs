@@ -338,6 +338,7 @@ mod tests {
     use super::*;
 
     use crate::testing::Rng;
+    use crate::testing::assert_close;
 
     /// A random index below `n`.
     fn pick(n: usize, rng: &mut Rng) -> usize {
@@ -523,20 +524,5 @@ mod tests {
             csr.bytes(),
             5 * (size_of::<usize>() + size_of::<Complex>()) + 4 * size_of::<usize>()
         );
-    }
-
-    /// Assert two matrices agree entry by entry.
-    fn assert_close(a: &Matrix, b: &Matrix, tol: f64) {
-        assert_eq!((a.nrows(), a.ncols()), (b.nrows(), b.ncols()));
-        for i in 0..a.nrows() {
-            for j in 0..a.ncols() {
-                assert!(
-                    (a.get(i, j) - b.get(i, j)).abs() <= tol,
-                    "({i}, {j}): {} vs {}",
-                    a.get(i, j),
-                    b.get(i, j)
-                );
-            }
-        }
     }
 }

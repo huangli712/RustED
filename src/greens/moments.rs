@@ -96,27 +96,9 @@ mod tests {
 
     use std::f64::consts::PI;
 
-    use crate::greens::{LehmannOpts, SingleParticleGreen};
+    use crate::greens::LehmannOpts;
 
-    use crate::greens::lehmann_single;
-
-    use crate::testing::{hubbard, thermal};
-
-    /// The Lehmann representation of all the channels among the first
-    /// `n` modes of the thermal state.
-    fn lehmann(state: &ThermalState, n: usize) -> SingleParticleGreen {
-        let channels = (0..n)
-            .flat_map(|a| (0..n).map(move |b| (FactorId::new(a), FactorId::new(b))))
-            .collect();
-        lehmann_single(
-            state,
-            LehmannOpts {
-                channels,
-                ..Default::default()
-            },
-        )
-        .expect("lehmann")
-    }
+    use crate::testing::{hubbard, lehmann, thermal};
 
     /// On the dimer the moments of the operator strings are those of
     /// the poles and the anticommutator, the retarded and the spectral

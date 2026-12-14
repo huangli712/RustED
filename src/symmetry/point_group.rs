@@ -37,7 +37,7 @@ pub enum DihedralIrrep {
 /// and a reflection of the fermionic modes, and the invariant
 /// subspaces of its irreducible representations: the eigenspaces of
 /// the reflection inside the sectors of the momenta.
-pub struct PointGroup {
+pub struct DihedralGroup {
     /// The rotation, the generator of the cyclic subgroup.
     rotation: Translation,
 
@@ -45,7 +45,7 @@ pub struct PointGroup {
     reflection: Translation,
 }
 
-impl PointGroup {
+impl DihedralGroup {
     /// The group generated on the `sector` of the `space` by the
     /// `rotation` and the `reflection`, permutations of the fermionic
     /// modes as in `Translation::new`: the reflection must square to
@@ -67,7 +67,7 @@ impl PointGroup {
         sector: &Sector,
         rotation: &[FactorId],
         reflection: &[FactorId],
-    ) -> Result<PointGroup, Error> {
+    ) -> Result<DihedralGroup, Error> {
         let rotation = Translation::new(space, sector, rotation)?;
         let reflection = Translation::new(space, sector, reflection)?;
         let turn = rotation.target();
@@ -79,16 +79,16 @@ impl PointGroup {
         for k in 0..turn.len() {
             if mirror[mirror[k]] != k {
                 return Err(Error::InvalidInput(
-                    "PointGroup::new: the reflection does not square to the identity".to_owned(),
+                    "DihedralGroup::new: the reflection does not square to the identity".to_owned(),
                 ));
             }
             if mirror[turn[mirror[k]]] != inverse[k] {
                 return Err(Error::InvalidInput(
-                    "PointGroup::new: the reflection does not invert the rotation".to_owned(),
+                    "DihedralGroup::new: the reflection does not invert the rotation".to_owned(),
                 ));
             }
         }
-        Ok(PointGroup {
+        Ok(DihedralGroup {
             rotation,
             reflection,
         })
@@ -160,7 +160,7 @@ impl PointGroup {
         };
         if !valid {
             return Err(Error::InvalidInput(format!(
-                "PointGroup::project: {irrep:?} is not an irreducible representation of D_{n}"
+                "DihedralGroup::project: {irrep:?} is not an irreducible representation of D_{n}"
             )));
         }
         Ok(self
@@ -269,19 +269,9 @@ mod tests {
     use crate::blocks::BlockBasis;
     use crate::diagonalization::{DiagOpts, Diagonalized};
     use crate::models::Model;
+    use crate::testing::{agree, ring};
 
     use crate::diagonalization::diagonalize;
-    use crate::models::hubbard_cluster;
-
-    /// A ring of `sites` Hubbard sites with the nearest-neighbour
-    /// hopping `t`, the interaction `u` and the chemical potential
-    /// `mu`; the spin-orbital `(i, sigma)` is the mode `2 i + sigma`.
-    fn ring(sites: usize, t: f64, u: f64, mu: f64) -> Model {
-        let eps = vec![0.0; sites];
-        let interactions = vec![u; sites];
-        let bonds: Vec<(usize, usize, f64)> = (0..sites).map(|i| (i, (i + 1) % sites, t)).collect();
-        hubbard_cluster(sites, &eps, &bonds, &interactions, mu).expect("ring")
-    }
 
     /// The rotation by one site of the modes of a ring of `sites`
     /// sites.
@@ -355,11 +345,6 @@ mod tests {
                 assert!((product.get(row, column) - Complex::from(expected)).abs() < tolerance);
             }
         }
-    }
-
-    /// Whether two sorted lists of eigenvalues agree value by value.
-    fn agree(a: &[f64], b: &[f64], tolerance: f64) -> bool {
-        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < tolerance)
     }
 
     /// The sign of the permutation of the occupied modes `2 site`
@@ -509,7 +494,7 @@ mod tests {
     fn single_particles_are_split_by_the_reflection() {
         let model = ring(4, 1.0, 4.0, 2.0);
         let sector = Sector::new(&model.space, &[Charge::NFermion(1)]).expect("sector");
-        let group = PointGroup::new(&model.space, &sector, &rotation_of(4), &reflection_of(4))
+        let group = DihedralGroup::new(&model.space, &sector, &rotation_of(4), &reflection_of(4))
             .expect("point group");
         assert_eq!(group.order(), 4);
         let irreps = group.irreps();
@@ -591,7 +576,7 @@ mod tests {
             for (up, down) in [(1, 1), (2, 1), (sites / 2, sites / 2)] {
                 let sector = Sector::new(&model.space, &[Charge::NUp(up), Charge::NDown(down)])
                     .expect("sector");
-                let group = PointGroup::new(
+                let group = DihedralGroup::new(
                     &model.space,
                     &sector,
                     &rotation_of(sites),
@@ -625,7 +610,7 @@ mod tests {
         let sector =
             Sector::new(&model.space, &[Charge::NUp(3), Charge::NDown(3)]).expect("sector");
         assert_eq!(sector.len(), 400);
-        let group = PointGroup::new(&model.space, &sector, &rotation_of(6), &reflection_of(6))
+        let group = DihedralGroup::new(&model.space, &sector, &rotation_of(6), &reflection_of(6))
             .expect("point group");
         let mut projections: Vec<Projection> = Vec::new();
         let mut partners: Vec<(usize, usize)> = Vec::new();
@@ -784,7 +769,7 @@ mod tests {
         let sector = Sector::new(&model.space, &[Charge::NUp(1)]).expect("sector");
         // the rotation is not a reflection
         assert!(matches!(
-            PointGroup::new(&model.space, &sector, &rotation_of(4), &rotation_of(4)),
+            DihedralGroup::new(&model.space, &sector, &rotation_of(4), &rotation_of(4)),
             Err(Error::InvalidInput(_))
         ));
         // a reflection of the spin-up modes only does not invert the
@@ -794,10 +779,10 @@ mod tests {
             .map(FactorId::new)
             .collect();
         assert!(matches!(
-            PointGroup::new(&model.space, &sector, &rotation_of(4), &up_only),
+            DihedralGroup::new(&model.space, &sector, &rotation_of(4), &up_only),
             Err(Error::InvalidInput(_))
         ));
-        let group = PointGroup::new(&model.space, &sector, &rotation_of(4), &reflection_of(4))
+        let group = DihedralGroup::new(&model.space, &sector, &rotation_of(4), &reflection_of(4))
             .expect("point group");
         for irrep in [
             DihedralIrrep::Two { momentum: 0 },
@@ -816,7 +801,7 @@ mod tests {
         // an odd ring has no momentum `pi`
         let five = ring(5, 1.0, 4.0, 2.0);
         let sector = Sector::new(&five.space, &[Charge::NUp(1)]).expect("sector");
-        let group = PointGroup::new(&five.space, &sector, &rotation_of(5), &reflection_of(5))
+        let group = DihedralGroup::new(&five.space, &sector, &rotation_of(5), &reflection_of(5))
             .expect("point group");
         assert!(matches!(
             group.project(&DihedralIrrep::One {

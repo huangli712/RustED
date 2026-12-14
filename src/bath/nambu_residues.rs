@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/bath/bath_nambu_residues.rs
+// File    : src/bath/nambu_residues.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the least squares residues of the levels of a Nambu star bath
 //           at fixed energies, the residuals of the model and the
@@ -15,7 +15,7 @@ use crate::error::Error;
 use crate::dense::eigh;
 use crate::greens::iomega;
 
-use super::bath_nambu::{MERGE, delta, hermitian_eigh};
+use super::nambu::{MERGE, delta, hermitian_eigh};
 
 /// The least squares solver of one real design shared by the data of
 /// many entries: the eigendecomposition of the normal matrix of its

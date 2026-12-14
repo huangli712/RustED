@@ -553,6 +553,7 @@ mod tests {
     use crate::basis::{Charge, FactorId, Spin};
     use crate::blocks::Projection;
     use crate::ops::{Coef, Term};
+    use crate::testing::assert_close;
 
     use crate::models::hubbard_chain;
     use crate::ops::hermitian_pair;
@@ -596,21 +597,6 @@ mod tests {
         for i in 0..dst.nrows() {
             for j in 0..dst.ncols() {
                 dst.add_to(i, j, src.get(i, j));
-            }
-        }
-    }
-
-    /// Assert two matrices agree entry by entry.
-    fn assert_close(a: &Matrix, b: &Matrix, tol: f64) {
-        assert_eq!((a.nrows(), a.ncols()), (b.nrows(), b.ncols()));
-        for i in 0..a.nrows() {
-            for j in 0..a.ncols() {
-                assert!(
-                    (a.get(i, j) - b.get(i, j)).abs() <= tol,
-                    "({i}, {j}): {} vs {}",
-                    a.get(i, j),
-                    b.get(i, j)
-                );
             }
         }
     }

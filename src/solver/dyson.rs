@@ -212,37 +212,16 @@ pub(super) fn output(
 mod tests {
     use super::*;
     use crate::ops::{Elem, Expr, constant};
+    use crate::testing::{matrices_agree, modes, none};
 
     use crate::dense::eigh;
     use crate::grid::uniform_grid;
 
-    use crate::basis::{Charge, Factor, FactorId, Space, Spin};
+    use crate::basis::Charge;
 
     use super::super::types::SolverMode;
 
     use super::super::spectrum::solve_impurity;
-
-    /// The space of `count` spinless fermionic modes and their ids.
-    fn modes(count: usize) -> (Space, Vec<FactorId>) {
-        let space = Space::new(
-            (0..count)
-                .map(|site| Factor::Fermion {
-                    site,
-                    orbital: 0,
-                    spin: Spin::Up,
-                })
-                .collect(),
-        )
-        .expect("space");
-        let ids = (0..count).map(FactorId::new).collect();
-        (space, ids)
-    }
-
-    /// The hybridization function vanishing identically: `count`
-    /// matrices of `orbitals x orbitals`.
-    fn none(orbitals: usize, count: usize) -> Vec<Matrix> {
-        vec![Matrix::zeros_shape(orbitals, orbitals); count]
-    }
 
     /// `- v^2 exp(-eps tau) / (1 + exp(-beta eps))`, the hybridization
     /// function of a bath level on the imaginary time, in a stable
@@ -255,18 +234,6 @@ mod tests {
             x.exp() / (1.0 + y.exp())
         };
         -v * v * fermi
-    }
-
-    /// Whether two lists of matrices agree entry by entry.
-    fn agree(found: &[Matrix], exact: &[Matrix], tolerance: f64) -> bool {
-        found.len() == exact.len()
-            && found.iter().zip(exact).all(|(f, e)| {
-                f.nrows() == e.nrows()
-                    && f.ncols() == e.ncols()
-                    && (0..f.nrows()).all(|i| {
-                        (0..f.ncols()).all(|j| (f.get(i, j) - e.get(i, j)).abs() < tolerance)
-                    })
-            })
     }
 
     /// The Fermi function.
@@ -330,7 +297,7 @@ mod tests {
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            mode: SolverMode::Spectrum,
+            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         let from_time = ImpurityInput {
@@ -346,15 +313,15 @@ mod tests {
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            mode: SolverMode::Spectrum,
+            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         let mut output = None;
         for input in [&from_axis, &from_time] {
             let solved = solve_impurity(input).expect("solution");
             assert_eq!(solved.baths[0].as_ref().expect("a bath").energies.len(), 1);
-            assert!(agree(&solved.g_iw, &exact, 1e-12));
-            assert!(agree(&solved.sigma_iw, &none(1, n), 1e-12));
+            assert!(matrices_agree(&solved.g_iw, &exact, 1e-12));
+            assert!(matrices_agree(&solved.sigma_iw, &none(1, n), 1e-12));
             output = Some(solved);
         }
         let output = output.expect("a solution");
@@ -403,7 +370,7 @@ mod tests {
             beta,
             mu,
             h_int,
-            mode: SolverMode::Spectrum,
+            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         let output = solve_impurity(&input).expect("solution");
@@ -437,8 +404,8 @@ mod tests {
                 (green, self_energy)
             })
             .unzip();
-        assert!(agree(&output.g_iw, &g, 1e-12));
-        assert!(agree(&output.sigma_iw, &sigma, 1e-12));
+        assert!(matrices_agree(&output.g_iw, &g, 1e-12));
+        assert!(matrices_agree(&output.sigma_iw, &sigma, 1e-12));
     }
 
     /// An off-diagonal hybridization is a star bath of Hermitian weights,
@@ -511,7 +478,7 @@ mod tests {
             beta,
             mu,
             h_int: h_int.clone(),
-            mode: SolverMode::Spectrum,
+            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         let fitted = solve_impurity(&input).expect("solution");
@@ -541,8 +508,8 @@ mod tests {
                 (green, self_energy)
             })
             .unzip();
-        assert!(agree(&fitted.g_iw, &g, 1e-9));
-        assert!(agree(&fitted.sigma_iw, &sigma, 1e-9));
+        assert!(matrices_agree(&fitted.g_iw, &g, 1e-9));
+        assert!(matrices_agree(&fitted.sigma_iw, &sigma, 1e-9));
         // the levels given directly, without any data
         let given = ImpurityInput {
             bath: BathMethod::MatrixStar(&levels),
@@ -555,8 +522,8 @@ mod tests {
             direct.matrix_bath.as_ref().expect("a matrix bath").residual,
             0.0
         );
-        assert!(agree(&direct.g_iw, &g, 1e-10));
-        assert!(agree(&direct.sigma_iw, &sigma, 1e-10));
+        assert!(matrices_agree(&direct.g_iw, &g, 1e-10));
+        assert!(matrices_agree(&direct.sigma_iw, &sigma, 1e-10));
         assert!(
             (direct.occupations[0] - fitted.occupations[0]).abs() < 1e-12
                 && (direct.occupations[1] - fitted.occupations[1]).abs() < 1e-12
@@ -574,7 +541,7 @@ mod tests {
         };
         let from_data = at_zero(BathMethod::Grid);
         let from_star = at_zero(BathMethod::MatrixStar(&levels));
-        assert!(agree(&from_star, &from_data, 1e-7));
+        assert!(matrices_agree(&from_star, &from_data, 1e-7));
         assert!(
             from_star
                 .iter()

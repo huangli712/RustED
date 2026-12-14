@@ -208,7 +208,7 @@ mod tests {
     use crate::testing::Rng;
 
     use crate::dense::eigh;
-    use crate::testing::{gap, hermitian, random};
+    use crate::testing::{gap, hermitian, product_by, random};
 
     /// The certification pairs the product with its candidate component
     /// by component: a product of another length is refused, an empty one
@@ -242,19 +242,6 @@ mod tests {
             text,
             "resolvent: the product returns 0 elements on a space of dimension 2"
         );
-    }
-
-    /// The product by the matrix `a`.
-    fn product(a: &Matrix) -> impl Fn(&[Complex]) -> Result<Vec<Complex>, Error> + '_ {
-        move |x| {
-            let mut y = vec![Complex::ZERO; a.nrows()];
-            for (i, y_i) in y.iter_mut().enumerate() {
-                for (j, &x_j) in x.iter().enumerate() {
-                    *y_i += a.get(i, j) * x_j;
-                }
-            }
-            Ok(y)
-        }
     }
 
     /// `(z - A)^-1 b` by the dense spectral decomposition.
@@ -304,7 +291,7 @@ mod tests {
             Complex::new(-1.0, -1.0),
         ];
         let solved =
-            resolvent(60, product(&a), &b, &zs, &ResolventOpts::default()).expect("resolvent");
+            resolvent(60, product_by(&a), &b, &zs, &ResolventOpts::default()).expect("resolvent");
         assert_eq!(solved.len(), zs.len());
         for (x, &z) in solved.iter().zip(&zs) {
             assert!(gap(x, &dense(&a, &b, z)) < 1e-12, "z = {z}");
@@ -326,7 +313,7 @@ mod tests {
             let zs = [Complex::new(0.4, 0.3 * sign)];
             assert!(
                 matches!(
-                    resolvent(60, product(&a), &b, &zs, &opts),
+                    resolvent(60, product_by(&a), &b, &zs, &opts),
                     Err(Error::NotConverged {
                         iterations: 3,
                         residual
@@ -383,7 +370,7 @@ mod tests {
             ([].as_slice(), [].as_slice(), ResolventOpts::default()),
         ] {
             assert!(matches!(
-                resolvent(n, product(&a), b, zs, &opts),
+                resolvent(n, product_by(&a), b, zs, &opts),
                 Err(Error::InvalidInput(_))
             ));
         }
@@ -393,7 +380,7 @@ mod tests {
             ..ResolventOpts::default()
         };
         assert!(matches!(
-            resolvent(n, product(&a), &b, &z, &opts),
+            resolvent(n, product_by(&a), &b, &z, &opts),
             Err(Error::CapacityExceeded {
                 requested,
                 limit
@@ -405,7 +392,7 @@ mod tests {
             ..ResolventOpts::default()
         };
         assert!(matches!(
-            resolvent(n, product(&a), &b, &z, &opts),
+            resolvent(n, product_by(&a), &b, &z, &opts),
             Err(Error::CapacityExceeded {
                 requested,
                 limit
@@ -450,7 +437,7 @@ mod tests {
                 budget,
                 ..ResolventOpts::default()
             };
-            let solved = resolvent(n, product(&a), &b, &zs, &opts).expect("resolvent");
+            let solved = resolvent(n, product_by(&a), &b, &zs, &opts).expect("resolvent");
             for (x, y) in solved.iter().zip(&exact) {
                 assert!(gap(x, y) < 1e-12, "krylov = {krylov}");
             }
@@ -461,7 +448,7 @@ mod tests {
             ..ResolventOpts::default()
         };
         assert!(matches!(
-            resolvent(n, product(&a), &b, &zs, &opts),
+            resolvent(n, product_by(&a), &b, &zs, &opts),
             Err(Error::CapacityExceeded {
                 requested,
                 limit
@@ -475,7 +462,7 @@ mod tests {
             ..ResolventOpts::default()
         };
         assert!(matches!(
-            resolvent(n, product(&a), &b, &zs, &opts),
+            resolvent(n, product_by(&a), &b, &zs, &opts),
             Err(Error::NotConverged { iterations: 8, .. })
         ));
     }
@@ -492,7 +479,7 @@ mod tests {
         for (n, real) in [(12, true), (20, false)] {
             let a = hermitian(n, real, &mut rng);
             let b = random(n, &mut rng);
-            let matvec = product(&a);
+            let matvec = product_by(&a);
             let solved = solve(&matvec, &b, &zs, 1e-12, n).expect("solve");
             assert_eq!(solved.len(), zs.len());
             for (x, &z) in solved.iter().zip(&zs) {
@@ -515,7 +502,7 @@ mod tests {
             .iter()
             .map(|&re| Complex::new(re, gamma))
             .collect();
-        let matvec = product(&a);
+        let matvec = product_by(&a);
         let solved = solve(&matvec, &b, &zs, 1e-6, n).expect("solve");
         for (x, &z) in solved.iter().zip(&zs) {
             let expected = dense(&a, &b, z);
@@ -540,7 +527,7 @@ mod tests {
         let (values, vectors) = eigh(&a).expect("eigh");
         let b: Vec<Complex> = (0..n).map(|r| vectors.get(r, 3)).collect();
         let z = Complex::new(0.9, 0.2);
-        let matvec = product(&a);
+        let matvec = product_by(&a);
         let solved = solve(&matvec, &b, &[z], 1e-12, n).expect("solve");
         let expected: Vec<Complex> = b
             .iter()
@@ -562,7 +549,7 @@ mod tests {
         let a = hermitian(n, false, &mut rng);
         let b = random(n, &mut rng);
         let zs = [Complex::new(0.4, 0.3)];
-        let matvec = product(&a);
+        let matvec = product_by(&a);
         assert!(matches!(
             solve(&matvec, &b, &zs, 1e-20, n),
             Err(Error::NotConverged {
@@ -602,7 +589,7 @@ mod tests {
         let a = hermitian(6, true, &mut rng);
         let b = random(6, &mut rng);
         let z = [Complex::new(0.5, 0.2)];
-        let matvec = product(&a);
+        let matvec = product_by(&a);
         for (zs, tolerance, max) in [
             (z, 1e-6, 0),
             (z, 0.0, 6),

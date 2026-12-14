@@ -453,7 +453,7 @@ mod tests {
     use crate::basis::{Charge, FactorId, Sector, Spin};
     use crate::blocks::BlockBasis;
     use crate::diagonalization::DiagOpts;
-    use crate::ops::{Action, Elem, Term};
+    use crate::ops::{Action, Elem};
     use crate::shard::Shard;
     use crate::symmetry::SymmetryMethod;
     use crate::symmetry::Translation;
@@ -467,20 +467,13 @@ mod tests {
 
     use crate::testing::hubbard;
     use crate::testing::hubbard_ring;
-    use crate::testing::{fock_blocks, ring_symmetries, ring_translation};
+    use crate::testing::{
+        fock_blocks, ring_symmetries, ring_translation, total_number, within_relative,
+    };
 
     use super::super::Path;
     use super::super::ftlm::{DISPATCHED, Run, ftlm, ftlm_as, ftlm_within};
     use super::super::ftlm_tail::{Tail, tail_as};
-
-    /// The operator of the total number of fermions of the `space`.
-    fn number(space: &Space) -> Expr {
-        Expr::from_terms(
-            (0..space.n_factors())
-                .map(|i| Term::new(Complex::ONE, vec![Elem::Number(FactorId::new(i))]))
-                .collect(),
-        )
-    }
 
     /// Through the entries the rows path and the transition table give
     /// the same sums and the same tail: the unit vectors of the sectors of
@@ -498,7 +491,7 @@ mod tests {
         let (a, b) = (FactorId::new(0), FactorId::new(1));
         let current = Expr::new(Complex::I, vec![Elem::Create(a), Elem::Annihilate(b)])
             + Expr::new(-Complex::I, vec![Elem::Create(b), Elem::Annihilate(a)]);
-        let observables = [number(&space), current];
+        let observables = [total_number(&space), current];
         let betas = [0.0, 1.0, 5.0];
         let table = ftlm_as(&h, &space, &blocks, &betas, &observables, &opts, true).expect("table");
         let rows = ftlm_as(&h, &space, &blocks, &betas, &observables, &opts, false).expect("rows");
@@ -578,7 +571,7 @@ mod tests {
         let (a, b) = (model.mode(0, Spin::Up), model.mode(1, Spin::Up));
         let current = Expr::new(Complex::I, vec![Elem::Create(a), Elem::Annihilate(b)])
             + Expr::new(-Complex::I, vec![Elem::Create(b), Elem::Annihilate(a)]);
-        let observables = [number(&model.space), current];
+        let observables = [total_number(&model.space), current];
         (model.space, model.hamiltonian, block, observables)
     }
 
@@ -668,14 +661,6 @@ mod tests {
                 requested: basis,
                 limit: free - 1
             }
-        );
-    }
-
-    /// The given `value` is within `1e-9` relative of `expected`.
-    fn within_relative(value: f64, expected: f64, what: &str) {
-        assert!(
-            (value - expected).abs() <= 1e-9 * value.abs(),
-            "{what}: {value} against {expected}"
         );
     }
 
@@ -793,7 +778,7 @@ mod tests {
     fn the_shards_of_the_samples_merge_into_the_whole() {
         let (space, h, blocks) = chain_of_shards();
         let betas = [0.5, 5.0];
-        let observables = [number(&space)];
+        let observables = [total_number(&space)];
         // random starts: 7 samples, a Krylov space of the dimension of every block
         let random = FtlmOpts {
             samples: 7,
@@ -1047,7 +1032,7 @@ mod tests {
     fn merge_refuses_what_it_cannot_take() {
         let (space, h, blocks) = chain_of_shards();
         let betas = [0.5, 5.0];
-        let observables = [number(&space)];
+        let observables = [total_number(&space)];
         let opts = FtlmOpts {
             samples: 4,
             krylov: 6,
@@ -1136,7 +1121,7 @@ mod tests {
             &two,
             &one,
             &betas,
-            &[number(&two)],
+            &[total_number(&two)],
             &sampled,
             shard(0, 2),
         )
@@ -1146,7 +1131,7 @@ mod tests {
             &two,
             &one,
             &betas,
-            &[number(&two)],
+            &[total_number(&two)],
             &units,
             shard(1, 2),
         )

@@ -98,63 +98,11 @@ mod tests {
     use crate::basis::{Factor, Space, Spin};
     use crate::ops::{Elem, Expr};
     use crate::solver::types::{BathMethod, SolverMode};
+    use crate::testing::{hubbard_site, matrices_agree, modes, none};
 
     use crate::greens::iomega;
     use crate::grid::uniform_grid;
     use crate::ops::constant;
-
-    /// The space of `count` spinless fermionic modes and their ids.
-    fn modes(count: usize) -> (Space, Vec<FactorId>) {
-        let space = Space::new(
-            (0..count)
-                .map(|site| Factor::Fermion {
-                    site,
-                    orbital: 0,
-                    spin: Spin::Up,
-                })
-                .collect(),
-        )
-        .expect("space");
-        let ids = (0..count).map(FactorId::new).collect();
-        (space, ids)
-    }
-
-    /// The space of one Hubbard site, the modes `(up, down)`, and their
-    /// ids.
-    fn atom() -> (Space, Vec<FactorId>) {
-        let space = Space::new(vec![
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Up,
-            },
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Down,
-            },
-        ])
-        .expect("space");
-        (space, vec![FactorId::new(0), FactorId::new(1)])
-    }
-
-    /// The hybridization function vanishing identically: `count`
-    /// matrices of `orbitals x orbitals`.
-    fn none(orbitals: usize, count: usize) -> Vec<Matrix> {
-        vec![Matrix::zeros_shape(orbitals, orbitals); count]
-    }
-
-    /// Whether two lists of matrices agree entry by entry.
-    fn agree(found: &[Matrix], exact: &[Matrix], tolerance: f64) -> bool {
-        found.len() == exact.len()
-            && found.iter().zip(exact).all(|(f, e)| {
-                f.nrows() == e.nrows()
-                    && f.ncols() == e.ncols()
-                    && (0..f.nrows()).all(|i| {
-                        (0..f.ncols()).all(|j| (f.get(i, j) - e.get(i, j)).abs() < tolerance)
-                    })
-            })
-    }
 
     /// The half-filled Hubbard atom has the atomic self-energy
     /// `Sigma(i omega) = U / 2 + U^2 / (4 i omega)`, the occupation
@@ -162,7 +110,7 @@ mod tests {
     #[test]
     fn the_half_filled_atom_has_the_atomic_self_energy() {
         let (u, beta, n) = (1.7, 12.0, 128);
-        let (space, ids) = atom();
+        let (space, ids) = hubbard_site();
         let h_int = Expr::new(
             Complex::from(u),
             vec![Elem::Number(ids[0]), Elem::Number(ids[1])],
@@ -180,7 +128,7 @@ mod tests {
             beta,
             mu: u / 2.0,
             h_int,
-            mode: SolverMode::Spectrum,
+            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         let output = FullSpectrumSolver.solve(&input).expect("solution");
@@ -203,7 +151,7 @@ mod tests {
             })
             .collect();
         assert!(
-            agree(&output.sigma_iw, &exact, 1e-12),
+            matrices_agree(&output.sigma_iw, &exact, 1e-12),
             "{:?}",
             output.sigma_iw[0]
         );
@@ -253,7 +201,7 @@ mod tests {
                 beta,
                 mu,
                 h_int: constant(Complex::ZERO),
-                mode: SolverMode::Spectrum,
+                mode: SolverMode::FullSpectrum,
                 ensemble: &[],
             };
             assert!(matches!(
@@ -275,7 +223,7 @@ mod tests {
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            mode: SolverMode::Spectrum,
+            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         assert!(matches!(
@@ -316,7 +264,7 @@ mod tests {
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            mode: SolverMode::Spectrum,
+            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         let on_grid = FullSpectrumSolver.solve(&input).expect("solution");
@@ -332,8 +280,8 @@ mod tests {
         let bath = direct.baths[0].as_ref().expect("a bath");
         assert_eq!(bath.energies.len(), 1);
         assert_eq!(bath.residual, 0.0);
-        assert!(agree(&direct.g_iw, &on_grid.g_iw, 1e-12));
-        assert!(agree(&direct.sigma_iw, &on_grid.sigma_iw, 1e-12));
+        assert!(matrices_agree(&direct.g_iw, &on_grid.g_iw, 1e-12));
+        assert!(matrices_agree(&direct.sigma_iw, &on_grid.sigma_iw, 1e-12));
         assert!((direct.occupations[0] - on_grid.occupations[0]).abs() < 1e-12);
         // the level fitted to the data, started from the grid
         let fitted = ImpurityInput {
@@ -344,8 +292,8 @@ mod tests {
         let bath = output.baths[0].as_ref().expect("a bath");
         assert_eq!(bath.energies.len(), 1);
         assert!(bath.residual < 1e-8, "{}", bath.residual);
-        assert!(agree(&output.g_iw, &on_grid.g_iw, 1e-6));
-        assert!(agree(&output.sigma_iw, &on_grid.sigma_iw, 1e-6));
+        assert!(matrices_agree(&output.g_iw, &on_grid.g_iw, 1e-6));
+        assert!(matrices_agree(&output.sigma_iw, &on_grid.sigma_iw, 1e-6));
     }
 
     /// A star bath without a list per mode or with a negative weight, a
@@ -369,7 +317,7 @@ mod tests {
             beta,
             mu: 0.0,
             h_int: constant(Complex::ZERO),
-            mode: SolverMode::Spectrum,
+            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         let one_list = ImpurityInput {
@@ -428,7 +376,7 @@ mod tests {
             beta,
             mu,
             h_int: Expr::new(Complex::from(eps), vec![Elem::Number(ids[0])]),
-            mode: SolverMode::Spectrum,
+            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         let output = FullSpectrumSolver.solve(&input).expect("solution");
@@ -528,7 +476,7 @@ mod tests {
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            mode: SolverMode::Spectrum,
+            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         let output = FullSpectrumSolver.solve(&input).expect("solution");

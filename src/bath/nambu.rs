@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/bath/bath_nambu.rs
+// File    : src/bath/nambu.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the star bath of a superconducting impurity in the Nambu
 //           spinor: its hybridization function and its bath fermions
@@ -137,51 +137,7 @@ pub(crate) fn couplings(residue: &Matrix) -> Result<Vec<Vec<Complex>>, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// `sum t t^dag` over the coupling vectors.
-    fn residue(couplings: &[Vec<Complex>]) -> Matrix {
-        let size = couplings[0].len();
-        let mut out = Matrix::zeros_shape(size, size);
-        for t in couplings {
-            for i in 0..size {
-                for j in 0..size {
-                    out.add_to(i, j, t[i] * t[j].conj());
-                }
-            }
-        }
-        out
-    }
-
-    /// Four coupling vectors with phases, of the spinor
-    /// `(c_up, c_down, c_up^dag, c_down^dag)` of one orbital.
-    fn vectors() -> Vec<Vec<Complex>> {
-        vec![
-            vec![
-                Complex::new(0.7, -0.2),
-                Complex::new(0.1, 0.5),
-                Complex::new(-0.3, 0.4),
-                Complex::new(0.6, 0.9),
-            ],
-            vec![
-                Complex::new(-0.4, 0.1),
-                Complex::new(0.2, -0.6),
-                Complex::new(0.5, 0.3),
-                Complex::new(0.1, -0.7),
-            ],
-            vec![
-                Complex::new(0.3, 0.8),
-                Complex::new(-0.6, -0.2),
-                Complex::new(0.2, 0.1),
-                Complex::new(-0.8, 0.4),
-            ],
-            vec![
-                Complex::new(0.9, -0.5),
-                Complex::new(0.4, 0.7),
-                Complex::new(-0.1, -0.3),
-                Complex::new(0.3, 0.6),
-            ],
-        ]
-    }
+    use crate::testing::{residue, vectors};
 
     #[test]
     fn the_hybridization_is_that_of_the_bath_fermions() {

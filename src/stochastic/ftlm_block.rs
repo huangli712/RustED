@@ -330,28 +330,21 @@ fn operator<'a>(
 mod tests {
     use super::*;
 
-    use crate::basis::{FactorId, Space, Spin};
+    use crate::basis::Spin;
     use crate::blocks::{BlockBasis, Kind};
-    use crate::ops::{Elem, Term};
+    use crate::ops::Elem;
     use crate::symmetry::SymmetryMethod;
 
     use crate::dense::{Matrix, eigh};
     use crate::symmetry::build_blocks;
 
-    use crate::testing::{fock_blocks, hubbard, hubbard_ring, ring_symmetries};
+    use crate::testing::{
+        close_loosely, fock_blocks, hubbard, hubbard_ring, ring_symmetries, total_number,
+    };
 
     use super::super::ftlm::FtlmOpts;
 
     use super::super::ftlm::ftlm;
-
-    /// The operator of the total number of fermions of the `space`.
-    fn number(space: &Space) -> Expr {
-        Expr::from_terms(
-            (0..space.n_factors())
-                .map(|i| Term::new(Complex::ONE, vec![Elem::Number(FactorId::new(i))]))
-                .collect(),
-        )
-    }
 
     /// `f(a)` of the Hermitian `a` by its dense eigendecomposition.
     fn function(a: &Matrix, f: impl Fn(f64) -> f64) -> Matrix {
@@ -379,15 +372,6 @@ mod tests {
         x.iter().zip(apply(a, y)).map(|(x, ax)| x.conj() * ax).sum()
     }
 
-    /// The given `value` is within `1e-11` relative of `expected`.
-    fn close(value: f64, expected: f64, what: &str) {
-        let missed = (value - expected).abs();
-        assert!(
-            missed <= 1e-11 * (1.0 + expected.abs()),
-            "{what}: {value} against {expected}"
-        );
-    }
-
     /// Random starts with a complete Krylov space give the dense sums
     /// over the same vectors, to `1e-12`, with the standard errors of the
     /// sampling.
@@ -395,7 +379,7 @@ mod tests {
     fn random_starts_with_a_complete_krylov_space_are_the_dense_sums() {
         let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
         let blocks = fock_blocks(&space);
-        let op = number(&space);
+        let op = total_number(&space);
         let opts = FtlmOpts {
             samples: 7,
             krylov: 16,
@@ -449,11 +433,11 @@ mod tests {
                 }
             }
             let (u, u2, average) = (a / z, b / z, o / z);
-            close(found.partition.mean, z, "Z");
-            close(found.energy.mean, u, "E");
-            close(found.heat.mean, beta * beta * (u2 - u * u), "C");
-            close(found.entropy.mean, z.ln() + beta * (u - e_ref), "S");
-            close(found.observables[0].mean, average, "<O>");
+            close_loosely(found.partition.mean, z, "Z");
+            close_loosely(found.energy.mean, u, "E");
+            close_loosely(found.heat.mean, beta * beta * (u2 - u * u), "C");
+            close_loosely(found.entropy.mean, z.ln() + beta * (u - e_ref), "S");
+            close_loosely(found.observables[0].mean, average, "<O>");
             let errors = [
                 found.partition.error,
                 found.energy.error,

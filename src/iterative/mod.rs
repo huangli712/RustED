@@ -14,7 +14,7 @@ mod propagate;
 mod resolvent;
 
 pub use arnoldi::{ArnoldiOpts, ArnoldiResolvent};
-pub use eigensolver::{Eigenpairs, Eigensolver, EigensolverOpts};
+pub use eigensolver::{EigenMethod, Eigenpairs, EigensolverOpts};
 pub use propagate::{Propagated, PropagatorOpts};
 pub use resolvent::ResolventOpts;
 

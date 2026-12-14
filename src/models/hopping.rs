@@ -323,18 +323,9 @@ mod tests {
 
     use crate::basis::{Charge, Sector, Space};
     use crate::dense::Matrix;
-    use crate::models::Model;
+    use crate::testing::{distance, hamiltonian_block, hermiticity};
 
     use crate::models::hubbard_peierls;
-
-    /// The dense Hamiltonian of the model on the sector of the charges.
-    fn block(model: &Model, charges: &[Charge]) -> Matrix {
-        let sector = Sector::new(&model.space, charges).expect("sector");
-        model
-            .hamiltonian
-            .assemble(&model.space, &sector, &sector, 0.0)
-            .expect("assemble")
-    }
 
     /// The dense matrix of an operator on the sector of the charges of
     /// `sites` sites with one mode of each spin.
@@ -344,20 +335,6 @@ mod tests {
         operator
             .assemble(&space, &sector, &sector, 0.0)
             .expect("assemble")
-    }
-
-    /// The largest distance between two matrices.
-    fn distance(a: &Matrix, b: &Matrix) -> f64 {
-        (0..a.nrows())
-            .flat_map(|i| (0..a.ncols()).map(move |j| (a.get(i, j) - b.get(i, j)).abs()))
-            .fold(0.0, f64::max)
-    }
-
-    /// The largest departure of a matrix from Hermiticity.
-    fn hermiticity(m: &Matrix) -> f64 {
-        (0..m.nrows())
-            .flat_map(|i| (0..m.ncols()).map(move |j| (m.get(i, j) - m.get(j, i).conj()).abs()))
-            .fold(0.0, f64::max)
     }
 
     /// The matrix `x a + y b + z c`.
@@ -430,7 +407,7 @@ mod tests {
         };
         let (u, mu) = ([4.0; 9], 0.5);
         let hamiltonian = |axis: usize, a: f64| {
-            block(
+            hamiltonian_block(
                 &hubbard_peierls(&lattice, &hopping, &u, mu, axis, a).expect("model"),
                 &charges,
             )

@@ -397,8 +397,7 @@ mod tests {
     use crate::basis::{Charge, Factor, FactorId, Sector, Spin};
     use crate::blocks::{BlockBasis, Kind, Projection};
     use crate::diagonalization::{DiagOpts, ThermalState};
-    use crate::models::{Heisenberg, Model};
-    use crate::ops::{Action, Allocations, Elem, Term};
+    use crate::ops::{Action, Allocations, Elem};
     use crate::symmetry::SymmetryMethod;
     use crate::symmetry::Translation;
 
@@ -408,7 +407,7 @@ mod tests {
     use crate::budget::dense;
     use crate::dense::{Matrix, eigh};
     use crate::diagonalization::diagonalize;
-    use crate::models::{heisenberg_model, hubbard_chain};
+    use crate::models::hubbard_chain;
     use crate::ops::{allocations, forget_allocations};
     use crate::symmetry::build_blocks;
 
@@ -416,31 +415,14 @@ mod tests {
 
     use crate::testing::hubbard;
     use crate::testing::hubbard_ring;
-    use crate::testing::{fock_blocks, ring_symmetries, ring_translation, structured};
+    use crate::testing::{
+        chain_in_field, close_loosely, fock_blocks, ring_symmetries, ring_translation, structured,
+        table_bytes, total_number, within_relative,
+    };
 
     use super::super::ftlm_tail::Tail;
 
     use super::super::ftlm_tail::{ftlm_tail, tail_within};
-
-    /// The operator of the total number of fermions of the `space`.
-    fn number(space: &Space) -> Expr {
-        Expr::from_terms(
-            (0..space.n_factors())
-                .map(|i| Term::new(Complex::ONE, vec![Elem::Number(FactorId::new(i))]))
-                .collect(),
-        )
-    }
-
-    /// The spin-1/2 Heisenberg chain of `sites` sites, open bonds of the
-    /// exchange `1`, in the field `field` along `S^z`.
-    fn chain(sites: usize, field: f64) -> Model {
-        heisenberg_model(&Heisenberg {
-            sites: vec![1; sites],
-            bonds: (0..sites - 1).map(|i| (i, i + 1, 1.0, 1.0)).collect(),
-            field,
-        })
-        .expect("model")
-    }
 
     /// The exact `<H>` and `<O>` of the Fock `sector` at the inverse
     /// temperature `beta`.
@@ -459,15 +441,6 @@ mod tests {
         (a / z, b / z)
     }
 
-    /// The given `value` is within `1e-11` relative of `expected`.
-    fn close(value: f64, expected: f64, what: &str) {
-        let missed = (value - expected).abs();
-        assert!(
-            missed <= 1e-11 * (1.0 + expected.abs()),
-            "{what}: {value} against {expected}"
-        );
-    }
-
     /// With the unit basis vectors and a complete Krylov space the method
     /// is exact and carries no error: the thermodynamics and the
     /// expectation values are those of the thermal state, at infinite
@@ -476,7 +449,7 @@ mod tests {
     fn basis_starts_with_a_complete_krylov_space_are_the_thermal_state() {
         let (space, h) = hubbard(3, 1.0, 4.0, 2.0);
         let blocks = fock_blocks(&space);
-        let op = number(&space);
+        let op = total_number(&space);
         let opts = FtlmOpts {
             start: StartKind::Basis,
             ..FtlmOpts::default()
@@ -504,16 +477,16 @@ mod tests {
                 }
             }
             let (u, u2) = (a / z, b / z);
-            close(found.partition.mean, z, "Z");
-            close(found.energy.mean, u, "E");
-            close(found.heat.mean, beta * beta * (u2 - u * u), "C");
+            close_loosely(found.partition.mean, z, "Z");
+            close_loosely(found.energy.mean, u, "E");
+            close_loosely(found.heat.mean, beta * beta * (u2 - u * u), "C");
             // `S = ln Z + beta (U - E_min)`, `Z` on the scale of `E_min`
-            close(
+            close_loosely(
                 found.entropy.mean,
                 z.ln() + beta * (u - state.energy_min()),
                 "S",
             );
-            close(
+            close_loosely(
                 found.observables[0].mean,
                 state.expectation(&op).expect("expectation").re,
                 "<O>",
@@ -535,7 +508,7 @@ mod tests {
                     assert_eq!(found.heat.mean, 0.0);
                 }
                 Some(free) => {
-                    close(free.mean, state.energy_min() - z.ln() / beta, "F");
+                    close_loosely(free.mean, state.energy_min() - z.ln() / beta, "F");
                     assert_eq!(free.error, 0.0);
                 }
             }
@@ -546,7 +519,7 @@ mod tests {
     /// standard errors of the exact values, their mean within two
     /// standard errors of that mean.
     fn within_the_error_bars(sites: usize, samples: usize, krylov: usize, seeds: &[u64]) {
-        let model = chain(sites, 0.3);
+        let model = chain_in_field(sites, 0.3);
         let (space, h) = (&model.space, &model.hamiltonian);
         let blocks = [BlockBasis::Fock(
             Sector::new(space, &[Charge::Sz2((sites % 2) as isize)]).expect("sector"),
@@ -620,7 +593,7 @@ mod tests {
     /// ten times the scatter here; two hundred seeds give the ratio 0.98.
     #[test]
     fn the_error_of_the_entropy_is_that_of_the_scatter_of_the_seeds() {
-        let model = chain(9, 0.3);
+        let model = chain_in_field(9, 0.3);
         let (space, h) = (&model.space, &model.hamiltonian);
         let blocks = [BlockBasis::Fock(
             Sector::new(space, &[Charge::Sz2(1)]).expect("sector"),
@@ -670,7 +643,7 @@ mod tests {
     fn the_error_bars_shrink_as_the_square_root_of_the_samples() {
         let (space, h) = hubbard(3, 1.0, 4.0, 2.0);
         let blocks = fock_blocks(&space);
-        let op = number(&space);
+        let op = total_number(&space);
         // the Krylov basis of one vector of the largest block, twenty
         // states, is 6400 bytes: the budget of one vector at a time
         let one_at_a_time = 6400;
@@ -917,14 +890,6 @@ mod tests {
         forget_allocations();
     }
 
-    /// The bytes of the sparse matrix of `expr` on the `sector`, built
-    /// with ample allowances.
-    fn table_bytes(space: &Space, expr: &Expr, sector: &Sector) -> usize {
-        Action::within(space, expr, sector, true, usize::MAX, usize::MAX, true)
-            .expect("table")
-            .bytes()
-    }
-
     /// The bytes of the compiled adjoint of `expr` on the `sector`: the
     /// rows path with the table refused, the smallest representation.
     fn rows_bytes(space: &Space, expr: &Expr, sector: &Sector) -> usize {
@@ -1009,7 +974,7 @@ mod tests {
             &space,
             &blocks,
             &[0.5, 1.0, 2.0],
-            &[number(&space), number(&space)],
+            &[total_number(&space), total_number(&space)],
             &opts,
             Run {
                 limits,
@@ -1138,7 +1103,7 @@ mod tests {
         let (space, h) = hubbard(3, 1.0, 4.0, 2.0);
         let blocks: Vec<BlockBasis> = fock_blocks(&space)[3..4].to_vec();
         let sector = blocks[0].sector();
-        let op = number(&space);
+        let op = total_number(&space);
         let (h_rows, op_rows) = (
             rows_bytes(&space, &h, sector),
             rows_bytes(&space, &op, sector),
@@ -1448,14 +1413,6 @@ mod tests {
             }
         );
         assert_eq!(dispatched().len(), 1);
-    }
-
-    /// The given `value` is within `1e-9` relative of `expected`.
-    fn within_relative(value: f64, expected: f64, what: &str) {
-        assert!(
-            (value - expected).abs() <= 1e-9 * value.abs(),
-            "{what}: {value} against {expected}"
-        );
     }
 
     /// Above `PARALLEL_ROWS` the rows path takes the threads, and the

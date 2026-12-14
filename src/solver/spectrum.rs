@@ -8,8 +8,8 @@
 
 use crate::error::Error;
 use crate::solver::full_spectrum::FullSpectrumSolver;
-use crate::solver::lanczos::LanczosSolver;
-use crate::solver::t0::GroundStateSolver;
+use crate::solver::ground_state::GroundStateSolver;
+use crate::solver::lanczos_solver::LanczosSolver;
 use crate::solver::types::{ImpurityInput, ImpurityOutput, ImpuritySolver, SolverMode};
 
 /// The solver of the `mode` of the `input`.
@@ -18,7 +18,7 @@ use crate::solver::types::{ImpurityInput, ImpurityOutput, ImpuritySolver, Solver
 /// Returns the errors of the solver.
 pub fn solve_impurity(input: &ImpurityInput) -> Result<ImpurityOutput, Error> {
     match input.mode {
-        SolverMode::Spectrum => FullSpectrumSolver.solve(input),
+        SolverMode::FullSpectrum => FullSpectrumSolver.solve(input),
         SolverMode::GroundState => GroundStateSolver::default().solve(input),
         SolverMode::Lanczos => LanczosSolver::default().solve(input),
     }

@@ -255,7 +255,7 @@ mod tests {
 
     use crate::basis::{Factor, FactorId, Spin};
     use crate::ops::{Elem, Term};
-    use crate::testing::{fock_blocks, hubbard};
+    use crate::testing::{fock_blocks, hubbard, whole};
 
     /// A single fermionic mode: its space.
     fn one_mode() -> Space {
@@ -270,12 +270,6 @@ mod tests {
     /// The one block of the whole `space`.
     fn whole_block(space: &Space) -> Vec<BlockBasis> {
         vec![BlockBasis::Fock(Sector::new(space, &[]).expect("sector"))]
-    }
-
-    /// The matrix of the expression on the whole `space`.
-    fn whole(space: &Space, expr: &Expr) -> Matrix {
-        let all = Sector::new(space, &[]).expect("sector");
-        expr.assemble(space, &all, &all, 0.0).expect("assemble")
     }
 
     /// The largest distance between two sorted spectra of equal length.

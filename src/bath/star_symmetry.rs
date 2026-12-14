@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/bath/bath_symmetry.rs
+// File    : src/bath/star_symmetry.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the symmetries of a star bath: the average over a symmetry
 //           group and a field that breaks the symmetry
@@ -123,13 +123,13 @@ impl Element {
 fn check(levels: &[(f64, Matrix)]) -> Result<usize, Error> {
     let Some((eps, first)) = levels.first() else {
         return Err(Error::InvalidInput(
-            "bath_symmetry: a bath without a level".to_owned(),
+            "star_symmetry: a bath without a level".to_owned(),
         ));
     };
     let order = first.nrows();
     if order == 0 || first.ncols() != order || !eps.is_finite() {
         return Err(Error::InvalidInput(
-            "bath_symmetry: finite energies and square weights of one order".to_owned(),
+            "star_symmetry: finite energies and square weights of one order".to_owned(),
         ));
     }
     let largest = levels
@@ -139,19 +139,19 @@ fn check(levels: &[(f64, Matrix)]) -> Result<usize, Error> {
     for (eps, weight) in levels {
         if !eps.is_finite() || weight.nrows() != order || weight.ncols() != order {
             return Err(Error::InvalidInput(
-                "bath_symmetry: finite energies and square weights of one order".to_owned(),
+                "star_symmetry: finite energies and square weights of one order".to_owned(),
             ));
         }
         if weight.raw().iter().any(|z| !z.is_finite()) {
             return Err(Error::InvalidInput(
-                "bath_symmetry: the elements of a weight are finite".to_owned(),
+                "star_symmetry: the elements of a weight are finite".to_owned(),
             ));
         }
         for a in 0..order {
             for b in 0..order {
                 if (weight.get(a, b) - weight.get(b, a).conj()).abs() > 1e-12 * (1.0 + largest) {
                     return Err(Error::InvalidInput(
-                        "bath_symmetry: the weights are Hermitian".to_owned(),
+                        "star_symmetry: the weights are Hermitian".to_owned(),
                     ));
                 }
             }
@@ -165,7 +165,7 @@ fn check(levels: &[(f64, Matrix)]) -> Result<usize, Error> {
 fn signed(permutation: &BathPermutation, order: usize, what: &str) -> Result<Matrix, Error> {
     if permutation.targets.len() != order || permutation.signs.len() != order {
         return Err(Error::InvalidInput(format!(
-            "bath_symmetry: the {what} is defined on the {order} orbitals, got {} targets and {} signs",
+            "star_symmetry: the {what} is defined on the {order} orbitals, got {} targets and {} signs",
             permutation.targets.len(),
             permutation.signs.len()
         )));
@@ -179,13 +179,13 @@ fn signed(permutation: &BathPermutation, order: usize, what: &str) -> Result<Mat
     {
         if target >= order || seen[target] {
             return Err(Error::InvalidInput(format!(
-                "bath_symmetry: the targets of the {what} are a permutation of the orbitals, the orbital {i} repeats {target}"
+                "star_symmetry: the targets of the {what} are a permutation of the orbitals, the orbital {i} repeats {target}"
             )));
         }
         seen[target] = true;
         if !sign.is_finite() || (sign.abs() - 1.0).abs() > 1e-12 {
             return Err(Error::InvalidInput(format!(
-                "bath_symmetry: the signs of the {what} are 1 or -1, got {sign}"
+                "star_symmetry: the signs of the {what} are 1 or -1, got {sign}"
             )));
         }
     }
@@ -202,7 +202,7 @@ fn generators(
         BathGroupAction::SpinFlip => {
             if !order.is_multiple_of(2) {
                 return Err(Error::InvalidInput(format!(
-                    "bath_symmetry: the spin flip pairs the orbitals, an even number is needed, got {order}"
+                    "star_symmetry: the spin flip pairs the orbitals, an even number is needed, got {order}"
                 )));
             }
             let permutation = BathPermutation {
@@ -222,7 +222,7 @@ fn generators(
         BathGroupAction::ParticleHole { mu, orbitals } => {
             if !mu.is_finite() {
                 return Err(Error::InvalidInput(format!(
-                    "bath_symmetry: a finite chemical potential, got {mu}"
+                    "star_symmetry: a finite chemical potential, got {mu}"
                 )));
             }
             Ok(vec![(
@@ -243,7 +243,7 @@ fn generators(
         BathGroupAction::Composite(actions) => {
             if actions.is_empty() {
                 return Err(Error::InvalidInput(
-                    "bath_symmetry: a composite of no action".to_owned(),
+                    "star_symmetry: a composite of no action".to_owned(),
                 ));
             }
             let mut out = Vec::new();
@@ -267,7 +267,7 @@ fn group(action: &BathGroupAction, order: usize) -> Result<Group, Error> {
                 Some(first) if (first - next).abs() <= 1e-12 * (1.0 + first.abs()) => {}
                 Some(first) => {
                     return Err(Error::InvalidInput(format!(
-                        "bath_symmetry: one chemical potential for the particle-hole elements, got {first} and {next}"
+                        "star_symmetry: one chemical potential for the particle-hole elements, got {first} and {next}"
                     )));
                 }
             }
@@ -285,7 +285,7 @@ fn group(action: &BathGroupAction, order: usize) -> Result<Group, Error> {
                 elements.push(product);
                 if elements.len() > MAX_GROUP {
                     return Err(Error::InvalidInput(format!(
-                        "bath_symmetry: the group has more than {MAX_GROUP} elements"
+                        "star_symmetry: the group has more than {MAX_GROUP} elements"
                     )));
                 }
             }

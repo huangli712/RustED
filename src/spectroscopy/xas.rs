@@ -108,8 +108,7 @@ mod tests {
     use fir::complex::Complex;
 
     use crate::atomic::{CoulombTensor, SlaterShell, SlaterShells};
-    use crate::basis::{Factor, FactorId, Sector, Space, Spin, State};
-    use crate::blocks::BlockBasis;
+    use crate::basis::{FactorId, Sector, Space, State};
     use crate::dense::Matrix;
     use crate::diagonalization::{DiagOpts, diagonalize};
     use crate::lineshape::line;
@@ -119,6 +118,10 @@ mod tests {
         IncidentLight, RixsOpts, TransientState, Transition, TransitionKind, incoming_operators,
         spectroscopy_sectors,
     };
+    use crate::testing::{
+        blocks, diagonal, excitation, fermions, lorentzian, number_operator, pair, stepped_grid,
+        trapezoid,
+    };
 
     use crate::atomic::{coulomb_expr, spin_orbit};
     use crate::dense::eigh;
@@ -126,71 +129,9 @@ mod tests {
     use crate::spectroscopy::{rixs, rixs_transient, xas_lanczos, xas_transient};
     use crate::testing::coherent_levels;
 
-    /// A space of `n` fermionic modes on one site.
-    fn fermions(n: usize) -> Space {
-        let factors = (0..n)
-            .map(|a| Factor::Fermion {
-                site: 0,
-                orbital: a,
-                spin: Spin::Up,
-            })
-            .collect();
-        Space::new(factors).expect("Space::new")
-    }
-
-    /// The Fock blocks of the `sectors`.
-    fn blocks(sectors: &[Sector]) -> Vec<BlockBasis> {
-        sectors.iter().cloned().map(BlockBasis::Fock).collect()
-    }
-
-    /// A uniform grid from `start` by the `step`.
-    fn grid(start: f64, step: f64, count: usize) -> Vec<f64> {
-        (0..count).map(|k| start + step * k as f64).collect()
-    }
-
-    /// The trapezoid integral of `y` on a uniform grid of the `step`.
-    fn trapezoid(y: &[f64], step: f64) -> f64 {
-        step * (y.iter().sum::<f64>() - 0.5 * (y[0] + y[y.len() - 1]))
-    }
-
     /// The Gaussian of the standard deviation `sigma` at `x`.
     fn gaussian(x: f64, sigma: f64) -> f64 {
         (-x * x / (2.0 * sigma * sigma)).exp() / (sigma * (2.0 * PI).sqrt())
-    }
-
-    /// The Lorentzian of the half width `eta` at `x`.
-    fn lorentzian(x: f64, eta: f64) -> f64 {
-        eta / (PI * (x * x + eta * eta))
-    }
-
-    /// `coef` times the number operator of the mode `a`.
-    fn number(coef: f64, a: usize) -> Expr {
-        Expr::from_terms(vec![Term::new(
-            Complex::from(coef),
-            vec![Elem::Number(FactorId::new(a))],
-        )])
-    }
-
-    /// `coef` times the product of the number operators of `a` and `b`.
-    fn pair(coef: f64, a: usize, b: usize) -> Expr {
-        Expr::from_terms(vec![Term::new(
-            Complex::from(coef),
-            vec![
-                Elem::Number(FactorId::new(a)),
-                Elem::Number(FactorId::new(b)),
-            ],
-        )])
-    }
-
-    /// `c_a^dag c_b`.
-    fn excitation(a: usize, b: usize) -> Expr {
-        Expr::from_terms(vec![Term::new(
-            Complex::ONE,
-            vec![
-                Elem::Create(FactorId::new(a)),
-                Elem::Annihilate(FactorId::new(b)),
-            ],
-        )])
     }
 
     /// The free ion with one electron in a `p` shell over a full `s`
@@ -217,8 +158,8 @@ mod tests {
         .expect("coulomb");
         let h = coulomb
             + Expr::from_one_body(&space, &valence, &spin_orbit(1, zeta)).expect("spin orbit")
-            + number(-5.0, 6)
-            + number(-5.0, 7);
+            + number_operator(-5.0, 6)
+            + number_operator(-5.0, 7);
         let transition = Transition {
             core,
             valence,
@@ -246,7 +187,7 @@ mod tests {
     fn a_lone_level_gives_one_line() {
         let space = fermions(2);
         // the valence level at `-1`, the core level at `-5`
-        let h = number(-1.0, 0) + number(-5.0, 1);
+        let h = number_operator(-1.0, 0) + number_operator(-5.0, 1);
         let opts = DiagOpts::default();
         let first = diagonalize(
             &h,
@@ -266,7 +207,7 @@ mod tests {
         let d = excitation(0, 1);
 
         // `2001` points by `0.01` from `-6` to `14`, the line at `4`
-        let omega = grid(-6.0, 0.01, 2001);
+        let omega = stepped_grid(-6.0, 0.01, 2001);
         let opts = XasOpts {
             omega: omega.clone(),
             edge: 0.0,
@@ -308,7 +249,11 @@ mod tests {
     fn the_hubbard_atom_has_two_lines() {
         let space = fermions(4);
         let (u, mu, beta, edge) = (4.0, 0.7, 5.0, 1.3);
-        let h = pair(u, 0, 1) + number(-mu, 0) + number(-mu, 1) + number(-5.0, 2) + number(-5.0, 3);
+        let h = pair(u, 0, 1)
+            + number_operator(-mu, 0)
+            + number_operator(-mu, 1)
+            + number_operator(-5.0, 2)
+            + number_operator(-5.0, 3);
         let opts = DiagOpts::default();
         // the initial states: no valence electron, or one, over the full
         // core shell
@@ -347,7 +292,7 @@ mod tests {
 
         // `1861` points by `0.005` from `3` to `12.3`: the lines at
         // `5.6` and `9.6`, ten points per standard deviation
-        let omega = grid(3.0, 0.005, 1861);
+        let omega = stepped_grid(3.0, 0.005, 1861);
         let opts = XasOpts {
             omega: omega.clone(),
             edge,
@@ -410,7 +355,11 @@ mod tests {
     fn the_collector_gives_the_lines_of_the_absorption() {
         let space = fermions(4);
         let (u, mu, beta) = (4.0, 0.7, 5.0);
-        let h = pair(u, 0, 1) + number(-mu, 0) + number(-mu, 1) + number(-5.0, 2) + number(-5.0, 3);
+        let h = pair(u, 0, 1)
+            + number_operator(-mu, 0)
+            + number_operator(-mu, 1)
+            + number_operator(-5.0, 2)
+            + number_operator(-5.0, 3);
         let opts = DiagOpts::default();
         let first = diagonalize(
             &h,
@@ -465,7 +414,7 @@ mod tests {
             }
             // the spectrum is the sum of the lines under the line shape
             let opts = XasOpts {
-                omega: grid(3.0, 0.005, 1861),
+                omega: stepped_grid(3.0, 0.005, 1861),
                 edge,
                 cutoff,
                 broadening: Broadening::Lorentzian(0.2),
@@ -507,7 +456,7 @@ mod tests {
         .expect("state");
         let hole = diagonalize(&h, &space, &blocks(&holes), &opts).expect("hole");
         let opts = XasOpts {
-            omega: grid(-1.0, 0.05, 201),
+            omega: stepped_grid(-1.0, 0.05, 201),
             edge: 0.0,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.2),
@@ -575,7 +524,7 @@ mod tests {
     #[test]
     fn bad_options_are_refused() {
         let space = fermions(2);
-        let h = number(-1.0, 0) + number(-5.0, 1);
+        let h = number_operator(-1.0, 0) + number_operator(-5.0, 1);
         let opts = DiagOpts::default();
         let first = diagonalize(
             &h,
@@ -643,7 +592,7 @@ mod tests {
         // another space
         let other = fermions(3);
         let foreign = diagonalize(
-            &(number(-1.0, 0) + number(-5.0, 1) + number(-5.0, 2)),
+            &(number_operator(-1.0, 0) + number_operator(-5.0, 1) + number_operator(-5.0, 2)),
             &other,
             &blocks(&[Sector::from_states(&other, vec![0b001, 0b010, 0b100]).expect("sector")]),
             &opts,
@@ -664,7 +613,7 @@ mod tests {
     fn the_table_of_the_widths_takes_the_position_of_the_line() {
         let space = fermions(3);
         // the valence levels at `-1` and `1`, the core level at `-5`
-        let h = number(-1.0, 0) + number(1.0, 1) + number(-5.0, 2);
+        let h = number_operator(-1.0, 0) + number_operator(1.0, 1) + number_operator(-5.0, 2);
         let opts = DiagOpts::default();
         let first = diagonalize(
             &h,
@@ -680,7 +629,7 @@ mod tests {
         let d = excitation(0, 2) + excitation(1, 2);
         // the lines at `edge - 1 + 5 = 1` and `edge + 1 + 5 = 3`
         let opts = XasOpts {
-            omega: grid(-4.0, 0.01, 1201),
+            omega: stepped_grid(-4.0, 0.01, 1201),
             edge: -3.0,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.3),
@@ -816,15 +765,6 @@ mod tests {
         Sector::from_states(space, states).expect("sector")
     }
 
-    /// The diagonal matrix of the `entries`.
-    fn diagonal(entries: &[f64]) -> Matrix {
-        let mut m = Matrix::zeros(entries.len());
-        for (k, &e) in entries.iter().enumerate() {
-            m.set(k, k, Complex::from(e));
-        }
-        m
-    }
-
     /// The density matrix of the thermal state at the instant: per block
     /// the populations on the diagonal of the eigenbasis.
     fn thermal(state: &ThermalState) -> TransientState {
@@ -842,7 +782,11 @@ mod tests {
     /// one core hole.
     fn atom(u: f64, mu: f64) -> (Space, Expr, Sector, Sector) {
         let space = fermions(4);
-        let h = pair(u, 0, 1) + number(-mu, 0) + number(-mu, 1) + number(-5.0, 2) + number(-5.0, 3);
+        let h = pair(u, 0, 1)
+            + number_operator(-mu, 0)
+            + number_operator(-mu, 1)
+            + number_operator(-5.0, 2)
+            + number_operator(-5.0, 3);
         let ground = sector(&space, vec![0b1100, 0b1101, 0b1110, 0b1111]);
         let excited = sector(&space, vec![0b0101, 0b1001, 0b0110, 0b1010, 0b0111, 0b1011]);
         (space, h, ground, excited)
@@ -872,15 +816,15 @@ mod tests {
         let hole = diagonalize(&h, &space, &blocks(&[excited]), &opts).expect("hole");
         let d = absorption();
         let xas_opts = XasOpts {
-            omega: grid(2.0, 0.1, 80),
+            omega: stepped_grid(2.0, 0.1, 80),
             edge: 1.3,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(0.2),
             width: LineWidth::Constant,
         };
         let rixs_opts = RixsOpts {
-            omega_in: grid(2.0, 0.25, 40),
-            loss: grid(-1.0, 0.05, 201),
+            omega_in: stepped_grid(2.0, 0.25, 40),
+            loss: stepped_grid(-1.0, 0.05, 201),
             edge: 1.3,
             gamma_h: 0.3,
             cutoff: 0.0,
@@ -948,7 +892,7 @@ mod tests {
         let d = absorption();
         let (edge, gamma) = (1.3, 0.2);
         let xas_opts = XasOpts {
-            omega: grid(2.0, 0.1, 80),
+            omega: stepped_grid(2.0, 0.1, 80),
             edge,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(gamma),
@@ -1002,7 +946,7 @@ mod tests {
         let model = coherent_levels();
         let (edge, gamma) = (0.0, 0.2);
         let xas_opts = XasOpts {
-            omega: grid(2.0, 0.05, 101),
+            omega: stepped_grid(2.0, 0.05, 101),
             edge,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(gamma),
@@ -1065,7 +1009,7 @@ mod tests {
         // `2501` energies by `0.004` from `-3` to `7`, fifty points per
         // half width
         let xas_opts = XasOpts {
-            omega: grid(-3.0, 0.004, 2501),
+            omega: stepped_grid(-3.0, 0.004, 2501),
             edge,
             cutoff: 0.0,
             broadening: Broadening::Lorentzian(gamma),
@@ -1211,7 +1155,7 @@ mod tests {
         // a hole of another space
         let other = fermions(2);
         let foreign = diagonalize(
-            &number(-1.0, 0),
+            &number_operator(-1.0, 0),
             &other,
             &blocks(&[sector(&other, vec![0b01])]),
             &opts,

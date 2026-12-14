@@ -131,31 +131,16 @@ pub(crate) fn line(broadening: Broadening, x: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{integrate, numbers};
 
     use std::f64::consts::PI;
 
     use serde_json::Value;
 
-    /// The integral of the `values` on their grid of the step `step`, by
-    /// the trapezoidal rule.
-    fn integrate(values: &[f64], step: f64) -> f64 {
-        (values.iter().sum::<f64>() - (values[0] + values[values.len() - 1]) / 2.0) * step
-    }
-
     /// The fixture of SciPy, `tests/fixtures/lineshape.json`.
     fn lineshape() -> Value {
         serde_json::from_str(include_str!("../../tests/fixtures/lineshape.json"))
             .expect("lineshape.json")
-    }
-
-    /// The numbers of a list of the fixture.
-    fn numbers(value: &Value) -> Vec<f64> {
-        value
-            .as_array()
-            .expect("a list")
-            .iter()
-            .map(|x| x.as_f64().expect("a number"))
-            .collect()
     }
 
     /// The Gaussian of unit integral.

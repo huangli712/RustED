@@ -310,38 +310,11 @@ mod tests {
     use super::*;
 
     use crate::basis::{Charge, Spin};
-    use crate::models::{Exchange, Hopping, Lattice, Model};
+    use crate::models::{Exchange, Lattice};
     use crate::testing::Rng;
+    use crate::testing::{flux_ring, pairs, reversal, sector};
 
-    use crate::models::{heisenberg_lattice, hubbard_lattice};
-
-    /// The pairs `(up, down)` of the `sites` sites of a lattice model,
-    /// the spin `s` of the site `i` being the mode `2 i + s`.
-    fn pairs(sites: usize) -> Vec<(FactorId, FactorId)> {
-        (0..sites)
-            .map(|site| (FactorId::new(2 * site), FactorId::new(2 * site + 1)))
-            .collect()
-    }
-
-    /// The Hubbard ring of `sites` sites: the hopping `1` through the
-    /// `flux` in units of `2 pi`, and `U = 4` on every site.
-    fn ring(sites: usize, flux: f64) -> Model {
-        let chain = Lattice::chain(sites, true).expect("chain");
-        let hopping = Hopping { t: vec![1.0], flux };
-        hubbard_lattice(&chain, &hopping, &vec![4.0; sites], 0.0).expect("model")
-    }
-
-    /// The sector of the `charges` of the space of the `model`.
-    fn sector(model: &Model, charges: &[Charge]) -> Sector {
-        Sector::new(&model.space, charges).expect("sector")
-    }
-
-    /// The time reversal of the `sector` of the fermions of a lattice
-    /// model, every site one pair.
-    fn reversal(model: &Model, sector: &Sector) -> TimeReversal {
-        let pairs = pairs(model.space.n_factors() / 2);
-        TimeReversal::new(&model.space, sector, &pairs, &[]).expect("time reversal")
-    }
+    use crate::models::heisenberg_lattice;
 
     /// Whether `found` is refused with an `InvalidInput` of the time
     /// reversal: the message starts with `start` and carries `fragment`.
@@ -377,7 +350,7 @@ mod tests {
     /// spins once.
     #[test]
     fn the_square_of_the_time_reversal() {
-        let model = ring(4, 0.0);
+        let model = flux_ring(4, 0.0);
         for (charges, states, square) in [
             (vec![Charge::NFermion(1)], 8, -1.0),
             (vec![Charge::NFermion(2)], 28, 1.0),
@@ -454,7 +427,7 @@ mod tests {
         }
 
         // what does not name the modes and the spins once
-        let model = ring(2, 0.0);
+        let model = flux_ring(2, 0.0);
         let whole = sector(&model, &[]);
         let new = |pairs: &[(FactorId, FactorId)], spins: &[FactorId]| {
             TimeReversal::new(&model.space, &whole, pairs, spins)
@@ -523,7 +496,7 @@ mod tests {
         ));
 
         // a vector of another length
-        let model = ring(4, 0.0);
+        let model = flux_ring(4, 0.0);
         let tr = reversal(&model, &sector(&model, &[Charge::NFermion(1)]));
         assert!(refused(
             tr.apply(&[Complex::ZERO; 7]),
@@ -604,7 +577,7 @@ mod tests {
     #[test]
     fn the_time_reversal_leaves_the_invariant_operators_alone() {
         for flux in [0.0, 0.5] {
-            let model = ring(4, flux);
+            let model = flux_ring(4, flux);
             for charges in [
                 vec![Charge::NFermion(2)],
                 vec![Charge::NUp(1), Charge::NDown(1)],
@@ -619,7 +592,7 @@ mod tests {
         // a quarter of a flux quantum: the phase of the hopping changes
         // sign under the reversal, the deviation of the size of the
         // hopping
-        let model = ring(4, 0.25);
+        let model = flux_ring(4, 0.25);
         let tr = reversal(&model, &sector(&model, &[Charge::NFermion(2)]));
         assert!(refused(
             tr.check(&model.space, &model.hamiltonian, 1e-3),
@@ -638,7 +611,7 @@ mod tests {
         assert!(deviation > 1e-3, "{deviation:e}");
         // another space: two rings of the same sites have the same space,
         // the flux not being part of it
-        let other = ring(5, 0.0);
+        let other = flux_ring(5, 0.0);
         assert!(refused(
             tr.check(&other.space, &model.hamiltonian, 1.0),
             "TimeReversal::check:",

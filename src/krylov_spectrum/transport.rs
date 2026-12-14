@@ -72,7 +72,7 @@ pub struct Transport {
     pub omega: Vec<f64>,
 
     /// The regular conductivity `sigma_reg(omega)`: the lines below
-    /// broadened with the Lorentzian of the half width `width`.
+    /// broadened with the Lorentzian of the half width `broadening`.
     pub sigma_reg: Vec<f64>,
 
     /// The unbroadened lines of the regular conductivity, `(position,
@@ -120,7 +120,7 @@ pub struct TransportOpts {
 
     /// The half width of the Lorentzian the lines of the regular
     /// conductivity are broadened with, `0.1`.
-    pub width: f64,
+    pub broadening: f64,
 
     /// Largest Krylov dimension per vector the current is applied to,
     /// the dimension of the block at most, `300`.
@@ -152,7 +152,7 @@ impl Default for TransportOpts {
         Self {
             beta: None,
             degeneracy: 1e-8,
-            width: 0.1,
+            broadening: 0.1,
             krylov: 300,
             budget: DENSE_BUDGET,
             cutoff: 1e-9,
@@ -234,10 +234,10 @@ pub fn conductivity(
             opts.degeneracy
         )));
     }
-    if !opts.width.is_finite() || opts.width <= 0.0 {
+    if !opts.broadening.is_finite() || opts.broadening <= 0.0 {
         return Err(Error::InvalidInput(format!(
-            "{CALLER}: the width must be finite and positive, got {}",
-            opts.width
+            "{CALLER}: the broadening must be finite and positive, got {}",
+            opts.broadening
         )));
     }
     if let Some(beta) = opts.beta
@@ -401,7 +401,7 @@ pub fn conductivity(
         held.resident -= current.bytes() + kinetic.bytes();
     }
     lines.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.total_cmp(&y.1)));
-    let lorentz = |x: f64| line(Broadening::Lorentzian(opts.width), x);
+    let lorentz = |x: f64| line(Broadening::Lorentzian(opts.broadening), x);
     let sigma_reg = omega
         .iter()
         .map(|&omega| {
@@ -539,22 +539,21 @@ fn on_block<'a>(
 mod tests {
     use super::*;
 
-    use crate::basis::{Charge, Factor, FactorId, Sector, Spin};
+    use crate::basis::{Charge, FactorId, Sector};
     use crate::dense::Matrix;
     use crate::diagonalization::{DiagOpts, ThermalState};
     use crate::iterative::EigensolverOpts;
     use crate::krylov_spectrum::{DynamicsLowOpts, DynamicsZeroOpts};
-    use crate::models::{Heisenberg, Hopping, Lattice, Model};
+    use crate::models::{Hopping, Lattice, Model};
     use crate::ops::{Elem, SpinComponent};
     use crate::shard::Shard;
+    use crate::testing::{grid, open_chain, spinless};
 
     use crate::correlation::spin_structure_factor;
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
-    use crate::models::{
-        bond_kinetic, heisenberg_model, hubbard_lattice, hubbard_peierls, lattice_current,
-    };
-    use crate::ops::{density_scattering, hermitian_pair, spin_scattering};
+    use crate::models::{bond_kinetic, hubbard_lattice, hubbard_peierls, lattice_current};
+    use crate::ops::{density_scattering, spin_scattering};
     use crate::testing::fock_blocks;
     use crate::{dynamics_low, dynamics_zero};
 
@@ -849,55 +848,9 @@ mod tests {
     /// `q = 0`, `pi / 2` and `pi`.
     const CHAIN_NORM: [f64; 3] = [0.0, 0.1813705971126216, 0.7692101870662805];
 
-    /// The frequencies from `first` to `last` by the step `step`, the
-    /// last one included.
-    fn grid(first: f64, last: f64, step: f64) -> Vec<f64> {
-        let count = ((last - first) / step).round() as usize + 1;
-        (0..count).map(|n| first + step * n as f64).collect()
-    }
-
     /// The Lorentzian of the half width `eta` at `x`.
     fn lorentz(eta: f64, x: f64) -> f64 {
         eta / (PI * (x * x + eta * eta))
-    }
-
-    /// The ring of `length` spinless fermions of the hopping `t`: its
-    /// space, the Hamiltonian, the current and the kinetic energy of the
-    /// bonds, a bond `(i, j)` as `builders` writes it,
-    /// `t (e^{i phi} c^dag_i c_j + h.c.)`: the coefficient of the forward
-    /// term is `t` for the Hamiltonian, `i t` for its first derivative
-    /// and `- t` for its second one.
-    fn spinless(length: usize, t: f64) -> (Space, Expr, Expr, Expr) {
-        let space = Space::new(
-            (0..length)
-                .map(|site| Factor::Fermion {
-                    site,
-                    orbital: 0,
-                    spin: Spin::Up,
-                })
-                .collect(),
-        )
-        .expect("Space::new");
-        let bonds = |coef: Complex| -> Expr {
-            (0..length)
-                .map(|site| {
-                    hermitian_pair(
-                        &[
-                            Elem::Create(FactorId::new(site)),
-                            Elem::Annihilate(FactorId::new((site + 1) % length)),
-                        ],
-                        coef,
-                    )
-                })
-                .reduce(|a, b| a + b)
-                .expect("a ring")
-        };
-        (
-            space,
-            bonds(Complex::from(t)),
-            bonds(Complex::new(0.0, t)),
-            bonds(Complex::from(-t)),
-        )
     }
 
     /// The Hubbard ring of four sites at half filling, `U = 4` and
@@ -913,17 +866,6 @@ mod tests {
         let j = lattice_current(&lattice, &hopping, 0).expect("current");
         let tau = bond_kinetic(&lattice, &hopping, 0).expect("bond_kinetic");
         (model, j, tau, lattice.volume())
-    }
-
-    /// The spin-`1 / 2` Heisenberg chain of `sites` sites of the
-    /// exchange `1`, open.
-    fn chain(sites: usize) -> Model {
-        heisenberg_model(&Heisenberg {
-            sites: vec![1; sites],
-            bonds: (0..sites - 1).map(|i| (i, i + 1, 1.0, 1.0)).collect(),
-            field: 0.0,
-        })
-        .expect("model")
     }
 
     /// The lines of `found` by position: those within `1e-9` of the
@@ -1271,7 +1213,7 @@ mod tests {
     /// static structure factor of `spin_structure_factor`.
     #[test]
     fn the_structure_factor_of_the_chain_meets_the_script() {
-        let model = chain(8);
+        let model = open_chain(8);
         let (space, h) = (&model.space, &model.hamiltonian);
         let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
         let blocks = [BlockBasis::Fock(sector.clone())];
@@ -1384,7 +1326,7 @@ mod tests {
     /// value. The dense lines balance.
     #[test]
     fn detailed_balance_holds_on_the_lines() {
-        let model = chain(8);
+        let model = open_chain(8);
         let (space, h) = (&model.space, &model.hamiltonian);
         // the nine sectors of the spin projection, from `- 4` to `4`
         let sectors: Vec<Sector> = (-4..=4)
@@ -1548,11 +1490,11 @@ mod tests {
             told(at(
                 1.0,
                 &TransportOpts {
-                    width: 0.0,
+                    broadening: 0.0,
                     ..TransportOpts::default()
                 }
             )),
-            "conductivity: the width must be finite and positive, got 0"
+            "conductivity: the broadening must be finite and positive, got 0"
         );
         for beta in [-1.0, 0.0, f64::INFINITY] {
             let opts = TransportOpts {

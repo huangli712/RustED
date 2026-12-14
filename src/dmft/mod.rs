@@ -7,11 +7,11 @@
 //
 
 mod bethe;
-mod bethe_sc;
+mod bethe_superconducting;
 mod mixing;
 
 pub use bethe::{DmftHistory, DmftOpts, DmftStep};
-pub use bethe_sc::{ScDmftOpts, ScDmftResult, ScDmftStep};
+pub use bethe_superconducting::{ScDmftOpts, ScDmftResult, ScDmftStep};
 
 pub use bethe::{bethe_delta, bethe_dmft, bethe_g};
-pub use bethe_sc::bethe_sc_dmft;
+pub use bethe_superconducting::bethe_sc_dmft;

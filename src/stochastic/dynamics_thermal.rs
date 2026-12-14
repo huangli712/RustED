@@ -285,7 +285,7 @@ pub fn dynamics_thermal(
     let engine = Engine::enumerated(
         opts.krylov,
         opts.broadening,
-        DynamicsTerminator::None,
+        DynamicsTerminator::Open,
         opts.budget,
     )
     .sampled(opts.samples, opts.seed);
@@ -347,7 +347,7 @@ pub fn dynamics_thermal_part(
     let engine = Engine::enumerated(
         opts.krylov,
         opts.broadening,
-        DynamicsTerminator::None,
+        DynamicsTerminator::Open,
         opts.budget,
     )
     .sampled(opts.samples, opts.seed);
@@ -498,47 +498,14 @@ pub fn dynamics_merge(parts: &[DynamicsPart]) -> Result<Dynamics, Error> {
 mod tests {
     use super::*;
 
-    use crate::basis::{Charge, FactorId, Sector};
-    use crate::models::{Heisenberg, Model};
-    use crate::ops::Elem;
+    use crate::basis::{Charge, Sector};
+    use crate::testing::{chain, grid, splus, sz};
     use crate::{DynamicsLowOpts, DynamicsZeroOpts};
-
-    use crate::models::heisenberg_model;
 
     use crate::iterative::EigensolverOpts;
 
     use crate::dynamics_low;
     use crate::dynamics_zero;
-
-    /// The frequencies from `first` to `last` by the step `step`, the
-    /// last one included.
-    fn grid(first: f64, last: f64, step: f64) -> Vec<f64> {
-        let count = ((last - first) / step).round() as usize + 1;
-        (0..count).map(|n| first + step * n as f64).collect()
-    }
-
-    /// The spin-1/2 Heisenberg chain of `sites` sites of the exchange
-    /// `1`, open or a `ring`, in the `field` on `S^z`.
-    fn chain(sites: usize, field: f64, ring: bool) -> Model {
-        heisenberg_model(&Heisenberg {
-            sites: vec![1; sites],
-            bonds: (0..if ring { sites } else { sites - 1 })
-                .map(|i| (i, (i + 1) % sites, 1.0, 1.0))
-                .collect(),
-            field,
-        })
-        .expect("model")
-    }
-
-    /// `S^z` of the site `site`.
-    fn sz(site: usize) -> Expr {
-        Expr::new(Complex::ONE, vec![Elem::Sz(FactorId::new(site))])
-    }
-
-    /// `S^+` of the site `site`.
-    fn splus(site: usize) -> Expr {
-        Expr::new(Complex::ONE, vec![Elem::Splus(FactorId::new(site))])
-    }
 
     /// What cannot be taken is refused, with the name of the function
     /// first: no frequency or one that is not finite, a broadening that

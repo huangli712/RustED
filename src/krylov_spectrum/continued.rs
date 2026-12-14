@@ -71,7 +71,7 @@ pub(super) fn effective(alphas: &[f64], betas: &[f64]) -> Option<(f64, f64)> {
 /// `t(z) = 2 / (E + d)`, `E = z - a_inf` and `d` the product of the
 /// principal square roots of `E - 2 b_inf` and `E + 2 b_inf`, the branch
 /// continued from the positive infinity; with no terminator at all for
-/// `DynamicsTerminator::None`. The spectrum is `-(1 / pi) Im G(omega + i eta)`.
+/// `DynamicsTerminator::Open`. The spectrum is `-(1 / pi) Im G(omega + i eta)`.
 pub(super) fn continued(
     alphas: &[f64],
     betas: &[f64],
@@ -83,7 +83,7 @@ pub(super) fn continued(
         return Complex::ZERO;
     };
     let tail = match terminator {
-        DynamicsTerminator::None => Complex::ZERO,
+        DynamicsTerminator::Open => Complex::ZERO,
         DynamicsTerminator::SquareRoot => match effective(alphas, betas) {
             None => Complex::ZERO,
             Some((centre, coupling)) => {
@@ -146,7 +146,7 @@ pub(super) fn spectrum(
     let value: Vec<Complex> = match w {
         // the diagonal case
         None => match opts.terminator {
-            DynamicsTerminator::None => {
+            DynamicsTerminator::Open => {
                 let (theta, weights) = space.spectral_measure()?;
                 call.omega
                     .iter()

@@ -130,43 +130,16 @@ pub fn kramers_partners(
 mod tests {
     use super::*;
 
-    use crate::basis::{Charge, FactorId, Sector};
+    use crate::basis::{Charge, FactorId};
     use crate::blocks::Projection;
     use crate::dense::Matrix;
     use crate::diagonalization::DiagOpts;
-    use crate::models::{Exchange, Hopping, Lattice, Model};
+    use crate::models::{Exchange, Lattice};
     use crate::ops::{Elem, Term};
+    use crate::testing::{flux_ring, reversal, sector};
 
     use crate::diagonalization::diagonalize;
-    use crate::models::{heisenberg_lattice, hubbard_lattice};
-
-    /// The pairs `(up, down)` of the `sites` sites of a lattice model,
-    /// the spin `s` of the site `i` being the mode `2 i + s`.
-    fn pairs(sites: usize) -> Vec<(FactorId, FactorId)> {
-        (0..sites)
-            .map(|site| (FactorId::new(2 * site), FactorId::new(2 * site + 1)))
-            .collect()
-    }
-
-    /// The Hubbard ring of `sites` sites: the hopping `1` through the
-    /// `flux` in units of `2 pi`, and `U = 4` on every site.
-    fn ring(sites: usize, flux: f64) -> Model {
-        let chain = Lattice::chain(sites, true).expect("chain");
-        let hopping = Hopping { t: vec![1.0], flux };
-        hubbard_lattice(&chain, &hopping, &vec![4.0; sites], 0.0).expect("model")
-    }
-
-    /// The sector of the `charges` of the space of the `model`.
-    fn sector(model: &Model, charges: &[Charge]) -> Sector {
-        Sector::new(&model.space, charges).expect("sector")
-    }
-
-    /// The time reversal of the `sector` of the fermions of a lattice
-    /// model, every site one pair.
-    fn reversal(model: &Model, sector: &Sector) -> TimeReversal {
-        let pairs = pairs(model.space.n_factors() / 2);
-        TimeReversal::new(&model.space, sector, &pairs, &[]).expect("time reversal")
-    }
+    use crate::models::heisenberg_lattice;
 
     /// Whether `found` is refused with an `InvalidInput` whose message
     /// starts with `start` and carries `fragment`.
@@ -224,7 +197,7 @@ mod tests {
     #[test]
     fn the_kramers_partners_of_the_spin_orbit_ring() {
         let lattice = Lattice::chain(4, true).expect("chain");
-        let model = ring(4, 0.0);
+        let model = flux_ring(4, 0.0);
         let lambda = Complex::from(0.3);
         for (amplitude, invariant) in [(lambda, true), (Complex::I * lambda, false)] {
             let h = model.hamiltonian.clone() + spin_orbit(&lattice, amplitude);
@@ -288,7 +261,7 @@ mod tests {
     /// particle of spin down carrying `-1`, written here by hand.
     #[test]
     fn the_kramers_partners_swap_the_spins_when_the_spin_is_kept() {
-        let model = ring(4, 0.0);
+        let model = flux_ring(4, 0.0);
         let sector = sector(&model, &[Charge::NUp(1), Charge::NDown(1)]);
         assert_eq!(sector.len(), 16);
         let tr = reversal(&model, &sector);
@@ -358,7 +331,7 @@ mod tests {
     /// another eigenvalue, as under a field along `S^z`.
     #[test]
     fn the_kramers_partners_are_refused() {
-        let model = ring(4, 0.0);
+        let model = flux_ring(4, 0.0);
         let one = sector(&model, &[Charge::NUp(1), Charge::NDown(1)]);
         let tr = reversal(&model, &one);
         let opts = DiagOpts::default();
@@ -407,7 +380,7 @@ mod tests {
             "kramers_partners:",
             "the sector of the block 0 is not that of the time reversal"
         ));
-        let elsewhere = ring(5, 0.0);
+        let elsewhere = flux_ring(5, 0.0);
         assert!(refused(
             kramers_partners(
                 &elsewhere.space,
