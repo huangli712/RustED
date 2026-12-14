@@ -1,12 +1,11 @@
 //
 // Project : RustED (风荷)
-// File    : src/krylov_spectrum/draw.rs
+// File    : src/stochastic/draw.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : what one start vector of the low-temperature methods adds to
-//           a thermal estimate: the draw, the temperatures, the Gaussian
-//           start vectors, the quantities of the totals and their
-//           variances, and the admission and the sampling of the draws of
-//           a block
+//           a thermal estimate: the draw, the temperatures, the
+//           quantities of the totals and their variances, and the
+//           admission and the sampling of the draws of a block
 //
 
 use std::mem::size_of;
@@ -14,15 +13,13 @@ use std::mem::size_of;
 use fir::complex::Complex;
 
 use crate::error::Error;
+use crate::krylov_spectrum::{Held, Limits, Path, StartKind};
 use crate::ops::Action;
 use crate::rng::Rng;
 
-use super::{Held, Limits, Path, StartKind};
-
+use crate::krylov_spectrum::{gaussian_unit, over, path, sample_peak, small_problem, uncountable};
 use crate::rng::mixed;
 use crate::vector::{normalize, project};
-
-use super::{gaussian_unit, over, path, sample_peak, small_problem, uncountable};
 
 /// The number of the start vectors of a block of `dim` states: the
 /// `samples` of a random start, the states of the block for a basis
@@ -76,27 +73,6 @@ pub(crate) fn per_draw(betas: usize, observables: usize) -> Option<usize> {
         .checked_add(size_of::<Vec<f64>>())?
         .checked_mul(betas)?
         .checked_add(size_of::<Draw>())
-}
-
-/// The Gaussian start vector `r` of the block `b`: the vector of the
-/// generator of the `seed` for it, projected onto the complement of the
-/// `low` states and normalized, isotropic in that complement. Without
-/// `low` states it is the Gaussian vector itself, the start of
-/// `canonical_tpq`.
-pub(crate) fn gaussian_start(
-    seed: u64,
-    b: usize,
-    r: usize,
-    dim: usize,
-    low: &[Vec<Complex>],
-) -> Vec<Complex> {
-    // mixed as `ftlm` mixes the seeds of its start vectors, and never
-    // zero: a state of zero is one the generator would keep
-    let mut rng = Rng(mixed(seed, b, r) | 1);
-    let mut v = gaussian_unit(dim, &mut rng);
-    project(&mut v, low);
-    normalize(&mut v);
-    v
 }
 
 /// The refusal of the observable `o` on the block `b`, reported for the

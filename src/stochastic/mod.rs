@@ -8,6 +8,7 @@
 //
 
 mod dynamics_thermal;
+mod draw;
 mod ftlm;
 mod ftlm_block;
 mod ftlm_reduce;
@@ -28,14 +29,19 @@ pub use ltlm::ltlm;
 pub use tpq::canonical_tpq;
 
 use crate::krylov_spectrum::{
-    Call, Draw, Dynamics, DynamicsTerminator, DynamicsThermalOpts, Engine, Held, Kept, Limits,
-    Operators, Part, Path, Plan, Sample, SampleEstimate, StartKind, Temperatures, Words,
+    Call, Dynamics, DynamicsTerminator, DynamicsThermalOpts, Engine, Held, Kept, Limits,
+    Operators, Part, Path, Sample, SampleEstimate, StartKind, Words,
 };
 
+pub(crate) use draw::{Draw, Plan, Temperatures};
+
 use crate::krylov_spectrum::{
-    admit_draws, check_betas, check_broadening, check_frequency, check_krylov, counted, distinct,
-    draw_all, gaussian_start, over, path, quantities, refused, rescaled, sample_peak, samples_of,
-    small_problem, splice, stratified, stratum_totals, take_blocks, uncountable,
+    check_betas, check_broadening, check_frequency, check_krylov, counted, distinct,
+    gaussian_start, over, path, sample_peak, small_problem, splice, take_blocks, uncountable,
+};
+
+pub(crate) use draw::{
+    admit_draws, draw_all, quantities, refused, rescaled, samples_of, stratified, stratum_totals,
 };
 
 #[cfg(test)]

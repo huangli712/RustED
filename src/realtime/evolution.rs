@@ -5,7 +5,9 @@
 // Purpose : the evolution of the Heisenberg operators of a piecewise-
 //           constant Hamiltonian, and the two-time functions it gives
 //
+
 use std::borrow::Cow;
+
 use std::mem::size_of;
 
 use fir::complex::Complex;

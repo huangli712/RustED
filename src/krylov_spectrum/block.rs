@@ -24,7 +24,8 @@ use crate::rng::Rng;
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
 use crate::budget::dense;
-use crate::vector::normalize;
+use crate::rng::mixed;
+use crate::vector::{normalize, project};
 
 /// How the start vectors of a block are handled: the Krylov basis kept,
 /// or the three-term recurrence without it.
@@ -367,6 +368,27 @@ pub(crate) fn gaussian_unit(dim: usize, rng: &mut Rng) -> Vec<Complex> {
             Complex::from_polar(radius, TAU * rng.next())
         })
         .collect();
+    normalize(&mut v);
+    v
+}
+
+/// The Gaussian start vector `r` of the block `b`: the vector of the
+/// generator of the `seed` for it, projected onto the complement of the
+/// `low` states and normalized, isotropic in that complement. Without
+/// `low` states it is the Gaussian vector itself, the start of
+/// `canonical_tpq`.
+pub(crate) fn gaussian_start(
+    seed: u64,
+    b: usize,
+    r: usize,
+    dim: usize,
+    low: &[Vec<Complex>],
+) -> Vec<Complex> {
+    // mixed as `ftlm` mixes the seeds of its start vectors, and never
+    // zero: a state of zero is one the generator would keep
+    let mut rng = Rng(mixed(seed, b, r) | 1);
+    let mut v = gaussian_unit(dim, &mut rng);
+    project(&mut v, low);
     normalize(&mut v);
     v
 }
