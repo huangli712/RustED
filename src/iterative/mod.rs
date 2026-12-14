@@ -30,9 +30,6 @@ pub(crate) use krylov::{tridiagonalize, tridiagonalize_deflated, tridiagonalize_
 pub(crate) use lanczos::solve;
 
 #[cfg(test)]
-pub(crate) use resolvent::solve as solve_resolvent;
-
-#[cfg(test)]
 use eigensolver::{forget_passes, passes_run, verification_starts};
 
 use davidson::davidson_deflated;

@@ -128,7 +128,7 @@ where
 /// basis that cannot grow: `max` vectors, the whole space, or the
 /// invariant subspace of `b`; the errors of the product and of the
 /// eigendecompositions pass on.
-pub(crate) fn solve(
+fn solve(
     matvec: &Product,
     b: &[Complex],
     zs: &[Complex],
@@ -466,5 +466,142 @@ mod tests {
             resolvent(n, product(&a), &b, &zs, &opts),
             Err(Error::NotConverged { iterations: 8, .. })
         ));
+    }
+    /// With `max` the dimension of the space every shift is solved: the
+    /// solutions are those of the dense spectral decomposition.
+    #[test]
+    fn a_complete_basis_solves_every_shift() {
+        let mut rng = Rng(2026_1206);
+        let zs = [
+            Complex::new(1.3, 0.4),
+            Complex::new(-0.7, 0.05),
+            Complex::new(2.2, 2.0),
+        ];
+        for (n, real) in [(12, true), (20, false)] {
+            let a = hermitian(n, real, &mut rng);
+            let b = random(n, &mut rng);
+            let matvec = product(&a);
+            let solved = solve(&matvec, &b, &zs, 1e-12, n).expect("solve");
+            assert_eq!(solved.len(), zs.len());
+            for (x, &z) in solved.iter().zip(&zs) {
+                assert!(gap(x, &dense(&a, &b, z)) < 1e-12, "n = {n}, z = {z}");
+            }
+        }
+    }
+
+    /// The certificate holds: the error of a solution is at most its
+    /// residual over `Im z`, which is at most the tolerance times the
+    /// norm of the solution.
+    #[test]
+    fn the_certificate_bounds_the_error() {
+        let mut rng = Rng(77);
+        let n = 24;
+        let a = hermitian(n, false, &mut rng);
+        let b = random(n, &mut rng);
+        let gamma = 0.3;
+        let zs: Vec<Complex> = [-2.0, -0.5, 0.0, 1.1, 3.0]
+            .iter()
+            .map(|&re| Complex::new(re, gamma))
+            .collect();
+        let matvec = product(&a);
+        let solved = solve(&matvec, &b, &zs, 1e-6, n).expect("solve");
+        for (x, &z) in solved.iter().zip(&zs) {
+            let expected = dense(&a, &b, z);
+            let error = gap(x, &expected) * norm(&expected);
+            // the residual of the solution, taken again by its definition
+            let bound = norm(&residual(&a, &b, z, x)) / gamma;
+            assert!(
+                error <= bound + 1e-12 * norm(&expected),
+                "z = {z}: {error} vs {bound}"
+            );
+            assert!(bound <= 1e-6 * norm(x), "z = {z}");
+        }
+    }
+
+    /// A start vector in an invariant subspace is solved by one vector;
+    /// a zero right-hand side has the zero solution.
+    #[test]
+    fn an_eigenstate_is_solved_by_one_vector() {
+        let mut rng = Rng(5);
+        let n = 16;
+        let a = hermitian(n, true, &mut rng);
+        let (values, vectors) = eigh(&a).expect("eigh");
+        let b: Vec<Complex> = (0..n).map(|r| vectors.get(r, 3)).collect();
+        let z = Complex::new(0.9, 0.2);
+        let matvec = product(&a);
+        let solved = solve(&matvec, &b, &[z], 1e-12, n).expect("solve");
+        let expected: Vec<Complex> = b
+            .iter()
+            .map(|x| *x / (z - Complex::from(values[3])))
+            .collect();
+        assert!(gap(&solved[0], &expected) < 1e-12);
+        let zero = solve(&matvec, &vec![Complex::ZERO; n], &[z], 1e-12, n).expect("solve");
+        assert!(zero[0].iter().all(|x| *x == Complex::ZERO));
+    }
+
+    /// A tolerance no rounding reaches is not certified on a basis that
+    /// cannot grow: `NotConverged` carries the size of the basis and the
+    /// bound left; a cap below the dimension ends the same way, and the
+    /// error of the product passes on.
+    #[test]
+    fn what_is_not_certified_is_an_error() {
+        let mut rng = Rng(9);
+        let n = 16;
+        let a = hermitian(n, false, &mut rng);
+        let b = random(n, &mut rng);
+        let zs = [Complex::new(0.4, 0.3)];
+        let matvec = product(&a);
+        assert!(matches!(
+            solve(&matvec, &b, &zs, 1e-20, n),
+            Err(Error::NotConverged {
+                iterations,
+                residual
+            }) if iterations == n && residual > 0.0
+        ));
+        assert!(matches!(
+            solve(&matvec, &b, &zs, 1e-14, 2),
+            Err(Error::NotConverged {
+                iterations,
+                residual
+            }) if iterations == 2 && residual > 0.0
+        ));
+        let failing = |_x: &[Complex]| -> Result<Vec<Complex>, Error> {
+            Err(Error::NotConverged {
+                iterations: 3,
+                residual: 0.5,
+            })
+        };
+        assert!(matches!(
+            solve(&failing, &b, &zs, 1e-6, 4),
+            Err(Error::NotConverged {
+                iterations: 3,
+                residual: 0.5
+            })
+        ));
+    }
+
+    /// Asked directly, the solver refuses no Krylov vector, a tolerance
+    /// that is not positive or not a number, a shift on the real axis and
+    /// a shift that is not finite; through the public entry a `krylov`
+    /// of zero is the whole space, not an error.
+    #[test]
+    fn what_the_solver_refuses_before_it_starts() {
+        let mut rng = Rng(11);
+        let a = hermitian(6, true, &mut rng);
+        let b = random(6, &mut rng);
+        let z = [Complex::new(0.5, 0.2)];
+        let matvec = product(&a);
+        for (zs, tolerance, max) in [
+            (z, 1e-6, 0),
+            (z, 0.0, 6),
+            (z, f64::NAN, 6),
+            ([Complex::new(0.5, 0.0)], 1e-6, 6),
+            ([Complex::new(f64::INFINITY, 0.2)], 1e-6, 6),
+        ] {
+            assert!(matches!(
+                solve(&matvec, &b, &zs, tolerance, max),
+                Err(Error::InvalidInput(_))
+            ));
+        }
     }
 }

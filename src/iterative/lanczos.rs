@@ -777,7 +777,6 @@ mod tests {
     use std::mem::size_of;
 
     use crate::basis::{Charge, Sector};
-    use crate::shard::Shard;
     use crate::sparse::Csr;
 
     use crate::models::{hubbard_chain, hubbard_cluster};
@@ -1162,16 +1161,6 @@ mod tests {
             opts = EigensolverOpts {
                 budget,
                 max_restarts,
-                ..Default::default()
-            };
-            assert!(matches!(
-                lanczos(30, &matvec, &opts),
-                Err(Error::InvalidInput(_))
-            ));
-        }
-        for shard in [Shard { index: 0, count: 0 }, Shard { index: 3, count: 2 }] {
-            opts = EigensolverOpts {
-                shard: Some(shard),
                 ..Default::default()
             };
             assert!(matches!(

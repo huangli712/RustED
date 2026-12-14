@@ -416,15 +416,13 @@ impl Tridiagonal {
                     w.len()
                 )));
             }
-            for (x, &y) in w.iter_mut().zip(&v) {
-                *x -= y.scale(self.alphas[j]);
-            }
-            if let Some(previous) = &previous {
-                let beta = self.betas[j - 1];
-                for (x, &y) in w.iter_mut().zip(previous) {
-                    *x -= y.scale(beta);
-                }
-            }
+            residual(
+                &mut w,
+                &v,
+                self.alphas[j],
+                previous.as_deref(),
+                j.checked_sub(1).map(|k| self.betas[k]),
+            );
             for x in w.iter_mut() {
                 *x = x.scale(beta.recip());
             }
@@ -556,15 +554,13 @@ pub(crate) fn tridiagonalize_deflated(
             )));
         }
         let alpha = inner(&v, &w).re;
-        for (x, &y) in w.iter_mut().zip(&v) {
-            *x -= y.scale(alpha);
-        }
-        if let Some(previous) = &previous {
-            let beta = betas[betas.len() - 1];
-            for (x, &y) in w.iter_mut().zip(previous) {
-                *x -= y.scale(beta);
-            }
-        }
+        residual(
+            &mut w,
+            &v,
+            alpha,
+            previous.as_deref(),
+            betas.last().copied(),
+        );
         // the basis is kept whole: the new direction is orthogonal to
         // every vector of it and to the deflating vectors, twice
         project(&mut w, &basis);
@@ -604,6 +600,26 @@ pub(crate) fn tridiagonalize_deflated(
 /// The scale of the tridiagonal matrix at the current step.
 fn scale(alpha: f64, beta: Option<&f64>) -> f64 {
     alpha.abs().max(beta.copied().unwrap_or(0.0)).max(1.0)
+}
+
+/// The residual of the three-term recurrence, in place: `H v` loses
+/// `alpha v`, then `beta` times the vector of the step before, when
+/// there is one.
+fn residual(
+    w: &mut [Complex],
+    v: &[Complex],
+    alpha: f64,
+    previous: Option<&[Complex]>,
+    beta: Option<f64>,
+) {
+    for (x, &y) in w.iter_mut().zip(v) {
+        *x -= y.scale(alpha);
+    }
+    if let Some((previous, beta)) = previous.zip(beta) {
+        for (x, &y) in w.iter_mut().zip(previous) {
+            *x -= y.scale(beta);
+        }
+    }
 }
 
 /// The Lanczos tridiagonalization of the Hermitian operator given by its
@@ -663,15 +679,13 @@ pub(crate) fn tridiagonalize_free(
             )));
         }
         let alpha = inner(&v, &w).re;
-        for (x, &y) in w.iter_mut().zip(&v) {
-            *x -= y.scale(alpha);
-        }
-        if let Some(previous) = &previous {
-            let beta = betas[betas.len() - 1];
-            for (x, &y) in w.iter_mut().zip(previous) {
-                *x -= y.scale(beta);
-            }
-        }
+        residual(
+            &mut w,
+            &v,
+            alpha,
+            previous.as_deref(),
+            betas.last().copied(),
+        );
         let beta = norm(&w);
         alphas.push(alpha);
         steps += 1;

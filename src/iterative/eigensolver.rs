@@ -323,11 +323,12 @@ pub(super) fn validate(dim: usize, opts: &EigensolverOpts, caller: &str) -> Resu
         ));
     }
     if let Some(shard) = &opts.shard
-        && (shard.count == 0 || shard.index >= shard.count)
+        && (shard.count() == 0 || shard.index() >= shard.count())
     {
         return Err(refuse(format!(
             "the shard {} of {} shards",
-            shard.index, shard.count
+            shard.index(),
+            shard.count()
         )));
     }
     Ok(())
