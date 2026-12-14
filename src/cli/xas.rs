@@ -21,25 +21,19 @@
 use std::f64::consts::PI;
 
 use rusted::{
-    BlockBasis, Broadening, DiagOpts, Diagonalized, FactorId, IncidentLight, LineWidth,
-    PolarizationAnalyzer, RixsOpts, ScatteringGeometry, Sector, ThermalState, XasOpts,
+    BlockBasis, Broadening, DiagOpts, FactorId, LineWidth, PolarizationAnalyzer, RixsOpts,
+    ScatteringGeometry, Sector, ThermalState, XasOpts,
 };
 
-use rusted::{
-    diagonalize, incoming_operators, outgoing_operators, rixs, spectroscopy_sectors, uniform_grid,
-    xas,
-};
+use rusted::{diagonalize, spectroscopy_sectors, uniform_grid};
 
 use crate::cli::{Key, Kind};
 
 use crate::cli::{key, parse, usage};
 
-use super::xas_presets::{Preset, Slater};
+use super::xas_presets::Slater;
 
-use super::xas_presets::preset;
-
-/// The direction of the incident photon.
-const K_IN: [f64; 3] = [0.0, 0.0, -1.0];
+use super::xas_presets::{K_IN, absorption, light, preset, scattering};
 
 /// The keys of the program.
 const KEYS: &[Key] = &[
@@ -188,93 +182,6 @@ const KEYS: &[Key] = &[
 
 /// The line about the program.
 const ABOUT: &str = "The X-ray absorption and scattering of three presets over a full core shell (siam, 1v1c, 2v1c), by the full spectrum: the Slater integrals, the broadenings, the polarization and the grids are on the command line, the rest of each model is that of the EDRIXS fixtures of the tests.";
-
-/// The light of the polarization `name`.
-fn light(name: &str) -> Result<IncidentLight, String> {
-    match name {
-        "isotropic" => Ok(IncidentLight::Isotropic),
-        "pi" => Ok(IncidentLight::Linear {
-            epsilon: [-1.0, 0.0, 0.0],
-        }),
-        "sigma" => Ok(IncidentLight::Linear {
-            epsilon: [0.0, 1.0, 0.0],
-        }),
-        "left" => Ok(IncidentLight::Circular {
-            handedness: 1,
-            axis: K_IN,
-        }),
-        "right" => Ok(IncidentLight::Circular {
-            handedness: -1,
-            axis: K_IN,
-        }),
-        other => Err(format!(
-            "--polarization is isotropic, pi, sigma, left or right, got {other:?}"
-        )),
-    }
-}
-
-/// The absorption of the `light`: the polarization channels averaged, the
-/// energies of `opts`.
-fn absorption(
-    preset: &Preset,
-    initial: &ThermalState,
-    hole: &Diagonalized,
-    light: &IncidentLight,
-    opts: &XasOpts,
-) -> Result<Vec<f64>, String> {
-    let direction = if matches!(light, IncidentLight::Isotropic) {
-        None
-    } else {
-        Some(K_IN)
-    };
-    let operators = incoming_operators(&preset.space, &preset.transition, light, direction)
-        .map_err(|error| error.to_string())?;
-    let mut intensity = vec![0.0f64; opts.omega.len()];
-    for d in &operators {
-        let found = xas(initial, hole, d, opts).map_err(|error| error.to_string())?;
-        for (sum, value) in intensity.iter_mut().zip(&found.intensity) {
-            *sum += value / operators.len() as f64;
-        }
-    }
-    Ok(intensity)
-}
-
-/// The scattering of the `light` counted in the polarization of the
-/// `geometry`: the incoming channels averaged, the outgoing ones summed,
-/// the rows the incident energies of `opts`.
-fn scattering(
-    preset: &Preset,
-    initial: &ThermalState,
-    hole: &Diagonalized,
-    light: &IncidentLight,
-    geometry: ScatteringGeometry,
-    opts: &RixsOpts,
-) -> Result<Vec<Vec<f64>>, String> {
-    // the isotropic light has no direction: its linear channels are the
-    // ones averaged below
-    let direction = if matches!(light, IncidentLight::Isotropic) {
-        None
-    } else {
-        Some(K_IN)
-    };
-    let incoming = incoming_operators(&preset.space, &preset.transition, light, direction)
-        .map_err(|error| error.to_string())?;
-    let outgoing = outgoing_operators(&preset.space, &preset.transition, light, geometry)
-        .map_err(|error| error.to_string())?;
-    let mut intensity = vec![vec![0.0f64; opts.loss.len()]; opts.omega_in.len()];
-    for d_in in &incoming {
-        for d_out in &outgoing {
-            let found =
-                rixs(initial, hole, d_in, d_out, opts).map_err(|error| error.to_string())?;
-            for (sum, row) in intensity.iter_mut().zip(&found.intensity) {
-                for (total, value) in sum.iter_mut().zip(row) {
-                    *total += value / incoming.len() as f64;
-                }
-            }
-        }
-    }
-    Ok(intensity)
-}
 
 /// The program on the command line `args`.
 pub fn run(args: &[String]) -> Result<(), String> {

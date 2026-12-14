@@ -3,28 +3,23 @@
 // File    : src/cli/xas_presets.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the three X-ray presets of the command line: their Slater
-//           integrals, crystal fields, spaces and light
+//           integrals, crystal fields, spaces, light and spectra
 //
-
-//! Three presets over a full core shell, in thermal equilibrium at the
-//! inverse temperature `beta`: `siam`, one valence orbital holding one
-//! electron over a `p` core shell; `1v1c`, a `d^8` ion over a `p` core
-//! shell; `2v1c`, a `d` shell holding one electron and an empty `p` one
-//! over an `s` core shell. The absorption `XAS` and the scattering `RIXS`
-//! by the full spectrum, with the Slater integrals, the broadenings, the
-//! polarization and the grids on the command line; the rest of the models
-//! is that of the EDRIXS fixtures of the tests. The energies are relative
-//! to the absorption edge.
-//!
-//! `rusted xas --help` lists the keys.
 
 use fir::complex::Complex;
 use rusted::{
-    CoulombTensor, CrystalField, Elem, Expr, Factor, FactorId, InterShell, Matrix, SlaterShell,
-    SlaterShells, Space, Spin, Term, Transition, TransitionKind,
+    CoulombTensor, CrystalField, Diagonalized, Elem, Expr, Factor, FactorId, IncidentLight,
+    InterShell, Matrix, RixsOpts, ScatteringGeometry, SlaterShell, SlaterShells, Space, Spin, Term,
+    ThermalState, Transition, TransitionKind, XasOpts,
 };
 
-use rusted::{clebsch_gordan, coulomb_expr, crystal_field, spin_orbit};
+use rusted::{
+    clebsch_gordan, coulomb_expr, crystal_field, incoming_operators, outgoing_operators, rixs,
+    spin_orbit, xas,
+};
+
+/// The direction of the incident photon.
+pub(super) const K_IN: [f64; 3] = [0.0, 0.0, -1.0];
 
 /// The Slater integrals of the shells.
 pub(super) struct Slater {
@@ -321,4 +316,91 @@ pub(super) fn preset(name: &str, slater: &Slater) -> Result<Preset, String> {
         }
         other => Err(format!("--model is siam, 1v1c or 2v1c, got {other:?}")),
     }
+}
+
+/// The light of the polarization `name`.
+pub(super) fn light(name: &str) -> Result<IncidentLight, String> {
+    match name {
+        "isotropic" => Ok(IncidentLight::Isotropic),
+        "pi" => Ok(IncidentLight::Linear {
+            epsilon: [-1.0, 0.0, 0.0],
+        }),
+        "sigma" => Ok(IncidentLight::Linear {
+            epsilon: [0.0, 1.0, 0.0],
+        }),
+        "left" => Ok(IncidentLight::Circular {
+            handedness: 1,
+            axis: K_IN,
+        }),
+        "right" => Ok(IncidentLight::Circular {
+            handedness: -1,
+            axis: K_IN,
+        }),
+        other => Err(format!(
+            "--polarization is isotropic, pi, sigma, left or right, got {other:?}"
+        )),
+    }
+}
+
+/// The absorption of the `light`: the polarization channels averaged, the
+/// energies of `opts`.
+pub(super) fn absorption(
+    preset: &Preset,
+    initial: &ThermalState,
+    hole: &Diagonalized,
+    light: &IncidentLight,
+    opts: &XasOpts,
+) -> Result<Vec<f64>, String> {
+    let direction = if matches!(light, IncidentLight::Isotropic) {
+        None
+    } else {
+        Some(K_IN)
+    };
+    let operators = incoming_operators(&preset.space, &preset.transition, light, direction)
+        .map_err(|error| error.to_string())?;
+    let mut intensity = vec![0.0f64; opts.omega.len()];
+    for d in &operators {
+        let found = xas(initial, hole, d, opts).map_err(|error| error.to_string())?;
+        for (sum, value) in intensity.iter_mut().zip(&found.intensity) {
+            *sum += value / operators.len() as f64;
+        }
+    }
+    Ok(intensity)
+}
+
+/// The scattering of the `light` counted in the polarization of the
+/// `geometry`: the incoming channels averaged, the outgoing ones summed,
+/// the rows the incident energies of `opts`.
+pub(super) fn scattering(
+    preset: &Preset,
+    initial: &ThermalState,
+    hole: &Diagonalized,
+    light: &IncidentLight,
+    geometry: ScatteringGeometry,
+    opts: &RixsOpts,
+) -> Result<Vec<Vec<f64>>, String> {
+    // the isotropic light has no direction: its linear channels are the
+    // ones averaged below
+    let direction = if matches!(light, IncidentLight::Isotropic) {
+        None
+    } else {
+        Some(K_IN)
+    };
+    let incoming = incoming_operators(&preset.space, &preset.transition, light, direction)
+        .map_err(|error| error.to_string())?;
+    let outgoing = outgoing_operators(&preset.space, &preset.transition, light, geometry)
+        .map_err(|error| error.to_string())?;
+    let mut intensity = vec![vec![0.0f64; opts.loss.len()]; opts.omega_in.len()];
+    for d_in in &incoming {
+        for d_out in &outgoing {
+            let found =
+                rixs(initial, hole, d_in, d_out, opts).map_err(|error| error.to_string())?;
+            for (sum, row) in intensity.iter_mut().zip(&found.intensity) {
+                for (total, value) in sum.iter_mut().zip(row) {
+                    *total += value / incoming.len() as f64;
+                }
+            }
+        }
+    }
+    Ok(intensity)
 }
