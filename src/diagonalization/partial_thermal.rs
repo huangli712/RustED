@@ -585,3 +585,1076 @@ pub(super) fn enumerate(
         skipped,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::basis::{Charge, Factor, FactorId, Sector, Spin};
+    use crate::blocks::Projection;
+    use crate::diagonalization::{DiagOpts, Diagonalized, ThermalState};
+    use crate::ops::{Elem, Term};
+    use crate::shard::Shard;
+
+    use crate::dense::{Matrix, eigh};
+    use crate::diagonalization::diagonalize;
+
+    use crate::testing::fock_blocks;
+    use crate::testing::hubbard;
+
+    /// A space of `n` fermionic modes.
+    fn modes(n: usize) -> Space {
+        Space::new(
+            (0..n)
+                .map(|site| Factor::Fermion {
+                    site,
+                    orbital: 0,
+                    spin: Spin::Up,
+                })
+                .collect(),
+        )
+        .expect("Space::new")
+    }
+
+    /// Number of the states kept by the thermal enumeration `found`.
+    fn kept(found: &PartialThermalState) -> usize {
+        found.blocks.iter().map(|block| block.evals.len()).sum()
+    }
+
+    /// The dense spectra of the `blocks`, ascending.
+    fn spectra(h: &Expr, space: &Space, blocks: &[BlockBasis]) -> Vec<Vec<f64>> {
+        blocks
+            .iter()
+            .map(|basis| {
+                let sector = basis.sector();
+                if sector.is_empty() {
+                    return Vec::new();
+                }
+                let dense = h.assemble(space, sector, sector, 0.0).expect("assemble");
+                eigh(&dense).expect("eigh").0
+            })
+            .collect()
+    }
+
+    /// The largest `|<n|O|n>|` over the eigenstates of the dense `spectrum`.
+    fn peak(op: &Expr, space: &Space, spectrum: &Diagonalized) -> f64 {
+        let mut peak = 0.0f64;
+        for block in &spectrum.blocks {
+            let sector = block.basis.sector();
+            let dense = op.assemble(space, sector, sector, 0.0).expect("assemble");
+            let values = block.evecs.adjoint().matmul(&dense).matmul(&block.evecs);
+            for n in 0..values.nrows() {
+                peak = peak.max(values.get(n, n).abs());
+            }
+        }
+        peak
+    }
+
+    /// The operator of the total number of fermions of the `space`.
+    fn number(space: &Space) -> Expr {
+        Expr::from_terms(
+            (0..space.n_factors())
+                .map(|i| Term::new(Complex::ONE, vec![Elem::Number(FactorId::new(i))]))
+                .collect(),
+        )
+    }
+
+    /// Whether the `found` are as many as the `expected` and each one
+    /// within `tolerance` of that of its rank; `what` names the
+    /// comparison in the failure.
+    fn agree_within(what: &str, found: &[f64], expected: &[f64], tolerance: f64) {
+        assert_eq!(
+            found.len(),
+            expected.len(),
+            "{what}: {found:?} against {expected:?}"
+        );
+        for (a, b) in found.iter().zip(expected) {
+            assert!(
+                (a - b).abs() <= tolerance * (1.0 + b.abs()),
+                "{what}: {a} against {b}, the whole lists {found:?} and {expected:?}"
+            );
+        }
+    }
+
+    /// The sectors of 1 to 4 particles of the 6-site Hubbard chain: the
+    /// blocks of 12, 66, 220 and 495 states.
+    fn sharded_chain() -> (Space, Expr, Vec<BlockBasis>) {
+        let (space, h) = hubbard(6, 1.0, 4.0, 2.0);
+        let blocks: Vec<BlockBasis> = (1..=4)
+            .map(|n| BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(n)]).expect("sector")))
+            .collect();
+        assert_eq!(
+            blocks.iter().map(BlockBasis::len).collect::<Vec<_>>(),
+            [12, 66, 220, 495]
+        );
+        (space, h, blocks)
+    }
+
+    /// The positions of the blocks the shard `index` of `count` holds in
+    /// a list of `len` blocks.
+    fn held_of(len: usize, index: usize, count: usize) -> Vec<usize> {
+        (0..len).filter(|b| b % count == index).collect()
+    }
+
+    /// The diagonal Hamiltonian `sum_i levels[i] n_i`.
+    fn diagonal(levels: &[f64]) -> Expr {
+        Expr::from_terms(
+            levels
+                .iter()
+                .enumerate()
+                .map(|(i, level)| {
+                    Term::new(Complex::from(*level), vec![Elem::Number(FactorId::new(i))])
+                })
+                .collect(),
+        )
+    }
+
+    /// The Fock block of the fermion number `n` of the `space`.
+    fn charged(space: &Space, n: usize) -> BlockBasis {
+        BlockBasis::Fock(Sector::new(space, &[Charge::NFermion(n)]).expect("sector"))
+    }
+
+    /// What the thermal enumeration keeps, replayed on dense spectra.
+    struct Replay {
+        /// The kept states of every block.
+        kept: Vec<usize>,
+
+        /// The blocks without a kept state.
+        skipped: Vec<usize>,
+
+        /// Whether the limit ended the enumeration.
+        capped: bool,
+
+        /// `Z_K`.
+        z_kept: f64,
+
+        /// The bound.
+        bound: f64,
+    }
+
+    /// Replay the thermal enumeration on the dense `spectra`: the blocks
+    /// in order, a block skipped as a whole when its weight is at most
+    /// `cutoff Z_K`, every state of a block that is entered kept in
+    /// ascending order, the limit checked before every state but the
+    /// first, the rule of the tail after every state.
+    fn replay(
+        spectra: &[Vec<f64>],
+        beta: f64,
+        cutoff: f64,
+        max_states: usize,
+    ) -> Result<Replay, Error> {
+        let e_ref = spectra
+            .iter()
+            .flatten()
+            .copied()
+            .fold(f64::INFINITY, f64::min);
+        let mut kept = vec![0usize; spectra.len()];
+        // every block owes its whole weight until it is entered
+        let mut tails: Vec<f64> = spectra
+            .iter()
+            .map(|levels| {
+                if levels.is_empty() {
+                    0.0
+                } else {
+                    shifted(levels.len() as f64, -beta * (levels[0] - e_ref))
+                }
+            })
+            .collect();
+        let (mut skipped, mut z_kept) = (Vec::new(), 0.0f64);
+        let (mut capped, mut done) = (false, false);
+        for (b, levels) in spectra.iter().enumerate() {
+            if levels.is_empty() {
+                continue;
+            }
+            let whole = shifted(levels.len() as f64, -beta * (levels[0] - e_ref));
+            if done || whole <= cutoff * z_kept {
+                tails[b] = whole;
+                skipped.push(b);
+                continue;
+            }
+            if kept.iter().sum::<usize>() == max_states {
+                return Err(Error::InvalidInput("replay: the limit".to_owned()));
+            }
+            while kept[b] < levels.len() && !done {
+                if kept.iter().sum::<usize>() == max_states {
+                    capped = true;
+                    done = true;
+                    break;
+                }
+                z_kept += (-beta * (levels[kept[b]] - e_ref)).exp();
+                kept[b] += 1;
+                let last = levels[kept[b] - 1];
+                tails[b] = shifted((levels.len() - kept[b]) as f64, -beta * (last - e_ref));
+                if tails.iter().sum::<f64>() <= cutoff * z_kept {
+                    done = true;
+                }
+            }
+            if kept[b] == levels.len() {
+                tails[b] = 0.0;
+            }
+        }
+        Ok(Replay {
+            kept,
+            skipped,
+            capped,
+            z_kept,
+            bound: tails.iter().sum::<f64>() / z_kept,
+        })
+    }
+
+    /// The largest distance between the kept eigenvalues of `found` and
+    /// the lowest dense ones, once the kept states, the skipped blocks,
+    /// `capped`, `Z_K` and the bound are those of the `replay`.
+    fn against_replay(found: &PartialThermalState, spectra: &[Vec<f64>], replay: &Replay) -> f64 {
+        let kept: Vec<usize> = found.blocks.iter().map(|block| block.evals.len()).collect();
+        assert_eq!(kept, replay.kept, "the kept states of every block");
+        let skipped: Vec<usize> = found.skipped.iter().map(|(b, _)| *b).collect();
+        assert_eq!(skipped, replay.skipped, "the skipped blocks");
+        assert_eq!(found.capped, replay.capped, "capped");
+        assert!(
+            (found.z_kept - replay.z_kept).abs() <= 1e-9 * replay.z_kept,
+            "{} against {}",
+            found.z_kept,
+            replay.z_kept
+        );
+        assert!(
+            (found.bound - replay.bound).abs() <= 1e-6 * replay.bound + 1e-15,
+            "{} against {}",
+            found.bound,
+            replay.bound
+        );
+        let mut worst = 0.0f64;
+        for (block, levels) in found.blocks.iter().zip(spectra) {
+            for ((kept, level), residual) in block.evals.iter().zip(levels).zip(&block.residuals) {
+                worst = worst.max((kept - level).abs());
+                assert!(*residual <= found.opts.tolerance, "{}", residual);
+            }
+        }
+        worst
+    }
+
+    /// Two Hubbard dimers without a bond between them, on the modes
+    /// `(site, spin)`.
+    fn two_dimers(t: f64, u: f64) -> (Space, Expr) {
+        let factors: Vec<Factor> = (0..4)
+            .flat_map(|site| {
+                [Spin::Up, Spin::Down].map(move |spin| Factor::Fermion {
+                    site,
+                    orbital: 0,
+                    spin,
+                })
+            })
+            .collect();
+        let space = Space::new(factors).expect("Space::new");
+        let mut terms = Vec::new();
+        for (a, b) in [(0usize, 2), (1, 3), (4, 6), (5, 7)] {
+            for (x, y) in [(a, b), (b, a)] {
+                terms.push(Term::new(
+                    Complex::from(t),
+                    vec![
+                        Elem::Create(FactorId::new(x)),
+                        Elem::Annihilate(FactorId::new(y)),
+                    ],
+                ));
+            }
+        }
+        for a in [0usize, 2, 4, 6] {
+            terms.push(Term::new(
+                Complex::from(u),
+                vec![
+                    Elem::Number(FactorId::new(a)),
+                    Elem::Number(FactorId::new(a + 1)),
+                ],
+            ));
+        }
+        (space, Expr::from_terms(terms))
+    }
+
+    /// The levels of a block come one by one, each the lowest one of the
+    /// complement of those kept before: `diag(1, 2, 3)` is enumerated as
+    /// `1, 2, 3`, the last search in a complement of dimension one, and
+    /// a negative level in the complement is no obstacle.
+    #[test]
+    fn the_levels_of_a_block_come_one_by_one() {
+        let space = modes(3);
+        let blocks = vec![charged(&space, 1)];
+        let opts = EigensolverOpts::default();
+        for levels in [[1.0, 2.0, 3.0], [-2.0, -1.0, 3.0]] {
+            let h = diagonal(&levels);
+            let found =
+                diagonalize_thermal(&h, &space, &blocks, 0.0, 1e-6, 3, &opts).expect("thermal");
+            let kept = &found.blocks[0];
+            assert_eq!(kept.evals.len(), 3);
+            for (k, &level) in levels.iter().enumerate() {
+                let missed = (kept.evals[k] - level).abs();
+                assert!(missed <= 1e-12, "state {k}: {missed}");
+            }
+            assert!(!found.capped);
+            assert!(found.skipped.is_empty());
+            // at infinite temperature every weight is one
+            assert_eq!((found.bound, found.z_kept), (0.0, 3.0));
+            for (got, expected) in [(found.emin, levels[0]), (found.last, levels[2])] {
+                assert!((got - expected).abs() <= 1e-12, "{got} against {expected}");
+            }
+        }
+    }
+
+    /// The Hubbard atom, the dimer and the three-site chain keep what the
+    /// dense replay of the rules keeps, every state of normalized weight
+    /// above the cutoff, with the omitted weight and the error of the
+    /// expectation values within their bounds; the kept energies and
+    /// weights are those of the thermal state.
+    #[test]
+    fn the_kept_states_are_the_dense_replay() {
+        let (beta, cutoff, limit) = (20.0, 1e-6, 64);
+        let opts = EigensolverOpts::default();
+        for (sites, t, u, mu) in [(1, 0.0, 4.0, 2.0), (2, 0.5, 1.0, 0.0), (3, 1.0, 4.0, 2.0)] {
+            let (space, h) = hubbard(sites, t, u, mu);
+            let blocks = fock_blocks(&space);
+            let found = diagonalize_thermal(&h, &space, &blocks, beta, cutoff, limit, &opts)
+                .expect("thermal");
+            let dense = spectra(&h, &space, &blocks);
+            let replay = replay(&dense, beta, cutoff, limit).expect("replay");
+            let worst = against_replay(&found, &dense, &replay);
+            assert!(worst <= 1e-9, "{sites} sites: {worst}");
+            // every state of normalized weight above the cutoff is kept
+            let full: f64 = dense
+                .iter()
+                .flatten()
+                .map(|e| (-beta * (e - found.emin)).exp())
+                .sum();
+            for (b, levels) in dense.iter().enumerate() {
+                for (k, e) in levels.iter().enumerate() {
+                    let weight = (-beta * (e - found.emin)).exp() / full;
+                    if weight > cutoff {
+                        assert!(
+                            k < found.blocks[b].evals.len(),
+                            "{sites} sites, block {b}, state {k} of weight {weight}"
+                        );
+                    }
+                }
+            }
+            // the weight actually omitted is within the bound
+            let omitted: f64 = dense
+                .iter()
+                .enumerate()
+                .map(|(b, levels)| {
+                    levels[found.blocks[b].evals.len()..]
+                        .iter()
+                        .map(|e| (-beta * (e - found.emin)).exp())
+                        .sum::<f64>()
+                })
+                .sum();
+            assert!(
+                omitted <= found.bound * found.z_kept * (1.0 + 1e-9),
+                "{sites} sites: {omitted} omitted, {} bounded",
+                found.bound * found.z_kept
+            );
+            // the kept energies and weights are those of the thermal state
+            let spectrum = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("dense");
+            let z = spectrum
+                .blocks
+                .iter()
+                .map(|block| block.evals.len())
+                .sum::<usize>();
+            assert!(kept(&found) <= z);
+            let state = ThermalState::new(spectrum, beta).expect("thermal state");
+            for (b, block) in found.blocks.iter().enumerate() {
+                for k in 0..block.evals.len() {
+                    let energy = state.diagonalized().blocks[b].evals[k];
+                    let missed = (block.evals[k] - energy).abs();
+                    assert!(
+                        missed <= 1e-12 * (1.0 + energy.abs()),
+                        "{sites} sites: {missed}"
+                    );
+                    let weight = (-beta * (block.evals[k] - found.emin)).exp();
+                    let reference = state.weights(b)[k];
+                    let missed = (weight - reference).abs();
+                    assert!(
+                        missed <= 1e-12 * reference,
+                        "{sites} sites, block {b}, state {k}: {weight} against {reference}"
+                    );
+                }
+            }
+            // the expectation value of the number is within its bound
+            let op = number(&space);
+            let bound =
+                2.0 * peak(&op, &space, state.diagonalized()) * found.bound / (1.0 + found.bound);
+            let missed = (found.expectation(&op).expect("partial")
+                - state.expectation(&op).expect("full"))
+            .abs();
+            assert!(
+                missed <= bound + 1e-12,
+                "{sites} sites: {missed} against {bound}"
+            );
+        }
+    }
+
+    /// A block that holds two identical dimers has degenerate excited
+    /// levels: the partners of every level kept come one by one, as many
+    /// as the dense spectrum holds.
+    #[test]
+    fn the_partners_of_an_excited_level_are_all_taken() {
+        let (space, h) = two_dimers(0.5, 3.0);
+        let blocks = vec![charged(&space, 2)];
+        let (beta, cutoff, limit) = (3.0, 1e-4, 64);
+        let opts = EigensolverOpts::default();
+        let found =
+            diagonalize_thermal(&h, &space, &blocks, beta, cutoff, limit, &opts).expect("thermal");
+        let dense = spectra(&h, &space, &blocks);
+        let replay = replay(&dense, beta, cutoff, limit).expect("replay");
+        let worst = against_replay(&found, &dense, &replay);
+        assert!(worst <= 1e-9, "{worst}");
+        // the multiplicity of every kept level but the last is that of
+        // the dense spectrum: the rule of the tail may stop the
+        // enumeration inside the last one
+        let kept = &found.blocks[0].evals;
+        let mut complete = 0;
+        let mut start = 0;
+        while start < kept.len() {
+            let mut end = start + 1;
+            while end < kept.len() && kept[end] - kept[start] <= 1e-8 {
+                end += 1;
+            }
+            if end < kept.len() {
+                let partners = dense[0]
+                    .iter()
+                    .filter(|e| (**e - kept[start]).abs() <= 1e-8)
+                    .count();
+                assert_eq!(end - start, partners, "the level {}", kept[start]);
+                if kept[start] > kept[0] + 1e-6 && end - start >= 2 {
+                    complete += 1;
+                }
+            }
+            start = end;
+        }
+        // an excited level is held with its partners
+        assert!(complete >= 1, "{kept:?}");
+    }
+
+    /// At infinite temperature every weight is one: the rule of the tail
+    /// never ends the enumeration, a small model is exhausted with no
+    /// bound, and a limit cuts the block it reaches.
+    #[test]
+    fn at_infinite_temperature_only_the_limit_ends_the_enumeration() {
+        let opts = EigensolverOpts::default();
+        // the atom: every block is exhausted
+        let (space, h) = hubbard(1, 0.0, 4.0, 2.0);
+        let blocks = fock_blocks(&space);
+        let found = diagonalize_thermal(&h, &space, &blocks, 0.0, 1e-6, 4, &opts).expect("thermal");
+        assert_eq!(kept(&found), 4);
+        assert!(!found.capped);
+        assert_eq!(found.bound, 0.0);
+        // the dimer under a limit of three states
+        let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
+        let blocks = fock_blocks(&space);
+        let found = diagonalize_thermal(&h, &space, &blocks, 0.0, 1e-6, 3, &opts).expect("thermal");
+        assert!(found.capped);
+        assert_eq!(kept(&found), 3);
+        let per_block: Vec<usize> = found.blocks.iter().map(|b| b.evals.len()).collect();
+        assert_eq!(per_block, vec![1, 2, 0, 0, 0]);
+        // `(4 - 2) + 6 + 4 + 1` omitted states over three kept ones
+        assert!((found.bound - 13.0 / 3.0).abs() <= 1e-12, "{}", found.bound);
+        let dense = spectra(&h, &space, &blocks);
+        let replay = replay(&dense, 0.0, 1e-6, 3).expect("replay");
+        against_replay(&found, &dense, &replay);
+    }
+
+    /// Two blocks of one state at the same energy: the first state of a
+    /// block that carries weight is always kept, so a limit of one state
+    /// is refused and one of two keeps both.
+    #[test]
+    fn two_blocks_at_the_same_energy_need_two_states() {
+        let space = modes(2);
+        // `E(N = 0) = E(N = 2) = 0`
+        let h = Expr::from_terms(vec![
+            Term::new(Complex::from(-1.0), vec![Elem::Number(FactorId::new(0))]),
+            Term::new(Complex::from(-1.0), vec![Elem::Number(FactorId::new(1))]),
+            Term::new(
+                Complex::from(2.0),
+                vec![
+                    Elem::Number(FactorId::new(0)),
+                    Elem::Number(FactorId::new(1)),
+                ],
+            ),
+        ]);
+        let blocks = vec![charged(&space, 0), charged(&space, 2)];
+        let opts = EigensolverOpts::default();
+        let found = diagonalize_thermal(&h, &space, &blocks, 1.0, 1e-6, 1, &opts);
+        assert!(matches!(found, Err(Error::InvalidInput(_))), "{found:?}");
+        let found = diagonalize_thermal(&h, &space, &blocks, 1.0, 1e-6, 2, &opts).expect("thermal");
+        assert_eq!(kept(&found), 2);
+        assert!(!found.capped);
+        assert_eq!(found.bound, 0.0);
+    }
+
+    /// A block whose weight underflows is skipped as a whole, whatever
+    /// its place: it takes no state of the limit.
+    #[test]
+    fn a_block_whose_weight_underflows_is_skipped() {
+        let space = modes(1);
+        let h = diagonal(&[1000.0]);
+        // by the index of the blocks: the level `1000` first, the empty state then
+        let blocks = vec![charged(&space, 1), charged(&space, 0)];
+        let opts = EigensolverOpts::default();
+        let found = diagonalize_thermal(&h, &space, &blocks, 1.0, 1e-6, 1, &opts).expect("thermal");
+        assert_eq!(found.skipped, vec![(0, 1000.0)]);
+        assert_eq!(kept(&found), 1);
+        assert!(!found.capped);
+        let got = (found.emin, found.last, found.z_kept, found.bound);
+        assert_eq!(got, (0.0, 0.0, 1.0, 0.0));
+    }
+
+    /// The limitation the bound rests on: a start vector orthogonal to a
+    /// state keeps the search from finding it when the search ends
+    /// before the space is complete, and the lowest state of the
+    /// complement passes for the lowest one. `bound` is no certificate.
+    #[test]
+    fn a_state_orthogonal_to_the_starts_is_not_found() {
+        // the one-particle block of 22 modes, `diag(0, 1, 50, 51, .., 69)`
+        let space = modes(22);
+        let mut levels = vec![0.0, 1.0];
+        levels.extend((50..70).map(f64::from));
+        let h = diagonal(&levels);
+        let blocks = vec![charged(&space, 1)];
+        let sector = blocks[0].sector();
+        let dense = h.assemble(&space, sector, sector, 0.0).expect("assemble");
+        // the ground state and the component on it of a fixed generic vector
+        let (_, vectors) = eigh(&dense).expect("eigh");
+        let ground: Vec<Complex> = (0..22).map(|i| vectors.get(i, 0)).collect();
+        let generic: Vec<Complex> = (0..22).map(|i| Complex::new(i as f64 + 1.0, 0.5)).collect();
+        let overlap: Complex = ground
+            .iter()
+            .zip(&generic)
+            .map(|(g, r)| g.conj() * *r)
+            .sum();
+        // twenty iterations of a block of 22 states: the search ends before the space is complete
+        let opts = EigensolverOpts {
+            max_iter: 20,
+            ..EigensolverOpts::default()
+        };
+        let rule = Rule {
+            beta: 5.0,
+            cutoff: 1e-6,
+            max_states: 1,
+        };
+        let found = enumerate(
+            &h,
+            &space,
+            &blocks,
+            &rule,
+            &opts,
+            true,
+            &mut |_, _, _, _| {
+                generic
+                    .iter()
+                    .zip(&ground)
+                    .map(|(r, g)| *r - *g * overlap)
+                    .collect()
+            },
+        )
+        .expect("thermal");
+        assert!((found.emin - 1.0).abs() <= 1e-8, "{}", found.emin);
+        assert!(found.blocks[0].evals.iter().all(|e| *e > 0.5));
+    }
+
+    /// A `beta` that is not finite and non-negative, a `cutoff` outside
+    /// `[0, 1)` and no state allowed are refused; a block of a dense
+    /// transform is taken, the identity giving the Fock sector.
+    #[test]
+    fn the_thermal_enumeration_rejects_what_it_cannot_take() {
+        let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
+        let blocks = fock_blocks(&space);
+        let opts = EigensolverOpts::default();
+        for (beta, cutoff, max_states) in [
+            (-1.0, 1e-6, 8),
+            (f64::NAN, 1e-6, 8),
+            (5.0, 1.0, 8),
+            (5.0, -1e-6, 8),
+            (5.0, f64::INFINITY, 8),
+            (5.0, 1e-6, 0),
+        ] {
+            assert!(
+                diagonalize_thermal(&h, &space, &blocks, beta, cutoff, max_states, &opts).is_err(),
+                "beta {beta}, cutoff {cutoff}, max_states {max_states}"
+            );
+        }
+        // the identity projection is a block of a dense transform: the
+        // enumeration of the Fock sector, by another path
+        let sector = Sector::new(&space, &[Charge::NFermion(2)]).expect("sector");
+        let projection = Projection::new(sector.clone(), Matrix::identity(6)).expect("projection");
+        let projected = vec![BlockBasis::Projected(projection)];
+        let through =
+            diagonalize_thermal(&h, &space, &projected, 5.0, 1e-6, 8, &opts).expect("thermal");
+        let fock = vec![BlockBasis::Fock(sector)];
+        let fock = diagonalize_thermal(&h, &space, &fock, 5.0, 1e-6, 8, &opts).expect("thermal");
+        agree_within(
+            "the identity projection",
+            &through.blocks[0].evals,
+            &fock.blocks[0].evals,
+            1e-10,
+        );
+        // blocks without a state
+        let found = diagonalize_thermal(&h, &space, &[], 5.0, 1e-6, 8, &opts);
+        assert!(found.is_err());
+    }
+
+    /// The Hubbard atom, the dimer and the three-site chain keep what
+    /// the rule of the weight keeps, whatever the order of the blocks:
+    /// the head of the dense spectrum of every block, down to the first
+    /// level of shifted weight at most `cutoff Z_0`, `Z_0` the sum over
+    /// the blocks of the weights of their lowest states and not their
+    /// largest one. The weight actually omitted is within the bound,
+    /// and the bound is what the blocks without a kept state and the
+    /// states left in the others owe.
+    #[test]
+    fn the_states_above_the_cutoff_come_in_any_order() {
+        let limit = 64;
+        let opts = EigensolverOpts::default();
+        for (sites, t, u, mu) in [(1, 0.0, 4.0, 2.0), (2, 0.5, 1.0, 0.0), (3, 1.0, 4.0, 2.0)] {
+            let (space, h) = hubbard(sites, t, u, mu);
+            let blocks = fock_blocks(&space);
+            let dense = spectra(&h, &space, &blocks);
+            let total: usize = blocks.iter().map(BlockBasis::len).sum();
+            let emin = dense
+                .iter()
+                .map(|levels| &levels[0])
+                .copied()
+                .fold(f64::INFINITY, f64::min);
+            let ground = dense
+                .iter()
+                .position(|levels| (levels[0] - emin).abs() <= 1e-12)
+                .expect("the block of the ground state");
+            let level = |a: f64, b: f64| (b - a).abs() <= 1e-8 * (1.0 + b.abs());
+            // the inverse temperature of the second pass: the largest
+            // of four at which `Z_0` is well above its largest term
+            let weights = |beta: f64| -> Vec<f64> {
+                dense
+                    .iter()
+                    .map(|levels| (-beta * (levels[0] - emin)).exp())
+                    .collect()
+            };
+            let beta2 = [2.0, 1.0, 0.5, 0.25]
+                .into_iter()
+                .find(|&beta| {
+                    let lowest = weights(beta);
+                    let z0: f64 = lowest.iter().sum();
+                    z0 >= 1.5 * lowest.iter().copied().fold(0.0, f64::max)
+                })
+                .expect("an inverse temperature of blocks of one weight");
+            let lowest = weights(beta2);
+            let z0: f64 = lowest.iter().sum();
+            let top = lowest.iter().copied().fold(0.0, f64::max);
+            // the heaviest level above the lowest of its block
+            let weight = |e: f64| (-beta2 * (e - emin)).exp();
+            let heaviest = dense
+                .iter()
+                .flat_map(|levels| {
+                    levels[1..]
+                        .iter()
+                        .copied()
+                        .filter(|e| !level(levels[0], *e))
+                })
+                .map(weight)
+                .fold(0.0, f64::max);
+            // the cutoff of the second pass: `1e-3` for the atom, whose
+            // levels are single or degenerate with the lowest; else one
+            // that lies between the heaviest level over `Z_0` and over
+            // its largest term, left out by the sum and kept by the
+            // largest term
+            let split = if heaviest > 0.0 {
+                heaviest * (1.0 / z0 + 1.0 / top) / 2.0
+            } else {
+                1e-3
+            };
+            for (beta, cutoff) in [(20.0, 1e-6), (beta2, split)] {
+                let found = enumerate_by_weight(&h, &space, &blocks, beta, cutoff, limit, &opts)
+                    .expect("by weight");
+                assert!(!found.capped, "{sites} sites, beta {beta}");
+                // `Z_0`: the lowest state of every block
+                let weight = |e: f64| (-beta * (e - emin)).exp();
+                let z0: f64 = dense.iter().map(|levels| weight(levels[0])).sum();
+                let mut omitted = 0.0;
+                let mut owed = 0.0;
+                for (b, levels) in dense.iter().enumerate() {
+                    let kept = found.blocks[b].evals.len();
+                    agree_within(
+                        "the kept energies",
+                        &found.blocks[b].evals,
+                        &levels[..kept],
+                        1e-10,
+                    );
+                    // the rule: a state is kept when its shifted weight
+                    // is above `cutoff Z_0`, or it is the first of the
+                    // ground block, or the partner of one kept; a level
+                    // is never cut
+                    let above = |k: usize| weight(levels[k]) > cutoff * z0;
+                    let mut expect = usize::from(above(0) || b == ground);
+                    while expect < levels.len()
+                        && (above(expect)
+                            || (expect > 0 && level(levels[expect - 1], levels[expect])))
+                    {
+                        expect += 1;
+                    }
+                    assert_eq!(kept, expect, "{sites} sites, beta {beta}, block {b}");
+                    omitted += levels[kept..].iter().map(|e| weight(*e)).sum::<f64>();
+                    // a block without a kept state owes its whole
+                    // weight, one ended by the rule the states left in
+                    // it at the weight of the one found
+                    owed += match kept {
+                        0 => levels.len() as f64 * weight(levels[0]),
+                        k if k < levels.len() => (levels.len() - k) as f64 * weight(levels[k]),
+                        _ => 0.0,
+                    };
+                }
+                assert!(
+                    omitted <= owed * (1.0 + 1e-9),
+                    "{sites} sites, beta {beta}: {omitted} omitted, {owed} owed"
+                );
+                if owed > 0.0 {
+                    assert!(
+                        (found.bound * found.z_kept / owed - 1.0).abs() <= 1e-9,
+                        "{sites} sites, beta {beta}: {} owed against {owed}",
+                        found.bound * found.z_kept
+                    );
+                } else {
+                    // nothing is left out
+                    assert_eq!(found.bound, 0.0, "{sites} sites, beta {beta}");
+                }
+                // the blocks without a kept state, in their order
+                assert_eq!(
+                    found.skipped.iter().map(|&(b, _)| b).collect::<Vec<_>>(),
+                    (0..blocks.len())
+                        .filter(|&b| found.blocks[b].evals.is_empty())
+                        .collect::<Vec<_>>(),
+                    "{sites} sites, beta {beta}"
+                );
+                assert!(
+                    found.bound <= 2.0 * cutoff * total as f64,
+                    "{sites} sites, beta {beta}: {}",
+                    found.bound
+                );
+                // the blocks in the opposite order keep the same states
+                let mut reversed = blocks.clone();
+                reversed.reverse();
+                let other = enumerate_by_weight(&h, &space, &reversed, beta, cutoff, limit, &opts)
+                    .expect("by weight");
+                let last = blocks.len() - 1;
+                for (b, block) in found.blocks.iter().enumerate() {
+                    agree_within(
+                        "the opposite order",
+                        &block.evals,
+                        &other.blocks[last - b].evals,
+                        1e-10,
+                    );
+                }
+                assert_eq!(other.capped, found.capped, "{sites} sites");
+                assert!(
+                    (other.z_kept / found.z_kept - 1.0).abs() <= 1e-12,
+                    "{sites} sites: {} against {}",
+                    other.z_kept,
+                    found.z_kept
+                );
+                assert!(
+                    (other.bound - found.bound).abs() <= 1e-9 * found.bound,
+                    "{sites} sites: {} against {}",
+                    other.bound,
+                    found.bound
+                );
+            }
+        }
+    }
+
+    /// A block whose whole weight is negligible is not entered: the
+    /// enumeration builds the operator of the blocks that carry weight
+    /// alone. Without the rule that leaves a block out as a whole the
+    /// states kept are the same, and only this count tells.
+    #[test]
+    fn a_block_of_negligible_weight_is_not_entered() {
+        let (beta, cutoff, limit) = (20.0, 1e-6, 64);
+        let (space, h) = hubbard(3, 1.0, 4.0, 2.0);
+        let blocks = fock_blocks(&space);
+        let dense = spectra(&h, &space, &blocks);
+        let emin = dense
+            .iter()
+            .map(|levels| &levels[0])
+            .copied()
+            .fold(f64::INFINITY, f64::min);
+        let weight = |e: f64| (-beta * (e - emin)).exp();
+        let z0: f64 = dense.iter().map(|levels| weight(levels[0])).sum();
+        // what a block left out as a whole may owe
+        let share = cutoff * z0 / dense.len() as f64;
+        let carried = dense
+            .iter()
+            .filter(|levels| levels.len() as f64 * weight(levels[0]) > share)
+            .count();
+        ENTERED.with(|count| count.set(0));
+        let found = enumerate_by_weight(
+            &h,
+            &space,
+            &blocks,
+            beta,
+            cutoff,
+            limit,
+            &EigensolverOpts::default(),
+        )
+        .expect("by weight");
+        assert!(!found.capped);
+        assert!(carried < dense.len(), "no block is left out");
+        assert_eq!(
+            ENTERED.with(|count| count.get()),
+            carried,
+            "the blocks entered against those that carry weight"
+        );
+    }
+
+    /// The limit leaves out the states of the least weight, whatever
+    /// the block they lie in: at infinite temperature one state kept
+    /// out of the sixteen of the dimer owes the other fifteen. The
+    /// lowest state of all is kept under a cutoff no state is above.
+    #[test]
+    fn the_limit_leaves_out_the_least_weight() {
+        let opts = EigensolverOpts::default();
+        let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
+        let blocks = fock_blocks(&space);
+        let found =
+            enumerate_by_weight(&h, &space, &blocks, 0.0, 1e-6, 1, &opts).expect("by weight");
+        assert_eq!(kept(&found), 1);
+        assert!(found.capped);
+        // fifteen states of weight one over the one kept
+        assert!((found.bound - 15.0).abs() <= 1e-12, "{}", found.bound);
+        assert_eq!(found.skipped.len(), blocks.len() - 1);
+        // the state kept is the ground state, in its block
+        let dense = spectra(&h, &space, &blocks);
+        let ground = dense
+            .iter()
+            .flatten()
+            .copied()
+            .fold(f64::INFINITY, f64::min);
+        for block in &found.blocks {
+            for energy in &block.evals {
+                assert!(
+                    (energy - ground).abs() <= 1e-12,
+                    "{energy} against {ground}"
+                );
+            }
+        }
+        // the ground state survives a cutoff above every normalized weight
+        let found =
+            enumerate_by_weight(&h, &space, &blocks, 5.0, 0.9, 64, &opts).expect("by weight");
+        assert_eq!(kept(&found), 1);
+        assert!(!found.capped);
+        assert!((found.emin - ground).abs() <= 1e-12);
+        assert!((found.z_kept - 1.0).abs() <= 1e-12);
+        assert!((found.last - ground).abs() <= 1e-12);
+        assert!(found.bound > 0.1);
+        // the partner of a kept state comes with it: the atom at
+        // `beta = 2`, its ground level a doublet under a cutoff above
+        // every normalized weight, owes the two blocks of one state
+        let (space, h) = hubbard(1, 0.0, 4.0, 2.0);
+        let blocks = fock_blocks(&space);
+        let found =
+            enumerate_by_weight(&h, &space, &blocks, 2.0, 0.99, 64, &opts).expect("by weight");
+        assert_eq!(kept(&found), 2);
+        assert!(!found.capped);
+        let dense = spectra(&h, &space, &blocks);
+        agree_within("the doublet", &found.blocks[1].evals, &dense[1][..2], 1e-10);
+        assert_eq!(found.skipped.len(), blocks.len() - 1);
+        let owed = 2.0 * (-2.0 * (dense[0][0] - dense[1][0])).exp();
+        assert!((found.z_kept - 2.0).abs() <= 1e-12);
+        assert!((found.bound * found.z_kept / owed - 1.0).abs() <= 1e-12);
+    }
+
+    /// A block that holds two identical dimers has degenerate excited
+    /// levels: the states of a level are of one weight, so the rule of
+    /// the weight keeps a level with every partner, as the dense
+    /// spectrum holds them.
+    #[test]
+    fn the_partners_of_a_level_come_with_it_by_weight() {
+        let (space, h) = two_dimers(0.5, 3.0);
+        let blocks = vec![charged(&space, 2)];
+        let (beta, cutoff, limit) = (3.0, 1e-4, 64);
+        let opts = EigensolverOpts::default();
+        let found = enumerate_by_weight(&h, &space, &blocks, beta, cutoff, limit, &opts)
+            .expect("by weight");
+        let dense = spectra(&h, &space, &blocks);
+        let kept = &found.blocks[0].evals;
+        let mut doublets = 0;
+        let mut start = 0;
+        while start < kept.len() {
+            let mut end = start + 1;
+            while end < kept.len() && kept[end] - kept[start] <= 1e-8 {
+                end += 1;
+            }
+            let partners = dense[0]
+                .iter()
+                .filter(|e| (**e - kept[start]).abs() <= 1e-8)
+                .count();
+            assert_eq!(end - start, partners, "the level {}", kept[start]);
+            if kept[start] > kept[0] + 1e-6 && end - start >= 2 {
+                doublets += 1;
+            }
+            start = end;
+        }
+        // an excited level is held with its partners
+        assert!(doublets >= 1, "{kept:?}");
+    }
+
+    /// A `beta` that is not finite and non-negative, a `cutoff` outside
+    /// `[0, 1)`, no state allowed and no block are refused. A shard
+    /// enumerates the blocks it holds alone: as a list of their own.
+    #[test]
+    fn the_enumeration_by_weight_refuses_what_it_cannot_take() {
+        let (space, h, blocks) = sharded_chain();
+        for (beta, cutoff, max_states) in [
+            (-1.0, 1e-6, 8),
+            (f64::NAN, 1e-6, 8),
+            (5.0, 1.0, 8),
+            (5.0, -1e-6, 8),
+            (5.0, f64::INFINITY, 8),
+            (5.0, 1e-6, 0),
+        ] {
+            assert!(
+                enumerate_by_weight(
+                    &h,
+                    &space,
+                    &blocks,
+                    beta,
+                    cutoff,
+                    max_states,
+                    &EigensolverOpts::default()
+                )
+                .is_err(),
+                "beta {beta}, cutoff {cutoff}, max_states {max_states}"
+            );
+        }
+        assert!(
+            enumerate_by_weight(&h, &space, &[], 5.0, 1e-6, 8, &EigensolverOpts::default())
+                .is_err()
+        );
+        // the shard 1 of 2 holds the blocks of 66 and 495 states
+        let held = held_of(blocks.len(), 1, 2);
+        let alone: Vec<BlockBasis> = held.iter().map(|&b| blocks[b].clone()).collect();
+        let whole = enumerate_by_weight(
+            &h,
+            &space,
+            &alone,
+            5.0,
+            1e-8,
+            6,
+            &EigensolverOpts::default(),
+        )
+        .expect("the list");
+        let part = enumerate_by_weight(
+            &h,
+            &space,
+            &blocks,
+            5.0,
+            1e-8,
+            6,
+            &EigensolverOpts {
+                shard: Some(Shard::new(1, 2).expect("shard")),
+                ..EigensolverOpts::default()
+            },
+        )
+        .expect("the shard");
+        assert_eq!(part.blocks.len(), held.len());
+        for (one, other) in part.blocks.iter().zip(&whole.blocks) {
+            assert_eq!(one.basis, other.basis);
+            agree_within("the shard", &one.evals, &other.evals, 1e-10);
+        }
+        assert_eq!(part.capped, whole.capped);
+        assert!((part.emin - whole.emin).abs() <= 1e-12);
+        assert!((part.z_kept / whole.z_kept - 1.0).abs() <= 1e-12);
+        assert!(
+            (part.bound / whole.bound - 1.0).abs() <= 1e-9,
+            "{} against {}",
+            part.bound,
+            whole.bound
+        );
+        for (l, _) in &part.skipped {
+            assert!(*l < part.blocks.len(), "the skipped block {l}");
+        }
+    }
+
+    /// The shards of the thermal enumeration count the blocks of the
+    /// shard alone: on the same sectors, for one, two, three and five
+    /// shards, the lowest eigenvalue met over all the shards is that of
+    /// the call without shards, every state a shard keeps is an
+    /// eigenvalue of the dense spectrum of its block, the result holds
+    /// the blocks of the shard and `skipped` points into them; a shard
+    /// that holds no state is refused as a list of empty blocks is.
+    #[test]
+    fn the_shards_of_the_thermal_enumeration_count_their_blocks_alone() {
+        let (space, h, blocks) = sharded_chain();
+        let opts = EigensolverOpts::default();
+        let whole = diagonalize_thermal(&h, &space, &blocks, 5.0, 1e-8, 6, &opts).expect("whole");
+        let dense: Vec<Vec<f64>> = blocks
+            .iter()
+            .map(|basis| {
+                let mut found = diagonalize(
+                    &h,
+                    &space,
+                    std::slice::from_ref(basis),
+                    &DiagOpts::default(),
+                )
+                .expect("dense");
+                found.blocks.remove(0).evals
+            })
+            .collect();
+        let mut kept = 0usize;
+        for count in [1usize, 2, 3, 5] {
+            let mut emin = f64::INFINITY;
+            for index in 0..count {
+                let held = held_of(blocks.len(), index, count);
+                let what = format!("the shard {index} of {count}");
+                let found = diagonalize_thermal(
+                    &h,
+                    &space,
+                    &blocks,
+                    5.0,
+                    1e-8,
+                    6,
+                    &EigensolverOpts {
+                        shard: Some(Shard::new(index, count).expect("shard")),
+                        ..opts.clone()
+                    },
+                );
+                if held.is_empty() {
+                    match found {
+                        Err(Error::InvalidInput(message)) => {
+                            assert!(message.contains("hold no state"), "{what}: {message}")
+                        }
+                        other => panic!("{what}: {other:?}"),
+                    }
+                    continue;
+                }
+                let part = found.expect("part");
+                assert_eq!(part.blocks.len(), held.len(), "{what}");
+                for (one, &b) in part.blocks.iter().zip(&held) {
+                    assert_eq!(one.basis, blocks[b], "{what}");
+                    assert_eq!(one.evals.len(), one.evecs.len(), "{what}, the block {b}");
+                    for e in &one.evals {
+                        kept += 1;
+                        assert!(
+                            dense[b]
+                                .iter()
+                                .any(|&d| (e - d).abs() <= 1e-10 * (1.0 + d.abs())),
+                            "{what}, the block {b}: the eigenvalue {e} is not in the dense spectrum"
+                        );
+                    }
+                }
+                for (l, _) in &part.skipped {
+                    assert!(*l < part.blocks.len(), "{what}: the skipped block {l}");
+                }
+                emin = emin.min(part.emin);
+            }
+            assert!(
+                (emin - whole.emin).abs() <= 1e-10,
+                "{count} shards: {emin} against {}",
+                whole.emin
+            );
+        }
+        assert!(kept > 0);
+    }
+}
