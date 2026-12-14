@@ -171,8 +171,7 @@ impl<'a> Source<'a> for Gathered<'a> {
 /// caller holds that memory.
 ///
 /// # Errors
-/// Returns `Error::InvalidInput` for a shard without shards or whose
-/// index is not below their number, and the errors of `ftlm`.
+/// Returns the errors of `ftlm`.
 pub fn ftlm_part(
     h: &Expr,
     space: &Space,
@@ -197,8 +196,7 @@ pub fn ftlm_part(
     )
 }
 
-/// `ftlm_part` within the `call`: its shard judged first, it does not
-/// come through the options; the blocks the shard takes a start vector
+/// `ftlm_part` within the `call`; the blocks the shard takes a start vector
 /// of taken one by one, the bytes of the part held from its manifest on;
 /// the transition tables kept as the call without shards would keep
 /// them; the records of the samples admitted before they are reserved.
@@ -215,13 +213,6 @@ fn part_within(call: &Call<'_>, blocks: &[BlockBasis], shard: Shard) -> Result<F
         limits,
         table: _,
     } = *call;
-    if shard.count() == 0 || shard.index() >= shard.count() {
-        return Err(Error::InvalidInput(format!(
-            "ftlm_part: the shard {} of {} shards",
-            shard.index(),
-            shard.count()
-        )));
-    }
     check(opts, betas)?;
     // the identity of the run: every block of the input, its number of
     // start vectors and the kind of the start
@@ -315,8 +306,8 @@ fn part_within(call: &Call<'_>, blocks: &[BlockBasis], shard: Shard) -> Result<F
 /// parts do not agree on the inverse temperatures or on the blocks of
 /// the input (their dimensions, their numbers of start vectors, the kind
 /// of the start and the number of the observables), when two parts are
-/// the same shard, when the number of a shard is not below their number,
-/// when a part holds a start vector outside the list of the blocks or
+/// the same shard, when a part holds a start vector outside the list of
+/// the blocks or
 /// not one of its own shard's, when a start vector of a block is missing
 /// (the shards are not all there) or comes twice, when the traces do
 /// not have a row per inverse temperature of `3 + observables` finite
@@ -358,13 +349,6 @@ fn gather(parts: &[FtlmPart]) -> Result<Gathered<'_>, Error> {
         ));
     };
     for (k, part) in parts.iter().enumerate() {
-        if part.shard.count() == 0 || part.shard.index() >= part.shard.count() {
-            return Err(Error::InvalidInput(format!(
-                "ftlm_merge: the part {k} is the shard {} of {} shards, the index of a shard is below their number",
-                part.shard.index(),
-                part.shard.count()
-            )));
-        }
         if part.shard.count() != first.shard.count() {
             return Err(Error::InvalidInput(format!(
                 "ftlm_merge: the part {k} is one of {} shards, the first part of {}",

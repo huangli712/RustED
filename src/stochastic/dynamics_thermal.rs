@@ -411,9 +411,7 @@ pub fn dynamics_thermal(
 /// vector it took: the caller holds that memory.
 ///
 /// # Errors
-/// Returns `Error::InvalidInput` for a shard without shards or whose
-/// index is not below their number, and the errors of
-/// `dynamics_thermal`.
+/// Returns the errors of `dynamics_thermal`.
 #[allow(clippy::too_many_arguments)]
 pub fn dynamics_thermal_part(
     h: &Expr,
@@ -426,13 +424,6 @@ pub fn dynamics_thermal_part(
     shard: Shard,
 ) -> Result<DynamicsPart, Error> {
     const CALLER: &str = "dynamics_thermal_part";
-    if shard.count() == 0 || shard.index() >= shard.count() {
-        return Err(Error::InvalidInput(format!(
-            "{CALLER}: the shard {} of {} shards",
-            shard.index(),
-            shard.count()
-        )));
-    }
     let limits = check(CALLER, opts, omega)?;
     check_betas(CALLER, betas)?;
     check_samples(CALLER, opts)?;
@@ -477,10 +468,9 @@ fn check_samples(caller: &str, opts: &DynamicsOpts) -> Result<(), Error> {
 ///
 /// A part is refused, with a message telling what is wrong, when the
 /// parts do not agree on the inverse temperatures, on the frequencies or
-/// on the blocks of the input, when two parts are the same shard, when
-/// the number of a shard is not below their number, when a part holds a
-/// start vector outside the list of the blocks or not one of its own
-/// shard's, when the start vectors of a block are not all here or come
+/// on the blocks of the input, when two parts are the same shard, when a
+/// part holds a start vector outside the list of the blocks or not one of
+/// its own shard's, when the start vectors of a block are not all here or come
 /// twice, or when what a start vector adds is not a finite row per
 /// inverse temperature. The parts must come of one Hamiltonian, one
 /// operator and one seed: that is for the caller to make sure of.
@@ -495,14 +485,6 @@ pub fn dynamics_merge(parts: &[DynamicsPart]) -> Result<Dynamics, Error> {
         return Err(Error::InvalidInput(format!("{CALLER}: no part to merge")));
     };
     for (k, part) in parts.iter().enumerate() {
-        if part.shard.count() == 0 || part.shard.index() >= part.shard.count() {
-            return Err(Error::InvalidInput(format!(
-                "{CALLER}: the part {k} is the shard {} of {} shards, the index of a shard is \
-                 below their number",
-                part.shard.index(),
-                part.shard.count()
-            )));
-        }
         if part.shard.count() != first.shard.count() {
             return Err(Error::InvalidInput(format!(
                 "{CALLER}: the part {k} is one of {} shards, the first part of {}",
