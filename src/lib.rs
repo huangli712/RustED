@@ -30,7 +30,7 @@
 //!   `ftlm_part`, `ftlm_merge`) and solve by the block Davidson method
 //!   (`Eigensolver`, `davidson`)
 //! * build lattice models and their currents (`Lattice`, `hubbard_lattice`,
-//!   `current`), correct the Lanczos sums at low temperature and by
+//!   `lattice_current`), correct the Lanczos sums at low temperature and by
 //!   canonical thermal pure quantum states (`ltlm`, `canonical_tpq`), and
 //!   compute dynamical correlation functions and the optical conductivity
 //!   (`dynamics_zero`, `conductivity`)
@@ -45,7 +45,7 @@
 //!   single-time expectation values and its entanglement (`evolve_state`,
 //!   `evolve_quench`), take the Green's functions on a contour
 //!   (`contour_green`), the response functions of the second and the third
-//!   order (`response_functions`) and the harmonics of a current under a
+//!   order (`nonlinear_response`) and the harmonics of a current under a
 //!   Peierls pulse (`hhg`)
 //! * solve an impurity problem at a finite temperature on its lowest
 //!   eigenpairs by Lanczos, the resolvents by the Arnoldi factorization
@@ -85,121 +85,141 @@ mod correlation;
 mod dense;
 mod diagonalization;
 mod dmft;
+mod entanglement;
 mod error;
 mod greens;
+mod grid;
 mod iterative;
 mod lineshape;
 mod models;
 mod ops;
 mod realtime;
+mod rng;
+mod shard;
 mod solver;
+mod sparse;
 mod spectroscopy;
+mod statmech;
 mod stochastic;
 mod symmetry;
+mod vector;
 
-pub use atomic::{AtomicShells, CoulombTensor, CrystalField, InterShell, Shell, Shells, Wybourne};
+pub use atomic::{
+    CoulombTensor, CrystalField, ElementShells, InterShell, SlaterShell, SlaterShells, Wybourne,
+};
 pub use basis::{Charge, Factor, FactorId, Sector, Space, Spin, State};
-pub use bath::{Bath, BathFit, BathFitOpts, FitStatus, GroupAction, MatrixBath, Permutation};
-pub use blocks::{BlockBasis, Parity, Projection, Translation, Translation2d};
+pub use bath::{
+    Bath, BathFit, BathFitOpts, BathGroupAction, BathPermutation, FitStatus, MatrixBath,
+};
+pub use blocks::{BlockBasis, Parity, Projection};
 pub use correlation::{
-    MultiTime, MultiTimeOpts, Nonlinear, Response, Susceptibility, ThreePoint, ThreePointChannel,
-    ThreePointOpts, TwoParticle, TwoParticleChannel, TwoParticleOpts, Vertex, VertexOpts,
+    MultiTime, MultiTimeOpts, NonlinearResponse, Response, SpinCorrelation, Susceptibility,
+    ThreePoint, ThreePointChannel, ThreePointOpts, TwoParticle, TwoParticleChannel,
+    TwoParticleOpts, Vertex, VertexOpts,
 };
 pub use dense::{Matrix, MatrixRef};
 pub use diagonalization::{
-    BlockSpectrum, DiagOpts, Diagonalized, GroundLevel, Kramers, PartialBlock, PartialSpectrum,
-    PartialThermal, SpinCorrelation, ThermalState, Truncated,
+    BlockSpectrum, DiagOpts, Diagonalized, GroundSubspace, PartialBlock, PartialSpectrum,
+    PartialThermalState, ThermalState, TruncatedThermal,
 };
 pub use dmft::{DmftHistory, DmftOpts, DmftStep, Matrices, ScDmftOpts, ScDmftResult, ScDmftStep};
 pub use error::Error;
 pub use greens::{
-    Anomalous, AnomalousOpts, ContourBranch, ContourGreen, Lehmann, LehmannOpts, TermList,
+    AnomalousGreen, AnomalousOpts, ContourBranch, ContourGreen, LehmannOpts, LehmannTerms,
+    SingleParticleGreen,
 };
 pub use iterative::{
-    ArnoldiOpts, Csr, Eigensolver, Lanczos, LanczosOpts, Propagated, PropagatorOpts, ResolventOpts,
-    Shard, Shifted,
+    ArnoldiOpts, ArnoldiResolvent, Eigenpairs, Eigensolver, EigensolverOpts, Propagated,
+    PropagatorOpts, ResolventOpts,
 };
 pub use lineshape::{Broadening, Width};
 pub use models::{
     BathCoupling, Bond, Exchange, Heisenberg, Hopping, KanamoriParams, Kondo, Lattice,
     LocalHamiltonian, Model, PhononCoupling, PhononSpec, SpinBoson, WannierHr,
 };
-pub use ops::{Coef, Elem, Entry, Expr, Term, TransitionTable};
+pub use ops::{Coef, Elem, Entry, Expr, SpinComponent, Term, TransitionTable};
 pub use realtime::{
-    DiagonalEnsemble, Evolution, EvolutionOpts, Floquet, Hhg, LevelStatistics, Lindblad,
-    LindbladOpts, Pulse, RealTime, StateEvolution, StateOpts, Tracked, Wigner, WignerWindow,
+    EvolutionOpts, Floquet, Hhg, Lindblad, LindbladOpts, OperatorEvolution, Pulse, SpectralQuench,
+    StateOpts, StateTrajectory, TrackSpec, Wigner, WignerWindow,
 };
+pub use shard::Shard;
 pub use solver::{
-    BathMethod, FullSpectrum, GroundState, ImpurityInput, ImpurityOutput, ImpuritySolver,
-    LanczosReport, LanczosSolver, ScBath, ScImpurityInput, ScImpurityOutput, SolverMode,
+    BathMethod, FullSpectrumSolver, GroundStateSolver, ImpurityInput, ImpurityOutput,
+    ImpuritySolver, LanczosReport, LanczosSolver, ScBath, ScImpurityInput, ScImpurityOutput,
+    SolverMode,
 };
+pub use sparse::Csr;
 pub use spectroscopy::{
-    Analyzer, Light, Phonon, RixsOpts, Rotation, ScatteringGeometry, SpectralCurve,
-    SpectralCurve2D, Transient, Transition, TransitionKind, XasOpts, XpsOpts,
+    CoreHolePhonon, FrameRotation, IncidentLight, PolarizationAnalyzer, RixsOpts,
+    ScatteringGeometry, SpectralCurve, SpectralCurve2D, TransientState, Transition, TransitionKind,
+    XasOpts, XpsOpts,
 };
+pub use statmech::{DiagonalEnsemble, LevelStatistics};
 pub use stochastic::{
-    Drude, Dynamics, DynamicsOpts, DynamicsPart, DynamicsTerminator, Estimate, Ftlm, FtlmOpts,
-    FtlmPart, Ltlm, LtlmOpts, SpinComponent, StartKind, Tpq, TpqOpts, TpqState, Transport,
-    TransportOpts,
+    Drude, Dynamics, DynamicsOpts, DynamicsPart, DynamicsTerminator, Ftlm, FtlmOpts, FtlmPart,
+    Ltlm, LtlmOpts, SampleEstimate, StartKind, Tpq, TpqOpts, TpqState, Transport, TransportOpts,
 };
 pub use symmetry::{
-    AngularObject, CombinationStatus, Irrep, Orbital, Partition, PartitionOpts, PointGroup, Su2,
-    Su2Member, SuN, SuNMember, SupportedCombination, Symmetries, SymmetryMethod, TimeReversal, Z2,
+    CombinationStatus, DihedralIrrep, FockPartition, KramersPartners, PartitionOpts, PointGroup,
+    Su2, Su2Member, Su2Unit, SuN, SuNMember, SuNOrbital, SupportedCombination, Symmetries,
+    SymmetryMethod, TimeReversal, Translation, Translation2D, Z2,
 };
 
 pub use budget::DENSE_BUDGET;
-pub use realtime::LIND_BLAD_DIM;
-pub use symmetry::TABLE;
+pub use realtime::LINDBLAD_MAX_DIM;
+pub use symmetry::SYMMETRY_COMBINATIONS;
 
 pub use atomic::{
-    angular_momentum, atom_data, atom_keys, clebsch_gordan, coulomb_expr, crystal_field,
-    crystal_field_wybourne, cubic_f, edge_data, edge_data_all, elements, gaunt, jj_basis,
-    spin_orbit, wigner_3j,
+    angular_momentum, atom_data, atom_keys, atomic_elements, clebsch_gordan, coulomb_expr,
+    crystal_field, crystal_field_wybourne, cubic_f_wybourne, edge_data, edge_data_all, gaunt,
+    jj_basis, spin_orbit, wigner_3j,
 };
 pub use bath::{
-    break_symmetry, fit_imtime, fit_matrix, fit_matsubara, fit_star, refine_star, symmetrize,
-    uniform_grid,
+    break_bath_symmetry, fit_imtime, fit_matrix, fit_matsubara, fit_star, refine_star,
+    symmetrize_bath,
 };
 pub use correlation::{
-    response, response_functions, susceptibility, three_point, two_particle, vertex,
+    nonlinear_response, response, spin_correlation, spin_magnetization, spin_structure_factor,
+    susceptibility, three_point, two_particle, vertex,
 };
 pub use dense::{eigh, eigh_householder, eigh_jacobi, eigh_with_budget};
-pub use diagonalization::{
-    diagonalize, diagonalize_lowest, diagonalize_thermal, entanglement_entropy, kramers_partners,
-    partial_trace, reduced_evolution_operator, reduced_pure, reduced_state, reduced_thermal,
-    renyi_entropy, spin_correlation, spin_magnetization, spin_structure_factor,
-};
+pub use diagonalization::{diagonalize, diagonalize_lowest, diagonalize_thermal};
 pub use dmft::{bethe_delta, bethe_dmft, bethe_g, bethe_sc_dmft};
-pub use greens::{anomalous_single, contour_green, iomega, lehmann_single, moments};
+pub use entanglement::{
+    partial_trace, reduced_ensemble, reduced_pure_state, reduced_thermal, renyi_entropy,
+    von_neumann_entropy,
+};
+pub use greens::{anomalous_single, contour_green, green_moments, iomega, lehmann_single};
+pub use grid::uniform_grid;
 pub use iterative::{arnoldi_resolvent, davidson, exp_iht, lanczos, resolvent};
 pub use models::{
-    bond_kinetic, current, heisenberg_lattice, heisenberg_model, hr_to_expr, hubbard_atom,
-    hubbard_chain, hubbard_cluster, hubbard_dimer, hubbard_lattice, impurity_model,
-    kanamori_cluster, kanamori_offdiag_terms, kondo_lattice, kondo_model, spin_boson_model,
-    tj_lattice,
+    bond_kinetic, heisenberg_lattice, heisenberg_model, hubbard_atom, hubbard_chain,
+    hubbard_cluster, hubbard_dimer, hubbard_lattice, impurity_model, kanamori_cluster,
+    kanamori_offdiag_terms, kondo_lattice, kondo_model, lattice_current, spin_boson_model,
+    tj_lattice, wannier_hr_to_expr,
 };
 pub use ops::{
-    apply_elem, apply_term, constant, hermitian_pair, spin_dot, spin_sminus, spin_splus, spin_sz,
-    spin_total_squared, to_dense,
+    apply_elem, apply_term, constant, density_scattering, hermitian_pair, spin_dot,
+    spin_scattering, spin_sminus, spin_splus, spin_sz, spin_total_squared, to_dense,
 };
 pub use realtime::{
-    diagonal_ensemble, drive, evolve_quench, evolve_state, floquet, floquet_error, halving_error,
-    hhg, kullback_leibler, level_statistics, lindblad, midpoint_steps, otoc,
+    drive, evolve_quench, evolve_state, floquet, floquet_error, halving_error, hhg, lindblad,
+    midpoint_steps, otoc,
 };
-pub use solver::solve_impurity;
+pub use solver::{solve_impurity, solve_sc_impurity};
 pub use spectroscopy::{
-    euler, franck_condon, outgoing_operators, rixs, rixs_lanczos, rixs_transient, rotated_light,
-    rotated_scattering, rotation, spectroscopy_sectors, transition_operators, xas, xas_lanczos,
-    xas_transient, xas_vibronic, xps,
+    franck_condon, incoming_operators, outgoing_operators, rixs, rixs_lanczos, rixs_transient,
+    rotated_light, rotated_scattering, rotation_from_axes, rotation_zyz, spectroscopy_sectors, xas,
+    xas_lanczos, xas_transient, xas_vibronic, xps,
 };
+pub use statmech::{diagonal_ensemble, kullback_leibler, level_statistics};
 pub use stochastic::{
-    canonical_tpq, conductivity, density_scattering, dynamics_low, dynamics_merge,
-    dynamics_thermal, dynamics_thermal_part, dynamics_zero, ftlm, ftlm_merge, ftlm_part, ftlm_tail,
-    ltlm, spin_scattering,
+    canonical_tpq, conductivity, dynamics_low, dynamics_merge, dynamics_thermal,
+    dynamics_thermal_part, dynamics_zero, ftlm, ftlm_merge, ftlm_part, ftlm_tail, ltlm,
 };
 pub use symmetry::{
-    autopartition, build_blocks, check_block_invariance, combination, connected_components,
-    particle_hole, spin_inversion, zigzag,
+    autopartition, build_blocks, check_block_invariance, connected_components, kramers_partners,
+    lookup_symmetry_combination, particle_hole, spin_inversion, zigzag,
 };
 
 #[cfg(test)]
