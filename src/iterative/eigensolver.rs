@@ -114,8 +114,8 @@ pub struct EigensolverOpts {
     pub max_iter: usize,
 
     /// Convergence criterion: the Ritz residual `||H v - theta v||` of
-    /// every returned pair is at most `tol`.
-    pub tol: f64,
+    /// every returned pair is at most `tolerance`.
+    pub tolerance: f64,
 
     /// The start vector of the Krylov space, normalized on entry. A
     /// pseudo-random vector when `None`.
@@ -153,7 +153,7 @@ impl Default for EigensolverOpts {
         Self {
             n_eigen: 1,
             max_iter: DEFAULT_MAX_ITER,
-            tol: DEFAULT_TOL,
+            tolerance: DEFAULT_TOL,
             start: None,
             budget: DENSE_BUDGET,
             max_restarts: DEFAULT_RESTARTS,
@@ -293,7 +293,7 @@ pub(super) fn validate(dim: usize, opts: &EigensolverOpts, caller: &str) -> Resu
             opts.max_iter, opts.n_eigen
         )));
     }
-    if !(opts.tol.is_finite() && opts.tol > 0.0) {
+    if !(opts.tolerance.is_finite() && opts.tolerance > 0.0) {
         return Err(refuse(
             "the tolerance must be positive and finite".to_owned(),
         ));

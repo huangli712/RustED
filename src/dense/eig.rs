@@ -41,8 +41,9 @@ enum Path {
 /// results are those of the single-threaded computation bit for bit.
 ///
 /// # Errors
-/// Returns `Error::InvalidInput` when `a` is not square, holds a
-/// non-finite element or is not Hermitian within `1e-12`,
+/// Returns `Error::InvalidInput` when `a` is not square or holds a
+/// non-finite element, `Error::HermiticityViolation` when the violation
+/// `max |a_ij - a_ji^*| / (1 + ||a||)` exceeds `1e-12`,
 /// `Error::CapacityExceeded` when the dense matrices of the
 /// decomposition exceed the default budget of 2 GiB, and
 /// `Error::NotConverged` when the iterations do not converge.
@@ -150,10 +151,12 @@ fn validate(name: &str, a: &Matrix) -> Result<(), Error> {
             "{name}: the matrix holds a non-finite element"
         )));
     }
-    if hermiticity_violation(a) > 1e-12 {
-        return Err(Error::InvalidInput(format!(
-            "{name}: the matrix is not Hermitian within 1e-12"
-        )));
+    let violation = hermiticity_violation(a);
+    if violation > 1e-12 {
+        return Err(Error::HermiticityViolation {
+            violation,
+            tolerance: 1e-12,
+        });
     }
     Ok(())
 }
@@ -266,14 +269,18 @@ mod tests {
             assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
             let err = solve(&a).expect_err("nan");
             assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
-            let err = solve(&b).expect_err("not hermitian");
-            assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
-            let err = solve(&c).expect_err("not hermitian, complex");
-            assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
-            let err = solve(&d).expect_err("imaginary diagonal");
-            assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
-            let err = solve(&e).expect_err("not hermitian, huge entries");
-            assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+            for (what, bad) in [
+                ("not hermitian", &b),
+                ("not hermitian, complex", &c),
+                ("imaginary diagonal", &d),
+                ("not hermitian, huge entries", &e),
+            ] {
+                let err = solve(bad).expect_err(what);
+                assert!(
+                    matches!(err, Error::HermiticityViolation { violation, tolerance } if violation > tolerance),
+                    "{what}: {err:?}"
+                );
+            }
         }
     }
 

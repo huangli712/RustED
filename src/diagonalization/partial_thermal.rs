@@ -279,7 +279,7 @@ fn record(block: &mut PartialBlock, low: &Lowest) {
 /// `Error::HermiticityViolation` when `h` is not Hermitian on a block,
 /// `Error::CapacityExceeded` when `opts.budget` cannot hold the
 /// smallest basis a search needs, `Error::NotConverged` when a search ends without a
-/// pair within `opts.tol` of the sparse matrix, and the errors of
+/// pair within `opts.tolerance` of the sparse matrix, and the errors of
 /// `lanczos`.
 pub fn diagonalize_thermal(
     h: &Expr,

@@ -122,7 +122,7 @@ impl Search<'_> {
                     return Err(stuck(tally));
                 }
                 residuals.push(residual);
-                converged.push(residual <= opts.tol);
+                converged.push(residual <= opts.tolerance);
                 if i < block {
                     corrections.push(difference(&image, &v, theta));
                 }
@@ -453,7 +453,7 @@ impl Subspace {
 /// diagonal `D` on the space is `diagonal`, by the block Davidson
 /// method: the subspace of orthonormal vectors grows by the Jacobi
 /// corrections `r / (D - theta)` of the lowest Ritz pairs whose residual
-/// exceeds `opts.tol`, `opts.block` at a time, random orthogonal vectors
+/// exceeds `opts.tolerance`, `opts.block` at a time, random orthogonal vectors
 /// when the corrections collapse, until the wanted pairs are converged.
 /// The first vector of every round is a Krylov vector of the start
 /// vector, the image by the operator of the last one orthogonalized,
@@ -474,7 +474,7 @@ impl Subspace {
 /// repeated once from pseudo-random vectors within what `opts.budget`
 /// holds beside the result of the first one, and the lower eigenvalues
 /// of the two are returned. Guaranteed: every returned pair is
-/// orthonormal to the others and has a residual within `opts.tol`, and
+/// orthonormal to the others and has a residual within `opts.tolerance`, and
 /// fewer than `opts.n_eigen` such pairs is `Error::NotConverged`. Not
 /// guaranteed: that the pairs are the lowest ones for a start vector
 /// built against the internal seed; a start vector that does not depend
@@ -937,7 +937,7 @@ mod tests {
             let opts = EigensolverOpts {
                 n_eigen,
                 block,
-                tol,
+                tolerance: tol,
                 ..Default::default()
             };
             let found = davidson(n, product(a.clone()), &diagonal, &opts).expect("davidson");
@@ -976,7 +976,7 @@ mod tests {
         let opts = EigensolverOpts {
             n_eigen: 4,
             block: 4,
-            tol,
+            tolerance: tol,
             ..Default::default()
         };
         let matvec = |x: &[Complex]| csr.matvec(x);
@@ -1013,7 +1013,7 @@ mod tests {
         let diagonal = diagonal_of_sparse(&csr);
         let opts = EigensolverOpts {
             n_eigen: 1,
-            tol,
+            tolerance: tol,
             ..Default::default()
         };
         let matvec = |x: &[Complex]| csr.matvec(x);
@@ -1042,13 +1042,13 @@ mod tests {
         let opts = EigensolverOpts {
             n_eigen: 4,
             block: 2,
-            tol: 1e-10,
+            tolerance: 1e-10,
             start: Some(start),
             ..Default::default()
         };
         let matvec = |x: &[Complex]| csr.matvec(x);
         let found = davidson(dim, matvec, &diagonal, &opts).expect("davidson");
-        assert_lowest(&found, &expected, &matvec, opts.tol);
+        assert_lowest(&found, &expected, &matvec, opts.tolerance);
         let by_lanczos = solve(
             dim,
             matvec,
@@ -1113,7 +1113,7 @@ mod tests {
                 found.eigenvalues()[0],
                 expected[0]
             );
-            assert!(found.residuals()[0] <= opts.tol);
+            assert!(found.residuals()[0] <= opts.tolerance);
             let recorded = passes_run();
             assert_eq!(recorded.len(), 2, "seed {seed}");
             assert!(
@@ -1172,7 +1172,7 @@ mod tests {
         forget_passes();
         let found = davidson(dim, product(a.clone()), &diagonal_of(&a), &opts).expect("rescued");
         assert!((found.eigenvalues()[0] - expected[0]).abs() <= 1e-9);
-        assert!(found.residuals()[0] <= opts.tol);
+        assert!(found.residuals()[0] <= opts.tolerance);
         assert!(found.iterations() >= MIN_KRYLOV);
         let recorded = passes_run();
         assert_eq!(recorded.len(), 2);
@@ -1500,12 +1500,12 @@ mod tests {
         let opts = EigensolverOpts {
             n_eigen: 2,
             block: 2,
-            tol: 1e-10,
+            tolerance: 1e-10,
             ..opts
         };
         assert!(3 < opts.n_eigen + opts.block);
         let found = davidson(3, product(a.clone()), &diagonal_of(&a), &opts).expect("three states");
-        assert_lowest(&found, &expected, &product(a), opts.tol);
+        assert_lowest(&found, &expected, &product(a), opts.tolerance);
     }
 
     /// The images of the subspace are the products of its vectors, of the

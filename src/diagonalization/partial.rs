@@ -327,7 +327,7 @@ fn block_diagonal<'a>(action: &'a Action, opts: &EigensolverOpts) -> Option<&'a 
 /// # Errors
 /// Returns `Error::CapacityExceeded` when `opts.budget` cannot hold the
 /// smallest basis the search needs, `Error::NotConverged` when the residual
-/// exceeds `opts.tol`, and the errors of `lanczos` and of the product.
+/// exceeds `opts.tolerance`, and the errors of `lanczos` and of the product.
 pub(super) fn search(
     action: &Action,
     known: &[Vec<Complex>],
@@ -355,7 +355,7 @@ pub(super) fn search(
         .map(|(x, hx)| (*hx - *x * Complex::from(energy)).abs_sqr())
         .sum::<f64>()
         .sqrt();
-    if residual > opts.tol {
+    if residual > opts.tolerance {
         return Err(Error::NotConverged {
             iterations: found.iterations(),
             residual,
@@ -499,7 +499,11 @@ mod tests {
             assert_eq!(low.basis, full.basis);
             for k in 0..low.evals.len() {
                 worst = worst.max((low.evals[k] - full.evals[k]).abs());
-                assert!(low.residuals[k] <= partial.opts.tol, "{}", low.residuals[k]);
+                assert!(
+                    low.residuals[k] <= partial.opts.tolerance,
+                    "{}",
+                    low.residuals[k]
+                );
             }
             for (i, u) in low.evecs.iter().enumerate() {
                 for (j, v) in low.evecs.iter().enumerate() {
@@ -844,7 +848,7 @@ mod tests {
         for (block, levels) in found.blocks.iter().zip(spectra) {
             for ((kept, level), residual) in block.evals.iter().zip(levels).zip(&block.residuals) {
                 worst = worst.max((kept - level).abs());
-                assert!(*residual <= found.opts.tol, "{}", residual);
+                assert!(*residual <= found.opts.tolerance, "{}", residual);
             }
         }
         worst
@@ -1762,7 +1766,10 @@ mod tests {
                     .map(|(&s, &hx)| (hx - s * Complex::from(theta)).abs_sqr())
                     .sum::<f64>()
                     .sqrt();
-                assert!(true_residual <= opts.tol, "the pair {i}: {true_residual}");
+                assert!(
+                    true_residual <= opts.tolerance,
+                    "the pair {i}: {true_residual}"
+                );
                 assert!((true_residual - residual).abs() <= 1e-12);
             }
         }
@@ -2223,7 +2230,7 @@ mod tests {
         agree_lowest("the block", &found.evals, &dense.blocks[0].evals, 1e-10);
         assert_eq!(found.evals.len(), opts.n_eigen);
         for (e, r) in found.evals.iter().zip(&found.residuals) {
-            assert!(*r <= opts.tol * (1.0 + e.abs()), "the residual {r}");
+            assert!(*r <= opts.tolerance * (1.0 + e.abs()), "the residual {r}");
         }
         assert!(
             found.iterations <= opts.max_iter,

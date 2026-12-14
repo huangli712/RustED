@@ -201,7 +201,7 @@ impl Pass<'_> {
                 // the current block on, before that only from a complete
                 // space
                 if let Some(found) = found
-                    && worst <= opts.tol
+                    && worst <= opts.tolerance
                     && (depth >= MIN_KRYLOV || k >= effective)
                 {
                     return Ok(found.counted(session.tally.products));
@@ -316,7 +316,7 @@ impl Pass<'_> {
         let mut worst = 0.0f64;
         for (i, &theta) in thetas.iter().take(opts.n_eigen).enumerate() {
             let estimate = betas[k - 1] * y.get(k - 1, i).abs();
-            if !boundary && estimate > 4.0 * opts.tol {
+            if !boundary && estimate > 4.0 * opts.tolerance {
                 continue;
             }
             let mut v = vec![Complex::ZERO; dim];
@@ -344,7 +344,7 @@ impl Pass<'_> {
             eigenvectors.push(v);
             residuals.push(residual);
         }
-        let pairs = (eigenvalues.len() == opts.n_eigen && worst <= opts.tol)
+        let pairs = (eigenvalues.len() == opts.n_eigen && worst <= opts.tolerance)
             .then_some(Eigenpairs::new(eigenvalues, eigenvectors, residuals, k));
         Ok(Verdict {
             pairs,
@@ -403,7 +403,7 @@ struct Verdict {
 /// start, within what `opts.budget` holds beside the result of the first
 /// one, and the lower eigenvalues of the two are returned. Guaranteed:
 /// every returned pair is orthonormal to the others and has a true
-/// residual within `opts.tol`, and fewer than `opts.n_eigen` such pairs
+/// residual within `opts.tolerance`, and fewer than `opts.n_eigen` such pairs
 /// is `Error::NotConverged`, an approximate duplicate never passes. Not
 /// guaranteed: that the pairs are the lowest ones for a start vector
 /// built against the internal seed, which the verification does not
@@ -421,7 +421,7 @@ struct Verdict {
 /// returns a vector of the wrong length), the errors of `matvec`,
 /// `Error::CapacityExceeded` when `opts.budget` cannot hold the smallest
 /// basis the search needs, and `Error::NotConverged` when a Ritz
-/// residual still exceeds `opts.tol` after `opts.max_iter` iterations
+/// residual still exceeds `opts.tolerance` after `opts.max_iter` iterations
 /// or `opts.max_restarts` thick restarts of a pass, when the budget ends
 /// before the current Krylov block holds 20 vectors without the space
 /// being complete, or when the Sturm count disagrees with the spectrum
@@ -867,7 +867,7 @@ mod tests {
             let (expected, vectors) = dense_lowest(&a, 3);
             let opts = EigensolverOpts {
                 n_eigen: 3,
-                tol: 1e-12,
+                tolerance: 1e-12,
                 ..Default::default()
             };
             let found = lanczos(30, &matvec, &opts).expect("lanczos");
@@ -889,7 +889,7 @@ mod tests {
         let opts = EigensolverOpts {
             n_eigen: 1,
             max_iter: 3,
-            tol: 1e-12,
+            tolerance: 1e-12,
             start: None,
             ..Default::default()
         };
@@ -912,7 +912,7 @@ mod tests {
             for &level in &expected {
                 let found = deflated(3, &product, &opts, &known).expect("search");
                 assert!((found.eigenvalues()[0] - level).abs() < 1e-12);
-                assert!(found.residuals()[0] <= opts.tol);
+                assert!(found.residuals()[0] <= opts.tolerance);
                 // orthonormal to the states kept before
                 let mut state = found.eigenvector(0).to_vec();
                 for v in &known {
@@ -961,7 +961,7 @@ mod tests {
         let opts = EigensolverOpts {
             n_eigen: 1,
             max_iter: 1,
-            tol: 1e-10,
+            tolerance: 1e-10,
             start: Some(vec![Complex::ONE, Complex::ZERO]),
             ..Default::default()
         };
@@ -998,7 +998,7 @@ mod tests {
             let (expected, vectors) = dense_lowest(&csr.to_dense().expect("dense"), 5);
             let opts = EigensolverOpts {
                 n_eigen: 5,
-                tol: 1e-12,
+                tolerance: 1e-12,
                 ..Default::default()
             };
             let found = lanczos(dim, matvec, &opts).expect("lanczos");
@@ -1025,7 +1025,7 @@ mod tests {
         start[1] = Complex::from(0.3);
         let opts = EigensolverOpts {
             n_eigen: 1,
-            tol: 1e-12,
+            tolerance: 1e-12,
             start: Some(start),
             ..Default::default()
         };
@@ -1062,7 +1062,7 @@ mod tests {
         start[0] = Complex::ONE;
         let opts = EigensolverOpts {
             n_eigen: 1,
-            tol: 1e-10,
+            tolerance: 1e-10,
             start: Some(start),
             ..Default::default()
         };
@@ -1122,7 +1122,7 @@ mod tests {
             opts = EigensolverOpts {
                 n_eigen,
                 max_iter,
-                tol,
+                tolerance: tol,
                 start: None,
                 ..Default::default()
             };
@@ -1152,7 +1152,7 @@ mod tests {
                 residual,
             }) => {
                 assert_eq!(iterations, 3);
-                assert!(residual > opts.tol);
+                assert!(residual > opts.tolerance);
             }
             other => panic!("{other:?}"),
         }
@@ -1216,7 +1216,7 @@ mod tests {
             .expect("csr");
         let opts = EigensolverOpts {
             n_eigen: 5,
-            tol: 1e-12,
+            tolerance: 1e-12,
             ..Default::default()
         };
         let matvec = |x: &[Complex]| csr.matvec(x);
@@ -1392,7 +1392,7 @@ mod tests {
             // `U(7)` for the main search, `U(6)` for the verification one
             assert!(found.iterations() <= u(7, 1) + u(6, 1));
             assert!((found.eigenvalues()[0] - expected[0]).abs() <= 1e-9);
-            assert!(found.residuals()[0] <= opts.tol);
+            assert!(found.residuals()[0] <= opts.tolerance);
             assert!((found.eigenvalues()[0] - plain.eigenvalues()[0]).abs() <= 1e-9);
         }
     }
@@ -1447,7 +1447,7 @@ mod tests {
         for (x, y) in found.eigenvalues().iter().zip(&expected) {
             assert!((x - y).abs() <= 1e-9, "{x} against {y}");
         }
-        assert!(found.residuals().iter().all(|&r| r <= opts.tol));
+        assert!(found.residuals().iter().all(|&r| r <= opts.tolerance));
     }
 
     /// A space of one state with one eigenpair works with the five
@@ -1709,7 +1709,7 @@ mod tests {
         forget();
         let found = lanczos(dim, &matvec, &opts).expect("rescued");
         assert!((found.eigenvalues()[0] - expected[0]).abs() <= 1e-9);
-        assert!(found.residuals()[0] <= opts.tol);
+        assert!(found.residuals()[0] <= opts.tolerance);
         assert!(found.iterations() >= MIN_KRYLOV);
         let recorded = passes();
         assert_eq!(recorded.len(), 2);
@@ -1739,7 +1739,7 @@ mod tests {
             forget();
             let found = lanczos(dim, &matvec, &opts).expect("rescued");
             assert!((found.eigenvalues()[0] + 1.0).abs() <= 1e-9, "seed {seed}");
-            assert!(found.residuals()[0] <= opts.tol, "seed {seed}");
+            assert!(found.residuals()[0] <= opts.tolerance, "seed {seed}");
             let recorded = passes();
             assert_eq!(recorded.len(), 2, "seed {seed}");
             assert!(recorded[0].1 > 0, "seed {seed}: the main search restarted");
@@ -1821,7 +1821,7 @@ mod tests {
         for (x, y) in found.eigenvalues().iter().zip([-1.0, 1.0]) {
             assert!((x - y).abs() <= 1e-9, "{x} is returned");
         }
-        assert!(found.residuals().iter().all(|&r| r <= opts.tol));
+        assert!(found.residuals().iter().all(|&r| r <= opts.tolerance));
     }
 
     /// A Hamiltonian built against the internal start: the first internal
@@ -1875,7 +1875,7 @@ mod tests {
         forget();
         let found = lanczos(dim, matvec, &opts).expect("verified");
         assert!((found.eigenvalues()[0] - 1.9).abs() <= 1e-9);
-        assert!(found.residuals()[0] <= opts.tol);
+        assert!(found.residuals()[0] <= opts.tolerance);
     }
 
     /// A doubly degenerate lowest level and a dense cluster of levels
@@ -1907,7 +1907,7 @@ mod tests {
             forget();
             let found = lanczos(dim, &matvec, &opts).expect("restarted");
             assert!((found.eigenvalues()[0] - lowest).abs() <= 1e-9);
-            assert!(found.residuals()[0] <= opts.tol);
+            assert!(found.residuals()[0] <= opts.tolerance);
             assert_eq!(passes().len(), 2);
         }
         let matvec = diagonal_product(doubly(-1.0));
@@ -1918,7 +1918,7 @@ mod tests {
         };
         match lanczos(dim, &matvec, &opts) {
             Ok(found) => {
-                assert!(found.residuals().iter().all(|&r| r <= opts.tol));
+                assert!(found.residuals().iter().all(|&r| r <= opts.tolerance));
                 assert!(inner(found.eigenvector(0), found.eigenvector(1)).abs() <= 1e-8);
             }
             Err(Error::NotConverged { .. }) => {}
@@ -2009,7 +2009,7 @@ mod tests {
         let second =
             deflated(dim, matvec, &opts, std::slice::from_ref(&known)).expect("the second partner");
         assert!((second.eigenvalues()[0] - first.eigenvalues()[0]).abs() <= 1e-10);
-        assert!(second.residuals()[0] <= opts.tol);
+        assert!(second.residuals()[0] <= opts.tolerance);
         assert!(inner(second.eigenvector(0), &known).abs() < 1e-10);
         let recorded = passes();
         assert_eq!(recorded.len(), 2);

@@ -12,7 +12,7 @@ mod jacobi;
 mod matrix;
 mod nnls;
 
-pub use matrix::{Matrix, MatrixRef};
+pub use matrix::Matrix;
 
 pub use eig::{eigh, eigh_householder, eigh_jacobi, eigh_with_budget};
 
