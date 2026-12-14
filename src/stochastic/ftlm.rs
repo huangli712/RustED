@@ -32,8 +32,6 @@ use super::{over, path, sample_peak, small_problem, uncountable};
 #[cfg(test)]
 use super::at_once;
 
-use super::ftlm_shard::Source;
-
 #[cfg(test)]
 thread_local! {
     /// The path and the number of samples at a time of every block whose
@@ -43,6 +41,17 @@ thread_local! {
 
 /// The samples of a run that was not cut, in the order of the blocks.
 struct Data<'a>(&'a [(usize, bool, Vec<Contribution>)]);
+
+/// The blocks of a run as `assemble` visits them: every block once, its
+/// samples in their order.
+pub(super) trait Source<'a> {
+    /// Hand every block to the `visitor`: its number of states, whether
+    /// its samples are sampled ones, and its contributions.
+    fn visit(
+        &mut self,
+        visitor: &mut dyn FnMut(usize, bool, &mut dyn Iterator<Item = &'a Contribution>),
+    );
+}
 
 /// The options of the finite-temperature Lanczos method.
 #[derive(Clone, Debug, PartialEq, Eq)]

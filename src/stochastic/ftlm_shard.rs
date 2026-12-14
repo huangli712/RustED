@@ -25,7 +25,7 @@ use super::at_once;
 #[cfg(test)]
 use super::sample_peak;
 
-use super::ftlm::{Call, Contribution, Ftlm, FtlmOpts, Progression, Whole};
+use super::ftlm::{Call, Contribution, Ftlm, FtlmOpts, Progression, Source, Whole};
 use super::{Kept, Part, Words};
 
 use super::ftlm::{assemble, check, per_sample, samples_of, take_block};
@@ -126,17 +126,6 @@ struct Gathered<'a> {
     /// Every block with start vectors: its entry in the manifest and its
     /// samples, by their numbers.
     blocks: Vec<(&'a Manifest, Vec<&'a Sample>)>,
-}
-
-/// The blocks of a run as `assemble` visits them: every block once, its
-/// samples in their order.
-pub(super) trait Source<'a> {
-    /// Hand every block to the `visitor`: its number of states, whether
-    /// its samples are sampled ones, and its contributions.
-    fn visit(
-        &mut self,
-        visitor: &mut dyn FnMut(usize, bool, &mut dyn Iterator<Item = &'a Contribution>),
-    );
 }
 
 impl<'a> Source<'a> for Gathered<'a> {

@@ -23,10 +23,10 @@ use super::SampleEstimate;
 
 use super::{stratified, uncountable};
 
-use super::{Call, Dynamics, DynamicsOpts, Sample};
+use super::{Call, Dynamics, DynamicsTerminator, DynamicsThermalOpts, Engine, Limits, Sample};
 use super::{Kept, Part, Words};
 
-use super::{check, check_betas, counted, take_blocks};
+use super::{check_betas, check_broadening, check_frequency, check_krylov, counted, take_blocks};
 use super::{distinct, splice};
 
 /// How `dynamics_merge` names a start vector and its rows.
@@ -261,19 +261,24 @@ pub fn dynamics_thermal(
     betas: &[f64],
     a: &Expr,
     omega: &[f64],
-    opts: &DynamicsOpts,
+    opts: &DynamicsThermalOpts,
 ) -> Result<Dynamics, Error> {
     const CALLER: &str = "dynamics_thermal";
-    let limits = check(CALLER, opts, omega)?;
+    check_frequency(CALLER, omega)?;
+    check_broadening(CALLER, opts.broadening)?;
+    check_krylov(CALLER, opts.krylov)?;
+    let limits = Limits::new(opts.budget)?;
     check_betas(CALLER, betas)?;
-    check_samples(CALLER, opts)?;
+    check_samples(CALLER, opts.samples)?;
+    let engine = Engine::enumerated(opts.krylov, opts.broadening, DynamicsTerminator::None, opts.budget)
+        .sampled(opts.samples, opts.seed);
     let call = Call {
         caller: CALLER,
         h,
         space,
         betas,
         omega,
-        opts,
+        opts: &engine,
         limits,
     };
     let samples = take_blocks(&call, blocks, a, |_, _| true)?;
@@ -312,20 +317,25 @@ pub fn dynamics_thermal_part(
     betas: &[f64],
     a: &Expr,
     omega: &[f64],
-    opts: &DynamicsOpts,
+    opts: &DynamicsThermalOpts,
     shard: Shard,
 ) -> Result<DynamicsPart, Error> {
     const CALLER: &str = "dynamics_thermal_part";
-    let limits = check(CALLER, opts, omega)?;
+    check_frequency(CALLER, omega)?;
+    check_broadening(CALLER, opts.broadening)?;
+    check_krylov(CALLER, opts.krylov)?;
+    let limits = Limits::new(opts.budget)?;
     check_betas(CALLER, betas)?;
-    check_samples(CALLER, opts)?;
+    check_samples(CALLER, opts.samples)?;
+    let engine = Engine::enumerated(opts.krylov, opts.broadening, DynamicsTerminator::None, opts.budget)
+        .sampled(opts.samples, opts.seed);
     let call = Call {
         caller: CALLER,
         h,
         space,
         betas,
         omega,
-        opts,
+        opts: &engine,
         limits,
     };
     let samples = take_blocks(&call, blocks, a, |b, i| shard.holds(b + i))?;
@@ -343,8 +353,8 @@ pub fn dynamics_thermal_part(
 /// # Errors
 ///
 /// Returns `Error::InvalidInput` when `samples` is zero.
-fn check_samples(caller: &str, opts: &DynamicsOpts) -> Result<(), Error> {
-    if opts.samples == 0 {
+fn check_samples(caller: &str, samples: usize) -> Result<(), Error> {
+    if samples == 0 {
         return Err(Error::InvalidInput(format!(
             "{caller}: at least one sample is needed"
         )));
