@@ -19,13 +19,14 @@ use crate::ops::{Action, Expr};
 
 use crate::budget::DENSE_BUDGET;
 
-use crate::iterative::{inner, normalize, tridiagonalize, tridiagonalize_free};
+use crate::iterative::{tridiagonalize, tridiagonalize_free};
+use crate::vector::{inner, normalize};
 
-use super::{Draw, Estimate, Held, Limits, Path, StartKind, Temperatures};
+use super::{Draw, Held, Limits, Operators, Path, Plan, SampleEstimate, StartKind, Temperatures};
 
 use super::{
-    gaussian_start, over, path, per_draw, quantities, refused, sample_peak, small_problem,
-    stratified, uncountable,
+    admit_draws, draw_all, gaussian_start, quantities, refused, rescaled, stratified,
+    stratum_totals, uncountable,
 };
 
 /// The spectral measure of a Krylov space: the Ritz values and the
@@ -105,23 +106,23 @@ pub struct Tpq {
 
     /// `Z e^{beta E_0}`, the partition function on the scale of the
     /// reference energy `E_0`, the lowest Ritz value met.
-    pub partition: Vec<Estimate>,
+    pub partition: Vec<SampleEstimate>,
 
     /// The internal energy `U`.
-    pub energy: Vec<Estimate>,
+    pub energy: Vec<SampleEstimate>,
 
     /// The free energy `F = E_0 - ln Z / beta`.
-    pub free: Vec<Estimate>,
+    pub free: Vec<SampleEstimate>,
 
     /// The entropy `S = ln Z + beta (U - E_0)`.
-    pub entropy: Vec<Estimate>,
+    pub entropy: Vec<SampleEstimate>,
 
     /// The heat capacity `C = beta^2 (<H^2> - U^2)`.
-    pub heat: Vec<Estimate>,
+    pub heat: Vec<SampleEstimate>,
 
     /// `<O>` of every observable at every inverse temperature,
     /// `observables[k][o]`.
-    pub observables: Vec<Vec<Estimate>>,
+    pub observables: Vec<Vec<SampleEstimate>>,
 
     /// The kept state at every inverse temperature, in their order;
     /// empty without `TpqOpts::keep`.
@@ -131,22 +132,22 @@ pub struct Tpq {
 /// The estimates at one inverse temperature.
 struct Row {
     /// `Z e^{beta E_0}`.
-    partition: Estimate,
+    partition: SampleEstimate,
 
     /// `U`.
-    energy: Estimate,
+    energy: SampleEstimate,
 
     /// `F`.
-    free: Estimate,
+    free: SampleEstimate,
 
     /// `S`.
-    entropy: Estimate,
+    entropy: SampleEstimate,
 
     /// `C`.
-    heat: Estimate,
+    heat: SampleEstimate,
 
     /// `<O>` of every observable.
-    observables: Vec<Estimate>,
+    observables: Vec<SampleEstimate>,
 }
 
 /// What a block adds to the sums: its start vectors and, for the one
@@ -411,53 +412,36 @@ fn take_block(
     } = *call;
     let betas = temperatures.betas.len();
     // the Hamiltonian, then the observables, one at a time
-    let (peak, resident) = held.allowances(limits)?;
-    let action = Action::on_block_within(space, h, basis, true, peak, resident, true)?;
-    let action_bytes = action.bytes();
-    held.resident += action_bytes;
-    let mut ops: Vec<Action> = Vec::with_capacity(observables.len());
-    let ops_bytes = ops.capacity() * size_of::<Action>();
-    held.kept += ops_bytes;
-    // what the observables hold, released with the block
-    let mut ops_resident = 0usize;
-    for (o, expr) in observables.iter().enumerate() {
-        let (peak, resident) = held.allowances(limits)?;
-        let built = Action::on_block_within(space, expr, basis, true, peak, resident, true)
-            .map_err(|error| refused("canonical_tpq", o, b, error))?;
-        let bytes = built.bytes();
-        held.resident += bytes;
-        ops_resident += bytes;
-        ops.push(built);
-    }
+    let operators = Operators::build(space, h, observables, basis, held, limits, |o, error| {
+        refused("canonical_tpq", o, b, error)
+    })?;
+    let action = &operators.action;
+    let ops = &operators.ops;
 
     let dim = action.dim();
     let count = samples_of(dim, opts);
     let krylov = opts.krylov.min(dim);
     // the states of the kept start vector are one image more
     let images = observables.len() + usize::from(kept.is_some());
-    // the small dense problem of every start vector, then the path of the
-    // block and the peak of one sample: refused before any large
-    // allocation
-    small_problem(krylov)?;
-    let path = path(dim, krylov, betas, images, opts.budget)?;
-    let peak =
-        sample_peak(&action, krylov, path, betas, images).ok_or(uncountable(limits.total))?;
-    if peak > limits.total {
-        return Err(Error::CapacityExceeded {
-            requested: peak,
-            limit: limits.total,
-        });
-    }
-    // the records of the block are reserved before its start vectors start
-    let records = per_draw(betas, observables.len())
-        .and_then(|per| per.checked_mul(count))
-        .ok_or(uncountable(limits.total))?;
-    let at_once = held.admit(records, peak, opts.budget, limits)?;
+    let (path, at_once, records) = admit_draws(
+        held,
+        action,
+        Plan {
+            dim,
+            krylov,
+            betas,
+            observables: observables.len(),
+            images,
+            samples: count,
+        },
+        opts.budget,
+        limits,
+    )?;
     let one = |r: usize| {
         let start = start_of(opts.start, dim, opts.seed, b, r);
         draw(
-            &action,
-            &ops,
+            action,
+            ops,
             &start,
             krylov,
             temperatures,
@@ -465,13 +449,7 @@ fn take_block(
             Some(r) == kept,
         )
     };
-    let taken = if action.rows_parallel() {
-        // the product of the rows of the block takes the threads: the
-        // start vectors one at a time, outside the pools of `over`
-        (0..count).map(one).collect::<Result<Vec<_>, Error>>()?
-    } else {
-        over(count, at_once, one)?
-    };
+    let taken = draw_all(action, count, at_once, one)?;
     held.kept += records;
     let mut draws = Vec::with_capacity(count);
     let mut states = None;
@@ -492,10 +470,7 @@ fn take_block(
         })
         .fold(0usize, usize::saturating_add);
     // the operators of the block go with the block
-    drop(ops);
-    drop(action);
-    held.resident -= action_bytes + ops_resident;
-    held.kept -= ops_bytes;
+    operators.release(held);
     Ok(Taken {
         b,
         dim,
@@ -547,7 +522,7 @@ fn reduce(
     let rows = count.checked_mul(row).ok_or(uncountable(limit))?;
     let outputs = betas
         .len()
-        .checked_mul((observables + 5) * size_of::<Estimate>())
+        .checked_mul((observables + 5) * size_of::<SampleEstimate>())
         .ok_or(uncountable(limit))?;
     let needed = held
         .checked_add(rows)
@@ -566,34 +541,14 @@ fn reduce(
         let scaled: Vec<(f64, Vec<Vec<f64>>)> = data
             .iter()
             .filter(|block| !block.draws.is_empty())
-            .map(|block| {
-                let rows = block
-                    .draws
-                    .iter()
-                    .map(|draw| {
-                        let scale = (-beta * (draw.shift - e_0)).exp();
-                        draw.rows[j]
-                            .iter()
-                            .map(|&value| scale * value)
-                            .collect::<Vec<f64>>()
-                    })
-                    .collect();
-                (block.dim as f64, rows)
-            })
+            .map(|block| (block.dim as f64, rescaled(&block.draws, j, beta, e_0)))
             .collect();
         let strata: Vec<(f64, &[Vec<f64>])> = scaled
             .iter()
             .map(|(weight, rows)| (*weight, rows.as_slice()))
             .collect();
         // the totals, their quantities, then the Jackknife over the strata
-        let mut totals = base.clone();
-        for (weight, rows) in &strata {
-            for row in rows.iter() {
-                for (total, &value) in totals.iter_mut().zip(row.iter()) {
-                    *total += weight / rows.len() as f64 * value;
-                }
-            }
-        }
+        let totals = stratum_totals(&base, &strata);
         let of = |t: &[f64]| quantities(beta, e_0, t);
         let values = of(&totals);
         let variances = if sampled {
@@ -601,15 +556,15 @@ fn reduce(
         } else {
             vec![0.0; values.len()]
         };
-        let estimate = |q: usize| Estimate {
+        let estimate = |q: usize| SampleEstimate {
             mean: values[q],
             error: variances[q].sqrt(),
         };
-        let expectations: Vec<Estimate> = (0..observables).map(|o| estimate(4 + o)).collect();
+        let expectations: Vec<SampleEstimate> = (0..observables).map(|o| estimate(4 + o)).collect();
         found.push(Row {
             partition: estimate(0),
             energy: estimate(1),
-            free: Estimate {
+            free: SampleEstimate {
                 mean: e_0 - values[0].ln() / beta,
                 error: variances[0].sqrt() / (beta * values[0]),
             },
@@ -659,7 +614,7 @@ fn reduce(
 ///
 /// With `StartKind::Random` the standard errors are a stratified Jackknife
 /// over the start vectors of every block, as in `ltlm`; a block of fewer
-/// than two start vectors gives none. `Estimate.error` is the sampling
+/// than two start vectors gives none. `SampleEstimate.error` is the sampling
 /// error alone: the ratio `N / Z` of two estimates is biased by
 /// `O(1 / R)`, and a block whose Krylov bases do not fit `opts.budget`
 /// is handled by the three-term recurrence without them, an
@@ -965,7 +920,7 @@ mod tests {
     fn the_chain_comes_within_the_error_bars_of_the_dense_thermodynamics() {
         let model = chain(10, 0.0);
         let (space, h) = (&model.space, &model.hamiltonian);
-        let sector = Sector::new(space, &[Charge::Sz(0)]).expect("sector");
+        let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
         assert_eq!(sector.len(), 252);
         let blocks = [BlockBasis::Fock(sector.clone())];
         let beta = 2.0;
@@ -1266,7 +1221,7 @@ mod tests {
     fn the_error_bars_are_the_spread_over_the_seeds() {
         let model = chain(8, 0.2);
         let (space, h) = (&model.space, &model.hamiltonian);
-        let sector = Sector::new(space, &[Charge::Sz(0)]).expect("sector");
+        let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
         assert_eq!(sector.len(), 70);
         let blocks = [BlockBasis::Fock(sector)];
         let beta = 2.0;

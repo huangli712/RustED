@@ -17,7 +17,7 @@ use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
 use crate::error::Error;
-use crate::iterative::LanczosOpts;
+use crate::iterative::EigensolverOpts;
 use crate::lineshape::Broadening;
 use crate::ops::{Action, Expr};
 
@@ -25,10 +25,11 @@ use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
 use crate::budget::dense;
 use crate::diagonalization::diagonalize_lowest;
-use crate::iterative::{inner, tridiagonalize};
+use crate::iterative::tridiagonalize;
 use crate::lineshape::line;
+use crate::vector::inner;
 
-use super::{Estimate, Held, Limits};
+use super::{Held, Limits, SampleEstimate};
 
 use super::{gaussian_start, over, small_problem, uncountable};
 
@@ -91,7 +92,7 @@ pub struct DynamicsOpts {
 
     /// The options of the Lanczos searches of the ground level and of
     /// the low states.
-    pub lanczos: LanczosOpts,
+    pub lanczos: EigensolverOpts,
 }
 
 impl Default for DynamicsOpts {
@@ -109,7 +110,7 @@ impl Default for DynamicsOpts {
             budget: DENSE_BUDGET,
             cutoff: 1e-9,
             max_states: 20,
-            lanczos: LanczosOpts::default(),
+            lanczos: EigensolverOpts::default(),
         }
     }
 }
@@ -131,7 +132,7 @@ pub struct Dynamics {
     /// `norm[k]`: the integral of the unbroadened spectrum of the `k`-th
     /// inverse temperature, `sum_n p_n <n|b a|n>` over the states the
     /// trace runs, with its standard error.
-    pub norm: Vec<Estimate>,
+    pub norm: Vec<SampleEstimate>,
 }
 
 /// What one start vector adds at every inverse temperature, on the scale
@@ -1178,7 +1179,7 @@ pub fn dynamics_zero(
         omega: omega.to_vec(),
         value: vec![value],
         error: vec![vec![0.0; omega.len()]],
-        norm: vec![Estimate {
+        norm: vec![SampleEstimate {
             mean: norm.re,
             error: 0.0,
         }],
@@ -1200,7 +1201,7 @@ mod tests {
     use crate::models::heisenberg_model;
     use crate::testing::{fock_blocks, hubbard};
 
-    use crate::iterative::Shard;
+    use crate::shard::Shard;
 
     use super::super::dynamics_thermal::{
         dynamics_low, dynamics_merge, dynamics_thermal, dynamics_thermal_part,
@@ -1457,7 +1458,7 @@ mod tests {
     fn the_zero_temperature_spectrum_of_a_site_spin() {
         let model = chain(10, 0.0, false);
         let (space, h) = (&model.space, &model.hamiltonian);
-        let sector = Sector::new(space, &[Charge::Sz(0)]).expect("sector");
+        let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
         assert_eq!(sector.len(), 252);
         let blocks = [BlockBasis::Fock(sector.clone())];
         let a = sz(0);
@@ -1518,7 +1519,7 @@ mod tests {
     fn the_continued_fraction_and_its_terminator() {
         let model = chain(10, 0.0, false);
         let (space, h) = (&model.space, &model.hamiltonian);
-        let sector = Sector::new(space, &[Charge::Sz(0)]).expect("sector");
+        let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
         let block = BlockBasis::Fock(sector.clone());
         let states = ground(h, space, &sector);
         let state = &states[0].1;
@@ -1610,9 +1611,9 @@ mod tests {
     fn the_cross_spectrum() {
         let model = chain(10, 0.0, false);
         let (space, h) = (&model.space, &model.hamiltonian);
-        let even = Sector::new(space, &[Charge::Sz(0)]).expect("sector");
-        let odd = Sector::new(space, &[Charge::Sz(2)]).expect("sector");
-        let lower = Sector::new(space, &[Charge::Sz(-2)]).expect("sector");
+        let even = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
+        let odd = Sector::new(space, &[Charge::Sz2(2)]).expect("sector");
+        let lower = Sector::new(space, &[Charge::Sz2(-2)]).expect("sector");
         assert_eq!((even.len(), odd.len(), lower.len()), (252, 210, 210));
         let omega = grid(0.0, 3.0, 0.05);
         let opts = DynamicsOpts {
@@ -1747,7 +1748,7 @@ mod tests {
         // states kept, so the rule of the weight decides
         let model = chain(10, 0.0, false);
         let (space, h) = (&model.space, &model.hamiltonian);
-        let sector = Sector::new(space, &[Charge::Sz(0)]).expect("sector");
+        let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
         let blocks = [BlockBasis::Fock(sector.clone())];
         let omega = grid(-1.0, 2.0, 0.05);
         let opts = DynamicsOpts {
@@ -1871,7 +1872,7 @@ mod tests {
     fn the_thermal_spectrum() {
         let model = chain(8, 0.0, false);
         let (space, h) = (&model.space, &model.hamiltonian);
-        let sector = Sector::new(space, &[Charge::Sz(0)]).expect("sector");
+        let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
         assert_eq!(sector.len(), 70);
         let blocks = [BlockBasis::Fock(sector.clone())];
         let a = sz(0);
@@ -2151,7 +2152,7 @@ mod tests {
     fn the_standard_errors_are_the_spread_over_the_groups() {
         let model = chain(6, 0.0, false);
         let (space, h) = (&model.space, &model.hamiltonian);
-        let sector = Sector::new(space, &[Charge::Sz(0)]).expect("sector");
+        let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
         assert_eq!(sector.len(), 20);
         let blocks = [BlockBasis::Fock(sector.clone())];
         let a = sz(0);
@@ -2219,8 +2220,8 @@ mod tests {
     fn a_block_the_operator_extinguishes_keeps_its_denominator() {
         let model = chain(8, 0.0, false);
         let (space, h) = (&model.space, &model.hamiltonian);
-        let lower = Sector::new(space, &[Charge::Sz(6)]).expect("sector");
-        let upper = Sector::new(space, &[Charge::Sz(8)]).expect("sector");
+        let lower = Sector::new(space, &[Charge::Sz2(6)]).expect("sector");
+        let upper = Sector::new(space, &[Charge::Sz2(8)]).expect("sector");
         assert_eq!((lower.len(), upper.len()), (8, 1));
         let blocks = [
             BlockBasis::Fock(lower.clone()),
@@ -2399,7 +2400,7 @@ mod tests {
 
         let model = chain(22, 0.0, true);
         let (space, h) = (&model.space, &model.hamiltonian);
-        let sector = Sector::new(space, &[Charge::Sz(0)]).expect("sector");
+        let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
         assert_eq!(sector.len(), 705_432);
         let blocks = [BlockBasis::Fock(sector.clone())];
         let scale = (3.0f64 / 22.0).sqrt();

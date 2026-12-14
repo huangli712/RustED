@@ -11,11 +11,11 @@ use std::mem::size_of;
 
 use fir::complex::Complex;
 
-use crate::basis::{Factor, FactorId, Space};
+use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::lineshape::Broadening;
-use crate::ops::{Action, Elem, Expr, Term};
+use crate::ops::{Action, Expr};
 
 use super::dynamics::{Call, Places};
 use super::{DynamicsOpts, Held, Limits};
@@ -24,8 +24,9 @@ use crate::budget::EIGH_COPIES;
 
 use crate::budget::dense;
 use crate::diagonalization::{diagonalize_lowest, diagonalize_thermal};
-use crate::iterative::{inner, tridiagonalize_deflated};
+use crate::iterative::tridiagonalize_deflated;
 use crate::lineshape::line;
+use crate::vector::inner;
 
 use super::dynamics::{admitted, check_whole};
 use super::uncountable;
@@ -48,24 +49,13 @@ const VANISHING: f64 = 1e-20;
 /// scale of the current on it.
 const PROBES: usize = 8;
 
-/// The component of the spin in the operator of the dynamical structure
-/// factor.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SpinComponent {
-    /// `S^z_j`.
-    Z,
-
-    /// `S^+_j`.
-    Plus,
-}
-
 /// The Drude weight of a lattice.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Drude {
     /// The Drude weight without the part the states degenerate with
     /// those they are reached from carry, `D_opt - D_deg`: the part a
     /// thermodynamic limit may keep.
-    pub kohn: f64,
+    pub regular: f64,
 
     /// The part of `D_opt` the states degenerate with those they are
     /// reached from carry, `D_deg`: a diagnostic of the temperature,
@@ -174,7 +164,7 @@ impl Default for TransportOpts {
 /// The Drude weight is that of Kohn,
 /// `D_opt = (<tau> / 2 - sum_n p_n S_n) / V` with
 /// `S_n = sum_{|E_m - E_n| > degeneracy} |J_nm|^2 / (E_m - E_n)`, split
-/// into `kohn = D_opt - D_deg` and
+/// into `regular = D_opt - D_deg` and
 /// `D_deg = beta / (2 V) sum_n p_n |P_{E_n} J|n>|^2`, `P_{E_n}` the
 /// projection on the kept states degenerate with `n`. The sum rule
 /// `2 pi D_opt + sum_lines w = pi <tau> / V` holds on the unbroadened
@@ -405,11 +395,11 @@ pub fn conductivity(
         None => 0.0,
     };
     let drude = Drude {
-        kohn: (average / 2.0 - sum) / volume - degenerate,
+        regular: (average / 2.0 - sum) / volume - degenerate,
         degenerate,
     };
     let sum_rule = PI * average / volume;
-    let residual = 2.0 * PI * (drude.kohn + drude.degenerate)
+    let residual = 2.0 * PI * (drude.regular + drude.degenerate)
         + lines.iter().map(|&(_, weight)| weight).sum::<f64>()
         - sum_rule;
     Ok(Transport {
@@ -421,88 +411,6 @@ pub fn conductivity(
         sum_rule,
         residual,
     })
-}
-
-/// The operator `O_q = (1 / sqrt(L)) sum_j e^{i q x_j} O_j` of the
-/// dynamical structure factor
-/// `S_A(omega) = sum_n p_n sum_m |<m|A|n>|^2 delta(omega - (E_m - E_n))`
-/// over the spin `sites` at the positions `x_j`, `O_j` being `S^z_j` or
-/// `S^+_j`: `S(q, omega)` is the correlation function `dynamics_*` gives
-/// for it. With `S^z_j` the integral of the spectrum is a third of the
-/// static structure factor of `spin_structure_factor`,
-/// `S(q) = (1 / N) sum_{ij} e^{iq (r_i - r_j)} <S_i . S_j>`, on a state
-/// invariant under the rotations of the spin.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` without a site or without one position
-/// per site, for a site that is not a spin site, and for a position or a
-/// `q` that is not finite.
-pub fn spin_scattering(
-    space: &Space,
-    sites: &[FactorId],
-    positions: &[f64],
-    q: f64,
-    component: SpinComponent,
-) -> Result<Expr, Error> {
-    const CALLER: &str = "spin_scattering";
-    let count = check_scattering(CALLER, sites.len(), positions, q)?;
-    for &site in sites {
-        if !matches!(space.factor(site), Factor::Spin { .. }) {
-            return Err(Error::InvalidInput(format!(
-                "{CALLER}: the factor {site:?} is not a spin site"
-            )));
-        }
-    }
-    let scale = 1.0 / (count as f64).sqrt();
-    Ok(Expr::from_terms(
-        sites
-            .iter()
-            .zip(positions)
-            .map(|(&site, &x)| {
-                let elem = match component {
-                    SpinComponent::Z => Elem::Sz(site),
-                    SpinComponent::Plus => Elem::Splus(site),
-                };
-                Term::new(Complex::from_polar(scale, q * x), vec![elem])
-            })
-            .collect(),
-    ))
-}
-
-/// The operator `O_q = (1 / sqrt(L)) sum_j e^{i q x_j} n_j` of the
-/// dynamical structure factor over the fermionic `modes` at the
-/// positions `x_j`, `n_j` their number operators: `S(q, omega)` is the
-/// correlation function `dynamics_*` gives for it.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` without a mode or without one position
-/// per mode, for a mode that is not a fermionic one, and for a position
-/// or a `q` that is not finite.
-pub fn density_scattering(
-    space: &Space,
-    modes: &[FactorId],
-    positions: &[f64],
-    q: f64,
-) -> Result<Expr, Error> {
-    const CALLER: &str = "density_scattering";
-    let count = check_scattering(CALLER, modes.len(), positions, q)?;
-    for &mode in modes {
-        if !matches!(space.factor(mode), Factor::Fermion { .. }) {
-            return Err(Error::InvalidInput(format!(
-                "{CALLER}: the factor {mode:?} is not a fermionic mode"
-            )));
-        }
-    }
-    let scale = 1.0 / (count as f64).sqrt();
-    Ok(Expr::from_terms(
-        modes
-            .iter()
-            .zip(positions)
-            .map(|(&mode, &x)| {
-                Term::new(Complex::from_polar(scale, q * x), vec![Elem::Number(mode)])
-            })
-            .collect(),
-    ))
 }
 
 /// The states `conductivity` keeps in every block, and the weight of
@@ -606,38 +514,6 @@ fn on_block<'a>(
     }
 }
 
-/// Check the lengths and the finiteness of a scattering operator, and
-/// give its number of factors.
-///
-/// # Errors
-///
-/// Returns `Error::InvalidInput` for a length or a factor of the scattering
-/// operator that is not usable.
-fn check_scattering(
-    caller: &str,
-    factors: usize,
-    positions: &[f64],
-    q: f64,
-) -> Result<usize, Error> {
-    if factors == 0 || factors != positions.len() {
-        return Err(Error::InvalidInput(format!(
-            "{caller}: one position per factor, got {} for {factors}",
-            positions.len()
-        )));
-    }
-    if !q.is_finite() {
-        return Err(Error::InvalidInput(format!(
-            "{caller}: q must be finite, got {q}"
-        )));
-    }
-    if positions.iter().any(|x| !x.is_finite()) {
-        return Err(Error::InvalidInput(format!(
-            "{caller}: the positions must be finite"
-        )));
-    }
-    Ok(factors)
-}
-
 /// Reject unusable options and frequencies.
 ///
 /// # Errors
@@ -667,19 +543,21 @@ fn check(caller: &str, opts: &DynamicsOpts, omega: &[f64]) -> Result<Limits, Err
 mod tests {
     use super::*;
 
-    use crate::basis::{Charge, Sector, Spin};
+    use crate::basis::{Charge, Factor, FactorId, Sector, Spin};
     use crate::dense::Matrix;
     use crate::diagonalization::{DiagOpts, ThermalState};
-    use crate::iterative::LanczosOpts;
-    use crate::iterative::Shard;
+    use crate::iterative::EigensolverOpts;
     use crate::models::{Heisenberg, Hopping, Lattice, Model};
+    use crate::ops::{Elem, SpinComponent};
+    use crate::shard::Shard;
 
+    use crate::correlation::spin_structure_factor;
     use crate::dense::eigh;
-    use crate::diagonalization::{diagonalize, spin_structure_factor};
+    use crate::diagonalization::diagonalize;
     use crate::models::{
-        bond_kinetic, current, heisenberg_model, hubbard_lattice, hubbard_peierls,
+        bond_kinetic, heisenberg_model, hubbard_lattice, hubbard_peierls, lattice_current,
     };
-    use crate::ops::hermitian_pair;
+    use crate::ops::{density_scattering, hermitian_pair, spin_scattering};
     use crate::stochastic::{dynamics_low, dynamics_zero};
     use crate::testing::fock_blocks;
 
@@ -1035,7 +913,7 @@ mod tests {
             flux: 0.0,
         };
         let model = hubbard_lattice(&lattice, &hopping, &[4.0; 4], 2.0).expect("model");
-        let j = current(&lattice, &hopping, 0).expect("current");
+        let j = lattice_current(&lattice, &hopping, 0).expect("current");
         let tau = bond_kinetic(&lattice, &hopping, 0).expect("bond_kinetic");
         (model, j, tau, lattice.volume())
     }
@@ -1099,7 +977,7 @@ mod tests {
     /// `D_opt`, `D_deg`, the right side of the sum rule, the lines above
     /// `1e-6`, the regular conductivity on the grid, and the sum rule.
     fn meets(found: &Transport, told: &[f64; 6], lines: &[(f64, f64)], sigma: &[f64], what: &str) {
-        let d_opt = found.drude.kohn + found.drude.degenerate;
+        let d_opt = found.drude.regular + found.drude.degenerate;
         assert!(
             (found.kinetic - told[0]).abs() <= 1e-10,
             "{what}: <tau> {} against {}",
@@ -1184,9 +1062,9 @@ mod tests {
         assert_eq!(found.omega, omega);
         assert!((found.kinetic - 4.0).abs() <= 1e-12, "{}", found.kinetic);
         assert!(
-            (found.drude.kohn + found.drude.degenerate - 1.0 / 3.0).abs() <= 1e-12,
+            (found.drude.regular + found.drude.degenerate - 1.0 / 3.0).abs() <= 1e-12,
             "{}",
-            found.drude.kohn
+            found.drude.regular
         );
         assert_eq!(found.drude.degenerate, 0.0);
         assert!(found.lines.is_empty(), "{:?}", found.lines);
@@ -1224,7 +1102,7 @@ mod tests {
                 &HUBBARD_ZERO_SIGMA,
                 &format!("the Hubbard ring at zero temperature, t = {t}"),
             );
-            assert!((found.drude.kohn + 0.854780).abs() <= 1e-6);
+            assert!((found.drude.regular + 0.854780).abs() <= 1e-6);
             assert_eq!(found.drude.degenerate, 0.0);
             assert_eq!(strong(&found.lines, 1e-6).len(), HUBBARD_ZERO_LINES.len());
         }
@@ -1303,7 +1181,7 @@ mod tests {
             + 16.0 * lowest(0.0, -step)
             - lowest(0.0, -2.0 * step))
             / (12.0 * step * step);
-        let d_opt = found.drude.kohn + found.drude.degenerate;
+        let d_opt = found.drude.regular + found.drude.degenerate;
         assert!(d_opt < 0.0, "{d_opt}");
         println!(
             "the curvature of the lowest energy over the vector potential {curvature}, over 2 V {} \
@@ -1401,7 +1279,7 @@ mod tests {
     fn the_structure_factor_of_the_chain_meets_the_script() {
         let model = chain(8);
         let (space, h) = (&model.space, &model.hamiltonian);
-        let sector = Sector::new(space, &[Charge::Sz(0)]).expect("sector");
+        let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
         let blocks = [BlockBasis::Fock(sector.clone())];
         let sites: Vec<FactorId> = (0..8).map(FactorId::new).collect();
         let positions: Vec<f64> = (0..8).map(|site| site as f64).collect();
@@ -1516,7 +1394,7 @@ mod tests {
         let (space, h) = (&model.space, &model.hamiltonian);
         // the nine sectors of the spin projection, from `- 4` to `4`
         let sectors: Vec<Sector> = (-4..=4)
-            .map(|z| Sector::new(space, &[Charge::Sz(2 * z)]).expect("sector"))
+            .map(|z| Sector::new(space, &[Charge::Sz2(2 * z)]).expect("sector"))
             .collect();
         let blocks: Vec<BlockBasis> = sectors.iter().cloned().map(BlockBasis::Fock).collect();
         let sites: Vec<FactorId> = (0..8).map(FactorId::new).collect();
@@ -1638,108 +1516,6 @@ mod tests {
         }
     }
 
-    /// `sum_j e^{i q x_j} O_j / sqrt(L)` densely on the `sector`.
-    fn told(
-        space: &Space,
-        sector: &Sector,
-        modes: &[FactorId],
-        positions: &[f64],
-        q: f64,
-        elem: fn(FactorId) -> Elem,
-    ) -> Matrix {
-        let scale = 1.0 / (modes.len() as f64).sqrt();
-        Expr::from_terms(
-            modes
-                .iter()
-                .zip(positions)
-                .map(|(&mode, &x)| Term::new(Complex::from_polar(scale, q * x), vec![elem(mode)]))
-                .collect(),
-        )
-        .assemble(space, sector, sector, 0.0)
-        .expect("assemble")
-    }
-
-    /// Two dense blocks are the same, within `1e-14`.
-    fn same(found: &Matrix, expected: &Matrix, what: &str) {
-        assert_eq!(
-            (found.nrows(), found.ncols()),
-            (expected.nrows(), expected.ncols()),
-            "{what}"
-        );
-        for m in 0..found.nrows() {
-            for n in 0..found.ncols() {
-                assert!(
-                    (found.get(m, n) - expected.get(m, n)).abs() <= 1e-14,
-                    "{what} at ({m}, {n}): {} against {}",
-                    found.get(m, n),
-                    expected.get(m, n)
-                );
-            }
-        }
-    }
-
-    /// The operators of the structure factor are written as told:
-    /// `O_q = (1 / sqrt(L)) sum_j e^{i q x_j} O_j` for `S^z_j`, `S^+_j`
-    /// and the density `n_j`, and the dagger of `S^+_q` is `S^-_{-q}`.
-    #[test]
-    fn the_operators_of_the_structure_factor_are_written_as_told() {
-        let model = chain(4);
-        let space = &model.space;
-        let sector = Sector::new(space, &[]).expect("sector");
-        let sites: Vec<FactorId> = (0..4).map(FactorId::new).collect();
-        let positions = [0.0, 1.0, 2.0, 3.0];
-        let q = 2.0 * PI / 3.0;
-        let dense = |found: Result<Expr, Error>| -> Matrix {
-            found
-                .expect("operator")
-                .assemble(space, &sector, &sector, 0.0)
-                .expect("assemble")
-        };
-        same(
-            &dense(spin_scattering(
-                space,
-                &sites,
-                &positions,
-                q,
-                SpinComponent::Z,
-            )),
-            &told(space, &sector, &sites, &positions, q, Elem::Sz),
-            "S^z_q",
-        );
-        same(
-            &dense(spin_scattering(
-                space,
-                &sites,
-                &positions,
-                q,
-                SpinComponent::Plus,
-            )),
-            &told(space, &sector, &sites, &positions, q, Elem::Splus),
-            "S^+_q",
-        );
-        let plus =
-            spin_scattering(space, &sites, &positions, q, SpinComponent::Plus).expect("operator");
-        same(
-            &dense(Ok(plus.dagger())),
-            &told(space, &sector, &sites, &positions, -q, Elem::Sminus),
-            "the dagger of S^+_q",
-        );
-
-        // the density on the ring of six spinless fermions
-        let (free, _, _, _) = spinless(6, -1.0);
-        let sector = Sector::new(&free, &[]).expect("sector");
-        let modes: Vec<FactorId> = (0..6).map(FactorId::new).collect();
-        let positions = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0];
-        same(
-            &density_scattering(&free, &modes, &positions, q)
-                .expect("operator")
-                .assemble(&free, &sector, &sector, 0.0)
-                .expect("assemble"),
-            &told(&free, &sector, &modes, &positions, q, Elem::Number),
-            "n_q",
-        );
-    }
-
     /// What cannot be taken is refused, with the name of the function
     /// first in the message.
     #[test]
@@ -1826,9 +1602,9 @@ mod tests {
             "conductivity: the frequencies must be finite"
         );
         let dynamics = DynamicsOpts {
-            lanczos: LanczosOpts {
+            lanczos: EigensolverOpts {
                 shard: Some(Shard::new(0, 2).expect("shard")),
-                ..LanczosOpts::default()
+                ..EigensolverOpts::default()
             },
             ..DynamicsOpts::default()
         };
@@ -1891,65 +1667,5 @@ mod tests {
             Err(Error::CapacityExceeded { limit: 8, .. }) => {}
             other => panic!("{other:?}, wanted a basis beyond the budget of 8 bytes"),
         }
-
-        // the operators of the structure factor
-        let model = chain(4);
-        let spin = &model.space;
-        let sites: Vec<FactorId> = (0..4).map(FactorId::new).collect();
-        let message = |found: Result<Expr, Error>| match found {
-            Err(Error::InvalidInput(message)) => message,
-            Err(other) => panic!("{other:?}, wanted a refusal"),
-            Ok(_) => panic!("taken, wanted a refusal"),
-        };
-        assert_eq!(
-            message(spin_scattering(spin, &[], &[], 0.0, SpinComponent::Z)),
-            "spin_scattering: one position per factor, got 0 for 0"
-        );
-        assert_eq!(
-            message(spin_scattering(spin, &sites, &[0.0], 0.0, SpinComponent::Z)),
-            "spin_scattering: one position per factor, got 1 for 4"
-        );
-        let not_spin = message(spin_scattering(
-            &space,
-            &[FactorId::new(0)],
-            &[0.0],
-            0.0,
-            SpinComponent::Z,
-        ));
-        assert!(
-            not_spin.starts_with("spin_scattering: the factor ")
-                && not_spin.ends_with(" is not a spin site"),
-            "{not_spin}"
-        );
-        assert_eq!(
-            message(spin_scattering(
-                spin,
-                &sites,
-                &[0.0; 4],
-                f64::NAN,
-                SpinComponent::Plus
-            )),
-            "spin_scattering: q must be finite, got NaN"
-        );
-        assert_eq!(
-            message(spin_scattering(
-                spin,
-                &sites,
-                &[0.0, f64::NAN, 0.0, 0.0],
-                0.0,
-                SpinComponent::Z
-            )),
-            "spin_scattering: the positions must be finite"
-        );
-        assert_eq!(
-            message(density_scattering(&space, &[], &[], 0.0)),
-            "density_scattering: one position per factor, got 0 for 0"
-        );
-        let not_mode = message(density_scattering(spin, &sites, &[0.0; 4], 0.0));
-        assert!(
-            not_mode.starts_with("density_scattering: the factor ")
-                && not_mode.ends_with(" is not a fermionic mode"),
-            "{not_mode}"
-        );
     }
 }

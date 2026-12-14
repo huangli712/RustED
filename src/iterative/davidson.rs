@@ -8,23 +8,27 @@
 //
 
 use std::f64;
+
+#[cfg(test)]
 use std::mem::size_of;
 
 use fir::complex::Complex;
 
 use crate::dense::Matrix;
 use crate::error::Error;
-use crate::iterative::{Lanczos, LanczosOpts, Product, Rng};
+use crate::iterative::Product;
+use crate::rng::Rng;
 
+use super::eigensolver::{Capacity, Eigenpairs, EigensolverOpts, Found, Shape, Tally};
+
+use super::eigensolver::{MIN_KRYLOV, SEED};
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
-use crate::iterative::{MIN_KRYLOV, SEED};
 
 use crate::budget::{dense, ensure};
 use crate::dense::eigh;
-use crate::iterative::{
-    complement, inner, norm, normalize, note_pass, note_start, project, random_unit, retained,
-    validate,
-};
+use crate::vector::{inner, norm, normalize, project, random_unit};
+
+use super::eigensolver::{admit, complement, note_pass, retained, validate, verified};
 
 /// Smallest magnitude of a denominator `D - theta` of a Jacobi
 /// correction, this fraction of the range of the diagonal.
@@ -33,41 +37,6 @@ const FLOOR: f64 = 1e-4;
 /// A candidate vector whose norm falls below this fraction of the one it
 /// had before its orthogonalization is dropped.
 const COLLAPSE: f64 = 1e-8;
-
-/// The capacity of one pass of the Davidson search: at most `m` vectors
-/// in its subspace, `kept` of them kept at a restart; `pressed` when the
-/// budget holds the subspace below the size asked for, the one case a
-/// restart happens in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Capacity {
-    /// Largest number of vectors of the subspace.
-    m: usize,
-
-    /// Ritz vectors kept at a restart.
-    kept: usize,
-
-    /// Whether the budget holds the subspace down.
-    pressed: bool,
-}
-
-/// What a pass of the search did.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Tally {
-    /// Products `A v` of the vectors added to the subspace.
-    products: usize,
-
-    /// Restarts.
-    restarts: usize,
-}
-
-/// The result of a pass with its count.
-struct Found {
-    /// The eigenpairs of the pass.
-    found: Lanczos,
-
-    /// The products and the restarts of the pass.
-    tally: Tally,
-}
 
 /// The Davidson search of one call: the space, the operator with its
 /// diagonal, the options and the deflation, shared by its passes.
@@ -83,7 +52,7 @@ struct Search<'a> {
     diagonal: &'a [f64],
 
     /// The options.
-    opts: &'a LanczosOpts,
+    opts: &'a EigensolverOpts,
 
     /// The deflation, an invariant subspace left out.
     deflate: &'a [Vec<Complex>],
@@ -107,7 +76,7 @@ impl Search<'_> {
         start: Option<Vec<Complex>>,
         rng: &mut Rng,
         tally: &mut Tally,
-    ) -> Result<Lanczos, Error> {
+    ) -> Result<Eigenpairs, Error> {
         let Search {
             dim,
             opts,
@@ -168,7 +137,7 @@ impl Search<'_> {
                 subspace.images = Vec::new();
                 drop(corrections);
                 let eigenvectors = (0..want).map(|i| subspace.combination(&y, i)).collect();
-                return Ok(Lanczos::new(
+                return Ok(Eigenpairs::new(
                     thetas[..want].to_vec(),
                     eigenvectors,
                     residuals,
@@ -302,7 +271,7 @@ impl Search<'_> {
                     normalize(&mut v);
                     orthogonalized(v, self.deflate, &[], &[]).ok_or_else(|| {
                         Error::InvalidInput(
-                            "lanczos: the start vector lies in the deflated subspace".to_owned(),
+                            "davidson: the start vector lies in the deflated subspace".to_owned(),
                         )
                     })?
                 }
@@ -525,8 +494,8 @@ pub fn davidson<F>(
     dim: usize,
     matvec: F,
     diagonal: &[f64],
-    opts: &LanczosOpts,
-) -> Result<Lanczos, Error>
+    opts: &EigensolverOpts,
+) -> Result<Eigenpairs, Error>
 where
     F: Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
 {
@@ -547,18 +516,18 @@ where
 /// the wrong length, a `deflate` that leaves fewer dimensions than
 /// eigenpairs wanted and a start vector that lies in the deflated
 /// subspace.
-pub(crate) fn davidson_deflated<F>(
+pub(super) fn davidson_deflated<F>(
     dim: usize,
     matvec: F,
     diagonal: &[f64],
-    opts: &LanczosOpts,
+    opts: &EigensolverOpts,
     deflate: &[Vec<Complex>],
-) -> Result<Lanczos, Error>
+) -> Result<Eigenpairs, Error>
 where
     F: Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
 {
-    validate(dim, opts)?;
-    let effective = complement(dim, opts, deflate)?;
+    validate(dim, opts, "davidson")?;
+    let effective = complement(dim, opts, deflate, "davidson")?;
     if diagonal.len() != dim {
         return Err(Error::InvalidInput(format!(
             "davidson: the diagonal has {} elements on a space of dimension {dim}",
@@ -573,49 +542,14 @@ where
         deflate,
     };
     let mut rng = Rng(SEED);
-    let capacity = admitted(opts.budget, 0, dim, opts, effective)?;
-    let main = pass(&search, capacity, opts.start.clone(), &mut rng)?;
-    if main.tally.restarts == 0 {
-        return Ok(main.found);
-    }
-    // the result of the main search stays: the verification search is
-    // admitted within what the budget holds beside it
-    let held = opts
-        .n_eigen
-        .saturating_mul(dim)
-        .saturating_mul(size_of::<Complex>());
-    let capacity = admitted(opts.budget.saturating_sub(held), held, dim, opts, effective)?;
-    note_start();
-    let verification = match pass(&search, capacity, None, &mut rng) {
-        Err(Error::NotConverged {
-            iterations,
-            residual,
-        }) => {
-            return Err(Error::NotConverged {
-                iterations: iterations + main.tally.products,
-                residual,
-            });
-        }
-        other => other?,
-    };
-    // the lower eigenvalues of the two, those of the main search when
-    // the sums are equal
-    let sum = |found: &Lanczos| found.eigenvalues().iter().sum::<f64>();
-    let found = if sum(&verification.found) < sum(&main.found) {
-        verification.found
-    } else {
-        main.found
-    };
-    let products = main.tally.products + verification.tally.products;
-    let eigenvectors = (0..found.eigenvalues().len())
-        .map(|i| found.eigenvector(i).to_vec())
-        .collect();
-    Ok(Lanczos::new(
-        found.eigenvalues().to_vec(),
-        eigenvectors,
-        found.residuals().to_vec(),
-        products,
-    ))
+    verified(
+        dim,
+        opts,
+        |pass_budget, held| admitted(pass_budget, held, dim, opts, effective),
+        &mut rng,
+        |capacity, rng| pass(&search, capacity, opts.start.clone(), rng),
+        |capacity, rng| pass(&search, capacity, None, rng),
+    )
 }
 
 /// The largest subspace the capacity `cap` holds with its restart,
@@ -645,46 +579,32 @@ fn admitted(
     pass_budget: usize,
     held: usize,
     dim: usize,
-    opts: &LanczosOpts,
+    opts: &EigensolverOpts,
     effective: usize,
 ) -> Result<Capacity, Error> {
-    let m_dim = opts.max_iter.min(effective);
     let block = opts.block.min(opts.n_eigen).min(effective);
-    let Some(vec_bytes) = dim.checked_mul(size_of::<Complex>()) else {
-        return Err(Error::CapacityExceeded {
-            requested: usize::MAX,
-            limit: opts.budget,
-        });
-    };
-    let cap = pass_budget / vec_bytes;
-    let plain = m_dim.checked_mul(2).and_then(|need| need.checked_add(3));
-    if plain.is_some_and(|need| need <= cap) {
-        return Ok(Capacity {
-            m: m_dim,
-            kept: retained(m_dim, opts.n_eigen),
-            pressed: false,
-        });
-    }
-    let m = davidson_capacity(cap, opts.n_eigen);
     let smallest = opts.n_eigen + block;
-    if m < smallest {
-        let requested = retained(smallest, opts.n_eigen)
-            .checked_add(smallest)
-            .and_then(|need| need.checked_mul(2))
-            .and_then(|need| need.checked_add(3))
-            .and_then(|need| need.checked_mul(vec_bytes))
-            .and_then(|need| need.checked_add(held))
-            .unwrap_or(usize::MAX);
-        return Err(Error::CapacityExceeded {
-            requested,
-            limit: opts.budget,
-        });
-    }
-    Ok(Capacity {
-        m,
-        kept: retained(m, opts.n_eigen),
-        pressed: true,
-    })
+    let need = retained(smallest, opts.n_eigen)
+        .checked_add(smallest)
+        .and_then(|need| need.checked_mul(2))
+        .and_then(|need| need.checked_add(3));
+    // the size asked for when it fits without a restart; otherwise the
+    // largest subspace that fits with its restart
+    let plain = |m: usize| m.checked_mul(2).and_then(|need| need.checked_add(3));
+    let pressed = |cap: usize| davidson_capacity(cap, opts.n_eigen);
+    admit(
+        pass_budget,
+        held,
+        dim,
+        opts,
+        effective,
+        &Shape {
+            plain: &plain,
+            pressed: &pressed,
+            smallest,
+            need,
+        },
+    )
 }
 
 /// One pass of the search from the `start` vector when one is given,
@@ -795,8 +715,9 @@ mod tests {
     use std::time::Instant;
 
     use crate::basis::{Charge, Sector};
-    use crate::iterative::{Csr, Eigensolver};
+    use crate::iterative::Eigensolver;
     use crate::models::Model;
+    use crate::sparse::Csr;
 
     use crate::dense::eigh;
     use crate::iterative::lanczos;
@@ -842,7 +763,7 @@ mod tests {
 
     /// Assert the pairs found are the `expected` lowest dense ones within
     /// `tol`, their residuals within `tol` and the true ones.
-    fn assert_lowest(found: &Lanczos, expected: &[f64], matvec: &Product, tol: f64) {
+    fn assert_lowest(found: &Eigenpairs, expected: &[f64], matvec: &Product, tol: f64) {
         assert_eq!(found.eigenvalues().len(), expected.len());
         for (i, (&theta, &expected)) in found.eigenvalues().iter().zip(expected).enumerate() {
             assert!(
@@ -995,7 +916,7 @@ mod tests {
     fn kanamori() -> Csr {
         let model = kanamori_cluster(&KanamoriParams::uniform(5, 4.0, 2.0, 1.0)).expect("model");
         let sector =
-            Sector::new(&model.space, &[Charge::NFermion(5), Charge::Sz(1)]).expect("sector");
+            Sector::new(&model.space, &[Charge::NFermion(5), Charge::Sz2(1)]).expect("sector");
         let csr = sparse(&model, &sector);
         assert_eq!(csr.nrows(), 100);
         csr
@@ -1013,7 +934,7 @@ mod tests {
         let expected = dense_lowest(&a, 4);
         let tol = 1e-10;
         for (n_eigen, block) in [(1usize, 1usize), (1, 2), (1, 3), (4, 1), (4, 2), (4, 3)] {
-            let opts = LanczosOpts {
+            let opts = EigensolverOpts {
                 n_eigen,
                 block,
                 tol,
@@ -1025,7 +946,7 @@ mod tests {
                 n,
                 product(a.clone()),
                 None,
-                &LanczosOpts {
+                &EigensolverOpts {
                     method: Eigensolver::Lanczos,
                     ..opts.clone()
                 },
@@ -1052,7 +973,7 @@ mod tests {
         assert_eq!(csr.nrows(), 400);
         let expected = dense_lowest(&csr.to_dense().expect("dense"), 4);
         let diagonal = diagonal_of_sparse(&csr);
-        let opts = LanczosOpts {
+        let opts = EigensolverOpts {
             n_eigen: 4,
             block: 4,
             tol,
@@ -1090,7 +1011,7 @@ mod tests {
         let dim = csr.nrows();
         assert_eq!(dim, 36);
         let diagonal = diagonal_of_sparse(&csr);
-        let opts = LanczosOpts {
+        let opts = EigensolverOpts {
             n_eigen: 1,
             tol,
             ..Default::default()
@@ -1118,7 +1039,7 @@ mod tests {
         let start: Vec<Complex> = (0..dim)
             .map(|_| Complex::new(rng.next() - 0.5, rng.next() - 0.5))
             .collect();
-        let opts = LanczosOpts {
+        let opts = EigensolverOpts {
             n_eigen: 4,
             block: 2,
             tol: 1e-10,
@@ -1132,7 +1053,7 @@ mod tests {
             dim,
             matvec,
             None,
-            &LanczosOpts {
+            &EigensolverOpts {
                 method: Eigensolver::Lanczos,
                 ..opts
             },
@@ -1157,7 +1078,7 @@ mod tests {
         let diagonal = diagonal_of(&a);
         let expected = dense_lowest(&a, 1);
         let vector = dim * size_of::<Complex>();
-        let opts = LanczosOpts {
+        let opts = EigensolverOpts {
             n_eigen: 1,
             block: 1,
             budget: 22 * vector,
@@ -1180,7 +1101,7 @@ mod tests {
             })
         );
         for seed in [11u64, 22, 33] {
-            let opts = LanczosOpts {
+            let opts = EigensolverOpts {
                 start: Some(supported(dim, 8, seed)),
                 ..opts.clone()
             };
@@ -1218,7 +1139,7 @@ mod tests {
             dim,
             &matvec,
             &diagonal,
-            &LanczosOpts {
+            &EigensolverOpts {
                 budget: DENSE_BUDGET,
                 ..opts
             },
@@ -1241,7 +1162,7 @@ mod tests {
         let dim = a.nrows();
         let expected = dense_lowest(&a, 1);
         assert!(lowest_inside >= expected[0] + 0.1);
-        let opts = LanczosOpts {
+        let opts = EigensolverOpts {
             n_eigen: 1,
             block: 1,
             budget: 22 * dim * size_of::<Complex>(),
@@ -1281,7 +1202,7 @@ mod tests {
             }
             let smallest = n_eigen + block;
             let need = (2 * (smallest + retained(smallest, n_eigen)) + 3) * vector;
-            let opts = LanczosOpts {
+            let opts = EigensolverOpts {
                 n_eigen,
                 block,
                 start: Some(start),
@@ -1295,7 +1216,7 @@ mod tests {
                 dim,
                 &matvec,
                 &diagonal,
-                &LanczosOpts {
+                &EigensolverOpts {
                     budget: need,
                     ..opts.clone()
                 },
@@ -1325,7 +1246,7 @@ mod tests {
                 dim,
                 &matvec,
                 &diagonal,
-                &LanczosOpts {
+                &EigensolverOpts {
                     budget: need - 1,
                     ..opts.clone()
                 },
@@ -1350,7 +1271,7 @@ mod tests {
                 dim,
                 &matvec,
                 &diagonal,
-                &LanczosOpts {
+                &EigensolverOpts {
                     budget: need + n_eigen * vector,
                     ..opts.clone()
                 },
@@ -1380,7 +1301,7 @@ mod tests {
             dim,
             product(a.clone()),
             &diagonal_of(&a),
-            &LanczosOpts {
+            &EigensolverOpts {
                 budget: 3 * vector - 1,
                 ..Default::default()
             },
@@ -1396,7 +1317,7 @@ mod tests {
     fn too_few_restarts_report_stagnation() {
         let a = near_diagonal(21);
         let dim = a.nrows();
-        let opts = LanczosOpts {
+        let opts = EigensolverOpts {
             budget: 22 * dim * size_of::<Complex>(),
             max_restarts: 1,
             ..Default::default()
@@ -1424,7 +1345,7 @@ mod tests {
                 40,
                 product(a.clone()),
                 &diagonal,
-                &LanczosOpts {
+                &EigensolverOpts {
                     n_eigen: 3,
                     block,
                     ..Default::default()
@@ -1449,7 +1370,7 @@ mod tests {
         start[7] = Complex::from(2.0);
         let diagonal = diagonal_of(&a);
         let matvec = product(a);
-        let opts = LanczosOpts {
+        let opts = EigensolverOpts {
             n_eigen: 2,
             block: 2,
             ..Default::default()
@@ -1500,11 +1421,11 @@ mod tests {
     fn refusals() {
         let a = hermitian(4, true, &mut Rng(1));
         let diagonal = diagonal_of(&a);
-        let as_davidson = LanczosOpts {
+        let as_davidson = EigensolverOpts {
             method: Eigensolver::Davidson,
             ..Default::default()
         };
-        let message = |found: Result<Lanczos, Error>| match found {
+        let message = |found: Result<Eigenpairs, Error>| match found {
             Err(Error::InvalidInput(message)) => message,
             other => panic!("{other:?}"),
         };
@@ -1522,12 +1443,12 @@ mod tests {
                 4,
                 product(a.clone()),
                 &diagonal,
-                &LanczosOpts {
+                &EigensolverOpts {
                     block: 0,
                     ..Default::default()
                 }
             ))
-            .starts_with("lanczos: a round of the Davidson method")
+            .starts_with("davidson: a round of the Davidson method")
         );
         assert!(
             message(lanczos(4, product(a.clone()), &as_davidson))
@@ -1560,12 +1481,12 @@ mod tests {
     #[test]
     fn the_smallest_spaces() {
         let one = [3.0];
-        let opts = LanczosOpts::default();
+        let opts = EigensolverOpts::default();
         let found = davidson(
             1,
             diagonal_product(one.to_vec()),
             &one,
-            &LanczosOpts {
+            &EigensolverOpts {
                 n_eigen: 1,
                 block: 2,
                 ..opts.clone()
@@ -1576,7 +1497,7 @@ mod tests {
 
         let a = hermitian(3, true, &mut Rng(9));
         let expected = dense_lowest(&a, 2);
-        let opts = LanczosOpts {
+        let opts = EigensolverOpts {
             n_eigen: 2,
             block: 2,
             tol: 1e-10,
@@ -1594,8 +1515,11 @@ mod tests {
         let a = hermitian(12, false, &mut Rng(21));
         let dim = a.nrows();
         let mut rng = super::Rng(SEED);
-        let (matvec, diagonal, opts) =
-            (product(a.clone()), diagonal_of(&a), LanczosOpts::default());
+        let (matvec, diagonal, opts) = (
+            product(a.clone()),
+            diagonal_of(&a),
+            EigensolverOpts::default(),
+        );
         let search = Search {
             dim,
             matvec: &matvec,

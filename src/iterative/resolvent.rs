@@ -12,8 +12,10 @@ use crate::budget::DENSE_BUDGET;
 use crate::error::Error;
 use crate::iterative::{Krylov, Product};
 
+use super::krylov::vector_bytes;
 use crate::budget::ensure;
-use crate::iterative::{norm, tridiagonalize};
+use crate::iterative::tridiagonalize;
+use crate::vector::norm;
 
 /// The number of Krylov vectors the resolvent starts with.
 const START: usize = 8;
@@ -104,11 +106,6 @@ where
     let first = if opts.krylov == 0 { START } else { opts.krylov }.min(dim);
     ensure(first * vector_bytes(dim), opts.budget)?;
     solve(&matvec, b, zs, opts.tolerance, max)
-}
-
-/// The bytes of one vector of the dimension `dim`.
-fn vector_bytes(dim: usize) -> usize {
-    dim.saturating_mul(size_of::<Complex>())
 }
 
 /// The solutions of `(z - H) x = b` for every `z` of `zs`, `H` given by

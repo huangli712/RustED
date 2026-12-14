@@ -13,21 +13,22 @@ use fir::complex::Complex;
 
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
-use crate::diagonalization::{PartialBlock, PartialThermal};
+use crate::diagonalization::{PartialBlock, PartialThermalState};
 use crate::error::Error;
-use crate::iterative::{Krylov, LanczosOpts, Product, Tridiagonal};
+use crate::iterative::{EigensolverOpts, Krylov, Product, Tridiagonal};
 use crate::ops::{Action, Expr};
 
 use crate::budget::DENSE_BUDGET;
 
 use crate::diagonalization::diagonalize_thermal;
-use crate::iterative::{inner, project, tridiagonalize_deflated, tridiagonalize_free};
+use crate::iterative::{tridiagonalize_deflated, tridiagonalize_free};
+use crate::vector::{inner, project};
 
-use super::{Draw, Estimate, Ftlm, Held, Limits, Path, Temperatures};
+use super::{Draw, Ftlm, Held, Limits, Operators, Path, Plan, SampleEstimate, Temperatures};
 
 use super::{
-    gaussian_start, over, path, per_draw, quantities, refused, sample_peak, small_problem,
-    stratified, uncountable,
+    admit_draws, draw_all, gaussian_start, quantities, refused, rescaled, stratified,
+    stratum_totals, uncountable,
 };
 
 /// The options of the low-temperature Lanczos correction.
@@ -46,7 +47,7 @@ pub struct LtlmOpts {
 
     /// The options of the Lanczos searches of the enumeration. Not used
     /// when `max_states` is `0`; a shard is refused, every block is taken.
-    pub lanczos: LanczosOpts,
+    pub lanczos: EigensolverOpts,
 
     /// Start vectors per block, for the states that are no low states.
     /// A block of fewer than two gives no standard error.
@@ -76,7 +77,7 @@ impl Default for LtlmOpts {
         Self {
             cutoff: 1e-9,
             max_states: 20,
-            lanczos: LanczosOpts::default(),
+            lanczos: EigensolverOpts::default(),
             samples: 20,
             krylov: 200,
             seed: 1,
@@ -92,7 +93,7 @@ pub struct Ltlm {
     /// The low states the exact part is built on, with what
     /// `diagonalize_thermal` reports of the enumeration; `None` when
     /// `max_states` is `0`.
-    pub low: Option<PartialThermal>,
+    pub low: Option<PartialThermalState>,
 
     /// The estimate at every inverse temperature, in the order given: the
     /// rows of `ftlm`, `emin` the reference energy `E_ref`.
@@ -101,7 +102,7 @@ pub struct Ltlm {
     /// The share of the low states in the partition function at every
     /// inverse temperature, `sum_b sum_k w_b k / Z`, with its standard
     /// error; zero when `max_states` is `0`.
-    pub kept: Vec<Estimate>,
+    pub kept: Vec<SampleEstimate>,
 }
 
 /// A low state of a block and what it adds to the numerators: its
@@ -207,7 +208,7 @@ fn check(opts: &LtlmOpts, betas: &[f64]) -> Result<(), Error> {
 
 /// The bytes of the eigenvectors of the low states of the enumeration,
 /// by the capacity of their allocations, saturated.
-fn vectors_of(low: &PartialThermal) -> usize {
+fn vectors_of(low: &PartialThermalState) -> usize {
     let mut bytes = 0usize;
     for block in &low.blocks {
         bytes = bytes
@@ -366,24 +367,11 @@ fn take_block(
     } = *call;
     let betas = temperatures.betas.len();
     // the Hamiltonian, then the observables, one at a time
-    let (peak, resident) = held.allowances(limits)?;
-    let action = Action::on_block_within(space, h, basis, true, peak, resident, true)?;
-    let action_bytes = action.bytes();
-    held.resident += action_bytes;
-    let mut ops: Vec<Action> = Vec::with_capacity(observables.len());
-    let ops_bytes = ops.capacity() * size_of::<Action>();
-    held.kept += ops_bytes;
-    // what the observables hold, released with the block
-    let mut ops_resident = 0usize;
-    for (o, expr) in observables.iter().enumerate() {
-        let (peak, resident) = held.allowances(limits)?;
-        let built = Action::on_block_within(space, expr, basis, true, peak, resident, true)
-            .map_err(|error| refused("ltlm", o, b, error))?;
-        let bytes = built.bytes();
-        held.resident += bytes;
-        ops_resident += bytes;
-        ops.push(built);
-    }
+    let operators = Operators::build(space, h, observables, basis, held, limits, |o, error| {
+        refused("ltlm", o, b, error)
+    })?;
+    let action = &operators.action;
+    let ops = &operators.ops;
 
     // the low states with what they add to the numerators
     let states: &[Vec<Complex>] = low.map_or(&[], |low| &low.evecs);
@@ -412,29 +400,24 @@ fn take_block(
         // the Hamiltonian has its image beside the observables, for the
         // energy: counted as one more of them
         let images = observables.len() + 1;
-        // the small dense problem of every start vector, then the path
-        // of the block and the peak of one sample: refused before any
-        // large allocation
-        small_problem(krylov)?;
-        let path = path(dim, krylov, betas, images, opts.budget)?;
-        let peak =
-            sample_peak(&action, krylov, path, betas, images).ok_or(uncountable(limits.total))?;
-        if peak > limits.total {
-            return Err(Error::CapacityExceeded {
-                requested: peak,
-                limit: limits.total,
-            });
-        }
-        // the records of the block are reserved before its start vectors
-        // start
-        let records = per_draw(betas, observables.len())
-            .and_then(|per| per.checked_mul(opts.samples))
-            .ok_or(uncountable(limits.total))?;
-        let at_once = held.admit(records, peak, opts.budget, limits)?;
+        let (path, at_once, records) = admit_draws(
+            held,
+            action,
+            Plan {
+                dim,
+                krylov,
+                betas,
+                observables: observables.len(),
+                images,
+                samples: opts.samples,
+            },
+            opts.budget,
+            limits,
+        )?;
         let one = |r: usize| {
             draw(
-                &action,
-                &ops,
+                action,
+                ops,
                 states,
                 &gaussian_start(opts.seed, b, r, dim, states),
                 krylov,
@@ -442,15 +425,7 @@ fn take_block(
                 path,
             )
         };
-        let draws = if action.rows_parallel() {
-            // the product of the rows of the block takes the threads: the
-            // start vectors one at a time, outside the pools of `over`
-            (0..opts.samples)
-                .map(one)
-                .collect::<Result<Vec<_>, Error>>()?
-        } else {
-            over(opts.samples, at_once, one)?
-        };
+        let draws = draw_all(action, opts.samples, at_once, one)?;
         held.kept += records;
         draws
     };
@@ -461,10 +436,7 @@ fn take_block(
             bytes + state.observables.capacity() * size_of::<f64>()
         });
     // the operators of the block go with the block
-    drop(ops);
-    drop(action);
-    held.resident -= action_bytes + ops_resident;
-    held.kept -= ops_bytes;
+    operators.release(held);
     Ok(Taken {
         kept,
         complement,
@@ -488,9 +460,9 @@ fn reduce(
     observables: usize,
     held: usize,
     limit: usize,
-    low: Option<&PartialThermal>,
+    low: Option<&PartialThermalState>,
     data: &[Taken],
-) -> Result<(Vec<Ftlm>, Vec<Estimate>), Error> {
+) -> Result<(Vec<Ftlm>, Vec<SampleEstimate>), Error> {
     // the reference energy: the lowest energy of the enumeration over
     // every block, the lowest Ritz value met without an enumeration
     let e_ref = low.map_or_else(
@@ -520,7 +492,7 @@ fn reduce(
     let rows = count.checked_mul(row).ok_or(uncountable(limit))?;
     let outputs = betas
         .len()
-        .checked_mul(size_of::<Ftlm>() + size_of::<Estimate>())
+        .checked_mul(size_of::<Ftlm>() + size_of::<SampleEstimate>())
         .ok_or(uncountable(limit))?;
     let needed = held
         .checked_add(rows)
@@ -552,48 +524,33 @@ fn reduce(
             if block.draws.is_empty() {
                 continue;
             }
-            let rows = block
-                .draws
-                .iter()
-                .map(|draw| {
-                    let scale = (-beta * (draw.shift - e_ref)).exp();
-                    draw.rows[j]
-                        .iter()
-                        .map(|&value| scale * value)
-                        .collect::<Vec<f64>>()
-                })
-                .collect();
-            kept_rows.push((block.complement as f64, rows));
+            kept_rows.push((
+                block.complement as f64,
+                rescaled(&block.draws, j, beta, e_ref),
+            ));
         }
         let strata: Vec<(f64, &[Vec<f64>])> = kept_rows
             .iter()
             .map(|(weight, rows)| (*weight, rows.as_slice()))
             .collect();
         // the totals, their quantities, then the Jackknife over the strata
-        let mut totals = base.clone();
-        for (weight, rows) in &strata {
-            for row in rows.iter() {
-                for (total, &value) in totals.iter_mut().zip(row.iter()) {
-                    *total += weight / rows.len() as f64 * value;
-                }
-            }
-        }
+        let totals = stratum_totals(&base, &strata);
         let of = |t: &[f64]| quantities(beta, e_ref, t);
         let found = of(&totals);
         let variances = stratified(&base, &strata, of);
-        let estimate = |q: usize| Estimate {
+        let estimate = |q: usize| SampleEstimate {
             mean: found[q],
             error: variances[q].sqrt(),
         };
         let free = if beta == 0.0 {
             None
         } else {
-            Some(Estimate {
+            Some(SampleEstimate {
                 mean: e_ref - found[0].ln() / beta,
                 error: variances[0].sqrt() / (beta * found[0]),
             })
         };
-        let values: Vec<Estimate> = (0..observables).map(|o| estimate(4 + o)).collect();
+        let values: Vec<SampleEstimate> = (0..observables).map(|o| estimate(4 + o)).collect();
         results.push(Ftlm {
             beta,
             emin: e_ref,
@@ -646,7 +603,7 @@ fn reduce(
 /// `kept` is the share of the low states in the partition function. The
 /// standard errors are a stratified Jackknife over the start vectors of
 /// every block; a block of fewer than two start vectors gives none, and
-/// `Estimate.error` is the sampling error alone: the ratio `N / Z` of two
+/// `SampleEstimate.error` is the sampling error alone: the ratio `N / Z` of two
 /// estimates is biased by `O(1 / R)`, and a block whose Krylov bases do
 /// not fit `opts.budget` is handled by the three-term recurrence without
 /// them, on `P H P`, an approximation (see `Tridiagonal`) of the same
@@ -741,9 +698,9 @@ mod tests {
 
     use crate::basis::{Charge, FactorId, Sector};
     use crate::dense::Matrix;
-    use crate::iterative::Shard;
     use crate::models::{Heisenberg, Model};
     use crate::ops::{Elem, Term};
+    use crate::shard::Shard;
     use crate::stochastic::FtlmOpts;
 
     use crate::dense::eigh;
@@ -969,9 +926,9 @@ mod tests {
             samples: 2,
             krylov: dim,
             seed: 7,
-            lanczos: LanczosOpts {
+            lanczos: EigensolverOpts {
                 tol: 1e-14,
-                ..LanczosOpts::default()
+                ..EigensolverOpts::default()
             },
             ..LtlmOpts::default()
         };
@@ -1080,7 +1037,7 @@ mod tests {
     fn the_heisenberg_sector_comes_within_the_error_bars() {
         let model = chain(10, 0.0);
         let (space, h) = (&model.space, &model.hamiltonian);
-        let sector = Sector::new(space, &[Charge::Sz(0)]).expect("sector");
+        let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
         assert_eq!(sector.len(), 252);
         let blocks = [BlockBasis::Fock(sector.clone())];
         let opts = LtlmOpts {
@@ -1137,7 +1094,7 @@ mod tests {
     fn without_the_enumeration_the_estimate_is_that_of_ftlm() {
         let model = chain(9, 0.3);
         let (space, h) = (&model.space, &model.hamiltonian);
-        let sector = Sector::new(space, &[Charge::Sz(1)]).expect("sector");
+        let sector = Sector::new(space, &[Charge::Sz2(1)]).expect("sector");
         assert_eq!(sector.len(), 126);
         let blocks = [BlockBasis::Fock(sector.clone())];
         let observables = [bond()];
@@ -1281,9 +1238,9 @@ mod tests {
             },
             "at least one Krylov vector"
         ));
-        let shard = || LanczosOpts {
+        let shard = || EigensolverOpts {
             shard: Some(Shard { index: 0, count: 2 }),
-            ..LanczosOpts::default()
+            ..EigensolverOpts::default()
         };
         assert!(refused(
             &one,
@@ -1424,7 +1381,7 @@ mod tests {
     fn the_free_recurrence_of_the_deflated_operator_agrees_with_the_stored_bases() {
         let model = chain(8, 0.2);
         let (space, h) = (&model.space, &model.hamiltonian);
-        let sector = Sector::new(space, &[Charge::Sz(0)]).expect("sector");
+        let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
         assert_eq!(sector.len(), 70);
         let blocks = [BlockBasis::Fock(sector)];
         let observable = bond();

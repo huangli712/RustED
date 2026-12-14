@@ -12,4 +12,4 @@ mod faddeeva;
 pub use broaden::{Broadening, Width};
 
 pub(crate) use broaden::line;
-pub(crate) use faddeeva::faddeeva;
+use faddeeva::faddeeva;

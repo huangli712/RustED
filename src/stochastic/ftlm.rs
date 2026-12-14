@@ -15,14 +15,15 @@ use fir::complex::Complex;
 
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
-use crate::diagonalization::Noise;
 use crate::error::Error;
-use crate::iterative::Shard;
 use crate::ops::{Action, Expr};
+use crate::rng::Noise;
+use crate::shard::Shard;
 
 use crate::budget::DENSE_BUDGET;
 
 use crate::iterative::{tridiagonalize, tridiagonalize_free};
+use crate::rng::mixed;
 
 use super::{Held, Limits, Path};
 
@@ -46,8 +47,11 @@ struct Data<'a>(&'a [(usize, bool, Vec<Contribution>)]);
 /// The start vectors of the finite-temperature Lanczos method.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StartKind {
-    /// Vectors uniform on the unit sphere, from a pseudo-random
-    /// generator of the seed: the estimates carry their standard errors.
+    /// Pseudo-random unit vectors from the generator of the seed, of
+    /// zero mean and the same covariance in every direction: the
+    /// estimates carry their standard errors. `ftlm` draws them uniform
+    /// in the cube and normalizes, `ltlm` and `canonical_tpq` take
+    /// isotropic Gaussian ones.
     Random,
 
     /// The unit basis vectors of every block, in order: no sampling, the
@@ -93,7 +97,7 @@ impl Default for FtlmOpts {
 
 /// An estimate and its standard error.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Estimate {
+pub struct SampleEstimate {
     /// The estimate.
     pub mean: f64,
 
@@ -117,23 +121,23 @@ pub struct Ftlm {
 
     /// `Z e^{beta E_min}`: the partition function on the scale of the
     /// reference.
-    pub partition: Estimate,
+    pub partition: SampleEstimate,
 
     /// The internal energy `E = -d ln Z / d beta`.
-    pub energy: Estimate,
+    pub energy: SampleEstimate,
 
     /// The free energy `F = -ln Z / beta`; `None` at `beta = 0`.
-    pub free: Option<Estimate>,
+    pub free: Option<SampleEstimate>,
 
     /// The entropy `S = ln Z + beta E`, in units of `k_B`.
-    pub entropy: Estimate,
+    pub entropy: SampleEstimate,
 
     /// The heat capacity `C = beta^2 (<E^2> - <E>^2)`, in units of
     /// `k_B`.
-    pub heat: Estimate,
+    pub heat: SampleEstimate,
 
     /// `<O>` of every observable, in the order they are given.
-    pub observables: Vec<Estimate>,
+    pub observables: Vec<SampleEstimate>,
 }
 
 /// What one start vector `r` adds to the traces, per inverse
@@ -344,14 +348,14 @@ fn thermodynamics(beta: f64, e_ref: f64, sums: &Sums) -> Ftlm {
     let u = a / z;
     let mut gradient = vec![0.0f64; width];
     gradient[0] = 1.0;
-    let partition = Estimate {
+    let partition = SampleEstimate {
         mean: z,
         error: sums.spread(&gradient),
     };
     // `E = A / Z`
     gradient[0] = -a / (z * z);
     gradient[1] = 1.0 / z;
-    let energy = Estimate {
+    let energy = SampleEstimate {
         mean: u,
         error: sums.spread(&gradient),
     };
@@ -359,7 +363,7 @@ fn thermodynamics(beta: f64, e_ref: f64, sums: &Sums) -> Ftlm {
     gradient[0] = (2.0 * u * a - b) / (z * z);
     gradient[1] = -2.0 * u / z;
     gradient[2] = 1.0 / z;
-    let heat = Estimate {
+    let heat = SampleEstimate {
         mean: beta * beta * (b / z - u * u),
         error: beta * beta * sums.spread(&gradient),
     };
@@ -369,7 +373,7 @@ fn thermodynamics(beta: f64, e_ref: f64, sums: &Sums) -> Ftlm {
     } else {
         gradient.fill(0.0);
         gradient[0] = -1.0 / (beta * z);
-        Some(Estimate {
+        Some(SampleEstimate {
             mean: e_ref - z.ln() / beta,
             error: sums.spread(&gradient),
         })
@@ -379,7 +383,7 @@ fn thermodynamics(beta: f64, e_ref: f64, sums: &Sums) -> Ftlm {
     gradient.fill(0.0);
     gradient[0] = (1.0 - beta * u) / z;
     gradient[1] = beta / z;
-    let entropy = Estimate {
+    let entropy = SampleEstimate {
         mean: z.ln() + beta * (u - e_ref),
         error: sums.spread(&gradient),
     };
@@ -389,7 +393,7 @@ fn thermodynamics(beta: f64, e_ref: f64, sums: &Sums) -> Ftlm {
             gradient.fill(0.0);
             gradient[0] = -total[3 + j] / (z * z);
             gradient[3 + j] = 1.0 / z;
-            Estimate {
+            SampleEstimate {
                 mean: total[3 + j] / z,
                 error: sums.spread(&gradient),
             }
@@ -536,13 +540,13 @@ fn contribute(
     }
 }
 
-/// A vector of the unit norm, uniform on the sphere: the pseudo-random
-/// vector of the `seed` for the sample `i` of the block `b`.
+/// A vector of the unit norm, uniform in the cube and normalized: the
+/// pseudo-random vector of the `seed` for the sample `i` of the block
+/// `b`. Of the mean zero and the covariance `1 / dim` of a vector
+/// uniform on the sphere, so that the estimates stay unbiased, though
+/// not isotropic.
 fn random_unit(dim: usize, seed: u64, b: usize, i: usize) -> Vec<Complex> {
-    let mut noise = Noise(
-        seed ^ (b as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
-            ^ (i as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F),
-    );
+    let mut noise = Noise(mixed(seed, b, i));
     let mut v: Vec<Complex> = (0..dim).map(|_| noise.next()).collect();
     let norm = v.iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt();
     v.iter_mut().for_each(|z| *z = z.scale(norm.recip()));
@@ -976,11 +980,12 @@ mod tests {
     use std::time::Instant;
 
     use crate::basis::{Charge, Factor, FactorId, Sector, Spin};
-    use crate::blocks::{BlockBasis, Kind, Projection, Translation};
+    use crate::blocks::{BlockBasis, Kind, Projection};
     use crate::diagonalization::{DiagOpts, ThermalState};
     use crate::models::{Heisenberg, Model};
     use crate::ops::{Action, Allocations, Elem, Term};
     use crate::symmetry::SymmetryMethod;
+    use crate::symmetry::Translation;
 
     use crate::budget::EIGH_COPIES;
     use crate::ops::PARALLEL_ROWS;
@@ -996,9 +1001,9 @@ mod tests {
     use crate::testing::hubbard_ring;
     use crate::testing::{fock_blocks, ring_symmetries, ring_translation, structured};
 
-    use super::super::ftlm_shard::Tail;
+    use super::super::ftlm_tail::Tail;
 
-    use super::super::ftlm_shard::{ftlm_tail, tail_within};
+    use super::super::ftlm_tail::{ftlm_tail, tail_within};
 
     /// The operator of the total number of fermions of the `space`.
     fn number(space: &Space) -> Expr {
@@ -1231,7 +1236,7 @@ mod tests {
         let model = chain(sites, 0.3);
         let (space, h) = (&model.space, &model.hamiltonian);
         let blocks = [BlockBasis::Fock(
-            Sector::new(space, &[Charge::Sz((sites % 2) as isize)]).expect("sector"),
+            Sector::new(space, &[Charge::Sz2((sites % 2) as isize)]).expect("sector"),
         )];
         let bond = Expr::new(
             Complex::ONE,
@@ -1343,7 +1348,7 @@ mod tests {
         let model = chain(9, 0.3);
         let (space, h) = (&model.space, &model.hamiltonian);
         let blocks = [BlockBasis::Fock(
-            Sector::new(space, &[Charge::Sz(1)]).expect("sector"),
+            Sector::new(space, &[Charge::Sz2(1)]).expect("sector"),
         )];
         let beta = 2.0;
         let seeds: Vec<u64> = (0..10).map(|k| 7 * k + 11).collect();

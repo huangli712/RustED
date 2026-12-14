@@ -15,14 +15,16 @@ use fir::complex::Complex;
 #[cfg(feature = "parallel")]
 use rayon::iter::{IntoParallelIterator, ParallelIterator};
 
+use crate::basis::Space;
+use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::iterative::Rng;
-use crate::ops::Action;
+use crate::ops::{Action, Expr};
+use crate::rng::Rng;
 
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
 use crate::budget::dense;
-use crate::iterative::normalize;
+use crate::vector::normalize;
 
 /// How the start vectors of a block are handled: the Krylov basis kept,
 /// or the three-term recurrence without it.
@@ -192,6 +194,86 @@ impl Held {
     }
 }
 
+/// The operators of a block of a call, the Hamiltonian and the
+/// observables, built one at a time within what the call holds and
+/// charged to it while the block lasts.
+pub(super) struct Operators<'a> {
+    /// The Hamiltonian of the block.
+    pub(super) action: Action<'a>,
+
+    /// The observables of the block, in the order of the call.
+    pub(super) ops: Vec<Action<'a>>,
+
+    /// Bytes of the Hamiltonian charged to what the call holds.
+    action_bytes: usize,
+
+    /// Bytes of the list of the observables charged to what it keeps.
+    ops_bytes: usize,
+
+    /// Bytes of the observables charged to what the call holds.
+    ops_resident: usize,
+}
+
+impl Operators<'_> {
+    /// The Hamiltonian `h`, then the `observables`, each built within
+    /// what the call `held` holds already against the `limits`; the
+    /// operator of an observable that is refused is reported by `refuse`.
+    ///
+    /// # Errors
+    /// Returns the errors of `Action::on_block_within`, those of an
+    /// observable through `refuse`.
+    pub(super) fn build<'a>(
+        space: &Space,
+        h: &Expr,
+        observables: &[Expr],
+        basis: &'a BlockBasis,
+        held: &mut Held,
+        limits: Limits,
+        refuse: impl Fn(usize, Error) -> Error,
+    ) -> Result<Operators<'a>, Error> {
+        let (peak, resident) = held.allowances(limits)?;
+        let action = Action::on_block_within(space, h, basis, true, peak, resident, true)?;
+        let action_bytes = action.bytes();
+        held.resident += action_bytes;
+        let mut ops: Vec<Action> = Vec::with_capacity(observables.len());
+        let ops_bytes = ops.capacity() * size_of::<Action>();
+        held.kept += ops_bytes;
+        // what the observables hold, released with the block
+        let mut ops_resident = 0usize;
+        for (o, expr) in observables.iter().enumerate() {
+            let (peak, resident) = held.allowances(limits)?;
+            let built = Action::on_block_within(space, expr, basis, true, peak, resident, true)
+                .map_err(|error| refuse(o, error))?;
+            let bytes = built.bytes();
+            held.resident += bytes;
+            ops_resident += bytes;
+            ops.push(built);
+        }
+        Ok(Operators {
+            action,
+            ops,
+            action_bytes,
+            ops_bytes,
+            ops_resident,
+        })
+    }
+
+    /// The operators go with the block: their bytes are refunded.
+    pub(super) fn release(self, held: &mut Held) {
+        let Self {
+            action,
+            ops,
+            action_bytes,
+            ops_bytes,
+            ops_resident,
+        } = self;
+        drop(ops);
+        drop(action);
+        held.resident -= action_bytes + ops_resident;
+        held.kept -= ops_bytes;
+    }
+}
+
 /// The path of a block of `dim` states whose start vectors take at most
 /// `krylov` Krylov vectors, `betas` inverse temperatures and
 /// `observables` observables: the stored basis when it fits the
@@ -305,7 +387,11 @@ pub(super) fn over<T: Send>(
         let pool = rayon::ThreadPoolBuilder::new()
             .num_threads(at_once)
             .build()
-            .map_err(|error| Error::InvalidInput(format!("ftlm: {error}")))?;
+            .map_err(|error| {
+                Error::InvalidInput(format!(
+                    "a pool of {at_once} threads could not be built: {error}"
+                ))
+            })?;
         pool.install(|| (0..count).into_par_iter().map(&task).collect())
     }
     #[cfg(not(feature = "parallel"))]

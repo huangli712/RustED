@@ -4,7 +4,9 @@
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : what one start vector of the low-temperature methods adds to
 //           a thermal estimate: the draw, the temperatures, the Gaussian
-//           start vectors, the quantities of the totals and their variances
+//           start vectors, the quantities of the totals and their
+//           variances, and the admission and the sampling of the draws of
+//           a block
 //
 
 use std::mem::size_of;
@@ -12,11 +14,15 @@ use std::mem::size_of;
 use fir::complex::Complex;
 
 use crate::error::Error;
-use crate::iterative::Rng;
+use crate::ops::Action;
+use crate::rng::Rng;
 
-use crate::iterative::{normalize, project};
+use super::{Held, Limits, Path};
 
-use super::gaussian_unit;
+use crate::rng::mixed;
+use crate::vector::{normalize, project};
+
+use super::{gaussian_unit, over, path, sample_peak, small_problem, uncountable};
 
 /// What one start vector adds to the sums of a thermal estimate, per
 /// inverse temperature, on the scale of its `shift`: the rows of
@@ -73,11 +79,7 @@ pub(super) fn gaussian_start(
 ) -> Vec<Complex> {
     // mixed as `ftlm` mixes the seeds of its start vectors, and never
     // zero: a state of zero is one the generator would keep
-    let mixed = (seed
-        ^ (b as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
-        ^ (r as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F))
-        | 1;
-    let mut rng = Rng(mixed);
+    let mut rng = Rng(mixed(seed, b, r) | 1);
     let mut v = gaussian_unit(dim, &mut rng);
     project(&mut v, low);
     normalize(&mut v);
@@ -114,6 +116,36 @@ pub(super) fn quantities(beta: f64, e_ref: f64, t: &[f64]) -> Vec<f64> {
     found
 }
 
+/// The totals of the exact part `base` and of the `strata`: every
+/// row of a stratum taken with the weight of one of its start vectors.
+pub(super) fn stratum_totals(base: &[f64], strata: &[(f64, &[Vec<f64>])]) -> Vec<f64> {
+    let mut totals = base.to_vec();
+    for (weight, rows) in strata {
+        for row in rows.iter() {
+            for (total, &value) in totals.iter_mut().zip(row.iter()) {
+                *total += weight / rows.len() as f64 * value;
+            }
+        }
+    }
+    totals
+}
+
+/// The rows of the `draws` at the inverse temperature of index `j`, on
+/// the scale of the reference energy `shift`: the row of a draw times
+/// `exp(-beta (shift_draw - shift))`.
+pub(super) fn rescaled(draws: &[Draw], j: usize, beta: f64, shift: f64) -> Vec<Vec<f64>> {
+    draws
+        .iter()
+        .map(|draw| {
+            let scale = (-beta * (draw.shift - shift)).exp();
+            draw.rows[j]
+                .iter()
+                .map(|&value| scale * value)
+                .collect::<Vec<f64>>()
+        })
+        .collect()
+}
+
 /// The variances of the quantities by the stratified Jackknife over the
 /// start vectors. `base` is the exact part of the totals, the low states;
 /// `strata` the weight of one start vector of every block, `D_b - M_b`,
@@ -129,14 +161,7 @@ pub(super) fn stratified(
     strata: &[(f64, &[Vec<f64>])],
     quantities: impl Fn(&[f64]) -> Vec<f64>,
 ) -> Vec<f64> {
-    let mut totals = base.to_vec();
-    for (weight, rows) in strata {
-        for row in rows.iter() {
-            for (total, &value) in totals.iter_mut().zip(row.iter()) {
-                *total += weight / rows.len() as f64 * value;
-            }
-        }
-    }
+    let totals = stratum_totals(base, strata);
     let mut variances = vec![0.0; quantities(&totals).len()];
     for (weight, rows) in strata {
         let count = rows.len();
@@ -170,9 +195,112 @@ pub(super) fn stratified(
     variances
 }
 
+/// What the draws of one block need to be admitted.
+pub(super) struct Plan {
+    /// The states of the block.
+    pub(super) dim: usize,
+
+    /// The Krylov vectors one start vector takes at most.
+    pub(super) krylov: usize,
+
+    /// The inverse temperatures.
+    pub(super) betas: usize,
+
+    /// The observables, without the Hamiltonian.
+    pub(super) observables: usize,
+
+    /// The images of one start vector: the observables and what else it
+    /// keeps.
+    pub(super) images: usize,
+
+    /// The start vectors of the block.
+    pub(super) samples: usize,
+}
+
+/// Admit the draws of a block of the `plan` within the `budget` and the
+/// `limits`: the small dense problem of every start vector is refused,
+/// then the path of the block and the peak of one sample are found,
+/// refused before any large allocation; a peak beyond the limits is
+/// refused; the records of the block are counted before its start
+/// vectors start. Gives the path of the block, what may be held at once
+/// and the records of the block.
+///
+/// # Errors
+/// Returns the errors of `small_problem` and `path`,
+/// `Error::CapacityExceeded` for a peak beyond the limits or a number of
+/// records that cannot be counted, and the errors of `Held::admit`.
+pub(super) fn admit_draws(
+    held: &mut Held,
+    action: &Action,
+    plan: Plan,
+    budget: usize,
+    limits: Limits,
+) -> Result<(Path, usize, usize), Error> {
+    let Plan {
+        dim,
+        krylov,
+        betas,
+        observables,
+        images,
+        samples,
+    } = plan;
+    small_problem(krylov)?;
+    let path = path(dim, krylov, betas, images, budget)?;
+    let peak = sample_peak(action, krylov, path, betas, images).ok_or(uncountable(limits.total))?;
+    if peak > limits.total {
+        return Err(Error::CapacityExceeded {
+            requested: peak,
+            limit: limits.total,
+        });
+    }
+    let records = per_draw(betas, observables)
+        .and_then(|per| per.checked_mul(samples))
+        .ok_or(uncountable(limits.total))?;
+    let at_once = held.admit(records, peak, budget, limits)?;
+    Ok((path, at_once, records))
+}
+
+/// The `count` draws of a block by `one`: in parallel when the operator
+/// of the block takes the threads, the start vectors one at a time,
+/// outside the pools of `over`; else `at_once` of them at a time.
+pub(super) fn draw_all<T: Send>(
+    action: &Action,
+    count: usize,
+    at_once: usize,
+    one: impl Fn(usize) -> Result<T, Error> + Sync + Send,
+) -> Result<Vec<T>, Error> {
+    if action.rows_parallel() {
+        (0..count).map(one).collect::<Result<Vec<_>, Error>>()
+    } else {
+        over(count, at_once, one)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The totals are the exact part plus the rows of the strata, each
+    /// with the weight of one of its start vectors; the rescaled rows are
+    /// those of the draws times their factor on the new scale.
+    #[test]
+    fn the_totals_and_the_rescaled_rows() {
+        let first = [vec![1.0, 0.0], vec![3.0, 0.0]];
+        let second = [vec![10.0, 10.0]];
+        let strata = [(0.5, first.as_slice()), (2.0, second.as_slice())];
+        // 1 + 0.5 / 2 * (1 + 3) + 2 * 10, 2 + 2 * 10
+        assert_eq!(stratum_totals(&[1.0, 2.0], &strata), vec![22.0, 22.0]);
+
+        let draws = [Draw {
+            shift: 1.5,
+            rows: vec![vec![2.0, -4.0]],
+        }];
+        let scale = (-0.5f64 * (1.5 - 0.5)).exp();
+        assert_eq!(
+            rescaled(&draws, 0, 0.5, 0.5),
+            vec![vec![scale * 2.0, scale * -4.0]]
+        );
+    }
 
     /// The stratified Jackknife on data by hand: two blocks of three
     /// start vectors, of the weights `2` and `1`, over the totals `1`.

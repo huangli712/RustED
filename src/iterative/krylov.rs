@@ -7,6 +7,7 @@
 //           the operator applied to that vector
 //
 
+use std::mem::size_of;
 use std::sync::OnceLock;
 
 use fir::complex::Complex;
@@ -15,7 +16,7 @@ use crate::dense::Matrix;
 use crate::error::Error;
 
 use crate::dense::eigh;
-use crate::iterative::{inner, norm, project};
+use crate::vector::{inner, norm, project};
 
 /// A coupling below this many machine epsilons of the scale of the
 /// tridiagonal matrix ends the recursion: the basis spans an invariant
@@ -31,6 +32,11 @@ pub(crate) type Product<'a> = dyn Fn(&[Complex]) -> Result<Vec<Complex>, Error> 
 
 /// The eigendecomposition of a tridiagonal matrix, kept once taken.
 type Decomposition = Result<(Vec<f64>, Matrix), Error>;
+
+/// The bytes of one vector of the dimension `dim`.
+pub(super) fn vector_bytes(dim: usize) -> usize {
+    dim.saturating_mul(size_of::<Complex>())
+}
 
 /// The Lanczos tridiagonalization of a Hermitian operator `H` on the
 /// Krylov space of a start vector `b`: the orthonormal basis
@@ -64,7 +70,7 @@ pub(crate) struct Krylov {
 impl Krylov {
     /// Whether the basis spans an invariant subspace: the recursion ended
     /// by a breakdown before the `m`-th vector.
-    pub(crate) fn invariant(&self) -> bool {
+    pub(super) fn invariant(&self) -> bool {
         self.invariant
     }
 
@@ -128,7 +134,7 @@ impl Krylov {
     ///
     /// # Errors
     /// Returns the errors of `eigh`.
-    pub(crate) fn resolvents(&self, zs: &[Complex]) -> Result<Vec<Vec<Complex>>, Error> {
+    pub(super) fn resolvents(&self, zs: &[Complex]) -> Result<Vec<Vec<Complex>>, Error> {
         let (values, vectors) = self.eigen()?;
         let coordinates: Vec<Vec<Complex>> = zs
             .iter()
@@ -161,7 +167,7 @@ impl Krylov {
     /// # Errors
     /// Returns `Error::InvalidInput` for a list of coordinates that is
     /// not as long as the basis.
-    pub(crate) fn expand(&self, coordinates: &[Vec<Complex>]) -> Result<Vec<Vec<Complex>>, Error> {
+    pub(super) fn expand(&self, coordinates: &[Vec<Complex>]) -> Result<Vec<Vec<Complex>>, Error> {
         if coordinates
             .iter()
             .any(|vector| vector.len() != self.basis.len())
@@ -266,7 +272,7 @@ impl Tridiagonal {
     ///
     /// # Errors
     /// Returns the errors of `eigh`.
-    pub(crate) fn eigen(&self) -> Result<(&[f64], &Matrix), Error> {
+    pub(super) fn eigen(&self) -> Result<(&[f64], &Matrix), Error> {
         match self.eigen.get_or_init(|| eigh(&self.matrix())) {
             Ok((values, vectors)) => Ok((values.as_slice(), vectors)),
             Err(error) => Err(error.clone()),
@@ -276,7 +282,7 @@ impl Tridiagonal {
     /// The coupling that leaves the basis after the last vector taken:
     /// the one measured at the `m`-th step, zero when the recursion
     /// ended by a breakdown, the basis spanning an invariant subspace.
-    pub(crate) fn terminal(&self) -> f64 {
+    pub(super) fn terminal(&self) -> f64 {
         self.terminal
     }
 
@@ -362,7 +368,7 @@ impl Tridiagonal {
     /// length than the space, a list of coordinates that is not as long
     /// as the basis and when `matvec` returns a vector of another
     /// length, and the errors of `matvec`.
-    pub(crate) fn expand(
+    pub(super) fn expand(
         &self,
         dim: usize,
         matvec: &Product,

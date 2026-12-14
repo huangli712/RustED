@@ -8,7 +8,7 @@
 //
 
 use crate::error::Error;
-use crate::iterative::Shard;
+use crate::shard::Shard;
 
 /// The parts of one run as a merge reads them.
 #[derive(Clone, Copy)]

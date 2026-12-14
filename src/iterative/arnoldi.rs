@@ -6,16 +6,15 @@
 //           shifted solves certified by their true residuals
 //
 
-use std::mem::size_of;
-
 use fir::complex::Complex;
 
 use crate::budget::DENSE_BUDGET;
 use crate::dense::Matrix;
 use crate::error::Error;
 
+use super::krylov::vector_bytes;
 use crate::budget::{dense, ensure};
-use crate::iterative::{inner, norm};
+use crate::vector::{inner, norm};
 
 /// A direction left below this multiple of the norm of the vector it was
 /// taken from spans nothing new: the basis built so far is invariant.
@@ -29,7 +28,7 @@ const SINGULAR: f64 = 1e-300;
 
 /// The solutions of the shifted systems and what certifies them.
 #[derive(Clone, Debug)]
-pub struct Shifted {
+pub struct ArnoldiResolvent {
     /// `x(z)` for every `z` of `zs`, in their order.
     pub solutions: Vec<Vec<Complex>>,
 
@@ -49,7 +48,7 @@ pub struct Shifted {
 /// of the entries `<q_i, H q_j>`, the operator Hermitian or not. The
 /// basis is built by the modified Gram-Schmidt process and
 /// reorthogonalized twice at every step.
-pub(crate) struct Arnoldi {
+struct Arnoldi {
     /// The vectors of the basis, each of the dimension of the space.
     basis: Vec<Vec<Complex>>,
 
@@ -66,13 +65,13 @@ pub(crate) struct Arnoldi {
 
 impl Arnoldi {
     /// The number of the vectors of the basis.
-    pub(crate) fn steps(&self) -> usize {
+    fn steps(&self) -> usize {
         self.basis.len()
     }
 
     /// The norm of the direction that leaves the basis: zero when the
     /// basis spans an invariant subspace.
-    pub(crate) fn residual(&self) -> f64 {
+    fn residual(&self) -> f64 {
         self.residual
     }
 
@@ -87,7 +86,7 @@ impl Arnoldi {
     /// # Errors
     /// Returns `Error::InvalidInput` for a `z` that is not finite or
     /// makes `z I - H_k` singular, a Ritz value of the projected operator.
-    pub(crate) fn shifts(&self, zs: &[Complex]) -> Result<Vec<(Vec<Complex>, f64)>, Error> {
+    fn shifts(&self, zs: &[Complex]) -> Result<Vec<(Vec<Complex>, f64)>, Error> {
         let mut out = Vec::with_capacity(zs.len());
         for &z in zs {
             if !z.is_finite() {
@@ -154,7 +153,7 @@ impl Default for ArnoldiOpts {
 /// Returns `Error::InvalidInput` for an empty space, `m = 0`, a `b` of
 /// another length than the space, zero or not finite, and when `matvec`
 /// returns a vector of another length; the errors of `matvec` pass on.
-pub(crate) fn arnoldi<F>(dim: usize, matvec: F, b: &[Complex], m: usize) -> Result<Arnoldi, Error>
+fn arnoldi<F>(dim: usize, matvec: F, b: &[Complex], m: usize) -> Result<Arnoldi, Error>
 where
     F: Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
 {
@@ -201,6 +200,8 @@ where
                 w.len()
             )));
         }
+        // the norm of the direction taken, the scale of the breakdown
+        let taken = norm(&w).max(f64::MIN_POSITIVE);
         // modified Gram-Schmidt, twice: the second pass adds what the
         // first one left in `w` to the entries
         for _ in 0..2 {
@@ -213,7 +214,7 @@ where
             }
         }
         let h = norm(&w);
-        if h <= BREAKDOWN * norm(&v) {
+        if h <= BREAKDOWN * taken {
             // an invariant subspace: `residual` stays zero
             break;
         }
@@ -338,7 +339,7 @@ pub fn arnoldi_resolvent<F>(
     b: &[Complex],
     zs: &[Complex],
     opts: &ArnoldiOpts,
-) -> Result<Shifted, Error>
+) -> Result<ArnoldiResolvent, Error>
 where
     F: Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
 {
@@ -426,7 +427,7 @@ where
         .into_iter()
         .map(|solved| solved.expect("a certified solution"))
         .unzip();
-    Ok(Shifted {
+    Ok(ArnoldiResolvent {
         solutions,
         residuals,
         iterations: steps,
@@ -441,11 +442,6 @@ fn bytes(m: usize, shifts: usize, dim: usize) -> usize {
     vector_bytes(dim)
         .saturating_mul(m.saturating_add(2).saturating_add(shifts.saturating_mul(3)))
         .saturating_add(dense(m, m, 3))
-}
-
-/// The bytes of one vector of the dimension `dim`.
-fn vector_bytes(dim: usize) -> usize {
-    dim.saturating_mul(size_of::<Complex>())
 }
 
 #[cfg(test)]
@@ -714,6 +710,47 @@ mod tests {
         );
     }
 
+    /// The breakdown is relative to the scale of the operator: the same
+    /// operator scaled by `1e-15` keeps its invariant subspace of three
+    /// dimensions, the recursion ending at the third vector as it does at
+    /// the scale of one, and the solution is the exact one.
+    #[test]
+    fn the_breakdown_follows_the_scale_of_the_operator() {
+        let mut rng = Rng(7);
+        let mut a = Matrix::zeros(6);
+        for i in 0..3 {
+            for j in 0..3 {
+                a.set(i, j, Complex::new(rng.next() - 0.5, rng.next() - 0.5));
+                a.set(
+                    i + 3,
+                    j + 3,
+                    Complex::new(rng.next() - 0.5, rng.next() - 0.5),
+                );
+            }
+        }
+        let mut b = vec![Complex::ZERO; 6];
+        for x in &mut b[..3] {
+            *x = Complex::new(rng.next() - 0.5, rng.next() - 0.5);
+        }
+        let scaled = a.scale(Complex::from(1e-15));
+        let z = Complex::new(0.3, 0.9).scale(1e-15);
+        let factorization = arnoldi(6, product(&scaled), &b, 6).expect("the factorization");
+        assert_eq!(
+            factorization.steps(),
+            3,
+            "the scale of the operator is no breakdown"
+        );
+        assert_eq!(factorization.residual(), 0.0);
+        let out = arnoldi_resolvent(6, product(&scaled), &b, &[z], &ArnoldiOpts::default())
+            .expect("the shifted solve");
+        let inverse = lu(&scaled, &b, z);
+        let size = inverse.iter().map(|x| x.abs()).fold(0.0f64, f64::max);
+        assert!(
+            near(&out.solutions[0], &inverse, 1e-12 * size),
+            "the solution against the inverse"
+        );
+    }
+
     /// The residuals returned are the true ones, to their relative
     /// rounding; a shift at the rounding of a Ritz value has an announced
     /// residual of zero and a true one far above the tolerance, and it is
@@ -879,7 +916,7 @@ mod tests {
         refused(arnoldi(60, product(&wide), &infinite, 4), "a b not finite");
         refused(arnoldi(60, short, &right, 4), "a short product");
         // the inputs of `arnoldi_resolvent`
-        let refused = |found: Result<Shifted, Error>, what: &str| {
+        let refused = |found: Result<ArnoldiResolvent, Error>, what: &str| {
             assert!(
                 matches!(found.expect_err(what), Error::InvalidInput(_)),
                 "{what}"

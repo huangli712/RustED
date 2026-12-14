@@ -39,7 +39,7 @@ const Q4: [f64; 8] = [
 /// error is of the order of `1e-4`: `3.8e-5` at most over the two
 /// hundred points of `tests/fixtures/lineshape.json`, `4.5e-5` at
 /// `z = 1 + 0.02 i`; it grows below `Im z ~ 1e-6`.
-pub(crate) fn faddeeva(z: Complex) -> Complex {
+pub(super) fn faddeeva(z: Complex) -> Complex {
     if z.im < 0.0 {
         return 2.0 * (-(z * z)).exp() - upper(-z);
     }

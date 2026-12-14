@@ -14,14 +14,14 @@ use fir::complex::Complex;
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::iterative::Shard;
 use crate::ops::Expr;
+use crate::shard::Shard;
 
 use crate::budget::DENSE_BUDGET;
 
 use crate::diagonalization::diagonalize_thermal;
 
-use super::Estimate;
+use super::SampleEstimate;
 
 use super::{stratified, uncountable};
 
@@ -152,7 +152,7 @@ fn reduce(
         limit,
         width
             .checked_mul(size_of::<Complex>() + size_of::<f64>())
-            .and_then(|n| n.checked_add(size_of::<Estimate>()))
+            .and_then(|n| n.checked_add(size_of::<SampleEstimate>()))
             .and_then(|n| n.checked_mul(betas.len())),
     )?;
     let needed = counted(
@@ -212,7 +212,7 @@ fn reduce(
                 .collect(),
         );
         error.push(variances[..width].iter().map(|v| v.sqrt()).collect());
-        norm.push(Estimate {
+        norm.push(SampleEstimate {
             mean: totals[width] / z,
             error: variances[width].sqrt(),
         });
@@ -318,7 +318,7 @@ pub fn dynamics_low(
             trace += spectrum.weight.scale(weight / kept);
         }
         value.push(at);
-        norm.push(Estimate {
+        norm.push(SampleEstimate {
             mean: trace.re,
             error: 0.0,
         });
@@ -565,7 +565,7 @@ pub fn dynamics_merge(parts: &[DynamicsPart]) -> Result<Dynamics, Error> {
         .and_then(|n| {
             width
                 .checked_mul(size_of::<Complex>() + size_of::<f64>())
-                .and_then(|m| m.checked_add(size_of::<Estimate>()))
+                .and_then(|m| m.checked_add(size_of::<SampleEstimate>()))
                 .and_then(|m| m.checked_mul(first.betas.len()))
                 .and_then(|m| n.checked_add(m))
         })
@@ -600,7 +600,7 @@ mod tests {
 
     use crate::models::heisenberg_model;
 
-    use crate::iterative::LanczosOpts;
+    use crate::iterative::EigensolverOpts;
 
     use super::super::dynamics::dynamics_zero;
 
@@ -646,7 +646,7 @@ mod tests {
     fn what_cannot_be_taken_is_refused() {
         let model = chain(6, 0.0, false);
         let (space, h) = (&model.space, &model.hamiltonian);
-        let even = Sector::new(space, &[Charge::Sz(0)]).expect("sector");
+        let even = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
         assert_eq!(even.len(), 20);
         let blocks = [BlockBasis::Fock(even.clone())];
         let a = sz(0);
@@ -697,9 +697,9 @@ mod tests {
             "dynamics_zero: at least one Krylov vector is needed",
         );
         let sharded = DynamicsOpts {
-            lanczos: LanczosOpts {
+            lanczos: EigensolverOpts {
                 shard: Some(Shard::new(0, 2).expect("shard")),
-                ..LanczosOpts::default()
+                ..EigensolverOpts::default()
             },
             ..opts.clone()
         };

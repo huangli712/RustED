@@ -16,9 +16,10 @@ use crate::iterative::Product;
 
 use crate::budget::DENSE_BUDGET;
 
+use super::krylov::vector_bytes;
 use crate::budget::ensure;
-use crate::iterative::norm;
 use crate::iterative::tridiagonalize_free;
+use crate::vector::norm;
 
 /// The numbers of Krylov vectors tried in turn when `krylov` is `0`.
 const LADDER: [usize; 5] = [16, 32, 64, 128, 256];
@@ -252,11 +253,6 @@ where
         }
         m = next.expect("a longer basis").min(cap);
     }
-}
-
-/// The bytes of one vector of the dimension `dim`.
-fn vector_bytes(dim: usize) -> usize {
-    dim.saturating_mul(size_of::<Complex>())
 }
 
 /// The attempt once its bound is judged against `tolerance`.
