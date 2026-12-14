@@ -549,36 +549,13 @@ mod tests {
         IncidentLight, ScatteringGeometry, Transition, TransitionKind, incoming_operators,
         outgoing_operators, rixs, spectroscopy_sectors, xas,
     };
-    use crate::testing::Rng;
+    use crate::testing::{Rng, gap, random};
 
     use crate::atomic::{CoulombTensor, CrystalField, SlaterShell, SlaterShells};
 
     use crate::atomic::{coulomb_expr, crystal_field, spin_orbit};
 
     use crate::budget::DENSE_BUDGET;
-
-    /// The largest distance of the values `found` to `expected`, relative
-    /// to the largest expected value.
-    fn gap(found: &[Complex], expected: &[Complex]) -> f64 {
-        let scale = expected
-            .iter()
-            .map(|z| z.abs())
-            .fold(0.0, f64::max)
-            .max(1e-300);
-        found
-            .iter()
-            .zip(expected)
-            .map(|(x, y)| (*x - *y).abs())
-            .fold(0.0, f64::max)
-            / scale
-    }
-
-    /// A random vector.
-    fn random(n: usize, rng: &mut Rng) -> Vec<Complex> {
-        (0..n)
-            .map(|_| Complex::new(rng.next() - 0.5, rng.next() - 0.5))
-            .collect()
-    }
 
     /// A space of `n` fermionic modes on one site.
     fn fermions(n: usize) -> Space {
