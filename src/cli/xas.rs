@@ -377,7 +377,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let first = diagonalize(&preset.h, &preset.space, &blocks(&first), &opts).map_err(message)?;
     let hole = diagonalize(&preset.h, &preset.space, &blocks(&holes), &opts).map_err(message)?;
     let initial = ThermalState::new(first, beta).map_err(message)?;
-    let krylov: usize = hole.blocks.iter().map(|block| block.evals.len()).sum();
+    let krylov: usize = hole.blocks().iter().map(|block| block.evals.len()).sum();
     // the absorption
     let omega = uniform_grid(omega_min, omega_max, n_omega).map_err(message)?;
     let xas_opts = XasOpts {
