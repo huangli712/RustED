@@ -12,7 +12,7 @@ use fir::complex::Complex;
 
 use crate::basis::FactorId;
 use crate::error::Error;
-use crate::realtime::evolution::Evolution;
+use crate::realtime::evolution::OperatorEvolution;
 
 /// The distributions are zeros where the spectral function is below
 /// this cutoff.
@@ -86,7 +86,7 @@ impl WignerWindow {
 }
 
 /// The Wigner transform of the Green's functions of a tracked `mode` of
-/// an `Evolution`: on the central times `T_j = j dt` and the differences
+/// an `OperatorEvolution`: on the central times `T_j = j dt` and the differences
 /// `tau_k = 2 k dt`,
 /// `G^W(T_j, tau_k) = G(t_{j+k}, t_{j-k})`, for the centers
 /// `k_max <= j <= nsteps - k_max`, where the window
@@ -99,7 +99,7 @@ impl WignerWindow {
 #[derive(Clone, Debug)]
 pub struct Wigner<'a> {
     /// The evolution.
-    evolution: &'a Evolution,
+    evolution: &'a OperatorEvolution,
 
     /// The tracked mode.
     mode: FactorId,
@@ -120,7 +120,7 @@ impl<'a> Wigner<'a> {
     /// that needs more steps than the evolution holds, a mode that is
     /// not tracked and a window of a wrong parameter.
     pub fn new(
-        evolution: &'a Evolution,
+        evolution: &'a OperatorEvolution,
         mode: FactorId,
         k_max: usize,
         window: WignerWindow,
@@ -274,7 +274,7 @@ mod tests {
     use crate::basis::{Factor, Space, Spin};
     use crate::diagonalization::ThermalState;
     use crate::ops::{Elem, Expr, Term};
-    use crate::realtime::{EvolutionOpts, Tracked, midpoint_steps};
+    use crate::realtime::{EvolutionOpts, TrackSpec, midpoint_steps};
     use crate::testing::{fock_blocks, hubbard, quarter_level, thermal};
 
     /// The windows of the tests.
@@ -322,14 +322,14 @@ mod tests {
         beta: f64,
         space: &Space,
         mode: FactorId,
-    ) -> Evolution {
-        Evolution::quench(
+    ) -> OperatorEvolution {
+        OperatorEvolution::quench(
             h0,
             h1,
             nt,
             space,
             &fock_blocks(space),
-            Tracked {
+            TrackSpec {
                 modes: std::slice::from_ref(&mode),
                 observables: &[],
             },
@@ -636,12 +636,12 @@ mod tests {
             .1
         });
         let mode = FactorId::new(0);
-        let evolution = Evolution::piecewise(
+        let evolution = OperatorEvolution::piecewise(
             &h0,
             &steps,
             &space,
             &fock_blocks(&space),
-            Tracked {
+            TrackSpec {
                 modes: &[mode],
                 observables: &[],
             },

@@ -158,6 +158,35 @@ fn validate(name: &str, a: &Matrix) -> Result<(), Error> {
     Ok(())
 }
 
+/// The solution `x` of the symmetric system `a x = right` through the
+/// eigenpairs `(values, vectors)` of `a`: the component along every
+/// eigenvector whose eigenvalue `keep` takes,
+/// `x = sum_k (q_k . right) q_k / lambda_k`. `None` when no eigenvalue is
+/// kept.
+pub(crate) fn spectral_solve(
+    values: &[f64],
+    vectors: &Matrix,
+    right: &[f64],
+    keep: impl Fn(f64) -> bool,
+) -> Option<Vec<f64>> {
+    let size = right.len();
+    let mut out = vec![0.0; size];
+    let mut kept = false;
+    for (k, &value) in values.iter().enumerate() {
+        if !keep(value) {
+            continue;
+        }
+        kept = true;
+        // the component `(q_k . right) / lambda_k` of the solution along
+        // the eigenvector `q_k`
+        let projection: f64 = (0..size).map(|i| vectors.get(i, k).re * right[i]).sum();
+        for (i, slot) in out.iter_mut().enumerate() {
+            *slot += projection / value * vectors.get(i, k).re;
+        }
+    }
+    kept.then_some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

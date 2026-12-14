@@ -21,7 +21,7 @@ use crate::diagonalization::diagonalize;
 /// after a quench at `t = 0`, block by block:
 /// `rho(t) = e^{-i h1 t} rho0 e^{i h1 t}`.
 #[derive(Clone, Debug)]
-pub struct RealTime {
+pub struct SpectralQuench {
     /// The post-quench Hamiltonian in its eigenbases.
     post: Diagonalized,
 
@@ -32,7 +32,7 @@ pub struct RealTime {
     initial: Vec<Matrix>,
 }
 
-impl RealTime {
+impl SpectralQuench {
     /// The quench from the thermal state of `h0` at the inverse
     /// temperature `beta` to the constant `h1`, on the `blocks`.
     ///
@@ -45,7 +45,7 @@ impl RealTime {
         blocks: &[BlockBasis],
         beta: f64,
         opts: &DiagOpts,
-    ) -> Result<RealTime, Error> {
+    ) -> Result<SpectralQuench, Error> {
         let pre = diagonalize(h0, space, blocks, opts)?;
         let thermal = ThermalState::new(pre, beta)?;
         let post = diagonalize(h1, space, blocks, opts)?;
@@ -66,7 +66,7 @@ impl RealTime {
                 .scale(Complex::from(1.0 / thermal.shifted_partition_function()));
             initial.push(m);
         }
-        Ok(RealTime { post, initial })
+        Ok(SpectralQuench { post, initial })
     }
 
     /// The post-quench Hamiltonian in its eigenbases.
@@ -117,14 +117,14 @@ impl RealTime {
         let n = block.basis.len();
         if a.nrows() != n || a.ncols() != n {
             return Err(Error::InvalidInput(format!(
-                "RealTime::expectation_matrix: the matrix is {}x{}, the block has {n} states",
+                "SpectralQuench::expectation_matrix: the matrix is {}x{}, the block has {n} states",
                 a.nrows(),
                 a.ncols()
             )));
         }
         if a.raw().iter().any(|z| !z.is_finite()) {
             return Err(Error::InvalidInput(
-                "RealTime::expectation_matrix: non-finite element".to_owned(),
+                "SpectralQuench::expectation_matrix: non-finite element".to_owned(),
             ));
         }
         let rotated = block.evecs.adjoint().matmul(a).matmul(&block.evecs);
@@ -138,7 +138,7 @@ impl RealTime {
         let block = &self.post.blocks[b];
         if !t.is_finite() {
             return Err(Error::InvalidInput(format!(
-                "RealTime: the time {t} is not finite"
+                "SpectralQuench: the time {t} is not finite"
             )));
         }
         let n = block.basis.len();
@@ -166,7 +166,7 @@ impl RealTime {
         for (i, &t) in grid.iter().enumerate() {
             if !t.is_finite() {
                 return Err(Error::InvalidInput(format!(
-                    "RealTime: the time {t} is not finite"
+                    "SpectralQuench: the time {t} is not finite"
                 )));
             }
             let mut sum = Complex::ZERO;
@@ -214,7 +214,7 @@ mod tests {
     fn total(space: &Space) -> Expr {
         Expr::from_terms(
             space
-                .original_order()
+                .storage_order()
                 .iter()
                 .map(|id| Term::new(Complex::ONE, vec![Elem::Number(*id)]))
                 .collect(),
@@ -226,9 +226,10 @@ mod tests {
     fn no_quench_is_the_thermal_state() {
         let (space, h, blocks) = dimer(0.5, 1.0, 0.3);
         let state = thermal(&h, &space, 5.0);
-        let rt = RealTime::quench_constant(&h, &h, &space, &blocks, 5.0, &DiagOpts::default())
-            .expect("quench");
-        for id in space.original_order() {
+        let rt =
+            SpectralQuench::quench_constant(&h, &h, &space, &blocks, 5.0, &DiagOpts::default())
+                .expect("quench");
+        for id in space.storage_order() {
             let values = rt.expectation(&number(*id), &GRID).expect("n(t)");
             let n = Complex::from(state.n(*id).expect("n"));
             for v in &values {
@@ -243,8 +244,9 @@ mod tests {
         let (space0, h0, blocks) = dimer(0.5, 1.0, 0.3);
         let (space1, h1, _) = dimer(1.2, 0.4, -0.1);
         assert_eq!(space0, space1);
-        let rt = RealTime::quench_constant(&h0, &h1, &space0, &blocks, 5.0, &DiagOpts::default())
-            .expect("quench");
+        let rt =
+            SpectralQuench::quench_constant(&h0, &h1, &space0, &blocks, 5.0, &DiagOpts::default())
+                .expect("quench");
         let values = rt.expectation(&total(&space0), &GRID).expect("N(t)");
         for v in &values {
             assert!((v.re - values[0].re).abs() < 1e-14);
@@ -263,8 +265,9 @@ mod tests {
         let (space, h0, blocks) = dimer(0.5, 1.0, 0.3);
         let (_, h1, _) = dimer(1.0, 0.6, 0.1);
         let beta = 5.0;
-        let rt = RealTime::quench_constant(&h0, &h1, &space, &blocks, beta, &DiagOpts::default())
-            .expect("quench");
+        let rt =
+            SpectralQuench::quench_constant(&h0, &h1, &space, &blocks, beta, &DiagOpts::default())
+                .expect("quench");
         let state = thermal(&h0, &space, beta);
         let pre = state.diagonalized();
         let n2 = Sector::new(&space, &[Charge::NFermion(2)]).expect("sector");
@@ -294,8 +297,8 @@ mod tests {
         let double = Expr::new(
             Complex::ONE,
             vec![
-                Elem::Number(space.original_order()[0]),
-                Elem::Number(space.original_order()[1]),
+                Elem::Number(space.storage_order()[0]),
+                Elem::Number(space.storage_order()[1]),
             ],
         );
         for t in GRID {
@@ -371,8 +374,9 @@ mod tests {
             vec![Elem::Number(ids[0])],
         )]);
         let blocks = fock_blocks(&space);
-        let rt = RealTime::quench_constant(&h0, &h1, &space, &blocks, 4.0, &DiagOpts::default())
-            .expect("quench");
+        let rt =
+            SpectralQuench::quench_constant(&h0, &h1, &space, &blocks, 4.0, &DiagOpts::default())
+                .expect("quench");
         // the hopping operator does not commute with the post-quench
         // Hamiltonian `0.7 n_0`: its thermal value is zero and it
         // oscillates afterwards
@@ -401,9 +405,10 @@ mod tests {
         let h1 = hubbard(3, 0.9, 3.5, 0.7).1;
         let mut rng = Rng(2026_1205);
         let blocks = mixed_blocks(&space, &mut rng);
-        let real = RealTime::quench_constant(&h0, &h1, &space, &blocks, 0.8, &DiagOpts::default())
-            .expect("quench");
-        let ids = space.original_order();
+        let real =
+            SpectralQuench::quench_constant(&h0, &h1, &space, &blocks, 0.8, &DiagOpts::default())
+                .expect("quench");
+        let ids = space.storage_order();
         let number = |id: FactorId| Expr::new(Complex::ONE, vec![Elem::Number(id)]);
         let hop = |a: FactorId, b: FactorId| {
             Expr::new(Complex::ONE, vec![Elem::Create(a), Elem::Annihilate(b)])

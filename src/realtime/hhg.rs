@@ -240,10 +240,10 @@ mod tests {
     use crate::diagonalization::DiagOpts;
     use crate::models::Model;
     use crate::ops::Expr;
-    use crate::realtime::{Evolution, EvolutionOpts, Tracked};
+    use crate::realtime::{EvolutionOpts, OperatorEvolution, TrackSpec};
 
     use crate::diagonalization::diagonalize;
-    use crate::models::{bond_kinetic, current, hubbard_lattice};
+    use crate::models::{bond_kinetic, hubbard_lattice, lattice_current};
 
     /// The pulse of the test of the chain of 4 sites: `E0 = 0.8`,
     /// `Omega = 1.5`, centred at `5` and of the width `1.5`.
@@ -420,16 +420,16 @@ mod tests {
             })
             .collect();
         let operators = [
-            current(&lattice, &hopping, 0).expect("the current"),
+            lattice_current(&lattice, &hopping, 0).expect("the current"),
             bond_kinetic(&lattice, &hopping, 0).expect("the kinetic energy"),
         ];
-        let tracked = Tracked {
+        let tracked = TrackSpec {
             modes: &[],
             observables: &operators,
         };
         // the ground state: at the inverse temperature 80 the first
         // excited state holds `e^{-66}` of the weight
-        let dense = Evolution::piecewise(
+        let dense = OperatorEvolution::piecewise(
             &model.hamiltonian,
             &steps,
             &model.space,

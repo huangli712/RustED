@@ -17,6 +17,8 @@ use rayon::slice::{ParallelSlice, ParallelSliceMut};
 #[cfg(feature = "parallel")]
 use rayon::current_num_threads;
 
+use crate::error::Error;
+
 /// The bytes of rows of a product one block holds: the block stays in the
 /// cache of its thread while the rows of `right` pass over it.
 const BLOCK_BYTES: usize = 1 << 19;
@@ -168,9 +170,53 @@ impl Matrix {
         out
     }
 
+    /// The transpose `A^T`.
+    pub(crate) fn transpose(&self) -> Matrix {
+        let mut out = Matrix::zeros_shape(self.cols, self.rows);
+        for i in 0..self.rows {
+            for j in 0..self.cols {
+                out.data[j * self.rows + i] = self.data[i * self.cols + j];
+            }
+        }
+        out
+    }
+
+    /// The Hermitian part `(A + A^dag) / 2` of the square matrix.
+    ///
+    /// # Panics
+    /// Panics if the matrix is not square.
+    pub(crate) fn hermitian_part(&self) -> Matrix {
+        assert_eq!(
+            self.rows, self.cols,
+            "Matrix::hermitian_part: {}x{} is not square",
+            self.rows, self.cols
+        );
+        let mut out = Matrix::zeros(self.rows);
+        for i in 0..self.rows {
+            for j in 0..self.cols {
+                out.data[i * self.cols + j] =
+                    (self.data[i * self.cols + j] + self.data[j * self.cols + i].conj()).scale(0.5);
+            }
+        }
+        out
+    }
+
     /// The trace.
+    ///
+    /// # Panics
+    /// Panics if the matrix is not square.
     pub fn trace(&self) -> Complex {
+        assert_eq!(
+            self.rows, self.cols,
+            "Matrix::trace: {}x{} is not square",
+            self.rows, self.cols
+        );
         (0..self.rows).map(|i| self.data[i * self.cols + i]).sum()
+    }
+
+    /// Whether every element is finite.
+    pub(crate) fn is_finite(&self) -> bool {
+        self.data.iter().all(|z| z.is_finite())
     }
 
     /// The matrix scaled by `z`.
@@ -180,6 +226,34 @@ impl Matrix {
             cols: self.cols,
             data: self.data.iter().map(|&a| a * z).collect(),
         }
+    }
+
+    /// The sum `self + other`, element by element.
+    ///
+    /// # Panics
+    /// Panics if the shapes differ.
+    pub(crate) fn add(&self, other: &Matrix) -> Matrix {
+        self.combined(other, "add", |a, b| a + b)
+    }
+
+    /// The difference `self - other`, element by element.
+    ///
+    /// # Panics
+    /// Panics if the shapes differ.
+    pub(crate) fn sub(&self, other: &Matrix) -> Matrix {
+        self.combined(other, "sub", |a, b| a - b)
+    }
+
+    /// The elementwise product `A_ij B_ji`: `B` the same operator as
+    /// `A` from the rows back to the columns.
+    pub(crate) fn hadamard_reverse(&self, other: &Matrix) -> Matrix {
+        let mut out = Matrix::zeros_shape(self.nrows(), self.ncols());
+        for i in 0..self.nrows() {
+            for j in 0..self.ncols() {
+                out.set(i, j, self.get(i, j) * other.get(j, i));
+            }
+        }
+        out
     }
 
     /// The product `self * other`: an element takes the rows of `other`
@@ -250,6 +324,85 @@ impl Matrix {
             }
         }
         diagonal
+    }
+
+    /// The inverse of the square matrix by the Gauss-Jordan elimination
+    /// with partial pivoting.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for a singular matrix.
+    pub(crate) fn invert(&self) -> Result<Matrix, Error> {
+        assert_eq!(
+            self.rows, self.cols,
+            "Matrix::invert: {}x{} is not square",
+            self.rows, self.cols
+        );
+        let size = self.rows;
+        let mut work = self.clone();
+        let mut inverse = Matrix::identity(size);
+        for col in 0..size {
+            let pivot = (col..size)
+                .max_by(|&x, &y| work.get(x, col).abs().total_cmp(&work.get(y, col).abs()))
+                .expect("a column");
+            let lead = work.get(pivot, col);
+            if lead.abs() <= 1e-300 {
+                return Err(Error::InvalidInput(format!(
+                    "Matrix::invert: the matrix is singular in column {col}"
+                )));
+            }
+            for k in 0..size {
+                if pivot != col {
+                    let (row, other) = (work.get(pivot, k), work.get(col, k));
+                    work.set(pivot, k, other);
+                    work.set(col, k, row);
+                    let (row, other) = (inverse.get(pivot, k), inverse.get(col, k));
+                    inverse.set(pivot, k, other);
+                    inverse.set(col, k, row);
+                }
+                inverse.set(col, k, inverse.get(col, k) / lead);
+                work.set(col, k, work.get(col, k) / lead);
+            }
+            for r in 0..size {
+                if r != col {
+                    let factor = work.get(r, col);
+                    if factor != Complex::ZERO {
+                        for k in 0..size {
+                            work.set(r, k, work.get(r, k) - factor * work.get(col, k));
+                            inverse.set(r, k, inverse.get(r, k) - factor * inverse.get(col, k));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(inverse)
+    }
+
+    /// Two matrices of the same shape combined element by element.
+    fn combined(
+        &self,
+        other: &Matrix,
+        what: &str,
+        join: impl Fn(Complex, Complex) -> Complex,
+    ) -> Matrix {
+        assert_eq!(
+            (self.rows, self.cols),
+            (other.rows, other.cols),
+            "Matrix::{what}: {}x{} against {}x{}",
+            self.rows,
+            self.cols,
+            other.rows,
+            other.cols
+        );
+        Matrix {
+            rows: self.rows,
+            cols: self.cols,
+            data: self
+                .data
+                .iter()
+                .zip(&other.data)
+                .map(|(&a, &b)| join(a, b))
+                .collect(),
+        }
     }
 
     /// Assert `(i, j)` is inside the matrix.
@@ -502,5 +655,158 @@ mod tests {
     #[should_panic(expected = "length mismatch")]
     fn wrong_length() {
         let _ = MatrixRef::new(2, 2, &[Complex::ZERO; 3]);
+    }
+
+    /// The trace of a matrix that is not square is a programming error,
+    /// whichever side is the longer one.
+    #[test]
+    #[should_panic(expected = "Matrix::trace: 3x2 is not square")]
+    fn trace_of_a_tall_matrix() {
+        let _ = Matrix::zeros_shape(3, 2).trace();
+    }
+
+    /// The same with more columns than rows.
+    #[test]
+    #[should_panic(expected = "Matrix::trace: 2x3 is not square")]
+    fn trace_of_a_wide_matrix() {
+        let _ = Matrix::zeros_shape(2, 3).trace();
+    }
+
+    /// The transpose of a rectangular matrix has the exchanged shape and
+    /// elements; the Hermitian part of a matrix is Hermitian and leaves a
+    /// Hermitian one.
+    #[test]
+    fn transpose_and_hermitian_part() {
+        let a = Matrix::from_vec(2, 3, (1..=6).map(|k| Complex::from(k as f64)).collect());
+        let swapped = a.transpose();
+        assert_eq!((swapped.nrows(), swapped.ncols()), (3, 2));
+        for i in 0..2 {
+            for j in 0..3 {
+                assert_eq!(swapped.get(j, i), a.get(i, j));
+            }
+        }
+        let b = Matrix::from_vec(
+            2,
+            2,
+            vec![
+                Complex::new(1.0, 0.5),
+                Complex::new(2.0, -1.0),
+                Complex::new(0.0, 1.0),
+                Complex::new(3.0, -0.5),
+            ],
+        );
+        let part = b.hermitian_part();
+        assert_eq!(part.adjoint(), part);
+        assert_eq!(part.get(0, 0), Complex::new(1.0, 0.0));
+        assert_eq!(part.get(0, 1), Complex::new(1.0, -1.0));
+        assert_eq!(part.get(1, 0), Complex::new(1.0, 1.0));
+        assert_eq!(part.get(1, 1), Complex::new(3.0, 0.0));
+        assert_eq!(part.hermitian_part(), part);
+    }
+
+    /// The inverse gives the identity on both sides; a singular matrix is
+    /// refused.
+    #[test]
+    fn the_inverse_gives_the_identity() {
+        let a = Matrix::from_vec(
+            3,
+            3,
+            vec![
+                Complex::new(2.0, 1.0),
+                Complex::new(0.0, -1.0),
+                Complex::new(1.0, 0.0),
+                Complex::new(0.5, 0.0),
+                Complex::new(3.0, 0.0),
+                Complex::new(2.0, -1.0),
+                Complex::new(1.0, -1.0),
+                Complex::new(0.25, 0.5),
+                Complex::new(1.0, 2.0),
+            ],
+        );
+        let inverse = a.invert().expect("invertible");
+        for product in [a.matmul(&inverse), inverse.matmul(&a)] {
+            for i in 0..3 {
+                for j in 0..3 {
+                    let wanted = if i == j { Complex::ONE } else { Complex::ZERO };
+                    assert!((product.get(i, j) - wanted).abs() < 1e-12);
+                }
+            }
+        }
+        let singular = Matrix::from_vec(
+            2,
+            2,
+            vec![
+                Complex::ONE,
+                Complex::from(2.0),
+                Complex::ONE,
+                Complex::from(2.0),
+            ],
+        );
+        assert!(matches!(singular.invert(), Err(Error::InvalidInput(_))));
+    }
+
+    /// The sum and the difference are element by element, the finiteness
+    /// that of every element; shapes that differ are a programming error.
+    #[test]
+    fn sum_difference_and_finiteness() {
+        let a = Matrix::from_vec(1, 2, vec![Complex::new(1.0, 1.0), Complex::from(2.0)]);
+        let b = Matrix::from_vec(1, 2, vec![Complex::new(0.5, -1.0), Complex::from(-1.0)]);
+        assert_eq!(
+            a.add(&b),
+            Matrix::from_vec(1, 2, vec![Complex::new(1.5, 0.0), Complex::ONE])
+        );
+        assert_eq!(
+            a.sub(&b),
+            Matrix::from_vec(1, 2, vec![Complex::new(0.5, 2.0), Complex::from(3.0)])
+        );
+        assert!(a.add(&b).is_finite());
+        let mut vast = a.clone();
+        vast.set(0, 0, Complex::new(f64::INFINITY, 0.0));
+        assert!(!vast.is_finite());
+    }
+
+    /// A sum of matrices of different shapes is a programming error.
+    #[test]
+    #[should_panic(expected = "Matrix::sub: 1x2 against 2x1")]
+    fn shapes_must_agree() {
+        let _ = Matrix::zeros_shape(1, 2).sub(&Matrix::zeros_shape(2, 1));
+    }
+
+    /// The reversed Hadamard product takes its second factor transposed.
+    #[test]
+    fn hadamard_reverse_takes_the_second_transposed() {
+        let a = Matrix::from_vec(
+            2,
+            2,
+            vec![
+                Complex::from(1.0),
+                Complex::from(2.0),
+                Complex::from(3.0),
+                Complex::from(4.0),
+            ],
+        );
+        let b = Matrix::from_vec(
+            2,
+            2,
+            vec![
+                Complex::from(5.0),
+                Complex::from(6.0),
+                Complex::from(7.0),
+                Complex::from(8.0),
+            ],
+        );
+        assert_eq!(
+            a.hadamard_reverse(&b),
+            Matrix::from_vec(
+                2,
+                2,
+                vec![
+                    Complex::from(5.0),
+                    Complex::from(14.0),
+                    Complex::from(18.0),
+                    Complex::from(32.0),
+                ]
+            )
+        );
     }
 }

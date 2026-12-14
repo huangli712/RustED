@@ -47,7 +47,7 @@ pub struct EvolutionOpts {
     /// estimate as they are kept, before the propagator is built:
     /// `16 (dim^2 + sum_p d_p^2)` for a step that keeps the blocks,
     /// `32 dim^2` for one that mixes them. The steps are not part of
-    /// `Evolution::memory_bytes`.
+    /// `OperatorEvolution::memory_bytes`.
     pub budget: usize,
 }
 
@@ -63,29 +63,29 @@ impl EvolutionOpts {
     }
 }
 
-/// The operators an `Evolution` tracks.
+/// The operators an `OperatorEvolution` tracks.
 #[derive(Debug)]
-pub struct Tracked<'a, T> {
+pub struct TrackSpec<'a, T> {
     /// The modes whose annihilation operators are tracked for the
     /// Green's functions.
     pub modes: &'a [FactorId],
 
-    /// The observables tracked for `Evolution::expectation_matrix`.
+    /// The observables tracked for `OperatorEvolution::expectation_matrix`.
     pub observables: &'a [T],
 }
 
-impl<T> Clone for Tracked<'_, T> {
+impl<T> Clone for TrackSpec<'_, T> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<T> Copy for Tracked<'_, T> {}
+impl<T> Copy for TrackSpec<'_, T> {}
 
-impl<T> Default for Tracked<'static, T> {
+impl<T> Default for TrackSpec<'static, T> {
     /// Nothing is tracked.
-    fn default() -> Tracked<'static, T> {
-        Tracked {
+    fn default() -> TrackSpec<'static, T> {
+        TrackSpec {
             modes: &[],
             observables: &[],
         }
@@ -114,7 +114,7 @@ impl Layout {
         for block in blocks {
             let BlockBasis::Fock(_) = block else {
                 return Err(Error::InvalidInput(
-                    "Evolution: the blocks must be Fock sectors".to_owned(),
+                    "OperatorEvolution: the blocks must be Fock sectors".to_owned(),
                 ));
             };
             states.extend_from_slice(block.sector().states());
@@ -122,7 +122,7 @@ impl Layout {
         states.sort_unstable();
         if states.as_slice() != all.states() {
             return Err(Error::InvalidInput(
-                "Evolution: the blocks must be disjoint and cover the space".to_owned(),
+                "OperatorEvolution: the blocks must be disjoint and cover the space".to_owned(),
             ));
         }
         let rows = blocks
@@ -330,7 +330,7 @@ impl History {
 /// rectangular blocks between connected pairs of the blocks of the
 /// initial state, in the eigenbasis of `h0`.
 #[derive(Clone, Debug)]
-pub struct Evolution {
+pub struct OperatorEvolution {
     /// The time step.
     dt: f64,
 
@@ -381,22 +381,22 @@ pub struct Evolution {
     bytes: usize,
 }
 
-impl Evolution {
+impl OperatorEvolution {
     /// The quench from the thermal state of `h0` to the constant `h1`
-    /// for `nt` steps: `Evolution::piecewise` with `nt` repetitions of
+    /// for `nt` steps: `OperatorEvolution::piecewise` with `nt` repetitions of
     /// `h1`.
     ///
     /// # Errors
-    /// Returns the errors of `Evolution::piecewise`.
+    /// Returns the errors of `OperatorEvolution::piecewise`.
     pub fn quench(
         h0: &Expr,
         h1: &Expr,
         nt: usize,
         space: &Space,
         blocks: &[BlockBasis],
-        tracked: Tracked<Expr>,
+        tracked: TrackSpec<Expr>,
         opts: &EvolutionOpts,
-    ) -> Result<Evolution, Error> {
+    ) -> Result<OperatorEvolution, Error> {
         let step = |k: usize, all: &Sector| h1.assemble(space, all, all, k as f64 * opts.dt);
         Self::build(h0, nt, step, space, blocks, tracked, opts)
     }
@@ -407,7 +407,7 @@ impl Evolution {
     /// initial state is thermal at the inverse temperature `beta` of
     /// `opts`. The modes of `tracked` are tracked for the Green's
     /// functions, its observables (evaluated at `t = 0`) for
-    /// `Evolution::expectation_matrix`. Identical steps share their
+    /// `OperatorEvolution::expectation_matrix`. Identical steps share their
     /// propagator; the steps are assembled one at a time and only the
     /// distinct ones are kept. While every step so far is block-diagonal
     /// the
@@ -428,15 +428,15 @@ impl Evolution {
         h_steps: &[Expr],
         space: &Space,
         blocks: &[BlockBasis],
-        tracked: Tracked<Expr>,
+        tracked: TrackSpec<Expr>,
         opts: &EvolutionOpts,
-    ) -> Result<Evolution, Error> {
+    ) -> Result<OperatorEvolution, Error> {
         let step =
             |k: usize, all: &Sector| h_steps[k].assemble(space, all, all, k as f64 * opts.dt);
         Self::build(h0, h_steps.len(), step, space, blocks, tracked, opts)
     }
 
-    /// Build the evolution of `Evolution::piecewise` from the initial
+    /// Build the evolution of `OperatorEvolution::piecewise` from the initial
     /// Hamiltonian `h0` and the `nsteps` step Hamiltonians `step(k)`,
     /// evaluated on the whole Fock space at `t_k = k dt`.
     fn build(
@@ -445,9 +445,9 @@ impl Evolution {
         mut step: impl FnMut(usize, &Sector) -> Result<Matrix, Error>,
         space: &Space,
         blocks: &[BlockBasis],
-        tracked: Tracked<Expr>,
+        tracked: TrackSpec<Expr>,
         opts: &EvolutionOpts,
-    ) -> Result<Evolution, Error> {
+    ) -> Result<OperatorEvolution, Error> {
         let layout = Layout::new(blocks, space)?;
         let all = Sector::new(space, &[])?;
         let m0 = h0.assemble(space, &all, &all, 0.0)?;
@@ -463,7 +463,7 @@ impl Evolution {
         Self::evolve(layout, &m0, steps, operators, tracked.modes, opts, true)
     }
 
-    /// `Evolution::piecewise` with caller-defined matrices: `h0`,
+    /// `OperatorEvolution::piecewise` with caller-defined matrices: `h0`,
     /// `h_steps` and the observables of `tracked` are matrices on the
     /// whole Fock space of `space` (a single block without conserved
     /// quantum numbers, so they may mix particle numbers and spin
@@ -479,23 +479,23 @@ impl Evolution {
         h0: &Matrix,
         h_steps: &[Matrix],
         space: &Space,
-        tracked: Tracked<Matrix>,
+        tracked: TrackSpec<Matrix>,
         opts: &EvolutionOpts,
-    ) -> Result<Evolution, Error> {
+    ) -> Result<OperatorEvolution, Error> {
         let step = |k: usize| Ok(h_steps[k].clone());
         Self::matrices(h0, h_steps.len(), step, space, tracked, opts)
     }
 
-    /// Build the evolution of `Evolution::piecewise_matrices` from the
+    /// Build the evolution of `OperatorEvolution::piecewise_matrices` from the
     /// `nsteps` step Hamiltonians `step(k)`.
     fn matrices(
         h0: &Matrix,
         nsteps: usize,
         step: impl FnMut(usize) -> Result<Matrix, Error>,
         space: &Space,
-        tracked: Tracked<Matrix>,
+        tracked: TrackSpec<Matrix>,
         opts: &EvolutionOpts,
-    ) -> Result<Evolution, Error> {
+    ) -> Result<OperatorEvolution, Error> {
         let all = Sector::new(space, &[])?;
         let layout = Layout::new(std::slice::from_ref(&BlockBasis::Fock(all.clone())), space)?;
         let mut operators = Self::operators(space, &all, tracked.modes)?;
@@ -505,19 +505,19 @@ impl Evolution {
         Self::evolve(layout, h0, steps, operators, tracked.modes, opts, true)
     }
 
-    /// `Evolution::piecewise_matrices` for a quench: `nt` repetitions of
+    /// `OperatorEvolution::piecewise_matrices` for a quench: `nt` repetitions of
     /// the step Hamiltonian `h1`.
     ///
     /// # Errors
-    /// Returns the errors of `Evolution::piecewise_matrices`.
+    /// Returns the errors of `OperatorEvolution::piecewise_matrices`.
     pub fn quench_matrices(
         h0: &Matrix,
         h1: &Matrix,
         nt: usize,
         space: &Space,
-        tracked: Tracked<Matrix>,
+        tracked: TrackSpec<Matrix>,
         opts: &EvolutionOpts,
-    ) -> Result<Evolution, Error> {
+    ) -> Result<OperatorEvolution, Error> {
         let step = |_| Ok(h1.clone());
         Self::matrices(h0, nt, step, space, tracked, opts)
     }
@@ -544,7 +544,7 @@ impl Evolution {
         modes: &[FactorId],
         opts: &EvolutionOpts,
         direct: bool,
-    ) -> Result<Evolution, Error> {
+    ) -> Result<OperatorEvolution, Error> {
         let Steps { nsteps, mut step } = steps;
         let (dt, beta) = (opts.dt, opts.beta);
         let dim = layout.dim();
@@ -554,18 +554,18 @@ impl Evolution {
         }
         if !dt.is_finite() || (nsteps > 0 && dt <= 0.0) {
             return Err(Error::InvalidInput(format!(
-                "Evolution: dt must be finite and positive when there are steps, got {dt}"
+                "OperatorEvolution: dt must be finite and positive when there are steps, got {dt}"
             )));
         }
         if !beta.is_finite() || beta < 0.0 {
             return Err(Error::InvalidInput(format!(
-                "Evolution: beta must be finite and non-negative, got {beta}"
+                "OperatorEvolution: beta must be finite and non-negative, got {beta}"
             )));
         }
 
         if !layout.is_block_diagonal(m0) {
             return Err(Error::InvalidInput(
-                "Evolution: the initial Hamiltonian must be block-diagonal on the blocks"
+                "OperatorEvolution: the initial Hamiltonian must be block-diagonal on the blocks"
                     .to_owned(),
             ));
         }
@@ -708,7 +708,7 @@ impl Evolution {
             }
         }
         let (pairs, found, bytes) = history.finish();
-        Ok(Evolution {
+        Ok(OperatorEvolution {
             dt,
             nsteps,
             layout,
@@ -757,7 +757,7 @@ impl Evolution {
     }
 
     /// Number of the tracked observables, the indices of
-    /// `Evolution::expectation_matrix`.
+    /// `OperatorEvolution::expectation_matrix`.
     pub fn n_observables(&self) -> usize {
         self.history.len() - self.modes.len()
     }
@@ -802,12 +802,12 @@ impl Evolution {
     fn blocks(&self, op: usize, n: usize) -> Result<&[Option<Matrix>], Error> {
         if op >= self.history.len() {
             return Err(Error::InvalidInput(format!(
-                "Evolution: there is no operator {op}"
+                "OperatorEvolution: there is no operator {op}"
             )));
         }
         if n > self.nsteps {
             return Err(Error::InvalidInput(format!(
-                "Evolution: the time index {n} is beyond the {} steps",
+                "OperatorEvolution: the time index {n} is beyond the {} steps",
                 self.nsteps
             )));
         }
@@ -835,7 +835,7 @@ impl Evolution {
     fn check_tau(&self, tau: f64) -> Result<(), Error> {
         if !tau.is_finite() || tau < 0.0 || tau > self.beta {
             return Err(Error::InvalidInput(format!(
-                "Evolution: tau must lie in [0, beta] = [0, {}], got {tau}",
+                "OperatorEvolution: tau must lie in [0, beta] = [0, {}], got {tau}",
                 self.beta
             )));
         }
@@ -892,7 +892,7 @@ impl Evolution {
     pub(crate) fn chain(&self, chain: &[(usize, usize, bool)]) -> Result<Complex, Error> {
         if chain.is_empty() {
             return Err(Error::InvalidInput(
-                "Evolution::chain: no operator".to_owned(),
+                "OperatorEvolution::chain: no operator".to_owned(),
             ));
         }
         // the open chains `(first block, last block, product)`
@@ -937,7 +937,7 @@ impl Evolution {
     fn mode_index(&self, mode: FactorId) -> Result<usize, Error> {
         self.modes.iter().position(|&m| m == mode).ok_or_else(|| {
             Error::InvalidInput(format!(
-                "Evolution: the mode {} is not tracked",
+                "OperatorEvolution: the mode {} is not tracked",
                 mode.index()
             ))
         })
@@ -1005,7 +1005,7 @@ impl Evolution {
     /// e^{-tau H0} c(t_n)]` of the tracked `mode`.
     ///
     /// # Errors
-    /// Returns the errors of `Evolution::greens_mixed`.
+    /// Returns the errors of `OperatorEvolution::greens_mixed`.
     pub fn greens_mixed_transpose(
         &self,
         mode: FactorId,
@@ -1033,7 +1033,7 @@ impl Evolution {
             .filter(|op| *op < self.history.len())
             .ok_or_else(|| {
                 Error::InvalidInput(format!(
-                    "Evolution::expectation_matrix: there is no observable {index}"
+                    "OperatorEvolution::expectation_matrix: there is no observable {index}"
                 ))
             })?;
         let blocks = self.blocks(op, n)?;
@@ -1174,14 +1174,14 @@ fn same_matrix(a: &Matrix, b: &Matrix) -> bool {
 fn check_matrix(a: &Matrix, dim: usize, what: &str) -> Result<(), Error> {
     if a.nrows() != dim || a.ncols() != dim {
         return Err(Error::InvalidInput(format!(
-            "Evolution: {what} is {}x{}, the space has {dim} states",
+            "OperatorEvolution: {what} is {}x{}, the space has {dim} states",
             a.nrows(),
             a.ncols()
         )));
     }
     if a.raw().iter().any(|z| !z.is_finite()) {
         return Err(Error::InvalidInput(format!(
-            "Evolution: {what} has a non-finite element"
+            "OperatorEvolution: {what} has a non-finite element"
         )));
     }
     Ok(())
@@ -1261,13 +1261,7 @@ mod tests {
 
     /// The Frobenius norm of the commutator `[a, b]`.
     fn commutator(a: &Matrix, b: &Matrix) -> f64 {
-        let mut c = a.matmul(b);
-        let ba = b.matmul(a);
-        for i in 0..c.nrows() {
-            for j in 0..c.ncols() {
-                c.set(i, j, c.get(i, j) - ba.get(i, j));
-            }
-        }
+        let c = a.matmul(b).sub(&b.matmul(a));
         c.raw().iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt()
     }
 
@@ -1336,11 +1330,11 @@ mod tests {
         let modes = [FactorId::new(0), FactorId::new(2)];
         let observable = matrix(8, &mut rng);
         let (dt, beta) = (0.13, 3.0);
-        let tracked = Tracked {
+        let tracked = TrackSpec {
             modes: &modes,
             observables: std::slice::from_ref(&observable),
         };
-        let evo = Evolution::piecewise_matrices(
+        let evo = OperatorEvolution::piecewise_matrices(
             &h0,
             &steps,
             &space,
@@ -1404,11 +1398,11 @@ mod tests {
         let (dt, beta, nt) = (0.25, 8.0, 6);
         let modes = [FactorId::new(0), FactorId::new(3)];
         let number = Expr::new(Complex::ONE, vec![Elem::Number(modes[0])]);
-        let tracked = Tracked {
+        let tracked = TrackSpec {
             modes: &modes,
             observables: std::slice::from_ref(&number),
         };
-        let evo = Evolution::quench(
+        let evo = OperatorEvolution::quench(
             &h,
             &h,
             nt,
@@ -1458,7 +1452,7 @@ mod tests {
 
     /// Assert that two evolutions give the same Green's functions on
     /// every pair of times.
-    fn compare_evolutions(a: &Evolution, b: &Evolution, tol: f64) {
+    fn compare_evolutions(a: &OperatorEvolution, b: &OperatorEvolution, tol: f64) {
         let nt = a.nsteps();
         assert_eq!(b.nsteps(), nt);
         assert_eq!(a.modes(), b.modes());
@@ -1488,11 +1482,11 @@ mod tests {
         let modes = [FactorId::new(1), FactorId::new(2)];
         let all = Sector::new(&space, &[]).expect("sector");
         let m0 = h.assemble(&space, &all, &all, 0.0).expect("assemble");
-        let operators = Evolution::operators(&space, &all, &modes).expect("operators");
+        let operators = OperatorEvolution::operators(&space, &all, &modes).expect("operators");
         let opts = EvolutionOpts::new(dt, beta);
         let layout =
             Layout::new(std::slice::from_ref(&BlockBasis::Fock(all)), &space).expect("layout");
-        let cumulative = Evolution::evolve(
+        let cumulative = OperatorEvolution::evolve(
             layout,
             &m0,
             Steps {
@@ -1505,12 +1499,12 @@ mod tests {
             false,
         )
         .expect("cumulative");
-        let tracked = Tracked {
+        let tracked = TrackSpec {
             modes: &modes,
             observables: &[],
         };
-        let direct =
-            Evolution::quench_matrices(&m0, &m0, nt, &space, tracked, &opts).expect("direct");
+        let direct = OperatorEvolution::quench_matrices(&m0, &m0, nt, &space, tracked, &opts)
+            .expect("direct");
         assert_eq!(cumulative.pairs, direct.pairs);
         assert_eq!(cumulative.history_bytes(), direct.history_bytes());
         assert_eq!(cumulative.workspace_bytes(), 6 * 256 * size_of::<Complex>());
@@ -1541,34 +1535,35 @@ mod tests {
         let mixing = Expr::new(Complex::from(0.2), vec![Elem::Create(FactorId::new(0))])
             + Expr::new(Complex::from(0.2), vec![Elem::Annihilate(FactorId::new(0))]);
         let opts = EvolutionOpts::new(dt, beta);
-        let dense = |steps: &[Expr]| -> Evolution {
+        let dense = |steps: &[Expr]| -> OperatorEvolution {
             let m0 = h.assemble(&space, &all, &all, 0.0).expect("assemble");
             let steps: Vec<Matrix> = steps
                 .iter()
                 .map(|s| s.assemble(&space, &all, &all, 0.0).expect("step"))
                 .collect();
-            let tracked = Tracked {
+            let tracked = TrackSpec {
                 modes: &modes,
                 observables: &[],
             };
-            Evolution::piecewise_matrices(&m0, &steps, &space, tracked, &opts).expect("dense")
+            OperatorEvolution::piecewise_matrices(&m0, &steps, &space, tracked, &opts)
+                .expect("dense")
         };
-        let tracked = Tracked {
+        let tracked = TrackSpec {
             modes: &modes,
             observables: &[],
         };
 
         let steps = [other.clone(), h.clone(), other.clone()];
-        let blockwise =
-            Evolution::piecewise(&h, &steps, &space, &blocks, tracked, &opts).expect("blockwise");
+        let blockwise = OperatorEvolution::piecewise(&h, &steps, &space, &blocks, tracked, &opts)
+            .expect("blockwise");
         let reference = dense(&steps);
         compare_evolutions(&blockwise, &reference, 1e-13);
         assert!(blockwise.history_bytes() < reference.history_bytes());
         assert!(blockwise.workspace_bytes() < reference.workspace_bytes());
 
         let steps = [other, mixing, h.clone()];
-        let switched =
-            Evolution::piecewise(&h, &steps, &space, &blocks, tracked, &opts).expect("switched");
+        let switched = OperatorEvolution::piecewise(&h, &steps, &space, &blocks, tracked, &opts)
+            .expect("switched");
         let reference = dense(&steps);
         compare_evolutions(&switched, &reference, 1e-13);
         assert_eq!(switched.workspace_bytes(), 4 * 256 * size_of::<Complex>());
@@ -1584,12 +1579,12 @@ mod tests {
         assert!(commutator(&h0, &steps[0]) > 1e-3);
         assert!(commutator(&steps[0], &steps[1]) > 1e-3);
         let modes = [FactorId::new(0), FactorId::new(1)];
-        let tracked = Tracked {
+        let tracked = TrackSpec {
             modes: &modes,
             observables: &[],
         };
         let (dt, beta) = (0.13, 3.0);
-        let evo = Evolution::piecewise_matrices(
+        let evo = OperatorEvolution::piecewise_matrices(
             &h0,
             &steps,
             &space,
@@ -1647,11 +1642,11 @@ mod tests {
         let h0 = hermitian(512, false, &mut rng);
         let h1 = hermitian(512, false, &mut rng);
         let modes = [FactorId::new(0)];
-        let tracked = Tracked {
+        let tracked = TrackSpec {
             modes: &modes,
             observables: &[],
         };
-        let evo = Evolution::quench_matrices(
+        let evo = OperatorEvolution::quench_matrices(
             &h0,
             &h1,
             300,
@@ -1683,7 +1678,7 @@ mod tests {
         let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
         let blocks = fock_blocks(&space);
         let modes = [FactorId::new(0)];
-        let tracked = Tracked {
+        let tracked = TrackSpec {
             modes: &modes,
             observables: &[],
         };
@@ -1694,7 +1689,7 @@ mod tests {
             budget: total - 1,
             ..EvolutionOpts::new(0.25, 8.0)
         };
-        let error = Evolution::quench(&h, &h, 4, &space, &blocks, tracked, &tight)
+        let error = OperatorEvolution::quench(&h, &h, 4, &space, &blocks, tracked, &tight)
             .expect_err("over the budget");
         assert!(matches!(
             error,
@@ -1706,7 +1701,7 @@ mod tests {
             budget: estimate,
             ..EvolutionOpts::new(0.25, 8.0)
         };
-        let error = Evolution::quench(&h, &h, 4, &space, &blocks, tracked, &former)
+        let error = OperatorEvolution::quench(&h, &h, 4, &space, &blocks, tracked, &former)
             .expect_err("the step is over the budget");
         assert!(matches!(
             error,
@@ -1717,7 +1712,7 @@ mod tests {
             budget: total,
             ..EvolutionOpts::new(0.25, 8.0)
         };
-        let evo = Evolution::quench(&h, &h, 4, &space, &blocks, tracked, &exact)
+        let evo = OperatorEvolution::quench(&h, &h, 4, &space, &blocks, tracked, &exact)
             .expect("the estimate and the step fit exactly");
         assert_eq!(evo.history_bytes(), 5 * 56 * 16);
     }
@@ -1731,7 +1726,7 @@ mod tests {
         let all = Sector::new(&space, &[]).expect("sector");
         let m0 = h.assemble(&space, &all, &all, 0.0).expect("assemble");
         let modes = [FactorId::new(0)];
-        let tracked = Tracked {
+        let tracked = TrackSpec {
             modes: &modes,
             observables: &[],
         };
@@ -1749,7 +1744,7 @@ mod tests {
             budget: estimate + 2 * each,
             ..EvolutionOpts::new(0.25, 8.0)
         };
-        Evolution::piecewise_matrices(
+        OperatorEvolution::piecewise_matrices(
             &m0,
             &[a.clone(), b.clone(), a.clone()],
             &space,
@@ -1757,7 +1752,7 @@ mod tests {
             &opts,
         )
         .expect("two distinct steps fit");
-        let error = Evolution::piecewise_matrices(&m0, &[a, b, d], &space, tracked, &opts)
+        let error = OperatorEvolution::piecewise_matrices(&m0, &[a, b, d], &space, tracked, &opts)
             .expect_err("the third distinct step is over the budget");
         assert!(matches!(
             error,
@@ -1772,7 +1767,7 @@ mod tests {
         let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
         let blocks = fock_blocks(&space);
         let modes = [FactorId::new(0)];
-        let tracked = Tracked {
+        let tracked = TrackSpec {
             modes: &modes,
             observables: &[],
         };
@@ -1780,10 +1775,10 @@ mod tests {
             budget: 1024,
             ..EvolutionOpts::new(0.25, 8.0)
         };
-        let error = Evolution::quench(&h, &h, 4, &space, &blocks, tracked, &tight)
+        let error = OperatorEvolution::quench(&h, &h, 4, &space, &blocks, tracked, &tight)
             .expect_err("over the budget");
         assert!(matches!(error, Error::CapacityExceeded { .. }));
-        let evo = Evolution::quench(
+        let evo = OperatorEvolution::quench(
             &h,
             &h,
             4,
@@ -1812,12 +1807,13 @@ mod tests {
         let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
         let blocks = fock_blocks(&space);
         let modes = [FactorId::new(0)];
-        let tracked = Tracked {
+        let tracked = TrackSpec {
             modes: &modes,
             observables: &[],
         };
         let opts = EvolutionOpts::new(0.25, 8.0);
-        let evo = Evolution::quench(&h, &h, 2, &space, &blocks, tracked, &opts).expect("evolution");
+        let evo = OperatorEvolution::quench(&h, &h, 2, &space, &blocks, tracked, &opts)
+            .expect("evolution");
         assert!(evo.greens_gtr(FactorId::new(1), 0, 0).is_err());
         assert!(evo.greens_les(modes[0], 3, 0).is_err());
         assert!(evo.greens_ret(modes[0], 3, 0).is_err());
@@ -1827,28 +1823,28 @@ mod tests {
         );
         assert!(evo.expectation_matrix(0, 0).is_err());
 
-        assert!(Evolution::quench(&h, &h, 2, &space, &[], tracked, &opts).is_err());
+        assert!(OperatorEvolution::quench(&h, &h, 2, &space, &[], tracked, &opts).is_err());
         let partial = &blocks[..blocks.len() - 1];
-        assert!(Evolution::quench(&h, &h, 2, &space, partial, tracked, &opts).is_err());
+        assert!(OperatorEvolution::quench(&h, &h, 2, &space, partial, tracked, &opts).is_err());
         let projected: Vec<BlockBasis> = blocks
             .iter()
             .map(|b| BlockBasis::Projected(Projection::identity(b.sector().clone())))
             .collect();
-        assert!(Evolution::quench(&h, &h, 2, &space, &projected, tracked, &opts).is_err());
+        assert!(OperatorEvolution::quench(&h, &h, 2, &space, &projected, tracked, &opts).is_err());
 
         let mixed = h.clone() + Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(0))]);
-        assert!(Evolution::quench(&mixed, &h, 2, &space, &blocks, tracked, &opts).is_err());
+        assert!(OperatorEvolution::quench(&mixed, &h, 2, &space, &blocks, tracked, &opts).is_err());
         let zero = EvolutionOpts::new(0.0, 8.0);
-        assert!(Evolution::quench(&h, &h, 2, &space, &blocks, tracked, &zero).is_err());
+        assert!(OperatorEvolution::quench(&h, &h, 2, &space, &blocks, tracked, &zero).is_err());
         let cold = EvolutionOpts::new(0.25, -1.0);
-        assert!(Evolution::quench(&h, &h, 2, &space, &blocks, tracked, &cold).is_err());
+        assert!(OperatorEvolution::quench(&h, &h, 2, &space, &blocks, tracked, &cold).is_err());
 
         let bad = Matrix::zeros(3);
-        let tracked = Tracked {
+        let tracked = TrackSpec {
             modes: &modes,
             observables: &[],
         };
-        assert!(Evolution::piecewise_matrices(&bad, &[], &space, tracked, &opts).is_err());
+        assert!(OperatorEvolution::piecewise_matrices(&bad, &[], &space, tracked, &opts).is_err());
     }
 
     /// `e^{-s (h - E_min)}` of the Hermitian `h`.
@@ -1870,17 +1866,17 @@ mod tests {
 
     /// The `U` quench of the Hubbard dimer, `U` from 0 to 1.4, the first
     /// mode tracked: the evolution and the dense `h0`, `h1` and `c`.
-    fn mixed_dimer(nt: usize, dt: f64, beta: f64) -> (Evolution, Matrix, Matrix, Matrix) {
+    fn mixed_dimer(nt: usize, dt: f64, beta: f64) -> (OperatorEvolution, Matrix, Matrix, Matrix) {
         let (space, h0) = hubbard(2, -0.6, 0.0, -0.2);
         let (_, h1) = hubbard(2, -0.6, 1.4, -0.2);
         let mode = FactorId::new(0);
-        let evo = Evolution::quench(
+        let evo = OperatorEvolution::quench(
             &h0,
             &h1,
             nt,
             &space,
             &fock_blocks(&space),
-            Tracked {
+            TrackSpec {
                 modes: std::slice::from_ref(&mode),
                 observables: &[],
             },
@@ -1967,13 +1963,13 @@ mod tests {
         let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
         let (dt, beta, nt) = (0.25, 8.0, 2);
         let mode = FactorId::new(0);
-        let evo = Evolution::quench(
+        let evo = OperatorEvolution::quench(
             &h,
             &h,
             nt,
             &space,
             &fock_blocks(&space),
-            Tracked {
+            TrackSpec {
                 modes: std::slice::from_ref(&mode),
                 observables: &[],
             },
@@ -2011,13 +2007,13 @@ mod tests {
         let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
         let (nt, dt, beta) = (6, 0.25, 8.0);
         let mode = FactorId::new(0);
-        let evo = Evolution::quench(
+        let evo = OperatorEvolution::quench(
             &h,
             &h,
             nt,
             &space,
             &fock_blocks(&space),
-            Tracked {
+            TrackSpec {
                 modes: std::slice::from_ref(&mode),
                 observables: &[],
             },

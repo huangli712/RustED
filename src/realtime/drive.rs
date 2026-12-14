@@ -10,7 +10,7 @@ use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::ops::Expr;
-use crate::realtime::{Evolution, EvolutionOpts, Tracked};
+use crate::realtime::{EvolutionOpts, OperatorEvolution, TrackSpec};
 
 /// The step Hamiltonians of the midpoint rule for the driven
 /// Hamiltonian `h(t)`: the step `k` of the `nt` steps of width `dt`
@@ -22,11 +22,11 @@ pub fn midpoint_steps(nt: usize, dt: f64, h: impl Fn(f64) -> Expr) -> Vec<Expr> 
 
 /// The evolution of the thermal state of `h0` under the driven
 /// Hamiltonian `h(t)` for the `nt` steps of width `opts.dt` of
-/// `Evolution::piecewise`: the step `k` is the constant
+/// `OperatorEvolution::piecewise`: the step `k` is the constant
 /// `h(t_k + dt / 2)`, a rule of second order in `dt`.
 ///
 /// # Errors
-/// Returns the errors of `Evolution::piecewise`, among them
+/// Returns the errors of `OperatorEvolution::piecewise`, among them
 /// `Error::CapacityExceeded` when the stored operator blocks exceed
 /// the budget of `opts`.
 pub fn drive(
@@ -35,11 +35,11 @@ pub fn drive(
     nt: usize,
     space: &Space,
     blocks: &[BlockBasis],
-    tracked: Tracked<Expr>,
+    tracked: TrackSpec<Expr>,
     opts: &EvolutionOpts,
-) -> Result<Evolution, Error> {
+) -> Result<OperatorEvolution, Error> {
     let steps = midpoint_steps(nt, opts.dt, h);
-    Evolution::piecewise(h0, &steps, space, blocks, tracked, opts)
+    OperatorEvolution::piecewise(h0, &steps, space, blocks, tracked, opts)
 }
 
 /// The error estimate of a halved step: the largest distance, over the
@@ -51,8 +51,8 @@ pub fn drive(
 /// # Errors
 /// Returns `Error::InvalidInput` for a `fine` evolution that does not
 /// halve the step of the `coarse` one over the same time, and the
-/// errors of `Evolution::expectation_matrix`.
-pub fn halving_error(coarse: &Evolution, fine: &Evolution) -> Result<f64, Error> {
+/// errors of `OperatorEvolution::expectation_matrix`.
+pub fn halving_error(coarse: &OperatorEvolution, fine: &OperatorEvolution) -> Result<f64, Error> {
     let dt = coarse.dt();
     if fine.nsteps() != 2 * coarse.nsteps()
         || fine.dt() <= 0.0
@@ -135,9 +135,9 @@ mod tests {
         total: f64,
         beta: f64,
         budget: usize,
-    ) -> Result<Evolution, Error> {
+    ) -> Result<OperatorEvolution, Error> {
         let observables = [site.sz.clone(), site.sx.clone()];
-        let tracked = Tracked {
+        let tracked = TrackSpec {
             modes: &[],
             observables: &observables,
         };
@@ -206,7 +206,7 @@ mod tests {
     fn the_midpoint_rule_converges_at_second_order() {
         let (total, beta) = (1.6, 0.8);
         let site = site();
-        let runs: Vec<Evolution> = [20usize, 40, 80, 160, 320]
+        let runs: Vec<OperatorEvolution> = [20usize, 40, 80, 160, 320]
             .iter()
             .map(|&nt| run(&site, nt, total, beta, usize::MAX).expect("evolution"))
             .collect();

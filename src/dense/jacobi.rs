@@ -83,6 +83,25 @@ pub(crate) fn hermiticity_violation(a: &Matrix) -> f64 {
     (worst / scale) / (1.0 / scale + normalized)
 }
 
+/// The `values` in ascending order and, second, the vectors whose
+/// columns are permuted accordingly: `column(r, c)` is the element of
+/// row `r` of the vector `c`.
+pub(super) fn ascending(
+    values: &[f64],
+    column: impl Fn(usize, usize) -> Complex,
+) -> (Vec<f64>, Matrix) {
+    let n = values.len();
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|&i, &j| values[i].total_cmp(&values[j]));
+    let mut vectors = Matrix::zeros(n);
+    for (col, &i) in order.iter().enumerate() {
+        for r in 0..n {
+            vectors.set(r, col, column(r, i));
+        }
+    }
+    (order.iter().map(|&i| values[i]).collect(), vectors)
+}
+
 /// Off-diagonal norm of the real symmetric `n * n` matrix `m`.
 fn off_real(m: &[f64], n: usize) -> f64 {
     let mut off = 0.0;
@@ -155,17 +174,8 @@ pub(crate) fn eigh_real(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
         });
     }
 
-    let mut order: Vec<usize> = (0..n).collect();
-    order.sort_by(|&i, &j| m[i * n + i].total_cmp(&m[j * n + j]));
-    let mut values = vec![0.0; n];
-    let mut vectors = Matrix::zeros(n);
-    for (col, &i) in order.iter().enumerate() {
-        values[col] = m[i * n + i];
-        for r in 0..n {
-            vectors.set(r, col, Complex::from(v[r * n + i]));
-        }
-    }
-    Ok((values, vectors))
+    let diagonal: Vec<f64> = (0..n).map(|i| m[i * n + i]).collect();
+    Ok(ascending(&diagonal, |r, c| Complex::from(v[r * n + c])))
 }
 
 /// Eigen-decomposition of the Hermitian matrix `a`: the eigenvalues in
@@ -197,16 +207,8 @@ pub(crate) fn eigh_complex(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
         });
     }
 
-    let mut order: Vec<usize> = (0..n).collect();
-    order.sort_by(|&i, &j| work.get(i, i).re.total_cmp(&work.get(j, j).re));
-    let values: Vec<f64> = order.iter().map(|&i| work.get(i, i).re).collect();
-    let mut vectors = Matrix::zeros(n);
-    for (col, &i) in order.iter().enumerate() {
-        for r in 0..n {
-            vectors.set(r, col, v.get(r, i));
-        }
-    }
-    Ok((values, vectors))
+    let diagonal: Vec<f64> = (0..n).map(|i| work.get(i, i).re).collect();
+    Ok(ascending(&diagonal, |r, c| v.get(r, c)))
 }
 
 /// One unitary Jacobi rotation on the `(p, q)` plane that annihilates

@@ -16,6 +16,8 @@ use rayon::slice::ParallelSliceMut;
 use crate::dense::Matrix;
 use crate::error::Error;
 
+use crate::dense::jacobi::ascending;
+
 /// Maximum number of QL iterations per eigenvalue under one deflation
 /// test.
 const MAX_ITERATIONS: usize = 60;
@@ -50,7 +52,8 @@ pub(crate) fn eigh_real(a: &Matrix, threads: bool) -> Result<(Vec<f64>, Matrix),
     transpose(&mut z, n);
     ql(&mut d, &mut e, &mut z)?;
     transpose(&mut z, n);
-    Ok(sorted(&d, &Matrix::from_real(n, n, &z)))
+    let vectors = Matrix::from_real(n, n, &z);
+    Ok(ascending(&d, |r, c| vectors.get(r, c)))
 }
 
 /// Eigen-decomposition of the complex Hermitian matrix `a`: Householder
@@ -76,22 +79,8 @@ pub(crate) fn eigh_complex(a: &Matrix, threads: bool) -> Result<(Vec<f64>, Matri
     // they are contiguous
     ql(&mut d, &mut e, &mut z)?;
     transpose(&mut z, n);
-    Ok(sorted(&d, &product(&q, &z, threads)))
-}
-
-/// The eigenvalues `d` in ascending order with the columns of `v`
-/// permuted accordingly.
-fn sorted(d: &[f64], v: &Matrix) -> (Vec<f64>, Matrix) {
-    let n = d.len();
-    let mut order: Vec<usize> = (0..n).collect();
-    order.sort_by(|&i, &j| d[i].total_cmp(&d[j]));
-    let mut w = Matrix::zeros(n);
-    for (column, &source) in order.iter().enumerate() {
-        for r in 0..n {
-            w.set(r, column, v.get(r, source));
-        }
-    }
-    (order.iter().map(|&i| d[i]).collect(), w)
+    let vectors = product(&q, &z, threads);
+    Ok(ascending(&d, |r, c| vectors.get(r, c)))
 }
 
 /// Reduce the real symmetric `n * n` matrix `a` (row-major) to a

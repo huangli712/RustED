@@ -17,9 +17,9 @@ use crate::iterative::PropagatorOpts;
 use crate::ops::{Action, Expr};
 
 use crate::check_block_invariance;
-use crate::diagonalization::{entanglement_entropy, reduced_state};
+use crate::entanglement::{reduced_pure_state, von_neumann_entropy};
 use crate::iterative::exp_iht;
-use crate::iterative::inner;
+use crate::vector::inner;
 
 /// The tolerance an observable on a projected block is judged by
 /// `check_block_invariance` with.
@@ -67,7 +67,7 @@ impl Default for StateOpts {
 
 /// The evolution of a state: what was recorded on the way.
 #[derive(Clone, Debug)]
-pub struct StateEvolution {
+pub struct StateTrajectory {
     /// The times of the recorded steps, `k dt` at the step `k`: the
     /// step `0` and then every `stride` steps.
     pub times: Vec<f64>,
@@ -153,8 +153,8 @@ impl<'a, 'b> Run<'a, 'b> {
     /// Record the state `psi` on the step `step` of the width `dt`.
     ///
     /// # Errors
-    /// Returns the errors of the observables, of `reduced_state` and of
-    /// `entanglement_entropy`.
+    /// Returns the errors of the observables, of `reduced_pure_state` and of
+    /// `von_neumann_entropy`.
     fn record(
         &mut self,
         space: &Space,
@@ -168,8 +168,8 @@ impl<'a, 'b> Run<'a, 'b> {
             values.push(expectation(action, psi)?);
         }
         if let Some(system) = self.system {
-            let rho = reduced_state(space, system, basis, psi)?;
-            self.entropies.push(entanglement_entropy(&rho)?);
+            let rho = reduced_pure_state(space, system, basis, psi)?;
+            self.entropies.push(von_neumann_entropy(&rho)?);
         }
         Ok(())
     }
@@ -188,8 +188,8 @@ impl<'a, 'b> Run<'a, 'b> {
     }
 
     /// What was recorded.
-    fn into_evolution(self) -> StateEvolution {
-        StateEvolution {
+    fn into_evolution(self) -> StateTrajectory {
+        StateTrajectory {
             times: self.times,
             expectations: self.expectations,
             entropies: self.entropies,
@@ -224,7 +224,7 @@ pub fn evolve_state(
     dt: f64,
     stride: usize,
     opts: &StateOpts,
-) -> Result<StateEvolution, Error> {
+) -> Result<StateTrajectory, Error> {
     check("evolve_state", basis, psi, dt, stride)?;
     if steps.is_empty() {
         return Err(Error::InvalidInput(
@@ -267,7 +267,7 @@ pub fn evolve_quench(
     nt: usize,
     stride: usize,
     opts: &StateOpts,
-) -> Result<StateEvolution, Error> {
+) -> Result<StateTrajectory, Error> {
     check("evolve_quench", basis, psi, dt, stride)?;
     if nt == 0 {
         return Err(Error::InvalidInput(
@@ -357,19 +357,18 @@ mod tests {
     use super::*;
 
     use crate::basis::{Charge, Factor, Sector, Spin};
-    use crate::blocks::Translation;
     use crate::dense::Matrix;
     use crate::diagonalization::DiagOpts;
-    use crate::iterative::LanczosOpts;
+    use crate::iterative::EigensolverOpts;
     use crate::models::{Exchange, Hopping, Lattice, Model};
     use crate::ops::{Elem, Term};
-    use crate::realtime::{EvolutionOpts, RealTime, Tracked};
+    use crate::realtime::{EvolutionOpts, SpectralQuench, TrackSpec};
     use crate::stochastic::TpqOpts;
+    use crate::symmetry::Translation;
 
     use crate::dense::eigh;
-    use crate::diagonalization::{
-        diagonalize, diagonalize_lowest, entanglement_entropy, reduced_pure,
-    };
+    use crate::diagonalization::{diagonalize, diagonalize_lowest};
+    use crate::entanglement::{reduced_ensemble, von_neumann_entropy};
     use crate::models::{heisenberg_lattice, hubbard_lattice};
     use crate::realtime::{drive, midpoint_steps};
     use crate::stochastic::canonical_tpq;
@@ -502,7 +501,7 @@ mod tests {
         let before = heisenberg(n, 0.6, false);
         let after = heisenberg(n, 0.0, false);
         let space = before.space;
-        let basis = BlockBasis::Fock(Sector::new(&space, &[Charge::Sz(0)]).expect("sector"));
+        let basis = BlockBasis::Fock(Sector::new(&space, &[Charge::Sz2(0)]).expect("sector"));
         assert_eq!(basis.len(), 70);
         let psi = lowest(&before.hamiltonian, &space, &basis);
         let left: Vec<FactorId> = (0..n / 2).map(FactorId::new).collect();
@@ -536,7 +535,7 @@ mod tests {
         // cold enough for the thermal state of the dense evolution to be
         // the ground state: the first excited state lies 0.08 above it
         // and carries `exp(-800 x 0.08) = 8e-29` of the weight
-        let dense = RealTime::quench_constant(
+        let dense = SpectralQuench::quench_constant(
             &before.hamiltonian,
             &after.hamiltonian,
             &space,
@@ -556,9 +555,9 @@ mod tests {
             let rho = dense
                 .density_operator(&basis, t)
                 .expect("the density operator");
-            let reduced =
-                reduced_pure(&space, &left, &[(1.0, &basis, &rho)]).expect("the reduced matrix");
-            let expected = entanglement_entropy(&reduced).expect("the entropy");
+            let reduced = reduced_ensemble(&space, &left, &[(1.0, &basis, &rho)])
+                .expect("the reduced matrix");
+            let expected = von_neumann_entropy(&reduced).expect("the entropy");
             let gap = (out.entropies[k] - expected).abs();
             assert!(gap <= 1e-10, "t = {t}: the entropy {gap:e}");
         }
@@ -627,7 +626,7 @@ mod tests {
         let out = evolve_state(&space, &steps, &basis, &psi, dt, stride, &opts).expect("evolved");
         assert_eq!(out.times.len(), 11);
         assert!(out.energy_error == 0.0);
-        let tracked = Tracked {
+        let tracked = TrackSpec {
             modes: &[],
             observables: from_ref(&observable),
         };
@@ -685,7 +684,7 @@ mod tests {
             &before.hamiltonian,
             &space,
             from_ref(&momentum),
-            &LanczosOpts::default(),
+            &EigensolverOpts::default(),
         )
         .expect("the lowest state");
         let psi = lowest.blocks[0].evecs[0].clone();
@@ -781,7 +780,7 @@ mod tests {
         let n = 10;
         let model = heisenberg(n, 0.0, false);
         let space = model.space;
-        let basis = BlockBasis::Fock(Sector::new(&space, &[Charge::Sz(0)]).expect("sector"));
+        let basis = BlockBasis::Fock(Sector::new(&space, &[Charge::Sz2(0)]).expect("sector"));
         assert_eq!(basis.len(), 252);
         let opts = TpqOpts {
             keep: Some((0, 0)),
@@ -854,12 +853,12 @@ mod tests {
         let before = heisenberg(n, 0.6, true);
         let after = heisenberg(n, 0.0, true);
         let space = before.space;
-        let basis = BlockBasis::Fock(Sector::new(&space, &[Charge::Sz(0)]).expect("sector"));
+        let basis = BlockBasis::Fock(Sector::new(&space, &[Charge::Sz2(0)]).expect("sector"));
         assert_eq!(basis.len(), 3432);
         // the ground state of the ring before the quench
-        let opts = LanczosOpts {
+        let opts = EigensolverOpts {
             tol: 1e-13,
-            ..LanczosOpts::default()
+            ..EigensolverOpts::default()
         };
         let lowest = diagonalize_lowest(&before.hamiltonian, &space, from_ref(&basis), &opts)
             .expect("the lowest state");
@@ -909,11 +908,11 @@ mod tests {
     fn what_cannot_be_evolved_is_refused() {
         let model = heisenberg(8, 0.6, true);
         let space = model.space;
-        let basis = BlockBasis::Fock(Sector::new(&space, &[Charge::Sz(0)]).expect("sector"));
+        let basis = BlockBasis::Fock(Sector::new(&space, &[Charge::Sz2(0)]).expect("sector"));
         let psi = lowest(&model.hamiltonian, &space, &basis);
         let h = &model.hamiltonian;
         let opts = StateOpts::default();
-        let refused = |name: &str, out: Result<StateEvolution, Error>| match out {
+        let refused = |name: &str, out: Result<StateTrajectory, Error>| match out {
             Err(Error::InvalidInput(message)) => {
                 assert!(message.starts_with(name), "{message}")
             }

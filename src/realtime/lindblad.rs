@@ -17,7 +17,7 @@ use crate::dense::eigh;
 /// limits the storage of the stages, it does not make a stiff generator
 /// tractable: the explicit pair needs steps of the scale of the
 /// fastest rate.
-pub const LIND_BLAD_DIM: usize = 128;
+pub const LINDBLAD_MAX_DIM: usize = 128;
 
 /// Relative tolerance above which a matrix is not Hermitian.
 const HERMITICITY: f64 = 1e-12;
@@ -139,9 +139,9 @@ impl Lindblad {
                 hamiltonian.ncols()
             )));
         }
-        if dim > LIND_BLAD_DIM {
+        if dim > LINDBLAD_MAX_DIM {
             return Err(Error::InvalidInput(format!(
-                "Lindblad: at most {LIND_BLAD_DIM} states, got {dim}"
+                "Lindblad: at most {LINDBLAD_MAX_DIM} states, got {dim}"
             )));
         }
         check_finite(hamiltonian, "the Hamiltonian")?;
@@ -234,11 +234,7 @@ struct Trial {
 
 /// Whether every element of the `matrix` is finite.
 fn check_finite(matrix: &Matrix, name: &str) -> Result<(), Error> {
-    let finite = matrix
-        .raw()
-        .iter()
-        .all(|z| z.re.is_finite() && z.im.is_finite());
-    if finite {
+    if matrix.is_finite() {
         Ok(())
     } else {
         Err(Error::InvalidInput(format!(

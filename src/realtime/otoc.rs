@@ -8,18 +8,18 @@
 use fir::complex::Complex;
 
 use crate::error::Error;
-use crate::realtime::evolution::Evolution;
+use crate::realtime::evolution::OperatorEvolution;
 
 /// `F(t_n) = Tr[rho0 W^dag(t_n) V W(t_n) V]` at `t_n = n dt`,
 /// `n = 0..=nsteps`, of two operators stored by the `evolution`: the
 /// tracked annihilation operators come first, then the observables, the
-/// index space of `Evolution::expectation_matrix`. `V` is taken at
+/// index space of `OperatorEvolution::expectation_matrix`. `V` is taken at
 /// `t = 0`; `W` need not be Hermitian. No parity is required: the
 /// product is of an even parity on its own.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for an operator out of range.
-pub fn otoc(evolution: &Evolution, w: usize, v: usize) -> Result<Vec<Complex>, Error> {
+pub fn otoc(evolution: &OperatorEvolution, w: usize, v: usize) -> Result<Vec<Complex>, Error> {
     (0..=evolution.nsteps())
         .map(|n| evolution.chain(&[(w, n, true), (v, 0, false), (w, n, false), (v, 0, false)]))
         .collect()
@@ -33,7 +33,7 @@ mod tests {
     use crate::dense::{Matrix, eigh};
     use crate::models::{KanamoriParams, kanamori_cluster};
     use crate::ops::{Elem, Expr, Term, constant};
-    use crate::realtime::{Evolution, EvolutionOpts, Tracked};
+    use crate::realtime::{EvolutionOpts, OperatorEvolution, TrackSpec};
     use crate::testing::{fock_blocks, hubbard, thermal};
 
     /// `1 - 2 n` of the `mode`.
@@ -69,9 +69,9 @@ mod tests {
         dt: f64,
         beta: f64,
         space: &Space,
-        tracked: Tracked<Expr>,
-    ) -> Evolution {
-        Evolution::quench(
+        tracked: TrackSpec<Expr>,
+    ) -> OperatorEvolution {
+        OperatorEvolution::quench(
             h0,
             h1,
             nt,
@@ -185,7 +185,7 @@ mod tests {
             dt,
             beta,
             &space,
-            Tracked {
+            TrackSpec {
                 modes: &[mode],
                 observables: &[w.clone(), v.clone()],
             },
@@ -235,7 +235,7 @@ mod tests {
             dt,
             beta,
             space,
-            Tracked {
+            TrackSpec {
                 modes: &[],
                 observables: &[w.clone(), v.clone()],
             },
@@ -269,7 +269,7 @@ mod tests {
             dt,
             beta,
             &space,
-            Tracked {
+            TrackSpec {
                 modes: &[],
                 observables: std::slice::from_ref(&w),
             },
@@ -290,7 +290,7 @@ mod tests {
             dt,
             beta,
             &space,
-            Tracked {
+            TrackSpec {
                 modes: &[],
                 observables: std::slice::from_ref(&w),
             },
@@ -321,7 +321,7 @@ mod tests {
                 dt,
                 beta,
                 &space,
-                Tracked {
+                TrackSpec {
                     modes: &[],
                     observables: &[w, v],
                 },
@@ -349,7 +349,7 @@ mod tests {
             dt,
             beta,
             &space,
-            Tracked {
+            TrackSpec {
                 modes: &[mode],
                 observables: &[w.clone(), v.clone()],
             },
@@ -384,7 +384,7 @@ mod tests {
             dt,
             beta,
             &space,
-            Tracked {
+            TrackSpec {
                 modes: &[],
                 observables: &[w.clone(), v.clone()],
             },
@@ -403,13 +403,7 @@ mod tests {
             let u = x.matmul(&diagonal(&phases)).matmul(&x.adjoint());
             let wt = u.adjoint().matmul(&dense_w).matmul(&u);
             // `[W(t), V]`
-            let mut commutator = wt.matmul(&dense_v);
-            let vw = dense_v.matmul(&wt);
-            for i in 0..commutator.nrows() {
-                for j in 0..commutator.ncols() {
-                    commutator.set(i, j, commutator.get(i, j) - vw.get(i, j));
-                }
-            }
+            let commutator = wt.matmul(&dense_v).sub(&dense_v.matmul(&wt));
             let squared = commutator.adjoint().matmul(&commutator);
             let symmetric = trace(&squared).scale(0.5 / dim);
             let missed = (Complex::from(1.0 - f.re) - symmetric).abs();
@@ -429,7 +423,7 @@ mod tests {
             0.1,
             5.0,
             &space,
-            Tracked {
+            TrackSpec {
                 modes: &[],
                 observables: std::slice::from_ref(&w),
             },
