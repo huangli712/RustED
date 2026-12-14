@@ -10,10 +10,11 @@ mod angular;
 mod atom_data;
 mod atom_table;
 mod coulomb;
+mod element_shells;
 mod shell;
 
-pub use atom_data::ElementShells;
 pub use coulomb::{CoulombTensor, InterShell, SlaterShell, SlaterShells};
+pub use element_shells::ElementShells;
 pub use shell::{CrystalField, Wybourne};
 
 pub use angular::{clebsch_gordan, gaunt, wigner_3j};
