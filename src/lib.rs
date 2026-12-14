@@ -59,10 +59,12 @@
 //! exact and the partial diagonalization and the thermal states,
 //! `entanglement` the reduced density matrices and the entropies,
 //! `statmech` the level statistics and the diagonal ensemble of a quench,
-//! `stochastic` the finite-temperature Lanczos, canonical TPQ and Krylov
-//! dynamics, `greens` and `correlation` the Green's and Lehmann
-//! correlation functions, the response functions and the static spin
-//! observables, `realtime` the propagation in time, `symmetry` the
+//! `krylov_spectrum` the Krylov dynamics at zero and at low temperature,
+//! the transport coefficients and the machinery the samplers share,
+//! `stochastic` the finite-temperature Lanczos, the canonical TPQ and the
+//! Krylov dynamics by sampling, `greens` and `correlation` the Green's and
+//! Lehmann correlation functions, the response functions and the static
+//! spin observables, `realtime` the propagation in time, `symmetry` the
 //! conserved charges, the Kramers partners and the symmetries cutting a
 //! sector into blocks, `atomic` the angular momentum algebra, crystal
 //! fields, Coulomb tensors and atomic data, `models` the Hubbard,
@@ -91,6 +93,7 @@ mod error;
 mod greens;
 mod grid;
 mod iterative;
+mod krylov_spectrum;
 mod lineshape;
 mod models;
 mod open_system;
@@ -134,6 +137,10 @@ pub use iterative::{
     ArnoldiOpts, ArnoldiResolvent, Eigenpairs, Eigensolver, EigensolverOpts, Propagated,
     PropagatorOpts, ResolventOpts,
 };
+pub use krylov_spectrum::{
+    Drude, Dynamics, DynamicsOpts, DynamicsTerminator, SampleEstimate, StartKind, Transport,
+    TransportOpts,
+};
 pub use lineshape::{Broadening, LineWidth};
 pub use models::{
     BathCoupling, Bond, Exchange, Heisenberg, Hopping, KanamoriParams, Kondo, Lattice,
@@ -159,8 +166,7 @@ pub use spectroscopy::{
 };
 pub use statmech::{DiagonalEnsemble, LevelStatistics};
 pub use stochastic::{
-    Drude, Dynamics, DynamicsOpts, DynamicsPart, DynamicsTerminator, Ftlm, FtlmOpts, FtlmPart,
-    Ltlm, LtlmOpts, SampleEstimate, StartKind, Tpq, TpqOpts, TpqState, Transport, TransportOpts,
+    DynamicsPart, Ftlm, FtlmOpts, FtlmPart, Ltlm, LtlmOpts, Tpq, TpqOpts, TpqState,
 };
 pub use symmetry::{
     CombinationStatus, DihedralIrrep, FockPartition, KramersPartners, PartitionOpts, PointGroup,
@@ -195,6 +201,7 @@ pub use entanglement::{
 pub use greens::{anomalous_single, contour_green, green_moments, iomega, lehmann_single};
 pub use grid::uniform_grid;
 pub use iterative::{arnoldi_resolvent, davidson, exp_iht, lanczos, resolvent};
+pub use krylov_spectrum::{conductivity, dynamics_low, dynamics_zero};
 pub use models::{
     bond_kinetic, heisenberg_lattice, heisenberg_model, hubbard_atom, hubbard_chain,
     hubbard_cluster, hubbard_dimer, hubbard_lattice, impurity_model, kanamori_cluster,
@@ -217,8 +224,8 @@ pub use spectroscopy::{
 };
 pub use statmech::{diagonal_ensemble, kullback_leibler, level_statistics};
 pub use stochastic::{
-    canonical_tpq, conductivity, dynamics_low, dynamics_merge, dynamics_thermal,
-    dynamics_thermal_part, dynamics_zero, ftlm, ftlm_merge, ftlm_part, ftlm_tail, ltlm,
+    canonical_tpq, dynamics_merge, dynamics_thermal, dynamics_thermal_part, ftlm, ftlm_merge,
+    ftlm_part, ftlm_tail, ltlm,
 };
 pub use symmetry::{
     autopartition, build_blocks, check_block_invariance, connected_components, kramers_partners,
