@@ -488,7 +488,7 @@ fn spin_is_the_library(args: &[&str]) {
     // the levels of the spectrum: the energies within `degeneracy` of one
     // level merged
     let mut energies: Vec<f64> = dense
-        .blocks
+        .blocks()
         .iter()
         .flat_map(|block| block.evals.iter().copied())
         .collect();
@@ -898,7 +898,7 @@ fn the_xas_executable_is_the_library() {
     let hole = diagonalize(&h, &space, &blocks(&holes), &DiagOpts::default())
         .expect("the intermediate states");
     let initial = ThermalState::new(first, beta).expect("the thermal state");
-    let krylov: usize = hole.blocks.iter().map(|block| block.evals.len()).sum();
+    let krylov: usize = hole.blocks().iter().map(|block| block.evals.len()).sum();
     let light = IncidentLight::Circular {
         handedness: 1,
         axis: [0.0, 0.0, -1.0],

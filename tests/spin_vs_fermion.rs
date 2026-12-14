@@ -155,7 +155,7 @@ fn spectrum(expr: &Expr, space: &Space, blocks: &[BlockBasis]) -> Vec<f64> {
     let diagonalized: Diagonalized =
         diagonalize(expr, space, blocks, &DiagOpts::default()).expect("diagonalize");
     let mut values: Vec<f64> = diagonalized
-        .blocks
+        .blocks()
         .iter()
         .flat_map(|block| block.evals.iter().copied())
         .collect();

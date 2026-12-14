@@ -438,7 +438,7 @@ fn truncate() {
     let start = Instant::now();
     let cut = state.clone().truncate(cutoff).expect("truncate");
     report("truncate-16", "truncate", start.elapsed());
-    let zero: usize = (0..state.diagonalized().blocks.len())
+    let zero: usize = (0..state.diagonalized().blocks().len())
         .map(|b| cut.state.weights(b).iter().filter(|&&w| w == 0.0).count())
         .sum();
     eprintln!(
