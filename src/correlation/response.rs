@@ -306,15 +306,15 @@ mod tests {
     use crate::dense::eigh;
     use crate::diagonalization::{DiagOpts, ThermalState};
     use crate::greens::{LehmannOpts, lehmann_single};
+    use crate::krylov_spectrum::{DynamicsOpts, TransportOpts};
     use crate::models::{Exchange, Hopping, Lattice};
     use crate::ops::Elem;
-    use crate::stochastic::{DynamicsOpts, TransportOpts};
 
     use crate::correlation::{nonlinear_response, susceptibility};
     use crate::diagonalization::{diagonalize, diagonalize_thermal};
+    use crate::krylov_spectrum::conductivity;
     use crate::models::{bond_kinetic, heisenberg_lattice, hubbard_lattice, lattice_current};
     use crate::ops::spin_sz;
-    use crate::stochastic::conductivity;
     use crate::testing::{atom, dense_weights, hubbard, thermal};
 
     /// The annihilator of the mode.
