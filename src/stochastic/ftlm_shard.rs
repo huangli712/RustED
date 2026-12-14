@@ -215,10 +215,11 @@ fn part_within(call: &Call<'_>, blocks: &[BlockBasis], shard: Shard) -> Result<F
         limits,
         table: _,
     } = *call;
-    if shard.count == 0 || shard.index >= shard.count {
+    if shard.count() == 0 || shard.index() >= shard.count() {
         return Err(Error::InvalidInput(format!(
             "ftlm_part: the shard {} of {} shards",
-            shard.index, shard.count
+            shard.index(),
+            shard.count()
         )));
     }
     check(opts, betas)?;
@@ -357,16 +358,18 @@ fn gather(parts: &[FtlmPart]) -> Result<Gathered<'_>, Error> {
         ));
     };
     for (k, part) in parts.iter().enumerate() {
-        if part.shard.count == 0 || part.shard.index >= part.shard.count {
+        if part.shard.count() == 0 || part.shard.index() >= part.shard.count() {
             return Err(Error::InvalidInput(format!(
                 "ftlm_merge: the part {k} is the shard {} of {} shards, the index of a shard is below their number",
-                part.shard.index, part.shard.count
+                part.shard.index(),
+                part.shard.count()
             )));
         }
-        if part.shard.count != first.shard.count {
+        if part.shard.count() != first.shard.count() {
             return Err(Error::InvalidInput(format!(
                 "ftlm_merge: the part {k} is one of {} shards, the first part of {}",
-                part.shard.count, first.shard.count
+                part.shard.count(),
+                first.shard.count()
             )));
         }
         if part.betas != first.betas {
@@ -535,7 +538,7 @@ mod tests {
 
         let dense = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("dense");
         let above: Vec<f64> = dense
-            .blocks
+            .blocks()
             .iter()
             .map(|block| (block.evals[0] + block.evals[1]) / 2.0)
             .collect();
@@ -649,7 +652,7 @@ mod tests {
         }
 
         let dense = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("dense");
-        let above = [0.5 * (dense.blocks[0].evals[0] + dense.blocks[0].evals[1])];
+        let above = [0.5 * (dense.blocks()[0].evals[0] + dense.blocks()[0].evals[1])];
         let reference = (stored[2].emin, stored[2].partition.mean);
         let tail = Tail {
             above: &above,
@@ -742,7 +745,7 @@ mod tests {
         // the tail, its threshold halfway between the two lowest dense
         // levels, far from the Ritz values
         let dense = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("dense");
-        let above = [0.5 * (dense.blocks[0].evals[0] + dense.blocks[0].evals[1])];
+        let above = [0.5 * (dense.blocks()[0].evals[0] + dense.blocks()[0].evals[1])];
         let reference = (table[2].emin, table[2].partition.mean);
         let tail = Tail {
             above: &above,
@@ -1058,9 +1061,7 @@ mod tests {
         assert_eq!(allocations().adjoints, 0, "the block alone");
     }
 
-    /// `ftlm_merge` refuses what it cannot take and tells what is wrong;
-    /// `ftlm_part` refuses a shard built through its fields, without
-    /// shards or with an index beyond their number.
+    /// `ftlm_merge` refuses what it cannot take and tells what is wrong.
     #[test]
     fn merge_refuses_what_it_cannot_take() {
         let (space, h, blocks) = chain_of_shards();
@@ -1244,27 +1245,7 @@ mod tests {
             &[twice, parts[1].clone()],
             "not in the order of the blocks and of the start vectors",
         );
-        // a shard without shards or beyond their number, by its fields
-        for shard in [Shard { index: 0, count: 0 }, Shard { index: 3, count: 2 }] {
-            match ftlm_part(&h, &space, &blocks, &betas, &observables, &opts, shard) {
-                Err(Error::InvalidInput(message)) => assert!(
-                    message.contains(&format!(
-                        "the shard {} of {} shards",
-                        shard.index, shard.count
-                    )),
-                    "{message}"
-                ),
-                other => panic!("{other:?}"),
-            }
-        }
-        // a part built through its fields: a shard without shards, a
-        // manifest of other numbers
-        let mut bad = parts[0].clone();
-        bad.shard = Shard { index: 0, count: 0 };
-        refused(
-            &[bad, parts[1].clone()],
-            "the part 0 is the shard 0 of 0 shards",
-        );
+        // a part built through its fields: a manifest of other numbers
         let mut bad = parts[0].clone();
         bad.blocks[0].count = 5;
         refused(

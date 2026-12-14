@@ -279,8 +279,8 @@ impl Progression {
     /// those with `(b + i) % shard.count == shard.index`, judged by a
     /// modular addition that cannot overflow.
     pub(super) fn of(b: usize, count: usize, shard: Shard) -> Progression {
-        let step = shard.count;
-        let first = (shard.index + step - b % step) % step;
+        let step = shard.count();
+        let first = (shard.index() + step - b % step) % step;
         Progression {
             first,
             step,
@@ -1106,7 +1106,7 @@ mod tests {
         for (found, &beta) in found.iter().zip(&betas) {
             let state = ThermalState::new(dense.clone(), beta).expect("thermal state");
             let (mut z, mut a, mut b) = (0.0f64, 0.0f64, 0.0f64);
-            for (k, block) in dense.blocks.iter().enumerate() {
+            for (k, block) in dense.blocks().iter().enumerate() {
                 for (&e, &w) in block.evals.iter().zip(state.weights(k)) {
                     z += w;
                     a += e * w;
@@ -2265,7 +2265,7 @@ mod tests {
             &DiagOpts::default(),
         )
         .expect("dense");
-        let evals = &dense.blocks[0].evals;
+        let evals = &dense.blocks()[0].evals;
         let e0 = evals[0];
         let (mut z, mut a, mut b) = (0.0f64, 0.0f64, 0.0f64);
         for &e in evals {
@@ -2422,7 +2422,7 @@ mod tests {
         let second: f64 = state
             .weights(0)
             .iter()
-            .zip(&state.diagonalized().blocks[0].evals)
+            .zip(&state.diagonalized().blocks()[0].evals)
             .map(|(w, e)| w * e * e)
             .sum::<f64>()
             / z;

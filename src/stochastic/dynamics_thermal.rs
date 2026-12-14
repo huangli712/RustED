@@ -426,10 +426,11 @@ pub fn dynamics_thermal_part(
     shard: Shard,
 ) -> Result<DynamicsPart, Error> {
     const CALLER: &str = "dynamics_thermal_part";
-    if shard.count == 0 || shard.index >= shard.count {
+    if shard.count() == 0 || shard.index() >= shard.count() {
         return Err(Error::InvalidInput(format!(
             "{CALLER}: the shard {} of {} shards",
-            shard.index, shard.count
+            shard.index(),
+            shard.count()
         )));
     }
     let limits = check(CALLER, opts, omega)?;
@@ -494,17 +495,19 @@ pub fn dynamics_merge(parts: &[DynamicsPart]) -> Result<Dynamics, Error> {
         return Err(Error::InvalidInput(format!("{CALLER}: no part to merge")));
     };
     for (k, part) in parts.iter().enumerate() {
-        if part.shard.count == 0 || part.shard.index >= part.shard.count {
+        if part.shard.count() == 0 || part.shard.index() >= part.shard.count() {
             return Err(Error::InvalidInput(format!(
                 "{CALLER}: the part {k} is the shard {} of {} shards, the index of a shard is \
                  below their number",
-                part.shard.index, part.shard.count
+                part.shard.index(),
+                part.shard.count()
             )));
         }
-        if part.shard.count != first.shard.count {
+        if part.shard.count() != first.shard.count() {
             return Err(Error::InvalidInput(format!(
                 "{CALLER}: the part {k} is one of {} shards, the first part of {}",
-                part.shard.count, first.shard.count
+                part.shard.count(),
+                first.shard.count()
             )));
         }
         let other = if part.betas != first.betas {
@@ -638,7 +641,7 @@ mod tests {
     /// first: no frequency or one that is not finite, a broadening that
     /// is not positive, no Krylov vector, a shard in the Lanczos
     /// options, no inverse temperature or one that is negative, no
-    /// sample, an invalid shard, and a part that another part
+    /// sample, and a part that another part
     /// contradicts, that repeats a shard, that holds a start vector not
     /// its own, that is not finite or whose start vectors are not all
     /// here.
@@ -742,26 +745,6 @@ mod tests {
             ),
             "dynamics_thermal: at least one sample is needed",
         );
-        // the shard of a part
-        let invalid = dynamics_thermal_part(
-            h,
-            space,
-            &blocks,
-            &[2.0],
-            &a,
-            &omega,
-            &opts,
-            Shard { index: 2, count: 2 },
-        )
-        .expect_err("refused");
-        assert!(
-            matches!(
-                &invalid,
-                Error::InvalidInput(message) if message == "dynamics_thermal_part: the shard 2 of \
-                                                            2 shards"
-            ),
-            "{invalid:?}"
-        );
         // the target block not in the list
         refused(
             dynamics_zero(h, space, &blocks, &splus(0), None, &omega, &opts),
@@ -824,7 +807,7 @@ mod tests {
              against 20, 4",
         );
         let mut other = second.clone();
-        other.shard = Shard { index: 1, count: 3 };
+        other.shard = Shard::new(1, 3).expect("shard");
         refused(
             dynamics_merge(&[first.clone(), other]),
             "dynamics_merge: the part 1 is one of 3 shards, the first part of 2",

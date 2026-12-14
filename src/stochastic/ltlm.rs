@@ -200,7 +200,8 @@ fn check(opts: &LtlmOpts, betas: &[f64]) -> Result<(), Error> {
     {
         return Err(Error::InvalidInput(format!(
             "ltlm: the Lanczos options name the shard {} of {}; every block is taken",
-            shard.index, shard.count
+            shard.index(),
+            shard.count()
         )));
     }
     Ok(())
@@ -1239,7 +1240,7 @@ mod tests {
             "at least one Krylov vector"
         ));
         let shard = || EigensolverOpts {
-            shard: Some(Shard { index: 0, count: 2 }),
+            shard: Some(Shard::new(0, 2).expect("shard")),
             ..EigensolverOpts::default()
         };
         assert!(refused(

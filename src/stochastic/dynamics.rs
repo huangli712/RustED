@@ -506,7 +506,8 @@ pub(super) fn check_whole(caller: &str, opts: &DynamicsOpts) -> Result<(), Error
     if let Some(shard) = &opts.lanczos.shard {
         return Err(Error::InvalidInput(format!(
             "{caller}: the Lanczos options name the shard {} of {}; every block is taken",
-            shard.index, shard.count
+            shard.index(),
+            shard.count()
         )));
     }
     Ok(())

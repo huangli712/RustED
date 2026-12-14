@@ -63,11 +63,12 @@ pub(super) fn distinct<S>(caller: &str, parts: &[Part<'_, '_, S>]) -> Result<(),
     for (k, part) in parts.iter().enumerate() {
         if parts[..k]
             .iter()
-            .any(|other| other.shard.index == part.shard.index)
+            .any(|other| other.shard.index() == part.shard.index())
         {
             return Err(Error::InvalidInput(format!(
                 "{caller}: the part {k} is the shard {} of {} a second time",
-                part.shard.index, part.shard.count
+                part.shard.index(),
+                part.shard.count()
             )));
         }
     }
@@ -122,12 +123,12 @@ pub(super) fn splice<'s, S: Kept>(
                      has {count}"
                 )));
             }
-            let shards = part.shard.count;
-            if (b % shards + i % shards) % shards != part.shard.index {
+            let shards = part.shard.count();
+            if (b % shards + i % shards) % shards != part.shard.index() {
                 return Err(Error::InvalidInput(format!(
                     "{caller}: the part {k}, the shard {} of {shards}, holds the start vector {i} \
                      of the block {b}, not one of its own",
-                    part.shard.index
+                    part.shard.index()
                 )));
             }
             if !sample.shift().is_finite() {
