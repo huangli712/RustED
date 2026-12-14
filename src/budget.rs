@@ -31,7 +31,7 @@ pub(crate) const EIGH_COPIES: usize = 5;
 
 /// The bytes of `copies` dense matrices of `rows x columns` complex
 /// numbers, `usize::MAX` when they do not fit in a `usize`.
-pub fn dense(rows: usize, cols: usize, copies: usize) -> usize {
+pub(crate) fn dense(rows: usize, cols: usize, copies: usize) -> usize {
     rows.checked_mul(cols)
         .and_then(|n| n.checked_mul(copies))
         .and_then(|n| n.checked_mul(size_of::<Complex>()))
@@ -40,7 +40,7 @@ pub fn dense(rows: usize, cols: usize, copies: usize) -> usize {
 
 /// `Error::CapacityExceeded` when the `requested` bytes exceed the
 /// `limit` bytes of the budget.
-pub fn ensure(requested: usize, limit: usize) -> Result<(), Error> {
+pub(crate) fn ensure(requested: usize, limit: usize) -> Result<(), Error> {
     if requested > limit {
         return Err(Error::CapacityExceeded { requested, limit });
     }
