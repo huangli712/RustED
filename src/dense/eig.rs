@@ -15,9 +15,11 @@ use crate::error::Error;
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
 use crate::budget::ensure;
+use crate::dense::common::hermiticity_violation;
 use crate::dense::householder::eigh_complex as householder_complex;
 use crate::dense::householder::eigh_real as householder_real;
-use crate::dense::jacobi::{eigh_complex, eigh_real, hermiticity_violation};
+
+use crate::dense::jacobi::{eigh_complex, eigh_real};
 
 /// The largest matrix order that takes the Jacobi path in `eigh`; a
 /// larger one takes the Householder path. A routing threshold measured

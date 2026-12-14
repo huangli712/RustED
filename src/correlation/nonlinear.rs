@@ -375,23 +375,20 @@ fn real(values: [Vec<Complex>; 3], weights: [Vec<f64>; 3]) -> Result<[Vec<f64>; 
 /// `<<B; A>>^R(t) = -i <[B(t), A]>` for `t > 0` and `R^{(1)}(g) = i
 /// <[B(g), A]>`.
 ///
-/// `diagonalized` is the diagonalization the thermal state was built
-/// from, `thermal.diagonalized()`. The propagation is dense: both
-/// operators between the eigenstates of every pair of blocks and the
-/// vectors of the states of the largest block in every block, the
-/// dimension of the whole diagonalization admitted by the dense budget
-/// before anything is built.
+/// The propagation is dense: both operators between the eigenstates of
+/// every pair of blocks of the diagonalization the thermal state was
+/// built from and the vectors of the states of the largest block in
+/// every block, the dimension of the whole diagonalization admitted by
+/// the dense budget before anything is built.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for an interval that is not finite and
-/// positive, for a diagonalization of other blocks than the ones of
-/// the thermal state, for an operator that is not Hermitian and for a
-/// response function that is not real; `Error::CapacityExceeded` when
+/// positive, for an operator that is not Hermitian and for a response
+/// function that is not real; `Error::CapacityExceeded` when
 /// the dimension exceeds the dense budget; and the errors of
 /// `Diagonalized::connect`.
 pub fn nonlinear_response(
     thermal: &ThermalState,
-    diagonalized: &Diagonalized,
     a: &Expr,
     b: &Expr,
     first: &[f64],
@@ -408,19 +405,7 @@ pub fn nonlinear_response(
             intervals(name, index, g)?;
         }
     }
-    let own = thermal.diagonalized();
-    let same = diagonalized.blocks().len() == own.blocks().len()
-        && diagonalized
-            .blocks()
-            .iter()
-            .zip(own.blocks().iter())
-            .all(|(block, own)| block.evals.len() == own.evals.len());
-    if !same {
-        return Err(Error::InvalidInput(
-            "nonlinear_response: the diagonalization is not the one of the thermal state"
-                .to_owned(),
-        ));
-    }
+    let diagonalized = thermal.diagonalized();
     // the budget: both operators between every pair of blocks, joined
     // or not, and the vectors of the largest block in every block, old
     // and new
@@ -486,7 +471,7 @@ mod tests {
     use crate::models::{heisenberg_lattice, hubbard_lattice};
     use crate::ops::{spin_sminus, spin_splus};
     use crate::realtime::evolve_state;
-    use crate::testing::{fock_blocks, hubbard, thermal};
+    use crate::testing::{hubbard, thermal};
 
     /// The isotropic Heisenberg chain of `sites` spins `1/2`, the spin
     /// `i` the factor `i`: its space, its Hamiltonian and the ids of
@@ -657,16 +642,8 @@ mod tests {
             [(40.0, 0.993760, -3.841440), (2.0, 0.856346, -3.310258)]
         {
             let state = spin_state(&h, &space, 1, beta);
-            let found = nonlinear_response(
-                &state,
-                state.diagonalized(),
-                &a,
-                &a,
-                &first,
-                &second,
-                &third,
-            )
-            .expect("the response functions");
+            let found = nonlinear_response(&state, &a, &a, &first, &second, &third)
+                .expect("the response functions");
             assert_eq!(
                 (found.first.len(), found.second.len(), found.third.len()),
                 (4, 2, 3)
@@ -723,16 +700,8 @@ mod tests {
         let first = [0.5, 1.1];
         let second = [[0.4, 0.25], [0.9, 0.6], [0.5, 0.6]];
         let third = [[0.7, 0.15, 0.5], [0.6, 0.25, 0.4], [0.4, 0.3, 0.2]];
-        let found = nonlinear_response(
-            &state,
-            state.diagonalized(),
-            &a,
-            &b,
-            &first,
-            &second,
-            &third,
-        )
-        .expect("the response functions");
+        let found = nonlinear_response(&state, &a, &b, &first, &second, &third)
+            .expect("the response functions");
         let (h, a, b) = (
             whole_matrix(&space, &h),
             whole_matrix(&space, &a),
@@ -765,16 +734,8 @@ mod tests {
         let state = thermal(&h, &space, beta);
         let first = [0.35];
         let third = [[0.4, 0.3, 0.2], [0.8, 0.1, 0.5]];
-        let found = nonlinear_response(
-            &state,
-            state.diagonalized(),
-            &a,
-            &b,
-            &first,
-            &[[0.4, 0.3]],
-            &third,
-        )
-        .expect("the response functions");
+        let found = nonlinear_response(&state, &a, &b, &first, &[[0.4, 0.3]], &third)
+            .expect("the response functions");
         // three odd operators change the particle number by an odd
         // number: the trace over its eigenstates vanishes
         assert!(found.second[0].abs() <= 1e-14, "{}", found.second[0]);
@@ -806,16 +767,8 @@ mod tests {
         let first = [0.3, 1.1];
         let second = [[0.3, 0.5], [0.7, 0.2]];
         let third = [[0.4, 0.3, 0.2], [0.5, 0.15, 0.1]];
-        let found = nonlinear_response(
-            &state,
-            state.diagonalized(),
-            &a,
-            &b,
-            &first,
-            &second,
-            &third,
-        )
-        .expect("the response functions");
+        let found = nonlinear_response(&state, &a, &b, &first, &second, &third)
+            .expect("the response functions");
         for value in found.second {
             assert!(value.abs() <= 1e-14, "{value:e}");
         }
@@ -851,8 +804,8 @@ mod tests {
         // `R^{(1)}(0) = i <[A, A]>` vanishes
         let (step, steps) = (0.005, 12_000);
         let grid: Vec<f64> = (1..=steps).map(|k| k as f64 * step).collect();
-        let found = nonlinear_response(&state, state.diagonalized(), &a, &a, &grid, &[], &[])
-            .expect("the response functions");
+        let found =
+            nonlinear_response(&state, &a, &a, &grid, &[], &[]).expect("the response functions");
         for w in [0.0, 0.8] {
             let mut sum = Complex::ZERO;
             for (k, &g) in grid.iter().enumerate() {
@@ -874,14 +827,12 @@ mod tests {
     }
 
     /// What cannot be evaluated is refused: an interval that is zero,
-    /// negative or not finite, an operator that is not Hermitian and a
-    /// diagonalization of other blocks than the thermal state, the
-    /// message naming the point, the operator or the diagonalization.
+    /// negative or not finite and an operator that is not Hermitian, the
+    /// message naming the point or the operator.
     #[test]
     fn what_cannot_be_evaluated_is_refused() {
         let (space, h) = hubbard(2, 0.5, 1.0, 0.3);
         let state = thermal(&h, &space, 5.0);
-        let diag = state.diagonalized();
         let number = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
         let refused = |error: Error, text: &str| match error {
             Error::InvalidInput(message) => {
@@ -893,52 +844,36 @@ mod tests {
             error => panic!("another refusal: {error}"),
         };
         refused(
-            nonlinear_response(&state, diag, &number, &number, &[0.0], &[], &[])
+            nonlinear_response(&state, &number, &number, &[0.0], &[], &[])
                 .expect_err("the interval zero"),
             "first[0]",
         );
         refused(
-            nonlinear_response(&state, diag, &number, &number, &[], &[[0.3, -0.1]], &[])
+            nonlinear_response(&state, &number, &number, &[], &[[0.3, -0.1]], &[])
                 .expect_err("a negative interval"),
             "second[0]",
         );
         refused(
-            nonlinear_response(
-                &state,
-                diag,
-                &number,
-                &number,
-                &[],
-                &[],
-                &[[0.2, f64::NAN, 0.3]],
-            )
-            .expect_err("an interval that is not finite"),
+            nonlinear_response(&state, &number, &number, &[], &[], &[[0.2, f64::NAN, 0.3]])
+                .expect_err("an interval that is not finite"),
             "third[0]",
         );
         refused(
-            nonlinear_response(&state, diag, &number, &number, &[f64::INFINITY], &[], &[])
+            nonlinear_response(&state, &number, &number, &[f64::INFINITY], &[], &[])
                 .expect_err("an infinite interval"),
             "first[0]",
         );
         // a creation operator alone is not Hermitian
         let create = Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(0))]);
         refused(
-            nonlinear_response(&state, diag, &create, &number, &[0.4], &[], &[])
+            nonlinear_response(&state, &create, &number, &[0.4], &[], &[])
                 .expect_err("the perturbation is not Hermitian"),
             "the operator a is not Hermitian",
         );
         refused(
-            nonlinear_response(&state, diag, &number, &create, &[0.4], &[], &[])
+            nonlinear_response(&state, &number, &create, &[0.4], &[], &[])
                 .expect_err("the observable is not Hermitian"),
             "the operator b is not Hermitian",
-        );
-        // the diagonalization of other blocks
-        let blocks = fock_blocks(&space);
-        let other = diagonalize(&h, &space, &blocks[..1], &DiagOpts::default()).expect("one block");
-        refused(
-            nonlinear_response(&state, &other, &number, &number, &[0.4], &[], &[])
-                .expect_err("another diagonalization"),
-            "not the one of the thermal state",
         );
     }
 
@@ -980,16 +915,8 @@ mod tests {
         assert_eq!(diag.blocks().len(), 1000);
         let state = ThermalState::new(diag, 5.0).expect("the state");
         let number = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
-        let error = nonlinear_response(
-            &state,
-            state.diagonalized(),
-            &number,
-            &number,
-            &[0.4],
-            &[],
-            &[],
-        )
-        .expect_err("above the budget");
+        let error = nonlinear_response(&state, &number, &number, &[0.4], &[], &[])
+            .expect_err("above the budget");
         let requested = dense(10_000, 10_000, 2) + dense(10_000, 10, 2);
         let told = matches!(
             error,
@@ -1046,7 +973,6 @@ mod tests {
     /// one index, the response function being smooth there.
     fn convolutions(
         state: &ThermalState,
-        diag: &Diagonalized,
         a: &Expr,
         b: &Expr,
         pulse: &[f64],
@@ -1134,7 +1060,7 @@ mod tests {
                 }
             }
         }
-        let found = nonlinear_response(state, diag, a, b, &points1, &points2, &points3)
+        let found = nonlinear_response(state, a, b, &points1, &points2, &points3)
             .expect("the response functions");
         let l1: f64 = scale1
             .iter()
@@ -1278,7 +1204,7 @@ mod tests {
         // one
         for (cells, third) in [(7, Some(3)), (8, Some(3)), (10, None)] {
             let t = cells as f64 * CELL;
-            let reference = convolutions(&state, held, &a, &b, &pulse[..cells], third);
+            let reference = convolutions(&state, &a, &b, &pulse[..cells], third);
             let odd: Vec<f64> = lambdas
                 .iter()
                 .enumerate()

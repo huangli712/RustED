@@ -6,6 +6,7 @@
 //           non-negative least squares
 //
 
+mod common;
 mod eig;
 mod householder;
 mod jacobi;
@@ -18,6 +19,6 @@ pub use eig::{eigh, eigh_householder, eigh_jacobi, eigh_with_budget};
 
 pub(crate) use eig::{eigh_threaded, spectral_solve};
 
-pub(crate) use jacobi::hermiticity;
+pub(crate) use common::hermiticity;
 
-pub(crate) use nnls::{measure, non_negative_least_squares};
+pub(crate) use nnls::non_negative_least_squares;

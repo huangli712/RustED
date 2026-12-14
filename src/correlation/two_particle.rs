@@ -12,13 +12,14 @@ use std::mem::size_of;
 use fir::complex::Complex;
 
 use crate::basis::{Factor, FactorId, Space};
-use crate::dense::Matrix;
-use crate::diagonalization::{Diagonalized, ThermalState};
+use crate::correlation::chains::Links;
+use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
 
 use crate::budget::DENSE_BUDGET;
 
+use crate::correlation::chains::{links, sign};
 use crate::greens::iomega;
 
 /// The orderings of the three operators at positive times by decreasing
@@ -36,13 +37,6 @@ const ORDERINGS: [[usize; 3]; 6] = [
 /// operators `c_i`, `c_j`, `c^dag_k` and `c^dag_l` in the order of the
 /// definition of `TwoParticle`.
 pub type TwoParticleModes = (FactorId, FactorId, FactorId, FactorId);
-
-/// The blocks an operator leads to from one block, with the matrix
-/// elements between the eigenstates of the two blocks.
-type Targets = Vec<(usize, Matrix)>;
-
-/// Per source block, the blocks an operator leads to.
-type FromBlocks = Vec<Targets>;
 
 /// One chain of eigenstates `m -> s -> t -> u -> m` read against the
 /// time order: the operators `O_p`, `O_q`, `O_r` and `O_3` of an
@@ -298,17 +292,10 @@ fn exprel(x: f64) -> f64 {
 }
 
 /// The sign of the ordering `(p, q, r)`: the parity of the permutation
-/// that brings the operators to decreasing time.
+/// that brings the operators to decreasing time, the four operators of a
+/// channel being odd in the fermionic ladder operators.
 fn ordering_sign(p: usize, q: usize, r: usize) -> Complex {
-    let sequence = [p, q, r];
-    let inversions = (0..3)
-        .flat_map(|a| (a + 1..3).map(move |b| usize::from(sequence[a] > sequence[b])))
-        .sum::<usize>();
-    if inversions.is_multiple_of(2) {
-        Complex::ONE
-    } else {
-        Complex::from(-1.0)
-    }
+    sign(&[p, q, r], &[true; 3])
 }
 
 /// The operators `c_i`, `c_j`, `c^dag_k` and `c^dag_l` of a channel.
@@ -338,21 +325,6 @@ fn operators(space: &Space, channel: &TwoParticleModes) -> Result<[Expr; 4], Err
     ])
 }
 
-/// Per operator and source block, the blocks it leads to with the matrix
-/// elements between the eigenstates.
-///
-/// # Errors
-/// Returns the errors of `Diagonalized::connect`.
-fn links(diag: &Diagonalized, operators: &[Expr; 4]) -> Result<[FromBlocks; 4], Error> {
-    let mut found: [FromBlocks; 4] = from_fn(|_| vec![Vec::new(); diag.blocks().len()]);
-    for (op, from) in operators.iter().zip(&mut found) {
-        for (source, targets) in from.iter_mut().enumerate() {
-            *targets = diag.connect(op, source, 0.0)?;
-        }
-    }
-    Ok(found)
-}
-
 /// The candidate chains of the six orderings of the operators: the
 /// blocks are chased along the operators and a chain of eigenstates is a
 /// candidate when its four matrix elements are all non-zero.
@@ -361,11 +333,7 @@ fn links(diag: &Diagonalized, operators: &[Expr; 4]) -> Result<[FromBlocks; 4], 
 /// Returns `Error::CapacityExceeded` once the candidates would need more
 /// than the `budget` bytes: the search stops there, the lists growing
 /// by doubling holding at most twice the budget at that point.
-fn pruned(
-    ts: &ThermalState,
-    links: &[FromBlocks; 4],
-    budget: usize,
-) -> Result<ChannelTerms, Error> {
+fn pruned(ts: &ThermalState, links: &Links, budget: usize) -> Result<ChannelTerms, Error> {
     let diag = ts.diagonalized();
     // the candidates the budget holds
     let limit = budget / size_of::<Term>();
@@ -484,6 +452,7 @@ mod tests {
     use super::*;
 
     use crate::basis::Spin;
+    use crate::dense::Matrix;
 
     use crate::diagonalization::TruncatedThermal;
     use crate::models::hubbard_chain;
@@ -588,7 +557,7 @@ mod tests {
     /// enumeration: the matrix of every operator between all the
     /// eigenstates, and every chain of four eigenstates with a non-zero
     /// matrix element.
-    fn naive(ts: &ThermalState, links: &[FromBlocks; 4]) -> ChannelTerms {
+    fn naive(ts: &ThermalState, links: &Links) -> ChannelTerms {
         let diag = ts.diagonalized();
         let mut offsets = vec![0];
         for block in diag.blocks().iter() {

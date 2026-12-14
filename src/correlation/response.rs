@@ -40,7 +40,7 @@ struct Part {
     /// The kernel `<m|B|n><n|A|m>`.
     kernel: Matrix,
 
-    /// The strength `|<n|A|m>|^2`.
+    /// The strength `|<n|B|m>|^2`.
     square: Matrix,
 }
 
@@ -118,9 +118,10 @@ impl Response {
             .collect())
     }
 
-    /// The absorption spectrum `sum_{mn} p_m |<n|A|m>|^2 L(omega - (E_n -
+    /// The absorption spectrum `sum_{mn} p_m |<n|B|m>|^2 L(omega - (E_n -
     /// E_m))` on the `omega`, `L` the line shape: what the state at `m`
-    /// absorbs in reaching `n` through `A`.
+    /// absorbs in reaching `n` through `B`, the operator that acts on
+    /// the state first.
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for a width that is not finite and
@@ -129,9 +130,9 @@ impl Response {
         self.spectrum(omega, broadening, true)
     }
 
-    /// The emission spectrum `sum_{mn} p_n |<n|A|m>|^2 L(omega + (E_n -
+    /// The emission spectrum `sum_{mn} p_n |<n|B|m>|^2 L(omega + (E_n -
     /// E_m))` on the `omega`: what the state at `n` gives off in falling
-    /// to `m` through `A`.
+    /// to `m` through `B`.
     ///
     /// # Errors
     /// Returns the errors of `Response::absorption`.
@@ -183,7 +184,9 @@ impl Response {
 
 /// The retarded response `<<A; B>>^R` of the operators `A = a` and `B = b`
 /// on the thermal state `state`: as in `susceptibility`, the first
-/// operator is the one that evolves in time.
+/// operator is the one that evolves in time. The absorption and the
+/// emission of the response are those of `B`, the operator that takes
+/// the populated state to the one it reaches, `A` bringing it back.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for operators that are not all even or
@@ -590,6 +593,52 @@ mod tests {
         }
     }
 
+    /// The absorption and the emission are those of `B`, the operator
+    /// that acts on the state first: a `B` twice as large makes them
+    /// four times as large, an `A` twice as large leaves them as they
+    /// are. The up electron moves from the site `1` to the site `0` and
+    /// back.
+    #[test]
+    fn the_absorption_and_the_emission_are_those_of_the_second_operator() {
+        let (space, h) = hubbard(2, 1.0, 4.0, 2.0);
+        let state = thermal(&h, &space, 5.0);
+        let a = Expr::new(
+            Complex::ONE,
+            vec![
+                Elem::Create(FactorId::new(0)),
+                Elem::Annihilate(FactorId::new(2)),
+            ],
+        );
+        let b = a.dagger();
+        let omegas = [-3.0, -1.0, 0.5, 2.0, 4.0];
+        let broadening = Broadening::Lorentzian(0.2);
+        let of = |a: &Expr, b: &Expr| {
+            let chi = response(&state, a, b).expect("response");
+            (
+                chi.absorption(&omegas, broadening).expect("absorption"),
+                chi.emission(&omegas, broadening).expect("emission"),
+            )
+        };
+        let (absorbed, emitted) = of(&a, &b);
+        assert!(absorbed.iter().any(|&x| x > 1e-3), "{absorbed:?}");
+        assert!(emitted.iter().any(|&x| x > 1e-3), "{emitted:?}");
+        let twice = Complex::from(2.0);
+        // an `A` twice as large
+        let (found, _) = of(&a.clone().scale(twice), &b);
+        for (x, &y) in found.iter().zip(&absorbed) {
+            assert!((x - y).abs() <= 1e-12 * (1.0 + y), "{x} vs {y}");
+        }
+        // a `B` twice as large
+        let (found, _) = of(&a, &b.clone().scale(twice));
+        for (x, &y) in found.iter().zip(&absorbed) {
+            assert!((x - 4.0 * y).abs() <= 1e-12 * (1.0 + x), "{x} vs {y}");
+        }
+        let (_, found) = of(&a, &b.clone().scale(twice));
+        for (x, &y) in found.iter().zip(&emitted) {
+            assert!((x - 4.0 * y).abs() <= 1e-12 * (1.0 + x), "{x} vs {y}");
+        }
+    }
+
     /// An odd string against the direct Lehmann sum over the eigenstates
     /// of the whole space, on a truncated state; with `B = c_a` and
     /// `A = c^dag_a` the absorption and the emission add up to the
@@ -986,8 +1035,8 @@ mod tests {
         let (a, b) = (spin_sz(FactorId::new(0)), spin_sz(FactorId::new(5)));
         let retarded = response(&state, &b, &a).expect("the response");
         let grid = [0.2, 0.5, 0.9, 1.6, 2.7];
-        let found = nonlinear_response(&state, state.diagonalized(), &a, &b, &grid, &[], &[])
-            .expect("the response functions");
+        let found =
+            nonlinear_response(&state, &a, &b, &grid, &[], &[]).expect("the response functions");
         assert_eq!(found.first.len(), grid.len());
         let mut size = 0.0f64;
         for (k, &t) in grid.iter().enumerate() {

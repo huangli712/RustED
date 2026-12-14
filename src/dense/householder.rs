@@ -16,7 +16,7 @@ use rayon::slice::ParallelSliceMut;
 use crate::dense::Matrix;
 use crate::error::Error;
 
-use crate::dense::jacobi::ascending;
+use crate::dense::common::ascending;
 
 /// Maximum number of QL iterations per eigenvalue under one deflation
 /// test.

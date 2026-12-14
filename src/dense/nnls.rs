@@ -16,16 +16,6 @@ use crate::dense::{eigh, spectral_solve};
 /// passive set: the smaller ones are discarded.
 const RANK_CUTOFF: f64 = 1e-14;
 
-/// The hybridization function `sum_k w_k / (z - eps_k)` of the measure.
-pub(crate) fn measure(weights: &[f64], grid: &[f64], z: Complex) -> Complex {
-    weights
-        .iter()
-        .zip(grid)
-        .fold(Complex::ZERO, |acc, (&w, &eps)| {
-            acc + Complex::from(w) / (z - Complex::from(eps))
-        })
-}
-
 /// The least squares solution of the data `b` by the columns `passive`
 /// of `a`: the normal equations of the columns equilibrated to the unit
 /// norm, solved through their eigenvalues, the eigenvalues below
