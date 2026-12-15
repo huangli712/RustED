@@ -8,13 +8,15 @@
 
 mod discretize;
 mod fit;
+mod matrix_bath;
 mod nambu;
 mod nambu_fit;
 mod nambu_residues;
 mod star;
 mod star_symmetry;
 
-pub use star::{Bath, MatrixBath};
+pub use matrix_bath::MatrixBath;
+pub use star::Bath;
 
 pub use fit::{BathFit, BathFitOpts, FitStatus};
 pub use star_symmetry::{BathGroupAction, BathPermutation};

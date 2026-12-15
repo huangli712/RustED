@@ -19,7 +19,8 @@ use crate::error::Error;
 use crate::dense::{eigh, non_negative_least_squares};
 use crate::greens::iomega;
 
-use super::star::{Bath, MatrixBath};
+use super::matrix_bath::MatrixBath;
+use super::star::Bath;
 
 use super::star::tridiagonalize;
 
