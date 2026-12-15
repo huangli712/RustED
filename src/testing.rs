@@ -857,6 +857,13 @@ pub(crate) fn spectrum(model: &Model, blocks: &[BlockBasis]) -> Vec<f64> {
     all
 }
 
+/// The sorted eigenvalues of the Hamiltonian of the `model` on its
+/// whole space, as one Fock block.
+pub(crate) fn whole_spectrum(model: &Model) -> Vec<f64> {
+    let sector = Sector::new(&model.space, &[]).expect("sector");
+    spectrum(model, &[BlockBasis::Fock(sector)])
+}
+
 /// The BdG matrix `[[h, Delta], [-Delta*, -h^T]]` of the one-body
 /// Hamiltonian `h` and the pairing `Delta`, `Delta*` its entrywise
 /// conjugate.

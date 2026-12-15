@@ -14,7 +14,7 @@ use crate::basis::{Factor, FactorId, Spin};
 use crate::error::Error;
 use crate::ops::{Elem, Expr, Term};
 
-use super::lattice::{Bond, Lattice};
+use crate::models::lattice::{Bond, Lattice};
 
 /// The hopping of a lattice model by shells of distance, and the flux
 /// through the lattice.

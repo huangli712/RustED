@@ -143,6 +143,7 @@ mod tests {
     use super::*;
 
     use crate::basis::{Sector, Spin};
+
     use crate::testing::{binomial, spin_up_fermions};
 
     /// The sector of given occupations is the set of the states carrying
