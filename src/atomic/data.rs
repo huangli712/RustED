@@ -7,12 +7,12 @@
 
 use std::sync::OnceLock;
 
-use crate::atomic::element_shells::ElementShells;
+use crate::atomic::configuration::ElementShells;
 use crate::error::Error;
 
 use crate::atomic::table::TEXT;
 
-use crate::atomic::element_shells::layout;
+use crate::atomic::configuration::layout;
 
 /// A configuration or an edge of an element: its key and the numbers
 /// on both sides of the bar.

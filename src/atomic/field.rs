@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/atomic/crystal_field.rs
+// File    : src/atomic/field.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the crystal fields of an atomic shell in the real spherical
 //           harmonics, parameterized and in the form of Wybourne

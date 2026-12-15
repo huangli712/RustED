@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/atomic/element_shells.rs
+// File    : src/atomic/configuration.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : atomic shell configurations and Slater integral layout
 //
