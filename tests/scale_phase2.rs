@@ -45,13 +45,10 @@ use std::time::Instant;
 
 use std::f64::consts::PI;
 
-use rusted::basis::Charge;
-use rusted::basis::FactorId;
-use rusted::basis::Sector;
+use rusted::basis::{Charge, FactorId, Sector};
 use rusted::blocks::BlockBasis;
 use rusted::iterative::EigensolverOpts;
-use rusted::krylov::DynamicsZeroOpts;
-use rusted::krylov::StartKind;
+use rusted::krylov::{DynamicsZeroOpts, StartKind};
 use rusted::models::Heisenberg;
 use rusted::models::Hopping;
 use rusted::models::Lattice;
