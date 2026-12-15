@@ -1847,7 +1847,7 @@ first two name the `terminator` of a diagonal spectrum, `Open` or
 
 ## Optical conductivity and Drude weight
 
-`conductivity` (`src/krylov_spectrum/transport.rs`) gives the optical
+`conductivity` (`src/spectra/transport.rs`) gives the optical
 conductivity of a lattice from its current `J = dH / dA` and the kinetic
 energy of its bonds `tau = d^2H / dA^2`, the two `lattice_current` and
 `bond_kinetic` of `models` give under the Peierls substitution, in units
