@@ -16,10 +16,10 @@ use std::env::var;
 use std::time::Instant;
 
 use fir::complex::Complex;
-use rusted::Matrix;
+use rusted::dense::Matrix;
 
-use rusted::eigh_householder;
-use rusted::eigh_jacobi;
+use rusted::dense::eigh_householder;
+use rusted::dense::eigh_jacobi;
 
 /// A small xorshift generator, so that the bench does not depend on the
 /// test-only generator of the crate.

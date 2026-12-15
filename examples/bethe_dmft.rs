@@ -16,12 +16,16 @@
 //! Run it in release: `cargo run --release --example bethe_dmft`.
 
 use fir::complex::Complex;
-use rusted::{
-    BathMethod, DmftOpts, Elem, Expr, Factor, FactorId, FullSpectrumSolver, ImpurityInput, Matrix,
-    SolverMode, Space, Spin,
-};
 
-use rusted::{bethe_delta, bethe_dmft, iomega, uniform_grid};
+use rusted::basis::{Factor, FactorId, Space, Spin};
+use rusted::dense::Matrix;
+use rusted::dmft::DmftOpts;
+use rusted::ops::{Elem, Expr};
+use rusted::solver::{BathMethod, FullSpectrumSolver, ImpurityInput, SolverMode};
+
+use rusted::dmft::{bethe_delta, bethe_dmft};
+use rusted::greens::iomega;
+use rusted::grid::uniform_grid;
 
 fn main() {
     // the model: `U = 3 t`, half filling, three bath levels per spin

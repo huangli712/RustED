@@ -2281,7 +2281,7 @@ of the table giving its own; a mean energy outside the table is refused.
 dimension `dim` given by its product `matvec(x) = H x`, with a
 certificate of the error of the result. `PropagatorOpts { krylov,
 tolerance, budget }` and `Propagated { vectors, iterations, defect,
-norm_error }` are exported flat.
+norm_error }` are reached through `rusted::iterative`.
 
   * The start vector is tridiagonalized once by the three-term
     recurrence, that of Lanczos without reorthogonalization and
