@@ -190,7 +190,7 @@ pub(super) fn layout(l: &[usize]) -> (usize, Vec<usize>) {
 mod tests {
     use super::*;
 
-    use crate::atomic::atom_data::atom_data;
+    use crate::atomic::data::atom_data;
 
     /// The largest distance between the elements of two tensors.
     fn distance(a: &CoulombTensor, b: &CoulombTensor) -> f64 {

@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/atomic/atom_table.rs
+// File    : src/atomic/table.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : embedded EDRIXS atomic data table (Slater integrals and edges)
 //
@@ -46,6 +46,6 @@
 //
 
 /// The table of atomic data from EDRIXS, the lines of the file
-/// `atom_table.txt` beside this source, read by
-/// `src/atomic/atom_data.rs`.
-pub(super) const TEXT: &str = include_str!("atom_table.txt");
+/// `table.txt` beside this source, read by
+/// `src/atomic/data.rs`.
+pub(super) const TEXT: &str = include_str!("table.txt");

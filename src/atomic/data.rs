@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/atomic/atom_data.rs
+// File    : src/atomic/data.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the atomic data of EDRIXS built in, Slater integrals and edges
 //
@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 use crate::atomic::element_shells::ElementShells;
 use crate::error::Error;
 
-use crate::atomic::atom_table::TEXT;
+use crate::atomic::table::TEXT;
 
 use crate::atomic::element_shells::layout;
 

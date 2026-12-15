@@ -524,16 +524,16 @@ compared them with the outputs of `EDRIXS 0.4.0`.
 ## Atomic data
 
 `atom_data(element, key)`, `edge_data`, `edge_data_all`, `atomic_elements`
-and `atom_keys` (`src/atomic/atom_data.rs`) read the atomic data of
-EDRIXS built into the crate: the table of `src/atomic/atom_table.txt`,
-embedded as `TEXT` by `src/atomic/atom_table.rs`, parsed at the first
-call and kept, 62 elements, 11,876 configurations and 1,411 edges. The
+and `atom_keys` (`src/atomic/data.rs`) read the atomic data of EDRIXS
+built into the crate: the table of `src/atomic/table.txt`, embedded as
+`TEXT` by `src/atomic/table.rs`, parsed at the first call and kept, 62
+elements, 11,876 configurations and 1,411 edges. The
 numbers are those
 of the Cowan code (`rcn31`), relativistic Hartree-Fock values of the
 free ions in eV, as EDRIXS 0.4.0 holds them in
 `edrixs/atom_data/<Symbol>.json`
 (https://github.com/anx_vm/edrixs), a free software under
-GPL-3.0-or-later as RustED is. The header of `src/atomic/atom_table.rs`
+GPL-3.0-or-later as RustED is. The header of `src/atomic/table.rs`
 tells the source, the license, the format of the table and the check.
 
  * A configuration key names one to three shells, `3d8`, `3d9_2p5` or
