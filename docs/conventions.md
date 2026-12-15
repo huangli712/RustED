@@ -619,8 +619,8 @@ follow the Clebsch-Gordan coefficients.
 
 ## f-shell crystal field
 
-`crystal_field_wybourne` of `src/atomic/field.rs` is a crystal field
-of a `d` or an `f` shell in the form of Wybourne, `Wybourne { l,
+`crystal_field_wybourne` of `src/atomic/wybourne.rs` is a crystal
+field of a `d` or an `f` shell in the form of Wybourne, `Wybourne { l,
 terms }` with the terms `(k, q, Re B^k_q, Im B^k_q)` of `q >= 0`:
 `V = sum_{k q} B^k_q C^k_q` with `C^k_q = sqrt(4 pi / (2 k + 1))
 Y_kq`, a term of `q > 0` standing with its partner `B^k_{-q} =
@@ -1325,7 +1325,7 @@ periodic in every direction. An edge of zero gives `Error::InvalidInput`.
    `4`, triangular `6`, honeycomb `3`, kagome `4`, cubic `6`, `bcc` `8`
    and `fcc` `12`.
 
-The builders of `src/models/hubbard.rs`, `src/models/spin.rs` and
+The builders of `src/models/hubbard.rs`, `src/models/exchange.rs` and
 `src/models/kondo.rs` take a lattice and parameters by shells of
 distance, `Hopping { t, flux }` and `Exchange { j, delta, dm, field }`;
 only the shells the lists name are used, the others being left out.
@@ -2227,7 +2227,7 @@ where both take the Lanczos recursion.
 
 ## Eigenstate thermalization
 
-`level_statistics` (`src/statmech/eth.rs`) takes a spectrum and
+`level_statistics` (`src/statmech/level_statistics.rs`) takes a spectrum and
 returns its `LevelStatistics`: the energies sorted and the ones within
 `1e-12 (1 + |E|)` of their neighbour merged into one level, of the
 degeneracy met and the mean energy, so that a degeneracy makes no
@@ -2965,16 +2965,16 @@ The files renamed, each under the directory it was in: `t0.rs` is
 `src/solver/ground_state.rs`, `sc.rs` is
 `src/solver/superconducting.rs`, `lanczos.rs` of the impurity solvers
 is `src/solver/lanczos_solver.rs`, `bethe_sc.rs` is
-`src/dmft/bethe_superconducting.rs`, `lanczos.rs` of the spectra is
-`src/spectroscopy/resolvent_spectra.rs`, and under `src/bath/` the
-prefix `bath_` is gone: `fit.rs`, `discretize.rs`, `nambu.rs`,
-`nambu_fit.rs`, `nambu_residues.rs` and `star_symmetry.rs`, whose
-messages begin with `star_symmetry:`.
+`src/dmft/bethe_superconducting.rs`, `lanczos.rs` of the spectra was
+`resolvent_spectra.rs` under `src/spectroscopy/`, split since in two, and
+under `src/bath/` the prefix `bath_` is gone: `fit.rs`, `discretize.rs`,
+`nambu.rs`, `nambu_fit.rs`, `nambu_residues.rs` and `star_symmetry.rs`,
+whose messages begin with `star_symmetry:`.
 `src/iterative/lanczos.rs` keeps its name, the eigensolver itself.
-Split in the same stage: `entanglement.rs` and `statmech.rs`, single
-files at the root of the crate before, are
-`src/entanglement/reduced_density_matrices.rs` and
-`src/statmech/eth.rs`, each under a facade of its name;
+Split in the same stage: `entanglement.rs` and `statmech.rs`, single files
+at the root of the crate before, are
+`src/entanglement/reduced_density_matrices.rs` and `eth.rs` under
+`src/statmech/`, since split in two, each under a facade of its name;
 `ScImpurityOutput` lives in `src/solver/types.rs` and the Nambu
 assembly in `src/solver/sc_nambu.rs`; the kernel of the real-time
 evolution is `src/realtime/kernel.rs` and its history
@@ -2994,6 +2994,43 @@ name of their own are renamed after their roles, `block_spectrum`,
 `number_operator`, `open_chain`, `product_by`, `product_with`,
 `spin_up_fermions`, `stepped_grid`, `total_number`, `values_close`. No
 test was added, removed or renamed.
+
+The eighth round, of 2026-12-15, split ten files along the seams between
+their types. No public name, signature or number changed: the facades export
+the same 321 names, and no test was added, removed or renamed.
+
+Under `src/statmech/`, `eth.rs` is `level_statistics.rs` and
+`diagonal_ensemble.rs`; `MatrixBath` of `src/bath/star.rs` is in
+`src/bath/matrix_bath.rs`, `LocalHamiltonian` of `src/models/impurity.rs` in
+`src/models/local_hamiltonian.rs`; the Runge-Kutta stepper of
+`src/lindblad/master.rs` and `LindbladOpts` are in
+`src/lindblad/runge_kutta.rs`, the stepper taking the derivative as a
+closure; the construction of the term list of `src/greens/term_list.rs` is
+in `src/greens/term_build.rs`, the admission ladder of
+`src/iterative/eigensolver.rs` in `src/iterative/admission.rs`;
+`resolvent_spectra.rs` under `src/spectroscopy/` is
+`resolvent_absorption.rs` and `resolvent_emission.rs`; the coupling engine
+of `src/symmetry/su2.rs` is in `src/symmetry/su2_coupling.rs`.
+
+The three samplers have the same four files: the entries on top of a
+reduction leaf and a block sampling leaf over a file of types,
+`ftlm_types.rs`, `tpq_types.rs` and `ltlm_types.rs` under `src/stochastic/`,
+with `tpq_block.rs`, `tpq_reduce.rs`, `ltlm_block.rs` and `ltlm_reduce.rs`.
+No two files of a module import each other.
+
+The ninth round, of 2026-12-15, split four more files the same way.
+`Wybourne`, `crystal_field_wybourne` and `cubic_f_wybourne` of the crystal
+field are in `src/atomic/wybourne.rs`, `src/atomic/field.rs` keeping the
+parameterized field of a `d` shell; `Exchange`, `heisenberg_lattice` and the
+Dzyaloshinskii-Moriya term are in `src/models/exchange.rs`,
+`src/models/spin.rs` keeping `Heisenberg` and `heisenberg_model`; `Path`,
+`path` and `sample_peak` are in `src/krylov/path.rs`, `src/krylov/block.rs`
+keeping the limits of a call and what it holds; `ArnoldiResolvent`,
+`ArnoldiOpts` and `arnoldi_resolvent` are in
+`src/iterative/arnoldi_resolvent.rs`, `src/iterative/arnoldi.rs` keeping the
+Arnoldi factorization and the shifted solves on its basis. The facades
+export the same names, no test was added, removed or renamed, and no two
+files of a module import each other.
 
 ## Errors
 
