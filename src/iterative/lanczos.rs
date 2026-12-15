@@ -13,7 +13,8 @@ use crate::error::Error;
 use crate::iterative::Product;
 use crate::rng::Rng;
 
-use super::eigensolver::{Capacity, EigenMethod, Eigenpairs, EigensolverOpts, Found, Shape, Tally};
+use super::admission::{Capacity, Found, Shape, Tally};
+use super::eigensolver::{EigenMethod, Eigenpairs, EigensolverOpts};
 
 use super::krylov::image;
 
@@ -26,10 +27,10 @@ use crate::dense::eigh;
 use crate::iterative::davidson_deflated;
 use crate::vector::{fresh_unit, inner, normalize, orthogonalize, project, random_unit, scale};
 
-use super::eigensolver::{admit, complement, retained, validate, verified};
+use super::admission::{admit, complement, retained, validate, verified};
 
 #[cfg(test)]
-use super::eigensolver::note_pass;
+use super::admission::note_pass;
 
 /// Krylov iterations between two convergence checks.
 const CHECK_INTERVAL: usize = 5;
@@ -788,7 +789,7 @@ mod tests {
 
     use super::super::eigensolver::DEFAULT_RESTARTS;
 
-    use super::super::eigensolver::{forget_passes, passes_run, verification_starts};
+    use super::super::admission::{forget_passes, passes_run, verification_starts};
 
     /// The certification of a run that did not restart pairs the product
     /// with its Ritz vector component by component: a product of another
