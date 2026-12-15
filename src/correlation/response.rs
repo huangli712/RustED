@@ -316,6 +316,7 @@ mod tests {
 
     use crate::correlation::{nonlinear_response, susceptibility};
     use crate::diagonalization::{diagonalize, diagonalize_thermal};
+    use crate::models::{bond_kinetic, heisenberg_lattice, hubbard_lattice, lattice_current};
     use crate::ops::spin_sz;
     use crate::spectra::conductivity;
     use crate::testing::{atom, c, cd, dense_weights, hubbard, integrate, thermal};
