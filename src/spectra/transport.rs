@@ -549,8 +549,8 @@ mod tests {
     use crate::diagonalization::diagonalize;
     use crate::models::{bond_kinetic, hubbard_lattice, hubbard_peierls, lattice_current};
     use crate::ops::{density_scattering, spin_scattering};
+    use crate::spectra::{dynamics_low, dynamics_zero};
     use crate::testing::fock_blocks;
-    use crate::{dynamics_low, dynamics_zero};
 
     /// The reference of the script for the ring of six spinless
     /// fermions at zero temperature, `t = -1`: `<tau>`, `S`, `D_opt`,

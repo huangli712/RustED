@@ -51,7 +51,9 @@
 //!   eigenpairs by Lanczos, the resolvents by the Arnoldi factorization
 //!   (`LanczosSolver`)
 //!
-//! The modules are private and their public items are re-exported flat.
+//! The modules are public and the crate root re-exports nothing: an
+//! item is reached through its module, as `rusted::ops::Expr` and
+//! `rusted::dense::eigh`.
 //! `basis` builds the Fock sectors, `blocks` the symmetry-adapted block
 //! bases, `ops` the operator expressions and spin operators, `dense` and
 //! `iterative` the dense and the iterative linear algebra, `lineshape`
@@ -75,166 +77,132 @@
 //! star bath, `solver` the impurity solvers, `dmft` the mean-field loop.
 //! The executable `rusted` takes the commands `dmft`, `impurity`,
 //! `spin`, `quench` and `xas` from `src/cli`; `rusted dmft` picks its
-//! impurity solver by `--solver`.
+//!   impurity solver by `--solver`.
 //!
 
 #![forbid(unsafe_code)]
 
-mod atomic;
-mod basis;
-mod bath;
-mod blocks;
-mod budget;
-mod correlation;
-mod dense;
-mod diagonalization;
-mod dmft;
-mod entanglement;
-mod error;
-mod greens;
-mod grid;
-mod iterative;
-mod krylov;
-mod lindblad;
-mod lineshape;
-mod models;
-mod ops;
-mod realtime;
-mod rng;
-mod shard;
-mod solver;
-mod sparse;
-mod spectra;
-mod spectroscopy;
-mod statmech;
-mod stochastic;
-mod symmetry;
-mod vector;
+/// Atomic shells: angular momentum algebra, spin-orbit coupling, crystal
+/// fields, Slater Coulomb tensors and atomic data.
+pub mod atomic;
 
-pub use atomic::{
-    CoulombTensor, CrystalField, ElementShells, InterShell, SlaterShell, SlaterShells, Wybourne,
-};
-pub use basis::{Charge, Factor, FactorId, Sector, Space, Spin, State};
-pub use bath::{
-    Bath, BathFit, BathFitOpts, BathGroupAction, BathPermutation, FitStatus, MatrixBath,
-};
-pub use blocks::{BlockBasis, Parity, Projection};
-pub use correlation::{
-    ConnectedTwoParticle, MultiTime, MultiTimeOpts, NonlinearResponse, Response, SpinCorrelation,
-    Susceptibility, ThreePoint, ThreePointChannel, ThreePointOpts, TwoParticle, TwoParticleModes,
-    TwoParticleOpts, VertexOpts,
-};
-pub use dense::Matrix;
-pub use diagonalization::{
-    BlockSpectrum, DiagOpts, Diagonalized, GroundSubspace, PartialBlock, PartialSpectrum,
-    PartialThermalState, ThermalState, TruncatedThermal,
-};
-pub use dmft::{DmftHistory, DmftOpts, DmftStep, ScDmftHistory, ScDmftOpts, ScDmftStep};
-pub use error::Error;
-pub use greens::{
-    AnomalousGreen, AnomalousOpts, ContourBranch, ContourGreen, LehmannOpts, LehmannTerms,
-    SingleParticleGreen,
-};
-pub use iterative::{
-    ArnoldiOpts, ArnoldiResolvent, EigenMethod, Eigenpairs, EigensolverOpts, Propagated,
-    PropagatorOpts, ResolventOpts,
-};
-pub use krylov::{
-    Dynamics, DynamicsLowOpts, DynamicsTerminator, DynamicsZeroOpts, SampleEstimate, StartKind,
-};
+/// Hilbert-space factors, the bit layout of a state and the
+/// occupation-number sectors.
+pub mod basis;
 
-pub use lindblad::{Lindblad, LindbladOpts};
-pub use lineshape::{Broadening, LineWidth};
-pub use models::{
-    BathCoupling, Bond, Exchange, Heisenberg, Hopping, KanamoriParams, Kondo, Lattice,
-    LocalHamiltonian, Model, PhononCoupling, PhononSpec, SpinBoson, WannierHr,
-};
-pub use ops::{Coef, Elem, Entry, Expr, SpinComponent, Term, TransitionTable};
-pub use realtime::{
-    EvolutionOpts, Floquet, Hhg, HhgOpts, OperatorEvolution, Pulse, SpectralQuench, StateOpts,
-    StateTrajectory, TrackSpec, Wigner, WignerWindow,
-};
-pub use shard::Shard;
-pub use solver::{
-    BathMethod, FullSpectrumSolver, GroundStateSolver, ImpurityInput, ImpurityOutput,
-    ImpuritySolver, LanczosReport, LanczosSolver, ScBath, ScImpurityInput, ScImpurityOutput,
-    SolverMode,
-};
-pub use sparse::Csr;
-pub use spectra::{Drude, Transport, TransportOpts};
-pub use spectroscopy::{
-    CoreHolePhonon, FrameRotation, IncidentLight, PolarizationAnalyzer, RixsOpts,
-    ScatteringGeometry, SpectralCurve, SpectralCurve2D, TransientState, Transition, TransitionKind,
-    XasOpts, XpsOpts,
-};
-pub use statmech::{DiagonalEnsemble, LevelStatistics};
-pub use stochastic::{
-    DynamicsPart, DynamicsThermalOpts, Ftlm, FtlmOpts, FtlmPart, Ltlm, LtlmOpts, Tpq, TpqOpts,
-    TpqState,
-};
-pub use symmetry::{
-    CombinationStatus, DihedralGroup, DihedralIrrep, FockPartition, KramersPartners, PartitionOpts,
-    Su2, Su2Member, Su2Unit, SuN, SuNMember, SuNOrbital, SupportedCombination, Symmetries,
-    SymmetryMethod, TimeReversal, Translation, Translation2D, Z2,
-};
+/// The star bath of an impurity: the discretization of a hybridization
+/// function, its fits, its Nambu form and its symmetries.
+pub mod bath;
 
-pub use budget::DENSE_BUDGET;
-pub use lindblad::LINDBLAD_MAX_DIM;
-pub use symmetry::SYMMETRY_COMBINATIONS;
+/// The bases of the blocks a symmetry cuts a Fock sector into: a
+/// projection, the orbits of the translations and the images of an
+/// involution.
+pub mod blocks;
 
-pub use atomic::{
-    angular_momentum, atom_data, atom_keys, atomic_elements, clebsch_gordan, coulomb_expr,
-    crystal_field, crystal_field_wybourne, cubic_f_wybourne, edge_data, edge_data_all, gaunt,
-    jj_basis, spin_orbit, wigner_3j,
-};
-pub use bath::{
-    break_bath_symmetry, fit_imtime, fit_matrix, fit_matsubara, fit_star, refine_star,
-    symmetrize_bath,
-};
-pub use correlation::{
-    nonlinear_response, response, spin_correlation, spin_magnetization, spin_structure_factor,
-    susceptibility, three_point, two_particle, vertex,
-};
-pub use dense::{eigh, eigh_householder, eigh_jacobi, eigh_with_budget};
-pub use diagonalization::{diagonalize, diagonalize_lowest, diagonalize_thermal};
-pub use dmft::{bethe_delta, bethe_dmft, bethe_g, bethe_sc_dmft};
-pub use entanglement::{
-    partial_trace, reduced_ensemble, reduced_pure_state, reduced_thermal, renyi_entropy,
-    von_neumann_entropy,
-};
-pub use greens::{anomalous_single, contour_green, green_moments, iomega, lehmann_single};
-pub use grid::uniform_grid;
-pub use iterative::{arnoldi_resolvent, davidson, exp_iht, lanczos, resolvent};
-pub use lindblad::lindblad;
-pub use models::{
-    bond_kinetic, heisenberg_lattice, heisenberg_model, hubbard_atom, hubbard_chain,
-    hubbard_cluster, hubbard_dimer, hubbard_lattice, impurity_model, kanamori_cluster,
-    kanamori_offdiag_terms, kondo_lattice, kondo_model, lattice_current, spin_boson_model,
-    tj_lattice, wannier_hr_to_expr,
-};
-pub use ops::{
-    apply_elem, apply_term, constant, density_scattering, hermitian_pair, spin_dot,
-    spin_scattering, spin_sminus, spin_splus, spin_sz, spin_total_squared, to_dense,
-};
-pub use realtime::{
-    drive, evolve_quench, evolve_state, floquet, floquet_error, halving_error, hhg, midpoint_steps,
-};
-pub use solver::{solve_impurity, solve_sc_impurity};
-pub use spectra::{conductivity, dynamics_low, dynamics_zero};
-pub use spectroscopy::{
-    franck_condon, incoming_operators, outgoing_operators, rixs, rixs_lanczos, rixs_transient,
-    rotated_light, rotated_scattering, rotation_from_axes, rotation_zyz, spectroscopy_sectors, xas,
-    xas_lanczos, xas_transient, xas_vibronic, xps,
-};
-pub use statmech::{diagonal_ensemble, kullback_leibler, level_statistics};
-pub use stochastic::{
-    canonical_tpq, dynamics_merge, dynamics_thermal, dynamics_thermal_part, ftlm, ftlm_merge,
-    ftlm_part, ftlm_tail, ltlm,
-};
-pub use symmetry::{
-    autopartition, build_blocks, check_block_invariance, connected_components, kramers_partners,
-    lookup_symmetry_combination, particle_hole, spin_inversion, zigzag,
-};
+/// The bytes the requests are billed for and the budgets they are
+/// checked against.
+pub mod budget;
+
+/// Bosonic correlation functions, retarded responses, multi-time Green's
+/// functions, three-point susceptibilities, two-particle functions, full
+/// vertices, nonlinear responses and static spin correlations.
+pub mod correlation;
+
+/// Dense complex matrices, Hermitian eigensolvers and the non-negative
+/// least squares.
+pub mod dense;
+
+/// Block diagonalization, partial eigenspectra, thermal states and
+/// thermodynamic quantities.
+pub mod diagonalization;
+
+/// Dynamical mean-field theory: the self-consistency loop on the Bethe
+/// lattice, normal and superconducting.
+pub mod dmft;
+
+/// The reduced density matrices of a set of modes and their entanglement
+/// entropies.
+pub mod entanglement;
+
+/// The error type returned by every fallible entry point.
+pub mod error;
+
+/// Single-particle Green's functions in Lehmann representation: imaginary
+/// time, equilibrium real time and spectral functions.
+pub mod greens;
+
+/// The uniform grids of the axes of the spectra and of the baths.
+pub mod grid;
+
+/// Krylov eigensolvers, resolvents and time propagators.
+pub mod iterative;
+
+/// The plan of a Krylov call that the Krylov spectra and the samplers
+/// share: its blocks, budgets, jumps, parts, estimates and the types of
+/// the call.
+pub mod krylov;
+
+/// The Lindblad master equation and its adaptive integration.
+pub mod lindblad;
+
+/// Line shapes of the spectra and the Faddeeva function behind the Voigt
+/// profile.
+pub mod lineshape;
+
+/// Preset models: lattices, Hubbard, Kanamori, impurity, Heisenberg,
+/// Kondo, spin-boson and Wannier90 models.
+pub mod models;
+
+/// Operator expressions: elementary operators, terms, their action on
+/// Fock sectors and the operators of the structure factors.
+pub mod ops;
+
+/// Real-time evolution after a quench, under piecewise-constant and under
+/// driven Hamiltonians.
+pub mod realtime;
+
+/// The deterministic pseudo-random generators: the xorshift start vectors
+/// of the Krylov methods, the linear congruential generic vectors and the
+/// seeds of the stochastic draws.
+pub mod rng;
+
+/// One of the slices a large calculation is cut into.
+pub mod shard;
+
+/// The impurity solvers: the full spectrum at a finite temperature, the
+/// lowest eigenpairs by Lanczos, the zero temperature and the
+/// superconducting impurity.
+pub mod solver;
+
+/// Sparse matrices in the compressed sparse row format.
+pub mod sparse;
+
+/// The Krylov spectra taken without sampling: the dynamical correlation
+/// function at zero and at low temperature and the transport coefficients.
+pub mod spectra;
+
+/// X-ray absorption and RIXS: the sectors, the transition operators, the
+/// spectra and the spectra of a transient state.
+pub mod spectroscopy;
+
+/// The eigenstate thermalization hypothesis: the statistics of the levels
+/// and the diagonal ensemble.
+pub mod statmech;
+
+/// The estimates by sampling of the finite-temperature Lanczos method, of
+/// the canonical thermal pure quantum state and of the Krylov dynamics,
+/// cut into shards and merged again.
+pub mod stochastic;
+
+/// Symmetries of the Hamiltonian: involutions with their parity
+/// projections, the translations, the automatic partition, the SU(2)
+/// coupled basis, the point group, the Kramers partners of the eigenstates
+/// and the supported combinations of the methods.
+pub mod symmetry;
+
+/// Complex vectors: inner products, norms, orthogonalization, projection
+/// in blocks and the pseudo-random unit vectors.
+pub mod vector;
 
 #[cfg(test)]
 mod testing;
