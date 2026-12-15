@@ -81,7 +81,7 @@ pub struct ScDmftStep {
 
 /// The history of a superconducting loop.
 #[derive(Clone, Debug, PartialEq)]
-pub struct ScDmftResult {
+pub struct ScDmftHistory {
     /// The iterations, in order.
     pub steps: Vec<ScDmftStep>,
 
@@ -115,7 +115,7 @@ pub fn bethe_sc_dmft(
     input: &ScImpurityInput,
     t: f64,
     opts: &ScDmftOpts,
-) -> Result<ScDmftResult, Error> {
+) -> Result<ScDmftHistory, Error> {
     let dmft = &opts.dmft;
     let valid = |value: f64| value.is_finite() && value > 0.0;
     if !valid(t) {
@@ -314,7 +314,7 @@ pub fn bethe_sc_dmft(
             }
         }
     }
-    Ok(ScDmftResult { steps, converged })
+    Ok(ScDmftHistory { steps, converged })
 }
 
 /// Whether the pairing `seed` is a finite antisymmetric matrix over the
