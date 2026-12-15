@@ -538,7 +538,7 @@ tells the source, the license, the format of the table and the check.
 
  * A configuration key names one to three shells, `3d8`, `3d9_2p5` or
    `3d0_4p1_2p5`, a shell being written `n l^N`. `ElementShells`
-   (`src/atomic/element_shells.rs`) gives the `l` of the shells in
+    (`src/atomic/configuration.rs`) gives the `l` of the shells in
    `orbitals` and their electrons in
    `occupations`, the flat list of the Slater integrals in `slater` as
    the table holds it, and `soc`, one a shell. A record of a core hole
@@ -619,7 +619,7 @@ follow the Clebsch-Gordan coefficients.
 
 ## f-shell crystal field
 
-`crystal_field_wybourne` of `src/atomic/crystal_field.rs` is a crystal field
+`crystal_field_wybourne` of `src/atomic/field.rs` is a crystal field
 of a `d` or an `f` shell in the form of Wybourne, `Wybourne { l,
 terms }` with the terms `(k, q, Re B^k_q, Im B^k_q)` of `q >= 0`:
 `V = sum_{k q} B^k_q C^k_q` with `C^k_q = sqrt(4 pi / (2 k + 1))
