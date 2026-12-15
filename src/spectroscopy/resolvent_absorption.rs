@@ -1,9 +1,9 @@
 //
 // Project : RustED (风荷)
-// File    : src/spectroscopy/resolvent_spectra.rs
+// File    : src/spectroscopy/resolvent_absorption.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the resolvent of the core-hole Hamiltonian by the Lanczos
-//           tridiagonalization, and the spectra built through it
+//           tridiagonalization: the path and the absorption through it
 //
 
 use std::f64::consts::PI;
@@ -20,13 +20,13 @@ use crate::lineshape::{Broadening, LineWidth};
 use crate::ops::Expr;
 use crate::sparse::Csr;
 use crate::spectroscopy::common::SpectralCurve;
-use crate::spectroscopy::rixs::{RixsOpts, SpectralCurve2D};
+
 use crate::spectroscopy::xas::XasOpts;
 
 use crate::iterative::resolvent;
-use crate::lineshape::line;
+
 use crate::spectroscopy::common::{check_common, check_grid};
-use crate::spectroscopy::rixs::check;
+
 use crate::vector::inner;
 
 /// A one-core-hole block on the Lanczos path: a Fock block, its product
@@ -40,38 +40,22 @@ struct Hole {
     product: Csr,
 }
 
-/// A final block on the way back: the positions of the states of its
-/// sector in the union of the final blocks, and its eigenvectors over
-/// those states.
-struct Final {
-    /// The positions of the states of the sector in the union of the
-    /// final blocks.
-    places: Vec<usize>,
-
-    /// The number of eigenstates.
-    count: usize,
-
-    /// `vectors[a][f]`: the component on the state `a` of the sector of
-    /// the eigenstate `f`, the transform of a projected block applied.
-    vectors: Vec<Vec<Complex>>,
-}
-
 /// The Lanczos path of the spectra: the one-core-hole blocks are Fock
 /// blocks given by the caller, their union is the space of the
 /// resolvent.
-struct Path<'a> {
+pub(super) struct Path<'a> {
     /// The space.
-    space: &'a Space,
+    pub(super) space: &'a Space,
 
     /// The spectrum of the initial states: its blocks are the final
     /// states.
-    first: &'a Diagonalized,
+    pub(super) first: &'a Diagonalized,
 
     /// The hole blocks.
     holes: Vec<Hole>,
 
     /// The union of the hole blocks.
-    union: Sector,
+    pub(super) union: Sector,
 
     /// The energy added to the excitation energies.
     edge: f64,
@@ -95,7 +79,7 @@ impl<'a> Path<'a> {
     /// tolerance or without any Krylov vector, and the errors of
     /// `Expr::transitions` for a Hamiltonian that leaves a block or is
     /// not Hermitian.
-    fn new(
+    pub(super) fn new(
         initial: &'a ThermalState,
         h_hole: &Expr,
         space: &'a Space,
@@ -177,7 +161,7 @@ impl<'a> Path<'a> {
 
     /// The shifts `omega - edge + energy + i gamma` of the incident
     /// energies `omega` for an initial state of the energy `energy`.
-    fn shifts(&self, omega: &[f64], energy: f64) -> Vec<Complex> {
+    pub(super) fn shifts(&self, omega: &[f64], energy: f64) -> Vec<Complex> {
         omega
             .iter()
             .map(|&w| Complex::new(w - self.edge + energy, self.gamma))
@@ -190,7 +174,7 @@ impl<'a> Path<'a> {
     /// # Errors
     /// Returns the errors of `Expr::transitions` for an operator that
     /// maps a state of the block outside the hole blocks.
-    fn absorption(&self, d: &Expr, basis: &BlockBasis) -> Result<Csr, Error> {
+    pub(super) fn absorption(&self, d: &Expr, basis: &BlockBasis) -> Result<Csr, Error> {
         let sector = basis.sector();
         let n = sector.len();
         d.transitions(self.space, sector, &self.union, 0.0)?
@@ -206,7 +190,7 @@ impl<'a> Path<'a> {
     /// Returns the errors of `Projection::materialize`, `Csr::matvec`
     /// and `resolvent`, `Error::CapacityExceeded` among them when the
     /// Krylov basis of a hole block does not fit the dense budget.
-    fn propagated(
+    pub(super) fn propagated(
         &self,
         d: &Csr,
         basis: &BlockBasis,
@@ -250,109 +234,8 @@ impl<'a> Path<'a> {
     }
 }
 
-/// The emission from the hole blocks into the final blocks.
-struct Emission {
-    /// The emission operator from the union of the hole blocks to the
-    /// union of the final blocks, sparse.
-    operator: Csr,
-
-    /// The final blocks.
-    finals: Vec<Final>,
-}
-
-impl Emission {
-    /// The emission `d_out` from the union of the hole blocks of the
-    /// `path` into the final blocks.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` for final blocks sharing a state,
-    /// the errors of `Expr::transitions` for an operator that maps a
-    /// state of the hole blocks outside the final blocks, and of
-    /// `Projection::materialize`.
-    fn new(path: &Path, d_out: &Expr) -> Result<Emission, Error> {
-        let first = path.first;
-        let union = Sector::from_sorted(
-            first
-                .blocks()
-                .iter()
-                .flat_map(|block| block.basis.sector().states().iter().copied())
-                .collect(),
-        );
-        let count: usize = first
-            .blocks()
-            .iter()
-            .map(|block| block.basis.sector().len())
-            .sum();
-        if union.len() != count {
-            return Err(Error::InvalidInput(
-                "the final blocks share a state".to_owned(),
-            ));
-        }
-        let operator = d_out
-            .transitions(path.space, &path.union, &union, 0.0)?
-            .to_csr(union.len(), path.union.len())?;
-        let mut finals = Vec::with_capacity(first.blocks().len());
-        // the transforms of the final blocks, materialized once
-        let transforms: Vec<Option<&Matrix>> = first
-            .blocks()
-            .iter()
-            .map(|block| match &block.basis {
-                BlockBasis::Fock(_) => Ok(None),
-                BlockBasis::Projected(projection) => Ok(Some(projection.materialize()?)),
-            })
-            .collect::<Result<_, Error>>()?;
-        for (block, transform) in first.blocks().iter().zip(&transforms) {
-            let sector = block.basis.sector();
-            // the eigenvectors over the states of the sector, the
-            // transform of a projected block applied
-            let vectors: Vec<Vec<Complex>> = (0..sector.len())
-                .map(|a| {
-                    (0..block.evals.len())
-                        .map(|f| match transform {
-                            None => block.evecs.get(a, f),
-                            Some(transform) => (0..transform.ncols())
-                                .map(|r| transform.get(a, r) * block.evecs.get(r, f))
-                                .sum(),
-                        })
-                        .collect()
-                })
-                .collect();
-            finals.push(Final {
-                places: positions(sector, &union)?,
-                count: block.evals.len(),
-                vectors,
-            });
-        }
-        Ok(Emission { operator, finals })
-    }
-
-    /// `D_out |x>` over the union of the final blocks.
-    ///
-    /// # Errors
-    /// Returns the errors of `Csr::matvec`.
-    fn back(&self, x: &[Complex]) -> Result<Vec<Complex>, Error> {
-        self.operator.matvec(x)
-    }
-
-    /// `<f| D_out |x>` for every final eigenstate `f` of the final block
-    /// `r`, `back` being `D_out |x>`.
-    fn amplitudes(&self, r: usize, back: &[Complex]) -> Vec<Complex> {
-        let block = &self.finals[r];
-        (0..block.count)
-            .map(|f| {
-                block
-                    .places
-                    .iter()
-                    .zip(&block.vectors)
-                    .map(|(&u, row)| row[f].conj() * back[u])
-                    .sum()
-            })
-            .collect()
-    }
-}
-
 /// The positions of the states of the `sector` in the `union`.
-fn positions(sector: &Sector, union: &Sector) -> Result<Vec<usize>, Error> {
+pub(super) fn positions(sector: &Sector, union: &Sector) -> Result<Vec<usize>, Error> {
     sector
         .states()
         .iter()
@@ -435,91 +318,6 @@ pub fn xas_lanczos(
     })
 }
 
-/// The RIXS spectrum of the `initial` thermal state, the one-core-hole
-/// Hamiltonian `h_hole` resolved by the Lanczos tridiagonalization
-/// instead of the diagonalization: for every initial state `m` and
-/// incident energy the vector `(z_m - H_h)^-1 D_in|m>` is solved and
-/// carried back by the emission `d_out` into the final eigenstates; the
-/// amplitudes, the energy losses and the line of the final states are
-/// those of `rixs`. The hole blocks are Fock blocks, the blocks of the
-/// `initial` spectrum may be projected. The options are those of `rixs`;
-/// `lanczos` certifies the solutions of the resolvent.
-///
-/// # Errors
-/// Returns the errors of `rixs` about the options, the errors of the
-/// Lanczos path about the hole blocks, `Error::NotConverged` when a
-/// solution of the resolvent is not certified within `lanczos.krylov`
-/// vectors, and the errors of `Expr::transitions`.
-#[allow(clippy::too_many_arguments)]
-pub fn rixs_lanczos(
-    initial: &ThermalState,
-    h_hole: &Expr,
-    space: &Space,
-    hole_blocks: &[BlockBasis],
-    d_in: &Expr,
-    d_out: &Expr,
-    opts: &RixsOpts,
-    lanczos: &ResolventOpts,
-) -> Result<SpectralCurve2D, Error> {
-    check(opts)?;
-    let path = Path::new(
-        initial,
-        h_hole,
-        space,
-        hole_blocks,
-        opts.edge,
-        opts.gamma_h,
-        *lanczos,
-    )?;
-    let emission = Emission::new(&path, d_out)?;
-    let first = initial.diagonalized();
-    let z = initial.shifted_partition_function();
-    let mut intensity = vec![vec![0.0; opts.loss.len()]; opts.omega_in.len()];
-    for (p, block) in first.blocks().iter().enumerate() {
-        let absorption = path.absorption(d_in, &block.basis)?;
-        for (m, &weight) in initial.weights(p).iter().enumerate() {
-            let population = weight / z;
-            if population < opts.cutoff {
-                continue;
-            }
-            let energy = block.evals[m];
-            let shifts = path.shifts(&opts.omega_in, energy);
-            let (_, solutions) =
-                path.propagated(&absorption, &block.basis, &block.evecs, m, &shifts)?;
-            for (i, x) in solutions.iter().enumerate() {
-                let back = emission.back(x)?;
-                for (r, final_block) in first.blocks().iter().enumerate() {
-                    for (scattered, &final_energy) in emission
-                        .amplitudes(r, &back)
-                        .into_iter()
-                        .zip(&final_block.evals)
-                    {
-                        if scattered == Complex::ZERO {
-                            continue;
-                        }
-                        // the energy loss is the excitation energy of the
-                        // final state
-                        let loss = final_energy - energy;
-                        if !opts.elastic && loss.abs() <= opts.elastic_tolerance {
-                            continue;
-                        }
-                        let strength = population * scattered.abs_sqr();
-                        let shape = opts.width.at(opts.broadening, loss);
-                        for (j, &ell) in opts.loss.iter().enumerate() {
-                            intensity[i][j] += strength * line(shape, ell - loss);
-                        }
-                    }
-                }
-            }
-        }
-    }
-    Ok(SpectralCurve2D {
-        omega_in: opts.omega_in.clone(),
-        loss: opts.loss.clone(),
-        intensity,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -529,8 +327,7 @@ mod tests {
     use crate::diagonalization::{DiagOpts, diagonalize};
     use crate::ops::{Elem, Term};
     use crate::spectroscopy::{
-        IncidentLight, ScatteringGeometry, Transition, TransitionKind, incoming_operators,
-        outgoing_operators, rixs, spectroscopy_sectors, xas,
+        IncidentLight, Transition, TransitionKind, incoming_operators, spectroscopy_sectors,
     };
     use crate::testing::{
         Rng, blocks, excitation, fermions, gap, number_operator, random, stepped_grid,
@@ -592,17 +389,6 @@ mod tests {
         (space, h, transition)
     }
 
-    /// Whether `found` is `expected` within `tolerance` times the largest
-    /// expected value.
-    fn agree(found: &[f64], expected: &[f64], tolerance: f64) -> bool {
-        let peak = expected.iter().fold(0.0_f64, |p, &x| p.max(x)).max(1e-300);
-        found.len() == expected.len()
-            && found
-                .iter()
-                .zip(expected)
-                .all(|(x, y)| (x - y).abs() <= tolerance * peak)
-    }
-
     /// The sparse product of a Hamiltonian on a Fock block is the dense
     /// matrix product.
     #[test]
@@ -638,104 +424,6 @@ mod tests {
             }
         }
         assert!(gap(&sparse, &dense) < 1e-13);
-    }
-
-    /// The spectra of the Lanczos path are those of the diagonalization:
-    /// a `d` ion with one electron over a `p` core shell, `270` states
-    /// with one core hole, absorption and scattering.
-    #[test]
-    fn the_lanczos_spectra_are_the_diagonalized_ones() {
-        let (space, h, transition) = ion();
-        let valence = transition.valence.clone();
-        let (first, holes) =
-            spectroscopy_sectors(&space, &h, &h, &transition, &[(valence.as_slice(), 1)])
-                .expect("sectors");
-        assert_eq!(first.iter().map(Sector::len).sum::<usize>(), 10);
-        assert_eq!(holes.iter().map(Sector::len).sum::<usize>(), 270);
-        let opts = DiagOpts::default();
-        let initial = ThermalState::new(
-            diagonalize(&h, &space, &blocks(&first), &opts).expect("initial"),
-            20.0,
-        )
-        .expect("state");
-        let hole = diagonalize(&h, &space, &blocks(&holes), &opts).expect("hole");
-        let light = IncidentLight::Linear {
-            epsilon: [1.0, 0.0, 0.0],
-        };
-        let d_in = incoming_operators(&space, &transition, &light, None)
-            .expect("operators")
-            .remove(0);
-        let d_out = outgoing_operators(
-            &space,
-            &transition,
-            &light,
-            ScatteringGeometry::pi([0.0, 0.0, 1.0], PI / 2.0),
-        )
-        .expect("emission")
-        .remove(0);
-
-        let xas_opts = XasOpts {
-            omega: stepped_grid(8.5, 0.1, 60),
-            edge: 0.0,
-            cutoff: 0.0,
-            broadening: Broadening::Lorentzian(0.3),
-            width: LineWidth::Constant,
-        };
-        let expected = xas(&initial, &hole, &d_in, &xas_opts).expect("xas");
-        let found = xas_lanczos(
-            &initial,
-            &h,
-            &space,
-            &blocks(&holes),
-            &d_in,
-            &xas_opts,
-            &ResolventOpts {
-                tolerance: 1e-11,
-                krylov: 270,
-                ..ResolventOpts::default()
-            },
-        )
-        .expect("xas_lanczos");
-        assert!(expected.intensity.iter().all(|i| i.is_finite()));
-        assert!(expected.intensity.iter().fold(0.0_f64, |p, &x| p.max(x)) > 0.1);
-        assert!(agree(&found.intensity, &expected.intensity, 1e-10));
-
-        let rixs_opts = RixsOpts {
-            omega_in: stepped_grid(9.0, 0.4, 15),
-            loss: stepped_grid(-0.5, 0.1, 61),
-            edge: 0.0,
-            gamma_h: 0.3,
-            cutoff: 0.0,
-            broadening: Broadening::Lorentzian(0.2),
-            width: LineWidth::Constant,
-            elastic: false,
-            elastic_tolerance: 0.05,
-        };
-        let expected = rixs(&initial, &hole, &d_in, &d_out, &rixs_opts).expect("rixs");
-        let found = rixs_lanczos(
-            &initial,
-            &h,
-            &space,
-            &blocks(&holes),
-            &d_in,
-            &d_out,
-            &rixs_opts,
-            &ResolventOpts {
-                tolerance: 1e-11,
-                krylov: 270,
-                ..ResolventOpts::default()
-            },
-        )
-        .expect("rixs_lanczos");
-        let peak = expected
-            .intensity
-            .iter()
-            .flatten()
-            .fold(0.0_f64, |p, &x| p.max(x));
-        assert!(peak > 1e-3);
-        for (a, b) in found.intensity.iter().zip(&expected.intensity) {
-            assert!(agree(a, b, 1e-10));
-        }
     }
 
     /// What cannot serve is refused: a non-Hermitian Hamiltonian, a

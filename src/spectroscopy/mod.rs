@@ -8,7 +8,8 @@
 
 mod common;
 mod light;
-mod resolvent_spectra;
+mod resolvent_absorption;
+mod resolvent_emission;
 mod rixs;
 mod sectors;
 mod transient;
@@ -30,7 +31,8 @@ pub use vibronic::CoreHolePhonon;
 pub use xas::XasOpts;
 pub use xps::XpsOpts;
 
-pub use resolvent_spectra::{rixs_lanczos, xas_lanczos};
+pub use resolvent_absorption::xas_lanczos;
+pub use resolvent_emission::rixs_lanczos;
 pub use rixs::rixs;
 pub use sectors::spectroscopy_sectors;
 pub use transient::{rixs_transient, xas_transient};

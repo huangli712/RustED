@@ -16,6 +16,7 @@ mod kramers;
 mod point_group;
 mod registry;
 mod su2;
+mod su2_coupling;
 mod su2_reduced;
 mod sun;
 mod time_reversal;

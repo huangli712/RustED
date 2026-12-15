@@ -21,7 +21,7 @@ use crate::ops::Elem;
 
 use crate::symmetry::su2::{Su2, Su2Member};
 
-use crate::symmetry::su2::lowering;
+use crate::symmetry::su2_coupling::lowering;
 
 /// The amplitudes whose absolute value falls below this value are
 /// dropped.
