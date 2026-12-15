@@ -59,8 +59,9 @@
 //! exact and the partial diagonalization and the thermal states,
 //! `entanglement` the reduced density matrices and the entropies,
 //! `statmech` the level statistics and the diagonal ensemble of a quench,
-//! `krylov_spectrum` the Krylov dynamics at zero and at low temperature,
-//! the transport coefficients and the machinery the samplers share,
+//! `krylov` the plan of a Krylov call that the Krylov spectra and the
+//! samplers share, `krylov_spectrum` the Krylov dynamics at zero and at
+//! low temperature and the transport coefficients,
 //! `stochastic` the finite-temperature Lanczos, the canonical TPQ and the
 //! Krylov dynamics by sampling, `greens` and `correlation` the Green's and
 //! Lehmann correlation functions, the response functions and the static
@@ -93,6 +94,7 @@ mod error;
 mod greens;
 mod grid;
 mod iterative;
+mod krylov;
 mod krylov_spectrum;
 mod lineshape;
 mod models;
@@ -127,7 +129,7 @@ pub use diagonalization::{
     BlockSpectrum, DiagOpts, Diagonalized, GroundSubspace, PartialBlock, PartialSpectrum,
     PartialThermalState, ThermalState, TruncatedThermal,
 };
-pub use dmft::{DmftHistory, DmftOpts, DmftStep, ScDmftOpts, ScDmftResult, ScDmftStep};
+pub use dmft::{DmftHistory, DmftOpts, DmftStep, ScDmftHistory, ScDmftOpts, ScDmftStep};
 pub use error::Error;
 pub use greens::{
     AnomalousGreen, AnomalousOpts, ContourBranch, ContourGreen, LehmannOpts, LehmannTerms,
@@ -137,10 +139,11 @@ pub use iterative::{
     ArnoldiOpts, ArnoldiResolvent, EigenMethod, Eigenpairs, EigensolverOpts, Propagated,
     PropagatorOpts, ResolventOpts,
 };
-pub use krylov_spectrum::{
-    Drude, Dynamics, DynamicsLowOpts, DynamicsTerminator, DynamicsZeroOpts, SampleEstimate,
-    StartKind, Transport, TransportOpts,
+pub use krylov::{
+    Dynamics, DynamicsLowOpts, DynamicsTerminator, DynamicsZeroOpts, SampleEstimate, StartKind,
 };
+
+pub use krylov_spectrum::{Drude, Transport, TransportOpts};
 pub use lineshape::{Broadening, LineWidth};
 pub use models::{
     BathCoupling, Bond, Exchange, Heisenberg, Hopping, KanamoriParams, Kondo, Lattice,

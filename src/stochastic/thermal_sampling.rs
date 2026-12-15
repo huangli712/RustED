@@ -24,13 +24,13 @@ use crate::iterative::tridiagonalize;
 use crate::lineshape::line;
 use crate::vector::inner;
 
-use crate::krylov_spectrum::Held;
-use crate::krylov_spectrum::{Call, Lines};
-use crate::krylov_spectrum::{Jump, Place, Places};
+use crate::krylov::Held;
+use crate::krylov::{Call, Lines};
+use crate::krylov::{Jump, Place, Places};
 
-use crate::krylov_spectrum::{admitted, counted};
-use crate::krylov_spectrum::{gaussian_start, over, uncountable};
-use crate::krylov_spectrum::{jump_of, lines_bytes};
+use crate::krylov::{admitted, counted};
+use crate::krylov::{gaussian_start, over, uncountable};
+use crate::krylov::{jump_of, lines_bytes};
 
 /// The options of `dynamics_thermal`.
 #[derive(Clone, Debug, PartialEq)]
@@ -336,7 +336,7 @@ mod tests {
     };
 
     use crate::dense::Matrix;
-    use crate::krylov_spectrum::{DynamicsTerminator, DynamicsZeroOpts, Engine, Limits};
+    use crate::krylov::{DynamicsTerminator, DynamicsZeroOpts, Engine, Limits};
     use crate::testing::hubbard;
 
     use crate::shard::Shard;
@@ -348,8 +348,8 @@ mod tests {
     use crate::iterative::tridiagonalize;
     use crate::vector::inner;
 
-    use crate::krylov_spectrum::{Held, gaussian_start};
-    use crate::krylov_spectrum::{Places, jump_of};
+    use crate::krylov::{Held, gaussian_start};
+    use crate::krylov::{Places, jump_of};
 
     /// `sum_j e^{-beta (theta_j - shift)} |j><j|` over the Ritz states
     /// of the Krylov `space`, densely on the states of its block.

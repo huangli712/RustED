@@ -30,23 +30,23 @@ pub use ftlm::ftlm;
 pub use ltlm::ltlm;
 pub use tpq::canonical_tpq;
 
-use crate::krylov_spectrum::{
+use crate::krylov::{
     Call, Dynamics, DynamicsTerminator, Engine, Held, Kept, Limits, Operators, Part, Path,
     SampleEstimate, StartKind, Words,
 };
 
-pub(crate) use draw::{Draw, Plan, Temperatures};
+use draw::{Draw, Plan, Temperatures};
 
-use crate::krylov_spectrum::{
+use crate::krylov::{
     check_betas, check_broadening, check_frequency, check_krylov, distinct, gaussian_start, over,
     path, sample_peak, small_problem, splice, uncountable,
 };
 
-pub(crate) use draw::{
+use draw::{
     admit_draws, draw_all, quantities, refused, rescaled, samples_of, stratified, stratum_totals,
 };
 
-pub(crate) use thermal_sampling::{Sample, take_blocks};
+use thermal_sampling::{Sample, take_blocks};
 
 #[cfg(test)]
-use crate::krylov_spectrum::at_once;
+use crate::krylov::at_once;
