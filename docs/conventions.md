@@ -2997,7 +2997,7 @@ test was added, removed or renamed.
 
 ## Errors
 
-Caller errors are values of `rusted::Error`, never panics:
+Caller errors are values of `rusted::error::Error`, never panics:
 `InvalidInput`, `DimensionOverflow`, `CapacityExceeded`,
 `HermiticityViolation` and `NotConverged`. Assertions are reserved for
 internal invariants and for programming errors such as an index out of
