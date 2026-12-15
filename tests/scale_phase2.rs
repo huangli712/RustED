@@ -45,35 +45,35 @@ use std::time::Instant;
 
 use std::f64::consts::PI;
 
-use rusted::BlockBasis;
-use rusted::Charge;
-use rusted::DynamicsZeroOpts;
-use rusted::EigensolverOpts;
-use rusted::FactorId;
-use rusted::Heisenberg;
-use rusted::Hopping;
-use rusted::Lattice;
-use rusted::LtlmOpts;
-use rusted::Model;
-use rusted::Sector;
-use rusted::SpinComponent;
-use rusted::StartKind;
-use rusted::TimeReversal;
-use rusted::TpqOpts;
-use rusted::Translation;
-use rusted::Translation2D;
-use rusted::TransportOpts;
+use rusted::basis::Charge;
+use rusted::basis::FactorId;
+use rusted::basis::Sector;
+use rusted::blocks::BlockBasis;
+use rusted::iterative::EigensolverOpts;
+use rusted::krylov::DynamicsZeroOpts;
+use rusted::krylov::StartKind;
+use rusted::models::Heisenberg;
+use rusted::models::Hopping;
+use rusted::models::Lattice;
+use rusted::models::Model;
+use rusted::ops::SpinComponent;
+use rusted::spectra::TransportOpts;
+use rusted::stochastic::LtlmOpts;
+use rusted::stochastic::TpqOpts;
+use rusted::symmetry::TimeReversal;
+use rusted::symmetry::Translation;
+use rusted::symmetry::Translation2D;
 
-use rusted::bond_kinetic;
-use rusted::canonical_tpq;
-use rusted::conductivity;
-use rusted::diagonalize_lowest;
-use rusted::dynamics_zero;
-use rusted::heisenberg_model;
-use rusted::hubbard_lattice;
-use rusted::lattice_current;
-use rusted::ltlm;
-use rusted::spin_scattering;
+use rusted::diagonalization::diagonalize_lowest;
+use rusted::models::bond_kinetic;
+use rusted::models::heisenberg_model;
+use rusted::models::hubbard_lattice;
+use rusted::models::lattice_current;
+use rusted::ops::spin_scattering;
+use rusted::spectra::conductivity;
+use rusted::spectra::dynamics_zero;
+use rusted::stochastic::canonical_tpq;
+use rusted::stochastic::ltlm;
 
 /// The ground state of the `Sz = 0` sector of the ring of 22 spins
 /// `1/2`, 705,432 states, and the three states the enumeration keeps

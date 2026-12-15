@@ -7,12 +7,20 @@
 //
 
 use fir::complex::Complex;
-use rusted::{
-    BathMethod, DmftOpts, EigensolverOpts, Elem, Error, Expr, Factor, FactorId, FullSpectrumSolver,
-    ImpurityInput, ImpuritySolver, LanczosSolver, Matrix, SolverMode, Space, Spin,
+
+use rusted::basis::{Factor, FactorId, Space, Spin};
+use rusted::dense::Matrix;
+use rusted::dmft::DmftOpts;
+use rusted::error::Error;
+use rusted::iterative::EigensolverOpts;
+use rusted::ops::{Elem, Expr};
+use rusted::solver::{
+    BathMethod, FullSpectrumSolver, ImpurityInput, ImpuritySolver, LanczosSolver, SolverMode,
 };
 
-use rusted::{bethe_delta, bethe_dmft, iomega, uniform_grid};
+use rusted::dmft::{bethe_delta, bethe_dmft};
+use rusted::greens::iomega;
+use rusted::grid::uniform_grid;
 
 /// `max |a - b|` over the matrices of the two lists.
 fn away(a: &[Matrix], b: &[Matrix]) -> f64 {
@@ -135,7 +143,7 @@ fn the_full_spectrum_is_reproduced_when_nothing_is_left_out() {
         ..Default::default()
     };
     let (found, report) = exact.solve_with_report(&input).expect("the solution");
-    let figures = |found: &rusted::ImpurityOutput| {
+    let figures = |found: &rusted::solver::ImpurityOutput| {
         [
             ("g_iw", away(&found.g_iw, &full.g_iw)),
             ("sigma_iw", away(&found.sigma_iw, &full.sigma_iw)),

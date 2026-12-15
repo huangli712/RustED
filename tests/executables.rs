@@ -14,21 +14,37 @@ use std::path::Path;
 use std::process::Command;
 
 use fir::complex::Complex;
-use rusted::{
-    BathMethod, BlockBasis, Broadening, Charge, CoulombTensor, CrystalField, DiagOpts,
-    Diagonalized, DmftHistory, DmftOpts, Elem, Error, Expr, Factor, FactorId, FullSpectrumSolver,
-    Heisenberg, ImpurityInput, ImpurityOutput, ImpuritySolver, IncidentLight, InterShell,
-    KanamoriParams, LanczosReport, LanczosSolver, LehmannOpts, LineWidth, Matrix, Model,
-    PolarizationAnalyzer, RixsOpts, ScatteringGeometry, Sector, SlaterShell, SlaterShells,
-    SolverMode, Space, SpectralQuench, Spin, Term, ThermalState, Transition, TransitionKind,
+use rusted::atomic::{CoulombTensor, CrystalField, InterShell, SlaterShell, SlaterShells};
+use rusted::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
+use rusted::blocks::BlockBasis;
+use rusted::dense::Matrix;
+use rusted::diagonalization::{DiagOpts, Diagonalized, ThermalState};
+use rusted::dmft::{DmftHistory, DmftOpts};
+use rusted::error::Error;
+use rusted::greens::LehmannOpts;
+use rusted::lineshape::{Broadening, LineWidth};
+use rusted::models::{Heisenberg, KanamoriParams, Model};
+use rusted::ops::{Elem, Expr, Term};
+use rusted::realtime::SpectralQuench;
+use rusted::solver::{
+    BathMethod, FullSpectrumSolver, ImpurityInput, ImpurityOutput, ImpuritySolver, LanczosReport,
+    LanczosSolver, SolverMode,
+};
+use rusted::spectroscopy::{
+    IncidentLight, PolarizationAnalyzer, RixsOpts, ScatteringGeometry, Transition, TransitionKind,
     XasOpts,
 };
 
-use rusted::{
-    bethe_delta, bethe_dmft, coulomb_expr, crystal_field, diagonalize, heisenberg_model,
-    hubbard_atom, hubbard_chain, hubbard_dimer, incoming_operators, iomega, kanamori_cluster,
-    lehmann_single, outgoing_operators, rixs, spectroscopy_sectors, spin_orbit, uniform_grid,
-    wigner_3j, xas,
+use rusted::atomic::{coulomb_expr, crystal_field, spin_orbit, wigner_3j};
+use rusted::diagonalization::diagonalize;
+use rusted::dmft::{bethe_delta, bethe_dmft};
+use rusted::greens::{iomega, lehmann_single};
+use rusted::grid::uniform_grid;
+use rusted::models::{
+    heisenberg_model, hubbard_atom, hubbard_chain, hubbard_dimer, kanamori_cluster,
+};
+use rusted::spectroscopy::{
+    incoming_operators, outgoing_operators, rixs, spectroscopy_sectors, xas,
 };
 
 /// The command line of the reference file of `rusted-dmft`.

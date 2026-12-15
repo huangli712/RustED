@@ -13,10 +13,11 @@
 //! and record the seconds and the peak memory in `benches/log.md`.
 
 use fir::complex::Complex;
-use rusted::{
-    BathMethod, EigensolverOpts, Elem, Expr, Factor, FactorId, ImpurityInput, LanczosSolver,
-    Matrix, SolverMode, Space, Spin,
-};
+use rusted::basis::{Factor, FactorId, Space, Spin};
+use rusted::dense::Matrix;
+use rusted::iterative::EigensolverOpts;
+use rusted::ops::{Elem, Expr};
+use rusted::solver::{BathMethod, ImpurityInput, LanczosSolver, SolverMode};
 
 /// Twelve bath levels per spin: twenty-four bath modes and the
 /// impurity, 26 modes and `2^26` states, the largest block of 2,944,656

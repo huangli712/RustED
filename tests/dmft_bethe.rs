@@ -7,12 +7,16 @@
 //
 
 use fir::complex::Complex;
-use rusted::{
-    BathMethod, DmftOpts, DmftStep, Elem, Expr, Factor, FactorId, FullSpectrumSolver,
-    ImpurityInput, Matrix, SolverMode, Space, Spin,
-};
+use rusted::basis::{Factor, FactorId, Space, Spin};
+use rusted::dense::Matrix;
+use rusted::dmft::{DmftOpts, DmftStep};
+use rusted::ops::{Elem, Expr};
+use rusted::solver::{BathMethod, FullSpectrumSolver, ImpurityInput, SolverMode};
 
-use rusted::{bethe_delta, bethe_dmft, bethe_g, constant, iomega, uniform_grid};
+use rusted::dmft::{bethe_delta, bethe_dmft, bethe_g};
+use rusted::greens::iomega;
+use rusted::grid::uniform_grid;
+use rusted::ops::constant;
 
 /// The settings of the loop: the tolerance `1e-10`, the mixing `0.5`.
 fn opts() -> DmftOpts {

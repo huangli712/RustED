@@ -10,12 +10,16 @@
 use std::f64::consts::PI;
 
 use fir::complex::Complex;
-use rusted::{
-    BlockBasis, Charge, DiagOpts, Diagonalized, Elem, Expr, Factor, FactorId, Heisenberg, Matrix,
-    Model, Projection, Sector, Space, Spin,
-};
+use rusted::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
+use rusted::blocks::{BlockBasis, Projection};
+use rusted::dense::Matrix;
+use rusted::diagonalization::{DiagOpts, Diagonalized};
+use rusted::models::{Heisenberg, Model};
+use rusted::ops::{Elem, Expr};
 
-use rusted::{constant, diagonalize, heisenberg_model};
+use rusted::diagonalization::diagonalize;
+use rusted::models::heisenberg_model;
+use rusted::ops::constant;
 
 /// The bonds of the ring (`closed`) or of the open chain of `sites`
 /// sites: `(i, i + 1, j_ex, delta)` on every nearest-neighbour pair.

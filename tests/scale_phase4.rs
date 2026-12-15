@@ -59,21 +59,21 @@ use std::time::Instant;
 use std::f64::consts::LN_2;
 
 use fir::complex::Complex;
-use rusted::BlockBasis;
-use rusted::Charge;
-use rusted::EigensolverOpts;
-use rusted::Elem;
-use rusted::Exchange;
-use rusted::Expr;
-use rusted::FactorId;
-use rusted::Lattice;
-use rusted::Model;
-use rusted::Sector;
-use rusted::StateOpts;
+use rusted::basis::Charge;
+use rusted::basis::FactorId;
+use rusted::basis::Sector;
+use rusted::blocks::BlockBasis;
+use rusted::iterative::EigensolverOpts;
+use rusted::models::Exchange;
+use rusted::models::Lattice;
+use rusted::models::Model;
+use rusted::ops::Elem;
+use rusted::ops::Expr;
+use rusted::realtime::StateOpts;
 
-use rusted::diagonalize_lowest;
-use rusted::evolve_quench;
-use rusted::heisenberg_lattice;
+use rusted::diagonalization::diagonalize_lowest;
+use rusted::models::heisenberg_lattice;
+use rusted::realtime::evolve_quench;
 
 /// The exchange and the anisotropy before the quench, `1` and `1` after
 /// it: the `S^z S^z` exchange `1` and the planar one `0.4` before.
