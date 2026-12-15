@@ -376,6 +376,7 @@ mod tests {
     use crate::greens::lehmann_single;
     use crate::models::hubbard_chain;
     use crate::ops::constant;
+
     use crate::testing::{atom, dense_weights, gauss, hubbard, ordered_diagonal, thermal};
 
     /// The coefficient matrix `a_ij` of a quadratic operator
