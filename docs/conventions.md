@@ -525,9 +525,10 @@ compared them with the outputs of `EDRIXS 0.4.0`.
 
 `atom_data(element, key)`, `edge_data`, `edge_data_all`, `atomic_elements`
 and `atom_keys` (`src/atomic/atom_data.rs`) read the atomic data of
-EDRIXS built into the crate: the table embedded as `TEXT` in
-`src/atomic/atom_table.rs`, parsed at the first call and kept, 62
-elements, 11,876 configurations and 1,411 edges. The numbers are those
+EDRIXS built into the crate: the table of `src/atomic/atom_table.txt`,
+embedded as `TEXT` by `src/atomic/atom_table.rs`, parsed at the first
+call and kept, 62 elements, 11,876 configurations and 1,411 edges. The
+numbers are those
 of the Cowan code (`rcn31`), relativistic Hartree-Fock values of the
 free ions in eV, as EDRIXS 0.4.0 holds them in
 `edrixs/atom_data/<Symbol>.json`
@@ -1781,7 +1782,7 @@ bit for bit, once its parts are put together.
 
 ## Dynamical correlation functions
 
-The engine of the continued fraction, in `src/krylov_spectrum/`, gives
+The engine of the continued fraction, in `src/krylov/`, gives
 the spectra of two operators `a` and `b`, the Fourier transform of the
 correlation `<a(t) b^dag>`, on a grid of frequencies, every line
 broadened by the Lorentzian of a half width `broadening` and of unit
@@ -2090,7 +2091,7 @@ and takes the Matsubara data only.
 lattice loop of the superconducting impurity: `bethe_sc_dmft(input,
 t, opts)` with the
 `ScImpurityInput` of the first iteration and `ScDmftOpts { dmft:
-DmftOpts, pairing_seed: Matrix }`; it returns `ScDmftResult { steps,
+DmftOpts, pairing_seed: Matrix }`; it returns `ScDmftHistory { steps,
 converged }`, a `ScDmftStep` per iteration with the Weiss field seen
 `[Delta | Delta_s]`, the Nambu Green's function and self-energy, the new
 Weiss field, its anomalous part, the pairing order parameter, the
@@ -2133,7 +2134,7 @@ occupations, the residual and the deviation of the bath.
   one fixed point (the numbers in `benches/log.md`).
 ## Finite-temperature Lanczos impurity solver
 
-`LanczosSolver` (`src/solver/lanczos_solver.rs`) is the impurity solver
+`LanczosSolver` (`src/solver/lanczos.rs`) is the impurity solver
 for an impurity whose full spectrum is out of reach:
 `SolverMode::Lanczos` in the input, and `solve_with_report(input)`
 returns the `LanczosReport` beside the output. The Matsubara and the
