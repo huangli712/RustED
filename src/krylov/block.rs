@@ -2,9 +2,9 @@
 // Project : RustED (风荷)
 // File    : src/krylov/block.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : how a call of the stochastic methods takes its blocks: the
-//           path of a block, the limits of a call and what it holds, the
-//           start vectors handled at once and the tasks run over them
+// Purpose : how a call of the stochastic methods takes its blocks: the limits
+//           of a call and what it holds, the start vectors handled at once and the
+//           tasks run over them
 //
 
 use std::f64::consts::TAU;
@@ -27,66 +27,6 @@ use crate::budget::dense;
 use crate::rng::mixed;
 use crate::vector::{normalize, project};
 
-/// How the start vectors of a block are handled: the Krylov basis kept,
-/// or the three-term recurrence without it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Path {
-    /// The Krylov basis of every start vector is kept and
-    /// reorthogonalized: the exponentials are exact for a Krylov
-    /// dimension equal to the dimension of the block.
-    Basis,
-
-    /// The three-term recurrence alone, the vectors regenerated for the
-    /// exponentials: the approximation of `Tridiagonal`.
-    Free,
-}
-
-impl Path {
-    /// Block vectors one start vector holds at its peak: the stored
-    /// basis and its working vectors, `krylov + max(6, betas +
-    /// observables + 2)` of them; the start vector, the three vectors of
-    /// the free recurrence and a working one, five, with every
-    /// exponential and every image of an observable added when there are
-    /// observables.
-    fn vectors(self, krylov: usize, betas: usize, observables: usize) -> usize {
-        match self {
-            Path::Basis => krylov + 6.max(betas + observables + 2),
-            Path::Free => {
-                5 + if observables == 0 {
-                    0
-                } else {
-                    betas + observables
-                }
-            }
-        }
-    }
-
-    /// Block vectors the admission of the path counts against the
-    /// budget: the Krylov basis of the stored path; the vectors of the
-    /// free recurrence that it allocates, the exponentials and the images
-    /// included when there are observables.
-    pub(crate) fn admitted(self, krylov: usize, betas: usize, observables: usize) -> usize {
-        match self {
-            Path::Basis => krylov,
-            Path::Free => self.vectors(krylov, betas, observables),
-        }
-    }
-
-    /// The bytes of the admitted vectors of a start vector of a block of
-    /// `dim` states, saturated.
-    pub(crate) fn bytes(
-        self,
-        dim: usize,
-        krylov: usize,
-        betas: usize,
-        observables: usize,
-    ) -> usize {
-        self.admitted(krylov, betas, observables)
-            .saturating_mul(dim)
-            .saturating_mul(size_of::<Complex>())
-    }
-}
-
 /// The bytes one call may hold: at its peak, and the part of it the
 /// operators built for its blocks may hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,7 +39,6 @@ pub(crate) struct Limits {
     /// budget.
     pub(crate) resident: usize,
 }
-
 impl Limits {
     /// The limits of a call with the `budget` for the vectors.
     ///
@@ -129,7 +68,6 @@ pub(crate) struct Held {
     /// blocks.
     pub(crate) kept: usize,
 }
-
 impl Held {
     /// The allowances of the next operator of a block: what is left of
     /// the limits beside what is held, the peak one and the resident one.
@@ -214,7 +152,6 @@ pub(crate) struct Operators<'a> {
     /// Bytes of the observables charged to what the call holds.
     ops_resident: usize,
 }
-
 impl Operators<'_> {
     /// The Hamiltonian `h`, then the `observables`, each built within
     /// what the call `held` holds already against the `limits`; the
@@ -273,57 +210,6 @@ impl Operators<'_> {
         held.resident -= action_bytes + ops_resident;
         held.kept -= ops_bytes;
     }
-}
-
-/// The path of a block of `dim` states whose start vectors take at most
-/// `krylov` Krylov vectors, `betas` inverse temperatures and
-/// `observables` observables: the stored basis when it fits the
-/// `budget`, otherwise the free recurrence when its vectors do.
-///
-/// # Errors
-/// Returns `Error::CapacityExceeded` when neither fits, the Krylov basis
-/// requested against the budget.
-pub(crate) fn path(
-    dim: usize,
-    krylov: usize,
-    betas: usize,
-    observables: usize,
-    budget: usize,
-) -> Result<Path, Error> {
-    let basis = Path::Basis.bytes(dim, krylov, betas, observables);
-    if basis <= budget {
-        return Ok(Path::Basis);
-    }
-    let free = Path::Free.bytes(dim, krylov, betas, observables);
-    if free <= budget {
-        return Ok(Path::Free);
-    }
-    Err(Error::CapacityExceeded {
-        requested: basis,
-        limit: budget,
-    })
-}
-
-/// The bytes one start vector of the block holds at its peak: the
-/// vectors of its path, each of the dimension of the block, the
-/// small dense problem of the spectral measure with the copies of
-/// `eigh`, and for a block projected by a structured form the two
-/// vectors over the states of its sector the product needs, the lifted
-/// start vector and its image.
-///
-/// Returns `None` when it does not fit a `usize`.
-pub(crate) fn sample_peak(
-    action: &Action,
-    krylov: usize,
-    path: Path,
-    betas: usize,
-    observables: usize,
-) -> Option<usize> {
-    path.vectors(krylov, betas, observables)
-        .checked_mul(action.dim())?
-        .checked_mul(size_of::<Complex>())?
-        .checked_add(dense(krylov, krylov, EIGH_COPIES + 1))?
-        .checked_add(action.lifted_bytes()?)
 }
 
 /// `Error::CapacityExceeded` for a count that does not fit a `usize`:

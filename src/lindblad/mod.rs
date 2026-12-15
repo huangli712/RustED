@@ -6,8 +6,11 @@
 //
 
 mod master;
+mod runge_kutta;
 
-pub use master::{Lindblad, LindbladOpts};
+pub use master::Lindblad;
+
+pub use runge_kutta::LindbladOpts;
 
 pub use master::LINDBLAD_MAX_DIM;
 
