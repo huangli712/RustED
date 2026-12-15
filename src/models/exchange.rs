@@ -168,6 +168,8 @@ fn moriya(a: FactorId, b: FactorId, vector: &[f64; 3], dm: f64) -> Vec<Term> {
 mod tests {
     use super::*;
 
+    use crate::basis::Sector;
+
     use crate::testing::{agree, whole_spectrum};
 
     /// The dimer with a Dzyaloshinskii-Moriya vector has the levels
