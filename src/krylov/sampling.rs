@@ -29,7 +29,7 @@ use super::jump::{cached, jump_of};
 ///
 /// Returns the errors of the allowances of the call, of `jump_of`, of the
 /// places of the blocks, of `Jump::apply` and of `spectrum`.
-pub(crate) fn spectra(
+pub(crate) fn start_spectra(
     call: &Call<'_>,
     blocks: &[BlockBasis],
     a: &Expr,

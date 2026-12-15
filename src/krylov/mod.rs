@@ -34,4 +34,4 @@ pub(crate) use block::{gaussian_start, over, path, sample_peak, small_problem, u
 pub(crate) use continued::lines_bytes;
 pub(crate) use jump::jump_of;
 pub(crate) use parts::{distinct, splice};
-pub(crate) use sampling::spectra;
+pub(crate) use sampling::start_spectra;
