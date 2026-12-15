@@ -14,17 +14,24 @@ mod ftlm_block;
 mod ftlm_reduce;
 mod ftlm_shard;
 mod ftlm_tail;
+mod ftlm_types;
 mod ltlm;
+mod ltlm_block;
+mod ltlm_reduce;
+mod ltlm_types;
 mod thermal_sampling;
 mod tpq;
+mod tpq_block;
+mod tpq_reduce;
+mod tpq_types;
 
 pub use dynamics_thermal::{DynamicsPart, dynamics_merge, dynamics_thermal, dynamics_thermal_part};
-pub use ftlm::{Ftlm, FtlmOpts};
 pub use ftlm_shard::{FtlmPart, ftlm_merge, ftlm_part};
 pub use ftlm_tail::ftlm_tail;
-pub use ltlm::{Ltlm, LtlmOpts};
+pub use ftlm_types::{Ftlm, FtlmOpts};
+pub use ltlm_types::{Ltlm, LtlmOpts};
 pub use thermal_sampling::DynamicsThermalOpts;
-pub use tpq::{Tpq, TpqOpts, TpqState};
+pub use tpq_types::{Tpq, TpqOpts, TpqState};
 
 pub use ftlm::ftlm;
 pub use ltlm::ltlm;

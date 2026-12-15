@@ -25,14 +25,14 @@ use super::at_once;
 #[cfg(test)]
 use super::sample_peak;
 
-use super::ftlm::{Contribution, Ftlm, FtlmCall, FtlmOpts, Progression};
 use super::ftlm_block::Whole;
 use super::ftlm_reduce::{Source, ftlm_reduction_bytes};
+use super::ftlm_types::{Contribution, Ftlm, FtlmCall, FtlmOpts, Progression};
 use super::{Kept, Part, Words};
 
-use super::ftlm::{check_ftlm, contribution_bytes};
 use super::ftlm_block::take_block_ftlm;
 use super::ftlm_reduce::assemble;
+use super::ftlm_types::{check_ftlm, contribution_bytes};
 use super::{distinct, samples_of, splice};
 
 /// How `ftlm_merge` names a start vector and its rows.
@@ -472,8 +472,10 @@ mod tests {
     };
 
     use super::super::Path;
-    use super::super::ftlm::{DISPATCHED, Run, ftlm, ftlm_as, ftlm_within};
+    use super::super::ftlm::{ftlm, ftlm_as, ftlm_within};
     use super::super::ftlm_tail::{Tail, tail_as};
+    use super::super::ftlm_types::DISPATCHED;
+    use super::super::ftlm_types::Run;
 
     /// Through the entries the rows path and the transition table give
     /// the same sums and the same tail: the unit vectors of the sectors of

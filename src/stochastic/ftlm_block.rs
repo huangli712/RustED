@@ -17,10 +17,10 @@ use crate::rng::Noise;
 use crate::iterative::{tridiagonalize, tridiagonalize_free};
 use crate::rng::mixed;
 
-use super::ftlm::{Contribution, FtlmCall, Progression};
+use super::ftlm_types::{Contribution, FtlmCall, Progression};
 use super::{Held, Limits, Path, StartKind};
 
-use super::ftlm::{contribution_bytes, note};
+use super::ftlm_types::{contribution_bytes, note};
 use super::{over, path, sample_peak, small_problem, uncountable};
 
 /// What the call without shards holds before the block under way of a
@@ -342,7 +342,7 @@ mod tests {
         close_loosely, fock_blocks, hubbard, hubbard_ring, ring_symmetries, total_number,
     };
 
-    use super::super::ftlm::FtlmOpts;
+    use super::super::ftlm_types::FtlmOpts;
 
     use super::super::ftlm::ftlm;
 

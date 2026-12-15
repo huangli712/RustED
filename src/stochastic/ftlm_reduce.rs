@@ -9,7 +9,7 @@ use std::mem::size_of;
 
 use crate::error::Error;
 
-use super::ftlm::{Contribution, Ftlm};
+use super::ftlm_types::{Contribution, Ftlm};
 
 use super::SampleEstimate;
 

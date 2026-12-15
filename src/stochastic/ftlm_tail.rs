@@ -16,11 +16,11 @@ use crate::ops::{Action, Expr};
 
 use crate::iterative::{tridiagonalize, tridiagonalize_free};
 
-use super::ftlm::{FtlmOpts, Run};
+use super::ftlm_types::{FtlmOpts, Run};
 use super::{Held, Limits, Path, SampleEstimate, StartKind};
 
-use super::ftlm::{check_ftlm, note};
 use super::ftlm_block::uniform_or_basis_start;
+use super::ftlm_types::{check_ftlm, note};
 use super::{over, path, sample_peak, small_problem, uncountable};
 
 /// What `ftlm_tail` measures: the threshold of every block, the shift
@@ -253,7 +253,7 @@ mod tests {
 
     use crate::testing::{close_loosely, fock_blocks, hubbard, table_bytes};
 
-    use super::super::ftlm::DISPATCHED;
+    use super::super::ftlm_types::DISPATCHED;
 
     /// The tail is the dense mass above the thresholds: exact with the
     /// unit basis vectors, within four standard errors with random starts
