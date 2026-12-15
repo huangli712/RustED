@@ -14,11 +14,15 @@
 //! `rusted quench --help` lists the keys.
 
 use fir::complex::Complex;
-use rusted::{
-    BlockBasis, Charge, DiagOpts, Elem, Expr, FactorId, Model, Sector, SpectralQuench, Term,
-};
+use rusted::basis::{Charge, FactorId, Sector};
+use rusted::blocks::BlockBasis;
+use rusted::diagonalization::DiagOpts;
+use rusted::models::Model;
+use rusted::ops::{Elem, Expr, Term};
+use rusted::realtime::SpectralQuench;
 
-use rusted::{hubbard_atom, hubbard_dimer, uniform_grid};
+use rusted::grid::uniform_grid;
+use rusted::models::{hubbard_atom, hubbard_dimer};
 
 use crate::cli::{Key, Kind};
 
@@ -86,7 +90,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         return Err(format!("--t-max is positive, got {t_max}"));
     }
     // the message of an error of the library
-    let message = |error: rusted::Error| error.to_string();
+    let message = |error: rusted::error::Error| error.to_string();
     // the model at the interaction `u`: the same before and after the quench
     let make = |u: f64| -> Result<Model, String> {
         match settings.text("model")? {

@@ -20,12 +20,15 @@
 
 use std::f64::consts::PI;
 
-use rusted::{
-    BlockBasis, Broadening, DiagOpts, FactorId, LineWidth, PolarizationAnalyzer, RixsOpts,
-    ScatteringGeometry, Sector, ThermalState, XasOpts,
-};
+use rusted::basis::{FactorId, Sector};
+use rusted::blocks::BlockBasis;
+use rusted::diagonalization::{DiagOpts, ThermalState};
+use rusted::lineshape::{Broadening, LineWidth};
+use rusted::spectroscopy::{PolarizationAnalyzer, RixsOpts, ScatteringGeometry, XasOpts};
 
-use rusted::{diagonalize, spectroscopy_sectors, uniform_grid};
+use rusted::diagonalization::diagonalize;
+use rusted::grid::uniform_grid;
+use rusted::spectroscopy::spectroscopy_sectors;
 
 use crate::cli::{Key, Kind};
 
@@ -190,7 +193,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         return Ok(());
     };
     // the message of an error of the library
-    let message = |error: rusted::Error| error.to_string();
+    let message = |error: rusted::error::Error| error.to_string();
     let reals = |name: &str| -> Result<Vec<f64>, String> {
         settings
             .list(name)?

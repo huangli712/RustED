@@ -14,14 +14,16 @@
 //! `rusted impurity --help` lists the keys.
 
 use fir::complex::Complex;
-use rusted::{
-    BlockBasis, Charge, DiagOpts, FactorId, KanamoriParams, LehmannOpts, Sector, ThermalState,
-};
+use rusted::basis::{Charge, FactorId, Sector};
+use rusted::blocks::BlockBasis;
+use rusted::diagonalization::{DiagOpts, ThermalState};
+use rusted::greens::LehmannOpts;
+use rusted::models::KanamoriParams;
 
-use rusted::{
-    diagonalize, hubbard_atom, hubbard_chain, hubbard_dimer, iomega, kanamori_cluster,
-    lehmann_single, uniform_grid,
-};
+use rusted::diagonalization::diagonalize;
+use rusted::greens::{iomega, lehmann_single};
+use rusted::grid::uniform_grid;
+use rusted::models::{hubbard_atom, hubbard_chain, hubbard_dimer, kanamori_cluster};
 
 use crate::cli::{Key, Kind};
 
@@ -170,7 +172,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         ));
     }
     // the message of an error of the library
-    let message = |error: rusted::Error| error.to_string();
+    let message = |error: rusted::error::Error| error.to_string();
     let model = match settings.text("model")? {
         "atom" => hubbard_atom(u, mu),
         "dimer" => hubbard_dimer(t, u, mu),

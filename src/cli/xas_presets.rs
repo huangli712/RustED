@@ -7,16 +7,17 @@
 //
 
 use fir::complex::Complex;
-use rusted::{
-    CoulombTensor, CrystalField, Diagonalized, Elem, Expr, Factor, FactorId, IncidentLight,
-    InterShell, Matrix, RixsOpts, ScatteringGeometry, SlaterShell, SlaterShells, Space, Spin, Term,
-    ThermalState, Transition, TransitionKind, XasOpts,
+use rusted::atomic::{CoulombTensor, CrystalField, InterShell, SlaterShell, SlaterShells};
+use rusted::basis::{Factor, FactorId, Space, Spin};
+use rusted::dense::Matrix;
+use rusted::diagonalization::{Diagonalized, ThermalState};
+use rusted::ops::{Elem, Expr, Term};
+use rusted::spectroscopy::{
+    IncidentLight, RixsOpts, ScatteringGeometry, Transition, TransitionKind, XasOpts,
 };
 
-use rusted::{
-    clebsch_gordan, coulomb_expr, crystal_field, incoming_operators, outgoing_operators, rixs,
-    spin_orbit, xas,
-};
+use rusted::atomic::{clebsch_gordan, coulomb_expr, crystal_field, spin_orbit};
+use rusted::spectroscopy::{incoming_operators, outgoing_operators, rixs, xas};
 
 /// The direction of the incident photon.
 pub(super) const K_IN: [f64; 3] = [0.0, 0.0, -1.0];
@@ -148,7 +149,7 @@ fn radial(lc: usize, lv: usize) -> Result<f64, String> {
 /// The preset of the `name` with the Slater integrals `slater`.
 pub(super) fn preset(name: &str, slater: &Slater) -> Result<Preset, String> {
     // the message of an error of the library
-    let message = |error: rusted::Error| error.to_string();
+    let message = |error: rusted::error::Error| error.to_string();
     match name {
         "siam" => {
             let space = shell_space(8)?;

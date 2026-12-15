@@ -13,9 +13,14 @@
 //!
 //! `rusted spin --help` lists the keys.
 
-use rusted::{BlockBasis, Charge, EigensolverOpts, FactorId, Heisenberg, Sector};
+use rusted::basis::{Charge, FactorId, Sector};
+use rusted::blocks::BlockBasis;
+use rusted::iterative::EigensolverOpts;
+use rusted::models::Heisenberg;
 
-use rusted::{diagonalize_lowest, heisenberg_model, spin_dot};
+use rusted::diagonalization::diagonalize_lowest;
+use rusted::models::heisenberg_model;
+use rusted::ops::spin_dot;
 
 use crate::cli::{Key, Kind};
 
@@ -100,7 +105,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         return Err(format!("--tolerance is positive, got {tol}"));
     }
     // the message of an error of the library
-    let message = |error: rusted::Error| error.to_string();
+    let message = |error: rusted::error::Error| error.to_string();
     let mut bonds: Vec<(usize, usize, f64, f64)> =
         (0..sites - 1).map(|i| (i, i + 1, j, delta)).collect();
     match settings.text("lattice")? {

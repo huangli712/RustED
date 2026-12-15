@@ -22,13 +22,20 @@
 use std::cell::RefCell;
 
 use fir::complex::Complex;
-use rusted::{
-    BathMethod, DmftOpts, Elem, Error, Expr, Factor, FactorId, FullSpectrumSolver,
-    GroundStateSolver, ImpurityInput, ImpurityOutput, ImpuritySolver, LanczosReport, LanczosSolver,
-    Matrix, SolverMode, Space, Spin,
+
+use rusted::basis::{Factor, FactorId, Space, Spin};
+use rusted::dense::Matrix;
+use rusted::dmft::DmftOpts;
+use rusted::error::Error;
+use rusted::ops::{Elem, Expr};
+use rusted::solver::{
+    BathMethod, FullSpectrumSolver, GroundStateSolver, ImpurityInput, ImpurityOutput,
+    ImpuritySolver, LanczosReport, LanczosSolver, SolverMode,
 };
 
-use rusted::{bethe_delta, bethe_dmft, iomega, uniform_grid};
+use rusted::dmft::{bethe_delta, bethe_dmft};
+use rusted::greens::iomega;
+use rusted::grid::uniform_grid;
 
 use crate::cli::{Key, Kind};
 
