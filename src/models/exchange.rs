@@ -168,32 +168,7 @@ fn moriya(a: FactorId, b: FactorId, vector: &[f64; 3], dm: f64) -> Vec<Term> {
 mod tests {
     use super::*;
 
-    use crate::basis::Sector;
-    use crate::blocks::BlockBasis;
-    use crate::diagonalization::{DiagOpts, Diagonalized};
-    use crate::testing::agree;
-
-    use crate::diagonalization::diagonalize;
-
-    /// The sorted eigenvalues of the Hamiltonian of the `model` on its
-    /// whole space.
-    fn spectrum(model: &Model) -> Vec<f64> {
-        let sector = Sector::new(&model.space, &[]).expect("sector");
-        let diagonalized: Diagonalized = diagonalize(
-            &model.hamiltonian,
-            &model.space,
-            &[BlockBasis::Fock(sector)],
-            &DiagOpts::default(),
-        )
-        .expect("diagonalize");
-        let mut values: Vec<f64> = diagonalized
-            .blocks()
-            .iter()
-            .flat_map(|block| block.evals.iter().copied())
-            .collect();
-        values.sort_by(f64::total_cmp);
-        values
-    }
+    use crate::testing::{agree, whole_spectrum};
 
     /// The dimer with a Dzyaloshinskii-Moriya vector has the levels
     /// `J / 4`, `J / 4` and `- J / 4 +- sqrt(J^2 + D^2) / 2`, whatever
@@ -215,7 +190,7 @@ mod tests {
         let root = (j * j + d * d).sqrt() / 2.0;
         let mut expected = vec![j / 4.0, j / 4.0, -j / 4.0 - root, -j / 4.0 + root];
         expected.sort_by(f64::total_cmp);
-        assert!(agree(&spectrum(&model), &expected, 1e-12));
+        assert!(agree(&whole_spectrum(&model), &expected, 1e-12));
     }
 
     /// The exchange zero leaves out the three terms of the exchange, an

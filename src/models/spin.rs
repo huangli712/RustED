@@ -96,37 +96,12 @@ pub fn heisenberg_model(parameters: &Heisenberg) -> Result<Model, Error> {
 mod tests {
     use super::*;
 
-    use crate::basis::Sector;
-    use crate::blocks::BlockBasis;
-    use crate::diagonalization::{DiagOpts, Diagonalized};
-    use crate::testing::agree;
-
-    use crate::diagonalization::diagonalize;
+    use crate::testing::{agree, whole_spectrum};
 
     use super::super::exchange::Exchange;
     use crate::models::Lattice;
 
     use super::super::exchange::heisenberg_lattice;
-
-    /// The sorted eigenvalues of the Hamiltonian of the `model` on its
-    /// whole space.
-    fn spectrum(model: &Model) -> Vec<f64> {
-        let sector = Sector::new(&model.space, &[]).expect("sector");
-        let diagonalized: Diagonalized = diagonalize(
-            &model.hamiltonian,
-            &model.space,
-            &[BlockBasis::Fock(sector)],
-            &DiagOpts::default(),
-        )
-        .expect("diagonalize");
-        let mut values: Vec<f64> = diagonalized
-            .blocks()
-            .iter()
-            .flat_map(|block| block.evals.iter().copied())
-            .collect();
-        values.sort_by(f64::total_cmp);
-        values
-    }
 
     /// The energies
     /// `E_J = (j_ex / 2) [J (J + 1) - S_1 (S_1 + 1) - S_2 (S_2 + 1)]`
@@ -159,7 +134,7 @@ mod tests {
                 })
                 .expect("model");
                 assert_eq!(model.space.dim(), (s1 + 1) * (s2 + 1));
-                let values = spectrum(&model);
+                let values = whole_spectrum(&model);
                 assert!(
                     agree(&values, &coupled(s1, s2, j_ex), 1e-12),
                     "{s1} {s2} {j_ex}: {values:?}"
@@ -181,7 +156,7 @@ mod tests {
         .expect("model");
         let (singlet, triplet) = (-3.0 * j / 4.0, j / 4.0);
         assert!(agree(
-            &spectrum(&dimer),
+            &whole_spectrum(&dimer),
             &[singlet, triplet, triplet, triplet],
             1e-12
         ));
@@ -222,7 +197,7 @@ mod tests {
             .expect("model");
             let expected = dimer(j, delta, h);
             assert!(
-                agree(&spectrum(&model), &expected, 1e-12),
+                agree(&whole_spectrum(&model), &expected, 1e-12),
                 "{j} {delta} {h}: {expected:?}"
             );
         }
@@ -236,7 +211,10 @@ mod tests {
             let mut expected: Vec<f64> =
                 (0..=s2).map(|v| h * (v as f64 - s2 as f64 / 2.0)).collect();
             expected.sort_by(f64::total_cmp);
-            assert!(agree(&spectrum(&lone), &expected, 1e-12), "{expected:?}");
+            assert!(
+                agree(&whole_spectrum(&lone), &expected, 1e-12),
+                "{expected:?}"
+            );
         }
     }
 
@@ -303,7 +281,11 @@ mod tests {
             field: 0.0,
         })
         .expect("model");
-        assert!(agree(&spectrum(&built), &spectrum(&model), 1e-14));
+        assert!(agree(
+            &whole_spectrum(&built),
+            &whole_spectrum(&model),
+            1e-14
+        ));
 
         // the same exchange, anisotropy and field on both sides
         let built = heisenberg_lattice(
@@ -322,6 +304,10 @@ mod tests {
             field: 0.3,
         })
         .expect("model");
-        assert!(agree(&spectrum(&built), &spectrum(&model), 1e-14));
+        assert!(agree(
+            &whole_spectrum(&built),
+            &whole_spectrum(&model),
+            1e-14
+        ));
     }
 }
