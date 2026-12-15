@@ -14,6 +14,7 @@ mod lehmann;
 mod moments;
 mod realtime_eq;
 mod retarded;
+mod term_build;
 mod term_list;
 
 pub use anomalous::{AnomalousGreen, AnomalousOpts};
