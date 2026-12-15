@@ -221,7 +221,7 @@ mod tests {
 
     use super::super::types::SolverMode;
 
-    use super::super::spectrum::solve_impurity;
+    use super::super::solve::solve_impurity;
 
     /// `- v^2 exp(-eps tau) / (1 + exp(-beta eps))`, the hybridization
     /// function of a bath level on the imaginary time, in a stable

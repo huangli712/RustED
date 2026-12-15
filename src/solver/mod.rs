@@ -10,22 +10,22 @@
 mod dyson;
 mod full_spectrum;
 mod ground_state;
-mod lanczos_solver;
+mod lanczos;
 mod problem;
 mod sc_nambu;
-mod spectrum;
+mod solve;
 mod superconducting;
 mod types;
 
 pub use full_spectrum::FullSpectrumSolver;
 pub use ground_state::GroundStateSolver;
-pub use lanczos_solver::{LanczosReport, LanczosSolver};
+pub use lanczos::{LanczosReport, LanczosSolver};
 pub use superconducting::{ScBath, ScImpurityInput};
 pub use types::{
     BathMethod, ImpurityInput, ImpurityOutput, ImpuritySolver, ScImpurityOutput, SolverMode,
 };
 
-pub use spectrum::solve_impurity;
+pub use solve::solve_impurity;
 pub use superconducting::solve_sc_impurity;
 
 pub(crate) use dyson::hybridization;

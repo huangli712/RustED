@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/solver/lanczos_solver.rs
+// File    : src/solver/lanczos.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the impurity solver on the lowest eigenpairs of the blocks,
 //           the resolvents by the Arnoldi factorization

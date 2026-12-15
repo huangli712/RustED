@@ -15,15 +15,15 @@ use crate::diagonalization::{DiagOpts, ThermalState};
 use crate::error::Error;
 use crate::greens::{AnomalousOpts, LehmannOpts};
 use crate::ops::{Elem, Expr};
-use crate::solver::lanczos_solver::LanczosSolver;
+use crate::solver::lanczos::LanczosSolver;
 use crate::solver::types::{BathMethod, ImpurityInput, ScImpurityOutput, SolverMode};
 
 use crate::bath::{check as check_levels, couplings, fit as fit_nambu};
 use crate::diagonalization::diagonalize;
 use crate::greens::{anomalous_single, iomega, lehmann_single};
-use crate::solver::lanczos_solver::correlators;
+use crate::solver::lanczos::correlators;
 use crate::solver::problem::{check, conserved_blocks};
-use crate::solver::spectrum::solve_impurity;
+use crate::solver::solve::solve_impurity;
 
 use super::sc_nambu::{nambu_levels, nambu_output, pairing, star_levels, wrap};
 
