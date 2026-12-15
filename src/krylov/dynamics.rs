@@ -263,8 +263,7 @@ mod tests {
         thermal_states,
     };
 
-    use crate::dynamics_low;
-    use crate::dynamics_zero;
+    use crate::spectra::{dynamics_low, dynamics_zero};
 
     use std::f64::consts::PI;
 
