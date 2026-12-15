@@ -369,11 +369,11 @@ mod tests {
     use crate::greens::LehmannOpts;
     use crate::ops::Elem;
 
-    use crate::constant;
     use crate::correlation::{susceptibility, two_particle};
     use crate::dense::eigh;
     use crate::greens::{iomega, lehmann_single};
     use crate::models::hubbard_chain;
+    use crate::ops::constant;
     use crate::testing::{atom, c, cd, dense_weights, hubbard, ordered_diagonal, thermal};
 
     /// The occupation of the mode.
