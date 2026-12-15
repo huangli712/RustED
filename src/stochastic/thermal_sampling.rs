@@ -341,9 +341,9 @@ mod tests {
 
     use crate::shard::Shard;
 
-    use crate::{dynamics_merge, dynamics_thermal, dynamics_thermal_part};
+    use crate::stochastic::{dynamics_merge, dynamics_thermal, dynamics_thermal_part};
 
-    use crate::dynamics_zero;
+    use crate::spectra::dynamics_zero;
 
     use crate::iterative::tridiagonalize;
     use crate::vector::inner;

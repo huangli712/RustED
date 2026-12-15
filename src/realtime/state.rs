@@ -16,9 +16,9 @@ use crate::error::Error;
 use crate::iterative::PropagatorOpts;
 use crate::ops::{Action, Expr};
 
-use crate::check_block_invariance;
 use crate::entanglement::{reduced_pure_state, von_neumann_entropy};
 use crate::iterative::exp_iht;
+use crate::symmetry::check_block_invariance;
 use crate::vector::inner;
 
 /// The tolerance an observable on a projected block is judged by

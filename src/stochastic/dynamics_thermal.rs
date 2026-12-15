@@ -499,13 +499,12 @@ mod tests {
     use super::*;
 
     use crate::basis::{Charge, Sector};
+    use crate::krylov::{DynamicsLowOpts, DynamicsZeroOpts};
     use crate::testing::{chain, grid, splus, sz};
-    use crate::{DynamicsLowOpts, DynamicsZeroOpts};
 
     use crate::iterative::EigensolverOpts;
 
-    use crate::dynamics_low;
-    use crate::dynamics_zero;
+    use crate::spectra::{dynamics_low, dynamics_zero};
 
     /// What cannot be taken is refused, with the name of the function
     /// first: no frequency or one that is not finite, a broadening that
