@@ -13,6 +13,8 @@ use crate::error::Error;
 use crate::models::Model;
 use crate::ops::{Elem, Expr, Term};
 
+use super::kanamori::kanamori_offdiag_terms;
+
 /// The impurity Hamiltonian at one time slice, in the energy forms of
 /// the nQIST reference. The mode of the orbital `orb` with the spin
 /// `spin` (`0` up, `1` down) is `spin norb + orb`, where `norb` is the
@@ -297,49 +299,6 @@ pub struct PhononSpec {
     pub couplings: Vec<PhononCoupling>,
 }
 
-/// The spin-flip and pair-hopping terms of the Kanamori interaction on
-/// `norb` orbitals with the Hund's coupling `j`.
-pub fn kanamori_offdiag_terms(norb: usize, j: f64) -> Vec<Term> {
-    let product = |z: f64, ops: [(usize, bool); 4]| {
-        Term::new(
-            Complex::from(z),
-            ops.iter()
-                .map(|&(mode, cre)| {
-                    let id = FactorId::new(mode);
-                    if cre {
-                        Elem::Create(id)
-                    } else {
-                        Elem::Annihilate(id)
-                    }
-                })
-                .collect(),
-        )
-    };
-    let mut out = Vec::new();
-    for a in 0..norb {
-        for b in a + 1..norb {
-            let (au, ad, bu, bd) = (a, norb + a, b, norb + b);
-            out.push(product(
-                -j,
-                [(au, true), (ad, false), (bd, true), (bu, false)],
-            ));
-            out.push(product(
-                -j,
-                [(bu, true), (bd, false), (ad, true), (au, false)],
-            ));
-            out.push(product(
-                j,
-                [(au, true), (ad, true), (bd, false), (bu, false)],
-            ));
-            out.push(product(
-                j,
-                [(bu, true), (bd, true), (ad, false), (au, false)],
-            ));
-        }
-    }
-    out
-}
-
 /// The joint model of the impurity `ham`, the bath levels `bath` and
 /// the phonon `phonon`: the impurity modes come first in the order of
 /// `LocalHamiltonian`, the bath modes above them and the phonon above
@@ -559,59 +518,6 @@ mod tests {
         };
         assert_eq!(model.mode_of(usize::MAX, 0, Spin::Up), FactorId::new(0));
         assert_eq!(model.mode_of(usize::MAX, 0, Spin::Down), FactorId::new(1));
-    }
-
-    /// The spin-flip and pair-hopping terms are the hand-written
-    /// strings and come in Hermitian pairs.
-    #[test]
-    fn kanamori_offdiag_terms_are_the_strings() {
-        let (au, ad, bu, bd) = (
-            FactorId::new(0),
-            FactorId::new(2),
-            FactorId::new(1),
-            FactorId::new(3),
-        );
-        let terms = kanamori_offdiag_terms(2, 0.4);
-        assert_eq!(terms.len(), 4);
-        assert_eq!(
-            terms[0].ops,
-            vec![
-                Elem::Create(au),
-                Elem::Annihilate(ad),
-                Elem::Create(bd),
-                Elem::Annihilate(bu)
-            ]
-        );
-        assert_eq!(terms[0].coef.at(0.0), Complex::from(-0.4));
-        assert_eq!(
-            terms[1].ops,
-            terms[0]
-                .ops
-                .iter()
-                .rev()
-                .map(Elem::dagger)
-                .collect::<Vec<_>>()
-        );
-        assert_eq!(
-            terms[2].ops,
-            vec![
-                Elem::Create(au),
-                Elem::Create(ad),
-                Elem::Annihilate(bd),
-                Elem::Annihilate(bu)
-            ]
-        );
-        assert_eq!(terms[2].coef.at(0.0), Complex::from(0.4));
-        assert_eq!(
-            terms[3].ops,
-            terms[2]
-                .ops
-                .iter()
-                .rev()
-                .map(Elem::dagger)
-                .collect::<Vec<_>>()
-        );
-        assert_eq!(kanamori_offdiag_terms(3, 0.4).len(), 12);
     }
 
     /// The joint layout puts the bath above the impurity and the

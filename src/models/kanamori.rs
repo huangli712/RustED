@@ -210,6 +210,49 @@ pub fn kanamori_cluster(params: &KanamoriParams) -> Result<Model, Error> {
     })
 }
 
+/// The spin-flip and pair-hopping terms of the Kanamori interaction on
+/// `norb` orbitals with the Hund's coupling `j`.
+pub fn kanamori_offdiag_terms(norb: usize, j: f64) -> Vec<Term> {
+    let product = |z: f64, ops: [(usize, bool); 4]| {
+        Term::new(
+            Complex::from(z),
+            ops.iter()
+                .map(|&(mode, cre)| {
+                    let id = FactorId::new(mode);
+                    if cre {
+                        Elem::Create(id)
+                    } else {
+                        Elem::Annihilate(id)
+                    }
+                })
+                .collect(),
+        )
+    };
+    let mut out = Vec::new();
+    for a in 0..norb {
+        for b in a + 1..norb {
+            let (au, ad, bu, bd) = (a, norb + a, b, norb + b);
+            out.push(product(
+                -j,
+                [(au, true), (ad, false), (bd, true), (bu, false)],
+            ));
+            out.push(product(
+                -j,
+                [(bu, true), (bd, false), (ad, true), (au, false)],
+            ));
+            out.push(product(
+                j,
+                [(au, true), (ad, true), (bd, false), (bu, false)],
+            ));
+            out.push(product(
+                j,
+                [(bu, true), (bd, true), (ad, false), (au, false)],
+            ));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -331,5 +374,58 @@ mod tests {
         let mut bad = KanamoriParams::uniform(2, 1.0, 0.8, 0.2);
         bad.hopping.push((1, 1, 0.5));
         assert!(kanamori_cluster(&bad).is_err());
+    }
+
+    /// The spin-flip and pair-hopping terms are the hand-written
+    /// strings and come in Hermitian pairs.
+    #[test]
+    fn kanamori_offdiag_terms_are_the_strings() {
+        let (au, ad, bu, bd) = (
+            FactorId::new(0),
+            FactorId::new(2),
+            FactorId::new(1),
+            FactorId::new(3),
+        );
+        let terms = kanamori_offdiag_terms(2, 0.4);
+        assert_eq!(terms.len(), 4);
+        assert_eq!(
+            terms[0].ops,
+            vec![
+                Elem::Create(au),
+                Elem::Annihilate(ad),
+                Elem::Create(bd),
+                Elem::Annihilate(bu)
+            ]
+        );
+        assert_eq!(terms[0].coef.at(0.0), Complex::from(-0.4));
+        assert_eq!(
+            terms[1].ops,
+            terms[0]
+                .ops
+                .iter()
+                .rev()
+                .map(Elem::dagger)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            terms[2].ops,
+            vec![
+                Elem::Create(au),
+                Elem::Create(ad),
+                Elem::Annihilate(bd),
+                Elem::Annihilate(bu)
+            ]
+        );
+        assert_eq!(terms[2].coef.at(0.0), Complex::from(0.4));
+        assert_eq!(
+            terms[3].ops,
+            terms[2]
+                .ops
+                .iter()
+                .rev()
+                .map(Elem::dagger)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(kanamori_offdiag_terms(3, 0.4).len(), 12);
     }
 }

@@ -31,8 +31,8 @@ pub use wannier90::WannierHr;
 pub use hubbard::{
     hubbard_atom, hubbard_chain, hubbard_cluster, hubbard_dimer, hubbard_lattice, tj_lattice,
 };
-pub use impurity::{impurity_model, kanamori_offdiag_terms};
-pub use kanamori::kanamori_cluster;
+pub use impurity::impurity_model;
+pub use kanamori::{kanamori_cluster, kanamori_offdiag_terms};
 pub use kondo::{kondo_lattice, kondo_model};
 pub use spin::{heisenberg_lattice, heisenberg_model};
 pub use spin_boson::spin_boson_model;
