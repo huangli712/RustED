@@ -60,8 +60,8 @@
 //! `entanglement` the reduced density matrices and the entropies,
 //! `statmech` the level statistics and the diagonal ensemble of a quench,
 //! `krylov` the plan of a Krylov call that the Krylov spectra and the
-//! samplers share, `krylov_spectrum` the Krylov dynamics at zero and at
-//! low temperature and the transport coefficients,
+//! samplers share, `spectra` the Krylov dynamics at zero and at low
+//! temperature and the transport coefficients,
 //! `stochastic` the finite-temperature Lanczos, the canonical TPQ and the
 //! Krylov dynamics by sampling, `greens` and `correlation` the Green's and
 //! Lehmann correlation functions, the response functions and the static
@@ -70,7 +70,7 @@
 //! sector into blocks, `atomic` the angular momentum algebra, crystal
 //! fields, Coulomb tensors and atomic data, `models` the Hubbard,
 //! Kanamori, spin, Kondo, spin-boson and impurity models,
-//! `open_system` the Lindblad master equation, `spectroscopy` the X-ray
+//! `lindblad` the Lindblad master equation, `spectroscopy` the X-ray
 //! spectra, `bath` the discretizations, the fits and the symmetries of a
 //! star bath, `solver` the impurity solvers, `dmft` the mean-field loop.
 //! The executable `rusted` takes the commands `dmft`, `impurity`,
@@ -95,16 +95,16 @@ mod greens;
 mod grid;
 mod iterative;
 mod krylov;
-mod krylov_spectrum;
+mod lindblad;
 mod lineshape;
 mod models;
-mod open_system;
 mod ops;
 mod realtime;
 mod rng;
 mod shard;
 mod solver;
 mod sparse;
+mod spectra;
 mod spectroscopy;
 mod statmech;
 mod stochastic;
@@ -143,13 +143,12 @@ pub use krylov::{
     Dynamics, DynamicsLowOpts, DynamicsTerminator, DynamicsZeroOpts, SampleEstimate, StartKind,
 };
 
-pub use krylov_spectrum::{Drude, Transport, TransportOpts};
+pub use lindblad::{Lindblad, LindbladOpts};
 pub use lineshape::{Broadening, LineWidth};
 pub use models::{
     BathCoupling, Bond, Exchange, Heisenberg, Hopping, KanamoriParams, Kondo, Lattice,
     LocalHamiltonian, Model, PhononCoupling, PhononSpec, SpinBoson, WannierHr,
 };
-pub use open_system::{Lindblad, LindbladOpts};
 pub use ops::{Coef, Elem, Entry, Expr, SpinComponent, Term, TransitionTable};
 pub use realtime::{
     EvolutionOpts, Floquet, Hhg, HhgOpts, OperatorEvolution, Pulse, SpectralQuench, StateOpts,
@@ -162,6 +161,7 @@ pub use solver::{
     SolverMode,
 };
 pub use sparse::Csr;
+pub use spectra::{Drude, Transport, TransportOpts};
 pub use spectroscopy::{
     CoreHolePhonon, FrameRotation, IncidentLight, PolarizationAnalyzer, RixsOpts,
     ScatteringGeometry, SpectralCurve, SpectralCurve2D, TransientState, Transition, TransitionKind,
@@ -179,7 +179,7 @@ pub use symmetry::{
 };
 
 pub use budget::DENSE_BUDGET;
-pub use open_system::LINDBLAD_MAX_DIM;
+pub use lindblad::LINDBLAD_MAX_DIM;
 pub use symmetry::SYMMETRY_COMBINATIONS;
 
 pub use atomic::{
@@ -205,14 +205,13 @@ pub use entanglement::{
 pub use greens::{anomalous_single, contour_green, green_moments, iomega, lehmann_single};
 pub use grid::uniform_grid;
 pub use iterative::{arnoldi_resolvent, davidson, exp_iht, lanczos, resolvent};
-pub use krylov_spectrum::{conductivity, dynamics_low, dynamics_zero};
+pub use lindblad::lindblad;
 pub use models::{
     bond_kinetic, heisenberg_lattice, heisenberg_model, hubbard_atom, hubbard_chain,
     hubbard_cluster, hubbard_dimer, hubbard_lattice, impurity_model, kanamori_cluster,
     kanamori_offdiag_terms, kondo_lattice, kondo_model, lattice_current, spin_boson_model,
     tj_lattice, wannier_hr_to_expr,
 };
-pub use open_system::lindblad;
 pub use ops::{
     apply_elem, apply_term, constant, density_scattering, hermitian_pair, spin_dot,
     spin_scattering, spin_sminus, spin_splus, spin_sz, spin_total_squared, to_dense,
@@ -221,6 +220,7 @@ pub use realtime::{
     drive, evolve_quench, evolve_state, floquet, floquet_error, halving_error, hhg, midpoint_steps,
 };
 pub use solver::{solve_impurity, solve_sc_impurity};
+pub use spectra::{conductivity, dynamics_low, dynamics_zero};
 pub use spectroscopy::{
     franck_condon, incoming_operators, outgoing_operators, rixs, rixs_lanczos, rixs_transient,
     rotated_light, rotated_scattering, rotation_from_axes, rotation_zyz, spectroscopy_sectors, xas,
