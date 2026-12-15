@@ -17,10 +17,10 @@ use crate::ops::{Action, Expr};
 
 use crate::vector::inner;
 
-use super::Held;
-use super::dynamics::Call;
+use crate::krylov::block::Held;
+use crate::krylov::dynamics::Call;
 
-use super::uncountable;
+use crate::krylov::block::uncountable;
 
 /// The largest fraction of its weight the image of an operator may lose
 /// when it is restricted to the block it is taken to.

@@ -13,24 +13,24 @@ use crate::error::Error;
 use crate::iterative::Product;
 use crate::rng::Rng;
 
-use super::admission::{Capacity, Found, Shape, Tally};
-use super::eigensolver::{EigenMethod, Eigenpairs, EigensolverOpts};
+use crate::iterative::admission::{Capacity, Found, Shape, Tally};
+use crate::iterative::eigensolver::{EigenMethod, Eigenpairs, EigensolverOpts};
 
-use super::krylov::image;
+use crate::iterative::krylov::image;
 
 #[cfg(test)]
 use crate::budget::DENSE_BUDGET;
 
-use super::eigensolver::{MIN_KRYLOV, SEED};
+use crate::iterative::eigensolver::{MIN_KRYLOV, SEED};
 
 use crate::dense::eigh;
 use crate::iterative::davidson_deflated;
 use crate::vector::{fresh_unit, inner, normalize, orthogonalize, project, random_unit, scale};
 
-use super::admission::{admit, complement, retained, validate, verified};
+use crate::iterative::admission::{admit, complement, retained, validate, verified};
 
 #[cfg(test)]
-use super::admission::note_pass;
+use crate::iterative::admission::note_pass;
 
 /// Krylov iterations between two convergence checks.
 const CHECK_INTERVAL: usize = 5;

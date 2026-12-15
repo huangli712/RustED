@@ -8,10 +8,10 @@
 mod args;
 mod dmft;
 mod impurity;
+mod presets;
 mod quench;
 mod spin;
 mod xas;
-mod xas_presets;
 
 pub use args::{Key, Kind};
 

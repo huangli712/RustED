@@ -21,8 +21,8 @@ use crate::sparse::Csr;
 
 use crate::ops::step::chain;
 
-use super::budget_plan::{ROWS, Stage, note, threads};
-use super::fock_rows::FockRows;
+use crate::ops::plan::{ROWS, Stage, note, threads};
+use crate::ops::rows::FockRows;
 
 /// Smallest number of columns a range of a restriction through a dense
 /// transform takes: fewer ranges than threads when the block is narrow.

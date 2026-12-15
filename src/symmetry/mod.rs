@@ -11,26 +11,26 @@
 
 mod autopartition;
 mod combinations;
+mod coupling;
+mod dihedral;
 mod invariance;
 mod kramers;
-mod point_group;
+mod reduced;
 mod registry;
+mod reversal;
 mod su2;
-mod su2_coupling;
-mod su2_reduced;
 mod sun;
-mod time_reversal;
 mod translation;
 mod translation2d;
 mod z2;
 
 pub use autopartition::{FockPartition, PartitionOpts};
+pub use dihedral::{DihedralGroup, DihedralIrrep};
 pub use kramers::KramersPartners;
-pub use point_group::{DihedralGroup, DihedralIrrep};
 pub use registry::{CombinationStatus, SupportedCombination, Symmetries, SymmetryMethod};
+pub use reversal::TimeReversal;
 pub use su2::{Su2, Su2Member, Su2Unit};
 pub use sun::{SuN, SuNMember, SuNOrbital};
-pub use time_reversal::TimeReversal;
 pub use translation::Translation;
 pub use translation2d::Translation2D;
 pub use z2::Z2;

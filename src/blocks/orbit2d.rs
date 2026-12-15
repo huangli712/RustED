@@ -18,7 +18,7 @@ use crate::basis::Sector;
 use crate::dense::Matrix;
 use crate::error::Error;
 
-use super::orbit::positions;
+use crate::blocks::orbit::positions;
 
 /// An orbit of the states of the sector under two commuting translations
 /// `x` and `y`, its amplitudes being exactly `+1` or `-1`.

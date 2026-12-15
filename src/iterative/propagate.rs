@@ -16,8 +16,8 @@ use crate::iterative::Product;
 
 use crate::budget::DENSE_BUDGET;
 
-use super::krylov::vector_bytes;
 use crate::budget::ensure;
+use crate::iterative::krylov::vector_bytes;
 use crate::iterative::tridiagonalize_free;
 use crate::vector::norm;
 

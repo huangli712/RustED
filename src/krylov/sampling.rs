@@ -12,12 +12,12 @@ use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::ops::Expr;
 
-use super::Held;
-use super::dynamics::{Call, Spectrum};
-use super::jump::{Jump, Places};
+use crate::krylov::block::Held;
+use crate::krylov::dynamics::{Call, Spectrum};
+use crate::krylov::jump::{Jump, Places};
 
-use super::continued::spectrum;
-use super::jump::{cached, jump_of};
+use crate::krylov::continued::spectrum;
+use crate::krylov::jump::{cached, jump_of};
 
 /// The spectrum of every state of `states`, in their order with its
 /// energy: each state is in the block at its position of the `blocks`,

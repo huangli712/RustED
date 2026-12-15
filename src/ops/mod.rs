@@ -9,17 +9,17 @@
 
 mod action;
 mod apply;
-mod budget_plan;
 mod elem;
 mod expr;
-mod fock_rows;
+mod hermiticity;
 mod import;
 mod normalize;
+mod plan;
 mod projection;
+mod rows;
 mod scattering;
 mod spin;
 mod step;
-mod stream_check;
 mod transitions;
 
 pub use elem::Elem;
@@ -48,7 +48,7 @@ pub(crate) use spin::spin_of;
 pub(crate) use action::PARALLEL_ROWS;
 
 #[cfg(test)]
-pub(crate) use budget_plan::{Allocations, allocations, forget_allocations};
+pub(crate) use plan::{Allocations, allocations, forget_allocations};
 
 #[cfg(test)]
 pub(crate) use transitions::scans;

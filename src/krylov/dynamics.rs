@@ -14,7 +14,8 @@ use crate::ops::Expr;
 
 use crate::budget::DENSE_BUDGET;
 
-use super::{Limits, SampleEstimate};
+use crate::krylov::block::Limits;
+use crate::krylov::estimate::SampleEstimate;
 
 /// The terminator of the continued fraction of a diagonal spectrum.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

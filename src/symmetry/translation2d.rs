@@ -13,7 +13,7 @@ use crate::basis::{Factor, FactorId, Sector, Space, State};
 use crate::blocks::{Kind, Orbit2, Orbit2Basis, Projection};
 use crate::error::Error;
 
-use super::translation::{lcm, shift};
+use crate::symmetry::translation::{lcm, shift};
 
 /// The translations of the fermionic modes on a Fock sector along two
 /// axes: two permutations of the modes that commute and generate the

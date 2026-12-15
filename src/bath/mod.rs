@@ -8,26 +8,24 @@
 
 mod discretize;
 mod fit;
-mod matrix_bath;
+mod matrix;
 mod nambu;
-mod nambu_fit;
-mod nambu_residues;
 mod star;
-mod star_symmetry;
+mod symmetry;
 
-pub use matrix_bath::MatrixBath;
+pub use matrix::MatrixBath;
 pub use star::Bath;
 
 pub use fit::{BathFit, BathFitOpts, FitStatus};
-pub use star_symmetry::{BathGroupAction, BathPermutation};
+pub use symmetry::{BathGroupAction, BathPermutation};
 
 pub use discretize::{fit_imtime, fit_matrix, fit_matsubara};
 pub use fit::{fit_star, refine_star};
-pub use star_symmetry::{break_bath_symmetry, symmetrize_bath};
+pub use symmetry::{break_bath_symmetry, symmetrize_bath};
 
 pub(crate) use nambu::MERGE;
 
 pub(crate) use star::chain;
 
+pub(crate) use nambu::fit;
 pub(crate) use nambu::{check, couplings, delta};
-pub(crate) use nambu_fit::fit;

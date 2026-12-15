@@ -19,10 +19,10 @@ use crate::error::Error;
 use crate::dense::{eigh, non_negative_least_squares};
 use crate::greens::iomega;
 
-use super::matrix_bath::MatrixBath;
-use super::star::Bath;
+use crate::bath::matrix::MatrixBath;
+use crate::bath::star::Bath;
 
-use super::star::tridiagonalize;
+use crate::bath::star::tridiagonalize;
 
 #[cfg(test)]
 use crate::grid::uniform_grid;

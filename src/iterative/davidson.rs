@@ -19,18 +19,18 @@ use crate::error::Error;
 use crate::iterative::Product;
 use crate::rng::Rng;
 
-use super::admission::{Capacity, Found, Shape, Tally};
-use super::eigensolver::{Eigenpairs, EigensolverOpts};
+use crate::iterative::admission::{Capacity, Found, Shape, Tally};
+use crate::iterative::eigensolver::{Eigenpairs, EigensolverOpts};
 
-use super::eigensolver::{MIN_KRYLOV, SEED};
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
+use crate::iterative::eigensolver::{MIN_KRYLOV, SEED};
 
 use crate::budget::{dense, ensure};
 use crate::dense::eigh;
 use crate::vector::{inner, norm, normalize, project, random_unit};
 
-use super::admission::{admit, complement, note_pass, retained, validate, verified};
-use super::krylov::image;
+use crate::iterative::admission::{admit, complement, note_pass, retained, validate, verified};
+use crate::iterative::krylov::image;
 
 /// Smallest magnitude of a denominator `D - theta` of a Jacobi
 /// correction, this fraction of the range of the diagonal.

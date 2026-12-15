@@ -8,19 +8,19 @@
 //
 
 mod anomalous;
+mod build;
 mod contour;
 mod frequency;
 mod lehmann;
 mod moments;
-mod realtime_eq;
+mod realtime;
 mod retarded;
-mod term_build;
-mod term_list;
+mod terms;
 
 pub use anomalous::{AnomalousGreen, AnomalousOpts};
 pub use contour::{ContourBranch, ContourGreen};
 pub use lehmann::{LehmannOpts, SingleParticleGreen};
-pub use term_list::LehmannTerms;
+pub use terms::LehmannTerms;
 
 pub use anomalous::anomalous_single;
 pub use contour::contour_green;

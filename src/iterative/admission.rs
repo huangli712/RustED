@@ -18,7 +18,7 @@ use crate::error::Error;
 
 use crate::vector::norm;
 
-use super::eigensolver::{Eigenpairs, EigensolverOpts};
+use crate::iterative::eigensolver::{Eigenpairs, EigensolverOpts};
 
 #[cfg(test)]
 thread_local! {

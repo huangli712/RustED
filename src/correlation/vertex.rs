@@ -104,7 +104,7 @@ impl ConnectedTwoParticle {
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for an unknown channel and the
-    /// errors of `SingleParticleGreen::term_list`.
+    /// errors of `SingleParticleGreen::terms`.
     pub fn bubble(
         &self,
         channel: usize,
@@ -232,7 +232,7 @@ impl ConnectedTwoParticle {
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for an unknown channel and the
-    /// errors of `SingleParticleGreen::term_list`.
+    /// errors of `SingleParticleGreen::terms`.
     pub fn imfreq(
         &self,
         channel: usize,

@@ -13,7 +13,7 @@ use crate::error::Error;
 use crate::models::Model;
 use crate::ops::{Elem, Expr};
 
-use super::local_hamiltonian::LocalHamiltonian;
+use crate::models::local::LocalHamiltonian;
 
 /// A bath level coupled to the impurity mode `imp_mode`: the energy
 /// `eps n_b` and the hybridization `v (c^dag_imp c_b + h.c.)`.

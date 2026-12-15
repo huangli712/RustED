@@ -1217,7 +1217,7 @@ default). `lanczos` refuses the method, which needs the diagonal.
 
 ## Finite-temperature Lanczos
 
-`ftlm` (`src/stochastic/ftlm.rs`) estimates the traces `Tr[O e^{-beta H}]`
+`ftlm` (`src/stochastic/ftlm/entry.rs`) estimates the traces `Tr[O e^{-beta H}]`
 over `R_p` start vectors of every block,
 `(D_p / R_p) sum_r <r| O e^{-beta H} |r>`: the vectors uniform on the
 unit sphere from a pseudo-random generator of the seed (`Start::Random`),
@@ -1501,7 +1501,7 @@ image.
 ## Time reversal
 
 `TimeReversal::new(space, sector, pairs, spins)` (`src/symmetry/
-time_reversal.rs`) is the time reversal on a Fock sector.
+reversal.rs`) is the time reversal on a Fock sector.
 `T c^dag_up T^-1 = c^dag_down` and `T c^dag_down T^-1 = - c^dag_up` on
 the fermions, `pairs` naming the modes `(up, down)` it exchanges, every
 fermionic mode exactly once; `T |S, m> = (-1)^(S - m) |S, -m>` on the
@@ -1637,7 +1637,7 @@ sector.
 
 ## Low-temperature Lanczos correction
 
-`ltlm` (`src/stochastic/ltlm.rs`) splits the states of a block `b` of
+`ltlm` (`src/stochastic/ltlm/entry.rs`) splits the states of a block `b` of
 `D_b` states in two: the `M_b` low states `|b k>`, enumerated once at the
 largest inverse temperature by `diagonalize_thermal` with
 `LtlmOpts.cutoff`, `LtlmOpts.max_states` and `LtlmOpts.lanczos`, and the
@@ -1692,7 +1692,7 @@ over every block, `|psi_b r> = e^{-beta (H - E_ref) / 2} |b r>` and
 
 ## Canonical thermal pure quantum states
 
-`canonical_tpq` (`src/stochastic/tpq.rs`) estimates the traces over the
+`canonical_tpq` (`src/stochastic/tpq/entry.rs`) estimates the traces over the
 states of a block `b` of `D_b` states from `R_b` start vectors `|b r>`,
 as `D_b / R_b` times their sum: Gaussian ones (`Start::Random`), or the
 `D_b` unit vectors of the block (`Start::Basis`), whose sums are the
@@ -1918,7 +1918,7 @@ part is made of unbroadened lines `(Delta, w)`, gathered in
 
 ## Bath symmetries
 
-The tools of `src/bath/star_symmetry.rs` act on the star bath as levels
+The tools of `src/bath/symmetry.rs` act on the star bath as levels
 `(eps_k, W_k)`, the input of `MatrixBath::from_star`. The orbitals of the
 weights are the fermionic modes of the impurity, the spin-up orbital `2 a`
 before the spin-down orbital `2 a + 1` of every site `a`.
@@ -1972,7 +1972,7 @@ and takes the Matsubara data only.
   `anomalous_single`, the blocks of the holes `G~ = -G*` and `F^dag = -F*`,
   the entrywise conjugates without a transpose.
 * `ScBath::Given(levels)` is a star bath in that spinor, the levels of
-  `src/bath/nambu.rs`: positive energies ascending, every residue a
+  `src/bath/nambu/star.rs`: positive energies ascending, every residue a
   Hermitian positive semidefinite matrix of order `2 n`. Its
   hybridization function is
   `Delta_N(z) = sum_k R_k / (z - eps_k) + tau_x R_k^T tau_x / (z + eps_k)`,
@@ -2087,7 +2087,7 @@ and takes the Matsubara data only.
 
 ## Superconducting DMFT loop
 
-`bethe_sc_dmft` of `src/dmft/bethe_superconducting.rs` is the Bethe
+`bethe_sc_dmft` of `src/dmft/superconducting.rs` is the Bethe
 lattice loop of the superconducting impurity: `bethe_sc_dmft(input,
 t, opts)` with the
 `ScImpurityInput` of the first iteration and `ScDmftOpts { dmft:
@@ -2227,7 +2227,7 @@ where both take the Lanczos recursion.
 
 ## Eigenstate thermalization
 
-`level_statistics` (`src/statmech/level_statistics.rs`) takes a spectrum and
+`level_statistics` (`src/statmech/levels.rs`) takes a spectrum and
 returns its `LevelStatistics`: the energies sorted and the ones within
 `1e-12 (1 + |E|)` of their neighbour merged into one level, of the
 degeneracy met and the mean energy, so that a degeneracy makes no
@@ -2374,7 +2374,7 @@ is given.
    double occupancy of one site is refused on a block of a momentum,
    the sum of it over the sites is taken.
  * `reduced_pure_state(space, system, basis, psi)`, in
-   `src/entanglement/reduced_density_matrices.rs`, is the reduced
+   `src/entanglement/entropy.rs`, is the reduced
    density matrix of the
    subsystem in the state `psi`: the states of the sector alone, a
    projected block lifted by `Action::lift`, the amplitudes grouped by
@@ -2866,7 +2866,7 @@ draws, the parts and the estimates; `stochastic` keeps `ftlm`, `ltlm`,
 `canonical_tpq`, `dynamics_thermal` and their shards. The solver tests
 of the Lanczos spectra live in `src/iterative/resolvent.rs` and the
 thermal tests of the partial diagonalization in
-`src/diagonalization/partial_thermal.rs`. The messages of the errors
+`src/diagonalization/weights.rs`. The messages of the errors
 name the new functions.
 
 The sixth stage of the audit remediation, of 2026-12-14, 314 names
@@ -2891,7 +2891,7 @@ cut into files: `src/krylov_spectrum/dynamics.rs` holds the types,
 under, `jump.rs` where an operator maps a block, `continued.rs` the
 continued fraction, `sampling.rs` the start vectors of a block and
 `zero.rs` the entry `dynamics_zero`. The trait `Source` of the samplers
-lives in `src/stochastic/ftlm.rs`. The helpers `gap`, `random`,
+lives in `src/stochastic/ftlm/entry.rs`. The helpers `gap`, `random`,
 `agree_within`, `sharded_chain` and `held_of` are defined once in
 `src/testing.rs`. The private items of the two modules that shared a
 name are renamed after their roles, `sample_block`, `KeptStates`,
@@ -2950,41 +2950,41 @@ not end. The messages of the new refusals begin with the name of the
 entry.
 
 The same rule is written once, the numbers unchanged: the bytes of a
-reduction by `ftlm_reduction_bytes` of `src/stochastic/ftlm_reduce.rs`
+reduction by `ftlm_reduction_bytes` of `src/stochastic/ftlm/reduce.rs`
 and `dynamics_reduction_bytes` of
-`src/stochastic/dynamics_thermal.rs`, for the reduction and for the
+`src/stochastic/thermal.rs`, for the reduction and for the
 merge alike; the admission test and the bytes of a compilation of
 `table_under`, `build` and `by_rows` by `Bounds::fits` and
-`compilation_bytes` of `src/ops/budget_plan.rs`; `TridiagonalData` of
+`compilation_bytes` of `src/ops/plan.rs`; `TridiagonalData` of
 `src/iterative/krylov.rs` holds what `Krylov` and `Tridiagonal` shared;
 the positions of the two orbit bases are one function of
 `src/blocks/orbit.rs`; the Matsubara points of `src/bath/discretize.rs`
 are `greens::iomega`.
 
 The files renamed, each under the directory it was in: `t0.rs` is
-`src/solver/ground_state.rs`, `sc.rs` is
+`src/solver/ground.rs`, `sc.rs` is
 `src/solver/superconducting.rs`, `lanczos.rs` of the impurity solvers
 is `src/solver/lanczos_solver.rs`, `bethe_sc.rs` is
-`src/dmft/bethe_superconducting.rs`, `lanczos.rs` of the spectra was
+`src/dmft/superconducting.rs`, `lanczos.rs` of the spectra was
 `resolvent_spectra.rs` under `src/spectroscopy/`, split since in two, and
 under `src/bath/` the prefix `bath_` is gone: `fit.rs`, `discretize.rs`,
-`nambu.rs`, `nambu_fit.rs`, `nambu_residues.rs` and `star_symmetry.rs`,
+`nambu/star.rs`, `nambu/fit.rs`, `nambu/residues.rs` and `symmetry.rs`,
 whose messages begin with `star_symmetry:`.
 `src/iterative/lanczos.rs` keeps its name, the eigensolver itself.
 Split in the same stage: `entanglement.rs` and `statmech.rs`, single files
 at the root of the crate before, are
-`src/entanglement/reduced_density_matrices.rs` and `eth.rs` under
+`src/entanglement/entropy.rs` and `eth.rs` under
 `src/statmech/`, since split in two, each under a facade of its name;
 `ScImpurityOutput` lives in `src/solver/types.rs` and the Nambu
-assembly in `src/solver/sc_nambu.rs`; the kernel of the real-time
+assembly in `src/solver/nambu.rs`; the kernel of the real-time
 evolution is `src/realtime/kernel.rs` and its history
 `src/realtime/history.rs`; the registry of the symmetries is
 `src/symmetry/registry.rs` and the invariance check
 `src/symmetry/invariance.rs`; `src/greens/moments.rs` holds the
 operator moments; the reduction of FTLM is
-`src/stochastic/ftlm_reduce.rs` and its block sampling
-`src/stochastic/ftlm_block.rs`; the thermal sampling is
-`src/stochastic/thermal_sampling.rs`.
+`src/stochastic/ftlm/reduce.rs` and its block sampling
+`src/stochastic/ftlm/block.rs`; the thermal sampling is
+`src/stochastic/sampling.rs`.
 
 The helpers of the tests that two or more modules had written the same
 are defined once in `src/testing.rs`, 79 of them; the 17 that took a
@@ -2999,23 +2999,23 @@ The eighth round, of 2026-12-15, split ten files along the seams between
 their types. No public name, signature or number changed: the facades export
 the same 321 names, and no test was added, removed or renamed.
 
-Under `src/statmech/`, `eth.rs` is `level_statistics.rs` and
-`diagonal_ensemble.rs`; `MatrixBath` of `src/bath/star.rs` is in
-`src/bath/matrix_bath.rs`, `LocalHamiltonian` of `src/models/impurity.rs` in
-`src/models/local_hamiltonian.rs`; the Runge-Kutta stepper of
+Under `src/statmech/`, `eth.rs` is `levels.rs` and
+`ensemble.rs`; `MatrixBath` of `src/bath/star.rs` is in
+`src/bath/matrix.rs`, `LocalHamiltonian` of `src/models/impurity.rs` in
+`src/models/local.rs`; the Runge-Kutta stepper of
 `src/lindblad/master.rs` and `LindbladOpts` are in
-`src/lindblad/runge_kutta.rs`, the stepper taking the derivative as a
-closure; the construction of the term list of `src/greens/term_list.rs` is
-in `src/greens/term_build.rs`, the admission ladder of
+`src/lindblad/integrator.rs`, the stepper taking the derivative as a
+closure; the construction of the term list of `src/greens/terms.rs` is
+in `src/greens/build.rs`, the admission ladder of
 `src/iterative/eigensolver.rs` in `src/iterative/admission.rs`;
 `resolvent_spectra.rs` under `src/spectroscopy/` is
-`resolvent_absorption.rs` and `resolvent_emission.rs`; the coupling engine
-of `src/symmetry/su2.rs` is in `src/symmetry/su2_coupling.rs`.
+`absorption.rs` and `scattering.rs`; the coupling engine
+of `src/symmetry/su2.rs` is in `src/symmetry/coupling.rs`.
 
 The three samplers have the same four files: the entries on top of a
 reduction leaf and a block sampling leaf over a file of types,
-`ftlm_types.rs`, `tpq_types.rs` and `ltlm_types.rs` under `src/stochastic/`,
-with `tpq_block.rs`, `tpq_reduce.rs`, `ltlm_block.rs` and `ltlm_reduce.rs`.
+`ftlm/types.rs`, `tpq/types.rs` and `ltlm/types.rs` under `src/stochastic/`,
+with `tpq/block.rs`, `tpq/reduce.rs`, `ltlm/block.rs` and `ltlm/reduce.rs`.
 No two files of a module import each other.
 
 The ninth round, of 2026-12-15, split four more files the same way.
@@ -3027,7 +3027,7 @@ Dzyaloshinskii-Moriya term are in `src/models/exchange.rs`,
 `path` and `sample_peak` are in `src/krylov/path.rs`, `src/krylov/block.rs`
 keeping the limits of a call and what it holds; `ArnoldiResolvent`,
 `ArnoldiOpts` and `arnoldi_resolvent` are in
-`src/iterative/arnoldi_resolvent.rs`, `src/iterative/arnoldi.rs` keeping the
+`src/iterative/shifted.rs`, `src/iterative/arnoldi.rs` keeping the
 Arnoldi factorization and the shifted solves on its basis. The facades
 export the same names, no test was added, removed or renamed, and no two
 files of a module import each other.

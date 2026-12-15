@@ -1,0 +1,906 @@
+//
+// Project : RustED (风荷)
+// File    : src/stochastic/sampling.rs
+// Author  : Li Huang (email: huangli at caep.cn)
+// Purpose : the finite-temperature sampling of the dynamical correlation
+//           function: its options, its samples and the blocks they are
+//           taken in
+//
+use std::mem::size_of;
+
+use fir::complex::Complex;
+
+use crate::blocks::BlockBasis;
+use crate::budget::DENSE_BUDGET;
+use crate::dense::Matrix;
+use crate::error::Error;
+use crate::lineshape::Broadening;
+use crate::ops::Expr;
+
+use crate::budget::EIGH_COPIES;
+
+use crate::budget::dense;
+use crate::iterative::tridiagonalize;
+use crate::lineshape::line;
+use crate::vector::inner;
+
+use crate::krylov::Held;
+use crate::krylov::{Call, Lines};
+use crate::krylov::{Jump, Place, Places};
+
+use crate::krylov::{admitted, counted};
+use crate::krylov::{gaussian_start, over, uncountable};
+use crate::krylov::{jump_of, lines_bytes};
+
+/// The options of `dynamics_thermal`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DynamicsThermalOpts {
+    /// Largest Krylov dimension per vector an operator is applied to,
+    /// the dimension of the block at most.
+    pub krylov: usize,
+
+    /// The half width `eta` of the Lorentzian every spectral line is
+    /// broadened with, of unit integral.
+    pub broadening: f64,
+    /// Start vectors per block. A block of fewer than two gives no
+    /// standard error.
+    pub samples: usize,
+
+    /// Seed of the pseudo-random generator of the start vectors.
+    pub seed: u64,
+
+    /// Largest memory, in bytes, of the Krylov bases and the working
+    /// vectors of the start vectors handled at the same time, as
+    /// `FtlmOpts::budget`.
+    pub budget: usize,
+}
+
+impl Default for DynamicsThermalOpts {
+    /// Three hundred Krylov vectors, the half width `0.1`, twenty start
+    /// vectors, the seed `1` and the dense budget.
+    fn default() -> Self {
+        Self {
+            krylov: 300,
+            broadening: 0.1,
+            samples: 20,
+            seed: 1,
+            budget: DENSE_BUDGET,
+        }
+    }
+}
+
+/// One start vector of a sharded estimate, as a part keeps it: the
+/// position `b` of its block in the complete list of the blocks, its
+/// number `i` among the start vectors of the block, and what it adds.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Sample {
+    /// The position of the block in the complete list of the blocks.
+    pub(crate) b: usize,
+
+    /// The number of the start vector among those of the block.
+    pub(crate) i: usize,
+
+    /// The lowest Ritz value of the start vector and what it adds.
+    pub(crate) lines: Lines,
+}
+
+/// What the start vector number `i` of the block `b` adds, for the
+/// operator `jump` from the block with its Hamiltonian (`source`) into
+/// `target`: two Krylov spaces, that of the start vector and that of its
+/// image under the operator, give the numerators and the denominators
+/// of the finite-temperature Lanczos method in its spectral form.
+///
+/// # Errors
+///
+/// Returns the errors of the two tridiagonalizations, of their
+/// eigendecompositions and of `Jump::apply`.
+pub(super) fn sample(
+    call: &Call<'_>,
+    seed: u64,
+    b: usize,
+    i: usize,
+    source: &Place<'_>,
+    jump: &Jump<'_>,
+    target: Option<&Place<'_>>,
+) -> Result<Lines, Error> {
+    let opts = call.opts;
+    let lifted = !matches!(source.basis, BlockBasis::Fock(_));
+    let dim = source.basis.len();
+    let krylov = opts.krylov.min(dim);
+    let start = gaussian_start(seed, b, i, dim, &[]);
+    let matvec = |x: &[Complex]| source.hamiltonian.apply(x);
+    let first = tridiagonalize(dim, &matvec, &start, krylov)?;
+    let (eps, vectors) = first.eigen()?;
+    let shift = eps[0];
+    // the Boltzmann factors of the Ritz states of the start vector at
+    // every inverse temperature, `e^{-beta (eps_i - shift)}`, and their
+    // weights `|<r|i>|^2` in the partition function of the start vector
+    let weights: Vec<Vec<f64>> = call
+        .betas
+        .iter()
+        .map(|&beta| {
+            (0..eps.len())
+                .map(|k| (-beta * (eps[k] - shift)).exp())
+                .collect()
+        })
+        .collect();
+    let populations: Vec<f64> = (0..eps.len())
+        .map(|k| vectors.get(0, k).abs_sqr())
+        .collect();
+    // the amplitude of every pair of Ritz states of the two spaces and
+    // the transition between them
+    let spectral = match target {
+        // the operator maps the block to nothing: the denominators alone
+        None => None,
+        Some(target) => {
+            let v = jump.apply(call.caller, &start, lifted.then_some(source), target)?;
+            let norm = inner(&v, &v).re.sqrt();
+            if norm == 0.0 {
+                None
+            } else {
+                let wide = opts.krylov.min(target.basis.len());
+                let matvec = |x: &[Complex]| target.hamiltonian.apply(x);
+                let second = tridiagonalize(target.basis.len(), &matvec, &v, wide)?;
+                // the image may lie in an invariant subspace: its Krylov
+                // space ends before the `wide` vectors asked for
+                let wide = second.basis().len();
+                let (tilde, rotated) = second.eigen()?;
+                // the overlap matrix `Q~^dag a Q`
+                let mut overlap = Matrix::zeros_shape(wide, first.basis().len());
+                for (k, q) in first.basis().iter().enumerate() {
+                    let y = jump.apply(call.caller, q, lifted.then_some(source), target)?;
+                    for (j, qt) in second.basis().iter().enumerate() {
+                        overlap.set(j, k, inner(qt, &y));
+                    }
+                }
+                // `<j~|a|i>` in the coordinates of the Ritz states
+                let link = rotated.adjoint().matmul(&overlap).matmul(vectors);
+                let mut amplitudes = vec![0.0; first.basis().len() * wide];
+                let mut transitions = vec![0.0; first.basis().len() * wide];
+                for k in 0..first.basis().len() {
+                    for j in 0..wide {
+                        // `Re[ <r|i> <i|a^dag|j~> <j~| a r> ]`
+                        amplitudes[k * wide + j] = (vectors.get(0, k)
+                            * link.get(j, k).conj()
+                            * Complex::from(rotated.get(0, j).re * norm))
+                        .re;
+                        transitions[k * wide + j] = tilde[j] - eps[k];
+                    }
+                }
+                Some((amplitudes, transitions, wide))
+            }
+        }
+    };
+    let lorentz = |x: f64| line(Broadening::Lorentzian(opts.broadening), x);
+    let width = call.omega.len();
+    let mut rows = Vec::with_capacity(weights.len());
+    for weights in &weights {
+        let mut row = vec![0.0; width + 2];
+        for (k, &boltzmann) in weights.iter().enumerate() {
+            // the numerators: a line of the amplitude times the Boltzmann
+            // factor at every transition, and their sum
+            if let Some((amplitudes, transitions, wide)) = &spectral {
+                for j in 0..*wide {
+                    let value = boltzmann * amplitudes[k * wide + j];
+                    if value == 0.0 {
+                        continue;
+                    }
+                    let transition = transitions[k * wide + j];
+                    for (x, &omega) in row[..width].iter_mut().zip(call.omega) {
+                        *x += value * lorentz(omega - transition);
+                    }
+                    row[width] += value;
+                }
+            }
+            // the denominator
+            row[width + 1] += boltzmann * populations[k];
+        }
+        rows.push(row);
+    }
+    Ok(Lines { shift, rows })
+}
+
+/// The start vectors of the block `b` at the numbers `numbers` of the
+/// `blocks`, taken one sample at a time or as many at a time as the
+/// budget holds: the operators built within what the call holds
+/// (`held`), the two bases of a sample admitted before they are built.
+///
+/// # Errors
+///
+/// Returns the errors of the places of the blocks, of `jump_of`, of `counted`,
+/// of `admitted`, of `held.admit` and of `over`.
+fn sample_block(
+    call: &Call<'_>,
+    blocks: &[BlockBasis],
+    b: usize,
+    a: &Expr,
+    numbers: &[usize],
+    held: &mut Held,
+) -> Result<Vec<Lines>, Error> {
+    let (caller, opts, limits) = (call.caller, call.opts, call.limits);
+    let mut places = Places::new(blocks);
+    places.ensure(call, b, held)?;
+    // where `a` maps the block
+    let (peak, resident) = held.allowances(limits)?;
+    let jump = jump_of(caller, call.space, blocks, b, a, peak, resident)?;
+    held.resident += jump.bytes();
+    let target = jump.target(b);
+    // the bases of one sample: one on the source block and, unless the
+    // operator maps it to nothing, one on the block it maps it into
+    let dim = blocks[b].len();
+    let krylov = opts.krylov.min(dim);
+    let mut bases = vec![(krylov, dim)];
+    let mut small = dense(krylov, krylov, EIGH_COPIES + 1);
+    let mut lifted = places
+        .at(b, limits.total)?
+        .hamiltonian
+        .lifted_bytes()
+        .unwrap_or(0);
+    if let Some(to) = target {
+        places.ensure(call, to, held)?;
+        let wide = opts.krylov.min(blocks[to].len());
+        bases.push((wide, blocks[to].len()));
+        // the second eigendecomposition, the overlap matrix, its two
+        // products and the amplitudes with the transitions
+        let squared = counted(limits.total, wide.checked_mul(wide))?;
+        let products = counted(limits.total, squared.checked_add(4 * wide * krylov))?
+            .checked_mul(size_of::<Complex>())
+            .ok_or(uncountable(limits.total))?;
+        small = counted(
+            limits.total,
+            dense(wide, wide, EIGH_COPIES + 1).checked_add(products),
+        )?;
+        lifted = lifted.saturating_add(
+            places
+                .at(to, limits.total)?
+                .hamiltonian
+                .lifted_bytes()
+                .unwrap_or(0),
+        );
+    }
+    let peak = admitted(call, &bases, small, lifted)?;
+    let records = lines_bytes(call.omega.len(), call.betas.len())
+        .and_then(|per| per.checked_mul(numbers.len()))
+        .ok_or(uncountable(limits.total))?;
+    let at_once = held.admit(records, peak, opts.budget, limits)?;
+    let source = places.at(b, limits.total)?;
+    let place = target.map(|to| places.at(to, limits.total)).transpose()?;
+    let one = |n: usize| sample(call, opts.seed, b, numbers[n], source, &jump, place);
+    // the product of the rows of a block takes the threads: one start
+    // vector at a time, outside the pools of `over`
+    let taken = if source.hamiltonian.rows_parallel()
+        || place.is_some_and(|place| place.hamiltonian.rows_parallel())
+    {
+        (0..numbers.len())
+            .map(one)
+            .collect::<Result<Vec<_>, Error>>()?
+    } else {
+        over(numbers.len(), at_once, one)?
+    };
+    held.kept += records;
+    held.resident -= jump.bytes() + places.bytes();
+    Ok(taken)
+}
+
+/// The start vectors of every non-empty block the `keep` names, in the
+/// order of the blocks and of their numbers.
+///
+/// # Errors
+///
+/// Returns `Error::CapacityExceeded` through `uncountable` for a count of
+/// samples no `usize` can hold, and the errors of `sample_block`.
+pub(crate) fn take_blocks(
+    call: &Call<'_>,
+    blocks: &[BlockBasis],
+    a: &Expr,
+    keep: impl Fn(usize, usize) -> bool,
+) -> Result<Vec<Sample>, Error> {
+    let count = blocks.iter().filter(|basis| !basis.is_empty()).count();
+    let mut held = Held {
+        kept: size_of::<Sample>()
+            .checked_mul(count)
+            .and_then(|n| n.checked_mul(call.opts.samples))
+            .ok_or(uncountable(call.limits.total))?,
+        ..Held::default()
+    };
+    let mut samples = Vec::new();
+    for (b, basis) in blocks.iter().enumerate() {
+        if basis.is_empty() {
+            continue;
+        }
+        let numbers: Vec<usize> = (0..call.opts.samples).filter(|i| keep(b, *i)).collect();
+        if numbers.is_empty() {
+            continue;
+        }
+        let lines = sample_block(call, blocks, b, a, &numbers, &mut held)?;
+        samples.extend(
+            numbers
+                .into_iter()
+                .zip(lines)
+                .map(|(i, lines)| Sample { b, i, lines }),
+        );
+    }
+    Ok(samples)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::basis::{Charge, FactorId, Sector};
+    use crate::blocks::{BlockBasis, Projection};
+    use crate::iterative::Krylov;
+    use crate::ops::Elem;
+    use crate::testing::{
+        applied, chain, column, eigen, grid, lehmann_sum, lorentz, splus, sz, thermal_states,
+    };
+
+    use crate::dense::Matrix;
+    use crate::krylov::{DynamicsTerminator, DynamicsZeroOpts, Engine, Limits};
+    use crate::testing::hubbard;
+
+    use crate::shard::Shard;
+
+    use crate::stochastic::{dynamics_merge, dynamics_thermal, dynamics_thermal_part};
+
+    use crate::spectra::dynamics_zero;
+
+    use crate::iterative::tridiagonalize;
+    use crate::vector::inner;
+
+    use crate::krylov::{Held, gaussian_start};
+    use crate::krylov::{Places, jump_of};
+
+    /// `sum_j e^{-beta (theta_j - shift)} |j><j|` over the Ritz states
+    /// of the Krylov `space`, densely on the states of its block.
+    fn projected(space: &Krylov, beta: f64, shift: f64) -> Matrix {
+        let (theta, vectors) = space.eigen().expect("eigen");
+        let dim = space.basis()[0].len();
+        let mut out = Matrix::zeros_shape(dim, dim);
+        for (j, &theta) in theta.iter().enumerate() {
+            let mut ritz = vec![Complex::ZERO; dim];
+            for (n, q) in space.basis().iter().enumerate() {
+                let c = vectors.get(n, j);
+                for (x, &y) in ritz.iter_mut().zip(q) {
+                    *x += c * y;
+                }
+            }
+            let weight = Complex::from((-beta * (theta - shift)).exp());
+            for (m, &up) in ritz.iter().enumerate() {
+                for (n, &down) in ritz.iter().enumerate() {
+                    out.add_to(m, n, weight * up * down.conj());
+                }
+            }
+        }
+        out
+    }
+
+    /// The `Sz = 0` sector of the chain of eight sites, 70 states, with
+    /// `a = S^z_0` at `beta = 2` on the complete Krylov space, where what
+    /// a start vector adds is exact: with 32 start vectors the spectrum
+    /// is the explicit thermal Lehmann sum within three standard errors
+    /// at every frequency, and `norm` is `<a^2> = 1 / 4` within three
+    /// errors and `1e-12`; with eight start vectors in two shards the
+    /// merge is the call itself; a
+    /// start vector of thirty vectors gives the numerator and the
+    /// denominator of its two Krylov spaces, computed densely, to
+    /// `1e-10`; with `a` the identity `norm` is `1`.
+    #[test]
+    fn the_thermal_spectrum() {
+        let model = chain(8, 0.0, false);
+        let (space, h) = (&model.space, &model.hamiltonian);
+        let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
+        assert_eq!(sector.len(), 70);
+        let blocks = [BlockBasis::Fock(sector.clone())];
+        let a = sz(0);
+        let omega = grid(-1.0, 2.0, 0.05);
+        let beta = 2.0;
+        let opts = DynamicsThermalOpts {
+            krylov: 70,
+            broadening: 0.2,
+            samples: 32,
+            ..DynamicsThermalOpts::default()
+        };
+        let found = dynamics_thermal(h, space, &blocks, &[beta], &a, &omega, &opts)
+            .expect("dynamics_thermal");
+        assert_eq!(found.omega, omega);
+        let expected = lehmann_sum(
+            h,
+            &a,
+            None,
+            space,
+            &thermal_states(h, space, &sector, beta),
+            (&sector, &sector),
+            (&omega, opts.broadening),
+        );
+        assert_eq!(found.value.len(), 1);
+        for (n, (x, (y, &bar))) in found.value[0]
+            .iter()
+            .zip(expected.iter().zip(&found.error[0]))
+            .enumerate()
+        {
+            let missed = (*x - *y).abs();
+            assert!(
+                missed <= 3.0 * bar,
+                "at {n}: {x} against {y}, missed {missed:e}, the bar {bar}"
+            );
+        }
+        assert!(found.error[0].iter().all(|&error| error > 0.0));
+        assert!(
+            (found.norm[0].mean - 0.25).abs() <= 3.0 * found.norm[0].error,
+            "{} +- {}",
+            found.norm[0].mean,
+            found.norm[0].error
+        );
+        assert!((found.norm[0].mean - 0.25).abs() <= 1e-12);
+
+        // eight start vectors in two shards: the merge is the call itself
+        let opts = DynamicsThermalOpts {
+            samples: 8,
+            ..opts.clone()
+        };
+        let whole = dynamics_thermal(h, space, &blocks, &[beta], &a, &omega, &opts)
+            .expect("dynamics_thermal");
+        let first = dynamics_thermal_part(
+            h,
+            space,
+            &blocks,
+            &[beta],
+            &a,
+            &omega,
+            &opts,
+            Shard::new(0, 2).expect("shard"),
+        )
+        .expect("part");
+        let second = dynamics_thermal_part(
+            h,
+            space,
+            &blocks,
+            &[beta],
+            &a,
+            &omega,
+            &opts,
+            Shard::new(1, 2).expect("shard"),
+        )
+        .expect("part");
+        assert_eq!(first.samples.len(), 4);
+        assert_eq!(second.samples.len(), 4);
+        let merged = dynamics_merge(&[first.clone(), second.clone()]).expect("merge");
+        assert_eq!(merged, whole);
+        // one start vector of thirty vectors: its numerator and its
+        // denominator are those of the two Krylov spaces, computed
+        // densely
+        let opts = DynamicsThermalOpts {
+            krylov: 30,
+            ..opts.clone()
+        };
+        let engine = Engine::enumerated(
+            opts.krylov,
+            opts.broadening,
+            DynamicsTerminator::Open,
+            opts.budget,
+        )
+        .sampled(opts.samples, opts.seed);
+        let call = Call {
+            caller: "test",
+            h,
+            space,
+            betas: &[beta],
+            omega: &omega,
+            opts: &engine,
+            limits: Limits::new(opts.budget).expect("limits"),
+        };
+        let mut held = Held::default();
+        let mut places = Places::new(&blocks);
+        places.ensure(&call, 0, &mut held).expect("place");
+        let (peak, resident) = held.allowances(call.limits).expect("allowances");
+        let jump = jump_of("test", space, &blocks, 0, &a, peak, resident).expect("jump");
+        let target = jump.target(0).expect("target");
+        places.ensure(&call, target, &mut held).expect("place");
+        let source = places.at(0, call.limits.total).expect("place");
+        let place = places.at(target, call.limits.total).expect("place");
+        let lines = sample(&call, opts.seed, 0, 0, source, &jump, Some(place)).expect("sample");
+        let start = gaussian_start(opts.seed, 0, 0, sector.len(), &[]);
+        let matvec = |x: &[Complex]| source.hamiltonian.apply(x);
+        let first = tridiagonalize(sector.len(), &matvec, &start, 30).expect("tridiagonalize");
+        let image = jump.apply("test", &start, None, place).expect("apply");
+        let matvec = |x: &[Complex]| place.hamiltonian.apply(x);
+        let second = tridiagonalize(sector.len(), &matvec, &image, 30).expect("tridiagonalize");
+        let dense = a.assemble(space, &sector, &sector, 0.0).expect("assemble");
+        let boltzmann = projected(&first, beta, lines.shift);
+        let window = projected(&second, 0.0, 0.0);
+        let numerator = inner(
+            &start,
+            &applied(
+                &boltzmann,
+                &applied(
+                    &dense.adjoint(),
+                    &applied(&window, &applied(&dense, &start)),
+                ),
+            ),
+        )
+        .re;
+        let denominator = inner(&start, &applied(&boltzmann, &start)).re;
+        assert!(
+            (lines.rows[0][omega.len()] - numerator).abs() <= 1e-10 * numerator.abs(),
+            "{} against {numerator}",
+            lines.rows[0][omega.len()]
+        );
+        assert!(
+            (lines.rows[0][omega.len() + 1] - denominator).abs() <= 1e-12 * denominator.abs(),
+            "{} against {denominator}",
+            lines.rows[0][omega.len() + 1]
+        );
+
+        // `a` the identity: every numerator is its denominator
+        let identity = Expr::new(Complex::ONE, vec![]);
+        let opts = DynamicsThermalOpts {
+            krylov: 70,
+            ..opts.clone()
+        };
+        let found = dynamics_thermal(h, space, &blocks, &[beta], &identity, &omega, &opts)
+            .expect("dynamics_thermal");
+        assert!(
+            (found.norm[0].mean - 1.0).abs() <= 1e-12,
+            "{}",
+            found.norm[0].mean
+        );
+        // every numerator is its denominator: no standard error beyond
+        // the rounding
+        assert!(found.norm[0].error <= 1e-12, "{}", found.norm[0].error);
+        assert!(found.error[0].iter().all(|&error| error <= 1e-12));
+    }
+
+    /// The image of a start vector may lie in an invariant subspace
+    /// smaller than the Krylov space asked for: on the one-particle block
+    /// of the four-site Hubbard chain, eight states, `n_1` maps every
+    /// vector onto one basis state, whose Krylov space, that of the four
+    /// spin-down orbitals, ends after four vectors. A start vector of six
+    /// vectors asked for adds the numerator and the denominator of its two
+    /// Krylov spaces, computed densely with the four vectors of the second,
+    /// to `1e-10`; the thermal and the zero-temperature calls stand, and
+    /// two shards merge into the call.
+    #[test]
+    fn the_image_of_a_start_vector_ends_its_krylov_space() {
+        let (space, h) = hubbard(4, 1.0, 2.0, 0.5);
+        let sector = Sector::new(&space, &[Charge::NFermion(1)]).expect("sector");
+        assert_eq!(sector.len(), 8);
+        let blocks = [BlockBasis::Fock(sector.clone())];
+        let a = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(1))]);
+        let omega = grid(-2.5, 2.5, 0.1);
+        let beta = 2.0;
+        let opts = DynamicsThermalOpts {
+            krylov: 6,
+            broadening: 0.2,
+            samples: 8,
+            ..DynamicsThermalOpts::default()
+        };
+        let whole = dynamics_thermal(&h, &space, &blocks, &[beta], &a, &omega, &opts)
+            .expect("dynamics_thermal");
+        assert!(whole.value[0].iter().all(|x| x.is_finite()));
+        let found = dynamics_zero(
+            &h,
+            &space,
+            &blocks,
+            &a,
+            None,
+            &omega,
+            &DynamicsZeroOpts {
+                krylov: opts.krylov,
+                broadening: opts.broadening,
+                ..DynamicsZeroOpts::default()
+            },
+        )
+        .expect("dynamics_zero");
+        assert!(found.value[0].iter().all(|x| x.is_finite()));
+        let first = dynamics_thermal_part(
+            &h,
+            &space,
+            &blocks,
+            &[beta],
+            &a,
+            &omega,
+            &opts,
+            Shard::new(0, 2).expect("shard"),
+        )
+        .expect("part");
+        let second = dynamics_thermal_part(
+            &h,
+            &space,
+            &blocks,
+            &[beta],
+            &a,
+            &omega,
+            &opts,
+            Shard::new(1, 2).expect("shard"),
+        )
+        .expect("part");
+        assert_eq!(dynamics_merge(&[first, second]).expect("merge"), whole);
+
+        // one start vector: its numerator and its denominator are those of
+        // its two Krylov spaces, computed densely; the second ends after
+        // four of the six vectors asked for
+        let engine = Engine::enumerated(
+            opts.krylov,
+            opts.broadening,
+            DynamicsTerminator::Open,
+            opts.budget,
+        )
+        .sampled(opts.samples, opts.seed);
+        let call = Call {
+            caller: "test",
+            h: &h,
+            space: &space,
+            betas: &[beta],
+            omega: &omega,
+            opts: &engine,
+            limits: Limits::new(opts.budget).expect("limits"),
+        };
+        let mut held = Held::default();
+        let mut places = Places::new(&blocks);
+        places.ensure(&call, 0, &mut held).expect("place");
+        let (peak, resident) = held.allowances(call.limits).expect("allowances");
+        let jump = jump_of("test", &space, &blocks, 0, &a, peak, resident).expect("jump");
+        let target = jump.target(0).expect("target");
+        places.ensure(&call, target, &mut held).expect("place");
+        let source = places.at(0, call.limits.total).expect("place");
+        let place = places.at(target, call.limits.total).expect("place");
+        let lines = sample(&call, opts.seed, 0, 0, source, &jump, Some(place)).expect("sample");
+        let start = gaussian_start(opts.seed, 0, 0, sector.len(), &[]);
+        let matvec = |x: &[Complex]| source.hamiltonian.apply(x);
+        let first = tridiagonalize(sector.len(), &matvec, &start, 6).expect("tridiagonalize");
+        let image = jump.apply("test", &start, None, place).expect("apply");
+        let matvec = |x: &[Complex]| place.hamiltonian.apply(x);
+        let second = tridiagonalize(sector.len(), &matvec, &image, 6).expect("tridiagonalize");
+        assert_eq!(second.basis().len(), 4);
+        let dense = a.assemble(&space, &sector, &sector, 0.0).expect("assemble");
+        let boltzmann = projected(&first, beta, lines.shift);
+        let window = projected(&second, 0.0, 0.0);
+        let numerator = inner(
+            &start,
+            &applied(
+                &boltzmann,
+                &applied(
+                    &dense.adjoint(),
+                    &applied(&window, &applied(&dense, &start)),
+                ),
+            ),
+        )
+        .re;
+        let denominator = inner(&start, &applied(&boltzmann, &start)).re;
+        assert!(
+            (lines.rows[0][omega.len()] - numerator).abs() <= 1e-10 * numerator.abs(),
+            "{} against {numerator}",
+            lines.rows[0][omega.len()]
+        );
+        assert!(
+            (lines.rows[0][omega.len() + 1] - denominator).abs() <= 1e-12 * denominator.abs(),
+            "{} against {denominator}",
+            lines.rows[0][omega.len() + 1]
+        );
+    }
+
+    /// The standard errors are the spread over independent groups: on
+    /// the `Sz = 0` sector of the chain of six sites, 20 states, `a =
+    /// S^z_0`, `beta = 2`, forty groups of 32 start vectors of their own
+    /// seeds each give an estimate of the explicit thermal Lehmann sum;
+    /// over the groups the root mean square of the deviations in units of
+    /// the standard error lies between `0.5` and `1.8` at every frequency
+    /// and between `0.7` and `1.4` over all of them, and no group is
+    /// pulled more than four. The Jackknife error of a heavy-tailed
+    /// sample is an approximation: on the sector of 70 states eight start
+    /// vectors, the number the plan names, miss the spread by up to a
+    /// factor of three.
+    #[test]
+    fn the_standard_errors_are_the_spread_over_the_groups() {
+        let model = chain(6, 0.0, false);
+        let (space, h) = (&model.space, &model.hamiltonian);
+        let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
+        assert_eq!(sector.len(), 20);
+        let blocks = [BlockBasis::Fock(sector.clone())];
+        let a = sz(0);
+        let omega = grid(-1.0, 2.0, 0.05);
+        let beta = 2.0;
+        let expected = lehmann_sum(
+            h,
+            &a,
+            None,
+            space,
+            &thermal_states(h, space, &sector, beta),
+            (&sector, &sector),
+            (&omega, 0.2),
+        );
+        let (groups, per) = (40, 32);
+        let mut squares = vec![0.0; omega.len()];
+        let (mut all, mut largest) = (0.0f64, 0.0f64);
+        for group in 0..groups {
+            let opts = DynamicsThermalOpts {
+                krylov: sector.len(),
+                broadening: 0.2,
+                samples: per,
+                seed: 1 + group as u64,
+                ..DynamicsThermalOpts::default()
+            };
+            let found = dynamics_thermal(h, space, &blocks, &[beta], &a, &omega, &opts)
+                .expect("dynamics_thermal");
+            for (n, (square, (x, y))) in squares
+                .iter_mut()
+                .zip(found.value[0].iter().zip(&expected))
+                .enumerate()
+            {
+                let pulled = (x.re - y.re) / found.error[0][n];
+                *square += pulled * pulled;
+                all += pulled * pulled;
+                largest = largest.max(pulled.abs());
+            }
+        }
+        for (n, square) in squares.iter().enumerate() {
+            let rms = (square / groups as f64).sqrt();
+            assert!((0.5..=1.8).contains(&rms), "at {n}: {rms}");
+        }
+        let rms = (all / (groups * omega.len()) as f64).sqrt();
+        assert!(
+            (0.7..=1.4).contains(&rms),
+            "over all the frequencies: {rms}"
+        );
+        assert!(
+            largest <= 4.0,
+            "the largest deviation in units of the standard error: {largest}"
+        );
+    }
+
+    /// The `Sz = 3` and `Sz = 4` sectors of the chain of eight sites
+    /// with `a = S^+_0`: the first is mapped into the second through the
+    /// transition table, the second, one state with every spin up taken
+    /// as a block of an identity transform, to nothing. What a start
+    /// vector of the first adds is exact at every frequency, against the
+    /// dense propagation; a start vector of the second adds a numerator
+    /// of zero and a denominator of one; and the thermal
+    /// self-correlation of 64 start vectors is the explicit Lehmann sum
+    /// over both sectors, the extinguished state carrying its weight,
+    /// within four standard errors.
+    #[test]
+    fn a_block_the_operator_extinguishes_keeps_its_denominator() {
+        let model = chain(8, 0.0, false);
+        let (space, h) = (&model.space, &model.hamiltonian);
+        let lower = Sector::new(space, &[Charge::Sz2(6)]).expect("sector");
+        let upper = Sector::new(space, &[Charge::Sz2(8)]).expect("sector");
+        assert_eq!((lower.len(), upper.len()), (8, 1));
+        let blocks = [
+            BlockBasis::Fock(lower.clone()),
+            BlockBasis::Projected(Projection::identity(upper.clone())),
+        ];
+        let a = splus(0);
+        let omega = grid(0.0, 2.0, 0.05);
+        let beta = 3.0;
+        let opts = DynamicsThermalOpts {
+            krylov: 8,
+            samples: 64,
+            ..DynamicsThermalOpts::default()
+        };
+        // how `a` leaves the first block and extinguishes the second
+        let engine = Engine::enumerated(
+            opts.krylov,
+            opts.broadening,
+            DynamicsTerminator::Open,
+            opts.budget,
+        )
+        .sampled(opts.samples, opts.seed);
+        let call = Call {
+            caller: "test",
+            h,
+            space,
+            betas: &[beta],
+            omega: &omega,
+            opts: &engine,
+            limits: Limits::new(opts.budget).expect("limits"),
+        };
+        let mut held = Held::default();
+        let mut places = Places::new(&blocks);
+        places.ensure(&call, 0, &mut held).expect("place");
+        places.ensure(&call, 1, &mut held).expect("place");
+        let (peak, resident) = held.allowances(call.limits).expect("allowances");
+        let jumps = [
+            jump_of("test", space, &blocks, 0, &a, peak, resident).expect("jump"),
+            jump_of("test", space, &blocks, 1, &a, peak, resident).expect("jump"),
+        ];
+        assert_eq!(jumps[0].target(0), Some(1));
+        assert_eq!(jumps[1].target(1), None);
+        let source = places.at(0, call.limits.total).expect("place");
+        let place = places.at(1, call.limits.total).expect("place");
+
+        // the extinguished block: a numerator of zero and a denominator
+        // of one
+        let lines = sample(&call, opts.seed, 1, 0, place, &jumps[1], None).expect("sample");
+        assert!(lines.rows[0][..=omega.len()].iter().all(|&x| x == 0.0));
+        assert_eq!(lines.rows[0][omega.len() + 1], 1.0);
+
+        // a start vector of the other block against the dense
+        // propagation: the start vector on the eigenstates of its
+        // sector, its image on the one state of the other
+        let lines = sample(&call, opts.seed, 0, 0, source, &jumps[0], Some(place)).expect("sample");
+        let start = gaussian_start(opts.seed, 0, 0, lower.len(), &[]);
+        let (e, vectors) = eigen(h, space, &lower);
+        let (up, up_vectors) = eigen(h, space, &upper);
+        let c: Vec<Complex> = (0..e.len())
+            .map(|n| inner(&column(&vectors, n), &start))
+            .collect();
+        let dense = a.assemble(space, &lower, &upper, 0.0).expect("assemble");
+        let amplitude = inner(&column(&up_vectors, 0), &applied(&dense, &start));
+        let weights: Vec<f64> = e
+            .iter()
+            .map(|energy| (-beta * (energy - lines.shift)).exp())
+            .collect();
+        for (n, &omega) in omega.iter().enumerate() {
+            let expected: f64 = (0..e.len())
+                .map(|k| {
+                    let a_k = inner(
+                        &column(&up_vectors, 0),
+                        &applied(&dense, &column(&vectors, k)),
+                    );
+                    weights[k]
+                        * (c[k].conj() * a_k.conj() * amplitude).re
+                        * lorentz(opts.broadening, omega - (up[0] - e[k]))
+                })
+                .sum();
+            assert!(
+                (lines.rows[0][n] - expected).abs() <= 1e-12,
+                "at {n}: {} against {expected}",
+                lines.rows[0][n]
+            );
+        }
+        let denominator: f64 = (0..e.len()).map(|k| weights[k] * c[k].abs_sqr()).sum();
+        assert!(
+            (lines.rows[0][omega.len() + 1] - denominator).abs() <= 1e-12 * denominator,
+            "{} against {denominator}",
+            lines.rows[0][omega.len() + 1]
+        );
+
+        // the thermal self-correlation: the explicit average over both
+        // sectors, the extinguished state carrying its weight alone
+        let origin = e[0].min(up[0]);
+        let mut states: Vec<(Sector, Vec<Complex>, f64)> = e
+            .iter()
+            .enumerate()
+            .map(|(k, &energy)| {
+                (
+                    lower.clone(),
+                    column(&vectors, k),
+                    (-beta * (energy - origin)).exp(),
+                )
+            })
+            .collect();
+        states.push((
+            upper.clone(),
+            column(&up_vectors, 0),
+            (-beta * (up[0] - origin)).exp(),
+        ));
+        let kept: f64 = states.iter().map(|(_, _, weight)| weight).sum();
+        let states: Vec<(Sector, Vec<Complex>, f64)> = states
+            .into_iter()
+            .map(|(sector, state, weight)| (sector, state, weight / kept))
+            .collect();
+        let expected = lehmann_sum(
+            h,
+            &a,
+            None,
+            space,
+            &states,
+            (&upper, &upper),
+            (&omega, opts.broadening),
+        );
+        assert!(expected.iter().any(|y| y.abs() > 0.01));
+        let found = dynamics_thermal(h, space, &blocks, &[beta], &a, &omega, &opts)
+            .expect("dynamics_thermal");
+        for (n, (x, (y, &bar))) in found.value[0]
+            .iter()
+            .zip(expected.iter().zip(&found.error[0]))
+            .enumerate()
+        {
+            assert!(
+                (*x - *y).abs() <= 4.0 * bar,
+                "at {n}: {x} against {y}, the bar {bar}"
+            );
+        }
+    }
+}

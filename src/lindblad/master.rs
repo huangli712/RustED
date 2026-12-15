@@ -13,9 +13,9 @@ use crate::error::Error;
 
 use crate::dense::eigh;
 
-use super::runge_kutta::{LindbladOpts, Trial};
+use crate::lindblad::integrator::{LindbladOpts, Trial};
 
-use super::runge_kutta::{attempt, error_norm, step_factor};
+use crate::lindblad::integrator::{attempt, error_norm, step_factor};
 
 /// The largest dimension the Lindblad evolution accepts. The bound
 /// limits the storage of the stages, it does not make a stiff generator

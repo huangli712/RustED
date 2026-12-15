@@ -6,13 +6,13 @@
 //           the levels and the diagonal ensemble
 //
 
-mod diagonal_ensemble;
-mod level_statistics;
+mod ensemble;
+mod levels;
 
-pub use diagonal_ensemble::DiagonalEnsemble;
+pub use ensemble::DiagonalEnsemble;
 
-pub use level_statistics::LevelStatistics;
+pub use levels::LevelStatistics;
 
-pub use diagonal_ensemble::{diagonal_ensemble, kullback_leibler};
+pub use ensemble::{diagonal_ensemble, kullback_leibler};
 
-pub use level_statistics::level_statistics;
+pub use levels::level_statistics;

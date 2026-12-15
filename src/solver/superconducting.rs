@@ -25,7 +25,7 @@ use crate::solver::lanczos::correlators;
 use crate::solver::problem::{check, conserved_blocks};
 use crate::solver::solve::solve_impurity;
 
-use super::sc_nambu::{nambu_levels, nambu_output, pairing, star_levels, wrap};
+use crate::solver::nambu::{nambu_levels, nambu_output, pairing, star_levels, wrap};
 
 /// The bath of a superconducting impurity problem: a star bath in the
 /// Nambu spinor `(c, c^dag)` of the impurity modes, whose hybridization
@@ -353,7 +353,7 @@ mod tests {
     use crate::bath::delta as delta_nambu;
     use crate::dense::eigh;
     use crate::grid::uniform_grid;
-    use crate::solver::full_spectrum::FullSpectrumSolver;
+    use crate::solver::spectrum::FullSpectrumSolver;
     use crate::solver::types::ImpuritySolver;
     use crate::testing::inverse;
     use crate::testing::{bdg, hubbard_site, matrices_agree, modes, nambu_block, none, outer};

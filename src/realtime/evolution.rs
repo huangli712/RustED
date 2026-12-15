@@ -23,8 +23,8 @@ use crate::budget::DENSE_BUDGET;
 use crate::budget::{dense, ensure};
 use crate::dense::eigh;
 
-use super::history::{History, Stored, two_time};
-use super::kernel::{
+use crate::realtime::history::{History, Stored, two_time};
+use crate::realtime::kernel::{
     Carrier, Layout, Propagator, Steps, carried, check_matrix, propagator, same_matrix,
 };
 

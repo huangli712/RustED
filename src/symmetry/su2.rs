@@ -15,10 +15,10 @@ use crate::blocks::{BlockBasis, Projection};
 use crate::dense::Matrix;
 use crate::error::Error;
 
-use super::su2_coupling::{Multiplet, Object};
+use crate::symmetry::coupling::{Multiplet, Object};
 
-use super::su2_coupling::{class_by, class_of, couple, fuse, occupations};
-use super::su2_coupling::{ordering_sign, prefixes, ranks, twice_sz_of};
+use crate::symmetry::coupling::{class_by, class_of, couple, fuse, occupations};
+use crate::symmetry::coupling::{ordering_sign, prefixes, ranks, twice_sz_of};
 
 /// A spin object of a free coupling tree, `Su2::with_tree`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

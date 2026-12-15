@@ -10,27 +10,27 @@
 
 mod bosonic;
 mod chains;
-mod multi_time;
+mod multipoint;
 mod nonlinear;
+mod pair;
 mod response;
-mod static_spin;
-mod three_point;
-mod two_particle;
+mod spin;
+mod tripoint;
 mod vertex;
 
 pub use bosonic::Susceptibility;
-pub use multi_time::{MultiTime, MultiTimeOpts};
+pub use multipoint::{MultiTime, MultiTimeOpts};
 pub use nonlinear::NonlinearResponse;
+pub use pair::{TwoParticle, TwoParticleModes, TwoParticleOpts};
 pub use response::Response;
-pub use static_spin::SpinCorrelation;
-pub use three_point::{ThreePoint, ThreePointChannel, ThreePointOpts};
-pub use two_particle::{TwoParticle, TwoParticleModes, TwoParticleOpts};
+pub use spin::SpinCorrelation;
+pub use tripoint::{ThreePoint, ThreePointChannel, ThreePointOpts};
 pub use vertex::{ConnectedTwoParticle, VertexOpts};
 
 pub use bosonic::susceptibility;
 pub use nonlinear::nonlinear_response;
+pub use pair::two_particle;
 pub use response::response;
-pub use static_spin::{spin_correlation, spin_magnetization, spin_structure_factor};
-pub use three_point::three_point;
-pub use two_particle::two_particle;
+pub use spin::{spin_correlation, spin_magnetization, spin_structure_factor};
+pub use tripoint::three_point;
 pub use vertex::vertex;

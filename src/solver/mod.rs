@@ -8,18 +8,18 @@
 //
 
 mod dyson;
-mod full_spectrum;
-mod ground_state;
+mod ground;
 mod lanczos;
+mod nambu;
 mod problem;
-mod sc_nambu;
 mod solve;
+mod spectrum;
 mod superconducting;
 mod types;
 
-pub use full_spectrum::FullSpectrumSolver;
-pub use ground_state::GroundStateSolver;
+pub use ground::GroundStateSolver;
 pub use lanczos::{LanczosReport, LanczosSolver};
+pub use spectrum::FullSpectrumSolver;
 pub use superconducting::{ScBath, ScImpurityInput};
 pub use types::{
     BathMethod, ImpurityInput, ImpurityOutput, ImpuritySolver, ScImpurityOutput, SolverMode,

@@ -10,6 +10,7 @@ use fir::complex::Complex;
 
 use serde_json::Value;
 
+use crate::atomic::{CoulombTensor, CrystalField, SlaterShell, SlaterShells};
 use crate::basis::Charge;
 use crate::basis::Factor;
 use crate::basis::FactorId;
@@ -38,6 +39,7 @@ use crate::ops::Elem;
 use crate::ops::Expr;
 use crate::ops::Term;
 use crate::realtime::SpectralQuench;
+use crate::spectroscopy::{Transition, TransitionKind};
 use crate::symmetry::Symmetries;
 use crate::symmetry::TimeReversal;
 
@@ -48,6 +50,7 @@ use crate::models::hubbard_chain;
 use crate::models::hubbard_cluster;
 use crate::models::hubbard_lattice;
 
+use crate::atomic::{coulomb_expr, crystal_field, spin_orbit};
 use crate::dense::eigh;
 use crate::diagonalization::diagonalize;
 use crate::greens::lehmann_single;
@@ -1559,4 +1562,60 @@ pub(crate) fn images(sector: &Sector, parity: Parity) -> ImageBasis {
 pub(crate) fn reversal(model: &Model, sector: &Sector) -> TimeReversal {
     let pairs = pairs(model.space.n_factors() / 2);
     TimeReversal::new(&model.space, sector, &pairs, &[]).expect("time reversal")
+}
+
+/// `n` points on `[0, beta]`.
+pub(crate) fn even_grid(beta: f64, n: usize) -> Vec<f64> {
+    (0..n).map(|k| beta * k as f64 / (n - 1) as f64).collect()
+}
+
+/// The orbital matrix `h` in the spin orbitals `2 a + s`, the same
+/// for the spin up and down.
+pub(crate) fn with_spin(h: &Matrix) -> Matrix {
+    let n = h.nrows();
+    let mut full = Matrix::zeros(2 * n);
+    for a in 0..n {
+        for b in 0..n {
+            full.set(2 * a, 2 * b, h.get(a, b));
+            full.set(2 * a + 1, 2 * b + 1, h.get(a, b));
+        }
+    }
+    full
+}
+
+/// The ion with one electron in a `d` shell over a full `p` core
+/// shell: the Coulomb repulsion, the spin-orbit coupling and a cubic
+/// field of the valence shell, the core level at `-5`, the dipole
+/// transition from the core shell to the valence one. The space holds
+/// the ten valence spin orbitals, then the six core ones.
+pub(crate) fn ion() -> (Space, Expr, Transition) {
+    let space = fermions(16);
+    let ids: Vec<FactorId> = (0..16).map(FactorId::new).collect();
+    let (valence, core) = (ids[..10].to_vec(), ids[10..].to_vec());
+    let shells = SlaterShells {
+        shells: vec![SlaterShell {
+            l: 2,
+            f: vec![6.0, 5.0, 3.5],
+        }],
+        inter: vec![],
+    };
+    let coulomb = coulomb_expr(
+        &space,
+        &CoulombTensor::from_shells(&shells).expect("tensor"),
+        &valence,
+    )
+    .expect("coulomb");
+    let field = with_spin(&crystal_field(CrystalField::Cubic { ten_dq: 1.5 }).expect("field"));
+    let mut h = coulomb
+        + Expr::from_one_body(&space, &valence, &spin_orbit(2, 0.25)).expect("spin orbit")
+        + Expr::from_one_body(&space, &valence, &field).expect("field");
+    for &c in &core {
+        h = h + number_operator(-5.0, c.index());
+    }
+    let transition = Transition {
+        core,
+        valence,
+        kind: TransitionKind::Dipole { radial: 1.0 },
+    };
+    (space, h, transition)
 }

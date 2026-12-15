@@ -6,9 +6,9 @@
 //           entanglement entropies
 //
 
-mod reduced_density_matrices;
+mod entropy;
 
-pub use reduced_density_matrices::{
+pub use entropy::{
     partial_trace, reduced_ensemble, reduced_pure_state, reduced_thermal, renyi_entropy,
     von_neumann_entropy,
 };

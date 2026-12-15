@@ -11,7 +11,7 @@ use fir::complex::Complex;
 use crate::dense::Matrix;
 use crate::error::Error;
 
-use super::krylov::image;
+use crate::iterative::krylov::image;
 use crate::vector::{inner, norm};
 
 /// A direction left below this multiple of the norm of the vector it was
@@ -265,9 +265,9 @@ mod tests {
     use crate::iterative::tridiagonalize;
     use crate::testing::hermitian;
 
-    use super::super::arnoldi_resolvent::{ArnoldiOpts, ArnoldiResolvent};
+    use super::super::shifted::{ArnoldiOpts, ArnoldiResolvent};
 
-    use super::super::arnoldi_resolvent::arnoldi_resolvent;
+    use super::super::shifted::arnoldi_resolvent;
 
     /// A vector of `n` numbers of both parts in `[-0.5, 0.5)`.
     fn vector(n: usize, rng: &mut Rng) -> Vec<Complex> {

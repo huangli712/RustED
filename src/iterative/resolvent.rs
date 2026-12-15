@@ -12,8 +12,8 @@ use crate::budget::DENSE_BUDGET;
 use crate::error::Error;
 use crate::iterative::{Krylov, Product};
 
-use super::krylov::{image, vector_bytes};
 use crate::budget::ensure;
+use crate::iterative::krylov::{image, vector_bytes};
 use crate::iterative::tridiagonalize;
 use crate::vector::norm;
 

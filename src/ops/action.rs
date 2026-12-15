@@ -20,27 +20,27 @@ use crate::sparse::Csr;
 use crate::blocks::{ImageBasis, Orbit2Basis, OrbitBasis};
 use crate::ops::Expr;
 
-use super::budget_plan::{Bounds, Stage};
-use super::fock_rows::FockRows;
-use super::stream_check::Column;
+use crate::ops::hermiticity::Column;
+use crate::ops::plan::{Bounds, Stage};
+use crate::ops::rows::FockRows;
 
 use crate::budget::DENSE_BUDGET;
 
-use super::budget_plan::ROWS;
+use crate::ops::plan::ROWS;
 
 use crate::budget::ensure;
 use crate::ops::compile;
 use crate::ops::step::adjoint_of;
 
-use super::budget_plan::{
+use crate::ops::hermiticity::{check_by_streaming, count};
+use crate::ops::plan::{
     compilation_bytes, compiled_bytes, csr_bounds, exceeded, note, scan_bounds, table_bounds,
     workspace_bytes,
 };
-use super::projection::{
+use crate::ops::projection::{
     compressed_diagonal, gather, orbit_coefficient, restrict_images, restrict_transformed, scatter,
     to_matrix,
 };
-use super::stream_check::{check_by_streaming, count};
 
 /// Smallest block whose product is shared among the threads.
 pub(crate) const PARALLEL_ROWS: usize = 1 << 16;
@@ -1078,7 +1078,7 @@ mod tests {
     };
     use crate::vector::orthogonalize;
 
-    use super::super::budget_plan::threads;
+    use super::super::plan::threads;
     use super::super::step::chain;
 
     /// The one-way hopping `c^dag_a c_b`.

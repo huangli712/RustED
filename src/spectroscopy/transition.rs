@@ -17,11 +17,11 @@ use crate::atomic::angular_momentum;
 use crate::atomic::gaunt;
 use crate::atomic::real_order;
 
-use super::light::{IncidentLight, PolarizationAnalyzer, ScatteringGeometry};
+use crate::spectroscopy::light::{IncidentLight, PolarizationAnalyzer, ScatteringGeometry};
 
-use super::light::TOLERANCE;
+use crate::spectroscopy::light::TOLERANCE;
 
-use super::light::{cross, dot, transverse, unit};
+use crate::spectroscopy::light::{cross, dot, transverse, unit};
 
 /// The magnetic numbers of the real `p` harmonics `(x, y, z)`.
 const CARTESIAN: [isize; 3] = [-1, 1, 0];

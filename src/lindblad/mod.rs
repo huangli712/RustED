@@ -5,12 +5,12 @@
 // Purpose : the Lindblad master equation and its adaptive integration
 //
 
+mod integrator;
 mod master;
-mod runge_kutta;
 
 pub use master::Lindblad;
 
-pub use runge_kutta::LindbladOpts;
+pub use integrator::LindbladOpts;
 
 pub use master::LINDBLAD_MAX_DIM;
 

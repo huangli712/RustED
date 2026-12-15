@@ -16,7 +16,7 @@ use crate::error::Error;
 
 use crate::greens::iomega;
 
-use super::types::{BathMethod, ImpurityInput, ImpurityOutput};
+use crate::solver::types::{BathMethod, ImpurityInput, ImpurityOutput};
 
 /// The hybridization function `Delta_ab(i omega_n)` the impurity of the
 /// `input` saw with the `baths` and the `matrix` star bath, one matrix

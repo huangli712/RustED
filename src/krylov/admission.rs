@@ -13,9 +13,9 @@ use fir::complex::Complex;
 use crate::error::Error;
 use crate::iterative::EigensolverOpts;
 
-use super::dynamics::Call;
+use crate::krylov::dynamics::Call;
 
-use super::{small_problem, uncountable};
+use crate::krylov::block::{small_problem, uncountable};
 
 /// Refuse unusable frequencies.
 ///

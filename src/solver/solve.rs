@@ -7,9 +7,9 @@
 //
 
 use crate::error::Error;
-use crate::solver::full_spectrum::FullSpectrumSolver;
-use crate::solver::ground_state::GroundStateSolver;
+use crate::solver::ground::GroundStateSolver;
 use crate::solver::lanczos::LanczosSolver;
+use crate::solver::spectrum::FullSpectrumSolver;
 use crate::solver::types::{ImpurityInput, ImpurityOutput, ImpuritySolver, SolverMode};
 
 /// The solver of the `mode` of the `input`.

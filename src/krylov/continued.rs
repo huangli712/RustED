@@ -21,10 +21,10 @@ use crate::iterative::tridiagonalize;
 use crate::lineshape::line;
 use crate::vector::inner;
 
-use super::dynamics::{Call, DynamicsTerminator, Lines, Spectrum};
-use super::jump::Place;
+use crate::krylov::dynamics::{Call, DynamicsTerminator, Lines, Spectrum};
+use crate::krylov::jump::Place;
 
-use super::admission::admitted;
+use crate::krylov::admission::admitted;
 
 /// The bytes one start vector adds to the records kept for the
 /// reduction: its rows and their slots.

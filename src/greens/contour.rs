@@ -11,7 +11,7 @@ use fir::complex::Complex;
 
 use crate::error::Error;
 
-use super::SingleParticleGreen;
+use crate::greens::lehmann::SingleParticleGreen;
 
 /// A branch of the contour.
 ///

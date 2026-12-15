@@ -154,23 +154,9 @@ pub fn crystal_field(kind: CrystalField) -> Result<Matrix, Error> {
 mod tests {
     use super::*;
 
-    use crate::testing::{deviation, eigenvalues, values_close};
+    use crate::testing::{deviation, eigenvalues, values_close, with_spin};
 
     use crate::atomic::shell::spin_orbit;
-
-    /// The orbital matrix `h` in the spin orbitals `2 a + s`, the same
-    /// for the spin up and down.
-    fn with_spin(h: &Matrix) -> Matrix {
-        let n = h.nrows();
-        let mut full = Matrix::zeros(2 * n);
-        for a in 0..n {
-            for b in 0..n {
-                full.set(2 * a, 2 * b, h.get(a, b));
-                full.set(2 * a + 1, 2 * b + 1, h.get(a, b));
-            }
-        }
-        full
-    }
 
     /// The cubic field puts `e_g` `10Dq` above `t_2g`.
     #[test]
