@@ -37,11 +37,9 @@
 //! two at `1e7` states, print a line on their progress every 30 s.
 
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use std::time::Duration;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use std::f64::consts::PI;
 
@@ -49,17 +47,11 @@ use rusted::basis::{Charge, FactorId, Sector};
 use rusted::blocks::BlockBasis;
 use rusted::iterative::EigensolverOpts;
 use rusted::krylov::{DynamicsZeroOpts, StartKind};
-use rusted::models::Heisenberg;
-use rusted::models::Hopping;
-use rusted::models::Lattice;
-use rusted::models::Model;
+use rusted::models::{Heisenberg, Hopping, Lattice, Model};
 use rusted::ops::SpinComponent;
 use rusted::spectra::TransportOpts;
-use rusted::stochastic::LtlmOpts;
-use rusted::stochastic::TpqOpts;
-use rusted::symmetry::TimeReversal;
-use rusted::symmetry::Translation;
-use rusted::symmetry::Translation2D;
+use rusted::stochastic::{LtlmOpts, TpqOpts};
+use rusted::symmetry::{TimeReversal, Translation, Translation2D};
 
 use rusted::diagonalization::diagonalize_lowest;
 use rusted::models::bond_kinetic;
