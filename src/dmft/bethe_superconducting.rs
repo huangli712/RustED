@@ -10,13 +10,14 @@ use fir::complex::Complex;
 use crate::basis::FactorId;
 use crate::dense::Matrix;
 use crate::diagonalization::DiagOpts;
-use crate::dmft::bethe::{DmftOpts, check_answer};
+use crate::dmft::bethe::DmftOpts;
 use crate::dmft::mixing::Mixer;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
 use crate::solver::{ImpurityInput, ScBath, ScImpurityInput};
 
 use crate::bath::delta as delta_nambu;
+use crate::dmft::bethe::check_answer;
 use crate::dmft::mixing::distance;
 use crate::greens::iomega;
 use crate::solver::{hybridization, normal_path, solve_sc_impurity};
