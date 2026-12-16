@@ -52,6 +52,7 @@ use crate::models::hubbard_lattice;
 
 use crate::atomic::{coulomb_expr, crystal_field, spin_orbit};
 use crate::dense::eigh;
+use crate::dense::with_spin;
 use crate::diagonalization::diagonalize;
 use crate::greens::lehmann_single;
 use crate::ops::hermitian_pair;
@@ -539,7 +540,7 @@ pub(crate) fn gap(found: &[Complex], expected: &[Complex]) -> f64 {
         / scale
 }
 
-/// A random vector.
+/// A vector of `n` random numbers of both parts in `[-0.5, 0.5)`.
 pub(crate) fn random(n: usize, rng: &mut Rng) -> Vec<Complex> {
     (0..n)
         .map(|_| Complex::new(rng.next() - 0.5, rng.next() - 0.5))
@@ -631,7 +632,7 @@ pub(crate) fn lehmann_sum(
         for m in 0..energies.len() {
             let strength = Complex::from(*weight) * (w[m].conj() * v[m]);
             for (x, &omega) in found.iter_mut().zip(omega) {
-                *x += strength * Complex::from(lorentz(eta, omega - (energies[m] - energy)));
+                *x += strength * Complex::from(lorentzian(omega - (energies[m] - energy), eta));
             }
         }
     }
@@ -747,30 +748,7 @@ pub(crate) fn vectors() -> Vec<Vec<Complex>> {
 
 /// The symmetries of a Hubbard ring.
 pub(crate) fn symmetries_of(model: &Model) -> Symmetries {
-    let sites = model.space.n_factors() / 2;
-    let pairs: Vec<(FactorId, FactorId)> = (0..sites)
-        .map(|site| (model.mode(site, Spin::Up), model.mode(site, Spin::Down)))
-        .collect();
-    let rotation: Vec<FactorId> = (0..sites)
-        .flat_map(|i| {
-            let next = (i + 1) % sites;
-            [2 * next, 2 * next + 1]
-        })
-        .map(FactorId::new)
-        .collect();
-    let reflection: Vec<FactorId> = (0..sites)
-        .flat_map(|i| {
-            let back = (sites - i) % sites;
-            [2 * back, 2 * back + 1]
-        })
-        .map(FactorId::new)
-        .collect();
-    Symmetries {
-        involution: spin_inversion(&pairs),
-        pairs,
-        rotation,
-        reflection,
-    }
+    ring_symmetries(model, model.space.n_factors() / 2)
 }
 
 /// Whether two lists of matrices agree entry by entry.
@@ -943,30 +921,6 @@ pub(crate) fn matrix_star(levels: &[(f64, Matrix)], z: Complex) -> Matrix {
     out
 }
 
-/// A ring of `sites` Hubbard sites with the nearest-neighbour
-/// hopping `t`, the interaction `u` and the chemical potential
-/// `mu`; the spin-orbital `(i, sigma)` is the mode `2 i + sigma`.
-pub(crate) fn ring(sites: usize, t: f64, u: f64, mu: f64) -> Model {
-    let eps = vec![0.0; sites];
-    let interactions = vec![u; sites];
-    let bonds: Vec<(usize, usize, f64)> = (0..sites).map(|i| (i, (i + 1) % sites, t)).collect();
-    hubbard_cluster(sites, &eps, &bonds, &interactions, mu).expect("ring")
-}
-
-/// `sum t t^dag` over the coupling vectors.
-pub(crate) fn outer(couplings: &[Vec<Complex>]) -> Matrix {
-    let size = couplings[0].len();
-    let mut out = Matrix::zeros_shape(size, size);
-    for t in couplings {
-        for i in 0..size {
-            for j in 0..size {
-                out.add_to(i, j, t[i] * t[j].conj());
-            }
-        }
-    }
-    out
-}
-
 /// The sorted eigenvalues of the `expr` on the `blocks` of the
 /// `space`.
 pub(crate) fn block_spectrum(expr: &Expr, space: &Space, blocks: &[BlockBasis]) -> Vec<f64> {
@@ -1010,33 +964,26 @@ pub(crate) fn grid(first: f64, last: f64, step: f64) -> Vec<f64> {
     (0..count).map(|n| first + step * n as f64).collect()
 }
 
-/// The product by the matrix `a`.
-pub(crate) fn product_with(a: Matrix) -> impl Fn(&[Complex]) -> Result<Vec<Complex>, Error> {
-    move |x| {
-        let mut y = vec![Complex::ZERO; a.nrows()];
-        for (i, y_i) in y.iter_mut().enumerate() {
-            for (j, &x_j) in x.iter().enumerate() {
-                *y_i += a.get(i, j) * x_j;
-            }
+/// The product of the matrix `a` and the vector `x`.
+fn times(a: &Matrix, x: &[Complex]) -> Result<Vec<Complex>, Error> {
+    let mut y = vec![Complex::ZERO; a.nrows()];
+    for (i, y_i) in y.iter_mut().enumerate() {
+        for (j, &x_j) in x.iter().enumerate() {
+            *y_i += a.get(i, j) * x_j;
         }
-        Ok(y)
     }
+    Ok(y)
+}
+
+/// The product by the matrix `a`, which the closure owns: it
+/// outlives `a`.
+pub(crate) fn product_with(a: Matrix) -> impl Fn(&[Complex]) -> Result<Vec<Complex>, Error> {
+    move |x| times(&a, x)
 }
 
 /// Whether two sorted lists of eigenvalues agree value by value.
 pub(crate) fn agree(a: &[f64], b: &[f64], tolerance: f64) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < tolerance)
-}
-
-/// The spin-`1 / 2` Heisenberg chain of `sites` sites of the
-/// exchange `1`, open.
-pub(crate) fn open_chain(sites: usize) -> Model {
-    heisenberg_model(&Heisenberg {
-        sites: vec![1; sites],
-        bonds: (0..sites - 1).map(|i| (i, i + 1, 1.0, 1.0)).collect(),
-        field: 0.0,
-    })
-    .expect("model")
 }
 
 /// The largest `|a_ij - b_ij|`.
@@ -1069,15 +1016,6 @@ pub(crate) fn numbers(value: &Value) -> Vec<f64> {
         .iter()
         .map(|x| x.as_f64().expect("a number"))
         .collect()
-}
-
-/// Whether two lists of matrices agree entry by entry.
-pub(crate) fn agree_matrices(found: &[Matrix], exact: &[Matrix], tolerance: f64) -> bool {
-    found.len() == exact.len()
-        && found.iter().zip(exact).all(|(f, e)| {
-            (0..f.nrows())
-                .all(|i| (0..f.ncols()).all(|j| (f.get(i, j) - e.get(i, j)).abs() < tolerance))
-        })
 }
 
 /// The given `value` is within `1e-12` relative of `expected`.
@@ -1133,13 +1071,6 @@ pub(crate) fn blocks(sectors: &[Sector]) -> Vec<BlockBasis> {
     sectors.iter().cloned().map(BlockBasis::Fock).collect()
 }
 
-/// The largest distance between two matrices.
-pub(crate) fn distance(a: &Matrix, b: &Matrix) -> f64 {
-    (0..a.nrows())
-        .flat_map(|i| (0..a.ncols()).map(move |j| (a.get(i, j) - b.get(i, j)).abs()))
-        .fold(0.0, f64::max)
-}
-
 /// The eigenstates of the Hamiltonian on the Fock `sector`.
 pub(crate) fn eigen(h: &Expr, space: &Space, sector: &Sector) -> (Vec<f64>, Matrix) {
     let dense = h.assemble(space, sector, sector, 0.0).expect("assemble");
@@ -1174,18 +1105,6 @@ pub(crate) fn star(poles: &[(f64, f64)], z: Complex) -> Complex {
 /// `S^z` of the site `site`.
 pub(crate) fn sz(site: usize) -> Expr {
     Expr::new(Complex::ONE, vec![Elem::Sz(FactorId::new(site))])
-}
-
-/// The integral of the `values` on their grid of the step `step`, by
-/// the trapezoidal rule.
-pub(crate) fn integrate(values: &[f64], step: f64) -> f64 {
-    (values.iter().sum::<f64>() - (values[0] + values[values.len() - 1]) / 2.0) * step
-}
-
-/// `L_eta(x)`, the Lorentzian of the half width `eta`, of unit
-/// integral.
-pub(crate) fn lorentz(eta: f64, x: f64) -> f64 {
-    eta / (PI * (x * x + eta * eta))
 }
 
 /// The binomial coefficient.
@@ -1282,17 +1201,9 @@ pub(crate) fn modes(count: usize) -> (Space, Vec<FactorId>) {
     (space, ids)
 }
 
-/// The product by the matrix `a`.
+/// The product by the matrix `a`, which the closure borrows.
 pub(crate) fn product_by(a: &Matrix) -> impl Fn(&[Complex]) -> Result<Vec<Complex>, Error> + '_ {
-    move |x| {
-        let mut y = vec![Complex::ZERO; a.nrows()];
-        for (i, y_i) in y.iter_mut().enumerate() {
-            for (j, &x_j) in x.iter().enumerate() {
-                *y_i += a.get(i, j) * x_j;
-            }
-        }
-        Ok(y)
-    }
+    move |x| times(a, x)
 }
 
 /// `coef` times the number operator of the mode `a`.
@@ -1322,17 +1233,6 @@ pub(crate) fn total_number(space: &Space) -> Expr {
             .map(|i| Term::new(Complex::ONE, vec![Elem::Number(FactorId::new(i))]))
             .collect(),
     )
-}
-
-/// The spin-1/2 Heisenberg chain of `sites` sites, open bonds of the
-/// exchange `1`, in the field `field` along `S^z`.
-pub(crate) fn chain_in_field(sites: usize, field: f64) -> Model {
-    heisenberg_model(&Heisenberg {
-        sites: vec![1; sites],
-        bonds: (0..sites - 1).map(|i| (i, i + 1, 1.0, 1.0)).collect(),
-        field,
-    })
-    .expect("model")
 }
 
 /// `c_a^dag c_b`.
@@ -1524,7 +1424,8 @@ pub(crate) fn cd(mode: usize) -> Expr {
     Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(mode))])
 }
 
-/// The Lorentzian of the half width `eta` at `x`.
+/// `L_eta(x)`, the Lorentzian of the half width `eta` at `x`, of unit
+/// integral.
 pub(crate) fn lorentzian(x: f64, eta: f64) -> f64 {
     eta / (PI * (x * x + eta * eta))
 }
@@ -1569,20 +1470,6 @@ pub(crate) fn even_grid(beta: f64, n: usize) -> Vec<f64> {
     (0..n).map(|k| beta * k as f64 / (n - 1) as f64).collect()
 }
 
-/// The orbital matrix `h` in the spin orbitals `2 a + s`, the same
-/// for the spin up and down.
-pub(crate) fn with_spin(h: &Matrix) -> Matrix {
-    let n = h.nrows();
-    let mut full = Matrix::zeros(2 * n);
-    for a in 0..n {
-        for b in 0..n {
-            full.set(2 * a, 2 * b, h.get(a, b));
-            full.set(2 * a + 1, 2 * b + 1, h.get(a, b));
-        }
-    }
-    full
-}
-
 /// The ion with one electron in a `d` shell over a full `p` core
 /// shell: the Coulomb repulsion, the spin-orbit coupling and a cubic
 /// field of the valence shell, the core level at `-5`, the dipole
@@ -1618,4 +1505,60 @@ pub(crate) fn ion() -> (Space, Expr, Transition) {
         kind: TransitionKind::Dipole { radial: 1.0 },
     };
     (space, h, transition)
+}
+
+/// Whether every element of `a` is within `tolerance` of the one of
+/// `b`.
+pub(crate) fn near(a: &[Complex], b: &[Complex], tolerance: f64) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (*x - *y).abs() <= tolerance)
+}
+
+/// `(z - a)^-1 b` by the spectral decomposition, `a` Hermitian.
+pub(crate) fn spectral(a: &Matrix, b: &[Complex], z: Complex) -> Vec<Complex> {
+    let (values, vectors) = eigh(a).expect("eigh");
+    let n = a.nrows();
+    let mut x = vec![Complex::ZERO; n];
+    for (k, &value) in values.iter().enumerate() {
+        let overlap: Complex = b
+            .iter()
+            .enumerate()
+            .map(|(i, &b_i)| vectors.get(i, k).conj() * b_i)
+            .sum();
+        let weight = overlap / (z - Complex::from(value));
+        for (i, x_i) in x.iter_mut().enumerate() {
+            *x_i += weight * vectors.get(i, k);
+        }
+    }
+    x
+}
+
+/// `ups` spin-up fermions, `downs` spin-down fermions and `spins`
+/// spins `1/2`, in this order: the bit of a slot is its position.
+pub(crate) fn mixed(ups: usize, downs: usize, spins: usize) -> Space {
+    let ups = (0..ups).map(|site| Factor::Fermion {
+        site,
+        orbital: 0,
+        spin: Spin::Up,
+    });
+    let downs = (0..downs).map(|site| Factor::Fermion {
+        site,
+        orbital: 0,
+        spin: Spin::Down,
+    });
+    let spins = (0..spins).map(|site| Factor::Spin { site, s2: 1 });
+    Space::new(ups.chain(downs).chain(spins).collect()).expect("Space::new")
+}
+
+/// The trapped model of the plan: a diagonal operator of order 30
+/// whose eight lowest levels, `-1` among them, are the lowest.
+pub(crate) fn trap() -> Vec<f64> {
+    let mut diagonal = vec![-1.0, 2.0, 2.5, 2.9, 3.0, 3.5, 4.0, 4.5, 4.9];
+    diagonal.extend((0..21).map(|k| 10.0 + 1.5 * k as f64));
+    diagonal
+}
+
+/// The absorption of the atom moves a core electron into the
+/// valence orbital, keeping its spin.
+pub(crate) fn absorption() -> Expr {
+    excitation(0, 2) + excitation(1, 3)
 }
