@@ -462,7 +462,8 @@ compared them with the outputs of `EDRIXS 0.4.0`.
   angular momentum is theirs).
 * `crystal_field` returns the field of a `d` shell in the basis above,
   without the spin: the same block for the spin up and for the spin
-  down is the matrix for `Expr::from_one_body`.
+  down, `with_spin(h)` of `src/dense/matrix.rs`, `h (x) I_2` over the
+  spin orbitals `2 a + s`, is the matrix for `Expr::from_one_body`.
   The cubic field puts `e_g` at `0.6 10Dq` and `t_2g` at `-0.4 10Dq`.
   The tetragonal field adds `- 2 Ds - 6 Dt` to `3z^2 - r^2`,
   `- Ds + 4 Dt` to `zx` and `zy`, `2 Ds - Dt` to `x^2 - y^2` and `xy`;
@@ -3031,6 +3032,15 @@ keeping the limits of a call and what it holds; `ArnoldiResolvent`,
 Arnoldi factorization and the shifted solves on its basis. The facades
 export the same names, no test was added, removed or renamed, and no two
 files of a module import each other.
+
+The tenth round, of 2026-12-16, unified the test helpers: the ten that
+the files of one module held in identical copies are defined once in
+`src/testing.rs`, `even_grid` beside `grid`, and the three copies of
+`spectrum` gave way to the one already there. `with_spin`, the orbital
+matrix `h` over the spin orbitals `2 a + s`, is the public
+`dense::with_spin`, used by the presets of `rusted-xas` and by the test
+`tests/executables.rs` as well. No test was removed or renamed; one was
+added for `with_spin`.
 
 ## Errors
 
