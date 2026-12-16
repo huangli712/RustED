@@ -9,8 +9,10 @@
 use std::mem::size_of;
 
 use fir::complex::Complex;
+
 #[cfg(feature = "parallel")]
 use rayon::iter::{IndexedParallelIterator, ParallelIterator};
+
 #[cfg(feature = "parallel")]
 use rayon::slice::{ParallelSlice, ParallelSliceMut};
 
@@ -407,6 +409,21 @@ impl Matrix {
     }
 }
 
+/// The square orbital matrix `h` over the spin orbitals `2 a + s`, the
+/// same for the spin up and down: the Kronecker product `h (x) I_2`, of
+/// twice the order.
+pub fn with_spin(h: &Matrix) -> Matrix {
+    let n = h.nrows();
+    let mut full = Matrix::zeros(2 * n);
+    for a in 0..n {
+        for b in 0..n {
+            full.set(2 * a, 2 * b, h.get(a, b));
+            full.set(2 * a + 1, 2 * b + 1, h.get(a, b));
+        }
+    }
+    full
+}
+
 /// One block of rows of a product: the rows of `left`, `inner` elements
 /// each, times the `inner x cols` matrix `right`, summed into the rows
 /// of `out`.
@@ -729,5 +746,34 @@ mod tests {
                 ]
             )
         );
+    }
+
+    /// `with_spin` gives the Kronecker product of the orbital matrix with
+    /// the identity of order two, in the order `2 a + s` of the spin
+    /// orbitals.
+    #[test]
+    fn with_spin_is_the_product_with_the_spin_identity() {
+        let h = Matrix::from_vec(
+            2,
+            2,
+            vec![
+                Complex::new(1.0, -2.0),
+                Complex::new(0.0, 1.0),
+                Complex::from(3.0),
+                Complex::ZERO,
+            ],
+        );
+        let full = with_spin(&h);
+        assert_eq!((full.nrows(), full.ncols()), (4, 4));
+        for a in 0..2 {
+            for b in 0..2 {
+                for s in 0..2 {
+                    for t in 0..2 {
+                        let expected = if s == t { h.get(a, b) } else { Complex::ZERO };
+                        assert_eq!(full.get(2 * a + s, 2 * b + t), expected);
+                    }
+                }
+            }
+        }
     }
 }

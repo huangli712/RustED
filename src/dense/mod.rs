@@ -16,9 +16,8 @@ mod nnls;
 pub use matrix::Matrix;
 
 pub use eig::{eigh, eigh_householder, eigh_jacobi, eigh_with_budget};
-
-pub(crate) use eig::{eigh_threaded, spectral_solve};
+pub use matrix::with_spin;
 
 pub(crate) use common::hermiticity;
-
+pub(crate) use eig::{eigh_threaded, spectral_solve};
 pub(crate) use nnls::non_negative_least_squares;
