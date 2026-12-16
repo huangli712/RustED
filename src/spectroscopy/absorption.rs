@@ -20,13 +20,10 @@ use crate::lineshape::{Broadening, LineWidth};
 use crate::ops::Expr;
 use crate::sparse::Csr;
 use crate::spectroscopy::common::SpectralCurve;
-
 use crate::spectroscopy::xas::XasOpts;
 
 use crate::iterative::resolvent;
-
 use crate::spectroscopy::common::{check_common, check_grid};
-
 use crate::vector::inner;
 
 /// A one-core-hole block on the Lanczos path: a Fock block, its product
@@ -324,21 +321,18 @@ mod tests {
 
     use crate::basis::{Charge, FactorId};
     use crate::blocks::Projection;
-    use crate::diagonalization::{DiagOpts, diagonalize};
+    use crate::diagonalization::DiagOpts;
     use crate::ops::{Elem, Term};
-    use crate::spectroscopy::{
-        IncidentLight, Transition, TransitionKind, incoming_operators, spectroscopy_sectors,
-    };
-    use crate::testing::{
-        Rng, blocks, excitation, fermions, gap, ion, number_operator, random, stepped_grid,
-        with_spin,
-    };
-
-    use crate::atomic::{CoulombTensor, CrystalField, SlaterShell, SlaterShells};
-
-    use crate::atomic::{coulomb_expr, crystal_field, spin_orbit};
+    use crate::spectroscopy::IncidentLight;
 
     use crate::budget::DENSE_BUDGET;
+
+    use crate::diagonalization::diagonalize;
+    use crate::spectroscopy::{incoming_operators, spectroscopy_sectors};
+
+    use crate::testing::Rng;
+
+    use crate::testing::{blocks, excitation, fermions, gap, ion, number_operator, random, stepped_grid};
 
     /// The sparse product of a Hamiltonian on a Fock block is the dense
     /// matrix product.
