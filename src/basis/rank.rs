@@ -178,22 +178,7 @@ mod tests {
 
     use crate::basis::FactorId;
 
-    /// `ups` spin-up fermions, `downs` spin-down fermions and `spins`
-    /// spins `1/2`, in this order: the bit of a slot is its position.
-    fn mixed(ups: usize, downs: usize, spins: usize) -> Space {
-        let ups = (0..ups).map(|site| Factor::Fermion {
-            site,
-            orbital: 0,
-            spin: Spin::Up,
-        });
-        let downs = (0..downs).map(|site| Factor::Fermion {
-            site,
-            orbital: 0,
-            spin: Spin::Down,
-        });
-        let spins = (0..spins).map(|site| Factor::Spin { site, s2: 1 });
-        Space::new(ups.chain(downs).chain(spins).collect()).expect("Space::new")
-    }
+    use crate::testing::mixed;
 
     /// A boson of at most `n_max` bosons.
     fn boson(n_max: usize) -> Factor {

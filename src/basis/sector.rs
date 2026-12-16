@@ -177,11 +177,12 @@ mod tests {
     use crate::dense::Matrix;
     use crate::diagonalization::DiagOpts;
     use crate::ops::{Elem, Expr, Term};
-    use crate::testing::{space, spin_up_fermions};
 
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
     use crate::ops::apply_term;
+
+    use crate::testing::{mixed, space, spin_up_fermions};
 
     /// The constrained one-particle space `{01, 10}` of two modes: the
     /// hopping maps it onto itself and its terms summed by column are
@@ -341,23 +342,6 @@ mod tests {
             .map(|site| Factor::Spin { site, s2: 1 })
             .collect();
         Space::new(factors).expect("Space::new")
-    }
-
-    /// `ups` spin-up fermions, `downs` spin-down fermions and `spins`
-    /// spins `1/2`, in this order.
-    fn mixed(ups: usize, downs: usize, spins: usize) -> Space {
-        let ups = (0..ups).map(|site| Factor::Fermion {
-            site,
-            orbital: 0,
-            spin: Spin::Up,
-        });
-        let downs = (0..downs).map(|site| Factor::Fermion {
-            site,
-            orbital: 0,
-            spin: Spin::Down,
-        });
-        let spins = (0..spins).map(|site| Factor::Spin { site, s2: 1 });
-        Space::new(ups.chain(downs).chain(spins).collect()).expect("Space::new")
     }
 
     /// Sectors whose states are ranked from their bits: a spin chain, a
