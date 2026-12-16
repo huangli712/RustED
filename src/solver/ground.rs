@@ -7,13 +7,13 @@
 //
 
 use fir::complex::Complex;
+use fir::rng::{Lcg, Rng as _};
 
 use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::dense::Matrix;
 use crate::error::Error;
 use crate::iterative::EigensolverOpts;
 use crate::ops::{Elem, Expr};
-use crate::rng::Noise;
 use crate::solver::{ImpurityInput, ImpurityOutput, ImpuritySolver};
 use crate::sparse::Csr;
 
@@ -285,9 +285,9 @@ fn ground_level(
     let mut states = vec![state.to_vec()];
     // one state of the generator gives both parts of a number: the high
     // 53 bits the real one, the 53 bits from the 24th the imaginary one
-    let mut generator = Noise(0x2545_F491_4F6C_DD1D);
+    let mut generator = Lcg::new(0x2545_F491_4F6C_DD1D);
     let mut noise = move || {
-        let state = generator.step();
+        let state = generator.next_u64();
         Complex::new(
             ((state >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0,
             ((state >> 24) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0,
@@ -430,7 +430,7 @@ mod tests {
 
     use std::time::Instant;
 
-    use std::fs::read_to_string;
+    use fir::sys::peak_rss_kib;
 
     use crate::solver::{BathMethod, SolverMode};
     use crate::testing::{hubbard_site, matrices_agree, modes, none};
@@ -918,14 +918,8 @@ mod tests {
             .map(|(a, b)| (*a - *b).abs() / (1.0 + b.abs()))
             .fold(0.0f64, f64::max);
         eprintln!("relative change of G from 200 to 400 steps: {truncation:.3e}");
-        let peak = read_to_string("/proc/self/status").ok().and_then(|status| {
-            status
-                .lines()
-                .find(|line| line.starts_with("VmHWM:"))
-                .map(|line| line.trim().to_owned())
-        });
-        if let Some(peak) = peak {
-            eprintln!("peak resident memory: {peak}");
+        if let Some(peak) = peak_rss_kib() {
+            eprintln!("peak resident memory: {peak} KiB");
         }
         for matrix in &output.g_iw {
             assert!(matrix.raw().iter().all(|z| z.is_finite()));

@@ -186,12 +186,12 @@ impl SpectralQuench {
 mod tests {
     use super::*;
 
+    use fir::rng::{Rng as _, Xorshift64};
+
     use crate::basis::{Charge, Factor, FactorId, Sector, Spin};
     use crate::ops::{Elem, Term};
 
     use crate::models::hubbard_chain;
-
-    use crate::testing::Rng;
 
     use crate::testing::{fock_blocks, hermitian, hubbard, mixed_blocks, thermal};
 
@@ -261,7 +261,7 @@ mod tests {
     /// complex Hamiltonian.
     #[test]
     fn matches_the_spectral_propagator() {
-        let mut rng = Rng(31);
+        let mut rng = Xorshift64::new(31);
         let (space, h0, blocks) = dimer(0.5, 1.0, 0.3);
         let (_, h1, _) = dimer(1.0, 0.6, 0.1);
         let beta = 5.0;
@@ -291,7 +291,11 @@ mod tests {
         let mut asym = Matrix::zeros(dim);
         for i in 0..dim {
             for j in 0..dim {
-                asym.set(i, j, Complex::new(rng.next() - 0.5, rng.next() - 0.5));
+                asym.set(
+                    i,
+                    j,
+                    Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5),
+                );
             }
         }
         let double = Expr::new(
@@ -403,7 +407,7 @@ mod tests {
     fn expectation_is_the_rotated_dense_block() {
         let (space, h0) = hubbard(3, 1.0, 4.0, 0.7);
         let h1 = hubbard(3, 0.9, 3.5, 0.7).1;
-        let mut rng = Rng(2026_1205);
+        let mut rng = Xorshift64::new(2026_1205);
         let blocks = mixed_blocks(&space, &mut rng);
         let real =
             SpectralQuench::quench_constant(&h0, &h1, &space, &blocks, 0.8, &DiagOpts::default())

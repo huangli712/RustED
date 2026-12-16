@@ -534,6 +534,8 @@ fn on_block<'a>(
 mod tests {
     use super::*;
 
+    use fir::math::grid;
+
     use crate::basis::{Charge, FactorId, Sector};
     use crate::dense::Matrix;
     use crate::diagonalization::{DiagOpts, ThermalState};
@@ -542,7 +544,7 @@ mod tests {
     use crate::models::{Hopping, Lattice, Model};
     use crate::ops::{Elem, SpinComponent};
     use crate::shard::Shard;
-    use crate::testing::{chain, grid, spinless};
+    use crate::testing::{chain, spinless};
 
     use crate::correlation::spin_structure_factor;
     use crate::dense::eigh;

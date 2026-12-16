@@ -821,13 +821,13 @@ impl OperatorEvolution {
 mod tests {
     use super::*;
 
+    use fir::rng::{Rng as _, Xorshift64};
+
     use crate::basis::{Factor, Spin};
     use crate::blocks::Projection;
     use crate::greens::LehmannOpts;
 
     use crate::greens::lehmann_single;
-
-    use crate::testing::Rng;
 
     use crate::testing::{fock_blocks, hermitian, hubbard, thermal, whole};
 
@@ -853,11 +853,15 @@ mod tests {
     }
 
     /// A random complex `n x n` matrix with entries in the unit square.
-    fn matrix(n: usize, rng: &mut Rng) -> Matrix {
+    fn matrix(n: usize, rng: &mut Xorshift64) -> Matrix {
         let mut a = Matrix::zeros(n);
         for i in 0..n {
             for j in 0..n {
-                a.set(i, j, Complex::new(rng.next() - 0.5, rng.next() - 0.5));
+                a.set(
+                    i,
+                    j,
+                    Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5),
+                );
             }
         }
         a
@@ -922,7 +926,7 @@ mod tests {
     #[test]
     fn noncommuting_steps_match_the_dense_reference() {
         let space = space();
-        let mut rng = Rng(20261203);
+        let mut rng = Xorshift64::new(20261203);
         let h0 = hermitian(8, false, &mut rng);
         let steps = vec![
             hermitian(8, false, &mut rng),
@@ -1177,7 +1181,7 @@ mod tests {
     #[test]
     fn two_noncommuting_steps_match_the_matrix_products() {
         let space = space();
-        let mut rng = Rng(20261204);
+        let mut rng = Xorshift64::new(20261204);
         let h0 = hermitian(8, false, &mut rng);
         let steps = vec![hermitian(8, false, &mut rng), hermitian(8, false, &mut rng)];
         assert!(commutator(&h0, &steps[0]) > 1e-3);
@@ -1242,7 +1246,7 @@ mod tests {
     #[ignore = "heavy: D = 512 and 300 steps"]
     fn memory_gate_d512_nt300() {
         let space = fermions(9);
-        let mut rng = Rng(20261205);
+        let mut rng = Xorshift64::new(20261205);
         let h0 = hermitian(512, false, &mut rng);
         let h1 = hermitian(512, false, &mut rng);
         let modes = [FactorId::new(0)];
@@ -1334,7 +1338,7 @@ mod tests {
             modes: &modes,
             observables: &[],
         };
-        let mut rng = Rng(20261205);
+        let mut rng = Xorshift64::new(20261205);
         let (a, b, d) = (
             hermitian(16, false, &mut rng),
             hermitian(16, false, &mut rng),
