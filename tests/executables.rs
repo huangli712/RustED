@@ -36,6 +36,7 @@ use rusted::spectroscopy::{
 };
 
 use rusted::atomic::{coulomb_expr, crystal_field, spin_orbit, wigner_3j};
+use rusted::dense::with_spin;
 use rusted::diagonalization::diagonalize;
 use rusted::dmft::{bethe_delta, bethe_dmft};
 use rusted::greens::{iomega, lehmann_single};
@@ -589,20 +590,6 @@ fn levels(level: f64, modes: &[FactorId]) -> Expr {
             .map(|id| Term::new(Complex::from(level), vec![Elem::Number(*id)]))
             .collect(),
     )
-}
-
-/// The orbital matrix `h` over the spin orbitals `2 a + s`.
-fn with_spin(h: &Matrix) -> Matrix {
-    let order = h.nrows();
-    let mut full = Matrix::zeros(2 * order);
-    for a in 0..order {
-        for b in 0..order {
-            for s in 0..2 {
-                full.set(2 * a + s, 2 * b + s, h.get(a, b));
-            }
-        }
-    }
-    full
 }
 
 /// The Zeeman term `bz 2 S_z` over the spin orbitals `2 a + s` of
