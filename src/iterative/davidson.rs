@@ -13,13 +13,13 @@ use std::f64;
 use std::mem::size_of;
 
 use fir::complex::Complex;
+use fir::rng::Xorshift64;
 
 use crate::dense::Matrix;
 use crate::error::Error;
 use crate::iterative::Product;
 use crate::iterative::admission::{Capacity, Found, Shape, Tally};
 use crate::iterative::eigensolver::{Eigenpairs, EigensolverOpts};
-use crate::rng::Rng;
 
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 use crate::iterative::eigensolver::{MIN_KRYLOV, SEED};
@@ -74,7 +74,7 @@ impl Search<'_> {
         &self,
         capacity: Capacity,
         start: Option<Vec<Complex>>,
-        rng: &mut Rng,
+        rng: &mut Xorshift64,
         tally: &mut Tally,
     ) -> Result<Eigenpairs, Error> {
         let Search {
@@ -260,7 +260,7 @@ impl Search<'_> {
         &self,
         block: usize,
         start: Option<Vec<Complex>>,
-        rng: &mut Rng,
+        rng: &mut Xorshift64,
         tally: &mut Tally,
     ) -> Result<Subspace, Error> {
         let mut subspace = Subspace::new();
@@ -305,7 +305,7 @@ impl Search<'_> {
         deflate: &[Vec<Complex>],
         basis: &[Vec<Complex>],
         others: &[Vec<Complex>],
-        rng: &mut Rng,
+        rng: &mut Xorshift64,
     ) -> Option<Vec<Complex>> {
         (0..8).find_map(|_| orthogonalized(random_unit(self.dim, rng), deflate, basis, others))
     }
@@ -534,7 +534,7 @@ where
         opts,
         deflate,
     };
-    let mut rng = Rng(SEED);
+    let mut rng = Xorshift64::new(SEED);
     verified(
         dim,
         opts,
@@ -609,7 +609,7 @@ fn pass(
     search: &Search<'_>,
     capacity: Capacity,
     start: Option<Vec<Complex>>,
-    rng: &mut Rng,
+    rng: &mut Xorshift64,
 ) -> Result<Found, Error> {
     let mut tally = Tally::default();
     let found = search.run(capacity, start, rng, &mut tally);
@@ -707,6 +707,8 @@ mod tests {
 
     use std::time::Instant;
 
+    use fir::rng::Rng as _;
+
     use crate::basis::{Charge, Sector};
     use crate::iterative::EigenMethod;
     use crate::models::Model;
@@ -717,8 +719,6 @@ mod tests {
     use crate::iterative::lanczos;
     use crate::iterative::{forget_passes, passes_run, solve, verification_starts};
     use crate::models::{KanamoriParams, hubbard_chain, hubbard_cluster, kanamori_cluster};
-
-    use crate::testing::Rng;
 
     use crate::testing::{hermitian, trap};
 
@@ -785,7 +785,7 @@ mod tests {
     /// a purely diagonal one the correction of a Ritz vector is the
     /// vector itself and collapses).
     fn near_diagonal(seed: u64) -> Matrix {
-        let off = hermitian(30, false, &mut Rng(seed));
+        let off = hermitian(30, false, &mut Xorshift64::new(seed));
         let trap = trap();
         let mut a = Matrix::zeros(30);
         for (r, &level) in trap.iter().enumerate() {
@@ -809,7 +809,7 @@ mod tests {
     /// vector spread over the diagonal walks the spectrum down one level
     /// at a time).
     fn low_block(low: usize, strength: f64, seed: u64) -> Matrix {
-        let coupling = hermitian(low, false, &mut Rng(seed));
+        let coupling = hermitian(low, false, &mut Xorshift64::new(seed));
         let trap = trap();
         let mut a = Matrix::zeros(30);
         for (r, &level) in trap.iter().enumerate() {
@@ -830,7 +830,7 @@ mod tests {
     /// A block diagonal operator: an invariant subspace on the first
     /// `inside` coordinates whose eigenvalues lie at least `0.1` above
     /// the lowest one of the complement, with that lowest one.
-    fn block_diagonal(inside: usize, outside: usize, rng: &mut Rng) -> (Matrix, f64) {
+    fn block_diagonal(inside: usize, outside: usize, rng: &mut Xorshift64) -> (Matrix, f64) {
         let complement = hermitian(outside, false, rng);
         let highest = eigh(&complement).expect("eigh").0[outside - 1];
         let block = hermitian(inside, false, rng);
@@ -876,7 +876,7 @@ mod tests {
     #[test]
     fn matches_the_dense_spectrum_and_lanczos() {
         let n = 200;
-        let a = hermitian(n, false, &mut Rng(77));
+        let a = hermitian(n, false, &mut Xorshift64::new(77));
         let diagonal = diagonal_of(&a);
         let expected = dense_lowest(&a, 4);
         let tol = 1e-10;
@@ -982,9 +982,9 @@ mod tests {
         let dim = csr.nrows();
         let expected = dense_lowest(&csr.to_dense().expect("dense"), 4);
         let diagonal = diagonal_of_sparse(&csr);
-        let mut rng = Rng(11);
+        let mut rng = Xorshift64::new(11);
         let start: Vec<Complex> = (0..dim)
-            .map(|_| Complex::new(rng.next() - 0.5, rng.next() - 0.5))
+            .map(|_| Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5))
             .collect();
         let opts = EigensolverOpts {
             n_eigen: 4,
@@ -1105,7 +1105,7 @@ mod tests {
     /// is returned.
     #[test]
     fn a_start_inside_an_invariant_subspace_is_rescued() {
-        let (a, lowest_inside) = block_diagonal(12, 18, &mut Rng(51));
+        let (a, lowest_inside) = block_diagonal(12, 18, &mut Xorshift64::new(51));
         let dim = a.nrows();
         let expected = dense_lowest(&a, 1);
         assert!(lowest_inside >= expected[0] + 0.1);
@@ -1141,10 +1141,11 @@ mod tests {
             let matvec = product_by(&a);
             let diagonal = diagonal_of(&a);
             let expected = dense_lowest(&a, n_eigen);
-            let mut rng = Rng(99);
+            let mut rng = Xorshift64::new(99);
             let mut start = vec![Complex::ZERO; dim];
             for x in &mut start[..n_eigen] {
-                let noise = Complex::new(0.05 * (rng.next() - 0.5), 0.05 * (rng.next() - 0.5));
+                let noise =
+                    Complex::new(0.05 * (rng.next_f64() - 0.5), 0.05 * (rng.next_f64() - 0.5));
                 *x = Complex::ONE + noise;
             }
             let smallest = n_eigen + block;
@@ -1285,7 +1286,7 @@ mod tests {
     /// search is the one of the cut block.
     #[test]
     fn the_block_is_cut_to_the_eigenpairs() {
-        let a = hermitian(40, true, &mut Rng(3));
+        let a = hermitian(40, true, &mut Xorshift64::new(3));
         let diagonal = diagonal_of(&a);
         let run = |block: usize| {
             davidson(
@@ -1310,7 +1311,7 @@ mod tests {
     /// deflated subspace is refused.
     #[test]
     fn the_start_vector_is_the_first_vector() {
-        let a = hermitian(30, false, &mut Rng(5));
+        let a = hermitian(30, false, &mut Xorshift64::new(5));
         let dim = a.nrows();
         let mut start = vec![Complex::ZERO; dim];
         start[4] = Complex::ONE;
@@ -1333,7 +1334,7 @@ mod tests {
             .initial(
                 2,
                 Some(start.clone()),
-                &mut super::Rng(SEED),
+                &mut super::Xorshift64::new(SEED),
                 &mut Tally::default(),
             )
             .expect("the initial block");
@@ -1355,7 +1356,12 @@ mod tests {
             ..search
         };
         assert!(matches!(
-            search.initial(1, Some(start), &mut super::Rng(SEED), &mut Tally::default()),
+            search.initial(
+                1,
+                Some(start),
+                &mut super::Xorshift64::new(SEED),
+                &mut Tally::default()
+            ),
             Err(Error::InvalidInput(_))
         ));
     }
@@ -1366,7 +1372,7 @@ mod tests {
     /// that is not finite.
     #[test]
     fn refusals() {
-        let a = hermitian(4, true, &mut Rng(1));
+        let a = hermitian(4, true, &mut Xorshift64::new(1));
         let diagonal = diagonal_of(&a);
         let as_davidson = EigensolverOpts {
             method: EigenMethod::Davidson,
@@ -1442,7 +1448,7 @@ mod tests {
         .expect("one state");
         assert!((found.eigenvalues()[0] - 3.0).abs() < 1e-14);
 
-        let a = hermitian(3, true, &mut Rng(9));
+        let a = hermitian(3, true, &mut Xorshift64::new(9));
         let expected = dense_lowest(&a, 2);
         let opts = EigensolverOpts {
             n_eigen: 2,
@@ -1459,9 +1465,9 @@ mod tests {
     /// length of the space, and the projection is Hermitian.
     #[test]
     fn the_images_are_the_products() {
-        let a = hermitian(12, false, &mut Rng(21));
+        let a = hermitian(12, false, &mut Xorshift64::new(21));
         let dim = a.nrows();
-        let mut rng = super::Rng(SEED);
+        let mut rng = super::Xorshift64::new(SEED);
         let (matvec, diagonal, opts) =
             (product_by(&a), diagonal_of(&a), EigensolverOpts::default());
         let search = Search {

@@ -10,6 +10,8 @@ use std::f64::consts::{PI, SQRT_2};
 
 use fir::complex::Complex;
 
+use fir::math::{gaussian, lorentzian};
+
 use crate::error::Error;
 
 use crate::lineshape::faddeeva;
@@ -117,10 +119,8 @@ fn half_width(table: &[(f64, f64)], energy: f64) -> f64 {
 /// The line shape at `x`, of unit integral.
 pub(crate) fn line(broadening: Broadening, x: f64) -> f64 {
     match broadening {
-        Broadening::Lorentzian(eta) => eta / (PI * (x * x + eta * eta)),
-        Broadening::Gaussian(sigma) => {
-            (-x * x / (2.0 * sigma * sigma)).exp() / (sigma * (2.0 * PI).sqrt())
-        }
+        Broadening::Lorentzian(eta) => lorentzian(x, 0.0, eta),
+        Broadening::Gaussian(sigma) => gaussian(x, 0.0, sigma),
         Broadening::Voigt { sigma, gamma } => {
             let scale = sigma * SQRT_2;
             faddeeva(Complex::new(x / scale, gamma / scale)).re / (sigma * (2.0 * PI).sqrt())
@@ -131,7 +131,10 @@ pub(crate) fn line(broadening: Broadening, x: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{numbers, trapezoid};
+
+    use fir::math::trapezoid;
+
+    use crate::testing::numbers;
 
     use std::f64::consts::PI;
 

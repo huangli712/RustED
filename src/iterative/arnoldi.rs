@@ -258,12 +258,12 @@ mod tests {
 
     use super::*;
 
+    use fir::rng::{Rng as _, Xorshift64};
+
     use crate::iterative::shifted::{ArnoldiOpts, ArnoldiResolvent};
 
     use crate::iterative::shifted::arnoldi_resolvent;
     use crate::iterative::tridiagonalize;
-
-    use crate::testing::Rng;
 
     use crate::testing::{hermitian, near, product_by, random, spectral};
 
@@ -343,7 +343,7 @@ mod tests {
     /// A random Hermitian operator, the vector `b` and three shifts, the
     /// second one in the lower half plane.
     fn hermitian_case() -> (Matrix, Vec<Complex>, [Complex; 3]) {
-        let mut rng = Rng(2026_1210);
+        let mut rng = Xorshift64::new(2026_1210);
         let a = hermitian(60, false, &mut rng);
         let b = random(60, &mut rng);
         let zs = [
@@ -402,11 +402,11 @@ mod tests {
     /// are those of the LU decomposition of the dense system.
     #[test]
     fn a_non_hermitian_operator_agrees_with_the_inverse() {
-        let mut rng = Rng(2026_1210);
+        let mut rng = Xorshift64::new(2026_1210);
         let mut a = hermitian(60, true, &mut rng);
         for i in 0..60 {
             for j in i + 1..60 {
-                let s = Complex::from(0.3 * (rng.next() - 0.5));
+                let s = Complex::from(0.3 * (rng.next_f64() - 0.5));
                 a.set(i, j, a.get(i, j) + s);
                 a.set(j, i, a.get(j, i) - s);
             }
@@ -445,20 +445,24 @@ mod tests {
     /// solution is the exact one and its true residual is zero.
     #[test]
     fn an_invariant_subspace_ends_the_recursion() {
-        fn block(a: &mut Matrix, rng: &mut Rng, lo: usize, hi: usize) {
+        fn block(a: &mut Matrix, rng: &mut Xorshift64, lo: usize, hi: usize) {
             for i in lo..hi {
                 for j in lo..hi {
-                    a.set(i, j, Complex::new(rng.next() - 0.5, rng.next() - 0.5));
+                    a.set(
+                        i,
+                        j,
+                        Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5),
+                    );
                 }
             }
         }
-        let mut rng = Rng(7);
+        let mut rng = Xorshift64::new(7);
         let mut a = Matrix::zeros(6);
         block(&mut a, &mut rng, 0, 3);
         block(&mut a, &mut rng, 3, 6);
         let mut b = vec![Complex::ZERO; 6];
         for x in &mut b[..3] {
-            *x = Complex::new(rng.next() - 0.5, rng.next() - 0.5);
+            *x = Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5);
         }
         let z = Complex::new(0.3, 0.9);
         let factorization = arnoldi(6, product_by(&a), &b, 6).expect("the factorization");
@@ -482,21 +486,25 @@ mod tests {
     /// the scale of one, and the solution is the exact one.
     #[test]
     fn the_breakdown_follows_the_scale_of_the_operator() {
-        let mut rng = Rng(7);
+        let mut rng = Xorshift64::new(7);
         let mut a = Matrix::zeros(6);
         for i in 0..3 {
             for j in 0..3 {
-                a.set(i, j, Complex::new(rng.next() - 0.5, rng.next() - 0.5));
+                a.set(
+                    i,
+                    j,
+                    Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5),
+                );
                 a.set(
                     i + 3,
                     j + 3,
-                    Complex::new(rng.next() - 0.5, rng.next() - 0.5),
+                    Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5),
                 );
             }
         }
         let mut b = vec![Complex::ZERO; 6];
         for x in &mut b[..3] {
-            *x = Complex::new(rng.next() - 0.5, rng.next() - 0.5);
+            *x = Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5);
         }
         let scaled = a.scale(Complex::from(1e-15));
         let z = Complex::new(0.3, 0.9).scale(1e-15);
@@ -744,7 +752,7 @@ mod tests {
     /// shift that makes the system singular.
     #[test]
     fn the_hessenberg_solve_is_the_full_elimination() {
-        let mut rng = Rng(0x5A17F);
+        let mut rng = Xorshift64::new(0x5A17F);
         for &k in &[1usize, 2, 3, 7, 16, 60] {
             let mut h = Matrix::zeros_shape(k, k);
             for row in 0..k {
@@ -752,15 +760,15 @@ mod tests {
                     h.set(
                         row,
                         column,
-                        Complex::new(rng.next() - 0.5, rng.next() - 0.5),
+                        Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5),
                     );
                 }
             }
-            let rhs = Complex::new(rng.next() - 0.5, rng.next() - 0.5);
+            let rhs = Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5);
             for shift in 0..8u32 {
                 let z = Complex::new(
-                    2.0 * f64::from(shift) - 8.0 + 0.125 * rng.next(),
-                    -1.0 + 0.25 * rng.next(),
+                    2.0 * f64::from(shift) - 8.0 + 0.125 * rng.next_f64(),
+                    -1.0 + 0.25 * rng.next_f64(),
                 );
                 let full = gauss_jordan(&h, z, rhs).expect("the full elimination");
                 let hessenberg = solve_shifted(&h, z, rhs).expect("the Hessenberg solve");

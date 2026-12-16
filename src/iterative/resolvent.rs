@@ -204,11 +204,14 @@ fn solve(
 mod tests {
     use super::*;
 
+    use fir::rng::Xorshift64;
+
+    use fir::math::max_abs_diff_rel;
+
     use crate::dense::Matrix;
-    use crate::testing::Rng;
 
     use crate::dense::eigh;
-    use crate::testing::{gap, hermitian, product_by, random};
+    use crate::testing::{hermitian, product_by, random};
 
     /// The certification pairs the product with its candidate component
     /// by component: a product of another length is refused, an empty one
@@ -273,7 +276,7 @@ mod tests {
 
     /// A matrix of a wide spectrum, `60` by `60`, and a right-hand side.
     fn wide() -> (Matrix, Vec<Complex>) {
-        let mut rng = Rng(2026_1209);
+        let mut rng = Xorshift64::new(2026_1209);
         let a = hermitian(60, false, &mut rng);
         let b = random(60, &mut rng);
         (a, b)
@@ -294,7 +297,7 @@ mod tests {
             resolvent(60, product_by(&a), &b, &zs, &ResolventOpts::default()).expect("resolvent");
         assert_eq!(solved.len(), zs.len());
         for (x, &z) in solved.iter().zip(&zs) {
-            assert!(gap(x, &dense(&a, &b, z)) < 1e-12, "z = {z}");
+            assert!(max_abs_diff_rel(x, &dense(&a, &b, z)) < 1e-12, "z = {z}");
             let bound = norm(&residual(&a, &b, z, x)) / z.im.abs();
             assert!(bound <= 1e-10 * norm(x), "z = {z}: {bound}");
         }
@@ -421,7 +424,7 @@ mod tests {
     /// an error.
     #[test]
     fn the_budget_and_the_option_bound_the_basis() {
-        let mut rng = Rng(31);
+        let mut rng = Xorshift64::new(31);
         let n = 12;
         let a = hermitian(n, false, &mut rng);
         let b = random(n, &mut rng);
@@ -439,7 +442,7 @@ mod tests {
             };
             let solved = resolvent(n, product_by(&a), &b, &zs, &opts).expect("resolvent");
             for (x, y) in solved.iter().zip(&exact) {
-                assert!(gap(x, y) < 1e-12, "krylov = {krylov}");
+                assert!(max_abs_diff_rel(x, y) < 1e-12, "krylov = {krylov}");
             }
         }
         // a budget of six vectors holds fewer than the basis starts with
@@ -470,7 +473,7 @@ mod tests {
     /// solutions are those of the dense spectral decomposition.
     #[test]
     fn a_complete_basis_solves_every_shift() {
-        let mut rng = Rng(2026_1206);
+        let mut rng = Xorshift64::new(2026_1206);
         let zs = [
             Complex::new(1.3, 0.4),
             Complex::new(-0.7, 0.05),
@@ -483,7 +486,10 @@ mod tests {
             let solved = solve(&matvec, &b, &zs, 1e-12, n).expect("solve");
             assert_eq!(solved.len(), zs.len());
             for (x, &z) in solved.iter().zip(&zs) {
-                assert!(gap(x, &dense(&a, &b, z)) < 1e-12, "n = {n}, z = {z}");
+                assert!(
+                    max_abs_diff_rel(x, &dense(&a, &b, z)) < 1e-12,
+                    "n = {n}, z = {z}"
+                );
             }
         }
     }
@@ -493,7 +499,7 @@ mod tests {
     /// norm of the solution.
     #[test]
     fn the_certificate_bounds_the_error() {
-        let mut rng = Rng(77);
+        let mut rng = Xorshift64::new(77);
         let n = 24;
         let a = hermitian(n, false, &mut rng);
         let b = random(n, &mut rng);
@@ -506,7 +512,7 @@ mod tests {
         let solved = solve(&matvec, &b, &zs, 1e-6, n).expect("solve");
         for (x, &z) in solved.iter().zip(&zs) {
             let expected = dense(&a, &b, z);
-            let error = gap(x, &expected) * norm(&expected);
+            let error = max_abs_diff_rel(x, &expected) * norm(&expected);
             // the residual of the solution, taken again by its definition
             let bound = norm(&residual(&a, &b, z, x)) / gamma;
             assert!(
@@ -521,7 +527,7 @@ mod tests {
     /// a zero right-hand side has the zero solution.
     #[test]
     fn an_eigenstate_is_solved_by_one_vector() {
-        let mut rng = Rng(5);
+        let mut rng = Xorshift64::new(5);
         let n = 16;
         let a = hermitian(n, true, &mut rng);
         let (values, vectors) = eigh(&a).expect("eigh");
@@ -533,7 +539,7 @@ mod tests {
             .iter()
             .map(|x| *x / (z - Complex::from(values[3])))
             .collect();
-        assert!(gap(&solved[0], &expected) < 1e-12);
+        assert!(max_abs_diff_rel(&solved[0], &expected) < 1e-12);
         let zero = solve(&matvec, &vec![Complex::ZERO; n], &[z], 1e-12, n).expect("solve");
         assert!(zero[0].iter().all(|x| *x == Complex::ZERO));
     }
@@ -544,7 +550,7 @@ mod tests {
     /// error of the product passes on.
     #[test]
     fn what_is_not_certified_is_an_error() {
-        let mut rng = Rng(9);
+        let mut rng = Xorshift64::new(9);
         let n = 16;
         let a = hermitian(n, false, &mut rng);
         let b = random(n, &mut rng);
@@ -585,7 +591,7 @@ mod tests {
     /// of zero is the whole space, not an error.
     #[test]
     fn what_the_solver_refuses_before_it_starts() {
-        let mut rng = Rng(11);
+        let mut rng = Xorshift64::new(11);
         let a = hermitian(6, true, &mut rng);
         let b = random(6, &mut rng);
         let z = [Complex::new(0.5, 0.2)];

@@ -7,11 +7,11 @@
 //
 
 use fir::complex::Complex;
+use fir::rng::Xorshift64;
 
 use crate::dense::Matrix;
 use crate::error::Error;
 use crate::iterative::Product;
-use crate::rng::Rng;
 
 use crate::iterative::admission::{Capacity, Found, Shape, Tally};
 use crate::iterative::eigensolver::{EigenMethod, Eigenpairs, EigensolverOpts};
@@ -355,7 +355,7 @@ impl Pass<'_> {
 /// count of the pass under way.
 struct Session {
     /// The generator of the start vectors and the fresh directions.
-    rng: Rng,
+    rng: Xorshift64,
 
     /// The products and the thick restarts of the pass under way.
     tally: Tally,
@@ -519,7 +519,7 @@ where
         deflate,
     };
     let mut session = Session {
-        rng: Rng(SEED),
+        rng: Xorshift64::new(SEED),
         tally: Tally::default(),
     };
     verified(
@@ -774,13 +774,13 @@ mod tests {
 
     use std::mem::size_of;
 
+    use fir::rng::Rng as _;
+
     use crate::basis::{Charge, Sector};
     use crate::sparse::Csr;
     use crate::testing::{diagonal_product, product_by, product_with, supported};
 
     use crate::models::{hubbard_chain, hubbard_cluster};
-
-    use crate::testing::Rng;
 
     use crate::testing::{hermitian, trap};
 
@@ -901,7 +901,7 @@ mod tests {
     /// Hermitian matrices, real and complex.
     #[test]
     fn matches_the_dense_spectrum() {
-        let mut rng = Rng(17);
+        let mut rng = Xorshift64::new(17);
         for real in [true, false] {
             let a = hermitian(30, real, &mut rng);
             let matvec = product_by(&a);
@@ -1118,10 +1118,10 @@ mod tests {
     /// shift, also with a repeated eigenvalue and a zero coupling.
     #[test]
     fn sturm_count_agrees_with_the_dense_eigenvalues() {
-        let mut rng = Rng(23);
+        let mut rng = Xorshift64::new(23);
         for k in [1usize, 2, 3, 10, 30] {
-            let alphas: Vec<f64> = (0..k).map(|_| 4.0 * rng.next() - 2.0).collect();
-            let betas: Vec<f64> = (0..k.saturating_sub(1)).map(|_| rng.next()).collect();
+            let alphas: Vec<f64> = (0..k).map(|_| 4.0 * rng.next_f64() - 2.0).collect();
+            let betas: Vec<f64> = (0..k.saturating_sub(1)).map(|_| rng.next_f64()).collect();
             let mut t = Matrix::zeros(k);
             for (j, &alpha) in alphas.iter().enumerate() {
                 t.set(j, j, Complex::from(alpha));
@@ -1148,7 +1148,7 @@ mod tests {
     /// to resolve the eigenpairs is reported as not converged.
     #[test]
     fn rejects_invalid_options_and_reports_stagnation() {
-        let mut rng = Rng(5);
+        let mut rng = Xorshift64::new(5);
         let a = hermitian(30, false, &mut rng);
         let matvec = product_by(&a);
         let mut opts = EigensolverOpts::default();
@@ -1316,11 +1316,11 @@ mod tests {
     /// symmetric one of order 200 and the spin-zero sector of the 4-site
     /// Hubbard chain, 70 states, with a given start vector.
     fn golden_cases() -> Vec<Case> {
-        let mut rng = Rng(3);
+        let mut rng = Xorshift64::new(3);
         let a = hermitian(60, false, &mut rng);
         let (expected, _) = dense_lowest(&a, 3);
         let first: Case = (60, Box::new(product_with(a)), None, expected);
-        let mut rng = Rng(9);
+        let mut rng = Xorshift64::new(9);
         let a = hermitian(200, true, &mut rng);
         let (expected, _) = dense_lowest(&a, 3);
         let second: Case = (200, Box::new(product_with(a)), None, expected);
@@ -1507,7 +1507,7 @@ mod tests {
                 limit: 4 * size_of::<Complex>()
             })
         );
-        let a = hermitian(4, true, &mut Rng(1));
+        let a = hermitian(4, true, &mut Xorshift64::new(1));
         let (expected, _) = dense_lowest(&a, 1);
         let matvec = product_by(&a);
         let found = lanczos(4, &matvec, &EigensolverOpts::default()).expect("four states");
@@ -1530,7 +1530,7 @@ mod tests {
             deflate,
         };
         let mut session = Session {
-            rng: super::Rng(SEED),
+            rng: super::Xorshift64::new(SEED),
             tally: Tally::default(),
         };
         let start = match &opts.start {
@@ -1656,7 +1656,7 @@ mod tests {
     /// A block diagonal operator: an invariant subspace on the first
     /// `inside` coordinates whose eigenvalues lie at least `0.1` above
     /// the lowest one of the complement, with that lowest one.
-    fn block_diagonal(inside: usize, outside: usize, rng: &mut Rng) -> (Matrix, f64) {
+    fn block_diagonal(inside: usize, outside: usize, rng: &mut Xorshift64) -> (Matrix, f64) {
         let complement = hermitian(outside, false, rng);
         let highest = eigh(&complement).expect("eigh").0[outside - 1];
         let block = hermitian(inside, false, rng);
@@ -1690,7 +1690,7 @@ mod tests {
     /// verification search finds the lowest pair of the complement.
     #[test]
     fn a_start_inside_an_invariant_subspace_is_rescued() {
-        let (a, lowest_inside) = block_diagonal(8, 22, &mut Rng(51));
+        let (a, lowest_inside) = block_diagonal(8, 22, &mut Xorshift64::new(51));
         let dim = a.nrows();
         let (expected, _) = dense_lowest(&a, 1);
         assert!(lowest_inside >= expected[0] + 0.1);
@@ -1781,10 +1781,10 @@ mod tests {
         // the support: the levels `-1, 2, 2.9, 3.0, 3.5, 4.0, 4.5` and
         // the three smallest above `10`, the level `1` outside
         let inside = [0, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-        let mut rng = Rng(77);
+        let mut rng = Xorshift64::new(77);
         let mut start = vec![Complex::ZERO; dim];
         for &k in &inside {
-            start[k] = Complex::new(rng.next() - 0.5, rng.next() - 0.5);
+            start[k] = Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5);
         }
         let opts = EigensolverOpts {
             n_eigen: 2,
@@ -1835,7 +1835,7 @@ mod tests {
         let mut diagonal = vec![2.0, 2.0, 2.5, 2.9, 3.0, 3.5, 4.0, 4.5, 4.9];
         diagonal.extend((0..21).map(|k| 10.0 + 1.5 * k as f64));
         // the first start vector the solver draws
-        let mut rng = super::Rng(SEED);
+        let mut rng = super::Xorshift64::new(SEED);
         let s = random_unit(dim, &mut rng);
         let mut u = vec![Complex::ZERO; dim];
         u[0] = s[1].conj();

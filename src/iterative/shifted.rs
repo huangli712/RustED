@@ -206,7 +206,7 @@ fn bytes(m: usize, shifts: usize, dim: usize) -> usize {
 mod tests {
     use super::*;
 
-    use crate::testing::Rng;
+    use fir::rng::Xorshift64;
 
     use crate::testing::{hermitian, near, product_by, random, spectral};
 
@@ -250,7 +250,7 @@ mod tests {
     /// basis is kept as it was computed there.
     #[test]
     fn the_basis_doubles_and_what_is_certified_early_is_kept() {
-        let mut rng = Rng(2026_1211);
+        let mut rng = Xorshift64::new(2026_1211);
         let a = hermitian(40, false, &mut rng);
         let b = random(40, &mut rng);
         let zs = [

@@ -501,12 +501,12 @@ fn ln_factorial(m: usize) -> f64 {
 mod tests {
     use super::*;
 
+    use fir::rng::{Rng as _, Xorshift64};
+
     use crate::dense::Matrix;
-    use crate::testing::Rng;
-    use crate::testing::product_by;
 
     use crate::dense::eigh;
-    use crate::testing::hermitian;
+    use crate::testing::{hermitian, product_by};
 
     /// `e^{-i A t} b` by the dense spectral decomposition.
     fn dense(a: &Matrix, b: &[Complex], t: f64) -> Vec<Complex> {
@@ -537,16 +537,16 @@ mod tests {
     }
 
     /// A random Hermitian matrix whose spectrum spans exactly `width`.
-    fn spread(n: usize, width: f64, rng: &mut Rng) -> Matrix {
+    fn spread(n: usize, width: f64, rng: &mut Xorshift64) -> Matrix {
         let a = hermitian(n, false, rng);
         let (values, _) = eigh(&a).expect("eigh");
         a.scale(Complex::from(width / (values[n - 1] - values[0])))
     }
 
     /// A pseudo-random vector of the unit norm.
-    fn start(n: usize, rng: &mut Rng) -> Vec<Complex> {
+    fn start(n: usize, rng: &mut Xorshift64) -> Vec<Complex> {
         let mut v: Vec<Complex> = (0..n)
-            .map(|_| Complex::new(rng.next() - 0.5, rng.next() - 0.5))
+            .map(|_| Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5))
             .collect();
         let factor = norm(&v).recip();
         for x in v.iter_mut() {
@@ -615,7 +615,7 @@ mod tests {
     /// three times, at the default tolerance.
     #[test]
     fn the_action_agrees_with_the_dense_exponential() {
-        let mut rng = Rng(19);
+        let mut rng = Xorshift64::new(19);
         let a = hermitian(60, false, &mut rng);
         let v = start(60, &mut rng);
         let times = [0.05, 0.1, 0.2];
@@ -637,9 +637,11 @@ mod tests {
     /// conjugate of the future, the vectors being complex.
     #[test]
     fn a_real_start_gives_the_conjugate_at_the_opposite_time() {
-        let mut rng = Rng(23);
+        let mut rng = Xorshift64::new(23);
         let a = hermitian(40, true, &mut rng);
-        let v: Vec<Complex> = (0..40).map(|_| Complex::from(rng.next() - 0.5)).collect();
+        let v: Vec<Complex> = (0..40)
+            .map(|_| Complex::from(rng.next_f64() - 0.5))
+            .collect();
         let forward = exp_iht(
             40,
             product_by(&a),
@@ -713,7 +715,7 @@ mod tests {
     /// passes at 128 vectors and `1e-10` never does.
     #[test]
     fn a_dense_spectrum_meets_the_floor_of_the_recurrence() {
-        let mut rng = Rng(29);
+        let mut rng = Xorshift64::new(29);
         let a = spread(200, 20.0, &mut rng);
         let v = start(200, &mut rng);
         let loose = PropagatorOpts {
@@ -746,7 +748,7 @@ mod tests {
     /// than return the vector.
     #[test]
     fn the_kept_norm_is_no_certificate() {
-        let mut rng = Rng(31);
+        let mut rng = Xorshift64::new(31);
         let a = spread(40, 20.0, &mut rng);
         let v = start(40, &mut rng);
         let matvec = product_by(&a);
@@ -793,7 +795,7 @@ mod tests {
     /// bounds: 24 vectors at three times.
     #[test]
     fn the_bound_is_above_the_error_and_close_to_the_integral() {
-        let mut rng = Rng(37);
+        let mut rng = Xorshift64::new(37);
         let a = spread(60, 30.0, &mut rng);
         let v = start(60, &mut rng);
         let times = [1.0, 2.0, 3.0];
@@ -834,7 +836,7 @@ mod tests {
     #[test]
     fn the_bound_is_above_the_error_over_draws() {
         for seed in [3u64, 5, 7, 11, 13] {
-            let mut rng = Rng(seed);
+            let mut rng = Xorshift64::new(seed);
             let a = spread(30, 1.0 + seed as f64, &mut rng);
             let v = start(30, &mut rng);
             for m in [1usize, 2, 3, 5, 8, 13, 21] {
@@ -857,7 +859,7 @@ mod tests {
     fn the_series_bound_passes_a_short_step() {
         // a spectrum of the width 15, the step 0.05, sixteen vectors,
         // the default tolerance
-        let mut rng = Rng(41);
+        let mut rng = Xorshift64::new(41);
         let a = spread(40, 15.0, &mut rng);
         let v = start(40, &mut rng);
         let opts = PropagatorOpts {
@@ -988,7 +990,7 @@ mod tests {
     /// computed, and the budget is billed before anything is allocated.
     #[test]
     fn what_cannot_be_propagated_is_refused() {
-        let mut rng = Rng(43);
+        let mut rng = Xorshift64::new(43);
         let a = hermitian(4, false, &mut rng);
         let v = start(4, &mut rng);
         let matvec = product_by(&a);

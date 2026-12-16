@@ -726,7 +726,8 @@ pub(crate) fn tridiagonalize_free(
 mod tests {
     use super::*;
 
-    use crate::testing::Rng;
+    use fir::rng::{Rng as _, Xorshift64};
+
     use crate::testing::product_by;
 
     use crate::testing::hermitian;
@@ -771,9 +772,9 @@ mod tests {
     }
 
     /// A random start vector.
-    fn start(n: usize, rng: &mut Rng) -> Vec<Complex> {
+    fn start(n: usize, rng: &mut Xorshift64) -> Vec<Complex> {
         (0..n)
-            .map(|_| Complex::new(rng.next() - 0.5, rng.next() - 0.5))
+            .map(|_| Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5))
             .collect()
     }
 
@@ -784,7 +785,7 @@ mod tests {
     /// start vector.
     #[test]
     fn a_complete_basis_reproduces_the_dense_functions() {
-        let mut rng = Rng(2026_1206);
+        let mut rng = Xorshift64::new(2026_1206);
         let (beta, z) = (0.7, Complex::new(1.3, 0.4));
         for (n, real) in [(1, true), (2, false), (7, true), (12, false), (16, true)] {
             let a = hermitian(n, real, &mut rng);
@@ -836,7 +837,7 @@ mod tests {
     /// are exact: an eigenvector, then a combination of three.
     #[test]
     fn an_eigenstate_spans_an_invariant_subspace() {
-        let mut rng = Rng(77);
+        let mut rng = Xorshift64::new(77);
         let n = 8;
         let a = hermitian(n, false, &mut rng);
         let (values, vectors) = eigh(&a).expect("eigh");
@@ -891,7 +892,7 @@ mod tests {
     /// reorthogonalized.
     #[test]
     fn the_basis_stays_orthonormal() {
-        let mut rng = Rng(5);
+        let mut rng = Xorshift64::new(5);
         for (n, real) in [(24, false), (30, true)] {
             let a = hermitian(n, real, &mut rng);
             let b = start(n, &mut rng);
@@ -1096,7 +1097,7 @@ mod tests {
     /// order 60 at `m = 20`.
     #[test]
     fn the_free_exponentials_come_from_the_regenerated_basis() {
-        let mut rng = Rng(2026_1207);
+        let mut rng = Xorshift64::new(2026_1207);
         let a = hermitian(60, true, &mut rng);
         let b = start(60, &mut rng);
         let matvec = product_by(&a);
@@ -1119,7 +1120,7 @@ mod tests {
     /// stored basis: the eigenvalues and the weights within `1e-9`.
     #[test]
     fn the_free_measure_is_the_stored_one_before_the_loss_of_orthogonality() {
-        let mut rng = Rng(2026_1208);
+        let mut rng = Xorshift64::new(2026_1208);
         let a = hermitian(60, true, &mut rng);
         let b = start(60, &mut rng);
         let matvec = product_by(&a);
@@ -1297,7 +1298,7 @@ mod tests {
     /// written out. The dumps are in the evidence of the step.
     #[test]
     fn the_accessors_left_the_numbers_unchanged() {
-        let mut rng = Rng(2026_1203);
+        let mut rng = Xorshift64::new(2026_1203);
         let a = hermitian(12, false, &mut rng);
         let b = start(12, &mut rng);
         let k = tridiagonalize(12, &product_by(&a), &b, 12).expect("tridiagonalize");
@@ -1314,7 +1315,7 @@ mod tests {
         assert_eq!(fingerprint(&bits(&out[0])), 0xf1f00a8654bd928c);
         assert_eq!(fingerprint(&bits(&out[1])), 0xdaf495c08e2e5f3f);
 
-        let mut rng = Rng(77);
+        let mut rng = Xorshift64::new(77);
         let a = hermitian(20, true, &mut rng);
         let b = start(20, &mut rng);
         let k = tridiagonalize(20, &product_by(&a), &b, 9).expect("tridiagonalize");
@@ -1340,7 +1341,7 @@ mod tests {
             assert_eq!(fingerprint(&bits(q)), hash);
         }
 
-        let mut rng = Rng(5);
+        let mut rng = Xorshift64::new(5);
         let a = hermitian(16, false, &mut rng);
         let b = start(16, &mut rng);
         let matvec = product_by(&a);
@@ -1388,7 +1389,7 @@ mod tests {
     /// both paths, taken once.
     #[test]
     fn eigen_is_that_of_the_tridiagonal_matrix_and_is_taken_once() {
-        let mut rng = Rng(41);
+        let mut rng = Xorshift64::new(41);
         let a = hermitian(14, false, &mut rng);
         let b = start(14, &mut rng);
         let matvec = product_by(&a);
@@ -1430,7 +1431,7 @@ mod tests {
     /// the next one, and zero on an invariant subspace.
     #[test]
     fn the_terminal_coupling_is_the_one_that_leaves_the_basis() {
-        let mut rng = Rng(60);
+        let mut rng = Xorshift64::new(60);
         let n = 60;
         let a = hermitian(n, false, &mut rng);
         let b = start(n, &mut rng);
@@ -1468,7 +1469,7 @@ mod tests {
         }
         let mut b = vec![Complex::ZERO; n];
         for x in &mut b[..3] {
-            *x = Complex::new(rng.next() - 0.5, rng.next() - 0.5);
+            *x = Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5);
         }
         let matvec = product_by(&a);
         let free = tridiagonalize_free(n, &matvec, &b, 40).expect("free");
@@ -1484,7 +1485,7 @@ mod tests {
     /// deflated path is the plain path on `P H P`.
     #[test]
     fn the_deflated_basis_stays_out_of_the_deflated_states() {
-        let mut rng = Rng(23);
+        let mut rng = Xorshift64::new(23);
         let n = 60;
         let a = hermitian(n, false, &mut rng);
         let b = start(n, &mut rng);
@@ -1592,7 +1593,7 @@ mod tests {
     /// deflating vectors, and what `tridiagonalize` refuses.
     #[test]
     fn the_second_pass_and_the_deflation_refuse_what_they_cannot_use() {
-        let mut rng = Rng(8);
+        let mut rng = Xorshift64::new(8);
         let a = hermitian(6, false, &mut rng);
         let b = start(6, &mut rng);
         let matvec = product_by(&a);
