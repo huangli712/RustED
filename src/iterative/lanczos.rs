@@ -776,7 +776,7 @@ mod tests {
 
     use crate::basis::{Charge, Sector};
     use crate::sparse::Csr;
-    use crate::testing::{diagonal_product, product_with, supported};
+    use crate::testing::{diagonal_product, product_by, product_with, supported};
 
     use crate::models::{hubbard_chain, hubbard_cluster};
 
@@ -904,7 +904,7 @@ mod tests {
         let mut rng = Rng(17);
         for real in [true, false] {
             let a = hermitian(30, real, &mut rng);
-            let matvec = product_with(a.clone());
+            let matvec = product_by(&a);
             let (expected, vectors) = dense_lowest(&a, 3);
             let opts = EigensolverOpts {
                 n_eigen: 3,
@@ -948,7 +948,8 @@ mod tests {
                     });
                 }
             }
-            let product = product_with(Matrix::from_vec(3, 3, data));
+            let matrix = Matrix::from_vec(3, 3, data);
+            let product = product_by(&matrix);
             let mut known: Vec<Vec<Complex>> = Vec::new();
             for &level in &expected {
                 let found = deflated(3, &product, &opts, &known).expect("search");
@@ -967,7 +968,8 @@ mod tests {
         }
         // a wrong deflation vector, the whole space deflated and a start
         // inside the deflated subspace are refused
-        let product = product_with(Matrix::identity(3));
+        let identity = Matrix::identity(3);
+        let product = product_by(&identity);
         let whole: Vec<Vec<Complex>> = (0..3)
             .map(|i| {
                 (0..3)
@@ -1148,7 +1150,7 @@ mod tests {
     fn rejects_invalid_options_and_reports_stagnation() {
         let mut rng = Rng(5);
         let a = hermitian(30, false, &mut rng);
-        let matvec = product_with(a);
+        let matvec = product_by(&a);
         let mut opts = EigensolverOpts::default();
         assert!(matches!(
             lanczos(0, &matvec, &opts),
@@ -1507,7 +1509,7 @@ mod tests {
         );
         let a = hermitian(4, true, &mut Rng(1));
         let (expected, _) = dense_lowest(&a, 1);
-        let matvec = product_with(a);
+        let matvec = product_by(&a);
         let found = lanczos(4, &matvec, &EigensolverOpts::default()).expect("four states");
         assert!((found.eigenvalues()[0] - expected[0]).abs() < 1e-12);
     }
@@ -1692,7 +1694,7 @@ mod tests {
         let dim = a.nrows();
         let (expected, _) = dense_lowest(&a, 1);
         assert!(lowest_inside >= expected[0] + 0.1);
-        let matvec = product_with(a);
+        let matvec = product_by(&a);
         let opts = EigensolverOpts {
             n_eigen: 1,
             start: Some(supported(dim, 8, 7)),
