@@ -14,17 +14,14 @@ use crate::dense::Matrix;
 use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::iterative::ResolventOpts;
-
 use crate::ops::Expr;
 use crate::sparse::Csr;
-
+use crate::spectroscopy::absorption::Path;
 use crate::spectroscopy::rixs::{RixsOpts, SpectralCurve2D};
 
 use crate::lineshape::line;
-
+use crate::spectroscopy::absorption::positions;
 use crate::spectroscopy::rixs::check;
-
-use crate::spectroscopy::absorption::{Path, positions};
 
 /// A final block on the way back: the positions of the states of its
 /// sector in the union of the final blocks, and its eigenvectors over
@@ -234,21 +231,17 @@ mod tests {
 
     use std::f64::consts::PI;
 
-    use crate::basis::FactorId;
-    use crate::diagonalization::{DiagOpts, diagonalize};
+    use crate::diagonalization::DiagOpts;
     use crate::lineshape::{Broadening, LineWidth};
     use crate::spectroscopy::XasOpts;
-    use crate::spectroscopy::{
-        IncidentLight, ScatteringGeometry, Transition, TransitionKind, incoming_operators,
-        outgoing_operators, rixs, spectroscopy_sectors, xas,
-    };
-    use crate::testing::{blocks, fermions, ion, number_operator, stepped_grid, with_spin};
+    use crate::spectroscopy::{IncidentLight, ScatteringGeometry};
 
-    use super::super::absorption::xas_lanczos;
+    use crate::diagonalization::diagonalize;
+    use crate::spectroscopy::{incoming_operators, outgoing_operators, spectroscopy_sectors};
+    use crate::spectroscopy::{rixs, xas};
+    use crate::spectroscopy::absorption::xas_lanczos;
 
-    use crate::atomic::{CoulombTensor, CrystalField, SlaterShell, SlaterShells};
-
-    use crate::atomic::{coulomb_expr, crystal_field, spin_orbit};
+    use crate::testing::{blocks, ion, stepped_grid};
 
     /// Whether `found` is `expected` within `tolerance` times the largest
     /// expected value.
