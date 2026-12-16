@@ -198,7 +198,7 @@ mod tests {
 
     use fir::complex::Complex;
 
-    use crate::testing::Rng;
+    use fir::rng::Xorshift64;
 
     use crate::testing::hermitian;
 
@@ -209,7 +209,7 @@ mod tests {
     /// eigenvalues, for real and complex matrices.
     #[test]
     fn spectral_moments() {
-        let mut rng = Rng(77);
+        let mut rng = Xorshift64::new(77);
         for real in [true, false] {
             let a = hermitian(9, real, &mut rng);
             let (w, _) = eigh(&a).expect("eigh");
@@ -227,7 +227,7 @@ mod tests {
     /// path; both reproduce the matrix.
     #[test]
     fn dispatch_reproduces_the_matrix() {
-        let mut rng = Rng(3);
+        let mut rng = Xorshift64::new(3);
         for real in [true, false] {
             let a = hermitian(7, real, &mut rng);
             let (w, v) = eigh(&a).expect("eigh");
@@ -290,7 +290,7 @@ mod tests {
     /// matrices within `1e-13` and reproduces the matrix.
     #[test]
     fn householder_agrees_with_jacobi() {
-        let mut rng = Rng(11);
+        let mut rng = Xorshift64::new(11);
         for real in [true, false] {
             let a = hermitian(13, real, &mut rng);
             let (w, v) = eigh_householder(&a).expect("eigh_householder");
@@ -388,7 +388,7 @@ mod tests {
     /// budget admits the complex matrices of the orders 4900 and 5000.
     #[test]
     fn budget_gate() {
-        let mut rng = Rng(5);
+        let mut rng = Xorshift64::new(5);
         let a = hermitian(8, false, &mut rng);
         let requested = EIGH_COPIES * 64 * size_of::<Complex>();
         let err = eigh_with_budget(&a, requested - 1).expect_err("over the budget");

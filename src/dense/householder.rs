@@ -487,10 +487,10 @@ fn norm_complex(x: &[Complex]) -> f64 {
 mod tests {
     use super::*;
 
+    use fir::rng::Xorshift64;
+
     use crate::dense::jacobi::eigh_complex as jacobi_complex;
     use crate::dense::jacobi::eigh_real as jacobi_real;
-
-    use crate::testing::Rng;
 
     use crate::testing::hermitian;
 
@@ -515,7 +515,7 @@ mod tests {
     /// real and complex, with enough rows for the threads to step in.
     #[test]
     fn threads_do_not_change_a_bit() {
-        let mut rng = Rng(77);
+        let mut rng = Xorshift64::new(77);
         for (real, solve) in [
             (true, super::eigh_real as Threads),
             (false, super::eigh_complex as Threads),
@@ -604,7 +604,7 @@ mod tests {
     /// Real matrices of several sizes agree with the Jacobi solver.
     #[test]
     fn real_matrices_match_jacobi() {
-        let mut rng = Rng(17);
+        let mut rng = Xorshift64::new(17);
         for n in [1, 2, 3, 7, 20, 40] {
             check(&hermitian(n, true, &mut rng), eigh_real);
         }
@@ -614,7 +614,7 @@ mod tests {
     /// a real-valued matrix included.
     #[test]
     fn complex_matrices_match_jacobi() {
-        let mut rng = Rng(19);
+        let mut rng = Xorshift64::new(19);
         for n in [1, 2, 3, 7, 20, 40] {
             check(&hermitian(n, false, &mut rng), eigh_complex);
         }
@@ -625,7 +625,7 @@ mod tests {
     /// eigenvalues, for both solvers.
     #[test]
     fn spectral_moments() {
-        let mut rng = Rng(41);
+        let mut rng = Xorshift64::new(41);
         for (real, solve) in [(true, eigh_real as Solver), (false, eigh_complex as Solver)] {
             let a = hermitian(30, real, &mut rng).scale(Complex::from(1.0 / 3.0));
             let (w, _) = solve(&a).expect("converged");
@@ -643,7 +643,7 @@ mod tests {
     /// sizes, an isolated basis vector and a large diagonal shift.
     #[test]
     fn degenerate_and_structured() {
-        let mut rng = Rng(5);
+        let mut rng = Xorshift64::new(5);
         let mut a = hermitian(6, true, &mut rng);
         for k in 1..6 {
             a.set(0, k, Complex::ZERO);
@@ -718,7 +718,7 @@ mod tests {
         let values = [
             -1.0, -1.0, 0.25, 0.25, 0.25, 2.0, 3.0, 5.0, 7.0, 11.0, 13.0, 17.0,
         ];
-        let mut rng = Rng(23);
+        let mut rng = Xorshift64::new(23);
         let (_, q) = jacobi_complex(&hermitian(n, false, &mut rng)).expect("basis");
         let mut diag = Matrix::zeros(n);
         for (i, &value) in values.iter().enumerate() {

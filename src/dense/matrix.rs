@@ -457,7 +457,7 @@ fn elements(rows: usize, cols: usize) -> Option<usize> {
 mod tests {
     use super::*;
 
-    use crate::testing::Rng;
+    use fir::rng::{Rng as _, Xorshift64};
 
     /// Constructors, element access and the real conversion round-trip.
     #[test]
@@ -500,12 +500,16 @@ mod tests {
     }
 
     /// A random matrix of the shape with a tenth of exact zeros.
-    fn scattered(rows: usize, cols: usize, rng: &mut Rng) -> Matrix {
+    fn scattered(rows: usize, cols: usize, rng: &mut Xorshift64) -> Matrix {
         let mut a = Matrix::zeros_shape(rows, cols);
         for i in 0..rows {
             for j in 0..cols {
-                if rng.next() > 0.1 {
-                    a.set(i, j, Complex::new(rng.next() - 0.5, rng.next() - 0.5));
+                if rng.next_f64() > 0.1 {
+                    a.set(
+                        i,
+                        j,
+                        Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5),
+                    );
                 }
             }
         }
@@ -536,7 +540,7 @@ mod tests {
     /// no column or no inner index to sum.
     #[test]
     fn the_product_is_the_sum_of_the_rows() {
-        let mut rng = Rng(2026_1205);
+        let mut rng = Xorshift64::new(2026_1205);
         for (rows, inner, cols) in [
             (170, 200, 130),
             (7, 5, 9),

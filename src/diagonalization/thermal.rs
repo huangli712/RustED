@@ -353,10 +353,10 @@ impl ThermalState {
 mod tests {
     use super::*;
 
+    use fir::rng::{Rng as _, Xorshift64};
+
     use crate::basis::{Factor, Sector, Space, Spin};
     use crate::diagonalization::{DiagOpts, diagonalize};
-
-    use crate::testing::Rng;
 
     use crate::entanglement::reduced_thermal;
     use crate::testing::{atom, hermitian, hubbard, mixed_blocks, quarter_level, thermal};
@@ -415,7 +415,7 @@ mod tests {
     /// non-symmetric matrices.
     #[test]
     fn expectation_matrix_contractions() {
-        let mut rng = Rng(21);
+        let mut rng = Xorshift64::new(21);
         let (space, h) = hubbard(2, 0.5, 1.0, 0.5);
         let all = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
         let n = all.len();
@@ -432,7 +432,7 @@ mod tests {
         let mut asym = Matrix::zeros(n);
         for i in 0..n {
             for j in 0..n {
-                asym.set(i, j, Complex::from(rng.next() - 0.5));
+                asym.set(i, j, Complex::from(rng.next_f64() - 0.5));
             }
         }
         let v = &state.diagonalized().blocks()[0].evecs;
@@ -471,7 +471,7 @@ mod tests {
     #[test]
     fn expectation_is_the_rotated_dense_block() {
         let (space, h) = hubbard(3, 1.0, 4.0, 0.7);
-        let mut rng = Rng(2026_1205);
+        let mut rng = Xorshift64::new(2026_1205);
         let blocks = mixed_blocks(&space, &mut rng);
         let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
         let state = ThermalState::new(diag, 0.8).expect("thermal state");

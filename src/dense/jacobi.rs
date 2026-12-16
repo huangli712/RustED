@@ -170,7 +170,7 @@ fn rotate(a: &mut Matrix, v: &mut Matrix, p: usize, q: usize) {
 mod tests {
     use super::*;
 
-    use crate::testing::Rng;
+    use fir::rng::Xorshift64;
 
     use crate::dense::common::hermiticity_violation;
     use crate::testing::hermitian;
@@ -206,7 +206,7 @@ mod tests {
     /// `v^T v = 1` and ascending eigenvalues.
     #[test]
     fn real_symmetric() {
-        let mut rng = Rng(5);
+        let mut rng = Xorshift64::new(5);
         let mut a = hermitian(6, true, &mut rng);
         for k in 1..6 {
             a.set(0, k, Complex::ZERO);
@@ -231,7 +231,7 @@ mod tests {
     /// and `v^dag v = 1`.
     #[test]
     fn complex_hermitian() {
-        let mut rng = Rng(9);
+        let mut rng = Xorshift64::new(9);
         let mut a = hermitian(8, false, &mut rng);
         for i in [0, 1, 2] {
             a.set(i, i, Complex::from(-0.5));
@@ -248,7 +248,7 @@ mod tests {
     /// The Hermiticity violation is relative to the norm.
     #[test]
     fn hermiticity() {
-        let mut rng = Rng(2);
+        let mut rng = Xorshift64::new(2);
         let a = hermitian(5, false, &mut rng);
         assert_eq!(hermiticity_violation(&a), 0.0);
         let mut b = a.clone();

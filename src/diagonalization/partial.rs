@@ -8,17 +8,18 @@
 //
 
 use fir::complex::Complex;
+use fir::rng::{Lcg, Rng as _};
+
+use fir::rng::mix_seed;
 
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::iterative::{EigenMethod, EigensolverOpts};
-use crate::rng::Noise;
 use crate::shard::Shard;
 
 use crate::iterative::solve;
 use crate::ops::{Action, Expr};
-use crate::rng::mixed;
 
 /// Seed of the generic vectors of the searches for the partners of a
 /// level.
@@ -363,9 +364,10 @@ pub(super) fn search(
 /// tells the draw apart from the ones before it, a start vector that
 /// lies in the span of the kept states being drawn again.
 pub(super) fn generic(block: usize, taken: usize, dim: usize, fallback: usize) -> Vec<Complex> {
-    let mut noise =
-        Noise(mixed(SEED, block, taken) ^ (fallback as u64).wrapping_mul(0x1656_677B_19E3_7ADC));
-    (0..dim).map(|_| noise.next()).collect()
+    let mut noise = Lcg::new(
+        mix_seed(SEED, block, taken) ^ (fallback as u64).wrapping_mul(0x1656_677B_19E3_7ADC),
+    );
+    (0..dim).map(|_| noise.rand_complex(2.0)).collect()
 }
 
 /// The shifted weight `count e^{exponent}` as one exponential: the
@@ -396,10 +398,10 @@ fn complete_level(
     seed: u64,
 ) -> Result<Vec<Vec<Complex>>, Error> {
     let dim = action.dim();
-    let mut noise = Noise(seed);
+    let mut noise = Lcg::new(seed);
     let mut fallbacks = 0;
     while known.len() < dim && fallbacks < FALLBACKS {
-        let mut start: Vec<Complex> = (0..dim).map(|_| noise.next()).collect();
+        let mut start: Vec<Complex> = (0..dim).map(|_| noise.rand_complex(2.0)).collect();
         if orthogonalize(&mut start, &known) < 1e-8 {
             // a generic vector on the known states: the next one
             fallbacks += 1;
@@ -454,6 +456,8 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
+
+    use fir::sys::peak_rss_kib;
 
     use crate::basis::{Charge, FactorId, Sector, Spin};
     use crate::blocks::{Kind, Parity, Projection};
@@ -700,12 +704,12 @@ mod tests {
             max_states: 4,
         };
         let mut starts = |block: usize, taken: usize, dim: usize, fallback: usize| {
-            let mut noise = Noise(
+            let mut noise = Lcg::new(
                 SEED ^ (block as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
                     ^ (taken as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F)
                     ^ (fallback as u64).wrapping_mul(0x1656_677B_19E3_7ADC),
             );
-            (0..dim).map(|_| noise.next()).collect()
+            (0..dim).map(|_| noise.rand_complex(2.0)).collect()
         };
         let heat_table =
             enumerate(&h, &space, &blocks, &rule, &opts, true, &mut starts).expect("table");
@@ -1151,15 +1155,7 @@ mod tests {
             found.residuals[0]
         );
         // the peak resident memory of the process, in kB
-        let status = std::fs::read_to_string("/proc/self/status").expect("status");
-        let peak: usize = status
-            .lines()
-            .find_map(|line| line.strip_prefix("VmHWM:"))
-            .expect("VmHWM")
-            .trim()
-            .trim_end_matches(" kB")
-            .parse()
-            .expect("kB");
+        let peak = peak_rss_kib().expect("VmHWM");
         eprintln!("peak resident memory: {:.3} GiB", peak as f64 / 1_048_576.0);
         assert!(peak < 8 * 1_048_576, "{peak} kB");
     }
@@ -1352,15 +1348,7 @@ mod tests {
             whole.blocks[0].evals[0]
         );
         // the peak resident memory of the process, in kB
-        let status = std::fs::read_to_string("/proc/self/status").expect("status");
-        let peak: usize = status
-            .lines()
-            .find_map(|line| line.strip_prefix("VmHWM:"))
-            .expect("VmHWM")
-            .trim()
-            .trim_end_matches(" kB")
-            .parse()
-            .expect("kB");
+        let peak = peak_rss_kib().expect("VmHWM");
         eprintln!("peak resident memory: {:.3} GiB", peak as f64 / 1_048_576.0);
     }
 

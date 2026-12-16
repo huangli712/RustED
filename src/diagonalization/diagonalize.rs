@@ -778,12 +778,12 @@ mod tests {
 
     use std::f64::consts::FRAC_1_SQRT_2;
 
+    use fir::rng::Xorshift64;
+
     use crate::basis::{Charge, Factor, FactorId, Spin};
     use crate::blocks::Projection;
     use crate::greens::{LehmannOpts, lehmann_single};
     use crate::ops::{Elem, Term};
-
-    use crate::testing::Rng;
 
     use crate::diagonalization::ThermalState;
 
@@ -861,7 +861,11 @@ mod tests {
 
     /// The blocks `blocks` with zero eigenvalues and random eigenvectors
     /// holding exact zeros.
-    fn random_eigenbases(space: &Space, blocks: Vec<BlockBasis>, rng: &mut Rng) -> Diagonalized {
+    fn random_eigenbases(
+        space: &Space,
+        blocks: Vec<BlockBasis>,
+        rng: &mut Xorshift64,
+    ) -> Diagonalized {
         let blocks: Vec<BlockSpectrum> = blocks
             .into_iter()
             .map(|basis| {
@@ -1040,7 +1044,7 @@ mod tests {
     #[test]
     fn cross_is_the_rotated_dense_block_between_two_spectra() {
         let (space, _) = hubbard(3, 1.0, 4.0, 0.7);
-        let mut rng = Rng(2026_1206);
+        let mut rng = Xorshift64::new(2026_1206);
         let blocks = fock_blocks(&space, 6);
         let a = random_eigenbases(&space, blocks.clone(), &mut rng);
         let b = random_eigenbases(&space, blocks, &mut rng);
@@ -1058,7 +1062,7 @@ mod tests {
     fn cross_refuses_what_it_cannot_do() {
         let (space, _) = hubbard(2, 1.0, 4.0, 0.7);
         let (other, _) = hubbard(3, 1.0, 4.0, 0.7);
-        let mut rng = Rng(2026_1206);
+        let mut rng = Xorshift64::new(2026_1206);
         let a = random_eigenbases(&space, fock_blocks(&space, 4), &mut rng);
         let b = random_eigenbases(&space, fock_blocks(&space, 4), &mut rng);
         let c = random_eigenbases(&other, fock_blocks(&other, 6), &mut rng);
@@ -1084,7 +1088,7 @@ mod tests {
     #[test]
     fn connect_is_the_rotated_dense_block() {
         let (space, _) = hubbard(3, 1.0, 4.0, 0.7);
-        let mut rng = Rng(2026_1205);
+        let mut rng = Xorshift64::new(2026_1205);
         let diag = random_eigenbases(&space, fock_blocks(&space, 6), &mut rng);
         assert_connect_is_dense(&diag);
     }
@@ -1097,7 +1101,7 @@ mod tests {
     #[test]
     fn the_diagonal_of_a_rotated_operator_is_the_one_of_the_matrix() {
         let (space, _) = hubbard(3, 1.0, 4.0, 0.7);
-        let mut rng = Rng(2026_1205);
+        let mut rng = Xorshift64::new(2026_1205);
         let projected = mixed_blocks(&space, &mut rng);
         for blocks in [fock_blocks(&space, 6), projected] {
             let diag = random_eigenbases(&space, blocks, &mut rng);
@@ -1147,7 +1151,7 @@ mod tests {
     #[test]
     fn connect_with_projected_blocks() {
         let (space, _) = hubbard(3, 1.0, 4.0, 0.7);
-        let mut rng = Rng(2026_1205);
+        let mut rng = Xorshift64::new(2026_1205);
         let diag = random_eigenbases(&space, mixed_blocks(&space, &mut rng), &mut rng);
         assert_connect_is_dense(&diag);
     }
@@ -1160,7 +1164,7 @@ mod tests {
     #[test]
     fn op_in_eigenbasis_is_the_rotated_dense_block() {
         let (space, _) = hubbard(3, 1.0, 4.0, 0.7);
-        let mut rng = Rng(2026_1205);
+        let mut rng = Xorshift64::new(2026_1205);
         let diag = random_eigenbases(&space, mixed_blocks(&space, &mut rng), &mut rng);
         let ops = sample_ops();
         for op in &ops {
