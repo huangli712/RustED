@@ -17,6 +17,8 @@ use rusted::diagonalization::{DiagOpts, Diagonalized};
 use rusted::models::{Heisenberg, Model};
 use rusted::ops::{Elem, Expr};
 
+use fir::combinatorics::binomial;
+use fir::testing::is_close_slices;
 use rusted::diagonalization::diagonalize;
 use rusted::models::heisenberg_model;
 use rusted::ops::constant;
@@ -112,11 +114,6 @@ fn fermion_hamiltonian(sites: usize, bonds: &[(usize, usize, f64, f64)], field: 
     expr
 }
 
-/// The binomial coefficient `n` over `k`.
-fn binomial(n: usize, k: usize) -> usize {
-    (1..=k).fold(1, |total, i| total * (n - k + i) / i)
-}
-
 /// The projection of the sector of `up` up and `sites - up` down
 /// fermions onto its states with one fermion on every site, and, for
 /// every column, the spin state it stands for: the bit `i` being set
@@ -169,7 +166,7 @@ fn spectrum(expr: &Expr, space: &Space, blocks: &[BlockBasis]) -> Vec<f64> {
 
 /// Whether two sorted lists of eigenvalues agree value by value.
 fn agree(a: &[f64], b: &[f64], tolerance: f64) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < tolerance)
+    is_close_slices(a, b, tolerance, 0.0)
 }
 
 /// The spin model and its Jordan-Wigner image on the states with one

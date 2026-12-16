@@ -1197,9 +1197,7 @@ mod tests {
     /// A pseudo-random vector of `dim` elements from the `seed`.
     fn random(dim: usize, seed: u64) -> Vec<Complex> {
         let mut noise = Xorshift64::new(seed);
-        (0..dim)
-            .map(|_| Complex::new(noise.next_f64() - 0.5, noise.next_f64() - 0.5))
-            .collect()
+        (0..dim).map(|_| noise.rand_complex(1.0)).collect()
     }
 
     /// The dense block of `expr` on the `sector`, from its transition

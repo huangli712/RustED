@@ -144,6 +144,8 @@ mod tests {
 
     use std::f64::consts::PI;
 
+    use fir::testing::is_close_complex;
+
     use crate::basis::Sector;
     use crate::dense::Matrix;
     use crate::testing::{chain, spinless};
@@ -179,7 +181,7 @@ mod tests {
         for m in 0..found.nrows() {
             for n in 0..found.ncols() {
                 assert!(
-                    (found.get(m, n) - expected.get(m, n)).abs() <= 1e-14,
+                    is_close_complex(found.get(m, n), expected.get(m, n), 1e-14, 0.0),
                     "{what} at ({m}, {n}): {} against {}",
                     found.get(m, n),
                     expected.get(m, n)

@@ -780,6 +780,8 @@ mod tests {
 
     use fir::rng::Xorshift64;
 
+    use fir::testing::is_close_complex_slices;
+
     use crate::basis::{Charge, Factor, FactorId, Spin};
     use crate::blocks::Projection;
     use crate::greens::{LehmannOpts, lehmann_single};
@@ -1239,7 +1241,7 @@ mod tests {
 
     /// Whether two lists agree element by element.
     fn agree(a: &[Complex], b: &[Complex], tolerance: f64) -> bool {
-        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (*x - *y).abs() < tolerance)
+        is_close_complex_slices(a, b, tolerance, 0.0)
     }
 
     /// The annihilator of the first of two up modes over a down mode on

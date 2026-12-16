@@ -49,6 +49,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use fir::complex::Complex;
+use fir::rng::{Rng as _, Xorshift64};
 use rusted::basis::Charge;
 use rusted::basis::Factor;
 use rusted::basis::FactorId;
@@ -78,6 +79,7 @@ use rusted::stochastic::FtlmOpts;
 use rusted::symmetry::Translation;
 use rusted::symmetry::Z2;
 
+use fir::linalg::random_hermitian;
 use rusted::dense::eigh;
 use rusted::diagonalization::diagonalize;
 use rusted::diagonalization::diagonalize_lowest;
@@ -93,34 +95,10 @@ use rusted::stochastic::ftlm;
 use rusted::stochastic::ftlm_merge;
 use rusted::stochastic::ftlm_part;
 
-/// A small xorshift generator, so that the bench does not depend on the
-/// test-only generator of the crate.
-struct Rng(u64);
-
-impl Rng {
-    /// The next uniform number in `[0, 1)`.
-    fn next(&mut self) -> f64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 >> 11) as f64 / (1u64 << 53) as f64
-    }
-}
-
 /// A random Hermitian matrix of order `n`, with zero imaginary parts
 /// when `real`.
-fn hermitian(n: usize, real: bool, rng: &mut Rng) -> Matrix {
-    let mut a = Matrix::zeros(n);
-    for i in 0..n {
-        a.set(i, i, Complex::from(rng.next() - 0.5));
-        for j in i + 1..n {
-            let imaginary = if real { 0.0 } else { rng.next() - 0.5 };
-            let value = Complex::new(rng.next() - 0.5, imaginary);
-            a.set(i, j, value);
-            a.set(j, i, value.conj());
-        }
-    }
-    a
+fn hermitian(n: usize, real: bool, rng: &mut Xorshift64) -> Matrix {
+    Matrix::from_vec(n, n, random_hermitian(n, real, rng).as_slice().to_vec())
 }
 
 /// `n` fermionic modes.
@@ -161,7 +139,7 @@ fn report(case: &str, stage: &str, elapsed: Duration) {
 /// `eigh` on a random Hermitian matrix of the `order`, with the
 /// residual of the lowest eigenpair as a check.
 fn dense(order: usize) {
-    let mut rng = Rng(2026_1205);
+    let mut rng = Xorshift64::new(2026_1205);
     let a = hermitian(order, false, &mut rng);
     let start = Instant::now();
     let (evals, evecs) = eigh(&a).expect("eigh");
@@ -304,7 +282,7 @@ fn davidson_kanamori() {
 
 fn two_time() {
     let space = fermions(9);
-    let mut rng = Rng(2026_1205);
+    let mut rng = Xorshift64::new(2026_1205);
     let h0 = hermitian(512, false, &mut rng);
     let h1 = hermitian(512, false, &mut rng);
     let modes = [FactorId::new(0)];
@@ -591,16 +569,16 @@ fn lookups(case: &str, sector: &Sector) {
 /// five others of the `dim` states in two passes, timed: a proxy made
 /// here, the step of the search itself not being a public call; the
 /// stage line holds the seconds.
-fn reorthogonalization(case: &str, dim: usize, rng: &mut Rng) {
+fn reorthogonalization(case: &str, dim: usize, rng: &mut Xorshift64) {
     let basis: Vec<Vec<Complex>> = (0..5)
         .map(|_| {
             (0..dim)
-                .map(|_| Complex::new(rng.next() - 0.5, rng.next() - 0.5))
+                .map(|_| Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5))
                 .collect()
         })
         .collect();
     let mut v: Vec<Complex> = (0..dim)
-        .map(|_| Complex::new(rng.next() - 0.5, rng.next() - 0.5))
+        .map(|_| Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5))
         .collect();
     let start = Instant::now();
     for _ in 0..2 {
@@ -666,7 +644,7 @@ fn lanczos_26_heisenberg(short: bool) {
     eprintln!("the even parity block holds {} states", parity.len());
     drop(parity);
     lookups(case, &sector);
-    reorthogonalization(case, dim, &mut Rng(0x5EED));
+    reorthogonalization(case, dim, &mut Xorshift64::new(0x5EED));
     let block = BlockBasis::Fock(sector);
     if short {
         a_brief_search(case, &model, &block, 5 << 30);
@@ -809,7 +787,7 @@ fn lanczos_14_hubbard_ring(short: bool) {
     eprintln!("the momentum block 0 holds {} states", momentum.len());
     drop(momentum);
     lookups(case, &sector);
-    reorthogonalization(case, dim, &mut Rng(0x5EED));
+    reorthogonalization(case, dim, &mut Xorshift64::new(0x5EED));
     let block = BlockBasis::Fock(sector);
     if short {
         a_brief_search(case, &model, &block, 5 << 30);

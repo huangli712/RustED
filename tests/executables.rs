@@ -35,6 +35,7 @@ use rusted::spectroscopy::{
     XasOpts,
 };
 
+use fir::testing::is_close;
 use rusted::atomic::{coulomb_expr, crystal_field, spin_orbit, wigner_3j};
 use rusted::dense::with_spin;
 use rusted::diagonalization::diagonalize;
@@ -226,10 +227,7 @@ fn numbers(tokens: &[String]) -> Vec<f64> {
 
 /// `x` against `y` within `1e-10`.
 fn close(x: f64, y: f64, what: &str) {
-    assert!(
-        (x - y).abs() <= 1e-10 * (1.0 + y.abs()),
-        "{what}: {x} against {y}"
-    );
+    assert!(is_close(x, y, 1e-10, 1e-10), "{what}: {x} against {y}");
 }
 
 /// The vectors entry by entry.

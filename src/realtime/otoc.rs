@@ -31,6 +31,8 @@ impl OperatorEvolution {
 mod tests {
     use super::*;
 
+    use fir::math::max_abs_diff;
+
     use crate::basis::{Factor, FactorId, Sector, Space, Spin};
     use crate::dense::{Matrix, eigh};
     use crate::models::{KanamoriParams, kanamori_cluster};
@@ -120,15 +122,6 @@ mod tests {
             .fold(Complex::ZERO, |x, y| x + y)
     }
 
-    /// The largest distance between two sequences of equal length.
-    fn worst(found: &[Complex], expected: &[Complex]) -> f64 {
-        found
-            .iter()
-            .zip(expected)
-            .map(|(x, y)| (*x - *y).abs())
-            .fold(0.0, f64::max)
-    }
-
     /// `F(t_n)` by the dense definition
     /// `Tr[rho0 U^dag(t) W^dag U(t) V U^dag(t) W U(t) V]`: `U` the
     /// evolution of `h1`, `rho0` the thermal state of `h0`.
@@ -204,7 +197,7 @@ mod tests {
             nt,
             dt,
         );
-        let missed = worst(&found, &expected);
+        let missed = max_abs_diff(&found, &expected);
         assert!(missed <= 1e-12, "{missed}");
         // `W` the tracked annihilation operator
         let c = Expr::new(Complex::ONE, vec![Elem::Annihilate(mode)]);
@@ -218,7 +211,7 @@ mod tests {
             nt,
             dt,
         );
-        let missed = worst(&found, &expected);
+        let missed = max_abs_diff(&found, &expected);
         assert!(missed <= 1e-12, "{missed}");
     }
 
@@ -252,7 +245,7 @@ mod tests {
             nt,
             dt,
         );
-        let missed = worst(&found, &expected);
+        let missed = max_abs_diff(&found, &expected);
         assert!(missed <= 1e-12, "{missed}");
     }
 

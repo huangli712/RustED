@@ -728,6 +728,8 @@ mod tests {
 
     use fir::rng::{Rng as _, Xorshift64};
 
+    use fir::math::max_abs_diff_rel;
+
     use crate::testing::product_by;
 
     use crate::testing::hermitian;
@@ -755,22 +757,6 @@ mod tests {
             .collect()
     }
 
-    /// The largest distance of the values `found` to `expected`, relative
-    /// to the largest expected value.
-    fn gap(found: &[Complex], expected: &[Complex]) -> f64 {
-        let scale = expected
-            .iter()
-            .map(|z| z.abs())
-            .fold(0.0, f64::max)
-            .max(1e-300);
-        found
-            .iter()
-            .zip(expected)
-            .map(|(x, y)| (*x - *y).abs())
-            .fold(0.0, f64::max)
-            / scale
-    }
-
     /// A random start vector.
     fn start(n: usize, rng: &mut Xorshift64) -> Vec<Complex> {
         (0..n)
@@ -796,13 +782,13 @@ mod tests {
             assert_eq!(krylov.tridiag.alphas.len(), n);
             assert!(!krylov.invariant());
             assert!(
-                gap(
+                max_abs_diff_rel(
                     &krylov.exp_minus(&[beta], 0.0).expect("exp")[0],
                     &dense(&a, &b, |e| Complex::from((-beta * e).exp()))
                 ) < 1e-12
             );
             assert!(
-                gap(
+                max_abs_diff_rel(
                     &krylov.resolvents(&[z]).expect("resolvents")[0],
                     &dense(&a, &b, |e| Complex::ONE / (z - Complex::from(e)))
                 ) < 1e-12
@@ -853,12 +839,16 @@ mod tests {
             .iter()
             .map(|x| x.scale((-beta * values[3]).exp()))
             .collect();
-        assert!(gap(&krylov.exp_minus(&[beta], 0.0).expect("exp")[0], &expected) < 1e-12);
+        assert!(
+            max_abs_diff_rel(&krylov.exp_minus(&[beta], 0.0).expect("exp")[0], &expected) < 1e-12
+        );
         let expected: Vec<Complex> = b
             .iter()
             .map(|x| *x / (z - Complex::from(values[3])))
             .collect();
-        assert!(gap(&krylov.resolvents(&[z]).expect("resolvents")[0], &expected) < 1e-12);
+        assert!(
+            max_abs_diff_rel(&krylov.resolvents(&[z]).expect("resolvents")[0], &expected) < 1e-12
+        );
         let (found, weights) = krylov.spectral_measure().expect("measure");
         assert_eq!(found.len(), 1);
         assert!((found[0] - values[3]).abs() < 1e-12);
@@ -874,13 +864,13 @@ mod tests {
         assert_eq!(krylov.tridiag.alphas.len(), 3);
         assert!(krylov.invariant());
         assert!(
-            gap(
+            max_abs_diff_rel(
                 &krylov.exp_minus(&[beta], 0.0).expect("exp")[0],
                 &dense(&a, &b, |e| Complex::from((-beta * e).exp()))
             ) < 1e-12
         );
         assert!(
-            gap(
+            max_abs_diff_rel(
                 &krylov.resolvents(&[z]).expect("resolvents")[0],
                 &dense(&a, &b, |e| Complex::ONE / (z - Complex::from(e)))
             ) < 1e-12
@@ -1162,7 +1152,7 @@ mod tests {
         let shift = free.spectral_measure().expect("measure").0[0];
         let expected = dense(&a, &b, |e| Complex::from((-beta * (e - shift)).exp()));
         let found = free.exp_minus(n, &matvec, &b, &[beta], shift).expect("exp");
-        let missed = gap(&found[0], &expected);
+        let missed = max_abs_diff_rel(&found[0], &expected);
         assert!((1e-12..=1e-3).contains(&missed), "{missed:e}");
 
         let stored = tridiagonalize(n, &matvec, &b, n).expect("stored");
@@ -1175,7 +1165,7 @@ mod tests {
         // both paths share; the loss of orthogonality of the free path is
         // isolated by the two tests above
         let found = stored.exp_minus(&[beta], shift).expect("exp");
-        assert!(gap(&found[0], &expected) <= 1e-3);
+        assert!(max_abs_diff_rel(&found[0], &expected) <= 1e-3);
     }
 
     /// `tridiagonalize_free` refuses what `tridiagonalize` refuses, its
@@ -1574,7 +1564,7 @@ mod tests {
             .exp_minus(&betas, 0.0)
             .expect("exp");
         for (x, y) in found.iter().zip(&reference) {
-            assert!(gap(x, y) < 1e-12);
+            assert!(max_abs_diff_rel(x, y) < 1e-12);
         }
         // the free path on the same operator
         let free = tridiagonalize_free(n, &product, &start, 20).expect("free");
@@ -1582,7 +1572,7 @@ mod tests {
             .exp_minus(n, &product, &start, &betas, 0.0)
             .expect("exp");
         for (x, y) in found.iter().zip(&reference) {
-            assert!(gap(x, y) < 1e-10);
+            assert!(max_abs_diff_rel(x, y) < 1e-10);
         }
     }
 

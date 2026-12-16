@@ -535,6 +535,7 @@ mod tests {
     use super::*;
 
     use fir::math::grid;
+    use fir::testing::is_close;
 
     use crate::basis::{Charge, FactorId, Sector};
     use crate::dense::Matrix;
@@ -902,7 +903,7 @@ mod tests {
         assert_eq!(found.len(), expected.len(), "{what}: the lengths");
         for (n, (x, y)) in found.iter().zip(expected).enumerate() {
             assert!(
-                (x - y).abs() <= tolerance,
+                is_close(*x, *y, tolerance, 0.0),
                 "{what} at {n}: {x} against {y}, missed {}",
                 (x - y).abs()
             );

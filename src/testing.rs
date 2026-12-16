@@ -11,6 +11,7 @@ use fir::rng::{Rng as _, Xorshift64};
 
 use serde_json::Value;
 
+use fir::linalg::random_hermitian;
 use fir::math::lorentzian;
 use fir::testing::{is_close, is_close_complex, is_close_complex_slices, is_close_slices};
 
@@ -228,20 +229,7 @@ pub(crate) fn spin_exchange(model: &Model) -> Expr {
 /// A random Hermitian matrix with entries in the unit square, real
 /// when `real`.
 pub(crate) fn hermitian(n: usize, real: bool, rng: &mut Xorshift64) -> Matrix {
-    let mut a = Matrix::zeros(n);
-    for i in 0..n {
-        for j in i..n {
-            let im = if real || i == j {
-                0.0
-            } else {
-                rng.next_f64() - 0.5
-            };
-            let z = Complex::new(rng.next_f64() - 0.5, im);
-            a.set(i, j, z);
-            a.set(j, i, z.conj());
-        }
-    }
-    a
+    Matrix::from_vec(n, n, random_hermitian(n, real, rng).as_slice().to_vec())
 }
 
 /// The inverse of the square matrix by the Gauss-Jordan elimination
@@ -518,9 +506,7 @@ pub(crate) fn coherent_levels() -> CoherentLevels {
 
 /// A vector of `n` random numbers of both parts in `[-0.5, 0.5)`.
 pub(crate) fn random(n: usize, rng: &mut Xorshift64) -> Vec<Complex> {
-    (0..n)
-        .map(|_| Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5))
-        .collect()
+    (0..n).map(|_| rng.rand_complex(1.0)).collect()
 }
 
 /// Whether the `found` are as many as the `expected` and each one

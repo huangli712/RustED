@@ -514,6 +514,8 @@ mod tests {
 
     use fir::rng::{Rng as _, Xorshift64};
 
+    use fir::testing::is_close_complex_slices;
+
     use crate::basis::{Charge, Sector, Spin};
     use crate::diagonalization::{BlockSpectrum, DiagOpts};
     use crate::iterative::EigensolverOpts;
@@ -557,8 +559,7 @@ mod tests {
     fn agree(a: &Matrix, b: &Matrix, tolerance: f64) -> bool {
         a.nrows() == b.nrows()
             && a.ncols() == b.ncols()
-            && (0..a.nrows())
-                .all(|i| (0..a.ncols()).all(|j| (a.get(i, j) - b.get(i, j)).abs() < tolerance))
+            && is_close_complex_slices(a.raw(), b.raw(), tolerance, 0.0)
     }
 
     /// A pseudo-random vector of the unit norm.

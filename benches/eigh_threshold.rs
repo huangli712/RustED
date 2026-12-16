@@ -15,40 +15,17 @@
 use std::env::var;
 use std::time::Instant;
 
-use fir::complex::Complex;
+use fir::rng::Xorshift64;
 use rusted::dense::Matrix;
 
+use fir::linalg::random_hermitian;
 use rusted::dense::eigh_householder;
 use rusted::dense::eigh_jacobi;
 
-/// A small xorshift generator, so that the bench does not depend on the
-/// test-only generator of the crate.
-struct Rng(u64);
-
-impl Rng {
-    /// The next uniform number in `[0, 1)`.
-    fn next(&mut self) -> f64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 >> 11) as f64 / (1u64 << 53) as f64
-    }
-}
-
 /// A random Hermitian matrix of order `n`, with zero imaginary parts
 /// when `real`.
-fn hermitian(n: usize, real: bool, rng: &mut Rng) -> Matrix {
-    let mut a = Matrix::zeros(n);
-    for i in 0..n {
-        a.set(i, i, Complex::from(rng.next() - 0.5));
-        for j in i + 1..n {
-            let imaginary = if real { 0.0 } else { rng.next() - 0.5 };
-            let value = Complex::new(rng.next() - 0.5, imaginary);
-            a.set(i, j, value);
-            a.set(j, i, value.conj());
-        }
-    }
-    a
+fn hermitian(n: usize, real: bool, rng: &mut Xorshift64) -> Matrix {
+    Matrix::from_vec(n, n, random_hermitian(n, real, rng).as_slice().to_vec())
 }
 
 fn main() {
@@ -62,7 +39,7 @@ fn main() {
     println!("n,kind,jacobi_s,householder_s,eigenvalue_gap");
     for n in sizes {
         for real in [true, false] {
-            let mut rng = Rng(2026);
+            let mut rng = Xorshift64::new(2026);
             let a = hermitian(n, real, &mut rng);
             // the small orders are repeated to average the timer noise
             let repeats = if n <= 64 {

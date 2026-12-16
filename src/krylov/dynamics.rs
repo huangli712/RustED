@@ -256,6 +256,7 @@ mod tests {
 
     use fir::math::{grid, lorentzian};
     use fir::sys::peak_rss_kib;
+    use fir::testing::is_close_complex;
 
     use crate::basis::{Charge, FactorId, Sector};
     use crate::blocks::BlockBasis;
@@ -353,7 +354,7 @@ mod tests {
         for (n, (x, y)) in value.iter().zip(expected).enumerate() {
             let missed = (*x - *y).abs();
             assert!(
-                missed <= tolerance,
+                is_close_complex(*x, *y, tolerance, 0.0),
                 "{what} at {n}: {x} against {y}, missed {missed:e}"
             );
         }

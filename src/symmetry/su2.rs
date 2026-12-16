@@ -589,6 +589,8 @@ mod tests {
 
     use std::f64::consts::FRAC_1_SQRT_2;
 
+    use fir::testing::is_close_complex;
+
     use crate::basis::{Charge, Spin};
     use crate::models::Model;
     use crate::ops::{Elem, Expr, Term};
@@ -744,7 +746,7 @@ mod tests {
 
     /// Whether the value is the `expected` one.
     fn close(actual: Complex, expected: f64) -> bool {
-        (actual - Complex::from(expected)).abs() < 1e-13
+        is_close_complex(actual, Complex::from(expected), 1e-13, 0.0)
     }
 
     /// Every transform is square and unitary.

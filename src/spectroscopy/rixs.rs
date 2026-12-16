@@ -221,6 +221,7 @@ mod tests {
     use std::f64::consts::FRAC_1_SQRT_2;
 
     use fir::math::{lorentzian, stepped_grid, trapezoid};
+    use fir::testing::is_close_slices;
 
     use crate::basis::{Sector, Space, State};
     use crate::blocks::{BlockBasis, Projection};
@@ -428,11 +429,7 @@ mod tests {
                 .intensity
                 .iter()
                 .zip(&expected.intensity)
-                .all(|(a, b)| {
-                    a.iter()
-                        .zip(b)
-                        .all(|(x, y)| (x - y).abs() <= tolerance * (1.0 + y.abs()))
-                })
+                .all(|(a, b)| is_close_slices(a, b, tolerance, tolerance))
     }
 
     /// A lone empty valence level over a lone core level scatters
@@ -1001,11 +998,7 @@ mod tests {
     /// Whether every `found` is its `expected` one within `tolerance`,
     /// absolute and relative to the expected value.
     fn close(found: &[f64], expected: &[f64], tolerance: f64) -> bool {
-        found.len() == expected.len()
-            && found
-                .iter()
-                .zip(expected)
-                .all(|(x, y)| (x - y).abs() <= tolerance * (1.0 + y.abs()))
+        is_close_slices(found, expected, tolerance, tolerance)
     }
 
     /// The Hubbard atom over the core shell with coherences within and

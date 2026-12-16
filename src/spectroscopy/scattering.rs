@@ -232,6 +232,7 @@ mod tests {
     use std::f64::consts::PI;
 
     use fir::math::stepped_grid;
+    use fir::testing::is_close_slices;
 
     use crate::diagonalization::DiagOpts;
     use crate::lineshape::{Broadening, LineWidth};
@@ -249,11 +250,7 @@ mod tests {
     /// expected value.
     fn agree(found: &[f64], expected: &[f64], tolerance: f64) -> bool {
         let peak = expected.iter().fold(0.0_f64, |p, &x| p.max(x)).max(1e-300);
-        found.len() == expected.len()
-            && found
-                .iter()
-                .zip(expected)
-                .all(|(x, y)| (x - y).abs() <= tolerance * peak)
+        is_close_slices(found, expected, tolerance * peak, 0.0)
     }
 
     /// The spectra of the Lanczos path are those of the diagonalization:

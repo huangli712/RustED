@@ -11,6 +11,8 @@ use std::mem::size_of;
 
 use fir::complex::Complex;
 
+use fir::combinatorics::permutation_sign;
+
 use crate::basis::{Factor, FactorId, Space};
 use crate::correlation::chains::Links;
 use crate::diagonalization::ThermalState;
@@ -19,7 +21,7 @@ use crate::ops::{Elem, Expr};
 
 use crate::budget::DENSE_BUDGET;
 
-use crate::correlation::chains::{links, sign};
+use crate::correlation::chains::links;
 use crate::greens::iomega;
 
 /// The orderings of the three operators at positive times by decreasing
@@ -295,7 +297,7 @@ fn exprel(x: f64) -> f64 {
 /// that brings the operators to decreasing time, the four operators of a
 /// channel being odd in the fermionic ladder operators.
 fn ordering_sign(p: usize, q: usize, r: usize) -> Complex {
-    sign(&[p, q, r], &[true; 3])
+    Complex::from(permutation_sign(&[p, q, r]) as f64)
 }
 
 /// The operators `c_i`, `c_j`, `c^dag_k` and `c^dag_l` of a channel.

@@ -312,6 +312,8 @@ pub(super) fn transverse(axis: [f64; 3]) -> ([f64; 3], [f64; 3]) {
 mod tests {
     use super::*;
 
+    use fir::testing::is_close;
+
     use super::super::transition::outgoing;
 
     /// The columns of the matrix, its local axes in the laboratory.
@@ -326,7 +328,7 @@ mod tests {
     /// Two vectors agree within rounding.
     fn near(a: [f64; 3], b: [f64; 3]) {
         for i in 0..3 {
-            assert!((a[i] - b[i]).abs() <= 1e-14, "{a:?} against {b:?}");
+            assert!(is_close(a[i], b[i], 1e-14, 0.0), "{a:?} against {b:?}");
         }
     }
 

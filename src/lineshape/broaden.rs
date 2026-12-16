@@ -132,7 +132,7 @@ pub(crate) fn line(broadening: Broadening, x: f64) -> f64 {
 mod tests {
     use super::*;
 
-    use fir::math::trapezoid;
+    use fir::math::{lorentzian, trapezoid};
 
     use crate::testing::numbers;
 
@@ -149,11 +149,6 @@ mod tests {
     /// The Gaussian of unit integral.
     fn gaussian(x: f64, sigma: f64) -> f64 {
         (-x * x / (2.0 * sigma * sigma)).exp() / (sigma * (2.0 * PI).sqrt())
-    }
-
-    /// The Lorentzian of unit integral.
-    fn lorentzian(x: f64, eta: f64) -> f64 {
-        eta / (PI * (x * x + eta * eta))
     }
 
     /// A case of the fixture: its Voigt profile, its regular grid and
@@ -220,7 +215,8 @@ mod tests {
         for step in -80..=80 {
             let x = 0.1 * f64::from(step);
             if x.abs() >= 0.5 {
-                let relative = (line(narrow, x) - lorentzian(x, 1.0)).abs() / lorentzian(x, 1.0);
+                let relative =
+                    (line(narrow, x) - lorentzian(x, 0.0, 1.0)).abs() / lorentzian(x, 0.0, 1.0);
                 worst = worst.max(relative);
             }
         }

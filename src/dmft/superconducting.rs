@@ -405,6 +405,8 @@ fn upper(m: &Matrix) -> Matrix {
 mod tests {
     use super::*;
 
+    use fir::testing::is_close_complex_slices;
+
     use crate::basis::{Factor, Space, Spin};
     use crate::bath::BathFitOpts;
     use crate::solver::{BathMethod, FullSpectrumSolver, ImpurityInput, SolverMode};
@@ -537,10 +539,7 @@ mod tests {
             && found.iter().zip(exact).all(|(f, e)| {
                 f.nrows() == e.nrows()
                     && f.ncols() == e.ncols()
-                    && f.raw()
-                        .iter()
-                        .zip(e.raw())
-                        .all(|(a, b)| (*a - *b).abs() <= tolerance)
+                    && is_close_complex_slices(f.raw(), e.raw(), tolerance, 0.0)
             })
     }
 

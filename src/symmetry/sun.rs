@@ -596,6 +596,8 @@ fn generate(lambda: &[usize], start: Matrix, lowering: &[Matrix]) -> Vec<(Vec<us
 mod tests {
     use super::*;
 
+    use fir::math::max_abs_diff;
+
     use crate::basis::{Charge, Spin};
     use crate::models::{KanamoriParams, Model, kanamori_cluster};
 
@@ -649,13 +651,7 @@ mod tests {
 
     /// The largest `|a_ij - b_ij|`.
     fn deviation(a: &Matrix, b: &Matrix) -> f64 {
-        let mut largest = 0.0_f64;
-        for i in 0..a.nrows() {
-            for j in 0..a.ncols() {
-                largest = largest.max((a.get(i, j) - b.get(i, j)).abs());
-            }
-        }
-        largest
+        max_abs_diff(a.raw(), b.raw())
     }
 
     /// The square matrix of `n` rows with `diagonal` on the diagonal.

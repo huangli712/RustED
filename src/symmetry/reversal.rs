@@ -333,9 +333,7 @@ mod tests {
     fn random(n: usize, seed: u64) -> (Vec<Complex>, Vec<Complex>) {
         let mut rng = Xorshift64::new(seed);
         let pick = |rng: &mut Xorshift64| -> Vec<Complex> {
-            (0..n)
-                .map(|_| Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5))
-                .collect()
+            (0..n).map(|_| rng.rand_complex(1.0)).collect()
         };
         let first = pick(&mut rng);
         (first, pick(&mut rng))

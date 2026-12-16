@@ -108,6 +108,7 @@ mod tests {
     use fir::complex::Complex;
 
     use fir::math::{lorentzian, stepped_grid, trapezoid};
+    use fir::testing::is_close_slices;
 
     use crate::atomic::{CoulombTensor, SlaterShell, SlaterShells};
     use crate::basis::{FactorId, Sector, Space, State};
@@ -170,11 +171,7 @@ mod tests {
     /// Whether every `found` is its `expected` within `tolerance`,
     /// absolute and relative to the expected value.
     fn agree(found: &[f64], expected: &[f64], tolerance: f64) -> bool {
-        found.len() == expected.len()
-            && found
-                .iter()
-                .zip(expected)
-                .all(|(x, y)| (x - y).abs() <= tolerance * (1.0 + y.abs()))
+        is_close_slices(found, expected, tolerance, tolerance)
     }
 
     /// A lone valence level and a lone core level give one line at

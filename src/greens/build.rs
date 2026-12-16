@@ -256,7 +256,7 @@ mod tests {
 
     use fir::rng::{Rng as _, Xorshift64};
 
-    use fir::math::linspace;
+    use fir::math::{linspace, max_abs_diff};
 
     /// Random rows of `cols` terms each.
     fn random_rows(beta: f64, rows: usize, cols: usize, rng: &mut Xorshift64) -> Vec<Row> {
@@ -276,14 +276,6 @@ mod tests {
                 row(beta, em, false, terms)
             })
             .collect()
-    }
-
-    /// The largest distance between two lists.
-    fn gap(a: &[Complex], b: &[Complex]) -> f64 {
-        a.iter()
-            .zip(b)
-            .map(|(&x, &y)| (x - y).abs())
-            .fold(0.0, f64::max)
     }
 
     /// On random terms, the pruned and merged evaluations differ from
@@ -310,7 +302,7 @@ mod tests {
             };
             let terms = build(beta, z, rows, &opts).expect("approximated");
             assert!(terms.len() <= terms.original_len());
-            let error = gap(
+            let error = max_abs_diff(
                 &exact.tau(&taus).expect("tau"),
                 &terms.tau(&taus).expect("tau"),
             );
@@ -474,7 +466,7 @@ mod tests {
         let exact = build(beta, z, rows, &LehmannOpts::default()).expect("exact");
         let taus = linspace(0.0, beta, 17);
         assert!(
-            gap(
+            max_abs_diff(
                 &exact.tau(&taus).expect("tau"),
                 &terms.tau(&taus).expect("tau")
             ) < 1e-14

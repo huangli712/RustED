@@ -6,6 +6,8 @@
 //           spectroscopy calculation
 //
 
+use fir::combinatorics::DisjointSets;
+
 use crate::basis::{Factor, FactorId, Sector, Space, State};
 use crate::error::Error;
 use crate::ops::Expr;
@@ -122,17 +124,16 @@ pub fn spectroscopy_sectors(
         })
         .collect();
     // the sectors `h_hole` couples share a root
-    let mut parent: Vec<usize> = (0..holes.len()).collect();
+    let mut sets = DisjointSets::new(holes.len());
     for (i, sector) in holes.iter().enumerate() {
         let table = h_hole.transitions(space, sector, &union, 0.0)?;
         for entry in table.entries() {
-            let (a, b) = (root(&mut parent, i), root(&mut parent, owner[entry.row]));
-            parent[a] = b;
+            sets.union(i, owner[entry.row]);
         }
     }
     let mut blocks: Vec<(usize, Vec<State>)> = Vec::new();
     for (i, sector) in holes.iter().enumerate() {
-        let top = root(&mut parent, i);
+        let top = sets.find(i);
         match blocks.iter_mut().find(|(r, _)| *r == top) {
             Some((_, states)) => states.extend_from_slice(sector.states()),
             None => blocks.push((top, sector.states().to_vec())),
@@ -143,15 +144,6 @@ pub fn spectroscopy_sectors(
         .map(|(_, states)| Sector::from_sorted(states))
         .collect();
     Ok((vec![initial], holes))
-}
-
-/// The root of `i` in the union forest `parent`, the path compressed.
-fn root(parent: &mut [usize], mut i: usize) -> usize {
-    while parent[i] != i {
-        parent[i] = parent[parent[i]];
-        i = parent[i];
-    }
-    i
 }
 
 #[cfg(test)]

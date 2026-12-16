@@ -30,6 +30,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use fir::complex::Complex;
+use fir::rng::{Rng as _, Xorshift64};
 use rusted::basis::Charge;
 use rusted::basis::Factor;
 use rusted::basis::FactorId;
@@ -53,40 +54,17 @@ use rusted::solver::ImpurityInput;
 use rusted::solver::ImpuritySolver;
 use rusted::solver::SolverMode;
 
+use fir::linalg::random_hermitian;
 use rusted::dense::eigh;
 use rusted::diagonalization::diagonalize;
 use rusted::greens::iomega;
 use rusted::greens::lehmann_single;
 use rusted::models::hubbard_chain;
 
-/// A small xorshift generator, so that the bench does not depend on the
-/// test-only generator of the crate.
-struct Rng(u64);
-
-impl Rng {
-    /// The next uniform number in `[0, 1)`.
-    fn next(&mut self) -> f64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 >> 11) as f64 / (1u64 << 53) as f64
-    }
-}
-
 /// A random Hermitian matrix of order `n`, with zero imaginary parts
 /// when `real`.
-fn hermitian(n: usize, real: bool, rng: &mut Rng) -> Matrix {
-    let mut a = Matrix::zeros(n);
-    for i in 0..n {
-        a.set(i, i, Complex::from(rng.next() - 0.5));
-        for j in i + 1..n {
-            let imaginary = if real { 0.0 } else { rng.next() - 0.5 };
-            let value = Complex::new(rng.next() - 0.5, imaginary);
-            a.set(i, j, value);
-            a.set(j, i, value.conj());
-        }
-    }
-    a
+fn hermitian(n: usize, real: bool, rng: &mut Xorshift64) -> Matrix {
+    Matrix::from_vec(n, n, random_hermitian(n, real, rng).as_slice().to_vec())
 }
 
 /// `n` fermionic modes.
@@ -131,7 +109,7 @@ fn number(word: &str) -> usize {
 
 /// `p1`: `eigh` on a random Hermitian matrix of the `order`.
 fn p1(kind: &str, order: usize) {
-    let mut rng = Rng(2026_1205);
+    let mut rng = Xorshift64::new(2026_1205);
     let a = hermitian(order, kind == "real", &mut rng);
     let case = format!("p1-eigh-{kind}-{order}");
     let start = Instant::now();
@@ -326,13 +304,13 @@ fn p5(sites: usize, count: usize) {
 fn p6(order: usize) {
     let space = fermions(usize::try_from(order.ilog2()).expect("a power of two"));
     let all = Sector::new(&space, &[]).expect("sector");
-    let mut rng = Rng(2026_1205);
+    let mut rng = Xorshift64::new(2026_1205);
     let mut a = Matrix::zeros(order);
     for i in 0..order {
-        a.set(i, i, Complex::from(rng.next() - 0.5));
+        a.set(i, i, Complex::from(rng.next_f64() - 0.5));
         for j in i + 1..order {
-            if rng.next() < 0.2 {
-                let value = Complex::from(rng.next() - 0.5);
+            if rng.next_f64() < 0.2 {
+                let value = Complex::from(rng.next_f64() - 0.5);
                 a.set(i, j, value);
                 a.set(j, i, value);
             }
@@ -363,7 +341,7 @@ fn p6(order: usize) {
 /// mode and `count` scalar observables.
 fn evolution(case: &str, order: usize, steps: usize, count: usize) {
     let space = fermions(usize::try_from(order.ilog2()).expect("a power of two"));
-    let mut rng = Rng(2026_1205);
+    let mut rng = Xorshift64::new(2026_1205);
     let h0 = hermitian(order, false, &mut rng);
     let h_steps: Vec<Matrix> = (0..steps)
         .map(|_| hermitian(order, false, &mut rng))
