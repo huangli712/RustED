@@ -327,13 +327,13 @@ pub(crate) fn take_blocks(
 mod tests {
     use super::*;
 
+    use fir::math::{grid, lorentzian};
+
     use crate::basis::{Charge, FactorId, Sector};
     use crate::blocks::{BlockBasis, Projection};
     use crate::iterative::Krylov;
     use crate::ops::Elem;
-    use crate::testing::{
-        applied, chain, column, eigen, grid, lehmann_sum, lorentzian, splus, sz, thermal_states,
-    };
+    use crate::testing::{applied, chain, column, eigen, lehmann_sum, splus, sz, thermal_states};
 
     use crate::dense::Matrix;
     use crate::krylov::{DynamicsTerminator, DynamicsZeroOpts, Engine, Limits};
@@ -840,7 +840,7 @@ mod tests {
                     );
                     weights[k]
                         * (c[k].conj() * a_k.conj() * amplitude).re
-                        * lorentzian(omega - (up[0] - e[k]), opts.broadening)
+                        * lorentzian(omega - (up[0] - e[k]), 0.0, opts.broadening)
                 })
                 .sum();
             assert!(

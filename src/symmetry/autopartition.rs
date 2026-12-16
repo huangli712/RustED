@@ -7,8 +7,8 @@
 //
 
 use std::collections::HashMap;
-use std::mem;
 
+use fir::combinatorics::DisjointSets;
 use fir::complex::Complex;
 
 use crate::basis::{Factor, FactorId, Sector, Space, State};
@@ -133,60 +133,16 @@ impl FockPartition {
     }
 }
 
-/// A disjoint-set forest: path halving and union by rank.
-struct DisjointSets {
-    /// The parent of every element, itself for a root.
-    parent: Vec<usize>,
-
-    /// The rank of every root.
-    rank: Vec<usize>,
-}
-
-impl DisjointSets {
-    fn new(n: usize) -> DisjointSets {
-        DisjointSets {
-            parent: (0..n).collect(),
-            rank: vec![0; n],
+/// The sets of the subspaces of the `partition`.
+fn sets_of(partition: &FockPartition) -> DisjointSets {
+    let mut sets = DisjointSets::new(partition.states.len());
+    for subspace in &partition.subspaces {
+        let first = partition.place[&subspace[0]];
+        for &state in &subspace[1..] {
+            sets.union(first, partition.place[&state]);
         }
     }
-
-    /// The representative of the set of `i`.
-    fn find(&mut self, mut i: usize) -> usize {
-        while self.parent[i] != i {
-            let grand = self.parent[self.parent[i]];
-            self.parent[i] = grand;
-            i = grand;
-        }
-        i
-    }
-
-    /// Join the sets of `i` and `j`; whether they were apart.
-    fn union(&mut self, i: usize, j: usize) -> bool {
-        let (mut a, mut b) = (self.find(i), self.find(j));
-        if a == b {
-            return false;
-        }
-        if self.rank[a] < self.rank[b] {
-            mem::swap(&mut a, &mut b);
-        }
-        self.parent[b] = a;
-        if self.rank[a] == self.rank[b] {
-            self.rank[a] += 1;
-        }
-        true
-    }
-
-    /// The sets of the subspaces of the `partition`.
-    fn of(partition: &FockPartition) -> DisjointSets {
-        let mut sets = DisjointSets::new(partition.states.len());
-        for subspace in &partition.subspaces {
-            let first = partition.place[&subspace[0]];
-            for &state in &subspace[1..] {
-                sets.union(first, partition.place[&state]);
-            }
-        }
-        sets
-    }
+    sets
 }
 
 /// The states of the `sectors` in one numbering, `None` when they share
@@ -316,7 +272,7 @@ pub fn zigzag(space: &Space, partition: FockPartition) -> FockPartition {
             )
         })
         .collect();
-    let mut sets = DisjointSets::of(&partition);
+    let mut sets = sets_of(&partition);
     // a pass leaves the connections of the subspaces it merges, labelled
     // as they were on entry: the zigzag runs again until a pass merges
     // nothing
@@ -406,6 +362,8 @@ mod tests {
     use super::*;
 
     use std::collections::BTreeSet;
+
+    use fir::rng::{Rng as _, Xorshift64};
 
     use crate::basis::{Charge, Spin};
     use crate::diagonalization::DiagOpts;
@@ -523,9 +481,9 @@ mod tests {
     fn zigzag_of_random_hoppings() {
         let (space, ids) = spinless(5);
         let opts = PartitionOpts::default();
-        let mut rng = crate::testing::Rng(11);
+        let mut rng = Xorshift64::new(11);
         let pick =
-            |n: usize, rng: &mut crate::testing::Rng| ((rng.next() * n as f64) as usize).min(n - 1);
+            |n: usize, rng: &mut Xorshift64| ((rng.next_f64() * n as f64) as usize).min(n - 1);
         for _ in 0..500 {
             let mut h = Expr::from_terms(Vec::new());
             for _ in 0..6 {

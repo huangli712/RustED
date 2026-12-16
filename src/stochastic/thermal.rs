@@ -501,9 +501,11 @@ pub fn dynamics_merge(parts: &[DynamicsPart]) -> Result<Dynamics, Error> {
 mod tests {
     use super::*;
 
+    use fir::math::grid;
+
     use crate::basis::{Charge, Sector};
     use crate::krylov::{DynamicsLowOpts, DynamicsZeroOpts};
-    use crate::testing::{chain, grid, splus, sz};
+    use crate::testing::{chain, splus, sz};
 
     use crate::iterative::EigensolverOpts;
 

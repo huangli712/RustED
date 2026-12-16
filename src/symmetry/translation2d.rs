@@ -9,11 +9,13 @@
 
 use fir::complex::Complex;
 
+use fir::combinatorics::lcm;
+
 use crate::basis::{Factor, FactorId, Sector, Space, State};
 use crate::blocks::{Kind, Orbit2, Orbit2Basis, Projection};
 use crate::error::Error;
 
-use crate::symmetry::translation::{lcm, shift};
+use crate::symmetry::translation::shift;
 
 /// The translations of the fermionic modes on a Fock sector along two
 /// axes: two permutations of the modes that commute and generate the
@@ -337,12 +339,13 @@ impl Translation2D {
 mod tests {
     use super::*;
 
+    use fir::rng::{Rng as _, Xorshift64};
+
     use crate::basis::{Charge, Spin};
     use crate::blocks::BlockBasis;
     use crate::dense::Matrix;
     use crate::models::{Hopping, Lattice};
     use crate::ops::Action;
-    use crate::testing::Rng;
     use crate::testing::{square, translations};
 
     use crate::dense::eigh;
@@ -501,7 +504,7 @@ mod tests {
             Sector::new(&model.space, &[Charge::NUp(2), Charge::NDown(2)]).expect("sector");
         let (x, y) = translations(&lattice);
         let translation = Translation2D::new(&model.space, &sector, &x, &y).expect("translations");
-        let mut rng = Rng(2026_1209);
+        let mut rng = Xorshift64::new(2026_1209);
         for (index, expr) in [&model.hamiltonian, &phased.hamiltonian].iter().enumerate() {
             for (kx, ky) in [(1, 2), (2, 2), (0, 0)] {
                 let projection = translation.projection(kx, ky).expect("projection");
@@ -543,7 +546,7 @@ mod tests {
                 // the dense matrix of the sector, restricted by its
                 // adjoint
                 let vector: Vec<Complex> = (0..n)
-                    .map(|_| Complex::new(rng.next() - 0.5, rng.next() - 0.5))
+                    .map(|_| Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5))
                     .collect();
                 let transform = projection.transform().clone();
                 let dense = expr

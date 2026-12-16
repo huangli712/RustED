@@ -309,9 +309,10 @@ impl TimeReversal {
 mod tests {
     use super::*;
 
+    use fir::rng::{Rng as _, Xorshift64};
+
     use crate::basis::{Charge, Spin};
     use crate::models::{Exchange, Lattice};
-    use crate::testing::Rng;
     use crate::testing::{flux_ring, pairs, reversal, sector};
 
     use crate::models::heisenberg_lattice;
@@ -330,10 +331,10 @@ mod tests {
     /// Two vectors of the `n` states, of random components in `-1/2 ..
     /// 1/2`.
     fn random(n: usize, seed: u64) -> (Vec<Complex>, Vec<Complex>) {
-        let mut rng = Rng(seed);
-        let pick = |rng: &mut Rng| -> Vec<Complex> {
+        let mut rng = Xorshift64::new(seed);
+        let pick = |rng: &mut Xorshift64| -> Vec<Complex> {
             (0..n)
-                .map(|_| Complex::new(rng.next() - 0.5, rng.next() - 0.5))
+                .map(|_| Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5))
                 .collect()
         };
         let first = pick(&mut rng);

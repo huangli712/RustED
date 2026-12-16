@@ -9,6 +9,8 @@
 
 use fir::complex::Complex;
 
+use fir::combinatorics::lcm;
+
 use crate::basis::{Factor, FactorId, Sector, Space, State};
 use crate::blocks::{Kind, Orbit, OrbitBasis, Projection};
 use crate::error::Error;
@@ -248,19 +250,6 @@ impl Translation {
     pub fn dense_projection(&self, momentum: usize) -> Result<Projection, Error> {
         self.projection(momentum)?.into_dense()
     }
-}
-
-/// The least common multiple of `a` and `b`.
-pub(super) fn lcm(a: usize, b: usize) -> usize {
-    a / gcd(a, b) * b
-}
-
-/// The greatest common divisor of `a` and `b`.
-pub(super) fn gcd(mut a: usize, mut b: usize) -> usize {
-    while b != 0 {
-        (a, b) = (b, a % b);
-    }
-    a
 }
 
 /// The image of the `state` under the permutation `target` of the

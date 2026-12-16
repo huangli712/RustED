@@ -8,14 +8,16 @@
 use std::mem::size_of;
 
 use fir::complex::Complex;
+use fir::rng::Lcg;
+
+use fir::linalg::random_unit as linalg_random_unit;
+use fir::rng::mix_seed;
 
 use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::ops::{Action, Expr};
-use crate::rng::Noise;
 
 use crate::iterative::{tridiagonalize, tridiagonalize_free};
-use crate::rng::mixed;
 
 use crate::krylov::{Held, Limits, Path, StartKind};
 use crate::stochastic::ftlm::types::{Contribution, FtlmCall, Progression};
@@ -163,11 +165,7 @@ fn contribute(
 /// uniform on the sphere, so that the estimates stay unbiased, though
 /// not isotropic.
 fn random_unit(dim: usize, seed: u64, b: usize, i: usize) -> Vec<Complex> {
-    let mut noise = Noise(mixed(seed, b, i));
-    let mut v: Vec<Complex> = (0..dim).map(|_| noise.next()).collect();
-    let norm = v.iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt();
-    v.iter_mut().for_each(|z| *z = z.scale(norm.recip()));
-    v
+    linalg_random_unit(dim, &mut Lcg::new(mix_seed(seed, b, i)))
 }
 
 /// The start vector `i` of the block `b` of `dim` states.
