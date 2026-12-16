@@ -222,17 +222,16 @@ mod tests {
 
     use crate::basis::{Sector, Space, State};
     use crate::blocks::{BlockBasis, Projection};
-    use crate::dense::eigh;
-    use crate::diagonalization::{DiagOpts, diagonalize};
-    use crate::spectroscopy::{TransientState, XasOpts};
-    use crate::testing::{
-        adjoint, blocks, diagonal, excitation, fermions, lorentzian, number_operator, pair,
-        product, stepped_grid, trapezoid,
-    };
-
+    use crate::diagonalization::DiagOpts;
     use crate::iterative::ResolventOpts;
+    use crate::spectroscopy::{TransientState, XasOpts};
+
+    use crate::dense::eigh;
+    use crate::diagonalization::diagonalize;
     use crate::spectroscopy::{rixs_lanczos, rixs_transient, xas_transient};
-    use crate::testing::coherent_levels;
+
+    use crate::testing::{absorption, coherent_levels, pair, product, stepped_grid, trapezoid};
+    use crate::testing::{adjoint, blocks, diagonal, excitation, fermions, lorentzian, number_operator};
 
     /// The matrix as its rows.
     fn rows(m: &Matrix) -> Vec<Vec<Complex>> {
@@ -265,12 +264,6 @@ mod tests {
     fn excited(space: &Space) -> Sector {
         Sector::from_states(space, vec![0b0101, 0b1001, 0b0110, 0b1010, 0b0111, 0b1011])
             .expect("sector")
-    }
-
-    /// The absorption of the atom moves a core electron into the
-    /// valence orbital, keeping its spin.
-    fn absorption() -> Expr {
-        excitation(0, 2) + excitation(1, 3)
     }
 
     /// The options of a spectrum of the atom.

@@ -127,7 +127,7 @@ mod tests {
     use crate::dense::eigh;
     use crate::iterative::ResolventOpts;
     use crate::spectroscopy::{rixs, rixs_transient, xas_lanczos, xas_transient};
-    use crate::testing::coherent_levels;
+    use crate::testing::{absorption, coherent_levels};
 
     /// The Gaussian of the standard deviation `sigma` at `x`.
     fn gaussian(x: f64, sigma: f64) -> f64 {
@@ -790,12 +790,6 @@ mod tests {
         let ground = sector(&space, vec![0b1100, 0b1101, 0b1110, 0b1111]);
         let excited = sector(&space, vec![0b0101, 0b1001, 0b0110, 0b1010, 0b0111, 0b1011]);
         (space, h, ground, excited)
-    }
-
-    /// The absorption of the atom moves a core electron into the valence
-    /// orbital, keeping its spin.
-    fn absorption() -> Expr {
-        excitation(0, 2) + excitation(1, 3)
     }
 
     /// The principal logarithm.
