@@ -161,11 +161,6 @@ pub mod ops;
 /// driven Hamiltonians.
 pub mod realtime;
 
-/// The deterministic pseudo-random generators: the xorshift start vectors
-/// of the Krylov methods, the linear congruential generic vectors and the
-/// seeds of the stochastic draws.
-pub mod rng;
-
 /// One of the slices a large calculation is cut into.
 pub mod shard;
 

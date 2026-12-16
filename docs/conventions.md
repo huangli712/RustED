@@ -2860,15 +2860,17 @@ returns `HermiticityViolation` for a matrix that is not Hermitian. The
 fields of `Shard`, the `blocks` of a `Diagonalized` and the `terms` of
 an `Expr` are private, read through `Shard::index`, `Shard::count`,
 `Diagonalized::blocks` and `Expr::terms`; no entry checks a shard
-again. `lindblad` lives in `open_system`. The `stochastic` module is
-cut in two: `krylov_spectrum` holds `dynamics_zero`, `dynamics_low`,
-`conductivity` and the machinery the samplers share, the budgets, the
-draws, the parts and the estimates; `stochastic` keeps `ftlm`, `ltlm`,
-`canonical_tpq`, `dynamics_thermal` and their shards. The solver tests
-of the Lanczos spectra live in `src/iterative/resolvent.rs` and the
-thermal tests of the partial diagonalization in
-`src/diagonalization/weights.rs`. The messages of the errors
-name the new functions.
+again. `lindblad` lives in the module `lindblad`, in `open_system`
+until 2026-12-15. The `stochastic` module is cut in two:
+`krylov_spectrum` holds `dynamics_zero`, `dynamics_low`, `conductivity`
+and the machinery the samplers share, the budgets, the draws, the parts
+and the estimates, the module `spectra` for the three entries and the
+module `krylov` for the machinery since 2026-12-15;
+`stochastic` keeps `ftlm`, `ltlm`, `canonical_tpq`, `dynamics_thermal`
+and their shards. The solver tests of the Lanczos spectra live in
+`src/iterative/resolvent.rs` and the thermal tests of the partial
+diagonalization in `src/diagonalization/weights.rs`. The messages of
+the errors name the new functions.
 
 The sixth stage of the audit remediation, of 2026-12-14, 314 names
 before it and 316 after:
@@ -2887,14 +2889,17 @@ before it and 316 after:
    `rusted dmft` is; the first line of its reference file names it so.
 
 Inside the modules the engine of the dynamical correlation functions is
-cut into files: `src/krylov_spectrum/dynamics.rs` holds the types,
-`admission.rs` the checks of a call and the budget a block is admitted
-under, `jump.rs` where an operator maps a block, `continued.rs` the
-continued fraction, `sampling.rs` the start vectors of a block and
-`zero.rs` the entry `dynamics_zero`. The trait `Source` of the samplers
-lives in `src/stochastic/ftlm/entry.rs`. The helpers `gap`, `random`,
+cut into files: `dynamics.rs` holds the types, `admission.rs` the
+checks of a call and the budget a block is admitted under, `jump.rs`
+where an operator maps a block, `continued.rs` the continued fraction,
+`sampling.rs` the start vectors of a block and `zero.rs` the entry
+`dynamics_zero`, all under `src/krylov_spectrum/`; since 2026-12-15
+`zero.rs` is one of `src/spectra/` and the others are under
+`src/krylov/`. The trait `Source` of the samplers lives in
+`src/stochastic/ftlm/reduce.rs`. The helpers `gap`, `random`,
 `agree_within`, `sharded_chain` and `held_of` are defined once in
-`src/testing.rs`. The private items of the two modules that shared a
+`src/testing.rs`, `gap` since 2026-12-16 the `max_abs_diff_rel` of
+Fir. The private items of the two modules that shared a
 name are renamed after their roles, `sample_block`, `KeptStates`,
 `lines_bytes`, `FtlmCall` and `check_ftlm` among them, and the two
 copies of `samples_of` are one function of `draw.rs`.
@@ -2965,10 +2970,11 @@ are `greens::iomega`.
 The files renamed, each under the directory it was in: `t0.rs` is
 `src/solver/ground.rs`, `sc.rs` is
 `src/solver/superconducting.rs`, `lanczos.rs` of the impurity solvers
-is `src/solver/lanczos_solver.rs`, `bethe_sc.rs` is
-`src/dmft/superconducting.rs`, `lanczos.rs` of the spectra was
-`resolvent_spectra.rs` under `src/spectroscopy/`, split since in two, and
-under `src/bath/` the prefix `bath_` is gone: `fit.rs`, `discretize.rs`,
+is `src/solver/lanczos_solver.rs`, `lanczos.rs` again since
+2026-12-15, `bethe_sc.rs` is `src/dmft/superconducting.rs`,
+`lanczos.rs` of the spectra was `resolvent_spectra.rs` under
+`src/spectroscopy/`, split since in two, and under `src/bath/` the
+prefix `bath_` is gone: `fit.rs`, `discretize.rs`,
 `nambu/star.rs`, `nambu/fit.rs`, `nambu/residues.rs` and `symmetry.rs`,
 whose messages begin with `star_symmetry:`.
 `src/iterative/lanczos.rs` keeps its name, the eigensolver itself.
@@ -2994,11 +3000,29 @@ name of their own are renamed after their roles, `block_spectrum`,
 `hubbard_site`, `lehmann_sum`, `matrices_agree`, `nambu_block`,
 `number_operator`, `open_chain`, `product_by`, `product_with`,
 `spin_up_fermions`, `stepped_grid`, `total_number`, `values_close`. No
-test was added, removed or renamed.
+test was added, removed or renamed. `stepped_grid` is one of
+`fir::math` since 2026-12-16.
+
+The architecture review of 2026-12-15 changed the shape of the crate for
+a caller. Every module is public and nothing is re-exported at the root:
+a caller takes `rusted::module::Name`, `rusted::error::Error` for
+`Error`. The facades export the same 316 names, one public type is
+renamed, `ScDmftResult` `ScDmftHistory`, and the modules are thirty:
+the plan of a Krylov call that the Krylov spectra and the samplers share
+is the module `krylov`, and `krylov_spectrum` and `open_system` are
+`spectra` and `lindblad`. No test was added or removed.
+
+Inside the crate the atomic data table is `src/atomic/table.txt`, read
+by `include_str!`; under `src/atomic/` `atom_data.rs`, `atom_table.rs`,
+crystal_field.rs` and `element_shells.rs` are `data.rs`, `table.rs`,
+field.rs` and `configuration.rs`; under `src/solver/` `spectrum.rs` and
+`lanczos_solver.rs` are `solve.rs` and `lanczos.rs`; under
+`src/correlation/` `spin_obs.rs` is `static_spin.rs`;
+`kanamori_offdiag_terms` is in `src/models/kanamori.rs`.
 
 The eighth round, of 2026-12-15, split ten files along the seams between
 their types. No public name, signature or number changed: the facades export
-the same 321 names, and no test was added, removed or renamed.
+the same 316 names, and no test was added, removed or renamed.
 
 Under `src/statmech/`, `eth.rs` is `levels.rs` and
 `ensemble.rs`; `MatrixBath` of `src/bath/star.rs` is in
@@ -3033,6 +3057,20 @@ Arnoldi factorization and the shifted solves on its basis. The facades
 export the same names, no test was added, removed or renamed, and no two
 files of a module import each other.
 
+The files took one word each, of 2026-12-16: the thirty-three that held
+two or three words keep their directories, `pair.rs`, `tripoint.rs` and
+`multipoint.rs` under `src/correlation/`, `weights.rs` under
+`src/diagonalization/`, `integrator.rs` under `src/lindblad/`,
+`shifted.rs` under `src/iterative/` and `static_spin.rs` under
+`src/correlation/`, `spin.rs`, among them; the samplers are directories
+of `src/stochastic/`, `ftlm`, `ltlm` and `tpq`, each of `mod.rs`,
+`entry.rs`, `block.rs`, `reduce.rs` and `types.rs`, with `shard.rs` and
+`tail.rs` in `ftlm` too; the Nambu star bath is `src/bath/nambu/` of
+`star.rs`, `fit.rs` and `residues.rs`. No public path changed and no
+test was added or removed. The import section of the production code
+writes every path in full, `crate::module::…`, and none of it
+`super::`.
+
 The tenth round, of 2026-12-16, unified the test helpers: the ten that
 the files of one module held in identical copies are defined once in
 `src/testing.rs`, `even_grid` beside `grid`, and the three copies of
@@ -3040,7 +3078,8 @@ the files of one module held in identical copies are defined once in
 matrix `h` over the spin orbitals `2 a + s`, is the public
 `dense::with_spin`, used by the presets of `rusted-xas` and by the test
 `tests/executables.rs` as well. No test was removed or renamed; one was
-added for `with_spin`.
+added for `with_spin`. `even_grid` and `grid` are the `linspace` and
+`grid` of Fir since 2026-12-16.
 
 The helpers of `src/testing.rs` itself were read once more the same
 day: of each pair that computed the same thing twice one stayed, and
@@ -3053,7 +3092,27 @@ the shapes) for `agree_matrices`, and `lorentzian(x, eta)` for
 `ring_symmetries` on all the sites of the model. The matrix product
 is written once: `product_by` lends the matrix to the closure and
 `product_with` gives it, for the three closures of the Lanczos tests
-that outlive it.
+that outlive it. `trapezoid` and `lorentzian` are those of Fir since
+2026-12-16, the Lorentzian with its centre `0.0` given.
+
+The eleventh round, of 2026-12-16, took out what the crate had written
+twice with Fir. The crate kept its generators in `src/rng.rs`; they are
+`Xorshift64`, `Lcg` and `mix_seed` of `fir::rng` since, the file is
+deleted and the module `rusted::rng`, empty since the modules were made
+public, is gone: the library has 29 public modules. `vector::inner`,
+`norm`, `normalize` and `random_unit` and the `random_unit` of the FTLM
+blocks call `fir::linalg`; the disjoint sets of the autopartition, in
+`src/symmetry/autopartition.rs`, and the least common multiple of the
+translations are those of `fir::combinatorics`, `DisjointSets::of` the
+function `sets_of`; the Lorentzian and the Gaussian of `lineshape::line`
+those of `fir::math`. In the tests `dense_weights`, `stepped_grid`,
+`trapezoid`, `grid`, `even_grid`, `binomial`, `gap` and `lorentzian` of
+`src/testing.rs` gave way to the functions of Fir at their calls, the
+closeness of its helpers is `is_close` of `fir::testing`, the peak
+resident set `peak_rss_kib` of `fir::sys` and the temporary file of the
+Wannier90 test `TempFile`. No public name changed and no test was added
+or renamed; the two of the deleted `rng.rs` are gone, covered by the
+nineteen of `fir::rng`.
 
 ## Errors
 

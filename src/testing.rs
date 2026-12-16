@@ -7,8 +7,12 @@
 //
 
 use fir::complex::Complex;
+use fir::rng::{Rng as _, Xorshift64};
 
 use serde_json::Value;
+
+use fir::math::lorentzian;
+use fir::testing::{is_close, is_close_complex, is_close_complex_slices, is_close_slices};
 
 use crate::atomic::{CoulombTensor, CrystalField, SlaterShell, SlaterShells};
 use crate::basis::Charge;
@@ -58,9 +62,6 @@ use crate::greens::lehmann_single;
 use crate::ops::hermitian_pair;
 use crate::symmetry::{particle_hole, spin_inversion};
 use crate::vector::inner;
-
-/// The xorshift generator of the tests: the one of the library.
-pub(crate) use crate::rng::Rng;
 
 /// Two valence levels `v1`, `v2` over a core level `c` after a quench:
 /// the states without a core hole hold one electron in `v1` or in `v2`,
@@ -226,16 +227,16 @@ pub(crate) fn spin_exchange(model: &Model) -> Expr {
 
 /// A random Hermitian matrix with entries in the unit square, real
 /// when `real`.
-pub(crate) fn hermitian(n: usize, real: bool, rng: &mut Rng) -> Matrix {
+pub(crate) fn hermitian(n: usize, real: bool, rng: &mut Xorshift64) -> Matrix {
     let mut a = Matrix::zeros(n);
     for i in 0..n {
         for j in i..n {
             let im = if real || i == j {
                 0.0
             } else {
-                rng.next() - 0.5
+                rng.next_f64() - 0.5
             };
-            let z = Complex::new(rng.next() - 0.5, im);
+            let z = Complex::new(rng.next_f64() - 0.5, im);
             a.set(i, j, z);
             a.set(j, i, z.conj());
         }
@@ -300,7 +301,7 @@ pub(crate) fn fock_blocks(space: &Space) -> Vec<BlockBasis> {
 /// projected onto a subspace with a general transform: the
 /// one-particle sector onto all of its states, the others onto half of
 /// them.
-pub(crate) fn mixed_blocks(space: &Space, rng: &mut Rng) -> Vec<BlockBasis> {
+pub(crate) fn mixed_blocks(space: &Space, rng: &mut Xorshift64) -> Vec<BlockBasis> {
     (0..=space.n_factors())
         .map(|k| {
             let sector = Sector::new(space, &[Charge::NFermion(k)]).expect("sector");
@@ -313,7 +314,7 @@ pub(crate) fn mixed_blocks(space: &Space, rng: &mut Rng) -> Vec<BlockBasis> {
                 states,
                 cols,
                 (0..states * cols)
-                    .map(|_| Complex::new(rng.next() - 0.5, rng.next() - 0.5))
+                    .map(|_| Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5))
                     .collect(),
             );
             BlockBasis::Projected(Projection::new(sector, transform).expect("projection"))
@@ -391,15 +392,6 @@ pub(crate) fn ordered_diagonal(
     }
     let diagonal = (0..evals.len()).map(|m| product.get(m, m)).collect();
     (evals, diagonal)
-}
-
-/// The Boltzmann weights of the dense `evals` at the inverse
-/// temperature `beta`, normalized to sum to one.
-pub(crate) fn dense_weights(evals: &[f64], beta: f64) -> Vec<f64> {
-    let emin = evals.iter().copied().fold(f64::INFINITY, f64::min);
-    let weights: Vec<f64> = evals.iter().map(|e| (-beta * (e - emin)).exp()).collect();
-    let z: f64 = weights.iter().sum();
-    weights.iter().map(|w| w / z).collect()
 }
 
 /// The nodes and the weights of the Gauss-Legendre rule of `n` points
@@ -524,26 +516,10 @@ pub(crate) fn coherent_levels() -> CoherentLevels {
     }
 }
 
-/// The largest distance of the values `found` to `expected`,
-/// relative to the largest expected value.
-pub(crate) fn gap(found: &[Complex], expected: &[Complex]) -> f64 {
-    let scale = expected
-        .iter()
-        .map(|z| z.abs())
-        .fold(0.0, f64::max)
-        .max(1e-300);
-    found
-        .iter()
-        .zip(expected)
-        .map(|(x, y)| (*x - *y).abs())
-        .fold(0.0, f64::max)
-        / scale
-}
-
 /// A vector of `n` random numbers of both parts in `[-0.5, 0.5)`.
-pub(crate) fn random(n: usize, rng: &mut Rng) -> Vec<Complex> {
+pub(crate) fn random(n: usize, rng: &mut Xorshift64) -> Vec<Complex> {
     (0..n)
-        .map(|_| Complex::new(rng.next() - 0.5, rng.next() - 0.5))
+        .map(|_| Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5))
         .collect()
 }
 
@@ -558,7 +534,7 @@ pub(crate) fn agree_within(what: &str, found: &[f64], expected: &[f64], toleranc
     );
     for (a, b) in found.iter().zip(expected) {
         assert!(
-            (a - b).abs() <= tolerance * (1.0 + b.abs()),
+            is_close(*a, *b, tolerance, tolerance),
             "{what}: {a} against {b}, the whole lists {found:?} and {expected:?}"
         );
     }
@@ -632,7 +608,8 @@ pub(crate) fn lehmann_sum(
         for m in 0..energies.len() {
             let strength = Complex::from(*weight) * (w[m].conj() * v[m]);
             for (x, &omega) in found.iter_mut().zip(omega) {
-                *x += strength * Complex::from(lorentzian(omega - (energies[m] - energy), eta));
+                *x +=
+                    strength * Complex::from(lorentzian(omega - (energies[m] - energy), 0.0, eta));
             }
         }
     }
@@ -757,8 +734,10 @@ pub(crate) fn matrices_agree(found: &[Matrix], exact: &[Matrix], tolerance: f64)
         && found.iter().zip(exact).all(|(f, e)| {
             f.nrows() == e.nrows()
                 && f.ncols() == e.ncols()
-                && (0..f.nrows())
-                    .all(|i| (0..f.ncols()).all(|j| (f.get(i, j) - e.get(i, j)).abs() < tolerance))
+                && (0..f.nrows()).all(|i| {
+                    (0..f.ncols())
+                        .all(|j| is_close_complex(f.get(i, j), e.get(i, j), tolerance, 0.0))
+                })
         })
 }
 
@@ -957,13 +936,6 @@ pub(crate) fn hamiltonian_block(model: &Model, charges: &[Charge]) -> Matrix {
         .expect("assemble")
 }
 
-/// The frequencies from `first` to `last` by the step `step`, the
-/// last one included.
-pub(crate) fn grid(first: f64, last: f64, step: f64) -> Vec<f64> {
-    let count = ((last - first) / step).round() as usize + 1;
-    (0..count).map(|n| first + step * n as f64).collect()
-}
-
 /// The product of the matrix `a` and the vector `x`.
 fn times(a: &Matrix, x: &[Complex]) -> Result<Vec<Complex>, Error> {
     let mut y = vec![Complex::ZERO; a.nrows()];
@@ -983,7 +955,7 @@ pub(crate) fn product_with(a: Matrix) -> impl Fn(&[Complex]) -> Result<Vec<Compl
 
 /// Whether two sorted lists of eigenvalues agree value by value.
 pub(crate) fn agree(a: &[f64], b: &[f64], tolerance: f64) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < tolerance)
+    is_close_slices(a, b, tolerance, 0.0)
 }
 
 /// The largest `|a_ij - b_ij|`.
@@ -1022,7 +994,7 @@ pub(crate) fn numbers(value: &Value) -> Vec<f64> {
 pub(crate) fn close(value: f64, expected: f64, what: &str) {
     let missed = (value - expected).abs();
     assert!(
-        missed <= 1e-12 * (1.0 + expected.abs()),
+        is_close(value, expected, 1e-12, 1e-12),
         "{what}: {value} against {expected}, missed {missed:e}"
     );
 }
@@ -1038,10 +1010,7 @@ pub(crate) fn diagonal(entries: &[f64]) -> Matrix {
 
 /// Every `a` is `b` within `1e-12`, absolute and relative.
 pub(crate) fn values_close(a: &[f64], b: &[f64]) -> bool {
-    a.len() == b.len()
-        && a.iter()
-            .zip(b)
-            .all(|(x, y)| (x - y).abs() <= 1e-12 * (1.0 + y.abs()))
+    is_close_slices(a, b, 1e-12, 1e-12)
 }
 
 /// The Hubbard ring of `sites` sites: the hopping `1` through the
@@ -1078,11 +1047,6 @@ pub(crate) fn eigen(h: &Expr, space: &Space, sector: &Sector) -> (Vec<f64>, Matr
     (energies, vectors)
 }
 
-/// A uniform grid from `start` by the `step`.
-pub(crate) fn stepped_grid(start: f64, step: f64, count: usize) -> Vec<f64> {
-    (0..count).map(|k| start + step * k as f64).collect()
-}
-
 /// The largest departure of a matrix from Hermiticity.
 pub(crate) fn hermiticity(m: &Matrix) -> f64 {
     (0..m.nrows())
@@ -1107,11 +1071,6 @@ pub(crate) fn sz(site: usize) -> Expr {
     Expr::new(Complex::ONE, vec![Elem::Sz(FactorId::new(site))])
 }
 
-/// The binomial coefficient.
-pub(crate) fn binomial(n: usize, k: usize) -> usize {
-    (1..=k).fold(1, |acc, i| acc * (n - k + i) / i)
-}
-
 /// The column `k` of the dense `a`.
 pub(crate) fn column(a: &Matrix, k: usize) -> Vec<Complex> {
     (0..a.nrows()).map(|m| a.get(m, k)).collect()
@@ -1125,11 +1084,6 @@ pub(crate) fn eigenvalues(h: &Matrix) -> Vec<f64> {
 /// `<x|y>`.
 pub(crate) fn overlap(x: &[Complex], y: &[Complex]) -> Complex {
     x.iter().zip(y).map(|(&a, &b)| a.conj() * b).sum()
-}
-
-/// The trapezoid integral of `y` on a uniform grid of the `step`.
-pub(crate) fn trapezoid(y: &[f64], step: f64) -> f64 {
-    step * (y.iter().sum::<f64>() - 0.5 * (y[0] + y[y.len() - 1]))
 }
 
 /// The space of one Hubbard site, the modes `(up, down)`, and their
@@ -1252,7 +1206,7 @@ pub(crate) fn assert_close(a: &Matrix, b: &Matrix, tol: f64) {
     for i in 0..a.nrows() {
         for j in 0..a.ncols() {
             assert!(
-                (a.get(i, j) - b.get(i, j)).abs() <= tol,
+                is_close_complex(a.get(i, j), b.get(i, j), tol, 0.0),
                 "({i}, {j}): {} vs {}",
                 a.get(i, j),
                 b.get(i, j)
@@ -1264,11 +1218,11 @@ pub(crate) fn assert_close(a: &Matrix, b: &Matrix, tol: f64) {
 /// A vector of the `dim` coordinates supported on the first
 /// `support` of them, pseudo-random from the `seed`.
 pub(crate) fn supported(dim: usize, support: usize, seed: u64) -> Vec<Complex> {
-    let mut rng = Rng(seed);
+    let mut rng = Xorshift64::new(seed);
     (0..dim)
         .map(|k| {
             if k < support {
-                Complex::new(rng.next() - 0.5, rng.next() - 0.5)
+                Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5)
             } else {
                 Complex::ZERO
             }
@@ -1339,9 +1293,8 @@ pub(crate) fn none(orbitals: usize, count: usize) -> Vec<Matrix> {
 
 /// The given `value` is within `1e-11` relative of `expected`.
 pub(crate) fn close_loosely(value: f64, expected: f64, what: &str) {
-    let missed = (value - expected).abs();
     assert!(
-        missed <= 1e-11 * (1.0 + expected.abs()),
+        is_close(value, expected, 1e-11, 1e-11),
         "{what}: {value} against {expected}"
     );
 }
@@ -1424,12 +1377,6 @@ pub(crate) fn cd(mode: usize) -> Expr {
     Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(mode))])
 }
 
-/// `L_eta(x)`, the Lorentzian of the half width `eta` at `x`, of unit
-/// integral.
-pub(crate) fn lorentzian(x: f64, eta: f64) -> f64 {
-    eta / (PI * (x * x + eta * eta))
-}
-
 /// The sector of the `charges` of the space of the `model`.
 pub(crate) fn sector(model: &Model, charges: &[Charge]) -> Sector {
     Sector::new(&model.space, charges).expect("sector")
@@ -1463,11 +1410,6 @@ pub(crate) fn images(sector: &Sector, parity: Parity) -> ImageBasis {
 pub(crate) fn reversal(model: &Model, sector: &Sector) -> TimeReversal {
     let pairs = pairs(model.space.n_factors() / 2);
     TimeReversal::new(&model.space, sector, &pairs, &[]).expect("time reversal")
-}
-
-/// `n` points on `[0, beta]`.
-pub(crate) fn even_grid(beta: f64, n: usize) -> Vec<f64> {
-    (0..n).map(|k| beta * k as f64 / (n - 1) as f64).collect()
 }
 
 /// The ion with one electron in a `d` shell over a full `p` core
@@ -1510,7 +1452,7 @@ pub(crate) fn ion() -> (Space, Expr, Transition) {
 /// Whether every element of `a` is within `tolerance` of the one of
 /// `b`.
 pub(crate) fn near(a: &[Complex], b: &[Complex], tolerance: f64) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (*x - *y).abs() <= tolerance)
+    is_close_complex_slices(a, b, tolerance, 0.0)
 }
 
 /// `(z - a)^-1 b` by the spectral decomposition, `a` Hermitian.

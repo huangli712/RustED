@@ -337,12 +337,13 @@ impl Csr {
 mod tests {
     use super::*;
 
-    use crate::testing::Rng;
+    use fir::rng::{Rng as _, Xorshift64};
+
     use crate::testing::assert_close;
 
     /// A random index below `n`.
-    fn pick(n: usize, rng: &mut Rng) -> usize {
-        ((rng.next() * n as f64) as usize).min(n - 1)
+    fn pick(n: usize, rng: &mut Xorshift64) -> usize {
+        ((rng.next_f64() * n as f64) as usize).min(n - 1)
     }
 
     /// A random list of `nnz` `(row, column, value)` triples of a
@@ -351,11 +352,11 @@ mod tests {
         rows: usize,
         cols: usize,
         nnz: usize,
-        rng: &mut Rng,
+        rng: &mut Xorshift64,
     ) -> Vec<(usize, usize, Complex)> {
         (0..nnz)
             .map(|_| {
-                let value = Complex::new(rng.next() - 0.5, rng.next() - 0.5);
+                let value = Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5);
                 (pick(rows, rng), pick(cols, rng), value)
             })
             .collect()
@@ -375,7 +376,7 @@ mod tests {
     /// dense matrix.
     #[test]
     fn is_the_dense_matrix() {
-        let mut rng = Rng(41);
+        let mut rng = Xorshift64::new(41);
         let (rows, cols) = (9, 7);
         let entries = triples(rows, cols, 40, &mut rng);
         let dense = dense_of(&entries, rows, cols);
@@ -407,7 +408,7 @@ mod tests {
     /// refused as by `matvec`.
     #[test]
     fn the_shared_product_is_the_serial_one() {
-        let mut rng = Rng(97);
+        let mut rng = Xorshift64::new(97);
         let (rows, cols) = (9_000, 11);
         let entries = triples(rows, cols, 27_000, &mut rng);
         let csr = Csr::from_entries(rows, cols, entries).expect("csr");

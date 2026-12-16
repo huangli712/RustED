@@ -9,12 +9,13 @@
 use std::f64::consts::FRAC_1_SQRT_2;
 
 use fir::complex::Complex;
+use fir::rng::Xorshift64;
 #[cfg(feature = "parallel")]
 use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 #[cfg(feature = "parallel")]
 use rayon::slice::{ParallelSlice, ParallelSliceMut};
 
-use crate::rng::Rng;
+use fir::linalg::{random_unit as linalg_random_unit, slice_dotc, slice_norm, slice_normalize};
 
 /// The vectors of a basis whose components are removed from a vector
 /// at the same time.
@@ -30,32 +31,22 @@ const PARALLEL_PROJECT: usize = if cfg!(test) { 1 } else { 1 << 16 };
 
 /// The inner product `a^dag b`.
 pub(crate) fn inner(a: &[Complex], b: &[Complex]) -> Complex {
-    a.iter()
-        .zip(b)
-        .map(|(&x, &y)| x.conj() * y)
-        .fold(Complex::ZERO, |sum, term| sum + term)
+    slice_dotc(a, b)
 }
 
 /// The norm of `v`.
 pub(crate) fn norm(v: &[Complex]) -> f64 {
-    v.iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt()
+    slice_norm(v)
 }
 
 /// Scale `v` to the unit norm.
 pub(crate) fn normalize(v: &mut [Complex]) {
-    let factor = Complex::from(norm(v).recip());
-    for x in v.iter_mut() {
-        *x *= factor;
-    }
+    slice_normalize(v);
 }
 
 /// A pseudo-random vector of the unit norm.
-pub(crate) fn random_unit(dim: usize, rng: &mut Rng) -> Vec<Complex> {
-    let mut v: Vec<Complex> = (0..dim)
-        .map(|_| Complex::new(rng.next() - 0.5, rng.next() - 0.5))
-        .collect();
-    normalize(&mut v);
-    v
+pub(crate) fn random_unit(dim: usize, rng: &mut Xorshift64) -> Vec<Complex> {
+    linalg_random_unit(dim, rng)
 }
 
 /// A pseudo-random vector of the unit norm, orthogonal to the
@@ -65,7 +56,7 @@ pub(crate) fn fresh_unit(
     basis: &[Vec<Complex>],
     deflate: &[Vec<Complex>],
     dim: usize,
-    rng: &mut Rng,
+    rng: &mut Xorshift64,
 ) -> Option<Vec<Complex>> {
     (0..8).find_map(|_| {
         let mut v = random_unit(dim, rng);
@@ -170,7 +161,7 @@ pub(crate) fn scale(alpha: f64, beta: Option<&f64>) -> f64 {
 mod tests {
     use super::*;
 
-    use crate::testing::Rng;
+    use fir::rng::Rng as _;
 
     use crate::testing::hermitian;
 
@@ -184,7 +175,7 @@ mod tests {
     #[test]
     fn a_vector_is_made_orthogonal_to_a_long_basis() {
         let (dim, count) = (100, 3 * BLOCK + 5);
-        let mut rng = Rng(2026_1205);
+        let mut rng = Xorshift64::new(2026_1205);
         // an orthonormal basis: the eigenvectors of a random matrix
         let (_, vectors) = eigh(&hermitian(dim, false, &mut rng)).expect("eigh");
         let basis: Vec<Vec<Complex>> = (0..count)
@@ -198,7 +189,7 @@ mod tests {
         };
         // a generic vector
         let mut v: Vec<Complex> = (0..dim)
-            .map(|_| Complex::new(rng.next() - 0.5, rng.next() - 0.5))
+            .map(|_| Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5))
             .collect();
         normalize(&mut v);
         let after = orthogonalize(&mut v, &basis);
