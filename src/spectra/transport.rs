@@ -542,7 +542,7 @@ mod tests {
     use crate::models::{Hopping, Lattice, Model};
     use crate::ops::{Elem, SpinComponent};
     use crate::shard::Shard;
-    use crate::testing::{grid, open_chain, spinless};
+    use crate::testing::{chain, grid, spinless};
 
     use crate::correlation::spin_structure_factor;
     use crate::dense::eigh;
@@ -1208,7 +1208,7 @@ mod tests {
     /// static structure factor of `spin_structure_factor`.
     #[test]
     fn the_structure_factor_of_the_chain_meets_the_script() {
-        let model = open_chain(8);
+        let model = chain(8, 0.0, false);
         let (space, h) = (&model.space, &model.hamiltonian);
         let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
         let blocks = [BlockBasis::Fock(sector.clone())];
@@ -1321,7 +1321,7 @@ mod tests {
     /// value. The dense lines balance.
     #[test]
     fn detailed_balance_holds_on_the_lines() {
-        let model = open_chain(8);
+        let model = chain(8, 0.0, false);
         let (space, h) = (&model.space, &model.hamiltonian);
         // the nine sectors of the spin projection, from `- 4` to `4`
         let sectors: Vec<Sector> = (-4..=4)

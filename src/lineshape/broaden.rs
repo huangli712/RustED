@@ -131,7 +131,7 @@ pub(crate) fn line(broadening: Broadening, x: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{integrate, numbers};
+    use crate::testing::{numbers, trapezoid};
 
     use std::f64::consts::PI;
 
@@ -241,10 +241,10 @@ mod tests {
             let step = case["step"].as_f64().expect("step");
             let end = grid[grid.len() - 1];
             let tail = 1. - (2. / PI) * (end / gamma).atan();
-            let reference = integrate(&values, step) + tail;
+            let reference = trapezoid(&values, step) + tail;
             assert!((reference - 1.0).abs() <= 1e-9, "SciPy: {reference}");
             let ours: Vec<f64> = grid.iter().map(|&x| line(broadening, x)).collect();
-            let area = integrate(&ours, step) + tail;
+            let area = trapezoid(&ours, step) + tail;
             assert!((area - 1.0).abs() <= 1e-4, "the profile: {area}");
         }
     }

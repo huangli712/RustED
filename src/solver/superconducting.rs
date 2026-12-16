@@ -356,7 +356,7 @@ mod tests {
     use crate::solver::spectrum::FullSpectrumSolver;
     use crate::solver::types::ImpuritySolver;
     use crate::testing::inverse;
-    use crate::testing::{bdg, hubbard_site, matrices_agree, modes, nambu_block, none, outer};
+    use crate::testing::{bdg, hubbard_site, matrices_agree, modes, nambu_block, none, residue};
     /// A superconducting impurity problem of the `space` and its
     /// `modes` with the hybridization data `delta` and `anomalous`, the
     /// Hamiltonian `h_int` and the Nambu `bath`: `beta = 8`, `mu = 0.3`,
@@ -677,8 +677,8 @@ mod tests {
         let (space, ids) = hubbard_site();
         let t = couplings_of();
         let levels = vec![
-            (0.8, outer(&[t[0].clone()])),
-            (1.5, outer(&[t[1].clone(), t[2].clone()])),
+            (0.8, residue(&[t[0].clone()])),
+            (1.5, residue(&[t[1].clone(), t[2].clone()])),
         ];
         let count = 9;
         let zero = none(2, count);
@@ -773,11 +773,11 @@ mod tests {
         let v: Vec<Complex> = [Complex::new(0.6, 0.1), Complex::new(-0.2, 0.4)].to_vec();
         let w: Vec<Complex> = [Complex::new(0.3, -0.5), Complex::new(0.5, 0.2)].to_vec();
         let star = vec![
-            (-2.0, outer(&[v.clone(), w.clone()])),
-            (1.0, outer(std::slice::from_ref(&v))),
+            (-2.0, residue(&[v.clone(), w.clone()])),
+            (1.0, residue(std::slice::from_ref(&v))),
         ];
-        let particles = outer(std::slice::from_ref(&v));
-        let holes = outer(&[v.clone(), w.clone()]);
+        let particles = residue(std::slice::from_ref(&v));
+        let holes = residue(&[v.clone(), w.clone()]);
         let mut nambu = vec![
             (1.0, Matrix::zeros_shape(4, 4)),
             (2.0, Matrix::zeros_shape(4, 4)),
@@ -897,8 +897,8 @@ mod tests {
         let (space, ids) = hubbard_site();
         let t = couplings_of();
         let exact = vec![
-            (0.8, outer(&[t[0].clone()])),
-            (1.5, outer(&[t[1].clone(), t[2].clone()])),
+            (0.8, residue(&[t[0].clone()])),
+            (1.5, residue(&[t[1].clone(), t[2].clone()])),
         ];
         let count = 32;
         let full: Vec<Matrix> = (0..count as i64)
