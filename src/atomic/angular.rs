@@ -201,7 +201,7 @@ fn factorial(n: i64) -> f64 {
 mod tests {
     use super::*;
 
-    use crate::testing::Rng;
+    use fir::rng::{Rng as _, Xorshift64};
 
     /// The symbols are orthonormal: `sum_{m1 m2} (j1 j2 j3; m1 m2 m3)
     /// (j1 j2 j3'; m1 m2 m3')` is `1 / (2 j3 + 1)` for `j3 = j3'` and
@@ -380,9 +380,9 @@ mod tests {
     /// `Y_{l2,m2} Y_{l3,m3}` at three random directions.
     #[test]
     fn a_product_of_harmonics_expands_with_the_coefficients() {
-        let mut rng = Rng(1988);
+        let mut rng = Xorshift64::new(1988);
         let directions: Vec<(f64, f64)> = (0..3)
-            .map(|_| (PI * rng.next(), 2.0 * PI * rng.next()))
+            .map(|_| (PI * rng.next_f64(), 2.0 * PI * rng.next_f64()))
             .collect();
         // the Cartesian forms, the sine of the polar angle taken as the
         // recursion of the Legendre functions takes it
