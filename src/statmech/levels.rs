@@ -138,7 +138,7 @@ pub fn level_statistics(evals: &[f64], bins: usize) -> Result<LevelStatistics, E
 mod tests {
     use super::*;
 
-    use crate::testing::Rng;
+    use fir::rng::{Rng as _, Xorshift64};
 
     use crate::dense::eigh;
 
@@ -150,7 +150,7 @@ mod tests {
     /// `[order / 4, 3 order / 4)`, the middle half, away from the edges
     /// of the spectrum. One list of ratios per matrix, a fixed seed.
     fn middle_ratios(order: usize, real: bool, matrices: usize) -> Vec<Vec<f64>> {
-        let mut rng = Rng(2026_1206);
+        let mut rng = Xorshift64::new(2026_1206);
         let mut ratios = Vec::with_capacity(matrices);
         for _ in 0..matrices {
             let (values, _) = eigh(&hermitian(order, real, &mut rng)).expect("eigh");
@@ -209,8 +209,8 @@ mod tests {
     /// `0.5`: they are no reference for the Poisson spectrum.
     #[test]
     fn uncorrelated_levels_average_to_the_poisson_value() {
-        let mut rng = Rng(2026_1206);
-        let levels = spaced_levels(10001, || -(1.0 - rng.next()).ln());
+        let mut rng = Xorshift64::new(2026_1206);
+        let levels = spaced_levels(10001, || -(1.0 - rng.next_f64()).ln());
         let found = level_statistics(&levels, 10).expect("the statistics");
         assert_eq!(found.ratios.len(), 10000);
         assert!(
@@ -220,7 +220,7 @@ mod tests {
         );
         let total: f64 = found.histogram.iter().sum();
         assert!((total - 1.0).abs() <= 1e-12, "{total}");
-        let levels = spaced_levels(10001, || rng.next());
+        let levels = spaced_levels(10001, || rng.next_f64());
         let found = level_statistics(&levels, 10).expect("the statistics");
         assert!(
             (found.mean_ratio - 0.5).abs() <= 0.02,

@@ -405,12 +405,13 @@ pub fn kullback_leibler(p: &[f64], q: &[f64]) -> Result<f64, Error> {
 mod tests {
     use super::*;
 
+    use fir::rng::{Rng as _, Xorshift64};
+
     use crate::basis::{Factor, FactorId, Sector, Space, Spin};
     use crate::blocks::BlockBasis;
     use crate::diagonalization::{DiagOpts, ThermalState};
     use crate::ops::{Elem, Term};
     use crate::realtime::SpectralQuench;
-    use crate::testing::Rng;
 
     use crate::diagonalization::diagonalize;
 
@@ -757,9 +758,9 @@ mod tests {
     /// what is not a distribution is refused.
     #[test]
     fn the_divergence_is_positive() {
-        let mut rng = Rng(7);
-        let draw = |rng: &mut Rng| {
-            let mut v: Vec<f64> = (0..9).map(|_| rng.next() + 0.1).collect();
+        let mut rng = Xorshift64::new(7);
+        let draw = |rng: &mut Xorshift64| {
+            let mut v: Vec<f64> = (0..9).map(|_| rng.next_f64() + 0.1).collect();
             let total: f64 = v.iter().sum();
             v.iter_mut().for_each(|x| *x /= total);
             v

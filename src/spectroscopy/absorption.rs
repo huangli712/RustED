@@ -319,6 +319,10 @@ pub fn xas_lanczos(
 mod tests {
     use super::*;
 
+    use fir::rng::Xorshift64;
+
+    use fir::math::{max_abs_diff_rel, stepped_grid};
+
     use crate::basis::{Charge, FactorId};
     use crate::blocks::Projection;
     use crate::diagonalization::DiagOpts;
@@ -330,9 +334,7 @@ mod tests {
     use crate::diagonalization::diagonalize;
     use crate::spectroscopy::{incoming_operators, spectroscopy_sectors};
 
-    use crate::testing::Rng;
-
-    use crate::testing::{blocks, excitation, fermions, gap, ion, number_operator, random, stepped_grid};
+    use crate::testing::{blocks, excitation, fermions, ion, number_operator, random};
 
     /// The sparse product of a Hamiltonian on a Fock block is the dense
     /// matrix product.
@@ -352,7 +354,7 @@ mod tests {
             )]);
         let sector = Sector::new(&space, &[]).expect("sector");
         let n = sector.len();
-        let mut rng = Rng(3);
+        let mut rng = Xorshift64::new(3);
         let x = random(n, &mut rng);
         let sparse = h
             .transitions(&space, &sector, &sector, 0.0)
@@ -368,7 +370,7 @@ mod tests {
                 *y += a.get(r, c) * x_c;
             }
         }
-        assert!(gap(&sparse, &dense) < 1e-13);
+        assert!(max_abs_diff_rel(&sparse, &dense) < 1e-13);
     }
 
     /// What cannot serve is refused: a non-Hermitian Hamiltonian, a

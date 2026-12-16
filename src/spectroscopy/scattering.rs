@@ -231,17 +231,19 @@ mod tests {
 
     use std::f64::consts::PI;
 
+    use fir::math::stepped_grid;
+
     use crate::diagonalization::DiagOpts;
     use crate::lineshape::{Broadening, LineWidth};
     use crate::spectroscopy::XasOpts;
     use crate::spectroscopy::{IncidentLight, ScatteringGeometry};
 
     use crate::diagonalization::diagonalize;
+    use crate::spectroscopy::absorption::xas_lanczos;
     use crate::spectroscopy::{incoming_operators, outgoing_operators, spectroscopy_sectors};
     use crate::spectroscopy::{rixs, xas};
-    use crate::spectroscopy::absorption::xas_lanczos;
 
-    use crate::testing::{blocks, ion, stepped_grid};
+    use crate::testing::{blocks, ion};
 
     /// Whether `found` is `expected` within `tolerance` times the largest
     /// expected value.

@@ -220,6 +220,8 @@ mod tests {
 
     use std::f64::consts::FRAC_1_SQRT_2;
 
+    use fir::math::{lorentzian, stepped_grid, trapezoid};
+
     use crate::basis::{Sector, Space, State};
     use crate::blocks::{BlockBasis, Projection};
     use crate::diagonalization::DiagOpts;
@@ -230,8 +232,8 @@ mod tests {
     use crate::diagonalization::diagonalize;
     use crate::spectroscopy::{rixs_lanczos, rixs_transient, xas_transient};
 
-    use crate::testing::{absorption, coherent_levels, pair, product, stepped_grid, trapezoid};
-    use crate::testing::{adjoint, blocks, diagonal, excitation, fermions, lorentzian, number_operator};
+    use crate::testing::{absorption, coherent_levels, pair, product};
+    use crate::testing::{adjoint, blocks, diagonal, excitation, fermions, number_operator};
 
     /// The matrix as its rows.
     fn rows(m: &Matrix) -> Vec<Vec<Complex>> {
@@ -476,7 +478,7 @@ mod tests {
         for (i, &omega) in opts.omega_in.iter().enumerate() {
             let propagator = 1.0 / ((omega - 4.0).powi(2) + 0.2_f64.powi(2));
             for (j, &ell) in opts.loss.iter().enumerate() {
-                let expected = propagator * lorentzian(ell, 0.15);
+                let expected = propagator * lorentzian(ell, 0.0, 0.15);
                 assert!(
                     (found.intensity[i][j] - expected).abs() <= 1e-12 * (1.0 + expected),
                     "{omega} {ell}: {} vs {expected}",
@@ -628,8 +630,8 @@ mod tests {
         for (i, &omega) in opts.omega_in.iter().enumerate() {
             let propagator = 1.0 / ((omega - 4.6).powi(2) + 0.2_f64.powi(2));
             for (j, &ell) in opts.loss.iter().enumerate() {
-                let elastic = propagator * lorentzian(ell, 0.1);
-                let inelastic = propagator * lorentzian(ell - 0.6, 0.1);
+                let elastic = propagator * lorentzian(ell, 0.0, 0.1);
+                let inelastic = propagator * lorentzian(ell - 0.6, 0.0, 0.1);
                 let found = found.intensity[i][j];
                 assert!(
                     (found - elastic - inelastic).abs() <= 1e-12 * (1.0 + elastic + inelastic),
@@ -708,7 +710,8 @@ mod tests {
             // the core-hole state lies `4.6` above the initial one
             let propagator = 1.0 / ((omega - 4.6).powi(2) + 0.2_f64.powi(2));
             for (j, &ell) in opts.loss.iter().enumerate() {
-                let expected = propagator * (lorentzian(ell, 0.1) + lorentzian(ell - 0.6, 0.4));
+                let expected =
+                    propagator * (lorentzian(ell, 0.0, 0.1) + lorentzian(ell - 0.6, 0.0, 0.4));
                 assert!(
                     (found.intensity[i][j] - expected).abs() <= 1e-12 * (1.0 + expected),
                     "{omega} {ell}: {} against {expected}",

@@ -107,6 +107,8 @@ mod tests {
 
     use fir::complex::Complex;
 
+    use fir::math::{lorentzian, stepped_grid, trapezoid};
+
     use crate::atomic::{CoulombTensor, SlaterShell, SlaterShells};
     use crate::basis::{FactorId, Sector, Space, State};
     use crate::dense::Matrix;
@@ -118,10 +120,7 @@ mod tests {
         IncidentLight, RixsOpts, TransientState, Transition, TransitionKind, incoming_operators,
         spectroscopy_sectors,
     };
-    use crate::testing::{
-        blocks, diagonal, excitation, fermions, lorentzian, number_operator, pair, stepped_grid,
-        trapezoid,
-    };
+    use crate::testing::{blocks, diagonal, excitation, fermions, number_operator, pair};
 
     use crate::atomic::{coulomb_expr, spin_orbit};
     use crate::dense::eigh;
@@ -226,7 +225,10 @@ mod tests {
             ..opts
         };
         let found = xas(&initial, &second, &d, &opts).expect("xas");
-        let expected: Vec<f64> = omega.iter().map(|&w| lorentzian(w - 4.0, 0.2)).collect();
+        let expected: Vec<f64> = omega
+            .iter()
+            .map(|&w| lorentzian(w - 4.0, 0.0, 0.2))
+            .collect();
         assert!(agree(&found.intensity, &expected, 1e-14), "the Lorentzian");
 
         // the edge moves the line
@@ -639,7 +641,7 @@ mod tests {
         let expected: Vec<f64> = opts
             .omega
             .iter()
-            .map(|&w| lorentzian(w - 1.0, 0.3) + lorentzian(w - 3.0, 0.3))
+            .map(|&w| lorentzian(w - 1.0, 0.0, 0.3) + lorentzian(w - 3.0, 0.0, 0.3))
             .collect();
         assert!(
             agree(&plain.intensity, &expected, 1e-13),
@@ -653,14 +655,14 @@ mod tests {
         let expected: Vec<f64> = opts
             .omega
             .iter()
-            .map(|&w| lorentzian(w - 1.0, 0.2) + lorentzian(w - 3.0, 0.4))
+            .map(|&w| lorentzian(w - 1.0, 0.0, 0.2) + lorentzian(w - 3.0, 0.0, 0.4))
             .collect();
         assert!(
             agree(&found.intensity, &expected, 1e-13),
             "the table of the widths"
         );
         // `omega = 2` is the `600`-th point
-        let at = lorentzian(1.0, 0.2) + lorentzian(-1.0, 0.4);
+        let at = lorentzian(1.0, 0.0, 0.2) + lorentzian(-1.0, 0.0, 0.4);
         assert!(
             (found.intensity[600] - at).abs() <= 1e-12,
             "{} against {at}",
@@ -920,7 +922,7 @@ mod tests {
                         let overlap: Complex = (0..excited.len())
                             .map(|r| vh.get(r, k).conj() * lifted[r])
                             .sum();
-                        overlap.abs_sqr() * lorentzian(w - edge - eh[k] + eg[0], gamma)
+                        overlap.abs_sqr() * lorentzian(w - edge - eh[k] + eg[0], 0.0, gamma)
                     })
                     .sum()
             })
@@ -975,6 +977,7 @@ mod tests {
                             * model.absorption[k].abs_sqr()
                             * lorentzian(
                                 omega - edge - model.energies[2] + model.energies[k],
+                                0.0,
                                 gamma,
                             )
                     })
