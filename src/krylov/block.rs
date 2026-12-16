@@ -11,20 +11,21 @@ use std::f64::consts::TAU;
 use std::mem::size_of;
 
 use fir::complex::Complex;
+use fir::rng::{Rng as _, Xorshift64};
 
 #[cfg(feature = "parallel")]
 use rayon::iter::{IntoParallelIterator, ParallelIterator};
+
+use fir::rng::mix_seed;
 
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::ops::{Action, Expr};
-use crate::rng::Rng;
 
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
 use crate::budget::dense;
-use crate::rng::mixed;
 use crate::vector::{normalize, project};
 
 /// The bytes one call may hold: at its peak, and the part of it the
@@ -245,13 +246,13 @@ pub(crate) fn small_problem(krylov: usize) -> Result<usize, Error> {
 /// Projected onto a subspace and normalized again the vector is isotropic
 /// in that subspace too, which the vectors of `random_unit`, uniform in
 /// the cube, are not: `ltlm` starts from them.
-pub(crate) fn gaussian_unit(dim: usize, rng: &mut Rng) -> Vec<Complex> {
+pub(crate) fn gaussian_unit(dim: usize, rng: &mut Xorshift64) -> Vec<Complex> {
     let mut v: Vec<Complex> = (0..dim)
         .map(|_| {
             // the radius `sqrt(-2 ln u)` of a number `u` in `(0, 1]` and
             // the angle `2 pi w` of a number `w` in `[0, 1)`
-            let radius = (-2.0 * (1.0 - rng.next()).ln()).sqrt();
-            Complex::from_polar(radius, TAU * rng.next())
+            let radius = (-2.0 * (1.0 - rng.next_f64()).ln()).sqrt();
+            Complex::from_polar(radius, TAU * rng.next_f64())
         })
         .collect();
     normalize(&mut v);
@@ -272,7 +273,7 @@ pub(crate) fn gaussian_start(
 ) -> Vec<Complex> {
     // mixed as `ftlm` mixes the seeds of its start vectors, and never
     // zero: a state of zero is one the generator would keep
-    let mut rng = Rng(mixed(seed, b, r) | 1);
+    let mut rng = Xorshift64::new(mix_seed(seed, b, r) | 1);
     let mut v = gaussian_unit(dim, &mut rng);
     project(&mut v, low);
     normalize(&mut v);

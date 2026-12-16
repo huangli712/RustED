@@ -248,12 +248,14 @@ pub(super) struct Term {
 mod tests {
     use super::*;
 
+    use fir::math::linspace;
+
     use crate::basis::FactorId;
     use crate::greens::LehmannOpts;
 
     use crate::greens::lehmann_single;
 
-    use crate::testing::{even_grid, hubbard, thermal};
+    use crate::testing::{hubbard, thermal};
 
     /// Assert two lists are equal bit by bit.
     fn assert_same_bits(a: &[Complex], b: &[Complex]) {
@@ -285,7 +287,7 @@ mod tests {
             ..Default::default()
         };
         let lehmann = lehmann_single(&state, opts.clone()).expect("lehmann");
-        let taus = even_grid(beta, 11);
+        let taus = linspace(0.0, beta, 11);
         let omegas: Vec<f64> = (-10..=10).map(|k| k as f64).collect();
         for a in 0..6 {
             for b in 0..6 {
@@ -330,7 +332,7 @@ mod tests {
             let list = lehmann
                 .term_list(a, b, &LehmannOpts::default())
                 .expect("term list");
-            let times = even_grid(beta, 200);
+            let times = linspace(0.0, beta, 200);
             let found = list.tau(&times).expect("tau");
             let expected: Vec<Complex> = times.iter().map(|&tau| list.at(tau)).collect();
             assert_same_bits(&found, &expected);

@@ -254,17 +254,23 @@ mod tests {
 
     use std::f64::consts::PI;
 
-    use crate::testing::{Rng, even_grid};
+    use fir::rng::{Rng as _, Xorshift64};
+
+    use fir::math::linspace;
 
     /// Random rows of `cols` terms each.
-    fn random_rows(beta: f64, rows: usize, cols: usize, rng: &mut Rng) -> Vec<Row> {
+    fn random_rows(beta: f64, rows: usize, cols: usize, rng: &mut Xorshift64) -> Vec<Row> {
         (0..rows)
             .map(|_| {
-                let em = 4.0 * rng.next();
+                let em = 4.0 * rng.next_f64();
                 let terms = (0..cols)
                     .map(|_| {
-                        let en = 4.0 * rng.next();
-                        (en, Complex::new(rng.next() - 0.5, rng.next() - 0.5), false)
+                        let en = 4.0 * rng.next_f64();
+                        (
+                            en,
+                            Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5),
+                            false,
+                        )
                     })
                     .collect();
                 row(beta, em, false, terms)
@@ -284,9 +290,9 @@ mod tests {
     /// the exact list by no more than `tau_error` and `spectral_error`.
     #[test]
     fn pruning_and_merging_bounds_hold() {
-        let mut rng = Rng(101);
+        let mut rng = Xorshift64::new(101);
         let (beta, z) = (3.0, 1.7);
-        let taus = even_grid(beta, 25);
+        let taus = linspace(0.0, beta, 25);
         let omegas: Vec<f64> = (-40..=40).map(|k| k as f64 * 0.25).collect();
         for (pole_tol, coeff_tol) in [
             (0.2, 0.0),
@@ -466,7 +472,7 @@ mod tests {
         assert_eq!(terms.len(), 3);
         assert_eq!(terms.merge_bound(), 0.0);
         let exact = build(beta, z, rows, &LehmannOpts::default()).expect("exact");
-        let taus = even_grid(beta, 17);
+        let taus = linspace(0.0, beta, 17);
         assert!(
             gap(
                 &exact.tau(&taus).expect("tau"),

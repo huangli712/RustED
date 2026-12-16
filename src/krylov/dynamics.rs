@@ -254,14 +254,16 @@ pub(crate) struct Spectrum {
 mod tests {
     use super::*;
 
+    use fir::math::{grid, lorentzian};
+    use fir::sys::peak_rss_kib;
+
     use crate::basis::{Charge, FactorId, Sector};
     use crate::blocks::BlockBasis;
     use crate::error::Error;
     use crate::ops::{Action, Elem, Term};
 
     use crate::testing::{
-        applied, chain, column, eigen, fock_blocks, grid, hubbard, lehmann_sum, lorentzian, splus,
-        sz, thermal_states,
+        applied, chain, column, eigen, fock_blocks, hubbard, lehmann_sum, splus, sz, thermal_states,
     };
 
     use crate::spectra::{dynamics_low, dynamics_zero};
@@ -359,16 +361,7 @@ mod tests {
 
     /// The peak of the resident set of the process, in bytes.
     fn peak() -> u64 {
-        std::fs::read_to_string("/proc/self/status")
-            .expect("status")
-            .lines()
-            .find_map(|line| {
-                let kilo = line.strip_prefix("VmHWM:")?.trim();
-                kilo.split_whitespace()
-                    .next()
-                    .map(|kb| kb.parse::<u64>().expect("kB") * 1024)
-            })
-            .expect("VmHWM")
+        peak_rss_kib().expect("VmHWM") as u64 * 1024
     }
 
     /// The ground state of the `Sz = 0` sector of the spin-1/2 chain of
@@ -785,7 +778,7 @@ mod tests {
             dynamics_zero(&h, &space, &blocks, &a, None, &omega, &opts).expect("dynamics_zero");
         let expected: Vec<Complex> = omega
             .iter()
-            .map(|&omega| Complex::from(0.5 * lorentzian(omega, opts.broadening)))
+            .map(|&omega| Complex::from(0.5 * lorentzian(omega, 0.0, opts.broadening)))
             .collect();
         agree(&zero.value[0], &expected, 1e-12, "the line of weight 1 / 2");
         assert_eq!(zero.norm[0].mean, 0.5);

@@ -512,13 +512,14 @@ mod tests {
     use std::f64::consts::FRAC_1_SQRT_2;
     use std::slice::from_ref;
 
+    use fir::rng::{Rng as _, Xorshift64};
+
     use crate::basis::{Charge, Sector, Spin};
     use crate::diagonalization::{BlockSpectrum, DiagOpts};
     use crate::iterative::EigensolverOpts;
     use crate::models::{Exchange, Hopping, Lattice};
     use crate::ops::{Elem, Expr};
     use crate::symmetry::Translation;
-    use crate::testing::Rng;
 
     use crate::dense::eigh;
     use crate::diagonalization::{diagonalize, diagonalize_lowest};
@@ -561,9 +562,9 @@ mod tests {
     }
 
     /// A pseudo-random vector of the unit norm.
-    fn drawn(n: usize, rng: &mut Rng) -> Vec<Complex> {
+    fn drawn(n: usize, rng: &mut Xorshift64) -> Vec<Complex> {
         let mut v: Vec<Complex> = (0..n)
-            .map(|_| Complex::new(rng.next() - 0.5, rng.next() - 0.5))
+            .map(|_| Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5))
             .collect();
         let factor = norm(&v).recip();
         for z in v.iter_mut() {
@@ -1124,7 +1125,7 @@ mod tests {
             &[FactorId::new(2)],
             &[FactorId::new(1), FactorId::new(3)],
         ];
-        let mut rng = Rng(41);
+        let mut rng = Xorshift64::new(41);
         for system in systems {
             for basis in &blocks {
                 let psi = drawn(basis.len(), &mut rng);
@@ -1167,7 +1168,7 @@ mod tests {
             &[FactorId::new(2), FactorId::new(3)],
             &[FactorId::new(1), FactorId::new(3)],
         ];
-        let mut rng = Rng(43);
+        let mut rng = Xorshift64::new(43);
         for system in systems {
             for momentum in 0..translation.order() {
                 let basis =
