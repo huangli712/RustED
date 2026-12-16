@@ -7,16 +7,17 @@
 //
 
 use fir::complex::Complex;
+
 use rusted::atomic::{CoulombTensor, CrystalField, InterShell, SlaterShell, SlaterShells};
 use rusted::basis::{Factor, FactorId, Space, Spin};
 use rusted::dense::Matrix;
 use rusted::diagonalization::{Diagonalized, ThermalState};
 use rusted::ops::{Elem, Expr, Term};
-use rusted::spectroscopy::{
-    IncidentLight, RixsOpts, ScatteringGeometry, Transition, TransitionKind, XasOpts,
-};
+use rusted::spectroscopy::{IncidentLight, RixsOpts, ScatteringGeometry};
+use rusted::spectroscopy::{Transition, TransitionKind, XasOpts};
 
 use rusted::atomic::{clebsch_gordan, coulomb_expr, crystal_field, spin_orbit};
+use rusted::dense::with_spin;
 use rusted::spectroscopy::{incoming_operators, outgoing_operators, rixs, xas};
 
 /// The direction of the incident photon.
@@ -117,20 +118,6 @@ fn zeeman(bz: f64, modes: &[FactorId]) -> Expr {
 /// The one-body Hamiltonian of the matrix `h` on the `modes`.
 fn one_body(space: &Space, modes: &[FactorId], h: &Matrix) -> Result<Expr, String> {
     Expr::from_one_body(space, modes, h).map_err(|error| error.to_string())
-}
-
-/// The orbital matrix `h` over the spin orbitals `2 a + s`.
-fn with_spin(h: &Matrix) -> Matrix {
-    let order = h.nrows();
-    let mut full = Matrix::zeros(2 * order);
-    for a in 0..order {
-        for b in 0..order {
-            for s in 0..2 {
-                full.set(2 * a + s, 2 * b + s, h.get(a, b));
-            }
-        }
-    }
-    full
 }
 
 /// The radial matrix element that gives the dipole transition operator of
