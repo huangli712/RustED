@@ -154,10 +154,10 @@ pub fn crystal_field(kind: CrystalField) -> Result<Matrix, Error> {
 mod tests {
     use super::*;
 
-    use crate::testing::{deviation, eigenvalues, values_close};
-
     use crate::atomic::shell::spin_orbit;
     use crate::dense::with_spin;
+
+    use crate::testing::{deviation, eigenvalues, values_close};
 
     /// The cubic field puts `e_g` `10Dq` above `t_2g`.
     #[test]
