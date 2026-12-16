@@ -146,7 +146,7 @@ mod tests {
 
     use crate::basis::Sector;
     use crate::dense::Matrix;
-    use crate::testing::{open_chain, spinless};
+    use crate::testing::{chain, spinless};
 
     /// `sum_j e^{i q x_j} O_j / sqrt(L)` densely on the `sector`.
     fn told(
@@ -193,7 +193,7 @@ mod tests {
     /// and the density `n_j`, and the dagger of `S^+_q` is `S^-_{-q}`.
     #[test]
     fn the_operators_of_the_structure_factor_are_written_as_told() {
-        let model = open_chain(4);
+        let model = chain(4, 0.0, false);
         let space = &model.space;
         let sector = Sector::new(space, &[]).expect("sector");
         let sites: Vec<FactorId> = (0..4).map(FactorId::new).collect();
@@ -256,7 +256,7 @@ mod tests {
     fn what_cannot_be_taken_is_refused() {
         let (space, _, _, _) = spinless(6, -1.0);
         // the operators of the structure factor
-        let model = open_chain(4);
+        let model = chain(4, 0.0, false);
         let spin = &model.space;
         let sites: Vec<FactorId> = (0..4).map(FactorId::new).collect();
         let message = |found: Result<Expr, Error>| match found {
