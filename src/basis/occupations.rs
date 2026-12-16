@@ -142,9 +142,11 @@ fn combinations(bits: &[u128], k: usize) -> Vec<u128> {
 mod tests {
     use super::*;
 
+    use fir::combinatorics::binomial;
+
     use crate::basis::{Sector, Spin};
 
-    use crate::testing::{binomial, spin_up_fermions};
+    use crate::testing::spin_up_fermions;
 
     /// The sector of given occupations is the set of the states carrying
     /// them, ascending, and its size the product of the binomials.

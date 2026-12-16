@@ -406,8 +406,11 @@ fn enumerate(plan: &Plan, remaining: usize, acc: Acc, state: State, out: &mut Ve
 mod tests {
     use super::*;
 
+    use fir::combinatorics::binomial;
+
     use crate::basis::Sector;
-    use crate::testing::{binomial, space};
+
+    use crate::testing::space;
 
     /// Fermion-only sectors have the binomial sizes and every state is
     /// found back at its position.
