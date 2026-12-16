@@ -24,8 +24,8 @@ use crate::budget::DENSE_BUDGET;
 use crate::iterative::eigensolver::{MIN_KRYLOV, SEED};
 
 use crate::dense::eigh;
-use crate::iterative::davidson_deflated;
 use crate::iterative::admission::{admit, complement, retained, validate, verified};
+use crate::iterative::davidson_deflated;
 use crate::vector::{fresh_unit, inner, normalize, orthogonalize, project, random_unit, scale};
 
 #[cfg(test)]

@@ -3042,6 +3042,19 @@ matrix `h` over the spin orbitals `2 a + s`, is the public
 `tests/executables.rs` as well. No test was removed or renamed; one was
 added for `with_spin`.
 
+The helpers of `src/testing.rs` itself were read once more the same
+day: of each pair that computed the same thing twice one stayed, and
+its calls took its name. `hubbard_ring` stays for `ring`, `residue`
+for `outer`, `random` for `vector`, `deviation` for `distance`,
+`trapezoid` for `integrate`, `matrices_agree` (which also compares
+the shapes) for `agree_matrices`, and `lorentzian(x, eta)` for
+`lorentz(eta, x)`. `open_chain` and `chain_in_field` give way to
+`chain` with `false` for a ring; `symmetries_of` is a call of
+`ring_symmetries` on all the sites of the model. The matrix product
+is written once: `product_by` lends the matrix to the closure and
+`product_with` gives it, for the three closures of the Lanczos tests
+that outlive it.
+
 ## Errors
 
 Caller errors are values of `rusted::error::Error`, never panics:
