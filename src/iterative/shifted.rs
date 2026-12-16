@@ -8,9 +8,10 @@
 
 use fir::complex::Complex;
 
-use crate::budget::DENSE_BUDGET;
 use crate::error::Error;
 use crate::iterative::arnoldi::Arnoldi;
+
+use crate::budget::DENSE_BUDGET;
 
 use crate::budget::{dense, ensure};
 use crate::iterative::arnoldi::arnoldi;
@@ -206,12 +207,8 @@ mod tests {
     use super::*;
 
     use crate::testing::Rng;
-    use crate::testing::product_by;
 
-    use crate::dense::eigh;
-    use crate::testing::hermitian;
-
-    use crate::dense::Matrix;
+    use crate::testing::{hermitian, near, product_by, spectral, vector};
 
     /// The certification pairs the product with its candidate component
     /// by component: a product of another length is refused, an empty one
@@ -245,38 +242,6 @@ mod tests {
             text,
             "arnoldi: the product returns 0 elements on a space of dimension 2"
         );
-    }
-
-    /// A vector of `n` numbers of both parts in `[-0.5, 0.5)`.
-    fn vector(n: usize, rng: &mut Rng) -> Vec<Complex> {
-        (0..n)
-            .map(|_| Complex::new(rng.next() - 0.5, rng.next() - 0.5))
-            .collect()
-    }
-
-    /// Whether every element of `a` is within `tolerance` of the one of
-    /// `b`.
-    fn near(a: &[Complex], b: &[Complex], tolerance: f64) -> bool {
-        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (*x - *y).abs() <= tolerance)
-    }
-
-    /// `(z - a)^-1 b` by the spectral decomposition, `a` Hermitian.
-    fn spectral(a: &Matrix, b: &[Complex], z: Complex) -> Vec<Complex> {
-        let (values, vectors) = eigh(a).expect("eigh");
-        let n = a.nrows();
-        let mut x = vec![Complex::ZERO; n];
-        for (k, &value) in values.iter().enumerate() {
-            let overlap: Complex = b
-                .iter()
-                .enumerate()
-                .map(|(i, &b_i)| vectors.get(i, k).conj() * b_i)
-                .sum();
-            let weight = overlap / (z - Complex::from(value));
-            for (i, x_i) in x.iter_mut().enumerate() {
-                *x_i += weight * vectors.get(i, k);
-            }
-        }
-        x
     }
 
     /// The basis starts with eight vectors and doubles: a shift far from

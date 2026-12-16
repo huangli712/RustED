@@ -17,20 +17,18 @@ use fir::complex::Complex;
 use crate::dense::Matrix;
 use crate::error::Error;
 use crate::iterative::Product;
-use crate::rng::Rng;
-
 use crate::iterative::admission::{Capacity, Found, Shape, Tally};
 use crate::iterative::eigensolver::{Eigenpairs, EigensolverOpts};
+use crate::rng::Rng;
 
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 use crate::iterative::eigensolver::{MIN_KRYLOV, SEED};
 
 use crate::budget::{dense, ensure};
 use crate::dense::eigh;
-use crate::vector::{inner, norm, normalize, project, random_unit};
-
 use crate::iterative::admission::{admit, complement, note_pass, retained, validate, verified};
 use crate::iterative::krylov::image;
+use crate::vector::{inner, norm, normalize, project, random_unit};
 
 /// Smallest magnitude of a denominator `D - theta` of a Jacobi
 /// correction, this fraction of the range of the diagonal.
@@ -722,7 +720,7 @@ mod tests {
 
     use crate::testing::Rng;
 
-    use crate::testing::hermitian;
+    use crate::testing::{hermitian, trap};
 
     /// The diagonal of the dense matrix `a`.
     fn diagonal_of(a: &Matrix) -> Vec<f64> {
@@ -779,15 +777,6 @@ mod tests {
     /// The diagonal of the sparse matrix.
     fn diagonal_of_sparse(csr: &Csr) -> Vec<f64> {
         (0..csr.nrows()).map(|r| csr.get(r, r).re).collect()
-    }
-
-    /// The trapped model of the Lanczos tests, a diagonal operator of
-    /// order 30 whose eight lowest levels, `-1` among them, are the
-    /// lowest.
-    fn trap() -> Vec<f64> {
-        let mut diagonal = vec![-1.0, 2.0, 2.5, 2.9, 3.0, 3.5, 4.0, 4.5, 4.9];
-        diagonal.extend((0..21).map(|k| 10.0 + 1.5 * k as f64));
-        diagonal
     }
 
     /// A diagonal operator near the trapped model with an off-diagonal

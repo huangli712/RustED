@@ -25,9 +25,8 @@ use crate::iterative::eigensolver::{MIN_KRYLOV, SEED};
 
 use crate::dense::eigh;
 use crate::iterative::davidson_deflated;
-use crate::vector::{fresh_unit, inner, normalize, orthogonalize, project, random_unit, scale};
-
 use crate::iterative::admission::{admit, complement, retained, validate, verified};
+use crate::vector::{fresh_unit, inner, normalize, orthogonalize, project, random_unit, scale};
 
 #[cfg(test)]
 use crate::iterative::admission::note_pass;
@@ -783,7 +782,7 @@ mod tests {
 
     use crate::testing::Rng;
 
-    use crate::testing::hermitian;
+    use crate::testing::{hermitian, trap};
 
     use crate::vector::norm;
 
@@ -1511,14 +1510,6 @@ mod tests {
         let matvec = product_with(a);
         let found = lanczos(4, &matvec, &EigensolverOpts::default()).expect("four states");
         assert!((found.eigenvalues()[0] - expected[0]).abs() < 1e-12);
-    }
-
-    /// The trapped model of the plan: a diagonal operator of order 30
-    /// whose eight lowest levels, `-1` among them, are the lowest.
-    fn trap() -> Vec<f64> {
-        let mut diagonal = vec![-1.0, 2.0, 2.5, 2.9, 3.0, 3.5, 4.0, 4.5, 4.9];
-        diagonal.extend((0..21).map(|k| 10.0 + 1.5 * k as f64));
-        diagonal
     }
 
     /// The main pass of `deflated` alone, from the start vector

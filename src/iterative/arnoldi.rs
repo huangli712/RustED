@@ -258,48 +258,14 @@ mod tests {
 
     use super::*;
 
-    use crate::testing::Rng;
-    use crate::testing::product_by;
+    use crate::iterative::shifted::{ArnoldiOpts, ArnoldiResolvent};
 
-    use crate::dense::eigh;
+    use crate::iterative::shifted::arnoldi_resolvent;
     use crate::iterative::tridiagonalize;
-    use crate::testing::hermitian;
 
-    use super::super::shifted::{ArnoldiOpts, ArnoldiResolvent};
+    use crate::testing::Rng;
 
-    use super::super::shifted::arnoldi_resolvent;
-
-    /// A vector of `n` numbers of both parts in `[-0.5, 0.5)`.
-    fn vector(n: usize, rng: &mut Rng) -> Vec<Complex> {
-        (0..n)
-            .map(|_| Complex::new(rng.next() - 0.5, rng.next() - 0.5))
-            .collect()
-    }
-
-    /// Whether every element of `a` is within `tolerance` of the one of
-    /// `b`.
-    fn near(a: &[Complex], b: &[Complex], tolerance: f64) -> bool {
-        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (*x - *y).abs() <= tolerance)
-    }
-
-    /// `(z - a)^-1 b` by the spectral decomposition, `a` Hermitian.
-    fn spectral(a: &Matrix, b: &[Complex], z: Complex) -> Vec<Complex> {
-        let (values, vectors) = eigh(a).expect("eigh");
-        let n = a.nrows();
-        let mut x = vec![Complex::ZERO; n];
-        for (k, &value) in values.iter().enumerate() {
-            let overlap: Complex = b
-                .iter()
-                .enumerate()
-                .map(|(i, &b_i)| vectors.get(i, k).conj() * b_i)
-                .sum();
-            let weight = overlap / (z - Complex::from(value));
-            for (i, x_i) in x.iter_mut().enumerate() {
-                *x_i += weight * vectors.get(i, k);
-            }
-        }
-        x
-    }
+    use crate::testing::{hermitian, near, product_by, spectral, vector};
 
     /// `x` of `(z - a) x = b` by the LU decomposition with partial
     /// pivoting, a way apart from the elimination of the module: the
