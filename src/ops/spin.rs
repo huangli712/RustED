@@ -43,7 +43,7 @@ pub(crate) fn spin_of(space: &Space, site: FactorId) -> Result<usize, Error> {
     match space.factor(site) {
         Factor::Spin { s2, .. } => Ok(*s2),
         _ => Err(Error::InvalidInput(format!(
-            "spin_obs: the factor {site:?} is not a spin site"
+            "spin_of: the factor {site:?} is not a spin site"
         ))),
     }
 }
