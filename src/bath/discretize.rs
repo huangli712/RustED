@@ -377,7 +377,7 @@ pub fn fit_imtime(beta: f64, taus: &[f64], delta: &[f64], grid: &[f64]) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{agree_matrices, matrix_star, reproduces, rotated, star};
+    use crate::testing::{matrices_agree, matrix_star, reproduces, rotated, star};
 
     /// The Matsubara data of the star bath: `n` frequencies at the
     /// inverse temperature `beta`.
@@ -685,7 +685,7 @@ mod tests {
         }
         let exact: Vec<Matrix> = levels.iter().map(|(_, weight)| weight.clone()).collect();
         assert!(
-            agree_matrices(&bath.weights, &exact, 1e-9),
+            matrices_agree(&bath.weights, &exact, 1e-9),
             "{:?} vs {exact:?}",
             bath.weights
         );
@@ -697,7 +697,7 @@ mod tests {
         for z in held_out {
             let exact = matrix_star(&levels, z);
             let found = bath.delta(z);
-            assert!(agree_matrices(&[found], &[exact], 1e-9), "{z:?}");
+            assert!(matrices_agree(&[found], &[exact], 1e-9), "{z:?}");
         }
     }
 
@@ -769,7 +769,7 @@ mod tests {
         }
         let exact: Vec<Matrix> = levels.iter().map(|(_, weight)| weight.clone()).collect();
         assert!(
-            agree_matrices(&bath.weights, &exact, 1e-9),
+            matrices_agree(&bath.weights, &exact, 1e-9),
             "{:?} vs {exact:?}",
             bath.weights
         );

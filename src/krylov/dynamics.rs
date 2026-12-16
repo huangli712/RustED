@@ -260,8 +260,8 @@ mod tests {
     use crate::ops::{Action, Elem, Term};
 
     use crate::testing::{
-        applied, chain, column, eigen, fock_blocks, grid, hubbard, lehmann_sum, lorentz, splus, sz,
-        thermal_states,
+        applied, chain, column, eigen, fock_blocks, grid, hubbard, lehmann_sum, lorentzian, splus,
+        sz, thermal_states,
     };
 
     use crate::spectra::{dynamics_low, dynamics_zero};
@@ -785,7 +785,7 @@ mod tests {
             dynamics_zero(&h, &space, &blocks, &a, None, &omega, &opts).expect("dynamics_zero");
         let expected: Vec<Complex> = omega
             .iter()
-            .map(|&omega| Complex::from(0.5 * lorentz(opts.broadening, omega)))
+            .map(|&omega| Complex::from(0.5 * lorentzian(omega, opts.broadening)))
             .collect();
         agree(&zero.value[0], &expected, 1e-12, "the line of weight 1 / 2");
         assert_eq!(zero.norm[0].mean, 0.5);

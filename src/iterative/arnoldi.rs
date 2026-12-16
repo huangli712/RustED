@@ -265,7 +265,7 @@ mod tests {
 
     use crate::testing::Rng;
 
-    use crate::testing::{hermitian, near, product_by, spectral, vector};
+    use crate::testing::{hermitian, near, product_by, random, spectral};
 
     /// `x` of `(z - a) x = b` by the LU decomposition with partial
     /// pivoting, a way apart from the elimination of the module: the
@@ -345,7 +345,7 @@ mod tests {
     fn hermitian_case() -> (Matrix, Vec<Complex>, [Complex; 3]) {
         let mut rng = Rng(2026_1210);
         let a = hermitian(60, false, &mut rng);
-        let b = vector(60, &mut rng);
+        let b = random(60, &mut rng);
         let zs = [
             Complex::new(-0.7, 0.3),
             Complex::new(0.2, 1.1),
@@ -411,7 +411,7 @@ mod tests {
                 a.set(j, i, a.get(j, i) - s);
             }
         }
-        let b = vector(60, &mut rng);
+        let b = random(60, &mut rng);
         let zs = [
             Complex::new(-0.4, 0.5),
             Complex::new(0.6, -0.2),

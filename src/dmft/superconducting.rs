@@ -408,7 +408,7 @@ mod tests {
     use crate::basis::{Factor, Space, Spin};
     use crate::bath::BathFitOpts;
     use crate::solver::{BathMethod, FullSpectrumSolver, ImpurityInput, SolverMode};
-    use crate::testing::{bdg, none, outer};
+    use crate::testing::{bdg, none, residue};
 
     use crate::bath::fit as fit_nambu;
     use crate::dmft::{bethe_delta, bethe_dmft, bethe_g};
@@ -635,8 +635,8 @@ mod tests {
         let (space, ids) = atom();
         let t = couplings();
         let levels = vec![
-            (0.8, outer(&[t[0].clone()])),
-            (1.5, outer(&[t[1].clone(), t[2].clone()])),
+            (0.8, residue(&[t[0].clone()])),
+            (1.5, residue(&[t[1].clone(), t[2].clone()])),
         ];
         let (beta, mu, hopping, count) = (8.0, 0.3, 1.0, 9);
         let zero = none(2, count);

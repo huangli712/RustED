@@ -208,7 +208,7 @@ mod tests {
 
     use crate::testing::Rng;
 
-    use crate::testing::{hermitian, near, product_by, spectral, vector};
+    use crate::testing::{hermitian, near, product_by, random, spectral};
 
     /// The certification pairs the product with its candidate component
     /// by component: a product of another length is refused, an empty one
@@ -252,7 +252,7 @@ mod tests {
     fn the_basis_doubles_and_what_is_certified_early_is_kept() {
         let mut rng = Rng(2026_1211);
         let a = hermitian(40, false, &mut rng);
-        let b = vector(40, &mut rng);
+        let b = random(40, &mut rng);
         let zs = [
             Complex::new(0.0, 100.0),
             Complex::new(0.0, 10.0),

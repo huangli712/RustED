@@ -319,7 +319,7 @@ mod tests {
     use crate::models::{bond_kinetic, heisenberg_lattice, hubbard_lattice, lattice_current};
     use crate::ops::spin_sz;
     use crate::spectra::conductivity;
-    use crate::testing::{atom, c, cd, dense_weights, hubbard, integrate, thermal};
+    use crate::testing::{atom, c, cd, dense_weights, hubbard, thermal, trapezoid};
 
     /// The Hubbard atom `(u, mu)` in the field `field` on its spin, the
     /// term `- field (n_up - n_down) / 2`: its space, Hamiltonian and the
@@ -429,7 +429,7 @@ mod tests {
                 .expect("response")
                 .spectral_function(&omegas, eta)
                 .expect("spectral");
-            let integral = integrate(&found, step);
+            let integral = trapezoid(&found, step);
             assert!(
                 (integral - anticommutator).abs() < 1e-3 * anticommutator,
                 "{integral} vs {anticommutator}"
@@ -463,7 +463,7 @@ mod tests {
             .expect("response")
             .spectral_function(&omegas, eta)
             .expect("spectral");
-        let integral = integrate(&found, step);
+        let integral = trapezoid(&found, step);
         assert!(
             (integral - commutator).abs() < 1e-3 * commutator.abs(),
             "{integral} vs {commutator}"
@@ -713,7 +713,7 @@ mod tests {
         let emitted = chi
             .emission(&omegas, Broadening::Gaussian(0.3))
             .expect("emission");
-        let (particle, hole) = (integrate(&absorbed, 0.1), integrate(&emitted, 0.1));
+        let (particle, hole) = (trapezoid(&absorbed, 0.1), trapezoid(&emitted, 0.1));
         let expected = (
             -lehmann.tau(0, 0, &[0.0]).expect("tau")[0].re,
             state.n(FactorId::new(0)).expect("n"),
