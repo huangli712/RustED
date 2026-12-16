@@ -189,17 +189,21 @@ fn pin(space: &Space, state: State) -> Vec<Elem> {
 mod tests {
     use super::*;
 
+    use fir::rng::{Rng as _, Xorshift64};
+
     use crate::basis::{Charge, FactorId, Spin};
 
     use crate::ops::scans;
-    use crate::testing::Rng;
 
     /// A random Hermitian matrix, with real elements when `real`.
-    fn hermitian(n: usize, real: bool, rng: &mut Rng) -> Matrix {
+    fn hermitian(n: usize, real: bool, rng: &mut Xorshift64) -> Matrix {
         let mut a = Matrix::zeros(n);
         for i in 0..n {
             for j in i..n {
-                let z = Complex::new(rng.next() - 0.5, if real { 0.0 } else { rng.next() - 0.5 });
+                let z = Complex::new(
+                    rng.next_f64() - 0.5,
+                    if real { 0.0 } else { rng.next_f64() - 0.5 },
+                );
                 if i == j {
                     a.set(i, i, Complex::from(z.re));
                 } else {
@@ -246,7 +250,7 @@ mod tests {
     /// round-trip through an operator expression.
     #[test]
     fn round_trips_dense_blocks() {
-        let mut rng = Rng(11);
+        let mut rng = Xorshift64::new(11);
         let (space, _) = fermions();
         let n2 = Sector::new(&space, &[Charge::NFermion(2)]).expect("sector");
         let a = hermitian(6, true, &mut rng);
@@ -286,7 +290,7 @@ mod tests {
     /// again on another sector, and loses the cache when combined.
     #[test]
     fn cached_table_contract() {
-        let mut rng = Rng(5);
+        let mut rng = Xorshift64::new(5);
         let (space, ids) = fermions();
         let n2 = Sector::new(&space, &[Charge::NFermion(2)]).expect("sector");
         let a = hermitian(6, true, &mut rng);
@@ -405,7 +409,7 @@ mod tests {
     /// rejected.
     #[test]
     fn rejects_bad_blocks() {
-        let mut rng = Rng(3);
+        let mut rng = Xorshift64::new(3);
         let (space, _) = fermions();
         let n2 = Sector::new(&space, &[Charge::NFermion(2)]).expect("sector");
         let err = Expr::from_dense_matrix(&space, &n2, &Matrix::zeros(3))

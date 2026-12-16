@@ -162,8 +162,9 @@ fn canonical(space: &Space, term: &Term) -> Option<Term> {
 mod tests {
     use super::*;
 
+    use fir::rng::{Rng as _, Xorshift64};
+
     use crate::basis::{Charge, FactorId, Sector, Spin};
-    use crate::testing::Rng;
 
     /// Two fermions, a boson with three levels and a spin 1/2.
     fn mixed() -> (Space, Vec<FactorId>) {
@@ -260,8 +261,8 @@ mod tests {
     fn normalization_keeps_transition_tables() {
         let (space, ids) = mixed();
         let all = Sector::new(&space, &[]).expect("sector");
-        let mut rng = Rng(0x9e3779b97f4a7c15);
-        let mut pick = move |n: usize| (rng.step() >> 33) as usize % n;
+        let mut rng = Xorshift64::new(0x9e3779b97f4a7c15);
+        let mut pick = move |n: usize| (rng.next_u64() >> 33) as usize % n;
         let mut terms = Vec::new();
         for _ in 0..60 {
             let mut ops = Vec::new();

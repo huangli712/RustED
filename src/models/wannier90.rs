@@ -311,6 +311,8 @@ mod tests {
 
     use std::f64::consts::PI;
 
+    use fir::testing::TempFile;
+
     use crate::basis::{Charge, Factor, Sector, Spin};
     use crate::dense::eigh;
 
@@ -495,9 +497,9 @@ mod tests {
 
         let path =
             std::env::temp_dir().join(format!("rusted-wannier90-{}.hr.dat", std::process::id()));
-        std::fs::write(&path, HAND_WRITTEN).expect("write");
+        let file = TempFile::write(&path, HAND_WRITTEN).expect("write");
         let found = WannierHr::read(&path).expect("read");
-        std::fs::remove_file(&path).expect("remove");
+        drop(file);
         assert_eq!(found, expected);
         assert!(matches!(
             WannierHr::read(&path),

@@ -1058,6 +1058,10 @@ mod tests {
 
     use super::*;
 
+    use fir::rng::{Rng as _, Xorshift64};
+
+    use fir::sys::peak_rss_kib;
+
     use crate::basis::{Charge, Factor, FactorId, Spin};
     use crate::blocks::{Kind, Parity, Projection};
     use crate::dense::Matrix;
@@ -1065,7 +1069,6 @@ mod tests {
     use crate::ops::{Allocations, Elem, Term};
     use crate::symmetry::Translation;
     use crate::symmetry::{DihedralGroup, SymmetryMethod, Z2};
-    use crate::testing::Rng;
 
     use crate::models::{heisenberg_model, hubbard_chain, hubbard_cluster};
     use crate::ops::{allocations, forget_allocations, hermitian_pair, to_dense};
@@ -1107,9 +1110,9 @@ mod tests {
         let dim = sector.len();
         let table = h.transitions(&space, &sector, &sector, 0.0).expect("table");
         let dense = to_dense(&table, dim, dim);
-        let mut noise = Rng(0x1234_5678_9ABC_DEF0);
+        let mut noise = Xorshift64::new(0x1234_5678_9ABC_DEF0);
         let x: Vec<Complex> = (0..dim)
-            .map(|_| Complex::new(noise.next(), noise.next()))
+            .map(|_| Complex::new(noise.next_f64(), noise.next_f64()))
             .collect();
         for action in [
             Action::hermitian(&space, &h, &sector),
@@ -1193,9 +1196,9 @@ mod tests {
 
     /// A pseudo-random vector of `dim` elements from the `seed`.
     fn random(dim: usize, seed: u64) -> Vec<Complex> {
-        let mut noise = Rng(seed);
+        let mut noise = Xorshift64::new(seed);
         (0..dim)
-            .map(|_| Complex::new(noise.next() - 0.5, noise.next() - 0.5))
+            .map(|_| Complex::new(noise.next_f64() - 0.5, noise.next_f64() - 0.5))
             .collect()
     }
 
@@ -2089,15 +2092,7 @@ mod tests {
         assert!(norm.is_finite());
 
         // the peak resident memory of the process, in kB
-        let status = std::fs::read_to_string("/proc/self/status").expect("status");
-        let peak: usize = status
-            .lines()
-            .find_map(|line| line.strip_prefix("VmHWM:"))
-            .expect("VmHWM")
-            .trim()
-            .trim_end_matches(" kB")
-            .parse()
-            .expect("kB");
+        let peak = peak_rss_kib().expect("VmHWM");
         eprintln!("peak resident memory: {:.3} GiB", peak as f64 / 1_048_576.0);
         assert!(peak < 8 * 1_048_576, "{peak} kB");
     }
@@ -2174,15 +2169,7 @@ mod tests {
         assert!(norm.is_finite());
 
         // the peak resident memory of the process, in kB
-        let status = std::fs::read_to_string("/proc/self/status").expect("status");
-        let peak: usize = status
-            .lines()
-            .find_map(|line| line.strip_prefix("VmHWM:"))
-            .expect("VmHWM")
-            .trim()
-            .trim_end_matches(" kB")
-            .parse()
-            .expect("kB");
+        let peak = peak_rss_kib().expect("VmHWM");
         eprintln!("peak resident memory: {:.3} GiB", peak as f64 / 1_048_576.0);
         assert!(peak < 8 * 1_048_576, "{peak} kB");
     }

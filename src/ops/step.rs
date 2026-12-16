@@ -340,9 +340,10 @@ mod tests {
 
     use super::*;
 
+    use fir::rng::{Lcg, Rng as _};
+
     use crate::basis::{FactorId, Sector, Spin};
     use crate::ops::{Coef, Term};
-    use crate::rng::Noise;
 
     use crate::ops::apply_elem;
     use crate::ops::apply_term;
@@ -512,8 +513,8 @@ mod tests {
     fn the_chain_of_steps_is_the_term() {
         let (space, ids) = mixed();
         let pool = elems(&ids);
-        let mut noise = Noise(0x2545_F491_4F6C_DD1D);
-        let mut next = move || (noise.step() >> 11) as usize;
+        let mut noise = Lcg::new(0x2545_F491_4F6C_DD1D);
+        let mut next = move || (noise.next_u64() >> 11) as usize;
         for length in [2usize, 3] {
             for _ in 0..400 {
                 let ops: Vec<Elem> = (0..length).map(|_| pool[next() % pool.len()]).collect();
