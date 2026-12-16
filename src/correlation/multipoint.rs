@@ -363,6 +363,8 @@ mod tests {
     use std::mem::size_of;
     use std::slice::from_ref;
 
+    use fir::math::boltzmann_weights;
+
     use crate::basis::{Factor, FactorId, Sector, Space, Spin};
     use crate::correlation::TwoParticleOpts;
     use crate::dense::Matrix;
@@ -374,7 +376,8 @@ mod tests {
     use crate::greens::{iomega, lehmann_single};
     use crate::models::hubbard_chain;
     use crate::ops::constant;
-    use crate::testing::{atom, c, cd, dense_weights, hubbard, ordered_diagonal, thermal};
+
+    use crate::testing::{atom, c, cd, hubbard, ordered_diagonal, thermal};
 
     /// The occupation of the mode.
     fn n(mode: usize) -> Expr {
@@ -1040,7 +1043,7 @@ mod tests {
             let plain = state.clone().truncate(0.0).expect("zero").state;
             // the dense weights decide which eigenstates the cutoff masks
             let (evals, _) = ordered_diagonal(&space, &h, &[], &[], &n(0));
-            let weights = dense_weights(&evals, beta);
+            let weights = boltzmann_weights(&evals, beta);
             let hidden: Vec<usize> = (0..evals.len()).filter(|&i| weights[i] < cutoff).collect();
             assert!(!hidden.is_empty() && hidden.len() < evals.len());
             for (case, operators) in cases.iter().enumerate() {
@@ -1151,7 +1154,7 @@ mod tests {
         let (evals, vectors) = eigh(&dense(&h)).expect("eigh");
         let rotate = |op: &Expr| vectors.adjoint().matmul(&dense(op)).matmul(&vectors);
         let (first, second) = (rotate(&string), rotate(&dagger));
-        let weights = dense_weights(&evals, beta);
+        let weights = boltzmann_weights(&evals, beta);
         let size = evals.len();
         for (&index, &value) in ns.iter().zip(&found) {
             let omega = iomega(beta, index);

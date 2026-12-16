@@ -451,14 +451,15 @@ pub fn two_particle(ts: &ThermalState, opts: &TwoParticleOpts) -> Result<TwoPart
 mod tests {
     use super::*;
 
+    use fir::math::boltzmann_weights;
+
     use crate::basis::Spin;
     use crate::dense::Matrix;
 
     use crate::diagonalization::TruncatedThermal;
     use crate::models::hubbard_chain;
-    use crate::testing::thermal;
 
-    use crate::testing::{dense_weights, gauss, ordered_diagonal};
+    use crate::testing::{gauss, ordered_diagonal, thermal};
 
     /// The pair correlation `<T c_up(t1) c_down(t2) c^dag_up(t3) c^dag_down(0)>` of the Hubbard atom by its closed form: six chains of eigenstates contribute, three from the empty state and three from the singly occupied one.
     ///
@@ -992,7 +993,7 @@ mod tests {
         // the dense weights decide which eigenstates the cutoff masks
         let [first, _, _, _] = operators(&space, &channels[0]).expect("operators");
         let (evals, _) = ordered_diagonal(&space, &h, &[], &[], &first);
-        let weights = dense_weights(&evals, beta);
+        let weights = boltzmann_weights(&evals, beta);
         let hidden: Vec<usize> = (0..evals.len()).filter(|&i| weights[i] < cutoff).collect();
         assert!(!hidden.is_empty() && hidden.len() < evals.len());
         // the times in decreasing order

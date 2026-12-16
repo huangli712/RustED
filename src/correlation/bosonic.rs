@@ -369,6 +369,8 @@ pub fn susceptibility(
 mod tests {
     use super::*;
 
+    use fir::math::boltzmann_weights;
+
     use crate::basis::{FactorId, Spin};
     use crate::greens::{LehmannOpts, SingleParticleGreen};
     use crate::ops::{Elem, Term};
@@ -377,7 +379,7 @@ mod tests {
     use crate::models::hubbard_chain;
     use crate::ops::constant;
 
-    use crate::testing::{atom, dense_weights, gauss, hubbard, ordered_diagonal, thermal};
+    use crate::testing::{atom, gauss, hubbard, ordered_diagonal, thermal};
 
     /// The coefficient matrix `a_ij` of a quadratic operator
     /// `sum a_ij c^dag_i c_j`.
@@ -817,7 +819,7 @@ mod tests {
 
         // the dense weights decide which eigenstates the cutoff masks
         let (evals, _) = ordered_diagonal(&space, &h, &[], &[], &operators[0].0);
-        let weights = dense_weights(&evals, beta);
+        let weights = boltzmann_weights(&evals, beta);
         let hidden: Vec<usize> = (0..evals.len()).filter(|&i| weights[i] < cutoff).collect();
         assert_eq!(hidden.len(), 2);
         let hidden_weight: f64 = hidden.iter().map(|&i| weights[i]).sum();

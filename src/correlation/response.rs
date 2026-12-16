@@ -305,21 +305,25 @@ mod tests {
 
     use std::f64::consts::PI;
 
+    use fir::math::{boltzmann_weights, trapezoid};
+
     use crate::basis::{Charge, Factor, FactorId, Sector, Space};
     use crate::blocks::BlockBasis;
-    use crate::dense::eigh;
     use crate::diagonalization::{DiagOpts, ThermalState};
-    use crate::greens::{LehmannOpts, lehmann_single};
+    use crate::greens::LehmannOpts;
     use crate::models::{Exchange, Hopping, Lattice};
     use crate::ops::Elem;
     use crate::spectra::TransportOpts;
 
     use crate::correlation::{nonlinear_response, susceptibility};
+    use crate::dense::eigh;
     use crate::diagonalization::{diagonalize, diagonalize_thermal};
+    use crate::greens::lehmann_single;
     use crate::models::{bond_kinetic, heisenberg_lattice, hubbard_lattice, lattice_current};
     use crate::ops::spin_sz;
     use crate::spectra::conductivity;
-    use crate::testing::{atom, c, cd, dense_weights, hubbard, thermal, trapezoid};
+
+    use crate::testing::{atom, c, cd, hubbard, thermal};
 
     /// The Hubbard atom `(u, mu)` in the field `field` on its spin, the
     /// term `- field (n_up - n_down) / 2`: its space, Hamiltonian and the
@@ -653,7 +657,7 @@ mod tests {
         let rotate = |op: &Expr| vectors.adjoint().matmul(&dense(op)).matmul(&vectors);
         let (first, second) = (rotate(&string), rotate(&dagger));
         // a masked state counts with the weight zero
-        let weights: Vec<f64> = dense_weights(&evals, beta)
+        let weights: Vec<f64> = boltzmann_weights(&evals, beta)
             .into_iter()
             .map(|w| if w < cutoff { 0.0 } else { w })
             .collect();
