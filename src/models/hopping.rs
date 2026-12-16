@@ -323,7 +323,7 @@ mod tests {
 
     use crate::basis::{Charge, Sector, Space};
     use crate::dense::Matrix;
-    use crate::testing::{distance, hamiltonian_block, hermiticity};
+    use crate::testing::{deviation, hamiltonian_block, hermiticity};
 
     use crate::models::hubbard_peierls;
 
@@ -431,7 +431,7 @@ mod tests {
                 hamiltonian(axis, -h),
             );
             let first = blend(&plus, 1.0 / (2.0 * h), &minus, -1.0 / (2.0 * h), &zero, 0.0);
-            assert!(distance(&first, &j) < 1e-7);
+            assert!(deviation(&first, &j) < 1e-7);
             let second = blend(
                 &plus,
                 1.0 / (h * h),
@@ -440,7 +440,7 @@ mod tests {
                 &minus,
                 1.0 / (h * h),
             );
-            assert!(distance(&second, &tau) < 1e-7);
+            assert!(deviation(&second, &tau) < 1e-7);
         }
 
         // an open chain without flux, from a Hamiltonian written by hand
@@ -471,7 +471,7 @@ mod tests {
         );
         let (plus, zero, minus) = (hand(h), hand(0.0), hand(-h));
         let first = blend(&plus, 1.0 / (2.0 * h), &minus, -1.0 / (2.0 * h), &zero, 0.0);
-        assert!(distance(&first, &j) < 1e-7);
+        assert!(deviation(&first, &j) < 1e-7);
     }
 
     /// A bond across the axis gives terms of the coefficient zero to

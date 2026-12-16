@@ -198,7 +198,7 @@ mod tests {
 
     use crate::basis::{Charge, Sector};
     use crate::blocks::BlockBasis;
-    use crate::testing::{agree, block_spectrum, distance, hamiltonian_block};
+    use crate::testing::{agree, block_spectrum, deviation, hamiltonian_block};
 
     /// The sorted eigenvalues of the Hamiltonian of the `model` in the
     /// sector of the `charges`.
@@ -367,7 +367,7 @@ mod tests {
         })
         .expect("model");
         assert!(
-            distance(
+            deviation(
                 &hamiltonian_block(&built, &[]),
                 &hamiltonian_block(&model, &[])
             ) < 1e-14
@@ -420,7 +420,7 @@ mod tests {
             n_orbitals: 1,
         };
         assert!(
-            distance(
+            deviation(
                 &hamiltonian_block(&built, &[]),
                 &hamiltonian_block(&model, &[])
             ) < 1e-14
