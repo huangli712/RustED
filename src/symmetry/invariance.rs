@@ -80,7 +80,7 @@ mod tests {
 
     use crate::basis::Sector;
     use crate::blocks::BlockBasis;
-    use crate::testing::{ring, spectrum, symmetries_of};
+    use crate::testing::{hubbard_ring, spectrum, symmetries_of};
 
     use crate::models::hubbard_cluster;
     use crate::symmetry::SymmetryMethod;
@@ -93,7 +93,7 @@ mod tests {
     /// longer carry its spectrum.
     #[test]
     fn the_executor_and_the_invariance_check() {
-        let model = ring(4, 1.0, 4.0, 2.0);
+        let model = hubbard_ring(4, 1.0, 4.0, 2.0);
         let symmetries = symmetries_of(&model);
         let err = build_blocks(
             &model.space,

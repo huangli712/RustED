@@ -408,13 +408,14 @@ mod tests {
     use std::collections::BTreeSet;
 
     use crate::basis::{Charge, Spin};
-    use crate::diagonalization::{DiagOpts, Diagonalized};
+    use crate::diagonalization::DiagOpts;
     use crate::models::{KanamoriParams, Model};
     use crate::ops::Term;
 
     use crate::diagonalization::diagonalize;
     use crate::models::{hubbard_atom, hubbard_chain, hubbard_dimer, kanamori_cluster};
     use crate::ops::{apply_elem, occupation};
+    use crate::testing::spectrum;
 
     /// The particle-number sectors of the modes of the model.
     fn particle_sectors(model: &Model) -> Vec<Sector> {
@@ -594,24 +595,6 @@ mod tests {
                 partition.sizes()
             );
         }
-    }
-
-    /// The sorted eigenvalues of the Hamiltonian on the `blocks`.
-    fn spectrum(model: &Model, blocks: &[BlockBasis]) -> Vec<f64> {
-        let diagonalized: Diagonalized = diagonalize(
-            &model.hamiltonian,
-            &model.space,
-            blocks,
-            &DiagOpts::default(),
-        )
-        .expect("diagonalize");
-        let mut all: Vec<f64> = diagonalized
-            .blocks()
-            .iter()
-            .flat_map(|block| block.evals.iter().copied())
-            .collect();
-        all.sort_by(f64::total_cmp);
-        all
     }
 
     /// The spin-up and spin-down occupations of the state.

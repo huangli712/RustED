@@ -422,7 +422,7 @@ mod tests {
 
     use crate::basis::{Charge, Sector, Spin};
     use crate::blocks::{BlockBasis, Kind};
-    use crate::testing::{ring, spectrum, symmetries_of};
+    use crate::testing::{hubbard_ring, spectrum, symmetries_of};
 
     use crate::symmetry::CombinationStatus;
     use crate::symmetry::particle_hole;
@@ -435,7 +435,7 @@ mod tests {
     /// spectra of its blocks is the full spectrum of the 256 states.
     #[test]
     fn every_supported_combination_is_verified() {
-        let model = ring(4, 1.0, 4.0, 2.0);
+        let model = hubbard_ring(4, 1.0, 4.0, 2.0);
         let symmetries = symmetries_of(&model);
         let whole = vec![BlockBasis::Fock(
             Sector::new(&model.space, &[]).expect("sector"),
@@ -465,7 +465,7 @@ mod tests {
     /// block of 400 states.
     #[test]
     fn spin_resolves_the_point_group_blocks_of_the_six_site_ring() {
-        let model = ring(6, 1.0, 4.0, 2.0);
+        let model = hubbard_ring(6, 1.0, 4.0, 2.0);
         let symmetries = symmetries_of(&model);
         let sector =
             Sector::new(&model.space, &[Charge::NUp(3), Charge::NDown(3)]).expect("sector");
@@ -494,7 +494,7 @@ mod tests {
     /// holds dense matrices.
     #[test]
     fn the_structured_projections_come_from_the_single_symmetries() {
-        let model = ring(4, 1.0, 4.0, 2.0);
+        let model = hubbard_ring(4, 1.0, 4.0, 2.0);
         let symmetries = symmetries_of(&model);
         for entry in SYMMETRY_COMBINATIONS {
             if entry.status == CombinationStatus::Experimental {
@@ -545,7 +545,7 @@ mod tests {
     /// projections, and the spectra join into the full one.
     #[test]
     fn an_involution_leaving_the_sectors_keeps_dense_blocks() {
-        let model = ring(4, 1.0, 4.0, 2.0);
+        let model = hubbard_ring(4, 1.0, 4.0, 2.0);
         let mut symmetries = symmetries_of(&model);
         let mut modes = Vec::new();
         for site in 0..4 {

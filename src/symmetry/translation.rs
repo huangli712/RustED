@@ -307,12 +307,10 @@ mod tests {
     use crate::basis::{Charge, Spin};
     use crate::blocks::BlockBasis;
     use crate::dense::Matrix;
-    use crate::diagonalization::{DiagOpts, Diagonalized};
     use crate::models::Model;
-    use crate::testing::agree;
+    use crate::testing::{agree, spectrum};
 
     use crate::dense::eigh;
-    use crate::diagonalization::diagonalize;
     use crate::models::hubbard_cluster;
 
     /// A ring of `sites` Hubbard sites with the nearest-neighbour
@@ -336,24 +334,6 @@ mod tests {
                 )
             })
             .collect()
-    }
-
-    /// The sorted eigenvalues of the Hamiltonian of the `model` on the `blocks`.
-    fn spectrum(model: &Model, blocks: &[BlockBasis]) -> Vec<f64> {
-        let diagonalized: Diagonalized = diagonalize(
-            &model.hamiltonian,
-            &model.space,
-            blocks,
-            &DiagOpts::default(),
-        )
-        .expect("diagonalize");
-        let mut values: Vec<f64> = diagonalized
-            .blocks()
-            .iter()
-            .flat_map(|block| block.evals.iter().copied())
-            .collect();
-        values.sort_by(f64::total_cmp);
-        values
     }
 
     /// Whether the columns of the projection are orthonormal.

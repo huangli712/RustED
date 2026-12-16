@@ -193,8 +193,7 @@ mod tests {
     use crate::dense::eigh;
     use crate::stochastic::ftlm;
     use crate::testing::{
-        applied, atom, chain_in_field, close, dense, fock_blocks, hopping, hubbard, overlap,
-        thermal,
+        applied, atom, chain, close, dense, fock_blocks, hopping, hubbard, overlap, thermal,
     };
 
     use crate::krylov::gaussian_start;
@@ -434,7 +433,7 @@ mod tests {
     /// share of the four lowest states.
     #[test]
     fn the_heisenberg_sector_comes_within_the_error_bars() {
-        let model = chain_in_field(10, 0.0);
+        let model = chain(10, 0.0, false);
         let (space, h) = (&model.space, &model.hamiltonian);
         let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
         assert_eq!(sector.len(), 252);
@@ -491,7 +490,7 @@ mod tests {
     /// combined ones of each other.
     #[test]
     fn without_the_enumeration_the_estimate_is_that_of_ftlm() {
-        let model = chain_in_field(9, 0.3);
+        let model = chain(9, 0.3, false);
         let (space, h) = (&model.space, &model.hamiltonian);
         let sector = Sector::new(space, &[Charge::Sz2(1)]).expect("sector");
         assert_eq!(sector.len(), 126);
@@ -778,7 +777,7 @@ mod tests {
     /// `1e-8`.
     #[test]
     fn the_free_recurrence_of_the_deflated_operator_agrees_with_the_stored_bases() {
-        let model = chain_in_field(8, 0.2);
+        let model = chain(8, 0.2, false);
         let (space, h) = (&model.space, &model.hamiltonian);
         let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
         assert_eq!(sector.len(), 70);

@@ -267,11 +267,7 @@ mod tests {
 
     use crate::basis::{Charge, State};
     use crate::blocks::BlockBasis;
-    use crate::diagonalization::{DiagOpts, Diagonalized};
-    use crate::models::Model;
-    use crate::testing::{agree, ring};
-
-    use crate::diagonalization::diagonalize;
+    use crate::testing::{agree, hubbard_ring, spectrum};
 
     /// The rotation by one site of the modes of a ring of `sites`
     /// sites.
@@ -295,25 +291,6 @@ mod tests {
             })
             .map(FactorId::new)
             .collect()
-    }
-
-    /// The sorted eigenvalues of the Hamiltonian of the `model` on the
-    /// `blocks`.
-    fn spectrum(model: &Model, blocks: &[BlockBasis]) -> Vec<f64> {
-        let diagonalized: Diagonalized = diagonalize(
-            &model.hamiltonian,
-            &model.space,
-            blocks,
-            &DiagOpts::default(),
-        )
-        .expect("diagonalize");
-        let mut values: Vec<f64> = diagonalized
-            .blocks()
-            .iter()
-            .flat_map(|block| block.evals.iter().copied())
-            .collect();
-        values.sort_by(f64::total_cmp);
-        values
     }
 
     /// The projections with their columns side by side.
@@ -492,7 +469,7 @@ mod tests {
     /// functions are the sine and cosine Bloch states.
     #[test]
     fn single_particles_are_split_by_the_reflection() {
-        let model = ring(4, 1.0, 4.0, 2.0);
+        let model = hubbard_ring(4, 1.0, 4.0, 2.0);
         let sector = Sector::new(&model.space, &[Charge::NFermion(1)]).expect("sector");
         let group = DihedralGroup::new(&model.space, &sector, &rotation_of(4), &reflection_of(4))
             .expect("point group");
@@ -572,7 +549,7 @@ mod tests {
     #[test]
     fn dimensions_agree_with_burnside_formula() {
         for sites in [4usize, 5, 6] {
-            let model = ring(sites, 1.0, 4.0, 2.0);
+            let model = hubbard_ring(sites, 1.0, 4.0, 2.0);
             for (up, down) in [(1, 1), (2, 1), (sites / 2, sites / 2)] {
                 let sector = Sector::new(&model.space, &[Charge::NUp(up), Charge::NDown(down)])
                     .expect("sector");
@@ -606,7 +583,7 @@ mod tests {
     /// same spectrum.
     #[test]
     fn point_group_blocks_of_the_half_filled_six_site_ring() {
-        let model = ring(6, 1.0, 4.0, 2.0);
+        let model = hubbard_ring(6, 1.0, 4.0, 2.0);
         let sector =
             Sector::new(&model.space, &[Charge::NUp(3), Charge::NDown(3)]).expect("sector");
         assert_eq!(sector.len(), 400);
@@ -765,7 +742,7 @@ mod tests {
     /// belong to the group are rejected.
     #[test]
     fn rejects_invalid_groups_and_irreps() {
-        let model = ring(4, 1.0, 4.0, 2.0);
+        let model = hubbard_ring(4, 1.0, 4.0, 2.0);
         let sector = Sector::new(&model.space, &[Charge::NUp(1)]).expect("sector");
         // the rotation is not a reflection
         assert!(matches!(
@@ -799,7 +776,7 @@ mod tests {
             assert!(group.dimension(&irrep).is_err());
         }
         // an odd ring has no momentum `pi`
-        let five = ring(5, 1.0, 4.0, 2.0);
+        let five = hubbard_ring(5, 1.0, 4.0, 2.0);
         let sector = Sector::new(&five.space, &[Charge::NUp(1)]).expect("sector");
         let group = DihedralGroup::new(&five.space, &sector, &rotation_of(5), &reflection_of(5))
             .expect("point group");

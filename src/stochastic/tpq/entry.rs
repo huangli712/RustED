@@ -206,7 +206,7 @@ mod tests {
     use crate::dense::eigh;
     use crate::stochastic::ftlm;
     use crate::testing::{
-        applied, chain_in_field, close, dense, fock_blocks, hopping, hubbard, overlap, thermal,
+        applied, chain, close, dense, fock_blocks, hopping, hubbard, overlap, thermal,
     };
     use crate::vector::normalize;
 
@@ -316,7 +316,7 @@ mod tests {
     /// formula is what the standard errors report, within a factor of two.
     #[test]
     fn the_chain_comes_within_the_error_bars_of_the_dense_thermodynamics() {
-        let model = chain_in_field(10, 0.0);
+        let model = chain(10, 0.0, false);
         let (space, h) = (&model.space, &model.hamiltonian);
         let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
         assert_eq!(sector.len(), 252);
@@ -617,7 +617,7 @@ mod tests {
     /// is the spread within a factor between `0.6` and `1.6`.
     #[test]
     fn the_error_bars_are_the_spread_over_the_seeds() {
-        let model = chain_in_field(8, 0.2);
+        let model = chain(8, 0.2, false);
         let (space, h) = (&model.space, &model.hamiltonian);
         let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
         assert_eq!(sector.len(), 70);

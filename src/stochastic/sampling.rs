@@ -332,7 +332,7 @@ mod tests {
     use crate::iterative::Krylov;
     use crate::ops::Elem;
     use crate::testing::{
-        applied, chain, column, eigen, grid, lehmann_sum, lorentz, splus, sz, thermal_states,
+        applied, chain, column, eigen, grid, lehmann_sum, lorentzian, splus, sz, thermal_states,
     };
 
     use crate::dense::Matrix;
@@ -840,7 +840,7 @@ mod tests {
                     );
                     weights[k]
                         * (c[k].conj() * a_k.conj() * amplitude).re
-                        * lorentz(opts.broadening, omega - (up[0] - e[k]))
+                        * lorentzian(omega - (up[0] - e[k]), opts.broadening)
                 })
                 .sum();
             assert!(

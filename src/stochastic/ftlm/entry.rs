@@ -204,7 +204,7 @@ mod tests {
     use crate::testing::hubbard;
     use crate::testing::hubbard_ring;
     use crate::testing::{
-        chain_in_field, close_loosely, fock_blocks, ring_symmetries, ring_translation, structured,
+        chain, close_loosely, fock_blocks, ring_symmetries, ring_translation, structured,
         table_bytes, total_number, within_relative,
     };
 
@@ -307,7 +307,7 @@ mod tests {
     /// standard errors of the exact values, their mean within two
     /// standard errors of that mean.
     fn within_the_error_bars(sites: usize, samples: usize, krylov: usize, seeds: &[u64]) {
-        let model = chain_in_field(sites, 0.3);
+        let model = chain(sites, 0.3, false);
         let (space, h) = (&model.space, &model.hamiltonian);
         let blocks = [BlockBasis::Fock(
             Sector::new(space, &[Charge::Sz2((sites % 2) as isize)]).expect("sector"),
@@ -381,7 +381,7 @@ mod tests {
     /// ten times the scatter here; two hundred seeds give the ratio 0.98.
     #[test]
     fn the_error_of_the_entropy_is_that_of_the_scatter_of_the_seeds() {
-        let model = chain_in_field(9, 0.3);
+        let model = chain(9, 0.3, false);
         let (space, h) = (&model.space, &model.hamiltonian);
         let blocks = [BlockBasis::Fock(
             Sector::new(space, &[Charge::Sz2(1)]).expect("sector"),
