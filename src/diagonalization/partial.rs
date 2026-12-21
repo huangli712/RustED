@@ -1390,7 +1390,7 @@ mod tests {
                     &space,
                     &blocks,
                     &EigensolverOpts {
-                        shard: Some(Shard::new(index, count).expect("shard")),
+                        shard: Some(Shard::new(index, count)),
                         ..opts.clone()
                     },
                 )
@@ -1446,7 +1446,7 @@ mod tests {
         };
         // no block
         let shard = EigensolverOpts {
-            shard: Some(Shard::new(1, 2).expect("shard")),
+            shard: Some(Shard::new(1, 2)),
             ..opts.clone()
         };
         let none = diagonalize_lowest(&h, &space, &blocks[..1], &shard).expect("lowest");
@@ -1460,7 +1460,7 @@ mod tests {
         assert!(empty.is_empty());
         let listed = [empty.clone(), blocks[0].clone()];
         let shard = EigensolverOpts {
-            shard: Some(Shard::new(0, 2).expect("shard")),
+            shard: Some(Shard::new(0, 2)),
             ..opts.clone()
         };
         let bare = diagonalize_lowest(&h, &space, &listed, &shard).expect("lowest");
@@ -1524,7 +1524,7 @@ mod tests {
                 space,
                 &blocks,
                 &EigensolverOpts {
-                    shard: Some(Shard::new(index, 2).expect("shard")),
+                    shard: Some(Shard::new(index, 2)),
                     ..opts.clone()
                 },
             )

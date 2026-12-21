@@ -1534,7 +1534,7 @@ mod tests {
             1e-8,
             6,
             &EigensolverOpts {
-                shard: Some(Shard::new(1, 2).expect("shard")),
+                shard: Some(Shard::new(1, 2)),
                 ..EigensolverOpts::default()
             },
         )
@@ -1597,7 +1597,7 @@ mod tests {
                     1e-8,
                     6,
                     &EigensolverOpts {
-                        shard: Some(Shard::new(index, count).expect("shard")),
+                        shard: Some(Shard::new(index, count)),
                         ..opts.clone()
                     },
                 );

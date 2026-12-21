@@ -1533,7 +1533,7 @@ mod tests {
         );
         let opts = TransportOpts {
             lanczos: EigensolverOpts {
-                shard: Some(Shard::new(0, 2).expect("shard")),
+                shard: Some(Shard::new(0, 2)),
                 ..EigensolverOpts::default()
             },
             ..TransportOpts::default()
