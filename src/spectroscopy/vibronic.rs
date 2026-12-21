@@ -168,6 +168,7 @@ mod tests {
     use super::*;
 
     use fir::complex::Complex;
+    use fir::math::max_abs_diff_real;
 
     use crate::atomic::{CoulombTensor, SlaterShell, SlaterShells};
     use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
@@ -341,15 +342,6 @@ mod tests {
         blocks.iter().map(BlockBasis::len).sum()
     }
 
-    /// The largest distance between the two spectra.
-    fn distance(a: &[f64], b: &[f64]) -> f64 {
-        assert_eq!(a.len(), b.len());
-        a.iter()
-            .zip(b)
-            .map(|(x, y)| (x - y).abs())
-            .fold(0.0, f64::max)
-    }
-
     /// The options of a grid of `701` points by `0.01` from `2` to `9`,
     /// the broadening `shape`.
     fn opts(shape: Broadening) -> XasOpts {
@@ -438,7 +430,7 @@ mod tests {
             .expect("the series");
             let diagonalized =
                 xas(&initial_wide, &hole_wide, &d_wide, &opts).expect("the explicit");
-            let worst = distance(&series.intensity, &diagonalized.intensity);
+            let worst = max_abs_diff_real(&series.intensity, &diagonalized.intensity);
             assert!(
                 worst <= 1e-6,
                 "{shape:?}: the series misses the explicit solution by {worst}"
@@ -479,8 +471,8 @@ mod tests {
             .expect("the series")
         };
         assert_eq!(series(13, m).intensity, series(7, m).intensity);
-        assert!(distance(&series(13, m).intensity, &series(5, m).intensity) > 1e-6);
-        assert!(distance(&series(13, m).intensity, &series(6, m).intensity) > 1e-8);
+        assert!(max_abs_diff_real(&series(13, m).intensity, &series(5, m).intensity) > 1e-6);
+        assert!(max_abs_diff_real(&series(13, m).intensity, &series(6, m).intensity) > 1e-8);
         // no coupling: the absorption itself
         let plain = xas(&initial, &hole, &d, &opts).expect("xas");
         assert_eq!(series(13, 0.0).intensity, plain.intensity);
@@ -583,7 +575,7 @@ mod tests {
             },
         )
         .expect("a constant width");
-        assert!(distance(&found.intensity, &constant.intensity) > 1e-3);
+        assert!(max_abs_diff_real(&found.intensity, &constant.intensity) > 1e-3);
         // no coupling
         let plain = xas(&initial, &hole, &d, &opts).expect("xas");
         let uncoupled = xas_vibronic(

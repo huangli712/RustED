@@ -9,6 +9,7 @@
 use std::f64::consts::PI;
 
 use fir::complex::Complex;
+use fir::math::max_abs;
 
 use crate::dense::{Matrix, eigh};
 use crate::diagonalization::Diagonalized;
@@ -72,7 +73,7 @@ impl TransientState {
                     "TransientState::new: the density matrix of the block {b} holds a non-finite entry"
                 )));
             }
-            let scale = matrix.raw().iter().map(|z| z.abs()).fold(0.0, f64::max);
+            let scale = max_abs(matrix.raw());
             for i in 0..n {
                 for j in 0..n {
                     if (matrix.get(i, j) - matrix.get(j, i).conj()).abs() > HERMITICITY * scale {

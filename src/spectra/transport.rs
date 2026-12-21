@@ -535,6 +535,7 @@ mod tests {
     use super::*;
 
     use fir::math::grid;
+    use fir::parallel::Shard;
     use fir::testing::is_close;
 
     use crate::basis::{Charge, FactorId, Sector};
@@ -544,7 +545,6 @@ mod tests {
     use crate::krylov::{DynamicsLowOpts, DynamicsZeroOpts};
     use crate::models::{Hopping, Lattice, Model};
     use crate::ops::{Elem, SpinComponent};
-    use crate::shard::Shard;
     use crate::testing::{chain, spinless};
 
     use crate::correlation::spin_structure_factor;
