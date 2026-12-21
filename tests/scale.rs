@@ -40,6 +40,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use fir::complex::Complex;
+use fir::parallel::Shard;
 use rusted::basis::Charge;
 use rusted::basis::FactorId;
 use rusted::basis::Sector;
@@ -54,7 +55,6 @@ use rusted::models::Model;
 use rusted::ops::Elem;
 use rusted::ops::Expr;
 use rusted::ops::Term;
-use rusted::shard::Shard;
 use rusted::stochastic::Ftlm;
 use rusted::stochastic::FtlmOpts;
 use rusted::symmetry::Symmetries;
@@ -422,7 +422,7 @@ fn heisenberg_l26_ftlm() {
                 &betas,
                 &[],
                 &opts,
-                Shard::new(index, 2).expect("shard"),
+                Shard::new(index, 2),
             )
             .expect("part"),
         );

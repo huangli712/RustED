@@ -161,9 +161,6 @@ pub mod ops;
 /// driven Hamiltonians.
 pub mod realtime;
 
-/// One of the slices a large calculation is cut into.
-pub mod shard;
-
 /// The impurity solvers: the full spectrum at a finite temperature, the
 /// lowest eigenpairs by Lanczos, the zero temperature and the
 /// superconducting impurity.

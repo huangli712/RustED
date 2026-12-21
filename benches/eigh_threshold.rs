@@ -15,6 +15,7 @@
 use std::env::var;
 use std::time::Instant;
 
+use fir::math::max_abs_diff_real;
 use fir::rng::Xorshift64;
 use rusted::dense::Matrix;
 
@@ -61,11 +62,7 @@ fn main() {
                 reference = eigh_householder(&a).expect("eigh_householder").0;
             }
             let householder = start.elapsed().as_secs_f64() / repeats as f64;
-            let gap = eigenvalues
-                .iter()
-                .zip(&reference)
-                .map(|(x, y)| (x - y).abs())
-                .fold(0.0, f64::max);
+            let gap = max_abs_diff_real(&eigenvalues, &reference);
             let kind = if real { "real" } else { "complex" };
             println!("{n},{kind},{jacobi:.6},{householder:.6},{gap:.2e}");
         }

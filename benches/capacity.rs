@@ -49,6 +49,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use fir::complex::Complex;
+use fir::parallel::Shard;
 use fir::rng::{Rng as _, Xorshift64};
 use rusted::basis::Charge;
 use rusted::basis::Factor;
@@ -74,7 +75,6 @@ use rusted::ops::Term;
 use rusted::realtime::EvolutionOpts;
 use rusted::realtime::OperatorEvolution;
 use rusted::realtime::TrackSpec;
-use rusted::shard::Shard;
 use rusted::stochastic::FtlmOpts;
 use rusted::symmetry::Translation;
 use rusted::symmetry::Z2;
@@ -751,7 +751,7 @@ fn ftlm_26_heisenberg(short: bool) {
                 &betas,
                 &[],
                 &opts,
-                Shard::new(index, 2).expect("shard"),
+                Shard::new(index, 2),
             )
             .expect("part"),
         );

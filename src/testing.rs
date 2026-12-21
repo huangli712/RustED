@@ -11,8 +11,10 @@ use fir::rng::{Rng as _, Xorshift64};
 
 use serde_json::Value;
 
-use fir::linalg::random_hermitian;
-use fir::math::lorentzian;
+use fir::linalg::DenseMat;
+
+use fir::linalg::{mat_inv, random_hermitian, slice_dotc};
+use fir::math::{lorentzian, max_abs_diff};
 use fir::testing::{is_close, is_close_complex, is_close_complex_slices, is_close_slices};
 
 use crate::atomic::{CoulombTensor, CrystalField, SlaterShell, SlaterShells};
@@ -232,44 +234,16 @@ pub(crate) fn hermitian(n: usize, real: bool, rng: &mut Xorshift64) -> Matrix {
     Matrix::from_vec(n, n, random_hermitian(n, real, rng).as_slice().to_vec())
 }
 
-/// The inverse of the square matrix by the Gauss-Jordan elimination
-/// with partial pivoting: a reference for the tests, apart from
-/// `Matrix::invert`.
+/// The inverse of the square matrix by the LU decomposition of Fir: a
+/// reference for the tests, apart from `Matrix::invert`, a Gauss-Jordan
+/// elimination.
+///
+/// # Panics
+/// Panics when `a` is not square or is singular.
 pub(crate) fn inverse(a: &Matrix) -> Matrix {
     let size = a.nrows();
-    let mut work = a.clone();
-    let mut out = Matrix::identity(size);
-    for col in 0..size {
-        let pivot = (col..size)
-            .max_by(|&x, &y| work.get(x, col).abs().total_cmp(&work.get(y, col).abs()))
-            .expect("a column");
-        for k in 0..size {
-            if pivot != col {
-                let (x, y) = (work.get(pivot, k), work.get(col, k));
-                work.set(pivot, k, y);
-                work.set(col, k, x);
-                let (x, y) = (out.get(pivot, k), out.get(col, k));
-                out.set(pivot, k, y);
-                out.set(col, k, x);
-            }
-        }
-        let lead = work.get(col, col);
-        assert!(lead.abs() > 1e-14, "a singular matrix");
-        for k in 0..size {
-            out.set(col, k, out.get(col, k) / lead);
-            work.set(col, k, work.get(col, k) / lead);
-        }
-        for r in 0..size {
-            if r != col {
-                let factor = work.get(r, col);
-                for k in 0..size {
-                    out.set(r, k, out.get(r, k) - factor * out.get(col, k));
-                    work.set(r, k, work.get(r, k) - factor * work.get(col, k));
-                }
-            }
-        }
-    }
-    out
+    let dense = DenseMat::from_vec(size, size, a.raw().to_vec());
+    Matrix::from_vec(size, size, mat_inv(&dense).as_slice().to_vec())
 }
 
 /// A chain of `n_sites` Hubbard sites (see `models::hubbard_chain`).
@@ -946,13 +920,7 @@ pub(crate) fn agree(a: &[f64], b: &[f64], tolerance: f64) -> bool {
 
 /// The largest `|a_ij - b_ij|`.
 pub(crate) fn deviation(a: &Matrix, b: &Matrix) -> f64 {
-    let mut largest: f64 = 0.0;
-    for i in 0..a.nrows() {
-        for j in 0..a.ncols() {
-            largest = largest.max((a.get(i, j) - b.get(i, j)).abs());
-        }
-    }
-    largest
+    max_abs_diff(a.raw(), b.raw())
 }
 
 /// The product of two matrices.
@@ -1069,7 +1037,7 @@ pub(crate) fn eigenvalues(h: &Matrix) -> Vec<f64> {
 
 /// `<x|y>`.
 pub(crate) fn overlap(x: &[Complex], y: &[Complex]) -> Complex {
-    x.iter().zip(y).map(|(&a, &b)| a.conj() * b).sum()
+    slice_dotc(x, y)
 }
 
 /// The space of one Hubbard site, the modes `(up, down)`, and their

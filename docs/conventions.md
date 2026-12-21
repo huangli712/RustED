@@ -1739,8 +1739,9 @@ one, no entry checking a shard again. `holds(i)` is `i % count == index`,
 and `Shard::whole()` is the one shard that holds
 everything. A call cut into shards gives the result of the whole call,
 bit for bit, once its parts are put together. Since 2026-12-21 `Shard`
-is `fir::parallel::Shard`, re-exported by `rusted::shard`, and
-`Shard::new` refuses by a panic, an `Error::InvalidInput` before.
+is `fir::parallel::Shard`, imported from Fir as `Complex` is (`Shard`
+stood at `rusted::shard` before), and `Shard::new` refuses by a panic,
+an `Error::InvalidInput` before.
 
  * By block, through `EigensolverOpts.shard`. `diagonalize_lowest`
    processes the blocks at the positions `b` of the complete list with

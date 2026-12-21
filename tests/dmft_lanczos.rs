@@ -7,6 +7,7 @@
 //
 
 use fir::complex::Complex;
+use fir::math::{max_abs_diff, max_abs_diff_real};
 
 use rusted::basis::{Factor, FactorId, Space, Spin};
 use rusted::dense::Matrix;
@@ -27,20 +28,7 @@ fn away(a: &[Matrix], b: &[Matrix]) -> f64 {
     assert_eq!(a.len(), b.len());
     a.iter()
         .zip(b)
-        .map(|(x, y)| {
-            (0..x.nrows())
-                .flat_map(|i| (0..x.ncols()).map(move |j| (x.get(i, j) - y.get(i, j)).abs()))
-                .fold(0.0f64, f64::max)
-        })
-        .fold(0.0f64, f64::max)
-}
-
-/// `max |a - b|` over the numbers of the two lists.
-fn off(a: &[f64], b: &[f64]) -> f64 {
-    assert_eq!(a.len(), b.len());
-    a.iter()
-        .zip(b)
-        .map(|(x, y)| (x - y).abs())
+        .map(|(x, y)| max_abs_diff(x.raw(), y.raw()))
         .fold(0.0f64, f64::max)
 }
 
@@ -150,7 +138,10 @@ fn the_full_spectrum_is_reproduced_when_nothing_is_left_out() {
             ("g_omega", away(&found.g_omega, &full.g_omega)),
             ("a_omega", away(&found.a_omega, &full.a_omega)),
             ("sigma_omega", away(&found.sigma_omega, &full.sigma_omega)),
-            ("occupations", off(&found.occupations, &full.occupations)),
+            (
+                "occupations",
+                max_abs_diff_real(&found.occupations, &full.occupations),
+            ),
         ]
     };
     for (label, gap) in figures(&found) {
@@ -265,7 +256,7 @@ fn the_mean_field_loop_ends_where_the_full_spectrum_ends() {
     );
     assert!(by_lanczos.converged);
     assert!(found.residual <= opts().tolerance, "{}", found.residual);
-    assert!(off(&found.occupations, &full.occupations) <= 1e-6);
+    assert!(max_abs_diff_real(&found.occupations, &full.occupations) <= 1e-6);
     for occupation in &found.occupations {
         assert!((occupation - 0.5).abs() <= 1e-6, "{occupation}");
     }
