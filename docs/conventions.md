@@ -648,7 +648,7 @@ its threefold axis `[111]` turned to `z`, `B^2_0 = - 7 Dsigma`,
 `B^4_0 = - 21 Dtau` and `B^4_3 = - 2 sqrt(70) Dq`: the matrix of
 RustED is carried there by a rotation of the frame, the form of
 Wybourne being tied to the axis of the field. The reference of the
-field is `tests/fixtures/cf_f.json`, the numerical integral over the
+field is `tests/fixtures/cf_f.toml`, the numerical integral over the
 sphere of ten fields of complex `B^k_q`; the formula of the three
 symbols is that integral within `1e-14` by exact arithmetic.
 
@@ -848,7 +848,7 @@ of one `Space`; a core hole is one electron less in the core shell.
   of `src/lineshape/faddeeva.rs`: the four rational approximations of
   Humlicek (J. Quant. Spectrosc. Radiat. Transfer 27 (1982) 437), of a
   relative error of the order of `1e-4`, `3.8e-5` at most over the two
-  hundred points of `tests/fixtures/lineshape.json`, the lower half
+  hundred points of `tests/fixtures/lineshape.toml`, the lower half
   plane by `w(z) = 2 e^{-z^2} - w(-z)`. The profile tends to the
   Gaussian as `gamma -> 0` and to the Lorentzian as `sigma -> 0`, and is
   of unit integral within `1e-4`. The response of
@@ -2528,7 +2528,7 @@ tied together by the identities below.
    dense matrices of numpy and `c(z)` explicit for each of its complex
    times, the trace and the ordering taken literally; the arrangement
    of its exponentials is checked against the definition at 40 digits
-   by `mpmath`. `tests/fixtures/contour.json` holds 27 cases, and
+   by `mpmath`. `tests/fixtures/contour.toml` holds 27 cases, and
    `contour_green` meets its 54 values to `3e-15`.
 
 ## Executables

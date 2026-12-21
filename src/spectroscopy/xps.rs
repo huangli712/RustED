@@ -135,7 +135,7 @@ mod tests {
     use super::*;
 
     use fir::complex::Complex;
-    use serde_json::Value;
+    use fir::toml::{Table, Value, parse};
 
     use crate::atomic::{CoulombTensor, InterShell, SlaterShell, SlaterShells};
     use crate::basis::{Factor, FactorId, Sector, Space, Spin};
@@ -143,6 +143,7 @@ mod tests {
     use crate::diagonalization::DiagOpts;
     use crate::models::{Hopping, Lattice};
     use crate::ops::Term;
+    use crate::testing::{entry, list, table};
 
     use crate::atomic::{coulomb_expr, spin_orbit};
     use crate::diagonalization::diagonalize;
@@ -151,26 +152,21 @@ mod tests {
     use crate::spectroscopy::common::collect;
 
     /// The reference of `ref_xps.py`.
-    const REFERENCE: &str = include_str!("../../tests/fixtures/xps.json");
+    const REFERENCE: &str = include_str!("../../tests/fixtures/xps.toml");
 
     /// The reference of the photoemission.
-    fn reference() -> Value {
-        serde_json::from_str(REFERENCE).expect("the reference parses")
+    fn reference() -> Table {
+        parse(REFERENCE).expect("the reference parses")
     }
 
     /// The list `name` of the `value`.
     fn numbers(value: &Value, name: &str) -> Vec<f64> {
-        value[name]
-            .as_array()
-            .expect("a list")
-            .iter()
-            .map(|x| x.as_f64().expect("a number"))
-            .collect()
+        crate::testing::numbers(entry(table(value), name))
     }
 
     /// The number `name` of the `value`.
     fn number(value: &Value, name: &str) -> f64 {
-        value[name].as_f64().expect("a number")
+        crate::testing::number(entry(table(value), name))
     }
 
     /// The ring of two Hubbard sites of the reference: the hopping `1`
@@ -408,10 +404,13 @@ mod tests {
     #[test]
     fn the_spectra_agree_with_the_reference() {
         let reference = reference();
-        let (atol, rtol) = (number(&reference, "atol"), number(&reference, "rtol"));
+        let (atol, rtol) = (
+            crate::testing::number(entry(&reference, "atol")),
+            crate::testing::number(entry(&reference, "rtol")),
+        );
         for impurity_case in [false, true] {
             let name = if impurity_case { "siam" } else { "hubbard" };
-            let data = &reference[name];
+            let data = entry(&reference, name);
             let (initial, last, cores) = case(impurity_case, number(data, "beta"));
             let opts = XpsOpts {
                 omega: numbers(data, "omega"),
@@ -429,15 +428,13 @@ mod tests {
                 worst <= 0.0,
                 "{name}: the spectrum misses the reference by {worst}"
             );
-            let theirs: Vec<(f64, f64)> = data["lines"]
-                .as_array()
-                .expect("the lines")
+            let theirs: Vec<(f64, f64)> = list(entry(table(data), "lines"))
                 .iter()
                 .map(|line| {
-                    let pair = line.as_array().expect("a line");
+                    let pair = list(line);
                     (
-                        pair[0].as_f64().expect("a position"),
-                        pair[1].as_f64().expect("a weight"),
+                        crate::testing::number(&pair[0]),
+                        crate::testing::number(&pair[1]),
                     )
                 })
                 .collect();
@@ -466,8 +463,8 @@ mod tests {
     fn the_integral_is_the_occupation() {
         for impurity_case in [false, true] {
             let name = if impurity_case { "siam" } else { "hubbard" };
-            let reference = &reference()[name];
-            let (initial, last, cores) = case(impurity_case, number(reference, "beta"));
+            let beta = number(entry(&reference(), name), "beta");
+            let (initial, last, cores) = case(impurity_case, beta);
             let all = lines(&initial, &last, &cores, 0.0);
             let grid = wide(
                 all.first().expect("a line").0 - 1.0,

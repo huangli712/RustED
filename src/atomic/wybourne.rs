@@ -145,7 +145,11 @@ pub fn cubic_f_wybourne(b4: f64, b6: f64) -> Result<Wybourne, Error> {
 mod tests {
     use super::*;
 
-    use crate::testing::{deviation, eigenvalues, values_close};
+    use fir::toml::{Table, Value, parse};
+
+    use crate::testing::{
+        along, deviation, eigenvalues, entry, list, number, numbers, tables, values_close,
+    };
 
     use crate::atomic::shell::real_basis_transform;
 
@@ -154,53 +158,34 @@ mod tests {
     use crate::atomic::field::crystal_field;
 
     /// The reference of `ref_cf.py`.
-    const REFERENCE: &str = include_str!("../../tests/fixtures/cf_f.json");
+    const REFERENCE: &str = include_str!("../../tests/fixtures/cf_f.toml");
 
     /// The reference of the crystal field in the form of Wybourne.
-    fn reference() -> serde_json::Value {
-        serde_json::from_str(REFERENCE).expect("the reference parses")
+    fn reference() -> Table {
+        parse(REFERENCE).expect("the reference parses")
     }
 
     /// The matrix of the `value`, the lists of its entries `[Re, Im]`.
-    fn dense(value: &serde_json::Value) -> Matrix {
-        let rows = value.as_array().expect("rows");
+    fn dense(value: &Value) -> Matrix {
+        let rows = list(value);
         let mut found = Matrix::zeros(rows.len());
         for (i, row) in rows.iter().enumerate() {
-            let row = row.as_array().expect("a row");
+            let row = list(row);
             assert_eq!(row.len(), rows.len());
-            for (j, entry) in row.iter().enumerate() {
-                let pair = entry.as_array().expect("an entry");
-                found.set(
-                    i,
-                    j,
-                    Complex::new(
-                        pair[0].as_f64().expect("the real part"),
-                        pair[1].as_f64().expect("the imaginary part"),
-                    ),
-                );
+            for (j, cell) in row.iter().enumerate() {
+                let pair = list(cell);
+                found.set(i, j, Complex::new(number(&pair[0]), number(&pair[1])));
             }
         }
         found
     }
 
-    /// The list of the `value`.
-    fn list(value: &serde_json::Value) -> Vec<f64> {
-        value
-            .as_array()
-            .expect("a list")
-            .iter()
-            .map(|x| x.as_f64().expect("a number"))
-            .collect()
-    }
-
     /// The terms `(k, q, Re, Im)` of the `value` of the reference.
-    fn terms(value: &serde_json::Value) -> Vec<(usize, isize, f64, f64)> {
-        value
-            .as_array()
-            .expect("terms")
+    fn terms(value: &Value) -> Vec<(usize, isize, f64, f64)> {
+        list(value)
             .iter()
             .map(|term| {
-                let term = list(term);
+                let term = numbers(term);
                 (term[0] as usize, term[1] as isize, term[2], term[3])
             })
             .collect()
@@ -255,21 +240,21 @@ mod tests {
     fn the_wybourne_field_is_the_numerical_integral() {
         let reference = reference();
         let (atol, rtol) = (
-            reference["atol"].as_f64().expect("atol"),
-            reference["rtol"].as_f64().expect("rtol"),
+            number(entry(&reference, "atol")),
+            number(entry(&reference, "rtol")),
         );
         let change = real_basis_transform(3);
         let mut worst = f64::NEG_INFINITY;
         let mut count = 0;
-        for case in reference["cases"].as_array().expect("the cases") {
+        for case in tables(entry(&reference, "cases")) {
             let w = Wybourne {
                 l: 3,
-                terms: terms(&case["terms"]),
+                terms: terms(entry(case, "terms")),
             };
             let found = crystal_field_wybourne(&w).expect("the field");
             let back = change.matmul(&found).matmul(&change.adjoint());
-            for (a, b) in [(&found, &case["real"]), (&back, &case["complex"])] {
-                let value = miss(a, &dense(b), atol, rtol);
+            for (a, name) in [(&found, "real"), (&back, "complex")] {
+                let value = miss(a, &dense(entry(case, name)), atol, rtol);
                 worst = worst.max(value);
                 assert!(value <= 0.0, "the case {count}: {value}");
             }
@@ -323,13 +308,15 @@ mod tests {
         let reference = reference();
         // the linear form `parameters` of the reference, at the `values`
         let form = |part: &str, names: &[&str], values: &[f64]| -> Vec<f64> {
-            let width = list(&reference[part]["parameters"][names[0]]).len();
+            let width = numbers(along(&reference, &[part, "parameters", names[0]])).len();
             (0..width)
                 .map(|k| {
                     names
                         .iter()
                         .zip(values)
-                        .map(|(name, value)| list(&reference[part]["parameters"][name])[k] * value)
+                        .map(|(name, value)| {
+                            numbers(along(&reference, &[part, "parameters", *name]))[k] * value
+                        })
                         .sum()
                 })
                 .collect()
@@ -352,15 +339,12 @@ mod tests {
                 .iter()
                 .zip([ten_dq, ds, dt])
                 .map(|(name, value)| {
-                    reference["d_tetragonal"]["shift"][name]
-                        .as_f64()
-                        .expect("a shift")
-                        * value
+                    number(along(&reference, &["d_tetragonal", "shift", *name])) * value
                 })
                 .sum();
             assert!((mean(&theirs) - shift).abs() <= 1e-12);
         }
-        let rotation = dense(&reference["d_trigonal"]["rotation"]);
+        let rotation = dense(along(&reference, &["d_trigonal", "rotation"]));
         let mut unit = rotation.adjoint().matmul(&rotation);
         for i in 0..5 {
             unit.add_to(i, i, Complex::from(-1.0));

@@ -8,6 +8,7 @@
 
 use fir::complex::Complex;
 use fir::math::{max_abs_diff, max_abs_diff_real};
+use fir::toml::{Table, Value};
 
 use rusted::basis::{Factor, FactorId, Space, Spin};
 use rusted::dense::Matrix;
@@ -288,6 +289,42 @@ fn what_cannot_be_solved_is_refused() {
     assert!(matches!(refused, Error::InvalidInput(_)), "{refused}");
 }
 
+/// The value of the key `name` of the table of a fixture.
+fn entry<'a>(table: &'a Table, name: &str) -> &'a Value {
+    table.get(name).expect("the key of the fixture")
+}
+
+/// The value at the `path` of the table of a fixture, its keys one after
+/// the other.
+fn along<'a>(table: &'a Table, path: &[&str]) -> &'a Value {
+    table.lookup(path).expect("the keys of the fixture")
+}
+
+/// The items of the list `value`.
+fn list(value: &Value) -> &[Value] {
+    match value {
+        Value::Array(items) => items,
+        other => panic!("a list, not {}", other.type_name()),
+    }
+}
+
+/// The number `value`, a float or an integer.
+fn number(value: &Value) -> f64 {
+    match value {
+        Value::Float(found) => *found,
+        Value::Integer(found) => *found as f64,
+        other => panic!("a number, not {}", other.type_name()),
+    }
+}
+
+/// The non-negative integer `value`.
+fn whole(value: &Value) -> usize {
+    match value {
+        Value::Integer(found) if *found >= 0 => *found as usize,
+        other => panic!("a non-negative integer, not {}", other.type_name()),
+    }
+}
+
 /// The scale case of the fixture `name`: the single impurity Anderson
 /// model it describes, the model and its reference read from the file,
 /// solved on a basis of `krylov` vectors, against the Green's function
@@ -299,24 +336,17 @@ fn what_cannot_be_solved_is_refused() {
 fn scale_case(name: &str, krylov: usize) {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/");
     let text = std::fs::read_to_string(format!("{path}{name}")).expect("the fixture");
-    let fixture: serde_json::Value = serde_json::from_str(&text).expect("the JSON");
-    let levels: Vec<(f64, f64)> = fixture["model"]["levels"]
-        .as_array()
-        .expect("the levels")
+    let fixture = fir::toml::parse(&text).expect("the TOML");
+    let levels: Vec<(f64, f64)> = list(along(&fixture, &["model", "levels"]))
         .iter()
-        .map(|level| {
-            (
-                level[0].as_f64().expect("the energy"),
-                level[1].as_f64().expect("the weight"),
-            )
-        })
+        .map(|level| (number(&list(level)[0]), number(&list(level)[1])))
         .collect();
     let (beta, u, mu) = (
-        fixture["model"]["beta"].as_f64().expect("beta"),
-        fixture["model"]["u"].as_f64().expect("u"),
-        fixture["model"]["mu"].as_f64().expect("mu"),
+        number(along(&fixture, &["model", "beta"])),
+        number(along(&fixture, &["model", "u"])),
+        number(along(&fixture, &["model", "mu"])),
     );
-    let count = fixture["points"].as_u64().expect("the points") as usize;
+    let count = whole(entry(&fixture, "points"));
     let model = Model::new(&levels, count);
     let mut input = model.input(&[], 0.0, beta);
     input.mu = mu;
@@ -325,7 +355,7 @@ fn scale_case(name: &str, krylov: usize) {
         vec![Elem::Number(model.modes[0]), Elem::Number(model.modes[1])],
     );
     let solver = LanczosSolver {
-        cutoff: fixture["threshold"].as_f64().expect("the threshold"),
+        cutoff: number(entry(&fixture, "threshold")),
         max_states: 1 << 18,
         krylov,
         ..Default::default()
@@ -338,11 +368,9 @@ fn scale_case(name: &str, krylov: usize) {
     let reference: Vec<[Complex; 2]> = (0..count)
         .map(|k| {
             std::array::from_fn(|a| {
-                let cell = &fixture["g_iw"][2 * k + a][a];
-                Complex::new(
-                    cell[0].as_f64().expect("the real part"),
-                    cell[1].as_f64().expect("the imaginary part"),
-                )
+                let g_iw = list(entry(&fixture, "g_iw"));
+                let cell = list(&list(&g_iw[2 * k + a])[a]);
+                Complex::new(number(&cell[0]), number(&cell[1]))
             })
         })
         .collect();
@@ -362,9 +390,9 @@ fn scale_case(name: &str, krylov: usize) {
         .map(|matrix| (matrix.get(0, 1) + matrix.get(1, 0)).abs())
         .fold(0.0f64, f64::max);
     let number = (0..2)
-        .map(|a| (found.occupations[a] - fixture["occupations"][a].as_f64().expect("n")).abs())
+        .map(|a| (found.occupations[a] - number(&list(entry(&fixture, "occupations"))[a])).abs())
         .fold(0.0f64, f64::max);
-    let origins = fixture["origins"].as_u64().expect("the origins");
+    let origins = whole(entry(&fixture, "origins"));
     eprintln!(
         "{name}: {elapsed:.2} s, {} states kept for {origins} origins in the reference, \
 {:.3e} left out, capped {}, max residual {:.3e}, asymmetry {:.3e}, {} products; \
@@ -389,7 +417,7 @@ the Green's function {green:.3e}, the off-diagonal {off:.3e}, the occupations {n
 
 /// Six bath levels per spin: twelve bath modes and the impurity, 16,384
 /// states in the sectors of the particle numbers, the largest of 1,225
-/// states. `tests/fixtures/dmft_lanczos_six.json` is the Green's
+/// states. `tests/fixtures/dmft_lanczos_six.toml` is the Green's
 /// function of the model by dense linear algebra over the states of
 /// weight at least `1e-10`. The resolvents need a basis of 400 vectors
 /// to be certified at `1e-10`: with the 200 of the default the worst
@@ -397,18 +425,18 @@ the Green's function {green:.3e}, the off-diagonal {off:.3e}, the occupations {n
 #[test]
 #[ignore = "about ten minutes, run in release"]
 fn six_bath_levels_agree_with_the_dense_diagonalization() {
-    scale_case("dmft_lanczos_six.json", 400);
+    scale_case("dmft_lanczos_six.toml", 400);
 }
 
 /// Eight bath levels per spin: sixteen bath modes and the impurity,
 /// 262,144 states in the sectors of the particle numbers, the largest of
 /// 15,876 states, the cluster of nine levels of Liebsch and Ishida.
-/// `tests/fixtures/dmft_lanczos.json` is the Green's function of the
+/// `tests/fixtures/dmft_lanczos.toml` is the Green's function of the
 /// model by dense linear algebra over the states of weight at least
 /// `1e-10`, in two hours; the solver needs a basis of 512 vectors there.
 /// About three quarters of an hour: run in release.
 #[test]
 #[ignore = "about an hour, run in release"]
 fn eight_bath_levels_agree_with_the_dense_diagonalization() {
-    scale_case("dmft_lanczos.json", 512);
+    scale_case("dmft_lanczos.toml", 512);
 }

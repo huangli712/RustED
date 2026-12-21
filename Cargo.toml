@@ -16,9 +16,6 @@ parallel = ["dep:rayon"]
 rayon = { version = "1.12", optional = true }
 fir = { path = "../Fir" }
 
-[dev-dependencies]
-serde_json = "1"
-
 [lints.clippy]
 all = "warn"
 

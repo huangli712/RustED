@@ -37,7 +37,7 @@ const Q4: [f64; 8] = [
 /// The lower half plane comes from `w(z) = 2 e^{-z^2} - w(-z)`, which
 /// overflows below `Im z ~ -27`, where `e^{-z^2}` does. The relative
 /// error is of the order of `1e-4`: `3.8e-5` at most over the two
-/// hundred points of `tests/fixtures/lineshape.json`, `4.5e-5` at
+/// hundred points of `tests/fixtures/lineshape.toml`, `4.5e-5` at
 /// `z = 1 + 0.02 i`; it grows below `Im z ~ 1e-6`.
 pub(super) fn faddeeva(z: Complex) -> Complex {
     if z.im < 0.0 {
@@ -75,15 +75,14 @@ fn horner(z: Complex, coefficients: &[f64]) -> Complex {
 mod tests {
     use std::f64::consts::PI;
 
-    use serde_json::Value;
+    use fir::toml::{Table, parse};
 
     use super::*;
-    use crate::testing::numbers;
+    use crate::testing::{along, list, number, numbers};
 
-    /// The fixture of SciPy, `tests/fixtures/lineshape.json`.
-    fn fixture() -> Value {
-        serde_json::from_str(include_str!("../../tests/fixtures/lineshape.json"))
-            .expect("lineshape.json")
+    /// The fixture of SciPy, `tests/fixtures/lineshape.toml`.
+    fn fixture() -> Table {
+        parse(include_str!("../../tests/fixtures/lineshape.toml")).expect("lineshape.toml")
     }
 
     /// The distance of `found` from `expected` in tolerances: the
@@ -103,8 +102,14 @@ mod tests {
     #[test]
     fn the_function_agrees_with_scipy() {
         let data = fixture();
-        let (xs, ys) = (numbers(&data["w"]["x"]), numbers(&data["w"]["y"]));
-        let (re, im) = (numbers(&data["w"]["re"]), numbers(&data["w"]["im"]));
+        let (xs, ys) = (
+            numbers(along(&data, &["w", "x"])),
+            numbers(along(&data, &["w", "y"])),
+        );
+        let (re, im) = (
+            numbers(along(&data, &["w", "re"])),
+            numbers(along(&data, &["w", "im"])),
+        );
         assert_eq!(re.len(), xs.len() * ys.len());
         let mut worst = (0.0, Complex::ZERO);
         for (iy, &y) in ys.iter().enumerate() {
@@ -119,15 +124,9 @@ mod tests {
         }
         assert!(worst.0 <= 1.0, "{} tolerances at {}", worst.0, worst.1);
 
-        let probe = &data["probe"];
-        let expected = Complex::new(
-            probe["w"][0].as_f64().expect("re"),
-            probe["w"][1].as_f64().expect("im"),
-        );
-        let found = faddeeva(Complex::new(
-            probe["z"][0].as_f64().expect("x"),
-            probe["z"][1].as_f64().expect("y"),
-        ));
+        let (w, z) = (along(&data, &["probe", "w"]), along(&data, &["probe", "z"]));
+        let expected = Complex::new(number(&list(w)[0]), number(&list(w)[1]));
+        let found = faddeeva(Complex::new(number(&list(z)[0]), number(&list(z)[1])));
         let relative = (found - expected).abs() / expected.abs();
         assert!(
             (4.4e-5..=4.6e-5).contains(&relative),
@@ -140,7 +139,10 @@ mod tests {
     #[test]
     fn the_lower_half_plane_is_the_reflection() {
         let data = fixture();
-        let (xs, ys) = (numbers(&data["w"]["x"]), numbers(&data["w"]["y"]));
+        let (xs, ys) = (
+            numbers(along(&data, &["w", "x"])),
+            numbers(along(&data, &["w", "y"])),
+        );
         let mut worst: f64 = 0.0;
         for &y in &ys {
             for &x in &xs {

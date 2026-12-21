@@ -134,16 +134,15 @@ mod tests {
 
     use fir::math::{lorentzian, trapezoid};
 
-    use crate::testing::numbers;
+    use crate::testing::{entry, number, numbers, tables};
 
     use std::f64::consts::PI;
 
-    use serde_json::Value;
+    use fir::toml::{Table, parse};
 
-    /// The fixture of SciPy, `tests/fixtures/lineshape.json`.
-    fn lineshape() -> Value {
-        serde_json::from_str(include_str!("../../tests/fixtures/lineshape.json"))
-            .expect("lineshape.json")
+    /// The fixture of SciPy, `tests/fixtures/lineshape.toml`.
+    fn lineshape() -> Table {
+        parse(include_str!("../../tests/fixtures/lineshape.toml")).expect("lineshape.toml")
     }
 
     /// The Gaussian of unit integral.
@@ -153,14 +152,14 @@ mod tests {
 
     /// A case of the fixture: its Voigt profile, its regular grid and
     /// the values of SciPy on it.
-    fn profile(case: &Value) -> (Broadening, Vec<f64>, Vec<f64>) {
+    fn profile(case: &Table) -> (Broadening, Vec<f64>, Vec<f64>) {
         let broadening = Broadening::Voigt {
-            sigma: case["sigma"].as_f64().expect("sigma"),
-            gamma: case["gamma"].as_f64().expect("gamma"),
+            sigma: number(entry(case, "sigma")),
+            gamma: number(entry(case, "gamma")),
         };
-        let start = case["start"].as_f64().expect("start");
-        let step = case["step"].as_f64().expect("step");
-        let values = numbers(&case["value"]);
+        let start = number(entry(case, "start"));
+        let step = number(entry(case, "step"));
+        let values = numbers(entry(case, "value"));
         let grid: Vec<f64> = (0..values.len()).map(|k| start + step * k as f64).collect();
         (broadening, grid, values)
     }
@@ -169,7 +168,7 @@ mod tests {
     #[test]
     fn the_voigt_profile_agrees_with_scipy() {
         let data = lineshape();
-        let cases = data["voigt"].as_array().expect("the cases");
+        let cases = tables(entry(&data, "voigt"));
         assert_eq!(cases.len(), 2);
         let mut worst: f64 = 0.0;
         for case in cases {
@@ -199,7 +198,7 @@ mod tests {
         assert!(worst <= 1e-4, "against the Gaussian on |x| <= 3: {worst:e}");
         // the exact profile parts from the Gaussian at `x = 3` already
         let data = lineshape();
-        let (_, grid, values) = profile(&data["voigt"][0]);
+        let (_, grid, values) = profile(&tables(entry(&data, "voigt"))[0]);
         let k = 220;
         let relative = (values[k] - gaussian(grid[k], 1.0)).abs() / gaussian(grid[k], 1.0);
         assert!(
@@ -232,12 +231,12 @@ mod tests {
     #[test]
     fn the_voigt_profile_is_of_unit_integral() {
         let data = lineshape();
-        let cases = data["area"].as_array().expect("the cases");
+        let cases = tables(entry(&data, "area"));
         assert_eq!(cases.len(), 2);
         for case in cases {
             let (broadening, grid, values) = profile(case);
-            let gamma = case["gamma"].as_f64().expect("gamma");
-            let step = case["step"].as_f64().expect("step");
+            let gamma = number(entry(case, "gamma"));
+            let step = number(entry(case, "step"));
             let end = grid[grid.len() - 1];
             let tail = 1. - (2. / PI) * (end / gamma).atan();
             let reference = trapezoid(&values, step) + tail;

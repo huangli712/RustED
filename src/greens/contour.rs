@@ -250,7 +250,7 @@ pub fn contour_green(
 mod tests {
     use super::*;
 
-    use serde_json::Value;
+    use fir::toml::parse;
 
     use crate::basis::{FactorId, Spin};
     use crate::greens::LehmannOpts;
@@ -258,7 +258,7 @@ mod tests {
 
     use crate::greens::lehmann_single;
     use crate::models::hubbard_dimer;
-    use crate::testing::thermal;
+    use crate::testing::{entry, list, number, tables, text, thermal};
 
     /// The channels of the fixture: the mode 0 with itself and with the
     /// mode 2, the spin up of the site 0 with the spin up of the site 1.
@@ -468,21 +468,27 @@ mod tests {
         }
     }
 
-    /// The fixture of the definition, `tests/fixtures/contour.json` by
+    /// The fixture of the definition, `tests/fixtures/contour.toml` by
     /// `ref_contour.py`: the dimer diagonalized by
     /// numpy, `c(z)` an explicit matrix for each of its complex times,
     /// the trace and the ordering taken literally, on the nine pairs of
     /// branches and three pairs of points each.
     #[test]
     fn the_contour_agrees_with_the_definition_by_dense_matrices() {
-        let fixture: Value =
-            serde_json::from_str(include_str!("../../tests/fixtures/contour.json"))
-                .expect("contour.json");
-        assert_eq!(fixture["t"].as_f64(), Some(0.5));
-        assert_eq!(fixture["u"].as_f64(), Some(1.0));
-        assert_eq!(fixture["mu"].as_f64(), Some(0.3));
-        let beta = fixture["beta"].as_f64().expect("beta");
-        assert_eq!(fixture["channels"], serde_json::json!([[0, 0], [0, 2]]));
+        let fixture =
+            parse(include_str!("../../tests/fixtures/contour.toml")).expect("contour.toml");
+        assert_eq!(number(entry(&fixture, "t")), 0.5);
+        assert_eq!(number(entry(&fixture, "u")), 1.0);
+        assert_eq!(number(entry(&fixture, "mu")), 0.3);
+        let beta = number(entry(&fixture, "beta"));
+        let channels = list(entry(&fixture, "channels"));
+        let indices = |k: usize| -> Vec<usize> {
+            list(&channels[k])
+                .iter()
+                .map(|value| number(value) as usize)
+                .collect()
+        };
+        assert_eq!((indices(0), indices(1)), (vec![0, 0], vec![0, 2]));
         let lehmann = dimer(beta);
         let branch = |name: &str| match name {
             "Forward" => ContourBranch::Forward,
@@ -490,24 +496,20 @@ mod tests {
             "Imaginary" => ContourBranch::Imaginary,
             other => panic!("no branch {other}"),
         };
-        let number = |value: &Value| value.as_f64().expect("a number");
-        let cases = fixture["cases"].as_array().expect("the cases");
+        let cases = tables(entry(&fixture, "cases"));
         assert_eq!(cases.len(), 27);
         let mut worst = 0.0f64;
         let mut count = 0usize;
         for case in cases {
-            let names = case["branches"].as_array().expect("the branches");
-            let (b1, b2) = (
-                branch(names[0].as_str().expect("a branch")),
-                branch(names[1].as_str().expect("a branch")),
-            );
-            let times = case["times"].as_array().expect("the times");
+            let names = list(entry(case, "branches"));
+            let (b1, b2) = (branch(text(&names[0])), branch(text(&names[1])));
+            let times = list(entry(case, "times"));
             let (t1, t2) = (number(&times[0]), number(&times[1]));
-            let values = case["values"].as_array().expect("the values");
+            let values = list(entry(case, "values"));
             assert_eq!(values.len(), CHANNELS.len());
             for (n, &(a, b)) in CHANNELS.iter().enumerate() {
                 let found = contour_green(&lehmann, a, b, b1, t1, b2, t2).expect("component");
-                let pair = values[n].as_array().expect("a value");
+                let pair = list(&values[n]);
                 let expected = Complex::new(number(&pair[0]), number(&pair[1]));
                 worst = worst.max((found - expected).abs());
                 count += 1;
