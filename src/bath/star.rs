@@ -7,6 +7,7 @@
 //
 
 use fir::complex::Complex;
+use fir::math::max_abs_real;
 
 use crate::error::Error;
 
@@ -115,7 +116,7 @@ impl Bath {
 pub(super) fn tridiagonalize(grid: &[f64], weights: &[f64]) -> (Vec<f64>, Vec<f64>) {
     let size = grid.len();
     let norm = weights.iter().sum::<f64>().sqrt();
-    let scale = grid.iter().fold(1.0f64, |high, &eps| high.max(eps.abs()));
+    let scale = max_abs_real(grid).max(1.0);
     let mut current: Vec<f64> = weights.iter().map(|w| w.sqrt() / norm).collect();
     let mut previous = vec![0.0; size];
     let mut basis: Vec<Vec<f64>> = Vec::new();

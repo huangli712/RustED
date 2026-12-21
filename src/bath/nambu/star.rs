@@ -7,6 +7,7 @@
 //
 
 use fir::complex::Complex;
+use fir::math::max_abs;
 
 use crate::dense::Matrix;
 use crate::error::Error;
@@ -27,10 +28,7 @@ pub(crate) const MERGE: f64 = 1e-12;
 
 /// The largest absolute entry of the matrix.
 pub(super) fn largest(matrix: &Matrix) -> f64 {
-    matrix
-        .raw()
-        .iter()
-        .fold(0.0f64, |high, z| high.max(z.abs()))
+    max_abs(matrix.raw())
 }
 
 /// The eigenvalues and the eigenvectors of the Hermitian part of the

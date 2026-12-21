@@ -10,6 +10,7 @@
 use std::f64::consts::PI;
 
 use fir::complex::Complex;
+use fir::math::max_abs_real;
 
 use crate::bath::Bath;
 use crate::dense::Matrix;
@@ -192,9 +193,7 @@ pub(super) fn step(jacobian: &[f64], residuals: &[f64], lambda: f64) -> Result<V
         })
         .collect();
     let (values, vectors) = eigh(&normal)?;
-    let largest = values
-        .iter()
-        .fold(0.0f64, |high, value| high.max(value.abs()));
+    let largest = max_abs_real(&values);
     Ok(spectral_solve(&values, &vectors, &right, |value| {
         value > RANK_CUTOFF * largest
     })
