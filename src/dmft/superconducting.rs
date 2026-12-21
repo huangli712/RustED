@@ -6,6 +6,7 @@
 //
 
 use fir::complex::Complex;
+use fir::math::max_abs;
 
 use crate::basis::FactorId;
 use crate::dense::Matrix;
@@ -272,10 +273,7 @@ pub fn bethe_sc_dmft(
             2 * orbitals,
         )?;
         let pairing: Vec<Matrix> = new_weiss.iter().map(|m| corner(m, 0, 1)).collect();
-        let order = pairing[0]
-            .raw()
-            .iter()
-            .fold(0.0f64, |high, z| high.max(z.abs()));
+        let order = max_abs(pairing[0].raw());
         let target: Vec<Matrix> = new_weiss.iter().map(upper).collect();
         let residual = distance(&target, &seen);
         steps.push(ScDmftStep {

@@ -256,7 +256,7 @@ mod tests {
 
     use fir::rng::{Rng as _, Xorshift64};
 
-    use fir::math::{linspace, max_abs_diff};
+    use fir::math::{linspace, max_abs_diff, max_abs_diff_real};
 
     /// Random rows of `cols` terms each.
     fn random_rows(beta: f64, rows: usize, cols: usize, rng: &mut Xorshift64) -> Vec<Row> {
@@ -314,11 +314,7 @@ mod tests {
             for eta in [0.05, 0.5] {
                 let a = exact.spectral_function(&omegas, eta).expect("exact");
                 let b = terms.spectral_function(&omegas, eta).expect("approximated");
-                let error = a
-                    .iter()
-                    .zip(&b)
-                    .map(|(x, y)| (x - y).abs())
-                    .fold(0.0, f64::max);
+                let error = max_abs_diff_real(&a, &b);
                 assert!(
                     error <= terms.spectral_error(eta) * (1.0 + 1e-12) + 1e-15,
                     "spectral, tolerances ({pole_tol}, {coeff_tol}), eta {eta}: {error} > {}",
@@ -352,13 +348,11 @@ mod tests {
         };
         let terms = build(beta, z, rows, &opts).expect("merged");
         let omegas: Vec<f64> = (-2000..=2000).map(|k| pole + k as f64 * 1e-4).collect();
-        let error = exact
-            .spectral_function(&omegas, eta)
-            .expect("exact")
-            .iter()
-            .zip(terms.spectral_function(&omegas, eta).expect("merged"))
-            .map(|(x, y)| (x - y).abs())
-            .fold(0.0, f64::max);
+        let merged = terms.spectral_function(&omegas, eta).expect("merged");
+        let error = max_abs_diff_real(
+            &exact.spectral_function(&omegas, eta).expect("exact"),
+            &merged,
+        );
         let bound = terms.spectral_error(eta);
         assert!(
             error > 0.25 * bound,

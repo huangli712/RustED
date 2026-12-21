@@ -7,6 +7,7 @@
 //
 
 use fir::complex::Complex;
+use fir::math::nan_max;
 
 use crate::dense::Matrix;
 
@@ -21,9 +22,7 @@ pub(super) fn distance(a: &[Matrix], b: &[Matrix]) -> f64 {
             for j in 0..x.ncols() {
                 let change = (x.get(i, j) - y.get(i, j)).abs() / (1.0 + y.get(i, j).abs());
                 // a change that is not a number is kept, `max` would drop it
-                if change.is_nan() || change > largest {
-                    largest = change;
-                }
+                largest = nan_max(largest, change);
             }
         }
     }

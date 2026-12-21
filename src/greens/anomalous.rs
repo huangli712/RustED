@@ -249,6 +249,8 @@ pub fn anomalous_single(ts: &ThermalState, opts: AnomalousOpts) -> Result<Anomal
 mod tests {
     use super::*;
 
+    use fir::math::max_abs_diff;
+
     use crate::basis::{Sector, Space, Spin};
     use crate::blocks::BlockBasis;
     use crate::diagonalization::DiagOpts;
@@ -298,16 +300,6 @@ mod tests {
         ThermalState::new(diag, beta).expect("thermal state")
     }
 
-    /// The largest distance of the values `found` to the values
-    /// `expected`.
-    fn distance(found: &[Complex], expected: &[Complex]) -> f64 {
-        found
-            .iter()
-            .zip(expected)
-            .map(|(x, y)| (*x - *y).abs())
-            .fold(0.0, f64::max)
-    }
-
     /// The two parity blocks and the whole space as one block give the
     /// same functions.
     #[test]
@@ -326,10 +318,13 @@ mod tests {
         for (a, b) in [(0, 1), (1, 0)] {
             let found = parity.tau(a, b, &grid).expect("tau");
             let expected = whole.tau(a, b, &grid).expect("tau");
-            assert!(distance(&found, &expected) < 1e-13, "F(tau), ({a}, {b})");
+            assert!(
+                max_abs_diff(&found, &expected) < 1e-13,
+                "F(tau), ({a}, {b})"
+            );
             let found = parity.imfreq(a, b, &[-3, 0, 7]).expect("imfreq");
             let expected = whole.imfreq(a, b, &[-3, 0, 7]).expect("imfreq");
-            assert!(distance(&found, &expected) < 1e-13, "F(iw), ({a}, {b})");
+            assert!(max_abs_diff(&found, &expected) < 1e-13, "F(iw), ({a}, {b})");
         }
     }
 
@@ -358,22 +353,22 @@ mod tests {
         let (a, b) = (FactorId::new(0), FactorId::new(1));
         let found = anomalous.tau(0, 1, &[0.0]).expect("tau");
         let expected = [-value(vec![Elem::Annihilate(a), Elem::Annihilate(b)])];
-        assert!(distance(&found, &expected) < 1e-14, "F(0+)");
+        assert!(max_abs_diff(&found, &expected) < 1e-14, "F(0+)");
         let found = anomalous.tau(0, 1, &[beta]).expect("tau");
         let expected = [-value(vec![Elem::Annihilate(b), Elem::Annihilate(a)])];
-        assert!(distance(&found, &expected) < 1e-14, "F(beta-)");
+        assert!(max_abs_diff(&found, &expected) < 1e-14, "F(beta-)");
         let found = anomalous.tau_dagger(0, 1, &[0.0]).expect("tau");
         let expected = [-value(vec![Elem::Create(a), Elem::Create(b)])];
-        assert!(distance(&found, &expected) < 1e-14, "F^dag(0+)");
+        assert!(max_abs_diff(&found, &expected) < 1e-14, "F^dag(0+)");
         let found = anomalous.tau_dagger(0, 1, &[beta]).expect("tau");
         let expected = [-value(vec![Elem::Create(b), Elem::Create(a)])];
-        assert!(distance(&found, &expected) < 1e-14, "F^dag(beta-)");
+        assert!(max_abs_diff(&found, &expected) < 1e-14, "F^dag(beta-)");
 
         for k in 0..=20 {
             let tau = beta * f64::from(k) / 20.0;
             let found = anomalous.tau(1, 0, &[tau]).expect("tau");
             let expected = anomalous.tau(0, 1, &[beta - tau]).expect("tau");
-            assert!(distance(&found, &expected) < 1e-14, "tau {tau}");
+            assert!(max_abs_diff(&found, &expected) < 1e-14, "tau {tau}");
         }
     }
 
