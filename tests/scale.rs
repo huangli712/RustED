@@ -450,7 +450,7 @@ fn heisenberg_l26_ftlm() {
     // whole sector, `4e-7` above the ground state here, where 50 steps
     // on the orbits of the momentum `pi` reach `3e-13`: a Ritz value of
     // that space, not a converged eigenvalue, and the same with the
-    // bases kept as with the free recurrence (benches/log.md).
+    // bases kept as with the free recurrence.
     for found in &found {
         let excess = found.emin - REF_HEISENBERG;
         assert!(

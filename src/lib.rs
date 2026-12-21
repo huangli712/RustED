@@ -72,9 +72,9 @@
 //! sector into blocks, `atomic` the angular momentum algebra, crystal
 //! fields, Coulomb tensors and atomic data, `models` the Hubbard,
 //! Kanamori, spin, Kondo, spin-boson and impurity models,
-//! `lindblad` the Lindblad master equation, `spectroscopy` the X-ray
-//! spectra, `bath` the discretizations, the fits and the symmetries of a
-//! star bath, `solver` the impurity solvers, `dmft` the mean-field loop.
+//! `spectroscopy` the X-ray spectra, `bath` the discretizations, the fits
+//! and the symmetries of a star bath, `solver` the impurity solvers,
+//! `dmft` the mean-field loop.
 //! The executable `rusted` takes the commands `dmft`, `impurity`,
 //! `spin`, `quench` and `xas` from `src/cli`; `rusted dmft` picks its
 //!   impurity solver by `--solver`.
@@ -141,9 +141,6 @@ pub mod iterative;
 /// share: its blocks, budgets, jumps, parts, estimates and the types of
 /// the call.
 pub mod krylov;
-
-/// The Lindblad master equation and its adaptive integration.
-pub mod lindblad;
 
 /// Line shapes of the spectra and the Faddeeva function behind the Voigt
 /// profile.

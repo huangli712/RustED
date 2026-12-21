@@ -29,7 +29,7 @@
 //!
 //! The references come from `ref_phase2.py`, independent of RustED
 //! (numpy and scipy), removed from the repository; its output is kept
-//! in `benches/log.md`. Every case prints the quantities of its gates, its
+//! here as constants. Every case prints the quantities of its gates, its
 //! seconds and its peak resident memory, which must stay under 8 GiB,
 //! and asserts them. No gate is set on the seconds. The cases that take
 //! minutes, `ltlm_heisenberg_l22`, `momentum2d_hubbard_square4x4`,
@@ -726,7 +726,7 @@ fn conductivity_hubbard_l12_pi() {
 /// at `beta = 20`, two low states kept and four Gaussian start vectors
 /// of a Krylov space of 40, in a budget of 6 GiB. No reference: the
 /// states kept and the estimates are printed, and must be finite. Run it
-/// by hand when needed and record its seconds in `benches/log.md`.
+/// by hand when needed.
 #[test]
 #[ignore = "tens of minutes in release: 10,400,600 states; written only, not run"]
 fn ltlm_heisenberg_l26() {
@@ -790,7 +790,7 @@ fn ltlm_heisenberg_l26() {
 /// of 40, in a budget of 6 GiB, the ground state searched in a budget of
 /// 5 GiB as in `tests/scale.rs`. No reference on the spectrum: its
 /// integral and its largest value are printed, and must be finite. Run
-/// it by hand when needed and record its seconds in `benches/log.md`.
+/// it by hand when needed.
 #[test]
 #[ignore = "tens of minutes in release: 10,400,600 states; written only, not run"]
 fn dynamics_heisenberg_l26() {

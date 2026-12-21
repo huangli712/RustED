@@ -630,10 +630,10 @@ mod tests {
 
     /// The half-filled sector of the eight-site Hubbard chain, 12870
     /// states: twenty random starts of a Krylov dimension of 100, in
-    /// release, a timing for `benches/log.md`. Heavy: `cargo test
-    /// --release ftlm -- --ignored --nocapture`.
+    /// release, a timing. Heavy:
+    /// `cargo test --release ftlm -- --ignored --nocapture`.
     #[test]
-    #[ignore = "heavy: 12870 states, a timing for benches/log.md"]
+    #[ignore = "heavy: 12870 states"]
     fn the_half_filled_chain_of_eight_sites_in_release() {
         let (space, h) = hubbard(8, 1.0, 4.0, 2.0);
         let blocks = [BlockBasis::Fock(

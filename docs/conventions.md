@@ -1082,12 +1082,12 @@ thermal average.
 `eigh(a)` is `A = V diag(w) V^dag` of a Hermitian matrix: the eigenvalues
 in ascending order and the unitary of the eigenvectors. Cyclic Jacobi
 sweeps up to the order 3, Householder reduction to a tridiagonal matrix
-and implicit QL iterations with shifts above, a routing measured by
-`benches/eigh_threshold.rs`; under the feature `parallel` the rows of
-the reduction are shared among the threads, the results those of one
-thread bit for bit. `eigh_jacobi` and `eigh_householder` take one path
-whatever the order, `eigh_with_budget` the budget in place of the
-default 2 GiB.
+and implicit QL iterations with shifts above, a routing set by a timing
+of the two paths against the matrix order; under the feature `parallel`
+the rows of the reduction are shared among the threads, the results
+those of one thread bit for bit. `eigh_jacobi` and `eigh_householder`
+take one path whatever the order, `eigh_with_budget` the budget in
+place of the default 2 GiB.
 
  * An off-diagonal of the QL iterations is negligible below `EPSILON`
    times the sum of its two neighbours. A block that this test does
@@ -2073,8 +2073,7 @@ and takes the Matsubara data only.
   `NotConverged { iterations, residual }`. On the Bethe lattice of
   `t = 1` the largest deviation from the data relative to its largest
   entry is `7.3e-4` with three levels, `1.1e-5` with four, `1.1e-6`
-  with six, and stays near `1e-6` beyond: the numbers are in
-  `benches/log.md`.
+  with six, and stays near `1e-6` beyond.
 * What cannot be used fails with `InvalidInput`: the zero-temperature
   mode, imaginary-time data, anomalous data that do not match the normal
   ones or are not finite, a fitted bath without its number of levels or
@@ -2135,7 +2134,7 @@ occupations, the residual and the deviation of the bath.
   without a source keeps the anomalous part empty; the attractive
   Hubbard atom `U = -2` at `beta = 20` with a bath of one fitted level
   ends superconducting with the linear and with the Broyden mixing at
-  one fixed point (the numbers in `benches/log.md`).
+  one fixed point.
 ## Finite-temperature Lanczos impurity solver
 
 `LanczosSolver` (`src/solver/lanczos.rs`) is the impurity solver
@@ -2220,7 +2219,7 @@ where both take the Lanczos recursion.
   spectrum and ends within `6.0e-13`; six bath levels per spin, 16,384
   states, meet the dense diagonalization of the reference script within
   `5.3e-12` in nine minutes and eight, 262,144 states, within
-  `3.5e-11` in forty-six minutes (the numbers in `benches/log.md`).
+  `3.5e-11` in forty-six minutes.
 * `diagonalize_thermal` is not used: it takes the blocks in the order
   they are listed, and a block ends only when it is exhausted or the
   omitted weight over all the blocks is small, so the blocks listed

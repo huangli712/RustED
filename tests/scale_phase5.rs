@@ -8,9 +8,8 @@
 
 //! The case of about `1e7` states of the fifth segment. It is written
 //! and not run: there is no reference at this size, and the time and
-//! the memory it takes are not measured. Run it by hand when needed,
-//! `cargo test --release --test scale_phase5 -- --ignored --nocapture`,
-//! and record the seconds and the peak memory in `benches/log.md`.
+//! the memory it takes are not measured. Run it by hand when needed:
+//! `cargo test --release --test scale_phase5 -- --ignored --nocapture`.
 
 use fir::complex::Complex;
 use rusted::basis::{Factor, FactorId, Space, Spin};

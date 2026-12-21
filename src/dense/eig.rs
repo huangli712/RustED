@@ -22,9 +22,9 @@ use crate::dense::householder::eigh_real as householder_real;
 use crate::dense::jacobi::{eigh_complex, eigh_real};
 
 /// The largest matrix order that takes the Jacobi path in `eigh`; a
-/// larger one takes the Householder path. A routing threshold measured
-/// by `benches/eigh_threshold.rs` and recorded in `benches/log.md`, not
-/// a limit: the byte budget alone decides what `eigh` admits.
+/// larger one takes the Householder path. A routing threshold set by a
+/// timing of the two paths against the matrix order, not a limit: the
+/// byte budget alone decides what `eigh` admits.
 const JACOBI_THRESHOLD: usize = 3;
 
 /// The path of an eigendecomposition.

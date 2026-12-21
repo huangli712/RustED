@@ -45,8 +45,7 @@
 //! its eigendecomposition exceed the dense budget of the crate. And the
 //! budget of the propagator of a step, 2 GiB and not a field of
 //! `StateOpts`, holds `12` vectors of 166 MB at that dimension: the
-//! `24` asked for are cut to `12`. Run it by hand when needed and
-//! record its seconds and its peak memory in `benches/log.md`.
+//! `24` asked for are cut to `12`. Run it by hand when needed.
 
 use std::slice::from_ref;
 use std::sync::Arc;

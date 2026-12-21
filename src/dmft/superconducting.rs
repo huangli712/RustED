@@ -874,8 +874,7 @@ mod tests {
         println!(
             "the fixed point of three fitted levels deviates from the continuous Green's function by {high}"
         );
-        // the discretization error of three fitted levels, recorded
-        // in `benches/log.md`
+        // the discretization error of three fitted levels
         assert!(high < 0.1, "the deviation {high}");
     }
 
@@ -923,8 +922,7 @@ mod tests {
                 "{poles} levels: the map at the lattice solution moves by {}, the normal fit of the bath deviates by {}, the Nambu fit by {}",
                 step.residual, step.bath, nambu
             );
-            // the discretization error of the bath, recorded in
-            // `benches/log.md`
+            // the discretization error of the bath
             assert!(step.residual < 0.1, "the residual {}", step.residual);
             assert!(nambu < 0.01, "the Nambu fit {nambu}");
             assert!(levels.len() <= poles);
