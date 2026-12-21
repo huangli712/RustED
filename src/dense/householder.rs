@@ -7,6 +7,7 @@
 //
 
 use fir::complex::Complex;
+use fir::math::{max_abs, max_abs_real};
 #[cfg(feature = "parallel")]
 use rayon::iter::{IndexedParallelIterator, IntoParallelIterator, ParallelIterator};
 
@@ -298,9 +299,7 @@ fn ql(d: &mut [f64], e: &mut [f64], z: &mut [f64]) -> Result<(), Error> {
             iterations += 1;
             if iterations > MAX_ITERATIONS {
                 if lenient {
-                    let residual = e[l..m]
-                        .iter()
-                        .fold(0.0f64, |worst, &value| worst.max(value.abs()));
+                    let residual = max_abs_real(&e[l..m]);
                     return Err(Error::NotConverged {
                         iterations,
                         residual,
@@ -458,7 +457,7 @@ fn product(q: &Matrix, z: &[f64], threads: bool) -> Matrix {
 
 /// Euclidean norm of `x`, without overflow in the squares.
 fn norm(x: &[f64]) -> f64 {
-    let scale = x.iter().fold(0.0f64, |s, &value| s.max(value.abs()));
+    let scale = max_abs_real(x);
     if scale == 0.0 {
         return 0.0;
     }
@@ -472,7 +471,7 @@ fn norm(x: &[f64]) -> f64 {
 /// Euclidean norm of the complex vector `x`, without overflow in the
 /// squares.
 fn norm_complex(x: &[Complex]) -> f64 {
-    let scale = x.iter().fold(0.0f64, |s, &value| s.max(value.abs()));
+    let scale = max_abs(x);
     if scale == 0.0 {
         return 0.0;
     }

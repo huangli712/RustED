@@ -6,6 +6,7 @@
 //
 
 use fir::complex::Complex;
+use fir::math::max_abs_real;
 
 use crate::dense::Matrix;
 use crate::error::Error;
@@ -48,9 +49,7 @@ fn passive_solution(
         }
     }
     let (values, vectors) = eigh(&normal)?;
-    let largest = values
-        .iter()
-        .fold(0.0f64, |high, value| high.max(value.abs()));
+    let largest = max_abs_real(&values);
     // the solution of the normal equations in the equilibrated variables
     let solve = |right: &[f64]| -> Vec<f64> {
         spectral_solve(&values, &vectors, right, |value| {
@@ -121,9 +120,7 @@ pub(crate) fn non_negative_least_squares(
             .collect()
     };
     let mut weights = vec![0.0; columns];
-    let scale = transpose(b)
-        .iter()
-        .fold(0.0f64, |high, g| high.max(g.abs()));
+    let scale = max_abs_real(&transpose(b));
     if scale == 0.0 {
         return Ok(weights);
     }
