@@ -363,7 +363,7 @@ mod tests {
     use std::mem::size_of;
     use std::slice::from_ref;
 
-    use fir::math::boltzmann_weights;
+    use fir::math::{boltzmann_weights, max_abs_diff};
 
     use crate::basis::{Factor, FactorId, Sector, Space, Spin};
     use crate::correlation::TwoParticleOpts;
@@ -382,15 +382,6 @@ mod tests {
     /// The occupation of the mode.
     fn n(mode: usize) -> Expr {
         Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(mode))])
-    }
-
-    /// The largest distance of the values `found` to the values `expected`.
-    fn distance(found: &[Complex], expected: &[Complex]) -> f64 {
-        found
-            .iter()
-            .zip(expected)
-            .map(|(x, y)| (*x - *y).abs())
-            .fold(0.0, f64::max)
     }
 
     /// The jump of the function across its first two times meeting at
@@ -459,7 +450,7 @@ mod tests {
                 .collect();
             let points: Vec<&[f64]> = grid.iter().map(from_ref).collect();
             let found = function.tau(&points).expect("tau");
-            assert!(distance(&found, &expected) < 1e-13, "({a}, {b})");
+            assert!(max_abs_diff(&found, &expected) < 1e-13, "({a}, {b})");
 
             // `G(0+) + G(beta-) = <{c_a, c^dag_b}>`: the left limit at the
             // time zero is `-G(beta-)` by the antiperiodicity
@@ -570,7 +561,10 @@ mod tests {
             .expect("multi");
             let expected = pair.tau(index, &triples).expect("tau");
             let found = function.tau(&borrowed).expect("tau");
-            assert!(distance(&found, &expected) < 1e-13, "({i}, {j}, {k}, {l})");
+            assert!(
+                max_abs_diff(&found, &expected) < 1e-13,
+                "({i}, {j}, {k}, {l})"
+            );
         }
     }
 
@@ -1131,7 +1125,7 @@ mod tests {
                 .into_iter()
                 .map(|z| -z)
                 .collect();
-            assert!(distance(&found, &expected) < 1e-12, "the mode {mode}");
+            assert!(max_abs_diff(&found, &expected) < 1e-12, "the mode {mode}");
         }
 
         // an odd string against the direct sum over the eigenstates of the
@@ -1185,7 +1179,7 @@ mod tests {
         let found = pair.imfreq(&ns).expect("matsubara");
         let chi = susceptibility(&state, &[(n(0), n(1))]).expect("susceptibility");
         let expected = chi.imfreq(0, &ns).expect("imfreq");
-        assert!(distance(&found, &expected) < 1e-12);
+        assert!(max_abs_diff(&found, &expected) < 1e-12);
 
         // the half-filled Hubbard atom: `- i w / ((i w)^2 - (U / 2)^2)`
         let big = 2.4;

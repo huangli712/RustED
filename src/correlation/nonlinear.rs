@@ -458,6 +458,8 @@ pub fn nonlinear_response(
 mod tests {
     use super::*;
 
+    use fir::math::max_abs_diff_real;
+
     use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
     use crate::blocks::BlockBasis;
     use crate::diagonalization::DiagOpts;
@@ -1230,11 +1232,7 @@ mod tests {
         // the step halved
         for (k, &lambda) in lambdas.iter().enumerate() {
             let fine = driven(lambda, 0.5 * CELL);
-            let change = fine
-                .iter()
-                .zip(&plus[k])
-                .map(|(x, y)| (x - y).abs())
-                .fold(0.0, f64::max);
+            let change = max_abs_diff_real(&fine, &plus[k]);
             assert!(change <= 1e-8, "lambda = {lambda}: {change:e}");
         }
     }
