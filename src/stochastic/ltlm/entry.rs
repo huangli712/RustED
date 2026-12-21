@@ -184,10 +184,11 @@ pub fn ltlm(
 mod tests {
     use super::*;
 
+    use fir::parallel::Shard;
+
     use crate::basis::{Charge, FactorId, Sector};
     use crate::iterative::EigensolverOpts;
     use crate::ops::{Elem, Term};
-    use crate::shard::Shard;
     use crate::stochastic::FtlmOpts;
 
     use crate::dense::eigh;
@@ -637,7 +638,7 @@ mod tests {
             "at least one Krylov vector"
         ));
         let shard = || EigensolverOpts {
-            shard: Some(Shard::new(0, 2).expect("shard")),
+            shard: Some(Shard::new(0, 2)),
             ..EigensolverOpts::default()
         };
         assert!(refused(

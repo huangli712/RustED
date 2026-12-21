@@ -11,10 +11,11 @@ use std::mem::size_of;
 #[cfg(test)]
 use std::cell::RefCell;
 
+use fir::parallel::Shard;
+
 use crate::basis::Space;
 use crate::error::Error;
 use crate::ops::Expr;
-use crate::shard::Shard;
 
 use crate::budget::DENSE_BUDGET;
 

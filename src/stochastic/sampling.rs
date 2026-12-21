@@ -328,6 +328,7 @@ mod tests {
     use super::*;
 
     use fir::math::{grid, lorentzian};
+    use fir::parallel::Shard;
 
     use crate::basis::{Charge, FactorId, Sector};
     use crate::blocks::{BlockBasis, Projection};
@@ -338,8 +339,6 @@ mod tests {
     use crate::dense::Matrix;
     use crate::krylov::{DynamicsTerminator, DynamicsZeroOpts, Engine, Limits};
     use crate::testing::hubbard;
-
-    use crate::shard::Shard;
 
     use crate::stochastic::{dynamics_merge, dynamics_thermal, dynamics_thermal_part};
 
@@ -449,7 +448,7 @@ mod tests {
             &a,
             &omega,
             &opts,
-            Shard::new(0, 2).expect("shard"),
+            Shard::new(0, 2),
         )
         .expect("part");
         let second = dynamics_thermal_part(
@@ -460,7 +459,7 @@ mod tests {
             &a,
             &omega,
             &opts,
-            Shard::new(1, 2).expect("shard"),
+            Shard::new(1, 2),
         )
         .expect("part");
         assert_eq!(first.samples.len(), 4);
@@ -601,7 +600,7 @@ mod tests {
             &a,
             &omega,
             &opts,
-            Shard::new(0, 2).expect("shard"),
+            Shard::new(0, 2),
         )
         .expect("part");
         let second = dynamics_thermal_part(
@@ -612,7 +611,7 @@ mod tests {
             &a,
             &omega,
             &opts,
-            Shard::new(1, 2).expect("shard"),
+            Shard::new(1, 2),
         )
         .expect("part");
         assert_eq!(dynamics_merge(&[first, second]).expect("merge"), whole);

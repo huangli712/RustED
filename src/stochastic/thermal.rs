@@ -10,12 +10,12 @@
 use std::mem::size_of;
 
 use fir::complex::Complex;
+use fir::parallel::Shard;
 
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::ops::Expr;
-use crate::shard::Shard;
 
 use crate::budget::DENSE_BUDGET;
 
@@ -575,7 +575,7 @@ mod tests {
         );
         let sharded = DynamicsZeroOpts {
             lanczos: EigensolverOpts {
-                shard: Some(Shard::new(0, 2).expect("shard")),
+                shard: Some(Shard::new(0, 2)),
                 ..EigensolverOpts::default()
             },
             ..opts.clone()
@@ -699,7 +699,7 @@ mod tests {
                 &a,
                 &omega,
                 &opts,
-                Shard::new(index, 2).expect("shard"),
+                Shard::new(index, 2),
             )
             .expect("part")
         };
@@ -735,7 +735,7 @@ mod tests {
              against 20, 4",
         );
         let mut other = second.clone();
-        other.shard = Shard::new(1, 3).expect("shard");
+        other.shard = Shard::new(1, 3);
         refused(
             dynamics_merge(&[first.clone(), other]),
             "dynamics_merge: the part 1 is one of 3 shards, the first part of 2",

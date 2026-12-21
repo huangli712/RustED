@@ -7,6 +7,7 @@
 //
 
 use fir::complex::Complex;
+use fir::math::max_abs_real;
 use fir::rng::Xorshift64;
 
 use crate::dense::Matrix;
@@ -733,7 +734,7 @@ fn ritz(
 /// first, `i + 1` below the midpoint of two values separated by more
 /// than a margin, all of them below the last.
 fn sturm_agrees(alphas: &[f64], betas: &[f64], thetas: &[f64]) -> bool {
-    let margin = 1e-8 * thetas.iter().fold(1.0f64, |m, &theta| m.max(theta.abs()));
+    let margin = 1e-8 * max_abs_real(thetas).max(1.0);
     sturm_count(alphas, betas, thetas[0] - margin) == 0
         && thetas.windows(2).enumerate().all(|(i, pair)| {
             pair[1] - pair[0] <= margin

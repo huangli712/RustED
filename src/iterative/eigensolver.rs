@@ -7,8 +7,7 @@
 //
 
 use fir::complex::Complex;
-
-use crate::shard::Shard;
+use fir::parallel::Shard;
 
 use crate::budget::DENSE_BUDGET;
 

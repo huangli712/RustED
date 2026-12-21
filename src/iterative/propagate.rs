@@ -10,6 +10,7 @@
 use std::mem::size_of;
 
 use fir::complex::Complex;
+use fir::math::max_abs_real;
 
 use crate::error::Error;
 use crate::iterative::Product;
@@ -312,7 +313,7 @@ fn attempt(
     let out = tridiagonal.expand(dim, matvec, v, &coordinates)?;
     // the certificate: `f(s) = |e_m^T e^{-i s T_m} e_1|` is the modulus
     // of `sum_i c_i e^{-i theta_i s}` with `c_i = U_{m i} conj(U_{1 i})`
-    let largest = values.iter().map(|theta| theta.abs()).fold(0.0, f64::max);
+    let largest = max_abs_real(values);
     let c: Vec<Complex> = (0..steps)
         .map(|i| vectors.get(steps - 1, i) * vectors.get(0, i).conj())
         .collect();
@@ -351,7 +352,7 @@ fn integral(c: &[Complex], theta: &[f64], span: f64) -> f64 {
     if span == 0.0 {
         return 0.0;
     }
-    let largest = theta.iter().map(|t| t.abs()).fold(0.0, f64::max);
+    let largest = max_abs_real(theta);
     let h = span / PIECES as f64;
     let mut total = 0.0;
     for piece in 0..PIECES {
@@ -803,7 +804,7 @@ mod tests {
         let found = attempt(60, &matvec, &v, &times, 24).expect("the attempt");
         assert_eq!(found.iterations, 24);
         let (theta, c, terminal) = coupling(60, &matvec, &v, 24);
-        let largest = theta.iter().map(|t| t.abs()).fold(0.0, f64::max);
+        let largest = max_abs_real(&theta);
         for (k, &t) in times.iter().enumerate() {
             let miss = deviation(&a, &v, t, &found.vectors[k]);
             assert!(

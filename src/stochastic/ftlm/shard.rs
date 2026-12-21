@@ -8,11 +8,12 @@
 
 use std::mem::size_of;
 
+use fir::parallel::Shard;
+
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::ops::Expr;
-use crate::shard::Shard;
 
 use crate::budget::DENSE_BUDGET;
 
@@ -450,12 +451,12 @@ mod tests {
     use super::*;
 
     use fir::complex::Complex;
+    use fir::parallel::Shard;
 
     use crate::basis::{Charge, FactorId, Sector, Spin};
     use crate::blocks::BlockBasis;
     use crate::diagonalization::DiagOpts;
     use crate::ops::{Action, Elem};
-    use crate::shard::Shard;
     use crate::symmetry::SymmetryMethod;
     use crate::symmetry::Translation;
 
@@ -759,7 +760,7 @@ mod tests {
                     betas,
                     observables,
                     opts,
-                    Shard::new(index, count).expect("shard"),
+                    Shard::new(index, count),
                 )
                 .expect("part")
             })
@@ -1006,9 +1007,7 @@ mod tests {
         let mut parts = Vec::new();
         for index in 0..2 {
             forget_allocations();
-            parts.push(
-                part_within(&call, &two, Shard::new(index, 2).expect("shard")).expect("part"),
-            );
+            parts.push(part_within(&call, &two, Shard::new(index, 2)).expect("part"));
             assert_eq!(allocations().adjoints, adjoints, "the shard {index}");
         }
         assert_eq!(ftlm_merge(&parts).expect("merge"), whole);
@@ -1050,7 +1049,7 @@ mod tests {
             }
             other => panic!("\"{told}\": {other:?}"),
         };
-        let shard = |index: usize, count: usize| Shard::new(index, count).expect("shard");
+        let shard = |index: usize, count: usize| Shard::new(index, count);
         // no part at all
         refused(&[], "no part to merge");
         // other inverse temperatures
