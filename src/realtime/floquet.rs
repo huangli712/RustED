@@ -253,6 +253,8 @@ pub fn floquet_error(coarse: &Floquet, fine: &Floquet) -> Result<f64, Error> {
 mod tests {
     use super::*;
 
+    use fir::math::max_abs_diff_real;
+
     use crate::basis::{Factor, FactorId, Spin};
     use crate::ops::{Elem, Term};
     use crate::testing::{fock_blocks, hubbard, whole};
@@ -270,15 +272,6 @@ mod tests {
     /// The one block of the whole `space`.
     fn whole_block(space: &Space) -> Vec<BlockBasis> {
         vec![BlockBasis::Fock(Sector::new(space, &[]).expect("sector"))]
-    }
-
-    /// The largest distance between two sorted spectra of equal length.
-    fn distance(found: &[f64], expected: &[f64]) -> f64 {
-        found
-            .iter()
-            .zip(expected)
-            .map(|(x, y)| (x - y).abs())
-            .fold(0.0, f64::max)
     }
 
     /// The circularly driven two-level system
@@ -486,7 +479,7 @@ mod tests {
         expected.sort_by(f64::total_cmp);
         assert!(found.unitarity <= 1e-12, "{}", found.unitarity);
         assert!(found.residual <= 1e-12, "{}", found.residual);
-        let missed = distance(&found.energies, &expected);
+        let missed = max_abs_diff_real(&found.energies, &expected);
         assert!(missed <= 1e-12, "{missed}");
     }
 
@@ -514,7 +507,7 @@ mod tests {
         let exact = (delta - ohm / 2.0).hypot(amplitude);
         let mut expected = [ohm / 2.0 - exact, folded(ohm / 2.0 + exact, ohm)];
         expected.sort_by(f64::total_cmp);
-        assert!(distance(&fine.energies, &expected) <= 1e-3);
+        assert!(max_abs_diff_real(&fine.energies, &expected) <= 1e-3);
         // second order: the error of the coarse step against the fine one
         let (first, second) = (
             floquet_error(&coarse, &fine).expect("error"),
@@ -556,7 +549,7 @@ mod tests {
         // `Omega / 2 +- A`, the one above the boundary folded below it
         let expected = [folded(ohm / 2.0 + amplitude, ohm), ohm / 2.0 - amplitude];
         let (coarse, fine) = (run(100), run(200));
-        let missed = distance(&fine.energies, &expected);
+        let missed = max_abs_diff_real(&fine.energies, &expected);
         assert!(missed <= 1e-5, "{missed}");
         let error = floquet_error(&coarse, &fine).expect("error");
         assert!(error <= 1e-5, "{error}");
@@ -701,7 +694,7 @@ mod tests {
             sambe(&h0, &plus, &minus, ohm, 16),
         );
         assert_eq!(coarse.len(), fine.len(), "one cluster per quasi-energy");
-        let missed = distance(&coarse, &fine);
+        let missed = max_abs_diff_real(&coarse, &fine);
         assert!(missed <= 1e-9, "the truncation: {missed}");
         // the quasi-energies of the midpoint rule and the clusters cover each other
         let nearest = |values: &[f64], target: f64| {

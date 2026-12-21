@@ -365,6 +365,8 @@ mod tests {
 
     use std::sync::Arc;
 
+    use fir::math::max_abs_diff;
+
     use crate::basis::{Charge, Factor, Sector, Spin};
     use crate::dense::Matrix;
     use crate::diagonalization::DiagOpts;
@@ -495,11 +497,7 @@ mod tests {
     /// The largest distance of two lists of values.
     fn apart(found: &[Complex], expected: &[Complex]) -> f64 {
         assert_eq!(found.len(), expected.len(), "as many values as expected");
-        found
-            .iter()
-            .zip(expected)
-            .map(|(&x, &y)| (x - y).abs())
-            .fold(0.0, f64::max)
+        max_abs_diff(found, expected)
     }
 
     /// The anisotropy quench of the chain of 8 spins from the ground
