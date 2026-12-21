@@ -178,6 +178,8 @@ pub fn impurity_model(
 mod tests {
     use super::*;
 
+    use fir::math::{max_abs_diff, max_abs_diff_real};
+
     use crate::basis::{Charge, Sector};
     use crate::dense::Matrix;
 
@@ -195,13 +197,7 @@ mod tests {
     /// The largest distance between two matrices.
     fn distance(a: &Matrix, b: &Matrix) -> f64 {
         assert_eq!((a.nrows(), a.ncols()), (b.nrows(), b.ncols()));
-        let mut worst = 0.0f64;
-        for i in 0..a.nrows() {
-            for j in 0..a.ncols() {
-                worst = worst.max((a.get(i, j) - b.get(i, j)).abs());
-            }
-        }
-        worst
+        max_abs_diff(a.raw(), b.raw())
     }
 
     /// The single-band form is particle-hole symmetric: the empty and
@@ -396,11 +392,7 @@ mod tests {
         assert_eq!(parts.len(), whole.len());
         parts.sort_by(|a, b| a.total_cmp(b));
         whole.sort_by(|a, b| a.total_cmp(b));
-        let gap = parts
-            .iter()
-            .zip(&whole)
-            .map(|(a, b)| (a - b).abs())
-            .fold(0.0f64, f64::max);
+        let gap = max_abs_diff_real(&parts, &whole);
         assert!(gap < 1e-12, "block eigenvalues: {gap:.3e}");
     }
 

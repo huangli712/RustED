@@ -317,6 +317,8 @@ mod tests {
 
     use std::f64::consts::PI;
 
+    use fir::math::max_abs_diff_real;
+
     use crate::basis::{Charge, Sector};
     use crate::blocks::{BlockBasis, Projection};
     use crate::dense::Matrix;
@@ -366,15 +368,6 @@ mod tests {
         .blocks()[0]
             .evals
             .clone()
-    }
-
-    /// The largest difference of two lists of the same length.
-    fn gap(a: &[f64], b: &[f64]) -> f64 {
-        assert_eq!(a.len(), b.len());
-        a.iter()
-            .zip(b)
-            .map(|(x, y)| (x - y).abs())
-            .fold(0.0, f64::max)
     }
 
     /// Whether a request is refused as an invalid input.
@@ -484,7 +477,7 @@ mod tests {
         )
         .expect("cluster");
         let charges = [Charge::NUp(2), Charge::NDown(2)];
-        assert!(gap(&levels(&built, &charges), &levels(&cluster, &charges)) < 1e-14);
+        assert!(max_abs_diff_real(&levels(&built, &charges), &levels(&cluster, &charges)) < 1e-14);
     }
 
     /// The t-J ring against the numpy reference, at half filling and
@@ -519,10 +512,10 @@ mod tests {
         ];
         let found = singly_occupied_levels(&model, 4, &[Charge::NUp(2), Charge::NDown(2)]);
         assert_eq!(found.len(), 6);
-        assert!(gap(&found, &half) < 1e-10);
+        assert!(max_abs_diff_real(&found, &half) < 1e-10);
         let found = singly_occupied_levels(&model, 4, &[Charge::NUp(2), Charge::NDown(1)]);
         assert_eq!(found.len(), 12);
-        assert!(gap(&found, &hole) < 1e-10);
+        assert!(max_abs_diff_real(&found, &hole) < 1e-10);
     }
 
     /// At half filling the levels of the t-J ring are the lowest ones of
@@ -540,7 +533,7 @@ mod tests {
         let low = singly_occupied_levels(&tj, 4, &charges);
         let high = levels(&hubbard, &charges);
         assert_eq!(low.len(), 6);
-        assert!(gap(&low, &high[..6]) < 1e-6);
+        assert!(max_abs_diff_real(&low, &high[..6]) < 1e-6);
     }
 
     /// The flux through a ring shifts the momenta; one more flux
@@ -557,8 +550,8 @@ mod tests {
             .map(|k| 2.0 * (2.0 * PI * (k as f64 + 0.1) / 4.0).cos())
             .collect();
         expected.sort_by(f64::total_cmp);
-        assert!(gap(&levels(&model(0.1), &charges), &expected) < 1e-12);
-        assert!(gap(&levels(&model(1.1), &charges), &expected) < 1e-12);
+        assert!(max_abs_diff_real(&levels(&model(0.1), &charges), &expected) < 1e-12);
+        assert!(max_abs_diff_real(&levels(&model(1.1), &charges), &expected) < 1e-12);
     }
 
     /// The flux through the plaquettes keeps the Hamiltonian Hermitian

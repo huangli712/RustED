@@ -7,8 +7,9 @@
 //           spliced back in the order of the blocks
 //
 
+use fir::parallel::Shard;
+
 use crate::error::Error;
-use crate::shard::Shard;
 
 /// The parts of one run as a merge reads them.
 #[derive(Clone, Copy)]
