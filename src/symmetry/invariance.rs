@@ -6,6 +6,8 @@
 //           a symmetry alone
 //
 
+use fir::math::max_abs;
+
 use crate::basis::{Sector, Space};
 use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
@@ -57,7 +59,7 @@ pub fn check_block_invariance(
         let transform = projection.materialize()?;
         let image = dense.matmul(transform);
         let inside = transform.matmul(&transform.adjoint().matmul(&image));
-        let largest = dense.raw().iter().map(|z| z.abs()).fold(0.0, f64::max);
+        let largest = max_abs(dense.raw());
         if image
             .raw()
             .iter()
@@ -77,6 +79,8 @@ pub fn check_block_invariance(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use fir::math::max_abs_diff_real;
 
     use crate::basis::Sector;
     use crate::blocks::BlockBasis;
@@ -128,11 +132,7 @@ mod tests {
             )],
         );
         assert_eq!(joined.len(), 256);
-        let gap = joined
-            .iter()
-            .zip(&whole)
-            .map(|(a, b)| (a - b).abs())
-            .fold(0.0, f64::max);
+        let gap = max_abs_diff_real(&joined, &whole);
         assert!(gap > 1e-6, "the blocks carry the spectrum: {gap}");
     }
 }

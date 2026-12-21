@@ -591,11 +591,12 @@ pub(super) fn enumerate(
 mod tests {
     use super::*;
 
+    use fir::parallel::Shard;
+
     use crate::basis::{Charge, Factor, FactorId, Sector, Spin};
     use crate::blocks::Projection;
     use crate::diagonalization::{DiagOpts, Diagonalized, ThermalState};
     use crate::ops::{Elem, Term};
-    use crate::shard::Shard;
 
     use crate::dense::{Matrix, eigh};
     use crate::diagonalization::diagonalize;

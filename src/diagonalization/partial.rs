@@ -8,6 +8,7 @@
 //
 
 use fir::complex::Complex;
+use fir::parallel::Shard;
 use fir::rng::{Lcg, Rng as _};
 
 use fir::rng::mix_seed;
@@ -16,7 +17,6 @@ use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::iterative::{EigenMethod, EigensolverOpts};
-use crate::shard::Shard;
 
 use crate::iterative::solve;
 use crate::ops::{Action, Expr};
@@ -457,13 +457,13 @@ mod tests {
 
     use super::*;
 
+    use fir::parallel::Shard;
     use fir::sys::peak_rss_kib;
 
     use crate::basis::{Charge, FactorId, Sector, Spin};
     use crate::blocks::{Kind, Parity, Projection};
     use crate::diagonalization::{DiagOpts, Diagonalized, ThermalState};
     use crate::ops::Elem;
-    use crate::shard::Shard;
     use crate::symmetry::Translation;
     use crate::symmetry::{DihedralGroup, SymmetryMethod, Z2};
 

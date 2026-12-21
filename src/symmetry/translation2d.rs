@@ -339,6 +339,7 @@ impl Translation2D {
 mod tests {
     use super::*;
 
+    use fir::math::{max_abs_diff, max_abs_diff_real};
     use fir::rng::{Rng as _, Xorshift64};
 
     use crate::basis::{Charge, Spin};
@@ -354,10 +355,7 @@ mod tests {
     /// The largest distance of two matrices of the same shape.
     fn distance(a: &Matrix, b: &Matrix) -> f64 {
         assert_eq!((a.nrows(), a.ncols()), (b.nrows(), b.ncols()));
-        (0..a.nrows())
-            .flat_map(|r| (0..a.ncols()).map(move |c| (r, c)))
-            .map(|(r, c)| (a.get(r, c) - b.get(r, c)).abs())
-            .fold(0.0, f64::max)
+        max_abs_diff(a.raw(), b.raw())
     }
 
     /// The matrix of the `action` on its block, column by column.
@@ -426,19 +424,11 @@ mod tests {
         let mut union: Vec<f64> = spectra.iter().flatten().copied().collect();
         union.sort_by(f64::total_cmp);
         assert_eq!(union.len(), whole.len());
-        let largest = union
-            .iter()
-            .zip(&whole)
-            .map(|(a, b)| (a - b).abs())
-            .fold(0.0, f64::max);
+        let largest = max_abs_diff_real(&union, &whole);
         assert!(largest < 1e-12, "{largest:e}");
         for (kx, ky) in [(1, 0), (2, 0), (1, 1), (1, 2), (2, 1)] {
             let opposite = 3 * ((3 - kx) % 3) + (3 - ky) % 3;
-            let gap = spectra[3 * kx + ky]
-                .iter()
-                .zip(&spectra[opposite])
-                .map(|(a, b)| (a - b).abs())
-                .fold(0.0, f64::max);
+            let gap = max_abs_diff_real(&spectra[3 * kx + ky], &spectra[opposite]);
             assert!(gap < 1e-12, "({kx}, {ky}): {gap:e}");
         }
     }
