@@ -519,6 +519,8 @@ pub(super) fn correlators(
 mod tests {
     use super::*;
 
+    use fir::math::max_abs_diff;
+
     use crate::basis::{Factor, Spin};
     use crate::diagonalization::{DiagOpts, ThermalState};
     use crate::greens::{AnomalousOpts, LehmannOpts};
@@ -600,11 +602,7 @@ mod tests {
         assert_eq!(a.len(), b.len());
         a.iter()
             .zip(b)
-            .map(|(x, y)| {
-                (0..x.nrows())
-                    .flat_map(|i| (0..x.ncols()).map(move |j| (x.get(i, j) - y.get(i, j)).abs()))
-                    .fold(0.0f64, f64::max)
-            })
+            .map(|(x, y)| max_abs_diff(x.raw(), y.raw()))
             .fold(0.0f64, f64::max)
     }
 
