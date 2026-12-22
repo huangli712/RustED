@@ -8,11 +8,6 @@
 
 use fir::complex::Complex;
 
-#[cfg(feature = "parallel")]
-use rayon::iter::{IndexedParallelIterator, IntoParallelIterator, ParallelIterator};
-#[cfg(feature = "parallel")]
-use rayon::slice::ParallelSliceMut;
-
 use crate::blocks::{ImageBasis, OrbitBasis, OrbitTables};
 use crate::dense::Matrix;
 use crate::error::Error;
@@ -23,6 +18,8 @@ use crate::ops::step::chain;
 
 use crate::ops::plan::{ROWS, Stage, note, threads};
 use crate::ops::rows::FockRows;
+#[cfg(feature = "parallel")]
+use crate::vector::{par_chunks, par_drain};
 
 /// Smallest number of columns a range of a restriction through a dense
 /// transform takes: fewer ranges than threads when the block is narrow.
@@ -62,9 +59,7 @@ where
     let mut out = vec![Complex::ZERO; total];
     #[cfg(feature = "parallel")]
     if total >= min_rows {
-        out.par_chunks_mut(ROWS)
-            .enumerate()
-            .for_each(|(index, rows)| fill(index * ROWS, rows));
+        par_chunks(&mut out, ROWS, |index, rows| fill(index * ROWS, rows));
         return out;
     }
     #[cfg(not(feature = "parallel"))]
@@ -89,9 +84,7 @@ where
     let mut out = vec![Complex::ZERO; count];
     #[cfg(feature = "parallel")]
     if total >= min_rows {
-        out.par_chunks_mut(ROWS)
-            .enumerate()
-            .for_each(|(index, rows)| fill(index * ROWS, rows));
+        par_chunks(&mut out, ROWS, |index, rows| fill(index * ROWS, rows));
         return out;
     }
     #[cfg(not(feature = "parallel"))]
@@ -130,9 +123,9 @@ pub(super) fn restrict_transformed(
     if rows >= min_rows {
         let parts = threads().min(cols / RESTRICT_COLUMNS).max(1);
         let width = cols.div_ceil(parts);
-        y.par_chunks_mut(width)
-            .enumerate()
-            .for_each(|(index, columns)| range(index * width, columns));
+        par_chunks(&mut y, width, |index, columns| {
+            range(index * width, columns)
+        });
         return y;
     }
     #[cfg(not(feature = "parallel"))]
@@ -180,19 +173,16 @@ pub(super) fn restrict_images(basis: &ImageBasis, min_rows: usize, z: &[Complex]
             parts.push(head);
             rest = tail;
         }
-        parts
-            .into_par_iter()
-            .enumerate()
-            .for_each(|(index, columns)| {
-                let first = index * ROWS;
-                let mut k = 0usize;
-                for s in first..(first + ROWS).min(total) {
-                    if basis.represents(s) {
-                        columns[k] = value(s);
-                        k += 1;
-                    }
+        par_drain(parts, |index, columns| {
+            let first = index * ROWS;
+            let mut k = 0usize;
+            for s in first..(first + ROWS).min(total) {
+                if basis.represents(s) {
+                    columns[k] = value(s);
+                    k += 1;
                 }
-            });
+            }
+        });
         return out;
     }
     #[cfg(not(feature = "parallel"))]

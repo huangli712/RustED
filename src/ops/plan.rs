@@ -30,7 +30,7 @@ pub(super) const ROWS: usize = 4096;
 /// The threads a parallel check of the columns may use.
 #[cfg(feature = "parallel")]
 pub(super) fn threads() -> usize {
-    rayon::current_num_threads().max(1)
+    crate::vector::threads()
 }
 
 /// The threads a parallel check of the columns may use.

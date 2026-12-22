@@ -5,9 +5,6 @@
 // Purpose : diagonalization of a Hamiltonian on a list of blocks
 //
 
-#[cfg(feature = "parallel")]
-use rayon::iter::{IntoParallelIterator, ParallelIterator};
-
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
@@ -27,6 +24,9 @@ use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 use crate::budget::{dense, ensure};
 use crate::dense::eigh_threaded;
 use crate::ops::to_dense;
+
+#[cfg(feature = "parallel")]
+use crate::vector::{par_map, threads, try_par_drain};
 
 /// The bytes of rows of `V^dag D` one strip holds, the unit the rows of
 /// a diagonal are formed by. The tests take small strips, so that the
@@ -642,8 +642,7 @@ pub fn diagonalize(
 }
 
 /// The eigenbases of the dense `blocks`, in their order: every block
-/// on a thread of the pool of rayon when asked for, one after the
-/// other otherwise.
+/// on its own thread when asked for, one after the other otherwise.
 #[cfg(feature = "parallel")]
 fn spectrums(
     blocks: Vec<(BlockBasis, Matrix)>,
@@ -675,15 +674,14 @@ fn spectrums_serial(blocks: Vec<(BlockBasis, Matrix)>) -> Result<Vec<BlockSpectr
         .collect()
 }
 
-/// The eigenbases of the dense `blocks`, every block on a thread of the
-/// pool of rayon, the order kept, the rows of every eigendecomposition
-/// free to use the threads left idle.
+/// The eigenbases of the dense `blocks`, every block on a thread of its
+/// own, the order kept, the rows of every eigendecomposition shared
+/// among threads too.
 #[cfg(feature = "parallel")]
 fn spectrums_parallel(blocks: Vec<(BlockBasis, Matrix)>) -> Result<Vec<BlockSpectrum>, Error> {
-    blocks
-        .into_par_iter()
-        .map(|(basis, matrix)| spectrum(basis, &matrix, true))
-        .collect()
+    try_par_drain(threads(), blocks, |_, (basis, matrix)| {
+        spectrum(basis, &matrix, true)
+    })
 }
 
 /// The eigenbasis of one dense block, the rows of its eigendecomposition
@@ -764,7 +762,7 @@ fn diagonal_of_left_factor(
     #[cfg(feature = "parallel")]
     if entries.len().saturating_mul(rows) >= PARALLEL_DIAGONAL {
         let mut diagonal = Vec::with_capacity(order);
-        for part in (0..strips).into_par_iter().map(compute).collect::<Vec<_>>() {
+        for part in par_map(strips, compute) {
             diagonal.extend_from_slice(&part);
         }
         return diagonal;

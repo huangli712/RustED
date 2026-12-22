@@ -10,11 +10,6 @@ use std::sync::OnceLock;
 
 use fir::complex::Complex;
 
-#[cfg(feature = "parallel")]
-use rayon::iter::{IndexedParallelIterator, ParallelIterator};
-#[cfg(feature = "parallel")]
-use rayon::slice::ParallelSliceMut;
-
 use crate::basis::Sector;
 use crate::error::Error;
 
@@ -23,6 +18,8 @@ use crate::ops::step::{Compiled, Step};
 use crate::ops::step::chain;
 
 use crate::ops::plan::ROWS;
+#[cfg(feature = "parallel")]
+use crate::vector::par_chunks;
 
 /// An operator applied row by row on the Fock states of a `sector`: the
 /// adjoint of the operator compiled, applied to the state of every row.
@@ -91,9 +88,9 @@ impl FockRows<'_> {
         let mut y = vec![Complex::ZERO; dim];
         #[cfg(feature = "parallel")]
         if dim >= min_rows {
-            y.par_chunks_mut(ROWS)
-                .enumerate()
-                .for_each(|(index, rows)| self.product(rows, x, index * ROWS));
+            par_chunks(&mut y, ROWS, |index, rows| {
+                self.product(rows, x, index * ROWS)
+            });
             return Ok(y);
         }
         #[cfg(not(feature = "parallel"))]
