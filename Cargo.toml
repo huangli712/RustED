@@ -10,10 +10,9 @@ categories = ["science"]
 
 [features]
 default = ["parallel"]
-parallel = ["dep:rayon"]
+parallel = []
 
 [dependencies]
-rayon = { version = "1.12", optional = true }
 fir = { path = "../Fir" }
 
 [lints.clippy]
