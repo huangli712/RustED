@@ -9,11 +9,12 @@
 use std::f64::consts::PI;
 
 use fir::complex::Complex;
-#[cfg(feature = "parallel")]
-use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 
 use crate::error::Error;
 use crate::greens::LehmannTerms;
+
+#[cfg(feature = "parallel")]
+use crate::vector::par_map;
 
 impl LehmannTerms {
     /// `G(i omega_n)` at the Matsubara indices `ns`: the transform of
@@ -24,10 +25,9 @@ impl LehmannTerms {
     /// evaluated at the same time with the feature `parallel`.
     pub fn imfreq(&self, ns: &[i64]) -> Vec<Complex> {
         #[cfg(feature = "parallel")]
-        let out: Vec<Complex> = ns
-            .par_iter()
-            .map(|&n| self.transform(Complex::new(0.0, iomega(self.beta, n))))
-            .collect();
+        let out: Vec<Complex> = par_map(ns.len(), |k| {
+            self.transform(Complex::new(0.0, iomega(self.beta, ns[k])))
+        });
         #[cfg(not(feature = "parallel"))]
         let out: Vec<Complex> = ns
             .iter()
@@ -76,10 +76,7 @@ impl LehmannTerms {
             }
         }
         #[cfg(feature = "parallel")]
-        let out: Vec<Complex> = grid
-            .par_iter()
-            .map(|&omega| self.pole_sum(Complex::new(omega, eta)))
-            .collect();
+        let out: Vec<Complex> = par_map(grid.len(), |k| self.pole_sum(Complex::new(grid[k], eta)));
         #[cfg(not(feature = "parallel"))]
         let out: Vec<Complex> = grid
             .iter()

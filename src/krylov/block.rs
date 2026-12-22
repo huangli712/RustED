@@ -13,9 +13,6 @@ use std::mem::size_of;
 use fir::complex::Complex;
 use fir::rng::{Rng as _, Xorshift64};
 
-#[cfg(feature = "parallel")]
-use rayon::iter::{IntoParallelIterator, ParallelIterator};
-
 use fir::rng::mix_seed;
 
 use crate::basis::Space;
@@ -27,6 +24,9 @@ use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
 use crate::budget::dense;
 use crate::vector::{normalize, project};
+
+#[cfg(feature = "parallel")]
+use crate::vector::{threads, try_par_drain};
 
 /// The bytes one call may hold: at its peak, and the part of it the
 /// operators built for its blocks may hold.
@@ -290,18 +290,7 @@ pub(crate) fn over<T: Send>(
 ) -> Result<Vec<T>, Error> {
     #[cfg(feature = "parallel")]
     {
-        if at_once >= rayon::current_num_threads() {
-            return (0..count).into_par_iter().map(&task).collect();
-        }
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(at_once)
-            .build()
-            .map_err(|error| {
-                Error::InvalidInput(format!(
-                    "a pool of {at_once} threads could not be built: {error}"
-                ))
-            })?;
-        pool.install(|| (0..count).into_par_iter().map(&task).collect())
+        try_par_drain(at_once.min(threads()), (0..count).collect(), |_, i| task(i))
     }
     #[cfg(not(feature = "parallel"))]
     {
@@ -315,7 +304,7 @@ pub(crate) fn over<T: Send>(
 /// admitted vectors of `basis_bytes` of.
 pub(crate) fn at_once(basis_bytes: usize, budget: usize) -> usize {
     #[cfg(feature = "parallel")]
-    let threads = rayon::current_num_threads();
+    let threads = threads();
     #[cfg(not(feature = "parallel"))]
     let threads = 1;
     (budget / basis_bytes.max(1)).clamp(1, threads.max(1))

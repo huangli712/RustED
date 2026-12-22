@@ -9,8 +9,6 @@
 use std::collections::BTreeSet;
 
 use fir::complex::Complex;
-#[cfg(feature = "parallel")]
-use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 
 use crate::basis::{Factor, FactorId};
 use crate::dense::Matrix;
@@ -21,6 +19,9 @@ use crate::ops::{Elem, Expr};
 use crate::budget::DENSE_BUDGET;
 
 use crate::budget::{dense, ensure};
+
+#[cfg(feature = "parallel")]
+use crate::vector::par_map;
 
 /// The Lehmann terms of one pair of connected blocks with its
 /// energies and its kernels, `None` for a channel without one.
@@ -141,10 +142,7 @@ impl SingleParticleGreen {
             }
         }
         #[cfg(feature = "parallel")]
-        let out: Vec<Complex> = grid
-            .par_iter()
-            .map(|&tau| self.value(channel, tau))
-            .collect();
+        let out: Vec<Complex> = par_map(grid.len(), |k| self.value(channel, grid[k]));
         #[cfg(not(feature = "parallel"))]
         let out: Vec<Complex> = grid.iter().map(|&tau| self.value(channel, tau)).collect();
         Ok(out)

@@ -21,7 +21,7 @@ use crate::greens::iomega;
 use crate::greens::lehmann::kept;
 
 #[cfg(feature = "parallel")]
-use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
+use crate::vector::par_map;
 
 /// Options of the anomalous single-particle Lehmann representation.
 #[derive(Clone, Debug, Default)]
@@ -103,10 +103,7 @@ impl AnomalousGreen {
             })
             .collect();
         #[cfg(feature = "parallel")]
-        let found: Vec<Complex> = ns
-            .par_iter()
-            .map(|&n| self.at(channel, &columns, n))
-            .collect();
+        let found: Vec<Complex> = par_map(ns.len(), |k| self.at(channel, &columns, ns[k]));
         #[cfg(not(feature = "parallel"))]
         let found: Vec<Complex> = ns.iter().map(|&n| self.at(channel, &columns, n)).collect();
         Ok(found)

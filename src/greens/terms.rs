@@ -6,14 +6,14 @@
 //           evaluation
 //
 
-#[cfg(feature = "parallel")]
-use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
-
 use std::f64::consts::PI;
 
 use fir::complex::Complex;
 
 use crate::error::Error;
+
+#[cfg(feature = "parallel")]
+use crate::vector::par_map;
 
 /// The terms of one channel of a Lehmann representation, materialized
 /// row by row, with the approximations of the options applied and
@@ -123,7 +123,7 @@ impl LehmannTerms {
             }
         }
         #[cfg(feature = "parallel")]
-        let out: Vec<Complex> = grid.par_iter().map(|&tau| self.at(tau)).collect();
+        let out: Vec<Complex> = par_map(grid.len(), |k| self.at(grid[k]));
         #[cfg(not(feature = "parallel"))]
         let out: Vec<Complex> = grid.iter().map(|&tau| self.at(tau)).collect();
         Ok(out)
@@ -170,10 +170,7 @@ impl LehmannTerms {
             }
         }
         #[cfg(feature = "parallel")]
-        let out: Vec<f64> = grid
-            .par_iter()
-            .map(|&omega| self.spectral_at(omega, eta))
-            .collect();
+        let out: Vec<f64> = par_map(grid.len(), |k| self.spectral_at(grid[k], eta));
         #[cfg(not(feature = "parallel"))]
         let out: Vec<f64> = grid
             .iter()

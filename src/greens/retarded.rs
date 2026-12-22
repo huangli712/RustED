@@ -7,11 +7,11 @@
 
 use std::f64::consts::PI;
 
-#[cfg(feature = "parallel")]
-use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
-
 use crate::error::Error;
 use crate::greens::SingleParticleGreen;
+
+#[cfg(feature = "parallel")]
+use crate::vector::par_map;
 
 impl SingleParticleGreen {
     /// The spectral function `A(omega) = -(1/pi) Im G^R(omega + i eta)`
@@ -48,10 +48,9 @@ impl SingleParticleGreen {
         }
         let weights = self.weights();
         #[cfg(feature = "parallel")]
-        let out: Vec<f64> = grid
-            .par_iter()
-            .map(|&omega| self.spectral(channel, &weights, omega, eta))
-            .collect();
+        let out: Vec<f64> = par_map(grid.len(), |k| {
+            self.spectral(channel, &weights, grid[k], eta)
+        });
         #[cfg(not(feature = "parallel"))]
         let out: Vec<f64> = grid
             .iter()
