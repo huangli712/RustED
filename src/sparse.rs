@@ -8,17 +8,13 @@
 use std::mem::size_of;
 
 use fir::complex::Complex;
-#[cfg(feature = "parallel")]
-use rayon::iter::IndexedParallelIterator;
-#[cfg(feature = "parallel")]
-use rayon::iter::ParallelIterator;
-#[cfg(feature = "parallel")]
-use rayon::slice::ParallelSliceMut;
 
 use crate::dense::Matrix;
 use crate::error::Error;
 
 use crate::dense::hermiticity;
+#[cfg(feature = "parallel")]
+use crate::vector::par_chunks;
 
 /// Largest dense matrix `Csr::to_dense` builds, in bytes.
 const DENSE_LIMIT: usize = 64 << 20;
@@ -264,9 +260,7 @@ impl Csr {
         let mut y = vec![Complex::ZERO; self.nrows];
         #[cfg(feature = "parallel")]
         if self.nrows >= min_rows {
-            y.par_chunks_mut(ROWS)
-                .enumerate()
-                .for_each(|(index, rows)| product(index * ROWS, rows));
+            par_chunks(&mut y, ROWS, |index, rows| product(index * ROWS, rows));
             return Ok(y);
         }
         #[cfg(not(feature = "parallel"))]

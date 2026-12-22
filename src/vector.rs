@@ -6,16 +6,20 @@
 //           projection in blocks and the pseudo-random unit vectors
 //
 
+#[cfg(feature = "parallel")]
+use std::sync::Mutex;
+
 use std::f64::consts::FRAC_1_SQRT_2;
 
 use fir::complex::Complex;
 use fir::rng::Xorshift64;
-#[cfg(feature = "parallel")]
-use rayon::iter::{IndexedParallelIterator, ParallelIterator};
-#[cfg(feature = "parallel")]
-use rayon::slice::{ParallelSlice, ParallelSliceMut};
 
 use fir::linalg::{random_unit as linalg_random_unit, slice_dotc, slice_norm, slice_normalize};
+#[cfg(feature = "parallel")]
+use fir::parallel::for_chunks;
+
+#[cfg(feature = "parallel")]
+use crate::error::Error;
 
 /// The vectors of a basis whose components are removed from a vector
 /// at the same time.
@@ -25,9 +29,108 @@ const BLOCK: usize = 16;
 const CHUNK: usize = 4096;
 
 /// Components of at least so many complex multiply-adds are removed
-/// with the threads. The tests always take that path.
+/// with the threads.
 #[cfg(feature = "parallel")]
-const PARALLEL_PROJECT: usize = if cfg!(test) { 1 } else { 1 << 16 };
+const PARALLEL_PROJECT: usize = 1 << 16;
+
+/// The threads a parallel loop may use.
+#[cfg(feature = "parallel")]
+pub(crate) fn threads() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get())
+}
+
+/// `each(i)` over `0..count`, in their order.
+#[cfg(feature = "parallel")]
+pub(crate) fn par_map<T: Send>(count: usize, each: impl Fn(usize) -> T + Sync + Send) -> Vec<T> {
+    let threads = threads();
+    if threads == 1 {
+        return (0..count).map(each).collect();
+    }
+    let mut out: Vec<Option<T>> = (0..count).map(|_| None).collect();
+    for_chunks(threads, &mut out, |first, chunk| {
+        for (k, slot) in chunk.iter_mut().enumerate() {
+            *slot = Some(each(first + k));
+        }
+    });
+    out.into_iter()
+        .map(|slot| slot.expect("every index is mapped"))
+        .collect()
+}
+
+/// `each(index, chunk)` over the chunks of `width` elements of `t`, in
+/// their order.
+#[cfg(feature = "parallel")]
+pub(crate) fn par_chunks<T: Send>(
+    t: &mut [T],
+    width: usize,
+    each: impl Fn(usize, &mut [T]) + Sync + Send,
+) {
+    let threads = threads();
+    if threads == 1 {
+        for (index, chunk) in t.chunks_mut(width).enumerate() {
+            each(index, chunk);
+        }
+        return;
+    }
+    let mut chunks: Vec<&mut [T]> = t.chunks_mut(width).collect();
+    for_chunks(threads, &mut chunks, |first, part| {
+        for (k, chunk) in part.iter_mut().enumerate() {
+            each(first + k, chunk);
+        }
+    });
+}
+
+/// `each(i, items[i])` over the `items`, the items handed over to their
+/// closures on `threads` threads: the results in the order of the items.
+#[cfg(feature = "parallel")]
+fn drain<I: Send, T: Send>(
+    threads: usize,
+    items: Vec<I>,
+    each: impl Fn(usize, I) -> T + Sync + Send,
+) -> Vec<T> {
+    if threads == 1 {
+        return items
+            .into_iter()
+            .enumerate()
+            .map(|(i, item)| each(i, item))
+            .collect();
+    }
+    let count = items.len();
+    let items = Mutex::new(items.into_iter().map(Some).collect::<Vec<_>>());
+    let mut out: Vec<Option<T>> = (0..count).map(|_| None).collect();
+    for_chunks(threads, &mut out, |first, chunk| {
+        for (k, slot) in chunk.iter_mut().enumerate() {
+            let i = first + k;
+            let item = items.lock().expect("the items are at hand")[i]
+                .take()
+                .expect("every item is handed over once");
+            *slot = Some(each(i, item));
+        }
+    });
+    out.into_iter()
+        .map(|slot| slot.expect("every item gives its result"))
+        .collect()
+}
+
+/// `each(i, items[i])` over the `items`, the results in their order.
+#[cfg(feature = "parallel")]
+pub(crate) fn par_drain<I: Send, T: Send>(
+    items: Vec<I>,
+    each: impl Fn(usize, I) -> T + Sync + Send,
+) -> Vec<T> {
+    drain(threads(), items, each)
+}
+
+/// `each(i, items[i])` over the `items`, `threads` of them at a time:
+/// the results in their order, or the failure of the first failing item.
+#[cfg(feature = "parallel")]
+pub(crate) fn try_par_drain<I: Send, T: Send>(
+    threads: usize,
+    items: Vec<I>,
+    each: impl Fn(usize, I) -> Result<T, Error> + Sync + Send,
+) -> Result<Vec<T>, Error> {
+    drain(threads, items, each).into_iter().collect()
+}
 
 /// The inner product `a^dag b`.
 pub(crate) fn inner(a: &[Complex], b: &[Complex]) -> Complex {
@@ -99,15 +202,15 @@ pub(crate) fn project(v: &mut [Complex], basis: &[Vec<Complex>]) {
         if v.len().saturating_mul(block.len()) >= PARALLEL_PROJECT {
             // the chunks read once by the components and again, from the
             // cache, by the removal
-            let partials: Vec<Vec<Complex>> = v
-                .par_chunks(CHUNK)
-                .enumerate()
-                .map(|(index, range)| components_of(block, range, index * CHUNK))
-                .collect();
+            let chunks = v.len().div_ceil(CHUNK);
+            let partials: Vec<Vec<Complex>> = par_map(chunks, |index| {
+                let last = ((index + 1) * CHUNK).min(v.len());
+                components_of(block, &v[index * CHUNK..last], index * CHUNK)
+            });
             let components = summed(&partials, block.len());
-            v.par_chunks_mut(CHUNK)
-                .enumerate()
-                .for_each(|(index, range)| remove(range, block, &components, index * CHUNK));
+            par_chunks(v, CHUNK, |index, range| {
+                remove(range, block, &components, index * CHUNK);
+            });
             continue;
         }
         let partials: Vec<Vec<Complex>> = v
@@ -210,5 +313,43 @@ mod tests {
         assert!(overlaps(&v) < 1e-13, "{}", overlaps(&v));
         // what is left points along the last basis vector
         assert!((inner(&basis[count - 1], &v).abs() - after).abs() < 1e-13);
+    }
+
+    /// The chunks shared among the threads give the result of the one
+    /// thread bit for bit: the partial components are summed in the
+    /// order of the chunks whatever thread found them. Two blocks of
+    /// basis vectors, both long enough for the threads to step in.
+    #[cfg(feature = "parallel")]
+    #[test]
+    fn the_shared_projection_is_the_serial_one() {
+        let (dim, count) = (8192, 2 * BLOCK);
+        assert!(dim * BLOCK >= PARALLEL_PROJECT);
+        // the columns of the Fourier matrix, orthonormal to the rounding
+        let scale = 1.0 / (dim as f64).sqrt();
+        let basis: Vec<Vec<Complex>> = (0..count)
+            .map(|k| {
+                (0..dim)
+                    .map(|j| {
+                        let angle = std::f64::consts::TAU * (j * k) as f64 / dim as f64;
+                        Complex::new(angle.cos(), angle.sin()).scale(scale)
+                    })
+                    .collect()
+            })
+            .collect();
+        let mut rng = Xorshift64::new(2026_1221);
+        let mut v: Vec<Complex> = (0..dim).map(|_| rng.rand_complex(1.0)).collect();
+        // the same removal, chunk after chunk on one thread
+        let mut expected = v.clone();
+        project(&mut v, &basis);
+        for block in basis.chunks(BLOCK) {
+            let partials: Vec<Vec<Complex>> = expected
+                .chunks(CHUNK)
+                .enumerate()
+                .map(|(index, range)| components_of(block, range, index * CHUNK))
+                .collect();
+            let components = summed(&partials, block.len());
+            remove(&mut expected, block, &components, 0);
+        }
+        assert_eq!(v, expected);
     }
 }
