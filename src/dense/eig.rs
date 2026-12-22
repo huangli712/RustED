@@ -39,8 +39,9 @@ enum Path {
 /// `V` of eigenvectors (columns). The path follows the matrix order:
 /// cyclic Jacobi sweeps up to the routing threshold, Householder
 /// reduction and implicit QL above. With the feature `parallel` the rows
-/// of the Householder reduction are shared among the threads: the
-/// results are those of the single-threaded computation bit for bit.
+/// of the large steps of the Householder reduction are shared among the
+/// threads: the results are those of the single-threaded computation bit
+/// for bit.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` when `a` is not square or holds a

@@ -10,16 +10,10 @@ use std::mem::size_of;
 
 use fir::complex::Complex;
 
-#[cfg(feature = "parallel")]
-use rayon::iter::{IndexedParallelIterator, ParallelIterator};
-
-#[cfg(feature = "parallel")]
-use rayon::slice::{ParallelSlice, ParallelSliceMut};
-
-#[cfg(feature = "parallel")]
-use rayon::current_num_threads;
-
 use crate::error::Error;
+
+#[cfg(feature = "parallel")]
+use crate::vector::{par_chunks, threads};
 
 /// The bytes of rows of a product one block holds: the block stays in the
 /// cache of its thread while the rows of `right` pass over it.
@@ -272,14 +266,17 @@ impl Matrix {
             let cached = BLOCK_BYTES / size_of::<Complex>() / cols;
             #[cfg(feature = "parallel")]
             if rows.saturating_mul(inner).saturating_mul(cols) >= PARALLEL_PRODUCT {
-                let threads = current_num_threads();
+                let threads = threads();
                 let block = cached.clamp(1, (rows / (4 * threads)).max(1));
-                out.data
-                    .par_chunks_mut(block * cols)
-                    .zip(self.data.par_chunks(block * inner))
-                    .for_each(|(rows_of_out, rows_of_left)| {
-                        block_product(rows_of_left, rows_of_out, &other.data, inner, cols)
-                    });
+                par_chunks(&mut out.data, block * cols, |index, rows_of_out| {
+                    block_product(
+                        &self.data[index * block * inner..],
+                        rows_of_out,
+                        &other.data,
+                        inner,
+                        cols,
+                    );
+                });
                 return out;
             }
             let block = cached.clamp(1, rows);
