@@ -118,8 +118,8 @@ mod tests {
     use crate::ops::{Elem, Term};
     use crate::realtime::SpectralQuench;
     use crate::spectroscopy::{
-        IncidentLight, RixsOpts, TransientState, Transition, TransitionKind, incoming_operators,
-        spectroscopy_sectors,
+        IncidentLight, RixsOpts, TransientState, Transition, TransitionKind, ValenceShell,
+        incoming_operators, spectroscopy_sectors,
     };
     use crate::testing::{blocks, diagonal, excitation, fermions, number_operator, pair};
 
@@ -164,6 +164,7 @@ mod tests {
             core,
             valence,
             kind: TransitionKind::Dipole { radial: 1.0 },
+            valence_shell: ValenceShell::Complete,
         };
         (space, h, transition)
     }
@@ -716,7 +717,8 @@ mod tests {
             );
         }
 
-        // the Lanczos path and the transient spectrum take no table
+        // the Lanczos path takes a table, the half width at the energy of
+        // every point of the grid; the transient spectrum takes none
         let table = opts.clone().width(LineWidth::Table(vec![(0.0, 0.1)]));
         let blocks = blocks(std::slice::from_ref(&excited));
         assert!(
@@ -735,7 +737,7 @@ mod tests {
             )
             .is_ok()
         );
-        assert!(matches!(
+        assert!(
             xas_lanczos(
                 &initial,
                 &h,
@@ -748,9 +750,9 @@ mod tests {
                     krylov: 300,
                     ..ResolventOpts::default()
                 }
-            ),
-            Err(Error::InvalidInput(_))
-        ));
+            )
+            .is_ok()
+        );
         let rho = thermal(&initial);
         assert!(xas_transient(&rho, &hole, &d, &opts).is_ok());
         assert!(matches!(

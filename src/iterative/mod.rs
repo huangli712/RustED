@@ -30,6 +30,7 @@ pub(crate) use krylov::{Krylov, Product, Tridiagonal};
 
 pub(crate) use krylov::{tridiagonalize, tridiagonalize_deflated, tridiagonalize_free};
 pub(crate) use lanczos::solve;
+pub(crate) use resolvent::measure;
 
 #[cfg(test)]
 use admission::{forget_passes, passes_run, verification_starts};

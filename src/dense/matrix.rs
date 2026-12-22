@@ -157,17 +157,6 @@ impl Matrix {
         out
     }
 
-    /// The transpose `A^T`.
-    pub(crate) fn transpose(&self) -> Matrix {
-        let mut out = Matrix::zeros_shape(self.cols, self.rows);
-        for i in 0..self.rows {
-            for j in 0..self.cols {
-                out.data[j * self.rows + i] = self.data[i * self.cols + j];
-            }
-        }
-        out
-    }
-
     /// The Hermitian part `(A + A^dag) / 2` of the square matrix.
     ///
     /// # Panics
@@ -611,19 +600,10 @@ mod tests {
         let _ = Matrix::zeros_shape(2, 3).trace();
     }
 
-    /// The transpose of a rectangular matrix has the exchanged shape and
-    /// elements; the Hermitian part of a matrix is Hermitian and leaves a
-    /// Hermitian one.
+    /// The Hermitian part of a matrix is Hermitian and leaves a Hermitian
+    /// one.
     #[test]
-    fn transpose_and_hermitian_part() {
-        let a = Matrix::from_vec(2, 3, (1..=6).map(|k| Complex::from(k as f64)).collect());
-        let swapped = a.transpose();
-        assert_eq!((swapped.nrows(), swapped.ncols()), (3, 2));
-        for i in 0..2 {
-            for j in 0..3 {
-                assert_eq!(swapped.get(j, i), a.get(i, j));
-            }
-        }
+    fn the_hermitian_part_is_hermitian() {
         let b = Matrix::from_vec(
             2,
             2,

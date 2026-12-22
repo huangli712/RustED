@@ -62,6 +62,8 @@ use rusted::symmetry::SymmetryMethod;
 use rusted::symmetry::Translation;
 use rusted::symmetry::Z2;
 
+use rusted::budget::DENSE_BUDGET;
+
 use rusted::diagonalization::diagonalize_lowest;
 use rusted::diagonalization::diagonalize_thermal;
 use rusted::models::heisenberg_model;
@@ -206,10 +208,15 @@ fn lowest_gate(case: &str, block: &PartialBlock, reference: f64, start: Instant)
     finished(case, start);
 }
 
-/// The options of every search: the residual at most `1e-10`.
+/// The options of every search: the residual at most `1e-10` and the
+/// dense budget of 2 GiB, under which the largest cases keep a basis of
+/// fifteen to eighteen vectors and thick-restart; the sampled estimates
+/// take it too, where the vector budget of the crate would hold their
+/// bases.
 fn options() -> EigensolverOpts {
     EigensolverOpts {
         tolerance: TOL,
+        budget: DENSE_BUDGET,
         ..EigensolverOpts::default()
     }
 }
@@ -409,6 +416,7 @@ fn heisenberg_l26_ftlm() {
     let opts = FtlmOpts {
         samples: 4,
         krylov: 50,
+        budget: DENSE_BUDGET,
         ..FtlmOpts::default()
     };
     let mut parts = Vec::new();
@@ -486,8 +494,8 @@ fn heisenberg_l26_ftlm() {
 
 /// The parity block of the rotation by `pi` about the `x` axis on the
 /// same sector: the symmetry has no fixed point, so the even block has
-/// 5,200,300 states; its lowest eigenpair in the default budget (a
-/// basis of 18 vectors, thick restarts) is the reference within `1e-8`,
+/// 5,200,300 states; its lowest eigenpair in the dense budget of 2 GiB
+/// (a basis of 18 vectors, thick restarts) is the reference within `1e-8`,
 /// its residual at most `1e-10`, in at most 800 recursion products (110
 /// with 7 thick restarts); the peak resident memory stays under 8 GiB.
 #[test]
@@ -598,7 +606,7 @@ fn hubbard_l14_momentum() {
 /// The parity blocks of the spin inversion on the same sector: 3432
 /// fixed points, the states with every site empty or doubly occupied,
 /// so the even block has 5,891,028 states; its lowest eigenpair in the
-/// default budget (a basis of 15 vectors, thick restarts) is the
+/// dense budget of 2 GiB (a basis of 15 vectors, thick restarts) is the
 /// reference within `1e-8`, its residual at most `1e-10`, in at most 800
 /// recursion products (150 with 13 thick restarts); the peak resident
 /// memory stays under 8 GiB.
@@ -636,7 +644,7 @@ fn hubbard_l14_parity() {
 }
 
 /// The `(6, 6)` sector of the Hubbard ring of 12 sites, 853,776 states:
-/// its lowest eigenpair in the default budget is the reference within
+/// its lowest eigenpair in the dense budget is the reference within
 /// `1e-8`, its residual at most `1e-10`; the peak resident memory stays
 /// under 8 GiB.
 #[test]
@@ -743,6 +751,7 @@ fn hubbard_l12_ring_thermal_ftlm() {
         &FtlmOpts {
             samples: 2,
             krylov: 40,
+            budget: DENSE_BUDGET,
             ..FtlmOpts::default()
         },
     )
@@ -850,6 +859,7 @@ fn projected(
         start: StartKind::Random,
         samples: 4,
         krylov: 100,
+        budget: DENSE_BUDGET,
         ..FtlmOpts::default()
     };
     let a = ftlm(h, space, std::slice::from_ref(&held), &[5.0], &[], &opts).expect("ftlm");
@@ -974,6 +984,7 @@ fn su2_l8_block() {
         involution: spin_inversion(&pairs(sites)),
         rotation,
         reflection,
+        ..Symmetries::default()
     };
     let sector = Sector::new(space, &[Charge::NUp(4), Charge::NDown(4)]).expect("sector");
     assert_eq!(sector.len(), 4900);

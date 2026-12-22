@@ -10,20 +10,38 @@
 use fir::complex::Complex;
 
 use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
-use crate::bath::{Bath, BathFitOpts, MatrixBath};
+use crate::bath::{Bath, MatrixBath};
 use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
 use crate::solver::types::{BathMethod, ImpurityInput};
 
-use crate::bath::{chain, fit_imtime, fit_matrix, fit_matsubara, fit_star};
+use crate::bath::{fit_imtime, fit_matrix, fit_matsubara};
 use crate::ops::{apply_elem, constant};
 
 /// The impurity with its bath: the space, the Hamiltonian, the chain of
 /// every impurity mode and the star bath of a hybridization with
 /// off-diagonal elements, if any.
-pub(super) type Built = (Space, Expr, Vec<Option<Bath>>, Option<MatrixBath>);
+#[derive(Clone)]
+pub struct ImpurityProblem {
+    /// The space of the impurity modes, of the interaction and of the
+    /// bath: the factors of the impurity keep their indices, the bath
+    /// follows.
+    pub space: Space,
+
+    /// The Hamiltonian `h_int - mu N + bath` of the impurity and of its
+    /// bath.
+    pub hamiltonian: Expr,
+
+    /// The chain of every impurity mode, `None` where its hybridization
+    /// vanishes.
+    pub baths: Vec<Option<Bath>>,
+
+    /// The star bath of a hybridization with off-diagonal elements,
+    /// `None` for one diagonal in the modes.
+    pub matrix_bath: Option<MatrixBath>,
+}
 
 /// Whether the input is complete and consistent: `Ok` tells whether the
 /// hybridization data have an element off the diagonal.
@@ -73,17 +91,6 @@ pub(super) fn check(input: &ImpurityInput) -> Result<bool, Error> {
                     levels.len()
                 )));
             }
-        }
-        BathMethod::Fitted(sites) if *sites == 0 => {
-            return Err(Error::InvalidInput(
-                "impurity solver: BathMethod::Fitted needs at least one level per mode".to_owned(),
-            ));
-        }
-        BathMethod::Fitted(_) if !input.delta_tau.is_empty() => {
-            return Err(Error::InvalidInput(
-                "impurity solver: BathMethod::Fitted discretizes the Matsubara data only"
-                    .to_owned(),
-            ));
         }
         BathMethod::MatrixStar(_) if !input.delta_tau.is_empty() => {
             return Err(Error::InvalidInput(
@@ -144,7 +151,7 @@ pub(super) fn check(input: &ImpurityInput) -> Result<bool, Error> {
 /// # Errors
 /// Returns the errors of the input check, of the bath discretization and
 /// of `Space::new`.
-pub(super) fn build(input: &ImpurityInput) -> Result<Built, Error> {
+pub fn impurity_problem(input: &ImpurityInput) -> Result<ImpurityProblem, Error> {
     let off_diagonal = check(input)?;
     let mut factors: Vec<Factor> = (0..input.space.n_factors())
         .map(|k| *input.space.factor(FactorId::new(k)))
@@ -215,7 +222,7 @@ pub(super) fn build(input: &ImpurityInput) -> Result<Built, Error> {
                 }
                 Bath::from_star(&levels[a])?
             }
-            method => {
+            _ => {
                 // whether the mode has a bath is read off the data its
                 // bath is fitted to: the Matsubara diagonal, or in
                 // imaginary time the real part of the diagonal there
@@ -231,34 +238,15 @@ pub(super) fn build(input: &ImpurityInput) -> Result<Built, Error> {
                     baths.push(None);
                     continue;
                 }
-                match method {
-                    BathMethod::Fitted(sites) => {
-                        let fit = fit_star(
-                            input.beta,
-                            &diagonal,
-                            input.grid,
-                            *sites,
-                            &BathFitOpts::default(),
-                        )?;
-                        let levels: Vec<(f64, f64)> = fit
-                            .energies
-                            .iter()
-                            .zip(&fit.weights)
-                            .map(|(&eps, &w)| (eps, w))
-                            .collect();
-                        chain(&levels, fit.residual)?
-                    }
-                    _ if input.delta_tau.is_empty() => {
-                        fit_matsubara(input.beta, &diagonal, input.grid)?
-                    }
-                    _ => {
-                        let values: Vec<f64> = input
-                            .delta_tau
-                            .iter()
-                            .map(|matrix| matrix.get(a, a).re)
-                            .collect();
-                        fit_imtime(input.beta, input.taus, &values, input.grid)?
-                    }
+                if input.delta_tau.is_empty() {
+                    fit_matsubara(input.beta, &diagonal, input.grid)?
+                } else {
+                    let values: Vec<f64> = input
+                        .delta_tau
+                        .iter()
+                        .map(|matrix| matrix.get(a, a).re)
+                        .collect();
+                    fit_imtime(input.beta, input.taus, &values, input.grid)?
                 }
             }
         };
@@ -303,7 +291,12 @@ pub(super) fn build(input: &ImpurityInput) -> Result<Built, Error> {
     for &mode in input.modes {
         hamiltonian = hamiltonian + Expr::new(Complex::from(-input.mu), vec![Elem::Number(mode)]);
     }
-    Ok((space, hamiltonian, baths, matrix))
+    Ok(ImpurityProblem {
+        space,
+        hamiltonian,
+        baths,
+        matrix_bath: matrix,
+    })
 }
 
 /// `c^dag_a |0>` or `c_a |0>`: the image of the ground `state` on the
@@ -479,13 +472,13 @@ mod tests {
             omega: &[],
             eta: 0.1,
         };
-        let (_, _, some, _) = build(&on_tau).expect("built");
+        let ImpurityProblem { baths: some, .. } = impurity_problem(&on_tau).expect("the problem");
         let on_none = ImpurityInput {
             delta_tau: &empty,
             h_int: on_tau.h_int.clone(),
             ..on_tau
         };
-        let (_, _, none, _) = build(&on_none).expect("built");
+        let ImpurityProblem { baths: none, .. } = impurity_problem(&on_none).expect("the problem");
         assert!(none.iter().all(Option::is_none));
         assert!(
             some.iter().all(Option::is_some),

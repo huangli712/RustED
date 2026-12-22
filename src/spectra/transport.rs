@@ -19,7 +19,7 @@ use crate::krylov::{Call, Engine, Held, Limits, Places};
 use crate::lineshape::Broadening;
 use crate::ops::{Action, Expr};
 
-use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
+use crate::budget::{EIGH_COPIES, VECTOR_BUDGET};
 
 use crate::budget::dense;
 use crate::diagonalization::{diagonalize_lowest, diagonalize_thermal};
@@ -122,8 +122,7 @@ pub struct TransportOpts {
     pub krylov: usize,
 
     /// Largest memory, in bytes, of the Krylov bases and the working
-    /// vectors handled at the same time, as `FtlmOpts::budget`, the dense
-    /// budget.
+    /// vectors handled at the same time, as `FtlmOpts::budget`.
     pub budget: usize,
 
     /// The bound on the omitted weight of the enumeration of the low
@@ -140,16 +139,16 @@ pub struct TransportOpts {
 
 impl Default for TransportOpts {
     /// The ground level, the degeneracy `1e-8`, the half width `0.1`,
-    /// three hundred Krylov vectors, the dense budget, the cutoff
-    /// `1e-9`, twenty low states and the default options of the Lanczos
-    /// searches.
+    /// three hundred Krylov vectors, the budget of the vectors, the
+    /// cutoff `1e-9`, twenty low states and the default options of the
+    /// Lanczos searches.
     fn default() -> Self {
         Self {
             beta: None,
             degeneracy: 1e-8,
             broadening: 0.1,
             krylov: 300,
-            budget: DENSE_BUDGET,
+            budget: VECTOR_BUDGET,
             cutoff: 1e-9,
             max_states: 20,
             lanczos: EigensolverOpts::default(),
@@ -1228,7 +1227,7 @@ mod tests {
         let thermal = ThermalState::new(diagonalized, 200.0).expect("thermal state");
         let opts = DynamicsZeroOpts {
             krylov: sector.len(),
-            broadening: 0.05,
+            broadening: Broadening::Lorentzian(0.05),
             ..DynamicsZeroOpts::default()
         };
         // `q = 0`: `S^z_q` is the total `S^z` over `sqrt(L)`, zero in the
@@ -1427,7 +1426,7 @@ mod tests {
         at.dedup_by(|x, y| (*x - *y).abs() <= 1e-9);
         let opts = DynamicsLowOpts {
             krylov: 70,
-            broadening: 1e-7,
+            broadening: Broadening::Lorentzian(1e-7),
             cutoff: 0.0,
             max_states: 256,
             ..DynamicsLowOpts::default()

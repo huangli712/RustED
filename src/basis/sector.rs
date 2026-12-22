@@ -113,17 +113,15 @@ impl Sector {
 
     /// The sector of `space` in which every group of `groups` holds its
     /// number of fermions: the states with `k_g` fermions among the
-    /// modes of the group `g`. The groups must cover the modes of a
-    /// purely fermionic `space` exactly once. The size is the product
-    /// of the binomial coefficients, counted with overflow checks and
-    /// charged to the budget before anything is allocated; the states
-    /// are enumerated group by group, not filtered out of the whole
-    /// space.
+    /// modes of the group `g`. The factors that are no fermions, the
+    /// bosons and the spins, lie in no group and are free: every level of
+    /// theirs belongs to the sector. The position of a state comes from
+    /// a table unless a factor is free, then from the list of the states.
     ///
     /// # Errors
-    /// Returns `Error::InvalidInput` for a space holding a boson or a
-    /// spin, a mode outside the space, a mode in two groups or in none,
-    /// or a number of fermions beyond the size of its group,
+    /// Returns `Error::InvalidInput` for a mode outside the space, a
+    /// mode that is not a fermion, a fermion in two groups or in none, or
+    /// a number of fermions beyond the size of its group,
     /// `Error::DimensionOverflow` when the number of states does not fit
     /// the machine word, and `Error::CapacityExceeded` when the state
     /// list would exceed the budget of 2 GiB.
@@ -133,7 +131,7 @@ impl Sector {
     ) -> Result<Sector, Error> {
         let (states, ranking) = states_by_occupations(space, groups)?;
         let mut sector = Sector::from_sorted(states);
-        sector.ranking = Some(ranking);
+        sector.ranking = ranking;
         Ok(sector)
     }
 

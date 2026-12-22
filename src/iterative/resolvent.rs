@@ -8,7 +8,7 @@
 
 use fir::complex::Complex;
 
-use crate::budget::DENSE_BUDGET;
+use crate::budget::VECTOR_BUDGET;
 use crate::error::Error;
 use crate::iterative::{Krylov, Product};
 
@@ -39,12 +39,12 @@ pub struct ResolventOpts {
 }
 
 impl Default for ResolventOpts {
-    /// A `krylov` of `0`, a `tolerance` of `1e-10` and the `DENSE_BUDGET`.
+    /// A `krylov` of `0`, a `tolerance` of `1e-10` and the `VECTOR_BUDGET`.
     fn default() -> Self {
         ResolventOpts {
             krylov: 0,
             tolerance: 1e-10,
-            budget: DENSE_BUDGET,
+            budget: VECTOR_BUDGET,
         }
     }
 }
@@ -78,15 +78,74 @@ pub fn resolvent<F>(
 where
     F: Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
 {
+    let max = largest("resolvent", dim, b, opts)?;
+    // a zero right-hand side has the zero solution
+    if norm(b) == 0.0 {
+        return Ok(zs.iter().map(|_| vec![Complex::ZERO; dim]).collect());
+    }
+    solve_with(&matvec, b, zs, opts.tolerance, max, solutions)
+}
+
+/// What `solve_with` hands on once every `z` is certified: the
+/// solutions, in the order of the `zs`.
+fn solutions(_: &Krylov, done: Vec<Option<Vec<Complex>>>) -> Result<Vec<Vec<Complex>>, Error> {
+    Ok(done
+        .into_iter()
+        .map(|s| s.expect("a certified solution"))
+        .collect())
+}
+
+/// The spectral measure of the Krylov space of `b` that certifies the
+/// solutions of `resolvent` at the `zs`: `(theta, weights)`, the
+/// eigenvalues of the Jacobi matrix of the space with the weights
+/// `|b|^2 |<e_1, v_i>|^2`, of sum `|b|^2`; none for a `b` that is zero.
+/// The Lorentzian spectrum `-(1 / pi) Im <b| (z - H)^-1 |b>` at
+/// `z = omega + i eta` is the sum of the lines `weights_j L_eta(omega -
+/// theta_j)` over that measure, so that another line shape takes the
+/// same sum with its own line.
+///
+/// # Errors
+/// Returns what `resolvent` returns.
+pub(crate) fn measure<F>(
+    dim: usize,
+    matvec: F,
+    b: &[Complex],
+    zs: &[Complex],
+    opts: &ResolventOpts,
+) -> Result<(Vec<f64>, Vec<f64>), Error>
+where
+    F: Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
+{
+    let max = largest("measure", dim, b, opts)?;
+    if norm(b) == 0.0 {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    solve_with(&matvec, b, zs, opts.tolerance, max, |krylov, _| {
+        krylov.spectral_measure()
+    })
+}
+
+/// The largest number of Krylov vectors the basis of `b` may hold, the
+/// basis it starts with admitted within the `opts.budget` before anything
+/// is allocated: `opts.krylov` vectors, the dimension of the space at
+/// most, and what the budget holds, `opts.budget / (16 dim)` vectors,
+/// when `opts.krylov` is `0`.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for a `b` of another length than `dim`
+/// and a `tolerance` that is not finite or positive;
+/// `Error::CapacityExceeded` when the budget holds fewer vectors than
+/// the basis starts with, before anything is allocated.
+fn largest(caller: &str, dim: usize, b: &[Complex], opts: &ResolventOpts) -> Result<usize, Error> {
     if b.len() != dim {
         return Err(Error::InvalidInput(format!(
-            "resolvent: the right-hand side has {} elements on a space of dimension {dim}",
+            "{caller}: the right-hand side has {} elements on a space of dimension {dim}",
             b.len()
         )));
     }
     if !opts.tolerance.is_finite() || opts.tolerance <= 0.0 {
         return Err(Error::InvalidInput(format!(
-            "resolvent: the tolerance must be finite and positive, got {}",
+            "{caller}: the tolerance must be finite and positive, got {}",
             opts.tolerance
         )));
     }
@@ -106,7 +165,7 @@ where
     };
     let first = if opts.krylov == 0 { START } else { opts.krylov }.min(dim);
     ensure(first * vector_bytes(dim), opts.budget)?;
-    solve(&matvec, b, zs, opts.tolerance, max)
+    Ok(max)
 }
 
 /// The solutions of `(z - H) x = b` for every `z` of `zs`, `H` given by
@@ -128,14 +187,16 @@ where
 /// the largest relative bound left, when a `z` is still uncertified on a
 /// basis that cannot grow: `max` vectors, the whole space, or the
 /// invariant subspace of `b`; the errors of the product and of the
-/// eigendecompositions pass on.
-fn solve(
+/// eigendecompositions pass on. Once every `z` is certified, `finish`
+/// reads the basis and what each `z` solved to; `b` is not zero.
+fn solve_with<R>(
     matvec: &Product,
     b: &[Complex],
     zs: &[Complex],
     tolerance: f64,
     max: usize,
-) -> Result<Vec<Vec<Complex>>, Error> {
+    finish: impl FnOnce(&Krylov, Vec<Option<Vec<Complex>>>) -> Result<R, Error>,
+) -> Result<R, Error> {
     let dim = b.len();
     if dim == 0 || max == 0 {
         return Err(Error::InvalidInput(
@@ -153,10 +214,6 @@ fn solve(
                 "resolvent: the shift {z} is not finite or lies on the real axis"
             )));
         }
-    }
-    // a zero right-hand side has the zero solution
-    if norm(b) == 0.0 {
-        return Ok(zs.iter().map(|_| vec![Complex::ZERO; dim]).collect());
     }
     let cap = max.min(dim);
     let mut done: Vec<Option<Vec<Complex>>> = zs.iter().map(|_| None).collect();
@@ -184,10 +241,7 @@ fn solve(
             }
         }
         if done.iter().all(Option::is_some) {
-            return Ok(done
-                .into_iter()
-                .map(|s| s.expect("a certified solution"))
-                .collect());
+            return finish(&krylov, done);
         }
         // the basis cannot grow: what is left is not certified
         if krylov.invariant() || m == cap {
@@ -209,6 +263,21 @@ mod tests {
     use fir::math::max_abs_diff_rel;
 
     use crate::dense::Matrix;
+
+    /// The solutions on the certified basis, as `resolvent` returns
+    /// them, a zero right-hand side having the zero solution.
+    fn solve(
+        matvec: &Product,
+        b: &[Complex],
+        zs: &[Complex],
+        tolerance: f64,
+        max: usize,
+    ) -> Result<Vec<Vec<Complex>>, Error> {
+        if norm(b) == 0.0 {
+            return Ok(zs.iter().map(|_| vec![Complex::ZERO; b.len()]).collect());
+        }
+        solve_with(matvec, b, zs, tolerance, max, solutions)
+    }
 
     use crate::dense::eigh;
     use crate::testing::{hermitian, product_by, random};

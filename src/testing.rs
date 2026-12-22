@@ -10,9 +10,7 @@ use fir::complex::Complex;
 use fir::rng::{Rng as _, Xorshift64};
 use fir::toml::{Table, Value};
 
-use fir::linalg::DenseMat;
-
-use fir::linalg::{mat_inv, random_hermitian, slice_dotc};
+use fir::linalg::{random_hermitian, slice_dotc};
 use fir::math::{lorentzian, max_abs_diff};
 use fir::testing::{is_close, is_close_complex, is_close_complex_slices, is_close_slices};
 
@@ -45,7 +43,7 @@ use crate::ops::Elem;
 use crate::ops::Expr;
 use crate::ops::Term;
 use crate::realtime::SpectralQuench;
-use crate::spectroscopy::{Transition, TransitionKind};
+use crate::spectroscopy::{Transition, TransitionKind, ValenceShell};
 use crate::symmetry::Symmetries;
 use crate::symmetry::TimeReversal;
 
@@ -131,6 +129,7 @@ pub(crate) fn ring_symmetries(model: &Model, sites: usize) -> Symmetries {
         pairs,
         rotation,
         reflection,
+        ..Symmetries::default()
     }
 }
 
@@ -231,18 +230,6 @@ pub(crate) fn spin_exchange(model: &Model) -> Expr {
 /// when `real`.
 pub(crate) fn hermitian(n: usize, real: bool, rng: &mut Xorshift64) -> Matrix {
     Matrix::from_vec(n, n, random_hermitian(n, real, rng).as_slice().to_vec())
-}
-
-/// The inverse of the square matrix by the LU decomposition of Fir: a
-/// reference for the tests, apart from `Matrix::invert`, a Gauss-Jordan
-/// elimination.
-///
-/// # Panics
-/// Panics when `a` is not square or is singular.
-pub(crate) fn inverse(a: &Matrix) -> Matrix {
-    let size = a.nrows();
-    let dense = DenseMat::from_vec(size, size, a.raw().to_vec());
-    Matrix::from_vec(size, size, mat_inv(&dense).as_slice().to_vec())
 }
 
 /// A chain of `n_sites` Hubbard sites (see `models::hubbard_chain`).
@@ -651,37 +638,6 @@ pub(crate) fn dense(
     )
 }
 
-/// Four coupling vectors with phases, of the spinor
-/// `(c_up, c_down, c_up^dag, c_down^dag)` of one orbital.
-pub(crate) fn vectors() -> Vec<Vec<Complex>> {
-    vec![
-        vec![
-            Complex::new(0.7, -0.2),
-            Complex::new(0.1, 0.5),
-            Complex::new(-0.3, 0.4),
-            Complex::new(0.6, 0.9),
-        ],
-        vec![
-            Complex::new(-0.4, 0.1),
-            Complex::new(0.2, -0.6),
-            Complex::new(0.5, 0.3),
-            Complex::new(0.1, -0.7),
-        ],
-        vec![
-            Complex::new(0.3, 0.8),
-            Complex::new(-0.6, -0.2),
-            Complex::new(0.2, 0.1),
-            Complex::new(-0.8, 0.4),
-        ],
-        vec![
-            Complex::new(0.9, -0.5),
-            Complex::new(0.4, 0.7),
-            Complex::new(-0.1, -0.3),
-            Complex::new(0.3, 0.6),
-        ],
-    ]
-}
-
 /// The symmetries of a Hubbard ring.
 pub(crate) fn symmetries_of(model: &Model) -> Symmetries {
     ring_symmetries(model, model.space.n_factors() / 2)
@@ -783,23 +739,6 @@ pub(crate) fn whole_spectrum(model: &Model) -> Vec<f64> {
     spectrum(model, &[BlockBasis::Fock(sector)])
 }
 
-/// The BdG matrix `[[h, Delta], [-Delta*, -h^T]]` of the one-body
-/// Hamiltonian `h` and the pairing `Delta`, `Delta*` its entrywise
-/// conjugate.
-pub(crate) fn bdg(h: &Matrix, pairing: &Matrix) -> Matrix {
-    let size = h.nrows();
-    let mut out = Matrix::zeros_shape(2 * size, 2 * size);
-    for i in 0..size {
-        for j in 0..size {
-            out.set(i, j, h.get(i, j));
-            out.set(i, size + j, pairing.get(i, j));
-            out.set(size + i, j, -pairing.get(i, j).conj());
-            out.set(size + i, size + j, -h.get(j, i));
-        }
-    }
-    out
-}
-
 /// The weights `U diag(w) U^dag` of the `levels` `(eps, w)` in the
 /// basis of the modes, `U` the rotation of the cosine `cos` and the
 /// sine `sin`: not diagonal unless the weights of a level are equal.
@@ -871,19 +810,6 @@ pub(crate) fn block_spectrum(expr: &Expr, space: &Space, blocks: &[BlockBasis]) 
         .collect();
     values.sort_by(f64::total_cmp);
     values
-}
-
-/// The `rows`, `columns` block of a matrix in the Nambu spinor, `0`
-/// the particles and `1` the holes.
-pub(crate) fn nambu_block(matrix: &Matrix, rows: usize, columns: usize) -> Matrix {
-    let half = matrix.nrows() / 2;
-    let mut out = Matrix::zeros_shape(half, half);
-    for i in 0..half {
-        for j in 0..half {
-            out.set(i, j, matrix.get(rows * half + i, columns * half + j));
-        }
-    }
-    out
 }
 
 /// The dense Hamiltonian of the model on the sector of the charges.
@@ -1235,20 +1161,6 @@ pub(crate) fn supported(dim: usize, support: usize, seed: u64) -> Vec<Complex> {
         .collect()
 }
 
-/// `sum t t^dag` over the coupling vectors.
-pub(crate) fn residue(couplings: &[Vec<Complex>]) -> Matrix {
-    let size = couplings[0].len();
-    let mut out = Matrix::zeros_shape(size, size);
-    for t in couplings {
-        for i in 0..size {
-            for j in 0..size {
-                out.add_to(i, j, t[i] * t[j].conj());
-            }
-        }
-    }
-    out
-}
-
 /// The Hubbard model on the periodic `lattice`, the hopping `1` and
 /// `U = 4` on every site, and the `(n, n)` sector of its space.
 pub(crate) fn square(lattice: &Lattice, n: usize, mu: f64) -> (Model, Sector) {
@@ -1450,6 +1362,7 @@ pub(crate) fn ion() -> (Space, Expr, Transition) {
         core,
         valence,
         kind: TransitionKind::Dipole { radial: 1.0 },
+        valence_shell: ValenceShell::Complete,
     };
     (space, h, transition)
 }

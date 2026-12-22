@@ -77,8 +77,8 @@ impl History {
     }
 
     /// Store the non-vanishing blocks of `a`, the tracked operator
-    /// `op` at `t_n` on the whole space, already in the eigenbasis of
-    /// the initial Hamiltonian.
+    /// `op` at `t_n` on the union of the blocks, already in the
+    /// eigenbasis of the initial Hamiltonian.
     pub(super) fn push_dense(
         &mut self,
         op: usize,
@@ -86,8 +86,8 @@ impl History {
         a: &Matrix,
         layout: &Layout,
     ) -> Result<(), Error> {
-        for (p, rows) in layout.rows.iter().enumerate() {
-            for (q, cols) in layout.rows.iter().enumerate() {
+        for (p, rows) in layout.parents.iter().enumerate() {
+            for (q, cols) in layout.parents.iter().enumerate() {
                 let mut part = Matrix::zeros_shape(rows.len(), cols.len());
                 for (i, &row) in rows.iter().enumerate() {
                     for (j, &col) in cols.iter().enumerate() {
@@ -104,20 +104,20 @@ impl History {
     }
 
     /// Store the blocks of the tracked operator `op` at `t_n` between
-    /// the pairs of its `pattern`, `X_p^dag c_pq X_q`: `X` is the
-    /// cumulative propagator taken to the eigenbasis of the initial
-    /// Hamiltonian, so the blocks need no rotation.
+    /// the pairs of its `pattern`, `X_p^dag c_pq X_q`, `blocks` the block
+    /// `c_pq` of every pair at time zero: `X` is the cumulative
+    /// propagator taken to the eigenbasis of the initial Hamiltonian,
+    /// so the blocks need no rotation.
     pub(super) fn push_blocks(
         &mut self,
         op: usize,
         n: usize,
         pattern: &[(usize, usize)],
-        c: &Matrix,
+        blocks: &[Matrix],
         x: &[Matrix],
-        layout: &Layout,
     ) -> Result<(), Error> {
-        for &(p, q) in pattern {
-            let part = x[p].adjoint().matmul(&layout.block(c, p, q)).matmul(&x[q]);
+        for (&(p, q), block) in pattern.iter().zip(blocks) {
+            let part = x[p].adjoint().matmul(block).matmul(&x[q]);
             self.store(op, n, p, q, part)?;
         }
         Ok(())

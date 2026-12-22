@@ -17,15 +17,17 @@ use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
+use crate::sparse::Csr;
 
 use crate::budget::DENSE_BUDGET;
 
-use crate::budget::{dense, ensure};
+use crate::budget::ensure;
 use crate::dense::eigh;
 
 use crate::realtime::history::{History, Stored, two_time};
 use crate::realtime::kernel::{
-    Carrier, Layout, Propagator, Steps, carried, check_matrix, propagator, same_matrix,
+    Carrier, LEFT, Layout, Lift, Propagator, Step, Steps, carried, check_finite, check_matrix,
+    propagator, read,
 };
 
 /// The settings of an evolution.
@@ -44,7 +46,8 @@ pub struct EvolutionOpts {
     /// Hamiltonian and the propagator of every distinct step join the
     /// estimate as they are kept, before the propagator is built:
     /// `16 (dim^2 + sum_p d_p^2)` for a step that keeps the blocks,
-    /// `32 dim^2` for one that mixes them. The steps are not part of
+    /// `32 sum_p d_p^2` for one that keeps projected blocks, `32 dim^2`
+    /// for one that mixes them. The steps are not part of
     /// `OperatorEvolution::memory_bytes`.
     pub budget: usize,
 }
@@ -68,7 +71,8 @@ pub struct TrackSpec<'a, T> {
     /// Green's functions.
     pub modes: &'a [FactorId],
 
-    /// The observables tracked for `OperatorEvolution::expectation`.
+    /// The observables tracked for `OperatorEvolution::expectation` and
+    /// `OperatorEvolution::correlator`.
     pub observables: &'a [T],
 }
 
@@ -149,6 +153,49 @@ pub struct OperatorEvolution {
     bytes: usize,
 }
 
+/// A tracked operator on the blocks of a layout.
+struct Bridged {
+    /// The pairs of blocks `(p, q)` it bridges.
+    pattern: Vec<(usize, usize)>,
+
+    /// Its block of each pair at time zero, in the order of the pattern.
+    blocks: Vec<Matrix>,
+
+    /// Its matrix on the union of the blocks, for the steps that mix
+    /// them; `None` once a block is projected.
+    whole: Option<Matrix>,
+}
+
+/// What an evolution runs on, read from its inputs: the blocks of the
+/// initial Hamiltonian, the tracked operators on the blocks and the
+/// steps.
+struct Material<F> {
+    /// The initial Hamiltonian, block by block.
+    h0: Vec<Matrix>,
+
+    /// The tracked operators.
+    operators: Vec<Bridged>,
+
+    /// The steps.
+    steps: Steps<F>,
+}
+
+/// Refuse a width of step or an inverse temperature that cannot be.
+fn check_time(opts: &EvolutionOpts, nsteps: usize) -> Result<(), Error> {
+    let (dt, beta) = (opts.dt, opts.beta);
+    if !dt.is_finite() || (nsteps > 0 && dt <= 0.0) {
+        return Err(Error::InvalidInput(format!(
+            "OperatorEvolution: dt must be finite and positive when there are steps, got {dt}"
+        )));
+    }
+    if !beta.is_finite() || beta < 0.0 {
+        return Err(Error::InvalidInput(format!(
+            "OperatorEvolution: beta must be finite and non-negative, got {beta}"
+        )));
+    }
+    Ok(())
+}
+
 impl OperatorEvolution {
     /// The quench from the thermal state of `h0` to the constant `h1`
     /// for `nt` steps: `OperatorEvolution::piecewise` with `nt` repetitions of
@@ -165,8 +212,8 @@ impl OperatorEvolution {
         tracked: TrackSpec<Expr>,
         opts: &EvolutionOpts,
     ) -> Result<OperatorEvolution, Error> {
-        let step = |k: usize, all: &Sector| h1.assemble(space, all, all, k as f64 * opts.dt);
-        Self::build(h0, nt, step, space, blocks, tracked, opts)
+        let steps: Vec<Expr> = std::iter::repeat_n(h1.clone(), nt).collect();
+        Self::piecewise(h0, &steps, space, blocks, tracked, opts)
     }
 
     /// The piecewise-constant evolution of the thermal state of `h0` on
@@ -185,12 +232,24 @@ impl OperatorEvolution {
     /// block-diagonal step the operators are propagated directly, in
     /// the eigenbasis of `h0`, `A_{n+1} = U^dag A_n U`.
     ///
+    /// The `blocks` are Fock sectors or the projected blocks of
+    /// `build_blocks`, whose parents are disjoint: the evolution runs on
+    /// the union of the parents, the whole space or the sectors kept,
+    /// and the thermal state is the one of the blocks given. With Fock
+    /// blocks alone the operators are matrices on the union, and a step
+    /// that mixes the blocks turns the propagation dense. Once a block
+    /// is projected every operator is read between the blocks one basis
+    /// vector at a time, and `h0`, every step and every tracked operator
+    /// must keep the blocks: one whose image leaves them, by more than
+    /// `1e-10` of one and its largest element, is refused.
+    ///
     /// # Errors
     /// Returns `Error::InvalidInput` when `h0` is not block-diagonal
-    /// on the blocks, `dt` or `beta` is not valid or the blocks are
-    /// not disjoint Fock sectors covering the space,
-    /// `Error::CapacityExceeded` when the stored operators or the distinct
-    /// steps exceed the budget, and the errors of `Expr::assemble` and `eigh`.
+    /// on the blocks, `dt` or `beta` is not valid, the parents of the
+    /// blocks overlap, an operator leaves the blocks or a step mixes
+    /// projected blocks, `Error::CapacityExceeded` when the stored
+    /// operators or the distinct steps exceed the budget, and the errors
+    /// of `Expr::assemble`, `Expr::transitions` and `eigh`.
     pub fn piecewise(
         h0: &Expr,
         h_steps: &[Expr],
@@ -199,36 +258,78 @@ impl OperatorEvolution {
         tracked: TrackSpec<Expr>,
         opts: &EvolutionOpts,
     ) -> Result<OperatorEvolution, Error> {
-        let step =
-            |k: usize, all: &Sector| h_steps[k].assemble(space, all, all, k as f64 * opts.dt);
-        Self::build(h0, h_steps.len(), step, space, blocks, tracked, opts)
+        Self::strided(h0, h_steps, space, blocks, tracked, opts, 1)
     }
 
-    /// Build the evolution of `OperatorEvolution::piecewise` from the initial
-    /// Hamiltonian `h0` and the `nsteps` step Hamiltonians `step(k)`,
-    /// evaluated on the whole Fock space at `t_k = k dt`.
-    fn build(
+    /// `OperatorEvolution::piecewise` storing the operators every
+    /// `stride` steps alone, a step of the evolution being `stride`
+    /// steps of the kernel: the evolution returned has the step
+    /// `stride dt` and `h_steps.len() / stride` steps, the operators
+    /// at the times stored being those of any evolution to that time.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for no stride or for steps that are
+    /// not a whole number of strides, and the errors of
+    /// `OperatorEvolution::piecewise`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn strided(
         h0: &Expr,
-        nsteps: usize,
-        mut step: impl FnMut(usize, &Sector) -> Result<Matrix, Error>,
+        h_steps: &[Expr],
         space: &Space,
         blocks: &[BlockBasis],
         tracked: TrackSpec<Expr>,
         opts: &EvolutionOpts,
+        stride: usize,
     ) -> Result<OperatorEvolution, Error> {
-        let layout = Layout::new(blocks, space)?;
-        let all = Sector::new(space, &[])?;
-        let m0 = h0.assemble(space, &all, &all, 0.0)?;
-        let mut operators = Self::operators(space, &all, tracked.modes)?;
-        for observable in tracked.observables {
-            operators.push(observable.assemble(space, &all, &all, 0.0)?);
+        check_time(opts, h_steps.len())?;
+        if stride == 0 || !h_steps.len().is_multiple_of(stride) {
+            return Err(Error::InvalidInput(
+                "OperatorEvolution: the steps must be a whole number of strides".to_owned(),
+            ));
         }
-        // the steps enter one at a time: only the distinct ones stay
-        let steps = Steps {
-            nsteps,
-            step: |k: usize| step(k, &all),
-        };
-        Self::evolve(layout, &m0, steps, operators, tracked.modes, opts, true)
+        let layout = Layout::on(blocks)?;
+        let union = layout.sector();
+        let modes: Vec<Expr> = tracked
+            .modes
+            .iter()
+            .map(|&mode| Expr::new(Complex::ONE, vec![Elem::Annihilate(mode)]))
+            .collect();
+        let operators: Vec<&Expr> = modes.iter().chain(tracked.observables).collect();
+        // the materials of the two readings hold steps of different types
+        if layout.fock() {
+            // the matrices on the union of the blocks, an operator leaving
+            // the union refused
+            let on = |expr: &Expr, time: f64, what: &str| -> Result<Matrix, Error> {
+                expr
+                    .transitions(space, &union, &union, time)
+                    .map_err(|found| match found {
+                        Error::InvalidInput(message) => Error::InvalidInput(format!(
+                            "OperatorEvolution: {what} maps a state of the blocks outside them: {message}"
+                        )),
+                        other => other,
+                    })?;
+                expr.assemble(space, &union, &union, time)
+            };
+            let first = on(h0, 0.0, "the initial Hamiltonian")?;
+            let operators: Vec<Matrix> = operators
+                .iter()
+                .map(|expr| on(expr, 0.0, "a tracked operator"))
+                .collect::<Result<_, Error>>()?;
+            let material = Self::dense(
+                &first,
+                operators,
+                h_steps.len(),
+                |k| on(&h_steps[k], k as f64 * opts.dt, "a step Hamiltonian"),
+                &layout,
+            )?;
+            Self::evolve(&layout, material, tracked.modes, opts, true, stride)
+        } else {
+            let lift = Lift::new(space, &layout)?;
+            let material = Self::projected(
+                h0, h_steps, &operators, space, &union, &layout, &lift, opts.dt,
+            )?;
+            Self::evolve(&layout, material, tracked.modes, opts, true, stride)
+        }
     }
 
     /// `OperatorEvolution::piecewise` with caller-defined matrices: `h0`,
@@ -264,13 +365,14 @@ impl OperatorEvolution {
         tracked: TrackSpec<Matrix>,
         opts: &EvolutionOpts,
     ) -> Result<OperatorEvolution, Error> {
+        check_time(opts, nsteps)?;
         let all = Sector::new(space, &[])?;
         let layout = Layout::new(std::slice::from_ref(&BlockBasis::Fock(all.clone())), space)?;
         let mut operators = Self::operators(space, &all, tracked.modes)?;
         operators.extend(tracked.observables.iter().cloned());
         // the steps enter one at a time: only the distinct ones stay
-        let steps = Steps { nsteps, step };
-        Self::evolve(layout, h0, steps, operators, tracked.modes, opts, true)
+        let material = Self::dense(h0, operators, nsteps, step, &layout)?;
+        Self::evolve(&layout, material, tracked.modes, opts, true, 1)
     }
 
     /// `OperatorEvolution::piecewise_matrices` for a quench: `nt` repetitions of
@@ -301,46 +403,192 @@ impl OperatorEvolution {
             .collect()
     }
 
-    /// Build the evolution of the `steps`: `direct` enables the direct
-    /// propagation of the operators on a single distinct block-diagonal
-    /// step.
-    fn evolve(
-        layout: Layout,
-        m0: &Matrix,
-        steps: Steps<impl FnMut(usize) -> Result<Matrix, Error>>,
+    /// The material of an evolution from the matrices `h0` and `step(k)`
+    /// on the union of the Fock blocks of the `layout`, the tracked
+    /// `operators` on it as well: `OperatorEvolution::piecewise` on Fock
+    /// blocks and the constructors of caller-defined matrices.
+    fn dense(
+        h0: &Matrix,
         operators: Vec<Matrix>,
-        modes: &[FactorId],
-        opts: &EvolutionOpts,
-        direct: bool,
-    ) -> Result<OperatorEvolution, Error> {
-        let Steps { nsteps, mut step } = steps;
-        let (dt, beta) = (opts.dt, opts.beta);
+        nsteps: usize,
+        mut step: impl FnMut(usize) -> Result<Matrix, Error>,
+        layout: &Layout,
+    ) -> Result<Material<impl FnMut(usize) -> Result<Step, Error>>, Error> {
         let dim = layout.dim();
-        check_matrix(m0, dim, "the initial Hamiltonian")?;
-        for operator in &operators {
-            check_matrix(operator, dim, "a tracked operator")?;
-        }
-        if !dt.is_finite() || (nsteps > 0 && dt <= 0.0) {
-            return Err(Error::InvalidInput(format!(
-                "OperatorEvolution: dt must be finite and positive when there are steps, got {dt}"
-            )));
-        }
-        if !beta.is_finite() || beta < 0.0 {
-            return Err(Error::InvalidInput(format!(
-                "OperatorEvolution: beta must be finite and non-negative, got {beta}"
-            )));
-        }
-
-        if !layout.is_block_diagonal(m0) {
+        check_matrix(h0, dim, "the initial Hamiltonian")?;
+        if !layout.is_block_diagonal(h0) {
             return Err(Error::InvalidInput(
                 "OperatorEvolution: the initial Hamiltonian must be block-diagonal on the blocks"
                     .to_owned(),
             ));
         }
+        let first: Vec<Matrix> = (0..layout.len()).map(|p| layout.block(h0, p, p)).collect();
+        let tracked = operators
+            .into_iter()
+            .map(|c| {
+                check_matrix(&c, dim, "a tracked operator")?;
+                let pattern = layout.pattern(&c);
+                let blocks = pattern
+                    .iter()
+                    .map(|&(p, q)| layout.block(&c, p, q))
+                    .collect();
+                Ok(Bridged {
+                    pattern,
+                    blocks,
+                    whole: Some(c),
+                })
+            })
+            .collect::<Result<_, Error>>()?;
+        let steps = Steps {
+            nsteps,
+            step: move |k| Ok(Step::of_matrix(step(k)?, layout)),
+        };
+        Ok(Material {
+            h0: first,
+            operators: tracked,
+            steps,
+        })
+    }
+
+    /// The material of an evolution read from the expressions `h0`,
+    /// `h_steps` and the tracked `operators` between the blocks of the
+    /// `layout`, one of them projected: every operator is a sparse
+    /// matrix from each parent of the blocks to the `union` of them,
+    /// read between the blocks through the `lift` and the restriction
+    /// of the layout, and must keep the blocks.
+    #[allow(clippy::too_many_arguments)]
+    fn projected(
+        h0: &Expr,
+        h_steps: &[Expr],
+        operators: &[&Expr],
+        space: &Space,
+        union: &Sector,
+        layout: &Layout,
+        lift: &Lift<'_>,
+        dt: f64,
+    ) -> Result<Material<impl FnMut(usize) -> Result<Step, Error>>, Error> {
+        let dim = layout.dim();
+        // the sparse matrices of an expression on the union, one from
+        // each parent, a column of the union for the states of the parent
+        let sparse = move |expr: &Expr, time: f64, what: &str| -> Result<Vec<Csr>, Error> {
+            layout
+                .sectors
+                .iter()
+                .map(|sector| {
+                    expr
+                        .transitions(space, sector, union, time)
+                        .map_err(|found| match found {
+                            Error::InvalidInput(message) => Error::InvalidInput(format!(
+                                "OperatorEvolution: {what} maps a state of the blocks outside them: {message}"
+                            )),
+                            other => other,
+                        })?
+                        .to_csr(dim, sector.len())
+                })
+                .collect()
+        };
+        // the diagonal blocks of an operator that must keep every block
+        let kept = move |sparse: &[Csr], what: &str| -> Result<Vec<Matrix>, Error> {
+            let mut blocks = Vec::with_capacity(layout.len());
+            for p in 0..layout.len() {
+                let (found, left) = read(layout, lift, sparse, p, true)?;
+                if left > LEFT {
+                    return Err(Error::InvalidInput(format!(
+                        "OperatorEvolution: {what} leaves the block {p} of {} states, the residual {left:e}",
+                        layout.block_dim(p)
+                    )));
+                }
+                let size = layout.block_dim(p);
+                blocks.push(
+                    found
+                        .into_iter()
+                        .next()
+                        .map_or_else(|| Matrix::zeros(size), |(_, block)| block),
+                );
+            }
+            Ok(blocks)
+        };
+        let first = sparse(h0, 0.0, "the initial Hamiltonian")?;
+        let h0 = kept(&first, "the initial Hamiltonian")?;
+        let mut tracked = Vec::with_capacity(operators.len());
+        for (k, expr) in operators.iter().enumerate() {
+            let tables = sparse(expr, 0.0, &format!("the tracked operator {k}"))?;
+            let mut pattern = Vec::new();
+            let mut blocks = Vec::new();
+            for q in 0..layout.len() {
+                let (found, left) = read(layout, lift, &tables, q, false)?;
+                if left > LEFT {
+                    return Err(Error::InvalidInput(format!(
+                        "OperatorEvolution: the tracked operator {k} leaves the blocks from the block {q}, the residual {left:e}"
+                    )));
+                }
+                for (p, block) in found {
+                    pattern.push((p, q));
+                    blocks.push(block);
+                }
+            }
+            tracked.push(Bridged {
+                pattern,
+                blocks,
+                whole: None,
+            });
+        }
+        let steps = Steps {
+            nsteps: h_steps.len(),
+            step: move |k: usize| {
+                let tables = sparse(&h_steps[k], k as f64 * dt, "a step Hamiltonian")?;
+                Ok(Step::Kept {
+                    blocks: kept(&tables, "a step Hamiltonian")?,
+                    whole: false,
+                })
+            },
+        };
+        Ok(Material {
+            h0,
+            operators: tracked,
+            steps,
+        })
+    }
+
+    /// Build the evolution of the `material` on the `layout`: `direct`
+    /// enables the direct propagation of the operators on a single
+    /// distinct block-diagonal step, and the operators are stored every
+    /// `stride` steps, a step of the evolution being `stride` steps of
+    /// the kernel.
+    fn evolve<F>(
+        layout: &Layout,
+        material: Material<F>,
+        modes: &[FactorId],
+        opts: &EvolutionOpts,
+        direct: bool,
+        stride: usize,
+    ) -> Result<OperatorEvolution, Error>
+    where
+        F: FnMut(usize) -> Result<Step, Error>,
+    {
+        let Material {
+            h0,
+            operators,
+            steps,
+        } = material;
+        let Steps { nsteps, mut step } = steps;
+        // the operators are stored every `stride` steps
+        let stored = nsteps / stride;
+        let dt = opts.dt;
+        let beta = opts.beta;
+        for block in &h0 {
+            check_finite(block, "a block of the initial Hamiltonian")?;
+        }
+        for operator in &operators {
+            for block in &operator.blocks {
+                check_finite(block, "a block of a tracked operator")?;
+            }
+        }
+
         let mut basis = Vec::with_capacity(layout.len());
         let mut evals: Vec<Vec<f64>> = Vec::with_capacity(layout.len());
-        for p in 0..layout.len() {
-            let (e, v) = eigh(&layout.block(m0, p, p))?;
+        for block in &h0 {
+            let (e, v) = eigh(block)?;
             evals.push(e);
             basis.push(v);
         }
@@ -361,7 +609,7 @@ impl OperatorEvolution {
             .collect();
 
         let patterns: Vec<Vec<(usize, usize)>> =
-            operators.iter().map(|c| layout.pattern(c)).collect();
+            operators.iter().map(|c| c.pattern.clone()).collect();
         // The evolution is billed before a step is taken by the two-time
         // estimate: the rectangular blocks the operators bridge at time
         // zero, stored again at every step while the steps keep the
@@ -371,34 +619,31 @@ impl OperatorEvolution {
         let bridged: Vec<(usize, usize)> = patterns
             .iter()
             .flatten()
-            .map(|&(p, q)| (layout.rows[p].len(), layout.rows[q].len()))
+            .map(|&(p, q)| (layout.block_dim(p), layout.block_dim(q)))
             .collect();
-        let estimate = two_time(&bridged, nsteps);
+        let estimate = two_time(&bridged, stored);
         ensure(estimate, opts.budget)?;
-        let mut kept = 0usize;
-        let mut distinct: Vec<(Matrix, Propagator)> = Vec::new();
+        let mut held = 0usize;
+        let mut distinct: Vec<(Step, Propagator)> = Vec::new();
         let mut which = Vec::with_capacity(nsteps);
         for n in 0..nsteps {
-            // the step matrix is dropped unless it is a new one
-            let m = step(n)?;
-            check_matrix(&m, dim, "a step Hamiltonian")?;
-            let k = match distinct.iter().position(|(x, _)| same_matrix(x, &m)) {
+            // the step is dropped unless it is a new one
+            let found = step(n)?;
+            match &found {
+                Step::Kept { blocks, .. } => {
+                    for block in blocks {
+                        check_finite(block, "a block of a step Hamiltonian")?;
+                    }
+                }
+                Step::Mixing(whole) => check_finite(whole, "a step Hamiltonian")?,
+            }
+            let k = match distinct.iter().position(|(kept, _)| kept.same(&found)) {
                 Some(k) => k,
                 None => {
-                    // the step and its propagator, block by block when the
-                    // step keeps the blocks
-                    let bytes =
-                        dense(dim, dim, 1).saturating_add(if layout.is_block_diagonal(&m) {
-                            (0..layout.len())
-                                .map(|p| dense(layout.rows[p].len(), layout.rows[p].len(), 1))
-                                .fold(0, usize::saturating_add)
-                        } else {
-                            dense(dim, dim, 1)
-                        });
-                    kept = kept.saturating_add(bytes);
-                    ensure(estimate.saturating_add(kept), opts.budget)?;
-                    let u = propagator(&m, dt, &layout)?;
-                    distinct.push((m, u));
+                    held = held.saturating_add(found.bytes(layout));
+                    ensure(estimate.saturating_add(held), opts.budget)?;
+                    let u = propagator(&found, dt)?;
+                    distinct.push((found, u));
                     distinct.len() - 1
                 }
             };
@@ -409,7 +654,7 @@ impl OperatorEvolution {
             .any(|(_, step)| matches!(step, Propagator::Dense(_)));
 
         // what the steps keep is taken from the budget of the history
-        let mut history = History::new(operators.len(), nsteps, opts.budget.saturating_sub(kept));
+        let mut history = History::new(operators.len(), stored, opts.budget.saturating_sub(held));
         // the blocks of the single block-diagonal propagator of a direct
         // evolution
         let single = match distinct.as_slice() {
@@ -431,19 +676,17 @@ impl OperatorEvolution {
                 .map(|(c, pattern)| {
                     pattern
                         .iter()
-                        .map(|&(p, q)| {
-                            basis[p]
-                                .adjoint()
-                                .matmul(&layout.block(c, p, q))
-                                .matmul(&basis[q])
-                        })
+                        .zip(&c.blocks)
+                        .map(|(&(p, q), block)| basis[p].adjoint().matmul(block).matmul(&basis[q]))
                         .collect()
                 })
                 .collect();
             for n in 0..=nsteps {
-                for (op, blocks) in current.iter().enumerate() {
-                    for (&(p, q), part) in patterns[op].iter().zip(blocks) {
-                        history.store(op, n, p, q, part.clone())?;
+                if n % stride == 0 {
+                    for (op, blocks) in current.iter().enumerate() {
+                        for (&(p, q), part) in patterns[op].iter().zip(blocks) {
+                            history.store(op, n / stride, p, q, part.clone())?;
+                        }
                     }
                 }
                 if n < nsteps {
@@ -457,29 +700,42 @@ impl OperatorEvolution {
         } else {
             let mut carrier = Carrier::Diagonal(basis);
             for n in 0..=nsteps {
-                match &carrier {
-                    Carrier::Diagonal(x) => {
-                        for (op, c) in operators.iter().enumerate() {
-                            history.push_blocks(op, n, &patterns[op], c, x, &layout)?;
+                if n % stride == 0 {
+                    match &carrier {
+                        Carrier::Diagonal(x) => {
+                            for (op, c) in operators.iter().enumerate() {
+                                history.push_blocks(op, n / stride, &c.pattern, &c.blocks, x)?;
+                            }
                         }
-                    }
-                    Carrier::Dense(x) => {
-                        let xd = x.adjoint();
-                        for (op, c) in operators.iter().enumerate() {
-                            history.push_dense(op, n, &xd.matmul(c).matmul(x), &layout)?;
+                        Carrier::Dense(x) => {
+                            // a step mixes Fock blocks alone, whose tracked
+                            // operators are matrices on the union
+                            let xd = x.adjoint();
+                            for (op, c) in operators.iter().enumerate() {
+                                let whole = c
+                                    .whole
+                                    .as_ref()
+                                    .expect("the matrix of a tracked operator on the union");
+                                history.push_dense(
+                                    op,
+                                    n / stride,
+                                    &xd.matmul(whole).matmul(x),
+                                    layout,
+                                )?;
+                            }
                         }
                     }
                 }
                 if n < nsteps {
-                    carrier = carried(&carrier, &distinct[which[n]].1, &layout);
+                    carrier = carried(&carrier, &distinct[which[n]].1, layout);
                 }
             }
         }
         let (pairs, found, bytes) = history.finish();
         Ok(OperatorEvolution {
-            dt,
-            nsteps,
-            layout,
+            dt: dt * stride as f64,
+            nsteps: stored,
+            layout: layout.clone(),
             emin,
             z_shift,
             beta,
@@ -524,6 +780,17 @@ impl OperatorEvolution {
         &self.modes
     }
 
+    /// The block `p` of the initial state: the blocks are in the order
+    /// the pairs of the history and of the Green's functions name them.
+    pub fn block(&self, p: usize) -> &BlockBasis {
+        &self.layout.blocks[p]
+    }
+
+    /// Number of the blocks of the initial state.
+    pub fn n_blocks(&self) -> usize {
+        self.layout.len()
+    }
+
     /// Number of the tracked observables, the indices of
     /// `OperatorEvolution::expectation`.
     pub fn n_observables(&self) -> usize {
@@ -549,13 +816,13 @@ impl OperatorEvolution {
         if self.mixed {
             return 4 * self.layout.dim() * self.layout.dim() * unit;
         }
-        let squares: usize = self
-            .layout
-            .rows
-            .iter()
-            .map(|rows| rows.len() * rows.len())
+        let squares: usize = (0..self.layout.len())
+            .map(|p| self.layout.block_dim(p).pow(2))
             .sum();
-        let dmax = self.layout.rows.iter().map(Vec::len).max().unwrap_or(0);
+        let dmax = (0..self.layout.len())
+            .map(|p| self.layout.block_dim(p))
+            .max()
+            .unwrap_or(0);
         let (carriers, temporaries) = if self.direct_path { (1, 3) } else { (2, 4) };
         (carriers * squares + temporaries * dmax * dmax) * unit
     }
@@ -815,6 +1082,40 @@ impl OperatorEvolution {
         }
         Ok(acc * Complex::from(1.0 / self.z_shift))
     }
+
+    /// `<X_1(t_{n_1}) ... X_m(t_{n_m})>` over the initial state, the
+    /// observables of `chain` in the order of the product: each
+    /// `(observable, time, dagger)` names a tracked observable by the
+    /// index it has in `OperatorEvolution::expectation`, at the time
+    /// `t_n`, taken as its adjoint for `dagger`. A two-time correlator is
+    /// a chain of two, as `<X_1(t_n) X_2(t_np)>`; the Green's functions of
+    /// the modes are `OperatorEvolution::greens_gtr` and the others.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for an empty chain, an observable or
+    /// a time out of range.
+    pub fn correlator(&self, chain: &[(usize, usize, bool)]) -> Result<Complex, Error> {
+        if chain.is_empty() {
+            return Err(Error::InvalidInput(
+                "OperatorEvolution::correlator: no observable".to_owned(),
+            ));
+        }
+        let first = self.modes.len();
+        let ops = chain
+            .iter()
+            .map(|&(index, n, dagger)| {
+                let op = first
+                    .checked_add(index)
+                    .filter(|op| *op < self.history.len());
+                op.map(|op| (op, n, dagger)).ok_or_else(|| {
+                    Error::InvalidInput(format!(
+                        "OperatorEvolution::correlator: there is no observable {index}"
+                    ))
+                })
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        self.chain(&ops)
+    }
 }
 
 #[cfg(test)]
@@ -823,13 +1124,17 @@ mod tests {
 
     use fir::rng::{Rng as _, Xorshift64};
 
-    use crate::basis::{Factor, Spin};
+    use crate::basis::{Charge, Factor, Spin};
     use crate::blocks::Projection;
     use crate::greens::LehmannOpts;
+    use crate::ops::Term;
+    use crate::symmetry::{SymmetryMethod, Translation, build_blocks};
 
     use crate::greens::lehmann_single;
 
-    use crate::testing::{fock_blocks, hermitian, hubbard, thermal, whole};
+    use crate::testing::{
+        fock_blocks, hermitian, hubbard, hubbard_ring, ring_symmetries, thermal, whole,
+    };
 
     use super::super::history::history;
 
@@ -996,6 +1301,83 @@ mod tests {
         assert_eq!((evo.nsteps(), evo.dt()), (3, dt));
     }
 
+    /// The correlators of the tracked observables are the dense products
+    /// `Tr[rho0 X_1(t) ... X_m(t')]`, the adjoint of an operator marked
+    /// `dagger`, on non-commuting random steps; an empty chain, an
+    /// observable or a time out of range are refused.
+    #[test]
+    fn correlators_match_the_dense_reference() {
+        let space = space();
+        let mut rng = Xorshift64::new(20261222);
+        let h0 = hermitian(8, false, &mut rng);
+        let steps = vec![hermitian(8, false, &mut rng), hermitian(8, false, &mut rng)];
+        let modes = [FactorId::new(0)];
+        let observables = [matrix(8, &mut rng), matrix(8, &mut rng)];
+        let (dt, beta) = (0.13, 3.0);
+        let tracked = TrackSpec {
+            modes: &modes,
+            observables: &observables,
+        };
+        let evo = OperatorEvolution::piecewise_matrices(
+            &h0,
+            &steps,
+            &space,
+            tracked,
+            &EvolutionOpts::new(dt, beta),
+        )
+        .expect("evolution");
+        let mut w = Matrix::identity(8);
+        let mut cumulative = vec![w.clone()];
+        for h in &steps {
+            w = propagate(h, dt).0.matmul(&w);
+            cumulative.push(w.clone());
+        }
+        let rho = density(&h0, beta);
+        // `X(t_n) = W_n^dag X W_n`
+        let at = |x: &Matrix, n: usize| cumulative[n].adjoint().matmul(x).matmul(&cumulative[n]);
+        for n in 0..=2 {
+            for np in 0..=2 {
+                let found = evo
+                    .correlator(&[(0, n, false), (1, np, false)])
+                    .expect("<X_0 X_1>");
+                let expected = rho
+                    .matmul(&at(&observables[0], n))
+                    .matmul(&at(&observables[1], np))
+                    .trace();
+                let gap = (found - expected).abs();
+                assert!(gap < 1e-13, "<X_0({n}) X_1({np})>: {gap:.3e}");
+                let found = evo
+                    .correlator(&[(0, n, true), (1, np, true)])
+                    .expect("<X_0^dag X_1^dag>");
+                let expected = rho
+                    .matmul(&at(&observables[0], n).adjoint())
+                    .matmul(&at(&observables[1], np).adjoint())
+                    .trace();
+                let gap = (found - expected).abs();
+                assert!(gap < 1e-13, "<X_0^dag({n}) X_1^dag({np})>: {gap:.3e}");
+            }
+        }
+        let found = evo
+            .correlator(&[(0, 2, false), (1, 0, true), (0, 1, false)])
+            .expect("three operators");
+        let expected = rho
+            .matmul(&at(&observables[0], 2))
+            .matmul(&at(&observables[1], 0).adjoint())
+            .matmul(&at(&observables[0], 1))
+            .trace();
+        let gap = (found - expected).abs();
+        assert!(gap < 1e-13, "three operators: {gap:.3e}");
+        assert!(matches!(evo.correlator(&[]), Err(Error::InvalidInput(_))));
+        assert!(matches!(
+            evo.correlator(&[(2, 0, false)]),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(matches!(
+            evo.correlator(&[(0, 3, false)]),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+
     /// A quench to the initial Hamiltonian is the equilibrium Lehmann
     /// representation: `|Delta|^2 <= 1e-18` for every pair of times,
     /// and a conserved observable stays constant.
@@ -1094,19 +1476,10 @@ mod tests {
         let opts = EvolutionOpts::new(dt, beta);
         let layout =
             Layout::new(std::slice::from_ref(&BlockBasis::Fock(all)), &space).expect("layout");
-        let cumulative = OperatorEvolution::evolve(
-            layout,
-            &m0,
-            Steps {
-                nsteps: nt,
-                step: |_| Ok(m0.clone()),
-            },
-            operators,
-            &modes,
-            &opts,
-            false,
-        )
-        .expect("cumulative");
+        let material = OperatorEvolution::dense(&m0, operators, nt, |_| Ok(m0.clone()), &layout)
+            .expect("material");
+        let cumulative = OperatorEvolution::evolve(&layout, material, &modes, &opts, false, 1)
+            .expect("cumulative");
         let tracked = TrackSpec {
             modes: &modes,
             observables: &[],
@@ -1408,8 +1781,8 @@ mod tests {
     }
 
     /// Invalid inputs are rejected: an untracked mode, a time index or
-    /// an observable out of range, blocks that are projected or do not
-    /// cover the space, and an initial Hamiltonian off the blocks.
+    /// an observable out of range, no block at all and blocks a tracked
+    /// operator leaves, and an initial Hamiltonian off the blocks.
     #[test]
     fn rejects_invalid_inputs() {
         let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
@@ -1433,12 +1806,18 @@ mod tests {
 
         assert!(OperatorEvolution::quench(&h, &h, 2, &space, &[], tracked, &opts).is_err());
         let partial = &blocks[..blocks.len() - 1];
+        // the sectors kept alone: an annihilation operator stays in them,
+        // a creation operator leaves them
+        assert!(OperatorEvolution::quench(&h, &h, 2, &space, partial, tracked, &opts).is_ok());
+        let raising = [Expr::new(
+            Complex::ONE,
+            vec![Elem::Create(FactorId::new(0))],
+        )];
+        let tracked = TrackSpec {
+            modes: &modes,
+            observables: &raising,
+        };
         assert!(OperatorEvolution::quench(&h, &h, 2, &space, partial, tracked, &opts).is_err());
-        let projected: Vec<BlockBasis> = blocks
-            .iter()
-            .map(|b| BlockBasis::Projected(Projection::identity(b.sector().clone())))
-            .collect();
-        assert!(OperatorEvolution::quench(&h, &h, 2, &space, &projected, tracked, &opts).is_err());
 
         let mixed = h.clone() + Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(0))]);
         assert!(OperatorEvolution::quench(&mixed, &h, 2, &space, &blocks, tracked, &opts).is_err());
@@ -1453,6 +1832,344 @@ mod tests {
             observables: &[],
         };
         assert!(OperatorEvolution::piecewise_matrices(&bad, &[], &space, tracked, &opts).is_err());
+    }
+
+    /// Blocks projected by the identity of every Fock sector are read
+    /// between the blocks one basis vector at a time and give the
+    /// evolution of the Fock sectors themselves: the Green's functions
+    /// within `1e-13`, the blocks and their number told back.
+    #[test]
+    fn identity_projections_are_the_fock_sectors() {
+        let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
+        let blocks = fock_blocks(&space);
+        let modes = [FactorId::new(0), FactorId::new(1)];
+        let tracked = TrackSpec {
+            modes: &modes,
+            observables: &[],
+        };
+        let opts = EvolutionOpts::new(0.25, 8.0);
+        let fock = OperatorEvolution::quench(&h, &h, 3, &space, &blocks, tracked, &opts)
+            .expect("the Fock sectors");
+        let projected: Vec<BlockBasis> = blocks
+            .iter()
+            .map(|b| BlockBasis::Projected(Projection::identity(b.sector().clone())))
+            .collect();
+        let read = OperatorEvolution::quench(&h, &h, 3, &space, &projected, tracked, &opts)
+            .expect("the identity projections");
+        compare_evolutions(&fock, &read, 1e-13);
+        assert_eq!(read.n_blocks(), blocks.len());
+        for (p, block) in blocks.iter().enumerate() {
+            assert_eq!(read.block(p).sector(), block.sector());
+        }
+        assert_eq!(read.history_bytes(), fock.history_bytes());
+    }
+
+    /// The momentum blocks of the ring of four sites, the projections of
+    /// the particle-number sectors on the irreducible representations of
+    /// a translation, give the evolution of the Fock sectors under two
+    /// distinct steps: the Green's functions of every mode within
+    /// `1e-12`, the thermal state the same, a smaller working space.
+    #[test]
+    fn momentum_blocks_are_the_fock_sectors() {
+        let model = hubbard_ring(4, 1.0, 4.0, 2.0);
+        let (space, h) = (&model.space, &model.hamiltonian);
+        let momenta = build_blocks(
+            space,
+            h,
+            &ring_symmetries(&model, 4),
+            &[SymmetryMethod::Numbers, SymmetryMethod::Translation],
+        )
+        .expect("the momentum blocks");
+        assert!(
+            momenta
+                .iter()
+                .all(|block| matches!(block, BlockBasis::Projected(_)))
+        );
+        let blocks = fock_blocks(space);
+        let modes = [FactorId::new(0), FactorId::new(4), FactorId::new(6)];
+        let tracked = TrackSpec {
+            modes: &modes,
+            observables: &[],
+        };
+        let pushed = h.clone()
+            + Expr::from_terms(
+                (0..8)
+                    .map(|m| Term::new(Complex::from(0.1), vec![Elem::Number(FactorId::new(m))]))
+                    .collect(),
+            );
+        let steps = [h.clone(), pushed, h.clone()];
+        let opts = EvolutionOpts::new(0.2, 5.0);
+        let fock = OperatorEvolution::piecewise(h, &steps, space, &blocks, tracked, &opts)
+            .expect("the Fock sectors");
+        let resolved = OperatorEvolution::piecewise(h, &steps, space, &momenta, tracked, &opts)
+            .expect("the momentum blocks");
+        compare_evolutions(&fock, &resolved, 1e-12);
+        assert_eq!(resolved.n_blocks(), momenta.len());
+        let z = fock.shifted_partition_function();
+        assert!((resolved.shifted_partition_function() - z).abs() <= 1e-12 * z);
+        assert!(resolved.workspace_bytes() < fock.workspace_bytes());
+    }
+
+    /// The sectors kept alone are the space of the evolution: the
+    /// particle-number sector `(1, 1)` of the ring of four sites under a
+    /// quench, its thermal state its own, gives the expectations of the
+    /// dense reference on that sector within `1e-12`.
+    #[test]
+    fn the_sectors_kept_alone_are_the_space() {
+        let model = hubbard_ring(4, 1.0, 4.0, 2.0);
+        let (space, h) = (&model.space, &model.hamiltonian);
+        let sector = Sector::new(space, &[Charge::NUp(1), Charge::NDown(1)]).expect("sector");
+        assert_eq!(sector.len(), 16);
+        let blocks = [BlockBasis::Fock(sector.clone())];
+        let observables = [
+            Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]),
+            Expr::new(
+                Complex::ONE,
+                vec![
+                    Elem::Number(FactorId::new(1)),
+                    Elem::Number(FactorId::new(2)),
+                ],
+            ),
+        ];
+        let tracked = TrackSpec {
+            modes: &[],
+            observables: &observables,
+        };
+        let (dt, beta, nt) = (0.2, 5.0, 6);
+        let opts = EvolutionOpts::new(dt, beta);
+        let h1 = h.clone() + Expr::new(Complex::from(0.3), vec![Elem::Number(FactorId::new(0))]);
+        let evolution = OperatorEvolution::quench(h, &h1, nt, space, &blocks, tracked, &opts)
+            .expect("the sector kept alone");
+        assert_eq!(evolution.n_blocks(), 1);
+        // the dense reference on the sector
+        let m0 = h.assemble(space, &sector, &sector, 0.0).expect("h0");
+        let m1 = h1.assemble(space, &sector, &sector, 0.0).expect("h1");
+        let rho = density(&m0, beta);
+        let (u, _, _) = propagate(&m1, dt);
+        let mut w = Matrix::identity(sector.len());
+        for n in 0..=nt {
+            for (k, observable) in observables.iter().enumerate() {
+                let o = observable
+                    .assemble(space, &sector, &sector, 0.0)
+                    .expect("observable");
+                let heisenberg = w.adjoint().matmul(&o).matmul(&w);
+                let expected = rho.matmul(&heisenberg).trace();
+                let found = evolution.expectation(k, n).expect("expectation");
+                assert!(
+                    (found - expected).abs() <= 1e-12,
+                    "the observable {k} at {n}: {found} against {expected}"
+                );
+            }
+            w = u.matmul(&w);
+        }
+    }
+
+    /// Fock sectors kept alone may be mixed by a step: the sectors of one
+    /// down electron of the ring of four sites, a step adding `c^dag + c`
+    /// of a mode, give the expectations of the dense reference on their
+    /// union within `1e-12`, the propagation dense on the union.
+    #[test]
+    fn the_sectors_kept_alone_may_be_mixed() {
+        let model = hubbard_ring(4, 1.0, 4.0, 2.0);
+        let (space, h) = (&model.space, &model.hamiltonian);
+        let blocks: Vec<BlockBasis> = (0..=4)
+            .map(|up| {
+                BlockBasis::Fock(
+                    Sector::new(space, &[Charge::NUp(up), Charge::NDown(1)]).expect("sector"),
+                )
+            })
+            .collect();
+        let union = Sector::new(space, &[Charge::NDown(1)]).expect("union");
+        assert_eq!(
+            blocks.iter().map(BlockBasis::len).sum::<usize>(),
+            union.len()
+        );
+        let observables = [Expr::new(
+            Complex::ONE,
+            vec![Elem::Number(FactorId::new(0))],
+        )];
+        let tracked = TrackSpec {
+            modes: &[],
+            observables: &observables,
+        };
+        let (dt, beta, nt) = (0.2, 5.0, 5);
+        let opts = EvolutionOpts::new(dt, beta);
+        let open = Expr::from_terms(vec![
+            Term::new(Complex::from(0.4), vec![Elem::Create(FactorId::new(0))]),
+            Term::new(Complex::from(0.4), vec![Elem::Annihilate(FactorId::new(0))]),
+        ]);
+        let h1 = h.clone() + open;
+        let evolution = OperatorEvolution::quench(h, &h1, nt, space, &blocks, tracked, &opts)
+            .expect("the sectors kept alone");
+        assert_eq!(
+            evolution.workspace_bytes(),
+            4 * union.len() * union.len() * size_of::<Complex>()
+        );
+        // the dense reference on the union
+        let m0 = h.assemble(space, &union, &union, 0.0).expect("h0");
+        let m1 = h1.assemble(space, &union, &union, 0.0).expect("h1");
+        let rho = density(&m0, beta);
+        let (u, _, _) = propagate(&m1, dt);
+        let mut w = Matrix::identity(union.len());
+        for n in 0..=nt {
+            let o = observables[0]
+                .assemble(space, &union, &union, 0.0)
+                .expect("observable");
+            let expected = rho.matmul(&w.adjoint().matmul(&o).matmul(&w)).trace();
+            let found = evolution.expectation(0, n).expect("expectation");
+            assert!(
+                (found - expected).abs() <= 1e-12,
+                "at {n}: {found} against {expected}"
+            );
+            w = u.matmul(&w);
+        }
+    }
+
+    /// A step, the initial Hamiltonian or a tracked operator that leaves
+    /// projected blocks is refused: a potential on one site breaks the
+    /// translation of the momentum blocks, and an annihilation operator
+    /// leaves the momentum blocks of a single particle-number sector.
+    #[test]
+    fn what_leaves_projected_blocks_is_refused() {
+        let model = hubbard_ring(4, 1.0, 4.0, 2.0);
+        let (space, h) = (&model.space, &model.hamiltonian);
+        let symmetries = ring_symmetries(&model, 4);
+        let sector = Sector::new(space, &[Charge::NUp(1), Charge::NDown(1)]).expect("sector");
+        let translation = Translation::new(space, &sector, &symmetries.rotation)
+            .expect("the translation of the sector");
+        let momenta: Vec<BlockBasis> = (0..translation.order())
+            .map(|k| BlockBasis::Projected(translation.projection(k).expect("the momentum block")))
+            .collect();
+        let none = TrackSpec {
+            modes: &[],
+            observables: &[],
+        };
+        let opts = EvolutionOpts::new(0.2, 5.0);
+        OperatorEvolution::quench(h, h, 2, space, &momenta, none, &opts)
+            .expect("the momentum blocks of the sector");
+        let tilted =
+            h.clone() + Expr::new(Complex::from(0.5), vec![Elem::Number(FactorId::new(0))]);
+        let error = OperatorEvolution::quench(&tilted, h, 2, space, &momenta, none, &opts)
+            .expect_err("the initial Hamiltonian leaves the blocks");
+        assert!(
+            matches!(&error, Error::InvalidInput(message) if message.starts_with(
+                "OperatorEvolution: the initial Hamiltonian leaves the block"
+            )),
+            "{error}"
+        );
+        let error = OperatorEvolution::quench(h, &tilted, 2, space, &momenta, none, &opts)
+            .expect_err("a step leaves the blocks");
+        assert!(
+            matches!(&error, Error::InvalidInput(message) if message.starts_with(
+                "OperatorEvolution: a step Hamiltonian leaves the block"
+            )),
+            "{error}"
+        );
+        let modes = [FactorId::new(0)];
+        let tracked = TrackSpec {
+            modes: &modes,
+            observables: &[],
+        };
+        let error = OperatorEvolution::quench(h, h, 2, space, &momenta, tracked, &opts)
+            .expect_err("the tracked operator leaves the blocks");
+        assert!(
+            matches!(&error, Error::InvalidInput(message) if message.contains(
+                "maps a state of the blocks outside them"
+            )),
+            "{error}"
+        );
+    }
+
+    /// A stride stores the operators every `stride` steps alone: the
+    /// evolution of `3` steps taken in the stride `3` over nine steps is
+    /// the evolution of `3` steps, its Green's functions equal at the
+    /// times they share within `1e-13`, its step tripled. Steps that are
+    /// not a whole number of strides, and no stride, are refused.
+    #[test]
+    fn a_stride_stores_every_stride_steps() {
+        let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
+        let blocks = fock_blocks(&space);
+        let modes = [FactorId::new(0), FactorId::new(2)];
+        let tracked = TrackSpec {
+            modes: &modes,
+            observables: &[],
+        };
+        let nine: Vec<Expr> = std::iter::repeat_n(h.clone(), 9).collect();
+        let three: Vec<Expr> = std::iter::repeat_n(h.clone(), 3).collect();
+        let plain = OperatorEvolution::piecewise(
+            &h,
+            &three,
+            &space,
+            &blocks,
+            tracked,
+            &EvolutionOpts::new(0.3, 8.0),
+        )
+        .expect("three steps");
+        let strided = OperatorEvolution::strided(
+            &h,
+            &nine,
+            &space,
+            &blocks,
+            tracked,
+            &EvolutionOpts::new(0.1, 8.0),
+            3,
+        )
+        .expect("the stride `3`");
+        assert_eq!(strided.nsteps(), 3);
+        assert!((strided.dt() - 0.3).abs() < 1e-15);
+        assert_eq!(strided.history_bytes(), plain.history_bytes());
+        for mode in modes {
+            for n in 0..=3 {
+                for np in 0..=3 {
+                    for (x, y) in [
+                        (
+                            strided.greens_gtr(mode, n, np),
+                            plain.greens_gtr(mode, n, np),
+                        ),
+                        (
+                            strided.greens_les(mode, n, np),
+                            plain.greens_les(mode, n, np),
+                        ),
+                        (
+                            strided.greens_ret(mode, n, np),
+                            plain.greens_ret(mode, n, np),
+                        ),
+                    ] {
+                        let gap = (x.expect("greens") - y.expect("greens")).abs();
+                        assert!(gap < 1e-13, "{mode:?} ({n}, {np}): {gap:.3e}");
+                    }
+                }
+            }
+        }
+        let told = "invalid input: OperatorEvolution: the steps must be a whole number of strides";
+        assert_eq!(
+            OperatorEvolution::strided(
+                &h,
+                &nine[..8],
+                &space,
+                &blocks,
+                tracked,
+                &EvolutionOpts::new(0.1, 8.0),
+                3
+            )
+            .expect_err("eight steps")
+            .to_string(),
+            told
+        );
+        assert_eq!(
+            OperatorEvolution::strided(
+                &h,
+                &nine,
+                &space,
+                &blocks,
+                tracked,
+                &EvolutionOpts::new(0.1, 8.0),
+                0
+            )
+            .expect_err("no stride")
+            .to_string(),
+            told
+        );
     }
 
     /// `e^{-s (h - E_min)}` of the Hermitian `h`.

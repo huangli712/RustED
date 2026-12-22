@@ -175,7 +175,9 @@ pub(super) fn spectral(ret: &[Matrix]) -> Vec<Matrix> {
 /// its `occupations`, asked for once the self-energies are found so that
 /// the errors of the real axis and of the Dyson equation come before
 /// theirs; the spectral function and the self-energy on the real axis and
-/// the self-energy on the Matsubara axis complete it.
+/// the self-energy on the Matsubara axis complete it. The Lehmann
+/// representation and the thermal state are left `None`: the solver that
+/// has them sets them.
 ///
 /// # Errors
 /// Returns the errors of `real_axis`, of `hybridization`, of `dyson` and
@@ -205,6 +207,8 @@ pub(super) fn output(
         g_omega: ret,
         a_omega,
         sigma_omega,
+        lehmann: None,
+        thermal: None,
     })
 }
 
@@ -413,10 +417,9 @@ mod tests {
     /// `BathMethod::MatrixStar`: the Green's function of a non-interacting
     /// impurity is `(z + mu - h - Delta(z))^{-1}` and its self-energy
     /// `h`, the same for the two baths, with no chain in the output. The
-    /// zero-temperature solver takes the bath given directly too. A
-    /// fitted bath, imaginary-time data and a weight that is not
-    /// positive semidefinite are rejected with an off-diagonal
-    /// hybridization.
+    /// zero-temperature solver takes the bath given directly too.
+    /// Imaginary-time data and a weight that is not positive semidefinite
+    /// are rejected with an off-diagonal hybridization.
     #[test]
     fn an_off_diagonal_hybridization_is_a_star_bath() {
         let (beta, n, mu) = (10.0, 128, 0.3);
@@ -547,31 +550,21 @@ mod tests {
                 .iter()
                 .all(|matrix| matrix.raw().iter().all(|z| z.is_finite()))
         );
-        // what is rejected
+        // what is rejected: imaginary-time data with an off-diagonal
+        // hybridization
         let on_tau = delta.clone();
         let taus: Vec<f64> = (0..n).map(|j| beta * (j as f64 + 0.5) / n as f64).collect();
-        let no_time: [Matrix; 0] = [];
-        let no_taus: [f64; 0] = [];
-        for (bath, delta_tau, taus) in [
-            (
-                BathMethod::Fitted(3),
-                &no_time as &[Matrix],
-                &no_taus as &[f64],
-            ),
-            (BathMethod::Grid, &on_tau as &[Matrix], &taus as &[f64]),
-        ] {
-            let input = ImpurityInput {
-                bath,
-                delta_tau,
-                taus,
-                ..input.clone()
-            };
-            assert!(
-                matches!(solve_impurity(&input), Err(Error::InvalidInput(_))),
-                "{:?}",
-                solve_impurity(&input)
-            );
-        }
+        let input = ImpurityInput {
+            bath: BathMethod::Grid,
+            delta_tau: &on_tau,
+            taus: &taus,
+            ..input.clone()
+        };
+        assert!(
+            matches!(solve_impurity(&input), Err(Error::InvalidInput(_))),
+            "{:?}",
+            solve_impurity(&input)
+        );
         let not_positive = Matrix::from_real(2, 2, &[-1.0, 0.0, 0.0, 0.0]);
         let input = ImpurityInput {
             bath: BathMethod::MatrixStar(&[(0.0, not_positive)]),

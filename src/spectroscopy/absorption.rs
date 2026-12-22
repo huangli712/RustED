@@ -16,13 +16,14 @@ use crate::dense::Matrix;
 use crate::diagonalization::{Diagonalized, ThermalState};
 use crate::error::Error;
 use crate::iterative::ResolventOpts;
-use crate::lineshape::{Broadening, LineWidth};
+use crate::lineshape::Broadening;
 use crate::ops::Expr;
 use crate::sparse::Csr;
 use crate::spectroscopy::common::SpectralCurve;
 use crate::spectroscopy::xas::XasOpts;
 
-use crate::iterative::resolvent;
+use crate::iterative::{measure, resolvent};
+use crate::lineshape::line;
 use crate::spectroscopy::common::{check_common, check_grid};
 use crate::vector::inner;
 
@@ -57,9 +58,6 @@ pub(super) struct Path<'a> {
     /// The energy added to the excitation energies.
     edge: f64,
 
-    /// The half width of the lifetime of the core hole, `Im z`.
-    gamma: f64,
-
     /// The options of the resolvent: the tolerance certifies a solution,
     /// the budget bounds the Krylov basis.
     lanczos: ResolventOpts,
@@ -71,9 +69,8 @@ impl<'a> Path<'a> {
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for a spectrum of another space, a
-    /// projected block, blocks sharing a state, a `gamma` that is not
-    /// finite and positive and `lanczos` without a positive
-    /// tolerance or without any Krylov vector, and the errors of
+    /// projected block, blocks sharing a state and `lanczos` without a
+    /// positive tolerance or without any Krylov vector, and the errors of
     /// `Expr::transitions` for a Hamiltonian that leaves a block or is
     /// not Hermitian.
     pub(super) fn new(
@@ -82,7 +79,6 @@ impl<'a> Path<'a> {
         space: &'a Space,
         blocks: &[BlockBasis],
         edge: f64,
-        gamma: f64,
         lanczos: ResolventOpts,
     ) -> Result<Path<'a>, Error> {
         let first = initial.diagonalized();
@@ -91,11 +87,6 @@ impl<'a> Path<'a> {
                 "the initial states and the core-hole Hamiltonian do not come from the same space"
                     .to_owned(),
             ));
-        }
-        if !gamma.is_finite() || gamma <= 0.0 {
-            return Err(Error::InvalidInput(format!(
-                "the half width of the lifetime of the core hole must be finite and positive, got {gamma}"
-            )));
         }
         if !lanczos.tolerance.is_finite() || lanczos.tolerance <= 0.0 {
             return Err(Error::InvalidInput(format!(
@@ -151,17 +142,31 @@ impl<'a> Path<'a> {
             holes,
             union,
             edge,
-            gamma,
             lanczos,
         })
     }
 
     /// The shifts `omega - edge + energy + i gamma` of the incident
-    /// energies `omega` for an initial state of the energy `energy`.
-    pub(super) fn shifts(&self, omega: &[f64], energy: f64) -> Vec<Complex> {
+    /// energies `omega` for an initial state of the energy `energy`, the
+    /// half width `gamma` of the lifetime of the core hole in their
+    /// imaginary part.
+    pub(super) fn shifts(&self, omega: &[f64], energy: f64, gamma: f64) -> Vec<Complex> {
+        let half_widths = vec![gamma; omega.len()];
+        self.shifts_at(omega, energy, &half_widths)
+    }
+
+    /// The same with the half width of every energy of the `omega`, that
+    /// a table of widths gives there.
+    pub(super) fn shifts_at(
+        &self,
+        omega: &[f64],
+        energy: f64,
+        half_widths: &[f64],
+    ) -> Vec<Complex> {
         omega
             .iter()
-            .map(|&w| Complex::new(w - self.edge + energy, self.gamma))
+            .zip(half_widths)
+            .map(|(&w, &gamma)| Complex::new(w - self.edge + energy, gamma))
             .collect()
     }
 
@@ -178,23 +183,19 @@ impl<'a> Path<'a> {
             .to_csr(self.union.len(), n)
     }
 
-    /// `(z_i - H_h)^-1 D|m>` over the union of the hole blocks for every
-    /// shift `z_i` of `shifts`, and `D|m>`: the eigenstate `m` of the
-    /// block of the `basis` with the eigenvectors `vectors`, carried by
-    /// the absorption `d`.
+    /// `D|m>` over the states of the sector of the `basis`: the
+    /// eigenstate `m` of the block of the `basis` with the eigenvectors
+    /// `vectors`, carried by the absorption `d`.
     ///
     /// # Errors
-    /// Returns the errors of `Projection::materialize`, `Csr::matvec`
-    /// and `resolvent`, `Error::CapacityExceeded` among them when the
-    /// Krylov basis of a hole block does not fit the dense budget.
-    pub(super) fn propagated(
+    /// Returns the errors of `Projection::materialize` and `Csr::matvec`.
+    pub(super) fn lifted(
         &self,
         d: &Csr,
         basis: &BlockBasis,
         vectors: &Matrix,
         m: usize,
-        shifts: &[Complex],
-    ) -> Result<(Vec<Complex>, Vec<Vec<Complex>>), Error> {
+    ) -> Result<Vec<Complex>, Error> {
         // the transform of a projected block, materialized once
         let transform = match basis {
             BlockBasis::Fock(_) => None,
@@ -210,7 +211,25 @@ impl<'a> Path<'a> {
                     .sum(),
             })
             .collect();
-        let lifted = d.matvec(&state)?;
+        d.matvec(&state)
+    }
+
+    /// `(z_i - H_h)^-1 D|m>` over the union of the hole blocks for every
+    /// shift `z_i` of `shifts`, and `D|m>`.
+    ///
+    /// # Errors
+    /// Returns the errors of `lifted`, of `Csr::matvec` and of
+    /// `resolvent`, `Error::CapacityExceeded` among them when the Krylov
+    /// basis of a hole block does not fit the budget of `lanczos`.
+    pub(super) fn propagated(
+        &self,
+        d: &Csr,
+        basis: &BlockBasis,
+        vectors: &Matrix,
+        m: usize,
+        shifts: &[Complex],
+    ) -> Result<(Vec<Complex>, Vec<Vec<Complex>>), Error> {
+        let lifted = self.lifted(d, basis, vectors, m)?;
         let mut out = vec![vec![Complex::ZERO; self.union.len()]; shifts.len()];
         for hole in &self.holes {
             let b: Vec<Complex> = hole.places.iter().map(|&u| lifted[u]).collect();
@@ -228,6 +247,39 @@ impl<'a> Path<'a> {
             }
         }
         Ok((lifted, out))
+    }
+
+    /// The spectral measure of `D|m>` over the union of the hole blocks
+    /// for the `shifts`: the Ritz energies of the Krylov space of the
+    /// right-hand side of every hole block with the weights
+    /// `|b|^2 |<e_1, v_i>|^2`, of sum `|b|^2`, on the basis `resolvent`
+    /// certifies at the `shifts`. The lines of that measure, taken with
+    /// the Lorentzian of the imaginary part of the shifts, are the
+    /// spectrum `propagated` gives.
+    ///
+    /// # Errors
+    /// Returns the errors of `lifted`, of `Csr::matvec` and of `measure`,
+    /// `Error::CapacityExceeded` and `Error::NotConverged` among them.
+    pub(super) fn measures(
+        &self,
+        d: &Csr,
+        basis: &BlockBasis,
+        vectors: &Matrix,
+        m: usize,
+        shifts: &[Complex],
+    ) -> Result<Vec<(f64, f64)>, Error> {
+        let lifted = self.lifted(d, basis, vectors, m)?;
+        let mut out = Vec::new();
+        for hole in &self.holes {
+            let b: Vec<Complex> = hole.places.iter().map(|&u| lifted[u]).collect();
+            if b.iter().all(|z| *z == Complex::ZERO) {
+                continue;
+            }
+            let product = |x: &[Complex]| hole.product.matvec(x);
+            let (theta, weights) = measure(b.len(), product, &b, shifts, &self.lanczos)?;
+            out.extend(theta.into_iter().zip(weights));
+        }
+        Ok(out)
     }
 }
 
@@ -247,15 +299,19 @@ pub(super) fn positions(sector: &Sector, union: &Sector) -> Result<Vec<usize>, E
 /// diagonalization: the resolvent of every initial state `m` is taken at
 /// the complex energies `omega - edge + E_m + i gamma`, the Lorentzian
 /// of the broadening being the line of the core hole,
-/// `I(omega) = sum_m p_m -(1 / pi) Im <m| D^dag (z_m - H_h)^-1 D |m>`.
-/// The hole blocks are Fock blocks, the blocks of the `initial` spectrum
+/// `I(omega) = sum_m p_m -(1 / pi) Im <m| D^dag (z_m - H_h)^-1 D |m>`,
+/// with `gamma` the half width at the energy, the one of the Lorentzian
+/// or the one a table of widths interpolates there. A Gaussian or a
+/// Voigt profile takes the lines of the Ritz states of the Krylov bases
+/// the resolvent certifies at the energies, `I(omega) = sum_m p_m sum_j
+/// w_j L(omega - edge - theta_j + E_m)`. The hole blocks are Fock
+/// blocks, the blocks of the `initial` spectrum
 /// may be projected. The populations, the `cutoff` and the `edge` are
 /// those of `xas`; `lanczos` certifies the solutions of the resolvent.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for the errors of `xas` about the
-/// options, for a broadening that is not Lorentzian or a table of
-/// widths, the errors of
+/// options, the errors of
 /// the Lanczos path about the hole blocks, `Error::NotConverged` when a
 /// solution of the resolvent is not certified within `lanczos.krylov`
 /// vectors, and the errors of `Expr::transitions`.
@@ -270,30 +326,20 @@ pub fn xas_lanczos(
 ) -> Result<SpectralCurve, Error> {
     check_grid(&opts.omega, "energies")?;
     check_common(opts.edge, opts.cutoff, opts.broadening)?;
-    let Broadening::Lorentzian(gamma) = opts.broadening else {
-        return Err(Error::InvalidInput(
-            "xas_lanczos: the Lanczos version broadens Lorentzian, the resolvent is taken at the complex energy"
-                .to_owned(),
-        ));
-    };
-    if matches!(opts.width, LineWidth::Table(_)) {
-        return Err(Error::InvalidInput(
-            "xas_lanczos: the Lanczos version takes the width of the broadening, the resolvent is taken at the complex energy"
-                .to_owned(),
-        ));
-    }
-    let path = Path::new(
-        initial,
-        h_hole,
-        space,
-        hole_blocks,
-        opts.edge,
-        gamma,
-        *lanczos,
-    )?;
+    opts.width.check(opts.broadening)?;
+    let path = Path::new(initial, h_hole, space, hole_blocks, opts.edge, *lanczos)?;
     let first = initial.diagonalized();
     let z = initial.shifted_partition_function();
     let mut intensity = vec![0.0; opts.omega.len()];
+    // a Lorentzian is taken at the complex energies, its half width the
+    // imaginary part of the shifts; a Gaussian or a Voigt profile from
+    // the lines of the Ritz states of the bases certified at the scale
+    // of the line, the narrower of its two widths
+    let (scale, by_lines) = match opts.broadening {
+        Broadening::Lorentzian(gamma) => (gamma, false),
+        Broadening::Gaussian(sigma) => (sigma, true),
+        Broadening::Voigt { sigma, gamma } => (sigma.min(gamma), true),
+    };
     for (p, block) in first.blocks().iter().enumerate() {
         let absorption = path.absorption(d, &block.basis)?;
         for (m, &weight) in initial.weights(p).iter().enumerate() {
@@ -301,11 +347,35 @@ pub fn xas_lanczos(
             if population < opts.cutoff {
                 continue;
             }
-            let shifts = path.shifts(&opts.omega, block.evals[m]);
-            let (lifted, solutions) =
-                path.propagated(&absorption, &block.basis, &block.evecs, m, &shifts)?;
-            for (i, x) in solutions.iter().enumerate() {
-                intensity[i] -= population * inner(&lifted, x).im / PI;
+            let energy = block.evals[m];
+            if by_lines {
+                let shifts = path.shifts(&opts.omega, energy, scale);
+                let measures =
+                    path.measures(&absorption, &block.basis, &block.evecs, m, &shifts)?;
+                for (theta, mass) in measures {
+                    for (x, &omega) in intensity.iter_mut().zip(&opts.omega) {
+                        *x += population
+                            * mass
+                            * line(opts.broadening, omega - (theta - energy + opts.edge));
+                    }
+                }
+            } else {
+                // the half width at every energy of the grid: the one of
+                // the broadening, or the one a table gives there
+                let half_widths: Vec<f64> = opts
+                    .omega
+                    .iter()
+                    .map(|&omega| match opts.width.at(opts.broadening, omega) {
+                        Broadening::Lorentzian(gamma) => gamma,
+                        _ => scale,
+                    })
+                    .collect();
+                let shifts = path.shifts_at(&opts.omega, energy, &half_widths);
+                let (lifted, solutions) =
+                    path.propagated(&absorption, &block.basis, &block.evecs, m, &shifts)?;
+                for (i, x) in solutions.iter().enumerate() {
+                    intensity[i] -= population * inner(&lifted, x).im / PI;
+                }
             }
         }
     }
@@ -322,17 +392,19 @@ mod tests {
     use fir::rng::Xorshift64;
 
     use fir::math::{max_abs_diff_rel, stepped_grid};
+    use fir::testing::is_close_slices;
 
     use crate::basis::{Charge, FactorId};
     use crate::blocks::Projection;
     use crate::diagonalization::DiagOpts;
+    use crate::lineshape::LineWidth;
     use crate::ops::{Elem, Term};
     use crate::spectroscopy::IncidentLight;
 
     use crate::budget::DENSE_BUDGET;
 
     use crate::diagonalization::diagonalize;
-    use crate::spectroscopy::{incoming_operators, spectroscopy_sectors};
+    use crate::spectroscopy::{incoming_operators, spectroscopy_sectors, xas};
 
     use crate::testing::{blocks, excitation, fermions, ion, number_operator, random};
 
@@ -374,9 +446,8 @@ mod tests {
     }
 
     /// What cannot serve is refused: a non-Hermitian Hamiltonian, a
-    /// projected hole block, hole blocks sharing a state, a Gaussian
-    /// broadening in `xas_lanczos`, a spectrum of another space and a
-    /// tolerance no rounding reaches.
+    /// projected hole block, hole blocks sharing a state, a spectrum of
+    /// another space and a tolerance no rounding reaches.
     #[test]
     fn bad_requests_are_refused() {
         let (space, h, transition) = ion();
@@ -407,26 +478,6 @@ mod tests {
             broadening: Broadening::Lorentzian(0.3),
             width: LineWidth::Constant,
         };
-        // a Gaussian line needs the eigenstates
-        assert!(matches!(
-            xas_lanczos(
-                &initial,
-                &h,
-                &space,
-                &blocks(&holes),
-                &d_in,
-                &XasOpts {
-                    broadening: Broadening::Gaussian(0.3),
-                    ..xas_opts.clone()
-                },
-                &ResolventOpts {
-                    tolerance: 1e-11,
-                    krylov: 270,
-                    ..ResolventOpts::default()
-                }
-            ),
-            Err(Error::InvalidInput(_))
-        ));
         // a projected hole block: the first state of the sector alone
         let n = holes[0].len();
         let mut column = Matrix::zeros_shape(n, 1);
@@ -523,9 +574,123 @@ mod tests {
         ));
     }
 
-    /// A Krylov basis of a hole block that does not fit the dense budget
-    /// is refused before anything is built: the path goes through the
-    /// public resolvent, which bounds the basis by its budget.
+    /// Whether `found` is `expected` within `tolerance` times the largest
+    /// expected value.
+    fn agree(found: &[f64], expected: &[f64], tolerance: f64) -> bool {
+        let peak = expected.iter().fold(0.0_f64, |p, &x| p.max(x)).max(1e-300);
+        is_close_slices(found, expected, tolerance * peak, 0.0)
+    }
+
+    /// A Gaussian and a Voigt profile on the Lanczos path are those of
+    /// the diagonalization, the lines of the Ritz states of the certified
+    /// bases; a table of half widths constant is the Lorentzian of its
+    /// half width, and one that varies broadens the lines of the higher
+    /// energies: the curve differs from the constant one and loses height
+    /// there, the weight spreading beyond the grid.
+    #[test]
+    fn the_gaussian_the_voigt_and_the_table_are_the_diagonalized_ones() {
+        let (space, h, transition) = ion();
+        let valence = transition.valence.clone();
+        let (first, holes) =
+            spectroscopy_sectors(&space, &h, &h, &transition, &[(valence.as_slice(), 1)])
+                .expect("sectors");
+        let opts = DiagOpts::default();
+        let initial = ThermalState::new(
+            diagonalize(&h, &space, &blocks(&first), &opts).expect("initial"),
+            20.0,
+        )
+        .expect("state");
+        let hole = diagonalize(&h, &space, &blocks(&holes), &opts).expect("hole");
+        let d_in = incoming_operators(
+            &space,
+            &transition,
+            &IncidentLight::Linear {
+                epsilon: [1.0, 0.0, 0.0],
+            },
+            None,
+        )
+        .expect("operators")
+        .remove(0);
+        let lanczos = ResolventOpts {
+            tolerance: 1e-11,
+            krylov: 270,
+            ..ResolventOpts::default()
+        };
+        let flat = LineWidth::Table(vec![(7.5, 0.3), (9.5, 0.3)]);
+        let rising = LineWidth::Table(vec![(7.5, 0.1), (9.5, 0.6)]);
+        let cases = [
+            (Broadening::Gaussian(0.3), LineWidth::Constant),
+            (
+                Broadening::Voigt {
+                    sigma: 0.2,
+                    gamma: 0.15,
+                },
+                LineWidth::Constant,
+            ),
+            (Broadening::Lorentzian(0.3), flat.clone()),
+        ];
+        let mut curves = Vec::new();
+        for (broadening, width) in cases {
+            let xas_opts = XasOpts {
+                omega: stepped_grid(8.5, 0.1, 60),
+                edge: 0.0,
+                cutoff: 0.0,
+                broadening,
+                width,
+            };
+            let expected = xas(&initial, &hole, &d_in, &xas_opts).expect("xas");
+            let found = xas_lanczos(
+                &initial,
+                &h,
+                &space,
+                &blocks(&holes),
+                &d_in,
+                &xas_opts,
+                &lanczos,
+            )
+            .expect("xas_lanczos");
+            assert!(expected.intensity.iter().all(|i| i.is_finite()));
+            assert!(
+                agree(&found.intensity, &expected.intensity, 1e-8),
+                "{broadening:?}"
+            );
+            curves.push(found);
+        }
+
+        let rising = xas_lanczos(
+            &initial,
+            &h,
+            &space,
+            &blocks(&holes),
+            &d_in,
+            &XasOpts {
+                omega: stepped_grid(8.5, 0.1, 60),
+                edge: 0.0,
+                cutoff: 0.0,
+                broadening: Broadening::Lorentzian(0.3),
+                width: rising,
+            },
+            &lanczos,
+        )
+        .expect("xas_lanczos");
+        let flat = &curves[2];
+        assert!(!agree(&rising.intensity, &flat.intensity, 1e-3));
+        // the higher energies are the broader ones: lower there
+        let high = |curve: &SpectralCurve| -> f64 {
+            curve
+                .intensity
+                .iter()
+                .zip(&curve.omega)
+                .filter(|&(_, omega)| *omega > 9.3)
+                .map(|(x, _)| *x)
+                .sum()
+        };
+        assert!(high(&rising) < high(flat));
+    }
+
+    /// A Krylov basis of a hole block that does not fit the budget of the
+    /// Lanczos options is refused before anything is built: the path goes
+    /// through the public resolvent, which bounds the basis by its budget.
     #[test]
     fn a_krylov_basis_beyond_the_budget_is_refused() {
         // a hole block of the 12870 states of the half filling
@@ -553,13 +718,12 @@ mod tests {
             }],
             union,
             edge: 0.0,
-            gamma: 0.3,
             // as many Krylov vectors as states: 12870 * 16 * 12870 bytes,
-            // beyond the 2 GiB of the dense budget
+            // beyond the 2 GiB given
             lanczos: ResolventOpts {
                 tolerance: 1e-6,
                 krylov: dim,
-                ..ResolventOpts::default()
+                budget: DENSE_BUDGET,
             },
         };
         // the absorption carries the first state into the first state of

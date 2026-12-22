@@ -9,7 +9,7 @@
 use fir::complex::Complex;
 use fir::parallel::Shard;
 
-use crate::budget::DENSE_BUDGET;
+use crate::budget::VECTOR_BUDGET;
 
 /// Default largest Krylov dimension.
 const DEFAULT_MAX_ITER: usize = 300;
@@ -66,7 +66,7 @@ pub struct EigensolverOpts {
     pub start: Option<Vec<Complex>>,
 
     /// Budget of the vectors the solver holds at one time, in bytes.
-    /// A positive number, `DENSE_BUDGET` by default. A basis the budget
+    /// A positive number, `VECTOR_BUDGET` by default. A basis the budget
     /// holds with the vectors of a convergence check is kept whole; a
     /// shorter budget holds the basis down and the search thick-restarts,
     /// and a search that thick-restarted is run again from another
@@ -99,7 +99,7 @@ impl Default for EigensolverOpts {
             max_iter: DEFAULT_MAX_ITER,
             tolerance: DEFAULT_TOL,
             start: None,
-            budget: DENSE_BUDGET,
+            budget: VECTOR_BUDGET,
             max_restarts: DEFAULT_RESTARTS,
             shard: None,
             method: EigenMethod::Lanczos,

@@ -50,17 +50,24 @@ pub struct StateOpts {
     /// `Error::NotConverged` unless the tolerance is larger or the
     /// steps shorter.
     pub tolerance: f64,
+
+    /// The state vector is recorded on every recorded step too:
+    /// `StateTrajectory::states` then holds the state of each of them in
+    /// the basis of the block, `16` bytes per amplitude, and is empty
+    /// otherwise.
+    pub keep_state: bool,
 }
 
 impl Default for StateOpts {
-    /// No observable, no subsystem, the basis left to the certificate
-    /// and the tolerance of `exp_iht`.
+    /// No observable, no subsystem, the state not recorded, the basis
+    /// left to the certificate and the tolerance of `exp_iht`.
     fn default() -> Self {
         StateOpts {
             observables: Vec::new(),
             system: None,
             krylov: 0,
             tolerance: 1e-12,
+            keep_state: false,
         }
     }
 }
@@ -79,6 +86,10 @@ pub struct StateTrajectory {
     /// `entropies[k]`, the entanglement entropy of the subsystem on the
     /// recorded step `k`: empty without a subsystem.
     pub entropies: Vec<f64>,
+
+    /// `states[k]`, the state vector on the recorded step `k`, in the
+    /// basis of the block: empty unless `StateOpts::keep_state` is set.
+    pub states: Vec<Vec<Complex>>,
 
     /// The largest difference of the norm of the state from that of
     /// the start over the steps, the diagnostic of `exp_iht`.
@@ -109,6 +120,12 @@ struct Run<'a, 'b> {
 
     /// The entropy of the subsystem on every recorded step.
     entropies: Vec<f64>,
+
+    /// Whether the state vector is recorded.
+    keep_state: bool,
+
+    /// The state vector on every recorded step.
+    states: Vec<Vec<Complex>>,
 
     /// The largest difference of the norm of the state from that of the
     /// start.
@@ -145,6 +162,8 @@ impl<'a, 'b> Run<'a, 'b> {
             system: opts.system.as_deref(),
             times: Vec::new(),
             entropies: Vec::new(),
+            keep_state: opts.keep_state,
+            states: Vec::new(),
             norm_error: 0.0,
             energy_error: 0.0,
         })
@@ -164,6 +183,9 @@ impl<'a, 'b> Run<'a, 'b> {
         psi: &[Complex],
     ) -> Result<(), Error> {
         self.times.push(step as f64 * dt);
+        if self.keep_state {
+            self.states.push(psi.to_vec());
+        }
         for (action, values) in self.observables.iter().zip(&mut self.expectations) {
             values.push(expectation(action, psi)?);
         }
@@ -193,6 +215,7 @@ impl<'a, 'b> Run<'a, 'b> {
             times: self.times,
             expectations: self.expectations,
             entropies: self.entropies,
+            states: self.states,
             norm_error: self.norm_error,
             energy_error: self.energy_error,
         }
@@ -206,10 +229,10 @@ impl<'a, 'b> Run<'a, 'b> {
 /// coefficient of a step that depends on the time is read at the start
 /// `t_k = k dt` of the step and held there. The state is recorded at
 /// the step `0` and then every `stride` steps, the
-/// observables of `opts` measured and the entropy of its subsystem
-/// computed. Every step is one action of `exp_iht` on the state, the
-/// product being the action of the step on the block, certified to the
-/// `tolerance` of `opts`.
+/// observables of `opts` measured, the entropy of its subsystem computed and
+/// the state vector kept when `opts.keep_state` is set. Every step is one
+/// action of `exp_iht` on the state, the product being the action of the step
+/// on the block, certified to the `tolerance` of `opts`.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a step `dt` that is not finite and
@@ -519,6 +542,7 @@ mod tests {
             system: Some(left.clone()),
             krylov: 0,
             tolerance: 1e-12,
+            keep_state: false,
         };
         let out = evolve_quench(
             &space,
@@ -882,6 +906,89 @@ mod tests {
         }
     }
 
+    /// The states `evolve_quench` and `evolve_state` record when
+    /// `keep_state` is set are the states of the dense propagation on
+    /// every recorded step, and none is recorded otherwise: the ring of
+    /// 8 spins of the anisotropy `2.5` quenched to the isotropic point
+    /// from its lowest state, and then driven by the two Hamiltonians
+    /// alternating.
+    #[test]
+    fn the_state_is_recorded_when_asked() {
+        let before = heisenberg(8, 0.4, 2.5, true);
+        let after = heisenberg(8, 1.0, 1.0, true);
+        let space = before.space;
+        let basis = BlockBasis::Fock(Sector::new(&space, &[Charge::Sz2(0)]).expect("sector"));
+        let psi = lowest(&before.hamiltonian, &space, &basis);
+        let opts = StateOpts {
+            keep_state: true,
+            ..StateOpts::default()
+        };
+        // `e^{-i H t} psi` by the dense diagonalization of `h`
+        let evolved = |h: &Expr, psi: &[Complex], t: f64| {
+            let sector = basis.sector();
+            let dense = h.assemble(&space, sector, sector, 0.0).expect("assembled");
+            let (values, vectors) = eigh(&dense).expect("eigh");
+            let mut state = vec![Complex::ZERO; basis.len()];
+            for (i, &theta) in values.iter().enumerate() {
+                let overlap: Complex = (0..basis.len())
+                    .map(|r| vectors.get(r, i).conj() * psi[r])
+                    .fold(Complex::ZERO, |sum, z| sum + z);
+                let weight = overlap * Complex::new(0.0, -theta * t).exp();
+                for (r, x) in state.iter_mut().enumerate() {
+                    *x += weight * vectors.get(r, i);
+                }
+            }
+            state
+        };
+        // the quench: the Hamiltonian of every step is the same
+        let out = evolve_quench(&space, &after.hamiltonian, &basis, &psi, 0.1, 20, 5, &opts)
+            .expect("evolved");
+        assert_eq!(out.states.len(), out.times.len());
+        for (k, &t) in out.times.iter().enumerate() {
+            let expected = evolved(&after.hamiltonian, &psi, t);
+            let gap = apart(&out.states[k], &expected);
+            assert!(gap <= 1e-9, "the quench at t = {t}: {gap:e}");
+        }
+        // the drive: the two Hamiltonians alternate
+        let steps: Vec<Expr> = std::iter::once(before.hamiltonian.clone())
+            .chain(std::iter::once(after.hamiltonian.clone()))
+            .cycle()
+            .take(20)
+            .collect();
+        let out = evolve_state(&space, &steps, &basis, &psi, 0.1, 5, &opts).expect("evolved");
+        assert_eq!(out.states.len(), out.times.len());
+        assert_eq!(out.times, vec![0.0, 0.5, 1.0, 1.5, 2.0]);
+        let mut state = psi.clone();
+        let mut next = 1;
+        for k in 0..steps.len() {
+            let h = if k % 2 == 0 {
+                &before.hamiltonian
+            } else {
+                &after.hamiltonian
+            };
+            state = evolved(h, &state, 0.1);
+            if (k + 1) % 5 == 0 {
+                let gap = apart(&out.states[next], &state);
+                assert!(gap <= 1e-9, "the drive at the step {}: {gap:e}", k + 1);
+                next += 1;
+            }
+        }
+        // without the option no state is recorded
+        let out = evolve_quench(
+            &space,
+            &after.hamiltonian,
+            &basis,
+            &psi,
+            0.1,
+            20,
+            5,
+            &StateOpts::default(),
+        )
+        .expect("evolved");
+        assert_eq!(out.times.len(), 5);
+        assert!(out.states.is_empty());
+    }
+
     /// The precision gate: the anisotropy quench of the ring of 14 spins
     /// against the independent script. Minutes in a debug build: run it
     /// in a release build, by name and with `--ignored`.
@@ -909,6 +1016,7 @@ mod tests {
             system: None,
             krylov: 64,
             tolerance: 1e-12,
+            keep_state: false,
         };
         let started = std::time::Instant::now();
         let out = evolve_quench(

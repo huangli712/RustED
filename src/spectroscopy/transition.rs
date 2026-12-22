@@ -28,10 +28,12 @@ const CARTESIAN: [isize; 3] = [-1, 1, 0];
 
 /// An X-ray transition between a core shell and valence orbitals: the
 /// absorbed photon takes an electron from a core orbital to a valence
-/// one. The core shell and the valence shell are complete shells of
-/// `4 l + 2` spin orbitals `2 a + s`, the orbital `a` in the order of
-/// `EDRIXS` and the spin `s` (0 up, 1 down), the angular momentum `l`
-/// following from the number of the modes.
+/// one. The core shell is a complete shell of `4 l + 2` spin orbitals
+/// `2 a + s`, the orbital `a` in the order of `EDRIXS` and the spin `s`
+/// (0 up, 1 down), its angular momentum `l` following from the number of
+/// the modes; the valence shell is a complete one in the same order or a
+/// part of one, `valence_shell` telling which real harmonic every
+/// valence orbital carries.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Transition {
     /// The core orbitals, among them the hole is left.
@@ -42,6 +44,31 @@ pub struct Transition {
 
     /// The multipole of the transition.
     pub kind: TransitionKind,
+
+    /// The shell the valence orbitals belong to.
+    pub valence_shell: ValenceShell,
+}
+
+/// The shell the valence orbitals of a transition belong to.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ValenceShell {
+    /// A complete shell of `4 l + 2` spin orbitals `2 a + s`, the
+    /// orbital `a` in the order of `EDRIXS`.
+    Complete,
+
+    /// A part of the shell of the angular momentum `l`: the valence
+    /// orbital `i` is `valence[2 i + s]` of the spin `s` and carries the
+    /// real harmonic of the index `harmonics[i]` among the `2 l + 1` the
+    /// shell has in the order of `EDRIXS`, the `t_2g` orbitals
+    /// `[1, 2, 3]` and the `e_g` ones `[0, 4]` of a `d` shell for
+    /// instance.
+    Part {
+        /// The angular momentum of the shell, at most `4`.
+        l: usize,
+
+        /// The index of the real harmonic of every valence orbital.
+        harmonics: Vec<usize>,
+    },
 }
 
 /// The multipole of a transition and its radial matrix element.
@@ -78,9 +105,10 @@ pub enum TransitionKind {
     },
 }
 
-/// The angular momenta of the core shell and of the valence shell of
-/// the `transition`.
-fn shells(space: &Space, transition: &Transition) -> Result<(usize, usize), Error> {
+/// The angular momenta of the core shell and of the valence shell of the
+/// `transition`, and the real harmonic of every valence orbital: its
+/// index among those of the valence shell in the order of `EDRIXS`.
+fn shells(space: &Space, transition: &Transition) -> Result<(usize, usize, Vec<usize>), Error> {
     let n = space.n_factors();
     for (name, modes) in [
         ("core", transition.core.as_slice()),
@@ -94,13 +122,54 @@ fn shells(space: &Space, transition: &Transition) -> Result<(usize, usize), Erro
                 )));
             }
         }
+    }
+    let complete = |name: &str, modes: &[FactorId]| -> Result<usize, Error> {
         let count = modes.len();
         if !(2..=18).contains(&count) || count % 4 != 2 {
             return Err(Error::InvalidInput(format!(
                 "transition: the {name} shell is `4 l + 2` spin orbitals of `l` at most 4, got {count} modes"
             )));
         }
-    }
+        Ok((count - 2) / 4)
+    };
+    let lc = complete("core", &transition.core)?;
+    let (lv, harmonics) = match &transition.valence_shell {
+        ValenceShell::Complete => {
+            let lv = complete("valence", &transition.valence)?;
+            (lv, (0..2 * lv + 1).collect())
+        }
+        ValenceShell::Part { l, harmonics } => {
+            let refuse = |what: String| Error::InvalidInput(format!("transition: {what}"));
+            if *l > 4 {
+                return Err(refuse(format!(
+                    "a part of a shell is of an angular momentum at most 4, got {l}"
+                )));
+            }
+            if transition.valence.len() != 2 * harmonics.len() {
+                return Err(refuse(format!(
+                    "a part of a shell has two spin orbitals, up and down, per real harmonic: {} valence orbitals for {} harmonics",
+                    transition.valence.len(),
+                    harmonics.len()
+                )));
+            }
+            let mut seen = vec![false; 2 * l + 1];
+            for &h in harmonics {
+                if h > 2 * l {
+                    return Err(refuse(format!(
+                        "the real harmonic {h} of a part of a shell lies outside its {} ones",
+                        2 * l + 1
+                    )));
+                }
+                if seen[h] {
+                    return Err(refuse(format!(
+                        "the real harmonic {h} of a part of a shell is given twice"
+                    )));
+                }
+                seen[h] = true;
+            }
+            (*l, harmonics.clone())
+        }
+    };
     if transition
         .valence
         .iter()
@@ -110,17 +179,13 @@ fn shells(space: &Space, transition: &Transition) -> Result<(usize, usize), Erro
             "transition: a core orbital is among the valence orbitals".to_owned(),
         ));
     }
-    let (lc, lv) = (
-        (transition.core.len() - 2) / 4,
-        (transition.valence.len() - 2) / 4,
-    );
     if matches!(transition.kind, TransitionKind::MagneticDipole { .. }) && lc != lv {
         return Err(Error::InvalidInput(format!(
             "transition: a magnetic dipole transition is within shells of one angular momentum, \
              core {lc} and valence {lv}"
         )));
     }
-    Ok((lc, lv))
+    Ok((lc, lv, harmonics))
 }
 
 /// The cross product `k x epsilon` of a real and a complex vector.
@@ -145,6 +210,7 @@ fn angular(
     transition: &Transition,
     lc: usize,
     lv: usize,
+    harmonics: &[usize],
     epsilon: [Complex; 3],
     k: [f64; 3],
 ) -> Vec<Vec<Complex>> {
@@ -183,8 +249,10 @@ fn angular(
             }
         }
     };
-    let (core, valence) = (real_order(lc), real_order(lv));
-    // the spin orbital `2 a + s` carries the spin `s` on both sides
+    let (core, shell) = (real_order(lc), real_order(lv));
+    // the real harmonic of every valence orbital by its index in the shell
+    let valence: Vec<isize> = harmonics.iter().map(|&h| shell[h]).collect();
+    // the spin orbital `2 i + s` of the valence list carries the spin `s`
     (0..2 * valence.len())
         .map(|v| {
             (0..2 * core.len())
@@ -290,13 +358,16 @@ fn absorption(
     transition: &Transition,
     lc: usize,
     lv: usize,
+    harmonics: &[usize],
     epsilon: [Complex; 3],
     k: [f64; 3],
 ) -> Expr {
     let (radial, matrix) = match transition.kind {
         TransitionKind::Dipole { radial }
         | TransitionKind::Quadrupole { radial }
-        | TransitionKind::Octupole { radial } => (radial, angular(transition, lc, lv, epsilon, k)),
+        | TransitionKind::Octupole { radial } => {
+            (radial, angular(transition, lc, lv, harmonics, epsilon, k))
+        }
         // the radial elements of the magnetic dipole are within its matrix
         TransitionKind::MagneticDipole { radial_l, radial_s } => {
             (1.0, magnetic(lc, crossed(k, epsilon), radial_l, radial_s))
@@ -304,8 +375,15 @@ fn absorption(
     };
     let mut terms = Vec::new();
     for (v, valence) in transition.valence.iter().enumerate() {
+        // the magnetic dipole is built over the whole shell: the row of a
+        // valence orbital is the one of its real harmonic
+        let row = if matches!(transition.kind, TransitionKind::MagneticDipole { .. }) {
+            2 * harmonics[v / 2] + v % 2
+        } else {
+            v
+        };
         for (c, core) in transition.core.iter().enumerate() {
-            let value = matrix[v][c].scale(radial);
+            let value = matrix[row][c].scale(radial);
             if value != Complex::ZERO {
                 terms.push(Term::new(
                     value,
@@ -415,8 +493,10 @@ fn channels(
 /// shell, the operator `(L + 2 S) . (k x epsilon)`.
 ///
 /// # Errors
-/// Returns `Error::InvalidInput` for a core or a valence shell that is
-/// not a complete shell of fermions of `space`, a polarization, an axis
+/// Returns `Error::InvalidInput` for a core shell that is not a
+/// complete shell of fermions of `space`, a valence shell that is
+/// neither a complete shell nor a part of one as `ValenceShell::Part`
+/// tells it, a polarization, an axis
 /// or a direction that is not a unit vector, a polarization that is not
 /// transverse to the direction, a transition beyond the dipole without
 /// its direction or under isotropic light, a magnetic dipole transition
@@ -428,7 +508,7 @@ pub fn incoming_operators(
     light: &IncidentLight,
     direction: Option<[f64; 3]>,
 ) -> Result<Vec<Expr>, Error> {
-    let (lc, lv) = shells(space, transition)?;
+    let (lc, lv, harmonics) = shells(space, transition)?;
     let higher = match transition.kind {
         TransitionKind::Dipole { .. } => None,
         TransitionKind::Quadrupole { .. } => Some("a quadrupole transition"),
@@ -438,17 +518,19 @@ pub fn incoming_operators(
     let (polarizations, k) = channels(light, direction, higher)?;
     Ok(polarizations
         .iter()
-        .map(|epsilon| absorption(transition, lc, lv, *epsilon, k))
+        .map(|epsilon| absorption(transition, lc, lv, &harmonics, *epsilon, k))
         .collect())
 }
 
 /// The direction of the outgoing photon and its polarization channels,
-/// unit vectors transverse to it: `sigma` perpendicular to the
-/// scattering plane and `pi` in it.
+/// transverse to it: `sigma` perpendicular to the scattering plane and
+/// `pi` in it, or the circular one `(sigma + i h pi) / sqrt(2)` of the
+/// right-handed frame `(sigma, pi, direction)`, the rule of the
+/// circular incident light with the outgoing direction as the axis.
 pub(super) fn outgoing(
     light: &IncidentLight,
     geometry: &ScatteringGeometry,
-) -> Result<([f64; 3], Vec<[f64; 3]>), Error> {
+) -> Result<([f64; 3], Vec<[Complex; 3]>), Error> {
     let refuse = |what: &str| Error::InvalidInput(format!("outgoing_operators: {what}"));
     let incoming = geometry.incoming;
     if !unit(incoming) {
@@ -495,9 +577,18 @@ pub(super) fn outgoing(
     let direction = std::array::from_fn(|i| cos * incoming[i] + sin * reference[i]);
     let pi = cross(direction, sigma);
     let polarizations = match geometry.analysis {
-        PolarizationAnalyzer::Sigma => vec![sigma],
-        PolarizationAnalyzer::Pi => vec![pi],
-        PolarizationAnalyzer::Unanalyzed => vec![sigma, pi],
+        PolarizationAnalyzer::Sigma => vec![complex(sigma)],
+        PolarizationAnalyzer::Pi => vec![complex(pi)],
+        PolarizationAnalyzer::Unanalyzed => vec![complex(sigma), complex(pi)],
+        PolarizationAnalyzer::Circular { handedness } => {
+            if !matches!(handedness, 1 | -1) {
+                return Err(refuse("the handedness is `+1` or `-1`"));
+            }
+            // `(sigma + i h pi) / sqrt(2)`, the frame being right-handed
+            vec![std::array::from_fn(|i| {
+                Complex::new(sigma[i], f64::from(handedness) * pi[i]).scale(FRAC_1_SQRT_2)
+            })]
+        }
     };
     Ok((direction, polarizations))
 }
@@ -506,7 +597,10 @@ pub(super) fn outgoing(
 /// outgoing photon of the `geometry`, one per polarization channel
 /// counted: the outgoing direction and the `sigma` and `pi` polarizations
 /// follow from the incident direction, the scattering angle and, for
-/// linearly polarized incident light, its polarization. An emission
+/// linearly polarized incident light, its polarization, and a circular
+/// analysis counts `(sigma + i h pi) / sqrt(2)` in the frame
+/// `(sigma, pi, outgoing direction)`, the rule of `IncidentLight::Circular`.
+/// An emission
 /// operator is the Hermitian conjugate of the absorption operator of
 /// the outgoing polarization, `D_out^dag = sum_{vc} radial <v| T |c>^*
 /// c_c^dag c_v`: the amplitude of the outgoing photon enters conjugated,
@@ -517,18 +611,19 @@ pub(super) fn outgoing(
 /// Returns `Error::InvalidInput` for the errors of
 /// `incoming_operators` about the shells, among them a magnetic dipole
 /// transition between shells of different angular momenta, for an
-/// incident direction, a polarization or a scattering angle out of place.
+/// incident direction, a polarization or a scattering angle out of place,
+/// and for a handedness of a circular analysis that is not `+1` or `-1`.
 pub fn outgoing_operators(
     space: &Space,
     transition: &Transition,
     incoming: &IncidentLight,
     geometry: ScatteringGeometry,
 ) -> Result<Vec<Expr>, Error> {
-    let (lc, lv) = shells(space, transition)?;
+    let (lc, lv, harmonics) = shells(space, transition)?;
     let (direction, polarizations) = outgoing(incoming, &geometry)?;
     Ok(polarizations
         .iter()
-        .map(|epsilon| absorption(transition, lc, lv, complex(*epsilon), direction).dagger())
+        .map(|epsilon| absorption(transition, lc, lv, &harmonics, *epsilon, direction).dagger())
         .collect())
 }
 
@@ -536,8 +631,21 @@ pub fn outgoing_operators(
 mod tests {
     use super::*;
 
+    use std::f64::consts::FRAC_PI_4;
+
+    use crate::atomic::CrystalField;
     use crate::basis::{Sector, Spin};
-    use crate::testing::{adjoint, product};
+    use crate::blocks::BlockBasis;
+    use crate::diagonalization::{DiagOpts, Diagonalized, ThermalState};
+    use crate::lineshape::{Broadening, LineWidth};
+    use crate::spectroscopy::{RixsOpts, SpectralCurve, XasOpts};
+
+    use crate::atomic::{crystal_field, spin_orbit};
+    use crate::dense::with_spin;
+    use crate::diagonalization::diagonalize;
+    use crate::spectroscopy::common::collect;
+    use crate::spectroscopy::{rixs, spectroscopy_sectors, xas};
+    use crate::testing::{adjoint, ion, product};
 
     /// The nodes and the weights of the Gauss-Legendre rule of eight
     /// points on `[-1, 1]`.
@@ -567,6 +675,7 @@ mod tests {
             core,
             valence,
             kind,
+            valence_shell: ValenceShell::Complete,
         };
         (space, transition)
     }
@@ -1020,7 +1129,7 @@ mod tests {
         .expect("pi");
         assert!((direction[0] - 1.0).abs() <= 1e-14 && direction[1].abs() <= 1e-14);
         assert_eq!(polarizations.len(), 1);
-        assert!((polarizations[0][2] - 1.0).abs() <= 1e-14);
+        assert!((polarizations[0][2] - Complex::ONE).abs() <= 1e-14);
         let (direction, polarizations) = outgoing(
             &horizontal,
             &ScatteringGeometry::sigma([0.0, 0.0, 1.0], PI / 2.0),
@@ -1028,13 +1137,13 @@ mod tests {
         .expect("sigma");
         assert!((direction[0] - 1.0).abs() <= 1e-14);
         assert_eq!(polarizations.len(), 1);
-        assert!((polarizations[0][1] - 1.0).abs() <= 1e-14);
+        assert!((polarizations[0][1] - Complex::ONE).abs() <= 1e-14);
         let (direction, polarizations) =
             outgoing(&horizontal, &ScatteringGeometry::headon([0.0, 0.0, 1.0])).expect("headon");
         assert!((direction[2] - 1.0).abs() <= 1e-14);
         assert_eq!(polarizations.len(), 2);
         for e in &polarizations {
-            assert!(e[2].abs() <= 1e-14 && unit(*e));
+            assert!(e[2].abs() <= 1e-14 && unit(real(*e)));
         }
         // the plane is turned by the azimuth: the outgoing photon
         // leaves along `y`
@@ -1051,7 +1160,7 @@ mod tests {
         )
         .expect("pi");
         assert!((direction[2] - 1.0).abs() <= 1e-14);
-        assert!((polarizations[0][0] - 1.0).abs() <= 1e-14);
+        assert!((polarizations[0][0] - Complex::ONE).abs() <= 1e-14);
         // unpolarized light takes the first transverse vector of `z`,
         // which is `x`
         let (direction, _) = outgoing(
@@ -1440,6 +1549,709 @@ mod tests {
                         "lv {lv} lc {lc} {kind:?}: the element ({v}, {c})"
                     );
                 }
+            }
+        }
+    }
+
+    /// A space holding a part of the valence shell of the angular
+    /// momentum `lv`, the real harmonics `harmonics` in the order of
+    /// `EDRIXS`, and a complete core shell of `lc`, and the transition
+    /// between them.
+    fn part(
+        lv: usize,
+        lc: usize,
+        kind: TransitionKind,
+        harmonics: Vec<usize>,
+    ) -> (Space, Transition) {
+        let valence: Vec<FactorId> = (0..2 * harmonics.len()).map(FactorId::new).collect();
+        let core: Vec<FactorId> = (valence.len()..valence.len() + 4 * lc + 2)
+            .map(FactorId::new)
+            .collect();
+        let factors = (0..4 * lc + 2 + valence.len())
+            .map(|a| Factor::Fermion {
+                site: 0,
+                orbital: a,
+                spin: Spin::Up,
+            })
+            .collect();
+        let space = Space::new(factors).expect("Space::new");
+        let transition = Transition {
+            core,
+            valence,
+            kind,
+            valence_shell: ValenceShell::Part { l: lv, harmonics },
+        };
+        (space, transition)
+    }
+
+    /// The thermal state of `h` on the `blocks` at the inverse
+    /// temperature `beta`.
+    fn thermal(h: &Expr, space: &Space, blocks: &[BlockBasis], beta: f64) -> ThermalState {
+        ThermalState::new(
+            diagonalize(h, space, blocks, &DiagOpts::default()).expect("diagonalized"),
+            beta,
+        )
+        .expect("thermal")
+    }
+
+    /// The ion of the absorption of `d^9`: the `d` shell split by a cubic
+    /// field with a density-density repulsion within it, over a `p` core
+    /// shell at `-5` with its spin-orbit coupling and a repulsion with
+    /// the valence electrons; `eg_alone` keeps the `e_g` orbitals of the
+    /// shell, the `t_2g` ones being full and taking no part. The space
+    /// holds the valence spin orbitals in the order of `EDRIXS`, then the
+    /// core ones.
+    fn d9(eg_alone: bool) -> (Space, Expr, Transition) {
+        let harmonics: Vec<usize> = if eg_alone {
+            vec![0, 4]
+        } else {
+            (0..5).collect()
+        };
+        let valence: Vec<FactorId> = (0..2 * harmonics.len()).map(FactorId::new).collect();
+        let core: Vec<FactorId> = (valence.len()..valence.len() + 6)
+            .map(FactorId::new)
+            .collect();
+        let space = Space::new(
+            (0..valence.len() + 6)
+                .map(|a| Factor::Fermion {
+                    site: 0,
+                    orbital: a,
+                    spin: Spin::Up,
+                })
+                .collect(),
+        )
+        .expect("Space::new");
+        let field = crystal_field(CrystalField::Cubic { ten_dq: 1.5 }).expect("the field");
+        let mut h = if eg_alone {
+            // the `e_g` orbitals at the level the field gives them
+            Expr::from_terms(
+                (0..4)
+                    .map(|a| Term::new(field.get(0, 0), vec![Elem::Number(FactorId::new(a))]))
+                    .collect(),
+            )
+        } else {
+            Expr::from_one_body(&space, &valence, &with_spin(&field)).expect("the field")
+        };
+        let mut terms = Vec::new();
+        // `U` within an orbital, `U'` between two of the shell, `V` with the core
+        for (i, a) in valence.iter().enumerate() {
+            for (j, b) in valence.iter().enumerate().skip(i + 1) {
+                let u = if i / 2 == j / 2 { 1.0 } else { 0.7 };
+                terms.push(Term::new(
+                    Complex::from(u),
+                    vec![Elem::Number(*a), Elem::Number(*b)],
+                ));
+            }
+        }
+        for c in &core {
+            terms.push(Term::new(Complex::from(-5.0), vec![Elem::Number(*c)]));
+            for v in &valence {
+                terms.push(Term::new(
+                    Complex::from(0.5),
+                    vec![Elem::Number(*c), Elem::Number(*v)],
+                ));
+            }
+        }
+        h = h
+            + Expr::from_terms(terms)
+            + Expr::from_one_body(&space, &core, &spin_orbit(1, 0.6)).expect("the spin orbit");
+        let transition = Transition {
+            core,
+            valence,
+            kind: TransitionKind::Dipole { radial: 1.0 },
+            valence_shell: if eg_alone {
+                ValenceShell::Part { l: 2, harmonics }
+            } else {
+                ValenceShell::Complete
+            },
+        };
+        (space, h, transition)
+    }
+
+    /// The absorption spectrum of the `transition` out of the `initial`
+    /// state to the `hole` states under the three linear polarizations,
+    /// averaged, on the grid `2 ..= 8` by `0.005` under a Gaussian, the
+    /// `edge` added to the lines.
+    fn spectrum(
+        space: &Space,
+        transition: &Transition,
+        initial: &ThermalState,
+        hole: &Diagonalized,
+        edge: f64,
+    ) -> SpectralCurve {
+        let opts = XasOpts {
+            omega: (0..1201).map(|k| 2.0 + 0.005 * k as f64).collect(),
+            edge,
+            cutoff: 0.0,
+            broadening: Broadening::Gaussian(0.05),
+            width: LineWidth::Constant,
+        };
+        let mut intensity = vec![0.0; opts.omega.len()];
+        for epsilon in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] {
+            let operators =
+                incoming_operators(space, transition, &IncidentLight::Linear { epsilon }, None)
+                    .expect("operators");
+            assert_eq!(operators.len(), 1);
+            let found = xas(initial, hole, &operators[0], &opts).expect("xas");
+            for (total, value) in intensity.iter_mut().zip(&found.intensity) {
+                *total += value / 3.0;
+            }
+        }
+        SpectralCurve {
+            omega: opts.omega,
+            intensity,
+        }
+    }
+
+    /// For every multipole the operator of a part of a shell is the part
+    /// of the operator of the shell: the rows of the `e_g` and of the
+    /// `t_2g` orbitals of a `d` shell over a `p` core shell for the
+    /// electric multipoles and over a `d` one for the magnetic dipole,
+    /// under linear, circular and unpolarized light and, for the dipole,
+    /// isotropic light, within `1e-12`.
+    #[test]
+    fn a_part_of_a_shell_is_a_part_of_the_operator() {
+        let multipoles = [
+            (TransitionKind::Dipole { radial: 1.0 }, 1),
+            (TransitionKind::Quadrupole { radial: 1.0 }, 1),
+            (TransitionKind::Octupole { radial: 1.0 }, 1),
+            (
+                TransitionKind::MagneticDipole {
+                    radial_l: 1.0,
+                    radial_s: 0.5,
+                },
+                2,
+            ),
+        ];
+        let lights: Vec<(IncidentLight, Option<[f64; 3]>)> = vec![
+            (
+                IncidentLight::Linear {
+                    epsilon: [1.0, 0.0, 0.0],
+                },
+                Some([0.0, 0.0, 1.0]),
+            ),
+            (
+                IncidentLight::Circular {
+                    handedness: 1,
+                    axis: [0.0, 0.0, 1.0],
+                },
+                None,
+            ),
+            (IncidentLight::Unpolarized, Some([0.6, 0.0, 0.8])),
+        ];
+        for (kind, lc) in multipoles {
+            let dipole = matches!(kind, TransitionKind::Dipole { .. });
+            for (name, harmonics) in [("e_g", vec![0, 4]), ("t_2g", vec![1, 2, 3])] {
+                let (wide, full) = model(2, lc, kind);
+                let (narrow, portion) = part(2, lc, kind, harmonics.clone());
+                let mut cases = lights.clone();
+                if dipole {
+                    cases.push((IncidentLight::Isotropic, None));
+                }
+                for (light, direction) in &cases {
+                    let whole = operators(&wide, &full, light, *direction);
+                    let selected = operators(&narrow, &portion, light, *direction);
+                    assert_eq!(whole.len(), selected.len());
+                    for (w, p) in whole.iter().zip(&selected) {
+                        for (v, row) in p.iter().enumerate() {
+                            let of_the_shell = &w[2 * harmonics[v / 2] + v % 2];
+                            let gap = distance(
+                                std::slice::from_ref(row),
+                                std::slice::from_ref(of_the_shell),
+                            );
+                            assert!(
+                                gap <= 1e-12,
+                                "{kind:?}, {name}, {light:?}: the row {v} by {gap:e}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Under isotropic light the strengths of the `e_g` and of the
+    /// `t_2g` part of a `d` shell over a `p` core shell, each summed over
+    /// the polarizations and the valence orbitals of the part, add up to
+    /// the strength of the shell for every core orbital, and share it as
+    /// `2` to `3`: the strength of a `d` orbital does not depend on the
+    /// orbital. Within `1e-12`.
+    #[test]
+    fn the_parts_share_the_strength_of_the_shell() {
+        let dipole = TransitionKind::Dipole { radial: 1.0 };
+        let (wide, full) = model(2, 1, dipole);
+        let (narrow_eg, eg) = part(2, 1, dipole, vec![0, 4]);
+        let (narrow_t2g, t2g) = part(2, 1, dipole, vec![1, 2, 3]);
+        let light = IncidentLight::Isotropic;
+        let strength = |space: &Space, transition: &Transition| -> Vec<f64> {
+            let matrices = operators(space, transition, &light, None);
+            (0..transition.core.len())
+                .map(|c| {
+                    matrices
+                        .iter()
+                        .map(|m| m.iter().map(|row| row[c].abs_sqr()).sum::<f64>())
+                        .sum::<f64>()
+                        / 3.0
+                })
+                .collect()
+        };
+        let (whole, of_eg, of_t2g) = (
+            strength(&wide, &full),
+            strength(&narrow_eg, &eg),
+            strength(&narrow_t2g, &t2g),
+        );
+        for c in 0..whole.len() {
+            let gap = of_eg[c] + of_t2g[c] - whole[c];
+            assert!(gap.abs() <= 1e-12, "the core orbital {c}: {gap:e}");
+        }
+        let total = |s: &[f64]| s.iter().sum::<f64>();
+        let (s_eg, s_t2g, s_whole) = (total(&of_eg), total(&of_t2g), total(&whole));
+        assert!((s_eg + s_t2g - s_whole).abs() <= 1e-12 * s_whole);
+        assert!((s_eg / s_whole - 0.4).abs() <= 1e-12, "{}", s_eg / s_whole);
+        assert!(
+            (s_t2g / s_whole - 0.6).abs() <= 1e-12,
+            "{}",
+            s_t2g / s_whole
+        );
+    }
+
+    /// A part of a shell is refused with an angular momentum above `4`,
+    /// with a number of valence orbitals other than two per real
+    /// harmonic, with a real harmonic outside the shell or given twice; a
+    /// magnetic dipole transition keeps needing one angular momentum on
+    /// both sides, and a valence shell declared complete must be one.
+    #[test]
+    fn bad_parts_are_refused() {
+        let dipole = TransitionKind::Dipole { radial: 1.0 };
+        let refused =
+            |valence: usize, lc: usize, kind: TransitionKind, shell: ValenceShell, what: &str| {
+                let modes: Vec<FactorId> = (0..valence + 4 * lc + 2).map(FactorId::new).collect();
+                let space = Space::new(
+                    modes
+                        .iter()
+                        .map(|id| Factor::Fermion {
+                            site: 0,
+                            orbital: id.index(),
+                            spin: Spin::Up,
+                        })
+                        .collect(),
+                )
+                .expect("Space::new");
+                let transition = Transition {
+                    core: modes[valence..].to_vec(),
+                    valence: modes[..valence].to_vec(),
+                    kind,
+                    valence_shell: shell,
+                };
+                match incoming_operators(
+                    &space,
+                    &transition,
+                    &IncidentLight::Linear {
+                        epsilon: [1.0, 0.0, 0.0],
+                    },
+                    None,
+                ) {
+                    Err(Error::InvalidInput(message)) => {
+                        assert!(message.contains(what), "{message}")
+                    }
+                    Ok(_) => panic!("{what} was expected"),
+                    Err(other) => panic!("{what} was expected, got {other:?}"),
+                }
+            };
+        let piece_of = |l: usize, harmonics: Vec<usize>| ValenceShell::Part { l, harmonics };
+        // the angular momentum at most `4`
+        refused(2, 0, dipole, piece_of(5, vec![0]), "at most 4");
+        // two spin orbitals per real harmonic
+        refused(4, 1, dipole, piece_of(2, vec![0]), "two spin orbitals");
+        refused(3, 1, dipole, piece_of(2, vec![0, 1]), "two spin orbitals");
+        // the real harmonics within the shell, each once
+        refused(4, 1, dipole, piece_of(2, vec![0, 5]), "lies outside");
+        refused(4, 1, dipole, piece_of(2, vec![0, 0]), "given twice");
+        // the magnetic dipole within shells of one angular momentum
+        refused(
+            4,
+            1,
+            TransitionKind::MagneticDipole {
+                radial_l: 1.0,
+                radial_s: 0.5,
+            },
+            piece_of(2, vec![0, 4]),
+            "magnetic dipole",
+        );
+        // a valence shell declared complete
+        refused(4, 1, dipole, ValenceShell::Complete, "`4 l + 2`");
+    }
+
+    /// The absorption of the `d^9` ion out of its `e_g` part is the
+    /// absorption of the whole shell with the `t_2g` orbitals full: two
+    /// lines, the spin-orbit partners of the core hole, at the same
+    /// distances and of the same intensities, the whole shell placing
+    /// them by the interaction of the extra electron with the six `t_2g`
+    /// ones apart, within `1e-9`.
+    #[test]
+    fn the_absorption_of_the_d9_ion_is_that_of_its_eg_part() {
+        let (wide, h_wide, full) = d9(false);
+        let (narrow, h_narrow, portion) = d9(true);
+        // `t_2g` is `xz`, `yz`, `xy` and `e_g` is `z^2`, `x^2 - y^2` in the
+        // order of EDRIXS
+        let t2g: Vec<FactorId> = (2..8).map(FactorId::new).collect();
+        let eg: Vec<FactorId> = [0, 1, 8, 9].iter().map(|&a| FactorId::new(a)).collect();
+        let blocks = |sectors: &[Sector]| -> Vec<BlockBasis> {
+            sectors.iter().cloned().map(BlockBasis::Fock).collect()
+        };
+        let (first, holes) = spectroscopy_sectors(
+            &wide,
+            &h_wide,
+            &h_wide,
+            &full,
+            &[(t2g.as_slice(), 6), (eg.as_slice(), 3)],
+        )
+        .expect("sectors");
+        let (small, small_holes) = spectroscopy_sectors(
+            &narrow,
+            &h_narrow,
+            &h_narrow,
+            &portion,
+            &[(portion.valence.as_slice(), 3)],
+        )
+        .expect("sectors");
+        // four states without a core hole and six with one, on either side
+        for (sectors, n) in [(&first, 4), (&holes, 6), (&small, 4), (&small_holes, 6)] {
+            assert_eq!(sectors.len(), 1);
+            assert_eq!(sectors[0].len(), n);
+        }
+        let (initial, hole) = (
+            thermal(&h_wide, &wide, &blocks(&first), 80.0),
+            diagonalize(&h_wide, &wide, &blocks(&holes), &DiagOpts::default())
+                .expect("diagonalized"),
+        );
+        let (small_initial, small_hole) = (
+            thermal(&h_narrow, &narrow, &blocks(&small), 80.0),
+            diagonalize(
+                &h_narrow,
+                &narrow,
+                &blocks(&small_holes),
+                &DiagOpts::default(),
+            )
+            .expect("diagonalized"),
+        );
+        // two lines out of the part: the partners of the core hole
+        let d = &incoming_operators(
+            &narrow,
+            &portion,
+            &IncidentLight::Linear {
+                epsilon: [1.0, 0.0, 0.0],
+            },
+            None,
+        )
+        .expect("operators")[0];
+        let lines = collect(&small_initial, &small_hole, d, 0.0, 0.0).expect("the lines");
+        let mut positions: Vec<f64> = lines.iter().map(|&(position, _)| position).collect();
+        positions.sort_by(f64::total_cmp);
+        positions.dedup_by(|a, b| (*a - *b).abs() <= 1e-9);
+        assert_eq!(positions.len(), 2, "{positions:?}");
+        // the distance of the two spectra is that of their first moments
+        let (whole, piece) = (
+            spectrum(&wide, &full, &initial, &hole, 0.0),
+            spectrum(&narrow, &portion, &small_initial, &small_hole, 0.0),
+        );
+        let moment = |curve: &SpectralCurve| -> f64 {
+            curve
+                .omega
+                .iter()
+                .zip(&curve.intensity)
+                .map(|(&w, &i)| w * i)
+                .sum::<f64>()
+                / curve.intensity.iter().sum::<f64>()
+        };
+        let shift = moment(&whole) - moment(&piece);
+        let moved = spectrum(&narrow, &portion, &small_initial, &small_hole, shift);
+        let gap = whole
+            .intensity
+            .iter()
+            .zip(&moved.intensity)
+            .map(|(&a, &b)| (a - b).abs())
+            .fold(0.0_f64, f64::max);
+        assert!(gap <= 1e-9, "the shift {shift}: {gap:e}");
+    }
+
+    /// The real vector of a linear polarization.
+    fn real(v: [Complex; 3]) -> [f64; 3] {
+        assert!(v.iter().all(|x| x.im == 0.0), "{v:?}");
+        std::array::from_fn(|i| v[i].re)
+    }
+
+    /// The ion of `testing::ion` ready for its RIXS spectrum: the
+    /// thermal state of one `d` electron over the full `p` core shell at
+    /// the inverse temperature `80`, and the states of one core hole.
+    struct Scattering {
+        space: Space,
+        transition: Transition,
+        initial: ThermalState,
+        hole: Diagonalized,
+    }
+
+    /// The `Scattering` of the ion.
+    fn scattering_model() -> Scattering {
+        let (space, h, transition) = ion();
+        let blocks = |sectors: &[Sector]| -> Vec<BlockBasis> {
+            sectors.iter().cloned().map(BlockBasis::Fock).collect()
+        };
+        let (first, holes) = spectroscopy_sectors(
+            &space,
+            &h,
+            &h,
+            &transition,
+            &[(transition.valence.as_slice(), 1)],
+        )
+        .expect("sectors");
+        Scattering {
+            initial: thermal(&h, &space, &blocks(&first), 80.0),
+            hole: diagonalize(&h, &space, &blocks(&holes), &DiagOpts::default())
+                .expect("diagonalized"),
+            space,
+            transition,
+        }
+    }
+
+    /// The RIXS intensity of the `model` under the `light`: the average
+    /// over the incident channels and the sum over the outgoing ones of
+    /// the `geometry`, over the incident energies `4.4 ..= 5.6` and the
+    /// losses `-0.5 ..= 0.6`.
+    fn scattering(
+        model: &Scattering,
+        light: &IncidentLight,
+        direction: Option<[f64; 3]>,
+        geometry: ScatteringGeometry,
+    ) -> Vec<Vec<f64>> {
+        let opts = RixsOpts {
+            omega_in: (0..7).map(|k| 4.4 + 0.2 * k as f64).collect(),
+            loss: (0..12).map(|k| -0.5 + 0.1 * k as f64).collect(),
+            edge: 0.0,
+            gamma_h: 0.3,
+            cutoff: 0.0,
+            broadening: Broadening::Lorentzian(0.1),
+            width: LineWidth::Constant,
+            elastic: true,
+            elastic_tolerance: 0.0,
+        };
+        let incoming = incoming_operators(&model.space, &model.transition, light, direction)
+            .expect("operators");
+        let outgoing = outgoing_operators(&model.space, &model.transition, light, geometry)
+            .expect("operators");
+        let mut total = vec![vec![0.0; opts.loss.len()]; opts.omega_in.len()];
+        for d_in in &incoming {
+            for d_out in &outgoing {
+                let found = rixs(&model.initial, &model.hole, d_in, d_out, &opts).expect("rixs");
+                for (sum, curve) in total.iter_mut().zip(&found.intensity) {
+                    for (sum, value) in sum.iter_mut().zip(curve) {
+                        *sum += value / incoming.len() as f64;
+                    }
+                }
+            }
+        }
+        total
+    }
+
+    /// The circular emission operator is the Hermitian conjugate of the
+    /// absorption operator of `(sigma + i h pi) / sqrt(2)` along the
+    /// outgoing direction: `z` in, `x` polarized, scattered by 90 degrees
+    /// leaves along `x` with `sigma` along `y` and `pi` along `z`, for
+    /// either handedness.
+    #[test]
+    fn the_circular_emission_is_the_adjunct_of_the_absorption() {
+        let (space, transition) = model(2, 1, TransitionKind::Dipole { radial: 2.0 });
+        let light = IncidentLight::Linear {
+            epsilon: [1.0, 0.0, 0.0],
+        };
+        for handedness in [1, -1] {
+            let emission = outgoing_operators(
+                &space,
+                &transition,
+                &light,
+                ScatteringGeometry::circular([0.0, 0.0, 1.0], PI / 2.0, handedness),
+            )
+            .expect("emission");
+            assert_eq!(emission.len(), 1);
+            // the `sigma` and the `pi` channels of the same scattering
+            let sigma = outgoing(
+                &light,
+                &ScatteringGeometry::sigma([0.0, 0.0, 1.0], PI / 2.0),
+            )
+            .expect("sigma")
+            .1
+            .remove(0);
+            let (direction, pi) =
+                outgoing(&light, &ScatteringGeometry::pi([0.0, 0.0, 1.0], PI / 2.0)).expect("pi");
+            let (a, b) = (real(sigma), real(pi[0]));
+            let h = f64::from(handedness);
+            let epsilon =
+                std::array::from_fn(|i| Complex::new(a[i], h * b[i]).scale(FRAC_1_SQRT_2));
+            let (lc, lv, harmonics) = shells(&space, &transition).expect("shells");
+            let expected_operator = absorption(&transition, lc, lv, &harmonics, epsilon, direction);
+            let expected = matrix(&space, &transition, &expected_operator);
+            // `<core| D^dag |valence>`: the columns are the valence states
+            let (valence, core) = (transition.valence.as_slice(), transition.core.as_slice());
+            let rows = Sector::from_occupations(&space, &[(valence, 0), (core, 1)]).expect("rows");
+            let columns =
+                Sector::from_occupations(&space, &[(valence, 1), (core, 0)]).expect("cols");
+            let found = emission[0]
+                .assemble(&space, &columns, &rows, 0.0)
+                .expect("assemble");
+            for (v, row) in expected.iter().enumerate() {
+                for (c, value) in row.iter().enumerate() {
+                    assert!(
+                        (found.get(c, v) - value.conj()).abs() <= 1e-14,
+                        "the handedness {handedness}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The two circular channels share the intensity of the two linear
+    /// ones: under any light and for any scattering geometry their sums
+    /// equal the `sigma` and the `pi` channel added and the unanalyzed
+    /// spectrum, within `1e-11` of the peak.
+    #[test]
+    fn the_circular_channels_sum_to_the_unanalyzed_one() {
+        let model = scattering_model();
+        let incoming = [0.0, 0.0, 1.0];
+        let lights: Vec<(IncidentLight, Option<[f64; 3]>)> = vec![
+            (
+                IncidentLight::Linear {
+                    epsilon: [1.0, 0.0, 0.0],
+                },
+                None,
+            ),
+            (
+                IncidentLight::Circular {
+                    handedness: 1,
+                    axis: incoming,
+                },
+                None,
+            ),
+            (
+                IncidentLight::Circular {
+                    handedness: -1,
+                    axis: incoming,
+                },
+                None,
+            ),
+            (IncidentLight::Unpolarized, Some(incoming)),
+        ];
+        for (light, direction) in &lights {
+            for (angle, azimuth) in [(0.3, 0.0), (FRAC_PI_4, 0.7), (2.0, 2.9)] {
+                let channel = |analysis| {
+                    scattering(
+                        &model,
+                        light,
+                        *direction,
+                        ScatteringGeometry {
+                            incoming,
+                            angle,
+                            azimuth,
+                            analysis,
+                        },
+                    )
+                };
+                let sigma = channel(PolarizationAnalyzer::Sigma);
+                let pi = channel(PolarizationAnalyzer::Pi);
+                let plus = channel(PolarizationAnalyzer::Circular { handedness: 1 });
+                let minus = channel(PolarizationAnalyzer::Circular { handedness: -1 });
+                let both = channel(PolarizationAnalyzer::Unanalyzed);
+                let peak = both.iter().flatten().fold(0.0_f64, |p, &x| p.max(x));
+                for i in 0..both.len() {
+                    for j in 0..both[0].len() {
+                        let gap = ((sigma[i][j] + pi[i][j]) - both[i][j])
+                            .abs()
+                            .max(((plus[i][j] + minus[i][j]) - both[i][j]).abs());
+                        assert!(
+                            gap <= 1e-11 * peak.max(1e-300),
+                            "{light:?}, the angle {angle}, the azimuth {azimuth}: {gap:e}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// Under circular light the two circular channels carry different
+    /// intensities, the mirror in the scattering plane turning the
+    /// handedness of the light and of the analysis exchanges them, and
+    /// head-on the photon keeps its helicity.
+    #[test]
+    fn the_circular_channels_show_the_dichroism_of_the_scattering() {
+        let model = scattering_model();
+        let incoming = [0.0, 0.0, 1.0];
+        let (right, left) = (
+            PolarizationAnalyzer::Circular { handedness: 1 },
+            PolarizationAnalyzer::Circular { handedness: -1 },
+        );
+        let intensity = |handedness: i8, analysis, angle: f64| -> f64 {
+            scattering(
+                &model,
+                &IncidentLight::Circular {
+                    handedness,
+                    axis: incoming,
+                },
+                None,
+                ScatteringGeometry {
+                    incoming,
+                    angle,
+                    azimuth: 0.0,
+                    analysis,
+                },
+            )
+            .iter()
+            .flatten()
+            .sum()
+        };
+        let at = |handedness: i8, analysis| intensity(handedness, analysis, FRAC_PI_4);
+        // the mirror in the scattering plane exchanges the channels
+        let (r, l) = (at(1, right), at(1, left));
+        assert!(
+            (r - at(-1, left)).abs() <= 1e-10 * r,
+            "{r} against {}",
+            at(-1, left)
+        );
+        assert!(
+            (l - at(-1, right)).abs() <= 1e-10 * l,
+            "{l} against {}",
+            at(-1, right)
+        );
+        // the dichroism of the scattering
+        assert!(
+            (r - l).abs() > 1e-2 * (r + l),
+            "the right channel {r} against the left one {l}"
+        );
+        // head-on the helicity is kept
+        let (kept, turned) = (intensity(1, right, 0.0), intensity(1, left, 0.0));
+        assert!(
+            kept > turned,
+            "the helicity kept {kept} against turned {turned}"
+        );
+    }
+
+    /// A circular analysis needs the handedness `+1` or `-1`.
+    #[test]
+    fn a_circular_analysis_needs_its_handedness() {
+        let (space, transition) = model(1, 0, TransitionKind::Dipole { radial: 1.0 });
+        let light = IncidentLight::Linear {
+            epsilon: [1.0, 0.0, 0.0],
+        };
+        for handedness in [0, 2, -2, i8::MIN] {
+            match outgoing_operators(
+                &space,
+                &transition,
+                &light,
+                ScatteringGeometry::circular([0.0, 0.0, 1.0], 1.0, handedness),
+            ) {
+                Err(Error::InvalidInput(message)) => {
+                    assert!(message.contains("the handedness"), "{message}")
+                }
+                Ok(_) => panic!("the handedness {handedness} was expected to be refused"),
+                Err(other) => panic!("the handedness {handedness}: {other:?}"),
             }
         }
     }

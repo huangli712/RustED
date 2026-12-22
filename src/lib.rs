@@ -38,15 +38,18 @@
 //!   the crate holds (`atom_data`), with the Voigt line shape and a
 //!   width varying with the energy, in local axes turned at will, by the
 //!   dipole, quadrupole, magnetic dipole and octupole transitions, the
-//!   photoemission and the phonon satellites (`xas`, `rixs`, `xps`,
-//!   `xas_vibronic`)
+//!   absorption, the scattering and the photoemission out of a thermal
+//!   or a transient state (`xas`, `xas_transient`, `rixs`,
+//!   `rixs_transient`, `xps`, `xps_transient`) and the phonon
+//!   satellites (`xas_vibronic`)
 //! * act on a state vector by the exponential of a Hamiltonian with a
 //!   certificate (`exp_iht`), evolve a state vector in real time with its
 //!   single-time expectation values and its entanglement (`evolve_state`,
-//!   `evolve_quench`), take the Green's functions on a contour
-//!   (`contour_green`), the response functions of the second and the third
-//!   order (`nonlinear_response`) and the harmonics of a current under a
-//!   Peierls pulse (`hhg`)
+//!   `evolve_quench`) and with its two-time correlators and the Green's
+//!   functions of modes (`evolve_two_time`, `evolve_greens`), take the
+//!   Green's functions on a contour (`contour_green`), the response
+//!   functions of the second and the third order (`nonlinear_response`)
+//!   and the harmonics of a current under a Peierls pulse (`hhg`)
 //! * solve an impurity problem at a finite temperature on its lowest
 //!   eigenpairs by Lanczos, the resolvents by the Arnoldi factorization
 //!   (`LanczosSolver`)
@@ -60,7 +63,6 @@
 //! the Gaussian, Lorentzian and Voigt line shapes, `diagonalization` the
 //! exact and the partial diagonalization and the thermal states,
 //! `entanglement` the reduced density matrices and the entropies,
-//! `statmech` the level statistics and the diagonal ensemble of a quench,
 //! `krylov` the plan of a Krylov call that the Krylov spectra and the
 //! samplers share, `spectra` the Krylov dynamics at zero and at low
 //! temperature and the transport coefficients,
@@ -71,9 +73,9 @@
 //! conserved charges, the Kramers partners and the symmetries cutting a
 //! sector into blocks, `atomic` the angular momentum algebra, crystal
 //! fields, Coulomb tensors and atomic data, `models` the Hubbard,
-//! Kanamori, spin, Kondo, spin-boson and impurity models,
-//! `spectroscopy` the X-ray spectra, `bath` the discretizations, the fits
-//! and the symmetries of a star bath, `solver` the impurity solvers,
+//! Kanamori, Holstein, spin, Kondo, spin-boson and impurity models,
+//! `spectroscopy` the X-ray spectra, `bath` the discretizations of a star
+//! bath, `solver` the impurity solvers,
 //! `dmft` the mean-field loop.
 //! The executable `rusted` takes the commands `dmft`, `impurity`,
 //! `spin`, `quench` and `xas` from `src/cli`; `rusted dmft` picks its
@@ -91,7 +93,7 @@ pub mod atomic;
 pub mod basis;
 
 /// The star bath of an impurity: the discretization of a hybridization
-/// function, its fits, its Nambu form and its symmetries.
+/// function.
 pub mod bath;
 
 /// The bases of the blocks a symmetry cuts a Fock sector into: a
@@ -117,7 +119,7 @@ pub mod dense;
 pub mod diagonalization;
 
 /// Dynamical mean-field theory: the self-consistency loop on the Bethe
-/// lattice, normal and superconducting.
+/// lattice.
 pub mod dmft;
 
 /// The reduced density matrices of a set of modes and their entanglement
@@ -147,7 +149,7 @@ pub mod krylov;
 pub mod lineshape;
 
 /// Preset models: lattices, Hubbard, Kanamori, impurity, Heisenberg,
-/// Kondo, spin-boson and Wannier90 models.
+/// Holstein, Kondo and spin-boson models.
 pub mod models;
 
 /// Operator expressions: elementary operators, terms, their action on
@@ -159,8 +161,8 @@ pub mod ops;
 pub mod realtime;
 
 /// The impurity solvers: the full spectrum at a finite temperature, the
-/// lowest eigenpairs by Lanczos, the zero temperature and the
-/// superconducting impurity.
+/// lowest eigenpairs by Lanczos and the zero temperature, and the
+/// construction of the impurity with its bath.
 pub mod solver;
 
 /// Sparse matrices in the compressed sparse row format.
@@ -174,13 +176,13 @@ pub mod spectra;
 /// spectra and the spectra of a transient state.
 pub mod spectroscopy;
 
-/// The eigenstate thermalization hypothesis: the statistics of the levels
-/// and the diagonal ensemble.
-pub mod statmech;
-
 /// The estimates by sampling of the finite-temperature Lanczos method, of
 /// the canonical thermal pure quantum state and of the Krylov dynamics,
-/// cut into shards and merged again.
+/// cut into shards and merged again. Their errors are the sampling error
+/// alone; the Krylov truncation, the free path without a stored basis, the
+/// ratio bias `O(1 / R)`, the typicality of a thermal pure quantum state
+/// and the omitted weight of an enumeration are biases beside them, told
+/// by the documentation of each entry.
 pub mod stochastic;
 
 /// Symmetries of the Hamiltonian: involutions with their parity

@@ -3,34 +3,28 @@
 // File    : src/solver/mod.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the impurity solvers: the full spectrum at a finite
-//           temperature, the lowest eigenpairs by Lanczos, the zero
-//           temperature and the superconducting impurity
+//           temperature, the lowest eigenpairs by Lanczos and the zero
+//           temperature
 //
 
 mod dyson;
 mod ground;
 mod lanczos;
-mod nambu;
 mod problem;
 mod solve;
 mod spectrum;
-mod superconducting;
 mod types;
 
 pub use ground::GroundStateSolver;
 pub use lanczos::{LanczosReport, LanczosSolver};
+pub use problem::ImpurityProblem;
 pub use spectrum::FullSpectrumSolver;
-pub use superconducting::{ScBath, ScImpurityInput};
-pub use types::{
-    BathMethod, ImpurityInput, ImpurityOutput, ImpuritySolver, ScImpurityOutput, SolverMode,
-};
+pub use types::{BathMethod, ImpurityInput, ImpurityOutput, ImpuritySolver, SolverMode};
 
+pub use problem::impurity_problem;
 pub use solve::solve_impurity;
-pub use superconducting::solve_sc_impurity;
 
 pub(crate) use dyson::hybridization;
-
-pub(crate) use superconducting::normal_path;
 
 #[cfg(test)]
 pub(crate) use dyson::dyson;

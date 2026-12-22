@@ -338,6 +338,8 @@ mod tests {
                 g_omega: Vec::new(),
                 a_omega: Vec::new(),
                 sigma_omega: Vec::new(),
+                lehmann: None,
+                thermal: None,
             })
         }
     }
@@ -581,6 +583,8 @@ mod tests {
                 g_omega: Vec::new(),
                 a_omega: Vec::new(),
                 sigma_omega: Vec::new(),
+                lehmann: None,
+                thermal: None,
             })
         }
     }

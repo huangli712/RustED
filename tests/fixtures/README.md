@@ -140,3 +140,37 @@ states. The solver keeps the 60 origins of the reference;
 `tests/dmft_lanczos.rs` compares within `1e-8`, `5.3e-12` being met.
 Generated three times, the files agree within `3e-16` on `g_iw` and
 the occupations.
+
+## `nqist_ed_crosscheck.toml`
+
+Read on 2026-12-22 from the dump of the example `ed_crosscheck` of
+`../nQIST` (`cargo run --release --example ed_crosscheck`), the eight
+models of its cross-check against PyED and Pomerol: `singleband`, the
+three two-band and the three three-band impurities in its reference
+forms, and `holstein`, with two or three bath levels, `beta = 5`,
+`dt = 0.05` and `nt = 12`. The deviations of that cross-check, at most
+`3.2e-13`, are recorded in the `scripts/ed_crosscheck/README.md` of
+nQIST; the dump itself is not kept there, so this file is the record of
+its values. One table per model: `ntau`; `equilibrium`, the `Z` shifted
+by `E_min`, `E_min`, `<H>`, the occupations of the impurity modes, the
+double occupancies and, for `holstein`, the phonon number; `g_tau` at
+three points of the grid; `real_time` in equilibrium and `quench` after
+the quench, the real and the imaginary part of `G^R`, `G^<` and `G^>`.
+The conventions of nQIST are those of `tests/baseline_nqist.rs`, which
+reads the file through `include_str!` and compares within `1e-11`.
+
+## `feynman_ed_reference.toml`
+
+Read on 2026-12-22 from the reference columns of the tables the tests
+of `../Feynman` write under `docs/acceptance/approximation-error/`, the
+values of its built-in cluster exact diagonalization: the Hubbard dimer
+quenched in `U` (`p3/dimer-quench.txt`), the four-site ring quenched in
+`U` (`p11/ring-4-quench.txt`), the Holstein atom and the Holstein dimer
+of the double bond `-2` quenched in the coupling (`p12/atom-quench-g.txt`,
+`p12/dimer-quench-g.txt`) and in `U`
+(`p12/atom-hubbard-holstein-quench-u.txt`,
+`p12/dimer-hubbard-holstein-quench-u.txt`), and their Matsubara Green's
+function at the k point `0` before the quench (`p12/atom-gmat-k0.txt`,
+`p12/dimer-gmat-k0.txt`). The scalars and the short tables of the same
+directory are written in `tests/baseline_feynman.rs` itself, which reads
+this file through `include_str!` and compares within `1e-12`.

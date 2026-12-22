@@ -14,28 +14,34 @@ use crate::error::Error;
 use crate::budget::DENSE_BUDGET;
 
 /// Enumerate the states of `space` in which every group of `groups`
-/// holds its number of fermions, together with their ranking table.
+/// holds its number of fermions, together with their ranking table,
+/// `None` when a factor is free: the factors that are no fermions, the
+/// bosons and the spins, lie in no group, and every level of theirs
+/// belongs to the sector.
 ///
 /// # Errors
-/// Returns `Error::InvalidInput` for a space holding a boson or a
-/// spin, a mode outside the space, a mode in two groups or in none,
-/// or a number of fermions beyond the size of its group,
-/// `Error::DimensionOverflow` when the number of states does not fit
-/// the machine word, and `Error::CapacityExceeded` when the state
-/// list would exceed the budget of 2 GiB.
+/// Returns `Error::InvalidInput` for a mode outside the space, a mode
+/// that is not a fermion, a fermion in two groups or in none, or a
+/// number of fermions beyond the size of its group,
+/// `Error::DimensionOverflow` when the number of states does not fit the
+/// machine word, and `Error::CapacityExceeded` when the state list would
+/// exceed the budget of 2 GiB.
 pub(super) fn states_by_occupations(
     space: &Space,
     groups: &[(&[FactorId], usize)],
-) -> Result<(Vec<State>, Ranking), Error> {
+) -> Result<(Vec<State>, Option<Ranking>), Error> {
     let n = space.n_factors();
-    if (0..n).any(|slot| !matches!(space.factor(FactorId::new(slot)), Factor::Fermion { .. })) {
-        return Err(Error::InvalidInput(
-            "Sector::from_occupations: every factor of the space must be a fermion".to_owned(),
-        ));
-    }
+    let is_fermion = |id: FactorId| matches!(space.factor(id), Factor::Fermion { .. });
+    let overflow = || {
+        Error::DimensionOverflow(
+            "Sector::from_occupations: the number of states exceeds the machine word".to_owned(),
+        )
+    };
     let mut covered = vec![false; n];
     // the bit of every mode of a group, and its occupation
     let mut parts: Vec<(Vec<u128>, usize)> = Vec::with_capacity(groups.len());
+    // the free factors: the slot of each and the number of its levels
+    let mut free: Vec<(usize, usize)> = Vec::new();
     let mut size: u128 = 1;
     for &(modes, k) in groups {
         if k > modes.len() {
@@ -52,6 +58,12 @@ pub(super) fn states_by_occupations(
                     id.index()
                 )));
             }
+            if !is_fermion(id) {
+                return Err(Error::InvalidInput(format!(
+                    "Sector::from_occupations: the mode {} is not a fermion",
+                    id.index()
+                )));
+            }
             if covered[id.index()] {
                 return Err(Error::InvalidInput(format!(
                     "Sector::from_occupations: the mode {} lies in two groups",
@@ -61,23 +73,28 @@ pub(super) fn states_by_occupations(
             covered[id.index()] = true;
             bits.push(1u128 << space.bit_offset(id));
         }
-        size = size.checked_mul(choose(modes.len(), k)).ok_or_else(|| {
-            Error::DimensionOverflow(
-                "Sector::from_occupations: the number of states exceeds the machine word"
-                    .to_owned(),
-            )
-        })?;
+        size = size
+            .checked_mul(choose(modes.len(), k))
+            .ok_or_else(overflow)?;
         parts.push((bits, k));
     }
-    if covered.iter().any(|&c| !c) {
-        return Err(Error::InvalidInput(
-            "Sector::from_occupations: a mode of the space lies in no group".to_owned(),
-        ));
+    for (id, &is_covered) in covered.iter().enumerate() {
+        if is_covered {
+            continue;
+        }
+        if is_fermion(FactorId::new(id)) {
+            return Err(Error::InvalidInput(
+                "Sector::from_occupations: a fermion of the space lies in no group".to_owned(),
+            ));
+        }
+        // every factor that is no fermion is free
+        let slot = space.slot(FactorId::new(id));
+        let levels = space.levels(slot);
+        free.push((slot, levels));
+        size = size.checked_mul(levels as u128).ok_or_else(overflow)?;
     }
     if size > usize::MAX as u128 {
-        return Err(Error::DimensionOverflow(
-            "Sector::from_occupations: the number of states exceeds the machine word".to_owned(),
-        ));
+        return Err(overflow());
     }
     let requested = size.saturating_mul(size_of::<State>() as u128);
     if requested > DENSE_BUDGET as u128 {
@@ -97,7 +114,23 @@ pub(super) fn states_by_occupations(
         }
         states = next;
     }
-    Ok((states, Ranking::from_groups(&parts)))
+    // every level of the free factors
+    for &(slot, levels) in &free {
+        let offset = space.offset(slot);
+        let mut next = Vec::with_capacity(states.len() * levels);
+        for &state in &states {
+            for level in 0..levels {
+                next.push(state | ((level as u128) << offset));
+            }
+        }
+        states = next;
+    }
+    let ranking = if free.is_empty() {
+        Some(Ranking::from_groups(&parts))
+    } else {
+        None
+    };
+    Ok((states, ranking))
 }
 
 /// The binomial coefficient `n` over `k`, exact for `n` at most 128.
@@ -188,8 +221,8 @@ mod tests {
         assert_eq!(full.states(), &[0b1111]);
     }
 
-    /// A mode in no group or in two, a number beyond its group, a mode
-    /// outside the space and a space holding a boson are refused.
+    /// A fermion in no group or in two, a number beyond its group, a
+    /// mode outside the space and a boson in a group are refused.
     #[test]
     fn occupations_must_cover_the_space_once() {
         let space = spin_up_fermions(4);
@@ -239,5 +272,66 @@ mod tests {
             matches!(err, Error::CapacityExceeded { requested, limit } if requested > limit),
             "{err:?}"
         );
+    }
+
+    /// The factors that are no fermions lie in no group and are free:
+    /// next to two fermions, a boson of three levels and a spin `1/2`
+    /// give every level of theirs to the sector of any occupations of the
+    /// fermions, the positions read from the list of the states; a
+    /// fermion in no group and a boson in a group are refused.
+    #[test]
+    fn the_factors_that_are_no_fermions_are_free() {
+        let space = Space::new(vec![
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Up,
+            },
+            Factor::Boson {
+                site: 0,
+                orbital: 0,
+                n_max: 2,
+            },
+            Factor::Fermion {
+                site: 0,
+                orbital: 1,
+                spin: Spin::Up,
+            },
+            Factor::Spin { site: 0, s2: 1 },
+        ])
+        .expect("Space::new");
+        let (a, b) = (FactorId::new(0), FactorId::new(2));
+        let free = Sector::from_occupations(&space, &[(&[a], 1), (&[b], 0)]).expect("sector");
+        // one state of the fermions, three of the boson and two of the spin
+        assert_eq!(free.len(), 6);
+        let (boson, spin) = (FactorId::new(1), FactorId::new(3));
+        let (fermion, unit_boson, unit_spin) = (
+            1u128 << space.bit_offset(a),
+            1u128 << space.bit_offset(boson),
+            1u128 << space.bit_offset(spin),
+        );
+        let mut expected: Vec<State> = Vec::new();
+        for n in 0..3u128 {
+            for projection in 0..2u128 {
+                expected.push(fermion | (n * unit_boson) | (projection * unit_spin));
+            }
+        }
+        expected.sort_unstable();
+        assert_eq!(free.states(), expected.as_slice());
+        for (i, &state) in expected.iter().enumerate() {
+            assert_eq!(free.position(state), Some(i));
+        }
+        // a level beyond those of the spin is no state of the sector
+        assert_eq!(free.position(fermion | (2 * unit_spin)), None);
+        let refused = |groups: &[(&[FactorId], usize)]| {
+            matches!(
+                Sector::from_occupations(&space, groups),
+                Err(Error::InvalidInput(_))
+            )
+        };
+        // a fermion in no group
+        assert!(refused(&[(&[b], 0)]));
+        // a boson in a group
+        assert!(refused(&[(&[a], 1), (&[b], 0), (&[boson], 0)]));
     }
 }

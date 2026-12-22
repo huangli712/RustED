@@ -24,7 +24,10 @@ use crate::spectroscopy::Transition;
 /// valence orbitals, so an intermediate state has one valence electron
 /// more: for every group that holds a valence orbital of the
 /// `transition` and is not full, a sector with that group at one more
-/// electron and the core shell at one less.
+/// electron and the core shell at one less. The factors of the `space`
+/// that are no fermions, the bosons such as phonons, are free: every
+/// level of theirs belongs to the sectors without and with a core
+/// hole, their Hamiltonian being part of `h_initial` and of `h_hole`.
 ///
 /// `h_initial` must close on the sector without a core hole and `h_hole`
 /// on the sectors with one: a Hamiltonian that leaves them is refused.
@@ -37,7 +40,8 @@ use crate::spectroscopy::Transition;
 /// not a fermion of `space`, a core orbital among the valence orbitals,
 /// no valence group able to take the electron, a Hamiltonian that does
 /// not close on its sectors (the errors of `Sector::from_occupations`
-/// for valence groups that do not cover the modes with the core shell),
+/// for valence groups that do not
+/// cover the fermionic modes with the core shell),
 /// and the errors of `Sector::from_occupations` and of
 /// `Expr::transitions`.
 pub fn spectroscopy_sectors(
@@ -151,13 +155,23 @@ mod tests {
     use super::*;
 
     use fir::complex::Complex;
+    use fir::math::{max_abs_diff_real, stepped_grid};
 
-    use crate::basis::Spin;
+    use crate::basis::{Charge, Spin};
     use crate::blocks::BlockBasis;
     use crate::dense::eigh;
-    use crate::diagonalization::{DiagOpts, Diagonalized, diagonalize};
+    use crate::diagonalization::diagonalize;
+    use crate::diagonalization::{DiagOpts, Diagonalized, ThermalState};
+    use crate::iterative::ResolventOpts;
+    use crate::lineshape::line;
+    use crate::lineshape::{Broadening, LineWidth};
     use crate::ops::{Elem, Term};
     use crate::spectroscopy::TransitionKind;
+    use crate::spectroscopy::ValenceShell;
+    use crate::spectroscopy::{CoreHolePhonon, RixsOpts, SpectralCurve2D, TransientState, XasOpts};
+    use crate::spectroscopy::{
+        rixs, rixs_lanczos, rixs_transient, xas, xas_lanczos, xas_transient, xas_vibronic,
+    };
     use crate::testing::{number_operator, pair};
 
     /// A space of `n` fermionic modes on one site, `orbital` the index.
@@ -194,6 +208,7 @@ mod tests {
             core: core.iter().map(|&a| FactorId::new(a)).collect(),
             valence: valence.iter().map(|&a| FactorId::new(a)).collect(),
             kind: TransitionKind::Dipole { radial: 1.0 },
+            valence_shell: ValenceShell::Complete,
         }
     }
 
@@ -387,5 +402,477 @@ mod tests {
             let second = (0..2).filter(|k| state >> (2 + k) & 1 == 1).count();
             assert_eq!((core, second), (1, 2));
         }
+    }
+
+    /// The inverse temperature of the ion in its lowest state with the
+    /// phonon in its vacuum: the first phonon level lies `0.5` above it.
+    const COLD: f64 = 80.0;
+
+    /// The inverse temperature of the ion with its phonon excited: the
+    /// first phonon level carries the weight `e^{-2.5}`.
+    const WARM: f64 = 5.0;
+
+    /// The frequency of the phonon.
+    const OMEGA: f64 = 0.5;
+
+    /// The coupling of the phonon to the number of core holes,
+    /// `g = (M / OMEGA)^2 = 0.64`.
+    const COUPLING: f64 = 0.4;
+
+    /// The four modes of the ion: a valence level and a core level, two
+    /// spins each, on the site `0`.
+    fn ion() -> Vec<Factor> {
+        [
+            (0, Spin::Up),
+            (0, Spin::Down),
+            (1, Spin::Up),
+            (1, Spin::Down),
+        ]
+        .into_iter()
+        .map(|(orbital, spin)| Factor::Fermion {
+            site: 0,
+            orbital,
+            spin,
+        })
+        .collect()
+    }
+
+    /// The levels of the ion: the valence one at `1` and the core one at
+    /// `-4`, `n_v - 4 n_c` on the modes `(0, 1)` and `(2, 3)`.
+    fn levels_of_the_ion() -> Expr {
+        let mut terms = Vec::new();
+        for (id, level) in [(0, 1.0), (1, 1.0), (2, -4.0), (3, -4.0)] {
+            terms.push(Term::new(
+                Complex::from(level),
+                vec![Elem::Number(FactorId::new(id))],
+            ));
+        }
+        Expr::from_terms(terms)
+    }
+
+    /// The absorption of the valence level over the core level,
+    /// `c_v^dag c_c` for each spin.
+    fn absorption() -> Expr {
+        Expr::from_terms(
+            (0..2)
+                .map(|s| {
+                    Term::new(
+                        Complex::ONE,
+                        vec![
+                            Elem::Create(FactorId::new(s)),
+                            Elem::Annihilate(FactorId::new(s + 2)),
+                        ],
+                    )
+                })
+                .collect(),
+        )
+    }
+
+    /// The space of the ion with a boson of the occupations `0..=n_max`
+    /// on the site `1`, the mode `4`, its Hamiltonian
+    /// `n_v - 4 n_c + OMEGA b^dag b + M n_h (b^dag + b)`, `n_h` the number
+    /// of core holes, and the transition of the absorption.
+    fn phonon(n_max: usize, m: f64) -> (Space, Expr, Transition) {
+        let mut factors = ion();
+        factors.push(Factor::Boson {
+            site: 1,
+            orbital: 0,
+            n_max,
+        });
+        let space = Space::new(factors).expect("Space::new");
+        let boson = FactorId::new(4);
+        let mut terms = vec![Term::new(Complex::from(OMEGA), vec![Elem::Number(boson)])];
+        for b in [Elem::Annihilate(boson), Elem::Create(boson)] {
+            // `M (2 - n_c up - n_c down) (b^dag + b)`
+            terms.push(Term::new(Complex::from(2.0 * m), vec![b]));
+            for core in [2, 3] {
+                terms.push(Term::new(
+                    Complex::from(-m),
+                    vec![Elem::Number(FactorId::new(core)), b],
+                ));
+            }
+        }
+        let h = levels_of_the_ion() + Expr::from_terms(terms);
+        let transition = Transition {
+            core: vec![FactorId::new(2), FactorId::new(3)],
+            valence: vec![FactorId::new(0), FactorId::new(1)],
+            kind: TransitionKind::Dipole { radial: 1.0 },
+            valence_shell: ValenceShell::Complete,
+        };
+        (space, h, transition)
+    }
+
+    /// The sectors `spectroscopy_sectors` gives for the ion with one
+    /// valence electron: the Fock blocks of the states without and with
+    /// a core hole, every occupation of the boson in each.
+    fn blocks_of(
+        space: &Space,
+        h: &Expr,
+        transition: &Transition,
+    ) -> (Vec<BlockBasis>, Vec<BlockBasis>) {
+        let (first, holes) = spectroscopy_sectors(
+            space,
+            h,
+            h,
+            transition,
+            &[(transition.valence.as_slice(), 1)],
+        )
+        .expect("sectors");
+        let blocks = |sectors: &[Sector]| -> Vec<BlockBasis> {
+            sectors.iter().cloned().map(BlockBasis::Fock).collect()
+        };
+        (blocks(&first), blocks(&holes))
+    }
+
+    /// The three fermions of the ion split by the number of core holes:
+    /// the states without one, one valence electron and the full core
+    /// shell, and those with one, two valence electrons, every occupation
+    /// of the boson in both.
+    fn split(space: &Space) -> (Sector, Sector) {
+        let all = Sector::new(space, &[Charge::NFermion(3)]).expect("sector");
+        let (mut filled, mut one_hole) = (Vec::new(), Vec::new());
+        for &state in all.states() {
+            let holes = (2..4)
+                .filter(|&id| state >> space.bit_offset(FactorId::new(id)) & 1 == 0)
+                .count();
+            match holes {
+                0 => filled.push(state),
+                1 => one_hole.push(state),
+                _ => {}
+            }
+        }
+        (Sector::from_sorted(filled), Sector::from_sorted(one_hole))
+    }
+
+    /// The thermal state of `h` on the `blocks` at the inverse
+    /// temperature `beta`.
+    fn thermal(h: &Expr, space: &Space, blocks: &[BlockBasis], beta: f64) -> ThermalState {
+        ThermalState::new(
+            diagonalize(h, space, blocks, &DiagOpts::default()).expect("diagonalized"),
+            beta,
+        )
+        .expect("thermal")
+    }
+
+    /// The options of a RIXS spectrum of the ion: the incident energies
+    /// about the absorption at `5`, the losses from `-1` to `2`.
+    fn rixs_options() -> RixsOpts {
+        RixsOpts {
+            omega_in: stepped_grid(3.6, 0.05, 44),
+            loss: stepped_grid(-1.0, 0.05, 61),
+            edge: 0.0,
+            gamma_h: 0.2,
+            cutoff: 0.0,
+            broadening: Broadening::Lorentzian(0.06),
+            width: LineWidth::Constant,
+            elastic: true,
+            elastic_tolerance: 0.0,
+        }
+    }
+
+    /// Whether `found` is `expected` within `tolerance` times the largest
+    /// value of `expected`, pair by pair.
+    fn close(found: impl Iterator<Item = f64>, expected: &[f64], tolerance: f64) -> bool {
+        let peak = expected.iter().fold(0.0_f64, |p, &x| p.max(x)).max(1e-300);
+        found
+            .zip(expected)
+            .all(|(a, &b)| (a - b).abs() <= tolerance * peak)
+    }
+
+    /// The Kramers-Heisenberg sum on dense matrices over the whole
+    /// sectors, independent of the blocks and of the transition tables:
+    /// the eigenbases of the two sectors from the dense Hamiltonians and
+    /// the absorption between the Fock states.
+    fn dense_rixs(
+        space: &Space,
+        h: &Expr,
+        d: &Expr,
+        ground: &Sector,
+        excited: &Sector,
+        beta: f64,
+        opts: &RixsOpts,
+    ) -> SpectralCurve2D {
+        let (hi, hh) = (
+            h.assemble(space, ground, ground, 0.0).expect("assemble"),
+            h.assemble(space, excited, excited, 0.0).expect("assemble"),
+        );
+        // the absorption lifts the states without a core hole into the
+        // ones with one, the emission brings them back
+        let absorb = d.assemble(space, ground, excited, 0.0).expect("assemble");
+        let emit = d
+            .dagger()
+            .assemble(space, excited, ground, 0.0)
+            .expect("assemble");
+        let (ei, vi) = eigh(&hi).expect("eigh");
+        let (eh, vh) = eigh(&hh).expect("eigh");
+        // in the eigenbases: `V_g^dag D_out V_h` and `V_h^dag D_in V_g`
+        let emit = vi.adjoint().matmul(&emit).matmul(&vh);
+        let absorb = vh.adjoint().matmul(&absorb).matmul(&vi);
+        let emin = ei.iter().copied().fold(f64::INFINITY, f64::min);
+        let weights: Vec<f64> = ei.iter().map(|e| (-beta * (e - emin)).exp()).collect();
+        let z: f64 = weights.iter().sum();
+        let mut intensity = vec![vec![0.0; opts.loss.len()]; opts.omega_in.len()];
+        for (i, &omega) in opts.omega_in.iter().enumerate() {
+            for (m, &w) in weights.iter().enumerate() {
+                for (f, &ef) in ei.iter().enumerate() {
+                    let mut amplitude = Complex::ZERO;
+                    for (n, &en) in eh.iter().enumerate() {
+                        let denominator =
+                            Complex::new(omega - opts.edge - en + ei[m], opts.gamma_h);
+                        amplitude += emit.get(f, n)
+                            * absorb.get(n, m)
+                            * denominator.conj()
+                            * (1.0 / denominator.abs_sqr());
+                    }
+                    let loss = ef - ei[m];
+                    if !opts.elastic && loss.abs() <= opts.elastic_tolerance {
+                        continue;
+                    }
+                    for (j, &ell) in opts.loss.iter().enumerate() {
+                        intensity[i][j] +=
+                            w / z * amplitude.abs_sqr() * line(opts.broadening, ell - loss);
+                    }
+                }
+            }
+        }
+        SpectralCurve2D {
+            omega_in: opts.omega_in.clone(),
+            loss: opts.loss.clone(),
+            intensity,
+        }
+    }
+
+    /// A boson lies in no group: the sectors of `spectroscopy_sectors`
+    /// hold every occupation of it, the states without a core hole and
+    /// those with one being the states of the charges of the fermions
+    /// split by the core shell, eight each for four occupations of the
+    /// boson, and the Hamiltonian with the coupling to the core hole
+    /// closes on both.
+    #[test]
+    fn a_boson_is_free_in_every_sector() {
+        let (space, h, transition) = phonon(3, COUPLING);
+        let (first, holes) = blocks_of(&space, &h, &transition);
+        assert_eq!(first.len(), 1);
+        assert_eq!(holes.len(), 1);
+        let (filled, one_hole) = split(&space);
+        assert_eq!(filled.len(), 2 * 4);
+        assert_eq!(one_hole.len(), 2 * 4);
+        let states = |block: &BlockBasis| match block {
+            BlockBasis::Fock(sector) => sector.states().to_vec(),
+            BlockBasis::Projected(_) => panic!("a Fock block"),
+        };
+        assert_eq!(states(&first[0]), filled.states());
+        assert_eq!(states(&holes[0]), one_hole.states());
+        let a = diagonalize(&h, &space, &first, &DiagOpts::default()).expect("diagonalized");
+        let b = diagonalize(&h, &space, &holes, &DiagOpts::default()).expect("diagonalized");
+        assert_eq!(levels(&a).len(), 8);
+        assert_eq!(levels(&b).len(), 8);
+    }
+
+    /// The absorption of the ion with the phonon of the coupling
+    /// `g = 0.4` to the core hole, on the sectors of
+    /// `spectroscopy_sectors`, is the absorption on the states split
+    /// by hand, within `1e-10`, and the Franck-Condon series of
+    /// `xas_vibronic`, within `1e-6` of the truncation of the series at
+    /// twelve occupations of the boson.
+    #[test]
+    fn the_absorption_with_the_phonon_is_the_franck_condon_series() {
+        // the coupling of the plan, `g = 0.4`
+        let m = 0.4_f64.sqrt() * OMEGA;
+        let (space, h, transition) = phonon(12, m);
+        let d = absorption();
+        let (first, holes) = blocks_of(&space, &h, &transition);
+        let initial = thermal(&h, &space, &first, COLD);
+        let hole = diagonalize(&h, &space, &holes, &DiagOpts::default()).expect("diagonalized");
+        let opts = XasOpts {
+            omega: (0..401).map(|k| 3.5 + 0.01 * k as f64).collect(),
+            edge: 0.0,
+            cutoff: 0.0,
+            broadening: Broadening::Lorentzian(0.1),
+            width: LineWidth::Constant,
+        };
+        let found = xas(&initial, &hole, &d, &opts).expect("xas");
+        // the states of three fermions split by the core shell
+        let (filled, one_hole) = split(&space);
+        let explicit = thermal(&h, &space, &[BlockBasis::Fock(filled)], COLD);
+        let hole_explicit = diagonalize(
+            &h,
+            &space,
+            &[BlockBasis::Fock(one_hole)],
+            &DiagOpts::default(),
+        )
+        .expect("diagonalized");
+        let expected = xas(&explicit, &hole_explicit, &d, &opts).expect("xas");
+        let gap = max_abs_diff_real(&found.intensity, &expected.intensity);
+        assert!(gap <= 1e-10, "the states split by hand: {gap:e}");
+        // the series of the ion without the boson
+        let bare = Space::new(ion()).expect("Space::new");
+        let (valence, core) = (transition.valence.as_slice(), transition.core.as_slice());
+        let a = BlockBasis::Fock(
+            Sector::from_occupations(&bare, &[(valence, 1), (core, 2)]).expect("sector"),
+        );
+        let b = BlockBasis::Fock(
+            Sector::from_occupations(&bare, &[(valence, 2), (core, 1)]).expect("sector"),
+        );
+        let electronic = levels_of_the_ion();
+        let ion = thermal(&electronic, &bare, &[a], COLD);
+        let ion_hole =
+            diagonalize(&electronic, &bare, &[b], &DiagOpts::default()).expect("diagonalized");
+        let series = xas_vibronic(
+            &ion,
+            &ion_hole,
+            &d,
+            &CoreHolePhonon {
+                omega0: OMEGA,
+                coupling: m,
+                n_max: 13,
+            },
+            &opts,
+        )
+        .expect("the series");
+        let gap = max_abs_diff_real(&found.intensity, &series.intensity);
+        assert!(gap <= 1e-6, "the Franck-Condon series: {gap:e}");
+    }
+
+    /// The RIXS of the ion with its phonon excited is the
+    /// Kramers-Heisenberg sum on dense matrices over the whole sectors,
+    /// within `1e-10` of the peak, and the phonon leaves its sidebands:
+    /// where the elastic line is largest the loss of one phonon carries
+    /// a tenth of it at least.
+    #[test]
+    fn the_ion_with_the_phonon_scatters_as_the_dense_sum() {
+        let (space, h, transition) = phonon(6, COUPLING);
+        let d = absorption();
+        let (first, holes) = blocks_of(&space, &h, &transition);
+        let initial = thermal(&h, &space, &first, WARM);
+        let hole = diagonalize(&h, &space, &holes, &DiagOpts::default()).expect("diagonalized");
+        let opts = rixs_options();
+        let found = rixs(&initial, &hole, &d, &d.dagger(), &opts).expect("rixs");
+        let (filled, one_hole) = split(&space);
+        let expected = dense_rixs(&space, &h, &d, &filled, &one_hole, WARM, &opts);
+        let flat: Vec<f64> = expected.intensity.iter().flatten().copied().collect();
+        assert!(
+            close(
+                found.intensity.iter().flatten().copied(),
+                flat.as_slice(),
+                1e-10
+            ),
+            "the dense sum"
+        );
+        // the elastic line is the loss `0`, the first sideband the loss `OMEGA`
+        let (elastic, sideband) = (20, 30);
+        let at = (0..opts.omega_in.len())
+            .max_by(|&i, &j| found.intensity[i][elastic].total_cmp(&found.intensity[j][elastic]))
+            .expect("an incident energy");
+        let (one, top) = (found.intensity[at][sideband], found.intensity[at][elastic]);
+        assert!(top > 0.1, "the elastic line {top}");
+        assert!(
+            one > 0.1 * top,
+            "the loss of one phonon {one} against the elastic line {top}"
+        );
+    }
+
+    /// The Lanczos paths take the phonon: `xas_lanczos` and
+    /// `rixs_lanczos` on the sectors with the boson are the spectra of
+    /// the diagonalization, within `1e-9` of the peak.
+    #[test]
+    fn the_lanczos_paths_take_the_phonon() {
+        let (space, h, transition) = phonon(6, COUPLING);
+        let d = absorption();
+        let (first, holes) = blocks_of(&space, &h, &transition);
+        let initial = thermal(&h, &space, &first, WARM);
+        let hole = diagonalize(&h, &space, &holes, &DiagOpts::default()).expect("diagonalized");
+        let lanczos = ResolventOpts {
+            tolerance: 1e-11,
+            krylov: 14,
+            ..ResolventOpts::default()
+        };
+        let xas_opts = XasOpts {
+            omega: (0..301).map(|k| 3.5 + 0.01 * k as f64).collect(),
+            edge: 0.0,
+            cutoff: 0.0,
+            broadening: Broadening::Gaussian(0.05),
+            width: LineWidth::Constant,
+        };
+        let expected = xas(&initial, &hole, &d, &xas_opts).expect("xas");
+        let found = xas_lanczos(&initial, &h, &space, &holes, &d, &xas_opts, &lanczos)
+            .expect("the Lanczos path");
+        assert!(
+            close(found.intensity.iter().copied(), &expected.intensity, 1e-9),
+            "the absorption"
+        );
+        let opts = rixs_options();
+        let expected = rixs(&initial, &hole, &d, &d.dagger(), &opts).expect("rixs");
+        let found = rixs_lanczos(
+            &initial,
+            &h,
+            &space,
+            &holes,
+            &d,
+            &d.dagger(),
+            &opts,
+            &lanczos,
+        )
+        .expect("the Lanczos path");
+        let flat: Vec<f64> = expected.intensity.iter().flatten().copied().collect();
+        assert!(
+            close(
+                found.intensity.iter().flatten().copied(),
+                flat.as_slice(),
+                1e-9
+            ),
+            "the scattering"
+        );
+    }
+
+    /// The transient spectra take the phonon: for the density matrix of
+    /// the eigenstates of the ion with their Boltzmann weights, a diagonal
+    /// matrix, `xas_transient` and `rixs_transient` are the spectra of the
+    /// thermal state without any state cut off, within `1e-10` of the
+    /// peak.
+    #[test]
+    fn the_transient_spectra_take_the_phonon() {
+        let (space, h, transition) = phonon(6, COUPLING);
+        let d = absorption();
+        let (first, holes) = blocks_of(&space, &h, &transition);
+        let initial = thermal(&h, &space, &first, WARM);
+        let hole = diagonalize(&h, &space, &holes, &DiagOpts::default()).expect("diagonalized");
+        let z = initial.shifted_partition_function();
+        let mut states = Vec::new();
+        for (b, block) in initial.diagonalized().blocks().iter().enumerate() {
+            for (m, &weight) in initial.weights(b).iter().enumerate() {
+                let psi: Vec<Complex> = (0..block.evecs.nrows())
+                    .map(|r| block.evecs.get(r, m))
+                    .collect();
+                states.push((weight / z, b, psi));
+            }
+        }
+        let rho = TransientState::from_states(initial.diagonalized().clone(), states)
+            .expect("the transient state");
+        let xas_opts = XasOpts {
+            omega: (0..301).map(|k| 3.5 + 0.01 * k as f64).collect(),
+            edge: 0.0,
+            cutoff: 0.0,
+            broadening: Broadening::Lorentzian(0.05),
+            width: LineWidth::Constant,
+        };
+        let found = xas_transient(&rho, &hole, &d, &xas_opts).expect("the transient");
+        let expected = xas(&initial, &hole, &d, &xas_opts).expect("xas");
+        assert!(
+            close(found.intensity.iter().copied(), &expected.intensity, 1e-10),
+            "the absorption"
+        );
+        let opts = rixs_options();
+        let found = rixs_transient(&rho, &hole, &d, &d.dagger(), &opts).expect("the transient");
+        let expected = rixs(&initial, &hole, &d, &d.dagger(), &opts).expect("rixs");
+        let flat: Vec<f64> = expected.intensity.iter().flatten().copied().collect();
+        assert!(
+            close(
+                found.intensity.iter().flatten().copied(),
+                flat.as_slice(),
+                1e-10
+            ),
+            "the scattering"
+        );
     }
 }

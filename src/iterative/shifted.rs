@@ -11,7 +11,7 @@ use fir::complex::Complex;
 use crate::error::Error;
 use crate::iterative::arnoldi::Arnoldi;
 
-use crate::budget::DENSE_BUDGET;
+use crate::budget::VECTOR_BUDGET;
 
 use crate::budget::{dense, ensure};
 use crate::iterative::arnoldi::arnoldi;
@@ -57,12 +57,12 @@ pub struct ArnoldiOpts {
 }
 
 impl Default for ArnoldiOpts {
-    /// A `krylov` of `0`, a `tolerance` of `1e-10` and the `DENSE_BUDGET`.
+    /// A `krylov` of `0`, a `tolerance` of `1e-10` and the `VECTOR_BUDGET`.
     fn default() -> Self {
         ArnoldiOpts {
             krylov: 0,
             tolerance: 1e-10,
-            budget: DENSE_BUDGET,
+            budget: VECTOR_BUDGET,
         }
     }
 }

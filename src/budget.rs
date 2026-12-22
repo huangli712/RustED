@@ -12,7 +12,7 @@ use fir::complex::Complex;
 
 use crate::error::Error;
 
-/// The default budget of the large allocations, in bytes (2 GiB): the
+/// The default budget of the dense allocations, in bytes (2 GiB): the
 /// dense matrices of an eigendecomposition or of the blocks of a full
 /// spectrum, the state list of a sector, the operators stored by a
 /// two-time evolution, the candidate chains of a channel of a
@@ -21,6 +21,19 @@ use crate::error::Error;
 /// It is a budget of bytes, not a limit of dimension: a dense matrix of
 /// order 5000 takes about 400 MiB and is admitted.
 pub const DENSE_BUDGET: usize = 2 << 30;
+
+/// The default budget of the entries that hold state vectors, in bytes
+/// (10 GiB): the Krylov bases and the working vectors of the Lanczos,
+/// Davidson and Arnoldi searches, of the resolvents and the propagators,
+/// and of the sampled estimates of the finite-temperature methods and of
+/// the spectra taken at their scale. A state vector of `10^7` states
+/// takes 160 MB: the budget holds sixty-seven of them, a Lanczos search
+/// of fifty vectors with its convergence check and its restart. It is a
+/// budget of admission, not a reservation: a call within it allocates
+/// what it needs, and a machine with less memory fails later, by the
+/// system, where a budget over it refuses the call. The dense
+/// allocations keep `DENSE_BUDGET`.
+pub const VECTOR_BUDGET: usize = 10 << 30;
 
 /// The number of dense matrices the eigendecomposition of a block works
 /// on: the complex Householder path holds the matrix itself, its
@@ -61,6 +74,20 @@ mod tests {
         assert_eq!(dense(4900, 4900, 5), 5 * 384_160_000);
         assert_eq!(dense(usize::MAX, 2, 1), usize::MAX);
         assert_eq!(dense(2, 2, usize::MAX), usize::MAX);
+    }
+
+    /// The budget of the vectors holds a Lanczos search of fifty vectors
+    /// at `10^7` states with its convergence check and its restart, not
+    /// one of a hundred, and stands above the dense budget.
+    #[test]
+    fn the_vector_budget_holds_the_searches_of_the_scale() {
+        let vector = 16 * 10_000_000;
+        assert!(
+            57 * vector <= VECTOR_BUDGET,
+            "fifty vectors and the restart"
+        );
+        assert!(107 * vector > VECTOR_BUDGET, "a hundred vectors");
+        assert!(DENSE_BUDGET < 20 * vector, "the smallest Krylov space");
     }
 
     /// Over the budget is `Error::CapacityExceeded` with the bytes,

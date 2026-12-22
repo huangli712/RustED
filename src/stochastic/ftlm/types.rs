@@ -17,7 +17,7 @@ use crate::basis::Space;
 use crate::error::Error;
 use crate::ops::Expr;
 
-use crate::budget::DENSE_BUDGET;
+use crate::budget::VECTOR_BUDGET;
 
 use crate::krylov::{Limits, Path, SampleEstimate, StartKind};
 
@@ -59,7 +59,7 @@ impl Default for FtlmOpts {
             krylov: 200,
             start: StartKind::Random,
             seed: 0x2545_F491_4F6C_DD1D,
-            budget: DENSE_BUDGET,
+            budget: VECTOR_BUDGET,
         }
     }
 }

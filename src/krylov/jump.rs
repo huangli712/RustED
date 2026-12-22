@@ -168,14 +168,39 @@ impl Jump<'_> {
         source: Option<&Place<'_>>,
         target: &Place<'_>,
     ) -> Result<Vec<Complex>, Error> {
+        self.apply_with(
+            caller,
+            x,
+            source.map(|source| (source.basis, &source.hamiltonian)),
+            (target.basis, &target.hamiltonian),
+        )
+    }
+
+    /// `apply` with the blocks and the operators on them given apart:
+    /// `target` the block the image is restricted to with an operator on
+    /// it, `source` the block of `x` with an operator on it when it is no
+    /// Fock sector, as the operators lifting a vector and restricting one
+    /// are those of the blocks. An operator on a Fock block is not asked
+    /// for.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of `apply`.
+    pub(crate) fn apply_with(
+        &self,
+        caller: &str,
+        x: &[Complex],
+        source: Option<(&BlockBasis, &Action<'_>)>,
+        target: (&BlockBasis, &Action<'_>),
+    ) -> Result<Vec<Complex>, Error> {
         match self {
             Jump::Within(action) => action.apply(x),
             Jump::Leaves { table, .. } => {
                 let image = match source {
-                    Some(source) => table.apply(&source.hamiltonian.lift(x)?)?,
+                    Some((_, hamiltonian)) => table.apply(&hamiltonian.lift(x)?)?,
                     None => table.apply(x)?,
                 };
-                let kept = target.hamiltonian.restrict(&image)?;
+                let kept = target.1.restrict(&image)?;
                 let (whole, part) = (inner(&image, &image).re, inner(&kept, &kept).re);
                 if part < (1.0 - LOST) * whole {
                     return Err(Error::InvalidInput(format!(
@@ -184,7 +209,7 @@ impl Jump<'_> {
                 }
                 Ok(kept)
             }
-            Jump::Vanishes => Ok(vec![Complex::ZERO; target.basis.len()]),
+            Jump::Vanishes => Ok(vec![Complex::ZERO; target.0.len()]),
         }
     }
 }

@@ -10,12 +10,13 @@ use crate::dense::Matrix;
 use crate::diagonalization::{DiagOpts, ThermalState};
 use crate::error::Error;
 use crate::greens::LehmannOpts;
+use crate::solver::problem::ImpurityProblem;
 use crate::solver::types::{ImpurityInput, ImpurityOutput, ImpuritySolver};
 
 use crate::diagonalization::diagonalize;
 use crate::greens::lehmann_single;
 use crate::solver::dyson::output;
-use crate::solver::problem::{build, conserved_blocks};
+use crate::solver::problem::{conserved_blocks, impurity_problem};
 
 /// The solver on the finite-temperature full spectrum: the bath of
 /// every impurity mode is a chain discretized as `ImpurityInput::bath`
@@ -33,7 +34,12 @@ impl ImpuritySolver for FullSpectrumSolver {
     /// Lehmann representation.
     fn solve(&self, input: &ImpurityInput) -> Result<ImpurityOutput, Error> {
         let orbitals = input.modes.len();
-        let (space, hamiltonian, baths, matrix_bath) = build(input)?;
+        let ImpurityProblem {
+            space,
+            hamiltonian,
+            baths,
+            matrix_bath,
+        } = impurity_problem(input)?;
         let blocks = conserved_blocks(&space, &hamiltonian)?;
         let diagonalized = diagonalize(&hamiltonian, &space, &blocks, &DiagOpts::default())?;
         let state = ThermalState::new(diagonalized, input.beta)?;
@@ -79,13 +85,16 @@ impl ImpuritySolver for FullSpectrumSolver {
             }
         }
         // the occupations are read once the self-energies are found
-        output(input, baths, matrix_bath, g, ret, || {
+        let mut found = output(input, baths, matrix_bath, g, ret, || {
             input
                 .modes
                 .iter()
                 .map(|mode| state.n(*mode))
                 .collect::<Result<Vec<f64>, Error>>()
-        })
+        })?;
+        found.lehmann = Some(lehmann);
+        found.thermal = Some(state);
+        Ok(found)
     }
 }
 
@@ -103,6 +112,7 @@ mod tests {
     use crate::greens::iomega;
     use crate::grid::uniform_grid;
     use crate::ops::constant;
+    use crate::solver::problem::impurity_problem;
 
     /// The half-filled Hubbard atom has the atomic self-energy
     /// `Sigma(i omega) = U / 2 + U^2 / (4 i omega)`, the occupation
@@ -232,13 +242,12 @@ mod tests {
         ));
     }
 
-    /// A bath given directly and a fitted one give the solution of the
-    /// bath discretized on the grid holding its levels: a single bath
-    /// level on one mode from `BathMethod::Star`, without any data in
-    /// the input, and from `BathMethod::Fitted`, the Weiss field of the
-    /// self-energy being the one of the bath.
+    /// A bath given directly gives the solution of the bath discretized
+    /// on the grid holding its levels: a single bath level on one mode
+    /// from `BathMethod::Star`, without any data in the input, the Weiss
+    /// field of the self-energy being the one of the bath.
     #[test]
-    fn a_star_bath_given_directly_and_a_fitted_one_are_the_one_on_the_grid() {
+    fn a_star_bath_given_directly_is_the_one_on_the_grid() {
         let (beta, n, mu) = (10.0, 128, 0.3);
         let grid = uniform_grid(-4.0, 4.0, 41).expect("grid");
         let (eps, v) = (0.4, 0.5f64.sqrt());
@@ -283,21 +292,106 @@ mod tests {
         assert!(matrices_agree(&direct.g_iw, &on_grid.g_iw, 1e-12));
         assert!(matrices_agree(&direct.sigma_iw, &on_grid.sigma_iw, 1e-12));
         assert!((direct.occupations[0] - on_grid.occupations[0]).abs() < 1e-12);
-        // the level fitted to the data, started from the grid
-        let fitted = ImpurityInput {
-            bath: BathMethod::Fitted(1),
-            ..input.clone()
-        };
-        let output = FullSpectrumSolver.solve(&fitted).expect("solution");
-        let bath = output.baths[0].as_ref().expect("a bath");
-        assert_eq!(bath.energies.len(), 1);
-        assert!(bath.residual < 1e-8, "{}", bath.residual);
-        assert!(matrices_agree(&output.g_iw, &on_grid.g_iw, 1e-6));
-        assert!(matrices_agree(&output.sigma_iw, &on_grid.sigma_iw, 1e-6));
     }
 
-    /// A star bath without a list per mode or with a negative weight, a
-    /// fitted bath without a level or on the imaginary time are
+    /// The output of the full spectrum carries the Lehmann representation
+    /// and the thermal state of the impurity with its bath: for a level
+    /// coupled to one bath level, `G(tau)` on a grid, `G(i omega_n)` on
+    /// any points, the energy, `ln Z` and the occupation are those of the
+    /// two by two single-particle problem. The problem is public: its
+    /// space holds the impurity mode and the bath level.
+    #[test]
+    fn the_output_carries_the_lehmann_representation_and_the_thermal_state() {
+        let (beta, n, mu) = (10.0, 8, 0.3);
+        let (eps, weight) = (0.4, 0.5);
+        let (space, ids) = modes(1);
+        let input = ImpurityInput {
+            omega: &[],
+            eta: 0.0,
+            bath: BathMethod::Star(&[vec![(eps, weight)]]),
+            space: &space,
+            modes: &ids,
+            delta_iw: &none(1, n),
+            delta_tau: &[],
+            taus: &[],
+            grid: &[],
+            beta,
+            mu,
+            h_int: constant(Complex::ZERO),
+            mode: SolverMode::FullSpectrum,
+            ensemble: &[],
+        };
+        // the single-particle problem `[[eps_d - mu, V], [V, eps]]` with
+        // `eps_d = 0` and `V^2 = weight`: its two levels and the weight
+        // of the impurity mode on each
+        let (a, b) = (-mu, eps);
+        let half = (a - b) / 2.0;
+        let away = (half * half + weight).sqrt();
+        let levels = [(a + b) / 2.0 - away, (a + b) / 2.0 + away];
+        let on_mode = [0.5 * (1.0 - half / away), 0.5 * (1.0 + half / away)];
+        let fermi = |energy: f64| 1.0 / (1.0 + (beta * energy).exp());
+        let output = FullSpectrumSolver.solve(&input).expect("solution");
+        let lehmann = output.lehmann.as_ref().expect("the Lehmann representation");
+        let taus = [0.0, beta / 4.0, beta / 2.0, 3.0 * beta / 4.0, beta];
+        let found = lehmann.tau(0, 0, &taus).expect("tau");
+        for (&tau, &found) in taus.iter().zip(&found) {
+            // the kernel of `G(tau) = -<T c(tau) c^dag>` summed over the
+            // levels
+            let exact: f64 = -levels
+                .iter()
+                .zip(on_mode)
+                .map(|(&energy, w)| w * (-tau * energy).exp() / (1.0 + (-beta * energy).exp()))
+                .sum::<f64>();
+            assert!(
+                (found.re - exact).abs() < 1e-12,
+                "{tau}: {found:?} against {exact}"
+            );
+            assert!(found.im.abs() < 1e-12, "{tau}: {found:?}");
+        }
+        let ns = [0, 3, 20];
+        let opts = LehmannOpts {
+            channels: vec![(ids[0], ids[0])],
+            ..Default::default()
+        };
+        let terms = lehmann.term_list(0, 0, &opts).expect("the terms");
+        let found = terms.imfreq(&ns);
+        for (&n, &found) in ns.iter().zip(&found) {
+            let exact = levels
+                .iter()
+                .zip(on_mode)
+                .fold(Complex::ZERO, |sum, (&energy, w)| {
+                    sum + Complex::from(w)
+                        / (Complex::new(0.0, iomega(beta, n)) - Complex::from(energy))
+                });
+            assert!(
+                (found - exact).abs() < 1e-12,
+                "{n}: {found:?} against {exact:?}"
+            );
+        }
+        let thermal = output.thermal.as_ref().expect("the thermal state");
+        let energy: f64 = levels.iter().map(|&energy| fermi(energy) * energy).sum();
+        assert!((thermal.energy() - energy).abs() < 1e-12);
+        let ln_z: f64 = levels
+            .iter()
+            .map(|&energy| (1.0 + (-beta * energy).exp()).ln())
+            .sum();
+        assert!((thermal.ln_partition_function() - ln_z).abs() < 1e-12);
+        let occupation: f64 = levels
+            .iter()
+            .zip(on_mode)
+            .map(|(&energy, w)| w * fermi(energy))
+            .sum();
+        assert!((thermal.n(ids[0]).expect("the occupation") - occupation).abs() < 1e-12);
+        assert!((output.occupations[0] - occupation).abs() < 1e-12);
+        // the impurity with its bath, as the solver builds it
+        let problem = impurity_problem(&input).expect("the problem");
+        assert_eq!(problem.space.n_factors(), 2);
+        assert_eq!(problem.baths.len(), 1);
+        assert_eq!(problem.baths[0].as_ref().expect("a bath").energies, [eps]);
+        assert!(problem.matrix_bath.is_none());
+    }
+
+    /// A star bath without a list per mode or with a negative weight is
     /// rejected.
     #[test]
     fn invalid_bath_methods_are_rejected() {
@@ -328,18 +422,7 @@ mod tests {
             bath: BathMethod::Star(&[vec![(0.0, -1.0)], vec![]]),
             ..input.clone()
         };
-        let no_level = ImpurityInput {
-            bath: BathMethod::Fitted(0),
-            ..input.clone()
-        };
-        let taus: Vec<f64> = (0..n).map(|j| beta * (j as f64 + 0.5) / n as f64).collect();
-        let on_tau = ImpurityInput {
-            bath: BathMethod::Fitted(2),
-            delta_tau: &delta,
-            taus: &taus,
-            ..input.clone()
-        };
-        for input in [&one_list, &negative, &no_level, &on_tau] {
+        for input in [&one_list, &negative] {
             assert!(
                 matches!(FullSpectrumSolver.solve(input), Err(Error::InvalidInput(_))),
                 "{:?}",

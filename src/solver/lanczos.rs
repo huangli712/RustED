@@ -16,28 +16,23 @@ use crate::dense::Matrix;
 use crate::error::Error;
 use crate::iterative::{ArnoldiOpts, EigensolverOpts};
 use crate::ops::{Action, Elem, Expr};
+use crate::solver::problem::ImpurityProblem;
 use crate::solver::{ImpurityInput, ImpurityOutput, ImpuritySolver};
 
-use crate::budget::DENSE_BUDGET;
+use crate::budget::VECTOR_BUDGET;
 
 use crate::diagonalization::enumerate_by_weight;
 use crate::greens::iomega;
 use crate::iterative::arnoldi_resolvent;
 use crate::ops::apply_elem;
 use crate::solver::dyson::output;
-use crate::solver::problem::{build, conserved_blocks, seed};
+use crate::solver::problem::{conserved_blocks, impurity_problem, seed};
 use crate::vector::{inner, norm};
 
-/// What `correlators` returns: `G` on the Matsubara points, `F` there,
-/// `G` on the points of the real axis, the occupations of the modes and
-/// the report of the searches.
-type Correlators = (
-    Vec<Matrix>,
-    Vec<Matrix>,
-    Vec<Matrix>,
-    Vec<f64>,
-    LanczosReport,
-);
+/// What `correlators` returns: `G` on the Matsubara points, `G` on the
+/// points of the real axis, the occupations of the modes and the report
+/// of the searches.
+type Correlators = (Vec<Matrix>, Vec<Matrix>, Vec<f64>, LanczosReport);
 
 /// The impurity solver on the lowest eigenpairs of the blocks, for an
 /// impurity whose full spectrum is out of reach. The thermally relevant
@@ -98,7 +93,7 @@ pub struct LanczosSolver {
     pub tolerance: f64,
 
     /// The bytes the Arnoldi bases, the projected matrices and the
-    /// solutions may take. `DENSE_BUDGET` by default.
+    /// solutions may take. `VECTOR_BUDGET` by default.
     pub budget: usize,
 
     /// The options of the Lanczos searches for the lowest eigenpairs.
@@ -151,12 +146,17 @@ impl LanczosSolver {
         input: &ImpurityInput,
     ) -> Result<(ImpurityOutput, LanczosReport), Error> {
         self.check(input)?;
-        let (space, hamiltonian, baths, matrix_bath) = build(input)?;
+        let ImpurityProblem {
+            space,
+            hamiltonian,
+            baths,
+            matrix_bath,
+        } = impurity_problem(input)?;
         let blocks = conserved_blocks(&space, &hamiltonian)?;
         let zs: Vec<Complex> = (0..input.delta_iw.len())
             .map(|n| Complex::new(0.0, iomega(input.beta, n as i64)))
             .collect();
-        let (g, _, ret, occupations, report) = correlators(
+        let (g, ret, occupations, report) = correlators(
             &space,
             &hamiltonian,
             &blocks,
@@ -165,7 +165,6 @@ impl LanczosSolver {
             &zs,
             input.omega,
             input.eta,
-            false,
             self,
         )?;
         let found = output(input, baths, matrix_bath, g, ret, || Ok(occupations))?;
@@ -175,7 +174,7 @@ impl LanczosSolver {
 
 impl Default for LanczosSolver {
     /// A `cutoff` of `1e-9`, `20` states, `200` Krylov vectors, a
-    /// `tolerance` of `1e-10`, the `DENSE_BUDGET` and the default Lanczos
+    /// `tolerance` of `1e-10`, the `VECTOR_BUDGET` and the default Lanczos
     /// options.
     fn default() -> Self {
         LanczosSolver {
@@ -183,7 +182,7 @@ impl Default for LanczosSolver {
             max_states: 20,
             krylov: 200,
             tolerance: 1e-10,
-            budget: DENSE_BUDGET,
+            budget: VECTOR_BUDGET,
             lanczos: EigensolverOpts::default(),
         }
     }
@@ -251,7 +250,7 @@ fn target(space: &Space, blocks: &[&BlockBasis], from: &Sector, elem: Elem) -> O
     None
 }
 
-/// The single-particle Green's functions of the Hamiltonian on its kept
+/// The single-particle Green's function of the Hamiltonian on its kept
 /// lowest eigenpairs, the states `|n>` of the energies `E_n = E_ref + e_n`
 /// and the shifted Boltzmann weights `w_n`, `Z = sum_n w_n` their sum over
 /// the kept states. With the starts `u^+_p = c^dag_p |n>` and
@@ -259,18 +258,13 @@ fn target(space: &Space, blocks: &[&BlockBasis], from: &Sector, elem: Elem) -> O
 /// u^{s'}_b>`, the shifted energies folded into the shifts:
 ///
 /// * `G_ab(z) = (1 / Z) sum_n w_n [q^{++}_{ab}(E_n + z) - q^{--}_{ba}(E_n - z)]`
-/// * `F_ab(z) = (1 / Z) sum_n w_n [q^{+-}_{ab}(E_n + z) - q^{+-}_{ba}(E_n - z)]`
 ///
-/// the conventions of `lehmann_single` and `anomalous_single`. The points
-/// are `z = i omega_n` in `zs` and `z = omega + i eta` on the real axis.
-/// The mixed `q^{+-}` lives on a block the creation and the annihilation
-/// of a state both end in, a block of the fermion parity under a pairing;
-/// elsewhere it vanishes and so does `F`.
+/// the conventions of `lehmann_single`. The points are `z = i omega_n` in
+/// `zs` and `z = omega + i eta` on the real axis.
 ///
-/// The product of `F` is skipped unless `anomalous`. The figures
-/// `G_ba(conj z)` and `F_ba(-z)` are accumulated as well, from the
-/// resolvents of the other start of each pair: their distance to `G` and
-/// `F` is the `asymmetry` of the report.
+/// The figure `G_ba(conj z)` is accumulated as well, from the resolvents
+/// of the other start of each pair: its distance to `G` is the
+/// `asymmetry` of the report.
 ///
 /// # Errors
 ///
@@ -286,7 +280,6 @@ pub(super) fn correlators(
     zs: &[Complex],
     omega: &[f64],
     eta: f64,
-    anomalous: bool,
     solver: &LanczosSolver,
 ) -> Result<Correlators, Error> {
     let kept = enumerate_by_weight(
@@ -302,9 +295,9 @@ pub(super) fn correlators(
     let count = zs.len();
     let points = omega.len();
     // The shifts of a state of the energy `e`: `e + z` and `e - z` on the
-    // Matsubara points, then `e + r`, `e - r`, `e + r*` and `e - r*` on the
-    // points `r = omega + i eta` of the real axis, the last two for
-    // `G_ba(r*)` and `F_ba(-r)`.
+    // Matsubara points, then `e + r`, `e - r`, `e + r*` and `e - r*` on
+    // the points `r = omega + i eta` of the real axis, the last two for
+    // `G_ba(r*)`.
     let shift = |k: usize, e: f64| {
         let e = Complex::from(e);
         if k < count {
@@ -339,10 +332,9 @@ pub(super) fn correlators(
         }
     };
     let blank = || vec![Matrix::zeros_shape(orbitals, orbitals); count + points];
-    // `G` and `F` over the Matsubara points then the real points, and
-    // `conj(G_ba(conj z))` and `F_ba(-z)` beside them
+    // `G` over the Matsubara points then the real points, and
+    // `conj(G_ba(conj z))` beside it
     let (mut g, mut mirrored) = (blank(), blank());
-    let (mut f, mut flipped) = (blank(), blank());
     let mut report = LanczosReport {
         kept: kept.blocks.iter().map(|block| block.evals.len()).sum(),
         omitted: kept.bound,
@@ -435,7 +427,6 @@ pub(super) fn correlators(
                         .collect()
                 };
                 let own = starts(add);
-                let other = if anomalous { starts(!add) } else { Vec::new() };
                 if own.is_empty() {
                     continue;
                 }
@@ -451,40 +442,21 @@ pub(super) fn correlators(
                         report.max_residual = report.max_residual.max(residual / size);
                     }
                     // `q(zeta) = <partner | x(zeta)>` from the start `s`
-                    for (a, partner, same) in own
-                        .iter()
-                        .map(|(a, partner)| (a, partner, true))
-                        .chain(other.iter().map(|(a, partner)| (a, partner, false)))
-                    {
+                    for (a, partner) in &own {
                         let q: Vec<Complex> =
                             found.solutions.iter().map(|x| inner(partner, x)).collect();
                         for k in 0..count + points {
                             let (plus, minus, conjugate, anticonjugate) = indices(k);
-                            match (add, same) {
+                            if add {
                                 // `G_as += w q^{++}_{as}(E + w)`,
                                 // `mirrored_sa += w q^{++}_{as}(E + w*)`
-                                (true, true) => {
-                                    g[k].add_to(*a, *s, weight * q[plus]);
-                                    mirrored[k].add_to(*s, *a, weight * q[conjugate].conj());
-                                }
+                                g[k].add_to(*a, *s, weight * q[plus]);
+                                mirrored[k].add_to(*s, *a, weight * q[conjugate].conj());
+                            } else {
                                 // `G_sa -= w q^{--}_{as}(E - w)`,
                                 // `mirrored_as -= w q^{--}_{as}(E - w*)`
-                                (false, true) => {
-                                    g[k].add_to(*s, *a, -(weight * q[minus]));
-                                    mirrored[k].add_to(*a, *s, -(weight * q[anticonjugate].conj()));
-                                }
-                                // `F_as += w q^{+-}_{as}(E + w)`,
-                                // `F_sa -= w q^{+-}_{sa}(E - w)`
-                                (false, false) => {
-                                    f[k].add_to(*a, *s, weight * q[plus]);
-                                    f[k].add_to(*s, *a, -(weight * q[minus]));
-                                }
-                                // `flipped_as += w q^{+-}_{as}(E + w*)`,
-                                // `flipped_sa -= w q^{+-}_{sa}(E - w*)`
-                                (true, false) => {
-                                    flipped[k].add_to(*a, *s, weight * q[conjugate].conj());
-                                    flipped[k].add_to(*s, *a, -(weight * q[anticonjugate].conj()));
-                                }
+                                g[k].add_to(*s, *a, -(weight * q[minus]));
+                                mirrored[k].add_to(*a, *s, -(weight * q[anticonjugate].conj()));
                             }
                         }
                     }
@@ -498,21 +470,11 @@ pub(super) fn correlators(
                 report.asymmetry = report
                     .asymmetry
                     .max((g[k].get(a, b) - mirrored[k].get(a, b)).abs());
-                if anomalous {
-                    report.asymmetry = report
-                        .asymmetry
-                        .max((f[k].get(a, b) + flipped[k].get(a, b)).abs());
-                }
             }
         }
     }
     let ret = g.split_off(count);
-    if anomalous {
-        f.truncate(count);
-    } else {
-        f.clear();
-    }
-    Ok((g, f, ret, occupations, report))
+    Ok((g, ret, occupations, report))
 }
 
 #[cfg(test)]
@@ -522,12 +484,10 @@ mod tests {
     use fir::math::max_abs_diff;
 
     use crate::basis::{Factor, Spin};
-    use crate::diagonalization::{DiagOpts, ThermalState};
-    use crate::greens::{AnomalousOpts, LehmannOpts};
+    use crate::diagonalization::DiagOpts;
     use crate::solver::{BathMethod, FullSpectrumSolver, SolverMode};
 
     use crate::diagonalization::diagonalize;
-    use crate::greens::{anomalous_single, lehmann_single};
     use crate::grid::uniform_grid;
 
     /// The space of one orbital, `up` then `down`, and its modes.
@@ -606,6 +566,18 @@ mod tests {
             .fold(0.0f64, f64::max)
     }
 
+    /// Outside the full spectrum the output carries neither a Lehmann
+    /// representation nor a thermal state.
+    #[test]
+    fn the_lanczos_output_carries_neither_the_lehmann_nor_the_thermal() {
+        let model = Model::new(8);
+        let output = LanczosSolver::default()
+            .solve(&model.input(&[], 0.0))
+            .expect("solution");
+        assert!(output.lehmann.is_none());
+        assert!(output.thermal.is_none());
+    }
+
     /// Three states kept out of 256, those of the largest weight, in two
     /// blocks: the solve sums the origins the enumeration kept and no
     /// other. The
@@ -625,7 +597,9 @@ mod tests {
         let (found, report) = solver.solve_with_report(&input).expect("the solution");
 
         // the states the enumeration kept, read from its result
-        let (space, hamiltonian, _, _) = build(&input).expect("build");
+        let ImpurityProblem {
+            space, hamiltonian, ..
+        } = impurity_problem(&input).expect("the problem");
         let blocks = conserved_blocks(&space, &hamiltonian).expect("the blocks");
         let kept = enumerate_by_weight(
             &hamiltonian,
@@ -763,108 +737,6 @@ the full spectrum against it {left_out:.3e}"
         );
         assert!(summed <= 1e-10, "{summed:.3e}");
         assert!(left_out > 1e-6, "{left_out:.3e}");
-    }
-
-    /// One orbital with a repulsion and a static pairing: the blocks are
-    /// those of the fermion parity, the creation and the annihilation of a
-    /// state end in the same block and the anomalous function is there.
-    /// With every state kept the resolvents are the Lehmann sums, and the
-    /// functions meet `G_ab(z) = conj(G_ba(conj z))` and
-    /// `F_ab(z) = -F_ba(-z)`.
-    #[test]
-    fn the_anomalous_function_of_a_paired_atom_is_the_lehmann_sum() {
-        let (beta, u, mu) = (8.0, 1.7, 0.3);
-        let d = Complex::new(0.45, -0.2);
-        let (space, modes) = atom();
-        let mut hamiltonian =
-            Expr::new(
-                Complex::from(u),
-                vec![Elem::Number(modes[0]), Elem::Number(modes[1])],
-            ) + Expr::new(d, vec![Elem::Create(modes[0]), Elem::Create(modes[1])])
-                + Expr::new(
-                    d.conj(),
-                    vec![Elem::Annihilate(modes[1]), Elem::Annihilate(modes[0])],
-                );
-        for &mode in &modes {
-            hamiltonian = hamiltonian + Expr::new(Complex::from(-mu), vec![Elem::Number(mode)]);
-        }
-        let blocks = conserved_blocks(&space, &hamiltonian).expect("the blocks");
-        assert_eq!(blocks.len(), 2, "the two fermion parities");
-        // the Matsubara points of both signs
-        let ns: Vec<i64> = (-8..8).collect();
-        let zs: Vec<Complex> = ns
-            .iter()
-            .map(|&n| Complex::new(0.0, iomega(beta, n)))
-            .collect();
-        let solver = LanczosSolver {
-            cutoff: 0.0,
-            max_states: 4,
-            ..Default::default()
-        };
-        let (g, f, _, occupations, report) = correlators(
-            &space,
-            &hamiltonian,
-            &blocks,
-            &modes,
-            beta,
-            &zs,
-            &[],
-            0.0,
-            true,
-            &solver,
-        )
-        .expect("the correlators");
-        assert_eq!(report.kept, 4);
-        assert_eq!(report.omitted, 0.0);
-        assert!(report.max_residual <= solver.tolerance);
-        assert!(report.products > 0);
-
-        // the Lehmann sums on the dense spectrum
-        let channels = vec![
-            (modes[0], modes[0]),
-            (modes[0], modes[1]),
-            (modes[1], modes[0]),
-            (modes[1], modes[1]),
-        ];
-        let opts = LehmannOpts {
-            channels: channels.clone(),
-            ..Default::default()
-        };
-        let state = ThermalState::new(
-            diagonalize(&hamiltonian, &space, &blocks, &DiagOpts::default()).expect("dense"),
-            beta,
-        )
-        .expect("the thermal state");
-        let lehmann = lehmann_single(&state, opts.clone()).expect("Lehmann");
-        let anomalous = anomalous_single(&state, AnomalousOpts { channels }).expect("anomalous");
-        for a in 0..2 {
-            for b in 0..2 {
-                let green = lehmann.term_list(a, b, &opts).expect("terms").imfreq(&ns);
-                let paired = anomalous.imfreq(a, b, &ns).expect("imfreq");
-                for k in 0..ns.len() {
-                    assert!((g[k].get(a, b) - green[k]).abs() <= 1e-12);
-                    assert!((f[k].get(a, b) - paired[k]).abs() <= 1e-12);
-                }
-            }
-            let occupation = state.n(modes[a]).expect("the occupation");
-            assert!((occupations[a] - occupation).abs() <= 1e-12);
-        }
-        // `G_ab(z) = conj(G_ba(conj z))` and `F_ab(z) = -F_ba(-z)`: the
-        // conjugate Matsubara point of `n` is `-n - 1`
-        for (k, &n) in ns.iter().enumerate() {
-            let mirror = ns
-                .iter()
-                .position(|m| *m == -n - 1)
-                .expect("the conjugate point");
-            for a in 0..2 {
-                for b in 0..2 {
-                    assert!((g[k].get(a, b) - g[mirror].get(b, a).conj()).abs() <= 1e-12);
-                    assert!((f[k].get(a, b) + f[mirror].get(b, a)).abs() <= 1e-12);
-                }
-            }
-        }
-        eprintln!("asymmetry {:.3e}", report.asymmetry);
-        assert!(report.asymmetry <= 1e-12);
     }
 
     /// What the solver cannot use is refused: no state, no Krylov vector, a

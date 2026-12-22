@@ -26,7 +26,7 @@ pub use light::{
 
 pub use rixs::{RixsOpts, SpectralCurve2D};
 pub use transient::TransientState;
-pub use transition::{Transition, TransitionKind};
+pub use transition::{Transition, TransitionKind, ValenceShell};
 pub use vibronic::CoreHolePhonon;
 pub use xas::XasOpts;
 pub use xps::XpsOpts;
@@ -39,4 +39,4 @@ pub use transient::{rixs_transient, xas_transient};
 pub use transition::{incoming_operators, outgoing_operators};
 pub use vibronic::{franck_condon, xas_vibronic};
 pub use xas::xas;
-pub use xps::xps;
+pub use xps::{xps, xps_transient};

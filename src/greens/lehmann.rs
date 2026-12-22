@@ -123,8 +123,7 @@ impl SingleParticleGreen {
         self.tau_as(a, b, grid, "SingleParticleGreen::tau")
     }
 
-    /// `Self::tau` with the errors of the `caller`, which names it: the
-    /// anomalous function evaluates its kernels the same way.
+    /// `Self::tau` with the errors of the `caller`, which names it.
     pub(super) fn tau_as(
         &self,
         a: usize,

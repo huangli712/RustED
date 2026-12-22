@@ -15,7 +15,7 @@ use fir::math::max_abs_real;
 use crate::error::Error;
 use crate::iterative::Product;
 
-use crate::budget::DENSE_BUDGET;
+use crate::budget::VECTOR_BUDGET;
 
 use crate::budget::ensure;
 use crate::iterative::krylov::vector_bytes;
@@ -90,12 +90,12 @@ pub struct PropagatorOpts {
 
 impl Default for PropagatorOpts {
     /// A `krylov` of `0`, a `tolerance` of `1e-12` and the
-    /// `DENSE_BUDGET`.
+    /// `VECTOR_BUDGET`.
     fn default() -> Self {
         PropagatorOpts {
             krylov: 0,
             tolerance: 1e-12,
-            budget: DENSE_BUDGET,
+            budget: VECTOR_BUDGET,
         }
     }
 }

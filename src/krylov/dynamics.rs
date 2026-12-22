@@ -10,9 +10,10 @@ use fir::complex::Complex;
 
 use crate::basis::Space;
 use crate::iterative::EigensolverOpts;
+use crate::lineshape::Broadening;
 use crate::ops::Expr;
 
-use crate::budget::DENSE_BUDGET;
+use crate::budget::VECTOR_BUDGET;
 
 use crate::krylov::block::Limits;
 use crate::krylov::estimate::SampleEstimate;
@@ -39,9 +40,9 @@ pub struct DynamicsZeroOpts {
     /// the dimension of the block at most.
     pub krylov: usize,
 
-    /// The half width `eta` of the Lorentzian every spectral line is
-    /// broadened with, of unit integral.
-    pub broadening: f64,
+    /// The line shape every spectral line is broadened with, of unit
+    /// integral.
+    pub broadening: Broadening,
 
     /// The terminator of the continued fraction of a diagonal spectrum,
     /// used when `b` is unset.
@@ -56,14 +57,15 @@ pub struct DynamicsZeroOpts {
 }
 
 impl Default for DynamicsZeroOpts {
-    /// Three hundred Krylov vectors, the half width `0.1`, no terminator,
-    /// the dense budget and the default options of the Lanczos search.
+    /// Three hundred Krylov vectors, the Lorentzian of half width `0.1`,
+    /// no terminator, the budget of the vectors and the default options
+    /// of the Lanczos search.
     fn default() -> Self {
         Self {
             krylov: 300,
-            broadening: 0.1,
+            broadening: Broadening::Lorentzian(0.1),
             terminator: DynamicsTerminator::Open,
-            budget: DENSE_BUDGET,
+            budget: VECTOR_BUDGET,
             lanczos: EigensolverOpts::default(),
         }
     }
@@ -76,9 +78,9 @@ pub struct DynamicsLowOpts {
     /// the dimension of the block at most.
     pub krylov: usize,
 
-    /// The half width `eta` of the Lorentzian every spectral line is
-    /// broadened with, of unit integral.
-    pub broadening: f64,
+    /// The line shape every spectral line is broadened with, of unit
+    /// integral.
+    pub broadening: Broadening,
 
     /// The terminator of the continued fraction of a diagonal spectrum,
     /// used when `b` is unset.
@@ -101,15 +103,15 @@ pub struct DynamicsLowOpts {
 }
 
 impl Default for DynamicsLowOpts {
-    /// Three hundred Krylov vectors, the half width `0.1`, no terminator,
-    /// the dense budget, the cutoff `1e-9`, twenty low states and the
-    /// default options of the Lanczos searches.
+    /// Three hundred Krylov vectors, the Lorentzian of half width `0.1`,
+    /// no terminator, the budget of the vectors, the cutoff `1e-9`,
+    /// twenty low states and the default options of the Lanczos searches.
     fn default() -> Self {
         Self {
             krylov: 300,
-            broadening: 0.1,
+            broadening: Broadening::Lorentzian(0.1),
             terminator: DynamicsTerminator::Open,
-            budget: DENSE_BUDGET,
+            budget: VECTOR_BUDGET,
             cutoff: 1e-9,
             max_states: 20,
             lanczos: EigensolverOpts::default(),
@@ -140,15 +142,20 @@ pub struct Dynamics {
 /// What one start vector adds at every inverse temperature, on the scale
 /// of its `shift`: per row, the numerators of the correlation function
 /// at every frequency, their sum, and the denominator they are divided
-/// by.
+/// by; the imaginary parts of the same numbers beside.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Lines {
     /// The lowest Ritz value of the Krylov space of the start vector.
     pub(crate) shift: f64,
 
     /// One row per inverse temperature, of `2` numbers more than there
-    /// are frequencies.
+    /// are frequencies: the real parts.
     pub(crate) rows: Vec<Vec<f64>>,
+
+    /// One row per inverse temperature of the same shape: the imaginary
+    /// parts of the numerators and of their sum, and the denominator
+    /// again. Zero without a second operator.
+    pub(crate) imaginary: Vec<Vec<f64>>,
 }
 
 /// The inputs of a call.
@@ -184,9 +191,8 @@ pub(crate) struct Engine {
     /// most.
     pub(crate) krylov: usize,
 
-    /// The half width of the Lorentzian every line of the engine is
-    /// broadened with.
-    pub(crate) broadening: f64,
+    /// The line shape every line of the engine is broadened with.
+    pub(crate) broadening: Broadening,
 
     /// The terminator of the continued fraction of a diagonal spectrum.
     pub(crate) terminator: DynamicsTerminator,
@@ -204,11 +210,11 @@ pub(crate) struct Engine {
 
 impl Engine {
     /// The engine of a call over enumerated states, its lines broadened
-    /// with the half width `broadening` and a diagonal spectrum closed by
-    /// the `terminator`: the calls of `dynamics_zero` and `dynamics_low`.
+    /// with the `broadening` and a diagonal spectrum closed by the
+    /// `terminator`: the calls of `dynamics_zero` and `dynamics_low`.
     pub(crate) fn enumerated(
         krylov: usize,
-        broadening: f64,
+        broadening: Broadening,
         terminator: DynamicsTerminator,
         budget: usize,
     ) -> Self {
@@ -236,7 +242,12 @@ impl Engine {
     /// no start vector, the call of `conductivity`: nothing reads the four
     /// options left out.
     pub(crate) fn plain(krylov: usize, budget: usize) -> Self {
-        Self::enumerated(krylov, 0.0, DynamicsTerminator::Open, budget)
+        Self::enumerated(
+            krylov,
+            Broadening::Lorentzian(0.0),
+            DynamicsTerminator::Open,
+            budget,
+        )
     }
 }
 
@@ -275,6 +286,17 @@ mod tests {
     use crate::vector::inner;
 
     use super::super::continued::{continued, effective};
+
+    use crate::lineshape::line;
+
+    /// The half width of the Lorentzian `broadening` of the options of a
+    /// test.
+    fn eta(broadening: Broadening) -> f64 {
+        let Broadening::Lorentzian(eta) = broadening else {
+            panic!("the options of the test broaden Lorentzian")
+        };
+        eta
+    }
 
     /// The options of `dynamics_low` with the settings `opts` gives
     /// `dynamics_zero`: the same Krylov vectors, broadening, terminator,
@@ -382,7 +404,7 @@ mod tests {
         let a = sz(0);
         let omega = grid(-1.0, 2.0, 0.05);
         let opts = DynamicsZeroOpts {
-            broadening: 0.2,
+            broadening: Broadening::Lorentzian(0.2),
             ..DynamicsZeroOpts::default()
         };
         let expected = lehmann_sum(
@@ -392,7 +414,7 @@ mod tests {
             space,
             &ground(h, space, &sector),
             (&sector, &sector),
-            (&omega, opts.broadening),
+            (&omega, eta(opts.broadening)),
         );
         for (krylov, tolerance) in [(252, 1e-10), (40, 1e-6)] {
             let opts = DynamicsZeroOpts {
@@ -423,6 +445,99 @@ mod tests {
                 found.norm[0].mean
             );
             assert_eq!(found.norm[0].error, 0.0);
+        }
+    }
+
+    /// The lines of the Krylov spaces take the line shape of the engine:
+    /// a Gaussian and a Voigt profile give, on the complete Krylov space,
+    /// the explicit sums of the ground state over the eigenstates of the
+    /// block, the diagonal spectrum and the cross one with
+    /// `b = S^z_0 S^z_1`; a square-root terminator is refused with either,
+    /// the fraction being taken at the complex energy.
+    #[test]
+    fn the_lines_take_the_shape_of_the_engine() {
+        let model = chain(10, 0.0, false);
+        let (space, h) = (&model.space, &model.hamiltonian);
+        let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
+        let blocks = [BlockBasis::Fock(sector.clone())];
+        let a = sz(0);
+        let b = Expr::new(
+            Complex::ONE,
+            vec![Elem::Sz(FactorId::new(0)), Elem::Sz(FactorId::new(1))],
+        );
+        let omega = grid(-1.0, 2.0, 0.05);
+        let state = &ground(h, space, &sector)[0].1;
+        let (energies, vectors) = eigen(h, space, &sector);
+        // `<m|a|n>` and `<m|b|n>` on the ground state
+        let amplitudes = |operator: &Expr| -> Vec<Complex> {
+            let dense = operator
+                .assemble(space, &sector, &sector, 0.0)
+                .expect("assemble");
+            let image = applied(&dense, state);
+            (0..energies.len())
+                .map(|m| inner(&column(&vectors, m), &image))
+                .collect()
+        };
+        let (on_a, on_b) = (amplitudes(&a), amplitudes(&b));
+        // `sum_m <n|b|m><m|a|n> L(omega - (E_m - E_n))`, `b` the adjoint
+        // of `a` when it is unset
+        let reference = |b: Option<&[Complex]>, shape: Broadening| -> Vec<Complex> {
+            omega
+                .iter()
+                .map(|&w| {
+                    on_a.iter()
+                        .enumerate()
+                        .map(|(m, &x)| {
+                            let strength = match b {
+                                None => x.conj() * x,
+                                Some(on_b) => on_b[m].conj() * x,
+                            };
+                            strength.scale(line(shape, w - (energies[m] - energies[0])))
+                        })
+                        .sum()
+                })
+                .collect()
+        };
+        for shape in [
+            Broadening::Gaussian(0.15),
+            Broadening::Voigt {
+                sigma: 0.15,
+                gamma: 0.1,
+            },
+        ] {
+            let opts = DynamicsZeroOpts {
+                broadening: shape,
+                ..DynamicsZeroOpts::default()
+            };
+            for (with_b, b) in [(None, None), (Some(&b), Some(on_b.as_slice()))] {
+                let found = dynamics_zero(h, space, &blocks, &a, with_b, &omega, &opts)
+                    .expect("dynamics_zero");
+                let expected = reference(b, shape);
+                for (n, (x, y)) in found.value[0].iter().zip(&expected).enumerate() {
+                    assert!(
+                        (*x - *y).abs() <= 1e-10,
+                        "{shape:?} at {n}: {x} against {y}"
+                    );
+                }
+            }
+            // a square-root terminator is taken at the complex energy
+            let refused = dynamics_zero(
+                h,
+                space,
+                &blocks,
+                &a,
+                None,
+                &omega,
+                &DynamicsZeroOpts {
+                    terminator: DynamicsTerminator::SquareRoot,
+                    ..opts.clone()
+                },
+            )
+            .expect_err("not Lorentzian");
+            assert!(
+                matches!(&refused, Error::InvalidInput(message) if message.starts_with("dynamics_zero: the square-root terminator broadens Lorentzian")),
+                "{refused}"
+            );
         }
     }
 
@@ -536,7 +651,7 @@ mod tests {
         let omega = grid(0.0, 3.0, 0.05);
         let opts = DynamicsZeroOpts {
             krylov: 210,
-            broadening: 0.15,
+            broadening: Broadening::Lorentzian(0.15),
             ..DynamicsZeroOpts::default()
         };
         // `a = S^+_0` and `b = S^-_1`: `w = S^+_1|0>` and `v = S^+_0|0>`
@@ -561,7 +676,7 @@ mod tests {
             space,
             &ground(h, space, &even),
             (&odd, &odd),
-            (&omega, opts.broadening),
+            (&omega, eta(opts.broadening)),
         );
         agree(&found.value[0], &expected, 1e-10, "the cross spectrum");
         assert!(expected.iter().any(|x| x.abs() > 0.1));
@@ -593,7 +708,7 @@ mod tests {
             space,
             &ground(h, space, &even),
             (&even, &even),
-            (&omega, opts.broadening),
+            (&omega, eta(opts.broadening)),
         );
         agree(
             &found.value[0],
@@ -671,7 +786,7 @@ mod tests {
         let omega = grid(-1.0, 2.0, 0.05);
         let opts = DynamicsZeroOpts {
             krylov: sector.len(),
-            broadening: 0.2,
+            broadening: Broadening::Lorentzian(0.2),
             ..DynamicsZeroOpts::default()
         };
         let zero =
@@ -702,7 +817,7 @@ mod tests {
         let omega = grid(-2.0, 2.0, 0.05);
         let opts = DynamicsZeroOpts {
             krylov: 16,
-            broadening: 0.1,
+            broadening: Broadening::Lorentzian(0.1),
             ..DynamicsZeroOpts::default()
         };
         let zero =
@@ -735,7 +850,7 @@ mod tests {
             &space,
             &thermal_states(&h, &space, &whole, 2.0),
             (&whole, &whole),
-            (&omega, opts.broadening),
+            (&omega, eta(opts.broadening)),
         );
         let opts = DynamicsLowOpts {
             cutoff: 0.0,
@@ -779,7 +894,7 @@ mod tests {
             dynamics_zero(&h, &space, &blocks, &a, None, &omega, &opts).expect("dynamics_zero");
         let expected: Vec<Complex> = omega
             .iter()
-            .map(|&omega| Complex::from(0.5 * lorentzian(omega, 0.0, opts.broadening)))
+            .map(|&omega| Complex::from(0.5 * lorentzian(omega, 0.0, eta(opts.broadening))))
             .collect();
         agree(&zero.value[0], &expected, 1e-12, "the line of weight 1 / 2");
         assert_eq!(zero.norm[0].mean, 0.5);
@@ -869,7 +984,7 @@ mod tests {
         // the basis of 300 vectors on 705,432 states holds 3.39 GB
         let opts = DynamicsZeroOpts {
             krylov: 300,
-            broadening: 0.1,
+            broadening: Broadening::Lorentzian(0.1),
             budget: 4 << 30,
             ..DynamicsZeroOpts::default()
         };

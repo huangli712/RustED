@@ -9,7 +9,9 @@
 use crate::basis::{Charge, FactorId, Space};
 use crate::bath::{Bath, MatrixBath};
 use crate::dense::Matrix;
+use crate::diagonalization::ThermalState;
 use crate::error::Error;
+use crate::greens::SingleParticleGreen;
 use crate::ops::Expr;
 
 /// The mode of an impurity solver.
@@ -35,11 +37,6 @@ pub enum BathMethod<'a> {
     /// The positive measure on the grid of the input closest to the
     /// hybridization data.
     Grid,
-
-    /// This many free bath levels per mode, their energies and weights
-    /// fitted to the Matsubara data by `fit_star` from the measure of
-    /// `Grid`. The imaginary-time data cannot be fitted that way.
-    Fitted(usize),
 
     /// The star bath of every impurity mode, given directly: the
     /// `(energy, weight)` of its levels, one list per mode in the order
@@ -97,8 +94,7 @@ pub struct ImpurityInput<'a> {
     /// `(0, beta)`.
     pub taus: &'a [f64],
 
-    /// The energy grid of the bath discretization of `BathMethod::Grid`
-    /// and of the start of `BathMethod::Fitted`.
+    /// The energy grid of the bath discretization of `BathMethod::Grid`.
     pub grid: &'a [f64],
 
     /// The inverse temperature.
@@ -164,52 +160,17 @@ pub struct ImpurityOutput {
     /// `G_0^{-1} = omega + i eta + mu - Delta`, the hybridization function
     /// of the bath the impurity saw.
     pub sigma_omega: Vec<Matrix>,
-}
 
-/// The solution of a superconducting impurity problem on the Matsubara
-/// axis.
-#[derive(Clone, Debug)]
-pub struct ScImpurityOutput {
-    /// The normal component: `G_ab` and `Sigma_ab` are the particle
-    /// blocks of the Nambu functions, with the occupations and the
-    /// retarded Green's function with its spectral function. On the
-    /// superconducting path `baths` is empty, `matrix_bath` is `None`
-    /// and the retarded self-energy is empty: it would need the Nambu
-    /// function on the real axis.
-    pub normal: ImpurityOutput,
+    /// The Lehmann representation of `G_ab` of every pair of impurity
+    /// modes, without pruning: `tau` on any grid, and through
+    /// `term_list` with the pairs of `modes` as the channels, `imfreq`,
+    /// `retarded` and the spectral function on any points. `None` outside
+    /// `SolverMode::FullSpectrum`.
+    pub lehmann: Option<SingleParticleGreen>,
 
-    /// `G_N(i omega_n) = [[G, F], [-F*, -G*]]`, the Green's function of
-    /// the Nambu spinor `-<T Psi Psi^dag>`, one `2n x 2n` matrix per
-    /// Matsubara index.
-    pub g_nambu_iw: Vec<Matrix>,
-
-    /// `Sigma_N(i omega_n) = (i omega_n + mu tau_z - Delta_N) - G_N^{-1}`
-    /// with the hybridization function of the bath actually used: the
-    /// convention of `ImpurityOutput::sigma_iw`, whose particle block it
-    /// carries.
-    pub sigma_nambu_iw: Vec<Matrix>,
-
-    /// The Nambu star bath actually used: the `(energy, residue)` of its
-    /// positive levels, ascending.
-    pub(super) bath: Vec<(f64, Matrix)>,
-
-    /// The largest deviation of the hybridization function of that bath
-    /// from the data on the Matsubara axis; of the bath discretization
-    /// of the normal path there; `0` for a bath given directly.
-    pub(super) bath_residual: f64,
-}
-
-impl ScImpurityOutput {
-    /// The Nambu star bath actually used: the `(energy, residue)` of its
-    /// positive levels, ascending.
-    pub fn bath(&self) -> &[(f64, Matrix)] {
-        &self.bath
-    }
-
-    /// The largest deviation of the hybridization function of that bath
-    /// from the data on the Matsubara axis; of the bath discretization of
-    /// the normal path there; `0` for a bath given directly.
-    pub fn bath_residual(&self) -> f64 {
-        self.bath_residual
-    }
+    /// The thermal state of the impurity and of its bath: the
+    /// thermodynamics, the occupations, `d`, `expectation` of any operator
+    /// and the origin of the correlators of `correlation`. `None` outside
+    /// `SolverMode::FullSpectrum`.
+    pub thermal: Option<ThermalState>,
 }

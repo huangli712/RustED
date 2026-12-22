@@ -14,7 +14,7 @@ use rusted::dense::Matrix;
 use rusted::diagonalization::{Diagonalized, ThermalState};
 use rusted::ops::{Elem, Expr, Term};
 use rusted::spectroscopy::{IncidentLight, RixsOpts, ScatteringGeometry};
-use rusted::spectroscopy::{Transition, TransitionKind, XasOpts};
+use rusted::spectroscopy::{Transition, TransitionKind, ValenceShell, XasOpts};
 
 use rusted::atomic::{clebsch_gordan, coulomb_expr, crystal_field, spin_orbit};
 use rusted::dense::with_spin;
@@ -175,6 +175,7 @@ pub(super) fn preset(name: &str, slater: &Slater) -> Result<Preset, String> {
                 kind: TransitionKind::Dipole {
                     radial: radial(1, 0)?,
                 },
+                valence_shell: ValenceShell::Complete,
             };
             Ok(Preset {
                 space,
@@ -225,6 +226,7 @@ pub(super) fn preset(name: &str, slater: &Slater) -> Result<Preset, String> {
                 kind: TransitionKind::Dipole {
                     radial: radial(1, 2)?,
                 },
+                valence_shell: ValenceShell::Complete,
             };
             Ok(Preset {
                 space,
@@ -293,6 +295,7 @@ pub(super) fn preset(name: &str, slater: &Slater) -> Result<Preset, String> {
                 kind: TransitionKind::Dipole {
                     radial: radial(0, 1)?,
                 },
+                valence_shell: ValenceShell::Complete,
             };
             Ok(Preset {
                 space,

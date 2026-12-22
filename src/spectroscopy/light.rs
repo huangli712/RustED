@@ -59,7 +59,18 @@ pub enum PolarizationAnalyzer {
     /// Linear, in the scattering plane.
     Pi,
 
-    /// Both linear channels; the intensities are summed.
+    /// Circular, of the polarization `(sigma + i handedness pi) /
+    /// sqrt(2)` in the frame `(sigma, pi)` of the outgoing direction,
+    /// a right-handed one with it: the rule of `IncidentLight::Circular`
+    /// with the outgoing direction as the axis, the handedness `+1`
+    /// raising the magnetic number of the electron by one.
+    Circular {
+        /// `+1` or `-1`.
+        handedness: i8,
+    },
+
+    /// Both linear channels; the intensities are summed, the same as
+    /// those of the two circular ones.
     Unanalyzed,
 }
 
@@ -115,6 +126,17 @@ impl ScatteringGeometry {
             angle,
             azimuth: 0.0,
             analysis: PolarizationAnalyzer::Sigma,
+        }
+    }
+
+    /// The outgoing photon is scattered by `angle`, its circular
+    /// polarization of the `handedness` counted.
+    pub fn circular(incoming: [f64; 3], angle: f64, handedness: i8) -> ScatteringGeometry {
+        ScatteringGeometry {
+            incoming,
+            angle,
+            azimuth: 0.0,
+            analysis: PolarizationAnalyzer::Circular { handedness },
         }
     }
 }
@@ -312,6 +334,7 @@ pub(super) fn transverse(axis: [f64; 3]) -> ([f64; 3], [f64; 3]) {
 mod tests {
     use super::*;
 
+    use fir::complex::Complex;
     use fir::testing::is_close;
 
     use super::super::transition::outgoing;
@@ -330,6 +353,16 @@ mod tests {
         for i in 0..3 {
             assert!(is_close(a[i], b[i], 1e-14, 0.0), "{a:?} against {b:?}");
         }
+    }
+
+    /// The real part of a polarization.
+    fn real(v: [Complex; 3]) -> [f64; 3] {
+        std::array::from_fn(|i| v[i].re)
+    }
+
+    /// The imaginary part of a polarization.
+    fn imaginary(v: [Complex; 3]) -> [f64; 3] {
+        std::array::from_fn(|i| v[i].im)
     }
 
     /// The matrix is a rotation: orthonormal columns of determinant
@@ -481,6 +514,8 @@ mod tests {
                     PolarizationAnalyzer::Sigma,
                     PolarizationAnalyzer::Pi,
                     PolarizationAnalyzer::Unanalyzed,
+                    PolarizationAnalyzer::Circular { handedness: 1 },
+                    PolarizationAnalyzer::Circular { handedness: -1 },
                 ] {
                     let geometry = ScatteringGeometry {
                         incoming,
@@ -499,7 +534,8 @@ mod tests {
                     near(found, local(&r, direction));
                     assert_eq!(found_polarizations.len(), polarizations.len());
                     for (a, b) in found_polarizations.iter().zip(&polarizations) {
-                        near(*a, local(&r, *b));
+                        near(real(*a), local(&r, real(*b)));
+                        near(imaginary(*a), local(&r, imaginary(*b)));
                     }
                 }
             }

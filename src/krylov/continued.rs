@@ -27,12 +27,13 @@ use crate::krylov::jump::Place;
 use crate::krylov::admission::admitted;
 
 /// The bytes one start vector adds to the records kept for the
-/// reduction: its rows and their slots.
+/// reduction: its rows, the real ones and the imaginary ones, and their
+/// slots.
 pub(crate) fn lines_bytes(omega: usize, betas: usize) -> Option<usize> {
     omega
         .checked_add(2)?
-        .checked_mul(8)?
-        .checked_add(size_of::<Vec<f64>>())?
+        .checked_mul(16)?
+        .checked_add(2 * size_of::<Vec<f64>>())?
         .checked_mul(betas)?
         .checked_add(size_of::<Lines>())
 }
@@ -104,16 +105,18 @@ pub(super) fn continued(
 /// The spectrum of the state of energy `energy` whose `v` and `w` are
 /// taken in the block of `target`: from the Krylov space of `v` under
 /// the Hamiltonian of that block. Without `w` it is the diagonal one,
-/// `<v| L_eta(omega - (H - E_n)) |v>`, from the spectral measure of `v`
-/// or from its continued fraction closed by the terminator; with `w` the
-/// cross one, `<w| L_eta(omega - (H - E_n)) |v>`, from the resolvent
-/// between `w` and `v` across the real axis. A vector `v` that is zero
-/// gives nothing.
+/// `<v| L(omega - (H - E_n)) |v>`, `L` the line shape of the engine, from
+/// the spectral measure of `v` or from its continued fraction closed by
+/// the terminator, the Lorentzian alone then; with `w` the cross one,
+/// `<w| L(omega - (H - E_n)) |v>`, from the lines of the Ritz states
+/// between `w` and `v`. A vector `v` that is zero gives nothing.
 ///
 /// # Errors
 ///
 /// Returns the errors of `admitted`, of `tridiagonalize`, of the spectral
-/// measure and of the eigendecomposition of the Krylov space.
+/// measure and of the eigendecomposition of the Krylov space, and
+/// `Error::InvalidInput` for a square-root terminator with a line shape
+/// that is not Lorentzian.
 pub(super) fn spectrum(
     call: &Call<'_>,
     target: &Place<'_>,
@@ -142,7 +145,8 @@ pub(super) fn spectrum(
     )?;
     let matvec = |x: &[Complex]| target.hamiltonian.apply(x);
     let space = tridiagonalize(dim, &matvec, v, krylov)?;
-    let lorentz = |x: f64| line(Broadening::Lorentzian(opts.broadening), x);
+    // the line shape of the engine on `x`
+    let line_at = |x: f64| line(opts.broadening, x);
     let value: Vec<Complex> = match w {
         // the diagonal case
         None => match opts.terminator {
@@ -155,30 +159,38 @@ pub(super) fn spectrum(
                             theta
                                 .iter()
                                 .zip(&weights)
-                                .map(|(&theta, &mass)| mass * lorentz(omega - (theta - energy)))
+                                .map(|(&theta, &mass)| mass * line_at(omega - (theta - energy)))
                                 .sum::<f64>(),
                         )
                     })
                     .collect()
             }
-            DynamicsTerminator::SquareRoot => call
-                .omega
-                .iter()
-                .map(|&omega| {
-                    let z = Complex::new(omega + energy, opts.broadening);
-                    let g = continued(
-                        space.alphas(),
-                        space.betas(),
-                        weight.re,
-                        z,
-                        DynamicsTerminator::SquareRoot,
-                    );
-                    Complex::from(-g.im / PI)
-                })
-                .collect(),
+            DynamicsTerminator::SquareRoot => {
+                // the fraction is taken at the complex energy: its line is
+                // the Lorentzian alone
+                let Broadening::Lorentzian(eta) = opts.broadening else {
+                    return Err(Error::InvalidInput(format!(
+                        "{}: the square-root terminator broadens Lorentzian, the fraction being taken at the complex energy",
+                        call.caller
+                    )));
+                };
+                call.omega
+                    .iter()
+                    .map(|&omega| {
+                        let z = Complex::new(omega + energy, eta);
+                        let g = continued(
+                            space.alphas(),
+                            space.betas(),
+                            weight.re,
+                            z,
+                            DynamicsTerminator::SquareRoot,
+                        );
+                        Complex::from(-g.im / PI)
+                    })
+                    .collect()
+            }
         },
-        // the cross case: the resolvent between `w` and `v` across the
-        // real axis
+        // the cross case: the lines of the Ritz states between `w` and `v`
         Some(w) => {
             let (theta, vectors) = space.eigen()?;
             // `w` on the basis of `v`, then on the Ritz vectors
@@ -193,23 +205,20 @@ pub(super) fn spectrum(
                 })
                 .collect();
             let start = space.norm();
-            let resolvent = |z: Complex| {
-                start
-                    * theta
-                        .iter()
-                        .enumerate()
-                        .map(|(j, &theta)| {
-                            vectors.get(0, j) * on_ritz[j].conj() / (z - Complex::from(theta))
-                        })
-                        .sum::<Complex>()
-            };
+            // `<j|v>` lies in the first basis vector alone
+            let strengths: Vec<Complex> = (0..theta.len())
+                .map(|j| start * vectors.get(0, j) * on_ritz[j].conj())
+                .collect();
             call.omega
                 .iter()
                 .map(|&omega| {
-                    let real = Complex::new(omega + energy, 0.0);
-                    let width = Complex::new(0.0, opts.broadening);
-                    (resolvent(real - width) - resolvent(real + width))
-                        / Complex::new(0.0, 2.0 * PI)
+                    strengths
+                        .iter()
+                        .zip(theta.iter())
+                        .map(|(&strength, &theta)| {
+                            strength.scale(line_at(omega - (theta - energy)))
+                        })
+                        .sum()
                 })
                 .collect()
         }

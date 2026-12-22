@@ -3,11 +3,12 @@
 // File    : src/models/mod.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : preset models: lattices, Hubbard, Kanamori, impurity,
-//           Heisenberg, Kondo, spin-boson and Wannier90 models
+//           Heisenberg, Holstein, Kondo and spin-boson models
 //
 
 mod boson;
 mod exchange;
+mod holstein;
 mod hopping;
 mod hubbard;
 mod impurity;
@@ -17,7 +18,6 @@ mod lattice;
 mod local;
 mod model;
 mod spin;
-mod wannier90;
 
 pub use exchange::Exchange;
 pub use hopping::{Hopping, bond_kinetic, lattice_current};
@@ -30,10 +30,10 @@ pub use lattice::{Bond, Lattice};
 pub use local::LocalHamiltonian;
 pub use model::Model;
 pub use spin::Heisenberg;
-pub use wannier90::WannierHr;
 
 pub use boson::spin_boson_model;
 pub use exchange::heisenberg_lattice;
+pub use holstein::holstein_cluster;
 pub use hubbard::{
     hubbard_atom, hubbard_chain, hubbard_cluster, hubbard_dimer, hubbard_lattice, tj_lattice,
 };
@@ -41,7 +41,6 @@ pub use impurity::impurity_model;
 pub use kanamori::{kanamori_cluster, kanamori_offdiag_terms};
 pub use kondo::{kondo_lattice, kondo_model};
 pub use spin::heisenberg_model;
-pub use wannier90::wannier_hr_to_expr;
 
 pub(crate) use hopping::current_at;
 

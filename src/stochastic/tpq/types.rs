@@ -12,7 +12,7 @@ use crate::basis::Space;
 use crate::error::Error;
 use crate::ops::Expr;
 
-use crate::budget::DENSE_BUDGET;
+use crate::budget::VECTOR_BUDGET;
 
 use crate::krylov::{Limits, SampleEstimate, StartKind};
 use crate::stochastic::draw::Draw;
@@ -53,14 +53,14 @@ pub struct TpqOpts {
 
 impl Default for TpqOpts {
     /// One Gaussian start vector per block, two hundred Krylov vectors,
-    /// the seed `1`, the dense budget, no state kept.
+    /// the seed `1`, the budget of the vectors, no state kept.
     fn default() -> Self {
         Self {
             start: StartKind::Random,
             samples: 1,
             krylov: 200,
             seed: 1,
-            budget: DENSE_BUDGET,
+            budget: VECTOR_BUDGET,
             keep: None,
         }
     }

@@ -23,7 +23,9 @@ use rusted::dmft::{DmftHistory, DmftOpts};
 use rusted::error::Error;
 use rusted::greens::LehmannOpts;
 use rusted::lineshape::{Broadening, LineWidth};
-use rusted::models::{Heisenberg, KanamoriParams, Model};
+use rusted::models::{
+    BathCoupling, Heisenberg, KanamoriParams, LocalHamiltonian, Model, PhononCoupling, PhononSpec,
+};
 use rusted::ops::{Elem, Expr, Term};
 use rusted::realtime::SpectralQuench;
 use rusted::solver::{
@@ -32,7 +34,7 @@ use rusted::solver::{
 };
 use rusted::spectroscopy::{
     IncidentLight, PolarizationAnalyzer, RixsOpts, ScatteringGeometry, Transition, TransitionKind,
-    XasOpts,
+    ValenceShell, XasOpts,
 };
 
 use fir::testing::is_close;
@@ -290,6 +292,81 @@ fn impurity_model(args: &[&str]) -> Model {
                 real_of(args, "--j", "0.6"),
             )
         }),
+        "impurity" => {
+            let (orbitals, kanamori) = (
+                count_of(args, "--orbitals", "3"),
+                value(args, "--kanamori") == Some("true"),
+            );
+            let (j, delta, bz) = (
+                real_of(args, "--j", "0.6"),
+                real_of(args, "--delta", "0.0"),
+                real_of(args, "--bz", "0.0"),
+            );
+            let ham = match orbitals {
+                1 => LocalHamiltonian::SingleBand {
+                    mu,
+                    u,
+                    eps_up: real_of(args, "--eps-up", "0.0"),
+                    eps_do: real_of(args, "--eps-do", "0.0"),
+                },
+                2 if kanamori => LocalHamiltonian::TwoBandKanamori {
+                    mu,
+                    u,
+                    j,
+                    delta,
+                    bz,
+                },
+                2 => LocalHamiltonian::TwoBand {
+                    mu,
+                    u,
+                    j,
+                    delta,
+                    bz,
+                },
+                3 if kanamori => LocalHamiltonian::ThreeBandKanamori {
+                    mu,
+                    u,
+                    j,
+                    delta,
+                    bz,
+                },
+                _ => LocalHamiltonian::ThreeBand {
+                    mu,
+                    u,
+                    j,
+                    delta,
+                    bz,
+                },
+            };
+            let levels: Vec<BathCoupling> = value(args, "--bath")
+                .unwrap_or("")
+                .split(',')
+                .filter(|text| !text.is_empty())
+                .map(|text| {
+                    let mut parts = text.split(':');
+                    let imp_mode: usize = parts.next().expect("a mode").parse().expect("a mode");
+                    let eps: f64 = parts.next().expect("an energy").parse().expect("an energy");
+                    let v: f64 = parts
+                        .next()
+                        .expect("a hybridization")
+                        .parse()
+                        .expect("a hybridization");
+                    BathCoupling { imp_mode, eps, v }
+                })
+                .collect();
+            let nph = count_of(args, "--phonon-nph", "0");
+            let phonon = (nph > 0).then(|| PhononSpec {
+                nph,
+                omega: real_of(args, "--phonon-omega", "1.0"),
+                couplings: vec![PhononCoupling {
+                    ops: (0..2 * ham.norb())
+                        .flat_map(|mode| [(mode, true), (mode, false)])
+                        .collect(),
+                    lambda: real_of(args, "--phonon-g", "0.0"),
+                }],
+            });
+            rusted::models::impurity_model(&ham, &levels, phonon.as_ref())
+        }
         other => panic!("no model {other}"),
     }
     .expect("the model")
@@ -314,8 +391,22 @@ fn impurity_is_the_library(args: &[&str]) {
         real_of(args, "--omega-min", "-6.0"),
         real_of(args, "--omega-max", "6.0"),
     );
-    let modes: Vec<FactorId> = (0..model.space.n_factors()).map(FactorId::new).collect();
-    let blocks = number_blocks(&model.space, modes.len());
+    // a column per fermionic mode; the phonon is the bosonic factor, and
+    // the reference is then the whole space in one block
+    let phonon = (0..model.space.n_factors())
+        .map(FactorId::new)
+        .find(|&id| matches!(model.space.factor(id), Factor::Boson { .. }));
+    let modes: Vec<FactorId> = (0..model.space.n_factors())
+        .map(FactorId::new)
+        .filter(|&id| matches!(model.space.factor(id), Factor::Fermion { .. }))
+        .collect();
+    let blocks = if phonon.is_some() {
+        vec![BlockBasis::Fock(
+            Sector::new(&model.space, &[]).expect("the whole space"),
+        )]
+    } else {
+        number_blocks(&model.space, modes.len())
+    };
     let dense = diagonalize(
         &model.hamiltonian,
         &model.space,
@@ -347,6 +438,11 @@ fn impurity_is_the_library(args: &[&str]) {
         .map(|&mode| state.n(mode).expect("an occupation"))
         .collect();
     close_vectors(&out.numbers("occupation"), &expected, "the occupations");
+    if let Some(boson) = phonon {
+        let number = Expr::new(Complex::ONE, vec![Elem::Number(boson)]);
+        let expected = state.expectation(&number).expect("the phonon number");
+        close(out.numbers("phonon")[0], expected.re, "the phonon number");
+    }
     // the Green's functions and the spectral function, a column per mode
     let opts = LehmannOpts {
         channels: modes.iter().map(|&mode| (mode, mode)).collect(),
@@ -447,6 +543,58 @@ fn the_impurity_executable_is_the_library() {
             "0.6",
             "--mu",
             "2.4",
+        ][..],
+        // the impurity with bath levels, with a phonon, and with the full
+        // Kanamori interaction
+        &[
+            "--model",
+            "impurity",
+            "--orbitals",
+            "1",
+            "--u",
+            "3",
+            "--mu",
+            "1.5",
+            "--bath",
+            "0:-0.8:0.5,1:-0.8:0.5",
+        ][..],
+        &[
+            "--model",
+            "impurity",
+            "--orbitals",
+            "1",
+            "--u",
+            "2",
+            "--mu",
+            "1",
+            "--bath",
+            "0:0.3:0.4,1:0.3:0.4",
+            "--phonon-nph",
+            "4",
+            "--phonon-omega",
+            "0.9",
+            "--phonon-g",
+            "0.6",
+        ][..],
+        &[
+            "--model",
+            "impurity",
+            "--orbitals",
+            "2",
+            "--kanamori",
+            "true",
+            "--u",
+            "3",
+            "--j",
+            "0.5",
+            "--delta",
+            "0.4",
+            "--bz",
+            "0.1",
+            "--mu",
+            "2",
+            "--bath",
+            "0:-0.5:0.6,2:-0.5:0.6",
         ][..],
     ] {
         let args: Vec<&str> = model.iter().chain(&grid).copied().collect();
@@ -664,6 +812,7 @@ fn ion() -> (Space, Expr, Transition, Vec<Vec<FactorId>>, Vec<usize>) {
         kind: TransitionKind::Dipole {
             radial: radial(1, 2),
         },
+        valence_shell: ValenceShell::Complete,
     };
     (space, h, transition, vec![valence], vec![8])
 }

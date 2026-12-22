@@ -21,7 +21,7 @@ pub enum Kind {
     /// A text.
     Text,
 
-    /// Texts separated by commas.
+    /// Texts separated by commas, none for an empty text.
     List,
 }
 
@@ -175,6 +175,10 @@ fn read(key: &Key, text: &str) -> Result<Value, String> {
         },
         Kind::Text => Ok(Value::Text(text.to_owned())),
         Kind::List => {
+            // the empty text is the empty list
+            if text.is_empty() {
+                return Ok(Value::List(Vec::new()));
+            }
             let parts: Vec<&str> = text.split(',').map(str::trim).collect();
             if parts.iter().any(|part| part.is_empty()) {
                 return Err(refuse("a list without an empty entry"));
@@ -245,6 +249,10 @@ pub fn usage(program: &str, keys: &[Key], about: &str) -> String {
             Kind::List => "text,text,...",
         };
         let default = match key.default {
+            // the empty list, an optional one
+            Some(default) if default.is_empty() && key.kind == Kind::List => {
+                "default none".to_owned()
+            }
             Some(default) => format!("default {default}"),
             None => "required".to_owned(),
         };
@@ -267,6 +275,7 @@ mod tests {
         key("scale", Kind::Float, None, "a number that must be given"),
         key("name", Kind::Text, Some("atom"), "a text"),
         key("list", Kind::List, Some("a,b"), "texts"),
+        key("none", Kind::List, Some(""), "an optional list"),
     ];
 
     /// The command line of the texts.
@@ -331,7 +340,22 @@ mod tests {
         assert!(text.contains("  --scale <float>  (required)  a number that must be given\n"));
         assert!(text.contains("  --name <text>  (default atom)  a text\n"));
         assert!(text.contains("  --list <text,text,...>  (default a,b)  texts\n"));
+        assert!(text.contains("  --none <text,text,...>  (default none)  an optional list\n"));
         assert!(text.ends_with("\n  --help  this text\n"));
+    }
+
+    /// The empty text is the empty list, the default of an optional list
+    /// and on the command line; an entry left empty is still refused.
+    #[test]
+    fn the_empty_text_is_the_empty_list() {
+        let settings = parsed(&["--scale", "1"])
+            .expect("the command line")
+            .expect("settings");
+        assert!(settings.list("none").expect("a list").is_empty());
+        let settings = parsed(&["--scale", "1", "--none", ""])
+            .expect("the command line")
+            .expect("settings");
+        assert!(settings.list("none").expect("a list").is_empty());
     }
 
     /// What cannot be taken is refused.

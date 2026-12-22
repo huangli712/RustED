@@ -32,9 +32,10 @@
 // bar and its `soc` list, as the file holds them: the zeros EDRIXS pads
 // on the right are not written. A line `edge` holds the name of an edge,
 // its `ene`, a bar and its `gamma`: one number each, or two for a merged
-// edge such as `L23`, which holds `L2` then `L3`. Two edges, `O45` of
-// `U` and of `Pu`, hold two energies and one width. Every entry of the
-// files is kept.
+// edge such as `L23`, which holds `L2` then `L3`. Every entry of the
+// files is kept as the files hold it, but `O45` of `Pu` and of `U`: the
+// files give the merged edge one width for its two energies, the width
+// `O4` and `O5` share, and the table writes it twice, one a line.
 //
 // Check
 // -----
@@ -42,7 +43,9 @@
 // `edrixs.atom_data`, since removed from the repository. A second run of
 // the script read the table back and compared it with the files value by
 // value; on 2026-12-09 it reported `0 differences` over 62 elements,
-// 11,876 configurations and 1,411 edges.
+// 11,876 configurations and 1,411 edges. The two widths of `O45` of
+// `Pu` and `U` were repeated on 2026-12-22: the two entries a new run
+// of the comparison would report.
 //
 
 /// The table of atomic data from EDRIXS, the lines of the file

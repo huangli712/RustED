@@ -14,6 +14,7 @@ use crate::dense::Matrix;
 use crate::error::Error;
 use crate::iterative::EigensolverOpts;
 use crate::ops::{Elem, Expr};
+use crate::solver::problem::ImpurityProblem;
 use crate::solver::{ImpurityInput, ImpurityOutput, ImpuritySolver};
 use crate::sparse::Csr;
 
@@ -21,7 +22,7 @@ use crate::greens::iomega;
 use crate::iterative::lanczos;
 use crate::ops::apply_elem;
 use crate::solver::dyson::output;
-use crate::solver::problem::{build, seed};
+use crate::solver::problem::{impurity_problem, seed};
 use crate::vector::orthogonalize;
 
 /// The Ritz residual asked of the ground state.
@@ -83,7 +84,12 @@ impl ImpuritySolver for GroundStateSolver {
                 "GroundStateSolver: positive steps, search and degeneracy".to_owned(),
             ));
         }
-        let (space, hamiltonian, baths, matrix_bath) = build(input)?;
+        let ImpurityProblem {
+            space,
+            hamiltonian,
+            baths,
+            matrix_bath,
+        } = impurity_problem(input)?;
         let ensemble = Sector::new(&space, input.ensemble)?;
         if ensemble.is_empty() {
             return Err(Error::InvalidInput(

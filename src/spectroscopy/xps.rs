@@ -5,14 +5,17 @@
 // Purpose : the core-level photoemission spectrum
 //
 
+use fir::complex::Complex;
+
 use crate::diagonalization::{Diagonalized, ThermalState};
 use crate::error::Error;
 use crate::lineshape::Broadening;
 use crate::ops::{Elem, Expr};
-use crate::spectroscopy::SpectralCurve;
+use crate::spectroscopy::{SpectralCurve, TransientState};
 
 use crate::lineshape::line;
 use crate::spectroscopy::common::{check_common, check_grid, collect};
+use crate::spectroscopy::transient::coherence;
 
 /// The options of a core-level photoemission spectrum.
 #[derive(Clone, Debug)]
@@ -92,6 +95,70 @@ pub fn xps(
     })
 }
 
+/// The transient core-level photoemission spectrum of the density
+/// matrix `rho`: the amplitudes of `xps`, `<f| c_core |n>` between every
+/// initial eigenstate `n` of the blocks of the spectrum of `rho` and
+/// every final eigenstate `f`, are carried by the whole density matrix
+/// and not by populations alone, and the line shape enters as the real
+/// amplitude `g = sqrt(L)` on the path `(n, f)`,
+/// `I(Omega) = sum_c sum_f sum_{n n'} <f| c_core |n> rho_{n n'} conj(<f|
+/// c_core |n'>) g(Omega - edge - E_f + E_n) g(Omega - edge - E_f +
+/// E_{n'})`: the paths towards one final state interfere, the model of
+/// `rixs_transient`; the phases the line shape leaves open are fixed by
+/// it. The channels add incoherently. The `cutoff` is not applied: a
+/// coherence carries the weight of both of its states. For a diagonal
+/// `rho` this is `xps` without any cutoff.
+///
+/// # Errors
+/// Returns the errors of `xps` about the options and the removals, their
+/// messages headed by `xps:`, `Error::InvalidInput` for a
+/// `final_spectrum` of another space than the spectrum of `rho`, and the
+/// errors of `Diagonalized::cross` for an operator that maps a state
+/// outside the blocks of `final_spectrum`.
+pub fn xps_transient(
+    rho: &TransientState,
+    final_spectrum: &Diagonalized,
+    cores: &[Expr],
+    opts: &XpsOpts,
+) -> Result<SpectralCurve, Error> {
+    check(cores, opts)?;
+    let first = rho.spectrum();
+    if first.space != final_spectrum.space {
+        return Err(Error::InvalidInput(
+            "xps_transient: the states without a core hole and the final states do not come from the same space"
+                .to_owned(),
+        ));
+    }
+    let mut intensity = vec![0.0; opts.omega.len()];
+    // the amplitude of one final state towards every initial eigenstate,
+    // at one energy
+    let mut row = Vec::new();
+    for core in cores {
+        for (p, block) in first.blocks().iter().enumerate() {
+            let density = rho.rho(p).expect("a block of the spectrum");
+            for (q, matrix) in first.cross(final_spectrum, core, p, 0.0)? {
+                let target = &final_spectrum.blocks()[q];
+                for (f, &final_energy) in target.evals.iter().enumerate() {
+                    for (i, &omega) in opts.omega.iter().enumerate() {
+                        row.clear();
+                        for (n, &initial) in block.evals.iter().enumerate() {
+                            // `g(Omega - edge - E_f + E_n)` on the path `(n, f)`
+                            let shape =
+                                line(opts.broadening, omega - opts.edge - final_energy + initial);
+                            row.push(matrix.get(f, n) * Complex::from(shape.sqrt()));
+                        }
+                        intensity[i] += coherence(density, &row);
+                    }
+                }
+            }
+        }
+    }
+    Ok(SpectralCurve {
+        omega: opts.omega.clone(),
+        intensity,
+    })
+}
+
 /// The options and the removals are usable; the messages name the
 /// spectrum.
 ///
@@ -134,13 +201,17 @@ fn check(cores: &[Expr], opts: &XpsOpts) -> Result<(), Error> {
 mod tests {
     use super::*;
 
+    use std::f64::consts::FRAC_1_SQRT_2;
+
     use fir::complex::Complex;
+    use fir::math::max_abs_diff_real;
     use fir::toml::{Table, Value, parse};
 
     use crate::atomic::{CoulombTensor, InterShell, SlaterShell, SlaterShells};
     use crate::basis::{Factor, FactorId, Sector, Space, Spin};
     use crate::blocks::BlockBasis;
-    use crate::diagonalization::DiagOpts;
+    use crate::dense::Matrix;
+    use crate::diagonalization::{BlockSpectrum, DiagOpts, Diagonalized};
     use crate::models::{Hopping, Lattice};
     use crate::ops::Term;
     use crate::testing::{entry, list, table};
@@ -565,6 +636,194 @@ mod tests {
         .expect("xps");
         let worst = miss(&thin.intensity, &lorentzian(0.2).intensity, 0.0, 0.0);
         assert!(worst <= 1e-4 * peak, "{worst} against the peak {peak}");
+    }
+
+    /// The transient photoemission of the density matrix built from the
+    /// eigenstates of the initial spectrum with their Boltzmann weights,
+    /// a diagonal density matrix, is the photoemission `xps` of the
+    /// thermal state without any state cut off, for the ring and the
+    /// impurity and under the three line shapes.
+    #[test]
+    fn a_diagonal_density_matrix_is_the_thermal_spectrum() {
+        for impurity_case in [false, true] {
+            let (initial, last, cores) = case(impurity_case, 3.0);
+            let z = initial.shifted_partition_function();
+            let mut states = Vec::new();
+            for (b, block) in initial.diagonalized().blocks().iter().enumerate() {
+                for (m, &weight) in initial.weights(b).iter().enumerate() {
+                    // the eigenstate `m` in the basis of the block
+                    let psi: Vec<Complex> = (0..block.evecs.nrows())
+                        .map(|r| block.evecs.get(r, m))
+                        .collect();
+                    states.push((weight / z, b, psi));
+                }
+            }
+            let rho = TransientState::from_states(initial.diagonalized().clone(), states)
+                .expect("the transient state");
+            let all = lines(&initial, &last, &cores, 0.0);
+            let grid = wide(
+                all.first().expect("a line").0 - 1.0,
+                all.last().expect("a line").0 + 1.0,
+            );
+            for broadening in [
+                Broadening::Lorentzian(0.3),
+                Broadening::Gaussian(0.2),
+                Broadening::Voigt {
+                    sigma: 0.15,
+                    gamma: 0.1,
+                },
+            ] {
+                let opts = XpsOpts {
+                    omega: grid.clone(),
+                    edge: 0.0,
+                    cutoff: 0.0,
+                    broadening,
+                };
+                let found = xps_transient(&rho, &last, &cores, &opts).expect("the transient");
+                let expected = xps(&initial, &last, &cores, &opts).expect("xps");
+                let gap = max_abs_diff_real(&found.intensity, &expected.intensity);
+                assert!(
+                    gap <= 1e-12,
+                    "the impurity {impurity_case}, {broadening:?}: {gap:e}"
+                );
+            }
+        }
+    }
+
+    /// The transient photoemission of a coherent superposition of two
+    /// eigenstates of the initial block of the ring is the sum over the
+    /// final states of the squared amplitude of the removed state, the
+    /// paths of the two components interfering.
+    #[test]
+    fn a_coherent_state_interferes() {
+        let (initial, last, cores) = case(false, 3.0);
+        let spectrum = initial.diagonalized();
+        let block = &spectrum.blocks()[0];
+        // `( |0> + i |1> ) / sqrt 2` in the basis of the block
+        let amplitudes = [
+            Complex::from(FRAC_1_SQRT_2),
+            Complex::I * Complex::from(FRAC_1_SQRT_2),
+        ];
+        let mut psi = vec![Complex::ZERO; block.evecs.nrows()];
+        for (r, x) in psi.iter_mut().enumerate() {
+            for (m, &a) in amplitudes.iter().enumerate() {
+                *x += block.evecs.get(r, m) * a;
+            }
+        }
+        let rho = TransientState::from_states(spectrum.clone(), vec![(1.0, 0, psi)])
+            .expect("the transient state");
+        let grid: Vec<f64> = (-300..=300).map(|i| 0.01 * i as f64).collect();
+        let opts = XpsOpts {
+            omega: grid.clone(),
+            edge: 0.0,
+            cutoff: 0.0,
+            broadening: Broadening::Lorentzian(0.4),
+        };
+        let found = xps_transient(&rho, &last, &cores, &opts).expect("the transient");
+        for (i, &omega) in grid.iter().enumerate() {
+            let mut expected = 0.0;
+            for core in &cores {
+                for (q, matrix) in spectrum.cross(&last, core, 0, 0.0).expect("cross") {
+                    let target = &last.blocks()[q];
+                    for (f, &energy) in target.evals.iter().enumerate() {
+                        let mut amplitude = Complex::ZERO;
+                        for (n, &a) in amplitudes.iter().enumerate() {
+                            let position = energy - block.evals[n];
+                            amplitude += matrix.get(f, n)
+                                * a
+                                * Complex::from(line(opts.broadening, omega - position).sqrt());
+                        }
+                        expected += amplitude.abs_sqr();
+                    }
+                }
+            }
+            let gap = (found.intensity[i] - expected).abs();
+            assert!(gap <= 1e-12, "Omega = {omega}: {gap:e}");
+        }
+    }
+
+    /// A state is refused that lies on a block the spectrum does not
+    /// have, that has not one amplitude per state of its block, that is
+    /// not finite and that carries a negative weight, and a state with a
+    /// part outside the eigenvectors its block keeps: the block of the
+    /// ring with its two highest eigenvectors replaced by the lowest one
+    /// here, a spectrum `diagonalize` never gives, every eigenstate of a
+    /// block being kept. A state of the eigenvectors kept passes, on the
+    /// full spectrum, and the weights are the trace of the density
+    /// matrices.
+    #[test]
+    fn bad_states_are_refused() {
+        let (initial, _, _) = case(false, 3.0);
+        let full = initial.diagonalized();
+        let block = &full.blocks()[0];
+        let n = block.evals.len();
+        assert_eq!(n, 6);
+        let state = |m: usize| -> Vec<Complex> {
+            (0..block.evecs.nrows())
+                .map(|r| block.evecs.get(r, m))
+                .collect()
+        };
+        // the block with its two highest eigenvectors replaced by the
+        // lowest one
+        let mut data = Vec::with_capacity(n * n);
+        for r in 0..n {
+            for k in 0..n {
+                data.push(block.evecs.get(r, if k < n - 2 { k } else { 0 }));
+            }
+        }
+        let spanned = Diagonalized::from_blocks(
+            full.space.clone(),
+            vec![BlockSpectrum {
+                basis: block.basis.clone(),
+                evals: block.evals.clone(),
+                evecs: Matrix::from_vec(n, n, data),
+            }],
+        );
+        let refused = |states: Vec<(f64, usize, Vec<Complex>)>, what: String| {
+            match TransientState::from_states(spanned.clone(), states) {
+                Err(Error::InvalidInput(message)) => {
+                    assert!(
+                        message.starts_with("TransientState::from_states: the state")
+                            && message.contains(&what),
+                        "{message}"
+                    );
+                }
+                other => panic!("refused, got {other:?}"),
+            }
+        };
+        refused(
+            vec![(1.0, 1, state(0))],
+            "lies on the block 1 of 1 blocks".to_owned(),
+        );
+        refused(
+            vec![(1.0, 0, vec![Complex::ONE; n + 1])],
+            format!("has {} amplitudes for the {n} states", n + 1),
+        );
+        refused(
+            vec![(1.0, 0, vec![Complex::new(f64::NAN, 0.0); n])],
+            "holds an entry that is not finite".to_owned(),
+        );
+        refused(
+            vec![(-1.0, 0, state(0))],
+            "a weight that is not finite or negative".to_owned(),
+        );
+        refused(
+            vec![(1.0, 0, state(n - 1))],
+            "lies partly outside the eigenvectors".to_owned(),
+        );
+        // a state of the eigenvectors kept passes, and the weights are the
+        // trace of the density matrices
+        let rho = TransientState::from_states(
+            full.clone(),
+            vec![(0.25, 0, state(0)), (0.5, 0, state(1))],
+        )
+        .expect("the transient state");
+        let density = rho.rho(0).expect("a block");
+        assert_eq!(density.ncols(), n);
+        assert!((density.get(0, 0).re - 0.25).abs() <= 1e-14);
+        assert!((density.get(1, 1).re - 0.5).abs() <= 1e-14);
+        let trace: f64 = (0..n).map(|k| density.get(k, k).re).sum();
+        assert!((trace - 0.75).abs() <= 1e-14, "{trace:e}");
     }
 
     /// What cannot serve is refused, the messages naming the spectrum:

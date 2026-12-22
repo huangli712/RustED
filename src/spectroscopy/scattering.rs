@@ -167,15 +167,7 @@ pub fn rixs_lanczos(
     lanczos: &ResolventOpts,
 ) -> Result<SpectralCurve2D, Error> {
     check(opts)?;
-    let path = Path::new(
-        initial,
-        h_hole,
-        space,
-        hole_blocks,
-        opts.edge,
-        opts.gamma_h,
-        *lanczos,
-    )?;
+    let path = Path::new(initial, h_hole, space, hole_blocks, opts.edge, *lanczos)?;
     let emission = Emission::new(&path, d_out)?;
     let first = initial.diagonalized();
     let z = initial.shifted_partition_function();
@@ -188,7 +180,7 @@ pub fn rixs_lanczos(
                 continue;
             }
             let energy = block.evals[m];
-            let shifts = path.shifts(&opts.omega_in, energy);
+            let shifts = path.shifts(&opts.omega_in, energy, opts.gamma_h);
             let (_, solutions) =
                 path.propagated(&absorption, &block.basis, &block.evecs, m, &shifts)?;
             for (i, x) in solutions.iter().enumerate() {

@@ -12,7 +12,7 @@ use crate::error::Error;
 use crate::iterative::EigensolverOpts;
 use crate::ops::Expr;
 
-use crate::budget::DENSE_BUDGET;
+use crate::budget::VECTOR_BUDGET;
 
 use crate::krylov::{Limits, SampleEstimate};
 use crate::stochastic::draw::Draw;
@@ -59,7 +59,7 @@ pub struct LtlmOpts {
 impl Default for LtlmOpts {
     /// The cutoff `1e-9`, twenty low states and twenty start vectors per
     /// block, two hundred Krylov vectors, the seed `1`, the default
-    /// options of the Lanczos searches and the dense budget.
+    /// options of the Lanczos searches and the budget of the vectors.
     fn default() -> Self {
         Self {
             cutoff: 1e-9,
@@ -68,7 +68,7 @@ impl Default for LtlmOpts {
             samples: 20,
             krylov: 200,
             seed: 1,
-            budget: DENSE_BUDGET,
+            budget: VECTOR_BUDGET,
         }
     }
 }

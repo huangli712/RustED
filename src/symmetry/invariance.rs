@@ -103,11 +103,15 @@ mod tests {
             &model.space,
             &model.hamiltonian,
             &symmetries,
-            &[SymmetryMethod::Su2, SymmetryMethod::Involution],
+            &[
+                SymmetryMethod::Su2,
+                SymmetryMethod::Translation,
+                SymmetryMethod::DihedralGroup,
+            ],
         )
         .expect_err("not in the table");
         assert!(
-            err.to_string().ends_with("fall back to [Involution]"),
+            err.to_string().ends_with("fall back to [Su2, Translation]"),
             "{err}"
         );
         let methods = [SymmetryMethod::Numbers, SymmetryMethod::DihedralGroup];

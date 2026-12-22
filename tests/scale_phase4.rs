@@ -248,6 +248,7 @@ fn quench(case: &'static str, sites: usize, states: usize, budget: usize, entrop
         },
         krylov: KRYLOV,
         tolerance: 1e-12,
+        keep_state: false,
     };
     let out = evolve_quench(
         &space,

@@ -110,8 +110,7 @@ pub fn edge_data(element: &str, edge: &str) -> Result<(f64, f64), Error> {
 /// # Errors
 /// Returns `Error::InvalidInput` for an element or an edge the table
 /// does not hold, and for an edge whose energies and widths are not as
-/// many: `O45` of `U` and of `Pu` hold two energies and one width in
-/// the files, and no line of theirs is given.
+/// many, none in the table: no line of such an edge is given.
 pub fn edge_data_all(element: &str, edge: &str) -> Result<Vec<(f64, f64)>, Error> {
     let found = find(element, "edge_data_all")?;
     let record = found
@@ -328,7 +327,7 @@ mod tests {
         let table = parse(TEXT).expect("the table is well formed");
         assert_eq!(table.elements.len(), 62);
         assert_eq!(atomic_elements(), table.symbols.as_slice());
-        let (mut keys, mut edges, mut unpaired) = (0, 0, 0);
+        let (mut keys, mut edges) = (0, 0);
         for element in &table.elements {
             let found = atom_keys(element.name).expect("the keys");
             assert_eq!(found.len(), element.data.len(), "{}", element.name);
@@ -363,26 +362,20 @@ mod tests {
                 found.shells().expect("the shells");
             }
             for record in &element.edges {
-                let paired = edge_data_all(element.name, record.key);
-                if record.before.len() == record.after.len() {
-                    let all = paired.expect("the edge");
-                    assert_eq!(
-                        all.len(),
-                        record.before.len(),
-                        "{} {}",
-                        element.name,
-                        record.key
-                    );
-                } else {
-                    // two edges of the files hold two energies and one width
-                    assert!(paired.is_err(), "{} {}", element.name, record.key);
-                    unpaired += 1;
-                }
+                // every edge pairs an energy with a width
+                let all = edge_data_all(element.name, record.key)
+                    .unwrap_or_else(|what| panic!("{} {}: {what}", element.name, record.key));
+                assert_eq!(
+                    all.len(),
+                    record.before.len(),
+                    "{} {}",
+                    element.name,
+                    record.key
+                );
             }
         }
         assert_eq!(keys, 11_876);
         assert_eq!(edges, 1_411);
-        assert_eq!(unpaired, 2, "the edges that pair with nothing");
         let mut names: Vec<&str> = table
             .elements
             .iter()
@@ -458,28 +451,47 @@ mod tests {
         assert_eq!(edge_data("Ni", "L23").expect("Ni L23"), (870.0, 1.4));
     }
 
-    /// The two edges of the files that hold two energies and one
-    /// width, `O45` of `U` and of `Pu`: kept in the table as they are
-    /// and refused by the reader, which pairs an energy with a width.
+    /// A merged edge holds two energies and two widths, those of its two
+    /// lines in their order: `L23` is `L2` then `L3`. `O45` of `Pu` and of
+    /// `U` holds one width in the files of EDRIXS; the table gives them
+    /// the width of their lines twice.
     #[test]
-    fn the_edges_that_pair_with_nothing() {
+    fn the_merged_edges_are_their_lines() {
         let table = parse(TEXT).expect("the table is well formed");
-        for (element, energies) in [("Pu", [113.0, 102.0]), ("U", [102.8, 94.2])] {
-            let found = table.element(element).expect("the element");
-            let record = found
-                .edges
-                .iter()
-                .find(|record| record.key == "O45")
-                .expect("the edge");
-            assert_eq!(record.before, energies, "{element}");
-            assert_eq!(record.after, [0.1], "{element}");
-            for refused in [
-                edge_data_all(element, "O45").map(|_| ()),
-                edge_data(element, "O45").map(|_| ()),
-            ] {
-                assert!(matches!(refused, Err(Error::InvalidInput(_))), "{element}");
+        let mut merged = 0;
+        for element in &table.elements {
+            for record in &element.edges {
+                // a merged edge is named by its shell and its two lines
+                if record.key.len() != 3 {
+                    continue;
+                }
+                let (shell, lines) = record.key.split_at(1);
+                let (one, other) = lines.split_at(1);
+                merged += 1;
+                let all = edge_data_all(element.name, record.key).expect("the merged edge");
+                assert_eq!(all.len(), 2, "{} {}", element.name, record.key);
+                for (part, &(energy, width)) in [one, other].into_iter().zip(&all) {
+                    let line = format!("{shell}{part}");
+                    assert_eq!(
+                        edge_data(element.name, &line).expect("the line"),
+                        (energy, width),
+                        "{} {}: the line {line}",
+                        element.name,
+                        record.key
+                    );
+                }
             }
         }
+        assert_eq!(merged, 375);
+        // the two edges whose width the files give once
+        assert_eq!(
+            edge_data_all("Pu", "O45").expect("Pu O45"),
+            [(113.0, 0.1), (102.0, 0.1)]
+        );
+        assert_eq!(
+            edge_data_all("U", "O45").expect("U O45"),
+            [(102.8, 0.1), (94.2, 0.1)]
+        );
     }
 
     /// An element, a configuration or an edge the table does not hold

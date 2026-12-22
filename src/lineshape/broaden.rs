@@ -18,7 +18,7 @@ use crate::lineshape::faddeeva;
 
 /// The line shape of the absorption and the emission spectra, of unit
 /// integral.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Broadening {
     /// A Lorentzian of the half width `eta`,
     /// `(eta / pi) / (x^2 + eta^2)`.

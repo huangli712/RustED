@@ -25,23 +25,24 @@ const DEGENERACY: f64 = 1e-8;
 /// the ground level of the Hamiltonian `h` on the `blocks` of `space`,
 /// at every frequency of `omega`, in their order,
 ///
-/// `C_ba(omega) = sum_n p_n sum_m <n|b|m><m|a|n> L_eta(omega - (E_m - E_n))`,
+/// `C_ba(omega) = sum_n p_n sum_m <n|b|m><m|a|n> L(omega - (E_m - E_n))`,
 ///
 /// over the states `|n>` of the ground level, each with the weight
 /// `1 / g`: the level is that of `diagonalize_lowest` and of
 /// `PartialSpectrum::ground_level`, the partners of a degenerate level
-/// included. Every line is broadened with the Lorentzian `L_eta` of half
-/// width `opts.broadening`. With `b` unset it is the self-correlation
-/// of `a`, `<a^dag a>`, real and positive; `a` and `b` need not be
-/// Hermitian, and no Hermiticity is checked.
+/// included. Every line is broadened with the line shape `L` of
+/// `opts.broadening`, of unit integral. With `b` unset it is the
+/// self-correlation of `a`, `<a^dag a>`, real and positive; `a` and `b`
+/// need not be Hermitian, and no Hermiticity is checked.
 ///
 /// The vector `v_n = a|n>` is taken in the block `a` maps the block of
 /// the state into and `w_n = b^dag|n>` where `b` maps it: both blocks
 /// must be among the `blocks`. In one block the Krylov space of `v_n`
 /// under the Hamiltonian of that block, at most `opts.krylov` vectors,
 /// gives the function: from its spectral measure when `b` is unset, or
-/// from its continued fraction closed by `opts.terminator`, and from the
-/// resolvent between `w_n` and `v_n` across the real axis otherwise. In
+/// from its continued fraction closed by `opts.terminator`, the Lorentzian
+/// alone then, and from the lines of its Ritz states between `w_n` and
+/// `v_n` otherwise. In
 /// two different blocks the function is zero, the Hamiltonian mixing no
 /// blocks. A vector that is zero adds nothing.
 ///
@@ -50,7 +51,8 @@ const DEGENERACY: f64 = 1e-8;
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for no frequency or one that is not
-/// finite, a broadening that is not finite and positive, no Krylov
+/// finite, a broadening that is not finite and positive, a square-root
+/// terminator with a line shape that is not Lorentzian, no Krylov
 /// vector, a shard in `opts.lanczos`, a block that an operator maps the
 /// block of a state into and that is not among the `blocks`, and the
 /// errors of `diagonalize_lowest`, of `PartialSpectrum::ground_level`
