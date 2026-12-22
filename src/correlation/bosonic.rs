@@ -19,7 +19,7 @@ use crate::ops::{Elem, Expr};
 use crate::correlation::chains::{leading, leading_pairs, leading_to};
 
 #[cfg(feature = "parallel")]
-use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
+use crate::vector::par_map;
 
 /// The terms of a pair of blocks of the bosonic correlation functions.
 #[derive(Clone, Debug)]
@@ -105,10 +105,7 @@ impl Susceptibility {
             }
         }
         #[cfg(feature = "parallel")]
-        let out: Vec<Complex> = grid
-            .par_iter()
-            .map(|&tau| self.value(channel, tau))
-            .collect();
+        let out: Vec<Complex> = par_map(grid.len(), |k| self.value(channel, grid[k]));
         #[cfg(not(feature = "parallel"))]
         let out: Vec<Complex> = grid.iter().map(|&tau| self.value(channel, tau)).collect();
         Ok(out)
@@ -184,10 +181,7 @@ impl Susceptibility {
             })
             .collect();
         #[cfg(feature = "parallel")]
-        let out: Vec<Complex> = ns
-            .par_iter()
-            .map(|&n| self.value_at(channel, &smaller, n))
-            .collect();
+        let out: Vec<Complex> = par_map(ns.len(), |k| self.value_at(channel, &smaller, ns[k]));
         #[cfg(not(feature = "parallel"))]
         let out: Vec<Complex> = ns
             .iter()
