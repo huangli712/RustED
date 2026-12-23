@@ -334,8 +334,8 @@ fn sample_block(
     Ok(taken)
 }
 
-/// The start vectors of every non-empty block the `keep` names, in the
-/// order of the blocks and of their numbers.
+/// The start vectors of every block the `keep` names, in the order of
+/// the blocks and of their numbers.
 ///
 /// # Errors
 ///
@@ -348,7 +348,7 @@ pub(crate) fn take_blocks(
     cross: Option<&Expr>,
     keep: impl Fn(usize, usize) -> bool,
 ) -> Result<Vec<Sample>, Error> {
-    let count = blocks.iter().filter(|basis| !basis.is_empty()).count();
+    let count = blocks.len();
     let mut held = Held {
         kept: size_of::<Sample>()
             .checked_mul(count)
@@ -357,10 +357,7 @@ pub(crate) fn take_blocks(
         ..Held::default()
     };
     let mut samples = Vec::new();
-    for (b, basis) in blocks.iter().enumerate() {
-        if basis.is_empty() {
-            continue;
-        }
+    for b in 0..blocks.len() {
         let numbers: Vec<usize> = (0..call.opts.samples).filter(|i| keep(b, *i)).collect();
         if numbers.is_empty() {
             continue;

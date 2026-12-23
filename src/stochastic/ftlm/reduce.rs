@@ -228,7 +228,7 @@ pub(super) fn ftlm_reduction_bytes(
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` when no start vector is met, as `ftlm`
-/// does for blocks without a state, and `Error::CapacityExceeded` when
+/// does for a list without blocks, and `Error::CapacityExceeded` when
 /// the rows of the reduction, the covariance and the outputs do not fit
 /// beside what is held.
 pub(super) fn assemble(

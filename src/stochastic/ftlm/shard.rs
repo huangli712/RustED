@@ -19,6 +19,7 @@ use crate::budget::DENSE_BUDGET;
 
 use crate::krylov::{Held, Limits, StartKind};
 
+use crate::blocks::check_blocks;
 use crate::krylov::uncountable;
 
 #[cfg(test)]
@@ -83,8 +84,7 @@ struct FtlmManifest {
     /// The number of the states of the block.
     dim: usize,
 
-    /// The number of the start vectors of the block, none for a block
-    /// without a state.
+    /// The number of the start vectors of the block.
     count: usize,
 
     /// The kind of the start vectors.
@@ -151,8 +151,8 @@ impl<'a> Source<'a> for Gathered<'a> {
 }
 
 /// One shard of `ftlm`: the start vectors of the `(block, sample)` pairs
-/// the `shard` holds among those of the complete input, a non-empty
-/// block at the position `b` and the start vector number `i` when
+/// the `shard` holds among those of the complete input, a block at the
+/// position `b` and the start vector number `i` when
 /// `(b + i) % shard.count == shard.index`. Every start vector is the one
 /// of `ftlm` for the same `(seed, b, i)`, bit for bit, and the operators
 /// of a block are represented as `ftlm` represents them, so that
@@ -213,6 +213,7 @@ fn part_within(
         table: _,
     } = *call;
     check_ftlm(opts, betas)?;
+    check_blocks(blocks, "ftlm_part")?;
     // the identity of the run: every block of the input, its number of
     // start vectors and the kind of the start
     let manifest: Vec<FtlmManifest> = blocks
@@ -240,9 +241,6 @@ fn part_within(
     };
     let mut count = 0usize;
     for (b, basis) in blocks.iter().enumerate() {
-        if basis.is_empty() {
-            continue;
-        }
         let samples = Progression::of(b, manifest[b].count, shard);
         if samples.count > 0 {
             let (_, contributions) =

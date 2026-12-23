@@ -19,6 +19,7 @@ use crate::iterative::{tridiagonalize, tridiagonalize_free};
 use crate::krylov::{Held, Limits, Path, SampleEstimate, StartKind};
 use crate::stochastic::ftlm::types::{FtlmOpts, Run};
 
+use crate::blocks::check_blocks;
 use crate::krylov::{over, path, sample_peak, small_problem, uncountable};
 use crate::stochastic::ftlm::block::uniform_or_basis_start;
 use crate::stochastic::ftlm::types::{check_ftlm, note};
@@ -133,6 +134,7 @@ pub(super) fn tail_within(
     } = tail;
     let (e_ref, z_kept) = reference;
     check_ftlm(opts, &[beta])?;
+    check_blocks(blocks, "ftlm_tail")?;
     if above.len() != blocks.len() {
         return Err(Error::InvalidInput(format!(
             "ftlm_tail: {} thresholds for {} blocks",
@@ -149,9 +151,6 @@ pub(super) fn tail_within(
     let mut total = 0.0f64;
     let mut variance = 0.0f64;
     for (b, (basis, &threshold)) in blocks.iter().zip(above).enumerate() {
-        if basis.is_empty() {
-            continue;
-        }
         // the Hamiltonian of the block: the samples and the operator of
         // the block passed are released
         let (peak, resident) = held.allowances(limits)?;

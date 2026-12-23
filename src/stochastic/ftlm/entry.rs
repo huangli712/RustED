@@ -14,6 +14,7 @@ use crate::krylov::{Held, Limits, StartKind};
 use crate::stochastic::ftlm::reduce::Data;
 use crate::stochastic::ftlm::types::{Contribution, Ftlm, FtlmCall, FtlmOpts, Progression, Run};
 
+use crate::blocks::check_blocks;
 use crate::krylov::uncountable;
 use crate::stochastic::draw::samples_of;
 use crate::stochastic::ftlm::block::take_block_ftlm;
@@ -55,7 +56,7 @@ use crate::krylov::at_once;
 /// # Errors
 /// Returns `Error::InvalidInput` for no Krylov vector, fewer than two
 /// samples for `StartKind::Random`, an inverse
-/// temperature that is not finite and non-negative and blocks without a
+/// temperature that is not finite and non-negative and a block without a
 /// state; `Error::HermiticityViolation` when `h` or an observable is not
 /// Hermitian on a block or leaves it; `Error::CapacityExceeded` when
 /// neither the Krylov bases nor the vectors of the free recurrence of a
@@ -122,6 +123,7 @@ pub(super) fn ftlm_within(
 ) -> Result<Vec<Ftlm>, Error> {
     let Run { limits, table } = run;
     check_ftlm(opts, betas)?;
+    check_blocks(blocks, "ftlm")?;
     let call = FtlmCall {
         h,
         space,
@@ -141,9 +143,6 @@ pub(super) fn ftlm_within(
             .ok_or(uncountable(limits.total))?,
     };
     for (b, basis) in blocks.iter().enumerate() {
-        if basis.is_empty() {
-            continue;
-        }
         let (dim, contributions) = take_block_ftlm(
             &call,
             basis,

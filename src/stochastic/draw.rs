@@ -18,11 +18,8 @@ use crate::krylov::{over, path, sample_peak, small_problem, uncountable};
 
 /// The number of the start vectors of a block of `dim` states: the
 /// `samples` of a random start, the states of the block for a basis
-/// start, none for a block without a state.
+/// start.
 pub(crate) fn samples_of(dim: usize, start: StartKind, samples: usize) -> usize {
-    if dim == 0 {
-        return 0;
-    }
     match start {
         StartKind::Random => samples,
         StartKind::Basis => dim,

@@ -18,6 +18,7 @@ use crate::krylov::{Held, Limits, StartKind};
 use crate::stochastic::draw::Temperatures;
 use crate::stochastic::tpq::types::{Tpq, TpqCall, TpqOpts, TpqTaken};
 
+use crate::blocks::check_blocks;
 use crate::krylov::uncountable;
 use crate::stochastic::draw::samples_of;
 use crate::stochastic::tpq::block::take_block_tpq;
@@ -108,7 +109,7 @@ fn kept_of(opts: &TpqOpts, blocks: &[BlockBasis]) -> Result<Option<(usize, usize
 /// Returns `Error::InvalidInput` for no inverse temperature or one that
 /// is not finite and positive, no sample for `StartKind::Random`, no Krylov
 /// vector, a kept block or start vector that is not there, an observable
-/// that is not Hermitian on a block or leaves it, and blocks without a
+/// that is not Hermitian on a block or leaves it, and a block without a
 /// state; `Error::HermiticityViolation` when `h` is not Hermitian on a
 /// block; `Error::CapacityExceeded` as `ftlm` returns it, and when the
 /// rows of the reduction or the outputs do not fit the budget of the
@@ -124,6 +125,7 @@ pub fn canonical_tpq(
 ) -> Result<Tpq, Error> {
     check_tpq(opts, betas)?;
     let kept = kept_of(opts, blocks)?;
+    check_blocks(blocks, "canonical_tpq")?;
     let limits = Limits::new(opts.budget)?;
     let halves: Vec<f64> = betas.iter().map(|beta| beta / 2.0).collect();
     let temperatures = Temperatures {
@@ -146,9 +148,6 @@ pub fn canonical_tpq(
     };
     let mut data: Vec<TpqTaken> = Vec::with_capacity(blocks.len());
     for (b, basis) in blocks.iter().enumerate() {
-        if basis.is_empty() {
-            continue;
-        }
         let kept = kept.filter(|&(k, _)| k == b).map(|(_, r)| r);
         data.push(take_block_tpq(
             &call,

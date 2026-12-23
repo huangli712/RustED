@@ -23,6 +23,7 @@ use crate::krylov::{Held, Limits};
 use crate::stochastic::draw::Temperatures;
 use crate::stochastic::ltlm::types::{Ltlm, LtlmCall, LtlmOpts, LtlmTaken};
 
+use crate::blocks::check_blocks;
 use crate::krylov::uncountable;
 use crate::stochastic::ltlm::block::take_block_ltlm;
 use crate::stochastic::ltlm::reduce::reduce_ltlm;
@@ -99,7 +100,7 @@ fn vectors_of(low: &PartialThermalState) -> usize {
 /// Returns `Error::InvalidInput` for no inverse temperature or one that
 /// is not finite and non-negative, no sample, no Krylov vector, a shard
 /// in `opts.lanczos`, an observable that is not Hermitian on a block or
-/// leaves it, and blocks without a state; the errors of
+/// leaves it, and a block without a state; the errors of
 /// `diagonalize_thermal` for the enumeration; `Error::HermiticityViolation`
 /// when `h` is not Hermitian on a block; `Error::CapacityExceeded` as
 /// `ftlm` returns it, and when the eigenvectors of the low states, the
@@ -115,6 +116,7 @@ pub fn ltlm(
     opts: &LtlmOpts,
 ) -> Result<Ltlm, Error> {
     check_ltlm(opts, betas)?;
+    check_blocks(blocks, "ltlm")?;
     let limits = Limits::new(opts.budget)?;
     // the low states, enumerated once at the largest inverse temperature
     let low = if opts.max_states == 0 {
@@ -154,9 +156,6 @@ pub fn ltlm(
     };
     let mut data: Vec<LtlmTaken> = Vec::with_capacity(blocks.len());
     for (b, basis) in blocks.iter().enumerate() {
-        if basis.is_empty() {
-            continue;
-        }
         // the enumeration keeps one entry per block, in the order of the
         // list
         let kept = low.as_ref().and_then(|low| low.blocks.get(b));

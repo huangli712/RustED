@@ -21,6 +21,7 @@ use crate::budget::DENSE_BUDGET;
 
 use crate::krylov::SampleEstimate;
 
+use crate::blocks::check_blocks;
 use crate::krylov::uncountable;
 use crate::stochastic::draw::{stratified, stratum_totals};
 
@@ -92,8 +93,7 @@ struct ThermalManifest {
     /// The number of the states of the block.
     dim: usize,
 
-    /// The number of the start vectors of the block, none for a block
-    /// without a state.
+    /// The number of the start vectors of the block.
     count: usize,
 }
 
@@ -103,7 +103,7 @@ fn manifest_of(blocks: &[BlockBasis], samples: usize) -> Vec<ThermalManifest> {
         .iter()
         .map(|basis| ThermalManifest {
             dim: basis.len(),
-            count: if basis.is_empty() { 0 } else { samples },
+            count: samples,
         })
         .collect()
 }
@@ -297,7 +297,8 @@ fn rescaled<'a>(
 /// # Errors
 /// Returns `Error::InvalidInput` for what `dynamics_zero` refuses beyond
 /// the shard, for no inverse temperature or one that is not finite and
-/// non-negative, no sample, and the errors of the operators;
+/// non-negative, for a block without a state, no sample, and the errors
+/// of the operators;
 /// `Error::CapacityExceeded` when the two bases of a sample do not fit
 /// `opts.budget`, or a sample beside what the call holds.
 #[allow(clippy::too_many_arguments)]
@@ -315,6 +316,7 @@ pub fn dynamics_thermal(
     check_frequency(CALLER, omega)?;
     check_broadening(CALLER, opts.broadening)?;
     check_krylov(CALLER, opts.krylov)?;
+    check_blocks(blocks, CALLER)?;
     let limits = Limits::new(opts.budget)?;
     check_betas(CALLER, betas)?;
     check_samples(CALLER, opts.samples)?;
@@ -350,7 +352,7 @@ pub fn dynamics_thermal(
 
 /// One shard of `dynamics_thermal`: the start vectors of the `(block,
 /// sample)` pairs the `shard` holds among those of the complete input,
-/// a non-empty block at the position `b` and the start vector number
+/// a block at the position `b` and the start vector number
 /// `i` when `shard.holds(b + i)`. Every start vector is that of
 /// `dynamics_thermal` for the same `(seed, b, i)`, bit for bit, so that
 /// `dynamics_merge` of the parts of every shard gives the estimate of
@@ -379,6 +381,7 @@ pub fn dynamics_thermal_part(
     check_frequency(CALLER, omega)?;
     check_broadening(CALLER, opts.broadening)?;
     check_krylov(CALLER, opts.krylov)?;
+    check_blocks(blocks, CALLER)?;
     let limits = Limits::new(opts.budget)?;
     check_betas(CALLER, betas)?;
     check_samples(CALLER, opts.samples)?;
