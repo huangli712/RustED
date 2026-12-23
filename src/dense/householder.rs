@@ -264,12 +264,15 @@ fn tridiagonal_complex(a: &Matrix, n: usize, threads: bool) -> (Vec<f64>, Vec<f6
 /// two neighbours. A block that this test does not split within
 /// `MAX_ITERATIONS` sweeps makes the test lenient for the rest of the
 /// matrix: an off-diagonal below `EPSILON` times the largest entry of
-/// the matrix is negligible as well, the rounding of the matrix. A
-/// graded matrix, whose smallest eigenvalues lie far below that entry,
-/// asks for it: the off-diagonals among its small eigenvalues are
-/// rounding that never passes the test of the neighbours, and the
-/// iterations did not end. What converged before is unchanged to the
-/// bit.
+/// the matrix is negligible as well, the rounding of the matrix, and the
+/// block counts its sweeps anew, `MAX_ITERATIONS` under the lenient
+/// test: a block the lenient test does not split at once still needs a
+/// sweep, as the density matrix of an exact eigenvector does, a unit
+/// entry on a tail of rounding. A graded matrix, whose smallest
+/// eigenvalues lie far below that entry, asks for it: the off-diagonals
+/// among its small eigenvalues are rounding that never passes the test
+/// of the neighbours, and the iterations did not end. What converged
+/// before is unchanged to the bit.
 fn ql(d: &mut [f64], e: &mut [f64], z: &mut [f64]) -> Result<(), Error> {
     let n = d.len();
     // the largest entry of the matrix, the scale of its rounding
@@ -307,8 +310,10 @@ fn ql(d: &mut [f64], e: &mut [f64], z: &mut [f64]) -> Result<(), Error> {
                     });
                 }
                 // the neighbours alone do not split this block: from here
-                // the rounding of the matrix counts
+                // the rounding of the matrix counts, and the block counts
+                // its sweeps anew under the lenient test
                 lenient = true;
+                iterations = 0;
             }
             // the Wilkinson-like shift
             let mut g = (d[l + 1] - d[l]) / (2.0 * e[l]);
@@ -781,6 +786,83 @@ mod tests {
         assert!(
             (squares - 810.0).abs() < 1e-12,
             "trace of the square {squares}"
+        );
+    }
+
+    /// The density matrix of an exact eigenvector in the eigenbasis of
+    /// its block, as `TransientState::from_states` hands to `eigh` its
+    /// check of positivity: the unit entry, below it the rounding of the
+    /// products of the eigenvectors, 28 real entries below `1.5 eps`,
+    /// and the exact zeros beyond (the ground state of a ring of four
+    /// metal ions with a core-hole phonon it does not couple to, on 128
+    /// of its 324 states). The reduction leaves a block of the
+    /// eigenvalues 1 and 0 on a tail of rounding at which the sweeps
+    /// under the test of the neighbours turn the matrix over, sign for
+    /// sign, without end; the lenient test splits it in one sweep. The
+    /// decomposition by the public `eigh`, with the threads of the
+    /// reduction: before the block counted its sweeps anew it failed
+    /// after 62 of them at the residual `8.7e-16`.
+    #[test]
+    fn the_density_matrix_of_an_exact_eigenvector_converges() {
+        let n = 128;
+        let entries: [(usize, f64); 28] = [
+            (1, -3.068315222084212e-16),
+            (3, -2.3722343533982847e-16),
+            (4, -2.466019315718033e-16),
+            (5, -2.993288907551205e-16),
+            (9, 1.426705456188277e-16),
+            (13, -1.0660385971707445e-16),
+            (24, -8.791766073850712e-17),
+            (25, -1.7400341254182035e-17),
+            (26, -2.044216640991167e-16),
+            (27, -6.575996792648898e-18),
+            (31, 1.2400991592164745e-16),
+            (35, -1.899522206194605e-16),
+            (42, -3.261280134836399e-16),
+            (43, 4.7813315806610776e-17),
+            (51, 2.1535967122705512e-16),
+            (53, 3.0066001128223813e-17),
+            (55, -7.053532751151302e-17),
+            (56, -1.2301157434444231e-17),
+            (57, -2.06033122238151e-16),
+            (61, -1.4026747508749377e-17),
+            (69, -2.2205712185198334e-16),
+            (70, -3.4413392883807344e-17),
+            (85, -2.2724877535296183e-16),
+            (93, 9.915409053886411e-17),
+            (100, 1.2063523858624182e-17),
+            (103, 6.614007752727723e-17),
+            (110, -2.9274055518186855e-17),
+            (113, 1.1099474711012304e-17),
+        ];
+        let mut c = vec![0.0f64; n];
+        c[0] = 0.9999999999999989;
+        for &(k, x) in &entries {
+            c[k] = x;
+        }
+        let mut a = Matrix::zeros(n);
+        for i in 0..n {
+            for j in 0..n {
+                a.set(i, j, Complex::from(c[i] * c[j]));
+            }
+        }
+        let (values, vectors) = crate::dense::eigh(&a).expect("the density matrix converges");
+        let (residual, unitary) = defects(&a, &values, &vectors);
+        assert!(residual <= 1e-14, "the residual {residual:e}");
+        assert!(unitary <= 1e-13, "the orthogonality defect {unitary:e}");
+        // the eigenvalues: the square of the unit entry, to rounding, and
+        // rounding
+        let largest = values.iter().copied().fold(0.0f64, f64::max);
+        let unit = c[0] * c[0];
+        assert!(
+            (largest - unit).abs() <= 1e-14,
+            "the eigenvalue of the eigenvector {largest:e} against {unit:e}"
+        );
+        assert!(
+            values
+                .iter()
+                .all(|&x| x.abs() <= 1e-28 || (x - unit).abs() <= 1e-14),
+            "the eigenvalues {values:?}"
         );
     }
 }
