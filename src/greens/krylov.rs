@@ -25,6 +25,7 @@ use crate::greens::lehmann::Pair;
 
 use crate::budget::{EIGH_COPIES, VECTOR_BUDGET};
 
+use crate::blocks::check_blocks;
 use crate::budget::dense;
 use crate::diagonalization::diagonalize_thermal;
 use crate::iterative::tridiagonalize;
@@ -164,7 +165,8 @@ const LEFTOVER: f64 = 1e-16;
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a channel naming a mode that is
-/// not a fermion, no Krylov vector and Lanczos options naming a shard;
+/// not a fermion, no Krylov vector, a block without a state and Lanczos
+/// options naming a shard;
 /// the errors of `diagonalize_thermal`; those of `jump_of` and of
 /// `Jump::apply` for an image that lies in no block given or leaves the
 /// one it is taken to; and `Error::CapacityExceeded` when a Krylov basis
@@ -178,6 +180,7 @@ pub fn lehmann_low(
 ) -> Result<LowGreen, Error> {
     const CALLER: &str = "lehmann_low";
     check_krylov(CALLER, opts.krylov)?;
+    check_blocks(blocks, CALLER)?;
     let limits = Limits::new(opts.budget)?;
     check_whole(CALLER, &opts.lanczos)?;
     let mut modes: Vec<FactorId> = Vec::new();
