@@ -770,7 +770,7 @@ mod tests {
     fn a_momentum_without_an_orbit_gives_the_empty_projection() {
         let lattice = Lattice::square(2, 2, [true; 2]).expect("lattice");
         let (model, _) = square(&lattice, 1, 0.0);
-        let sector = Sector::new(&model.space, &[]).expect("the vacuum");
+        let sector = Sector::new(&model.space, &[Charge::NFermion(0)]).expect("the vacuum");
         assert_eq!(sector.len(), 1);
         let (x, y) = translations(&lattice);
         let translation = Translation2D::new(&model.space, &sector, &x, &y).expect("translations");
