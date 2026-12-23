@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/greens/retarded.rs
+// File    : src/greens/spectral.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the spectral function of the Lehmann representation
 //
@@ -11,7 +11,7 @@ use crate::error::Error;
 use crate::greens::SingleParticleGreen;
 
 #[cfg(feature = "parallel")]
-use crate::vector::par_map;
+use crate::parallel::par_map;
 
 impl SingleParticleGreen {
     /// The spectral function `A(omega) = -(1/pi) Im G^R(omega + i eta)`

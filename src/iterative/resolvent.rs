@@ -13,7 +13,7 @@ use crate::error::Error;
 use crate::iterative::{Krylov, Product};
 
 use crate::budget::ensure;
-use crate::iterative::krylov::{image, vector_bytes};
+use crate::iterative::tridiagonal::{image, vector_bytes};
 use crate::iterative::tridiagonalize;
 use crate::vector::norm;
 

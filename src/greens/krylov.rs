@@ -446,8 +446,8 @@ mod tests {
     use crate::ops::Term;
 
     use crate::greens::LehmannOpts;
-    use crate::greens::iomega;
     use crate::greens::lehmann_single;
+    use crate::matsubara::iomega;
 
     use crate::testing::{fock_blocks, hubbard, thermal};
 

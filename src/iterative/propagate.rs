@@ -18,7 +18,7 @@ use crate::iterative::Product;
 use crate::budget::VECTOR_BUDGET;
 
 use crate::budget::ensure;
-use crate::iterative::krylov::vector_bytes;
+use crate::iterative::tridiagonal::vector_bytes;
 use crate::iterative::tridiagonalize_free;
 use crate::vector::norm;
 

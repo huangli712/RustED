@@ -12,7 +12,7 @@ use crate::error::Error;
 use crate::greens::SingleParticleGreen;
 
 #[cfg(feature = "parallel")]
-use crate::vector::par_map;
+use crate::parallel::par_map;
 
 impl SingleParticleGreen {
     /// The index of the channel `(a, b)`, `a` and `b` being indices

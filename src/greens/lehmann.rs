@@ -21,7 +21,7 @@ use crate::budget::DENSE_BUDGET;
 use crate::budget::{dense, ensure};
 
 #[cfg(feature = "parallel")]
-use crate::vector::par_map;
+use crate::parallel::par_map;
 
 /// The Lehmann terms of one pair of connected blocks with its
 /// energies and its kernels, `None` for a channel without one.

@@ -27,7 +27,7 @@ use crate::iterative::eigensolver::{MIN_KRYLOV, SEED};
 use crate::budget::{dense, ensure};
 use crate::dense::eigh;
 use crate::iterative::admission::{admit, complement, note_pass, retained, validate, verified};
-use crate::iterative::krylov::image;
+use crate::iterative::tridiagonal::image;
 use crate::vector::{inner, norm, normalize, project, random_unit};
 
 /// Smallest magnitude of a denominator `D - theta` of a Jacobi

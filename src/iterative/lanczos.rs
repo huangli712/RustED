@@ -17,7 +17,7 @@ use crate::iterative::Product;
 use crate::iterative::admission::{Capacity, Found, Shape, Tally};
 use crate::iterative::eigensolver::{EigenMethod, Eigenpairs, EigensolverOpts};
 
-use crate::iterative::krylov::image;
+use crate::iterative::tridiagonal::image;
 
 #[cfg(test)]
 use crate::budget::DENSE_BUDGET;

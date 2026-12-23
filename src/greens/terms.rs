@@ -13,7 +13,7 @@ use fir::complex::Complex;
 use crate::error::Error;
 
 #[cfg(feature = "parallel")]
-use crate::vector::par_map;
+use crate::parallel::par_map;
 
 /// The terms of one channel of a Lehmann representation, materialized
 /// row by row, with the approximations of the options applied and

@@ -15,7 +15,7 @@ mod krylov;
 mod lehmann;
 mod moments;
 mod realtime;
-mod retarded;
+mod spectral;
 mod terms;
 
 pub use contour::{ContourBranch, ContourGreen};
@@ -23,8 +23,8 @@ pub use krylov::{LehmannLowOpts, LowGreen};
 pub use lehmann::{LehmannOpts, SingleParticleGreen};
 pub use terms::LehmannTerms;
 
+pub use crate::matsubara::iomega;
 pub use contour::contour_green;
-pub use frequency::iomega;
 pub use krylov::lehmann_low;
 pub use lehmann::lehmann_single;
 pub use moments::green_moments;

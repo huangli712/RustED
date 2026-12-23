@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/iterative/krylov.rs
+// File    : src/iterative/tridiagonal.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the Lanczos tridiagonalization of a Hermitian operator on
 //           the Krylov space of a start vector, and the functions of
