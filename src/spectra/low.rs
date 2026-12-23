@@ -15,6 +15,7 @@ use crate::error::Error;
 use crate::krylov::{Call, Dynamics, DynamicsLowOpts, Engine, Limits, SampleEstimate};
 use crate::ops::Expr;
 
+use crate::blocks::check_blocks;
 use crate::diagonalization::diagonalize_thermal;
 use crate::krylov::{
     check_betas, check_broadening, check_frequency, check_krylov, check_whole, start_spectra,
@@ -35,10 +36,11 @@ use crate::krylov::{
 /// zero.
 ///
 /// # Errors
-/// Returns `Error::InvalidInput` for what `dynamics_zero` refuses, for
-/// no inverse temperature or one that is not finite and non-negative,
-/// and the errors of `diagonalize_thermal`; `Error::CapacityExceeded`
-/// when a Krylov basis does not fit `opts.budget`.
+/// Returns `Error::InvalidInput` for a block without a state, for what
+/// `dynamics_zero` refuses, for no inverse temperature or one that is
+/// not finite and non-negative, and the errors of `diagonalize_thermal`;
+/// `Error::CapacityExceeded` when a Krylov basis does not fit
+/// `opts.budget`.
 #[allow(clippy::too_many_arguments)]
 pub fn dynamics_low(
     h: &Expr,
@@ -54,6 +56,7 @@ pub fn dynamics_low(
     check_frequency(CALLER, omega)?;
     check_broadening(CALLER, opts.broadening)?;
     check_krylov(CALLER, opts.krylov)?;
+    check_blocks(blocks, CALLER)?;
     let limits = Limits::new(opts.budget)?;
     check_betas(CALLER, betas)?;
     check_whole(CALLER, &opts.lanczos)?;

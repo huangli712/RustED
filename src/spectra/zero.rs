@@ -14,6 +14,7 @@ use crate::error::Error;
 use crate::krylov::{Call, Dynamics, DynamicsZeroOpts, Engine, Limits, SampleEstimate};
 use crate::ops::Expr;
 
+use crate::blocks::check_blocks;
 use crate::diagonalization::diagonalize_lowest;
 use crate::krylov::{check_broadening, check_frequency, check_krylov, check_whole, start_spectra};
 
@@ -51,8 +52,9 @@ const DEGENERACY: f64 = 1e-8;
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for no frequency or one that is not
-/// finite, a broadening that is not finite and positive, a square-root
-/// terminator with a line shape that is not Lorentzian, no Krylov
+/// finite, a block without a state, a broadening that is not finite and
+/// positive, a square-root terminator with a line shape that is not
+/// Lorentzian, no Krylov
 /// vector, a shard in `opts.lanczos`, a block that an operator maps the
 /// block of a state into and that is not among the `blocks`, and the
 /// errors of `diagonalize_lowest`, of `PartialSpectrum::ground_level`
@@ -71,6 +73,7 @@ pub fn dynamics_zero(
     check_frequency(CALLER, omega)?;
     check_broadening(CALLER, opts.broadening)?;
     check_krylov(CALLER, opts.krylov)?;
+    check_blocks(blocks, CALLER)?;
     let limits = Limits::new(opts.budget)?;
     check_whole(CALLER, &opts.lanczos)?;
     // the ground level: every state of it with the weight `1 / g`

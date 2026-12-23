@@ -19,6 +19,7 @@ use crate::sparse::Csr;
 use crate::spectroscopy::absorption::Path;
 use crate::spectroscopy::rixs::{RixsOpts, SpectralCurve2D};
 
+use crate::blocks::check_blocks;
 use crate::lineshape::line;
 use crate::spectroscopy::absorption::positions;
 use crate::spectroscopy::rixs::check;
@@ -151,8 +152,9 @@ impl Emission {
 /// `lanczos` certifies the solutions of the resolvent.
 ///
 /// # Errors
-/// Returns the errors of `rixs` about the options, the errors of the
-/// Lanczos path about the hole blocks, `Error::NotConverged` when a
+/// Returns `Error::InvalidInput` for a hole block without a state, the
+/// errors of `rixs` about the options, the errors of the Lanczos path
+/// about the hole blocks, `Error::NotConverged` when a
 /// solution of the resolvent is not certified within `lanczos.krylov`
 /// vectors, and the errors of `Expr::transitions`.
 #[allow(clippy::too_many_arguments)]
@@ -167,6 +169,7 @@ pub fn rixs_lanczos(
     lanczos: &ResolventOpts,
 ) -> Result<SpectralCurve2D, Error> {
     check(opts)?;
+    check_blocks(hole_blocks, "rixs_lanczos")?;
     let path = Path::new(initial, h_hole, space, hole_blocks, opts.edge, *lanczos)?;
     let emission = Emission::new(&path, d_out)?;
     let first = initial.diagonalized();
@@ -226,6 +229,7 @@ mod tests {
     use fir::math::stepped_grid;
     use fir::testing::is_close_slices;
 
+    use crate::basis::Charge;
     use crate::diagonalization::DiagOpts;
     use crate::lineshape::{Broadening, LineWidth};
     use crate::spectroscopy::XasOpts;
@@ -247,7 +251,8 @@ mod tests {
 
     /// The spectra of the Lanczos path are those of the diagonalization:
     /// a `d` ion with one electron over a `p` core shell, `270` states
-    /// with one core hole, absorption and scattering.
+    /// with one core hole, absorption and scattering; a hole block
+    /// without a state is refused.
     #[test]
     fn the_lanczos_spectra_are_the_diagonalized_ones() {
         let (space, h, transition) = ion();
@@ -341,5 +346,29 @@ mod tests {
         for (a, b) in found.intensity.iter().zip(&expected.intensity) {
             assert!(agree(a, b, 1e-10));
         }
+        // a hole block without a state
+        let void = BlockBasis::Fock(
+            Sector::new(&space, &[Charge::NFermion(space.n_factors() + 1)]).expect("sector"),
+        );
+        assert!(void.is_empty());
+        let err = rixs_lanczos(
+            &initial,
+            &h,
+            &space,
+            std::slice::from_ref(&void),
+            &d_in,
+            &d_out,
+            &rixs_opts,
+            &ResolventOpts {
+                tolerance: 1e-11,
+                krylov: 270,
+                ..ResolventOpts::default()
+            },
+        )
+        .expect_err("an empty hole block");
+        assert!(
+            matches!(err, Error::InvalidInput(ref message) if message == "rixs_lanczos: the block 0 holds no state"),
+            "{err:?}"
+        );
     }
 }

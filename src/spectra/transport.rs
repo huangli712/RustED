@@ -21,6 +21,7 @@ use crate::ops::{Action, Expr};
 
 use crate::budget::{EIGH_COPIES, VECTOR_BUDGET};
 
+use crate::blocks::check_blocks;
 use crate::budget::dense;
 use crate::diagonalization::{diagonalize_lowest, diagonalize_thermal};
 use crate::iterative::tridiagonalize_deflated;
@@ -200,9 +201,9 @@ impl Default for TransportOpts {
 /// that is not finite and positive, for an inverse temperature that is
 /// not finite and positive, for no frequency or one that is not finite,
 /// for no Krylov vector and for a shard in the Lanczos options, for a
-/// current or a kinetic operator that maps a block outside itself or is
-/// not Hermitian on it, and the errors of `diagonalize_lowest`, of
-/// `ground_level` and of `diagonalize_thermal`;
+/// block without a state, for a current or a kinetic operator that maps
+/// a block outside itself or is not Hermitian on it, and the errors of
+/// `diagonalize_lowest`, of `ground_level` and of `diagonalize_thermal`;
 /// `Error::CapacityExceeded` when a Krylov basis does not fit
 /// `opts.budget`, or beside what the call holds.
 #[allow(clippy::too_many_arguments)]
@@ -244,6 +245,7 @@ pub fn conductivity(
     check_whole(CALLER, &opts.lanczos)?;
     check_frequency(CALLER, omega)?;
     check_krylov(CALLER, opts.krylov)?;
+    check_blocks(blocks, CALLER)?;
     let limits = Limits::new(opts.budget)?;
     let engine = Engine::plain(opts.krylov, opts.budget);
     let call = Call {

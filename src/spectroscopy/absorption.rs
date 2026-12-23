@@ -22,6 +22,7 @@ use crate::sparse::Csr;
 use crate::spectroscopy::common::SpectralCurve;
 use crate::spectroscopy::xas::XasOpts;
 
+use crate::blocks::check_blocks;
 use crate::iterative::{measure, resolvent};
 use crate::lineshape::line;
 use crate::spectroscopy::common::{check_common, check_grid};
@@ -102,8 +103,7 @@ impl<'a> Path<'a> {
         let mut sectors: Vec<&Sector> = Vec::with_capacity(blocks.len());
         for block in blocks {
             match block {
-                BlockBasis::Fock(sector) if !sector.is_empty() => sectors.push(sector),
-                BlockBasis::Fock(_) => {}
+                BlockBasis::Fock(sector) => sectors.push(sector),
                 BlockBasis::Projected(_) => {
                     return Err(Error::InvalidInput(
                         "the one-core-hole blocks must be Fock blocks on the Lanczos path"
@@ -310,9 +310,9 @@ pub(super) fn positions(sector: &Sector, union: &Sector) -> Result<Vec<usize>, E
 /// those of `xas`; `lanczos` certifies the solutions of the resolvent.
 ///
 /// # Errors
-/// Returns `Error::InvalidInput` for the errors of `xas` about the
-/// options, the errors of
-/// the Lanczos path about the hole blocks, `Error::NotConverged` when a
+/// Returns `Error::InvalidInput` for a hole block without a state, for
+/// the errors of `xas` about the options, the errors of the Lanczos path
+/// about the hole blocks, `Error::NotConverged` when a
 /// solution of the resolvent is not certified within `lanczos.krylov`
 /// vectors, and the errors of `Expr::transitions`.
 pub fn xas_lanczos(
@@ -327,6 +327,7 @@ pub fn xas_lanczos(
     check_grid(&opts.omega, "energies")?;
     check_common(opts.edge, opts.cutoff, opts.broadening)?;
     opts.width.check(opts.broadening)?;
+    check_blocks(hole_blocks, "xas_lanczos")?;
     let path = Path::new(initial, h_hole, space, hole_blocks, opts.edge, *lanczos)?;
     let first = initial.diagonalized();
     let z = initial.shifted_partition_function();
@@ -446,8 +447,9 @@ mod tests {
     }
 
     /// What cannot serve is refused: a non-Hermitian Hamiltonian, a
-    /// projected hole block, hole blocks sharing a state, a spectrum of
-    /// another space and a tolerance no rounding reaches.
+    /// projected hole block, a hole block without a state, hole blocks
+    /// sharing a state, a spectrum of another space and a tolerance no
+    /// rounding reaches.
     #[test]
     fn bad_requests_are_refused() {
         let (space, h, transition) = ion();
@@ -501,6 +503,29 @@ mod tests {
             ),
             Err(Error::InvalidInput(_))
         ));
+        // a hole block without a state
+        let void = BlockBasis::Fock(
+            Sector::new(&space, &[Charge::NFermion(space.n_factors() + 1)]).expect("sector"),
+        );
+        assert!(void.is_empty());
+        let err = xas_lanczos(
+            &initial,
+            &h,
+            &space,
+            std::slice::from_ref(&void),
+            &d_in,
+            &xas_opts,
+            &ResolventOpts {
+                tolerance: 1e-11,
+                krylov: 270,
+                ..ResolventOpts::default()
+            },
+        )
+        .expect_err("an empty hole block");
+        assert!(
+            matches!(err, Error::InvalidInput(ref message) if message == "xas_lanczos: the block 0 holds no state"),
+            "{err:?}"
+        );
         // hole blocks sharing a state
         let twice = blocks(&[holes[0].clone(), holes[0].clone()]);
         assert!(matches!(
