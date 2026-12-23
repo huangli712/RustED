@@ -186,7 +186,8 @@ impl Z2 {
                 Kind::Images(Box::new(basis)),
             ));
         }
-        // a phase that is not real: the dense matrix, once it fits
+        // a phase that is not real: the dense matrix, once it fits. The
+        // eigenspaces are not empty, a moved pair giving a column to each
         let columns = columns(&self.image, &self.phase, parity.sign());
         let dim = self.sector.len();
         ensure(dense(dim, columns.len(), 1), DENSE_BUDGET)?;
