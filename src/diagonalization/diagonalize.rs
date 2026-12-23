@@ -730,9 +730,6 @@ fn diagonal_of_left_factor(
     let cols = source.nrows();
     // the diagonal of the product has the shorter of the two orders
     let order = rows.min(cols);
-    if order == 0 {
-        return Vec::new();
-    }
     let entries = table.entries();
     let strip = (STRIP_BYTES / size_of::<Complex>() / cols).clamp(1, order);
     let compute = |index: usize| {
