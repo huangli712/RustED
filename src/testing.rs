@@ -30,12 +30,12 @@ use crate::realtime::SpectralQuench;
 use crate::spectroscopy::{Transition, TransitionKind, ValenceShell};
 use crate::symmetry::{Symmetries, TimeReversal};
 
-use crate::atomic::{coulomb_expr, crystal_field, spin_orbit};
+use crate::atomic::{crystal_field, spin_orbit};
 use crate::dense::{eigh, with_spin};
 use crate::diagonalization::diagonalize;
 use crate::greens::lehmann_single;
 use crate::models::{heisenberg_model, hubbard_chain, hubbard_cluster, hubbard_lattice};
-use crate::ops::hermitian_pair;
+use crate::ops::{coulomb_expr, hermitian_pair};
 use crate::symmetry::{particle_hole, spin_inversion};
 use crate::vector::inner;
 

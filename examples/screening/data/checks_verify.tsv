@@ -1,0 +1,7 @@
+check	value	limit	passed	seconds
+verify: the dimer with the screening mode, the transient absorption at the delay 6 of the step 0.003125 and the phonon number 16 against the default	6.4786153556e-6	1.0000000000e-4	yes	2.2165752196e1
+verify: the dimer with the screening mode, the transient absorption at the delay 8 of the step 0.003125 and the phonon number 16 against the default	5.6214170135e-6	1.0000000000e-4	yes	2.2165757489e1
+verify: the dimer with the screening mode, the transient absorption at the delay 10 of the step 0.003125 and the phonon number 16 against the default	4.5242383892e-6	1.0000000000e-4	yes	2.2165762380e1
+verify: the dimer with the screening mode, the transient absorption at the delay 6 of the step 0.0015625 and the phonon number 12 against the default	2.4747560436e-6	1.0000000000e-5	yes	2.2165765859e1
+verify: the dimer with the screening mode, the transient absorption at the delay 8 of the step 0.0015625 and the phonon number 12 against the default	2.4769900746e-6	1.0000000000e-5	yes	2.2165769849e1
+verify: the dimer with the screening mode, the transient absorption at the delay 10 of the step 0.0015625 and the phonon number 12 against the default	2.3982325200e-6	1.0000000000e-5	yes	2.2165775833e1

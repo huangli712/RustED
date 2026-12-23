@@ -38,7 +38,7 @@ use rusted::spectroscopy::{
 };
 
 use fir::testing::is_close;
-use rusted::atomic::{coulomb_expr, crystal_field, spin_orbit, wigner_3j};
+use rusted::atomic::{crystal_field, spin_orbit, wigner_3j};
 use rusted::dense::with_spin;
 use rusted::diagonalization::diagonalize;
 use rusted::dmft::{bethe_delta, bethe_dmft};
@@ -47,6 +47,7 @@ use rusted::grid::uniform_grid;
 use rusted::models::{
     heisenberg_model, hubbard_atom, hubbard_chain, hubbard_dimer, kanamori_cluster,
 };
+use rusted::ops::coulomb_expr;
 use rusted::spectroscopy::{
     incoming_operators, outgoing_operators, rixs, spectroscopy_sectors, xas,
 };

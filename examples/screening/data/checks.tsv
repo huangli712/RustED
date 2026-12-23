@@ -1,0 +1,89 @@
+check	value	limit	passed	seconds
+golez_omega0.09: the absorption against the Poisson series, Eq. (15)	1.7044589030e-15	1.0000000000e-9	yes	2.9427512000e-2
+golez_omega0.09: the RIXS weights against the atomic amplitudes	2.9829321519e-13	1.0000000000e-8	yes	1.9382777825e1
+golez_omega0.25: the absorption against the Poisson series, Eq. (15)	3.1284197277e-15	1.0000000000e-9	yes	1.9416072325e1
+golez_omega0.25: the RIXS weights against the atomic amplitudes	4.0338876924e-13	1.0000000000e-8	yes	2.4379054110e1
+golez_omega0.49: the absorption against the Poisson series, Eq. (15)	2.0372721470e-15	1.0000000000e-9	yes	2.4393030772e1
+golez_omega0.49: the RIXS weights against the atomic amplitudes	3.5039837525e-13	1.0000000000e-8	yes	2.6340901244e1
+golez_omega0.81: the absorption against the Poisson series, Eq. (15)	3.3235067177e-15	1.0000000000e-9	yes	2.6355808051e1
+golez_omega0.81: the RIXS weights against the atomic amplitudes	3.1519907242e-13	1.0000000000e-8	yes	2.8278904411e1
+golez_omega1.00: the absorption against the Poisson series, Eq. (15)	1.3073143559e-15	1.0000000000e-9	yes	2.8327387297e1
+golez_omega1.00: the RIXS weights against the atomic amplitudes	3.6135175840e-13	1.0000000000e-8	yes	3.0386245854e1
+golez_omega2.25: the absorption against the Poisson series, Eq. (15)	6.5216595735e-16	1.0000000000e-9	yes	3.0404328735e1
+golez_omega2.25: the RIXS weights against the atomic amplitudes	5.1849511942e-13	1.0000000000e-8	yes	3.1002700261e1
+golez_omega4.00: the absorption against the Poisson series, Eq. (15)	3.5822319071e-16	1.0000000000e-9	yes	3.1032734295e1
+golez_omega4.00: the RIXS weights against the atomic amplitudes	4.5015444833e-13	1.0000000000e-8	yes	3.1613345206e1
+we_g0.5: one absorption line at 18, against the unit Lorentzian	4.6039864174e-14	1.0000000000e-9	yes	3.1615533637e1
+we_g0.5: the inelastic RIXS against the elastic peak	7.1854788750e-31	1.0000000000e-10	yes	3.1630297000e1
+we_g1.0: one absorption line at 18, against the unit Lorentzian	7.0454943660e-14	1.0000000000e-9	yes	3.1631261793e1
+we_g1.0: the inelastic RIXS against the elastic peak	3.9527517837e-31	1.0000000000e-10	yes	3.1634692684e1
+corehole_site: the absorption against the independent boson form	7.3841514583e-11	1.0000000000e-9	yes	3.4450395051e1
+corehole_site: the absorption against the Franck-Condon series	3.3621248813e-7	5.0000000000e-6	yes	3.4450642826e1
+bath_omega0.4_gamma0.716_delta0.5: the relaxation energy of the modes against gamma^2 omega0 / (omega0^2 + delta^2)	9.9996897429e-6	1.0000000000e-4	yes	3.4452932396e1
+bath_omega0.4_gamma0.716_delta0.5: the absorption against the independent boson form of the three modes	3.4610176101e-5	1.0000000000e-4	yes	8.0362727085e1
+bath_omega0.4_gamma0.500_delta0.5: the relaxation energy of the modes against gamma^2 omega0 / (omega0^2 + delta^2)	9.9996897271e-6	1.0000000000e-4	yes	2.1374436933e2
+bath_omega0.4_gamma0.500_delta0.5: the absorption against the independent boson form of the three modes	2.0147568038e-7	1.0000000000e-4	yes	2.3593390871e2
+bath_omega1.0_gamma0.790_delta0.5: the relaxation energy of the modes against gamma^2 omega0 / (omega0^2 + delta^2)	9.9994899556e-6	1.0000000000e-4	yes	2.8809117362e2
+bath_omega1.0_gamma0.790_delta0.5: the absorption against the independent boson form of the three modes	3.5699453621e-7	1.0000000000e-4	yes	3.1203285648e2
+bath_omega1.0_gamma0.500_delta0.5: the relaxation energy of the modes against gamma^2 omega0 / (omega0^2 + delta^2)	9.9994899507e-6	1.0000000000e-4	yes	3.7005239760e2
+bath_omega1.0_gamma0.500_delta0.5: the absorption against the independent boson form of the three modes	1.4376844474e-9	1.0000000000e-4	yes	3.8243540460e2
+dp/bare: the absorption of the ground manifold, transient against thermal	1.1733284402e-15	1.0000000000e-9	yes	4.0421182851e2
+dp/bare: the scattering of the ground manifold, transient against thermal	1.2652608987e-16	1.0000000000e-9	yes	4.0421186124e2
+dp/bare: the norm of the pumped states	4.4408920985e-16	1.0000000000e-9	yes	4.0421186157e2
+dp/bare: the weight left in the ground manifold at the delay 10	7.7179784334e-1	9.0000000000e-1	yes	4.0421186678e2
+dp/bare: the weight pumped out of the ground manifold by no field	2.2204460493e-16	1.0000000000e-10	yes	4.0450600718e2
+dp/screen: the absorption of the ground manifold, transient against thermal	1.0643787552e-15	1.0000000000e-9	yes	4.1098168693e2
+dp/screen: the scattering of the ground manifold, transient against thermal	8.3863053139e-16	1.0000000000e-9	yes	4.1098981074e2
+dp/screen: the norm of the pumped states	9.9920072216e-16	1.0000000000e-9	yes	4.1098981123e2
+dp/screen: the weight left in the ground manifold at the delay 10	8.4165321821e-1	9.0000000000e-1	yes	4.1099001688e2
+dp/screen: the weight pumped out of the ground manifold by no field	0.0000000000e0	1.0000000000e-10	yes	4.1140302477e2
+dp/corehole: the absorption of the ground manifold, transient against thermal	1.3010414518e-15	1.0000000000e-9	yes	4.1442609592e2
+dp/corehole: the scattering of the ground manifold, transient against thermal	4.9445935851e-16	1.0000000000e-9	yes	4.1443524343e2
+dp/corehole: the norm of the pumped states	8.8817841970e-16	1.0000000000e-9	yes	4.1443524407e2
+dp/corehole: the weight left in the ground manifold at the delay 10	7.7179784334e-1	9.0000000000e-1	yes	4.1443531088e2
+dp/corehole: the weight pumped out of the ground manifold by no field	1.1102230246e-16	1.0000000000e-10	yes	4.1581993027e2
+dimer/bare: the absorption of the ground manifold, transient against thermal	1.7218654682e-15	1.0000000000e-9	yes	4.1632224715e2
+dimer/bare: the scattering of the ground manifold, transient against thermal	2.7178017436e-16	1.0000000000e-9	yes	4.1632228872e2
+dimer/bare: the norm of the pumped states	8.8817841970e-16	1.0000000000e-9	yes	4.1632228922e2
+dimer/bare: the weight left in the ground manifold at the delay 10	7.7098115936e-1	9.0000000000e-1	yes	4.1632229490e2
+dimer/bare: the weight pumped out of the ground manifold by no field	0.0000000000e0	1.0000000000e-10	yes	4.1639476866e2
+dimer/screen: the absorption of the ground manifold, transient against thermal	3.7689111725e-15	1.0000000000e-9	yes	4.2097751854e2
+dimer/screen: the scattering of the ground manifold, transient against thermal	2.5528676549e-15	1.0000000000e-9	yes	4.2099522813e2
+dimer/screen: the norm of the pumped states	1.3322676296e-15	1.0000000000e-9	yes	4.2099522939e2
+dimer/screen: the weight left in the ground manifold at the delay 10	8.2851447778e-1	9.0000000000e-1	yes	4.2099585542e2
+dimer/screen: the weight pumped out of the ground manifold by no field	0.0000000000e0	1.0000000000e-10	yes	4.2143102909e2
+dimer/corehole: the absorption of the ground manifold, transient against thermal	1.8200850542e-15	1.0000000000e-9	yes	4.2521012777e2
+dimer/corehole: the scattering of the ground manifold, transient against thermal	4.2002562769e-16	1.0000000000e-9	yes	4.2522752487e2
+dimer/corehole: the norm of the pumped states	1.1102230246e-15	1.0000000000e-9	yes	4.2522752564e2
+dimer/corehole: the weight left in the ground manifold at the delay 10	7.7098115936e-1	9.0000000000e-1	yes	4.2522774389e2
+dimer/corehole: the weight pumped out of the ground manifold by no field	0.0000000000e0	1.0000000000e-10	yes	4.2563864094e2
+d2p/bare: the absorption of the ground manifold, transient against thermal	1.8742059271e-15	1.0000000000e-9	yes	4.2691131979e2
+d2p/bare: the scattering of the ground manifold, transient against thermal	1.1820238365e-15	1.0000000000e-9	yes	4.2691168450e2
+d2p/bare: the norm of the pumped states	1.1102230246e-15	1.0000000000e-9	yes	4.2691168491e2
+d2p/bare: the weight left in the ground manifold at the delay 10	7.7590510134e-1	9.0000000000e-1	yes	4.2691171428e2
+d2p/bare: the weight pumped out of the ground manifold by no field	0.0000000000e0	1.0000000000e-10	yes	4.2769818753e2
+d2p/screen: the absorption of the ground manifold, transient against thermal	3.5968245556e-15	1.0000000000e-9	yes	4.4378367446e2
+d2p/screen: the scattering of the ground manifold, transient against thermal	3.7557218356e-15	1.0000000000e-9	yes	4.4394918415e2
+d2p/screen: the norm of the pumped states	1.3322676296e-15	1.0000000000e-9	yes	4.4394918497e2
+d2p/screen: the weight left in the ground manifold at the delay 10	8.0564447495e-1	9.0000000000e-1	yes	4.4395580656e2
+d2p/screen: the weight pumped out of the ground manifold by no field	0.0000000000e0	1.0000000000e-10	yes	4.4708225259e2
+d2p/corehole: the absorption of the ground manifold, transient against thermal	1.0202916369e-15	1.0000000000e-9	yes	4.6279117027e2
+d2p/corehole: the scattering of the ground manifold, transient against thermal	8.4825921354e-16	1.0000000000e-9	yes	4.6296735223e2
+d2p/corehole: the norm of the pumped states	1.1102230246e-15	1.0000000000e-9	yes	4.6296735317e2
+d2p/corehole: the weight left in the ground manifold at the delay 10	7.7590510134e-1	9.0000000000e-1	yes	4.6296910958e2
+d2p/corehole: the weight pumped out of the ground manifold by no field	0.0000000000e0	1.0000000000e-10	yes	4.6585817822e2
+ring4/bare: the absorption of the ground manifold, transient against thermal	2.4368869443e-15	1.0000000000e-9	yes	4.7063098099e2
+ring4/bare: the scattering of the ground manifold, transient against thermal	1.3401031464e-15	1.0000000000e-9	yes	4.7063818937e2
+ring4/bare: the norm of the pumped states	1.1102230246e-15	1.0000000000e-9	yes	4.7063819007e2
+ring4/bare: the weight left in the ground manifold at the delay 10	7.7763690892e-1	9.0000000000e-1	yes	4.7063845422e2
+ring4/bare: the weight pumped out of the ground manifold by no field	0.0000000000e0	1.0000000000e-10	yes	4.7149453315e2
+ring4/screen: the absorption of the ground manifold, transient against thermal	3.7324515661e-15	1.0000000000e-9	yes	9.8070202177e2
+ring4/screen: the scattering of the ground manifold, transient against thermal	1.4162286853e-15	1.0000000000e-9	yes	9.9000746750e2
+ring4/screen: the norm of the pumped states	2.8865798640e-15	1.0000000000e-9	yes	9.9000746841e2
+ring4/screen: the weight left in the ground manifold at the delay 10	8.0531726286e-1	9.0000000000e-1	yes	9.9043482357e2
+ring4/screen: the weight pumped out of the ground manifold by no field	1.7763568394e-15	1.0000000000e-10	yes	1.0021813664e3
+ring4/corehole: the absorption of the ground manifold, transient against thermal	3.9946718444e-15	1.0000000000e-9	yes	1.6734479674e3
+ring4/corehole: the scattering of the ground manifold, transient against thermal	1.0846837566e-15	1.0000000000e-9	yes	1.6928068360e3
+ring4/corehole: the norm of the pumped states	1.1102230246e-15	1.0000000000e-9	yes	1.6928068369e3
+ring4/corehole: the weight left in the ground manifold at the delay 10	7.7763690892e-1	9.0000000000e-1	yes	1.6930269675e3
+ring4/corehole: the weight pumped out of the ground manifold by no field	0.0000000000e0	1.0000000000e-10	yes	1.7044076046e3
