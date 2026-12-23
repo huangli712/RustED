@@ -8,20 +8,21 @@
 //
 
 mod block;
+mod call;
 mod checks;
 mod continued;
-mod dynamics;
 mod engine;
 mod estimate;
 mod jump;
 mod parts;
 mod path;
 
-pub use dynamics::{Dynamics, DynamicsLowOpts, DynamicsTerminator, DynamicsZeroOpts};
+pub use call::{DynamicsLowOpts, DynamicsTerminator, DynamicsZeroOpts};
 pub use estimate::{SampleEstimate, StartKind};
 
 pub(crate) use block::{Held, Limits, Operators};
-pub(crate) use dynamics::{Call, Engine, Lines};
+pub(crate) use call::{Call, Engine};
+pub(crate) use engine::{Lines, Spectrum};
 pub(crate) use jump::{Jump, Place, Places};
 pub(crate) use parts::{Kept, Part, Words};
 pub(crate) use path::Path;

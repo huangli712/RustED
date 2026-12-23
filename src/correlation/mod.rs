@@ -10,6 +10,7 @@
 
 mod bosonic;
 mod chains;
+mod dynamics;
 mod multipoint;
 mod nonlinear;
 mod pair;
@@ -19,6 +20,7 @@ mod tripoint;
 mod vertex;
 
 pub use bosonic::Susceptibility;
+pub use dynamics::Dynamics;
 pub use multipoint::{MultiTime, MultiTimeOpts};
 pub use nonlinear::NonlinearResponse;
 pub use pair::{TwoParticle, TwoParticleModes, TwoParticleOpts};

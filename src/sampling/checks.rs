@@ -14,7 +14,7 @@ use crate::error::Error;
 use crate::krylov::EigensolverOpts;
 use crate::lineshape::Broadening;
 
-use crate::sampling::dynamics::Call;
+use crate::sampling::Call;
 
 use crate::sampling::block::{small_problem, uncountable};
 

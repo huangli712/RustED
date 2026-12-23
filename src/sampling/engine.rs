@@ -3,7 +3,8 @@
 // File    : src/sampling/engine.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the spectra of the start vectors of the dynamical
-//           correlation functions
+//           correlation functions: the lines a start vector adds, the
+//           spectrum of a state and the spectra of the states of a block
 //
 
 use fir::complex::Complex;
@@ -12,12 +13,41 @@ use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::ops::Expr;
 
+use crate::sampling::Call;
 use crate::sampling::block::Held;
-use crate::sampling::dynamics::{Call, Spectrum};
 use crate::sampling::jump::{Jump, Places};
 
 use crate::sampling::continued::spectrum;
 use crate::sampling::jump::{cached, jump_of};
+
+/// What one start vector adds at every inverse temperature, on the scale
+/// of its `shift`: per row, the numerators of the correlation function
+/// at every frequency, their sum, and the denominator they are divided
+/// by; the imaginary parts of the same numbers beside.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Lines {
+    /// The lowest Ritz value of the Krylov space of the start vector.
+    pub(crate) shift: f64,
+
+    /// One row per inverse temperature, of `2` numbers more than there
+    /// are frequencies: the real parts.
+    pub(crate) rows: Vec<Vec<f64>>,
+
+    /// One row per inverse temperature of the same shape: the imaginary
+    /// parts of the numerators and of their sum, and the denominator
+    /// again. Zero without a second operator.
+    pub(crate) imaginary: Vec<Vec<f64>>,
+}
+
+/// The broadened spectrum of one state at every frequency, and the
+/// weight of its unbroadened spectrum.
+pub(crate) struct Spectrum {
+    /// The spectrum at every frequency.
+    pub(crate) value: Vec<Complex>,
+
+    /// The integral of the unbroadened spectrum, `<w|v>`.
+    pub(crate) weight: Complex,
+}
 
 /// The spectrum of every state of `states`, in their order with its
 /// energy: each state is in the block at its position of the `blocks`,
@@ -92,4 +122,103 @@ pub(crate) fn start_spectra(
         found.push(spectrum(call, target, &v, w.as_deref(), energy)?);
     }
     Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::basis::{Charge, Sector};
+    use crate::ops::Action;
+    use crate::sampling::DynamicsTerminator;
+
+    use crate::krylov::tridiagonalize;
+    use crate::testing::{chain, ground_states, sz};
+    use crate::vector::inner;
+
+    use super::super::continued::{continued, effective};
+
+    #[test]
+    fn the_continued_fraction_and_its_terminator() {
+        let model = chain(10, 0.0, false);
+        let (space, h) = (&model.space, &model.hamiltonian);
+        let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
+        let block = BlockBasis::Fock(sector.clone());
+        let states = ground_states(h, space, &sector);
+        let state = &states[0].1;
+        // `S^z_0 |0>` and the Krylov space it spans
+        let action = Action::on_block(space, &sz(0), &block, false).expect("action");
+        let v = action.apply(state).expect("apply");
+        let weight = inner(&v, &v).re;
+        let hamiltonian = Action::on_block(space, h, &block, true).expect("action");
+        let matvec = |x: &[Complex]| hamiltonian.apply(x);
+        let krylov = tridiagonalize(sector.len(), &matvec, &v, 40).expect("tridiagonalize");
+        assert_eq!(krylov.alphas().len(), 40);
+        assert_eq!(krylov.betas().len(), 40);
+        assert_eq!(krylov.betas()[39], 0.0);
+        assert!((krylov.norm() * krylov.norm() - weight).abs() <= 1e-12 * weight);
+        let (theta, masses) = krylov.spectral_measure().expect("spectral measure");
+        let resolvent = |z: Complex| {
+            theta
+                .iter()
+                .zip(&masses)
+                .map(|(&theta, &mass)| Complex::from(mass) / (z - Complex::from(theta)))
+                .sum::<Complex>()
+        };
+        for z in [
+            Complex::new(-4.3, 0.2),
+            Complex::new(-4.0, 0.1),
+            Complex::new(-3.75, 0.2),
+            Complex::new(-2.0, 1.0),
+        ] {
+            let g = continued(
+                krylov.alphas(),
+                krylov.betas(),
+                weight,
+                z,
+                DynamicsTerminator::Open,
+            );
+            let expected = resolvent(z);
+            assert!(
+                (g - expected).abs() <= 1e-12 * expected.abs(),
+                "{z}: {g} against {expected}"
+            );
+        }
+        // the square-root terminator
+        let z = Complex::new(1.0e8, 0.5e8);
+        let g = continued(
+            krylov.alphas(),
+            krylov.betas(),
+            weight,
+            z,
+            DynamicsTerminator::SquareRoot,
+        );
+        let ratio = g * z / Complex::from(weight);
+        assert!(
+            (ratio - Complex::ONE).abs() <= 1e-6,
+            "G z / |v|^2 at {z}: {ratio}"
+        );
+        for n in -40..=40 {
+            for eta in [0.05, 0.2, 1.0] {
+                let z = Complex::new(n as f64 / 20.0, eta);
+                let g = continued(
+                    krylov.alphas(),
+                    krylov.betas(),
+                    weight,
+                    z,
+                    DynamicsTerminator::SquareRoot,
+                );
+                assert!(g.im <= 1e-12 * g.abs(), "Im G at {z}: {g}");
+            }
+        }
+        // the terminator of a matrix by hand
+        let alphas = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0];
+        let betas = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 0.0];
+        assert_eq!(effective(&alphas, &betas), Some((6.5, 7.0)));
+        assert_eq!(
+            effective(&[0.0, 1.0, 2.0], &[1.0, 2.0, 0.0]),
+            Some((1.0, 1.5))
+        );
+        assert_eq!(effective(&[0.0], &[0.0]), None);
+    }
 }

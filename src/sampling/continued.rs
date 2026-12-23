@@ -21,8 +21,8 @@ use crate::krylov::tridiagonalize;
 use crate::lineshape::line;
 use crate::vector::inner;
 
-use crate::sampling::dynamics::{Call, DynamicsTerminator, Lines, Spectrum};
 use crate::sampling::jump::Place;
+use crate::sampling::{Call, DynamicsTerminator, Lines, Spectrum};
 
 use crate::sampling::checks::admitted;
 
