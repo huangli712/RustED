@@ -15,7 +15,7 @@ use crate::error::Error;
 use crate::dense::common::ascending;
 
 #[cfg(feature = "parallel")]
-use crate::vector::{par_chunks, par_map};
+use crate::parallel::{par_chunks, par_map};
 
 /// Maximum number of QL iterations per eigenvalue under one deflation
 /// test.

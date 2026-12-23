@@ -17,7 +17,7 @@ use crate::dense::Matrix;
 use crate::error::Error;
 
 use crate::dense::{eigh, non_negative_least_squares};
-use crate::greens::iomega;
+use crate::matsubara::iomega;
 
 use crate::bath::matrix::MatrixBath;
 use crate::bath::star::Bath;

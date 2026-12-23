@@ -13,7 +13,7 @@ use fir::complex::Complex;
 use crate::error::Error;
 
 #[cfg(feature = "parallel")]
-use crate::vector::{par_chunks, threads};
+use crate::parallel::{par_chunks, threads};
 
 /// The bytes of rows of a product one block holds: the block stays in the
 /// cache of its thread while the rows of `right` pass over it.
