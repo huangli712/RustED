@@ -61,7 +61,7 @@
 //! bases, `ops` the operator expressions and spin operators, `dense` and
 //! `iterative` the dense and the iterative linear algebra, `lineshape`
 //! the Gaussian, Lorentzian and Voigt line shapes, `diagonalization` the
-//! exact and the partial diagonalization and the thermal states,
+//! exact and the partial diagonalization, the Kramers partners, the thermal states,
 //! `entanglement` the reduced density matrices and the entropies,
 //! `krylov` the plan of a Krylov call that the Krylov spectra and the
 //! samplers share, `spectra` the Krylov dynamics at zero and at low
@@ -70,7 +70,7 @@
 //! Krylov dynamics by sampling, `greens` and `correlation` the Green's and
 //! Lehmann correlation functions, the response functions and the static
 //! spin observables, `realtime` the propagation in time, `symmetry` the
-//! conserved charges, the Kramers partners and the symmetries cutting a
+//! conserved charges and the symmetries cutting a
 //! sector into blocks, `atomic` the angular momentum algebra, crystal
 //! fields, Coulomb tensors and atomic data, `models` the Hubbard,
 //! Kanamori, Holstein, spin, Kondo, spin-boson and impurity models,
@@ -114,8 +114,8 @@ pub mod correlation;
 /// least squares.
 pub mod dense;
 
-/// Block diagonalization, partial eigenspectra, thermal states and
-/// thermodynamic quantities.
+/// Block diagonalization, the Kramers partners of the eigenstates,
+/// partial eigenspectra, thermal states and thermodynamic quantities.
 pub mod diagonalization;
 
 /// Dynamical mean-field theory: the self-consistency loop on the Bethe
@@ -148,6 +148,9 @@ pub mod krylov;
 /// profile.
 pub mod lineshape;
 
+/// The fermionic Matsubara frequencies.
+pub mod matsubara;
+
 /// Preset models: lattices, Hubbard, Kanamori, impurity, Heisenberg,
 /// Holstein, Kondo and spin-boson models.
 pub mod models;
@@ -155,6 +158,10 @@ pub mod models;
 /// Operator expressions: elementary operators, terms, their action on
 /// Fock sectors and the operators of the structure factors.
 pub mod ops;
+
+/// The parallel loops over the indices, the chunks and the items on the
+/// threads of the machine.
+pub mod parallel;
 
 /// Real-time evolution after a quench, under piecewise-constant and under
 /// driven Hamiltonians.
@@ -187,8 +194,7 @@ pub mod stochastic;
 
 /// Symmetries of the Hamiltonian: involutions with their parity
 /// projections, the translations, the automatic partition, the SU(2)
-/// coupled basis, the point group, the Kramers partners of the eigenstates
-/// and the supported combinations of the methods.
+/// coupled basis, the point group and the supported combinations of the methods.
 pub mod symmetry;
 
 /// Complex vectors: inner products, norms, orthogonalization, projection
