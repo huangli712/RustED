@@ -81,10 +81,10 @@ impl Projection {
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` when `transform` does not have one
-    /// row per state of `from`, when it holds no column and when `from`
-    /// holds no state: the projection of a symmetry onto an irreducible
-    /// representation a sector does not hold is the empty projection,
-    /// not one of this constructor.
+    /// row per state of `from`, a sector without a state included: a
+    /// matrix holds at least one row and one column, so the projection
+    /// of a symmetry onto an irreducible representation a sector does not
+    /// hold is the empty projection, not one of this constructor.
     pub fn new(from: Sector, transform: Matrix) -> Result<Projection, Error> {
         if transform.nrows() != from.len() {
             return Err(Error::InvalidInput(format!(
@@ -92,16 +92,6 @@ impl Projection {
                 transform.nrows(),
                 from.len()
             )));
-        }
-        if transform.ncols() == 0 {
-            return Err(Error::InvalidInput(
-                "Projection::new: the transform holds no column".to_owned(),
-            ));
-        }
-        if from.is_empty() {
-            return Err(Error::InvalidInput(
-                "Projection::new: the sector holds no state".to_owned(),
-            ));
         }
         Ok(Projection {
             from,
@@ -570,25 +560,19 @@ mod tests {
         assert!(format!("{empty:?}").contains("empty"));
     }
 
-    /// `Projection::new` refuses a transform without a column and one on
-    /// a sector without a state, the row count being checked first: the
+    /// `Projection::new` refuses a transform that does not have one row
+    /// per state of its sector, a sector without a state included: the
     /// empty projection is the one a symmetry gives, not a constructor's.
     #[test]
-    fn new_refuses_what_holds_nothing() {
+    fn new_refuses_a_transform_of_another_sector() {
         let all = Sector::new(&three(), &[]).expect("sector");
-        let none =
-            Projection::new(all.clone(), Matrix::zeros_shape(all.len(), 0)).expect_err("no column");
-        assert_eq!(
-            none,
-            Error::InvalidInput("Projection::new: the transform holds no column".to_owned())
+        let none = Projection::new(all.clone(), Matrix::identity(2)).expect_err("rows");
+        assert!(
+            none.to_string()
+                .contains("the transform has 2 rows, the sector has 8 states")
         );
         let void = Sector::new(&three(), &[Charge::NFermion(4)]).expect("sector");
-        let none = Projection::new(void.clone(), Matrix::zeros_shape(0, 2)).expect_err("no state");
-        assert_eq!(
-            none,
-            Error::InvalidInput("Projection::new: the sector holds no state".to_owned())
-        );
-        let none = Projection::new(void, Matrix::zeros(2)).expect_err("rows");
+        let none = Projection::new(void, Matrix::identity(2)).expect_err("no state");
         assert!(
             none.to_string()
                 .contains("the transform has 2 rows, the sector has 0 states")

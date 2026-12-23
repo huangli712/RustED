@@ -41,6 +41,9 @@ impl Matrix {
     /// Zero **square** matrix.
     ///
     /// `size` is the matrix size (rows = columns).
+    ///
+    /// # Panics
+    /// Panics if `size` is zero and if `size * size` overflows.
     pub fn zeros(size: usize) -> Matrix {
         Matrix::zeros_shape(size, size)
     }
@@ -50,9 +53,10 @@ impl Matrix {
     /// `rows` is the number of rows and `cols` the number of columns.
     ///
     /// # Panics
-    /// Panics if `rows * cols` overflows.
+    /// Panics if `rows` or `cols` is zero, a matrix having at least one
+    /// of each, and if `rows * cols` overflows.
     pub fn zeros_shape(rows: usize, cols: usize) -> Matrix {
-        let n = elements(rows, cols).expect("Matrix::zeros_shape: shape overflows");
+        let n = elements("zeros_shape", rows, cols).expect("Matrix::zeros_shape: shape overflows");
         Matrix {
             rows,
             cols,
@@ -61,6 +65,9 @@ impl Matrix {
     }
 
     /// Identity matrix of the given size.
+    ///
+    /// # Panics
+    /// Panics if `size` is zero.
     pub fn identity(size: usize) -> Matrix {
         let mut m = Matrix::zeros(size);
         for i in 0..size {
@@ -72,11 +79,12 @@ impl Matrix {
     /// Construct from a row-major vector (`rows * cols` elements).
     ///
     /// # Panics
-    /// Panics if `data` does not hold exactly `rows * cols` elements.
+    /// Panics if `rows` or `cols` is zero and if `data` does not hold
+    /// exactly `rows * cols` elements.
     pub fn from_vec(rows: usize, cols: usize, data: Vec<Complex>) -> Matrix {
         assert_eq!(
             Some(data.len()),
-            elements(rows, cols),
+            elements("from_vec", rows, cols),
             "Matrix::from_vec length mismatch"
         );
         Matrix { rows, cols, data }
@@ -85,11 +93,12 @@ impl Matrix {
     /// Construct from a row-major real slice (`rows * cols` elements).
     ///
     /// # Panics
-    /// Panics if `data` does not hold exactly `rows * cols` elements.
+    /// Panics if `rows` or `cols` is zero and if `data` does not hold
+    /// exactly `rows * cols` elements.
     pub fn from_real(rows: usize, cols: usize, data: &[f64]) -> Matrix {
         assert_eq!(
             Some(data.len()),
-            elements(rows, cols),
+            elements("from_real", rows, cols),
             "Matrix::from_real length mismatch"
         );
         Matrix {
@@ -435,7 +444,17 @@ fn block_product(
 
 /// Number of elements a `rows * cols` matrix holds, `None` when the
 /// product overflows.
-fn elements(rows: usize, cols: usize) -> Option<usize> {
+///
+/// # Panics
+/// Panics when `rows` or `cols` is zero: a matrix has at least one row
+/// and one column. The projection of a symmetry onto an irreducible
+/// representation its sector does not hold is no matrix without a
+/// column, it is the empty projection, which holds no data.
+fn elements(name: &str, rows: usize, cols: usize) -> Option<usize> {
+    assert!(
+        rows > 0 && cols > 0,
+        "Matrix::{name}: a matrix has at least one row and one column, not {rows}x{cols}"
+    );
     rows.checked_mul(cols)
 }
 
@@ -465,7 +484,46 @@ mod tests {
         assert_eq!(r.get(0, 1), Complex::from(2.0));
         let v = Matrix::from_vec(2, 2, r.raw().to_vec());
         assert_eq!(v, r);
-        assert!(Matrix::zeros_shape(0, 3).raw().is_empty());
+    }
+
+    /// A matrix has at least one row and one column: `zeros` refuses the
+    /// size zero.
+    #[test]
+    #[should_panic(expected = "Matrix::zeros_shape: a matrix has at least one row")]
+    fn zeros_refuses_the_size_zero() {
+        let _ = Matrix::zeros(0);
+    }
+
+    /// `identity` refuses the size zero.
+    #[test]
+    #[should_panic(expected = "Matrix::zeros_shape: a matrix has at least one row")]
+    fn identity_refuses_the_size_zero() {
+        let _ = Matrix::identity(0);
+    }
+
+    /// `zeros_shape` refuses a shape with a zero.
+    #[test]
+    #[should_panic(
+        expected = "Matrix::zeros_shape: a matrix has at least one row and one column, not 0x3"
+    )]
+    fn zeros_shape_refuses_a_shape_with_a_zero() {
+        let _ = Matrix::zeros_shape(0, 3);
+    }
+
+    /// `from_vec` refuses a shape with a zero before the length of the
+    /// data is compared.
+    #[test]
+    #[should_panic(expected = "Matrix::from_vec: a matrix has at least one row")]
+    fn from_vec_refuses_a_shape_with_a_zero() {
+        let _ = Matrix::from_vec(2, 0, Vec::new());
+    }
+
+    /// `from_real` refuses a shape with a zero before the length of the
+    /// data is compared.
+    #[test]
+    #[should_panic(expected = "Matrix::from_real: a matrix has at least one row")]
+    fn from_real_refuses_a_shape_with_a_zero() {
+        let _ = Matrix::from_real(0, 2, &[]);
     }
 
     /// The adjoint and the product.
@@ -522,8 +580,7 @@ mod tests {
 
     /// `matmul` is the product element by element, bit for bit: the
     /// zeros of `left` skipped by both, several blocks of rows above the
-    /// parallel threshold, a partial last block, products below it, and
-    /// no column or no inner index to sum.
+    /// parallel threshold, a partial last block and products below it.
     #[test]
     fn the_product_is_the_sum_of_the_rows() {
         let mut rng = Xorshift64::new(2026_1205);
@@ -546,18 +603,6 @@ mod tests {
                 "{rows}x{inner} times {inner}x{cols}"
             );
         }
-        assert_eq!(
-            Matrix::zeros_shape(3, 0)
-                .matmul(&Matrix::zeros_shape(0, 4))
-                .raw(),
-            Matrix::zeros_shape(3, 4).raw()
-        );
-        assert_eq!(
-            Matrix::zeros_shape(5, 3)
-                .matmul(&Matrix::zeros_shape(3, 0))
-                .raw(),
-            Matrix::zeros_shape(5, 0).raw()
-        );
     }
 
     /// The bits of the elements come through the sums in the order of
