@@ -104,8 +104,9 @@ impl SuN {
     /// Returns `Error::InvalidInput`, the messages beginning with
     /// `SuN::new:`, when an orbital names a mode that is not a fermion
     /// of the space or that lies in two orbitals, when the orbitals are
-    /// of two kinds or leave a fermion mode out, when a sector is not
-    /// closed under the generators, when a kernel has more than one
+    /// of two kinds or leave a fermion mode out, when a sector holds no
+    /// state, when a sector is not closed under the generators, when a
+    /// kernel has more than one
     /// dimension, when a basis has not the dimension of the formula of
     /// Weyl and when the bases do not carry the whole sector;
     /// `Error::CapacityExceeded` when the dense matrices do not fit
@@ -114,6 +115,11 @@ impl SuN {
         let modes = modes_of(space, orbitals)?;
         let mut blocks = Vec::with_capacity(sectors.len());
         for (k, sector) in sectors.iter().enumerate() {
+            if sector.is_empty() {
+                return Err(Error::InvalidInput(format!(
+                    "SuN::new: the sector {k} holds no state"
+                )));
+            }
             blocks.push(Block::build(space, &modes, sector, k)?);
         }
         Ok(SuN {
@@ -973,10 +979,11 @@ mod tests {
     }
 
     /// The sectors of one to four electrons of the cluster of three
-    /// orbitals.
+    /// orbitals that hold a state.
     fn kanamori_sectors(model: &Model) -> Vec<Sector> {
         (1..=4)
             .flat_map(|n| (0..=n).map(move |up| sector(&model.space, up, n - up)))
+            .filter(|sector| !sector.is_empty())
             .collect()
     }
 
@@ -1020,8 +1027,8 @@ mod tests {
     /// What cannot serve is refused: an orbital naming a mode twice or
     /// one that is not a fermion, orbitals that leave a fermion mode
     /// out or are of two kinds, a highest weight no basis has, a sector
-    /// that is not closed under the generators, and the matrices of a
-    /// large sector that do not fit the budget.
+    /// without a state, one that is not closed under the generators,
+    /// and the matrices of a large sector that do not fit the budget.
     #[test]
     fn what_cannot_serve_is_refused() {
         let (space, orbitals) = spinful(2);
@@ -1036,6 +1043,15 @@ mod tests {
             Err(Error::InvalidInput(what)) => what,
             other => format!("{other:?}"),
         };
+        // a sector without a state, by its position
+        let void = sector(&space, 5, 0);
+        assert!(void.is_empty());
+        match SuN::new(&space, &[sectors[0].clone(), void], &orbitals) {
+            Err(Error::InvalidInput(what)) => {
+                assert_eq!(what, "SuN::new: the sector 1 holds no state");
+            }
+            other => panic!("{other:?}"),
+        }
         // the mode of an orbital twice, a mode in two orbitals
         assert!(refused(
             &[

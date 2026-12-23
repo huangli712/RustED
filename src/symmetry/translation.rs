@@ -207,7 +207,8 @@ impl Translation {
     /// states `|k, a> = p^(-1/2) sum_r e^{-i k r} T^r |s_a>` of the
     /// orbits `s_a` of the period `p` whose stabilizer sign is
     /// `e^{-i k p}`. The projection holds these orbits, its dense
-    /// matrix being generated the first time it is asked for.
+    /// matrix being generated the first time it is asked for. A momentum
+    /// without an orbit gives the empty projection, `is_empty` telling.
     ///
     /// At ten million states build the one block needed,
     /// `projection(momentum)`, not every block through `build_blocks`: a
@@ -241,14 +242,22 @@ impl Translation {
 
     /// The projection of the sector onto the momentum
     /// `k = 2 pi momentum / order` as a dense projection: `projection`
-    /// holding its matrix.
+    /// holding its matrix; none for a momentum without an orbit, whose
+    /// projection has no transform.
     ///
     /// # Errors
-    /// Returns the errors of `Translation::projection`, and
-    /// `Error::CapacityExceeded` when the dense transform exceeds the
-    /// budget of 2 GiB.
+    /// Returns the errors of `Translation::projection`,
+    /// `Error::InvalidInput` when the momentum holds no orbit
+    /// (`dimension` tells), and `Error::CapacityExceeded` when the dense
+    /// transform exceeds the budget of 2 GiB.
     pub fn dense_projection(&self, momentum: usize) -> Result<Projection, Error> {
-        self.projection(momentum)?.into_dense()
+        let projection = self.projection(momentum)?;
+        if projection.is_empty() {
+            return Err(Error::InvalidInput(format!(
+                "Translation::dense_projection: the momentum {momentum} holds no state"
+            )));
+        }
+        projection.into_dense()
     }
 }
 
@@ -669,6 +678,23 @@ mod tests {
         let translation = Translation::new(space, sector, image).expect("translation");
         for momentum in 0..translation.order() {
             let projection = translation.projection(momentum).expect("projection");
+            if projection.is_empty() {
+                // a momentum without an orbit: the empty projection, no
+                // dense one
+                assert!(matches!(projection.kind, Kind::Empty));
+                assert_eq!(translation.dimension(momentum), 0);
+                assert!(projection.held_states().is_empty());
+                let err = translation
+                    .dense_projection(momentum)
+                    .expect_err("no dense form");
+                assert_eq!(
+                    err,
+                    Error::InvalidInput(format!(
+                        "Translation::dense_projection: the momentum {momentum} holds no state"
+                    ))
+                );
+                continue;
+            }
             assert!(matches!(projection.kind, Kind::Orbits(_)));
             assert!(projection.dense.get().is_none());
             assert_eq!(projection.len(), translation.dimension(momentum));
@@ -718,7 +744,8 @@ mod tests {
     /// transform it generates once and keeps is the matrix built from
     /// the images of the states, bit for bit, and orthonormal; the
     /// states it holds are those of its orbits; `dense_projection` gives the
-    /// dense projection of the same transform.
+    /// dense projection of the same transform, and is refused for a momentum
+    /// without an orbit, whose projection is the empty one.
     #[test]
     fn the_structured_projections_are_the_dense_ones() {
         let hubbard = [

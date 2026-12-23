@@ -12,6 +12,8 @@ use crate::basis::{Sector, Space};
 use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
 use crate::error::Error;
+
+use crate::blocks::check_blocks;
 use crate::ops::Expr;
 
 /// Check that the `hamiltonian` leaves every block of the `blocks`
@@ -23,8 +25,9 @@ use crate::ops::Expr;
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a `tolerance` that is not finite
-/// and non-negative and for a block the Hamiltonian leaves, and the
-/// errors of `Expr::transitions`, `Expr::assemble`,
+/// and non-negative, for a block without a state and for a block the
+/// Hamiltonian leaves, and the errors of `Expr::transitions`,
+/// `Expr::assemble`,
 /// `Expr::assemble_projected` and `Projection::materialize`.
 pub fn check_block_invariance(
     space: &Space,
@@ -37,6 +40,7 @@ pub fn check_block_invariance(
             "check_block_invariance: tolerance must be finite and non-negative".to_owned(),
         ));
     }
+    check_blocks(blocks, "check_block_invariance")?;
     // the Hamiltonian of a sector, assembled once for its blocks
     let mut assembled: Vec<(Sector, Matrix)> = Vec::new();
     for block in blocks {
@@ -82,7 +86,7 @@ mod tests {
 
     use fir::math::max_abs_diff_real;
 
-    use crate::basis::Sector;
+    use crate::basis::{Charge, Sector};
     use crate::blocks::BlockBasis;
     use crate::testing::{hubbard_ring, spectrum, symmetries_of};
 
@@ -119,6 +123,26 @@ mod tests {
             build_blocks(&model.space, &model.hamiltonian, &symmetries, &methods).expect("blocks");
         check_block_invariance(&model.space, &model.hamiltonian, &blocks, 1e-12)
             .expect("the ring has the point group");
+        // a block without a state, by its position
+        let void = BlockBasis::Fock(
+            Sector::new(
+                &model.space,
+                &[Charge::NFermion(model.space.n_factors() + 1)],
+            )
+            .expect("sector"),
+        );
+        assert!(void.is_empty());
+        let err = check_block_invariance(
+            &model.space,
+            &model.hamiltonian,
+            &[blocks[0].clone(), void],
+            1e-12,
+        )
+        .expect_err("an empty block");
+        assert!(
+            matches!(err, Error::InvalidInput(ref message) if message == "check_block_invariance: the block 1 holds no state"),
+            "{err:?}"
+        );
         let eps = vec![0.0; 4];
         let interactions = vec![4.0; 4];
         let bonds = vec![(0, 1, 0.6), (1, 2, 1.0), (2, 3, 1.0), (3, 0, 1.0)];

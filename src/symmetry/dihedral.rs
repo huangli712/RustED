@@ -173,7 +173,7 @@ impl DihedralGroup {
     /// The invariant subspaces of the `irrep`, the eigenspaces of the
     /// reflection of the sign for a one-dimensional representation,
     /// those of both signs for a two-dimensional one; an empty
-    /// eigenspace gives a projection without columns.
+    /// eigenspace gives none.
     ///
     /// # Errors
     /// Returns the errors of `Translation::dense_projection`,
@@ -182,10 +182,10 @@ impl DihedralGroup {
         let momentum = match *irrep {
             DihedralIrrep::One { momentum, .. } | DihedralIrrep::Two { momentum } => momentum,
         };
-        let forward = self.rotation.dense_projection(momentum)?;
-        if forward.is_empty() {
+        if self.rotation.dimension(momentum) == 0 {
             return Ok(Vec::new());
         }
+        let forward = self.rotation.dense_projection(momentum)?;
         let transformed = self.reflected(forward.materialize()?);
         match *irrep {
             DihedralIrrep::One { sign, .. } => {

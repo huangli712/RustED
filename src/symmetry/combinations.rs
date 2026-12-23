@@ -99,10 +99,17 @@ pub fn build_blocks(
                 // the invalid input, a factor that is no involution on the
                 // sector leaves it whole too
                 match Z2::new(space, sector, &symmetries.involution) {
-                    Ok(symmetry) => vec![
-                        BlockBasis::Projected(symmetry.projection(Parity::Even)?),
-                        BlockBasis::Projected(symmetry.projection(Parity::Odd)?),
-                    ],
+                    Ok(symmetry) => {
+                        // a parity without a state in the sector gives no block
+                        let mut cut = Vec::with_capacity(2);
+                        for parity in [Parity::Even, Parity::Odd] {
+                            let projection = symmetry.projection(parity)?;
+                            if !projection.is_empty() {
+                                cut.push(BlockBasis::Projected(projection));
+                            }
+                        }
+                        cut
+                    }
                     Err(_) => vec![BlockBasis::Fock(sector.clone())],
                 }
             };
@@ -615,6 +622,11 @@ mod tests {
         for entry in SYMMETRY_COMBINATIONS {
             let blocks = build_blocks(&model.space, &model.hamiltonian, &symmetries, entry.methods)
                 .expect("blocks");
+            assert!(
+                blocks.iter().all(|block| !block.is_empty()),
+                "an empty block for {:?}",
+                entry.methods
+            );
             if entry.methods.contains(&SymmetryMethod::TimeReversal) {
                 let base = unchecked(entry.methods);
                 let found = build_blocks(&model.space, &model.hamiltonian, &symmetries, &base)
@@ -694,6 +706,7 @@ mod tests {
                     Kind::Orbits(_) => 'o',
                     Kind::Orbits2(_) => 't',
                     Kind::Images(_) => 'i',
+                    Kind::Empty => panic!("an empty block came out of `build_blocks`"),
                 };
                 assert_eq!(
                     kind,

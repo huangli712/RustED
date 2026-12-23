@@ -159,7 +159,9 @@ impl Z2 {
     /// and of the fixed states of eigenvalue `p`. The projection holds
     /// the images of the states and their phases, its dense matrix being
     /// generated the first time it is asked for; when a phase is not
-    /// exactly `+1` or `-1` it holds the dense matrix from the start.
+    /// exactly `+1` or `-1` it holds the dense matrix from the start. An
+    /// eigenspace without a state gives the empty projection, `is_empty`
+    /// telling.
     ///
     /// At ten million states build the one block needed,
     /// `projection(parity)`, not every block through `build_blocks`: a
@@ -192,14 +194,22 @@ impl Z2 {
     }
 
     /// The projection of the sector onto the eigenspace of `parity` as
-    /// a dense projection: `projection` holding its matrix.
+    /// a dense projection: `projection` holding its matrix; none for an
+    /// eigenspace without a state, whose projection has no transform.
     ///
     /// # Errors
-    /// Returns the errors of `Z2::projection`, and
-    /// `Error::CapacityExceeded` when the dense transform exceeds the
-    /// budget of 2 GiB.
+    /// Returns the errors of `Z2::projection`,
+    /// `Error::InvalidInput` when the eigenspace of `parity` holds no
+    /// state (`dimension` tells), and `Error::CapacityExceeded` when the
+    /// dense transform exceeds the budget of 2 GiB.
     pub fn dense_projection(&self, parity: Parity) -> Result<Projection, Error> {
-        self.projection(parity)?.into_dense()
+        let projection = self.projection(parity)?;
+        if projection.is_empty() {
+            return Err(Error::InvalidInput(format!(
+                "Z2::dense_projection: the {parity:?} eigenspace holds no state"
+            )));
+        }
+        projection.into_dense()
     }
 }
 
@@ -281,18 +291,42 @@ mod tests {
     use crate::models::hubbard_chain;
 
     /// The eigenspaces of the symmetry of `h` on `sector` have the
-    /// dimensions `(D +/- tr R) / 2` and their spectra join into the
+    /// dimensions `(D +/- tr R) / 2`, an empty one giving the empty
+    /// projection and no dense one, and their spectra join into the
     /// spectrum of the sector within `tol`.
     fn check_spectrum(space: &Space, h: &Expr, sector: &Sector, symmetry: &Z2, tol: f64) {
-        let even = symmetry.dense_projection(Parity::Even).expect("even");
-        let odd = symmetry.dense_projection(Parity::Odd).expect("odd");
-        assert_eq!(even.len(), symmetry.dimension(Parity::Even));
-        assert_eq!(odd.len(), symmetry.dimension(Parity::Odd));
         let dim = sector.len();
         let trace = symmetry.trace().re;
-        assert_eq!(even.len() as f64, (dim as f64 + trace) / 2.0);
-        assert_eq!(odd.len() as f64, (dim as f64 - trace) / 2.0);
-        let blocks = [BlockBasis::Projected(even), BlockBasis::Projected(odd)];
+        assert_eq!(
+            symmetry.dimension(Parity::Even) as f64,
+            (dim as f64 + trace) / 2.0
+        );
+        assert_eq!(
+            symmetry.dimension(Parity::Odd) as f64,
+            (dim as f64 - trace) / 2.0
+        );
+        let mut blocks = Vec::new();
+        for parity in [Parity::Even, Parity::Odd] {
+            let projection = symmetry.projection(parity).expect("projection");
+            assert_eq!(projection.len(), symmetry.dimension(parity));
+            if projection.is_empty() {
+                // an eigenspace without a state: no dense projection
+                assert!(matches!(projection.kind, Kind::Empty));
+                let err = symmetry
+                    .dense_projection(parity)
+                    .expect_err("no dense form");
+                assert_eq!(
+                    err,
+                    Error::InvalidInput(format!(
+                        "Z2::dense_projection: the {parity:?} eigenspace holds no state"
+                    ))
+                );
+                continue;
+            }
+            blocks.push(BlockBasis::Projected(
+                symmetry.dense_projection(parity).expect("dense"),
+            ));
+        }
         let reference = spectrum(space, h, &[BlockBasis::Fock(sector.clone())]);
         let joined = spectrum(space, h, &blocks);
         assert_eq!(joined.len(), dim);
@@ -301,10 +335,16 @@ mod tests {
         }
     }
 
-    /// The sorted eigenvalues of `h` on the `blocks`.
+    /// The sorted eigenvalues of `h` on the `blocks`, the ones without a
+    /// state left out.
     fn spectrum(space: &Space, h: &Expr, blocks: &[BlockBasis]) -> Vec<f64> {
+        let held: Vec<BlockBasis> = blocks
+            .iter()
+            .filter(|block| !block.is_empty())
+            .cloned()
+            .collect();
         let diagonalized: Diagonalized =
-            diagonalize(h, space, blocks, &DiagOpts::default()).expect("diagonalize");
+            diagonalize(h, space, &held, &DiagOpts::default()).expect("diagonalize");
         let mut all: Vec<f64> = diagonalized
             .blocks()
             .iter()
@@ -511,7 +551,8 @@ mod tests {
     /// eigenspace and no dense form yet; the transform it generates once
     /// and keeps, the same for a clone, is made of columns of the
     /// eigenspace of the parity orthonormal to `1e-14`; `dense_projection` gives
-    /// the dense projection of the same transform.
+    /// the dense projection of the same transform, and is refused for an
+    /// eigenspace without a state, whose projection is the empty one.
     #[test]
     fn the_structured_projections_are_the_dense_ones() {
         let model = hubbard_chain(4, 1.0, 4.0, 2.0).expect("model");
@@ -543,6 +584,13 @@ mod tests {
             let r = unitary(&symmetry);
             for parity in [Parity::Even, Parity::Odd] {
                 let projection = symmetry.projection(parity).expect("projection");
+                if projection.is_empty() {
+                    // an eigenspace without a state: the empty projection
+                    assert!(matches!(projection.kind, Kind::Empty));
+                    assert!(projection.held_states().is_empty());
+                    assert!(symmetry.dense_projection(parity).is_err());
+                    continue;
+                }
                 assert!(matches!(projection.kind, Kind::Images(_)));
                 assert!(projection.dense.get().is_none());
                 assert_eq!(projection.len(), symmetry.dimension(parity));

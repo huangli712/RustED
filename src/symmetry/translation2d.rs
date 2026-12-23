@@ -297,7 +297,8 @@ impl Translation2D {
     /// orthonormal states `|k, a> = p^(-1/2) sum_(a,b) e^{-i k . (a,b)}
     /// A_(a,b) |s_(a,b)>` of the orbits whose stabilizer the momentum
     /// holds. The projection holds these orbits, its dense matrix being
-    /// generated the first time it is asked for.
+    /// generated the first time it is asked for. A momentum without an
+    /// orbit gives the empty projection, `is_empty` telling.
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` when a momentum index is not below
@@ -324,14 +325,22 @@ impl Translation2D {
     }
 
     /// The projection of the sector onto the momentum `(kx, ky)` as a
-    /// dense projection: `projection` holding its matrix.
+    /// dense projection: `projection` holding its matrix; none for a
+    /// momentum without an orbit, whose projection has no transform.
     ///
     /// # Errors
-    /// Returns the errors of `Translation2D::projection`, and
-    /// `Error::CapacityExceeded` when the dense transform exceeds the
-    /// budget of 2 GiB.
+    /// Returns the errors of `Translation2D::projection`,
+    /// `Error::InvalidInput` when the momentum holds no orbit
+    /// (`dimension` tells), and `Error::CapacityExceeded` when the dense
+    /// transform exceeds the budget of 2 GiB.
     pub fn dense_projection(&self, kx: usize, ky: usize) -> Result<Projection, Error> {
-        self.projection(kx, ky)?.into_dense()
+        let projection = self.projection(kx, ky)?;
+        if projection.is_empty() {
+            return Err(Error::InvalidInput(format!(
+                "Translation2D::dense_projection: the momentum ({kx}, {ky}) holds no state"
+            )));
+        }
+        projection.into_dense()
     }
 }
 
@@ -749,6 +758,39 @@ mod tests {
             );
             assert_eq!(translation.dimension(kx, ky), 0);
             assert!(!translation.holds(0, kx, ky));
+        }
+    }
+
+    /// A momentum without an orbit gives the empty projection, held
+    /// without data: `is_empty` tells, no state is held and no dense form
+    /// is built, `dense_projection` being refused naming the momentum;
+    /// the vacuum of the `2 x 2` torus holds its one state at `(0, 0)`
+    /// and nothing at the other three momenta.
+    #[test]
+    fn a_momentum_without_an_orbit_gives_the_empty_projection() {
+        let lattice = Lattice::square(2, 2, [true; 2]).expect("lattice");
+        let (model, _) = square(&lattice, 1, 0.0);
+        let sector = Sector::new(&model.space, &[]).expect("the vacuum");
+        assert_eq!(sector.len(), 1);
+        let (x, y) = translations(&lattice);
+        let translation = Translation2D::new(&model.space, &sector, &x, &y).expect("translations");
+        assert!(!translation.projection(0, 0).expect("(0, 0)").is_empty());
+        for (kx, ky) in [(1, 0), (0, 1), (1, 1)] {
+            let projection = translation.projection(kx, ky).expect("projection");
+            assert!(matches!(projection.kind, Kind::Empty));
+            assert!(projection.is_empty());
+            assert_eq!(projection.len(), translation.dimension(kx, ky));
+            assert_eq!(projection.from(), &sector);
+            assert!(projection.held_states().is_empty());
+            let err = translation
+                .dense_projection(kx, ky)
+                .expect_err("no dense form");
+            assert_eq!(
+                err,
+                Error::InvalidInput(format!(
+                    "Translation2D::dense_projection: the momentum ({kx}, {ky}) holds no state"
+                ))
+            );
         }
     }
 }

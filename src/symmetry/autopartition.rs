@@ -167,15 +167,22 @@ fn numbered(sectors: &[Sector]) -> Option<(Vec<State>, HashMap<State, usize>)> {
 /// `opts`.
 ///
 /// # Errors
-/// Returns `Error::InvalidInput` when two sectors share a state, and
-/// when the Hamiltonian or a symmetry breaker moves a state out of the
-/// sectors.
+/// Returns `Error::InvalidInput` for a sector without a state, when two
+/// sectors share a state, and when the Hamiltonian or a symmetry breaker
+/// moves a state out of the sectors.
 pub fn connected_components(
     space: &Space,
     sectors: &[Sector],
     h: &Expr,
     opts: &PartitionOpts,
 ) -> Result<FockPartition, Error> {
+    for (s, sector) in sectors.iter().enumerate() {
+        if sector.is_empty() {
+            return Err(Error::InvalidInput(format!(
+                "connected_components: the sector {s} holds no state"
+            )));
+        }
+    }
     let Some((states, place)) = numbered(sectors) else {
         return Err(Error::InvalidInput(
             "connected_components: the sectors share a state".to_owned(),
@@ -450,6 +457,16 @@ mod tests {
         let opts = PartitionOpts::default();
         let first = connected_components(&space, &sectors, &h, &opts).expect("components");
         assert_eq!(first.sizes().iter().sum::<usize>(), 10);
+        // a sector without a state is refused, by its position
+        let void = Sector::new(&space, &[Charge::NFermion(space.n_factors() + 1)]).expect("sector");
+        assert!(void.is_empty());
+        let mut with_void = sectors.clone();
+        let at = with_void.len();
+        with_void.push(void);
+        assert!(matches!(
+            connected_components(&space, &with_void, &h, &opts),
+            Err(Error::InvalidInput(ref message)) if message == &format!("connected_components: the sector {at} holds no state")
+        ));
         let partition = zigzag(&space, first);
         assert!(zigzag_holds(&space, &partition), "{:?}", partition.sizes());
         assert_eq!(partition.sizes(), [1, 2, 1, 2, 1, 1, 2]);
@@ -542,8 +559,10 @@ mod tests {
             }
             let low = pick(4, &mut rng);
             let span = 2 + pick(4, &mut rng);
+            // the particle numbers beyond the modes give no sector
             let sectors: Vec<Sector> = (low..=low + span)
                 .map(|n| Sector::new(&space, &[Charge::NFermion(n)]).expect("sector"))
+                .filter(|sector| !sector.is_empty())
                 .collect();
             let partition = autopartition(&space, &sectors, &h, &opts).expect("partition");
             assert!(

@@ -109,9 +109,10 @@ impl Su2 {
     /// of equal `S^z`.
     ///
     /// # Errors
-    /// Returns `Error::InvalidInput` when a pair names a mode that is
-    /// not a fermion or that lies in two pairs, when there is no spin
-    /// to couple, and when a sector holds only part of a block.
+    /// Returns `Error::InvalidInput` for a sector without a state, when a
+    /// pair names a mode that is not a fermion or that lies in two pairs,
+    /// when there is no spin to couple, and when a sector holds only part
+    /// of a block.
     pub fn new(
         space: &Space,
         sectors: &[Sector],
@@ -161,12 +162,12 @@ impl Su2 {
     /// root last.
     ///
     /// # Errors
-    /// Returns `Error::InvalidInput` when a pair names a mode that is
-    /// not a fermion or that lies in two pairs, when a spin names a
-    /// factor that is not a spin or lies in two objects, when there is no
-    /// object, when a fusion names a node before it is defined or twice,
-    /// couples a node with itself, or leaves an object out, and when a
-    /// sector holds only part of a block.
+    /// Returns `Error::InvalidInput` for a sector without a state, when a
+    /// pair names a mode that is not a fermion or that lies in two pairs,
+    /// when a spin names a factor that is not a spin or lies in two
+    /// objects, when there is no object, when a fusion names a node before
+    /// it is defined or twice, couples a node with itself, or leaves an
+    /// object out, and when a sector holds only part of a block.
     pub fn with_tree(
         space: &Space,
         sectors: &[Sector],
@@ -500,6 +501,13 @@ fn blocks_of(
     class: impl Fn(State) -> State,
     caller: &str,
 ) -> Result<Vec<Block>, Error> {
+    for (k, sector) in sectors.iter().enumerate() {
+        if sector.is_empty() {
+            return Err(Error::InvalidInput(format!(
+                "{caller}: the sector {k} holds no state"
+            )));
+        }
+    }
     let count = pairs.len();
     // the members of every class and projection
     let mut index: HashMap<(State, isize), Vec<(usize, usize)>> = HashMap::new();
@@ -1239,6 +1247,10 @@ mod tests {
                 Err(Error::InvalidInput(_))
             ));
         };
+        // a sector without a state, by its position
+        let void = Sector::new(&space, &[Charge::NUp(9)]).expect("sector");
+        assert!(void.is_empty());
+        rejected(&[whole.clone(), void], &[(up_0, down_0)]);
         rejected(std::slice::from_ref(&whole), &[(up_0, site)]);
         rejected(
             std::slice::from_ref(&whole),
