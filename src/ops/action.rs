@@ -2430,7 +2430,8 @@ mod tests {
     /// orbit, its rotation and the sign of its amplitude, a step along
     /// the orbit turns the sign as the image does, the closing step
     /// gives the stabilizer, and a state outside the orbits held belongs
-    /// to none.
+    /// to none; a momentum without an orbit gives the empty projection,
+    /// which holds no table.
     #[test]
     fn the_tables_of_the_orbits_agree_with_the_translation() {
         let sites = 6;
@@ -2442,6 +2443,12 @@ mod tests {
             let translation = Translation::new(&model.space, &sector, &image).expect("translation");
             for k in 0..translation.order() {
                 let projection = translation.projection(k).expect("projection");
+                if projection.is_empty() {
+                    // no orbit at this momentum: the empty projection
+                    assert!(matches!(projection.kind, Kind::Empty));
+                    assert_eq!(translation.dimension(k), 0);
+                    continue;
+                }
                 let Kind::Orbits(basis) = projection.kind() else {
                     panic!("orbits");
                 };
