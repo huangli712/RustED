@@ -6,59 +6,35 @@
 //           the unit tests
 //
 
+use std::f64::consts::PI;
+
 use fir::complex::Complex;
 use fir::rng::{Rng as _, Xorshift64};
 use fir::toml::{Table, Value};
 
-use fir::linalg::{random_hermitian, slice_dotc};
+use fir::linalg::{random_hermitian_matrix, slice_dotc};
 use fir::math::{lorentzian, max_abs_diff};
 use fir::testing::{is_close, is_close_complex, is_close_complex_slices, is_close_slices};
 
 use crate::atomic::{CoulombTensor, CrystalField, SlaterShell, SlaterShells};
-use crate::basis::Charge;
-use crate::basis::Factor;
-use crate::basis::FactorId;
-use crate::basis::Sector;
-use crate::basis::Space;
-use crate::basis::Spin;
+use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::bath::Bath;
-use crate::blocks::BlockBasis;
-use crate::blocks::ImageBasis;
-use crate::blocks::Kind;
-use crate::blocks::Parity;
-use crate::blocks::Projection;
+use crate::blocks::{BlockBasis, ImageBasis, Kind, Parity, Projection};
 use crate::dense::Matrix;
-use crate::diagonalization::DiagOpts;
-use crate::diagonalization::Diagonalized;
-use crate::diagonalization::ThermalState;
+use crate::diagonalization::{DiagOpts, Diagonalized, ThermalState};
 use crate::error::Error;
-use crate::greens::LehmannOpts;
-use crate::greens::SingleParticleGreen;
-use crate::models::Heisenberg;
-use crate::models::Hopping;
-use crate::models::Lattice;
-use crate::models::Model;
-use crate::ops::Action;
-use crate::ops::Elem;
-use crate::ops::Expr;
-use crate::ops::Term;
+use crate::greens::{LehmannOpts, SingleParticleGreen};
+use crate::models::{Heisenberg, Hopping, Lattice, Model};
+use crate::ops::{Action, Elem, Expr, Term};
 use crate::realtime::SpectralQuench;
 use crate::spectroscopy::{Transition, TransitionKind, ValenceShell};
-use crate::symmetry::Symmetries;
-use crate::symmetry::TimeReversal;
-
-use std::f64::consts::PI;
-
-use crate::models::heisenberg_model;
-use crate::models::hubbard_chain;
-use crate::models::hubbard_cluster;
-use crate::models::hubbard_lattice;
+use crate::symmetry::{Symmetries, TimeReversal};
 
 use crate::atomic::{coulomb_expr, crystal_field, spin_orbit};
-use crate::dense::eigh;
-use crate::dense::with_spin;
+use crate::dense::{eigh, with_spin};
 use crate::diagonalization::diagonalize;
 use crate::greens::lehmann_single;
+use crate::models::{heisenberg_model, hubbard_chain, hubbard_cluster, hubbard_lattice};
 use crate::ops::hermitian_pair;
 use crate::symmetry::{particle_hole, spin_inversion};
 use crate::vector::inner;
@@ -229,7 +205,11 @@ pub(crate) fn spin_exchange(model: &Model) -> Expr {
 /// A random Hermitian matrix with entries in the unit square, real
 /// when `real`.
 pub(crate) fn hermitian(n: usize, real: bool, rng: &mut Xorshift64) -> Matrix {
-    Matrix::from_vec(n, n, random_hermitian(n, real, rng).as_slice().to_vec())
+    Matrix::from_vec(
+        n,
+        n,
+        random_hermitian_matrix(n, real, rng).as_slice().to_vec(),
+    )
 }
 
 /// A chain of `n_sites` Hubbard sites (see `models::hubbard_chain`).
