@@ -26,7 +26,7 @@ use crate::budget::dense;
 use crate::vector::{normalize, project};
 
 #[cfg(feature = "parallel")]
-use crate::vector::{threads, try_par_drain};
+use crate::parallel::{threads, try_par_drain};
 
 /// The bytes one call may hold: at its peak, and the part of it the
 /// operators built for its blocks may hold.

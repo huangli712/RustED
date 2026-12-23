@@ -27,7 +27,7 @@ use crate::dense::eigh_threaded;
 use crate::ops::to_dense;
 
 #[cfg(feature = "parallel")]
-use crate::vector::{par_map, threads, try_par_drain};
+use crate::parallel::{par_map, threads, try_par_drain};
 
 /// The bytes of rows of `V^dag D` one strip holds, the unit the rows of
 /// a diagonal are formed by. The tests take small strips, so that the

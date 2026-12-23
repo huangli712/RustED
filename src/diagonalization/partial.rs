@@ -466,9 +466,9 @@ mod tests {
         sharded_chain, structured,
     };
 
-    use super::super::weights::{PartialThermalState, Rule};
+    use super::super::partial_thermal::{PartialThermalState, Rule};
 
-    use super::super::weights::{diagonalize_thermal, enumerate};
+    use super::super::partial_thermal::{diagonalize_thermal, enumerate};
 
     /// Largest distance between the `low` eigenpairs of the blocks and
     /// the dense ones.

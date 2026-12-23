@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/diagonalization/weights.rs
+// File    : src/diagonalization/partial_thermal.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the thermal weights from the lowest eigenpairs: the states
 //           enumerated by their Boltzmann weight, the thermal state and
