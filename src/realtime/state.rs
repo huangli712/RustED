@@ -13,12 +13,12 @@ use fir::complex::Complex;
 use crate::basis::{FactorId, Space};
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::iterative::PropagatorOpts;
+use crate::krylov::PropagatorOpts;
 use crate::ops::{Action, Expr};
 
 use crate::blocks::check_block;
 use crate::entanglement::{reduced_pure_state, von_neumann_entropy};
-use crate::iterative::exp_iht;
+use crate::krylov::exp_iht;
 use crate::symmetry::check_block_invariance;
 use crate::vector::inner;
 
@@ -395,7 +395,7 @@ mod tests {
     use crate::basis::{Charge, Factor, Sector, Spin};
     use crate::dense::Matrix;
     use crate::diagonalization::DiagOpts;
-    use crate::iterative::EigensolverOpts;
+    use crate::krylov::EigensolverOpts;
     use crate::models::{Exchange, Hopping, Lattice, Model};
     use crate::ops::{Coef, Elem, Term};
     use crate::realtime::{EvolutionOpts, SpectralQuench, TrackSpec};

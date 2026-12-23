@@ -26,11 +26,11 @@ use crate::budget::DENSE_BUDGET;
 
 use crate::budget::{dense, ensure};
 use crate::dense::eigh;
-use crate::krylov::{check_broadening, check_frequency};
 use crate::lineshape::line;
 use crate::realtime::drive::midpoint_steps;
 use crate::realtime::floquet;
 use crate::realtime::kernel::propagator;
+use crate::sampling::{check_broadening, check_frequency};
 
 #[cfg(feature = "parallel")]
 use crate::parallel::par_map;

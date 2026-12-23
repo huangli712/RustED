@@ -16,9 +16,9 @@ use fir::rng::mix_seed;
 use crate::basis::{FactorId, Space};
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::iterative::{EigensolverOpts, PropagatorOpts};
-use crate::krylov::Jump;
+use crate::krylov::{EigensolverOpts, PropagatorOpts};
 use crate::ops::{Action, Elem, Expr};
+use crate::sampling::Jump;
 use crate::stochastic::TpqOpts;
 
 use crate::budget::VECTOR_BUDGET;
@@ -26,8 +26,8 @@ use crate::budget::VECTOR_BUDGET;
 use crate::blocks::check_blocks;
 use crate::budget::ensure;
 use crate::diagonalization::diagonalize_thermal;
-use crate::iterative::exp_iht;
-use crate::krylov::{gaussian_start, jump_of};
+use crate::krylov::exp_iht;
+use crate::sampling::{gaussian_start, jump_of};
 use crate::stochastic::canonical_tpq;
 use crate::vector::{inner, norm};
 
