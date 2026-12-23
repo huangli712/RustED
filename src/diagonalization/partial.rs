@@ -18,6 +18,7 @@ use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::iterative::{EigenMethod, EigensolverOpts};
 
+use crate::blocks::check_blocks;
 use crate::iterative::solve;
 use crate::ops::{Action, Expr};
 
@@ -173,7 +174,7 @@ pub struct PartialBlock {
     pub basis: BlockBasis,
 
     /// The eigenvalues found, ascending: fewer than asked for in a
-    /// block of smaller dimension, none in an empty one.
+    /// block of smaller dimension.
     pub evals: Vec<f64>,
 
     /// The eigenvectors in the basis of the block, of unit norm and
@@ -214,10 +215,11 @@ pub struct GroundSubspace {
 /// shard that holds no block gives a spectrum without blocks.
 ///
 /// # Errors
-/// Returns `Error::InvalidInput` when no eigenpair is wanted,
-/// `Error::HermiticityViolation` when `h` is not Hermitian on a
-/// block, `Error::CapacityExceeded` when `opts.budget` cannot hold the
-/// smallest basis the search needs, and the errors of `lanczos`.
+/// Returns `Error::InvalidInput` when no eigenpair is wanted or a
+/// block holds no state, `Error::HermiticityViolation` when `h` is not
+/// Hermitian on a block, `Error::CapacityExceeded` when `opts.budget`
+/// cannot hold the smallest basis the search needs, and the errors of
+/// `lanczos`.
 pub fn diagonalize_lowest(
     h: &Expr,
     space: &Space,
@@ -250,6 +252,7 @@ fn lowest(
             "diagonalize_lowest: at least one eigenpair is wanted".to_owned(),
         ));
     }
+    check_blocks(blocks, "diagonalize_lowest")?;
     let shard = shard_of(opts);
     let mut found = Vec::with_capacity(blocks.len());
     for (b, basis) in blocks.iter().enumerate() {
@@ -257,43 +260,28 @@ fn lowest(
         if !shard.holds(b) {
             continue;
         }
-        let pairs = if basis.is_empty() {
-            None
-        } else {
-            let action = Action::on_block_as(space, h, basis, true, table)?;
-            let dim = action.dim();
-            let search = EigensolverOpts {
-                n_eigen: opts.n_eigen.min(dim),
-                ..opts.clone()
-            };
-            Some(solve(
-                dim,
-                |x| action.apply(x),
-                block_diagonal(&action, opts),
-                &search,
-                &[],
-            )?)
+        let action = Action::on_block_as(space, h, basis, true, table)?;
+        let dim = action.dim();
+        let search = EigensolverOpts {
+            n_eigen: opts.n_eigen.min(dim),
+            ..opts.clone()
         };
-        let (evals, evecs, residuals, iterations) = match pairs {
-            Some(pairs) => {
-                let evecs = (0..pairs.eigenvalues().len())
-                    .map(|k| pairs.eigenvector(k).to_vec())
-                    .collect();
-                (
-                    pairs.eigenvalues().to_vec(),
-                    evecs,
-                    pairs.residuals().to_vec(),
-                    pairs.iterations(),
-                )
-            }
-            None => (Vec::new(), Vec::new(), Vec::new(), 0),
-        };
+        let pairs = solve(
+            dim,
+            |x| action.apply(x),
+            block_diagonal(&action, opts),
+            &search,
+            &[],
+        )?;
+        let evecs = (0..pairs.eigenvalues().len())
+            .map(|k| pairs.eigenvector(k).to_vec())
+            .collect();
         found.push(PartialBlock {
             basis: basis.clone(),
-            evals,
+            evals: pairs.eigenvalues().to_vec(),
             evecs,
-            residuals,
-            iterations,
+            residuals: pairs.residuals().to_vec(),
+            iterations: pairs.iterations(),
         });
     }
     Ok(PartialSpectrum {
@@ -623,9 +611,9 @@ mod tests {
         assert!((value - Complex::from(d)).abs() < 1e-12, "{value} vs {d}");
     }
 
-    /// No eigenpair, a negative degeneracy and a Hamiltonian that is not
-    /// Hermitian are rejected; a block of a dense transform is taken, the
-    /// identity giving the Fock block.
+    /// No eigenpair, a block without a state, a negative degeneracy and a
+    /// Hamiltonian that is not Hermitian are rejected; a block of a dense
+    /// transform is taken, the identity giving the Fock block.
     #[test]
     fn rejects_what_it_cannot_take() {
         let (space, h) = hubbard(1, 0.0, 4.0, 2.0);
@@ -633,11 +621,14 @@ mod tests {
         assert!(empty.is_empty());
         let blocks = fock_blocks(&space);
         let opts = EigensolverOpts::default();
-        // an empty block holds no pair and stops nothing
+        // a block without a state is refused, by its position
         let mut with_empty = blocks.clone();
         with_empty.push(BlockBasis::Fock(empty));
-        let partial = diagonalize_lowest(&h, &space, &with_empty, &opts).expect("lowest");
-        assert_eq!(partial.blocks.last().expect("block").evals.len(), 0);
+        let err = diagonalize_lowest(&h, &space, &with_empty, &opts).expect_err("empty block");
+        assert!(
+            matches!(err, Error::InvalidInput(ref message) if message == &format!("diagonalize_lowest: the block {} holds no state", blocks.len())),
+            "{err:?}"
+        );
         // the identity projection is a block of a dense transform: the
         // spectrum of the Fock block, by another path
         let all = Sector::new(&space, &[]).expect("sector");
@@ -1431,9 +1422,9 @@ mod tests {
         }
     }
 
-    /// A shard without a block gives a spectrum without blocks; a shard
-    /// whose blocks are all empty gives their empty pairs, and its
-    /// thermal enumeration is refused as that of a list of empty blocks.
+    /// A shard without a block gives a spectrum without blocks, and its
+    /// thermal enumeration is refused; a block without a state is
+    /// refused by both, whichever block the shard holds.
     #[test]
     fn a_shard_without_a_block_or_a_state() {
         let (space, h, blocks) = sharded_chain();
@@ -1455,22 +1446,27 @@ mod tests {
             diagonalize_thermal(&h, &space, &blocks[..1], 5.0, 1e-6, 6, &shard),
             "no block",
         );
-        // empty blocks alone
+        // a block without a state: refused whichever block the shard holds
         let empty = BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(13)]).expect("sector"));
         assert!(empty.is_empty());
-        let listed = [empty.clone(), blocks[0].clone()];
-        let shard = EigensolverOpts {
-            shard: Some(Shard::new(0, 2)),
-            ..opts.clone()
-        };
-        let bare = diagonalize_lowest(&h, &space, &listed, &shard).expect("lowest");
-        assert_eq!(bare.blocks.len(), 1);
-        assert_eq!(bare.blocks[0].basis, empty);
-        assert!(bare.blocks[0].evals.is_empty());
-        refused(
-            diagonalize_thermal(&h, &space, &listed, 5.0, 1e-6, 6, &shard),
-            "empty blocks",
-        );
+        let listed = [empty, blocks[0].clone()];
+        for index in 0..2 {
+            let shard = EigensolverOpts {
+                shard: Some(Shard::new(index, 2)),
+                ..opts.clone()
+            };
+            let err = diagonalize_lowest(&h, &space, &listed, &shard).expect_err("lowest");
+            assert!(
+                matches!(err, Error::InvalidInput(ref message) if message == "diagonalize_lowest: the block 0 holds no state"),
+                "{err:?}"
+            );
+            let err = diagonalize_thermal(&h, &space, &listed, 5.0, 1e-6, 6, &shard)
+                .expect_err("thermal");
+            assert!(
+                matches!(err, Error::InvalidInput(ref message) if message == "diagonalize_thermal: the block 0 holds no state"),
+                "{err:?}"
+            );
+        }
     }
 
     /// The shards of projected blocks: a momentum block of `(3, 3)` on

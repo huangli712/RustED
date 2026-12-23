@@ -21,6 +21,7 @@ use crate::ops::{Expr, TransitionTable};
 
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
+use crate::blocks::check_blocks;
 use crate::budget::{dense, ensure};
 use crate::dense::eigh_threaded;
 use crate::ops::to_dense;
@@ -612,15 +613,17 @@ fn projected(
 /// blocks being kept.
 ///
 /// # Errors
-/// Returns `Error::CapacityExceeded` when the dense matrix of a block
-/// exceeds the budget of `opts`, and the errors of
-/// `Expr::assemble_projected` and `eigh`.
+/// Returns `Error::InvalidInput` for a block without a state,
+/// `Error::CapacityExceeded` when the dense matrix of a block exceeds the
+/// budget of `opts`, and the errors of `Expr::assemble_projected` and
+/// `eigh`.
 pub fn diagonalize(
     h: &Expr,
     space: &Space,
     blocks: &[BlockBasis],
     opts: &DiagOpts,
 ) -> Result<Diagonalized, Error> {
+    check_blocks(blocks, "diagonalize")?;
     let mut out = Vec::with_capacity(blocks.len());
     // the dense matrices of the round being assembled, and the bytes
     // their eigendecompositions work on

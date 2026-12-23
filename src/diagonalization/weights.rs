@@ -23,6 +23,7 @@ use crate::diagonalization::partial::{Lowest, PartialBlock};
 
 use crate::diagonalization::partial::{FALLBACKS, LEVEL};
 
+use crate::blocks::check_blocks;
 use crate::diagonalization::partial::{generic, orthogonalize, search, shard_of, shifted};
 
 // The blocks the enumeration by weight entered on the thread, for its
@@ -269,14 +270,15 @@ fn record(block: &mut PartialBlock, low: &Lowest) {
 /// list of their own gives, and the reference energy, the omitted
 /// weights and the rules of skipping and of the limit couple the blocks
 /// of the shard alone: the enumeration of a shard is not a piece of the
-/// enumeration without shards. A shard that holds no state is refused as
-/// a list of empty blocks is.
+/// enumeration without shards. A shard that holds no block is refused, as
+/// a list without blocks is, and so is a block without a state.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a `beta` that is
 /// not finite and non-negative, a `cutoff` that is not finite and in
-/// `[0, 1)`, no state allowed, and when `max_states` cannot hold the
-/// first state of every block that is not skipped;
+/// `[0, 1)`, no state allowed, a block without a state, and when
+/// `max_states` cannot hold the first state of every block that is not
+/// skipped;
 /// `Error::HermiticityViolation` when `h` is not Hermitian on a block,
 /// `Error::CapacityExceeded` when `opts.budget` cannot hold the
 /// smallest basis a search needs, `Error::NotConverged` when a search ends without a
@@ -348,6 +350,7 @@ pub(crate) fn enumerate_by_weight(
         max_states,
     };
     rule.check()?;
+    check_blocks(blocks, "diagonalize_thermal")?;
     let shard = shard_of(opts);
     // the blocks of the shard with their positions in the complete list
     let held: Vec<(usize, &BlockBasis)> = blocks
@@ -358,11 +361,9 @@ pub(crate) fn enumerate_by_weight(
     // the lowest state of every block, with its position among them
     let mut probes: Vec<(usize, Lowest)> = Vec::new();
     for (l, &(b, basis)) in held.iter().enumerate() {
-        if !basis.is_empty() {
-            let action = Action::on_block_as(space, h, basis, true, true)?;
-            let start = generic(b, 0, action.dim(), 0);
-            probes.push((l, search(&action, &[], start, opts)?));
-        }
+        let action = Action::on_block_as(space, h, basis, true, true)?;
+        let start = generic(b, 0, action.dim(), 0);
+        probes.push((l, search(&action, &[], start, opts)?));
     }
     let e_ref = probes
         .iter()
@@ -479,6 +480,7 @@ pub(super) fn enumerate(
     starts: &mut dyn FnMut(usize, usize, usize, usize) -> Vec<Complex>,
 ) -> Result<PartialThermalState, Error> {
     rule.check()?;
+    check_blocks(blocks, "diagonalize_thermal")?;
     // the lowest state of every block: a probe, kept only once its block is entered
     // the blocks of the shard with their positions in the complete
     // list, the seeds of their start vectors taken from those: what
@@ -489,18 +491,13 @@ pub(super) fn enumerate(
         .enumerate()
         .filter(|(b, _)| shard.holds(*b))
         .collect();
-    let mut lowest: Vec<Option<Lowest>> = Vec::with_capacity(held.len());
+    let mut lowest: Vec<Lowest> = Vec::with_capacity(held.len());
     for &(b, basis) in &held {
-        lowest.push(if basis.is_empty() {
-            None
-        } else {
-            let action = Action::on_block_as(space, h, basis, true, table)?;
-            Some(search(&action, &[], starts(b, 0, action.dim(), 0), opts)?)
-        });
+        let action = Action::on_block_as(space, h, basis, true, table)?;
+        lowest.push(search(&action, &[], starts(b, 0, action.dim(), 0), opts)?);
     }
     let e_ref = lowest
         .iter()
-        .flatten()
         .map(|low| low.energy)
         .fold(f64::INFINITY, f64::min);
     if !e_ref.is_finite() {
@@ -518,20 +515,12 @@ pub(super) fn enumerate(
         tails: lowest
             .iter()
             .zip(&held)
-            .map(|(low, (_, basis))| {
-                low.as_ref().map_or(0.0, |low| {
-                    shifted(basis.len() as f64, -rule.beta * (low.energy - e_ref))
-                })
-            })
+            .map(|(low, (_, basis))| shifted(basis.len() as f64, -rule.beta * (low.energy - e_ref)))
             .collect(),
         settled: false,
     };
     let (mut capped, mut skipped) = (false, Vec::new());
     for (l, probe) in lowest.into_iter().enumerate() {
-        // an empty block holds no state and no omitted weight
-        let Some(probe) = probe else {
-            continue;
-        };
         // the position in the complete list, for the seeds
         let (b, basis) = held[l];
         let dim = basis.len();
