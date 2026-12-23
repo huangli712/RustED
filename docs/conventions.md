@@ -34,6 +34,17 @@ numbers of the tests were checked.
   counted. Zero means that the operators map the sector into itself.
 * The twice-spin charge `Charge::Sz2(z)` is `z = n_up - n_down` over the
   fermions plus `2m - s2` over the spin factors.
+* A sector without a state is a legitimate object: `Sector::new`
+  gives it for a charge no state carries, and the projection of a
+  symmetry onto an irreducible representation the sector does not
+  hold is empty, `is_empty` telling both. A block without a state is
+  refused by every entry point that computes with blocks, before
+  anything is computed, with `Error::InvalidInput` and the message
+  `<entry>: the block <b> holds no state`, `b` the position of the
+  block in the list; the transition table, the action on a block and
+  `Sector::leaking` refuse a sector without a state the same way, and
+  `build_blocks` returns no such block. A list without any block
+  keeps the behaviour its entry point documents.
 
 ## Combinadic index
 
@@ -181,7 +192,13 @@ subspace of a symmetry: `from`, the projected sector, and a transform
 `T` whose columns are the projected basis vectors in the Fock basis of
 the sector. `T` is held as a dense matrix or as the data of the symmetry
 it comes from, the orbits of a translation or the images of an
-involution.
+involution. The projection onto an irreducible representation the sector
+does not hold is the empty projection: held without data, it has no
+column and no transform, `is_empty` telling, and no matrix is ever built
+for it. A `Matrix` has at least one row and one column: its constructors
+(`zeros`, `zeros_shape`, `identity`, `from_vec`, `from_real`) panic on a
+shape with a zero, as the constructors of Fir's `DenseMat` do, and
+`Csr::to_dense` refuses a matrix without a row or a column.
 
  * `Z2::projection(parity)` and `Translation::projection(momentum)` give
    the structured form, `Kind::Orbits` and `Kind::Images` of the crate;
@@ -190,14 +207,21 @@ involution.
    matrix. `Z2::projection` gives the dense one, once the budget is
    checked, when a phase is not exactly `+1` or `-1`: a symmetry with
    imaginary phases projects dense. `Su2::projection`, `Projection::new`
-   and `Projection::identity` give dense transforms.
+   and `Projection::identity` give dense transforms; `Projection::new`
+   refuses a transform without one row per state of its sector, a sector
+   without a state included, the empty projection being the one a symmetry
+   gives. For an eigenspace or
+   a momentum without a state `dense_projection` is refused with
+   `Error::InvalidInput` naming it.
  * `transform()` returns the dense matrix: the one held, or the one
    generated from the data the first time it is asked for and kept from
-   then on; a clone generates it again. It panics when the matrix
-   exceeds the dense budget of 2 GiB: such a projection is for the
-   entries that act on its data. Inside the crate `materialize` returns
+   then on; a clone generates it again. It panics for the empty
+   projection, which holds no transform, and when the matrix exceeds the
+   dense budget of 2 GiB: such a projection is for the entries that act
+   on its data. Inside the crate `materialize` and `into_dense` return
+   `Error::InvalidInput` for the empty projection and
    `Error::CapacityExceeded` instead, before anything is allocated.
-   `len`, `is_empty` and `from` generate nothing.
+   `len`, `is_empty`, `from` and `held_states` generate nothing.
  * A projection is held in one of its forms: a dense transform, or the
    canonical data of a structured one, the orbits of a translation or
    the images of an involution, never the matrix. The constructor of the
@@ -1721,7 +1745,8 @@ image.
    `stabilizer(a)`, `holds(a, kx, ky)`, `dimension(kx, ky)` and
    `image_x` and `image_y`, with the amplitude of the image, tell the
    structure; `projection(kx, ky)` gives the structured projection
-   `Kind::Orbits2` and `dense_projection` its dense form.
+   `Kind::Orbits2` and `dense_projection` its dense form, refused for a
+   momentum without an orbit as `Translation::dense_projection` is.
  * On the block the operator acts as on the momentum blocks of
    `Translation`, through `Action::Orbits2`: a vector is lifted by
    scattering the coefficient of a state into the column of its orbit,
@@ -2084,7 +2109,7 @@ an `Error::InvalidInput` before.
    shard, `skipped` pointing into the blocks returned and `emin` the
    lowest eigenvalue of the shard. A shard without a block gives a
    spectrum without blocks, and the thermal enumeration of a shard
-   whose blocks are all empty is refused as that of empty blocks.
+   without a block is refused as that of a list without blocks.
  * By block and start vector, `ftlm_part(h, space, blocks, betas,
    observables, opts, shard)`: of the block at the position `b` it
    takes the start vectors of the numbers `i` with
@@ -2586,8 +2611,8 @@ of times is taken at a time.
    first step.
  * Refused, all `Error::InvalidInput` with the name of the function at
    the head of the message: no step, a step or a stride that is not
-   usable, steps that are not a whole number of strides, no block or an
-   empty block of the state, no pair, no mode, a `tau_max` that is not
+   usable, steps that are not a whole number of strides, no block, a
+   block without a state, no pair, no mode, a `tau_max` that is not
    below the recorded times, an initial state that cannot be taken.
  * The references are the full matrices of the whole space: the
    correlators of five pairs, across the neighbouring sectors and within
@@ -3456,6 +3481,65 @@ the rule of `IncidentLight::Circular` with the outgoing direction as the
 axis; `rixs`, `rixs_transient` and `rixs_lanczos` take the emission
 operators as before. `rusted xas` keeps its `rixs_pi` and `rixs_sigma`
 columns.
+
+On 2026-12-23 a block without a state came to be refused by every
+entry point that computes with blocks, before anything is computed:
+`Error::InvalidInput` with the message `<entry>: the block <b> holds no
+state`, `b` the position of the block in the list given. An empty
+sector stays a legitimate object, `Sector::new` giving it for a charge
+no state carries and the projection onto an irreducible representation
+the sector does not hold being empty; `BlockBasis::is_empty` tells.
+The refusal replaced three behaviours: empty results from
+`diagonalize`, `diagonalize_lowest`, `check_block_invariance`,
+`reduced_pure_state` and `reduced_ensemble`; blocks skipped silently,
+`OperatorEvolution`, `drive`, `floquet` and `floquet_green` leaving
+them out of the numbering of their blocks, FTLM, LTLM, TPQ,
+`dynamics_thermal`, `dynamics_low`, `conductivity`, `lehmann_low`,
+`xas_lanczos` and `rixs_lanczos` keeping one entry per block; and the
+error of a term mapping outside the target sector from
+`op_in_eigenbasis`. `Expr::transitions`, `Expr::assemble_projected`,
+`Action::on_block`, `Sector::leaking` and `Expr::from_dense_matrix`
+refuse an empty sector or block the same way, and `SuN::new`,
+`Su2::new`, `Su2::with_tree` and `connected_components` refuse an
+empty sector by its position. `build_blocks` no longer returns the
+empty eigenspace of an involution, as the other paths leave out the
+empty projections. The special cases that handled empty blocks inside
+the crate were removed with them. `tests/empty_blocks.rs` holds the
+refusal of the stochastic and spectral entries. `Matrix` keeps a shape
+with a zero, the dense form of an empty projection.
+
+On the same day the empty projection, the projection of a symmetry
+onto an irreducible representation its sector does not hold, came to be
+held without data (`Kind::Empty` inside the crate) instead of as a
+matrix without a column or as a structured basis without an orbit:
+`Z2::projection`, `Translation::projection` and `Translation2D::projection`
+still give it for such an eigenspace or momentum, `is_empty` telling.
+`Z2::dense_projection`, `Translation::dense_projection` and
+`Translation2D::dense_projection` are refused with `Error::InvalidInput`
+for it, naming the eigenspace or the momentum; `Projection::transform`
+panics for it; `Projection::materialize` and `Projection::into_dense`
+return `Error::InvalidInput`; `Projection::new` refuses a transform
+without a column and a sector without a state; `Projection::identity`
+gives the empty projection of a sector without a state.
+`DihedralGroup::project` gives the same blocks as before. No matrix is
+built for an empty projection any more, and a structured basis is never
+empty.
+
+On the same day `Matrix` came to refuse a shape with a zero, the last
+production sources of such shapes being gone with the empty projection:
+`Matrix::zeros`, `Matrix::zeros_shape`, `Matrix::identity`,
+`Matrix::from_vec` and `Matrix::from_real` panic with a message naming
+the constructor and the shape (`Matrix::zeros_shape: a matrix has at
+least one row and one column, not 0x3`), as the constructors of Fir's
+`DenseMat` do. `Csr::to_dense` returns `Error::InvalidInput` for a matrix
+without a row or a column. `MatrixBath::couplings` returns
+`Error::InvalidInput` naming the level for a weight without a positive
+eigenvalue, which connected no fermion through a matrix without a
+column; `MatrixBath::problem` no longer has its check of a weight
+without a row. `Projection::new` keeps its one check, a transform
+without one row per state of its sector, the checks of a transform
+without a column and of a sector without a state being covered by it.
+The branch of `diagonal_of_left_factor` for an order of zero is gone.
 
 ## Errors
 
