@@ -14,7 +14,7 @@ use std::f64::consts::FRAC_1_SQRT_2;
 use fir::complex::Complex;
 use fir::rng::Xorshift64;
 
-use fir::linalg::{random_unit as linalg_random_unit, slice_dotc, slice_norm, slice_normalize};
+use fir::linalg::{random_unit_vector, slice_dotc, slice_norm, slice_normalize};
 #[cfg(feature = "parallel")]
 use fir::parallel::for_chunks;
 
@@ -149,7 +149,7 @@ pub(crate) fn normalize(v: &mut [Complex]) {
 
 /// A pseudo-random vector of the unit norm.
 pub(crate) fn random_unit(dim: usize, rng: &mut Xorshift64) -> Vec<Complex> {
-    linalg_random_unit(dim, rng)
+    random_unit_vector(dim, rng)
 }
 
 /// A pseudo-random vector of the unit norm, orthogonal to the
