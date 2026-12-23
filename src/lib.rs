@@ -137,11 +137,6 @@ pub mod greens;
 pub mod grid;
 
 /// Krylov eigensolvers, resolvents and time propagators.
-pub mod iterative;
-
-/// The plan of a Krylov call that the Krylov spectra and the samplers
-/// share: its blocks, budgets, jumps, parts, estimates and the types of
-/// the call.
 pub mod krylov;
 
 /// Line shapes of the spectra and the Faddeeva function behind the Voigt
@@ -166,6 +161,11 @@ pub mod parallel;
 /// Real-time evolution after a quench, under piecewise-constant and under
 /// driven Hamiltonians.
 pub mod realtime;
+
+/// The Krylov spectra taken from start vectors: the plan of a call that
+/// the spectra and the samplers share, its blocks, budgets, jumps, parts,
+/// estimates and the types of the call.
+pub mod sampling;
 
 /// The impurity solvers: the full spectrum at a finite temperature, the
 /// lowest eigenpairs by Lanczos and the zero temperature, and the
