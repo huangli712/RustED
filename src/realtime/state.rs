@@ -16,6 +16,7 @@ use crate::error::Error;
 use crate::iterative::PropagatorOpts;
 use crate::ops::{Action, Expr};
 
+use crate::blocks::check_block;
 use crate::entanglement::{reduced_pure_state, von_neumann_entropy};
 use crate::iterative::exp_iht;
 use crate::symmetry::check_block_invariance;
@@ -321,8 +322,8 @@ pub fn evolve_quench(
 ///
 /// # Errors
 ///
-/// Returns `Error::InvalidInput` for a step, a stride or a state that is not
-/// usable.
+/// Returns `Error::InvalidInput` for a block without a state, and for a
+/// step, a stride or a state that is not usable.
 pub(super) fn check(
     name: &str,
     basis: &BlockBasis,
@@ -340,6 +341,7 @@ pub(super) fn check(
             "{name}: the stride must be at least 1"
         )));
     }
+    check_block(basis, name)?;
     if psi.len() != basis.len() {
         return Err(Error::InvalidInput(format!(
             "{name}: the state has {} amplitudes for the {} states of the block",
@@ -1091,6 +1093,19 @@ mod tests {
         refused(
             "evolve_state:",
             evolve_state(&space, &[], &basis, &psi, 0.01, 1, &opts),
+        );
+        // a block without a state
+        let empty = BlockBasis::Fock(
+            Sector::new(&space, &[Charge::NFermion(space.n_factors() + 1)]).expect("sector"),
+        );
+        assert!(empty.is_empty());
+        refused(
+            "evolve_state: the block holds no state",
+            evolve_state(&space, &[], &empty, &[], 0.01, 1, &opts),
+        );
+        refused(
+            "evolve_quench: the block holds no state",
+            evolve_quench(&space, h, &empty, &[], 0.01, 10, 1, &opts),
         );
         // an operator that leaves the sector
         let opts = StateOpts {

@@ -1805,6 +1805,22 @@ mod tests {
         assert!(evo.expectation(0, 0).is_err());
 
         assert!(OperatorEvolution::quench(&h, &h, 2, &space, &[], tracked, &opts).is_err());
+        // a block without a state, whichever position it takes
+        let empty = BlockBasis::Fock(
+            Sector::new(&space, &[Charge::NFermion(space.n_factors() + 1)]).expect("sector"),
+        );
+        assert!(empty.is_empty());
+        for listed in [
+            [empty.clone(), blocks[0].clone()],
+            [blocks[0].clone(), empty.clone()],
+        ] {
+            let err = OperatorEvolution::quench(&h, &h, 2, &space, &listed, tracked, &opts)
+                .expect_err("the empty block");
+            assert!(
+                matches!(err, Error::InvalidInput(ref message) if message.starts_with("OperatorEvolution: the block ")),
+                "{err:?}"
+            );
+        }
         let partial = &blocks[..blocks.len() - 1];
         // the sectors kept alone: an annihilation operator stays in them,
         // a creation operator leaves them

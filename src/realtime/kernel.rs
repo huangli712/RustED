@@ -18,6 +18,7 @@ use crate::error::Error;
 use crate::ops::{Action, Expr};
 use crate::sparse::Csr;
 
+use crate::blocks::check_blocks;
 use crate::budget::dense;
 use crate::dense::eigh;
 
@@ -56,14 +57,15 @@ pub(super) struct Layout {
 }
 
 impl Layout {
-    /// The layout of the non-empty Fock `blocks`, which must be
-    /// disjoint and cover `space`: the matrices of the whole space are
-    /// read through it.
+    /// The layout of the Fock `blocks`, which must be disjoint and cover
+    /// `space`: the matrices of the whole space are read through it.
     ///
     /// # Errors
-    /// Returns `Error::InvalidInput` for a block that is not a Fock
-    /// sector or for blocks that overlap or leave states out.
+    /// Returns `Error::InvalidInput` for a block without a state, for a
+    /// block that is not a Fock sector or for blocks that overlap or
+    /// leave states out.
     pub(super) fn new(blocks: &[BlockBasis], space: &Space) -> Result<Layout, Error> {
+        check_blocks(blocks, "OperatorEvolution")?;
         if blocks
             .iter()
             .any(|block| matches!(block, BlockBasis::Projected(_)))
@@ -81,14 +83,16 @@ impl Layout {
         Ok(layout)
     }
 
-    /// The layout of the non-empty `blocks`, Fock or projected, whose
-    /// parents must be disjoint: the union of the parents is the space
-    /// an evolution runs on, the whole of it or the sectors kept.
+    /// The layout of the `blocks`, Fock or projected, whose parents must
+    /// be disjoint: the union of the parents is the space an evolution
+    /// runs on, the whole of it or the sectors kept.
     ///
     /// # Errors
-    /// Returns `Error::InvalidInput` for no block at all, for a block
-    /// listed twice and for blocks whose parents overlap.
+    /// Returns `Error::InvalidInput` for a block without a state, for no
+    /// block at all, for a block listed twice and for blocks whose
+    /// parents overlap.
     pub(super) fn on(blocks: &[BlockBasis]) -> Result<Layout, Error> {
+        check_blocks(blocks, "OperatorEvolution")?;
         let layout = Self::gathered(blocks);
         if layout.blocks.is_empty() {
             return Err(Error::InvalidInput(
@@ -105,10 +109,10 @@ impl Layout {
         Ok(layout)
     }
 
-    /// The non-empty blocks and the ascending union of their parents,
-    /// each parent taken once, checked by no one.
+    /// The blocks and the ascending union of their parents, each parent
+    /// taken once, checked by no one.
     fn gathered(blocks: &[BlockBasis]) -> Layout {
-        let kept: Vec<&BlockBasis> = blocks.iter().filter(|block| !block.is_empty()).collect();
+        let kept: Vec<&BlockBasis> = blocks.iter().collect();
         // the parents, a sector shared by projected blocks taken once
         let mut sectors: Vec<Sector> = Vec::new();
         let mut homes: Vec<usize> = Vec::with_capacity(kept.len());

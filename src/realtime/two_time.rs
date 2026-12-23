@@ -23,6 +23,7 @@ use crate::stochastic::TpqOpts;
 
 use crate::budget::VECTOR_BUDGET;
 
+use crate::blocks::check_blocks;
 use crate::budget::ensure;
 use crate::diagonalization::diagonalize_thermal;
 use crate::iterative::exp_iht;
@@ -802,6 +803,7 @@ fn check(
             "{NAME}: the block of the state holds no state"
         )));
     }
+    check_blocks(blocks, NAME)?;
     if pairs.is_empty() {
         return Err(Error::InvalidInput(format!(
             "{NAME}: at least one pair is needed"
@@ -1785,6 +1787,21 @@ mod tests {
             &space,
             &steps,
             &[],
+            &start,
+            &pairs,
+            0.3,
+            2,
+            &opts
+        )));
+        // a block without a state among the blocks of the images
+        let empty = BlockBasis::Fock(
+            Sector::new(&space, &[Charge::NFermion(space.n_factors() + 1)]).expect("sector"),
+        );
+        assert!(empty.is_empty());
+        assert!(refused(evolve_two_time(
+            &space,
+            &steps,
+            &[state.clone(), empty],
             &start,
             &pairs,
             0.3,
