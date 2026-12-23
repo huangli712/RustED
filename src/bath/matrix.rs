@@ -43,9 +43,6 @@ impl MatrixBath {
             ));
         }
         let order = self.weights[0].nrows();
-        if order == 0 {
-            return Err("MatrixBath: a weight without a row".to_owned());
-        }
         if self
             .weights
             .iter()
@@ -182,22 +179,30 @@ impl MatrixBath {
     /// eigenvalue of the weight that is not zero.
     ///
     /// # Errors
-    /// Returns the errors of `eigh`.
+    /// Returns the errors of `eigh` and `Error::InvalidInput` when the
+    /// weight of a level holds no positive eigenvalue, the level
+    /// connecting no fermion.
     pub(crate) fn couplings(&self) -> Result<Vec<Matrix>, Error> {
         self.weights
             .iter()
-            .map(|weight| {
+            .enumerate()
+            .map(|(k, weight)| {
                 let order = weight.nrows();
                 let (eigenvalues, vectors) = eigh(&weight.hermitian_part())?;
                 let largest = eigenvalues[order - 1].max(0.0);
                 let kept: Vec<usize> = (0..order)
-                    .filter(|&k| eigenvalues[k] > 1e-13 * largest)
+                    .filter(|&a| eigenvalues[a] > 1e-13 * largest)
                     .collect();
+                if kept.is_empty() {
+                    return Err(Error::InvalidInput(format!(
+                        "MatrixBath::couplings: the weight of the level {k} holds no positive eigenvalue"
+                    )));
+                }
                 let mut coupling = Matrix::zeros_shape(order, kept.len());
-                for (column, &k) in kept.iter().enumerate() {
-                    let scale = eigenvalues[k].sqrt();
+                for (column, &e) in kept.iter().enumerate() {
+                    let scale = eigenvalues[e].sqrt();
                     for a in 0..order {
-                        coupling.set(a, column, vectors.get(a, k).scale(scale));
+                        coupling.set(a, column, vectors.get(a, e).scale(scale));
                     }
                 }
                 Ok(coupling)
@@ -284,5 +289,24 @@ mod tests {
                 "{bad:?}"
             );
         }
+    }
+
+    /// A level whose weight has no positive eigenvalue, a weight that is
+    /// zero within the tolerance of the check, connects no fermion: its
+    /// couplings are refused naming the level, no matrix without a column
+    /// being built.
+    #[test]
+    fn a_level_without_a_positive_eigenvalue_is_refused() {
+        let bath = MatrixBath {
+            energies: vec![0.0],
+            weights: vec![Matrix::from_real(2, 2, &[-1e-20, 0.0, 0.0, -1e-20])],
+            residual: 0.0,
+        };
+        assert!(bath.problem().is_ok());
+        let err = bath.couplings().expect_err("no fermion");
+        assert!(
+            matches!(err, Error::InvalidInput(ref message) if message == "MatrixBath::couplings: the weight of the level 0 holds no positive eigenvalue"),
+            "{err:?}"
+        );
     }
 }

@@ -651,7 +651,7 @@ mod tests {
         let found = bethe_dmft(&input, t, &Echo(zero), &DmftOpts::default());
         assert!(matches!(found, Err(Error::InvalidInput(_))), "{found:?}");
         let no_modes: Vec<FactorId> = Vec::new();
-        let no_matrices = vec![Matrix::zeros_shape(0, 0); n];
+        let no_matrices = vec![Matrix::zeros(1); n];
         let bare = ImpurityInput {
             bath: BathMethod::Grid,
             modes: &no_modes,
