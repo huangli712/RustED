@@ -15,7 +15,7 @@
 
 use rusted::basis::{Charge, FactorId, Sector};
 use rusted::blocks::BlockBasis;
-use rusted::iterative::EigensolverOpts;
+use rusted::krylov::EigensolverOpts;
 use rusted::models::Heisenberg;
 
 use rusted::diagonalization::diagonalize_lowest;
