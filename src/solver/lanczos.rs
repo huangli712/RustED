@@ -14,7 +14,7 @@ use crate::basis::{FactorId, Sector, Space};
 use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
 use crate::error::Error;
-use crate::iterative::{ArnoldiOpts, EigensolverOpts};
+use crate::krylov::{ArnoldiOpts, EigensolverOpts};
 use crate::ops::{Action, Elem, Expr};
 use crate::solver::problem::ImpurityProblem;
 use crate::solver::{ImpurityInput, ImpurityOutput, ImpuritySolver};
@@ -23,7 +23,7 @@ use crate::budget::VECTOR_BUDGET;
 
 use crate::diagonalization::enumerate_by_weight;
 use crate::greens::iomega;
-use crate::iterative::arnoldi_resolvent;
+use crate::krylov::arnoldi_resolvent;
 use crate::ops::apply_elem;
 use crate::solver::dyson::output;
 use crate::solver::problem::{conserved_blocks, impurity_problem, seed};

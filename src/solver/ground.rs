@@ -12,14 +12,14 @@ use fir::rng::{Lcg, Rng as _};
 use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::dense::Matrix;
 use crate::error::Error;
-use crate::iterative::EigensolverOpts;
+use crate::krylov::EigensolverOpts;
 use crate::ops::{Elem, Expr};
 use crate::solver::problem::ImpurityProblem;
 use crate::solver::{ImpurityInput, ImpurityOutput, ImpuritySolver};
 use crate::sparse::Csr;
 
 use crate::greens::iomega;
-use crate::iterative::lanczos;
+use crate::krylov::lanczos;
 use crate::ops::apply_elem;
 use crate::solver::dyson::output;
 use crate::solver::problem::{impurity_problem, seed};
