@@ -15,7 +15,7 @@ use fir::complex::Complex;
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::iterative::EigensolverOpts;
+use crate::krylov::EigensolverOpts;
 
 use crate::ops::{Action, Expr};
 

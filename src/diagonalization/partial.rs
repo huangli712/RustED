@@ -16,10 +16,10 @@ use fir::rng::mix_seed;
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::iterative::{EigenMethod, EigensolverOpts};
+use crate::krylov::{EigenMethod, EigensolverOpts};
 
 use crate::blocks::check_blocks;
-use crate::iterative::solve;
+use crate::krylov::solve;
 use crate::ops::{Action, Expr};
 
 /// Seed of the generic vectors of the searches for the partners of a

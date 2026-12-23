@@ -523,7 +523,7 @@ mod tests {
 
     use crate::basis::{Charge, Sector, Spin};
     use crate::diagonalization::{BlockSpectrum, DiagOpts};
-    use crate::iterative::EigensolverOpts;
+    use crate::krylov::EigensolverOpts;
     use crate::models::{Exchange, Hopping, Lattice};
     use crate::ops::{Elem, Expr};
     use crate::symmetry::Translation;
