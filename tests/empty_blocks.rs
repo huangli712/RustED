@@ -20,8 +20,8 @@ use rusted::basis::{Charge, FactorId, Sector};
 use rusted::blocks::BlockBasis;
 use rusted::error::Error;
 use rusted::greens::LehmannLowOpts;
-use rusted::krylov::{DynamicsLowOpts, DynamicsZeroOpts};
 use rusted::ops::{Elem, Expr};
+use rusted::sampling::{DynamicsLowOpts, DynamicsZeroOpts};
 use rusted::spectra::TransportOpts;
 use rusted::stochastic::{DynamicsThermalOpts, FtlmOpts, LtlmOpts, TpqOpts};
 

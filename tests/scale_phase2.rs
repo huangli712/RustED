@@ -45,10 +45,10 @@ use std::f64::consts::PI;
 
 use rusted::basis::{Charge, FactorId, Sector};
 use rusted::blocks::BlockBasis;
-use rusted::iterative::EigensolverOpts;
-use rusted::krylov::{DynamicsZeroOpts, StartKind};
+use rusted::krylov::EigensolverOpts;
 use rusted::models::{Heisenberg, Hopping, Lattice, Model};
 use rusted::ops::SpinComponent;
+use rusted::sampling::{DynamicsZeroOpts, StartKind};
 use rusted::spectra::TransportOpts;
 use rusted::stochastic::{LtlmOpts, TpqOpts};
 use rusted::symmetry::{TimeReversal, Translation, Translation2D};

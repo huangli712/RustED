@@ -14,7 +14,7 @@ use rusted::basis::{Factor, FactorId, Space, Spin};
 use rusted::dense::Matrix;
 use rusted::dmft::DmftOpts;
 use rusted::error::Error;
-use rusted::iterative::EigensolverOpts;
+use rusted::krylov::EigensolverOpts;
 use rusted::ops::{Elem, Expr};
 use rusted::solver::{
     BathMethod, FullSpectrumSolver, ImpurityInput, ImpuritySolver, LanczosSolver, SolverMode,

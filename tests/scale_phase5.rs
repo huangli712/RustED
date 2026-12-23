@@ -14,7 +14,7 @@
 use fir::complex::Complex;
 use rusted::basis::{Factor, FactorId, Space, Spin};
 use rusted::dense::Matrix;
-use rusted::iterative::EigensolverOpts;
+use rusted::krylov::EigensolverOpts;
 use rusted::ops::{Elem, Expr};
 use rusted::solver::{BathMethod, ImpurityInput, LanczosSolver, SolverMode};
 

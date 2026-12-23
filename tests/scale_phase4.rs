@@ -62,7 +62,7 @@ use rusted::basis::Charge;
 use rusted::basis::FactorId;
 use rusted::basis::Sector;
 use rusted::blocks::BlockBasis;
-use rusted::iterative::EigensolverOpts;
+use rusted::krylov::EigensolverOpts;
 use rusted::models::Exchange;
 use rusted::models::Lattice;
 use rusted::models::Model;
