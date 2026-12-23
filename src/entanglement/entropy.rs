@@ -19,6 +19,7 @@ use crate::ops::Action;
 
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
+use crate::blocks::check_block;
 use crate::budget::{dense, ensure};
 use crate::dense::eigh;
 use crate::ops::constant;
@@ -295,9 +296,10 @@ fn accumulate(
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for an empty system or one outside the
-/// space and for amplitudes without one entry per state of their block,
-/// and `Error::CapacityExceeded` when the dense form of a structured
-/// projection of a block exceeds the budget of 2 GiB.
+/// space, for a block without a state and for amplitudes without one
+/// entry per state of their block, and `Error::CapacityExceeded` when the
+/// dense form of a structured projection of a block exceeds the budget
+/// of 2 GiB.
 pub fn reduced_ensemble(
     space: &Space,
     system: &[FactorId],
@@ -307,6 +309,7 @@ pub fn reduced_ensemble(
     let table = split.table(space.dim());
     let mut out = Matrix::zeros_shape(split.system, split.system);
     for &(weight, basis, psi) in states {
+        check_block(basis, "reduced_ensemble")?;
         if psi.nrows() != basis.len() {
             return Err(Error::InvalidInput(format!(
                 "reduced_ensemble: one amplitude per state of the block, {} amplitudes for {} states",
@@ -335,17 +338,19 @@ pub fn reduced_ensemble(
 /// the environment are summed together.
 ///
 /// # Errors
-/// Returns `Error::InvalidInput` for amplitudes without one entry per
-/// state of their block, for an empty system or one outside the space,
-/// and `Error::CapacityExceeded` when the reduced matrix with the
-/// workspace of its eigendecomposition, or the data of the projection
-/// on a projected block, exceeds the budget of 2 GiB.
+/// Returns `Error::InvalidInput` for a block without a state, for
+/// amplitudes without one entry per state of their block, for an empty
+/// system or one outside the space, and `Error::CapacityExceeded` when the
+/// reduced matrix with the workspace of its eigendecomposition, or the
+/// data of the projection on a projected block, exceeds the budget of
+/// 2 GiB.
 pub fn reduced_pure_state(
     space: &Space,
     system: &[FactorId],
     basis: &BlockBasis,
     psi: &[Complex],
 ) -> Result<Matrix, Error> {
+    check_block(basis, "reduced_pure_state")?;
     if psi.len() != basis.len() {
         return Err(Error::InvalidInput(format!(
             "reduced_pure_state: one amplitude per state of the block, {} amplitudes for {} states",
@@ -1071,8 +1076,9 @@ mod tests {
         ));
     }
 
-    /// Operators of the wrong shape, systems outside the space and
-    /// amplitudes without one entry per state are rejected.
+    /// Operators of the wrong shape, systems outside the space, blocks
+    /// without a state and amplitudes without one entry per state are
+    /// rejected.
     #[test]
     fn invalid_requests_are_rejected() {
         let space = Space::new((0..2).map(fermion).collect()).expect("space");
@@ -1097,6 +1103,12 @@ mod tests {
         ));
         assert!(matches!(
             reduced_ensemble(&space, &[m0], &[(1.0, &basis, &Matrix::zeros_shape(3, 1))]),
+            Err(Error::InvalidInput(_))
+        ));
+        let empty = BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(3)]).expect("sector"));
+        assert!(empty.is_empty());
+        assert!(matches!(
+            reduced_ensemble(&space, &[m0], &[(1.0, &empty, &Matrix::zeros(1))]),
             Err(Error::InvalidInput(_))
         ));
         assert!(matches!(
@@ -1192,8 +1204,8 @@ mod tests {
         }
     }
 
-    /// Amplitudes without one entry per state, an empty system and one
-    /// outside the space are rejected.
+    /// Amplitudes without one entry per state, a block without a state, an
+    /// empty system and one outside the space are rejected.
     #[test]
     fn the_state_reduction_is_refused_on_what_it_cannot_do() {
         let (space, _) = hubbard(2, 1.0, 2.0, 0.0);
@@ -1210,6 +1222,12 @@ mod tests {
         ));
         assert!(matches!(
             reduced_pure_state(&space, &[FactorId::new(9)], basis, &psi),
+            Err(Error::InvalidInput(_))
+        ));
+        let empty = BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(5)]).expect("sector"));
+        assert!(empty.is_empty());
+        assert!(matches!(
+            reduced_pure_state(&space, &[FactorId::new(0)], &empty, &[]),
             Err(Error::InvalidInput(_))
         ));
     }
