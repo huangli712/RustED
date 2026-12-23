@@ -226,7 +226,7 @@ mod tests {
     use crate::basis::{Sector, Space, State};
     use crate::blocks::{BlockBasis, Projection};
     use crate::diagonalization::DiagOpts;
-    use crate::iterative::ResolventOpts;
+    use crate::krylov::ResolventOpts;
     use crate::spectroscopy::{TransientState, XasOpts};
 
     use crate::dense::eigh;

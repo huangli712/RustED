@@ -14,12 +14,12 @@ use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::ops::Expr;
 
-use crate::krylov::{Held, Limits, StartKind};
+use crate::sampling::{Held, Limits, StartKind};
 use crate::stochastic::draw::Temperatures;
 use crate::stochastic::tpq::types::{Tpq, TpqCall, TpqOpts, TpqTaken};
 
 use crate::blocks::check_blocks;
-use crate::krylov::uncountable;
+use crate::sampling::uncountable;
 use crate::stochastic::draw::samples_of;
 use crate::stochastic::tpq::block::take_block_tpq;
 use crate::stochastic::tpq::reduce::reduce_tpq;
@@ -209,7 +209,7 @@ mod tests {
     };
     use crate::vector::normalize;
 
-    use crate::krylov::gaussian_start;
+    use crate::sampling::gaussian_start;
 
     /// The mean of `values` and the spread around it.
     fn statistics(values: &[f64]) -> (f64, f64) {

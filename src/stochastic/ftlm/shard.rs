@@ -17,22 +17,22 @@ use crate::ops::Expr;
 
 use crate::budget::DENSE_BUDGET;
 
-use crate::krylov::{Held, Limits, StartKind};
+use crate::sampling::{Held, Limits, StartKind};
 
 use crate::blocks::check_blocks;
-use crate::krylov::uncountable;
+use crate::sampling::uncountable;
 
 #[cfg(test)]
-use crate::krylov::at_once;
+use crate::sampling::at_once;
 #[cfg(test)]
-use crate::krylov::sample_peak;
+use crate::sampling::sample_peak;
 
-use crate::krylov::{Kept, Part, Words};
+use crate::sampling::{Kept, Part, Words};
 use crate::stochastic::ftlm::block::Whole;
 use crate::stochastic::ftlm::reduce::{Source, ftlm_reduction_bytes};
 use crate::stochastic::ftlm::types::{Contribution, Ftlm, FtlmCall, FtlmOpts, Progression};
 
-use crate::krylov::{distinct, splice};
+use crate::sampling::{distinct, splice};
 use crate::stochastic::draw::samples_of;
 use crate::stochastic::ftlm::block::take_block_ftlm;
 use crate::stochastic::ftlm::reduce::assemble;
@@ -475,7 +475,7 @@ mod tests {
     use super::super::tail::{Tail, tail_as};
     use super::super::types::DISPATCHED;
     use super::super::types::Run;
-    use crate::krylov::Path;
+    use crate::sampling::Path;
 
     /// Through the entries the rows path and the transition table give
     /// the same sums and the same tail: the unit vectors of the sectors of

@@ -11,9 +11,9 @@ use crate::error::Error;
 
 use crate::stochastic::ftlm::types::{Contribution, Ftlm};
 
-use crate::krylov::SampleEstimate;
+use crate::sampling::SampleEstimate;
 
-use crate::krylov::uncountable;
+use crate::sampling::uncountable;
 
 /// The samples of a run that was not cut, in the order of the blocks.
 pub(super) struct Data<'a>(pub(super) &'a [(usize, bool, Vec<Contribution>)]);

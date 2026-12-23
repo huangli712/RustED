@@ -11,20 +11,20 @@
 mod build;
 mod contour;
 mod frequency;
-mod krylov;
 mod lehmann;
+mod low;
 mod moments;
 mod realtime;
 mod spectral;
 mod terms;
 
 pub use contour::{ContourBranch, ContourGreen};
-pub use krylov::{LehmannLowOpts, LowGreen};
 pub use lehmann::{LehmannOpts, SingleParticleGreen};
+pub use low::{LehmannLowOpts, LowGreen};
 pub use terms::LehmannTerms;
 
 pub use crate::matsubara::iomega;
 pub use contour::contour_green;
-pub use krylov::lehmann_low;
 pub use lehmann::lehmann_single;
+pub use low::lehmann_low;
 pub use moments::green_moments;

@@ -14,13 +14,13 @@ use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::ops::{Action, Expr};
 
-use crate::iterative::{tridiagonalize, tridiagonalize_free};
+use crate::krylov::{tridiagonalize, tridiagonalize_free};
 
-use crate::krylov::{Held, Limits, Path, SampleEstimate, StartKind};
+use crate::sampling::{Held, Limits, Path, SampleEstimate, StartKind};
 use crate::stochastic::ftlm::types::{FtlmOpts, Run};
 
 use crate::blocks::check_blocks;
-use crate::krylov::{over, path, sample_peak, small_problem, uncountable};
+use crate::sampling::{over, path, sample_peak, small_problem, uncountable};
 use crate::stochastic::ftlm::block::uniform_or_basis_start;
 use crate::stochastic::ftlm::types::{check_ftlm, note};
 

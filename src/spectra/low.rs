@@ -12,12 +12,12 @@ use fir::complex::Complex;
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::krylov::{Call, Dynamics, DynamicsLowOpts, Engine, Limits, SampleEstimate};
 use crate::ops::Expr;
+use crate::sampling::{Call, Dynamics, DynamicsLowOpts, Engine, Limits, SampleEstimate};
 
 use crate::blocks::check_blocks;
 use crate::diagonalization::diagonalize_thermal;
-use crate::krylov::{
+use crate::sampling::{
     check_betas, check_broadening, check_frequency, check_krylov, check_whole, start_spectra,
 };
 

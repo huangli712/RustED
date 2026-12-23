@@ -125,7 +125,7 @@ mod tests {
 
     use crate::atomic::spin_orbit;
     use crate::dense::eigh;
-    use crate::iterative::ResolventOpts;
+    use crate::krylov::ResolventOpts;
     use crate::ops::coulomb_expr;
     use crate::spectroscopy::{rixs, rixs_transient, xas_lanczos, xas_transient};
     use crate::testing::{absorption, coherent_levels};

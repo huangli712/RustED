@@ -14,7 +14,7 @@ use crate::ops::Expr;
 
 use crate::budget::VECTOR_BUDGET;
 
-use crate::krylov::{Limits, SampleEstimate, StartKind};
+use crate::sampling::{Limits, SampleEstimate, StartKind};
 use crate::stochastic::draw::Draw;
 
 /// The options of the canonical thermal pure quantum states.

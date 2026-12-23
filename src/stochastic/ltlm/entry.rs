@@ -19,12 +19,12 @@ use crate::ops::Expr;
 
 use crate::diagonalization::diagonalize_thermal;
 
-use crate::krylov::{Held, Limits};
+use crate::sampling::{Held, Limits};
 use crate::stochastic::draw::Temperatures;
 use crate::stochastic::ltlm::types::{Ltlm, LtlmCall, LtlmOpts, LtlmTaken};
 
 use crate::blocks::check_blocks;
-use crate::krylov::uncountable;
+use crate::sampling::uncountable;
 use crate::stochastic::ltlm::block::take_block_ltlm;
 use crate::stochastic::ltlm::reduce::reduce_ltlm;
 use crate::stochastic::ltlm::types::check_ltlm;
@@ -186,7 +186,7 @@ mod tests {
     use fir::parallel::Shard;
 
     use crate::basis::{Charge, FactorId, Sector};
-    use crate::iterative::EigensolverOpts;
+    use crate::krylov::EigensolverOpts;
     use crate::ops::{Elem, Term};
     use crate::stochastic::FtlmOpts;
 
@@ -196,7 +196,7 @@ mod tests {
         applied, atom, chain, close, dense, fock_blocks, hopping, hubbard, overlap, thermal,
     };
 
-    use crate::krylov::gaussian_start;
+    use crate::sampling::gaussian_start;
 
     /// `S^z_0 S^z_1` between the first two sites of a chain of spins.
     fn bond() -> Expr {

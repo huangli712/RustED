@@ -17,12 +17,12 @@ use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::ops::{Action, Expr};
 
-use crate::iterative::{tridiagonalize, tridiagonalize_free};
+use crate::krylov::{tridiagonalize, tridiagonalize_free};
 
-use crate::krylov::{Held, Limits, Path, StartKind};
+use crate::sampling::{Held, Limits, Path, StartKind};
 use crate::stochastic::ftlm::types::{Contribution, FtlmCall, Progression};
 
-use crate::krylov::{over, path, sample_peak, small_problem, uncountable};
+use crate::sampling::{over, path, sample_peak, small_problem, uncountable};
 use crate::stochastic::ftlm::types::{contribution_bytes, note};
 
 /// What the call without shards holds before the block under way of a

@@ -19,7 +19,7 @@ use crate::ops::Expr;
 
 use crate::budget::VECTOR_BUDGET;
 
-use crate::krylov::{Limits, Path, SampleEstimate, StartKind};
+use crate::sampling::{Limits, Path, SampleEstimate, StartKind};
 
 #[cfg(test)]
 thread_local! {

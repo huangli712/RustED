@@ -19,18 +19,18 @@ use crate::ops::Expr;
 
 use crate::budget::DENSE_BUDGET;
 
-use crate::krylov::SampleEstimate;
+use crate::sampling::SampleEstimate;
 
 use crate::blocks::check_blocks;
-use crate::krylov::uncountable;
+use crate::sampling::uncountable;
 use crate::stochastic::draw::{stratified, stratum_totals};
 
-use crate::krylov::{Call, Dynamics, DynamicsTerminator, Engine, Limits};
-use crate::krylov::{Kept, Part, Words};
+use crate::sampling::{Call, Dynamics, DynamicsTerminator, Engine, Limits};
+use crate::sampling::{Kept, Part, Words};
 use crate::stochastic::sampling::{DynamicsThermalOpts, Sample};
 
-use crate::krylov::{check_betas, check_broadening, check_frequency, check_krylov};
-use crate::krylov::{distinct, splice};
+use crate::sampling::{check_betas, check_broadening, check_frequency, check_krylov};
+use crate::sampling::{distinct, splice};
 use crate::stochastic::sampling::take_blocks;
 
 /// How `dynamics_merge` names a start vector and its rows.
@@ -561,11 +561,11 @@ mod tests {
     use fir::math::grid;
 
     use crate::basis::{Charge, Sector};
-    use crate::krylov::{DynamicsLowOpts, DynamicsZeroOpts};
     use crate::lineshape::Broadening;
+    use crate::sampling::{DynamicsLowOpts, DynamicsZeroOpts};
     use crate::testing::{chain, splus, sz};
 
-    use crate::iterative::EigensolverOpts;
+    use crate::krylov::EigensolverOpts;
 
     use crate::spectra::{dynamics_low, dynamics_zero};
 

@@ -11,12 +11,14 @@ use fir::complex::Complex;
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::krylov::{Call, Dynamics, DynamicsZeroOpts, Engine, Limits, SampleEstimate};
 use crate::ops::Expr;
+use crate::sampling::{Call, Dynamics, DynamicsZeroOpts, Engine, Limits, SampleEstimate};
 
 use crate::blocks::check_blocks;
 use crate::diagonalization::diagonalize_lowest;
-use crate::krylov::{check_broadening, check_frequency, check_krylov, check_whole, start_spectra};
+use crate::sampling::{
+    check_broadening, check_frequency, check_krylov, check_whole, start_spectra,
+};
 
 /// Two eigenvalues of one level when they differ by at most this many
 /// times `1 + |E|`: the ground multiplet of `dynamics_zero`.

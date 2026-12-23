@@ -11,11 +11,11 @@ use std::mem::size_of;
 use crate::diagonalization::PartialThermalState;
 use crate::error::Error;
 
-use crate::krylov::SampleEstimate;
+use crate::sampling::SampleEstimate;
 use crate::stochastic::ftlm::Ftlm;
 use crate::stochastic::ltlm::types::LtlmTaken;
 
-use crate::krylov::uncountable;
+use crate::sampling::uncountable;
 use crate::stochastic::draw::{quantities, rescaled, stratified, stratum_totals};
 
 /// The rows and the share of the low states at every inverse temperature:

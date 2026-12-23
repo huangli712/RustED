@@ -9,12 +9,12 @@
 use crate::basis::Space;
 use crate::diagonalization::PartialThermalState;
 use crate::error::Error;
-use crate::iterative::EigensolverOpts;
+use crate::krylov::EigensolverOpts;
 use crate::ops::Expr;
 
 use crate::budget::VECTOR_BUDGET;
 
-use crate::krylov::{Limits, SampleEstimate};
+use crate::sampling::{Limits, SampleEstimate};
 use crate::stochastic::draw::Draw;
 use crate::stochastic::ftlm::Ftlm;
 

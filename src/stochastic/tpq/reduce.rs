@@ -10,10 +10,10 @@ use std::mem::size_of;
 
 use crate::error::Error;
 
-use crate::krylov::SampleEstimate;
+use crate::sampling::SampleEstimate;
 use crate::stochastic::tpq::types::{Row, TpqTaken};
 
-use crate::krylov::uncountable;
+use crate::sampling::uncountable;
 use crate::stochastic::draw::{quantities, rescaled, stratified, stratum_totals};
 
 /// The estimates at every inverse temperature: the reference energy

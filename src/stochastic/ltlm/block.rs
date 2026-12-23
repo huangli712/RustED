@@ -14,17 +14,17 @@ use fir::complex::Complex;
 use crate::blocks::BlockBasis;
 use crate::diagonalization::PartialBlock;
 use crate::error::Error;
-use crate::iterative::{Krylov, Product, Tridiagonal};
+use crate::krylov::{Krylov, Product, Tridiagonal};
 use crate::ops::Action;
 
-use crate::iterative::{tridiagonalize_deflated, tridiagonalize_free};
+use crate::krylov::{tridiagonalize_deflated, tridiagonalize_free};
 use crate::vector::{inner, project};
 
-use crate::krylov::{Held, Operators, Path};
+use crate::sampling::{Held, Operators, Path};
 use crate::stochastic::draw::{Draw, Plan, Temperatures};
 use crate::stochastic::ltlm::types::{LowState, LtlmCall, LtlmTaken};
 
-use crate::krylov::gaussian_start;
+use crate::sampling::gaussian_start;
 use crate::stochastic::draw::{admit_draws, draw_all, refused};
 
 /// What the Krylov space of a start vector gives for its rows: the lowest

@@ -20,17 +20,17 @@ use crate::ops::Expr;
 use crate::budget::EIGH_COPIES;
 
 use crate::budget::dense;
-use crate::iterative::tridiagonalize;
+use crate::krylov::tridiagonalize;
 use crate::lineshape::line;
 use crate::vector::inner;
 
-use crate::krylov::Held;
-use crate::krylov::{Call, Lines};
-use crate::krylov::{Jump, Place, Places};
+use crate::sampling::Held;
+use crate::sampling::{Call, Lines};
+use crate::sampling::{Jump, Place, Places};
 
-use crate::krylov::{admitted, counted};
-use crate::krylov::{gaussian_start, over, uncountable};
-use crate::krylov::{jump_of, lines_bytes};
+use crate::sampling::{admitted, counted};
+use crate::sampling::{gaussian_start, over, uncountable};
+use crate::sampling::{jump_of, lines_bytes};
 
 /// The options of `dynamics_thermal`.
 #[derive(Clone, Debug, PartialEq)]
@@ -382,23 +382,23 @@ mod tests {
 
     use crate::basis::{Charge, FactorId, Sector};
     use crate::blocks::{BlockBasis, Projection};
-    use crate::iterative::Krylov;
+    use crate::krylov::Krylov;
     use crate::ops::Elem;
     use crate::testing::{applied, chain, column, eigen, lehmann_sum, splus, sz, thermal_states};
 
     use crate::dense::Matrix;
-    use crate::krylov::{DynamicsTerminator, DynamicsZeroOpts, Engine, Limits};
+    use crate::sampling::{DynamicsTerminator, DynamicsZeroOpts, Engine, Limits};
     use crate::testing::hubbard;
 
     use crate::stochastic::{dynamics_merge, dynamics_thermal, dynamics_thermal_part};
 
     use crate::spectra::dynamics_zero;
 
-    use crate::iterative::tridiagonalize;
+    use crate::krylov::tridiagonalize;
     use crate::vector::inner;
 
-    use crate::krylov::{Held, gaussian_start};
-    use crate::krylov::{Places, jump_of};
+    use crate::sampling::{Held, gaussian_start};
+    use crate::sampling::{Places, jump_of};
 
     /// The half width of the Lorentzian `broadening` of the options of a
     /// test.

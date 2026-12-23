@@ -10,19 +10,19 @@ use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::ops::Expr;
 
-use crate::krylov::{Held, Limits, StartKind};
+use crate::sampling::{Held, Limits, StartKind};
 use crate::stochastic::ftlm::reduce::Data;
 use crate::stochastic::ftlm::types::{Contribution, Ftlm, FtlmCall, FtlmOpts, Progression, Run};
 
 use crate::blocks::check_blocks;
-use crate::krylov::uncountable;
+use crate::sampling::uncountable;
 use crate::stochastic::draw::samples_of;
 use crate::stochastic::ftlm::block::take_block_ftlm;
 use crate::stochastic::ftlm::reduce::assemble;
 use crate::stochastic::ftlm::types::check_ftlm;
 
 #[cfg(test)]
-use crate::krylov::at_once;
+use crate::sampling::at_once;
 
 /// The thermodynamic sums and the expectation values of the Hermitian
 /// `observables` of the Hamiltonian `h` on the Fock `blocks` of `space`
@@ -182,7 +182,7 @@ mod tests {
     use crate::symmetry::SymmetryMethod;
     use crate::symmetry::Translation;
 
-    use crate::krylov::Path;
+    use crate::sampling::Path;
 
     use crate::budget::DENSE_BUDGET;
     use crate::budget::EIGH_COPIES;
@@ -196,7 +196,7 @@ mod tests {
     use crate::symmetry::build_blocks;
 
     use super::super::types::contribution_bytes;
-    use crate::krylov::{path, sample_peak};
+    use crate::sampling::{path, sample_peak};
 
     use super::super::types::DISPATCHED;
 

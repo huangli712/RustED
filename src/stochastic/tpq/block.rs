@@ -13,17 +13,17 @@ use fir::complex::Complex;
 
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::iterative::{Krylov, Product, Tridiagonal};
+use crate::krylov::{Krylov, Product, Tridiagonal};
 use crate::ops::Action;
 
-use crate::iterative::{tridiagonalize, tridiagonalize_free};
+use crate::krylov::{tridiagonalize, tridiagonalize_free};
 use crate::vector::{inner, normalize};
 
-use crate::krylov::{Held, Operators, Path, StartKind};
+use crate::sampling::{Held, Operators, Path, StartKind};
 use crate::stochastic::draw::{Draw, Plan, Temperatures};
 use crate::stochastic::tpq::types::{TpqCall, TpqState, TpqTaken};
 
-use crate::krylov::gaussian_start;
+use crate::sampling::gaussian_start;
 use crate::stochastic::draw::{admit_draws, draw_all, refused, samples_of};
 
 /// The spectral measure of a Krylov space: the Ritz values and the

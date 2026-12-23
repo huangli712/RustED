@@ -14,19 +14,19 @@ use fir::complex::Complex;
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::iterative::EigensolverOpts;
-use crate::krylov::{Call, Engine, Held, Limits, Places};
+use crate::krylov::EigensolverOpts;
 use crate::lineshape::Broadening;
 use crate::ops::{Action, Expr};
+use crate::sampling::{Call, Engine, Held, Limits, Places};
 
 use crate::budget::{EIGH_COPIES, VECTOR_BUDGET};
 
 use crate::blocks::check_blocks;
 use crate::budget::dense;
 use crate::diagonalization::{diagonalize_lowest, diagonalize_thermal};
-use crate::iterative::tridiagonalize_deflated;
-use crate::krylov::{admitted, check_frequency, check_krylov, check_whole, uncountable};
+use crate::krylov::tridiagonalize_deflated;
 use crate::lineshape::line;
+use crate::sampling::{admitted, check_frequency, check_krylov, check_whole, uncountable};
 use crate::vector::inner;
 
 /// The bytes one line of the regular conductivity keeps.
@@ -542,10 +542,10 @@ mod tests {
     use crate::basis::{Charge, FactorId, Sector};
     use crate::dense::Matrix;
     use crate::diagonalization::{DiagOpts, ThermalState};
-    use crate::iterative::EigensolverOpts;
-    use crate::krylov::{DynamicsLowOpts, DynamicsZeroOpts};
+    use crate::krylov::EigensolverOpts;
     use crate::models::{Hopping, Lattice, Model};
     use crate::ops::{Elem, SpinComponent};
+    use crate::sampling::{DynamicsLowOpts, DynamicsZeroOpts};
     use crate::testing::{chain, spinless};
 
     use crate::correlation::spin_structure_factor;

@@ -162,7 +162,7 @@ mod tests {
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
     use crate::diagonalization::{DiagOpts, Diagonalized, ThermalState};
-    use crate::iterative::ResolventOpts;
+    use crate::krylov::ResolventOpts;
     use crate::lineshape::line;
     use crate::lineshape::{Broadening, LineWidth};
     use crate::ops::{Elem, Term};

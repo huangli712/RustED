@@ -15,7 +15,7 @@ use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
 use crate::diagonalization::{Diagonalized, ThermalState};
 use crate::error::Error;
-use crate::iterative::ResolventOpts;
+use crate::krylov::ResolventOpts;
 use crate::lineshape::Broadening;
 use crate::ops::Expr;
 use crate::sparse::Csr;
@@ -23,7 +23,7 @@ use crate::spectroscopy::common::SpectralCurve;
 use crate::spectroscopy::xas::XasOpts;
 
 use crate::blocks::check_blocks;
-use crate::iterative::{measure, resolvent};
+use crate::krylov::{measure, resolvent};
 use crate::lineshape::line;
 use crate::spectroscopy::common::{check_common, check_grid};
 use crate::vector::inner;
