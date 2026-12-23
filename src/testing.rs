@@ -218,24 +218,30 @@ pub(crate) fn hubbard(n_sites: usize, t: f64, u: f64, mu: f64) -> (Space, Expr) 
     (model.space, model.hamiltonian)
 }
 
-/// The particle-number sectors of `space` as Fock blocks.
+/// The particle-number sectors of `space` as Fock blocks, the ones
+/// that hold a state: a space holding another kind of factor has
+/// fewer of them.
 pub(crate) fn fock_blocks(space: &Space) -> Vec<BlockBasis> {
     (0..=space.n_factors())
         .map(|k| BlockBasis::Fock(Sector::new(space, &[Charge::NFermion(k)]).expect("sector")))
+        .filter(|block| !block.is_empty())
         .collect()
 }
 
-/// The particle-number sectors of `space` as blocks, the odd ones
-/// projected onto a subspace with a general transform: the
-/// one-particle sector onto all of its states, the others onto half of
-/// them.
+/// The particle-number sectors of `space` as blocks, the ones that
+/// hold a state, the odd ones projected onto a subspace with a general
+/// transform: the one-particle sector onto all of its states, the
+/// others onto half of them.
 pub(crate) fn mixed_blocks(space: &Space, rng: &mut Xorshift64) -> Vec<BlockBasis> {
     (0..=space.n_factors())
-        .map(|k| {
+        .filter_map(|k| {
             let sector = Sector::new(space, &[Charge::NFermion(k)]).expect("sector");
+            if sector.is_empty() {
+                return None;
+            }
             let states = sector.len();
             if k % 2 == 0 {
-                return BlockBasis::Fock(sector);
+                return Some(BlockBasis::Fock(sector));
             }
             let cols = if k == 1 { states } else { states.div_ceil(2) };
             let transform = Matrix::from_vec(
@@ -245,7 +251,9 @@ pub(crate) fn mixed_blocks(space: &Space, rng: &mut Xorshift64) -> Vec<BlockBasi
                     .map(|_| Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5))
                     .collect(),
             );
-            BlockBasis::Projected(Projection::new(sector, transform).expect("projection"))
+            Some(BlockBasis::Projected(
+                Projection::new(sector, transform).expect("projection"),
+            ))
         })
         .collect()
 }
