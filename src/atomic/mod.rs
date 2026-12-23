@@ -21,7 +21,6 @@ pub use field::CrystalField;
 pub use wybourne::Wybourne;
 
 pub use angular::{clebsch_gordan, gaunt, wigner_3j};
-pub use coulomb::coulomb_expr;
 pub use data::{atom_data, atom_keys, atomic_elements, edge_data, edge_data_all};
 pub use field::crystal_field;
 pub use shell::{angular_momentum, jj_basis, spin_orbit};
