@@ -9,17 +9,18 @@
 #[cfg(feature = "parallel")]
 use std::sync::Mutex;
 
+#[cfg(feature = "parallel")]
+use fir::parallel::for_chunks;
+
+#[cfg(feature = "parallel")]
+use crate::error::Error;
+
 use std::f64::consts::FRAC_1_SQRT_2;
 
 use fir::complex::Complex;
 use fir::rng::Xorshift64;
 
 use fir::linalg::{random_unit_vector, slice_dotc, slice_norm, slice_normalize};
-#[cfg(feature = "parallel")]
-use fir::parallel::for_chunks;
-
-#[cfg(feature = "parallel")]
-use crate::error::Error;
 
 /// The vectors of a basis whose components are removed from a vector
 /// at the same time.
