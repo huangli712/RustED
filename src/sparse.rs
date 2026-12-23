@@ -272,9 +272,17 @@ impl Csr {
     /// The dense matrix, for a small matrix only.
     ///
     /// # Errors
-    /// Returns `Error::CapacityExceeded` when the dense matrix would
-    /// exceed 64 MiB.
+    /// Returns `Error::InvalidInput` when the matrix has no row or no
+    /// column, a dense matrix having at least one of each, and
+    /// `Error::CapacityExceeded` when the dense matrix would exceed
+    /// 64 MiB.
     pub fn to_dense(&self) -> Result<Matrix, Error> {
+        if self.nrows == 0 || self.ncols == 0 {
+            return Err(Error::InvalidInput(format!(
+                "Csr::to_dense: the matrix is {}x{}, a dense matrix has at least one row and one column",
+                self.nrows, self.ncols
+            )));
+        }
         let requested = self
             .nrows
             .checked_mul(self.ncols)
@@ -443,8 +451,9 @@ mod tests {
         assert_eq!(Csr::from_entries(0, 0, Vec::new()).expect("csr").nnz(), 0);
     }
 
-    /// An entry outside the matrix, a vector of the wrong length and a
-    /// dense matrix over the limit are rejected.
+    /// An entry outside the matrix, a vector of the wrong length, the dense
+    /// form of a matrix without a row and a dense matrix over the limit
+    /// are rejected.
     #[test]
     fn rejects_invalid_uses() {
         let one = vec![(0, 0, Complex::ONE)];
@@ -454,6 +463,9 @@ mod tests {
         assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
         let csr = Csr::from_entries(1, 1, one).expect("csr");
         let err = csr.matvec(&[]).expect_err("length");
+        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+        let empty = Csr::from_entries(0, 0, Vec::new()).expect("csr");
+        let err = empty.to_dense().expect_err("empty");
         assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
         let big = Csr::from_entries(3000, 3000, vec![(0, 0, Complex::ONE)]).expect("csr");
         let err = big.to_dense().expect_err("limit");
