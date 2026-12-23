@@ -249,7 +249,7 @@ pub(crate) fn jump_of<'a>(
     // the blocks that may hold the image, the smallest sector first; a
     // block that is no Fock sector may hold the image of its own sector
     let mut candidates: Vec<usize> = (0..blocks.len())
-        .filter(|&to| (to != source || !fock) && !blocks[to].is_empty())
+        .filter(|&to| to != source || !fock)
         .collect();
     candidates.sort_by_key(|&to| (blocks[to].sector().len(), blocks[to].len(), to));
     for to in candidates {
