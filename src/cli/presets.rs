@@ -16,8 +16,9 @@ use rusted::ops::{Elem, Expr, Term};
 use rusted::spectroscopy::{IncidentLight, RixsOpts, ScatteringGeometry};
 use rusted::spectroscopy::{Transition, TransitionKind, ValenceShell, XasOpts};
 
-use rusted::atomic::{clebsch_gordan, coulomb_expr, crystal_field, spin_orbit};
+use rusted::atomic::{clebsch_gordan, crystal_field, spin_orbit};
 use rusted::dense::with_spin;
+use rusted::ops::coulomb_expr;
 use rusted::spectroscopy::{incoming_operators, outgoing_operators, rixs, xas};
 
 /// The direction of the incident photon.

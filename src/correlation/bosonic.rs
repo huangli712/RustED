@@ -19,7 +19,7 @@ use crate::ops::{Elem, Expr};
 use crate::correlation::chains::{leading, leading_pairs, leading_to};
 
 #[cfg(feature = "parallel")]
-use crate::vector::par_map;
+use crate::parallel::par_map;
 
 /// The terms of a pair of blocks of the bosonic correlation functions.
 #[derive(Clone, Debug)]
