@@ -2,39 +2,36 @@
 // Project : RustED (风荷)
 // File    : src/krylov/mod.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the plan of a Krylov call that the Krylov spectra and the
-//           samplers share: its blocks, budgets, jumps, parts, estimates
-//           and the types of the call
+// Purpose : Krylov eigensolvers, resolvents and time propagators
 //
 
 mod admission;
-mod block;
-mod continued;
-mod dynamics;
-mod estimate;
-mod jump;
-mod parts;
-mod path;
-mod sampling;
+mod arnoldi;
+mod davidson;
+mod eigensolver;
+mod lanczos;
+mod propagate;
+mod resolvent;
+mod tridiagonal;
 
-pub use dynamics::{Dynamics, DynamicsLowOpts, DynamicsTerminator, DynamicsZeroOpts};
-pub use estimate::{SampleEstimate, StartKind};
+pub use arnoldi::{ArnoldiOpts, ArnoldiResolvent};
+pub use eigensolver::{EigenMethod, Eigenpairs, EigensolverOpts};
+pub use propagate::{Propagated, PropagatorOpts};
+pub use resolvent::ResolventOpts;
 
-pub(crate) use block::{Held, Limits, Operators};
-pub(crate) use dynamics::{Call, Engine, Lines};
-pub(crate) use jump::{Jump, Place, Places};
-pub(crate) use parts::{Kept, Part, Words};
-pub(crate) use path::Path;
+pub use arnoldi::arnoldi_resolvent;
+pub use davidson::davidson;
+pub use lanczos::lanczos;
+pub use propagate::exp_iht;
+pub use resolvent::resolvent;
 
-pub(crate) use admission::{
-    admitted, check_betas, check_broadening, check_frequency, check_krylov, check_whole, counted,
-};
+pub(crate) use tridiagonal::{Krylov, Product, Tridiagonal};
+
+pub(crate) use lanczos::solve;
+pub(crate) use resolvent::measure;
+pub(crate) use tridiagonal::{tridiagonalize, tridiagonalize_deflated, tridiagonalize_free};
 
 #[cfg(test)]
-pub(crate) use block::at_once;
-pub(crate) use block::{gaussian_start, over, small_problem, uncountable};
-pub(crate) use continued::lines_bytes;
-pub(crate) use jump::jump_of;
-pub(crate) use parts::{distinct, splice};
-pub(crate) use path::{path, sample_peak};
-pub(crate) use sampling::start_spectra;
+use admission::{forget_passes, passes_run, verification_starts};
+
+use davidson::davidson_deflated;
