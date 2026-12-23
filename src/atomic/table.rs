@@ -4,8 +4,10 @@
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : embedded EDRIXS atomic data table (Slater integrals and edges)
 //
+
 // Source
 // ------
+//
 // EDRIXS 0.4.0, the package `edrixs.atom_data`, the files
 // `edrixs/atom_data/<Symbol>.json`:
 //
@@ -21,6 +23,7 @@
 //
 // Format
 // ------
+//
 // The record of an element, its configurations and its edges, a line
 // each:
 //
@@ -39,6 +42,7 @@
 //
 // Check
 // -----
+//
 // The table was written from these files by a script over the package
 // `edrixs.atom_data`, since removed from the repository. A second run of
 // the script read the table back and compared it with the files value by

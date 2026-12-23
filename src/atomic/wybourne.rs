@@ -145,17 +145,18 @@ pub fn cubic_f_wybourne(b4: f64, b6: f64) -> Result<Wybourne, Error> {
 mod tests {
     use super::*;
 
-    use fir::toml::{Table, Value, parse};
+    use fir::toml::{Table, Value};
 
-    use crate::testing::{
-        along, deviation, eigenvalues, entry, list, number, numbers, tables, values_close,
-    };
-
-    use crate::atomic::shell::real_basis_transform;
+    use fir::toml::parse;
 
     use crate::atomic::field::CrystalField;
 
     use crate::atomic::field::crystal_field;
+    use crate::atomic::shell::real_basis_transform;
+
+    use crate::testing::{
+        along, deviation, eigenvalues, entry, list, number, numbers, tables, values_close,
+    };
 
     /// The reference of `ref_cf.py`.
     const REFERENCE: &str = include_str!("../../tests/fixtures/cf_f.toml");
