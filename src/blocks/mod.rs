@@ -22,4 +22,5 @@ pub(crate) use orbit::{Orbit, OrbitBasis, OrbitTables};
 pub(crate) use orbit2d::{Orbit2, Orbit2Basis};
 pub(crate) use projection::Kind;
 
+pub(crate) use block::{check_block, check_blocks, check_sector};
 pub(crate) use image::{columns, filled};

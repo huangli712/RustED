@@ -7,6 +7,7 @@
 
 use crate::basis::Sector;
 use crate::blocks::Projection;
+use crate::error::Error;
 
 /// The basis of a block.
 #[derive(Clone, Debug, PartialEq)]
@@ -39,6 +40,50 @@ impl BlockBasis {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+}
+
+/// Check that the `block` holds a state, for the `caller` that names
+/// the entry point in its errors: a block without a state is refused by
+/// every entry point that computes with it.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` when the block holds no state.
+pub(crate) fn check_block(block: &BlockBasis, caller: &str) -> Result<(), Error> {
+    if block.is_empty() {
+        return Err(Error::InvalidInput(format!(
+            "{caller}: the block holds no state"
+        )));
+    }
+    Ok(())
+}
+
+/// Check that every block of `blocks` holds a state, the first one that
+/// does not named by its position.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` when a block of `blocks` holds no state.
+pub(crate) fn check_blocks(blocks: &[BlockBasis], caller: &str) -> Result<(), Error> {
+    for (b, block) in blocks.iter().enumerate() {
+        if block.is_empty() {
+            return Err(Error::InvalidInput(format!(
+                "{caller}: the block {b} holds no state"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Check that the `sector` holds a state, for the `caller`.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` when the sector holds no state.
+pub(crate) fn check_sector(sector: &Sector, caller: &str) -> Result<(), Error> {
+    if sector.is_empty() {
+        return Err(Error::InvalidInput(format!(
+            "{caller}: the sector holds no state"
+        )));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -85,5 +130,40 @@ mod tests {
             BlockBasis::Fock(Sector::new(&space(), &[]).expect("sector")).len(),
             4
         );
+    }
+
+    /// A block or a sector without a state is refused with the name of
+    /// the caller, a list by the position of its empty block; what holds
+    /// a state passes, and an empty list too.
+    #[test]
+    fn the_checks_refuse_what_holds_no_state() {
+        let space = space();
+        let empty = Sector::new(&space, &[Charge::NFermion(3)]).expect("sector");
+        let full = Sector::new(&space, &[]).expect("sector");
+        assert!(empty.is_empty() && !full.is_empty());
+        fn refused(found: Result<(), Error>, what: &str) {
+            match found {
+                Err(Error::InvalidInput(message)) => assert_eq!(message, what, "{message}"),
+                Ok(()) => panic!("{what} was expected"),
+                Err(other) => panic!("{what} was expected, got {other:?}"),
+            }
+        }
+        let held = BlockBasis::Fock(full.clone());
+        refused(
+            check_block(&BlockBasis::Fock(empty.clone()), "entry"),
+            "entry: the block holds no state",
+        );
+        check_block(&held, "entry").expect("a state");
+        refused(
+            check_blocks(&[held.clone(), BlockBasis::Fock(empty.clone())], "entry"),
+            "entry: the block 1 holds no state",
+        );
+        check_blocks(std::slice::from_ref(&held), "entry").expect("a state");
+        check_blocks(&[], "entry").expect("no block");
+        refused(
+            check_sector(&empty, "entry"),
+            "entry: the sector holds no state",
+        );
+        check_sector(&full, "entry").expect("a state");
     }
 }

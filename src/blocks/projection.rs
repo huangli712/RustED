@@ -35,6 +35,24 @@ pub(crate) enum Kind {
 
     /// The images of an involution with their phases.
     Images(Box<ImageBasis>),
+
+    /// Nothing: the irreducible representation the projection is of
+    /// holds no state of the sector. The projection has no column and no
+    /// transform; `transform` panics and `materialize` gives the error.
+    Empty,
+}
+
+impl Kind {
+    /// The number of columns held, zero for `Empty`.
+    fn columns(&self) -> usize {
+        match self {
+            Kind::Dense(matrix) => matrix.ncols(),
+            Kind::Orbits(basis) => basis.orbits.len(),
+            Kind::Orbits2(basis) => basis.orbits.len(),
+            Kind::Images(basis) => basis.dimension(),
+            Kind::Empty => 0,
+        }
+    }
 }
 
 /// The projection of a sector onto a subspace: the columns of the
@@ -44,7 +62,9 @@ pub(crate) enum Kind {
 /// translations or the images of an involution, from which the matrix is
 /// generated the first time it is asked for and kept from then on. A
 /// transform has one row per state of its sector; its columns are not
-/// checked for orthonormality.
+/// checked for orthonormality. The projection onto an irreducible
+/// representation the sector does not hold is empty: it has no column and
+/// no transform, `is_empty` tells, and no matrix is ever built for it.
 pub struct Projection {
     /// The projected sector.
     pub(crate) from: Sector,
@@ -61,7 +81,10 @@ impl Projection {
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` when `transform` does not have one
-    /// row per state of `from`.
+    /// row per state of `from`, when it holds no column and when `from`
+    /// holds no state: the projection of a symmetry onto an irreducible
+    /// representation a sector does not hold is the empty projection,
+    /// not one of this constructor.
     pub fn new(from: Sector, transform: Matrix) -> Result<Projection, Error> {
         if transform.nrows() != from.len() {
             return Err(Error::InvalidInput(format!(
@@ -70,6 +93,16 @@ impl Projection {
                 from.len()
             )));
         }
+        if transform.ncols() == 0 {
+            return Err(Error::InvalidInput(
+                "Projection::new: the transform holds no column".to_owned(),
+            ));
+        }
+        if from.is_empty() {
+            return Err(Error::InvalidInput(
+                "Projection::new: the sector holds no state".to_owned(),
+            ));
+        }
         Ok(Projection {
             from,
             kind: Kind::Dense(transform),
@@ -77,9 +110,13 @@ impl Projection {
         })
     }
 
-    /// The untransformed sector.
+    /// The untransformed sector; the empty projection of a sector without
+    /// a state.
     pub fn identity(from: Sector) -> Projection {
         let size = from.len();
+        if size == 0 {
+            return Projection::empty(from);
+        }
         Projection {
             from,
             kind: Kind::Dense(Matrix::identity(size)),
@@ -87,9 +124,26 @@ impl Projection {
         }
     }
 
+    /// The empty projection of `from`: no column and no transform, the
+    /// projection of a symmetry onto an irreducible representation the
+    /// sector does not hold.
+    pub(crate) fn empty(from: Sector) -> Projection {
+        Projection {
+            from,
+            kind: Kind::Empty,
+            dense: OnceLock::new(),
+        }
+    }
+
     /// The projection of `from` whose transform the `kind` holds: a
-    /// structured one, its dense form generated when asked for.
+    /// structured one, its dense form generated when asked for; a `kind`
+    /// without a column gives the empty projection.
     pub(crate) fn structured(from: Sector, kind: Kind) -> Projection {
+        let kind = if kind.columns() == 0 {
+            Kind::Empty
+        } else {
+            kind
+        };
         Projection {
             from,
             kind,
@@ -110,13 +164,17 @@ impl Projection {
     /// The transform.
     ///
     /// # Panics
-    /// Panics when the projection is a structured one whose dense form
-    /// does not fit the budget of 2 GiB: such a projection is for the
-    /// sparse paths, which act on its data; `materialize` gives the
-    /// error instead of the panic.
+    /// Panics for an empty projection, which holds no transform: `is_empty`
+    /// tells. Panics when the projection is a structured one whose dense
+    /// form does not fit the budget of 2 GiB: such a projection is for the
+    /// sparse paths, which act on its data; `materialize` gives the error
+    /// instead of the panic.
     pub fn transform(&self) -> &Matrix {
         match &self.kind {
             Kind::Dense(matrix) => matrix,
+            Kind::Empty => {
+                panic!("Projection::transform: the projection holds no column, `is_empty` tells")
+            }
             _ => self.materialize().unwrap_or_else(|err| {
                 panic!(
                     "Projection::transform: {err}; a structured projection whose dense form does not fit the budget of 2 GiB is for the sparse paths"
@@ -130,11 +188,15 @@ impl Projection {
     /// asked for and kept from then on.
     ///
     /// # Errors
-    /// Returns `Error::CapacityExceeded` when the matrix to generate
-    /// exceeds the budget of 2 GiB; nothing is allocated then.
+    /// Returns `Error::InvalidInput` for an empty projection, which holds
+    /// no transform, and `Error::CapacityExceeded` when the matrix to
+    /// generate exceeds the budget of 2 GiB; nothing is allocated then.
     pub(crate) fn materialize(&self) -> Result<&Matrix, Error> {
         if let Kind::Dense(matrix) = &self.kind {
             return Ok(matrix);
+        }
+        if matches!(self.kind, Kind::Empty) {
+            return Err(without_column("materialize"));
         }
         if let Some(matrix) = self.dense.get() {
             return Ok(matrix);
@@ -146,8 +208,9 @@ impl Projection {
     /// The same projection holding its transform as a dense matrix.
     ///
     /// # Errors
-    /// Returns `Error::CapacityExceeded` when the matrix to generate
-    /// exceeds the budget of 2 GiB; nothing is allocated then.
+    /// Returns `Error::InvalidInput` for an empty projection, which holds
+    /// no transform, and `Error::CapacityExceeded` when the matrix to
+    /// generate exceeds the budget of 2 GiB; nothing is allocated then.
     pub(crate) fn into_dense(mut self) -> Result<Projection, Error> {
         if matches!(self.kind, Kind::Dense(_)) {
             return Ok(self);
@@ -159,14 +222,9 @@ impl Projection {
         Projection::new(self.from, matrix)
     }
 
-    /// Dimension of the projected subspace.
+    /// Dimension of the projected subspace, zero for an empty projection.
     pub fn len(&self) -> usize {
-        match &self.kind {
-            Kind::Dense(matrix) => matrix.ncols(),
-            Kind::Orbits(basis) => basis.orbits.len(),
-            Kind::Orbits2(basis) => basis.orbits.len(),
-            Kind::Images(basis) => basis.dimension(),
-        }
+        self.kind.columns()
     }
 
     /// Whether the projected subspace is empty.
@@ -177,8 +235,8 @@ impl Projection {
     /// The states of the sector a column of the transform holds, by
     /// ascending position in it: the states whose row of a dense
     /// transform is not zero, the members of the orbits held or of the
-    /// images kept. The dense form of a structured projection is not
-    /// generated.
+    /// images kept, none for an empty projection. The dense form of a
+    /// structured projection is not generated.
     pub(crate) fn held_states(&self) -> Vec<State> {
         let mut positions: Vec<usize> = match &self.kind {
             Kind::Dense(matrix) => (0..self.from.len())
@@ -187,6 +245,7 @@ impl Projection {
             Kind::Orbits(basis) => basis.positions(),
             Kind::Orbits2(basis) => basis.positions(),
             Kind::Images(basis) => basis.positions(),
+            Kind::Empty => return Vec::new(),
         };
         positions.sort_unstable();
         positions.dedup();
@@ -197,8 +256,9 @@ impl Projection {
     /// generated from the data of its symmetry once it fits the budget.
     ///
     /// # Errors
-    /// Returns `Error::CapacityExceeded` when the matrix exceeds the
-    /// budget of 2 GiB.
+    /// Returns `Error::InvalidInput` for an empty projection and
+    /// `Error::CapacityExceeded` when the matrix exceeds the budget of
+    /// 2 GiB.
     fn generated(&self) -> Result<Matrix, Error> {
         let rows = self.from.len();
         ensure(dense(rows, self.len(), 1), DENSE_BUDGET)?;
@@ -207,8 +267,17 @@ impl Projection {
             Kind::Orbits(basis) => basis.transform(rows),
             Kind::Orbits2(basis) => basis.transform(rows),
             Kind::Images(basis) => basis.transform(rows),
+            Kind::Empty => return Err(without_column("into_dense")),
         })
     }
+}
+
+/// The error of the dense form of an empty projection, for the `method`
+/// of `Projection` that was asked for it.
+fn without_column(method: &str) -> Error {
+    Error::InvalidInput(format!(
+        "Projection::{method}: the projection holds no column"
+    ))
 }
 
 impl Clone for Projection {
@@ -258,6 +327,7 @@ impl fmt::Debug for Projection {
                 basis.dimension(),
                 basis.parity
             ),
+            Kind::Empty => write!(f, "Projection {{ from: {:?}, empty }}", self.from),
         }
     }
 }
@@ -273,6 +343,7 @@ impl PartialEq for Projection {
                 (Kind::Orbits(a), Kind::Orbits(b)) => a == b,
                 (Kind::Orbits2(a), Kind::Orbits2(b)) => a == b,
                 (Kind::Images(a), Kind::Images(b)) => a == b,
+                (Kind::Empty, Kind::Empty) => true,
                 _ => false,
             }
     }
@@ -435,6 +506,92 @@ mod tests {
             message.starts_with("Projection::transform: capacity exceeded:")
                 && message.contains("2 GiB"),
             "{message}"
+        );
+    }
+
+    /// An empty projection, of a kind without a column through
+    /// `structured` and of a sector without a state through `identity`:
+    /// it is held empty whatever kind was given, holds no state, panics
+    /// by `transform`, gives the error by `materialize` and `into_dense`,
+    /// equals the empty projection of `empty` and no other, and says it
+    /// is empty.
+    #[test]
+    fn an_empty_projection_holds_nothing() {
+        let one = Sector::new(&three(), &[Charge::NFermion(3)]).expect("sector");
+        assert_eq!(one.len(), 1);
+        // the single fixed state is of the even eigenspace: the odd one
+        // is empty
+        let odd = ImageBasis::new(Parity::Odd, vec![0], vec![Complex::ONE], &one).expect("images");
+        assert_eq!(odd.dimension(), 0);
+        let empty = Projection::structured(one.clone(), Kind::Images(Box::new(odd)));
+        assert!(matches!(empty.kind, Kind::Empty));
+        let orbits = OrbitBasis::new(3, 1, Vec::new(), &one).expect("orbits");
+        assert!(matches!(
+            Projection::structured(one.clone(), Kind::Orbits(Box::new(orbits))).kind,
+            Kind::Empty
+        ));
+        let void = Sector::new(&three(), &[Charge::NFermion(4)]).expect("sector");
+        assert!(void.is_empty());
+        assert!(matches!(Projection::identity(void).kind, Kind::Empty));
+        // what it holds and what it gives
+        assert!(empty.is_empty());
+        assert_eq!(empty.len(), 0);
+        assert_eq!(empty.from(), &one);
+        assert!(empty.held_states().is_empty());
+        assert!(empty.dense.get().is_none());
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = empty.transform();
+        }));
+        let payload = caught.expect_err("the panic");
+        let message = payload
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
+            .expect("the message");
+        assert!(
+            message.starts_with("Projection::transform: the projection holds no column"),
+            "{message}"
+        );
+        let held = |method: &str| {
+            Error::InvalidInput(format!(
+                "Projection::{method}: the projection holds no column"
+            ))
+        };
+        assert_eq!(empty.materialize(), Err(held("materialize")));
+        assert!(matches!(
+            empty.clone().into_dense(),
+            Err(found) if found == held("into_dense")
+        ));
+        // the comparisons and the text
+        assert_eq!(empty, Projection::empty(one.clone()));
+        assert_ne!(empty, Projection::identity(one.clone()));
+        let all = Sector::new(&three(), &[]).expect("sector");
+        assert_ne!(Projection::empty(all), empty);
+        assert!(format!("{empty:?}").contains("empty"));
+    }
+
+    /// `Projection::new` refuses a transform without a column and one on
+    /// a sector without a state, the row count being checked first: the
+    /// empty projection is the one a symmetry gives, not a constructor's.
+    #[test]
+    fn new_refuses_what_holds_nothing() {
+        let all = Sector::new(&three(), &[]).expect("sector");
+        let none =
+            Projection::new(all.clone(), Matrix::zeros_shape(all.len(), 0)).expect_err("no column");
+        assert_eq!(
+            none,
+            Error::InvalidInput("Projection::new: the transform holds no column".to_owned())
+        );
+        let void = Sector::new(&three(), &[Charge::NFermion(4)]).expect("sector");
+        let none = Projection::new(void.clone(), Matrix::zeros_shape(0, 2)).expect_err("no state");
+        assert_eq!(
+            none,
+            Error::InvalidInput("Projection::new: the sector holds no state".to_owned())
+        );
+        let none = Projection::new(void, Matrix::zeros(2)).expect_err("rows");
+        assert!(
+            none.to_string()
+                .contains("the transform has 2 rows, the sector has 0 states")
         );
     }
 }
