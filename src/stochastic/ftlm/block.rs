@@ -10,7 +10,7 @@ use std::mem::size_of;
 use fir::complex::Complex;
 use fir::rng::Lcg;
 
-use fir::linalg::random_unit as linalg_random_unit;
+use fir::linalg::random_unit_vector;
 use fir::rng::mix_seed;
 
 use crate::blocks::BlockBasis;
@@ -165,7 +165,7 @@ fn contribute(
 /// uniform on the sphere, so that the estimates stay unbiased, though
 /// not isotropic.
 fn random_unit(dim: usize, seed: u64, b: usize, i: usize) -> Vec<Complex> {
-    linalg_random_unit(dim, &mut Lcg::new(mix_seed(seed, b, i)))
+    random_unit_vector(dim, &mut Lcg::new(mix_seed(seed, b, i)))
 }
 
 /// The start vector `i` of the block `b` of `dim` states.
