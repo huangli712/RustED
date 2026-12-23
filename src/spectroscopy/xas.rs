@@ -123,9 +123,10 @@ mod tests {
     };
     use crate::testing::{blocks, diagonal, excitation, fermions, number_operator, pair};
 
-    use crate::atomic::{coulomb_expr, spin_orbit};
+    use crate::atomic::spin_orbit;
     use crate::dense::eigh;
     use crate::iterative::ResolventOpts;
+    use crate::ops::coulomb_expr;
     use crate::spectroscopy::{rixs, rixs_transient, xas_lanczos, xas_transient};
     use crate::testing::{absorption, coherent_levels};
 

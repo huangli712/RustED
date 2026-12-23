@@ -216,10 +216,11 @@ mod tests {
     use crate::ops::Term;
     use crate::testing::{entry, list, table};
 
-    use crate::atomic::{coulomb_expr, spin_orbit};
+    use crate::atomic::spin_orbit;
     use crate::diagonalization::diagonalize;
     use crate::lineshape::line;
     use crate::models::hubbard_lattice;
+    use crate::ops::coulomb_expr;
     use crate::spectroscopy::common::collect;
 
     /// The reference of `ref_xps.py`.

@@ -179,8 +179,9 @@ mod tests {
     use crate::ops::{Elem, Term};
     use crate::testing::number_operator;
 
-    use crate::atomic::{coulomb_expr, spin_orbit};
+    use crate::atomic::spin_orbit;
     use crate::diagonalization::diagonalize;
+    use crate::ops::coulomb_expr;
     use crate::spectroscopy::xas;
 
     /// The inverse temperature: the phonon of the tests, of the

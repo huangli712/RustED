@@ -14,7 +14,7 @@ use crate::error::Error;
 
 use crate::dense::hermiticity;
 #[cfg(feature = "parallel")]
-use crate::vector::par_chunks;
+use crate::parallel::par_chunks;
 
 /// Largest dense matrix `Csr::to_dense` builds, in bytes.
 const DENSE_LIMIT: usize = 64 << 20;
