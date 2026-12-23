@@ -28,6 +28,7 @@ use crate::budget::DENSE_BUDGET;
 
 use crate::ops::plan::ROWS;
 
+use crate::blocks::check_block;
 use crate::budget::ensure;
 use crate::ops::compile;
 use crate::ops::step::adjoint_of;
@@ -472,8 +473,9 @@ impl<'a> Action<'a> {
     /// under an operator is `check_block_invariance`, apart.
     ///
     /// # Errors
-    /// Returns the errors of `build` for a Fock block, and for a
-    /// projected one the errors of `compile` and the refusals of
+    /// Returns `Error::InvalidInput` for a block without a state, the
+    /// errors of `build` for a Fock block, and for a projected one the
+    /// errors of `compile` and the refusals of
     /// `Expr::transitions`, `Error::HermiticityViolation` when `check`
     /// and the operator is not Hermitian where the block asks it, and
     /// `Error::CapacityExceeded` when the lookup tables, the compiled
@@ -521,6 +523,7 @@ impl<'a> Action<'a> {
         resident_allowance: usize,
         table: bool,
     ) -> Result<Action<'b>, Error> {
+        check_block(basis, "Action::on_block")?;
         let projection = match basis {
             BlockBasis::Fock(sector) => {
                 return build(
@@ -543,6 +546,10 @@ impl<'a> Action<'a> {
         };
         let uncountable = || exceeded(usize::MAX, peak_allowance);
         match projection.kind() {
+            // a block without a state, which the check above refuses
+            Kind::Empty => Err(Error::InvalidInput(
+                "Action::on_block: the block holds no state".to_owned(),
+            )),
             // every state of the sector is held, and nothing is held
             // beside the compiled terms: the transform is borrowed
             Kind::Dense(transform) => {
@@ -2321,6 +2328,7 @@ mod tests {
                     check_compressed(space, &exchange, block, seed);
                 }
                 Kind::Dense(_) => panic!("a dense block came out of `structured`"),
+                Kind::Empty => panic!("an empty block came out of `build_blocks`"),
                 // `build_blocks` does not build the blocks of two translations
                 Kind::Orbits2(_) => {
                     panic!("a block of two translations came out of `build_blocks`")
@@ -2493,7 +2501,8 @@ mod tests {
     /// belong to the block, a fixed state is its own column when its
     /// phase is the eigenvalue and outside otherwise, the columns are
     /// numbered by ascending representative, and the coefficient of a
-    /// state is the entry of the transform.
+    /// state is the entry of the transform; an eigenspace without a state
+    /// gives the empty projection, which holds no column.
     #[test]
     fn the_table_of_the_columns_agrees_with_the_involution() {
         let sites = 6;
@@ -2506,6 +2515,12 @@ mod tests {
                 Z2::new(&model.space, &sector, &symmetries.involution).expect("symmetry");
             for parity in [Parity::Even, Parity::Odd] {
                 let projection = symmetry.projection(parity).expect("projection");
+                if projection.is_empty() {
+                    // no state of the eigenspace: the empty projection
+                    assert!(matches!(projection.kind, Kind::Empty));
+                    assert_eq!(symmetry.dimension(parity), 0);
+                    continue;
+                }
                 let Kind::Images(basis) = projection.kind() else {
                     panic!("images");
                 };
@@ -2810,5 +2825,24 @@ mod tests {
             }
         }
         assert!(kept > 0 && refused > 0, "{kept} kept, {refused} refused");
+    }
+
+    /// A block without a state is refused.
+    #[test]
+    fn a_block_without_a_state_is_refused() {
+        let chain = hubbard_chain(3, 1.0, 4.0, 0.0).expect("chain");
+        let empty = Sector::new(&chain.space, &[Charge::NFermion(7)]).expect("sector");
+        match Action::on_block(
+            &chain.space,
+            &chain.hamiltonian,
+            &BlockBasis::Fock(empty),
+            true,
+        ) {
+            Err(Error::InvalidInput(message)) => {
+                assert!(message.contains("the block holds no state"), "{message}")
+            }
+            Ok(_) => panic!("the empty block was expected to be refused"),
+            Err(other) => panic!("the empty block was expected to be refused, got {other:?}"),
+        }
     }
 }

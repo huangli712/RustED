@@ -16,6 +16,7 @@ use crate::ops::{Cached, Elem, Entry, Expr, Term, TransitionTable};
 
 use crate::ops::HERMITICITY_TOLERANCE;
 
+use crate::blocks::check_sector;
 use crate::dense::hermiticity;
 use crate::ops::{apply_term, occupation};
 
@@ -27,11 +28,13 @@ impl Expr {
     /// precomputed.
     ///
     /// # Errors
-    /// Returns `Error::InvalidInput` when `a` is not square with one
-    /// row per state of `sector` or holds a non-finite element, and
+    /// Returns `Error::InvalidInput` for a sector without a state, when
+    /// `a` is not square with one row per state of `sector` or holds a
+    /// non-finite element, and
     /// `Error::HermiticityViolation` when
     /// `|a_ij - a_ji^*|` exceeds `1e-12` times the Frobenius norm.
     pub fn from_dense_matrix(space: &Space, sector: &Sector, a: &Matrix) -> Result<Expr, Error> {
+        check_sector(sector, "Expr::from_dense_matrix")?;
         let n = sector.len();
         if a.nrows() != n || a.ncols() != n {
             return Err(Error::InvalidInput(format!(
@@ -450,6 +453,20 @@ mod tests {
             .expect("not hermitian, huge entries");
         assert!(
             matches!(err, Error::HermiticityViolation { violation, tolerance } if violation > tolerance),
+            "{err:?}"
+        );
+    }
+
+    /// A sector without a state is refused, whatever the matrix.
+    #[test]
+    fn a_sector_without_a_state_is_refused() {
+        let (space, _) = fermions();
+        let empty = Sector::new(&space, &[Charge::NFermion(5)]).expect("sector");
+        let err = Expr::from_dense_matrix(&space, &empty, &Matrix::zeros(1))
+            .err()
+            .expect("refused");
+        assert!(
+            matches!(err, Error::InvalidInput(ref message) if message.contains("the sector holds no state")),
             "{err:?}"
         );
     }

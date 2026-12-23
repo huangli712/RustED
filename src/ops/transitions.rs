@@ -23,6 +23,7 @@ use crate::sparse::Csr;
 
 use crate::budget::DENSE_BUDGET;
 
+use crate::blocks::{check_block, check_sector};
 use crate::budget::{dense, ensure};
 use crate::dense::hermiticity;
 use crate::ops::apply_term;
@@ -138,12 +139,12 @@ impl Expr {
     /// (columns) and `to` (rows) at time `t`.
     ///
     /// # Errors
-    /// Returns `Error::InvalidInput` when an operator does not act on
-    /// the factor it names, a coefficient is not finite, or the terms
-    /// map a state of `from` outside `to` (the charges of the sectors
-    /// do not match the operator): the applications of the terms are
-    /// summed first, those that cancel or whose coefficient vanishes at
-    /// `t` map nothing.
+    /// Returns `Error::InvalidInput` for a sector without a state, when
+    /// an operator does not act on the factor it names, a coefficient
+    /// is not finite, or the terms map a state of `from` outside `to`
+    /// (the charges of the sectors do not match the operator): the
+    /// applications of the terms are summed first, those that cancel or
+    /// whose coefficient vanishes at `t` map nothing.
     pub fn transitions(
         &self,
         space: &Space,
@@ -169,6 +170,8 @@ impl Expr {
         inside: usize,
         outside: usize,
     ) -> Result<TransitionTable, Error> {
+        check_sector(from, "Expr::transitions")?;
+        check_sector(to, "Expr::transitions")?;
         if let Some(cached) = self.cached_transitions(space, from, to, t) {
             return Ok(cached.clone());
         }
@@ -303,9 +306,10 @@ impl Expr {
     /// bit.
     ///
     /// # Errors
-    /// Returns the errors of `Expr::assemble`, and
-    /// `Error::CapacityExceeded` when the dense form of a projection or
-    /// the product with a transform exceeds the budget of 2 GiB.
+    /// Returns `Error::InvalidInput` for a block without a state, the
+    /// errors of `Expr::assemble`, and `Error::CapacityExceeded` when the
+    /// dense form of a projection or the product with a transform exceeds
+    /// the budget of 2 GiB.
     pub fn assemble_projected(
         &self,
         space: &Space,
@@ -313,6 +317,8 @@ impl Expr {
         to: &BlockBasis,
         t: f64,
     ) -> Result<Matrix, Error> {
+        check_block(from, "Expr::assemble_projected")?;
+        check_block(to, "Expr::assemble_projected")?;
         match (transform_of(to)?, transform_of(from)?) {
             (None, None) => self.assemble(space, from.sector(), to.sector(), t),
             // `T_to^dag D` from the entries of `D`, then the product
@@ -357,6 +363,7 @@ impl Expr {
 /// not act on the kind of factor it names, names a factor outside
 /// `space` or holds a term with a non-finite coefficient.
 pub(crate) fn leaking(space: &Space, sector: &Sector, exprs: &[Expr]) -> Result<usize, Error> {
+    check_sector(sector, "Sector::leaking")?;
     let mut outside = Vec::new();
     for expr in exprs {
         if expr
@@ -386,9 +393,10 @@ impl Sector {
     /// applications cancelling between the terms do not count.
     ///
     /// # Errors
-    /// Returns `Error::InvalidInput` when an operator names a factor
-    /// outside `space`, does not act on the kind of factor it names or
-    /// holds a term with a non-finite coefficient.
+    /// Returns `Error::InvalidInput` for a sector without a state, and
+    /// when an operator names a factor outside `space`, does not act on
+    /// the kind of factor it names or holds a term with a non-finite
+    /// coefficient.
     pub fn leaking(&self, space: &Space, ops: &[Expr]) -> Result<usize, Error> {
         leaking(space, self, ops)
     }
@@ -1005,5 +1013,49 @@ mod tests {
             .transitions(&space, &vacuum, &vacuum, 0.0)
             .expect_err("a leak of one");
         assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+    }
+
+    /// A sector without a state is refused by the transition table, the
+    /// dense block, the Hermiticity check and the count of the leaking
+    /// pairs, on either side of the block.
+    #[test]
+    fn a_sector_without_a_state_is_refused() {
+        fn refused<T>(found: Result<T, Error>, what: &str) {
+            match found {
+                Err(Error::InvalidInput(message)) => {
+                    assert!(message.contains(what), "{message}")
+                }
+                Ok(_) => panic!("{what} was expected"),
+                Err(other) => panic!("{what} was expected, got {other:?}"),
+            }
+        }
+        let (space, ids) = fermions(2);
+        let h = one(Elem::Number(ids[0]));
+        let empty = BlockBasis::Fock(sector(&space, 3));
+        let full = BlockBasis::Fock(sector(&space, 1));
+        refused(
+            h.transitions(&space, empty.sector(), full.sector(), 0.0),
+            "Expr::transitions: the sector holds no state",
+        );
+        refused(
+            h.transitions(&space, full.sector(), empty.sector(), 0.0),
+            "Expr::transitions: the sector holds no state",
+        );
+        refused(
+            h.assemble(&space, empty.sector(), full.sector(), 0.0),
+            "Expr::transitions: the sector holds no state",
+        );
+        refused(
+            h.assemble_projected(&space, &empty, &full, 0.0),
+            "Expr::assemble_projected: the block holds no state",
+        );
+        refused(
+            h.check_hermitian(&space, empty.sector(), 0.0),
+            "Expr::transitions: the sector holds no state",
+        );
+        refused(
+            empty.sector().leaking(&space, std::slice::from_ref(&h)),
+            "Sector::leaking: the sector holds no state",
+        );
     }
 }
