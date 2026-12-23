@@ -3,12 +3,13 @@
 // File    : src/ops/mod.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : operator expressions: elementary operators, terms, their
-//           action on Fock sectors and the operators of the structure
-//           factors
+//           action on Fock sectors, the operators of the structure
+//           factors and the Coulomb interaction as an expression
 //
 
 mod action;
 mod apply;
+mod coulomb;
 mod elem;
 mod expr;
 mod hermiticity;
@@ -28,6 +29,7 @@ pub use scattering::SpinComponent;
 pub use transitions::{Entry, TransitionTable};
 
 pub use apply::{apply_elem, apply_term};
+pub use coulomb::coulomb_expr;
 pub use expr::{constant, hermitian_pair};
 pub use scattering::{density_scattering, spin_scattering};
 pub use spin::{spin_dot, spin_sminus, spin_splus, spin_sz, spin_total_squared};

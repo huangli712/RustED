@@ -19,7 +19,7 @@ use crate::ops::step::chain;
 use crate::ops::plan::{ROWS, Stage, note, threads};
 use crate::ops::rows::FockRows;
 #[cfg(feature = "parallel")]
-use crate::vector::{par_chunks, par_drain};
+use crate::parallel::{par_chunks, par_drain};
 
 /// Smallest number of columns a range of a restriction through a dense
 /// transform takes: fewer ranges than threads when the block is narrow.

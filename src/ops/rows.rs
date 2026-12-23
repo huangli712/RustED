@@ -19,7 +19,7 @@ use crate::ops::step::chain;
 
 use crate::ops::plan::ROWS;
 #[cfg(feature = "parallel")]
-use crate::vector::par_chunks;
+use crate::parallel::par_chunks;
 
 /// An operator applied row by row on the Fock states of a `sector`: the
 /// adjoint of the operator compiled, applied to the state of every row.

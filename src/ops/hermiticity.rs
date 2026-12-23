@@ -20,7 +20,7 @@ use crate::ops::{Entry, carried};
 
 use crate::ops::plan::{Counts, Outside, Stage, exceeded, note, threads};
 #[cfg(feature = "parallel")]
-use crate::vector::par_drain;
+use crate::parallel::par_drain;
 
 /// The buffers of the scan of one column: the applications landing
 /// inside and outside of the sector, and their merged forms.

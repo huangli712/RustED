@@ -33,7 +33,7 @@ use crate::realtime::floquet;
 use crate::realtime::kernel::propagator;
 
 #[cfg(feature = "parallel")]
-use crate::vector::par_map;
+use crate::parallel::par_map;
 
 /// The Floquet states of equal quasi-energy, `|eps_A - eps_B|` below
 /// `DEGENERACY Omega`, form one multiplet: they share their
