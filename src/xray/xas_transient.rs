@@ -14,12 +14,10 @@ use crate::error::Error;
 use crate::lineshape::{Broadening, LineWidth};
 use crate::ops::Expr;
 use crate::xray::common::SpectralCurve;
+use crate::xray::transient::TransientState;
 use crate::xray::xas::XasOpts;
 
 use crate::xray::common::{check_common, check_grid};
-
-use crate::xray::transient::TransientState;
-
 use crate::xray::transient::coherence;
 
 /// The transient X-ray absorption spectrum of the density matrix `rho`

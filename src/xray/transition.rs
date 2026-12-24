@@ -13,9 +13,7 @@ use crate::basis::{Factor, FactorId, Space};
 use crate::error::Error;
 use crate::ops::{Elem, Expr, Term};
 
-use crate::atomic::angular_momentum;
-use crate::atomic::gaunt;
-use crate::atomic::real_order;
+use crate::atomic::{angular_momentum, gaunt, real_order};
 
 /// The magnetic numbers of the real `p` harmonics `(x, y, z)`.
 const CARTESIAN: [isize; 3] = [-1, 1, 0];
@@ -404,9 +402,8 @@ mod tests {
     use crate::diagonalization::{DiagOpts, Diagonalized};
     use crate::lineshape::{Broadening, LineWidth};
     use crate::thermal::ThermalState;
-    use crate::xray::{
-        IncidentLight, PolarizationAnalyzer, RixsOpts, ScatteringGeometry, SpectralCurve, XasOpts,
-    };
+    use crate::xray::{IncidentLight, PolarizationAnalyzer};
+    use crate::xray::{RixsOpts, ScatteringGeometry, SpectralCurve, XasOpts};
 
     use crate::atomic::{crystal_field, spin_orbit};
     use crate::dense::with_spin;
@@ -415,8 +412,7 @@ mod tests {
     use crate::xray::common::collect;
     use crate::xray::light::unit;
     use crate::xray::{rixs, spectroscopy_sectors, xas};
-
-    use super::super::operators::{incoming_operators, outgoing, outgoing_operators};
+    use crate::xray::operators::{incoming_operators, outgoing, outgoing_operators};
 
     /// The nodes and the weights of the Gauss-Legendre rule of eight
     /// points on `[-1, 1]`.

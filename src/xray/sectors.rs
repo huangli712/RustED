@@ -11,7 +11,6 @@ use fir::combinatorics::DisjointSets;
 use crate::basis::{Factor, FactorId, Sector, Space, State};
 use crate::error::Error;
 use crate::ops::Expr;
-
 use crate::xray::Transition;
 
 /// The sectors of an X-ray spectroscopy calculation: those without a
@@ -155,25 +154,26 @@ mod tests {
     use super::*;
 
     use fir::complex::Complex;
+
     use fir::math::{max_abs_diff_real, stepped_grid};
 
     use crate::basis::{Charge, Spin};
     use crate::blocks::BlockBasis;
-    use crate::dense::eigh;
-    use crate::diagonalization::diagonalize;
     use crate::diagonalization::{DiagOpts, Diagonalized};
     use crate::krylov::ResolventOpts;
-    use crate::lineshape::line;
     use crate::lineshape::{Broadening, LineWidth};
     use crate::ops::{Elem, Term};
-    use crate::testing::{number_operator, pair};
     use crate::thermal::ThermalState;
-    use crate::xray::TransitionKind;
-    use crate::xray::ValenceShell;
     use crate::xray::{CoreHolePhonon, RixsOpts, SpectralCurve2D, TransientState, XasOpts};
-    use crate::xray::{
-        rixs, rixs_lanczos, rixs_transient, xas, xas_lanczos, xas_transient, xas_vibronic,
-    };
+    use crate::xray::{TransitionKind, ValenceShell};
+
+    use crate::dense::eigh;
+    use crate::diagonalization::diagonalize;
+    use crate::lineshape::line;
+    use crate::xray::{rixs, rixs_lanczos, rixs_transient};
+    use crate::xray::{xas, xas_lanczos, xas_transient, xas_vibronic};
+
+    use crate::testing::{number_operator, pair};
 
     /// A space of `n` fermionic modes on one site, `orbital` the index.
     fn space(n: usize) -> (Space, Vec<FactorId>) {

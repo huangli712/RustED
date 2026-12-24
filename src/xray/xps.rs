@@ -205,8 +205,10 @@ mod tests {
     use std::f64::consts::FRAC_1_SQRT_2;
 
     use fir::complex::Complex;
+    use fir::toml::{Table, Value};
+
     use fir::math::max_abs_diff_real;
-    use fir::toml::{Table, Value, parse};
+    use fir::toml::parse;
 
     use crate::atomic::{CoulombTensor, InterShell, SlaterShell, SlaterShells};
     use crate::basis::{Factor, FactorId, Sector, Space, Spin};
@@ -215,7 +217,6 @@ mod tests {
     use crate::diagonalization::{BlockSpectrum, DiagOpts, Diagonalized};
     use crate::models::{Hopping, Lattice};
     use crate::ops::Term;
-    use crate::testing::{entry, list, table};
 
     use crate::atomic::spin_orbit;
     use crate::diagonalization::diagonalize;
@@ -223,6 +224,8 @@ mod tests {
     use crate::models::hubbard_lattice;
     use crate::ops::coulomb_expr;
     use crate::xray::common::collect;
+
+    use crate::testing::{entry, list, table};
 
     /// The reference of `ref_xps.py`.
     const REFERENCE: &str = include_str!("../../tests/fixtures/xps.toml");

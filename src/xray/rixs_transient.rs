@@ -12,12 +12,10 @@ use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::ops::Expr;
 use crate::xray::rixs::{RixsOpts, SpectralCurve2D};
+use crate::xray::transient::TransientState;
 
 use crate::lineshape::line;
 use crate::xray::rixs::check;
-
-use crate::xray::transient::TransientState;
-
 use crate::xray::transient::coherence;
 
 /// The transient RIXS spectrum of the density matrix `rho`: the

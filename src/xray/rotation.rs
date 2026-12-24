@@ -180,7 +180,7 @@ mod tests {
 
     use crate::xray::PolarizationAnalyzer;
 
-    use super::super::operators::outgoing;
+    use crate::xray::operators::outgoing;
 
     /// The columns of the matrix, its local axes in the laboratory.
     fn columns(r: &FrameRotation) -> ([f64; 3], [f64; 3], [f64; 3]) {

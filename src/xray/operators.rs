@@ -13,15 +13,12 @@ use fir::complex::Complex;
 use crate::basis::Space;
 use crate::error::Error;
 use crate::ops::Expr;
-
 use crate::xray::light::{IncidentLight, PolarizationAnalyzer, ScatteringGeometry};
+use crate::xray::transition::{Transition, TransitionKind};
 
 use crate::xray::light::TOLERANCE;
 
 use crate::xray::light::{cross, dot, transverse, unit};
-
-use crate::xray::transition::{Transition, TransitionKind};
-
 use crate::xray::transition::{absorption, complex, shells};
 
 /// The polarizations of the `light` and the direction it travels along;

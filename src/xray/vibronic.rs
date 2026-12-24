@@ -169,21 +169,23 @@ mod tests {
     use super::*;
 
     use fir::complex::Complex;
+
     use fir::math::max_abs_diff_real;
 
     use crate::atomic::{CoulombTensor, SlaterShell, SlaterShells};
     use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
     use crate::blocks::BlockBasis;
     use crate::diagonalization::DiagOpts;
-    use crate::lineshape::line;
     use crate::lineshape::{Broadening, LineWidth};
     use crate::ops::{Elem, Term};
-    use crate::testing::number_operator;
 
     use crate::atomic::spin_orbit;
     use crate::diagonalization::diagonalize;
+    use crate::lineshape::line;
     use crate::ops::coulomb_expr;
     use crate::xray::xas;
+
+    use crate::testing::number_operator;
 
     /// The inverse temperature: the phonon of the tests, of the
     /// frequency `0.2`, lies `80` over its vacuum.

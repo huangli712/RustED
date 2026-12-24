@@ -232,8 +232,7 @@ mod tests {
     use crate::basis::Charge;
     use crate::diagonalization::DiagOpts;
     use crate::lineshape::{Broadening, LineWidth};
-    use crate::xray::XasOpts;
-    use crate::xray::{IncidentLight, ScatteringGeometry};
+    use crate::xray::{IncidentLight, ScatteringGeometry, XasOpts};
 
     use crate::diagonalization::diagonalize;
     use crate::xray::xas_lanczos::xas_lanczos;

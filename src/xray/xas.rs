@@ -115,21 +115,21 @@ mod tests {
     use crate::basis::{FactorId, Sector, Space, State};
     use crate::correlation::SpectralQuench;
     use crate::dense::Matrix;
-    use crate::diagonalization::{DiagOpts, diagonalize};
-    use crate::lineshape::line;
+    use crate::diagonalization::DiagOpts;
+    use crate::krylov::ResolventOpts;
     use crate::ops::{Elem, Term};
-    use crate::testing::{blocks, diagonal, excitation, fermions, number_operator, pair};
-    use crate::xray::{
-        IncidentLight, RixsOpts, TransientState, Transition, TransitionKind, ValenceShell,
-        incoming_operators, spectroscopy_sectors,
-    };
+    use crate::xray::{IncidentLight, RixsOpts, TransientState, Transition, TransitionKind, ValenceShell};
 
     use crate::atomic::spin_orbit;
     use crate::dense::eigh;
-    use crate::krylov::ResolventOpts;
+    use crate::diagonalization::diagonalize;
+    use crate::lineshape::line;
     use crate::ops::coulomb_expr;
-    use crate::testing::{absorption, coherent_levels};
+    use crate::xray::{incoming_operators, spectroscopy_sectors};
     use crate::xray::{rixs, rixs_transient, xas_lanczos, xas_transient};
+
+    use crate::testing::{absorption, coherent_levels};
+    use crate::testing::{blocks, diagonal, excitation, fermions, number_operator, pair};
 
     /// The Gaussian of the standard deviation `sigma` at `x`.
     fn gaussian(x: f64, sigma: f64) -> f64 {

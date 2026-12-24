@@ -6,12 +6,15 @@
 //
 
 use fir::complex::Complex;
+
 use fir::math::max_abs;
 
 use crate::correlation::SpectralQuench;
-use crate::dense::{Matrix, eigh};
+use crate::dense::Matrix;
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
+
+use crate::dense::eigh;
 
 /// A deviation of at most this fraction of the largest entry of a
 /// density matrix is rounding.
