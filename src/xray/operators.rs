@@ -18,8 +18,9 @@ use crate::xray::transition::{Transition, TransitionKind};
 
 use crate::xray::light::TOLERANCE;
 
+use crate::xray::angular::absorption;
 use crate::xray::light::{cross, dot, transverse, unit};
-use crate::xray::transition::{absorption, complex, shells};
+use crate::xray::transition::{complex, shells};
 
 /// The polarizations of the `light` and the direction it travels along;
 /// `direction` is the one given to `incoming_operators`. A dipole

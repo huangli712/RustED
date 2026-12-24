@@ -6,9 +6,11 @@
 //           operators, the spectra and the spectra of a transient state
 //
 
+mod angular;
 mod common;
 mod light;
 mod operators;
+mod path;
 mod rixs;
 mod rixs_lanczos;
 mod rixs_transient;
@@ -16,6 +18,7 @@ mod rotation;
 mod sectors;
 mod transient;
 mod transition;
+mod types;
 mod vibronic;
 mod xas;
 mod xas_lanczos;
@@ -25,9 +28,10 @@ mod xps;
 pub use common::SpectralCurve;
 pub use light::{FrameRotation, IncidentLight, PolarizationAnalyzer, ScatteringGeometry};
 
-pub use rixs::{RixsOpts, SpectralCurve2D};
+pub use rixs::SpectralCurve2D;
 pub use transient::TransientState;
 pub use transition::{Transition, TransitionKind, ValenceShell};
+pub use types::RixsOpts;
 pub use vibronic::CoreHolePhonon;
 pub use xas::XasOpts;
 pub use xps::XpsOpts;

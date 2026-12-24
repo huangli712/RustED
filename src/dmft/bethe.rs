@@ -9,94 +9,12 @@ use fir::complex::Complex;
 
 use crate::dense::Matrix;
 use crate::dmft::mixing::Mixer;
+use crate::dmft::types::{DmftHistory, DmftOpts, DmftStep};
 use crate::error::Error;
 use crate::impurity::{BathMethod, ImpurityInput, ImpurityOutput, ImpuritySolver};
 
 use crate::dmft::mixing::distance;
 use crate::impurity::hybridization;
-
-/// One iteration of the loop: its four lists of matrices of one shape,
-/// an occupation for every row of their matrices, and a finite residual
-/// and bath discretization error.
-#[derive(Clone, Debug, PartialEq)]
-pub struct DmftStep {
-    /// The Weiss field `Delta(i omega_n)` the impurity was solved with,
-    /// as `hybridization` reports it: the hybridization function of the
-    /// bath of a `Star` or `MatrixStar` method, the data of the input for
-    /// any other one, whose discretized bath is fitted to that data and
-    /// stands for it.
-    pub weiss: Vec<Matrix>,
-
-    /// The Green's function `G(i omega_n)` of the impurity.
-    pub g: Vec<Matrix>,
-
-    /// The self-energy `Sigma(i omega_n)`.
-    pub sigma: Vec<Matrix>,
-
-    /// The occupations of the impurity modes.
-    pub occupations: Vec<f64>,
-
-    /// The Weiss field of the Bethe lattice for the next iteration,
-    /// `t^2 G`.
-    pub new_weiss: Vec<Matrix>,
-
-    /// The relative change of the Weiss field,
-    /// `max |t^2 G - Delta| / (1 + |Delta|)`.
-    pub residual: f64,
-
-    /// The largest residual of the bath discretizations of the
-    /// iteration.
-    pub bath: f64,
-}
-
-/// The history of a loop.
-#[derive(Clone, Debug, PartialEq)]
-pub struct DmftHistory {
-    /// The iterations, in order.
-    pub steps: Vec<DmftStep>,
-
-    /// Whether the loop ended within the tolerance.
-    pub converged: bool,
-}
-
-/// The settings of the loop.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct DmftOpts {
-    /// Maximal number of iterations.
-    pub max_iter: usize,
-
-    /// The loop ends once the relative change of the Weiss field per
-    /// iteration is below this value.
-    pub tolerance: f64,
-
-    /// Weight of the new Weiss field `t^2 G` in the update, the old
-    /// one keeping `1 - mixing`.
-    pub mixing: f64,
-
-    /// The number of earlier iterations the Broyden mixing remembers:
-    /// `0` mixes linearly.
-    pub memory: usize,
-}
-
-impl DmftOpts {
-    /// The default settings: `200` iterations, the tolerance `1e-10`,
-    /// no mixing.
-    pub fn new() -> DmftOpts {
-        DmftOpts {
-            max_iter: 200,
-            tolerance: 1e-10,
-            mixing: 1.0,
-            memory: 0,
-        }
-    }
-}
-
-impl Default for DmftOpts {
-    /// The default settings.
-    fn default() -> DmftOpts {
-        DmftOpts::new()
-    }
-}
 
 /// The Green's function of the Bethe lattice of the half bandwidth
 /// `2 t` without interaction: the solution of
@@ -293,7 +211,7 @@ pub(super) fn check_answer(
 }
 
 /// The Weiss field `t^2 G`.
-fn weiss(g: &[Matrix], t: f64) -> Vec<Matrix> {
+pub(super) fn weiss(g: &[Matrix], t: f64) -> Vec<Matrix> {
     g.iter()
         .map(|matrix| matrix.scale(Complex::from(t * t)))
         .collect()
@@ -311,6 +229,8 @@ mod tests {
     use crate::greens::iomega;
     use crate::impurity::dyson;
     use crate::ops::constant;
+
+    use super::super::types::DmftOpts;
 
     /// The solver of one mode without interaction and without bath:
     /// `G = (i omega + mu - Delta)^{-1}`, whatever the bath.

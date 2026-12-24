@@ -16,13 +16,14 @@ use crate::krylov::ResolventOpts;
 use crate::ops::Expr;
 use crate::sparse::Csr;
 use crate::thermal::ThermalState;
-use crate::xray::rixs::{RixsOpts, SpectralCurve2D};
-use crate::xray::xas_lanczos::Path;
+use crate::xray::path::Path;
+use crate::xray::rixs::SpectralCurve2D;
+use crate::xray::types::RixsOpts;
 
 use crate::blocks::check_blocks;
 use crate::lineshape::line;
+use crate::xray::path::positions;
 use crate::xray::rixs::check;
-use crate::xray::xas_lanczos::positions;
 
 /// A final block on the way back: the positions of the states of its
 /// sector in the union of the final blocks, and its eigenvectors over
