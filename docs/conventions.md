@@ -366,7 +366,8 @@ representations carry the masks and the weights before the masking.
 
 ## Lehmann representation over the low states
 
-`lehmann_low(h, space, blocks, beta, opts)` (`src/greens/low.rs`) is
+`lehmann_low(h, space, blocks, beta, opts)` (`src/greens/lehmann_low.rs`)
+is
 `lehmann_single` where no block can be diagonalized as a whole: the
 channels of `LehmannLowOpts::channels` over the low states
 `diagonalize_thermal` keeps of the Fock blocks. It returns a
@@ -1134,7 +1135,8 @@ its diagonal blocks and their propagator, no matrix on the union
 standing beside them.
 
 A driven Hamiltonian `h(t)` is integrated by two rules, both piecewise
-constant for `OperatorEvolution::piecewise` (`src/realtime/drive.rs`).
+constant for `OperatorEvolution::piecewise` (`src/realtime/drive.rs`, the
+fourth-order rule in `src/realtime/magnus.rs`).
 `drive` is the midpoint rule, of the second order, `drive_fourth_order`
 the commutator-free fourth-order Magnus rule of `fourth_order_steps`: the
 step `k` is two half steps of the constant Hermitian Hamiltonians
@@ -1179,7 +1181,8 @@ a chain of two a two-time correlator. The Green's functions of the modes
 are `greens_gtr`, `greens_les` and `greens_ret`.
 
 The mixed branches `OperatorEvolution::greens_mixed` and
-`OperatorEvolution::greens_mixed_transpose` (`src/realtime/evolution.rs`) are
+`OperatorEvolution::greens_mixed_transpose` (`src/realtime/functions.rs`)
+are
 `G^{t tau}(t_n, tau) = -(1 / Z) Tr[e^{-(beta - tau) H0} c(t_n) e^{-tau H0}
 c^dag]` and
 `G^{tau t}(tau, t_n) = +(1 / Z) Tr[e^{-(beta - tau) H0} c^dag e^{-tau H0}
@@ -1198,7 +1201,7 @@ The Floquet spectrum `floquet` (`src/realtime/floquet.rs`) takes the
 one-period propagator `U(T, 0)` of a driven Hamiltonian by the midpoint
 rule of `drive`, `period / dt` a whole number, the step `k` assembled at
 `t_k`: the propagators are accumulated block by block while every step
-keeps the blocks (`cumulative` in `src/realtime/evolution.rs`). Only
+keeps the blocks (`cumulative` in `src/realtime/steps.rs`). Only
 Hermitian solvers enter: the cosine `(U + U^dag) / 2` and the sine
 `(U - U^dag) / (2 i)` commute; the eigenvectors of the cosine are
 gathered into clusters of eigenvalues within
@@ -1525,7 +1528,8 @@ the three-term recurrence without them.
 
 ## Lattices and model builders
 
-`Lattice` (`src/models/lattice.rs`) describes a lattice of `cells` cells
+`Lattice` (`src/models/lattice/mod.rs`) describes a lattice of `cells`
+cells
 and the sites of a cell, `sites` in all: `chain(length, periodic)`,
 `square(lx, ly, periodic)`, `triangular`, `honeycomb` and `kagome` of
 the same three, the flag an axis, and `cubic(l)`, `bcc(l)` and `fcc(l)`,
@@ -2223,7 +2227,7 @@ refused with it, the `Open` terminator giving every line shape exactly.
 
 ## Optical conductivity and Drude weight
 
-`conductivity` (`src/transport.rs`) gives the optical
+`conductivity` (`src/transport/mod.rs`) gives the optical
 conductivity of a lattice from its current `J = dH / dA` and the kinetic
 energy of its bonds `tau = d^2H / dA^2`, the two `lattice_current` and
 `bond_kinetic` of `models` give under the Peierls substitution, in units
@@ -3667,6 +3671,122 @@ the three routines build `Krylov`, `Tridiagonal` and `TridiagonalData`;
 five queries read `Record`, `Element` and `Table`;
 `realtime/evolution.rs` and `diagonalization/diagonalize.rs`, whose
 seams lie inside the implementation of one type.
+
+On 2026-12-24 forty-two files were split out along the seams a survey had cut
+in a copy of the tree, letting the compiler list what crossed each one;
+`src/transport.rs` and `src/models/lattice.rs` became the directories
+`transport/` and `models/lattice/`. No public item was renamed: every name
+keeps its path through the facade of its module. No test was added, removed or
+renamed; eight tests changed module with the code they test,
+`what_cannot_be_taken_is_refused` from `correlation::dynamics_thermal` to
+`correlation::dynamics_merge`, the five tests of `lehmann_low` from
+`greens::low` to `greens::lehmann_low`,
+`sturm_count_agrees_with_the_dense_eigenvalues` from `krylov::lanczos` to
+`krylov::sturm` and `a_krylov_basis_beyond_the_budget_is_refused` from
+`xray::xas_lanczos` to `xray::path`.
+
+ * `models/current.rs` holds `lattice_current`, `bond_kinetic` and
+   `current_at`, out of `models/hopping.rs`; `models/types.rs` `BathCoupling`,
+   `PhononCoupling` and `PhononSpec`, out of `models/impurity.rs`;
+   `models/lattice/build.rs` the constructors of `Lattice` and the geometry of
+   the cells, `models/lattice/mod.rs` keeping `Lattice`, `Bond` and the
+   accessors.
+ * `symmetry/models.rs` holds `spin_inversion` and `particle_hole`, out of
+   `symmetry/z2.rs`; `symmetry/resolve.rs` the resolution of the cut blocks by
+   the spin, by an involution and the check of the time reversal, out of
+   `symmetry/combinations.rs`; `symmetry/types.rs` `Su2Unit`, `Su2Member` and
+   `PartitionOpts`, out of `symmetry/su2.rs` and `symmetry/autopartition.rs`.
+ * `impurity/conserved.rs` holds `conserved_blocks` and `seed`, out of
+   `impurity/problem.rs`; `impurity/correlators.rs` `correlators` with its
+   `target`, out of `impurity/lanczos.rs`.
+ * `thermal/ftlm/starts.rs` holds the start vectors and
+   `thermal/ftlm/contribute.rs` the contribution of one start vector with
+   `Whole`, both out of `thermal/ftlm/block.rs`.
+ * `realtime/magnus.rs` holds the fourth-order Magnus drive, out of
+   `realtime/drive.rs`; `realtime/lift.rs` `Lift` and `read`, out of
+   `realtime/kernel.rs`; `realtime/floquet_spectrum.rs` `spectrum` and
+   `floquet_error`, out of `realtime/floquet.rs`; `realtime/request.rs`
+   `EvolutionOpts` and `TrackSpec`, `realtime/material.rs` what an evolution
+   reads its input into and `realtime/functions.rs` the evaluation of an
+   `OperatorEvolution`, all three out of `realtime/evolution.rs`, which keeps
+   the type, its constructors and its accessors.
+ * `correlation/pulse.rs` holds `Pulse`, out of `correlation/hhg.rs`;
+   `correlation/dynamics_merge.rs` the merge of the shards with `DynamicsPart`
+   and `dynamics_merge`, out of `correlation/dynamics_thermal.rs`;
+   `correlation/types.rs` `DynamicsThermalOpts`, `TwoParticleOpts`,
+   `ThreePointOpts`, `VertexOpts`, `MultiTimeOpts`, `NonlinearResponse`,
+   `StateOpts` and `StateTrajectory`, out of seven files.
+ * `xray/path.rs` holds `Path` of the Lanczos spectra, out of
+   `xray/xas_lanczos.rs`; `xray/angular.rs` the multipole operators, out of
+   `xray/transition.rs`; `xray/types.rs` `RixsOpts`, out of `xray/rixs.rs`.
+ * `krylov/shifted.rs` holds `arnoldi_resolvent` with its types, out of
+   `krylov/arnoldi.rs`; `krylov/sturm.rs` the Sturm count, out of
+   `krylov/lanczos.rs`; `krylov/space.rs` `Krylov`, out of
+   `krylov/tridiagonal.rs`; `krylov/types.rs` `ResolventOpts`, out of
+   `krylov/resolvent.rs`.
+ * `greens/lehmann_low.rs` holds `lehmann_low`, out of `greens/low.rs`;
+   `greens/starts.rs` the start states of `evolve_two_time` and
+   `greens/request.rs` its request, out of `greens/two_time.rs`;
+   `greens/floquet_state.rs` `FloquetState` and `FloquetGreenOpts`, out of
+   `greens/floquet_green.rs`; `greens/types.rs` `LehmannLowOpts`,
+   `ContourBranch`, `Pair` and `LehmannOpts`, out of `greens/low.rs`,
+   `greens/contour.rs` and `greens/lehmann.rs`.
+ * `diagonalization/partial_state.rs` holds `PartialThermalState`, out of
+   `diagonalization/partial_thermal.rs`; `diagonalization/partial_spectrum.rs`
+   `PartialSpectrum`, out of `diagonalization/partial.rs`;
+   `diagonalization/operators.rs` the operator blocks between the eigenbases of
+   a `Diagonalized` and `diagonalization/types.rs` `DiagOpts`, out of
+   `diagonalization/diagonalize.rs`.
+ * `ops/builders.rs` holds the construction of an `Action` and `ops/table.rs`
+   `TransitionTable` with its `Entry` and `merge`, out of `ops/action.rs` and
+   `ops/transitions.rs`; `bath/chain.rs` the chain of a discretized bath, out
+   of `bath/star.rs`.
+ * `sampling/types.rs` holds `Limits` and `Held`, out of `sampling/block.rs`;
+   `atomic/types.rs` the Slater integrals, out of `atomic/coulomb.rs`;
+   `transport/types.rs` `TransportOpts`, `Drude` and `Transport`;
+   `dmft/types.rs` `DmftStep`, `DmftHistory` and `DmftOpts`, out of
+   `dmft/bethe.rs`.
+
+What the splits opened to `pub(super)`, none of it public: `build` and
+`compressed` for `ops/action.rs`; `merge` for `ops/transitions.rs`; `BREAKDOWN`
+for `bath/chain.rs`; `sturm_agrees` for `krylov/lanczos.rs`; `nothing` for
+`realtime/lift.rs`; `CARTESIAN` for `xray/angular.rs`; `basis_of` and `carried`
+for `symmetry/resolve.rs`, and `check_reversal`, `multiplets`,
+`resolved_by_spin` and `resolved_by_involution` for `symmetry/combinations.rs`;
+`NAME` for `greens/starts.rs`, and `Taken` with its five fields and `taken` for
+`greens/two_time.rs`; `contribute` and `Whole::allowances` for
+`thermal/ftlm/block.rs`; `folded` for `realtime/floquet_spectrum.rs` and
+`spectrum` for `realtime/floquet.rs`; `complete_level` for
+`diagonalization/partial_spectrum.rs`; `weiss` for `dmft/types.rs`;
+`DYNAMICS_WORDS` for `correlation/dynamics_merge.rs`, and `DynamicsPart` with
+`shard`, `betas`, `omega` and `blocks`, `ThermalManifest`, `manifest_of` and
+`reduce_dynamics` for `correlation/dynamics_thermal.rs`; `TridiagonalData` with
+`alphas`, `betas` and `norm` and its `eigen` and `spectral_measure` for
+`krylov/space.rs`, and `Krylov` with `basis`, `tridiag` and `invariant` for
+`krylov/tridiagonal.rs`; the eight fields `history`, `nsteps`, `pairs`,
+`weights`, `beta`, `shifted`, `z_shift` and `modes` of `OperatorEvolution` for
+`realtime/functions.rs`, and `Bridged` with its three fields, `Material` with
+its three fields, `check_time` and the three readers `operators`, `dense` and
+`projected` of `realtime/material.rs` for `realtime/evolution.rs`;
+`Diagonalized` with its `blocks` and its `held` and `sector`, `through`,
+`projected`, `left_factor` and `diagonal_of_left_factor` for
+`diagonalization/operators.rs`; and in `models/lattice/build.rs` the accessors
+of `mod.rs` reach `TOLERANCE`, `cell_vectors`, `cell_volume`, `offsets`,
+`products`, `translation`, `norm`, `compare`, `reversed` and `representative`.
+Five of them serve a test that stayed behind: `NODES` and `WEIGHTS` of
+`realtime/magnus.rs`, `random_unit` of `thermal/ftlm/starts.rs`,
+`expectation_as` of `diagonalization/partial_spectrum.rs`, `union` of
+`diagonalization/operators.rs` and `height` of `models/lattice/build.rs`.
+
+The entry above, on the thirteenth split, says that `correlators` of
+`impurity/lanczos.rs` reads six private fields of `LanczosSolver`: that was
+wrong, the fields are `pub`, and `correlators` left without opening anything.
+The seams it named in `krylov/tridiagonal.rs`,
+`correlation/dynamics_thermal.rs`, `realtime/evolution.rs` and
+`diagonalization/diagonalize.rs` are split here, with what each opened. Left as
+they were: `atomic/data.rs`, `krylov/davidson.rs`, the `Pass` of
+`krylov/lanczos.rs` and `entanglement/reduced.rs`, whose halves read each
+other's private members.
 
 ## Errors
 
