@@ -13,7 +13,8 @@ use fir::complex::Complex;
 use crate::basis::{Factor, FactorId};
 use crate::dense::Matrix;
 use crate::error::Error;
-use crate::greens::lehmann::{LehmannOpts, Pair, SingleParticleGreen};
+use crate::greens::lehmann::SingleParticleGreen;
+use crate::greens::types::{LehmannOpts, Pair};
 use crate::ops::{Elem, Expr};
 use crate::thermal::ThermalState;
 

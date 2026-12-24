@@ -8,148 +8,27 @@
 //
 
 use std::mem::size_of;
-use std::slice::from_ref;
 
 use fir::complex::Complex;
-use fir::rng::mix_seed;
 
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::krylov::{EigensolverOpts, PropagatorOpts};
+use crate::greens::request::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
+use crate::greens::starts::Taken;
+use crate::krylov::PropagatorOpts;
 use crate::ops::{Action, Expr};
 use crate::sampling::Jump;
-use crate::thermal::TpqOpts;
-
-use crate::budget::VECTOR_BUDGET;
 
 use crate::blocks::check_blocks;
 use crate::budget::ensure;
-use crate::diagonalization::diagonalize_thermal;
+use crate::greens::starts::taken;
 use crate::krylov::exp_iht;
-use crate::sampling::{gaussian_start, jump_of};
-use crate::thermal::canonical_tpq;
+use crate::sampling::jump_of;
 use crate::vector::{inner, norm};
 
 /// The name of the entry in the messages of its errors.
-const NAME: &str = "evolve_two_time";
-
-/// The initial state of the two-time correlators: states on the block of
-/// the state, every one taken with its weight, the weights summing to
-/// one.
-#[derive(Clone)]
-pub enum TwoTimeStart<'a> {
-    /// The thermal state of `h0` at the inverse temperature `beta` by its
-    /// canonical thermal pure quantum states: `samples` Gaussian start
-    /// vectors, each propagated by `e^{-beta (h0 - shift) / 2}` within a
-    /// Krylov space of at most `krylov` vectors as `canonical_tpq`
-    /// propagates it, and taken with the weight `1 / samples`; at
-    /// `beta = 0` the start vectors themselves. The standard errors are
-    /// the spread over the start vectors, none for fewer than two.
-    Thermal {
-        /// The Hamiltonian of the initial state, Hermitian on the block
-        /// of the state.
-        h0: &'a Expr,
-
-        /// The inverse temperature.
-        beta: f64,
-
-        /// The start vectors, at least one.
-        samples: usize,
-
-        /// Seed of the pseudo-random generator of the start vectors.
-        seed: u64,
-
-        /// Largest Krylov dimension of the propagation of a start vector,
-        /// at least one: the states are exact for the dimension of the
-        /// block.
-        krylov: usize,
-    },
-
-    /// The thermal state of `h0` at the inverse temperature `beta` by the
-    /// low states `diagonalize_thermal` keeps on the block of the state,
-    /// a Fock sector: every kept eigenstate with its Boltzmann weight
-    /// over the kept ones. The omitted weight is at most the `bound` the
-    /// result reports, a conditional estimate; `cutoff` and `max_states`
-    /// are the rules of the enumeration and `lanczos` the options of its
-    /// searches. With `cutoff = 0` and `max_states = usize::MAX` every
-    /// state is kept and the initial state is the thermal one.
-    Low {
-        /// The Hamiltonian whose low states are taken.
-        h0: &'a Expr,
-
-        /// The inverse temperature.
-        beta: f64,
-
-        /// The weight rule of `diagonalize_thermal`, in `[0, 1)`.
-        cutoff: f64,
-
-        /// The limit of `diagonalize_thermal` on the states kept beyond
-        /// the first of the block.
-        max_states: usize,
-
-        /// The options of the Lanczos searches.
-        lanczos: EigensolverOpts,
-    },
-
-    /// The states given with their weights: one pure state, or a mixture
-    /// such as the eigenstates of a Hamiltonian with their Boltzmann
-    /// weights.
-    States(Vec<(f64, Vec<Complex>)>),
-}
-
-/// A two-time correlator `<X(t_n) Y(t_m)>` over the initial state, the
-/// operators in the Heisenberg picture of the steps and taken at the time
-/// zero: `Y` carries a state of the block of the state into the block of
-/// its image and `X` carries the image back into the block of the state.
-/// The annihilation operator `c_a` and the creation operator `c_b^dag`
-/// give `<c_a(t_n) c_b^dag(t_m)>`, two operators that stay in the block
-/// give `<A(t_n) B(t_m)>`. Pairs that share the operator at the earlier
-/// time, the same reference, share its propagation.
-#[derive(Clone, Copy)]
-pub struct TwoTimePair<'a> {
-    /// The operator at the later time, `X(t_n) = W_n^dag X W_n`.
-    pub x: &'a Expr,
-
-    /// The operator at the earlier time, `Y(t_m) = W_m^dag Y W_m`.
-    pub y: &'a Expr,
-}
-
-/// The options of the two-time correlators.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TwoTimeOpts {
-    /// The largest number of Krylov vectors of a step, given to
-    /// `exp_iht`: `0` leaves it to its certificate.
-    pub krylov: usize,
-
-    /// The relative error every step is certified to by `exp_iht`,
-    /// `1e-12` by default.
-    pub tolerance: f64,
-
-    /// The largest time difference computed, in recorded steps: `None`
-    /// computes every pair `n >= m`; `Some(tau)` the pairs with
-    /// `n - m <= tau`, the others are not part of the result and asking
-    /// for one is refused.
-    pub tau_max: Option<usize>,
-
-    /// Largest memory, in bytes: the transition tables of the pairs, the
-    /// states kept at the recorded times, the results and the working
-    /// vectors of the propagators, all of it.
-    pub budget: usize,
-}
-
-impl Default for TwoTimeOpts {
-    /// The basis left to the certificate, the tolerance of `exp_iht`,
-    /// every pair of times and the budget of the vectors.
-    fn default() -> Self {
-        TwoTimeOpts {
-            krylov: 0,
-            tolerance: 1e-12,
-            tau_max: None,
-            budget: VECTOR_BUDGET,
-        }
-    }
-}
+pub(super) const NAME: &str = "evolve_two_time";
 
 /// A two-time correlator and its standard error.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -566,178 +445,6 @@ fn check(
     Ok(())
 }
 
-/// The initial state as the evolution takes it.
-struct Taken {
-    /// The states on the block of the state.
-    states: Vec<Vec<Complex>>,
-
-    /// Their weights, summing to one.
-    weights: Vec<f64>,
-
-    /// Whether a standard error is taken over the states.
-    spread: bool,
-
-    /// The bound on the weight the low states omit, zero for the other
-    /// initial states.
-    bound: f64,
-
-    /// Whether `max_states` ended the enumeration of the low states with
-    /// states left.
-    capped: bool,
-}
-
-/// The initial state on the block of the state.
-///
-/// # Errors
-///
-/// Returns `Error::InvalidInput` for an initial state that cannot be
-/// taken, and the errors of `canonical_tpq` and of `diagonalize_thermal`.
-fn taken(
-    space: &Space,
-    state: &BlockBasis,
-    start: &TwoTimeStart<'_>,
-    budget: usize,
-) -> Result<Taken, Error> {
-    match start {
-        TwoTimeStart::Thermal {
-            h0,
-            beta,
-            samples,
-            seed,
-            krylov,
-        } => {
-            if !beta.is_finite() || *beta < 0.0 {
-                return Err(Error::InvalidInput(format!(
-                    "{NAME}: beta must be finite and non-negative, got {beta}"
-                )));
-            }
-            if *samples == 0 {
-                return Err(Error::InvalidInput(format!(
-                    "{NAME}: at least one start vector is needed"
-                )));
-            }
-            let mut states = Vec::with_capacity(*samples);
-            if *beta == 0.0 {
-                // the start vector is the thermal pure quantum state
-                for r in 0..*samples {
-                    states.push(gaussian_start(*seed, 0, r, state.len(), &[]));
-                }
-            } else {
-                for r in 0..*samples {
-                    let opts = TpqOpts {
-                        samples: 1,
-                        krylov: *krylov,
-                        seed: mix_seed(*seed, 0, r),
-                        budget,
-                        keep: Some((0, 0)),
-                        ..TpqOpts::default()
-                    };
-                    let found = canonical_tpq(h0, space, from_ref(state), &[*beta], &[], &opts)?;
-                    states.push(
-                        found
-                            .states
-                            .into_iter()
-                            .next()
-                            .expect("the kept state")
-                            .vector,
-                    );
-                }
-            }
-            let weights = vec![1.0 / *samples as f64; *samples];
-            Ok(Taken {
-                states,
-                weights,
-                spread: *samples > 1,
-                bound: 0.0,
-                capped: false,
-            })
-        }
-        TwoTimeStart::Low {
-            h0,
-            beta,
-            cutoff,
-            max_states,
-            lanczos,
-        } => {
-            if matches!(state, BlockBasis::Projected(_)) {
-                return Err(Error::InvalidInput(format!(
-                    "{NAME}: the low states need a Fock sector as the block of the state"
-                )));
-            }
-            let found = diagonalize_thermal(
-                h0,
-                space,
-                from_ref(state),
-                *beta,
-                *cutoff,
-                *max_states,
-                lanczos,
-            )?;
-            let block = found.blocks.first().ok_or_else(|| {
-                Error::InvalidInput(format!(
-                    "{NAME}: no state of the block of the state is kept"
-                ))
-            })?;
-            let weights = block
-                .evals
-                .iter()
-                .map(|e| (-*beta * (e - found.emin)).exp() / found.z_kept)
-                .collect();
-            Ok(Taken {
-                states: block.evecs.clone(),
-                weights,
-                spread: false,
-                bound: found.bound,
-                capped: found.capped,
-            })
-        }
-        TwoTimeStart::States(list) => {
-            if list.is_empty() {
-                return Err(Error::InvalidInput(format!(
-                    "{NAME}: at least one state is needed"
-                )));
-            }
-            let mut total = 0.0;
-            for (weight, psi) in list {
-                if !weight.is_finite() || *weight < 0.0 {
-                    return Err(Error::InvalidInput(format!(
-                        "{NAME}: the weights must be finite and non-negative, got {weight}"
-                    )));
-                }
-                if psi.len() != state.len() {
-                    return Err(Error::InvalidInput(format!(
-                        "{NAME}: a state has {} amplitudes for the {} states of the block",
-                        psi.len(),
-                        state.len()
-                    )));
-                }
-                if psi.iter().any(|z| !z.is_finite()) || norm(psi) == 0.0 {
-                    return Err(Error::InvalidInput(format!(
-                        "{NAME}: every state must be finite and non-zero"
-                    )));
-                }
-                total += weight;
-            }
-            if !(total.is_finite() && total > 0.0) {
-                return Err(Error::InvalidInput(format!(
-                    "{NAME}: the weights must sum to a positive number, got {total}"
-                )));
-            }
-            let (weights, states): (Vec<f64>, Vec<Vec<Complex>>) = list
-                .iter()
-                .map(|(weight, psi)| (weight / total, psi.clone()))
-                .unzip();
-            Ok(Taken {
-                states,
-                weights,
-                spread: false,
-                bound: 0.0,
-                capped: false,
-            })
-        }
-    }
-}
-
 /// The position of every operator among the distinct ones, told apart by
 /// reference and in order of first appearance, and the first one of every
 /// position.
@@ -809,6 +516,8 @@ mod tests {
 
     use fir::rng::{Rng as _, Xorshift64};
 
+    use crate::krylov::EigensolverOpts;
+
     use crate::basis::{Charge, FactorId, Sector, Spin};
     use crate::dense::Matrix;
     use crate::ops::{Elem, Term};
@@ -819,6 +528,7 @@ mod tests {
     use crate::dense::eigh;
     use crate::testing::{fock_blocks, hubbard, hubbard_ring, ring_symmetries};
 
+    use super::super::request::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
     use super::super::two_time_green::evolve_greens;
 
     /// The Hubbard chain of three sites: its space, the Hamiltonian of the

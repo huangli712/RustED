@@ -12,20 +12,25 @@ mod eigensolver;
 mod lanczos;
 mod propagate;
 mod resolvent;
+mod shifted;
+mod space;
+mod sturm;
 mod tridiagonal;
+mod types;
 
-pub use arnoldi::{ArnoldiOpts, ArnoldiResolvent};
 pub use eigensolver::{EigenMethod, Eigenpairs, EigensolverOpts};
 pub use propagate::{Propagated, PropagatorOpts};
-pub use resolvent::ResolventOpts;
+pub use shifted::{ArnoldiOpts, ArnoldiResolvent};
+pub use types::ResolventOpts;
 
-pub use arnoldi::arnoldi_resolvent;
 pub use davidson::davidson;
 pub use lanczos::lanczos;
 pub use propagate::exp_iht;
 pub use resolvent::resolvent;
+pub use shifted::arnoldi_resolvent;
 
-pub(crate) use tridiagonal::{Krylov, Product, Tridiagonal};
+pub(crate) use space::Krylov;
+pub(crate) use tridiagonal::{Product, Tridiagonal};
 
 pub(crate) use lanczos::solve;
 pub(crate) use resolvent::measure;

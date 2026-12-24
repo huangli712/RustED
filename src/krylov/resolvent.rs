@@ -8,46 +8,17 @@
 
 use fir::complex::Complex;
 
-use crate::budget::VECTOR_BUDGET;
 use crate::error::Error;
 use crate::krylov::{Krylov, Product};
 
 use crate::budget::ensure;
 use crate::krylov::tridiagonal::{image, vector_bytes};
 use crate::krylov::tridiagonalize;
+use crate::krylov::types::ResolventOpts;
 use crate::vector::norm;
 
 /// The number of Krylov vectors the resolvent starts with.
 const START: usize = 8;
-
-/// The options of the resolvent.
-#[derive(Clone, Copy, Debug)]
-pub struct ResolventOpts {
-    /// The largest number of Krylov vectors, the dimension of the space
-    /// at most. `0` leaves it to the budget: the basis doubles from `8`
-    /// vectors up to what the budget holds.
-    pub krylov: usize,
-
-    /// The relative error a solution is certified to: the bound of its
-    /// error, its residual over `|Im z|`, is at most this times the norm
-    /// of the solution.
-    pub tolerance: f64,
-
-    /// The bytes the Krylov basis may take, one vector of `dim` complex
-    /// numbers, `16 dim` bytes, per Krylov vector.
-    pub budget: usize,
-}
-
-impl Default for ResolventOpts {
-    /// A `krylov` of `0`, a `tolerance` of `1e-10` and the `VECTOR_BUDGET`.
-    fn default() -> Self {
-        ResolventOpts {
-            krylov: 0,
-            tolerance: 1e-10,
-            budget: VECTOR_BUDGET,
-        }
-    }
-}
 
 /// `(z - H)^-1 b` for every `z` of `zs`, in their order: `H` a Hermitian
 /// operator on the space of the dimension `dim`, given by its product
@@ -263,6 +234,8 @@ mod tests {
     use fir::math::max_abs_diff_rel;
 
     use crate::dense::Matrix;
+
+    use super::super::types::ResolventOpts;
 
     /// The solutions on the certified basis, as `resolvent` returns
     /// them, a zero right-hand side having the zero solution.

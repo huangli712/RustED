@@ -12,7 +12,8 @@ use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
 
-use crate::greens::two_time::{TwoTimeEvolution, TwoTimeOpts, TwoTimePair, TwoTimeStart};
+use crate::greens::request::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
+use crate::greens::two_time::TwoTimeEvolution;
 
 use crate::greens::two_time::evolve_two_time;
 

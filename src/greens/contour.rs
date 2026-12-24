@@ -12,26 +12,7 @@ use fir::complex::Complex;
 use crate::error::Error;
 
 use crate::greens::lehmann::SingleParticleGreen;
-
-/// A branch of the contour.
-///
-/// The contour starts at the time `0`, runs along the forward branch,
-/// returns along the backward branch to the time `0`, and turns down
-/// the imaginary branch from `-i 0` to `-i beta`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ContourBranch {
-    /// The forward branch, `z = t`: of two points on it the one of the
-    /// larger `t` lies later.
-    Forward,
-
-    /// The backward branch, `z = t`: of two points on it the one of the
-    /// smaller `t` lies later.
-    Backward,
-
-    /// The imaginary branch, `z = -i tau` with `tau` in `[0, beta]`: of
-    /// two points on it the one of the larger `tau` lies later.
-    Imaginary,
-}
+use crate::greens::types::ContourBranch;
 
 /// `G_c(z_1, z_2) = -i Tr[rho T_c c_a(z_1) c_b^dag(z_2)]` on the
 /// contour, for one channel `(a, b)` of a Lehmann representation.
@@ -259,6 +240,8 @@ mod tests {
     use crate::greens::lehmann_single;
     use crate::models::hubbard_dimer;
     use crate::testing::{entry, list, number, tables, text, thermal};
+
+    use super::super::types::ContourBranch;
 
     /// The channels of the fixture: the mode 0 with itself and with the
     /// mode 2, the spin up of the site 0 with the spin up of the site 1.
