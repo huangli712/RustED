@@ -10,5 +10,4 @@ mod entropy;
 mod reduced;
 
 pub use entropy::{renyi_entropy, von_neumann_entropy};
-
 pub use reduced::{partial_trace, reduced_ensemble, reduced_pure_state, reduced_thermal};

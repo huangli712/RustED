@@ -101,6 +101,7 @@ mod tests {
     use super::*;
 
     use std::f64::consts::FRAC_1_SQRT_2;
+
     use std::slice::from_ref;
 
     use fir::complex::Complex;
@@ -119,14 +120,13 @@ mod tests {
 
     use crate::dense::eigh;
     use crate::diagonalization::{diagonalize, diagonalize_lowest};
+    use crate::entanglement::reduced::{partial_trace, reduced_ensemble};
+    use crate::entanglement::reduced::{reduced_pure_state, reduced_thermal};
     use crate::models::{heisenberg_lattice, hubbard_dimer, hubbard_lattice};
     use crate::ops::constant;
-    use crate::testing::{fock_blocks, hubbard, ring_translation};
     use crate::vector::norm;
 
-    use super::super::reduced::{
-        partial_trace, reduced_ensemble, reduced_pure_state, reduced_thermal,
-    };
+    use crate::testing::{fock_blocks, hubbard, ring_translation};
 
     /// A fermionic mode of the `site`.
     fn fermion(site: usize) -> Factor {
