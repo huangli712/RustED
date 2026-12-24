@@ -14,9 +14,9 @@ use std::f64::consts::PI;
 
 use fir::complex::Complex;
 
-use rusted::spectroscopy::CoreHolePhonon;
+use rusted::xray::CoreHolePhonon;
 
-use rusted::spectroscopy::xas_vibronic;
+use rusted::xray::xas_vibronic;
 
 use crate::model::{Core, Mode, Target};
 use crate::spectra::Solved;

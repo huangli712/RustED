@@ -32,11 +32,11 @@ use rusted::solver::{
     BathMethod, FullSpectrumSolver, ImpurityInput, ImpurityOutput, ImpuritySolver, LanczosReport,
     LanczosSolver, SolverMode,
 };
-use rusted::spectroscopy::{
+use rusted::thermal::ThermalState;
+use rusted::xray::{
     IncidentLight, PolarizationAnalyzer, RixsOpts, ScatteringGeometry, Transition, TransitionKind,
     ValenceShell, XasOpts,
 };
-use rusted::thermal::ThermalState;
 
 use fir::testing::is_close;
 use rusted::atomic::{crystal_field, spin_orbit, wigner_3j};
@@ -49,9 +49,7 @@ use rusted::models::{
     heisenberg_model, hubbard_atom, hubbard_chain, hubbard_dimer, kanamori_cluster,
 };
 use rusted::ops::coulomb_expr;
-use rusted::spectroscopy::{
-    incoming_operators, outgoing_operators, rixs, spectroscopy_sectors, xas,
-};
+use rusted::xray::{incoming_operators, outgoing_operators, rixs, spectroscopy_sectors, xas};
 
 /// The command line of the reference file of `rusted-dmft`.
 const DMFT: &[&str] = &[

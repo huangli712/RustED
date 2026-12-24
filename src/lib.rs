@@ -74,7 +74,7 @@
 //! sector into blocks, `atomic` the angular momentum algebra, crystal
 //! fields, Coulomb tensors and atomic data, `models` the Hubbard,
 //! Kanamori, Holstein, spin, Kondo, spin-boson and impurity models,
-//! `spectroscopy` the X-ray spectra, `bath` the discretizations of a star
+//! `xray` the X-ray spectra, `bath` the discretizations of a star
 //! bath, `solver` the impurity solvers,
 //! `dmft` the mean-field loop.
 //! The executable `rusted` takes the commands `dmft`, `impurity`,
@@ -176,9 +176,9 @@ pub mod solver;
 /// Sparse matrices in the compressed sparse row format.
 pub mod sparse;
 
-/// X-ray absorption and RIXS: the sectors, the transition operators, the
-/// spectra and the spectra of a transient state.
-pub mod spectroscopy;
+/// X-ray absorption, RIXS and XPS: the sectors, the transition operators,
+/// the spectra and the spectra of a transient state.
+pub mod xray;
 
 /// Symmetries of the Hamiltonian: involutions with their parity
 /// projections, the translations, the automatic partition, the SU(2)

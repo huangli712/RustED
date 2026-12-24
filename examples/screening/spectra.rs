@@ -21,14 +21,14 @@ use rusted::diagonalization::{DiagOpts, Diagonalized};
 use rusted::error::Error;
 use rusted::lineshape::{Broadening, LineWidth};
 use rusted::ops::{Elem, Expr};
-use rusted::spectroscopy::{RixsOpts, SpectralCurve, SpectralCurve2D, TransientState, XasOpts};
 use rusted::thermal::ThermalState;
+use rusted::xray::{RixsOpts, SpectralCurve, SpectralCurve2D, TransientState, XasOpts};
 
 use rusted::correlation::evolve_state;
 use rusted::diagonalization::diagonalize;
 use rusted::ops::constant;
 use rusted::realtime::midpoint_steps;
-use rusted::spectroscopy::{rixs, rixs_transient, xas, xas_transient};
+use rusted::xray::{rixs, rixs_transient, xas, xas_transient};
 
 use crate::model::Model;
 

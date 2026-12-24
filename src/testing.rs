@@ -28,9 +28,9 @@ use crate::greens::{LehmannOpts, SingleParticleGreen};
 use crate::lineshape::Broadening;
 use crate::models::{Heisenberg, Hopping, Lattice, Model};
 use crate::ops::{Action, Elem, Expr, Term};
-use crate::spectroscopy::{Transition, TransitionKind, ValenceShell};
 use crate::symmetry::{Symmetries, TimeReversal};
 use crate::thermal::ThermalState;
+use crate::xray::{Transition, TransitionKind, ValenceShell};
 
 use crate::atomic::{crystal_field, spin_orbit};
 use crate::dense::{eigh, with_spin};
