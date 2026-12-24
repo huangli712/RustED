@@ -22,9 +22,10 @@ use std::f64::consts::PI;
 
 use rusted::basis::{FactorId, Sector};
 use rusted::blocks::BlockBasis;
-use rusted::diagonalization::{DiagOpts, ThermalState};
+use rusted::diagonalization::DiagOpts;
 use rusted::lineshape::{Broadening, LineWidth};
 use rusted::spectroscopy::{PolarizationAnalyzer, RixsOpts, ScatteringGeometry, XasOpts};
+use rusted::thermal::ThermalState;
 
 use rusted::diagonalization::diagonalize;
 use rusted::grid::uniform_grid;

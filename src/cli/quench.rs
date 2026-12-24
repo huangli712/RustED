@@ -16,10 +16,10 @@
 use fir::complex::Complex;
 use rusted::basis::{Charge, FactorId, Sector};
 use rusted::blocks::BlockBasis;
+use rusted::correlation::SpectralQuench;
 use rusted::diagonalization::DiagOpts;
 use rusted::models::Model;
 use rusted::ops::{Elem, Expr, Term};
-use rusted::realtime::SpectralQuench;
 
 use rusted::grid::uniform_grid;
 use rusted::models::{hubbard_atom, hubbard_dimer};

@@ -11,10 +11,11 @@ use fir::complex::Complex;
 use rusted::atomic::{CoulombTensor, CrystalField, InterShell, SlaterShell, SlaterShells};
 use rusted::basis::{Factor, FactorId, Space, Spin};
 use rusted::dense::Matrix;
-use rusted::diagonalization::{Diagonalized, ThermalState};
+use rusted::diagonalization::Diagonalized;
 use rusted::ops::{Elem, Expr, Term};
 use rusted::spectroscopy::{IncidentLight, RixsOpts, ScatteringGeometry};
 use rusted::spectroscopy::{Transition, TransitionKind, ValenceShell, XasOpts};
+use rusted::thermal::ThermalState;
 
 use rusted::atomic::{clebsch_gordan, crystal_field, spin_orbit};
 use rusted::dense::with_spin;

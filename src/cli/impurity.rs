@@ -19,10 +19,11 @@
 use fir::complex::Complex;
 use rusted::basis::{Charge, Factor, FactorId, Sector};
 use rusted::blocks::BlockBasis;
-use rusted::diagonalization::{DiagOpts, ThermalState};
+use rusted::diagonalization::DiagOpts;
 use rusted::greens::LehmannOpts;
 use rusted::models::{BathCoupling, KanamoriParams, LocalHamiltonian, PhononCoupling, PhononSpec};
 use rusted::ops::{Elem, Expr};
+use rusted::thermal::ThermalState;
 
 use rusted::diagonalization::diagonalize;
 use rusted::greens::{iomega, lehmann_single};
