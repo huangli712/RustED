@@ -14,6 +14,7 @@ mod bosonic;
 mod chains;
 mod dynamics;
 mod dynamics_low;
+mod dynamics_merge;
 mod dynamics_sampling;
 mod dynamics_thermal;
 mod dynamics_zero;
@@ -22,31 +23,36 @@ mod multipoint;
 mod nonlinear;
 mod otoc;
 mod pair;
+mod pulse;
 mod quench;
 mod response;
 mod spin;
 mod state;
 mod tripoint;
+mod types;
 mod vertex;
 
 pub use bosonic::Susceptibility;
 pub use dynamics::Dynamics;
-pub use dynamics_sampling::DynamicsThermalOpts;
-pub use dynamics_thermal::DynamicsPart;
-pub use hhg::{Hhg, HhgOpts, Pulse};
-pub use multipoint::{MultiTime, MultiTimeOpts};
-pub use nonlinear::NonlinearResponse;
-pub use pair::{TwoParticle, TwoParticleModes, TwoParticleOpts};
+pub use dynamics_merge::DynamicsPart;
+pub use hhg::{Hhg, HhgOpts};
+pub use multipoint::MultiTime;
+pub use pair::{TwoParticle, TwoParticleModes};
+pub use pulse::Pulse;
 pub use quench::SpectralQuench;
 pub use response::Response;
 pub use spin::SpinCorrelation;
-pub use state::{StateOpts, StateTrajectory};
-pub use tripoint::{ThreePoint, ThreePointChannel, ThreePointOpts};
-pub use vertex::{ConnectedTwoParticle, VertexOpts};
+pub use tripoint::{ThreePoint, ThreePointChannel};
+pub use types::{
+    DynamicsThermalOpts, MultiTimeOpts, NonlinearResponse, StateOpts, StateTrajectory,
+    ThreePointOpts, TwoParticleOpts, VertexOpts,
+};
+pub use vertex::ConnectedTwoParticle;
 
 pub use bosonic::susceptibility;
 pub use dynamics_low::dynamics_low;
-pub use dynamics_thermal::{dynamics_merge, dynamics_thermal, dynamics_thermal_part};
+pub use dynamics_merge::dynamics_merge;
+pub use dynamics_thermal::{dynamics_thermal, dynamics_thermal_part};
 pub use dynamics_zero::dynamics_zero;
 pub use hhg::hhg;
 pub use nonlinear::nonlinear_response;

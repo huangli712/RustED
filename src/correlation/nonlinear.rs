@@ -8,6 +8,7 @@
 
 use fir::complex::Complex;
 
+use crate::correlation::types::NonlinearResponse;
 use crate::dense::Matrix;
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
@@ -25,22 +26,6 @@ const REAL_TOLERANCE: f64 = 1e-12;
 
 /// The names of the three orders, for the messages.
 const ORDERS: [&str; 3] = ["first", "second", "third"];
-
-/// The response functions of the first, the second and the third order
-/// in the time domain, the real parts.
-#[derive(Clone, Debug, PartialEq)]
-pub struct NonlinearResponse {
-    /// `R^{(1)}(g)`, one value per interval of the `first`.
-    pub first: Vec<f64>,
-
-    /// `R^{(2)}(g_1, g_2)`, one value per pair of intervals of the
-    /// `second`.
-    pub second: Vec<f64>,
-
-    /// `R^{(3)}(g_1, g_2, g_3)`, one value per triple of intervals of
-    /// the `third`.
-    pub third: Vec<f64>,
-}
 
 /// An operator between the eigenstates of the blocks of a
 /// diagonalization: `blocks[from][to]` holds `<m|O|n>`, `m` an

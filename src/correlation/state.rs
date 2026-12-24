@@ -12,6 +12,7 @@ use fir::complex::Complex;
 
 use crate::basis::{FactorId, Space};
 use crate::blocks::BlockBasis;
+use crate::correlation::types::{StateOpts, StateTrajectory};
 use crate::error::Error;
 use crate::krylov::PropagatorOpts;
 use crate::ops::{Action, Expr};
@@ -25,81 +26,6 @@ use crate::vector::inner;
 /// The tolerance an observable on a projected block is judged by
 /// `check_block_invariance` with.
 const BLOCK_TOLERANCE: f64 = 1e-12;
-
-/// The options of the evolution of a state.
-#[derive(Clone)]
-pub struct StateOpts {
-    /// The single-time observables, measured on every recorded step:
-    /// operators that stay in the block, a Fock sector or a projection.
-    pub observables: Vec<Expr>,
-
-    /// The factors of a subsystem: given, the entanglement entropy of
-    /// the subsystem is computed on every recorded step.
-    pub system: Option<Vec<FactorId>>,
-
-    /// The largest number of Krylov vectors of a step, given to
-    /// `exp_iht`: `0` leaves it to its certificate.
-    pub krylov: usize,
-
-    /// The relative error every step is certified to by `exp_iht`,
-    /// `1e-12` by default. Its certificate carries a rounding margin
-    /// that grows with the number of vectors, with the length of the
-    /// step and with the width of the spectrum: with `krylov` left to
-    /// the certificate, a step whose length times the width of the
-    /// spectrum is above `2.2` is certified on the default tolerance
-    /// with `16` vectors alone, and the evolution then ends in
-    /// `Error::NotConverged` unless the tolerance is larger or the
-    /// steps shorter.
-    pub tolerance: f64,
-
-    /// The state vector is recorded on every recorded step too:
-    /// `StateTrajectory::states` then holds the state of each of them in
-    /// the basis of the block, `16` bytes per amplitude, and is empty
-    /// otherwise.
-    pub keep_state: bool,
-}
-
-impl Default for StateOpts {
-    /// No observable, no subsystem, the state not recorded, the basis
-    /// left to the certificate and the tolerance of `exp_iht`.
-    fn default() -> Self {
-        StateOpts {
-            observables: Vec::new(),
-            system: None,
-            krylov: 0,
-            tolerance: 1e-12,
-            keep_state: false,
-        }
-    }
-}
-
-/// The evolution of a state: what was recorded on the way.
-#[derive(Clone, Debug)]
-pub struct StateTrajectory {
-    /// The times of the recorded steps, `k dt` at the step `k`: the
-    /// step `0` and then every `stride` steps.
-    pub times: Vec<f64>,
-
-    /// `expectations[o][k]`, the expectation value of the observable
-    /// `o` on the recorded step `k`.
-    pub expectations: Vec<Vec<Complex>>,
-
-    /// `entropies[k]`, the entanglement entropy of the subsystem on the
-    /// recorded step `k`: empty without a subsystem.
-    pub entropies: Vec<f64>,
-
-    /// `states[k]`, the state vector on the recorded step `k`, in the
-    /// basis of the block: empty unless `StateOpts::keep_state` is set.
-    pub states: Vec<Vec<Complex>>,
-
-    /// The largest difference of the norm of the state from that of
-    /// the start over the steps, the diagnostic of `exp_iht`.
-    pub norm_error: f64,
-
-    /// `|<H>_final - <H>_initial|` under the constant Hamiltonian of
-    /// `evolve_quench`, which conserves it: zero from `evolve_state`.
-    pub energy_error: f64,
-}
 
 /// The recording of an evolution on a block.
 struct Run<'a, 'b> {
@@ -410,6 +336,8 @@ mod tests {
     use crate::realtime::{drive, midpoint_steps};
     use crate::testing::{fock_blocks, hubbard, ring_translation};
     use crate::thermal::canonical_tpq;
+
+    use super::super::types::StateOpts;
 
     /// `<S^z_0 S^z_r(t)>` of the anisotropy quench of the ring of 14
     /// spins, `j = 0.4` and `delta = 2.5` before and `1` and `1` after, in

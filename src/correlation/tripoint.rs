@@ -10,11 +10,10 @@ use fir::complex::Complex;
 
 use crate::basis::{Factor, FactorId};
 use crate::correlation::chains::{Chain, Links};
+use crate::correlation::types::ThreePointOpts;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
 use crate::thermal::ThermalState;
-
-use crate::budget::DENSE_BUDGET;
 
 use crate::correlation::chains::{chains, links};
 use crate::greens::iomega;
@@ -58,28 +57,6 @@ struct Region {
     /// Whether the operator at `tau_1` is the latest one; the one at
     /// `tau_2` is it otherwise.
     latest_is_first: bool,
-}
-
-/// The settings of a three-point susceptibility.
-#[derive(Clone, Debug)]
-pub struct ThreePointOpts {
-    /// The modes of `c^dag_1`, `c_2`, `c^dag_3` and `c_4`, in the order
-    /// of the definition of `ThreePoint`.
-    pub modes: (FactorId, FactorId, FactorId, FactorId),
-
-    /// Maximal memory of the chains of one region, in bytes.
-    pub budget: usize,
-}
-
-impl ThreePointOpts {
-    /// The settings of the susceptibility of the `modes`, with the
-    /// default budget `DENSE_BUDGET`.
-    pub fn new(modes: (FactorId, FactorId, FactorId, FactorId)) -> ThreePointOpts {
-        ThreePointOpts {
-            modes,
-            budget: DENSE_BUDGET,
-        }
-    }
 }
 
 /// A three-point susceptibility on a thermal state:
@@ -363,6 +340,8 @@ mod tests {
 
     use crate::diagonalization::diagonalize;
     use crate::testing::{hubbard, thermal};
+
+    use super::super::types::ThreePointOpts;
 
     /// The Hubbard atom `U n_up n_down - mu (n_up + n_down)`, the mode
     /// 0 being up and the mode 1 down: its thermal state on the whole

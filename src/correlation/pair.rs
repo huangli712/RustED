@@ -15,11 +15,10 @@ use fir::combinatorics::permutation_sign;
 
 use crate::basis::{Factor, FactorId, Space};
 use crate::correlation::chains::Links;
+use crate::correlation::types::TwoParticleOpts;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
 use crate::thermal::ThermalState;
-
-use crate::budget::DENSE_BUDGET;
 
 use crate::correlation::chains::links;
 use crate::greens::iomega;
@@ -117,26 +116,6 @@ impl Term {
 struct ChannelTerms {
     /// Per ordering, its chains.
     terms: [Vec<Term>; 6],
-}
-
-/// The settings of the two-particle Green's functions.
-#[derive(Clone, Debug)]
-pub struct TwoParticleOpts {
-    /// The channels `(i, j, k, l)`.
-    pub channels: Vec<TwoParticleModes>,
-
-    /// Maximal memory of the candidate chains of one channel, in bytes.
-    pub budget: usize,
-}
-
-impl Default for TwoParticleOpts {
-    /// No channel and the default budget `DENSE_BUDGET`.
-    fn default() -> TwoParticleOpts {
-        TwoParticleOpts {
-            channels: Vec::new(),
-            budget: DENSE_BUDGET,
-        }
-    }
 }
 
 /// The fermionic two-particle Green's functions
@@ -458,10 +437,14 @@ mod tests {
     use crate::basis::Spin;
     use crate::dense::Matrix;
 
+    use crate::budget::DENSE_BUDGET;
+
     use crate::models::hubbard_chain;
     use crate::thermal::TruncatedThermal;
 
     use crate::testing::{gauss, ordered_diagonal, thermal};
+
+    use super::super::types::TwoParticleOpts;
 
     /// The pair correlation `<T c_up(t1) c_down(t2) c^dag_up(t3) c^dag_down(0)>` of the Hubbard atom by its closed form: six chains of eigenstates contribute, three from the empty state and three from the singly occupied one.
     ///

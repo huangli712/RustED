@@ -11,10 +11,8 @@ use std::mem::size_of;
 use fir::complex::Complex;
 
 use crate::blocks::BlockBasis;
-use crate::budget::VECTOR_BUDGET;
 use crate::dense::Matrix;
 use crate::error::Error;
-use crate::lineshape::Broadening;
 use crate::ops::Expr;
 
 use crate::budget::EIGH_COPIES;
@@ -31,43 +29,6 @@ use crate::sampling::{Jump, Place, Places};
 use crate::sampling::{admitted, counted};
 use crate::sampling::{gaussian_start, over, uncountable};
 use crate::sampling::{jump_of, lines_bytes};
-
-/// The options of `dynamics_thermal`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct DynamicsThermalOpts {
-    /// Largest Krylov dimension per vector an operator is applied to,
-    /// the dimension of the block at most.
-    pub krylov: usize,
-
-    /// The line shape every spectral line is broadened with, of unit
-    /// integral.
-    pub broadening: Broadening,
-    /// Start vectors per block. A block of fewer than two gives no
-    /// standard error.
-    pub samples: usize,
-
-    /// Seed of the pseudo-random generator of the start vectors.
-    pub seed: u64,
-
-    /// Largest memory, in bytes, of the Krylov bases and the working
-    /// vectors of the start vectors handled at the same time, as
-    /// `FtlmOpts::budget`.
-    pub budget: usize,
-}
-
-impl Default for DynamicsThermalOpts {
-    /// Three hundred Krylov vectors, the Lorentzian of half width `0.1`,
-    /// twenty start vectors, the seed `1` and the budget of the vectors.
-    fn default() -> Self {
-        Self {
-            krylov: 300,
-            broadening: Broadening::Lorentzian(0.1),
-            samples: 20,
-            seed: 1,
-            budget: VECTOR_BUDGET,
-        }
-    }
-}
 
 /// One start vector of a sharded estimate, as a part keeps it: the
 /// position `b` of its block in the complete list of the blocks, its
@@ -380,6 +341,8 @@ mod tests {
     use fir::math::{grid, lorentzian};
     use fir::parallel::Shard;
 
+    use crate::lineshape::Broadening;
+
     use crate::basis::{Charge, FactorId, Sector};
     use crate::blocks::{BlockBasis, Projection};
     use crate::krylov::Krylov;
@@ -399,6 +362,8 @@ mod tests {
 
     use crate::sampling::{Held, gaussian_start};
     use crate::sampling::{Places, jump_of};
+
+    use super::super::types::DynamicsThermalOpts;
 
     /// The half width of the Lorentzian `broadening` of the options of a
     /// test.

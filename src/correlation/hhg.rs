@@ -9,6 +9,7 @@ use fir::complex::Complex;
 
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
+use crate::correlation::pulse::Pulse;
 use crate::error::Error;
 use crate::krylov::PropagatorOpts;
 use crate::models::{Hopping, Lattice};
@@ -17,53 +18,6 @@ use crate::ops::Action;
 use crate::correlation::state::{check, expectation, observable};
 use crate::krylov::exp_iht;
 use crate::models::{current_at, hubbard_peierls};
-
-/// The pulse of Murakami, PRB 103, 035110 (2021): the field
-/// `E(t) = E0 g(u) [cos(Omega u) - (u / (Omega sigma^2)) sin(Omega u)]`
-/// and the vector potential
-/// `A(t) = -(E0 / Omega) g(u) sin(Omega u)`, `E = -dA/dt`, around `t0`
-/// with the envelope `g(u) = exp[-u^2 / (2 sigma^2)]`, `u = t - t0`. A
-/// bond of the displacement `d` along the axis carries the Peierls
-/// phase `A(t) d` (`e = hbar = 1`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Pulse {
-    /// The amplitude `E0` of the field.
-    pub e0: f64,
-
-    /// The carrier frequency `Omega`.
-    pub omega: f64,
-
-    /// The centre `t0` of the envelope.
-    pub t0: f64,
-
-    /// The width `sigma` of the envelope.
-    pub sigma: f64,
-}
-
-impl Pulse {
-    /// The envelope `g(t) = exp[-u^2 / (2 sigma^2)]`, `u = t - t0`.
-    fn envelope(&self, t: f64) -> f64 {
-        let u = t - self.t0;
-        (-u * u / (2.0 * self.sigma * self.sigma)).exp()
-    }
-
-    /// The vector potential
-    /// `A(t) = -(E0 / Omega) g(u) sin(Omega u)`, vanishing with the
-    /// envelope.
-    pub fn vector_potential(&self, t: f64) -> f64 {
-        let u = t - self.t0;
-        -(self.e0 / self.omega) * (self.omega * u).sin() * self.envelope(t)
-    }
-
-    /// The field `E(t) = -dA/dt`.
-    pub fn field(&self, t: f64) -> f64 {
-        let u = t - self.t0;
-        self.e0
-            * self.envelope(t)
-            * ((self.omega * u).cos()
-                - u / (self.omega * self.sigma * self.sigma) * (self.omega * u).sin())
-    }
-}
 
 /// The current under a pulse and its spectrum.
 #[derive(Clone, Debug, PartialEq)]
@@ -281,6 +235,8 @@ mod tests {
 
     use crate::diagonalization::diagonalize;
     use crate::models::{bond_kinetic, hubbard_lattice, lattice_current};
+
+    use super::super::pulse::Pulse;
 
     /// The pulse of the test of the chain of 4 sites: `E0 = 0.8`,
     /// `Omega = 1.5`, centred at `5` and of the width `1.5`.

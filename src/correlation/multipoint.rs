@@ -11,6 +11,7 @@ use std::f64::consts::PI;
 use fir::complex::Complex;
 
 use crate::correlation::chains::Chain;
+use crate::correlation::types::MultiTimeOpts;
 use crate::error::Error;
 use crate::ops::Expr;
 use crate::thermal::ThermalState;
@@ -19,22 +20,6 @@ use crate::budget::DENSE_BUDGET;
 
 use crate::budget::{dense, ensure};
 use crate::correlation::chains::{chains, links, oddness, orderings, sign};
-
-/// The settings of the Green's functions of several imaginary times.
-#[derive(Clone, Debug)]
-pub struct MultiTimeOpts {
-    /// Maximal memory of the chains of one ordering, in bytes.
-    pub budget: usize,
-}
-
-impl Default for MultiTimeOpts {
-    /// The default budget `DENSE_BUDGET`.
-    fn default() -> MultiTimeOpts {
-        MultiTimeOpts {
-            budget: DENSE_BUDGET,
-        }
-    }
-}
 
 /// A Green's function of several imaginary times on a thermal state:
 /// `G(t_1, ..., t_k) = (1/Z) <T A_1(t_1) ... A_k(t_k) B>`, with the
@@ -378,6 +363,8 @@ mod tests {
     use crate::ops::constant;
 
     use crate::testing::{atom, c, cd, hubbard, ordered_diagonal, thermal};
+
+    use super::super::types::MultiTimeOpts;
 
     /// The occupation of the mode.
     fn n(mode: usize) -> Expr {
