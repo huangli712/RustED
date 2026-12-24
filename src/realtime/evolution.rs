@@ -25,10 +25,8 @@ use crate::budget::ensure;
 use crate::dense::eigh;
 
 use crate::realtime::history::{History, Stored, two_time};
-use crate::realtime::kernel::{
-    Carrier, LEFT, Layout, Lift, Propagator, Step, Steps, carried, check_finite, check_matrix,
-    propagator, read,
-};
+use crate::realtime::kernel::{LEFT, Layout, Lift, check_finite, check_matrix, read};
+use crate::realtime::steps::{Carrier, Propagator, Step, Steps, carried, propagator};
 
 /// The settings of an evolution.
 #[derive(Clone, Copy, Debug)]

@@ -2,11 +2,10 @@
 // Project : RustED (风荷)
 // File    : src/realtime/kernel.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the block structure of a space and the propagation of a
-//           step: its propagator and the carrier of the fast path
+// Purpose : the block structure of a space and the operator blocks read
+//           on it
 //
 
-use std::borrow::Cow;
 use std::sync::OnceLock;
 
 use fir::complex::Complex;
@@ -19,8 +18,6 @@ use crate::ops::{Action, Expr};
 use crate::sparse::Csr;
 
 use crate::blocks::check_blocks;
-use crate::budget::dense;
-use crate::dense::eigh;
 
 /// Squared distance below which two step Hamiltonians share their
 /// propagator.
@@ -198,7 +195,7 @@ impl Layout {
     }
 
     /// The matrix on the union of the diagonal blocks.
-    fn embed(&self, blocks: &[Matrix]) -> Matrix {
+    pub(super) fn embed(&self, blocks: &[Matrix]) -> Matrix {
         let mut out = Matrix::zeros(self.dim());
         for (rows, block) in self.parents.iter().zip(blocks) {
             for (i, &row) in rows.iter().enumerate() {
@@ -242,182 +239,6 @@ impl Layout {
 /// Whether two of the non-empty `blocks` are the same block.
 fn twice(blocks: &[BlockBasis]) -> bool {
     (0..blocks.len()).any(|p| (p + 1..blocks.len()).any(|q| blocks[p] == blocks[q]))
-}
-
-/// The Hamiltonian of a step on the blocks of a layout.
-pub(crate) enum Step {
-    /// The diagonal blocks of a step that keeps the blocks; `whole`
-    /// tells whether the matrix on the union stood beside them while
-    /// they were read.
-    Kept { blocks: Vec<Matrix>, whole: bool },
-
-    /// The matrix on the union of the blocks, for a step that mixes
-    /// them.
-    Mixing(Matrix),
-}
-
-impl Step {
-    /// The step of the matrix `a` on the union of the Fock blocks of
-    /// the `layout`: its diagonal blocks when it keeps the blocks, the
-    /// matrix itself when it mixes them.
-    pub(crate) fn of_matrix(a: Matrix, layout: &Layout) -> Step {
-        if layout.is_block_diagonal(&a) {
-            Step::Kept {
-                blocks: (0..layout.len()).map(|p| layout.block(&a, p, p)).collect(),
-                whole: true,
-            }
-        } else {
-            Step::Mixing(a)
-        }
-    }
-
-    /// Whether the two steps are the same within `SAME_MATRIX`.
-    pub(super) fn same(&self, other: &Step) -> bool {
-        match (self, other) {
-            (Step::Kept { blocks: one, .. }, Step::Kept { blocks: other, .. }) => {
-                one.len() == other.len() && one.iter().zip(other).all(|(x, y)| same_matrix(x, y))
-            }
-            (Step::Mixing(one), Step::Mixing(other)) => same_matrix(one, other),
-            _ => false,
-        }
-    }
-
-    /// The bytes the step adds to what is kept: its Hamiltonian and its
-    /// propagator, the matrix on the union and the blocks, the matrix
-    /// on the union twice for one that mixes them, the blocks twice when
-    /// no matrix stood beside them.
-    pub(super) fn bytes(&self, layout: &Layout) -> usize {
-        let whole = dense(layout.dim(), layout.dim(), 1);
-        match self {
-            Step::Kept {
-                blocks,
-                whole: stood,
-            } => {
-                let blocks: usize = blocks
-                    .iter()
-                    .map(|block| dense(block.nrows(), block.ncols(), 1))
-                    .fold(0, usize::saturating_add);
-                if *stood {
-                    whole.saturating_add(blocks)
-                } else {
-                    blocks.saturating_mul(2)
-                }
-            }
-            Step::Mixing(_) => whole.saturating_mul(2),
-        }
-    }
-}
-
-/// The `nsteps` step Hamiltonians of an evolution, produced one at a
-/// time by `step(n)` so that only the distinct ones are kept.
-pub(super) struct Steps<F> {
-    /// Number of steps.
-    pub(super) nsteps: usize,
-
-    /// The step Hamiltonian `step(n)`.
-    pub(super) step: F,
-}
-
-/// The propagator of a distinct step Hamiltonian: block by block when
-/// the step Hamiltonian keeps the blocks, that copy alone is kept.
-pub(crate) enum Propagator {
-    /// `exp(-i h dt)` on each block.
-    Blocks(Vec<Matrix>),
-
-    /// `exp(-i h dt)` on the whole union.
-    Dense(Matrix),
-}
-
-impl Propagator {
-    /// `exp(-i h dt)` on the whole union: the blocks placed on the
-    /// layout.
-    pub(crate) fn on(&self, layout: &Layout) -> Cow<'_, Matrix> {
-        match self {
-            Propagator::Blocks(blocks) => Cow::Owned(layout.embed(blocks)),
-            Propagator::Dense(whole) => Cow::Borrowed(whole),
-        }
-    }
-}
-
-/// The cumulative propagator under construction, taken to the
-/// eigenbasis of the initial Hamiltonian.
-pub(super) enum Carrier {
-    /// Block by block while every step so far is block-diagonal:
-    /// `X_p = W_p V_p`.
-    Diagonal(Vec<Matrix>),
-
-    /// Dense on the whole union, `X = W V`, once a step Hamiltonian
-    /// mixes the blocks.
-    Dense(Matrix),
-}
-
-/// The carrier after the `step`: `U_+ = U U_-`, block by block while
-/// both keep the blocks, dense from the first step that mixes them.
-pub(super) fn carried(carrier: &Carrier, step: &Propagator, layout: &Layout) -> Carrier {
-    match (carrier, step) {
-        (Carrier::Diagonal(x), Propagator::Blocks(u)) => {
-            Carrier::Diagonal(x.iter().zip(u).map(|(x, u)| u.matmul(x)).collect())
-        }
-        (Carrier::Diagonal(x), dense) => Carrier::Dense(dense.on(layout).matmul(&layout.embed(x))),
-        (Carrier::Dense(x), dense) => Carrier::Dense(dense.on(layout).matmul(x)),
-    }
-}
-
-/// The cumulative propagator `U_{N-1} ... U_0` of the `nsteps` steps of
-/// width `dt` built one at a time by `step(k)`, a matrix on the whole
-/// `space`: the step propagators are accumulated block by block while
-/// every step keeps the blocks, densely from the first one that mixes
-/// them.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` when the blocks are not disjoint Fock
-/// sectors covering the space or a step matrix is of the wrong shape or
-/// has a non-finite element, and the errors of `step` and `eigh`.
-pub(crate) fn cumulative(
-    space: &Space,
-    blocks: &[BlockBasis],
-    dt: f64,
-    nsteps: usize,
-    mut step: impl FnMut(usize) -> Result<Matrix, Error>,
-) -> Result<Matrix, Error> {
-    let layout = Layout::new(blocks, space)?;
-    let dim = layout.dim();
-    let identity: Vec<Matrix> = (0..layout.len())
-        .map(|p| Matrix::identity(layout.block_dim(p)))
-        .collect();
-    let mut carrier = Carrier::Diagonal(identity);
-    for k in 0..nsteps {
-        let m = step(k)?;
-        check_matrix(&m, dim, "a step Hamiltonian")?;
-        carrier = carried(
-            &carrier,
-            &propagator(&Step::of_matrix(m, &layout), dt)?,
-            &layout,
-        );
-    }
-    Ok(match carrier {
-        Carrier::Diagonal(x) => layout.embed(&x),
-        Carrier::Dense(x) => x,
-    })
-}
-
-/// `exp(-i h dt)` for the Hamiltonian of a step: block by block when it
-/// keeps the blocks, on the whole union when it mixes them.
-pub(crate) fn propagator(step: &Step, dt: f64) -> Result<Propagator, Error> {
-    let spectral = |m: &Matrix| -> Result<Matrix, Error> {
-        let (evals, evecs) = eigh(m)?;
-        let mut phase = Matrix::zeros(m.nrows());
-        for (k, &e) in evals.iter().enumerate() {
-            phase.set(k, k, Complex::from_polar(1.0, -e * dt));
-        }
-        Ok(evecs.matmul(&phase).matmul(&evecs.adjoint()))
-    };
-    match step {
-        Step::Kept { blocks, .. } => Ok(Propagator::Blocks(
-            blocks.iter().map(spectral).collect::<Result<_, Error>>()?,
-        )),
-        Step::Mixing(a) => Ok(Propagator::Dense(spectral(a)?)),
-    }
 }
 
 /// The operator that is zero everywhere, through which the lift and the

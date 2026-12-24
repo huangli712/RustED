@@ -1557,9 +1557,10 @@ periodic in every direction. An edge of zero gives `Error::InvalidInput`.
    `4`, triangular `6`, honeycomb `3`, kagome `4`, cubic `6`, `bcc` `8`
    and `fcc` `12`.
 
-The builders of `src/models/hubbard.rs`, `src/models/exchange.rs` and
-`src/models/kondo.rs` take a lattice and parameters by shells of
-distance, `Hopping { t, flux }` and `Exchange { j, delta, dm, field }`;
+The builders of `src/models/hubbard.rs`, `src/models/tj.rs`,
+`src/models/exchange.rs` and `src/models/kondo.rs` take a lattice and
+parameters by shells of distance, `Hopping { t, flux }` and
+`Exchange { j, delta, dm, field }`;
 only the shells the lists name are used, the others being left out.
 
  * `hubbard_lattice(lattice, hopping, u, mu)`: over the bonds of the
@@ -1680,7 +1681,7 @@ where the two forms of the divisor agree.
 
 ## Combinations of symmetry methods
 
-`SymmetryMethod` (`src/symmetry/registry.rs`) names a way of cutting the
+`SymmetryMethod` (`src/symmetry/request.rs`) names a way of cutting the
 Hilbert space into blocks, `build_blocks` (`src/symmetry/combinations.rs`)
 the pipeline, `Symmetries` what the methods need on top of the
 Hamiltonian. The pipeline has three stages:
@@ -2508,7 +2509,7 @@ is given.
    double occupancy of one site is refused on a block of a momentum,
    the sum of it over the sites is taken.
  * `reduced_pure_state(space, system, basis, psi)`, in
-   `src/entanglement/entropy.rs`, is the reduced
+   `src/entanglement/reduced.rs`, is the reduced
    density matrix of the
    subsystem in the state `psi`: the states of the sector alone, a
    projected block lifted by `Action::lift`, the amplitudes grouped by
@@ -2590,11 +2591,11 @@ of times is taken at a time.
    `Thermal`, the quadrature sum of those of the real and the imaginary
    part; it is zero for one start vector and for the other initial
    states.
- * `evolve_greens(space, steps, blocks, start, modes, dt, stride, opts)`
-   is `evolve_two_time` on the pairs `(c_a, c_b^dag)` and `(c_a^dag,
-   c_b)` of every two of the modes, read as
-   `GreenEvolution::{greens_gtr, greens_les, greens_ret, occupation}` in
-   the conventions of `OperatorEvolution`: `G^<(t_n, t_m)` is `+i` times
+ * `evolve_greens(space, steps, blocks, start, modes, dt, stride, opts)`,
+   in `src/greens/two_time_green.rs`, is `evolve_two_time` on the pairs
+   `(c_a, c_b^dag)` and `(c_a^dag, c_b)` of every two of the modes, read
+   as `GreenEvolution::{greens_gtr, greens_les, greens_ret, occupation}`
+   in the conventions of `OperatorEvolution`: `G^<(t_n, t_m)` is `+i` times
    the conjugate of `<c_a^dag(t_n) c_b(t_m)>`, and the half of the grid
    with `n < m` follows from `G^>(t_n, t_m) = -conj(G^>(t_m, t_n))` and
    `G^<(t_n, t_m) = -conj(G^<(t_m, t_n))` with the modes exchanged. With
@@ -3613,6 +3614,59 @@ for the names of the braced list on the left:
    drive, drive_fourth_order, drive_refined, fourth_order_steps,
    halving_error, midpoint_steps, floquet, floquet_error}` and
    `OperatorEvolution::otoc` keep their paths.
+
+On 2026-12-24 thirteen files were split along the seams of their
+content and `src/testing.rs` became a directory. No public item was
+renamed: every name keeps its path through the facade of its module. No
+test was added, removed or renamed; seven tests changed module with the
+code they test, two from `thermal::draw` to `thermal::stratified` and
+five from `xray::light` to `xray::rotation`.
+
+ * `models/tj.rs` holds `tj_lattice` and `superexchange`, out of
+   `models/hubbard.rs`; `cli/light.rs` the light presets, out of
+   `cli/presets.rs`; `entanglement/reduced.rs` the reduced density
+   matrices, out of `entanglement/entropy.rs`.
+ * `xray/operators.rs` holds the four functions that turn light into
+   operators, out of `xray/transition.rs`; `xray/rotation.rs` the
+   rotation of the reference frame, out of `xray/light.rs`;
+   `xray/xas_transient.rs` and `xray/rixs_transient.rs` the two transient
+   spectra, `xray/transient.rs` keeping `TransientState`.
+ * `symmetry/request.rs` holds `SymmetryMethod` and `Symmetries`, out of
+   `symmetry/registry.rs`; `symmetry/highest.rs` the engine of the
+   orbital SU(N) with `SuNOrbital` and `SuNMember`, `SuN` staying in
+   `symmetry/sun.rs`.
+ * `thermal/stratified.rs` holds the stratified Jackknife with `Draw`,
+   out of `thermal/draw.rs`; `greens/two_time_green.rs` `GreenEvolution`
+   and `evolve_greens`, out of `greens/two_time.rs`; `greens/single.rs`
+   the construction of `SingleParticleGreen`, out of `greens/lehmann.rs`.
+ * `realtime/steps.rs` holds the step Hamiltonian, its propagator and
+   the carrier of the fast path, out of `realtime/kernel.rs`;
+   `thermal/ftlm/merge.rs` the merge of the shards, out of
+   `thermal/ftlm/shard.rs`.
+ * `src/testing/` holds `space.rs`, `fixtures.rs`, `close.rs`,
+   `operators.rs`, `models.rs`, `states.rs`, `reference.rs` and
+   `replay.rs` behind the facade `mod.rs`, which exports the 109 names
+   the tests use; a file of it uses the files below it by their paths,
+   `space.rs` at the bottom.
+
+What the splits opened to `pub(super)`, none of it public: `Block` of
+`symmetry/highest.rs` with its five fields and its `build`, and the
+functions `modes_of`, `generator`, `weight` and `weyl` of that file;
+`FtlmPart` with its five fields, `FtlmManifest`, `FtlmSample`,
+`Gathered` and `gather`, between `thermal/ftlm/shard.rs` and
+`thermal/ftlm/merge.rs`; `Layout::embed` for `realtime/steps.rs`;
+`shells`, `complex` and `absorption` for `xray/operators.rs`; `times`
+of `testing/space.rs`.
+
+Six seams were left as they were, the part to be moved reading private
+fields of a type that stays: `impurity/lanczos.rs`, where `correlators`
+reads the six fields of `LanczosSolver`; `krylov/tridiagonal.rs`, where
+the three routines build `Krylov`, `Tridiagonal` and `TridiagonalData`;
+`correlation/dynamics_thermal.rs`, where `dynamics_thermal` builds the
+`DynamicsPart` that `dynamics_merge` reads; `atomic/data.rs`, where the
+five queries read `Record`, `Element` and `Table`;
+`realtime/evolution.rs` and `diagonalization/diagonalize.rs`, whose
+seams lie inside the implementation of one type.
 
 ## Errors
 

@@ -3,7 +3,7 @@
 // File    : src/thermal/ftlm/shard.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the finite-temperature Lanczos method cut into shards: the
-//           part a shard takes and the estimate merged from the parts
+//           part a shard takes
 //
 
 use std::mem::size_of;
@@ -15,43 +15,25 @@ use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::ops::Expr;
 
-use crate::budget::DENSE_BUDGET;
-
 use crate::sampling::{Held, Limits, StartKind};
 
 use crate::blocks::check_blocks;
 use crate::sampling::uncountable;
 
-#[cfg(test)]
-use crate::sampling::at_once;
-#[cfg(test)]
-use crate::sampling::sample_peak;
-
-use crate::sampling::{Kept, Part, Words};
+use crate::sampling::Kept;
 use crate::thermal::ftlm::block::Whole;
-use crate::thermal::ftlm::reduce::{Source, ftlm_reduction_bytes};
-use crate::thermal::ftlm::types::{Contribution, Ftlm, FtlmCall, FtlmOpts, Progression};
+use crate::thermal::ftlm::types::{Contribution, FtlmCall, FtlmOpts, Progression};
 
-use crate::sampling::{distinct, splice};
 use crate::thermal::draw::samples_of;
 use crate::thermal::ftlm::block::take_block_ftlm;
-use crate::thermal::ftlm::reduce::assemble;
 use crate::thermal::ftlm::types::{check_ftlm, contribution_bytes};
-
-/// How `ftlm_merge` names a start vector and its rows.
-const FTLM_WORDS: Words = Words {
-    one: "a sample",
-    rows: "rows of traces",
-    row: "a trace",
-    per: "observables",
-};
 
 /// One start vector of a sharded estimate, as a part keeps it: the
 /// position `b` of its block in the complete list of the blocks, its
 /// number `i` among the start vectors of the block, and what it adds to
 /// the traces.
 #[derive(Clone, Debug, PartialEq)]
-struct FtlmSample {
+pub(super) struct FtlmSample {
     /// The position of the block in the complete list of the blocks.
     b: usize,
 
@@ -59,7 +41,7 @@ struct FtlmSample {
     i: usize,
 
     /// The lowest Ritz value of the start vector and its traces.
-    contribution: Contribution,
+    pub(super) contribution: Contribution,
 }
 
 impl Kept for FtlmSample {
@@ -80,15 +62,15 @@ impl Kept for FtlmSample {
 /// part of the run names it: with the inverse temperatures and the
 /// number of the observables, the identity of the run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct FtlmManifest {
+pub(super) struct FtlmManifest {
     /// The number of the states of the block.
-    dim: usize,
+    pub(super) dim: usize,
 
     /// The number of the start vectors of the block.
-    count: usize,
+    pub(super) count: usize,
 
     /// The kind of the start vectors.
-    start: StartKind,
+    pub(super) start: StartKind,
 }
 
 /// One shard's share of a finite-temperature Lanczos estimate, what
@@ -104,50 +86,20 @@ struct FtlmManifest {
 #[derive(Clone, Debug, PartialEq)]
 pub struct FtlmPart {
     /// The shard the part is one of.
-    shard: Shard,
+    pub(super) shard: Shard,
 
     /// The inverse temperatures of the estimate.
-    betas: Vec<f64>,
+    pub(super) betas: Vec<f64>,
 
     /// The number of the observables.
-    observables: usize,
+    pub(super) observables: usize,
 
     /// Every block of the input, in its order.
-    blocks: Vec<FtlmManifest>,
+    pub(super) blocks: Vec<FtlmManifest>,
 
     /// What the start vectors of the shard add to the traces, by block
     /// and by number of the start vector.
-    samples: Vec<FtlmSample>,
-}
-
-/// The parts of a run spliced back: every block with start vectors with
-/// its entry in the manifest and its samples, by their numbers.
-struct Gathered<'a> {
-    /// The inverse temperatures.
-    betas: &'a [f64],
-
-    /// The number of the observables.
-    observables: usize,
-
-    /// Every block with start vectors: its entry in the manifest and its
-    /// samples, by their numbers.
-    blocks: Vec<(&'a FtlmManifest, Vec<&'a FtlmSample>)>,
-}
-
-impl<'a> Source<'a> for Gathered<'a> {
-    fn visit(
-        &mut self,
-        visitor: &mut dyn FnMut(usize, bool, &mut dyn Iterator<Item = &'a Contribution>),
-    ) {
-        for (block, samples) in &self.blocks {
-            let sampled = block.start == StartKind::Random;
-            visitor(
-                block.dim,
-                sampled,
-                &mut samples.iter().map(|sample| &sample.contribution),
-            );
-        }
-    }
+    pub(super) samples: Vec<FtlmSample>,
 }
 
 /// One shard of `ftlm`: the start vectors of the `(block, sample)` pairs
@@ -293,157 +245,6 @@ fn part_within(
     })
 }
 
-/// The estimate of `ftlm` from the `parts` of its shards: the parts
-/// checked, spliced back in the order of the blocks and of the start
-/// vectors, and summed as `ftlm` sums them. With the parts of every
-/// shard of one call the result is that of the call itself, bit for
-/// bit.
-///
-/// A part is refused, with a message telling what is wrong, when the
-/// parts do not agree on the inverse temperatures or on the blocks of
-/// the input (their dimensions, their numbers of start vectors, the kind
-/// of the start and the number of the observables), when two parts are
-/// the same shard, when a part holds a start vector outside the list of
-/// the blocks or
-/// not one of its own shard's, when a start vector of a block is missing
-/// (the shards are not all there) or comes twice, when the traces do
-/// not have a row per inverse temperature of `3 + observables` finite
-/// numbers, or when no start vector is met at all. The parts must come
-/// of one Hamiltonian, one set of observables and one seed: that is for
-/// the caller to make sure of.
-///
-/// The rows of the reduction are held beside the parts, within the dense
-/// budget alone.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` as told above, and
-/// `Error::CapacityExceeded` when the rows of the reduction of all the
-/// parts, the covariance and the outputs do not fit the dense budget.
-pub fn ftlm_merge(parts: &[FtlmPart]) -> Result<Vec<Ftlm>, Error> {
-    let mut gathered = gather(parts)?;
-    let Gathered {
-        betas, observables, ..
-    } = &gathered;
-    assemble(
-        betas,
-        *observables,
-        0,
-        size_of::<&FtlmSample>(),
-        DENSE_BUDGET,
-        &mut gathered,
-    )
-}
-
-/// The `parts` of one run checked and spliced back, the checks of
-/// `ftlm_merge`.
-///
-/// # Errors
-/// Returns the errors of `ftlm_merge`.
-fn gather(parts: &[FtlmPart]) -> Result<Gathered<'_>, Error> {
-    let Some(first) = parts.first() else {
-        return Err(Error::InvalidInput(
-            "ftlm_merge: no part to merge".to_owned(),
-        ));
-    };
-    for (k, part) in parts.iter().enumerate() {
-        if part.shard.count() != first.shard.count() {
-            return Err(Error::InvalidInput(format!(
-                "ftlm_merge: the part {k} is one of {} shards, the first part of {}",
-                part.shard.count(),
-                first.shard.count()
-            )));
-        }
-        if part.betas != first.betas {
-            return Err(Error::InvalidInput(format!(
-                "ftlm_merge: the part {k} was taken at other inverse temperatures than the first part"
-            )));
-        }
-        let other = if part.observables != first.observables {
-            Some(format!(
-                "{} observables against {}",
-                part.observables, first.observables
-            ))
-        } else if part.blocks.len() != first.blocks.len() {
-            Some(format!(
-                "{} blocks against {}",
-                part.blocks.len(),
-                first.blocks.len()
-            ))
-        } else {
-            part.blocks
-                .iter()
-                .zip(&first.blocks)
-                .enumerate()
-                .find(|(_, (one, other))| one != other)
-                .map(|(b, (one, other))| {
-                    format!(
-                        "the block {b} of {} states, {} start vectors of {:?} against {}, {} and {:?}",
-                        one.dim, one.count, one.start, other.dim, other.count, other.start
-                    )
-                })
-        };
-        if let Some(other) = other {
-            return Err(Error::InvalidInput(format!(
-                "ftlm_merge: the part {k} was taken on other blocks than the first part: {other}"
-            )));
-        }
-    }
-    let counts: Vec<Vec<usize>> = parts
-        .iter()
-        .map(|part| part.blocks.iter().map(|block| block.count).collect())
-        .collect();
-    let read: Vec<Part<'_, '_, FtlmSample>> = parts
-        .iter()
-        .zip(&counts)
-        .map(|(part, counts)| Part {
-            shard: part.shard,
-            counts,
-            samples: &part.samples,
-        })
-        .collect();
-    distinct("ftlm_merge", &read)?;
-    // the rows of the reduction of all the parts, the covariance and the
-    // outputs: within the dense budget, checked before the samples are
-    let width = first.observables + 3;
-    let count = parts
-        .iter()
-        .try_fold(0usize, |sum, part| sum.checked_add(part.samples.len()))
-        .ok_or(uncountable(DENSE_BUDGET))?;
-    let reduction = ftlm_reduction_bytes(
-        first.observables,
-        first.betas.len(),
-        count,
-        0,
-        size_of::<&FtlmSample>(),
-        DENSE_BUDGET,
-    )?;
-    if reduction > DENSE_BUDGET {
-        return Err(Error::CapacityExceeded {
-            requested: reduction,
-            limit: DENSE_BUDGET,
-        });
-    }
-    let spliced = splice(
-        "ftlm_merge",
-        FTLM_WORDS,
-        &read,
-        first.betas.len(),
-        width,
-        first.observables,
-    )?;
-    let blocks = first
-        .blocks
-        .iter()
-        .filter(|block| block.count > 0)
-        .zip(spliced)
-        .collect();
-    Ok(Gathered {
-        betas: &first.betas,
-        observables: first.observables,
-        blocks,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -460,9 +261,12 @@ mod tests {
 
     use crate::ops::PARALLEL_ROWS;
 
+    use crate::budget::DENSE_BUDGET;
+
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
     use crate::ops::{allocations, forget_allocations};
+    use crate::sampling::{at_once, sample_peak};
     use crate::symmetry::build_blocks;
 
     use crate::testing::hubbard;
@@ -476,6 +280,8 @@ mod tests {
     use super::super::types::DISPATCHED;
     use super::super::types::Run;
     use crate::sampling::Path;
+
+    use super::super::merge::{ftlm_merge, gather};
 
     /// Through the entries the rows path and the transition table give
     /// the same sums and the same tail: the unit vectors of the sectors of

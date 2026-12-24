@@ -20,7 +20,8 @@ use crate::dense::Matrix;
 use crate::error::Error;
 use crate::lineshape::Broadening;
 use crate::ops::{Elem, Expr};
-use crate::realtime::kernel::{Layout, Step};
+use crate::realtime::kernel::Layout;
+use crate::realtime::steps::Step;
 
 use crate::budget::DENSE_BUDGET;
 
@@ -28,8 +29,8 @@ use crate::budget::{dense, ensure};
 use crate::dense::eigh;
 use crate::lineshape::line;
 use crate::realtime::floquet;
-use crate::realtime::kernel::propagator;
 use crate::realtime::midpoint_steps;
+use crate::realtime::steps::propagator;
 use crate::sampling::{check_broadening, check_frequency};
 
 #[cfg(feature = "parallel")]

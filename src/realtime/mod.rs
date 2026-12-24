@@ -12,6 +12,7 @@ mod evolution;
 mod floquet;
 mod history;
 pub(crate) mod kernel;
+pub(crate) mod steps;
 
 pub use evolution::{EvolutionOpts, OperatorEvolution, TrackSpec};
 pub use floquet::Floquet;

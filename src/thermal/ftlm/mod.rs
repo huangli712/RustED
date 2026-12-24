@@ -8,6 +8,7 @@
 
 mod block;
 mod entry;
+mod merge;
 mod reduce;
 mod shard;
 mod tail;
@@ -16,5 +17,6 @@ mod types;
 pub use types::{Ftlm, FtlmOpts};
 
 pub use entry::ftlm;
-pub use shard::{FtlmPart, ftlm_merge, ftlm_part};
+pub use merge::ftlm_merge;
+pub use shard::{FtlmPart, ftlm_part};
 pub use tail::ftlm_tail;
