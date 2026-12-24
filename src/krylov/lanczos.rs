@@ -7,13 +7,13 @@
 //
 
 use fir::complex::Complex;
-use fir::math::max_abs_real;
 use fir::rng::Xorshift64;
+
+use fir::math::max_abs_real;
 
 use crate::dense::Matrix;
 use crate::error::Error;
 use crate::krylov::Product;
-
 use crate::krylov::admission::{Capacity, Found, Shape, Tally};
 use crate::krylov::eigensolver::{EigenMethod, Eigenpairs, EigensolverOpts};
 
