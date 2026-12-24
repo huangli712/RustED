@@ -366,7 +366,7 @@ representations carry the masks and the weights before the masking.
 
 ## Lehmann representation over the low states
 
-`lehmann_low(h, space, blocks, beta, opts)` (`src/greens/krylov.rs`) is
+`lehmann_low(h, space, blocks, beta, opts)` (`src/greens/low.rs`) is
 `lehmann_single` where no block can be diagonalized as a whole: the
 channels of `LehmannLowOpts::channels` over the low states
 `diagonalize_thermal` keeps of the Fock blocks. It returns a
@@ -869,7 +869,7 @@ of one `Space`; a core hole is one electron less in the core shell.
   profile from the lines of the Ritz states of the Krylov bases the
   resolvent certifies at the energies, `I = sum_m p_m sum_j w_j L(omega -
   edge - theta_j + E_m)` over the spectral measure of every hole block
-  (`measure` of `src/iterative/resolvent.rs`); the line
+  (`measure` of `src/krylov/resolvent.rs`); the line
   shape of `rixs_lanczos` applies to the final states as in `rixs`.
   The Lanczos parameters, `krylov`, `tolerance` and `budget`, come
   from a `ResolventOpts` argument: `XasOpts` and `RixsOpts` carry the
@@ -1026,7 +1026,7 @@ of one `Space`; a core hole is one electron less in the core shell.
   Lanczos one in `the_quadrupole_absorption_of_cerium_by_lanczos`, a
   case run in a release build alone: `xas_lanczos` builds the action
   of the Hamiltonian on the states with a core hole at every call.
-* Core-level photoemission. `xps` of `src/spectroscopy/xps.rs` is
+* Core-level photoemission. `xps` of `src/xray/xps.rs` is
   `I(Omega) = sum_c sum_n p_n sum_f |<f| c |n>|^2 L(Omega - edge -
   E_f + E_n)`: `cores` holds one removal `c` per channel, an operator
   of one annihilation alone, the channels adding incoherently, a spin
@@ -1035,7 +1035,7 @@ of one `Space`; a core hole is one electron less in the core shell.
   space. `XpsOpts { omega, edge, cutoff, broadening }` takes every
   `Broadening`, every line of the width of the broadening; `cutoff`
   lies in `[0, 1)`, and the messages begin with `xps:`. The lines
-  come from `collect` of `src/spectroscopy/common.rs`, the collector of
+  come from `collect` of `src/xray/common.rs`, the collector of
   the absorption too, `(edge + E_f - E_m, p_m |<f| D |m>|^2)` over
   the initial states of a population not below the cutoff. The
   integral of the spectrum is the thermal occupation of the removed
@@ -1058,7 +1058,7 @@ of one `Space`; a core hole is one electron less in the core shell.
   `from_states` and `xps_transient` give the photoemission at every
   recorded time. The space of `final_spectrum` must be that of the
   spectrum of `rho`.
-* Vibronic spectra. `xas_vibronic` of `src/spectroscopy/vibronic.rs`
+* Vibronic spectra. `xas_vibronic` of `src/xray/vibronic.rs`
   is the absorption with the core hole coupled to a dispersionless
   phonon, `H_f + omega0 b^dag b + M (b^dag + b)`, the oscillator in
   its vacuum before the absorption: every electronic line of the
@@ -1083,7 +1083,7 @@ a time step applies to the interval that follows it) was handled by
 the reference exporter of the removed fixtures. `RustED` works with
 plain times `t` and does not replicate it.
 
-The Wigner transform (`src/realtime/wigner.rs`) samples the central
+The Wigner transform (`src/greens/wigner.rs`) samples the central
 times `T_j = j dt` and the differences `tau_k = 2 k dt`,
 `G^W(T_j, tau_k) = G(t_{j+k}, t_{j-k})`, on the centers
 `k_max <= j <= nsteps - k_max`, where the window `tau_max = 2 k_max dt`
@@ -1156,7 +1156,7 @@ the two half steps were told apart by the order measured, four for the
 sequence taken the wrong way round, sixteen for the right one.
 
 The out-of-time-order correlator `OperatorEvolution::otoc(w, v)`
-(`src/realtime/otoc.rs`) is `F(t_n) = Tr[rho0 W^dag(t_n) V W(t_n) V]` with
+(`src/correlation/otoc.rs`) is `F(t_n) = Tr[rho0 W^dag(t_n) V W(t_n) V]` with
 `V` at `t = 0`, for two
 operators in the index space of the stored operators of an `OperatorEvolution`:
 the tracked annihilation operators first, then the observables of
@@ -1218,7 +1218,7 @@ tests keeps the states whose eigenvectors live on the central components:
 the ones next to the edge of the truncation are off.
 
 The Floquet Green's function `floquet_green`
-(`src/realtime/floquet_green.rs`) takes a stationary state over the
+(`src/greens/floquet_green.rs`) takes a stationary state over the
 Floquet states of `floquet` and resolves the micromotion in the photon
 index: `m^{(n)}_{BA}` is the coefficient of `e^{-i n Omega t}` in
 `<u_B(t)| c |u_A(t)>`, `|u_A(t)> = e^{i eps~_A t} U(t, 0) |u_A>`, taken
@@ -1265,7 +1265,7 @@ The thermal enumeration `diagonalize_thermal`
 (`src/diagonalization/partial.rs`) keeps the states of the blocks in
 ascending order, each one the lowest state in the orthogonal complement of
 the ones kept before. The Lanczos search `deflated` of
-`src/iterative/lanczos.rs` takes a list of orthonormal vectors to deflate:
+`src/krylov/lanczos.rs` takes a list of orthonormal vectors to deflate:
 it makes its start vector, every Krylov vector and every fresh direction
 of a restart orthogonal to them, and counts the limit of the iterations,
 the completeness and the restarts in the effective dimension, the
@@ -1449,7 +1449,7 @@ default). `lanczos` refuses the method, which needs the diagonal.
 
 ## Finite-temperature Lanczos
 
-`ftlm` (`src/stochastic/ftlm/entry.rs`) estimates the traces `Tr[O e^{-beta H}]`
+`ftlm` (`src/thermal/ftlm/entry.rs`) estimates the traces `Tr[O e^{-beta H}]`
 over `R_p` start vectors of every block,
 `(D_p / R_p) sum_r <r| O e^{-beta H} |r>`: the vectors uniform on the
 unit sphere from a pseudo-random generator of the seed (`Start::Random`),
@@ -1628,7 +1628,7 @@ only the shells the lists name are used, the others being left out.
 
 ## Krylov coefficients and the resolvent
 
-The Lanczos recurrences of `src/iterative/krylov.rs` come in two forms, as
+The Lanczos recurrences of `src/krylov/tridiagonal.rs` come in two forms, as
 "Partial thermal spectra" and "FTLM without a stored basis" tell: the
 stored basis `Krylov` and the basis-free `Tridiagonal`.
 
@@ -1666,7 +1666,7 @@ stored basis `Krylov` and the basis-free `Tridiagonal`.
    hundredths apart give a third coupling of `1e-11` to `1e-13`, and the
    recurrence goes on in the rounding.
 
-`resolvent(dim, matvec, b, zs, opts)` (`src/iterative/resolvent.rs`) gives
+`resolvent(dim, matvec, b, zs, opts)` (`src/krylov/resolvent.rs`) gives
 `(z - H)^-1 b` for every `z` of `zs`: one Krylov basis of `b` serves
 them all, of `8` vectors at first, doubling up to `opts.krylov` or, at
 `0`, up to what `opts.budget` holds. A solution is returned once its
@@ -1933,7 +1933,7 @@ caller adds.
 
 ## Low-temperature Lanczos correction
 
-`ltlm` (`src/stochastic/ltlm/entry.rs`) splits the states of a block `b` of
+`ltlm` (`src/thermal/ltlm/entry.rs`) splits the states of a block `b` of
 `D_b` states in two: the `M_b` low states `|b k>`, enumerated once at the
 largest inverse temperature by `diagonalize_thermal` with
 `LtlmOpts.cutoff`, `LtlmOpts.max_states` and `LtlmOpts.lanczos`, and the
@@ -1988,7 +1988,7 @@ over every block, `|psi_b r> = e^{-beta (H - E_ref) / 2} |b r>` and
 
 ## Canonical thermal pure quantum states
 
-`canonical_tpq` (`src/stochastic/tpq/entry.rs`) estimates the traces over the
+`canonical_tpq` (`src/thermal/tpq/entry.rs`) estimates the traces over the
 states of a block `b` of `D_b` states from `R_b` start vectors `|b r>`,
 as `D_b / R_b` times their sum: Gaussian ones (`Start::Random`), or the
 `D_b` unit vectors of the block (`Start::Basis`), whose sums are the
@@ -2143,7 +2143,7 @@ an `Error::InvalidInput` before.
 
 ## Dynamical correlation functions
 
-The engine of the continued fraction, in `src/krylov/`, gives
+The engine of the continued fraction, in `src/sampling/`, gives
 the spectra of two operators `a` and `b`, the Fourier transform of the
 correlation `<a(t) b^dag>`, on a grid of frequencies, every line
 broadened by the Lorentzian of a half width `broadening` and of unit
@@ -2222,7 +2222,7 @@ refused with it, the `Open` terminator giving every line shape exactly.
 
 ## Optical conductivity and Drude weight
 
-`conductivity` (`src/spectra/transport.rs`) gives the optical
+`conductivity` (`src/transport.rs`) gives the optical
 conductivity of a lattice from its current `J = dH / dA` and the kinetic
 energy of its bonds `tau = d^2H / dA^2`, the two `lattice_current` and
 `bond_kinetic` of `models` give under the Peierls substitution, in units
@@ -2293,7 +2293,7 @@ part is made of unbroadened lines `(Delta, w)`, gathered in
 
 ## Impurity problem
 
-`impurity_problem(input)` (`src/solver/problem.rs`) is the impurity of an
+`impurity_problem(input)` (`src/impurity/problem.rs`) is the impurity of an
 `ImpurityInput` with its bath: `ImpurityProblem` holds the `space`, the
 Hamiltonian `h_int - mu N + bath`, the chain of every impurity mode
 (`baths`, `None` where its hybridization vanishes) and, for a
@@ -2316,7 +2316,7 @@ solvers.
 
 ## Finite-temperature Lanczos impurity solver
 
-`LanczosSolver` (`src/solver/lanczos.rs`) is the impurity solver
+`LanczosSolver` (`src/impurity/lanczos.rs`) is the impurity solver
 for an impurity whose full spectrum is out of reach:
 `SolverMode::Lanczos` in the input, and `solve_with_report(input)`
 returns the `LanczosReport` beside the output. The Matsubara and the
@@ -2406,7 +2406,7 @@ where both take the Lanczos recursion.
 
 ## Krylov exponential action
 
-`src/iterative/propagate.rs`: `exp_iht(dim, matvec, v, times, opts)` gives
+`src/krylov/propagate.rs`: `exp_iht(dim, matvec, v, times, opts)` gives
 `e^{-iHt} v` for every `t` of `times`, `H` a Hermitian operator of the
 dimension `dim` given by its product `matvec(x) = H x`, with a
 certificate of the error of the result. `PropagatorOpts { krylov,
@@ -2459,7 +2459,7 @@ norm_error }` are reached through `rusted::iterative`.
 
 ## State-vector real-time channel
 
-`src/realtime/state.rs` evolves one state vector on one block in real
+`src/correlation/state.rs` evolves one state vector on one block in real
 time, for a block too large for the dense evolution of `OperatorEvolution` and
 for operators of a single time: `StateTrajectory { times, expectations,
 entropies, states, norm_error, energy_error }` holds what was recorded, the
@@ -2540,7 +2540,7 @@ is given.
 
 ## Two-time correlators from state vectors
 
-`src/realtime/two_time.rs` takes the two-time correlators of a
+`src/greens/two_time.rs` takes the two-time correlators of a
 piecewise-constant evolution from state vectors, for a block too large
 for the stored operators of `OperatorEvolution`: the states at the
 recorded times are propagated once and kept, then one column of the grid
@@ -2626,7 +2626,7 @@ of times is taken at a time.
 
 ## High-harmonic generation
 
-`src/realtime/hhg.rs`: `hhg(space, basis, psi, lattice, hopping, u,
+`src/correlation/hhg.rs`: `hhg(space, basis, psi, lattice, hopping, u,
 mu, opts)` with `HhgOpts { pulse, axis, dt, nt, omegas, window,
 krylov }` gives the current of the state `psi` on the block `basis`
 under the pulse `opts.pulse` along the axis `opts.axis`, and its
@@ -3540,6 +3540,79 @@ without a row. `Projection::new` keeps its one check, a transform
 without one row per state of its sector, the checks of a transform
 without a column and of a sector without a state being covered by it.
 The branch of `diagonal_of_left_factor` for an order of zero is gone.
+
+On 2026-12-24 the modules of `src/` were regrouped in layers, a module
+using the modules before it in its own layer and those of the layers
+below: the base (`error`, `parallel`, `budget`, `grid`, `vector`,
+`matsubara`, `dense`, `sparse`), the domain (`basis`, `atomic`, `bath`,
+`lineshape`, `blocks`, `ops`, `models`, `symmetry`), the algorithms
+(`krylov`, `diagonalization`, `sampling`, `realtime`), the properties
+(`thermal`, `entanglement`, `greens`, `correlation`, `transport`,
+`xray`) and the self-consistent loop (`impurity`, `dmft`). No public item
+was renamed, and no test was added, removed or renamed; the tests move
+with their modules and their files, so their paths in the test binary
+changed with the module paths. The directories and the files:
+
+ * `src/iterative/` is `src/krylov/`; its `krylov.rs` is `tridiagonal.rs`
+   and `shifted.rs` is folded into `arnoldi.rs`.
+ * `src/krylov/` is `src/sampling/`; its `admission.rs` is `checks.rs`,
+   `sampling.rs` is `engine.rs`, and `dynamics.rs` is `call.rs`,
+   `engine.rs` and `correlation/dynamics.rs`.
+ * `src/spectra/` is gone: `zero.rs` is `correlation/dynamics_zero.rs`,
+   `low.rs` is `correlation/dynamics_low.rs` and `transport.rs` is
+   `src/transport.rs`.
+ * `src/stochastic/` is gone: `draw.rs`, `ftlm/`, `ltlm/` and `tpq/`
+   are under `src/thermal/`, `thermal.rs` is
+   `correlation/dynamics_thermal.rs` and `sampling.rs` is
+   `correlation/dynamics_sampling.rs`.
+ * `diagonalization/thermal.rs` is `thermal/state.rs`.
+ * Under `src/realtime/` only the algorithms stay: `state.rs`,
+   `quench.rs`, `otoc.rs` and `hhg.rs` are under `src/correlation/`,
+   and `two_time.rs`, `wigner.rs` and `floquet_green.rs` under
+   `src/greens/`.
+ * `src/spectroscopy/` is `src/xray/`; `absorption.rs` is
+   `xas_lanczos.rs` and `scattering.rs` is `rixs_lanczos.rs`.
+ * `src/solver/` is `src/impurity/`.
+ * `diagonalization/weights.rs` is `partial_thermal.rs`,
+   `symmetry/kramers.rs` is `diagonalization/kramers.rs`,
+   `greens/retarded.rs` is `spectral.rs` and `greens/krylov.rs` is
+   `low.rs`.
+ * `coulomb_expr` left `atomic/coulomb.rs` for `src/ops/coulomb.rs`,
+   `iomega` left `greens/frequency.rs` for `src/matsubara.rs`, and the
+   parallel loops left `src/vector.rs` for `src/parallel.rs`.
+
+The public paths changed with them, a braced list on the right standing
+for the names of the braced list on the left:
+
+ * `iterative::*` is `krylov::*`, `spectroscopy::*` is `xray::*` and
+   `solver::*` is `impurity::*`.
+ * `krylov::{DynamicsTerminator, DynamicsZeroOpts, DynamicsLowOpts,
+   SampleEstimate, StartKind}` is `sampling::{...}`, and `krylov::Dynamics`
+   is `correlation::Dynamics`.
+ * `spectra::{dynamics_zero, dynamics_low}` is
+   `correlation::{dynamics_zero, dynamics_low}`, and
+   `spectra::{conductivity, Transport, TransportOpts, Drude}` is
+   `transport::{...}`.
+ * `stochastic::{dynamics_thermal, dynamics_thermal_part,
+   dynamics_merge, DynamicsThermalOpts, DynamicsPart}` is
+   `correlation::{...}`, and `stochastic::{Ftlm, FtlmOpts, FtlmPart,
+   ftlm, ftlm_merge, ftlm_part, ftlm_tail, Ltlm, LtlmOpts, ltlm, Tpq,
+   TpqOpts, TpqState, canonical_tpq}` is `thermal::{...}`.
+ * `diagonalization::{ThermalState, TruncatedThermal}` is
+   `thermal::{...}`, `symmetry::{KramersPartners, kramers_partners}` is
+   `diagonalization::{...}`, and `atomic::coulomb_expr` is
+   `ops::coulomb_expr`; `greens::iomega` stays, with `matsubara::iomega`
+   beside it.
+ * `realtime::{StateOpts, StateTrajectory, evolve_state, evolve_quench,
+   SpectralQuench, Hhg, HhgOpts, Pulse, hhg}` is `correlation::{...}`,
+   and `realtime::{TwoTimeStart, TwoTimePair, TwoTimeOpts,
+   TwoTimeEstimate, TwoTimeEvolution, GreenEvolution, evolve_two_time,
+   evolve_greens, FloquetState, FloquetGreenOpts, FloquetGreen,
+   floquet_green, Wigner, WignerWindow}` is `greens::{...}`.
+   `realtime::{EvolutionOpts, OperatorEvolution, TrackSpec, Floquet,
+   drive, drive_fourth_order, drive_refined, fourth_order_steps,
+   halving_error, midpoint_steps, floquet, floquet_error}` and
+   `OperatorEvolution::otoc` keep their paths.
 
 ## Errors
 

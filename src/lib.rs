@@ -24,7 +24,6 @@
 //! * enumerate the thermally relevant states and estimate thermodynamic
 //!   sums by the finite-temperature Lanczos method
 //! * analyse the level statistics and the diagonal ensemble of a quench
-//! * average a star bath over a symmetry group
 //! * act on sectors of `1e7` states and on their projected blocks
 //!   without a dense matrix, cut a call into shards (`Shard`,
 //!   `ftlm_part`, `ftlm_merge`) and solve by the block Davidson method
@@ -56,27 +55,34 @@
 //!
 //! The modules are public and the crate root re-exports nothing: an
 //! item is reached through its module, as `rusted::ops::Expr` and
-//! `rusted::dense::eigh`.
-//! `basis` builds the Fock sectors, `blocks` the symmetry-adapted block
-//! bases, `ops` the operator expressions and spin operators, `dense` and
-//! `iterative` the dense and the iterative linear algebra, `lineshape`
-//! the Gaussian, Lorentzian and Voigt line shapes, `diagonalization` the
-//! exact and the partial diagonalization, the Kramers partners, the thermal states,
-//! `entanglement` the reduced density matrices and the entropies,
-//! `krylov` the plan of a Krylov call that the Krylov spectra and the
-//! samplers share, `spectra` the Krylov dynamics at zero and at low
-//! temperature and the transport coefficients,
-//! `stochastic` the finite-temperature Lanczos, the canonical TPQ and the
-//! Krylov dynamics by sampling, `greens` and `correlation` the Green's and
-//! Lehmann correlation functions, the response functions and the static
-//! spin observables, `realtime` the propagation in time, `symmetry` the
-//! conserved charges and the symmetries cutting a
-//! sector into blocks, `atomic` the angular momentum algebra, crystal
-//! fields, Coulomb tensors and atomic data, `models` the Hubbard,
-//! Kanamori, Holstein, spin, Kondo, spin-boson and impurity models,
-//! `xray` the X-ray spectra, `bath` the discretizations of a star
-//! bath, `impurity` the impurity solvers,
-//! `dmft` the mean-field loop.
+//! `rusted::dense::eigh`. They stand in layers: a module uses the
+//! modules before it in its own layer and those of the layers below.
+//!
+//! * The base: `error`, `parallel`, `budget`, `grid`, `vector`,
+//!   `matsubara`, `dense` and `sparse`.
+//! * The domain: `basis` builds the Fock sectors, `atomic` the angular
+//!   momentum algebra, crystal fields, Coulomb tensors and atomic data,
+//!   `bath` the discretizations of a star bath, `lineshape` the
+//!   Gaussian, Lorentzian and Voigt line shapes, `blocks` the
+//!   symmetry-adapted block bases, `ops` the operator expressions and
+//!   spin operators, `models` the Hubbard, Kanamori, Holstein, spin,
+//!   Kondo, spin-boson and impurity models, `symmetry` the conserved
+//!   charges and the symmetries cutting a sector into blocks.
+//! * The algorithms: `krylov` the Krylov eigensolvers, resolvents and
+//!   time propagators, `diagonalization` the block diagonalization, the
+//!   partial eigenspectra and the Kramers partners, `sampling` the plan
+//!   of a Krylov call that the Krylov spectra and the samplers share,
+//!   `realtime` the evolution of the operators in time.
+//! * The properties: `thermal` the thermal state and its estimates by
+//!   sampling, `entanglement` the reduced density matrices and the
+//!   entropies, `greens` the single-particle Green's functions,
+//!   `correlation` the correlation functions, the response functions,
+//!   the static spin observables and the dynamics of a quench in real
+//!   time, `transport` the optical conductivity and the Drude weight,
+//!   `xray` the X-ray spectra.
+//! * The self-consistent loop: `impurity` the impurity solvers and
+//!   `dmft` the mean-field loop.
+//!
 //! The executable `rusted` takes the commands `dmft`, `impurity`,
 //! `spin`, `quench` and `xas` from `src/cli`; `rusted dmft` picks its
 //!   impurity solver by `--solver`.
@@ -105,17 +111,18 @@ pub mod blocks;
 /// checked against.
 pub mod budget;
 
-/// Bosonic correlation functions, retarded responses, multi-time Green's
-/// functions, three-point susceptibilities, two-particle functions, full
-/// vertices, nonlinear responses and static spin correlations.
+/// Bosonic and dynamical correlation functions, retarded responses,
+/// multi-time Green's functions, three-point susceptibilities,
+/// two-particle functions, full vertices, nonlinear responses, static
+/// spin correlations, and the dynamics of a quench in real time.
 pub mod correlation;
 
 /// Dense complex matrices, Hermitian eigensolvers and the non-negative
 /// least squares.
 pub mod dense;
 
-/// Block diagonalization, the Kramers partners of the eigenstates,
-/// partial eigenspectra, thermal states and thermodynamic quantities.
+/// Block diagonalization, the Kramers partners of the eigenstates and
+/// the partial eigenspectra at zero and at finite temperature.
 pub mod diagonalization;
 
 /// Dynamical mean-field theory: the self-consistency loop on the Bethe
@@ -129,8 +136,10 @@ pub mod entanglement;
 /// The error type returned by every fallible entry point.
 pub mod error;
 
-/// Single-particle Green's functions in Lehmann representation: imaginary
-/// time, equilibrium real time and spectral functions.
+/// Single-particle Green's functions: the Lehmann representation in
+/// imaginary time, in equilibrium real time and the spectral functions,
+/// and on the real time axis the two-time, the Floquet and the Wigner
+/// Green's functions.
 pub mod greens;
 
 /// The uniform grids of the axes of the spectra and of the baths.

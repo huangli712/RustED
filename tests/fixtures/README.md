@@ -74,7 +74,7 @@ Each holds `omega` and `intensity`, the edge, `beta`, the width of the
 line shape and `lines`, the lines `[position, weight]` merged at equal
 positions, their weights summing to the number of the removed electrons.
 The conventions are in the file; the unit tests of
-`src/spectroscopy/xps.rs` read it through `include_str!` and compare the
+`src/xray/xps.rs` read it through `include_str!` and compare the
 spectra and the lines within `1e-10`.
 
 ## `cf_f.toml`
