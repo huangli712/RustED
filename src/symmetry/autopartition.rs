@@ -15,18 +15,9 @@ use crate::basis::{Factor, FactorId, Sector, Space, State};
 use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
+use crate::symmetry::types::PartitionOpts;
 
 use crate::ops::apply_term;
-
-/// The options of the automatic partition.
-#[derive(Clone, Default)]
-pub struct PartitionOpts {
-    /// The probe operators that must not break the subspaces: the
-    /// states their non-zero elements connect are joined into one
-    /// subspace, and a probe that moves a state out of the sectors is
-    /// rejected. Their coefficients are evaluated at time 0.
-    pub symmetry_breakers: Vec<Expr>,
-}
 
 /// A partition of the states of Fock sectors into subspaces.
 #[derive(Clone, Debug)]
@@ -381,6 +372,8 @@ mod tests {
     use crate::models::{hubbard_atom, hubbard_chain, hubbard_dimer, kanamori_cluster};
     use crate::ops::{apply_elem, occupation};
     use crate::testing::spectrum;
+
+    use super::super::types::PartitionOpts;
 
     /// The particle-number sectors of the modes of the model.
     fn particle_sectors(model: &Model) -> Vec<Sector> {

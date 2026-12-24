@@ -14,7 +14,7 @@ use crate::ops::Expr;
 
 use crate::budget::VECTOR_BUDGET;
 
-use crate::sampling::block::Limits;
+use crate::sampling::types::Limits;
 
 /// The terminator of the continued fraction of a diagonal spectrum.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

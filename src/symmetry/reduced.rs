@@ -19,7 +19,8 @@ use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::Elem;
 
-use crate::symmetry::su2::{Su2, Su2Member};
+use crate::symmetry::su2::Su2;
+use crate::symmetry::types::Su2Member;
 
 use crate::symmetry::coupling::lowering;
 
@@ -388,7 +389,7 @@ mod tests {
     use crate::blocks::BlockBasis;
     use crate::models::{KanamoriParams, Model};
     use crate::ops::Expr;
-    use crate::symmetry::su2::Su2Unit;
+    use crate::symmetry::types::Su2Unit;
 
     use crate::atomic::clebsch_gordan;
     use crate::dense::eigh;

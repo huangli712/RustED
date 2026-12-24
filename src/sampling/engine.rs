@@ -14,8 +14,8 @@ use crate::error::Error;
 use crate::ops::Expr;
 
 use crate::sampling::Call;
-use crate::sampling::block::Held;
 use crate::sampling::jump::{Jump, Places};
+use crate::sampling::types::Held;
 
 use crate::sampling::continued::spectrum;
 use crate::sampling::jump::{cached, jump_of};

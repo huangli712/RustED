@@ -18,7 +18,7 @@ use crate::ops::{Action, Expr};
 use crate::vector::inner;
 
 use crate::sampling::Call;
-use crate::sampling::block::Held;
+use crate::sampling::types::Held;
 
 use crate::sampling::block::uncountable;
 

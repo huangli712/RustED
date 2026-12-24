@@ -16,16 +16,18 @@ mod estimate;
 mod jump;
 mod parts;
 mod path;
+mod types;
 
 pub use call::{DynamicsLowOpts, DynamicsTerminator, DynamicsZeroOpts};
 pub use estimate::{SampleEstimate, StartKind};
 
-pub(crate) use block::{Held, Limits, Operators};
+pub(crate) use block::Operators;
 pub(crate) use call::{Call, Engine};
 pub(crate) use engine::{Lines, Spectrum};
 pub(crate) use jump::{Jump, Place, Places};
 pub(crate) use parts::{Kept, Part, Words};
 pub(crate) use path::Path;
+pub(crate) use types::{Held, Limits};
 
 pub(crate) use checks::{
     admitted, check_betas, check_broadening, check_frequency, check_krylov, check_whole, counted,
