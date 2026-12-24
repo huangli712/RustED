@@ -18,6 +18,7 @@ mod lattice;
 mod local;
 mod model;
 mod spin;
+mod tj;
 
 pub use exchange::Exchange;
 pub use hopping::{Hopping, bond_kinetic, lattice_current};
@@ -34,13 +35,12 @@ pub use spin::Heisenberg;
 pub use boson::spin_boson_model;
 pub use exchange::heisenberg_lattice;
 pub use holstein::holstein_cluster;
-pub use hubbard::{
-    hubbard_atom, hubbard_chain, hubbard_cluster, hubbard_dimer, hubbard_lattice, tj_lattice,
-};
+pub use hubbard::{hubbard_atom, hubbard_chain, hubbard_cluster, hubbard_dimer, hubbard_lattice};
 pub use impurity::impurity_model;
 pub use kanamori::{kanamori_cluster, kanamori_offdiag_terms};
 pub use kondo::{kondo_lattice, kondo_model};
 pub use spin::heisenberg_model;
+pub use tj::tj_lattice;
 
 pub(crate) use hopping::current_at;
 
