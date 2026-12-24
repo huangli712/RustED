@@ -11,9 +11,9 @@ use std::collections::BTreeMap;
 use fir::complex::Complex;
 
 use crate::basis::{FactorId, Space};
-use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::ops::{Elem, Expr, Term};
+use crate::thermal::ThermalState;
 
 /// The sort key of an operator string.
 type Key = Vec<(u8, usize, usize)>;

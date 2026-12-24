@@ -12,9 +12,9 @@ use fir::complex::Complex;
 
 use crate::basis::{Factor, FactorId};
 use crate::dense::Matrix;
-use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
+use crate::thermal::ThermalState;
 
 use crate::budget::DENSE_BUDGET;
 
@@ -413,15 +413,19 @@ pub fn lehmann_single(ts: &ThermalState, opts: LehmannOpts) -> Result<SinglePart
 mod tests {
     use super::*;
 
-    use std::f64::consts::PI;
+    use std::mem::size_of;
+
+    use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
     use crate::basis::{Charge, Factor, Sector, Space, Spin};
-    use crate::blocks::BlockBasis;
-    use crate::diagonalization::{DiagOpts, ThermalState};
+    use crate::blocks::{BlockBasis, Projection};
+    use crate::diagonalization::DiagOpts;
     use crate::ops::Term;
+    use crate::realtime::{EvolutionOpts, OperatorEvolution, TrackSpec};
+    use crate::thermal::ThermalState;
 
     use crate::diagonalization::diagonalize;
-    use crate::testing::{atom, empty_level, hubbard, quarter_level, thermal};
+    use crate::testing::{atom, empty_level, fock_blocks, hubbard, near, quarter_level, thermal};
 
     /// One channel `(a, a)` of the mode `a`.
     fn diagonal(a: FactorId) -> LehmannOpts {
@@ -992,5 +996,261 @@ mod tests {
             lehmann.n(FactorId::new(7)),
             Err(Error::InvalidInput(_))
         ));
+    }
+    /// The annihilator of the first of two up modes over a down mode on
+    /// heterogeneous blocks, the singly occupied states split by spin
+    /// and the doubly occupied ones together: from the two-particle
+    /// block it reaches both singly occupied blocks, one state each,
+    /// where dropping a block receiving a part of the images left
+    /// none, and the Green's function is the one of the particle-number
+    /// sectors.
+    #[test]
+    fn connect_keeps_the_part_landing_in_the_block() {
+        let ids: Vec<FactorId> = (0..3).map(FactorId::new).collect();
+        let space = Space::new(vec![
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Up,
+            },
+            Factor::Fermion {
+                site: 1,
+                orbital: 0,
+                spin: Spin::Up,
+            },
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Down,
+            },
+        ])
+        .expect("Space::new");
+        let h = Expr::new(Complex::from(0.3), vec![Elem::Number(ids[0])])
+            + Expr::new(Complex::from(-0.7), vec![Elem::Number(ids[1])])
+            + Expr::new(Complex::from(1.1), vec![Elem::Number(ids[2])]);
+        let block =
+            |charges: &[Charge]| BlockBasis::Fock(Sector::new(&space, charges).expect("sector"));
+        let blocks = vec![
+            block(&[Charge::NFermion(0)]),
+            block(&[Charge::NUp(1), Charge::NDown(0)]),
+            block(&[Charge::NUp(0), Charge::NDown(1)]),
+            block(&[Charge::NFermion(2)]),
+            block(&[Charge::NFermion(3)]),
+        ];
+        let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
+        let c = Expr::new(Complex::ONE, vec![Elem::Annihilate(ids[0])]);
+        let found = diag.connect(&c, 3, 0.0).expect("connect");
+        assert_eq!(found.iter().map(|(j, _)| *j).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!((found[0].1.nrows(), found[0].1.ncols()), (2, 3));
+        assert_eq!((found[1].1.nrows(), found[1].1.ncols()), (1, 3));
+        let opts = LehmannOpts {
+            channels: vec![(ids[0], ids[0])],
+            ..Default::default()
+        };
+        let mixed = lehmann_single(
+            &ThermalState::new(diag, 1.3).expect("thermal"),
+            opts.clone(),
+        )
+        .expect("lehmann");
+        let plain: Vec<BlockBasis> = (0..=3).map(|n| block(&[Charge::NFermion(n)])).collect();
+        let diag = diagonalize(&h, &space, &plain, &DiagOpts::default()).expect("diagonalize");
+        let sectors =
+            lehmann_single(&ThermalState::new(diag, 1.3).expect("thermal"), opts).expect("lehmann");
+        let taus = [0.0, 0.3, 0.7, 1.3];
+        let mixed = mixed.tau(0, 0, &taus).expect("tau");
+        let sectors = sectors.tau(0, 0, &taus).expect("tau");
+        assert!(near(&mixed, &sectors, 1e-14));
+    }
+
+    /// Two modes with the singly occupied sector split into its
+    /// symmetric and its antisymmetric state: a projected block holds
+    /// fewer states than its sector. `connected` covers the blocks
+    /// `connect` lists through the states the transforms are made of,
+    /// and the Lehmann representation is the one of the particle-number
+    /// sectors. The Hamiltonian keeps the symmetry of the split.
+    #[test]
+    fn projected_blocks_of_reduced_dimension_connect() {
+        let ids: Vec<FactorId> = (0..2).map(FactorId::new).collect();
+        let space = Space::new(vec![
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Up,
+            },
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Down,
+            },
+        ])
+        .expect("Space::new");
+        let (eps, t) = (Complex::from(0.5), Complex::from(0.8));
+        let h = Expr::new(eps, vec![Elem::Number(ids[0])])
+            + Expr::new(eps, vec![Elem::Number(ids[1])])
+            + Expr::new(t, vec![Elem::Create(ids[0]), Elem::Annihilate(ids[1])])
+            + Expr::new(t, vec![Elem::Create(ids[1]), Elem::Annihilate(ids[0])]);
+        let one = Sector::new(&space, &[Charge::NFermion(1)]).expect("sector");
+        let root = Complex::from(FRAC_1_SQRT_2);
+        let split = |sign: f64| {
+            let transform = Matrix::from_vec(2, 1, vec![root, root.scale(sign)]);
+            BlockBasis::Projected(Projection::new(one.clone(), transform).expect("projection"))
+        };
+        let blocks = vec![
+            BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(0)]).expect("sector")),
+            split(1.0),
+            split(-1.0),
+            BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(2)]).expect("sector")),
+        ];
+        let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
+        let mut ops = Vec::new();
+        for &id in &ids {
+            ops.push(Expr::new(Complex::ONE, vec![Elem::Annihilate(id)]));
+            ops.push(Expr::new(Complex::ONE, vec![Elem::Create(id)]));
+        }
+        for source in 0..blocks.len() {
+            let listed = diag.connected(source, &ops, 0.0).expect("connected");
+            for (op, targets) in ops.iter().zip(&listed) {
+                let found: Vec<usize> = diag
+                    .connect(op, source, 0.0)
+                    .expect("connect")
+                    .iter()
+                    .map(|(j, _)| *j)
+                    .collect();
+                assert!(
+                    found.iter().all(|j| targets.contains(j)),
+                    "the block {source}: {targets:?} do not cover {found:?}"
+                );
+            }
+        }
+        // a creation operator from the empty state reaches both projected blocks
+        assert_eq!(diag.connected(0, &ops, 0.0).expect("connected")[1], [1, 2]);
+        let opts = LehmannOpts {
+            channels: vec![(ids[0], ids[0]), (ids[1], ids[1]), (ids[0], ids[1])],
+            ..Default::default()
+        };
+        let mixed = lehmann_single(
+            &ThermalState::new(diag, 1.0).expect("thermal"),
+            opts.clone(),
+        )
+        .expect("lehmann");
+        let plain: Vec<BlockBasis> = (0..=2)
+            .map(|n| BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(n)]).expect("sector")))
+            .collect();
+        let diag = diagonalize(&h, &space, &plain, &DiagOpts::default()).expect("diagonalize");
+        let sectors =
+            lehmann_single(&ThermalState::new(diag, 1.0).expect("thermal"), opts).expect("lehmann");
+        let taus = [0.0, 0.4, 1.0];
+        for (a, b) in [(0, 0), (1, 1), (0, 1)] {
+            assert!(near(
+                &mixed.tau(a, b, &taus).expect("tau"),
+                &sectors.tau(a, b, &taus).expect("tau"),
+                1e-14
+            ));
+        }
+    }
+
+    /// A quench to the initial Hamiltonian is the equilibrium Lehmann
+    /// representation: `|Delta|^2 <= 1e-18` for every pair of times,
+    /// and a conserved observable stays constant.
+    #[test]
+    fn no_quench_is_the_lehmann_representation() {
+        let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
+        let blocks = fock_blocks(&space);
+        let (dt, beta, nt) = (0.25, 8.0, 6);
+        let modes = [FactorId::new(0), FactorId::new(3)];
+        let number = Expr::new(Complex::ONE, vec![Elem::Number(modes[0])]);
+        let tracked = TrackSpec {
+            modes: &modes,
+            observables: std::slice::from_ref(&number),
+        };
+        let evo = OperatorEvolution::quench(
+            &h,
+            &h,
+            nt,
+            &space,
+            &blocks,
+            tracked,
+            &EvolutionOpts::new(dt, beta),
+        )
+        .expect("evolution");
+        let state = thermal(&h, &space, beta);
+        let lehmann = lehmann_single(
+            &state,
+            LehmannOpts {
+                channels: modes.iter().map(|mode| (*mode, *mode)).collect(),
+                ..Default::default()
+            },
+        )
+        .expect("lehmann");
+        for (k, &mode) in modes.iter().enumerate() {
+            for n in 0..=nt {
+                for np in 0..=nt {
+                    let t = (n as f64 - np as f64) * dt;
+                    let g = evo.greens_gtr(mode, n, np).expect("gtr");
+                    let expected = lehmann.greens_gtr(k, k, &[t]).expect("gtr")[0];
+                    assert!((g - expected).abs_sqr() <= 1e-18, "G^>({n}, {np})");
+                    let l = evo.greens_les(mode, n, np).expect("les");
+                    let expected = lehmann.greens_les(k, k, &[t]).expect("les")[0];
+                    assert!((l - expected).abs_sqr() <= 1e-18, "G^<({n}, {np})");
+                    let r = evo.greens_ret(mode, n, np).expect("ret");
+                    if np <= n {
+                        let expected = lehmann.greens_ret(k, k, &[t]).expect("ret")[0];
+                        assert!((r - expected).abs_sqr() <= 1e-18, "G^R({n}, {np})");
+                    } else {
+                        assert_eq!(r, Complex::ZERO);
+                    }
+                }
+            }
+        }
+        let occupation = state.n(modes[0]).expect("n");
+        for n in 0..=nt {
+            let gap = (evo.expectation(0, n).expect("n") - Complex::from(occupation)).abs();
+            assert!(gap < 1e-13, "n at {n}: {gap:.3e}");
+        }
+        let full = (nt + 1) * 3 * space.dim() * space.dim() * size_of::<Complex>();
+        assert!(evo.history_bytes() < full / 2, "{}", evo.history_bytes());
+    }
+
+    /// At `t = 0` the mixed branches are the imaginary-time Green's
+    /// function: `G^{t tau}(0, tau) = G(tau)` and
+    /// `G^{tau t}(tau, 0) = -G(beta - tau)`.
+    #[test]
+    fn at_zero_time_the_mixed_branches_are_lehmann() {
+        let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
+        let (dt, beta, nt) = (0.25, 8.0, 2);
+        let mode = FactorId::new(0);
+        let evo = OperatorEvolution::quench(
+            &h,
+            &h,
+            nt,
+            &space,
+            &fock_blocks(&space),
+            TrackSpec {
+                modes: std::slice::from_ref(&mode),
+                observables: &[],
+            },
+            &EvolutionOpts::new(dt, beta),
+        )
+        .expect("evolution");
+        let lehmann = lehmann_single(
+            &thermal(&h, &space, beta),
+            LehmannOpts {
+                channels: vec![(mode, mode)],
+                ..Default::default()
+            },
+        )
+        .expect("lehmann");
+        let grid: Vec<f64> = (0..=40).map(|k| beta * k as f64 / 40.0).collect();
+        let backward: Vec<f64> = grid.iter().map(|x| beta - x).collect();
+        let forward = lehmann.tau(0, 0, &grid).expect("tau");
+        let backward = lehmann.tau(0, 0, &backward).expect("tau");
+        for (k, &tau) in grid.iter().enumerate() {
+            let found = evo.greens_mixed(mode, 0, tau).expect("mixed");
+            let missed = (found - forward[k]).abs();
+            assert!(missed <= 1e-12, "tau {tau}: {missed}");
+            let found = evo.greens_mixed_transpose(mode, 0, tau).expect("mixed");
+            let missed = (found + backward[k]).abs();
+            assert!(missed <= 1e-12, "tau {tau}: {missed}");
+        }
     }
 }
