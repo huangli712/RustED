@@ -5,7 +5,8 @@
 // Purpose : atomic shell configurations and Slater integral layout
 //
 
-use crate::atomic::coulomb::{CoulombTensor, InterShell, SlaterShell, SlaterShells};
+use crate::atomic::coulomb::CoulombTensor;
+use crate::atomic::types::{InterShell, SlaterShell, SlaterShells};
 use crate::error::Error;
 
 /// The atomic data of a configuration of an element, read from the

@@ -13,11 +13,13 @@ mod data;
 mod field;
 mod shell;
 mod table;
+mod types;
 mod wybourne;
 
 pub use configuration::ElementShells;
-pub use coulomb::{CoulombTensor, InterShell, SlaterShell, SlaterShells};
+pub use coulomb::CoulombTensor;
 pub use field::CrystalField;
+pub use types::{InterShell, SlaterShell, SlaterShells};
 pub use wybourne::Wybourne;
 
 pub use angular::{clebsch_gordan, gaunt, wigner_3j};
