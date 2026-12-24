@@ -32,7 +32,7 @@ use crate::krylov::tridiagonalize;
 use crate::sampling::{admitted, check_krylov, check_whole, jump_of};
 use crate::vector::{inner, project};
 
-use crate::greens::lehmann::kept;
+use crate::greens::single::kept;
 
 /// The options of the single-particle Lehmann representation over the
 /// low states.

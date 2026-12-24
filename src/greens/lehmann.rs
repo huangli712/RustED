@@ -6,19 +6,13 @@
 //           imaginary-time axis
 //
 
-use std::collections::BTreeSet;
-
 use fir::complex::Complex;
 
-use crate::basis::{Factor, FactorId};
+use crate::basis::FactorId;
 use crate::dense::Matrix;
 use crate::error::Error;
-use crate::ops::{Elem, Expr};
-use crate::thermal::ThermalState;
 
 use crate::budget::DENSE_BUDGET;
-
-use crate::budget::{dense, ensure};
 
 #[cfg(feature = "parallel")]
 use crate::parallel::par_map;
@@ -271,144 +265,6 @@ impl SingleParticleGreen {
     }
 }
 
-/// The elementwise product `a_ij conj(b_ij)`.
-fn hadamard_conj(a: &Matrix, b: &Matrix) -> Matrix {
-    let mut out = Matrix::zeros_shape(a.nrows(), a.ncols());
-    for i in 0..a.nrows() {
-        for j in 0..a.ncols() {
-            out.set(i, j, a.get(i, j) * b.get(i, j).conj());
-        }
-    }
-    out
-}
-
-/// The `matrix` when it holds a non-zero element, `None` otherwise: a
-/// kernel of zeros is not kept.
-pub(super) fn kept(matrix: Matrix) -> Option<Matrix> {
-    (!matrix.raw().iter().all(|z| *z == Complex::ZERO)).then_some(matrix)
-}
-
-/// The single-particle Lehmann representation of the thermal state
-/// `ts` on the channels of `opts`:
-/// `G_ab(tau) = -(1/Z_shift) sum_{mn} e^{-(beta - tau)(E_m - E_min)}
-/// e^{-tau (E_n - E_min)} <m|c_a|n><n|c^dag_b|m>`.
-///
-/// The kernels are billed before they are built, by the pairs of
-/// blocks both operators of a channel connect; a channel keeps no
-/// kernel on a pair of blocks without both of its links there or with
-/// a kernel that vanishes on it.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` for a channel naming a mode that is
-/// not a fermion, `Error::CapacityExceeded` when the kernels need more
-/// than the budget of `opts`, and the errors of `Diagonalized::connect`.
-pub fn lehmann_single(ts: &ThermalState, opts: LehmannOpts) -> Result<SingleParticleGreen, Error> {
-    let diag = ts.diagonalized();
-    let mut modes: Vec<FactorId> = Vec::new();
-    for (a, b) in &opts.channels {
-        for id in [*a, *b] {
-            // the representation is fermionic: its Matsubara transform and
-            // its time ordering are those of the fermions
-            if id.index() >= diag.space.n_factors()
-                || !matches!(diag.space.factor(id), Factor::Fermion { .. })
-            {
-                return Err(Error::InvalidInput(format!(
-                    "lehmann_single: the mode {} is not a fermion",
-                    id.index()
-                )));
-            }
-            if !modes.contains(&id) {
-                modes.push(id);
-            }
-        }
-    }
-    let index = |id: FactorId| modes.iter().position(|m| *m == id).expect("a listed mode");
-    let channels: Vec<(usize, usize)> = opts
-        .channels
-        .iter()
-        .map(|(a, b)| (index(*a), index(*b)))
-        .collect();
-    let ops: Vec<Expr> = modes
-        .iter()
-        .map(|id| Expr::new(Complex::ONE, vec![Elem::Annihilate(*id)]))
-        .collect();
-
-    // The kernels of the channels, and the links of the block that
-    // takes most of them.
-    let mut kernels = 0usize;
-    let mut transient = 0usize;
-    for (source, block) in diag.blocks().iter().enumerate() {
-        let connected = diag.connected(source, &ops, 0.0)?;
-        let bytes: Vec<Vec<usize>> = connected
-            .iter()
-            .map(|targets| {
-                targets
-                    .iter()
-                    .map(|&target| dense(diag.blocks()[target].basis.len(), block.basis.len(), 1))
-                    .collect()
-            })
-            .collect();
-        for (a, b) in &channels {
-            for (target, bytes) in connected[*a].iter().zip(&bytes[*a]) {
-                if connected[*b].contains(target) {
-                    kernels = kernels.saturating_add(*bytes);
-                }
-            }
-        }
-        let of_block: usize = bytes.iter().flatten().sum();
-        transient = transient.max(of_block);
-    }
-    ensure(kernels.saturating_add(transient), opts.budget)?;
-
-    let mut pairs = Vec::new();
-    for (source, block) in diag.blocks().iter().enumerate() {
-        let mut links: Vec<Vec<(usize, Matrix)>> = Vec::new();
-        for op in &ops {
-            links.push(diag.connect(op, source, 0.0)?);
-        }
-        let targets: BTreeSet<usize> = links.iter().flatten().map(|(j, _)| *j).collect();
-        for target in targets {
-            // the link of an operator to the target block, `None` without
-            // one: the links are used where they are
-            let link = |mode: usize| {
-                links[mode]
-                    .iter()
-                    .find(|(j, _)| *j == target)
-                    .map(|(_, m)| m)
-            };
-            // the kernel of a channel, kept with a non-zero element only
-            let kernel = |a: usize, b: usize| match (link(a), link(b)) {
-                (Some(left), Some(right)) => kept(hadamard_conj(left, right)),
-                _ => None,
-            };
-            let kernels: Vec<Option<Matrix>> =
-                channels.iter().map(|&(a, b)| kernel(a, b)).collect();
-            // a pair no channel connects is left out
-            if kernels.iter().all(Option::is_none) {
-                continue;
-            }
-            pairs.push(Pair {
-                rows: diag.blocks()[target]
-                    .evals
-                    .iter()
-                    .map(|e| e - diag.emin)
-                    .collect(),
-                cols: block.evals.iter().map(|e| e - diag.emin).collect(),
-                row_masked: ts.mask(target).to_vec(),
-                col_masked: ts.mask(source).to_vec(),
-                kernels,
-            });
-        }
-    }
-    Ok(SingleParticleGreen {
-        beta: ts.beta(),
-        z_shift: ts.shifted_partition_function(),
-        modes,
-        channels,
-        pairs,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -420,11 +276,13 @@ mod tests {
     use crate::basis::{Charge, Factor, Sector, Space, Spin};
     use crate::blocks::{BlockBasis, Projection};
     use crate::diagonalization::DiagOpts;
-    use crate::ops::Term;
+    use crate::ops::{Elem, Expr, Term};
     use crate::realtime::{EvolutionOpts, OperatorEvolution, TrackSpec};
     use crate::thermal::ThermalState;
 
     use crate::diagonalization::diagonalize;
+    use crate::greens::single::lehmann_single;
+
     use crate::testing::{atom, empty_level, fock_blocks, hubbard, near, quarter_level, thermal};
 
     /// One channel `(a, a)` of the mode `a`.
@@ -709,6 +567,7 @@ mod tests {
             assert_eq!(found, expected);
         }
     }
+
     /// A masked state is no origin of a trace and counts with the weight
     /// zero where both ends are weighted: the single level with
     /// `e^{-beta eps} = 1/4` truncated at `0.3` loses `0.2`, and
@@ -997,6 +856,7 @@ mod tests {
             Err(Error::InvalidInput(_))
         ));
     }
+
     /// The annihilator of the first of two up modes over a down mode on
     /// heterogeneous blocks, the singly occupied states split by spin
     /// and the doubly occupied ones together: from the two-particle
