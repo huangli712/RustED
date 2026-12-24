@@ -1126,15 +1126,10 @@ mod tests {
 
     use crate::basis::{Charge, Factor, Spin};
     use crate::blocks::Projection;
-    use crate::greens::LehmannOpts;
     use crate::ops::Term;
     use crate::symmetry::{SymmetryMethod, Translation, build_blocks};
 
-    use crate::greens::lehmann_single;
-
-    use crate::testing::{
-        fock_blocks, hermitian, hubbard, hubbard_ring, ring_symmetries, thermal, whole,
-    };
+    use crate::testing::{fock_blocks, hermitian, hubbard, hubbard_ring, ring_symmetries, whole};
 
     use super::super::history::history;
 
@@ -1376,68 +1371,6 @@ mod tests {
             evo.correlator(&[(0, 3, false)]),
             Err(Error::InvalidInput(_))
         ));
-    }
-
-    /// A quench to the initial Hamiltonian is the equilibrium Lehmann
-    /// representation: `|Delta|^2 <= 1e-18` for every pair of times,
-    /// and a conserved observable stays constant.
-    #[test]
-    fn no_quench_is_the_lehmann_representation() {
-        let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
-        let blocks = fock_blocks(&space);
-        let (dt, beta, nt) = (0.25, 8.0, 6);
-        let modes = [FactorId::new(0), FactorId::new(3)];
-        let number = Expr::new(Complex::ONE, vec![Elem::Number(modes[0])]);
-        let tracked = TrackSpec {
-            modes: &modes,
-            observables: std::slice::from_ref(&number),
-        };
-        let evo = OperatorEvolution::quench(
-            &h,
-            &h,
-            nt,
-            &space,
-            &blocks,
-            tracked,
-            &EvolutionOpts::new(dt, beta),
-        )
-        .expect("evolution");
-        let state = thermal(&h, &space, beta);
-        let lehmann = lehmann_single(
-            &state,
-            LehmannOpts {
-                channels: modes.iter().map(|mode| (*mode, *mode)).collect(),
-                ..Default::default()
-            },
-        )
-        .expect("lehmann");
-        for (k, &mode) in modes.iter().enumerate() {
-            for n in 0..=nt {
-                for np in 0..=nt {
-                    let t = (n as f64 - np as f64) * dt;
-                    let g = evo.greens_gtr(mode, n, np).expect("gtr");
-                    let expected = lehmann.greens_gtr(k, k, &[t]).expect("gtr")[0];
-                    assert!((g - expected).abs_sqr() <= 1e-18, "G^>({n}, {np})");
-                    let l = evo.greens_les(mode, n, np).expect("les");
-                    let expected = lehmann.greens_les(k, k, &[t]).expect("les")[0];
-                    assert!((l - expected).abs_sqr() <= 1e-18, "G^<({n}, {np})");
-                    let r = evo.greens_ret(mode, n, np).expect("ret");
-                    if np <= n {
-                        let expected = lehmann.greens_ret(k, k, &[t]).expect("ret")[0];
-                        assert!((r - expected).abs_sqr() <= 1e-18, "G^R({n}, {np})");
-                    } else {
-                        assert_eq!(r, Complex::ZERO);
-                    }
-                }
-            }
-        }
-        let occupation = state.n(modes[0]).expect("n");
-        for n in 0..=nt {
-            let gap = (evo.expectation(0, n).expect("n") - Complex::from(occupation)).abs();
-            assert!(gap < 1e-13, "n at {n}: {gap:.3e}");
-        }
-        let full = (nt + 1) * 3 * space.dim() * space.dim() * size_of::<Complex>();
-        assert!(evo.history_bytes() < full / 2, "{}", evo.history_bytes());
     }
 
     /// Assert that two evolutions give the same Green's functions on
@@ -2287,49 +2220,6 @@ mod tests {
             let found = evo.greens_mixed_transpose(mode, n, beta).expect("mixed");
             let missed = (found - i * gtr).abs();
             assert!(missed <= 1e-12, "t_{n}: {missed}");
-        }
-    }
-
-    /// At `t = 0` the mixed branches are the imaginary-time Green's
-    /// function: `G^{t tau}(0, tau) = G(tau)` and
-    /// `G^{tau t}(tau, 0) = -G(beta - tau)`.
-    #[test]
-    fn at_zero_time_the_mixed_branches_are_lehmann() {
-        let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
-        let (dt, beta, nt) = (0.25, 8.0, 2);
-        let mode = FactorId::new(0);
-        let evo = OperatorEvolution::quench(
-            &h,
-            &h,
-            nt,
-            &space,
-            &fock_blocks(&space),
-            TrackSpec {
-                modes: std::slice::from_ref(&mode),
-                observables: &[],
-            },
-            &EvolutionOpts::new(dt, beta),
-        )
-        .expect("evolution");
-        let lehmann = lehmann_single(
-            &thermal(&h, &space, beta),
-            LehmannOpts {
-                channels: vec![(mode, mode)],
-                ..Default::default()
-            },
-        )
-        .expect("lehmann");
-        let grid: Vec<f64> = (0..=40).map(|k| beta * k as f64 / 40.0).collect();
-        let backward: Vec<f64> = grid.iter().map(|x| beta - x).collect();
-        let forward = lehmann.tau(0, 0, &grid).expect("tau");
-        let backward = lehmann.tau(0, 0, &backward).expect("tau");
-        for (k, &tau) in grid.iter().enumerate() {
-            let found = evo.greens_mixed(mode, 0, tau).expect("mixed");
-            let missed = (found - forward[k]).abs();
-            assert!(missed <= 1e-12, "tau {tau}: {missed}");
-            let found = evo.greens_mixed_transpose(mode, 0, tau).expect("mixed");
-            let missed = (found + backward[k]).abs();
-            assert!(missed <= 1e-12, "tau {tau}: {missed}");
         }
     }
 

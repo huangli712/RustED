@@ -37,7 +37,7 @@ pub(super) const LEFT: f64 = 1e-10;
 /// `homes[p]` the parent of the block `p` among them and `parents[p]`
 /// the positions of its states in the union.
 #[derive(Clone, Debug)]
-pub(super) struct Layout {
+pub(crate) struct Layout {
     /// The non-empty blocks, in the order the pairs of a history name
     /// them.
     pub(super) blocks: Vec<BlockBasis>,
@@ -64,7 +64,7 @@ impl Layout {
     /// Returns `Error::InvalidInput` for a block without a state, for a
     /// block that is not a Fock sector or for blocks that overlap or
     /// leave states out.
-    pub(super) fn new(blocks: &[BlockBasis], space: &Space) -> Result<Layout, Error> {
+    pub(crate) fn new(blocks: &[BlockBasis], space: &Space) -> Result<Layout, Error> {
         check_blocks(blocks, "OperatorEvolution")?;
         if blocks
             .iter()
@@ -245,7 +245,7 @@ fn twice(blocks: &[BlockBasis]) -> bool {
 }
 
 /// The Hamiltonian of a step on the blocks of a layout.
-pub(super) enum Step {
+pub(crate) enum Step {
     /// The diagonal blocks of a step that keeps the blocks; `whole`
     /// tells whether the matrix on the union stood beside them while
     /// they were read.
@@ -260,7 +260,7 @@ impl Step {
     /// The step of the matrix `a` on the union of the Fock blocks of
     /// the `layout`: its diagonal blocks when it keeps the blocks, the
     /// matrix itself when it mixes them.
-    pub(super) fn of_matrix(a: Matrix, layout: &Layout) -> Step {
+    pub(crate) fn of_matrix(a: Matrix, layout: &Layout) -> Step {
         if layout.is_block_diagonal(&a) {
             Step::Kept {
                 blocks: (0..layout.len()).map(|p| layout.block(&a, p, p)).collect(),
@@ -320,7 +320,7 @@ pub(super) struct Steps<F> {
 
 /// The propagator of a distinct step Hamiltonian: block by block when
 /// the step Hamiltonian keeps the blocks, that copy alone is kept.
-pub(super) enum Propagator {
+pub(crate) enum Propagator {
     /// `exp(-i h dt)` on each block.
     Blocks(Vec<Matrix>),
 
@@ -331,7 +331,7 @@ pub(super) enum Propagator {
 impl Propagator {
     /// `exp(-i h dt)` on the whole union: the blocks placed on the
     /// layout.
-    pub(super) fn on(&self, layout: &Layout) -> Cow<'_, Matrix> {
+    pub(crate) fn on(&self, layout: &Layout) -> Cow<'_, Matrix> {
         match self {
             Propagator::Blocks(blocks) => Cow::Owned(layout.embed(blocks)),
             Propagator::Dense(whole) => Cow::Borrowed(whole),
@@ -403,7 +403,7 @@ pub(crate) fn cumulative(
 
 /// `exp(-i h dt)` for the Hamiltonian of a step: block by block when it
 /// keeps the blocks, on the whole union when it mixes them.
-pub(super) fn propagator(step: &Step, dt: f64) -> Result<Propagator, Error> {
+pub(crate) fn propagator(step: &Step, dt: f64) -> Result<Propagator, Error> {
     let spectral = |m: &Matrix| -> Result<Matrix, Error> {
         let (evals, evecs) = eigh(m)?;
         let mut phase = Matrix::zeros(m.nrows());
