@@ -16,16 +16,6 @@ use crate::sampling::{Held, Limits, Path, StartKind};
 
 use crate::sampling::{over, path, sample_peak, small_problem, uncountable};
 
-/// The number of the start vectors of a block of `dim` states: the
-/// `samples` of a random start, the states of the block for a basis
-/// start.
-pub(crate) fn samples_of(dim: usize, start: StartKind, samples: usize) -> usize {
-    match start {
-        StartKind::Random => samples,
-        StartKind::Basis => dim,
-    }
-}
-
 /// What one start vector adds to the sums of a thermal estimate, per
 /// inverse temperature, on the scale of its `shift`: the rows of
 /// `observables + 4` numbers. The partition function
@@ -53,6 +43,38 @@ pub(crate) struct Temperatures<'a> {
 
     /// Their halves, `beta / 2`.
     pub(crate) halves: &'a [f64],
+}
+
+/// What the draws of one block need to be admitted.
+pub(crate) struct Plan {
+    /// The states of the block.
+    pub(crate) dim: usize,
+
+    /// The Krylov vectors one start vector takes at most.
+    pub(crate) krylov: usize,
+
+    /// The inverse temperatures.
+    pub(crate) betas: usize,
+
+    /// The observables, without the Hamiltonian.
+    pub(crate) observables: usize,
+
+    /// The images of one start vector: the observables and what else it
+    /// keeps.
+    pub(crate) images: usize,
+
+    /// The start vectors of the block.
+    pub(crate) samples: usize,
+}
+
+/// The number of the start vectors of a block of `dim` states: the
+/// `samples` of a random start, the states of the block for a basis
+/// start.
+pub(crate) fn samples_of(dim: usize, start: StartKind, samples: usize) -> usize {
+    match start {
+        StartKind::Random => samples,
+        StartKind::Basis => dim,
+    }
 }
 
 /// The bytes one start vector adds to the records kept for the
@@ -174,28 +196,6 @@ pub(crate) fn stratified(
         }
     }
     variances
-}
-
-/// What the draws of one block need to be admitted.
-pub(crate) struct Plan {
-    /// The states of the block.
-    pub(crate) dim: usize,
-
-    /// The Krylov vectors one start vector takes at most.
-    pub(crate) krylov: usize,
-
-    /// The inverse temperatures.
-    pub(crate) betas: usize,
-
-    /// The observables, without the Hamiltonian.
-    pub(crate) observables: usize,
-
-    /// The images of one start vector: the observables and what else it
-    /// keeps.
-    pub(crate) images: usize,
-
-    /// The start vectors of the block.
-    pub(crate) samples: usize,
 }
 
 /// Admit the draws of a block of the `plan` within the `budget` and the

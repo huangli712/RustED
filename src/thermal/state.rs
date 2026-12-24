@@ -355,10 +355,19 @@ mod tests {
 
     use fir::rng::{Rng as _, Xorshift64};
 
-    use crate::basis::{Factor, Sector, Space, Spin};
-    use crate::diagonalization::{DiagOpts, diagonalize};
+    use crate::basis::{Charge, Factor, Sector, Space, Spin};
+    use crate::blocks::Parity;
+    use crate::diagonalization::{DiagOpts, diagonalize, diagonalize_lowest, diagonalize_thermal};
+    use crate::krylov::{EigenMethod, EigensolverOpts};
+    use crate::symmetry::{SymmetryMethod, Translation, Z2};
 
     use crate::entanglement::reduced_thermal;
+    use crate::symmetry::build_blocks;
+    use crate::testing::{
+        against_replay, agree_lowest, agree_within, dense_spectrum, distinct, fock_blocks,
+        hubbard_ring, kept, multiplets_of, replay, ring_particle_hole, ring_symmetries,
+        ring_translation, spectra, structured, total_number,
+    };
     use crate::testing::{atom, hermitian, hubbard, mixed_blocks, quarter_level, thermal};
 
     /// The Hubbard atom: `Z`, `n_up = n_down` and `d` against the
@@ -682,6 +691,7 @@ mod tests {
             .sum();
         assert!((-z.ln() / beta - free).abs() < 1e-12);
     }
+
     /// `<v|a|v>` for the dense `a` and the vector `v`.
     fn quadratic(a: &Matrix, v: &[Complex]) -> Complex {
         (0..a.nrows())
@@ -1113,5 +1123,4 @@ mod tests {
             );
         }
     }
-
 }
