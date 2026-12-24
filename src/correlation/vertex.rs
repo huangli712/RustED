@@ -8,9 +8,9 @@
 use fir::complex::Complex;
 
 use crate::correlation::{TwoParticle, TwoParticleModes, TwoParticleOpts};
-use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::greens::{LehmannOpts, SingleParticleGreen};
+use crate::thermal::ThermalState;
 
 use crate::budget::DENSE_BUDGET;
 

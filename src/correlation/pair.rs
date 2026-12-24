@@ -15,9 +15,9 @@ use fir::combinatorics::permutation_sign;
 
 use crate::basis::{Factor, FactorId, Space};
 use crate::correlation::chains::Links;
-use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
+use crate::thermal::ThermalState;
 
 use crate::budget::DENSE_BUDGET;
 
@@ -458,8 +458,8 @@ mod tests {
     use crate::basis::Spin;
     use crate::dense::Matrix;
 
-    use crate::diagonalization::TruncatedThermal;
     use crate::models::hubbard_chain;
+    use crate::thermal::TruncatedThermal;
 
     use crate::testing::{gauss, ordered_diagonal, thermal};
 

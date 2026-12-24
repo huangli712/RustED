@@ -12,9 +12,10 @@ use fir::complex::Complex;
 
 use crate::basis::Factor;
 use crate::dense::Matrix;
-use crate::diagonalization::{Diagonalized, ThermalState};
+use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
+use crate::thermal::ThermalState;
 
 use crate::correlation::chains::{leading, leading_pairs, leading_to};
 

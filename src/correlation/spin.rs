@@ -9,9 +9,9 @@
 use fir::complex::Complex;
 
 use crate::basis::FactorId;
-use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
+use crate::thermal::ThermalState;
 
 use crate::ops::{spin_of, spin_sz};
 

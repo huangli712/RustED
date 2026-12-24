@@ -14,9 +14,10 @@ use fir::complex::Complex;
 
 use crate::basis::{Factor, Space};
 use crate::dense::Matrix;
-use crate::diagonalization::{Diagonalized, ThermalState};
+use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
+use crate::thermal::ThermalState;
 
 /// The blocks an operator leads to from one block, with the matrix
 /// elements between the eigenstates of the two blocks.

@@ -10,9 +10,9 @@ use fir::complex::Complex;
 
 use crate::basis::{Factor, FactorId};
 use crate::correlation::chains::{Chain, Links};
-use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
+use crate::thermal::ThermalState;
 
 use crate::budget::DENSE_BUDGET;
 

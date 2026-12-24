@@ -11,9 +11,9 @@ use std::f64::consts::PI;
 use fir::complex::Complex;
 
 use crate::correlation::chains::Chain;
-use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::ops::Expr;
+use crate::thermal::ThermalState;
 
 use crate::budget::DENSE_BUDGET;
 
