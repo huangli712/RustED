@@ -12,6 +12,7 @@ pub(crate) mod draw;
 mod ftlm;
 mod ltlm;
 mod state;
+pub(crate) mod stratified;
 mod tpq;
 
 pub use ftlm::{Ftlm, FtlmOpts, FtlmPart, ftlm_merge, ftlm_part, ftlm_tail};

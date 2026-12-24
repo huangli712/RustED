@@ -20,7 +20,8 @@ use crate::krylov::{tridiagonalize, tridiagonalize_free};
 use crate::vector::{inner, normalize};
 
 use crate::sampling::{Held, Operators, Path, StartKind};
-use crate::thermal::draw::{Draw, Plan, Temperatures};
+use crate::thermal::draw::{Plan, Temperatures};
+use crate::thermal::stratified::Draw;
 use crate::thermal::tpq::types::{TpqCall, TpqState, TpqTaken};
 
 use crate::sampling::gaussian_start;

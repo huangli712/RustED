@@ -14,7 +14,7 @@ use crate::sampling::SampleEstimate;
 use crate::thermal::tpq::types::{Row, TpqTaken};
 
 use crate::sampling::uncountable;
-use crate::thermal::draw::{quantities, rescaled, stratified, stratum_totals};
+use crate::thermal::stratified::{quantities, rescaled, stratified, stratum_totals};
 
 /// The estimates at every inverse temperature: the reference energy
 /// `E_0`, the lowest Ritz value met; the sums of every block rescaled to

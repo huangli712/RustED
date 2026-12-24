@@ -21,8 +21,9 @@ use crate::krylov::{tridiagonalize_deflated, tridiagonalize_free};
 use crate::vector::{inner, project};
 
 use crate::sampling::{Held, Operators, Path};
-use crate::thermal::draw::{Draw, Plan, Temperatures};
+use crate::thermal::draw::{Plan, Temperatures};
 use crate::thermal::ltlm::types::{LowState, LtlmCall, LtlmTaken};
+use crate::thermal::stratified::Draw;
 
 use crate::sampling::gaussian_start;
 use crate::thermal::draw::{admit_draws, draw_all, refused};

@@ -15,7 +15,7 @@ use crate::ops::Expr;
 use crate::budget::VECTOR_BUDGET;
 
 use crate::sampling::{Limits, SampleEstimate, StartKind};
-use crate::thermal::draw::Draw;
+use crate::thermal::stratified::Draw;
 
 /// The options of the canonical thermal pure quantum states.
 #[derive(Clone, Debug, PartialEq)]
