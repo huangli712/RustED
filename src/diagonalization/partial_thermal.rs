@@ -584,8 +584,9 @@ mod tests {
 
     use crate::basis::{Charge, Factor, FactorId, Sector, Spin};
     use crate::blocks::Projection;
-    use crate::diagonalization::{DiagOpts, Diagonalized, ThermalState};
+    use crate::diagonalization::{DiagOpts, Diagonalized};
     use crate::ops::{Elem, Term};
+    use crate::thermal::ThermalState;
 
     use crate::dense::{Matrix, eigh};
     use crate::diagonalization::diagonalize;

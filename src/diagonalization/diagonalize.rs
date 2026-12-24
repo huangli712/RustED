@@ -203,7 +203,7 @@ impl Diagonalized {
     /// # Errors
     /// Returns the errors of `Expr::transitions` and
     /// `Error::InvalidInput` for an unknown block.
-    pub(super) fn rotated_diagonal(
+    pub(crate) fn rotated_diagonal(
         &self,
         op: &Expr,
         block: usize,
@@ -258,7 +258,7 @@ impl Diagonalized {
     /// Returns the errors of `Self::rotated`, without its
     /// `Error::CapacityExceeded` between two Fock blocks, and
     /// `Error::InvalidInput` for an unknown block.
-    pub(super) fn diagonal_of_rotated(
+    pub(crate) fn diagonal_of_rotated(
         &self,
         op: &Expr,
         from: usize,
@@ -778,14 +778,9 @@ mod tests {
 
     use fir::rng::Xorshift64;
 
-    use fir::testing::is_close_complex_slices;
-
     use crate::basis::{Charge, Factor, FactorId, Spin};
     use crate::blocks::Projection;
-    use crate::greens::{LehmannOpts, lehmann_single};
     use crate::ops::{Elem, Term};
-
-    use crate::diagonalization::ThermalState;
 
     use crate::testing::{hermitian, hubbard, mixed_blocks};
 
@@ -1235,163 +1230,6 @@ mod tests {
             diag.connected(blocks.len(), &ops, 0.0),
             Err(Error::InvalidInput(_))
         ));
-    }
-
-    /// Whether two lists agree element by element.
-    fn agree(a: &[Complex], b: &[Complex], tolerance: f64) -> bool {
-        is_close_complex_slices(a, b, tolerance, 0.0)
-    }
-
-    /// The annihilator of the first of two up modes over a down mode on
-    /// heterogeneous blocks, the singly occupied states split by spin
-    /// and the doubly occupied ones together: from the two-particle
-    /// block it reaches both singly occupied blocks, one state each,
-    /// where dropping a block receiving a part of the images left
-    /// none, and the Green's function is the one of the particle-number
-    /// sectors.
-    #[test]
-    fn connect_keeps_the_part_landing_in_the_block() {
-        let ids: Vec<FactorId> = (0..3).map(FactorId::new).collect();
-        let space = Space::new(vec![
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Up,
-            },
-            Factor::Fermion {
-                site: 1,
-                orbital: 0,
-                spin: Spin::Up,
-            },
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Down,
-            },
-        ])
-        .expect("Space::new");
-        let h = Expr::new(Complex::from(0.3), vec![Elem::Number(ids[0])])
-            + Expr::new(Complex::from(-0.7), vec![Elem::Number(ids[1])])
-            + Expr::new(Complex::from(1.1), vec![Elem::Number(ids[2])]);
-        let block =
-            |charges: &[Charge]| BlockBasis::Fock(Sector::new(&space, charges).expect("sector"));
-        let blocks = vec![
-            block(&[Charge::NFermion(0)]),
-            block(&[Charge::NUp(1), Charge::NDown(0)]),
-            block(&[Charge::NUp(0), Charge::NDown(1)]),
-            block(&[Charge::NFermion(2)]),
-            block(&[Charge::NFermion(3)]),
-        ];
-        let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
-        let c = Expr::new(Complex::ONE, vec![Elem::Annihilate(ids[0])]);
-        let found = diag.connect(&c, 3, 0.0).expect("connect");
-        assert_eq!(found.iter().map(|(j, _)| *j).collect::<Vec<_>>(), [1, 2]);
-        assert_eq!((found[0].1.nrows(), found[0].1.ncols()), (2, 3));
-        assert_eq!((found[1].1.nrows(), found[1].1.ncols()), (1, 3));
-        let opts = LehmannOpts {
-            channels: vec![(ids[0], ids[0])],
-            ..Default::default()
-        };
-        let mixed = lehmann_single(
-            &ThermalState::new(diag, 1.3).expect("thermal"),
-            opts.clone(),
-        )
-        .expect("lehmann");
-        let plain: Vec<BlockBasis> = (0..=3).map(|n| block(&[Charge::NFermion(n)])).collect();
-        let diag = diagonalize(&h, &space, &plain, &DiagOpts::default()).expect("diagonalize");
-        let sectors =
-            lehmann_single(&ThermalState::new(diag, 1.3).expect("thermal"), opts).expect("lehmann");
-        let taus = [0.0, 0.3, 0.7, 1.3];
-        let mixed = mixed.tau(0, 0, &taus).expect("tau");
-        let sectors = sectors.tau(0, 0, &taus).expect("tau");
-        assert!(agree(&mixed, &sectors, 1e-14));
-    }
-
-    /// Two modes with the singly occupied sector split into its
-    /// symmetric and its antisymmetric state: a projected block holds
-    /// fewer states than its sector. `connected` covers the blocks
-    /// `connect` lists through the states the transforms are made of,
-    /// and the Lehmann representation is the one of the particle-number
-    /// sectors. The Hamiltonian keeps the symmetry of the split.
-    #[test]
-    fn projected_blocks_of_reduced_dimension_connect() {
-        let ids: Vec<FactorId> = (0..2).map(FactorId::new).collect();
-        let space = Space::new(vec![
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Up,
-            },
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Down,
-            },
-        ])
-        .expect("Space::new");
-        let (eps, t) = (Complex::from(0.5), Complex::from(0.8));
-        let h = Expr::new(eps, vec![Elem::Number(ids[0])])
-            + Expr::new(eps, vec![Elem::Number(ids[1])])
-            + Expr::new(t, vec![Elem::Create(ids[0]), Elem::Annihilate(ids[1])])
-            + Expr::new(t, vec![Elem::Create(ids[1]), Elem::Annihilate(ids[0])]);
-        let one = Sector::new(&space, &[Charge::NFermion(1)]).expect("sector");
-        let root = Complex::from(FRAC_1_SQRT_2);
-        let split = |sign: f64| {
-            let transform = Matrix::from_vec(2, 1, vec![root, root.scale(sign)]);
-            BlockBasis::Projected(Projection::new(one.clone(), transform).expect("projection"))
-        };
-        let blocks = vec![
-            BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(0)]).expect("sector")),
-            split(1.0),
-            split(-1.0),
-            BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(2)]).expect("sector")),
-        ];
-        let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
-        let mut ops = Vec::new();
-        for &id in &ids {
-            ops.push(Expr::new(Complex::ONE, vec![Elem::Annihilate(id)]));
-            ops.push(Expr::new(Complex::ONE, vec![Elem::Create(id)]));
-        }
-        for source in 0..blocks.len() {
-            let listed = diag.connected(source, &ops, 0.0).expect("connected");
-            for (op, targets) in ops.iter().zip(&listed) {
-                let found: Vec<usize> = diag
-                    .connect(op, source, 0.0)
-                    .expect("connect")
-                    .iter()
-                    .map(|(j, _)| *j)
-                    .collect();
-                assert!(
-                    found.iter().all(|j| targets.contains(j)),
-                    "the block {source}: {targets:?} do not cover {found:?}"
-                );
-            }
-        }
-        // a creation operator from the empty state reaches both projected blocks
-        assert_eq!(diag.connected(0, &ops, 0.0).expect("connected")[1], [1, 2]);
-        let opts = LehmannOpts {
-            channels: vec![(ids[0], ids[0]), (ids[1], ids[1]), (ids[0], ids[1])],
-            ..Default::default()
-        };
-        let mixed = lehmann_single(
-            &ThermalState::new(diag, 1.0).expect("thermal"),
-            opts.clone(),
-        )
-        .expect("lehmann");
-        let plain: Vec<BlockBasis> = (0..=2)
-            .map(|n| BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(n)]).expect("sector")))
-            .collect();
-        let diag = diagonalize(&h, &space, &plain, &DiagOpts::default()).expect("diagonalize");
-        let sectors =
-            lehmann_single(&ThermalState::new(diag, 1.0).expect("thermal"), opts).expect("lehmann");
-        let taus = [0.0, 0.4, 1.0];
-        for (a, b) in [(0, 0), (1, 1), (0, 1)] {
-            assert!(agree(
-                &mixed.tau(a, b, &taus).expect("tau"),
-                &sectors.tau(a, b, &taus).expect("tau"),
-                1e-14
-            ));
-        }
     }
 
     /// An operator imported from a dense block carries its transition

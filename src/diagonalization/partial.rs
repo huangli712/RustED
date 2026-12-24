@@ -450,10 +450,11 @@ mod tests {
 
     use crate::basis::{Charge, FactorId, Sector, Spin};
     use crate::blocks::{Kind, Parity, Projection};
-    use crate::diagonalization::{DiagOpts, Diagonalized, ThermalState};
+    use crate::diagonalization::{DiagOpts, Diagonalized};
     use crate::ops::Elem;
     use crate::symmetry::Translation;
     use crate::symmetry::{DihedralGroup, SymmetryMethod, Z2};
+    use crate::thermal::ThermalState;
 
     use crate::dense::Matrix;
     use crate::diagonalization::diagonalize;
