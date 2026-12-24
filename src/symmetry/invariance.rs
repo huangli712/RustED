@@ -12,9 +12,9 @@ use crate::basis::{Sector, Space};
 use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
 use crate::error::Error;
+use crate::ops::Expr;
 
 use crate::blocks::check_blocks;
-use crate::ops::Expr;
 
 /// Check that the `hamiltonian` leaves every block of the `blocks`
 /// alone: a Fock block is mapped onto its own sector, a projected one
@@ -88,12 +88,12 @@ mod tests {
 
     use crate::basis::{Charge, Sector};
     use crate::blocks::BlockBasis;
-    use crate::testing::{hubbard_ring, spectrum, symmetries_of};
-
-    use crate::models::hubbard_cluster;
     use crate::symmetry::SymmetryMethod;
 
+    use crate::models::hubbard_cluster;
     use crate::symmetry::build_blocks;
+    use crate::testing::{hubbard_ring, spectrum, symmetries_of};
+
     /// `build_blocks` refuses a combination that is not in the table,
     /// and the invariance check tells a Hamiltonian without the symmetry
     /// from one with it: the ring with one weaker bond has neither the

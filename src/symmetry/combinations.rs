@@ -16,10 +16,8 @@ use crate::blocks::{BlockBasis, Parity, Projection};
 use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::{Elem, Expr, Term};
-use crate::symmetry::{
-    DihedralGroup, PartitionOpts, Su2, SuN, Symmetries, SymmetryMethod, TimeReversal, Translation,
-    Translation2D, Z2,
-};
+use crate::symmetry::{DihedralGroup, PartitionOpts, Su2, SuN, Symmetries, SymmetryMethod};
+use crate::symmetry::{TimeReversal, Translation, Translation2D, Z2};
 
 use crate::dense::eigh;
 use crate::symmetry::autopartition;
@@ -527,11 +525,11 @@ mod tests {
     use crate::models::{KanamoriParams, Lattice, Model};
     use crate::symmetry::SuNOrbital;
 
+    use crate::symmetry::SYMMETRY_COMBINATIONS;
+
     use crate::models::kanamori_cluster;
     use crate::symmetry::{particle_hole, spin_inversion};
     use crate::testing::{hubbard_ring, spectrum, square, symmetries_of, translations};
-
-    use crate::symmetry::SYMMETRY_COMBINATIONS;
 
     /// The spectrum of the whole space of the `model`.
     fn whole_spectrum(model: &Model) -> Vec<f64> {
