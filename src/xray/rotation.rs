@@ -7,7 +7,6 @@
 //
 
 use crate::error::Error;
-
 use crate::xray::light::{FrameRotation, IncidentLight, ScatteringGeometry};
 
 use crate::xray::light::TOLERANCE;
@@ -176,6 +175,7 @@ mod tests {
     use super::*;
 
     use fir::complex::Complex;
+
     use fir::testing::is_close;
 
     use crate::xray::PolarizationAnalyzer;
