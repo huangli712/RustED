@@ -422,13 +422,14 @@ pub(super) fn conserved_blocks(
 mod tests {
     use super::*;
 
-    use crate::dense::eigh;
-    use crate::diagonalization::{DiagOpts, diagonalize};
-    use crate::testing::hubbard_site;
+    use crate::impurity::types::SolverMode;
+    use crate::diagonalization::DiagOpts;
 
+    use crate::dense::eigh;
+    use crate::diagonalization::diagonalize;
     use crate::grid::uniform_grid;
 
-    use crate::impurity::types::SolverMode;
+    use crate::testing::hubbard_site;
 
     /// Whether a mode has a bath is read off the data its bath is fitted
     /// to: on the imaginary-time axis a mode whose Matsubara data vanish

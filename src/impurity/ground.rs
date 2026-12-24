@@ -439,12 +439,13 @@ mod tests {
     use fir::sys::peak_rss_kib;
 
     use crate::impurity::{BathMethod, SolverMode};
-    use crate::testing::{hubbard_site, matrices_agree, modes, none};
 
     use crate::dense::eigh;
     use crate::grid::uniform_grid;
     use crate::impurity::solve_impurity;
     use crate::ops::constant;
+
+    use crate::testing::{hubbard_site, matrices_agree, modes, none};
 
     /// A single level `eps_d = -1` at `mu = 0`: the ground state is the
     /// occupied level of energy `-1`, the Green's function is its removal

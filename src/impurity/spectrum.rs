@@ -108,12 +108,13 @@ mod tests {
     use crate::basis::{Factor, Space, Spin};
     use crate::impurity::types::{BathMethod, SolverMode};
     use crate::ops::{Elem, Expr};
-    use crate::testing::{hubbard_site, matrices_agree, modes, none};
 
     use crate::greens::iomega;
     use crate::grid::uniform_grid;
     use crate::impurity::problem::impurity_problem;
     use crate::ops::constant;
+
+    use crate::testing::{hubbard_site, matrices_agree, modes, none};
 
     /// The half-filled Hubbard atom has the atomic self-energy
     /// `Sigma(i omega) = U / 2 + U^2 / (4 i omega)`, the occupation

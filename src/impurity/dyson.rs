@@ -13,10 +13,9 @@ use fir::complex::Complex;
 use crate::bath::{Bath, MatrixBath};
 use crate::dense::Matrix;
 use crate::error::Error;
+use crate::impurity::types::{BathMethod, ImpurityInput, ImpurityOutput};
 
 use crate::greens::iomega;
-
-use crate::impurity::types::{BathMethod, ImpurityInput, ImpurityOutput};
 
 /// The hybridization function `Delta_ab(i omega_n)` the impurity of the
 /// `input` saw with the `baths` and the `matrix` star bath, one matrix
@@ -215,17 +214,17 @@ pub(super) fn output(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ops::{Elem, Expr, constant};
-    use crate::testing::{matrices_agree, modes, none};
+
+    use crate::basis::Charge;
+    use crate::impurity::types::SolverMode;
+    use crate::ops::{Elem, Expr};
 
     use crate::dense::eigh;
     use crate::grid::uniform_grid;
+    use crate::impurity::solve::solve_impurity;
+    use crate::ops::constant;
 
-    use crate::basis::Charge;
-
-    use super::super::types::SolverMode;
-
-    use super::super::solve::solve_impurity;
+    use crate::testing::{matrices_agree, modes, none};
 
     /// `- v^2 exp(-eps tau) / (1 + exp(-beta eps))`, the hybridization
     /// function of a bath level on the imaginary time, in a stable
