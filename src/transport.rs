@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/spectra/transport.rs
+// File    : src/transport.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the optical conductivity, the Drude weight and the operators
 //           of the dynamical structure factor
@@ -541,19 +541,20 @@ mod tests {
 
     use crate::basis::{Charge, FactorId, Sector};
     use crate::dense::Matrix;
-    use crate::diagonalization::{DiagOpts, ThermalState};
+    use crate::diagonalization::DiagOpts;
     use crate::krylov::EigensolverOpts;
     use crate::models::{Hopping, Lattice, Model};
     use crate::ops::{Elem, SpinComponent};
     use crate::sampling::{DynamicsLowOpts, DynamicsZeroOpts};
     use crate::testing::{chain, spinless};
+    use crate::thermal::ThermalState;
 
     use crate::correlation::spin_structure_factor;
+    use crate::correlation::{dynamics_low, dynamics_zero};
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
     use crate::models::{bond_kinetic, hubbard_lattice, hubbard_peierls, lattice_current};
     use crate::ops::{density_scattering, spin_scattering};
-    use crate::spectra::{dynamics_low, dynamics_zero};
     use crate::testing::fock_blocks;
 
     /// The reference of the script for the ring of six spinless

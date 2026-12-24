@@ -18,19 +18,19 @@ use fir::parallel::Shard;
 
 use rusted::basis::{Charge, FactorId, Sector};
 use rusted::blocks::BlockBasis;
+use rusted::correlation::DynamicsThermalOpts;
 use rusted::error::Error;
 use rusted::greens::LehmannLowOpts;
 use rusted::ops::{Elem, Expr};
 use rusted::sampling::{DynamicsLowOpts, DynamicsZeroOpts};
-use rusted::spectra::TransportOpts;
-use rusted::stochastic::{DynamicsThermalOpts, FtlmOpts, LtlmOpts, TpqOpts};
+use rusted::thermal::{FtlmOpts, LtlmOpts, TpqOpts};
+use rusted::transport::TransportOpts;
 
+use rusted::correlation::{dynamics_low, dynamics_thermal, dynamics_thermal_part, dynamics_zero};
 use rusted::greens::lehmann_low;
 use rusted::models::hubbard_chain;
-use rusted::spectra::{conductivity, dynamics_low, dynamics_zero};
-use rusted::stochastic::{
-    canonical_tpq, dynamics_thermal, dynamics_thermal_part, ftlm, ftlm_part, ftlm_tail, ltlm,
-};
+use rusted::thermal::{canonical_tpq, ftlm, ftlm_part, ftlm_tail, ltlm};
+use rusted::transport::conductivity;
 
 /// The message of the refusal of the block at `at` by `caller`.
 fn refusal(caller: &str, at: usize) -> String {

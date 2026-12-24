@@ -17,8 +17,9 @@ use fir::complex::Complex;
 use rusted::atomic::{CoulombTensor, CrystalField, InterShell, SlaterShell, SlaterShells};
 use rusted::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
 use rusted::blocks::BlockBasis;
+use rusted::correlation::SpectralQuench;
 use rusted::dense::Matrix;
-use rusted::diagonalization::{DiagOpts, Diagonalized, ThermalState};
+use rusted::diagonalization::{DiagOpts, Diagonalized};
 use rusted::dmft::{DmftHistory, DmftOpts};
 use rusted::error::Error;
 use rusted::greens::LehmannOpts;
@@ -27,7 +28,6 @@ use rusted::models::{
     BathCoupling, Heisenberg, KanamoriParams, LocalHamiltonian, Model, PhononCoupling, PhononSpec,
 };
 use rusted::ops::{Elem, Expr, Term};
-use rusted::realtime::SpectralQuench;
 use rusted::solver::{
     BathMethod, FullSpectrumSolver, ImpurityInput, ImpurityOutput, ImpuritySolver, LanczosReport,
     LanczosSolver, SolverMode,
@@ -36,6 +36,7 @@ use rusted::spectroscopy::{
     IncidentLight, PolarizationAnalyzer, RixsOpts, ScatteringGeometry, Transition, TransitionKind,
     ValenceShell, XasOpts,
 };
+use rusted::thermal::ThermalState;
 
 use fir::testing::is_close;
 use rusted::atomic::{crystal_field, spin_orbit, wigner_3j};

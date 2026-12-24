@@ -62,17 +62,17 @@ use rusted::basis::Charge;
 use rusted::basis::FactorId;
 use rusted::basis::Sector;
 use rusted::blocks::BlockBasis;
+use rusted::correlation::StateOpts;
 use rusted::krylov::EigensolverOpts;
 use rusted::models::Exchange;
 use rusted::models::Lattice;
 use rusted::models::Model;
 use rusted::ops::Elem;
 use rusted::ops::Expr;
-use rusted::realtime::StateOpts;
 
+use rusted::correlation::evolve_quench;
 use rusted::diagonalization::diagonalize_lowest;
 use rusted::models::heisenberg_lattice;
-use rusted::realtime::evolve_quench;
 
 /// The exchange and the anisotropy before the quench, `1` and `1` after
 /// it: the `S^z S^z` exchange `1` and the planar one `0.4` before.

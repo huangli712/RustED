@@ -21,3 +21,6 @@ pub use kramers::kramers_partners;
 pub use partial::diagonalize_lowest;
 
 pub(crate) use partial_thermal::enumerate_by_weight;
+
+#[cfg(test)]
+pub(crate) use partial::shifted;

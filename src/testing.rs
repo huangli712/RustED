@@ -20,19 +20,21 @@ use crate::atomic::{CoulombTensor, CrystalField, SlaterShell, SlaterShells};
 use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::bath::Bath;
 use crate::blocks::{BlockBasis, ImageBasis, Kind, Parity, Projection};
+use crate::correlation::SpectralQuench;
 use crate::dense::Matrix;
-use crate::diagonalization::{DiagOpts, Diagonalized, ThermalState};
+use crate::diagonalization::{DiagOpts, Diagonalized, PartialThermalState};
 use crate::error::Error;
 use crate::greens::{LehmannOpts, SingleParticleGreen};
+use crate::lineshape::Broadening;
 use crate::models::{Heisenberg, Hopping, Lattice, Model};
 use crate::ops::{Action, Elem, Expr, Term};
-use crate::realtime::SpectralQuench;
 use crate::spectroscopy::{Transition, TransitionKind, ValenceShell};
 use crate::symmetry::{Symmetries, TimeReversal};
+use crate::thermal::ThermalState;
 
 use crate::atomic::{crystal_field, spin_orbit};
 use crate::dense::{eigh, with_spin};
-use crate::diagonalization::diagonalize;
+use crate::diagonalization::{diagonalize, shifted};
 use crate::greens::lehmann_single;
 use crate::models::{heisenberg_model, hubbard_chain, hubbard_cluster, hubbard_lattice};
 use crate::ops::{coulomb_expr, hermitian_pair};
@@ -685,6 +687,27 @@ pub(crate) fn thermal_states(
         .zip(&weights)
         .enumerate()
         .map(|(n, (_, weight))| (sector.clone(), column(&vectors, n), weight / kept))
+        .collect()
+}
+
+/// The states of the ground level of the Fock `sector`, each with
+/// the weight `1 / g`.
+pub(crate) fn ground_states(
+    h: &Expr,
+    space: &Space,
+    sector: &Sector,
+) -> Vec<(Sector, Vec<Complex>, f64)> {
+    let (energies, vectors) = eigen(h, space, sector);
+    let states: Vec<Vec<Complex>> = energies
+        .iter()
+        .enumerate()
+        .filter(|(_, energy)| (**energy - energies[0]).abs() <= 1e-8)
+        .map(|(k, _)| column(&vectors, k))
+        .collect();
+    let weight = 1.0 / states.len() as f64;
+    states
+        .into_iter()
+        .map(|state| (sector.clone(), state, weight))
         .collect()
 }
 
@@ -1409,4 +1432,245 @@ pub(crate) fn trap() -> Vec<f64> {
 /// valence orbital, keeping its spin.
 pub(crate) fn absorption() -> Expr {
     excitation(0, 2) + excitation(1, 3)
+}
+
+/// The half width of the Lorentzian `broadening` of the options of a
+/// test.
+pub(crate) fn eta(broadening: Broadening) -> f64 {
+    let Broadening::Lorentzian(eta) = broadening else {
+        panic!("the options of the test broaden Lorentzian")
+    };
+    eta
+}
+
+/// Every number of `value` within `tolerance` of `expected`, number
+/// by number.
+pub(crate) fn agree_complex(value: &[Complex], expected: &[Complex], tolerance: f64, what: &str) {
+    assert_eq!(value.len(), expected.len(), "{what}: the lengths");
+    for (n, (x, y)) in value.iter().zip(expected).enumerate() {
+        let missed = (*x - *y).abs();
+        assert!(
+            is_close_complex(*x, *y, tolerance, 0.0),
+            "{what} at {n}: {x} against {y}, missed {missed:e}"
+        );
+    }
+}
+
+/// The dense spectrum of the `block` of `h`: the dense path on a
+/// clone of the block, so that the dense form of the block itself is
+/// never asked for.
+pub(crate) fn dense_spectrum(space: &Space, h: &Expr, block: &BlockBasis) -> Diagonalized {
+    let reference = block.clone();
+    diagonalize(
+        h,
+        space,
+        std::slice::from_ref(&reference),
+        &DiagOpts::default(),
+    )
+    .expect("dense")
+}
+
+/// Whether the eigenvalues `found` by a search are the lowest ones
+/// of the ascending `evals` of the dense spectrum: a search gives
+/// one Ritz vector per distinct eigenvalue at least, a degenerate
+/// partner may come with it or from `ground_level`, so the distinct
+/// values of `found` are the first of the distinct values of
+/// `evals`; `what` names the comparison in the failure.
+pub(crate) fn agree_lowest(what: &str, found: &[f64], evals: &[f64], tolerance: f64) {
+    let found = distinct(found);
+    let expected = distinct(evals);
+    agree_within(what, &found, &expected[..found.len()], tolerance);
+}
+
+/// The values of the ascending `evals` that differ from the one kept
+/// before, two within `1e-8` of each other counted once: what a
+/// search from one start vector reports.
+pub(crate) fn distinct(evals: &[f64]) -> Vec<f64> {
+    let mut kept: Vec<f64> = Vec::new();
+    for &e in evals {
+        if kept
+            .last()
+            .is_none_or(|&last| (e - last).abs() > 1e-8 * (1.0 + e.abs()))
+        {
+            kept.push(e);
+        }
+    }
+    kept
+}
+
+/// The number of ways to choose `k` among `n`.
+pub(crate) fn choose(n: usize, k: usize) -> usize {
+    (1..=k).fold(1, |count, i| count * (n - k + i) / i)
+}
+
+/// The block of the multiplets of total spin `spin` of the sector
+/// `(n, n)` of a ring of `sites` sites among the `blocks` of
+/// `[SymmetryMethod::Numbers, SymmetryMethod::Su2]`: a block that keeps its
+/// transform in a dense form, told by its number of states, the
+/// number of the states of `S_z = spin` less that of `S_z = spin + 1`
+/// (the singlets are `C(s, n)^2 - C(s, n + 1) C(s, n - 1)`).
+pub(crate) fn multiplets_of(
+    sites: usize,
+    n: usize,
+    spin: usize,
+    blocks: &[BlockBasis],
+) -> BlockBasis {
+    let count = |dz: usize| choose(sites, n + dz) * choose(sites, n - dz);
+    let dimension = count(spin) - count(spin + 1);
+    blocks
+        .iter()
+        .find(|block| {
+            matches!(
+                block,
+                BlockBasis::Projected(projection)
+                    if matches!(projection.kind(), Kind::Dense(_))
+                        && projection.from().len() == count(0)
+                        && projection.len() == dimension
+            )
+        })
+        .cloned()
+        .unwrap_or_else(|| panic!("the block of S = {spin}, {dimension} states"))
+}
+
+/// Number of the states kept by the thermal enumeration `found`.
+pub(crate) fn kept(found: &PartialThermalState) -> usize {
+    found.blocks.iter().map(|block| block.evals.len()).sum()
+}
+
+/// The dense spectra of the `blocks`, ascending.
+pub(crate) fn spectra(h: &Expr, space: &Space, blocks: &[BlockBasis]) -> Vec<Vec<f64>> {
+    blocks
+        .iter()
+        .map(|basis| {
+            let sector = basis.sector();
+            if sector.is_empty() {
+                return Vec::new();
+            }
+            let dense = h.assemble(space, sector, sector, 0.0).expect("assemble");
+            eigh(&dense).expect("eigh").0
+        })
+        .collect()
+}
+
+/// What the thermal enumeration keeps, replayed on dense spectra.
+pub(crate) struct Replay {
+    /// The kept states of every block.
+    kept: Vec<usize>,
+
+    /// The blocks without a kept state.
+    skipped: Vec<usize>,
+
+    /// Whether the limit ended the enumeration.
+    capped: bool,
+
+    /// `Z_K`.
+    z_kept: f64,
+
+    /// The bound.
+    bound: f64,
+}
+
+/// Replay the thermal enumeration on the dense `spectra`: the blocks
+/// in order, a block skipped as a whole when its weight is at most
+/// `cutoff Z_K`, every state of a block that is entered kept in
+/// ascending order, the limit checked before every state but the
+/// first, the rule of the tail after every state.
+pub(crate) fn replay(
+    spectra: &[Vec<f64>],
+    beta: f64,
+    cutoff: f64,
+    max_states: usize,
+) -> Result<Replay, Error> {
+    let e_ref = spectra
+        .iter()
+        .flatten()
+        .copied()
+        .fold(f64::INFINITY, f64::min);
+    let mut kept = vec![0usize; spectra.len()];
+    // every block owes its whole weight until it is entered
+    let mut tails: Vec<f64> = spectra
+        .iter()
+        .map(|levels| {
+            if levels.is_empty() {
+                0.0
+            } else {
+                shifted(levels.len() as f64, -beta * (levels[0] - e_ref))
+            }
+        })
+        .collect();
+    let (mut skipped, mut z_kept) = (Vec::new(), 0.0f64);
+    let (mut capped, mut done) = (false, false);
+    for (b, levels) in spectra.iter().enumerate() {
+        if levels.is_empty() {
+            continue;
+        }
+        let whole = shifted(levels.len() as f64, -beta * (levels[0] - e_ref));
+        if done || whole <= cutoff * z_kept {
+            tails[b] = whole;
+            skipped.push(b);
+            continue;
+        }
+        if kept.iter().sum::<usize>() == max_states {
+            return Err(Error::InvalidInput("replay: the limit".to_owned()));
+        }
+        while kept[b] < levels.len() && !done {
+            if kept.iter().sum::<usize>() == max_states {
+                capped = true;
+                done = true;
+                break;
+            }
+            z_kept += (-beta * (levels[kept[b]] - e_ref)).exp();
+            kept[b] += 1;
+            let last = levels[kept[b] - 1];
+            tails[b] = shifted((levels.len() - kept[b]) as f64, -beta * (last - e_ref));
+            if tails.iter().sum::<f64>() <= cutoff * z_kept {
+                done = true;
+            }
+        }
+        if kept[b] == levels.len() {
+            tails[b] = 0.0;
+        }
+    }
+    Ok(Replay {
+        kept,
+        skipped,
+        capped,
+        z_kept,
+        bound: tails.iter().sum::<f64>() / z_kept,
+    })
+}
+
+/// The largest distance between the kept eigenvalues of `found` and
+/// the lowest dense ones, once the kept states, the skipped blocks,
+/// `capped`, `Z_K` and the bound are those of the `replay`.
+pub(crate) fn against_replay(
+    found: &PartialThermalState,
+    spectra: &[Vec<f64>],
+    replay: &Replay,
+) -> f64 {
+    let kept: Vec<usize> = found.blocks.iter().map(|block| block.evals.len()).collect();
+    assert_eq!(kept, replay.kept, "the kept states of every block");
+    let skipped: Vec<usize> = found.skipped.iter().map(|(b, _)| *b).collect();
+    assert_eq!(skipped, replay.skipped, "the skipped blocks");
+    assert_eq!(found.capped, replay.capped, "capped");
+    assert!(
+        (found.z_kept - replay.z_kept).abs() <= 1e-9 * replay.z_kept,
+        "{} against {}",
+        found.z_kept,
+        replay.z_kept
+    );
+    assert!(
+        (found.bound - replay.bound).abs() <= 1e-6 * replay.bound + 1e-15,
+        "{} against {}",
+        found.bound,
+        replay.bound
+    );
+    let mut worst = 0.0f64;
+    for (block, levels) in found.blocks.iter().zip(spectra) {
+        for ((kept, level), residual) in block.evals.iter().zip(levels).zip(&block.residuals) {
+            worst = worst.max((kept - level).abs());
+            assert!(*residual <= found.opts.tolerance, "{}", residual);
+        }
+    }
+    worst
 }

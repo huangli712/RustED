@@ -55,12 +55,12 @@ use rusted::ops::Elem;
 use rusted::ops::Expr;
 use rusted::ops::Term;
 use rusted::sampling::StartKind;
-use rusted::stochastic::Ftlm;
-use rusted::stochastic::FtlmOpts;
 use rusted::symmetry::Symmetries;
 use rusted::symmetry::SymmetryMethod;
 use rusted::symmetry::Translation;
 use rusted::symmetry::Z2;
+use rusted::thermal::Ftlm;
+use rusted::thermal::FtlmOpts;
 
 use rusted::budget::DENSE_BUDGET;
 
@@ -68,11 +68,11 @@ use rusted::diagonalization::diagonalize_lowest;
 use rusted::diagonalization::diagonalize_thermal;
 use rusted::models::heisenberg_model;
 use rusted::models::hubbard_cluster;
-use rusted::stochastic::ftlm;
-use rusted::stochastic::ftlm_merge;
-use rusted::stochastic::ftlm_part;
 use rusted::symmetry::build_blocks;
 use rusted::symmetry::spin_inversion;
+use rusted::thermal::ftlm;
+use rusted::thermal::ftlm_merge;
+use rusted::thermal::ftlm_part;
 
 /// The ground state of the `Sz = 0` sector of the ring of 26 spins
 /// `1/2`, `ref_e0.txt`: through the orbits at the momentum `pi`.

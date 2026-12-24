@@ -158,8 +158,9 @@ pub mod ops;
 /// threads of the machine.
 pub mod parallel;
 
-/// Real-time evolution after a quench, under piecewise-constant and under
-/// driven Hamiltonians.
+/// Real-time evolution under piecewise-constant and under driven
+/// Hamiltonians: the propagators of a step, the evolution of the
+/// operators and the Floquet spectrum.
 pub mod realtime;
 
 /// The Krylov spectra taken from start vectors: the plan of a call that
@@ -175,27 +176,28 @@ pub mod solver;
 /// Sparse matrices in the compressed sparse row format.
 pub mod sparse;
 
-/// The Krylov spectra taken without sampling: the dynamical correlation
-/// function at zero and at low temperature and the transport coefficients.
-pub mod spectra;
-
 /// X-ray absorption and RIXS: the sectors, the transition operators, the
 /// spectra and the spectra of a transient state.
 pub mod spectroscopy;
-
-/// The estimates by sampling of the finite-temperature Lanczos method, of
-/// the canonical thermal pure quantum state and of the Krylov dynamics,
-/// cut into shards and merged again. Their errors are the sampling error
-/// alone; the Krylov truncation, the free path without a stored basis, the
-/// ratio bias `O(1 / R)`, the typicality of a thermal pure quantum state
-/// and the omitted weight of an enumeration are biases beside them, told
-/// by the documentation of each entry.
-pub mod stochastic;
 
 /// Symmetries of the Hamiltonian: involutions with their parity
 /// projections, the translations, the automatic partition, the SU(2)
 /// coupled basis, the point group and the supported combinations of the methods.
 pub mod symmetry;
+
+/// The thermal state of a diagonalized Hamiltonian: its weights, its
+/// expectation values and its thermodynamic quantities. Their estimates
+/// by sampling, through the finite-temperature Lanczos method and the
+/// canonical thermal pure quantum state: the errors are the sampling
+/// error alone; the Krylov truncation, the free path without a stored
+/// basis, the ratio bias `O(1 / R)`, the typicality of a thermal pure
+/// quantum state and the omitted weight of an enumeration are biases
+/// beside them, told by the documentation of each entry.
+pub mod thermal;
+
+/// The optical conductivity, the Drude weight and the operators of the
+/// dynamical structure factor.
+pub mod transport;
 
 /// Complex vectors: inner products, norms, orthogonalization, projection
 /// in blocks and the pseudo-random unit vectors.

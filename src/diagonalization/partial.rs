@@ -361,7 +361,7 @@ pub(super) fn generic(block: usize, taken: usize, dim: usize, fallback: usize) -
 /// The shifted weight `count e^{exponent}` as one exponential: the
 /// states of a block that underflow one by one still weigh what the
 /// block holds.
-pub(super) fn shifted(count: f64, exponent: f64) -> f64 {
+pub(crate) fn shifted(count: f64, exponent: f64) -> f64 {
     (exponent + count.ln()).exp()
 }
 
@@ -448,23 +448,21 @@ mod tests {
     use fir::parallel::Shard;
     use fir::sys::peak_rss_kib;
 
-    use crate::basis::{Charge, FactorId, Sector, Spin};
-    use crate::blocks::{Kind, Parity, Projection};
+    use crate::basis::{Charge, FactorId, Sector};
+    use crate::blocks::{Kind, Projection};
     use crate::diagonalization::{DiagOpts, Diagonalized};
     use crate::ops::Elem;
     use crate::symmetry::Translation;
-    use crate::symmetry::{DihedralGroup, SymmetryMethod, Z2};
-    use crate::thermal::ThermalState;
+    use crate::symmetry::{DihedralGroup, SymmetryMethod};
 
-    use crate::dense::Matrix;
     use crate::diagonalization::diagonalize;
     use crate::symmetry::build_blocks;
 
     use crate::testing::hubbard;
     use crate::testing::hubbard_ring;
     use crate::testing::{
-        agree_within, fock_blocks, held_of, ring_particle_hole, ring_symmetries, ring_translation,
-        sharded_chain, structured,
+        agree_lowest, agree_within, dense_spectrum, fock_blocks, held_of, multiplets_of,
+        ring_symmetries, ring_translation, sharded_chain,
     };
 
     use super::super::partial_thermal::{PartialThermalState, Rule};
@@ -577,39 +575,6 @@ mod tests {
             assert!((up - Complex::from(0.5)).abs() < 1e-12, "{up}");
             assert!((all - Complex::ONE).abs() < 1e-12, "{all}");
         }
-    }
-
-    /// The dimer has a unique ground state: its level holds one state,
-    /// its energy is the lowest dense eigenvalue and its expectation
-    /// value is the thermal one at a low temperature.
-    #[test]
-    fn a_unique_ground_state_matches_the_thermal_state() {
-        let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
-        let blocks = fock_blocks(&space);
-        let partial =
-            diagonalize_lowest(&h, &space, &blocks, &EigensolverOpts::default()).expect("lowest");
-        let level = partial
-            .ground_level(&h, 1e-8)
-            .expect("a unique ground state");
-        assert_eq!(level.states.len(), 1);
-        let dense = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("dense");
-        let lowest = dense
-            .blocks()
-            .iter()
-            .map(|block| block.evals[0])
-            .fold(f64::INFINITY, f64::min);
-        assert!((level.energy - lowest).abs() < 1e-10);
-        let thermal = ThermalState::new(dense, 400.0).expect("thermal state");
-        let d = thermal.d(FactorId::new(0), FactorId::new(1)).expect("d");
-        let pair = Expr::new(
-            Complex::ONE,
-            vec![
-                Elem::Number(FactorId::new(0)),
-                Elem::Number(FactorId::new(1)),
-            ],
-        );
-        let value = partial.expectation(&level, &pair).expect("expectation");
-        assert!((value - Complex::from(d)).abs() < 1e-12, "{value} vs {d}");
     }
 
     /// No eigenpair, a block without a state, a negative degeneracy and a
@@ -820,292 +785,6 @@ mod tests {
         }
     }
 
-    /// The dense spectrum of the `block` of `h`: the dense path on a
-    /// clone of the block, so that the dense form of the block itself is
-    /// never asked for.
-    fn dense_spectrum(space: &Space, h: &Expr, block: &BlockBasis) -> Diagonalized {
-        let reference = block.clone();
-        diagonalize(
-            h,
-            space,
-            std::slice::from_ref(&reference),
-            &DiagOpts::default(),
-        )
-        .expect("dense")
-    }
-
-    /// Whether the eigenvalues `found` by a search are the lowest ones
-    /// of the ascending `evals` of the dense spectrum: a search gives
-    /// one Ritz vector per distinct eigenvalue at least, a degenerate
-    /// partner may come with it or from `ground_level`, so the distinct
-    /// values of `found` are the first of the distinct values of
-    /// `evals`; `what` names the comparison in the failure.
-    fn agree_lowest(what: &str, found: &[f64], evals: &[f64], tolerance: f64) {
-        let found = distinct(found);
-        let expected = distinct(evals);
-        agree_within(what, &found, &expected[..found.len()], tolerance);
-    }
-
-    /// The values of the ascending `evals` that differ from the one kept
-    /// before, two within `1e-8` of each other counted once: what a
-    /// search from one start vector reports.
-    fn distinct(evals: &[f64]) -> Vec<f64> {
-        let mut kept: Vec<f64> = Vec::new();
-        for &e in evals {
-            if kept
-                .last()
-                .is_none_or(|&last| (e - last).abs() > 1e-8 * (1.0 + e.abs()))
-            {
-                kept.push(e);
-            }
-        }
-        kept
-    }
-
-    /// `<v|a|v>` for the dense `a` and the vector `v`.
-    fn quadratic(a: &Matrix, v: &[Complex]) -> Complex {
-        (0..a.nrows())
-            .map(|r| v[r].conj() * (0..a.ncols()).map(|c| a.get(r, c) * v[c]).sum::<Complex>())
-            .sum()
-    }
-
-    /// The structured `block` of `h` through `diagonalize_lowest`,
-    /// `diagonalize_thermal` and `ground_level`: the two lowest
-    /// eigenpairs are those of the dense spectrum within `1e-10` (a
-    /// search gives one Ritz vector per distinct eigenvalue at least, a
-    /// degenerate partner may come with it or from `ground_level`), and
-    /// so are the three states the thermal enumeration keeps, degenerate
-    /// partners included; the ground level
-    /// returns vectors of the dimension of the block and as many
-    /// partners as the dense spectrum counts, the expectation of the
-    /// `op` over the level is the one of the dense eigenvectors within
-    /// `1e-10`, and the dense form of the block was never generated.
-    fn check_entries(space: &Space, h: &Expr, block: &BlockBasis, op: &Expr) {
-        let dim = block.len();
-        let dense = dense_spectrum(space, h, block);
-        let expected = &dense.blocks()[0].evals;
-        assert_eq!(dense.blocks()[0].evecs.nrows(), dim);
-        let opts = EigensolverOpts {
-            n_eigen: 2,
-            ..EigensolverOpts::default()
-        };
-        let low = diagonalize_lowest(h, space, std::slice::from_ref(block), &opts).expect("lowest");
-        let found = &low.blocks[0];
-        assert_eq!(found.evals.len(), 2);
-        assert_eq!(found.evecs[0].len(), dim);
-        agree_lowest("the lowest", &found.evals, expected, 1e-10);
-        for (e, r) in found.evals.iter().zip(&found.residuals) {
-            assert!(*r <= 1e-10 * (1.0 + e.abs()), "the residual {r}");
-        }
-        let thermal =
-            diagonalize_thermal(h, space, std::slice::from_ref(block), 5.0, 1e-8, 3, &opts)
-                .expect("thermal");
-        let kept = &thermal.blocks[0];
-        assert!(
-            !kept.evals.is_empty() && kept.evals.len() <= 3,
-            "{} states kept",
-            kept.evals.len()
-        );
-        assert_eq!(kept.evecs[0].len(), dim);
-        agree_within(
-            "the thermal states",
-            &kept.evals,
-            &expected[..kept.evals.len()],
-            1e-10,
-        );
-        // the ground level and its partners
-        let level = low.ground_level(h, 1e-8).expect("level");
-        let width = 1e-8 * (1.0 + level.energy.abs());
-        let of_the_level: Vec<usize> = (0..expected.len())
-            .filter(|&k| (expected[k] - level.energy).abs() <= width)
-            .collect();
-        assert_eq!(
-            level.states.len(),
-            of_the_level.len(),
-            "the partners of the level"
-        );
-        for (_, state) in &level.states {
-            assert_eq!(state.len(), dim);
-        }
-        // the expectation over the level against the dense eigenvectors
-        let reference = block.clone();
-        let dense_op = op
-            .assemble_projected(space, &reference, &reference, 0.0)
-            .expect("dense");
-        let mut average = Complex::ZERO;
-        for &k in &of_the_level {
-            let v: Vec<Complex> = (0..dim)
-                .map(|r| dense.blocks()[0].evecs.get(r, k))
-                .collect();
-            average += quadratic(&dense_op, &v);
-        }
-        let average = average.scale(1.0 / of_the_level.len() as f64);
-        let value = low.expectation(&level, op).expect("expectation");
-        assert!(
-            (value - average).abs() <= 1e-10 * (1.0 + average.abs()),
-            "{value} against {average}"
-        );
-        let BlockBasis::Projected(projection) = block else {
-            panic!("a structured block");
-        };
-        assert!(
-            projection.dense.get().is_none(),
-            "the dense form was generated"
-        );
-    }
-
-    /// The full thermal enumeration of a small structured `block` and
-    /// the dense `ThermalState`: the expectations of the Hamiltonian and
-    /// of the `op` agree within `1e-12`.
-    fn check_thermal(space: &Space, h: &Expr, block: &BlockBasis, op: &Expr) {
-        let dim = block.len();
-        let full = diagonalize_thermal(
-            h,
-            space,
-            std::slice::from_ref(block),
-            5.0,
-            0.0,
-            dim,
-            &EigensolverOpts::default(),
-        )
-        .expect("thermal");
-        assert_eq!(full.blocks[0].evals.len(), dim);
-        let state = ThermalState::new(dense_spectrum(space, h, block), 5.0).expect("state");
-        for expr in [h, op] {
-            let a = full.expectation(expr).expect("expectation");
-            let b = state.expectation(expr).expect("expectation");
-            assert!((a - b).abs() <= 1e-12 * (1.0 + b.abs()), "{a} against {b}");
-        }
-    }
-
-    /// The structured blocks of the 6-site Hubbard ring near half
-    /// filling and the parity blocks of the 5-site ring through the
-    /// entries: on every momentum block of the sectors `(3, 3)` and
-    /// `(3, 2)`, on the parity blocks of the spin inversion of `(2, 2)`
-    /// and `(3, 3)`, of the particle-hole transformation at half filling
-    /// and of the spin inversion of the small sectors of the 5-site ring,
-    /// `diagonalize_lowest`, `diagonalize_thermal` and `ground_level`
-    /// agree with the dense `diagonalize`; the lowest eigenvalue of a
-    /// sector is the lowest of its momentum blocks; the expectations of
-    /// the full enumeration are those of the dense `ThermalState`;
-    /// Davidson and Lanczos agree on the momentum blocks of a complex
-    /// phase within `1e-9`; the dense form of no block was generated.
-    #[test]
-    fn the_structured_blocks_through_the_entries() {
-        let sites = 6;
-        let model = hubbard_ring(sites, 1.0, 4.0, 2.0);
-        let (space, h) = (&model.space, &model.hamiltonian);
-        let symmetries = ring_symmetries(&model, sites);
-        let n0 = Expr::new(Complex::ONE, vec![Elem::Number(model.mode(0, Spin::Up))]);
-        let opts = EigensolverOpts {
-            n_eigen: 2,
-            ..EigensolverOpts::default()
-        };
-        for numbers in [[3usize, 3], [3, 2]] {
-            let sector = Sector::new(space, &[Charge::NUp(numbers[0]), Charge::NDown(numbers[1])])
-                .expect("sector");
-            let translation = Translation::new(space, &sector, &ring_translation(&model, sites))
-                .expect("translation");
-            let mut lowest = f64::INFINITY;
-            let mut momenta = 0;
-            for k in 0..translation.order() {
-                let block = BlockBasis::Projected(translation.projection(k).expect("projection"));
-                if block.is_empty() {
-                    continue;
-                }
-                momenta += 1;
-                let low = diagonalize_lowest(h, space, std::slice::from_ref(&block), &opts)
-                    .expect("lowest");
-                lowest = lowest.min(low.blocks[0].evals[0]);
-                check_entries(space, h, &block, &n0);
-                if numbers == [3, 2] && k < 2 {
-                    check_thermal(space, h, &block, &n0);
-                }
-            }
-            assert_eq!(momenta, sites, "the momentum blocks of {numbers:?}");
-            // the lowest eigenvalue of the sector is the lowest of its
-            // momentum blocks
-            let whole = BlockBasis::Fock(sector.clone());
-            let full = diagonalize_lowest(h, space, &[whole], &opts).expect("lowest");
-            assert!(
-                (lowest - full.blocks[0].evals[0]).abs() <= 1e-10,
-                "{lowest} against {}",
-                full.blocks[0].evals[0]
-            );
-        }
-        // Davidson and Lanczos on the momentum blocks of a complex phase
-        let half = Sector::new(space, &[Charge::NUp(3), Charge::NDown(3)]).expect("sector");
-        let translation =
-            Translation::new(space, &half, &ring_translation(&model, sites)).expect("translation");
-        for k in [1usize, 2] {
-            let block = BlockBasis::Projected(translation.projection(k).expect("projection"));
-            let lanczos =
-                diagonalize_lowest(h, space, std::slice::from_ref(&block), &opts).expect("lanczos");
-            let davidson = EigensolverOpts {
-                n_eigen: 2,
-                method: EigenMethod::Davidson,
-                block: 2,
-                ..opts.clone()
-            };
-            let davidson = diagonalize_lowest(h, space, std::slice::from_ref(&block), &davidson)
-                .expect("davidson");
-            let (by_davidson, by_lanczos) = (
-                distinct(&davidson.blocks[0].evals),
-                distinct(&lanczos.blocks[0].evals),
-            );
-            let common = by_davidson.len().min(by_lanczos.len());
-            agree_within(
-                "Davidson against Lanczos",
-                &by_davidson[..common],
-                &by_lanczos[..common],
-                1e-9,
-            );
-        }
-        // the parity blocks of the spin inversion and of the particle-hole
-        // transformation, of at most 250 states
-        let mut parities = Vec::new();
-        for n in [2usize, 3] {
-            let sector = Sector::new(space, &[Charge::NUp(n), Charge::NDown(n)]).expect("sector");
-            let symmetry = Z2::new(space, &sector, &symmetries.involution).expect("symmetry");
-            for parity in [Parity::Even, Parity::Odd] {
-                parities.push(BlockBasis::Projected(
-                    symmetry.projection(parity).expect("projection"),
-                ));
-            }
-        }
-        let symmetry = Z2::new(space, &half, &ring_particle_hole(&model, sites)).expect("symmetry");
-        for parity in [Parity::Even, Parity::Odd] {
-            parities.push(BlockBasis::Projected(
-                symmetry.projection(parity).expect("projection"),
-            ));
-        }
-        assert!(parities.iter().all(|b| (4..=250).contains(&b.len())));
-        for block in &parities {
-            check_entries(space, h, block, &n0);
-        }
-        // the small parity blocks of the 5-site ring
-        let five = hubbard_ring(5, 1.0, 4.0, 2.0);
-        let n0 = Expr::new(Complex::ONE, vec![Elem::Number(five.mode(0, Spin::Up))]);
-        let small = structured(
-            build_blocks(
-                &five.space,
-                &five.hamiltonian,
-                &ring_symmetries(&five, 5),
-                &[SymmetryMethod::Numbers, SymmetryMethod::Involution],
-            )
-            .expect("blocks"),
-        );
-        assert!(small.len() >= 6, "{} small parity blocks", small.len());
-        for block in &small {
-            if block.len() >= 4 {
-                check_entries(&five.space, &five.hamiltonian, block, &n0);
-            }
-            if block.len() <= 20 {
-                check_thermal(&five.space, &five.hamiltonian, block, &n0);
-            }
-        }
-    }
-
     /// The momentum block `6` of the sector of 6 spin-up and 6 spin-down
     /// electrons of the 13-site Hubbard ring, 2,944,656 states, through
     /// `diagonalize_lowest` on its structured projection: recorded only
@@ -1150,85 +829,6 @@ mod tests {
         let peak = peak_rss_kib().expect("VmHWM");
         eprintln!("peak resident memory: {:.3} GiB", peak as f64 / 1_048_576.0);
         assert!(peak < 8 * 1_048_576, "{peak} kB");
-    }
-
-    /// The number of ways to choose `k` among `n`.
-    fn choose(n: usize, k: usize) -> usize {
-        (1..=k).fold(1, |count, i| count * (n - k + i) / i)
-    }
-
-    /// The block of the multiplets of total spin `spin` of the sector
-    /// `(n, n)` of a ring of `sites` sites among the `blocks` of
-    /// `[SymmetryMethod::Numbers, SymmetryMethod::Su2]`: a block that keeps its
-    /// transform in a dense form, told by its number of states, the
-    /// number of the states of `S_z = spin` less that of `S_z = spin + 1`
-    /// (the singlets are `C(s, n)^2 - C(s, n + 1) C(s, n - 1)`).
-    fn multiplets_of(sites: usize, n: usize, spin: usize, blocks: &[BlockBasis]) -> BlockBasis {
-        let count = |dz: usize| choose(sites, n + dz) * choose(sites, n - dz);
-        let dimension = count(spin) - count(spin + 1);
-        blocks
-            .iter()
-            .find(|block| {
-                matches!(
-                    block,
-                    BlockBasis::Projected(projection)
-                        if matches!(projection.kind(), Kind::Dense(_))
-                            && projection.from().len() == count(0)
-                            && projection.len() == dimension
-                )
-            })
-            .cloned()
-            .unwrap_or_else(|| panic!("the block of S = {spin}, {dimension} states"))
-    }
-
-    /// The blocks of `S^2` that keep their transform in a dense form
-    /// through the entries: the singlets of `(2, 2)` on the ring of 5
-    /// sites (50 states) and the singlets (175) and the triplets (189)
-    /// of `(3, 3)` on the ring of 6 sites. Every eigenvalue of the full
-    /// enumeration is that of the dense `diagonalize` within `1e-10`, the
-    /// expectations of the full enumeration are those of the dense
-    /// `ThermalState` within `1e-12`, and `diagonalize_lowest`,
-    /// `diagonalize_thermal` and `ground_level` agree as on the
-    /// structured blocks.
-    #[test]
-    fn the_dense_blocks_through_the_entries() {
-        for (sites, n, spins) in [(5usize, 2usize, &[0usize][..]), (6, 3, &[0, 1][..])] {
-            let model = hubbard_ring(sites, 1.0, 4.0, 2.0);
-            let (space, h) = (&model.space, &model.hamiltonian);
-            let blocks = build_blocks(
-                space,
-                h,
-                &ring_symmetries(&model, sites),
-                &[SymmetryMethod::Numbers, SymmetryMethod::Su2],
-            )
-            .expect("blocks");
-            let n0 = Expr::new(Complex::ONE, vec![Elem::Number(model.mode(0, Spin::Up))]);
-            for spin in spins {
-                let block = multiplets_of(sites, n, *spin, &blocks);
-                check_entries(space, h, &block, &n0);
-                let dim = block.len();
-                let full = diagonalize_thermal(
-                    h,
-                    space,
-                    std::slice::from_ref(&block),
-                    5.0,
-                    0.0,
-                    dim,
-                    &EigensolverOpts::default(),
-                )
-                .expect("thermal");
-                let mut found = full.blocks[0].evals.clone();
-                found.sort_by(f64::total_cmp);
-                let dense = dense_spectrum(space, h, &block);
-                agree_within("every eigenvalue", &found, &dense.blocks()[0].evals, 1e-10);
-                let state = ThermalState::new(dense, 5.0).expect("state");
-                for expr in [h, &n0] {
-                    let a = full.expectation(expr).expect("expectation");
-                    let b = state.expectation(expr).expect("expectation");
-                    assert!((a - b).abs() <= 1e-12 * (1.0 + b.abs()), "{a} against {b}");
-                }
-            }
-        }
     }
 
     /// `diagonalize_lowest` on a block of a dense transform of the

@@ -49,20 +49,20 @@ use rusted::krylov::EigensolverOpts;
 use rusted::models::{Heisenberg, Hopping, Lattice, Model};
 use rusted::ops::SpinComponent;
 use rusted::sampling::{DynamicsZeroOpts, StartKind};
-use rusted::spectra::TransportOpts;
-use rusted::stochastic::{LtlmOpts, TpqOpts};
 use rusted::symmetry::{TimeReversal, Translation, Translation2D};
+use rusted::thermal::{LtlmOpts, TpqOpts};
+use rusted::transport::TransportOpts;
 
+use rusted::correlation::dynamics_zero;
 use rusted::diagonalization::diagonalize_lowest;
 use rusted::models::bond_kinetic;
 use rusted::models::heisenberg_model;
 use rusted::models::hubbard_lattice;
 use rusted::models::lattice_current;
 use rusted::ops::spin_scattering;
-use rusted::spectra::conductivity;
-use rusted::spectra::dynamics_zero;
-use rusted::stochastic::canonical_tpq;
-use rusted::stochastic::ltlm;
+use rusted::thermal::canonical_tpq;
+use rusted::thermal::ltlm;
+use rusted::transport::conductivity;
 
 /// The ground state of the `Sz = 0` sector of the ring of 22 spins
 /// `1/2`, 705,432 states, and the three states the enumeration keeps

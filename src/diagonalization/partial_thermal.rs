@@ -584,15 +584,16 @@ mod tests {
 
     use crate::basis::{Charge, Factor, FactorId, Sector, Spin};
     use crate::blocks::Projection;
-    use crate::diagonalization::{DiagOpts, Diagonalized};
+    use crate::diagonalization::DiagOpts;
     use crate::ops::{Elem, Term};
-    use crate::thermal::ThermalState;
 
     use crate::dense::{Matrix, eigh};
     use crate::diagonalization::diagonalize;
 
     use crate::testing::fock_blocks;
-    use crate::testing::{agree_within, held_of, hubbard, sharded_chain, total_number};
+    use crate::testing::{
+        against_replay, agree_within, held_of, hubbard, kept, replay, sharded_chain, spectra,
+    };
 
     /// A space of `n` fermionic modes.
     fn modes(n: usize) -> Space {
@@ -606,40 +607,6 @@ mod tests {
                 .collect(),
         )
         .expect("Space::new")
-    }
-
-    /// Number of the states kept by the thermal enumeration `found`.
-    fn kept(found: &PartialThermalState) -> usize {
-        found.blocks.iter().map(|block| block.evals.len()).sum()
-    }
-
-    /// The dense spectra of the `blocks`, ascending.
-    fn spectra(h: &Expr, space: &Space, blocks: &[BlockBasis]) -> Vec<Vec<f64>> {
-        blocks
-            .iter()
-            .map(|basis| {
-                let sector = basis.sector();
-                if sector.is_empty() {
-                    return Vec::new();
-                }
-                let dense = h.assemble(space, sector, sector, 0.0).expect("assemble");
-                eigh(&dense).expect("eigh").0
-            })
-            .collect()
-    }
-
-    /// The largest `|<n|O|n>|` over the eigenstates of the dense `spectrum`.
-    fn peak(op: &Expr, space: &Space, spectrum: &Diagonalized) -> f64 {
-        let mut peak = 0.0f64;
-        for block in spectrum.blocks().iter() {
-            let sector = block.basis.sector();
-            let dense = op.assemble(space, sector, sector, 0.0).expect("assemble");
-            let values = block.evecs.adjoint().matmul(&dense).matmul(&block.evecs);
-            for n in 0..values.nrows() {
-                peak = peak.max(values.get(n, n).abs());
-            }
-        }
-        peak
     }
 
     /// The diagonal Hamiltonian `sum_i levels[i] n_i`.
@@ -684,125 +651,6 @@ mod tests {
             "the largest kept eigenvalue is 6, got {}",
             found.last
         );
-    }
-
-    /// What the thermal enumeration keeps, replayed on dense spectra.
-    struct Replay {
-        /// The kept states of every block.
-        kept: Vec<usize>,
-
-        /// The blocks without a kept state.
-        skipped: Vec<usize>,
-
-        /// Whether the limit ended the enumeration.
-        capped: bool,
-
-        /// `Z_K`.
-        z_kept: f64,
-
-        /// The bound.
-        bound: f64,
-    }
-
-    /// Replay the thermal enumeration on the dense `spectra`: the blocks
-    /// in order, a block skipped as a whole when its weight is at most
-    /// `cutoff Z_K`, every state of a block that is entered kept in
-    /// ascending order, the limit checked before every state but the
-    /// first, the rule of the tail after every state.
-    fn replay(
-        spectra: &[Vec<f64>],
-        beta: f64,
-        cutoff: f64,
-        max_states: usize,
-    ) -> Result<Replay, Error> {
-        let e_ref = spectra
-            .iter()
-            .flatten()
-            .copied()
-            .fold(f64::INFINITY, f64::min);
-        let mut kept = vec![0usize; spectra.len()];
-        // every block owes its whole weight until it is entered
-        let mut tails: Vec<f64> = spectra
-            .iter()
-            .map(|levels| {
-                if levels.is_empty() {
-                    0.0
-                } else {
-                    shifted(levels.len() as f64, -beta * (levels[0] - e_ref))
-                }
-            })
-            .collect();
-        let (mut skipped, mut z_kept) = (Vec::new(), 0.0f64);
-        let (mut capped, mut done) = (false, false);
-        for (b, levels) in spectra.iter().enumerate() {
-            if levels.is_empty() {
-                continue;
-            }
-            let whole = shifted(levels.len() as f64, -beta * (levels[0] - e_ref));
-            if done || whole <= cutoff * z_kept {
-                tails[b] = whole;
-                skipped.push(b);
-                continue;
-            }
-            if kept.iter().sum::<usize>() == max_states {
-                return Err(Error::InvalidInput("replay: the limit".to_owned()));
-            }
-            while kept[b] < levels.len() && !done {
-                if kept.iter().sum::<usize>() == max_states {
-                    capped = true;
-                    done = true;
-                    break;
-                }
-                z_kept += (-beta * (levels[kept[b]] - e_ref)).exp();
-                kept[b] += 1;
-                let last = levels[kept[b] - 1];
-                tails[b] = shifted((levels.len() - kept[b]) as f64, -beta * (last - e_ref));
-                if tails.iter().sum::<f64>() <= cutoff * z_kept {
-                    done = true;
-                }
-            }
-            if kept[b] == levels.len() {
-                tails[b] = 0.0;
-            }
-        }
-        Ok(Replay {
-            kept,
-            skipped,
-            capped,
-            z_kept,
-            bound: tails.iter().sum::<f64>() / z_kept,
-        })
-    }
-
-    /// The largest distance between the kept eigenvalues of `found` and
-    /// the lowest dense ones, once the kept states, the skipped blocks,
-    /// `capped`, `Z_K` and the bound are those of the `replay`.
-    fn against_replay(found: &PartialThermalState, spectra: &[Vec<f64>], replay: &Replay) -> f64 {
-        let kept: Vec<usize> = found.blocks.iter().map(|block| block.evals.len()).collect();
-        assert_eq!(kept, replay.kept, "the kept states of every block");
-        let skipped: Vec<usize> = found.skipped.iter().map(|(b, _)| *b).collect();
-        assert_eq!(skipped, replay.skipped, "the skipped blocks");
-        assert_eq!(found.capped, replay.capped, "capped");
-        assert!(
-            (found.z_kept - replay.z_kept).abs() <= 1e-9 * replay.z_kept,
-            "{} against {}",
-            found.z_kept,
-            replay.z_kept
-        );
-        assert!(
-            (found.bound - replay.bound).abs() <= 1e-6 * replay.bound + 1e-15,
-            "{} against {}",
-            found.bound,
-            replay.bound
-        );
-        let mut worst = 0.0f64;
-        for (block, levels) in found.blocks.iter().zip(spectra) {
-            for ((kept, level), residual) in block.evals.iter().zip(levels).zip(&block.residuals) {
-                worst = worst.max((kept - level).abs());
-                assert!(*residual <= found.opts.tolerance, "{}", residual);
-            }
-        }
-        worst
     }
 
     /// Two Hubbard dimers without a bond between them, on the modes
@@ -868,97 +716,6 @@ mod tests {
             for (got, expected) in [(found.emin, levels[0]), (found.last, levels[2])] {
                 assert!((got - expected).abs() <= 1e-12, "{got} against {expected}");
             }
-        }
-    }
-
-    /// The Hubbard atom, the dimer and the three-site chain keep what the
-    /// dense replay of the rules keeps, every state of normalized weight
-    /// above the cutoff, with the omitted weight and the error of the
-    /// expectation values within their bounds; the kept energies and
-    /// weights are those of the thermal state.
-    #[test]
-    fn the_kept_states_are_the_dense_replay() {
-        let (beta, cutoff, limit) = (20.0, 1e-6, 64);
-        let opts = EigensolverOpts::default();
-        for (sites, t, u, mu) in [(1, 0.0, 4.0, 2.0), (2, 0.5, 1.0, 0.0), (3, 1.0, 4.0, 2.0)] {
-            let (space, h) = hubbard(sites, t, u, mu);
-            let blocks = fock_blocks(&space);
-            let found = diagonalize_thermal(&h, &space, &blocks, beta, cutoff, limit, &opts)
-                .expect("thermal");
-            let dense = spectra(&h, &space, &blocks);
-            let replay = replay(&dense, beta, cutoff, limit).expect("replay");
-            let worst = against_replay(&found, &dense, &replay);
-            assert!(worst <= 1e-9, "{sites} sites: {worst}");
-            // every state of normalized weight above the cutoff is kept
-            let full: f64 = dense
-                .iter()
-                .flatten()
-                .map(|e| (-beta * (e - found.emin)).exp())
-                .sum();
-            for (b, levels) in dense.iter().enumerate() {
-                for (k, e) in levels.iter().enumerate() {
-                    let weight = (-beta * (e - found.emin)).exp() / full;
-                    if weight > cutoff {
-                        assert!(
-                            k < found.blocks[b].evals.len(),
-                            "{sites} sites, block {b}, state {k} of weight {weight}"
-                        );
-                    }
-                }
-            }
-            // the weight actually omitted is within the bound
-            let omitted: f64 = dense
-                .iter()
-                .enumerate()
-                .map(|(b, levels)| {
-                    levels[found.blocks[b].evals.len()..]
-                        .iter()
-                        .map(|e| (-beta * (e - found.emin)).exp())
-                        .sum::<f64>()
-                })
-                .sum();
-            assert!(
-                omitted <= found.bound * found.z_kept * (1.0 + 1e-9),
-                "{sites} sites: {omitted} omitted, {} bounded",
-                found.bound * found.z_kept
-            );
-            // the kept energies and weights are those of the thermal state
-            let spectrum = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("dense");
-            let z = spectrum
-                .blocks()
-                .iter()
-                .map(|block| block.evals.len())
-                .sum::<usize>();
-            assert!(kept(&found) <= z);
-            let state = ThermalState::new(spectrum, beta).expect("thermal state");
-            for (b, block) in found.blocks.iter().enumerate() {
-                for k in 0..block.evals.len() {
-                    let energy = state.diagonalized().blocks()[b].evals[k];
-                    let missed = (block.evals[k] - energy).abs();
-                    assert!(
-                        missed <= 1e-12 * (1.0 + energy.abs()),
-                        "{sites} sites: {missed}"
-                    );
-                    let weight = (-beta * (block.evals[k] - found.emin)).exp();
-                    let reference = state.weights(b)[k];
-                    let missed = (weight - reference).abs();
-                    assert!(
-                        missed <= 1e-12 * reference,
-                        "{sites} sites, block {b}, state {k}: {weight} against {reference}"
-                    );
-                }
-            }
-            // the expectation value of the number is within its bound
-            let op = total_number(&space);
-            let bound =
-                2.0 * peak(&op, &space, state.diagonalized()) * found.bound / (1.0 + found.bound);
-            let missed = (found.expectation(&op).expect("partial")
-                - state.expectation(&op).expect("full"))
-            .abs();
-            assert!(
-                missed <= bound + 1e-12,
-                "{sites} sites: {missed} against {bound}"
-            );
         }
     }
 

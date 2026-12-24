@@ -16,16 +16,18 @@ use std::f64::consts::PI;
 use fir::complex::Complex;
 
 use rusted::blocks::BlockBasis;
-use rusted::diagonalization::{DiagOpts, Diagonalized, ThermalState};
+use rusted::correlation::{StateOpts, StateTrajectory};
+use rusted::diagonalization::{DiagOpts, Diagonalized};
 use rusted::error::Error;
 use rusted::lineshape::{Broadening, LineWidth};
 use rusted::ops::{Elem, Expr};
-use rusted::realtime::{StateOpts, StateTrajectory};
 use rusted::spectroscopy::{RixsOpts, SpectralCurve, SpectralCurve2D, TransientState, XasOpts};
+use rusted::thermal::ThermalState;
 
+use rusted::correlation::evolve_state;
 use rusted::diagonalization::diagonalize;
 use rusted::ops::constant;
-use rusted::realtime::{evolve_state, midpoint_steps};
+use rusted::realtime::midpoint_steps;
 use rusted::spectroscopy::{rixs, rixs_transient, xas, xas_transient};
 
 use crate::model::Model;
