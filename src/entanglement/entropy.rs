@@ -13,9 +13,9 @@ use fir::complex::Complex;
 use crate::basis::{Factor, FactorId, Space, State};
 use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
-use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::ops::Action;
+use crate::thermal::ThermalState;
 
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
