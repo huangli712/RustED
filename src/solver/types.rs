@@ -9,10 +9,10 @@
 use crate::basis::{Charge, FactorId, Space};
 use crate::bath::{Bath, MatrixBath};
 use crate::dense::Matrix;
-use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::greens::SingleParticleGreen;
 use crate::ops::Expr;
+use crate::thermal::ThermalState;
 
 /// The mode of an impurity solver.
 #[derive(Clone, Copy, Debug, PartialEq)]

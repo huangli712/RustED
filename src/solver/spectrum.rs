@@ -7,11 +7,12 @@
 
 use crate::basis::FactorId;
 use crate::dense::Matrix;
-use crate::diagonalization::{DiagOpts, ThermalState};
+use crate::diagonalization::DiagOpts;
 use crate::error::Error;
 use crate::greens::LehmannOpts;
 use crate::solver::problem::ImpurityProblem;
 use crate::solver::types::{ImpurityInput, ImpurityOutput, ImpuritySolver};
+use crate::thermal::ThermalState;
 
 use crate::diagonalization::diagonalize;
 use crate::greens::lehmann_single;
