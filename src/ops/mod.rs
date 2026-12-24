@@ -9,6 +9,7 @@
 
 mod action;
 mod apply;
+mod builders;
 mod coulomb;
 mod elem;
 mod expr;
@@ -21,12 +22,13 @@ mod rows;
 mod scattering;
 mod spin;
 mod step;
+mod table;
 mod transitions;
 
 pub use elem::Elem;
 pub use expr::{Coef, Expr, Term};
 pub use scattering::SpinComponent;
-pub use transitions::{Entry, TransitionTable};
+pub use table::{Entry, TransitionTable};
 
 pub use apply::{apply_elem, apply_term};
 pub use coulomb::coulomb_expr;
