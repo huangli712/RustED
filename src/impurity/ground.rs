@@ -19,8 +19,9 @@ use crate::ops::{Elem, Expr};
 use crate::sparse::Csr;
 
 use crate::greens::iomega;
+use crate::impurity::conserved::seed;
 use crate::impurity::dyson::output;
-use crate::impurity::problem::{impurity_problem, seed};
+use crate::impurity::problem::impurity_problem;
 use crate::krylov::lanczos;
 use crate::ops::apply_elem;
 use crate::vector::orthogonalize;

@@ -16,8 +16,9 @@ use crate::thermal::ThermalState;
 
 use crate::diagonalization::diagonalize;
 use crate::greens::lehmann_single;
+use crate::impurity::conserved::conserved_blocks;
 use crate::impurity::dyson::output;
-use crate::impurity::problem::{conserved_blocks, impurity_problem};
+use crate::impurity::problem::impurity_problem;
 
 /// The solver on the finite-temperature full spectrum: the bath of
 /// every impurity mode is a chain discretized as `ImpurityInput::bath`

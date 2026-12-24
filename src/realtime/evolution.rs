@@ -3,10 +3,8 @@
 // File    : src/realtime/evolution.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the evolution of the Heisenberg operators of a piecewise-
-//           constant Hamiltonian, and the two-time functions it gives
+//           constant Hamiltonian: the type, its constructors and accessors
 //
-
-use std::borrow::Cow;
 
 use std::mem::size_of;
 
@@ -17,80 +15,17 @@ use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
-use crate::sparse::Csr;
-
-use crate::budget::DENSE_BUDGET;
+use crate::realtime::material::Material;
+use crate::realtime::request::{EvolutionOpts, TrackSpec};
 
 use crate::budget::ensure;
 use crate::dense::eigh;
+use crate::realtime::material::check_time;
 
 use crate::realtime::history::{History, Stored, two_time};
-use crate::realtime::kernel::{LEFT, Layout, Lift, check_finite, check_matrix, read};
+use crate::realtime::kernel::{Layout, check_finite};
+use crate::realtime::lift::Lift;
 use crate::realtime::steps::{Carrier, Propagator, Step, Steps, carried, propagator};
-
-/// The settings of an evolution.
-#[derive(Clone, Copy, Debug)]
-pub struct EvolutionOpts {
-    /// The width `dt` of a step: the step `k` acts on `[k dt, (k+1) dt)`.
-    pub dt: f64,
-
-    /// The inverse temperature of the initial state.
-    pub beta: f64,
-
-    /// Budget of the evolution, in bytes: the two-time estimate
-    /// `(nsteps + 1) sum D_to D_from 16 + 4 D_max^2 16` of the stored
-    /// operators and the working matrices must fit it before the first
-    /// step, the operators stored since then at every step, and the
-    /// Hamiltonian and the propagator of every distinct step join the
-    /// estimate as they are kept, before the propagator is built:
-    /// `16 (dim^2 + sum_p d_p^2)` for a step that keeps the blocks,
-    /// `32 sum_p d_p^2` for one that keeps projected blocks, `32 dim^2`
-    /// for one that mixes them. The steps are not part of
-    /// `OperatorEvolution::memory_bytes`.
-    pub budget: usize,
-}
-
-impl EvolutionOpts {
-    /// The settings of the time step `dt` and the inverse temperature
-    /// `beta`, with the default budget of 2 GiB.
-    pub fn new(dt: f64, beta: f64) -> EvolutionOpts {
-        EvolutionOpts {
-            dt,
-            beta,
-            budget: DENSE_BUDGET,
-        }
-    }
-}
-
-/// The operators an `OperatorEvolution` tracks.
-#[derive(Debug)]
-pub struct TrackSpec<'a, T> {
-    /// The modes whose annihilation operators are tracked for the
-    /// Green's functions.
-    pub modes: &'a [FactorId],
-
-    /// The observables tracked for `OperatorEvolution::expectation` and
-    /// `OperatorEvolution::correlator`.
-    pub observables: &'a [T],
-}
-
-impl<T> Clone for TrackSpec<'_, T> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<T> Copy for TrackSpec<'_, T> {}
-
-impl<T> Default for TrackSpec<'static, T> {
-    /// Nothing is tracked.
-    fn default() -> TrackSpec<'static, T> {
-        TrackSpec {
-            modes: &[],
-            observables: &[],
-        }
-    }
-}
 
 /// The piecewise-constant evolution `h_steps[k]` of the thermal state
 /// of `h0`, step `k` acting on `[t_k, t_{k+1})` with `t_k = k dt`:
@@ -105,7 +40,7 @@ pub struct OperatorEvolution {
     dt: f64,
 
     /// Number of steps.
-    nsteps: usize,
+    pub(super) nsteps: usize,
 
     /// The blocks of the initial state.
     layout: Layout,
@@ -114,20 +49,20 @@ pub struct OperatorEvolution {
     emin: f64,
 
     /// The shifted partition function.
-    z_shift: f64,
+    pub(super) z_shift: f64,
 
     /// The inverse temperature of the initial state.
-    beta: f64,
+    pub(super) beta: f64,
 
     /// The eigenvalues of the blocks of `h0` shifted by `emin`, per
     /// block.
-    shifted: Vec<Vec<f64>>,
+    pub(super) shifted: Vec<Vec<f64>>,
 
     /// The Boltzmann weights of the eigenstates of `h0`, per block.
-    weights: Vec<Vec<f64>>,
+    pub(super) weights: Vec<Vec<f64>>,
 
     /// The tracked annihilation operators.
-    modes: Vec<FactorId>,
+    pub(super) modes: Vec<FactorId>,
 
     /// Whether a step Hamiltonian mixes the blocks, never on a
     /// single block.
@@ -138,60 +73,17 @@ pub struct OperatorEvolution {
     direct_path: bool,
 
     /// The connected pairs of blocks `(rows block, cols block)`.
-    pairs: Vec<(usize, usize)>,
+    pub(super) pairs: Vec<(usize, usize)>,
 
     /// `history[op][n][pair]`: the tracked operator `op` at `t_n`
     /// between the blocks of the pair, in the eigenbasis of `h0`;
     /// `None` where it vanishes. The first `modes.len()` operators
     /// are the tracked annihilation operators, the rest the
     /// observables.
-    history: Stored,
+    pub(super) history: Stored,
 
     /// Bytes of the stored blocks.
     bytes: usize,
-}
-
-/// A tracked operator on the blocks of a layout.
-struct Bridged {
-    /// The pairs of blocks `(p, q)` it bridges.
-    pattern: Vec<(usize, usize)>,
-
-    /// Its block of each pair at time zero, in the order of the pattern.
-    blocks: Vec<Matrix>,
-
-    /// Its matrix on the union of the blocks, for the steps that mix
-    /// them; `None` once a block is projected.
-    whole: Option<Matrix>,
-}
-
-/// What an evolution runs on, read from its inputs: the blocks of the
-/// initial Hamiltonian, the tracked operators on the blocks and the
-/// steps.
-struct Material<F> {
-    /// The initial Hamiltonian, block by block.
-    h0: Vec<Matrix>,
-
-    /// The tracked operators.
-    operators: Vec<Bridged>,
-
-    /// The steps.
-    steps: Steps<F>,
-}
-
-/// Refuse a width of step or an inverse temperature that cannot be.
-fn check_time(opts: &EvolutionOpts, nsteps: usize) -> Result<(), Error> {
-    let (dt, beta) = (opts.dt, opts.beta);
-    if !dt.is_finite() || (nsteps > 0 && dt <= 0.0) {
-        return Err(Error::InvalidInput(format!(
-            "OperatorEvolution: dt must be finite and positive when there are steps, got {dt}"
-        )));
-    }
-    if !beta.is_finite() || beta < 0.0 {
-        return Err(Error::InvalidInput(format!(
-            "OperatorEvolution: beta must be finite and non-negative, got {beta}"
-        )));
-    }
-    Ok(())
 }
 
 impl OperatorEvolution {
@@ -388,164 +280,6 @@ impl OperatorEvolution {
     ) -> Result<OperatorEvolution, Error> {
         let step = |_| Ok(h1.clone());
         Self::matrices(h0, nt, step, space, tracked, opts)
-    }
-
-    /// The annihilation operators of the `modes` on the whole space.
-    fn operators(space: &Space, all: &Sector, modes: &[FactorId]) -> Result<Vec<Matrix>, Error> {
-        modes
-            .iter()
-            .map(|mode| {
-                Expr::new(Complex::ONE, vec![Elem::Annihilate(*mode)])
-                    .assemble(space, all, all, 0.0)
-            })
-            .collect()
-    }
-
-    /// The material of an evolution from the matrices `h0` and `step(k)`
-    /// on the union of the Fock blocks of the `layout`, the tracked
-    /// `operators` on it as well: `OperatorEvolution::piecewise` on Fock
-    /// blocks and the constructors of caller-defined matrices.
-    fn dense(
-        h0: &Matrix,
-        operators: Vec<Matrix>,
-        nsteps: usize,
-        mut step: impl FnMut(usize) -> Result<Matrix, Error>,
-        layout: &Layout,
-    ) -> Result<Material<impl FnMut(usize) -> Result<Step, Error>>, Error> {
-        let dim = layout.dim();
-        check_matrix(h0, dim, "the initial Hamiltonian")?;
-        if !layout.is_block_diagonal(h0) {
-            return Err(Error::InvalidInput(
-                "OperatorEvolution: the initial Hamiltonian must be block-diagonal on the blocks"
-                    .to_owned(),
-            ));
-        }
-        let first: Vec<Matrix> = (0..layout.len()).map(|p| layout.block(h0, p, p)).collect();
-        let tracked = operators
-            .into_iter()
-            .map(|c| {
-                check_matrix(&c, dim, "a tracked operator")?;
-                let pattern = layout.pattern(&c);
-                let blocks = pattern
-                    .iter()
-                    .map(|&(p, q)| layout.block(&c, p, q))
-                    .collect();
-                Ok(Bridged {
-                    pattern,
-                    blocks,
-                    whole: Some(c),
-                })
-            })
-            .collect::<Result<_, Error>>()?;
-        let steps = Steps {
-            nsteps,
-            step: move |k| Ok(Step::of_matrix(step(k)?, layout)),
-        };
-        Ok(Material {
-            h0: first,
-            operators: tracked,
-            steps,
-        })
-    }
-
-    /// The material of an evolution read from the expressions `h0`,
-    /// `h_steps` and the tracked `operators` between the blocks of the
-    /// `layout`, one of them projected: every operator is a sparse
-    /// matrix from each parent of the blocks to the `union` of them,
-    /// read between the blocks through the `lift` and the restriction
-    /// of the layout, and must keep the blocks.
-    #[allow(clippy::too_many_arguments)]
-    fn projected(
-        h0: &Expr,
-        h_steps: &[Expr],
-        operators: &[&Expr],
-        space: &Space,
-        union: &Sector,
-        layout: &Layout,
-        lift: &Lift<'_>,
-        dt: f64,
-    ) -> Result<Material<impl FnMut(usize) -> Result<Step, Error>>, Error> {
-        let dim = layout.dim();
-        // the sparse matrices of an expression on the union, one from
-        // each parent, a column of the union for the states of the parent
-        let sparse = move |expr: &Expr, time: f64, what: &str| -> Result<Vec<Csr>, Error> {
-            layout
-                .sectors
-                .iter()
-                .map(|sector| {
-                    expr
-                        .transitions(space, sector, union, time)
-                        .map_err(|found| match found {
-                            Error::InvalidInput(message) => Error::InvalidInput(format!(
-                                "OperatorEvolution: {what} maps a state of the blocks outside them: {message}"
-                            )),
-                            other => other,
-                        })?
-                        .to_csr(dim, sector.len())
-                })
-                .collect()
-        };
-        // the diagonal blocks of an operator that must keep every block
-        let kept = move |sparse: &[Csr], what: &str| -> Result<Vec<Matrix>, Error> {
-            let mut blocks = Vec::with_capacity(layout.len());
-            for p in 0..layout.len() {
-                let (found, left) = read(layout, lift, sparse, p, true)?;
-                if left > LEFT {
-                    return Err(Error::InvalidInput(format!(
-                        "OperatorEvolution: {what} leaves the block {p} of {} states, the residual {left:e}",
-                        layout.block_dim(p)
-                    )));
-                }
-                let size = layout.block_dim(p);
-                blocks.push(
-                    found
-                        .into_iter()
-                        .next()
-                        .map_or_else(|| Matrix::zeros(size), |(_, block)| block),
-                );
-            }
-            Ok(blocks)
-        };
-        let first = sparse(h0, 0.0, "the initial Hamiltonian")?;
-        let h0 = kept(&first, "the initial Hamiltonian")?;
-        let mut tracked = Vec::with_capacity(operators.len());
-        for (k, expr) in operators.iter().enumerate() {
-            let tables = sparse(expr, 0.0, &format!("the tracked operator {k}"))?;
-            let mut pattern = Vec::new();
-            let mut blocks = Vec::new();
-            for q in 0..layout.len() {
-                let (found, left) = read(layout, lift, &tables, q, false)?;
-                if left > LEFT {
-                    return Err(Error::InvalidInput(format!(
-                        "OperatorEvolution: the tracked operator {k} leaves the blocks from the block {q}, the residual {left:e}"
-                    )));
-                }
-                for (p, block) in found {
-                    pattern.push((p, q));
-                    blocks.push(block);
-                }
-            }
-            tracked.push(Bridged {
-                pattern,
-                blocks,
-                whole: None,
-            });
-        }
-        let steps = Steps {
-            nsteps: h_steps.len(),
-            step: move |k: usize| {
-                let tables = sparse(&h_steps[k], k as f64 * dt, "a step Hamiltonian")?;
-                Ok(Step::Kept {
-                    blocks: kept(&tables, "a step Hamiltonian")?,
-                    whole: false,
-                })
-            },
-        };
-        Ok(Material {
-            h0,
-            operators: tracked,
-            steps,
-        })
     }
 
     /// Build the evolution of the `material` on the `layout`: `direct`
@@ -830,290 +564,6 @@ impl OperatorEvolution {
     pub fn memory_bytes(&self) -> usize {
         self.bytes + self.workspace_bytes()
     }
-
-    /// The stored blocks of the tracked operator `op` at `t_n`.
-    fn blocks(&self, op: usize, n: usize) -> Result<&[Option<Matrix>], Error> {
-        if op >= self.history.len() {
-            return Err(Error::InvalidInput(format!(
-                "OperatorEvolution: there is no operator {op}"
-            )));
-        }
-        if n > self.nsteps {
-            return Err(Error::InvalidInput(format!(
-                "OperatorEvolution: the time index {n} is beyond the {} steps",
-                self.nsteps
-            )));
-        }
-        Ok(&self.history[op][n])
-    }
-
-    /// `sum over the pairs of sum_ij w_ij x_ij conj(y_ij)`, the weight
-    /// of the row block or of the column block.
-    fn contract(&self, x: &[Option<Matrix>], y: &[Option<Matrix>], column: bool) -> Complex {
-        let mut acc = Complex::ZERO;
-        for (k, &(p, q)) in self.pairs.iter().enumerate() {
-            if let (Some(x), Some(y)) = (&x[k], &y[k]) {
-                for (i, &wi) in self.weights[p].iter().enumerate() {
-                    for (j, &wj) in self.weights[q].iter().enumerate() {
-                        let z = x.get(i, j) * y.get(i, j).conj();
-                        acc += z.scale(if column { wj } else { wi });
-                    }
-                }
-            }
-        }
-        acc
-    }
-
-    /// The imaginary time `tau` of the mixed branches, in `[0, beta]`.
-    fn check_tau(&self, tau: f64) -> Result<(), Error> {
-        if !tau.is_finite() || tau < 0.0 || tau > self.beta {
-            return Err(Error::InvalidInput(format!(
-                "OperatorEvolution: tau must lie in [0, beta] = [0, {}], got {tau}",
-                self.beta
-            )));
-        }
-        Ok(())
-    }
-
-    /// `sum over the pairs of sum_ij x_ij conj(y_ij)` weighted by
-    /// `e^{-(beta - tau) e}` on the rows and `e^{-tau e}` on the
-    /// columns, the other way round for `transpose`: the kernel of the
-    /// mixed branches, `c(t_n)` on the rows and `c^dag` at `t = 0` on
-    /// the columns.
-    fn mixed(
-        &self,
-        x: &[Option<Matrix>],
-        y: &[Option<Matrix>],
-        tau: f64,
-        transpose: bool,
-    ) -> Complex {
-        let weight = |s: f64| -> Vec<Vec<f64>> {
-            self.shifted
-                .iter()
-                .map(|e| e.iter().map(|&e| (-s * e).exp()).collect())
-                .collect()
-        };
-        let (late, early) = (weight(self.beta - tau), weight(tau));
-        let mut acc = Complex::ZERO;
-        for (k, &(p, q)) in self.pairs.iter().enumerate() {
-            if let (Some(x), Some(y)) = (&x[k], &y[k]) {
-                let (rows, cols) = if transpose {
-                    (&early[p], &late[q])
-                } else {
-                    (&late[p], &early[q])
-                };
-                for (i, &row) in rows.iter().enumerate() {
-                    for (j, &col) in cols.iter().enumerate() {
-                        acc += (x.get(i, j) * y.get(i, j).conj()).scale(row * col);
-                    }
-                }
-            }
-        }
-        acc
-    }
-
-    /// `Tr[rho0 A_1 ... A_m]` of the tracked operators `chain`, each
-    /// `(operator, time, dagger)` in the order of the product: the
-    /// stored operator at `t_n`, its adjoint for `dagger`. The blocks of
-    /// the operators are multiplied along the chains of blocks and
-    /// traced, with the weights of the block they return to, over the
-    /// chains that close.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` for an empty chain, an operator or
-    /// a time out of range.
-    pub(crate) fn chain(&self, chain: &[(usize, usize, bool)]) -> Result<Complex, Error> {
-        if chain.is_empty() {
-            return Err(Error::InvalidInput(
-                "OperatorEvolution::chain: no operator".to_owned(),
-            ));
-        }
-        // the open chains `(first block, last block, product)`
-        let mut open: Vec<(usize, usize, Matrix)> = Vec::new();
-        for (position, &(op, n, dagger)) in chain.iter().enumerate() {
-            let blocks = self.blocks(op, n)?;
-            let mut next: Vec<(usize, usize, Matrix)> = Vec::new();
-            for (k, &(p, q)) in self.pairs.iter().enumerate() {
-                let Some(block) = &blocks[k] else {
-                    continue;
-                };
-                // the adjoint of a block takes the pair `(q, p)`
-                let (rows, cols, part): (usize, usize, Cow<Matrix>) = if dagger {
-                    (q, p, Cow::Owned(block.adjoint()))
-                } else {
-                    (p, q, Cow::Borrowed(block))
-                };
-                if position == 0 {
-                    next.push((rows, cols, part.into_owned()));
-                    continue;
-                }
-                for (first, last, product) in &open {
-                    if *last == rows {
-                        next.push((*first, cols, product.matmul(&part)));
-                    }
-                }
-            }
-            open = next;
-        }
-        let mut acc = Complex::ZERO;
-        for (first, last, product) in &open {
-            if first == last {
-                for (i, &w) in self.weights[*first].iter().enumerate() {
-                    acc += product.get(i, i).scale(w);
-                }
-            }
-        }
-        Ok(acc * Complex::from(1.0 / self.z_shift))
-    }
-
-    /// The position of the tracked `mode`.
-    fn mode_index(&self, mode: FactorId) -> Result<usize, Error> {
-        self.modes.iter().position(|&m| m == mode).ok_or_else(|| {
-            Error::InvalidInput(format!(
-                "OperatorEvolution: the mode {} is not tracked",
-                mode.index()
-            ))
-        })
-    }
-
-    /// `G^>(t_n, t_np) = -i Tr[rho0 A(t_n) A^dag(t_np)]` of the tracked
-    /// `mode`.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` for a mode that is not tracked or
-    /// a time index beyond the steps.
-    pub fn greens_gtr(&self, mode: FactorId, n: usize, np: usize) -> Result<Complex, Error> {
-        let k = self.mode_index(mode)?;
-        let value = self.contract(self.blocks(k, n)?, self.blocks(k, np)?, false);
-        Ok(value * Complex::new(0.0, -1.0 / self.z_shift))
-    }
-
-    /// `G^<(t_n, t_np) = +i Tr[rho0 A^dag(t_np) A(t_n)]` of the tracked
-    /// `mode`.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` for a mode that is not tracked or
-    /// a time index beyond the steps.
-    pub fn greens_les(&self, mode: FactorId, n: usize, np: usize) -> Result<Complex, Error> {
-        let k = self.mode_index(mode)?;
-        let value = self.contract(self.blocks(k, n)?, self.blocks(k, np)?, true);
-        Ok(value * Complex::new(0.0, 1.0 / self.z_shift))
-    }
-
-    /// `G^R(t_n, t_np) = -i Tr[rho0 {A(t_n), A^dag(t_np)}]` of the
-    /// tracked `mode` for `np <= n`, the `t^+` convention at equal
-    /// times, and `0` for `np > n`.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` for a mode that is not tracked or
-    /// a time index beyond the steps.
-    pub fn greens_ret(&self, mode: FactorId, n: usize, np: usize) -> Result<Complex, Error> {
-        let k = self.mode_index(mode)?;
-        self.blocks(k, n)?;
-        self.blocks(k, np)?;
-        if np > n {
-            return Ok(Complex::ZERO);
-        }
-        Ok(self.greens_gtr(mode, n, np)? - self.greens_les(mode, n, np)?)
-    }
-
-    /// `G^{t tau}(t_n, tau) = -(1 / Z) Tr[e^{-(beta - tau) H0} c(t_n)
-    /// e^{-tau H0} c^dag]` of the tracked `mode`: the real-time branch
-    /// `c(t_n)` under the evolution, the imaginary-time one under the
-    /// initial Hamiltonian `H0`. Their weights come from the stored
-    /// eigenvalues, not from the Boltzmann weights, which may have
-    /// underflowed.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` for a mode that is not tracked, a
-    /// time index beyond the steps or `tau` outside `[0, beta]`.
-    pub fn greens_mixed(&self, mode: FactorId, n: usize, tau: f64) -> Result<Complex, Error> {
-        let k = self.mode_index(mode)?;
-        self.check_tau(tau)?;
-        let value = self.mixed(self.blocks(k, n)?, self.blocks(k, 0)?, tau, false);
-        Ok(value.scale(-1.0 / self.z_shift))
-    }
-
-    /// `G^{tau t}(tau, t_n) = +(1 / Z) Tr[e^{-(beta - tau) H0} c^dag
-    /// e^{-tau H0} c(t_n)]` of the tracked `mode`.
-    ///
-    /// # Errors
-    /// Returns the errors of `OperatorEvolution::greens_mixed`.
-    pub fn greens_mixed_transpose(
-        &self,
-        mode: FactorId,
-        n: usize,
-        tau: f64,
-    ) -> Result<Complex, Error> {
-        let k = self.mode_index(mode)?;
-        self.check_tau(tau)?;
-        let value = self.mixed(self.blocks(k, n)?, self.blocks(k, 0)?, tau, true);
-        Ok(value.scale(1.0 / self.z_shift))
-    }
-
-    /// `<A(t_n)> = Tr[rho0 W_n^dag A W_n]` at `t_n = n dt` of the
-    /// observable `index`, an arbitrary finite matrix that need not be
-    /// Hermitian.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` when there is no such observable
-    /// or the time index is beyond the steps.
-    pub fn expectation(&self, index: usize, n: usize) -> Result<Complex, Error> {
-        let op = self
-            .modes
-            .len()
-            .checked_add(index)
-            .filter(|op| *op < self.history.len())
-            .ok_or_else(|| {
-                Error::InvalidInput(format!(
-                    "OperatorEvolution::expectation: there is no observable {index}"
-                ))
-            })?;
-        let blocks = self.blocks(op, n)?;
-        let mut acc = Complex::ZERO;
-        for (k, &(p, q)) in self.pairs.iter().enumerate() {
-            if let (Some(block), true) = (&blocks[k], p == q) {
-                for (i, &w) in self.weights[p].iter().enumerate() {
-                    acc += block.get(i, i).scale(w);
-                }
-            }
-        }
-        Ok(acc * Complex::from(1.0 / self.z_shift))
-    }
-
-    /// `<X_1(t_{n_1}) ... X_m(t_{n_m})>` over the initial state, the
-    /// observables of `chain` in the order of the product: each
-    /// `(observable, time, dagger)` names a tracked observable by the
-    /// index it has in `OperatorEvolution::expectation`, at the time
-    /// `t_n`, taken as its adjoint for `dagger`. A two-time correlator is
-    /// a chain of two, as `<X_1(t_n) X_2(t_np)>`; the Green's functions of
-    /// the modes are `OperatorEvolution::greens_gtr` and the others.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` for an empty chain, an observable or
-    /// a time out of range.
-    pub fn correlator(&self, chain: &[(usize, usize, bool)]) -> Result<Complex, Error> {
-        if chain.is_empty() {
-            return Err(Error::InvalidInput(
-                "OperatorEvolution::correlator: no observable".to_owned(),
-            ));
-        }
-        let first = self.modes.len();
-        let ops = chain
-            .iter()
-            .map(|&(index, n, dagger)| {
-                let op = first
-                    .checked_add(index)
-                    .filter(|op| *op < self.history.len());
-                op.map(|op| (op, n, dagger)).ok_or_else(|| {
-                    Error::InvalidInput(format!(
-                        "OperatorEvolution::correlator: there is no observable {index}"
-                    ))
-                })
-            })
-            .collect::<Result<Vec<_>, Error>>()?;
-        self.chain(&ops)
-    }
 }
 
 #[cfg(test)]
@@ -1130,6 +580,7 @@ mod tests {
     use crate::testing::{fock_blocks, hermitian, hubbard, hubbard_ring, ring_symmetries, whole};
 
     use super::super::history::history;
+    use super::super::request::{EvolutionOpts, TrackSpec};
 
     /// A space of `n` fermionic modes.
     fn fermions(n: usize) -> Space {
