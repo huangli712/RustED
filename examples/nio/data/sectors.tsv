@@ -1,0 +1,3 @@
+sector	states	expected
+without a core hole	190	190
+with one 2p hole	120	120

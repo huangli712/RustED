@@ -1,0 +1,36 @@
+quantity	value	note
+edge offset	8.5772636801e2	eV, added to the raw photon energies
+L3 maximum raw	-4.7263680056e0	eV
+L3 maximum aligned	8.5300000000e2	eV, at the half width 0.30 eV
+I(854.5) / I(L3)	1.8869591267e-1	isotropic, at the half width 0.30 eV
+shoulder kind	2.0000000000e0	2 resolved peak, 1 shoulder, 0 none
+multiplet strength at 854.5 +- 0.3 eV over the L3 window	1.4970056039e-1	2p5 3d9 dominant lines
+charge-transfer centroid aligned	8.5784364817e2	eV, the lines 2 to 6 eV above L3
+charge-transfer strength over the L3 window	2.4347050728e-2	projected on 2p5 d10 L9
+dd groups in 0.7 to 3.3 eV	6.0000000000e0	gaps above 0.15 eV apart
+dd group 1 centroid	1.0770274865e0	eV, sticks at L3, ranked by weight
+dd group 1 weight	7.4734325129e-2	arbitrary units, isotropic
+dd group 2 centroid	1.6241964370e0	eV, sticks at L3, ranked by weight
+dd group 2 weight	1.0509229467e-2	arbitrary units, isotropic
+dd curve maximum 1	1.0800000000e0	eV, isotropic curve at L3
+dd curve maximum 2	1.6250000000e0	eV, isotropic curve at L3
+dd curve maximum 3	2.3850000000e0	eV, isotropic curve at L3
+dd curve maximum 4	2.5850000000e0	eV, isotropic curve at L3
+dd curve maximum 5	2.7450000000e0	eV, isotropic curve at L3
+exchange field: deviation from the field-free curve	1.1734395201e-1	at the peak, isotropic
+exciton parent energy	6.8404776439e0	eV above the lowest level at the full coupling
+ground parent: smallest matched squared overlap	1.0000000000e0	on the way to the full coupling
+exciton parent: smallest matched squared overlap	1.0000000000e0	on the way to the full coupling
+ground parent: steps taken	2.1000000000e1	on the way to the full coupling, the halvings included
+exciton parent: steps taken	2.1000000000e1	on the way to the full coupling, the halvings included
+dd curve maximum 1 at the incidence 66.4 from the surface	1.0700000000e0	eV, pi polarized incident light, both outgoing channels
+dd curve maximum 2 at the incidence 66.4 from the surface	1.3300000000e0	eV, pi polarized incident light, both outgoing channels
+dd curve maximum 3 at the incidence 66.4 from the surface	1.6600000000e0	eV, pi polarized incident light, both outgoing channels
+dd curve maximum 4 at the incidence 66.4 from the surface	2.0900000000e0	eV, pi polarized incident light, both outgoing channels
+dd curve maximum 5 at the incidence 66.4 from the surface	2.3850000000e0	eV, pi polarized incident light, both outgoing channels
+dd curve maximum 6 at the incidence 66.4 from the surface	2.5650000000e0	eV, pi polarized incident light, both outgoing channels
+dd curve maximum 7 at the incidence 66.4 from the surface	2.7400000000e0	eV, pi polarized incident light, both outgoing channels
+angle of the momentum transfer from the surface normal: incidence 66.4 from the surface normal	3.8900000000e1	degrees, the paper keeps q along (00L)
+angle of the momentum transfer from the surface normal: incidence 66.4 from the surface	3.9000000000e0	degrees, the paper keeps q along (00L)
+F2dd	7.4640000000e0	eV, of table S1 or of the --f2dd override
+F0dd	7.7550476190e0	eV, from U_dd, F2dd and F4dd

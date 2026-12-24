@@ -1,0 +1,22 @@
+name	value	unit	source
+U_dd	7.3000000000e0	eV	Merzoni et al., table S1
+U_pd	8.5000000000e0	eV	Merzoni et al., table S1
+Delta	4.7000000000e0	eV	Merzoni et al., table S1
+V_eg	1.8000000000e0	eV	Merzoni et al., table S1
+V_t2g	1.2100000000e0	eV	Merzoni et al., table S1
+10Dq	7.5000000000e-1	eV	Merzoni et al., table S1
+10Dq_L	1.4400000000e0	eV	Merzoni et al., table S1
+zeta_3d	8.1000000000e-2	eV	Merzoni et al., table S1
+F2_dd	7.4640000000e0	eV	Merzoni et al., table S1
+F4_dd	6.8700000000e0	eV	Merzoni et al., table S1
+zeta_2p	1.1510000000e1	eV	Merzoni et al., table S1
+F2_pd	6.6700000000e0	eV	Merzoni et al., table S1
+G1_pd	4.9200000000e0	eV	Quanty tutorial, NiO ligand field XAS L23
+G3_pd	2.8000000000e0	eV	Quanty tutorial, NiO ligand field XAS L23
+F0_dd	7.7550476190e0	eV	formula of the Quanty tutorial at nd = 8
+F0_pd	8.9480000000e0	eV	formula of the Quanty tutorial at nd = 8
+e_d	-4.1188888889e1	eV	formula of the Quanty tutorial at nd = 8
+e_L	1.2511111111e1	eV	formula of the Quanty tutorial at nd = 8
+e_d with a 2p hole	-7.7366666667e1	eV	formula of the Quanty tutorial at nd = 8
+e_L with a 2p hole	2.7333333333e1	eV	formula of the Quanty tutorial at nd = 8
+e_2p with a 2p hole	-4.4466666667e1	eV	formula of the Quanty tutorial at nd = 8

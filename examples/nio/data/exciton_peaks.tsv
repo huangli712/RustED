@@ -1,0 +1,41 @@
+quantity	value	note
+exciton at 851.8 eV: energy gain peak	-5.3500000000e-1	eV of the loss, the maximum of the pi cut
+exciton at 851.8 eV: energy gain centroid	-5.4425744265e-1	eV of the loss, the centroid of the window
+exciton at 851.8 eV: energy gain area	5.7824356273e-2	the area of the window, arbitrary units
+exciton at 851.8 eV: energy gain peak minus the measured -0.75 eV	2.1500000000e-1	eV
+exciton at 851.8 eV: positive feature peak	5.2000000000e-1	eV of the loss, the maximum of the pi cut
+exciton at 851.8 eV: positive feature centroid	5.2985720330e-1	eV of the loss, the centroid of the window
+exciton at 851.8 eV: positive feature area	1.1842583898e-1	the area of the window, arbitrary units
+exciton at 851.8 eV: positive feature peak minus the measured 0.6 eV	-8.0000000000e-2	eV
+3T2g term at 851.8 eV: energy gain towards the exciton peak	-5.1500000000e-1	eV of the loss, the maximum of the pi cut
+3T2g term at 851.8 eV: energy gain towards the lowest term peak	-1.0500000000e0	eV of the loss, the maximum of the pi cut
+3T2g term at 851.8 eV: maximum of the energy-gain window	-1.0500000000e0	eV of the loss, the maximum of the pi cut
+3T2g term at 851.8 eV: maximum of the positive feature window	4.6000000000e-1	eV of the loss, the maximum of the pi cut
+lowest term at 851.8 eV: maximum of the energy-gain window	-6.5000000000e-1	eV of the loss, the maximum of the pi cut
+lowest term at 851.8 eV: maximum of the positive feature window	5.3500000000e-1	eV of the loss, the maximum of the pi cut
+mixture at 851.8 eV: maximum of the energy-gain window	-5.3500000000e-1	eV of the loss, the maximum of the pi cut
+mixture at 851.8 eV: maximum of the positive feature window	5.2000000000e-1	eV of the loss, the maximum of the pi cut
+difference at 851.8 eV: maximum of the energy-gain window	-5.3500000000e-1	eV of the loss, the maximum of the pi cut
+difference at 851.8 eV: maximum of the positive feature window	5.2000000000e-1	eV of the loss, the maximum of the pi cut
+exciton at 851.8 eV: share of the energy-gain window on the lowest charge-transfer term	9.8720819053e-1	the weight of its lines in the window, the geometry of the experiment
+exciton at 851.8 eV: share of the energy-gain window on the charge-transfer states	9.8720819053e-1	the lowest term and the other charge-transfer levels
+3T2g term at 851.8 eV: share of the energy-gain window on the exciton	3.2532792009e-1	the weight of its lines in the window
+3T2g term at 851.8 eV: share of the energy-gain window on the lowest charge-transfer term	5.8255062352e-1	the weight of its lines in the window
+lowest term at 851.8 eV: share of its lines in the energy-gain window	1.9943600520e-4	a weak line towards the level of mixed character below it
+lowest term at 851.8 eV: its maximum in the energy-gain window at its maximum	7.7751960584e-4	no energy-gain peak
+calculated pre-edge of the exciton	8.5147000000e2	eV, the strongest maximum of the absorption below the main resonance
+calculated pre-edge of the 3T2g term	8.5094000000e2	eV, the strongest maximum of the absorption below the main resonance
+calculated pre-edge of the lowest term	8.5201000000e2	eV, the strongest maximum of the absorption below the main resonance
+calculated pre-edge of the mixture	8.5150000000e2	eV, the strongest maximum of the absorption below the main resonance
+exciton above the ground: the level of the 56th eigenstate of the paper	6.8404776439e0	eV, the mean energy of its parent
+3T2g term above the ground	7.3821452693e0	eV, the mean energy of its parent
+lowest charge-transfer term above the ground	6.2970402999e0	eV, the mean energy of its parent
+exciton minus the lowest charge-transfer term	5.4343734395e-1	eV, the energy-gain line of the exciton
+3T2g term minus the exciton	5.4166762548e-1	eV, the first energy-gain line of the 3T2g term
+3T2g term minus the lowest charge-transfer term	1.0851049694e0	eV, the second energy-gain line of the 3T2g term
+exciton parent weight kept on the levels that carry it, of 3	2.9380503001e0	the leakage elsewhere is dropped from the ensemble
+3T2g parent weight kept on the levels that carry it, of 9	8.8064413876e0	the leakage elsewhere is dropped from the ensemble
+lowest parent weight kept on the levels that carry it, of 10	9.9442065497e0	the leakage elsewhere is dropped from the ensemble
+F2dd	7.4640000000e0	eV, of table S1 or of the --f2dd override
+Delta	4.7000000000e0	eV, of table S1 or of the --delta override
+10Dq	7.5000000000e-1	eV, of table S1 or of the --ten-dq override

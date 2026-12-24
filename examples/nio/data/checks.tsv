@@ -1,0 +1,17 @@
+check	value	sign	bound	passed	seconds
+sector without a core hole: |states - 190|	0.0000000000e0	<=	0.0000000000e0	yes	1.5392451000e-2
+sector with one 2p hole: |states - 120|	0.0000000000e0	<=	0.0000000000e0	yes	1.5393703000e-2
+Hermiticity of the Hamiltonian without a core hole	0.0000000000e0	<=	1.0000000000e-12	yes	2.1260235000e-2
+Hermiticity of the Hamiltonian with one 2p hole	0.0000000000e0	<=	1.0000000000e-12	yes	2.4683982000e-2
+the hopping lifted is the block assembled	0.0000000000e0	<=	1.0000000000e-14	yes	2.4707797000e-2
+the cubic field of the 3d shell, e_g 0 and 3 high	5.5511151231e-17	<=	1.0000000000e-12	yes	2.4708639000e-2
+the cubic field of the ligand shell, e_g 0 and 3 high	0.0000000000e0	<=	1.0000000000e-12	yes	2.4708866000e-2
+the e_g list against the sign of the cubic field	0.0000000000e0	<=	0.0000000000e0	yes	2.4709248000e-2
+control: the [0, 4] list of the documentation against the cubic field	2.0000000000e0	>=	1.0000000000e0	yes	2.4709356000e-2
+the hopping leaves the trace of the sector without a core hole alone	0.0000000000e0	<=	1.0000000000e-10	yes	5.4884157000e-2
+the hopping leaves the trace of the sector with one 2p hole alone	0.0000000000e0	<=	1.0000000000e-10	yes	5.4884293000e-2
+Slater F0, d9 L9 - d8 L10 against 4.700 eV	3.0730973322e-13	<=	1.0000000000e-8	yes	8.0993354000e-2
+Slater F0, 2p5 d10 L9 - 2p5 d9 L10 against 3.500 eV	5.9063864910e-14	<=	1.0000000000e-8	yes	8.0995481000e-2
+control: U in the place of F0, d9 L9 - d8 L10 against 4.700 eV	3.6403809524e0	>=	1.0000000000e0	yes	1.0717205600e-1
+control: U in the place of F0, 2p5 d10 L9 - 2p5 d9 L10 against 3.500 eV	6.3354285714e0	>=	1.0000000000e0	yes	1.0717448800e-1
+control: valence electrons resolved by spin are refused	0.0000000000e0	<=	0.0000000000e0	yes	1.0719132700e-1

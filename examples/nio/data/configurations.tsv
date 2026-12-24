@@ -1,0 +1,9 @@
+monopoles	hamiltonian	configuration	states	centroid
+Slater F0	initial	2p^6 3d^9 L^9	100	4.7000000000e0
+Slater F0	initial	2p^6 3d^8 L^10	45	-7.5791225148e-14
+Slater F0	hole	2p^5 3d^10 L^9	60	3.5000000000e0
+Slater F0	hole	2p^5 3d^9 L^10	60	-5.3293665777e-13
+U in the place of F0	initial	2p^6 3d^9 L^9	100	-1.1681714286e1
+U in the place of F0	initial	2p^6 3d^8 L^10	45	-1.2741333333e1
+U in the place of F0	hole	2p^5 3d^10 L^9	60	-3.9377142857e1
+U in the place of F0	hole	2p^5 3d^9 L^10	60	-3.6541714286e1
