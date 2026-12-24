@@ -13,7 +13,7 @@ use fir::complex::Complex;
 use crate::basis::{Sector, Space};
 use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
-use crate::diagonalization::{Diagonalized, ThermalState};
+use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::krylov::ResolventOpts;
 use crate::lineshape::Broadening;
@@ -21,6 +21,7 @@ use crate::ops::Expr;
 use crate::sparse::Csr;
 use crate::spectroscopy::common::SpectralCurve;
 use crate::spectroscopy::xas::XasOpts;
+use crate::thermal::ThermalState;
 
 use crate::blocks::check_blocks;
 use crate::krylov::{measure, resolvent};

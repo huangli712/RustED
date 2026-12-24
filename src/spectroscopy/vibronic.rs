@@ -5,10 +5,11 @@
 // Purpose : the absorption coupled to a phonon, the Franck-Condon series
 //
 
-use crate::diagonalization::{Diagonalized, ThermalState};
+use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::ops::Expr;
 use crate::spectroscopy::{SpectralCurve, XasOpts};
+use crate::thermal::ThermalState;
 
 use crate::spectroscopy::common::{broaden, collect};
 use crate::spectroscopy::xas::check;

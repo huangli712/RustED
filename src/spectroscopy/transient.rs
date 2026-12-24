@@ -11,12 +11,12 @@ use std::f64::consts::PI;
 use fir::complex::Complex;
 use fir::math::max_abs;
 
+use crate::correlation::SpectralQuench;
 use crate::dense::{Matrix, eigh};
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::lineshape::{Broadening, LineWidth};
 use crate::ops::Expr;
-use crate::realtime::SpectralQuench;
 use crate::spectroscopy::common::SpectralCurve;
 use crate::spectroscopy::rixs::{RixsOpts, SpectralCurve2D};
 use crate::spectroscopy::xas::XasOpts;
@@ -451,16 +451,16 @@ mod tests {
 
     use crate::basis::{FactorId, Sector, Space};
     use crate::blocks::BlockBasis;
+    use crate::correlation::{SpectralQuench, StateOpts};
     use crate::diagonalization::DiagOpts;
     use crate::lineshape::Broadening;
     use crate::models::{Hopping, Lattice};
     use crate::ops::{Elem, Expr};
-    use crate::realtime::{SpectralQuench, StateOpts};
     use crate::spectroscopy::XpsOpts;
 
+    use crate::correlation::evolve_quench;
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_lattice;
-    use crate::realtime::evolve_quench;
     use crate::spectroscopy::xps_transient;
 
     /// The largest distance of two matrices of the same shape.

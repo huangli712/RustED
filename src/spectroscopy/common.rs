@@ -6,10 +6,11 @@
 //           checks of the options and the lines a thermal state feeds a spectrum
 //
 
-use crate::diagonalization::{Diagonalized, ThermalState};
+use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::lineshape::Broadening;
 use crate::ops::Expr;
+use crate::thermal::ThermalState;
 
 use crate::lineshape::line;
 

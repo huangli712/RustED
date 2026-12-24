@@ -8,10 +8,11 @@
 use fir::complex::Complex;
 
 use crate::dense::Matrix;
-use crate::diagonalization::{Diagonalized, ThermalState};
+use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::lineshape::{Broadening, LineWidth};
 use crate::ops::Expr;
+use crate::thermal::ThermalState;
 
 use crate::lineshape::line;
 use crate::spectroscopy::common::{check_common, check_grid};

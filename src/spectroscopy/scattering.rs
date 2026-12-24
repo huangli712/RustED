@@ -11,13 +11,13 @@ use fir::complex::Complex;
 use crate::basis::{Sector, Space};
 use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
-use crate::diagonalization::ThermalState;
 use crate::error::Error;
 use crate::krylov::ResolventOpts;
 use crate::ops::Expr;
 use crate::sparse::Csr;
 use crate::spectroscopy::absorption::Path;
 use crate::spectroscopy::rixs::{RixsOpts, SpectralCurve2D};
+use crate::thermal::ThermalState;
 
 use crate::blocks::check_blocks;
 use crate::lineshape::line;

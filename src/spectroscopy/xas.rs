@@ -5,11 +5,12 @@
 // Purpose : the X-ray absorption spectrum
 //
 
-use crate::diagonalization::{Diagonalized, ThermalState};
+use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::lineshape::{Broadening, LineWidth};
 use crate::ops::Expr;
 use crate::spectroscopy::common::SpectralCurve;
+use crate::thermal::ThermalState;
 
 use crate::spectroscopy::common::{broaden, check_common, check_grid, collect};
 
@@ -112,11 +113,11 @@ mod tests {
 
     use crate::atomic::{CoulombTensor, SlaterShell, SlaterShells};
     use crate::basis::{FactorId, Sector, Space, State};
+    use crate::correlation::SpectralQuench;
     use crate::dense::Matrix;
     use crate::diagonalization::{DiagOpts, diagonalize};
     use crate::lineshape::line;
     use crate::ops::{Elem, Term};
-    use crate::realtime::SpectralQuench;
     use crate::spectroscopy::{
         IncidentLight, RixsOpts, TransientState, Transition, TransitionKind, ValenceShell,
         incoming_operators, spectroscopy_sectors,

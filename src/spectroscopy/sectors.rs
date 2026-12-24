@@ -161,7 +161,7 @@ mod tests {
     use crate::blocks::BlockBasis;
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
-    use crate::diagonalization::{DiagOpts, Diagonalized, ThermalState};
+    use crate::diagonalization::{DiagOpts, Diagonalized};
     use crate::krylov::ResolventOpts;
     use crate::lineshape::line;
     use crate::lineshape::{Broadening, LineWidth};
@@ -173,6 +173,7 @@ mod tests {
         rixs, rixs_lanczos, rixs_transient, xas, xas_lanczos, xas_transient, xas_vibronic,
     };
     use crate::testing::{number_operator, pair};
+    use crate::thermal::ThermalState;
 
     /// A space of `n` fermionic modes on one site, `orbital` the index.
     fn space(n: usize) -> (Space, Vec<FactorId>) {

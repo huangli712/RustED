@@ -636,9 +636,10 @@ mod tests {
     use crate::atomic::CrystalField;
     use crate::basis::{Sector, Spin};
     use crate::blocks::BlockBasis;
-    use crate::diagonalization::{DiagOpts, Diagonalized, ThermalState};
+    use crate::diagonalization::{DiagOpts, Diagonalized};
     use crate::lineshape::{Broadening, LineWidth};
     use crate::spectroscopy::{RixsOpts, SpectralCurve, XasOpts};
+    use crate::thermal::ThermalState;
 
     use crate::atomic::{crystal_field, spin_orbit};
     use crate::dense::with_spin;
