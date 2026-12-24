@@ -2085,7 +2085,9 @@ mod tests {
         eprintln!("one product: {:.3} s", start.elapsed().as_secs_f64());
         assert!(y.iter().any(|z| *z != Complex::ZERO));
 
-        let basis: Vec<Vec<Complex>> = (0..25).map(|k| random(sector.len(), k as u64)).collect();
+        let basis: Vec<Vec<Complex>> = (0..25)
+            .map(|k| random(sector.len(), k as u64 + 1))
+            .collect();
         let mut v = random(sector.len(), 0x99);
         let start = Instant::now();
         let norm = orthogonalize(&mut v, &basis);
@@ -2162,7 +2164,9 @@ mod tests {
         eprintln!("one product: {:.3} s", start.elapsed().as_secs_f64());
         assert!(y.iter().any(|z| *z != Complex::ZERO));
 
-        let basis: Vec<Vec<Complex>> = (0..21).map(|k| random(sector.len(), k as u64)).collect();
+        let basis: Vec<Vec<Complex>> = (0..21)
+            .map(|k| random(sector.len(), k as u64 + 1))
+            .collect();
         let mut v = random(sector.len(), 0x99);
         let start = Instant::now();
         let norm = orthogonalize(&mut v, &basis);
