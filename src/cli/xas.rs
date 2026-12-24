@@ -24,12 +24,12 @@ use rusted::basis::{FactorId, Sector};
 use rusted::blocks::BlockBasis;
 use rusted::diagonalization::DiagOpts;
 use rusted::lineshape::{Broadening, LineWidth};
-use rusted::spectroscopy::{PolarizationAnalyzer, RixsOpts, ScatteringGeometry, XasOpts};
 use rusted::thermal::ThermalState;
+use rusted::xray::{PolarizationAnalyzer, RixsOpts, ScatteringGeometry, XasOpts};
 
 use rusted::diagonalization::diagonalize;
 use rusted::grid::uniform_grid;
-use rusted::spectroscopy::spectroscopy_sectors;
+use rusted::xray::spectroscopy_sectors;
 
 use crate::cli::{Key, Kind};
 

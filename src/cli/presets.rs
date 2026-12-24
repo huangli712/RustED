@@ -13,14 +13,14 @@ use rusted::basis::{Factor, FactorId, Space, Spin};
 use rusted::dense::Matrix;
 use rusted::diagonalization::Diagonalized;
 use rusted::ops::{Elem, Expr, Term};
-use rusted::spectroscopy::{IncidentLight, RixsOpts, ScatteringGeometry};
-use rusted::spectroscopy::{Transition, TransitionKind, ValenceShell, XasOpts};
 use rusted::thermal::ThermalState;
+use rusted::xray::{IncidentLight, RixsOpts, ScatteringGeometry};
+use rusted::xray::{Transition, TransitionKind, ValenceShell, XasOpts};
 
 use rusted::atomic::{clebsch_gordan, crystal_field, spin_orbit};
 use rusted::dense::with_spin;
 use rusted::ops::coulomb_expr;
-use rusted::spectroscopy::{incoming_operators, outgoing_operators, rixs, xas};
+use rusted::xray::{incoming_operators, outgoing_operators, rixs, xas};
 
 /// The direction of the incident photon.
 pub(super) const K_IN: [f64; 3] = [0.0, 0.0, -1.0];
