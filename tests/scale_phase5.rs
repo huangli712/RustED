@@ -14,9 +14,9 @@
 use fir::complex::Complex;
 use rusted::basis::{Factor, FactorId, Space, Spin};
 use rusted::dense::Matrix;
+use rusted::impurity::{BathMethod, ImpurityInput, LanczosSolver, SolverMode};
 use rusted::krylov::EigensolverOpts;
 use rusted::ops::{Elem, Expr};
-use rusted::solver::{BathMethod, ImpurityInput, LanczosSolver, SolverMode};
 
 /// Twelve bath levels per spin: twenty-four bath modes and the
 /// impurity, 26 modes and `2^26` states, the largest block of 2,944,656

@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/solver/dyson.rs
+// File    : src/impurity/dyson.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the Dyson equation of the impurity: the hybridization, the
 //           self-energy and the Green's function on the real axis
@@ -16,7 +16,7 @@ use crate::error::Error;
 
 use crate::greens::iomega;
 
-use crate::solver::types::{BathMethod, ImpurityInput, ImpurityOutput};
+use crate::impurity::types::{BathMethod, ImpurityInput, ImpurityOutput};
 
 /// The hybridization function `Delta_ab(i omega_n)` the impurity of the
 /// `input` saw with the `baths` and the `matrix` star bath, one matrix

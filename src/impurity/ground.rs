@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/solver/ground.rs
+// File    : src/impurity/ground.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the zero-temperature impurity solver: the spectral measures
 //           of the ground state by Lanczos continued fractions
@@ -12,17 +12,17 @@ use fir::rng::{Lcg, Rng as _};
 use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::dense::Matrix;
 use crate::error::Error;
+use crate::impurity::problem::ImpurityProblem;
+use crate::impurity::{ImpurityInput, ImpurityOutput, ImpuritySolver};
 use crate::krylov::EigensolverOpts;
 use crate::ops::{Elem, Expr};
-use crate::solver::problem::ImpurityProblem;
-use crate::solver::{ImpurityInput, ImpurityOutput, ImpuritySolver};
 use crate::sparse::Csr;
 
 use crate::greens::iomega;
+use crate::impurity::dyson::output;
+use crate::impurity::problem::{impurity_problem, seed};
 use crate::krylov::lanczos;
 use crate::ops::apply_elem;
-use crate::solver::dyson::output;
-use crate::solver::problem::{impurity_problem, seed};
 use crate::vector::orthogonalize;
 
 /// The Ritz residual asked of the ground state.
@@ -438,13 +438,13 @@ mod tests {
 
     use fir::sys::peak_rss_kib;
 
-    use crate::solver::{BathMethod, SolverMode};
+    use crate::impurity::{BathMethod, SolverMode};
     use crate::testing::{hubbard_site, matrices_agree, modes, none};
 
     use crate::dense::eigh;
     use crate::grid::uniform_grid;
+    use crate::impurity::solve_impurity;
     use crate::ops::constant;
-    use crate::solver::solve_impurity;
 
     /// A single level `eps_d = -1` at `mu = 0`: the ground state is the
     /// occupied level of energy `-1`, the Green's function is its removal

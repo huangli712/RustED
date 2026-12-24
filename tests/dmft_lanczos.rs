@@ -14,11 +14,11 @@ use rusted::basis::{Factor, FactorId, Space, Spin};
 use rusted::dense::Matrix;
 use rusted::dmft::DmftOpts;
 use rusted::error::Error;
-use rusted::krylov::EigensolverOpts;
-use rusted::ops::{Elem, Expr};
-use rusted::solver::{
+use rusted::impurity::{
     BathMethod, FullSpectrumSolver, ImpurityInput, ImpuritySolver, LanczosSolver, SolverMode,
 };
+use rusted::krylov::EigensolverOpts;
+use rusted::ops::{Elem, Expr};
 
 use rusted::dmft::{bethe_delta, bethe_dmft};
 use rusted::greens::iomega;
@@ -132,7 +132,7 @@ fn the_full_spectrum_is_reproduced_when_nothing_is_left_out() {
         ..Default::default()
     };
     let (found, report) = exact.solve_with_report(&input).expect("the solution");
-    let figures = |found: &rusted::solver::ImpurityOutput| {
+    let figures = |found: &rusted::impurity::ImpurityOutput| {
         [
             ("g_iw", away(&found.g_iw, &full.g_iw)),
             ("sigma_iw", away(&found.sigma_iw, &full.sigma_iw)),

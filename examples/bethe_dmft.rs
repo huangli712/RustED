@@ -20,8 +20,8 @@ use fir::complex::Complex;
 use rusted::basis::{Factor, FactorId, Space, Spin};
 use rusted::dense::Matrix;
 use rusted::dmft::DmftOpts;
+use rusted::impurity::{BathMethod, FullSpectrumSolver, ImpurityInput, SolverMode};
 use rusted::ops::{Elem, Expr};
-use rusted::solver::{BathMethod, FullSpectrumSolver, ImpurityInput, SolverMode};
 
 use rusted::dmft::{bethe_delta, bethe_dmft};
 use rusted::greens::iomega;

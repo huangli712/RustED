@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/solver/spectrum.rs
+// File    : src/impurity/spectrum.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the impurity solver of the finite-temperature full spectrum
 //
@@ -10,14 +10,14 @@ use crate::dense::Matrix;
 use crate::diagonalization::DiagOpts;
 use crate::error::Error;
 use crate::greens::LehmannOpts;
-use crate::solver::problem::ImpurityProblem;
-use crate::solver::types::{ImpurityInput, ImpurityOutput, ImpuritySolver};
+use crate::impurity::problem::ImpurityProblem;
+use crate::impurity::types::{ImpurityInput, ImpurityOutput, ImpuritySolver};
 use crate::thermal::ThermalState;
 
 use crate::diagonalization::diagonalize;
 use crate::greens::lehmann_single;
-use crate::solver::dyson::output;
-use crate::solver::problem::{conserved_blocks, impurity_problem};
+use crate::impurity::dyson::output;
+use crate::impurity::problem::{conserved_blocks, impurity_problem};
 
 /// The solver on the finite-temperature full spectrum: the bath of
 /// every impurity mode is a chain discretized as `ImpurityInput::bath`
@@ -106,14 +106,14 @@ mod tests {
     use fir::complex::Complex;
 
     use crate::basis::{Factor, Space, Spin};
+    use crate::impurity::types::{BathMethod, SolverMode};
     use crate::ops::{Elem, Expr};
-    use crate::solver::types::{BathMethod, SolverMode};
     use crate::testing::{hubbard_site, matrices_agree, modes, none};
 
     use crate::greens::iomega;
     use crate::grid::uniform_grid;
+    use crate::impurity::problem::impurity_problem;
     use crate::ops::constant;
-    use crate::solver::problem::impurity_problem;
 
     /// The half-filled Hubbard atom has the atomic self-energy
     /// `Sigma(i omega) = U / 2 + U^2 / (4 i omega)`, the occupation

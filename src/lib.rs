@@ -75,7 +75,7 @@
 //! fields, Coulomb tensors and atomic data, `models` the Hubbard,
 //! Kanamori, Holstein, spin, Kondo, spin-boson and impurity models,
 //! `xray` the X-ray spectra, `bath` the discretizations of a star
-//! bath, `solver` the impurity solvers,
+//! bath, `impurity` the impurity solvers,
 //! `dmft` the mean-field loop.
 //! The executable `rusted` takes the commands `dmft`, `impurity`,
 //! `spin`, `quench` and `xas` from `src/cli`; `rusted dmft` picks its
@@ -136,6 +136,11 @@ pub mod greens;
 /// The uniform grids of the axes of the spectra and of the baths.
 pub mod grid;
 
+/// The impurity solvers: the full spectrum at a finite temperature, the
+/// lowest eigenpairs by Lanczos and the zero temperature, and the
+/// construction of the impurity with its bath.
+pub mod impurity;
+
 /// Krylov eigensolvers, resolvents and time propagators.
 pub mod krylov;
 
@@ -170,9 +175,6 @@ pub mod sampling;
 
 /// The impurity solvers: the full spectrum at a finite temperature, the
 /// lowest eigenpairs by Lanczos and the zero temperature, and the
-/// construction of the impurity with its bath.
-pub mod solver;
-
 /// Sparse matrices in the compressed sparse row format.
 pub mod sparse;
 

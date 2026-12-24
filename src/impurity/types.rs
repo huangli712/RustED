@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/solver/types.rs
+// File    : src/impurity/types.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the interface of the impurity solvers: the input, the output,
 //           the mode and the trait

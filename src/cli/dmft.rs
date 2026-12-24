@@ -27,11 +27,11 @@ use rusted::basis::{Factor, FactorId, Space, Spin};
 use rusted::dense::Matrix;
 use rusted::dmft::DmftOpts;
 use rusted::error::Error;
-use rusted::ops::{Elem, Expr};
-use rusted::solver::{
+use rusted::impurity::{
     BathMethod, FullSpectrumSolver, GroundStateSolver, ImpurityInput, ImpurityOutput,
     ImpuritySolver, LanczosReport, LanczosSolver, SolverMode,
 };
+use rusted::ops::{Elem, Expr};
 
 use rusted::dmft::{bethe_delta, bethe_dmft};
 use rusted::greens::iomega;

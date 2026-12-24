@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/solver/mod.rs
+// File    : src/impurity/mod.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the impurity solvers: the full spectrum at a finite
 //           temperature, the lowest eigenpairs by Lanczos and the zero

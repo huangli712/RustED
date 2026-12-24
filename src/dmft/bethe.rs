@@ -10,10 +10,10 @@ use fir::complex::Complex;
 use crate::dense::Matrix;
 use crate::dmft::mixing::Mixer;
 use crate::error::Error;
-use crate::solver::{BathMethod, ImpurityInput, ImpurityOutput, ImpuritySolver};
+use crate::impurity::{BathMethod, ImpurityInput, ImpurityOutput, ImpuritySolver};
 
 use crate::dmft::mixing::distance;
-use crate::solver::hybridization;
+use crate::impurity::hybridization;
 
 /// One iteration of the loop: its four lists of matrices of one shape,
 /// an occupation for every row of their matrices, and a finite residual
@@ -304,13 +304,13 @@ mod tests {
     use super::*;
 
     use crate::basis::{Factor, FactorId, Space, Spin};
+    use crate::impurity::{FullSpectrumSolver, SolverMode};
     use crate::ops::{Elem, Expr};
-    use crate::solver::{FullSpectrumSolver, SolverMode};
 
     use crate::dmft::mixing::least_squares;
     use crate::greens::iomega;
+    use crate::impurity::dyson;
     use crate::ops::constant;
-    use crate::solver::dyson;
 
     /// The solver of one mode without interaction and without bath:
     /// `G = (i omega + mu - Delta)^{-1}`, whatever the bath.

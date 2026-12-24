@@ -1,16 +1,16 @@
 //
 // Project : RustED (风荷)
-// File    : src/solver/solve.rs
+// File    : src/impurity/solve.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the impurity solver of the mode of the input: the full
 //           spectrum, the ground state or the lowest eigenpairs
 //
 
 use crate::error::Error;
-use crate::solver::ground::GroundStateSolver;
-use crate::solver::lanczos::LanczosSolver;
-use crate::solver::spectrum::FullSpectrumSolver;
-use crate::solver::types::{ImpurityInput, ImpurityOutput, ImpuritySolver, SolverMode};
+use crate::impurity::ground::GroundStateSolver;
+use crate::impurity::lanczos::LanczosSolver;
+use crate::impurity::spectrum::FullSpectrumSolver;
+use crate::impurity::types::{ImpurityInput, ImpurityOutput, ImpuritySolver, SolverMode};
 
 /// The solver of the `mode` of the `input`.
 ///

@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/solver/lanczos.rs
+// File    : src/impurity/lanczos.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the impurity solver on the lowest eigenpairs of the blocks,
 //           the resolvents by the Arnoldi factorization
@@ -14,19 +14,19 @@ use crate::basis::{FactorId, Sector, Space};
 use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
 use crate::error::Error;
+use crate::impurity::problem::ImpurityProblem;
+use crate::impurity::{ImpurityInput, ImpurityOutput, ImpuritySolver};
 use crate::krylov::{ArnoldiOpts, EigensolverOpts};
 use crate::ops::{Action, Elem, Expr};
-use crate::solver::problem::ImpurityProblem;
-use crate::solver::{ImpurityInput, ImpurityOutput, ImpuritySolver};
 
 use crate::budget::VECTOR_BUDGET;
 
 use crate::diagonalization::enumerate_by_weight;
 use crate::greens::iomega;
+use crate::impurity::dyson::output;
+use crate::impurity::problem::{conserved_blocks, impurity_problem, seed};
 use crate::krylov::arnoldi_resolvent;
 use crate::ops::apply_elem;
-use crate::solver::dyson::output;
-use crate::solver::problem::{conserved_blocks, impurity_problem, seed};
 use crate::vector::{inner, norm};
 
 /// What `correlators` returns: `G` on the Matsubara points, `G` on the
@@ -485,7 +485,7 @@ mod tests {
 
     use crate::basis::{Factor, Spin};
     use crate::diagonalization::DiagOpts;
-    use crate::solver::{BathMethod, FullSpectrumSolver, SolverMode};
+    use crate::impurity::{BathMethod, FullSpectrumSolver, SolverMode};
 
     use crate::diagonalization::diagonalize;
     use crate::grid::uniform_grid;

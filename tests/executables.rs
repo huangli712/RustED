@@ -23,15 +23,15 @@ use rusted::diagonalization::{DiagOpts, Diagonalized};
 use rusted::dmft::{DmftHistory, DmftOpts};
 use rusted::error::Error;
 use rusted::greens::LehmannOpts;
+use rusted::impurity::{
+    BathMethod, FullSpectrumSolver, ImpurityInput, ImpurityOutput, ImpuritySolver, LanczosReport,
+    LanczosSolver, SolverMode,
+};
 use rusted::lineshape::{Broadening, LineWidth};
 use rusted::models::{
     BathCoupling, Heisenberg, KanamoriParams, LocalHamiltonian, Model, PhononCoupling, PhononSpec,
 };
 use rusted::ops::{Elem, Expr, Term};
-use rusted::solver::{
-    BathMethod, FullSpectrumSolver, ImpurityInput, ImpurityOutput, ImpuritySolver, LanczosReport,
-    LanczosSolver, SolverMode,
-};
 use rusted::thermal::ThermalState;
 use rusted::xray::{
     IncidentLight, PolarizationAnalyzer, RixsOpts, ScatteringGeometry, Transition, TransitionKind,

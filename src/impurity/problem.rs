@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/solver/problem.rs
+// File    : src/impurity/problem.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the impurity problem: the check of its input, the Hamiltonian
 //           with its bath, the blocks its terms keep and the seed of a
@@ -14,8 +14,8 @@ use crate::bath::{Bath, MatrixBath};
 use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
 use crate::error::Error;
+use crate::impurity::types::{BathMethod, ImpurityInput};
 use crate::ops::{Elem, Expr};
-use crate::solver::types::{BathMethod, ImpurityInput};
 
 use crate::bath::{fit_imtime, fit_matrix, fit_matsubara};
 use crate::ops::{apply_elem, constant};
@@ -428,7 +428,7 @@ mod tests {
 
     use crate::grid::uniform_grid;
 
-    use crate::solver::types::SolverMode;
+    use crate::impurity::types::SolverMode;
 
     /// Whether a mode has a bath is read off the data its bath is fitted
     /// to: on the imaginary-time axis a mode whose Matsubara data vanish
