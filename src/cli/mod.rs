@@ -8,6 +8,7 @@
 mod args;
 mod dmft;
 mod impurity;
+mod light;
 mod presets;
 mod quench;
 mod spin;

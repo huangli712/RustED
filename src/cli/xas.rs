@@ -37,7 +37,9 @@ use crate::cli::{key, parse, usage};
 
 use crate::cli::presets::Slater;
 
-use crate::cli::presets::{K_IN, absorption, light, preset, scattering};
+use crate::cli::light::{absorption, light, scattering};
+
+use crate::cli::presets::{K_IN, preset};
 
 /// The keys of the program.
 const KEYS: &[Key] = &[
