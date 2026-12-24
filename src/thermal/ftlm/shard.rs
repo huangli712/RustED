@@ -21,7 +21,7 @@ use crate::blocks::check_blocks;
 use crate::sampling::uncountable;
 
 use crate::sampling::Kept;
-use crate::thermal::ftlm::block::Whole;
+use crate::thermal::ftlm::contribute::Whole;
 use crate::thermal::ftlm::types::{Contribution, FtlmCall, FtlmOpts, Progression};
 
 use crate::thermal::draw::samples_of;

@@ -3,188 +3,22 @@
 // File    : src/thermal/ftlm/block.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the sampling of one block of the finite-temperature Lanczos
-//           method: its resident operator and the contributions of its starts
+//           method: its resident operator and the loop over its starts
 //
 use std::mem::size_of;
-
-use fir::complex::Complex;
-use fir::rng::Lcg;
-
-use fir::linalg::random_unit_vector;
-use fir::rng::mix_seed;
 
 use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::ops::{Action, Expr};
 
-use crate::krylov::{tridiagonalize, tridiagonalize_free};
-
-use crate::sampling::{Held, Limits, Path, StartKind};
+use crate::sampling::Held;
+use crate::thermal::ftlm::contribute::Whole;
 use crate::thermal::ftlm::types::{Contribution, FtlmCall, Progression};
 
 use crate::sampling::{over, path, sample_peak, small_problem, uncountable};
+use crate::thermal::ftlm::contribute::contribute;
+use crate::thermal::ftlm::starts::uniform_or_basis_start;
 use crate::thermal::ftlm::types::{contribution_bytes, note};
-
-/// What the call without shards holds before the block under way of a
-/// shard: the records of the blocks and the contributions of the blocks
-/// before it, with every one of their samples, and what the operators of
-/// the block hold meanwhile. It serves the choice of the representation
-/// of the operators of the shard alone, so that a block is represented
-/// as it is when the call is not cut.
-#[derive(Debug, Default)]
-pub(super) struct Whole {
-    /// Bytes held by the operators.
-    pub(super) resident: usize,
-
-    /// Bytes held by the kept contributions and the records of the
-    /// blocks.
-    pub(super) kept: usize,
-}
-
-impl Whole {
-    /// The allowances of the next operator of the block as the call
-    /// without shards sees them: by subtractions that stop at zero,
-    /// since a call that could not hold what it holds already keeps no
-    /// transition table.
-    fn allowances(&self, limits: Limits) -> (usize, usize) {
-        (
-            limits
-                .total
-                .saturating_sub(self.resident.saturating_add(self.kept)),
-            limits.resident.saturating_sub(self.resident),
-        )
-    }
-}
-
-/// The contribution of the `start` vector of a block: the spectral
-/// measure of its Krylov space for the traces of the Hamiltonian, the
-/// exponentials of the shifted Hamiltonian for the observables. By the
-/// `path` of the block: the stored basis, or the free recurrence, whose
-/// second pass is made only when an observable needs the exponentials.
-///
-/// # Errors
-/// Returns the errors of `tridiagonalize` or of `tridiagonalize_free`,
-/// of `eigh` and of the products.
-fn contribute(
-    action: &Action,
-    observables: &[Action],
-    start: &[Complex],
-    krylov: usize,
-    betas: &[f64],
-    path: Path,
-) -> Result<Contribution, Error> {
-    let dim = action.dim();
-    let matvec = |x: &[Complex]| action.apply(x);
-    match path {
-        Path::Basis => {
-            let space = tridiagonalize(dim, &matvec, start, krylov)?;
-            let (values, weights) = space.spectral_measure()?;
-            let shift = values[0];
-            let exponentials = space.exp_minus(betas, shift)?;
-            // `<r| O e^{-beta H} |r> = <O r| e^{-beta H} r>` for a Hermitian `O`
-            let images: Vec<Vec<Complex>> = observables
-                .iter()
-                .map(|obs| obs.apply(start))
-                .collect::<Result<_, _>>()?;
-            let rows = betas
-                .iter()
-                .zip(exponentials)
-                .map(|(&beta, exponential)| {
-                    let (mut z, mut a, mut b) = (0.0f64, 0.0f64, 0.0f64);
-                    for (&theta, &weight) in values.iter().zip(&weights) {
-                        let energy = theta - shift;
-                        let boltzmann = weight * (-beta * energy).exp();
-                        z += boltzmann;
-                        a += energy * boltzmann;
-                        b += energy * energy * boltzmann;
-                    }
-                    let mut row = Vec::with_capacity(3 + images.len());
-                    row.extend([z, a, b]);
-                    row.extend(images.iter().map(|image| {
-                        image
-                            .iter()
-                            .zip(&exponential)
-                            .map(|(x, y)| x.conj() * *y)
-                            .sum::<Complex>()
-                            .re
-                    }));
-                    row
-                })
-                .collect();
-            Ok(Contribution { shift, rows })
-        }
-        Path::Free => {
-            // no exponential without an observable: `z`, `a` and `b`
-            // need the spectral measure alone
-            let space = tridiagonalize_free(dim, &matvec, start, krylov)?;
-            let (values, weights) = space.spectral_measure()?;
-            let shift = values[0];
-            let images: Vec<Vec<Complex>> = observables
-                .iter()
-                .map(|obs| obs.apply(start))
-                .collect::<Result<_, _>>()?;
-            let exponentials: Vec<Vec<Complex>> = if observables.is_empty() {
-                Vec::new()
-            } else {
-                space.exp_minus(dim, &matvec, start, betas, shift)?
-            };
-            let rows = betas
-                .iter()
-                .enumerate()
-                .map(|(k, &beta)| {
-                    let (mut z, mut a, mut b) = (0.0f64, 0.0f64, 0.0f64);
-                    for (&theta, &weight) in values.iter().zip(&weights) {
-                        let energy = theta - shift;
-                        let boltzmann = weight * (-beta * energy).exp();
-                        z += boltzmann;
-                        a += energy * boltzmann;
-                        b += energy * energy * boltzmann;
-                    }
-                    let mut row = Vec::with_capacity(3 + images.len());
-                    row.extend([z, a, b]);
-                    // `<r| O e^{-beta H} |r> = <O r| e^{-beta H} r>` for a Hermitian `O`
-                    row.extend(images.iter().map(|image| {
-                        image
-                            .iter()
-                            .zip(&exponentials[k])
-                            .map(|(x, y)| x.conj() * *y)
-                            .sum::<Complex>()
-                            .re
-                    }));
-                    row
-                })
-                .collect();
-            Ok(Contribution { shift, rows })
-        }
-    }
-}
-
-/// A vector of the unit norm, uniform in the cube and normalized: the
-/// pseudo-random vector of the `seed` for the sample `i` of the block
-/// `b`. Of the mean zero and the covariance `1 / dim` of a vector
-/// uniform on the sphere, so that the estimates stay unbiased, though
-/// not isotropic.
-fn random_unit(dim: usize, seed: u64, b: usize, i: usize) -> Vec<Complex> {
-    random_unit_vector(dim, &mut Lcg::new(mix_seed(seed, b, i)))
-}
-
-/// The start vector `i` of the block `b` of `dim` states.
-pub(super) fn uniform_or_basis_start(
-    start: StartKind,
-    dim: usize,
-    seed: u64,
-    b: usize,
-    i: usize,
-) -> Vec<Complex> {
-    match start {
-        StartKind::Random => random_unit(dim, seed, b, i),
-        StartKind::Basis => {
-            let mut v = vec![Complex::ZERO; dim];
-            v[i] = Complex::ONE;
-            v
-        }
-    }
-}
 
 /// The samples of the block `basis` at the position `b` of the complete
 /// list of the blocks, the `samples` of its start vectors: the operators
@@ -332,14 +166,19 @@ mod tests {
     use crate::blocks::{BlockBasis, Kind};
     use crate::ops::Elem;
     use crate::symmetry::SymmetryMethod;
+    use fir::complex::Complex;
 
     use crate::dense::{Matrix, eigh};
     use crate::symmetry::build_blocks;
 
+    use crate::sampling::{Path, StartKind};
     use crate::testing::{
         close_loosely, fock_blocks, hubbard, hubbard_ring, ring_symmetries, total_number,
     };
 
+    use super::super::contribute::contribute;
+
+    use super::super::starts::{random_unit, uniform_or_basis_start};
     use super::super::types::FtlmOpts;
 
     use super::super::entry::ftlm;

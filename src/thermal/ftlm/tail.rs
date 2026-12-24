@@ -21,7 +21,7 @@ use crate::thermal::ftlm::types::{FtlmOpts, Run};
 
 use crate::blocks::check_blocks;
 use crate::sampling::{over, path, sample_peak, small_problem, uncountable};
-use crate::thermal::ftlm::block::uniform_or_basis_start;
+use crate::thermal::ftlm::starts::uniform_or_basis_start;
 use crate::thermal::ftlm::types::{check_ftlm, note};
 
 /// What `ftlm_tail` measures: the threshold of every block, the shift
