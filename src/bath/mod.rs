@@ -6,6 +6,7 @@
 //           hybridization function
 //
 
+mod chain;
 mod discretize;
 mod matrix;
 mod star;

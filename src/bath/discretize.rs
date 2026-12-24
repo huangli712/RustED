@@ -22,7 +22,7 @@ use crate::matsubara::iomega;
 use crate::bath::matrix::MatrixBath;
 use crate::bath::star::Bath;
 
-use crate::bath::star::tridiagonalize;
+use crate::bath::chain::tridiagonalize;
 
 #[cfg(test)]
 use crate::grid::uniform_grid;
