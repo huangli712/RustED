@@ -23,7 +23,7 @@ use crate::sampling::SampleEstimate;
 
 use crate::blocks::check_blocks;
 use crate::sampling::uncountable;
-use crate::thermal::draw::{stratified, stratum_totals};
+use crate::thermal::stratified::{stratified, stratum_totals};
 
 use crate::correlation::dynamics_sampling::{DynamicsThermalOpts, Sample};
 use crate::sampling::{Call, DynamicsTerminator, Engine, Limits};
