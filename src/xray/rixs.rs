@@ -13,6 +13,7 @@ use crate::error::Error;
 use crate::lineshape::{Broadening, LineWidth};
 use crate::ops::Expr;
 use crate::thermal::ThermalState;
+use crate::xray::common::SpectralCurve2D;
 use crate::xray::transient::TransientState;
 
 use crate::lineshape::line;
@@ -62,21 +63,6 @@ impl RixsOpts {
         self.width = width;
         self
     }
-}
-
-/// A spectrum on a grid of incident energies and energy losses.
-#[derive(Clone, Debug, PartialEq)]
-pub struct SpectralCurve2D {
-    /// The incident photon energies, as they were given.
-    pub omega_in: Vec<f64>,
-
-    /// The energy losses, the incident energy minus the outgoing one,
-    /// as they were given.
-    pub loss: Vec<f64>,
-
-    /// The intensity `intensity[i][j]` at the incident energy
-    /// `omega_in[i]` and the energy loss `loss[j]`.
-    pub intensity: Vec<Vec<f64>>,
 }
 
 /// The options of a RIXS spectrum are usable.

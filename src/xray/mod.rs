@@ -21,9 +21,9 @@ mod vibronic;
 mod xas;
 mod xps;
 
-pub use common::SpectralCurve;
+pub use common::{SpectralCurve, SpectralCurve2D};
 pub use light::{FrameRotation, IncidentLight, PolarizationAnalyzer, ScatteringGeometry};
-pub use rixs::{RixsOpts, SpectralCurve2D};
+pub use rixs::RixsOpts;
 pub use transient::TransientState;
 pub use transition::{Transition, TransitionKind, ValenceShell};
 pub use vibronic::CoreHolePhonon;
