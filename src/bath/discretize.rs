@@ -296,28 +296,6 @@ pub fn fit_matrix(beta: f64, delta: &[DenseMat], grid: &[f64]) -> Result<MatrixB
     })
 }
 
-/// The weight `sum_j d_j v_j v_j^dag` carried by the columns `v_j` of
-/// `vectors`, a weight with the `vectors` for eigenvectors.
-fn diagonal_weight(vectors: &DenseMat, diagonal: &[f64]) -> DenseMat {
-    let order = vectors.nrows();
-    let mut out = DenseMat::zeros_shape(order, order);
-    for (j, &d) in diagonal.iter().enumerate() {
-        if d == 0.0 {
-            continue;
-        }
-        for a in 0..order {
-            for b in 0..order {
-                out.set(
-                    a,
-                    b,
-                    out.get(a, b) + (vectors.get(a, j) * vectors.get(b, j).conj()).scale(d),
-                );
-            }
-        }
-    }
-    out
-}
-
 /// The bath of the hybridization function given on the imaginary-time
 /// points `taus[j]`, `delta[j] = Delta(taus[j])` with
 /// `Delta(tau) = - sum_k w_k exp(-eps_k tau) / (1 + exp(-beta eps_k))`:
@@ -370,6 +348,28 @@ pub fn fit_imtime(beta: f64, taus: &[f64], delta: &[f64], grid: &[f64]) -> Resul
         residual += distance * distance;
     }
     assemble(grid, weights, (residual / taus.len() as f64).sqrt())
+}
+
+/// The weight `sum_j d_j v_j v_j^dag` carried by the columns `v_j` of
+/// `vectors`, a weight with the `vectors` for eigenvectors.
+fn diagonal_weight(vectors: &DenseMat, diagonal: &[f64]) -> DenseMat {
+    let order = vectors.nrows();
+    let mut out = DenseMat::zeros_shape(order, order);
+    for (j, &d) in diagonal.iter().enumerate() {
+        if d == 0.0 {
+            continue;
+        }
+        for a in 0..order {
+            for b in 0..order {
+                out.set(
+                    a,
+                    b,
+                    out.get(a, b) + (vectors.get(a, j) * vectors.get(b, j).conj()).scale(d),
+                );
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
