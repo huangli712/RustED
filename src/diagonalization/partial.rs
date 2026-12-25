@@ -9,7 +9,7 @@
 
 use fir::complex::Complex;
 use fir::parallel::Shard;
-use fir::rng::{Lcg, Rng as _};
+use fir::rng::{Lcg, Rng};
 
 use fir::rng::mix_seed;
 

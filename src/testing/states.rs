@@ -6,15 +6,15 @@
 //           of the unit tests
 //
 
-use crate::dense::MatrixExt;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
-use fir::rng::{Rng as _, Xorshift64};
+use fir::rng::{Rng, Xorshift64};
 
 use fir::testing::is_close;
 
 use crate::basis::{Charge, Sector, Space};
 use crate::blocks::{BlockBasis, Kind, Projection};
+use crate::dense::MatrixExt;
 use crate::diagonalization::{DiagOpts, Diagonalized, PartialThermalState};
 use crate::models::Model;
 use crate::ops::{Action, Expr};

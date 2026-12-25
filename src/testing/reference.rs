@@ -10,7 +10,7 @@ use std::f64::consts::PI;
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
-use fir::rng::{Rng as _, Xorshift64};
+use fir::rng::{Rng, Xorshift64};
 
 use fir::linalg::{random_hermitian_matrix, slice_dotc};
 use fir::math::lorentzian;
