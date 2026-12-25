@@ -437,25 +437,17 @@ mod tests {
 
     use fir::math::grid;
     use fir::parallel::Shard;
-    use fir::testing::is_close;
 
     use crate::basis::{Charge, FactorId, Sector};
-    use crate::dense::Matrix;
     use crate::diagonalization::DiagOpts;
     use crate::krylov::EigensolverOpts;
     use crate::models::{Hopping, Lattice, Model};
-    use crate::ops::{Elem, SpinComponent};
-    use crate::sampling::{DynamicsLowOpts, DynamicsZeroOpts};
-    use crate::testing::{chain, spinless};
-    use crate::thermal::ThermalState;
+    use crate::ops::Elem;
+    use crate::testing::spinless;
 
-    use crate::correlation::spin_structure_factor;
-    use crate::correlation::{dynamics_low, dynamics_zero};
-    use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
     use crate::models::{bond_kinetic, hubbard_lattice, hubbard_peierls, lattice_current};
-    use crate::ops::{density_scattering, spin_scattering};
-    use crate::testing::fock_blocks;
+    use crate::testing::{agree_real, fock_blocks, strong};
 
     use crate::transport::types::{Transport, TransportOpts};
 
@@ -640,121 +632,6 @@ mod tests {
         0.10099841867930771,
     ];
 
-    /// The lines of the structure factor of `S^z_q` on the open
-    /// Heisenberg chain of eight sites at zero temperature at
-    /// `q = pi / 2`, of the script, and the spectrum at their positions
-    /// with the half width `0.05`.
-    const CHAIN_HALF_LINES: [(f64, f64); 28] = [
-        (0.3926921109250032, 0.000726870930206195),
-        (0.8712035293100744, 0.019117978770987244),
-        (1.266803242415981, 0.0021563964411960286),
-        (1.3181749969160461, 6.198361519928912e-08),
-        (1.5260989805597742, 0.11593746130861007),
-        (1.700226232249721, 0.006488337712948162),
-        (1.9505173378853926, 0.032238951620552965),
-        (2.1466586171438924, 0.003170937366995034),
-        (2.3782409766616297, 1.1879863065894989e-05),
-        (2.3921699413362956, 0.001000974738939094),
-        (2.6457472405360463, 2.2094379361046885e-08),
-        (2.6474824501067644, 0.00024865277334162124),
-        (2.7582907461071673, 2.1024089313939426e-06),
-        (2.8889386352811472, 0.00012824939050438614),
-        (2.927729245852735, 1.4862616658012155e-06),
-        (3.058179138567095, 1.3789020354330042e-09),
-        (3.1578978035009366, 0.00011670122079947992),
-        (3.25467484717294, 4.1792545808201526e-07),
-        (3.5026268184697793, 1.8463084311409896e-07),
-        (3.542987551812403, 6.2942688044160075e-06),
-        (3.695756294781531, 7.1922460313250186e-06),
-        (3.910283684204148, 8.729201757609159e-06),
-        (3.974429024376839, 4.660164004959042e-07),
-        (4.152057598572725, 5.39614783402373e-08),
-        (4.3258524235473885, 1.71573889056935e-07),
-        (4.5454005037017255, 7.701212659755856e-09),
-        (4.69836132489282, 1.4240659466938838e-09),
-        (4.868631466372846, 1.1897040612625354e-08),
-    ];
-
-    const CHAIN_HALF_AT: [f64; 28] = [
-        0.007713615873866912,
-        0.12688135781199603,
-        0.04383288131689298,
-        0.050605863419004714,
-        0.745399845269587,
-        0.10632220287536875,
-        0.21859186542248008,
-        0.03849577432767154,
-        0.012639392415765522,
-        0.012741817120416025,
-        0.004822914683948561,
-        0.004810453266278123,
-        0.0028416808470670073,
-        0.002806063426991355,
-        0.002369792431422471,
-        0.001671709255642715,
-        0.002025888736647659,
-        0.0012745132107631098,
-        0.0008644840358451748,
-        0.0008426834519031721,
-        0.000727384584407787,
-        0.0006086770369575094,
-        0.0005443297152076287,
-        0.00045009692866809927,
-        0.00039223855878666494,
-        0.0003334838637198633,
-        0.00030065078921730014,
-        0.0002697002383478404,
-    ];
-
-    /// The same at `q = pi`.
-    const CHAIN_PI_LINES: [(f64, f64); 16] = [
-        (0.3926921109250032, 0.5558112434902632),
-        (1.266803242415981, 0.008052153122101674),
-        (1.3181749969160461, 0.13875902910051993),
-        (1.9505173378853926, 0.0023522430027254743),
-        (2.1466586171438924, 0.05024648664912025),
-        (2.3782409766616297, 4.9845830480853704e-05),
-        (2.7582907461071673, 0.013620055577436275),
-        (2.8889386352811472, 0.00012774975424082705),
-        (2.927729245852735, 8.264130688551667e-05),
-        (3.058179138567095, 2.9368382874595605e-05),
-        (3.5026268184697793, 7.352234105900461e-05),
-        (3.695756294781531, 5.44812734700347e-06),
-        (3.974429024376839, 2.7983527427124044e-07),
-        (4.3258524235473885, 6.953845586836827e-08),
-        (4.5454005037017255, 2.2878657591087876e-08),
-        (4.868631466372846, 2.8128838044416506e-08),
-    ];
-
-    const CHAIN_PI_AT: [f64; 16] = [
-        3.541457105288644,
-        0.4937425242294953,
-        0.9199632325369048,
-        0.04423582480629671,
-        0.32763350649668355,
-        0.02056241924430997,
-        0.09174848826376585,
-        0.01608936546622852,
-        0.011628287098829456,
-        0.005675981775955456,
-        0.0027244805386350706,
-        0.0018850366252728345,
-        0.001426277296593281,
-        0.0010971328644324054,
-        0.0009520982103354389,
-        0.0007894850062769481,
-    ];
-
-    /// The integral of the spectrum of `S^z_q`, `<O_q^dag O_q>`, a third
-    /// of the static structure factor of `spin_structure_factor`, for
-    /// `q = 0`, `pi / 2` and `pi`.
-    const CHAIN_NORM: [f64; 3] = [0.0, 0.1813705971126216, 0.7692101870662805];
-
-    /// The Lorentzian of the half width `eta` at `x`.
-    fn lorentz(eta: f64, x: f64) -> f64 {
-        eta / (PI * (x * x + eta * eta))
-    }
-
     /// The Hubbard ring of four sites at half filling, `U = 4` and
     /// `mu = U / 2`: the model, the current, the kinetic energy of the
     /// bonds and the volume, by the builders of `models`.
@@ -770,25 +647,6 @@ mod tests {
         (model, j, tau, lattice.volume())
     }
 
-    /// The lines of `found` by position: those within `1e-9` of the
-    /// first of their group one line, and those of a weight above
-    /// `least`.
-    fn strong(found: &[(f64, f64)], least: f64) -> Vec<(f64, f64)> {
-        let mut sorted = found.to_vec();
-        sorted.sort_by(|x, y| x.0.total_cmp(&y.0));
-        let mut groups: Vec<(f64, f64)> = Vec::new();
-        for &(at, weight) in &sorted {
-            match groups.last_mut() {
-                Some(last) if at - last.0 <= 1e-9 => last.1 += weight,
-                _ => groups.push((at, weight)),
-            }
-        }
-        groups
-            .into_iter()
-            .filter(|line| line.1.abs() > least)
-            .collect()
-    }
-
     /// Every line of `found` is one of `expected`: as many, the
     /// positions within `1e-9`, the weights within `tolerance`.
     fn agree_lines(found: &[(f64, f64)], expected: &[(f64, f64)], tolerance: f64, what: &str) {
@@ -797,19 +655,6 @@ mod tests {
             assert!(
                 (x.0 - y.0).abs() <= 1e-9 && (x.1 - y.1).abs() <= tolerance,
                 "{what}: {x:?} against {y:?}"
-            );
-        }
-    }
-
-    /// Every number of `found` within `tolerance` of the one of
-    /// `expected` at its side.
-    fn agree(found: &[f64], expected: &[f64], tolerance: f64, what: &str) {
-        assert_eq!(found.len(), expected.len(), "{what}: the lengths");
-        for (n, (x, y)) in found.iter().zip(expected).enumerate() {
-            assert!(
-                is_close(*x, *y, tolerance, 0.0),
-                "{what} at {n}: {x} against {y}, missed {}",
-                (x - y).abs()
             );
         }
     }
@@ -849,7 +694,7 @@ mod tests {
             found.residual
         );
         agree_lines(&strong(&found.lines, 1e-6), lines, 1e-10, what);
-        agree(&found.sigma_reg, sigma, 1e-10, what);
+        agree_real(&found.sigma_reg, sigma, 1e-10, what);
     }
 
     /// The conductivity of the ring of six spinless fermions on the
@@ -1105,252 +950,6 @@ mod tests {
                 hubbard_case(&omega, &TransportOpts::default()),
                 "{what}"
             );
-        }
-    }
-
-    /// The structure factor of `S^z_q` on the open Heisenberg chain of
-    /// eight sites at zero temperature against the script for `q = 0`,
-    /// `pi / 2` and `pi`: the spectrum at the positions of the lines
-    /// with the half width `0.05`, and its integral, a third of the
-    /// static structure factor of `spin_structure_factor`.
-    #[test]
-    fn the_structure_factor_of_the_chain_meets_the_script() {
-        let model = chain(8, 0.0, false);
-        let (space, h) = (&model.space, &model.hamiltonian);
-        let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
-        let blocks = [BlockBasis::Fock(sector.clone())];
-        let sites: Vec<FactorId> = (0..8).map(FactorId::new).collect();
-        let positions: Vec<f64> = (0..8).map(|site| site as f64).collect();
-        // a thermal state whose weight lies on the ground state
-        let diagonalized = diagonalize(
-            h,
-            space,
-            &[BlockBasis::Fock(sector.clone())],
-            &DiagOpts::default(),
-        )
-        .expect("diagonalize");
-        let thermal = ThermalState::new(diagonalized, 200.0).expect("thermal state");
-        let opts = DynamicsZeroOpts {
-            krylov: sector.len(),
-            broadening: Broadening::Lorentzian(0.05),
-            ..DynamicsZeroOpts::default()
-        };
-        // `q = 0`: `S^z_q` is the total `S^z` over `sqrt(L)`, zero in the
-        // sector of spin projection zero
-        let zero =
-            spin_scattering(space, &sites, &positions, 0.0, SpinComponent::Z).expect("operator");
-        let found = dynamics_zero(h, space, &blocks, &zero, None, &[0.0, 1.0], &opts)
-            .expect("dynamics_zero");
-        assert!(found.value[0].iter().all(|x| *x == Complex::ZERO));
-        assert_eq!(found.norm[0].mean, 0.0);
-        assert_eq!(CHAIN_NORM[0], 0.0);
-        let statics = spin_structure_factor(&thermal, &sites, &positions, 0.0).expect("S(q)");
-        assert!(statics.abs() <= 1e-12, "S(0) = {statics}");
-
-        // `q` with the lines of the script and the spectrum at their
-        // positions, the integral of the spectrum in `CHAIN_NORM`
-        for (n, (q, lines, at)) in [
-            (PI / 2.0, &CHAIN_HALF_LINES[..], &CHAIN_HALF_AT[..]),
-            (PI, &CHAIN_PI_LINES[..], &CHAIN_PI_AT[..]),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let norm = CHAIN_NORM[n + 1];
-            let a =
-                spin_scattering(space, &sites, &positions, q, SpinComponent::Z).expect("operator");
-            let omega: Vec<f64> = lines.iter().map(|line| line.0).collect();
-            let found =
-                dynamics_zero(h, space, &blocks, &a, None, &omega, &opts).expect("dynamics_zero");
-            let spectrum: Vec<f64> = found.value[0].iter().map(|x| x.re).collect();
-            agree(&spectrum, at, 1e-10, "the spectrum at the lines");
-            assert!(found.value[0].iter().all(|x| x.im == 0.0));
-            assert!(
-                (found.norm[0].mean - norm).abs() <= 1e-10,
-                "q = {q}: {} against {norm}",
-                found.norm[0].mean
-            );
-            let statics =
-                spin_structure_factor(&thermal, &sites, &positions, q).expect("S(q)") / 3.0;
-            assert!(
-                (found.norm[0].mean - statics).abs() <= 1e-10,
-                "q = {q}: {} against S(q) / 3 = {statics}",
-                found.norm[0].mean
-            );
-        }
-    }
-
-    /// The density operator of the ring of six spinless fermions at half
-    /// filling: the integral of its spectrum is the number of pairs of an
-    /// occupied and a free momentum at the distance `q` over `L`. The
-    /// occupied momenta are `0` and `+- pi / 3`: three pairs at `pi`, two
-    /// at `2 pi / 3`, one at `pi / 3`; at `q = 0` the operator is
-    /// `N / sqrt(L)` and the integral `N^2 / L = 9 / 6`.
-    #[test]
-    fn the_density_operator_counts_the_pairs_of_momenta() {
-        let (space, h, _, _) = spinless(6, -1.0);
-        let blocks = [BlockBasis::Fock(
-            Sector::new(&space, &[Charge::NFermion(3)]).expect("sector"),
-        )];
-        let modes: Vec<FactorId> = (0..6).map(FactorId::new).collect();
-        let positions: Vec<f64> = (0..6).map(|site| site as f64).collect();
-        for (n, expected) in [1.5, 1.0 / 6.0, 1.0 / 3.0, 0.5].into_iter().enumerate() {
-            let q = 2.0 * PI * n as f64 / 6.0;
-            let a = density_scattering(&space, &modes, &positions, q).expect("operator");
-            let found = dynamics_zero(
-                &h,
-                &space,
-                &blocks,
-                &a,
-                None,
-                &[0.0],
-                &DynamicsZeroOpts::default(),
-            )
-            .expect("dynamics_zero");
-            assert!(
-                (found.norm[0].mean - expected).abs() <= 1e-12,
-                "q = {q}: {} against {expected}",
-                found.norm[0].mean
-            );
-        }
-    }
-
-    /// Detailed balance on the lines of the open Heisenberg chain of
-    /// eight sites at `beta = 2`, every state of its nine sectors of
-    /// `S^z` kept, `q = pi / 2`:
-    /// `S_a(-omega) = e^{-beta omega} S_{a^dag}(omega)` with
-    /// `a = S^+_q`, so `a^dag = S^-_{-q}`. The spectra of `dynamics_low`
-    /// at the positions of the lines, with the half width `1e-7`, are
-    /// the Lehmann sums of the dense lines within `1e-10` of the largest
-    /// value of a spectrum, which pins the weight of every line: the
-    /// weight of a weak line is rounded as the square of the components
-    /// of its eigenvector is, so the tolerance is not relative to each
-    /// value. The dense lines balance.
-    #[test]
-    fn detailed_balance_holds_on_the_lines() {
-        let model = chain(8, 0.0, false);
-        let (space, h) = (&model.space, &model.hamiltonian);
-        // the nine sectors of the spin projection, from `- 4` to `4`
-        let sectors: Vec<Sector> = (-4..=4)
-            .map(|z| Sector::new(space, &[Charge::Sz2(2 * z)]).expect("sector"))
-            .collect();
-        let blocks: Vec<BlockBasis> = sectors.iter().cloned().map(BlockBasis::Fock).collect();
-        let sites: Vec<FactorId> = (0..8).map(FactorId::new).collect();
-        let positions: Vec<f64> = (0..8).map(|site| site as f64).collect();
-        let a = spin_scattering(space, &sites, &positions, PI / 2.0, SpinComponent::Plus)
-            .expect("operator");
-        let raised = a.dagger();
-        let beta = 2.0;
-
-        // the dense eigenstates of every sector and the canonical weights
-        let dense: Vec<(Vec<f64>, Matrix)> = sectors
-            .iter()
-            .map(|sector| {
-                let block = h.assemble(space, sector, sector, 0.0).expect("assemble");
-                eigh(&block).expect("eigh")
-            })
-            .collect();
-        let emin = dense
-            .iter()
-            .flat_map(|(e, _)| e.iter().copied())
-            .fold(f64::INFINITY, f64::min);
-        let weights: Vec<Vec<f64>> = dense
-            .iter()
-            .map(|(e, _)| {
-                e.iter()
-                    .map(|energy| (-beta * (energy - emin)).exp())
-                    .collect()
-            })
-            .collect();
-        let z: f64 = weights.iter().flatten().sum();
-        // the lines of `sum_n p_n sum_m |<m|op|n>|^2 delta(omega - (E_m
-        // - E_n))`, `op` taking every sector into the one above it or
-        // into the one below it: a pair of states enters by its strength
-        // alone, the same pair giving a line of each spectrum
-        let lines = |op: &Expr, raising: bool| -> Vec<(f64, f64)> {
-            let mut all = Vec::new();
-            let pairs: Vec<(usize, usize)> = if raising {
-                (0..sectors.len() - 1).map(|s| (s, s + 1)).collect()
-            } else {
-                (1..sectors.len()).map(|s| (s, s - 1)).collect()
-            };
-            for (s, t) in pairs {
-                let link = op
-                    .assemble(space, &sectors[s], &sectors[t], 0.0)
-                    .expect("assemble");
-                let on = dense[t].1.adjoint().matmul(&link).matmul(&dense[s].1);
-                for (n, &energy_n) in dense[s].0.iter().enumerate() {
-                    for (m, &energy_m) in dense[t].0.iter().enumerate() {
-                        let strength = on.get(m, n).abs_sqr();
-                        if strength > 1e-22 {
-                            all.push((energy_m - energy_n, strength * weights[s][n] / z));
-                        }
-                    }
-                }
-            }
-            strong(&all, 0.0)
-        };
-        // `a` raises the spin projection, `a^dag` lowers it
-        let (of_a, of_raised) = (lines(&a, true), lines(&raised, false));
-        assert!(!of_a.is_empty() && !of_raised.is_empty());
-
-        // detailed balance on the dense lines: every line at `omega > 0`
-        // of the one has its twin at `-omega` in the other
-        let balance = |positive: &[(f64, f64)], negative: &[(f64, f64)], what: &str| {
-            for &(omega, weight) in positive {
-                if omega <= 0.0 {
-                    continue;
-                }
-                let twin = negative
-                    .iter()
-                    .find(|&&(at, _)| (at + omega).abs() <= 1e-9)
-                    .map(|line| line.1)
-                    .expect("the twin line");
-                assert!(
-                    (twin - (-beta * omega).exp() * weight).abs() <= 1e-10 * weight,
-                    "{what}: at {omega}: {twin} against {}",
-                    (-beta * omega).exp() * weight
-                );
-            }
-        };
-        balance(
-            &of_a,
-            &of_raised,
-            "S_a(-omega) against e^{-beta omega} S_{a^dag}(omega)",
-        );
-        balance(
-            &of_raised,
-            &of_a,
-            "S_{a^dag}(-omega) against e^{-beta omega} S_a(omega)",
-        );
-
-        // the spectra of the library at the positions of the lines: each
-        // is the Lehmann sum of the dense lines
-        let mut at: Vec<f64> = of_a.iter().chain(&of_raised).map(|line| line.0).collect();
-        at.sort_by(f64::total_cmp);
-        at.dedup_by(|x, y| (*x - *y).abs() <= 1e-9);
-        let opts = DynamicsLowOpts {
-            krylov: 70,
-            broadening: Broadening::Lorentzian(1e-7),
-            cutoff: 0.0,
-            max_states: 256,
-            ..DynamicsLowOpts::default()
-        };
-        for (op, told_lines, what) in [(&a, &of_a, "S_a"), (&raised, &of_raised, "S_{a^dag}")] {
-            let found = dynamics_low(h, space, &blocks, &[beta], op, None, &at, &opts)
-                .expect("dynamics_low");
-            let expected: Vec<f64> = at
-                .iter()
-                .map(|&omega| {
-                    told_lines
-                        .iter()
-                        .map(|&(position, weight)| weight * lorentz(1e-7, omega - position))
-                        .sum()
-                })
-                .collect();
-            let tolerance = 1e-10 * expected.iter().copied().fold(1.0, f64::max);
-            let spectrum: Vec<f64> = found.value[0].iter().map(|x| x.re).collect();
-            agree(&spectrum, &expected, tolerance, what);
         }
     }
 
