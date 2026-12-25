@@ -23,10 +23,10 @@ exciton at 851.8 eV: share of the energy-gain window on the charge-transfer stat
 3T2g term at 851.8 eV: share of the energy-gain window on the lowest charge-transfer term	5.9153427715e-1	the weight of its lines in the window
 lowest term at 851.8 eV: share of its lines in the energy-gain window	1.6822354221e-2	a weak line towards the level of mixed character below it
 lowest term at 851.8 eV: its maximum in the energy-gain window at its maximum	8.0337129786e-2	no energy-gain peak
-calculated pre-edge of the exciton	NaN	eV, the strongest maximum of the absorption below the main resonance
-calculated pre-edge of the 3T2g term	NaN	eV, the strongest maximum of the absorption below the main resonance
-calculated pre-edge of the lowest term	NaN	eV, the strongest maximum of the absorption below the main resonance
-calculated pre-edge of the mixture	NaN	eV, the strongest maximum of the absorption below the main resonance
+calculated pre-edge of the exciton	8.5156000000e2	eV, the strongest maximum of the absorption below the main resonance
+calculated pre-edge of the 3T2g term	8.5126000000e2	eV, the strongest maximum of the absorption below the main resonance
+calculated pre-edge of the lowest term	8.5236000000e2	eV, the strongest maximum of the absorption below the main resonance
+calculated pre-edge of the mixture	8.5159000000e2	eV, the strongest maximum of the absorption below the main resonance
 exciton above the ground: the level of the 56th eigenstate of the paper	5.7411893383e0	eV, the mean energy of its parent
 3T2g term above the ground	6.0649111277e0	eV, the mean energy of its parent
 lowest charge-transfer term above the ground	4.9430164562e0	eV, the mean energy of its parent
