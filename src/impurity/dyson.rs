@@ -6,13 +6,13 @@
 //           self-energy and the Green's function on the real axis
 //
 
-use crate::dense::MatrixExt;
 use std::f64::consts::PI;
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
 use crate::bath::{Bath, MatrixBath};
+use crate::dense::MatrixExt;
 use crate::error::Error;
 use crate::impurity::types::{BathMethod, ImpurityInput, ImpurityOutput};
 
@@ -216,15 +216,15 @@ pub(super) fn output(
 mod tests {
     use super::*;
 
+    use fir::math::linspace;
+
     use crate::basis::Charge;
     use crate::impurity::types::SolverMode;
     use crate::ops::{Elem, Expr};
 
     use crate::dense::eigh;
-    use crate::grid::uniform_grid;
     use crate::impurity::solve::solve_impurity;
     use crate::ops::constant;
-
     use crate::testing::{matrices_agree, modes, none};
 
     /// `- v^2 exp(-eps tau) / (1 + exp(-beta eps))`, the hybridization
@@ -253,7 +253,7 @@ mod tests {
     #[test]
     fn a_non_interacting_impurity_keeps_its_one_body_hamiltonian() {
         let (beta, n, mu) = (10.0, 128, 0.3);
-        let grid = uniform_grid(-4.0, 4.0, 41).expect("grid");
+        let grid = linspace(-4.0, 4.0, 41);
         // one mode coupled to the bath level `eps` by `v`: with
         // `beta eps = 4` the level is resolved on the imaginary time too
         let (eps, v) = (0.4, 0.5f64.sqrt());
@@ -423,7 +423,7 @@ mod tests {
     #[test]
     fn an_off_diagonal_hybridization_is_a_star_bath() {
         let (beta, n, mu) = (10.0, 128, 0.3);
-        let grid = uniform_grid(-4.0, 4.0, 41).expect("grid");
+        let grid = linspace(-4.0, 4.0, 41);
         // two channels mixed by a rotation: the weights of the levels
         // are not diagonal in the basis of the modes
         let (cos, sin) = (0.6f64.sqrt(), 0.8f64.sqrt());

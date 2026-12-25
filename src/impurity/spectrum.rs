@@ -107,15 +107,15 @@ mod tests {
 
     use fir::complex::Complex;
 
+    use fir::math::linspace;
+
     use crate::basis::{Factor, Space, Spin};
     use crate::impurity::types::{BathMethod, SolverMode};
     use crate::ops::{Elem, Expr};
 
     use crate::greens::iomega;
-    use crate::grid::uniform_grid;
     use crate::impurity::problem::impurity_problem;
     use crate::ops::constant;
-
     use crate::testing::{hubbard_site, matrices_agree, modes, none};
 
     /// The half-filled Hubbard atom has the atomic self-energy
@@ -177,7 +177,7 @@ mod tests {
     #[test]
     fn invalid_inputs_are_rejected() {
         let (beta, n, mu) = (10.0, 32, 0.3);
-        let grid = uniform_grid(-4.0, 4.0, 41).expect("grid");
+        let grid = linspace(-4.0, 4.0, 41);
         let (space, ids) = modes(2);
         let mut off_diagonal = none(2, n);
         off_diagonal[0].set(0, 1, Complex::ONE);
@@ -253,7 +253,7 @@ mod tests {
     #[test]
     fn a_star_bath_given_directly_is_the_one_on_the_grid() {
         let (beta, n, mu) = (10.0, 128, 0.3);
-        let grid = uniform_grid(-4.0, 4.0, 41).expect("grid");
+        let grid = linspace(-4.0, 4.0, 41);
         let (eps, v) = (0.4, 0.5f64.sqrt());
         let (space, ids) = modes(1);
         let delta: Vec<DenseMat> = (0..n)

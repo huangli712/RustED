@@ -9,6 +9,7 @@
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 use fir::rng::{Lcg, Rng as _};
+use fir::sparse::Csr;
 
 use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::error::Error;
@@ -16,7 +17,6 @@ use crate::impurity::problem::ImpurityProblem;
 use crate::impurity::{ImpurityInput, ImpurityOutput, ImpuritySolver};
 use crate::krylov::EigensolverOpts;
 use crate::ops::{Elem, Expr};
-use crate::sparse::Csr;
 
 use crate::greens::iomega;
 use crate::impurity::conserved::seed;
@@ -153,7 +153,8 @@ impl ImpuritySolver for GroundStateSolver {
                         .find(|(found, _)| *found == charges)
                         .expect("the block")
                         .1;
-                    let (basis, diagonal, off) = krylov(|x| matrix.matvec(x), &start, self.steps)?;
+                    let (basis, diagonal, off) =
+                        krylov(|x| Ok(matrix.mat_vec(x)), &start, self.steps)?;
                     // the projections of the seeds of the modes onto the
                     // basis: a mode whose image lies outside the neighbouring
                     // ensemble, as a mode of the other spin in a spin-resolved
@@ -255,7 +256,7 @@ fn csr(space: &Space, hamiltonian: &Expr, sector: &Sector) -> Result<Csr, Error>
     let len = sector.len();
     hamiltonian
         .transitions(space, sector, sector, 0.0)
-        .and_then(|table| table.to_csr(len, len))
+        .map(|table| table.to_csr(len, len))
         .map_err(|error| match error {
             Error::InvalidInput(message) => Error::InvalidInput(format!(
                 "GroundStateSolver: the ensemble is not conserved by the Hamiltonian: {message}"
@@ -278,7 +279,7 @@ fn ground_level(
     degeneracy: f64,
 ) -> Result<(f64, Vec<Vec<Complex>>), Error> {
     let dim = h.nrows();
-    let matvec = |x: &[Complex]| h.matvec(x);
+    let matvec = |x: &[Complex]| Ok(h.mat_vec(x));
     let first = lanczos(
         dim,
         matvec,
@@ -437,15 +438,14 @@ mod tests {
 
     use std::time::Instant;
 
+    use fir::math::linspace;
     use fir::sys::peak_rss_kib;
 
     use crate::impurity::{BathMethod, SolverMode};
 
     use crate::dense::eigh;
-    use crate::grid::uniform_grid;
     use crate::impurity::solve_impurity;
     use crate::ops::constant;
-
     use crate::testing::{hubbard_site, matrices_agree, modes, none};
 
     /// A single level `eps_d = -1` at `mu = 0`: the ground state is the
@@ -621,7 +621,7 @@ mod tests {
     #[test]
     fn two_modes_with_baths_agree_with_the_full_spectrum() {
         let (beta, n, mu) = (400.0, 64, 0.3);
-        let grid = uniform_grid(-4.0, 4.0, 41).expect("grid");
+        let grid = linspace(-4.0, 4.0, 41);
         let (eps1, eps2, t) = (-0.2, 0.4, 0.3);
         let (v1, v2) = (0.7f64.sqrt(), 0.4f64.sqrt());
         let (space, ids) = modes(2);
@@ -863,7 +863,7 @@ mod tests {
         let (u, beta, n) = (1.0, 100.0, 64);
         // the grid holds the nine levels only: with `omega` up to `4`,
         // the data cannot tell a level at `|eps| = 4` from its neighbours
-        let grid = uniform_grid(-4.0, 4.0, 9).expect("grid");
+        let grid = linspace(-4.0, 4.0, 9);
         let (space, ids) = hubbard_site();
         let delta: Vec<DenseMat> = (0..n)
             .map(|k| {

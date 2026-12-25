@@ -6,12 +6,12 @@
 //           Hamiltonian with its bath
 //
 
-use crate::dense::MatrixExt;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
 use crate::basis::{Factor, FactorId, Space, Spin};
 use crate::bath::{Bath, MatrixBath};
+use crate::dense::MatrixExt;
 use crate::error::Error;
 use crate::impurity::types::{BathMethod, ImpurityInput};
 use crate::ops::{Elem, Expr};
@@ -302,17 +302,16 @@ pub fn impurity_problem(input: &ImpurityInput) -> Result<ImpurityProblem, Error>
 mod tests {
     use super::*;
 
-    use crate::impurity::types::SolverMode;
-    use crate::diagonalization::DiagOpts;
-
-    use crate::dense::eigh;
-    use crate::diagonalization::diagonalize;
-    use crate::grid::uniform_grid;
+    use fir::math::linspace;
 
     use crate::basis::Sector;
-    use crate::testing::hubbard_site;
+    use crate::diagonalization::DiagOpts;
+    use crate::impurity::types::SolverMode;
 
     use super::super::conserved::conserved_blocks;
+    use crate::dense::eigh;
+    use crate::diagonalization::diagonalize;
+    use crate::testing::hubbard_site;
 
     /// Whether a mode has a bath is read off the data its bath is fitted
     /// to: on the imaginary-time axis a mode whose Matsubara data vanish
@@ -339,7 +338,7 @@ mod tests {
                 matrix
             })
             .collect();
-        let grid = uniform_grid(-1.0, 1.0, 21).expect("grid");
+        let grid = linspace(-1.0, 1.0, 21);
         let on_tau = ImpurityInput {
             space: &space,
             modes: &modes,

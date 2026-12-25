@@ -344,17 +344,18 @@ impl MultiTime {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dense::MatrixExt;
 
     use std::mem::size_of;
     use std::slice::from_ref;
 
     use fir::linalg::DenseMat;
 
-    use fir::math::{boltzmann_weights, max_abs_diff};
+    use fir::math::{boltzmann_weights, linspace, max_abs_diff};
 
+    use super::super::types::MultiTimeOpts;
     use crate::basis::{Factor, FactorId, Sector, Space, Spin};
     use crate::correlation::TwoParticleOpts;
+    use crate::dense::MatrixExt;
     use crate::greens::LehmannOpts;
     use crate::ops::Elem;
 
@@ -363,10 +364,7 @@ mod tests {
     use crate::greens::{iomega, lehmann_single};
     use crate::models::hubbard_chain;
     use crate::ops::constant;
-
     use crate::testing::{atom, c, cd, hubbard, ordered_diagonal, thermal};
-
-    use super::super::types::MultiTimeOpts;
 
     /// The occupation of the mode.
     fn n(mode: usize) -> Expr {
@@ -1223,9 +1221,7 @@ mod tests {
         let plain = thermal(&dimer.hamiltonian, &dimer.space, beta);
         let cut = plain.clone().truncate(0.05).expect("truncate").state;
         let steps = 80_000;
-        let points: Vec<f64> = (0..=steps)
-            .map(|k| beta * k as f64 / steps as f64)
-            .collect();
+        let points: Vec<f64> = linspace(0.0, beta, steps + 1);
         let borrowed: Vec<&[f64]> = points.iter().map(from_ref).collect();
         for state in [&plain, &cut] {
             let function = MultiTime::new(state, &[c(0), cd(0)], &opts).expect("multi");

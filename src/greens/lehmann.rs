@@ -208,12 +208,15 @@ impl SingleParticleGreen {
 mod tests {
     use super::*;
 
-    use std::mem::size_of;
-
     use std::f64::consts::{FRAC_1_SQRT_2, PI};
+
+    use std::mem::size_of;
 
     use fir::linalg::DenseMat;
 
+    use fir::math::linspace;
+
+    use super::super::types::LehmannOpts;
     use crate::basis::{Charge, Factor, Sector, Space, Spin};
     use crate::blocks::{BlockBasis, Projection};
     use crate::diagonalization::DiagOpts;
@@ -223,10 +226,7 @@ mod tests {
 
     use crate::diagonalization::diagonalize;
     use crate::greens::single::lehmann_single;
-
     use crate::testing::{atom, empty_level, fock_blocks, hubbard, near, quarter_level, thermal};
-
-    use super::super::types::LehmannOpts;
 
     /// One channel `(a, a)` of the mode `a`.
     fn diagonal(a: FactorId) -> LehmannOpts {
@@ -493,7 +493,7 @@ mod tests {
             },
         )
         .expect("lehmann");
-        let grid: Vec<f64> = (0..257).map(|k| beta * k as f64 / 256.0).collect();
+        let grid: Vec<f64> = linspace(0.0, beta, 257);
         // The modes are listed in order of first appearance: the channels
         // `(0, 2)` and `(1, 1)` are the pairs of indices `(0, 1)` and `(2, 2)`.
         for (a, b) in [(0, 1), (2, 2)] {
@@ -1043,7 +1043,7 @@ mod tests {
             },
         )
         .expect("lehmann");
-        let grid: Vec<f64> = (0..=40).map(|k| beta * k as f64 / 40.0).collect();
+        let grid: Vec<f64> = linspace(0.0, beta, 41);
         let backward: Vec<f64> = grid.iter().map(|x| beta - x).collect();
         let forward = lehmann.tau(0, 0, &grid).expect("tau");
         let backward = lehmann.tau(0, 0, &backward).expect("tau");

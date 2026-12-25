@@ -6,19 +6,18 @@
 //           on a thermal state, and the absorption and emission spectra
 //
 
-use crate::dense::MatrixExt;
 use std::f64::consts::PI;
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::correlation::chains::oddness;
+use crate::dense::MatrixExt;
 use crate::error::Error;
 use crate::lineshape::Broadening;
 use crate::ops::Expr;
 use crate::thermal::ThermalState;
 
-use crate::correlation::chains::{leading, leading_pairs, leading_to};
+use crate::correlation::chains::{leading, leading_pairs, leading_to, oddness};
 use crate::lineshape::line;
 
 /// The terms of one pair of blocks of a response.
@@ -303,14 +302,14 @@ fn frequencies(omega: &[f64]) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dense::MatrixExt;
 
     use std::f64::consts::PI;
 
-    use fir::math::{boltzmann_weights, trapezoid};
+    use fir::math::{boltzmann_weights, linspace, trapezoid};
 
     use crate::basis::{Charge, Factor, FactorId, Sector, Space};
     use crate::blocks::BlockBasis;
+    use crate::dense::MatrixExt;
     use crate::diagonalization::DiagOpts;
     use crate::greens::LehmannOpts;
     use crate::models::{Exchange, Hopping, Lattice};
@@ -324,9 +323,8 @@ mod tests {
     use crate::greens::lehmann_single;
     use crate::models::{bond_kinetic, heisenberg_lattice, hubbard_lattice, lattice_current};
     use crate::ops::spin_sz;
-    use crate::transport::conductivity;
-
     use crate::testing::{atom, c, cd, hubbard, thermal};
+    use crate::transport::conductivity;
 
     /// The Hubbard atom `(u, mu)` in the field `field` on its spin, the
     /// term `- field (n_up - n_down) / 2`: its space, Hamiltonian and the
@@ -424,9 +422,7 @@ mod tests {
     #[test]
     fn the_spectral_function_integrates_to_the_commutator() {
         let (eta, half, steps) = (0.05, 100.0, 200_000usize);
-        let omegas: Vec<f64> = (0..=steps)
-            .map(|k| -half + 2.0 * half * k as f64 / steps as f64)
-            .collect();
+        let omegas: Vec<f64> = linspace(-half, half, steps + 1);
         let step = 2.0 * half / steps as f64;
         let (space, h) = hubbard(2, 1.0, 4.0, 2.0);
         let plain = thermal(&h, &space, 5.0);

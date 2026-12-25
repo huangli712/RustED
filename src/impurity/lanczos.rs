@@ -227,15 +227,14 @@ mod tests {
 
     use fir::linalg::DenseMat;
 
-    use fir::math::max_abs_diff;
+    use fir::math::{linspace, max_abs_diff};
 
     use crate::basis::{Factor, FactorId, Space, Spin};
-    use crate::diagonalization::{DiagOpts, enumerate_by_weight};
+    use crate::diagonalization::DiagOpts;
     use crate::impurity::{BathMethod, FullSpectrumSolver, SolverMode};
-
-    use crate::diagonalization::diagonalize;
-    use crate::grid::uniform_grid;
     use crate::ops::{Elem, Expr};
+
+    use crate::diagonalization::{diagonalize, enumerate_by_weight};
 
     /// The space of one orbital, `up` then `down`, and its modes.
     fn atom() -> (Space, Vec<FactorId>) {
@@ -491,7 +490,7 @@ the full spectrum against it {left_out:.3e}"
     /// basis of two vectors that certifies no resolvent.
     #[test]
     fn what_cannot_be_solved_is_refused() {
-        let omega = uniform_grid(-4.0, 4.0, 21).expect("the grid");
+        let omega = linspace(-4.0, 4.0, 21);
         let none: Vec<f64> = Vec::new();
         let model = Model::new(4);
         let cases: [(LanczosSolver, &[f64], f64); 7] = [
