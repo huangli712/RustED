@@ -8,13 +8,12 @@
 
 use fir::complex::Complex;
 
-use fir::linalg::slice_norm;
+use fir::linalg::{slice_dotc, slice_norm};
 
 use crate::dense::Matrix;
 use crate::error::Error;
 
 use crate::krylov::tridiagonal::image;
-use crate::vector::inner;
 
 /// A direction left below this multiple of the norm of the vector it was
 /// taken from spans nothing new: the basis built so far is invariant.
@@ -150,7 +149,7 @@ where
         // first one left in `w` to the entries
         for _ in 0..2 {
             for (i, q) in basis.iter().enumerate() {
-                let h = inner(q, &w);
+                let h = slice_dotc(q, &w);
                 for (x, &y) in w.iter_mut().zip(q) {
                     *x -= y * h;
                 }

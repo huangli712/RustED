@@ -13,6 +13,7 @@ use std::mem::size_of;
 use fir::complex::Complex;
 use fir::rng::{Rng as _, Xorshift64};
 
+use fir::linalg::slice_normalize;
 use fir::rng::mix_seed;
 
 use crate::basis::Space;
@@ -24,7 +25,7 @@ use crate::sampling::types::{Held, Limits};
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
 use crate::budget::dense;
-use crate::vector::{normalize, project};
+use crate::vector::project;
 
 #[cfg(feature = "parallel")]
 use crate::parallel::{threads, try_par_drain};
@@ -150,7 +151,7 @@ pub(crate) fn gaussian_unit(dim: usize, rng: &mut Xorshift64) -> Vec<Complex> {
             Complex::from_polar(radius, TAU * rng.next_f64())
         })
         .collect();
-    normalize(&mut v);
+    slice_normalize(&mut v);
     v
 }
 
@@ -171,7 +172,7 @@ pub(crate) fn gaussian_start(
     let mut rng = Xorshift64::new(mix_seed(seed, b, r) | 1);
     let mut v = gaussian_unit(dim, &mut rng);
     project(&mut v, low);
-    normalize(&mut v);
+    slice_normalize(&mut v);
     v
 }
 

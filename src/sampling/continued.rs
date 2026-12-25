@@ -11,6 +11,8 @@ use std::mem::size_of;
 
 use fir::complex::Complex;
 
+use fir::linalg::slice_dotc;
+
 use crate::error::Error;
 use crate::lineshape::Broadening;
 
@@ -19,7 +21,6 @@ use crate::budget::EIGH_COPIES;
 use crate::budget::dense;
 use crate::krylov::tridiagonalize;
 use crate::lineshape::line;
-use crate::vector::inner;
 
 use crate::sampling::jump::Place;
 use crate::sampling::{Call, DynamicsTerminator, Lines, Spectrum};
@@ -126,7 +127,7 @@ pub(super) fn spectrum(
 ) -> Result<Spectrum, Error> {
     let opts = call.opts;
     let dim = target.basis.len();
-    let weight = Complex::from(inner(v, v).re.max(0.0));
+    let weight = Complex::from(slice_dotc(v, v).re.max(0.0));
     let nothing = || Spectrum {
         value: vec![Complex::ZERO; call.omega.len()],
         weight: Complex::ZERO,
@@ -194,7 +195,7 @@ pub(super) fn spectrum(
         Some(w) => {
             let (theta, vectors) = space.eigen()?;
             // `w` on the basis of `v`, then on the Ritz vectors
-            let on_basis: Vec<Complex> = space.basis().iter().map(|q| inner(q, w)).collect();
+            let on_basis: Vec<Complex> = space.basis().iter().map(|q| slice_dotc(q, w)).collect();
             let on_ritz: Vec<Complex> = (0..theta.len())
                 .map(|j| {
                     on_basis
@@ -227,7 +228,7 @@ pub(super) fn spectrum(
         value,
         weight: match w {
             None => weight,
-            Some(w) => inner(w, v),
+            Some(w) => slice_dotc(w, v),
         },
     })
 }

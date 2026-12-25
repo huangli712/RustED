@@ -10,12 +10,12 @@ use std::sync::OnceLock;
 
 use fir::complex::Complex;
 
+use fir::linalg::slice_dotc;
+
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::ops::{Action, Expr};
-
-use crate::vector::inner;
 
 use crate::sampling::Call;
 use crate::sampling::types::Held;
@@ -201,7 +201,7 @@ impl Jump<'_> {
                     None => table.apply(x)?,
                 };
                 let kept = target.1.restrict(&image)?;
-                let (whole, part) = (inner(&image, &image).re, inner(&kept, &kept).re);
+                let (whole, part) = (slice_dotc(&image, &image).re, slice_dotc(&kept, &kept).re);
                 if part < (1.0 - LOST) * whole {
                     return Err(Error::InvalidInput(format!(
                         "{caller}: the image of the operator leaves the block it is taken to"

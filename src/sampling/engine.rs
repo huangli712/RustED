@@ -128,13 +128,14 @@ pub(crate) fn start_spectra(
 mod tests {
     use super::*;
 
+    use fir::linalg::slice_dotc;
+
     use crate::basis::{Charge, Sector};
     use crate::ops::Action;
     use crate::sampling::DynamicsTerminator;
 
     use crate::krylov::tridiagonalize;
     use crate::testing::{chain, ground_states, sz};
-    use crate::vector::inner;
 
     use super::super::continued::{continued, effective};
 
@@ -149,7 +150,7 @@ mod tests {
         // `S^z_0 |0>` and the Krylov space it spans
         let action = Action::on_block(space, &sz(0), &block, false).expect("action");
         let v = action.apply(state).expect("apply");
-        let weight = inner(&v, &v).re;
+        let weight = slice_dotc(&v, &v).re;
         let hamiltonian = Action::on_block(space, h, &block, true).expect("action");
         let matvec = |x: &[Complex]| hamiltonian.apply(x);
         let krylov = tridiagonalize(sector.len(), &matvec, &v, 40).expect("tridiagonalize");

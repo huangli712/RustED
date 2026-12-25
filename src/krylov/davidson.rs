@@ -13,7 +13,7 @@ use std::f64;
 use std::mem::size_of;
 
 use fir::complex::Complex;
-use fir::linalg::slice_norm;
+use fir::linalg::{random_unit_vector, slice_dotc, slice_norm, slice_normalize};
 use fir::rng::Xorshift64;
 
 use crate::dense::Matrix;
@@ -29,7 +29,7 @@ use crate::budget::{dense, ensure};
 use crate::dense::eigh;
 use crate::krylov::admission::{admit, complement, note_pass, retained, validate, verified};
 use crate::krylov::tridiagonal::image;
-use crate::vector::{inner, normalize, project, random_unit};
+use crate::vector::project;
 
 /// Smallest magnitude of a denominator `D - theta` of a Jacobi
 /// correction, this fraction of the range of the diagonal.
@@ -269,7 +269,7 @@ impl Search<'_> {
             let vector = match start.as_ref() {
                 Some(start) if index == 0 => {
                     let mut v = start.clone();
-                    normalize(&mut v);
+                    slice_normalize(&mut v);
                     orthogonalized(v, self.deflate, &[], &[]).ok_or_else(|| {
                         Error::InvalidInput(
                             "davidson: the start vector lies in the deflated subspace".to_owned(),
@@ -308,7 +308,8 @@ impl Search<'_> {
         others: &[Vec<Complex>],
         rng: &mut Xorshift64,
     ) -> Option<Vec<Complex>> {
-        (0..8).find_map(|_| orthogonalized(random_unit(self.dim, rng), deflate, basis, others))
+        (0..8)
+            .find_map(|_| orthogonalized(random_unit_vector(self.dim, rng), deflate, basis, others))
     }
 }
 
@@ -362,11 +363,11 @@ impl Subspace {
             self.projection = larger;
         }
         for c in 0..j {
-            let entry = inner(&vector, &self.images[c]);
+            let entry = slice_dotc(&vector, &self.images[c]);
             self.projection.set(j, c, entry);
             self.projection.set(c, j, entry.conj());
         }
-        self.projection.set(j, j, inner(&vector, &image));
+        self.projection.set(j, j, slice_dotc(&vector, &image));
         self.vectors.push(vector);
         self.images.push(image);
     }
@@ -435,7 +436,7 @@ impl Subspace {
         self.images.truncate(kept);
         for r in 0..kept {
             for c in 0..kept {
-                let entry = inner(&self.vectors[r], &self.images[c]);
+                let entry = slice_dotc(&self.vectors[r], &self.images[c]);
                 self.projection.set(r, c, entry);
             }
         }
@@ -694,11 +695,11 @@ fn orthogonalized(
     if before == 0.0 || after < COLLAPSE * before {
         return None;
     }
-    normalize(&mut v);
+    slice_normalize(&mut v);
     for group in [deflate, basis, others] {
         project(&mut v, group);
     }
-    normalize(&mut v);
+    slice_normalize(&mut v);
     Some(v)
 }
 
@@ -971,7 +972,7 @@ mod tests {
         let second = davidson_deflated(dim, matvec, &diagonal, &opts, std::slice::from_ref(&known))
             .expect("the second");
         assert!((second.eigenvalues()[0] - first.eigenvalues()[0]).abs() <= 1e-10);
-        assert!(inner(second.eigenvector(0), &known).abs() < 1e-10);
+        assert!(slice_dotc(second.eigenvector(0), &known).abs() < 1e-10);
     }
 
     /// A block of the Kanamori atom, five orbitals at five electrons and
@@ -1340,9 +1341,9 @@ mod tests {
             )
             .expect("the initial block");
         assert_eq!(subspace.len(), 2);
-        normalize(&mut start);
-        assert!((inner(&start, &subspace.vectors[0]).abs() - 1.0).abs() < 1e-12);
-        assert!(inner(&subspace.vectors[0], &subspace.vectors[1]).abs() < 1e-12);
+        slice_normalize(&mut start);
+        assert!((slice_dotc(&start, &subspace.vectors[0]).abs() - 1.0).abs() < 1e-12);
+        assert!(slice_dotc(&subspace.vectors[0], &subspace.vectors[1]).abs() < 1e-12);
 
         let whole: Vec<Vec<Complex>> = (0..dim)
             .map(|i| {
@@ -1481,7 +1482,7 @@ mod tests {
         let mut tally = Tally::default();
         let mut subspace = Subspace::new();
         for _ in 0..3 {
-            let v = random_unit(dim, &mut rng);
+            let v = random_unit_vector(dim, &mut rng);
             let image = search.product(&v, &mut tally).expect("product");
             assert_eq!(image.len(), dim);
             subspace.push(v, image);

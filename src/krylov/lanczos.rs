@@ -9,6 +9,8 @@
 use fir::complex::Complex;
 use fir::rng::Xorshift64;
 
+use fir::linalg::{random_unit_vector, slice_dotc, slice_normalize};
+
 use crate::dense::Matrix;
 use crate::error::Error;
 use crate::krylov::Product;
@@ -25,7 +27,7 @@ use crate::krylov::eigensolver::{MIN_KRYLOV, SEED};
 use crate::dense::eigh;
 use crate::krylov::admission::{admit, complement, retained, validate, verified};
 use crate::krylov::davidson_deflated;
-use crate::vector::{fresh_unit, inner, normalize, orthogonalize, project, random_unit, scale};
+use crate::vector::{fresh_unit, orthogonalize, project, scale};
 
 #[cfg(test)]
 use crate::krylov::admission::note_pass;
@@ -98,7 +100,7 @@ impl Pass<'_> {
                     "lanczos: the start vector lies in the deflated subspace".to_owned(),
                 ));
             }
-            normalize(&mut v);
+            slice_normalize(&mut v);
         }
         let mut previous: Option<Vec<Complex>> = None;
         // vectors of the Krylov block under construction, since the last
@@ -110,7 +112,7 @@ impl Pass<'_> {
             basis.push(v.clone());
             let mut w = image(matvec, &v, "lanczos")?;
             session.tally.products += 1;
-            let alpha = inner(&v, &w).re;
+            let alpha = slice_dotc(&v, &w).re;
             for (x, &y) in w.iter_mut().zip(&v) {
                 *x -= Complex::from(alpha) * y;
             }
@@ -271,7 +273,7 @@ impl Pass<'_> {
                 // the residual vector, orthogonal to the retained vectors
                 // once more
                 project(&mut v, &basis);
-                normalize(&mut v);
+                slice_normalize(&mut v);
             }
             session.tally.restarts += 1;
             restarted = true;
@@ -531,15 +533,15 @@ where
             let start = match &opts.start {
                 Some(start) => {
                     let mut v = start.clone();
-                    normalize(&mut v);
+                    slice_normalize(&mut v);
                     v
                 }
-                None => random_unit(dim, &mut session.rng),
+                None => random_unit_vector(dim, &mut session.rng),
             };
             pass(&search, start, capacity, session)
         },
         |capacity, session| {
-            let start = random_unit(dim, &mut session.rng);
+            let start = random_unit_vector(dim, &mut session.rng);
             pass(&search, start, capacity, session)
         },
     )
@@ -839,7 +841,7 @@ mod tests {
                 "eigenvalue {i}"
             );
             assert!((slice_norm(v) - 1.0).abs() < 1e-12);
-            let overlap = inner(reference, v).abs();
+            let overlap = slice_dotc(reference, v).abs();
             assert!((overlap - 1.0).abs() < 1e-8, "vector {i}: {overlap}");
             let hv = matvec(v).expect("matvec");
             let ritz = found.eigenvalues()[i];
@@ -923,7 +925,7 @@ mod tests {
                     assert!(overlap.abs() < 1e-12, "{overlap}");
                 }
                 orthogonalize(&mut state, &known);
-                normalize(&mut state);
+                slice_normalize(&mut state);
                 known.push(state);
             }
         }
@@ -1467,10 +1469,10 @@ mod tests {
         let start = match &opts.start {
             Some(start) => {
                 let mut v = start.clone();
-                normalize(&mut v);
+                slice_normalize(&mut v);
                 v
             }
-            None => random_unit(dim, &mut session.rng),
+            None => random_unit_vector(dim, &mut session.rng),
         };
         pass(&search, start, capacity, &mut session)
     }
@@ -1767,12 +1769,12 @@ mod tests {
         diagonal.extend((0..21).map(|k| 10.0 + 1.5 * k as f64));
         // the first start vector the solver draws
         let mut rng = super::Xorshift64::new(SEED);
-        let s = random_unit(dim, &mut rng);
+        let s = random_unit_vector(dim, &mut rng);
         let mut u = vec![Complex::ZERO; dim];
         u[0] = s[1].conj();
         u[1] = -s[0].conj();
-        normalize(&mut u);
-        assert!(inner(&u, &s).abs() < 1e-14);
+        slice_normalize(&mut u);
+        assert!(slice_dotc(&u, &s).abs() < 1e-14);
         let matvec = |x: &[Complex]| {
             let overlap: Complex = u.iter().zip(x).map(|(&a, &b)| a.conj() * b).sum();
             Ok(x.iter()
@@ -1793,7 +1795,7 @@ mod tests {
         let (expected, vectors) = dense_lowest(&dense, 2);
         assert!((expected[0] - 1.9).abs() < 1e-12);
         assert!((expected[1] - 2.0).abs() < 1e-9);
-        assert!((inner(&vectors[0], &u).abs() - 1.0).abs() < 1e-10);
+        assert!((slice_dotc(&vectors[0], &u).abs() - 1.0).abs() < 1e-10);
         let opts = EigensolverOpts {
             n_eigen: 1,
             budget: 13 * vector,
@@ -1849,7 +1851,7 @@ mod tests {
         match lanczos(dim, &matvec, &opts) {
             Ok(found) => {
                 assert!(found.residuals().iter().all(|&r| r <= opts.tolerance));
-                assert!(inner(found.eigenvector(0), found.eigenvector(1)).abs() <= 1e-8);
+                assert!(slice_dotc(found.eigenvector(0), found.eigenvector(1)).abs() <= 1e-8);
             }
             Err(Error::NotConverged { .. }) => {}
             other => panic!("{other:?}"),
@@ -1940,7 +1942,7 @@ mod tests {
             deflated(dim, matvec, &opts, std::slice::from_ref(&known)).expect("the second partner");
         assert!((second.eigenvalues()[0] - first.eigenvalues()[0]).abs() <= 1e-10);
         assert!(second.residuals()[0] <= opts.tolerance);
-        assert!(inner(second.eigenvector(0), &known).abs() < 1e-10);
+        assert!(slice_dotc(second.eigenvector(0), &known).abs() < 1e-10);
         let recorded = passes();
         assert_eq!(recorded.len(), 2);
         assert!(recorded.iter().all(|&(_, restarts)| restarts > 0));

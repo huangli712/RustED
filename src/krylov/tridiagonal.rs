@@ -12,14 +12,14 @@ use std::sync::OnceLock;
 
 use fir::complex::Complex;
 
-use fir::linalg::slice_norm;
+use fir::linalg::{slice_dotc, slice_norm};
 
 use crate::dense::Matrix;
 use crate::error::Error;
 use crate::krylov::space::Krylov;
 
 use crate::dense::eigh;
-use crate::vector::{inner, project, scale};
+use crate::vector::{project, scale};
 
 /// A coupling below this many machine epsilons of the scale of the
 /// tridiagonal matrix ends the recursion: the basis spans an invariant
@@ -414,7 +414,7 @@ pub(crate) fn tridiagonalize_deflated(
     while basis.len() < m {
         basis.push(v.clone());
         let mut w = image(matvec, &v, "tridiagonalize")?;
-        let alpha = inner(&v, &w).re;
+        let alpha = slice_dotc(&v, &w).re;
         residual(
             &mut w,
             &v,
@@ -530,7 +530,7 @@ pub(crate) fn tridiagonalize_free(
     let mut terminal = 0.0;
     while steps < m {
         let mut w = image(matvec, &v, "tridiagonalize_free")?;
-        let alpha = inner(&v, &w).re;
+        let alpha = slice_dotc(&v, &w).re;
         residual(
             &mut w,
             &v,
@@ -742,7 +742,7 @@ mod tests {
             for (i, q) in basis.iter().enumerate() {
                 assert!((slice_norm(q) - 1.0).abs() < 1e-13);
                 for (j, other) in basis.iter().enumerate().take(i) {
-                    assert!(inner(other, q).abs() < 1e-13, "n = {n}: ({j}, {i})");
+                    assert!(slice_dotc(other, q).abs() < 1e-13, "n = {n}: ({j}, {i})");
                 }
             }
             // `H q_j = alpha_j q_j + beta_{j-1} q_{j-1} + beta_j q_{j+1}`
@@ -865,7 +865,7 @@ mod tests {
         while alphas.len() < m {
             basis.push(v.clone());
             let mut w = matvec(&v).expect("matvec");
-            let alpha = inner(&v, &w).re;
+            let alpha = slice_dotc(&v, &w).re;
             for (x, &y) in w.iter_mut().zip(&v) {
                 *x -= y.scale(alpha);
             }
@@ -1294,7 +1294,7 @@ mod tests {
         assert!((slice_norm(&next) - free.terminal()).abs() < 1e-12);
         // it points to the twenty-first vector of the longer basis
         let longer = tridiagonalize(n, &matvec, &b, 21).expect("stored");
-        let overlap = inner(&longer.basis[20], &next);
+        let overlap = slice_dotc(&longer.basis[20], &next);
         assert!((overlap.abs() - slice_norm(&next)).abs() < 1e-12);
 
         // a start vector in an invariant subspace of dimension three: the
@@ -1339,7 +1339,7 @@ mod tests {
         assert_eq!(k.tridiag.alphas.len(), 20);
         for q in &k.basis {
             for v in &deflate {
-                assert!(inner(q, v).abs() < 1e-13);
+                assert!(slice_dotc(q, v).abs() < 1e-13);
             }
         }
         // the Ritz values keep away from the two deflated eigenvalues,
@@ -1351,7 +1351,7 @@ mod tests {
                 .all(|theta| (theta - values[0]).abs() > 1e-6 * width
                     && (theta - values[1]).abs() > 1e-6 * width)
         );
-        let removed = |v: &Vec<Complex>| inner(v, &b).abs_sqr();
+        let removed = |v: &Vec<Complex>| slice_dotc(v, &b).abs_sqr();
         let kept = slice_norm(&b).powi(2) - removed(&deflate[0]) - removed(&deflate[1]);
         assert!((weights.iter().sum::<f64>() - kept).abs() < 1e-12);
 
@@ -1371,7 +1371,7 @@ mod tests {
             for c in 0..n {
                 let mut column: Vec<Complex> = (0..n).map(|r| m.get(r, c)).collect();
                 for v in &deflate {
-                    let overlap = inner(v, &column);
+                    let overlap = slice_dotc(v, &column);
                     for (x, &y) in column.iter_mut().zip(v) {
                         *x -= y * overlap;
                     }
@@ -1385,7 +1385,7 @@ mod tests {
         let projected = project_columns(&project_columns(&a).adjoint());
         let mut start = b.clone();
         for v in &deflate {
-            let overlap = inner(v, &b);
+            let overlap = slice_dotc(v, &b);
             for (x, &y) in start.iter_mut().zip(v) {
                 *x -= y * overlap;
             }
@@ -1489,6 +1489,6 @@ mod tests {
         let kept = tridiagonalize_deflated(6, &matvec, &b, 4, std::slice::from_ref(&low))
             .expect("deflated");
         assert_eq!(kept.tridiag.alphas.len(), 4);
-        assert!(inner(&kept.basis[0], &low).abs() < 1e-14);
+        assert!(slice_dotc(&kept.basis[0], &low).abs() < 1e-14);
     }
 }
