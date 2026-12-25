@@ -6,12 +6,64 @@
 //           Broyden method over the history of the last iterations
 //
 
-use crate::dense::MatrixExt;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
+
 use fir::math::nan_max;
 
+use crate::dense::MatrixExt;
+
 use crate::dense::{eigh, spectral_solve};
+
+/// The Broyden mixing of the input of a loop in search of a fixed point:
+/// the input and the residual of the iteration before, and the changes
+/// of the input and of the residual of the last iterations.
+#[derive(Default)]
+pub(super) struct Mixer {
+    /// The input and the residual of the iteration before.
+    before: Option<(Vec<DenseMat>, Vec<DenseMat>)>,
+
+    /// The changes of the input and of the residual of the last
+    /// iterations, at most the `memory` the loop allows.
+    history: Vec<(Vec<DenseMat>, Vec<DenseMat>)>,
+}
+
+impl Mixer {
+    /// The input of the next iteration from the `input` of the one
+    /// ending and its `output`: without a history the linear mixing,
+    /// with one the Broyden method (`mixed`), at most the `memory`
+    /// changes of the iterations before kept. A residual that grows
+    /// tells that the history misleads: it starts again.
+    pub(super) fn next(
+        &mut self,
+        input: Vec<DenseMat>,
+        output: &[DenseMat],
+        mixing: f64,
+        memory: usize,
+    ) -> Vec<DenseMat> {
+        let residual = difference(output, &input);
+        // a residual that grows: the history misleads, it starts again
+        if self
+            .before
+            .as_ref()
+            .is_some_and(|(_, r)| dot(&residual, &residual) > dot(r, r))
+        {
+            self.history.clear();
+        }
+        if memory > 0
+            && let Some((x, r)) = &self.before
+        {
+            self.history
+                .push((difference(&input, x), difference(&residual, r)));
+            if self.history.len() > memory {
+                self.history.remove(0);
+            }
+        }
+        let next = mixed(&input, output, &residual, mixing, &self.history);
+        self.before = Some((input, residual));
+        next
+    }
+}
 
 /// `max |a - b| / (1 + |b|)` over the matrices, not a number when
 /// one of the changes is.
@@ -137,56 +189,6 @@ fn mixed(
         }
     }
     next
-}
-
-/// The Broyden mixing of the input of a loop in search of a fixed point:
-/// the input and the residual of the iteration before, and the changes
-/// of the input and of the residual of the last iterations.
-#[derive(Default)]
-pub(super) struct Mixer {
-    /// The input and the residual of the iteration before.
-    before: Option<(Vec<DenseMat>, Vec<DenseMat>)>,
-
-    /// The changes of the input and of the residual of the last
-    /// iterations, at most the `memory` the loop allows.
-    history: Vec<(Vec<DenseMat>, Vec<DenseMat>)>,
-}
-
-impl Mixer {
-    /// The input of the next iteration from the `input` of the one
-    /// ending and its `output`: without a history the linear mixing,
-    /// with one the Broyden method (`mixed`), at most the `memory`
-    /// changes of the iterations before kept. A residual that grows
-    /// tells that the history misleads: it starts again.
-    pub(super) fn next(
-        &mut self,
-        input: Vec<DenseMat>,
-        output: &[DenseMat],
-        mixing: f64,
-        memory: usize,
-    ) -> Vec<DenseMat> {
-        let residual = difference(output, &input);
-        // a residual that grows: the history misleads, it starts again
-        if self
-            .before
-            .as_ref()
-            .is_some_and(|(_, r)| dot(&residual, &residual) > dot(r, r))
-        {
-            self.history.clear();
-        }
-        if memory > 0
-            && let Some((x, r)) = &self.before
-        {
-            self.history
-                .push((difference(&input, x), difference(&residual, r)));
-            if self.history.len() > memory {
-                self.history.remove(0);
-            }
-        }
-        let next = mixed(&input, output, &residual, mixing, &self.history);
-        self.before = Some((input, residual));
-        next
-    }
 }
 
 #[cfg(test)]
