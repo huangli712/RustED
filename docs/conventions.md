@@ -195,10 +195,10 @@ it comes from, the orbits of a translation or the images of an
 involution. The projection onto an irreducible representation the sector
 does not hold is the empty projection: held without data, it has no
 column and no transform, `is_empty` telling, and no matrix is ever built
-for it. A `Matrix` has at least one row and one column: its constructors
-(`zeros`, `zeros_shape`, `identity`, `from_vec`, `from_real`) panic on a
-shape with a zero, as the constructors of Fir's `DenseMat` do, and
-`Csr::to_dense` refuses a matrix without a row or a column.
+for it. A `DenseMat` has at least one row and one column: its
+constructors (`zeros`, `zeros_shape`, `identity`, `from_vec`, `from_real`)
+panic on a shape with a zero, and `Csr::to_dense` refuses a matrix
+without a row or a column.
 
  * `Z2::projection(parity)` and `Translation::projection(momentum)` give
    the structured form, `Kind::Orbits` and `Kind::Images` of the crate;
@@ -2227,7 +2227,7 @@ refused with it, the `Open` terminator giving every line shape exactly.
 
 ## Optical conductivity and Drude weight
 
-`conductivity` (`src/transport/mod.rs`) gives the optical
+`conductivity` (`src/transport/conductivity.rs`) gives the optical
 conductivity of a lattice from its current `J = dH / dA` and the kinetic
 energy of its bonds `tau = d^2H / dA^2`, the two `lattice_current` and
 `bond_kinetic` of `models` give under the Peierls substitution, in units
@@ -3787,6 +3787,74 @@ The seams it named in `krylov/tridiagonal.rs`,
 they were: `atomic/data.rs`, `krylov/davidson.rs`, the `Pass` of
 `krylov/lanczos.rs` and `entanglement/reduced.rs`, whose halves read each
 other's private members.
+
+On 2026-12-25 the two files the low-temperature methods shared were
+regrouped under the names of the steps they serve: `thermal/draw.rs` held
+no draw, the draws being `draw_ltlm` and `draw_tpq` of the blocks of `ltlm`
+and `tpq`, and `thermal/stratified.rs` took its name from one of its six
+items. They are four files. `thermal/plan.rs` holds `Temperatures`, `Plan`
+and `samples_of`; `thermal/block.rs` `refused`, `admit_draws` and
+`draw_all`; `thermal/types.rs` `Draw` with `per_draw`; `thermal/reduce.rs`
+`quantities`, `stratum_totals`, `rescaled` and `stratified`, with the two
+tests of the Jackknife. `block` reads `plan` and `types`, `reduce` reads
+`types`, and no two of the four import each other. No item was renamed,
+none of them public, and no test was added, removed or renamed; the eleven
+files of `ftlm`, `ltlm`, `tpq` and `correlation` that import the items
+write the new paths.
+
+On 2026-12-25 `dense::Matrix` became the `DenseMat` of Fir, an alias
+(`pub type Matrix = DenseMat`): the two held the same row-major
+`Vec<Complex>`, with the same constructors, readers, `adjoint` and `trace`,
+and RustED had no reason to keep a copy of its own. What `DenseMat` lacks
+is the public trait `dense::MatrixExt`, implemented for it in
+`dense/matrix.rs`: `matmul` (the blocked product, shared among the threads
+under the feature `parallel`), `hermitian_part`, `hadamard_reverse`,
+`diagonal_of_product`, `invert` (the Gauss-Jordan elimination, a pivot of
+at most `1e-300` being singular), `is_finite`, `add` and `sub`. A caller
+brings the trait into the scope to have them, `use rusted::dense::MatrixExt;`
+outside the crate and `use crate::dense::MatrixExt;` in it. Of the eight
+only `matmul` was public before, the other seven `pub(crate)`. Three names
+are the ones of Fir: `raw` and `raw_mut` are `as_slice` and
+`as_slice_mut`, and the `scale` that returned a scaled copy is `scaled`
+(the `scale` of Fir scales in place and returns `()`, so `*m = m.scale(z)`
+would compile and assign nothing: the trait holds no `scale`). The messages
+of the panics raised by the methods of Fir are the ones of Fir: `trace` of
+a non-square matrix says `trace on non-square matrix` without the shape,
+an element outside the matrix says `DenseMat::get` where it said
+`Matrix::get`, and a shape without a row or a column is refused by the
+messages of Fir. `with_spin`, the `eigh` family and the rest of `dense` are
+as they were. No test was added, removed or renamed; the expected messages
+of the seven panic tests of the constructors and of `trace` are the ones of
+Fir, and the message of the shape check of `add` and `sub` is kept in the
+trait.
+
+On the same day the alias went: the matrix is `fir::linalg::DenseMat`
+wherever it is named, imported from Fir as `Complex` is, by the crate
+(`use fir::linalg::DenseMat;`) and by the examples and the tests. What
+`rusted::dense` exports is what RustED writes itself: `MatrixExt` for
+`DenseMat`, the `eigh` family and `with_spin`. The messages of the shape
+checks of the trait name the type as the methods of Fir do
+(`DenseMat::add: 1x2 against 2x1`), and so do the comments citing the
+product. No item but the alias was renamed, and no test was added,
+removed or renamed.
+
+On 2026-12-25 the dot and cross products of `xray/light.rs` moved to
+Fir, with the unit test and the transverse frame that stood beside them
+and the cross product of a real and a complex vector of
+`xray/angular.rs`: the module `geometry` of Fir, the free functions
+`dot`, `cross`, `cross_complex`, `norm`, `is_unit` and `transverse` of
+`[f64; 3]`, imported from Fir where they are used (`use
+fir::geometry::{cross, dot, is_unit, transverse};`); `xray/light.rs`
+keeps the light, the scattering geometry and `TOLERANCE`. `is_unit`
+takes the tolerance for an argument and every call passes `TOLERANCE`;
+the threshold of `transverse`, an axis lying along `z`, is `1e-12`
+within Fir. The length is `norm`, combined as a hypotenuse:
+`xray/rotation.rs` took it in place of the square root of the dot
+product, where the last digits may differ, and `models/lattice` and
+`models/exchange.rs` in place of the same expression written where it
+stood. The public paths of RustED are unchanged, the six functions
+having been internal to the crate, and no test was added, removed or
+renamed.
 
 ## Errors
 
