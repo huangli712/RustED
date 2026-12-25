@@ -100,7 +100,6 @@ pub fn renyi_entropy(rho: &DenseMat, alpha: f64) -> Result<f64, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dense::MatrixExt;
 
     use std::f64::consts::FRAC_1_SQRT_2;
 
@@ -114,6 +113,7 @@ mod tests {
 
     use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin, State};
     use crate::blocks::BlockBasis;
+    use crate::dense::MatrixExt;
     use crate::diagonalization::{BlockSpectrum, DiagOpts};
     use crate::krylov::EigensolverOpts;
     use crate::models::{Exchange, Hopping, Lattice};
@@ -257,81 +257,6 @@ mod tests {
         }
     }
 
-    /// The reduced density matrix returns the expectation values of
-    /// the whole space: with the environment mode below the system
-    /// mode, `<c>` of the system takes the Jordan-Wigner string through
-    /// the environment, and the reduction carries the matching sign.
-    #[test]
-    fn the_sign_reproduces_the_whole_space_expectation() {
-        let space = Space::new((0..2).map(fermion).collect()).expect("space");
-        let (m0, m1) = (FactorId::new(0), FactorId::new(1));
-        let (e0, e1, d0, d1) = (0.7, -0.3, 0.5, 0.9);
-        // `e0 n0 + e1 n1 + d0 (c0 + c0^dag) + d1 (c1 + c1^dag)`: the
-        // ground state does not have a definite parity
-        let mut h = constant(Complex::ZERO);
-        for (mode, e, d) in [(m0, e0, d0), (m1, e1, d1)] {
-            h = h
-                + Expr::new(Complex::from(e), vec![Elem::Number(mode)])
-                + Expr::new(Complex::from(d), vec![Elem::Annihilate(mode)])
-                + Expr::new(Complex::from(d), vec![Elem::Create(mode)]);
-        }
-        let sector = Sector::new(&space, &[]).expect("sector");
-        let (values, vectors) =
-            eigh(&h.assemble(&space, &sector, &sector, 0.0).expect("matrix")).expect("eigh");
-        let psi = column(
-            &vectors,
-            (0..values.len())
-                .min_by(|&a, &b| values[a].total_cmp(&values[b]))
-                .expect("a state"),
-        );
-        let c1 = Expr::new(Complex::ONE, vec![Elem::Annihilate(m1)])
-            .assemble(&space, &sector, &sector, 0.0)
-            .expect("matrix");
-        let whole = psi.adjoint().matmul(&c1).matmul(&psi).get(0, 0).re;
-        assert!(whole.abs() > 0.1, "{whole}");
-        let rho = reduced_ensemble(&space, &[m1], &[(1.0, &BlockBasis::Fock(sector), &psi)])
-            .expect("reduction");
-        assert!(
-            (rho.get(1, 0).re - whole).abs() < 1e-14,
-            "{} vs {whole}",
-            rho.get(1, 0).re
-        );
-        assert!(rho.get(1, 0).im.abs() < 1e-14);
-    }
-
-    /// A system mode above the environment modes crosses the occupied
-    /// ones on its way to the low bits: one or three of them give the
-    /// sign `-1`, two of them give `+1`. The superpositions
-    /// `(|env, 0> + |env, 1>) / sqrt 2` of the modes `e0 e1 e2 s3`
-    /// keep or lose their coherence accordingly.
-    #[test]
-    fn the_sign_counts_the_occupied_environment_modes_below() {
-        let root = Complex::from(FRAC_1_SQRT_2);
-        let space = Space::new((0..4).map(fermion).collect()).expect("space");
-        let basis = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
-        let system = [FactorId::new(3)];
-        // the occupied environment modes and the sign of the reduction
-        let cases: &[(&[usize], f64)] = &[
-            (&[0], -1.0),
-            (&[0, 1], 1.0),
-            (&[1, 2], 1.0),
-            (&[0, 1, 2], -1.0),
-        ];
-        for &(occupied, sign) in cases {
-            let environment: usize = occupied.iter().map(|&k| 1 << k).sum();
-            let mut psi = DenseMat::zeros_shape(space.dim(), 1);
-            psi.set(environment, 0, root);
-            psi.set(environment | 8, 0, root);
-            let rho = reduced_ensemble(&space, &system, &[(1.0, &basis, &psi)]).expect("reduction");
-            assert!(
-                (rho.get(1, 0).re - sign / 2.0).abs() < 1e-14,
-                "environment {occupied:?}: {} vs {}",
-                rho.get(1, 0).re,
-                sign / 2.0
-            );
-        }
-    }
-
     /// A spin 1 has three levels, so the packed states of two of them
     /// skip every fourth bit pattern: `(|00> + |22>) / sqrt 2` still
     /// reduces to the maximally mixed state of two of the three levels.
@@ -385,58 +310,6 @@ mod tests {
             product.set(a, a, environment * phase(epsilon[0] * a as f64));
         }
         assert!(agree(&traced, &product, 1e-13));
-    }
-
-    /// The reduction of a thermal state agrees with the partial trace
-    /// of its density matrix on the whole space, built by hand.
-    #[test]
-    fn the_thermal_reduction_matches_the_matrix_reduction() {
-        let (t, u, beta) = (1.0, 2.0, 1.3);
-        let model = hubbard_dimer(t, u, 0.0).expect("model");
-        let mut blocks = Vec::new();
-        for up in 0..=2 {
-            for down in 0..=2 {
-                let sector = Sector::new(&model.space, &[Charge::NUp(up), Charge::NDown(down)])
-                    .expect("sector");
-                blocks.push(BlockBasis::Fock(sector));
-            }
-        }
-        let diagonalized = diagonalize(
-            &model.hamiltonian,
-            &model.space,
-            &blocks,
-            &DiagOpts::default(),
-        )
-        .expect("diagonalize");
-        let thermal = ThermalState::new(diagonalized, beta).expect("thermal state");
-        // the system in the reverse order of the bits: the order is
-        // the one of the space whatever the caller lists
-        let system = [model.mode(1, Spin::Down), model.mode(1, Spin::Up)];
-        let reduced = reduced_thermal(&system, &thermal).expect("reduction");
-        assert!((reduced.trace().re - 1.0).abs() < 1e-14);
-        let mut rho = DenseMat::zeros_shape(model.space.dim(), model.space.dim());
-        for (index, block) in thermal.diagonalized().blocks().iter().enumerate() {
-            let states = block.basis.sector().states();
-            for (k, &weight) in thermal.weights(index).iter().enumerate() {
-                let psi = column(&block.evecs, k);
-                for (r, &state) in states.iter().enumerate() {
-                    for (c, &other) in states.iter().enumerate() {
-                        let entry = psi.get(r, 0) * psi.get(c, 0).conj();
-                        rho.add_to(
-                            state as usize,
-                            other as usize,
-                            entry.scale(weight / thermal.shifted_partition_function()),
-                        );
-                    }
-                }
-            }
-        }
-        let traced = partial_trace(&model.space, &system, &rho).expect("partial trace");
-        assert!(
-            agree(&reduced, &traced, 1e-13),
-            "{} entries differ",
-            reduced.nrows()
-        );
     }
 
     /// Independent modes reduce to products: the thermal state of
@@ -714,6 +587,133 @@ mod tests {
             von_neumann_entropy(&DenseMat::zeros_shape(2, 3)),
             Err(Error::InvalidInput(_))
         ));
+    }
+
+    /// The reduction of a thermal state agrees with the partial trace
+    /// of its density matrix on the whole space, built by hand.
+    #[test]
+    fn the_thermal_reduction_matches_the_matrix_reduction() {
+        let (t, u, beta) = (1.0, 2.0, 1.3);
+        let model = hubbard_dimer(t, u, 0.0).expect("model");
+        let mut blocks = Vec::new();
+        for up in 0..=2 {
+            for down in 0..=2 {
+                let sector = Sector::new(&model.space, &[Charge::NUp(up), Charge::NDown(down)])
+                    .expect("sector");
+                blocks.push(BlockBasis::Fock(sector));
+            }
+        }
+        let diagonalized = diagonalize(
+            &model.hamiltonian,
+            &model.space,
+            &blocks,
+            &DiagOpts::default(),
+        )
+        .expect("diagonalize");
+        let thermal = ThermalState::new(diagonalized, beta).expect("thermal state");
+        // the system in the reverse order of the bits: the order is
+        // the one of the space whatever the caller lists
+        let system = [model.mode(1, Spin::Down), model.mode(1, Spin::Up)];
+        let reduced = reduced_thermal(&system, &thermal).expect("reduction");
+        assert!((reduced.trace().re - 1.0).abs() < 1e-14);
+        let mut rho = DenseMat::zeros_shape(model.space.dim(), model.space.dim());
+        for (index, block) in thermal.diagonalized().blocks().iter().enumerate() {
+            let states = block.basis.sector().states();
+            for (k, &weight) in thermal.weights(index).iter().enumerate() {
+                let psi = column(&block.evecs, k);
+                for (r, &state) in states.iter().enumerate() {
+                    for (c, &other) in states.iter().enumerate() {
+                        let entry = psi.get(r, 0) * psi.get(c, 0).conj();
+                        rho.add_to(
+                            state as usize,
+                            other as usize,
+                            entry.scale(weight / thermal.shifted_partition_function()),
+                        );
+                    }
+                }
+            }
+        }
+        let traced = partial_trace(&model.space, &system, &rho).expect("partial trace");
+        assert!(
+            agree(&reduced, &traced, 1e-13),
+            "{} entries differ",
+            reduced.nrows()
+        );
+    }
+
+    /// The reduced density matrix returns the expectation values of
+    /// the whole space: with the environment mode below the system
+    /// mode, `<c>` of the system takes the Jordan-Wigner string through
+    /// the environment, and the reduction carries the matching sign.
+    #[test]
+    fn the_sign_reproduces_the_whole_space_expectation() {
+        let space = Space::new((0..2).map(fermion).collect()).expect("space");
+        let (m0, m1) = (FactorId::new(0), FactorId::new(1));
+        let (e0, e1, d0, d1) = (0.7, -0.3, 0.5, 0.9);
+        // `e0 n0 + e1 n1 + d0 (c0 + c0^dag) + d1 (c1 + c1^dag)`: the
+        // ground state does not have a definite parity
+        let mut h = constant(Complex::ZERO);
+        for (mode, e, d) in [(m0, e0, d0), (m1, e1, d1)] {
+            h = h
+                + Expr::new(Complex::from(e), vec![Elem::Number(mode)])
+                + Expr::new(Complex::from(d), vec![Elem::Annihilate(mode)])
+                + Expr::new(Complex::from(d), vec![Elem::Create(mode)]);
+        }
+        let sector = Sector::new(&space, &[]).expect("sector");
+        let (values, vectors) =
+            eigh(&h.assemble(&space, &sector, &sector, 0.0).expect("matrix")).expect("eigh");
+        let psi = column(
+            &vectors,
+            (0..values.len())
+                .min_by(|&a, &b| values[a].total_cmp(&values[b]))
+                .expect("a state"),
+        );
+        let c1 = Expr::new(Complex::ONE, vec![Elem::Annihilate(m1)])
+            .assemble(&space, &sector, &sector, 0.0)
+            .expect("matrix");
+        let whole = psi.adjoint().matmul(&c1).matmul(&psi).get(0, 0).re;
+        assert!(whole.abs() > 0.1, "{whole}");
+        let rho = reduced_ensemble(&space, &[m1], &[(1.0, &BlockBasis::Fock(sector), &psi)])
+            .expect("reduction");
+        assert!(
+            (rho.get(1, 0).re - whole).abs() < 1e-14,
+            "{} vs {whole}",
+            rho.get(1, 0).re
+        );
+        assert!(rho.get(1, 0).im.abs() < 1e-14);
+    }
+
+    /// A system mode above the environment modes crosses the occupied
+    /// ones on its way to the low bits: one or three of them give the
+    /// sign `-1`, two of them give `+1`. The superpositions
+    /// `(|env, 0> + |env, 1>) / sqrt 2` of the modes `e0 e1 e2 s3`
+    /// keep or lose their coherence accordingly.
+    #[test]
+    fn the_sign_counts_the_occupied_environment_modes_below() {
+        let root = Complex::from(FRAC_1_SQRT_2);
+        let space = Space::new((0..4).map(fermion).collect()).expect("space");
+        let basis = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
+        let system = [FactorId::new(3)];
+        // the occupied environment modes and the sign of the reduction
+        let cases: &[(&[usize], f64)] = &[
+            (&[0], -1.0),
+            (&[0, 1], 1.0),
+            (&[1, 2], 1.0),
+            (&[0, 1, 2], -1.0),
+        ];
+        for &(occupied, sign) in cases {
+            let environment: usize = occupied.iter().map(|&k| 1 << k).sum();
+            let mut psi = DenseMat::zeros_shape(space.dim(), 1);
+            psi.set(environment, 0, root);
+            psi.set(environment | 8, 0, root);
+            let rho = reduced_ensemble(&space, &system, &[(1.0, &basis, &psi)]).expect("reduction");
+            assert!(
+                (rho.get(1, 0).re - sign / 2.0).abs() < 1e-14,
+                "environment {occupied:?}: {} vs {}",
+                rho.get(1, 0).re,
+                sign / 2.0
+            );
+        }
     }
 
     /// `reduced_pure_state` on every Fock block of a chain of three sites is
