@@ -235,7 +235,7 @@ mod tests {
     use crate::xray::{IncidentLight, ScatteringGeometry, XasOpts};
 
     use crate::diagonalization::diagonalize;
-    use crate::xray::xas_lanczos::xas_lanczos;
+    use crate::xray::xas_lanczos;
     use crate::xray::{incoming_operators, outgoing_operators, spectroscopy_sectors};
     use crate::xray::{rixs, xas};
 

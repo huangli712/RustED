@@ -19,8 +19,6 @@ mod transient;
 mod transition;
 mod vibronic;
 mod xas;
-mod xas_lanczos;
-mod xas_transient;
 mod xps;
 
 pub use common::SpectralCurve;
@@ -38,7 +36,5 @@ pub use rixs_lanczos::rixs_lanczos;
 pub use rotation::{rotated_light, rotated_scattering, rotation_from_axes, rotation_zyz};
 pub use sectors::spectroscopy_sectors;
 pub use vibronic::{franck_condon, xas_vibronic};
-pub use xas::xas;
-pub use xas_lanczos::xas_lanczos;
-pub use xas_transient::xas_transient;
+pub use xas::{xas, xas_lanczos, xas_transient};
 pub use xps::{xps, xps_transient};
