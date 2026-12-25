@@ -32,6 +32,22 @@ struct Hole {
     product: Csr,
 }
 
+/// A final block on the way back: the positions of the states of its
+/// sector in the union of the final blocks, and its eigenvectors over
+/// those states.
+struct Final {
+    /// The positions of the states of the sector in the union of the
+    /// final blocks.
+    places: Vec<usize>,
+
+    /// The number of eigenstates.
+    count: usize,
+
+    /// `vectors[a][f]`: the component on the state `a` of the sector of
+    /// the eigenstate `f`, the transform of a projected block applied.
+    vectors: Vec<Vec<Complex>>,
+}
+
 /// The Lanczos path of the spectra: the one-core-hole blocks are Fock
 /// blocks given by the caller, their union is the space of the
 /// resolvent.
@@ -182,7 +198,7 @@ impl<'a> Path<'a> {
     ///
     /// # Errors
     /// Returns the errors of `Projection::materialize` and `Csr::matvec`.
-    pub(super) fn lifted(
+    fn lifted(
         &self,
         d: &Csr,
         basis: &BlockBasis,
@@ -274,22 +290,6 @@ impl<'a> Path<'a> {
         }
         Ok(out)
     }
-}
-
-/// A final block on the way back: the positions of the states of its
-/// sector in the union of the final blocks, and its eigenvectors over
-/// those states.
-struct Final {
-    /// The positions of the states of the sector in the union of the
-    /// final blocks.
-    places: Vec<usize>,
-
-    /// The number of eigenstates.
-    count: usize,
-
-    /// `vectors[a][f]`: the component on the state `a` of the sector of
-    /// the eigenstate `f`, the transform of a projected block applied.
-    vectors: Vec<Vec<Complex>>,
 }
 
 /// The emission from the hole blocks into the final blocks.
