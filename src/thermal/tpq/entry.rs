@@ -15,12 +15,12 @@ use crate::error::Error;
 use crate::ops::Expr;
 
 use crate::sampling::{Held, Limits, StartKind};
-use crate::thermal::draw::Temperatures;
+use crate::thermal::plan::Temperatures;
 use crate::thermal::tpq::types::{Tpq, TpqCall, TpqOpts, TpqTaken};
 
 use crate::blocks::check_blocks;
 use crate::sampling::uncountable;
-use crate::thermal::draw::samples_of;
+use crate::thermal::plan::samples_of;
 use crate::thermal::tpq::block::take_block_tpq;
 use crate::thermal::tpq::reduce::reduce_tpq;
 use crate::thermal::tpq::types::check_tpq;

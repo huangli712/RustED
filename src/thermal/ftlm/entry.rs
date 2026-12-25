@@ -16,10 +16,10 @@ use crate::thermal::ftlm::types::{Contribution, Ftlm, FtlmCall, FtlmOpts, Progre
 
 use crate::blocks::check_blocks;
 use crate::sampling::uncountable;
-use crate::thermal::draw::samples_of;
 use crate::thermal::ftlm::block::take_block_ftlm;
 use crate::thermal::ftlm::reduce::assemble;
 use crate::thermal::ftlm::types::check_ftlm;
+use crate::thermal::plan::samples_of;
 
 #[cfg(test)]
 use crate::sampling::at_once;

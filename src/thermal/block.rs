@@ -9,6 +9,7 @@
 use crate::error::Error;
 use crate::ops::Action;
 use crate::sampling::{Held, Limits, Path};
+use crate::thermal::plan::Plan;
 
 use crate::sampling::{over, path, sample_peak, small_problem, uncountable};
 use crate::thermal::types::per_draw;

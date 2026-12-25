@@ -1,18 +1,13 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/draw.rs
+// File    : src/thermal/plan.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the plan of the draws of the low-temperature methods: the
-//           temperatures, the samples of a block, and the admission and the
-//           sampling of its draws
+//           temperatures, the samples of a block and what its draws need
+//           to be admitted
 //
 
-use crate::error::Error;
-use crate::ops::Action;
-use crate::sampling::{Held, Limits, Path, StartKind};
-
-use crate::sampling::{over, path, sample_peak, small_problem, uncountable};
-use crate::thermal::stratified::per_draw;
+use crate::sampling::StartKind;
 
 /// The inverse temperatures of a call, and their halves: the exponents of
 /// the vectors `|psi>`.

@@ -20,12 +20,13 @@ use crate::krylov::{tridiagonalize, tridiagonalize_free};
 use crate::vector::{inner, normalize};
 
 use crate::sampling::{Held, Operators, Path, StartKind};
-use crate::thermal::draw::{Plan, Temperatures};
-use crate::thermal::stratified::Draw;
+use crate::thermal::plan::{Plan, Temperatures};
 use crate::thermal::tpq::types::{TpqCall, TpqState, TpqTaken};
+use crate::thermal::types::Draw;
 
 use crate::sampling::gaussian_start;
-use crate::thermal::draw::{admit_draws, draw_all, refused, samples_of};
+use crate::thermal::block::{admit_draws, draw_all, refused};
+use crate::thermal::plan::samples_of;
 
 /// The spectral measure of a Krylov space: the Ritz values and the
 /// weights, whose sum is the squared norm of the start vector.

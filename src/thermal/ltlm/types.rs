@@ -16,7 +16,7 @@ use crate::budget::VECTOR_BUDGET;
 
 use crate::sampling::{Limits, SampleEstimate};
 use crate::thermal::ftlm::Ftlm;
-use crate::thermal::stratified::Draw;
+use crate::thermal::types::Draw;
 
 /// The options of the low-temperature Lanczos correction.
 #[derive(Clone, Debug, PartialEq)]

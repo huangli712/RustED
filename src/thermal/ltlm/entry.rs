@@ -20,8 +20,8 @@ use crate::ops::Expr;
 use crate::diagonalization::diagonalize_thermal;
 
 use crate::sampling::{Held, Limits};
-use crate::thermal::draw::Temperatures;
 use crate::thermal::ltlm::types::{Ltlm, LtlmCall, LtlmOpts, LtlmTaken};
+use crate::thermal::plan::Temperatures;
 
 use crate::blocks::check_blocks;
 use crate::sampling::uncountable;

@@ -21,12 +21,12 @@ use crate::krylov::{tridiagonalize_deflated, tridiagonalize_free};
 use crate::vector::{inner, project};
 
 use crate::sampling::{Held, Operators, Path};
-use crate::thermal::draw::{Plan, Temperatures};
 use crate::thermal::ltlm::types::{LowState, LtlmCall, LtlmTaken};
-use crate::thermal::stratified::Draw;
+use crate::thermal::plan::{Plan, Temperatures};
+use crate::thermal::types::Draw;
 
 use crate::sampling::gaussian_start;
-use crate::thermal::draw::{admit_draws, draw_all, refused};
+use crate::thermal::block::{admit_draws, draw_all, refused};
 
 /// What the Krylov space of a start vector gives for its rows: the lowest
 /// Ritz value, the partition function of the start vector from the

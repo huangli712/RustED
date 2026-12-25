@@ -24,9 +24,9 @@ use crate::sampling::Kept;
 use crate::thermal::ftlm::contribute::Whole;
 use crate::thermal::ftlm::types::{Contribution, FtlmCall, FtlmOpts, Progression};
 
-use crate::thermal::draw::samples_of;
 use crate::thermal::ftlm::block::take_block_ftlm;
 use crate::thermal::ftlm::types::{check_ftlm, contribution_bytes};
+use crate::thermal::plan::samples_of;
 
 /// One start vector of a sharded estimate, as a part keeps it: the
 /// position `b` of its block in the complete list of the blocks, its

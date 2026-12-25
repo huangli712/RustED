@@ -22,5 +22,7 @@ pub use ftlm::{ftlm, ftlm_merge, ftlm_part, ftlm_tail};
 pub use ltlm::ltlm;
 pub use tpq::canonical_tpq;
 
-pub(crate) mod draw;
-pub(crate) mod stratified;
+pub(crate) mod block;
+pub(crate) mod plan;
+pub(crate) mod reduce;
+pub(crate) mod types;

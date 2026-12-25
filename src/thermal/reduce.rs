@@ -1,13 +1,13 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/stratified.rs
+// File    : src/thermal/reduce.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the reduction of the draws of the low-temperature methods: the
 //           totals of a stratum, the rescaled rows and the stratified
 //           Jackknife
 //
 
-use std::mem::size_of;
+use crate::thermal::types::Draw;
 
 /// Every quantity of the totals `t` at the inverse temperature `beta`,
 /// the sums shifted by `e_ref`: the partition function, the energy, the
