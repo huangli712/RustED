@@ -86,6 +86,19 @@ pub(crate) fn near(a: &[Complex], b: &[Complex], tolerance: f64) -> bool {
     is_close_complex_slices(a, b, tolerance, 0.0)
 }
 
+/// Every number of `found` within `tolerance` of the one of
+/// `expected` at its side.
+pub(crate) fn agree_real(found: &[f64], expected: &[f64], tolerance: f64, what: &str) {
+    assert_eq!(found.len(), expected.len(), "{what}: the lengths");
+    for (n, (x, y)) in found.iter().zip(expected).enumerate() {
+        assert!(
+            is_close(*x, *y, tolerance, 0.0),
+            "{what} at {n}: {x} against {y}, missed {}",
+            (x - y).abs()
+        );
+    }
+}
+
 /// Every number of `value` within `tolerance` of `expected`, number
 /// by number.
 pub(crate) fn agree_complex(value: &[Complex], expected: &[Complex], tolerance: f64, what: &str) {
@@ -97,4 +110,23 @@ pub(crate) fn agree_complex(value: &[Complex], expected: &[Complex], tolerance: 
             "{what} at {n}: {x} against {y}, missed {missed:e}"
         );
     }
+}
+
+/// The lines of `found` by position: those within `1e-9` of the
+/// first of their group one line, and those of a weight above
+/// `least`.
+pub(crate) fn strong(found: &[(f64, f64)], least: f64) -> Vec<(f64, f64)> {
+    let mut sorted = found.to_vec();
+    sorted.sort_by(|x, y| x.0.total_cmp(&y.0));
+    let mut groups: Vec<(f64, f64)> = Vec::new();
+    for &(at, weight) in &sorted {
+        match groups.last_mut() {
+            Some(last) if at - last.0 <= 1e-9 => last.1 += weight,
+            _ => groups.push((at, weight)),
+        }
+    }
+    groups
+        .into_iter()
+        .filter(|line| line.1.abs() > least)
+        .collect()
 }

@@ -16,8 +16,8 @@ mod space;
 mod states;
 
 pub(crate) use close::{
-    agree, agree_complex, assert_close, close, close_loosely, deviation, matrices_agree, near,
-    values_close, within_relative,
+    agree, agree_complex, agree_real, assert_close, close, close_loosely, deviation,
+    matrices_agree, near, strong, values_close, within_relative,
 };
 
 pub(crate) use fixtures::{along, entry, list, number, numbers, table, tables, text};
