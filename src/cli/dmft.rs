@@ -24,6 +24,9 @@ use std::cell::RefCell;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
+use fir::math::linspace;
+
+use crate::cli::{Key, Kind};
 use rusted::basis::{Factor, FactorId, Space, Spin};
 use rusted::dmft::DmftOpts;
 use rusted::error::Error;
@@ -33,13 +36,9 @@ use rusted::impurity::{
 };
 use rusted::ops::{Elem, Expr};
 
+use crate::cli::{key, parse, usage};
 use rusted::dmft::{bethe_delta, bethe_dmft};
 use rusted::greens::iomega;
-use rusted::grid::uniform_grid;
-
-use crate::cli::{Key, Kind};
-
-use crate::cli::{key, parse, usage};
 
 /// The keys of the program.
 const KEYS: &[Key] = &[
@@ -192,7 +191,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             matrix
         })
         .collect();
-    let grid = uniform_grid(-2.0 * t, 2.0 * t, levels).map_err(|error| error.to_string())?;
+    let grid = linspace(-2.0 * t, 2.0 * t, levels);
     let h_int = Expr::new(
         Complex::from(u),
         vec![Elem::Number(ids[0]), Elem::Number(ids[1])],

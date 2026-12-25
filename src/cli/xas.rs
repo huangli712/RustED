@@ -20,6 +20,10 @@
 
 use std::f64::consts::PI;
 
+use fir::math::linspace;
+
+use crate::cli::presets::Slater;
+use crate::cli::{Key, Kind};
 use rusted::basis::{FactorId, Sector};
 use rusted::blocks::BlockBasis;
 use rusted::diagonalization::DiagOpts;
@@ -27,19 +31,13 @@ use rusted::lineshape::{Broadening, LineWidth};
 use rusted::thermal::ThermalState;
 use rusted::xray::{PolarizationAnalyzer, RixsOpts, ScatteringGeometry, XasOpts};
 
-use rusted::diagonalization::diagonalize;
-use rusted::grid::uniform_grid;
-use rusted::xray::spectroscopy_sectors;
-
-use crate::cli::{Key, Kind};
-
-use crate::cli::{key, parse, usage};
-
-use crate::cli::presets::Slater;
+use crate::cli::presets::K_IN;
 
 use crate::cli::light::{absorption, light, scattering};
-
-use crate::cli::presets::{K_IN, preset};
+use crate::cli::presets::preset;
+use crate::cli::{key, parse, usage};
+use rusted::diagonalization::diagonalize;
+use rusted::xray::spectroscopy_sectors;
 
 /// The keys of the program.
 const KEYS: &[Key] = &[
@@ -291,7 +289,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let hole = diagonalize(&preset.h, &preset.space, &blocks(&holes), &opts).map_err(message)?;
     let initial = ThermalState::new(first, beta).map_err(message)?;
     // the absorption
-    let omega = uniform_grid(omega_min, omega_max, n_omega).map_err(message)?;
+    let omega = linspace(omega_min, omega_max, n_omega);
     let xas_opts = XasOpts {
         omega: omega.clone(),
         edge: 0.0,
@@ -304,7 +302,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         println!("xas {w:.15e} {value:.15e}");
     }
     // the scattering, counted in the pi and in the sigma polarization
-    let loss = uniform_grid(loss_min, loss_max, n_loss).map_err(message)?;
+    let loss = linspace(loss_min, loss_max, n_loss);
     let rixs_opts = RixsOpts {
         omega_in: omega_in.clone(),
         loss: loss.clone(),

@@ -17,6 +17,10 @@
 //! `rusted impurity --help` lists the keys.
 
 use fir::complex::Complex;
+
+use fir::math::linspace;
+
+use crate::cli::{Key, Kind};
 use rusted::basis::{Charge, Factor, FactorId, Sector};
 use rusted::blocks::BlockBasis;
 use rusted::diagonalization::DiagOpts;
@@ -25,16 +29,12 @@ use rusted::models::{BathCoupling, KanamoriParams, LocalHamiltonian, PhononCoupl
 use rusted::ops::{Elem, Expr};
 use rusted::thermal::ThermalState;
 
+use crate::cli::{key, parse, usage};
 use rusted::diagonalization::diagonalize;
 use rusted::greens::{iomega, lehmann_single};
-use rusted::grid::uniform_grid;
 use rusted::models::{
     hubbard_atom, hubbard_chain, hubbard_dimer, impurity_model, kanamori_cluster,
 };
-
-use crate::cli::{Key, Kind};
-
-use crate::cli::{key, parse, usage};
 
 /// The keys of the program.
 const KEYS: &[Key] = &[
@@ -399,8 +399,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
         ..LehmannOpts::default()
     };
     let lehmann = lehmann_single(&state, opts.clone()).map_err(message)?;
-    let taus = uniform_grid(0.0, beta, n_tau).map_err(message)?;
-    let omega = uniform_grid(omega_min, omega_max, n_omega).map_err(message)?;
+    let taus = linspace(0.0, beta, n_tau);
+    let omega = linspace(omega_min, omega_max, n_omega);
     let ns: Vec<i64> = (0..n_iw).map(|n| n as i64).collect();
     let mut in_time: Vec<Vec<f64>> = Vec::with_capacity(modes.len());
     let mut on_matsubara: Vec<Vec<Complex>> = Vec::with_capacity(modes.len());

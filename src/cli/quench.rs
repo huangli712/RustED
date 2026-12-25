@@ -14,6 +14,10 @@
 //! `rusted quench --help` lists the keys.
 
 use fir::complex::Complex;
+
+use fir::math::linspace;
+
+use crate::cli::{Key, Kind};
 use rusted::basis::{Charge, FactorId, Sector};
 use rusted::blocks::BlockBasis;
 use rusted::correlation::SpectralQuench;
@@ -21,12 +25,8 @@ use rusted::diagonalization::DiagOpts;
 use rusted::models::Model;
 use rusted::ops::{Elem, Expr, Term};
 
-use rusted::grid::uniform_grid;
-use rusted::models::{hubbard_atom, hubbard_dimer};
-
-use crate::cli::{Key, Kind};
-
 use crate::cli::{key, parse, usage};
+use rusted::models::{hubbard_atom, hubbard_dimer};
 
 /// The keys of the program.
 const KEYS: &[Key] = &[
@@ -150,7 +150,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         &DiagOpts::default(),
     )
     .map_err(message)?;
-    let grid = uniform_grid(0.0, t_max, n_t).map_err(message)?;
+    let grid = linspace(0.0, t_max, n_t);
     let values = evolution.expectation(&observable, &grid).map_err(message)?;
     for (&time, value) in grid.iter().zip(&values) {
         println!(
