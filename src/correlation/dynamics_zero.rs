@@ -126,6 +126,7 @@ mod tests {
 
     use std::f64::consts::PI;
 
+    use fir::linalg::slice_dotc;
     use fir::math::grid;
     use fir::sys::peak_rss_kib;
 
@@ -143,7 +144,6 @@ mod tests {
         agree_complex, agree_real, applied, chain, column, eigen, eta, ground_states, lehmann_sum,
         spinless, splus, sz,
     };
-    use crate::vector::inner;
 
     /// `S^-` of the site `site`.
     fn sminus(site: usize) -> Expr {
@@ -257,7 +257,7 @@ mod tests {
                 .expect("assemble");
             let image = applied(&dense, state);
             (0..energies.len())
-                .map(|m| inner(&column(&vectors, m), &image))
+                .map(|m| slice_dotc(&column(&vectors, m), &image))
                 .collect()
         };
         let (on_a, on_b) = (amplitudes(&a), amplitudes(&b));
@@ -377,10 +377,10 @@ mod tests {
         let v = applied(&to_odd(&splus(0)), state);
         let w = applied(&to_odd(&splus(1)), state);
         assert!(
-            (found.norm[0].mean - inner(&w, &v).re).abs() <= 1e-10,
+            (found.norm[0].mean - slice_dotc(&w, &v).re).abs() <= 1e-10,
             "{} against {}",
             found.norm[0].mean,
-            inner(&w, &v).re
+            slice_dotc(&w, &v).re
         );
 
         // `S^z_q` is not Hermitian: `b` unset is `<a^dag a>`
@@ -408,7 +408,7 @@ mod tests {
             "the correlation of S^z_q",
         );
         let dense = a.assemble(space, &even, &even, 0.0).expect("assemble");
-        let norm = inner(state, &applied(&dense.adjoint(), &applied(&dense, state))).re;
+        let norm = slice_dotc(state, &applied(&dense.adjoint(), &applied(&dense, state))).re;
         assert!((found.norm[0].mean - norm).abs() <= 1e-10);
 
         // the two images in two different blocks: nothing at all

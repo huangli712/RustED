@@ -141,6 +141,7 @@ mod tests {
 
     use std::f64::consts::PI;
 
+    use fir::linalg::slice_dotc;
     use fir::math::{grid, lorentzian};
 
     use crate::basis::{Charge, FactorId, Sector};
@@ -156,7 +157,6 @@ mod tests {
         agree_complex, agree_real, applied, chain, eta, fock_blocks, hopping, hubbard, lehmann_sum,
         strong, sz, thermal_states,
     };
-    use crate::vector::inner;
 
     /// The options of `dynamics_low` with the settings `opts` gives
     /// `dynamics_zero`: the same Krylov vectors, broadening, terminator,
@@ -271,7 +271,7 @@ mod tests {
         let squared = dense.matmul(&dense);
         let norm: f64 = thermal_states(&h, &space, &whole, 2.0)
             .iter()
-            .map(|(_, state, weight)| weight * inner(state, &applied(&squared, state)).re)
+            .map(|(_, state, weight)| weight * slice_dotc(state, &applied(&squared, state)).re)
             .sum();
         assert!(
             (low.norm[0].mean - norm).abs() <= 1e-10,

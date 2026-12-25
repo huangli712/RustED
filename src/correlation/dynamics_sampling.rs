@@ -11,6 +11,8 @@ use std::mem::size_of;
 
 use fir::complex::Complex;
 
+use fir::linalg::slice_dotc;
+
 use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
 use crate::error::Error;
@@ -21,7 +23,6 @@ use crate::budget::EIGH_COPIES;
 use crate::budget::dense;
 use crate::krylov::tridiagonalize;
 use crate::lineshape::line;
-use crate::vector::inner;
 
 use crate::sampling::Held;
 use crate::sampling::{Call, Lines};
@@ -108,7 +109,7 @@ pub(super) fn sample(
             None => None,
             Some(target) => {
                 let v = jump.apply(call.caller, &start, lifted.then_some(source), target)?;
-                let norm = inner(&v, &v).re.sqrt();
+                let norm = slice_dotc(&v, &v).re.sqrt();
                 if norm == 0.0 {
                     None
                 } else {
@@ -126,7 +127,7 @@ pub(super) fn sample(
                         let y =
                             overlap_with.apply(call.caller, q, lifted.then_some(source), target)?;
                         for (j, qt) in second.basis().iter().enumerate() {
-                            overlap.set(j, k, inner(qt, &y));
+                            overlap.set(j, k, slice_dotc(qt, &y));
                         }
                     }
                     // `<j~|c|i>` in the coordinates of the Ritz states
@@ -339,6 +340,7 @@ pub(crate) fn take_blocks(
 mod tests {
     use super::*;
 
+    use fir::linalg::slice_dotc;
     use fir::math::{grid, lorentzian};
     use fir::parallel::Shard;
 
@@ -359,7 +361,6 @@ mod tests {
     use crate::correlation::dynamics_zero;
 
     use crate::krylov::tridiagonalize;
-    use crate::vector::inner;
 
     use crate::sampling::{Held, gaussian_start};
     use crate::sampling::{Places, jump_of};
@@ -536,7 +537,7 @@ mod tests {
         let dense = a.assemble(space, &sector, &sector, 0.0).expect("assemble");
         let boltzmann = projected(&first, beta, lines.shift);
         let window = projected(&second, 0.0, 0.0);
-        let numerator = inner(
+        let numerator = slice_dotc(
             &start,
             &applied(
                 &boltzmann,
@@ -547,7 +548,7 @@ mod tests {
             ),
         )
         .re;
-        let denominator = inner(&start, &applied(&boltzmann, &start)).re;
+        let denominator = slice_dotc(&start, &applied(&boltzmann, &start)).re;
         assert!(
             (lines.rows[0][omega.len()] - numerator).abs() <= 1e-10 * numerator.abs(),
             "{} against {numerator}",
@@ -748,10 +749,10 @@ mod tests {
         let dense_a = a.assemble(space, &sector, &sector, 0.0).expect("assemble");
         let mut expected = vec![0.0; omega.len()];
         for (_, state, weight) in thermal_states(h, space, &sector, beta) {
-            let energy = inner(&state, &applied(&dense_h, &state)).re;
+            let energy = slice_dotc(&state, &applied(&dense_h, &state)).re;
             let image = applied(&dense_a, &state);
             for (m, &e_m) in energies.iter().enumerate() {
-                let strength = weight * inner(&column(&vectors, m), &image).abs_sqr();
+                let strength = weight * slice_dotc(&column(&vectors, m), &image).abs_sqr();
                 for (x, &w) in expected.iter_mut().zip(&omega) {
                     *x += strength * line(shape, w - (e_m - energy));
                 }
@@ -878,7 +879,7 @@ mod tests {
         let dense = a.assemble(&space, &sector, &sector, 0.0).expect("assemble");
         let boltzmann = projected(&first, beta, lines.shift);
         let window = projected(&second, 0.0, 0.0);
-        let numerator = inner(
+        let numerator = slice_dotc(
             &start,
             &applied(
                 &boltzmann,
@@ -889,7 +890,7 @@ mod tests {
             ),
         )
         .re;
-        let denominator = inner(&start, &applied(&boltzmann, &start)).re;
+        let denominator = slice_dotc(&start, &applied(&boltzmann, &start)).re;
         assert!(
             (lines.rows[0][omega.len()] - numerator).abs() <= 1e-10 * numerator.abs(),
             "{} against {numerator}",
@@ -1046,10 +1047,10 @@ mod tests {
         let (e, vectors) = eigen(h, space, &lower);
         let (up, up_vectors) = eigen(h, space, &upper);
         let c: Vec<Complex> = (0..e.len())
-            .map(|n| inner(&column(&vectors, n), &start))
+            .map(|n| slice_dotc(&column(&vectors, n), &start))
             .collect();
         let dense = a.assemble(space, &lower, &upper, 0.0).expect("assemble");
-        let amplitude = inner(&column(&up_vectors, 0), &applied(&dense, &start));
+        let amplitude = slice_dotc(&column(&up_vectors, 0), &applied(&dense, &start));
         let weights: Vec<f64> = e
             .iter()
             .map(|energy| (-beta * (energy - lines.shift)).exp())
@@ -1057,7 +1058,7 @@ mod tests {
         for (n, &omega) in omega.iter().enumerate() {
             let expected: f64 = (0..e.len())
                 .map(|k| {
-                    let a_k = inner(
+                    let a_k = slice_dotc(
                         &column(&up_vectors, 0),
                         &applied(&dense, &column(&vectors, k)),
                     );

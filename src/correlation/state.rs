@@ -10,6 +10,8 @@ use std::slice::from_ref;
 
 use fir::complex::Complex;
 
+use fir::linalg::slice_dotc;
+
 use crate::basis::{FactorId, Space};
 use crate::blocks::BlockBasis;
 use crate::correlation::types::{StateOpts, StateTrajectory};
@@ -21,7 +23,6 @@ use crate::blocks::check_block;
 use crate::entanglement::{reduced_pure_state, von_neumann_entropy};
 use crate::krylov::exp_iht;
 use crate::symmetry::check_block_invariance;
-use crate::vector::inner;
 
 /// The tolerance an observable on a projected block is judged by
 /// `check_block_invariance` with.
@@ -305,7 +306,7 @@ pub(super) fn observable<'a>(
 /// Returns the errors of the action of the operator on the state.
 pub(super) fn expectation(action: &Action, psi: &[Complex]) -> Result<Complex, Error> {
     let image = action.apply(psi)?;
-    Ok(inner(psi, &image))
+    Ok(slice_dotc(psi, &image))
 }
 
 #[cfg(test)]
@@ -830,7 +831,7 @@ mod tests {
                 let matrix = observable
                     .assemble(&space, sector, sector, 0.0)
                     .expect("assembled");
-                let expected = inner(&state, &applied(&matrix, &state));
+                let expected = slice_dotc(&state, &applied(&matrix, &state));
                 let gap = (out.expectations[o][k] - expected).abs();
                 assert!(gap <= 1e-10, "t = {t}, the observable {o}: {gap:e}");
             }
