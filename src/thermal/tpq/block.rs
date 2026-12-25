@@ -11,13 +11,14 @@ use std::mem::size_of;
 
 use fir::complex::Complex;
 
+use fir::linalg::{slice_dotc, slice_normalize};
+
 use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::krylov::{Krylov, Product, Tridiagonal};
 use crate::ops::Action;
 
 use crate::krylov::{tridiagonalize, tridiagonalize_free};
-use crate::vector::{inner, normalize};
 
 use crate::sampling::{Held, Operators, Path, StartKind};
 use crate::thermal::plan::{Plan, Temperatures};
@@ -148,7 +149,7 @@ fn draw_tpq(
         row.extend([z, a, b]);
         if let Some(psi) = psis.get(j) {
             for op in ops {
-                row.push(inner(psi, &op.apply(psi)?).re);
+                row.push(slice_dotc(psi, &op.apply(psi)?).re);
             }
         }
         row.push(0.0);
@@ -158,7 +159,7 @@ fn draw_tpq(
         psis.iter()
             .map(|psi| {
                 let mut vector = psi.clone();
-                normalize(&mut vector);
+                slice_normalize(&mut vector);
                 TpqState { vector, shift }
             })
             .collect()

@@ -11,6 +11,8 @@ use std::mem::size_of;
 
 use fir::complex::Complex;
 
+use fir::linalg::slice_dotc;
+
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
@@ -27,7 +29,6 @@ use crate::diagonalization::{diagonalize_lowest, diagonalize_thermal};
 use crate::krylov::tridiagonalize_deflated;
 use crate::lineshape::line;
 use crate::sampling::{admitted, check_frequency, check_krylov, check_whole, uncountable};
-use crate::vector::inner;
 
 /// The bytes one line of the regular conductivity keeps.
 const LINE: usize = size_of::<(f64, f64)>();
@@ -214,21 +215,21 @@ pub fn conductivity(
             let mut probe = vec![Complex::ZERO; dim];
             probe[k * dim / probes] = Complex::ONE;
             let image = current.apply(&probe)?;
-            scale = scale.max(inner(&image, &image).re);
+            scale = scale.max(slice_dotc(&image, &image).re);
         }
         for (n, state) in kept.states.iter().enumerate() {
             let (energy, weight) = (kept.energies[n], weights[b][n]);
             let image = current.apply(state)?;
             let bond = kinetic.apply(state)?;
-            average += weight * inner(state, &bond).re;
-            let whole = inner(&image, &image).re;
+            average += weight * slice_dotc(state, &bond).re;
+            let whole = slice_dotc(&image, &image).re;
             // the states kept: the pairs of a gap give a line each, the
             // other direction being counted from the other state, and
             // the degenerate ones their strength
             let mut within = 0.0;
             let mut found = Vec::new();
             for (m, other) in kept.states.iter().enumerate() {
-                let element = inner(other, &image);
+                let element = slice_dotc(other, &image);
                 let gap = kept.energies[m] - energy;
                 if gap.abs() > opts.degeneracy {
                     let strength = element.abs_sqr();
@@ -255,13 +256,13 @@ pub fn conductivity(
             let mut omitted = image;
             for _ in 0..2 {
                 for other in &kept.states {
-                    let overlap = inner(other, &omitted);
+                    let overlap = slice_dotc(other, &omitted);
                     for (x, &y) in omitted.iter_mut().zip(other) {
                         *x -= overlap * y;
                     }
                 }
             }
-            let strength = inner(&omitted, &omitted).re;
+            let strength = slice_dotc(&omitted, &omitted).re;
             if strength <= NEGLIGIBLE * whole || strength <= VANISHING * scale {
                 continue;
             }

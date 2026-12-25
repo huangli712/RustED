@@ -198,6 +198,8 @@ mod tests {
 
     use fir::complex::Complex;
 
+    use fir::linalg::slice_normalize;
+
     use crate::basis::{Charge, FactorId, Sector};
     use crate::dense::Matrix;
     use crate::ops::{Elem, Term};
@@ -208,7 +210,6 @@ mod tests {
         applied, chain, close, dense, fock_blocks, hopping, hubbard, overlap, thermal,
     };
     use crate::thermal::ftlm;
-    use crate::vector::normalize;
 
     use crate::sampling::gaussian_start;
 
@@ -465,7 +466,7 @@ mod tests {
             close(norm, 1.0, "the norm of the kept state");
             close(state.shift, e[0], "the shift of the kept state");
             let mut psi = propagated(&e, &v, beta, e[0], &start);
-            normalize(&mut psi);
+            slice_normalize(&mut psi);
             for (a, &b) in state.vector.iter().zip(&psi) {
                 close(
                     (*a - b).abs_sqr().sqrt(),

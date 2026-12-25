@@ -11,6 +11,8 @@ use std::mem::size_of;
 
 use fir::complex::Complex;
 
+use fir::linalg::slice_dotc;
+
 use crate::blocks::BlockBasis;
 use crate::diagonalization::PartialBlock;
 use crate::error::Error;
@@ -18,7 +20,7 @@ use crate::krylov::{Krylov, Product, Tridiagonal};
 use crate::ops::Action;
 
 use crate::krylov::{tridiagonalize_deflated, tridiagonalize_free};
-use crate::vector::{inner, project};
+use crate::vector::project;
 
 use crate::sampling::{Held, Operators, Path};
 use crate::thermal::ltlm::types::{LowState, LtlmCall, LtlmTaken};
@@ -149,9 +151,13 @@ fn draw_ltlm(
     for (trace, psi) in traces.into_iter().zip(&psis) {
         let acted = action.apply(psi)?;
         let mut row = Vec::with_capacity(4 + ops.len());
-        row.extend([trace, inner(psi, &acted).re, inner(&acted, &acted).re]);
+        row.extend([
+            trace,
+            slice_dotc(psi, &acted).re,
+            slice_dotc(&acted, &acted).re,
+        ]);
         for op in ops {
-            row.push(inner(psi, &op.apply(psi)?).re);
+            row.push(slice_dotc(psi, &op.apply(psi)?).re);
         }
         row.push(0.0);
         rows.push(row);
@@ -199,12 +205,12 @@ pub(super) fn take_block_ltlm(
         let acted = action.apply(state)?;
         let values = ops
             .iter()
-            .map(|op| Ok(inner(state, &op.apply(state)?).re))
+            .map(|op| Ok(slice_dotc(state, &op.apply(state)?).re))
             .collect::<Result<Vec<f64>, Error>>()?;
         kept.push(LowState {
             energy,
-            hamiltonian: inner(state, &acted).re,
-            square: inner(&acted, &acted).re,
+            hamiltonian: slice_dotc(state, &acted).re,
+            square: slice_dotc(&acted, &acted).re,
             observables: values,
         });
     }
