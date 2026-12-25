@@ -1389,9 +1389,7 @@ mod tests {
             .transitions(&space, &sector, &sector, 0.0)
             .expect("transitions")
             .to_csr(n, n)
-            .expect("csr")
-            .matvec(&x)
-            .expect("matvec");
+            .mat_vec(&x);
         let a = h.assemble(&space, &sector, &sector, 0.0).expect("assemble");
         let mut dense = vec![Complex::ZERO; n];
         for (r, y) in dense.iter_mut().enumerate() {

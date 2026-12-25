@@ -7,9 +7,7 @@
 //
 
 use fir::complex::Complex;
-
-use crate::error::Error;
-use crate::sparse::Csr;
+use fir::sparse::Csr;
 
 /// One non-zero entry `value` of an operator block at `(row, col)`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -83,30 +81,16 @@ impl TransitionTable {
     /// `cols` columns, built from the entries alone: no dense block is
     /// formed on the way.
     ///
-    /// # Errors
-    /// Returns the errors of `Csr::from_entries`.
-    pub fn to_csr(&self, rows: usize, cols: usize) -> Result<Csr, Error> {
-        self.to_csr_within(rows, cols, None)
-    }
-
-    /// `to_csr` with the buffers of the conversion reserved: the buffer
-    /// that sorts a row for `longest` entries at most when it is given,
-    /// the other buffers for the entries of the table.
-    ///
-    /// # Errors
-    /// Returns the errors of `Csr::from_entries`.
-    pub(crate) fn to_csr_within(
-        &self,
-        rows: usize,
-        cols: usize,
-        longest: Option<usize>,
-    ) -> Result<Csr, Error> {
+    /// # Panics
+    /// Panics when an entry lies outside the block, as
+    /// `Csr::from_entries` does.
+    pub fn to_csr(&self, rows: usize, cols: usize) -> Csr {
         let entries = self
             .entries
             .iter()
             .map(|entry| (entry.row, entry.col, entry.value))
             .collect();
-        Csr::from_entries_within(rows, cols, entries, longest)
+        Csr::from_entries(rows, cols, entries)
     }
 }
 

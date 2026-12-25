@@ -162,8 +162,10 @@ pub(super) struct Counts {
 /// The bounds of the conversion of a table of `n` entries on `dim` rows
 /// whose longest row holds at most `longest` entries, by `size_of`: the
 /// tuples, the sorted columns and values, three arrays of `dim + 1`
-/// slots and the sorting buffer of one row at the peak; the columns, the
-/// values and the row pointers resident, their capacity kept.
+/// slots and the sorting buffer of one row at the peak, under three
+/// times `longest` entries while it grows in `Csr::from_entries`; the
+/// columns, the values and the row pointers resident, their capacity
+/// kept.
 ///
 /// Returns `None` when a bound does not fit a `usize`.
 pub(super) fn csr_bounds(n: usize, dim: usize, longest: usize) -> Option<Bounds> {
@@ -175,7 +177,7 @@ pub(super) fn csr_bounds(n: usize, dim: usize, longest: usize) -> Option<Bounds>
         peak: entry
             .checked_mul(n)?
             .checked_add(slots.checked_mul(rows)?)?
-            .checked_add(pair.checked_mul(longest)?)?,
+            .checked_add(pair.checked_mul(longest)?.checked_mul(3)?)?,
         resident: pair
             .checked_mul(n)?
             .checked_add(size_of::<usize>() * rows)?,

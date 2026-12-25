@@ -254,7 +254,7 @@ pub fn rixs_lanczos(
             let (_, solutions) =
                 path.propagated(&absorption, &block.basis, &block.evecs, m, &shifts)?;
             for (i, x) in solutions.iter().enumerate() {
-                let back = emission.back(x)?;
+                let back = emission.back(x);
                 for (r, final_block) in first.blocks().iter().enumerate() {
                     for (scattered, &final_energy) in emission
                         .amplitudes(r, &back)

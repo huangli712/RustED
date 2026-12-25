@@ -9,6 +9,7 @@
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
+use fir::sparse::Csr;
 
 use crate::basis::{Sector, Space};
 use crate::blocks::BlockBasis;
@@ -16,7 +17,7 @@ use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::krylov::ResolventOpts;
 use crate::ops::Expr;
-use crate::sparse::Csr;
+use crate::sparse::CsrExt;
 use crate::thermal::ThermalState;
 
 use crate::krylov::{measure, resolvent};
@@ -136,9 +137,7 @@ impl<'a> Path<'a> {
         let mut holes = Vec::with_capacity(sectors.len());
         for sector in sectors {
             let n = sector.len();
-            let product = h_hole
-                .transitions(space, sector, sector, 0.0)?
-                .to_csr(n, n)?;
+            let product = h_hole.transitions(space, sector, sector, 0.0)?.to_csr(n, n);
             product.check_hermitian()?;
             holes.push(Hole {
                 places: positions(sector, &union)?,
@@ -188,8 +187,8 @@ impl<'a> Path<'a> {
     pub(super) fn absorption(&self, d: &Expr, basis: &BlockBasis) -> Result<Csr, Error> {
         let sector = basis.sector();
         let n = sector.len();
-        d.transitions(self.space, sector, &self.union, 0.0)?
-            .to_csr(self.union.len(), n)
+        Ok(d.transitions(self.space, sector, &self.union, 0.0)?
+            .to_csr(self.union.len(), n))
     }
 
     /// `D|m>` over the states of the sector of the `basis`: the
@@ -197,7 +196,7 @@ impl<'a> Path<'a> {
     /// `vectors`, carried by the absorption `d`.
     ///
     /// # Errors
-    /// Returns the errors of `Projection::materialize` and `Csr::matvec`.
+    /// Returns the errors of `Projection::materialize`.
     fn lifted(
         &self,
         d: &Csr,
@@ -220,16 +219,16 @@ impl<'a> Path<'a> {
                     .sum(),
             })
             .collect();
-        d.matvec(&state)
+        Ok(d.mat_vec(&state))
     }
 
     /// `(z_i - H_h)^-1 D|m>` over the union of the hole blocks for every
     /// shift `z_i` of `shifts`, and `D|m>`.
     ///
     /// # Errors
-    /// Returns the errors of `lifted`, of `Csr::matvec` and of
-    /// `resolvent`, `Error::CapacityExceeded` among them when the Krylov
-    /// basis of a hole block does not fit the budget of `lanczos`.
+    /// Returns the errors of `lifted` and of `resolvent`,
+    /// `Error::CapacityExceeded` among them when the Krylov basis of a
+    /// hole block does not fit the budget of `lanczos`.
     pub(super) fn propagated(
         &self,
         d: &Csr,
@@ -245,7 +244,7 @@ impl<'a> Path<'a> {
             if b.iter().all(|z| *z == Complex::ZERO) {
                 continue;
             }
-            let product = |x: &[Complex]| hole.product.matvec(x);
+            let product = |x: &[Complex]| Ok(hole.product.mat_vec(x));
             // the public resolvent bounds the Krylov basis by the budget
             // before anything is built
             let solved = resolvent(b.len(), product, &b, shifts, &self.lanczos)?;
@@ -267,8 +266,8 @@ impl<'a> Path<'a> {
     /// spectrum `propagated` gives.
     ///
     /// # Errors
-    /// Returns the errors of `lifted`, of `Csr::matvec` and of `measure`,
-    /// `Error::CapacityExceeded` and `Error::NotConverged` among them.
+    /// Returns the errors of `lifted` and of `measure`, `Error::CapacityExceeded`
+    /// and `Error::NotConverged` among them.
     pub(super) fn measures(
         &self,
         d: &Csr,
@@ -284,7 +283,7 @@ impl<'a> Path<'a> {
             if b.iter().all(|z| *z == Complex::ZERO) {
                 continue;
             }
-            let product = |x: &[Complex]| hole.product.matvec(x);
+            let product = |x: &[Complex]| Ok(hole.product.mat_vec(x));
             let (theta, weights) = measure(b.len(), product, &b, shifts, &self.lanczos)?;
             out.extend(theta.into_iter().zip(weights));
         }
@@ -332,7 +331,7 @@ impl Emission {
         }
         let operator = d_out
             .transitions(path.space, &path.union, &union, 0.0)?
-            .to_csr(union.len(), path.union.len())?;
+            .to_csr(union.len(), path.union.len());
         let mut finals = Vec::with_capacity(first.blocks().len());
         // the transforms of the final blocks, materialized once
         let transforms: Vec<Option<&DenseMat>> = first
@@ -369,11 +368,8 @@ impl Emission {
     }
 
     /// `D_out |x>` over the union of the final blocks.
-    ///
-    /// # Errors
-    /// Returns the errors of `Csr::matvec`.
-    pub(super) fn back(&self, x: &[Complex]) -> Result<Vec<Complex>, Error> {
-        self.operator.matvec(x)
+    pub(super) fn back(&self, x: &[Complex]) -> Vec<Complex> {
+        self.operator.mat_vec(x)
     }
 
     /// `<f| D_out |x>` for every final eigenstate `f` of the final block
@@ -425,7 +421,7 @@ mod tests {
         let union = Sector::new(&space, &[Charge::NFermion(8)]).expect("sector");
         let dim = union.len();
         assert_eq!(dim, 12870);
-        let product = Csr::from_entries(dim, dim, Vec::new()).expect("product");
+        let product = Csr::from_entries(dim, dim, Vec::new());
         // the spectrum of the initial states is not asked of on the way
         let small = fermions(1);
         let block = BlockBasis::Fock(Sector::new(&small, &[]).expect("sector"));
@@ -456,7 +452,7 @@ mod tests {
         // the absorption carries the first state into the first state of
         // the hole block, so that the right-hand side is not zero
         let n = block.sector().len();
-        let absorption = Csr::from_entries(dim, n, vec![(0, 0, Complex::ONE)]).expect("absorption");
+        let absorption = Csr::from_entries(dim, n, vec![(0, 0, Complex::ONE)]);
         let vectors = DenseMat::from_vec(
             n,
             n,

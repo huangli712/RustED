@@ -11,11 +11,12 @@ use std::sync::OnceLock;
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
+use fir::sparse::Csr;
 
 use crate::basis::{Sector, Space};
 use crate::blocks::{BlockBasis, Kind};
 use crate::error::Error;
-use crate::sparse::Csr;
+use crate::sparse::CsrExt;
 
 use crate::blocks::{ImageBasis, Orbit2Basis, OrbitBasis};
 use crate::ops::Expr;
@@ -250,20 +251,17 @@ impl<'a> Action<'a> {
     /// The action through the sparse matrix of the dense `matrix`: the
     /// transition-table representation of a block assembled by
     /// `Expr::assemble_projected`, for the tests of the spectrum.
-    ///
-    /// # Errors
-    /// Returns the errors of `Csr::from_entries`.
     #[cfg(test)]
-    pub(crate) fn of_matrix(matrix: &DenseMat) -> Result<Action<'static>, Error> {
+    pub(crate) fn of_matrix(matrix: &DenseMat) -> Action<'static> {
         let (rows, cols) = (matrix.nrows(), matrix.ncols());
         let entries: Vec<(usize, usize, Complex)> = (0..rows)
             .flat_map(|r| (0..cols).map(move |c| (r, c, matrix.get(r, c))))
             .filter(|(_, _, value)| *value != Complex::ZERO)
             .collect();
-        Ok(Action::Table {
-            matrix: Csr::from_entries(rows, cols, entries)?,
+        Action::Table {
+            matrix: Csr::from_entries(rows, cols, entries),
             diagonal: OnceLock::new(),
-        })
+        }
     }
 
     /// Memory the representation holds, in bytes, by the capacity of its
@@ -273,7 +271,7 @@ impl<'a> Action<'a> {
     /// not charged.
     pub(crate) fn bytes(&self) -> usize {
         match self {
-            Action::Table { matrix, .. } => matrix.capacity_bytes(),
+            Action::Table { matrix, .. } => matrix.bytes(),
             Action::Rows(rows) => rows.bytes(),
             Action::Orbits { fock, basis, .. } => fock
                 .bytes()
@@ -1278,9 +1276,9 @@ mod tests {
             .cached_transitions(&space, &sector, &sector, 0.0)
             .expect("cached");
         let bounds = csr_bounds(cached.len(), dim, cached.len().min(dim)).expect("bounds");
-        let matrix = cached.to_csr(dim, dim).expect("csr");
+        let matrix = cached.to_csr(dim, dim);
         let x = random(dim, 0x1357);
-        let expected = matrix.matvec(&x).expect("matvec");
+        let expected = matrix.mat_vec(&x);
         let terms = compiled_bytes(&expr).expect("bytes");
         let workspace = workspace_bytes(expr.terms().len()).expect("bytes");
 

@@ -8,11 +8,12 @@
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
+use fir::sparse::Csr;
 
 use crate::blocks::{ImageBasis, OrbitBasis, OrbitTables};
 use crate::error::Error;
 use crate::ops::TransitionTable;
-use crate::sparse::Csr;
+use crate::sparse::CsrExt;
 
 use crate::ops::step::chain;
 
@@ -241,21 +242,18 @@ pub(super) fn compressed_diagonal(
     diagonal
 }
 
-/// The sparse matrix of the transition `table` on `dim` states, its
-/// longest row holding at most `longest` entries, checked to be
-/// Hermitian when `check`.
+/// The sparse matrix of the transition `table` on `dim` states, checked
+/// to be Hermitian when `check`.
+///
+/// # Panics
+/// Panics when an entry lies outside the block, as
+/// `TransitionTable::to_csr` does.
 ///
 /// # Errors
-/// Returns the errors of `TransitionTable::to_csr_within` and of
-/// `Csr::check_hermitian`.
-pub(super) fn to_matrix(
-    table: &TransitionTable,
-    dim: usize,
-    longest: usize,
-    check: bool,
-) -> Result<Csr, Error> {
+/// Returns the errors of `Csr::check_hermitian`.
+pub(super) fn to_matrix(table: &TransitionTable, dim: usize, check: bool) -> Result<Csr, Error> {
     note(Stage::Conversion);
-    let matrix = table.to_csr_within(dim, dim, Some(longest))?;
+    let matrix = table.to_csr(dim, dim);
     if check {
         matrix.check_hermitian()?;
     }

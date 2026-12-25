@@ -76,7 +76,7 @@ pub(super) fn build<'a>(
             )
         {
             return Ok(Action::Table {
-                matrix: to_matrix(cached, dim, longest, check)?,
+                matrix: to_matrix(cached, dim, check)?,
                 diagonal: OnceLock::new(),
             });
         }
@@ -103,7 +103,7 @@ pub(super) fn build<'a>(
         let table =
             expr.transitions_within(space, sector, sector, 0.0, applications, applications)?;
         return Ok(Action::Table {
-            matrix: to_matrix(&table, dim, table.len().min(dim), check)?,
+            matrix: to_matrix(&table, dim, check)?,
             diagonal: OnceLock::new(),
         });
     }
@@ -155,7 +155,7 @@ fn by_rows<'a>(
         let table =
             expr.transitions_within(space, sector, sector, 0.0, counts.inside, counts.outside)?;
         return Ok(Action::Table {
-            matrix: to_matrix(&table, dim, table.len().min(dim), check)?,
+            matrix: to_matrix(&table, dim, check)?,
             diagonal: OnceLock::new(),
         });
     }

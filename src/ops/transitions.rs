@@ -449,6 +449,7 @@ mod tests {
     use crate::basis::{Charge, FactorId, Spin};
     use crate::blocks::Projection;
     use crate::ops::{Coef, Term};
+    use crate::sparse::CsrExt;
     use crate::testing::assert_close;
 
     use crate::models::hubbard_chain;
@@ -509,9 +510,8 @@ mod tests {
         let csr = h
             .transitions(&space, &fixed, &fixed, 0.0)
             .expect("table")
-            .to_csr(fixed.len(), fixed.len())
-            .expect("csr");
-        assert_close(&csr.to_dense().expect("dense"), &dense, 1e-15);
+            .to_csr(fixed.len(), fixed.len());
+        assert_close(&csr.to_dense(), &dense, 1e-15);
         csr.check_hermitian().expect("hermitian");
 
         let (space, ids) = fermions(6);
@@ -523,9 +523,8 @@ mod tests {
         let csr = annihilation
             .transitions(&space, &from, &to, 0.0)
             .expect("table")
-            .to_csr(to.len(), from.len())
-            .expect("csr");
-        assert_close(&csr.to_dense().expect("dense"), &dense, 1e-15);
+            .to_csr(to.len(), from.len());
+        assert_close(&csr.to_dense(), &dense, 1e-15);
     }
 
     /// The half-filled spin-zero sector of the 10-site Hubbard chain
@@ -544,8 +543,7 @@ mod tests {
             .hamiltonian
             .transitions(&model.space, &sector, &sector, 0.0)
             .expect("table")
-            .to_csr(dim, dim)
-            .expect("csr");
+            .to_csr(dim, dim);
         csr.check_hermitian().expect("hermitian");
 
         // by hand: a state with a doubly occupied site has a diagonal
@@ -579,7 +577,7 @@ mod tests {
         // one product: the image of a basis vector is its column
         let mut e = vec![Complex::ZERO; dim];
         e[123] = Complex::ONE;
-        let column = csr.matvec(&e).expect("matvec");
+        let column = csr.mat_vec(&e);
         for (row, &value) in column.iter().enumerate() {
             assert_eq!(value, csr.get(row, 123));
         }
