@@ -201,7 +201,7 @@ fn factorial(n: i64) -> f64 {
 mod tests {
     use super::*;
 
-    use fir::rng::{Rng as _, Xorshift64};
+    use fir::rng::{Rng, Xorshift64};
 
     /// The symbols are orthonormal: `sum_{m1 m2} (j1 j2 j3; m1 m2 m3)
     /// (j1 j2 j3'; m1 m2 m3')` is `1 / (2 j3 + 1)` for `j3 = j3'` and

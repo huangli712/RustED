@@ -140,7 +140,7 @@ pub(crate) fn scale(alpha: f64, beta: Option<&f64>) -> f64 {
 mod tests {
     use super::*;
 
-    use fir::rng::Rng as _;
+    use fir::rng::Rng;
 
     use crate::testing::hermitian;
 
