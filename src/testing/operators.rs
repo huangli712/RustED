@@ -7,11 +7,11 @@
 //
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use fir::linalg::slice_dotc;
 
 use crate::basis::{FactorId, Space, Spin};
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::models::Model;
 use crate::ops::{Elem, Expr, Term};
@@ -91,7 +91,7 @@ pub(crate) fn hopping(i: usize, j: usize) -> Expr {
 
 /// The product by the matrix `a`, which the closure owns: it
 /// outlives `a`.
-pub(crate) fn product_with(a: Matrix) -> impl Fn(&[Complex]) -> Result<Vec<Complex>, Error> {
+pub(crate) fn product_with(a: DenseMat) -> impl Fn(&[Complex]) -> Result<Vec<Complex>, Error> {
     move |x| times(&a, x)
 }
 
@@ -107,8 +107,8 @@ pub(crate) fn product(a: &[Vec<Complex>], b: &[Vec<Complex>]) -> Vec<Vec<Complex
 }
 
 /// The diagonal matrix of the `entries`.
-pub(crate) fn diagonal(entries: &[f64]) -> Matrix {
-    let mut m = Matrix::zeros(entries.len());
+pub(crate) fn diagonal(entries: &[f64]) -> DenseMat {
+    let mut m = DenseMat::zeros(entries.len());
     for (k, &e) in entries.iter().enumerate() {
         m.set(k, k, Complex::from(e));
     }
@@ -123,14 +123,14 @@ pub(crate) fn adjoint(a: &[Vec<Complex>]) -> Vec<Vec<Complex>> {
 }
 
 /// `a x` for the dense `a`.
-pub(crate) fn applied(a: &Matrix, x: &[Complex]) -> Vec<Complex> {
+pub(crate) fn applied(a: &DenseMat, x: &[Complex]) -> Vec<Complex> {
     (0..a.nrows())
         .map(|m| (0..a.ncols()).map(|n| a.get(m, n) * x[n]).sum())
         .collect()
 }
 
 /// The largest departure of a matrix from Hermiticity.
-pub(crate) fn hermiticity(m: &Matrix) -> f64 {
+pub(crate) fn hermiticity(m: &DenseMat) -> f64 {
     (0..m.nrows())
         .flat_map(|i| (0..m.ncols()).map(move |j| (m.get(i, j) - m.get(j, i).conj()).abs()))
         .fold(0.0, f64::max)
@@ -147,12 +147,12 @@ pub(crate) fn sz(site: usize) -> Expr {
 }
 
 /// The column `k` of the dense `a`.
-pub(crate) fn column(a: &Matrix, k: usize) -> Vec<Complex> {
+pub(crate) fn column(a: &DenseMat, k: usize) -> Vec<Complex> {
     (0..a.nrows()).map(|m| a.get(m, k)).collect()
 }
 
 /// The eigenvalues of the Hermitian matrix `h`, in ascending order.
-pub(crate) fn eigenvalues(h: &Matrix) -> Vec<f64> {
+pub(crate) fn eigenvalues(h: &DenseMat) -> Vec<f64> {
     eigh(h).expect("eigh").0
 }
 
@@ -162,7 +162,7 @@ pub(crate) fn overlap(x: &[Complex], y: &[Complex]) -> Complex {
 }
 
 /// The product by the matrix `a`, which the closure borrows.
-pub(crate) fn product_by(a: &Matrix) -> impl Fn(&[Complex]) -> Result<Vec<Complex>, Error> + '_ {
+pub(crate) fn product_by(a: &DenseMat) -> impl Fn(&[Complex]) -> Result<Vec<Complex>, Error> + '_ {
     move |x| times(a, x)
 }
 
@@ -207,7 +207,7 @@ pub(crate) fn diagonal_product(
 }
 
 /// `(z - a)^-1 b` by the spectral decomposition, `a` Hermitian.
-pub(crate) fn spectral(a: &Matrix, b: &[Complex], z: Complex) -> Vec<Complex> {
+pub(crate) fn spectral(a: &DenseMat, b: &[Complex], z: Complex) -> Vec<Complex> {
     let (values, vectors) = eigh(a).expect("eigh");
     let n = a.nrows();
     let mut x = vec![Complex::ZERO; n];

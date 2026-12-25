@@ -7,16 +7,16 @@
 //
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::blocks::BlockBasis;
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::models::Model;
 use crate::ops::{Elem, Expr};
 
 /// The product of the matrix `a` and the vector `x`.
-pub(super) fn times(a: &Matrix, x: &[Complex]) -> Result<Vec<Complex>, Error> {
+pub(super) fn times(a: &DenseMat, x: &[Complex]) -> Result<Vec<Complex>, Error> {
     let mut y = vec![Complex::ZERO; a.nrows()];
     for (i, y_i) in y.iter_mut().enumerate() {
         for (j, &x_j) in x.iter().enumerate() {

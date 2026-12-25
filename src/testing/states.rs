@@ -8,13 +8,13 @@
 
 use crate::dense::MatrixExt;
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 use fir::rng::{Rng as _, Xorshift64};
 
 use fir::testing::is_close;
 
 use crate::basis::{Charge, Sector, Space};
 use crate::blocks::{BlockBasis, Kind, Projection};
-use crate::dense::Matrix;
 use crate::diagonalization::{DiagOpts, Diagonalized, PartialThermalState};
 use crate::models::Model;
 use crate::ops::{Action, Expr};
@@ -51,7 +51,7 @@ pub(crate) fn mixed_blocks(space: &Space, rng: &mut Xorshift64) -> Vec<BlockBasi
                 return Some(BlockBasis::Fock(sector));
             }
             let cols = if k == 1 { states } else { states.div_ceil(2) };
-            let transform = Matrix::from_vec(
+            let transform = DenseMat::from_vec(
                 states,
                 cols,
                 (0..states * cols)
@@ -249,11 +249,11 @@ pub(crate) fn whole_spectrum(model: &Model) -> Vec<f64> {
 /// The weights `U diag(w) U^dag` of the `levels` `(eps, w)` in the
 /// basis of the modes, `U` the rotation of the cosine `cos` and the
 /// sine `sin`: not diagonal unless the weights of a level are equal.
-pub(crate) fn rotated(levels: &[(f64, [f64; 2])], cos: f64, sin: f64) -> Vec<(f64, Matrix)> {
+pub(crate) fn rotated(levels: &[(f64, [f64; 2])], cos: f64, sin: f64) -> Vec<(f64, DenseMat)> {
     levels
         .iter()
         .map(|&(eps, w)| {
-            let mut weight = Matrix::zeros_shape(2, 2);
+            let mut weight = DenseMat::zeros_shape(2, 2);
             weight.set(0, 0, Complex::from(w[0] * cos * cos + w[1] * sin * sin));
             weight.set(1, 1, Complex::from(w[0] * sin * sin + w[1] * cos * cos));
             weight.set(0, 1, Complex::from(w[0] * cos * sin - w[1] * sin * cos));
@@ -278,7 +278,7 @@ pub(crate) fn block_spectrum(expr: &Expr, space: &Space, blocks: &[BlockBasis]) 
 }
 
 /// The dense Hamiltonian of the model on the sector of the charges.
-pub(crate) fn hamiltonian_block(model: &Model, charges: &[Charge]) -> Matrix {
+pub(crate) fn hamiltonian_block(model: &Model, charges: &[Charge]) -> DenseMat {
     let sector = Sector::new(&model.space, charges).expect("sector");
     model
         .hamiltonian
@@ -287,7 +287,7 @@ pub(crate) fn hamiltonian_block(model: &Model, charges: &[Charge]) -> Matrix {
 }
 
 /// The eigenstates of the Hamiltonian on the Fock `sector`.
-pub(crate) fn eigen(h: &Expr, space: &Space, sector: &Sector) -> (Vec<f64>, Matrix) {
+pub(crate) fn eigen(h: &Expr, space: &Space, sector: &Sector) -> (Vec<f64>, DenseMat) {
     let dense = h.assemble(space, sector, sector, 0.0).expect("assemble");
     let (energies, vectors) = eigh(&dense).expect("eigh");
     (energies, vectors)
@@ -302,7 +302,7 @@ pub(crate) fn table_bytes(space: &Space, expr: &Expr, sector: &Sector) -> usize 
 }
 
 /// The matrix of the expression on the whole `space`.
-pub(crate) fn whole(space: &Space, expr: &Expr) -> Matrix {
+pub(crate) fn whole(space: &Space, expr: &Expr) -> DenseMat {
     let all = Sector::new(space, &[]).expect("sector");
     expr.assemble(space, &all, &all, 0.0).expect("assemble")
 }

@@ -6,14 +6,13 @@
 //
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use fir::math::max_abs_diff;
 use fir::testing::{is_close, is_close_complex, is_close_complex_slices, is_close_slices};
 
-use crate::dense::Matrix;
-
 /// Whether two lists of matrices agree entry by entry.
-pub(crate) fn matrices_agree(found: &[Matrix], exact: &[Matrix], tolerance: f64) -> bool {
+pub(crate) fn matrices_agree(found: &[DenseMat], exact: &[DenseMat], tolerance: f64) -> bool {
     found.len() == exact.len()
         && found.iter().zip(exact).all(|(f, e)| {
             f.nrows() == e.nrows()
@@ -31,7 +30,7 @@ pub(crate) fn agree(a: &[f64], b: &[f64], tolerance: f64) -> bool {
 }
 
 /// The largest `|a_ij - b_ij|`.
-pub(crate) fn deviation(a: &Matrix, b: &Matrix) -> f64 {
+pub(crate) fn deviation(a: &DenseMat, b: &DenseMat) -> f64 {
     max_abs_diff(a.as_slice(), b.as_slice())
 }
 
@@ -50,7 +49,7 @@ pub(crate) fn values_close(a: &[f64], b: &[f64]) -> bool {
 }
 
 /// Assert two matrices agree entry by entry.
-pub(crate) fn assert_close(a: &Matrix, b: &Matrix, tol: f64) {
+pub(crate) fn assert_close(a: &DenseMat, b: &DenseMat, tol: f64) {
     assert_eq!((a.nrows(), a.ncols()), (b.nrows(), b.ncols()));
     for i in 0..a.nrows() {
         for j in 0..a.ncols() {

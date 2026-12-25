@@ -9,6 +9,7 @@
 use std::f64::consts::PI;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 use fir::rng::{Rng as _, Xorshift64};
 
 use fir::linalg::{random_hermitian_matrix, slice_dotc};
@@ -16,7 +17,6 @@ use fir::math::lorentzian;
 
 use crate::basis::{FactorId, Sector, Space};
 use crate::bath::Bath;
-use crate::dense::Matrix;
 use crate::greens::{LehmannOpts, SingleParticleGreen};
 use crate::lineshape::Broadening;
 use crate::ops::{Elem, Expr, Term};
@@ -28,8 +28,8 @@ use crate::testing::states::eigen;
 
 /// A random Hermitian matrix with entries in the unit square, real
 /// when `real`.
-pub(crate) fn hermitian(n: usize, real: bool, rng: &mut Xorshift64) -> Matrix {
-    Matrix::from_vec(
+pub(crate) fn hermitian(n: usize, real: bool, rng: &mut Xorshift64) -> DenseMat {
+    DenseMat::from_vec(
         n,
         n,
         random_hermitian_matrix(n, real, rng).as_slice().to_vec(),
@@ -162,9 +162,9 @@ pub(crate) fn pair(coef: f64, a: usize, b: usize) -> Expr {
 }
 
 /// The hybridization matrix `sum_k W_k / (z - eps_k)` of the `levels`.
-pub(crate) fn matrix_star(levels: &[(f64, Matrix)], z: Complex) -> Matrix {
+pub(crate) fn matrix_star(levels: &[(f64, DenseMat)], z: Complex) -> DenseMat {
     let order = levels[0].1.nrows();
-    let mut out = Matrix::zeros_shape(order, order);
+    let mut out = DenseMat::zeros_shape(order, order);
     for &(eps, ref weight) in levels {
         let factor = Complex::ONE / (z - Complex::from(eps));
         for a in 0..order {
@@ -200,8 +200,8 @@ pub(crate) fn supported(dim: usize, support: usize, seed: u64) -> Vec<Complex> {
 
 /// The hybridization function vanishing identically: `count`
 /// matrices of `orbitals x orbitals`.
-pub(crate) fn none(orbitals: usize, count: usize) -> Vec<Matrix> {
-    vec![Matrix::zeros_shape(orbitals, orbitals); count]
+pub(crate) fn none(orbitals: usize, count: usize) -> Vec<DenseMat> {
+    vec![DenseMat::zeros_shape(orbitals, orbitals); count]
 }
 
 /// Whether the `bath` reproduces the star `poles` at the `points`,

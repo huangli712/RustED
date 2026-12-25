@@ -8,10 +8,10 @@
 
 use crate::dense::MatrixExt;
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::FactorId;
 use crate::blocks::BlockBasis;
-use crate::dense::Matrix;
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
@@ -211,7 +211,7 @@ impl ThermalState {
     /// # Errors
     /// Returns `Error::InvalidInput` for an unknown block, a matrix of
     /// the wrong shape or a non-finite element.
-    pub fn expectation_matrix(&self, basis: &BlockBasis, a: &Matrix) -> Result<Complex, Error> {
+    pub fn expectation_matrix(&self, basis: &BlockBasis, a: &DenseMat) -> Result<Complex, Error> {
         let block = &self.diag.blocks()[self.diag.index_of(basis)?];
         let n = block.basis.len();
         if a.nrows() != n || a.ncols() != n {
@@ -248,7 +248,7 @@ impl ThermalState {
         let k = modes.len();
         let mut rho = vec![Complex::ZERO; k * k];
         for b in 0..self.diag.blocks().len() {
-            let linked: Vec<Vec<(usize, Matrix)>> = modes
+            let linked: Vec<Vec<(usize, DenseMat)>> = modes
                 .iter()
                 .map(|id| {
                     let c = Expr::new(Complex::ONE, vec![Elem::Annihilate(*id)]);
@@ -440,7 +440,7 @@ mod tests {
             .expect("expr");
         assert!((via_matrix - via_expr).abs() < 1e-13);
 
-        let mut asym = Matrix::zeros(n);
+        let mut asym = DenseMat::zeros(n);
         for i in 0..n {
             for j in 0..n {
                 asym.set(i, j, Complex::from(rng.next_f64() - 0.5));
@@ -695,7 +695,7 @@ mod tests {
     }
 
     /// `<v|a|v>` for the dense `a` and the vector `v`.
-    fn quadratic(a: &Matrix, v: &[Complex]) -> Complex {
+    fn quadratic(a: &DenseMat, v: &[Complex]) -> Complex {
         (0..a.nrows())
             .map(|r| v[r].conj() * (0..a.ncols()).map(|c| a.get(r, c) * v[c]).sum::<Complex>())
             .sum()

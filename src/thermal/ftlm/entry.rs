@@ -175,6 +175,7 @@ mod tests {
     use std::time::Instant;
 
     use fir::complex::Complex;
+    use fir::linalg::DenseMat;
 
     use crate::basis::{Charge, Factor, FactorId, Sector, Spin};
     use crate::blocks::{BlockBasis, Kind, Projection};
@@ -191,7 +192,7 @@ mod tests {
     use crate::ops::PARALLEL_ROWS;
 
     use crate::budget::dense;
-    use crate::dense::{Matrix, eigh};
+    use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
     use crate::ops::{allocations, forget_allocations};
@@ -567,7 +568,7 @@ mod tests {
         // sums of the Fock sector, by another path
         let sector = Sector::new(&space, &[Charge::NFermion(2)]).expect("sector");
         let projected = [BlockBasis::Projected(
-            Projection::new(sector.clone(), Matrix::identity(6)).expect("projection"),
+            Projection::new(sector.clone(), DenseMat::identity(6)).expect("projection"),
         )];
         let fock = [BlockBasis::Fock(sector)];
         let opts = FtlmOpts::default();

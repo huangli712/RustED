@@ -168,8 +168,9 @@ mod tests {
     use crate::ops::Elem;
     use crate::symmetry::SymmetryMethod;
     use fir::complex::Complex;
+    use fir::linalg::DenseMat;
 
-    use crate::dense::{Matrix, eigh};
+    use crate::dense::eigh;
     use crate::symmetry::build_blocks;
 
     use crate::sampling::{Path, StartKind};
@@ -185,16 +186,16 @@ mod tests {
     use super::super::entry::ftlm;
 
     /// `f(a)` of the Hermitian `a` by its dense eigendecomposition.
-    fn function(a: &Matrix, f: impl Fn(f64) -> f64) -> Matrix {
+    fn function(a: &DenseMat, f: impl Fn(f64) -> f64) -> DenseMat {
         let (e, v) = eigh(a).expect("eigh");
-        let mut middle = Matrix::zeros(e.len());
+        let mut middle = DenseMat::zeros(e.len());
         for (k, &x) in e.iter().enumerate() {
             middle.set(k, k, Complex::from(f(x)));
         }
         v.matmul(&middle).matmul(&v.adjoint())
     }
     /// `a x`.
-    fn apply(a: &Matrix, x: &[Complex]) -> Vec<Complex> {
+    fn apply(a: &DenseMat, x: &[Complex]) -> Vec<Complex> {
         (0..a.nrows())
             .map(|i| {
                 x.iter()
@@ -206,7 +207,7 @@ mod tests {
     }
 
     /// `<x| a |y>`.
-    fn between(a: &Matrix, x: &[Complex], y: &[Complex]) -> Complex {
+    fn between(a: &DenseMat, x: &[Complex], y: &[Complex]) -> Complex {
         x.iter().zip(apply(a, y)).map(|(x, ax)| x.conj() * ax).sum()
     }
 

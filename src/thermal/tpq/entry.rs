@@ -197,11 +197,11 @@ mod tests {
     use crate::dense::MatrixExt;
 
     use fir::complex::Complex;
+    use fir::linalg::DenseMat;
 
     use fir::linalg::slice_normalize;
 
     use crate::basis::{Charge, FactorId, Sector};
-    use crate::dense::Matrix;
     use crate::ops::{Elem, Term};
     use crate::thermal::FtlmOpts;
 
@@ -232,7 +232,7 @@ mod tests {
 
     /// `e^{-beta (H - E_0) / 2} r` through the eigendecomposition `(e, v)`
     /// of the dense Hamiltonian.
-    fn propagated(e: &[f64], v: &Matrix, beta: f64, e_0: f64, r: &[Complex]) -> Vec<Complex> {
+    fn propagated(e: &[f64], v: &DenseMat, beta: f64, e_0: f64, r: &[Complex]) -> Vec<Complex> {
         let dim = r.len();
         let mut psi = vec![Complex::ZERO; dim];
         for (n, &en) in e.iter().enumerate() {
