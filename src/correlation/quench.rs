@@ -189,7 +189,7 @@ mod tests {
     use super::*;
     use crate::dense::MatrixExt;
 
-    use fir::rng::{Rng as _, Xorshift64};
+    use fir::rng::{Rng, Xorshift64};
 
     use crate::basis::{Charge, Factor, FactorId, Sector, Spin};
     use crate::ops::{Elem, Term};

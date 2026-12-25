@@ -107,7 +107,7 @@ mod tests {
     use std::slice::from_ref;
 
     use fir::complex::Complex;
-    use fir::rng::{Rng as _, Xorshift64};
+    use fir::rng::{Rng, Xorshift64};
 
     use fir::linalg::slice_norm;
     use fir::testing::is_close_complex_slices;
