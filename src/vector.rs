@@ -2,8 +2,8 @@
 // Project : RustED (风荷)
 // File    : src/vector.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : complex vectors: inner products, norms, orthogonalization,
-//           projection in blocks and the pseudo-random unit vectors
+// Purpose : complex vectors: orthogonalization, projection in blocks and
+//           the pseudo-random unit vectors orthogonal to a basis
 //
 
 #[cfg(feature = "parallel")]
@@ -28,26 +28,6 @@ const CHUNK: usize = 4096;
 #[cfg(feature = "parallel")]
 const PARALLEL_PROJECT: usize = 1 << 16;
 
-/// The inner product `a^dag b`.
-pub(crate) fn inner(a: &[Complex], b: &[Complex]) -> Complex {
-    slice_dotc(a, b)
-}
-
-/// The norm of `v`.
-pub(crate) fn norm(v: &[Complex]) -> f64 {
-    slice_norm(v)
-}
-
-/// Scale `v` to the unit norm.
-pub(crate) fn normalize(v: &mut [Complex]) {
-    slice_normalize(v);
-}
-
-/// A pseudo-random vector of the unit norm.
-pub(crate) fn random_unit(dim: usize, rng: &mut Xorshift64) -> Vec<Complex> {
-    random_unit_vector(dim, rng)
-}
-
 /// A pseudo-random vector of the unit norm, orthogonal to the
 /// orthonormal `basis` and to the orthonormal `deflate`; `None` when no
 /// direction is left.
@@ -58,14 +38,14 @@ pub(crate) fn fresh_unit(
     rng: &mut Xorshift64,
 ) -> Option<Vec<Complex>> {
     (0..8).find_map(|_| {
-        let mut v = random_unit(dim, rng);
+        let mut v = random_unit_vector(dim, rng);
         if orthogonalize(&mut v, basis) <= 1e-8 {
             return None;
         }
         if !deflate.is_empty() && orthogonalize(&mut v, deflate) <= 1e-8 {
             return None;
         }
-        normalize(&mut v);
+        slice_normalize(&mut v);
         Some(v)
     })
 }
@@ -74,12 +54,12 @@ pub(crate) fn fresh_unit(
 /// Daniel-Golub-Kahan correction: a second pass when the first one
 /// halves the norm. Returns the norm of the result.
 pub(crate) fn orthogonalize(v: &mut [Complex], basis: &[Vec<Complex>]) -> f64 {
-    let before = norm(v);
+    let before = slice_norm(v);
     project(v, basis);
-    let mut after = norm(v);
+    let mut after = slice_norm(v);
     if after < FRAC_1_SQRT_2 * before {
         project(v, basis);
-        after = norm(v);
+        after = slice_norm(v);
     }
     after
 }
@@ -124,7 +104,7 @@ pub(crate) fn project(v: &mut [Complex], basis: &[Vec<Complex>]) {
 fn components_of(block: &[Vec<Complex>], range: &[Complex], first: usize) -> Vec<Complex> {
     block
         .iter()
-        .map(|b| inner(&b[first..first + range.len()], range))
+        .map(|b| slice_dotc(&b[first..first + range.len()], range))
         .collect()
 }
 
@@ -183,17 +163,17 @@ mod tests {
         let overlaps = |v: &[Complex]| {
             basis
                 .iter()
-                .map(|b| inner(b, v).abs())
+                .map(|b| slice_dotc(b, v).abs())
                 .fold(0.0f64, f64::max)
         };
         // a generic vector
         let mut v: Vec<Complex> = (0..dim)
             .map(|_| Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5))
             .collect();
-        normalize(&mut v);
+        slice_normalize(&mut v);
         let after = orthogonalize(&mut v, &basis);
         assert!(overlaps(&v) < 1e-13, "{}", overlaps(&v));
-        assert!((after - norm(&v)).abs() < 1e-14);
+        assert!((after - slice_norm(&v)).abs() < 1e-14);
         assert!(after > 0.1, "{after}");
         // a vector almost inside the span: the first basis vector and a
         // small part of the last one
@@ -202,13 +182,13 @@ mod tests {
             .zip(&basis[count - 1])
             .map(|(&x, &y)| x + y.scale(1e-7))
             .collect();
-        normalize(&mut v);
-        let before = norm(&v);
+        slice_normalize(&mut v);
+        let before = slice_norm(&v);
         let after = orthogonalize(&mut v, &basis);
         assert!(after < FRAC_1_SQRT_2 * before, "the second pass is due");
         assert!(overlaps(&v) < 1e-13, "{}", overlaps(&v));
         // what is left points along the last basis vector
-        assert!((inner(&basis[count - 1], &v).abs() - after).abs() < 1e-13);
+        assert!((slice_dotc(&basis[count - 1], &v).abs() - after).abs() < 1e-13);
     }
 
     /// The chunks shared among the threads give the result of the one
