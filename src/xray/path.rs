@@ -3,7 +3,8 @@
 // File    : src/xray/path.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the path of the Lanczos spectra: the one-core-hole blocks, their
-//           union and the resolvent on it
+//           union, the resolvent on it and the emission back into the final
+//           blocks
 //
 
 use fir::complex::Complex;
@@ -36,17 +37,17 @@ struct Hole {
 /// resolvent.
 pub(super) struct Path<'a> {
     /// The space.
-    pub(super) space: &'a Space,
+    space: &'a Space,
 
     /// The spectrum of the initial states: its blocks are the final
     /// states.
-    pub(super) first: &'a Diagonalized,
+    first: &'a Diagonalized,
 
     /// The hole blocks.
     holes: Vec<Hole>,
 
     /// The union of the hole blocks.
-    pub(super) union: Sector,
+    union: Sector,
 
     /// The energy added to the excitation energies.
     edge: f64,
@@ -275,8 +276,125 @@ impl<'a> Path<'a> {
     }
 }
 
+/// A final block on the way back: the positions of the states of its
+/// sector in the union of the final blocks, and its eigenvectors over
+/// those states.
+struct Final {
+    /// The positions of the states of the sector in the union of the
+    /// final blocks.
+    places: Vec<usize>,
+
+    /// The number of eigenstates.
+    count: usize,
+
+    /// `vectors[a][f]`: the component on the state `a` of the sector of
+    /// the eigenstate `f`, the transform of a projected block applied.
+    vectors: Vec<Vec<Complex>>,
+}
+
+/// The emission from the hole blocks into the final blocks.
+pub(super) struct Emission {
+    /// The emission operator from the union of the hole blocks to the
+    /// union of the final blocks, sparse.
+    operator: Csr,
+
+    /// The final blocks.
+    finals: Vec<Final>,
+}
+
+impl Emission {
+    /// The emission `d_out` from the union of the hole blocks of the
+    /// `path` into the final blocks.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for final blocks sharing a state,
+    /// the errors of `Expr::transitions` for an operator that maps a
+    /// state of the hole blocks outside the final blocks, and of
+    /// `Projection::materialize`.
+    pub(super) fn new(path: &Path, d_out: &Expr) -> Result<Emission, Error> {
+        let first = path.first;
+        let union = Sector::from_sorted(
+            first
+                .blocks()
+                .iter()
+                .flat_map(|block| block.basis.sector().states().iter().copied())
+                .collect(),
+        );
+        let count: usize = first
+            .blocks()
+            .iter()
+            .map(|block| block.basis.sector().len())
+            .sum();
+        if union.len() != count {
+            return Err(Error::InvalidInput(
+                "the final blocks share a state".to_owned(),
+            ));
+        }
+        let operator = d_out
+            .transitions(path.space, &path.union, &union, 0.0)?
+            .to_csr(union.len(), path.union.len())?;
+        let mut finals = Vec::with_capacity(first.blocks().len());
+        // the transforms of the final blocks, materialized once
+        let transforms: Vec<Option<&Matrix>> = first
+            .blocks()
+            .iter()
+            .map(|block| match &block.basis {
+                BlockBasis::Fock(_) => Ok(None),
+                BlockBasis::Projected(projection) => Ok(Some(projection.materialize()?)),
+            })
+            .collect::<Result<_, Error>>()?;
+        for (block, transform) in first.blocks().iter().zip(&transforms) {
+            let sector = block.basis.sector();
+            // the eigenvectors over the states of the sector, the
+            // transform of a projected block applied
+            let vectors: Vec<Vec<Complex>> = (0..sector.len())
+                .map(|a| {
+                    (0..block.evals.len())
+                        .map(|f| match transform {
+                            None => block.evecs.get(a, f),
+                            Some(transform) => (0..transform.ncols())
+                                .map(|r| transform.get(a, r) * block.evecs.get(r, f))
+                                .sum(),
+                        })
+                        .collect()
+                })
+                .collect();
+            finals.push(Final {
+                places: positions(sector, &union)?,
+                count: block.evals.len(),
+                vectors,
+            });
+        }
+        Ok(Emission { operator, finals })
+    }
+
+    /// `D_out |x>` over the union of the final blocks.
+    ///
+    /// # Errors
+    /// Returns the errors of `Csr::matvec`.
+    pub(super) fn back(&self, x: &[Complex]) -> Result<Vec<Complex>, Error> {
+        self.operator.matvec(x)
+    }
+
+    /// `<f| D_out |x>` for every final eigenstate `f` of the final block
+    /// `r`, `back` being `D_out |x>`.
+    pub(super) fn amplitudes(&self, r: usize, back: &[Complex]) -> Vec<Complex> {
+        let block = &self.finals[r];
+        (0..block.count)
+            .map(|f| {
+                block
+                    .places
+                    .iter()
+                    .zip(&block.vectors)
+                    .map(|(&u, row)| row[f].conj() * back[u])
+                    .sum()
+            })
+            .collect()
+    }
+}
+
 /// The positions of the states of the `sector` in the `union`.
-pub(super) fn positions(sector: &Sector, union: &Sector) -> Result<Vec<usize>, Error> {
+fn positions(sector: &Sector, union: &Sector) -> Result<Vec<usize>, Error> {
     sector
         .states()
         .iter()
