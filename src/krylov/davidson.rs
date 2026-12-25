@@ -709,12 +709,13 @@ mod tests {
 
     use std::time::Instant;
 
+    use fir::sparse::Csr;
+
     use fir::rng::Rng as _;
 
     use crate::basis::{Charge, Sector};
     use crate::krylov::EigenMethod;
     use crate::models::Model;
-    use crate::sparse::Csr;
     use crate::testing::{diagonal_product, product_by, supported};
 
     use crate::dense::eigh;
@@ -773,7 +774,6 @@ mod tests {
             .transitions(&model.space, sector, sector, 0.0)
             .expect("table")
             .to_csr(sector.len(), sector.len())
-            .expect("csr")
     }
 
     /// The diagonal of the sparse matrix.
@@ -920,7 +920,7 @@ mod tests {
             Sector::new(&model.space, &[Charge::NUp(3), Charge::NDown(3)]).expect("sector");
         let csr = sparse(&model, &sector);
         assert_eq!(csr.nrows(), 400);
-        let expected = dense_lowest(&csr.to_dense().expect("dense"), 4);
+        let expected = dense_lowest(&csr.to_dense(), 4);
         let diagonal = diagonal_of_sparse(&csr);
         let opts = EigensolverOpts {
             n_eigen: 4,
@@ -928,7 +928,7 @@ mod tests {
             tolerance: tol,
             ..Default::default()
         };
-        let matvec = |x: &[Complex]| csr.matvec(x);
+        let matvec = |x: &[Complex]| Ok(csr.mat_vec(x));
         let start = Instant::now();
         let found = davidson(400, matvec, &diagonal, &opts).expect("davidson");
         eprintln!(
@@ -965,7 +965,7 @@ mod tests {
             tolerance: tol,
             ..Default::default()
         };
-        let matvec = |x: &[Complex]| csr.matvec(x);
+        let matvec = |x: &[Complex]| Ok(csr.mat_vec(x));
         let first = davidson(dim, matvec, &diagonal, &opts).expect("the first partner");
         assert!((first.eigenvalues()[0] + 4.0).abs() < 1e-10);
         let known = first.eigenvector(0).to_vec();
@@ -982,7 +982,7 @@ mod tests {
     fn the_kanamori_block() {
         let csr = kanamori();
         let dim = csr.nrows();
-        let expected = dense_lowest(&csr.to_dense().expect("dense"), 4);
+        let expected = dense_lowest(&csr.to_dense(), 4);
         let diagonal = diagonal_of_sparse(&csr);
         let mut rng = Xorshift64::new(11);
         let start: Vec<Complex> = (0..dim)
@@ -995,7 +995,7 @@ mod tests {
             start: Some(start),
             ..Default::default()
         };
-        let matvec = |x: &[Complex]| csr.matvec(x);
+        let matvec = |x: &[Complex]| Ok(csr.mat_vec(x));
         let found = davidson(dim, matvec, &diagonal, &opts).expect("davidson");
         assert_lowest(&found, &expected, &matvec, opts.tolerance);
         let by_lanczos = solve(

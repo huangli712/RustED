@@ -738,11 +738,12 @@ mod tests {
 
     use std::mem::size_of;
 
+    use fir::sparse::Csr;
+
     use fir::linalg::slice_norm;
     use fir::rng::Rng as _;
 
     use crate::basis::{Charge, Sector};
-    use crate::sparse::Csr;
     use crate::testing::{diagonal_product, product_by, product_with, supported};
 
     use crate::models::{hubbard_chain, hubbard_cluster};
@@ -998,10 +999,9 @@ mod tests {
                 .hamiltonian
                 .transitions(&model.space, &sector, &sector, 0.0)
                 .expect("table")
-                .to_csr(dim, dim)
-                .expect("csr");
-            let matvec = |x: &[Complex]| csr.matvec(x);
-            let (expected, vectors) = dense_lowest(&csr.to_dense().expect("dense"), 5);
+                .to_csr(dim, dim);
+            let matvec = |x: &[Complex]| Ok(csr.mat_vec(x));
+            let (expected, vectors) = dense_lowest(&csr.to_dense(), 5);
             let opts = EigensolverOpts {
                 n_eigen: 5,
                 tolerance: 1e-12,
@@ -1177,14 +1177,13 @@ mod tests {
             .hamiltonian
             .transitions(&model.space, &sector, &sector, 0.0)
             .expect("table")
-            .to_csr(dim, dim)
-            .expect("csr");
+            .to_csr(dim, dim);
         let opts = EigensolverOpts {
             n_eigen: 5,
             tolerance: 1e-12,
             ..Default::default()
         };
-        let matvec = |x: &[Complex]| csr.matvec(x);
+        let matvec = |x: &[Complex]| Ok(csr.mat_vec(x));
         let start = Instant::now();
         let found = lanczos(dim, matvec, &opts).expect("lanczos");
         eprintln!(
@@ -1265,13 +1264,12 @@ mod tests {
             .hamiltonian
             .transitions(&model.space, &sector, &sector, 0.0)
             .expect("table")
-            .to_csr(dim, dim)
-            .expect("csr");
-        let (expected, _) = dense_lowest(&csr.to_dense().expect("dense"), 3);
+            .to_csr(dim, dim);
+        let (expected, _) = dense_lowest(&csr.to_dense(), 3);
         let start: Vec<Complex> = (0..dim).map(|k| Complex::from((k + 1) as f64)).collect();
         let third: Case = (
             dim,
-            Box::new(move |x: &[Complex]| csr.matvec(x)),
+            Box::new(move |x: &[Complex]| Ok(csr.mat_vec(x))),
             Some(start),
             expected,
         );
@@ -1377,10 +1375,9 @@ mod tests {
             .hamiltonian
             .transitions(&model.space, &sector, &sector, 0.0)
             .expect("table")
-            .to_csr(dim, dim)
-            .expect("csr");
-        let (expected, _) = dense_lowest(&csr.to_dense().expect("dense"), 3);
-        let matvec = |x: &[Complex]| csr.matvec(x);
+            .to_csr(dim, dim);
+        let (expected, _) = dense_lowest(&csr.to_dense(), 3);
+        let matvec = |x: &[Complex]| Ok(csr.mat_vec(x));
         let vector = dim * size_of::<Complex>();
         let opts = EigensolverOpts {
             n_eigen: 3,
@@ -1926,9 +1923,8 @@ mod tests {
             .hamiltonian
             .transitions(&model.space, &sector, &sector, 0.0)
             .expect("table")
-            .to_csr(dim, dim)
-            .expect("csr");
-        let matvec = |x: &[Complex]| csr.matvec(x);
+            .to_csr(dim, dim);
+        let matvec = |x: &[Complex]| Ok(csr.mat_vec(x));
         let opts = EigensolverOpts {
             n_eigen: 1,
             budget: 13 * dim * size_of::<Complex>(),

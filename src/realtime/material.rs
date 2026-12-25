@@ -7,13 +7,13 @@
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
+use fir::sparse::Csr;
 
 use crate::basis::{FactorId, Sector, Space};
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
 use crate::realtime::evolution::OperatorEvolution;
 use crate::realtime::request::EvolutionOpts;
-use crate::sparse::Csr;
 
 use crate::realtime::kernel::{LEFT, Layout, check_matrix};
 use crate::realtime::lift::{Lift, read};
@@ -150,15 +150,15 @@ impl OperatorEvolution {
                 .sectors
                 .iter()
                 .map(|sector| {
-                    expr
+                    let table = expr
                         .transitions(space, sector, union, time)
                         .map_err(|found| match found {
                             Error::InvalidInput(message) => Error::InvalidInput(format!(
                                 "OperatorEvolution: {what} maps a state of the blocks outside them: {message}"
                             )),
                             other => other,
-                        })?
-                        .to_csr(dim, sector.len())
+                        })?;
+                    Ok(table.to_csr(dim, sector.len()))
                 })
                 .collect()
         };

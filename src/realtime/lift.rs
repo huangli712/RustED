@@ -8,12 +8,12 @@
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
+use fir::sparse::Csr;
 
 use crate::basis::Space;
 use crate::error::Error;
 use crate::ops::Action;
 use crate::realtime::kernel::{Layout, nothing};
-use crate::sparse::Csr;
 
 /// The lift and the restriction of the blocks of a layout, through which
 /// an operator is read between them from its action on the union.
@@ -67,8 +67,7 @@ impl<'a> Lift<'a> {
 /// residual above `LEFT`.
 ///
 /// # Errors
-/// Returns the errors of `Csr::matvec`, `Lift::lift` and
-/// `Lift::restrict`.
+/// Returns the errors of `Lift::lift` and `Lift::restrict`.
 pub(super) fn read(
     layout: &Layout,
     lift: &Lift<'_>,
@@ -87,7 +86,7 @@ pub(super) fn read(
         unit[j] = Complex::ONE;
         // the image on the union of a basis vector of `q`
         let lifted = lift.lift(q, &unit)?;
-        let image = on[layout.homes[q]].matvec(&lifted)?;
+        let image = on[layout.homes[q]].mat_vec(&lifted);
         // what of the image lies in no block
         let mut back = vec![Complex::ZERO; image.len()];
         for (p, block) in found.iter_mut() {
