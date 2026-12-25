@@ -161,6 +161,7 @@ fn operator<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use crate::basis::Spin;
     use crate::blocks::{BlockBasis, Kind};

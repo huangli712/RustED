@@ -170,6 +170,7 @@ pub(super) fn ftlm_within(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use std::time::Instant;
 

@@ -6,6 +6,7 @@
 //           values and its thermodynamic quantities
 //
 
+use crate::dense::MatrixExt;
 use fir::complex::Complex;
 
 use crate::basis::FactorId;
@@ -220,7 +221,7 @@ impl ThermalState {
                 a.ncols()
             )));
         }
-        if a.raw().iter().any(|z| !z.is_finite()) {
+        if a.as_slice().iter().any(|z| !z.is_finite()) {
             return Err(Error::InvalidInput(
                 "ThermalState::expectation_matrix: non-finite element".to_owned(),
             ));
@@ -352,6 +353,7 @@ impl ThermalState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use fir::rng::{Rng as _, Xorshift64};
 
