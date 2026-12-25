@@ -5,6 +5,7 @@
 // Purpose : the two-time history of the stored Heisenberg operators
 //           and the bytes it takes
 //
+use crate::dense::MatrixExt;
 use fir::complex::Complex;
 
 use crate::dense::Matrix;
@@ -94,7 +95,7 @@ impl History {
                         part.set(i, j, a.get(row, col));
                     }
                 }
-                if part.raw().iter().all(|z| *z == Complex::ZERO) {
+                if part.as_slice().iter().all(|z| *z == Complex::ZERO) {
                     continue;
                 }
                 self.store(op, n, p, q, part)?;

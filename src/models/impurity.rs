@@ -160,7 +160,7 @@ mod tests {
     /// The largest distance between two matrices.
     fn distance(a: &Matrix, b: &Matrix) -> f64 {
         assert_eq!((a.nrows(), a.ncols()), (b.nrows(), b.ncols()));
-        max_abs_diff(a.raw(), b.raw())
+        max_abs_diff(a.as_slice(), b.as_slice())
     }
 
     /// The single-band form is particle-hole symmetric: the empty and

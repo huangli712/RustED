@@ -537,8 +537,8 @@ mod tests {
             whole(&space, &Expr::from_terms(static_terms)),
             whole(&space, &Expr::from_terms(forward(Complex::ONE))),
         );
-        let plus = p.adjoint().scale(Complex::from(a));
-        let minus = p.scale(Complex::from(a));
+        let plus = p.adjoint().scaled(Complex::from(a));
+        let minus = p.scaled(Complex::from(a));
         // the truncation converges: `12` and `16` components
         let (coarse, fine) = (
             sambe(&h0, &plus, &minus, ohm, 12),

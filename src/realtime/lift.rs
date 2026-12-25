@@ -115,7 +115,7 @@ pub(super) fn read(
     Ok((
         found
             .into_iter()
-            .filter(|(_, block)| block.raw().iter().any(|z| *z != Complex::ZERO))
+            .filter(|(_, block)| block.as_slice().iter().any(|z| *z != Complex::ZERO))
             .collect(),
         worst,
     ))

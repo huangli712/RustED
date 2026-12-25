@@ -6,6 +6,7 @@
 //           the carrier of the fast path
 //
 
+use crate::dense::MatrixExt;
 use std::borrow::Cow;
 
 use fir::complex::Complex;

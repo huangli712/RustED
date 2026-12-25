@@ -211,7 +211,7 @@ impl Layout {
         (0..self.len()).all(|p| {
             (0..self.len()).filter(|q| *q != p).all(|q| {
                 self.block(a, p, q)
-                    .raw()
+                    .as_slice()
                     .iter()
                     .all(|z| *z == Complex::ZERO)
             })
@@ -225,7 +225,7 @@ impl Layout {
                 (0..self.len()).filter_map(move |q| {
                     let zero = self
                         .block(a, p, q)
-                        .raw()
+                        .as_slice()
                         .iter()
                         .all(|z| *z == Complex::ZERO);
                     (!zero).then_some((p, q))
@@ -250,7 +250,7 @@ pub(super) fn nothing() -> &'static Expr {
 /// Whether `a` and `b` are the same matrix within `SAME_MATRIX`.
 pub(super) fn same_matrix(a: &Matrix, b: &Matrix) -> bool {
     let mut d2 = 0.0f64;
-    for (x, y) in a.raw().iter().zip(b.raw()) {
+    for (x, y) in a.as_slice().iter().zip(b.as_slice()) {
         d2 += (*x - *y).abs_sqr();
     }
     d2 < SAME_MATRIX
@@ -270,7 +270,7 @@ pub(super) fn check_matrix(a: &Matrix, dim: usize, what: &str) -> Result<(), Err
 
 /// Whether every element of `a` is finite.
 pub(super) fn check_finite(a: &Matrix, what: &str) -> Result<(), Error> {
-    if a.raw().iter().any(|z| !z.is_finite()) {
+    if a.as_slice().iter().any(|z| !z.is_finite()) {
         return Err(Error::InvalidInput(format!(
             "OperatorEvolution: {what} has a non-finite element"
         )));

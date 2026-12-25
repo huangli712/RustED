@@ -6,6 +6,7 @@
 //           constant Hamiltonian: the type, its constructors and accessors
 //
 
+use crate::dense::MatrixExt;
 use std::mem::size_of;
 
 use fir::complex::Complex;
@@ -569,6 +570,7 @@ impl OperatorEvolution {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use fir::rng::{Rng as _, Xorshift64};
 
@@ -619,7 +621,7 @@ mod tests {
     /// The Frobenius norm of the commutator `[a, b]`.
     fn commutator(a: &Matrix, b: &Matrix) -> f64 {
         let c = a.matmul(b).sub(&b.matmul(a));
-        c.raw().iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt()
+        c.as_slice().iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt()
     }
 
     /// `exp(-i h dt)` and its spectrum of the Hermitian `h`.

@@ -6,6 +6,7 @@
 //           period, and the error estimate of a halved step
 //
 
+use crate::dense::MatrixExt;
 use std::f64::consts::TAU;
 
 use fir::complex::Complex;
@@ -47,9 +48,9 @@ pub(super) fn spectrum(u: Matrix, period: f64, dt: f64) -> Result<Floquet, Error
     let tolerance = CLUSTER_FLOOR.max(10.0 * unitarity);
     let hermitian = |a: Complex, b: Complex| -> Matrix {
         let data = u
-            .raw()
+            .as_slice()
             .iter()
-            .zip(adjoint.raw())
+            .zip(adjoint.as_slice())
             .map(|(x, y)| a * *x + b * *y)
             .collect();
         Matrix::from_vec(dim, dim, data)
