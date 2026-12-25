@@ -17,8 +17,7 @@ use crate::ops::Expr;
 use crate::sparse::Csr;
 use crate::thermal::ThermalState;
 use crate::xray::path::Path;
-use crate::xray::rixs::SpectralCurve2D;
-use crate::xray::types::RixsOpts;
+use crate::xray::rixs::{RixsOpts, SpectralCurve2D};
 
 use crate::blocks::check_blocks;
 use crate::lineshape::line;

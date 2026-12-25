@@ -11,9 +11,8 @@ use crate::dense::Matrix;
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::ops::Expr;
-use crate::xray::rixs::SpectralCurve2D;
+use crate::xray::rixs::{RixsOpts, SpectralCurve2D};
 use crate::xray::transient::TransientState;
-use crate::xray::types::RixsOpts;
 
 use crate::lineshape::line;
 use crate::xray::rixs::check;
