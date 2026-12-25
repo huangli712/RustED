@@ -254,7 +254,7 @@ mod tests {
 
     use std::f64::consts::PI;
 
-    use fir::rng::{Rng as _, Xorshift64};
+    use fir::rng::{Rng, Xorshift64};
 
     use fir::math::{linspace, max_abs_diff, max_abs_diff_real};
 

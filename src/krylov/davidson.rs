@@ -711,7 +711,7 @@ mod tests {
 
     use fir::sparse::Csr;
 
-    use fir::rng::Rng as _;
+    use fir::rng::Rng;
 
     use crate::basis::{Charge, Sector};
     use crate::krylov::EigenMethod;

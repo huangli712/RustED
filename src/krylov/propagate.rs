@@ -503,7 +503,7 @@ mod tests {
     use super::*;
 
     use fir::linalg::DenseMat;
-    use fir::rng::{Rng as _, Xorshift64};
+    use fir::rng::{Rng, Xorshift64};
 
     use crate::dense::eigh;
     use crate::testing::{hermitian, product_by};

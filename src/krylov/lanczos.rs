@@ -741,7 +741,7 @@ mod tests {
     use fir::sparse::Csr;
 
     use fir::linalg::slice_norm;
-    use fir::rng::Rng as _;
+    use fir::rng::Rng;
 
     use crate::basis::{Charge, Sector};
     use crate::testing::{diagonal_product, product_by, product_with, supported};

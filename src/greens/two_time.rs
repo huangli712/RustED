@@ -517,7 +517,7 @@ mod tests {
     use crate::dense::MatrixExt;
 
     use fir::linalg::DenseMat;
-    use fir::rng::{Rng as _, Xorshift64};
+    use fir::rng::{Rng, Xorshift64};
 
     use crate::krylov::EigensolverOpts;
 

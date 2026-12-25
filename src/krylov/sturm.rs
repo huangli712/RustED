@@ -52,7 +52,7 @@ mod tests {
 
     use fir::complex::Complex;
     use fir::linalg::DenseMat;
-    use fir::rng::{Rng as _, Xorshift64};
+    use fir::rng::{Rng, Xorshift64};
 
     use crate::dense::eigh;
 

@@ -576,7 +576,7 @@ pub(crate) fn tridiagonalize_free(
 mod tests {
     use super::*;
 
-    use fir::rng::{Rng as _, Xorshift64};
+    use fir::rng::{Rng, Xorshift64};
 
     use fir::math::max_abs_diff_rel;
 
