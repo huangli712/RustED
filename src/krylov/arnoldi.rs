@@ -7,10 +7,10 @@
 //
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use fir::linalg::{slice_dotc, slice_norm};
 
-use crate::dense::Matrix;
 use crate::error::Error;
 
 use crate::krylov::tridiagonal::image;
@@ -34,7 +34,7 @@ pub(super) struct Arnoldi {
     basis: Vec<Vec<Complex>>,
 
     /// The upper Hessenberg matrix `H_k`.
-    hessenberg: Matrix,
+    hessenberg: DenseMat,
 
     /// The norm `h` of the direction that leaves the basis, zero when the
     /// basis spans an invariant subspace.
@@ -173,7 +173,7 @@ where
         v = w;
     }
     let k = basis.len();
-    let mut hessenberg = Matrix::zeros_shape(k, k);
+    let mut hessenberg = DenseMat::zeros_shape(k, k);
     for (i, row) in entries.iter().enumerate().take(k) {
         for (j, &entry) in row.iter().enumerate().take(k) {
             hessenberg.set(i, j, entry);
@@ -197,9 +197,9 @@ where
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` when a pivot is below `SINGULAR`.
-fn solve_shifted(h: &Matrix, z: Complex, rhs: Complex) -> Result<Vec<Complex>, Error> {
+fn solve_shifted(h: &DenseMat, z: Complex, rhs: Complex) -> Result<Vec<Complex>, Error> {
     let k = h.nrows();
-    let mut work = Matrix::zeros_shape(k, k);
+    let mut work = DenseMat::zeros_shape(k, k);
     for i in 0..k {
         for j in 0..k {
             work.set(i, j, -h.get(i, j));
@@ -271,7 +271,7 @@ mod tests {
     /// pivoting, a way apart from the elimination of the module: the
     /// factors in place under and above the diagonal, the forward and the
     /// backward substitution.
-    fn lu(a: &Matrix, b: &[Complex], z: Complex) -> Vec<Complex> {
+    fn lu(a: &DenseMat, b: &[Complex], z: Complex) -> Vec<Complex> {
         let n = a.nrows();
         let mut m: Vec<Vec<Complex>> = (0..n)
             .map(|i| {
@@ -321,7 +321,7 @@ mod tests {
     }
 
     /// The true residual `|b - (z - a) x|`.
-    fn residual(a: &Matrix, b: &[Complex], z: Complex, x: &[Complex]) -> f64 {
+    fn residual(a: &DenseMat, b: &[Complex], z: Complex, x: &[Complex]) -> f64 {
         let hx = product_by(a)(x).expect("the product");
         b.iter()
             .zip(x)
@@ -332,8 +332,8 @@ mod tests {
     }
 
     /// The diagonal operator `0.1 diag(0, ..., n - 1)`.
-    fn ladder(n: usize) -> Matrix {
-        let mut a = Matrix::zeros(n);
+    fn ladder(n: usize) -> DenseMat {
+        let mut a = DenseMat::zeros(n);
         for i in 0..n {
             a.set(i, i, Complex::from(0.1 * i as f64));
         }
@@ -342,7 +342,7 @@ mod tests {
 
     /// A random Hermitian operator, the vector `b` and three shifts, the
     /// second one in the lower half plane.
-    fn hermitian_case() -> (Matrix, Vec<Complex>, [Complex; 3]) {
+    fn hermitian_case() -> (DenseMat, Vec<Complex>, [Complex; 3]) {
         let mut rng = Xorshift64::new(2026_1210);
         let a = hermitian(60, false, &mut rng);
         let b = random(60, &mut rng);
@@ -445,7 +445,7 @@ mod tests {
     /// solution is the exact one and its true residual is zero.
     #[test]
     fn an_invariant_subspace_ends_the_recursion() {
-        fn block(a: &mut Matrix, rng: &mut Xorshift64, lo: usize, hi: usize) {
+        fn block(a: &mut DenseMat, rng: &mut Xorshift64, lo: usize, hi: usize) {
             for i in lo..hi {
                 for j in lo..hi {
                     a.set(
@@ -457,7 +457,7 @@ mod tests {
             }
         }
         let mut rng = Xorshift64::new(7);
-        let mut a = Matrix::zeros(6);
+        let mut a = DenseMat::zeros(6);
         block(&mut a, &mut rng, 0, 3);
         block(&mut a, &mut rng, 3, 6);
         let mut b = vec![Complex::ZERO; 6];
@@ -487,7 +487,7 @@ mod tests {
     #[test]
     fn the_breakdown_follows_the_scale_of_the_operator() {
         let mut rng = Xorshift64::new(7);
-        let mut a = Matrix::zeros(6);
+        let mut a = DenseMat::zeros(6);
         for i in 0..3 {
             for j in 0..3 {
                 a.set(
@@ -693,9 +693,9 @@ mod tests {
     /// elimination with partial pivoting on the whole matrix, whatever its
     /// form: the reference of `solve_shifted`, which uses the Hessenberg
     /// form of `H`.
-    fn gauss_jordan(h: &Matrix, z: Complex, rhs: Complex) -> Result<Vec<Complex>, Error> {
+    fn gauss_jordan(h: &DenseMat, z: Complex, rhs: Complex) -> Result<Vec<Complex>, Error> {
         let k = h.nrows();
-        let mut work = Matrix::zeros_shape(k, k);
+        let mut work = DenseMat::zeros_shape(k, k);
         for i in 0..k {
             for j in 0..k {
                 let entry = if i == j {
@@ -754,7 +754,7 @@ mod tests {
     fn the_hessenberg_solve_is_the_full_elimination() {
         let mut rng = Xorshift64::new(0x5A17F);
         for &k in &[1usize, 2, 3, 7, 16, 60] {
-            let mut h = Matrix::zeros_shape(k, k);
+            let mut h = DenseMat::zeros_shape(k, k);
             for row in 0..k {
                 for column in row.saturating_sub(1)..k {
                     h.set(
@@ -798,7 +798,7 @@ mod tests {
         // a pivot of zero, then one of `1e-200`, above an entry of one: the
         // rows are compared, and the full elimination is the reference
         for diagonal in [0.0, 1e-200] {
-            let mut h = Matrix::zeros_shape(2, 2);
+            let mut h = DenseMat::zeros_shape(2, 2);
             h.set(0, 0, Complex::from(diagonal));
             h.set(0, 1, Complex::ONE);
             h.set(1, 0, Complex::ONE);
@@ -815,7 +815,7 @@ mod tests {
         }
         // the shift on the first diagonal entry leaves a column of zeros
         // below a zero pivot
-        let mut h = Matrix::zeros_shape(2, 2);
+        let mut h = DenseMat::zeros_shape(2, 2);
         for (at, value) in [(0, 1.0), (1, 1.0), (3, 2.0)] {
             h.set(at / 2, at % 2, Complex::from(value));
         }

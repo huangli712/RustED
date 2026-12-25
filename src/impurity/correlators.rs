@@ -10,12 +10,12 @@
 use std::cell::Cell;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use fir::linalg::{slice_dotc, slice_norm};
 
 use crate::basis::{FactorId, Sector, Space};
 use crate::blocks::BlockBasis;
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::impurity::lanczos::{LanczosReport, LanczosSolver};
 use crate::krylov::ArnoldiOpts;
@@ -29,7 +29,7 @@ use crate::ops::apply_elem;
 /// What `correlators` returns: `G` on the Matsubara points, `G` on the
 /// points of the real axis, the occupations of the modes and the report
 /// of the searches.
-type Correlators = (Vec<Matrix>, Vec<Matrix>, Vec<f64>, LanczosReport);
+type Correlators = (Vec<DenseMat>, Vec<DenseMat>, Vec<f64>, LanczosReport);
 
 /// The block holding the images of the states of the sector `from`
 /// under the operator `elem`: the block of the image of the first state
@@ -128,7 +128,7 @@ pub(super) fn correlators(
             )
         }
     };
-    let blank = || vec![Matrix::zeros_shape(orbitals, orbitals); count + points];
+    let blank = || vec![DenseMat::zeros_shape(orbitals, orbitals); count + points];
     // `G` over the Matsubara points then the real points, and
     // `conj(G_ba(conj z))` beside it
     let (mut g, mut mirrored) = (blank(), blank());

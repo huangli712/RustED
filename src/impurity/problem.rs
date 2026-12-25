@@ -8,10 +8,10 @@
 
 use crate::dense::MatrixExt;
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::{Factor, FactorId, Space, Spin};
 use crate::bath::{Bath, MatrixBath};
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::impurity::types::{BathMethod, ImpurityInput};
 use crate::ops::{Elem, Expr};
@@ -68,14 +68,14 @@ pub(super) fn check(input: &ImpurityInput) -> Result<bool, Error> {
             ));
         }
     }
-    let shape = |matrix: &Matrix| matrix.nrows() == orbitals && matrix.ncols() == orbitals;
+    let shape = |matrix: &DenseMat| matrix.nrows() == orbitals && matrix.ncols() == orbitals;
     if input.delta_iw.is_empty() || !input.delta_iw.iter().all(shape) {
         return Err(Error::InvalidInput(format!(
             "impurity solver: one {orbitals} x {orbitals} hybridization matrix per Matsubara index"
         )));
     }
-    if !input.delta_iw.iter().all(Matrix::is_finite)
-        || !input.delta_tau.iter().all(Matrix::is_finite)
+    if !input.delta_iw.iter().all(DenseMat::is_finite)
+        || !input.delta_tau.iter().all(DenseMat::is_finite)
     {
         return Err(Error::InvalidInput(
             "impurity solver: the hybridization function must be finite".to_owned(),
@@ -322,18 +322,18 @@ mod tests {
     fn a_bath_is_read_off_the_axis_it_is_fitted_on() {
         let (space, modes) = hubbard_site();
         let (beta, n) = (10.0, 128usize);
-        let zero = Matrix::zeros(2);
+        let zero = DenseMat::zeros(2);
         let delta_iw = vec![zero.clone(); 16];
         let empty = vec![zero.clone(); n];
         // the hybridization of a level of the energy `0.5` and of the
         // weight `0.8` in imaginary time,
         // `- w exp(-eps tau) / (1 + exp(-beta eps))`
         let taus: Vec<f64> = (0..n).map(|j| beta * (j as f64 + 0.5) / n as f64).collect();
-        let given: Vec<Matrix> = taus
+        let given: Vec<DenseMat> = taus
             .iter()
             .map(|&tau| {
                 let value = -0.8 * (-0.5 * tau).exp() / (1.0 + (-5.0f64).exp());
-                let mut matrix = Matrix::zeros(2);
+                let mut matrix = DenseMat::zeros(2);
                 matrix.set(0, 0, Complex::from(value));
                 matrix.set(1, 1, Complex::from(value));
                 matrix

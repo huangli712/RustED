@@ -51,9 +51,8 @@ mod tests {
     use super::*;
 
     use fir::complex::Complex;
+    use fir::linalg::DenseMat;
     use fir::rng::{Rng as _, Xorshift64};
-
-    use crate::dense::Matrix;
 
     use crate::dense::eigh;
 
@@ -65,7 +64,7 @@ mod tests {
         for k in [1usize, 2, 3, 10, 30] {
             let alphas: Vec<f64> = (0..k).map(|_| 4.0 * rng.next_f64() - 2.0).collect();
             let betas: Vec<f64> = (0..k.saturating_sub(1)).map(|_| rng.next_f64()).collect();
-            let mut t = Matrix::zeros(k);
+            let mut t = DenseMat::zeros(k);
             for (j, &alpha) in alphas.iter().enumerate() {
                 t.set(j, j, Complex::from(alpha));
                 if j > 0 {

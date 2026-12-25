@@ -5,8 +5,9 @@
 // Purpose : the options and the channel types of the Green's functions
 //
 
+use fir::linalg::DenseMat;
+
 use crate::basis::FactorId;
-use crate::dense::Matrix;
 use crate::krylov::EigensolverOpts;
 
 use crate::budget::{DENSE_BUDGET, VECTOR_BUDGET};
@@ -95,7 +96,7 @@ pub(super) struct Pair {
     /// Per channel, the kernel `<m|F_a|n><n|F_b|m>` of the Lehmann sum:
     /// `None` for a channel the pair does not both link or whose kernel
     /// vanishes on it, no element being kept for it.
-    pub(super) kernels: Vec<Option<Matrix>>,
+    pub(super) kernels: Vec<Option<DenseMat>>,
 }
 
 /// Options of the single-particle Lehmann representation.

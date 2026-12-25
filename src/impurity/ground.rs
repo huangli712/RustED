@@ -7,10 +7,10 @@
 //
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 use fir::rng::{Lcg, Rng as _};
 
 use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::impurity::problem::ImpurityProblem;
 use crate::impurity::{ImpurityInput, ImpurityOutput, ImpuritySolver};
@@ -105,8 +105,8 @@ impl ImpuritySolver for GroundStateSolver {
         let orbitals = input.modes.len();
         let count = input.delta_iw.len();
         let mut occupations = vec![0.0; orbitals];
-        let mut g = vec![Matrix::zeros_shape(orbitals, orbitals); count];
-        let mut ret = vec![Matrix::zeros_shape(orbitals, orbitals); input.omega.len()];
+        let mut g = vec![DenseMat::zeros_shape(orbitals, orbitals); count];
+        let mut ret = vec![DenseMat::zeros_shape(orbitals, orbitals); input.omega.len()];
         // the points of the two axes, `z` and the axis with the index of
         // its matrix
         let points: Vec<(Complex, usize, usize)> = (0..count)
@@ -474,9 +474,9 @@ mod tests {
         };
         let output = solve_impurity(&input).expect("solution");
         assert!((output.occupations[0] - 1.0).abs() < 1e-12);
-        let pole: Vec<Matrix> = (0..n)
+        let pole: Vec<DenseMat> = (0..n)
             .map(|k| {
-                let mut matrix = Matrix::zeros_shape(1, 1);
+                let mut matrix = DenseMat::zeros_shape(1, 1);
                 matrix.set(
                     0,
                     0,
@@ -486,9 +486,9 @@ mod tests {
             })
             .collect();
         assert!(matrices_agree(&output.g_iw, &pole, 1e-12));
-        let level: Vec<Matrix> = (0..n)
+        let level: Vec<DenseMat> = (0..n)
             .map(|_| {
-                let mut matrix = Matrix::zeros_shape(1, 1);
+                let mut matrix = DenseMat::zeros_shape(1, 1);
                 matrix.set(0, 0, Complex::from(-1.0));
                 matrix
             })
@@ -625,10 +625,10 @@ mod tests {
         let (eps1, eps2, t) = (-0.2, 0.4, 0.3);
         let (v1, v2) = (0.7f64.sqrt(), 0.4f64.sqrt());
         let (space, ids) = modes(2);
-        let delta: Vec<Matrix> = (0..n)
+        let delta: Vec<DenseMat> = (0..n)
             .map(|k| {
                 let z = Complex::new(0.0, iomega(beta, k as i64));
-                let mut matrix = Matrix::zeros_shape(2, 2);
+                let mut matrix = DenseMat::zeros_shape(2, 2);
                 matrix.set(0, 0, Complex::from(v1 * v1) / (z - Complex::from(-1.0)));
                 matrix.set(1, 1, Complex::from(v2 * v2) / (z - Complex::from(2.0)));
                 matrix
@@ -667,7 +667,7 @@ mod tests {
         assert!(matrices_agree(&ground.g_iw, &spectrum.g_iw, 1e-10));
         assert!(matrices_agree(&ground.sigma_iw, &spectrum.sigma_iw, 1e-10));
         // `(i omega + mu - h - Delta) G = 1` with `h = [[eps1, t], [t, eps2]]`
-        let exact: Vec<Matrix> = (0..n)
+        let exact: Vec<DenseMat> = (0..n)
             .map(|k| {
                 let z = Complex::new(0.0, iomega(beta, k as i64)) + Complex::from(mu);
                 let (a, d) = (
@@ -675,7 +675,7 @@ mod tests {
                     z - Complex::from(eps2) - delta[k].get(1, 1),
                 );
                 let determinant = a * d - hop * hop;
-                let mut green = Matrix::zeros_shape(2, 2);
+                let mut green = DenseMat::zeros_shape(2, 2);
                 green.set(0, 0, d / determinant);
                 green.set(1, 1, a / determinant);
                 green.set(0, 1, hop / determinant);
@@ -685,7 +685,7 @@ mod tests {
             .collect();
         assert!(matrices_agree(&ground.g_iw, &exact, 1e-10));
         // the exact occupations from the single-particle levels
-        let mut single = Matrix::zeros_shape(4, 4);
+        let mut single = DenseMat::zeros_shape(4, 4);
         single.set(0, 0, Complex::from(eps1 - mu));
         single.set(1, 1, Complex::from(eps2 - mu));
         single.set(0, 1, hop);
@@ -716,10 +716,10 @@ mod tests {
         let (space, ids) = hubbard_site();
         // a bath of three levels per spin, away from the Fermi level
         let levels = [(-1.6, 0.3), (-0.3, 0.4), (0.9, 0.3)];
-        let delta: Vec<Matrix> = (0..n)
+        let delta: Vec<DenseMat> = (0..n)
             .map(|k| {
                 let z = Complex::new(0.0, iomega(beta, k as i64));
-                let mut matrix = Matrix::zeros_shape(2, 2);
+                let mut matrix = DenseMat::zeros_shape(2, 2);
                 for a in 0..2 {
                     let sum = levels.iter().fold(Complex::ZERO, |acc, &(eps, w)| {
                         acc + Complex::from(w) / (z - Complex::from(eps))
@@ -802,9 +802,9 @@ mod tests {
         // one half
         let output = solve_impurity(&input).expect("solution");
         assert!((output.occupations[0] - 0.5).abs() < 1e-12);
-        let pole: Vec<Matrix> = (0..n)
+        let pole: Vec<DenseMat> = (0..n)
             .map(|k| {
-                let mut matrix = Matrix::zeros_shape(1, 1);
+                let mut matrix = DenseMat::zeros_shape(1, 1);
                 matrix.set(
                     0,
                     0,
@@ -865,10 +865,10 @@ mod tests {
         // the data cannot tell a level at `|eps| = 4` from its neighbours
         let grid = uniform_grid(-4.0, 4.0, 9).expect("grid");
         let (space, ids) = hubbard_site();
-        let delta: Vec<Matrix> = (0..n)
+        let delta: Vec<DenseMat> = (0..n)
             .map(|k| {
                 let z = Complex::new(0.0, iomega(beta, k as i64));
-                let mut matrix = Matrix::zeros_shape(2, 2);
+                let mut matrix = DenseMat::zeros_shape(2, 2);
                 for a in 0..2 {
                     let (mut sum, mut weight) = (Complex::ZERO, 0.0);
                     for level in 0..9 {

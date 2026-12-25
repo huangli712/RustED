@@ -230,11 +230,10 @@ fn solve_with<R>(
 mod tests {
     use super::*;
 
+    use fir::linalg::DenseMat;
     use fir::rng::Xorshift64;
 
     use fir::math::max_abs_diff_rel;
-
-    use crate::dense::Matrix;
 
     use super::super::types::ResolventOpts;
 
@@ -291,7 +290,7 @@ mod tests {
     }
 
     /// `(z - A)^-1 b` by the dense spectral decomposition.
-    fn dense(a: &Matrix, b: &[Complex], z: Complex) -> Vec<Complex> {
+    fn dense(a: &DenseMat, b: &[Complex], z: Complex) -> Vec<Complex> {
         let (values, vectors) = eigh(a).expect("eigh");
         let n = a.nrows();
         (0..n)
@@ -308,7 +307,7 @@ mod tests {
     }
 
     /// `b - (z - A) x`.
-    fn residual(a: &Matrix, b: &[Complex], z: Complex, x: &[Complex]) -> Vec<Complex> {
+    fn residual(a: &DenseMat, b: &[Complex], z: Complex, x: &[Complex]) -> Vec<Complex> {
         (0..a.nrows())
             .map(|r| {
                 let row: Complex = (0..a.ncols()).map(|c| a.get(r, c) * x[c]).sum();
@@ -318,7 +317,7 @@ mod tests {
     }
 
     /// A matrix of a wide spectrum, `60` by `60`, and a right-hand side.
-    fn wide() -> (Matrix, Vec<Complex>) {
+    fn wide() -> (DenseMat, Vec<Complex>) {
         let mut rng = Xorshift64::new(2026_1209);
         let a = hermitian(60, false, &mut rng);
         let b = random(60, &mut rng);

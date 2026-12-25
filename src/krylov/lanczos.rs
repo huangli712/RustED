@@ -7,11 +7,11 @@
 //
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 use fir::rng::Xorshift64;
 
 use fir::linalg::{random_unit_vector, slice_dotc, slice_normalize};
 
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::krylov::Product;
 use crate::krylov::admission::{Capacity, Found, Shape, Tally};
@@ -176,7 +176,7 @@ impl Pass<'_> {
                     || full);
             // the spectrum of the projection at the last check, for the
             // thick restart
-            let mut spectrum: Option<(Vec<f64>, Matrix)> = None;
+            let mut spectrum: Option<(Vec<f64>, DenseMat)> = None;
             if due {
                 // the boundaries where no pair is screened: the basis is
                 // full, the last step broke down, or the run ends here
@@ -373,7 +373,7 @@ struct Verdict {
     worst: f64,
 
     /// The spectrum of the projection, for the thick restart.
-    spectrum: (Vec<f64>, Matrix),
+    spectrum: (Vec<f64>, DenseMat),
 }
 
 /// The `opts.n_eigen` lowest eigenpairs `H v = theta v` of the
@@ -636,9 +636,9 @@ fn pass(
 /// matrix of the `alphas` and the `betas`, and the arrow of a thick
 /// restart, `couplings[j]` between the retained Ritz vector `j` and the
 /// first vector after the retained ones.
-fn projection(alphas: &[f64], betas: &[f64], couplings: &[Complex]) -> Matrix {
+fn projection(alphas: &[f64], betas: &[f64], couplings: &[Complex]) -> DenseMat {
     let k = alphas.len();
-    let mut t = Matrix::zeros(k);
+    let mut t = DenseMat::zeros(k);
     for (j, &alpha) in alphas.iter().enumerate() {
         t.set(j, j, Complex::from(alpha));
         if j > 0 {
@@ -657,7 +657,7 @@ fn projection(alphas: &[f64], betas: &[f64], couplings: &[Complex]) -> Matrix {
 /// Whether the `i`-th eigenpair of the spectrum `(thetas, y)` of `t` is
 /// exact: `|t y - theta y|` at most `1e-12` of the Frobenius norm of
 /// `t`.
-fn eigen_pair_is_exact(t: &Matrix, y: &Matrix, i: usize, theta: f64) -> bool {
+fn eigen_pair_is_exact(t: &DenseMat, y: &DenseMat, i: usize, theta: f64) -> bool {
     let k = t.nrows();
     let mut norm = 0.0f64;
     let mut error = 0.0f64;
@@ -690,7 +690,7 @@ fn ritz(
     n_eigen: usize,
 ) -> Result<Eigenpairs, Error> {
     let k = alphas.len();
-    let mut t = Matrix::zeros(k);
+    let mut t = DenseMat::zeros(k);
     for (j, &alpha) in alphas.iter().enumerate() {
         t.set(j, j, Complex::from(alpha));
         if j > 0 {
@@ -810,7 +810,7 @@ mod tests {
     }
 
     /// The `n_eigen` lowest eigenpairs of the dense matrix `a`.
-    fn dense_lowest(a: &Matrix, n_eigen: usize) -> (Vec<f64>, Vec<Vec<Complex>>) {
+    fn dense_lowest(a: &DenseMat, n_eigen: usize) -> (Vec<f64>, Vec<Vec<Complex>>) {
         let (w, v) = eigh(a).expect("eigh");
         let eigenvalues: Vec<f64> = w.iter().take(n_eigen).copied().collect();
         let eigenvectors: Vec<Vec<Complex>> = (0..n_eigen)
@@ -911,7 +911,7 @@ mod tests {
                     });
                 }
             }
-            let matrix = Matrix::from_vec(3, 3, data);
+            let matrix = DenseMat::from_vec(3, 3, data);
             let product = product_by(&matrix);
             let mut known: Vec<Vec<Complex>> = Vec::new();
             for &level in &expected {
@@ -931,7 +931,7 @@ mod tests {
         }
         // a wrong deflation vector, the whole space deflated and a start
         // inside the deflated subspace are refused
-        let identity = Matrix::identity(3);
+        let identity = DenseMat::identity(3);
         let product = product_by(&identity);
         let whole: Vec<Vec<Complex>> = (0..3)
             .map(|i| {
@@ -960,7 +960,7 @@ mod tests {
     #[test]
     fn a_shallow_krylov_space_accepts_nothing() {
         let diagonal = || {
-            let mut a = Matrix::zeros(2);
+            let mut a = DenseMat::zeros(2);
             a.set(0, 0, Complex::from(3.0));
             product_with(a)
         };
@@ -1209,7 +1209,7 @@ mod tests {
     }
 
     /// The product by the dense matrix `a`.
-    fn dense_lowest_product(a: &Matrix, x: &[Complex]) -> Result<Vec<Complex>, Error> {
+    fn dense_lowest_product(a: &DenseMat, x: &[Complex]) -> Result<Vec<Complex>, Error> {
         let mut y = vec![Complex::ZERO; a.nrows()];
         for (i, y_i) in y.iter_mut().enumerate() {
             for (j, &x_j) in x.iter().enumerate() {
@@ -1589,14 +1589,14 @@ mod tests {
     /// A block diagonal operator: an invariant subspace on the first
     /// `inside` coordinates whose eigenvalues lie at least `0.1` above
     /// the lowest one of the complement, with that lowest one.
-    fn block_diagonal(inside: usize, outside: usize, rng: &mut Xorshift64) -> (Matrix, f64) {
+    fn block_diagonal(inside: usize, outside: usize, rng: &mut Xorshift64) -> (DenseMat, f64) {
         let complement = hermitian(outside, false, rng);
         let highest = eigh(&complement).expect("eigh").0[outside - 1];
         let block = hermitian(inside, false, rng);
         let lowest = eigh(&block).expect("eigh").0[0];
         let shift = highest + 0.5 - lowest;
         let dim = inside + outside;
-        let mut a = Matrix::zeros(dim);
+        let mut a = DenseMat::zeros(dim);
         for r in 0..dim {
             for c in 0..dim {
                 let value = if r < inside && c < inside {
@@ -1784,7 +1784,7 @@ mod tests {
                 .collect())
         };
         // the dense spectrum: `1.9` on `u`, `2.0` beside it
-        let mut dense = Matrix::zeros(dim);
+        let mut dense = DenseMat::zeros(dim);
         for r in 0..dim {
             for c in 0..dim {
                 dense.set(r, c, u[r] * u[c].conj() * Complex::from(-0.1));

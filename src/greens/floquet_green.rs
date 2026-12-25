@@ -14,10 +14,10 @@ use std::f64::consts::TAU;
 use std::mem::size_of;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::{Factor, FactorId, Sector, Space};
 use crate::blocks::BlockBasis;
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::greens::floquet_state::{FloquetGreenOpts, FloquetState};
 use crate::lineshape::Broadening;
@@ -104,7 +104,7 @@ pub struct FloquetGreen {
     /// The micromotion `m^{(n)}_{BA} = <u_B^{(n)}| c |u_A^{(n)}>`, per
     /// mode, per photon index `n + photons`, a matrix of rows `B` and
     /// columns `A`.
-    micromotion: Vec<Vec<Matrix>>,
+    micromotion: Vec<Vec<DenseMat>>,
 
     /// The occupation `<c^dag c>` of every mode at the step times of the
     /// period, over the state.
@@ -112,7 +112,7 @@ pub struct FloquetGreen {
 
     /// The state over the Floquet states, `rho_{AA'} = <u_A| rho |u_A'>`,
     /// Hermitian and block diagonal over the multiplets, its trace one.
-    density: Matrix,
+    density: DenseMat,
 
     /// The pairs `(A, A')` of one multiplet of a density not zero.
     pairs: Vec<(usize, usize)>,
@@ -127,12 +127,12 @@ fn walk(
     space: &Space,
     layout: &Layout,
     hamiltonians: &[Expr],
-    states: &Matrix,
+    states: &DenseMat,
     dt: f64,
-    mut visit: impl FnMut(usize, &Matrix, &Matrix),
+    mut visit: impl FnMut(usize, &DenseMat, &DenseMat),
 ) -> Result<(), Error> {
     let all = Sector::new(space, &[])?;
-    let mut cumulative = Matrix::identity(states.nrows());
+    let mut cumulative = DenseMat::identity(states.nrows());
     for (k, hamiltonian) in hamiltonians.iter().enumerate() {
         let m = hamiltonian.assemble(space, &all, &all, k as f64 * dt)?;
         visit(k, &cumulative.matmul(states), &m);
@@ -260,7 +260,7 @@ pub fn floquet_green(
         .saturating_add(modes.len().saturating_mul(steps) * size_of::<f64>());
     ensure(bytes, opts.budget)?;
     let all = Sector::new(space, &[])?;
-    let ops: Vec<Matrix> = modes
+    let ops: Vec<DenseMat> = modes
         .iter()
         .map(|id| {
             Expr::new(Complex::ONE, vec![Elem::Annihilate(*id)]).assemble(space, &all, &all, 0.0)
@@ -319,7 +319,7 @@ pub fn floquet_green(
     let end = |multiplet: usize| heads.get(multiplet + 1).copied().unwrap_or(dim);
 
     // the Fourier components of every Floquet mode
-    let mut components: Vec<Matrix> = (0..count).map(|_| Matrix::zeros(dim)).collect();
+    let mut components: Vec<DenseMat> = (0..count).map(|_| DenseMat::zeros(dim)).collect();
     walk(
         space,
         &layout,
@@ -376,7 +376,7 @@ pub fn floquet_green(
 
     // the state over the Floquet states, `rho_{AA'} = <u_A| rho |u_A'>`,
     // block diagonal over the multiplets
-    let mut density = Matrix::zeros(dim);
+    let mut density = DenseMat::zeros(dim);
     match state {
         FloquetState::Prepared { h0, beta } => {
             let (levels, vectors) = eigh(&h0.assemble(space, &all, &all, 0.0)?)?;
@@ -427,9 +427,9 @@ pub fn floquet_green(
     }
 
     // the micromotion and the occupations at the step times
-    let mut micromotion: Vec<Vec<Matrix>> = ops
+    let mut micromotion: Vec<Vec<DenseMat>> = ops
         .iter()
-        .map(|_| (0..count).map(|_| Matrix::zeros(dim)).collect())
+        .map(|_| (0..count).map(|_| DenseMat::zeros(dim)).collect())
         .collect();
     let mut instants: Vec<Vec<f64>> = vec![vec![0.0; steps]; ops.len()];
     if !ops.is_empty() {
@@ -505,7 +505,7 @@ pub fn floquet_green(
 
 impl FloquetGreen {
     /// The micromotion of a mode: `None` for a mode not resolved.
-    fn resolved(&self, a: usize) -> Result<&[Matrix], Error> {
+    fn resolved(&self, a: usize) -> Result<&[DenseMat], Error> {
         self.micromotion
             .get(a)
             .map(|mode| mode.as_slice())
@@ -832,15 +832,15 @@ mod tests {
     /// `|u_A(t)> = sum_nu e^{i nu om t} |A_nu>` in the rows
     /// `nu + photons`.
     fn sambe(
-        h0: &Matrix,
-        plus: &Matrix,
-        minus: &Matrix,
+        h0: &DenseMat,
+        plus: &DenseMat,
+        minus: &DenseMat,
         ohm: f64,
         photons: usize,
-    ) -> (Vec<f64>, Matrix) {
+    ) -> (Vec<f64>, DenseMat) {
         let dim = h0.nrows();
         let count = 2 * photons + 1;
-        let mut hf = Matrix::zeros(dim * count);
+        let mut hf = DenseMat::zeros(dim * count);
         for k in 0..count {
             let n = k as f64 - photons as f64;
             for a in 0..dim {
@@ -886,7 +886,7 @@ mod tests {
     /// every Floquet state.
     struct Sambe {
         levels: Vec<f64>,
-        vectors: Matrix,
+        vectors: DenseMat,
         dim: usize,
         ohm: f64,
         photons: usize,
@@ -898,7 +898,7 @@ mod tests {
     }
 
     impl Sambe {
-        fn new(h0: &Matrix, plus: &Matrix, minus: &Matrix, ohm: f64, photons: usize) -> Self {
+        fn new(h0: &DenseMat, plus: &DenseMat, minus: &DenseMat, ohm: f64, photons: usize) -> Self {
             let (levels, vectors) = sambe(h0, plus, minus, ohm, photons);
             let dim = h0.nrows();
             let central = |k: usize| -> f64 {
@@ -955,7 +955,7 @@ mod tests {
 
         /// The state `density` over the principal replicas scaled to the
         /// trace one.
-        fn normalize(&self, mut density: Matrix) -> Matrix {
+        fn normalize(&self, mut density: DenseMat) -> DenseMat {
             let total: f64 = (0..self.dim).map(|a| density.get(a, a).re).sum();
             for a in 0..self.dim {
                 for b in 0..self.dim {
@@ -968,10 +968,10 @@ mod tests {
         /// The Floquet-Gibbs state at the inverse temperature `beta` over
         /// the principal replicas, the quasi-energies in the zone of
         /// `reference`: diagonal, the weights `e^{-beta eps} / Z`.
-        fn gibbs(&self, reference: f64, beta: f64) -> Matrix {
+        fn gibbs(&self, reference: f64, beta: f64) -> DenseMat {
             let zone = self.zone(reference);
             let lowest = zone.iter().cloned().fold(f64::INFINITY, f64::min);
-            let mut density = Matrix::zeros(self.dim);
+            let mut density = DenseMat::zeros(self.dim);
             for (a, &e) in zone.iter().enumerate() {
                 density.set(a, a, Complex::from((-beta * (e - lowest)).exp()));
             }
@@ -985,10 +985,10 @@ mod tests {
         /// bare state `l`, a state of the component `nu = 0`,
         /// overlapping the sum of the components of the principal
         /// replica; zero between two multiplets.
-        fn prepared(&self, levels: &[f64], vectors: &Matrix, beta: f64) -> Matrix {
+        fn prepared(&self, levels: &[f64], vectors: &DenseMat, beta: f64) -> DenseMat {
             let lowest = levels.iter().cloned().fold(f64::INFINITY, f64::min);
             // `[l, A]` is `<l|u_A(0)>`
-            let mut overlaps = Matrix::zeros_shape(levels.len(), self.dim);
+            let mut overlaps = DenseMat::zeros_shape(levels.len(), self.dim);
             for l in 0..levels.len() {
                 for (a, &k) in self.origins.iter().enumerate() {
                     let mut overlap = Complex::ZERO;
@@ -1001,7 +1001,7 @@ mod tests {
                     overlaps.set(l, a, overlap);
                 }
             }
-            let mut density = Matrix::zeros(self.dim);
+            let mut density = DenseMat::zeros(self.dim);
             for (start, end) in self.multiplets() {
                 for a in start..end {
                     for b in start..end {
@@ -1031,7 +1031,7 @@ mod tests {
             &self,
             space: &Space,
             mode: FactorId,
-            density: &Matrix,
+            density: &DenseMat,
             omega: &[f64],
             shape: Broadening,
         ) -> Vec<f64> {
@@ -1041,9 +1041,9 @@ mod tests {
                 &Expr::new(Complex::ONE, vec![Elem::Annihilate(mode)]),
             );
             // the component `nu` of the principal replicas
-            let parts: Vec<Matrix> = (0..count)
+            let parts: Vec<DenseMat> = (0..count)
                 .map(|k| {
-                    let mut part = Matrix::zeros_shape(self.dim, self.origins.len());
+                    let mut part = DenseMat::zeros_shape(self.dim, self.origins.len());
                     for (column, &origin) in self.origins.iter().enumerate() {
                         for i in 0..self.dim {
                             part.set(i, column, self.vectors.get(k * self.dim + i, origin));
@@ -1069,7 +1069,7 @@ mod tests {
                         data[slot] += *value;
                     }
                 }
-                let links = Matrix::from_vec(self.dim, self.dim, data);
+                let links = DenseMat::from_vec(self.dim, self.dim, data);
                 let photon = n as f64 * self.ohm;
                 for (start, end) in self.multiplets() {
                     for a in start..end {
@@ -1614,7 +1614,7 @@ mod tests {
         // of the multiplets: on the multiplet `m`, `|phi><phi|` of
         // `phi(A) = (A + 1) e^{i (A + 1) / 3}` scaled to one
         let number = green.multiplets[dim - 1] + 1;
-        let mut density = Matrix::zeros(dim);
+        let mut density = DenseMat::zeros(dim);
         for m in 0..number {
             let members: Vec<usize> = (0..dim).filter(|&x| green.multiplets[x] == m).collect();
             let norm: f64 = members.iter().map(|&x| ((x + 1) * (x + 1)) as f64).sum();
@@ -1658,12 +1658,12 @@ mod tests {
         // Floquet states at `t = 0`
         let layout = Layout::new(&blocks, &space).expect("the layout");
         let hamiltonians = midpoint_steps(steps, dt, driven(t, a, u, mu, ohm));
-        let mut propagators = vec![Matrix::identity(dim); steps];
+        let mut propagators = vec![DenseMat::identity(dim); steps];
         walk(
             &space,
             &layout,
             &hamiltonians,
-            &Matrix::identity(dim),
+            &DenseMat::identity(dim),
             dt,
             |k, x, _| {
                 if k > 0 {
@@ -1676,16 +1676,16 @@ mod tests {
             .expect("the Floquet states")
             .states;
         // the propagators `W(t, 0)` up to four periods: `U(T)^m W_k`
-        let mut phases = Matrix::zeros(dim);
+        let mut phases = DenseMat::zeros(dim);
         for (a, &e) in green.energies.iter().enumerate() {
             phases.set(a, a, Complex::from_polar(1.0, -e * period));
         }
         let unit = states.matmul(&phases).matmul(&states.adjoint());
-        let mut powers = vec![Matrix::identity(dim)];
+        let mut powers = vec![DenseMat::identity(dim)];
         for _ in 0..4 {
             powers.push(unit.matmul(powers.last().expect("the powers")));
         }
-        let operators: Vec<[Matrix; 2]> = modes
+        let operators: Vec<[DenseMat; 2]> = modes
             .iter()
             .map(|&mode| {
                 let c = whole(

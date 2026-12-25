@@ -11,10 +11,10 @@ use std::mem::size_of;
 use std::sync::OnceLock;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use fir::linalg::{slice_dotc, slice_norm};
 
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::krylov::space::Krylov;
 
@@ -34,7 +34,7 @@ const DEFLATED: f64 = 1e-8;
 pub(crate) type Product<'a> = dyn Fn(&[Complex]) -> Result<Vec<Complex>, Error> + 'a;
 
 /// The eigendecomposition of a tridiagonal matrix, kept once taken.
-type Decomposition = Result<(Vec<f64>, Matrix), Error>;
+type Decomposition = Result<(Vec<f64>, DenseMat), Error>;
 
 /// The bytes of one vector of the dimension `dim`.
 pub(super) fn vector_bytes(dim: usize) -> usize {
@@ -86,8 +86,8 @@ pub(super) struct TridiagonalData {
 
 impl TridiagonalData {
     /// The tridiagonal matrix `T_k`.
-    fn matrix(&self) -> Matrix {
-        let mut t = Matrix::zeros_shape(self.alphas.len(), self.alphas.len());
+    fn matrix(&self) -> DenseMat {
+        let mut t = DenseMat::zeros_shape(self.alphas.len(), self.alphas.len());
         for (j, &alpha) in self.alphas.iter().enumerate() {
             t.set(j, j, Complex::from(alpha));
             if j + 1 < self.alphas.len() {
@@ -104,7 +104,7 @@ impl TridiagonalData {
     ///
     /// # Errors
     /// Returns the errors of `eigh`.
-    pub(super) fn eigen(&self) -> Result<(&[f64], &Matrix), Error> {
+    pub(super) fn eigen(&self) -> Result<(&[f64], &DenseMat), Error> {
         match self.eigen.get_or_init(|| eigh(&self.matrix())) {
             Ok((values, vectors)) => Ok((values.as_slice(), vectors)),
             Err(error) => Err(error.clone()),
@@ -163,7 +163,7 @@ impl Tridiagonal {
     ///
     /// # Errors
     /// Returns the errors of `eigh`.
-    pub(super) fn eigen(&self) -> Result<(&[f64], &Matrix), Error> {
+    pub(super) fn eigen(&self) -> Result<(&[f64], &DenseMat), Error> {
         self.tridiag.eigen()
     }
 
@@ -585,7 +585,7 @@ mod tests {
     use crate::testing::hermitian;
 
     /// `f(A) b` by the dense spectral decomposition.
-    fn dense(a: &Matrix, b: &[Complex], f: impl Fn(f64) -> Complex) -> Vec<Complex> {
+    fn dense(a: &DenseMat, b: &[Complex], f: impl Fn(f64) -> Complex) -> Vec<Complex> {
         let (values, vectors) = eigh(a).expect("eigh");
         let n = a.nrows();
         // `f(A) v_i <v_i|b>` of every eigenvector
@@ -795,7 +795,7 @@ mod tests {
             tridiagonalize(1, &short, &one, 1),
             Err(Error::InvalidInput(_))
         ));
-        let identity = Matrix::identity(2);
+        let identity = DenseMat::identity(2);
         let matvec = product_by(&identity);
         let b = [Complex::ONE, Complex::from(2.0)];
         assert!(matches!(
@@ -826,7 +826,7 @@ mod tests {
 
         // `sigma_x`: two vectors, `m` cut to the dimension, the
         // tridiagonal matrix `[[0.8, 0.6], [0.6, -0.8]]`
-        let flip = Matrix::from_real(2, 2, &[0.0, 1.0, 1.0, 0.0]);
+        let flip = DenseMat::from_real(2, 2, &[0.0, 1.0, 1.0, 0.0]);
         let matvec = product_by(&flip);
         let krylov = tridiagonalize(2, &matvec, &b, 9).expect("tridiagonalize");
         assert_eq!(krylov.tridiag.alphas.len(), 2);
@@ -900,7 +900,7 @@ mod tests {
     /// `betas`, the coordinates as `Krylov::on_eigen` forms them.
     fn explicit_exp(found: &Explicit, betas: &[f64], shift: f64) -> Vec<Vec<Complex>> {
         let k = found.alphas.len();
-        let mut t = Matrix::zeros_shape(k, k);
+        let mut t = DenseMat::zeros_shape(k, k);
         for (j, &alpha) in found.alphas.iter().enumerate() {
             t.set(j, j, Complex::from(alpha));
             if j + 1 < k {
@@ -987,7 +987,7 @@ mod tests {
     #[test]
     fn the_free_path_is_an_approximation() {
         let n = 40;
-        let mut a = Matrix::zeros(n);
+        let mut a = DenseMat::zeros(n);
         let mut diagonal = vec![0.0, 1e-6];
         diagonal.extend((0..37).map(|k| 1.0 + k as f64 / 36.0));
         diagonal.push(1e6);
@@ -1048,7 +1048,7 @@ mod tests {
             message(tridiagonalize_free(1, &short, &one, 1))
                 .is_some_and(|m| m.starts_with("tridiagonalize_free: the product returns"))
         );
-        let identity = Matrix::identity(2);
+        let identity = DenseMat::identity(2);
         let matvec = product_by(&identity);
         let b = [Complex::ONE, Complex::from(2.0)];
         assert!(
@@ -1094,7 +1094,7 @@ mod tests {
         assert_eq!(free.tridiag.betas[0], 0.0);
         // `sigma_x`: `m` cut to the dimension, the coefficients of the
         // stored path
-        let flip = Matrix::from_real(2, 2, &[0.0, 1.0, 1.0, 0.0]);
+        let flip = DenseMat::from_real(2, 2, &[0.0, 1.0, 1.0, 0.0]);
         let matvec = product_by(&flip);
         let free = tridiagonalize_free(2, &matvec, &b, 9).expect("free");
         let stored = tridiagonalize(2, &matvec, &b, 9).expect("stored");
@@ -1366,8 +1366,8 @@ mod tests {
         }
 
         // `P H P` and `P b` written out
-        let project_columns = |m: &Matrix| -> Matrix {
-            let mut out = Matrix::zeros_shape(n, n);
+        let project_columns = |m: &DenseMat| -> DenseMat {
+            let mut out = DenseMat::zeros_shape(n, n);
             for c in 0..n {
                 let mut column: Vec<Complex> = (0..n).map(|r| m.get(r, c)).collect();
                 for v in &deflate {

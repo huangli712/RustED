@@ -8,8 +8,8 @@
 //
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::krylov::tridiagonal::TridiagonalData;
 
@@ -64,7 +64,7 @@ impl Krylov {
     ///
     /// # Errors
     /// Returns the errors of `eigh`.
-    pub(crate) fn eigen(&self) -> Result<(&[f64], &Matrix), Error> {
+    pub(crate) fn eigen(&self) -> Result<(&[f64], &DenseMat), Error> {
         self.tridiag.eigen()
     }
 
@@ -152,7 +152,7 @@ impl Krylov {
     fn coordinates(
         &self,
         values: &[f64],
-        vectors: &Matrix,
+        vectors: &DenseMat,
         f: impl Fn(f64) -> Complex,
     ) -> Vec<Complex> {
         let mut coordinates = vec![Complex::ZERO; self.tridiag.alphas.len()];

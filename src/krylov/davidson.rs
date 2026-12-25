@@ -13,10 +13,10 @@ use std::f64;
 use std::mem::size_of;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 use fir::linalg::{random_unit_vector, slice_dotc, slice_norm, slice_normalize};
 use fir::rng::Xorshift64;
 
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::krylov::Product;
 use crate::krylov::admission::{Capacity, Found, Shape, Tally};
@@ -326,7 +326,7 @@ struct Subspace {
     /// The projection of the operator on the subspace, with room for
     /// more vectors than it holds: the leading square of its length is
     /// the one in use.
-    projection: Matrix,
+    projection: DenseMat,
 }
 
 impl Subspace {
@@ -335,7 +335,7 @@ impl Subspace {
         Subspace {
             vectors: Vec::new(),
             images: Vec::new(),
-            projection: Matrix::zeros(4),
+            projection: DenseMat::zeros(4),
         }
     }
 
@@ -354,7 +354,7 @@ impl Subspace {
     fn push(&mut self, vector: Vec<Complex>, image: Vec<Complex>) {
         let j = self.vectors.len();
         if j == self.projection.nrows() {
-            let mut larger = Matrix::zeros(2 * j);
+            let mut larger = DenseMat::zeros(2 * j);
             for r in 0..j {
                 for c in 0..j {
                     larger.set(r, c, self.projection.get(r, c));
@@ -373,9 +373,9 @@ impl Subspace {
     }
 
     /// The projection `V^dag A V` on the vectors of the subspace.
-    fn projection(&self) -> Matrix {
+    fn projection(&self) -> DenseMat {
         let k = self.len();
-        let mut t = Matrix::zeros(k);
+        let mut t = DenseMat::zeros(k);
         for r in 0..k {
             for c in 0..k {
                 t.set(r, c, self.projection.get(r, c));
@@ -386,7 +386,7 @@ impl Subspace {
 
     /// The Ritz vector `V y` of the column `i` of the eigenvectors `y`
     /// of the projection.
-    fn combination(&self, y: &Matrix, i: usize) -> Vec<Complex> {
+    fn combination(&self, y: &DenseMat, i: usize) -> Vec<Complex> {
         let mut v = vec![Complex::ZERO; self.vectors[0].len()];
         for (j, basis) in self.vectors.iter().enumerate() {
             let c = y.get(j, i);
@@ -398,7 +398,7 @@ impl Subspace {
     }
 
     /// The Ritz vector of the column `i` with its image `(A V) y`.
-    fn combinations(&self, y: &Matrix, i: usize) -> (Vec<Complex>, Vec<Complex>) {
+    fn combinations(&self, y: &DenseMat, i: usize) -> (Vec<Complex>, Vec<Complex>) {
         let mut v = vec![Complex::ZERO; self.vectors[0].len()];
         let mut image = vec![Complex::ZERO; self.vectors[0].len()];
         for (j, (basis, av)) in self.vectors.iter().zip(&self.images).enumerate() {
@@ -418,7 +418,7 @@ impl Subspace {
     /// combination of all the old ones, so the new columns of `V` and of
     /// `A V` are formed in temporary slots and moved into the first
     /// positions once all are formed; the projection is formed again.
-    fn restart(&mut self, y: &Matrix, kept: usize) {
+    fn restart(&mut self, y: &DenseMat, kept: usize) {
         let mut vectors = Vec::with_capacity(kept);
         let mut images = Vec::with_capacity(kept);
         for i in 0..kept {
@@ -725,12 +725,12 @@ mod tests {
     use crate::testing::{hermitian, trap};
 
     /// The diagonal of the dense matrix `a`.
-    fn diagonal_of(a: &Matrix) -> Vec<f64> {
+    fn diagonal_of(a: &DenseMat) -> Vec<f64> {
         (0..a.nrows()).map(|r| a.get(r, r).re).collect()
     }
 
     /// The `n_eigen` lowest eigenvalues of the dense matrix `a`.
-    fn dense_lowest(a: &Matrix, n_eigen: usize) -> Vec<f64> {
+    fn dense_lowest(a: &DenseMat, n_eigen: usize) -> Vec<f64> {
         eigh(a).expect("eigh").0[..n_eigen].to_vec()
     }
 
@@ -786,10 +786,10 @@ mod tests {
     /// on which the corrections of the Davidson method are effective (on
     /// a purely diagonal one the correction of a Ritz vector is the
     /// vector itself and collapses).
-    fn near_diagonal(seed: u64) -> Matrix {
+    fn near_diagonal(seed: u64) -> DenseMat {
         let off = hermitian(30, false, &mut Xorshift64::new(seed));
         let trap = trap();
-        let mut a = Matrix::zeros(30);
+        let mut a = DenseMat::zeros(30);
         for (r, &level) in trap.iter().enumerate() {
             for c in 0..30 {
                 let entry = if r == c {
@@ -810,10 +810,10 @@ mod tests {
     /// the smallest size converge (elsewhere the Jacobi correction of a
     /// vector spread over the diagonal walks the spectrum down one level
     /// at a time).
-    fn low_block(low: usize, strength: f64, seed: u64) -> Matrix {
+    fn low_block(low: usize, strength: f64, seed: u64) -> DenseMat {
         let coupling = hermitian(low, false, &mut Xorshift64::new(seed));
         let trap = trap();
-        let mut a = Matrix::zeros(30);
+        let mut a = DenseMat::zeros(30);
         for (r, &level) in trap.iter().enumerate() {
             for c in 0..30 {
                 let entry = if r == c {
@@ -832,14 +832,14 @@ mod tests {
     /// A block diagonal operator: an invariant subspace on the first
     /// `inside` coordinates whose eigenvalues lie at least `0.1` above
     /// the lowest one of the complement, with that lowest one.
-    fn block_diagonal(inside: usize, outside: usize, rng: &mut Xorshift64) -> (Matrix, f64) {
+    fn block_diagonal(inside: usize, outside: usize, rng: &mut Xorshift64) -> (DenseMat, f64) {
         let complement = hermitian(outside, false, rng);
         let highest = eigh(&complement).expect("eigh").0[outside - 1];
         let block = hermitian(inside, false, rng);
         let lowest = eigh(&block).expect("eigh").0[0];
         let shift = highest + 0.5 - lowest;
         let dim = inside + outside;
-        let mut a = Matrix::zeros(dim);
+        let mut a = DenseMat::zeros(dim);
         for r in 0..dim {
             for c in 0..dim {
                 let value = if r < inside && c < inside {

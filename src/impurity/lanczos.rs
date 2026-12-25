@@ -225,13 +225,14 @@ pub struct LanczosReport {
 mod tests {
     use super::*;
 
+    use fir::linalg::DenseMat;
+
     use fir::math::max_abs_diff;
 
     use crate::basis::{Factor, FactorId, Space, Spin};
     use crate::diagonalization::{DiagOpts, enumerate_by_weight};
     use crate::impurity::{BathMethod, FullSpectrumSolver, SolverMode};
 
-    use crate::dense::Matrix;
     use crate::diagonalization::diagonalize;
     use crate::grid::uniform_grid;
     use crate::ops::{Elem, Expr};
@@ -262,7 +263,7 @@ mod tests {
     struct Model {
         space: Space,
         modes: Vec<FactorId>,
-        delta: Vec<Matrix>,
+        delta: Vec<DenseMat>,
         star: Vec<Vec<(f64, f64)>>,
     }
 
@@ -274,7 +275,7 @@ mod tests {
             Model {
                 space,
                 modes,
-                delta: vec![Matrix::zeros_shape(2, 2); count],
+                delta: vec![DenseMat::zeros_shape(2, 2); count],
                 star: vec![levels.to_vec(), levels.to_vec()],
             }
         }
@@ -304,7 +305,7 @@ mod tests {
     }
 
     /// `max |a - b|` over the matrices of the two lists.
-    fn away(a: &[Matrix], b: &[Matrix]) -> f64 {
+    fn away(a: &[DenseMat], b: &[DenseMat]) -> f64 {
         assert_eq!(a.len(), b.len());
         a.iter()
             .zip(b)
@@ -412,13 +413,13 @@ mod tests {
         // every state is an origin.
         let annihilate = |mode: FactorId| Expr::new(Complex::ONE, vec![Elem::Annihilate(mode)]);
         let z_of = |k: usize| Complex::new(0.0, iomega(beta, k as i64));
-        let mut expected = vec![Matrix::zeros_shape(2, 2); count];
+        let mut expected = vec![DenseMat::zeros_shape(2, 2); count];
         for (j, energies) in &listed {
             let source = dense.index_of(&kept.blocks[*j].basis).expect("the block");
             // `<m | c_a | n>` per block reached, and `<n | c_a | m>` per
             // block that reaches the block of `n`
-            let mut less: Vec<Vec<(usize, Matrix)>> = Vec::new();
-            let mut more: Vec<Vec<(usize, Matrix)>> = Vec::new();
+            let mut less: Vec<Vec<(usize, DenseMat)>> = Vec::new();
+            let mut more: Vec<Vec<(usize, DenseMat)>> = Vec::new();
             for &mode in &model.modes {
                 let op = annihilate(mode);
                 less.push(dense.connect(&op, source, 0.0).expect("connect"));

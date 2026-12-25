@@ -212,9 +212,10 @@ mod tests {
 
     use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
+    use fir::linalg::DenseMat;
+
     use crate::basis::{Charge, Factor, Sector, Space, Spin};
     use crate::blocks::{BlockBasis, Projection};
-    use crate::dense::Matrix;
     use crate::diagonalization::DiagOpts;
     use crate::ops::{Elem, Expr, Term};
     use crate::realtime::{EvolutionOpts, OperatorEvolution, TrackSpec};
@@ -894,7 +895,7 @@ mod tests {
         let one = Sector::new(&space, &[Charge::NFermion(1)]).expect("sector");
         let root = Complex::from(FRAC_1_SQRT_2);
         let split = |sign: f64| {
-            let transform = Matrix::from_vec(2, 1, vec![root, root.scale(sign)]);
+            let transform = DenseMat::from_vec(2, 1, vec![root, root.scale(sign)]);
             BlockBasis::Projected(Projection::new(one.clone(), transform).expect("projection"))
         };
         let blocks = vec![

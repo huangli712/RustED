@@ -9,9 +9,9 @@
 use std::collections::BTreeSet;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::{Factor, FactorId};
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::greens::lehmann::SingleParticleGreen;
 use crate::greens::types::{LehmannOpts, Pair};
@@ -21,8 +21,8 @@ use crate::thermal::ThermalState;
 use crate::budget::{dense, ensure};
 
 /// The elementwise product `a_ij conj(b_ij)`.
-fn hadamard_conj(a: &Matrix, b: &Matrix) -> Matrix {
-    let mut out = Matrix::zeros_shape(a.nrows(), a.ncols());
+fn hadamard_conj(a: &DenseMat, b: &DenseMat) -> DenseMat {
+    let mut out = DenseMat::zeros_shape(a.nrows(), a.ncols());
     for i in 0..a.nrows() {
         for j in 0..a.ncols() {
             out.set(i, j, a.get(i, j) * b.get(i, j).conj());
@@ -33,7 +33,7 @@ fn hadamard_conj(a: &Matrix, b: &Matrix) -> Matrix {
 
 /// The `matrix` when it holds a non-zero element, `None` otherwise: a
 /// kernel of zeros is not kept.
-pub(super) fn kept(matrix: Matrix) -> Option<Matrix> {
+pub(super) fn kept(matrix: DenseMat) -> Option<DenseMat> {
     (!matrix.as_slice().iter().all(|z| *z == Complex::ZERO)).then_some(matrix)
 }
 
@@ -111,7 +111,7 @@ pub fn lehmann_single(ts: &ThermalState, opts: LehmannOpts) -> Result<SinglePart
 
     let mut pairs = Vec::new();
     for (source, block) in diag.blocks().iter().enumerate() {
-        let mut links: Vec<Vec<(usize, Matrix)>> = Vec::new();
+        let mut links: Vec<Vec<(usize, DenseMat)>> = Vec::new();
         for op in &ops {
             links.push(diag.connect(op, source, 0.0)?);
         }
@@ -130,7 +130,7 @@ pub fn lehmann_single(ts: &ThermalState, opts: LehmannOpts) -> Result<SinglePart
                 (Some(left), Some(right)) => kept(hadamard_conj(left, right)),
                 _ => None,
             };
-            let kernels: Vec<Option<Matrix>> =
+            let kernels: Vec<Option<DenseMat>> =
                 channels.iter().map(|&(a, b)| kernel(a, b)).collect();
             // a pair no channel connects is left out
             if kernels.iter().all(Option::is_none) {

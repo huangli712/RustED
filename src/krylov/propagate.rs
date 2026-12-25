@@ -502,15 +502,14 @@ fn ln_factorial(m: usize) -> f64 {
 mod tests {
     use super::*;
 
+    use fir::linalg::DenseMat;
     use fir::rng::{Rng as _, Xorshift64};
-
-    use crate::dense::Matrix;
 
     use crate::dense::eigh;
     use crate::testing::{hermitian, product_by};
 
     /// `e^{-i A t} b` by the dense spectral decomposition.
-    fn dense(a: &Matrix, b: &[Complex], t: f64) -> Vec<Complex> {
+    fn dense(a: &DenseMat, b: &[Complex], t: f64) -> Vec<Complex> {
         let (values, vectors) = eigh(a).expect("eigh");
         let n = a.nrows();
         let mut out = vec![Complex::ZERO; n];
@@ -528,7 +527,7 @@ mod tests {
 
     /// The error of a vector against the dense exponential at `t`: its
     /// norm, over the norm of the start vector.
-    fn deviation(a: &Matrix, v: &[Complex], t: f64, psi: &[Complex]) -> f64 {
+    fn deviation(a: &DenseMat, v: &[Complex], t: f64, psi: &[Complex]) -> f64 {
         psi.iter()
             .zip(dense(a, v, t))
             .map(|(&x, y)| (x - y).abs_sqr())
@@ -538,7 +537,7 @@ mod tests {
     }
 
     /// A random Hermitian matrix whose spectrum spans exactly `width`.
-    fn spread(n: usize, width: f64, rng: &mut Xorshift64) -> Matrix {
+    fn spread(n: usize, width: f64, rng: &mut Xorshift64) -> DenseMat {
         let a = hermitian(n, false, rng);
         let (values, _) = eigh(&a).expect("eigh");
         a.scaled(Complex::from(width / (values[n - 1] - values[0])))
@@ -558,8 +557,8 @@ mod tests {
 
     /// The chain of `n` sites with the hopping `t`, a band of the width
     /// `2 t`, and its first site as the start vector.
-    fn chain(n: usize, t: f64) -> (Matrix, Vec<Complex>) {
-        let mut a = Matrix::zeros(n);
+    fn chain(n: usize, t: f64) -> (DenseMat, Vec<Complex>) {
+        let mut a = DenseMat::zeros(n);
         for i in 1..n {
             a.set(i - 1, i, Complex::from(-t));
             a.set(i, i - 1, Complex::from(-t));
@@ -888,7 +887,7 @@ mod tests {
     /// first sliver of time, and the single vector.
     #[test]
     fn the_chain_from_its_end_bounds_what_leaves() {
-        let mut a = Matrix::zeros(3);
+        let mut a = DenseMat::zeros(3);
         for (i, j) in [(0, 1), (1, 2)] {
             a.set(i, j, Complex::ONE);
             a.set(j, i, Complex::ONE);

@@ -10,12 +10,12 @@
 use std::collections::BTreeMap;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use fir::linalg::slice_dotc;
 
 use crate::basis::{Factor, FactorId, Space};
 use crate::blocks::BlockBasis;
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::lineshape::Broadening;
 use crate::ops::{Elem, Expr};
@@ -313,11 +313,11 @@ pub fn lehmann_low(
     let mut pairs = Vec::new();
     for ((source, _, _), built) in building {
         let rows = built.starts.len();
-        let kernels: Vec<Option<Matrix>> = built
+        let kernels: Vec<Option<DenseMat>> = built
             .rows
             .iter()
             .map(|values| {
-                let mut kernel = Matrix::zeros_shape(rows, built.cols.len());
+                let mut kernel = DenseMat::zeros_shape(rows, built.cols.len());
                 for (n, values) in values.iter().enumerate() {
                     let Some(values) = values else {
                         continue;

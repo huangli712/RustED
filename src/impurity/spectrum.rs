@@ -5,8 +5,9 @@
 // Purpose : the impurity solver of the finite-temperature full spectrum
 //
 
+use fir::linalg::DenseMat;
+
 use crate::basis::FactorId;
-use crate::dense::Matrix;
 use crate::diagonalization::DiagOpts;
 use crate::error::Error;
 use crate::greens::LehmannOpts;
@@ -58,7 +59,7 @@ impl ImpuritySolver for FullSpectrumSolver {
         let lehmann = lehmann_single(&state, opts.clone())?;
         let count = input.delta_iw.len();
         let ns: Vec<i64> = (0..count).map(|n| n as i64).collect();
-        let mut g = vec![Matrix::zeros_shape(orbitals, orbitals); count];
+        let mut g = vec![DenseMat::zeros_shape(orbitals, orbitals); count];
         for a in 0..orbitals {
             for b in 0..orbitals {
                 for (n, &z) in lehmann
@@ -73,7 +74,7 @@ impl ImpuritySolver for FullSpectrumSolver {
         }
         // the retarded Green's function on the real axis
         let points = input.omega.len();
-        let mut ret = vec![Matrix::zeros_shape(orbitals, orbitals); points];
+        let mut ret = vec![DenseMat::zeros_shape(orbitals, orbitals); points];
         if points > 0 {
             for a in 0..orbitals {
                 for b in 0..orbitals {
@@ -149,10 +150,10 @@ mod tests {
         for a in 0..2 {
             assert!((output.occupations[a] - 0.5).abs() < 1e-12);
         }
-        let exact: Vec<Matrix> = (0..n)
+        let exact: Vec<DenseMat> = (0..n)
             .map(|k| {
                 let z = Complex::new(0.0, iomega(beta, k as i64));
-                let mut matrix = Matrix::zeros_shape(2, 2);
+                let mut matrix = DenseMat::zeros_shape(2, 2);
                 for a in 0..2 {
                     matrix.set(
                         a,
@@ -180,10 +181,10 @@ mod tests {
         let (space, ids) = modes(2);
         let mut off_diagonal = none(2, n);
         off_diagonal[0].set(0, 1, Complex::ONE);
-        let wrong_shapes = vec![Matrix::zeros_shape(1, 1); n];
+        let wrong_shapes = vec![DenseMat::zeros_shape(1, 1); n];
         let two = none(2, n);
         let one = none(1, n);
-        let empty: [Matrix; 0] = [];
+        let empty: [DenseMat; 0] = [];
         let no_taus: [f64; 0] = [];
         let mut on_tau = none(2, 4);
         on_tau[1].set(0, 0, Complex::ONE);
@@ -192,7 +193,7 @@ mod tests {
         let bad_taus = [0.0, beta, 1.0, 2.0];
         /// One input: the modes, the hybridization function on the
         /// Matsubara axis and on the imaginary time, and the times.
-        type Case<'a> = (&'a [FactorId], &'a [Matrix], &'a [Matrix], &'a [f64]);
+        type Case<'a> = (&'a [FactorId], &'a [DenseMat], &'a [DenseMat], &'a [f64]);
         let cases: [Case; 5] = [
             (&ids, &off_diagonal, &empty, &no_taus),
             (&ids, &wrong_shapes, &empty, &no_taus),
@@ -255,10 +256,10 @@ mod tests {
         let grid = uniform_grid(-4.0, 4.0, 41).expect("grid");
         let (eps, v) = (0.4, 0.5f64.sqrt());
         let (space, ids) = modes(1);
-        let delta: Vec<Matrix> = (0..n)
+        let delta: Vec<DenseMat> = (0..n)
             .map(|k| {
                 let z = Complex::new(0.0, iomega(beta, k as i64));
-                let mut matrix = Matrix::zeros_shape(1, 1);
+                let mut matrix = DenseMat::zeros_shape(1, 1);
                 matrix.set(0, 0, Complex::from(v * v) / (z - Complex::from(eps)));
                 matrix
             })
@@ -536,10 +537,10 @@ mod tests {
         let ids = [FactorId::new(1)];
         let (eps, v) = (-0.6, 0.5f64.sqrt());
         let levels = [vec![(-1.0, 0.25), (eps, v * v)]];
-        let star: Vec<(f64, Matrix)> = levels[0]
+        let star: Vec<(f64, DenseMat)> = levels[0]
             .iter()
             .map(|&(e, w)| {
-                let mut weight = Matrix::zeros(1);
+                let mut weight = DenseMat::zeros(1);
                 weight.set(0, 0, Complex::from(w));
                 (e, weight)
             })

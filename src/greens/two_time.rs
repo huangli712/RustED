@@ -516,12 +516,12 @@ mod tests {
     use super::*;
     use crate::dense::MatrixExt;
 
+    use fir::linalg::DenseMat;
     use fir::rng::{Rng as _, Xorshift64};
 
     use crate::krylov::EigensolverOpts;
 
     use crate::basis::{Charge, FactorId, Sector, Spin};
-    use crate::dense::Matrix;
     use crate::ops::{Elem, Term};
     use crate::symmetry::{SymmetryMethod, build_blocks};
 
@@ -597,9 +597,9 @@ mod tests {
     }
 
     /// `exp(-i h dt)` of the Hermitian `h`.
-    fn exponential(h: &Matrix, dt: f64) -> Matrix {
+    fn exponential(h: &DenseMat, dt: f64) -> DenseMat {
         let (evals, evecs) = eigh(h).expect("eigh");
-        let mut phase = Matrix::zeros(h.nrows());
+        let mut phase = DenseMat::zeros(h.nrows());
         for (k, &e) in evals.iter().enumerate() {
             phase.set(k, k, Complex::from_polar(1.0, -e * dt));
         }
@@ -607,14 +607,14 @@ mod tests {
     }
 
     /// `op v`.
-    fn applied(op: &Matrix, v: &[Complex]) -> Vec<Complex> {
+    fn applied(op: &DenseMat, v: &[Complex]) -> Vec<Complex> {
         (0..op.nrows())
             .map(|i| (0..v.len()).map(|j| op.get(i, j) * v[j]).sum())
             .collect()
     }
 
     /// `sum_s w_s <phi_s|op|phi_s>` over the states of the whole space.
-    fn traced(op: &Matrix, states: &[(f64, Vec<Complex>)]) -> Complex {
+    fn traced(op: &DenseMat, states: &[(f64, Vec<Complex>)]) -> Complex {
         states
             .iter()
             .map(|&(w, ref phi)| Complex::from(w) * slice_dotc(phi, &applied(op, phi)))
@@ -634,15 +634,15 @@ mod tests {
     /// the carriers of the recorded times.
     struct Carriers {
         /// `W_n = U_{n-1} ... U_0` at every recorded time.
-        carriers: Vec<Matrix>,
+        carriers: Vec<DenseMat>,
     }
 
     impl Carriers {
         /// The evolution of the `steps` of the width `dt`, recorded every
         /// `stride` steps.
         fn new(space: &Space, whole: &Sector, steps: &[Expr], dt: f64, stride: usize) -> Carriers {
-            let mut carriers = vec![Matrix::identity(whole.len())];
-            let mut w = Matrix::identity(whole.len());
+            let mut carriers = vec![DenseMat::identity(whole.len())];
+            let mut w = DenseMat::identity(whole.len());
             for (k, step) in steps.iter().enumerate() {
                 let h = step
                     .clone()
@@ -658,7 +658,7 @@ mod tests {
         }
 
         /// `W_n^dag op W_n`, the operator at the recorded time `n`.
-        fn at(&self, op: &Matrix, n: usize) -> Matrix {
+        fn at(&self, op: &DenseMat, n: usize) -> DenseMat {
             self.carriers[n]
                 .adjoint()
                 .matmul(op)

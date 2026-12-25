@@ -10,9 +10,9 @@ use crate::dense::MatrixExt;
 use std::f64::consts::PI;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::bath::{Bath, MatrixBath};
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::impurity::types::{BathMethod, ImpurityInput, ImpurityOutput};
 
@@ -32,7 +32,7 @@ pub(crate) fn hybridization(
     input: &ImpurityInput,
     baths: &[Option<Bath>],
     matrix: Option<&MatrixBath>,
-) -> Result<Vec<Matrix>, Error> {
+) -> Result<Vec<DenseMat>, Error> {
     if let Some(star) = matrix {
         return Ok((0..input.delta_iw.len())
             .map(|n| star.delta(Complex::new(0.0, iomega(input.beta, n as i64))))
@@ -45,7 +45,7 @@ pub(crate) fn hybridization(
     (0..input.delta_iw.len())
         .map(|n| {
             let z = Complex::new(0.0, iomega(input.beta, n as i64));
-            let mut matrix = Matrix::zeros_shape(orbitals, orbitals);
+            let mut matrix = DenseMat::zeros_shape(orbitals, orbitals);
             for (a, bath) in baths.iter().enumerate() {
                 if let Some(bath) = bath {
                     matrix.set(a, a, bath.delta(z)?);
@@ -67,12 +67,12 @@ pub(super) fn bath_at(
     baths: &[Option<Bath>],
     matrix: Option<&MatrixBath>,
     z: Complex,
-) -> Result<Matrix, Error> {
+) -> Result<DenseMat, Error> {
     if let Some(star) = matrix {
         return Ok(star.delta(z));
     }
     let orbitals = input.modes.len();
-    let mut out = Matrix::zeros_shape(orbitals, orbitals);
+    let mut out = DenseMat::zeros_shape(orbitals, orbitals);
     for (a, bath) in baths.iter().enumerate() {
         if let Some(bath) = bath {
             out.set(a, a, bath.delta(z)?);
@@ -86,9 +86,9 @@ pub(super) fn bath_at(
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a singular Green's function.
-fn self_energy(z: Complex, mu: f64, delta: &Matrix, green: &Matrix) -> Result<Matrix, Error> {
+fn self_energy(z: Complex, mu: f64, delta: &DenseMat, green: &DenseMat) -> Result<DenseMat, Error> {
     let orbitals = green.nrows();
-    let mut g0 = Matrix::zeros_shape(orbitals, orbitals);
+    let mut g0 = DenseMat::zeros_shape(orbitals, orbitals);
     for a in 0..orbitals {
         for b in 0..orbitals {
             let diagonal = if a == b {
@@ -117,9 +117,9 @@ fn self_energy(z: Complex, mu: f64, delta: &Matrix, green: &Matrix) -> Result<Ma
 /// Returns `Error::InvalidInput` for a singular Green's function.
 pub(crate) fn dyson(
     input: &ImpurityInput,
-    delta: &[Matrix],
-    g: &[Matrix],
-) -> Result<Vec<Matrix>, Error> {
+    delta: &[DenseMat],
+    g: &[DenseMat],
+) -> Result<Vec<DenseMat>, Error> {
     g.iter()
         .enumerate()
         .map(|(n, green)| {
@@ -143,8 +143,8 @@ pub(super) fn real_axis(
     input: &ImpurityInput,
     baths: &[Option<Bath>],
     matrix: Option<&MatrixBath>,
-    ret: &[Matrix],
-) -> Result<Vec<Matrix>, Error> {
+    ret: &[DenseMat],
+) -> Result<Vec<DenseMat>, Error> {
     ret.iter()
         .enumerate()
         .map(|(k, green)| {
@@ -155,10 +155,10 @@ pub(super) fn real_axis(
 }
 
 /// The spectral function `-Im G^R / pi` of the retarded Green's function.
-pub(super) fn spectral(ret: &[Matrix]) -> Vec<Matrix> {
+pub(super) fn spectral(ret: &[DenseMat]) -> Vec<DenseMat> {
     ret.iter()
         .map(|green| {
-            let mut out = Matrix::zeros_shape(green.nrows(), green.ncols());
+            let mut out = DenseMat::zeros_shape(green.nrows(), green.ncols());
             for a in 0..green.nrows() {
                 for b in 0..green.ncols() {
                     out.set(a, b, Complex::from(-green.get(a, b).im / PI));
@@ -186,8 +186,8 @@ pub(super) fn output(
     input: &ImpurityInput,
     baths: Vec<Option<Bath>>,
     matrix_bath: Option<MatrixBath>,
-    g: Vec<Matrix>,
-    ret: Vec<Matrix>,
+    g: Vec<DenseMat>,
+    ret: Vec<DenseMat>,
     occupations: impl FnOnce() -> Result<Vec<f64>, Error>,
 ) -> Result<ImpurityOutput, Error> {
     let a_omega = spectral(&ret);
@@ -258,33 +258,33 @@ mod tests {
         // `beta eps = 4` the level is resolved on the imaginary time too
         let (eps, v) = (0.4, 0.5f64.sqrt());
         let (space, ids) = modes(1);
-        let delta: Vec<Matrix> = (0..n)
+        let delta: Vec<DenseMat> = (0..n)
             .map(|k| {
                 let z = Complex::new(0.0, iomega(beta, k as i64));
-                let mut matrix = Matrix::zeros_shape(1, 1);
+                let mut matrix = DenseMat::zeros_shape(1, 1);
                 matrix.set(0, 0, Complex::from(v * v) / (z - Complex::from(eps)));
                 matrix
             })
             .collect();
-        let exact: Vec<Matrix> = (0..n)
+        let exact: Vec<DenseMat> = (0..n)
             .map(|k| {
                 let z = Complex::new(0.0, iomega(beta, k as i64)) + Complex::from(mu)
                     - delta[k].get(0, 0);
-                let mut matrix = Matrix::zeros_shape(1, 1);
+                let mut matrix = DenseMat::zeros_shape(1, 1);
                 matrix.set(0, 0, Complex::ONE / z);
                 matrix
             })
             .collect();
         let taus: Vec<f64> = (0..64).map(|j| beta * (j as f64 + 0.5) / 64.0).collect();
-        let on_tau: Vec<Matrix> = taus
+        let on_tau: Vec<DenseMat> = taus
             .iter()
             .map(|&tau| {
-                let mut matrix = Matrix::zeros_shape(1, 1);
+                let mut matrix = DenseMat::zeros_shape(1, 1);
                 matrix.set(0, 0, Complex::from(imtime(eps, v, beta, tau)));
                 matrix
             })
             .collect();
-        let no_time: [Matrix; 0] = [];
+        let no_time: [DenseMat; 0] = [];
         let no_taus: [f64; 0] = [];
         // the same bath level from the Matsubara axis and from the
         // imaginary time
@@ -332,7 +332,7 @@ mod tests {
         // the occupation of the bonding and antibonding levels of the
         // single-particle Hamiltonian `[[-mu, v], [v, eps]]`: the
         // chemical potential acts on the impurity mode only
-        let mut single = Matrix::zeros_shape(2, 2);
+        let mut single = DenseMat::zeros_shape(2, 2);
         single.set(0, 0, Complex::from(-mu));
         single.set(1, 1, Complex::from(eps));
         single.set(0, 1, Complex::from(v));
@@ -347,10 +347,10 @@ mod tests {
         let (eps1, eps2, t) = (-0.2, 0.4, 0.3);
         let (v1, v2) = (0.7f64.sqrt(), 0.4f64.sqrt());
         let (space, ids) = modes(2);
-        let delta: Vec<Matrix> = (0..n)
+        let delta: Vec<DenseMat> = (0..n)
             .map(|k| {
                 let z = Complex::new(0.0, iomega(beta, k as i64));
-                let mut matrix = Matrix::zeros_shape(2, 2);
+                let mut matrix = DenseMat::zeros_shape(2, 2);
                 matrix.set(0, 0, Complex::from(v1 * v1) / (z - Complex::from(-1.0)));
                 matrix.set(1, 1, Complex::from(v2 * v2) / (z - Complex::from(2.0)));
                 matrix
@@ -387,7 +387,7 @@ mod tests {
             vec![1, 1]
         );
         // `(i omega + mu - h - Delta) G = 1` with `h = [[eps1, t], [t, eps2]]`
-        let (g, sigma): (Vec<Matrix>, Vec<Matrix>) = (0..n)
+        let (g, sigma): (Vec<DenseMat>, Vec<DenseMat>) = (0..n)
             .map(|k| {
                 let z = Complex::new(0.0, iomega(beta, k as i64)) + Complex::from(mu);
                 let (a, d) = (
@@ -395,12 +395,12 @@ mod tests {
                     z - Complex::from(eps2) - delta[k].get(1, 1),
                 );
                 let determinant = a * d - hop * hop;
-                let mut green = Matrix::zeros_shape(2, 2);
+                let mut green = DenseMat::zeros_shape(2, 2);
                 green.set(0, 0, d / determinant);
                 green.set(1, 1, a / determinant);
                 green.set(0, 1, hop / determinant);
                 green.set(1, 0, hop / determinant);
-                let mut self_energy = Matrix::zeros_shape(2, 2);
+                let mut self_energy = DenseMat::zeros_shape(2, 2);
                 self_energy.set(0, 0, Complex::from(eps1));
                 self_energy.set(1, 1, Complex::from(eps2));
                 self_energy.set(0, 1, hop);
@@ -432,10 +432,10 @@ mod tests {
             (0.4, [0.125, 0.5]),
             (2.0, [0.25, 0.125]),
         ];
-        let levels: Vec<(f64, Matrix)> = poles
+        let levels: Vec<(f64, DenseMat)> = poles
             .iter()
             .map(|&(eps, w)| {
-                let mut weight = Matrix::zeros_shape(2, 2);
+                let mut weight = DenseMat::zeros_shape(2, 2);
                 weight.set(0, 0, Complex::from(w[0] * cos * cos + w[1] * sin * sin));
                 weight.set(1, 1, Complex::from(w[0] * sin * sin + w[1] * cos * cos));
                 weight.set(0, 1, Complex::from(w[0] * cos * sin - w[1] * sin * cos));
@@ -444,7 +444,7 @@ mod tests {
             })
             .collect();
         let star = |z: Complex| {
-            let mut out = Matrix::zeros_shape(2, 2);
+            let mut out = DenseMat::zeros_shape(2, 2);
             for &(eps, ref weight) in &levels {
                 for a in 0..2 {
                     for b in 0..2 {
@@ -458,7 +458,7 @@ mod tests {
             }
             out
         };
-        let delta: Vec<Matrix> = (0..n)
+        let delta: Vec<DenseMat> = (0..n)
             .map(|k| star(Complex::new(0.0, iomega(beta, k as i64))))
             .collect();
         let (space, ids) = modes(2);
@@ -490,7 +490,7 @@ mod tests {
         assert_eq!(bath.energies.len(), 3);
         assert!(bath.residual < 1e-8, "{}", bath.residual);
         // `(i omega + mu - h - Delta) G = 1`
-        let (g, sigma): (Vec<Matrix>, Vec<Matrix>) = (0..n)
+        let (g, sigma): (Vec<DenseMat>, Vec<DenseMat>) = (0..n)
             .map(|k| {
                 let z = Complex::new(0.0, iomega(beta, k as i64)) + Complex::from(mu);
                 let delta = delta[k].clone();
@@ -498,12 +498,12 @@ mod tests {
                 let d = z - Complex::from(eps2) - delta.get(1, 1);
                 let off = hop + delta.get(0, 1);
                 let determinant = a * d - off * off;
-                let mut green = Matrix::zeros_shape(2, 2);
+                let mut green = DenseMat::zeros_shape(2, 2);
                 green.set(0, 0, d / determinant);
                 green.set(1, 1, a / determinant);
                 green.set(0, 1, off / determinant);
                 green.set(1, 0, off / determinant);
-                let mut self_energy = Matrix::zeros_shape(2, 2);
+                let mut self_energy = DenseMat::zeros_shape(2, 2);
                 self_energy.set(0, 0, Complex::from(eps1));
                 self_energy.set(1, 1, Complex::from(eps2));
                 self_energy.set(0, 1, hop);
@@ -565,7 +565,7 @@ mod tests {
             "{:?}",
             solve_impurity(&input)
         );
-        let not_positive = Matrix::from_real(2, 2, &[-1.0, 0.0, 0.0, 0.0]);
+        let not_positive = DenseMat::from_real(2, 2, &[-1.0, 0.0, 0.0, 0.0]);
         let input = ImpurityInput {
             bath: BathMethod::MatrixStar(&[(0.0, not_positive)]),
             delta_iw: &none(2, n),

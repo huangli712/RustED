@@ -110,8 +110,9 @@ mod tests {
     use super::*;
     use crate::dense::MatrixExt;
 
+    use fir::linalg::DenseMat;
+
     use crate::basis::{FactorId, Sector};
-    use crate::dense::Matrix;
     use crate::greens::LehmannOpts;
     use crate::ops::{Elem, Expr};
     use crate::thermal::ThermalState;
@@ -157,13 +158,13 @@ mod tests {
         let emin = evals.iter().cloned().fold(f64::INFINITY, f64::min);
         let weights: Vec<f64> = evals.iter().map(|e| (-beta * (e - emin)).exp()).collect();
         let z: f64 = weights.iter().sum();
-        let mut rho = Matrix::zeros(n);
+        let mut rho = DenseMat::zeros(n);
         for (i, &w) in weights.iter().enumerate() {
             rho.set(i, i, Complex::from(w / z));
         }
         let rho = evecs.matmul(&rho).matmul(&evecs.adjoint());
         for (i, &t) in GRID.iter().enumerate() {
-            let mut u = Matrix::zeros(n);
+            let mut u = DenseMat::zeros(n);
             for (k, &e) in evals.iter().enumerate() {
                 u.set(k, k, Complex::from_polar(1.0, -e * t));
             }

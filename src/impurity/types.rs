@@ -6,9 +6,10 @@
 //           the mode and the trait
 //
 
+use fir::linalg::DenseMat;
+
 use crate::basis::{Charge, FactorId, Space};
 use crate::bath::{Bath, MatrixBath};
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::greens::SingleParticleGreen;
 use crate::ops::Expr;
@@ -51,7 +52,7 @@ pub enum BathMethod<'a> {
     /// Hermitian positive semidefinite matrices over the modes. The
     /// values of the hybridization data are not read either; the
     /// imaginary-time data must be empty.
-    MatrixStar(&'a [(f64, Matrix)]),
+    MatrixStar(&'a [(f64, DenseMat)]),
 }
 
 /// An impurity solver.
@@ -81,14 +82,14 @@ pub struct ImpurityInput<'a> {
     /// `omega_0 = pi / beta` up. With `BathMethod::Star` only their
     /// number sets the Matsubara points of the output, the values are
     /// not read.
-    pub delta_iw: &'a [Matrix],
+    pub delta_iw: &'a [DenseMat],
 
     /// `Delta_ab(tau_j)` on the imaginary-time points `taus`: when not
     /// empty, the bath is discretized from the imaginary time instead
     /// of the Matsubara axis. The kernel resolves bath levels within a
     /// few `1 / beta` of the chemical potential only; take the Matsubara
     /// axis for the others.
-    pub delta_tau: &'a [Matrix],
+    pub delta_tau: &'a [DenseMat],
 
     /// The imaginary-time points of `delta_tau`, strictly inside
     /// `(0, beta)`.
@@ -130,11 +131,11 @@ pub struct ImpurityInput<'a> {
 #[derive(Clone, Debug)]
 pub struct ImpurityOutput {
     /// `G_ab(i omega_n)`, one matrix per Matsubara index of the input.
-    pub g_iw: Vec<Matrix>,
+    pub g_iw: Vec<DenseMat>,
 
     /// The self-energy `Sigma_ab(i omega_n) = G_0^{-1} - G^{-1}` with
     /// `G_0^{-1} = i omega_n + mu - Delta`.
-    pub sigma_iw: Vec<Matrix>,
+    pub sigma_iw: Vec<DenseMat>,
 
     /// The occupations `<n_a>` of the impurity modes.
     pub occupations: Vec<f64>,
@@ -150,16 +151,16 @@ pub struct ImpurityOutput {
 
     /// The retarded Green's function `G^R_ab(omega + i eta)`, one matrix
     /// per frequency of the input, empty without any.
-    pub g_omega: Vec<Matrix>,
+    pub g_omega: Vec<DenseMat>,
 
     /// The spectral function `A_ab(omega) = -Im G^R_ab(omega + i eta) / pi`.
-    pub a_omega: Vec<Matrix>,
+    pub a_omega: Vec<DenseMat>,
 
     /// The retarded self-energy
     /// `Sigma^R_ab(omega + i eta) = G_0^{-1} - G^{-1}` with
     /// `G_0^{-1} = omega + i eta + mu - Delta`, the hybridization function
     /// of the bath the impurity saw.
-    pub sigma_omega: Vec<Matrix>,
+    pub sigma_omega: Vec<DenseMat>,
 
     /// The Lehmann representation of `G_ab` of every pair of impurity
     /// modes, without pruning: `tau` on any grid, and through
