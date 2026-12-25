@@ -137,35 +137,3 @@ impl ScatteringGeometry {
         }
     }
 }
-
-/// The dot product.
-pub(super) fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
-    a.iter().zip(b).map(|(x, y)| x * y).sum()
-}
-
-/// The cross product.
-pub(super) fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
-/// Whether `v` is a unit vector.
-pub(super) fn unit(v: [f64; 3]) -> bool {
-    (dot(v, v) - 1.0).abs() <= TOLERANCE
-}
-
-/// The transverse frame `(e_1, e_2)` of the unit vector `axis`, right
-/// handed with it: `e_1` lies in the plane of the axis and `z`, or is
-/// `x` when the axis is along `z`.
-pub(super) fn transverse(axis: [f64; 3]) -> ([f64; 3], [f64; 3]) {
-    let mut first = cross(axis, [0.0, 0.0, 1.0]);
-    if dot(first, first) <= TOLERANCE {
-        first = [1.0, 0.0, 0.0];
-    }
-    let norm = dot(first, first).sqrt();
-    let first = first.map(|x| x / norm);
-    (first, cross(axis, first))
-}

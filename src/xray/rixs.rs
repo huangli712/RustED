@@ -6,10 +6,10 @@
 //
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
-use crate::dense::Matrix;
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::krylov::ResolventOpts;
@@ -144,7 +144,7 @@ pub fn rixs(
     }
     // the emission `V_r^dag D_out V_q` from every block of the states
     // with one core hole
-    let emission: Vec<Vec<(usize, Matrix)>> = (0..hole.blocks().len())
+    let emission: Vec<Vec<(usize, DenseMat)>> = (0..hole.blocks().len())
         .map(|q| hole.cross(first, d_out, q, 0.0))
         .collect::<Result<_, _>>()?;
     let mut intensity = vec![vec![0.0; opts.loss.len()]; opts.omega_in.len()];
@@ -324,7 +324,7 @@ pub fn rixs_transient(
     }
     // the emission `V_r^dag D_out V_q` from every block of the states
     // with one core hole
-    let emission: Vec<Vec<(usize, Matrix)>> = (0..hole.blocks().len())
+    let emission: Vec<Vec<(usize, DenseMat)>> = (0..hole.blocks().len())
         .map(|q| hole.cross(first, d_out, q, 0.0))
         .collect::<Result<_, _>>()?;
     let mut intensity = vec![vec![0.0; opts.loss.len()]; opts.omega_in.len()];
@@ -436,7 +436,7 @@ mod tests {
     use crate::testing::{adjoint, blocks, diagonal, excitation, fermions, ion, number_operator};
 
     /// The matrix as its rows.
-    fn rows(m: &Matrix) -> Vec<Vec<Complex>> {
+    fn rows(m: &DenseMat) -> Vec<Vec<Complex>> {
         (0..m.nrows())
             .map(|i| (0..m.ncols()).map(|j| m.get(i, j)).collect())
             .collect()
@@ -1044,7 +1044,7 @@ mod tests {
             &opts,
         )
         .expect("plain");
-        let mut turn = Matrix::zeros(2);
+        let mut turn = DenseMat::zeros(2);
         turn.set(0, 0, Complex::from(FRAC_1_SQRT_2));
         turn.set(0, 1, Complex::from(FRAC_1_SQRT_2));
         turn.set(1, 0, Complex::from(FRAC_1_SQRT_2));
@@ -1173,8 +1173,8 @@ mod tests {
 
     /// The density matrix of the pure state of the components `psi`:
     /// `psi_m conj(psi_n)`.
-    fn pure(psi: &[Complex]) -> Matrix {
-        let mut rho = Matrix::zeros(psi.len());
+    fn pure(psi: &[Complex]) -> DenseMat {
+        let mut rho = DenseMat::zeros(psi.len());
         for (m, &a) in psi.iter().enumerate() {
             for (n, &b) in psi.iter().enumerate() {
                 rho.set(m, n, a * b.conj());
@@ -1184,8 +1184,8 @@ mod tests {
     }
 
     /// Half the sum of the matrices `a` and `b`.
-    fn average(a: &Matrix, b: &Matrix) -> Matrix {
-        let mut out = Matrix::zeros(a.nrows());
+    fn average(a: &DenseMat, b: &DenseMat) -> DenseMat {
+        let mut out = DenseMat::zeros(a.nrows());
         for i in 0..a.nrows() {
             for j in 0..a.ncols() {
                 out.set(i, j, (a.get(i, j) + b.get(i, j)).scale(0.5));
@@ -1272,7 +1272,7 @@ mod tests {
     fn a_turned_basis_of_a_degenerate_subspace_leaves_the_transient_spectra() {
         let (first, hole, d, psi) = three_levels();
         // the unitary turn of the pair, on the eigenstates `1` and `2`
-        let mut turn = Matrix::identity(psi.len());
+        let mut turn = DenseMat::identity(psi.len());
         let (cos, sin) = (0.7_f64.cos(), 0.7_f64.sin());
         turn.set(1, 1, Complex::from(cos));
         turn.set(1, 2, Complex::from_polar(-sin, -1.1));

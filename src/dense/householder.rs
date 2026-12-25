@@ -7,9 +7,9 @@
 //
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 use fir::math::{max_abs, max_abs_real};
 
-use crate::dense::Matrix;
 use crate::error::Error;
 
 use crate::dense::common::ascending;
@@ -45,7 +45,7 @@ const WORK_FROM: usize = if cfg!(test) { 1 << 14 } else { 1 << 19 };
 /// the off-diagonal elements of some eigenvalue negligible within
 /// `MAX_ITERATIONS` iterations, under the test of the neighbours and
 /// again once it is lenient.
-pub(crate) fn eigh_real(a: &Matrix, threads: bool) -> Result<(Vec<f64>, Matrix), Error> {
+pub(crate) fn eigh_real(a: &DenseMat, threads: bool) -> Result<(Vec<f64>, DenseMat), Error> {
     let n = a.nrows();
     let m: Vec<f64> = a.as_slice().iter().map(|z| z.re).collect();
     let (mut d, mut e, mut z) = tridiagonal_real(&m, n, threads);
@@ -54,7 +54,7 @@ pub(crate) fn eigh_real(a: &Matrix, threads: bool) -> Result<(Vec<f64>, Matrix),
     transpose(&mut z, n);
     ql(&mut d, &mut e, &mut z)?;
     transpose(&mut z, n);
-    let vectors = Matrix::from_real(n, n, &z);
+    let vectors = DenseMat::from_real(n, n, &z);
     Ok(ascending(&d, |r, c| vectors.get(r, c)))
 }
 
@@ -69,7 +69,7 @@ pub(crate) fn eigh_real(a: &Matrix, threads: bool) -> Result<(Vec<f64>, Matrix),
 ///
 /// # Errors
 /// Returns the errors of `eigh_real`.
-pub(crate) fn eigh_complex(a: &Matrix, threads: bool) -> Result<(Vec<f64>, Matrix), Error> {
+pub(crate) fn eigh_complex(a: &DenseMat, threads: bool) -> Result<(Vec<f64>, DenseMat), Error> {
     let n = a.nrows();
     let (mut d, mut e, q) = tridiagonal_complex(a, n, threads);
     // the identity, the same stored row by row or column by column
@@ -161,9 +161,9 @@ fn tridiagonal_real(a: &[f64], n: usize, threads: bool) -> (Vec<f64>, Vec<f64>, 
 /// A phase on the row and the column of each step turns the new
 /// off-diagonal into a real number. With `threads` the rows of every
 /// step are shared among the threads.
-fn tridiagonal_complex(a: &Matrix, n: usize, threads: bool) -> (Vec<f64>, Vec<f64>, Matrix) {
+fn tridiagonal_complex(a: &DenseMat, n: usize, threads: bool) -> (Vec<f64>, Vec<f64>, DenseMat) {
     let mut t = a.clone();
-    let mut q = Matrix::identity(n);
+    let mut q = DenseMat::identity(n);
     let mut d = vec![0.0; n];
     let mut e = vec![0.0; n];
     // the last step only fixes the phase of the last off-diagonal
@@ -448,10 +448,10 @@ fn rows_mut<T>(
 }
 
 /// The product of the `n * n` matrix `q` by the real matrix `z`
-/// (row-major): the sums of `Matrix::matmul` in the same order, bit for
+/// (row-major): the sums of `DenseMat::matmul` in the same order, bit for
 /// bit, the rows of the product shared among the threads when `threads`
 /// is on.
-fn product(q: &Matrix, z: &[f64], threads: bool) -> Matrix {
+fn product(q: &DenseMat, z: &[f64], threads: bool) -> DenseMat {
     let n = q.nrows();
     let (q, mut out) = (q.as_slice(), vec![Complex::ZERO; n * n]);
     rows_mut(&mut out, n, 0, n * n * n, threads, |i, row| {
@@ -465,7 +465,7 @@ fn product(q: &Matrix, z: &[f64], threads: bool) -> Matrix {
             }
         }
     });
-    Matrix::from_vec(n, n, out)
+    DenseMat::from_vec(n, n, out)
 }
 
 /// Euclidean norm of `x`, without overflow in the squares.
@@ -508,20 +508,20 @@ mod tests {
     use crate::testing::hermitian;
 
     /// An eigensolver of this module.
-    type Solver = fn(&Matrix) -> Result<(Vec<f64>, Matrix), Error>;
+    type Solver = fn(&DenseMat) -> Result<(Vec<f64>, DenseMat), Error>;
 
     /// The single-threaded real solver, the signature of `Solver`.
-    fn eigh_real(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
+    fn eigh_real(a: &DenseMat) -> Result<(Vec<f64>, DenseMat), Error> {
         super::eigh_real(a, false)
     }
 
     /// The single-threaded complex solver, the signature of `Solver`.
-    fn eigh_complex(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
+    fn eigh_complex(a: &DenseMat) -> Result<(Vec<f64>, DenseMat), Error> {
         super::eigh_complex(a, false)
     }
 
     /// An eigensolver of this module on the threads asked for.
-    type Threads = fn(&Matrix, bool) -> Result<(Vec<f64>, Matrix), Error>;
+    type Threads = fn(&DenseMat, bool) -> Result<(Vec<f64>, DenseMat), Error>;
 
     /// The rows of the reduction and of the back transformation shared
     /// among the threads give the single-threaded results bit for bit,
@@ -546,12 +546,12 @@ mod tests {
     }
 
     /// Frobenius norm of `a`.
-    fn frobenius(a: &Matrix) -> f64 {
+    fn frobenius(a: &DenseMat) -> f64 {
         a.as_slice().iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt()
     }
 
     /// Largest entry of `a v - v diag(w)` and of `v^dag v - 1`.
-    fn defects(a: &Matrix, w: &[f64], v: &Matrix) -> (f64, f64) {
+    fn defects(a: &DenseMat, w: &[f64], v: &DenseMat) -> (f64, f64) {
         let n = a.nrows();
         let av = a.matmul(v);
         let mut residual = 0.0f64;
@@ -574,7 +574,7 @@ mod tests {
     /// The full check of one decomposition by `solve`: the eigenvalues
     /// ascend and lie within `tol` of the Jacobi ones,
     /// `|a v - v w| <= 1e-13 |a|` and `|v^dag v - 1| <= 1e-13`.
-    fn check_with(a: &Matrix, solve: Solver, tol: f64) {
+    fn check_with(a: &DenseMat, solve: Solver, tol: f64) {
         let (w, v) = solve(a).expect("converged");
         assert!(w.windows(2).all(|pair| pair[0] <= pair[1]));
         let reference = if a.as_slice().iter().all(|z| z.im == 0.0) {
@@ -596,7 +596,7 @@ mod tests {
     }
 
     /// `check_with` at the absolute eigenvalue tolerance `1e-13`.
-    fn check(a: &Matrix, solve: Solver) {
+    fn check(a: &DenseMat, solve: Solver) {
         check_with(a, solve, 1e-13);
     }
 
@@ -686,17 +686,17 @@ mod tests {
             }
         }
 
-        check(&Matrix::zeros(5), eigh_real);
-        let (w, v) = eigh_real(&Matrix::zeros(3)).expect("zero");
+        check(&DenseMat::zeros(5), eigh_real);
+        let (w, v) = eigh_real(&DenseMat::zeros(3)).expect("zero");
         assert_eq!(w, [0.0, 0.0, 0.0]);
-        assert_eq!(v, Matrix::identity(3));
-        check(&Matrix::identity(4), eigh_real);
-        let (w, _) = eigh_real(&Matrix::identity(4)).expect("identity");
+        assert_eq!(v, DenseMat::identity(3));
+        check(&DenseMat::identity(4), eigh_real);
+        let (w, _) = eigh_real(&DenseMat::identity(4)).expect("identity");
         assert_eq!(w, [1.0, 1.0, 1.0, 1.0]);
-        let mut one = Matrix::zeros(1);
+        let mut one = DenseMat::zeros(1);
         one.set(0, 0, Complex::from(-2.5));
         assert_eq!(eigh_real(&one).expect("1x1").0, [-2.5]);
-        let mut two = Matrix::zeros(2);
+        let mut two = DenseMat::zeros(2);
         two.set(0, 0, Complex::from(1.5));
         two.set(1, 1, Complex::from(1.5));
         two.set(0, 1, Complex::from(-0.25));
@@ -719,7 +719,7 @@ mod tests {
         check_with(&shifted, eigh_real, 1.0e-7);
 
         // the complex solver on a diagonal matrix with tiny blocks
-        let mut block = Matrix::zeros(5);
+        let mut block = DenseMat::zeros(5);
         for (i, &value) in [0.5, 0.5, -1.0, 2.0, 2.0].iter().enumerate() {
             block.set(i, i, Complex::from(value));
         }
@@ -737,7 +737,7 @@ mod tests {
         ];
         let mut rng = Xorshift64::new(23);
         let (_, q) = jacobi_complex(&hermitian(n, false, &mut rng)).expect("basis");
-        let mut diag = Matrix::zeros(n);
+        let mut diag = DenseMat::zeros(n);
         for (i, &value) in values.iter().enumerate() {
             diag.set(i, i, Complex::from(value));
         }
@@ -769,7 +769,7 @@ mod tests {
     #[test]
     fn wilkinson_matrix() {
         let n = 21;
-        let mut a = Matrix::zeros(n);
+        let mut a = DenseMat::zeros(n);
         for i in 0..n {
             let distance = (i as f64 - 10.0).abs();
             a.set(i, i, Complex::from(distance));
@@ -841,7 +841,7 @@ mod tests {
         for &(k, x) in &entries {
             c[k] = x;
         }
-        let mut a = Matrix::zeros(n);
+        let mut a = DenseMat::zeros(n);
         for i in 0..n {
             for j in 0..n {
                 a.set(i, j, Complex::from(c[i] * c[j]));

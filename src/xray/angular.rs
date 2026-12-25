@@ -10,19 +10,14 @@ use std::f64::consts::PI;
 
 use fir::complex::Complex;
 
+use fir::geometry::cross_complex;
+
 use crate::ops::{Elem, Expr, Term};
 use crate::xray::transition::{Transition, TransitionKind};
 
 use crate::xray::transition::CARTESIAN;
 
 use crate::atomic::{angular_momentum, gaunt, real_order};
-
-/// The cross product `k x epsilon` of a real and a complex vector.
-fn crossed(k: [f64; 3], epsilon: [Complex; 3]) -> [Complex; 3] {
-    std::array::from_fn(|i| {
-        epsilon[(i + 2) % 3].scale(k[(i + 1) % 3]) - epsilon[(i + 1) % 3].scale(k[(i + 2) % 3])
-    })
-}
 
 /// The matrix `<v| T |c>` over the spin orbitals of the valence shell
 /// (the rows) and of the core shell (the columns), without the radial
@@ -193,9 +188,10 @@ pub(super) fn absorption(
             (radial, angular(transition, lc, lv, harmonics, epsilon, k))
         }
         // the radial elements of the magnetic dipole are within its matrix
-        TransitionKind::MagneticDipole { radial_l, radial_s } => {
-            (1.0, magnetic(lc, crossed(k, epsilon), radial_l, radial_s))
-        }
+        TransitionKind::MagneticDipole { radial_l, radial_s } => (
+            1.0,
+            magnetic(lc, cross_complex(k, epsilon), radial_l, radial_s),
+        ),
     };
     let mut terms = Vec::new();
     for (v, valence) in transition.valence.iter().enumerate() {

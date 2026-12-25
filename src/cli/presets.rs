@@ -7,10 +7,10 @@
 //
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use rusted::atomic::{CoulombTensor, CrystalField, InterShell, SlaterShell, SlaterShells};
 use rusted::basis::{Factor, FactorId, Space, Spin};
-use rusted::dense::Matrix;
 use rusted::ops::{Elem, Expr, Term};
 use rusted::xray::{Transition, TransitionKind, ValenceShell};
 
@@ -114,7 +114,7 @@ fn zeeman(bz: f64, modes: &[FactorId]) -> Expr {
 }
 
 /// The one-body Hamiltonian of the matrix `h` on the `modes`.
-fn one_body(space: &Space, modes: &[FactorId], h: &Matrix) -> Result<Expr, String> {
+fn one_body(space: &Space, modes: &[FactorId], h: &DenseMat) -> Result<Expr, String> {
     Expr::from_one_body(space, modes, h).map_err(|error| error.to_string())
 }
 

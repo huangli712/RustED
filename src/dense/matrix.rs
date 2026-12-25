@@ -26,9 +26,6 @@ const BLOCK_BYTES: usize = 1 << 19;
 #[cfg(feature = "parallel")]
 const PARALLEL_PRODUCT: usize = 1 << 22;
 
-/// The dense complex matrix: the `DenseMat` of Fir.
-pub type Matrix = DenseMat;
-
 /// The operations of the dense complex matrix RustED needs and the
 /// `DenseMat` of Fir lacks.
 ///
@@ -104,7 +101,7 @@ impl MatrixExt for DenseMat {
         assert_eq!(
             size,
             self.ncols(),
-            "Matrix::hermitian_part: {}x{} is not square",
+            "DenseMat::hermitian_part: {}x{} is not square",
             size,
             self.ncols()
         );
@@ -135,7 +132,7 @@ impl MatrixExt for DenseMat {
         assert_eq!(
             inner,
             other.nrows(),
-            "Matrix::matmul: {}x{} times {}x{}",
+            "DenseMat::matmul: {}x{} times {}x{}",
             rows,
             inner,
             other.nrows(),
@@ -176,7 +173,7 @@ impl MatrixExt for DenseMat {
         assert_eq!(
             inner,
             other.nrows(),
-            "Matrix::diagonal_of_product: {}x{} times {}x{}",
+            "DenseMat::diagonal_of_product: {}x{} times {}x{}",
             rows,
             inner,
             other.nrows(),
@@ -200,7 +197,7 @@ impl MatrixExt for DenseMat {
         assert_eq!(
             size,
             self.ncols(),
-            "Matrix::invert: {}x{} is not square",
+            "DenseMat::invert: {}x{} is not square",
             size,
             self.ncols()
         );
@@ -220,7 +217,7 @@ impl MatrixExt for DenseMat {
             let lead = work[pivot * size + col];
             if lead.abs() <= 1e-300 {
                 return Err(Error::InvalidInput(format!(
-                    "Matrix::invert: the matrix is singular in column {col}"
+                    "DenseMat::invert: the matrix is singular in column {col}"
                 )));
             }
             for k in 0..size {
@@ -262,7 +259,7 @@ fn combined(
     assert_eq!(
         (a.nrows(), a.ncols()),
         (b.nrows(), b.ncols()),
-        "Matrix::{what}: {}x{} against {}x{}",
+        "DenseMat::{what}: {}x{} against {}x{}",
         a.nrows(),
         a.ncols(),
         b.nrows(),
@@ -280,9 +277,9 @@ fn combined(
 /// The square orbital matrix `h` over the spin orbitals `2 a + s`, the
 /// same for the spin up and down: the Kronecker product `h (x) I_2`, of
 /// twice the order.
-pub fn with_spin(h: &Matrix) -> Matrix {
+pub fn with_spin(h: &DenseMat) -> DenseMat {
     let n = h.nrows();
-    let mut full = Matrix::zeros(2 * n);
+    let mut full = DenseMat::zeros(2 * n);
     for a in 0..n {
         for b in 0..n {
             full.set(2 * a, 2 * b, h.get(a, b));
@@ -301,22 +298,22 @@ mod tests {
     /// Constructors, element access and the real conversion round-trip.
     #[test]
     fn construction_and_access() {
-        let mut m = Matrix::zeros_shape(2, 3);
+        let mut m = DenseMat::zeros_shape(2, 3);
         assert_eq!((m.nrows(), m.ncols()), (2, 3));
         m.set(1, 2, Complex::new(1.0, -1.0));
         m.add_to(1, 2, Complex::new(0.5, 1.0));
         assert_eq!(m.get(1, 2), Complex::new(1.5, 0.0));
         assert_eq!(m.as_slice()[3 + 2], Complex::new(1.5, 0.0));
-        let eye = Matrix::identity(3);
+        let eye = DenseMat::identity(3);
         for i in 0..3 {
             for j in 0..3 {
                 let expected = if i == j { Complex::ONE } else { Complex::ZERO };
                 assert_eq!(eye.get(i, j), expected);
             }
         }
-        let r = Matrix::from_real(2, 2, &[1.0, 2.0, 3.0, 4.0]);
+        let r = DenseMat::from_real(2, 2, &[1.0, 2.0, 3.0, 4.0]);
         assert_eq!(r.get(0, 1), Complex::from(2.0));
-        let v = Matrix::from_vec(2, 2, r.as_slice().to_vec());
+        let v = DenseMat::from_vec(2, 2, r.as_slice().to_vec());
         assert_eq!(v, r);
     }
 
@@ -325,21 +322,21 @@ mod tests {
     #[test]
     #[should_panic(expected = "DenseMat shape must be >= 1, got 0x0")]
     fn zeros_refuses_the_size_zero() {
-        let _ = Matrix::zeros(0);
+        let _ = DenseMat::zeros(0);
     }
 
     /// `identity` refuses the size zero.
     #[test]
     #[should_panic(expected = "DenseMat shape must be >= 1, got 0x0")]
     fn identity_refuses_the_size_zero() {
-        let _ = Matrix::identity(0);
+        let _ = DenseMat::identity(0);
     }
 
     /// `zeros_shape` refuses a shape with a zero.
     #[test]
     #[should_panic(expected = "DenseMat shape must be >= 1, got 0x3")]
     fn zeros_shape_refuses_a_shape_with_a_zero() {
-        let _ = Matrix::zeros_shape(0, 3);
+        let _ = DenseMat::zeros_shape(0, 3);
     }
 
     /// `from_vec` refuses a shape with a zero before the length of the
@@ -347,7 +344,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "DenseMat: shape must be >= 1, got 2x0")]
     fn from_vec_refuses_a_shape_with_a_zero() {
-        let _ = Matrix::from_vec(2, 0, Vec::new());
+        let _ = DenseMat::from_vec(2, 0, Vec::new());
     }
 
     /// `from_real` refuses a shape with a zero before the length of the
@@ -355,14 +352,14 @@ mod tests {
     #[test]
     #[should_panic(expected = "DenseMat: shape must be >= 1, got 0x2")]
     fn from_real_refuses_a_shape_with_a_zero() {
-        let _ = Matrix::from_real(0, 2, &[]);
+        let _ = DenseMat::from_real(0, 2, &[]);
     }
 
     /// The adjoint and the product.
     #[test]
     fn adjoint_and_product() {
-        let a = Matrix::from_real(2, 3, &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
-        let b = Matrix::from_real(3, 2, &[1.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
+        let a = DenseMat::from_real(2, 3, &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+        let b = DenseMat::from_real(3, 2, &[1.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
         let c = a.matmul(&b);
         assert_eq!((c.nrows(), c.ncols()), (2, 2));
         assert_eq!(c.get(0, 0), Complex::from(4.0));
@@ -370,14 +367,14 @@ mod tests {
         let d = a.adjoint();
         assert_eq!((d.nrows(), d.ncols()), (3, 2));
         assert_eq!(d.get(2, 1), Complex::from(6.0));
-        let z = Matrix::from_vec(1, 1, vec![Complex::new(0.0, 1.0)]);
+        let z = DenseMat::from_vec(1, 1, vec![Complex::new(0.0, 1.0)]);
         assert_eq!(z.adjoint().get(0, 0), Complex::new(0.0, -1.0));
         assert_eq!(a.matmul(&a.adjoint()).get(0, 0), Complex::from(14.0));
     }
 
     /// A random matrix of the shape with a tenth of exact zeros.
-    fn scattered(rows: usize, cols: usize, rng: &mut Xorshift64) -> Matrix {
-        let mut a = Matrix::zeros_shape(rows, cols);
+    fn scattered(rows: usize, cols: usize, rng: &mut Xorshift64) -> DenseMat {
+        let mut a = DenseMat::zeros_shape(rows, cols);
         for i in 0..rows {
             for j in 0..cols {
                 if rng.next_f64() > 0.1 {
@@ -394,8 +391,8 @@ mod tests {
 
     /// The product element by element: the definition of the product,
     /// the order of the sums of one element.
-    fn elementwise(left: &Matrix, right: &Matrix) -> Matrix {
-        let mut out = Matrix::zeros_shape(left.nrows(), right.ncols());
+    fn elementwise(left: &DenseMat, right: &DenseMat) -> DenseMat {
+        let mut out = DenseMat::zeros_shape(left.nrows(), right.ncols());
         for i in 0..left.nrows() {
             for k in 0..left.ncols() {
                 let a = left.get(i, k);
@@ -441,7 +438,7 @@ mod tests {
     /// the rows: the signed zeros and the subnormals included.
     #[test]
     fn the_bits_of_the_elements_are_summed_in_order() {
-        let left = Matrix::from_vec(
+        let left = DenseMat::from_vec(
             2,
             2,
             vec![
@@ -451,7 +448,7 @@ mod tests {
                 Complex::new(0.0, -0.0),
             ],
         );
-        let right = Matrix::from_vec(2, 2, vec![Complex::new(0.0, 1.0); 4]);
+        let right = DenseMat::from_vec(2, 2, vec![Complex::new(0.0, 1.0); 4]);
         assert_eq!(
             left.matmul(&right).as_slice(),
             elementwise(&left, &right).as_slice()
@@ -462,7 +459,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "outside")]
     fn get_outside() {
-        let _ = Matrix::zeros(2).get(2, 0);
+        let _ = DenseMat::zeros(2).get(2, 0);
     }
 
     /// The trace of a matrix that is not square is a programming error,
@@ -470,21 +467,21 @@ mod tests {
     #[test]
     #[should_panic(expected = "trace on non-square matrix")]
     fn trace_of_a_tall_matrix() {
-        let _ = Matrix::zeros_shape(3, 2).trace();
+        let _ = DenseMat::zeros_shape(3, 2).trace();
     }
 
     /// The same with more columns than rows.
     #[test]
     #[should_panic(expected = "trace on non-square matrix")]
     fn trace_of_a_wide_matrix() {
-        let _ = Matrix::zeros_shape(2, 3).trace();
+        let _ = DenseMat::zeros_shape(2, 3).trace();
     }
 
     /// The Hermitian part of a matrix is Hermitian and leaves a Hermitian
     /// one.
     #[test]
     fn the_hermitian_part_is_hermitian() {
-        let b = Matrix::from_vec(
+        let b = DenseMat::from_vec(
             2,
             2,
             vec![
@@ -507,7 +504,7 @@ mod tests {
     /// refused.
     #[test]
     fn the_inverse_gives_the_identity() {
-        let a = Matrix::from_vec(
+        let a = DenseMat::from_vec(
             3,
             3,
             vec![
@@ -531,7 +528,7 @@ mod tests {
                 }
             }
         }
-        let singular = Matrix::from_vec(
+        let singular = DenseMat::from_vec(
             2,
             2,
             vec![
@@ -548,15 +545,15 @@ mod tests {
     /// that of every element; shapes that differ are a programming error.
     #[test]
     fn sum_difference_and_finiteness() {
-        let a = Matrix::from_vec(1, 2, vec![Complex::new(1.0, 1.0), Complex::from(2.0)]);
-        let b = Matrix::from_vec(1, 2, vec![Complex::new(0.5, -1.0), Complex::from(-1.0)]);
+        let a = DenseMat::from_vec(1, 2, vec![Complex::new(1.0, 1.0), Complex::from(2.0)]);
+        let b = DenseMat::from_vec(1, 2, vec![Complex::new(0.5, -1.0), Complex::from(-1.0)]);
         assert_eq!(
             a.add(&b),
-            Matrix::from_vec(1, 2, vec![Complex::new(1.5, 0.0), Complex::ONE])
+            DenseMat::from_vec(1, 2, vec![Complex::new(1.5, 0.0), Complex::ONE])
         );
         assert_eq!(
             a.sub(&b),
-            Matrix::from_vec(1, 2, vec![Complex::new(0.5, 2.0), Complex::from(3.0)])
+            DenseMat::from_vec(1, 2, vec![Complex::new(0.5, 2.0), Complex::from(3.0)])
         );
         assert!(a.add(&b).is_finite());
         let mut vast = a.clone();
@@ -566,15 +563,15 @@ mod tests {
 
     /// A sum of matrices of different shapes is a programming error.
     #[test]
-    #[should_panic(expected = "Matrix::sub: 1x2 against 2x1")]
+    #[should_panic(expected = "DenseMat::sub: 1x2 against 2x1")]
     fn shapes_must_agree() {
-        let _ = Matrix::zeros_shape(1, 2).sub(&Matrix::zeros_shape(2, 1));
+        let _ = DenseMat::zeros_shape(1, 2).sub(&DenseMat::zeros_shape(2, 1));
     }
 
     /// The reversed Hadamard product takes its second factor transposed.
     #[test]
     fn hadamard_reverse_takes_the_second_transposed() {
-        let a = Matrix::from_vec(
+        let a = DenseMat::from_vec(
             2,
             2,
             vec![
@@ -584,7 +581,7 @@ mod tests {
                 Complex::from(4.0),
             ],
         );
-        let b = Matrix::from_vec(
+        let b = DenseMat::from_vec(
             2,
             2,
             vec![
@@ -596,7 +593,7 @@ mod tests {
         );
         assert_eq!(
             a.hadamard_reverse(&b),
-            Matrix::from_vec(
+            DenseMat::from_vec(
                 2,
                 2,
                 vec![
@@ -614,7 +611,7 @@ mod tests {
     /// orbitals.
     #[test]
     fn with_spin_is_the_product_with_the_spin_identity() {
-        let h = Matrix::from_vec(
+        let h = DenseMat::from_vec(
             2,
             2,
             vec![

@@ -207,13 +207,14 @@ mod tests {
     use fir::complex::Complex;
     use fir::toml::{Table, Value};
 
+    use fir::linalg::DenseMat;
+
     use fir::math::max_abs_diff_real;
     use fir::toml::parse;
 
     use crate::atomic::{CoulombTensor, InterShell, SlaterShell, SlaterShells};
     use crate::basis::{Factor, FactorId, Sector, Space, Spin};
     use crate::blocks::BlockBasis;
-    use crate::dense::Matrix;
     use crate::diagonalization::{BlockSpectrum, DiagOpts, Diagonalized};
     use crate::models::{Hopping, Lattice};
     use crate::ops::Term;
@@ -781,7 +782,7 @@ mod tests {
             vec![BlockSpectrum {
                 basis: block.basis.clone(),
                 evals: block.evals.clone(),
-                evecs: Matrix::from_vec(n, n, data),
+                evecs: DenseMat::from_vec(n, n, data),
             }],
         );
         let refused = |states: Vec<(f64, usize, Vec<Complex>)>, what: String| {

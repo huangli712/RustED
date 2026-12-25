@@ -7,8 +7,7 @@
 //
 
 use fir::complex::Complex;
-
-use crate::dense::Matrix;
+use fir::linalg::DenseMat;
 
 /// The largest magnitude `scale` of the `values` and the Frobenius
 /// norm over it, `sqrt(sum (|z| / scale)^2)`: both are finite for
@@ -60,7 +59,7 @@ pub(crate) fn hermiticity<'a>(
 /// Hermiticity violation of `a`, `max |a_ij - a_ji^*|` over all the
 /// entries, the diagonal ones included, over one plus the Frobenius
 /// norm.
-pub(crate) fn hermiticity_violation(a: &Matrix) -> f64 {
+pub(crate) fn hermiticity_violation(a: &DenseMat) -> f64 {
     let mut worst = 0.0f64;
     for i in 0..a.nrows() {
         // a diagonal entry differs from its conjugate by twice its
@@ -85,11 +84,11 @@ pub(crate) fn hermiticity_violation(a: &Matrix) -> f64 {
 pub(super) fn ascending(
     values: &[f64],
     column: impl Fn(usize, usize) -> Complex,
-) -> (Vec<f64>, Matrix) {
+) -> (Vec<f64>, DenseMat) {
     let n = values.len();
     let mut order: Vec<usize> = (0..n).collect();
     order.sort_by(|&i, &j| values[i].total_cmp(&values[j]));
-    let mut vectors = Matrix::zeros(n);
+    let mut vectors = DenseMat::zeros(n);
     for (col, &i) in order.iter().enumerate() {
         for r in 0..n {
             vectors.set(r, col, column(r, i));

@@ -189,6 +189,8 @@ mod tests {
 
     use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_4, PI};
 
+    use fir::geometry::is_unit;
+
     use crate::atomic::CrystalField;
     use crate::basis::{Sector, Spin};
     use crate::blocks::BlockBasis;
@@ -205,7 +207,7 @@ mod tests {
     use crate::testing::{adjoint, ion, product};
     use crate::xray::angular::absorption;
     use crate::xray::common::collect;
-    use crate::xray::light::unit;
+    use crate::xray::light::TOLERANCE;
     use crate::xray::{rixs, spectroscopy_sectors, xas};
     use crate::xray::operators::{incoming_operators, outgoing, outgoing_operators};
 
@@ -705,7 +707,7 @@ mod tests {
         assert!((direction[2] - 1.0).abs() <= 1e-14);
         assert_eq!(polarizations.len(), 2);
         for e in &polarizations {
-            assert!(e[2].abs() <= 1e-14 && unit(real(*e)));
+            assert!(e[2].abs() <= 1e-14 && is_unit(real(*e), TOLERANCE));
         }
         // the plane is turned by the azimuth: the outgoing photon
         // leaves along `y`

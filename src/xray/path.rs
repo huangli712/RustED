@@ -8,10 +8,10 @@
 //
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::{Sector, Space};
 use crate::blocks::BlockBasis;
-use crate::dense::Matrix;
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::krylov::ResolventOpts;
@@ -202,7 +202,7 @@ impl<'a> Path<'a> {
         &self,
         d: &Csr,
         basis: &BlockBasis,
-        vectors: &Matrix,
+        vectors: &DenseMat,
         m: usize,
     ) -> Result<Vec<Complex>, Error> {
         // the transform of a projected block, materialized once
@@ -234,7 +234,7 @@ impl<'a> Path<'a> {
         &self,
         d: &Csr,
         basis: &BlockBasis,
-        vectors: &Matrix,
+        vectors: &DenseMat,
         m: usize,
         shifts: &[Complex],
     ) -> Result<(Vec<Complex>, Vec<Vec<Complex>>), Error> {
@@ -273,7 +273,7 @@ impl<'a> Path<'a> {
         &self,
         d: &Csr,
         basis: &BlockBasis,
-        vectors: &Matrix,
+        vectors: &DenseMat,
         m: usize,
         shifts: &[Complex],
     ) -> Result<Vec<(f64, f64)>, Error> {
@@ -335,7 +335,7 @@ impl Emission {
             .to_csr(union.len(), path.union.len())?;
         let mut finals = Vec::with_capacity(first.blocks().len());
         // the transforms of the final blocks, materialized once
-        let transforms: Vec<Option<&Matrix>> = first
+        let transforms: Vec<Option<&DenseMat>> = first
             .blocks()
             .iter()
             .map(|block| match &block.basis {
@@ -457,7 +457,7 @@ mod tests {
         // the hole block, so that the right-hand side is not zero
         let n = block.sector().len();
         let absorption = Csr::from_entries(dim, n, vec![(0, 0, Complex::ONE)]).expect("absorption");
-        let vectors = Matrix::from_vec(
+        let vectors = DenseMat::from_vec(
             n,
             n,
             vec![Complex::ONE, Complex::ZERO, Complex::ZERO, Complex::ONE],

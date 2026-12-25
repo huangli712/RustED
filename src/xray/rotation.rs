@@ -6,12 +6,12 @@
 //           into the local frame of the ion
 //
 
+use fir::geometry::{cross, dot, is_unit, norm, transverse};
+
 use crate::error::Error;
 use crate::xray::light::{FrameRotation, IncidentLight, ScatteringGeometry};
 
 use crate::xray::light::TOLERANCE;
-
-use crate::xray::light::{cross, dot, transverse};
 
 /// The rotation of the local axes which make the `x_axis` and the
 /// `y_axis` their first two: the first is normalized, the second is
@@ -23,20 +23,20 @@ use crate::xray::light::{cross, dot, transverse};
 /// finite, and for a `y_axis` parallel to the `x_axis`.
 pub fn rotation_from_axes(x_axis: [f64; 3], y_axis: [f64; 3]) -> Result<FrameRotation, Error> {
     let refuse = |what: &str| Error::InvalidInput(format!("rotation_from_axes: {what}"));
-    let norm = dot(x_axis, x_axis).sqrt();
-    if !norm.is_finite() || norm == 0.0 {
+    let length = norm(x_axis);
+    if !length.is_finite() || length == 0.0 {
         return Err(refuse("the x axis is the zero vector or is not finite"));
     }
-    let first = x_axis.map(|x| x / norm);
+    let first = x_axis.map(|x| x / length);
     let offset = dot(first, y_axis);
     let second = std::array::from_fn(|i| y_axis[i] - offset * first[i]);
-    let norm = dot(second, second).sqrt();
-    if !norm.is_finite() || norm <= 1e-12 * dot(y_axis, y_axis).sqrt() {
+    let length = norm(second);
+    if !length.is_finite() || length <= 1e-12 * norm(y_axis) {
         return Err(refuse(
             "the y axis is zero, not finite or parallel to the x axis",
         ));
     }
-    let second = second.map(|x| x / norm);
+    let second = second.map(|x| x / length);
     let third = cross(first, second);
     Ok(std::array::from_fn(|i| [first[i], second[i], third[i]]))
 }
@@ -157,12 +157,16 @@ fn check(r: &FrameRotation, caller: &str) -> Result<(), Error> {
         std::array::from_fn(|i| r[i][1]),
         std::array::from_fn(|i| r[i][2]),
     );
-    let unit = |v: [f64; 3]| (dot(v, v) - 1.0).abs() <= TOLERANCE;
     let orthogonal = [(a, b), (a, c), (b, c)]
         .iter()
         .all(|(one, other)| dot(*one, *other).abs() <= TOLERANCE);
     let determinant = dot(a, cross(b, c));
-    if !unit(a) || !unit(b) || !unit(c) || !orthogonal || (determinant - 1.0).abs() > TOLERANCE {
+    if !is_unit(a, TOLERANCE)
+        || !is_unit(b, TOLERANCE)
+        || !is_unit(c, TOLERANCE)
+        || !orthogonal
+        || (determinant - 1.0).abs() > TOLERANCE
+    {
         return Err(Error::InvalidInput(format!(
             "{caller}: the matrix is not a rotation: orthonormal columns, determinant 1"
         )));

@@ -7,8 +7,8 @@
 //
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
-use crate::dense::Matrix;
 use crate::error::Error;
 
 use crate::dense::common::ascending;
@@ -28,7 +28,7 @@ fn off_real(m: &[f64], n: usize) -> f64 {
 }
 
 /// Off-diagonal norm of the Hermitian matrix `a`.
-fn off_complex(a: &Matrix) -> f64 {
+fn off_complex(a: &DenseMat) -> f64 {
     let mut off = 0.0;
     for i in 0..a.nrows() {
         for j in i + 1..a.ncols() {
@@ -41,7 +41,7 @@ fn off_complex(a: &Matrix) -> f64 {
 /// Eigen-decomposition of the real symmetric matrix `a` (only the real
 /// parts are read): the eigenvalues in ascending order and the
 /// orthonormal eigenvectors as the columns of the second result.
-pub(crate) fn eigh_real(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
+pub(crate) fn eigh_real(a: &DenseMat) -> Result<(Vec<f64>, DenseMat), Error> {
     let n = a.nrows();
     let mut m: Vec<f64> = a.as_slice().iter().map(|z| z.re).collect();
     let mut v = vec![0.0; n * n];
@@ -94,10 +94,10 @@ pub(crate) fn eigh_real(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
 
 /// Eigen-decomposition of the Hermitian matrix `a`: the eigenvalues in
 /// ascending order and the unitary matrix of eigenvectors (columns).
-pub(crate) fn eigh_complex(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
+pub(crate) fn eigh_complex(a: &DenseMat) -> Result<(Vec<f64>, DenseMat), Error> {
     let n = a.nrows();
     let mut work = a.clone();
-    let mut v = Matrix::identity(n);
+    let mut v = DenseMat::identity(n);
     let norm = a.as_slice().iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt();
     if norm == 0.0 {
         return Ok((vec![0.0; n], v));
@@ -127,7 +127,7 @@ pub(crate) fn eigh_complex(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
 
 /// One unitary Jacobi rotation on the `(p, q)` plane that annihilates
 /// `a[p][q]`, accumulated into the eigenvectors `v`.
-fn rotate(a: &mut Matrix, v: &mut Matrix, p: usize, q: usize) {
+fn rotate(a: &mut DenseMat, v: &mut DenseMat, p: usize, q: usize) {
     let apq = a.get(p, q);
     let r = apq.abs();
     if r == 0.0 {
@@ -176,7 +176,7 @@ mod tests {
     use crate::testing::hermitian;
 
     /// Largest entry of `a v - v diag(w)` and of `v^dag v - 1`.
-    fn defects(a: &Matrix, w: &[f64], v: &Matrix) -> (f64, f64) {
+    fn defects(a: &DenseMat, w: &[f64], v: &DenseMat) -> (f64, f64) {
         let n = a.nrows();
         let mut residual = 0.0f64;
         let mut unitary = 0.0f64;
@@ -241,7 +241,7 @@ mod tests {
         assert!(residual < 1e-13, "A v = w v: {residual:.3e}");
         assert!(unitary < 1e-13, "v^dag v = 1: {unitary:.3e}");
         assert!(w.windows(2).all(|pair| pair[0] <= pair[1]));
-        let zero = Matrix::zeros(3);
+        let zero = DenseMat::zeros(3);
         assert_eq!(eigh_complex(&zero).expect("zero").0, [0.0, 0.0, 0.0]);
     }
 
@@ -261,12 +261,12 @@ mod tests {
     /// when the squares of the entries would overflow.
     #[test]
     fn imaginary_diagonal_and_large_entries() {
-        let mut a = Matrix::zeros(2);
+        let mut a = DenseMat::zeros(2);
         a.set(0, 0, Complex::new(0.0, 0.5));
         a.set(1, 1, Complex::ONE);
         let expected = 1.0 / (1.0 + 1.25f64.sqrt());
         assert!((hermiticity_violation(&a) - expected).abs() < 1e-15);
-        let mut b = Matrix::zeros(2);
+        let mut b = DenseMat::zeros(2);
         b.set(0, 0, Complex::from(1e200));
         b.set(1, 1, Complex::from(1e200));
         b.set(0, 1, Complex::from(2e200));
@@ -277,7 +277,7 @@ mod tests {
     /// the entries and a non-Hermitian block is still caught.
     #[test]
     fn hermiticity_of_huge_entries() {
-        let mut a = Matrix::zeros(2);
+        let mut a = DenseMat::zeros(2);
         a.set(0, 0, Complex::from(1.4e308));
         a.set(1, 1, Complex::from(1.4e308));
         assert_eq!(hermiticity_violation(&a), 0.0);

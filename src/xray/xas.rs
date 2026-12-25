@@ -292,14 +292,15 @@ mod tests {
     use fir::complex::Complex;
     use fir::rng::Xorshift64;
 
+    use fir::linalg::DenseMat;
     use fir::math::{lorentzian, max_abs_diff_rel, stepped_grid, trapezoid};
+
     use fir::testing::is_close_slices;
 
     use crate::atomic::{CoulombTensor, SlaterShell, SlaterShells};
     use crate::basis::{Charge, FactorId, Sector, Space, State};
     use crate::blocks::Projection;
     use crate::correlation::SpectralQuench;
-    use crate::dense::Matrix;
     use crate::diagonalization::DiagOpts;
     use crate::krylov::ResolventOpts;
     use crate::ops::{Elem, Term};
@@ -1308,25 +1309,28 @@ mod tests {
         let opts = DiagOpts::default();
         let first = diagonalize(&h, &space, &blocks(std::slice::from_ref(&ground)), &opts)
             .expect("initial");
-        let refused = |rho: Vec<Matrix>| {
+        let refused = |rho: Vec<DenseMat>| {
             matches!(
                 TransientState::new(first.clone(), rho),
                 Err(Error::InvalidInput(_))
             )
         };
-        let mut skewed = Matrix::zeros(4);
+        let mut skewed = DenseMat::zeros(4);
         skewed.set(0, 0, Complex::ONE);
         skewed.set(0, 1, Complex::from(0.2));
         assert!(refused(vec![skewed]));
         assert!(refused(vec![diagonal(&[1.5, 0.0, 0.0, -0.5])]));
-        assert!(refused(vec![Matrix::zeros(3)]));
+        assert!(refused(vec![DenseMat::zeros(3)]));
         assert!(refused(vec![]));
-        let mut infinite = Matrix::zeros(4);
+        let mut infinite = DenseMat::zeros(4);
         infinite.set(0, 0, Complex::new(f64::NAN, 0.0));
         assert!(refused(vec![infinite]));
         // the thermal density matrix of a level passes
-        let rho = TransientState::new(first, vec![Matrix::identity(4).scaled(Complex::from(0.25))])
-            .expect("transient");
+        let rho = TransientState::new(
+            first,
+            vec![DenseMat::identity(4).scaled(Complex::from(0.25))],
+        )
+        .expect("transient");
         assert!(matches!(
             TransientState::from_real_time(
                 &SpectralQuench::quench_constant(&h, &h, &space, &blocks(&[ground]), 5.0, &opts)
@@ -1434,7 +1438,7 @@ mod tests {
         };
         // a projected hole block: the first state of the sector alone
         let n = holes[0].len();
-        let mut column = Matrix::zeros_shape(n, 1);
+        let mut column = DenseMat::zeros_shape(n, 1);
         column.set(0, 0, Complex::ONE);
         let projected = vec![BlockBasis::Projected(
             Projection::new(holes[0].clone(), column).expect("projection"),

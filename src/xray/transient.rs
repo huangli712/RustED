@@ -6,11 +6,11 @@
 //
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use fir::math::max_abs;
 
 use crate::correlation::SpectralQuench;
-use crate::dense::Matrix;
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 
@@ -33,7 +33,7 @@ pub struct TransientState {
     spectrum: Diagonalized,
 
     /// Per block, the density matrix in the eigenbasis of the block.
-    rho: Vec<Matrix>,
+    rho: Vec<DenseMat>,
 }
 
 impl TransientState {
@@ -46,7 +46,7 @@ impl TransientState {
     /// the number of blocks, a matrix of another order than its block, a
     /// non-finite entry, a matrix that is not Hermitian or not positive
     /// semidefinite beyond rounding, and the errors of `eigh`.
-    pub fn new(spectrum: Diagonalized, rho: Vec<Matrix>) -> Result<TransientState, Error> {
+    pub fn new(spectrum: Diagonalized, rho: Vec<DenseMat>) -> Result<TransientState, Error> {
         if rho.len() != spectrum.blocks().len() {
             return Err(Error::InvalidInput(format!(
                 "TransientState::new: {} density matrices for {} blocks",
@@ -107,7 +107,7 @@ impl TransientState {
         let mut rho = Vec::with_capacity(post.blocks().len());
         for (b, block) in post.blocks().iter().enumerate() {
             let n = block.evals.len();
-            let mut f = Matrix::zeros(n);
+            let mut f = DenseMat::zeros(n);
             for k in 0..n {
                 for l in 0..n {
                     let phase = Complex::from_polar(1.0, -(block.evals[k] - block.evals[l]) * t);
@@ -146,10 +146,10 @@ impl TransientState {
         spectrum: Diagonalized,
         states: Vec<(f64, usize, Vec<Complex>)>,
     ) -> Result<TransientState, Error> {
-        let mut rho: Vec<Matrix> = spectrum
+        let mut rho: Vec<DenseMat> = spectrum
             .blocks()
             .iter()
-            .map(|block| Matrix::zeros(block.evals.len()))
+            .map(|block| DenseMat::zeros(block.evals.len()))
             .collect();
         for (s, (weight, b, psi)) in states.iter().enumerate() {
             let refuse = |what: String| {
@@ -211,7 +211,7 @@ impl TransientState {
 
     /// The density matrix of the block `block`, in the eigenbasis of the
     /// block.
-    pub fn rho(&self, block: usize) -> Option<&Matrix> {
+    pub fn rho(&self, block: usize) -> Option<&DenseMat> {
         self.rho.get(block)
     }
 }
@@ -219,7 +219,7 @@ impl TransientState {
 /// `sum_{m m'} row_m rho_{m m'} conj(row_{m'})`: the intensity the
 /// amplitudes `row` carry through the density matrix `rho`, real for a
 /// Hermitian `rho`.
-pub(super) fn coherence(rho: &Matrix, row: &[Complex]) -> f64 {
+pub(super) fn coherence(rho: &DenseMat, row: &[Complex]) -> f64 {
     let mut sum = Complex::ZERO;
     for (m, &x) in row.iter().enumerate() {
         if x == Complex::ZERO {
@@ -257,7 +257,7 @@ mod tests {
     use crate::xray::xps_transient;
 
     /// The largest distance of two matrices of the same shape.
-    fn apart(a: &Matrix, b: &Matrix) -> f64 {
+    fn apart(a: &DenseMat, b: &DenseMat) -> f64 {
         assert_eq!((a.nrows(), a.ncols()), (b.nrows(), b.ncols()));
         let mut gap: f64 = 0.0;
         for i in 0..a.nrows() {

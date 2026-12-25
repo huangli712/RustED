@@ -8,8 +8,8 @@
 use std::mem::size_of;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
-use crate::dense::Matrix;
 use crate::error::Error;
 
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
@@ -50,7 +50,7 @@ enum Path {
 /// `Error::CapacityExceeded` when the dense matrices of the
 /// decomposition exceed the default budget of 2 GiB, and
 /// `Error::NotConverged` when the iterations do not converge.
-pub fn eigh(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
+pub fn eigh(a: &DenseMat) -> Result<(Vec<f64>, DenseMat), Error> {
     solve("eigh", a, DENSE_BUDGET, route, cfg!(feature = "parallel"))
 }
 
@@ -59,7 +59,7 @@ pub fn eigh(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
 ///
 /// # Errors
 /// Returns the errors of `eigh`.
-pub fn eigh_with_budget(a: &Matrix, budget: usize) -> Result<(Vec<f64>, Matrix), Error> {
+pub fn eigh_with_budget(a: &DenseMat, budget: usize) -> Result<(Vec<f64>, DenseMat), Error> {
     solve("eigh", a, budget, route, cfg!(feature = "parallel"))
 }
 
@@ -68,7 +68,7 @@ pub fn eigh_with_budget(a: &Matrix, budget: usize) -> Result<(Vec<f64>, Matrix),
 ///
 /// # Errors
 /// Returns the errors of `eigh`.
-pub(crate) fn eigh_threaded(a: &Matrix, threads: bool) -> Result<(Vec<f64>, Matrix), Error> {
+pub(crate) fn eigh_threaded(a: &DenseMat, threads: bool) -> Result<(Vec<f64>, DenseMat), Error> {
     solve("eigh", a, DENSE_BUDGET, route, threads)
 }
 
@@ -77,7 +77,7 @@ pub(crate) fn eigh_threaded(a: &Matrix, threads: bool) -> Result<(Vec<f64>, Matr
 ///
 /// # Errors
 /// Returns the errors of `eigh`.
-pub fn eigh_jacobi(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
+pub fn eigh_jacobi(a: &DenseMat) -> Result<(Vec<f64>, DenseMat), Error> {
     solve(
         "eigh_jacobi",
         a,
@@ -93,7 +93,7 @@ pub fn eigh_jacobi(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
 ///
 /// # Errors
 /// Returns the errors of `eigh`.
-pub fn eigh_householder(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
+pub fn eigh_householder(a: &DenseMat) -> Result<(Vec<f64>, DenseMat), Error> {
     solve(
         "eigh_householder",
         a,
@@ -118,11 +118,11 @@ fn route(n: usize) -> Path {
 /// shared among the threads when `threads` is on.
 fn solve(
     name: &str,
-    a: &Matrix,
+    a: &DenseMat,
     budget: usize,
     route: impl Fn(usize) -> Path,
     threads: bool,
-) -> Result<(Vec<f64>, Matrix), Error> {
+) -> Result<(Vec<f64>, DenseMat), Error> {
     validate(name, a)?;
     let complex = a.as_slice().iter().any(|z| z.im != 0.0);
     let width = if complex {
@@ -141,7 +141,7 @@ fn solve(
 
 /// The input checks shared by the eigensolvers: `a` is square, holds
 /// only finite elements and is Hermitian within `1e-12`.
-fn validate(name: &str, a: &Matrix) -> Result<(), Error> {
+fn validate(name: &str, a: &DenseMat) -> Result<(), Error> {
     if a.nrows() != a.ncols() {
         return Err(Error::InvalidInput(format!(
             "{name}: the matrix is {}x{}",
@@ -171,7 +171,7 @@ fn validate(name: &str, a: &Matrix) -> Result<(), Error> {
 /// kept.
 pub(crate) fn spectral_solve(
     values: &[f64],
-    vectors: &Matrix,
+    vectors: &DenseMat,
     right: &[f64],
     keep: impl Fn(f64) -> bool,
 ) -> Option<Vec<f64>> {
@@ -205,7 +205,7 @@ mod tests {
     use crate::testing::hermitian;
 
     /// An eigensolver of this module.
-    type Solver = fn(&Matrix) -> Result<(Vec<f64>, Matrix), Error>;
+    type Solver = fn(&DenseMat) -> Result<(Vec<f64>, DenseMat), Error>;
 
     /// The traces of the first three powers equal the power sums of the
     /// eigenvalues, for real and complex matrices.
@@ -233,7 +233,7 @@ mod tests {
         for real in [true, false] {
             let a = hermitian(7, real, &mut rng);
             let (w, v) = eigh(&a).expect("eigh");
-            let mut d = Matrix::zeros(7);
+            let mut d = DenseMat::zeros(7);
             for (i, value) in w.iter().enumerate() {
                 d.set(i, i, Complex::from(*value));
             }
@@ -250,17 +250,17 @@ mod tests {
     /// by both eigensolvers.
     #[test]
     fn rejects_bad_matrices() {
-        let mut a = Matrix::zeros(2);
+        let mut a = DenseMat::zeros(2);
         a.set(0, 0, Complex::new(f64::NAN, 0.0));
-        let mut b = Matrix::zeros(2);
+        let mut b = DenseMat::zeros(2);
         b.set(0, 1, Complex::ONE);
-        let mut c = Matrix::zeros(2);
+        let mut c = DenseMat::zeros(2);
         c.set(0, 1, Complex::new(0.0, 0.5));
         c.set(1, 0, Complex::new(0.0, 0.5));
-        let mut d = Matrix::zeros(2);
+        let mut d = DenseMat::zeros(2);
         d.set(0, 0, Complex::new(0.0, 0.5));
         d.set(1, 1, Complex::ONE);
-        let mut e = Matrix::zeros(2);
+        let mut e = DenseMat::zeros(2);
         e.set(0, 0, Complex::from(1.4e308));
         e.set(1, 1, Complex::from(1.4e308));
         e.set(0, 1, Complex::from(1e307));
@@ -269,7 +269,7 @@ mod tests {
             eigh_jacobi as Solver,
             eigh_householder as Solver,
         ] {
-            let err = solve(&Matrix::zeros_shape(2, 3)).expect_err("shape");
+            let err = solve(&DenseMat::zeros_shape(2, 3)).expect_err("shape");
             assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
             let err = solve(&a).expect_err("nan");
             assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
@@ -300,7 +300,7 @@ mod tests {
             for (mine, theirs) in w.iter().zip(&reference) {
                 assert!((mine - theirs).abs() < 1e-13, "{mine} vs {theirs}");
             }
-            let mut d = Matrix::zeros(13);
+            let mut d = DenseMat::zeros(13);
             for (i, value) in w.iter().enumerate() {
                 d.set(i, i, Complex::from(*value));
             }
@@ -317,8 +317,8 @@ mod tests {
     /// whatever the order, carrying the eigenvalues `ratio^i`, so that
     /// the spectrum runs from `1` down to `ratio^{n-1}`. Hermitian to the
     /// bit, the lower triangle mirroring the upper.
-    fn graded(n: usize, ratio: f64) -> Matrix {
-        let mut v = Matrix::zeros(n);
+    fn graded(n: usize, ratio: f64) -> DenseMat {
+        let mut v = DenseMat::zeros(n);
         for j in 0..n {
             for k in 0..n {
                 let angle = 2.0 * std::f64::consts::PI * (j as f64) * (k as f64) / n as f64;
@@ -329,12 +329,12 @@ mod tests {
                 );
             }
         }
-        let mut lambda = Matrix::zeros(n);
+        let mut lambda = DenseMat::zeros(n);
         for i in 0..n {
             lambda.set(i, i, Complex::from(ratio.powi(i as i32)));
         }
         let full = v.matmul(&lambda).matmul(&v.adjoint());
-        let mut a = Matrix::zeros(n);
+        let mut a = DenseMat::zeros(n);
         for i in 0..n {
             for j in i..n {
                 let z = full.get(i, j);
@@ -362,7 +362,7 @@ mod tests {
                 assert!((mine - theirs).abs() < 1e-13, "{mine} vs {theirs}");
             }
             assert!((w.iter().sum::<f64>() - trace).abs() < 1e-13, "the trace");
-            let mut d = Matrix::zeros(64);
+            let mut d = DenseMat::zeros(64);
             for (i, value) in w.iter().enumerate() {
                 d.set(i, i, Complex::from(*value));
             }

@@ -6,9 +6,9 @@
 //
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 use fir::math::max_abs_real;
 
-use crate::dense::Matrix;
 use crate::error::Error;
 
 use crate::dense::{eigh, spectral_solve};
@@ -41,7 +41,7 @@ fn passive_solution(
         norms.push(norm);
         scaled.push((0..rows).map(|r| a[r * columns + c] / norm).collect());
     }
-    let mut normal = Matrix::zeros_shape(size, size);
+    let mut normal = DenseMat::zeros_shape(size, size);
     for i in 0..size {
         for j in 0..size {
             let entry: f64 = scaled[i].iter().zip(&scaled[j]).map(|(x, y)| x * y).sum();

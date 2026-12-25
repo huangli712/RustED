@@ -22,9 +22,9 @@
 use std::cell::RefCell;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use rusted::basis::{Factor, FactorId, Space, Spin};
-use rusted::dense::Matrix;
 use rusted::dmft::DmftOpts;
 use rusted::error::Error;
 use rusted::impurity::{
@@ -182,9 +182,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
     .map_err(|error| error.to_string())?;
     let ids = [FactorId::new(0), FactorId::new(1)];
     // the non-interacting Weiss field of the Bethe lattice
-    let delta: Vec<Matrix> = (0..n)
+    let delta: Vec<DenseMat> = (0..n)
         .map(|k| {
-            let mut matrix = Matrix::zeros_shape(2, 2);
+            let mut matrix = DenseMat::zeros_shape(2, 2);
             let z = Complex::new(0.0, iomega(beta, k as i64));
             for a in 0..2 {
                 matrix.set(a, a, bethe_delta(z, mu, t));

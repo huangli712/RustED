@@ -10,6 +10,8 @@ use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
 use fir::complex::Complex;
 
+use fir::geometry::{cross, dot, is_unit, transverse};
+
 use crate::basis::Space;
 use crate::error::Error;
 use crate::ops::Expr;
@@ -19,7 +21,6 @@ use crate::xray::transition::{Transition, TransitionKind};
 use crate::xray::light::TOLERANCE;
 
 use crate::xray::angular::absorption;
-use crate::xray::light::{cross, dot, transverse, unit};
 use crate::xray::transition::{complex, shells};
 
 /// The polarizations of the `light` and the direction it travels along;
@@ -33,12 +34,12 @@ fn channels(
     higher: Option<&str>,
 ) -> Result<(Vec<[Complex; 3]>, [f64; 3]), Error> {
     let refuse = |what: &str| Error::InvalidInput(format!("incoming_operators: {what}"));
-    if direction.is_some_and(|k| !unit(k)) {
+    if direction.is_some_and(|k| !is_unit(k, TOLERANCE)) {
         return Err(refuse("the direction is not a unit vector"));
     }
     Ok(match light {
         IncidentLight::Linear { epsilon } => {
-            if !unit(*epsilon) {
+            if !is_unit(*epsilon, TOLERANCE) {
                 return Err(refuse("the polarization is not a unit vector"));
             }
             if direction.is_some_and(|k| dot(*epsilon, k).abs() > TOLERANCE) {
@@ -58,7 +59,7 @@ fn channels(
             if handedness.abs() != 1 {
                 return Err(refuse("the handedness is `+1` or `-1`"));
             }
-            if !unit(*axis) {
+            if !is_unit(*axis, TOLERANCE) {
                 return Err(refuse("the axis is not a unit vector"));
             }
             if direction.is_some_and(|k| dot(*axis, k) < 1.0 - TOLERANCE) {
@@ -160,7 +161,7 @@ pub(super) fn outgoing(
 ) -> Result<([f64; 3], Vec<[Complex; 3]>), Error> {
     let refuse = |what: &str| Error::InvalidInput(format!("outgoing_operators: {what}"));
     let incoming = geometry.incoming;
-    if !unit(incoming) {
+    if !is_unit(incoming, TOLERANCE) {
         return Err(refuse("the incident direction is not a unit vector"));
     }
     if !geometry.angle.is_finite() || !(0.0..=PI).contains(&geometry.angle) {
@@ -172,7 +173,7 @@ pub(super) fn outgoing(
     // the reference vector of the scattering plane
     let first = match light {
         IncidentLight::Linear { epsilon } => {
-            if !unit(*epsilon) {
+            if !is_unit(*epsilon, TOLERANCE) {
                 return Err(refuse("the incident polarization is not a unit vector"));
             }
             if dot(*epsilon, incoming).abs() > TOLERANCE {
@@ -183,7 +184,7 @@ pub(super) fn outgoing(
             *epsilon
         }
         IncidentLight::Circular { axis, .. } => {
-            if !unit(*axis) || dot(*axis, incoming).abs() < 1.0 - TOLERANCE {
+            if !is_unit(*axis, TOLERANCE) || dot(*axis, incoming).abs() < 1.0 - TOLERANCE {
                 return Err(refuse(
                     "the circular light does not travel along the incident direction",
                 ));
