@@ -293,7 +293,7 @@ pub fn with_spin(h: &DenseMat) -> DenseMat {
 mod tests {
     use super::*;
 
-    use fir::rng::{Rng as _, Xorshift64};
+    use fir::rng::{Rng, Xorshift64};
 
     /// Constructors, element access and the real conversion round-trip.
     #[test]

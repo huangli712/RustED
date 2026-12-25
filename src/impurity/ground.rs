@@ -8,7 +8,7 @@
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
-use fir::rng::{Lcg, Rng as _};
+use fir::rng::{Lcg, Rng};
 use fir::sparse::Csr;
 
 use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
