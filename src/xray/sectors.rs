@@ -175,6 +175,21 @@ mod tests {
 
     use crate::testing::{number_operator, pair};
 
+    /// The inverse temperature of the ion in its lowest state with the
+    /// phonon in its vacuum: the first phonon level lies `0.5` above it.
+    const COLD: f64 = 80.0;
+
+    /// The inverse temperature of the ion with its phonon excited: the
+    /// first phonon level carries the weight `e^{-2.5}`.
+    const WARM: f64 = 5.0;
+
+    /// The frequency of the phonon.
+    const OMEGA: f64 = 0.5;
+
+    /// The coupling of the phonon to the number of core holes,
+    /// `g = (M / OMEGA)^2 = 0.64`.
+    const COUPLING: f64 = 0.4;
+
     /// A space of `n` fermionic modes on one site, `orbital` the index.
     fn space(n: usize) -> (Space, Vec<FactorId>) {
         let ids: Vec<FactorId> = (0..n).map(FactorId::new).collect();
@@ -223,202 +238,6 @@ mod tests {
         all.sort_by(f64::total_cmp);
         all
     }
-
-    /// A closed atomic Hamiltonian passes: one valence orbital with two
-    /// spins over a core orbital with two spins, a core-valence Coulomb
-    /// repulsion in the intermediate states.
-    #[test]
-    fn closed_atomic_hamiltonians_pass() {
-        let (space, ids) = space(4);
-        let h_initial = number_operator(-1.0, 0)
-            + number_operator(-1.0, 1)
-            + pair(4.0, 0, 1)
-            + number_operator(-5.0, 2)
-            + number_operator(-5.0, 3);
-        let core_valence = pair(2.0, 0, 2) + pair(2.0, 0, 3) + pair(2.0, 1, 2) + pair(2.0, 1, 3);
-        let h_hole = h_initial.clone() + core_valence;
-        let t = transition(&[2, 3], &[0, 1]);
-        let valence: [&[FactorId]; 1] = [&ids[..2]];
-        let (initial, holes) =
-            spectroscopy_sectors(&space, &h_initial, &h_hole, &t, &[(valence[0], 1)])
-                .expect("sectors");
-        assert_eq!(initial.len(), 1);
-        // one valence electron over a full core shell of two
-        assert_eq!(initial[0].len(), 2);
-        // two valence electrons over a core hole
-        assert_eq!(holes.len(), 1);
-        assert_eq!(holes[0].len(), 2);
-        for state in holes[0].states() {
-            assert_eq!(state.count_ones(), 3);
-        }
-    }
-
-    /// A core-valence hybridization leaves the sectors: refused for the
-    /// initial states and for the intermediate ones.
-    #[test]
-    fn a_core_valence_hybridization_is_refused() {
-        let (space, ids) = space(4);
-        let atomic = number_operator(-1.0, 0)
-            + number_operator(-1.0, 1)
-            + number_operator(-5.0, 2)
-            + number_operator(-5.0, 3);
-        let t = transition(&[2, 3], &[0, 1]);
-        let valence: [&[FactorId]; 1] = [&ids[..2]];
-        let mixed_initial = atomic.clone() + hopping(0.3, 0, 2);
-        let err = spectroscopy_sectors(&space, &mixed_initial, &atomic, &t, &[(valence[0], 1)])
-            .expect_err("h_initial leaves");
-        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
-        let mixed_hole = atomic.clone() + hopping(0.3, 1, 3);
-        let err = spectroscopy_sectors(&space, &atomic, &mixed_hole, &t, &[(valence[0], 1)])
-            .expect_err("h_hole leaves");
-        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
-        let err = spectroscopy_sectors(&space, &atomic, &atomic, &t, &[(valence[0], 2)])
-            .expect_err("a full valence shell");
-        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
-    }
-
-    /// The absorption operator maps an initial state entirely into the
-    /// sectors with one core hole: the particle number is conserved and
-    /// `Diagonalized::cross` does not refuse it.
-    #[test]
-    fn the_absorption_stays_inside_the_intermediate_states() {
-        let (space, _) = space(2);
-        let h = number_operator(-1.0, 0) + number_operator(-5.0, 1);
-        let t = transition(&[1], &[0]);
-        let empty: [&[FactorId]; 1] = [&[FactorId::new(0)]];
-        let (initial, holes) =
-            spectroscopy_sectors(&space, &h, &h, &t, &[(empty[0], 0)]).expect("sectors");
-        assert_eq!(initial[0].states(), &[0b10]);
-        assert_eq!(holes[0].states(), &[0b01]);
-        let opts = DiagOpts::default();
-        let first = diagonalize(&h, &space, &[BlockBasis::Fock(initial[0].clone())], &opts)
-            .expect("initial spectrum");
-        let second = diagonalize(&h, &space, &[BlockBasis::Fock(holes[0].clone())], &opts)
-            .expect("intermediate spectrum");
-        let d = Expr::from_terms(vec![Term::new(
-            Complex::ONE,
-            vec![
-                Elem::Create(FactorId::new(0)),
-                Elem::Annihilate(FactorId::new(1)),
-            ],
-        )]);
-        let found = first.cross(&second, &d, 0, 0.0).expect("cross");
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].0, 0);
-        assert_eq!(found[0].1.nrows(), 1);
-        assert_eq!(found[0].1.ncols(), 1);
-        assert!((found[0].1.get(0, 0) - Complex::ONE).abs() <= 1e-13);
-    }
-
-    /// Two reachable valence groups whose intermediate sectors `h_hole`
-    /// couples come back as one closed block: it diagonalizes on its
-    /// own and its levels are those of the dense matrix on the union of
-    /// the two sectors.
-    #[test]
-    fn coupled_intermediate_sectors_form_one_block() {
-        let (space, ids) = space(6);
-        // the valence groups `{0, 1}` and `{2, 3}`, the core shell `{4, 5}`,
-        // both groups empty in the initial states: the hopping of the
-        // one valence electron between the groups stays in the sectors
-        // with a core hole
-        let h_initial = number_operator(-1.0, 0)
-            + number_operator(-1.0, 1)
-            + number_operator(-0.5, 2)
-            + number_operator(-0.5, 3)
-            + number_operator(-5.0, 4)
-            + number_operator(-5.0, 5);
-        let t = transition(&[4, 5], &[0, 1, 2, 3]);
-        let valence: [(&[FactorId], usize); 2] = [(&ids[..2], 0), (&ids[2..4], 0)];
-        // without a coupling the two sectors stay apart
-        let (initial, apart) =
-            spectroscopy_sectors(&space, &h_initial, &h_initial, &t, &valence).expect("sectors");
-        assert_eq!(initial.len(), 1);
-        assert_eq!(initial[0].len(), 1);
-        assert_eq!(initial[0].state(0), 0b110000);
-        assert_eq!(apart.len(), 2);
-        assert_eq!((apart[0].len(), apart[1].len()), (4, 4));
-        // a hopping between the groups couples them
-        let h_hole = h_initial.clone() + hopping(0.7, 0, 2);
-        let (_, joined) =
-            spectroscopy_sectors(&space, &h_initial, &h_hole, &t, &valence).expect("sectors");
-        assert_eq!(joined.len(), 1);
-        assert_eq!(joined[0].len(), 8);
-        let opts = DiagOpts::default();
-        let spectrum = diagonalize(
-            &h_hole,
-            &space,
-            &[BlockBasis::Fock(joined[0].clone())],
-            &opts,
-        )
-        .expect("spectrum");
-        // the independent reference: the dense matrix on the union of the
-        // two sectors built apart
-        let mut union: Vec<State> = apart
-            .iter()
-            .flat_map(|sector| sector.states().iter().copied())
-            .collect();
-        union.sort_unstable();
-        let union = Sector::from_sorted(union);
-        assert_eq!(union.len(), 8);
-        let dense = h_hole
-            .assemble(&space, &union, &union, 0.0)
-            .expect("assemble");
-        let reference = eigh(&dense).expect("eigh").0;
-        let found = levels(&spectrum);
-        assert_eq!(found.len(), reference.len());
-        for (x, y) in found.iter().zip(&reference) {
-            assert!(
-                (x - y).abs() <= 1e-12 * (1.0 + y.abs()),
-                "{found:?} vs {reference:?}"
-            );
-        }
-    }
-
-    /// The charges of the sectors with a core hole are those of the
-    /// absorption: one valence electron more, one core electron less.
-    #[test]
-    fn the_charges_follow_the_absorption() {
-        let (space, ids) = space(6);
-        let h = number_operator(-1.0, 0)
-            + number_operator(-1.0, 1)
-            + number_operator(-0.5, 2)
-            + number_operator(-0.5, 3)
-            + number_operator(-5.0, 4)
-            + number_operator(-5.0, 5);
-        let t = transition(&[4, 5], &[2, 3]);
-        let valence: [(&[FactorId], usize); 2] = [(&ids[..2], 2), (&ids[2..4], 1)];
-        let (initial, holes) = spectroscopy_sectors(&space, &h, &h, &t, &valence).expect("sectors");
-        // the full first group cannot take the electron: one sector only
-        assert_eq!(holes.len(), 1);
-        assert_eq!(
-            initial[0]
-                .states()
-                .iter()
-                .filter(|s| s.count_ones() == 5)
-                .count(),
-            initial[0].len()
-        );
-        for state in holes[0].states() {
-            let core = (0..2).filter(|k| state >> (4 + k) & 1 == 1).count();
-            let second = (0..2).filter(|k| state >> (2 + k) & 1 == 1).count();
-            assert_eq!((core, second), (1, 2));
-        }
-    }
-
-    /// The inverse temperature of the ion in its lowest state with the
-    /// phonon in its vacuum: the first phonon level lies `0.5` above it.
-    const COLD: f64 = 80.0;
-
-    /// The inverse temperature of the ion with its phonon excited: the
-    /// first phonon level carries the weight `e^{-2.5}`.
-    const WARM: f64 = 5.0;
-
-    /// The frequency of the phonon.
-    const OMEGA: f64 = 0.5;
-
-    /// The coupling of the phonon to the number of core holes,
-    /// `g = (M / OMEGA)^2 = 0.64`.
-    const COUPLING: f64 = 0.4;
 
     /// The four modes of the ion: a valence level and a core level, two
     /// spins each, on the site `0`.
@@ -545,6 +364,15 @@ mod tests {
         (Sector::from_sorted(filled), Sector::from_sorted(one_hole))
     }
 
+    /// Whether `found` is `expected` within `tolerance` times the largest
+    /// value of `expected`, pair by pair.
+    fn close(found: impl Iterator<Item = f64>, expected: &[f64], tolerance: f64) -> bool {
+        let peak = expected.iter().fold(0.0_f64, |p, &x| p.max(x)).max(1e-300);
+        found
+            .zip(expected)
+            .all(|(a, &b)| (a - b).abs() <= tolerance * peak)
+    }
+
     /// The thermal state of `h` on the `blocks` at the inverse
     /// temperature `beta`.
     fn thermal(h: &Expr, space: &Space, blocks: &[BlockBasis], beta: f64) -> ThermalState {
@@ -569,15 +397,6 @@ mod tests {
             elastic: true,
             elastic_tolerance: 0.0,
         }
-    }
-
-    /// Whether `found` is `expected` within `tolerance` times the largest
-    /// value of `expected`, pair by pair.
-    fn close(found: impl Iterator<Item = f64>, expected: &[f64], tolerance: f64) -> bool {
-        let peak = expected.iter().fold(0.0_f64, |p, &x| p.max(x)).max(1e-300);
-        found
-            .zip(expected)
-            .all(|(a, &b)| (a - b).abs() <= tolerance * peak)
     }
 
     /// The Kramers-Heisenberg sum on dense matrices over the whole
@@ -643,6 +462,123 @@ mod tests {
         }
     }
 
+    /// A closed atomic Hamiltonian passes: one valence orbital with two
+    /// spins over a core orbital with two spins, a core-valence Coulomb
+    /// repulsion in the intermediate states.
+    #[test]
+    fn closed_atomic_hamiltonians_pass() {
+        let (space, ids) = space(4);
+        let h_initial = number_operator(-1.0, 0)
+            + number_operator(-1.0, 1)
+            + pair(4.0, 0, 1)
+            + number_operator(-5.0, 2)
+            + number_operator(-5.0, 3);
+        let core_valence = pair(2.0, 0, 2) + pair(2.0, 0, 3) + pair(2.0, 1, 2) + pair(2.0, 1, 3);
+        let h_hole = h_initial.clone() + core_valence;
+        let t = transition(&[2, 3], &[0, 1]);
+        let valence: [&[FactorId]; 1] = [&ids[..2]];
+        let (initial, holes) =
+            spectroscopy_sectors(&space, &h_initial, &h_hole, &t, &[(valence[0], 1)])
+                .expect("sectors");
+        assert_eq!(initial.len(), 1);
+        // one valence electron over a full core shell of two
+        assert_eq!(initial[0].len(), 2);
+        // two valence electrons over a core hole
+        assert_eq!(holes.len(), 1);
+        assert_eq!(holes[0].len(), 2);
+        for state in holes[0].states() {
+            assert_eq!(state.count_ones(), 3);
+        }
+    }
+
+    /// Two reachable valence groups whose intermediate sectors `h_hole`
+    /// couples come back as one closed block: it diagonalizes on its
+    /// own and its levels are those of the dense matrix on the union of
+    /// the two sectors.
+    #[test]
+    fn coupled_intermediate_sectors_form_one_block() {
+        let (space, ids) = space(6);
+        // the valence groups `{0, 1}` and `{2, 3}`, the core shell `{4, 5}`,
+        // both groups empty in the initial states: the hopping of the
+        // one valence electron between the groups stays in the sectors
+        // with a core hole
+        let h_initial = number_operator(-1.0, 0)
+            + number_operator(-1.0, 1)
+            + number_operator(-0.5, 2)
+            + number_operator(-0.5, 3)
+            + number_operator(-5.0, 4)
+            + number_operator(-5.0, 5);
+        let t = transition(&[4, 5], &[0, 1, 2, 3]);
+        let valence: [(&[FactorId], usize); 2] = [(&ids[..2], 0), (&ids[2..4], 0)];
+        // without a coupling the two sectors stay apart
+        let (initial, apart) =
+            spectroscopy_sectors(&space, &h_initial, &h_initial, &t, &valence).expect("sectors");
+        assert_eq!(initial.len(), 1);
+        assert_eq!(initial[0].len(), 1);
+        assert_eq!(initial[0].state(0), 0b110000);
+        assert_eq!(apart.len(), 2);
+        assert_eq!((apart[0].len(), apart[1].len()), (4, 4));
+        // a hopping between the groups couples them
+        let h_hole = h_initial.clone() + hopping(0.7, 0, 2);
+        let (_, joined) =
+            spectroscopy_sectors(&space, &h_initial, &h_hole, &t, &valence).expect("sectors");
+        assert_eq!(joined.len(), 1);
+        assert_eq!(joined[0].len(), 8);
+        let opts = DiagOpts::default();
+        let spectrum = diagonalize(
+            &h_hole,
+            &space,
+            &[BlockBasis::Fock(joined[0].clone())],
+            &opts,
+        )
+        .expect("spectrum");
+        // the independent reference: the dense matrix on the union of the
+        // two sectors built apart
+        let mut union: Vec<State> = apart
+            .iter()
+            .flat_map(|sector| sector.states().iter().copied())
+            .collect();
+        union.sort_unstable();
+        let union = Sector::from_sorted(union);
+        assert_eq!(union.len(), 8);
+        let dense = h_hole
+            .assemble(&space, &union, &union, 0.0)
+            .expect("assemble");
+        let reference = eigh(&dense).expect("eigh").0;
+        let found = levels(&spectrum);
+        assert_eq!(found.len(), reference.len());
+        for (x, y) in found.iter().zip(&reference) {
+            assert!(
+                (x - y).abs() <= 1e-12 * (1.0 + y.abs()),
+                "{found:?} vs {reference:?}"
+            );
+        }
+    }
+
+    /// A core-valence hybridization leaves the sectors: refused for the
+    /// initial states and for the intermediate ones.
+    #[test]
+    fn a_core_valence_hybridization_is_refused() {
+        let (space, ids) = space(4);
+        let atomic = number_operator(-1.0, 0)
+            + number_operator(-1.0, 1)
+            + number_operator(-5.0, 2)
+            + number_operator(-5.0, 3);
+        let t = transition(&[2, 3], &[0, 1]);
+        let valence: [&[FactorId]; 1] = [&ids[..2]];
+        let mixed_initial = atomic.clone() + hopping(0.3, 0, 2);
+        let err = spectroscopy_sectors(&space, &mixed_initial, &atomic, &t, &[(valence[0], 1)])
+            .expect_err("h_initial leaves");
+        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+        let mixed_hole = atomic.clone() + hopping(0.3, 1, 3);
+        let err = spectroscopy_sectors(&space, &atomic, &mixed_hole, &t, &[(valence[0], 1)])
+            .expect_err("h_hole leaves");
+        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+        let err = spectroscopy_sectors(&space, &atomic, &atomic, &t, &[(valence[0], 2)])
+            .expect_err("a full valence shell");
+        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+    }
+
     /// A boson lies in no group: the sectors of `spectroscopy_sectors`
     /// hold every occupation of it, the states without a core hole and
     /// those with one being the states of the charges of the fermions
@@ -668,6 +604,70 @@ mod tests {
         let b = diagonalize(&h, &space, &holes, &DiagOpts::default()).expect("diagonalized");
         assert_eq!(levels(&a).len(), 8);
         assert_eq!(levels(&b).len(), 8);
+    }
+
+    /// The charges of the sectors with a core hole are those of the
+    /// absorption: one valence electron more, one core electron less.
+    #[test]
+    fn the_charges_follow_the_absorption() {
+        let (space, ids) = space(6);
+        let h = number_operator(-1.0, 0)
+            + number_operator(-1.0, 1)
+            + number_operator(-0.5, 2)
+            + number_operator(-0.5, 3)
+            + number_operator(-5.0, 4)
+            + number_operator(-5.0, 5);
+        let t = transition(&[4, 5], &[2, 3]);
+        let valence: [(&[FactorId], usize); 2] = [(&ids[..2], 2), (&ids[2..4], 1)];
+        let (initial, holes) = spectroscopy_sectors(&space, &h, &h, &t, &valence).expect("sectors");
+        // the full first group cannot take the electron: one sector only
+        assert_eq!(holes.len(), 1);
+        assert_eq!(
+            initial[0]
+                .states()
+                .iter()
+                .filter(|s| s.count_ones() == 5)
+                .count(),
+            initial[0].len()
+        );
+        for state in holes[0].states() {
+            let core = (0..2).filter(|k| state >> (4 + k) & 1 == 1).count();
+            let second = (0..2).filter(|k| state >> (2 + k) & 1 == 1).count();
+            assert_eq!((core, second), (1, 2));
+        }
+    }
+
+    /// The absorption operator maps an initial state entirely into the
+    /// sectors with one core hole: the particle number is conserved and
+    /// `Diagonalized::cross` does not refuse it.
+    #[test]
+    fn the_absorption_stays_inside_the_intermediate_states() {
+        let (space, _) = space(2);
+        let h = number_operator(-1.0, 0) + number_operator(-5.0, 1);
+        let t = transition(&[1], &[0]);
+        let empty: [&[FactorId]; 1] = [&[FactorId::new(0)]];
+        let (initial, holes) =
+            spectroscopy_sectors(&space, &h, &h, &t, &[(empty[0], 0)]).expect("sectors");
+        assert_eq!(initial[0].states(), &[0b10]);
+        assert_eq!(holes[0].states(), &[0b01]);
+        let opts = DiagOpts::default();
+        let first = diagonalize(&h, &space, &[BlockBasis::Fock(initial[0].clone())], &opts)
+            .expect("initial spectrum");
+        let second = diagonalize(&h, &space, &[BlockBasis::Fock(holes[0].clone())], &opts)
+            .expect("intermediate spectrum");
+        let d = Expr::from_terms(vec![Term::new(
+            Complex::ONE,
+            vec![
+                Elem::Create(FactorId::new(0)),
+                Elem::Annihilate(FactorId::new(1)),
+            ],
+        )]);
+        let found = first.cross(&second, &d, 0, 0.0).expect("cross");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].0, 0);
+        assert_eq!(found[0].1.nrows(), 1);
+        assert_eq!(found[0].1.ncols(), 1);
+        assert!((found[0].1.get(0, 0) - Complex::ONE).abs() <= 1e-13);
     }
 
     /// The absorption of the ion with the phonon of the coupling

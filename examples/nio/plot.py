@@ -139,11 +139,22 @@ def absorption():
     ax.plot(energy, table[CUTS[2][0]], color=CUTS[2][2], linestyle="--", label=CUTS[2][1])
     for position in (L3, 854.5):
         ax.axvline(position, color="tab:gray", linestyle=":", linewidth=0.8)
-        ax.text(position, ax.get_ylim()[1] * 0.97, f"{position:.1f}", ha="center", va="top", fontsize=8, color="tab:gray")
+        # at the foot: from the top the text would lie on the summit of the edge
+        ax.text(
+            position,
+            0.02,
+            f"{position:.1f}",
+            rotation=90,
+            transform=ax.get_xaxis_transform(),
+            fontsize=8,
+            va="bottom",
+            color="tab:gray",
+        )
     ax.set_xlim(850.0, 860.0)
     ax.set_xlabel("photon energy (eV)")
     ax.set_title("the L3 edge: channels and geometries")
-    ax.legend(fontsize=7)
+    # below the axes: inside, the legend is wider than the space free of the edge
+    ax.legend(fontsize=7, loc="upper left", bbox_to_anchor=(0.0, -0.16), frameon=False)
     fig.savefig(FIGURES / "fig1_absorption.png")
     plt.close(fig)
 
@@ -245,7 +256,8 @@ def scattering_cuts():
         label="isotropic, the elastic line removed",
     )
     axes[0].set_title("the cut at the maximum of L3")
-    axes[0].legend(fontsize=7)
+    # below the axes: inside, the legend would lie on the elastic line
+    axes[0].legend(fontsize=7, loc="upper left", bbox_to_anchor=(0.0, -0.16), frameon=False)
     if groups is not None:
         for rank, centroid in zip(groups["rank"], groups["centroid"]):
             axes[1].axvline(centroid, color="tab:green", linestyle=":", linewidth=0.8)
@@ -259,8 +271,9 @@ def scattering_cuts():
                 fontsize=8,
                 color="tab:green",
             )
-    axes[1].set_title("the dd excitations: the centroids of the isotropic groups in green")
-    axes[1].legend(fontsize=7)
+    axes[1].set_title("the dd excitations: the centroids\nof the isotropic groups in green")
+    # below the axes: inside, the legend is as wide as the window and would meet the notes
+    axes[1].legend(fontsize=7, loc="upper left", bbox_to_anchor=(0.0, -0.16), frameon=False)
     fig.savefig(FIGURES / "fig4_scattering_cuts.png")
     plt.close(fig)
 
@@ -287,7 +300,7 @@ def terms():
     ax.set_ylim(-0.2, 3.6)
     ax.set_xticks([])
     ax.set_ylabel("energy above the ground level (eV)")
-    ax.set_title("the levels at vanishing spin-orbit coupling, the length is the degeneracy")
+    ax.set_title("the levels at vanishing spin-orbit coupling,\nthe length is the degeneracy")
     ax.legend(
         handles=[
             plt.Line2D([0], [0], color=cm.coolwarm(0.0), lw=4, label="3d8"),
@@ -337,14 +350,16 @@ def exciton_absorption():
     ax.set_xlabel("photon energy (eV)")
     ax.set_ylabel("absorption (arb. units)")
     ax.set_title("the absorption of the ensembles, isotropic")
-    ax.legend(fontsize=7)
+    # below the axes: inside, the legend would lie on the main edge
+    ax.legend(fontsize=7, loc="upper left", bbox_to_anchor=(0.0, -0.16), frameon=False)
     pre = quantity(peaks, "calculated pre-edge of the exciton")
     marks = [(L3, "L3"), (851.8, "851.8")]
     if np.isfinite(pre):
-        marks.append((pre, f"{pre:.2f}, calculated pre-edge"))
+        # two lines: on one line the text would not fit between the edge of the panel and its line
+        marks.append((pre, f"{pre:.2f} eV,\ncalculated pre-edge"))
     for ax, prefix, title in [
         (axes[1], "", "isotropic, near the pre-edge"),
-        (axes[2], "pi_", "the geometry of the experiment, near the pre-edge"),
+        (axes[2], "pi_", "the geometry of the experiment,\nnear the pre-edge"),
     ]:
         for column, label, color, style in [
             ("ground", "ground level", "black", "-"),
@@ -354,12 +369,28 @@ def exciton_absorption():
             ax.plot(energy, table[prefix + column], color=color, ls=style, label=label)
         for x, text in marks:
             ax.axvline(x, color="tab:gray", ls=":", lw=0.8)
-            ax.text(x, 0.02, text, rotation=90, transform=ax.get_xaxis_transform(), fontsize=7, va="bottom")
+            # a long text sits at the top left, joined to its line: at the foot
+            # it would cross the curves, from the top it would cover the exciton
+            if len(text) > 8:
+                ax.annotate(
+                    text,
+                    xy=(x, 0.985),
+                    # the text ends before its own line
+                    xytext=(x - 0.2, 0.955),
+                    xycoords=ax.get_xaxis_transform(),
+                    textcoords=ax.get_xaxis_transform(),
+                    ha="right",
+                    va="top",
+                    fontsize=7,
+                    arrowprops={"arrowstyle": "-", "color": "tab:gray", "lw": 0.8},
+                )
+            else:
+                ax.text(x, 0.02, text, rotation=90, transform=ax.get_xaxis_transform(), fontsize=7, va="bottom")
         ax.set_xlim(848.5, 856.0)
         ax.set_xlabel("photon energy (eV)")
         ax.set_ylabel("absorption (arb. units)")
         ax.set_title(title)
-        ax.legend(fontsize=7)
+        ax.legend(fontsize=7, loc="upper right")
     fig.savefig(FIGURES / "fig6_exciton_absorption.png")
     plt.close(fig)
 
@@ -384,8 +415,9 @@ def exciton_cuts():
         style = "--" if column == "mixture" else "-"
         ax.plot(at["loss"], at["pi_" + column], color=color, ls=style, label=label)
     ax.set_xlim(-2.0, 4.0)
-    ax.set_title("the ensembles at the pre-edge of the experiment, 851.8 eV")
-    ax.legend(fontsize=7)
+    ax.set_title("the ensembles at the pre-edge\nof the experiment, 851.8 eV")
+    # below the axes: inside, the legend would lie on the tallest peaks
+    ax.legend(fontsize=7, loc="upper left", bbox_to_anchor=(0.0, -0.16), frameon=False)
     ax = axes[1]
     for column, label, color, style in [
         ("ground", "ground level", "black", "-"),
@@ -396,10 +428,12 @@ def exciton_cuts():
         ax.plot(at["loss"], at["pi_" + column], color=color, ls=style, label=label)
     for x, text in MEASURED:
         ax.axvline(x, color="tab:gray", ls=":", lw=0.8)
-        ax.text(x, 0.02, text, rotation=90, transform=ax.get_xaxis_transform(), fontsize=7, va="bottom")
+        # from the top: at the foot the text would cross the curves
+        ax.text(x, 0.98, text, rotation=90, transform=ax.get_xaxis_transform(), fontsize=7, va="top")
     ax.set_xlim(-1.6, 1.4)
-    ax.set_title("near the elastic line, the measured energies marked")
-    ax.legend(fontsize=7)
+    ax.set_title("near the elastic line,\nthe measured energies marked")
+    # below the axes: inside, the legend would meet the notes from the top
+    ax.legend(fontsize=7, loc="upper left", bbox_to_anchor=(0.0, -0.16), frameon=False)
     ax = axes[2]
     colors = ["black", "tab:blue", "tab:red"]
     for (label, part), color in zip(cuts.items(), colors):
@@ -411,8 +445,8 @@ def exciton_cuts():
         )
         ax.plot(at["loss"], part["same_exciton"], color=color, ls="--")
     ax.set_xlim(-2.0, 4.0)
-    ax.set_title("the exciton at the incident energies; dashed: the same-channel sum")
-    ax.legend(fontsize=7)
+    ax.set_title("the exciton at the incident energies;\ndashed: the same-channel sum")
+    ax.legend(fontsize=7, loc="upper left", bbox_to_anchor=(0.0, -0.16), frameon=False)
     for ax in axes:
         ax.set_xlabel("energy loss (eV)")
         ax.set_ylabel("scattering (arb. units)")
@@ -448,7 +482,8 @@ def exciton_sensitivity():
         ax.set_xlabel("energy loss (eV)")
         ax.set_ylabel("scattering (arb. units)")
         ax.set_title(title)
-        ax.legend(fontsize=8)
+        # below the axes: inside, the legend would reach the elastic line
+        ax.legend(fontsize=8, loc="upper left", bbox_to_anchor=(0.0, -0.16), frameon=False)
     fig.savefig(FIGURES / "fig8_exciton_delta.png")
     plt.close(fig)
 
