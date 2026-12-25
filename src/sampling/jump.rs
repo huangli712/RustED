@@ -261,7 +261,7 @@ pub(crate) fn jump_of<'a>(
             Ok(table) => {
                 return Ok(Jump::Leaves {
                     table: Action::Table {
-                        matrix: table.to_csr(blocks[to].sector().len(), sector.len())?,
+                        matrix: table.to_csr(blocks[to].sector().len(), sector.len()),
                         diagonal: OnceLock::new(),
                     },
                     to,

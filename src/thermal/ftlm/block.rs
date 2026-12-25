@@ -372,8 +372,8 @@ mod tests {
             let online = Action::on_block(space, h, block, true).expect("online");
             assert!(matches!(online, Action::Transformed { .. }), "{name}");
             let online_n0 = Action::on_block(space, &n0, block, true).expect("online");
-            let table = Action::of_matrix(&assembled).expect("table");
-            let table_n0 = Action::of_matrix(&assembled_n0).expect("table");
+            let table = Action::of_matrix(&assembled);
+            let table_n0 = Action::of_matrix(&assembled_n0);
             let dim = block.len();
             let mut starts: Vec<Vec<Complex>> = (0..3)
                 .map(|i| uniform_or_basis_start(StartKind::Random, dim, 0x1234_5678, 0, i))
