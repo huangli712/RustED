@@ -8,8 +8,8 @@
 
 use crate::dense::MatrixExt;
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
-use crate::dense::Matrix;
 use crate::error::Error;
 
 use crate::dense::eigh;
@@ -23,7 +23,7 @@ pub struct MatrixBath {
     pub energies: Vec<f64>,
 
     /// The weights `W_k` of the levels, Hermitian positive semidefinite.
-    pub weights: Vec<Matrix>,
+    pub weights: Vec<DenseMat>,
 
     /// The root mean square relative distance of the measure to the
     /// data it was fitted to.
@@ -94,9 +94,9 @@ impl MatrixBath {
     }
 
     /// The hybridization function `Delta(z)` of the bath at `z`.
-    pub fn delta(&self, z: Complex) -> Matrix {
+    pub fn delta(&self, z: Complex) -> DenseMat {
         let order = self.weights[0].nrows();
-        let mut out = Matrix::zeros_shape(order, order);
+        let mut out = DenseMat::zeros_shape(order, order);
         for (&eps, weight) in self.energies.iter().zip(&self.weights) {
             let factor = Complex::ONE / (z - Complex::from(eps));
             for a in 0..order {
@@ -116,7 +116,7 @@ impl MatrixBath {
     /// Returns `Error::InvalidInput` for levels that do not make a bath
     /// of one order, with finite energies and weights Hermitian positive
     /// semidefinite.
-    pub fn from_star(levels: &[(f64, Matrix)]) -> Result<MatrixBath, Error> {
+    pub fn from_star(levels: &[(f64, DenseMat)]) -> Result<MatrixBath, Error> {
         let Some((_, first)) = levels.first() else {
             return Err(Error::InvalidInput(
                 "MatrixBath::from_star: a bath without a level".to_owned(),
@@ -128,7 +128,7 @@ impl MatrixBath {
                 "MatrixBath::from_star: square weights".to_owned(),
             ));
         }
-        let mut poles: Vec<(f64, Matrix)> = Vec::with_capacity(levels.len());
+        let mut poles: Vec<(f64, DenseMat)> = Vec::with_capacity(levels.len());
         let largest = levels
             .iter()
             .flat_map(|(_, weight)| weight.as_slice().iter().map(|z| z.abs()))
@@ -183,7 +183,7 @@ impl MatrixBath {
     /// Returns the errors of `eigh` and `Error::InvalidInput` when the
     /// weight of a level holds no positive eigenvalue, the level
     /// connecting no fermion.
-    pub(crate) fn couplings(&self) -> Result<Vec<Matrix>, Error> {
+    pub(crate) fn couplings(&self) -> Result<Vec<DenseMat>, Error> {
         self.weights
             .iter()
             .enumerate()
@@ -199,7 +199,7 @@ impl MatrixBath {
                         "MatrixBath::couplings: the weight of the level {k} holds no positive eigenvalue"
                     )));
                 }
-                let mut coupling = Matrix::zeros_shape(order, kept.len());
+                let mut coupling = DenseMat::zeros_shape(order, kept.len());
                 for (column, &e) in kept.iter().enumerate() {
                     let scale = eigenvalues[e].sqrt();
                     for a in 0..order {
@@ -238,8 +238,8 @@ mod tests {
         let levels = rotated(&poles, cos, sin);
         let mut given = levels.clone();
         given.swap(0, 2);
-        given.push((7.0, Matrix::zeros(2)));
-        given.push((-1.0, Matrix::from_real(2, 2, &[0.0, 0.0, 0.0, 0.125])));
+        given.push((7.0, DenseMat::zeros(2)));
+        given.push((-1.0, DenseMat::from_real(2, 2, &[0.0, 0.0, 0.0, 0.125])));
         let bath = MatrixBath::from_star(&given).expect("bath");
         assert_eq!(bath.energies, vec![-1.0, 0.4, 2.0]);
         assert_eq!(bath.residual, 0.0);
@@ -272,18 +272,18 @@ mod tests {
                 1e-14
             ));
         }
-        let not_hermitian = Matrix::from_vec(
+        let not_hermitian = DenseMat::from_vec(
             2,
             2,
             vec![Complex::ONE, Complex::ONE, Complex::ZERO, Complex::ONE],
         );
-        let not_positive = Matrix::from_real(2, 2, &[-1.0, 0.0, 0.0, 0.0]);
-        let not_square = Matrix::zeros_shape(2, 1);
+        let not_positive = DenseMat::from_real(2, 2, &[-1.0, 0.0, 0.0, 0.0]);
+        let not_square = DenseMat::zeros_shape(2, 1);
         for bad in [
             vec![(0.0, not_hermitian)],
             vec![(0.0, not_positive)],
             vec![(0.0, not_square)],
-            vec![(f64::NAN, Matrix::identity(1))],
+            vec![(f64::NAN, DenseMat::identity(1))],
             Vec::new(),
         ] {
             assert!(
@@ -301,7 +301,7 @@ mod tests {
     fn a_level_without_a_positive_eigenvalue_is_refused() {
         let bath = MatrixBath {
             energies: vec![0.0],
-            weights: vec![Matrix::from_real(2, 2, &[-1e-20, 0.0, 0.0, -1e-20])],
+            weights: vec![DenseMat::from_real(2, 2, &[-1e-20, 0.0, 0.0, -1e-20])],
             residual: 0.0,
         };
         assert!(bath.problem().is_ok());

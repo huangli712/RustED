@@ -6,8 +6,8 @@
 //
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
-use crate::dense::Matrix;
 use crate::dmft::mixing::Mixer;
 use crate::dmft::types::{DmftHistory, DmftOpts, DmftStep};
 use crate::error::Error;
@@ -109,7 +109,7 @@ pub fn bethe_dmft(
         order,
     )?;
     let fixed = matches!(input.bath, BathMethod::Star(_) | BathMethod::MatrixStar(_));
-    let mut delta: Vec<Matrix> = input.delta_iw.to_vec();
+    let mut delta: Vec<DenseMat> = input.delta_iw.to_vec();
     let mut steps: Vec<DmftStep> = Vec::new();
     let mut converged = false;
     let mut mixer = Mixer::default();
@@ -182,7 +182,7 @@ pub fn bethe_dmft(
 pub(super) fn check_answer(
     caller: &str,
     name: &str,
-    matrices: &[Matrix],
+    matrices: &[DenseMat],
     n: usize,
     rows: usize,
     columns: usize,
@@ -211,7 +211,7 @@ pub(super) fn check_answer(
 }
 
 /// The Weiss field `t^2 G`.
-pub(super) fn weiss(g: &[Matrix], t: f64) -> Vec<Matrix> {
+pub(super) fn weiss(g: &[DenseMat], t: f64) -> Vec<DenseMat> {
     g.iter()
         .map(|matrix| matrix.scaled(Complex::from(t * t)))
         .collect()
@@ -238,9 +238,9 @@ mod tests {
 
     impl ImpuritySolver for NonInteracting {
         fn solve(&self, input: &ImpurityInput) -> Result<ImpurityOutput, Error> {
-            let g: Vec<Matrix> = (0..input.delta_iw.len())
+            let g: Vec<DenseMat> = (0..input.delta_iw.len())
                 .map(|n| {
-                    let mut matrix = Matrix::zeros_shape(1, 1);
+                    let mut matrix = DenseMat::zeros_shape(1, 1);
                     let z = Complex::new(0.0, iomega(input.beta, n as i64))
                         + Complex::from(input.mu)
                         - input.delta_iw[n].get(0, 0);
@@ -266,7 +266,7 @@ mod tests {
 
     /// One spinless mode and the vanishing Weiss field at `n` Matsubara
     /// indices.
-    fn start(n: usize) -> (Space, Vec<FactorId>, Vec<Matrix>) {
+    fn start(n: usize) -> (Space, Vec<FactorId>, Vec<DenseMat>) {
         let space = Space::new(vec![Factor::Fermion {
             site: 0,
             orbital: 0,
@@ -274,7 +274,7 @@ mod tests {
         }])
         .expect("space");
         let ids = vec![FactorId::new(0)];
-        let delta = vec![Matrix::zeros_shape(1, 1); n];
+        let delta = vec![DenseMat::zeros_shape(1, 1); n];
         (space, ids, delta)
     }
 
@@ -311,8 +311,8 @@ mod tests {
 
     /// Whether two lists of matrices are those of one another, entry by
     /// entry and real and imaginary part apart, within `tolerance`.
-    fn agrees(found: &[Matrix], expected: &[Matrix], tolerance: f64) -> bool {
-        let flat = |matrices: &[Matrix], imag: bool| -> Vec<f64> {
+    fn agrees(found: &[DenseMat], expected: &[DenseMat], tolerance: f64) -> bool {
+        let flat = |matrices: &[DenseMat], imag: bool| -> Vec<f64> {
             matrices
                 .iter()
                 .flat_map(|matrix| {
@@ -357,9 +357,9 @@ mod tests {
         assert!(history.converged);
         let last = history.steps.last().expect("a step");
         assert!(last.residual <= 1e-10, "{}", last.residual);
-        let exact: Vec<Matrix> = (0..n)
+        let exact: Vec<DenseMat> = (0..n)
             .map(|k| {
-                let mut matrix = Matrix::zeros_shape(1, 1);
+                let mut matrix = DenseMat::zeros_shape(1, 1);
                 matrix.set(
                     0,
                     0,
@@ -369,10 +369,10 @@ mod tests {
             })
             .collect();
         assert!(agrees(&last.g, &exact, 1e-10));
-        let weiss: Vec<Matrix> = exact
+        let weiss: Vec<DenseMat> = exact
             .iter()
             .map(|matrix| {
-                let mut out = Matrix::zeros_shape(1, 1);
+                let mut out = DenseMat::zeros_shape(1, 1);
                 out.set(0, 0, matrix.get(0, 0).scale(t * t));
                 out
             })
@@ -490,7 +490,7 @@ mod tests {
 
     /// A solver that returns the given matrices as its Green's
     /// function and as its self-energy, whatever the input.
-    struct Echo(Vec<Matrix>);
+    struct Echo(Vec<DenseMat>);
 
     impl ImpuritySolver for Echo {
         fn solve(&self, _input: &ImpurityInput) -> Result<ImpurityOutput, Error> {
@@ -535,7 +535,7 @@ mod tests {
         let opts = DmftOpts::default();
         let empty = bethe_dmft(&input, t, &Echo(Vec::new()), &opts);
         assert!(matches!(empty, Err(Error::InvalidInput(_))), "{empty:?}");
-        let mut nan = vec![Matrix::zeros_shape(1, 1); n];
+        let mut nan = vec![DenseMat::zeros_shape(1, 1); n];
         nan[3].set(0, 0, Complex::new(f64::NAN, 0.0));
         let nan = bethe_dmft(&input, t, &Echo(nan), &opts);
         assert!(matches!(nan, Err(Error::InvalidInput(_))), "{nan:?}");
@@ -567,11 +567,11 @@ mod tests {
             mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
-        let zero = vec![Matrix::zeros_shape(1, 1); n];
+        let zero = vec![DenseMat::zeros_shape(1, 1); n];
         let found = bethe_dmft(&input, t, &Echo(zero), &DmftOpts::default());
         assert!(matches!(found, Err(Error::InvalidInput(_))), "{found:?}");
         let no_modes: Vec<FactorId> = Vec::new();
-        let no_matrices = vec![Matrix::zeros(1); n];
+        let no_matrices = vec![DenseMat::zeros(1); n];
         let bare = ImpurityInput {
             bath: BathMethod::Grid,
             modes: &no_modes,
@@ -590,7 +590,7 @@ mod tests {
     fn an_imaginary_time_weiss_field_is_rejected() {
         let (t, mu, beta, n) = (1.0, 0.3, 10.0, 8);
         let (space, ids, delta) = start(n);
-        let tau = vec![Matrix::zeros_shape(1, 1); 4];
+        let tau = vec![DenseMat::zeros_shape(1, 1); 4];
         let input = ImpurityInput {
             omega: &[],
             eta: 0.0,
@@ -682,7 +682,7 @@ mod tests {
         .expect("space");
         let ids = [FactorId::new(0), FactorId::new(1)];
         let levels = [vec![(-1.0, 0.5), (1.0, 0.5)], vec![(-1.0, 0.5), (1.0, 0.5)]];
-        let delta = vec![Matrix::zeros_shape(2, 2); n];
+        let delta = vec![DenseMat::zeros_shape(2, 2); n];
         let input = ImpurityInput {
             omega: &[],
             eta: 0.0,

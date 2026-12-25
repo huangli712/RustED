@@ -8,15 +8,14 @@
 
 use crate::dense::MatrixExt;
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 use fir::math::nan_max;
-
-use crate::dense::Matrix;
 
 use crate::dense::{eigh, spectral_solve};
 
 /// `max |a - b| / (1 + |b|)` over the matrices, not a number when
 /// one of the changes is.
-pub(super) fn distance(a: &[Matrix], b: &[Matrix]) -> f64 {
+pub(super) fn distance(a: &[DenseMat], b: &[DenseMat]) -> f64 {
     let mut largest = 0.0f64;
     for (x, y) in a.iter().zip(b) {
         for i in 0..x.nrows() {
@@ -31,13 +30,13 @@ pub(super) fn distance(a: &[Matrix], b: &[Matrix]) -> f64 {
 }
 
 /// The difference `a - b` of two fields of the Matsubara axis.
-fn difference(a: &[Matrix], b: &[Matrix]) -> Vec<Matrix> {
+fn difference(a: &[DenseMat], b: &[DenseMat]) -> Vec<DenseMat> {
     a.iter().zip(b).map(|(x, y)| x.sub(y)).collect()
 }
 
 /// The real inner product of two fields of the Matsubara axis, over
 /// every element of every matrix.
-fn dot(a: &[Matrix], b: &[Matrix]) -> f64 {
+fn dot(a: &[DenseMat], b: &[DenseMat]) -> f64 {
     a.iter()
         .zip(b)
         .map(|(x, y)| {
@@ -55,7 +54,7 @@ fn dot(a: &[Matrix], b: &[Matrix]) -> f64 {
 /// without an eigenvalue to keep.
 pub(super) fn least_squares(a: &[Vec<f64>], b: &[f64]) -> Option<Vec<f64>> {
     let n = b.len();
-    let mut gram = Matrix::zeros_shape(n, n);
+    let mut gram = DenseMat::zeros_shape(n, n);
     for (i, row) in a.iter().enumerate() {
         for (j, &value) in row.iter().enumerate() {
             gram.set(i, j, Complex::from(value));
@@ -76,17 +75,17 @@ pub(super) fn least_squares(a: &[Vec<f64>], b: &[f64]) -> Option<Vec<f64>> {
 /// Gram matrix giving the metric, the linear mixing again when every
 /// change lies along the others.
 fn mixed(
-    input: &[Matrix],
-    output: &[Matrix],
-    residual: &[Matrix],
+    input: &[DenseMat],
+    output: &[DenseMat],
+    residual: &[DenseMat],
     mixing: f64,
-    history: &[(Vec<Matrix>, Vec<Matrix>)],
-) -> Vec<Matrix> {
-    let mut next: Vec<Matrix> = input
+    history: &[(Vec<DenseMat>, Vec<DenseMat>)],
+) -> Vec<DenseMat> {
+    let mut next: Vec<DenseMat> = input
         .iter()
         .zip(output)
         .map(|(x, y)| {
-            let mut out = Matrix::zeros_shape(x.nrows(), x.ncols());
+            let mut out = DenseMat::zeros_shape(x.nrows(), x.ncols());
             for i in 0..x.nrows() {
                 for j in 0..x.ncols() {
                     out.set(
@@ -146,11 +145,11 @@ fn mixed(
 #[derive(Default)]
 pub(super) struct Mixer {
     /// The input and the residual of the iteration before.
-    before: Option<(Vec<Matrix>, Vec<Matrix>)>,
+    before: Option<(Vec<DenseMat>, Vec<DenseMat>)>,
 
     /// The changes of the input and of the residual of the last
     /// iterations, at most the `memory` the loop allows.
-    history: Vec<(Vec<Matrix>, Vec<Matrix>)>,
+    history: Vec<(Vec<DenseMat>, Vec<DenseMat>)>,
 }
 
 impl Mixer {
@@ -161,11 +160,11 @@ impl Mixer {
     /// tells that the history misleads: it starts again.
     pub(super) fn next(
         &mut self,
-        input: Vec<Matrix>,
-        output: &[Matrix],
+        input: Vec<DenseMat>,
+        output: &[DenseMat],
         mixing: f64,
         memory: usize,
-    ) -> Vec<Matrix> {
+    ) -> Vec<DenseMat> {
         let residual = difference(output, &input);
         // a residual that grows: the history misleads, it starts again
         if self
@@ -195,12 +194,12 @@ mod tests {
     use super::*;
 
     /// A field of one `1 x 1` matrix holding the `value`.
-    fn field(value: f64) -> Vec<Matrix> {
-        vec![Matrix::from_vec(1, 1, vec![Complex::from(value)])]
+    fn field(value: f64) -> Vec<DenseMat> {
+        vec![DenseMat::from_vec(1, 1, vec![Complex::from(value)])]
     }
 
     /// The value of a field of one `1 x 1` matrix.
-    fn value(field: &[Matrix]) -> f64 {
+    fn value(field: &[DenseMat]) -> f64 {
         field[0].get(0, 0).re
     }
 

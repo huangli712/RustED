@@ -169,10 +169,10 @@ mod tests {
     use std::time::Instant;
 
     use fir::complex::Complex;
+    use fir::linalg::DenseMat;
 
     use crate::basis::{Factor, Spin};
     use crate::blocks::BlockBasis;
-    use crate::dense::Matrix;
     use crate::diagonalization::DiagOpts;
     use crate::ops::{Elem, Expr, Term};
 
@@ -211,7 +211,7 @@ mod tests {
         let table = hop
             .transitions(&space, &sector, &sector, 0.0)
             .expect("transitions");
-        let mut hand = Matrix::zeros(2);
+        let mut hand = DenseMat::zeros(2);
         for (col, &state) in sector.states().iter().enumerate() {
             for term in hop.terms().iter() {
                 let Some((target, amplitude)) = apply_term(&space, state, &term.ops) else {

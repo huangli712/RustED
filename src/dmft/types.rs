@@ -6,7 +6,7 @@
 //           history and the options
 //
 
-use crate::dense::Matrix;
+use fir::linalg::DenseMat;
 
 /// One iteration of the loop: its four lists of matrices of one shape,
 /// an occupation for every row of their matrices, and a finite residual
@@ -18,20 +18,20 @@ pub struct DmftStep {
     /// bath of a `Star` or `MatrixStar` method, the data of the input for
     /// any other one, whose discretized bath is fitted to that data and
     /// stands for it.
-    pub weiss: Vec<Matrix>,
+    pub weiss: Vec<DenseMat>,
 
     /// The Green's function `G(i omega_n)` of the impurity.
-    pub g: Vec<Matrix>,
+    pub g: Vec<DenseMat>,
 
     /// The self-energy `Sigma(i omega_n)`.
-    pub sigma: Vec<Matrix>,
+    pub sigma: Vec<DenseMat>,
 
     /// The occupations of the impurity modes.
     pub occupations: Vec<f64>,
 
     /// The Weiss field of the Bethe lattice for the next iteration,
     /// `t^2 G`.
-    pub new_weiss: Vec<Matrix>,
+    pub new_weiss: Vec<DenseMat>,
 
     /// The relative change of the Weiss field,
     /// `max |t^2 G - Delta| / (1 + |Delta|)`.

@@ -12,8 +12,8 @@
 use std::f64::consts::PI;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
-use crate::dense::Matrix;
 use crate::error::Error;
 
 use crate::dense::{eigh, non_negative_least_squares};
@@ -190,9 +190,9 @@ pub fn fit_matsubara(beta: f64, delta: &[Complex], grid: &[f64]) -> Result<Bath,
 /// matrices of one order, the errors of `fit_matsubara` for a channel
 /// that is not a positive measure on the grid, and the errors of
 /// `eigh`.
-pub fn fit_matrix(beta: f64, delta: &[Matrix], grid: &[f64]) -> Result<MatrixBath, Error> {
+pub fn fit_matrix(beta: f64, delta: &[DenseMat], grid: &[f64]) -> Result<MatrixBath, Error> {
     check_grid(grid)?;
-    let order = delta.first().map_or(0, Matrix::nrows);
+    let order = delta.first().map_or(0, DenseMat::nrows);
     if !beta.is_finite()
         || beta <= 0.0
         || order == 0
@@ -219,7 +219,7 @@ pub fn fit_matrix(beta: f64, delta: &[Matrix], grid: &[f64]) -> Result<MatrixBat
     // `-(Delta - Delta^dag) / (2 i omega_n) = sum_k W_k / (omega_n^2 + eps_k^2)`,
     // Hermitian positive semidefinite whatever the sign of `eps_k`, its
     // eigenvectors common to the weights when the weights share them
-    let mut source = Matrix::zeros_shape(order, order);
+    let mut source = DenseMat::zeros_shape(order, order);
     for (n, matrix) in delta.iter().enumerate() {
         let omega = iomega(beta, n as i64);
         for a in 0..order {
@@ -300,9 +300,9 @@ pub fn fit_matrix(beta: f64, delta: &[Matrix], grid: &[f64]) -> Result<MatrixBat
 
 /// The weight `sum_j d_j v_j v_j^dag` carried by the columns `v_j` of
 /// `vectors`, a weight with the `vectors` for eigenvectors.
-fn diagonal_weight(vectors: &Matrix, diagonal: &[f64]) -> Matrix {
+fn diagonal_weight(vectors: &DenseMat, diagonal: &[f64]) -> DenseMat {
     let order = vectors.nrows();
-    let mut out = Matrix::zeros_shape(order, order);
+    let mut out = DenseMat::zeros_shape(order, order);
     for (j, &d) in diagonal.iter().enumerate() {
         if d == 0.0 {
             continue;
@@ -675,7 +675,7 @@ mod tests {
             (2.0, [0.25, 0.125]),
         ];
         let levels = rotated(&poles, cos, sin);
-        let data: Vec<Matrix> = (0..n)
+        let data: Vec<DenseMat> = (0..n)
             .map(|k| matrix_star(&levels, Complex::new(0.0, (2 * k + 1) as f64 * PI / beta)))
             .collect();
         let grid = uniform_grid(-4.0, 4.0, 41).expect("grid");
@@ -684,7 +684,7 @@ mod tests {
         for (found, &(eps, _)) in bath.energies.iter().zip(&poles) {
             assert!((found - eps).abs() < 1e-12, "{found} vs {eps}");
         }
-        let exact: Vec<Matrix> = levels.iter().map(|(_, weight)| weight.clone()).collect();
+        let exact: Vec<DenseMat> = levels.iter().map(|(_, weight)| weight.clone()).collect();
         assert!(
             matrices_agree(&bath.weights, &exact, 1e-9),
             "{:?} vs {exact:?}",
@@ -708,10 +708,10 @@ mod tests {
     #[test]
     fn a_matrix_measure_without_common_eigenvectors_keeps_its_residual() {
         let (beta, n) = (10.0, 256);
-        let first = Matrix::from_real(2, 2, &[1.0, 0.0, 0.0, 0.0]);
-        let second = Matrix::from_real(2, 2, &[0.5, 0.3, 0.3, 0.5]);
+        let first = DenseMat::from_real(2, 2, &[1.0, 0.0, 0.0, 0.0]);
+        let second = DenseMat::from_real(2, 2, &[0.5, 0.3, 0.3, 0.5]);
         let levels = [(-1.0, first), (0.4, second)];
-        let data: Vec<Matrix> = (0..n)
+        let data: Vec<DenseMat> = (0..n)
             .map(|k| matrix_star(&levels, Complex::new(0.0, (2 * k + 1) as f64 * PI / beta)))
             .collect();
         let grid = uniform_grid(-4.0, 4.0, 41).expect("grid");
@@ -727,9 +727,9 @@ mod tests {
     /// basis of the modes through the rotation of the phase `phase`
     /// between the two eigenvectors: their common eigenvectors are then
     /// complex, off the real axis.
-    fn phased(levels: &[(f64, [f64; 2])], phase: f64) -> Vec<(f64, Matrix)> {
+    fn phased(levels: &[(f64, [f64; 2])], phase: f64) -> Vec<(f64, DenseMat)> {
         let (cos, sin) = (0.6f64.sqrt(), 0.8f64.sqrt());
-        let mut unitary = Matrix::zeros_shape(2, 2);
+        let mut unitary = DenseMat::zeros_shape(2, 2);
         unitary.set(0, 0, Complex::from(cos));
         unitary.set(1, 0, Complex::from(sin) * Complex::from_polar(1.0, phase));
         unitary.set(0, 1, Complex::from(-sin) * Complex::from_polar(1.0, -phase));
@@ -737,7 +737,7 @@ mod tests {
         levels
             .iter()
             .map(|&(eps, w)| {
-                let mut diagonal = Matrix::zeros_shape(2, 2);
+                let mut diagonal = DenseMat::zeros_shape(2, 2);
                 diagonal.set(0, 0, Complex::from(w[0]));
                 diagonal.set(1, 1, Complex::from(w[1]));
                 (eps, unitary.matmul(&diagonal).matmul(&unitary.adjoint()))
@@ -759,7 +759,7 @@ mod tests {
         let levels = phased(&poles, 0.7);
         // the weights are not real: the imaginary part carries the phase
         assert!(levels.iter().any(|(_, w)| w.get(0, 1).im.abs() > 1e-3));
-        let data: Vec<Matrix> = (0..n)
+        let data: Vec<DenseMat> = (0..n)
             .map(|k| matrix_star(&levels, Complex::new(0.0, (2 * k + 1) as f64 * PI / beta)))
             .collect();
         let grid = uniform_grid(-4.0, 4.0, 41).expect("grid");
@@ -768,7 +768,7 @@ mod tests {
         for (found, &(eps, _)) in bath.energies.iter().zip(&poles) {
             assert!((found - eps).abs() < 1e-12, "{found} vs {eps}");
         }
-        let exact: Vec<Matrix> = levels.iter().map(|(_, weight)| weight.clone()).collect();
+        let exact: Vec<DenseMat> = levels.iter().map(|(_, weight)| weight.clone()).collect();
         assert!(
             matrices_agree(&bath.weights, &exact, 1e-9),
             "{:?} vs {exact:?}",
