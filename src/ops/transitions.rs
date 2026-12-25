@@ -6,6 +6,7 @@
 //           blocks assembled from them
 //
 
+use crate::dense::MatrixExt;
 #[cfg(test)]
 use std::cell::Cell;
 
@@ -441,6 +442,7 @@ pub fn to_dense(table: &TransitionTable, rows: usize, cols: usize) -> Matrix {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use std::sync::Arc;
 
@@ -633,7 +635,10 @@ mod tests {
             .assemble(&space, &all, &all, 0.0)
             .expect("assemble");
         let mut comm = annih.matmul(&create);
-        add_into(&mut comm, &create.matmul(&annih).scale(Complex::from(-1.0)));
+        add_into(
+            &mut comm,
+            &create.matmul(&annih).scaled(Complex::from(-1.0)),
+        );
         for i in 0..4 {
             for j in 0..4 {
                 let expected = match (i == j, i) {

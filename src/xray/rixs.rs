@@ -412,6 +412,7 @@ pub fn rixs_transient(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use std::f64::consts::{FRAC_1_SQRT_2, PI};
 

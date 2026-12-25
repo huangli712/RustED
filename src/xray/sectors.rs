@@ -152,6 +152,7 @@ pub fn spectroscopy_sectors(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use fir::complex::Complex;
 

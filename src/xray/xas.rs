@@ -1324,7 +1324,7 @@ mod tests {
         infinite.set(0, 0, Complex::new(f64::NAN, 0.0));
         assert!(refused(vec![infinite]));
         // the thermal density matrix of a level passes
-        let rho = TransientState::new(first, vec![Matrix::identity(4).scale(Complex::from(0.25))])
+        let rho = TransientState::new(first, vec![Matrix::identity(4).scaled(Complex::from(0.25))])
             .expect("transient");
         assert!(matches!(
             TransientState::from_real_time(

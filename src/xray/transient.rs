@@ -63,12 +63,12 @@ impl TransientState {
                     matrix.ncols()
                 )));
             }
-            if matrix.raw().iter().any(|z| !z.is_finite()) {
+            if matrix.as_slice().iter().any(|z| !z.is_finite()) {
                 return Err(Error::InvalidInput(format!(
                     "TransientState::new: the density matrix of the block {b} holds a non-finite entry"
                 )));
             }
-            let scale = max_abs(matrix.raw());
+            let scale = max_abs(matrix.as_slice());
             for i in 0..n {
                 for j in 0..n {
                     if (matrix.get(i, j) - matrix.get(j, i).conj()).abs() > HERMITICITY * scale {

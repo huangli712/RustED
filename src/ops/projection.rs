@@ -108,7 +108,7 @@ pub(super) fn restrict_transformed(
     z: &[Complex],
 ) -> Vec<Complex> {
     let cols = transform.ncols();
-    let raw = transform.raw();
+    let raw = transform.as_slice();
     let mut y = vec![Complex::ZERO; cols];
     let range = |first: usize, columns: &mut [Complex]| {
         let last = first + columns.len();

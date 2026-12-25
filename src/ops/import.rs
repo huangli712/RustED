@@ -59,7 +59,7 @@ impl Expr {
                 worst = worst.max((a.get(i, j) - a.get(j, i).conj()).abs());
             }
         }
-        let (violation, tolerance) = hermiticity(worst, HERMITICITY_TOLERANCE, a.raw().iter());
+        let (violation, tolerance) = hermiticity(worst, HERMITICITY_TOLERANCE, a.as_slice().iter());
         if violation > tolerance {
             return Err(Error::HermiticityViolation {
                 violation,
@@ -122,7 +122,7 @@ impl Expr {
                 h.ncols()
             )));
         }
-        if h.raw().iter().any(|z| !z.is_finite()) {
+        if h.as_slice().iter().any(|z| !z.is_finite()) {
             return Err(Error::InvalidInput(
                 "Expr::from_one_body: the matrix has a non-finite element".to_owned(),
             ));
@@ -283,7 +283,7 @@ mod tests {
         let a = hermitian(24, false, &mut rng);
         assert!(round_trip(&mixed, &all, &a) < 1e-15);
         let expr = Expr::from_dense_matrix(&mixed, &all, &a).expect("import");
-        let nonzeros = a.raw().iter().filter(|z| **z != Complex::ZERO).count();
+        let nonzeros = a.as_slice().iter().filter(|z| **z != Complex::ZERO).count();
         assert_eq!(expr.n_terms(), nonzeros);
         let diagonal = &expr.terms()[0].ops;
         assert_eq!(diagonal.len(), mixed.n_factors());
@@ -362,7 +362,7 @@ mod tests {
             ],
         );
         let one = Expr::from_one_body(&space, &ids, &h).expect("expression");
-        let non_zero = h.raw().iter().filter(|z| **z != Complex::ZERO).count();
+        let non_zero = h.as_slice().iter().filter(|z| **z != Complex::ZERO).count();
         assert_eq!(one.terms().len(), non_zero);
         let all = Sector::new(&space, &[]).expect("sector");
         one.check_hermitian(&space, &all, 0.0).expect("Hermitian");
@@ -389,8 +389,12 @@ mod tests {
                 )
             });
         assert_eq!(
-            one.assemble(&space, &all, &all, 0.0).expect("block").raw(),
-            hand.assemble(&space, &all, &all, 0.0).expect("block").raw()
+            one.assemble(&space, &all, &all, 0.0)
+                .expect("block")
+                .as_slice(),
+            hand.assemble(&space, &all, &all, 0.0)
+                .expect("block")
+                .as_slice()
         );
         assert!(
             Expr::from_one_body(&space, &ids, &Matrix::zeros(3)).is_err(),
