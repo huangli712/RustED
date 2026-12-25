@@ -6,9 +6,9 @@
 //
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::{FactorId, Sector, Space};
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
 use crate::realtime::evolution::OperatorEvolution;
@@ -25,11 +25,11 @@ pub(super) struct Bridged {
     pub(super) pattern: Vec<(usize, usize)>,
 
     /// Its block of each pair at time zero, in the order of the pattern.
-    pub(super) blocks: Vec<Matrix>,
+    pub(super) blocks: Vec<DenseMat>,
 
     /// Its matrix on the union of the blocks, for the steps that mix
     /// them; `None` once a block is projected.
-    pub(super) whole: Option<Matrix>,
+    pub(super) whole: Option<DenseMat>,
 }
 
 /// What an evolution runs on, read from its inputs: the blocks of the
@@ -37,7 +37,7 @@ pub(super) struct Bridged {
 /// steps.
 pub(super) struct Material<F> {
     /// The initial Hamiltonian, block by block.
-    pub(super) h0: Vec<Matrix>,
+    pub(super) h0: Vec<DenseMat>,
 
     /// The tracked operators.
     pub(super) operators: Vec<Bridged>,
@@ -68,7 +68,7 @@ impl OperatorEvolution {
         space: &Space,
         all: &Sector,
         modes: &[FactorId],
-    ) -> Result<Vec<Matrix>, Error> {
+    ) -> Result<Vec<DenseMat>, Error> {
         modes
             .iter()
             .map(|mode| {
@@ -83,10 +83,10 @@ impl OperatorEvolution {
     /// `operators` on it as well: `OperatorEvolution::piecewise` on Fock
     /// blocks and the constructors of caller-defined matrices.
     pub(super) fn dense(
-        h0: &Matrix,
-        operators: Vec<Matrix>,
+        h0: &DenseMat,
+        operators: Vec<DenseMat>,
         nsteps: usize,
-        mut step: impl FnMut(usize) -> Result<Matrix, Error>,
+        mut step: impl FnMut(usize) -> Result<DenseMat, Error>,
         layout: &Layout,
     ) -> Result<Material<impl FnMut(usize) -> Result<Step, Error>>, Error> {
         let dim = layout.dim();
@@ -97,7 +97,7 @@ impl OperatorEvolution {
                     .to_owned(),
             ));
         }
-        let first: Vec<Matrix> = (0..layout.len()).map(|p| layout.block(h0, p, p)).collect();
+        let first: Vec<DenseMat> = (0..layout.len()).map(|p| layout.block(h0, p, p)).collect();
         let tracked = operators
             .into_iter()
             .map(|c| {
@@ -163,7 +163,7 @@ impl OperatorEvolution {
                 .collect()
         };
         // the diagonal blocks of an operator that must keep every block
-        let kept = move |sparse: &[Csr], what: &str| -> Result<Vec<Matrix>, Error> {
+        let kept = move |sparse: &[Csr], what: &str| -> Result<Vec<DenseMat>, Error> {
             let mut blocks = Vec::with_capacity(layout.len());
             for p in 0..layout.len() {
                 let (found, left) = read(layout, lift, sparse, p, true)?;
@@ -178,7 +178,7 @@ impl OperatorEvolution {
                     found
                         .into_iter()
                         .next()
-                        .map_or_else(|| Matrix::zeros(size), |(_, block)| block),
+                        .map_or_else(|| DenseMat::zeros(size), |(_, block)| block),
                 );
             }
             Ok(blocks)

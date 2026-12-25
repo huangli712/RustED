@@ -7,8 +7,8 @@
 //
 use crate::dense::MatrixExt;
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
-use crate::dense::Matrix;
 use crate::error::Error;
 
 use crate::budget::{dense, ensure};
@@ -16,7 +16,7 @@ use crate::budget::{dense, ensure};
 use crate::realtime::kernel::Layout;
 
 /// The stored Heisenberg operators: `stored[op][n][pair]`.
-pub(super) type Stored = Vec<Vec<Vec<Option<Matrix>>>>;
+pub(super) type Stored = Vec<Vec<Vec<Option<DenseMat>>>>;
 
 /// The Heisenberg operators under construction: the blocks found to
 /// connect the pairs of blocks, per tracked operator and time.
@@ -55,7 +55,7 @@ impl History {
         n: usize,
         p: usize,
         q: usize,
-        part: Matrix,
+        part: DenseMat,
     ) -> Result<(), Error> {
         let k = match self.pairs.iter().position(|&x| x == (p, q)) {
             Some(k) => k,
@@ -84,12 +84,12 @@ impl History {
         &mut self,
         op: usize,
         n: usize,
-        a: &Matrix,
+        a: &DenseMat,
         layout: &Layout,
     ) -> Result<(), Error> {
         for (p, rows) in layout.parents.iter().enumerate() {
             for (q, cols) in layout.parents.iter().enumerate() {
-                let mut part = Matrix::zeros_shape(rows.len(), cols.len());
+                let mut part = DenseMat::zeros_shape(rows.len(), cols.len());
                 for (i, &row) in rows.iter().enumerate() {
                     for (j, &col) in cols.iter().enumerate() {
                         part.set(i, j, a.get(row, col));
@@ -114,8 +114,8 @@ impl History {
         op: usize,
         n: usize,
         pattern: &[(usize, usize)],
-        blocks: &[Matrix],
-        x: &[Matrix],
+        blocks: &[DenseMat],
+        x: &[DenseMat],
     ) -> Result<(), Error> {
         for (&(p, q), block) in pattern.iter().zip(blocks) {
             let part = x[p].adjoint().matmul(block).matmul(&x[q]);

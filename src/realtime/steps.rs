@@ -10,10 +10,10 @@ use crate::dense::MatrixExt;
 use std::borrow::Cow;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::realtime::kernel::Layout;
 
@@ -26,18 +26,18 @@ pub(crate) enum Step {
     /// The diagonal blocks of a step that keeps the blocks; `whole`
     /// tells whether the matrix on the union stood beside them while
     /// they were read.
-    Kept { blocks: Vec<Matrix>, whole: bool },
+    Kept { blocks: Vec<DenseMat>, whole: bool },
 
     /// The matrix on the union of the blocks, for a step that mixes
     /// them.
-    Mixing(Matrix),
+    Mixing(DenseMat),
 }
 
 impl Step {
     /// The step of the matrix `a` on the union of the Fock blocks of
     /// the `layout`: its diagonal blocks when it keeps the blocks, the
     /// matrix itself when it mixes them.
-    pub(crate) fn of_matrix(a: Matrix, layout: &Layout) -> Step {
+    pub(crate) fn of_matrix(a: DenseMat, layout: &Layout) -> Step {
         if layout.is_block_diagonal(&a) {
             Step::Kept {
                 blocks: (0..layout.len()).map(|p| layout.block(&a, p, p)).collect(),
@@ -99,16 +99,16 @@ pub(super) struct Steps<F> {
 /// the step Hamiltonian keeps the blocks, that copy alone is kept.
 pub(crate) enum Propagator {
     /// `exp(-i h dt)` on each block.
-    Blocks(Vec<Matrix>),
+    Blocks(Vec<DenseMat>),
 
     /// `exp(-i h dt)` on the whole union.
-    Dense(Matrix),
+    Dense(DenseMat),
 }
 
 impl Propagator {
     /// `exp(-i h dt)` on the whole union: the blocks placed on the
     /// layout.
-    pub(crate) fn on(&self, layout: &Layout) -> Cow<'_, Matrix> {
+    pub(crate) fn on(&self, layout: &Layout) -> Cow<'_, DenseMat> {
         match self {
             Propagator::Blocks(blocks) => Cow::Owned(layout.embed(blocks)),
             Propagator::Dense(whole) => Cow::Borrowed(whole),
@@ -121,11 +121,11 @@ impl Propagator {
 pub(super) enum Carrier {
     /// Block by block while every step so far is block-diagonal:
     /// `X_p = W_p V_p`.
-    Diagonal(Vec<Matrix>),
+    Diagonal(Vec<DenseMat>),
 
     /// Dense on the whole union, `X = W V`, once a step Hamiltonian
     /// mixes the blocks.
-    Dense(Matrix),
+    Dense(DenseMat),
 }
 
 /// The carrier after the `step`: `U_+ = U U_-`, block by block while
@@ -155,12 +155,12 @@ pub(crate) fn cumulative(
     blocks: &[BlockBasis],
     dt: f64,
     nsteps: usize,
-    mut step: impl FnMut(usize) -> Result<Matrix, Error>,
-) -> Result<Matrix, Error> {
+    mut step: impl FnMut(usize) -> Result<DenseMat, Error>,
+) -> Result<DenseMat, Error> {
     let layout = Layout::new(blocks, space)?;
     let dim = layout.dim();
-    let identity: Vec<Matrix> = (0..layout.len())
-        .map(|p| Matrix::identity(layout.block_dim(p)))
+    let identity: Vec<DenseMat> = (0..layout.len())
+        .map(|p| DenseMat::identity(layout.block_dim(p)))
         .collect();
     let mut carrier = Carrier::Diagonal(identity);
     for k in 0..nsteps {
@@ -181,9 +181,9 @@ pub(crate) fn cumulative(
 /// `exp(-i h dt)` for the Hamiltonian of a step: block by block when it
 /// keeps the blocks, on the whole union when it mixes them.
 pub(crate) fn propagator(step: &Step, dt: f64) -> Result<Propagator, Error> {
-    let spectral = |m: &Matrix| -> Result<Matrix, Error> {
+    let spectral = |m: &DenseMat| -> Result<DenseMat, Error> {
         let (evals, evecs) = eigh(m)?;
-        let mut phase = Matrix::zeros(m.nrows());
+        let mut phase = DenseMat::zeros(m.nrows());
         for (k, &e) in evals.iter().enumerate() {
             phase.set(k, k, Complex::from_polar(1.0, -e * dt));
         }

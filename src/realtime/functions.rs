@@ -11,15 +11,15 @@ use crate::dense::MatrixExt;
 use std::borrow::Cow;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::FactorId;
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::realtime::evolution::OperatorEvolution;
 
 impl OperatorEvolution {
     /// The stored blocks of the tracked operator `op` at `t_n`.
-    fn blocks(&self, op: usize, n: usize) -> Result<&[Option<Matrix>], Error> {
+    fn blocks(&self, op: usize, n: usize) -> Result<&[Option<DenseMat>], Error> {
         if op >= self.history.len() {
             return Err(Error::InvalidInput(format!(
                 "OperatorEvolution: there is no operator {op}"
@@ -36,7 +36,7 @@ impl OperatorEvolution {
 
     /// `sum over the pairs of sum_ij w_ij x_ij conj(y_ij)`, the weight
     /// of the row block or of the column block.
-    fn contract(&self, x: &[Option<Matrix>], y: &[Option<Matrix>], column: bool) -> Complex {
+    fn contract(&self, x: &[Option<DenseMat>], y: &[Option<DenseMat>], column: bool) -> Complex {
         let mut acc = Complex::ZERO;
         for (k, &(p, q)) in self.pairs.iter().enumerate() {
             if let (Some(x), Some(y)) = (&x[k], &y[k]) {
@@ -69,8 +69,8 @@ impl OperatorEvolution {
     /// the columns.
     fn mixed(
         &self,
-        x: &[Option<Matrix>],
-        y: &[Option<Matrix>],
+        x: &[Option<DenseMat>],
+        y: &[Option<DenseMat>],
         tau: f64,
         transpose: bool,
     ) -> Complex {
@@ -116,16 +116,16 @@ impl OperatorEvolution {
             ));
         }
         // the open chains `(first block, last block, product)`
-        let mut open: Vec<(usize, usize, Matrix)> = Vec::new();
+        let mut open: Vec<(usize, usize, DenseMat)> = Vec::new();
         for (position, &(op, n, dagger)) in chain.iter().enumerate() {
             let blocks = self.blocks(op, n)?;
-            let mut next: Vec<(usize, usize, Matrix)> = Vec::new();
+            let mut next: Vec<(usize, usize, DenseMat)> = Vec::new();
             for (k, &(p, q)) in self.pairs.iter().enumerate() {
                 let Some(block) = &blocks[k] else {
                     continue;
                 };
                 // the adjoint of a block takes the pair `(q, p)`
-                let (rows, cols, part): (usize, usize, Cow<Matrix>) = if dagger {
+                let (rows, cols, part): (usize, usize, Cow<DenseMat>) = if dagger {
                     (q, p, Cow::Owned(block.adjoint()))
                 } else {
                     (p, q, Cow::Borrowed(block))

@@ -8,6 +8,8 @@
 
 use std::cmp::Ordering;
 
+use fir::geometry::norm;
+
 use crate::error::Error;
 use crate::models::lattice::{Bond, Lattice};
 
@@ -264,11 +266,6 @@ pub(super) fn translation(vectors: [[f64; 3]; 3], counts: [isize; 3]) -> [f64; 3
         }
     }
     sum
-}
-
-/// The length of a vector.
-pub(super) fn norm(vector: [f64; 3]) -> f64 {
-    vector[0].hypot(vector[1]).hypot(vector[2])
 }
 
 /// The lexicographic order of two vectors, the equal zero and the

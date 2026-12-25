@@ -10,10 +10,10 @@ use crate::dense::MatrixExt;
 use std::mem::size_of;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::{FactorId, Sector, Space};
 use crate::blocks::BlockBasis;
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
 use crate::realtime::material::Material;
@@ -190,7 +190,7 @@ impl OperatorEvolution {
         if layout.fock() {
             // the matrices on the union of the blocks, an operator leaving
             // the union refused
-            let on = |expr: &Expr, time: f64, what: &str| -> Result<Matrix, Error> {
+            let on = |expr: &Expr, time: f64, what: &str| -> Result<DenseMat, Error> {
                 expr
                     .transitions(space, &union, &union, time)
                     .map_err(|found| match found {
@@ -202,7 +202,7 @@ impl OperatorEvolution {
                 expr.assemble(space, &union, &union, time)
             };
             let first = on(h0, 0.0, "the initial Hamiltonian")?;
-            let operators: Vec<Matrix> = operators
+            let operators: Vec<DenseMat> = operators
                 .iter()
                 .map(|expr| on(expr, 0.0, "a tracked operator"))
                 .collect::<Result<_, Error>>()?;
@@ -236,10 +236,10 @@ impl OperatorEvolution {
     /// `Error::CapacityExceeded` when the stored operators or the distinct
     /// steps exceed the budget, and the errors of `Expr::assemble` and `eigh`.
     pub fn piecewise_matrices(
-        h0: &Matrix,
-        h_steps: &[Matrix],
+        h0: &DenseMat,
+        h_steps: &[DenseMat],
         space: &Space,
-        tracked: TrackSpec<Matrix>,
+        tracked: TrackSpec<DenseMat>,
         opts: &EvolutionOpts,
     ) -> Result<OperatorEvolution, Error> {
         let step = |k: usize| Ok(h_steps[k].clone());
@@ -249,11 +249,11 @@ impl OperatorEvolution {
     /// Build the evolution of `OperatorEvolution::piecewise_matrices` from the
     /// `nsteps` step Hamiltonians `step(k)`.
     fn matrices(
-        h0: &Matrix,
+        h0: &DenseMat,
         nsteps: usize,
-        step: impl FnMut(usize) -> Result<Matrix, Error>,
+        step: impl FnMut(usize) -> Result<DenseMat, Error>,
         space: &Space,
-        tracked: TrackSpec<Matrix>,
+        tracked: TrackSpec<DenseMat>,
         opts: &EvolutionOpts,
     ) -> Result<OperatorEvolution, Error> {
         check_time(opts, nsteps)?;
@@ -272,11 +272,11 @@ impl OperatorEvolution {
     /// # Errors
     /// Returns the errors of `OperatorEvolution::piecewise_matrices`.
     pub fn quench_matrices(
-        h0: &Matrix,
-        h1: &Matrix,
+        h0: &DenseMat,
+        h1: &DenseMat,
         nt: usize,
         space: &Space,
-        tracked: TrackSpec<Matrix>,
+        tracked: TrackSpec<DenseMat>,
         opts: &EvolutionOpts,
     ) -> Result<OperatorEvolution, Error> {
         let step = |_| Ok(h1.clone());
@@ -398,12 +398,12 @@ impl OperatorEvolution {
         if let Some(u) = single.filter(|_| direct) {
             // in the eigenbasis of the initial Hamiltonian, block by
             // block: `A_{n+1} = U^dag A_n U` with `U_p = V_p^dag U_p V_p`
-            let rotated: Vec<Matrix> = basis
+            let rotated: Vec<DenseMat> = basis
                 .iter()
                 .zip(u)
                 .map(|(v, u)| v.adjoint().matmul(u).matmul(v))
                 .collect();
-            let mut current: Vec<Vec<Matrix>> = operators
+            let mut current: Vec<Vec<DenseMat>> = operators
                 .iter()
                 .zip(&patterns)
                 .map(|(c, pattern)| {
@@ -604,8 +604,8 @@ mod tests {
     }
 
     /// A random complex `n x n` matrix with entries in the unit square.
-    fn matrix(n: usize, rng: &mut Xorshift64) -> Matrix {
-        let mut a = Matrix::zeros(n);
+    fn matrix(n: usize, rng: &mut Xorshift64) -> DenseMat {
+        let mut a = DenseMat::zeros(n);
         for i in 0..n {
             for j in 0..n {
                 a.set(
@@ -619,15 +619,15 @@ mod tests {
     }
 
     /// The Frobenius norm of the commutator `[a, b]`.
-    fn commutator(a: &Matrix, b: &Matrix) -> f64 {
+    fn commutator(a: &DenseMat, b: &DenseMat) -> f64 {
         let c = a.matmul(b).sub(&b.matmul(a));
         c.as_slice().iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt()
     }
 
     /// `exp(-i h dt)` and its spectrum of the Hermitian `h`.
-    fn propagate(h: &Matrix, dt: f64) -> (Matrix, Vec<f64>, Matrix) {
+    fn propagate(h: &DenseMat, dt: f64) -> (DenseMat, Vec<f64>, DenseMat) {
         let (evals, evecs) = eigh(h).expect("eigh");
-        let mut phase = Matrix::zeros(h.nrows());
+        let mut phase = DenseMat::zeros(h.nrows());
         for (k, &e) in evals.iter().enumerate() {
             phase.set(k, k, Complex::from_polar(1.0, -e * dt));
         }
@@ -636,12 +636,12 @@ mod tests {
     }
 
     /// The thermal density matrix of the Hermitian `h0`.
-    fn density(h0: &Matrix, beta: f64) -> Matrix {
+    fn density(h0: &DenseMat, beta: f64) -> DenseMat {
         let (_, evals, evecs) = propagate(h0, 0.0);
         let emin = evals.iter().copied().fold(f64::INFINITY, f64::min);
         let weights: Vec<f64> = evals.iter().map(|e| (-beta * (e - emin)).exp()).collect();
         let z: f64 = weights.iter().sum();
-        let mut rho = Matrix::zeros(h0.nrows());
+        let mut rho = DenseMat::zeros(h0.nrows());
         for (k, &w) in weights.iter().enumerate() {
             rho.set(k, k, Complex::from(w / z));
         }
@@ -649,7 +649,7 @@ mod tests {
     }
 
     /// The annihilation operator of the `mode` on the whole space.
-    fn annihilate(space: &Space, mode: FactorId) -> Matrix {
+    fn annihilate(space: &Space, mode: FactorId) -> DenseMat {
         let all = Sector::new(space, &[]).expect("sector");
         Expr::new(Complex::ONE, vec![Elem::Annihilate(mode)])
             .assemble(space, &all, &all, 0.0)
@@ -702,7 +702,7 @@ mod tests {
         )
         .expect("evolution");
 
-        let mut w = Matrix::identity(8);
+        let mut w = DenseMat::identity(8);
         let mut cumulative = vec![w.clone()];
         for h in &steps {
             w = propagate(h, dt).0.matmul(&w);
@@ -711,7 +711,7 @@ mod tests {
         let rho = density(&h0, beta);
         for mode in modes {
             let c = annihilate(&space, mode);
-            let a: Vec<Matrix> = cumulative
+            let a: Vec<DenseMat> = cumulative
                 .iter()
                 .map(|w| w.adjoint().matmul(&c).matmul(w))
                 .collect();
@@ -772,7 +772,7 @@ mod tests {
             &EvolutionOpts::new(dt, beta),
         )
         .expect("evolution");
-        let mut w = Matrix::identity(8);
+        let mut w = DenseMat::identity(8);
         let mut cumulative = vec![w.clone()];
         for h in &steps {
             w = propagate(h, dt).0.matmul(&w);
@@ -780,7 +780,7 @@ mod tests {
         }
         let rho = density(&h0, beta);
         // `X(t_n) = W_n^dag X W_n`
-        let at = |x: &Matrix, n: usize| cumulative[n].adjoint().matmul(x).matmul(&cumulative[n]);
+        let at = |x: &DenseMat, n: usize| cumulative[n].adjoint().matmul(x).matmul(&cumulative[n]);
         for n in 0..=2 {
             for np in 0..=2 {
                 let found = evo
@@ -902,7 +902,7 @@ mod tests {
         let opts = EvolutionOpts::new(dt, beta);
         let dense = |steps: &[Expr]| -> OperatorEvolution {
             let m0 = h.assemble(&space, &all, &all, 0.0).expect("assemble");
-            let steps: Vec<Matrix> = steps
+            let steps: Vec<DenseMat> = steps
                 .iter()
                 .map(|s| s.assemble(&space, &all, &all, 0.0).expect("step"))
                 .collect();
@@ -963,7 +963,7 @@ mod tests {
         let rho = density(&h0, beta);
         for mode in modes {
             let c = annihilate(&space, mode);
-            let a: Vec<Matrix> = [Matrix::identity(8), w1.clone(), w2.clone()]
+            let a: Vec<DenseMat> = [DenseMat::identity(8), w1.clone(), w2.clone()]
                 .iter()
                 .map(|w| w.adjoint().matmul(&c).matmul(w))
                 .collect();
@@ -1226,7 +1226,7 @@ mod tests {
         let cold = EvolutionOpts::new(0.25, -1.0);
         assert!(OperatorEvolution::quench(&h, &h, 2, &space, &blocks, tracked, &cold).is_err());
 
-        let bad = Matrix::zeros(3);
+        let bad = DenseMat::zeros(3);
         let tracked = TrackSpec {
             modes: &modes,
             observables: &[],
@@ -1346,7 +1346,7 @@ mod tests {
         let m1 = h1.assemble(space, &sector, &sector, 0.0).expect("h1");
         let rho = density(&m0, beta);
         let (u, _, _) = propagate(&m1, dt);
-        let mut w = Matrix::identity(sector.len());
+        let mut w = DenseMat::identity(sector.len());
         for n in 0..=nt {
             for (k, observable) in observables.iter().enumerate() {
                 let o = observable
@@ -1410,7 +1410,7 @@ mod tests {
         let m1 = h1.assemble(space, &union, &union, 0.0).expect("h1");
         let rho = density(&m0, beta);
         let (u, _, _) = propagate(&m1, dt);
-        let mut w = Matrix::identity(union.len());
+        let mut w = DenseMat::identity(union.len());
         for n in 0..=nt {
             let o = observables[0]
                 .assemble(space, &union, &union, 0.0)
@@ -1573,10 +1573,10 @@ mod tests {
     }
 
     /// `e^{-s (h - E_min)}` of the Hermitian `h`.
-    fn decay(h: &Matrix, s: f64) -> Matrix {
+    fn decay(h: &DenseMat, s: f64) -> DenseMat {
         let (e, v) = eigh(h).expect("eigh");
         let emin = e.iter().copied().fold(f64::INFINITY, f64::min);
-        let mut phase = Matrix::zeros(e.len());
+        let mut phase = DenseMat::zeros(e.len());
         for (k, &x) in e.iter().enumerate() {
             phase.set(k, k, Complex::from((-s * (x - emin)).exp()));
         }
@@ -1585,7 +1585,11 @@ mod tests {
 
     /// The `U` quench of the Hubbard dimer, `U` from 0 to 1.4, the first
     /// mode tracked: the evolution and the dense `h0`, `h1` and `c`.
-    fn mixed_dimer(nt: usize, dt: f64, beta: f64) -> (OperatorEvolution, Matrix, Matrix, Matrix) {
+    fn mixed_dimer(
+        nt: usize,
+        dt: f64,
+        beta: f64,
+    ) -> (OperatorEvolution, DenseMat, DenseMat, DenseMat) {
         let (space, h0) = hubbard(2, -0.6, 0.0, -0.2);
         let (_, h1) = hubbard(2, -0.6, 1.4, -0.2);
         let mode = FactorId::new(0);

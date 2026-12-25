@@ -9,10 +9,10 @@
 use std::sync::OnceLock;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::{Sector, Space, State};
 use crate::blocks::BlockBasis;
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::Expr;
 
@@ -183,8 +183,8 @@ impl Layout {
     /// The block `(p, q)` of the matrix `a` on the union between the
     /// parents of the blocks `p` and `q`: the blocks themselves when
     /// they are Fock blocks.
-    pub(super) fn block(&self, a: &Matrix, p: usize, q: usize) -> Matrix {
-        let mut out = Matrix::zeros_shape(self.parents[p].len(), self.parents[q].len());
+    pub(super) fn block(&self, a: &DenseMat, p: usize, q: usize) -> DenseMat {
+        let mut out = DenseMat::zeros_shape(self.parents[p].len(), self.parents[q].len());
         for (i, &row) in self.parents[p].iter().enumerate() {
             for (j, &col) in self.parents[q].iter().enumerate() {
                 out.set(i, j, a.get(row, col));
@@ -194,8 +194,8 @@ impl Layout {
     }
 
     /// The matrix on the union of the diagonal blocks.
-    pub(super) fn embed(&self, blocks: &[Matrix]) -> Matrix {
-        let mut out = Matrix::zeros(self.dim());
+    pub(super) fn embed(&self, blocks: &[DenseMat]) -> DenseMat {
+        let mut out = DenseMat::zeros(self.dim());
         for (rows, block) in self.parents.iter().zip(blocks) {
             for (i, &row) in rows.iter().enumerate() {
                 for (j, &col) in rows.iter().enumerate() {
@@ -207,7 +207,7 @@ impl Layout {
     }
 
     /// Whether the blocks of `a` between different blocks vanish.
-    pub(super) fn is_block_diagonal(&self, a: &Matrix) -> bool {
+    pub(super) fn is_block_diagonal(&self, a: &DenseMat) -> bool {
         (0..self.len()).all(|p| {
             (0..self.len()).filter(|q| *q != p).all(|q| {
                 self.block(a, p, q)
@@ -219,7 +219,7 @@ impl Layout {
     }
 
     /// The pairs of blocks `(p, q)` bridged by `a`.
-    pub(super) fn pattern(&self, a: &Matrix) -> Vec<(usize, usize)> {
+    pub(super) fn pattern(&self, a: &DenseMat) -> Vec<(usize, usize)> {
         (0..self.len())
             .flat_map(|p| {
                 (0..self.len()).filter_map(move |q| {
@@ -248,7 +248,7 @@ pub(super) fn nothing() -> &'static Expr {
 }
 
 /// Whether `a` and `b` are the same matrix within `SAME_MATRIX`.
-pub(super) fn same_matrix(a: &Matrix, b: &Matrix) -> bool {
+pub(super) fn same_matrix(a: &DenseMat, b: &DenseMat) -> bool {
     let mut d2 = 0.0f64;
     for (x, y) in a.as_slice().iter().zip(b.as_slice()) {
         d2 += (*x - *y).abs_sqr();
@@ -257,7 +257,7 @@ pub(super) fn same_matrix(a: &Matrix, b: &Matrix) -> bool {
 }
 
 /// Whether `a` is a finite `dim x dim` matrix.
-pub(super) fn check_matrix(a: &Matrix, dim: usize, what: &str) -> Result<(), Error> {
+pub(super) fn check_matrix(a: &DenseMat, dim: usize, what: &str) -> Result<(), Error> {
     if a.nrows() != dim || a.ncols() != dim {
         return Err(Error::InvalidInput(format!(
             "OperatorEvolution: {what} is {}x{}, the space has {dim} states",
@@ -269,7 +269,7 @@ pub(super) fn check_matrix(a: &Matrix, dim: usize, what: &str) -> Result<(), Err
 }
 
 /// Whether every element of `a` is finite.
-pub(super) fn check_finite(a: &Matrix, what: &str) -> Result<(), Error> {
+pub(super) fn check_finite(a: &DenseMat, what: &str) -> Result<(), Error> {
     if a.as_slice().iter().any(|z| !z.is_finite()) {
         return Err(Error::InvalidInput(format!(
             "OperatorEvolution: {what} has a non-finite element"

@@ -8,6 +8,8 @@
 
 use fir::complex::Complex;
 
+use fir::geometry::norm;
+
 use crate::basis::{Factor, FactorId, Space};
 use crate::error::Error;
 use crate::models::{Lattice, Model};
@@ -146,7 +148,7 @@ fn product(coef: f64, a: &[(Complex, Elem)], b: &[(Complex, Elem)]) -> Vec<Term>
 /// `dm` times the unit vector along the bond `vector`, between the
 /// spins `a` and `b`.
 fn moriya(a: FactorId, b: FactorId, vector: &[f64; 3], dm: f64) -> Vec<Term> {
-    let length = vector[0].hypot(vector[1]).hypot(vector[2]);
+    let length = norm(*vector);
     let (dx, dy, dz) = (
         dm * vector[0] / length,
         dm * vector[1] / length,

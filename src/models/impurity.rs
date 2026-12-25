@@ -139,17 +139,18 @@ pub fn impurity_model(
 mod tests {
     use super::*;
 
+    use fir::linalg::DenseMat;
+
     use fir::math::{max_abs_diff, max_abs_diff_real};
 
     use crate::basis::{Charge, Sector};
-    use crate::dense::Matrix;
 
     use crate::dense::eigh;
 
     use super::super::types::{BathCoupling, PhononCoupling, PhononSpec};
 
     /// The matrix of the Hamiltonian on the whole space.
-    fn full(model: &Model) -> Matrix {
+    fn full(model: &Model) -> DenseMat {
         let all = Sector::new(&model.space, &[]).expect("sector");
         model
             .hamiltonian
@@ -158,7 +159,7 @@ mod tests {
     }
 
     /// The largest distance between two matrices.
-    fn distance(a: &Matrix, b: &Matrix) -> f64 {
+    fn distance(a: &DenseMat, b: &DenseMat) -> f64 {
         assert_eq!((a.nrows(), a.ncols()), (b.nrows(), b.ncols()));
         max_abs_diff(a.as_slice(), b.as_slice())
     }

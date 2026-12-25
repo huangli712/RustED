@@ -6,9 +6,10 @@
 //           Hamiltonian
 //
 
+use fir::linalg::DenseMat;
+
 use crate::basis::{Sector, Space};
 use crate::blocks::BlockBasis;
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::Expr;
 use crate::realtime::drive::midpoint_steps;
@@ -24,10 +25,10 @@ pub struct Floquet {
 
     /// The Floquet states in the columns:
     /// `U(T, 0) v = e^{-i eps T} v`.
-    pub states: Matrix,
+    pub states: DenseMat,
 
     /// The one-period propagator `U(T, 0)`.
-    pub propagator: Matrix,
+    pub propagator: DenseMat,
 
     /// The period `T`.
     pub period: f64,
@@ -258,10 +259,16 @@ mod tests {
     /// remaining ones are gathered within `1e-7` into their mean,
     /// ascending: a converged truncation leaves one entry per
     /// quasi-energy.
-    fn sambe(h0: &Matrix, plus: &Matrix, minus: &Matrix, ohm: f64, photons: usize) -> Vec<f64> {
+    fn sambe(
+        h0: &DenseMat,
+        plus: &DenseMat,
+        minus: &DenseMat,
+        ohm: f64,
+        photons: usize,
+    ) -> Vec<f64> {
         let dim = h0.nrows();
         let count = 2 * photons + 1;
-        let mut hf = Matrix::zeros(dim * count);
+        let mut hf = DenseMat::zeros(dim * count);
         for k in 0..count {
             let n = k as f64 - photons as f64;
             for a in 0..dim {
@@ -412,7 +419,7 @@ mod tests {
     #[test]
     fn the_error_estimate_matches_across_the_boundary() {
         let (period, dt) = (1.7, 0.085);
-        let nothing = Matrix::zeros(2);
+        let nothing = DenseMat::zeros(2);
         let coarse = Floquet {
             energies: vec![-0.3, 1.8475],
             states: nothing.clone(),

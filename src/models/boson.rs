@@ -80,9 +80,10 @@ pub fn spin_boson_model(parameters: &SpinBoson) -> Result<Model, Error> {
 mod tests {
     use super::*;
 
+    use fir::linalg::DenseMat;
+
     use crate::basis::Sector;
     use crate::blocks::BlockBasis;
-    use crate::dense::Matrix;
     use crate::testing::{agree, block_spectrum};
 
     use crate::dense::eigh;
@@ -103,7 +104,7 @@ mod tests {
         let mut values = Vec::new();
         for v in 0..=spin {
             let m = v as f64 - spin as f64 / 2.0;
-            let mut a = Matrix::zeros_shape(dim, dim);
+            let mut a = DenseMat::zeros_shape(dim, dim);
             for column in 0..dim {
                 let mut rest = column;
                 let mut occupations = Vec::with_capacity(modes);

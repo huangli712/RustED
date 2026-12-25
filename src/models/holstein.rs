@@ -107,9 +107,10 @@ pub fn holstein_cluster(
 mod tests {
     use super::*;
 
+    use fir::linalg::DenseMat;
+
     use crate::basis::Sector;
     use crate::blocks::BlockBasis;
-    use crate::dense::Matrix;
     use crate::models::SpinBoson;
     use crate::testing::{agree, block_spectrum};
 
@@ -141,7 +142,7 @@ mod tests {
         let index = |p: usize, ph: usize| p * phonons + ph;
         // the density `n_i` and the magnetization `n_{i down} - n_{i up}`
         // of every site
-        let site_operators: Vec<(Matrix, Matrix)> = (0..sites)
+        let site_operators: Vec<(DenseMat, DenseMat)> = (0..sites)
             .map(|site| {
                 let up = cluster.mode_of(site, 0, Spin::Up);
                 let down = cluster.mode_of(site, 0, Spin::Down);
@@ -156,7 +157,7 @@ mod tests {
                 (density, magnetization)
             })
             .collect();
-        let mut a = Matrix::zeros_shape(dim, dim);
+        let mut a = DenseMat::zeros_shape(dim, dim);
         for p in 0..patterns {
             for ph in 0..phonons {
                 let column = index(p, ph);

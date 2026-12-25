@@ -129,11 +129,12 @@ fn superexchange(i: usize, j: usize, exchange: f64) -> Vec<Term> {
 mod tests {
     use super::*;
 
+    use fir::linalg::DenseMat;
+
     use fir::math::max_abs_diff_real;
 
     use crate::basis::{Charge, Sector};
     use crate::blocks::{BlockBasis, Projection};
-    use crate::dense::Matrix;
     use crate::diagonalization::DiagOpts;
 
     use crate::diagonalization::diagonalize;
@@ -152,7 +153,7 @@ mod tests {
             .filter(|&(_, &state)| (0..sites).all(|site| ((state >> (2 * site)) & 3) != 3))
             .map(|(position, _)| position)
             .collect();
-        let mut transform = Matrix::zeros_shape(sector.len(), kept.len());
+        let mut transform = DenseMat::zeros_shape(sector.len(), kept.len());
         for (column, &row) in kept.iter().enumerate() {
             transform.set(row, column, Complex::ONE);
         }

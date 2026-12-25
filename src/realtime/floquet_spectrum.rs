@@ -10,10 +10,11 @@ use crate::dense::MatrixExt;
 use std::f64::consts::TAU;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::realtime::floquet::Floquet;
 
-use crate::dense::{Matrix, eigh};
+use crate::dense::eigh;
 use crate::error::Error;
 use crate::realtime::floquet::folded;
 
@@ -32,7 +33,7 @@ const RESIDUAL_FACTOR: f64 = 100.0;
 /// the unitarity error, and the sine resolves the vectors of a cluster.
 /// The phase of a state is `v^dag u v`, the quasi-energy its angle over
 /// the period, the other way round.
-pub(super) fn spectrum(u: Matrix, period: f64, dt: f64) -> Result<Floquet, Error> {
+pub(super) fn spectrum(u: DenseMat, period: f64, dt: f64) -> Result<Floquet, Error> {
     let dim = u.nrows();
     let ohm = TAU / period;
     let adjoint = u.adjoint();
@@ -46,14 +47,14 @@ pub(super) fn spectrum(u: Matrix, period: f64, dt: f64) -> Result<Floquet, Error
         }
     }
     let tolerance = CLUSTER_FLOOR.max(10.0 * unitarity);
-    let hermitian = |a: Complex, b: Complex| -> Matrix {
+    let hermitian = |a: Complex, b: Complex| -> DenseMat {
         let data = u
             .as_slice()
             .iter()
             .zip(adjoint.as_slice())
             .map(|(x, y)| a * *x + b * *y)
             .collect();
-        Matrix::from_vec(dim, dim, data)
+        DenseMat::from_vec(dim, dim, data)
     };
     let cosine = hermitian(Complex::new(0.5, 0.0), Complex::new(0.5, 0.0));
     let sine = hermitian(Complex::new(0.0, -0.5), Complex::new(0.0, 0.5));
@@ -74,7 +75,7 @@ pub(super) fn spectrum(u: Matrix, period: f64, dt: f64) -> Result<Floquet, Error
                 data.push(vectors.get(i, j));
             }
         }
-        let cluster = Matrix::from_vec(dim, end - start, data);
+        let cluster = DenseMat::from_vec(dim, end - start, data);
         // the sine splits the degenerate members of the cluster
         let resolved = if end - start == 1 {
             cluster
@@ -117,7 +118,7 @@ pub(super) fn spectrum(u: Matrix, period: f64, dt: f64) -> Result<Floquet, Error
         )));
     }
     found.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut states = Matrix::zeros(dim);
+    let mut states = DenseMat::zeros(dim);
     for (k, (_, state)) in found.iter().enumerate() {
         for (i, &x) in state.iter().enumerate() {
             states.set(i, k, x);

@@ -269,8 +269,9 @@ pub(super) fn bond_terms(
 mod tests {
     use super::*;
 
+    use fir::linalg::DenseMat;
+
     use crate::basis::{Charge, Sector, Space};
-    use crate::dense::Matrix;
     use crate::testing::{deviation, hamiltonian_block, hermiticity};
 
     use crate::models::hubbard_peierls;
@@ -279,7 +280,7 @@ mod tests {
 
     /// The dense matrix of an operator on the sector of the charges of
     /// `sites` sites with one mode of each spin.
-    fn operator_block(operator: &Expr, sites: usize, charges: &[Charge]) -> Matrix {
+    fn operator_block(operator: &Expr, sites: usize, charges: &[Charge]) -> DenseMat {
         let space = Space::new(fermions(sites)).expect("space");
         let sector = Sector::new(&space, charges).expect("sector");
         operator
@@ -288,8 +289,8 @@ mod tests {
     }
 
     /// The matrix `x a + y b + z c`.
-    fn blend(a: &Matrix, x: f64, b: &Matrix, y: f64, c: &Matrix, z: f64) -> Matrix {
-        let mut out = Matrix::zeros_shape(a.nrows(), a.ncols());
+    fn blend(a: &DenseMat, x: f64, b: &DenseMat, y: f64, c: &DenseMat, z: f64) -> DenseMat {
+        let mut out = DenseMat::zeros_shape(a.nrows(), a.ncols());
         for i in 0..a.nrows() {
             for j in 0..a.ncols() {
                 out.set(i, j, a.get(i, j) * x + b.get(i, j) * y + c.get(i, j) * z);

@@ -7,9 +7,9 @@
 //
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::Space;
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::Action;
 use crate::realtime::kernel::{Layout, nothing};
@@ -75,11 +75,11 @@ pub(super) fn read(
     on: &[Csr],
     q: usize,
     diagonal: bool,
-) -> Result<(Vec<(usize, Matrix)>, f64), Error> {
+) -> Result<(Vec<(usize, DenseMat)>, f64), Error> {
     let width = layout.block_dim(q);
-    let mut found: Vec<(usize, Matrix)> = (0..layout.len())
+    let mut found: Vec<(usize, DenseMat)> = (0..layout.len())
         .filter(|p| !diagonal || *p == q)
-        .map(|p| (p, Matrix::zeros_shape(layout.block_dim(p), width)))
+        .map(|p| (p, DenseMat::zeros_shape(layout.block_dim(p), width)))
         .collect();
     let mut worst = 0.0_f64;
     for j in 0..width {

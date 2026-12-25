@@ -7,11 +7,12 @@
 
 mod build;
 
+use fir::geometry::norm;
+
 use crate::error::Error;
 use crate::models::lattice::build::TOLERANCE;
 use crate::models::lattice::build::{
-    cell_vectors, cell_volume, compare, norm, offsets, products, representative, reversed,
-    translation,
+    cell_vectors, cell_volume, compare, offsets, products, representative, reversed, translation,
 };
 
 /// A bond of a lattice, from the site `from` to the site `to` or to
