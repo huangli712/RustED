@@ -10,9 +10,9 @@
 use std::f64::consts::PI;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 use rusted::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
 use rusted::blocks::{BlockBasis, Projection};
-use rusted::dense::Matrix;
 use rusted::diagonalization::{DiagOpts, Diagonalized};
 use rusted::models::{Heisenberg, Model};
 use rusted::ops::{Elem, Expr};
@@ -138,7 +138,7 @@ fn physical(space: &Space, sites: usize, up: usize) -> (Projection, Vec<u128>) {
             columns.push((state, spin));
         }
     }
-    let mut transform = Matrix::zeros_shape(sector.len(), columns.len());
+    let mut transform = DenseMat::zeros_shape(sector.len(), columns.len());
     for (column, &(state, _)) in columns.iter().enumerate() {
         let row = sector.position(state).expect("state of the sector");
         transform.set(row, column, Complex::ONE);

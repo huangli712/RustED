@@ -7,8 +7,8 @@
 //
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 use rusted::basis::{Factor, FactorId, Space, Spin};
-use rusted::dense::Matrix;
 use rusted::dmft::{DmftOpts, DmftStep};
 use rusted::impurity::{BathMethod, FullSpectrumSolver, ImpurityInput, SolverMode};
 use rusted::ops::{Elem, Expr};
@@ -29,7 +29,7 @@ fn opts() -> DmftOpts {
 }
 
 /// `max |a - b| / (1 + |b|)` over the matrices.
-fn distance(a: &[Matrix], b: &[Matrix]) -> f64 {
+fn distance(a: &[DenseMat], b: &[DenseMat]) -> f64 {
     let mut largest = 0.0f64;
     for (x, y) in a.iter().zip(b) {
         for i in 0..x.nrows() {
@@ -44,11 +44,11 @@ fn distance(a: &[Matrix], b: &[Matrix]) -> f64 {
 
 /// The non-interacting Weiss field of the Bethe lattice of `t = 1` on
 /// `orbitals` identical diagonal entries.
-fn weiss(u: f64, beta: f64, n: usize, orbitals: usize) -> Vec<Matrix> {
+fn weiss(u: f64, beta: f64, n: usize, orbitals: usize) -> Vec<DenseMat> {
     (0..n)
         .map(|k| {
             let z = Complex::new(0.0, iomega(beta, k as i64));
-            let mut matrix = Matrix::zeros_shape(orbitals, orbitals);
+            let mut matrix = DenseMat::zeros_shape(orbitals, orbitals);
             for a in 0..orbitals {
                 matrix.set(a, a, bethe_delta(z, u / 2.0, 1.0));
             }
@@ -59,11 +59,11 @@ fn weiss(u: f64, beta: f64, n: usize, orbitals: usize) -> Vec<Matrix> {
 
 /// The non-interacting Green's function of the Bethe lattice on the
 /// Matsubara indices of `beta`.
-fn exact(u: f64, beta: f64, n: usize, orbitals: usize) -> Vec<Matrix> {
+fn exact(u: f64, beta: f64, n: usize, orbitals: usize) -> Vec<DenseMat> {
     (0..n)
         .map(|k| {
             let z = Complex::new(0.0, iomega(beta, k as i64));
-            let mut matrix = Matrix::zeros_shape(orbitals, orbitals);
+            let mut matrix = DenseMat::zeros_shape(orbitals, orbitals);
             for a in 0..orbitals {
                 matrix.set(a, a, bethe_g(z, u / 2.0, 1.0));
             }

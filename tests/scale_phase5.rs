@@ -12,8 +12,8 @@
 //! `cargo test --release --test scale_phase5 -- --ignored --nocapture`.
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 use rusted::basis::{Factor, FactorId, Space, Spin};
-use rusted::dense::Matrix;
 use rusted::impurity::{BathMethod, ImpurityInput, LanczosSolver, SolverMode};
 use rusted::krylov::EigensolverOpts;
 use rusted::ops::{Elem, Expr};
@@ -51,7 +51,7 @@ fn twelve_bath_levels_are_solved() {
     let modes = [FactorId::new(0), FactorId::new(1)];
     let star = vec![levels.clone(), levels];
     // a star bath given directly does not read the hybridization data
-    let delta = vec![Matrix::zeros_shape(2, 2); count];
+    let delta = vec![DenseMat::zeros_shape(2, 2); count];
     let h_int = Expr::new(
         Complex::from(u),
         vec![Elem::Number(modes[0]), Elem::Number(modes[1])],

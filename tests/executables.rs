@@ -14,11 +14,11 @@ use std::path::Path;
 use std::process::Command;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 use rusted::atomic::{CoulombTensor, CrystalField, InterShell, SlaterShell, SlaterShells};
 use rusted::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
 use rusted::blocks::BlockBasis;
 use rusted::correlation::SpectralQuench;
-use rusted::dense::Matrix;
 use rusted::diagonalization::{DiagOpts, Diagonalized};
 use rusted::dmft::{DmftHistory, DmftOpts};
 use rusted::error::Error;
@@ -1253,9 +1253,9 @@ fn dmft_library(args: &[&str]) -> (DmftHistory, Option<LanczosReport>) {
     .expect("the space");
     let ids = [FactorId::new(0), FactorId::new(1)];
     // the non-interacting Weiss field of the Bethe lattice
-    let delta: Vec<Matrix> = (0..n)
+    let delta: Vec<DenseMat> = (0..n)
         .map(|k| {
-            let mut matrix = Matrix::zeros_shape(2, 2);
+            let mut matrix = DenseMat::zeros_shape(2, 2);
             let z = Complex::new(0.0, iomega(beta, k as i64));
             for a in 0..2 {
                 matrix.set(a, a, bethe_delta(z, mu, t));

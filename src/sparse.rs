@@ -8,8 +8,8 @@
 use std::mem::size_of;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
-use crate::dense::Matrix;
 use crate::error::Error;
 
 use crate::dense::hermiticity;
@@ -276,7 +276,7 @@ impl Csr {
     /// column, a dense matrix having at least one of each, and
     /// `Error::CapacityExceeded` when the dense matrix would exceed
     /// 64 MiB.
-    pub fn to_dense(&self) -> Result<Matrix, Error> {
+    pub fn to_dense(&self) -> Result<DenseMat, Error> {
         if self.nrows == 0 || self.ncols == 0 {
             return Err(Error::InvalidInput(format!(
                 "Csr::to_dense: the matrix is {}x{}, a dense matrix has at least one row and one column",
@@ -294,7 +294,7 @@ impl Csr {
                 limit: DENSE_LIMIT,
             });
         }
-        let mut out = Matrix::zeros_shape(self.nrows, self.ncols);
+        let mut out = DenseMat::zeros_shape(self.nrows, self.ncols);
         for row in 0..self.nrows {
             for k in self.row_ptr[row]..self.row_ptr[row + 1] {
                 out.set(row, self.cols[k], self.values[k]);
@@ -365,8 +365,8 @@ mod tests {
     }
 
     /// The dense matrix of the triples, the equal positions summed.
-    fn dense_of(entries: &[(usize, usize, Complex)], rows: usize, cols: usize) -> Matrix {
-        let mut out = Matrix::zeros_shape(rows, cols);
+    fn dense_of(entries: &[(usize, usize, Complex)], rows: usize, cols: usize) -> DenseMat {
+        let mut out = DenseMat::zeros_shape(rows, cols);
         for &(row, col, value) in entries {
             out.add_to(row, col, value);
         }

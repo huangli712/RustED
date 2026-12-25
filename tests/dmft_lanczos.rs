@@ -7,11 +7,11 @@
 //
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 use fir::math::{max_abs_diff, max_abs_diff_real};
 use fir::toml::{Table, Value};
 
 use rusted::basis::{Factor, FactorId, Space, Spin};
-use rusted::dense::Matrix;
 use rusted::dmft::DmftOpts;
 use rusted::error::Error;
 use rusted::impurity::{
@@ -25,11 +25,11 @@ use rusted::greens::iomega;
 use rusted::grid::uniform_grid;
 
 /// `max |a - b|` over the matrices of the two lists.
-fn away(a: &[Matrix], b: &[Matrix]) -> f64 {
+fn away(a: &[DenseMat], b: &[DenseMat]) -> f64 {
     assert_eq!(a.len(), b.len());
     a.iter()
         .zip(b)
-        .map(|(x, y)| max_abs_diff(x.raw(), y.raw()))
+        .map(|(x, y)| max_abs_diff(x.as_slice(), y.as_slice()))
         .fold(0.0f64, f64::max)
 }
 
@@ -60,7 +60,7 @@ fn orbital() -> (Space, Vec<FactorId>) {
 struct Model {
     space: Space,
     modes: Vec<FactorId>,
-    delta: Vec<Matrix>,
+    delta: Vec<DenseMat>,
     star: Vec<Vec<(f64, f64)>>,
 }
 
@@ -71,7 +71,7 @@ impl Model {
         Model {
             space,
             modes,
-            delta: vec![Matrix::zeros_shape(2, 2); count],
+            delta: vec![DenseMat::zeros_shape(2, 2); count],
             star: vec![levels.to_vec(), levels.to_vec()],
         }
     }
@@ -184,11 +184,11 @@ fn opts() -> DmftOpts {
 
 /// The non-interacting Weiss field of the Bethe lattice of `t = 1` on
 /// `orbitals` identical diagonal entries.
-fn weiss(u: f64, beta: f64, n: usize, orbitals: usize) -> Vec<Matrix> {
+fn weiss(u: f64, beta: f64, n: usize, orbitals: usize) -> Vec<DenseMat> {
     (0..n)
         .map(|k| {
             let z = Complex::new(0.0, iomega(beta, k as i64));
-            let mut matrix = Matrix::zeros_shape(orbitals, orbitals);
+            let mut matrix = DenseMat::zeros_shape(orbitals, orbitals);
             for a in 0..orbitals {
                 matrix.set(a, a, bethe_delta(z, u / 2.0, 1.0));
             }
