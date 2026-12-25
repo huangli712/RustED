@@ -340,7 +340,7 @@ mod tests {
 
     use super::*;
 
-    use fir::rng::{Lcg, Rng as _};
+    use fir::rng::{Lcg, Rng};
 
     use crate::basis::{FactorId, Sector, Spin};
     use crate::ops::{Coef, Term};

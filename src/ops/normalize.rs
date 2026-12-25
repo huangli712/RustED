@@ -162,7 +162,7 @@ fn canonical(space: &Space, term: &Term) -> Option<Term> {
 mod tests {
     use super::*;
 
-    use fir::rng::{Rng as _, Xorshift64};
+    use fir::rng::{Rng, Xorshift64};
 
     use crate::basis::{Charge, FactorId, Sector, Spin};
 

@@ -192,7 +192,7 @@ fn pin(space: &Space, state: State) -> Vec<Elem> {
 mod tests {
     use super::*;
 
-    use fir::rng::{Rng as _, Xorshift64};
+    use fir::rng::{Rng, Xorshift64};
 
     use crate::basis::{Charge, FactorId, Spin};
 
