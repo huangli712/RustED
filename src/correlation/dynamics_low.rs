@@ -138,17 +138,22 @@ pub fn dynamics_low(
 mod tests {
     use super::*;
 
+    use std::f64::consts::PI;
+
     use fir::math::{grid, lorentzian};
 
     use crate::basis::{Charge, FactorId, Sector};
     use crate::correlation::dynamics_zero;
+    use crate::dense::Matrix;
     use crate::lineshape::Broadening;
-    use crate::ops::Elem;
+    use crate::ops::{Elem, SpinComponent};
     use crate::sampling::DynamicsZeroOpts;
 
+    use crate::dense::eigh;
+    use crate::ops::spin_scattering;
     use crate::testing::{
-        agree_complex, applied, chain, eta, fock_blocks, hopping, hubbard, lehmann_sum, sz,
-        thermal_states,
+        agree_complex, agree_real, applied, chain, eta, fock_blocks, hopping, hubbard, lehmann_sum,
+        strong, sz, thermal_states,
     };
     use crate::vector::inner;
 
@@ -313,5 +318,144 @@ mod tests {
             "the low states at beta = 50",
         );
         assert!((low.norm[0].mean - 0.5).abs() <= 1e-10);
+    }
+
+    /// Detailed balance on the lines of the open Heisenberg chain of
+    /// eight sites at `beta = 2`, every state of its nine sectors of
+    /// `S^z` kept, `q = pi / 2`:
+    /// `S_a(-omega) = e^{-beta omega} S_{a^dag}(omega)` with
+    /// `a = S^+_q`, so `a^dag = S^-_{-q}`. The spectra of `dynamics_low`
+    /// at the positions of the lines, with the half width `1e-7`, are
+    /// the Lehmann sums of the dense lines within `1e-10` of the largest
+    /// value of a spectrum, which pins the weight of every line: the
+    /// weight of a weak line is rounded as the square of the components
+    /// of its eigenvector is, so the tolerance is not relative to each
+    /// value. The dense lines balance.
+    #[test]
+    fn detailed_balance_holds_on_the_lines() {
+        let model = chain(8, 0.0, false);
+        let (space, h) = (&model.space, &model.hamiltonian);
+        // the nine sectors of the spin projection, from `- 4` to `4`
+        let sectors: Vec<Sector> = (-4..=4)
+            .map(|z| Sector::new(space, &[Charge::Sz2(2 * z)]).expect("sector"))
+            .collect();
+        let blocks: Vec<BlockBasis> = sectors.iter().cloned().map(BlockBasis::Fock).collect();
+        let sites: Vec<FactorId> = (0..8).map(FactorId::new).collect();
+        let positions: Vec<f64> = (0..8).map(|site| site as f64).collect();
+        let a = spin_scattering(space, &sites, &positions, PI / 2.0, SpinComponent::Plus)
+            .expect("operator");
+        let raised = a.dagger();
+        let beta = 2.0;
+
+        // the dense eigenstates of every sector and the canonical weights
+        let dense: Vec<(Vec<f64>, Matrix)> = sectors
+            .iter()
+            .map(|sector| {
+                let block = h.assemble(space, sector, sector, 0.0).expect("assemble");
+                eigh(&block).expect("eigh")
+            })
+            .collect();
+        let emin = dense
+            .iter()
+            .flat_map(|(e, _)| e.iter().copied())
+            .fold(f64::INFINITY, f64::min);
+        let weights: Vec<Vec<f64>> = dense
+            .iter()
+            .map(|(e, _)| {
+                e.iter()
+                    .map(|energy| (-beta * (energy - emin)).exp())
+                    .collect()
+            })
+            .collect();
+        let z: f64 = weights.iter().flatten().sum();
+        // the lines of `sum_n p_n sum_m |<m|op|n>|^2 delta(omega - (E_m
+        // - E_n))`, `op` taking every sector into the one above it or
+        // into the one below it: a pair of states enters by its strength
+        // alone, the same pair giving a line of each spectrum
+        let lines = |op: &Expr, raising: bool| -> Vec<(f64, f64)> {
+            let mut all = Vec::new();
+            let pairs: Vec<(usize, usize)> = if raising {
+                (0..sectors.len() - 1).map(|s| (s, s + 1)).collect()
+            } else {
+                (1..sectors.len()).map(|s| (s, s - 1)).collect()
+            };
+            for (s, t) in pairs {
+                let link = op
+                    .assemble(space, &sectors[s], &sectors[t], 0.0)
+                    .expect("assemble");
+                let on = dense[t].1.adjoint().matmul(&link).matmul(&dense[s].1);
+                for (n, &energy_n) in dense[s].0.iter().enumerate() {
+                    for (m, &energy_m) in dense[t].0.iter().enumerate() {
+                        let strength = on.get(m, n).abs_sqr();
+                        if strength > 1e-22 {
+                            all.push((energy_m - energy_n, strength * weights[s][n] / z));
+                        }
+                    }
+                }
+            }
+            strong(&all, 0.0)
+        };
+        // `a` raises the spin projection, `a^dag` lowers it
+        let (of_a, of_raised) = (lines(&a, true), lines(&raised, false));
+        assert!(!of_a.is_empty() && !of_raised.is_empty());
+
+        // detailed balance on the dense lines: every line at `omega > 0`
+        // of the one has its twin at `-omega` in the other
+        let balance = |positive: &[(f64, f64)], negative: &[(f64, f64)], what: &str| {
+            for &(omega, weight) in positive {
+                if omega <= 0.0 {
+                    continue;
+                }
+                let twin = negative
+                    .iter()
+                    .find(|&&(at, _)| (at + omega).abs() <= 1e-9)
+                    .map(|line| line.1)
+                    .expect("the twin line");
+                assert!(
+                    (twin - (-beta * omega).exp() * weight).abs() <= 1e-10 * weight,
+                    "{what}: at {omega}: {twin} against {}",
+                    (-beta * omega).exp() * weight
+                );
+            }
+        };
+        balance(
+            &of_a,
+            &of_raised,
+            "S_a(-omega) against e^{-beta omega} S_{a^dag}(omega)",
+        );
+        balance(
+            &of_raised,
+            &of_a,
+            "S_{a^dag}(-omega) against e^{-beta omega} S_a(omega)",
+        );
+
+        // the spectra of the library at the positions of the lines: each
+        // is the Lehmann sum of the dense lines
+        let mut at: Vec<f64> = of_a.iter().chain(&of_raised).map(|line| line.0).collect();
+        at.sort_by(f64::total_cmp);
+        at.dedup_by(|x, y| (*x - *y).abs() <= 1e-9);
+        let opts = DynamicsLowOpts {
+            krylov: 70,
+            broadening: Broadening::Lorentzian(1e-7),
+            cutoff: 0.0,
+            max_states: 256,
+            ..DynamicsLowOpts::default()
+        };
+        for (op, told_lines, what) in [(&a, &of_a, "S_a"), (&raised, &of_raised, "S_{a^dag}")] {
+            let found = dynamics_low(h, space, &blocks, &[beta], op, None, &at, &opts)
+                .expect("dynamics_low");
+            let expected: Vec<f64> = at
+                .iter()
+                .map(|&omega| {
+                    told_lines
+                        .iter()
+                        .map(|&(position, weight)| weight * lorentzian(omega, position, 1e-7))
+                        .sum()
+                })
+                .collect();
+            let tolerance = 1e-10 * expected.iter().copied().fold(1.0, f64::max);
+            let spectrum: Vec<f64> = found.value[0].iter().map(|x| x.re).collect();
+            agree_real(&spectrum, &expected, tolerance, what);
+        }
     }
 }
