@@ -9,6 +9,8 @@ use std::f64::consts::PI;
 
 use fir::complex::Complex;
 
+use fir::linalg::slice_dotc;
+
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::diagonalization::Diagonalized;
@@ -23,7 +25,6 @@ use crate::xray::transient::TransientState;
 
 use crate::blocks::check_blocks;
 use crate::lineshape::line;
-use crate::vector::inner;
 use crate::xray::common::{broaden, check_common, check_grid, collect};
 use crate::xray::transient::coherence;
 
@@ -195,7 +196,7 @@ pub fn xas_lanczos(
                 let (lifted, solutions) =
                     path.propagated(&absorption, &block.basis, &block.evecs, m, &shifts)?;
                 for (i, x) in solutions.iter().enumerate() {
-                    intensity[i] -= population * inner(&lifted, x).im / PI;
+                    intensity[i] -= population * slice_dotc(&lifted, x).im / PI;
                 }
             }
         }

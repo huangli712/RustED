@@ -11,7 +11,7 @@ use std::f64::consts::PI;
 use fir::complex::Complex;
 use fir::rng::{Rng as _, Xorshift64};
 
-use fir::linalg::random_hermitian_matrix;
+use fir::linalg::{random_hermitian_matrix, slice_dotc};
 use fir::math::lorentzian;
 
 use crate::basis::{FactorId, Sector, Space};
@@ -25,7 +25,6 @@ use crate::thermal::ThermalState;
 use crate::greens::lehmann_single;
 use crate::testing::operators::{applied, column};
 use crate::testing::states::eigen;
-use crate::vector::inner;
 
 /// A random Hermitian matrix with entries in the unit square, real
 /// when `real`.
@@ -100,14 +99,14 @@ pub(crate) fn lehmann_sum(
     for (source, state, weight) in states {
         // the energy of the state, in its own sector
         let dense = h.assemble(space, source, source, 0.0).expect("assemble");
-        let energy = inner(state, &applied(&dense, state)).re;
+        let energy = slice_dotc(state, &applied(&dense, state)).re;
         // `v = a|n>` on the eigenstates of the target of `a`
         let image = applied(
             &a.assemble(space, source, to_a, 0.0).expect("assemble"),
             state,
         );
         let v: Vec<Complex> = (0..energies.len())
-            .map(|m| inner(&column(&vectors, m), &image))
+            .map(|m| slice_dotc(&column(&vectors, m), &image))
             .collect();
         // `w = b^dag|n>` there: `b` maps `to_b` to the source, its
         // adjoint maps the source to `to_b`
@@ -122,7 +121,7 @@ pub(crate) fn lehmann_sum(
             }
         };
         let w: Vec<Complex> = (0..energies.len())
-            .map(|m| inner(&column(&vectors, m), &raised))
+            .map(|m| slice_dotc(&column(&vectors, m), &raised))
             .collect();
         for m in 0..energies.len() {
             let strength = Complex::from(*weight) * (w[m].conj() * v[m]);
