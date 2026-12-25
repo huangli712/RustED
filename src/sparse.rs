@@ -103,7 +103,7 @@ impl CsrExt for Csr {
 mod tests {
     use super::*;
 
-    use fir::rng::{Rng as _, Xorshift64};
+    use fir::rng::{Rng, Xorshift64};
 
     /// A random index below `n`.
     fn pick(n: usize, rng: &mut Xorshift64) -> usize {

@@ -17,7 +17,6 @@ use fir::complex::Complex;
 
 use fir::math::linspace;
 
-use crate::app::{Key, Kind};
 use rusted::basis::{Charge, FactorId, Sector};
 use rusted::blocks::BlockBasis;
 use rusted::correlation::SpectralQuench;
@@ -25,8 +24,11 @@ use rusted::diagonalization::DiagOpts;
 use rusted::models::Model;
 use rusted::ops::{Elem, Expr, Term};
 
-use crate::app::{key, parse, usage};
 use rusted::models::{hubbard_atom, hubbard_dimer};
+
+use crate::app::{Key, Kind};
+
+use crate::app::{key, parse, usage};
 
 /// The keys of the program.
 const KEYS: &[Key] = &[
