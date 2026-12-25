@@ -6,6 +6,7 @@
 //           Broyden method over the history of the last iterations
 //
 
+use crate::dense::MatrixExt;
 use fir::complex::Complex;
 use fir::math::nan_max;
 

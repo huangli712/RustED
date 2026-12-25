@@ -6,6 +6,7 @@
 //           self-energy and the Green's function on the real axis
 //
 
+use crate::dense::MatrixExt;
 use std::f64::consts::PI;
 
 use fir::complex::Complex;
@@ -547,7 +548,7 @@ mod tests {
         assert!(
             from_star
                 .iter()
-                .all(|matrix| matrix.raw().iter().all(|z| z.is_finite()))
+                .all(|matrix| matrix.as_slice().iter().all(|z| z.is_finite()))
         );
         // what is rejected: imaginary-time data with an off-diagonal
         // hybridization

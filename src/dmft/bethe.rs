@@ -201,7 +201,7 @@ pub(super) fn check_answer(
                 matrix.ncols()
             )));
         }
-        if matrix.raw().iter().any(|z| !z.is_finite()) {
+        if matrix.as_slice().iter().any(|z| !z.is_finite()) {
             return Err(Error::InvalidInput(format!(
                 "{caller}: {name} holds a non-finite element"
             )));
@@ -213,7 +213,7 @@ pub(super) fn check_answer(
 /// The Weiss field `t^2 G`.
 pub(super) fn weiss(g: &[Matrix], t: f64) -> Vec<Matrix> {
     g.iter()
-        .map(|matrix| matrix.scale(Complex::from(t * t)))
+        .map(|matrix| matrix.scaled(Complex::from(t * t)))
         .collect()
 }
 
@@ -317,7 +317,7 @@ mod tests {
                 .iter()
                 .flat_map(|matrix| {
                     matrix
-                        .raw()
+                        .as_slice()
                         .iter()
                         .map(move |&z| if imag { z.im } else { z.re })
                 })

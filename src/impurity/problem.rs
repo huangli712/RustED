@@ -6,6 +6,7 @@
 //           Hamiltonian with its bath
 //
 
+use crate::dense::MatrixExt;
 use fir::complex::Complex;
 
 use crate::basis::{Factor, FactorId, Space, Spin};
@@ -103,7 +104,7 @@ pub(super) fn check(input: &ImpurityInput) -> Result<bool, Error> {
     let largest = input
         .delta_iw
         .iter()
-        .flat_map(|matrix| matrix.raw().iter())
+        .flat_map(|matrix| matrix.as_slice().iter())
         .fold(0.0f64, |high, z| high.max(z.abs()));
     let off_diagonal = !matches!(input.bath, BathMethod::Star(_) | BathMethod::MatrixStar(_))
         && input.delta_iw.iter().any(|matrix| {

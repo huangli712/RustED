@@ -203,7 +203,7 @@ impl ImpuritySolver for GroundStateSolver {
                 *value *= share.re;
             }
             for matrix in g.iter_mut().chain(ret.iter_mut()) {
-                *matrix = matrix.scale(share);
+                *matrix = matrix.scaled(share);
             }
         }
         output(input, baths, matrix_bath, g, ret, || Ok(occupations))
@@ -922,7 +922,7 @@ mod tests {
             .g_iw
             .iter()
             .zip(&output.g_iw)
-            .flat_map(|(x, y)| x.raw().iter().zip(y.raw()))
+            .flat_map(|(x, y)| x.as_slice().iter().zip(y.as_slice()))
             .map(|(a, b)| (*a - *b).abs() / (1.0 + b.abs()))
             .fold(0.0f64, f64::max);
         eprintln!("relative change of G from 200 to 400 steps: {truncation:.3e}");
@@ -930,7 +930,7 @@ mod tests {
             eprintln!("peak resident memory: {peak} KiB");
         }
         for matrix in &output.g_iw {
-            assert!(matrix.raw().iter().all(|z| z.is_finite()));
+            assert!(matrix.as_slice().iter().all(|z| z.is_finite()));
         }
         for occupation in output.occupations {
             assert!((0.0..=1.0).contains(&occupation), "{occupation}");

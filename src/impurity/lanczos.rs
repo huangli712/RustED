@@ -308,7 +308,7 @@ mod tests {
         assert_eq!(a.len(), b.len());
         a.iter()
             .zip(b)
-            .map(|(x, y)| max_abs_diff(x.raw(), y.raw()))
+            .map(|(x, y)| max_abs_diff(x.as_slice(), y.as_slice()))
             .fold(0.0f64, f64::max)
     }
 

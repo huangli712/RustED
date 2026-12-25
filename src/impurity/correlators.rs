@@ -11,6 +11,8 @@ use std::cell::Cell;
 
 use fir::complex::Complex;
 
+use fir::linalg::slice_norm;
+
 use crate::basis::{FactorId, Sector, Space};
 use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
@@ -23,7 +25,7 @@ use crate::diagonalization::enumerate_by_weight;
 use crate::impurity::conserved::seed;
 use crate::krylov::arnoldi_resolvent;
 use crate::ops::apply_elem;
-use crate::vector::{inner, norm};
+use crate::vector::inner;
 
 /// What `correlators` returns: `G` on the Matsubara points, `G` on the
 /// points of the real axis, the occupations of the modes and the report
@@ -218,7 +220,7 @@ pub(super) fn correlators(
                         .filter(|a| targets[j][*a][usize::from(!add)] == Some(t))
                         .filter_map(|a| {
                             let start = seed(space, modes[a], add, from, to, state);
-                            (norm(&start) > 0.0).then_some((a, start))
+                            (slice_norm(&start) > 0.0).then_some((a, start))
                         })
                         .collect()
                 };
@@ -233,7 +235,7 @@ pub(super) fn correlators(
                 for (s, start) in &own {
                     let found = arnoldi_resolvent(to.len(), matvec, start, &shifts, &opts)?;
                     report.products += products.replace(0);
-                    let size = norm(start);
+                    let size = slice_norm(start);
                     for residual in &found.residuals {
                         report.max_residual = report.max_residual.max(residual / size);
                     }
