@@ -8,10 +8,10 @@
 
 use crate::dense::MatrixExt;
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::{FactorId, Sector, Space};
 use crate::blocks::Projection;
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::symmetry::highest::{Block, SuNMember, SuNOrbital};
 
@@ -191,7 +191,7 @@ impl SuN {
                 let moved = if a == b {
                     // `E_aa^2`: the square of the number of fermions of
                     // the orbital on every state
-                    let mut found = Matrix::zeros_shape(d, transform.ncols());
+                    let mut found = DenseMat::zeros_shape(d, transform.ncols());
                     for row in 0..d {
                         let count = weight(&self.modes, &self.space, sector.state(row))[a];
                         for column in 0..transform.ncols() {
@@ -225,7 +225,7 @@ impl SuN {
     /// # Errors
     ///
     /// Returns the errors of `Expr::transitions`.
-    fn dense(&self, block: usize, a: usize, b: usize) -> Result<Matrix, Error> {
+    fn dense(&self, block: usize, a: usize, b: usize) -> Result<DenseMat, Error> {
         let sector = &self.blocks[block].from;
         generator(&self.modes, a, b)
             .transitions(&self.space, sector, sector, 0.0)
@@ -296,13 +296,13 @@ mod tests {
     }
 
     /// The largest `|a_ij - b_ij|`.
-    fn deviation(a: &Matrix, b: &Matrix) -> f64 {
+    fn deviation(a: &DenseMat, b: &DenseMat) -> f64 {
         max_abs_diff(a.as_slice(), b.as_slice())
     }
 
     /// The square matrix of `n` rows with `diagonal` on the diagonal.
-    fn diagonal(n: usize, diagonal: f64) -> Matrix {
-        let mut found = Matrix::zeros(n);
+    fn diagonal(n: usize, diagonal: f64) -> DenseMat {
+        let mut found = DenseMat::zeros(n);
         for i in 0..n {
             found.set(i, i, Complex::from(diagonal));
         }
@@ -310,7 +310,7 @@ mod tests {
     }
 
     /// The Frobenius norm of the matrix.
-    fn norm(a: &Matrix) -> f64 {
+    fn norm(a: &DenseMat) -> f64 {
         (0..a.nrows())
             .flat_map(|i| (0..a.ncols()).map(move |j| (i, j)))
             .map(|(i, j)| a.get(i, j).abs_sqr())
@@ -319,7 +319,7 @@ mod tests {
     }
 
     /// The dense generator `E_ab` on the sector `block`.
-    fn generator_on(sun: &SuN, block: usize, a: usize, b: usize) -> Matrix {
+    fn generator_on(sun: &SuN, block: usize, a: usize, b: usize) -> DenseMat {
         sun.dense(block, a, b).expect("the generator")
     }
 
@@ -403,7 +403,7 @@ mod tests {
                                     .matmul(&from);
                                 let worst = deviation(
                                     &mixed,
-                                    &Matrix::zeros_shape(mixed.nrows(), mixed.ncols()),
+                                    &DenseMat::zeros_shape(mixed.nrows(), mixed.ncols()),
                                 );
                                 assert!(worst <= 1e-12, "the block {block}: {worst}");
                             }
@@ -493,13 +493,13 @@ mod tests {
 
     /// The operator `sum_{ab} E_ab E_ba` of the sector `block`, built
     /// once over the whole sector.
-    fn quadratic(sun: &SuN, block: usize) -> Matrix {
+    fn quadratic(sun: &SuN, block: usize) -> DenseMat {
         let d = sun.blocks[block].from.len();
-        let mut found = Matrix::zeros(d);
+        let mut found = DenseMat::zeros(d);
         for a in 0..sun.modes.len() {
             for b in 0..sun.modes.len() {
                 let product = if a == b {
-                    let mut found = Matrix::zeros(d);
+                    let mut found = DenseMat::zeros(d);
                     for row in 0..d {
                         let count =
                             weight(&sun.modes, &sun.space, sun.blocks[block].from.state(row))[a];

@@ -10,10 +10,10 @@ use std::mem::size_of;
 use std::sync::OnceLock;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::{Sector, Space};
 use crate::blocks::{BlockBasis, Kind};
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::sparse::Csr;
 
@@ -128,7 +128,7 @@ pub(crate) enum Action<'a> {
         fock: FockRows<'a>,
 
         /// The transform, borrowed from the block.
-        transform: &'a Matrix,
+        transform: &'a DenseMat,
 
         /// The diagonal of the compressed operator, formed on the first
         /// call.
@@ -254,7 +254,7 @@ impl<'a> Action<'a> {
     /// # Errors
     /// Returns the errors of `Csr::from_entries`.
     #[cfg(test)]
-    pub(crate) fn of_matrix(matrix: &Matrix) -> Result<Action<'static>, Error> {
+    pub(crate) fn of_matrix(matrix: &DenseMat) -> Result<Action<'static>, Error> {
         let (rows, cols) = (matrix.nrows(), matrix.ncols());
         let entries: Vec<(usize, usize, Complex)> = (0..rows)
             .flat_map(|r| (0..cols).map(move |c| (r, c, matrix.get(r, c))))
@@ -832,13 +832,13 @@ mod tests {
 
     use super::*;
 
+    use fir::linalg::DenseMat;
     use fir::rng::{Rng as _, Xorshift64};
 
     use fir::sys::peak_rss_kib;
 
     use crate::basis::{Charge, Factor, FactorId, Spin};
     use crate::blocks::{Kind, Parity, Projection};
-    use crate::dense::Matrix;
     use crate::models::Heisenberg;
     use crate::ops::{Allocations, Elem, Term};
     use crate::symmetry::Translation;
@@ -983,7 +983,7 @@ mod tests {
 
     /// The dense block of `expr` on the `sector`, from its transition
     /// table.
-    fn dense(space: &Space, expr: &Expr, sector: &Sector) -> Matrix {
+    fn dense(space: &Space, expr: &Expr, sector: &Sector) -> DenseMat {
         to_dense(
             &expr.transitions(space, sector, sector, 0.0).expect("table"),
             sector.len(),
@@ -992,7 +992,7 @@ mod tests {
     }
 
     /// The product of the dense `block` with `x`.
-    fn product(block: &Matrix, x: &[Complex]) -> Vec<Complex> {
+    fn product(block: &DenseMat, x: &[Complex]) -> Vec<Complex> {
         (0..block.nrows())
             .map(|row| {
                 (0..block.ncols())
@@ -2510,7 +2510,7 @@ mod tests {
     fn the_parallel_lifts_and_restrictions_are_the_serial_ones() {
         let rows = PARALLEL_ROWS + 64;
         let cols = 3 * 64;
-        let mut transform = Matrix::zeros_shape(rows, cols);
+        let mut transform = DenseMat::zeros_shape(rows, cols);
         for r in 0..rows {
             transform.set(r, (r * 7) % cols, Complex::from(0.125));
             if r % 3 == 0 {

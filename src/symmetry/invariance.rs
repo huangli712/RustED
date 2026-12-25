@@ -9,9 +9,10 @@
 use crate::dense::MatrixExt;
 use fir::math::max_abs;
 
+use fir::linalg::DenseMat;
+
 use crate::basis::{Sector, Space};
 use crate::blocks::BlockBasis;
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::Expr;
 
@@ -43,7 +44,7 @@ pub fn check_block_invariance(
     }
     check_blocks(blocks, "check_block_invariance")?;
     // the Hamiltonian of a sector, assembled once for its blocks
-    let mut assembled: Vec<(Sector, Matrix)> = Vec::new();
+    let mut assembled: Vec<(Sector, DenseMat)> = Vec::new();
     for block in blocks {
         let sector = block.sector();
         // the terms map the states of a Fock block onto its sector

@@ -219,9 +219,10 @@ mod tests {
     use super::*;
     use crate::dense::MatrixExt;
 
+    use fir::linalg::DenseMat;
+
     use crate::basis::{Charge, Factor, FactorId, Space, Spin};
     use crate::blocks::{BlockBasis, Kind};
-    use crate::dense::Matrix;
     use crate::diagonalization::{DiagOpts, Diagonalized};
     use crate::ops::{Elem, Expr};
 
@@ -364,7 +365,7 @@ mod tests {
             let factors = particle_hole(&signed);
             let symmetry = Z2::new(&model.space, &sector, &factors).expect("symmetry");
             // the unitary of the symmetry on the sector
-            let mut r = Matrix::zeros_shape(dim, dim);
+            let mut r = DenseMat::zeros_shape(dim, dim);
             for s in 0..dim {
                 let (t, phase) = symmetry.image(s);
                 r.set(t, s, phase);
@@ -439,9 +440,9 @@ mod tests {
 
     /// The unitary of the symmetry on its sector, `R |s> = phase |image>`:
     /// a matrix from the image of every state.
-    fn unitary(symmetry: &Z2) -> Matrix {
+    fn unitary(symmetry: &Z2) -> DenseMat {
         let dim = symmetry.sector().len();
-        let mut r = Matrix::zeros_shape(dim, dim);
+        let mut r = DenseMat::zeros_shape(dim, dim);
         for s in 0..dim {
             let (t, phase) = symmetry.image(s);
             r.set(t, s, phase);
@@ -450,7 +451,7 @@ mod tests {
     }
 
     /// `R v`, the unitary applied to the column `v` state by state.
-    fn applied(r: &Matrix, v: &[Complex]) -> Vec<Complex> {
+    fn applied(r: &DenseMat, v: &[Complex]) -> Vec<Complex> {
         (0..r.nrows())
             .map(|row| (0..r.ncols()).map(|col| r.get(row, col) * v[col]).sum())
             .collect()
@@ -459,7 +460,7 @@ mod tests {
     /// The columns of the `transform` lie in the eigenspace of the
     /// `parity` of the unitary `r`: `R v = p v` and `(I + p R) v = v`
     /// bit for bit, and they are orthonormal.
-    fn check_eigenspace(r: &Matrix, transform: &Matrix, parity: Parity) {
+    fn check_eigenspace(r: &DenseMat, transform: &DenseMat, parity: Parity) {
         let dim = r.nrows();
         for a in 0..transform.ncols() {
             let column: Vec<Complex> = (0..dim).map(|row| transform.get(row, a)).collect();

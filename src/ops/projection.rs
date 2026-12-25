@@ -7,9 +7,9 @@
 //
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::blocks::{ImageBasis, OrbitBasis, OrbitTables};
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::TransitionTable;
 use crate::sparse::Csr;
@@ -102,7 +102,7 @@ where
 /// the rows on one thread and among any number of them, and nothing is
 /// held beside the vector `y`.
 pub(super) fn restrict_transformed(
-    transform: &Matrix,
+    transform: &DenseMat,
     rows: usize,
     min_rows: usize,
     z: &[Complex],

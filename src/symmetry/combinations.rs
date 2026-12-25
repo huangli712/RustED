@@ -9,9 +9,10 @@
 use crate::dense::MatrixExt;
 use std::ops::Range;
 
+use fir::linalg::DenseMat;
+
 use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::blocks::{BlockBasis, Parity, Projection};
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::Expr;
 use crate::symmetry::{DihedralGroup, PartitionOpts, Su2, SuN, Symmetries, SymmetryMethod};
@@ -264,10 +265,10 @@ pub(super) fn basis_of(block: &BlockBasis) -> Projection {
 /// Returns the errors of `Projection::materialize` and `Projection::new`.
 pub(super) fn carried(
     basis: &Projection,
-    vectors: &Matrix,
+    vectors: &DenseMat,
     a: Range<usize>,
 ) -> Result<BlockBasis, Error> {
-    let mut pick = Matrix::zeros_shape(vectors.nrows(), a.len());
+    let mut pick = DenseMat::zeros_shape(vectors.nrows(), a.len());
     for (column, a) in a.enumerate() {
         for row in 0..vectors.nrows() {
             pick.set(row, column, vectors.get(row, a));

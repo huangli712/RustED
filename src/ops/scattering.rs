@@ -144,10 +144,11 @@ mod tests {
 
     use std::f64::consts::PI;
 
+    use fir::linalg::DenseMat;
+
     use fir::testing::is_close_complex;
 
     use crate::basis::Sector;
-    use crate::dense::Matrix;
     use crate::testing::{chain, spinless};
 
     /// `sum_j e^{i q x_j} O_j / sqrt(L)` densely on the `sector`.
@@ -158,7 +159,7 @@ mod tests {
         positions: &[f64],
         q: f64,
         elem: fn(FactorId) -> Elem,
-    ) -> Matrix {
+    ) -> DenseMat {
         let scale = 1.0 / (modes.len() as f64).sqrt();
         Expr::from_terms(
             modes
@@ -172,7 +173,7 @@ mod tests {
     }
 
     /// Two dense blocks are the same, within `1e-14`.
-    fn same(found: &Matrix, expected: &Matrix, what: &str) {
+    fn same(found: &DenseMat, expected: &DenseMat, what: &str) {
         assert_eq!(
             (found.nrows(), found.ncols()),
             (expected.nrows(), expected.ncols()),
@@ -201,7 +202,7 @@ mod tests {
         let sites: Vec<FactorId> = (0..4).map(FactorId::new).collect();
         let positions = [0.0, 1.0, 2.0, 3.0];
         let q = 2.0 * PI / 3.0;
-        let dense = |found: Result<Expr, Error>| -> Matrix {
+        let dense = |found: Result<Expr, Error>| -> DenseMat {
             found
                 .expect("operator")
                 .assemble(space, &sector, &sector, 0.0)

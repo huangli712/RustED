@@ -9,10 +9,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::{Factor, FactorId, Sector, Space, State};
 use crate::blocks::{BlockBasis, Projection};
-use crate::dense::Matrix;
 use crate::error::Error;
 
 use crate::symmetry::coupling::{Multiplet, Object};
@@ -32,7 +32,7 @@ struct Block {
 
     /// The `sector.len() x members.len()` transform: the columns are
     /// the members in the Fock basis of the sector.
-    transform: Matrix,
+    transform: DenseMat,
 }
 
 /// The SU(2) coupled basis of Fock sectors.
@@ -538,7 +538,7 @@ fn blocks_of(
                 )));
             }
         }
-        let mut transform = Matrix::zeros_shape(sector.len(), columns.len());
+        let mut transform = DenseMat::zeros_shape(sector.len(), columns.len());
         for (column, entries) in columns.iter().enumerate() {
             for &(row, amplitude) in entries {
                 transform.set(row, column, amplitude);

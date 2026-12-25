@@ -10,10 +10,10 @@ use crate::dense::MatrixExt;
 use std::collections::BTreeMap;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::{FactorId, Sector, Space};
 use crate::blocks::{BlockBasis, Projection};
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::{Elem, Expr, Term};
 use crate::symmetry::{Su2, Symmetries, TimeReversal, Z2};
@@ -68,7 +68,7 @@ pub(super) fn check_reversal(
 fn eigenspaces(
     basis: &Projection,
     values: &[f64],
-    vectors: &Matrix,
+    vectors: &DenseMat,
     tolerance: f64,
 ) -> Result<Vec<BlockBasis>, Error> {
     let mut out = Vec::new();
@@ -146,7 +146,7 @@ fn s_squared(pairs: &[(FactorId, FactorId)]) -> Expr {
 /// # Errors
 /// Returns the errors of `Projection::materialize` and `Projection::new`.
 fn selected(basis: &Projection, chosen: &[usize]) -> Result<BlockBasis, Error> {
-    let mut pick = Matrix::zeros_shape(basis.len(), chosen.len());
+    let mut pick = DenseMat::zeros_shape(basis.len(), chosen.len());
     for (column, &a) in chosen.iter().enumerate() {
         pick.set(a, column, Complex::ONE);
     }
@@ -238,7 +238,7 @@ pub(super) fn resolved_by_involution(
     for block in blocks {
         let basis = basis_of(block);
         let transform = basis.materialize()?;
-        let mut image = Matrix::zeros_shape(transform.nrows(), transform.ncols());
+        let mut image = DenseMat::zeros_shape(transform.nrows(), transform.ncols());
         for row in 0..transform.nrows() {
             let (at, amplitude) = symmetry.image(row);
             for column in 0..transform.ncols() {

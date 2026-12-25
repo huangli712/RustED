@@ -12,10 +12,10 @@ use std::f64::consts::FRAC_1_SQRT_2;
 use crate::symmetry::Translation;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::{FactorId, Sector, Space};
 use crate::blocks::Projection;
-use crate::dense::Matrix;
 use crate::error::Error;
 
 use crate::dense::eigh;
@@ -200,7 +200,7 @@ impl DihedralGroup {
                 if chosen.is_empty() {
                     return Ok(Vec::new());
                 }
-                let mut pick = Matrix::zeros_shape(values.len(), chosen.len());
+                let mut pick = DenseMat::zeros_shape(values.len(), chosen.len());
                 for (column, &a) in chosen.iter().enumerate() {
                     pick.set(a, column, Complex::ONE);
                 }
@@ -217,8 +217,8 @@ impl DihedralGroup {
                 let backward = self.rotation.dense_projection(self.order() - momentum)?;
                 let overlap = backward.materialize()?.adjoint().matmul(&transformed);
                 let images = backward.materialize()?.matmul(&overlap);
-                let mut partner = Matrix::zeros_shape(images.nrows(), images.ncols());
-                let mut mirror = Matrix::zeros_shape(images.nrows(), images.ncols());
+                let mut partner = DenseMat::zeros_shape(images.nrows(), images.ncols());
+                let mut mirror = DenseMat::zeros_shape(images.nrows(), images.ncols());
                 for row in 0..images.nrows() {
                     for column in 0..images.ncols() {
                         partner.set(
@@ -248,8 +248,8 @@ impl DihedralGroup {
     }
 
     /// The reflection applied to the columns of the `transform`.
-    fn reflected(&self, transform: &Matrix) -> Matrix {
-        let mut image = Matrix::zeros_shape(transform.nrows(), transform.ncols());
+    fn reflected(&self, transform: &DenseMat) -> DenseMat {
+        let mut image = DenseMat::zeros_shape(transform.nrows(), transform.ncols());
         for row in 0..transform.nrows() {
             let (at, amplitude) = self.reflection.image(row);
             for column in 0..transform.ncols() {
@@ -296,12 +296,12 @@ mod tests {
     }
 
     /// The projections with their columns side by side.
-    fn stacked(projections: &[Projection]) -> Matrix {
+    fn stacked(projections: &[Projection]) -> DenseMat {
         let rows = projections
             .first()
             .map_or(0, |projection| projection.from().len());
         let columns: usize = projections.iter().map(Projection::len).sum();
-        let mut whole = Matrix::zeros_shape(rows, columns);
+        let mut whole = DenseMat::zeros_shape(rows, columns);
         let mut start = 0;
         for projection in projections {
             for column in 0..projection.len() {

@@ -301,11 +301,12 @@ mod tests {
     use super::*;
     use crate::dense::MatrixExt;
 
+    use fir::linalg::DenseMat;
+
     use std::f64::consts::{FRAC_1_SQRT_2, TAU};
 
     use crate::basis::{Charge, Spin};
     use crate::blocks::BlockBasis;
-    use crate::dense::Matrix;
     use crate::models::Model;
     use crate::testing::{agree, spectrum};
 
@@ -618,7 +619,7 @@ mod tests {
     /// the states alone: the orbits walked from their lowest position,
     /// the amplitude the product of the images, the phase `e^{-i k r}`
     /// over the square root of the period.
-    fn expected(translation: &Translation, momentum: usize) -> Matrix {
+    fn expected(translation: &Translation, momentum: usize) -> DenseMat {
         let sector = translation.sector();
         let dim = sector.len();
         let order = translation.order();
@@ -664,7 +665,7 @@ mod tests {
                     .collect(),
             );
         }
-        let mut matrix = Matrix::zeros_shape(dim, columns.len());
+        let mut matrix = DenseMat::zeros_shape(dim, columns.len());
         for (c, column) in columns.iter().enumerate() {
             for &(position, value) in column {
                 matrix.set(position, c, value);

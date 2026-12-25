@@ -349,12 +349,12 @@ mod tests {
     use super::*;
     use crate::dense::MatrixExt;
 
+    use fir::linalg::DenseMat;
     use fir::math::{max_abs_diff, max_abs_diff_real};
     use fir::rng::{Rng as _, Xorshift64};
 
     use crate::basis::{Charge, Spin};
     use crate::blocks::BlockBasis;
-    use crate::dense::Matrix;
     use crate::models::{Hopping, Lattice};
     use crate::ops::Action;
     use crate::testing::{square, translations};
@@ -363,15 +363,15 @@ mod tests {
     use crate::models::{hubbard_lattice, hubbard_peierls};
 
     /// The largest distance of two matrices of the same shape.
-    fn distance(a: &Matrix, b: &Matrix) -> f64 {
+    fn distance(a: &DenseMat, b: &DenseMat) -> f64 {
         assert_eq!((a.nrows(), a.ncols()), (b.nrows(), b.ncols()));
         max_abs_diff(a.as_slice(), b.as_slice())
     }
 
     /// The matrix of the `action` on its block, column by column.
-    fn matrix_of(action: &Action<'_>) -> Matrix {
+    fn matrix_of(action: &Action<'_>) -> DenseMat {
         let n = action.dim();
-        let mut matrix = Matrix::zeros_shape(n, n);
+        let mut matrix = DenseMat::zeros_shape(n, n);
         for c in 0..n {
             let mut x = vec![Complex::ZERO; n];
             x[c] = Complex::ONE;
@@ -419,7 +419,7 @@ mod tests {
                 let transform = projection.transform();
                 let gram = transform.adjoint().matmul(transform);
                 assert!(
-                    distance(&gram, &Matrix::identity(144)) < 1e-13,
+                    distance(&gram, &DenseMat::identity(144)) < 1e-13,
                     "({kx}, {ky})"
                 );
                 let basis = BlockBasis::Projected(projection);

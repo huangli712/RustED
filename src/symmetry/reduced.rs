@@ -13,9 +13,9 @@ use std::rc::Rc;
 use std::f64::consts::SQRT_2;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::{Factor, FactorId};
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::Elem;
 
@@ -144,7 +144,7 @@ impl Su2 {
     /// operator of a mode of a pair, when a sector does not exist, and
     /// for a basis of a free tree made by `Su2::with_tree`, whose labels
     /// are not those of the tree the reduced matrix elements follow.
-    pub fn block(&self, elem: Elem, from: usize, to: usize) -> Result<Matrix, Error> {
+    pub fn block(&self, elem: Elem, from: usize, to: usize) -> Result<DenseMat, Error> {
         if !self.sequential {
             return Err(Error::InvalidInput(
                 "Su2::block: the reduced matrix elements follow the tree of Su2::new, not a free tree"
@@ -178,7 +178,7 @@ impl Su2 {
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` when the mode is not in a pair.
-    fn create(&self, mode: FactorId, from: usize, to: usize) -> Result<Matrix, Error> {
+    fn create(&self, mode: FactorId, from: usize, to: usize) -> Result<DenseMat, Error> {
         let k = self
             .pairs()
             .iter()
@@ -198,7 +198,7 @@ impl Su2 {
         };
         let (ket_labels, bra_labels) = (labels_of(source), labels_of(target));
         let mut tables = Tables::default();
-        let mut block = Matrix::zeros_shape(target.len(), source.len());
+        let mut block = DenseMat::zeros_shape(target.len(), source.len());
         for (column, ket) in source.iter().enumerate() {
             for (row, bra) in target.iter().enumerate() {
                 // `c^dag` adds one fermion to the pair `k` and `q` to `2 S^z`
@@ -502,7 +502,7 @@ mod tests {
                 }
             }
             for (s2, columns) in &columns {
-                let mut sub = Matrix::zeros_shape(columns.len(), columns.len());
+                let mut sub = DenseMat::zeros_shape(columns.len(), columns.len());
                 for (i, &row) in columns.iter().enumerate() {
                     for (j, &col) in columns.iter().enumerate() {
                         sub.set(i, j, hamiltonian.get(row, col));

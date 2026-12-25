@@ -8,9 +8,9 @@
 //
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::{Factor, FactorId, Sector, Space, State};
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::{Cached, Elem, Entry, Expr, Term, TransitionTable};
 
@@ -33,7 +33,7 @@ impl Expr {
     /// non-finite element, and
     /// `Error::HermiticityViolation` when
     /// `|a_ij - a_ji^*|` exceeds `1e-12` times the Frobenius norm.
-    pub fn from_dense_matrix(space: &Space, sector: &Sector, a: &Matrix) -> Result<Expr, Error> {
+    pub fn from_dense_matrix(space: &Space, sector: &Sector, a: &DenseMat) -> Result<Expr, Error> {
         check_sector(sector, "Expr::from_dense_matrix")?;
         let n = sector.len();
         if a.nrows() != n || a.ncols() != n {
@@ -113,7 +113,7 @@ impl Expr {
     /// Returns `Error::InvalidInput` when `h` is not square with one row
     /// per mode, holds a non-finite element or names a mode outside
     /// `space`.
-    pub fn from_one_body(space: &Space, modes: &[FactorId], h: &Matrix) -> Result<Expr, Error> {
+    pub fn from_one_body(space: &Space, modes: &[FactorId], h: &DenseMat) -> Result<Expr, Error> {
         let n = modes.len();
         if h.nrows() != n || h.ncols() != n {
             return Err(Error::InvalidInput(format!(
@@ -199,8 +199,8 @@ mod tests {
     use crate::ops::scans;
 
     /// A random Hermitian matrix, with real elements when `real`.
-    fn hermitian(n: usize, real: bool, rng: &mut Xorshift64) -> Matrix {
-        let mut a = Matrix::zeros(n);
+    fn hermitian(n: usize, real: bool, rng: &mut Xorshift64) -> DenseMat {
+        let mut a = DenseMat::zeros(n);
         for i in 0..n {
             for j in i..n {
                 let z = Complex::new(
@@ -236,7 +236,7 @@ mod tests {
 
     /// Largest distance between the assembled block of the imported `a`
     /// and `a` itself.
-    fn round_trip(space: &Space, sector: &Sector, a: &Matrix) -> f64 {
+    fn round_trip(space: &Space, sector: &Sector, a: &DenseMat) -> f64 {
         let expr = Expr::from_dense_matrix(space, sector, a).expect("import");
         let block = expr.assemble(space, sector, sector, 0.0).expect("assemble");
         let mut worst: f64 = 0.0;
@@ -339,7 +339,7 @@ mod tests {
     #[test]
     fn from_one_body_is_the_matrix_on_one_particle() {
         let (space, ids) = fermions();
-        let h = Matrix::from_vec(
+        let h = DenseMat::from_vec(
             4,
             4,
             vec![
@@ -397,7 +397,7 @@ mod tests {
                 .as_slice()
         );
         assert!(
-            Expr::from_one_body(&space, &ids, &Matrix::zeros(3)).is_err(),
+            Expr::from_one_body(&space, &ids, &DenseMat::zeros(3)).is_err(),
             "not one row per mode"
         );
         let mut nan = h.clone();
@@ -407,7 +407,7 @@ mod tests {
             "not finite"
         );
         assert!(
-            Expr::from_one_body(&space, &[FactorId::new(9)], &Matrix::zeros(1)).is_err(),
+            Expr::from_one_body(&space, &[FactorId::new(9)], &DenseMat::zeros(1)).is_err(),
             "a mode outside the space"
         );
     }
@@ -419,7 +419,7 @@ mod tests {
         let mut rng = Xorshift64::new(3);
         let (space, _) = fermions();
         let n2 = Sector::new(&space, &[Charge::NFermion(2)]).expect("sector");
-        let err = Expr::from_dense_matrix(&space, &n2, &Matrix::zeros(3))
+        let err = Expr::from_dense_matrix(&space, &n2, &DenseMat::zeros(3))
             .err()
             .expect("shape");
         assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
@@ -447,7 +447,7 @@ mod tests {
             "{err:?}"
         );
         // a norm beyond the largest number leaves the check relative
-        let mut a = Matrix::zeros(6);
+        let mut a = DenseMat::zeros(6);
         for k in 0..6 {
             a.set(k, k, Complex::from(1.4e308));
         }
@@ -466,7 +466,7 @@ mod tests {
     fn a_sector_without_a_state_is_refused() {
         let (space, _) = fermions();
         let empty = Sector::new(&space, &[Charge::NFermion(5)]).expect("sector");
-        let err = Expr::from_dense_matrix(&space, &empty, &Matrix::zeros(1))
+        let err = Expr::from_dense_matrix(&space, &empty, &DenseMat::zeros(1))
             .err()
             .expect("refused");
         assert!(

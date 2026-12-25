@@ -10,9 +10,9 @@ use crate::dense::MatrixExt;
 use std::collections::BTreeMap;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::{Factor, FactorId, Sector, Space, State};
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::{Elem, Expr, Term};
 
@@ -68,7 +68,7 @@ pub(super) struct Block {
 
     /// The transform of every basis: the columns are its members in
     /// the Fock basis of the sector.
-    pub(super) transforms: Vec<Matrix>,
+    pub(super) transforms: Vec<DenseMat>,
 
     /// The highest weight of every basis.
     pub(super) highest: Vec<Vec<usize>>,
@@ -103,11 +103,11 @@ impl Block {
         }
         // the raising operators `E_ab` and the lowering ones `E_ba` of
         // `a < b`, the closure of the sector checked with them
-        let mut raising: Vec<Matrix> = Vec::new();
-        let mut lowering: Vec<Matrix> = Vec::new();
+        let mut raising: Vec<DenseMat> = Vec::new();
+        let mut lowering: Vec<DenseMat> = Vec::new();
         for a in 0..n {
             for b in a + 1..n {
-                let dense_of = |x: usize, y: usize| -> Result<Matrix, Error> {
+                let dense_of = |x: usize, y: usize| -> Result<DenseMat, Error> {
                     generator(modes, x, y)
                         .transitions(space, sector, sector, 0.0)
                         .map(|table| to_dense(&table, d, d))
@@ -124,14 +124,14 @@ impl Block {
         }
         // the kernel of `M = sum_{a < b} E_ba E_ab` on every weight:
         // the highest weight states, by ascending weight
-        let mut highest: Vec<(Vec<usize>, Matrix)> = Vec::new();
+        let mut highest: Vec<(Vec<usize>, DenseMat)> = Vec::new();
         for (w, rows) in &rows {
             let size = rows.len();
-            let mut m = Matrix::zeros(size);
+            let mut m = DenseMat::zeros(size);
             for (raise, lower) in raising.iter().zip(&lowering) {
                 // the raising on the columns of the weight, then the
                 // lowering back into it
-                let mut columns = Matrix::zeros_shape(d, size);
+                let mut columns = DenseMat::zeros_shape(d, size);
                 for (j, &row) in rows.iter().enumerate() {
                     for target in 0..d {
                         columns.set(target, j, raise.get(target, row));
@@ -150,7 +150,7 @@ impl Block {
             match kernel.as_slice() {
                 [] => {}
                 [single] => {
-                    let mut vector = Matrix::zeros_shape(d, 1);
+                    let mut vector = DenseMat::zeros_shape(d, 1);
                     for (i, &row) in rows.iter().enumerate() {
                         vector.set(row, 0, vectors.get(i, *single));
                     }
@@ -183,7 +183,7 @@ impl Block {
                     weight: w.clone(),
                 });
             }
-            let mut transform = Matrix::zeros_shape(d, accepted.len());
+            let mut transform = DenseMat::zeros_shape(d, accepted.len());
             for (column, (_, vector)) in accepted.iter().enumerate() {
                 for row in 0..d {
                     transform.set(row, column, vector.get(row, 0));
@@ -321,10 +321,14 @@ pub(super) fn weyl(lambda: &[usize]) -> usize {
 /// is more than `LEFT` of the norm of the member it comes from, so
 /// that the image of a member an operator annihilates, rounding alone,
 /// is not a member. The members are by ascending weight.
-fn generate(lambda: &[usize], start: Matrix, lowering: &[Matrix]) -> Vec<(Vec<usize>, Matrix)> {
+fn generate(
+    lambda: &[usize],
+    start: DenseMat,
+    lowering: &[DenseMat],
+) -> Vec<(Vec<usize>, DenseMat)> {
     // the accepted members with their weight and whether they have
     // generated already
-    let mut accepted: Vec<(Vec<usize>, Matrix, bool)> = vec![(lambda.to_vec(), start, false)];
+    let mut accepted: Vec<(Vec<usize>, DenseMat, bool)> = vec![(lambda.to_vec(), start, false)];
     loop {
         // the next member: one that has not generated, of the largest
         // weight, the first accepted among equals

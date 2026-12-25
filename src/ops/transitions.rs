@@ -14,10 +14,10 @@ use std::cell::Cell;
 use std::mem::size_of;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::{Factor, Sector, Space, State};
 use crate::blocks::BlockBasis;
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::table::{Entry, TransitionTable};
 use crate::ops::{Elem, Expr};
@@ -193,7 +193,7 @@ impl Expr {
         from: &Sector,
         to: &Sector,
         t: f64,
-    ) -> Result<Matrix, Error> {
+    ) -> Result<DenseMat, Error> {
         let table = self.transitions(space, from, to, t)?;
         ensure(dense(to.len(), from.len(), 1), DENSE_BUDGET)?;
         Ok(to_dense(&table, to.len(), from.len()))
@@ -219,7 +219,7 @@ impl Expr {
         from: &BlockBasis,
         to: &BlockBasis,
         t: f64,
-    ) -> Result<Matrix, Error> {
+    ) -> Result<DenseMat, Error> {
         check_block(from, "Expr::assemble_projected")?;
         check_block(to, "Expr::assemble_projected")?;
         match (transform_of(to)?, transform_of(from)?) {
@@ -241,7 +241,7 @@ impl Expr {
                 let rows = to.sector().len();
                 let table = self.transitions(space, from.sector(), to.sector(), t)?;
                 ensure(dense(rows, right.ncols(), 1), DENSE_BUDGET)?;
-                let mut block = Matrix::zeros_shape(rows, right.ncols());
+                let mut block = DenseMat::zeros_shape(rows, right.ncols());
                 for entry in table.entries() {
                     for k in 0..right.ncols() {
                         block.add_to(entry.row, k, entry.value * right.get(entry.col, k));
@@ -350,7 +350,7 @@ pub(crate) fn carried(values: impl Iterator<Item = Complex>) -> Complex {
 /// # Errors
 /// Returns `Error::CapacityExceeded` when the dense form of a
 /// structured projection exceeds the budget of 2 GiB.
-fn transform_of(basis: &BlockBasis) -> Result<Option<&Matrix>, Error> {
+fn transform_of(basis: &BlockBasis) -> Result<Option<&DenseMat>, Error> {
     match basis {
         BlockBasis::Fock(_) => Ok(None),
         BlockBasis::Projected(projection) => Ok(Some(projection.materialize()?)),
@@ -361,9 +361,9 @@ fn transform_of(basis: &BlockBasis) -> Result<Option<&Matrix>, Error> {
 /// and the transform `T`: the element `[k][c]` takes
 /// `conj(T[r, k]) value` for every entry `(r, c, value)` with a
 /// non-zero `T[r, k]`, the rows in ascending order, the sums of
-/// `Matrix::matmul` with the dense block in the same order bit for bit.
-fn left_of_table(table: &TransitionTable, transform: &Matrix, cols: usize) -> Matrix {
-    let mut left = Matrix::zeros_shape(transform.ncols(), cols);
+/// `DenseMat::matmul` with the dense block in the same order bit for bit.
+fn left_of_table(table: &TransitionTable, transform: &DenseMat, cols: usize) -> DenseMat {
+    let mut left = DenseMat::zeros_shape(transform.ncols(), cols);
     for entry in table.entries() {
         for k in 0..transform.ncols() {
             let value = transform.get(entry.row, k);
@@ -431,8 +431,8 @@ fn check_expr(space: &Space, expr: &Expr) -> Result<(), Error> {
 }
 
 /// The dense `rows * cols` matrix of a transition table.
-pub fn to_dense(table: &TransitionTable, rows: usize, cols: usize) -> Matrix {
-    let mut out = Matrix::zeros_shape(rows, cols);
+pub fn to_dense(table: &TransitionTable, rows: usize, cols: usize) -> DenseMat {
+    let mut out = DenseMat::zeros_shape(rows, cols);
     for entry in table.entries() {
         out.set(entry.row, entry.col, entry.value);
     }
@@ -483,13 +483,13 @@ mod tests {
     }
 
     /// Assemble `expr` from sector `k` to sector `l` at time 0.
-    fn block(space: &Space, expr: &Expr, k: usize, l: usize) -> Matrix {
+    fn block(space: &Space, expr: &Expr, k: usize, l: usize) -> DenseMat {
         expr.assemble(space, &sector(space, k), &sector(space, l), 0.0)
             .expect("assemble")
     }
 
     /// Add `src` into `dst` entry by entry.
-    fn add_into(dst: &mut Matrix, src: &Matrix) {
+    fn add_into(dst: &mut DenseMat, src: &DenseMat) {
         for i in 0..dst.nrows() {
             for j in 0..dst.ncols() {
                 dst.add_to(i, j, src.get(i, j));
@@ -594,7 +594,7 @@ mod tests {
             for (a, id_a) in ids.iter().enumerate() {
                 for (b, id_b) in ids.iter().enumerate() {
                     let size = sector(&space, k).len();
-                    let mut anti = Matrix::zeros(size);
+                    let mut anti = DenseMat::zeros(size);
                     if k < n {
                         let up = block(&space, &one(Elem::Create(*id_b)), k, k + 1);
                         let back = block(&space, &one(Elem::Annihilate(*id_a)), k + 1, k);
@@ -746,7 +746,7 @@ mod tests {
         assert_close(&direct, &via_identity, 1e-15);
 
         let r = 1.0 / 2f64.sqrt();
-        let rotation = Matrix::from_real(2, 2, &[r, r, r, -r]);
+        let rotation = DenseMat::from_real(2, 2, &[r, r, r, -r]);
         let rotated =
             BlockBasis::Projected(Projection::new(n1.clone(), rotation).expect("projection"));
         let m = hop
