@@ -176,6 +176,13 @@ pub fn bethe_dmft(
     Ok(DmftHistory { steps, converged })
 }
 
+/// The Weiss field `t^2 G`.
+pub(super) fn weiss(g: &[DenseMat], t: f64) -> Vec<DenseMat> {
+    g.iter()
+        .map(|matrix| matrix.scaled(Complex::from(t * t)))
+        .collect()
+}
+
 /// Reject the `matrices` of the Matsubara axis, `name`d, unless there
 /// is one finite `rows x columns` matrix per Matsubara index, on behalf
 /// of the loop `caller`.
@@ -210,18 +217,12 @@ pub(super) fn check_answer(
     Ok(())
 }
 
-/// The Weiss field `t^2 G`.
-pub(super) fn weiss(g: &[DenseMat], t: f64) -> Vec<DenseMat> {
-    g.iter()
-        .map(|matrix| matrix.scaled(Complex::from(t * t)))
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     use crate::basis::{Factor, FactorId, Space, Spin};
+    use crate::dmft::types::DmftOpts;
     use crate::impurity::{FullSpectrumSolver, SolverMode};
     use crate::ops::{Elem, Expr};
 
@@ -229,8 +230,6 @@ mod tests {
     use crate::greens::iomega;
     use crate::impurity::dyson;
     use crate::ops::constant;
-
-    use super::super::types::DmftOpts;
 
     /// The solver of one mode without interaction and without bath:
     /// `G = (i omega + mu - Delta)^{-1}`, whatever the bath.
@@ -264,6 +263,27 @@ mod tests {
         }
     }
 
+    /// A solver that returns the given matrices as its Green's
+    /// function and as its self-energy, whatever the input.
+    struct Echo(Vec<DenseMat>);
+
+    impl ImpuritySolver for Echo {
+        fn solve(&self, _input: &ImpurityInput) -> Result<ImpurityOutput, Error> {
+            Ok(ImpurityOutput {
+                g_iw: self.0.clone(),
+                sigma_iw: self.0.clone(),
+                occupations: vec![0.5],
+                baths: vec![None],
+                matrix_bath: None,
+                g_omega: Vec::new(),
+                a_omega: Vec::new(),
+                sigma_omega: Vec::new(),
+                lehmann: None,
+                thermal: None,
+            })
+        }
+    }
+
     /// One spinless mode and the vanishing Weiss field at `n` Matsubara
     /// indices.
     fn start(n: usize) -> (Space, Vec<FactorId>, Vec<DenseMat>) {
@@ -278,35 +298,14 @@ mod tests {
         (space, ids, delta)
     }
 
-    /// The loop of two iterations holds two steps, the matrices of the
-    /// arrays of a step rebuild the arrays, and arrays that are not
-    /// those of matrices of one shape are refused.
-    #[test]
-    fn the_matrices_of_a_step_rebuild_its_arrays() {
-        let (t, mu, beta, n) = (1.0, 0.3, 10.0, 4);
-        let (space, ids, delta) = start(n);
-        let input = ImpurityInput {
-            omega: &[],
-            eta: 0.0,
-            bath: BathMethod::Grid,
-            space: &space,
-            modes: &ids,
-            delta_iw: &delta,
-            delta_tau: &[],
-            taus: &[],
-            grid: &[],
-            beta,
-            mu,
-            h_int: constant(Complex::ZERO),
-            mode: SolverMode::FullSpectrum,
-            ensemble: &[],
-        };
-        let opts = DmftOpts {
-            max_iter: 2,
-            ..DmftOpts::new()
-        };
-        let history = bethe_dmft(&input, t, &NonInteracting, &opts).expect("loop");
-        assert_eq!(history.steps.len(), 2);
+    /// The settings of a loop: `memory` earlier iterations remembered.
+    fn settings(mixing: f64, memory: usize) -> DmftOpts {
+        DmftOpts {
+            max_iter: 200,
+            tolerance: 1e-10,
+            mixing,
+            memory,
+        }
     }
 
     /// Whether two lists of matrices are those of one another, entry by
@@ -328,132 +327,6 @@ mod tests {
         };
         same(flat(found, false), flat(expected, false))
             && same(flat(found, true), flat(expected, true))
-    }
-
-    /// The Bethe lattice without interaction: the loop with a solver
-    /// that never sees a bath converges to the analytic solution
-    /// `G^{-1} = z + mu - t^2 G`, starting from the atomic limit.
-    #[test]
-    fn the_loop_without_bath_reaches_the_analytic_solution() {
-        let (t, mu, beta, n) = (1.0, 0.3, 10.0, 64);
-        let (space, ids, delta) = start(n);
-        let input = ImpurityInput {
-            omega: &[],
-            eta: 0.0,
-            bath: BathMethod::Grid,
-            space: &space,
-            modes: &ids,
-            delta_iw: &delta,
-            delta_tau: &[],
-            taus: &[],
-            grid: &[],
-            beta,
-            mu,
-            h_int: constant(Complex::ZERO),
-            mode: SolverMode::FullSpectrum,
-            ensemble: &[],
-        };
-        let history = bethe_dmft(&input, t, &NonInteracting, &DmftOpts::default()).expect("loop");
-        assert!(history.converged);
-        let last = history.steps.last().expect("a step");
-        assert!(last.residual <= 1e-10, "{}", last.residual);
-        let exact: Vec<DenseMat> = (0..n)
-            .map(|k| {
-                let mut matrix = DenseMat::zeros_shape(1, 1);
-                matrix.set(
-                    0,
-                    0,
-                    bethe_g(Complex::new(0.0, iomega(beta, k as i64)), mu, t),
-                );
-                matrix
-            })
-            .collect();
-        assert!(agrees(&last.g, &exact, 1e-10));
-        let weiss: Vec<DenseMat> = exact
-            .iter()
-            .map(|matrix| {
-                let mut out = DenseMat::zeros_shape(1, 1);
-                out.set(0, 0, matrix.get(0, 0).scale(t * t));
-                out
-            })
-            .collect();
-        assert!(agrees(&last.new_weiss, &weiss, 1e-10));
-        // the self-energy vanishes without interaction
-        assert!(agrees(&last.sigma, &delta, 1e-10));
-        // the iteration spirals in: its last step contracts
-        let steps = &history.steps;
-        assert!(steps[steps.len() - 2].residual > last.residual);
-    }
-
-    /// The analytic solution satisfies `G^{-1} = z + mu - t^2 G` on the
-    /// Matsubara axis and away from it, the Weiss field
-    /// `Delta = z + mu - G^{-1}` equals `t^2 G`, and `G` decays as
-    /// `1 / z`.
-    #[test]
-    fn the_analytic_solution_satisfies_its_equation() {
-        let mut points: Vec<Complex> = (0..40).map(|k| Complex::new(0.0, iomega(5.0, k))).collect();
-        points.extend([
-            Complex::new(0.3, 0.7),
-            Complex::new(-2.1, 0.05),
-            Complex::new(5.0, 0.0),
-            Complex::new(-1.0, 0.0),
-        ]);
-        for (mu, t) in [(0.0, 1.0), (0.3, 1.0), (-0.7, 2.0)] {
-            for &z in &points {
-                let g = bethe_g(z, mu, t);
-                let inverse = Complex::ONE / g;
-                let scale = 1.0 + inverse.abs();
-                assert!(
-                    (inverse - (z + Complex::from(mu) - g.scale(t * t))).abs() < 1e-13 * scale,
-                    "{z:?}: {g}"
-                );
-                let delta = bethe_delta(z, mu, t);
-                assert!((delta - g.scale(t * t)).abs() < 1e-13 * scale);
-                assert!((delta - (z + Complex::from(mu) - inverse)).abs() < 1e-13 * scale);
-            }
-            // `G = 1 / (z + mu - t^2 G)`: `G z` is `1 - mu / z` up to `1 / z^2`
-            let far = Complex::new(0.0, 1e6);
-            let decayed = bethe_g(far, mu, t) * far;
-            let leading = Complex::ONE - Complex::from(mu) / far;
-            assert!((decayed - leading).abs() < 1e-10);
-        }
-    }
-
-    /// On the real axis inside the band the two solutions have the same
-    /// modulus and the sign of the imaginary part of `z` alone tells
-    /// them apart: a positive zero, like the points just above the
-    /// axis, gives the retarded solution of a negative imaginary part
-    /// and a negative one the advanced solution, on both halves of the
-    /// band. Off the axis the imaginary part of `G` is opposite to
-    /// that of `z`, and the equation holds on the axis as well.
-    #[test]
-    fn the_branch_on_the_real_axis_is_set_by_the_sign_of_zero() {
-        let (mu, t) = (0.3, 1.0);
-        for re in [-1.5f64, -0.9, 0.0, 0.7, 1.5] {
-            assert!((re + mu).abs() < 2.0 * t, "inside the band");
-            let upper = bethe_g(Complex::new(re, 1e-9), mu, t);
-            let lower = bethe_g(Complex::new(re, -1e-9), mu, t);
-            let plus = bethe_g(Complex::new(re, 0.0), mu, t);
-            let minus = bethe_g(Complex::new(re, -0.0), mu, t);
-            assert!(upper.im < 0.0 && plus.im < 0.0, "{re} + 0i: {plus:?}");
-            assert!(lower.im > 0.0 && minus.im > 0.0, "{re} - 0i: {minus:?}");
-            assert!((plus - upper).abs() < 1e-7, "{re} + 0i against +1e-9i");
-            assert!((minus - lower).abs() < 1e-7, "{re} - 0i against -1e-9i");
-            for (z, g) in [
-                (Complex::new(re, 0.0), plus),
-                (Complex::new(re, -0.0), minus),
-            ] {
-                let inverse = Complex::ONE / g;
-                assert!((inverse - (z + Complex::from(mu) - g.scale(t * t))).abs() < 1e-13);
-            }
-        }
-        for k in 0..40 {
-            let z = Complex::new(0.0, iomega(5.0, k));
-            for (mu, t) in [(0.0f64, 1.0f64), (0.3, 1.0), (-0.7, 2.0)] {
-                let g = bethe_g(z, mu, t);
-                assert!(g.im < 0.0, "{z:?}: {g:?}");
-            }
-        }
     }
 
     /// With too few iterations the loop reports that it did not
@@ -488,25 +361,76 @@ mod tests {
         assert!(history.steps[2].residual > opts.tolerance);
     }
 
-    /// A solver that returns the given matrices as its Green's
-    /// function and as its self-energy, whatever the input.
-    struct Echo(Vec<DenseMat>);
-
-    impl ImpuritySolver for Echo {
-        fn solve(&self, _input: &ImpurityInput) -> Result<ImpurityOutput, Error> {
-            Ok(ImpurityOutput {
-                g_iw: self.0.clone(),
-                sigma_iw: self.0.clone(),
-                occupations: vec![0.5],
-                baths: vec![None],
-                matrix_bath: None,
-                g_omega: Vec::new(),
-                a_omega: Vec::new(),
-                sigma_omega: Vec::new(),
-                lehmann: None,
-                thermal: None,
-            })
+    /// A bath given directly stops the loop after one step: the Weiss
+    /// field of the step is the one of the bath, not the data of the
+    /// input, and the residual is the distance of `t^2 G` to it.
+    #[test]
+    fn a_star_bath_stops_the_loop_after_one_step() {
+        let (t, u, beta, n) = (1.0, 3.0, 20.0, 16);
+        let mu = u / 2.0;
+        let space = Space::new(vec![
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Up,
+            },
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Down,
+            },
+        ])
+        .expect("space");
+        let ids = [FactorId::new(0), FactorId::new(1)];
+        let levels = [vec![(-1.0, 0.5), (1.0, 0.5)], vec![(-1.0, 0.5), (1.0, 0.5)]];
+        let delta = vec![DenseMat::zeros_shape(2, 2); n];
+        let input = ImpurityInput {
+            omega: &[],
+            eta: 0.0,
+            bath: BathMethod::Star(&levels),
+            space: &space,
+            modes: &ids,
+            delta_iw: &delta,
+            delta_tau: &[],
+            taus: &[],
+            grid: &[],
+            beta,
+            mu,
+            h_int: Expr::new(
+                Complex::from(u),
+                vec![Elem::Number(ids[0]), Elem::Number(ids[1])],
+            ),
+            mode: SolverMode::FullSpectrum,
+            ensemble: &[],
+        };
+        let opts = DmftOpts {
+            max_iter: 20,
+            ..DmftOpts::new()
+        };
+        let history = bethe_dmft(&input, t, &FullSpectrumSolver, &opts).expect("loop");
+        assert_eq!(history.steps.len(), 1);
+        assert!(!history.converged);
+        let step = &history.steps[0];
+        let (seen, weiss) = (&step.weiss, &step.new_weiss);
+        assert_eq!(step.bath, 0.0);
+        let mut expected = 0.0f64;
+        for (k, (seen, weiss)) in seen.iter().zip(weiss).enumerate() {
+            let z = Complex::new(0.0, iomega(beta, k as i64));
+            for (a, star) in levels.iter().enumerate() {
+                let exact = star.iter().fold(Complex::ZERO, |acc, &(eps, w)| {
+                    acc + Complex::from(w) / (z - Complex::from(eps))
+                });
+                assert!((seen.get(a, a) - exact).abs() < 1e-12);
+                assert_eq!(seen.get(0, 1), Complex::ZERO);
+                let change = (weiss.get(a, a) - exact).abs() / (1.0 + exact.abs());
+                expected = expected.max(change);
+            }
         }
+        assert!(
+            (step.residual - expected).abs() < 1e-14,
+            "{} vs {expected}",
+            step.residual
+        );
     }
 
     /// A solver answering on no Matsubara index, or with a non-finite
@@ -660,33 +584,17 @@ mod tests {
         }
     }
 
-    /// A bath given directly stops the loop after one step: the Weiss
-    /// field of the step is the one of the bath, not the data of the
-    /// input, and the residual is the distance of `t^2 G` to it.
+    /// The loop of two iterations holds two steps, the matrices of the
+    /// arrays of a step rebuild the arrays, and arrays that are not
+    /// those of matrices of one shape are refused.
     #[test]
-    fn a_star_bath_stops_the_loop_after_one_step() {
-        let (t, u, beta, n) = (1.0, 3.0, 20.0, 16);
-        let mu = u / 2.0;
-        let space = Space::new(vec![
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Up,
-            },
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Down,
-            },
-        ])
-        .expect("space");
-        let ids = [FactorId::new(0), FactorId::new(1)];
-        let levels = [vec![(-1.0, 0.5), (1.0, 0.5)], vec![(-1.0, 0.5), (1.0, 0.5)]];
-        let delta = vec![DenseMat::zeros_shape(2, 2); n];
+    fn the_matrices_of_a_step_rebuild_its_arrays() {
+        let (t, mu, beta, n) = (1.0, 0.3, 10.0, 4);
+        let (space, ids, delta) = start(n);
         let input = ImpurityInput {
             omega: &[],
             eta: 0.0,
-            bath: BathMethod::Star(&levels),
+            bath: BathMethod::Grid,
             space: &space,
             modes: &ids,
             delta_iw: &delta,
@@ -695,49 +603,141 @@ mod tests {
             grid: &[],
             beta,
             mu,
-            h_int: Expr::new(
-                Complex::from(u),
-                vec![Elem::Number(ids[0]), Elem::Number(ids[1])],
-            ),
+            h_int: constant(Complex::ZERO),
             mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         let opts = DmftOpts {
-            max_iter: 20,
+            max_iter: 2,
             ..DmftOpts::new()
         };
-        let history = bethe_dmft(&input, t, &FullSpectrumSolver, &opts).expect("loop");
-        assert_eq!(history.steps.len(), 1);
-        assert!(!history.converged);
-        let step = &history.steps[0];
-        let (seen, weiss) = (&step.weiss, &step.new_weiss);
-        assert_eq!(step.bath, 0.0);
-        let mut expected = 0.0f64;
-        for (k, (seen, weiss)) in seen.iter().zip(weiss).enumerate() {
-            let z = Complex::new(0.0, iomega(beta, k as i64));
-            for (a, star) in levels.iter().enumerate() {
-                let exact = star.iter().fold(Complex::ZERO, |acc, &(eps, w)| {
-                    acc + Complex::from(w) / (z - Complex::from(eps))
-                });
-                assert!((seen.get(a, a) - exact).abs() < 1e-12);
-                assert_eq!(seen.get(0, 1), Complex::ZERO);
-                let change = (weiss.get(a, a) - exact).abs() / (1.0 + exact.abs());
-                expected = expected.max(change);
+        let history = bethe_dmft(&input, t, &NonInteracting, &opts).expect("loop");
+        assert_eq!(history.steps.len(), 2);
+    }
+
+    /// The Bethe lattice without interaction: the loop with a solver
+    /// that never sees a bath converges to the analytic solution
+    /// `G^{-1} = z + mu - t^2 G`, starting from the atomic limit.
+    #[test]
+    fn the_loop_without_bath_reaches_the_analytic_solution() {
+        let (t, mu, beta, n) = (1.0, 0.3, 10.0, 64);
+        let (space, ids, delta) = start(n);
+        let input = ImpurityInput {
+            omega: &[],
+            eta: 0.0,
+            bath: BathMethod::Grid,
+            space: &space,
+            modes: &ids,
+            delta_iw: &delta,
+            delta_tau: &[],
+            taus: &[],
+            grid: &[],
+            beta,
+            mu,
+            h_int: constant(Complex::ZERO),
+            mode: SolverMode::FullSpectrum,
+            ensemble: &[],
+        };
+        let history = bethe_dmft(&input, t, &NonInteracting, &DmftOpts::default()).expect("loop");
+        assert!(history.converged);
+        let last = history.steps.last().expect("a step");
+        assert!(last.residual <= 1e-10, "{}", last.residual);
+        let exact: Vec<DenseMat> = (0..n)
+            .map(|k| {
+                let mut matrix = DenseMat::zeros_shape(1, 1);
+                matrix.set(
+                    0,
+                    0,
+                    bethe_g(Complex::new(0.0, iomega(beta, k as i64)), mu, t),
+                );
+                matrix
+            })
+            .collect();
+        assert!(agrees(&last.g, &exact, 1e-10));
+        let weiss: Vec<DenseMat> = exact
+            .iter()
+            .map(|matrix| {
+                let mut out = DenseMat::zeros_shape(1, 1);
+                out.set(0, 0, matrix.get(0, 0).scale(t * t));
+                out
+            })
+            .collect();
+        assert!(agrees(&last.new_weiss, &weiss, 1e-10));
+        // the self-energy vanishes without interaction
+        assert!(agrees(&last.sigma, &delta, 1e-10));
+        // the iteration spirals in: its last step contracts
+        let steps = &history.steps;
+        assert!(steps[steps.len() - 2].residual > last.residual);
+    }
+
+    /// The analytic solution satisfies `G^{-1} = z + mu - t^2 G` on the
+    /// Matsubara axis and away from it, the Weiss field
+    /// `Delta = z + mu - G^{-1}` equals `t^2 G`, and `G` decays as
+    /// `1 / z`.
+    #[test]
+    fn the_analytic_solution_satisfies_its_equation() {
+        let mut points: Vec<Complex> = (0..40).map(|k| Complex::new(0.0, iomega(5.0, k))).collect();
+        points.extend([
+            Complex::new(0.3, 0.7),
+            Complex::new(-2.1, 0.05),
+            Complex::new(5.0, 0.0),
+            Complex::new(-1.0, 0.0),
+        ]);
+        for (mu, t) in [(0.0, 1.0), (0.3, 1.0), (-0.7, 2.0)] {
+            for &z in &points {
+                let g = bethe_g(z, mu, t);
+                let inverse = Complex::ONE / g;
+                let scale = 1.0 + inverse.abs();
+                assert!(
+                    (inverse - (z + Complex::from(mu) - g.scale(t * t))).abs() < 1e-13 * scale,
+                    "{z:?}: {g}"
+                );
+                let delta = bethe_delta(z, mu, t);
+                assert!((delta - g.scale(t * t)).abs() < 1e-13 * scale);
+                assert!((delta - (z + Complex::from(mu) - inverse)).abs() < 1e-13 * scale);
+            }
+            // `G = 1 / (z + mu - t^2 G)`: `G z` is `1 - mu / z` up to `1 / z^2`
+            let far = Complex::new(0.0, 1e6);
+            let decayed = bethe_g(far, mu, t) * far;
+            let leading = Complex::ONE - Complex::from(mu) / far;
+            assert!((decayed - leading).abs() < 1e-10);
+        }
+    }
+
+    /// On the real axis inside the band the two solutions have the same
+    /// modulus and the sign of the imaginary part of `z` alone tells
+    /// them apart: a positive zero, like the points just above the
+    /// axis, gives the retarded solution of a negative imaginary part
+    /// and a negative one the advanced solution, on both halves of the
+    /// band. Off the axis the imaginary part of `G` is opposite to
+    /// that of `z`, and the equation holds on the axis as well.
+    #[test]
+    fn the_branch_on_the_real_axis_is_set_by_the_sign_of_zero() {
+        let (mu, t) = (0.3, 1.0);
+        for re in [-1.5f64, -0.9, 0.0, 0.7, 1.5] {
+            assert!((re + mu).abs() < 2.0 * t, "inside the band");
+            let upper = bethe_g(Complex::new(re, 1e-9), mu, t);
+            let lower = bethe_g(Complex::new(re, -1e-9), mu, t);
+            let plus = bethe_g(Complex::new(re, 0.0), mu, t);
+            let minus = bethe_g(Complex::new(re, -0.0), mu, t);
+            assert!(upper.im < 0.0 && plus.im < 0.0, "{re} + 0i: {plus:?}");
+            assert!(lower.im > 0.0 && minus.im > 0.0, "{re} - 0i: {minus:?}");
+            assert!((plus - upper).abs() < 1e-7, "{re} + 0i against +1e-9i");
+            assert!((minus - lower).abs() < 1e-7, "{re} - 0i against -1e-9i");
+            for (z, g) in [
+                (Complex::new(re, 0.0), plus),
+                (Complex::new(re, -0.0), minus),
+            ] {
+                let inverse = Complex::ONE / g;
+                assert!((inverse - (z + Complex::from(mu) - g.scale(t * t))).abs() < 1e-13);
             }
         }
-        assert!(
-            (step.residual - expected).abs() < 1e-14,
-            "{} vs {expected}",
-            step.residual
-        );
-    }
-    /// The settings of a loop: `memory` earlier iterations remembered.
-    fn settings(mixing: f64, memory: usize) -> DmftOpts {
-        DmftOpts {
-            max_iter: 200,
-            tolerance: 1e-10,
-            mixing,
-            memory,
+        for k in 0..40 {
+            let z = Complex::new(0.0, iomega(5.0, k));
+            for (mu, t) in [(0.0f64, 1.0f64), (0.3, 1.0), (-0.7, 2.0)] {
+                let g = bethe_g(z, mu, t);
+                assert!(g.im < 0.0, "{z:?}: {g:?}");
+            }
         }
     }
 
