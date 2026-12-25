@@ -58,7 +58,7 @@
 //! `rusted::dense::eigh`. They stand in layers: a module uses the
 //! modules before it in its own layer and those of the layers below.
 //!
-//! * The base: `error`, `parallel`, `budget`, `grid`, `vector`,
+//! * The base: `error`, `parallel`, `budget`, `vector`,
 //!   `matsubara`, `dense` and `sparse`.
 //! * The domain: `basis` builds the Fock sectors, `atomic` the angular
 //!   momentum algebra, crystal fields, Coulomb tensors and atomic data,
@@ -142,9 +142,6 @@ pub mod error;
 /// Green's functions.
 pub mod greens;
 
-/// The uniform grids of the axes of the spectra and of the baths.
-pub mod grid;
-
 /// The impurity solvers: the full spectrum at a finite temperature, the
 /// lowest eigenpairs by Lanczos and the zero temperature, and the
 /// construction of the impurity with its bath.
@@ -182,9 +179,8 @@ pub mod realtime;
 /// estimates and the types of the call.
 pub mod sampling;
 
-/// The impurity solvers: the full spectrum at a finite temperature, the
-/// lowest eigenpairs by Lanczos and the zero temperature, and the
-/// Sparse matrices in the compressed sparse row format.
+/// The operations RustED adds to the `Csr` of Fir: the product with the
+/// rows shared among the threads and the Hermiticity check.
 pub mod sparse;
 
 /// X-ray absorption, RIXS and XPS: the sectors, the transition operators,
