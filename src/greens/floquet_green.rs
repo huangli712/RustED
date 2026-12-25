@@ -8,6 +8,7 @@
 //           the occupations
 //
 
+use crate::dense::MatrixExt;
 use std::f64::consts::TAU;
 
 use std::mem::size_of;
@@ -413,7 +414,7 @@ pub fn floquet_green(
         }
     }
     let total: f64 = (0..dim).map(|a| density.get(a, a).re).sum();
-    density = density.scale(Complex::from(1.0 / total));
+    density = density.scaled(Complex::from(1.0 / total));
     let weights: Vec<f64> = (0..dim).map(|a| density.get(a, a).re).collect();
     // the pairs of one multiplet of a density not zero
     let mut pairs: Vec<(usize, usize)> = Vec::new();
@@ -479,7 +480,7 @@ pub fn floquet_green(
     let scale = 1.0 / steps as f64;
     for mode in &mut micromotion {
         for matrix in mode.iter_mut() {
-            *matrix = matrix.scale(Complex::from(scale));
+            *matrix = matrix.scaled(Complex::from(scale));
         }
     }
     Ok(FloquetGreen {
@@ -731,6 +732,7 @@ impl FloquetGreen {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use crate::basis::Spin;
     use crate::diagonalization::{DiagOpts, diagonalize};
@@ -1063,7 +1065,7 @@ mod tests {
                     let product = parts[k]
                         .adjoint()
                         .matmul(&c.matmul(&parts[target as usize]));
-                    for (slot, value) in product.raw().iter().enumerate() {
+                    for (slot, value) in product.as_slice().iter().enumerate() {
                         data[slot] += *value;
                     }
                 }
@@ -1397,8 +1399,8 @@ mod tests {
         );
         let sambe = Sambe::new(
             &h0,
-            &c.adjoint().scale(Complex::from(amplitude)),
-            &c.scale(Complex::from(amplitude)),
+            &c.adjoint().scaled(Complex::from(amplitude)),
+            &c.scaled(Complex::from(amplitude)),
             ohm,
             12,
         );
@@ -1498,8 +1500,8 @@ mod tests {
         let (statics, p) = (whole(&space, &h0), whole(&space, &transfer()));
         let sambe = Sambe::new(
             &statics,
-            &p.adjoint().scale(Complex::from(a)),
-            &p.scale(Complex::from(a)),
+            &p.adjoint().scaled(Complex::from(a)),
+            &p.scaled(Complex::from(a)),
             ohm,
             12,
         );

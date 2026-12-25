@@ -101,7 +101,7 @@ impl SingleParticleGreen {
                     continue;
                 }
                 let mut acc = Complex::ZERO;
-                let line = &kernel.raw()[m * width..(m + 1) * width];
+                let line = &kernel.as_slice()[m * width..(m + 1) * width];
                 for (z, &column) in line.iter().zip(&columns) {
                     acc += z.scale(column);
                 }
@@ -189,7 +189,7 @@ impl SingleParticleGreen {
                 continue;
             };
             let width = cols.len();
-            for line in kernel.raw().chunks_exact(width) {
+            for line in kernel.as_slice().chunks_exact(width) {
                 let mut acc = Complex::ZERO;
                 for (z, &w) in line.iter().zip(cols) {
                     // a masked state has the weight zero
@@ -361,7 +361,7 @@ mod tests {
                 pair.kernels
                     .iter()
                     .flatten()
-                    .map(|k| k.raw().len())
+                    .map(|k| k.as_slice().len())
                     .sum::<usize>()
             })
             .sum();

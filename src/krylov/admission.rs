@@ -14,9 +14,9 @@ use std::cell::{Cell, RefCell};
 
 use fir::complex::Complex;
 
-use crate::error::Error;
+use fir::linalg::slice_norm;
 
-use crate::vector::norm;
+use crate::error::Error;
 
 use crate::krylov::eigensolver::{Eigenpairs, EigensolverOpts};
 
@@ -138,7 +138,7 @@ pub(super) fn validate(dim: usize, opts: &EigensolverOpts, caller: &str) -> Resu
                 start.len()
             )));
         }
-        if start.iter().any(|z| !z.is_finite()) || norm(start) == 0.0 {
+        if start.iter().any(|z| !z.is_finite()) || slice_norm(start) == 0.0 {
             return Err(refuse(
                 "the start vector must be finite and non-zero".to_owned(),
             ));

@@ -12,12 +12,14 @@ use std::sync::OnceLock;
 
 use fir::complex::Complex;
 
+use fir::linalg::slice_norm;
+
 use crate::dense::Matrix;
 use crate::error::Error;
 use crate::krylov::space::Krylov;
 
 use crate::dense::eigh;
-use crate::vector::{inner, norm, project, scale};
+use crate::vector::{inner, project, scale};
 
 /// A coupling below this many machine epsilons of the scale of the
 /// tridiagonal matrix ends the recursion: the basis spans an invariant
@@ -390,10 +392,10 @@ pub(crate) fn tridiagonalize_deflated(
     }
     // the start vector on the complement of the deflating vectors
     let mut first: Vec<Complex> = start.to_vec();
-    let whole = norm(start);
+    let whole = slice_norm(start);
     project(&mut first, deflate);
     project(&mut first, deflate);
-    let norm_start = norm(&first);
+    let norm_start = slice_norm(&first);
     if norm_start == 0.0 || (!deflate.is_empty() && norm_start <= DEFLATED * whole) {
         return Err(Error::InvalidInput(
             "tridiagonalize: the start vector must be finite and non-zero".to_owned(),
@@ -426,7 +428,7 @@ pub(crate) fn tridiagonalize_deflated(
         project(&mut w, &basis);
         project(&mut w, deflate);
         project(&mut w, deflate);
-        let beta = norm(&w);
+        let beta = slice_norm(&w);
         alphas.push(alpha);
         if beta <= BREAKDOWN * scale(alpha, betas.last()) {
             // an invariant subspace
@@ -513,7 +515,7 @@ pub(crate) fn tridiagonalize_free(
             start.len()
         )));
     }
-    let norm_start = norm(start);
+    let norm_start = slice_norm(start);
     if start.iter().any(|z| !z.is_finite()) || norm_start == 0.0 {
         return Err(Error::InvalidInput(
             "tridiagonalize_free: the start vector must be finite and non-zero".to_owned(),
@@ -536,7 +538,7 @@ pub(crate) fn tridiagonalize_free(
             previous.as_deref(),
             betas.last().copied(),
         );
-        let beta = norm(&w);
+        let beta = slice_norm(&w);
         alphas.push(alpha);
         steps += 1;
         if beta <= BREAKDOWN * scale(alpha, betas.last()) {
@@ -624,7 +626,7 @@ mod tests {
         for (n, real) in [(1, true), (2, false), (7, true), (12, false), (16, true)] {
             let a = hermitian(n, real, &mut rng);
             let b = start(n, &mut rng);
-            let norm_sqr = norm(&b).powi(2);
+            let norm_sqr = slice_norm(&b).powi(2);
             let matvec = product_by(&a);
             let krylov = tridiagonalize(n, &matvec, &b, n + 5).expect("tridiagonalize");
             assert_eq!(krylov.tridiag.alphas.len(), n);
@@ -700,7 +702,7 @@ mod tests {
         let (found, weights) = krylov.spectral_measure().expect("measure");
         assert_eq!(found.len(), 1);
         assert!((found[0] - values[3]).abs() < 1e-12);
-        assert!((weights[0] - norm(&b).powi(2)).abs() < 1e-12);
+        assert!((weights[0] - slice_norm(&b).powi(2)).abs() < 1e-12);
 
         let mut b = vec![Complex::ZERO; n];
         for (i, weight) in [(0, 0.7), (4, -1.3), (7, 0.9)] {
@@ -738,7 +740,7 @@ mod tests {
             let krylov = tridiagonalize(n, &matvec, &b, n).expect("tridiagonalize");
             let basis = &krylov.basis;
             for (i, q) in basis.iter().enumerate() {
-                assert!((norm(q) - 1.0).abs() < 1e-13);
+                assert!((slice_norm(q) - 1.0).abs() < 1e-13);
                 for (j, other) in basis.iter().enumerate().take(i) {
                     assert!(inner(other, q).abs() < 1e-13, "n = {n}: ({j}, {i})");
                 }
@@ -761,9 +763,9 @@ mod tests {
                     }
                 }
                 assert!(
-                    norm(&hq) < 1e-12 * scale,
+                    slice_norm(&hq) < 1e-12 * scale,
                     "n = {n}, the vector {j}: {}",
-                    norm(&hq)
+                    slice_norm(&hq)
                 );
             }
         }
@@ -855,7 +857,7 @@ mod tests {
     /// The three-term recurrence of `tridiagonalize_free`, the basis
     /// kept.
     fn explicit(dim: usize, matvec: &Product, start: &[Complex], m: usize) -> Explicit {
-        let norm_start = norm(start);
+        let norm_start = slice_norm(start);
         let m = m.min(dim);
         let mut v: Vec<Complex> = start.iter().map(|z| z.scale(norm_start.recip())).collect();
         let (mut basis, mut alphas, mut betas) = (Vec::new(), Vec::new(), Vec::new());
@@ -873,7 +875,7 @@ mod tests {
                     *x -= y.scale(beta);
                 }
             }
-            let beta = norm(&w);
+            let beta = slice_norm(&w);
             alphas.push(alpha);
             if beta <= BREAKDOWN * scale(alpha, betas.last()) || alphas.len() == m {
                 betas.push(0.0);
@@ -1289,11 +1291,11 @@ mod tests {
         for (x, &y) in next.iter_mut().zip(&stored.basis[18]) {
             *x -= y.scale(stored.tridiag.betas[18]);
         }
-        assert!((norm(&next) - free.terminal()).abs() < 1e-12);
+        assert!((slice_norm(&next) - free.terminal()).abs() < 1e-12);
         // it points to the twenty-first vector of the longer basis
         let longer = tridiagonalize(n, &matvec, &b, 21).expect("stored");
         let overlap = inner(&longer.basis[20], &next);
-        assert!((overlap.abs() - norm(&next)).abs() < 1e-12);
+        assert!((overlap.abs() - slice_norm(&next)).abs() < 1e-12);
 
         // a start vector in an invariant subspace of dimension three: the
         // first three coordinates of a block-diagonal matrix
@@ -1350,7 +1352,7 @@ mod tests {
                     && (theta - values[1]).abs() > 1e-6 * width)
         );
         let removed = |v: &Vec<Complex>| inner(v, &b).abs_sqr();
-        let kept = norm(&b).powi(2) - removed(&deflate[0]) - removed(&deflate[1]);
+        let kept = slice_norm(&b).powi(2) - removed(&deflate[0]) - removed(&deflate[1]);
         assert!((weights.iter().sum::<f64>() - kept).abs() < 1e-12);
 
         // without deflating vectors: `tridiagonalize` bit for bit

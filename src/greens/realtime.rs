@@ -108,6 +108,7 @@ impl SingleParticleGreen {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use crate::basis::{FactorId, Sector};
     use crate::dense::Matrix;

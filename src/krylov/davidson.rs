@@ -13,6 +13,7 @@ use std::f64;
 use std::mem::size_of;
 
 use fir::complex::Complex;
+use fir::linalg::slice_norm;
 use fir::rng::Xorshift64;
 
 use crate::dense::Matrix;
@@ -28,7 +29,7 @@ use crate::budget::{dense, ensure};
 use crate::dense::eigh;
 use crate::krylov::admission::{admit, complement, note_pass, retained, validate, verified};
 use crate::krylov::tridiagonal::image;
-use crate::vector::{inner, norm, normalize, project, random_unit};
+use crate::vector::{inner, normalize, project, random_unit};
 
 /// Smallest magnitude of a denominator `D - theta` of a Jacobi
 /// correction, this fraction of the range of the diagonal.
@@ -684,12 +685,12 @@ fn orthogonalized(
     basis: &[Vec<Complex>],
     others: &[Vec<Complex>],
 ) -> Option<Vec<Complex>> {
-    let before = norm(&v);
+    let before = slice_norm(&v);
     for group in [deflate, basis, others] {
         project(&mut v, group);
         project(&mut v, group);
     }
-    let after = norm(&v);
+    let after = slice_norm(&v);
     if before == 0.0 || after < COLLAPSE * before {
         return None;
     }

@@ -9,6 +9,7 @@
 use std::slice::from_ref;
 
 use fir::complex::Complex;
+use fir::linalg::slice_norm;
 use fir::rng::mix_seed;
 
 use crate::basis::Space;
@@ -22,7 +23,6 @@ use crate::greens::two_time::NAME;
 use crate::diagonalization::diagonalize_thermal;
 use crate::sampling::gaussian_start;
 use crate::thermal::canonical_tpq;
-use crate::vector::norm;
 
 /// The initial state as the evolution takes it.
 pub(super) struct Taken {
@@ -169,7 +169,7 @@ pub(super) fn taken(
                         state.len()
                     )));
                 }
-                if psi.iter().any(|z| !z.is_finite()) || norm(psi) == 0.0 {
+                if psi.iter().any(|z| !z.is_finite()) || slice_norm(psi) == 0.0 {
                     return Err(Error::InvalidInput(format!(
                         "{NAME}: every state must be finite and non-zero"
                     )));

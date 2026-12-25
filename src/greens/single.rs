@@ -34,7 +34,7 @@ fn hadamard_conj(a: &Matrix, b: &Matrix) -> Matrix {
 /// The `matrix` when it holds a non-zero element, `None` otherwise: a
 /// kernel of zeros is not kept.
 pub(super) fn kept(matrix: Matrix) -> Option<Matrix> {
-    (!matrix.raw().iter().all(|z| *z == Complex::ZERO)).then_some(matrix)
+    (!matrix.as_slice().iter().all(|z| *z == Complex::ZERO)).then_some(matrix)
 }
 
 /// The single-particle Lehmann representation of the thermal state

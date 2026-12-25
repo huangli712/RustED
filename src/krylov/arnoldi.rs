@@ -8,11 +8,13 @@
 
 use fir::complex::Complex;
 
+use fir::linalg::slice_norm;
+
 use crate::dense::Matrix;
 use crate::error::Error;
 
 use crate::krylov::tridiagonal::image;
-use crate::vector::{inner, norm};
+use crate::vector::inner;
 
 /// A direction left below this multiple of the norm of the vector it was
 /// taken from spans nothing new: the basis built so far is invariant.
@@ -126,7 +128,7 @@ where
             "arnoldi: the vector b must be finite and non-zero".to_owned(),
         ));
     }
-    let norm_b = norm(b);
+    let norm_b = slice_norm(b);
     if norm_b == 0.0 {
         return Err(Error::InvalidInput(
             "arnoldi: the vector b must be finite and non-zero".to_owned(),
@@ -143,7 +145,7 @@ where
         steps += 1;
         let mut w = image(&matvec, &v, "arnoldi")?;
         // the norm of the direction taken, the scale of the breakdown
-        let taken = norm(&w).max(f64::MIN_POSITIVE);
+        let taken = slice_norm(&w).max(f64::MIN_POSITIVE);
         // modified Gram-Schmidt, twice: the second pass adds what the
         // first one left in `w` to the entries
         for _ in 0..2 {
@@ -155,7 +157,7 @@ where
                 entries[i][steps - 1] += h;
             }
         }
-        let h = norm(&w);
+        let h = slice_norm(&w);
         if h <= BREAKDOWN * taken {
             // an invariant subspace: `residual` stays zero
             break;
@@ -207,7 +209,7 @@ fn solve_shifted(h: &Matrix, z: Complex, rhs: Complex) -> Result<Vec<Complex>, E
     }
     let mut y = vec![Complex::ZERO; k];
     y[0] = rhs;
-    let raw = work.raw_mut();
+    let raw = work.as_slice_mut();
     for col in 0..k.saturating_sub(1) {
         let (lead, below) = (raw[col * k + col], raw[(col + 1) * k + col]);
         if lead.abs() < below.abs() {
@@ -505,7 +507,7 @@ mod tests {
         for x in &mut b[..3] {
             *x = Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5);
         }
-        let scaled = a.scale(Complex::from(1e-15));
+        let scaled = a.scaled(Complex::from(1e-15));
         let z = Complex::new(0.3, 0.9).scale(1e-15);
         let factorization = arnoldi(6, product_by(&scaled), &b, 6).expect("the factorization");
         assert_eq!(
@@ -707,7 +709,7 @@ mod tests {
         }
         let mut y = vec![Complex::ZERO; k];
         y[0] = rhs;
-        let raw = work.raw_mut();
+        let raw = work.as_slice_mut();
         for col in 0..k {
             let pivot = (col..k)
                 .max_by(|&a, &b| raw[a * k + col].abs().total_cmp(&raw[b * k + col].abs()))

@@ -736,6 +736,7 @@ mod tests {
 
     use std::mem::size_of;
 
+    use fir::linalg::slice_norm;
     use fir::rng::Rng as _;
 
     use crate::basis::{Charge, Sector};
@@ -745,8 +746,6 @@ mod tests {
     use crate::models::{hubbard_chain, hubbard_cluster};
 
     use crate::testing::{hermitian, trap};
-
-    use crate::vector::norm;
 
     use super::super::eigensolver::DEFAULT_RESTARTS;
 
@@ -839,7 +838,7 @@ mod tests {
                 (found.eigenvalues()[i] - theta).abs() <= tol,
                 "eigenvalue {i}"
             );
-            assert!((norm(v) - 1.0).abs() < 1e-12);
+            assert!((slice_norm(v) - 1.0).abs() < 1e-12);
             let overlap = inner(reference, v).abs();
             assert!((overlap - 1.0).abs() < 1e-8, "vector {i}: {overlap}");
             let hv = matvec(v).expect("matvec");

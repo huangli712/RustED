@@ -10,6 +10,7 @@
 use std::mem::size_of;
 
 use fir::complex::Complex;
+use fir::linalg::slice_norm;
 use fir::math::max_abs_real;
 
 use crate::error::Error;
@@ -20,7 +21,6 @@ use crate::budget::VECTOR_BUDGET;
 use crate::budget::ensure;
 use crate::krylov::tridiagonal::vector_bytes;
 use crate::krylov::tridiagonalize_free;
-use crate::vector::norm;
 
 /// The numbers of Krylov vectors tried in turn when `krylov` is `0`.
 const LADDER: [usize; 5] = [16, 32, 64, 128, 256];
@@ -194,7 +194,7 @@ where
             v.len()
         )));
     }
-    if v.iter().any(|z| !z.is_finite()) || norm(v) == 0.0 {
+    if v.iter().any(|z| !z.is_finite()) || slice_norm(v) == 0.0 {
         return Err(Error::InvalidInput(
             "exp_iht: the start vector must be finite and non-zero".to_owned(),
         ));
@@ -289,7 +289,7 @@ fn attempt(
     times: &[f64],
     m: usize,
 ) -> Result<Attempt, Error> {
-    let start = norm(v);
+    let start = slice_norm(v);
     let tridiagonal = tridiagonalize_free(dim, matvec, v, m)?;
     let (values, vectors) = tridiagonal.eigen()?;
     let steps = values.len();
@@ -333,7 +333,7 @@ fn attempt(
         .collect();
     let norm_error = out
         .iter()
-        .map(|psi| (norm(psi) - start).abs())
+        .map(|psi| (slice_norm(psi) - start).abs())
         .fold(0.0, f64::max);
     Ok(Attempt {
         vectors: out,
@@ -534,14 +534,14 @@ mod tests {
             .map(|(&x, y)| (x - y).abs_sqr())
             .sum::<f64>()
             .sqrt()
-            / norm(v)
+            / slice_norm(v)
     }
 
     /// A random Hermitian matrix whose spectrum spans exactly `width`.
     fn spread(n: usize, width: f64, rng: &mut Xorshift64) -> Matrix {
         let a = hermitian(n, false, rng);
         let (values, _) = eigh(&a).expect("eigh");
-        a.scale(Complex::from(width / (values[n - 1] - values[0])))
+        a.scaled(Complex::from(width / (values[n - 1] - values[0])))
     }
 
     /// A pseudo-random vector of the unit norm.
@@ -549,7 +549,7 @@ mod tests {
         let mut v: Vec<Complex> = (0..n)
             .map(|_| Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5))
             .collect();
-        let factor = norm(&v).recip();
+        let factor = slice_norm(&v).recip();
         for x in v.iter_mut() {
             *x = x.scale(factor);
         }

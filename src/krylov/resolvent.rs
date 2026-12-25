@@ -8,6 +8,8 @@
 
 use fir::complex::Complex;
 
+use fir::linalg::slice_norm;
+
 use crate::error::Error;
 use crate::krylov::{Krylov, Product};
 
@@ -15,7 +17,6 @@ use crate::budget::ensure;
 use crate::krylov::tridiagonal::{image, vector_bytes};
 use crate::krylov::tridiagonalize;
 use crate::krylov::types::ResolventOpts;
-use crate::vector::norm;
 
 /// The number of Krylov vectors the resolvent starts with.
 const START: usize = 8;
@@ -51,7 +52,7 @@ where
 {
     let max = largest("resolvent", dim, b, opts)?;
     // a zero right-hand side has the zero solution
-    if norm(b) == 0.0 {
+    if slice_norm(b) == 0.0 {
         return Ok(zs.iter().map(|_| vec![Complex::ZERO; dim]).collect());
     }
     solve_with(&matvec, b, zs, opts.tolerance, max, solutions)
@@ -88,7 +89,7 @@ where
     F: Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
 {
     let max = largest("measure", dim, b, opts)?;
-    if norm(b) == 0.0 {
+    if slice_norm(b) == 0.0 {
         return Ok((Vec::new(), Vec::new()));
     }
     solve_with(&matvec, b, zs, opts.tolerance, max, |krylov, _| {
@@ -204,11 +205,11 @@ fn solve_with<R>(
                 .zip(&product)
                 .map(|((&b, &x), &hx)| b + hx - zs[*k] * x)
                 .collect();
-            let bound = norm(&residual) / zs[*k].im.abs();
-            if bound <= tolerance * norm(&x) {
+            let bound = slice_norm(&residual) / zs[*k].im.abs();
+            if bound <= tolerance * slice_norm(&x) {
                 done[*k] = Some(x);
             } else {
-                worst = worst.max(bound / norm(&x).max(f64::MIN_POSITIVE));
+                worst = worst.max(bound / slice_norm(&x).max(f64::MIN_POSITIVE));
             }
         }
         if done.iter().all(Option::is_some) {
@@ -246,7 +247,7 @@ mod tests {
         tolerance: f64,
         max: usize,
     ) -> Result<Vec<Vec<Complex>>, Error> {
-        if norm(b) == 0.0 {
+        if slice_norm(b) == 0.0 {
             return Ok(zs.iter().map(|_| vec![Complex::ZERO; b.len()]).collect());
         }
         solve_with(matvec, b, zs, tolerance, max, solutions)
@@ -340,8 +341,8 @@ mod tests {
         assert_eq!(solved.len(), zs.len());
         for (x, &z) in solved.iter().zip(&zs) {
             assert!(max_abs_diff_rel(x, &dense(&a, &b, z)) < 1e-12, "z = {z}");
-            let bound = norm(&residual(&a, &b, z, x)) / z.im.abs();
-            assert!(bound <= 1e-10 * norm(x), "z = {z}: {bound}");
+            let bound = slice_norm(&residual(&a, &b, z, x)) / z.im.abs();
+            assert!(bound <= 1e-10 * slice_norm(x), "z = {z}: {bound}");
         }
     }
 
@@ -554,14 +555,14 @@ mod tests {
         let solved = solve(&matvec, &b, &zs, 1e-6, n).expect("solve");
         for (x, &z) in solved.iter().zip(&zs) {
             let expected = dense(&a, &b, z);
-            let error = max_abs_diff_rel(x, &expected) * norm(&expected);
+            let error = max_abs_diff_rel(x, &expected) * slice_norm(&expected);
             // the residual of the solution, taken again by its definition
-            let bound = norm(&residual(&a, &b, z, x)) / gamma;
+            let bound = slice_norm(&residual(&a, &b, z, x)) / gamma;
             assert!(
-                error <= bound + 1e-12 * norm(&expected),
+                error <= bound + 1e-12 * slice_norm(&expected),
                 "z = {z}: {error} vs {bound}"
             );
-            assert!(bound <= 1e-6 * norm(x), "z = {z}");
+            assert!(bound <= 1e-6 * slice_norm(x), "z = {z}");
         }
     }
 

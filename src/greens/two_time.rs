@@ -11,6 +11,8 @@ use std::mem::size_of;
 
 use fir::complex::Complex;
 
+use fir::linalg::slice_norm;
+
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
@@ -25,7 +27,7 @@ use crate::budget::ensure;
 use crate::greens::starts::taken;
 use crate::krylov::exp_iht;
 use crate::sampling::jump_of;
-use crate::vector::{inner, norm};
+use crate::vector::inner;
 
 /// The name of the entry in the messages of its errors.
 pub(super) const NAME: &str = "evolve_two_time";
@@ -317,7 +319,7 @@ pub fn evolve_two_time(
                     .ket
                     .apply_with(NAME, psi, from_state, (image, &action))?;
                 // the image vanishes: so does every correlator of the column
-                if norm(&y) == 0.0 {
+                if slice_norm(&y) == 0.0 {
                     continue;
                 }
                 let last = (m + tau).min(recorded - 1);
@@ -513,6 +515,7 @@ fn advance(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use fir::rng::{Rng as _, Xorshift64};
 

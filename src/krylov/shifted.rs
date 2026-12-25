@@ -9,6 +9,8 @@
 
 use fir::complex::Complex;
 
+use fir::linalg::slice_norm;
+
 use crate::error::Error;
 use crate::krylov::arnoldi::Arnoldi;
 
@@ -17,7 +19,6 @@ use crate::budget::VECTOR_BUDGET;
 use crate::budget::{dense, ensure};
 use crate::krylov::arnoldi::arnoldi;
 use crate::krylov::tridiagonal::{image, vector_bytes};
-use crate::vector::norm;
 
 /// The number of Krylov vectors the shifted solves start with.
 const START: usize = 8;
@@ -139,7 +140,7 @@ where
     };
     let mut m = if opts.krylov == 0 { START } else { opts.krylov }.min(dim);
     ensure(bytes(m, zs.len(), dim), opts.budget)?;
-    let norm_b = norm(b);
+    let norm_b = slice_norm(b);
     let mut done: Vec<Option<(Vec<Complex>, f64)>> = zs.iter().map(|_| None).collect();
     let mut steps = 0;
     loop {
@@ -163,7 +164,7 @@ where
                 .zip(&product)
                 .map(|((&b, &x), &hx)| b + hx - zs[k] * x)
                 .collect();
-            let found = norm(&residual);
+            let found = slice_norm(&residual);
             if found <= opts.tolerance * norm_b {
                 done[k] = Some((x, found));
             } else {
