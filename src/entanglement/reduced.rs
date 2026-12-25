@@ -22,10 +22,12 @@ use crate::blocks::check_block;
 use crate::budget::{dense, ensure};
 use crate::ops::constant;
 
-/// One factor of the space on its way from the states of the whole
-/// space to the system and the environment.
+/// The layout of one factor of the space: where its bits lie in a
+/// state, how many levels it has, the side of the bipartition it
+/// belongs to, and the environment modes below it for the sign of the
+/// fermions.
 #[derive(Clone, Copy)]
-struct Piece {
+struct FactorLayout {
     /// Offset of the lowest bit of the factor.
     offset: u32,
 
@@ -48,25 +50,25 @@ struct Piece {
 
 /// The factors of a space split into the system and the environment,
 /// the factors of each side being taken in the order of their bits.
-struct Split {
+struct Bipartition {
     /// The factors in the order of their bits.
-    pieces: Vec<Piece>,
+    factors: Vec<FactorLayout>,
 
     /// Dimension of the system.
-    system: usize,
+    system_dim: usize,
 
     /// Dimension of the environment.
-    environment: usize,
+    environment_dim: usize,
 }
 
-impl Split {
-    /// The split of the `space` by the `system` factors, taken in the
-    /// order of their bits whatever the order of `system`.
+impl Bipartition {
+    /// The bipartition of the `space` by the `system` factors, taken in
+    /// the order of their bits whatever the order of `system`.
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` without a factor in the system or
     /// with a factor outside the space.
-    fn new(space: &Space, system: &[FactorId]) -> Result<Split, Error> {
+    fn new(space: &Space, system: &[FactorId]) -> Result<Bipartition, Error> {
         if system.is_empty() {
             return Err(Error::InvalidInput(
                 "partial trace: at least one factor in the system".to_owned(),
@@ -77,7 +79,7 @@ impl Split {
                 "partial trace: a factor of the system is outside the space".to_owned(),
             ));
         }
-        let mut pieces = Vec::with_capacity(space.n_factors());
+        let mut factors = Vec::with_capacity(space.n_factors());
         for index in 0..space.n_factors() {
             let id = FactorId::new(index);
             let (levels, fermion) = match space.factor(id) {
@@ -85,7 +87,7 @@ impl Split {
                 Factor::Boson { n_max, .. } => (n_max + 1, false),
                 Factor::Spin { s2, .. } => (s2 + 1, false),
             };
-            pieces.push(Piece {
+            factors.push(FactorLayout {
                 offset: space.bit_offset(id),
                 mask: (1u128 << space.bit_width(id)) - 1,
                 levels,
@@ -94,32 +96,32 @@ impl Split {
                 below: 0,
             });
         }
-        pieces.sort_by_key(|piece| piece.offset);
+        factors.sort_by_key(|factor| factor.offset);
         // the sign of the fermions: a mode of the system moved to the
         // low bits crosses the environment modes below it
         let mut crossed = 0u128;
-        for piece in &mut pieces {
-            if piece.fermion {
-                if piece.system {
-                    piece.below = crossed;
+        for factor in &mut factors {
+            if factor.fermion {
+                if factor.system {
+                    factor.below = crossed;
                 } else {
-                    crossed |= 1 << piece.offset;
+                    crossed |= 1 << factor.offset;
                 }
             }
         }
         let dimension = |system: bool| {
-            pieces
+            factors
                 .iter()
-                .filter(|piece| piece.system == system)
-                .map(|piece| piece.levels)
+                .filter(|factor| factor.system == system)
+                .map(|factor| factor.levels)
                 .product::<usize>()
         };
-        let system = dimension(true);
-        let environment = dimension(false);
-        Ok(Split {
-            pieces,
-            system,
-            environment,
+        let system_dim = dimension(true);
+        let environment_dim = dimension(false);
+        Ok(Bipartition {
+            factors,
+            system_dim,
+            environment_dim,
         })
     }
 
@@ -132,17 +134,17 @@ impl Split {
         let (mut a, mut b) = (0, 0);
         let (mut stride_a, mut stride_b) = (1, 1);
         let mut parity = 0u32;
-        for piece in &self.pieces {
-            let value = ((state >> piece.offset) & piece.mask) as usize;
-            if piece.system {
+        for factor in &self.factors {
+            let value = ((state >> factor.offset) & factor.mask) as usize;
+            if factor.system {
                 a += value * stride_a;
-                stride_a *= piece.levels;
-                if piece.fermion && value == 1 {
-                    parity ^= (state & piece.below).count_ones() & 1;
+                stride_a *= factor.levels;
+                if factor.fermion && value == 1 {
+                    parity ^= (state & factor.below).count_ones() & 1;
                 }
             } else {
                 b += value * stride_b;
-                stride_b *= piece.levels;
+                stride_b *= factor.levels;
             }
         }
         (a, b, if parity == 0 { 1.0 } else { -1.0 })
@@ -155,19 +157,19 @@ impl Split {
     /// positions are dense also when a factor has a number of levels
     /// that is not a power of two.
     fn table(&self, dim: usize) -> Vec<Vec<(State, usize, f64)>> {
-        let mut table = vec![vec![(0, 0usize, 0.0f64); self.environment]; self.system];
+        let mut table = vec![vec![(0, 0usize, 0.0f64); self.environment_dim]; self.system_dim];
         // the digits of the packed state, by factor in the order of the bits
-        let mut digits = vec![0usize; self.pieces.len()];
+        let mut digits = vec![0usize; self.factors.len()];
         for position in 0..dim {
             let mut state: State = 0;
-            for (piece, &value) in self.pieces.iter().zip(&digits) {
-                state |= (value as State) << piece.offset;
+            for (factor, &value) in self.factors.iter().zip(&digits) {
+                state |= (value as State) << factor.offset;
             }
             let (a, b, sign) = self.split(state);
             table[a][b] = (state, position, sign);
-            for (piece, digit) in self.pieces.iter().zip(&mut digits) {
+            for (factor, digit) in self.factors.iter().zip(&mut digits) {
                 *digit += 1;
-                if *digit < piece.levels {
+                if *digit < factor.levels {
                     break;
                 }
                 *digit = 0;
@@ -180,7 +182,7 @@ impl Split {
 /// A block basis with the transform of its projection materialized: the
 /// amplitudes given on the block are read on the states of the whole
 /// space from it.
-struct Lifted<'a> {
+struct LiftedBasis<'a> {
     /// The basis.
     basis: &'a BlockBasis,
 
@@ -188,17 +190,17 @@ struct Lifted<'a> {
     transform: Option<&'a DenseMat>,
 }
 
-impl<'a> Lifted<'a> {
+impl<'a> LiftedBasis<'a> {
     /// The `basis` with the transform of its projection materialized.
     ///
     /// # Errors
     /// Returns the errors of `Projection::materialize`.
-    fn new(basis: &'a BlockBasis) -> Result<Lifted<'a>, Error> {
+    fn new(basis: &'a BlockBasis) -> Result<LiftedBasis<'a>, Error> {
         let transform = match basis {
             BlockBasis::Fock(_) => None,
             BlockBasis::Projected(projection) => Some(projection.materialize()?),
         };
-        Ok(Lifted { basis, transform })
+        Ok(LiftedBasis { basis, transform })
     }
 
     /// The amplitude of the column `column` of the state `psi`, given on
@@ -235,9 +237,9 @@ pub fn partial_trace(space: &Space, system: &[FactorId], op: &DenseMat) -> Resul
             op.ncols()
         )));
     }
-    let split = Split::new(space, system)?;
-    let table = split.table(dim);
-    let mut out = DenseMat::zeros_shape(split.system, split.system);
+    let bipartition = Bipartition::new(space, system)?;
+    let table = bipartition.table(dim);
+    let mut out = DenseMat::zeros_shape(bipartition.system_dim, bipartition.system_dim);
     for (row, states) in table.iter().enumerate() {
         for (column, others) in table.iter().enumerate() {
             let mut acc = Complex::ZERO;
@@ -254,17 +256,17 @@ pub fn partial_trace(space: &Space, system: &[FactorId], op: &DenseMat) -> Resul
 /// column `column` of `psi`, given on the lifted `basis`, weighted by
 /// `weight`.
 fn accumulate(
-    split: &Split,
+    bipartition: &Bipartition,
     table: &[Vec<(State, usize, f64)>],
     out: &mut DenseMat,
     weight: f64,
-    basis: &Lifted<'_>,
+    basis: &LiftedBasis<'_>,
     psi: &DenseMat,
     column: usize,
 ) {
     // `m[a][b]`: the amplitude on the state of the system index `a` and
     // of the environment index `b`, signed
-    let mut m = vec![vec![Complex::ZERO; split.environment]; split.system];
+    let mut m = vec![vec![Complex::ZERO; bipartition.environment_dim]; bipartition.system_dim];
     for (a, row) in m.iter_mut().enumerate() {
         for (b, slot) in row.iter_mut().enumerate() {
             let (state, _, sign) = table[a][b];
@@ -272,8 +274,8 @@ fn accumulate(
         }
     }
     // `rho_A += weight m m^dag`
-    for a in 0..split.system {
-        for c in 0..split.system {
+    for a in 0..bipartition.system_dim {
+        for c in 0..bipartition.system_dim {
             let mut acc = Complex::ZERO;
             for (x, y) in m[a].iter().zip(&m[c]) {
                 acc += *x * y.conj();
@@ -299,9 +301,9 @@ pub fn reduced_ensemble(
     system: &[FactorId],
     states: &[(f64, &BlockBasis, &DenseMat)],
 ) -> Result<DenseMat, Error> {
-    let split = Split::new(space, system)?;
-    let table = split.table(space.dim());
-    let mut out = DenseMat::zeros_shape(split.system, split.system);
+    let bipartition = Bipartition::new(space, system)?;
+    let table = bipartition.table(space.dim());
+    let mut out = DenseMat::zeros_shape(bipartition.system_dim, bipartition.system_dim);
     for &(weight, basis, psi) in states {
         check_block(basis, "reduced_ensemble")?;
         if psi.nrows() != basis.len() {
@@ -311,9 +313,9 @@ pub fn reduced_ensemble(
                 basis.len()
             )));
         }
-        let lifted = Lifted::new(basis)?;
+        let lifted = LiftedBasis::new(basis)?;
         for column in 0..psi.ncols() {
-            accumulate(&split, &table, &mut out, weight, &lifted, psi, column);
+            accumulate(&bipartition, &table, &mut out, weight, &lifted, psi, column);
         }
     }
     Ok(out)
@@ -352,7 +354,7 @@ pub fn reduced_pure_state(
             basis.len()
         )));
     }
-    let split = Split::new(space, system)?;
+    let bipartition = Bipartition::new(space, system)?;
     let sector = basis.sector();
     // the reduced matrix with the workspace of the eigendecomposition
     // it is taken for, and the list of the states of the sector: billed
@@ -360,7 +362,12 @@ pub fn reduced_pure_state(
     let entry = sector
         .len()
         .saturating_mul(size_of::<(usize, usize, Complex)>());
-    let bytes = dense(split.system, split.system, EIGH_COPIES + 1).saturating_add(entry);
+    let bytes = dense(
+        bipartition.system_dim,
+        bipartition.system_dim,
+        EIGH_COPIES + 1,
+    )
+    .saturating_add(entry);
     ensure(bytes, DENSE_BUDGET)?;
     // the amplitudes on the states of the sector: those of the block on
     // a Fock block, the block lifted on a projected one
@@ -377,7 +384,7 @@ pub fn reduced_pure_state(
         .iter()
         .enumerate()
         .map(|(position, &state)| {
-            let (a, b, sign) = split.split(state);
+            let (a, b, sign) = bipartition.split(state);
             let amplitude = match &lifted {
                 None => psi[position],
                 Some(amplitudes) => amplitudes[position],
@@ -386,7 +393,7 @@ pub fn reduced_pure_state(
         })
         .collect();
     listed.sort_unstable_by_key(|&(b, _, _)| b);
-    let mut out = DenseMat::zeros_shape(split.system, split.system);
+    let mut out = DenseMat::zeros_shape(bipartition.system_dim, bipartition.system_dim);
     // `rho_A += m m^dag` over the states of one configuration of the
     // environment
     for group in listed.chunk_by(|x, y| x.0 == y.0) {
@@ -408,14 +415,22 @@ pub fn reduced_pure_state(
 /// of a structured projection of a block exceeds the budget of 2 GiB.
 pub fn reduced_thermal(system: &[FactorId], state: &ThermalState) -> Result<DenseMat, Error> {
     let diagonalized = state.diagonalized();
-    let split = Split::new(&diagonalized.space, system)?;
-    let table = split.table(diagonalized.space.dim());
-    let mut out = DenseMat::zeros_shape(split.system, split.system);
+    let bipartition = Bipartition::new(&diagonalized.space, system)?;
+    let table = bipartition.table(diagonalized.space.dim());
+    let mut out = DenseMat::zeros_shape(bipartition.system_dim, bipartition.system_dim);
     for (index, block) in diagonalized.blocks().iter().enumerate() {
-        let lifted = Lifted::new(&block.basis)?;
+        let lifted = LiftedBasis::new(&block.basis)?;
         for (k, &weight) in state.weights(index).iter().enumerate() {
             if weight != 0.0 {
-                accumulate(&split, &table, &mut out, weight, &lifted, &block.evecs, k);
+                accumulate(
+                    &bipartition,
+                    &table,
+                    &mut out,
+                    weight,
+                    &lifted,
+                    &block.evecs,
+                    k,
+                );
             }
         }
     }
