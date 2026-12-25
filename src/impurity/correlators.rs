@@ -11,7 +11,7 @@ use std::cell::Cell;
 
 use fir::complex::Complex;
 
-use fir::linalg::slice_norm;
+use fir::linalg::{slice_dotc, slice_norm};
 
 use crate::basis::{FactorId, Sector, Space};
 use crate::blocks::BlockBasis;
@@ -25,7 +25,6 @@ use crate::diagonalization::enumerate_by_weight;
 use crate::impurity::conserved::seed;
 use crate::krylov::arnoldi_resolvent;
 use crate::ops::apply_elem;
-use crate::vector::inner;
 
 /// What `correlators` returns: `G` on the Matsubara points, `G` on the
 /// points of the real axis, the occupations of the modes and the report
@@ -241,8 +240,11 @@ pub(super) fn correlators(
                     }
                     // `q(zeta) = <partner | x(zeta)>` from the start `s`
                     for (a, partner) in &own {
-                        let q: Vec<Complex> =
-                            found.solutions.iter().map(|x| inner(partner, x)).collect();
+                        let q: Vec<Complex> = found
+                            .solutions
+                            .iter()
+                            .map(|x| slice_dotc(partner, x))
+                            .collect();
                         for k in 0..count + points {
                             let (plus, minus, conjugate, anticonjugate) = indices(k);
                             if add {

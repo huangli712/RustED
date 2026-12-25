@@ -11,7 +11,7 @@ use std::mem::size_of;
 
 use fir::complex::Complex;
 
-use fir::linalg::slice_norm;
+use fir::linalg::{slice_dotc, slice_norm};
 
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
@@ -27,7 +27,6 @@ use crate::budget::ensure;
 use crate::greens::starts::taken;
 use crate::krylov::exp_iht;
 use crate::sampling::jump_of;
-use crate::vector::inner;
 
 /// The name of the entry in the messages of its errors.
 pub(super) const NAME: &str = "evolve_two_time";
@@ -335,7 +334,7 @@ pub fn evolve_two_time(
                     let from_image = matches!(image, BlockBasis::Projected(_)).then_some(place);
                     for &(p, ref bra) in &group.bras {
                         let back = bra.apply_with(NAME, &y, from_image, home)?;
-                        let value = inner(&kept[n], &back);
+                        let value = slice_dotc(&kept[n], &back);
                         sum[p][n][m - first(n)] += value.scale(*weight);
                         if spread {
                             squares[p][n][m - first(n)] += value.abs().powi(2);
@@ -618,7 +617,7 @@ mod tests {
     fn traced(op: &Matrix, states: &[(f64, Vec<Complex>)]) -> Complex {
         states
             .iter()
-            .map(|&(w, ref phi)| Complex::from(w) * inner(phi, &applied(op, phi)))
+            .map(|&(w, ref phi)| Complex::from(w) * slice_dotc(phi, &applied(op, phi)))
             .sum()
     }
 

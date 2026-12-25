@@ -11,6 +11,8 @@ use std::collections::BTreeMap;
 
 use fir::complex::Complex;
 
+use fir::linalg::slice_dotc;
+
 use crate::basis::{Factor, FactorId, Space};
 use crate::blocks::BlockBasis;
 use crate::dense::Matrix;
@@ -31,7 +33,7 @@ use crate::budget::dense;
 use crate::diagonalization::diagonalize_thermal;
 use crate::krylov::tridiagonalize;
 use crate::sampling::{admitted, check_krylov, check_whole, jump_of};
-use crate::vector::{inner, project};
+use crate::vector::project;
 
 use crate::greens::single::kept;
 
@@ -237,7 +239,7 @@ pub fn lehmann_low(
                 // in: what is left of it goes through a Krylov space
                 let mut rest = v.clone();
                 project(&mut rest, &low.evecs);
-                let (whole, left) = (inner(v, v).re, inner(&rest, &rest).re);
+                let (whole, left) = (slice_dotc(v, v).re, slice_dotc(&rest, &rest).re);
                 let dim = target.basis.len();
                 let krylov = opts.krylov.min(dim);
                 let mut cols: Vec<f64> = Vec::new();
@@ -260,8 +262,11 @@ pub fn lehmann_low(
                         let mut other = w.clone();
                         project(&mut other, &low.evecs);
                         // `w` on the basis of `v`, then on the Ritz vectors
-                        let on_basis: Vec<Complex> =
-                            reached.basis().iter().map(|q| inner(q, &other)).collect();
+                        let on_basis: Vec<Complex> = reached
+                            .basis()
+                            .iter()
+                            .map(|q| slice_dotc(q, &other))
+                            .collect();
                         let on_ritz: Vec<Complex> = (0..theta.len())
                             .map(|j| {
                                 on_basis
@@ -294,7 +299,7 @@ pub fn lehmann_low(
                     let mut values: Vec<Complex> = low
                         .evecs
                         .iter()
-                        .map(|r| inner(r, v).conj() * inner(r, w))
+                        .map(|r| slice_dotc(r, v).conj() * slice_dotc(r, w))
                         .collect();
                     if let Some(extra) = extras.get(i) {
                         values.extend_from_slice(extra);
