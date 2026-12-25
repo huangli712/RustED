@@ -13,7 +13,6 @@ mod operators;
 mod path;
 mod rixs;
 mod rixs_lanczos;
-mod rixs_transient;
 mod rotation;
 mod sectors;
 mod transient;
@@ -34,9 +33,8 @@ pub use xas::XasOpts;
 pub use xps::XpsOpts;
 
 pub use operators::{incoming_operators, outgoing_operators};
-pub use rixs::rixs;
+pub use rixs::{rixs, rixs_transient};
 pub use rixs_lanczos::rixs_lanczos;
-pub use rixs_transient::rixs_transient;
 pub use rotation::{rotated_light, rotated_scattering, rotation_from_axes, rotation_zyz};
 pub use sectors::spectroscopy_sectors;
 pub use vibronic::{franck_condon, xas_vibronic};
