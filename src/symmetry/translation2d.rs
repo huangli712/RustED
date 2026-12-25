@@ -351,7 +351,7 @@ mod tests {
 
     use fir::linalg::DenseMat;
     use fir::math::{max_abs_diff, max_abs_diff_real};
-    use fir::rng::{Rng as _, Xorshift64};
+    use fir::rng::{Rng, Xorshift64};
 
     use crate::basis::{Charge, Spin};
     use crate::blocks::BlockBasis;

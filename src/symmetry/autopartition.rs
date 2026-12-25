@@ -361,7 +361,7 @@ mod tests {
 
     use std::collections::BTreeSet;
 
-    use fir::rng::{Rng as _, Xorshift64};
+    use fir::rng::{Rng, Xorshift64};
 
     use crate::basis::{Charge, Spin};
     use crate::diagonalization::DiagOpts;

@@ -11,7 +11,7 @@ use std::f64::consts::TAU;
 use std::mem::size_of;
 
 use fir::complex::Complex;
-use fir::rng::{Rng as _, Xorshift64};
+use fir::rng::{Rng, Xorshift64};
 
 use fir::linalg::slice_normalize;
 use fir::rng::mix_seed;
