@@ -8,9 +8,9 @@
 
 use crate::dense::MatrixExt;
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::correlation::types::NonlinearResponse;
-use crate::dense::Matrix;
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::ops::Expr;
@@ -35,7 +35,7 @@ const ORDERS: [&str; 3] = ["first", "second", "third"];
 /// blocks the operator does not join.
 struct Between {
     /// Per block of origin, per target, the matrix or `None`.
-    blocks: Vec<Vec<Option<Matrix>>>,
+    blocks: Vec<Vec<Option<DenseMat>>>,
 }
 
 impl Between {
@@ -50,7 +50,7 @@ impl Between {
     /// Returns the errors of `Diagonalized::connect`.
     fn of(diag: &Diagonalized, op: &Expr) -> Result<Between, Error> {
         let count = diag.blocks().len();
-        let mut blocks: Vec<Vec<Option<Matrix>>> = vec![vec![None; count]; count];
+        let mut blocks: Vec<Vec<Option<DenseMat>>> = vec![vec![None; count]; count];
         for (from, targets) in blocks.iter_mut().enumerate() {
             for (to, matrix) in diag.connect(op, from, 0.0)? {
                 targets[to] = Some(matrix);
@@ -141,13 +141,13 @@ impl Nested<'_> {
             // the last operator on the unit vectors: the columns of
             // its matrices, both phases of its time applied at once
             let &(last, time) = list.last().expect("a product of operators");
-            let mut work: Vec<Option<Matrix>> = vec![None; count];
+            let mut work: Vec<Option<DenseMat>> = vec![None; count];
             for (to, part) in last.blocks[origin].iter().enumerate() {
                 let Some(part) = part else {
                     continue;
                 };
                 let energies = &self.diag.blocks()[to].evals;
-                let mut product = Matrix::zeros_shape(part.nrows(), states.len());
+                let mut product = DenseMat::zeros_shape(part.nrows(), states.len());
                 for (column, &n) in states.iter().enumerate() {
                     let back = self.phase(block.evals[n], time);
                     for (m, &energy) in energies.iter().enumerate() {
@@ -181,8 +181,8 @@ impl Nested<'_> {
         &self,
         operator: &Between,
         time: f64,
-        mut work: Vec<Option<Matrix>>,
-    ) -> Vec<Option<Matrix>> {
+        mut work: Vec<Option<DenseMat>>,
+    ) -> Vec<Option<DenseMat>> {
         // `e^{-i H time}`: a component takes the phase of the energy
         // of its state
         for (from, part) in work.iter_mut().enumerate() {
@@ -199,7 +199,7 @@ impl Nested<'_> {
             }
         }
         // the operator: every block into the blocks it joins
-        let mut next: Vec<Option<Matrix>> = vec![None; work.len()];
+        let mut next: Vec<Option<DenseMat>> = vec![None; work.len()];
         for (from, part) in work.iter().enumerate() {
             let Some(w) = part else {
                 continue;
@@ -499,7 +499,7 @@ mod tests {
     }
 
     /// The dense matrix of the operator on the whole space.
-    fn whole_matrix(space: &Space, op: &Expr) -> Matrix {
+    fn whole_matrix(space: &Space, op: &Expr) -> DenseMat {
         let whole = Sector::new(space, &[]).expect("the whole space");
         op.assemble(space, &whole, &whole, 0.0)
             .expect("the dense operator")
@@ -507,18 +507,18 @@ mod tests {
 
     /// The operator in the eigenbasis `V` of the Hamiltonian,
     /// `V^dag O V`.
-    fn in_eigenbasis(vectors: &Matrix, op: &Matrix) -> Matrix {
+    fn in_eigenbasis(vectors: &DenseMat, op: &DenseMat) -> DenseMat {
         vectors.adjoint().matmul(op).matmul(vectors)
     }
 
     /// `e^{i H time} O e^{-i H time}` in the eigenbasis of the
     /// energies `values`.
-    fn at(op: &Matrix, values: &[f64], time: f64) -> Matrix {
+    fn at(op: &DenseMat, values: &[f64], time: f64) -> DenseMat {
         let phases: Vec<Complex> = values
             .iter()
             .map(|&energy| Complex::from_polar(1.0, energy * time))
             .collect();
-        let mut out = Matrix::zeros_shape(op.nrows(), op.ncols());
+        let mut out = DenseMat::zeros_shape(op.nrows(), op.ncols());
         for m in 0..op.nrows() {
             for n in 0..op.ncols() {
                 out.set(m, n, op.get(m, n) * phases[m] * phases[n].conj());
@@ -528,7 +528,7 @@ mod tests {
     }
 
     /// `x - y`.
-    fn difference(x: &Matrix, y: &Matrix) -> Matrix {
+    fn difference(x: &DenseMat, y: &DenseMat) -> DenseMat {
         let mut out = x.clone();
         for (slot, &value) in out.as_slice_mut().iter_mut().zip(y.as_slice()) {
             *slot -= value;
@@ -541,7 +541,7 @@ mod tests {
     /// O e^{-i H T}`, the nested commutators as matrix products, the
     /// average the trace against the diagonal density matrix, `i^n` in
     /// front.
-    fn literal(h: &Matrix, a: &Matrix, b: &Matrix, beta: f64, g: &[f64]) -> Complex {
+    fn literal(h: &DenseMat, a: &DenseMat, b: &DenseMat, beta: f64, g: &[f64]) -> Complex {
         let (values, vectors) = eigh(h).expect("the eigenvalues");
         let (a, b) = (in_eigenbasis(&vectors, a), in_eigenbasis(&vectors, b));
         let order = g.len();
@@ -596,7 +596,7 @@ mod tests {
 
     /// A value of `nonlinear_response` against the definition `literal`
     /// takes on the same point, to `1e-12`, and not vanishing.
-    fn near(h: &Matrix, a: &Matrix, b: &Matrix, beta: f64, g: &[f64], value: f64) {
+    fn near(h: &DenseMat, a: &DenseMat, b: &DenseMat, beta: f64, g: &[f64], value: f64) {
         let expected = literal(h, a, b, beta, g);
         assert!(
             expected.im.abs() <= 1e-12,

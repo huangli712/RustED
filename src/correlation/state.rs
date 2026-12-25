@@ -317,11 +317,12 @@ mod tests {
 
     use std::sync::Arc;
 
+    use fir::linalg::DenseMat;
+
     use fir::math::max_abs_diff;
 
     use crate::basis::{Charge, Factor, Sector, Spin};
     use crate::correlation::SpectralQuench;
-    use crate::dense::Matrix;
     use crate::diagonalization::DiagOpts;
     use crate::krylov::EigensolverOpts;
     use crate::models::{Exchange, Hopping, Lattice, Model};
@@ -439,7 +440,7 @@ mod tests {
     }
 
     /// The product `a x` by the dense matrix `a`.
-    fn applied(a: &Matrix, x: &[Complex]) -> Vec<Complex> {
+    fn applied(a: &DenseMat, x: &[Complex]) -> Vec<Complex> {
         (0..a.nrows())
             .map(|i| {
                 (0..a.ncols())

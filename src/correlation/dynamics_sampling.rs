@@ -10,11 +10,11 @@ use crate::dense::MatrixExt;
 use std::mem::size_of;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use fir::linalg::slice_dotc;
 
 use crate::blocks::BlockBasis;
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::Expr;
 
@@ -122,7 +122,7 @@ pub(super) fn sample(
                     let (tilde, rotated) = second.eigen()?;
                     let overlap_with = cross.unwrap_or(jump);
                     // the overlap matrix `Q~^dag c Q`
-                    let mut overlap = Matrix::zeros_shape(wide, first.basis().len());
+                    let mut overlap = DenseMat::zeros_shape(wide, first.basis().len());
                     for (k, q) in first.basis().iter().enumerate() {
                         let y =
                             overlap_with.apply(call.caller, q, lifted.then_some(source), target)?;
@@ -352,7 +352,6 @@ mod tests {
     use crate::ops::Elem;
     use crate::testing::{applied, chain, column, eigen, lehmann_sum, splus, sz, thermal_states};
 
-    use crate::dense::Matrix;
     use crate::sampling::{DynamicsTerminator, DynamicsZeroOpts, Engine, Limits};
     use crate::testing::hubbard;
 
@@ -378,10 +377,10 @@ mod tests {
 
     /// `sum_j e^{-beta (theta_j - shift)} |j><j|` over the Ritz states
     /// of the Krylov `space`, densely on the states of its block.
-    fn projected(space: &Krylov, beta: f64, shift: f64) -> Matrix {
+    fn projected(space: &Krylov, beta: f64, shift: f64) -> DenseMat {
         let (theta, vectors) = space.eigen().expect("eigen");
         let dim = space.basis()[0].len();
-        let mut out = Matrix::zeros_shape(dim, dim);
+        let mut out = DenseMat::zeros_shape(dim, dim);
         for (j, &theta) in theta.iter().enumerate() {
             let mut ritz = vec![Complex::ZERO; dim];
             for (n, q) in space.basis().iter().enumerate() {

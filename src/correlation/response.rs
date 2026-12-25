@@ -10,9 +10,9 @@ use crate::dense::MatrixExt;
 use std::f64::consts::PI;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::correlation::chains::oddness;
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::lineshape::Broadening;
 use crate::ops::Expr;
@@ -39,10 +39,10 @@ struct Part {
     wn: Vec<f64>,
 
     /// The kernel `<m|B|n><n|A|m>`.
-    kernel: Matrix,
+    kernel: DenseMat,
 
     /// The strength `|<n|B|m>|^2`.
-    square: Matrix,
+    square: DenseMat,
 }
 
 /// The retarded response `<<A; B>>^R` of the operators `A` and `B` on a
@@ -229,11 +229,11 @@ pub fn response(state: &ThermalState, a: &Expr, b: &Expr) -> Result<Response, Er
             );
             let kernel = match (x, y.as_ref()) {
                 (Some(x), Some(y)) => x.hadamard_reverse(y),
-                _ => Matrix::zeros_shape(shape.0, shape.1),
+                _ => DenseMat::zeros_shape(shape.0, shape.1),
             };
             let square = match &y {
                 Some(y) => squares(y, shape.0, shape.1),
-                None => Matrix::zeros_shape(shape.0, shape.1),
+                None => DenseMat::zeros_shape(shape.0, shape.1),
             };
             // a pair of blocks without a kernel and without strength is
             // left out
@@ -269,8 +269,8 @@ pub fn response(state: &ThermalState, a: &Expr, b: &Expr) -> Result<Response, Er
 
 /// The strengths `|<n|B|m>|^2` at `[m][n]` from the link
 /// `y[n][m] = <n|B|m>` of `rows` targets and `cols` sources.
-fn squares(y: &Matrix, rows: usize, cols: usize) -> Matrix {
-    let mut out = Matrix::zeros_shape(rows, cols);
+fn squares(y: &DenseMat, rows: usize, cols: usize) -> DenseMat {
+    let mut out = DenseMat::zeros_shape(rows, cols);
     for m in 0..rows {
         for n in 0..cols {
             let z = y.get(n, m);

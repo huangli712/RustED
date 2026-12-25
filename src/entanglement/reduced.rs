@@ -8,10 +8,10 @@
 use std::mem::size_of;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::{Factor, FactorId, Space, State};
 use crate::blocks::BlockBasis;
-use crate::dense::Matrix;
 use crate::error::Error;
 use crate::ops::Action;
 use crate::thermal::ThermalState;
@@ -185,7 +185,7 @@ struct Lifted<'a> {
     basis: &'a BlockBasis,
 
     /// The transform of a projected block, `None` for a Fock block.
-    transform: Option<&'a Matrix>,
+    transform: Option<&'a DenseMat>,
 }
 
 impl<'a> Lifted<'a> {
@@ -203,7 +203,7 @@ impl<'a> Lifted<'a> {
 
     /// The amplitude of the column `column` of the state `psi`, given on
     /// the basis, on the `state` of the whole space.
-    fn amplitude(&self, psi: &Matrix, column: usize, state: State) -> Complex {
+    fn amplitude(&self, psi: &DenseMat, column: usize, state: State) -> Complex {
         let Some(row) = self.basis.sector().position(state) else {
             return Complex::ZERO;
         };
@@ -226,7 +226,7 @@ impl<'a> Lifted<'a> {
 /// # Errors
 /// Returns `Error::InvalidInput` for an operator that does not act on
 /// the whole space and for an empty system or one outside the space.
-pub fn partial_trace(space: &Space, system: &[FactorId], op: &Matrix) -> Result<Matrix, Error> {
+pub fn partial_trace(space: &Space, system: &[FactorId], op: &DenseMat) -> Result<DenseMat, Error> {
     let dim = space.dim();
     if op.nrows() != dim || op.ncols() != dim {
         return Err(Error::InvalidInput(format!(
@@ -237,7 +237,7 @@ pub fn partial_trace(space: &Space, system: &[FactorId], op: &Matrix) -> Result<
     }
     let split = Split::new(space, system)?;
     let table = split.table(dim);
-    let mut out = Matrix::zeros_shape(split.system, split.system);
+    let mut out = DenseMat::zeros_shape(split.system, split.system);
     for (row, states) in table.iter().enumerate() {
         for (column, others) in table.iter().enumerate() {
             let mut acc = Complex::ZERO;
@@ -256,10 +256,10 @@ pub fn partial_trace(space: &Space, system: &[FactorId], op: &Matrix) -> Result<
 fn accumulate(
     split: &Split,
     table: &[Vec<(State, usize, f64)>],
-    out: &mut Matrix,
+    out: &mut DenseMat,
     weight: f64,
     basis: &Lifted<'_>,
-    psi: &Matrix,
+    psi: &DenseMat,
     column: usize,
 ) {
     // `m[a][b]`: the amplitude on the state of the system index `a` and
@@ -284,7 +284,7 @@ fn accumulate(
 }
 
 /// The reduced density matrix of the `system` factors in the state
-/// `sum_k weight_k |psi_k><psi_k|`: every column of the `Matrix` of
+/// `sum_k weight_k |psi_k><psi_k|`: every column of the `DenseMat` of
 /// an entry is a pure state carrying the weight of the entry, its
 /// amplitudes being given on its block.
 ///
@@ -297,11 +297,11 @@ fn accumulate(
 pub fn reduced_ensemble(
     space: &Space,
     system: &[FactorId],
-    states: &[(f64, &BlockBasis, &Matrix)],
-) -> Result<Matrix, Error> {
+    states: &[(f64, &BlockBasis, &DenseMat)],
+) -> Result<DenseMat, Error> {
     let split = Split::new(space, system)?;
     let table = split.table(space.dim());
-    let mut out = Matrix::zeros_shape(split.system, split.system);
+    let mut out = DenseMat::zeros_shape(split.system, split.system);
     for &(weight, basis, psi) in states {
         check_block(basis, "reduced_ensemble")?;
         if psi.nrows() != basis.len() {
@@ -343,7 +343,7 @@ pub fn reduced_pure_state(
     system: &[FactorId],
     basis: &BlockBasis,
     psi: &[Complex],
-) -> Result<Matrix, Error> {
+) -> Result<DenseMat, Error> {
     check_block(basis, "reduced_pure_state")?;
     if psi.len() != basis.len() {
         return Err(Error::InvalidInput(format!(
@@ -386,7 +386,7 @@ pub fn reduced_pure_state(
         })
         .collect();
     listed.sort_unstable_by_key(|&(b, _, _)| b);
-    let mut out = Matrix::zeros_shape(split.system, split.system);
+    let mut out = DenseMat::zeros_shape(split.system, split.system);
     // `rho_A += m m^dag` over the states of one configuration of the
     // environment
     for group in listed.chunk_by(|x, y| x.0 == y.0) {
@@ -406,11 +406,11 @@ pub fn reduced_pure_state(
 /// Returns `Error::InvalidInput` for an empty system or one outside the
 /// space of the state, and `Error::CapacityExceeded` when the dense form
 /// of a structured projection of a block exceeds the budget of 2 GiB.
-pub fn reduced_thermal(system: &[FactorId], state: &ThermalState) -> Result<Matrix, Error> {
+pub fn reduced_thermal(system: &[FactorId], state: &ThermalState) -> Result<DenseMat, Error> {
     let diagonalized = state.diagonalized();
     let split = Split::new(&diagonalized.space, system)?;
     let table = split.table(diagonalized.space.dim());
-    let mut out = Matrix::zeros_shape(split.system, split.system);
+    let mut out = DenseMat::zeros_shape(split.system, split.system);
     for (index, block) in diagonalized.blocks().iter().enumerate() {
         let lifted = Lifted::new(&block.basis)?;
         for (k, &weight) in state.weights(index).iter().enumerate() {

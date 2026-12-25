@@ -11,9 +11,9 @@ use std::collections::BTreeSet;
 use std::mem::size_of;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::{Factor, Space};
-use crate::dense::Matrix;
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
@@ -21,7 +21,7 @@ use crate::thermal::ThermalState;
 
 /// The blocks an operator leads to from one block, with the matrix
 /// elements between the eigenstates of the two blocks.
-type Targets = Vec<(usize, Matrix)>;
+type Targets = Vec<(usize, DenseMat)>;
 
 /// Per operator and source block, the blocks the operator leads to
 /// with the matrix elements between the eigenstates.
@@ -30,7 +30,7 @@ pub(super) type Links = Vec<Vec<Targets>>;
 /// The links of the first operators `a` of the pairs `(a, b)` away from
 /// the block they act on: per pair, the blocks `a` leads it to with the
 /// matrix elements between the eigenstates.
-pub(super) type Forward = Vec<Vec<(usize, Matrix)>>;
+pub(super) type Forward = Vec<Vec<(usize, DenseMat)>>;
 
 /// One chain of eigenstates through the operators of a sequence, in
 /// the order they act: the operator at the time zero takes `m_0` to
@@ -145,7 +145,7 @@ impl Search<'_> {
 
 /// The matrix of the operator leading the block it acts on to the block
 /// `target` among the `links`, `None` when it does not lead there.
-pub(super) fn leading(links: &[(usize, Matrix)], target: usize) -> Option<&Matrix> {
+pub(super) fn leading(links: &[(usize, DenseMat)], target: usize) -> Option<&DenseMat> {
     links
         .iter()
         .find(|(found, _)| *found == target)
@@ -163,7 +163,7 @@ pub(super) fn leading_to(
     op: &Expr,
     source: usize,
     target: usize,
-) -> Result<Option<Matrix>, Error> {
+) -> Result<Option<DenseMat>, Error> {
     Ok(leading(&diag.connect(op, source, 0.0)?, target).cloned())
 }
 

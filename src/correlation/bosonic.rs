@@ -10,9 +10,9 @@ use crate::dense::MatrixExt;
 use std::f64::consts::PI;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::Factor;
-use crate::dense::Matrix;
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::ops::{Elem, Expr};
@@ -41,7 +41,7 @@ struct Part {
 
     /// Per channel, the kernel `A[m, n] B[n, m]`, `None` where the pair
     /// of blocks is connected by the channel in one direction alone.
-    kernels: Vec<Option<Matrix>>,
+    kernels: Vec<Option<DenseMat>>,
 }
 
 /// The bosonic correlation functions `chi_AB(tau) = <T A(tau) B>` of
@@ -319,13 +319,13 @@ pub fn susceptibility(
                 let y = leading_to(diag, b, target, source)?;
                 let kernel = match (x, y.as_ref()) {
                     (Some(x), Some(y)) => x.hadamard_reverse(y),
-                    _ => Matrix::zeros_shape(diag.blocks()[target].evals.len(), size),
+                    _ => DenseMat::zeros_shape(diag.blocks()[target].evals.len(), size),
                 };
                 if target == source {
                     let first = leading_to(diag, a, source, source)?
-                        .unwrap_or_else(|| Matrix::zeros_shape(size, size));
+                        .unwrap_or_else(|| DenseMat::zeros_shape(size, size));
                     let second = leading_to(diag, b, source, source)?
-                        .unwrap_or_else(|| Matrix::zeros_shape(size, size));
+                        .unwrap_or_else(|| DenseMat::zeros_shape(size, size));
                     for (n, &weight) in weights.iter().enumerate().take(size) {
                         means[channel].0 += first.get(n, n).scale(weight);
                         means[channel].1 += second.get(n, n).scale(weight);

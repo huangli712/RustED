@@ -141,12 +141,13 @@ mod tests {
 
     use std::f64::consts::PI;
 
+    use fir::linalg::DenseMat;
+
     use fir::linalg::slice_dotc;
     use fir::math::{grid, lorentzian};
 
     use crate::basis::{Charge, FactorId, Sector};
     use crate::correlation::dynamics_zero;
-    use crate::dense::Matrix;
     use crate::lineshape::Broadening;
     use crate::ops::{Elem, SpinComponent};
     use crate::sampling::DynamicsZeroOpts;
@@ -349,7 +350,7 @@ mod tests {
         let beta = 2.0;
 
         // the dense eigenstates of every sector and the canonical weights
-        let dense: Vec<(Vec<f64>, Matrix)> = sectors
+        let dense: Vec<(Vec<f64>, DenseMat)> = sectors
             .iter()
             .map(|sector| {
                 let block = h.assemble(space, sector, sector, 0.0).expect("assemble");

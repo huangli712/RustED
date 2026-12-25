@@ -32,10 +32,12 @@ mod tests {
     use super::*;
     use crate::dense::MatrixExt;
 
+    use fir::linalg::DenseMat;
+
     use fir::math::max_abs_diff;
 
     use crate::basis::{Factor, FactorId, Sector, Space, Spin};
-    use crate::dense::{Matrix, eigh};
+    use crate::dense::eigh;
     use crate::models::{KanamoriParams, kanamori_cluster};
     use crate::ops::{Elem, Expr, Term, constant};
     use crate::realtime::{EvolutionOpts, OperatorEvolution, TrackSpec};
@@ -89,7 +91,7 @@ mod tests {
     }
 
     /// The matrix of the expression on the whole space.
-    fn dense(space: &Space, expr: &Expr) -> Matrix {
+    fn dense(space: &Space, expr: &Expr) -> DenseMat {
         let all = Sector::new(space, &[]).expect("sector");
         expr.assemble(space, &all, &all, 0.0).expect("assemble")
     }
@@ -108,8 +110,8 @@ mod tests {
     }
 
     /// The diagonal matrix of the `values`.
-    fn diagonal(values: &[Complex]) -> Matrix {
-        let mut out = Matrix::zeros(values.len());
+    fn diagonal(values: &[Complex]) -> DenseMat {
+        let mut out = DenseMat::zeros(values.len());
         for (i, &z) in values.iter().enumerate() {
             out.set(i, i, z);
         }
@@ -117,7 +119,7 @@ mod tests {
     }
 
     /// The trace of the square matrix `a`.
-    fn trace(a: &Matrix) -> Complex {
+    fn trace(a: &DenseMat) -> Complex {
         (0..a.nrows())
             .map(|i| a.get(i, i))
             .fold(Complex::ZERO, |x, y| x + y)
@@ -127,10 +129,10 @@ mod tests {
     /// `Tr[rho0 U^dag(t) W^dag U(t) V U^dag(t) W U(t) V]`: `U` the
     /// evolution of `h1`, `rho0` the thermal state of `h0`.
     fn reference(
-        h0: &Matrix,
-        h1: &Matrix,
-        w: &Matrix,
-        v: &Matrix,
+        h0: &DenseMat,
+        h1: &DenseMat,
+        w: &DenseMat,
+        v: &DenseMat,
         beta: f64,
         nt: usize,
         dt: f64,

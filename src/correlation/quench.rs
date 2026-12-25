@@ -8,10 +8,10 @@
 
 use crate::dense::MatrixExt;
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::Space;
 use crate::blocks::BlockBasis;
-use crate::dense::Matrix;
 use crate::diagonalization::{DiagOpts, Diagonalized};
 use crate::error::Error;
 use crate::ops::Expr;
@@ -31,7 +31,7 @@ pub struct SpectralQuench {
     /// post-quench Hamiltonian,
     /// `M_kl = sum_s w_s c_sk conj(c_sl)` with `c_sk = <k|s>` the
     /// overlap of the eigenstates.
-    initial: Vec<Matrix>,
+    initial: Vec<DenseMat>,
 }
 
 impl SpectralQuench {
@@ -78,7 +78,7 @@ impl SpectralQuench {
 
     /// The initial density matrix of the block `index` in the
     /// eigenbasis of the post-quench Hamiltonian.
-    pub fn initial(&self, index: usize) -> &Matrix {
+    pub fn initial(&self, index: usize) -> &DenseMat {
         &self.initial[index]
     }
 
@@ -95,7 +95,7 @@ impl SpectralQuench {
             let rotated = self
                 .post
                 .rotated(op, b, b, 0.0)?
-                .unwrap_or_else(|| Matrix::zeros(block.basis.len()));
+                .unwrap_or_else(|| DenseMat::zeros(block.basis.len()));
             self.accumulate(b, &rotated, grid, &mut out)?;
         }
         Ok(out)
@@ -111,7 +111,7 @@ impl SpectralQuench {
     pub fn expectation_matrix(
         &self,
         basis: &BlockBasis,
-        a: &Matrix,
+        a: &DenseMat,
         grid: &[f64],
     ) -> Result<Vec<Complex>, Error> {
         let b = self.post.index_of(basis)?;
@@ -135,7 +135,7 @@ impl SpectralQuench {
         Ok(out)
     }
 
-    pub fn density_operator(&self, basis: &BlockBasis, t: f64) -> Result<Matrix, Error> {
+    pub fn density_operator(&self, basis: &BlockBasis, t: f64) -> Result<DenseMat, Error> {
         let b = self.post.index_of(basis)?;
         let block = &self.post.blocks()[b];
         if !t.is_finite() {
@@ -144,7 +144,7 @@ impl SpectralQuench {
             )));
         }
         let n = block.basis.len();
-        let mut f = Matrix::zeros(n);
+        let mut f = DenseMat::zeros(n);
         for k in 0..n {
             for l in 0..n {
                 let phase = Complex::from_polar(1.0, -(block.evals[k] - block.evals[l]) * t);
@@ -159,7 +159,7 @@ impl SpectralQuench {
     fn accumulate(
         &self,
         b: usize,
-        rotated: &Matrix,
+        rotated: &DenseMat,
         grid: &[f64],
         out: &mut [Complex],
     ) -> Result<(), Error> {
@@ -279,7 +279,7 @@ mod tests {
         let pre_block = &pre.blocks()[2];
         let dim = basis.len();
         // rho0 = V0 w V0^dag / Z in the Fock basis
-        let mut rho0 = Matrix::zeros(dim);
+        let mut rho0 = DenseMat::zeros(dim);
         for q in 0..dim {
             for p in 0..dim {
                 let mut x = Complex::ZERO;
@@ -291,7 +291,7 @@ mod tests {
         }
         let rho0 = rho0.scaled(Complex::from(1.0 / state.shifted_partition_function()));
         let hermitian = hermitian(dim, false, &mut rng);
-        let mut asym = Matrix::zeros(dim);
+        let mut asym = DenseMat::zeros(dim);
         for i in 0..dim {
             for j in 0..dim {
                 asym.set(
@@ -310,7 +310,7 @@ mod tests {
         );
         for t in GRID {
             // U(t) = V1 e^{-i E t} V1^dag
-            let mut phase = Matrix::zeros(dim);
+            let mut phase = DenseMat::zeros(dim);
             for (k, e) in post_block.evals.iter().enumerate() {
                 phase.set(k, k, Complex::from_polar(1.0, -e * t));
             }
@@ -319,7 +319,7 @@ mod tests {
                 .matmul(&phase)
                 .matmul(&post_block.evecs.adjoint());
             let rho_t = u.matmul(&rho0).matmul(&u.adjoint());
-            let trace = |a: &Matrix| -> Complex {
+            let trace = |a: &DenseMat| -> Complex {
                 let mut x = Complex::ZERO;
                 for i in 0..dim {
                     for j in 0..dim {

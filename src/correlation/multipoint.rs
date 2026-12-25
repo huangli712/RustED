@@ -349,11 +349,12 @@ mod tests {
     use std::mem::size_of;
     use std::slice::from_ref;
 
+    use fir::linalg::DenseMat;
+
     use fir::math::{boltzmann_weights, max_abs_diff};
 
     use crate::basis::{Factor, FactorId, Sector, Space, Spin};
     use crate::correlation::TwoParticleOpts;
-    use crate::dense::Matrix;
     use crate::greens::LehmannOpts;
     use crate::ops::Elem;
 
@@ -835,7 +836,7 @@ mod tests {
     /// The eigenstates of every block of the state one after the other:
     /// their shifted energies, their weights and the `operators` between
     /// them, dense over all the blocks.
-    fn global(state: &ThermalState, operators: &[Expr]) -> (Vec<f64>, Vec<f64>, Vec<Matrix>) {
+    fn global(state: &ThermalState, operators: &[Expr]) -> (Vec<f64>, Vec<f64>, Vec<DenseMat>) {
         let diag = state.diagonalized();
         let (mut energies, mut weights, mut offset) = (Vec::new(), Vec::new(), Vec::new());
         for block in 0..diag.blocks().len() {
@@ -847,7 +848,7 @@ mod tests {
         let matrices = operators
             .iter()
             .map(|op| {
-                let mut matrix = Matrix::zeros_shape(size, size);
+                let mut matrix = DenseMat::zeros_shape(size, size);
                 for source in 0..diag.blocks().len() {
                     for (target, link) in diag.connect(op, source, 0.0).expect("connect") {
                         for i in 0..link.nrows() {
@@ -868,7 +869,7 @@ mod tests {
     fn dense(
         energies: &[f64],
         weights: &[f64],
-        matrices: &[Matrix; 3],
+        matrices: &[DenseMat; 3],
         times: [f64; 2],
     ) -> Complex {
         let size = energies.len();
@@ -953,7 +954,7 @@ mod tests {
         for (case, (operators, odd)) in cases.into_iter().enumerate() {
             let function = MultiTime::new(&state, &operators, &opts).expect("multi");
             let (energies, weights, matrices) = global(&state, &operators);
-            let [first, second, last]: [&Matrix; 3] = [&matrices[0], &matrices[1], &matrices[2]];
+            let [first, second, last]: [&DenseMat; 3] = [&matrices[0], &matrices[1], &matrices[2]];
             for pair in times {
                 let [t1, t2] = pair.map(|t| t * beta);
                 let found = function.tau(&[&[t1, t2]]).expect("tau")[0];

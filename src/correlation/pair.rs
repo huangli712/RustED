@@ -432,10 +432,11 @@ pub fn two_particle(ts: &ThermalState, opts: &TwoParticleOpts) -> Result<TwoPart
 mod tests {
     use super::*;
 
+    use fir::linalg::DenseMat;
+
     use fir::math::boltzmann_weights;
 
     use crate::basis::Spin;
-    use crate::dense::Matrix;
 
     use crate::budget::DENSE_BUDGET;
 
@@ -552,10 +553,10 @@ mod tests {
         let size = offsets[offsets.len() - 1];
 
         // the matrix of every operator between all the eigenstates
-        let whole: Vec<Matrix> = links
+        let whole: Vec<DenseMat> = links
             .iter()
             .map(|from| {
-                let mut matrix = Matrix::zeros_shape(size, size);
+                let mut matrix = DenseMat::zeros_shape(size, size);
                 for (source, targets) in from.iter().enumerate() {
                     for (target, part) in targets {
                         for a in 0..part.nrows() {

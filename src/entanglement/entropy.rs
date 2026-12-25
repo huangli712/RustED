@@ -5,7 +5,8 @@
 // Purpose : the entanglement entropy of a set of modes
 //
 
-use crate::dense::Matrix;
+use fir::linalg::DenseMat;
+
 use crate::error::Error;
 
 use crate::dense::eigh;
@@ -24,7 +25,7 @@ const ENTROPY_CUTOFF: f64 = 1e-12;
 /// # Errors
 /// Returns `Error::InvalidInput` for a matrix that is not square, and
 /// the errors of `eigh`.
-pub fn von_neumann_entropy(rho: &Matrix) -> Result<f64, Error> {
+pub fn von_neumann_entropy(rho: &DenseMat) -> Result<f64, Error> {
     if rho.nrows() != rho.ncols() {
         return Err(Error::InvalidInput(format!(
             "von_neumann_entropy: the matrix must be square, it is {} x {}",
@@ -55,7 +56,7 @@ pub fn von_neumann_entropy(rho: &Matrix) -> Result<f64, Error> {
 /// without an eigenvalue above the cutoff, for an `alpha` that is not
 /// positive, is `1` (the von Neumann entropy, `von_neumann_entropy`)
 /// or is not a number, and the errors of `eigh`.
-pub fn renyi_entropy(rho: &Matrix, alpha: f64) -> Result<f64, Error> {
+pub fn renyi_entropy(rho: &DenseMat, alpha: f64) -> Result<f64, Error> {
     if rho.nrows() != rho.ncols() {
         return Err(Error::InvalidInput(format!(
             "renyi_entropy: the matrix must be square, it is {} x {}",
@@ -139,8 +140,8 @@ mod tests {
     }
 
     /// The column `k` of the `matrix` as a matrix of one column.
-    fn column(matrix: &Matrix, k: usize) -> Matrix {
-        let mut out = Matrix::zeros_shape(matrix.nrows(), 1);
+    fn column(matrix: &DenseMat, k: usize) -> DenseMat {
+        let mut out = DenseMat::zeros_shape(matrix.nrows(), 1);
         for row in 0..matrix.nrows() {
             out.set(row, 0, matrix.get(row, k));
         }
@@ -155,7 +156,7 @@ mod tests {
     }
 
     /// Whether two matrices agree entry by entry.
-    fn agree(a: &Matrix, b: &Matrix, tolerance: f64) -> bool {
+    fn agree(a: &DenseMat, b: &DenseMat, tolerance: f64) -> bool {
         a.nrows() == b.nrows()
             && a.ncols() == b.ncols()
             && is_close_complex_slices(a.as_slice(), b.as_slice(), tolerance, 0.0)
@@ -239,14 +240,14 @@ mod tests {
             (&[2, 5], &[1, 2], &[0.0, 0.5, 0.5, 0.0]),
         ];
         for &(states, system, spectrum) in cases {
-            let mut psi = Matrix::zeros_shape(space.dim(), 1);
+            let mut psi = DenseMat::zeros_shape(space.dim(), 1);
             for &state in states.iter() {
                 psi.set(state, 0, root);
             }
             let system: Vec<FactorId> = system.iter().map(|&k| FactorId::new(k)).collect();
             let rho = reduced_ensemble(&space, &system, &[(1.0, &basis, &psi)]).expect("reduction");
             assert!((rho.trace().re - 1.0).abs() < 1e-14);
-            let mut expected = Matrix::zeros_shape(spectrum.len(), spectrum.len());
+            let mut expected = DenseMat::zeros_shape(spectrum.len(), spectrum.len());
             for (a, &value) in spectrum.iter().enumerate() {
                 expected.set(a, a, Complex::from(value));
             }
@@ -318,7 +319,7 @@ mod tests {
         ];
         for &(occupied, sign) in cases {
             let environment: usize = occupied.iter().map(|&k| 1 << k).sum();
-            let mut psi = Matrix::zeros_shape(space.dim(), 1);
+            let mut psi = DenseMat::zeros_shape(space.dim(), 1);
             psi.set(environment, 0, root);
             psi.set(environment | 8, 0, root);
             let rho = reduced_ensemble(&space, &system, &[(1.0, &basis, &psi)]).expect("reduction");
@@ -339,7 +340,7 @@ mod tests {
         let space =
             Space::new((0..2).map(|site| Factor::Spin { site, s2: 2 }).collect()).expect("space");
         let basis = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
-        let mut psi = Matrix::zeros_shape(space.dim(), 1);
+        let mut psi = DenseMat::zeros_shape(space.dim(), 1);
         for packed in [0usize, 10usize] {
             let row = basis
                 .sector()
@@ -349,7 +350,7 @@ mod tests {
         }
         let system = [FactorId::new(0)];
         let rho = reduced_ensemble(&space, &system, &[(1.0, &basis, &psi)]).expect("reduction");
-        let mut expected = Matrix::zeros_shape(3, 3);
+        let mut expected = DenseMat::zeros_shape(3, 3);
         for level in [0, 2] {
             expected.set(level, level, Complex::new(0.5, 0.0));
         }
@@ -361,7 +362,7 @@ mod tests {
         // is the environment trace times the evolution of the system
         let (epsilon, time) = ([0.3, -0.7], 0.9);
         let phase = |energy: f64| Complex::new((energy * time).cos(), -(energy * time).sin());
-        let mut evolution = Matrix::identity(space.dim());
+        let mut evolution = DenseMat::identity(space.dim());
         for a in 0..3 {
             for c in 0..3 {
                 let position = basis
@@ -379,7 +380,7 @@ mod tests {
         let environment = (0..3)
             .map(|c| phase(epsilon[1] * c as f64))
             .fold(Complex::ZERO, |acc, z| acc + z);
-        let mut product = Matrix::zeros_shape(3, 3);
+        let mut product = DenseMat::zeros_shape(3, 3);
         for a in 0..3 {
             product.set(a, a, environment * phase(epsilon[0] * a as f64));
         }
@@ -413,7 +414,7 @@ mod tests {
         let system = [model.mode(1, Spin::Down), model.mode(1, Spin::Up)];
         let reduced = reduced_thermal(&system, &thermal).expect("reduction");
         assert!((reduced.trace().re - 1.0).abs() < 1e-14);
-        let mut rho = Matrix::zeros_shape(model.space.dim(), model.space.dim());
+        let mut rho = DenseMat::zeros_shape(model.space.dim(), model.space.dim());
         for (index, block) in thermal.diagonalized().blocks().iter().enumerate() {
             let states = block.basis.sector().states();
             for (k, &weight) in thermal.weights(index).iter().enumerate() {
@@ -487,7 +488,7 @@ mod tests {
             .iter()
             .map(|&e| Complex::new((e * time).cos(), -(e * time).sin()))
             .collect();
-        let mut evolution = Matrix::identity(space.dim());
+        let mut evolution = DenseMat::identity(space.dim());
         for state in 0..space.dim() {
             let mut value = Complex::ONE;
             for (k, &p) in phase.iter().enumerate() {
@@ -499,7 +500,7 @@ mod tests {
         }
         let traced = partial_trace(&space, &system, &evolution).expect("trace");
         let environment = (Complex::ONE + phase[0]) * (Complex::ONE + phase[2]);
-        let mut expected = Matrix::zeros_shape(4, 4);
+        let mut expected = DenseMat::zeros_shape(4, 4);
         for a in 0..2 {
             for c in 0..2 {
                 expected.set(
@@ -538,7 +539,7 @@ mod tests {
 
         // the maximally mixed state of `d` levels and a pure state
         for d in [2usize, 3, 5] {
-            let mut mixed = Matrix::zeros_shape(d, d);
+            let mut mixed = DenseMat::zeros_shape(d, d);
             for k in 0..d {
                 mixed.set(k, k, Complex::from(1.0 / d as f64));
             }
@@ -554,7 +555,7 @@ mod tests {
                 (d as f64).ln(),
                 "mixed, infinite",
             );
-            let mut pure = Matrix::zeros_shape(d, d);
+            let mut pure = DenseMat::zeros_shape(d, d);
             pure.set(0, 0, Complex::ONE);
             for &alpha in &orders {
                 assert_eq!(renyi_entropy(&pure, alpha).expect("entropy"), 0.0);
@@ -567,13 +568,13 @@ mod tests {
         let spectrum =
             |p: f64, alpha: f64| (p.powf(alpha) + (1.0 - p).powf(alpha)).ln() / (1.0 - alpha);
         let (p, q) = (0.7, 0.4);
-        let mut a = Matrix::zeros_shape(2, 2);
+        let mut a = DenseMat::zeros_shape(2, 2);
         a.set(0, 0, Complex::from(p));
         a.set(1, 1, Complex::from(1.0 - p));
-        let mut b = Matrix::zeros_shape(2, 2);
+        let mut b = DenseMat::zeros_shape(2, 2);
         b.set(0, 0, Complex::from(q));
         b.set(1, 1, Complex::from(1.0 - q));
-        let mut product = Matrix::zeros_shape(4, 4);
+        let mut product = DenseMat::zeros_shape(4, 4);
         for i in 0..2 {
             for j in 0..2 {
                 product.set(2 * i + j, 2 * i + j, a.get(i, i) * b.get(j, j));
@@ -594,7 +595,7 @@ mod tests {
         let root = Complex::from(FRAC_1_SQRT_2);
         let space = Space::new((0..2).map(fermion).collect()).expect("space");
         let basis = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
-        let mut psi = Matrix::zeros_shape(space.dim(), 1);
+        let mut psi = DenseMat::zeros_shape(space.dim(), 1);
         psi.set(1, 0, root);
         psi.set(2, 0, root);
         let bell = reduced_ensemble(&space, &[FactorId::new(0)], &[(1.0, &basis, &psi)])
@@ -661,11 +662,11 @@ mod tests {
             );
         }
         assert!(matches!(
-            renyi_entropy(&Matrix::zeros_shape(2, 3), 2.0),
+            renyi_entropy(&DenseMat::zeros_shape(2, 3), 2.0),
             Err(Error::InvalidInput(_))
         ));
         assert!(matches!(
-            renyi_entropy(&Matrix::zeros(3), 2.0),
+            renyi_entropy(&DenseMat::zeros(3), 2.0),
             Err(Error::InvalidInput(_))
         ));
     }
@@ -678,17 +679,17 @@ mod tests {
         let space = Space::new((0..2).map(fermion).collect()).expect("space");
         let m0 = FactorId::new(0);
         let basis = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
-        let psi = Matrix::zeros_shape(4, 1);
+        let psi = DenseMat::zeros_shape(4, 1);
         assert!(matches!(
-            partial_trace(&space, &[m0], &Matrix::identity(3)),
+            partial_trace(&space, &[m0], &DenseMat::identity(3)),
             Err(Error::InvalidInput(_))
         ));
         assert!(matches!(
-            partial_trace(&space, &[], &Matrix::identity(4)),
+            partial_trace(&space, &[], &DenseMat::identity(4)),
             Err(Error::InvalidInput(_))
         ));
         assert!(matches!(
-            partial_trace(&space, &[FactorId::new(7)], &Matrix::identity(4)),
+            partial_trace(&space, &[FactorId::new(7)], &DenseMat::identity(4)),
             Err(Error::InvalidInput(_))
         ));
         assert!(matches!(
@@ -696,17 +697,21 @@ mod tests {
             Err(Error::InvalidInput(_))
         ));
         assert!(matches!(
-            reduced_ensemble(&space, &[m0], &[(1.0, &basis, &Matrix::zeros_shape(3, 1))]),
+            reduced_ensemble(
+                &space,
+                &[m0],
+                &[(1.0, &basis, &DenseMat::zeros_shape(3, 1))]
+            ),
             Err(Error::InvalidInput(_))
         ));
         let empty = BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(3)]).expect("sector"));
         assert!(empty.is_empty());
         assert!(matches!(
-            reduced_ensemble(&space, &[m0], &[(1.0, &empty, &Matrix::zeros(1))]),
+            reduced_ensemble(&space, &[m0], &[(1.0, &empty, &DenseMat::zeros(1))]),
             Err(Error::InvalidInput(_))
         ));
         assert!(matches!(
-            von_neumann_entropy(&Matrix::zeros_shape(2, 3)),
+            von_neumann_entropy(&DenseMat::zeros_shape(2, 3)),
             Err(Error::InvalidInput(_))
         ));
     }
@@ -739,7 +744,7 @@ mod tests {
                 let expected = reduced_ensemble(
                     &space,
                     system,
-                    &[(1.0, basis, &Matrix::from_vec(basis.len(), 1, psi.clone()))],
+                    &[(1.0, basis, &DenseMat::from_vec(basis.len(), 1, psi.clone()))],
                 )
                 .expect("reduced");
                 let found = reduced_pure_state(&space, system, basis, &psi).expect("reduced");
@@ -784,7 +789,11 @@ mod tests {
                 let expected = reduced_ensemble(
                     &space,
                     system,
-                    &[(1.0, &basis, &Matrix::from_vec(basis.len(), 1, psi.clone()))],
+                    &[(
+                        1.0,
+                        &basis,
+                        &DenseMat::from_vec(basis.len(), 1, psi.clone()),
+                    )],
                 )
                 .expect("reduced");
                 let found = reduced_pure_state(&space, system, &basis, &psi).expect("reduced");
@@ -863,7 +872,7 @@ mod tests {
             (values.iter().sum::<f64>() - 1.0).abs() < 1e-13,
             "the trace"
         );
-        let mut d = Matrix::zeros(256);
+        let mut d = DenseMat::zeros(256);
         for (i, value) in values.iter().enumerate() {
             d.set(i, i, Complex::from(*value));
         }
