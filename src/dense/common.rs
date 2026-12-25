@@ -70,12 +70,12 @@ pub(crate) fn hermiticity_violation(a: &Matrix) -> f64 {
             worst = worst.max((a.get(i, j) - a.get(j, i).conj()).abs());
         }
     }
-    let norm = frobenius(a.raw().iter());
+    let norm = frobenius(a.as_slice().iter());
     if norm.is_finite() {
         return worst / (1.0 + norm);
     }
     // the norm exceeds the largest number: over the largest magnitude
-    let (scale, normalized) = norm_scale(a.raw().iter());
+    let (scale, normalized) = norm_scale(a.as_slice().iter());
     (worst / scale) / (1.0 / scale + normalized)
 }
 

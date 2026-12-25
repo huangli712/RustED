@@ -6,6 +6,7 @@
 //           and the third order in the time domain
 //
 
+use crate::dense::MatrixExt;
 use fir::complex::Complex;
 
 use crate::correlation::types::NonlinearResponse;
@@ -73,7 +74,7 @@ impl Between {
                 let Some(block) = block else {
                     continue;
                 };
-                norm += block.raw().iter().map(|z| z.abs_sqr()).sum::<f64>();
+                norm += block.as_slice().iter().map(|z| z.abs_sqr()).sum::<f64>();
                 // `<n|O|m>`: the element mirrored through the diagonal,
                 // zero between two blocks the operator does not join
                 let mirror = self.blocks[to][from].as_ref();
@@ -210,7 +211,9 @@ impl Nested<'_> {
                 let product = block.matmul(w);
                 match &mut next[to] {
                     Some(total) => {
-                        for (slot, &value) in total.raw_mut().iter_mut().zip(product.raw()) {
+                        for (slot, &value) in
+                            total.as_slice_mut().iter_mut().zip(product.as_slice())
+                        {
                             *slot += value;
                         }
                     }
@@ -443,6 +446,7 @@ pub fn nonlinear_response(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use fir::math::max_abs_diff_real;
 
@@ -526,7 +530,7 @@ mod tests {
     /// `x - y`.
     fn difference(x: &Matrix, y: &Matrix) -> Matrix {
         let mut out = x.clone();
-        for (slot, &value) in out.raw_mut().iter_mut().zip(y.raw()) {
+        for (slot, &value) in out.as_slice_mut().iter_mut().zip(y.as_slice()) {
             *slot -= value;
         }
         out

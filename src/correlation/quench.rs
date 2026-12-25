@@ -6,6 +6,7 @@
 //           Hamiltonian after a quench
 //
 
+use crate::dense::MatrixExt;
 use fir::complex::Complex;
 
 use crate::basis::Space;
@@ -64,7 +65,7 @@ impl SpectralQuench {
             }
             let m = scaled
                 .matmul(&overlap.adjoint())
-                .scale(Complex::from(1.0 / thermal.shifted_partition_function()));
+                .scaled(Complex::from(1.0 / thermal.shifted_partition_function()));
             initial.push(m);
         }
         Ok(SpectralQuench { post, initial })
@@ -123,7 +124,7 @@ impl SpectralQuench {
                 a.ncols()
             )));
         }
-        if a.raw().iter().any(|z| !z.is_finite()) {
+        if a.as_slice().iter().any(|z| !z.is_finite()) {
             return Err(Error::InvalidInput(
                 "SpectralQuench::expectation_matrix: non-finite element".to_owned(),
             ));
@@ -186,6 +187,7 @@ impl SpectralQuench {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use fir::rng::{Rng as _, Xorshift64};
 
@@ -287,7 +289,7 @@ mod tests {
                 rho0.set(q, p, x);
             }
         }
-        let rho0 = rho0.scale(Complex::from(1.0 / state.shifted_partition_function()));
+        let rho0 = rho0.scaled(Complex::from(1.0 / state.shifted_partition_function()));
         let hermitian = hermitian(dim, false, &mut rng);
         let mut asym = Matrix::zeros(dim);
         for i in 0..dim {

@@ -137,6 +137,7 @@ pub fn dynamics_low(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use std::f64::consts::PI;
 

@@ -2,13 +2,15 @@
 // Project : RustED (风荷)
 // File    : src/dense/matrix.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the dense complex matrix type: storage, constructors,
-//           element access and the basic operations
+// Purpose : the operations of the dense complex matrix RustED needs and
+//           the DenseMat of Fir lacks, as its extension MatrixExt
 //
 
 use std::mem::size_of;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
+use fir::linalg::block_product;
 
 use crate::error::Error;
 
@@ -24,222 +26,36 @@ const BLOCK_BYTES: usize = 1 << 19;
 #[cfg(feature = "parallel")]
 const PARALLEL_PRODUCT: usize = 1 << 22;
 
-/// Dense complex matrix, row-major.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Matrix {
-    /// Number of rows.
-    rows: usize,
+/// The dense complex matrix: the `DenseMat` of Fir.
+pub type Matrix = DenseMat;
 
-    /// Number of columns.
-    cols: usize,
-
-    /// Row-major storage of `rows * cols` elements.
-    pub(crate) data: Vec<Complex>,
-}
-
-impl Matrix {
-    /// Zero **square** matrix.
-    ///
-    /// `size` is the matrix size (rows = columns).
-    ///
-    /// # Panics
-    /// Panics if `size` is zero and if `size * size` overflows.
-    pub fn zeros(size: usize) -> Matrix {
-        Matrix::zeros_shape(size, size)
-    }
-
-    /// Zero matrix of the given shape (row-major).
-    ///
-    /// `rows` is the number of rows and `cols` the number of columns.
-    ///
-    /// # Panics
-    /// Panics if `rows` or `cols` is zero, a matrix having at least one
-    /// of each, and if `rows * cols` overflows.
-    pub fn zeros_shape(rows: usize, cols: usize) -> Matrix {
-        let n = elements("zeros_shape", rows, cols).expect("Matrix::zeros_shape: shape overflows");
-        Matrix {
-            rows,
-            cols,
-            data: vec![Complex::ZERO; n],
-        }
-    }
-
-    /// Identity matrix of the given size.
-    ///
-    /// # Panics
-    /// Panics if `size` is zero.
-    pub fn identity(size: usize) -> Matrix {
-        let mut m = Matrix::zeros(size);
-        for i in 0..size {
-            m.data[i * (size + 1)] = Complex::ONE;
-        }
-        m
-    }
-
-    /// Construct from a row-major vector (`rows * cols` elements).
-    ///
-    /// # Panics
-    /// Panics if `rows` or `cols` is zero and if `data` does not hold
-    /// exactly `rows * cols` elements.
-    pub fn from_vec(rows: usize, cols: usize, data: Vec<Complex>) -> Matrix {
-        assert_eq!(
-            Some(data.len()),
-            elements("from_vec", rows, cols),
-            "Matrix::from_vec length mismatch"
-        );
-        Matrix { rows, cols, data }
-    }
-
-    /// Construct from a row-major real slice (`rows * cols` elements).
-    ///
-    /// # Panics
-    /// Panics if `rows` or `cols` is zero and if `data` does not hold
-    /// exactly `rows * cols` elements.
-    pub fn from_real(rows: usize, cols: usize, data: &[f64]) -> Matrix {
-        assert_eq!(
-            Some(data.len()),
-            elements("from_real", rows, cols),
-            "Matrix::from_real length mismatch"
-        );
-        Matrix {
-            rows,
-            cols,
-            data: data.iter().map(|&x| Complex::from(x)).collect(),
-        }
-    }
-
-    /// Number of rows.
-    pub fn nrows(&self) -> usize {
-        self.rows
-    }
-
-    /// Number of columns.
-    pub fn ncols(&self) -> usize {
-        self.cols
-    }
-
-    /// Element `(i, j)`.
-    ///
-    /// # Panics
-    /// Panics if `(i, j)` is outside the matrix.
-    pub fn get(&self, i: usize, j: usize) -> Complex {
-        self.check(i, j, "get");
-        self.data[i * self.cols + j]
-    }
-
-    /// Set the element `(i, j)` to `z`.
-    ///
-    /// # Panics
-    /// Panics if `(i, j)` is outside the matrix.
-    pub fn set(&mut self, i: usize, j: usize, z: Complex) {
-        self.check(i, j, "set");
-        self.data[i * self.cols + j] = z;
-    }
-
-    /// Add `z` to the element `(i, j)`.
-    ///
-    /// # Panics
-    /// Panics if `(i, j)` is outside the matrix.
-    pub fn add_to(&mut self, i: usize, j: usize, z: Complex) {
-        self.check(i, j, "add_to");
-        self.data[i * self.cols + j] += z;
-    }
-
-    /// Raw row-major element slice.
-    pub fn raw(&self) -> &[Complex] {
-        &self.data
-    }
-
-    /// Raw row-major element slice, mutable.
-    pub(crate) fn raw_mut(&mut self) -> &mut [Complex] {
-        &mut self.data
-    }
-
-    /// The Hermitian conjugate `A^dag`.
-    pub fn adjoint(&self) -> Matrix {
-        let mut out = Matrix::zeros_shape(self.cols, self.rows);
-        for i in 0..self.rows {
-            for j in 0..self.cols {
-                out.data[j * self.rows + i] = self.data[i * self.cols + j].conj();
-            }
-        }
-        out
-    }
-
-    /// The Hermitian part `(A + A^dag) / 2` of the square matrix.
-    ///
-    /// # Panics
-    /// Panics if the matrix is not square.
-    pub(crate) fn hermitian_part(&self) -> Matrix {
-        assert_eq!(
-            self.rows, self.cols,
-            "Matrix::hermitian_part: {}x{} is not square",
-            self.rows, self.cols
-        );
-        let mut out = Matrix::zeros(self.rows);
-        for i in 0..self.rows {
-            for j in 0..self.cols {
-                out.data[i * self.cols + j] =
-                    (self.data[i * self.cols + j] + self.data[j * self.cols + i].conj()).scale(0.5);
-            }
-        }
-        out
-    }
-
-    /// The trace.
-    ///
-    /// # Panics
-    /// Panics if the matrix is not square.
-    pub fn trace(&self) -> Complex {
-        assert_eq!(
-            self.rows, self.cols,
-            "Matrix::trace: {}x{} is not square",
-            self.rows, self.cols
-        );
-        (0..self.rows).map(|i| self.data[i * self.cols + i]).sum()
-    }
-
-    /// Whether every element is finite.
-    pub(crate) fn is_finite(&self) -> bool {
-        self.data.iter().all(|z| z.is_finite())
-    }
-
-    /// The matrix scaled by `z`.
-    pub fn scale(&self, z: Complex) -> Matrix {
-        Matrix {
-            rows: self.rows,
-            cols: self.cols,
-            data: self.data.iter().map(|&a| a * z).collect(),
-        }
-    }
-
+/// The operations of the dense complex matrix RustED needs and the
+/// `DenseMat` of Fir lacks.
+///
+/// The trait holds no `scale`: `DenseMat::scale` scales the matrix in
+/// place, and the matrix scaled by `z` is `DenseMat::scaled`.
+pub trait MatrixExt: Sized {
     /// The sum `self + other`, element by element.
     ///
     /// # Panics
     /// Panics if the shapes differ.
-    pub(crate) fn add(&self, other: &Matrix) -> Matrix {
-        self.combined(other, "add", |a, b| a + b)
-    }
+    fn add(&self, other: &Self) -> Self;
 
     /// The difference `self - other`, element by element.
     ///
     /// # Panics
     /// Panics if the shapes differ.
-    pub(crate) fn sub(&self, other: &Matrix) -> Matrix {
-        self.combined(other, "sub", |a, b| a - b)
-    }
+    fn sub(&self, other: &Self) -> Self;
+
+    /// The Hermitian part `(A + A^dag) / 2` of the square matrix.
+    ///
+    /// # Panics
+    /// Panics if the matrix is not square.
+    fn hermitian_part(&self) -> Self;
 
     /// The elementwise product `A_ij B_ji`: `B` the same operator as
     /// `A` from the rows back to the columns.
-    pub(crate) fn hadamard_reverse(&self, other: &Matrix) -> Matrix {
-        let mut out = Matrix::zeros_shape(self.nrows(), self.ncols());
-        for i in 0..self.nrows() {
-            for j in 0..self.ncols() {
-                out.set(i, j, self.get(i, j) * other.get(j, i));
-            }
-        }
-        out
-    }
+    fn hadamard_reverse(&self, other: &Self) -> Self;
 
     /// The product `self * other`: an element takes the rows of `other`
     /// one after the other, in the order of the elements of its row of
@@ -252,59 +68,124 @@ impl Matrix {
     ///
     /// # Panics
     /// Panics if the shapes do not match.
-    pub fn matmul(&self, other: &Matrix) -> Matrix {
+    fn matmul(&self, other: &Self) -> Self;
+
+    /// The diagonal of the product `self * other`, the values of
+    /// [`MatrixExt::matmul`] bit for bit, without the product: an
+    /// element takes the rows of `other` one after the other, the
+    /// exact zeros skipped.
+    ///
+    /// # Panics
+    /// Panics if the shapes do not match.
+    fn diagonal_of_product(&self, other: &Self) -> Vec<Complex>;
+
+    /// The inverse of the square matrix by the Gauss-Jordan elimination
+    /// with partial pivoting.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for a singular matrix.
+    fn invert(&self) -> Result<Self, Error>;
+
+    /// Whether every element is finite.
+    fn is_finite(&self) -> bool;
+}
+
+impl MatrixExt for DenseMat {
+    fn add(&self, other: &Self) -> Self {
+        combined(self, other, "add", |a, b| a + b)
+    }
+
+    fn sub(&self, other: &Self) -> Self {
+        combined(self, other, "sub", |a, b| a - b)
+    }
+
+    fn hermitian_part(&self) -> Self {
+        let size = self.nrows();
         assert_eq!(
-            self.cols, other.rows,
-            "Matrix::matmul: {}x{} times {}x{}",
-            self.rows, self.cols, other.rows, other.cols
+            size,
+            self.ncols(),
+            "Matrix::hermitian_part: {}x{} is not square",
+            size,
+            self.ncols()
         );
-        let (rows, inner, cols) = (self.rows, self.cols, other.cols);
-        let mut out = Matrix::zeros_shape(rows, cols);
-        if rows > 0 && cols > 0 && inner > 0 {
-            let cached = BLOCK_BYTES / size_of::<Complex>() / cols;
-            #[cfg(feature = "parallel")]
-            if rows.saturating_mul(inner).saturating_mul(cols) >= PARALLEL_PRODUCT {
-                let threads = threads();
-                let block = cached.clamp(1, (rows / (4 * threads)).max(1));
-                par_chunks(&mut out.data, block * cols, |index, rows_of_out| {
-                    block_product(
-                        &self.data[index * block * inner..],
-                        rows_of_out,
-                        &other.data,
-                        inner,
-                        cols,
-                    );
-                });
-                return out;
+        let a = self.as_slice();
+        let mut out = vec![Complex::ZERO; size * size];
+        for i in 0..size {
+            for j in 0..size {
+                out[i * size + j] = (a[i * size + j] + a[j * size + i].conj()).scale(0.5);
             }
-            let block = cached.clamp(1, rows);
-            for (rows_of_out, rows_of_left) in out
-                .data
-                .chunks_mut(block * cols)
-                .zip(self.data.chunks(block * inner))
-            {
-                block_product(rows_of_left, rows_of_out, &other.data, inner, cols);
+        }
+        DenseMat::from_vec(size, size, out)
+    }
+
+    fn hadamard_reverse(&self, other: &Self) -> Self {
+        let (rows, cols) = (self.nrows(), self.ncols());
+        let (a, b) = (self.as_slice(), other.as_slice());
+        let mut out = vec![Complex::ZERO; rows * cols];
+        for i in 0..rows {
+            for j in 0..cols {
+                out[i * cols + j] = a[i * cols + j] * b[j * other.ncols() + i];
             }
+        }
+        DenseMat::from_vec(rows, cols, out)
+    }
+
+    fn matmul(&self, other: &Self) -> Self {
+        let (rows, inner, cols) = (self.nrows(), self.ncols(), other.ncols());
+        assert_eq!(
+            inner,
+            other.nrows(),
+            "Matrix::matmul: {}x{} times {}x{}",
+            rows,
+            inner,
+            other.nrows(),
+            cols
+        );
+        let mut out = DenseMat::zeros_shape(rows, cols);
+        let cached = BLOCK_BYTES / size_of::<Complex>() / cols;
+        #[cfg(feature = "parallel")]
+        if rows.saturating_mul(inner).saturating_mul(cols) >= PARALLEL_PRODUCT {
+            let threads = threads();
+            let block = cached.clamp(1, (rows / (4 * threads)).max(1));
+            par_chunks(out.as_slice_mut(), block * cols, |index, rows_of_out| {
+                let first = index * block * inner;
+                let stop = first + rows_of_out.len() / cols * inner;
+                block_product(
+                    &self.as_slice()[first..stop],
+                    rows_of_out,
+                    other.as_slice(),
+                    inner,
+                    cols,
+                );
+            });
+            return out;
+        }
+        let block = cached.clamp(1, rows);
+        for (rows_of_out, rows_of_left) in out
+            .as_slice_mut()
+            .chunks_mut(block * cols)
+            .zip(self.as_slice().chunks(block * inner))
+        {
+            block_product(rows_of_left, rows_of_out, other.as_slice(), inner, cols);
         }
         out
     }
 
-    /// The diagonal of the product `self * other`, the values of
-    /// `Self::matmul` bit for bit, without the product: an element takes
-    /// the rows of `other` one after the other, the exact zeros skipped.
-    ///
-    /// # Panics
-    /// Panics if the shapes do not match.
-    pub(crate) fn diagonal_of_product(&self, other: &Matrix) -> Vec<Complex> {
+    fn diagonal_of_product(&self, other: &Self) -> Vec<Complex> {
+        let (rows, inner, cols) = (self.nrows(), self.ncols(), other.ncols());
         assert_eq!(
-            self.cols, other.rows,
+            inner,
+            other.nrows(),
             "Matrix::diagonal_of_product: {}x{} times {}x{}",
-            self.rows, self.cols, other.rows, other.cols
+            rows,
+            inner,
+            other.nrows(),
+            cols
         );
-        let mut diagonal = vec![Complex::ZERO; self.rows.min(other.cols)];
+        let mut diagonal = vec![Complex::ZERO; rows.min(cols)];
         for (n, sum) in diagonal.iter_mut().enumerate() {
-            for (k, row) in other.data.chunks_exact(other.cols).enumerate() {
-                let value = self.data[n * self.cols + k];
+            for (k, row) in other.as_slice().chunks_exact(cols).enumerate() {
+                let value = self.as_slice()[n * inner + k];
                 if value == Complex::ZERO {
                     continue;
                 }
@@ -314,25 +195,29 @@ impl Matrix {
         diagonal
     }
 
-    /// The inverse of the square matrix by the Gauss-Jordan elimination
-    /// with partial pivoting.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` for a singular matrix.
-    pub(crate) fn invert(&self) -> Result<Matrix, Error> {
+    fn invert(&self) -> Result<Self, Error> {
+        let size = self.nrows();
         assert_eq!(
-            self.rows, self.cols,
+            size,
+            self.ncols(),
             "Matrix::invert: {}x{} is not square",
-            self.rows, self.cols
+            size,
+            self.ncols()
         );
-        let size = self.rows;
-        let mut work = self.clone();
-        let mut inverse = Matrix::identity(size);
+        let mut work = self.as_slice().to_vec();
+        let mut inverse = vec![Complex::ZERO; size * size];
+        for i in 0..size {
+            inverse[i * (size + 1)] = Complex::ONE;
+        }
         for col in 0..size {
             let pivot = (col..size)
-                .max_by(|&x, &y| work.get(x, col).abs().total_cmp(&work.get(y, col).abs()))
+                .max_by(|&x, &y| {
+                    work[x * size + col]
+                        .abs()
+                        .total_cmp(&work[y * size + col].abs())
+                })
                 .expect("a column");
-            let lead = work.get(pivot, col);
+            let lead = work[pivot * size + col];
             if lead.abs() <= 1e-300 {
                 return Err(Error::InvalidInput(format!(
                     "Matrix::invert: the matrix is singular in column {col}"
@@ -340,68 +225,56 @@ impl Matrix {
             }
             for k in 0..size {
                 if pivot != col {
-                    let (row, other) = (work.get(pivot, k), work.get(col, k));
-                    work.set(pivot, k, other);
-                    work.set(col, k, row);
-                    let (row, other) = (inverse.get(pivot, k), inverse.get(col, k));
-                    inverse.set(pivot, k, other);
-                    inverse.set(col, k, row);
+                    work.swap(pivot * size + k, col * size + k);
+                    inverse.swap(pivot * size + k, col * size + k);
                 }
-                inverse.set(col, k, inverse.get(col, k) / lead);
-                work.set(col, k, work.get(col, k) / lead);
+                inverse[col * size + k] /= lead;
+                work[col * size + k] /= lead;
             }
             for r in 0..size {
                 if r != col {
-                    let factor = work.get(r, col);
+                    let factor = work[r * size + col];
                     if factor != Complex::ZERO {
                         for k in 0..size {
-                            work.set(r, k, work.get(r, k) - factor * work.get(col, k));
-                            inverse.set(r, k, inverse.get(r, k) - factor * inverse.get(col, k));
+                            work[r * size + k] = work[r * size + k] - factor * work[col * size + k];
+                            inverse[r * size + k] =
+                                inverse[r * size + k] - factor * inverse[col * size + k];
                         }
                     }
                 }
             }
         }
-        Ok(inverse)
+        Ok(DenseMat::from_vec(size, size, inverse))
     }
 
-    /// Two matrices of the same shape combined element by element.
-    fn combined(
-        &self,
-        other: &Matrix,
-        what: &str,
-        join: impl Fn(Complex, Complex) -> Complex,
-    ) -> Matrix {
-        assert_eq!(
-            (self.rows, self.cols),
-            (other.rows, other.cols),
-            "Matrix::{what}: {}x{} against {}x{}",
-            self.rows,
-            self.cols,
-            other.rows,
-            other.cols
-        );
-        Matrix {
-            rows: self.rows,
-            cols: self.cols,
-            data: self
-                .data
-                .iter()
-                .zip(&other.data)
-                .map(|(&a, &b)| join(a, b))
-                .collect(),
-        }
+    fn is_finite(&self) -> bool {
+        self.as_slice().iter().all(|z| z.is_finite())
     }
+}
 
-    /// Assert `(i, j)` is inside the matrix.
-    fn check(&self, i: usize, j: usize, what: &str) {
-        assert!(
-            i < self.rows && j < self.cols,
-            "Matrix::{what}: ({i}, {j}) is outside a {}x{} matrix",
-            self.rows,
-            self.cols
-        );
-    }
+/// Two matrices of the same shape combined element by element.
+fn combined(
+    a: &DenseMat,
+    b: &DenseMat,
+    what: &str,
+    join: impl Fn(Complex, Complex) -> Complex,
+) -> DenseMat {
+    assert_eq!(
+        (a.nrows(), a.ncols()),
+        (b.nrows(), b.ncols()),
+        "Matrix::{what}: {}x{} against {}x{}",
+        a.nrows(),
+        a.ncols(),
+        b.nrows(),
+        b.ncols()
+    );
+    let data = a
+        .as_slice()
+        .iter()
+        .zip(b.as_slice())
+        .map(|(&x, &y)| join(x, y))
+        .collect();
+    DenseMat::from_vec(a.nrows(), a.ncols(), data)
 }
 
 /// The square orbital matrix `h` over the spin orbitals `2 a + s`, the
@@ -419,45 +292,6 @@ pub fn with_spin(h: &Matrix) -> Matrix {
     full
 }
 
-/// One block of rows of a product: the rows of `left`, `inner` elements
-/// each, times the `inner x cols` matrix `right`, summed into the rows
-/// of `out`.
-fn block_product(
-    left: &[Complex],
-    out: &mut [Complex],
-    right: &[Complex],
-    inner: usize,
-    cols: usize,
-) {
-    for (k, row_of_right) in right.chunks_exact(cols).enumerate() {
-        for (row_of_out, row_of_left) in out.chunks_exact_mut(cols).zip(left.chunks_exact(inner)) {
-            let value = row_of_left[k];
-            if value == Complex::ZERO {
-                continue;
-            }
-            for (element, &factor) in row_of_out.iter_mut().zip(row_of_right) {
-                *element += value * factor;
-            }
-        }
-    }
-}
-
-/// Number of elements a `rows * cols` matrix holds, `None` when the
-/// product overflows.
-///
-/// # Panics
-/// Panics when `rows` or `cols` is zero: a matrix has at least one row
-/// and one column. The projection of a symmetry onto an irreducible
-/// representation its sector does not hold is no matrix without a
-/// column, it is the empty projection, which holds no data.
-fn elements(name: &str, rows: usize, cols: usize) -> Option<usize> {
-    assert!(
-        rows > 0 && cols > 0,
-        "Matrix::{name}: a matrix has at least one row and one column, not {rows}x{cols}"
-    );
-    rows.checked_mul(cols)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -472,7 +306,7 @@ mod tests {
         m.set(1, 2, Complex::new(1.0, -1.0));
         m.add_to(1, 2, Complex::new(0.5, 1.0));
         assert_eq!(m.get(1, 2), Complex::new(1.5, 0.0));
-        assert_eq!(m.raw()[3 + 2], Complex::new(1.5, 0.0));
+        assert_eq!(m.as_slice()[3 + 2], Complex::new(1.5, 0.0));
         let eye = Matrix::identity(3);
         for i in 0..3 {
             for j in 0..3 {
@@ -482,30 +316,28 @@ mod tests {
         }
         let r = Matrix::from_real(2, 2, &[1.0, 2.0, 3.0, 4.0]);
         assert_eq!(r.get(0, 1), Complex::from(2.0));
-        let v = Matrix::from_vec(2, 2, r.raw().to_vec());
+        let v = Matrix::from_vec(2, 2, r.as_slice().to_vec());
         assert_eq!(v, r);
     }
 
     /// A matrix has at least one row and one column: `zeros` refuses the
     /// size zero.
     #[test]
-    #[should_panic(expected = "Matrix::zeros_shape: a matrix has at least one row")]
+    #[should_panic(expected = "DenseMat shape must be >= 1, got 0x0")]
     fn zeros_refuses_the_size_zero() {
         let _ = Matrix::zeros(0);
     }
 
     /// `identity` refuses the size zero.
     #[test]
-    #[should_panic(expected = "Matrix::zeros_shape: a matrix has at least one row")]
+    #[should_panic(expected = "DenseMat shape must be >= 1, got 0x0")]
     fn identity_refuses_the_size_zero() {
         let _ = Matrix::identity(0);
     }
 
     /// `zeros_shape` refuses a shape with a zero.
     #[test]
-    #[should_panic(
-        expected = "Matrix::zeros_shape: a matrix has at least one row and one column, not 0x3"
-    )]
+    #[should_panic(expected = "DenseMat shape must be >= 1, got 0x3")]
     fn zeros_shape_refuses_a_shape_with_a_zero() {
         let _ = Matrix::zeros_shape(0, 3);
     }
@@ -513,7 +345,7 @@ mod tests {
     /// `from_vec` refuses a shape with a zero before the length of the
     /// data is compared.
     #[test]
-    #[should_panic(expected = "Matrix::from_vec: a matrix has at least one row")]
+    #[should_panic(expected = "DenseMat: shape must be >= 1, got 2x0")]
     fn from_vec_refuses_a_shape_with_a_zero() {
         let _ = Matrix::from_vec(2, 0, Vec::new());
     }
@@ -521,7 +353,7 @@ mod tests {
     /// `from_real` refuses a shape with a zero before the length of the
     /// data is compared.
     #[test]
-    #[should_panic(expected = "Matrix::from_real: a matrix has at least one row")]
+    #[should_panic(expected = "DenseMat: shape must be >= 1, got 0x2")]
     fn from_real_refuses_a_shape_with_a_zero() {
         let _ = Matrix::from_real(0, 2, &[]);
     }
@@ -598,8 +430,8 @@ mod tests {
             let product = left.matmul(&right);
             let expected = elementwise(&left, &right);
             assert_eq!(
-                product.raw(),
-                expected.raw(),
+                product.as_slice(),
+                expected.as_slice(),
                 "{rows}x{inner} times {inner}x{cols}"
             );
         }
@@ -620,7 +452,10 @@ mod tests {
             ],
         );
         let right = Matrix::from_vec(2, 2, vec![Complex::new(0.0, 1.0); 4]);
-        assert_eq!(left.matmul(&right).raw(), elementwise(&left, &right).raw());
+        assert_eq!(
+            left.matmul(&right).as_slice(),
+            elementwise(&left, &right).as_slice()
+        );
     }
 
     /// Out-of-range access is a programming error.
@@ -633,14 +468,14 @@ mod tests {
     /// The trace of a matrix that is not square is a programming error,
     /// whichever side is the longer one.
     #[test]
-    #[should_panic(expected = "Matrix::trace: 3x2 is not square")]
+    #[should_panic(expected = "trace on non-square matrix")]
     fn trace_of_a_tall_matrix() {
         let _ = Matrix::zeros_shape(3, 2).trace();
     }
 
     /// The same with more columns than rows.
     #[test]
-    #[should_panic(expected = "Matrix::trace: 2x3 is not square")]
+    #[should_panic(expected = "trace on non-square matrix")]
     fn trace_of_a_wide_matrix() {
         let _ = Matrix::zeros_shape(2, 3).trace();
     }

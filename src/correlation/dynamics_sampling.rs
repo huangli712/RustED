@@ -6,6 +6,7 @@
 //           function: its options, its samples and the blocks they are
 //           taken in
 //
+use crate::dense::MatrixExt;
 use std::mem::size_of;
 
 use fir::complex::Complex;

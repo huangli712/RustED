@@ -43,7 +43,7 @@ fn off_complex(a: &Matrix) -> f64 {
 /// orthonormal eigenvectors as the columns of the second result.
 pub(crate) fn eigh_real(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
     let n = a.nrows();
-    let mut m: Vec<f64> = a.raw().iter().map(|z| z.re).collect();
+    let mut m: Vec<f64> = a.as_slice().iter().map(|z| z.re).collect();
     let mut v = vec![0.0; n * n];
     for i in 0..n {
         v[i * n + i] = 1.0;
@@ -98,7 +98,7 @@ pub(crate) fn eigh_complex(a: &Matrix) -> Result<(Vec<f64>, Matrix), Error> {
     let n = a.nrows();
     let mut work = a.clone();
     let mut v = Matrix::identity(n);
-    let norm = a.raw().iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt();
+    let norm = a.as_slice().iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt();
     if norm == 0.0 {
         return Ok((vec![0.0; n], v));
     }

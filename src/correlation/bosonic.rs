@@ -6,6 +6,7 @@
 //           the imaginary time and the Matsubara axis
 //
 
+use crate::dense::MatrixExt;
 use std::f64::consts::PI;
 
 use fir::complex::Complex;

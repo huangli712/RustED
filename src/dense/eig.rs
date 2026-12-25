@@ -124,13 +124,13 @@ fn solve(
     threads: bool,
 ) -> Result<(Vec<f64>, Matrix), Error> {
     validate(name, a)?;
-    let complex = a.raw().iter().any(|z| z.im != 0.0);
+    let complex = a.as_slice().iter().any(|z| z.im != 0.0);
     let width = if complex {
         size_of::<Complex>()
     } else {
         size_of::<f64>()
     };
-    ensure(EIGH_COPIES * a.raw().len() * width, budget)?;
+    ensure(EIGH_COPIES * a.as_slice().len() * width, budget)?;
     match (route(a.nrows()), complex) {
         (Path::Jacobi, false) => eigh_real(a),
         (Path::Jacobi, true) => eigh_complex(a),
@@ -149,7 +149,7 @@ fn validate(name: &str, a: &Matrix) -> Result<(), Error> {
             a.ncols()
         )));
     }
-    if a.raw().iter().any(|z| !z.is_finite()) {
+    if a.as_slice().iter().any(|z| !z.is_finite()) {
         return Err(Error::InvalidInput(format!(
             "{name}: the matrix holds a non-finite element"
         )));
@@ -196,6 +196,7 @@ pub(crate) fn spectral_solve(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use fir::complex::Complex;
 

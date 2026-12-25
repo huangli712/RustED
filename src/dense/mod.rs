@@ -14,6 +14,7 @@ mod matrix;
 mod nnls;
 
 pub use matrix::Matrix;
+pub use matrix::MatrixExt;
 
 pub use eig::{eigh, eigh_householder, eigh_jacobi, eigh_with_budget};
 pub use matrix::with_spin;

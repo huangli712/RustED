@@ -47,7 +47,7 @@ const WORK_FROM: usize = if cfg!(test) { 1 << 14 } else { 1 << 19 };
 /// again once it is lenient.
 pub(crate) fn eigh_real(a: &Matrix, threads: bool) -> Result<(Vec<f64>, Matrix), Error> {
     let n = a.nrows();
-    let m: Vec<f64> = a.raw().iter().map(|z| z.re).collect();
+    let m: Vec<f64> = a.as_slice().iter().map(|z| z.re).collect();
     let (mut d, mut e, mut z) = tridiagonal_real(&m, n, threads);
     // the QL rotates two columns at a time: stored column by column
     // they are contiguous
@@ -192,7 +192,7 @@ fn tridiagonal_complex(a: &Matrix, n: usize, threads: bool) -> (Vec<f64>, Vec<f6
         // the trailing block `t22 - v w^dag - w v^dag` with
         // `w = 2 p - 2 (v^dag p) v` and `p = t22 v`
         let p: Vec<Complex> = per_row(m, m * m, threads, |i| {
-            let row = &t.raw()[(k + 1 + i) * n..(k + 2 + i) * n];
+            let row = &t.as_slice()[(k + 1 + i) * n..(k + 2 + i) * n];
             let mut sum = Complex::ZERO;
             for (j, &vj) in v.iter().enumerate() {
                 sum += row[k + 1 + j] * vj;
@@ -206,7 +206,7 @@ fn tridiagonal_complex(a: &Matrix, n: usize, threads: bool) -> (Vec<f64>, Vec<f6
             .map(|(&vi, &pi)| (pi - vi.scale(dot)).scale(2.0))
             .collect();
         let (v, w) = (&v, &w);
-        rows_mut(t.raw_mut(), n, k + 1, m * m, threads, |i, row| {
+        rows_mut(t.as_slice_mut(), n, k + 1, m * m, threads, |i, row| {
             for (j, (&vj, &wj)) in v.iter().zip(w).enumerate() {
                 let (vi, wi) = (v[i], w[i]);
                 row[k + 1 + j] = row[k + 1 + j] - vi * wj.conj() - wi * vj.conj();
@@ -231,7 +231,7 @@ fn tridiagonal_complex(a: &Matrix, n: usize, threads: bool) -> (Vec<f64>, Vec<f6
         // `q` gathers the adjoint of the transformation from the right,
         // `q h' d^dag`: the reflector on the columns `k + 1..n`, then
         // the column `k + 1` by `turn^*`
-        rows_mut(q.raw_mut(), n, 0, m * n, threads, |_, row| {
+        rows_mut(q.as_slice_mut(), n, 0, m * n, threads, |_, row| {
             let mut s = Complex::ZERO;
             for (i, &vi) in v.iter().enumerate() {
                 s += row[k + 1 + i] * vi;
@@ -240,7 +240,7 @@ fn tridiagonal_complex(a: &Matrix, n: usize, threads: bool) -> (Vec<f64>, Vec<f6
                 row[k + 1 + i] -= s.scale(2.0) * vi.conj();
             }
         });
-        for row in q.raw_mut().chunks_exact_mut(n) {
+        for row in q.as_slice_mut().chunks_exact_mut(n) {
             row[k + 1] *= turn.conj();
         }
     }
@@ -453,7 +453,7 @@ fn rows_mut<T>(
 /// is on.
 fn product(q: &Matrix, z: &[f64], threads: bool) -> Matrix {
     let n = q.nrows();
-    let (q, mut out) = (q.raw(), vec![Complex::ZERO; n * n]);
+    let (q, mut out) = (q.as_slice(), vec![Complex::ZERO; n * n]);
     rows_mut(&mut out, n, 0, n * n * n, threads, |i, row| {
         for k in 0..n {
             let a = q[i * n + k];
@@ -498,6 +498,7 @@ fn norm_complex(x: &[Complex]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use fir::rng::Xorshift64;
 
@@ -540,13 +541,13 @@ mod tests {
             let (alone, vectors) = solve(&a, false).expect("one thread");
             let (shared, others) = solve(&a, true).expect("the threads");
             assert_eq!(alone, shared);
-            assert_eq!(vectors.raw(), others.raw());
+            assert_eq!(vectors.as_slice(), others.as_slice());
         }
     }
 
     /// Frobenius norm of `a`.
     fn frobenius(a: &Matrix) -> f64 {
-        a.raw().iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt()
+        a.as_slice().iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt()
     }
 
     /// Largest entry of `a v - v diag(w)` and of `v^dag v - 1`.
@@ -576,7 +577,7 @@ mod tests {
     fn check_with(a: &Matrix, solve: Solver, tol: f64) {
         let (w, v) = solve(a).expect("converged");
         assert!(w.windows(2).all(|pair| pair[0] <= pair[1]));
-        let reference = if a.raw().iter().all(|z| z.im == 0.0) {
+        let reference = if a.as_slice().iter().all(|z| z.im == 0.0) {
             jacobi_real(a)
         } else {
             jacobi_complex(a)
@@ -643,7 +644,7 @@ mod tests {
     fn spectral_moments() {
         let mut rng = Xorshift64::new(41);
         for (real, solve) in [(true, eigh_real as Solver), (false, eigh_complex as Solver)] {
-            let a = hermitian(30, real, &mut rng).scale(Complex::from(1.0 / 3.0));
+            let a = hermitian(30, real, &mut rng).scaled(Complex::from(1.0 / 3.0));
             let (w, _) = solve(&a).expect("converged");
             let mut power = a.clone();
             for k in 1..=4i32 {
@@ -711,7 +712,7 @@ mod tests {
         check(&isolated, eigh_real);
 
         // the shift of `1e6` sets the scale of the eigenvalue error
-        let mut shifted = hermitian(10, true, &mut rng).scale(Complex::from(1.0e-3));
+        let mut shifted = hermitian(10, true, &mut rng).scaled(Complex::from(1.0e-3));
         for i in 0..10 {
             shifted.set(i, i, shifted.get(i, i) + Complex::from(1.0e6));
         }

@@ -30,6 +30,7 @@ impl OperatorEvolution {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use fir::math::max_abs_diff;
 
@@ -145,7 +146,7 @@ mod tests {
         let rho = x0
             .matmul(&diagonal(&weights))
             .matmul(&x0.adjoint())
-            .scale(Complex::from(1.0 / z));
+            .scaled(Complex::from(1.0 / z));
         // the propagators of `h1`
         let (e1, x1) = eigh(h1).expect("eigh");
         (0..=nt)

@@ -6,6 +6,7 @@
 //           on a thermal state, and the absorption and emission spectra
 //
 
+use crate::dense::MatrixExt;
 use std::f64::consts::PI;
 
 use fir::complex::Complex;
@@ -236,8 +237,8 @@ pub fn response(state: &ThermalState, a: &Expr, b: &Expr) -> Result<Response, Er
             };
             // a pair of blocks without a kernel and without strength is
             // left out
-            if kernel.raw().iter().all(|z| *z == Complex::ZERO)
-                && square.raw().iter().all(|z| *z == Complex::ZERO)
+            if kernel.as_slice().iter().all(|z| *z == Complex::ZERO)
+                && square.as_slice().iter().all(|z| *z == Complex::ZERO)
             {
                 continue;
             }
@@ -302,6 +303,7 @@ fn frequencies(omega: &[f64]) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use std::f64::consts::PI;
 
