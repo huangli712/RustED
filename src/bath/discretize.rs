@@ -14,18 +14,16 @@ use std::f64::consts::PI;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::error::Error;
-
-use crate::dense::{eigh, non_negative_least_squares};
-use crate::matsubara::iomega;
+#[cfg(test)]
+use fir::math::linspace;
 
 use crate::bath::matrix::MatrixBath;
 use crate::bath::star::Bath;
+use crate::error::Error;
 
 use crate::bath::chain::tridiagonalize;
-
-#[cfg(test)]
-use crate::grid::uniform_grid;
+use crate::dense::{eigh, non_negative_least_squares};
+use crate::matsubara::iomega;
 
 /// A weight of the fit below this fraction of the total weight is a
 /// leftover of the roundoff of the solver and is dropped: it would only
@@ -377,7 +375,9 @@ pub fn fit_imtime(beta: f64, taus: &[f64], delta: &[f64], grid: &[f64]) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use crate::dense::MatrixExt;
+
     use crate::testing::{matrices_agree, matrix_star, reproduces, rotated, star};
 
     /// The Matsubara data of the star bath: `n` frequencies at the
@@ -443,7 +443,7 @@ mod tests {
             (0.0, 1.5f64.sqrt()),
             (1.0, 0.8f64.sqrt()),
         ];
-        let grid = uniform_grid(-4.0, 4.0, 41).expect("grid");
+        let grid = linspace(-4.0, 4.0, 41);
         let bath = fit_matsubara(beta, &matsubara(&poles, beta, n), &grid).expect("fit");
         let held_out: Vec<Complex> = (n..n + 60)
             .map(|k| Complex::new(0.0, (2 * k + 1) as f64 * PI / beta))
@@ -463,7 +463,7 @@ mod tests {
             (0.0, 1.5f64.sqrt()),
             (0.5, 0.8f64.sqrt()),
         ];
-        let grid = uniform_grid(-1.0, 1.0, 21).expect("grid");
+        let grid = linspace(-1.0, 1.0, 21);
         let (taus, values) = imtime(&poles, beta, n);
         let bath = fit_imtime(beta, &taus, &values, &grid).expect("fit");
         assert_recovered(
@@ -485,7 +485,7 @@ mod tests {
             (0.35, 1.1f64.sqrt()),
             (2.55, 0.7f64.sqrt()),
         ];
-        let grid = uniform_grid(-4.0, 4.0, 81).expect("grid");
+        let grid = linspace(-4.0, 4.0, 81);
         let bath = fit_matsubara(beta, &matsubara(&poles, beta, n), &grid).expect("fit");
         let held_out: Vec<Complex> = (n..n + 200)
             .map(|k| Complex::new(0.0, (2 * k + 1) as f64 * PI / beta))
@@ -561,14 +561,14 @@ mod tests {
             (0.35, 1.1f64.sqrt()),
             (2.55, 0.7f64.sqrt()),
         ];
-        let grid = uniform_grid(-4.0, 4.0, 81).expect("grid");
+        let grid = linspace(-4.0, 4.0, 81);
         let delta = matsubara(&poles, beta, n);
         let bath = fit_matsubara(beta, &delta, &grid).expect("fit");
         let (a, b) = matsubara_system(beta, &delta, &grid);
         assert_optimal(&a, &b, &bath.weights);
 
         let (d, beta, n) = (2.0, 200.0, 1024);
-        let grid = uniform_grid(-d, d, 81).expect("grid");
+        let grid = linspace(-d, d, 81);
         let delta: Vec<Complex> = (0..n)
             .map(|k| {
                 let omega = (2 * k + 1) as f64 * PI / beta;
@@ -587,12 +587,8 @@ mod tests {
     fn invalid_requests_are_rejected() {
         let (beta, n) = (10.0, 64);
         let poles = [(-2.0, 1.0f64), (1.0, 0.8)];
-        let grid = uniform_grid(-4.0, 4.0, 41).expect("grid");
+        let grid = linspace(-4.0, 4.0, 41);
         let data = matsubara(&poles, beta, n);
-        assert!(matches!(
-            uniform_grid(0.0, 1.0, 1),
-            Err(Error::InvalidInput(_))
-        ));
         assert!(matches!(
             fit_matsubara(beta, &data, &[0.0, 0.0]),
             Err(Error::InvalidInput(_))
@@ -630,7 +626,7 @@ mod tests {
     #[test]
     fn the_bethe_semicircle_matches_its_moments() {
         let (d, beta, n) = (2.0, 200.0, 1024);
-        let grid = uniform_grid(-d, d, 81).expect("grid");
+        let grid = linspace(-d, d, 81);
         let delta: Vec<Complex> = (0..n)
             .map(|k| {
                 let omega = (2 * k + 1) as f64 * PI / beta;
@@ -678,7 +674,7 @@ mod tests {
         let data: Vec<DenseMat> = (0..n)
             .map(|k| matrix_star(&levels, Complex::new(0.0, (2 * k + 1) as f64 * PI / beta)))
             .collect();
-        let grid = uniform_grid(-4.0, 4.0, 41).expect("grid");
+        let grid = linspace(-4.0, 4.0, 41);
         let bath = fit_matrix(beta, &data, &grid).expect("fit");
         assert_eq!(bath.energies.len(), 3);
         for (found, &(eps, _)) in bath.energies.iter().zip(&poles) {
@@ -714,7 +710,7 @@ mod tests {
         let data: Vec<DenseMat> = (0..n)
             .map(|k| matrix_star(&levels, Complex::new(0.0, (2 * k + 1) as f64 * PI / beta)))
             .collect();
-        let grid = uniform_grid(-4.0, 4.0, 41).expect("grid");
+        let grid = linspace(-4.0, 4.0, 41);
         let bath = fit_matrix(beta, &data, &grid).expect("fit");
         assert!(bath.residual > 1e-3, "{}", bath.residual);
         for weight in &bath.weights {
@@ -762,7 +758,7 @@ mod tests {
         let data: Vec<DenseMat> = (0..n)
             .map(|k| matrix_star(&levels, Complex::new(0.0, (2 * k + 1) as f64 * PI / beta)))
             .collect();
-        let grid = uniform_grid(-4.0, 4.0, 41).expect("grid");
+        let grid = linspace(-4.0, 4.0, 41);
         let bath = fit_matrix(beta, &data, &grid).expect("fit");
         assert_eq!(bath.energies.len(), 3);
         for (found, &(eps, _)) in bath.energies.iter().zip(&poles) {
