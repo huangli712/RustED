@@ -6,6 +6,7 @@
 //           involution, and the check of the time reversal
 //
 
+use crate::dense::MatrixExt;
 use std::collections::BTreeMap;
 
 use fir::complex::Complex;

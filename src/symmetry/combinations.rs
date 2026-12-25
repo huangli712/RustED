@@ -6,6 +6,7 @@
 //           methods, built by the pipeline the table is verified with
 //
 
+use crate::dense::MatrixExt;
 use std::ops::Range;
 
 use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};

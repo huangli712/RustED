@@ -32,7 +32,7 @@ pub(crate) fn agree(a: &[f64], b: &[f64], tolerance: f64) -> bool {
 
 /// The largest `|a_ij - b_ij|`.
 pub(crate) fn deviation(a: &Matrix, b: &Matrix) -> f64 {
-    max_abs_diff(a.raw(), b.raw())
+    max_abs_diff(a.as_slice(), b.as_slice())
 }
 
 /// The given `value` is within `1e-12` relative of `expected`.

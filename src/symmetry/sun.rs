@@ -6,6 +6,7 @@
 //           SU(N)
 //
 
+use crate::dense::MatrixExt;
 use fir::complex::Complex;
 
 use crate::basis::{FactorId, Sector, Space};
@@ -235,6 +236,7 @@ impl SuN {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use fir::math::max_abs_diff;
 
@@ -295,7 +297,7 @@ mod tests {
 
     /// The largest `|a_ij - b_ij|`.
     fn deviation(a: &Matrix, b: &Matrix) -> f64 {
-        max_abs_diff(a.raw(), b.raw())
+        max_abs_diff(a.as_slice(), b.as_slice())
     }
 
     /// The square matrix of `n` rows with `diagonal` on the diagonal.

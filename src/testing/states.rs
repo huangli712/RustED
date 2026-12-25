@@ -6,6 +6,7 @@
 //           of the unit tests
 //
 
+use crate::dense::MatrixExt;
 use fir::complex::Complex;
 use fir::rng::{Rng as _, Xorshift64};
 

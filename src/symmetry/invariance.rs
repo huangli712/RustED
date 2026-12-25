@@ -6,6 +6,7 @@
 //           a symmetry alone
 //
 
+use crate::dense::MatrixExt;
 use fir::math::max_abs;
 
 use crate::basis::{Sector, Space};
@@ -63,11 +64,11 @@ pub fn check_block_invariance(
         let transform = projection.materialize()?;
         let image = dense.matmul(transform);
         let inside = transform.matmul(&transform.adjoint().matmul(&image));
-        let largest = max_abs(dense.raw());
+        let largest = max_abs(dense.as_slice());
         if image
-            .raw()
+            .as_slice()
             .iter()
-            .zip(inside.raw())
+            .zip(inside.as_slice())
             .any(|(a, b)| (*a - *b).abs() > tolerance * (1.0 + largest))
         {
             return Err(Error::InvalidInput(format!(

@@ -6,6 +6,7 @@
 //           irreducible bases of a sector
 //
 
+use crate::dense::MatrixExt;
 use std::collections::BTreeMap;
 
 use fir::complex::Complex;

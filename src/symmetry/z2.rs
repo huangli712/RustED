@@ -217,6 +217,7 @@ impl Z2 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use crate::basis::{Charge, Factor, FactorId, Space, Spin};
     use crate::blocks::{BlockBasis, Kind};
@@ -372,7 +373,7 @@ mod tests {
                 let c = Expr::new(Complex::ONE, vec![Elem::Annihilate(mode)])
                     .assemble(&model.space, &sector, &sector, 0.0)
                     .expect("c");
-                let expected = c.adjoint().scale(Complex::from(signs[k]));
+                let expected = c.adjoint().scaled(Complex::from(signs[k]));
                 let transformed = r.matmul(&c).matmul(&r.adjoint());
                 for i in 0..dim {
                     for j in 0..dim {

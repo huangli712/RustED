@@ -6,6 +6,7 @@
 //           Fock sector and their invariant subspaces
 //
 
+use crate::dense::MatrixExt;
 use std::f64::consts::FRAC_1_SQRT_2;
 
 use crate::symmetry::Translation;
@@ -235,11 +236,11 @@ impl DihedralGroup {
                 Ok(vec![
                     Projection::new(
                         self.sector().clone(),
-                        partner.scale(Complex::from(FRAC_1_SQRT_2)),
+                        partner.scaled(Complex::from(FRAC_1_SQRT_2)),
                     )?,
                     Projection::new(
                         self.sector().clone(),
-                        mirror.scale(Complex::from(FRAC_1_SQRT_2)),
+                        mirror.scaled(Complex::from(FRAC_1_SQRT_2)),
                     )?,
                 ])
             }
@@ -262,6 +263,7 @@ impl DihedralGroup {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use std::f64::consts::{FRAC_1_SQRT_2, TAU};
 

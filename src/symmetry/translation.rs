@@ -299,6 +299,7 @@ pub(super) fn shift(space: &Space, target: &[usize], state: State) -> (State, Co
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use std::f64::consts::{FRAC_1_SQRT_2, TAU};
 

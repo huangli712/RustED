@@ -347,6 +347,7 @@ impl Translation2D {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use fir::math::{max_abs_diff, max_abs_diff_real};
     use fir::rng::{Rng as _, Xorshift64};
@@ -364,7 +365,7 @@ mod tests {
     /// The largest distance of two matrices of the same shape.
     fn distance(a: &Matrix, b: &Matrix) -> f64 {
         assert_eq!((a.nrows(), a.ncols()), (b.nrows(), b.ncols()));
-        max_abs_diff(a.raw(), b.raw())
+        max_abs_diff(a.as_slice(), b.as_slice())
     }
 
     /// The matrix of the `action` on its block, column by column.

@@ -556,6 +556,7 @@ fn blocks_of(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use std::collections::BTreeMap;
 

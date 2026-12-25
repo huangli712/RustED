@@ -442,7 +442,7 @@ mod tests {
                     Ok(dense) => dense,
                     Err(Error::InvalidInput(_)) => {
                         assert!(
-                            reduced.raw().iter().all(|value| value.abs() < 1e-13),
+                            reduced.as_slice().iter().all(|value| value.abs() < 1e-13),
                             "{elem:?} from {from} to {to} does not fit the sectors"
                         );
                         continue;
