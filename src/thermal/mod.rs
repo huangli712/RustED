@@ -8,18 +8,19 @@
 //           method and the thermal pure quantum state
 //
 
-pub(crate) mod draw;
 mod ftlm;
 mod ltlm;
 mod state;
-pub(crate) mod stratified;
 mod tpq;
 
-pub use ftlm::{Ftlm, FtlmOpts, FtlmPart, ftlm_merge, ftlm_part, ftlm_tail};
+pub use ftlm::{Ftlm, FtlmOpts, FtlmPart};
 pub use ltlm::{Ltlm, LtlmOpts};
 pub use state::{ThermalState, TruncatedThermal};
 pub use tpq::{Tpq, TpqOpts, TpqState};
 
-pub use ftlm::ftlm;
+pub use ftlm::{ftlm, ftlm_merge, ftlm_part, ftlm_tail};
 pub use ltlm::ltlm;
 pub use tpq::canonical_tpq;
+
+pub(crate) mod draw;
+pub(crate) mod stratified;
