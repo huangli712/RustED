@@ -22,7 +22,7 @@ use crate::correlation::dynamics_thermal::DYNAMICS_WORDS;
 use crate::sampling::SampleEstimate;
 
 use crate::sampling::uncountable;
-use crate::thermal::stratified::{stratified, stratum_totals};
+use crate::thermal::reduce::{stratified, stratum_totals};
 
 use crate::correlation::dynamics_sampling::Sample;
 use crate::sampling::{Kept, Part};
