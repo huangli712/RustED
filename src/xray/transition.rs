@@ -203,12 +203,11 @@ mod tests {
     use crate::dense::with_spin;
     use crate::diagonalization::diagonalize;
     use crate::testing::{adjoint, ion, product};
+    use crate::xray::angular::absorption;
     use crate::xray::common::collect;
     use crate::xray::light::unit;
     use crate::xray::{rixs, spectroscopy_sectors, xas};
     use crate::xray::operators::{incoming_operators, outgoing, outgoing_operators};
-
-    use super::super::angular::absorption;
 
     /// The nodes and the weights of the Gauss-Legendre rule of eight
     /// points on `[-1, 1]`.
