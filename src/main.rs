@@ -11,7 +11,7 @@
 //! `rusted --help` lists the commands, `rusted <command> --help` the
 //! keys of a command.
 
-mod cli;
+mod app;
 
 use std::process::ExitCode;
 
@@ -60,11 +60,11 @@ fn main() -> ExitCode {
     }
     let args: Vec<String> = words.collect();
     let outcome = match command.as_str() {
-        "dmft" => cli::dmft(&args),
-        "impurity" => cli::impurity(&args),
-        "quench" => cli::quench(&args),
-        "spin" => cli::spin(&args),
-        "xas" => cli::xas(&args),
+        "dmft" => app::dmft(&args),
+        "impurity" => app::impurity(&args),
+        "quench" => app::quench(&args),
+        "spin" => app::spin(&args),
+        "xas" => app::xas(&args),
         other => {
             let names: Vec<&str> = COMMANDS.iter().map(|(name, _)| *name).collect();
             eprintln!(

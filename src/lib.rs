@@ -84,7 +84,7 @@
 //!   `dmft` the mean-field loop.
 //!
 //! The executable `rusted` takes the commands `dmft`, `impurity`,
-//! `spin`, `quench` and `xas` from `src/cli`; `rusted dmft` picks its
+//! `spin`, `quench` and `xas` from `src/app`; `rusted dmft` picks its
 //!   impurity solver by `--solver`.
 //!
 
