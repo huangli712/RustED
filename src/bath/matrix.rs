@@ -6,6 +6,7 @@
 //           the levels and their matrix weights
 //
 
+use crate::dense::MatrixExt;
 use fir::complex::Complex;
 
 use crate::dense::Matrix;
@@ -55,7 +56,7 @@ impl MatrixBath {
         let largest = self
             .weights
             .iter()
-            .flat_map(|weight| weight.raw().iter().map(|z| z.abs()))
+            .flat_map(|weight| weight.as_slice().iter().map(|z| z.abs()))
             .chain(self.energies.iter().map(|eps| eps.abs()))
             .fold(0.0f64, |high, value| high.max(value));
         if self.energies.iter().any(|eps| !eps.is_finite())
@@ -72,7 +73,7 @@ impl MatrixBath {
             }
         }
         for weight in &self.weights {
-            if weight.raw().iter().any(|z| !z.is_finite()) {
+            if weight.as_slice().iter().any(|z| !z.is_finite()) {
                 return Err("MatrixBath: an element of a weight is not finite".to_owned());
             }
             for a in 0..order {
@@ -130,7 +131,7 @@ impl MatrixBath {
         let mut poles: Vec<(f64, Matrix)> = Vec::with_capacity(levels.len());
         let largest = levels
             .iter()
-            .flat_map(|(_, weight)| weight.raw().iter().map(|z| z.abs()))
+            .flat_map(|(_, weight)| weight.as_slice().iter().map(|z| z.abs()))
             .fold(0.0f64, |high, value| high.max(value));
         for &(eps, ref weight) in levels {
             if !eps.is_finite() || weight.nrows() != order || weight.ncols() != order {
@@ -148,7 +149,7 @@ impl MatrixBath {
                     "MatrixBath::from_star: Hermitian weights".to_owned(),
                 ));
             }
-            if weight.raw().iter().all(|z| *z == Complex::ZERO) {
+            if weight.as_slice().iter().all(|z| *z == Complex::ZERO) {
                 continue;
             }
             match poles.iter_mut().find(|(found, _)| *found == eps) {
@@ -214,6 +215,7 @@ impl MatrixBath {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use std::f64::consts::PI;
 

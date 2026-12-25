@@ -207,7 +207,7 @@ pub fn fit_matrix(beta: f64, delta: &[Matrix], grid: &[f64]) -> Result<MatrixBat
     }
     if delta.iter().any(|matrix| {
         matrix
-            .raw()
+            .as_slice()
             .iter()
             .any(|z| !z.re.is_finite() || !z.im.is_finite())
     }) {
@@ -377,6 +377,7 @@ pub fn fit_imtime(beta: f64, taus: &[f64], delta: &[f64], grid: &[f64]) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
     use crate::testing::{matrices_agree, matrix_star, reproduces, rotated, star};
 
     /// The Matsubara data of the star bath: `n` frequencies at the

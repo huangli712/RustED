@@ -223,7 +223,7 @@ mod tests {
             }
         }
         let dense = hop.assemble(&space, &sector, &sector, 0.0).expect("block");
-        assert_eq!(dense.raw(), hand.raw());
+        assert_eq!(dense.as_slice(), hand.as_slice());
         assert_eq!(table.len(), 2);
 
         // the spectrum is that of the dense matrix: `-t` and `+t`

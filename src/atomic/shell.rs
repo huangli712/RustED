@@ -6,6 +6,7 @@
 //           jj basis of an atomic shell in the real spherical harmonics
 //
 
+use crate::dense::MatrixExt;
 use fir::complex::Complex;
 
 use crate::dense::Matrix;
@@ -173,6 +174,7 @@ pub fn jj_basis(l: usize, s2: usize) -> Result<Matrix, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use crate::testing::{deviation, eigenvalues, values_close};
 
@@ -203,7 +205,7 @@ mod tests {
             let minus = difference(&lz.matmul(&lminus), &lminus.matmul(&lz));
             assert!(deviation(&plus, &ladd) <= 1e-12, "l = {l}");
             assert!(
-                deviation(&minus, &lminus.scale(Complex::from(-1.0))) <= 1e-12,
+                deviation(&minus, &lminus.scaled(Complex::from(-1.0))) <= 1e-12,
                 "l = {l}"
             );
             // `L_z^2 + (L_+ L_- + L_- L_+) / 2 = l (l + 1)`

@@ -144,6 +144,7 @@ pub fn cubic_f_wybourne(b4: f64, b6: f64) -> Result<Wybourne, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use fir::toml::{Table, Value};
 
