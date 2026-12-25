@@ -419,5 +419,5 @@ pub fn reduced_thermal(system: &[FactorId], state: &ThermalState) -> Result<Matr
             }
         }
     }
-    Ok(out.scale(Complex::from(1.0 / state.shifted_partition_function())))
+    Ok(out.scaled(Complex::from(1.0 / state.shifted_partition_function())))
 }

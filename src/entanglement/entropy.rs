@@ -99,6 +99,7 @@ pub fn renyi_entropy(rho: &Matrix, alpha: f64) -> Result<f64, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use std::f64::consts::FRAC_1_SQRT_2;
 
@@ -107,6 +108,7 @@ mod tests {
     use fir::complex::Complex;
     use fir::rng::{Rng as _, Xorshift64};
 
+    use fir::linalg::slice_norm;
     use fir::testing::is_close_complex_slices;
 
     use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin, State};
@@ -124,7 +126,6 @@ mod tests {
     use crate::entanglement::reduced::{reduced_pure_state, reduced_thermal};
     use crate::models::{heisenberg_lattice, hubbard_dimer, hubbard_lattice};
     use crate::ops::constant;
-    use crate::vector::norm;
 
     use crate::testing::{fock_blocks, hubbard, ring_translation};
 
@@ -157,7 +158,7 @@ mod tests {
     fn agree(a: &Matrix, b: &Matrix, tolerance: f64) -> bool {
         a.nrows() == b.nrows()
             && a.ncols() == b.ncols()
-            && is_close_complex_slices(a.raw(), b.raw(), tolerance, 0.0)
+            && is_close_complex_slices(a.as_slice(), b.as_slice(), tolerance, 0.0)
     }
 
     /// A pseudo-random vector of the unit norm.
@@ -165,7 +166,7 @@ mod tests {
         let mut v: Vec<Complex> = (0..n)
             .map(|_| Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5))
             .collect();
-        let factor = norm(&v).recip();
+        let factor = slice_norm(&v).recip();
         for z in v.iter_mut() {
             *z = z.scale(factor);
         }

@@ -80,7 +80,7 @@ pub fn kramers_partners(
     let mut partners = Vec::with_capacity(evals.len());
     for (c, &energy) in evals.iter().enumerate() {
         // the eigenvector: the column `c`
-        let vector: Vec<Complex> = evecs.raw()[c..]
+        let vector: Vec<Complex> = evecs.as_slice()[c..]
             .iter()
             .step_by(evecs.ncols())
             .copied()
@@ -180,7 +180,7 @@ mod tests {
 
     /// The column `c` of the `matrix`.
     fn column(matrix: &Matrix, c: usize) -> Vec<Complex> {
-        matrix.raw()[c..]
+        matrix.as_slice()[c..]
             .iter()
             .step_by(matrix.ncols())
             .copied()

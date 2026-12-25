@@ -6,6 +6,7 @@
 //           the rotated dense blocks and the blocks an operator connects
 //
 
+use crate::dense::MatrixExt;
 use std::collections::BTreeSet;
 
 use fir::complex::Complex;
@@ -88,7 +89,7 @@ impl Diagonalized {
             }
             _ => {
                 let dense = op.assemble_projected(&self.space, &source.basis, &target.basis, t)?;
-                let joined = !dense.raw().iter().all(|z| *z == Complex::ZERO);
+                let joined = !dense.as_slice().iter().all(|z| *z == Complex::ZERO);
                 Ok(joined.then(|| target.evecs.adjoint().matmul(&dense).matmul(&source.evecs)))
             }
         }
@@ -188,7 +189,7 @@ impl Diagonalized {
             }
             _ => {
                 let dense = op.assemble_projected(&self.space, &source.basis, &target.basis, t)?;
-                let joined = !dense.raw().iter().all(|z| *z == Complex::ZERO);
+                let joined = !dense.as_slice().iter().all(|z| *z == Complex::ZERO);
                 Ok(joined.then(|| {
                     target
                         .evecs
@@ -320,7 +321,7 @@ impl Diagonalized {
                         &target.basis,
                         goal,
                     )?;
-                    if dense.raw().iter().all(|z| *z == Complex::ZERO) {
+                    if dense.as_slice().iter().all(|z| *z == Complex::ZERO) {
                         continue;
                     }
                     target.evecs.adjoint().matmul(&dense).matmul(&source.evecs)

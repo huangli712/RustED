@@ -5,6 +5,7 @@
 // Purpose : diagonalization of a Hamiltonian on a list of blocks
 //
 
+use crate::dense::MatrixExt;
 use std::borrow::Cow;
 
 use std::mem::size_of;
@@ -326,7 +327,7 @@ pub(super) fn diagonal_of_left_factor(
         let width = strip.min(order - first);
         // the rows of `V^dag D` of the strip, as `left_factor` builds them
         let mut left = vec![Complex::ZERO; width * cols];
-        let v = target.raw();
+        let v = target.as_slice();
         for entry in entries {
             let elements = &v[entry.row * rows + first..][..width];
             for (slot, &element) in left.iter_mut().skip(entry.col).step_by(cols).zip(elements) {
@@ -334,7 +335,7 @@ pub(super) fn diagonal_of_left_factor(
             }
         }
         let mut diagonal = vec![Complex::ZERO; width];
-        let u = source.raw();
+        let u = source.as_slice();
         for c in 0..cols {
             let elements = &u[c * cols + first..][..width];
             let column = left.iter().skip(c).step_by(cols);
@@ -362,6 +363,7 @@ pub(super) fn diagonal_of_left_factor(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dense::MatrixExt;
 
     use std::f64::consts::FRAC_1_SQRT_2;
 
@@ -513,7 +515,7 @@ mod tests {
                 if let BlockBasis::Projected(projection) = &from.basis {
                     dense = dense.matmul(projection.transform());
                 }
-                if dense.raw().iter().all(|z| *z == Complex::ZERO) {
+                if dense.as_slice().iter().all(|z| *z == Complex::ZERO) {
                     return None;
                 }
                 Some((j, target.evecs.adjoint().matmul(&dense).matmul(&from.evecs)))
@@ -531,7 +533,11 @@ mod tests {
                 assert_eq!(found.len(), expected.len(), "the block {source}");
                 for ((j, found), (k, expected)) in found.iter().zip(&expected) {
                     assert_eq!(j, k);
-                    assert_eq!(found.raw(), expected.raw(), "the block {source} to {j}");
+                    assert_eq!(
+                        found.as_slice(),
+                        expected.as_slice(),
+                        "the block {source} to {j}"
+                    );
                 }
             }
         }
@@ -594,7 +600,7 @@ mod tests {
                 if let Some(t) = rows(from, start.states()) {
                     dense = dense.matmul(&t);
                 }
-                if dense.raw().iter().all(|z| *z == Complex::ZERO) {
+                if dense.as_slice().iter().all(|z| *z == Complex::ZERO) {
                     return None;
                 }
                 Some((j, target.evecs.adjoint().matmul(&dense).matmul(&from.evecs)))
@@ -612,9 +618,9 @@ mod tests {
                 for ((j, found), (k, expected)) in found.iter().zip(&expected) {
                     assert_eq!(j, k);
                     let worst = found
-                        .raw()
+                        .as_slice()
                         .iter()
-                        .zip(expected.raw())
+                        .zip(expected.as_slice())
                         .map(|(x, y)| (*x - *y).abs())
                         .fold(0.0, f64::max);
                     assert!(worst <= 1e-13, "the block {source} to {j}: {worst}");
@@ -764,8 +770,8 @@ mod tests {
                     match (found, expected) {
                         (Ok(found), Ok(expected)) => {
                             assert_eq!(
-                                found.raw(),
-                                expected.raw(),
+                                found.as_slice(),
+                                expected.as_slice(),
                                 "the block {source} to {target}"
                             );
                         }
