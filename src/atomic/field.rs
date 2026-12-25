@@ -7,8 +7,8 @@
 //
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
-use crate::dense::Matrix;
 use crate::error::Error;
 
 /// A crystal field of a `d` shell.
@@ -59,12 +59,12 @@ pub enum CrystalField {
 
 /// The trigonal field of `Dq`, `Dsigma` and `Dtau` of a `d` shell, see
 /// `crystal_field`.
-fn trigonal(dq: f64, dsigma: f64, dtau: f64) -> Matrix {
+fn trigonal(dq: f64, dsigma: f64, dtau: f64) -> DenseMat {
     let mixing = 3.0 * dsigma - 5.0 * dtau;
     let eg = Complex::from(6.0 * dq + 7.0 * dtau / 3.0);
     let t2g = Complex::from(-4.0 * dq - 14.0 * dtau / 9.0);
     let split = Complex::from(-dsigma - 20.0 * dtau / 9.0);
-    let mut h = Matrix::zeros(5);
+    let mut h = DenseMat::zeros(5);
     for a in [0, 3] {
         h.set(a, a, eg);
     }
@@ -110,7 +110,7 @@ fn trigonal(dq: f64, dsigma: f64, dtau: f64) -> Matrix {
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a parameter that is not finite.
-pub fn crystal_field(kind: CrystalField) -> Result<Matrix, Error> {
+pub fn crystal_field(kind: CrystalField) -> Result<DenseMat, Error> {
     // the cubic, tetragonal and square planar fields as `(10Dq, Ds, Dt)`
     let (ten_dq, ds, dt) = match kind {
         CrystalField::Cubic { ten_dq } => (ten_dq, 0.0, 0.0),
@@ -134,7 +134,7 @@ pub fn crystal_field(kind: CrystalField) -> Result<Matrix, Error> {
             )));
         }
     }
-    let mut h = Matrix::zeros(5);
+    let mut h = DenseMat::zeros(5);
     // `3z^2 - r^2` and `x^2 - y^2`
     for (a, energy) in [
         (0, 0.6 * ten_dq - 2.0 * ds - 6.0 * dt),

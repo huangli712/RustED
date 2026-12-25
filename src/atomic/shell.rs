@@ -8,8 +8,8 @@
 
 use crate::dense::MatrixExt;
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
-use crate::dense::Matrix;
 use crate::error::Error;
 
 use crate::atomic::angular::{clebsch_gordan, real_transform};
@@ -38,10 +38,10 @@ pub(crate) fn real_order(l: usize) -> Vec<isize> {
 /// `Y_{l,m} = sum_mu t[mu][a] Y_l^mu`: the column `a` is the orbital
 /// `real_order(l)[a]`, the row `mu` the harmonic `Y_l^{mu - l}`; an
 /// operator `op` of the complex ones is `t^dag op t` in the real ones.
-pub(super) fn real_basis_transform(l: usize) -> Matrix {
+pub(super) fn real_basis_transform(l: usize) -> DenseMat {
     let order = real_order(l);
     let n = order.len();
-    let mut t = Matrix::zeros(n);
+    let mut t = DenseMat::zeros(n);
     for (a, &m) in order.iter().enumerate() {
         for mu in 0..n {
             t.set(mu, a, real_transform(l, m, mu as isize - l as isize));
@@ -52,7 +52,7 @@ pub(super) fn real_basis_transform(l: usize) -> Matrix {
 
 /// The operator `op` of the complex spherical harmonics in the basis of
 /// the real ones.
-pub(super) fn to_real(l: usize, op: &Matrix) -> Matrix {
+pub(super) fn to_real(l: usize, op: &DenseMat) -> DenseMat {
     let n = 2 * l + 1;
     let t = real_basis_transform(l);
     let mut real = t.adjoint().matmul(op).matmul(&t);
@@ -70,10 +70,10 @@ pub(super) fn to_real(l: usize, op: &Matrix) -> Matrix {
 /// shell `l`, in the basis of the real spherical harmonics, in the order
 /// `real_order` gives: the `p` shell is `(x, y, z)`, the `d` shell
 /// `(3z^2 - r^2, zx, zy, x^2 - y^2, xy)`.
-pub fn angular_momentum(l: usize) -> (Matrix, Matrix, Matrix) {
+pub fn angular_momentum(l: usize) -> (DenseMat, DenseMat, DenseMat) {
     let n = 2 * l + 1;
-    let mut lz = Matrix::zeros(n);
-    let mut ladd = Matrix::zeros(n);
+    let mut lz = DenseMat::zeros(n);
+    let mut ladd = DenseMat::zeros(n);
     // the complex spherical harmonics, `mu` from `-l` to `l`
     for mu in 0..n {
         let m = mu as isize - l as isize;
@@ -93,10 +93,10 @@ pub fn angular_momentum(l: usize) -> (Matrix, Matrix, Matrix) {
 /// The spin-orbit coupling `zeta [L_z S_z + (L_+ S_- + L_- S_+) / 2]` of
 /// the shell `l`, in the spin orbitals `2 a + s`: the orbital `a` in the
 /// order `real_order` gives, the spin `s` (0 up, 1 down).
-pub fn spin_orbit(l: usize, zeta: f64) -> Matrix {
+pub fn spin_orbit(l: usize, zeta: f64) -> DenseMat {
     let (lz, ladd, lminus) = angular_momentum(l);
     let n = lz.nrows();
-    let mut h = Matrix::zeros(2 * n);
+    let mut h = DenseMat::zeros(2 * n);
     for a in 0..n {
         for b in 0..n {
             // `S_z` is `+1 / 2` up and `-1 / 2` down, `S_+ |down> = |up>`
@@ -122,7 +122,7 @@ pub fn spin_orbit(l: usize, zeta: f64) -> Matrix {
 ///
 /// # Errors
 /// Never: a coefficient that a selection rule forbids is zero.
-pub fn jj_basis(l: usize, s2: usize) -> Result<Matrix, Error> {
+pub fn jj_basis(l: usize, s2: usize) -> Result<DenseMat, Error> {
     let n = 2 * l + 1;
     let spin = s2 + 1;
     // the columns: `j` ascending, `m` descending within a `j`
@@ -136,7 +136,7 @@ pub fn jj_basis(l: usize, s2: usize) -> Result<Matrix, Error> {
         }
         big += 2;
     }
-    let mut cg = Matrix::zeros(n * spin);
+    let mut cg = DenseMat::zeros(n * spin);
     for (c, &(big, m)) in columns.iter().enumerate() {
         for mu in 0..n {
             for s in 0..spin {
@@ -156,7 +156,7 @@ pub fn jj_basis(l: usize, s2: usize) -> Result<Matrix, Error> {
     }
     // the orbital rows to the real harmonics: `(t^dag (x) 1) cg`
     let t = real_basis_transform(l);
-    let mut jj = Matrix::zeros(n * spin);
+    let mut jj = DenseMat::zeros(n * spin);
     for c in 0..cg.ncols() {
         for a in 0..n {
             for s in 0..spin {
@@ -179,7 +179,7 @@ mod tests {
     use crate::testing::{deviation, eigenvalues, values_close};
 
     /// `a - b`.
-    fn difference(a: &Matrix, b: &Matrix) -> Matrix {
+    fn difference(a: &DenseMat, b: &DenseMat) -> DenseMat {
         let mut d = a.clone();
         for i in 0..a.nrows() {
             for j in 0..a.ncols() {
@@ -218,7 +218,7 @@ mod tests {
                     squared.add_to(i, j, mixed);
                 }
             }
-            let mut expected = Matrix::zeros(n);
+            let mut expected = DenseMat::zeros(n);
             for a in 0..n {
                 expected.set(a, a, Complex::from((l * l + l) as f64));
             }
@@ -256,7 +256,7 @@ mod tests {
                 unit.add_to(i, i, Complex::from(-1.0));
             }
             assert!(
-                deviation(&unit, &Matrix::zeros(unit.nrows())) <= 1e-14,
+                deviation(&unit, &DenseMat::zeros(unit.nrows())) <= 1e-14,
                 "l = {l}"
             );
         }
@@ -283,6 +283,6 @@ mod tests {
             }
         }
         assert!(off <= 1e-14, "off the diagonal: {off}");
-        assert!(deviation(&diagonal, &Matrix::zeros(14)) <= 1e-14);
+        assert!(deviation(&diagonal, &DenseMat::zeros(14)) <= 1e-14);
     }
 }

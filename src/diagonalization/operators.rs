@@ -10,10 +10,10 @@ use crate::dense::MatrixExt;
 use std::collections::BTreeSet;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::{Sector, State};
 use crate::blocks::BlockBasis;
-use crate::dense::Matrix;
 use crate::diagonalization::diagonalize::Diagonalized;
 use crate::error::Error;
 use crate::ops::{Expr, TransitionTable};
@@ -41,11 +41,11 @@ impl Diagonalized {
         from: &BlockBasis,
         to: &BlockBasis,
         t: f64,
-    ) -> Result<Matrix, Error> {
+    ) -> Result<DenseMat, Error> {
         let target = self.index_of(to)?;
         let source = self.index_of(from)?;
         Ok(self.rotated(op, source, target, t)?.unwrap_or_else(|| {
-            Matrix::zeros_shape(
+            DenseMat::zeros_shape(
                 self.blocks[target].basis.len(),
                 self.blocks[source].basis.len(),
             )
@@ -70,7 +70,7 @@ impl Diagonalized {
         from: usize,
         to: usize,
         t: f64,
-    ) -> Result<Option<Matrix>, Error> {
+    ) -> Result<Option<DenseMat>, Error> {
         let source = &self.blocks[from];
         let target = &self.blocks[to];
         match (&source.basis, &target.basis) {
@@ -219,7 +219,7 @@ impl Diagonalized {
     /// the blocks, `Error::CapacityExceeded` when a dense block or the
     /// dense form of a projection exceeds the budget of 2 GiB, and the
     /// other errors of `Expr::transitions`.
-    pub fn connect(&self, op: &Expr, from: usize, t: f64) -> Result<Vec<(usize, Matrix)>, Error> {
+    pub fn connect(&self, op: &Expr, from: usize, t: f64) -> Result<Vec<(usize, DenseMat)>, Error> {
         self.linked(self, op, from, t, "Diagonalized::connect")
     }
 
@@ -244,7 +244,7 @@ impl Diagonalized {
         d: &Expr,
         from: usize,
         t: f64,
-    ) -> Result<Vec<(usize, Matrix)>, Error> {
+    ) -> Result<Vec<(usize, DenseMat)>, Error> {
         if self.space != other.space {
             return Err(Error::InvalidInput(
                 "Diagonalized::cross: the two spectra do not come from the same space".to_owned(),
@@ -271,7 +271,7 @@ impl Diagonalized {
         from: usize,
         t: f64,
         caller: &str,
-    ) -> Result<Vec<(usize, Matrix)>, Error> {
+    ) -> Result<Vec<(usize, DenseMat)>, Error> {
         let source = self
             .blocks
             .get(from)

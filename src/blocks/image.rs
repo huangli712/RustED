@@ -11,9 +11,9 @@ use std::mem::size_of;
 use std::sync::OnceLock;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::Sector;
-use crate::dense::Matrix;
 use crate::error::Error;
 
 /// An eigenspace of an involutive symmetry.
@@ -211,7 +211,7 @@ impl ImageBasis {
 
     /// The dense transform of the projection on a sector of `rows`
     /// states.
-    pub(crate) fn transform(&self, rows: usize) -> Matrix {
+    pub(crate) fn transform(&self, rows: usize) -> DenseMat {
         filled(rows, &columns(&self.image, &self.phase, self.parity.sign()))
     }
 }
@@ -269,8 +269,8 @@ pub(crate) fn columns(image: &[usize], phase: &[Complex], sign: f64) -> Vec<Vec<
 
 /// The matrix of `rows` rows whose columns are the `columns`, an
 /// entry `(row, value)` each.
-pub(crate) fn filled(rows: usize, columns: &[Vec<(usize, Complex)>]) -> Matrix {
-    let mut transform = Matrix::zeros_shape(rows, columns.len());
+pub(crate) fn filled(rows: usize, columns: &[Vec<(usize, Complex)>]) -> DenseMat {
+    let mut transform = DenseMat::zeros_shape(rows, columns.len());
     for (column, entries) in columns.iter().enumerate() {
         for &(row, value) in entries {
             transform.set(row, column, value);

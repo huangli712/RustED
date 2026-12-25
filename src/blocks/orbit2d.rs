@@ -13,9 +13,9 @@ use std::f64::consts::TAU;
 use std::mem::size_of;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::Sector;
-use crate::dense::Matrix;
 use crate::error::Error;
 
 use crate::blocks::orbit::positions;
@@ -276,8 +276,8 @@ impl Orbit2Basis {
 
     /// The dense transform of the projection on a sector of `rows`
     /// states: a row per state of the sector, a column per orbit held.
-    pub(crate) fn transform(&self, rows: usize) -> Matrix {
-        let mut transform = Matrix::zeros_shape(rows, self.orbits.len());
+    pub(crate) fn transform(&self, rows: usize) -> DenseMat {
+        let mut transform = DenseMat::zeros_shape(rows, self.orbits.len());
         for (column, orbit) in self.orbits.iter().enumerate() {
             for (r, &(position, _)) in orbit.path.iter().enumerate() {
                 transform.set(

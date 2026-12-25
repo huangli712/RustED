@@ -90,11 +90,12 @@ pub(crate) fn check_sector(sector: &Sector, caller: &str) -> Result<(), Error> {
 mod tests {
     use super::*;
 
+    use fir::linalg::DenseMat;
+
     use crate::basis::Charge;
     use crate::basis::Factor;
     use crate::basis::Space;
     use crate::basis::Spin;
-    use crate::dense::Matrix;
     use crate::error::Error;
 
     /// A space of two fermions.
@@ -119,9 +120,9 @@ mod tests {
     #[test]
     fn projection_shape() {
         let sector = Sector::new(&space(), &[Charge::NFermion(2)]).expect("sector");
-        let ok = Projection::new(sector.clone(), Matrix::from_real(1, 2, &[1.0, 0.0]));
+        let ok = Projection::new(sector.clone(), DenseMat::from_real(1, 2, &[1.0, 0.0]));
         assert_eq!(ok.expect("projection").len(), 2);
-        let bad = Projection::new(sector, Matrix::zeros(2));
+        let bad = Projection::new(sector, DenseMat::zeros(2));
         assert!(matches!(bad, Err(Error::InvalidInput(_))));
         let identity = Projection::identity(Sector::new(&space(), &[]).expect("sector"));
         assert_eq!((identity.len(), identity.from().len()), (4, 4));

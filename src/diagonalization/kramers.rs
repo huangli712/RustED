@@ -130,9 +130,10 @@ pub fn kramers_partners(
 mod tests {
     use super::*;
 
+    use fir::linalg::DenseMat;
+
     use crate::basis::{Charge, FactorId};
     use crate::blocks::Projection;
-    use crate::dense::Matrix;
     use crate::diagonalization::DiagOpts;
     use crate::models::{Exchange, Lattice};
     use crate::ops::{Elem, Term};
@@ -179,7 +180,7 @@ mod tests {
     }
 
     /// The column `c` of the `matrix`.
-    fn column(matrix: &Matrix, c: usize) -> Vec<Complex> {
+    fn column(matrix: &DenseMat, c: usize) -> Vec<Complex> {
         matrix.as_slice()[c..]
             .iter()
             .step_by(matrix.ncols())

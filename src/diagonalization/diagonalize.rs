@@ -12,10 +12,10 @@ use std::mem::size_of;
 use std::mem::take;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::{Sector, Space, State};
 use crate::blocks::BlockBasis;
-use crate::dense::Matrix;
 use crate::diagonalization::types::DiagOpts;
 use crate::error::Error;
 use crate::ops::{Expr, TransitionTable};
@@ -51,7 +51,7 @@ pub struct BlockSpectrum {
     pub evals: Vec<f64>,
 
     /// The eigenvectors in the columns, in the basis of the block.
-    pub evecs: Matrix,
+    pub evecs: DenseMat,
 }
 
 /// The blocks of a Hamiltonian in their eigenbases, `emin` their
@@ -157,19 +157,19 @@ pub(super) fn through<'a>(
 /// # Errors
 /// Returns the errors of `Projection::materialize`.
 pub(super) fn projected(
-    block: Matrix,
+    block: DenseMat,
     from: &BlockBasis,
     start: &[State],
     to: &BlockBasis,
     goal: &[State],
-) -> Result<Matrix, Error> {
-    let reduced = |basis: &BlockBasis, states: &[State]| -> Result<Option<Matrix>, Error> {
+) -> Result<DenseMat, Error> {
+    let reduced = |basis: &BlockBasis, states: &[State]| -> Result<Option<DenseMat>, Error> {
         let projection = match basis {
             BlockBasis::Fock(_) => return Ok(None),
             BlockBasis::Projected(projection) => projection,
         };
         let transform = projection.materialize()?;
-        let mut out = Matrix::zeros_shape(states.len(), transform.ncols());
+        let mut out = DenseMat::zeros_shape(states.len(), transform.ncols());
         for (i, &state) in states.iter().enumerate() {
             let row = basis
                 .sector()
@@ -217,7 +217,7 @@ pub fn diagonalize(
     let mut out = Vec::with_capacity(blocks.len());
     // the dense matrices of the round being assembled, and the bytes
     // their eigendecompositions work on
-    let mut round: Vec<(BlockBasis, Matrix)> = Vec::new();
+    let mut round: Vec<(BlockBasis, DenseMat)> = Vec::new();
     let mut bytes = 0usize;
     for basis in blocks {
         ensure(dense(basis.len(), basis.len(), 1), opts.budget)?;
@@ -238,7 +238,7 @@ pub fn diagonalize(
 /// on its own thread when asked for, one after the other otherwise.
 #[cfg(feature = "parallel")]
 fn spectrums(
-    blocks: Vec<(BlockBasis, Matrix)>,
+    blocks: Vec<(BlockBasis, DenseMat)>,
     parallel: bool,
 ) -> Result<Vec<BlockSpectrum>, Error> {
     if parallel {
@@ -252,7 +252,7 @@ fn spectrums(
 /// the feature `parallel` the flag has no effect.
 #[cfg(not(feature = "parallel"))]
 fn spectrums(
-    blocks: Vec<(BlockBasis, Matrix)>,
+    blocks: Vec<(BlockBasis, DenseMat)>,
     _parallel: bool,
 ) -> Result<Vec<BlockSpectrum>, Error> {
     spectrums_serial(blocks)
@@ -260,7 +260,7 @@ fn spectrums(
 
 /// The eigenbases of the dense `blocks`, one after the other, the rows
 /// of every eigendecomposition on one thread too.
-fn spectrums_serial(blocks: Vec<(BlockBasis, Matrix)>) -> Result<Vec<BlockSpectrum>, Error> {
+fn spectrums_serial(blocks: Vec<(BlockBasis, DenseMat)>) -> Result<Vec<BlockSpectrum>, Error> {
     blocks
         .into_iter()
         .map(|(basis, matrix)| spectrum(basis, &matrix, false))
@@ -271,7 +271,7 @@ fn spectrums_serial(blocks: Vec<(BlockBasis, Matrix)>) -> Result<Vec<BlockSpectr
 /// own, the order kept, the rows of every eigendecomposition shared
 /// among threads too.
 #[cfg(feature = "parallel")]
-fn spectrums_parallel(blocks: Vec<(BlockBasis, Matrix)>) -> Result<Vec<BlockSpectrum>, Error> {
+fn spectrums_parallel(blocks: Vec<(BlockBasis, DenseMat)>) -> Result<Vec<BlockSpectrum>, Error> {
     try_par_drain(threads(), blocks, |_, (basis, matrix)| {
         spectrum(basis, &matrix, true)
     })
@@ -279,7 +279,7 @@ fn spectrums_parallel(blocks: Vec<(BlockBasis, Matrix)>) -> Result<Vec<BlockSpec
 
 /// The eigenbasis of one dense block, the rows of its eigendecomposition
 /// shared among the threads when `threads` is on.
-fn spectrum(basis: BlockBasis, matrix: &Matrix, threads: bool) -> Result<BlockSpectrum, Error> {
+fn spectrum(basis: BlockBasis, matrix: &DenseMat, threads: bool) -> Result<BlockSpectrum, Error> {
     let (evals, evecs) = eigh_threaded(matrix, threads)?;
     Ok(BlockSpectrum {
         basis,
@@ -295,9 +295,9 @@ fn spectrum(basis: BlockBasis, matrix: &Matrix, threads: bool) -> Result<BlockSp
 /// ascending order, the sums of the product with `D` in the same order
 /// bit for bit. A sparse table costs its entries times the order of
 /// `V` instead of the cube of the order.
-pub(super) fn left_factor(table: &TransitionTable, v: &Matrix, cols: usize) -> Matrix {
+pub(super) fn left_factor(table: &TransitionTable, v: &DenseMat, cols: usize) -> DenseMat {
     let rows = v.nrows();
-    let mut left = Matrix::zeros_shape(rows, cols);
+    let mut left = DenseMat::zeros_shape(rows, cols);
     for entry in table.entries() {
         for k in 0..rows {
             left.add_to(k, entry.col, v.get(entry.row, k).conj() * entry.value);
@@ -307,14 +307,14 @@ pub(super) fn left_factor(table: &TransitionTable, v: &Matrix, cols: usize) -> M
 }
 
 /// The diagonal of `left_factor(table, target, source) * source`, the
-/// values of `Matrix::matmul` bit for bit, without the product: the
+/// values of `DenseMat::matmul` bit for bit, without the product: the
 /// rows of `V^dag D` are formed one strip at a time, a strip of rows of
 /// `target` serving every entry, and the strips are shared among the
 /// threads when the feature `parallel` is on and the work is large.
 pub(super) fn diagonal_of_left_factor(
     table: &TransitionTable,
-    target: &Matrix,
-    source: &Matrix,
+    target: &DenseMat,
+    source: &DenseMat,
 ) -> Vec<Complex> {
     let rows = target.nrows();
     let cols = source.nrows();
@@ -483,7 +483,7 @@ mod tests {
     /// block `D` of the operator between the states the blocks are
     /// made of, placed in the shapes of the sectors, and the transforms
     /// of the projected blocks as they are.
-    fn dense_links(diag: &Diagonalized, op: &Expr, source: usize) -> Vec<(usize, Matrix)> {
+    fn dense_links(diag: &Diagonalized, op: &Expr, source: usize) -> Vec<(usize, DenseMat)> {
         let from = &diag.blocks[source];
         let union = diag.union();
         let start = diag.sector(source);
@@ -495,7 +495,7 @@ mod tests {
             .enumerate()
             .filter_map(|(j, target)| {
                 let sector = target.basis.sector();
-                let mut part = Matrix::zeros_shape(sector.len(), from.basis.sector().len());
+                let mut part = DenseMat::zeros_shape(sector.len(), from.basis.sector().len());
                 for (q, &col) in start.states().iter().enumerate() {
                     let in_sector = from
                         .basis
@@ -552,7 +552,7 @@ mod tests {
         b: &Diagonalized,
         op: &Expr,
         source: usize,
-    ) -> Vec<(usize, Matrix)> {
+    ) -> Vec<(usize, DenseMat)> {
         let from = &a.blocks[source];
         let start = a.sector(source);
         let union = b.union();
@@ -561,13 +561,13 @@ mod tests {
             .expect("assemble");
         // the rows of the transform of a projected block for the states
         // it is made of
-        let rows = |block: &BlockSpectrum, states: &[State]| -> Option<Matrix> {
+        let rows = |block: &BlockSpectrum, states: &[State]| -> Option<DenseMat> {
             let projection = match &block.basis {
                 BlockBasis::Fock(_) => return None,
                 BlockBasis::Projected(projection) => projection,
             };
             let transform = projection.transform();
-            let mut out = Matrix::zeros_shape(states.len(), transform.ncols());
+            let mut out = DenseMat::zeros_shape(states.len(), transform.ncols());
             for (i, &state) in states.iter().enumerate() {
                 let row = block
                     .basis
@@ -586,7 +586,7 @@ mod tests {
             .filter_map(|(j, target)| {
                 // the block over the states the two blocks are made of
                 let goal = b.held(j);
-                let mut part = Matrix::zeros_shape(goal.len(), start.len());
+                let mut part = DenseMat::zeros_shape(goal.len(), start.len());
                 for (row, &state) in goal.iter().enumerate() {
                     let in_union = union.position(state).expect("a state of the union");
                     for col in 0..start.len() {
@@ -659,7 +659,7 @@ mod tests {
         let b = random_eigenbases(&space, fock_blocks(&space, 4), &mut rng);
         let c = random_eigenbases(&other, fock_blocks(&other, 6), &mut rng);
         let op = &sample_ops()[4];
-        let refused = |found: Result<Vec<(usize, Matrix)>, Error>| {
+        let refused = |found: Result<Vec<(usize, DenseMat)>, Error>| {
             matches!(found, Err(Error::InvalidInput(_)))
         };
         assert!(refused(a.cross(&c, op, 0, 0.0)));
@@ -856,7 +856,7 @@ mod tests {
         let h = Expr::from_terms(Vec::new());
         let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
         let smallest = Complex::from(f64::from_bits(1));
-        let mut a = Matrix::zeros(5);
+        let mut a = DenseMat::zeros(5);
         a.set(3, 4, smallest);
         a.set(4, 3, smallest);
         let op = Expr::from_dense_matrix(&space, blocks[0].sector(), &a).expect("import");
@@ -892,7 +892,7 @@ mod tests {
         // the state with the first mode occupied, the first of the
         // singly occupied sector
         let one = Sector::new(&space, &[Charge::NFermion(1)]).expect("sector");
-        let held = Matrix::from_vec(2, 1, vec![Complex::ONE, Complex::ZERO]);
+        let held = DenseMat::from_vec(2, 1, vec![Complex::ONE, Complex::ZERO]);
         let blocks = [BlockBasis::Projected(
             Projection::new(one, held).expect("projection"),
         )];
@@ -928,11 +928,14 @@ mod tests {
         let root = Complex::from(FRAC_1_SQRT_2);
         let source = Projection::new(
             all.clone(),
-            Matrix::from_vec(3, 1, vec![Complex::ONE, Complex::ZERO, Complex::ZERO]),
+            DenseMat::from_vec(3, 1, vec![Complex::ONE, Complex::ZERO, Complex::ZERO]),
         )
         .expect("projection");
-        let target = Projection::new(all, Matrix::from_vec(3, 1, vec![Complex::ZERO, root, root]))
-            .expect("projection");
+        let target = Projection::new(
+            all,
+            DenseMat::from_vec(3, 1, vec![Complex::ZERO, root, root]),
+        )
+        .expect("projection");
         let blocks = [BlockBasis::Projected(source), BlockBasis::Projected(target)];
         let h = Expr::from_terms(Vec::new());
         let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalize");

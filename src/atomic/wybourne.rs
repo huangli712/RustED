@@ -7,8 +7,8 @@
 //
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
-use crate::dense::Matrix;
 use crate::error::Error;
 
 use crate::atomic::angular::wigner_3j;
@@ -41,7 +41,7 @@ pub struct Wybourne {
 /// `B^k_q` that is not finite, a `B^k_0` with an imaginary part, and
 /// for a matrix that is not Hermitian, real or of zero trace within
 /// `1e-14`, with the deviations.
-pub fn crystal_field_wybourne(w: &Wybourne) -> Result<Matrix, Error> {
+pub fn crystal_field_wybourne(w: &Wybourne) -> Result<DenseMat, Error> {
     let l = w.l;
     let refuse = |what: String| Error::InvalidInput(format!("crystal_field_wybourne: {what}"));
     if l > 3 {
@@ -50,7 +50,7 @@ pub fn crystal_field_wybourne(w: &Wybourne) -> Result<Matrix, Error> {
         )));
     }
     let n = 2 * l + 1;
-    let mut complex = Matrix::zeros(n);
+    let mut complex = DenseMat::zeros(n);
     for &(k, q, re, im) in &w.terms {
         if k == 0 || k % 2 != 0 || k > 2 * l {
             return Err(refuse(format!(
@@ -168,9 +168,9 @@ mod tests {
     }
 
     /// The matrix of the `value`, the lists of its entries `[Re, Im]`.
-    fn dense(value: &Value) -> Matrix {
+    fn dense(value: &Value) -> DenseMat {
         let rows = list(value);
-        let mut found = Matrix::zeros(rows.len());
+        let mut found = DenseMat::zeros(rows.len());
         for (i, row) in rows.iter().enumerate() {
             let row = list(row);
             assert_eq!(row.len(), rows.len());
@@ -195,7 +195,7 @@ mod tests {
 
     /// The largest `|a_ij - b_ij| - atol - rtol |b_ij|`: at most zero
     /// when `a` is `b` within the tolerances.
-    fn miss(a: &Matrix, b: &Matrix, atol: f64, rtol: f64) -> f64 {
+    fn miss(a: &DenseMat, b: &DenseMat, atol: f64, rtol: f64) -> f64 {
         let mut largest = f64::NEG_INFINITY;
         for i in 0..a.nrows() {
             for j in 0..a.ncols() {
@@ -207,12 +207,12 @@ mod tests {
     }
 
     /// The mean of the diagonal of the square `h`.
-    fn mean(h: &Matrix) -> f64 {
+    fn mean(h: &DenseMat) -> f64 {
         (0..h.nrows()).map(|i| h.get(i, i).re).sum::<f64>() / h.nrows() as f64
     }
 
     /// `h` less its mean on the diagonal.
-    fn centered(h: &Matrix) -> Matrix {
+    fn centered(h: &DenseMat) -> DenseMat {
         let mut found = h.clone();
         for i in 0..h.nrows() {
             found.add_to(i, i, Complex::from(-mean(h)));
@@ -351,7 +351,7 @@ mod tests {
         for i in 0..5 {
             unit.add_to(i, i, Complex::from(-1.0));
         }
-        assert!(deviation(&unit, &Matrix::zeros(5)) <= 1e-12);
+        assert!(deviation(&unit, &DenseMat::zeros(5)) <= 1e-12);
         for (dq, dsigma, dtau) in [(1.0, 0.0, 0.0), (0.6, 0.3, -0.2), (0.5, -0.4, 0.1)] {
             let b = form("d_trigonal", &["dq", "dsigma", "dtau"], &[dq, dsigma, dtau]);
             let w = Wybourne {
@@ -385,7 +385,7 @@ mod tests {
         let field = |l: usize, terms: Vec<(usize, isize, f64, f64)>| {
             crystal_field_wybourne(&Wybourne { l, terms })
         };
-        let refused = |found: Result<Matrix, Error>| matches!(found, Err(Error::InvalidInput(_)));
+        let refused = |found: Result<DenseMat, Error>| matches!(found, Err(Error::InvalidInput(_)));
         for bad in [
             Wybourne {
                 l: 4,

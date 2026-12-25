@@ -10,10 +10,10 @@ use std::fmt;
 use std::sync::OnceLock;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use crate::basis::{Sector, State};
 use crate::blocks::{ImageBasis, Orbit2Basis, OrbitBasis};
-use crate::dense::Matrix;
 use crate::error::Error;
 
 use crate::budget::DENSE_BUDGET;
@@ -24,7 +24,7 @@ use crate::budget::{dense, ensure};
 #[derive(Clone)]
 pub(crate) enum Kind {
     /// The dense matrix.
-    Dense(Matrix),
+    Dense(DenseMat),
 
     /// The orbits of a translation that its momentum holds.
     Orbits(Box<OrbitBasis>),
@@ -73,7 +73,7 @@ pub struct Projection {
     pub(crate) kind: Kind,
 
     /// The dense form of a structured projection, once generated.
-    pub(crate) dense: OnceLock<Matrix>,
+    pub(crate) dense: OnceLock<DenseMat>,
 }
 
 impl Projection {
@@ -85,7 +85,7 @@ impl Projection {
     /// matrix holds at least one row and one column, so the projection
     /// of a symmetry onto an irreducible representation a sector does not
     /// hold is the empty projection, not one of this constructor.
-    pub fn new(from: Sector, transform: Matrix) -> Result<Projection, Error> {
+    pub fn new(from: Sector, transform: DenseMat) -> Result<Projection, Error> {
         if transform.nrows() != from.len() {
             return Err(Error::InvalidInput(format!(
                 "Projection::new: the transform has {} rows, the sector has {} states",
@@ -109,7 +109,7 @@ impl Projection {
         }
         Projection {
             from,
-            kind: Kind::Dense(Matrix::identity(size)),
+            kind: Kind::Dense(DenseMat::identity(size)),
             dense: OnceLock::new(),
         }
     }
@@ -159,7 +159,7 @@ impl Projection {
     /// form does not fit the budget of 2 GiB: such a projection is for the
     /// sparse paths, which act on its data; `materialize` gives the error
     /// instead of the panic.
-    pub fn transform(&self) -> &Matrix {
+    pub fn transform(&self) -> &DenseMat {
         match &self.kind {
             Kind::Dense(matrix) => matrix,
             Kind::Empty => {
@@ -181,7 +181,7 @@ impl Projection {
     /// Returns `Error::InvalidInput` for an empty projection, which holds
     /// no transform, and `Error::CapacityExceeded` when the matrix to
     /// generate exceeds the budget of 2 GiB; nothing is allocated then.
-    pub(crate) fn materialize(&self) -> Result<&Matrix, Error> {
+    pub(crate) fn materialize(&self) -> Result<&DenseMat, Error> {
         if let Kind::Dense(matrix) = &self.kind {
             return Ok(matrix);
         }
@@ -249,7 +249,7 @@ impl Projection {
     /// Returns `Error::InvalidInput` for an empty projection and
     /// `Error::CapacityExceeded` when the matrix exceeds the budget of
     /// 2 GiB.
-    fn generated(&self) -> Result<Matrix, Error> {
+    fn generated(&self) -> Result<DenseMat, Error> {
         let rows = self.from.len();
         ensure(dense(rows, self.len(), 1), DENSE_BUDGET)?;
         Ok(match &self.kind {
@@ -420,7 +420,7 @@ mod tests {
         assert_eq!(structured.clone().into_dense().expect("dense"), dense);
         assert_eq!(
             Projection::identity(one.clone()),
-            Projection::new(one, Matrix::identity(3)).expect("dense")
+            Projection::new(one, DenseMat::identity(3)).expect("dense")
         );
     }
 
@@ -566,13 +566,13 @@ mod tests {
     #[test]
     fn new_refuses_a_transform_of_another_sector() {
         let all = Sector::new(&three(), &[]).expect("sector");
-        let none = Projection::new(all.clone(), Matrix::identity(2)).expect_err("rows");
+        let none = Projection::new(all.clone(), DenseMat::identity(2)).expect_err("rows");
         assert!(
             none.to_string()
                 .contains("the transform has 2 rows, the sector has 8 states")
         );
         let void = Sector::new(&three(), &[Charge::NFermion(4)]).expect("sector");
-        let none = Projection::new(void, Matrix::identity(2)).expect_err("no state");
+        let none = Projection::new(void, DenseMat::identity(2)).expect_err("no state");
         assert!(
             none.to_string()
                 .contains("the transform has 2 rows, the sector has 0 states")

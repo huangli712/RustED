@@ -500,6 +500,7 @@ pub(super) fn enumerate(
 mod tests {
     use super::*;
 
+    use fir::linalg::DenseMat;
     use fir::parallel::Shard;
 
     use crate::basis::{Charge, Factor, FactorId, Sector, Spin};
@@ -507,7 +508,7 @@ mod tests {
     use crate::diagonalization::DiagOpts;
     use crate::ops::{Elem, Term};
 
-    use crate::dense::{Matrix, eigh};
+    use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
 
     use crate::testing::fock_blocks;
@@ -831,7 +832,8 @@ mod tests {
         // the identity projection is a block of a dense transform: the
         // enumeration of the Fock sector, by another path
         let sector = Sector::new(&space, &[Charge::NFermion(2)]).expect("sector");
-        let projection = Projection::new(sector.clone(), Matrix::identity(6)).expect("projection");
+        let projection =
+            Projection::new(sector.clone(), DenseMat::identity(6)).expect("projection");
         let projected = vec![BlockBasis::Projected(projection)];
         let through =
             diagonalize_thermal(&h, &space, &projected, 5.0, 1e-6, 8, &opts).expect("thermal");
