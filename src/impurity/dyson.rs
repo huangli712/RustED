@@ -11,12 +11,12 @@ use std::f64::consts::PI;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
+use fir::math::iomega;
+
 use crate::bath::{Bath, MatrixBath};
 use crate::dense::MatrixExt;
 use crate::error::Error;
 use crate::impurity::types::{BathMethod, ImpurityInput, ImpurityOutput};
-
-use crate::greens::iomega;
 
 /// The hybridization function `Delta_ab(i omega_n)` the impurity of the
 /// `input` saw with the `baths` and the `matrix` star bath, one matrix

@@ -11,6 +11,8 @@ use fir::linalg::DenseMat;
 use fir::rng::{Lcg, Rng};
 use fir::sparse::Csr;
 
+use fir::math::iomega;
+
 use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::error::Error;
 use crate::impurity::problem::ImpurityProblem;
@@ -18,7 +20,6 @@ use crate::impurity::{ImpurityInput, ImpurityOutput, ImpuritySolver};
 use crate::krylov::EigensolverOpts;
 use crate::ops::{Elem, Expr};
 
-use crate::greens::iomega;
 use crate::impurity::conserved::seed;
 use crate::impurity::dyson::output;
 use crate::impurity::problem::impurity_problem;

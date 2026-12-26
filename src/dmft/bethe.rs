@@ -221,13 +221,14 @@ pub(super) fn check_answer(
 mod tests {
     use super::*;
 
+    use fir::math::iomega;
+
     use crate::basis::{Factor, FactorId, Space, Spin};
     use crate::dmft::types::DmftOpts;
     use crate::impurity::{FullSpectrumSolver, SolverMode};
     use crate::ops::{Elem, Expr};
 
     use crate::dmft::mixing::least_squares;
-    use crate::greens::iomega;
     use crate::impurity::dyson;
     use crate::ops::constant;
 

@@ -107,13 +107,12 @@ mod tests {
 
     use fir::complex::Complex;
 
-    use fir::math::linspace;
+    use fir::math::{iomega, linspace};
 
     use crate::basis::{Factor, Space, Spin};
     use crate::impurity::types::{BathMethod, SolverMode};
     use crate::ops::{Elem, Expr};
 
-    use crate::greens::iomega;
     use crate::impurity::problem::impurity_problem;
     use crate::ops::constant;
     use crate::testing::{hubbard_site, matrices_agree, modes, none};

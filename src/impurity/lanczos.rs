@@ -8,6 +8,8 @@
 
 use fir::complex::Complex;
 
+use fir::math::iomega;
+
 use crate::error::Error;
 use crate::impurity::problem::ImpurityProblem;
 use crate::impurity::{ImpurityInput, ImpurityOutput, ImpuritySolver};
@@ -15,7 +17,6 @@ use crate::krylov::EigensolverOpts;
 
 use crate::budget::VECTOR_BUDGET;
 
-use crate::greens::iomega;
 use crate::impurity::conserved::conserved_blocks;
 use crate::impurity::correlators::correlators;
 use crate::impurity::dyson::output;
