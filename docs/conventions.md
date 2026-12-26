@@ -144,7 +144,7 @@ the allowances they are given; the representation itself is not public.
    from `65536` rows on. The product is the same bit for bit with one
    thread or many.
  * The sparse matrix of the table path is multiplied in the same way:
-   `Csr::matvec` stays on one thread, and `Action::apply` hands the
+   `Csr::mat_vec` stays on one thread, and `Action::apply` hands the
    rows of the table to the threads from `65536` rows on, the sum of a
    row never split, the product the same to the bit. Measured in
    release on the `Sz = 0` sector of the ring of twenty spins, 184,756
@@ -197,7 +197,7 @@ does not hold is the empty projection: held without data, it has no
 column and no transform, `is_empty` telling, and no matrix is ever built
 for it. A `DenseMat` has at least one row and one column: its
 constructors (`zeros`, `zeros_shape`, `identity`, `from_vec`, `from_real`)
-panic on a shape with a zero, and `Csr::to_dense` refuses a matrix
+panic on a shape with a zero, and so does `Csr::to_dense` for a matrix
 without a row or a column.
 
  * `Z2::projection(parity)` and `Translation::projection(momentum)` give
@@ -2757,8 +2757,8 @@ tied together by the identities below.
 The executable `rusted` takes five commands, `dmft`, `impurity`,
 `spin`, `quench` and `xas`: `rusted <command> --key value ...`. Its
 source is `src/main.rs`, which dispatches on the first word to the
-module of the command in `src/cli/`; the modules share the command
-line of `src/cli/args.rs`. `rusted --help` lists the commands, and
+module of the command in `src/app/`; the modules share the command
+line of `src/app/args.rs`. `rusted --help` lists the commands, and
 `rusted <command> --help` the keys of a command.
 
 The command line is a list of `--key value` pairs. A key takes `true` or
@@ -3202,7 +3202,7 @@ merge alike; the admission test and the bytes of a compilation of
 `src/iterative/krylov.rs` holds what `Krylov` and `Tridiagonal` shared;
 the positions of the two orbit bases are one function of
 `src/blocks/orbit.rs`; the Matsubara points of `src/bath/discretize.rs`
-are `greens::iomega`.
+are `fir::math::iomega`.
 
 The files renamed, each under the directory it was in: `t0.rs` is
 `src/solver/ground.rs`, `sc.rs` is
@@ -3855,6 +3855,101 @@ product, where the last digits may differ, and `models/lattice` and
 stood. The public paths of RustED are unchanged, the six functions
 having been internal to the crate, and no test was added, removed or
 renamed.
+
+On 2026-12-25 the sparse matrix of RustED became the `Csr` of Fir
+(`fir::sparse::Csr`, imported from Fir as `Complex` and `DenseMat` are):
+the structure, `from_entries`, `get`, `mat_vec`, `to_dense`, `bytes` and
+the accessors were the same code in `src/sparse.rs`, which keeps what
+RustED adds to it alone, the trait `CsrExt` for the `Csr` of Fir:
+`matvec_shared`, the product with the rows shared among the threads for
+`Action::apply`, refusing a vector of the wrong length with
+`Error::InvalidInput` as before, and `check_hermitian`, the violation of
+`Csr::hermiticity` against `1e-12` times the Frobenius norm. A triple
+outside the matrix in `Csr::from_entries` and so in
+`TransitionTable::to_csr`, a vector of the wrong length in `Csr::mat_vec`
+and a matrix without a row or a column in `Csr::to_dense` panic as the
+methods of Fir do: a programming error, not a caller error. The limit of
+64 MiB on the dense form went with them, no production code having
+called `to_dense`. Two things that needed the private fields of the
+`Csr` of Fir are replaced. The memory of a table is charged by
+`Csr::bytes`: a table merges equal positions and drops zeros before the
+conversion, no entry is merged or dropped in `Csr::from_entries`, and
+the capacity of its arrays is their length. The sorting buffer of a row
+is no longer reserved: it grows in `Csr::from_entries` to less than
+twice the longest row, the old and the new buffer together under three
+times it, so the peak bound of the conversion, `csr_bounds`, reserves
+three times `longest` pairs. `rusted::sparse` exports `CsrExt` alone.
+Four tests of `src/sparse.rs` repeated those of Fir and are gone,
+`is_the_dense_matrix`, `merges_and_drops`, `rejects_invalid_uses` and
+`memory_formula`; `the_shared_product_is_the_serial_one` and
+`hermiticity` stay, the latter without its non-square case, a panic now.
+
+On 2026-12-25 the uniform grid of RustED became the `linspace` of Fir.
+`uniform_grid` of `src/grid.rs` built its points by the formula of
+`fir::math::linspace`, `a + (b - a) * i / (n - 1)`, and the module is
+gone, `rusted::grid::uniform_grid` with it. The callers import the
+function from Fir, `use fir::math::linspace;`: the commands `dmft`,
+`impurity`, `quench` and `xas`, the example `bethe_dmft`, the tests
+that drew a grid, and four places in the tests of
+`correlation/response.rs`, `correlation/multipoint.rs` and
+`greens/lehmann.rs` that wrote the formula out. Two things follow from
+the function of Fir. The last point is exactly the upper bound, where
+the formula left it off by a unit in the last place for about one
+input in two. A single point is `[a]`: `rusted dmft --levels 1` is no
+longer refused at the grid, the other commands refusing fewer than two
+points before the call; a bound that is not finite cannot reach the
+grid, the parser of the settings refusing it. The assertion of
+`invalid_requests_are_rejected` in `bath/discretize.rs` that
+`uniform_grid` refuses a single point is gone with its subject; the
+functions of the bath still refuse a grid that is not finite,
+increasing and not empty. Two tests are gone with the module,
+`the_grid_holds_its_ends` and `what_cannot_be_a_grid_is_refused`; no
+test was added or renamed. The import blocks of the files of this
+change were ordered at the same time: by source `std`, `fir`, then the
+rest, and within a source types, constants, functions, a blank line
+between two groups.
+
+On 2026-12-25 the directory `src/cli/` of the executable was renamed
+`src/app/`, and its module with it: `main.rs` holds `mod app;` and
+dispatches to `app::dmft` and the other four commands. The files and
+their names are unchanged (`args.rs`, `dmft.rs`, `impurity.rs`,
+`light.rs`, `presets.rs`, `quench.rs`, `spin.rs`, `xas.rs`), the header
+of each names the new path, and the commands import one another as
+`crate::app::...`. The executable and its command line are the same; the
+crate docs of `lib.rs` and the section `Executables` above name the new
+path.
+
+On 2026-12-25 the fermionic Matsubara frequency `iomega` moved to Fir,
+`fir::math::iomega` (`src/math/matsubara.rs` of Fir, with a unit test),
+and `src/matsubara.rs` is gone with the re-export `greens::iomega`: the
+eighteen files that used it import it from Fir (`use fir::math::iomega;`),
+among them `src/bath/discretize.rs`, which had been the reason for the
+module of the base layer, since `bath` does not import `greens`. The
+crate docs of `lib.rs` name the base without `matsubara`, and the section
+`Public interface changes` above names `fir::math::iomega`;
+`rusted::matsubara::iomega` and `rusted::greens::iomega` no longer exist.
+No test of RustED was added, removed or renamed.
+
+On 2026-12-25 the parallel loops of RustED moved to Fir, the module
+`parallel` of Fir gaining what `src/parallel.rs` had, with a unit test
+each: `available_threads`, the threads the pool of Fir starts,
+`map_indices(threads, count, f)`, `for_chunks_of(threads, states,
+width, f)`, `map_items(threads, items, f)` and `try_map_items(threads,
+items, f)`. `src/parallel.rs` is gone and the base of RustED is
+`error`, `budget`, `vector`, `dense` and `sparse`. The seventeen files
+that used the old names import the new ones from Fir, under the feature
+`parallel`: `par_map` is `map_indices`, `par_chunks` is
+`for_chunks_of`, whose closure receives the first item of its chunk
+where it received the number of the chunk, `par_drain` is `map_items`,
+`try_par_drain` is `try_map_items` and `threads` is
+`available_threads`. Every loop takes its number of threads as the loops
+of Fir do: the callers pass `available_threads()`, or a smaller number
+as `at_once.min(available_threads())` in `sampling/block.rs`. The
+wrapper `ops::plan::threads` stays, the checks of the columns of `ops`
+keeping their own count. The results are those of before, in the order
+of the items, and the failure of the first failing item for
+`try_map_items`. No test of RustED was added, removed or renamed.
+
 
 ## Errors
 
