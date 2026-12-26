@@ -8,13 +8,12 @@
 
 use fir::complex::Complex;
 
+use fir::math::iomega;
+#[cfg(feature = "parallel")]
+use fir::parallel::{available_threads, map_indices};
+
 use crate::error::Error;
 use crate::greens::LehmannTerms;
-
-use crate::matsubara::iomega;
-
-#[cfg(feature = "parallel")]
-use crate::parallel::par_map;
 
 impl LehmannTerms {
     /// `G(i omega_n)` at the Matsubara indices `ns`: the transform of
@@ -25,7 +24,7 @@ impl LehmannTerms {
     /// evaluated at the same time with the feature `parallel`.
     pub fn imfreq(&self, ns: &[i64]) -> Vec<Complex> {
         #[cfg(feature = "parallel")]
-        let out: Vec<Complex> = par_map(ns.len(), |k| {
+        let out: Vec<Complex> = map_indices(available_threads(), ns.len(), |k| {
             self.transform(Complex::new(0.0, iomega(self.beta, ns[k])))
         });
         #[cfg(not(feature = "parallel"))]
@@ -76,7 +75,9 @@ impl LehmannTerms {
             }
         }
         #[cfg(feature = "parallel")]
-        let out: Vec<Complex> = par_map(grid.len(), |k| self.pole_sum(Complex::new(grid[k], eta)));
+        let out: Vec<Complex> = map_indices(available_threads(), grid.len(), |k| {
+            self.pole_sum(Complex::new(grid[k], eta))
+        });
         #[cfg(not(feature = "parallel"))]
         let out: Vec<Complex> = grid
             .iter()

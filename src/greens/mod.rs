@@ -41,7 +41,6 @@ pub use two_time_green::GreenEvolution;
 pub use types::{ContourBranch, LehmannLowOpts, LehmannOpts};
 pub use wigner::{Wigner, WignerWindow};
 
-pub use crate::matsubara::iomega;
 pub use contour::contour_green;
 pub use floquet_green::floquet_green;
 pub use lehmann_low::lehmann_low;

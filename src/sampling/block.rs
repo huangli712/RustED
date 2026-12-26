@@ -14,6 +14,8 @@ use fir::complex::Complex;
 use fir::rng::{Rng, Xorshift64};
 
 use fir::linalg::slice_normalize;
+#[cfg(feature = "parallel")]
+use fir::parallel::{available_threads, try_map_items};
 use fir::rng::mix_seed;
 
 use crate::basis::Space;
@@ -26,9 +28,6 @@ use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
 use crate::budget::dense;
 use crate::vector::project;
-
-#[cfg(feature = "parallel")]
-use crate::parallel::{threads, try_par_drain};
 
 /// The operators of a block of a call, the Hamiltonian and the
 /// observables, built one at a time within what the call holds and
@@ -186,7 +185,11 @@ pub(crate) fn over<T: Send>(
 ) -> Result<Vec<T>, Error> {
     #[cfg(feature = "parallel")]
     {
-        try_par_drain(at_once.min(threads()), (0..count).collect(), |_, i| task(i))
+        try_map_items(
+            at_once.min(available_threads()),
+            (0..count).collect(),
+            |_, i| task(i),
+        )
     }
     #[cfg(not(feature = "parallel"))]
     {
@@ -200,7 +203,7 @@ pub(crate) fn over<T: Send>(
 /// admitted vectors of `basis_bytes` of.
 pub(crate) fn at_once(basis_bytes: usize, budget: usize) -> usize {
     #[cfg(feature = "parallel")]
-    let threads = threads();
+    let threads = available_threads();
     #[cfg(not(feature = "parallel"))]
     let threads = 1;
     (budget / basis_bytes.max(1)).clamp(1, threads.max(1))

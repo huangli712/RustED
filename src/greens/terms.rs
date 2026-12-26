@@ -9,11 +9,10 @@
 use std::f64::consts::PI;
 
 use fir::complex::Complex;
+#[cfg(feature = "parallel")]
+use fir::parallel::{available_threads, map_indices};
 
 use crate::error::Error;
-
-#[cfg(feature = "parallel")]
-use crate::parallel::par_map;
 
 /// The terms of one channel of a Lehmann representation, materialized
 /// row by row, with the approximations of the options applied and
@@ -123,7 +122,7 @@ impl LehmannTerms {
             }
         }
         #[cfg(feature = "parallel")]
-        let out: Vec<Complex> = par_map(grid.len(), |k| self.at(grid[k]));
+        let out: Vec<Complex> = map_indices(available_threads(), grid.len(), |k| self.at(grid[k]));
         #[cfg(not(feature = "parallel"))]
         let out: Vec<Complex> = grid.iter().map(|&tau| self.at(tau)).collect();
         Ok(out)
@@ -170,7 +169,9 @@ impl LehmannTerms {
             }
         }
         #[cfg(feature = "parallel")]
-        let out: Vec<f64> = par_map(grid.len(), |k| self.spectral_at(grid[k], eta));
+        let out: Vec<f64> = map_indices(available_threads(), grid.len(), |k| {
+            self.spectral_at(grid[k], eta)
+        });
         #[cfg(not(feature = "parallel"))]
         let out: Vec<f64> = grid
             .iter()

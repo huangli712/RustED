@@ -16,6 +16,9 @@ use std::mem::size_of;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
+#[cfg(feature = "parallel")]
+use fir::parallel::{available_threads, map_indices};
+
 use crate::basis::{Factor, FactorId, Sector, Space};
 use crate::blocks::BlockBasis;
 use crate::error::Error;
@@ -32,9 +35,6 @@ use crate::realtime::floquet;
 use crate::realtime::midpoint_steps;
 use crate::realtime::steps::propagator;
 use crate::sampling::{check_broadening, check_frequency};
-
-#[cfg(feature = "parallel")]
-use crate::parallel::par_map;
 
 /// The Floquet states of equal quasi-energy, `|eps_A - eps_B|` below
 /// `DEGENERACY Omega`, form one multiplet: they share their
@@ -566,7 +566,7 @@ impl FloquetGreen {
             sum
         };
         #[cfg(feature = "parallel")]
-        let out: Vec<Complex> = par_map(omega.len(), |i| at(omega[i]));
+        let out: Vec<Complex> = map_indices(available_threads(), omega.len(), |i| at(omega[i]));
         #[cfg(not(feature = "parallel"))]
         let out: Vec<Complex> = omega.iter().map(|&w| at(w)).collect();
         Ok(out)

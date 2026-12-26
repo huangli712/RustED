@@ -7,12 +7,11 @@
 //
 
 use fir::complex::Complex;
+#[cfg(feature = "parallel")]
+use fir::parallel::{available_threads, map_indices};
 
 use crate::error::Error;
 use crate::greens::SingleParticleGreen;
-
-#[cfg(feature = "parallel")]
-use crate::parallel::par_map;
 
 impl SingleParticleGreen {
     /// The index of the channel `(a, b)`, `a` and `b` being indices
@@ -70,7 +69,9 @@ impl SingleParticleGreen {
         }
         let weights = self.weights();
         #[cfg(feature = "parallel")]
-        let out: Vec<[Complex; 3]> = par_map(grid.len(), |k| self.real(channel, &weights, grid[k]));
+        let out: Vec<[Complex; 3]> = map_indices(available_threads(), grid.len(), |k| {
+            self.real(channel, &weights, grid[k])
+        });
         #[cfg(not(feature = "parallel"))]
         let out: Vec<[Complex; 3]> = grid
             .iter()

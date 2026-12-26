@@ -377,13 +377,14 @@ pub fn lehmann_low(
 mod tests {
     use super::*;
 
+    use fir::math::iomega;
+
     use crate::basis::FactorId;
     use crate::diagonalization::{DiagOpts, Diagonalized, diagonalize, diagonalize_thermal};
     use crate::ops::Term;
 
     use crate::greens::LehmannOpts;
     use crate::greens::lehmann_single;
-    use crate::matsubara::iomega;
 
     use crate::testing::{fock_blocks, hubbard, thermal};
 

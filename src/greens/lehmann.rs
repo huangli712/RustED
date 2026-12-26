@@ -7,13 +7,12 @@
 //
 
 use fir::complex::Complex;
+#[cfg(feature = "parallel")]
+use fir::parallel::{available_threads, map_indices};
 
 use crate::basis::FactorId;
 use crate::error::Error;
 use crate::greens::types::Pair;
-
-#[cfg(feature = "parallel")]
-use crate::parallel::par_map;
 
 /// The single-particle Lehmann representation of the chosen channels
 /// and its pairs: distinct modes, channels indexing them and, on every
@@ -74,7 +73,9 @@ impl SingleParticleGreen {
             }
         }
         #[cfg(feature = "parallel")]
-        let out: Vec<Complex> = par_map(grid.len(), |k| self.value(channel, grid[k]));
+        let out: Vec<Complex> = map_indices(available_threads(), grid.len(), |k| {
+            self.value(channel, grid[k])
+        });
         #[cfg(not(feature = "parallel"))]
         let out: Vec<Complex> = grid.iter().map(|&tau| self.value(channel, tau)).collect();
         Ok(out)

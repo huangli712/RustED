@@ -14,6 +14,8 @@ use std::f64::consts::PI;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
+use fir::math::iomega;
+
 #[cfg(test)]
 use fir::math::linspace;
 
@@ -23,7 +25,6 @@ use crate::error::Error;
 
 use crate::bath::chain::tridiagonalize;
 use crate::dense::{eigh, non_negative_least_squares};
-use crate::matsubara::iomega;
 
 /// A weight of the fit below this fraction of the total weight is a
 /// leftover of the roundoff of the solver and is dropped: it would only
