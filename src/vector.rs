@@ -6,15 +6,14 @@
 //           the pseudo-random unit vectors orthogonal to a basis
 //
 
-#[cfg(feature = "parallel")]
-use crate::parallel::{par_chunks, par_map};
-
 use std::f64::consts::FRAC_1_SQRT_2;
 
 use fir::complex::Complex;
 use fir::rng::Xorshift64;
 
 use fir::linalg::{random_unit_vector, slice_dotc, slice_norm, slice_normalize};
+#[cfg(feature = "parallel")]
+use fir::parallel::{available_threads, for_chunks_of, map_indices};
 
 /// The vectors of a basis whose components are removed from a vector
 /// at the same time.
@@ -79,13 +78,13 @@ pub(crate) fn project(v: &mut [Complex], basis: &[Vec<Complex>]) {
             // the chunks read once by the components and again, from the
             // cache, by the removal
             let chunks = v.len().div_ceil(CHUNK);
-            let partials: Vec<Vec<Complex>> = par_map(chunks, |index| {
+            let partials: Vec<Vec<Complex>> = map_indices(available_threads(), chunks, |index| {
                 let last = ((index + 1) * CHUNK).min(v.len());
                 components_of(block, &v[index * CHUNK..last], index * CHUNK)
             });
             let components = summed(&partials, block.len());
-            par_chunks(v, CHUNK, |index, range| {
-                remove(range, block, &components, index * CHUNK);
+            for_chunks_of(available_threads(), v, CHUNK, |start, range| {
+                remove(range, block, &components, start);
             });
             continue;
         }

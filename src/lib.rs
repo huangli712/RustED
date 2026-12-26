@@ -58,8 +58,7 @@
 //! `rusted::dense::eigh`. They stand in layers: a module uses the
 //! modules before it in its own layer and those of the layers below.
 //!
-//! * The base: `error`, `parallel`, `budget`, `vector`,
-//!   `matsubara`, `dense` and `sparse`.
+//! * The base: `error`, `budget`, `vector`, `dense` and `sparse`.
 //! * The domain: `basis` builds the Fock sectors, `atomic` the angular
 //!   momentum algebra, crystal fields, Coulomb tensors and atomic data,
 //!   `bath` the discretizations of a star bath, `lineshape` the
@@ -154,9 +153,6 @@ pub mod krylov;
 /// profile.
 pub mod lineshape;
 
-/// The fermionic Matsubara frequencies.
-pub mod matsubara;
-
 /// Preset models: lattices, Hubbard, Kanamori, impurity, Heisenberg,
 /// Holstein, Kondo and spin-boson models.
 pub mod models;
@@ -164,10 +160,6 @@ pub mod models;
 /// Operator expressions: elementary operators, terms, their action on
 /// Fock sectors and the operators of the structure factors.
 pub mod ops;
-
-/// The parallel loops over the indices, the chunks and the items on the
-/// threads of the machine.
-pub mod parallel;
 
 /// Real-time evolution under piecewise-constant and under driven
 /// Hamiltonians: the propagators of a step, the evolution of the

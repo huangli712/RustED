@@ -9,12 +9,12 @@
 use fir::complex::Complex;
 use fir::sparse::Csr;
 
+#[cfg(feature = "parallel")]
+use fir::parallel::{available_threads, for_chunks_of};
+
 use crate::error::Error;
 
 use crate::dense::hermiticity;
-
-#[cfg(feature = "parallel")]
-use crate::parallel::par_chunks;
 
 /// Hermiticity tolerance relative to the Frobenius norm.
 const HERMITICITY_TOLERANCE: f64 = 1e-12;
@@ -74,7 +74,9 @@ impl CsrExt for Csr {
         let mut y = vec![Complex::ZERO; self.nrows()];
         #[cfg(feature = "parallel")]
         if self.nrows() >= min_rows {
-            par_chunks(&mut y, ROWS, |index, rows| product(index * ROWS, rows));
+            for_chunks_of(available_threads(), &mut y, ROWS, |first, rows| {
+                product(first, rows)
+            });
             return Ok(y);
         }
         #[cfg(not(feature = "parallel"))]
