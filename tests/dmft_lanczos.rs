@@ -8,8 +8,9 @@
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
-use fir::math::{max_abs_diff, max_abs_diff_real};
 use fir::toml::{Table, Value};
+
+use fir::math::{iomega, linspace, max_abs_diff, max_abs_diff_real};
 
 use rusted::basis::{Factor, FactorId, Space, Spin};
 use rusted::dmft::DmftOpts;
@@ -21,8 +22,6 @@ use rusted::krylov::EigensolverOpts;
 use rusted::ops::{Elem, Expr};
 
 use rusted::dmft::{bethe_delta, bethe_dmft};
-use rusted::greens::iomega;
-use rusted::grid::uniform_grid;
 
 /// `max |a - b|` over the matrices of the two lists.
 fn away(a: &[DenseMat], b: &[DenseMat]) -> f64 {
@@ -113,7 +112,7 @@ fn the_full_spectrum_is_reproduced_when_nothing_is_left_out() {
     let (beta, count) = (20.0, 12);
     let levels = [(-1.0, 0.5), (0.3, 0.8), (1.2, 0.4)];
     let model = Model::new(&levels, count);
-    let omega = uniform_grid(-4.0, 4.0, 21).expect("the grid");
+    let omega = linspace(-4.0, 4.0, 21);
     let eta = 0.1;
     let input = model.input(&omega, eta, beta);
     let full = FullSpectrumSolver.solve(&input).expect("the full spectrum");
@@ -223,7 +222,7 @@ fn the_mean_field_loop_ends_where_the_full_spectrum_ends() {
     .expect("Space::new");
     let modes = [FactorId::new(0), FactorId::new(1)];
     let delta = weiss(u, beta, n, 2);
-    let grid = uniform_grid(-2.0, 2.0, levels).expect("uniform_grid");
+    let grid = linspace(-2.0, 2.0, levels);
     let h_int = Expr::new(
         Complex::from(u),
         vec![Elem::Number(modes[0]), Elem::Number(modes[1])],

@@ -9,12 +9,17 @@
 //! with what the library gives for the same parameters, value by value.
 
 use std::cell::RefCell;
-use std::f64::consts::PI;
 use std::path::Path;
 use std::process::Command;
 
+use std::f64::consts::PI;
+
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
+
+use fir::math::{iomega, linspace};
+use fir::testing::is_close;
+
 use rusted::atomic::{CoulombTensor, CrystalField, InterShell, SlaterShell, SlaterShells};
 use rusted::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
 use rusted::blocks::BlockBasis;
@@ -38,13 +43,11 @@ use rusted::xray::{
     ValenceShell, XasOpts,
 };
 
-use fir::testing::is_close;
 use rusted::atomic::{crystal_field, spin_orbit, wigner_3j};
 use rusted::dense::with_spin;
 use rusted::diagonalization::diagonalize;
 use rusted::dmft::{bethe_delta, bethe_dmft};
-use rusted::greens::{iomega, lehmann_single};
-use rusted::grid::uniform_grid;
+use rusted::greens::lehmann_single;
 use rusted::models::{
     heisenberg_model, hubbard_atom, hubbard_chain, hubbard_dimer, kanamori_cluster,
 };
@@ -449,8 +452,8 @@ fn impurity_is_the_library(args: &[&str]) {
         ..LehmannOpts::default()
     };
     let lehmann = lehmann_single(&state, opts.clone()).expect("the representation");
-    let taus = uniform_grid(0.0, beta, n_tau).expect("the grid");
-    let omega = uniform_grid(omega_min, omega_max, n_omega).expect("the grid");
+    let taus = linspace(0.0, beta, n_tau);
+    let omega = linspace(omega_min, omega_max, n_omega);
     let ns: Vec<i64> = (0..n_iw).map(|n| n as i64).collect();
     let mut in_time: Vec<Vec<f64>> = Vec::new();
     let mut on_matsubara: Vec<Vec<Complex>> = Vec::new();
@@ -926,7 +929,7 @@ fn quench_is_the_library(args: &[&str]) {
         "energy" => after.hamiltonian.clone(),
         other => panic!("no observable {other}"),
     };
-    let grid = uniform_grid(0.0, t_max, n_t).expect("the grid");
+    let grid = linspace(0.0, t_max, n_t);
     let expected = evolution
         .expectation(&observable, &grid)
         .expect("the expectation");
@@ -1053,7 +1056,7 @@ fn the_xas_executable_is_the_library() {
         axis: [0.0, 0.0, -1.0],
     };
     // the absorption
-    let omega = uniform_grid(4.0, 8.0, 17).expect("the grid");
+    let omega = linspace(4.0, 8.0, 17);
     let xas_opts = XasOpts {
         omega: omega.clone(),
         edge: 0.0,
@@ -1070,7 +1073,7 @@ fn the_xas_executable_is_the_library() {
         close(found[1], expected[k], "the absorption");
     }
     // the scattering, in the pi and in the sigma polarization
-    let loss = uniform_grid(0.0, 2.0, 11).expect("the grid");
+    let loss = linspace(0.0, 2.0, 11);
     let omega_in = vec![5.4, 5.8];
     let rixs_opts = RixsOpts {
         omega_in: omega_in.clone(),
@@ -1263,7 +1266,7 @@ fn dmft_library(args: &[&str]) -> (DmftHistory, Option<LanczosReport>) {
             matrix
         })
         .collect();
-    let grid = uniform_grid(-2.0 * t, 2.0 * t, levels).expect("the grid");
+    let grid = linspace(-2.0 * t, 2.0 * t, levels);
     let h_int = Expr::new(
         Complex::from(u),
         vec![Elem::Number(ids[0]), Elem::Number(ids[1])],

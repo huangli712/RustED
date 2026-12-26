@@ -8,14 +8,15 @@
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
+
+use fir::math::{iomega, linspace};
+
 use rusted::basis::{Factor, FactorId, Space, Spin};
 use rusted::dmft::{DmftOpts, DmftStep};
 use rusted::impurity::{BathMethod, FullSpectrumSolver, ImpurityInput, SolverMode};
 use rusted::ops::{Elem, Expr};
 
 use rusted::dmft::{bethe_delta, bethe_dmft, bethe_g};
-use rusted::greens::iomega;
-use rusted::grid::uniform_grid;
 use rusted::ops::constant;
 
 /// The settings of the loop: the tolerance `1e-10`, the mixing `0.5`.
@@ -103,7 +104,7 @@ fn the_loop_without_interaction_ends_at_the_non_interacting_solution() {
     .expect("Space::new");
     let ids = [FactorId::new(0)];
     let delta = weiss(u, beta, n, 1);
-    let grid = uniform_grid(-2.0, 2.0, levels).expect("uniform_grid");
+    let grid = linspace(-2.0, 2.0, levels);
     let input = ImpurityInput {
         omega: &[],
         eta: 0.0,
@@ -153,7 +154,7 @@ fn the_loop_with_a_finite_bath_converges() {
     .expect("Space::new");
     let ids = [FactorId::new(0), FactorId::new(1)];
     let delta = weiss(u, beta, n, 2);
-    let grid = uniform_grid(-2.0, 2.0, levels).expect("uniform_grid");
+    let grid = linspace(-2.0, 2.0, levels);
     let h_int = Expr::new(
         Complex::from(u),
         vec![Elem::Number(ids[0]), Elem::Number(ids[1])],
