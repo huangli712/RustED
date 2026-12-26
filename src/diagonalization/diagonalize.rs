@@ -14,6 +14,9 @@ use std::mem::take;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
+#[cfg(feature = "parallel")]
+use fir::parallel::{available_threads, map_indices, try_map_items};
+
 use crate::basis::{Sector, Space, State};
 use crate::blocks::BlockBasis;
 use crate::diagonalization::types::DiagOpts;
@@ -25,9 +28,6 @@ use crate::budget::EIGH_COPIES;
 use crate::blocks::check_blocks;
 use crate::budget::{dense, ensure};
 use crate::dense::eigh_threaded;
-
-#[cfg(feature = "parallel")]
-use crate::parallel::{par_map, threads, try_par_drain};
 
 /// The bytes of rows of `V^dag D` one strip holds, the unit the rows of
 /// a diagonal are formed by. The tests take small strips, so that the
@@ -272,7 +272,7 @@ fn spectrums_serial(blocks: Vec<(BlockBasis, DenseMat)>) -> Result<Vec<BlockSpec
 /// among threads too.
 #[cfg(feature = "parallel")]
 fn spectrums_parallel(blocks: Vec<(BlockBasis, DenseMat)>) -> Result<Vec<BlockSpectrum>, Error> {
-    try_par_drain(threads(), blocks, |_, (basis, matrix)| {
+    try_map_items(available_threads(), blocks, |_, (basis, matrix)| {
         spectrum(basis, &matrix, true)
     })
 }
@@ -352,7 +352,7 @@ pub(super) fn diagonal_of_left_factor(
     #[cfg(feature = "parallel")]
     if entries.len().saturating_mul(rows) >= PARALLEL_DIAGONAL {
         let mut diagonal = Vec::with_capacity(order);
-        for part in par_map(strips, compute) {
+        for part in map_indices(available_threads(), strips, compute) {
             diagonal.extend_from_slice(&part);
         }
         return diagonal;
