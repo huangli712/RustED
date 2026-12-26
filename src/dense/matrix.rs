@@ -11,11 +11,10 @@ use std::mem::size_of;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 use fir::linalg::block_product;
+#[cfg(feature = "parallel")]
+use fir::parallel::{available_threads, for_chunks_of};
 
 use crate::error::Error;
-
-#[cfg(feature = "parallel")]
-use crate::parallel::{par_chunks, threads};
 
 /// The bytes of rows of a product one block holds: the block stays in the
 /// cache of its thread while the rows of `right` pass over it.
@@ -142,19 +141,24 @@ impl MatrixExt for DenseMat {
         let cached = BLOCK_BYTES / size_of::<Complex>() / cols;
         #[cfg(feature = "parallel")]
         if rows.saturating_mul(inner).saturating_mul(cols) >= PARALLEL_PRODUCT {
-            let threads = threads();
+            let threads = available_threads();
             let block = cached.clamp(1, (rows / (4 * threads)).max(1));
-            par_chunks(out.as_slice_mut(), block * cols, |index, rows_of_out| {
-                let first = index * block * inner;
-                let stop = first + rows_of_out.len() / cols * inner;
-                block_product(
-                    &self.as_slice()[first..stop],
-                    rows_of_out,
-                    other.as_slice(),
-                    inner,
-                    cols,
-                );
-            });
+            for_chunks_of(
+                threads,
+                out.as_slice_mut(),
+                block * cols,
+                |start, rows_of_out| {
+                    let first = start / cols * inner;
+                    let stop = first + rows_of_out.len() / cols * inner;
+                    block_product(
+                        &self.as_slice()[first..stop],
+                        rows_of_out,
+                        other.as_slice(),
+                        inner,
+                        cols,
+                    );
+                },
+            );
             return out;
         }
         let block = cached.clamp(1, rows);

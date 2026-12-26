@@ -256,12 +256,13 @@ pub fn vertex(ts: &ThermalState, opts: &VertexOpts) -> Result<ConnectedTwoPartic
 mod tests {
     use super::*;
 
+    use fir::math::iomega;
+
     use crate::basis::{Factor, FactorId, Space, Spin};
     use crate::ops::{Elem, Expr};
 
     use crate::budget::DENSE_BUDGET;
 
-    use crate::greens::iomega;
     use crate::testing::{hubbard, thermal};
 
     use super::super::types::VertexOpts;

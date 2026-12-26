@@ -9,13 +9,12 @@
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 use fir::math::{max_abs, max_abs_real};
+#[cfg(feature = "parallel")]
+use fir::parallel::{available_threads, for_chunks_of, map_indices};
 
 use crate::error::Error;
 
 use crate::dense::common::ascending;
-
-#[cfg(feature = "parallel")]
-use crate::parallel::{par_chunks, par_map};
 
 /// Maximum number of QL iterations per eigenvalue under one deflation
 /// test.
@@ -389,7 +388,7 @@ fn per_row<T: Send>(
     each: impl Fn(usize) -> T + Send + Sync,
 ) -> Vec<T> {
     if threads && work >= WORK_FROM {
-        par_map(rows, each)
+        map_indices(available_threads(), rows, each)
     } else {
         (0..rows).map(each).collect()
     }
@@ -419,7 +418,14 @@ fn rows_mut<T: Send>(
 ) {
     if threads && work >= WORK_FROM && first < t.len() / width {
         let whole = t.len() / width * width;
-        par_chunks(&mut t[first * width..whole], width, each);
+        for_chunks_of(
+            available_threads(),
+            &mut t[first * width..whole],
+            width,
+            |start, row| {
+                each(start / width, row);
+            },
+        );
     } else {
         t.chunks_exact_mut(width)
             .skip(first)

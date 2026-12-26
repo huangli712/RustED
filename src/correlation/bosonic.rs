@@ -12,6 +12,9 @@ use std::f64::consts::PI;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
+#[cfg(feature = "parallel")]
+use fir::parallel::{available_threads, map_indices};
+
 use crate::basis::Factor;
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
@@ -19,9 +22,6 @@ use crate::ops::{Elem, Expr};
 use crate::thermal::ThermalState;
 
 use crate::correlation::chains::{leading, leading_pairs, leading_to};
-
-#[cfg(feature = "parallel")]
-use crate::parallel::par_map;
 
 /// The terms of a pair of blocks of the bosonic correlation functions.
 #[derive(Clone, Debug)]
@@ -107,7 +107,9 @@ impl Susceptibility {
             }
         }
         #[cfg(feature = "parallel")]
-        let out: Vec<Complex> = par_map(grid.len(), |k| self.value(channel, grid[k]));
+        let out: Vec<Complex> = map_indices(available_threads(), grid.len(), |k| {
+            self.value(channel, grid[k])
+        });
         #[cfg(not(feature = "parallel"))]
         let out: Vec<Complex> = grid.iter().map(|&tau| self.value(channel, tau)).collect();
         Ok(out)
@@ -183,7 +185,9 @@ impl Susceptibility {
             })
             .collect();
         #[cfg(feature = "parallel")]
-        let out: Vec<Complex> = par_map(ns.len(), |k| self.value_at(channel, &smaller, ns[k]));
+        let out: Vec<Complex> = map_indices(available_threads(), ns.len(), |k| {
+            self.value_at(channel, &smaller, ns[k])
+        });
         #[cfg(not(feature = "parallel"))]
         let out: Vec<Complex> = ns
             .iter()

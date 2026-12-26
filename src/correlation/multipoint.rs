@@ -350,7 +350,7 @@ mod tests {
 
     use fir::linalg::DenseMat;
 
-    use fir::math::{boltzmann_weights, linspace, max_abs_diff};
+    use fir::math::{boltzmann_weights, iomega, linspace, max_abs_diff};
 
     use super::super::types::MultiTimeOpts;
     use crate::basis::{Factor, FactorId, Sector, Space, Spin};
@@ -361,7 +361,7 @@ mod tests {
 
     use crate::correlation::{susceptibility, two_particle};
     use crate::dense::eigh;
-    use crate::greens::{iomega, lehmann_single};
+    use crate::greens::lehmann_single;
     use crate::models::hubbard_chain;
     use crate::ops::constant;
     use crate::testing::{atom, c, cd, hubbard, ordered_diagonal, thermal};

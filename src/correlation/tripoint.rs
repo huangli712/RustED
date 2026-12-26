@@ -8,6 +8,8 @@
 
 use fir::complex::Complex;
 
+use fir::math::iomega;
+
 use crate::basis::{Factor, FactorId};
 use crate::correlation::chains::{Chain, Links};
 use crate::correlation::types::ThreePointOpts;
@@ -16,7 +18,6 @@ use crate::ops::{Elem, Expr};
 use crate::thermal::ThermalState;
 
 use crate::correlation::chains::{chains, links};
-use crate::greens::iomega;
 
 /// Below it the triangle integral is evaluated by its series: the
 /// largest of `|a beta|`, `|c beta|` and `|(a + c) beta|`.

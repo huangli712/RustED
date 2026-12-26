@@ -12,6 +12,7 @@ use std::mem::size_of;
 use fir::complex::Complex;
 
 use fir::combinatorics::permutation_sign;
+use fir::math::iomega;
 
 use crate::basis::{Factor, FactorId, Space};
 use crate::correlation::chains::Links;
@@ -21,7 +22,6 @@ use crate::ops::{Elem, Expr};
 use crate::thermal::ThermalState;
 
 use crate::correlation::chains::links;
-use crate::greens::iomega;
 
 /// The orderings of the three operators at positive times by decreasing
 /// time `(p, q, r)`, the fourth operator staying at the time zero.
