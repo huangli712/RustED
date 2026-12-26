@@ -10,6 +10,9 @@ use std::ops::Range;
 
 use fir::complex::Complex;
 
+#[cfg(feature = "parallel")]
+use fir::parallel::map_items;
+
 use crate::basis::Sector;
 use crate::error::Error;
 
@@ -19,8 +22,6 @@ use crate::ops::step::{Compiled, chain};
 use crate::ops::{Entry, carried};
 
 use crate::ops::plan::{Counts, Outside, Stage, exceeded, note, threads};
-#[cfg(feature = "parallel")]
-use crate::parallel::par_drain;
 
 /// The buffers of the scan of one column: the applications landing
 /// inside and outside of the sector, and their merged forms.
@@ -225,7 +226,8 @@ pub(super) fn check_by_streaming(
         .collect();
     let mut columns: Vec<Column> = (0..parts).map(|_| Column::new(terms.len())).collect();
     #[cfg(feature = "parallel")]
-    let found: Vec<Violation> = par_drain(
+    let found: Vec<Violation> = map_items(
+        threads(),
         ranges.into_iter().zip(columns.iter_mut()).collect(),
         |_, (range, column)| worst_in(sector, terms, range, column, held),
     );

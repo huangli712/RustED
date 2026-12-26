@@ -18,7 +18,7 @@
 
 use fir::complex::Complex;
 
-use fir::math::linspace;
+use fir::math::{iomega, linspace};
 
 use crate::app::{Key, Kind};
 use rusted::basis::{Charge, Factor, FactorId, Sector};
@@ -31,7 +31,7 @@ use rusted::thermal::ThermalState;
 
 use crate::app::{key, parse, usage};
 use rusted::diagonalization::diagonalize;
-use rusted::greens::{iomega, lehmann_single};
+use rusted::greens::lehmann_single;
 use rusted::models::{
     hubbard_atom, hubbard_chain, hubbard_dimer, impurity_model, kanamori_cluster,
 };

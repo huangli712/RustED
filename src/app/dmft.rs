@@ -24,7 +24,7 @@ use std::cell::RefCell;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use fir::math::linspace;
+use fir::math::{iomega, linspace};
 
 use crate::app::{Key, Kind};
 use rusted::basis::{Factor, FactorId, Space, Spin};
@@ -38,7 +38,6 @@ use rusted::ops::{Elem, Expr};
 
 use crate::app::{key, parse, usage};
 use rusted::dmft::{bethe_delta, bethe_dmft};
-use rusted::greens::iomega;
 
 /// The keys of the program.
 const KEYS: &[Key] = &[

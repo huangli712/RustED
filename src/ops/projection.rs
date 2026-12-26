@@ -10,6 +10,9 @@ use fir::complex::Complex;
 use fir::linalg::DenseMat;
 use fir::sparse::Csr;
 
+#[cfg(feature = "parallel")]
+use fir::parallel::{for_chunks_of, map_items};
+
 use crate::blocks::{ImageBasis, OrbitBasis, OrbitTables};
 use crate::error::Error;
 use crate::ops::TransitionTable;
@@ -19,8 +22,6 @@ use crate::ops::step::chain;
 
 use crate::ops::plan::{ROWS, Stage, note, threads};
 use crate::ops::rows::FockRows;
-#[cfg(feature = "parallel")]
-use crate::parallel::{par_chunks, par_drain};
 
 /// Smallest number of columns a range of a restriction through a dense
 /// transform takes: fewer ranges than threads when the block is narrow.
@@ -60,7 +61,7 @@ where
     let mut out = vec![Complex::ZERO; total];
     #[cfg(feature = "parallel")]
     if total >= min_rows {
-        par_chunks(&mut out, ROWS, |index, rows| fill(index * ROWS, rows));
+        for_chunks_of(threads(), &mut out, ROWS, |first, rows| fill(first, rows));
         return out;
     }
     #[cfg(not(feature = "parallel"))]
@@ -85,7 +86,7 @@ where
     let mut out = vec![Complex::ZERO; count];
     #[cfg(feature = "parallel")]
     if total >= min_rows {
-        par_chunks(&mut out, ROWS, |index, rows| fill(index * ROWS, rows));
+        for_chunks_of(threads(), &mut out, ROWS, |first, rows| fill(first, rows));
         return out;
     }
     #[cfg(not(feature = "parallel"))]
@@ -124,8 +125,8 @@ pub(super) fn restrict_transformed(
     if rows >= min_rows {
         let parts = threads().min(cols / RESTRICT_COLUMNS).max(1);
         let width = cols.div_ceil(parts);
-        par_chunks(&mut y, width, |index, columns| {
-            range(index * width, columns)
+        for_chunks_of(threads(), &mut y, width, |first, columns| {
+            range(first, columns)
         });
         return y;
     }
@@ -174,7 +175,7 @@ pub(super) fn restrict_images(basis: &ImageBasis, min_rows: usize, z: &[Complex]
             parts.push(head);
             rest = tail;
         }
-        par_drain(parts, |index, columns| {
+        map_items(threads(), parts, |index, columns| {
             let first = index * ROWS;
             let mut k = 0usize;
             for s in first..(first + ROWS).min(total) {

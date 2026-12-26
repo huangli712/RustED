@@ -30,7 +30,7 @@ pub(super) const ROWS: usize = 4096;
 /// The threads a parallel check of the columns may use.
 #[cfg(feature = "parallel")]
 pub(super) fn threads() -> usize {
-    crate::parallel::threads()
+    fir::parallel::available_threads()
 }
 
 /// The threads a parallel check of the columns may use.
