@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/symmetry/request.rs
+// File    : src/symmetry/methods.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the request of build_blocks: the symmetry methods and the symmetries given
 //
@@ -51,7 +51,7 @@ pub enum SymmetryMethod {
 /// What the symmetry methods need on top of the Hamiltonian: the
 /// symmetries of the space their blocks are built with.
 #[derive(Clone, Default)]
-pub struct Symmetries {
+pub struct SymmetrySpec {
     /// The pair `(c_up, c_down)` of every site, for the total spin of
     /// `SymmetryMethod::Su2` and the pairs the time reversal of
     /// `SymmetryMethod::TimeReversal` exchanges.

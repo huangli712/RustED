@@ -13,7 +13,7 @@ use fir::linalg::{slice_dotc, slice_norm};
 
 use crate::error::Error;
 
-use crate::krylov::tridiagonal::image;
+use crate::krylov::product::image;
 
 /// A direction left below this multiple of the norm of the vector it was
 /// taken from spans nothing new: the basis built so far is invariant.
@@ -255,17 +255,17 @@ fn solve_shifted(h: &DenseMat, z: Complex, rhs: Complex) -> Result<Vec<Complex>,
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
-
     use super::*;
+
+    use std::cell::Cell;
 
     use fir::rng::{Rng, Xorshift64};
 
+    use super::super::arnoldi_resolvent::{ArnoldiOpts, ArnoldiResolvent};
+
+    use super::super::arnoldi_resolvent::arnoldi_resolvent;
     use crate::krylov::tridiagonalize;
-
     use crate::testing::{hermitian, near, product_by, random, spectral};
-
-    use super::super::shifted::{ArnoldiOpts, ArnoldiResolvent, arnoldi_resolvent};
 
     /// `x` of `(z - a) x = b` by the LU decomposition with partial
     /// pivoting, a way apart from the elimination of the module: the

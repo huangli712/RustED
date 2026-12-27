@@ -128,7 +128,7 @@ impl FockPartition {
     pub fn blocks(&self) -> Vec<BlockBasis> {
         self.subspaces
             .iter()
-            .map(|states| BlockBasis::Fock(Sector::from_sorted(states.clone())))
+            .map(|states| BlockBasis::Fock(Sector::from_sorted(&self.space, states.clone())))
             .collect()
     }
 }
@@ -167,9 +167,9 @@ fn numbered(sectors: &[Sector]) -> Option<(Vec<State>, HashMap<State, usize>)> {
 /// `opts`.
 ///
 /// # Errors
-/// Returns `Error::InvalidInput` for a sector without a state, when two
-/// sectors share a state, and when the Hamiltonian or a symmetry breaker
-/// moves a state out of the sectors.
+/// Returns `Error::InvalidInput` for an empty or foreign sector, overlapping
+/// sectors, invalid operators or non-finite coefficients, and when a
+/// non-zero matrix element leads outside the union of the sectors.
 pub fn connected_components(
     space: &Space,
     sectors: &[Sector],
@@ -177,6 +177,7 @@ pub fn connected_components(
     opts: &PartitionOpts,
 ) -> Result<FockPartition, Error> {
     for (s, sector) in sectors.iter().enumerate() {
+        sector.check_space(space, "connected_components")?;
         if sector.is_empty() {
             return Err(Error::InvalidInput(format!(
                 "connected_components: the sector {s} holds no state"
@@ -190,23 +191,19 @@ pub fn connected_components(
     };
     let mut sets = DisjointSets::new(states.len());
     let mut join = |op: &Expr, what: &str| -> Result<(), Error> {
-        for (k, &state) in states.iter().enumerate() {
-            for term in op.terms().iter() {
-                let Some((next, amplitude)) = apply_term(space, state, &term.ops) else {
-                    continue;
-                };
-                if amplitude * term.coef.at(0.0) == Complex::ZERO {
-                    continue;
-                }
-                let to = place.get(&next).ok_or_else(|| {
-                    Error::InvalidInput(format!(
-                        "connected_components: {what} moves the state {state} out of the sectors"
-                    ))
-                })?;
-                sets.union(k, *to);
-            }
-        }
-        Ok(())
+        op.visit_transitions(
+            space,
+            sectors,
+            |target| place.get(&target).copied(),
+            |entry| {
+                sets.union(entry.col, entry.row);
+            },
+            |state| {
+                Error::InvalidInput(format!(
+                    "connected_components: {what} moves the state {state} out of the sectors"
+                ))
+            },
+        )
     };
     join(h, "the Hamiltonian")?;
     for breaker in &opts.symmetry_breakers {
@@ -267,8 +264,14 @@ fn image(space: &Space, partition: &FockPartition, ops: &[Elem]) -> Vec<usize> {
 /// most one non-zero block in each row and in each column, and the
 /// merged subspaces stay invariant under the Hamiltonian. The symmetry
 /// breakers need no treatment here: phase I has already merged the
-/// subspaces their elements connect.
+/// subspaces their elements connect. The partition's space determines
+/// the encoding of its states even if another space is supplied.
 pub fn zigzag(space: &Space, partition: FockPartition) -> FockPartition {
+    let space = if space == &partition.space {
+        space
+    } else {
+        &partition.space
+    };
     // the connections of both operators of every pair
     let lists: Vec<(Vec<usize>, Vec<usize>)> = ladder_pairs(space)
         .iter()
@@ -479,6 +482,7 @@ mod tests {
         };
         let joined = spectrum(&model, &partition.blocks());
         let whole = BlockBasis::Fock(Sector::from_sorted(
+            &model.space,
             sectors
                 .iter()
                 .flat_map(|sector| sector.states().iter().copied())
@@ -654,6 +658,92 @@ mod tests {
             }
         }
         partition
+    }
+
+    /// A sector cannot be reinterpreted using a different factor list,
+    /// including when its partition is passed to the second phase.
+    #[test]
+    fn phase_one_rejects_a_foreign_sector() {
+        let (space, _) = spinless(1);
+        let spin = Space::new(vec![Factor::Spin { site: 0, s2: 1 }]).expect("space");
+        let sectors = [Sector::new(&space, &[]).expect("sector")];
+        let h = Expr::default();
+        let opts = PartitionOpts::default();
+        assert!(matches!(
+            connected_components(&spin, &sectors, &h, &opts),
+            Err(Error::InvalidInput(_))
+        ));
+        let partition = connected_components(&space, &sectors, &h, &opts).expect("components");
+        assert_eq!(zigzag(&spin, partition).space(), &space);
+    }
+
+    /// Distinct strings with cancelling matrix elements do not join
+    /// states, even across the sectors, for either kind of operator.
+    #[test]
+    fn phase_one_merges_each_column_before_joining_states() {
+        let (space, ids) = spinless(1);
+        let sectors = [1, 0].map(|n| Sector::new(&space, &[Charge::NFermion(n)]).expect("sector"));
+        let create = Expr::new(Complex::ONE, vec![Elem::Create(ids[0])]);
+        let cancel = create.clone()
+            - Expr::new(
+                Complex::ONE,
+                vec![Elem::Create(ids[0]), Elem::Project(ids[0], 0)],
+            );
+        let opts = PartitionOpts {
+            symmetry_breakers: vec![cancel.clone()],
+        };
+        let separate = connected_components(&space, &sectors, &cancel, &opts).expect("components");
+        assert_eq!(separate.sizes(), [1, 1]);
+        let tiny = create.scale(Complex::from(1e-30));
+        let joined = connected_components(&space, &sectors, &tiny, &opts).expect("components");
+        assert_eq!(joined.sizes(), [2]);
+    }
+
+    /// Outside the union, a cancellation is harmless but the carried
+    /// remainder of a small term between two large ones is a leak.
+    #[test]
+    fn phase_one_checks_only_surviving_leaks() {
+        let (space, ids) = spinless(1);
+        let vacuum = [Sector::new(&space, &[Charge::NFermion(0)]).expect("sector")];
+        let create = |z| Expr::new(Complex::from(z), vec![Elem::Create(ids[0])]);
+        let big = 2f64.powi(54);
+        let cancel = create(big) - create(big);
+        let opts = PartitionOpts {
+            symmetry_breakers: vec![cancel.clone()],
+        };
+        connected_components(&space, &vacuum, &cancel, &opts).expect("no leak");
+        let leak = create(big) + create(1.0) - create(big);
+        // Inside, the table adds in term order without compensation.
+        let all = Sector::new(&space, &[]).expect("sector");
+        assert!(
+            leak.transitions(&space, &all, &all, 0.0)
+                .expect("table")
+                .is_empty()
+        );
+        let separate = connected_components(&space, &[all], &leak, &opts).expect("components");
+        assert_eq!(separate.sizes(), [1, 1]);
+        assert!(matches!(
+            connected_components(&space, &vacuum, &leak, &opts),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+
+    /// A vanishing application does not hide an invalid coefficient or
+    /// an operator that does not act on the indicated factor.
+    #[test]
+    fn phase_one_validates_the_operators_before_application() {
+        let (space, ids) = spinless(1);
+        let vacuum = [Sector::new(&space, &[Charge::NFermion(0)]).expect("sector")];
+        for bad in [
+            Expr::new(Complex::from(f64::NAN), vec![Elem::Annihilate(ids[0])]),
+            Expr::new(Complex::ZERO, vec![Elem::Splus(ids[0])]),
+            Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(1))]),
+        ] {
+            assert!(matches!(
+                connected_components(&space, &vacuum, &bad, &PartitionOpts::default()),
+                Err(Error::InvalidInput(_))
+            ));
+        }
     }
 
     /// Phase I on the singly occupied Hubbard atom: two blocks, one

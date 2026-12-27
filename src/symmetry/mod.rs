@@ -11,9 +11,10 @@
 mod autopartition;
 mod build;
 mod combinations;
+mod conserved;
 mod dihedral;
 mod invariance;
-mod request;
+mod methods;
 mod resolve;
 mod reversal;
 mod su2;
@@ -29,7 +30,7 @@ mod z2;
 pub use autopartition::{FockPartition, PartitionOpts};
 pub use combinations::SupportedCombination;
 pub use dihedral::{DihedralGroup, DihedralIrrep};
-pub use request::{Symmetries, SymmetryMethod};
+pub use methods::{SymmetryMethod, SymmetrySpec};
 pub use reversal::TimeReversal;
 pub use su2::Su2;
 pub use su2_coupling::{Su2Member, Su2Unit};
@@ -46,3 +47,5 @@ pub use build::build_blocks;
 pub use combinations::lookup_symmetry_combination;
 pub use invariance::check_block_invariance;
 pub use transformations::{particle_hole, spin_inversion};
+
+pub(crate) use conserved::conserved_blocks;

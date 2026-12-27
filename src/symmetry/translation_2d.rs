@@ -11,7 +11,7 @@ use fir::complex::Complex;
 
 use fir::combinatorics::lcm;
 
-use crate::blocks::{Kind, Orbit2, Orbit2Basis, Projection};
+use crate::blocks::{Kind, Orbit2D, OrbitBasis2D, Projection};
 use crate::error::Error;
 use crate::hilbert::{Factor, FactorId, Sector, Space, State};
 
@@ -33,7 +33,7 @@ pub struct Translation2D {
     ly: usize,
 
     /// The orbits of the states of the sector, each by its lowest state.
-    orbits: Vec<Orbit2>,
+    orbits: Vec<Orbit2D>,
 
     /// For every state of the sector, the position and the amplitude of
     /// its image under `x`, `x |s> = amplitude |image>`.
@@ -67,6 +67,7 @@ impl Translation2D {
         x: &[FactorId],
         y: &[FactorId],
     ) -> Result<Translation2D, Error> {
+        sector.check_space(space, "Translation2D::new")?;
         let count = space.n_factors();
         for (name, image) in [("x", x), ("y", y)] {
             if image.len() != count {
@@ -205,7 +206,7 @@ impl Translation2D {
                 along = next;
                 amplitude *= amp;
             }
-            orbits.push(Orbit2 {
+            orbits.push(Orbit2D {
                 path,
                 labels,
                 stabilizer,
@@ -264,7 +265,7 @@ impl Translation2D {
     pub fn holds(&self, a: usize, kx: usize, ky: usize) -> bool {
         kx < self.lx
             && ky < self.ly
-            && Orbit2Basis::holds(&self.orbits[a], self.lx, self.ly, kx, ky).unwrap_or(false)
+            && OrbitBasis2D::holds(&self.orbits[a], self.lx, self.ly, kx, ky).unwrap_or(false)
     }
 
     /// The dimension of the sector of the momentum
@@ -276,7 +277,7 @@ impl Translation2D {
         }
         self.orbits
             .iter()
-            .filter(|orbit| Orbit2Basis::holds(orbit, self.lx, self.ly, kx, ky).unwrap_or(false))
+            .filter(|orbit| OrbitBasis2D::holds(orbit, self.lx, self.ly, kx, ky).unwrap_or(false))
             .count()
     }
 
@@ -302,7 +303,7 @@ impl Translation2D {
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` when a momentum index is not below
-    /// the order of its translation, and the errors of `Orbit2Basis::new`.
+    /// the order of its translation, and the errors of `OrbitBasis2D::new`.
     pub fn projection(&self, kx: usize, ky: usize) -> Result<Projection, Error> {
         if kx >= self.lx || ky >= self.ly {
             return Err(Error::InvalidInput(format!(
@@ -311,13 +312,13 @@ impl Translation2D {
                 self.lx, self.ly
             )));
         }
-        let orbits: Vec<Orbit2> = self
+        let orbits: Vec<Orbit2D> = self
             .orbits
             .iter()
-            .filter(|orbit| Orbit2Basis::holds(orbit, self.lx, self.ly, kx, ky).unwrap_or(false))
+            .filter(|orbit| OrbitBasis2D::holds(orbit, self.lx, self.ly, kx, ky).unwrap_or(false))
             .cloned()
             .collect();
-        let basis = Orbit2Basis::new(self.lx, self.ly, kx, ky, orbits, &self.sector)?;
+        let basis = OrbitBasis2D::new(self.lx, self.ly, kx, ky, orbits, &self.sector)?;
         Ok(Projection::structured(
             self.sector.clone(),
             Kind::Orbits2(Box::new(basis)),

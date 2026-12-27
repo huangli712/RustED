@@ -25,8 +25,8 @@ use crate::krylov::eigensolver::{MIN_KRYLOV, SEED};
 
 use crate::dense::eigh;
 use crate::krylov::admission::{admit, complement, retained, validate};
-use crate::krylov::sturm::sturm_agrees;
-use crate::krylov::tridiagonal::image;
+use crate::krylov::product::image;
+use crate::krylov::ritz::{eigen_pair_is_exact, projection, residual, ritz, ritz_vector};
 use crate::krylov::verification::verified;
 use crate::vector::{fresh_unit, orthogonalize, project, scale};
 
@@ -235,14 +235,7 @@ impl Pass<'_> {
             previous = None;
             let mut kept_vectors: Vec<Vec<Complex>> = Vec::with_capacity(kept);
             for i in 0..kept {
-                let mut u = vec![Complex::ZERO; dim];
-                for (j, b) in basis.iter().enumerate() {
-                    let c = y.get(j, i);
-                    for (x, &bb) in u.iter_mut().zip(b) {
-                        *x += c * bb;
-                    }
-                }
-                kept_vectors.push(u);
+                kept_vectors.push(ritz_vector(&basis, &y, i, dim));
             }
             for (slot, u) in basis.iter_mut().zip(kept_vectors) {
                 *slot = u;
@@ -304,7 +297,7 @@ impl Pass<'_> {
         betas: &[f64],
         couplings: &[Complex],
         boundary: bool,
-    ) -> Result<Verdict, Error> {
+    ) -> Result<RitzCheck, Error> {
         let (dim, matvec, opts) = (self.dim, self.matvec, self.opts);
         let k = alphas.len();
         let t = projection(alphas, betas, couplings);
@@ -318,20 +311,8 @@ impl Pass<'_> {
             if !boundary && estimate > 4.0 * opts.tolerance {
                 continue;
             }
-            let mut v = vec![Complex::ZERO; dim];
-            for (j, b) in basis.iter().enumerate() {
-                let c = y.get(j, i);
-                for (x, &bb) in v.iter_mut().zip(b) {
-                    *x += c * bb;
-                }
-            }
-            let hv = image(matvec, &v, "lanczos")?;
-            let residual = v
-                .iter()
-                .zip(&hv)
-                .map(|(&x, &hx)| (hx - x * Complex::from(theta)).abs_sqr())
-                .sum::<f64>()
-                .sqrt();
+            let v = ritz_vector(basis, &y, i, dim);
+            let residual = residual(matvec, &v, theta)?;
             if !eigen_pair_is_exact(&t, &y, i, theta) {
                 return Err(Error::NotConverged {
                     iterations: k,
@@ -345,7 +326,7 @@ impl Pass<'_> {
         }
         let pairs = (eigenvalues.len() == opts.n_eigen && worst <= opts.tolerance)
             .then_some(Eigenpairs::new(eigenvalues, eigenvectors, residuals, k));
-        Ok(Verdict {
+        Ok(RitzCheck {
             pairs,
             worst,
             spectrum: (thetas, y),
@@ -364,7 +345,7 @@ struct Session {
 }
 
 /// What the check of a restarted basis found.
-struct Verdict {
+struct RitzCheck {
     /// The wanted pairs, when every one was formed with a true residual
     /// within the tolerance.
     pairs: Option<Eigenpairs>,
@@ -584,104 +565,6 @@ fn pass(
         found,
         tally: session.tally,
     })
-}
-
-/// The projection of the operator on the basis: the block tridiagonal
-/// matrix of the `alphas` and the `betas`, and the arrow of a thick
-/// restart, `couplings[j]` between the retained Ritz vector `j` and the
-/// first vector after the retained ones.
-fn projection(alphas: &[f64], betas: &[f64], couplings: &[Complex]) -> DenseMat {
-    let k = alphas.len();
-    let mut t = DenseMat::zeros(k);
-    for (j, &alpha) in alphas.iter().enumerate() {
-        t.set(j, j, Complex::from(alpha));
-        if j > 0 {
-            t.set(j - 1, j, Complex::from(betas[j - 1]));
-            t.set(j, j - 1, Complex::from(betas[j - 1]));
-        }
-    }
-    let first = couplings.len();
-    for (j, &c) in couplings.iter().enumerate() {
-        t.set(j, first, c);
-        t.set(first, j, c.conj());
-    }
-    t
-}
-
-/// Whether the `i`-th eigenpair of the spectrum `(thetas, y)` of `t` is
-/// exact: `|t y - theta y|` at most `1e-12` of the Frobenius norm of
-/// `t`.
-fn eigen_pair_is_exact(t: &DenseMat, y: &DenseMat, i: usize, theta: f64) -> bool {
-    let k = t.nrows();
-    let mut norm = 0.0f64;
-    let mut error = 0.0f64;
-    for r in 0..k {
-        let mut sum = Complex::ZERO;
-        for c in 0..k {
-            let entry = t.get(r, c);
-            norm += entry.abs_sqr();
-            sum += entry * y.get(c, i);
-        }
-        error += (sum - y.get(r, i) * Complex::from(theta)).abs_sqr();
-    }
-    error.sqrt() <= 1e-12 * norm.sqrt()
-}
-
-/// The wanted Ritz pairs of the Krylov basis: the Ritz values of its
-/// tridiagonal matrix ascending with their vectors and residuals.
-///
-/// # Errors
-/// Returns the errors of the dense eigensolver and of `matvec`,
-/// `Error::InvalidInput` when `matvec` returns a vector of another
-/// length than its Ritz vector, and `Error::NotConverged` when the Sturm
-/// count disagrees with the spectrum of the tridiagonal matrix.
-fn ritz(
-    basis: &[Vec<Complex>],
-    alphas: &[f64],
-    betas: &[f64],
-    dim: usize,
-    matvec: &Product,
-    n_eigen: usize,
-) -> Result<Eigenpairs, Error> {
-    let k = alphas.len();
-    let mut t = DenseMat::zeros(k);
-    for (j, &alpha) in alphas.iter().enumerate() {
-        t.set(j, j, Complex::from(alpha));
-        if j > 0 {
-            t.set(j - 1, j, Complex::from(betas[j - 1]));
-            t.set(j, j - 1, Complex::from(betas[j - 1]));
-        }
-    }
-    let (thetas, y) = eigh(&t)?;
-    let mut eigenvalues = Vec::with_capacity(n_eigen);
-    let mut eigenvectors = Vec::with_capacity(n_eigen);
-    let mut residuals = Vec::with_capacity(n_eigen);
-    for (i, &theta) in thetas.iter().take(n_eigen).enumerate() {
-        let mut v = vec![Complex::ZERO; dim];
-        for (j, b) in basis.iter().enumerate() {
-            let c = y.get(j, i);
-            for (x, &y) in v.iter_mut().zip(b) {
-                *x += c * y;
-            }
-        }
-        let hv = image(matvec, &v, "lanczos")?;
-        let residual = v
-            .iter()
-            .zip(&hv)
-            .map(|(&x, &hx)| (hx - x * Complex::from(theta)).abs_sqr())
-            .sum::<f64>()
-            .sqrt();
-        eigenvalues.push(theta);
-        eigenvectors.push(v);
-        residuals.push(residual);
-    }
-    if !sturm_agrees(alphas, betas, &thetas) {
-        return Err(Error::NotConverged {
-            iterations: k,
-            residual: residuals.iter().copied().fold(0.0, f64::max),
-        });
-    }
-    Ok(Eigenpairs::new(eigenvalues, eigenvectors, residuals, k))
 }
 
 #[cfg(test)]

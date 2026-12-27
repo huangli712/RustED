@@ -66,6 +66,7 @@ impl TimeReversal {
         pairs: &[(FactorId, FactorId)],
         spins: &[FactorId],
     ) -> Result<TimeReversal, Error> {
+        sector.check_space(space, "TimeReversal::new")?;
         let count = space.n_factors();
         // the image of every fermionic mode: the mode it becomes and the
         // power of `-1` it carries, `+1` from up to down, `-1` from down

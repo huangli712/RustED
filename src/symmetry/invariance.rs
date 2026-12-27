@@ -42,7 +42,7 @@ pub fn check_block_invariance(
             "check_block_invariance: tolerance must be finite and non-negative".to_owned(),
         ));
     }
-    check_blocks(blocks, "check_block_invariance")?;
+    check_blocks(space, blocks, "check_block_invariance")?;
     // the Hamiltonian of a sector, assembled once for its blocks
     let mut assembled: Vec<(Sector, DenseMat)> = Vec::new();
     for block in blocks {

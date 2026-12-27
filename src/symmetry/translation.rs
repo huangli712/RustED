@@ -53,6 +53,7 @@ impl Translation {
     /// of the factors that moves fermions only, and when the
     /// translation maps a state of the sector outside of it.
     pub fn new(space: &Space, sector: &Sector, image: &[FactorId]) -> Result<Translation, Error> {
+        sector.check_space(space, "Translation::new")?;
         let count = space.n_factors();
         if image.len() != count {
             return Err(Error::InvalidInput(format!(
@@ -126,6 +127,11 @@ impl Translation {
             let mut amplitude = Complex::ONE;
             let mut at = first;
             loop {
+                if orbit[at] != usize::MAX {
+                    return Err(Error::InvalidInput(
+                        "Translation::new: the images do not permute the sector".to_owned(),
+                    ));
+                }
                 path.push((at, amplitude));
                 orbit[at] = orbits.len();
                 let (next, sign) = shifted[at];
@@ -311,7 +317,22 @@ mod tests {
 
     use crate::dense::eigh;
     use crate::models::hubbard_cluster;
-    use crate::testing::{agree, spectrum};
+    use crate::testing::{agree, spectrum, spin_up_fermions};
+
+    /// Even a closed identity map cannot change the meaning of a state.
+    #[test]
+    fn translation_rejects_a_sector_of_another_space() {
+        let spin = Space::new(vec![Factor::Spin { site: 0, s2: 1 }]).expect("spin");
+        let space = spin_up_fermions(1);
+        // Dropping the second mode would send 2 to 0 without a return path.
+        for other in [spin, spin_up_fermions(2)] {
+            let sector = Sector::new(&other, &[]).expect("sector");
+            assert!(matches!(
+                Translation::new(&space, &sector, &[FactorId::new(0)]),
+                Err(Error::InvalidInput(_))
+            ));
+        }
+    }
 
     /// A ring of `sites` Hubbard sites with the nearest-neighbour
     /// hopping `t`, the interaction `u` and the chemical potential `mu`.
@@ -600,7 +621,7 @@ mod tests {
             Err(Error::InvalidInput(_))
         ));
         // the sector of the particles on the sites 0 and 1 is not closed
-        let sector = Sector::from_sorted(vec![0b0001, 0b0100]);
+        let sector = Sector::from_sorted(&model.space, vec![0b0001, 0b0100]);
         assert!(matches!(
             Translation::new(&model.space, &sector, &image),
             Err(Error::InvalidInput(_))

@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/spectral/transition.rs
+// File    : src/spectral/links.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : operator links between eigenstates of connected blocks
 //

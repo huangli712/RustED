@@ -19,8 +19,8 @@ use crate::krylov::Product;
 use crate::budget::VECTOR_BUDGET;
 
 use crate::budget::ensure;
-use crate::krylov::tridiagonal::vector_bytes;
 use crate::krylov::tridiagonalize_free;
+use crate::krylov::workspace::vector_bytes;
 
 /// The numbers of Krylov vectors tried in turn when `krylov` is `0`.
 const LADDER: [usize; 5] = [16, 32, 64, 128, 256];

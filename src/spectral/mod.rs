@@ -8,11 +8,11 @@
 mod grid;
 mod lehmann;
 mod lines;
-mod transition;
+mod links;
 
-pub(crate) use transition::Links;
+pub(crate) use links::Links;
 
 pub(crate) use grid::{check_betas, check_frequency};
 pub(crate) use lehmann::{accumulate_tau, masked_weights, shifted_energies};
 pub(crate) use lines::{broaden, collect};
-pub(crate) use transition::{forward, leading, leading_to, links};
+pub(crate) use links::{forward, leading, leading_to, links};

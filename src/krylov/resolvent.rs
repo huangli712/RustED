@@ -11,13 +11,14 @@ use fir::complex::Complex;
 use fir::linalg::slice_norm;
 
 use crate::error::Error;
-use crate::krylov::{Krylov, Product};
+use crate::krylov::{LanczosBasis, Product};
 
 use crate::budget::VECTOR_BUDGET;
 
 use crate::budget::ensure;
-use crate::krylov::tridiagonal::{image, vector_bytes};
+use crate::krylov::product::image;
 use crate::krylov::tridiagonalize;
+use crate::krylov::workspace::vector_bytes;
 
 /// The number of Krylov vectors the resolvent starts with.
 const START: usize = 8;
@@ -90,7 +91,10 @@ where
 
 /// What `solve_with` hands on once every `z` is certified: the
 /// solutions, in the order of the `zs`.
-fn solutions(_: &Krylov, done: Vec<Option<Vec<Complex>>>) -> Result<Vec<Vec<Complex>>, Error> {
+fn solutions(
+    _: &LanczosBasis,
+    done: Vec<Option<Vec<Complex>>>,
+) -> Result<Vec<Vec<Complex>>, Error> {
     Ok(done
         .into_iter()
         .map(|s| s.expect("a certified solution"))
@@ -197,7 +201,7 @@ fn solve_with<R>(
     zs: &[Complex],
     tolerance: f64,
     max: usize,
-    finish: impl FnOnce(&Krylov, Vec<Option<Vec<Complex>>>) -> Result<R, Error>,
+    finish: impl FnOnce(&LanczosBasis, Vec<Option<Vec<Complex>>>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     let dim = b.len();
     if dim == 0 || max == 0 {
@@ -221,7 +225,7 @@ fn solve_with<R>(
     let mut done: Vec<Option<Vec<Complex>>> = zs.iter().map(|_| None).collect();
     let mut m = START.min(cap);
     loop {
-        let krylov: Krylov = tridiagonalize(dim, matvec, b, m)?;
+        let krylov: LanczosBasis = tridiagonalize(dim, matvec, b, m)?;
         let pending: Vec<usize> = (0..zs.len()).filter(|k| done[*k].is_none()).collect();
         let shifts: Vec<Complex> = pending.iter().map(|&k| zs[k]).collect();
         let candidates = krylov.resolvents(&shifts)?;

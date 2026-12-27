@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/krylov/space.rs
+// File    : src/krylov/lanczos_basis.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the Krylov space of a start vector under a Hermitian operator:
 //           its basis and the functions of the operator applied to the
@@ -11,15 +11,23 @@ use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
 use crate::error::Error;
+use crate::krylov::Product;
 use crate::krylov::jacobi_matrix::TridiagonalData;
+
+use crate::krylov::check_krylov;
+use crate::krylov::product::image;
+use crate::vector::orthogonalize;
+
+/// The continued fraction stops at this fraction of the largest coupling.
+const FRACTION_BREAKDOWN: f64 = 1e-13;
 
 /// The Lanczos tridiagonalization of a Hermitian operator `H` on the
 /// Krylov space of a start vector `b`: the orthonormal basis
 /// `q_1, ..., q_k` of that space, `q_1 = b / |b|`, with
 /// `H Q_k = Q_k T_k + beta_k q_{k+1} e_k^T`, `T_k` the tridiagonal
 /// matrix of the `alphas` and the `betas`. The basis is kept whole and
-/// reorthogonalized twice at every step.
-pub(crate) struct Krylov {
+/// reorthogonalized at every step.
+pub(crate) struct LanczosBasis {
     /// The vectors of the basis, each of the dimension of the space.
     pub(super) basis: Vec<Vec<Complex>>,
 
@@ -31,7 +39,63 @@ pub(crate) struct Krylov {
     pub(super) invariant: bool,
 }
 
-impl Krylov {
+impl LanczosBasis {
+    /// The continued fraction from the unit vector `start`. Unlike
+    /// `tridiagonalize`, it uses the complex Rayleigh quotient in the
+    /// residual, the Daniel-Golub-Kahan correction and a breakdown test
+    /// relative to the largest coupling seen so far.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for an empty basis or a product of
+    /// the wrong length, and the errors of `matvec`.
+    pub(crate) fn continued_fraction(
+        matvec: &Product,
+        start: Vec<Complex>,
+        steps: usize,
+    ) -> Result<Self, Error> {
+        let steps = steps.min(start.len());
+        check_krylov("LanczosBasis::continued_fraction", steps)?;
+        let mut basis = vec![start];
+        let (mut alphas, mut betas) = (Vec::new(), Vec::new());
+        let mut scale = 0.0f64;
+        loop {
+            let j = basis.len() - 1;
+            let current = &basis[j];
+            let mut next = image(matvec, current, "LanczosBasis::continued_fraction")?;
+            let beta = betas.last().copied().unwrap_or(0.0);
+            let alpha: Complex = current.iter().zip(&next).map(|(v, w)| v.conj() * *w).sum();
+            alphas.push(alpha.re);
+            for k in 0..current.len() {
+                let previous = if j == 0 {
+                    Complex::ZERO
+                } else {
+                    basis[j - 1][k]
+                };
+                next[k] -= alpha * current[k] + Complex::from(beta) * previous;
+            }
+            let beta = orthogonalize(&mut next, &basis);
+            scale = scale.max(beta);
+            if beta <= FRACTION_BREAKDOWN * scale || basis.len() == steps {
+                betas.push(0.0);
+                return Ok(Self {
+                    invariant: basis.len() < steps,
+                    basis,
+                    tridiag: TridiagonalData::new(alphas, betas, 1.0),
+                });
+            }
+            betas.push(beta);
+            for z in &mut next {
+                *z = z.scale(1.0 / beta);
+            }
+            basis.push(next);
+        }
+    }
+
+    /// `(zeta I - T_k)^{-1} e_1` in basis coordinates, for non-real `zeta`.
+    pub(crate) fn first_column(&self, zeta: Complex) -> Vec<Complex> {
+        self.tridiag.first_column(zeta)
+    }
+
     /// Whether the basis spans an invariant subspace: the recursion ended
     /// by a breakdown before the `m`-th vector.
     pub(super) fn invariant(&self) -> bool {
@@ -130,7 +194,7 @@ impl Krylov {
             .any(|vector| vector.len() != self.basis.len())
         {
             return Err(Error::InvalidInput(format!(
-                "Krylov::expand: one coordinate per vector of the basis, {} vectors",
+                "LanczosBasis::expand: one coordinate per vector of the basis, {} vectors",
                 self.basis.len()
             )));
         }

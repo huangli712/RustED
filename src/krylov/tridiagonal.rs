@@ -7,8 +7,6 @@
 //           the operator applied to that vector
 //
 
-use std::mem::size_of;
-
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
@@ -16,8 +14,9 @@ use fir::linalg::{slice_dotc, slice_norm};
 
 use crate::error::Error;
 use crate::krylov::jacobi_matrix::TridiagonalData;
-use crate::krylov::space::Krylov;
+use crate::krylov::{LanczosBasis, Product};
 
+use crate::krylov::product::image;
 use crate::vector::{project, scale};
 
 /// A coupling below this many machine epsilons of the scale of the
@@ -28,35 +27,6 @@ const BREAKDOWN: f64 = 32.0 * f64::EPSILON;
 /// A start vector whose norm off the deflating vectors is below this
 /// fraction of its norm lies in their span.
 const DEFLATED: f64 = 1e-8;
-
-/// The product of an operator: `matvec(x)` is `H x`.
-pub(crate) type Product<'a> = dyn Fn(&[Complex]) -> Result<Vec<Complex>, Error> + 'a;
-
-/// The bytes of one vector of the dimension `dim`.
-pub(super) fn vector_bytes(dim: usize) -> usize {
-    dim.saturating_mul(size_of::<Complex>())
-}
-
-/// The product `matvec(x)` of an operator, refused unless it holds one
-/// amplitude per component of `x`: a certification pairs the product
-/// with its vector component by component, so a shorter one would
-/// truncate its residual and an empty one make it vanish, and a
-/// recurrence takes the product for its next vector. `caller` names
-/// the search in the error.
-pub(super) fn image<F>(matvec: &F, x: &[Complex], caller: &str) -> Result<Vec<Complex>, Error>
-where
-    F: Fn(&[Complex]) -> Result<Vec<Complex>, Error> + ?Sized,
-{
-    let product = matvec(x)?;
-    if product.len() != x.len() {
-        return Err(Error::InvalidInput(format!(
-            "{caller}: the product returns {} elements on a space of dimension {}",
-            product.len(),
-            x.len()
-        )));
-    }
-    Ok(product)
-}
 
 /// The Lanczos tridiagonalization of a Hermitian operator on the Krylov
 /// space of a start vector, without the basis: the three-term recurrence
@@ -264,7 +234,7 @@ pub(crate) fn tridiagonalize(
     matvec: &Product,
     start: &[Complex],
     m: usize,
-) -> Result<Krylov, Error> {
+) -> Result<LanczosBasis, Error> {
     tridiagonalize_deflated(dim, matvec, start, m, &[])
 }
 
@@ -292,7 +262,7 @@ pub(crate) fn tridiagonalize_deflated(
     start: &[Complex],
     m: usize,
     deflate: &[Vec<Complex>],
-) -> Result<Krylov, Error> {
+) -> Result<LanczosBasis, Error> {
     if dim == 0 {
         return Err(Error::InvalidInput(
             "tridiagonalize: the space has the dimension 0".to_owned(),
@@ -380,7 +350,7 @@ pub(crate) fn tridiagonalize_deflated(
         previous = Some(v);
         v = w;
     }
-    Ok(Krylov {
+    Ok(LanczosBasis {
         basis,
         tridiag: TridiagonalData::new(alphas, betas, norm_start),
         invariant,
@@ -589,6 +559,49 @@ mod tests {
                 "n = {n}: {total}"
             );
         }
+    }
+
+    /// The first column of the shifted Jacobi inverse, expanded on the
+    /// continued-fraction basis, gives the dense resolvent on both axes.
+    #[test]
+    fn continued_fractions_reproduce_the_dense_resolvent() {
+        let mut rng = Xorshift64::new(2026_1227);
+        for n in [1, 2, 9] {
+            let a = hermitian(n, false, &mut rng);
+            let mut b = start(n, &mut rng);
+            fir::linalg::slice_normalize(&mut b);
+            let fraction = LanczosBasis::continued_fraction(&product_by(&a), b.clone(), n + 2)
+                .expect("continued fraction");
+            for z in [Complex::new(0.0, 0.8), Complex::new(1.3, -0.4)] {
+                let y = fraction.first_column(z);
+                let found = fraction.expand(&[y]).expect("expand");
+                let exact = dense(&a, &b, |e| Complex::ONE / (z - Complex::from(e)));
+                let error = max_abs_diff_rel(&found[0], &exact);
+                assert!(error < 1e-12, "n = {n}, z = {z:?}: {error}");
+            }
+        }
+    }
+
+    /// The same small coupling opens the first step despite the diagonal
+    /// and ends the fourth, relative to the largest, not the last, beta.
+    #[test]
+    fn continued_fraction_breakdown_tracks_the_largest_coupling() {
+        let small = 2.0f64.powi(-46);
+        let mut a = DenseMat::zeros(5);
+        a.set(0, 0, Complex::from(8.0));
+        for (j, beta) in [small, 1.0, 0.0625, small].into_iter().enumerate() {
+            a.set(j, j + 1, Complex::from(beta));
+            a.set(j + 1, j, Complex::from(beta));
+        }
+        let mut b = vec![Complex::ZERO; 5];
+        b[0] = Complex::ONE;
+        let matvec = product_by(&a);
+        let short = LanczosBasis::continued_fraction(&matvec, b.clone(), 2).expect("two steps");
+        assert_eq!(short.betas(), &[small, 0.0]);
+        assert!(!short.invariant());
+        let full = LanczosBasis::continued_fraction(&matvec, b, 5).expect("breakdown");
+        assert_eq!(full.betas(), &[small, 1.0, 0.0625, 0.0]);
+        assert!(full.invariant());
     }
 
     /// A start vector inside an invariant subspace ends the recursion
@@ -820,7 +833,7 @@ mod tests {
     }
 
     /// `|b| Q f(T) e_1` on the explicit basis for every `beta` of
-    /// `betas`, the coordinates as `Krylov::on_eigen` forms them.
+    /// `betas`, the coordinates as `LanczosBasis::coordinates` forms them.
     fn explicit_exp(found: &Explicit, betas: &[f64], shift: f64) -> Vec<Vec<Complex>> {
         let k = found.alphas.len();
         let mut t = DenseMat::zeros_shape(k, k);

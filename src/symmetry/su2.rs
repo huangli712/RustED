@@ -13,9 +13,10 @@ use fir::linalg::DenseMat;
 
 use crate::blocks::{BlockBasis, Projection};
 use crate::error::Error;
-use crate::hilbert::{Factor, FactorId, Sector, Space, State};
+use crate::hilbert::{FactorId, Sector, Space, State};
 use crate::symmetry::su2_coupling::{Multiplet, Object, Su2Member, Su2Unit};
 
+use crate::operators::{coupled_spins, spin_of, take_spin_pair};
 use crate::symmetry::su2_coupling::{
     class_by, class_of, couple, fuse, occupations, ordering_sign, prefixes, ranks, twice_sz_of,
 };
@@ -72,7 +73,7 @@ impl Su2 {
     /// of equal `S^z`.
     ///
     /// # Errors
-    /// Returns `Error::InvalidInput` for a sector without a state, when a
+    /// Returns `Error::InvalidInput` for an empty or foreign sector, when a
     /// pair names a mode that is not a fermion or that lies in two pairs,
     /// when there is no spin to couple, and when a sector holds only part
     /// of a block.
@@ -81,7 +82,22 @@ impl Su2 {
         sectors: &[Sector],
         pairs: &[(FactorId, FactorId)],
     ) -> Result<Su2, Error> {
-        let (objects, taken) = objects_of(space, pairs)?;
+        check_sectors(space, sectors, "Su2::new")?;
+        let (sites, taken) = coupled_spins(space, pairs, "Su2::new")?;
+        let mut objects = Vec::with_capacity(pairs.len() + sites.len());
+        for &(up, down) in pairs {
+            objects.push(Object::Pair {
+                up: space.bit_offset(up),
+                down: space.bit_offset(down),
+            });
+        }
+        for id in sites {
+            objects.push(Object::Spin {
+                bit: space.bit_offset(id),
+                s2: spin_of(space, id)?,
+                mask: (1 << space.bit_width(id)) - 1,
+            });
+        }
         let count = pairs.len();
         let states = sectors
             .iter()
@@ -125,7 +141,7 @@ impl Su2 {
     /// root last.
     ///
     /// # Errors
-    /// Returns `Error::InvalidInput` for a sector without a state, when a
+    /// Returns `Error::InvalidInput` for an empty or foreign sector, when a
     /// pair names a mode that is not a fermion or that lies in two pairs,
     /// when a spin names a factor that is not a spin or lies in two
     /// objects, when there is no object, when a fusion names a node before
@@ -137,6 +153,7 @@ impl Su2 {
         objects: &[Su2Unit],
         tree: &[(usize, usize)],
     ) -> Result<Su2, Error> {
+        check_sectors(space, sectors, "Su2::with_tree")?;
         let refuse = |what: String| Error::InvalidInput(format!("Su2::with_tree: {what}"));
         let n = objects.len();
         if n == 0 {
@@ -158,23 +175,7 @@ impl Su2 {
         for (k, object) in objects.iter().enumerate() {
             match *object {
                 Su2Unit::Pair(up, down) => {
-                    for id in [up, down] {
-                        if id.index() >= space.n_factors()
-                            || !matches!(space.factor(id), Factor::Fermion { .. })
-                        {
-                            return Err(refuse(format!(
-                                "the mode {} of the pair {k} is not a fermion",
-                                id.index()
-                            )));
-                        }
-                        if taken[id.index()] {
-                            return Err(refuse(format!(
-                                "the mode {} lies in two pairs",
-                                id.index()
-                            )));
-                        }
-                        taken[id.index()] = true;
-                    }
+                    take_spin_pair(space, &mut taken, (up, down), "Su2::with_tree")?;
                     pairs.push((up, down));
                     built.push(Object::Pair {
                         up: space.bit_offset(up),
@@ -182,28 +183,20 @@ impl Su2 {
                     });
                 }
                 Su2Unit::Spin(id) => {
-                    // the range before `Space::factor`, which panics on a
-                    // foreign id
-                    if id.index() >= space.n_factors() {
-                        return Err(refuse(format!("the object {k} is not a spin factor")));
+                    let s2 = spin_of(space, id)
+                        .map_err(|_| refuse(format!("the object {k} is not a spin factor")))?;
+                    if taken[id.index()] {
+                        return Err(refuse(format!(
+                            "the spin {} lies in two objects",
+                            id.index()
+                        )));
                     }
-                    match space.factor(id) {
-                        Factor::Spin { s2, .. } => {
-                            if taken[id.index()] {
-                                return Err(refuse(format!(
-                                    "the spin {} lies in two objects",
-                                    id.index()
-                                )));
-                            }
-                            taken[id.index()] = true;
-                            built.push(Object::Spin {
-                                bit: space.bit_offset(id),
-                                s2: *s2,
-                                mask: (1 << space.bit_width(id)) - 1,
-                            });
-                        }
-                        _ => return Err(refuse(format!("the object {k} is not a spin factor"))),
-                    }
+                    taken[id.index()] = true;
+                    built.push(Object::Spin {
+                        bit: space.bit_offset(id),
+                        s2,
+                        mask: (1 << space.bit_width(id)) - 1,
+                    });
                 }
             }
         }
@@ -397,53 +390,17 @@ impl Su2 {
     }
 }
 
-/// The spin objects of the `pairs` and of the spin factors of the
-/// `space`, the pairs first; whether every mode lies in a pair.
-fn objects_of(
-    space: &Space,
-    pairs: &[(FactorId, FactorId)],
-) -> Result<(Vec<Object>, Vec<bool>), Error> {
-    let mut taken = vec![false; space.n_factors()];
-    let mut objects = Vec::new();
-    for &(up, down) in pairs {
-        for id in [up, down] {
-            if id.index() >= space.n_factors()
-                || !matches!(space.factor(id), Factor::Fermion { .. })
-            {
-                return Err(Error::InvalidInput(format!(
-                    "Su2::new: the mode {} of a pair is not a fermion",
-                    id.index()
-                )));
-            }
-            if taken[id.index()] {
-                return Err(Error::InvalidInput(format!(
-                    "Su2::new: the mode {} lies in two pairs",
-                    id.index()
-                )));
-            }
-            taken[id.index()] = true;
-        }
-        objects.push(Object::Pair {
-            up: space.bit_offset(up),
-            down: space.bit_offset(down),
-        });
-    }
-    for k in 0..space.n_factors() {
-        let id = FactorId::new(k);
-        if let Factor::Spin { s2, .. } = space.factor(id) {
-            objects.push(Object::Spin {
-                bit: space.bit_offset(id),
-                s2: *s2,
-                mask: (1 << space.bit_width(id)) - 1,
-            });
+/// Check the sectors before using any packed states for the coupling.
+fn check_sectors(space: &Space, sectors: &[Sector], caller: &str) -> Result<(), Error> {
+    for (k, sector) in sectors.iter().enumerate() {
+        sector.check_space(space, caller)?;
+        if sector.is_empty() {
+            return Err(Error::InvalidInput(format!(
+                "{caller}: the sector {k} holds no state"
+            )));
         }
     }
-    if objects.is_empty() {
-        return Err(Error::InvalidInput(
-            "Su2::new: there is no spin to couple".to_owned(),
-        ));
-    }
-    Ok((objects, taken))
+    Ok(())
 }
 
 /// The blocks of the `sectors` on the `multiplets`, as by `Su2::new`
@@ -464,13 +421,6 @@ fn blocks_of(
     class: impl Fn(State) -> State,
     caller: &str,
 ) -> Result<Vec<Block>, Error> {
-    for (k, sector) in sectors.iter().enumerate() {
-        if sector.is_empty() {
-            return Err(Error::InvalidInput(format!(
-                "{caller}: the sector {k} holds no state"
-            )));
-        }
-    }
     let count = pairs.len();
     // the members of every class and projection
     let mut index: HashMap<(State, isize), Vec<(usize, usize)>> = HashMap::new();
@@ -563,7 +513,7 @@ mod tests {
     use fir::testing::is_close_complex;
 
     use crate::dense::MatrixExt;
-    use crate::hilbert::{Charge, Spin};
+    use crate::hilbert::{Charge, Factor, Spin};
     use crate::models::Model;
     use crate::operators::{Elem, Expr, Term};
 
@@ -978,6 +928,23 @@ mod tests {
         spin_gates(&space, &pairs, &coupled);
     }
 
+    /// Identical state bits from a different space cannot be coupled.
+    #[test]
+    fn both_trees_reject_a_foreign_sector() {
+        let (space, pairs) = space_of_pairs(1, false);
+        let spin = Space::new(vec![Factor::Spin { site: 0, s2: 3 }]).expect("space");
+        let sectors = [Sector::new(&spin, &[]).expect("sector")];
+        let unit = Su2Unit::Pair(pairs[0].0, pairs[0].1);
+        assert!(matches!(
+            Su2::new(&space, &sectors, &pairs),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(matches!(
+            Su2::with_tree(&space, &sectors, &[unit], &[]),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+
     /// A spin object of `with_tree` is checked as a mode of a pair is: a
     /// spin outside the space and a spin coupled twice are refused, not a
     /// panic on the one hand nor a basis built on the other.
@@ -1234,7 +1201,7 @@ mod tests {
         let (two, pairs) = space_of_pairs(2, false);
         let block = Sector::new(&two, &[Charge::NUp(1), Charge::NDown(1)]).expect("sector");
         assert!(Su2::new(&two, std::slice::from_ref(&block), &pairs).is_ok());
-        let partial = Sector::from_sorted(vec![0b00_01_10]);
+        let partial = Sector::from_sorted(&two, vec![0b00_01_10]);
         assert!(matches!(
             Su2::new(&two, std::slice::from_ref(&partial), &pairs),
             Err(Error::InvalidInput(_))

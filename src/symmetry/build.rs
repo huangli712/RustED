@@ -11,10 +11,11 @@ use crate::error::Error;
 use crate::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::operators::Expr;
 use crate::symmetry::{
-    DihedralGroup, PartitionOpts, Su2, SuN, Symmetries, SymmetryMethod, Translation, Translation2D,
-    Z2,
+    DihedralGroup, PartitionOpts, Su2, SuN, SymmetryMethod, SymmetrySpec, Translation,
+    Translation2D, Z2,
 };
 
+use crate::operators::coupled_spin_squared;
 use crate::symmetry::resolve::{
     check_reversal, multiplets, resolved_by_involution, resolved_by_spin,
 };
@@ -44,7 +45,7 @@ use crate::symmetry::{autopartition, lookup_symmetry_combination};
 pub fn build_blocks(
     space: &Space,
     hamiltonian: &Expr,
-    symmetries: &Symmetries,
+    symmetries: &SymmetrySpec,
     methods: &[SymmetryMethod],
 ) -> Result<Vec<BlockBasis>, Error> {
     let methods = lookup_symmetry_combination(methods)?.methods;
@@ -53,33 +54,36 @@ pub fn build_blocks(
     if has(SymmetryMethod::TimeReversal) {
         check_reversal(space, hamiltonian, symmetries, &sectors)?;
     }
-    if has(SymmetryMethod::AutoPartition) {
-        let partition = autopartition(space, &sectors, hamiltonian, &PartitionOpts::default())?;
-        let mut blocks = partition.blocks();
-        // its blocks are Fock blocks of subspaces, which `S^2` resolves as
-        // an operator; an involution may map one subspace onto another and
-        // is not listed beside the partition
-        if has(SymmetryMethod::Su2) {
-            blocks = resolved_by_spin(space, &symmetries.pairs, &blocks)?;
-        }
-        return Ok(blocks);
-    }
     let cut = has(SymmetryMethod::Translation)
         || has(SymmetryMethod::DihedralGroup)
         || has(SymmetryMethod::Translation2D)
         || has(SymmetryMethod::SuN);
+    let s2 = if has(SymmetryMethod::Su2) && (cut || has(SymmetryMethod::AutoPartition)) {
+        Some(coupled_spin_squared(space, &symmetries.pairs)?)
+    } else {
+        None
+    };
+    if has(SymmetryMethod::AutoPartition) {
+        // A component of H alone need not be closed under S^2. Keep its
+        // connections together before resolving the resulting Fock blocks.
+        let opts = PartitionOpts {
+            symmetry_breakers: s2.into_iter().collect(),
+        };
+        let blocks = autopartition(space, &sectors, hamiltonian, &opts)?.blocks();
+        return match opts.symmetry_breakers.first() {
+            Some(s2) => resolved_by_spin(space, s2, &blocks),
+            None => Ok(blocks),
+        };
+    }
     let mut out = Vec::new();
     for sector in &sectors {
         let mut blocks = cut_blocks(space, sector, symmetries, methods)?;
-        if has(SymmetryMethod::Su2) {
-            blocks = if cut {
-                // `S^2` diagonalized inside the blocks
-                resolved_by_spin(space, &symmetries.pairs, &blocks)?
-            } else {
-                // the coupled basis of the sector, by total spin
-                let coupled = Su2::new(space, std::slice::from_ref(sector), &symmetries.pairs)?;
-                multiplets(&coupled, 0)?
-            };
+        if let Some(s2) = &s2 {
+            blocks = resolved_by_spin(space, s2, &blocks)?;
+        } else if has(SymmetryMethod::Su2) {
+            // the coupled basis of the sector, by total spin
+            let coupled = Su2::new(space, std::slice::from_ref(sector), &symmetries.pairs)?;
+            blocks = multiplets(&coupled, 0)?;
         }
         if has(SymmetryMethod::Involution) {
             blocks = if cut || has(SymmetryMethod::Su2) {
@@ -169,7 +173,7 @@ fn fock_sectors(space: &Space, methods: &[SymmetryMethod]) -> Result<Vec<Sector>
 fn cut_blocks(
     space: &Space,
     sector: &Sector,
-    symmetries: &Symmetries,
+    symmetries: &SymmetrySpec,
     methods: &[SymmetryMethod],
 ) -> Result<Vec<BlockBasis>, Error> {
     if methods.contains(&SymmetryMethod::DihedralGroup) {
@@ -253,13 +257,14 @@ mod tests {
 
     use crate::blocks::{BlockBasis, Kind};
     use crate::hilbert::{Charge, Sector, Spin};
-    use crate::models::{KanamoriParams, Lattice, Model};
+    use crate::models::{KanamoriParams, Kondo, Lattice, Model};
     use crate::operators::{Elem, Term};
     use crate::symmetry::SuNOrbital;
 
     use crate::symmetry::SYMMETRY_COMBINATIONS;
 
-    use crate::models::kanamori_cluster;
+    use crate::models::{kanamori_cluster, kondo_model};
+    use crate::operators::spin_dot;
     use crate::symmetry::{particle_hole, spin_inversion};
     use crate::testing::{hubbard_ring, spectrum, square, symmetries_of, translations};
 
@@ -293,19 +298,19 @@ mod tests {
     /// The Hubbard model on the `2 x 2` torus and its symmetries: the
     /// spin pairs, their inversion and the translations by one cell along
     /// the two axes.
-    fn torus() -> (Model, Symmetries) {
+    fn torus() -> (Model, SymmetrySpec) {
         let lattice = Lattice::square(2, 2, [true; 2]).expect("lattice");
         let (model, _) = square(&lattice, 1, 0.0);
         let pairs: Vec<(FactorId, FactorId)> = (0..4)
             .map(|site| (model.mode(site, Spin::Up), model.mode(site, Spin::Down)))
             .collect();
         let (translation_x, translation_y) = translations(&lattice);
-        let symmetries = Symmetries {
+        let symmetries = SymmetrySpec {
             involution: spin_inversion(&pairs),
             pairs,
             translation_x,
             translation_y,
-            ..Symmetries::default()
+            ..SymmetrySpec::default()
         };
         (model, symmetries)
     }
@@ -313,7 +318,7 @@ mod tests {
     /// The Kanamori atom of three orbitals at `U' = U` and `J = 0`,
     /// invariant under the orbital SU(3), and its symmetries: the spin
     /// pairs, their inversion and the orbitals.
-    fn atom() -> (Model, Symmetries) {
+    fn atom() -> (Model, SymmetrySpec) {
         let model = kanamori_cluster(&KanamoriParams::uniform(3, 4.0, 4.0, 0.0)).expect("atom");
         let pairs: Vec<(FactorId, FactorId)> = (0..3)
             .map(|a| {
@@ -327,11 +332,11 @@ mod tests {
             .iter()
             .map(|&(up, down)| SuNOrbital::Spinful(up, down))
             .collect();
-        let symmetries = Symmetries {
+        let symmetries = SymmetrySpec {
             involution: spin_inversion(&pairs),
             pairs,
             orbitals,
-            ..Symmetries::default()
+            ..SymmetrySpec::default()
         };
         (model, symmetries)
     }
@@ -388,7 +393,8 @@ mod tests {
             SymmetryMethod::DihedralGroup,
         ];
         let cut = cut_blocks(&model.space, &sector, &symmetries, &methods).expect("cut");
-        let resolved = resolved_by_spin(&model.space, &symmetries.pairs, &cut).expect("resolved");
+        let s2 = coupled_spin_squared(&model.space, &symmetries.pairs).expect("total spin");
+        let resolved = resolved_by_spin(&model.space, &s2, &cut).expect("resolved");
         let whole = spectrum(&model, &[BlockBasis::Fock(sector)]);
         let joined = spectrum(&model, &resolved);
         assert_eq!(joined.len(), 400);
@@ -490,6 +496,91 @@ mod tests {
         )));
         let full = whole_spectrum(&model);
         carries_the_whole_spectrum(&model, &blocks, &full);
+    }
+
+    /// A cut cannot turn a missing spin or a repeated mode into a valid
+    /// coupling that the direct basis would reject.
+    #[test]
+    fn partition_resolves_only_valid_spin_objects() {
+        let model = hubbard_ring(4, 1.0, 4.0, 2.0);
+        let up = model.mode(0, Spin::Up);
+        for pairs in [vec![], vec![(up, up)], vec![(up, FactorId::new(8))]] {
+            let symmetries = SymmetrySpec {
+                pairs,
+                ..SymmetrySpec::default()
+            };
+            for methods in [
+                &[SymmetryMethod::Su2][..],
+                &[SymmetryMethod::AutoPartition, SymmetryMethod::Su2],
+            ] {
+                assert!(matches!(
+                    build_blocks(&model.space, &model.hamiltonian, &symmetries, methods),
+                    Err(Error::InvalidInput(_))
+                ));
+            }
+        }
+    }
+
+    /// The same singlet and triplet as in the coupled basis, even when
+    /// the Hamiltonian alone does not connect the two states at M = 0.
+    #[test]
+    fn partition_resolves_the_spin_dimer() {
+        let model = Model {
+            space: Space::new(vec![
+                Factor::Spin { site: 0, s2: 1 },
+                Factor::Spin { site: 1, s2: 1 },
+            ])
+            .expect("space"),
+            hamiltonian: spin_dot(FactorId::new(0), FactorId::new(1)),
+            n_orbitals: 0,
+        };
+        let symmetries = SymmetrySpec::default();
+        let direct = build_blocks(
+            &model.space,
+            &model.hamiltonian,
+            &symmetries,
+            &[SymmetryMethod::Su2],
+        )
+        .expect("coupled basis");
+        let reference = spectrum(&model, &direct);
+        for h in [&model.hamiltonian, &Expr::default()] {
+            let blocks = build_blocks(
+                &model.space,
+                h,
+                &symmetries,
+                &[SymmetryMethod::AutoPartition, SymmetryMethod::Su2],
+            )
+            .expect("spin resolution");
+            assert_eq!(blocks.len(), 4);
+            carries_the_whole_spectrum(&model, &blocks, &reference);
+        }
+    }
+
+    /// A spin-one site and a singly occupied fermion pair form both
+    /// J = 1/2 and J = 3/2. The mixed exchange resolves them at M = +/-1/2.
+    #[test]
+    fn partition_resolves_a_fermion_pair_and_a_local_spin() {
+        let model = kondo_model(&Kondo {
+            spin: 2,
+            impurity: 0,
+            j_h: 1.0,
+            epsilon: vec![0.0],
+            hopping: Vec::new(),
+            mu: 0.0,
+        })
+        .expect("Kondo model");
+        let symmetries = SymmetrySpec {
+            pairs: vec![(model.mode(0, Spin::Up), model.mode(0, Spin::Down))],
+            ..SymmetrySpec::default()
+        };
+        let build = |methods| {
+            build_blocks(&model.space, &model.hamiltonian, &symmetries, methods)
+                .expect("spin resolution")
+        };
+        let direct = build(&[SymmetryMethod::Su2]);
+        let blocks = build(&[SymmetryMethod::AutoPartition, SymmetryMethod::Su2]);
+        assert_eq!(blocks.len(), 12);
+        carries_the_whole_spectrum(&model, &blocks, &spectrum(&model, &direct));
     }
 
     /// `Su2` resolves the blocks of the automatic partition of the ring:

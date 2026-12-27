@@ -15,9 +15,9 @@ use fir::linalg::DenseMat;
 use crate::blocks::{BlockBasis, Projection};
 use crate::dense::MatrixExt;
 use crate::error::Error;
-use crate::hilbert::{FactorId, Sector, Space};
-use crate::operators::{Elem, Expr, Term};
-use crate::symmetry::{Su2, Symmetries, TimeReversal, Z2};
+use crate::hilbert::{Sector, Space};
+use crate::operators::Expr;
+use crate::symmetry::{Su2, SymmetrySpec, TimeReversal, Z2};
 
 use crate::dense::eigh;
 
@@ -35,7 +35,7 @@ const REVERSAL_TOLERANCE: f64 = 1e-8;
 pub(super) fn check_reversal(
     space: &Space,
     hamiltonian: &Expr,
-    symmetries: &Symmetries,
+    symmetries: &SymmetrySpec,
     sectors: &[Sector],
 ) -> Result<(), Error> {
     let mut closed = 0;
@@ -112,63 +112,6 @@ fn eigenspaces(
     Ok(out)
 }
 
-/// `S^2` of the fermion pairs: `sum_i s_i^2 + 2 sum_{i<j} s_i . s_j`
-/// with `s_i^2 = 3 (n_up + n_down) / 4 - 3 n_up n_down / 2`, a doubly
-/// occupied pair being a singlet, and
-/// `s_i . s_j = Sz_i Sz_j + (S_i^+ S_j^- + S_i^- S_j^+) / 2`.
-fn s_squared(pairs: &[(FactorId, FactorId)]) -> Expr {
-    let half = Complex::from(0.5);
-    let one = Complex::ONE;
-    let mut terms = Vec::new();
-    for (up, down) in pairs {
-        terms.push(Term::new(Complex::from(0.75), vec![Elem::Number(*up)]));
-        terms.push(Term::new(Complex::from(0.75), vec![Elem::Number(*down)]));
-        terms.push(Term::new(
-            Complex::from(-1.5),
-            vec![Elem::Number(*up), Elem::Number(*down)],
-        ));
-    }
-    for (i, (up_i, down_i)) in pairs.iter().enumerate() {
-        for (up_j, down_j) in &pairs[i + 1..] {
-            terms.push(Term::new(
-                half,
-                vec![Elem::Number(*up_i), Elem::Number(*up_j)],
-            ));
-            terms.push(Term::new(
-                -half,
-                vec![Elem::Number(*up_i), Elem::Number(*down_j)],
-            ));
-            terms.push(Term::new(
-                -half,
-                vec![Elem::Number(*down_i), Elem::Number(*up_j)],
-            ));
-            terms.push(Term::new(
-                half,
-                vec![Elem::Number(*down_i), Elem::Number(*down_j)],
-            ));
-            terms.push(Term::new(
-                one,
-                vec![
-                    Elem::Create(*up_i),
-                    Elem::Annihilate(*down_i),
-                    Elem::Create(*down_j),
-                    Elem::Annihilate(*up_j),
-                ],
-            ));
-            terms.push(Term::new(
-                one,
-                vec![
-                    Elem::Create(*down_i),
-                    Elem::Annihilate(*up_i),
-                    Elem::Create(*up_j),
-                    Elem::Annihilate(*down_j),
-                ],
-            ));
-        }
-    }
-    Expr::from_terms(terms)
-}
-
 /// The block of the columns `chosen` of the `basis`.
 ///
 /// # Errors
@@ -209,15 +152,13 @@ pub(super) fn multiplets(coupled: &Su2, k: usize) -> Result<Vec<BlockBasis>, Err
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` when an eigenvalue of `S^2` is not
-/// `S (S + 1)` for a half-integer `S`: the pairs are not the spin pairs
-/// of the block; and the errors of `Expr::assemble_projected`, `eigh`
-/// and `eigenspaces`.
+/// `S (S + 1)` for an integer or half-integer `S`; and the errors
+/// of `Expr::assemble_projected`, `eigh` and `eigenspaces`.
 pub(super) fn resolved_by_spin(
     space: &Space,
-    pairs: &[(FactorId, FactorId)],
+    s2: &Expr,
     blocks: &[BlockBasis],
 ) -> Result<Vec<BlockBasis>, Error> {
-    let s2 = s_squared(pairs);
     let mut out = Vec::new();
     for block in blocks {
         let basis = basis_of(block);
@@ -227,7 +168,7 @@ pub(super) fn resolved_by_spin(
             let twice = (1.0 + 4.0 * value).sqrt() - 1.0;
             if (twice - twice.round()).abs() > 1e-8 {
                 return Err(Error::InvalidInput(format!(
-                    "build_blocks: S^2 = {value} on a block, the pairs are not its spin pairs"
+                    "build_blocks: S^2 = {value} on a block, inconsistent with its spin objects"
                 )));
             }
         }

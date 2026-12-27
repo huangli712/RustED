@@ -9,7 +9,7 @@
 use std::collections::BTreeSet;
 
 use crate::error::Error;
-use crate::symmetry::request::SymmetryMethod;
+use crate::symmetry::methods::SymmetryMethod;
 
 /// The table of the supported combinations: the independent choices
 /// multiplied, the methods of an entry ascending.
@@ -810,7 +810,7 @@ pub fn lookup_symmetry_combination(
 mod tests {
     use super::*;
 
-    use super::super::request::SymmetryMethod;
+    use super::super::methods::SymmetryMethod;
 
     /// The entry of a combination is found whatever the order and the
     /// repetitions of its methods, the empty one included.

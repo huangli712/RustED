@@ -64,6 +64,32 @@ impl TridiagonalData {
         t
     }
 
+    /// Solve `(zeta I - T_k) y = e_1` by tridiagonal elimination. For a
+    /// non-real `zeta` the pivots of the shifted Jacobi matrix are nonzero.
+    pub(super) fn first_column(&self, zeta: Complex) -> Vec<Complex> {
+        let size = self.alphas.len();
+        let mut pivots = Vec::with_capacity(size);
+        let mut values = Vec::with_capacity(size);
+        for k in 0..size {
+            let coupling = Complex::from(if k == 0 { 0.0 } else { self.betas[k - 1] });
+            let mut pivot = zeta - Complex::from(self.alphas[k]);
+            if k > 0 {
+                pivot -= coupling * coupling / pivots[k - 1];
+            }
+            pivots.push(pivot);
+            values.push(if k == 0 {
+                Complex::ONE / pivot
+            } else {
+                coupling * values[k - 1] / pivot
+            });
+        }
+        for k in (0..size - 1).rev() {
+            let correction = Complex::from(self.betas[k]) * values[k + 1] / pivots[k];
+            values[k] += correction;
+        }
+        values
+    }
+
     /// The eigendecomposition of `T_k`: the eigenvalues ascending and the
     /// normalized eigenvectors by columns, taken once and kept.
     ///

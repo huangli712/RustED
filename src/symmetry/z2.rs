@@ -50,6 +50,7 @@ impl Z2 {
     /// meets onto no single state up to a phase, when the product
     /// leaves the sector or does not square to the identity on it.
     pub fn new(space: &Space, sector: &Sector, factors: &[Expr]) -> Result<Z2, Error> {
+        sector.check_space(space, "Z2::new")?;
         if factors.is_empty() {
             return Err(Error::InvalidInput(
                 "Z2::new: the symmetry has no factor".to_owned(),

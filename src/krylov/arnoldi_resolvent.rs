@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/krylov/shifted.rs
+// File    : src/krylov/arnoldi_resolvent.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the resolvent of a linear operator on the Krylov space of its
 //           Arnoldi factorization: the systems on the shifted energies solved
@@ -18,7 +18,8 @@ use crate::budget::VECTOR_BUDGET;
 
 use crate::budget::{dense, ensure};
 use crate::krylov::arnoldi::arnoldi;
-use crate::krylov::tridiagonal::{image, vector_bytes};
+use crate::krylov::product::image;
+use crate::krylov::workspace::vector_bytes;
 
 /// The number of Krylov vectors the shifted solves start with.
 const START: usize = 8;

@@ -89,6 +89,7 @@ impl SuN {
                     "SuN::new: the sector {k} holds no state"
                 )));
             }
+            sector.check_space(space, "SuN::new")?;
             blocks.push(Block::build(space, &modes, sector, k)?);
         }
         Ok(SuN {
