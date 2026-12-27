@@ -16,11 +16,11 @@ use std::f64::consts::PI;
 use fir::complex::Complex;
 
 use rusted::blocks::BlockBasis;
-use rusted::diagonalization::{DiagOpts, Diagonalized};
+use rusted::diagonalization::{DiagonalizationOpts, Diagonalized};
 use rusted::error::Error;
 use rusted::lineshape::{Broadening, LineWidth};
 use rusted::operators::{Elem, Expr};
-use rusted::realtime::{StateOpts, StateTrajectory};
+use rusted::realtime::{StateEvolutionOpts, StateTrajectory};
 use rusted::thermal::ThermalState;
 use rusted::xray::{RixsOpts, SpectralCurve, SpectralCurve2D, TransientState, XasOpts};
 
@@ -49,7 +49,7 @@ impl Solved {
     /// # Errors
     /// Returns the errors of `diagonalize`.
     pub fn new(model: Model) -> Result<Solved, Error> {
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         let first = diagonalize(&model.h, &model.space, &model.initial, &opts)?;
         let hole = diagonalize(&model.h, &model.space, &model.holes, &opts)?;
         Ok(Solved { model, first, hole })
@@ -367,10 +367,10 @@ pub fn excite(
         .bosons
         .iter()
         .fold(constant(Complex::ZERO), |sum, &b| sum + number(b));
-    let opts = StateOpts {
+    let opts = StateEvolutionOpts {
         observables: vec![model.j.clone(), density, double, phonons],
         keep_state: true,
-        ..StateOpts::default()
+        ..StateEvolutionOpts::default()
     };
     let (h, j) = (&model.h, &model.j);
     let steps = midpoint_steps(nt, dt, |t| {

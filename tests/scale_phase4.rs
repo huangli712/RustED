@@ -44,7 +44,7 @@
 //! alone: the reduced density matrix of 13 spins and the workspace of
 //! its eigendecomposition exceed the dense budget of the crate. And the
 //! budget of the propagator of a step, 2 GiB and not a field of
-//! `StateOpts`, holds `12` vectors of 166 MB at that dimension: the
+//! `StateEvolutionOpts`, holds `12` vectors of 166 MB at that dimension: the
 //! `24` asked for are cut to `12`. Run it by hand when needed.
 
 use std::slice::from_ref;
@@ -63,12 +63,12 @@ use rusted::hilbert::Charge;
 use rusted::hilbert::FactorId;
 use rusted::hilbert::Sector;
 use rusted::krylov::EigensolverOpts;
-use rusted::models::Exchange;
 use rusted::models::Lattice;
 use rusted::models::Model;
+use rusted::models::ShellExchange;
 use rusted::operators::Elem;
 use rusted::operators::Expr;
-use rusted::realtime::StateOpts;
+use rusted::realtime::StateEvolutionOpts;
 
 use rusted::diagonalization::diagonalize_lowest;
 use rusted::models::heisenberg_lattice;
@@ -183,7 +183,7 @@ fn watching(case: &'static str) -> Arc<AtomicBool> {
 /// anisotropy `delta`.
 fn ring(sites: usize, j: f64, delta: f64) -> Model {
     let lattice = Lattice::chain(sites, true).expect("the lattice");
-    let exchange = Exchange {
+    let exchange = ShellExchange {
         j: vec![j],
         delta: vec![delta],
         dm: vec![0.0],
@@ -239,7 +239,7 @@ fn quench(case: &'static str, sites: usize, states: usize, budget: usize, entrop
     );
     let psi = &block.evecs[0];
     let observables: Vec<Expr> = DISTANCES.iter().map(|&r| zz(0, r)).collect();
-    let opts = StateOpts {
+    let opts = StateEvolutionOpts {
         observables,
         system: if entropy {
             Some((0..sites / 2).map(FactorId::new).collect())

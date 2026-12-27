@@ -33,7 +33,7 @@ use crate::cluster::Cluster;
 use crate::pair_spectra::{Final, Split, State};
 
 use rusted::dense::eigh;
-use rusted::diagonalization::{DiagOpts, diagonalize};
+use rusted::diagonalization::{DiagonalizationOpts, diagonalize};
 
 use crate::assignment::levels;
 use crate::tables::{Table, f, s, u};
@@ -374,7 +374,7 @@ impl Levels {
             &cluster.h_initial,
             &cluster.space,
             &blocks,
-            &DiagOpts {
+            &DiagonalizationOpts {
                 budget: BUDGET,
                 parallel: true,
             },

@@ -371,7 +371,7 @@ is
 `lehmann_single` where no block can be diagonalized as a whole: the
 channels of `LehmannLowOpts::channels` over the low states
 `diagonalize_thermal` keeps of the Fock blocks. It returns a
-`LowGreen { green, bound, emin, z_kept, capped }`, `green` a
+`LowEnergyGreen { green, bound, emin, z_kept, capped }`, `green` a
 `SingleParticleGreen` whose evaluations are those of any other.
 
 The kept states are the origins of the trace, the rows of every kernel:
@@ -418,12 +418,12 @@ coming first, the order of `susceptibility`:
   the negative of the Kubo susceptibility of an even pair. The poles sit
   at `E_n - E_m`. With `A = c_a` and `B = c^dag_a` it is the retarded
   Green's function behind `SingleParticleGreen::spectral_function`.
-* `Response::spectral_function` is `- Im <<A; B>>^R(w + i eta) / pi`; its
+* `LinearResponse::spectral_function` is `- Im <<A; B>>^R(w + i eta) / pi`; its
   integral is the anticommutator `<{A, B}>` for an odd pair, the real
   part of the commutator `<[A, B]>` for an even one, zero for a
   Hermitian pair, whose two lines weigh the same.
-* `Response::absorption` is `sum_{mn} p_m |<n|B|m>|^2 L(w - (E_n - E_m))`
-  and `Response::emission` is
+* `LinearResponse::absorption` is `sum_{mn} p_m |<n|B|m>|^2 L(w - (E_n - E_m))`
+  and `LinearResponse::emission` is
   `sum_{mn} p_n |<n|B|m>|^2 L(w + (E_n - E_m))`, over the pairs of
   blocks `A` links, defined by `B` alone: what the state `m` absorbs
   in reaching `n` through `B`, what the state `n` gives off in falling
@@ -957,7 +957,7 @@ of one `Space`; a core hole is one electron less in the core shell.
   plane by `w(z) = 2 e^{-z^2} - w(-z)`. The profile tends to the
   Gaussian as `gamma -> 0` and to the Lorentzian as `sigma -> 0`, and is
   of unit integral within `1e-4`. The response of
-   `src/correlation/response.rs`, `xas`, `rixs`, `rixs_lanczos` and
+   `src/response/linear.rs`, `xas`, `rixs`, `rixs_lanczos` and
    `rixs_transient` take it, the dynamical correlation functions with
    them since 2026-12-22; `xas_transient` broadens
    Lorentzian alone, its amplitude carrying the resolvent at the width
@@ -1036,7 +1036,7 @@ of one `Space`; a core hole is one electron less in the core shell.
   space. `XpsOpts { omega, edge, cutoff, broadening }` takes every
   `Broadening`, every line of the width of the broadening; `cutoff`
   lies in `[0, 1)`, and the messages begin with `xps:`. The lines
-  come from `collect` of `src/xray/common.rs`, the collector of
+  come from `collect` of `src/spectral/lines.rs`, the collector of
   the absorption too, `(edge + E_f - E_m, p_m |<f| D |m>|^2)` over
   the initial states of a population not below the cutoff. The
   integral of the spectrum is the thermal occupation of the removed
@@ -1112,7 +1112,7 @@ weight at `+-tau_max` alone. Both use the same even window `g`:
   and `f^W` drifts.
 
 The blocks of `OperatorEvolution::piecewise` (`src/realtime/evolution.rs`,
-`kernel.rs`) are Fock sectors or the projected blocks of `build_blocks`,
+`layout.rs`) are Fock sectors or the projected blocks of `build_blocks`,
 the parents of which are disjoint: the evolution runs on the union of the
 parents, the whole space or the sectors kept, and the thermal state is
 the one of the blocks given. With Fock blocks alone the operators are
@@ -1181,7 +1181,7 @@ a chain of two a two-time correlator. The Green's functions of the modes
 are `greens_gtr`, `greens_les` and `greens_ret`.
 
 The mixed branches `OperatorEvolution::greens_mixed` and
-`OperatorEvolution::greens_mixed_transpose` (`src/realtime/functions.rs`)
+`OperatorEvolution::greens_mixed_transpose` (`src/greens/operator_green.rs`)
 are
 `G^{t tau}(t_n, tau) = -(1 / Z) Tr[e^{-(beta - tau) H0} c(t_n) e^{-tau H0}
 c^dag]` and
@@ -1221,7 +1221,7 @@ tests keeps the states whose eigenvectors live on the central components:
 the ones next to the edge of the truncation are off.
 
 The Floquet Green's function `floquet_green`
-(`src/greens/floquet_green.rs`) takes a stationary state over the
+(`src/greens/floquet.rs`) takes a stationary state over the
 Floquet states of `floquet` and resolves the micromotion in the photon
 index: `m^{(n)}_{BA}` is the coefficient of `e^{-i n Omega t}` in
 `<u_B(t)| c |u_A(t)>`, `|u_A(t)> = e^{i eps~_A t} U(t, 0) |u_A>`, taken
@@ -1265,7 +1265,7 @@ to `1e-10` over three periods.
 ## Partial thermal spectra
 
 The thermal enumeration `diagonalize_thermal`
-(`src/diagonalization/partial.rs`) keeps the states of the blocks in
+(`src/diagonalization/thermal_search.rs`) keeps the states of the blocks in
 ascending order, each one the lowest state in the orthogonal complement of
 the ones kept before. The Lanczos search `deflated` of
 `src/krylov/lanczos.rs` takes a list of orthonormal vectors to deflate:
@@ -1294,7 +1294,7 @@ their probe. Every state of normalized weight above `cutoff` is then
 kept and the omitted weight is at most `bound Z_K`, `bound = sum_p b_p /
 Z_K`: a conditional estimate, since a state orthogonal to the starts of
 the searches is not found when a search ends before the space is
-complete, and no start can be given. `PartialThermalState::expectation` changes
+complete, and no start can be given. `ThermalSpectrum::expectation` changes
 by at most `2 max_n |<n|O|n>| bound / (1 + bound)` against the full
 thermal average.
 
@@ -1348,9 +1348,9 @@ a vector of `10^7` states takes 160 MB, thirteen of which the dense
 budget holds, under the twenty of the smallest Krylov space, against
 sixty-seven under the vector budget, a search of fifty vectors with its
 convergence check and its restart. The dense allocations keep
-`DENSE_BUDGET`, and so do `DiagOpts`, `LehmannOpts`, the options of the
+`DENSE_BUDGET`, and so do `DiagonalizationOpts`, `LehmannOpts`, the options of the
 multi-time, two-particle, vertex and three-point functions and
-`EvolutionOpts`. The budget is an admission threshold that reserves
+`OperatorEvolutionOpts`. The budget is an admission threshold that reserves
 nothing: `tests/scale.rs` pins `DENSE_BUDGET` for its searches and its
 sampled estimates, its largest cases keeping there a basis of fifteen to
 eighteen vectors with a peak resident memory under 8 GiB.
@@ -1452,11 +1452,13 @@ default). `lanczos` refuses the method, which needs the diagonal.
 
 ## Finite-temperature Lanczos
 
-`ftlm` (`src/thermal/ftlm/entry.rs`) estimates the traces `Tr[O e^{-beta H}]`
+`ftlm` (`src/thermal/ftlm.rs`) estimates the traces `Tr[O e^{-beta H}]`
 over `R_p` start vectors of every block,
-`(D_p / R_p) sum_r <r| O e^{-beta H} |r>`: the vectors uniform on the
-unit sphere from a pseudo-random generator of the seed (`Start::Random`),
-or the `D_p` unit basis vectors (`Start::Basis`, no sampling error). The
+`(D_p / R_p) sum_r <r| O e^{-beta H} |r>`. `StartKind::Random` draws
+real and imaginary components uniformly in `[-0.5, 0.5)` and normalizes
+each vector. `StartKind::Basis` uses all `D_p` unit basis vectors
+without sampling error. Each inverse temperature gives one
+`ThermodynamicEstimate`, the same result type as in `ltlm`. The
 exponential on a vector comes from the Krylov space of the vector,
 `Q_m e^{-beta T_m} e_1`, exact for a Krylov dimension equal to the
 dimension of the block: what remains is the sampling error, reported as
@@ -1476,7 +1478,7 @@ An observable must not leave a block. A call is cut into shards by
 
 `ftlm_tail` estimates the spectral mass above a threshold per block,
 `sum_{E_j > above[p]} e^{-beta (E_j - e_ref)} / z_kept`, with the shift
-and the denominator of the `PartialThermalState` the thresholds come from: a
+and the denominator of the `ThermalSpectrum` the thresholds come from: a
 diagnostic of what the enumeration left out, to be set against its
 `bound` only when the degenerate cluster at a threshold is kept as a
 whole. Its standard error covers the sampling alone; a Krylov dimension
@@ -1528,7 +1530,7 @@ the three-term recurrence without them.
 
 ## Lattices and model builders
 
-`Lattice` (`src/models/lattice/mod.rs`) describes a lattice of `cells`
+`Lattice` (`src/models/lattice.rs`) describes a lattice of `cells`
 cells
 and the sites of a cell, `sites` in all: `chain(length, periodic)`,
 `square(lx, ly, periodic)`, `triangular`, `honeycomb` and `kagome` of
@@ -1562,9 +1564,9 @@ periodic in every direction. An edge of zero gives `Error::InvalidInput`.
    and `fcc` `12`.
 
 The builders of `src/models/hubbard.rs`, `src/models/tj.rs`,
-`src/models/exchange.rs` and `src/models/kondo.rs` take a lattice and
+`src/models/heisenberg.rs` and `src/models/kondo.rs` take a lattice and
 parameters by shells of distance, `Hopping { t, flux }` and
-`Exchange { j, delta, dm, field }`;
+`ShellExchange { j, delta, dm, field }`;
 only the shells the lists name are used, the others being left out.
 
  * `hubbard_lattice(lattice, hopping, u, mu)`: over the bonds of the
@@ -1686,7 +1688,7 @@ where the two forms of the divisor agree.
 ## Combinations of symmetry methods
 
 `SymmetryMethod` (`src/symmetry/request.rs`) names a way of cutting the
-Hilbert space into blocks, `build_blocks` (`src/symmetry/combinations.rs`)
+Hilbert space into blocks, `build_blocks` (`src/symmetry/build.rs`)
 the pipeline, `Symmetries` what the methods need on top of the
 Hamiltonian. The pipeline has three stages:
 
@@ -1721,8 +1723,8 @@ its methods as the fallback.
 
 ## Two-dimensional translations
 
-`Translation2D::new(space, sector, x, y)` (`src/symmetry/
-translation2d.rs`) is the counterpart of `Translation` for the two
+`Translation2D::new(space, sector, x, y)`
+(`src/symmetry/translation_2d.rs`) is the counterpart of `Translation` for the two
 translations of a periodic lattice of two dimensions. `x` and `y` map the
 factor `k` onto `x[k]` and `y[k]`: permutations of the fermionic modes
 that move no other factor, neither the identity, commuting as
@@ -1938,7 +1940,7 @@ caller adds.
 
 ## Low-temperature Lanczos correction
 
-`ltlm` (`src/thermal/ltlm/entry.rs`) splits the states of a block `b` of
+`ltlm` (`src/thermal/ltlm.rs`) splits the states of a block `b` of
 `D_b` states in two: the `M_b` low states `|b k>`, enumerated once at the
 largest inverse temperature by `diagonalize_thermal` with
 `LtlmOpts.cutoff`, `LtlmOpts.max_states` and `LtlmOpts.lanczos`, and the
@@ -1965,7 +1967,7 @@ over every block, `|psi_b r> = e^{-beta (H - E_ref) / 2} |b r>` and
    `|psi>` at once. Each start vector shifts its own sums by its lowest
    Ritz value; the rows are rescaled to `E_ref` when they are summed,
    `E_ref` being the lowest Ritz value met when there is no enumeration.
- * `Ltlm` holds the enumeration (`low`, the `PartialThermalState`, `None` for
+ * `Ltlm` holds the enumeration (`low`, the `ThermalSpectrum`, `None` for
    `max_states = 0`), the rows of `ftlm` for every inverse temperature
    (`results`, `emin` being `E_ref`), and the share of the low states in
    the partition function (`kept`).
@@ -1993,10 +1995,10 @@ over every block, `|psi_b r> = e^{-beta (H - E_ref) / 2} |b r>` and
 
 ## Canonical thermal pure quantum states
 
-`canonical_tpq` (`src/thermal/tpq/entry.rs`) estimates the traces over the
+`canonical_tpq` (`src/thermal/tpq.rs`) estimates the traces over the
 states of a block `b` of `D_b` states from `R_b` start vectors `|b r>`,
-as `D_b / R_b` times their sum: Gaussian ones (`Start::Random`), or the
-`D_b` unit vectors of the block (`Start::Basis`), whose sums are the
+as `D_b / R_b` times their sum: Gaussian ones (`StartKind::Random`), or the
+`D_b` unit vectors of the block (`StartKind::Basis`), whose sums are the
 exact traces. With `s_br` the lowest Ritz value of the Krylov space of a
 start vector, `(theta_j, w_j)` its spectral measure and `E_0` the lowest
 `s_br` met,
@@ -2020,7 +2022,7 @@ start vector, `(theta_j, w_j)` its spectral measure and `E_0` the lowest
    the vectors `|v_br>` come from one eigendecomposition. The path of a
    block, the memory of its samples, the admission of the call and the
    samples handled at the same time are those of `ftlm`.
- * With `Start::Random` the standard errors are the stratified Jackknife
+ * With `StartKind::Random` the standard errors are the stratified Jackknife
    of `ltlm`, and `SampleEstimate.error` is the sampling error alone: by the
    typicality of a random state the error of the energy of `R` start
    vectors is about `sqrt(Tr((H - U)^2 A^2) / (R Z^2))`,
@@ -2028,13 +2030,13 @@ start vector, `(theta_j, w_j)` its spectral measure and `E_0` the lowest
    the chain of ten sites at `beta = 2` that is `0.14` for `R = 4`, the
    thermal state spanning an effective dimension of `6.8`: more start
    vectors are needed than at a higher temperature or in a larger block.
-   With `Start::Basis` the errors are zero.
+   With `StartKind::Basis` the errors are zero.
 
 ## Approximation boundaries of the stochastic estimates
 
 What `ftlm`, `ftlm_tail`, `ltlm`, `canonical_tpq` and `dynamics_thermal`
 approximate, gathered from the sections above. `SampleEstimate.error`
-and the `error` of `Dynamics` are the sampling error alone: none of the
+and the `error` of `DynamicalSpectrum` are the sampling error alone: none of the
 biases below is in them.
 
  * The Krylov truncation. Every exponential, spectral measure and line
@@ -2055,17 +2057,18 @@ biases below is in them.
    Krylov dimension (`FTLM without a stored basis`); `ltlm` runs it on
    `P H P`, with no claim of exactness. The path follows the memory, not
    a choice: a larger `budget` removes this bias.
- * The sampling. With `Start::Random` the start vectors are uniform on
-   the unit sphere of the block and the estimate is their mean: in
-   `ftlm` the error of a ratio is propagated from the full covariance of
+ * The sampling. `src/sampling/starts.rs` keeps two distinct random
+   distributions: normalized uniform components for `ftlm` and normalized
+   Gaussian vectors for `ltlm`, `canonical_tpq` and `dynamics_thermal`.
+   In `ftlm` the error of a ratio is propagated from the full covariance of
    its sums to the first order, in `ltlm`, `canonical_tpq` and
    `dynamics_thermal` the stratified Jackknife is taken on the quantity
    itself. A block of fewer than two start vectors gives no error. The
    Jackknife error of few start vectors is small on heavy-tailed ones,
    by a third at eight: the agreement of an estimate with a reference is
    judged on 32. A ratio of two estimated sums, as `<O> = N / Z`, is
-   biased by `O(1 / R)`. `Start::Basis` gives the exact traces and no
-   error.
+   biased by `O(1 / R)`. Where supported, `StartKind::Basis` removes
+   sampling error, not Krylov truncation error.
  * The typicality of TPQ. `canonical_tpq` needs inverse temperatures
    that are finite and positive. The error of the energy of `R` start
    vectors is about `sqrt(Tr((H - U)^2 A^2) / (R Z^2))` with
@@ -2148,11 +2151,11 @@ an `Error::InvalidInput` before.
 
 ## Dynamical correlation functions
 
-The engine of the continued fraction, in `src/sampling/`, gives
+`src/dynamics/spectrum.rs` and `src/dynamics/continued.rs` compute
 the spectra of two operators `a` and `b`, the Fourier transform of the
 correlation `<a(t) b^dag>`, on a grid of frequencies, every line
 broadened by the Lorentzian of a half width `broadening` and of unit
-integral; `Dynamics { omega, value, error, norm }` holds the spectrum,
+integral; `DynamicalSpectrum { omega, value, error, norm }` holds the spectrum,
 its standard error and its integral. Every entry has its own options:
 `DynamicsZeroOpts` for `dynamics_zero`, with `krylov`, `broadening`,
 `terminator`, `budget` and `lanczos`; `DynamicsLowOpts` for
@@ -2233,8 +2236,8 @@ energy of its bonds `tau = d^2H / dA^2`, the two `lattice_current` and
 `bond_kinetic` of `models` give under the Peierls substitution, in units
 `hbar = e = k_B = 1` and for the volume `Lattice::volume()`. The regular
 part is made of unbroadened lines `(Delta, w)`, gathered in
-`Transport::lines` in ascending order of the position and broadened into
-`sigma_reg` by the Lorentzian of the half width `TransportOpts::broadening`.
+`OpticalConductivity::lines` in ascending order of the position and broadened into
+`sigma_reg` by the Lorentzian of the half width `ConductivityOpts::broadening`.
 
  * A line stands for a pair of states. From a kept state `n`, of the
    weight `p_n`, to a state `m` kept too, one line
@@ -2265,21 +2268,21 @@ part is made of unbroadened lines `(Delta, w)`, gathered in
    the kept states degenerate with `n`: a diagnostic of the temperature,
    zero at zero temperature, taking no part in the sum rule.
  * The sum rule `2 pi D_opt + sum_lines w = pi <tau> / V` holds on the
-   unbroadened lines: `Transport::sum_rule` is the right side and
-   `Transport::residual` what the two sides miss each other, which the
+   unbroadened lines: `OpticalConductivity::sum_rule` is the right side and
+   `OpticalConductivity::residual` what the two sides miss each other, which the
    Krylov approximation of the transitions to the states left out and a
    degenerate multiplet cut by the limit on the low states make
    non-zero.
  * The transitions to the states left out come from the Krylov spectral
    measure of the image of `J` off the kept states, of at most
-   `TransportOpts::krylov` vectors, kept orthogonal to them. An
+   `ConductivityOpts::krylov` vectors, kept orthogonal to them. An
    image that vanishes to the rounding gives none: it is told from the
    scale of the current on eight basis vectors of the block.
  * `J` and `tau` must be Hermitian and map every block into itself;
    otherwise `Error::InvalidInput`, as for a volume, a degeneracy or a
    width that is not finite and positive and for an inverse temperature
    that is not finite and positive.
- * `spin_scattering` and `density_scattering` build the operators
+ * `operators::spin_scattering` and `operators::density_scattering` build
    `O_q = (1 / sqrt(L)) sum_j e^{i q x_j} O_j` of the dynamical structure
    factor over the spin sites, `S^z_j` or `S^+_j`, or over the fermionic
    modes, `n_j`; `S(q, omega)` is the correlation function `dynamics_*`
@@ -2301,8 +2304,8 @@ part is made of unbroadened lines `(Delta, w)`, gathered in
 `impurity_problem(input)` (`src/impurity/problem.rs`) is the impurity of an
 `ImpurityInput` with its bath: `ImpurityProblem` holds the `space`, the
 Hamiltonian `h_int - mu N + bath`, the chain of every impurity mode
-(`baths`, `None` where its hybridization vanishes) and, for a
-hybridization with off-diagonal elements, the `matrix_bath` instead; the
+(`baths`, one `ChainBath` per mode or `None` for vanishing hybridization)
+and, for off-diagonal hybridization, a `MatrixStarBath` in `matrix_bath`; the
 impurity modes keep their indices, the bath follows. `BathMethod` is
 `Grid`, the bath discretized on the grid of the input by a non-negative
 least-squares fit of its Matsubara or its imaginary-time data, `Star`,
@@ -2349,7 +2352,7 @@ resolvents come here from an Arnoldi factorization with shifted solves,
 where both take the Lanczos recursion.
 
 * The kept states come from `enumerate_by_weight` of
-  `src/diagonalization/partial.rs`: the searches of `Partial thermal spectra`
+  `src/diagonalization/thermal_search.rs`: the searches of `Partial thermal spectra`
   under the rule of the weight alone. A first pass probes the lowest
   state of every block; `Z_0` is the sum of their shifted weights and
   `N` their number. The blocks are taken by their lowest state,
@@ -2416,7 +2419,7 @@ where both take the Lanczos recursion.
 dimension `dim` given by its product `matvec(x) = H x`, with a
 certificate of the error of the result. `PropagatorOpts { krylov,
 tolerance, budget }` and `Propagated { vectors, iterations, defect,
-norm_error }` are reached through `rusted::iterative`.
+norm_error }` are reached through `rusted::krylov`.
 
   * The start vector is tridiagonalized once by the three-term
     recurrence, that of Lanczos without reorthogonalization and
@@ -2445,7 +2448,7 @@ norm_error }` are reached through `rusted::iterative`.
     |t|` is below `2.2`. A long time is refused for that alone, and
     the caller gives `tolerance`: `PropagatorOpts::tolerance`, and for
     the steps of `evolve_state` and `evolve_quench`
-    `StateOpts::tolerance`, `1e-12` by default. The floor of `s` at `1`
+    `StateEvolutionOpts::tolerance`, `1e-12` by default. The floor of `s` at `1`
     makes the couplings a breakdown
     drops, below `32 eps max(|alpha|, |beta|, 1)`, count.
   * The bound is tight where the integral it bounds is not tiny: on a
@@ -2464,7 +2467,7 @@ norm_error }` are reached through `rusted::iterative`.
 
 ## State-vector real-time channel
 
-`src/correlation/state.rs` evolves one state vector on one block in real
+`src/realtime/state.rs` evolves one state vector on one block in real
 time, for a block too large for the dense evolution of `OperatorEvolution` and
 for operators of a single time: `StateTrajectory { times, expectations,
 entropies, states, norm_error, energy_error }` holds what was recorded, the
@@ -2487,8 +2490,8 @@ is given.
    `evolve_state`.
  * The state is recorded on the step `0` and on every `stride`-th step
    after it, at the time `k dt`, the state vector too when
-   `StateOpts::keep_state` is set.
- * `StateOpts { observables, system, krylov, tolerance, keep_state }`:
+   `StateEvolutionOpts::keep_state` is set.
+ * `StateEvolutionOpts { observables, system, krylov, tolerance, keep_state }`:
    the operators of a single time, constant and measured on the recorded
    steps only;
    the factors of the subsystem whose entanglement entropy is recorded;
@@ -2545,7 +2548,7 @@ is given.
 
 ## Two-time correlators from state vectors
 
-`src/greens/two_time.rs` takes the two-time correlators of a
+`src/realtime/two_time.rs` takes the two-time correlators of a
 piecewise-constant evolution from state vectors, for a block too large
 for the stored operators of `OperatorEvolution`: the states at the
 recorded times are propagated once and kept, then one column of the grid
@@ -2596,7 +2599,7 @@ of times is taken at a time.
    part; it is zero for one start vector and for the other initial
    states.
  * `evolve_greens(space, steps, blocks, start, modes, dt, stride, opts)`,
-   in `src/greens/two_time_green.rs`, is `evolve_two_time` on the pairs
+   in `src/greens/two_time.rs`, is `evolve_two_time` on the pairs
    `(c_a, c_b^dag)` and `(c_a^dag, c_b)` of every two of the modes, read
    as `GreenEvolution::{greens_gtr, greens_les, greens_ret, occupation}`
    in the conventions of `OperatorEvolution`: `G^<(t_n, t_m)` is `+i` times
@@ -2607,7 +2610,7 @@ of times is taken at a time.
    one particle more and one less must be among the `blocks`: the images
    of `c_b^dag` lie in the first, those of `c_b` in the second.
  * `TwoTimeOpts { krylov, tolerance, tau_max, budget }`: the settings of
-   `exp_iht` as `StateOpts` gives them; the largest time difference in
+   `exp_iht` as `StateEvolutionOpts` gives them; the largest time difference in
    recorded steps, every pair by default, a pair of times beyond it not
    part of the result and refused by `correlator`; the budget of the
    tables of the pairs, of the states kept at the recorded times, of the
@@ -2631,11 +2634,11 @@ of times is taken at a time.
 
 ## High-harmonic generation
 
-`src/correlation/hhg.rs`: `hhg(space, basis, psi, lattice, hopping, u,
+`src/transport/hhg.rs`: `hhg(space, basis, psi, lattice, hopping, u,
 mu, opts)` with `HhgOpts { pulse, axis, dt, nt, omegas, window,
 krylov }` gives the current of the state `psi` on the block `basis`
 under the pulse `opts.pulse` along the axis `opts.axis`, and its
-spectrum; `Hhg` holds the instants,
+spectrum; `HhgSpectrum` holds the instants,
 the current, the frequencies and the intensity.
 
   * `Pulse { e0, omega, t0, sigma }` is the pulse of Murakami, PRB
@@ -2757,8 +2760,8 @@ tied together by the identities below.
 The executable `rusted` takes five commands, `dmft`, `impurity`,
 `spin`, `quench` and `xas`: `rusted <command> --key value ...`. Its
 source is `src/main.rs`, which dispatches on the first word to the
-module of the command in `src/app/`; the modules share the command
-line of `src/app/args.rs`. `rusted --help` lists the commands, and
+module of the command in `src/cli/`; the modules share the command
+line of `src/cli/args.rs`. `rusted --help` lists the commands, and
 `rusted <command> --help` the keys of a command.
 
 The command line is a list of `--key value` pairs. A key takes `true` or
@@ -3950,6 +3953,40 @@ keeping their own count. The results are those of before, in the order
 of the items, and the failure of the first failing item for
 `try_map_items`. No test of RustED was added, removed or renamed.
 
+On 2026-12-27 the public names below changed without compatibility
+aliases. The module paths are relative to `rusted`.
+
+ * `realtime` now owns `TwoTimeStart`, `TwoTimePair`, `TwoTimeOpts`,
+   `TwoTimeEstimate`, `TwoTimeEvolution` and `evolve_two_time` instead of
+   `greens`. The fermionic adapter `greens::evolve_greens` and its result
+   `greens::GreenEvolution` stay in `greens`.
+ * `SpinComponent`, `spin_scattering` and `density_scattering` moved from
+   `correlation` to `operators`. The method `OperatorEvolution::otoc`
+   still has the same name and receiver.
+ * Import `DynamicsTerminator`, `DynamicsZeroOpts` and `DynamicsLowOpts`
+   from `dynamics` alongside `DynamicsThermalOpts`, not from `sampling`.
+   The latter exports `SampleEstimate` and `StartKind`.
+
+| Module | Previous type | Current type |
+| --- | --- | --- |
+| `bath` | `Bath` | `ChainBath` |
+| `bath` | `MatrixBath` | `MatrixStarBath` |
+| `transport` | `Transport` | `OpticalConductivity` |
+| `transport` | `TransportOpts` | `ConductivityOpts` |
+| `dynamics` | `Dynamics` | `DynamicalSpectrum` |
+| `thermal` | `Ftlm` | `ThermodynamicEstimate` |
+| `greens` | `LowGreen` | `LowEnergyGreen` |
+| `models` | `Exchange` | `ShellExchange` |
+| `diagonalization` | `DiagOpts` | `DiagonalizationOpts` |
+| `diagonalization` | `PartialThermalState` | `ThermalSpectrum` |
+| `realtime` | `StateOpts` | `StateEvolutionOpts` |
+| `realtime` | `EvolutionOpts` | `OperatorEvolutionOpts` |
+| `response` | `Response` | `LinearResponse` |
+| `transport` | `Hhg` | `HhgSpectrum` |
+
+`ThermodynamicEstimate` is the result at one inverse temperature shared
+by `ftlm` and `ltlm`. `ThermalSpectrum` is the partial spectrum from
+`diagonalize_thermal`, not a normalized `ThermalState`.
 
 ## Errors
 

@@ -20,7 +20,7 @@ use std::ops::Range;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use rusted::diagonalization::{DiagOpts, Diagonalized};
+use rusted::diagonalization::{DiagonalizationOpts, Diagonalized};
 use rusted::error::Error;
 use rusted::hilbert::{FactorId, Sector, Space};
 use rusted::operators::Expr;
@@ -438,7 +438,7 @@ pub fn track(
             &raised.h_initial,
             &ion.space,
             &ion.initial,
-            &DiagOpts::default(),
+            &DiagonalizationOpts::default(),
         )?;
         let (followed, overlap) = project(&basis, &raised_spectrum.blocks()[0].evecs)?;
         if overlap < 0.90 {

@@ -37,7 +37,7 @@ use crate::spectra::{Broaden, Solved};
 use crate::tables::{Table, Tables};
 
 use rusted::dense::eigh;
-use rusted::diagonalization::{DiagOpts, diagonalize, diagonalize_lowest};
+use rusted::diagonalization::{DiagonalizationOpts, diagonalize, diagonalize_lowest};
 
 use crate::assignment::levels;
 use crate::checks::{asymmetry, departure, window};
@@ -505,7 +505,7 @@ fn separated(tables: &Tables, p: &Parameters, still: &Ion, checks: &mut Vec<Chec
         &still.h_initial,
         &ion.space,
         &[BlockBasis::Fock(configuration)],
-        &DiagOpts::default(),
+        &DiagonalizationOpts::default(),
     )?;
     let lowest = &reference.blocks()[0].evals;
     checks.push(Check::at_most(
@@ -1051,7 +1051,12 @@ fn coupled_levels(
         (blocks[0].len() + blocks[1].len()) as f64 - sector.len() as f64,
         0.0,
     ));
-    let spectrum = diagonalize(&coupled.h_initial, space, &blocks, &DiagOpts::default())?;
+    let spectrum = diagonalize(
+        &coupled.h_initial,
+        space,
+        &blocks,
+        &DiagonalizationOpts::default(),
+    )?;
     let mut found = Levels::new(
         "coupled",
         sector,
@@ -1088,7 +1093,7 @@ fn decoupled_levels(
         &loose.h_initial,
         space,
         std::slice::from_ref(&block),
-        &DiagOpts::default(),
+        &DiagonalizationOpts::default(),
     )?;
     let found = Levels::new(
         "decoupled",

@@ -44,20 +44,21 @@ use std::time::{Duration, Instant};
 use std::f64::consts::PI;
 
 use rusted::blocks::BlockBasis;
-use rusted::correlation::SpinComponent;
+use rusted::dynamics::DynamicsZeroOpts;
 use rusted::hilbert::{Charge, FactorId, Sector};
 use rusted::krylov::EigensolverOpts;
 use rusted::models::{Heisenberg, Hopping, Lattice, Model};
-use rusted::sampling::{DynamicsZeroOpts, StartKind};
+use rusted::operators::SpinComponent;
+use rusted::sampling::StartKind;
 use rusted::symmetry::{TimeReversal, Translation, Translation2D};
 use rusted::thermal::{LtlmOpts, TpqOpts};
-use rusted::transport::TransportOpts;
+use rusted::transport::ConductivityOpts;
 
-use rusted::correlation::spin_scattering;
 use rusted::diagonalization::diagonalize_lowest;
 use rusted::dynamics::dynamics_zero;
 use rusted::models::heisenberg_model;
 use rusted::models::hubbard_lattice;
+use rusted::operators::spin_scattering;
 use rusted::thermal::canonical_tpq;
 use rusted::thermal::ltlm;
 use rusted::transport::bond_kinetic;
@@ -547,11 +548,11 @@ fn conductivity_hubbard_l12() {
     let j = lattice_current(&lattice, &hopping, 0).expect("current");
     let tau = bond_kinetic(&lattice, &hopping, 0).expect("bond_kinetic");
     let omega: Vec<f64> = (-120..=120).map(|n| 0.05 * f64::from(n)).collect();
-    let opts = TransportOpts {
+    let opts = ConductivityOpts {
         beta: None,
         krylov: 100,
         budget: 4 << 30,
-        ..TransportOpts::default()
+        ..ConductivityOpts::default()
     };
     println!(
         "{case}: the sector and the block of the momentum 0 built in {:.3} s",
@@ -673,11 +674,11 @@ fn conductivity_hubbard_l12_pi() {
     let j = lattice_current(&lattice, &hopping, 0).expect("current");
     let tau = bond_kinetic(&lattice, &hopping, 0).expect("bond_kinetic");
     let omega: Vec<f64> = (-120..=120).map(|n| 0.05 * f64::from(n)).collect();
-    let opts = TransportOpts {
+    let opts = ConductivityOpts {
         beta: None,
         krylov: 100,
         budget: 4 << 30,
-        ..TransportOpts::default()
+        ..ConductivityOpts::default()
     };
     let found = conductivity(
         &model.hamiltonian,

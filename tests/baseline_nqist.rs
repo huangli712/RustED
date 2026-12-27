@@ -33,12 +33,12 @@ use fir::complex::Complex;
 use fir::toml::{Table, Value};
 
 use rusted::blocks::BlockBasis;
-use rusted::diagonalization::DiagOpts;
+use rusted::diagonalization::DiagonalizationOpts;
 use rusted::greens::LehmannOpts;
 use rusted::hilbert::{Charge, FactorId, Sector};
 use rusted::models::{BathCoupling, LocalHamiltonian, Model, PhononCoupling, PhononSpec};
 use rusted::operators::{Elem, Expr};
-use rusted::realtime::{EvolutionOpts, OperatorEvolution, TrackSpec};
+use rusted::realtime::{OperatorEvolution, OperatorEvolutionOpts, TrackSpec};
 use rusted::thermal::ThermalState;
 
 use rusted::diagonalization::diagonalize;
@@ -67,7 +67,7 @@ fn levels(model: &Model) -> Vec<f64> {
         &model.hamiltonian,
         &model.space,
         &[BlockBasis::Fock(all)],
-        &DiagOpts::default(),
+        &DiagonalizationOpts::default(),
     )
     .expect("the spectrum")
     .blocks()[0]
@@ -83,7 +83,7 @@ fn sector_levels(model: &Model, charges: &[Charge]) -> Vec<f64> {
         &model.hamiltonian,
         &model.space,
         &[BlockBasis::Fock(sector)],
-        &DiagOpts::default(),
+        &DiagonalizationOpts::default(),
     )
     .expect("the spectrum")
     .blocks()[0]
@@ -99,7 +99,7 @@ fn thermal(model: &Model, beta: f64) -> ThermalState {
         &model.hamiltonian,
         &model.space,
         &[BlockBasis::Fock(all)],
-        &DiagOpts::default(),
+        &DiagonalizationOpts::default(),
     )
     .expect("the spectrum");
     ThermalState::new(dense, beta).expect("the thermal state")
@@ -130,7 +130,7 @@ fn quench(
         &before.space,
         &[BlockBasis::Fock(all)],
         tracked,
-        &EvolutionOpts::new(dt, beta),
+        &OperatorEvolutionOpts::new(dt, beta),
     )
     .expect("the evolution")
 }

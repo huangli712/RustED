@@ -22,7 +22,7 @@ use fir::testing::is_close;
 
 use rusted::atomic::{CoulombTensor, CrystalField, InterShell, SlaterShell, SlaterShells};
 use rusted::blocks::BlockBasis;
-use rusted::diagonalization::{DiagOpts, Diagonalized};
+use rusted::diagonalization::{DiagonalizationOpts, Diagonalized};
 use rusted::dmft::{DmftHistory, DmftOpts};
 use rusted::error::Error;
 use rusted::greens::LehmannOpts;
@@ -414,7 +414,7 @@ fn impurity_is_the_library(args: &[&str]) {
         &model.hamiltonian,
         &model.space,
         &blocks,
-        &DiagOpts::default(),
+        &DiagonalizationOpts::default(),
     )
     .expect("the spectrum");
     let state = ThermalState::new(dense, beta).expect("the thermal state");
@@ -648,7 +648,7 @@ fn spin_is_the_library(args: &[&str]) {
         &model.hamiltonian,
         &model.space,
         &blocks,
-        &DiagOpts::default(),
+        &DiagonalizationOpts::default(),
     )
     .expect("the spectrum");
     // the levels of the spectrum: the energies within `degeneracy` of one
@@ -902,7 +902,7 @@ fn quench_is_the_library(args: &[&str]) {
         &after.space,
         &blocks,
         beta,
-        &DiagOpts::default(),
+        &DiagonalizationOpts::default(),
     )
     .expect("the evolution");
     // the observable: the modes `2 i + s` of the site `i`
@@ -1046,9 +1046,9 @@ fn the_xas_executable_is_the_library() {
     let blocks = |sectors: &[Sector]| -> Vec<BlockBasis> {
         sectors.iter().cloned().map(BlockBasis::Fock).collect()
     };
-    let first =
-        diagonalize(&h, &space, &blocks(&first), &DiagOpts::default()).expect("the initial states");
-    let hole = diagonalize(&h, &space, &blocks(&holes), &DiagOpts::default())
+    let first = diagonalize(&h, &space, &blocks(&first), &DiagonalizationOpts::default())
+        .expect("the initial states");
+    let hole = diagonalize(&h, &space, &blocks(&holes), &DiagonalizationOpts::default())
         .expect("the intermediate states");
     let initial = ThermalState::new(first, beta).expect("the thermal state");
     let light = IncidentLight::Circular {

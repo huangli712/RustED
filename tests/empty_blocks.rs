@@ -17,14 +17,13 @@ use fir::complex::Complex;
 use fir::parallel::Shard;
 
 use rusted::blocks::BlockBasis;
-use rusted::dynamics::DynamicsThermalOpts;
+use rusted::dynamics::{DynamicsLowOpts, DynamicsThermalOpts, DynamicsZeroOpts};
 use rusted::error::Error;
 use rusted::greens::LehmannLowOpts;
 use rusted::hilbert::{Charge, FactorId, Sector};
 use rusted::operators::{Elem, Expr};
-use rusted::sampling::{DynamicsLowOpts, DynamicsZeroOpts};
 use rusted::thermal::{FtlmOpts, LtlmOpts, TpqOpts};
-use rusted::transport::TransportOpts;
+use rusted::transport::ConductivityOpts;
 
 use rusted::dynamics::{dynamics_low, dynamics_thermal, dynamics_thermal_part, dynamics_zero};
 use rusted::greens::lehmann_low;
@@ -159,7 +158,7 @@ fn every_entry_refuses_a_block_without_a_state() {
                 &number,
                 1.0,
                 &omega,
-                &TransportOpts::default(),
+                &ConductivityOpts::default(),
             ),
             &said("conductivity"),
         );

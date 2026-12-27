@@ -12,7 +12,7 @@ use std::f64::consts::PI;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 use rusted::blocks::{BlockBasis, Projection};
-use rusted::diagonalization::{DiagOpts, Diagonalized};
+use rusted::diagonalization::{DiagonalizationOpts, Diagonalized};
 use rusted::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
 use rusted::models::{Heisenberg, Model};
 use rusted::operators::{Elem, Expr};
@@ -154,7 +154,7 @@ fn physical(space: &Space, sites: usize, up: usize) -> (Projection, Vec<u128>) {
 /// `space`.
 fn spectrum(expr: &Expr, space: &Space, blocks: &[BlockBasis]) -> Vec<f64> {
     let diagonalized: Diagonalized =
-        diagonalize(expr, space, blocks, &DiagOpts::default()).expect("diagonalize");
+        diagonalize(expr, space, blocks, &DiagonalizationOpts::default()).expect("diagonalize");
     let mut values: Vec<f64> = diagonalized
         .blocks()
         .iter()

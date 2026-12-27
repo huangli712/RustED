@@ -17,7 +17,7 @@ use std::f64::consts::PI;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use rusted::diagonalization::{DiagOpts, Diagonalized};
+use rusted::diagonalization::{DiagonalizationOpts, Diagonalized};
 use rusted::error::Error;
 use rusted::hilbert::Space;
 use rusted::lineshape::{Broadening, LineWidth};
@@ -56,7 +56,7 @@ impl Solved {
     /// # Errors
     /// Returns the errors of `diagonalize`.
     pub fn new(ion: Ion) -> Result<Solved, Error> {
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         let first = diagonalize(&ion.h_initial, &ion.space, &ion.initial, &opts)?;
         let hole = diagonalize(&ion.h_hole, &ion.space, &ion.holes, &opts)?;
         Ok(Solved { ion, first, hole })

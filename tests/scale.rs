@@ -59,8 +59,8 @@ use rusted::symmetry::Symmetries;
 use rusted::symmetry::SymmetryMethod;
 use rusted::symmetry::Translation;
 use rusted::symmetry::Z2;
-use rusted::thermal::Ftlm;
 use rusted::thermal::FtlmOpts;
+use rusted::thermal::ThermodynamicEstimate;
 
 use rusted::budget::DENSE_BUDGET;
 
@@ -273,7 +273,7 @@ fn spin_rotation(sites: usize) -> Vec<Expr> {
 
 /// Every standard error of the `found` estimate is finite and not
 /// negative, the means finite.
-fn errors_sane(case: &str, found: &Ftlm) {
+fn errors_sane(case: &str, found: &ThermodynamicEstimate) {
     let mut estimates = vec![&found.partition, &found.energy, &found.entropy, &found.heat];
     estimates.extend(found.free.iter());
     estimates.extend(&found.observables);
