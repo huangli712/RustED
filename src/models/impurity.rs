@@ -8,13 +8,12 @@
 
 use fir::complex::Complex;
 
-use crate::basis::{Factor, FactorId, Space, Spin};
 use crate::error::Error;
+use crate::hilbert::{Factor, FactorId, Space, Spin};
 use crate::models::Model;
-use crate::ops::{Elem, Expr};
-
 use crate::models::local::LocalHamiltonian;
 use crate::models::types::{BathCoupling, PhononSpec};
+use crate::operators::{Elem, Expr};
 
 /// The joint model of the impurity `ham`, the bath levels `bath` and
 /// the phonon `phonon`: the impurity modes come first in the order of
@@ -143,11 +142,10 @@ mod tests {
 
     use fir::math::{max_abs_diff, max_abs_diff_real};
 
-    use crate::basis::{Charge, Sector};
+    use super::super::types::{BathCoupling, PhononCoupling, PhononSpec};
+    use crate::hilbert::{Charge, Sector};
 
     use crate::dense::eigh;
-
-    use super::super::types::{BathCoupling, PhononCoupling, PhononSpec};
 
     /// The matrix of the Hamiltonian on the whole space.
     fn full(model: &Model) -> DenseMat {

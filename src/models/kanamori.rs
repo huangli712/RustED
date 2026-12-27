@@ -8,10 +8,10 @@
 
 use fir::complex::Complex;
 
-use crate::basis::{Factor, FactorId, Space, Spin};
 use crate::error::Error;
+use crate::hilbert::{Factor, FactorId, Space, Spin};
 use crate::models::Model;
-use crate::ops::{Elem, Expr, Term};
+use crate::operators::{Elem, Expr, Term};
 
 /// The parameters of a Kanamori cluster: `n_sites` sites with
 /// `n_orbitals` orbitals each, the site-orbital `m = site n_orbitals + o`.
@@ -257,7 +257,7 @@ pub fn kanamori_offdiag_terms(norb: usize, j: f64) -> Vec<Term> {
 mod tests {
     use super::*;
 
-    use crate::basis::Sector;
+    use crate::hilbert::Sector;
 
     use crate::models::hubbard_cluster;
 

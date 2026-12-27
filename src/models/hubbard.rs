@@ -7,10 +7,10 @@
 
 use fir::complex::Complex;
 
-use crate::basis::{Factor, FactorId, Space, Spin};
 use crate::error::Error;
+use crate::hilbert::{Factor, FactorId, Space, Spin};
 use crate::models::{Hopping, Lattice, Model};
-use crate::ops::{Elem, Expr, Term};
+use crate::operators::{Elem, Expr, Term};
 
 use crate::models::hopping::{at, bond_terms, chemical_potential, fermions};
 
@@ -208,14 +208,13 @@ mod tests {
 
     use fir::math::max_abs_diff_real;
 
-    use crate::basis::{Charge, Sector};
     use crate::blocks::BlockBasis;
     use crate::diagonalization::DiagOpts;
-    use crate::testing::{hamiltonian_block, hermiticity};
-
-    use crate::diagonalization::diagonalize;
+    use crate::hilbert::{Charge, Sector};
 
     use super::super::tj::tj_lattice;
+    use crate::diagonalization::diagonalize;
+    use crate::testing::{hamiltonian_block, hermiticity};
 
     /// The eigenvalues of the model on the sector of the charges.
     fn levels(model: &Model, charges: &[Charge]) -> Vec<f64> {

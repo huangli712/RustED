@@ -709,21 +709,17 @@ mod tests {
 
     use std::time::Instant;
 
+    use fir::rng::Rng;
     use fir::sparse::Csr;
 
-    use fir::rng::Rng;
-
-    use crate::basis::{Charge, Sector};
+    use crate::hilbert::{Charge, Sector};
     use crate::krylov::EigenMethod;
-    use crate::models::Model;
-    use crate::testing::{diagonal_product, product_by, supported};
+    use crate::models::{KanamoriParams, Model};
 
     use crate::dense::eigh;
-    use crate::krylov::lanczos;
-    use crate::krylov::{forget_passes, passes_run, solve, verification_starts};
-    use crate::models::{KanamoriParams, hubbard_chain, hubbard_cluster, kanamori_cluster};
-
-    use crate::testing::{hermitian, trap};
+    use crate::krylov::{forget_passes, lanczos, passes_run, solve, verification_starts};
+    use crate::models::{hubbard_chain, hubbard_cluster, kanamori_cluster};
+    use crate::testing::{diagonal_product, hermitian, product_by, supported, trap};
 
     /// The diagonal of the dense matrix `a`.
     fn diagonal_of(a: &DenseMat) -> Vec<f64> {

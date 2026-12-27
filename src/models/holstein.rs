@@ -7,10 +7,10 @@
 
 use fir::complex::Complex;
 
-use crate::basis::{Factor, FactorId, Space, Spin};
 use crate::error::Error;
+use crate::hilbert::{Factor, FactorId, Space, Spin};
 use crate::models::Model;
-use crate::ops::{Elem, Expr};
+use crate::operators::{Elem, Expr};
 
 /// The Holstein cluster: the `cluster` of the preset builders, its
 /// fermionic sites, with one local phonon of the frequency `omega[i]` on
@@ -109,13 +109,13 @@ mod tests {
 
     use fir::linalg::DenseMat;
 
-    use crate::basis::Sector;
     use crate::blocks::BlockBasis;
+    use crate::hilbert::Sector;
     use crate::models::SpinBoson;
-    use crate::testing::{agree, block_spectrum};
 
     use crate::dense::eigh;
     use crate::models::{hubbard_cluster, spin_boson_model};
+    use crate::testing::{agree, block_spectrum};
 
     /// The eigenvalues of the dense matrix of the Holstein cluster built
     /// from the phonon matrix elements `b |m> = sqrt(m) |m - 1>` on the

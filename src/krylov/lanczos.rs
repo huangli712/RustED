@@ -738,21 +738,18 @@ mod tests {
 
     use std::mem::size_of;
 
+    use fir::rng::Rng;
     use fir::sparse::Csr;
 
     use fir::linalg::slice_norm;
-    use fir::rng::Rng;
 
-    use crate::basis::{Charge, Sector};
-    use crate::testing::{diagonal_product, product_by, product_with, supported};
-
-    use crate::models::{hubbard_chain, hubbard_cluster};
-
-    use crate::testing::{hermitian, trap};
+    use crate::hilbert::{Charge, Sector};
 
     use super::super::eigensolver::DEFAULT_RESTARTS;
 
     use super::super::admission::{forget_passes, passes_run, verification_starts};
+    use crate::models::{hubbard_chain, hubbard_cluster};
+    use crate::testing::{diagonal_product, hermitian, product_by, product_with, supported, trap};
 
     /// The certification of a run that did not restart pairs the product
     /// with its Ritz vector component by component: a product of another

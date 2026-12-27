@@ -7,13 +7,13 @@
 
 use fir::complex::Complex;
 
-use crate::basis::{Factor, FactorId, Space, Spin};
 use crate::error::Error;
+use crate::hilbert::{Factor, FactorId, Space, Spin};
 use crate::models::{Hopping, Lattice, Model};
-use crate::ops::{Elem, Expr, Term};
+use crate::operators::{Elem, Expr, Term};
 
 use crate::models::hopping::{at, bond_terms, chemical_potential, fermions};
-use crate::ops::constant;
+use crate::operators::constant;
 
 /// The parameters of a Kondo model: a localized spin coupled by the
 /// exchange `j_h` to the spin of the electrons on the bath site
@@ -196,8 +196,9 @@ fn exchange(j: f64, localized: FactorId, up: FactorId, down: FactorId) -> [Term;
 mod tests {
     use super::*;
 
-    use crate::basis::{Charge, Sector};
     use crate::blocks::BlockBasis;
+    use crate::hilbert::{Charge, Sector};
+
     use crate::testing::{agree, block_spectrum, deviation, hamiltonian_block};
 
     /// The sorted eigenvalues of the Hamiltonian of the `model` in the

@@ -1,18 +1,18 @@
 //
 // Project : RustED (风荷)
-// File    : src/models/boson.rs
+// File    : src/models/spin_boson.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the spin-boson model of a localized spin coupled to bosonic modes
 //
 
 use fir::complex::Complex;
 
-use crate::basis::{Factor, FactorId, Space};
 use crate::error::Error;
+use crate::hilbert::{Factor, FactorId, Space};
 use crate::models::Model;
-use crate::ops::{Elem, Expr};
+use crate::operators::{Elem, Expr};
 
-use crate::ops::constant;
+use crate::operators::constant;
 
 /// The parameters of a spin-boson model: a localized spin `S` with the
 /// coupling `lambda_k` of every bosonic mode to `S^z`.
@@ -82,11 +82,11 @@ mod tests {
 
     use fir::linalg::DenseMat;
 
-    use crate::basis::Sector;
     use crate::blocks::BlockBasis;
-    use crate::testing::{agree, block_spectrum};
+    use crate::hilbert::Sector;
 
     use crate::dense::eigh;
+    use crate::testing::{agree, block_spectrum};
 
     /// The eigenvalues of the dense matrix of the spin-boson model built
     /// from the boson matrix elements `b |n> = sqrt(n) |n - 1>`, a block

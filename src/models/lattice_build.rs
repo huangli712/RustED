@@ -1,21 +1,14 @@
 //
 // Project : RustED (风荷)
-// File    : src/models/lattice/build.rs
+// File    : src/models/lattice_build.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the construction of the named Bravais lattices and the geometry of
-//           their cells
+// Purpose : named Bravais lattice constructors
 //
 
-use std::cmp::Ordering;
-
-use fir::geometry::norm;
-
 use crate::error::Error;
-use crate::models::lattice::{Bond, Lattice};
+use crate::models::lattice::Lattice;
 
-/// The width within which two distances are one shell and within which
-/// a bond lies on the shell of a given distance.
-pub(super) const TOLERANCE: f64 = 1e-9;
+use crate::models::lattice::{assemble, height};
 
 impl Lattice {
     /// The chain of `length` sites at `x = 0 .. length`, the bond of the
@@ -119,11 +112,6 @@ impl Lattice {
     }
 }
 
-/// The height of the hexagonal cell, `sqrt(3) / 2`.
-pub(super) fn height() -> f64 {
-    3.0f64.sqrt() / 2.0
-}
-
 /// The two-dimensional lattice `name` of `lx` by `ly` cells with the
 /// sites `basis` in each.
 ///
@@ -163,138 +151,4 @@ fn cube(name: &'static str, l: usize, basis: &[[f64; 3]]) -> Result<Lattice, Err
         )));
     }
     Ok(assemble(name, [l, l, l], [true; 3], basis))
-}
-
-/// The lattice of `cells` cells with the sites `basis` in each, with
-/// its shells of distance counted from the site `0`.
-fn assemble(
-    name: &'static str,
-    cells: [usize; 3],
-    periodic: [bool; 3],
-    basis: &[[f64; 3]],
-) -> Lattice {
-    let vectors = cell_vectors(name);
-    let mut positions = Vec::with_capacity(basis.len() * cells[0] * cells[1] * cells[2]);
-    for a in 0..cells[0] {
-        for b in 0..cells[1] {
-            for c in 0..cells[2] {
-                let origin = translation(vectors, [a as isize, b as isize, c as isize]);
-                for site in basis {
-                    positions.push(std::array::from_fn(|k| origin[k] + site[k]));
-                }
-            }
-        }
-    }
-    let mut distances = Vec::new();
-    for position in &positions {
-        for offset in offsets(periodic) {
-            let image = translation(vectors, products(offset, cells));
-            let displacement = std::array::from_fn(|k| image[k] + position[k] - positions[0][k]);
-            let distance = norm(displacement);
-            if distance > TOLERANCE {
-                distances.push(distance);
-            }
-        }
-    }
-    distances.sort_by(f64::total_cmp);
-    let mut shells = Vec::new();
-    for distance in distances {
-        if shells.last().is_none_or(|kept| distance - kept > TOLERANCE) {
-            shells.push(distance);
-        }
-    }
-    Lattice {
-        name,
-        cells,
-        periodic,
-        positions,
-        shells,
-    }
-}
-
-/// The vectors of the cell of the named lattice.
-pub(super) fn cell_vectors(name: &str) -> [[f64; 3]; 3] {
-    match name {
-        "triangular" | "honeycomb" | "kagome" => {
-            [[1.0, 0.0, 0.0], [0.5, height(), 0.0], [0.0, 0.0, 1.0]]
-        }
-        _ => [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
-    }
-}
-
-/// The volume of the cell of the named lattice.
-pub(super) fn cell_volume(name: &str) -> f64 {
-    match name {
-        "triangular" | "honeycomb" | "kagome" => height(),
-        _ => 1.0,
-    }
-}
-
-/// The offsets of the periodic images: `-1` to `1` period along a
-/// periodic direction and none along an open one.
-pub(super) fn offsets(periodic: [bool; 3]) -> Vec<[isize; 3]> {
-    let span = |along: bool| {
-        if along { -1..=1 } else { 0..=0 }
-    };
-    let mut offsets = Vec::new();
-    for a in span(periodic[0]) {
-        for b in span(periodic[1]) {
-            for c in span(periodic[2]) {
-                offsets.push([a, b, c]);
-            }
-        }
-    }
-    offsets
-}
-
-/// The numbers of cells the offsets `offset` amount to.
-pub(super) fn products(offset: [isize; 3], cells: [usize; 3]) -> [isize; 3] {
-    [
-        offset[0] * cells[0] as isize,
-        offset[1] * cells[1] as isize,
-        offset[2] * cells[2] as isize,
-    ]
-}
-
-/// The vector `counts[0] * vectors[0] + counts[1] * vectors[1] +
-/// counts[2] * vectors[2]`.
-pub(super) fn translation(vectors: [[f64; 3]; 3], counts: [isize; 3]) -> [f64; 3] {
-    let mut sum = [0.0; 3];
-    for k in 0..3 {
-        for axis in 0..3 {
-            sum[axis] += counts[k] as f64 * vectors[k][axis];
-        }
-    }
-    sum
-}
-
-/// The lexicographic order of two vectors, the equal zero and the
-/// negative zero being one.
-pub(super) fn compare(a: [f64; 3], b: [f64; 3]) -> Ordering {
-    a.partial_cmp(&b).unwrap_or(Ordering::Equal)
-}
-
-/// The bond from `to` to `from`.
-pub(super) fn reversed(bond: Bond) -> Bond {
-    Bond {
-        from: bond.to,
-        to: bond.from,
-        vector: [-bond.vector[0], -bond.vector[1], -bond.vector[2]],
-    }
-}
-
-/// The bond kept for the class of a bond under the equivalence of a
-/// bond with the reversed one: the bond of the smaller `from`, and
-/// for a bond of a site onto its own image the one of the smaller
-/// vector.
-pub(super) fn representative(bond: Bond) -> Bond {
-    if bond.from < bond.to {
-        bond
-    } else if bond.from > bond.to {
-        reversed(bond)
-    } else if compare(bond.vector, reversed(bond).vector).is_le() {
-        bond
-    } else {
-        reversed(bond)
-    }
 }

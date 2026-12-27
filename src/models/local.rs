@@ -8,8 +8,8 @@
 
 use fir::complex::Complex;
 
-use crate::basis::FactorId;
-use crate::ops::{Elem, Expr, Term};
+use crate::hilbert::FactorId;
+use crate::operators::{Elem, Expr, Term};
 
 use crate::models::kanamori::kanamori_offdiag_terms;
 

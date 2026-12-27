@@ -9,11 +9,10 @@ use std::f64::consts::PI;
 
 use fir::complex::Complex;
 
-use crate::basis::{Factor, FactorId, Spin};
 use crate::error::Error;
-use crate::ops::{Elem, Expr, Term};
-
+use crate::hilbert::{Factor, FactorId, Spin};
 use crate::models::lattice::{Bond, Lattice};
+use crate::operators::{Elem, Expr, Term};
 
 /// The hopping of a lattice model by shells of distance, and the flux
 /// through the lattice.
@@ -221,7 +220,7 @@ pub(super) fn steps(
 /// # Errors
 ///
 /// Returns the errors of `steps`.
-pub(super) fn bond_terms(
+pub(crate) fn bond_terms(
     lattice: &Lattice,
     hopping: &Hopping,
     name: &str,
@@ -271,12 +270,11 @@ mod tests {
 
     use fir::linalg::DenseMat;
 
-    use crate::basis::{Charge, Sector, Space};
-    use crate::testing::{deviation, hamiltonian_block, hermiticity};
+    use crate::hilbert::{Charge, Sector, Space};
 
     use crate::models::hubbard_peierls;
-
-    use super::super::current::{bond_kinetic, lattice_current};
+    use crate::testing::{deviation, hamiltonian_block, hermiticity};
+    use crate::transport::{bond_kinetic, lattice_current};
 
     /// The dense matrix of an operator on the sector of the charges of
     /// `sites` sites with one mode of each spin.

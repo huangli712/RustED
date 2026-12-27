@@ -5,8 +5,8 @@
 // Purpose : a preset model: its space, its modes and its Hamiltonian
 //
 
-use crate::basis::{Factor, FactorId, Space, Spin};
-use crate::ops::Expr;
+use crate::hilbert::{Factor, FactorId, Space, Spin};
+use crate::operators::Expr;
 
 /// A preset model: `n_orbitals` orbitals per site. In a cluster the
 /// spin-orbital `(site, orbital, spin)` is the factor

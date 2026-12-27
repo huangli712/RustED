@@ -7,10 +7,10 @@
 
 use fir::complex::Complex;
 
-use crate::basis::{FactorId, Space};
 use crate::error::Error;
+use crate::hilbert::{FactorId, Space};
 use crate::models::{Hopping, Lattice, Model};
-use crate::ops::{Elem, Expr, Term};
+use crate::operators::{Elem, Expr, Term};
 
 use crate::models::hopping::{at, chemical_potential, fermions, steps};
 
@@ -133,14 +133,13 @@ mod tests {
 
     use fir::math::max_abs_diff_real;
 
-    use crate::basis::{Charge, Sector};
     use crate::blocks::{BlockBasis, Projection};
     use crate::diagonalization::DiagOpts;
-
-    use crate::diagonalization::diagonalize;
-    use crate::testing::spectrum;
+    use crate::hilbert::{Charge, Sector};
 
     use super::super::hubbard::hubbard_lattice;
+    use crate::diagonalization::diagonalize;
+    use crate::testing::spectrum;
 
     /// The eigenvalues of the model on the states of the sector of the
     /// charges without a doubly occupied site among the `sites` sites.
