@@ -87,7 +87,7 @@ pub(super) fn correlators(
         beta,
         solver.cutoff,
         solver.max_states,
-        &solver.lanczos,
+        &solver.eigensolver,
     )?;
     let orbitals = modes.len();
     let count = zs.len();

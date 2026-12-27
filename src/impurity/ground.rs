@@ -8,30 +8,24 @@
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
-use fir::rng::{Lcg, Rng};
 use fir::sparse::Csr;
 
 use fir::math::iomega;
 
 use crate::error::Error;
-use crate::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
+use crate::hilbert::{Charge, Sector, Space};
+use crate::impurity::input::ImpurityInput;
 use crate::impurity::problem::ImpurityProblem;
-use crate::impurity::solver::{ImpurityInput, ImpurityOutput, ImpuritySolver};
-use crate::krylov::EigensolverOpts;
+use crate::impurity::solver::{ImpurityOutput, ImpuritySolver};
+use crate::krylov::LanczosBasis;
 use crate::operators::{Elem, Expr};
 
 use crate::assembly::apply_elem;
+use crate::diagonalization::ground_level;
 use crate::impurity::dyson::output;
 use crate::impurity::problem::impurity_problem;
+use crate::impurity::sectors::{neighbour, spin};
 use crate::impurity::starts::operator_start;
-use crate::krylov::lanczos;
-use crate::vector::orthogonalize;
-
-/// The Ritz residual asked of the ground state.
-const GROUND_TOL: f64 = 1e-12;
-
-/// The Lanczos basis and the Jacobi matrix of a continued fraction.
-type Krylov = (Vec<Vec<Complex>>, Vec<f64>, Vec<f64>);
 
 /// The zero-temperature solver by Lanczos continued fractions: the
 /// ground level of the ensemble of the input, its states at an equal
@@ -74,8 +68,8 @@ impl ImpuritySolver for GroundStateSolver {
     /// # Errors
     /// Returns `Error::InvalidInput` for settings that are not
     /// positive and an ensemble without a state or not conserved by the
-    /// Hamiltonian, and the errors of `build`, of `lanczos` and of the
-    /// Dyson equation.
+    /// Hamiltonian, and the errors of `impurity_problem`, `ground_level`,
+    /// the continued fraction and the Dyson equation.
     fn solve(&self, input: &ImpurityInput) -> Result<ImpurityOutput, Error> {
         if self.steps == 0
             || self.search == 0
@@ -146,16 +140,20 @@ impl ImpuritySolver for GroundStateSolver {
                         continue;
                     }
                     let start: Vec<Complex> = start.iter().map(|z| z.scale(1.0 / norm)).collect();
-                    if !blocks.iter().any(|(found, _)| *found == charges) {
-                        blocks.push((charges.clone(), csr(&space, &hamiltonian, &sector)?));
-                    }
-                    let matrix = &blocks
-                        .iter()
-                        .find(|(found, _)| *found == charges)
-                        .expect("the block")
-                        .1;
-                    let (basis, diagonal, off) =
-                        krylov(|x| Ok(matrix.mat_vec(x)), &start, self.steps)?;
+                    let slot = blocks.iter().position(|(found, _)| *found == charges);
+                    let index = match slot {
+                        Some(index) => index,
+                        None => {
+                            blocks.push((charges, csr(&space, &hamiltonian, &sector)?));
+                            blocks.len() - 1
+                        }
+                    };
+                    let matrix = &blocks[index].1;
+                    let fraction = LanczosBasis::continued_fraction(
+                        &|x| Ok(matrix.mat_vec(x)),
+                        start,
+                        self.steps,
+                    )?;
                     // the projections of the seeds of the modes onto the
                     // basis: a mode whose image lies outside the neighbouring
                     // ensemble, as a mode of the other spin in a spin-resolved
@@ -169,7 +167,8 @@ impl ImpuritySolver for GroundStateSolver {
                         }
                         projections.push((
                             a,
-                            basis
+                            fraction
+                                .basis()
                                 .iter()
                                 .map(|vector| {
                                     vector.iter().zip(&seed_a).map(|(v, s)| v.conj() * *s).sum()
@@ -185,7 +184,7 @@ impl ImpuritySolver for GroundStateSolver {
                         } else {
                             (Complex::from(energy) - z, -1.0)
                         };
-                        let y = column(&diagonal, &off, zeta);
+                        let y = fraction.first_column(zeta);
                         for &(a, ref projection) in &projections {
                             let mut value = Complex::ZERO;
                             for (p, &y_k) in projection.iter().zip(&y) {
@@ -213,42 +212,6 @@ impl ImpuritySolver for GroundStateSolver {
     }
 }
 
-/// The charges of the ensemble next to `ensemble` for a fermion of
-/// `spin` added or removed: the particle numbers move, the other
-/// charges stay. `None` without a state to remove to. Without a
-/// particle number the ensemble is the whole space, and so are its
-/// neighbours.
-fn neighbour(ensemble: &[Charge], spin: Spin, add: bool) -> Option<Vec<Charge>> {
-    let counted = ensemble.iter().any(|charge| {
-        matches!(
-            charge,
-            Charge::NFermion(_) | Charge::NUp(_) | Charge::NDown(_)
-        )
-    });
-    if !counted {
-        return Some(Vec::new());
-    }
-    let shift = |n: usize| -> Option<usize> {
-        if add {
-            n.checked_add(1)
-        } else {
-            n.checked_sub(1)
-        }
-    };
-    let up = spin == Spin::Up;
-    let mut out = Vec::with_capacity(ensemble.len());
-    for charge in ensemble {
-        out.push(match charge {
-            Charge::NFermion(n) => Charge::NFermion(shift(*n)?),
-            Charge::NUp(n) if up => Charge::NUp(shift(*n)?),
-            Charge::NDown(n) if !up => Charge::NDown(shift(*n)?),
-            Charge::Sz2(s) => Charge::Sz2(s + if up == add { 1 } else { -1 }),
-            other => other.clone(),
-        });
-    }
-    Some(out)
-}
-
 /// The sparse Hamiltonian on the `sector`.
 ///
 /// # Errors
@@ -265,173 +228,6 @@ fn csr(space: &Space, hamiltonian: &Expr, sector: &Sector) -> Result<Csr, Error>
             )),
             other => other,
         })
-}
-
-/// The ground level of the Hermitian `h`: its energy and an orthonormal
-/// basis of its states. The lowest Ritz pair `lanczos` finds from its
-/// pseudo-random start vector is the first state; every partner of the
-/// level comes from a search from a generic vector orthogonal to the
-/// states found so far, as long as a search returns the same level.
-///
-/// # Errors
-/// Returns the errors of `lanczos`.
-fn ground_level(
-    h: &Csr,
-    search: usize,
-    degeneracy: f64,
-) -> Result<(f64, Vec<Vec<Complex>>), Error> {
-    let dim = h.nrows();
-    let matvec = |x: &[Complex]| Ok(h.mat_vec(x));
-    let first = lanczos(
-        dim,
-        matvec,
-        &EigensolverOpts {
-            max_iter: search,
-            tolerance: GROUND_TOL,
-            ..EigensolverOpts::default()
-        },
-    )?;
-    let (energy, state) = (first.eigenvalues()[0], first.eigenvector(0));
-    let mut states = vec![state.to_vec()];
-    // one state of the generator gives both parts of a number: the high
-    // 53 bits the real one, the 53 bits from the 24th the imaginary one
-    let mut generator = Lcg::new(0x2545_F491_4F6C_DD1D);
-    let mut noise = move || {
-        let state = generator.next_u64();
-        Complex::new(
-            ((state >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0,
-            ((state >> 24) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0,
-        )
-    };
-    while states.len() < dim {
-        // a generic start, orthogonal to the states of the level
-        let mut start: Vec<Complex> = (0..dim).map(|_| noise()).collect();
-        let norm = orthogonalize(&mut start, &states);
-        if norm <= 1e-8 {
-            return Err(Error::NotConverged {
-                iterations: states.len(),
-                residual: norm,
-            });
-        }
-        for s in start.iter_mut() {
-            *s = s.scale(norm.recip());
-        }
-        let next = lanczos(
-            dim,
-            matvec,
-            &EigensolverOpts {
-                max_iter: search,
-                tolerance: 1e-10,
-                start: Some(start),
-                ..EigensolverOpts::default()
-            },
-        )?;
-        if (next.eigenvalues()[0] - energy).abs() > degeneracy * (1.0 + energy.abs()) {
-            break;
-        }
-        // the partner found, orthogonal to the states of the level: a
-        // search that fell back onto one of them gives none
-        let mut partner = next.eigenvector(0).to_vec();
-        let shared = states
-            .iter()
-            .map(|state| {
-                state
-                    .iter()
-                    .zip(&partner)
-                    .map(|(v, p)| v.conj() * *p)
-                    .sum::<Complex>()
-            })
-            .map(|overlap| overlap.abs_sqr())
-            .fold(0.0, f64::max);
-        if shared >= 0.5 {
-            break;
-        }
-        let norm = orthogonalize(&mut partner, &states);
-        for p in partner.iter_mut() {
-            *p = p.scale(norm.recip());
-        }
-        states.push(partner);
-    }
-    Ok((energy, states))
-}
-
-/// The Lanczos basis and the Jacobi matrix of the Hermitian `matvec`
-/// started from the unit vector `start`: the recursion is
-/// reorthogonalized against the whole basis, with the Daniel-Golub-Kahan
-/// correction, and ends when the Krylov space is exhausted or holds
-/// `steps` vectors.
-///
-/// # Errors
-/// Returns the errors of `matvec`.
-fn krylov<F>(matvec: F, start: &[Complex], steps: usize) -> Result<Krylov, Error>
-where
-    F: Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
-{
-    let dim = start.len();
-    let mut basis: Vec<Vec<Complex>> = Vec::new();
-    let (mut diagonal, mut off) = (Vec::new(), Vec::new());
-    let mut current = start.to_vec();
-    let mut previous = vec![Complex::ZERO; dim];
-    let mut scale = 0.0f64;
-    loop {
-        basis.push(current.clone());
-        let mut next = matvec(&current)?;
-        let beta = off.last().copied().unwrap_or(0.0);
-        let alpha: Complex = current.iter().zip(&next).map(|(v, w)| v.conj() * *w).sum();
-        diagonal.push(alpha.re);
-        for k in 0..dim {
-            next[k] -= alpha * current[k] + Complex::from(beta) * previous[k];
-        }
-        let beta = orthogonalize(&mut next, &basis);
-        scale = scale.max(beta);
-        if beta <= 1e-13 * scale || basis.len() == steps || basis.len() == dim {
-            break;
-        }
-        off.push(beta);
-        previous = current;
-        current = next.into_iter().map(|z| z.scale(1.0 / beta)).collect();
-    }
-    Ok((basis, diagonal, off))
-}
-
-/// `y = (zeta I - T)^{-1} e_1` for the Jacobi matrix `(diagonal, off)`
-/// and a `zeta` off the real axis.
-fn column(diagonal: &[f64], off: &[f64], zeta: Complex) -> Vec<Complex> {
-    let size = diagonal.len();
-    let mut pivots = Vec::with_capacity(size);
-    let mut values = Vec::with_capacity(size);
-    for k in 0..size {
-        let coupling = Complex::from(if k == 0 { 0.0 } else { off[k - 1] });
-        let mut pivot = zeta - Complex::from(diagonal[k]);
-        if k > 0 {
-            pivot -= coupling * coupling / pivots[k - 1];
-        }
-        pivots.push(pivot);
-        values.push(if k == 0 {
-            Complex::ONE / pivot
-        } else {
-            coupling * values[k - 1] / pivot
-        });
-    }
-    let mut y = vec![Complex::ZERO; size];
-    y[size - 1] = values[size - 1];
-    for k in (0..size - 1).rev() {
-        y[k] = values[k] + Complex::from(off[k]) * y[k + 1] / pivots[k];
-    }
-    y
-}
-
-/// The spin projection of the fermionic `mode`.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` for a mode that is not a fermion.
-fn spin(space: &Space, mode: FactorId) -> Result<Spin, Error> {
-    match *space.factor(mode) {
-        Factor::Fermion { spin, .. } => Ok(spin),
-        _ => Err(Error::InvalidInput(
-            "GroundStateSolver: the impurity modes must be fermions".to_owned(),
-        )),
-    }
 }
 
 #[cfg(test)]
@@ -471,10 +267,9 @@ mod tests {
             beta,
             mu: 0.0,
             h_int: Expr::new(Complex::from(-1.0), vec![Elem::Number(ids[0])]),
-            mode: SolverMode::GroundState,
             ensemble: &[],
         };
-        let output = solve_impurity(&input).expect("solution");
+        let output = solve_impurity(&input, SolverMode::GroundState).expect("solution");
         assert!((output.occupations[0] - 1.0).abs() < 1e-12);
         let pole: Vec<DenseMat> = (0..n)
             .map(|k| {
@@ -526,10 +321,9 @@ mod tests {
                 Complex::from(u),
                 vec![Elem::Number(ids[0]), Elem::Number(ids[1])],
             ),
-            mode: SolverMode::GroundState,
             ensemble: &ensemble,
         };
-        let output = solve_impurity(&input).expect("solution");
+        let output = solve_impurity(&input, SolverMode::GroundState).expect("solution");
         assert!((output.occupations[0] - 1.0).abs() < 1e-12);
         assert!(output.occupations[1].abs() < 1e-12);
         let (mut green, mut self_energy) = (none(2, n), none(2, n));
@@ -551,7 +345,7 @@ mod tests {
             ensemble: &doublet,
             ..input.clone()
         };
-        let output = solve_impurity(&averaged).expect("solution");
+        let output = solve_impurity(&averaged, SolverMode::GroundState).expect("solution");
         assert!((output.occupations[0] - 0.5).abs() < 1e-12);
         assert!((output.occupations[1] - 0.5).abs() < 1e-12);
         let mut green = none(2, n);
@@ -596,10 +390,9 @@ mod tests {
             beta,
             mu: 0.0,
             h_int: hop,
-            mode: SolverMode::GroundState,
             ensemble: &[],
         };
-        let output = solve_impurity(&input).expect("solution");
+        let output = solve_impurity(&input, SolverMode::GroundState).expect("solution");
         assert!((output.occupations[0] - 0.5).abs() < 1e-12);
         assert!((output.occupations[1] - 0.5).abs() < 1e-12);
         let mut exact = none(2, n);
@@ -655,17 +448,15 @@ mod tests {
             beta,
             mu,
             h_int,
-            mode: SolverMode::GroundState,
             ensemble: &ensemble,
         };
         let spectrum = ImpurityInput {
             bath: BathMethod::Grid,
-            mode: SolverMode::FullSpectrum,
             ensemble: &[],
             ..ground.clone()
         };
-        let ground = solve_impurity(&ground).expect("ground state");
-        let spectrum = solve_impurity(&spectrum).expect("spectrum");
+        let ground = solve_impurity(&ground, SolverMode::GroundState).expect("ground state");
+        let spectrum = solve_impurity(&spectrum, SolverMode::FullSpectrum).expect("spectrum");
         assert!(matrices_agree(&ground.g_iw, &spectrum.g_iw, 1e-10));
         assert!(matrices_agree(&ground.sigma_iw, &spectrum.sigma_iw, 1e-10));
         // `(i omega + mu - h - Delta) G = 1` with `h = [[eps1, t], [t, eps2]]`
@@ -749,16 +540,10 @@ mod tests {
             beta,
             mu: u / 2.0,
             h_int,
-            mode: SolverMode::GroundState,
             ensemble: &[],
         };
-        let spectrum = ImpurityInput {
-            bath: BathMethod::Grid,
-            mode: SolverMode::FullSpectrum,
-            ..ground.clone()
-        };
-        let solved = solve_impurity(&ground).expect("ground state");
-        let reference = solve_impurity(&spectrum).expect("spectrum");
+        let solved = solve_impurity(&ground, SolverMode::GroundState).expect("ground state");
+        let reference = solve_impurity(&ground, SolverMode::FullSpectrum).expect("spectrum");
         assert!(matrices_agree(&solved.g_iw, &reference.g_iw, 1e-10));
         assert!(matrices_agree(&solved.sigma_iw, &reference.sigma_iw, 1e-10));
         for (found, exact) in solved.occupations.iter().zip(&reference.occupations) {
@@ -796,13 +581,12 @@ mod tests {
             // a level at the chemical potential: empty and occupied
             // states share the ground level
             h_int: constant(Complex::ZERO),
-            mode: SolverMode::GroundState,
             ensemble: &[],
         };
         // the empty and the occupied state share the ground level, taken
         // at an equal weight: the pole `1 / (i omega)`, the occupation
         // one half
-        let output = solve_impurity(&input).expect("solution");
+        let output = solve_impurity(&input, SolverMode::GroundState).expect("solution");
         assert!((output.occupations[0] - 0.5).abs() < 1e-12);
         let pole: Vec<DenseMat> = (0..n)
             .map(|k| {
@@ -824,7 +608,7 @@ mod tests {
             ..input.clone()
         };
         assert!(matches!(
-            solve_impurity(&not_conserved),
+            solve_impurity(&not_conserved, SolverMode::GroundState),
             Err(Error::InvalidInput(_))
         ));
         let empty = [Charge::NFermion(3)];
@@ -834,7 +618,7 @@ mod tests {
             ..input.clone()
         };
         assert!(matches!(
-            solve_impurity(&no_state),
+            solve_impurity(&no_state, SolverMode::GroundState),
             Err(Error::InvalidInput(_))
         ));
         let unique = ImpurityInput {
@@ -902,7 +686,6 @@ mod tests {
                 Complex::from(u),
                 vec![Elem::Number(ids[0]), Elem::Number(ids[1])],
             ),
-            mode: SolverMode::GroundState,
             ensemble: &ensemble,
         };
         // the continued fractions are truncated: the change from `200`
@@ -914,7 +697,7 @@ mod tests {
         .solve(&input)
         .expect("coarse solution");
         let started = Instant::now();
-        let output = solve_impurity(&input).expect("solution");
+        let output = solve_impurity(&input, SolverMode::GroundState).expect("solution");
         eprintln!(
             "twenty spin orbitals: {:?} for {n} Matsubara indices with {} Krylov steps",
             started.elapsed(),
@@ -962,10 +745,9 @@ mod tests {
             beta,
             mu: 0.0,
             h_int: Expr::new(Complex::from(eps), vec![Elem::Number(ids[0])]),
-            mode: SolverMode::GroundState,
             ensemble: &[],
         };
-        let output = solve_impurity(&input).expect("solution");
+        let output = solve_impurity(&input, SolverMode::GroundState).expect("solution");
         assert_eq!(output.g_omega.len(), omega.len());
         let pi = std::f64::consts::PI;
         for (k, &w) in omega.iter().enumerate() {
@@ -985,7 +767,7 @@ mod tests {
             eta: 0.0,
             ..input.clone()
         };
-        let output = solve_impurity(&quiet).expect("solution");
+        let output = solve_impurity(&quiet, SolverMode::GroundState).expect("solution");
         assert!(output.g_omega.is_empty());
         assert!(output.a_omega.is_empty());
         assert!(output.sigma_omega.is_empty());

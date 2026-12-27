@@ -7,26 +7,29 @@
 //           temperature
 //
 
-mod conserved;
 mod correlators;
+mod dispatch;
 mod dyson;
+mod full_spectrum;
 mod ground;
+mod input;
 mod lanczos;
 mod lanczos_types;
 mod problem;
-mod solve;
+mod sectors;
 mod solver;
-mod spectrum;
 mod starts;
 
+pub use dispatch::SolverMode;
+pub use full_spectrum::FullSpectrumSolver;
 pub use ground::GroundStateSolver;
+pub use input::{BathMethod, ImpurityInput};
 pub use lanczos_types::{LanczosReport, LanczosSolver};
 pub use problem::ImpurityProblem;
-pub use solver::{BathMethod, ImpurityInput, ImpurityOutput, ImpuritySolver, SolverMode};
-pub use spectrum::FullSpectrumSolver;
+pub use solver::{ImpurityOutput, ImpuritySolver};
 
+pub use dispatch::solve_impurity;
 pub use problem::impurity_problem;
-pub use solve::solve_impurity;
 
 pub(crate) use dyson::hybridization;
 

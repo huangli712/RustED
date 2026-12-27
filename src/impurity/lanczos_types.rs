@@ -9,7 +9,7 @@ use crate::krylov::EigensolverOpts;
 
 /// The impurity solver on the lowest eigenpairs of the blocks, for an
 /// impurity whose full spectrum is out of reach. The thermally relevant
-/// eigenpairs of every conserved block come from a Lanczos enumeration by
+/// eigenpairs of every conserved block come from an enumeration by
 /// the rule of the weight, `cutoff` and `max_states`: the blocks in the
 /// order of their lowest state, in a block the states in ascending order
 /// up to the first one the `cutoff` leaves out. The Matsubara and the
@@ -69,8 +69,8 @@ pub struct LanczosSolver {
     /// solutions may take. `VECTOR_BUDGET` by default.
     pub budget: usize,
 
-    /// The options of the Lanczos searches for the lowest eigenpairs.
-    pub lanczos: EigensolverOpts,
+    /// The options of the eigensolver for the lowest eigenpairs.
+    pub eigensolver: EigensolverOpts,
 }
 
 /// What the solve of `LanczosSolver` kept, and what certifies it.

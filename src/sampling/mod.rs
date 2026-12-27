@@ -6,26 +6,22 @@
 //
 
 mod admission;
-mod block;
 mod estimate;
 mod jackknife;
-mod path;
+mod schedule;
 mod shards;
 mod starts;
 
 pub use estimate::SampleEstimate;
 pub use starts::StartKind;
 
-pub(crate) use block::Operators;
-pub(crate) use path::BasisStorage;
-pub(crate) use shards::{Kept, Part, ShardLabels};
+pub(crate) use shards::{Kept, ShardLabels, ShardView};
 
+pub(crate) use admission::admit_samples;
 #[cfg(test)]
 pub(crate) use admission::at_once;
-pub(crate) use admission::{admit_samples, admitted, check_krylov, check_whole, small_problem};
-pub(crate) use block::over;
 pub(crate) use jackknife::{stratified, stratum_totals};
-pub(crate) use path::{path, sample_peak};
+pub(crate) use schedule::over;
 pub(crate) use shards::{distinct, splice};
 #[cfg(test)]
 pub(crate) use starts::random_unit;

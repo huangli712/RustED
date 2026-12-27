@@ -13,7 +13,7 @@ use crate::bath::{ChainBath, MatrixStarBath};
 use crate::dense::MatrixExt;
 use crate::error::Error;
 use crate::hilbert::{Factor, FactorId, Space, Spin};
-use crate::impurity::solver::{BathMethod, ImpurityInput};
+use crate::impurity::input::{BathMethod, ImpurityInput};
 use crate::operators::{Elem, Expr};
 
 use crate::bath::{fit_imtime, fit_matrix, fit_matsubara};
@@ -306,11 +306,10 @@ mod tests {
 
     use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::Sector;
-    use crate::impurity::solver::SolverMode;
 
-    use super::super::conserved::conserved_blocks;
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
+    use crate::symmetry::conserved_blocks;
     use crate::testing::hubbard_site;
 
     /// Whether a mode has a bath is read off the data its bath is fitted
@@ -349,7 +348,6 @@ mod tests {
             beta,
             mu: 0.0,
             h_int: Expr::default(),
-            mode: SolverMode::FullSpectrum,
             ensemble: &[],
             bath: BathMethod::Grid,
             omega: &[],

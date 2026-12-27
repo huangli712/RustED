@@ -6,6 +6,8 @@
 //           factors, packed states and the occupation of a storage slot
 //
 
+use std::sync::Arc;
+
 use crate::error::Error;
 use crate::hilbert::{Factor, FactorId};
 
@@ -20,8 +22,9 @@ const STATE_BITS: u32 = State::BITS;
 /// The composite Hilbert space of a list of elementary factors.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Space {
-    /// The factors in storage order.
-    factors: Vec<Factor>,
+    /// The factors in identifier order. This list determines the packed
+    /// layout and is shared with every sector of the space.
+    pub(super) factors: Arc<[Factor]>,
 
     /// `storage_order[slot]`: the identifier of the factor stored at
     /// `slot`.
@@ -80,7 +83,6 @@ impl Space {
         ordered.sort_by_key(|(_, factor)| kind_rank(factor));
 
         let n = ordered.len();
-        let mut stored = Vec::with_capacity(n);
         let mut original_order = Vec::with_capacity(n);
         let mut slot_of = vec![0; n];
         let mut offsets = Vec::with_capacity(n);
@@ -112,7 +114,6 @@ impl Space {
             };
             slot_of[id.index()] = slot;
             original_order.push(id);
-            stored.push(factor);
             offsets.push(bits);
             widths.push(width);
             levels.push(size);
@@ -120,7 +121,7 @@ impl Space {
         }
 
         Ok(Space {
-            factors: stored,
+            factors: factors.into(),
             original_order,
             slot_of,
             offsets,
@@ -147,7 +148,18 @@ impl Space {
     /// Panics if `id` is not a position in the list handed to
     /// `Space::new` (a programming error).
     pub fn factor(&self, id: FactorId) -> &Factor {
-        &self.factors[self.slot(id)]
+        &self.factors[self.checked_index(id)]
+    }
+
+    /// Require a valid fermion identifier before constructing a fermionic channel.
+    pub(crate) fn check_fermion(&self, id: FactorId, caller: &str) -> Result<(), Error> {
+        if !matches!(self.factors.get(id.index()), Some(Factor::Fermion { .. })) {
+            return Err(Error::InvalidInput(format!(
+                "{caller}: the mode {} is not a fermion",
+                id.index()
+            )));
+        }
+        Ok(())
     }
 
     /// The identifiers of the factors in storage order:
@@ -182,18 +194,22 @@ impl Space {
 
     /// The storage slot of the factor `id`; panics on an unknown `id`.
     pub(crate) fn slot(&self, id: FactorId) -> usize {
+        self.slot_of[self.checked_index(id)]
+    }
+
+    fn checked_index(&self, id: FactorId) -> usize {
         assert!(
             id.index() < self.slot_of.len(),
             "Space: id {} is out of range, the space has {} factors",
             id.index(),
             self.slot_of.len()
         );
-        self.slot_of[id.index()]
+        id.index()
     }
 
     /// The factor stored at `slot`.
     pub(crate) fn stored(&self, slot: usize) -> &Factor {
-        &self.factors[slot]
+        &self.factors[self.original_order[slot].index()]
     }
 
     /// Bit offset of the occupation field of `slot`.

@@ -11,17 +11,18 @@ use fir::complex::Complex;
 use fir::math::iomega;
 
 use crate::error::Error;
+use crate::impurity::input::ImpurityInput;
 use crate::impurity::lanczos_types::{LanczosReport, LanczosSolver};
 use crate::impurity::problem::ImpurityProblem;
-use crate::impurity::solver::{ImpurityInput, ImpurityOutput, ImpuritySolver};
+use crate::impurity::solver::{ImpurityOutput, ImpuritySolver};
 use crate::krylov::EigensolverOpts;
 
 use crate::budget::VECTOR_BUDGET;
 
-use crate::impurity::conserved::conserved_blocks;
 use crate::impurity::correlators::correlators;
 use crate::impurity::dyson::output;
 use crate::impurity::problem::impurity_problem;
+use crate::symmetry::conserved_blocks;
 
 impl LanczosSolver {
     /// The options of the solver and the real axis of the `input`.
@@ -60,7 +61,7 @@ impl LanczosSolver {
     /// what certifies it.
     ///
     /// # Errors
-    /// Returns the errors of the options and of `build`, of the Lanczos
+    /// Returns the errors of the options and of `impurity_problem`, of the
     /// searches for the lowest eigenpairs, and the errors of the shifted
     /// solves: `Error::NotConverged` when a resolvent is not certified
     /// within the basis the `krylov` and the `budget` allow.
@@ -106,7 +107,7 @@ impl Default for LanczosSolver {
             krylov: 200,
             tolerance: 1e-10,
             budget: VECTOR_BUDGET,
-            lanczos: EigensolverOpts::default(),
+            eigensolver: EigensolverOpts::default(),
         }
     }
 }
@@ -129,7 +130,7 @@ mod tests {
 
     use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Factor, FactorId, Space, Spin};
-    use crate::impurity::{BathMethod, FullSpectrumSolver, SolverMode};
+    use crate::impurity::{BathMethod, FullSpectrumSolver};
     use crate::operators::{Elem, Expr};
 
     use crate::diagonalization::{diagonalize, enumerate_by_weight};
@@ -195,7 +196,6 @@ mod tests {
                     Complex::from(4.0),
                     vec![Elem::Number(self.modes[0]), Elem::Number(self.modes[1])],
                 ),
-                mode: SolverMode::Lanczos,
                 ensemble: &[],
             }
         }
@@ -252,7 +252,7 @@ mod tests {
             beta,
             solver.cutoff,
             solver.max_states,
-            &solver.lanczos,
+            &solver.eigensolver,
         )
         .expect("the kept states");
         // the block, the number of its states and their energies

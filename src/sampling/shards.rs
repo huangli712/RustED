@@ -13,7 +13,7 @@ use crate::error::Error;
 
 /// The parts of one run as a merge reads them.
 #[derive(Clone, Copy)]
-pub(crate) struct Part<'c, 's, S> {
+pub(crate) struct ShardView<'c, 's, S> {
     /// The shard the part is one of.
     pub(crate) shard: Shard,
 
@@ -60,7 +60,7 @@ pub(crate) struct ShardLabels {
 /// # Errors
 /// Returns `Error::InvalidInput` naming the part that repeats the
 /// shard of a part before it.
-pub(crate) fn distinct<S>(caller: &str, parts: &[Part<'_, '_, S>]) -> Result<(), Error> {
+pub(crate) fn distinct<S>(caller: &str, parts: &[ShardView<'_, '_, S>]) -> Result<(), Error> {
     for (k, part) in parts.iter().enumerate() {
         if parts[..k]
             .iter()
@@ -92,7 +92,7 @@ pub(crate) fn distinct<S>(caller: &str, parts: &[Part<'_, '_, S>]) -> Result<(),
 pub(crate) fn splice<'s, S: Kept>(
     caller: &str,
     words: ShardLabels,
-    parts: &[Part<'_, 's, S>],
+    parts: &[ShardView<'_, 's, S>],
     rows: usize,
     length: usize,
     counted: usize,

@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/impurity/spectrum.rs
+// File    : src/impurity/full_spectrum.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the impurity solver of the finite-temperature full spectrum
 //
@@ -11,15 +11,16 @@ use crate::diagonalization::DiagonalizationOpts;
 use crate::error::Error;
 use crate::greens::LehmannOpts;
 use crate::hilbert::FactorId;
+use crate::impurity::input::ImpurityInput;
 use crate::impurity::problem::ImpurityProblem;
-use crate::impurity::solver::{ImpurityInput, ImpurityOutput, ImpuritySolver};
+use crate::impurity::solver::{ImpurityOutput, ImpuritySolver};
 use crate::thermal::ThermalState;
 
 use crate::diagonalization::diagonalize;
 use crate::greens::lehmann_single;
-use crate::impurity::conserved::conserved_blocks;
 use crate::impurity::dyson::output;
 use crate::impurity::problem::impurity_problem;
+use crate::symmetry::conserved_blocks;
 
 /// The solver on the finite-temperature full spectrum: the bath of
 /// every impurity mode is a chain discretized as `ImpurityInput::bath`
@@ -115,7 +116,7 @@ mod tests {
     use fir::math::{iomega, linspace};
 
     use crate::hilbert::{Factor, Space, Spin};
-    use crate::impurity::solver::{BathMethod, SolverMode};
+    use crate::impurity::input::BathMethod;
     use crate::operators::{Elem, Expr};
 
     use crate::impurity::problem::impurity_problem;
@@ -146,7 +147,6 @@ mod tests {
             beta,
             mu: u / 2.0,
             h_int,
-            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         let output = FullSpectrumSolver.solve(&input).expect("solution");
@@ -219,7 +219,6 @@ mod tests {
                 beta,
                 mu,
                 h_int: constant(Complex::ZERO),
-                mode: SolverMode::FullSpectrum,
                 ensemble: &[],
             };
             assert!(matches!(
@@ -241,7 +240,6 @@ mod tests {
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         assert!(matches!(
@@ -281,7 +279,6 @@ mod tests {
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         let on_grid = FullSpectrumSolver.solve(&input).expect("solution");
@@ -326,7 +323,6 @@ mod tests {
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         // the single-particle problem `[[eps_d - mu, V], [V, eps]]` with
@@ -419,7 +415,6 @@ mod tests {
             beta,
             mu: 0.0,
             h_int: constant(Complex::ZERO),
-            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         let one_list = ImpurityInput {
@@ -467,7 +462,6 @@ mod tests {
             beta,
             mu,
             h_int: Expr::new(Complex::from(eps), vec![Elem::Number(ids[0])]),
-            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         let output = FullSpectrumSolver.solve(&input).expect("solution");
@@ -567,7 +561,6 @@ mod tests {
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         let output = FullSpectrumSolver.solve(&input).expect("solution");

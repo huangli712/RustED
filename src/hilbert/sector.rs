@@ -5,8 +5,10 @@
 // Purpose : the occupation-number sectors of fixed charges
 //
 
+use std::sync::Arc;
+
 use crate::error::Error;
-use crate::hilbert::{Charge, FactorId, Ranking, Space, State};
+use crate::hilbert::{Charge, Factor, FactorId, Ranking, Space, State};
 
 use crate::hilbert::charge::{states_by_charges, states_by_fermion_parity};
 use crate::hilbert::occupation::states_by_occupations;
@@ -15,6 +17,9 @@ use crate::hilbert::occupation::states_by_occupations;
 /// states strictly ascending.
 #[derive(Clone, Debug)]
 pub struct Sector {
+    /// The factors in identifier order, shared with the originating space.
+    factors: Arc<[Factor]>,
+
     /// The states of the sector, ascending.
     states: Vec<State>,
 
@@ -37,7 +42,21 @@ impl Sector {
     /// budget of 2 GiB.
     pub fn new(space: &Space, charges: &[Charge]) -> Result<Sector, Error> {
         let (states, ranking) = states_by_charges(space, charges)?;
-        Ok(Sector { states, ranking })
+        Ok(Sector {
+            factors: Arc::clone(&space.factors),
+            states,
+            ranking,
+        })
+    }
+
+    /// State bits are meaningful only with the same factors in the same order.
+    pub(crate) fn check_space(&self, space: &Space, caller: &str) -> Result<(), Error> {
+        if self.factors != space.factors {
+            return Err(Error::InvalidInput(format!(
+                "{caller}: the sector belongs to a different space"
+            )));
+        }
+        Ok(())
     }
 
     /// The sector of `space` with an even or an odd number of
@@ -53,7 +72,10 @@ impl Sector {
     /// Returns `Error::CapacityExceeded` when the state list would
     /// exceed the budget of 2 GiB.
     pub fn fermion_parity(space: &Space, even: bool) -> Result<Sector, Error> {
-        Ok(Sector::from_sorted(states_by_fermion_parity(space, even)?))
+        Ok(Sector::from_sorted(
+            space,
+            states_by_fermion_parity(space, even)?,
+        ))
     }
 
     /// Number of states of the sector.
@@ -106,6 +128,7 @@ impl Sector {
             ));
         }
         Ok(Sector {
+            factors: Arc::clone(&space.factors),
             states,
             ranking: None,
         })
@@ -130,17 +153,17 @@ impl Sector {
         groups: &[(&[FactorId], usize)],
     ) -> Result<Sector, Error> {
         let (states, ranking) = states_by_occupations(space, groups)?;
-        let mut sector = Sector::from_sorted(states);
+        let mut sector = Sector::from_sorted(space, states);
         sector.ranking = ranking;
         Ok(sector)
     }
 
-    /// The sector of exactly the `states`, sorted and without
-    /// duplicates.
-    pub(crate) fn from_sorted(mut states: Vec<State>) -> Sector {
+    /// Sort and deduplicate states already known to belong to `space`.
+    pub(crate) fn from_sorted(space: &Space, mut states: Vec<State>) -> Sector {
         states.sort_unstable();
         states.dedup();
         Sector {
+            factors: Arc::clone(&space.factors),
             states,
             ranking: None,
         }
@@ -158,7 +181,7 @@ impl Sector {
 
 impl PartialEq for Sector {
     fn eq(&self, other: &Self) -> bool {
-        self.states == other.states
+        self.factors == other.factors && self.states == other.states
     }
 }
 
@@ -173,13 +196,34 @@ mod tests {
 
     use crate::blocks::BlockBasis;
     use crate::diagonalization::DiagonalizationOpts;
-    use crate::hilbert::{Factor, Spin};
+    use crate::hilbert::Spin;
     use crate::operators::{Elem, Expr, Term};
 
     use crate::assembly::apply_term;
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
     use crate::testing::{mixed, space, spin_up_fermions};
+
+    /// Identical bits can stand for a fermion or a local spin. A new
+    /// space with the same factors, on the other hand, is compatible.
+    #[test]
+    fn sector_identity_includes_the_factor_layout() {
+        let fermion = spin_up_fermions(1);
+        let spin = Space::new(vec![Factor::Spin { site: 0, s2: 1 }]).expect("spin");
+        let original = Sector::new(&fermion, &[]).expect("sector");
+        let other = Sector::new(&spin, &[]).expect("spin sector");
+        let rebuilt = Sector::from_states(&spin_up_fermions(1), vec![1, 0]).expect("states");
+        assert_eq!(original.states(), other.states());
+        assert_eq!(original, rebuilt);
+        assert_ne!(original, other);
+        let identity = Expr::new(Complex::ONE, Vec::new());
+        for (from, to) in [(&other, &original), (&original, &other)] {
+            assert!(matches!(
+                identity.transitions(&fermion, from, to, 0.0),
+                Err(Error::InvalidInput(_))
+            ));
+        }
+    }
 
     /// The constrained one-particle space `{01, 10}` of two modes: the
     /// hopping maps it onto itself and its terms summed by column are
@@ -456,7 +500,7 @@ mod tests {
             assert_eq!(listed.position(s), Some(i));
         }
         assert_eq!(listed.position(0b1001), None);
-        let sorted = Sector::from_sorted(vec![0b0011, 0b0101, 0b0110, 0b0110]);
+        let sorted = Sector::from_sorted(&space, vec![0b0011, 0b0101, 0b0110, 0b0110]);
         assert!(sorted.ranking.is_none());
         for (i, &s) in sorted.states().iter().enumerate() {
             assert_eq!(sorted.position(s), Some(i));

@@ -16,7 +16,8 @@ use fir::math::iomega;
 use crate::bath::{ChainBath, MatrixStarBath};
 use crate::dense::MatrixExt;
 use crate::error::Error;
-use crate::impurity::solver::{BathMethod, ImpurityInput, ImpurityOutput};
+use crate::impurity::input::{BathMethod, ImpurityInput};
+use crate::impurity::solver::ImpurityOutput;
 
 /// The hybridization function `Delta_ab(i omega_n)` the impurity of the
 /// `input` saw with the `baths` and the `matrix` star bath, one matrix
@@ -219,11 +220,11 @@ mod tests {
     use fir::math::linspace;
 
     use crate::hilbert::Charge;
-    use crate::impurity::solver::SolverMode;
+    use crate::impurity::SolverMode;
     use crate::operators::{Elem, Expr};
 
     use crate::dense::eigh;
-    use crate::impurity::solve::solve_impurity;
+    use crate::impurity::solve_impurity;
     use crate::operators::constant;
     use crate::testing::{matrices_agree, modes, none};
 
@@ -301,7 +302,6 @@ mod tests {
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         let from_time = ImpurityInput {
@@ -317,12 +317,11 @@ mod tests {
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         let mut output = None;
         for input in [&from_axis, &from_time] {
-            let solved = solve_impurity(input).expect("solution");
+            let solved = solve_impurity(input, SolverMode::FullSpectrum).expect("solution");
             assert_eq!(solved.baths[0].as_ref().expect("a bath").energies.len(), 1);
             assert!(matrices_agree(&solved.g_iw, &exact, 1e-12));
             assert!(matrices_agree(&solved.sigma_iw, &none(1, n), 1e-12));
@@ -374,10 +373,9 @@ mod tests {
             beta,
             mu,
             h_int,
-            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
-        let output = solve_impurity(&input).expect("solution");
+        let output = solve_impurity(&input, SolverMode::FullSpectrum).expect("solution");
         assert_eq!(
             output
                 .baths
@@ -481,10 +479,9 @@ mod tests {
             beta,
             mu,
             h_int: h_int.clone(),
-            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
-        let fitted = solve_impurity(&input).expect("solution");
+        let fitted = solve_impurity(&input, SolverMode::FullSpectrum).expect("solution");
         let bath = fitted.matrix_bath.as_ref().expect("a matrix bath");
         assert!(fitted.baths.is_empty());
         assert_eq!(bath.energies.len(), 3);
@@ -520,7 +517,7 @@ mod tests {
             grid: &[],
             ..input.clone()
         };
-        let direct = solve_impurity(&given).expect("solution");
+        let direct = solve_impurity(&given, SolverMode::FullSpectrum).expect("solution");
         assert_eq!(
             direct.matrix_bath.as_ref().expect("a matrix bath").residual,
             0.0
@@ -536,11 +533,12 @@ mod tests {
         let at_zero = |bath: BathMethod| {
             let input = ImpurityInput {
                 bath,
-                mode: SolverMode::GroundState,
                 ensemble: &ensemble,
                 ..input.clone()
             };
-            solve_impurity(&input).expect("solution").g_iw
+            solve_impurity(&input, SolverMode::GroundState)
+                .expect("solution")
+                .g_iw
         };
         let from_data = at_zero(BathMethod::Grid);
         let from_star = at_zero(BathMethod::MatrixStar(&levels));
@@ -561,9 +559,12 @@ mod tests {
             ..input.clone()
         };
         assert!(
-            matches!(solve_impurity(&input), Err(Error::InvalidInput(_))),
+            matches!(
+                solve_impurity(&input, SolverMode::FullSpectrum),
+                Err(Error::InvalidInput(_))
+            ),
             "{:?}",
-            solve_impurity(&input)
+            solve_impurity(&input, SolverMode::FullSpectrum)
         );
         let not_positive = DenseMat::from_real(2, 2, &[-1.0, 0.0, 0.0, 0.0]);
         let input = ImpurityInput {
@@ -573,7 +574,7 @@ mod tests {
             ..input.clone()
         };
         assert!(matches!(
-            solve_impurity(&input),
+            solve_impurity(&input, SolverMode::FullSpectrum),
             Err(Error::InvalidInput(_))
         ));
     }
