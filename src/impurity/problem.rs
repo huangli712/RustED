@@ -9,11 +9,11 @@
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::bath::{Bath, MatrixBath};
+use crate::bath::{ChainBath, MatrixStarBath};
 use crate::dense::MatrixExt;
 use crate::error::Error;
 use crate::hilbert::{Factor, FactorId, Space, Spin};
-use crate::impurity::types::{BathMethod, ImpurityInput};
+use crate::impurity::solver::{BathMethod, ImpurityInput};
 use crate::operators::{Elem, Expr};
 
 use crate::bath::{fit_imtime, fit_matrix, fit_matsubara};
@@ -35,11 +35,11 @@ pub struct ImpurityProblem {
 
     /// The chain of every impurity mode, `None` where its hybridization
     /// vanishes.
-    pub baths: Vec<Option<Bath>>,
+    pub baths: Vec<Option<ChainBath>>,
 
     /// The star bath of a hybridization with off-diagonal elements,
     /// `None` for one diagonal in the modes.
-    pub matrix_bath: Option<MatrixBath>,
+    pub matrix_bath: Option<MatrixStarBath>,
 }
 
 /// Whether the input is complete and consistent: `Ok` tells whether the
@@ -156,7 +156,7 @@ pub fn impurity_problem(input: &ImpurityInput) -> Result<ImpurityProblem, Error>
         .map(|k| *input.space.factor(FactorId::new(k)))
         .collect();
     let matrix = match &input.bath {
-        BathMethod::MatrixStar(levels) => Some(MatrixBath::from_star(levels)?),
+        BathMethod::MatrixStar(levels) => Some(MatrixStarBath::from_star(levels)?),
         BathMethod::Grid if off_diagonal => {
             Some(fit_matrix(input.beta, input.delta_iw, input.grid)?)
         }
@@ -219,7 +219,7 @@ pub fn impurity_problem(input: &ImpurityInput) -> Result<ImpurityProblem, Error>
                     baths.push(None);
                     continue;
                 }
-                Bath::from_star(&levels[a])?
+                ChainBath::from_star(&levels[a])?
             }
             _ => {
                 // whether the mode has a bath is read off the data its
@@ -304,9 +304,9 @@ mod tests {
 
     use fir::math::linspace;
 
-    use crate::diagonalization::DiagOpts;
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::Sector;
-    use crate::impurity::types::SolverMode;
+    use crate::impurity::solver::SolverMode;
 
     use super::super::conserved::conserved_blocks;
     use crate::dense::eigh;
@@ -441,7 +441,8 @@ mod tests {
             blocks.iter().map(|block| block.len()).collect::<Vec<_>>(),
             [4, 4]
         );
-        let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
+        let diag =
+            diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("diagonalize");
         let mut found: Vec<f64> = diag
             .blocks()
             .iter()

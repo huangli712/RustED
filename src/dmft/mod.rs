@@ -7,9 +7,9 @@
 //
 
 mod bethe;
+mod iteration;
 mod mixing;
-mod types;
 
-pub use types::{DmftHistory, DmftOpts, DmftStep};
+pub use iteration::{DmftHistory, DmftOpts, DmftStep};
 
 pub use bethe::{bethe_delta, bethe_dmft, bethe_g};

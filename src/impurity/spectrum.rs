@@ -7,12 +7,12 @@
 
 use fir::linalg::DenseMat;
 
-use crate::diagonalization::DiagOpts;
+use crate::diagonalization::DiagonalizationOpts;
 use crate::error::Error;
 use crate::greens::LehmannOpts;
 use crate::hilbert::FactorId;
 use crate::impurity::problem::ImpurityProblem;
-use crate::impurity::types::{ImpurityInput, ImpurityOutput, ImpuritySolver};
+use crate::impurity::solver::{ImpurityInput, ImpurityOutput, ImpuritySolver};
 use crate::thermal::ThermalState;
 
 use crate::diagonalization::diagonalize;
@@ -44,7 +44,12 @@ impl ImpuritySolver for FullSpectrumSolver {
             matrix_bath,
         } = impurity_problem(input)?;
         let blocks = conserved_blocks(&space, &hamiltonian)?;
-        let diagonalized = diagonalize(&hamiltonian, &space, &blocks, &DiagOpts::default())?;
+        let diagonalized = diagonalize(
+            &hamiltonian,
+            &space,
+            &blocks,
+            &DiagonalizationOpts::default(),
+        )?;
         let state = ThermalState::new(diagonalized, input.beta)?;
         // `G_ab` for every pair of impurity modes, without pruning
         let channels: Vec<(FactorId, FactorId)> = input
@@ -110,7 +115,7 @@ mod tests {
     use fir::math::{iomega, linspace};
 
     use crate::hilbert::{Factor, Space, Spin};
-    use crate::impurity::types::{BathMethod, SolverMode};
+    use crate::impurity::solver::{BathMethod, SolverMode};
     use crate::operators::{Elem, Expr};
 
     use crate::impurity::problem::impurity_problem;

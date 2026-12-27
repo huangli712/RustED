@@ -43,6 +43,31 @@ pub enum Broadening {
     },
 }
 
+/// Refuse an unusable broadening.
+///
+/// # Errors
+///
+/// Returns `Error::InvalidInput` for a half width or a standard
+/// deviation of the line shape that is not finite and positive.
+pub(crate) fn check_broadening(caller: &str, broadening: Broadening) -> Result<(), Error> {
+    let widths: [(&str, f64); 2] = match broadening {
+        Broadening::Lorentzian(eta) => [("broadening", eta), ("", 1.0)],
+        Broadening::Gaussian(sigma) => [("sigma of the broadening", sigma), ("", 1.0)],
+        Broadening::Voigt { sigma, gamma } => [
+            ("sigma of the broadening", sigma),
+            ("gamma of the broadening", gamma),
+        ],
+    };
+    for (what, value) in widths {
+        if !what.is_empty() && (!value.is_finite() || value <= 0.0) {
+            return Err(Error::InvalidInput(format!(
+                "{caller}: the {what} must be finite and positive, got {value}"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// The width of the lines of the spectra of the X-ray spectroscopy, `L`
 /// the line shape of the broadening of the options.
 #[derive(Clone, Debug)]

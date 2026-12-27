@@ -11,10 +11,9 @@ use fir::complex::Complex;
 use fir::math::iomega;
 
 use crate::error::Error;
+use crate::impurity::lanczos_types::{LanczosReport, LanczosSolver};
 use crate::impurity::problem::ImpurityProblem;
-use crate::impurity::{
-    ImpurityInput, ImpurityOutput, ImpuritySolver, LanczosReport, LanczosSolver,
-};
+use crate::impurity::solver::{ImpurityInput, ImpurityOutput, ImpuritySolver};
 use crate::krylov::EigensolverOpts;
 
 use crate::budget::VECTOR_BUDGET;
@@ -128,7 +127,7 @@ mod tests {
 
     use fir::math::{linspace, max_abs_diff};
 
-    use crate::diagonalization::DiagOpts;
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Factor, FactorId, Space, Spin};
     use crate::impurity::{BathMethod, FullSpectrumSolver, SolverMode};
     use crate::operators::{Elem, Expr};
@@ -275,8 +274,13 @@ mod tests {
         assert!(report.max_residual <= solver.tolerance);
 
         // the dense spectrum and the weights of the kept states
-        let dense = diagonalize(&hamiltonian, &space, &blocks, &DiagOpts::default())
-            .expect("the dense spectrum");
+        let dense = diagonalize(
+            &hamiltonian,
+            &space,
+            &blocks,
+            &DiagonalizationOpts::default(),
+        )
+        .expect("the dense spectrum");
         let weight = |energy: f64| (-beta * (energy - kept.emin)).exp();
         let mut partition = 0.0;
         for (_, energies) in &listed {

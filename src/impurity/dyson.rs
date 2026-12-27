@@ -13,10 +13,10 @@ use fir::linalg::DenseMat;
 
 use fir::math::iomega;
 
-use crate::bath::{Bath, MatrixBath};
+use crate::bath::{ChainBath, MatrixStarBath};
 use crate::dense::MatrixExt;
 use crate::error::Error;
-use crate::impurity::types::{BathMethod, ImpurityInput, ImpurityOutput};
+use crate::impurity::solver::{BathMethod, ImpurityInput, ImpurityOutput};
 
 /// The hybridization function `Delta_ab(i omega_n)` the impurity of the
 /// `input` saw with the `baths` and the `matrix` star bath, one matrix
@@ -27,11 +27,11 @@ use crate::impurity::types::{BathMethod, ImpurityInput, ImpurityOutput};
 /// field in its place.
 ///
 /// # Errors
-/// Returns the errors of `Bath::delta`.
+/// Returns the errors of `ChainBath::delta`.
 pub(crate) fn hybridization(
     input: &ImpurityInput,
-    baths: &[Option<Bath>],
-    matrix: Option<&MatrixBath>,
+    baths: &[Option<ChainBath>],
+    matrix: Option<&MatrixStarBath>,
 ) -> Result<Vec<DenseMat>, Error> {
     if let Some(star) = matrix {
         return Ok((0..input.delta_iw.len())
@@ -61,11 +61,11 @@ pub(crate) fn hybridization(
 /// off-diagonal elements, else the chains of the modes.
 ///
 /// # Errors
-/// Returns the errors of `Bath::delta`.
+/// Returns the errors of `ChainBath::delta`.
 pub(super) fn bath_at(
     input: &ImpurityInput,
-    baths: &[Option<Bath>],
-    matrix: Option<&MatrixBath>,
+    baths: &[Option<ChainBath>],
+    matrix: Option<&MatrixStarBath>,
     z: Complex,
 ) -> Result<DenseMat, Error> {
     if let Some(star) = matrix {
@@ -141,8 +141,8 @@ pub(crate) fn dyson(
 /// Returns the errors of `bath_at` and of the self-energy.
 pub(super) fn real_axis(
     input: &ImpurityInput,
-    baths: &[Option<Bath>],
-    matrix: Option<&MatrixBath>,
+    baths: &[Option<ChainBath>],
+    matrix: Option<&MatrixStarBath>,
     ret: &[DenseMat],
 ) -> Result<Vec<DenseMat>, Error> {
     ret.iter()
@@ -184,8 +184,8 @@ pub(super) fn spectral(ret: &[DenseMat]) -> Vec<DenseMat> {
 /// of `occupations`.
 pub(super) fn output(
     input: &ImpurityInput,
-    baths: Vec<Option<Bath>>,
-    matrix_bath: Option<MatrixBath>,
+    baths: Vec<Option<ChainBath>>,
+    matrix_bath: Option<MatrixStarBath>,
     g: Vec<DenseMat>,
     ret: Vec<DenseMat>,
     occupations: impl FnOnce() -> Result<Vec<f64>, Error>,
@@ -219,7 +219,7 @@ mod tests {
     use fir::math::linspace;
 
     use crate::hilbert::Charge;
-    use crate::impurity::types::SolverMode;
+    use crate::impurity::solver::SolverMode;
     use crate::operators::{Elem, Expr};
 
     use crate::dense::eigh;

@@ -11,5 +11,5 @@ mod faddeeva;
 
 pub use broaden::{Broadening, LineWidth};
 
-pub(crate) use broaden::line;
+pub(crate) use broaden::{check_broadening, line};
 use faddeeva::faddeeva;

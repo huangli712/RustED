@@ -8,8 +8,8 @@
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
+use crate::dmft::iteration::{DmftHistory, DmftOpts, DmftStep};
 use crate::dmft::mixing::Mixer;
-use crate::dmft::types::{DmftHistory, DmftOpts, DmftStep};
 use crate::error::Error;
 use crate::impurity::{BathMethod, ImpurityInput, ImpurityOutput, ImpuritySolver};
 
@@ -223,7 +223,7 @@ mod tests {
 
     use fir::math::iomega;
 
-    use crate::dmft::types::DmftOpts;
+    use crate::dmft::iteration::DmftOpts;
     use crate::hilbert::{Factor, FactorId, Space, Spin};
     use crate::impurity::{FullSpectrumSolver, SolverMode};
     use crate::operators::{Elem, Expr};

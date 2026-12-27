@@ -12,18 +12,18 @@ mod correlators;
 mod dyson;
 mod ground;
 mod lanczos;
+mod lanczos_types;
 mod problem;
 mod solve;
+mod solver;
 mod spectrum;
-mod types;
+mod starts;
 
 pub use ground::GroundStateSolver;
+pub use lanczos_types::{LanczosReport, LanczosSolver};
 pub use problem::ImpurityProblem;
+pub use solver::{BathMethod, ImpurityInput, ImpurityOutput, ImpuritySolver, SolverMode};
 pub use spectrum::FullSpectrumSolver;
-pub use types::{
-    BathMethod, ImpurityInput, ImpurityOutput, ImpuritySolver, LanczosReport, LanczosSolver,
-    SolverMode,
-};
 
 pub use problem::impurity_problem;
 pub use solve::solve_impurity;

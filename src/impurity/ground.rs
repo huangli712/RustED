@@ -16,14 +16,14 @@ use fir::math::iomega;
 use crate::error::Error;
 use crate::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::impurity::problem::ImpurityProblem;
-use crate::impurity::{ImpurityInput, ImpurityOutput, ImpuritySolver};
+use crate::impurity::solver::{ImpurityInput, ImpurityOutput, ImpuritySolver};
 use crate::krylov::EigensolverOpts;
 use crate::operators::{Elem, Expr};
 
 use crate::assembly::apply_elem;
-use crate::impurity::conserved::seed;
 use crate::impurity::dyson::output;
 use crate::impurity::problem::impurity_problem;
+use crate::impurity::starts::operator_start;
 use crate::krylov::lanczos;
 use crate::vector::orthogonalize;
 
@@ -140,7 +140,7 @@ impl ImpuritySolver for GroundStateSolver {
                     if sector.is_empty() {
                         continue;
                     }
-                    let start = seed(&space, mode_b, add, &ensemble, &sector, ground);
+                    let start = operator_start(&space, mode_b, add, &ensemble, &sector, ground);
                     let norm = start.iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt();
                     if norm == 0.0 {
                         continue;
@@ -162,7 +162,8 @@ impl ImpuritySolver for GroundStateSolver {
                     // ensemble, has no element
                     let mut projections: Vec<(usize, Vec<Complex>)> = Vec::new();
                     for (a, &mode_a) in input.modes.iter().enumerate() {
-                        let seed_a = seed(&space, mode_a, add, &ensemble, &sector, ground);
+                        let seed_a =
+                            operator_start(&space, mode_a, add, &ensemble, &sector, ground);
                         if seed_a.iter().all(|z| *z == Complex::ZERO) {
                             continue;
                         }

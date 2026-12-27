@@ -18,13 +18,13 @@ use crate::assembly::Action;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::hilbert::{FactorId, Sector, Space};
-use crate::impurity::{LanczosReport, LanczosSolver};
+use crate::impurity::lanczos_types::{LanczosReport, LanczosSolver};
 use crate::krylov::ArnoldiOpts;
 use crate::operators::{Elem, Expr};
 
 use crate::assembly::apply_elem;
 use crate::diagonalization::enumerate_by_weight;
-use crate::impurity::conserved::seed;
+use crate::impurity::starts::operator_start;
 use crate::krylov::arnoldi_resolvent;
 
 /// What `correlators` returns: `G` on the Matsubara points, `G` on the
@@ -219,7 +219,7 @@ pub(super) fn correlators(
                     (0..orbitals)
                         .filter(|a| targets[j][*a][usize::from(!add)] == Some(t))
                         .filter_map(|a| {
-                            let start = seed(space, modes[a], add, from, to, state);
+                            let start = operator_start(space, modes[a], add, from, to, state);
                             (slice_norm(&start) > 0.0).then_some((a, start))
                         })
                         .collect()

@@ -8,7 +8,9 @@
 mod admission;
 mod arnoldi;
 mod davidson;
+mod dispatch;
 mod eigensolver;
+mod jacobi_matrix;
 mod lanczos;
 mod propagate;
 mod resolvent;
@@ -16,12 +18,12 @@ mod shifted;
 mod space;
 mod sturm;
 mod tridiagonal;
-mod types;
+mod verification;
 
 pub use eigensolver::{EigenMethod, Eigenpairs, EigensolverOpts};
 pub use propagate::{Propagated, PropagatorOpts};
+pub use resolvent::ResolventOpts;
 pub use shifted::{ArnoldiOpts, ArnoldiResolvent};
-pub use types::ResolventOpts;
 
 pub use davidson::davidson;
 pub use lanczos::lanczos;
@@ -32,11 +34,6 @@ pub use shifted::arnoldi_resolvent;
 pub(crate) use space::Krylov;
 pub(crate) use tridiagonal::{Product, Tridiagonal};
 
-pub(crate) use lanczos::solve;
+pub(crate) use dispatch::solve;
 pub(crate) use resolvent::measure;
 pub(crate) use tridiagonal::{tridiagonalize, tridiagonalize_deflated, tridiagonalize_free};
-
-#[cfg(test)]
-use admission::{forget_passes, passes_run, verification_starts};
-
-use davidson::davidson_deflated;

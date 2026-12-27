@@ -14,10 +14,9 @@ use fir::linalg::{random_unit_vector, slice_dotc, slice_normalize};
 
 use crate::error::Error;
 use crate::krylov::Product;
-use crate::krylov::admission::{Capacity, Found, Shape, Tally};
+use crate::krylov::admission::{BasisCapacity, BasisRequirements};
 use crate::krylov::eigensolver::{EigenMethod, Eigenpairs, EigensolverOpts};
-
-use crate::krylov::tridiagonal::image;
+use crate::krylov::verification::{PassResult, PassStats};
 
 #[cfg(test)]
 use crate::budget::DENSE_BUDGET;
@@ -25,13 +24,14 @@ use crate::budget::DENSE_BUDGET;
 use crate::krylov::eigensolver::{MIN_KRYLOV, SEED};
 
 use crate::dense::eigh;
-use crate::krylov::admission::{admit, complement, retained, validate, verified};
-use crate::krylov::davidson_deflated;
+use crate::krylov::admission::{admit, complement, retained, validate};
+use crate::krylov::sturm::sturm_agrees;
+use crate::krylov::tridiagonal::image;
+use crate::krylov::verification::verified;
 use crate::vector::{fresh_unit, orthogonalize, project, scale};
 
 #[cfg(test)]
-use crate::krylov::admission::note_pass;
-use crate::krylov::sturm::sturm_agrees;
+use crate::krylov::verification::note_pass;
 
 /// Krylov iterations between two convergence checks.
 const CHECK_INTERVAL: usize = 5;
@@ -74,7 +74,7 @@ impl Pass<'_> {
     fn run(
         &self,
         start: Vec<Complex>,
-        capacity: Capacity,
+        capacity: BasisCapacity,
         session: &mut Session,
     ) -> Result<Eigenpairs, Error> {
         let Pass {
@@ -83,7 +83,7 @@ impl Pass<'_> {
             opts,
             deflate,
         } = *self;
-        let Capacity { m, kept, pressed } = capacity;
+        let BasisCapacity { m, kept, pressed } = capacity;
         let effective = dim - deflate.len();
         let max_iter = opts.max_iter.min(effective);
         let mut basis: Vec<Vec<Complex>> = Vec::with_capacity(m);
@@ -360,7 +360,7 @@ struct Session {
     rng: Xorshift64,
 
     /// The products and the thick restarts of the pass under way.
-    tally: Tally,
+    tally: PassStats,
 }
 
 /// What the check of a restarted basis found.
@@ -440,52 +440,6 @@ where
     deflated(dim, matvec, opts, &[])
 }
 
-/// The search by the eigensolver of `opts`: the Lanczos method of
-/// `deflated`, or the block Davidson method with the `diagonal` of the
-/// operator on the block.
-///
-/// # Errors
-/// Returns the errors of `deflated` and of `davidson_deflated`, and
-/// `Error::InvalidInput` for `EigenMethod::Davidson` without a diagonal.
-pub(crate) fn solve<F>(
-    dim: usize,
-    matvec: F,
-    diagonal: Option<&[f64]>,
-    opts: &EigensolverOpts,
-    deflate: &[Vec<Complex>],
-) -> Result<Eigenpairs, Error>
-where
-    F: Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
-{
-    match opts.method {
-        EigenMethod::Lanczos => lanczos_deflated(dim, matvec, opts, deflate),
-        EigenMethod::Davidson => match diagonal {
-            Some(diagonal) => davidson_deflated(dim, matvec, diagonal, opts, deflate),
-            None => Err(Error::InvalidInput(
-                "lanczos: the Davidson method needs the diagonal of the operator".to_owned(),
-            )),
-        },
-    }
-}
-
-/// `solve` without a diagonal: the Lanczos search of `lanczos_deflated`,
-/// whatever `opts.method` says when it is not `EigenMethod::Davidson`.
-///
-/// # Errors
-/// Returns the errors of `lanczos_deflated`, and `Error::InvalidInput`
-/// for `EigenMethod::Davidson`.
-fn deflated<F>(
-    dim: usize,
-    matvec: F,
-    opts: &EigensolverOpts,
-    deflate: &[Vec<Complex>],
-) -> Result<Eigenpairs, Error>
-where
-    F: Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
-{
-    solve(dim, matvec, None, opts, deflate)
-}
-
 /// `lanczos` in the orthogonal complement of the orthonormal `deflate`,
 /// an invariant subspace of the operator: the start vector, every Krylov
 /// vector and every fresh direction of a restart are made orthogonal to
@@ -503,7 +457,7 @@ where
 /// the dimension, and `Error::InvalidInput` for a vector of `deflate`
 /// of the wrong length, a `deflate` that spans the whole space and a
 /// start vector that lies in the deflated subspace.
-fn lanczos_deflated<F>(
+pub(super) fn deflated<F>(
     dim: usize,
     matvec: F,
     opts: &EigensolverOpts,
@@ -522,7 +476,7 @@ where
     };
     let mut session = Session {
         rng: Xorshift64::new(SEED),
-        tally: Tally::default(),
+        tally: PassStats::default(),
     };
     verified(
         dim,
@@ -586,7 +540,7 @@ fn admitted(
     dim: usize,
     opts: &EigensolverOpts,
     effective: usize,
-) -> Result<Capacity, Error> {
+) -> Result<BasisCapacity, Error> {
     let n_eigen = opts.n_eigen;
     let smallest = min_basis(n_eigen);
     let need = retained(smallest, n_eigen)
@@ -602,7 +556,7 @@ fn admitted(
         dim,
         opts,
         effective,
-        &Shape {
+        &BasisRequirements {
             plain: &plain,
             pressed: &pressed,
             smallest,
@@ -619,14 +573,14 @@ fn admitted(
 fn pass(
     search: &Pass<'_>,
     start: Vec<Complex>,
-    capacity: Capacity,
+    capacity: BasisCapacity,
     session: &mut Session,
-) -> Result<Found, Error> {
-    session.tally = Tally::default();
+) -> Result<PassResult, Error> {
+    session.tally = PassStats::default();
     let found = search.run(start, capacity, session);
     #[cfg(test)]
     note_pass(session.tally.products, session.tally.restarts);
-    found.map(|found| Found {
+    found.map(|found| PassResult {
         found,
         tally: session.tally,
     })
@@ -747,7 +701,7 @@ mod tests {
 
     use super::super::eigensolver::DEFAULT_RESTARTS;
 
-    use super::super::admission::{forget_passes, passes_run, verification_starts};
+    use super::super::verification::{forget_passes, passes_run, verification_starts};
     use crate::models::{hubbard_chain, hubbard_cluster};
     use crate::testing::{diagonal_product, hermitian, product_by, product_with, supported, trap};
 
@@ -1383,7 +1337,7 @@ mod tests {
         };
         assert_eq!(
             admitted(opts.budget, 0, dim, &opts, dim),
-            Ok(Capacity {
+            Ok(BasisCapacity {
                 m: 12,
                 kept: 6,
                 pressed: true
@@ -1391,7 +1345,7 @@ mod tests {
         );
         assert_eq!(
             admitted(18 * vector, 3 * vector, dim, &opts, dim),
-            Ok(Capacity {
+            Ok(BasisCapacity {
                 m: 10,
                 kept: 5,
                 pressed: true
@@ -1448,7 +1402,7 @@ mod tests {
         matvec: &Product,
         opts: &EigensolverOpts,
         deflate: &[Vec<Complex>],
-    ) -> Result<Found, Error> {
+    ) -> Result<PassResult, Error> {
         let capacity = admitted(opts.budget, 0, dim, opts, dim - deflate.len())?;
         let search = Pass {
             dim,
@@ -1458,7 +1412,7 @@ mod tests {
         };
         let mut session = Session {
             rng: super::Xorshift64::new(SEED),
-            tally: Tally::default(),
+            tally: PassStats::default(),
         };
         let start = match &opts.start {
             Some(start) => {
@@ -1723,7 +1677,7 @@ mod tests {
         // for the verification one
         assert_eq!(
             admitted(17 * vector, 0, dim, &opts, dim),
-            Ok(Capacity {
+            Ok(BasisCapacity {
                 m: 9,
                 kept: 4,
                 pressed: true
@@ -1731,7 +1685,7 @@ mod tests {
         );
         assert_eq!(
             admitted(15 * vector, 2 * vector, dim, &opts, dim),
-            Ok(Capacity {
+            Ok(BasisCapacity {
                 m: 8,
                 kept: 4,
                 pressed: true
@@ -2002,7 +1956,7 @@ mod tests {
         };
         assert_eq!(
             admitted(24 * vector, 0, dim, &opts, dim),
-            Ok(Capacity {
+            Ok(BasisCapacity {
                 m: 20,
                 kept: 4,
                 pressed: false
@@ -2010,7 +1964,7 @@ mod tests {
         );
         assert_eq!(
             admitted(24 * vector - 1, 0, dim, &opts, dim),
-            Ok(Capacity {
+            Ok(BasisCapacity {
                 m: 16,
                 kept: 4,
                 pressed: true

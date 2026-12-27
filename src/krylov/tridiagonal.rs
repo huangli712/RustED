@@ -8,7 +8,6 @@
 //
 
 use std::mem::size_of;
-use std::sync::OnceLock;
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
@@ -16,9 +15,9 @@ use fir::linalg::DenseMat;
 use fir::linalg::{slice_dotc, slice_norm};
 
 use crate::error::Error;
+use crate::krylov::jacobi_matrix::TridiagonalData;
 use crate::krylov::space::Krylov;
 
-use crate::dense::eigh;
 use crate::vector::{project, scale};
 
 /// A coupling below this many machine epsilons of the scale of the
@@ -32,9 +31,6 @@ const DEFLATED: f64 = 1e-8;
 
 /// The product of an operator: `matvec(x)` is `H x`.
 pub(crate) type Product<'a> = dyn Fn(&[Complex]) -> Result<Vec<Complex>, Error> + 'a;
-
-/// The eigendecomposition of a tridiagonal matrix, kept once taken.
-type Decomposition = Result<(Vec<f64>, DenseMat), Error>;
 
 /// The bytes of one vector of the dimension `dim`.
 pub(super) fn vector_bytes(dim: usize) -> usize {
@@ -60,70 +56,6 @@ where
         )));
     }
     Ok(product)
-}
-
-/// The tridiagonal matrix `T_k` of a Lanczos recursion with the norm of
-/// the start vector: its diagonal, its off-diagonal and its
-/// eigendecomposition, taken once. Both tridiagonalizations hold it.
-pub(super) struct TridiagonalData {
-    /// The diagonal of `T_k`.
-    pub(super) alphas: Vec<f64>,
-
-    /// The off-diagonal of `T_k`: `betas[j]` couples the vectors `j` and
-    /// `j + 1`. The last one is the coupling that left the basis; it is
-    /// zero when the recursion ended by a breakdown, the basis spanning
-    /// an invariant subspace, and for a `Tridiagonal` also when the
-    /// `m`-th vector is reached, the measured coupling being its
-    /// `terminal`.
-    pub(super) betas: Vec<f64>,
-
-    /// The norm of the start vector.
-    pub(super) norm: f64,
-
-    /// The eigendecomposition of `T_k`, taken once.
-    eigen: OnceLock<Decomposition>,
-}
-
-impl TridiagonalData {
-    /// The tridiagonal matrix `T_k`.
-    fn matrix(&self) -> DenseMat {
-        let mut t = DenseMat::zeros_shape(self.alphas.len(), self.alphas.len());
-        for (j, &alpha) in self.alphas.iter().enumerate() {
-            t.set(j, j, Complex::from(alpha));
-            if j + 1 < self.alphas.len() {
-                let beta = Complex::from(self.betas[j]);
-                t.set(j, j + 1, beta);
-                t.set(j + 1, j, beta);
-            }
-        }
-        t
-    }
-
-    /// The eigendecomposition of `T_k`: the eigenvalues ascending and the
-    /// normalized eigenvectors by columns, taken once and kept.
-    ///
-    /// # Errors
-    /// Returns the errors of `eigh`.
-    pub(super) fn eigen(&self) -> Result<(&[f64], &DenseMat), Error> {
-        match self.eigen.get_or_init(|| eigh(&self.matrix())) {
-            Ok((values, vectors)) => Ok((values.as_slice(), vectors)),
-            Err(error) => Err(error.clone()),
-        }
-    }
-
-    /// The spectral measure of the start vector: the eigenvalues of
-    /// `T_k` with the weights `|b|^2 |<e_1, v_i>|^2`, `v_i` the normalized
-    /// eigenvectors, whose sum is `|b|^2`.
-    ///
-    /// # Errors
-    /// Returns the errors of `eigh`.
-    pub(super) fn spectral_measure(&self) -> Result<(Vec<f64>, Vec<f64>), Error> {
-        let (values, vectors) = self.eigen()?;
-        let weights = (0..values.len())
-            .map(|i| vectors.get(0, i).abs_sqr() * self.norm * self.norm)
-            .collect();
-        Ok((values.to_vec(), weights))
-    }
 }
 
 /// The Lanczos tridiagonalization of a Hermitian operator on the Krylov
@@ -450,12 +382,7 @@ pub(crate) fn tridiagonalize_deflated(
     }
     Ok(Krylov {
         basis,
-        tridiag: TridiagonalData {
-            alphas,
-            betas,
-            norm: norm_start,
-            eigen: OnceLock::new(),
-        },
+        tridiag: TridiagonalData::new(alphas, betas, norm_start),
         invariant,
     })
 }
@@ -561,12 +488,7 @@ pub(crate) fn tridiagonalize_free(
         v = w;
     }
     Ok(Tridiagonal {
-        tridiag: TridiagonalData {
-            alphas,
-            betas,
-            norm: norm_start,
-            eigen: OnceLock::new(),
-        },
+        tridiag: TridiagonalData::new(alphas, betas, norm_start),
         steps,
         terminal,
     })
@@ -580,6 +502,7 @@ mod tests {
 
     use fir::math::max_abs_diff_rel;
 
+    use crate::dense::eigh;
     use crate::testing::product_by;
 
     use crate::testing::hermitian;

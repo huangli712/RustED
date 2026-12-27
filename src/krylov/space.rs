@@ -11,7 +11,7 @@ use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
 use crate::error::Error;
-use crate::krylov::tridiagonal::TridiagonalData;
+use crate::krylov::jacobi_matrix::TridiagonalData;
 
 /// The Lanczos tridiagonalization of a Hermitian operator `H` on the
 /// Krylov space of a start vector `b`: the orthonormal basis

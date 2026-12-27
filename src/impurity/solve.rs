@@ -7,10 +7,10 @@
 //
 
 use crate::error::Error;
-use crate::impurity::LanczosSolver;
 use crate::impurity::ground::GroundStateSolver;
+use crate::impurity::lanczos_types::LanczosSolver;
+use crate::impurity::solver::{ImpurityInput, ImpurityOutput, ImpuritySolver, SolverMode};
 use crate::impurity::spectrum::FullSpectrumSolver;
-use crate::impurity::types::{ImpurityInput, ImpurityOutput, ImpuritySolver, SolverMode};
 
 /// The solver of the `mode` of the `input`.
 ///

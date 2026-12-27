@@ -1,9 +1,8 @@
 //
 // Project : RustED (风荷)
-// File    : src/dmft/types.rs
+// File    : src/dmft/iteration.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the types of the dynamical mean-field loop: a step, its
-//           history and the options
+// Purpose : the steps, history and settings of the dynamical mean-field loop
 //
 
 use fir::linalg::DenseMat;
