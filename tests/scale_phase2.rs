@@ -809,7 +809,7 @@ fn dynamics_heisenberg_l26() {
     let opts = DynamicsZeroOpts {
         krylov: 40,
         budget: 6 << 30,
-        lanczos: EigensolverOpts {
+        eigensolver: EigensolverOpts {
             budget: 5 << 30,
             ..EigensolverOpts::default()
         },

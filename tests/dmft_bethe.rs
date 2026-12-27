@@ -13,7 +13,7 @@ use fir::math::{iomega, linspace};
 
 use rusted::dmft::{DmftOpts, DmftStep};
 use rusted::hilbert::{Factor, FactorId, Space, Spin};
-use rusted::impurity::{BathMethod, FullSpectrumSolver, ImpurityInput, SolverMode};
+use rusted::impurity::{BathMethod, FullSpectrumSolver, ImpurityInput};
 use rusted::operators::{Elem, Expr};
 
 use rusted::dmft::{bethe_delta, bethe_dmft, bethe_g};
@@ -118,7 +118,6 @@ fn the_loop_without_interaction_ends_at_the_non_interacting_solution() {
         beta,
         mu: 0.0,
         h_int: constant(Complex::ZERO),
-        mode: SolverMode::FullSpectrum,
         ensemble: &[],
     };
     let history = bethe_dmft(&input, 1.0, &FullSpectrumSolver, &opts()).expect("bethe_dmft");
@@ -172,7 +171,6 @@ fn the_loop_with_a_finite_bath_converges() {
         beta,
         mu: u / 2.0,
         h_int,
-        mode: SolverMode::FullSpectrum,
         ensemble: &[],
     };
     let history = bethe_dmft(&input, 1.0, &FullSpectrumSolver, &opts()).expect("bethe_dmft");

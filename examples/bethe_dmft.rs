@@ -22,7 +22,7 @@ use fir::math::{iomega, linspace};
 
 use rusted::dmft::DmftOpts;
 use rusted::hilbert::{Factor, FactorId, Space, Spin};
-use rusted::impurity::{BathMethod, FullSpectrumSolver, ImpurityInput, SolverMode};
+use rusted::impurity::{BathMethod, FullSpectrumSolver, ImpurityInput};
 use rusted::operators::{Elem, Expr};
 
 use rusted::dmft::{bethe_delta, bethe_dmft};
@@ -74,7 +74,6 @@ fn main() {
         beta,
         mu,
         h_int,
-        mode: SolverMode::FullSpectrum,
         ensemble: &[],
     };
     let opts = DmftOpts {

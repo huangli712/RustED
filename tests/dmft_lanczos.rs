@@ -16,7 +16,7 @@ use rusted::dmft::DmftOpts;
 use rusted::error::Error;
 use rusted::hilbert::{Factor, FactorId, Space, Spin};
 use rusted::impurity::{
-    BathMethod, FullSpectrumSolver, ImpurityInput, ImpuritySolver, LanczosSolver, SolverMode,
+    BathMethod, FullSpectrumSolver, ImpurityInput, ImpuritySolver, LanczosSolver,
 };
 use rusted::krylov::EigensolverOpts;
 use rusted::operators::{Elem, Expr};
@@ -94,7 +94,6 @@ impl Model {
                 Complex::from(4.0),
                 vec![Elem::Number(self.modes[0]), Elem::Number(self.modes[1])],
             ),
-            mode: SolverMode::Lanczos,
             ensemble: &[],
         }
     }
@@ -119,7 +118,7 @@ fn the_full_spectrum_is_reproduced_when_nothing_is_left_out() {
     let exact = LanczosSolver {
         cutoff: 0.0,
         max_states: 256,
-        lanczos: EigensolverOpts {
+        eigensolver: EigensolverOpts {
             tolerance: 1e-12,
             ..Default::default()
         },
@@ -240,7 +239,6 @@ fn the_mean_field_loop_ends_where_the_full_spectrum_ends() {
         beta,
         mu: u / 2.0,
         h_int,
-        mode: SolverMode::Lanczos,
         ensemble: &[],
     };
     let full = bethe_dmft(&input, 1.0, &FullSpectrumSolver, &opts()).expect("bethe_dmft");

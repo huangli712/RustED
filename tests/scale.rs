@@ -55,8 +55,8 @@ use rusted::operators::Elem;
 use rusted::operators::Expr;
 use rusted::operators::Term;
 use rusted::sampling::StartKind;
-use rusted::symmetry::Symmetries;
 use rusted::symmetry::SymmetryMethod;
+use rusted::symmetry::SymmetrySpec;
 use rusted::symmetry::Translation;
 use rusted::symmetry::Z2;
 use rusted::thermal::FtlmOpts;
@@ -979,12 +979,12 @@ fn su2_l8_block() {
     let reflection: Vec<FactorId> = (0..2 * sites)
         .map(|k| FactorId::new(2 * ((sites - k / 2) % sites) + k % 2))
         .collect();
-    let symmetries = Symmetries {
+    let symmetries = SymmetrySpec {
         pairs: pairs(sites),
         involution: spin_inversion(&pairs(sites)),
         rotation,
         reflection,
-        ..Symmetries::default()
+        ..SymmetrySpec::default()
     };
     let sector = Sector::new(space, &[Charge::NUp(4), Charge::NDown(4)]).expect("sector");
     assert_eq!(sector.len(), 4900);

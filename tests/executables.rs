@@ -29,7 +29,7 @@ use rusted::greens::LehmannOpts;
 use rusted::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
 use rusted::impurity::{
     BathMethod, FullSpectrumSolver, ImpurityInput, ImpurityOutput, ImpuritySolver, LanczosReport,
-    LanczosSolver, SolverMode,
+    LanczosSolver,
 };
 use rusted::lineshape::{Broadening, LineWidth};
 use rusted::models::{
@@ -1284,7 +1284,6 @@ fn dmft_library(args: &[&str]) -> (DmftHistory, Option<LanczosReport>) {
         beta,
         mu,
         h_int,
-        mode: SolverMode::Lanczos,
         ensemble: &[],
     };
     let opts = DmftOpts {
