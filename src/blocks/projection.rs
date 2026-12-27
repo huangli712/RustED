@@ -13,7 +13,7 @@ use std::fmt;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::blocks::{ImageBasis, Orbit2Basis, OrbitBasis};
+use crate::blocks::{ImageBasis, OrbitBasis, OrbitBasis2D};
 use crate::error::Error;
 use crate::hilbert::{Sector, State};
 
@@ -32,7 +32,7 @@ pub(crate) enum Kind {
 
     /// The orbits of two commuting translations that their momentum
     /// holds.
-    Orbits2(Box<Orbit2Basis>),
+    Orbits2(Box<OrbitBasis2D>),
 
     /// The images of an involution with their phases.
     Images(Box<ImageBasis>),

@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/blocks/orbit2d.rs
+// File    : src/blocks/orbit_2d.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the orbits of the states of a Fock sector under two commuting
 //           translations and the basis of a momentum block they form
@@ -23,7 +23,7 @@ use crate::blocks::orbit::positions;
 /// An orbit of the states of the sector under two commuting translations
 /// `x` and `y`, its amplitudes being exactly `+1` or `-1`.
 #[derive(Clone, PartialEq)]
-pub(crate) struct Orbit2 {
+pub(crate) struct Orbit2D {
     /// The positions `(position, amplitude)` of the states with
     /// `x^a y^b |s> = amplitude |state>` for the `(a, b)` of `labels`,
     /// the representative first.
@@ -45,7 +45,7 @@ pub(crate) struct Orbit2 {
 /// The lookup tables of the projection over the states of the sector are
 /// built the first time an action on the block asks for them and kept
 /// from then on; a clone does not copy them.
-pub(crate) struct Orbit2Basis {
+pub(crate) struct OrbitBasis2D {
     /// The order of the translation `x`.
     pub(crate) lx: usize,
 
@@ -59,14 +59,14 @@ pub(crate) struct Orbit2Basis {
     pub(crate) ky: usize,
 
     /// The orbits held, in their order.
-    pub(crate) orbits: Vec<Orbit2>,
+    pub(crate) orbits: Vec<Orbit2D>,
 
     /// The lookup tables over the states of the sector, built on the
     /// first call of `tables`.
-    tables: OnceLock<Orbit2Tables>,
+    tables: OnceLock<OrbitTables2D>,
 }
 
-impl Orbit2Basis {
+impl OrbitBasis2D {
     /// The orbits the momentum `(2 pi kx / lx, 2 pi ky / ly)` holds on
     /// the `sector`.
     ///
@@ -83,17 +83,17 @@ impl Orbit2Basis {
         ly: usize,
         kx: usize,
         ky: usize,
-        orbits: Vec<Orbit2>,
+        orbits: Vec<Orbit2D>,
         sector: &Sector,
-    ) -> Result<Orbit2Basis, Error> {
+    ) -> Result<OrbitBasis2D, Error> {
         if lx == 0 || ly == 0 || kx >= lx || ky >= ly {
             return Err(Error::InvalidInput(format!(
-                "Orbit2Basis::new: the momentum ({kx}, {ky}) is not below the orders ({lx}, {ly})"
+                "OrbitBasis2D::new: the momentum ({kx}, {ky}) is not below the orders ({lx}, {ly})"
             )));
         }
         let group = lx.checked_mul(ly).ok_or_else(|| {
             Error::InvalidInput(format!(
-                "Orbit2Basis::new: the orders {lx} and {ly} do not fit a usize"
+                "OrbitBasis2D::new: the orders {lx} and {ly} do not fit a usize"
             ))
         })?;
         let dim = sector.len();
@@ -106,13 +106,13 @@ impl Orbit2Basis {
             let period = orbit.path.len();
             if period == 0 || !group.is_multiple_of(period) {
                 return Err(Error::InvalidInput(format!(
-                    "Orbit2Basis::new: the orbit {a} has the period {period}, which does not \
+                    "OrbitBasis2D::new: the orbit {a} has the period {period}, which does not \
                      divide the order {group} of the group"
                 )));
             }
             if orbit.labels.len() != period {
                 return Err(Error::InvalidInput(format!(
-                    "Orbit2Basis::new: the orbit {a} has {} labels for {period} members",
+                    "OrbitBasis2D::new: the orbit {a} has {} labels for {period} members",
                     orbit.labels.len()
                 )));
             }
@@ -120,14 +120,14 @@ impl Orbit2Basis {
             for &(i, j) in &orbit.labels {
                 if i as usize >= lx || j as usize >= ly {
                     return Err(Error::InvalidInput(format!(
-                        "Orbit2Basis::new: the label ({i}, {j}) of the orbit {a} is not below the \
+                        "OrbitBasis2D::new: the label ({i}, {j}) of the orbit {a} is not below the \
                          orders ({lx}, {ly})"
                     )));
                 }
                 let element = i as usize * ly + j as usize;
                 if named[element] {
                     return Err(Error::InvalidInput(format!(
-                        "Orbit2Basis::new: the label ({i}, {j}) appears twice in the orbit {a}"
+                        "OrbitBasis2D::new: the label ({i}, {j}) appears twice in the orbit {a}"
                     )));
                 }
                 named[element] = true;
@@ -136,20 +136,20 @@ impl Orbit2Basis {
             for &(i, j, sign) in &orbit.stabilizer {
                 if i as usize >= lx || j as usize >= ly {
                     return Err(Error::InvalidInput(format!(
-                        "Orbit2Basis::new: the element ({i}, {j}) of the stabilizer of the orbit \
+                        "OrbitBasis2D::new: the element ({i}, {j}) of the stabilizer of the orbit \
                          {a} is not below the orders ({lx}, {ly})"
                     )));
                 }
                 if sign != 1.0 && sign != -1.0 {
                     return Err(Error::InvalidInput(format!(
-                        "Orbit2Basis::new: the stabilizer sign {sign} of the orbit {a} is not +1 \
+                        "OrbitBasis2D::new: the stabilizer sign {sign} of the orbit {a} is not +1 \
                          or -1"
                     )));
                 }
                 let element = i as usize * ly + j as usize;
                 if elements[element] {
                     return Err(Error::InvalidInput(format!(
-                        "Orbit2Basis::new: the element ({i}, {j}) appears twice in the stabilizer \
+                        "OrbitBasis2D::new: the element ({i}, {j}) appears twice in the stabilizer \
                          of the orbit {a}"
                     )));
                 }
@@ -157,32 +157,32 @@ impl Orbit2Basis {
             }
             if !Self::holds(orbit, lx, ly, kx, ky)? {
                 return Err(Error::InvalidInput(format!(
-                    "Orbit2Basis::new: the momentum ({kx}, {ky}) does not hold the orbit {a} of \
+                    "OrbitBasis2D::new: the momentum ({kx}, {ky}) does not hold the orbit {a} of \
                      the period {period}"
                 )));
             }
             for &(position, amplitude) in &orbit.path {
                 if position >= dim || position >= u32::MAX as usize {
                     return Err(Error::InvalidInput(format!(
-                        "Orbit2Basis::new: the orbit {a} names the position {position}, outside \
+                        "OrbitBasis2D::new: the orbit {a} names the position {position}, outside \
                          the sector or from u32::MAX on"
                     )));
                 }
                 if seen[position] {
                     return Err(Error::InvalidInput(format!(
-                        "Orbit2Basis::new: the position {position} lies in two orbits"
+                        "OrbitBasis2D::new: the position {position} lies in two orbits"
                     )));
                 }
                 seen[position] = true;
                 if amplitude.im != 0.0 || (amplitude.re != 1.0 && amplitude.re != -1.0) {
                     return Err(Error::InvalidInput(format!(
-                        "Orbit2Basis::new: the amplitude {amplitude} of the position {position} is \
+                        "OrbitBasis2D::new: the amplitude {amplitude} of the position {position} is \
                          not +1 or -1"
                     )));
                 }
             }
         }
-        Ok(Orbit2Basis {
+        Ok(OrbitBasis2D {
             lx,
             ly,
             kx,
@@ -202,7 +202,7 @@ impl Orbit2Basis {
     /// Returns `Error::InvalidInput` when the congruence does not fit a
     /// `u64`.
     pub(crate) fn holds(
-        orbit: &Orbit2,
+        orbit: &Orbit2D,
         lx: usize,
         ly: usize,
         kx: usize,
@@ -214,7 +214,7 @@ impl Orbit2Basis {
             .and_then(|group| group.checked_mul(2))
             .ok_or_else(|| {
                 Error::InvalidInput(format!(
-                    "Orbit2Basis::holds: the orders {lx} and {ly} do not fit the congruence"
+                    "OrbitBasis2D::holds: the orders {lx} and {ly} do not fit the congruence"
                 ))
             })?;
         for &(a, b, sign) in &orbit.stabilizer {
@@ -230,7 +230,7 @@ impl Orbit2Basis {
                 .and_then(|n| n.checked_mul(2))
             else {
                 return Err(Error::InvalidInput(format!(
-                    "Orbit2Basis::holds: the element ({a}, {b}) does not fit the congruence"
+                    "OrbitBasis2D::holds: the element ({a}, {b}) does not fit the congruence"
                 )));
             };
             let wanted = if sign < 0.0 { modulus / 2 } else { 0 };
@@ -243,7 +243,7 @@ impl Orbit2Basis {
 
     /// The lookup tables over the `dim` states of the sector, built on
     /// the first call and kept from then on.
-    pub(crate) fn tables(&self, dim: usize) -> &Orbit2Tables {
+    pub(crate) fn tables(&self, dim: usize) -> &OrbitTables2D {
         self.tables.get_or_init(|| {
             let mut members = Vec::with_capacity(self.orbits.len());
             let mut orbit_of = vec![u32::MAX; dim];
@@ -261,7 +261,7 @@ impl Orbit2Basis {
                 }
                 members.push(path);
             }
-            Orbit2Tables {
+            OrbitTables2D {
                 members,
                 orbit_of,
                 coefficient,
@@ -292,7 +292,7 @@ impl Orbit2Basis {
 
     /// The entry of the transform for the member `r` of the `orbit`:
     /// `p^(-1/2) A_r e^{-i k . (a_r, b_r)}`.
-    fn entry(orbit: &Orbit2, r: usize, lx: usize, ly: usize, kx: usize, ky: usize) -> Complex {
+    fn entry(orbit: &Orbit2D, r: usize, lx: usize, ly: usize, kx: usize, ky: usize) -> Complex {
         let (a, b) = orbit.labels[r];
         let angle =
             TAU * (kx as f64 * f64::from(a) / lx as f64 + ky as f64 * f64::from(b) / ly as f64);
@@ -303,11 +303,11 @@ impl Orbit2Basis {
     }
 }
 
-impl Clone for Orbit2Basis {
+impl Clone for OrbitBasis2D {
     /// The orbits are copied, the lookup tables are not: a clone builds
     /// them again when asked for.
-    fn clone(&self) -> Orbit2Basis {
-        Orbit2Basis {
+    fn clone(&self) -> OrbitBasis2D {
+        OrbitBasis2D {
             lx: self.lx,
             ly: self.ly,
             kx: self.kx,
@@ -318,7 +318,7 @@ impl Clone for Orbit2Basis {
     }
 }
 
-impl PartialEq for Orbit2Basis {
+impl PartialEq for OrbitBasis2D {
     /// Two bases are equal when their orders, their momenta and their
     /// orbits are.
     fn eq(&self, other: &Self) -> bool {
@@ -332,7 +332,7 @@ impl PartialEq for Orbit2Basis {
 
 /// The lookup tables of the orbits a momentum holds over the states of
 /// the sector, twenty bytes per state.
-pub(crate) struct Orbit2Tables {
+pub(crate) struct OrbitTables2D {
     /// `members[a]`: the positions of the members of the orbit `a` in the
     /// sector, in the order of `orbits[a].path`.
     pub(crate) members: Vec<Vec<u32>>,
@@ -347,7 +347,7 @@ pub(crate) struct Orbit2Tables {
     pub(crate) coefficient: Vec<Complex>,
 }
 
-impl Orbit2Tables {
+impl OrbitTables2D {
     /// Memory of the tables, in bytes, by the capacity of their
     /// allocations.
     pub(crate) fn bytes(&self) -> usize {
@@ -374,7 +374,7 @@ mod tests {
     /// lookup tables, and `into_dense` gives the dense projection. An
     /// orbit of the period `2` whose stabilizer carries the sign `-1` is
     /// held by the momentum that holds it and refused by one that does
-    /// not. Data that is not canonical is refused by `Orbit2Basis::new`.
+    /// not. Data that is not canonical is refused by `OrbitBasis2D::new`.
     #[test]
     fn the_projection_is_lazy_and_its_bad_data_is_refused() {
         let lattice = Lattice::square(2, 2, [true; 2]).expect("lattice");
@@ -409,8 +409,8 @@ mod tests {
         assert!(matches!(dense.kind, Kind::Dense(_)));
         assert_eq!(dense.len(), 4);
 
-        let refused = |lx: usize, kx: usize, ky: usize, orbits: Vec<Orbit2>, fragment: &str| {
-            match Orbit2Basis::new(lx, 2, kx, ky, orbits, &sector) {
+        let refused = |lx: usize, kx: usize, ky: usize, orbits: Vec<Orbit2D>, fragment: &str| {
+            match OrbitBasis2D::new(lx, 2, kx, ky, orbits, &sector) {
                 Err(Error::InvalidInput(message)) => {
                     assert!(message.contains(fragment), "{message}")
                 }
@@ -418,7 +418,7 @@ mod tests {
                 Ok(_) => panic!("{fragment}: the orbits are accepted"),
             }
         };
-        let changed = |change: fn(&mut Vec<Orbit2>)| -> Vec<Orbit2> {
+        let changed = |change: fn(&mut Vec<Orbit2D>)| -> Vec<Orbit2D> {
             let mut orbits = canonical.clone();
             change(&mut orbits);
             orbits
@@ -429,7 +429,7 @@ mod tests {
         short[0].path.truncate(2);
         short[0].labels = vec![(0, 0), (1, 0)];
         short[0].stabilizer = vec![(0, 0, 1.0), (1, 0, -1.0)];
-        let held = Orbit2Basis::new(2, 2, 1, 0, short.clone(), &sector).expect("the short orbit");
+        let held = OrbitBasis2D::new(2, 2, 1, 0, short.clone(), &sector).expect("the short orbit");
         let read = Projection::structured(sector.clone(), Kind::Orbits2(Box::new(held)));
         assert_eq!(read.len(), 4);
 

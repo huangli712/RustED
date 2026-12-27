@@ -7,7 +7,7 @@
 
 use crate::blocks::Projection;
 use crate::error::Error;
-use crate::hilbert::Sector;
+use crate::hilbert::{Sector, Space};
 
 /// The basis of a block.
 #[derive(Clone, Debug, PartialEq)]
@@ -57,18 +57,22 @@ pub(crate) fn check_block(block: &BlockBasis, caller: &str) -> Result<(), Error>
     Ok(())
 }
 
-/// Check that every block of `blocks` holds a state, the first one that
-/// does not named by its position.
+/// Validate the full list before selecting any blocks for a shard.
 ///
 /// # Errors
-/// Returns `Error::InvalidInput` when a block of `blocks` holds no state.
-pub(crate) fn check_blocks(blocks: &[BlockBasis], caller: &str) -> Result<(), Error> {
+/// Returns `Error::InvalidInput` for an empty block or a foreign sector.
+pub(crate) fn check_blocks(
+    space: &Space,
+    blocks: &[BlockBasis],
+    caller: &str,
+) -> Result<(), Error> {
     for (b, block) in blocks.iter().enumerate() {
         if block.is_empty() {
             return Err(Error::InvalidInput(format!(
                 "{caller}: the block {b} holds no state"
             )));
         }
+        block.sector().check_space(space, caller)?;
     }
     Ok(())
 }
@@ -76,14 +80,14 @@ pub(crate) fn check_blocks(blocks: &[BlockBasis], caller: &str) -> Result<(), Er
 /// Check that the `sector` holds a state, for the `caller`.
 ///
 /// # Errors
-/// Returns `Error::InvalidInput` when the sector holds no state.
-pub(crate) fn check_sector(sector: &Sector, caller: &str) -> Result<(), Error> {
+/// Returns `Error::InvalidInput` for an empty or foreign sector.
+pub(crate) fn check_sector(space: &Space, sector: &Sector, caller: &str) -> Result<(), Error> {
     if sector.is_empty() {
         return Err(Error::InvalidInput(format!(
             "{caller}: the sector holds no state"
         )));
     }
-    Ok(())
+    sector.check_space(space, caller)
 }
 
 #[cfg(test)]
@@ -93,7 +97,7 @@ mod tests {
     use fir::linalg::DenseMat;
 
     use crate::error::Error;
-    use crate::hilbert::{Charge, Factor, Space, Spin};
+    use crate::hilbert::{Charge, Factor, Spin};
 
     /// A space of two fermions.
     fn space() -> Space {
@@ -153,15 +157,24 @@ mod tests {
         );
         check_block(&held, "entry").expect("a state");
         refused(
-            check_blocks(&[held.clone(), BlockBasis::Fock(empty.clone())], "entry"),
+            check_blocks(
+                &space,
+                &[held.clone(), BlockBasis::Fock(empty.clone())],
+                "entry",
+            ),
             "entry: the block 1 holds no state",
         );
-        check_blocks(std::slice::from_ref(&held), "entry").expect("a state");
-        check_blocks(&[], "entry").expect("no block");
+        check_blocks(&space, std::slice::from_ref(&held), "entry").expect("a state");
+        check_blocks(&space, &[], "entry").expect("no block");
         refused(
-            check_sector(&empty, "entry"),
+            check_sector(&space, &empty, "entry"),
             "entry: the sector holds no state",
         );
-        check_sector(&full, "entry").expect("a state");
+        check_sector(&space, &full, "entry").expect("a state");
+        let other = Space::new(vec![Factor::Spin { site: 0, s2: 3 }]).expect("spin");
+        assert!(matches!(
+            check_blocks(&other, &[held], "entry"),
+            Err(Error::InvalidInput(_))
+        ));
     }
 }

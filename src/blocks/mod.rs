@@ -10,8 +10,9 @@
 mod block;
 mod image;
 mod orbit;
-mod orbit2d;
+mod orbit_2d;
 mod projection;
+mod transform;
 
 pub use block::BlockBasis;
 pub use image::Parity;
@@ -19,8 +20,12 @@ pub use projection::Projection;
 
 pub(crate) use image::ImageBasis;
 pub(crate) use orbit::{Orbit, OrbitBasis, OrbitTables};
-pub(crate) use orbit2d::{Orbit2, Orbit2Basis};
+pub(crate) use orbit_2d::{Orbit2D, OrbitBasis2D};
 pub(crate) use projection::Kind;
+pub(crate) use transform::Transform;
+
+pub(crate) use transform::PARALLEL_ROWS;
 
 pub(crate) use block::{check_block, check_blocks, check_sector};
 pub(crate) use image::{columns, filled};
+pub(crate) use transform::orbit_coefficient;
