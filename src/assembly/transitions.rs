@@ -9,6 +9,8 @@
 #[cfg(test)]
 use std::cell::Cell;
 
+use std::collections::BTreeMap;
+
 #[cfg(test)]
 use std::mem::size_of;
 
@@ -17,7 +19,7 @@ use fir::linalg::DenseMat;
 
 use crate::assembly::storage_plan::Outside;
 use crate::assembly::{Entry, TransitionTable};
-use crate::blocks::BlockBasis;
+use crate::blocks::{BlockBasis, BlockColumns};
 use crate::dense::MatrixExt;
 use crate::error::Error;
 use crate::hilbert::{Factor, Sector, Space};
@@ -26,7 +28,7 @@ use crate::operators::{Elem, Expr};
 use crate::budget::DENSE_BUDGET;
 
 use crate::assembly::apply_term;
-use crate::assembly::table::merge;
+use crate::assembly::table::{merge, merge_outside};
 use crate::blocks::{check_block, check_sector};
 use crate::budget::{dense, ensure};
 use crate::dense::hermiticity;
@@ -70,6 +72,31 @@ impl Expr {
         inside: usize,
         outside: usize,
     ) -> Result<TransitionTable, Error> {
+        self.transitions_from(space, from, to, t, (inside, outside), None)
+    }
+
+    /// A projected source can cancel a transition even when each of its
+    /// contributing Fock states individually leaves the target sector.
+    pub(crate) fn transitions_on_block(
+        &self,
+        space: &Space,
+        basis: &BlockBasis,
+        from: &Sector,
+        to: &Sector,
+        t: f64,
+    ) -> Result<TransitionTable, Error> {
+        self.transitions_from(space, from, to, t, (0, 0), Some(basis))
+    }
+
+    fn transitions_from(
+        &self,
+        space: &Space,
+        from: &Sector,
+        to: &Sector,
+        t: f64,
+        (inside, outside): (usize, usize),
+        basis: Option<&BlockBasis>,
+    ) -> Result<TransitionTable, Error> {
         check_sector(space, from, "Expr::transitions")?;
         check_sector(space, to, "Expr::transitions")?;
         if let Some(cached) = self.cached_transitions(space, from, to, t) {
@@ -78,8 +105,23 @@ impl Expr {
         check_expr(space, self)?;
         count_scan();
         let (entries, leaked) = self.scan(space, from, to, t, inside, outside)?;
-        for (col, _, sum) in merged_outside(leaked, outside) {
-            if sum != Complex::ZERO {
+        let leaked = merged_outside(leaked);
+        if let Some(&(col, _, _)) = leaked.first() {
+            let outside = if let Some(block @ BlockBasis::Projected(_)) = basis {
+                let columns = BlockColumns::new(block)?;
+                let mut sums = BTreeMap::new();
+                for (row, state, value) in leaked {
+                    columns.row(from.state(row), |j, z| {
+                        sums.entry((j, state))
+                            .or_insert_with(Carried::default)
+                            .add(value * z);
+                    });
+                }
+                sums.values().any(|sum| sum.value() != Complex::ZERO)
+            } else {
+                true
+            };
+            if outside {
                 return Err(Error::InvalidInput(format!(
                     "Expr::transitions: a term maps column {col} outside the target sector"
                 )));
@@ -279,10 +321,7 @@ pub(crate) fn leaking(space: &Space, sector: &Sector, exprs: &[Expr]) -> Result<
         let (_, more) = expr.scan(space, sector, sector, 0.0, 0, 0)?;
         outside.extend(more);
     }
-    Ok(merged_outside(outside, 0)
-        .into_iter()
-        .filter(|(_, _, sum)| *sum != Complex::ZERO)
-        .count())
+    Ok(merged_outside(outside).len())
 }
 
 impl Sector {
@@ -305,22 +344,10 @@ impl Sector {
     }
 }
 
-/// The applications `outside`, a `(column, target state, value)` each,
-/// sorted by `(column, target state)` with the applications of equal
-/// pairs summed: one `(column, target state, sum)` per pair, in a list
-/// reserved for `capacity` pairs.
-fn merged_outside(mut outside: Vec<Outside>, capacity: usize) -> Vec<Outside> {
-    outside.sort_by_key(|&(col, target, _)| (col, target));
-    let mut merged = Vec::with_capacity(capacity);
-    let mut first = 0;
-    while first < outside.len() {
-        let (col, target) = (outside[first].0, outside[first].1);
-        let last =
-            first + outside[first..].partition_point(|entry| entry.0 == col && entry.1 == target);
-        let sum = carried(outside[first..last].iter().map(|entry| entry.2));
-        merged.push((col, target, sum));
-        first = last;
-    }
+/// The surviving applications outside, summed by column and target state.
+fn merged_outside(mut outside: Vec<Outside>) -> Vec<Outside> {
+    let mut merged = Vec::new();
+    merge_outside(&mut outside, &mut merged);
     merged
 }
 
@@ -328,21 +355,35 @@ fn merged_outside(mut outside: Vec<Outside>, capacity: usize) -> Vec<Outside> {
 /// along, real and imaginary parts apart: a small value among large
 /// ones is not lost.
 pub(crate) fn carried(values: impl Iterator<Item = Complex>) -> Complex {
-    // `[sum, error]` of the real and of the imaginary part
-    let mut parts = [0.0f64; 4];
+    let mut sum = Carried::default();
     for z in values {
-        for (k, value) in [z.re, z.im].into_iter().enumerate() {
-            let (sum, error) = (parts[2 * k], parts[2 * k + 1]);
+        sum.add(z);
+    }
+    sum.value()
+}
+
+/// Independent running sums and rounding corrections for a complex entry.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Carried([[f64; 2]; 2]);
+
+impl Carried {
+    pub(super) fn add(&mut self, z: Complex) {
+        for (pair, value) in self.0.iter_mut().zip([z.re, z.im]) {
+            let sum = pair[0];
             let next = sum + value;
-            parts[2 * k + 1] = if sum.abs() >= value.abs() {
-                error + ((sum - next) + value)
+            pair[1] += if sum.abs() >= value.abs() {
+                (sum - next) + value
             } else {
-                error + ((value - next) + sum)
+                (value - next) + sum
             };
-            parts[2 * k] = next;
+            pair[0] = next;
         }
     }
-    Complex::new(parts[0] + parts[1], parts[2] + parts[3])
+
+    pub(super) fn value(self) -> Complex {
+        let [[re, re_error], [im, im_error]] = self.0;
+        Complex::new(re + re_error, im + im_error)
+    }
 }
 
 /// The transform of a projected block basis, `None` for a Fock block.
@@ -485,6 +526,47 @@ mod tests {
     fn block(space: &Space, expr: &Expr, k: usize, l: usize) -> DenseMat {
         expr.assemble(space, &sector(space, k), &sector(space, l), 0.0)
             .expect("assemble")
+    }
+
+    #[test]
+    fn the_same_carried_sum_decides_an_edge_and_a_leak() {
+        use crate::assembly::Action;
+        use crate::symmetry::{PartitionOpts, connected_components};
+
+        let (space, ids) = fermions(1);
+        let all = Sector::new(&space, &[]).expect("sector");
+        let vacuum = sector(&space, 0);
+        let op = Expr::from_terms(
+            [1e16, 1.0, -1e16]
+                .into_iter()
+                .map(|value| Term::new(Complex::from(value), vec![Elem::Create(ids[0])]))
+                .collect(),
+        );
+        let components = |sector: &Sector| {
+            connected_components(
+                &space,
+                std::slice::from_ref(sector),
+                &op,
+                &PartitionOpts::default(),
+            )
+        };
+        assert_eq!(
+            vacuum
+                .leaking(&space, std::slice::from_ref(&op))
+                .expect("leaks"),
+            1
+        );
+        assert!(matches!(components(&vacuum), Err(Error::InvalidInput(_))));
+        assert_eq!(components(&all).expect("components").len(), 1);
+        let table = op.transitions(&space, &all, &all, 0.0).expect("table");
+        assert_eq!(table.len(), 1);
+        assert_eq!(table.entries()[0].value, Complex::ONE);
+        let rows = Action::within(&space, &op, &all, false, DENSE_BUDGET, DENSE_BUDGET, false)
+            .expect("rows");
+        assert_eq!(
+            rows.apply(&[Complex::ONE, Complex::ZERO]).expect("image"),
+            [Complex::ZERO, Complex::ONE]
+        );
     }
 
     /// Add `src` into `dst` entry by entry.

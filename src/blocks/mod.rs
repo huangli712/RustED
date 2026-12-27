@@ -8,7 +8,9 @@
 //
 
 mod block;
+mod decomposition;
 mod image;
+mod layout;
 mod orbit;
 mod orbit_2d;
 mod projection;
@@ -18,11 +20,13 @@ pub use block::BlockBasis;
 pub use image::Parity;
 pub use projection::Projection;
 
+pub(crate) use decomposition::BlockDecomposition;
 pub(crate) use image::ImageBasis;
+pub(crate) use layout::BlockLayout;
 pub(crate) use orbit::{Orbit, OrbitBasis, OrbitTables};
 pub(crate) use orbit_2d::{Orbit2D, OrbitBasis2D};
-pub(crate) use projection::Kind;
-pub(crate) use transform::Transform;
+pub(crate) use projection::ProjectionRepr;
+pub(crate) use transform::{BlockColumns, Transform};
 
 pub(crate) use transform::PARALLEL_ROWS;
 

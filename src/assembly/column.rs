@@ -14,9 +14,11 @@ use crate::error::Error;
 use crate::hilbert::{Sector, Space, State};
 use crate::operators::Expr;
 
+use crate::assembly::compile;
 use crate::assembly::compile::chain;
-use crate::assembly::storage_plan::note;
-use crate::assembly::{carried, compile};
+use crate::assembly::storage_plan::{compilation_bytes, note};
+use crate::assembly::table::{merge_entries, merge_outside};
+use crate::budget::ensure;
 
 /// What the scan of the columns with the compiled terms counts: the
 /// applications landing inside and outside of the sector, and the
@@ -104,9 +106,21 @@ impl ColumnScan {
         self.merge();
     }
 
+    /// A jump to a disjoint sector must have no surviving entry in the
+    /// source sector. Its outgoing entries are already merged by state.
+    pub(super) fn departures(
+        &mut self,
+        source: &Sector,
+        terms: &[Compiled],
+        col: usize,
+    ) -> Option<&[Outside]> {
+        self.scan(source, terms, col);
+        self.merged.is_empty().then_some(&self.leaks)
+    }
+
     /// Whether any target outside survives the carried sum.
     fn leaks(&self) -> bool {
-        self.leaks.iter().any(|(_, _, sum)| *sum != Complex::ZERO)
+        !self.leaks.is_empty()
     }
 
     /// Merge the applications of the scanned column: the entries of
@@ -115,25 +129,8 @@ impl ColumnScan {
     /// summed per target state, as `Expr::transitions` sums them before
     /// it refuses a leak.
     fn merge(&mut self) {
-        self.entries.sort_by_key(|entry| entry.row);
-        self.merged.clear();
-        for entry in self.entries.iter().copied() {
-            match self.merged.last_mut() {
-                Some(last) if last.row == entry.row => last.value += entry.value,
-                _ => self.merged.push(entry),
-            }
-        }
-        self.merged.retain(|entry| entry.value != Complex::ZERO);
-        self.outside.sort_by_key(|&(_, target, _)| target);
-        self.leaks.clear();
-        let mut first = 0;
-        while first < self.outside.len() {
-            let (col, target) = (self.outside[first].0, self.outside[first].1);
-            let last = first + self.outside[first..].partition_point(|e| e.1 == target);
-            let sum = carried(self.outside[first..last].iter().map(|e| e.2));
-            self.leaks.push((col, target, sum));
-            first = last;
-        }
+        merge_entries(&mut self.entries, &mut self.merged);
+        merge_outside(&mut self.outside, &mut self.leaks);
     }
 }
 
@@ -166,6 +163,56 @@ impl Expr {
         }
         Ok(())
     }
+}
+
+/// For an outgoing jump, keep the first destination for target selection
+/// and the merged count for admission, without storing the full table.
+pub(super) enum FockImage {
+    Zero,
+    Inside,
+    Outside {
+        state: State,
+        count: usize,
+        terms: Vec<Compiled>,
+    },
+}
+
+pub(super) fn fock_image(
+    space: &Space,
+    sector: &Sector,
+    expr: &Expr,
+    peak: usize,
+) -> Result<FockImage, Error> {
+    if let Some(table) = expr.cached_transitions(space, sector, sector, 0.0) {
+        return Ok(if table.is_empty() {
+            FockImage::Zero
+        } else {
+            FockImage::Inside
+        });
+    }
+    ensure(compilation_bytes(expr, peak)?.2, peak)?;
+    let terms = compile(space, expr, 0.0)?;
+    let mut workspace = ColumnScan::new(terms.len());
+    let mut image = FockImage::Zero;
+    let mut first = None;
+    let mut count = 0usize;
+    for col in 0..sector.len() {
+        if !workspace.scan(sector, &terms, col).is_empty() {
+            image = FockImage::Inside;
+        }
+        if let Some(&(_, state, _)) = workspace.leaks.first() {
+            first.get_or_insert(state);
+            count = count.saturating_add(workspace.leaks.len());
+        }
+    }
+    Ok(match first {
+        Some(state) => FockImage::Outside {
+            state,
+            count,
+            terms,
+        },
+        None => image,
+    })
 }
 
 /// Scan the columns of the `sector` with the compiled `terms`, column by

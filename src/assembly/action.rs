@@ -17,7 +17,7 @@ use fir::sparse::Csr;
 
 use crate::assembly::Action;
 use crate::assembly::storage_plan::StorageBounds;
-use crate::blocks::{BlockBasis, Kind, Transform};
+use crate::blocks::{BlockBasis, ProjectionRepr, Transform};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space};
 use crate::operators::Expr;
@@ -395,7 +395,10 @@ impl<'a> Action<'a> {
             peak: peak_allowance,
             resident: resident_allowance,
         };
-        if !matches!(projection.kind(), Kind::Dense(_) | Kind::Empty) {
+        if !matches!(
+            projection.kind(),
+            ProjectionRepr::Dense(_) | ProjectionRepr::Empty
+        ) {
             // The lookup tables, then one mark per state for the check.
             let beside = projection
                 .lookup_bytes()
@@ -405,12 +408,12 @@ impl<'a> Action<'a> {
         }
         match projection.kind() {
             // a block without a state, which the check above refuses
-            Kind::Empty => Err(Error::InvalidInput(
+            ProjectionRepr::Empty => Err(Error::InvalidInput(
                 "Action::on_block: the block holds no state".to_owned(),
             )),
             // every state of the sector is held, and nothing is held
             // beside the compiled terms: the transform is borrowed
-            Kind::Dense(transform) => {
+            ProjectionRepr::Dense(transform) => {
                 let fock = compressed(space, expr, sector, None, check, allowances, 0)?;
                 Ok(Action::Transformed {
                     fock,
@@ -418,7 +421,7 @@ impl<'a> Action<'a> {
                     diagonal: OnceLock::new(),
                 })
             }
-            Kind::Orbits(orbits) => {
+            ProjectionRepr::Orbits(orbits) => {
                 let tables = orbits.tables(dim);
                 ensure(tables.bytes(), resident_allowance)?;
                 let held: Vec<bool> = tables.orbit_of.iter().map(|&a| a != u32::MAX).collect();
@@ -437,7 +440,7 @@ impl<'a> Action<'a> {
                     diagonal: OnceLock::new(),
                 })
             }
-            Kind::Orbits2(orbits) => {
+            ProjectionRepr::Orbits2(orbits) => {
                 let tables = orbits.tables(dim);
                 ensure(tables.bytes(), resident_allowance)?;
                 let held: Vec<bool> = tables.orbit_of.iter().map(|&a| a != u32::MAX).collect();
@@ -456,7 +459,7 @@ impl<'a> Action<'a> {
                     diagonal: OnceLock::new(),
                 })
             }
-            Kind::Images(images) => {
+            ProjectionRepr::Images(images) => {
                 let columns = images.columns();
                 ensure(images.columns_bytes(), resident_allowance)?;
                 let held: Vec<bool> = columns.iter().map(|&a| a != u32::MAX).collect();
@@ -591,7 +594,7 @@ mod tests {
 
     use crate::assembly::Allocations;
     use crate::assembly::column::ColumnScan;
-    use crate::blocks::{Kind, Parity, Projection};
+    use crate::blocks::{Parity, Projection, ProjectionRepr};
     use crate::hilbert::{Charge, Factor, FactorId, Spin};
     use crate::models::Heisenberg;
     use crate::operators::{Elem, Term};
@@ -1792,7 +1795,7 @@ mod tests {
         for (a, b) in back.iter().zip(&x) {
             assert!((*a - *b).abs() <= 1e-14, "{a} against {b}");
         }
-        if !matches!(projection.kind(), Kind::Dense(_)) {
+        if !matches!(projection.kind(), ProjectionRepr::Dense(_)) {
             assert!(
                 projection.dense.get().is_none(),
                 "the dense form was generated"
@@ -1851,18 +1854,18 @@ mod tests {
             };
             check_compressed(space, h, block, seed);
             match projection.kind() {
-                Kind::Orbits(_) => {
+                ProjectionRepr::Orbits(_) => {
                     momenta += 1;
                     check_compressed(space, &current, block, seed);
                 }
-                Kind::Images(_) => {
+                ProjectionRepr::Images(_) => {
                     parities += 1;
                     check_compressed(space, &exchange, block, seed);
                 }
-                Kind::Dense(_) => panic!("a dense block came out of `structured`"),
-                Kind::Empty => panic!("an empty block came out of `build_blocks`"),
+                ProjectionRepr::Dense(_) => panic!("a dense block came out of `structured`"),
+                ProjectionRepr::Empty => panic!("an empty block came out of `build_blocks`"),
                 // `build_blocks` does not build the blocks of two translations
-                Kind::Orbits2(_) => {
+                ProjectionRepr::Orbits2(_) => {
                     panic!("a block of two translations came out of `build_blocks`")
                 }
             }
@@ -1922,7 +1925,7 @@ mod tests {
                         continue;
                     }
                     if let BlockBasis::Projected(projection) = &block
-                        && let Kind::Orbits(basis) = projection.kind()
+                        && let ProjectionRepr::Orbits(basis) = projection.kind()
                     {
                         short |= basis.orbits.iter().any(|orbit| orbit.path.len() < sites);
                     }
@@ -1977,11 +1980,11 @@ mod tests {
                 let projection = translation.projection(k).expect("projection");
                 if projection.is_empty() {
                     // no orbit at this momentum: the empty projection
-                    assert!(matches!(projection.kind, Kind::Empty));
+                    assert!(matches!(projection.kind, ProjectionRepr::Empty));
                     assert_eq!(translation.dimension(k), 0);
                     continue;
                 }
-                let Kind::Orbits(basis) = projection.kind() else {
+                let ProjectionRepr::Orbits(basis) = projection.kind() else {
                     panic!("orbits");
                 };
                 let tables = basis.tables(dim);
@@ -2056,11 +2059,11 @@ mod tests {
                 let projection = symmetry.projection(parity).expect("projection");
                 if projection.is_empty() {
                     // no state of the eigenspace: the empty projection
-                    assert!(matches!(projection.kind, Kind::Empty));
+                    assert!(matches!(projection.kind, ProjectionRepr::Empty));
                     assert_eq!(symmetry.dimension(parity), 0);
                     continue;
                 }
-                let Kind::Images(basis) = projection.kind() else {
+                let ProjectionRepr::Images(basis) = projection.kind() else {
                     panic!("images");
                 };
                 let columns = basis.columns();
@@ -2235,7 +2238,7 @@ mod tests {
             matches!(
                 block,
                 BlockBasis::Projected(projection)
-                    if matches!(projection.kind(), Kind::Dense(_))
+                    if matches!(projection.kind(), ProjectionRepr::Dense(_))
                         && projection.from().len() == 400
                         && !projection.is_empty()
             )

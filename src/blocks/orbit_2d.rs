@@ -364,7 +364,7 @@ impl OrbitTables2D {
 mod tests {
     use super::*;
 
-    use crate::blocks::{Kind, Projection};
+    use crate::blocks::{Projection, ProjectionRepr};
     use crate::models::Lattice;
     use crate::symmetry::Translation2D;
     use crate::testing::{square, translations};
@@ -393,10 +393,10 @@ mod tests {
         );
         // a clone does not copy the lookup tables
         let copied = projection.clone();
-        let Kind::Orbits2(copy) = copied.kind() else {
+        let ProjectionRepr::Orbits2(copy) = copied.kind() else {
             panic!("the orbits of two translations");
         };
-        let Kind::Orbits2(basis) = projection.kind() else {
+        let ProjectionRepr::Orbits2(basis) = projection.kind() else {
             panic!("the orbits of two translations");
         };
         assert!(copy.tables.get().is_none());
@@ -406,7 +406,7 @@ mod tests {
         let canonical = basis.orbits.clone();
         // the dense projection
         let dense = projection.into_dense().expect("dense");
-        assert!(matches!(dense.kind, Kind::Dense(_)));
+        assert!(matches!(dense.kind, ProjectionRepr::Dense(_)));
         assert_eq!(dense.len(), 4);
 
         let refused = |lx: usize, kx: usize, ky: usize, orbits: Vec<Orbit2D>, fragment: &str| {
@@ -430,7 +430,7 @@ mod tests {
         short[0].labels = vec![(0, 0), (1, 0)];
         short[0].stabilizer = vec![(0, 0, 1.0), (1, 0, -1.0)];
         let held = OrbitBasis2D::new(2, 2, 1, 0, short.clone(), &sector).expect("the short orbit");
-        let read = Projection::structured(sector.clone(), Kind::Orbits2(Box::new(held)));
+        let read = Projection::structured(sector.clone(), ProjectionRepr::Orbits2(Box::new(held)));
         assert_eq!(read.len(), 4);
 
         // what is not canonical is refused

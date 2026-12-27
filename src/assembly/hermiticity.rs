@@ -22,6 +22,7 @@ use crate::assembly::HERMITICITY_TOLERANCE;
 
 use crate::assembly::compile::chain;
 use crate::assembly::storage_plan::{exceeded, threads};
+use crate::assembly::transitions::Carried;
 use crate::budget::ensure;
 
 /// The Hermiticity test of a range of columns: the worst violation and
@@ -207,15 +208,15 @@ fn worst_in(
                 continue;
             }
             let row = sector.state(entry.row);
-            let mut mirror = Complex::ZERO;
+            let mut mirror = Carried::default();
             for term in terms {
                 if let Some((target, amplitude)) = chain(&term.steps, row)
                     && target == column
                 {
-                    mirror += term.coef * Complex::from(amplitude);
+                    mirror.add(term.coef * Complex::from(amplitude));
                 }
             }
-            worst = worst.max((entry.value - mirror.conj()).abs());
+            worst = worst.max((entry.value - mirror.value().conj()).abs());
             squares.add(&entry.value);
         }
     }

@@ -10,6 +10,7 @@ use fir::complex::Complex;
 use crate::assembly::rows::FockRows;
 
 use crate::assembly::compile::chain;
+use crate::assembly::transitions::Carried;
 
 /// The diagonal of the operator compressed into a block: one pass of the
 /// row collection over the states held. For a row `r'` the terms of the
@@ -35,6 +36,7 @@ pub(super) fn compressed_diagonal(
         }
         let lifted = coefficient(row).conj();
         let state = sector.state(row);
+        let mut sum = Carried::default();
         for term in &fock.adjoint {
             let Some((target, amplitude)) = chain(&term.steps, state) else {
                 continue;
@@ -48,9 +50,10 @@ pub(super) fn compressed_diagonal(
                 && column(other) == a
             {
                 let value = term.coef * Complex::from(amplitude);
-                diagonal[a as usize] += (lifted * value.conj() * coefficient(other)).re;
+                sum.add(lifted * value.conj() * coefficient(other));
             }
         }
+        diagonal[a as usize] += sum.value().re;
     }
     diagonal
 }

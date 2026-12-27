@@ -23,7 +23,7 @@ use crate::budget::{dense, ensure};
 
 /// How the transform of a projection is held.
 #[derive(Clone)]
-pub(crate) enum Kind {
+pub(crate) enum ProjectionRepr {
     /// The dense matrix.
     Dense(DenseMat),
 
@@ -43,15 +43,15 @@ pub(crate) enum Kind {
     Empty,
 }
 
-impl Kind {
+impl ProjectionRepr {
     /// The number of columns held, zero for `Empty`.
     fn columns(&self) -> usize {
         match self {
-            Kind::Dense(matrix) => matrix.ncols(),
-            Kind::Orbits(basis) => basis.orbits.len(),
-            Kind::Orbits2(basis) => basis.orbits.len(),
-            Kind::Images(basis) => basis.dimension(),
-            Kind::Empty => 0,
+            ProjectionRepr::Dense(matrix) => matrix.ncols(),
+            ProjectionRepr::Orbits(basis) => basis.orbits.len(),
+            ProjectionRepr::Orbits2(basis) => basis.orbits.len(),
+            ProjectionRepr::Images(basis) => basis.dimension(),
+            ProjectionRepr::Empty => 0,
         }
     }
 }
@@ -71,7 +71,7 @@ pub struct Projection {
     pub(crate) from: Sector,
 
     /// The transform, or the data it is generated from.
-    pub(crate) kind: Kind,
+    pub(crate) kind: ProjectionRepr,
 
     /// The dense form of a structured projection, once generated.
     pub(crate) dense: OnceLock<DenseMat>,
@@ -96,7 +96,7 @@ impl Projection {
         }
         Ok(Projection {
             from,
-            kind: Kind::Dense(transform),
+            kind: ProjectionRepr::Dense(transform),
             dense: OnceLock::new(),
         })
     }
@@ -110,7 +110,7 @@ impl Projection {
         }
         Projection {
             from,
-            kind: Kind::Dense(DenseMat::identity(size)),
+            kind: ProjectionRepr::Dense(DenseMat::identity(size)),
             dense: OnceLock::new(),
         }
     }
@@ -121,7 +121,7 @@ impl Projection {
     pub(crate) fn empty(from: Sector) -> Projection {
         Projection {
             from,
-            kind: Kind::Empty,
+            kind: ProjectionRepr::Empty,
             dense: OnceLock::new(),
         }
     }
@@ -129,9 +129,9 @@ impl Projection {
     /// The projection of `from` whose transform the `kind` holds: a
     /// structured one, its dense form generated when asked for; a `kind`
     /// without a column gives the empty projection.
-    pub(crate) fn structured(from: Sector, kind: Kind) -> Projection {
+    pub(crate) fn structured(from: Sector, kind: ProjectionRepr) -> Projection {
         let kind = if kind.columns() == 0 {
-            Kind::Empty
+            ProjectionRepr::Empty
         } else {
             kind
         };
@@ -148,7 +148,7 @@ impl Projection {
     }
 
     /// How the transform is held.
-    pub(crate) fn kind(&self) -> &Kind {
+    pub(crate) fn kind(&self) -> &ProjectionRepr {
         &self.kind
     }
 
@@ -162,8 +162,8 @@ impl Projection {
     /// instead of the panic.
     pub fn transform(&self) -> &DenseMat {
         match &self.kind {
-            Kind::Dense(matrix) => matrix,
-            Kind::Empty => {
+            ProjectionRepr::Dense(matrix) => matrix,
+            ProjectionRepr::Empty => {
                 panic!("Projection::transform: the projection holds no column, `is_empty` tells")
             }
             _ => self.materialize().unwrap_or_else(|err| {
@@ -183,10 +183,10 @@ impl Projection {
     /// no transform, and `Error::CapacityExceeded` when the matrix to
     /// generate exceeds the budget of 2 GiB; nothing is allocated then.
     pub(crate) fn materialize(&self) -> Result<&DenseMat, Error> {
-        if let Kind::Dense(matrix) = &self.kind {
+        if let ProjectionRepr::Dense(matrix) = &self.kind {
             return Ok(matrix);
         }
-        if matches!(self.kind, Kind::Empty) {
+        if matches!(self.kind, ProjectionRepr::Empty) {
             return Err(without_column("materialize"));
         }
         if let Some(matrix) = self.dense.get() {
@@ -203,7 +203,7 @@ impl Projection {
     /// no transform, and `Error::CapacityExceeded` when the matrix to
     /// generate exceeds the budget of 2 GiB; nothing is allocated then.
     pub(crate) fn into_dense(mut self) -> Result<Projection, Error> {
-        if matches!(self.kind, Kind::Dense(_)) {
+        if matches!(self.kind, ProjectionRepr::Dense(_)) {
             return Ok(self);
         }
         let matrix = match self.dense.take() {
@@ -230,13 +230,13 @@ impl Projection {
     /// structured projection is not generated.
     pub(crate) fn held_states(&self) -> Vec<State> {
         let mut positions: Vec<usize> = match &self.kind {
-            Kind::Dense(matrix) => (0..self.from.len())
+            ProjectionRepr::Dense(matrix) => (0..self.from.len())
                 .filter(|&p| (0..matrix.ncols()).any(|k| matrix.get(p, k) != Complex::ZERO))
                 .collect(),
-            Kind::Orbits(basis) => basis.positions(),
-            Kind::Orbits2(basis) => basis.positions(),
-            Kind::Images(basis) => basis.positions(),
-            Kind::Empty => return Vec::new(),
+            ProjectionRepr::Orbits(basis) => basis.positions(),
+            ProjectionRepr::Orbits2(basis) => basis.positions(),
+            ProjectionRepr::Images(basis) => basis.positions(),
+            ProjectionRepr::Empty => return Vec::new(),
         };
         positions.sort_unstable();
         positions.dedup();
@@ -254,11 +254,11 @@ impl Projection {
         let rows = self.from.len();
         ensure(dense(rows, self.len(), 1), DENSE_BUDGET)?;
         Ok(match &self.kind {
-            Kind::Dense(matrix) => matrix.clone(),
-            Kind::Orbits(basis) => basis.transform(rows),
-            Kind::Orbits2(basis) => basis.transform(rows),
-            Kind::Images(basis) => basis.transform(rows),
-            Kind::Empty => return Err(without_column("into_dense")),
+            ProjectionRepr::Dense(matrix) => matrix.clone(),
+            ProjectionRepr::Orbits(basis) => basis.transform(rows),
+            ProjectionRepr::Orbits2(basis) => basis.transform(rows),
+            ProjectionRepr::Images(basis) => basis.transform(rows),
+            ProjectionRepr::Empty => return Err(without_column("into_dense")),
         })
     }
 }
@@ -280,12 +280,12 @@ impl fmt::Debug for Projection {
     /// with its dimension.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.kind {
-            Kind::Dense(matrix) => f
+            ProjectionRepr::Dense(matrix) => f
                 .debug_struct("Projection")
                 .field("from", &self.from)
                 .field("transform", matrix)
                 .finish(),
-            Kind::Orbits(basis) => write!(
+            ProjectionRepr::Orbits(basis) => write!(
                 f,
                 "Projection {{ from: {:?}, orbits: {} held at the momentum {} of the order {} }}",
                 self.from,
@@ -293,7 +293,7 @@ impl fmt::Debug for Projection {
                 basis.momentum,
                 basis.order
             ),
-            Kind::Orbits2(basis) => write!(
+            ProjectionRepr::Orbits2(basis) => write!(
                 f,
                 "Projection {{ from: {:?}, orbits: {} held at the momentum ({}, {}) of the orders ({}, {}) }}",
                 self.from,
@@ -303,14 +303,14 @@ impl fmt::Debug for Projection {
                 basis.lx,
                 basis.ly
             ),
-            Kind::Images(basis) => write!(
+            ProjectionRepr::Images(basis) => write!(
                 f,
                 "Projection {{ from: {:?}, images: a projection of the dimension {} onto the eigenspace of the parity {:?} }}",
                 self.from,
                 basis.dimension(),
                 basis.parity
             ),
-            Kind::Empty => write!(f, "Projection {{ from: {:?}, empty }}", self.from),
+            ProjectionRepr::Empty => write!(f, "Projection {{ from: {:?}, empty }}", self.from),
         }
     }
 }
@@ -322,11 +322,11 @@ impl PartialEq for Projection {
     fn eq(&self, other: &Self) -> bool {
         self.from == other.from
             && match (&self.kind, &other.kind) {
-                (Kind::Dense(a), Kind::Dense(b)) => a == b,
-                (Kind::Orbits(a), Kind::Orbits(b)) => a == b,
-                (Kind::Orbits2(a), Kind::Orbits2(b)) => a == b,
-                (Kind::Images(a), Kind::Images(b)) => a == b,
-                (Kind::Empty, Kind::Empty) => true,
+                (ProjectionRepr::Dense(a), ProjectionRepr::Dense(b)) => a == b,
+                (ProjectionRepr::Orbits(a), ProjectionRepr::Orbits(b)) => a == b,
+                (ProjectionRepr::Orbits2(a), ProjectionRepr::Orbits2(b)) => a == b,
+                (ProjectionRepr::Images(a), ProjectionRepr::Images(b)) => a == b,
+                (ProjectionRepr::Empty, ProjectionRepr::Empty) => true,
                 _ => false,
             }
     }
@@ -377,16 +377,21 @@ mod tests {
         for parity in [Parity::Even, Parity::Odd] {
             let basis = images(&all, parity);
             let dense = Projection::new(all.clone(), basis.transform(all.len())).expect("dense");
-            let structured = Projection::structured(all.clone(), Kind::Images(Box::new(basis)));
-            let same =
-                Projection::structured(all.clone(), Kind::Images(Box::new(images(&all, parity))));
+            let structured =
+                Projection::structured(all.clone(), ProjectionRepr::Images(Box::new(basis)));
+            let same = Projection::structured(
+                all.clone(),
+                ProjectionRepr::Images(Box::new(images(&all, parity))),
+            );
             let other = if parity == Parity::Even {
                 Parity::Odd
             } else {
                 Parity::Even
             };
-            let other =
-                Projection::structured(all.clone(), Kind::Images(Box::new(images(&all, other))));
+            let other = Projection::structured(
+                all.clone(),
+                ProjectionRepr::Images(Box::new(images(&all, other))),
+            );
             assert_eq!(structured, same);
             assert_ne!(structured, other);
             assert_ne!(structured, dense);
@@ -409,8 +414,10 @@ mod tests {
         let one = Sector::new(&three(), &[Charge::NFermion(1)]).expect("sector");
         let basis = particle(&one, 3, 1);
         let dense = Projection::new(one.clone(), basis.transform(one.len())).expect("dense");
-        let structured =
-            Projection::structured(one.clone(), Kind::Orbits(Box::new(particle(&one, 3, 1))));
+        let structured = Projection::structured(
+            one.clone(),
+            ProjectionRepr::Orbits(Box::new(particle(&one, 3, 1))),
+        );
         assert_ne!(structured, dense);
         assert_eq!(*structured.transform(), *dense.transform());
         assert_eq!(structured.len(), 1);
@@ -431,7 +438,7 @@ mod tests {
         let all = Sector::new(&three(), &[]).expect("sector");
         let projection = Projection::structured(
             all.clone(),
-            Kind::Images(Box::new(images(&all, Parity::Even))),
+            ProjectionRepr::Images(Box::new(images(&all, Parity::Even))),
         );
         assert!(!projection.is_empty());
         assert_eq!(projection.len(), 4);
@@ -464,7 +471,7 @@ mod tests {
         let image: Vec<usize> = (0..dim).map(|s| s ^ 1).collect();
         let basis =
             ImageBasis::new(Parity::Even, image, vec![Complex::ONE; dim], &sector).expect("images");
-        let projection = Projection::structured(sector, Kind::Images(Box::new(basis)));
+        let projection = Projection::structured(sector, ProjectionRepr::Images(Box::new(basis)));
         let need = dense(dim, projection.len(), 1);
         assert!(need > DENSE_BUDGET);
         assert_eq!(
@@ -512,16 +519,19 @@ mod tests {
         // is empty
         let odd = ImageBasis::new(Parity::Odd, vec![0], vec![Complex::ONE], &one).expect("images");
         assert_eq!(odd.dimension(), 0);
-        let empty = Projection::structured(one.clone(), Kind::Images(Box::new(odd)));
-        assert!(matches!(empty.kind, Kind::Empty));
+        let empty = Projection::structured(one.clone(), ProjectionRepr::Images(Box::new(odd)));
+        assert!(matches!(empty.kind, ProjectionRepr::Empty));
         let orbits = OrbitBasis::new(3, 1, Vec::new(), &one).expect("orbits");
         assert!(matches!(
-            Projection::structured(one.clone(), Kind::Orbits(Box::new(orbits))).kind,
-            Kind::Empty
+            Projection::structured(one.clone(), ProjectionRepr::Orbits(Box::new(orbits))).kind,
+            ProjectionRepr::Empty
         ));
         let void = Sector::new(&three(), &[Charge::NFermion(4)]).expect("sector");
         assert!(void.is_empty());
-        assert!(matches!(Projection::identity(void).kind, Kind::Empty));
+        assert!(matches!(
+            Projection::identity(void).kind,
+            ProjectionRepr::Empty
+        ));
         // what it holds and what it gives
         assert!(empty.is_empty());
         assert_eq!(empty.len(), 0);

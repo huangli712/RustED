@@ -12,6 +12,7 @@ mod block_transition;
 mod builder;
 mod column;
 mod compile;
+mod coverage;
 mod hamiltonian;
 mod hermiticity;
 mod import;
@@ -28,6 +29,7 @@ pub use transitions::to_dense;
 
 pub(crate) use action_repr::Action;
 pub(crate) use block_transition::BlockTransition;
+pub(crate) use coverage::{Image, LEFT, relative_residual};
 pub(crate) use hamiltonian::{BlockHamiltonian, HamiltonianCache};
 
 pub(crate) use transitions::HERMITICITY_TOLERANCE;

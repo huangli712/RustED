@@ -21,6 +21,7 @@ use crate::hilbert::Sector;
 use crate::assembly::storage_plan::ROWS;
 
 use crate::assembly::compile::chain;
+use crate::assembly::transitions::Carried;
 
 /// An operator applied row by row on the Fock states of a `sector`: the
 /// adjoint of the operator compiled, applied to the state of every row.
@@ -62,15 +63,15 @@ impl FockRows<'_> {
             (0..self.sector.len())
                 .map(|row| {
                     let state = self.sector.state(row);
-                    let mut sum = Complex::ZERO;
+                    let mut sum = Carried::default();
                     for term in &self.adjoint {
                         if let Some((target, amplitude)) = chain(&term.steps, state)
                             && target == state
                         {
-                            sum += (term.coef * Complex::from(amplitude)).conj();
+                            sum.add((term.coef * Complex::from(amplitude)).conj());
                         }
                     }
-                    sum.re
+                    sum.value().re
                 })
                 .collect()
         })
@@ -109,7 +110,7 @@ impl FockRows<'_> {
         for (offset, out) in y.iter_mut().enumerate() {
             let row = first + offset;
             let state = self.sector.state(row);
-            let mut sum = Complex::ZERO;
+            let mut sum = Carried::default();
             for term in &self.adjoint {
                 let Some((target, amplitude)) = chain(&term.steps, state) else {
                     continue;
@@ -124,9 +125,9 @@ impl FockRows<'_> {
                 } else {
                     continue;
                 };
-                sum += (term.coef * Complex::from(amplitude)).conj() * x[column];
+                sum.add((term.coef * Complex::from(amplitude)).conj() * x[column]);
             }
-            *out = sum;
+            *out = sum.value();
         }
     }
 }

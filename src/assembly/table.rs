@@ -9,6 +9,8 @@
 use fir::complex::Complex;
 use fir::sparse::Csr;
 
+use crate::assembly::carried;
+use crate::assembly::storage_plan::Outside;
 use crate::operators::cache::{Entry, TransitionTable};
 
 impl TransitionTable {
@@ -77,16 +79,50 @@ impl TransitionTable {
 
 /// Sort the entries by `(col, row)` and merge equal positions.
 pub(super) fn merge(mut entries: Vec<Entry>) -> TransitionTable {
-    entries.sort_by_key(|entry| (entry.col, entry.row));
-    let mut merged: Vec<Entry> = Vec::with_capacity(entries.len());
-    for entry in entries {
-        match merged.last_mut() {
-            Some(last) if last.col == entry.col && last.row == entry.row => {
-                last.value += entry.value;
-            }
-            _ => merged.push(entry),
+    let mut merged = Vec::new();
+    merge_entries(&mut entries, &mut merged);
+    TransitionTable { entries: merged }
+}
+
+pub(super) fn merge_entries(entries: &mut [Entry], merged: &mut Vec<Entry>) {
+    merge_by(
+        entries,
+        merged,
+        |e| ((e.col, e.row), e.value),
+        |(col, row), value| Entry { col, row, value },
+    );
+}
+
+pub(super) fn merge_outside(entries: &mut [Outside], merged: &mut Vec<Outside>) {
+    merge_by(
+        entries,
+        merged,
+        |&(col, state, value)| ((col, state), value),
+        |(col, state), value| (col, state, value),
+    );
+}
+
+/// Preserve term order for each destination. Changing the sector must
+/// never change whether the very same entry survives cancellation.
+fn merge_by<T, K: Ord>(
+    entries: &mut [T],
+    merged: &mut Vec<T>,
+    unpack: impl Fn(&T) -> (K, Complex),
+    pack: impl Fn(K, Complex) -> T,
+) {
+    entries.sort_by_key(|e| unpack(e).0);
+    merged.clear();
+    // Reserve only after the stable sort releases its temporary buffer.
+    merged.reserve_exact(entries.len());
+    for group in entries.chunk_by(|a, b| unpack(a).0 == unpack(b).0) {
+        let (key, first) = unpack(&group[0]);
+        let value = if group.len() == 1 {
+            first
+        } else {
+            carried(group.iter().map(|e| unpack(e).1))
+        };
+        if value != Complex::ZERO {
+            merged.push(pack(key, value));
         }
     }
-    merged.retain(|entry| entry.value != Complex::ZERO);
-    TransitionTable { entries: merged }
 }
