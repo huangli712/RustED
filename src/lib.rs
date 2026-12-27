@@ -68,16 +68,17 @@
 //!   symmetries of a Hamiltonian into blocks.
 //! * The solvers: `krylov` provides iterative eigensolvers, resolvents
 //!   and propagators, `diagonalization` full and partial block spectra,
-//!   and `sampling` shared plans for Krylov spectra and estimators.
+//!   and `sampling` start vectors, admission, shards and statistics.
 //! * States and evolution: `thermal` builds thermal states and estimates
 //!   thermodynamic quantities, `entanglement` computes reduced density
-//!   matrices and entropies, and `realtime` propagates states and operators.
+//!   matrices and entropies, and `realtime` propagates states and operators
+//!   and evaluates two-time correlations.
 //! * Spectra and observables: the internal `spectral` module provides
 //!   transition links, thermal weights and Lehmann kernels. `greens`
 //!   computes single-particle Green's functions, `correlation` multi-time,
-//!   multi-particle and spin correlations, `response` susceptibilities
-//!   and linear and nonlinear responses, `dynamics` dynamical spectra and
-//!   out-of-time-order correlators, `transport` currents, conductivity and
+//!   multi-particle, spin and out-of-time-order correlations, `response`
+//!   susceptibilities and linear and nonlinear responses, `dynamics`
+//!   dynamical spectra, `transport` currents, conductivity and
 //!   high harmonics, and `xray` X-ray spectra.
 //! * The self-consistent loop: `impurity` the impurity solvers and
 //!   `dmft` the mean-field loop.
@@ -97,8 +98,7 @@ pub mod atomic;
 /// occupation-number sectors.
 pub mod hilbert;
 
-/// The star bath of an impurity: the discretization of a hybridization
-/// function.
+/// Chain and matrix star baths from discretized hybridization functions.
 pub mod bath;
 
 /// The bases of the blocks a symmetry cuts a Fock sector into: a
@@ -110,10 +110,10 @@ pub mod blocks;
 /// checked against.
 pub mod budget;
 
-/// Multi-particle and multi-time correlations, vertices, spin and scattering operators.
+/// Multi-particle, multi-time, spin and out-of-time-order correlations and vertices.
 pub mod correlation;
 
-/// Dynamical spectra at zero, low and finite temperature, and out-of-time-order correlators.
+/// Dynamical spectra at zero, low and finite temperature.
 pub mod dynamics;
 
 /// Linear and nonlinear responses and bosonic susceptibilities.
@@ -163,19 +163,18 @@ pub mod lineshape;
 /// Holstein, Kondo and spin-boson models.
 pub mod models;
 
-/// Operator expressions, normal ordering and spin and Coulomb operators.
+/// Operator expressions, normal ordering, spin, Coulomb and scattering operators.
 pub mod operators;
 
 /// Application to Fock states, transition tables and block matrices.
 pub mod assembly;
 
-/// Real-time evolution of states and operators, quenches, drives and
-/// the Floquet spectrum.
+/// Real-time evolution of states and operators, two-time correlations,
+/// quenches, drives and the Floquet spectrum.
 pub mod realtime;
 
-/// The Krylov spectra taken from start vectors: the plan of a call that
-/// the spectra and the samplers share, its blocks, budgets, jumps, parts,
-/// estimates and the types of the call.
+/// Start vectors, sample and workspace admission, shard validation and
+/// statistical estimates.
 pub mod sampling;
 
 /// The operations RustED adds to the `Csr` of Fir: the product with the

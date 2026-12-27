@@ -60,6 +60,118 @@ pub(crate) fn ensure(requested: usize, limit: usize) -> Result<(), Error> {
     Ok(())
 }
 
+/// `Error::CapacityExceeded` for a count that does not fit a `usize`:
+/// the largest number of bytes against the `limit`.
+pub(crate) fn uncountable(limit: usize) -> Error {
+    Error::CapacityExceeded {
+        requested: usize::MAX,
+        limit,
+    }
+}
+
+/// The bytes one call may hold: at its peak, and the part of it the
+/// operators built for its blocks may hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct MemoryLimits {
+    /// Bytes alive at the peak of the call: the budget of the vectors
+    /// and the dense budget.
+    pub(crate) total: usize,
+
+    /// Bytes the operators built for the blocks may hold: the dense
+    /// budget.
+    pub(crate) resident: usize,
+}
+
+impl MemoryLimits {
+    /// The limits of a call with the `budget` for the vectors.
+    ///
+    /// # Errors
+    /// Returns `Error::CapacityExceeded` when the two budgets do not fit
+    /// a `usize`.
+    pub(crate) fn new(budget: usize) -> Result<MemoryLimits, Error> {
+        Ok(MemoryLimits {
+            total: budget
+                .checked_add(DENSE_BUDGET)
+                .ok_or(uncountable(usize::MAX))?,
+            resident: DENSE_BUDGET,
+        })
+    }
+}
+
+/// What a call holds at a moment: the operators built for the block under
+/// way and the contributions kept from the blocks passed, by the
+/// capacity of their allocations. `ltlm` charges what it keeps for its
+/// whole call the same way, the eigenvectors of its low states among it.
+#[derive(Debug, Default)]
+pub(crate) struct MemoryUsage {
+    /// Bytes held by the operators.
+    pub(crate) resident: usize,
+
+    /// Bytes held by the kept contributions and the records of the
+    /// blocks.
+    pub(crate) kept: usize,
+}
+
+impl MemoryUsage {
+    /// The allowances of the next operator of a block: what is left of
+    /// the limits beside what is held, the peak one and the resident one.
+    ///
+    /// # Errors
+    /// Returns `Error::CapacityExceeded` when what is held already
+    /// exceeds a limit, or does not fit a `usize`.
+    pub(crate) fn allowances(&self, limits: MemoryLimits) -> Result<(usize, usize), Error> {
+        if self.resident > limits.resident {
+            return Err(Error::CapacityExceeded {
+                requested: self.resident,
+                limit: limits.resident,
+            });
+        }
+        let held = self
+            .resident
+            .checked_add(self.kept)
+            .ok_or(uncountable(limits.total))?;
+        if held > limits.total {
+            return Err(Error::CapacityExceeded {
+                requested: held,
+                limit: limits.total,
+            });
+        }
+        Ok((limits.total - held, limits.resident - self.resident))
+    }
+
+    /// Admit `kept` more bytes of records, counted twice for reduction,
+    /// and `peak` bytes of work. Return how many such workspaces fit.
+    ///
+    /// # Errors
+    /// Returns `Error::CapacityExceeded` if one workspace does not fit
+    /// or a byte count overflows.
+    pub(crate) fn admit(
+        &self,
+        kept: usize,
+        peak: usize,
+        limits: MemoryLimits,
+    ) -> Result<usize, Error> {
+        let kept = self
+            .kept
+            .checked_add(kept)
+            .ok_or(uncountable(limits.total))?;
+        let twice = kept.checked_mul(2).ok_or(uncountable(limits.total))?;
+        let needed = self
+            .resident
+            .checked_add(twice)
+            .and_then(|n| n.checked_add(peak))
+            .ok_or(uncountable(limits.total))?;
+        if needed > limits.total {
+            return Err(Error::CapacityExceeded {
+                requested: needed,
+                limit: limits.total,
+            });
+        }
+        let room = limits.total - self.resident - 2 * kept;
+        Ok((room / peak.max(1)).max(1))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
