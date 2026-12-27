@@ -10,7 +10,7 @@
 use fir::complex::Complex;
 
 use crate::assembly::Action;
-use crate::blocks::BlockBasis;
+use crate::blocks::{BlockBasis, BlockDecomposition};
 use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::error::Error;
 use crate::hilbert::Space;
@@ -18,9 +18,8 @@ use crate::operators::Expr;
 use crate::sampling::{SampleEstimate, StartKind};
 use crate::thermal::basis_storage::BasisStorage;
 use crate::thermal::ftlm_options::FtlmOpts;
-use crate::thermal::ftlm_plan::RunPolicy;
+use crate::thermal::ftlm_plan::FtlmRunPolicy;
 
-use crate::blocks::check_blocks;
 use crate::budget::uncountable;
 use crate::krylov::{small_problem, tridiagonalize, tridiagonalize_free};
 use crate::sampling::{admit_samples, over, uniform_or_basis_start};
@@ -101,13 +100,14 @@ pub(super) fn tail_as(
     opts: &FtlmOpts,
     table: bool,
 ) -> Result<SampleEstimate, Error> {
+    BlockDecomposition::check(space, blocks, "ftlm_tail")?;
     tail_within(
         h,
         space,
         blocks,
         tail,
         opts,
-        RunPolicy {
+        FtlmRunPolicy {
             limits: MemoryLimits::new(opts.budget)?,
             table,
         },
@@ -127,9 +127,9 @@ pub(super) fn tail_within(
     blocks: &[BlockBasis],
     tail: Tail<'_>,
     opts: &FtlmOpts,
-    run: RunPolicy,
+    run: FtlmRunPolicy,
 ) -> Result<SampleEstimate, Error> {
-    let RunPolicy { limits, table } = run;
+    let FtlmRunPolicy { limits, table } = run;
     let Tail {
         above,
         reference,
@@ -137,7 +137,6 @@ pub(super) fn tail_within(
     } = tail;
     let (e_ref, z_kept) = reference;
     check_ftlm(opts, &[beta])?;
-    check_blocks(space, blocks, "ftlm_tail")?;
     if above.len() != blocks.len() {
         return Err(Error::InvalidInput(format!(
             "ftlm_tail: {} thresholds for {} blocks",
@@ -370,7 +369,7 @@ mod tests {
         forget_allocations();
     }
 
-    /// `ftlm_tail` reduces and releases every block: with the total limit
+    /// The memory planner reduces and releases every block: with the total limit
     /// of exactly one block's operator, masses and sample, two identical
     /// blocks both pass; with nothing to construct with, the first
     /// Hamiltonian is refused before any buffer.
@@ -384,6 +383,12 @@ mod tests {
             krylov: 20,
             ..FtlmOpts::default()
         };
+        // Exercise the public trace check separately from the allocation
+        // test, which deliberately dispatches the same workspace twice.
+        assert!(matches!(
+            ftlm_tail(&h, &space, &blocks, &[0.0, 0.0], (0.0, 1.0), 1.0, &opts),
+            Err(Error::InvalidInput(message)) if message.contains("overlap")
+        ));
         let action = Action::hermitian(&space, &h, blocks[0].sector()).expect("action");
         let peak = sample_peak(&action, 20, BasisStorage::Basis, 1, 0).expect("peak");
         let resident = table_bytes(&space, &h, blocks[0].sector());
@@ -403,7 +408,7 @@ mod tests {
             &blocks,
             tail,
             &opts,
-            RunPolicy {
+            FtlmRunPolicy {
                 limits,
                 table: true,
             },
@@ -418,7 +423,7 @@ mod tests {
             &blocks,
             tail,
             &opts,
-            RunPolicy {
+            FtlmRunPolicy {
                 limits: MemoryLimits {
                     total: 0,
                     resident: DENSE_BUDGET,

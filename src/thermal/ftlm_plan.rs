@@ -2,14 +2,11 @@
 // Project : RustED (风荷)
 // File    : src/thermal/ftlm_plan.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the inputs, sample ranges and validation of a
-//           finite-temperature Lanczos run
+// Purpose : the inputs and validation of a finite-temperature Lanczos run
 //
 
 #[cfg(test)]
 use std::cell::RefCell;
-
-use fir::parallel::Shard;
 
 use crate::budget::MemoryLimits;
 use crate::error::Error;
@@ -29,7 +26,7 @@ thread_local! {
 /// The way a call is run: within the `limits` of the whole call, with
 /// the transition-table representation refused when `table` is false.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct RunPolicy {
+pub(super) struct FtlmRunPolicy {
     /// The limits of the whole call.
     pub(super) limits: MemoryLimits,
 
@@ -91,45 +88,6 @@ pub(super) struct FtlmCall<'a> {
 
     /// Whether the transition-table representation may be chosen.
     pub(super) table: bool,
-}
-
-/// The start vectors of a block a run takes: the numbers
-/// `first + k * step`, `k = 0..count`, among those of the block.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct SampleRange {
-    /// The smallest number taken.
-    pub(super) first: usize,
-
-    /// The step from one number taken to the next.
-    pub(super) step: usize,
-
-    /// The number of the start vectors taken.
-    pub(super) count: usize,
-}
-
-impl SampleRange {
-    /// The `k`-th number taken.
-    pub(super) fn at(&self, k: usize) -> usize {
-        self.first + k * self.step
-    }
-
-    /// The numbers of the start vectors the `shard` takes among the
-    /// `count` of the block at the position `b` of the complete list:
-    /// those with `(b + i) % shard.count == shard.index`, judged by a
-    /// modular addition that cannot overflow.
-    pub(super) fn of(b: usize, count: usize, shard: Shard) -> SampleRange {
-        let step = shard.count();
-        let first = (shard.index() + step - b % step) % step;
-        SampleRange {
-            first,
-            step,
-            count: if first < count {
-                (count - first).div_ceil(step)
-            } else {
-                0
-            },
-        }
-    }
 }
 
 /// Note the path and the number of samples at a time of a block whose

@@ -19,18 +19,16 @@ use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::diagonalization::PartialBlock;
 use crate::error::Error;
 use crate::hilbert::Space;
-use crate::krylov::{LanczosBasis, Product, Tridiagonal};
 use crate::operators::Expr;
 use crate::thermal::basis_storage::BasisStorage;
 use crate::thermal::block_operators::BlockOperators;
 use crate::thermal::draw::Draw;
-use crate::thermal::draw_plan::{DrawPlan, Temperatures};
+use crate::thermal::draw_plan::{DrawPlan, ThermalGrid};
 use crate::thermal::ltlm_types::LtlmOpts;
 
-use crate::krylov::{tridiagonalize_deflated, tridiagonalize_free};
 use crate::sampling::gaussian_start;
 use crate::thermal::draw_block::{admit_draws, draw_all, refused};
-use crate::vector::project;
+use crate::thermal::propagate::propagate;
 
 /// The inputs of a call as its blocks are taken one by one.
 #[derive(Clone, Copy)]
@@ -53,7 +51,7 @@ pub(super) struct LtlmCall<'a> {
 
 /// A low state of a block and what it adds to the numerators: its
 /// energy, `<v|H|v>`, `<v|H^2|v>` and `<v|O|v>` for every observable.
-pub(super) struct LowState {
+pub(super) struct LowStateContribution {
     /// The energy `E_b k`.
     pub(super) energy: f64,
 
@@ -71,84 +69,13 @@ pub(super) struct LowState {
 /// other states and what the start vectors taken among them add.
 pub(super) struct LtlmBlock {
     /// The low states, in the order the enumeration kept them.
-    pub(super) kept: Vec<LowState>,
+    pub(super) kept: Vec<LowStateContribution>,
 
     /// The states that are no low states, `D_b - M_b`.
     pub(super) complement: usize,
 
     /// The start vectors, in their order.
     pub(super) draws: Vec<Draw>,
-}
-
-/// What the Krylov space of a start vector gives for its rows: the lowest
-/// Ritz value, the partition function of the start vector from the
-/// spectral measure, and the vectors `|psi>`.
-struct PropagatedStart {
-    /// The lowest Ritz value, the shift of the rows.
-    shift: f64,
-
-    /// `<r| e^{-beta (H - shift)} |r>`, one per inverse temperature.
-    traces: Vec<f64>,
-
-    /// `|psi> = e^{-beta (H - shift) / 2} |r>`, one per inverse
-    /// temperature.
-    psis: Vec<Vec<Complex>>,
-}
-
-/// `<r| e^{-beta (H - shift)} |r>` for every inverse temperature, from
-/// the spectral measure of the Krylov space of `r`.
-fn spectral_traces(values: &[f64], weights: &[f64], betas: &[f64], shift: f64) -> Vec<f64> {
-    betas
-        .iter()
-        .map(|&beta| {
-            values
-                .iter()
-                .zip(weights)
-                .map(|(&theta, &weight)| weight * (-beta * (theta - shift)).exp())
-                .sum()
-        })
-        .collect()
-}
-
-/// `PropagatedStart` through the Krylov basis kept, deflated from the low
-/// states: one eigendecomposition for every inverse temperature.
-///
-/// # Errors
-///
-/// Returns the errors of the spectral measure of the Krylov space.
-fn from_basis(
-    space: &LanczosBasis,
-    temperatures: &Temperatures<'_>,
-) -> Result<PropagatedStart, Error> {
-    let (values, weights) = space.spectral_measure()?;
-    let shift = values[0];
-    Ok(PropagatedStart {
-        traces: spectral_traces(&values, &weights, temperatures.betas, shift),
-        psis: space.exp_minus(temperatures.halves, shift)?,
-        shift,
-    })
-}
-
-/// `PropagatedStart` through the recurrence without its basis: the second pass
-/// regenerates the vectors with the `deflated` product of the first pass.
-///
-/// # Errors
-///
-/// Returns the errors of the spectral measure of the Krylov space.
-fn from_recurrence(
-    space: &Tridiagonal,
-    dim: usize,
-    deflated: &Product,
-    start: &[Complex],
-    temperatures: &Temperatures<'_>,
-) -> Result<PropagatedStart, Error> {
-    let (values, weights) = space.spectral_measure()?;
-    let shift = values[0];
-    Ok(PropagatedStart {
-        traces: spectral_traces(&values, &weights, temperatures.betas, shift),
-        psis: space.exp_minus(dim, deflated, start, temperatures.halves, shift)?,
-        shift,
-    })
 }
 
 /// The rows of the start vector `start` of a block on the `path`: the
@@ -166,42 +93,14 @@ fn draw_ltlm(
     low: &[Vec<Complex>],
     start: &[Complex],
     krylov: usize,
-    temperatures: &Temperatures<'_>,
+    temperatures: &ThermalGrid<'_>,
     path: BasisStorage,
 ) -> Result<Draw, Error> {
-    let Temperatures { betas, halves: _ } = *temperatures;
-    let dim = action.dim();
-    // `P H P`, `P` the projector onto the complement of the low states:
-    // the product of the path without a stored basis, the same one in its
-    // two passes
-    let deflated = |x: &[Complex]| -> Result<Vec<Complex>, Error> {
-        let mut y = action.apply(x)?;
-        project(&mut y, low);
-        project(&mut y, low);
-        Ok(y)
-    };
-    let PropagatedStart {
-        shift,
-        traces,
-        psis,
-    } = match path {
-        BasisStorage::Basis => {
-            let matvec = |x: &[Complex]| action.apply(x);
-            from_basis(
-                &tridiagonalize_deflated(dim, &matvec, start, krylov, low)?,
-                temperatures,
-            )?
-        }
-        BasisStorage::Free => from_recurrence(
-            &tridiagonalize_free(dim, &deflated, start, krylov)?,
-            dim,
-            &deflated,
-            start,
-            temperatures,
-        )?,
-    };
-    let mut rows = Vec::with_capacity(betas.len());
-    for (trace, psi) in traces.into_iter().zip(&psis) {
+    let propagated = propagate(action, start, krylov, path, low, Some(temperatures.halves))?;
+    let shift = propagated.shift;
+    let mut rows = Vec::with_capacity(temperatures.betas.len());
+    for (&beta, psi) in temperatures.betas.iter().zip(&propagated.psis) {
+        let trace = propagated.spectrum(beta).map(|(_, weight)| weight).sum();
         let acted = action.apply(psi)?;
         let mut row = Vec::with_capacity(4 + ops.len());
         row.extend([
@@ -232,7 +131,7 @@ pub(super) fn take_block_ltlm(
     basis: &BlockBasis,
     low: Option<&PartialBlock>,
     b: usize,
-    temperatures: &Temperatures<'_>,
+    temperatures: &ThermalGrid<'_>,
     held: &mut MemoryUsage,
 ) -> Result<LtlmBlock, Error> {
     let LtlmCall {
@@ -261,7 +160,7 @@ pub(super) fn take_block_ltlm(
             .iter()
             .map(|op| Ok(slice_dotc(state, &op.apply(state)?).re))
             .collect::<Result<Vec<f64>, Error>>()?;
-        kept.push(LowState {
+        kept.push(LowStateContribution {
             energy,
             hamiltonian: slice_dotc(state, &acted).re,
             square: slice_dotc(&acted, &acted).re,
@@ -308,11 +207,10 @@ pub(super) fn take_block_ltlm(
         draws
     };
     // the low states and what they add are kept for the reduction
-    held.kept += kept
-        .iter()
-        .fold(kept.capacity() * size_of::<LowState>(), |bytes, state| {
-            bytes + state.observables.capacity() * size_of::<f64>()
-        });
+    held.kept += kept.iter().fold(
+        kept.capacity() * size_of::<LowStateContribution>(),
+        |bytes, state| bytes + state.observables.capacity() * size_of::<f64>(),
+    );
     // the operators of the block go with the block
     operators.release(held);
     Ok(LtlmBlock {

@@ -15,8 +15,7 @@ use crate::thermal::estimate::ThermodynamicEstimate;
 use crate::thermal::ltlm_block::LtlmBlock;
 
 use crate::budget::uncountable;
-use crate::sampling::{stratified, stratum_totals};
-use crate::thermal::thermodynamics::{quantities, rescaled};
+use crate::thermal::thermodynamics::{estimates, rescaled};
 
 /// The rows and the share of the low states at every inverse temperature:
 /// the sums shifted by the reference energy, summed as `ltlm` sums them,
@@ -26,7 +25,8 @@ use crate::thermal::thermodynamics::{quantities, rescaled};
 /// the `limit`.
 ///
 /// # Errors
-/// Returns `Error::InvalidInput` when no state is met, and
+/// Returns `Error::InvalidInput` when no state is met or a thermal or
+/// leave-one-out estimate is undefined, and
 /// `Error::CapacityExceeded` when the rows of the reduction and the
 /// outputs do not fit beside what is held.
 pub(super) fn reduce_ltlm(
@@ -108,10 +108,7 @@ pub(super) fn reduce_ltlm(
             .map(|(weight, rows)| (*weight, rows.as_slice()))
             .collect();
         // the totals, their quantities, then the Jackknife over the strata
-        let totals = stratum_totals(&base, &strata);
-        let of = |t: &[f64]| quantities(beta, e_ref, t);
-        let found = of(&totals);
-        let variances = stratified(&base, &strata, of);
+        let (found, variances) = estimates("ltlm", beta, e_ref, &base, &strata, true)?;
         let estimate = |q: usize| SampleEstimate {
             mean: found[q],
             error: variances[q].sqrt(),

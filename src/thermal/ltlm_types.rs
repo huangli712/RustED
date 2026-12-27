@@ -27,7 +27,7 @@ pub struct LtlmOpts {
     pub max_states: usize,
 
     /// The options of the eigenpair searches of the enumeration. Not used
-    /// when `max_states` is `0`; a shard is refused, every block is taken.
+    /// when `max_states` is `0`. The search always covers every block.
     pub eigensolver: EigensolverOpts,
 
     /// Start vectors per block, for the states that are no low states.

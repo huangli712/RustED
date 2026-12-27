@@ -12,8 +12,9 @@ use crate::blocks::BlockBasis;
 use crate::budget::MemoryUsage;
 use crate::error::Error;
 use crate::operators::Expr;
+use crate::sampling::SampleRange;
 use crate::thermal::ftlm_contribute::Contribution;
-use crate::thermal::ftlm_plan::{FtlmCall, SampleRange, WholeRunUsage};
+use crate::thermal::ftlm_plan::{FtlmCall, WholeRunUsage};
 
 use crate::budget::uncountable;
 use crate::krylov::small_problem;
@@ -171,7 +172,7 @@ mod tests {
     use fir::linalg::DenseMat;
 
     use super::super::ftlm_options::FtlmOpts;
-    use crate::blocks::{BlockBasis, Kind};
+    use crate::blocks::{BlockBasis, ProjectionRepr};
     use crate::dense::MatrixExt;
     use crate::hilbert::Spin;
     use crate::operators::Elem;
@@ -320,7 +321,7 @@ mod tests {
                     matches!(
                         block,
                         BlockBasis::Projected(projection)
-                            if matches!(projection.kind(), Kind::Dense(_))
+                            if matches!(projection.kind(), ProjectionRepr::Dense(_))
                                 && projection.from().len() == 400
                                 && !projection.is_empty()
                     )

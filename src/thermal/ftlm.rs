@@ -5,23 +5,22 @@
 // Purpose : the entries of the finite-temperature Lanczos method
 //
 
-use crate::blocks::BlockBasis;
+use crate::blocks::{BlockBasis, BlockDecomposition};
 use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
-use crate::sampling::StartKind;
+use crate::sampling::{SampleRange, StartKind};
 use crate::thermal::estimate::ThermodynamicEstimate;
 use crate::thermal::ftlm_contribute::Contribution;
 use crate::thermal::ftlm_options::FtlmOpts;
-use crate::thermal::ftlm_plan::{FtlmCall, RunPolicy, SampleRange};
+use crate::thermal::ftlm_plan::{FtlmCall, FtlmRunPolicy};
 use crate::thermal::ftlm_reduce::UnshardedSamples;
 
-use crate::blocks::check_blocks;
 use crate::budget::uncountable;
 #[cfg(test)]
 use crate::sampling::at_once;
-use crate::thermal::draw_plan::samples_of;
+use crate::sampling::samples_of;
 use crate::thermal::ftlm_block::take_block_ftlm;
 use crate::thermal::ftlm_plan::check_ftlm;
 use crate::thermal::ftlm_reduce::assemble;
@@ -99,7 +98,7 @@ pub(super) fn ftlm_as(
         betas,
         observables,
         opts,
-        RunPolicy {
+        FtlmRunPolicy {
             limits: MemoryLimits::new(opts.budget)?,
             table,
         },
@@ -121,11 +120,11 @@ pub(super) fn ftlm_within(
     betas: &[f64],
     observables: &[Expr],
     opts: &FtlmOpts,
-    run: RunPolicy,
+    run: FtlmRunPolicy,
 ) -> Result<Vec<ThermodynamicEstimate>, Error> {
-    let RunPolicy { limits, table } = run;
+    let FtlmRunPolicy { limits, table } = run;
     check_ftlm(opts, betas)?;
-    check_blocks(space, blocks, "ftlm")?;
+    BlockDecomposition::check(space, blocks, "ftlm")?;
     let call = FtlmCall {
         h,
         space,
@@ -180,7 +179,7 @@ mod tests {
 
     use super::super::ftlm_tail::Tail;
     use crate::assembly::{Action, Allocations};
-    use crate::blocks::{BlockBasis, Kind, Projection};
+    use crate::blocks::{BlockBasis, Projection, ProjectionRepr};
     use crate::dense::MatrixExt;
     use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, Factor, FactorId, Sector, Spin};
@@ -760,7 +759,7 @@ mod tests {
             &[0.5, 1.0, 2.0],
             &[total_number(&space), total_number(&space)],
             &opts,
-            RunPolicy {
+            FtlmRunPolicy {
                 limits,
                 table: true,
             },
@@ -791,7 +790,7 @@ mod tests {
                 beta: 1.0,
             },
             &opts,
-            RunPolicy {
+            FtlmRunPolicy {
                 limits,
                 table: true,
             },
@@ -911,7 +910,7 @@ mod tests {
                 krylov: 4,
                 ..FtlmOpts::default()
             },
-            RunPolicy {
+            FtlmRunPolicy {
                 limits,
                 table: true,
             },
@@ -960,7 +959,7 @@ mod tests {
             &[1.0],
             &[],
             &opts,
-            RunPolicy {
+            FtlmRunPolicy {
                 limits: MemoryLimits {
                     total: record,
                     resident: DENSE_BUDGET,
@@ -988,7 +987,7 @@ mod tests {
             &[1.0],
             &[],
             &opts,
-            RunPolicy {
+            FtlmRunPolicy {
                 limits,
                 table: true,
             },
@@ -1031,7 +1030,7 @@ mod tests {
             &[1.0],
             &[],
             &opts,
-            RunPolicy {
+            FtlmRunPolicy {
                 limits: MemoryLimits {
                     total: record,
                     resident: DENSE_BUDGET,
@@ -1057,7 +1056,7 @@ mod tests {
             &[1.0],
             std::slice::from_ref(&many),
             &opts,
-            RunPolicy {
+            FtlmRunPolicy {
                 limits: MemoryLimits {
                     total: 60_000,
                     resident: DENSE_BUDGET,
@@ -1111,7 +1110,7 @@ mod tests {
             &betas,
             &[],
             &opts,
-            RunPolicy {
+            FtlmRunPolicy {
                 limits: MemoryLimits {
                     total: needed - 1,
                     resident: DENSE_BUDGET,
@@ -1135,7 +1134,7 @@ mod tests {
             &betas,
             &[],
             &opts,
-            RunPolicy {
+            FtlmRunPolicy {
                 limits: MemoryLimits {
                     total: needed,
                     resident: DENSE_BUDGET,
@@ -1181,7 +1180,7 @@ mod tests {
             &betas,
             &[],
             &opts,
-            RunPolicy {
+            FtlmRunPolicy {
                 limits: MemoryLimits {
                     total: reduction - 1,
                     resident: DENSE_BUDGET,
@@ -1326,7 +1325,7 @@ mod tests {
             (0.0, 0.0, 0.0)
         );
         if let BlockBasis::Projected(projection) = block
-            && !matches!(projection.kind(), Kind::Dense(_))
+            && !matches!(projection.kind(), ProjectionRepr::Dense(_))
         {
             assert!(
                 projection.dense.get().is_none(),
@@ -1417,7 +1416,7 @@ mod tests {
             matches!(
                 block,
                 BlockBasis::Projected(projection)
-                    if matches!(projection.kind(), Kind::Dense(_))
+                    if matches!(projection.kind(), ProjectionRepr::Dense(_))
                         && projection.from().len() == 100
                         && block.len() == 50
             )

@@ -23,16 +23,19 @@ mod ftlm_plan;
 mod ftlm_reduce;
 mod ftlm_shard;
 mod ftlm_tail;
+mod initial;
 mod ltlm;
 mod ltlm_block;
 mod ltlm_reduce;
 mod ltlm_types;
+mod propagate;
 mod state;
 mod thermodynamics;
 mod tpq;
 mod tpq_block;
 mod tpq_reduce;
 mod tpq_types;
+mod weights;
 
 pub use estimate::ThermodynamicEstimate;
 pub use ftlm_options::FtlmOpts;
@@ -47,3 +50,5 @@ pub use ftlm_shard::ftlm_part;
 pub use ftlm_tail::ftlm_tail;
 pub use ltlm::ltlm;
 pub use tpq::canonical_tpq;
+
+pub(crate) use initial::InitialEnsemble;

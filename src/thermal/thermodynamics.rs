@@ -5,13 +5,16 @@
 // Purpose : thermodynamic quantities and rescaled rows of the thermal estimators
 //
 
+use crate::error::Error;
 use crate::thermal::draw::Draw;
+
+use crate::sampling::{stratified, stratum_totals};
 
 /// Every quantity of the totals `t` at the inverse temperature `beta`,
 /// the sums shifted by `e_ref`: the partition function, the energy, the
 /// heat capacity, the entropy, the observables and the share of the low
 /// states. The free energy is taken from the partition function apart.
-pub(super) fn quantities(beta: f64, e_ref: f64, t: &[f64]) -> Vec<f64> {
+fn quantities(beta: f64, e_ref: f64, t: &[f64]) -> Vec<f64> {
     let (z, a, b) = (t[0], t[1], t[2]);
     let u = a / z;
     let mut found = vec![
@@ -23,6 +26,31 @@ pub(super) fn quantities(beta: f64, e_ref: f64, t: &[f64]) -> Vec<f64> {
     found.extend(t[3..t.len() - 1].iter().map(|&value| value / z));
     found.push(t[t.len() - 1] / z);
     found
+}
+
+/// The thermodynamic quantities and their sampling variances. A zero
+/// partition sum in a leave-one-out replicate makes the ratios undefined.
+pub(super) fn estimates(
+    caller: &str,
+    beta: f64,
+    e_ref: f64,
+    base: &[f64],
+    strata: &[(f64, &[Vec<f64>])],
+    sampled: bool,
+) -> Result<(Vec<f64>, Vec<f64>), Error> {
+    let of = |t: &[f64]| quantities(beta, e_ref, t);
+    let values = of(&stratum_totals(base, strata));
+    let variances = if sampled {
+        stratified(base, strata, of)
+    } else {
+        vec![0.0; values.len()]
+    };
+    if values.iter().chain(&variances).any(|x| !x.is_finite()) {
+        return Err(Error::InvalidInput(format!(
+            "{caller}: undefined thermal or leave-one-out estimate at beta {beta}"
+        )));
+    }
+    Ok((values, variances))
 }
 
 /// The rows of the `draws` at the inverse temperature of index `j`, on
@@ -45,7 +73,61 @@ pub(super) fn rescaled(draws: &[Draw], j: usize, beta: f64, shift: f64) -> Vec<V
 mod tests {
     use super::*;
 
-    use crate::sampling::stratum_totals;
+    use fir::complex::Complex;
+
+    use crate::blocks::BlockBasis;
+    use crate::hilbert::{FactorId, Sector};
+    use crate::operators::{Elem, Expr};
+    use crate::thermal::{LtlmOpts, TpqOpts};
+
+    use crate::sampling::gaussian_start;
+    use crate::testing::spin_up_fermions;
+    use crate::thermal::{canonical_tpq, ltlm};
+
+    /// With one Krylov vector the two leave-one-out energies are the
+    /// occupations of the two starts, even when one weight is tiny.
+    #[test]
+    fn the_cold_single_level_keeps_both_jackknife_samples() {
+        let space = spin_up_fermions(1);
+        let blocks = [BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"))];
+        let h = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
+        let identity = [Expr::new(Complex::ONE, vec![])];
+        let tpq = TpqOpts {
+            samples: 2,
+            krylov: 1,
+            seed: 1,
+            ..TpqOpts::default()
+        };
+        let low = LtlmOpts {
+            max_states: 0,
+            samples: 2,
+            krylov: 1,
+            seed: 1,
+            ..LtlmOpts::default()
+        };
+        let energies = [0, 1].map(|r| gaussian_start(1, 0, r, 2, &[])[1].abs().powi(2));
+        let expected = (energies[0] - energies[1]).abs() / 2.0;
+        let a = canonical_tpq(&h, &space, &blocks, &[400.0], &identity, &tpq).expect("tpq");
+        let b = ltlm(&h, &space, &blocks, &[400.0], &identity, &low).expect("ltlm");
+        for (unit, energy) in [
+            (&a.observables[0][0], &a.energy[0]),
+            (&b.results[0].observables[0], &b.results[0].energy),
+        ] {
+            assert!((unit.mean - 1.0).abs() < 1e-14, "{unit:?}");
+            assert!(unit.error.abs() < 1e-14, "{unit:?}");
+            assert!((energy.error - expected).abs() < 1e-14, "{energy:?}");
+        }
+        // Once the smaller weight has underflowed, the ratio without the
+        // dominant sample is undefined, not a zero-error estimate.
+        assert!(matches!(
+            canonical_tpq(&h, &space, &blocks, &[1e6], &identity, &tpq),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(matches!(
+            ltlm(&h, &space, &blocks, &[1e6], &identity, &low),
+            Err(Error::InvalidInput(_))
+        ));
+    }
 
     /// The totals are the exact part plus the rows of the strata, each
     /// with the weight of one of its start vectors; the rescaled rows are

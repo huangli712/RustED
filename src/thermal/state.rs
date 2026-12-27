@@ -9,12 +9,18 @@
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::blocks::BlockBasis;
+use crate::blocks::{BlockBasis, BlockLayout};
 use crate::dense::MatrixExt;
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
-use crate::hilbert::FactorId;
+use crate::hilbert::{Factor, FactorId};
 use crate::operators::{Elem, Expr};
+use crate::thermal::weights::ThermalWeights;
+
+use crate::budget::DENSE_BUDGET;
+
+use crate::assembly::apply_elem;
+use crate::budget::{dense, ensure};
 
 /// A thermal state whose weights below a cutoff are masked, with the
 /// weight the masking carried away.
@@ -23,8 +29,8 @@ pub struct TruncatedThermal {
     /// The state with the masked weights.
     pub state: ThermalState,
 
-    /// The sum of the masked weights over the `Z_shift` before the
-    /// masking.
+    /// The sum of all masked weights over the original `Z_shift`,
+    /// including those masked by earlier cuts.
     pub omitted: f64,
 }
 
@@ -37,17 +43,8 @@ pub struct ThermalState {
     /// The inverse temperature.
     beta: f64,
 
-    /// The Boltzmann weights `e^{-beta (E_n - E_min)}` of every block; a
-    /// masked state holds exactly `0`.
-    weights: Vec<Vec<f64>>,
-
-    /// `Z_shift`, the sum of the weights before any masking.
-    z_shift: f64,
-
-    /// Per block, whether the weight of a state is masked by
-    /// `ThermalState::truncate`: the state is then no trace origin and
-    /// counts with the weight zero.
-    masked: Vec<Vec<bool>>,
+    /// The shifted weights, normalization and cumulative mask.
+    weights: ThermalWeights,
 }
 
 impl ThermalState {
@@ -57,35 +54,11 @@ impl ThermalState {
     /// Returns `Error::InvalidInput` for a `beta` that is not finite or
     /// negative, or for a spectrum without any state.
     pub fn new(diag: Diagonalized, beta: f64) -> Result<ThermalState, Error> {
-        if !beta.is_finite() || beta < 0.0 {
-            return Err(Error::InvalidInput(format!(
-                "ThermalState::new: beta must be finite and non-negative, got {beta}"
-            )));
-        }
-        let weights: Vec<Vec<f64>> = diag
-            .blocks()
-            .iter()
-            .map(|block| {
-                block
-                    .evals
-                    .iter()
-                    .map(|e| (-beta * (e - diag.emin)).exp())
-                    .collect()
-            })
-            .collect();
-        let z_shift: f64 = weights.iter().flatten().sum();
-        if z_shift == 0.0 {
-            return Err(Error::InvalidInput(
-                "ThermalState::new: the spectrum holds no state".to_owned(),
-            ));
-        }
-        let masked: Vec<Vec<bool>> = weights.iter().map(|w| vec![false; w.len()]).collect();
+        let weights = ThermalWeights::new(&diag, beta)?;
         Ok(ThermalState {
             diag,
             beta,
             weights,
-            z_shift,
-            masked,
         })
     }
 
@@ -101,7 +74,7 @@ impl ThermalState {
 
     /// `Z_shift = sum_n e^{-beta (E_n - E_min)}`.
     pub fn shifted_partition_function(&self) -> f64 {
-        self.z_shift
+        self.weights.z_shift
     }
 
     /// The diagonalized Hamiltonian.
@@ -111,19 +84,20 @@ impl ThermalState {
 
     /// The Boltzmann weights of the eigenstates of the block `block`.
     pub fn weights(&self, block: usize) -> &[f64] {
-        &self.weights[block]
+        &self.weights.rows[block]
     }
 
     /// Per state of the block `block`, whether its weight is masked.
     pub(crate) fn mask(&self, block: usize) -> &[bool] {
-        &self.masked[block]
+        &self.weights.masked[block]
     }
 
     /// The state with every weight `w_n / Z_shift < cutoff` masked:
     /// the weight is set to exactly zero, no eigenstate is removed. The
     /// other weights, `emin`, `Z_shift` and the diagonalization are
     /// kept, and so are the intermediate states and the energies of
-    /// the propagation.
+    /// the propagation. Further cuts only extend the mask; `omitted`
+    /// always refers to the original, untruncated state.
     ///
     /// A masked state is no origin of a trace and counts with the
     /// weight zero in every evaluator; the omitted weight bounds their
@@ -139,40 +113,11 @@ impl ThermalState {
     /// # Errors
     /// Returns `Error::InvalidInput` for a `cutoff` that is not finite
     /// or lies outside `[0, 1)`, and when every state would be masked.
-    pub fn truncate(self, cutoff: f64) -> Result<TruncatedThermal, Error> {
-        if !cutoff.is_finite() || cutoff < 0.0 || cutoff >= 1.0 {
-            return Err(Error::InvalidInput(format!(
-                "ThermalState::truncate: cutoff must be finite and in [0, 1), got {cutoff}"
-            )));
-        }
-        if cutoff == 0.0 {
-            return Ok(TruncatedThermal {
-                state: self,
-                omitted: 0.0,
-            });
-        }
-        let mut state = self;
-        let mut omitted = 0.0;
-        let mut kept = 0.0;
-        for (weights, masked) in state.weights.iter_mut().zip(&mut state.masked) {
-            for (weight, masked) in weights.iter_mut().zip(masked) {
-                if *weight / state.z_shift < cutoff {
-                    *masked = true;
-                    omitted += *weight;
-                    *weight = 0.0;
-                } else {
-                    kept += *weight;
-                }
-            }
-        }
-        if kept == 0.0 {
-            return Err(Error::InvalidInput(format!(
-                "ThermalState::truncate: the cutoff {cutoff} masks every state"
-            )));
-        }
+    pub fn truncate(mut self, cutoff: f64) -> Result<TruncatedThermal, Error> {
+        let omitted = self.weights.truncate(cutoff)?;
         Ok(TruncatedThermal {
-            omitted: omitted / state.z_shift,
-            state,
+            state: self,
+            omitted,
         })
     }
 
@@ -188,7 +133,7 @@ impl ThermalState {
         for (b, block) in self.diag.blocks().iter().enumerate() {
             // an operator diagonal in the Fock basis needs no matrix
             if let Some(diagonal) = self.diag.rotated_diagonal(op, b, 0.0)? {
-                for (n, w) in self.weights[b].iter().enumerate() {
+                for (n, w) in self.weights(b).iter().enumerate() {
                     sum += diagonal[n].scale(*w);
                 }
                 continue;
@@ -197,11 +142,11 @@ impl ThermalState {
                 .diag
                 .diagonal_of_rotated(op, b, b, 0.0)?
                 .unwrap_or_else(|| vec![Complex::ZERO; block.basis.len()]);
-            for (n, w) in self.weights[b].iter().enumerate() {
+            for (n, w) in self.weights(b).iter().enumerate() {
                 sum += diagonal[n].scale(*w);
             }
         }
-        Ok(sum.scale(1.0 / self.z_shift))
+        Ok(sum.scale(1.0 / self.weights.z_shift))
     }
 
     /// The expectation value `sum_n w_n (V^dag a V)_nn / Z_shift` of
@@ -233,51 +178,93 @@ impl ThermalState {
             .diagonal_of_product(&block.evecs);
         let index = self.diag.index_of(basis)?;
         let mut sum = Complex::ZERO;
-        for (k, w) in self.weights[index].iter().enumerate() {
+        for (k, w) in self.weights(index).iter().enumerate() {
             sum += diagonal[k].scale(*w);
         }
-        Ok(sum.scale(1.0 / self.z_shift))
+        Ok(sum.scale(1.0 / self.weights.z_shift))
     }
 
     /// The density matrix `rho_ab = <c^dag_b c_a>` of the `modes`,
-    /// row-major with `a` the row and `b` the column.
+    /// row-major with `a` the row and `b` the column. Only the final
+    /// state of the product is projected back into the traced block.
     ///
     /// # Errors
-    /// Returns the errors of `Diagonalized::connect`.
+    /// Returns `Error::InvalidInput` for an invalid mode or a Fock block
+    /// whose annihilator leaves the supplied sectors, and
+    /// `Error::CapacityExceeded` if a dense matrix exceeds the budget.
     pub fn density_matrix(&self, modes: &[FactorId]) -> Result<Vec<Complex>, Error> {
         let k = modes.len();
+        if k == 0 {
+            return Ok(Vec::new());
+        }
+        let space = &self.diag.space;
+        for &mode in modes {
+            if mode.index() >= space.n_factors()
+                || matches!(space.factor(mode), Factor::Spin { .. })
+            {
+                return Err(Error::InvalidInput(format!(
+                    "ThermalState::density_matrix: invalid mode {mode:?}"
+                )));
+            }
+        }
+        ensure(dense(k, k, 1), DENSE_BUDGET)?;
         let mut rho = vec![Complex::ZERO; k * k];
-        for b in 0..self.diag.blocks().len() {
-            let linked: Vec<Vec<(usize, DenseMat)>> = modes
-                .iter()
-                .map(|id| {
-                    let c = Expr::new(Complex::ONE, vec![Elem::Annihilate(*id)]);
-                    self.diag.connect(&c, b, 0.0)
-                })
-                .collect::<Result<_, Error>>()?;
-            for (a, links_a) in linked.iter().enumerate() {
-                for (bb, links_b) in linked.iter().enumerate() {
-                    for (ta, ca) in links_a {
-                        for (tb, cb) in links_b {
-                            if ta != tb {
-                                continue;
-                            }
-                            for m in 0..ca.nrows() {
-                                for (n, &w) in self.weights[b].iter().enumerate() {
-                                    // a masked state has the weight zero
-                                    if w == 0.0 {
-                                        continue;
-                                    }
-                                    let z = cb.get(m, n).conj() * ca.get(m, n);
-                                    rho[a * k + bb] += z.scale(w);
-                                }
+        let blocks = self.diag.blocks();
+        let union = BlockLayout::union_of(space, blocks.iter().map(|block| &block.basis));
+        for (b, block) in blocks.iter().enumerate() {
+            let sector = block.basis.sector();
+            sector.check_space(space, "ThermalState::density_matrix")?;
+            // Lift once per projected block, never form a dense operator
+            // per mode pair. Fock blocks use the eigenvectors in place.
+            let lifted;
+            let vectors = match &block.basis {
+                BlockBasis::Fock(_) => &block.evecs,
+                BlockBasis::Projected(projection) => {
+                    ensure(dense(sector.len(), block.basis.len(), 1), DENSE_BUDGET)?;
+                    lifted = projection.materialize()?.matmul(&block.evecs);
+                    &lifted
+                }
+            };
+            for (col, &state) in sector.states().iter().enumerate() {
+                for (a, &mode) in modes.iter().enumerate() {
+                    let Some((middle, ca)) = apply_elem(space, state, Elem::Annihilate(mode))
+                    else {
+                        continue;
+                    };
+                    if matches!(block.basis, BlockBasis::Fock(_))
+                        && union.position(middle).is_none()
+                    {
+                        return Err(Error::InvalidInput(format!(
+                            "ThermalState::density_matrix: mode {mode:?} maps column {col} outside the supplied sectors"
+                        )));
+                    }
+                    for (j, &other) in modes.iter().enumerate().skip(a) {
+                        let Some((target, cb)) = apply_elem(space, middle, Elem::Create(other))
+                        else {
+                            continue;
+                        };
+                        let Some(row) = sector.position(target) else {
+                            continue;
+                        };
+                        let mut overlap = Complex::ZERO;
+                        for (n, &w) in self.weights(b).iter().enumerate() {
+                            if w != 0.0 {
+                                overlap +=
+                                    (vectors.get(row, n).conj() * vectors.get(col, n)).scale(w);
                             }
                         }
+                        rho[a * k + j] += ca * cb * overlap;
                     }
                 }
             }
         }
-        Ok(rho.iter().map(|z| z.scale(1.0 / self.z_shift)).collect())
+        for a in 0..k {
+            for j in a..k {
+                rho[a * k + j] = rho[a * k + j].scale(1.0 / self.weights.z_shift);
+                rho[j * k + a] = rho[a * k + j].conj();
+            }
+        }
+        Ok(rho)
     }
 
     /// The occupation `<n_mode>`.
@@ -303,13 +290,13 @@ impl ThermalState {
         let mut first = 0.0;
         let mut second = 0.0;
         for (b, block) in self.diag.blocks().iter().enumerate() {
-            for (n, &weight) in self.weights[b].iter().enumerate() {
+            for (n, &weight) in self.weights(b).iter().enumerate() {
                 let e = block.evals[n] - self.diag.emin;
                 first += weight * e;
                 second += weight * e * e;
             }
         }
-        (first / self.z_shift, second / self.z_shift)
+        (first / self.weights.z_shift, second / self.weights.z_shift)
     }
 
     /// The internal energy `<H>`.
@@ -327,13 +314,13 @@ impl ThermalState {
     /// The logarithm of the physical partition function,
     /// `ln Z = ln Z_shift - beta E_min`.
     pub fn ln_partition_function(&self) -> f64 {
-        self.z_shift.ln() - self.beta * self.diag.emin
+        self.weights.z_shift.ln() - self.beta * self.diag.emin
     }
 
     /// The entropy `S = ln Z + beta <H>`, in units of `k_B = 1`.
     pub fn entropy(&self) -> f64 {
         // the shift by `E_min` cancels: `S = ln Z_shift + beta <e>`
-        self.z_shift.ln() + self.beta * self.shifted_moments().0
+        self.weights.z_shift.ln() + self.beta * self.shifted_moments().0
     }
 
     /// The Helmholtz free energy `F = -ln Z / beta`.
@@ -346,7 +333,7 @@ impl ThermalState {
                 "ThermalState::free_energy: undefined at beta = 0".to_owned(),
             ));
         }
-        Ok(self.diag.emin - self.z_shift.ln() / self.beta)
+        Ok(self.diag.emin - self.weights.z_shift.ln() / self.beta)
     }
 }
 
@@ -356,10 +343,10 @@ mod tests {
 
     use fir::rng::{Rng, Xorshift64};
 
-    use crate::blocks::Parity;
+    use crate::blocks::{Parity, Projection};
     use crate::dense::MatrixExt;
     use crate::diagonalization::DiagonalizationOpts;
-    use crate::hilbert::{Charge, Factor, Sector, Space, Spin};
+    use crate::hilbert::{Charge, Sector, Space, Spin};
     use crate::krylov::{EigenMethod, EigensolverOpts};
     use crate::symmetry::{SymmetryMethod, Translation};
 
@@ -371,8 +358,8 @@ mod tests {
     use crate::testing::{
         against_replay, agree_lowest, agree_within, atom, dense_spectrum, distinct, fock_blocks,
         hermitian, hubbard, hubbard_ring, kept, mixed_blocks, multiplets_of, quarter_level, replay,
-        ring_particle_hole, ring_symmetries, ring_translation, spectra, structured, thermal,
-        total_number,
+        ring_particle_hole, ring_symmetries, ring_translation, spectra, spin_up_fermions,
+        structured, thermal, total_number,
     };
 
     /// The Hubbard atom: `Z`, `n_up = n_down` and `d` against the
@@ -465,6 +452,68 @@ mod tests {
         assert!((state.expectation_matrix(&all, &asym).expect("matrix") - direct).abs() < 1e-13);
     }
 
+    /// The occupied level alone has no intermediate vacuum in the
+    /// projection, but the number operator still acts as the identity.
+    #[test]
+    fn occupation_does_not_require_the_projected_vacuum() {
+        let space = spin_up_fermions(1);
+        let mode = FactorId::new(0);
+        let h = Expr::new(Complex::ONE, vec![Elem::Number(mode)]);
+        let sector = Sector::new(&space, &[]).expect("sector");
+        let occupied =
+            Projection::new(sector, DenseMat::from_real(2, 1, &[0.0, 1.0])).expect("projection");
+        let diag = dense_spectrum(&space, &h, &BlockBasis::Projected(occupied));
+        let state = ThermalState::new(diag, 1.0).expect("thermal");
+        let expected = state.expectation(&h).expect("number");
+        assert_eq!(expected, Complex::ONE);
+        assert_eq!(state.n(mode).expect("occupation"), expected.re);
+        assert_eq!(state.density_matrix(&[mode]).expect("rho"), [expected]);
+    }
+
+    /// The phase of a projected one-particle state fixes the orientation
+    /// of the off-diagonal entries even without a vacuum block.
+    #[test]
+    fn projected_density_keeps_the_complex_coherence() {
+        let space = spin_up_fermions(2);
+        let modes = [FactorId::new(0), FactorId::new(1)];
+        let sector = Sector::new(&space, &[]).expect("sector");
+        let mut column = DenseMat::zeros_shape(4, 1);
+        let scale = std::f64::consts::FRAC_1_SQRT_2;
+        column.set(1, 0, Complex::from(scale));
+        column.set(2, 0, Complex::I.scale(scale));
+        let basis = BlockBasis::Projected(Projection::new(sector, column).expect("projection"));
+        let h = total_number(&space);
+        let state = ThermalState::new(dense_spectrum(&space, &h, &basis), 1.0).expect("thermal");
+        let rho = state.density_matrix(&modes).expect("rho");
+        assert!((rho[1] + Complex::I.scale(0.5)).abs() < 1e-14, "{rho:?}");
+        assert_eq!(rho[2], rho[1].conj());
+        assert!(matches!(
+            state.n(FactorId::new(2)),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+
+    /// A Fock block still requires the annihilator's target sector, but
+    /// different charges of the final states give zero coherence.
+    #[test]
+    fn density_preserves_fock_sector_checks() {
+        let space = spin_up_fermions(2);
+        let modes = [FactorId::new(0), FactorId::new(1)];
+        let h = total_number(&space);
+        let occupied = BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(1)]).expect("one"));
+        let state = ThermalState::new(dense_spectrum(&space, &h, &occupied), 1.0).expect("thermal");
+        assert!(matches!(state.n(modes[0]), Err(Error::InvalidInput(_))));
+
+        let blocks = [0, 1, 2].map(|s| BlockBasis::Fock(Sector::from_sorted(&space, vec![s])));
+        let diag = diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("diag");
+        let state = ThermalState::new(diag, 0.0).expect("thermal");
+        let rho = state.density_matrix(&modes).expect("rho");
+        assert_eq!(rho[0], Complex::from(1.0 / 3.0));
+        assert_eq!(rho[1], Complex::ZERO);
+        assert_eq!(rho[2], Complex::ZERO);
+        assert_eq!(rho[3], rho[0]);
+    }
+
     /// The density matrix is Hermitian with the occupations on the
     /// diagonal and the particle number as trace.
     #[test]
@@ -519,13 +568,13 @@ mod tests {
                     .assemble_projected(&state.diag.space, basis, basis, 0.0)
                     .expect("block");
                 let eig = block.evecs.adjoint().matmul(&dense).matmul(&block.evecs);
-                for (n, w) in state.weights[b].iter().enumerate() {
+                for (n, w) in state.weights(b).iter().enumerate() {
                     expected += eig.get(n, n).scale(*w);
                 }
             }
             assert_eq!(
                 state.expectation(op).expect("expectation"),
-                expected.scale(1.0 / state.z_shift)
+                expected.scale(1.0 / state.shifted_partition_function())
             );
         }
         // an operator that leaves a block has no expectation value
@@ -577,6 +626,25 @@ mod tests {
         // the weights `0.8` and `0.2` both lie below `0.9`
         let err = state.truncate(0.9).expect_err("everything masked");
         assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+    }
+
+    /// Reapplying or lowering a cutoff cannot restore an omitted state
+    /// or erase its contribution to the cumulative bound.
+    #[test]
+    fn repeated_truncation_reports_the_original_missing_weight() {
+        let space = spin_up_fermions(1);
+        let h = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
+        let state = thermal(&h, &space, 1.0);
+        let z = state.shifted_partition_function();
+        let mut cut = state.truncate(0.3).expect("truncate");
+        let omitted = (-1.0f64).exp() / z;
+        for cutoff in [0.3, 0.0, 0.1] {
+            cut = cut.state.truncate(cutoff).expect("truncate again");
+            assert!((cut.omitted - omitted).abs() < 1e-14, "{}", cut.omitted);
+            assert_eq!(cut.state.weights(1), [0.0]);
+            assert_eq!(cut.state.mask(1), [true]);
+            assert_eq!(cut.state.shifted_partition_function(), z);
+        }
     }
 
     /// The Hubbard atom at `beta = 20`, half filled with `U = 3`: the
@@ -934,7 +1002,7 @@ mod tests {
             let davidson = EigensolverOpts {
                 n_eigen: 2,
                 method: EigenMethod::Davidson,
-                block: 2,
+                davidson_block_size: 2,
                 ..opts.clone()
             };
             let davidson = diagonalize_lowest(h, space, std::slice::from_ref(&block), &davidson)

@@ -18,19 +18,16 @@ use crate::blocks::BlockBasis;
 use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::error::Error;
 use crate::hilbert::Space;
-use crate::krylov::{LanczosBasis, Product, Tridiagonal};
 use crate::operators::Expr;
-use crate::sampling::StartKind;
 use crate::thermal::basis_storage::BasisStorage;
 use crate::thermal::block_operators::BlockOperators;
 use crate::thermal::draw::Draw;
-use crate::thermal::draw_plan::{DrawPlan, Temperatures};
+use crate::thermal::draw_plan::{DrawPlan, ThermalGrid};
 use crate::thermal::tpq_types::{TpqOpts, TpqState};
 
-use crate::krylov::{tridiagonalize, tridiagonalize_free};
-use crate::sampling::gaussian_start;
+use crate::sampling::{gaussian_or_basis_start, samples_of};
 use crate::thermal::draw_block::{admit_draws, draw_all, refused};
-use crate::thermal::draw_plan::samples_of;
+use crate::thermal::propagate::propagate;
 
 /// The inputs of a call as its blocks are taken one by one.
 #[derive(Clone, Copy)]
@@ -68,70 +65,6 @@ pub(super) struct TpqBlock {
     pub(super) states: Option<Vec<TpqState>>,
 }
 
-/// The spectral measure of a Krylov space: the Ritz values and the
-/// weights, whose sum is the squared norm of the start vector.
-type Measure = (Vec<f64>, Vec<f64>);
-
-/// The start vector `r` of the block `b`: the unit vector `r` of the
-/// block for `StartKind::Basis`, a Gaussian one otherwise.
-fn gaussian_or_basis_start(
-    kind: StartKind,
-    dim: usize,
-    seed: u64,
-    b: usize,
-    r: usize,
-) -> Vec<Complex> {
-    match kind {
-        StartKind::Random => gaussian_start(seed, b, r, dim, &[]),
-        StartKind::Basis => {
-            let mut v = vec![Complex::ZERO; dim];
-            v[r] = Complex::ONE;
-            v
-        }
-    }
-}
-
-/// The spectral measure of the Krylov basis kept and, when `needed`, the
-/// vectors `|v_r> = e^{-beta (H - shift) / 2} |r>` for every inverse
-/// temperature, from one eigendecomposition.
-///
-/// # Errors
-/// Returns the errors of `eigh`.
-fn on_basis(
-    space: &LanczosBasis,
-    needed: bool,
-    halves: &[f64],
-) -> Result<(Measure, Vec<Vec<Complex>>), Error> {
-    let measure = space.spectral_measure()?;
-    if !needed {
-        return Ok((measure, Vec::new()));
-    }
-    let psis = space.exp_minus(halves, measure.0[0])?;
-    Ok((measure, psis))
-}
-
-/// The spectral measure of the recurrence without its basis and, when
-/// `needed`, the vectors `|v_r>`: the second pass regenerates the vectors
-/// with the `matvec` product of the first pass.
-///
-/// # Errors
-/// Returns the errors of `eigh` and of `matvec`.
-fn without_basis(
-    space: &Tridiagonal,
-    needed: bool,
-    dim: usize,
-    matvec: &Product,
-    start: &[Complex],
-    halves: &[f64],
-) -> Result<(Measure, Vec<Vec<Complex>>), Error> {
-    let measure = space.spectral_measure()?;
-    if !needed {
-        return Ok((measure, Vec::new()));
-    }
-    let psis = space.exp_minus(dim, matvec, start, halves, measure.0[0])?;
-    Ok((measure, psis))
-}
-
 /// What the start vector `start` of a block adds on the `path`, and its
 /// states of unit norm at every inverse temperature when it is the kept
 /// one: one tridiagonalization of at most `krylov` vectors, whose
@@ -148,38 +81,22 @@ fn draw_tpq(
     ops: &[Action],
     start: &[Complex],
     krylov: usize,
-    temperatures: &Temperatures<'_>,
+    temperatures: &ThermalGrid<'_>,
     path: BasisStorage,
     keep: bool,
 ) -> Result<(Draw, Option<Vec<TpqState>>), Error> {
-    let Temperatures { betas, halves } = *temperatures;
-    let dim = action.dim();
-    let matvec = |x: &[Complex]| action.apply(x);
-    // the vectors `|v_r>` are for the observables and for the kept state
+    let ThermalGrid { betas, halves } = *temperatures;
+    // The vectors are needed only for the observables and the kept state.
     let needed = keep || !ops.is_empty();
-    let ((values, weights), psis) = match path {
-        BasisStorage::Basis => on_basis(
-            &tridiagonalize(dim, &matvec, start, krylov)?,
-            needed,
-            halves,
-        )?,
-        BasisStorage::Free => without_basis(
-            &tridiagonalize_free(dim, &matvec, start, krylov)?,
-            needed,
-            dim,
-            &matvec,
-            start,
-            halves,
-        )?,
-    };
-    let shift = values[0];
+    let propagated = propagate(action, start, krylov, path, &[], needed.then_some(halves))?;
+    let shift = propagated.shift;
+    let psis = &propagated.psis;
     let mut rows = Vec::with_capacity(betas.len());
     for (j, &beta) in betas.iter().enumerate() {
         // the partition function and the first two moments of the energy,
         // that of `H` itself, from the spectral measure
         let (mut z, mut a, mut b) = (0.0f64, 0.0f64, 0.0f64);
-        for (&theta, &weight) in values.iter().zip(&weights) {
-            let boltzmann = weight * (-beta * (theta - shift)).exp();
+        for (theta, boltzmann) in propagated.spectrum(beta) {
             z += boltzmann;
             a += theta * boltzmann;
             b += theta * theta * boltzmann;
@@ -220,7 +137,7 @@ pub(super) fn take_block_tpq(
     basis: &BlockBasis,
     b: usize,
     kept: Option<usize>,
-    temperatures: &Temperatures<'_>,
+    temperatures: &ThermalGrid<'_>,
     held: &mut MemoryUsage,
 ) -> Result<TpqBlock, Error> {
     let TpqCall {

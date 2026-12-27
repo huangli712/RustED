@@ -9,19 +9,18 @@
 
 use std::mem::size_of;
 
-use crate::blocks::BlockBasis;
+use crate::blocks::{BlockBasis, BlockDecomposition};
 use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
 use crate::sampling::StartKind;
-use crate::thermal::draw_plan::Temperatures;
+use crate::thermal::draw_plan::ThermalGrid;
 use crate::thermal::tpq_block::{TpqBlock, TpqCall};
 use crate::thermal::tpq_types::{TpqOpts, TpqResult};
 
-use crate::blocks::check_blocks;
 use crate::budget::uncountable;
-use crate::thermal::draw_plan::samples_of;
+use crate::sampling::samples_of;
 use crate::thermal::tpq_block::take_block_tpq;
 use crate::thermal::tpq_reduce::reduce_tpq;
 
@@ -139,8 +138,9 @@ fn kept_of(opts: &TpqOpts, blocks: &[BlockBasis]) -> Result<Option<(usize, usize
 /// Returns `Error::InvalidInput` for no inverse temperature or one that
 /// is not finite and positive, no sample for `StartKind::Random`, no Krylov
 /// vector, a kept block or start vector that is not there, an observable
-/// that is not Hermitian on a block or leaves it, and a block without a
-/// state; `Error::HermiticityViolation` when `h` is not Hermitian on a
+/// that is not Hermitian on a block or leaves it, a block without a
+/// state or undefined thermal or Jackknife estimates;
+/// `Error::HermiticityViolation` when `h` is not Hermitian on a
 /// block; `Error::CapacityExceeded` as `ftlm` returns it, and when the
 /// rows of the reduction or the outputs do not fit the budget of the
 /// call; and the errors of `tridiagonalize`, of `tridiagonalize_free`
@@ -155,10 +155,10 @@ pub fn canonical_tpq(
 ) -> Result<TpqResult, Error> {
     check_tpq(opts, betas)?;
     let kept = kept_of(opts, blocks)?;
-    check_blocks(space, blocks, "canonical_tpq")?;
+    BlockDecomposition::check(space, blocks, "canonical_tpq")?;
     let limits = MemoryLimits::new(opts.budget)?;
     let halves: Vec<f64> = betas.iter().map(|beta| beta / 2.0).collect();
-    let temperatures = Temperatures {
+    let temperatures = ThermalGrid {
         betas,
         halves: &halves,
     };

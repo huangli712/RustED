@@ -52,7 +52,7 @@ pub struct RixsOpts {
     pub broadening: Broadening,
 
     /// Whether every line takes the width of the broadening, or the
-    /// Lorentzian half width a table gives at its energy loss.
+    /// Lorentzian half width `AtLinePosition` gives at its energy loss.
     pub width: LineWidth,
 
     /// Whether the elastic channel is kept.
@@ -76,7 +76,7 @@ pub(super) fn check(opts: &RixsOpts) -> Result<(), Error> {
     check_grid(&opts.omega_in, "incident energies")?;
     check_grid(&opts.loss, "energy losses")?;
     check_common(opts.edge, opts.cutoff, opts.broadening)?;
-    opts.width.check(opts.broadening)?;
+    opts.width.check_lines(opts.broadening)?;
     if !opts.gamma_h.is_finite() || opts.gamma_h <= 0.0 {
         return Err(Error::InvalidInput(format!(
             "the half width of the lifetime of the core hole must be finite and positive, got {}",
@@ -888,7 +888,7 @@ mod tests {
         };
         let table = opts
             .clone()
-            .width(LineWidth::Table(vec![(0.0, 0.1), (0.6, 0.4)]));
+            .width(LineWidth::AtLinePosition(vec![(0.0, 0.1), (0.6, 0.4)]));
         let found = rixs(&initial, &hole, &d_in, &d_in.dagger(), &table).expect("rixs");
         let solved = rixs_lanczos(
             &initial,
@@ -926,9 +926,10 @@ mod tests {
 
         // bad tables, and a table with another profile than the Lorentzian
         for width in [
-            LineWidth::Table(vec![]),
-            LineWidth::Table(vec![(1.0, 0.1), (0.0, 0.2)]),
-            LineWidth::Table(vec![(0.0, 0.0)]),
+            LineWidth::AtObservationFrequency(vec![(0.0, 0.1)]),
+            LineWidth::AtLinePosition(vec![]),
+            LineWidth::AtLinePosition(vec![(1.0, 0.1), (0.0, 0.2)]),
+            LineWidth::AtLinePosition(vec![(0.0, 0.0)]),
         ] {
             let bad = opts.clone().width(width.clone());
             assert!(
@@ -947,7 +948,7 @@ mod tests {
             ..opts.clone()
         };
         assert!(rixs(&initial, &hole, &d_in, &d_in.dagger(), &voigt).is_ok());
-        let bad = voigt.width(LineWidth::Table(vec![(0.0, 0.1)]));
+        let bad = voigt.width(LineWidth::AtLinePosition(vec![(0.0, 0.1)]));
         assert!(matches!(
             rixs(&initial, &hole, &d_in, &d_in.dagger(), &bad),
             Err(Error::InvalidInput(_))

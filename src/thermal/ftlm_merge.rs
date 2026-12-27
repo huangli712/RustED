@@ -66,17 +66,17 @@ impl<'a> Source<'a> for Gathered<'a> {
 /// bit.
 ///
 /// A part is refused, with a message telling what is wrong, when the
-/// parts do not agree on the inverse temperatures or on the blocks of
-/// the input (their dimensions, their numbers of start vectors, the kind
-/// of the start and the number of the observables), when two parts are
-/// the same shard, when a part holds a start vector outside the list of
-/// the blocks or
-/// not one of its own shard's, when a start vector of a block is missing
+/// parts do not agree on the inverse temperatures, seed, Krylov dimension,
+/// vector budget or blocks of the input (their dimensions, their numbers
+/// of start vectors, the kind of the start and the number of the
+/// observables), when two parts are the same shard, when a part holds a
+/// start vector outside the list of the blocks or not one of its own
+/// shard's, when a start vector of a block is missing
 /// (the shards are not all there) or comes twice, when the traces do
 /// not have a row per inverse temperature of `3 + observables` finite
 /// numbers, or when no start vector is met at all. The parts must come
-/// of one Hamiltonian, one set of observables and one seed: that is for
-/// the caller to make sure of.
+/// of one Hamiltonian and one set of observables: that is for the caller
+/// to make sure of.
 ///
 /// The rows of the reduction are held beside the parts, within the dense
 /// budget alone.
@@ -122,6 +122,11 @@ pub(super) fn gather(parts: &[FtlmPart]) -> Result<Gathered<'_>, Error> {
         if part.betas != first.betas {
             return Err(Error::InvalidInput(format!(
                 "ftlm_merge: the part {k} was taken at other inverse temperatures than the first part"
+            )));
+        }
+        if (part.seed, part.krylov, part.budget) != (first.seed, first.krylov, first.budget) {
+            return Err(Error::InvalidInput(format!(
+                "ftlm_merge: the part {k} differs from the first in seed, Krylov dimension or vector budget"
             )));
         }
         let other = if part.observables != first.observables {

@@ -47,24 +47,25 @@ pub struct XasOpts {
     /// integral.
     pub broadening: Broadening,
 
-    /// Whether every line takes the width of the broadening, or the
-    /// Lorentzian half width a table gives at its position.
+    /// `Constant` works on all paths. A Lorentzian table must be
+    /// `AtLinePosition` for `xas` and `xas_vibronic`, or
+    /// `AtObservationFrequency` for `xas_lanczos`.
     pub width: LineWidth,
 }
 
 impl XasOpts {
-    /// The options with the `width` of the lines.
+    /// The options with the given width model.
     pub fn width(mut self, width: LineWidth) -> Self {
         self.width = width;
         self
     }
 }
 
-/// The options of an absorption spectrum are usable.
+/// The options of an absorption spectrum built from lines are usable.
 pub(super) fn check(opts: &XasOpts) -> Result<(), Error> {
     check_grid(&opts.omega, "energies")?;
     check_common(opts.edge, opts.cutoff, opts.broadening)?;
-    opts.width.check(opts.broadening)
+    opts.width.check_lines(opts.broadening)
 }
 
 /// The X-ray absorption spectrum of the `initial` thermal state under
@@ -72,8 +73,8 @@ pub(super) fn check(opts: &XasOpts) -> Result<(), Error> {
 /// `I(omega) = sum_m p_m sum_n |<n| D |m>|^2 L(omega - edge - E_n +
 /// E_m)` over the initial eigenstates `m` of the population `p_m` and
 /// the eigenstates `n` of the one-core-hole spectrum `hole`, `L` the
-/// unit line shape of the broadening, or of the half width a table of
-/// widths gives at the position of the line. The populations are those
+/// unit line shape of the broadening, or of the half width given by
+/// `LineWidth::AtLinePosition` at `edge + E_n - E_m`. The populations are those
 /// of the `ThermalState`: a masked state weighs nothing, a state of a
 /// population below `opts.cutoff` is left out. The spectra of the
 /// channels of a light are averaged by the caller. The energies are the
@@ -83,8 +84,8 @@ pub(super) fn check(opts: &XasOpts) -> Result<(), Error> {
 /// Returns `Error::InvalidInput` for an empty or non-finite grid, a
 /// non-finite edge, a `cutoff` outside `[0, 1)`, a width of the
 /// broadening that is not finite and positive, a table of widths that
-/// is not usable, and for spectra that do not come from the same
-/// space, and the errors of
+/// is not usable at line positions, and for spectra that do not come
+/// from the same space, and the errors of
 /// `Diagonalized::cross` for an operator that maps an initial state
 /// outside the blocks of `hole`.
 pub fn xas(
@@ -122,18 +123,19 @@ pub fn xas(
 /// the complex energies `omega - edge + E_m + i gamma`, the Lorentzian
 /// of the broadening being the line of the core hole,
 /// `I(omega) = sum_m p_m -(1 / pi) Im <m| D^dag (z_m - H_h)^-1 D |m>`,
-/// with `gamma` the half width at the energy, the one of the Lorentzian
-/// or the one a table of widths interpolates there. A Gaussian or a
-/// Voigt profile takes the lines of the Ritz states of the Krylov bases
-/// the resolvent certifies at the energies, `I(omega) = sum_m p_m sum_j
-/// w_j L(omega - edge - theta_j + E_m)`. The hole blocks are Fock
-/// blocks, the blocks of the `initial` spectrum
+/// with `gamma` the constant Lorentzian half width or the shift given by
+/// `LineWidth::AtObservationFrequency` at `omega`, not at a line position.
+/// A Gaussian or a Voigt profile takes the lines of the Ritz states of
+/// the Krylov bases the resolvent certifies at the energies,
+/// `I(omega) = sum_m p_m sum_j w_j L(omega - edge - theta_j + E_m)`.
+/// The hole blocks are Fock blocks, the blocks of the `initial` spectrum
 /// may be projected. The populations, the `cutoff` and the `edge` are
 /// those of `xas`; `lanczos` certifies the solutions of the resolvent.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a hole block without a state, for
-/// the errors of `xas` about the options, the errors of the Lanczos path
+/// an invalid grid, edge, cutoff, broadening or shift table, a table
+/// of line widths at line positions, the errors of the Lanczos path
 /// about the hole blocks, `Error::NotConverged` when a
 /// solution of the resolvent is not certified within `lanczos.krylov`
 /// vectors, and the errors of `Expr::transitions`.
@@ -148,7 +150,7 @@ pub fn xas_lanczos(
 ) -> Result<SpectralCurve, Error> {
     check_grid(&opts.omega, "energies")?;
     check_common(opts.edge, opts.cutoff, opts.broadening)?;
-    opts.width.check(opts.broadening)?;
+    opts.width.check_shifts(opts.broadening)?;
     check_blocks(space, hole_blocks, "xas_lanczos")?;
     let path = CoreHolePath::new(initial, h_hole, space, hole_blocks, opts.edge, *lanczos)?;
     let first = initial.diagonalized();
@@ -242,7 +244,7 @@ pub fn xas_transient(
                 .to_owned(),
         ));
     };
-    if matches!(opts.width, LineWidth::Table(_)) {
+    if !matches!(opts.width, LineWidth::Constant) {
         return Err(Error::InvalidInput(
             "xas_transient: the transient spectrum takes the width of the broadening, the amplitude carries the resolvent at the complex energy"
                 .to_owned(),
@@ -428,6 +430,52 @@ mod tests {
         let found = xas(&initial, &second, &d, &opts).expect("xas");
         let expected: Vec<f64> = omega.iter().map(|&w| gaussian(w - 5.5, 0.1)).collect();
         assert!(agree(&found.intensity, &expected, 1e-14), "the edge");
+    }
+
+    /// One line at `4` is observed at `5`. The line and the imaginary
+    /// shift sample different half widths unless the table is flat.
+    #[test]
+    fn line_width_and_frequency_shift_are_distinct_models() {
+        let space = fermions(2);
+        let h = number_operator(-1.0, 0) + number_operator(-5.0, 1);
+        let opts = DiagonalizationOpts::default();
+        let first = diagonalize(&h, &space, &blocks(&[sector(&space, vec![0b10])]), &opts)
+            .expect("initial");
+        let initial = ThermalState::new(first, 1.0).expect("state");
+        let holes = blocks(&[sector(&space, vec![0b01])]);
+        let hole = diagonalize(&h, &space, &holes, &opts).expect("hole");
+        let d = excitation(0, 1);
+        let opts = XasOpts {
+            omega: vec![5.0],
+            edge: 0.0,
+            cutoff: 0.0,
+            broadening: Broadening::Lorentzian(0.2),
+            width: LineWidth::Constant,
+        };
+        let diagonal = |opts: &XasOpts| xas(&initial, &hole, &d, opts);
+        let solver = ResolventOpts {
+            tolerance: 1e-11,
+            krylov: 1,
+            ..ResolventOpts::default()
+        };
+        let lanczos = |opts: &XasOpts| xas_lanczos(&initial, &h, &space, &holes, &d, opts, &solver);
+        let plain = diagonal(&opts).expect("constant width");
+        let shifted = lanczos(&opts).expect("constant shift");
+        assert!(agree(&plain.intensity, &shifted.intensity, 1e-14));
+
+        let table = vec![(4.0, 0.1), (5.0, 0.5)];
+        let lines = opts.clone().width(LineWidth::AtLinePosition(table.clone()));
+        let shifts = opts.width(LineWidth::AtObservationFrequency(table));
+        let line = diagonal(&lines).expect("width at the line");
+        let shift = lanczos(&shifts).expect("shift at the observation frequency");
+        assert!((line.intensity[0] - 0.1 / (PI * 1.01)).abs() < 1e-14);
+        assert!((shift.intensity[0] - 0.5 / (PI * 1.25)).abs() < 1e-14);
+        assert!(matches!(diagonal(&shifts), Err(Error::InvalidInput(_))));
+        assert!(matches!(lanczos(&lines), Err(Error::InvalidInput(_))));
+        assert!(matches!(
+            xas_transient(&thermal(&initial), &hole, &d, &lines),
+            Err(Error::InvalidInput(_))
+        ));
     }
 
     /// The Hubbard atom over a core shell has two lines: the empty
@@ -796,9 +844,8 @@ mod tests {
 
     /// Two valence levels give two lines, at `1` and `3`: the table of
     /// the widths makes them Lorentzians of the half widths interpolated
-    /// at their positions. The Lanczos path and the transient spectrum,
-    /// which take the resolvent at the width of the broadening, refuse a
-    /// table.
+    /// at their positions. The Lanczos path takes a table of shifts;
+    /// the transient spectrum takes only a constant width.
     #[test]
     fn the_table_of_the_widths_takes_the_position_of_the_line() {
         let space = fermions(3);
@@ -838,7 +885,7 @@ mod tests {
 
         let table = opts
             .clone()
-            .width(LineWidth::Table(vec![(0.0, 0.1), (4.0, 0.5)]));
+            .width(LineWidth::AtLinePosition(vec![(0.0, 0.1), (4.0, 0.5)]));
         let found = xas(&initial, &hole, &d, &table).expect("xas");
         let expected: Vec<f64> = opts
             .omega
@@ -859,10 +906,10 @@ mod tests {
 
         // bad tables, and a table with another profile than the Lorentzian
         for width in [
-            LineWidth::Table(vec![]),
-            LineWidth::Table(vec![(1.0, 0.1), (0.0, 0.2)]),
-            LineWidth::Table(vec![(0.0, 0.1), (0.0, 0.2)]),
-            LineWidth::Table(vec![(0.0, 0.0)]),
+            LineWidth::AtLinePosition(vec![]),
+            LineWidth::AtLinePosition(vec![(1.0, 0.1), (0.0, 0.2)]),
+            LineWidth::AtLinePosition(vec![(0.0, 0.1), (0.0, 0.2)]),
+            LineWidth::AtLinePosition(vec![(0.0, 0.0)]),
         ] {
             let bad = opts.clone().width(width.clone());
             assert!(
@@ -878,7 +925,7 @@ mod tests {
             ..opts.clone()
         };
         assert!(xas(&initial, &hole, &d, &voigt).is_ok());
-        let bad = voigt.width(LineWidth::Table(vec![(0.0, 0.1)]));
+        let bad = voigt.width(LineWidth::AtLinePosition(vec![(0.0, 0.1)]));
         assert!(matches!(
             xas(&initial, &hole, &d, &bad),
             Err(Error::InvalidInput(_))
@@ -909,7 +956,9 @@ mod tests {
 
         // the Lanczos path takes a table, the half width at the energy of
         // every point of the grid; the transient spectrum takes none
-        let table = opts.clone().width(LineWidth::Table(vec![(0.0, 0.1)]));
+        let table = opts
+            .clone()
+            .width(LineWidth::AtObservationFrequency(vec![(0.0, 0.1)]));
         let blocks = blocks(std::slice::from_ref(&excited));
         assert!(
             xas_lanczos(
@@ -1597,21 +1646,30 @@ mod tests {
             krylov: 270,
             ..ResolventOpts::default()
         };
-        let flat = LineWidth::Table(vec![(7.5, 0.3), (9.5, 0.3)]);
-        let rising = LineWidth::Table(vec![(7.5, 0.1), (9.5, 0.6)]);
+        let flat = vec![(7.5, 0.3), (9.5, 0.3)];
+        let rising = LineWidth::AtObservationFrequency(vec![(7.5, 0.1), (9.5, 0.6)]);
         let cases = [
-            (Broadening::Gaussian(0.3), LineWidth::Constant),
+            (
+                Broadening::Gaussian(0.3),
+                LineWidth::Constant,
+                LineWidth::Constant,
+            ),
             (
                 Broadening::Voigt {
                     sigma: 0.2,
                     gamma: 0.15,
                 },
                 LineWidth::Constant,
+                LineWidth::Constant,
             ),
-            (Broadening::Lorentzian(0.3), flat.clone()),
+            (
+                Broadening::Lorentzian(0.3),
+                LineWidth::AtLinePosition(flat.clone()),
+                LineWidth::AtObservationFrequency(flat),
+            ),
         ];
         let mut curves = Vec::new();
-        for (broadening, width) in cases {
+        for (broadening, width, shift) in cases {
             let xas_opts = XasOpts {
                 omega: stepped_grid(8.5, 0.1, 60),
                 edge: 0.0,
@@ -1620,6 +1678,7 @@ mod tests {
                 width,
             };
             let expected = xas(&initial, &hole, &d_in, &xas_opts).expect("xas");
+            let xas_opts = xas_opts.width(shift);
             let found = xas_lanczos(
                 &initial,
                 &h,

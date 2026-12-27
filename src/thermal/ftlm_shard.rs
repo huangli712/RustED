@@ -10,19 +10,18 @@ use std::mem::size_of;
 
 use fir::parallel::Shard;
 
-use crate::blocks::BlockBasis;
+use crate::blocks::{BlockBasis, BlockDecomposition};
 use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
-use crate::sampling::{Kept, StartKind};
+use crate::sampling::{Kept, SampleRange, StartKind};
 use crate::thermal::ftlm_contribute::Contribution;
 use crate::thermal::ftlm_options::FtlmOpts;
-use crate::thermal::ftlm_plan::{FtlmCall, SampleRange, WholeRunUsage};
+use crate::thermal::ftlm_plan::{FtlmCall, WholeRunUsage};
 
-use crate::blocks::check_blocks;
 use crate::budget::uncountable;
-use crate::thermal::draw_plan::samples_of;
+use crate::sampling::samples_of;
 use crate::thermal::ftlm_block::take_block_ftlm;
 use crate::thermal::ftlm_contribute::contribution_bytes;
 use crate::thermal::ftlm_plan::check_ftlm;
@@ -58,8 +57,7 @@ impl Kept for FtlmSample {
 }
 
 /// One block of the complete list of the input of an estimate as every
-/// part of the run names it: with the inverse temperatures and the
-/// number of the observables, the identity of the run.
+/// part of the run names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct FtlmManifest {
     /// The number of the states of the block.
@@ -79,9 +77,9 @@ pub(super) struct FtlmManifest {
 /// the blocks and of the start vectors.
 ///
 /// `ftlm_merge` checks that the parts of a run agree on the inverse
-/// temperatures and on the blocks, and that every start vector of every
-/// block comes exactly once; that they come of one Hamiltonian, one set
-/// of observables and one seed is for the caller to make sure of.
+/// temperatures, sampling parameters and blocks, and that every start
+/// vector of every block comes exactly once. The caller must use one
+/// Hamiltonian and one set of observables.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FtlmPart {
     /// The shard the part is one of.
@@ -92,6 +90,15 @@ pub struct FtlmPart {
 
     /// The number of the observables.
     pub(super) observables: usize,
+
+    /// The generator seed.
+    pub(super) seed: u64,
+
+    /// The largest Krylov dimension.
+    pub(super) krylov: usize,
+
+    /// The vector budget that determines the basis storage path.
+    pub(super) budget: usize,
 
     /// Every block of the input, in its order.
     pub(super) blocks: Vec<FtlmManifest>,
@@ -165,7 +172,7 @@ fn part_within(
         table: _,
     } = *call;
     check_ftlm(opts, betas)?;
-    check_blocks(call.space, blocks, "ftlm_part")?;
+    BlockDecomposition::check(call.space, blocks, "ftlm_part")?;
     // the identity of the run: every block of the input, its number of
     // start vectors and the kind of the start
     let manifest: Vec<FtlmManifest> = blocks
@@ -240,6 +247,9 @@ fn part_within(
         shard,
         betas: betas.to_vec(),
         observables: observables.len(),
+        seed: opts.seed,
+        krylov: opts.krylov,
+        budget: opts.budget,
         blocks: manifest,
         samples,
     })
@@ -252,7 +262,7 @@ mod tests {
     use fir::complex::Complex;
     use fir::parallel::Shard;
 
-    use super::super::ftlm_plan::RunPolicy;
+    use super::super::ftlm_plan::FtlmRunPolicy;
     use super::super::ftlm_tail::Tail;
     use crate::assembly::Action;
     use crate::blocks::BlockBasis;
@@ -794,7 +804,7 @@ mod tests {
             &betas,
             &observables,
             &opts,
-            RunPolicy {
+            FtlmRunPolicy {
                 limits,
                 table: true,
             },
@@ -827,7 +837,7 @@ mod tests {
             &betas,
             &observables,
             &opts,
-            RunPolicy {
+            FtlmRunPolicy {
                 limits,
                 table: true,
             },
@@ -861,7 +871,7 @@ mod tests {
             &betas,
             &[],
             &opts,
-            RunPolicy {
+            FtlmRunPolicy {
                 limits,
                 table: true,
             },
@@ -911,6 +921,81 @@ mod tests {
         call.limits.total = kept + table;
         let parts = [0, 1].map(|i| part_within(&call, one, Shard::new(i, 2)).expect("part"));
         assert_eq!(ftlm_merge(&parts).expect("merge"), whole);
+    }
+
+    /// A very thin shard holds one sample. Diagnosing the rest must not
+    /// iterate over or reserve storage for the complete sample range.
+    #[test]
+    fn a_sparse_shard_reports_a_large_gap() {
+        let (space, h, blocks) = chain_of_shards();
+        let opts = FtlmOpts {
+            samples: usize::MAX / 1024,
+            krylov: 1,
+            ..FtlmOpts::default()
+        };
+        let part = ftlm_part(
+            &h,
+            &space,
+            &blocks[..1],
+            &[1.0],
+            &[],
+            &opts,
+            Shard::new(1, usize::MAX),
+        )
+        .expect("part");
+        assert_eq!(part.samples.len(), 1);
+        assert_eq!(part.samples[0].i, 1);
+        let err = ftlm_merge(&[part]).expect_err("missing samples");
+        assert!(
+            matches!(err, Error::InvalidInput(message) if message.contains(&format!(
+                "misses {} of its {} start vectors, the first is 0", opts.samples - 1, opts.samples
+            )))
+        );
+    }
+
+    /// Even matching manifests do not make independent runs compatible.
+    #[test]
+    fn merge_refuses_other_sampling_parameters() {
+        let (space, h, blocks) = chain_of_shards();
+        let opts = FtlmOpts {
+            samples: 4,
+            krylov: 3,
+            ..FtlmOpts::default()
+        };
+        let part = |i, opts: &FtlmOpts| {
+            ftlm_part(
+                &h,
+                &space,
+                &blocks[..1],
+                &[1.0],
+                &[],
+                opts,
+                Shard::new(i, 2),
+            )
+            .expect("part")
+        };
+        for other in [
+            FtlmOpts {
+                seed: 42,
+                ..opts.clone()
+            },
+            FtlmOpts {
+                krylov: 2,
+                ..opts.clone()
+            },
+            FtlmOpts {
+                budget: opts.budget / 2,
+                ..opts.clone()
+            },
+        ] {
+            assert!(
+                matches!(
+                    ftlm_merge(&[part(0, &opts), part(1, &other)]),
+                    Err(Error::InvalidInput(_))
+                ),
+                "{other:?}"
+            );
+        }
     }
 
     /// `ftlm_merge` refuses what it cannot take and tells what is wrong.
@@ -1107,8 +1192,8 @@ mod tests {
     }
 
     /// On projected blocks the shards give the whole, bit for bit: a
-    /// momentum block of `(3, 3)` on the 6-site ring held as orbits, the
-    /// singlets of the same sector held as a dense transform, and the
+    /// momentum block of `(2, 3)` on the 6-site ring held as orbits, the
+    /// singlets of `(3, 3)` held as a dense transform, and the
     /// Fock sector `(3, 2)`; random starts of 6 samples, a Krylov space
     /// of 12 vectors, two inverse temperatures and `n_0` as the
     /// observable, in three shards.
@@ -1128,7 +1213,7 @@ mod tests {
             &[SymmetryMethod::Numbers, SymmetryMethod::Su2],
         )
         .expect("blocks");
-        let blocks = vec![
+        let mut blocks = vec![
             BlockBasis::Fock(
                 Sector::new(space, &[Charge::NUp(3), Charge::NDown(2)]).expect("sector"),
             ),
@@ -1146,6 +1231,20 @@ mod tests {
             krylov: 12,
             ..FtlmOpts::default()
         };
+        // Momentum alone does not separate the half-filled singlets.
+        // A thermal trace cannot count their intersection twice.
+        assert!(matches!(
+            ftlm(h, space, &blocks, &betas, std::slice::from_ref(&n0), &opts),
+            Err(Error::InvalidInput(message)) if message.contains("overlap")
+        ));
+        assert!(matches!(
+            ftlm_part(h, space, &blocks, &betas, std::slice::from_ref(&n0), &opts, Shard::new(0, 3)),
+            Err(Error::InvalidInput(message)) if message.contains("overlap")
+        ));
+        let other = Sector::new(space, &[Charge::NUp(2), Charge::NDown(3)]).expect("sector");
+        let momentum =
+            Translation::new(space, &other, &ring_translation(&model, sites)).expect("translation");
+        blocks[1] = BlockBasis::Projected(momentum.projection(1).expect("projection"));
         let whole =
             ftlm(h, space, &blocks, &betas, std::slice::from_ref(&n0), &opts).expect("whole");
         let parts = parts_of(

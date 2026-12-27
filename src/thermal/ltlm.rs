@@ -11,19 +11,19 @@ use std::mem::size_of;
 
 use fir::complex::Complex;
 
-use crate::blocks::BlockBasis;
+use crate::blocks::{BlockBasis, BlockDecomposition};
 use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::diagonalization::ThermalSpectrum;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
-use crate::thermal::draw_plan::Temperatures;
+use crate::thermal::draw_plan::ThermalGrid;
 use crate::thermal::ltlm_block::{LtlmBlock, LtlmCall};
 use crate::thermal::ltlm_types::{LtlmOpts, LtlmResult};
 
 use crate::blocks::check_blocks;
 use crate::budget::uncountable;
-use crate::diagonalization::{check_whole, diagonalize_thermal};
+use crate::diagonalization::diagonalize_thermal;
 use crate::krylov::check_krylov;
 use crate::thermal::ltlm_block::take_block_ltlm;
 use crate::thermal::ltlm_reduce::reduce_ltlm;
@@ -50,11 +50,7 @@ fn check_ltlm(opts: &LtlmOpts, betas: &[f64]) -> Result<(), Error> {
             "ltlm: at least one sample is needed".to_owned(),
         ));
     }
-    check_krylov("ltlm", opts.krylov)?;
-    if opts.max_states > 0 {
-        check_whole("ltlm", &opts.eigensolver)?;
-    }
-    Ok(())
+    check_krylov("ltlm", opts.krylov)
 }
 
 /// The bytes of the eigenvectors of the low states of the enumeration,
@@ -126,9 +122,10 @@ fn vectors_of(low: &ThermalSpectrum) -> usize {
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for no inverse temperature or one that
-/// is not finite and non-negative, no sample, no Krylov vector, a shard
-/// in `opts.eigensolver`, an observable that is not Hermitian on a block or
-/// leaves it, and a block without a state; the errors of
+/// is not finite and non-negative, no sample, no Krylov vector,
+/// an observable that is not Hermitian on a block or
+/// leaves it, a block without a state or undefined thermal or Jackknife
+/// estimates; the errors of
 /// `diagonalize_thermal` for the enumeration; `Error::HermiticityViolation`
 /// when `h` is not Hermitian on a block; `Error::CapacityExceeded` as
 /// `ftlm` returns it, and when the eigenvectors of the low states, the
@@ -148,6 +145,7 @@ pub fn ltlm(
     let limits = MemoryLimits::new(opts.budget)?;
     // the low states, enumerated once at the largest inverse temperature
     let low = if opts.max_states == 0 {
+        BlockDecomposition::check(space, blocks, "ltlm")?;
         None
     } else {
         let largest = betas.iter().copied().fold(0.0, f64::max);
@@ -162,7 +160,7 @@ pub fn ltlm(
         )?)
     };
     let halves: Vec<f64> = betas.iter().map(|beta| beta / 2.0).collect();
-    let temperatures = Temperatures {
+    let temperatures = ThermalGrid {
         betas,
         halves: &halves,
     };
@@ -210,8 +208,6 @@ pub fn ltlm(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    use fir::parallel::Shard;
 
     use crate::hilbert::{Charge, FactorId, Sector};
     use crate::krylov::EigensolverOpts;
@@ -607,8 +603,8 @@ mod tests {
     }
 
     /// What cannot be taken is refused: no inverse temperature, a negative
-    /// or a non-finite one, no sample, no Krylov vector, a shard in the
-    /// options of the searches when the low states are enumerated, no
+    /// or a non-finite one, no sample, no Krylov vector, no search basis
+    /// when the low states are enumerated, no
     /// state, an observable that is not Hermitian on a block or leaves
     /// it. The budget of eight bytes is refused as `ftlm` refuses it, the
     /// same two numbers; with a low state kept too, the Krylov basis of
@@ -663,26 +659,20 @@ mod tests {
             },
             "at least one Krylov vector"
         ));
-        let shard = || EigensolverOpts {
-            shard: Some(Shard::new(0, 2)),
-            ..EigensolverOpts::default()
-        };
-        assert!(refused(
-            &one,
-            &[],
-            &LtlmOpts {
-                eigensolver: shard(),
-                ..LtlmOpts::default()
+        let mut no_basis = LtlmOpts {
+            eigensolver: EigensolverOpts {
+                max_basis: 0,
+                ..EigensolverOpts::default()
             },
-            "the shard 0 of 2"
-        ));
-        // without an enumeration the options of the searches are not read
-        let unsharded = LtlmOpts {
-            max_states: 0,
-            eigensolver: shard(),
             ..LtlmOpts::default()
         };
-        assert!(ltlm(&h, &space, &blocks, &one, &[], &unsharded).is_ok());
+        assert!(matches!(
+            ltlm(&h, &space, &blocks, &one, &[], &no_basis),
+            Err(Error::InvalidInput(message)) if message == "lanczos: a Krylov dimension of 0 for 1 eigenpairs"
+        ));
+        // Without an enumeration the search options are not read.
+        no_basis.max_states = 0;
+        assert!(ltlm(&h, &space, &blocks, &one, &[], &no_basis).is_ok());
 
         // no state
         let empty = LtlmOpts {

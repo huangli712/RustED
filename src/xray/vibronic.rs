@@ -536,7 +536,7 @@ mod tests {
             ThermalState::new(solved(&bare, &h, &[block(&bare, 1, 2)]), BETA).expect("thermal");
         let hole = solved(&bare, &h, &[block(&bare, 2, 1)]);
         let mut opts = opts(Broadening::Lorentzian(0.1));
-        opts.width = LineWidth::Table(vec![(2.0, 0.05), (9.0, 0.4)]);
+        opts.width = LineWidth::AtLinePosition(vec![(2.0, 0.05), (9.0, 0.4)]);
         let phonon = CoreHolePhonon {
             omega0: OMEGA0,
             coupling: m,
