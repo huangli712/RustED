@@ -12,14 +12,14 @@ use fir::toml::{Table, Value};
 
 use fir::math::{iomega, linspace, max_abs_diff, max_abs_diff_real};
 
-use rusted::basis::{Factor, FactorId, Space, Spin};
 use rusted::dmft::DmftOpts;
 use rusted::error::Error;
+use rusted::hilbert::{Factor, FactorId, Space, Spin};
 use rusted::impurity::{
     BathMethod, FullSpectrumSolver, ImpurityInput, ImpuritySolver, LanczosSolver, SolverMode,
 };
 use rusted::krylov::EigensolverOpts;
-use rusted::ops::{Elem, Expr};
+use rusted::operators::{Elem, Expr};
 
 use rusted::dmft::{bethe_delta, bethe_dmft};
 

@@ -11,17 +11,17 @@ use std::f64::consts::PI;
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
-use rusted::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
 use rusted::blocks::{BlockBasis, Projection};
 use rusted::diagonalization::{DiagOpts, Diagonalized};
+use rusted::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
 use rusted::models::{Heisenberg, Model};
-use rusted::ops::{Elem, Expr};
+use rusted::operators::{Elem, Expr};
 
 use fir::combinatorics::binomial;
 use fir::testing::is_close_slices;
 use rusted::diagonalization::diagonalize;
 use rusted::models::heisenberg_model;
-use rusted::ops::constant;
+use rusted::operators::constant;
 
 /// The bonds of the ring (`closed`) or of the open chain of `sites`
 /// sites: `(i, i + 1, j_ex, delta)` on every nearest-neighbour pair.

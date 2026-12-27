@@ -16,17 +16,17 @@
 use fir::complex::Complex;
 use fir::parallel::Shard;
 
-use rusted::basis::{Charge, FactorId, Sector};
 use rusted::blocks::BlockBasis;
-use rusted::correlation::DynamicsThermalOpts;
+use rusted::dynamics::DynamicsThermalOpts;
 use rusted::error::Error;
 use rusted::greens::LehmannLowOpts;
-use rusted::ops::{Elem, Expr};
+use rusted::hilbert::{Charge, FactorId, Sector};
+use rusted::operators::{Elem, Expr};
 use rusted::sampling::{DynamicsLowOpts, DynamicsZeroOpts};
 use rusted::thermal::{FtlmOpts, LtlmOpts, TpqOpts};
 use rusted::transport::TransportOpts;
 
-use rusted::correlation::{dynamics_low, dynamics_thermal, dynamics_thermal_part, dynamics_zero};
+use rusted::dynamics::{dynamics_low, dynamics_thermal, dynamics_thermal_part, dynamics_zero};
 use rusted::greens::lehmann_low;
 use rusted::models::hubbard_chain;
 use rusted::thermal::{canonical_tpq, ftlm, ftlm_part, ftlm_tail, ltlm};

@@ -32,12 +32,12 @@
 use fir::complex::Complex;
 use fir::toml::{Table, Value};
 
-use rusted::basis::{Charge, FactorId, Sector};
 use rusted::blocks::BlockBasis;
 use rusted::diagonalization::DiagOpts;
 use rusted::greens::LehmannOpts;
+use rusted::hilbert::{Charge, FactorId, Sector};
 use rusted::models::{BathCoupling, LocalHamiltonian, Model, PhononCoupling, PhononSpec};
-use rusted::ops::{Elem, Expr};
+use rusted::operators::{Elem, Expr};
 use rusted::realtime::{EvolutionOpts, OperatorEvolution, TrackSpec};
 use rusted::thermal::ThermalState;
 

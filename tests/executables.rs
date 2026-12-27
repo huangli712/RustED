@@ -21,13 +21,12 @@ use fir::math::{iomega, linspace};
 use fir::testing::is_close;
 
 use rusted::atomic::{CoulombTensor, CrystalField, InterShell, SlaterShell, SlaterShells};
-use rusted::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
 use rusted::blocks::BlockBasis;
-use rusted::correlation::SpectralQuench;
 use rusted::diagonalization::{DiagOpts, Diagonalized};
 use rusted::dmft::{DmftHistory, DmftOpts};
 use rusted::error::Error;
 use rusted::greens::LehmannOpts;
+use rusted::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
 use rusted::impurity::{
     BathMethod, FullSpectrumSolver, ImpurityInput, ImpurityOutput, ImpuritySolver, LanczosReport,
     LanczosSolver, SolverMode,
@@ -36,7 +35,8 @@ use rusted::lineshape::{Broadening, LineWidth};
 use rusted::models::{
     BathCoupling, Heisenberg, KanamoriParams, LocalHamiltonian, Model, PhononCoupling, PhononSpec,
 };
-use rusted::ops::{Elem, Expr, Term};
+use rusted::operators::{Elem, Expr, Term};
+use rusted::realtime::SpectralQuench;
 use rusted::thermal::ThermalState;
 use rusted::xray::{
     IncidentLight, PolarizationAnalyzer, RixsOpts, ScatteringGeometry, Transition, TransitionKind,
@@ -51,7 +51,7 @@ use rusted::greens::lehmann_single;
 use rusted::models::{
     heisenberg_model, hubbard_atom, hubbard_chain, hubbard_dimer, kanamori_cluster,
 };
-use rusted::ops::coulomb_expr;
+use rusted::operators::coulomb_expr;
 use rusted::xray::{incoming_operators, outgoing_operators, rixs, spectroscopy_sectors, xas};
 
 /// The command line of the reference file of `rusted-dmft`.

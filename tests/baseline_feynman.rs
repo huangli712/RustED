@@ -24,19 +24,19 @@
 use fir::complex::Complex;
 use fir::toml::{Table, Value};
 
-use rusted::basis::{Charge, FactorId, Sector};
 use rusted::blocks::BlockBasis;
 use rusted::diagonalization::DiagOpts;
 use rusted::greens::LehmannOpts;
+use rusted::hilbert::{Charge, FactorId, Sector};
 use rusted::models::{KanamoriParams, Model};
-use rusted::ops::{Elem, Expr};
+use rusted::operators::{Elem, Expr};
 use rusted::realtime::{EvolutionOpts, OperatorEvolution, TrackSpec};
 use rusted::thermal::ThermalState;
 
 use rusted::diagonalization::diagonalize;
 use rusted::greens::lehmann_single;
 use rusted::models::{holstein_cluster, hubbard_cluster, kanamori_cluster};
-use rusted::ops::constant;
+use rusted::operators::constant;
 
 /// The reference columns of the acceptance tables of Feynman.
 const FIXTURE: &str = include_str!("fixtures/feynman_ed_reference.toml");
