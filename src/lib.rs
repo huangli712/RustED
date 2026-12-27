@@ -53,38 +53,38 @@
 //!   eigenpairs by Lanczos, the resolvents by the Arnoldi factorization
 //!   (`LanczosSolver`)
 //!
-//! The modules are public and the crate root re-exports nothing: an
-//! item is reached through its module, as `rusted::ops::Expr` and
-//! `rusted::dense::eigh`. They stand in layers: a module uses the
-//! modules before it in its own layer and those of the layers below.
+//! Public items are reached through their modules, for instance
+//! `rusted::operators::Expr`, `rusted::assembly::TransitionTable` and
+//! `rusted::dense::eigh`. Implementations depend on earlier modules in
+//! the same layer or on lower layers.
 //!
 //! * The base: `error`, `budget`, `vector`, `dense` and `sparse`.
-//! * The domain: `basis` builds the Fock sectors, `atomic` the angular
-//!   momentum algebra, crystal fields, Coulomb tensors and atomic data,
-//!   `bath` the discretizations of a star bath, `lineshape` the
-//!   Gaussian, Lorentzian and Voigt line shapes, `blocks` the
-//!   symmetry-adapted block bases, `ops` the operator expressions and
-//!   spin operators, `models` the Hubbard, Kanamori, Holstein, spin,
-//!   Kondo, spin-boson and impurity models, `symmetry` the conserved
-//!   charges and the symmetries cutting a sector into blocks.
-//! * The algorithms: `krylov` the Krylov eigensolvers, resolvents and
-//!   time propagators, `diagonalization` the block diagonalization, the
-//!   partial eigenspectra and the Kramers partners, `sampling` the plan
-//!   of a Krylov call that the Krylov spectra and the samplers share,
-//!   `realtime` the evolution of the operators in time.
-//! * The properties: `thermal` the thermal state and its estimates by
-//!   sampling, `entanglement` the reduced density matrices and the
-//!   entropies, `greens` the single-particle Green's functions,
-//!   `correlation` the correlation functions, the response functions,
-//!   the static spin observables and the dynamics of a quench in real
-//!   time, `transport` the optical conductivity and the Drude weight,
-//!   `xray` the X-ray spectra.
+//! * The domain: `hilbert` defines the factors and Fock sectors, `atomic`
+//!   the shell algebra and data, `bath` the bath discretizations,
+//!   `lineshape` the line profiles and `blocks` the projected bases.
+//!   `operators` defines expressions and their algebra; `assembly` applies
+//!   them to states and constructs transition tables and block matrices.
+//!   `models` builds Hamiltonians and lattices, `symmetry` resolves the
+//!   symmetries of a Hamiltonian into blocks.
+//! * The solvers: `krylov` provides iterative eigensolvers, resolvents
+//!   and propagators, `diagonalization` full and partial block spectra,
+//!   and `sampling` shared plans for Krylov spectra and estimators.
+//! * States and evolution: `thermal` builds thermal states and estimates
+//!   thermodynamic quantities, `entanglement` computes reduced density
+//!   matrices and entropies, and `realtime` propagates states and operators.
+//! * Spectra and observables: the internal `spectral` module provides
+//!   transition links, thermal weights and Lehmann kernels. `greens`
+//!   computes single-particle Green's functions, `correlation` multi-time,
+//!   multi-particle and spin correlations, `response` susceptibilities
+//!   and linear and nonlinear responses, `dynamics` dynamical spectra and
+//!   out-of-time-order correlators, `transport` currents, conductivity and
+//!   high harmonics, and `xray` X-ray spectra.
 //! * The self-consistent loop: `impurity` the impurity solvers and
 //!   `dmft` the mean-field loop.
 //!
 //! The executable `rusted` takes the commands `dmft`, `impurity`,
-//! `spin`, `quench` and `xas` from `src/app`; `rusted dmft` picks its
-//!   impurity solver by `--solver`.
+//! `spin`, `quench` and `xas` from `src/cli`; `rusted dmft` picks its
+//! impurity solver by `--solver`.
 //!
 
 #![forbid(unsafe_code)]
@@ -95,7 +95,7 @@ pub mod atomic;
 
 /// Hilbert-space factors, the bit layout of a state and the
 /// occupation-number sectors.
-pub mod basis;
+pub mod hilbert;
 
 /// The star bath of an impurity: the discretization of a hybridization
 /// function.
@@ -110,11 +110,17 @@ pub mod blocks;
 /// checked against.
 pub mod budget;
 
-/// Bosonic and dynamical correlation functions, retarded responses,
-/// multi-time Green's functions, three-point susceptibilities,
-/// two-particle functions, full vertices, nonlinear responses, static
-/// spin correlations, and the dynamics of a quench in real time.
+/// Multi-particle and multi-time correlations, vertices, spin and scattering operators.
 pub mod correlation;
+
+/// Dynamical spectra at zero, low and finite temperature, and out-of-time-order correlators.
+pub mod dynamics;
+
+/// Linear and nonlinear responses and bosonic susceptibilities.
+pub mod response;
+
+/// Common transitions, weights and Lehmann sums.
+mod spectral;
 
 /// Dense complex matrices, Hermitian eigensolvers and the non-negative
 /// least squares.
@@ -157,13 +163,14 @@ pub mod lineshape;
 /// Holstein, Kondo and spin-boson models.
 pub mod models;
 
-/// Operator expressions: elementary operators, terms, their action on
-/// Fock sectors and the operators of the structure factors.
-pub mod ops;
+/// Operator expressions, normal ordering and spin and Coulomb operators.
+pub mod operators;
 
-/// Real-time evolution under piecewise-constant and under driven
-/// Hamiltonians: the propagators of a step, the evolution of the
-/// operators and the Floquet spectrum.
+/// Application to Fock states, transition tables and block matrices.
+pub mod assembly;
+
+/// Real-time evolution of states and operators, quenches, drives and
+/// the Floquet spectrum.
 pub mod realtime;
 
 /// The Krylov spectra taken from start vectors: the plan of a call that
@@ -194,8 +201,7 @@ pub mod symmetry;
 /// beside them, told by the documentation of each entry.
 pub mod thermal;
 
-/// The optical conductivity, the Drude weight and the operators of the
-/// dynamical structure factor.
+/// Lattice currents, optical conductivity, Drude weight and high harmonics.
 pub mod transport;
 
 /// Complex vectors: inner products, norms, orthogonalization, projection

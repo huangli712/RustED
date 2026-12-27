@@ -46,7 +46,7 @@ pub trait CsrExt {
     ///
     /// # Errors
     /// Returns `Error::HermiticityViolation` when the violation
-    /// `Csr::hermiticity` reports, `max |A_ij - A_ji^*|`, exceeds
+    /// `Csr::hermiticity` reports, `max |A_ij - A_ji^*|`, is non-finite or exceeds
     /// `1e-12` times the Frobenius norm of the entries.
     fn check_hermitian(&self) -> Result<(), Error>;
 }
@@ -60,29 +60,17 @@ impl CsrExt for Csr {
                 cols = self.ncols()
             )));
         }
-        let (ptr, cols, values) = (self.row_ptr(), self.cols(), self.values());
-        let product = |first: usize, rows: &mut [Complex]| {
-            for (offset, y_row) in rows.iter_mut().enumerate() {
-                let row = first + offset;
-                let mut sum = Complex::ZERO;
-                for k in ptr[row]..ptr[row + 1] {
-                    sum += values[k] * x[cols[k]];
-                }
-                *y_row = sum;
-            }
-        };
-        let mut y = vec![Complex::ZERO; self.nrows()];
         #[cfg(feature = "parallel")]
         if self.nrows() >= min_rows {
+            let mut y = vec![Complex::ZERO; self.nrows()];
             for_chunks_of(available_threads(), &mut y, ROWS, |first, rows| {
-                product(first, rows)
+                self.mat_vec_rows_into(first, x, rows);
             });
             return Ok(y);
         }
         #[cfg(not(feature = "parallel"))]
         let _ = min_rows;
-        product(0, &mut y);
-        Ok(y)
+        Ok(self.mat_vec(x))
     }
 
     fn check_hermitian(&self) -> Result<(), Error> {
@@ -91,7 +79,7 @@ impl CsrExt for Csr {
             HERMITICITY_TOLERANCE,
             self.values().iter(),
         );
-        if violation > tolerance {
+        if !violation.is_finite() || violation > tolerance {
             return Err(Error::HermiticityViolation {
                 violation,
                 tolerance,
@@ -147,10 +135,21 @@ mod tests {
             csr.matvec_shared(&x, rows).expect("at the threshold"),
             serial
         );
+        assert_eq!(csr.matvec_shared(&x, rows + 1).expect("serial"), serial);
         let short = vec![Complex::ZERO; cols - 1];
         assert!(matches!(
             csr.matvec_shared(&short, 1),
             Err(Error::InvalidInput(_))
+        ));
+    }
+
+    /// A non-finite violation must not pass the relative tolerance check.
+    #[test]
+    fn non_finite_violation_is_rejected() {
+        let csr = Csr::from_entries(1, 1, vec![(0, 0, Complex::new(f64::NAN, 0.0))]);
+        assert!(matches!(
+            csr.check_hermitian(),
+            Err(Error::HermiticityViolation { violation, .. }) if violation.is_nan()
         ));
     }
 
