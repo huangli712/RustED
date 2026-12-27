@@ -481,82 +481,6 @@ mod tests {
         }
     }
 
-    /// A star bath with its poles on the grid is recovered exactly from
-    /// the Matsubara axis: the weights, `Delta(z)` away from the fitted
-    /// frequencies, the moments and the length of the chain.
-    #[test]
-    fn a_star_bath_on_the_grid_is_recovered_from_the_matsubara_axis() {
-        let (beta, n) = (10.0, 256);
-        let poles = [
-            (-2.0, 0.5f64.sqrt()),
-            (0.0, 1.5f64.sqrt()),
-            (1.0, 0.8f64.sqrt()),
-        ];
-        let grid = linspace(-4.0, 4.0, 41);
-        let bath = fit_matsubara(beta, &matsubara(&poles, beta, n), &grid).expect("fit");
-        let held_out: Vec<Complex> = (n..n + 60)
-            .map(|k| Complex::new(0.0, (2 * k + 1) as f64 * PI / beta))
-            .chain([Complex::new(0.3, 0.7), Complex::new(-2.1, 0.05)])
-            .collect();
-        assert_recovered(&bath, &poles, &grid, &held_out);
-    }
-
-    /// The same from the imaginary times, with the poles within
-    /// `beta eps = +- 5`: beyond, the kernel `exp(-eps tau) / (1 + exp(-beta eps))`
-    /// hardly tells the neighbouring grid points apart.
-    #[test]
-    fn a_star_bath_on_the_grid_is_recovered_from_imaginary_times() {
-        let (beta, n) = (10.0, 128);
-        let poles = [
-            (-0.5, 0.5f64.sqrt()),
-            (0.0, 1.5f64.sqrt()),
-            (0.5, 0.8f64.sqrt()),
-        ];
-        let grid = linspace(-1.0, 1.0, 21);
-        let (taus, values) = imtime(&poles, beta, n);
-        let bath = fit_imtime(beta, &taus, &values, &grid).expect("fit");
-        assert_recovered(
-            &bath,
-            &poles,
-            &grid,
-            &[Complex::new(0.3, 0.7), Complex::new(-0.6, 0.05)],
-        );
-    }
-
-    /// A star bath with poles off the grid is not recovered pole by
-    /// pole: the measure matches `Delta` to the grid resolution on the
-    /// data and away from them, and its zeroth moment.
-    #[test]
-    fn a_star_bath_off_the_grid_keeps_the_function() {
-        let (beta, n) = (10.0, 256);
-        let poles = [
-            (-1.7, 0.9f64.sqrt()),
-            (0.35, 1.1f64.sqrt()),
-            (2.55, 0.7f64.sqrt()),
-        ];
-        let grid = linspace(-4.0, 4.0, 81);
-        let bath = fit_matsubara(beta, &matsubara(&poles, beta, n), &grid).expect("fit");
-        let held_out: Vec<Complex> = (n..n + 200)
-            .map(|k| Complex::new(0.0, (2 * k + 1) as f64 * PI / beta))
-            .chain([Complex::new(0.3, 0.7), Complex::new(-2.1, 0.05)])
-            .collect();
-        let weight: f64 = poles.iter().map(|&(_, v)| v * v).sum();
-        let away = held_out
-            .iter()
-            .map(|&z| {
-                let exact = star(&poles, z);
-                (bath.delta(z).expect("delta") - exact).abs() / (1.0 + exact.abs())
-            })
-            .fold(0.0f64, f64::max);
-        assert!(bath.residual < 1e-3, "{}", bath.residual);
-        assert!(away < 2e-2, "{away}");
-        assert!(
-            (bath.weight - weight).abs() < 1e-4,
-            "{} vs {weight}",
-            bath.weight
-        );
-    }
-
     /// The weights `U diag(w) U^dag` of the `levels` `(eps, w)` in the
     /// basis of the modes through the rotation of the phase `phase`
     /// between the two eigenvectors: their common eigenvectors are then
@@ -683,6 +607,82 @@ mod tests {
             );
         }
         assert!(bath.energies.len() <= grid.len());
+    }
+
+    /// A star bath with its poles on the grid is recovered exactly from
+    /// the Matsubara axis: the weights, `Delta(z)` away from the fitted
+    /// frequencies, the moments and the length of the chain.
+    #[test]
+    fn a_star_bath_on_the_grid_is_recovered_from_the_matsubara_axis() {
+        let (beta, n) = (10.0, 256);
+        let poles = [
+            (-2.0, 0.5f64.sqrt()),
+            (0.0, 1.5f64.sqrt()),
+            (1.0, 0.8f64.sqrt()),
+        ];
+        let grid = linspace(-4.0, 4.0, 41);
+        let bath = fit_matsubara(beta, &matsubara(&poles, beta, n), &grid).expect("fit");
+        let held_out: Vec<Complex> = (n..n + 60)
+            .map(|k| Complex::new(0.0, (2 * k + 1) as f64 * PI / beta))
+            .chain([Complex::new(0.3, 0.7), Complex::new(-2.1, 0.05)])
+            .collect();
+        assert_recovered(&bath, &poles, &grid, &held_out);
+    }
+
+    /// The same from the imaginary times, with the poles within
+    /// `beta eps = +- 5`: beyond, the kernel `exp(-eps tau) / (1 + exp(-beta eps))`
+    /// hardly tells the neighbouring grid points apart.
+    #[test]
+    fn a_star_bath_on_the_grid_is_recovered_from_imaginary_times() {
+        let (beta, n) = (10.0, 128);
+        let poles = [
+            (-0.5, 0.5f64.sqrt()),
+            (0.0, 1.5f64.sqrt()),
+            (0.5, 0.8f64.sqrt()),
+        ];
+        let grid = linspace(-1.0, 1.0, 21);
+        let (taus, values) = imtime(&poles, beta, n);
+        let bath = fit_imtime(beta, &taus, &values, &grid).expect("fit");
+        assert_recovered(
+            &bath,
+            &poles,
+            &grid,
+            &[Complex::new(0.3, 0.7), Complex::new(-0.6, 0.05)],
+        );
+    }
+
+    /// A star bath with poles off the grid is not recovered pole by
+    /// pole: the measure matches `Delta` to the grid resolution on the
+    /// data and away from them, and its zeroth moment.
+    #[test]
+    fn a_star_bath_off_the_grid_keeps_the_function() {
+        let (beta, n) = (10.0, 256);
+        let poles = [
+            (-1.7, 0.9f64.sqrt()),
+            (0.35, 1.1f64.sqrt()),
+            (2.55, 0.7f64.sqrt()),
+        ];
+        let grid = linspace(-4.0, 4.0, 81);
+        let bath = fit_matsubara(beta, &matsubara(&poles, beta, n), &grid).expect("fit");
+        let held_out: Vec<Complex> = (n..n + 200)
+            .map(|k| Complex::new(0.0, (2 * k + 1) as f64 * PI / beta))
+            .chain([Complex::new(0.3, 0.7), Complex::new(-2.1, 0.05)])
+            .collect();
+        let weight: f64 = poles.iter().map(|&(_, v)| v * v).sum();
+        let away = held_out
+            .iter()
+            .map(|&z| {
+                let exact = star(&poles, z);
+                (bath.delta(z).expect("delta") - exact).abs() / (1.0 + exact.abs())
+            })
+            .fold(0.0f64, f64::max);
+        assert!(bath.residual < 1e-3, "{}", bath.residual);
+        assert!(away < 2e-2, "{away}");
+        assert!(
+            (bath.weight - weight).abs() < 1e-4,
+            "{} vs {weight}",
+            bath.weight
+        );
     }
 
     /// A hybridization matrix whose weights share their eigenvectors is
