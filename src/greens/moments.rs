@@ -6,17 +6,14 @@
 //           moments of the operator strings of its Hamiltonian
 //
 
-use std::collections::BTreeMap;
-
 use fir::complex::Complex;
 
 use crate::error::Error;
 use crate::hilbert::{FactorId, Space};
-use crate::operators::{Elem, Expr, Term};
+use crate::operators::{Elem, Expr};
 use crate::thermal::ThermalState;
 
-/// The sort key of an operator string.
-type Key = Vec<(u8, usize, usize)>;
+use crate::operators::product;
 
 /// The high-frequency moments `mu_k = <{L^k c_a, c^dag_b}>` for
 /// `k = 0..=kmax` of the Hamiltonian `h` at time 0, with the
@@ -26,7 +23,8 @@ type Key = Vec<(u8, usize, usize)>;
 /// normal form of `Expr::normalize` after each step.
 ///
 /// # Errors
-/// Returns the errors of `ThermalState::expectation`.
+/// Returns `Error::InvalidInput` if either mode is not a fermion,
+/// and the errors of `ThermalState::expectation`.
 pub fn green_moments(
     state: &ThermalState,
     h: &Expr,
@@ -34,8 +32,11 @@ pub fn green_moments(
     b: FactorId,
     kmax: usize,
 ) -> Result<Vec<Complex>, Error> {
+    let space = &state.diagonalized().space;
+    space.check_fermion(a, "green_moments")?;
+    space.check_fermion(b, "green_moments")?;
     let creation = Expr::new(Complex::ONE, vec![Elem::Create(b)]);
-    powers(h, a, kmax, &state.diagonalized().space)
+    powers(h, a, kmax, space)
         .iter()
         .map(|x| state.expectation(&(product(x, &creation) + product(&creation, x))))
         .collect()
@@ -52,53 +53,27 @@ fn powers(h: &Expr, a: FactorId, kmax: usize, space: &Space) -> Vec<Expr> {
     out
 }
 
-/// The product `x y` of the expressions at time 0: the operator strings
-/// are concatenated in the order of the product, and equal strings are
-/// summed.
-fn product(x: &Expr, y: &Expr) -> Expr {
-    let mut merged: BTreeMap<Key, (Vec<Elem>, Complex)> = BTreeMap::new();
-    for tx in x.terms().iter() {
-        for ty in y.terms().iter() {
-            let mut ops = tx.ops.clone();
-            ops.extend_from_slice(&ty.ops);
-            let coef = tx.coef.at(0.0) * ty.coef.at(0.0);
-            merged.entry(key(&ops)).or_insert((ops, Complex::ZERO)).1 += coef;
-        }
-    }
-    Expr::from_terms(
-        merged
-            .into_values()
-            .filter(|(_, coef)| *coef != Complex::ZERO)
-            .map(|(ops, coef)| Term::new(coef, ops))
-            .collect(),
-    )
-}
-
-/// The sort key of the operator string `ops`: the kind, the factor and
-/// the projected occupation of each elementary operator.
-fn key(ops: &[Elem]) -> Key {
-    ops.iter()
-        .map(|op| match op {
-            Elem::Annihilate(id) => (0, id.index(), 0),
-            Elem::Create(id) => (1, id.index(), 0),
-            Elem::Number(id) => (2, id.index(), 0),
-            Elem::Project(id, v) => (3, id.index(), *v),
-            Elem::Splus(id) => (4, id.index(), 0),
-            Elem::Sminus(id) => (5, id.index(), 0),
-            Elem::Sz(id) => (6, id.index(), 0),
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     use std::f64::consts::PI;
 
-    use crate::greens::LehmannOpts;
-
     use crate::testing::{hubbard, lehmann, thermal};
+
+    #[test]
+    fn both_modes_must_be_fermions_before_forming_products() {
+        let (space, h) = hubbard(1, 0.0, 1.0, 0.0);
+        let state = thermal(&h, &space, 2.0);
+        let (mode, invalid) = (FactorId::new(0), FactorId::new(99));
+        for (a, b) in [(invalid, mode), (mode, invalid)] {
+            let error = green_moments(&state, &h, a, b, 0).expect_err("invalid mode");
+            assert_eq!(
+                error.to_string(),
+                "invalid input: green_moments: the mode 99 is not a fermion"
+            );
+        }
+    }
 
     /// On the dimer the moments of the operator strings are those of
     /// the poles and the anticommutator, the retarded and the spectral
@@ -113,9 +88,7 @@ mod tests {
         for a in 0..4usize {
             let powers = powers(&h, FactorId::new(a), 4, &space);
             for b in 0..4usize {
-                let terms = lehmann
-                    .term_list(a, b, &LehmannOpts::default())
-                    .expect("terms");
+                let terms = lehmann.term_list(a, b, &Default::default()).expect("terms");
                 let creation = Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(b))]);
                 let mu: Vec<Complex> = powers
                     .iter()
@@ -139,13 +112,11 @@ mod tests {
                 for (r, &s) in retarded.iter().zip(&spectral) {
                     assert!((-r.im / PI - s).abs() < 1e-13, "({a}, {b})");
                 }
-                let transposed = lehmann
-                    .term_list(b, a, &LehmannOpts::default())
-                    .expect("terms");
+                let transposed = lehmann.term_list(b, a, &Default::default()).expect("terms");
                 for n in 0..=10 {
-                    let value = transposed.imfreq(&[n])[0];
+                    let value = transposed.imfreq(&[n]).expect("imfreq")[0];
                     assert!(
-                        (terms.imfreq(&[-n - 1])[0] - value.conj()).abs() < 1e-14,
+                        (terms.imfreq(&[-n - 1]).expect("imfreq")[0] - value.conj()).abs() < 1e-14,
                         "({a}, {b}) n = {n}"
                     );
                 }

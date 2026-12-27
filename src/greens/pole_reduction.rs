@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/greens/poles.rs
+// File    : src/greens/pole_reduction.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : build the Lehmann terms of a channel, optionally pruning
 //           terms and merging nearby poles
@@ -10,9 +10,21 @@ use fir::complex::Complex;
 
 use crate::error::Error;
 
-use crate::greens::{LehmannOpts, SingleParticleGreen};
+use crate::greens::SingleParticleGreen;
 
-use crate::greens::terms::{LehmannPole, LehmannRow, LehmannTerms};
+use crate::greens::lehmann_terms::{LehmannPole, LehmannRow, LehmannTerms};
+
+/// Optional approximations applied only when building a channel's term
+/// list. The default preserves every pole and coefficient.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PoleReductionOpts {
+    /// Maximum separation from the first pole in a merged group.
+    pub pole_tol: f64,
+    /// Prune terms at or below this normalized absolute strength.
+    pub coeff_tol: f64,
+    /// Prune terms with both endpoint populations below this value.
+    pub thermal_cutoff: f64,
+}
 
 /// A term located by its pole, while poles are merged.
 struct Pole {
@@ -36,7 +48,12 @@ impl SingleParticleGreen {
     /// # Errors
     /// Returns `Error::InvalidInput` for a channel that was not
     /// computed or a tolerance that is not finite and non-negative.
-    pub fn term_list(&self, a: usize, b: usize, opts: &LehmannOpts) -> Result<LehmannTerms, Error> {
+    pub fn term_list(
+        &self,
+        a: usize,
+        b: usize,
+        opts: &PoleReductionOpts,
+    ) -> Result<LehmannTerms, Error> {
         let channel = self.channel(a, b, "SingleParticleGreen::terms")?;
         let mut rows = Vec::new();
         for pair in &self.pairs {
@@ -106,7 +123,7 @@ pub(super) fn build(
     beta: f64,
     z_shift: f64,
     rows: Vec<LehmannRow>,
-    opts: &LehmannOpts,
+    opts: &PoleReductionOpts,
 ) -> Result<LehmannTerms, Error> {
     for (name, value) in [
         ("pole_tol", opts.pole_tol),
@@ -299,8 +316,8 @@ mod tests {
             (0.05, 0.2),
         ] {
             let rows = random_rows(beta, 12, 9, &mut rng);
-            let exact = build(beta, z, rows.clone(), &LehmannOpts::default()).expect("exact");
-            let opts = LehmannOpts {
+            let exact = build(beta, z, rows.clone(), &PoleReductionOpts::default()).expect("exact");
+            let opts = PoleReductionOpts {
                 pole_tol,
                 coeff_tol,
                 ..Default::default()
@@ -346,8 +363,8 @@ mod tests {
                 (em + pole + spread / 2.0, Complex::from(-c), false),
             ],
         )];
-        let exact = build(beta, z, rows.clone(), &LehmannOpts::default()).expect("exact");
-        let opts = LehmannOpts {
+        let exact = build(beta, z, rows.clone(), &PoleReductionOpts::default()).expect("exact");
+        let opts = PoleReductionOpts {
             pole_tol: spread,
             ..Default::default()
         };
@@ -376,9 +393,9 @@ mod tests {
     fn the_spectral_bound_survives_a_tiny_half_width() {
         let (beta, z, eta) = (3.0, 1.0, 1e-200);
         let rows = two_rows(beta);
-        let exact = build(beta, z, rows.clone(), &LehmannOpts::default()).expect("exact");
+        let exact = build(beta, z, rows.clone(), &PoleReductionOpts::default()).expect("exact");
         assert_eq!(exact.spectral_error(eta), 0.0);
-        let opts = LehmannOpts {
+        let opts = PoleReductionOpts {
             coeff_tol: 0.5,
             ..Default::default()
         };
@@ -419,7 +436,7 @@ mod tests {
     #[test]
     fn cutoff_reports_the_omitted_weight() {
         let (beta, z) = (4.0, 1.0);
-        let opts = LehmannOpts {
+        let opts = PoleReductionOpts {
             thermal_cutoff: 1e-3,
             ..Default::default()
         };
@@ -436,7 +453,7 @@ mod tests {
     #[test]
     fn pruning_bounds_the_dropped_strength() {
         let (beta, z) = (4.0, 1.0);
-        let opts = LehmannOpts {
+        let opts = PoleReductionOpts {
             coeff_tol: 0.01,
             ..Default::default()
         };
@@ -455,14 +472,14 @@ mod tests {
         let (beta, z) = (4.0, 1.0);
         let rows = two_rows(beta);
         // the poles are 0, 2, -2 and 0
-        let opts = LehmannOpts {
+        let opts = PoleReductionOpts {
             pole_tol: 0.5,
             ..Default::default()
         };
         let terms = build(beta, z, rows.clone(), &opts).expect("terms");
         assert_eq!(terms.len(), 3);
         assert_eq!(terms.merge_bound(), 0.0);
-        let exact = build(beta, z, rows, &LehmannOpts::default()).expect("exact");
+        let exact = build(beta, z, rows, &PoleReductionOpts::default()).expect("exact");
         let taus = linspace(0.0, beta, 17);
         assert!(
             max_abs_diff(
@@ -471,7 +488,7 @@ mod tests {
             ) < 1e-14
         );
 
-        let opts = LehmannOpts {
+        let opts = PoleReductionOpts {
             pole_tol: 2.5,
             ..Default::default()
         };
@@ -490,18 +507,17 @@ mod tests {
             (0.0, f64::NAN, 0.0),
             (0.0, 0.0, f64::INFINITY),
         ] {
-            let opts = LehmannOpts {
+            let opts = PoleReductionOpts {
                 pole_tol,
                 coeff_tol,
                 thermal_cutoff,
-                ..Default::default()
             };
             assert!(matches!(
                 build(beta, z, two_rows(beta), &opts),
                 Err(Error::InvalidInput(_))
             ));
         }
-        let terms = build(beta, z, two_rows(beta), &LehmannOpts::default()).expect("terms");
+        let terms = build(beta, z, two_rows(beta), &PoleReductionOpts::default()).expect("terms");
         assert!(matches!(terms.tau(&[-0.1]), Err(Error::InvalidInput(_))));
         assert!(matches!(
             terms.tau(&[beta + 0.1]),

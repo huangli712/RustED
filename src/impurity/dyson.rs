@@ -2,85 +2,18 @@
 // Project : RustED (风荷)
 // File    : src/impurity/dyson.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the Dyson equation of the impurity: the hybridization, the
-//           self-energy and the Green's function on the real axis
+// Purpose : the impurity self-energy on the Matsubara and real axes
 //
-
-use std::f64::consts::PI;
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
 use fir::math::iomega;
 
-use crate::bath::{ChainBath, MatrixStarBath};
 use crate::dense::MatrixExt;
 use crate::error::Error;
-use crate::impurity::input::{BathMethod, ImpurityInput};
-use crate::impurity::solver::ImpurityOutput;
-
-/// The hybridization function `Delta_ab(i omega_n)` the impurity of the
-/// `input` saw with the `baths` and the `matrix` star bath, one matrix
-/// per Matsubara index. With a `Star` or `MatrixStar` bath it is the
-/// hybridization function of that bath, the one the impurity was solved
-/// with; with any other method the data `delta_iw` of the input, which
-/// the discretized bath of the solver was fitted to and stands for the
-/// field in its place.
-///
-/// # Errors
-/// Returns the errors of `ChainBath::delta`.
-pub(crate) fn hybridization(
-    input: &ImpurityInput,
-    baths: &[Option<ChainBath>],
-    matrix: Option<&MatrixStarBath>,
-) -> Result<Vec<DenseMat>, Error> {
-    if let Some(star) = matrix {
-        return Ok((0..input.delta_iw.len())
-            .map(|n| star.delta(Complex::new(0.0, iomega(input.beta, n as i64))))
-            .collect());
-    }
-    if !matches!(input.bath, BathMethod::Star(_)) {
-        return Ok(input.delta_iw.to_vec());
-    }
-    let orbitals = input.modes.len();
-    (0..input.delta_iw.len())
-        .map(|n| {
-            let z = Complex::new(0.0, iomega(input.beta, n as i64));
-            let mut matrix = DenseMat::zeros_shape(orbitals, orbitals);
-            for (a, bath) in baths.iter().enumerate() {
-                if let Some(bath) = bath {
-                    matrix.set(a, a, bath.delta(z)?);
-                }
-            }
-            Ok(matrix)
-        })
-        .collect()
-}
-
-/// The hybridization function `Delta(z)` of the bath the impurity of the
-/// `input` saw, at any `z`: the star bath of a hybridization with
-/// off-diagonal elements, else the chains of the modes.
-///
-/// # Errors
-/// Returns the errors of `ChainBath::delta`.
-pub(super) fn bath_at(
-    input: &ImpurityInput,
-    baths: &[Option<ChainBath>],
-    matrix: Option<&MatrixStarBath>,
-    z: Complex,
-) -> Result<DenseMat, Error> {
-    if let Some(star) = matrix {
-        return Ok(star.delta(z));
-    }
-    let orbitals = input.modes.len();
-    let mut out = DenseMat::zeros_shape(orbitals, orbitals);
-    for (a, bath) in baths.iter().enumerate() {
-        if let Some(bath) = bath {
-            out.set(a, a, bath.delta(z)?);
-        }
-    }
-    Ok(out)
-}
+use crate::impurity::bath::ImpurityBath;
+use crate::impurity::input::ImpurityInput;
 
 /// The self-energy `Sigma = G_0^{-1} - G^{-1}` of the Green's function
 /// `green` at `z`, with `G_0^{-1} = z + mu - Delta`.
@@ -139,78 +72,19 @@ pub(crate) fn dyson(
 /// the hybridization function of the bath the impurity saw.
 ///
 /// # Errors
-/// Returns the errors of `bath_at` and of the self-energy.
+/// Returns the errors of the bath evaluation and of the self-energy.
 pub(super) fn real_axis(
     input: &ImpurityInput,
-    baths: &[Option<ChainBath>],
-    matrix: Option<&MatrixStarBath>,
+    bath: &ImpurityBath,
     ret: &[DenseMat],
 ) -> Result<Vec<DenseMat>, Error> {
     ret.iter()
         .enumerate()
         .map(|(k, green)| {
             let z = Complex::new(input.omega[k], input.eta);
-            self_energy(z, input.mu, &bath_at(input, baths, matrix, z)?, green)
+            self_energy(z, input.mu, &bath.delta(z)?, green)
         })
         .collect()
-}
-
-/// The spectral function `-Im G^R / pi` of the retarded Green's function.
-pub(super) fn spectral(ret: &[DenseMat]) -> Vec<DenseMat> {
-    ret.iter()
-        .map(|green| {
-            let mut out = DenseMat::zeros_shape(green.nrows(), green.ncols());
-            for a in 0..green.nrows() {
-                for b in 0..green.ncols() {
-                    out.set(a, b, Complex::from(-green.get(a, b).im / PI));
-                }
-            }
-            out
-        })
-        .collect()
-}
-
-/// The output of a normal-state solver from what it found: the Green's
-/// function `g` on the Matsubara axis and `ret` on the real frequencies
-/// of the `input`, the `baths` of its modes and their `matrix_bath`, and
-/// its `occupations`, asked for once the self-energies are found so that
-/// the errors of the real axis and of the Dyson equation come before
-/// theirs; the spectral function and the self-energy on the real axis and
-/// the self-energy on the Matsubara axis complete it. The Lehmann
-/// representation and the thermal state are left `None`: the solver that
-/// has them sets them.
-///
-/// # Errors
-/// Returns the errors of `real_axis`, of `hybridization`, of `dyson` and
-/// of `occupations`.
-pub(super) fn output(
-    input: &ImpurityInput,
-    baths: Vec<Option<ChainBath>>,
-    matrix_bath: Option<MatrixStarBath>,
-    g: Vec<DenseMat>,
-    ret: Vec<DenseMat>,
-    occupations: impl FnOnce() -> Result<Vec<f64>, Error>,
-) -> Result<ImpurityOutput, Error> {
-    let a_omega = spectral(&ret);
-    let sigma_omega = real_axis(input, &baths, matrix_bath.as_ref(), &ret)?;
-    let sigma = dyson(
-        input,
-        &hybridization(input, &baths, matrix_bath.as_ref())?,
-        &g,
-    )?;
-    let occupations = occupations()?;
-    Ok(ImpurityOutput {
-        g_iw: g,
-        sigma_iw: sigma,
-        occupations,
-        baths,
-        matrix_bath,
-        g_omega: ret,
-        a_omega,
-        sigma_omega,
-        lehmann: None,
-        thermal: None,
-    })
 }
 
 #[cfg(test)]
@@ -220,7 +94,7 @@ mod tests {
     use fir::math::linspace;
 
     use crate::hilbert::Charge;
-    use crate::impurity::SolverMode;
+    use crate::impurity::{BathMethod, SolverMode};
     use crate::operators::{Elem, Expr};
 
     use crate::dense::eigh;
@@ -322,7 +196,10 @@ mod tests {
         let mut output = None;
         for input in [&from_axis, &from_time] {
             let solved = solve_impurity(input, SolverMode::FullSpectrum).expect("solution");
-            assert_eq!(solved.baths[0].as_ref().expect("a bath").energies.len(), 1);
+            let ImpurityBath::Chains(chains) = &solved.bath else {
+                panic!("expected chains")
+            };
+            assert_eq!(chains[0].as_ref().expect("a bath").energies.len(), 1);
             assert!(matrices_agree(&solved.g_iw, &exact, 1e-12));
             assert!(matrices_agree(&solved.sigma_iw, &none(1, n), 1e-12));
             output = Some(solved);
@@ -376,9 +253,11 @@ mod tests {
             ensemble: &[],
         };
         let output = solve_impurity(&input, SolverMode::FullSpectrum).expect("solution");
+        let ImpurityBath::Chains(chains) = &output.bath else {
+            panic!("expected chains")
+        };
         assert_eq!(
-            output
-                .baths
+            chains
                 .iter()
                 .map(|bath| bath.as_ref().expect("a bath").energies.len())
                 .collect::<Vec<usize>>(),
@@ -482,8 +361,9 @@ mod tests {
             ensemble: &[],
         };
         let fitted = solve_impurity(&input, SolverMode::FullSpectrum).expect("solution");
-        let bath = fitted.matrix_bath.as_ref().expect("a matrix bath");
-        assert!(fitted.baths.is_empty());
+        let ImpurityBath::MatrixStar(bath) = &fitted.bath else {
+            panic!("expected a matrix bath without chains")
+        };
         assert_eq!(bath.energies.len(), 3);
         assert!(bath.residual < 1e-8, "{}", bath.residual);
         // `(i omega + mu - h - Delta) G = 1`
@@ -518,10 +398,10 @@ mod tests {
             ..input.clone()
         };
         let direct = solve_impurity(&given, SolverMode::FullSpectrum).expect("solution");
-        assert_eq!(
-            direct.matrix_bath.as_ref().expect("a matrix bath").residual,
-            0.0
-        );
+        let ImpurityBath::MatrixStar(bath) = &direct.bath else {
+            panic!("expected a matrix bath")
+        };
+        assert_eq!(bath.residual, 0.0);
         assert!(matrices_agree(&direct.g_iw, &g, 1e-10));
         assert!(matrices_agree(&direct.sigma_iw, &sigma, 1e-10));
         assert!(

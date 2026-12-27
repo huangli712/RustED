@@ -9,8 +9,9 @@ use crate::error::Error;
 use crate::impurity::full_spectrum::FullSpectrumSolver;
 use crate::impurity::ground::GroundStateSolver;
 use crate::impurity::input::ImpurityInput;
-use crate::impurity::lanczos_types::LanczosSolver;
-use crate::impurity::solver::{ImpurityOutput, ImpuritySolver};
+use crate::impurity::low_energy_options::LowEnergySolver;
+use crate::impurity::output::ImpurityOutput;
+use crate::impurity::solver::ImpuritySolver;
 
 /// The default solver selected by `solve_impurity`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -22,7 +23,7 @@ pub enum SolverMode {
     GroundState,
 
     /// The lowest thermally relevant eigenpairs and their Arnoldi resolvents.
-    Lanczos,
+    LowEnergy,
 }
 
 /// Solve `input` with the default settings of `mode`. For custom settings,
@@ -34,7 +35,7 @@ pub fn solve_impurity(input: &ImpurityInput, mode: SolverMode) -> Result<Impurit
     match mode {
         SolverMode::FullSpectrum => FullSpectrumSolver.solve(input),
         SolverMode::GroundState => GroundStateSolver::default().solve(input),
-        SolverMode::Lanczos => LanczosSolver::default().solve(input),
+        SolverMode::LowEnergy => LowEnergySolver::default().solve(input),
     }
 }
 
@@ -74,7 +75,7 @@ mod tests {
         for mode in [
             SolverMode::FullSpectrum,
             SolverMode::GroundState,
-            SolverMode::Lanczos,
+            SolverMode::LowEnergy,
         ] {
             let solved = solve_impurity(&input, mode).expect("default solver");
             let expected = if mode == SolverMode::GroundState {
@@ -84,8 +85,12 @@ mod tests {
             };
             assert!((solved.occupations[0] - expected).abs() < 1e-12);
             assert_eq!(solved.thermal.is_some(), mode == SolverMode::FullSpectrum);
+            assert_eq!(
+                solved.low_energy_report.is_some(),
+                mode == SolverMode::LowEnergy
+            );
         }
-        let configured = LanczosSolver {
+        let configured = LowEnergySolver {
             eigensolver: EigensolverOpts {
                 method: EigenMethod::Davidson,
                 ..Default::default()
@@ -94,5 +99,6 @@ mod tests {
         };
         let solved = configured.solve(&input).expect("Davidson eigenpairs");
         assert!((solved.occupations[0] - 0.75).abs() < 1e-12);
+        assert_eq!(solved.low_energy_report.expect("report").kept, 2);
     }
 }

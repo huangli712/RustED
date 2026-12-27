@@ -2,26 +2,20 @@
 // Project : RustED (风荷)
 // File    : src/impurity/problem.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the impurity problem: the check of its input and the
-//           Hamiltonian with its bath
+// Purpose : the space and Hamiltonian of the impurity and its discrete bath
 //
 
 use fir::complex::Complex;
-use fir::linalg::DenseMat;
 
-use crate::bath::{ChainBath, MatrixStarBath};
-use crate::dense::MatrixExt;
 use crate::error::Error;
 use crate::hilbert::{Factor, FactorId, Space, Spin};
-use crate::impurity::input::{BathMethod, ImpurityInput};
+use crate::impurity::bath::ImpurityBath;
+use crate::impurity::input::ImpurityInput;
 use crate::operators::{Elem, Expr};
 
-use crate::bath::{fit_imtime, fit_matrix, fit_matsubara};
 use crate::operators::constant;
 
-/// The impurity with its bath: the space, the Hamiltonian, the chain of
-/// every impurity mode and the star bath of a hybridization with
-/// off-diagonal elements, if any.
+/// The impurity and its discrete bath on their joint space.
 #[derive(Clone)]
 pub struct ImpurityProblem {
     /// The space of the impurity modes, of the interaction and of the
@@ -33,268 +27,119 @@ pub struct ImpurityProblem {
     /// bath.
     pub hamiltonian: Expr,
 
-    /// The chain of every impurity mode, `None` where its hybridization
-    /// vanishes.
-    pub baths: Vec<Option<ChainBath>>,
-
-    /// The star bath of a hybridization with off-diagonal elements,
-    /// `None` for one diagonal in the modes.
-    pub matrix_bath: Option<MatrixStarBath>,
+    /// The bath entering the Hamiltonian.
+    pub bath: ImpurityBath,
 }
 
-/// Whether the input is complete and consistent: `Ok` tells whether the
-/// hybridization data have an element off the diagonal.
-pub(super) fn check(input: &ImpurityInput) -> Result<bool, Error> {
-    let orbitals = input.modes.len();
-    if !input.beta.is_finite() || input.beta <= 0.0 || !input.mu.is_finite() {
-        return Err(Error::InvalidInput(
-            "impurity solver: beta must be finite and positive, mu finite".to_owned(),
-        ));
-    }
-    if orbitals == 0
-        || (0..orbitals).any(|a| {
-            input.modes[a].index() >= input.space.n_factors()
-                || input.modes[..a].contains(&input.modes[a])
-        })
-    {
-        return Err(Error::InvalidInput(
-            "impurity solver: at least one mode, distinct and inside the space".to_owned(),
-        ));
-    }
-    for &mode in input.modes {
-        if !matches!(input.space.factor(mode), Factor::Fermion { .. }) {
-            return Err(Error::InvalidInput(
-                "impurity solver: the impurity modes must be fermions".to_owned(),
-            ));
-        }
-    }
-    let shape = |matrix: &DenseMat| matrix.nrows() == orbitals && matrix.ncols() == orbitals;
-    if input.delta_iw.is_empty() || !input.delta_iw.iter().all(shape) {
-        return Err(Error::InvalidInput(format!(
-            "impurity solver: one {orbitals} x {orbitals} hybridization matrix per Matsubara index"
-        )));
-    }
-    if !input.delta_iw.iter().all(DenseMat::is_finite)
-        || !input.delta_tau.iter().all(DenseMat::is_finite)
-    {
-        return Err(Error::InvalidInput(
-            "impurity solver: the hybridization function must be finite".to_owned(),
-        ));
-    }
-    // a bath given directly does not read the data
-    match &input.bath {
-        BathMethod::Star(levels) => {
-            if levels.len() != orbitals {
-                return Err(Error::InvalidInput(format!(
-                    "impurity solver: one list of star levels per impurity mode, {} lists for {orbitals} modes",
-                    levels.len()
-                )));
-            }
-        }
-        BathMethod::MatrixStar(_) if !input.delta_tau.is_empty() => {
-            return Err(Error::InvalidInput(
-                "impurity solver: BathMethod::MatrixStar does not read imaginary-time data"
-                    .to_owned(),
-            ));
-        }
-        _ => {}
-    }
-    // an element off the diagonal makes a matrix star bath of the data
-    // on the Matsubara axis
-    let largest = input
-        .delta_iw
-        .iter()
-        .flat_map(|matrix| matrix.as_slice().iter())
-        .fold(0.0f64, |high, z| high.max(z.abs()));
-    let off_diagonal = !matches!(input.bath, BathMethod::Star(_) | BathMethod::MatrixStar(_))
-        && input.delta_iw.iter().any(|matrix| {
-            (0..orbitals).any(|a| {
-                (0..orbitals)
-                    .filter(|b| *b != a)
-                    .any(|b| matrix.get(a, b).abs() > 1e-13 * (1.0 + largest))
-            })
-        });
-    if off_diagonal && (!matches!(input.bath, BathMethod::Grid) || !input.delta_tau.is_empty()) {
-        return Err(Error::InvalidInput(
-            "impurity solver: an off-diagonal hybridization is discretized by BathMethod::Grid on the Matsubara axis or given by BathMethod::MatrixStar".to_owned(),
-        ));
-    }
-    if (!input.delta_tau.is_empty() || !input.taus.is_empty())
-        && (input.delta_tau.len() != input.taus.len()
-            || !input.delta_tau.iter().all(shape)
-            || input
-                .taus
-                .iter()
-                .any(|&tau| !tau.is_finite() || !(tau > 0.0 && tau < input.beta)))
-    {
-        return Err(Error::InvalidInput(
-            "impurity solver: one hybridization matrix per imaginary time, the times strictly inside (0, beta)".to_owned(),
-        ));
-    }
-    if input.omega.iter().any(|&omega| !omega.is_finite())
-        || (!input.omega.is_empty() && (!input.eta.is_finite() || input.eta <= 0.0))
-    {
-        return Err(Error::InvalidInput(
-            "impurity solver: finite real frequencies and a finite positive broadening".to_owned(),
-        ));
-    }
-    Ok(off_diagonal)
-}
-
-/// The impurity with its bath: the space of the bath, the Hamiltonian
-/// `h_int - mu N + bath` on it, and the chain of every impurity mode,
-/// `None` where its hybridization vanishes, or the star bath of a
-/// hybridization with off-diagonal elements and no chain. The factors
-/// of the impurity keep their indices, the bath follows.
+/// The joint space and Hamiltonian `h_int - mu N + bath` of the impurity
+/// and its chains or matrix star. The impurity factors keep their indices.
 ///
 /// # Errors
 /// Returns the errors of the input check, of the bath discretization and
 /// of `Space::new`.
 pub fn impurity_problem(input: &ImpurityInput) -> Result<ImpurityProblem, Error> {
-    let off_diagonal = check(input)?;
+    let bath = ImpurityBath::discretize(input)?;
     let mut factors: Vec<Factor> = (0..input.space.n_factors())
         .map(|k| *input.space.factor(FactorId::new(k)))
         .collect();
-    let matrix = match &input.bath {
-        BathMethod::MatrixStar(levels) => Some(MatrixStarBath::from_star(levels)?),
-        BathMethod::Grid if off_diagonal => {
-            Some(fit_matrix(input.beta, input.delta_iw, input.grid)?)
-        }
-        _ => None,
-    };
-    let mut baths = Vec::with_capacity(input.modes.len());
-    let mut bath = constant(Complex::ZERO);
-    if let Some(star) = &matrix {
-        // every level a fermion per column of its coupling to the
-        // impurity, on the energy of the level
-        for (&eps, coupling) in star.energies.iter().zip(&star.couplings()?) {
-            for column in 0..coupling.ncols() {
-                let site = FactorId::new(factors.len());
-                let coupled: Vec<Spin> = input
-                    .modes
-                    .iter()
-                    .enumerate()
-                    .filter(|(a, _)| coupling.get(*a, column) != Complex::ZERO)
-                    .map(|(_, &mode)| match *input.space.factor(mode) {
-                        Factor::Fermion { spin, .. } => spin,
+    let mut coupling_terms = constant(Complex::ZERO);
+    match &bath {
+        ImpurityBath::MatrixStar(star) => {
+            // every level a fermion per column of its coupling to the
+            // impurity, on the energy of the level
+            for (&eps, coupling) in star.energies.iter().zip(&star.couplings()?) {
+                for column in 0..coupling.ncols() {
+                    let site = FactorId::new(factors.len());
+                    let coupled: Vec<Spin> = input
+                        .modes
+                        .iter()
+                        .enumerate()
+                        .filter(|(a, _)| coupling.get(*a, column) != Complex::ZERO)
+                        .map(|(_, &mode)| match *input.space.factor(mode) {
+                            Factor::Fermion { spin, .. } => spin,
+                            _ => Spin::Up,
+                        })
+                        .collect();
+                    // a fermion coupled to modes of both spins has neither
+                    let spin = match coupled.first() {
+                        Some(spin) if coupled.iter().all(|found| found == spin) => *spin,
                         _ => Spin::Up,
-                    })
-                    .collect();
-                // a fermion coupled to modes of both spins has neither
-                let spin = match coupled.first() {
-                    Some(spin) if coupled.iter().all(|found| found == spin) => *spin,
+                    };
+                    factors.push(Factor::Fermion {
+                        site: site.index(),
+                        orbital: 0,
+                        spin,
+                    });
+                    coupling_terms =
+                        coupling_terms + Expr::new(Complex::from(eps), vec![Elem::Number(site)]);
+                    for (a, &mode) in input.modes.iter().enumerate() {
+                        // the rows of the coupling are the positions of the
+                        // modes, not their identifiers
+                        let hopping = coupling.get(a, column);
+                        if hopping == Complex::ZERO {
+                            continue;
+                        }
+                        coupling_terms = coupling_terms
+                            + Expr::new(hopping, vec![Elem::Create(mode), Elem::Annihilate(site)])
+                            + Expr::new(
+                                hopping.conj(),
+                                vec![Elem::Create(site), Elem::Annihilate(mode)],
+                            );
+                    }
+                }
+            }
+        }
+        ImpurityBath::Chains(chains) => {
+            for (&mode, chain) in input.modes.iter().zip(chains) {
+                let Some(found) = chain else { continue };
+                let first = factors.len();
+                // the chain carries the spin of the impurity mode it couples to,
+                // so that the spin-resolved charges keep their meaning
+                let spin = match *input.space.factor(mode) {
+                    Factor::Fermion { spin, .. } => spin,
                     _ => Spin::Up,
                 };
-                factors.push(Factor::Fermion {
-                    site: site.index(),
-                    orbital: 0,
-                    spin,
-                });
-                bath = bath + Expr::new(Complex::from(eps), vec![Elem::Number(site)]);
-                for (a, &mode) in input.modes.iter().enumerate() {
-                    // the rows of the coupling are the positions of the
-                    // modes, not their identifiers
-                    let hopping = coupling.get(a, column);
-                    if hopping == Complex::ZERO {
-                        continue;
-                    }
-                    bath = bath
-                        + Expr::new(hopping, vec![Elem::Create(mode), Elem::Annihilate(site)])
+                for k in 0..found.energies.len() {
+                    factors.push(Factor::Fermion {
+                        site: first + k,
+                        orbital: 0,
+                        spin,
+                    });
+                }
+                // the chain of the bath, its first site coupled to the impurity
+                // mode by the square root of the weight
+                for (k, &eps) in found.energies.iter().enumerate() {
+                    let site = FactorId::new(first + k);
+                    coupling_terms =
+                        coupling_terms + Expr::new(Complex::from(eps), vec![Elem::Number(site)]);
+                    let (previous, coupling) = if k == 0 {
+                        (mode, found.weight.sqrt())
+                    } else {
+                        (FactorId::new(first + k - 1), found.hoppings[k - 1])
+                    };
+                    let coupling = Complex::from(coupling);
+                    coupling_terms = coupling_terms
                         + Expr::new(
-                            hopping.conj(),
-                            vec![Elem::Create(site), Elem::Annihilate(mode)],
+                            coupling,
+                            vec![Elem::Create(previous), Elem::Annihilate(site)],
+                        )
+                        + Expr::new(
+                            coupling,
+                            vec![Elem::Create(site), Elem::Annihilate(previous)],
                         );
                 }
             }
         }
     }
-    for (a, &mode) in input.modes.iter().enumerate() {
-        if matrix.is_some() {
-            break;
-        }
-        let diagonal: Vec<Complex> = input.delta_iw.iter().map(|d| d.get(a, a)).collect();
-        let found = match &input.bath {
-            BathMethod::Star(levels) => {
-                if levels[a].is_empty() {
-                    baths.push(None);
-                    continue;
-                }
-                ChainBath::from_star(&levels[a])?
-            }
-            _ => {
-                // whether the mode has a bath is read off the data its
-                // bath is fitted to: the Matsubara diagonal, or in
-                // imaginary time the real part of the diagonal there
-                let vacant = if input.delta_tau.is_empty() {
-                    diagonal.iter().all(|z| *z == Complex::ZERO)
-                } else {
-                    input
-                        .delta_tau
-                        .iter()
-                        .all(|matrix| matrix.get(a, a).re == 0.0)
-                };
-                if vacant {
-                    baths.push(None);
-                    continue;
-                }
-                if input.delta_tau.is_empty() {
-                    fit_matsubara(input.beta, &diagonal, input.grid)?
-                } else {
-                    let values: Vec<f64> = input
-                        .delta_tau
-                        .iter()
-                        .map(|matrix| matrix.get(a, a).re)
-                        .collect();
-                    fit_imtime(input.beta, input.taus, &values, input.grid)?
-                }
-            }
-        };
-        let first = factors.len();
-        // the chain carries the spin of the impurity mode it couples to,
-        // so that the spin-resolved charges keep their meaning
-        let spin = match *input.space.factor(mode) {
-            Factor::Fermion { spin, .. } => spin,
-            _ => Spin::Up,
-        };
-        for k in 0..found.energies.len() {
-            factors.push(Factor::Fermion {
-                site: first + k,
-                orbital: 0,
-                spin,
-            });
-        }
-        // the chain of the bath, its first site coupled to the impurity
-        // mode by the square root of the weight
-        for (k, &eps) in found.energies.iter().enumerate() {
-            let site = FactorId::new(first + k);
-            bath = bath + Expr::new(Complex::from(eps), vec![Elem::Number(site)]);
-            let (previous, coupling) = if k == 0 {
-                (mode, found.weight.sqrt())
-            } else {
-                (FactorId::new(first + k - 1), found.hoppings[k - 1])
-            };
-            let coupling = Complex::from(coupling);
-            bath =
-                bath + Expr::new(
-                    coupling,
-                    vec![Elem::Create(previous), Elem::Annihilate(site)],
-                ) + Expr::new(
-                    coupling,
-                    vec![Elem::Create(site), Elem::Annihilate(previous)],
-                );
-        }
-        baths.push(Some(found));
-    }
     let space = Space::new(factors)?;
-    let mut hamiltonian = input.h_int.clone() + bath;
+    let mut hamiltonian = input.h_int.clone() + coupling_terms;
     for &mode in input.modes {
         hamiltonian = hamiltonian + Expr::new(Complex::from(-input.mu), vec![Elem::Number(mode)]);
     }
     Ok(ImpurityProblem {
         space,
         hamiltonian,
-        baths,
-        matrix_bath: matrix,
+        bath,
     })
 }
 
@@ -302,10 +147,13 @@ pub fn impurity_problem(input: &ImpurityInput) -> Result<ImpurityProblem, Error>
 mod tests {
     use super::*;
 
+    use fir::linalg::DenseMat;
+
     use fir::math::linspace;
 
     use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::Sector;
+    use crate::impurity::BathMethod;
 
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
@@ -353,13 +201,19 @@ mod tests {
             omega: &[],
             eta: 0.1,
         };
-        let ImpurityProblem { baths: some, .. } = impurity_problem(&on_tau).expect("the problem");
+        let ImpurityBath::Chains(some) = impurity_problem(&on_tau).expect("the problem").bath
+        else {
+            panic!("expected chains");
+        };
         let on_none = ImpurityInput {
             delta_tau: &empty,
             h_int: on_tau.h_int.clone(),
             ..on_tau
         };
-        let ImpurityProblem { baths: none, .. } = impurity_problem(&on_none).expect("the problem");
+        let ImpurityBath::Chains(none) = impurity_problem(&on_none).expect("the problem").bath
+        else {
+            panic!("expected chains");
+        };
         assert!(none.iter().all(Option::is_none));
         assert!(
             some.iter().all(Option::is_some),

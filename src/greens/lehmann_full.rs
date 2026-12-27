@@ -41,7 +41,8 @@ fn hadamard_conj(a: &DenseMat, b: &DenseMat) -> DenseMat {
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a channel naming a mode that is
-/// not a fermion, `Error::CapacityExceeded` when the kernels need more
+/// not a fermion or a missing addition or removal image,
+/// `Error::CapacityExceeded` when the kernels need more
 /// than the budget of `opts`, and the errors of `Diagonalized::connect`.
 pub fn lehmann_single(ts: &ThermalState, opts: LehmannOpts) -> Result<SingleParticleGreen, Error> {
     let diag = ts.diagonalized();
@@ -51,11 +52,20 @@ pub fn lehmann_single(ts: &ThermalState, opts: LehmannOpts) -> Result<SinglePart
         .map(|id| Expr::new(Complex::ONE, vec![Elem::Annihilate(*id)]))
         .collect();
 
+    // Annihilation links determine the matrix elements in both directions,
+    // but cannot reveal missing creation targets in a restricted space.
+    let dimension: usize = diag.blocks().iter().map(|block| block.basis.len()).sum();
+    let additions =
+        (dimension != diag.space.dim()).then(|| ops.iter().map(Expr::dagger).collect::<Vec<_>>());
+
     // The kernels of the channels, and the links of the block that
     // takes most of them.
     let mut kernels = 0usize;
     let mut transient = 0usize;
     for (source, block) in diag.blocks().iter().enumerate() {
+        if let Some(additions) = &additions {
+            diag.connected(source, additions, 0.0)?;
+        }
         let connected = diag.connected(source, &ops, 0.0)?;
         let bytes: Vec<Vec<usize>> = connected
             .iter()

@@ -20,19 +20,45 @@ use fir::parallel::{available_threads, map_indices};
 
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::greens::floquet_modes::Modes;
-use crate::greens::floquet_state::{FloquetGreenOpts, FloquetState};
+use crate::greens::floquet_modes::FloquetModes;
+use crate::greens::floquet_state::FloquetState;
 use crate::hilbert::{FactorId, Sector, Space};
 use crate::lineshape::Broadening;
 use crate::operators::{Elem, Expr};
 use crate::realtime::Period;
 
+use crate::budget::DENSE_BUDGET;
 use crate::greens::floquet_modes::CALLER;
 
 use crate::budget::{dense, ensure};
 use crate::greens::floquet_micromotion::micromotion;
 use crate::lineshape::{check_broadening, line};
 use crate::spectral::check_frequency;
+
+/// The options of the Floquet Green's function.
+#[derive(Clone, Debug)]
+pub struct FloquetGreenOpts {
+    /// The modes whose annihilation operators are resolved.
+    pub modes: Vec<FactorId>,
+
+    /// The largest photon index of the micromotion resolved, on either
+    /// side of the dominant Fourier component of every Floquet mode.
+    pub photons: usize,
+
+    /// The budget of the matrices held, in bytes.
+    pub budget: usize,
+}
+
+impl Default for FloquetGreenOpts {
+    /// No mode, four photons on either side, the dense budget.
+    fn default() -> Self {
+        Self {
+            modes: Vec::new(),
+            photons: 4,
+            budget: DENSE_BUDGET,
+        }
+    }
+}
 
 /// The Green's function of a periodically driven Hamiltonian in a
 /// stationary state over its Floquet states.
@@ -185,7 +211,7 @@ pub fn floquet_green(
             Expr::new(Complex::ONE, vec![Elem::Annihilate(*id)]).assemble(space, &all, &all, 0.0)
         })
         .collect::<Result<_, Error>>()?;
-    let resolved = Modes::resolve(&drive, &found, opts.photons)?;
+    let resolved = FloquetModes::resolve(&drive, &found, opts.photons)?;
     let population = state.population(space, &all, &found, &resolved)?;
     let motion = micromotion(&drive, &found, &resolved, &population, &ops)?;
     Ok(FloquetGreen {
@@ -440,7 +466,6 @@ mod tests {
 
     use std::cell::Cell;
 
-    use super::super::floquet_state::{FloquetGreenOpts, FloquetState};
     use crate::dense::MatrixExt;
     use crate::diagonalization::DiagonalizationOpts;
     use crate::greens::LehmannOpts;
@@ -967,7 +992,7 @@ mod tests {
         for (a, _) in modes.iter().enumerate() {
             for (b, _) in modes.iter().enumerate() {
                 let terms = single
-                    .term_list(a, b, &LehmannOpts::default())
+                    .term_list(a, b, &Default::default())
                     .expect("the terms");
                 let expected = terms
                     .spectral_function(&omega, eta)

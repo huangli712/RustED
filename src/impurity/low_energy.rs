@@ -1,30 +1,32 @@
 //
 // Project : RustED (风荷)
-// File    : src/impurity/lanczos.rs
+// File    : src/impurity/low_energy.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the impurity solver on the lowest eigenpairs of the blocks,
 //           the resolvents by the Arnoldi factorization
 //
 
-use fir::complex::Complex;
-
-use fir::math::iomega;
-
+use crate::diagonalization::ThermalSpectrum;
 use crate::error::Error;
+use crate::hilbert::FactorId;
 use crate::impurity::input::ImpurityInput;
-use crate::impurity::lanczos_types::{LanczosReport, LanczosSolver};
+use crate::impurity::low_energy_options::{LowEnergyReport, LowEnergySolver};
+use crate::impurity::output::ImpurityOutput;
 use crate::impurity::problem::ImpurityProblem;
-use crate::impurity::solver::{ImpurityOutput, ImpuritySolver};
+use crate::impurity::solver::ImpuritySolver;
 use crate::krylov::EigensolverOpts;
+use crate::operators::Elem;
 
 use crate::budget::VECTOR_BUDGET;
 
-use crate::impurity::correlators::correlators;
-use crate::impurity::dyson::output;
+use crate::assembly::apply_elem;
+use crate::diagonalization::diagonalize_thermal;
+use crate::impurity::output::output;
 use crate::impurity::problem::impurity_problem;
+use crate::impurity::resolvent_green::resolvent_green;
 use crate::symmetry::conserved_blocks;
 
-impl LanczosSolver {
+impl LowEnergySolver {
     /// The options of the solver and the real axis of the `input`.
     ///
     /// # Errors
@@ -34,27 +36,21 @@ impl LanczosSolver {
     fn check(&self, input: &ImpurityInput) -> Result<(), Error> {
         if !self.cutoff.is_finite() || !(0.0..1.0).contains(&self.cutoff) {
             return Err(Error::InvalidInput(format!(
-                "LanczosSolver: the cutoff must be finite and in [0, 1), got {}",
+                "LowEnergySolver: the cutoff must be finite and in [0, 1), got {}",
                 self.cutoff
             )));
         }
         if self.max_states == 0 {
             return Err(Error::InvalidInput(
-                "LanczosSolver: at least one state is kept".to_owned(),
+                "LowEnergySolver: at least one state is kept".to_owned(),
             ));
         }
         if self.krylov == 0 {
             return Err(Error::InvalidInput(
-                "LanczosSolver: at least one Krylov vector".to_owned(),
+                "LowEnergySolver: at least one Krylov vector".to_owned(),
             ));
         }
-        if !input.omega.is_empty() && !(input.eta.is_finite() && input.eta > 0.0) {
-            return Err(Error::InvalidInput(format!(
-                "LanczosSolver: the real axis needs a finite and positive eta, got {}",
-                input.eta
-            )));
-        }
-        Ok(())
+        input.check_real_axis("LowEnergySolver")
     }
 
     /// `ImpuritySolver::solve`, with the report of what was kept and
@@ -68,40 +64,37 @@ impl LanczosSolver {
     pub fn solve_with_report(
         &self,
         input: &ImpurityInput,
-    ) -> Result<(ImpurityOutput, LanczosReport), Error> {
+    ) -> Result<(ImpurityOutput, LowEnergyReport), Error> {
         self.check(input)?;
         let ImpurityProblem {
             space,
             hamiltonian,
-            baths,
-            matrix_bath,
+            bath,
         } = impurity_problem(input)?;
         let blocks = conserved_blocks(&space, &hamiltonian)?;
-        let zs: Vec<Complex> = (0..input.delta_iw.len())
-            .map(|n| Complex::new(0.0, iomega(input.beta, n as i64)))
-            .collect();
-        let (g, ret, occupations, report) = correlators(
-            &space,
+        let kept = diagonalize_thermal(
             &hamiltonian,
+            &space,
             &blocks,
-            input.modes,
             input.beta,
-            &zs,
-            input.omega,
-            input.eta,
-            self,
+            self.cutoff,
+            self.max_states,
+            &self.eigensolver,
         )?;
-        let found = output(input, baths, matrix_bath, g, ret, || Ok(occupations))?;
+        let (g, ret, report) = resolvent_green(&kept, &hamiltonian, input, self)?;
+        let found = output(input, bath, g, ret, Some(report), || {
+            Ok(occupations(&kept, input.modes))
+        })?;
         Ok((found, report))
     }
 }
 
-impl Default for LanczosSolver {
+impl Default for LowEnergySolver {
     /// A `cutoff` of `1e-9`, `20` states, `200` Krylov vectors, a
-    /// `tolerance` of `1e-10`, the `VECTOR_BUDGET` and the default Lanczos
+    /// `tolerance` of `1e-10`, the `VECTOR_BUDGET` and the default eigensolver
     /// options.
     fn default() -> Self {
-        LanczosSolver {
+        LowEnergySolver {
             cutoff: 1e-9,
             max_states: 20,
             krylov: 200,
@@ -112,28 +105,57 @@ impl Default for LanczosSolver {
     }
 }
 
-impl ImpuritySolver for LanczosSolver {
+impl ImpuritySolver for LowEnergySolver {
     /// # Errors
-    /// Returns the errors of `LanczosSolver::solve_with_report`.
+    /// Returns the errors of `LowEnergySolver::solve_with_report`.
     fn solve(&self, input: &ImpurityInput) -> Result<ImpurityOutput, Error> {
         self.solve_with_report(input).map(|(output, _)| output)
     }
+}
+
+/// The thermal average of each mode's number operator over the kept states.
+fn occupations(kept: &ThermalSpectrum, modes: &[FactorId]) -> Vec<f64> {
+    let mut occupations = vec![0.0; modes.len()];
+    for block in &kept.blocks {
+        for (&energy, state) in block.evals.iter().zip(&block.evecs) {
+            let weight = (-kept.beta * (energy - kept.emin)).exp();
+            for (a, &mode) in modes.iter().enumerate() {
+                let found: f64 = block
+                    .basis
+                    .sector()
+                    .states()
+                    .iter()
+                    .zip(state)
+                    .filter(|(basis, _)| {
+                        apply_elem(&kept.space, **basis, Elem::Annihilate(mode)).is_some()
+                    })
+                    .map(|(_, amplitude)| amplitude.abs_sqr())
+                    .sum();
+                occupations[a] += weight * found;
+            }
+        }
+    }
+    for occupation in &mut occupations {
+        *occupation /= kept.z_kept;
+    }
+    occupations
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    use fir::complex::Complex;
     use fir::linalg::DenseMat;
 
-    use fir::math::{linspace, max_abs_diff};
+    use fir::math::{iomega, linspace, max_abs_diff};
 
     use crate::diagonalization::DiagonalizationOpts;
-    use crate::hilbert::{Factor, FactorId, Space, Spin};
+    use crate::hilbert::{Factor, Space, Spin};
     use crate::impurity::{BathMethod, FullSpectrumSolver};
-    use crate::operators::{Elem, Expr};
+    use crate::operators::Expr;
 
-    use crate::diagonalization::{diagonalize, enumerate_by_weight};
+    use crate::diagonalization::diagonalize;
 
     /// The space of one orbital, `up` then `down`, and its modes.
     fn atom() -> (Space, Vec<FactorId>) {
@@ -213,17 +235,61 @@ mod tests {
     /// Outside the full spectrum the output carries neither a Lehmann
     /// representation nor a thermal state.
     #[test]
-    fn the_lanczos_output_carries_neither_the_lehmann_nor_the_thermal() {
+    fn the_low_energy_output_carries_neither_the_lehmann_nor_the_thermal() {
         let model = Model::new(8);
-        let output = LanczosSolver::default()
+        let output = LowEnergySolver::default()
             .solve(&model.input(&[], 0.0))
             .expect("solution");
         assert!(output.lehmann.is_none());
         assert!(output.thermal.is_none());
+        assert!(output.low_energy_report.is_some());
     }
 
-    /// Three states kept out of 256, those of the largest weight, in two
-    /// blocks: the solve sums the origins the enumeration kept and no
+    /// Complex hopping distinguishes the particle and hole transposes and
+    /// the two conjugate shifts on the retarded axis.
+    #[test]
+    fn complex_hopping_keeps_the_phase_of_the_retarded_spectrum() {
+        let (space, modes) = atom();
+        let hop = Complex::new(0.0, 0.5);
+        let input = ImpurityInput {
+            space: &space,
+            modes: &modes,
+            delta_iw: &[DenseMat::zeros(2)],
+            delta_tau: &[],
+            taus: &[],
+            grid: &[],
+            beta: std::f64::consts::PI,
+            mu: 0.0,
+            h_int: Expr::new(
+                hop,
+                vec![Elem::Create(modes[0]), Elem::Annihilate(modes[1])],
+            ) + Expr::new(
+                hop.conj(),
+                vec![Elem::Create(modes[1]), Elem::Annihilate(modes[0])],
+            ),
+            ensemble: &[],
+            bath: BathMethod::Grid,
+            omega: &[-0.4, 0.4],
+            eta: 0.25,
+        };
+        let exact = FullSpectrumSolver.solve(&input).expect("full spectrum");
+        let found = LowEnergySolver::default()
+            .solve(&input)
+            .expect("low energies");
+        assert!(away(&found.g_iw, &exact.g_iw) < 1e-12);
+        assert!(away(&found.g_omega, &exact.g_omega) < 1e-12);
+        assert!(away(&found.a_omega, &exact.a_omega) < 1e-12);
+        assert!(found.low_energy_report.expect("report").asymmetry < 1e-12);
+        for (&omega, a) in input.omega.iter().zip(&found.a_omega) {
+            let pole = |eps: f64| input.eta / ((omega - eps).powi(2) + input.eta.powi(2));
+            let expected = (pole(0.5) - pole(-0.5)) / (2.0 * std::f64::consts::PI);
+            assert!((a.get(0, 1) - Complex::new(0.0, expected)).abs() < 1e-12);
+            assert_eq!(a.get(1, 0), a.get(0, 1).conj());
+        }
+    }
+
+    /// Keep the lowest three states out of 256, across blocks. The
+    /// solve sums the origins the enumeration kept and no
     /// other. The
     /// reference is the dense Lehmann sum over the states the enumeration
     /// lists, with both weights at the origin; the full spectrum differs
@@ -231,21 +297,29 @@ mod tests {
     /// back.
     #[test]
     fn only_the_kept_states_are_summed() {
-        let (beta, count) = (20.0, 12);
-        let model = Model::new(count);
-        let input = model.input(&[], 0.0);
-        let solver = LanczosSolver {
+        let model = Model::new(12);
+        for beta in [20.0, 10.0] {
+            check_kept(&model, beta);
+        }
+    }
+
+    fn check_kept(model: &Model, beta: f64) {
+        let mut input = model.input(&[], 0.0);
+        input.beta = beta;
+        let count = input.delta_iw.len();
+        let solver = LowEnergySolver {
             max_states: 3,
             ..Default::default()
         };
         let (found, report) = solver.solve_with_report(&input).expect("the solution");
+        assert_eq!(found.low_energy_report, Some(report));
 
         // the states the enumeration kept, read from its result
         let ImpurityProblem {
             space, hamiltonian, ..
         } = impurity_problem(&input).expect("the problem");
         let blocks = conserved_blocks(&space, &hamiltonian).expect("the blocks");
-        let kept = enumerate_by_weight(
+        let kept = diagonalize_thermal(
             &hamiltonian,
             &space,
             &blocks,
@@ -385,7 +459,16 @@ mod tests {
 the full spectrum against it {left_out:.3e}"
         );
         assert!(summed <= 1e-10, "{summed:.3e}");
-        assert!(left_out > 1e-6, "{left_out:.3e}");
+        // A global energy cap omits less weight at beta=20 than the old
+        // block-by-block cap. At beta=10 the omitted signal is still large.
+        if beta == 10.0 {
+            assert!(left_out > 1e-6, "{left_out:.3e}");
+        } else {
+            assert!(
+                left_out > 100.0 * summed && left_out < 1e-6,
+                "{left_out:.3e}"
+            );
+        }
     }
 
     /// What the solver cannot use is refused: no state, no Krylov vector, a
@@ -396,9 +479,9 @@ the full spectrum against it {left_out:.3e}"
         let omega = linspace(-4.0, 4.0, 21);
         let none: Vec<f64> = Vec::new();
         let model = Model::new(4);
-        let cases: [(LanczosSolver, &[f64], f64); 7] = [
+        let cases: [(LowEnergySolver, &[f64], f64); 7] = [
             (
-                LanczosSolver {
+                LowEnergySolver {
                     max_states: 0,
                     ..Default::default()
                 },
@@ -406,7 +489,7 @@ the full spectrum against it {left_out:.3e}"
                 0.0,
             ),
             (
-                LanczosSolver {
+                LowEnergySolver {
                     krylov: 0,
                     ..Default::default()
                 },
@@ -414,7 +497,7 @@ the full spectrum against it {left_out:.3e}"
                 0.0,
             ),
             (
-                LanczosSolver {
+                LowEnergySolver {
                     cutoff: 1.0,
                     ..Default::default()
                 },
@@ -422,7 +505,7 @@ the full spectrum against it {left_out:.3e}"
                 0.0,
             ),
             (
-                LanczosSolver {
+                LowEnergySolver {
                     cutoff: -0.1,
                     ..Default::default()
                 },
@@ -430,15 +513,15 @@ the full spectrum against it {left_out:.3e}"
                 0.0,
             ),
             (
-                LanczosSolver {
+                LowEnergySolver {
                     cutoff: f64::NAN,
                     ..Default::default()
                 },
                 &none,
                 0.0,
             ),
-            (LanczosSolver::default(), &omega, 0.0),
-            (LanczosSolver::default(), &omega, f64::INFINITY),
+            (LowEnergySolver::default(), &omega, 0.0),
+            (LowEnergySolver::default(), &omega, f64::INFINITY),
         ];
         for (solver, omega, eta) in cases {
             let input = model.input(omega, eta);
@@ -447,11 +530,11 @@ the full spectrum against it {left_out:.3e}"
             let Error::InvalidInput(message) = &found else {
                 panic!("{found}");
             };
-            assert!(message.starts_with("LanczosSolver: "), "{found}");
+            assert!(message.starts_with("LowEnergySolver: "), "{found}");
         }
         // a basis of two vectors: the resolvents are not certified
         let input = model.input(&[], 0.0);
-        let found = LanczosSolver {
+        let found = LowEnergySolver {
             krylov: 2,
             ..Default::default()
         }

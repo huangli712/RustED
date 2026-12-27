@@ -6,31 +6,21 @@
 //           with the higher states reached through Krylov spaces
 //
 
-use std::collections::BTreeMap;
-
-use fir::complex::Complex;
-use fir::linalg::DenseMat;
-
-use fir::linalg::slice_dotc;
-
-use crate::assembly::{BlockTransition, HamiltonianCache};
 use crate::blocks::BlockBasis;
-use crate::budget::{MemoryLimits, MemoryUsage};
+use crate::budget::MemoryLimits;
 use crate::error::Error;
-use crate::greens::lehmann::{BlockPair, SingleParticleGreen};
+use crate::greens::lehmann::SingleParticleGreen;
 use crate::hilbert::{FactorId, Space};
 use crate::krylov::EigensolverOpts;
-use crate::operators::{Elem, Expr};
+use crate::operators::Expr;
 
-use crate::budget::{EIGH_COPIES, VECTOR_BUDGET};
+use crate::budget::VECTOR_BUDGET;
 
-use crate::assembly::jump_of;
 use crate::blocks::check_blocks;
-use crate::budget::dense;
-use crate::diagonalization::{check_whole, diagonalize_thermal};
-use crate::greens::lehmann::{index_channels, kept};
-use crate::krylov::{admitted, check_krylov, tridiagonalize};
-use crate::vector::project;
+use crate::diagonalization::diagonalize_thermal;
+use crate::greens::lehmann::index_channels;
+use crate::greens::low_transitions::{CALLER, low_pairs};
+use crate::krylov::check_krylov;
 
 /// The options of the single-particle Lehmann representation over the
 /// low states.
@@ -80,9 +70,8 @@ impl Default for LehmannLowOpts {
 /// enumeration left out.
 #[derive(Clone, Debug)]
 pub struct LowEnergyGreen {
-    /// The representation: on every pair of blocks the kept states, the
-    /// origins of the trace, and, masked, the Krylov states of the
-    /// images `c^dag|s>` of the kept states `s`.
+    /// The representation over the kept states, with masked Krylov
+    /// states for the addition and removal images outside their span.
     pub green: SingleParticleGreen,
 
     /// The bound `sum_p b_p / Z_K` on the shifted weight of the omitted
@@ -101,133 +90,28 @@ pub struct LowEnergyGreen {
     pub capped: bool,
 }
 
-/// The kernel of the channels of one pair of blocks under construction,
-/// the channels of one first operator: the rows are the kept states of
-/// the block of origin, the columns the kept states of the block the
-/// images land in, then the Krylov states of the image of every row.
-struct KernelBuilder {
-    /// The shifted energies of the columns.
-    cols: Vec<f64>,
-
-    /// The kept states at the head of the columns.
-    kept: usize,
-
-    /// Per row, where its Krylov columns start.
-    starts: Vec<usize>,
-
-    /// Per channel and per row, the kernel on the kept columns and on
-    /// the Krylov columns of the row, `None` without a link.
-    rows: Vec<Vec<Option<Vec<Complex>>>>,
-}
-
-impl KernelBuilder {
-    /// The pair of `origins` kept rows and a block of `reached` kept
-    /// states the images land in, of shifted energy already, with
-    /// `channels` channels.
-    fn new(reached: &[f64], origins: usize, channels: usize) -> Self {
-        KernelBuilder {
-            cols: reached.to_vec(),
-            kept: reached.len(),
-            starts: vec![usize::MAX; origins],
-            rows: vec![vec![None; origins]; channels],
-        }
-    }
-
-    /// A row shares the kept columns and owns a contiguous set of Ritz columns.
-    fn push_row(
-        &mut self,
-        n: usize,
-        cols: &[f64],
-        values: impl Iterator<Item = (usize, Vec<Complex>)>,
-    ) {
-        self.starts[n] = self.cols.len();
-        self.cols.extend_from_slice(cols);
-        for (channel, row) in values {
-            self.rows[channel][n] = Some(row);
-        }
-    }
-
-    /// Materialize connected channels and account for their retained kernels.
-    fn finish(
-        self,
-        energies: &[f64],
-        emin: f64,
-        held: &mut MemoryUsage,
-        limits: MemoryLimits,
-    ) -> Result<Option<BlockPair>, Error> {
-        let rows = self.starts.len();
-        let kernels: Vec<_> = self
-            .rows
-            .iter()
-            .map(|values| {
-                let mut kernel = DenseMat::zeros_shape(rows, self.cols.len());
-                for (n, values) in values.iter().enumerate() {
-                    let Some(values) = values else {
-                        continue;
-                    };
-                    for (i, &z) in values.iter().enumerate() {
-                        let col = if i < self.kept {
-                            i
-                        } else {
-                            self.starts[n] + (i - self.kept)
-                        };
-                        kernel.set(n, col, z);
-                    }
-                }
-                kept(kernel)
-            })
-            .collect();
-        let bytes = kernels
-            .iter()
-            .flatten()
-            .map(|kernel| dense(kernel.nrows(), kernel.ncols(), 1))
-            .fold(0, usize::saturating_add);
-        held.kept = held.kept.saturating_add(bytes);
-        held.allowances(limits)?;
-        if kernels.iter().all(Option::is_none) {
-            return Ok(None);
-        }
-        Ok(Some(BlockPair {
-            rows: energies.iter().map(|e| e - emin).collect(),
-            col_masked: (0..self.cols.len()).map(|c| c >= self.kept).collect(),
-            cols: self.cols,
-            row_masked: vec![false; rows],
-            kernels,
-        }))
-    }
-}
-
-/// An image whose remainder beside the kept states is below this part
-/// of its squared norm, a millionth of a millionth of its norm, adds no
-/// Krylov state: what is left is the rounding of the kept eigenvectors.
-const LEFTOVER: f64 = 1e-16;
-
 /// The single-particle Lehmann representation of the channels of `opts`
 /// over the low states `diagonalize_thermal` keeps of the Hamiltonian
 /// `h` on the `blocks` of `space` at the inverse temperature `beta`: the
 /// representation of `lehmann_single` where no block can be
 /// diagonalized as a whole.
 ///
-/// The kept states are the origins of the trace, as the rows of every
-/// kernel: the density matrix is cut to them and normalized by `Z_K`,
-/// the shifted partition function of the kept states. An intermediate
-/// state of the block the image `c^dag|s>` of a kept state `s` lands in
-/// is kept exactly when the enumeration kept it; one above the kept
-/// states is reached through the Krylov space of that image beside its
-/// components on the kept ones, and stands as a column masked, as the
-/// states `ThermalState::truncate` mask: `tau` weighs it by the origin
-/// alone, `imfreq` by both ends, its own weight taken at its Ritz
-/// energy, and `retarded`, `spectral_function` and `moment` by the
-/// origin alone, as `LehmannTerms` weigh a masked state. `bound` tells
-/// what the states left out may add. The kept states are those the
-/// enumeration kept: when it splits a degenerate level the member kept
-/// is its choice, and the representation is that of the kept states,
-/// not of the level.
+/// The thermal weights are restricted to the kept states and normalized
+/// by their shifted partition function `Z_K`. For each kept state `s`,
+/// `c^dag|s>` supplies the exact kept-kept transitions and the remaining
+/// Krylov columns, masked as in `ThermalState::truncate`. The complement
+/// of `c|s>` supplies masked Krylov rows with `s` as the unmasked column.
+/// Thus the retarded sum and density include removal even when the
+/// intermediate state was omitted, without counting a kept pair twice.
+///
+/// Only kept rows contribute to `tau` and `imfreq`; the latter retains
+/// the Boltzmann factor at a masked column's Ritz energy. `bound` estimates
+/// the omitted thermal weight. If a degenerate level is split, the
+/// representation is that of the states kept, not of the whole level.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a channel naming a mode that is
-/// not a fermion, no Krylov vector, a block without a state and eigensolver
-/// options naming a shard;
+/// not a fermion, no Krylov vector or a block without a state;
 /// the errors of `diagonalize_thermal`; those of `jump_of` and of
 /// `BlockTransition::apply` for an image that lies in no block given or leaves the
 /// one it is taken to; and `Error::CapacityExceeded` when a Krylov basis
@@ -239,20 +123,10 @@ pub fn lehmann_low(
     beta: f64,
     opts: &LehmannLowOpts,
 ) -> Result<LowEnergyGreen, Error> {
-    const CALLER: &str = "lehmann_low";
     check_krylov(CALLER, opts.krylov)?;
     check_blocks(space, blocks, CALLER)?;
     let limits = MemoryLimits::new(opts.budget)?;
-    check_whole(CALLER, &opts.eigensolver)?;
     let (modes, channels) = index_channels(CALLER, space, &opts.channels)?;
-    // an origin reaches its intermediate states through the creation
-    // operators: the adjoints of the operators of the channels
-    let ops: Vec<Expr> = modes
-        .iter()
-        .map(|id| Expr::new(Complex::ONE, vec![Elem::Create(*id)]))
-        .collect();
-
-    // the kept states
     let found = diagonalize_thermal(
         h,
         space,
@@ -262,138 +136,7 @@ pub fn lehmann_low(
         opts.max_states,
         &opts.eigensolver,
     )?;
-    let emin = found.emin;
-    let mut held = MemoryUsage::default();
-    let mut hamiltonians = HamiltonianCache::new(h, space, blocks, limits);
-    // the jump of every creation operator from every block, kept for the
-    // whole call
-    let mut jumps: Vec<Vec<Option<BlockTransition>>> = (0..ops.len())
-        .map(|_| (0..blocks.len()).map(|_| None).collect())
-        .collect();
-    // the pairs under construction, by the block of origin, the block
-    // the images land in and the mode of the first operator of the
-    // channel: the Krylov states of an image serve the channels of that
-    // first operator alone
-    let mut building: BTreeMap<(usize, usize, usize), KernelBuilder> = BTreeMap::new();
-    for (source, block) in found.blocks.iter().enumerate() {
-        for (n, state) in block.evecs.iter().enumerate() {
-            // the images of the origin under the creation operators and
-            // the blocks they land in
-            let mut images: Vec<Option<(usize, Vec<Complex>)>> = Vec::with_capacity(ops.len());
-            for (a, op) in ops.iter().enumerate() {
-                let jump = match &mut jumps[a][source] {
-                    Some(jump) => jump,
-                    slot @ None => {
-                        let (peak, resident) = held.allowances(limits)?;
-                        let jump = jump_of(CALLER, space, blocks, source, op, peak, resident)?;
-                        held.resident += jump.bytes();
-                        slot.insert(jump)
-                    }
-                };
-                let mut image = None;
-                if let Some(to) = jump.target(source) {
-                    hamiltonians.ensure(to, &mut held)?;
-                    image = Some((to, jump.apply(CALLER, state, &blocks[source], &blocks[to])?));
-                }
-                images.push(image);
-            }
-            // the channels on the origin, by the block both images land
-            // in and the mode of the first image: in different blocks
-            // the Green's function of a channel is zero
-            let mut linked = BTreeMap::new();
-            for (k, &(a, b)) in channels.iter().enumerate() {
-                if let (Some((ta, v)), Some((tb, w))) = (&images[a], &images[b])
-                    && ta == tb
-                {
-                    let (_, partners) = linked.entry((*ta, a)).or_insert_with(|| (v, Vec::new()));
-                    partners.push((k, w));
-                }
-            }
-            for ((to, a), (v, partners)) in linked {
-                let target = hamiltonians.at(to)?;
-                let low = &found.blocks[to];
-                // the image beside the kept states of the block it lands
-                // in: what is left of it goes through a Krylov space
-                let mut rest = v.clone();
-                project(&mut rest, &low.evecs);
-                let (whole, left) = (slice_dotc(v, v).re, slice_dotc(&rest, &rest).re);
-                let dim = target.basis.len();
-                let krylov = opts.krylov.min(dim);
-                let mut cols: Vec<f64> = Vec::new();
-                let mut extras: Vec<Vec<Complex>> = Vec::new();
-                if left > LEFTOVER * whole {
-                    admitted(
-                        opts.budget,
-                        limits.total,
-                        &[(krylov, dim)],
-                        dense(krylov, krylov, EIGH_COPIES + 1),
-                        target.hamiltonian.lifted_bytes().unwrap_or(0),
-                    )?;
-                    let matvec = |x: &[Complex]| target.hamiltonian.apply(x);
-                    let reached = tridiagonalize(dim, &matvec, &rest, krylov)?;
-                    let (theta, vectors) = reached.eigen()?;
-                    let start = reached.norm();
-                    cols = theta.iter().map(|&theta| theta - emin).collect();
-                    for &(_, w) in &partners {
-                        // `w` beside the kept states, as `v`
-                        let mut other = w.clone();
-                        project(&mut other, &low.evecs);
-                        // `w` on the basis of `v`, then on the Ritz vectors
-                        let on_basis: Vec<Complex> = reached
-                            .basis()
-                            .iter()
-                            .map(|q| slice_dotc(q, &other))
-                            .collect();
-                        let on_ritz: Vec<Complex> = (0..theta.len())
-                            .map(|j| {
-                                on_basis
-                                    .iter()
-                                    .enumerate()
-                                    .map(|(p, &c)| c * vectors.get(p, j))
-                                    .sum()
-                            })
-                            .collect();
-                        // `<j|v>` lies in the first basis vector alone; the
-                        // kernel is `<s|c_a|r><r|c_b^dag|s>`
-                        extras.push(
-                            (0..theta.len())
-                                .map(|j| {
-                                    (Complex::from(start) * vectors.get(0, j)).conj() * on_ritz[j]
-                                })
-                                .collect(),
-                        );
-                    }
-                }
-                let built = building.entry((source, to, a)).or_insert_with(|| {
-                    let reached: Vec<f64> = low.evals.iter().map(|&e| e - emin).collect();
-                    KernelBuilder::new(&reached, block.evals.len(), channels.len())
-                });
-                built.push_row(
-                    n,
-                    &cols,
-                    partners.iter().enumerate().map(|(i, &(k, w))| {
-                        // the kernel on the kept columns, `<s|c_a|r><r|c_b^dag|s>`
-                        let mut values: Vec<Complex> = low
-                            .evecs
-                            .iter()
-                            .map(|r| slice_dotc(r, v).conj() * slice_dotc(r, w))
-                            .collect();
-                        if let Some(extra) = extras.get(i) {
-                            values.extend_from_slice(extra);
-                        }
-                        (k, values)
-                    }),
-                );
-            }
-        }
-    }
-
-    let mut pairs = Vec::new();
-    for ((source, _, _), built) in building {
-        if let Some(pair) = built.finish(&found.blocks[source].evals, emin, &mut held, limits)? {
-            pairs.push(pair);
-        }
-    }
+    let pairs = low_pairs(h, blocks, &found, &modes, &channels, opts.krylov, limits)?;
     Ok(LowEnergyGreen {
         green: SingleParticleGreen {
             beta,
@@ -403,25 +146,31 @@ pub fn lehmann_low(
             pairs,
         },
         bound: found.bound,
-        emin,
+        emin: found.emin,
         z_kept: found.z_kept,
         capped: found.capped,
     })
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use std::f64::consts::PI;
+
+    use fir::complex::Complex;
 
     use fir::math::iomega;
 
     use crate::diagonalization::{DiagonalizationOpts, Diagonalized};
     use crate::greens::LehmannOpts;
     use crate::hilbert::FactorId;
-    use crate::operators::Term;
+    use crate::operators::{Elem, Term};
 
     use crate::diagonalization::{diagonalize, diagonalize_thermal};
     use crate::greens::lehmann_single;
-    use crate::testing::{fock_blocks, hubbard, thermal};
+    use crate::operators::hermitian_pair;
+    use crate::testing::{fock_blocks, hubbard, lehmann, modes, number_operator, thermal};
 
     /// The channels of the modes of the first site, the annihilation of
     /// the first and the second one, and the first mode of the second
@@ -449,10 +198,8 @@ mod tests {
         let omega: Vec<f64> = (-10..=10).map(|k| 0.2 * f64::from(k)).collect();
         let mut worst = 0.0_f64;
         for &(a, b) in &one.channels {
-            let x = one.term_list(a, b, &LehmannOpts::default()).expect("terms");
-            let y = other
-                .term_list(a, b, &LehmannOpts::default())
-                .expect("terms");
+            let x = one.term_list(a, b, &Default::default()).expect("terms");
+            let y = other.term_list(a, b, &Default::default()).expect("terms");
             for (p, q) in x
                 .tau(&grid)
                 .expect("tau")
@@ -461,7 +208,12 @@ mod tests {
             {
                 worst = worst.max((p - q).abs());
             }
-            for (p, q) in x.imfreq(&ns).into_iter().zip(y.imfreq(&ns)) {
+            for (p, q) in x
+                .imfreq(&ns)
+                .expect("imfreq")
+                .into_iter()
+                .zip(y.imfreq(&ns).expect("imfreq"))
+            {
                 worst = worst.max((p - q).abs());
             }
             for (p, q) in x
@@ -638,13 +390,11 @@ mod tests {
         .expect("the dense representation");
         let (grid, ns) = points(beta);
         for (k, &(a, b)) in dense.channels.iter().enumerate() {
-            let terms = dense
-                .term_list(a, b, &LehmannOpts::default())
-                .expect("terms");
+            let terms = dense.term_list(a, b, &Default::default()).expect("terms");
             let worst = gap(
                 &(
                     terms.tau(&grid).expect("tau"),
-                    terms.imfreq(&ns),
+                    terms.imfreq(&ns).expect("imfreq"),
                     dense.z_shift,
                 ),
                 &(expected.0[k].clone(), expected.1[k].clone(), expected.2),
@@ -664,11 +414,11 @@ mod tests {
         let (a, b) = low.green.channels[k];
         let terms = low
             .green
-            .term_list(a, b, &LehmannOpts::default())
+            .term_list(a, b, &Default::default())
             .expect("terms");
         (
             terms.tau(&grid).expect("tau"),
-            terms.imfreq(&ns),
+            terms.imfreq(&ns).expect("imfreq"),
             low.z_kept,
         )
     }
@@ -696,6 +446,221 @@ mod tests {
                 )
             })
             .fold(0.0_f64, f64::max)
+    }
+
+    /// The occupied level alone gives the removal pole in both orders.
+    /// Keeping both ends at zero cutoff must not double the residue.
+    #[test]
+    fn the_negative_level_keeps_its_removal_pole_in_either_block_order() {
+        let (space, ids) = modes(1);
+        let h = number_operator(-1.0, 0);
+        let beta = 30.0;
+        let opts = LehmannLowOpts {
+            channels: vec![(ids[0], ids[0])],
+            ..Default::default()
+        };
+        let state = thermal(&h, &space, beta);
+        let full = lehmann(&state, 1);
+        let masked = lehmann(&state.truncate(opts.cutoff).expect("mask").state, 1);
+        let mut blocks = fock_blocks(&space);
+        for (expected, counts, cutoff) in [
+            (&masked, [1, 0], opts.cutoff),
+            (&masked, [0, 1], opts.cutoff),
+            (&full, [1, 1], 0.0),
+            (&full, [1, 1], 0.0),
+        ] {
+            blocks.swap(0, 1);
+            let opts = LehmannLowOpts {
+                cutoff,
+                ..opts.clone()
+            };
+            assert_eq!(kept(&h, &space, &blocks, beta, &opts), counts);
+            let low = lehmann_low(&h, &space, &blocks, beta, &opts).expect("low states");
+            assert_eq!(low.green.pairs.len(), 1);
+            assert_eq!(low.green.pairs[0].row_masked, [cutoff != 0.0]);
+            assert_eq!(low.green.pairs[0].col_masked, [false]);
+            for green in [expected, &low.green] {
+                let terms = green.term_list(0, 0, &Default::default()).expect("terms");
+                let anti = green.anticommutator(0, 0).expect("sum");
+                let peak = green.spectral_function(0, 0, &[-1.0], 0.1).expect("peak")[0];
+                assert!((anti - Complex::ONE).abs() < 1e-12, "{counts:?}: {anti}");
+                assert!((terms.moment(0) - Complex::ONE).abs() < 1e-12);
+                assert!((terms.moment(1) + Complex::ONE).abs() < 1e-12);
+                assert!((peak - 10.0 / PI).abs() < 1e-12);
+                let pole = terms.retarded(&[-1.0], 0.1).expect("retarded")[0];
+                assert!((pole - Complex::new(0.0, -10.0)).abs() < 1e-12);
+                assert!((green.n(ids[0]).expect("occupation") - 1.0).abs() < 1e-12);
+            }
+            assert!(distance(expected, &low.green, beta) < 1e-12);
+        }
+    }
+
+    /// A complex link fixes the order of the conjugate factors. The
+    /// doubly occupied state, when kept, reaches a partially kept block.
+    #[test]
+    fn complex_hopping_matches_the_masked_trace_on_both_axes() {
+        let (space, ids) = modes(2);
+        let (a, b) = (ids[0], ids[1]);
+        let h = number_operator(-0.3, 0)
+            + number_operator(-0.3, 1)
+            + hermitian_pair(
+                &[Elem::Create(a), Elem::Annihilate(b)],
+                Complex::new(0.6, 0.8),
+            );
+        let beta = 2.0;
+        let (grid, ns) = points(beta);
+        let omega = [-1.3, -0.6, 0.0, 0.7];
+        let fock = fock_blocks(&space);
+        for (order, max_states, cutoff) in [
+            ([1, 0, 2], 1, 0.25),
+            ([1, 2, 0], 1, 0.25),
+            ([2, 1, 0], 2, 0.1),
+        ] {
+            let blocks = order.map(|i| fock[i].clone());
+            let opts = LehmannLowOpts {
+                channels: vec![(a, a), (a, b), (b, a), (b, b)],
+                max_states,
+                cutoff: 0.0,
+                ..Default::default()
+            };
+            let low = lehmann_low(&h, &space, &blocks, beta, &opts).expect("low states");
+            let truncated = thermal(&h, &space, beta).truncate(cutoff).expect("mask");
+            let masked = lehmann(&truncated.state, 2);
+            // Truncation retains the full partition function; the low
+            // representation normalizes by the kept weight instead.
+            let scale = 1.0 / (1.0 - truncated.omitted);
+            assert!((low.z_kept * scale - masked.z_shift).abs() < 1e-12);
+            let compare = |x: Complex, y: Complex| {
+                assert!(
+                    (x - y.scale(scale)).abs() < 1e-12,
+                    "{order:?}: {x} vs {y} * {scale}"
+                );
+            };
+            let rho = masked.density_matrix();
+            assert!(rho[1].im.abs() > 0.1);
+            for (x, y) in low.green.density_matrix().into_iter().zip(rho) {
+                compare(x, y);
+            }
+            for &(i, j) in &masked.channels {
+                let x = low
+                    .green
+                    .term_list(i, j, &Default::default())
+                    .expect("terms");
+                let y = masked.term_list(i, j, &Default::default()).expect("terms");
+                compare(low.green.anticommutator(i, j).expect("sum"), y.moment(0));
+                for k in 0..=2 {
+                    compare(x.moment(k), y.moment(k));
+                }
+                for (actual, expected) in [
+                    (
+                        low.green.tau(i, j, &grid).expect("tau"),
+                        masked.tau(i, j, &grid).expect("tau"),
+                    ),
+                    (x.tau(&grid).expect("tau"), y.tau(&grid).expect("tau")),
+                    (
+                        x.imfreq(&ns).expect("imfreq"),
+                        y.imfreq(&ns).expect("imfreq"),
+                    ),
+                    (
+                        x.retarded(&omega, 0.2).expect("retarded"),
+                        y.retarded(&omega, 0.2).expect("retarded"),
+                    ),
+                ] {
+                    assert_eq!(actual.len(), expected.len());
+                    for (p, q) in actual.into_iter().zip(expected) {
+                        compare(p, q);
+                    }
+                }
+            }
+        }
+    }
+
+    /// With the higher particle sectors first, several kept columns
+    /// reach different Krylov rows. Even a short basis preserves the
+    /// integrated weight and the density of the retained trace.
+    #[test]
+    fn removal_rows_preserve_the_sum_rules_for_multiple_origins() {
+        let (space, h) = perturbed();
+        let mut blocks = fock_blocks(&space);
+        blocks.reverse();
+        let beta = 2.5;
+        let opts = LehmannLowOpts {
+            krylov: 2,
+            ..partial(channels())
+        };
+        let low = lehmann_low(&h, &space, &blocks, beta, &opts).expect("low states");
+        let trace = diagonalize_thermal(
+            &h,
+            &space,
+            &blocks,
+            beta,
+            opts.cutoff,
+            opts.max_states,
+            &opts.eigensolver,
+        )
+        .expect("retained trace");
+        assert!(low.green.pairs.iter().any(|pair| {
+            pair.cols.len() > 1
+                && pair.rows.len() > 2
+                && pair.row_masked.iter().all(|&masked| masked)
+                && pair.col_masked.iter().all(|&masked| !masked)
+        }));
+        let rho = low.green.density_matrix();
+        for (&(i, j), &(a, b)) in low.green.channels.iter().zip(&opts.channels) {
+            let anti = if a == b { Complex::ONE } else { Complex::ZERO };
+            assert!((low.green.anticommutator(i, j).expect("sum") - anti).abs() < 1e-12);
+            let op = Expr::new(Complex::ONE, vec![Elem::Create(b), Elem::Annihilate(a)]);
+            let expected = trace.expectation(&op).expect("density");
+            assert!((rho[i * low.green.modes().len() + j] - expected).abs() < 1e-12);
+        }
+    }
+
+    /// Even without a Krylov remainder the retained kernel must fit.
+    #[test]
+    fn a_kept_pair_is_billed_once_before_allocation() {
+        let (space, ids) = modes(1);
+        let blocks = fock_blocks(&space);
+        let h = number_operator(-1.0, 0);
+        let build = |budget| {
+            let opts = LehmannLowOpts {
+                channels: vec![(ids[0], ids[0])],
+                budget,
+                cutoff: 0.0,
+                ..Default::default()
+            };
+            lehmann_low(&h, &space, &blocks, 1.0, &opts)
+        };
+        let bytes = size_of::<Complex>();
+        assert!(
+            matches!(build(bytes - 1), Err(Error::CapacityExceeded { requested, limit })
+            if requested == bytes && limit == bytes - 1)
+        );
+        assert!(build(bytes).is_ok());
+    }
+
+    /// A second three-component removal basis shares the budget with
+    /// two addition kernels, the first removal row and then its own.
+    #[test]
+    fn the_removal_basis_counts_the_rows_under_construction() {
+        let (space, ids) = modes(3);
+        let (a, b) = (ids[0], ids[1]);
+        let h = number_operator(-2.0, 2)
+            + hermitian_pair(&[Elem::Create(a), Elem::Annihilate(b)], Complex::ONE);
+        let mut blocks = fock_blocks(&space);
+        blocks.swap(0, 2);
+        let build = |entries| {
+            let opts = LehmannLowOpts {
+                channels: vec![(a, a), (b, b)],
+                max_states: 1,
+                krylov: 1,
+                budget: entries * size_of::<Complex>(),
+                ..Default::default()
+            };
+            lehmann_low(&h, &space, &blocks, 2.0, &opts)
+        };
+        assert!(matches!(build(5), Err(Error::CapacityExceeded { .. })));
+        assert!(matches!(build(6), Err(Error::CapacityExceeded { .. })));
+        assert!(build(7).is_ok());
     }
 
     /// Every state kept, the representation over the low states is
@@ -757,12 +722,19 @@ mod tests {
         let diag = diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default())
             .expect("diagonalized");
         whole_levels(&diag, &kept);
-        assert!(
-            low.green
-                .pairs
-                .iter()
-                .all(|pair| pair.row_masked.iter().all(|masked| !*masked))
-        );
+        // Addition starts in an unmasked row. Removal starts in an
+        // unmasked column and contributes only the omitted rows.
+        let mut removals = 0;
+        for pair in &low.green.pairs {
+            if pair.row_masked.iter().any(|masked| *masked) {
+                assert!(pair.row_masked.iter().all(|masked| *masked));
+                assert!(pair.col_masked.iter().all(|masked| !*masked));
+                removals += 1;
+            } else {
+                assert!(pair.row_masked.iter().all(|masked| !*masked));
+            }
+        }
+        assert!(removals > 0);
         assert!(
             low.green.pairs.iter().any(|pair| pair
                 .col_masked

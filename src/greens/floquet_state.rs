@@ -3,7 +3,7 @@
 // File    : src/greens/floquet_state.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the stationary state over the Floquet states of a periodically
-//           driven Hamiltonian and the options of its Green's function
+//           driven Hamiltonian
 //
 
 use fir::complex::Complex;
@@ -11,12 +11,11 @@ use fir::linalg::DenseMat;
 
 use crate::dense::MatrixExt;
 use crate::error::Error;
-use crate::greens::floquet_modes::Modes;
-use crate::hilbert::{FactorId, Sector, Space};
+use crate::greens::floquet_modes::FloquetModes;
+use crate::hilbert::{Sector, Space};
 use crate::operators::Expr;
 use crate::realtime::FloquetSpectrum;
 
-use crate::budget::DENSE_BUDGET;
 use crate::greens::floquet_modes::CALLER;
 
 use crate::dense::eigh;
@@ -59,7 +58,7 @@ pub enum FloquetState {
 
 /// The normalized state in the Floquet basis, its diagonal and the pairs
 /// of states with a nonzero density within each multiplet.
-pub(super) struct Population {
+pub(super) struct FloquetPopulation {
     pub(super) density: DenseMat,
     pub(super) weights: Vec<f64>,
     pub(super) pairs: Vec<(usize, usize)>,
@@ -124,8 +123,8 @@ impl FloquetState {
         space: &Space,
         all: &Sector,
         found: &FloquetSpectrum,
-        modes: &Modes,
-    ) -> Result<Population, Error> {
+        modes: &FloquetModes,
+    ) -> Result<FloquetPopulation, Error> {
         let dim = found.states.nrows();
         let mut density = DenseMat::zeros(dim);
         match self {
@@ -176,35 +175,10 @@ impl FloquetState {
                 }
             }
         }
-        Ok(Population {
+        Ok(FloquetPopulation {
             density,
             weights,
             pairs,
         })
-    }
-}
-
-/// The options of the Floquet Green's function.
-#[derive(Clone, Debug)]
-pub struct FloquetGreenOpts {
-    /// The modes whose annihilation operators are resolved.
-    pub modes: Vec<FactorId>,
-
-    /// The largest photon index of the micromotion resolved, on either
-    /// side of the dominant Fourier component of every Floquet mode.
-    pub photons: usize,
-
-    /// The budget of the matrices held, in bytes.
-    pub budget: usize,
-}
-
-impl Default for FloquetGreenOpts {
-    /// No mode, four photons on either side, the dense budget.
-    fn default() -> Self {
-        Self {
-            modes: Vec::new(),
-            photons: 4,
-            budget: DENSE_BUDGET,
-        }
     }
 }

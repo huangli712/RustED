@@ -1,0 +1,169 @@
+//
+// Project : RustED
+// File    : src/impurity/output.rs
+// Purpose : construction and validation of impurity solver results
+//
+
+use fir::linalg::DenseMat;
+
+use crate::dense::MatrixExt;
+use crate::error::Error;
+use crate::greens::SingleParticleGreen;
+use crate::impurity::bath::ImpurityBath;
+use crate::impurity::input::ImpurityInput;
+use crate::impurity::low_energy_options::LowEnergyReport;
+use crate::thermal::ThermalState;
+
+use crate::impurity::dyson::{dyson, real_axis};
+use crate::impurity::spectral_matrix::spectral;
+
+/// The solution of an impurity problem on the requested frequency grids.
+#[derive(Clone, Debug)]
+pub struct ImpurityOutput {
+    /// `G_ab(i omega_n)`, one matrix per Matsubara index of the input.
+    pub g_iw: Vec<DenseMat>,
+
+    /// `Sigma_ab(i omega_n) = G_0^{-1} - G^{-1}`, with `G_0^{-1} =
+    /// i omega_n + mu - Delta` for the discrete bath, not its fit target.
+    pub sigma_iw: Vec<DenseMat>,
+
+    /// The occupations `<n_a>` of the impurity modes.
+    pub occupations: Vec<f64>,
+
+    /// The discrete bath of the Hamiltonian used by the solver.
+    pub bath: ImpurityBath,
+
+    /// The retarded Green's function `G^R_ab(omega + i eta)`, one matrix
+    /// per frequency of the input, empty without any.
+    pub g_omega: Vec<DenseMat>,
+
+    /// The Hermitian spectral matrix `A = (G^R† - G^R) / (2 pi i)`.
+    pub a_omega: Vec<DenseMat>,
+
+    /// The retarded self-energy `Sigma^R = G_0^{-1} - G^{-1}`, with
+    /// `G_0^{-1} = omega + i eta + mu - Delta` for the same discrete bath.
+    pub sigma_omega: Vec<DenseMat>,
+
+    /// The unpruned Lehmann representation of all pairs of impurity
+    /// modes, available only from `FullSpectrumSolver`.
+    pub lehmann: Option<SingleParticleGreen>,
+
+    /// The thermal state of the impurity and its bath, available only
+    /// from `FullSpectrumSolver`.
+    pub thermal: Option<ThermalState>,
+
+    /// The kept states and resolvent diagnostics of `LowEnergySolver`.
+    pub low_energy_report: Option<LowEnergyReport>,
+}
+
+/// Check the dimensions and values of a matrix field, including empty axes.
+pub(crate) fn check_matrices(
+    name: &str,
+    matrices: &[DenseMat],
+    count: usize,
+    order: usize,
+) -> Result<(), Error> {
+    if matrices.len() != count {
+        return Err(Error::InvalidInput(format!(
+            "{name}: {} matrices for {count} frequencies",
+            matrices.len()
+        )));
+    }
+    for matrix in matrices {
+        if matrix.nrows() != order || matrix.ncols() != order {
+            return Err(Error::InvalidInput(format!(
+                "{name}: a {}x{} matrix, expected {order}x{order}",
+                matrix.nrows(),
+                matrix.ncols()
+            )));
+        }
+        if !matrix.is_finite() {
+            return Err(Error::InvalidInput(format!(
+                "{name}: non-finite matrix element"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn check_green(input: &ImpurityInput, g: &[DenseMat], ret: &[DenseMat]) -> Result<(), Error> {
+    let order = input.modes.len();
+    check_matrices("impurity solver: G(iw)", g, input.delta_iw.len(), order)?;
+    check_matrices("impurity solver: G(omega)", ret, input.omega.len(), order)
+}
+
+impl ImpurityOutput {
+    /// Check even an external solver's answer and return its largest fit residual.
+    pub(crate) fn validate(&self, input: &ImpurityInput) -> Result<f64, Error> {
+        check_green(input, &self.g_iw, &self.g_omega)?;
+        self.check_results(input)
+    }
+
+    fn check_results(&self, input: &ImpurityInput) -> Result<f64, Error> {
+        let order = input.modes.len();
+        check_matrices(
+            "impurity solver: Sigma(iw)",
+            &self.sigma_iw,
+            input.delta_iw.len(),
+            order,
+        )?;
+        check_matrices(
+            "impurity solver: Sigma(omega)",
+            &self.sigma_omega,
+            input.omega.len(),
+            order,
+        )?;
+        check_matrices(
+            "impurity solver: A(omega)",
+            &self.a_omega,
+            input.omega.len(),
+            order,
+        )?;
+        if self.occupations.len() != order || self.occupations.iter().any(|n| !n.is_finite()) {
+            return Err(Error::InvalidInput(format!(
+                "impurity solver: expected one finite occupation for each of {order} modes"
+            )));
+        }
+        if let Some(report) = self.low_energy_report
+            && [report.max_residual, report.asymmetry, report.omitted]
+                .iter()
+                .any(|&value| !value.is_finite() || value < 0.0)
+        {
+            return Err(Error::InvalidInput(
+                "impurity solver: invalid low-energy residual, asymmetry or omitted weight"
+                    .to_owned(),
+            ));
+        }
+        self.bath.checked_residual(order)
+    }
+}
+
+/// Complete both Dyson equations before asking for the occupations. The full
+/// spectrum solver attaches its Lehmann representation and thermal state.
+pub(super) fn output(
+    input: &ImpurityInput,
+    bath: ImpurityBath,
+    g_iw: Vec<DenseMat>,
+    g_omega: Vec<DenseMat>,
+    low_energy_report: Option<LowEnergyReport>,
+    occupations: impl FnOnce() -> Result<Vec<f64>, Error>,
+) -> Result<ImpurityOutput, Error> {
+    check_green(input, &g_iw, &g_omega)?;
+    let a_omega = spectral(&g_omega);
+    let sigma_omega = real_axis(input, &bath, &g_omega)?;
+    let sigma_iw = dyson(input, &bath.matsubara(input)?, &g_iw)?;
+    let result = ImpurityOutput {
+        g_iw,
+        sigma_iw,
+        occupations: occupations()?,
+        bath,
+        g_omega,
+        a_omega,
+        sigma_omega,
+        lehmann: None,
+        thermal: None,
+        low_energy_report,
+    };
+    result.check_results(input)?;
+    Ok(result)
+}

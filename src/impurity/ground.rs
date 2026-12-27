@@ -15,16 +15,17 @@ use fir::math::iomega;
 use crate::error::Error;
 use crate::hilbert::{Charge, Sector, Space};
 use crate::impurity::input::ImpurityInput;
+use crate::impurity::output::ImpurityOutput;
 use crate::impurity::problem::ImpurityProblem;
-use crate::impurity::solver::{ImpurityOutput, ImpuritySolver};
+use crate::impurity::solver::ImpuritySolver;
 use crate::krylov::LanczosBasis;
 use crate::operators::{Elem, Expr};
 
 use crate::assembly::apply_elem;
 use crate::diagonalization::ground_level;
-use crate::impurity::dyson::output;
+use crate::impurity::neighbour_sectors::{neighbour, spin};
+use crate::impurity::output::output;
 use crate::impurity::problem::impurity_problem;
-use crate::impurity::sectors::{neighbour, spin};
 use crate::impurity::starts::operator_start;
 
 /// The zero-temperature solver by Lanczos continued fractions: the
@@ -83,8 +84,7 @@ impl ImpuritySolver for GroundStateSolver {
         let ImpurityProblem {
             space,
             hamiltonian,
-            baths,
-            matrix_bath,
+            bath,
         } = impurity_problem(input)?;
         let ensemble = Sector::new(&space, input.ensemble)?;
         if ensemble.is_empty() {
@@ -208,7 +208,7 @@ impl ImpuritySolver for GroundStateSolver {
                 *matrix = matrix.scaled(share);
             }
         }
-        output(input, baths, matrix_bath, g, ret, || Ok(occupations))
+        output(input, bath, g, ret, None, || Ok(occupations))
     }
 }
 

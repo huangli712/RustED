@@ -1,18 +1,17 @@
 //
 // Project : RustED (风荷)
-// File    : src/impurity/lanczos_types.rs
+// File    : src/impurity/low_energy_options.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : settings and report of the Lanczos impurity solver
+// Purpose : settings and report of the low-energy impurity solver
 //
 
 use crate::krylov::EigensolverOpts;
 
 /// The impurity solver on the lowest eigenpairs of the blocks, for an
 /// impurity whose full spectrum is out of reach. The thermally relevant
-/// eigenpairs of every conserved block come from an enumeration by
-/// the rule of the weight, `cutoff` and `max_states`: the blocks in the
-/// order of their lowest state, in a block the states in ascending order
-/// up to the first one the `cutoff` leaves out. The Matsubara and the
+/// eigenpairs are enumerated globally in ascending energy until the
+/// total omitted bound meets `cutoff` or the cap `max_states` is reached.
+/// The Matsubara and the
 /// retarded Green's functions are the sums of the resolvents
 /// `q(z) = <u | (z - H)^-1 | u'>` of the Hamiltonian between the starts
 /// `c^dag |n>` and `c |n>` of the kept states `|n>`, on the blocks the
@@ -24,28 +23,19 @@ use crate::krylov::EigensolverOpts;
 ///
 /// The kept states are normalized by their own partition function and
 /// the weight of the states left out is not corrected:
-/// `LanczosReport::omitted` is a conditional estimate of it, not a
+/// `LowEnergyReport::omitted` is a conditional estimate of it, not a
 /// certificate. A start is dropped when its vector vanishes; the
 /// `krylov` at least the dimension of a target block makes its
 /// resolvents exact, and brings back none of the states left out.
 #[derive(Clone, Debug)]
-pub struct LanczosSolver {
-    /// The rule of the kept states: a state of shifted weight at most
-    /// `cutoff Z_0` is left out, `Z_0` the sum over the blocks of the
-    /// shifted weights of their lowest states. A state of normalized
-    /// weight above `cutoff / (1 - N cutoff)` is kept, `N` the number
-    /// of the blocks: the rule of the normalized weight itself while
-    /// `cutoff` is far below `1 / N`. Finite, in `[0, 1)`, `1e-9` by
-    /// default.
+pub struct LowEnergySolver {
+    /// Target ratio of the omitted weight to the retained weight over
+    /// all blocks. Finite, in `[0, 1)`, `1e-9` by default.
     pub cutoff: f64,
 
-    /// The largest number of kept states over all the blocks. The blocks
-    /// are taken in the order of their lowest state, the one of the
-    /// ground state first, so the limit leaves out the blocks of the
-    /// least weight: the report tells by `capped` that the limit ended
-    /// the enumeration. A positive number, `20` by default. A small
-    /// limit keeps the ground state and the states about it only, and
-    /// may leave whole sectors out. Raise it until `capped` is false.
+    /// Maximum number of retained states across all sectors. A positive
+    /// number, `20` by default. A hard cap can cut a degenerate level;
+    /// increase the limit if the reported `capped` flag is set.
     pub max_states: usize,
 
     /// The largest number of Krylov vectors of the Arnoldi factorization
@@ -73,20 +63,15 @@ pub struct LanczosSolver {
     pub eigensolver: EigensolverOpts,
 }
 
-/// What the solve of `LanczosSolver` kept, and what certifies it.
-#[derive(Clone, Copy, Debug)]
-pub struct LanczosReport {
+/// What the solve of `LowEnergySolver` kept, and what certifies it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LowEnergyReport {
     /// The number of the kept eigenpairs, over all the blocks.
     pub kept: usize,
 
-    /// The bound `sum_p b_p / Z_K` on the shifted weight of the omitted
-    /// states over the shifted partition function `Z_K` of the kept
-    /// ones: the whole weight of a block left out, and `(D_p - k_p)`
-    /// times the weight of the state that ended an entered block, which
-    /// counts every state left in it at that weight. A conditional
-    /// estimate, not a certificate: it is about `cutoff` times the
-    /// dimension of a block that ends by the rule, and the Green's
-    /// functions are normalized by `Z_K` alone.
+    /// Conditional upper estimate for the omitted shifted weight divided
+    /// by `Z_K`, as in `diagonalize_thermal`, not a certificate. The
+    /// Green's functions are normalized by `Z_K` alone.
     pub omitted: f64,
 
     /// Whether the limit `max_states` ended the enumeration with states
@@ -99,11 +84,10 @@ pub struct LanczosReport {
     pub max_residual: f64,
 
     /// The largest deviation, over the frequencies and the pairs of
-    /// modes, of `G_ab(z)` from `conj(G_ba(conj z))` and of `F_ab(z)`
-    /// from `-F_ba(-z)`. The two sides come from the resolvents of two
-    /// different starts, so the figure is a consistency check of the
-    /// solves at the level of their residuals; the solve does not fail
-    /// on it.
+    /// modes, of `G_ab(z)` from `conj(G_ba(conj z))`. The two sides
+    /// come from the resolvents of two different starts, so the figure
+    /// checks consistency at the level of their residuals; the solve
+    /// does not fail on it.
     pub asymmetry: f64,
 
     /// The products `H x`: the Arnoldi recursions and the certificates,

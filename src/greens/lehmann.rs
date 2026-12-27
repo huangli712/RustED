@@ -30,27 +30,14 @@ pub struct LehmannOpts {
     /// exact poles of a channel, one complex number per pair of
     /// eigenstates of two connected blocks.
     pub budget: usize,
-
-    /// Pole tolerance of the pruned representation.
-    pub pole_tol: f64,
-
-    /// Coefficient tolerance of the pruned representation.
-    pub coeff_tol: f64,
-
-    /// Thermal cutoff of the pruned representation.
-    pub thermal_cutoff: f64,
 }
 
 impl Default for LehmannOpts {
-    /// No channel, the default budget `DENSE_BUDGET` and no
-    /// approximation.
+    /// No channel, the default budget `DENSE_BUDGET`.
     fn default() -> LehmannOpts {
         LehmannOpts {
             channels: Vec::new(),
             budget: DENSE_BUDGET,
-            pole_tol: 0.0,
-            coeff_tol: 0.0,
-            thermal_cutoff: 0.0,
         }
     }
 }
@@ -340,6 +327,29 @@ mod tests {
         }
     }
 
+    /// An annihilator that kills the vacuum does not make the missing
+    /// addition spectrum zero. Both images must have a resolution.
+    #[test]
+    fn a_vacuum_projection_cannot_supply_the_addition_spectrum() {
+        let (space, modes) = crate::testing::modes(1);
+        let sector = Sector::new(&space, &[]).expect("parent");
+        let vacuum =
+            Projection::new(sector, DenseMat::from_real(2, 1, &[1.0, 0.0])).expect("vacuum");
+        let diag = diagonalize(
+            &Expr::default(),
+            &space,
+            &[BlockBasis::Projected(vacuum)],
+            &Default::default(),
+        )
+        .expect("diag");
+        let ts = ThermalState::new(diag, 1.0).expect("thermal");
+        assert_eq!(ts.n(modes[0]).expect("occupation"), 0.0);
+        assert!(matches!(
+            lehmann_single(&ts, diagonal(modes[0])),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+
     /// The Hubbard dimer: ground-state energy and the sum rules
     /// `G(0^+) = -(1 - n)`, `G(beta) = -n` and `rho = -G(beta)`.
     #[test]
@@ -453,7 +463,6 @@ mod tests {
                 LehmannOpts {
                     channels: vec![(FactorId::new(0), FactorId::new(0))],
                     budget,
-                    ..LehmannOpts::default()
                 },
             )
         };
@@ -541,9 +550,7 @@ mod tests {
         assert_eq!(mixed, [Complex::ZERO; 3]);
         assert_eq!(found.anticommutator(0, 1).expect("sum"), Complex::ZERO);
         // the terms of a channel without a kernel are those of rows of zero
-        found
-            .term_list(0, 1, &LehmannOpts::default())
-            .expect("terms");
+        found.term_list(0, 1, &Default::default()).expect("terms");
 
         // a fermion and a boson: the boson is no mode of the representation
         let space = Space::new(vec![
@@ -754,19 +761,21 @@ mod tests {
                 b.anticommutator(c, c).expect("sum")
             );
             for list in [
-                LehmannOpts::default(),
-                LehmannOpts {
+                crate::greens::PoleReductionOpts::default(),
+                crate::greens::PoleReductionOpts {
                     pole_tol: 1e-3,
                     coeff_tol: 1e-4,
                     thermal_cutoff: 1e-6,
-                    ..Default::default()
                 },
             ] {
                 let x = a.term_list(c, c, &list).expect("terms");
                 let y = b.term_list(c, c, &list).expect("terms");
                 assert_eq!(x.len(), y.len());
                 assert_eq!(x.tau(&taus).expect("tau"), y.tau(&taus).expect("tau"));
-                assert_eq!(x.imfreq(&ns), y.imfreq(&ns));
+                assert_eq!(
+                    x.imfreq(&ns).expect("imfreq"),
+                    y.imfreq(&ns).expect("imfreq")
+                );
                 assert_eq!(
                     x.retarded(&omegas, 0.1).expect("retarded"),
                     y.retarded(&omegas, 0.1).expect("retarded")

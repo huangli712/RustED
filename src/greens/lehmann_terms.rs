@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/greens/terms.rs
+// File    : src/greens/lehmann_terms.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the materialized Lehmann terms of one channel and their
 //           evaluation
@@ -283,12 +283,12 @@ mod tests {
             channels,
             ..Default::default()
         };
-        let lehmann = lehmann_single(&state, opts.clone()).expect("lehmann");
+        let lehmann = lehmann_single(&state, opts).expect("lehmann");
         let taus = linspace(0.0, beta, 11);
         let omegas: Vec<f64> = (-10..=10).map(|k| k as f64).collect();
         for a in 0..6 {
             for b in 0..6 {
-                let terms = lehmann.term_list(a, b, &opts).expect("terms");
+                let terms = lehmann.term_list(a, b, &Default::default()).expect("terms");
                 assert_eq!(terms.len(), terms.original_len());
                 assert_eq!(terms.tau_error(), 0.0);
                 assert_eq!(terms.omitted_weight(), 0.0);
@@ -327,7 +327,7 @@ mod tests {
         .expect("lehmann");
         for (a, b) in [(0, 0), (0, 1)] {
             let list = lehmann
-                .term_list(a, b, &LehmannOpts::default())
+                .term_list(a, b, &Default::default())
                 .expect("term list");
             let times = linspace(0.0, beta, 200);
             let found = list.tau(&times).expect("tau");

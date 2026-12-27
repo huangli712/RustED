@@ -12,20 +12,20 @@ use crate::error::Error;
 use crate::greens::LehmannOpts;
 use crate::hilbert::FactorId;
 use crate::impurity::input::ImpurityInput;
+use crate::impurity::output::ImpurityOutput;
 use crate::impurity::problem::ImpurityProblem;
-use crate::impurity::solver::{ImpurityOutput, ImpuritySolver};
+use crate::impurity::solver::ImpuritySolver;
 use crate::thermal::ThermalState;
 
 use crate::diagonalization::diagonalize;
 use crate::greens::lehmann_single;
-use crate::impurity::dyson::output;
+use crate::impurity::output::output;
 use crate::impurity::problem::impurity_problem;
 use crate::symmetry::conserved_blocks;
 
-/// The solver on the finite-temperature full spectrum: the bath of
-/// every impurity mode is a chain discretized as `ImpurityInput::bath`
-/// says, the Hamiltonian of the impurity, of the
-/// chains and of their couplings is diagonalized on its whole Fock
+/// The solver on the finite-temperature full spectrum: the Hamiltonian
+/// of the impurity and the discrete bath specified by `ImpurityInput::bath`
+/// is diagonalized on its whole Fock
 /// space, block by block on the particle-number sectors its terms keep
 /// (`N_up` and `N_down`, else `N`, else the fermion parity), and the
 /// Green's function comes from the Lehmann representation.
@@ -41,8 +41,7 @@ impl ImpuritySolver for FullSpectrumSolver {
         let ImpurityProblem {
             space,
             hamiltonian,
-            baths,
-            matrix_bath,
+            bath,
         } = impurity_problem(input)?;
         let blocks = conserved_blocks(&space, &hamiltonian)?;
         let diagonalized = diagonalize(
@@ -62,15 +61,15 @@ impl ImpuritySolver for FullSpectrumSolver {
             channels,
             ..Default::default()
         };
-        let lehmann = lehmann_single(&state, opts.clone())?;
+        let lehmann = lehmann_single(&state, opts)?;
         let count = input.delta_iw.len();
         let ns: Vec<i64> = (0..count).map(|n| n as i64).collect();
         let mut g = vec![DenseMat::zeros_shape(orbitals, orbitals); count];
         for a in 0..orbitals {
             for b in 0..orbitals {
                 for (n, &z) in lehmann
-                    .term_list(a, b, &opts)?
-                    .imfreq(&ns)
+                    .term_list(a, b, &Default::default())?
+                    .imfreq(&ns)?
                     .iter()
                     .enumerate()
                 {
@@ -85,7 +84,7 @@ impl ImpuritySolver for FullSpectrumSolver {
             for a in 0..orbitals {
                 for b in 0..orbitals {
                     let values = lehmann
-                        .term_list(a, b, &opts)?
+                        .term_list(a, b, &Default::default())?
                         .retarded(input.omega, input.eta)?;
                     for (k, &z) in values.iter().enumerate() {
                         ret[k].set(a, b, z);
@@ -94,7 +93,7 @@ impl ImpuritySolver for FullSpectrumSolver {
             }
         }
         // the occupations are read once the self-energies are found
-        let mut found = output(input, baths, matrix_bath, g, ret, || {
+        let mut found = output(input, bath, g, ret, None, || {
             input
                 .modes
                 .iter()
@@ -116,7 +115,7 @@ mod tests {
     use fir::math::{iomega, linspace};
 
     use crate::hilbert::{Factor, Space, Spin};
-    use crate::impurity::input::BathMethod;
+    use crate::impurity::{BathMethod, ImpurityBath};
     use crate::operators::{Elem, Expr};
 
     use crate::impurity::problem::impurity_problem;
@@ -150,7 +149,10 @@ mod tests {
             ensemble: &[],
         };
         let output = FullSpectrumSolver.solve(&input).expect("solution");
-        assert!(output.baths.iter().all(Option::is_none));
+        let ImpurityBath::Chains(chains) = &output.bath else {
+            panic!("expected chains")
+        };
+        assert!(chains.iter().all(Option::is_none));
         for a in 0..2 {
             assert!((output.occupations[a] - 0.5).abs() < 1e-12);
         }
@@ -291,7 +293,10 @@ mod tests {
             ..input.clone()
         };
         let direct = FullSpectrumSolver.solve(&given).expect("solution");
-        let bath = direct.baths[0].as_ref().expect("a bath");
+        let ImpurityBath::Chains(chains) = &direct.bath else {
+            panic!("expected chains")
+        };
+        let bath = chains[0].as_ref().expect("a bath");
         assert_eq!(bath.energies.len(), 1);
         assert_eq!(bath.residual, 0.0);
         assert!(matrices_agree(&direct.g_iw, &on_grid.g_iw, 1e-12));
@@ -353,12 +358,10 @@ mod tests {
             assert!(found.im.abs() < 1e-12, "{tau}: {found:?}");
         }
         let ns = [0, 3, 20];
-        let opts = LehmannOpts {
-            channels: vec![(ids[0], ids[0])],
-            ..Default::default()
-        };
-        let terms = lehmann.term_list(0, 0, &opts).expect("the terms");
-        let found = terms.imfreq(&ns);
+        let terms = lehmann
+            .term_list(0, 0, &Default::default())
+            .expect("the terms");
+        let found = terms.imfreq(&ns).expect("imfreq");
         for (&n, &found) in ns.iter().zip(&found) {
             let exact = levels
                 .iter()
@@ -390,9 +393,11 @@ mod tests {
         // the impurity with its bath, as the solver builds it
         let problem = impurity_problem(&input).expect("the problem");
         assert_eq!(problem.space.n_factors(), 2);
-        assert_eq!(problem.baths.len(), 1);
-        assert_eq!(problem.baths[0].as_ref().expect("a bath").energies, [eps]);
-        assert!(problem.matrix_bath.is_none());
+        let ImpurityBath::Chains(chains) = &problem.bath else {
+            panic!("expected chains, not a matrix bath")
+        };
+        assert_eq!(chains.len(), 1);
+        assert_eq!(chains[0].as_ref().expect("a bath").energies, [eps]);
     }
 
     /// A star bath without a list per mode or with a negative weight is

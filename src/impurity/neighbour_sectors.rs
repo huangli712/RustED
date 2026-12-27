@@ -1,6 +1,6 @@
 //
 // Project : RustED
-// File    : src/impurity/sectors.rs
+// File    : src/impurity/neighbour_sectors.rs
 // Purpose : neighbouring sectors reached by adding or removing a fermion
 //
 

@@ -30,7 +30,7 @@ const DEGENERACY: f64 = 1e-8;
 
 /// The Floquet modes in order of quasi-energy, with one representative
 /// energy per multiplet and a common grid of photon indices.
-pub(super) struct Modes {
+pub(super) struct FloquetModes {
     pub(super) averages: Vec<f64>,
     pub(super) energies: Vec<f64>,
     pub(super) multiplets: Vec<usize>,
@@ -57,7 +57,7 @@ fn averages(drive: &Period<'_>, states: &DenseMat) -> Result<Vec<f64>, Error> {
     Ok(averages)
 }
 
-impl Modes {
+impl FloquetModes {
     pub(super) fn resolve(
         drive: &Period<'_>,
         found: &FloquetSpectrum,

@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/greens/spectral.rs
+// File    : src/greens/spectral_function.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the spectral function of the Lehmann representation
 //
@@ -13,14 +13,16 @@ use fir::parallel::{available_threads, map_indices};
 use crate::error::Error;
 use crate::greens::SingleParticleGreen;
 
+use crate::spectral::check_retarded_grid;
+
 impl SingleParticleGreen {
-    /// The spectral function `A(omega) = -(1/pi) Im G^R(omega + i eta)`
-    /// of the channel `(a, b)` on the `grid`, with a Lorentzian of the
-    /// half width `eta`:
-    /// `(1/pi Z_shift) sum_{mn} (w_m + w_n) Re K_mn eta / ((omega + E_m - E_n)^2 + eta^2)`,
-    /// the poles sitting at `E_n - E_m`.
-    /// Terms of zero kernel or zero weight are skipped; off-diagonal
-    /// channels give the Hermitian part.
+    /// The real part of the Hermitian spectral matrix element `A_ab` on
+    /// the `grid`, with a Lorentzian of half width `eta`:
+    /// `Re A_ab = (1/pi Z_shift) sum_{mn} (w_m + w_n) Re K_mn eta / ((omega + E_m - E_n)^2 + eta^2)`.
+    ///
+    /// The full element is `A_ab = i (G^R_ab - conj(G^R_ba)) / (2 pi)`.
+    /// On the diagonal this reduces to `-Im G^R_aa / pi`. For complex
+    /// off-diagonal channels, `-Im G^R_ab / pi` need not be `Re A_ab`.
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for a channel that was not
@@ -33,19 +35,9 @@ impl SingleParticleGreen {
         grid: &[f64],
         eta: f64,
     ) -> Result<Vec<f64>, Error> {
-        let channel = self.channel(a, b, "SingleParticleGreen::spectral_function")?;
-        if !eta.is_finite() || eta <= 0.0 {
-            return Err(Error::InvalidInput(format!(
-                "SingleParticleGreen::spectral_function: eta must be finite and positive, got {eta}"
-            )));
-        }
-        for &omega in grid {
-            if !omega.is_finite() {
-                return Err(Error::InvalidInput(format!(
-                    "SingleParticleGreen::spectral_function: the frequency {omega} is not finite"
-                )));
-            }
-        }
+        const CALLER: &str = "SingleParticleGreen::spectral_function";
+        let channel = self.channel(a, b, CALLER)?;
+        check_retarded_grid(CALLER, grid, eta)?;
         let weights = self.weights();
         #[cfg(feature = "parallel")]
         let out: Vec<f64> = map_indices(available_threads(), grid.len(), |k| {
@@ -59,7 +51,7 @@ impl SingleParticleGreen {
         Ok(out)
     }
 
-    /// `A(omega)` at one frequency, the sum of the channel over the
+    /// `Re A_ab(omega)` at one frequency, the sum of the channel over the
     /// pairs of blocks.
     fn spectral(
         &self,
@@ -93,11 +85,15 @@ impl SingleParticleGreen {
 mod tests {
     use super::*;
 
+    use fir::complex::Complex;
+
     use crate::greens::LehmannOpts;
+    use crate::operators::Elem;
 
     use crate::greens::lehmann_single;
 
-    use crate::testing::{hubbard, thermal};
+    use crate::operators::hermitian_pair;
+    use crate::testing::{atom, hubbard, lehmann, thermal};
 
     /// The spectral function of the Hubbard atom at low temperature
     /// integrates to the anticommutator and peaks at the removal pole
@@ -139,8 +135,8 @@ mod tests {
         assert!((anti.re - 1.0).abs() < 1e-12);
     }
 
-    /// The spectral function of an off-diagonal channel is the
-    /// Hermitian part: `A_01 = A_10` for a real hopping.
+    /// For a real hopping the off-diagonal spectrum is real and
+    /// symmetric: `A_01 = A_10`.
     #[test]
     fn off_diagonal_channel() {
         let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
@@ -163,6 +159,33 @@ mod tests {
         }
     }
 
+    /// For a unit-modulus complex hopping `t`, the off-diagonal spectral
+    /// weights at the two poles are `+t/2` and `-t/2`, not real numbers.
+    #[test]
+    fn a_complex_hopping_distinguishes_the_real_spectrum_from_minus_im_g() {
+        let (space, _, a, b) = atom(0.0, 0.0);
+        let t = Complex::new(0.6, 0.8);
+        let h = hermitian_pair(&[Elem::Create(a), Elem::Annihilate(b)], t);
+        let green = lehmann(&thermal(&h, &space, 4.0), 2);
+        let (grid, eta) = ([0.0, 1.0], 0.2);
+        let opts = crate::greens::PoleReductionOpts::default();
+        let ab = green.term_list(0, 1, &opts).expect("ab");
+        let ba = green.term_list(1, 0, &opts).expect("ba");
+        let g_ab = ab.retarded(&grid, eta).expect("G_ab");
+        let g_ba = ba.retarded(&grid, eta).expect("G_ba");
+        let real = green.spectral_function(0, 1, &grid, eta).expect("Re A_ab");
+        let terms = ab.spectral_function(&grid, eta).expect("Re A_ab");
+        for (k, &w) in grid.iter().enumerate() {
+            let line = |x: f64| eta / (PI * (x * x + eta * eta));
+            let expected = t.scale(0.5 * (line(w - 1.0) - line(w + 1.0)));
+            let spectral = Complex::new(0.0, 0.5 / PI) * (g_ab[k] - g_ba[k].conj());
+            assert!((spectral - expected).abs() < 1e-13);
+            assert!((real[k] - expected.re).abs() < 1e-13);
+            assert!((terms[k] - expected.re).abs() < 1e-13);
+        }
+        assert!((real[0] + g_ab[0].im / PI).abs() > 0.1);
+    }
+
     /// Invalid inputs are rejected.
     #[test]
     fn rejects_invalid_inputs() {
@@ -177,6 +200,13 @@ mod tests {
             },
         )
         .expect("lehmann");
+        assert!(
+            lehmann
+                .spectral_function(0, 0, &[], 0.1)
+                .expect("empty")
+                .is_empty()
+        );
+        assert!(lehmann.spectral_function(0, 0, &[], f64::NAN).is_err());
         assert!(lehmann.spectral_function(1, 1, &[0.0], 0.1).is_err());
         assert!(lehmann.spectral_function(0, 0, &[0.0], 0.0).is_err());
         assert!(lehmann.spectral_function(0, 0, &[0.0], -0.1).is_err());

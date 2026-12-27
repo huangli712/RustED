@@ -8,12 +8,14 @@
 
 use fir::complex::Complex;
 
-use fir::math::iomega;
 #[cfg(feature = "parallel")]
 use fir::parallel::{available_threads, map_indices};
 
 use crate::error::Error;
 use crate::greens::LehmannTerms;
+use crate::spectral::Matsubara;
+
+use crate::spectral::check_retarded_grid;
 
 impl LehmannTerms {
     /// `G(i omega_n)` at the Matsubara indices `ns`: the transform of
@@ -22,17 +24,26 @@ impl LehmannTerms {
     /// whose target eigenstate `m` is not masked, the weights being
     /// those before the masking. The values are independent sums,
     /// evaluated at the same time with the feature `parallel`.
-    pub fn imfreq(&self, ns: &[i64]) -> Vec<Complex> {
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for `beta = 0`, an index outside
+    /// `[-2^52, 2^52]` or a frequency that overflows.
+    pub fn imfreq(&self, ns: &[i64]) -> Result<Vec<Complex>, Error> {
+        let axis = Matsubara::new(self.beta)?;
+        let grid: Vec<_> = ns
+            .iter()
+            .map(|&n| axis.fermionic(n))
+            .collect::<Result<_, _>>()?;
         #[cfg(feature = "parallel")]
-        let out: Vec<Complex> = map_indices(available_threads(), ns.len(), |k| {
-            self.transform(Complex::new(0.0, iomega(self.beta, ns[k])))
+        let out: Vec<Complex> = map_indices(available_threads(), grid.len(), |k| {
+            self.transform(Complex::new(0.0, grid[k]))
         });
         #[cfg(not(feature = "parallel"))]
-        let out: Vec<Complex> = ns
+        let out: Vec<Complex> = grid
             .iter()
-            .map(|&n| self.transform(Complex::new(0.0, iomega(self.beta, n))))
+            .map(|&omega| self.transform(Complex::new(0.0, omega)))
             .collect();
-        out
+        Ok(out)
     }
 
     /// The sum of the poles at `z` of the transform of the imaginary-time
@@ -62,18 +73,7 @@ impl LehmannTerms {
     /// Returns `Error::InvalidInput` for a non-positive or non-finite
     /// `eta` or a non-finite frequency.
     pub fn retarded(&self, grid: &[f64], eta: f64) -> Result<Vec<Complex>, Error> {
-        if !eta.is_finite() || eta <= 0.0 {
-            return Err(Error::InvalidInput(format!(
-                "LehmannTerms::retarded: eta must be finite and positive, got {eta}"
-            )));
-        }
-        for &omega in grid {
-            if !omega.is_finite() {
-                return Err(Error::InvalidInput(format!(
-                    "LehmannTerms::retarded: the frequency {omega} is not finite"
-                )));
-            }
-        }
+        check_retarded_grid("LehmannTerms::retarded", grid, eta)?;
         #[cfg(feature = "parallel")]
         let out: Vec<Complex> = map_indices(available_threads(), grid.len(), |k| {
             self.pole_sum(Complex::new(grid[k], eta))
@@ -117,6 +117,8 @@ impl LehmannTerms {
 mod tests {
     use super::*;
 
+    use fir::math::iomega;
+
     use crate::greens::LehmannOpts;
     use crate::hilbert::FactorId;
 
@@ -132,10 +134,10 @@ mod tests {
         let (space, h) = hubbard(1, 0.0, u, u / 2.0);
         let state = thermal(&h, &space, beta);
         let terms = lehmann(&state, 2)
-            .term_list(0, 0, &LehmannOpts::default())
+            .term_list(0, 0, &Default::default())
             .expect("terms");
         let ns: Vec<i64> = (-12..=12).collect();
-        for (&n, value) in ns.iter().zip(terms.imfreq(&ns)) {
+        for (&n, value) in ns.iter().zip(terms.imfreq(&ns).expect("imfreq")) {
             let z = Complex::new(0.0, iomega(beta, n));
             let expected = z / (z * z - Complex::from(u * u / 4.0));
             assert!(
@@ -158,14 +160,41 @@ mod tests {
         }
     }
 
+    /// A valid thermal trace at `beta = 0` has no Matsubara axis.
+    #[test]
+    fn the_fermionic_grid_requires_representable_frequencies() {
+        let (space, h) = hubbard(1, 0.0, 1.0, 0.0);
+        for (beta, n) in [
+            (0.0, 0),
+            (1.0, i64::MAX),
+            (1.0, i64::MIN),
+            (f64::MIN_POSITIVE, 1),
+        ] {
+            let state = thermal(&h, &space, beta);
+            let terms = lehmann(&state, 1)
+                .term_list(0, 0, &Default::default())
+                .expect("terms");
+            assert!(terms.tau(&[0.0]).expect("tau")[0].is_finite());
+            assert!(matches!(terms.imfreq(&[n]), Err(Error::InvalidInput(_))));
+            if beta > 0.0 {
+                assert!(terms.imfreq(&[]).expect("empty").is_empty());
+            }
+        }
+    }
+
     /// A non-positive `eta` and a non-finite frequency are rejected.
     #[test]
     fn rejects_invalid_inputs() {
         let (space, h) = hubbard(1, 0.0, 1.0, 0.0);
         let state = thermal(&h, &space, 2.0);
         let terms = lehmann(&state, 1)
-            .term_list(0, 0, &LehmannOpts::default())
+            .term_list(0, 0, &Default::default())
             .expect("terms");
+        assert!(terms.retarded(&[], 0.1).expect("empty").is_empty());
+        assert!(matches!(
+            terms.retarded(&[], f64::INFINITY),
+            Err(Error::InvalidInput(_))
+        ));
         assert!(matches!(
             terms.retarded(&[0.0], 0.0),
             Err(Error::InvalidInput(_))
@@ -184,10 +213,10 @@ mod tests {
         let (space, h) = hubbard(2, 1.0, 4.0, 0.7);
         let state = thermal(&h, &space, 5.0);
         let terms = lehmann(&state, 4)
-            .term_list(0, 3, &LehmannOpts::default())
+            .term_list(0, 3, &Default::default())
             .expect("terms");
         let ns: Vec<i64> = (-200..200).collect();
-        let found = terms.imfreq(&ns);
+        let found = terms.imfreq(&ns).expect("imfreq");
         let expected: Vec<Complex> = ns
             .iter()
             .map(|&n| terms.pole_sum(Complex::new(0.0, iomega(terms.beta, n))))
@@ -234,11 +263,9 @@ mod tests {
             ..Default::default()
         };
         let lehmann = lehmann_single(&cut.state, channels).expect("lehmann");
-        let terms = lehmann
-            .term_list(0, 0, &LehmannOpts::default())
-            .expect("terms");
+        let terms = lehmann.term_list(0, 0, &Default::default()).expect("terms");
         let ns = [-7, -1, 0, 1, 4];
-        for (&n, value) in ns.iter().zip(terms.imfreq(&ns)) {
+        for (&n, value) in ns.iter().zip(terms.imfreq(&ns).expect("imfreq")) {
             let expected = Complex::ONE / (Complex::new(0.0, iomega(beta, n)) - Complex::from(eps));
             assert!(
                 (value - expected).abs() < 1e-12,
@@ -288,9 +315,7 @@ mod tests {
         let mut apart = 0.0f64;
         for a in 0..4usize {
             for b in 0..4usize {
-                let terms = lehmann
-                    .term_list(a, b, &LehmannOpts::default())
-                    .expect("terms");
+                let terms = lehmann.term_list(a, b, &Default::default()).expect("terms");
                 let channel = lehmann
                     .channel(a, b, "SingleParticleGreen::test")
                     .expect("channel");
@@ -342,7 +367,7 @@ mod tests {
                     }
                     sum.scale(1.0 / lehmann.z_shift)
                 };
-                let found = terms.imfreq(&ns);
+                let found = terms.imfreq(&ns).expect("imfreq");
                 let expected: Vec<Complex> = ns
                     .iter()
                     .map(|&n| transform(Complex::new(0.0, iomega(beta, n))))

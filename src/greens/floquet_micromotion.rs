@@ -10,8 +10,8 @@ use fir::linalg::DenseMat;
 
 use crate::dense::MatrixExt;
 use crate::error::Error;
-use crate::greens::floquet_modes::Modes;
-use crate::greens::floquet_state::Population;
+use crate::greens::floquet_modes::FloquetModes;
+use crate::greens::floquet_state::FloquetPopulation;
 use crate::realtime::{FloquetSpectrum, Period};
 
 /// The Fourier components and the occupations at the step times, per mode.
@@ -24,8 +24,8 @@ pub(super) struct Micromotion {
 pub(super) fn micromotion(
     drive: &Period<'_>,
     found: &FloquetSpectrum,
-    modes: &Modes,
-    state: &Population,
+    modes: &FloquetModes,
+    state: &FloquetPopulation,
     ops: &[DenseMat],
 ) -> Result<Micromotion, Error> {
     let dim = found.states.nrows();
