@@ -1,0 +1,6 @@
+sector	states	expected
+without a core hole	7315	7315
+with one 2p hole	9240	9240
+with a ligand hole	26334	26334
+with a ligand hole and one 2p hole	43890	43890
+the configuration d8 d8 L2	2970	2970

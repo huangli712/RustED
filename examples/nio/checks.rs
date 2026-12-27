@@ -21,10 +21,10 @@ use std::sync::OnceLock;
 use std::time::Instant;
 
 use rusted::atomic::CrystalField;
-use rusted::basis::{FactorId, Sector, Space};
 use rusted::blocks::BlockBasis;
 use rusted::error::Error;
-use rusted::ops::Expr;
+use rusted::hilbert::{FactorId, Sector, Space};
+use rusted::operators::Expr;
 use rusted::thermal::ThermalState;
 use rusted::xray::SpectralCurve;
 
@@ -48,13 +48,13 @@ use crate::spectra::{absorption_of, combine, scaled, scattering_of};
 use crate::tables::{f, s, u};
 
 /// The aligned energy of the maximum of the `L3` edge, in eV.
-const L3: f64 = 853.0;
+pub const L3: f64 = 853.0;
 
 /// The inverse temperature that leaves the ground level alone, equally
 /// populated, in `1 / eV`: a level 1 eV above it holds `e^{-10^4}` of
 /// the weight, and the rounding of 1e-15 eV in the energies of a
 /// degenerate level changes a weight by 1e-11.
-const BETA_GROUND: f64 = 1.0e4;
+pub const BETA_GROUND: f64 = 1.0e4;
 
 /// The squared norm of the dipole summed over the polarization channels
 /// `x`, `y` and `z`, from the full `2p` shell into a `3d` spin orbital,
@@ -70,14 +70,14 @@ const K_B: f64 = 8.617333262e-5;
 
 /// The half width of the Lorentzian of the core hole, in eV: the setting
 /// of the study, then the two of its sensitivity.
-const HALF_WIDTHS: [f64; 3] = [0.30, 0.20, 0.40];
+pub const HALF_WIDTHS: [f64; 3] = [0.30, 0.20, 0.40];
 
 /// The Gaussian width `sigma` of the final states of the scattering, in
 /// eV: 90 meV at half maximum.
-const SIGMA: f64 = 0.0382;
+pub const SIGMA: f64 = 0.0382;
 
 /// The incidence reported for the experiment, in degrees.
-const INCIDENCE: f64 = 66.4;
+pub const INCIDENCE: f64 = 66.4;
 
 /// The start of the run, the origin of the seconds of the checks.
 static START: OnceLock<Instant> = OnceLock::new();
@@ -791,7 +791,7 @@ const EXCITED: f64 = 0.10;
 
 /// The windows of the energy-gain peak and of the positive feature, in
 /// eV of the loss.
-const GAIN_WINDOW: (f64, f64) = (-1.5, -0.2);
+pub const GAIN_WINDOW: (f64, f64) = (-1.5, -0.2);
 const FEATURE_WINDOW: (f64, f64) = (0.3, 0.9);
 
 /// The windows of the two energy-gain lines of the `3T_2g` term, towards
@@ -806,8 +806,8 @@ const MEASURED: [f64; 2] = [-0.75, 0.60];
 
 /// The pre-edge of the experiment and the window of the calculated one,
 /// in eV.
-const PRE_EDGE: f64 = 851.8;
-const PRE_EDGE_WINDOW: (f64, f64) = (849.0, 852.5);
+pub const PRE_EDGE: f64 = 851.8;
+pub const PRE_EDGE_WINDOW: (f64, f64) = (849.0, 852.5);
 
 /// The eigenstate the paper took for its exciton, the first index being
 /// one.
@@ -1620,7 +1620,7 @@ pub fn exciton(tables: &Tables, p: Parameters) -> Result<Vec<Check>, Box<dyn std
 
 /// The lowest level of the states without a core hole of the `solved`
 /// ion and its population, equally shared by its states.
-fn ground(solved: &Solved) -> (Range<usize>, Vec<Vec<f64>>) {
+pub fn ground(solved: &Solved) -> (Range<usize>, Vec<Vec<f64>>) {
     let evals = &solved.first.blocks()[0].evals;
     let lowest = levels(evals, 1e-6).remove(0);
     let population = vec![
@@ -1643,7 +1643,7 @@ fn ground(solved: &Solved) -> (Range<usize>, Vec<Vec<f64>>) {
 /// energies that puts the maximum of the isotropic absorption of its
 /// ground level at `L3`, read on a grid of a meV. One offset, frozen for
 /// every cut of a parameter set.
-fn edge_offset(
+pub fn edge_offset(
     solved: &Solved,
     polarizations: &[Expr; 3],
     population: &[Vec<f64>],
@@ -1662,7 +1662,7 @@ fn edge_offset(
 }
 
 /// The largest absolute difference of two curves on one grid.
-fn departure(first: &SpectralCurve, second: &SpectralCurve) -> f64 {
+pub fn departure(first: &SpectralCurve, second: &SpectralCurve) -> f64 {
     first
         .intensity
         .iter()
@@ -1673,7 +1673,7 @@ fn departure(first: &SpectralCurve, second: &SpectralCurve) -> f64 {
 
 /// The position of the maximum, the centroid and the area of the `curve`
 /// between `lo` and `hi`: `None` without intensity there.
-fn window(curve: &SpectralCurve, lo: f64, hi: f64) -> Option<(f64, f64, f64)> {
+pub fn window(curve: &SpectralCurve, lo: f64, hi: f64) -> Option<(f64, f64, f64)> {
     let points: Vec<(f64, f64)> = curve
         .omega
         .iter()
@@ -2260,7 +2260,7 @@ fn strength(solved: &Solved, d: &Expr, m: usize) -> Result<f64, Error> {
 
 /// The largest departure of the block of `h` on the `sector` from a
 /// Hermitian matrix.
-fn asymmetry(h: &Expr, space: &Space, sector: &Sector) -> Result<f64, Error> {
+pub fn asymmetry(h: &Expr, space: &Space, sector: &Sector) -> Result<f64, Error> {
     let block = h.assemble(space, sector, sector, 0.0)?;
     let adjoint = block.adjoint();
     let (rows, cols) = (block.nrows(), block.ncols());

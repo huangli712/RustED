@@ -16,16 +16,16 @@
 //! Run it in release: `cargo run --release --example bethe_dmft`.
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
-use rusted::basis::{Factor, FactorId, Space, Spin};
-use rusted::dense::Matrix;
+use fir::math::{iomega, linspace};
+
 use rusted::dmft::DmftOpts;
+use rusted::hilbert::{Factor, FactorId, Space, Spin};
 use rusted::impurity::{BathMethod, FullSpectrumSolver, ImpurityInput, SolverMode};
-use rusted::ops::{Elem, Expr};
+use rusted::operators::{Elem, Expr};
 
 use rusted::dmft::{bethe_delta, bethe_dmft};
-use rusted::greens::iomega;
-use rusted::grid::uniform_grid;
 
 fn main() {
     // the model: `U = 3 t`, half filling, three bath levels per spin
@@ -46,9 +46,9 @@ fn main() {
     .expect("Space::new");
     let ids = [FactorId::new(0), FactorId::new(1)];
     // the non-interacting Weiss field of the Bethe lattice
-    let delta: Vec<Matrix> = (0..n)
+    let delta: Vec<DenseMat> = (0..n)
         .map(|k| {
-            let mut matrix = Matrix::zeros_shape(2, 2);
+            let mut matrix = DenseMat::zeros_shape(2, 2);
             let z = Complex::new(0.0, iomega(beta, k as i64));
             for a in 0..2 {
                 matrix.set(a, a, bethe_delta(z, mu, t));
@@ -56,7 +56,7 @@ fn main() {
             matrix
         })
         .collect();
-    let grid = uniform_grid(-2.0 * t, 2.0 * t, 3).expect("uniform_grid");
+    let grid = linspace(-2.0 * t, 2.0 * t, 3);
     let h_int = Expr::new(
         Complex::from(u),
         vec![Elem::Number(ids[0]), Elem::Number(ids[1])],

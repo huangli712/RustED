@@ -15,15 +15,26 @@
 //! `checks.tsv`; with `--single-ion` its static spectra run as well and
 //! the checks go to `checks_single_ion.tsv`; with `--exciton` the spectra
 //! of the charge-transfer exciton run and the checks go to
-//! `checks_exciton.tsv`. The options `--f2dd`, `--delta` and `--ten-dq`
+//! `checks_exciton.tsv`. With `--pair` the two nickel sites of a bond
+//! with one bridging ligand orbital are computed and the checks go to
+//! `checks_pair.tsv`; with `--cluster` the single ion beside a second
+//! nickel site on the bond, its sigma ligand orbital hopping to the
+//! second site, and the checks go to `checks_cluster.tsv`. The options `--f2dd`, `--delta` and `--ten-dq`
 //! replace a parameter of table S1 by a sensitivity value in eV, for
 //! `--single-ion` and `--exciton` alone; the tables then go to a
 //! directory named after the options under `data/`. Run it in release:
 //! `cargo run --release --example nio -- --single-ion`.
 
+mod adapted;
 mod assignment;
 mod checks;
+mod cluster;
+mod cluster_checks;
+mod cluster_levels;
 mod model;
+mod pair;
+mod pair_checks;
+mod pair_spectra;
 mod spectra;
 mod tables;
 
@@ -38,7 +49,7 @@ use crate::checks::{report, start};
 use crate::model::overridden;
 
 /// The usage line.
-const USAGE: &str = "usage: nio [--check-model | --single-ion | --exciton] \
+const USAGE: &str = "usage: nio [--check-model | --single-ion | --exciton | --pair | --cluster] \
      [--f2dd <eV>] [--delta <eV>] [--ten-dq <eV>]";
 
 /// The directory of the tables, `examples/nio/data` of the crate.
@@ -84,6 +95,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         (checks::single_ion(&tables, p)?, "checks_single_ion")
     } else if mode == "--exciton" {
         (checks::exciton(&tables, p)?, "checks_exciton")
+    } else if mode == "--pair" {
+        (pair_checks::pair(&tables)?, "checks_pair")
+    } else if mode == "--cluster" {
+        (cluster_checks::cluster(&tables)?, "checks_cluster")
     } else if mode.is_empty() || mode == "--check-model" {
         (checks::model(&tables)?, "checks")
     } else {

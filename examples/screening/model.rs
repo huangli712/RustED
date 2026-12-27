@@ -20,10 +20,10 @@
 
 use fir::complex::Complex;
 
-use rusted::basis::{Factor, FactorId, Sector, Space, Spin};
 use rusted::blocks::BlockBasis;
 use rusted::error::Error;
-use rusted::ops::{Elem, Expr, Term};
+use rusted::hilbert::{Factor, FactorId, Sector, Space, Spin};
+use rusted::operators::{Elem, Expr, Term};
 
 use rusted::models::hubbard_cluster;
 

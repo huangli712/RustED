@@ -12,17 +12,18 @@
 //! physical eigenstates, followed as the coupling is turned on in
 //! steps.
 
+use rusted::dense::MatrixExt;
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
 use std::ops::Range;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
-use rusted::basis::{FactorId, Sector, Space};
-use rusted::dense::Matrix;
 use rusted::diagonalization::{DiagOpts, Diagonalized};
 use rusted::error::Error;
-use rusted::ops::Expr;
+use rusted::hilbert::{FactorId, Sector, Space};
+use rusted::operators::Expr;
 
 use crate::model::{Field, Ion, Parameters};
 
@@ -178,7 +179,7 @@ pub fn rotations() -> Vec<(&'static str, [f64; 3], f64)> {
 pub fn generator(space: &Space, valence: &[FactorId], axis: [f64; 3]) -> Result<Expr, Error> {
     let norm = axis.iter().map(|x| x * x).sum::<f64>().sqrt();
     let (lz, ladd, lminus) = angular_momentum(2);
-    let mut shell = Matrix::zeros(5);
+    let mut shell = DenseMat::zeros(5);
     for i in 0..5 {
         for j in 0..5 {
             // `L_x = (L_+ + L_-) / 2` and `L_y = (L_+ - L_-) / 2 i`
@@ -192,7 +193,7 @@ pub fn generator(space: &Space, valence: &[FactorId], axis: [f64; 3]) -> Result<
             );
         }
     }
-    let mut both = Matrix::zeros(10);
+    let mut both = DenseMat::zeros(10);
     for i in 0..5 {
         for j in 0..5 {
             both.set(i, j, shell.get(i, j).scale(1.0 / norm));
@@ -215,11 +216,11 @@ pub fn rotation(
     sector: &Sector,
     axis: [f64; 3],
     angle: f64,
-) -> Result<Matrix, Error> {
+) -> Result<DenseMat, Error> {
     let g = generator(space, valence, axis)?.assemble(space, sector, sector, 0.0)?;
     let (values, vectors) = eigh(&g)?;
     let n = g.nrows();
-    let mut phased = Matrix::zeros_shape(n, n);
+    let mut phased = DenseMat::zeros_shape(n, n);
     for (k, &value) in values.iter().enumerate() {
         let (s, c) = (-angle * value).sin_cos();
         phased.set(k, k, Complex::new(c, s));
@@ -251,7 +252,7 @@ pub fn symmetry(
     sector: &Sector,
 ) -> Result<Vec<(f64, f64)>, Error> {
     let block = h.assemble(space, sector, sector, 0.0)?;
-    let top = block.raw().iter().map(|z| z.abs()).fold(0.0, f64::max);
+    let top = block.as_slice().iter().map(|z| z.abs()).fold(0.0, f64::max);
     rotations()
         .iter()
         .map(|&(_, axis, angle)| {
@@ -418,7 +419,7 @@ pub fn track(
     let block = &spectrum.blocks()[0];
     let n = block.evals.len();
     let d = states.len();
-    let mut basis = Matrix::zeros_shape(n, d);
+    let mut basis = DenseMat::zeros_shape(n, d);
     for (j, m) in states.clone().enumerate() {
         for s in 0..n {
             basis.set(s, j, block.evecs.get(s, m));
@@ -472,13 +473,13 @@ pub fn track(
 /// the smallest squared overlap of a vector of the latter with it: the
 /// dominant `d`-dimensional spectral subspace of the projection of the
 /// `basis`, `d` the number of its columns.
-fn project(basis: &Matrix, v: &Matrix) -> Result<(Matrix, f64), Error> {
+fn project(basis: &DenseMat, v: &DenseMat) -> Result<(DenseMat, f64), Error> {
     let (n, d) = (v.nrows(), basis.ncols());
     let overlap = basis.adjoint().matmul(v);
     let (values, vectors) = eigh(&overlap.adjoint().matmul(&overlap))?;
     let mut order: Vec<usize> = (0..n).collect();
     order.sort_by(|&a, &b| values[b].total_cmp(&values[a]));
-    let mut w = Matrix::zeros_shape(n, d);
+    let mut w = DenseMat::zeros_shape(n, d);
     for (j, &k) in order.iter().take(d).enumerate() {
         for s in 0..n {
             w.set(s, j, vectors.get(s, k));

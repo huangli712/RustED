@@ -25,7 +25,7 @@
 
 use std::error::Error;
 
-use rusted::correlation::StateTrajectory;
+use rusted::realtime::StateTrajectory;
 use rusted::xray::{SpectralCurve, TransientState};
 
 use crate::model::{Cluster, Mode};

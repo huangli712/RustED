@@ -15,16 +15,17 @@ use std::collections::BTreeMap;
 use std::f64::consts::PI;
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
-use rusted::dense::Matrix;
 use rusted::diagonalization::{DiagOpts, Diagonalized};
 use rusted::error::Error;
+use rusted::hilbert::Space;
 use rusted::lineshape::{Broadening, LineWidth};
-use rusted::ops::Expr;
+use rusted::operators::Expr;
 use rusted::thermal::ThermalState;
 use rusted::xray::{
     IncidentLight, PolarizationAnalyzer, RixsOpts, ScatteringGeometry, SpectralCurve,
-    SpectralCurve2D, TransientState, XasOpts,
+    SpectralCurve2D, TransientState, Transition, XasOpts,
 };
 
 use crate::model::Ion;
@@ -83,7 +84,7 @@ impl Solved {
             .iter()
             .enumerate()
             .map(|(b, block)| {
-                let mut matrix = Matrix::zeros(block.evals.len());
+                let mut matrix = DenseMat::zeros(block.evals.len());
                 for (m, &weight) in population[b].iter().enumerate() {
                     matrix.set(m, m, Complex::from(weight));
                 }
@@ -100,10 +101,19 @@ impl Solved {
 /// # Errors
 /// Returns the errors of `incoming_operators`.
 pub fn channels(ion: &Ion) -> Result<[Expr; 3], Error> {
+    channels_of(&ion.space, &ion.transition)
+}
+
+/// The absorption operators of the linear polarizations `x`, `y` and
+/// `z` of the `transition` on the `space`.
+///
+/// # Errors
+/// Returns the errors of `incoming_operators`.
+pub fn channels_of(space: &Space, transition: &Transition) -> Result<[Expr; 3], Error> {
     let mut out: Vec<Expr> = Vec::new();
     for epsilon in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] {
         let light = IncidentLight::Linear { epsilon };
-        let operators = incoming_operators(&ion.space, &ion.transition, &light, None)?;
+        let operators = incoming_operators(space, transition, &light, None)?;
         out.push(operators[0].clone());
     }
     Ok([out.remove(0), out.remove(0), out.remove(0)])
@@ -184,7 +194,7 @@ fn absorption_options(omega: &[f64], gamma: f64) -> XasOpts {
 /// `omega_in` on the losses `loss`, the edge apart: the half width
 /// `gamma_h` of the core hole, the Gaussian width `sigma` of the final
 /// states, the elastic channel kept when `elastic`.
-fn scattering_options(
+pub fn scattering_options(
     omega_in: &[f64],
     loss: &[f64],
     gamma_h: f64,
@@ -357,9 +367,24 @@ pub fn combine(curves: &[&SpectralCurve], weights: &[f64]) -> SpectralCurve {
 /// # Errors
 /// Returns the errors of `incoming_operators` and `outgoing_operators`.
 pub fn geometry(ion: &Ion, incidence: f64) -> Result<(Expr, Vec<Expr>), Error> {
+    geometry_of(&ion.space, &ion.transition, incidence)
+}
+
+/// The absorption operator of the incident `pi` light and the emission
+/// operators of the outgoing light, both linear channels counted, of the
+/// `transition` on the `space`, for the beam at the `incidence` from the
+/// surface normal.
+///
+/// # Errors
+/// Returns the errors of `incoming_operators` and `outgoing_operators`.
+pub fn geometry_of(
+    space: &Space,
+    transition: &Transition,
+    incidence: f64,
+) -> Result<(Expr, Vec<Expr>), Error> {
     let (light, scattering) = pi(incidence);
-    let incoming = incoming_operators(&ion.space, &ion.transition, &light, None)?;
-    let outgoing = outgoing_operators(&ion.space, &ion.transition, &light, scattering)?;
+    let incoming = incoming_operators(space, transition, &light, None)?;
+    let outgoing = outgoing_operators(space, transition, &light, scattering)?;
     Ok((incoming[0].clone(), outgoing))
 }
 
@@ -553,7 +578,7 @@ pub fn scattering_lines(
 ) -> Result<Vec<Scatter>, Error> {
     let mut found: BTreeMap<(usize, usize, usize, usize), Vec<f64>> = BTreeMap::new();
     for (c, (d_in, d_out)) in pairs.iter().enumerate() {
-        let emission: Vec<Vec<(usize, Matrix)>> = (0..solved.hole.blocks().len())
+        let emission: Vec<Vec<(usize, DenseMat)>> = (0..solved.hole.blocks().len())
             .map(|q| solved.hole.cross(&solved.first, d_out, q, 0.0))
             .collect::<Result<_, _>>()?;
         for (b, block) in solved.first.blocks().iter().enumerate() {

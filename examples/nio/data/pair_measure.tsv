@@ -1,0 +1,10 @@
+quantity	steps	change
+ground level, isotropic	512	3.4851219040e-4
+ground level, pi	512	4.8574144299e-5
+lowest exciton, pi	512	6.5897776879e-4
+decoupled ground level, pi	128	1.0133761906e-6
+decoupled lowest exciton, pi	128	6.2665734742e-6
+ground level at L3, curve	128	2.8359167394e-3
+absorption	512	9.0999977320e-4
+absorption, refined edge	128	2.3346386702e-4
+ground level at its L3, curve	256	4.8303808886e-4

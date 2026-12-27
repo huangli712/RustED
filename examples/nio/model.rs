@@ -17,18 +17,18 @@
 //! are `0` and `3`, the `t_2g` ones `1`, `2` and `4`.
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 use rusted::atomic::{CoulombTensor, CrystalField, InterShell, SlaterShell, SlaterShells};
-use rusted::basis::{Factor, FactorId, Sector, Space, Spin};
 use rusted::blocks::BlockBasis;
-use rusted::dense::Matrix;
 use rusted::error::Error;
-use rusted::ops::Expr;
+use rusted::hilbert::{Factor, FactorId, Sector, Space, Spin};
+use rusted::operators::Expr;
 use rusted::xray::{Transition, TransitionKind, ValenceShell};
 
 use rusted::atomic::{angular_momentum, crystal_field, spin_orbit};
 use rusted::dense::with_spin;
-use rusted::ops::coulomb_expr;
+use rusted::operators::coulomb_expr;
 use rusted::xray::spectroscopy_sectors;
 
 /// The valence electrons of the ion, `d^8 L^10`.
@@ -152,6 +152,19 @@ impl Parameters {
     pub fn e_l_hole(&self) -> f64 {
         ((1.0 + ND) * (ND * self.u_dd / 2.0 + 6.0 * self.u_pd) - (6.0 + ND) * self.delta)
             / (16.0 + ND)
+    }
+
+    /// The amount by which the levels with one `2p` hole of the tutorial
+    /// move the `3d` shell and the ligand shell together against the ones
+    /// without, in eV: their choice of the zero of energy of the single
+    /// ion, its locally screened configuration at the energy of the
+    /// ground configuration. Every configuration of the ion moves by the
+    /// same constant, so the ion does not show it; a second site would.
+    /// A cluster leaves the ligand orbitals at `e_L`, shifts the `3d`
+    /// level of the core-hole site by the whole of it and the `2p` level
+    /// by twice it the other way.
+    pub fn core_levels_shift(&self) -> f64 {
+        self.e_l_hole() - self.e_l()
     }
 
     /// The parameters and the quantities derived from them: `(name, value
@@ -280,8 +293,8 @@ pub fn valence_modes() -> Vec<FactorId> {
 /// valence spin orbitals: `v_eg` for the `eg` orbitals and `v_t2g` for
 /// the `t2g` ones, each `d` orbital with the ligand orbital of its index
 /// and spin.
-pub fn hopping_with(eg: &[usize], t2g: &[usize], v_eg: f64, v_t2g: f64) -> Matrix {
-    let mut h = Matrix::zeros(20);
+pub fn hopping_with(eg: &[usize], t2g: &[usize], v_eg: f64, v_t2g: f64) -> DenseMat {
+    let mut h = DenseMat::zeros(20);
     for a in 0..5 {
         let v = if eg.contains(&a) {
             v_eg
@@ -301,16 +314,16 @@ pub fn hopping_with(eg: &[usize], t2g: &[usize], v_eg: f64, v_t2g: f64) -> Matri
 
 /// The hopping of the tutorial: the `e_g` orbitals `EG`, the `t_2g` ones
 /// `T2G`.
-pub fn hopping(v_eg: f64, v_t2g: f64) -> Matrix {
+pub fn hopping(v_eg: f64, v_t2g: f64) -> DenseMat {
     hopping_with(&EG, &T2G, v_eg, v_t2g)
 }
 
 /// The number operator of the `modes` times the `energy`.
-fn level(space: &Space, modes: &[FactorId], energy: f64) -> Result<Expr, Error> {
+pub fn level(space: &Space, modes: &[FactorId], energy: f64) -> Result<Expr, Error> {
     Expr::from_one_body(
         space,
         modes,
-        &Matrix::identity(modes.len()).scale(Complex::from(energy)),
+        &DenseMat::identity(modes.len()).scaled(Complex::from(energy)),
     )
 }
 
@@ -486,9 +499,9 @@ fn assemble(
 
 /// The field `b_z (L_z + 2 S_z) + h_z S_z` on the ten `3d` spin
 /// orbitals.
-fn field_matrix(field: Field) -> Matrix {
+pub fn field_matrix(field: Field) -> DenseMat {
     let lz = with_spin(&angular_momentum(2).0);
-    let mut h = Matrix::zeros(10);
+    let mut h = DenseMat::zeros(10);
     for a in 0..5 {
         for s in 0..2 {
             let sz = if s == 0 { 0.5 } else { -0.5 };

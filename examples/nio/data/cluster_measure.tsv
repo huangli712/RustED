@@ -1,0 +1,10 @@
+quantity	steps	change
+ground level of the coupled cluster, isotropic	256	4.5395908898e-4
+ground level of the decoupled cluster, isotropic	128	2.8653634247e-13
+ground level of the coupled cluster, pi	256	8.9382371173e-4
+coupled lowest transfer level, pi	512	2.6841506876e-4
+coupled from exciton, pi	1024	8.6177425915e-4
+coupled from lowest transfer, pi	512	8.6456541403e-4
+decoupled from ground, pi	128	2.8887946037e-13
+decoupled from exciton, pi	128	1.2078266501e-12
+decoupled from lowest transfer, pi	128	9.2056352134e-13
