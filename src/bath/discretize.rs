@@ -438,6 +438,49 @@ mod tests {
         assert_eq!(bath.energies.len(), 3);
     }
 
+    /// Whether the `weights` solve the non-negative least squares
+    /// problem `(a, b)`: they are positive, the residual is orthogonal
+    /// to the columns in use and its slope is not positive on the others.
+    fn assert_optimal(a: &[f64], b: &[f64], weights: &[f64]) {
+        let columns = weights.len();
+        let residual: Vec<f64> = (0..b.len())
+            .map(|r| {
+                b[r] - a[r * columns..(r + 1) * columns]
+                    .iter()
+                    .zip(weights)
+                    .map(|(x, &y)| x * y)
+                    .sum::<f64>()
+            })
+            .collect();
+        let slope: Vec<f64> = (0..columns)
+            .map(|c| (0..b.len()).map(|r| a[r * columns + c] * residual[r]).sum())
+            .collect();
+        let scale = (0..columns)
+            .map(|c| {
+                (0..b.len())
+                    .map(|r| a[r * columns + c] * b[r])
+                    .sum::<f64>()
+                    .abs()
+            })
+            .fold(0.0f64, f64::max);
+        for (k, &w) in weights.iter().enumerate() {
+            assert!(w >= 0.0, "{k}: {w}");
+            if w > 0.0 {
+                assert!(
+                    slope[k].abs() <= 1e-10 * scale,
+                    "{k}: weight {w}, slope {}",
+                    slope[k]
+                );
+            } else {
+                assert!(
+                    slope[k] <= 1e-10 * scale,
+                    "{k}: weight {w}, slope {}",
+                    slope[k]
+                );
+            }
+        }
+    }
+
     /// A star bath with its poles on the grid is recovered exactly from
     /// the Matsubara axis: the weights, `Delta(z)` away from the fitted
     /// frequencies, the moments and the length of the chain.
@@ -514,76 +557,26 @@ mod tests {
         );
     }
 
-    /// Whether the `weights` solve the non-negative least squares
-    /// problem `(a, b)`: they are positive, the residual is orthogonal
-    /// to the columns in use and its slope is not positive on the others.
-    fn assert_optimal(a: &[f64], b: &[f64], weights: &[f64]) {
-        let columns = weights.len();
-        let residual: Vec<f64> = (0..b.len())
-            .map(|r| {
-                b[r] - a[r * columns..(r + 1) * columns]
-                    .iter()
-                    .zip(weights)
-                    .map(|(x, &y)| x * y)
-                    .sum::<f64>()
+    /// The weights `U diag(w) U^dag` of the `levels` `(eps, w)` in the
+    /// basis of the modes through the rotation of the phase `phase`
+    /// between the two eigenvectors: their common eigenvectors are then
+    /// complex, off the real axis.
+    fn phased(levels: &[(f64, [f64; 2])], phase: f64) -> Vec<(f64, DenseMat)> {
+        let (cos, sin) = (0.6f64.sqrt(), 0.8f64.sqrt());
+        let mut unitary = DenseMat::zeros_shape(2, 2);
+        unitary.set(0, 0, Complex::from(cos));
+        unitary.set(1, 0, Complex::from(sin) * Complex::from_polar(1.0, phase));
+        unitary.set(0, 1, Complex::from(-sin) * Complex::from_polar(1.0, -phase));
+        unitary.set(1, 1, Complex::from(cos));
+        levels
+            .iter()
+            .map(|&(eps, w)| {
+                let mut diagonal = DenseMat::zeros_shape(2, 2);
+                diagonal.set(0, 0, Complex::from(w[0]));
+                diagonal.set(1, 1, Complex::from(w[1]));
+                (eps, unitary.matmul(&diagonal).matmul(&unitary.adjoint()))
             })
-            .collect();
-        let slope: Vec<f64> = (0..columns)
-            .map(|c| (0..b.len()).map(|r| a[r * columns + c] * residual[r]).sum())
-            .collect();
-        let scale = (0..columns)
-            .map(|c| {
-                (0..b.len())
-                    .map(|r| a[r * columns + c] * b[r])
-                    .sum::<f64>()
-                    .abs()
-            })
-            .fold(0.0f64, f64::max);
-        for (k, &w) in weights.iter().enumerate() {
-            assert!(w >= 0.0, "{k}: {w}");
-            if w > 0.0 {
-                assert!(
-                    slope[k].abs() <= 1e-10 * scale,
-                    "{k}: weight {w}, slope {}",
-                    slope[k]
-                );
-            } else {
-                assert!(
-                    slope[k] <= 1e-10 * scale,
-                    "{k}: weight {w}, slope {}",
-                    slope[k]
-                );
-            }
-        }
-    }
-
-    /// The measures fitted to the star bath off the grid and to the
-    /// Bethe semicircle solve their non-negative least squares problems.
-    #[test]
-    fn the_measures_are_optimal() {
-        let (beta, n) = (10.0, 256);
-        let poles = [
-            (-1.7, 0.9f64.sqrt()),
-            (0.35, 1.1f64.sqrt()),
-            (2.55, 0.7f64.sqrt()),
-        ];
-        let grid = linspace(-4.0, 4.0, 81);
-        let delta = matsubara(&poles, beta, n);
-        let bath = fit_matsubara(beta, &delta, &grid).expect("fit");
-        let (a, b) = matsubara_system(beta, &delta, &grid);
-        assert_optimal(&a, &b, &bath.weights);
-
-        let (d, beta, n) = (2.0, 200.0, 1024);
-        let grid = linspace(-d, d, 81);
-        let delta: Vec<Complex> = (0..n)
-            .map(|k| {
-                let omega = (2 * k + 1) as f64 * PI / beta;
-                Complex::new(0.0, (omega - (omega * omega + d * d).sqrt()) / 2.0)
-            })
-            .collect();
-        let bath = fit_matsubara(beta, &delta, &grid).expect("fit");
-        let (a, b) = matsubara_system(beta, &delta, &grid);
-        assert_optimal(&a, &b, &bath.weights);
+            .collect()
     }
 
     /// A grid that is not increasing, data that are not a positive
@@ -623,6 +616,35 @@ mod tests {
             bath.delta(Complex::new(1.0, 0.0)),
             Err(Error::InvalidInput(_))
         ));
+    }
+
+    /// The measures fitted to the star bath off the grid and to the
+    /// Bethe semicircle solve their non-negative least squares problems.
+    #[test]
+    fn the_measures_are_optimal() {
+        let (beta, n) = (10.0, 256);
+        let poles = [
+            (-1.7, 0.9f64.sqrt()),
+            (0.35, 1.1f64.sqrt()),
+            (2.55, 0.7f64.sqrt()),
+        ];
+        let grid = linspace(-4.0, 4.0, 81);
+        let delta = matsubara(&poles, beta, n);
+        let bath = fit_matsubara(beta, &delta, &grid).expect("fit");
+        let (a, b) = matsubara_system(beta, &delta, &grid);
+        assert_optimal(&a, &b, &bath.weights);
+
+        let (d, beta, n) = (2.0, 200.0, 1024);
+        let grid = linspace(-d, d, 81);
+        let delta: Vec<Complex> = (0..n)
+            .map(|k| {
+                let omega = (2 * k + 1) as f64 * PI / beta;
+                Complex::new(0.0, (omega - (omega * omega + d * d).sqrt()) / 2.0)
+            })
+            .collect();
+        let bath = fit_matsubara(beta, &delta, &grid).expect("fit");
+        let (a, b) = matsubara_system(beta, &delta, &grid);
+        assert_optimal(&a, &b, &bath.weights);
     }
 
     /// The Bethe semicircle `Delta(z) = (z - sqrt(z^2 - D^2)) / 2`: its
@@ -723,28 +745,6 @@ mod tests {
             let (eigenvalues, _) = eigh(weight).expect("eigh");
             assert!(eigenvalues[0] >= -1e-12, "{eigenvalues:?}");
         }
-    }
-
-    /// The weights `U diag(w) U^dag` of the `levels` `(eps, w)` in the
-    /// basis of the modes through the rotation of the phase `phase`
-    /// between the two eigenvectors: their common eigenvectors are then
-    /// complex, off the real axis.
-    fn phased(levels: &[(f64, [f64; 2])], phase: f64) -> Vec<(f64, DenseMat)> {
-        let (cos, sin) = (0.6f64.sqrt(), 0.8f64.sqrt());
-        let mut unitary = DenseMat::zeros_shape(2, 2);
-        unitary.set(0, 0, Complex::from(cos));
-        unitary.set(1, 0, Complex::from(sin) * Complex::from_polar(1.0, phase));
-        unitary.set(0, 1, Complex::from(-sin) * Complex::from_polar(1.0, -phase));
-        unitary.set(1, 1, Complex::from(cos));
-        levels
-            .iter()
-            .map(|&(eps, w)| {
-                let mut diagonal = DenseMat::zeros_shape(2, 2);
-                diagonal.set(0, 0, Complex::from(w[0]));
-                diagonal.set(1, 1, Complex::from(w[1]));
-                (eps, unitary.matmul(&diagonal).matmul(&unitary.adjoint()))
-            })
-            .collect()
     }
 
     /// Weights with complex common eigenvectors are recovered too: the

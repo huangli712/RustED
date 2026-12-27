@@ -196,9 +196,10 @@ fn chain(levels: &[(f64, f64)], residual: f64) -> Result<ChainBath, Error> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     use std::f64::consts::PI;
 
-    use super::*;
     use crate::testing::reproduces;
 
     /// `ChainBath::from_star` is the chain of the star bath: the same
