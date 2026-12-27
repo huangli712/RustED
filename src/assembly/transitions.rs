@@ -295,6 +295,50 @@ impl Expr {
     }
 }
 
+impl Sector {
+    /// Number of pairs of a state of the sector and a target state
+    /// outside of it that the sum of the `ops` maps onto each other at
+    /// time zero. The terms of all the `ops` are applied to every state
+    /// of the sector and their amplitudes are summed per state and
+    /// target state, the rounding carried along as for a transition
+    /// table; the pairs whose sum does not vanish are counted. Zero
+    /// means that the operators map the sector into itself:
+    /// applications cancelling between the terms do not count.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for an empty or foreign sector, and
+    /// when an operator names a factor outside `space`, does not act on
+    /// the kind of factor it names or holds a term with a non-finite
+    /// coefficient.
+    pub fn leaking(&self, space: &Space, ops: &[Expr]) -> Result<usize, Error> {
+        leaking(space, self, ops)
+    }
+}
+
+/// Independent running sums and rounding corrections for a complex entry.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Carried([[f64; 2]; 2]);
+
+impl Carried {
+    pub(super) fn add(&mut self, z: Complex) {
+        for (pair, value) in self.0.iter_mut().zip([z.re, z.im]) {
+            let sum = pair[0];
+            let next = sum + value;
+            pair[1] += if sum.abs() >= value.abs() {
+                (sum - next) + value
+            } else {
+                (value - next) + sum
+            };
+            pair[0] = next;
+        }
+    }
+
+    pub(super) fn value(self) -> Complex {
+        let [[re, re_error], [im, im_error]] = self.0;
+        Complex::new(re + re_error, im + im_error)
+    }
+}
+
 /// Number of pairs of a state of `sector` and a target state outside
 /// of it that the sum of the `exprs` maps onto each other at time
 /// zero: the applications of every term are summed per state and
@@ -324,26 +368,6 @@ pub(crate) fn leaking(space: &Space, sector: &Sector, exprs: &[Expr]) -> Result<
     Ok(merged_outside(outside).len())
 }
 
-impl Sector {
-    /// Number of pairs of a state of the sector and a target state
-    /// outside of it that the sum of the `ops` maps onto each other at
-    /// time zero. The terms of all the `ops` are applied to every state
-    /// of the sector and their amplitudes are summed per state and
-    /// target state, the rounding carried along as for a transition
-    /// table; the pairs whose sum does not vanish are counted. Zero
-    /// means that the operators map the sector into itself:
-    /// applications cancelling between the terms do not count.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` for an empty or foreign sector, and
-    /// when an operator names a factor outside `space`, does not act on
-    /// the kind of factor it names or holds a term with a non-finite
-    /// coefficient.
-    pub fn leaking(&self, space: &Space, ops: &[Expr]) -> Result<usize, Error> {
-        leaking(space, self, ops)
-    }
-}
-
 /// The surviving applications outside, summed by column and target state.
 fn merged_outside(mut outside: Vec<Outside>) -> Vec<Outside> {
     let mut merged = Vec::new();
@@ -360,30 +384,6 @@ pub(crate) fn carried(values: impl Iterator<Item = Complex>) -> Complex {
         sum.add(z);
     }
     sum.value()
-}
-
-/// Independent running sums and rounding corrections for a complex entry.
-#[derive(Clone, Copy, Default)]
-pub(super) struct Carried([[f64; 2]; 2]);
-
-impl Carried {
-    pub(super) fn add(&mut self, z: Complex) {
-        for (pair, value) in self.0.iter_mut().zip([z.re, z.im]) {
-            let sum = pair[0];
-            let next = sum + value;
-            pair[1] += if sum.abs() >= value.abs() {
-                (sum - next) + value
-            } else {
-                (value - next) + sum
-            };
-            pair[0] = next;
-        }
-    }
-
-    pub(super) fn value(self) -> Complex {
-        let [[re, re_error], [im, im_error]] = self.0;
-        Complex::new(re + re_error, im + im_error)
-    }
 }
 
 /// The transform of a projected block basis, `None` for a Fock block.
