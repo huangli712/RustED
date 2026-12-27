@@ -75,7 +75,7 @@ impl Pass<'_> {
         &self,
         start: Vec<Complex>,
         capacity: BasisCapacity,
-        session: &mut Session,
+        session: &mut LanczosSession,
     ) -> Result<Eigenpairs, Error> {
         let Pass {
             dim,
@@ -85,7 +85,7 @@ impl Pass<'_> {
         } = *self;
         let BasisCapacity { m, kept, pressed } = capacity;
         let effective = dim - deflate.len();
-        let max_iter = opts.max_iter.min(effective);
+        let max_basis = opts.max_basis.min(effective);
         let mut basis: Vec<Vec<Complex>> = Vec::with_capacity(m);
         let mut alphas: Vec<f64> = Vec::with_capacity(m);
         let mut betas: Vec<f64> = Vec::with_capacity(m);
@@ -171,7 +171,7 @@ impl Pass<'_> {
             let full = pressed && k == m;
             let due = k >= opts.n_eigen
                 && ((k.is_multiple_of(CHECK_INTERVAL) && depth >= MIN_KRYLOV)
-                    || k == max_iter
+                    || k == max_basis
                     || k >= effective
                     || full);
             // the spectrum of the projection at the last check, for the
@@ -180,7 +180,7 @@ impl Pass<'_> {
             if due {
                 // the boundaries where no pair is screened: the basis is
                 // full, the last step broke down, or the run ends here
-                let boundary = full || depth == 0 || k == max_iter || k >= effective;
+                let boundary = full || depth == 0 || k == max_basis || k >= effective;
                 let found = if restarted {
                     let verdict = self.arrow_ritz(&basis, &alphas, &betas, &couplings, boundary)?;
                     worst = if boundary {
@@ -205,7 +205,7 @@ impl Pass<'_> {
                     return Ok(found.counted(session.tally.products));
                 }
             }
-            if k == max_iter {
+            if k == max_basis {
                 break;
             }
             if !full {
@@ -336,7 +336,7 @@ impl Pass<'_> {
 
 /// The pseudo-random generator shared by the passes of a call, and the
 /// count of the pass under way.
-struct Session {
+struct LanczosSession {
     /// The generator of the start vectors and the fresh directions.
     rng: Xorshift64,
 
@@ -370,7 +370,7 @@ struct RitzCheck {
 /// direction starts a new block, and the converged pairs of the former
 /// one wait for it.
 ///
-/// The basis of the search holds at most `opts.max_iter` vectors when
+/// The basis of the search holds at most `opts.max_basis` vectors when
 /// `opts.budget` holds them with the vectors of a convergence check;
 /// otherwise the budget holds it down and the search thick-restarts
 /// once it is full: the lowest Ritz vectors are kept, the recurrence
@@ -401,7 +401,7 @@ struct RitzCheck {
 /// returns a vector of the wrong length), the errors of `matvec`,
 /// `Error::CapacityExceeded` when `opts.budget` cannot hold the smallest
 /// basis the search needs, and `Error::NotConverged` when a Ritz
-/// residual still exceeds `opts.tolerance` after `opts.max_iter` iterations
+/// residual still exceeds `opts.tolerance` after `opts.max_basis` iterations
 /// or `opts.max_restarts` thick restarts of a pass, when the budget ends
 /// before the current Krylov block holds 20 vectors without the space
 /// being complete, or when the Sturm count disagrees with the spectrum
@@ -455,7 +455,7 @@ where
         opts,
         deflate,
     };
-    let mut session = Session {
+    let mut session = LanczosSession {
         rng: Xorshift64::new(SEED),
         tally: PassStats::default(),
     };
@@ -555,7 +555,7 @@ fn pass(
     search: &Pass<'_>,
     start: Vec<Complex>,
     capacity: BasisCapacity,
-    session: &mut Session,
+    session: &mut LanczosSession,
 ) -> Result<PassResult, Error> {
     session.tally = PassStats::default();
     let found = search.run(start, capacity, session);
@@ -727,7 +727,7 @@ mod tests {
     fn the_deflated_searches_enumerate_the_levels() {
         let opts = EigensolverOpts {
             n_eigen: 1,
-            max_iter: 3,
+            max_basis: 3,
             tolerance: 1e-12,
             start: None,
             ..Default::default()
@@ -801,7 +801,7 @@ mod tests {
         };
         let opts = EigensolverOpts {
             n_eigen: 1,
-            max_iter: 1,
+            max_basis: 1,
             tolerance: 1e-10,
             start: Some(vec![Complex::ONE, Complex::ZERO]),
             ..Default::default()
@@ -813,7 +813,7 @@ mod tests {
         );
         // the complete space of the two states is accepted at once
         let opts = EigensolverOpts {
-            max_iter: 2,
+            max_basis: 2,
             ..opts
         };
         let found = lanczos(2, diagonal(), &opts).expect("the complete space");
@@ -923,7 +923,7 @@ mod tests {
             lanczos(0, &matvec, &opts),
             Err(Error::InvalidInput(_))
         ));
-        for (n_eigen, max_iter, tol) in [
+        for (n_eigen, max_basis, tol) in [
             (0usize, 300usize, 1e-10),
             (31, 300, 1e-10),
             (3, 2, 1e-10),
@@ -931,7 +931,7 @@ mod tests {
         ] {
             opts = EigensolverOpts {
                 n_eigen,
-                max_iter,
+                max_basis,
                 tolerance: tol,
                 start: None,
                 ..Default::default()
@@ -953,7 +953,7 @@ mod tests {
         }
         opts = EigensolverOpts {
             n_eigen: 3,
-            max_iter: 3,
+            max_basis: 3,
             ..Default::default()
         };
         match lanczos(30, &matvec, &opts) {
@@ -1293,7 +1293,7 @@ mod tests {
             opts,
             deflate,
         };
-        let mut session = Session {
+        let mut session = LanczosSession {
             rng: super::Xorshift64::new(SEED),
             tally: PassStats::default(),
         };
@@ -1834,7 +1834,7 @@ mod tests {
         let vector = dim * size_of::<Complex>();
         let opts = EigensolverOpts {
             n_eigen: 1,
-            max_iter: 20,
+            max_basis: 20,
             ..Default::default()
         };
         assert_eq!(

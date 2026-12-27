@@ -83,7 +83,7 @@ mod tests {
         for (n_eigen, block) in [(1usize, 1usize), (1, 2), (1, 3), (4, 1), (4, 2), (4, 3)] {
             let opts = EigensolverOpts {
                 n_eigen,
-                block,
+                davidson_block_size: block,
                 tolerance: tol,
                 ..Default::default()
             };
@@ -121,7 +121,7 @@ mod tests {
             .collect();
         let opts = EigensolverOpts {
             n_eigen: 4,
-            block: 2,
+            davidson_block_size: 2,
             tolerance: 1e-10,
             start: Some(start),
             ..Default::default()
@@ -176,7 +176,7 @@ mod tests {
                 product_by(&a),
                 &diagonal,
                 &EigensolverOpts {
-                    block: 0,
+                    davidson_block_size: 0,
                     ..Default::default()
                 }
             ))

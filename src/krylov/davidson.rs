@@ -90,7 +90,7 @@ impl Search<'_> {
         } = *self;
         let BasisCapacity { m, kept, pressed } = capacity;
         let effective = dim - deflate.len();
-        let block = opts.block.min(opts.n_eigen).min(m);
+        let block = opts.davidson_block_size.min(opts.n_eigen).min(m);
         // the range of the diagonal gives the floor of the denominators
         if diagonal.iter().any(|d| !d.is_finite()) {
             return Err(stuck(tally));
@@ -321,7 +321,7 @@ impl Search<'_> {
 /// diagonal `D` on the space is `diagonal`, by the block Davidson
 /// method: the subspace of orthonormal vectors grows by the Jacobi
 /// corrections `r / (D - theta)` of the lowest Ritz pairs whose residual
-/// exceeds `opts.tolerance`, `opts.block` at a time, random orthogonal vectors
+/// exceeds `opts.tolerance`, `opts.davidson_block_size` at a time, random orthogonal vectors
 /// when the corrections collapse, until the wanted pairs are converged.
 /// The first vector of every round is a Krylov vector of the start
 /// vector, the image by the operator of the last one orthogonalized,
@@ -332,7 +332,7 @@ impl Search<'_> {
 /// the exact one, `(A V) y - theta V y`, and a converged pair is accepted
 /// once the search used 20 products or its subspace spans the space.
 ///
-/// The subspace holds at most `opts.max_iter` vectors, each with its
+/// The subspace holds at most `opts.max_basis` vectors, each with its
 /// image by the operator, when `opts.budget` holds them; otherwise the
 /// budget holds it down and the search restarts once it is full: the
 /// lowest Ritz vectors are kept and the search goes on, at most
@@ -356,7 +356,7 @@ impl Search<'_> {
 /// errors of `matvec`, `Error::CapacityExceeded` when `opts.budget`
 /// cannot hold the smallest subspace the search needs, and
 /// `Error::NotConverged` when the pairs are not accepted before the
-/// subspace reaches `opts.max_iter` vectors, before `opts.max_restarts`
+/// subspace reaches `opts.max_basis` vectors, before `opts.max_restarts`
 /// restarts, or when a number that is not finite appears.
 pub fn davidson<F>(
     dim: usize,
@@ -450,7 +450,7 @@ fn admitted(
     opts: &EigensolverOpts,
     effective: usize,
 ) -> Result<BasisCapacity, Error> {
-    let block = opts.block.min(opts.n_eigen).min(effective);
+    let block = opts.davidson_block_size.min(opts.n_eigen).min(effective);
     let smallest = opts.n_eigen + block;
     let need = retained(smallest, opts.n_eigen)
         .checked_add(smallest)
@@ -752,7 +752,7 @@ pub(super) mod tests {
         let diagonal = diagonal_of_sparse(&csr);
         let opts = EigensolverOpts {
             n_eigen: 4,
-            block: 4,
+            davidson_block_size: 4,
             tolerance: tol,
             ..Default::default()
         };
@@ -818,7 +818,7 @@ pub(super) mod tests {
         let vector = dim * size_of::<Complex>();
         let opts = EigensolverOpts {
             n_eigen: 1,
-            block: 1,
+            davidson_block_size: 1,
             budget: 22 * vector,
             ..Default::default()
         };
@@ -902,7 +902,7 @@ pub(super) mod tests {
         assert!(lowest_inside >= expected[0] + 0.1);
         let opts = EigensolverOpts {
             n_eigen: 1,
-            block: 1,
+            davidson_block_size: 1,
             budget: 22 * dim * size_of::<Complex>(),
             start: Some(supported(dim, 12, 7)),
             ..Default::default()
@@ -943,7 +943,7 @@ pub(super) mod tests {
             let need = (2 * (smallest + retained(smallest, n_eigen)) + 3) * vector;
             let opts = EigensolverOpts {
                 n_eigen,
-                block,
+                davidson_block_size: block,
                 start: Some(start),
                 max_restarts: 5000,
                 ..Default::default()
@@ -1086,7 +1086,7 @@ pub(super) mod tests {
                 &diagonal,
                 &EigensolverOpts {
                     n_eigen: 3,
-                    block,
+                    davidson_block_size: block,
                     ..Default::default()
                 },
             )
@@ -1111,7 +1111,7 @@ pub(super) mod tests {
         let matvec = product_by(&a);
         let opts = EigensolverOpts {
             n_eigen: 2,
-            block: 2,
+            davidson_block_size: 2,
             ..Default::default()
         };
         let search = Search {
@@ -1169,7 +1169,7 @@ pub(super) mod tests {
             &one,
             &EigensolverOpts {
                 n_eigen: 1,
-                block: 2,
+                davidson_block_size: 2,
                 ..opts.clone()
             },
         )
@@ -1180,11 +1180,11 @@ pub(super) mod tests {
         let expected = dense_lowest(&a, 2);
         let opts = EigensolverOpts {
             n_eigen: 2,
-            block: 2,
+            davidson_block_size: 2,
             tolerance: 1e-10,
             ..opts
         };
-        assert!(3 < opts.n_eigen + opts.block);
+        assert!(3 < opts.n_eigen + opts.davidson_block_size);
         let found = davidson(3, product_by(&a), &diagonal_of(&a), &opts).expect("three states");
         assert_lowest(&found, &expected, &product_by(&a), opts.tolerance);
     }

@@ -68,58 +68,81 @@ pub(crate) fn check_broadening(caller: &str, broadening: Broadening) -> Result<(
     Ok(())
 }
 
-/// The width of the lines of the spectra of the X-ray spectroscopy, `L`
-/// the line shape of the broadening of the options.
+/// How the X-ray spectrum uses its broadening. A table of `(energy,
+/// half width)` pairs is interpolated linearly and held at the ends.
+/// Tables require a Lorentzian; the sampling rules are not interchangeable.
 #[derive(Clone, Debug)]
 pub enum LineWidth {
-    /// Every line takes the width of `L`.
+    /// Use the width of the broadening throughout the spectrum.
     Constant,
 
-    /// The lines are Lorentzian, of the half width interpolated
-    /// linearly between the `(energy, half width)` of the table at the
-    /// position of the line and held at the ends of the table; `L` is
-    /// then the Lorentzian alone.
-    Table(Vec<(f64, f64)>),
+    /// Broaden each line at its own position: the photon energy in `xas`
+    /// and `xas_vibronic`, or the energy loss in RIXS.
+    AtLinePosition(Vec<(f64, f64)>),
+
+    /// Set the imaginary shift of the `xas_lanczos` resolvent at each
+    /// observed photon energy. This need not preserve the area of a line.
+    AtObservationFrequency(Vec<(f64, f64)>),
 }
 
 impl LineWidth {
-    /// The line shape of the line at the `position`. The width is
-    /// usable: `check` accepted it with the `broadening`, as every
-    /// spectrum does before its lines are drawn.
-    pub(crate) fn at(&self, broadening: Broadening, position: f64) -> Broadening {
+    /// Interpolate at the energy of the sampling rule checked by the caller.
+    pub(crate) fn at(&self, broadening: Broadening, energy: f64) -> Broadening {
         match self {
-            LineWidth::Constant => broadening,
-            LineWidth::Table(table) => Broadening::Lorentzian(half_width(table, position)),
+            Self::Constant => broadening,
+            Self::AtLinePosition(table) | Self::AtObservationFrequency(table) => {
+                Broadening::Lorentzian(half_width(table, energy))
+            }
         }
     }
 
-    /// The width is usable: a table is not empty, holds finite energies
-    /// in strict ascent and finite positive half widths, and goes with
-    /// the Lorentzian alone.
-    pub(crate) fn check(&self, broadening: Broadening) -> Result<(), Error> {
-        let LineWidth::Table(table) = self else {
-            return Ok(());
-        };
-        let refuse = |what: &str| Error::InvalidInput(format!("the table of the widths {what}"));
-        if !matches!(broadening, Broadening::Lorentzian(_)) {
-            return Err(refuse("goes with the Lorentzian broadening alone"));
+    /// A line sum samples a table only at the position of each line.
+    pub(crate) fn check_lines(&self, broadening: Broadening) -> Result<(), Error> {
+        match self {
+            Self::Constant => Ok(()),
+            Self::AtLinePosition(table) => check_table(table, broadening),
+            Self::AtObservationFrequency(_) => Err(Error::InvalidInput(
+                "a sum of lines requires widths at line positions, not observation frequencies"
+                    .to_owned(),
+            )),
         }
-        if table.is_empty() {
-            return Err(refuse("is empty"));
-        }
-        if table
-            .iter()
-            .any(|&(energy, half)| !energy.is_finite() || !half.is_finite() || half <= 0.0)
-        {
-            return Err(refuse(
-                "holds an energy that is not finite or a half width not finite and positive",
-            ));
-        }
-        if table.windows(2).any(|pair| pair[0].0 >= pair[1].0) {
-            return Err(refuse("holds energies that do not ascend strictly"));
-        }
-        Ok(())
     }
+
+    /// A resolvent samples a table only at the observation frequencies.
+    pub(crate) fn check_shifts(&self, broadening: Broadening) -> Result<(), Error> {
+        match self {
+            Self::Constant => Ok(()),
+            Self::AtObservationFrequency(table) => check_table(table, broadening),
+            Self::AtLinePosition(_) => Err(Error::InvalidInput(
+                "a resolvent requires shifts at observation frequencies, not line positions"
+                    .to_owned(),
+            )),
+        }
+    }
+}
+
+/// A table is nonempty, with finite energies in strict ascent and finite
+/// positive half widths. It goes with the Lorentzian alone.
+fn check_table(table: &[(f64, f64)], broadening: Broadening) -> Result<(), Error> {
+    let refuse = |what: &str| Error::InvalidInput(format!("the table of the widths {what}"));
+    if !matches!(broadening, Broadening::Lorentzian(_)) {
+        return Err(refuse("goes with the Lorentzian broadening alone"));
+    }
+    if table.is_empty() {
+        return Err(refuse("is empty"));
+    }
+    if table
+        .iter()
+        .any(|&(energy, half)| !energy.is_finite() || !half.is_finite() || half <= 0.0)
+    {
+        return Err(refuse(
+            "holds an energy that is not finite or a half width not finite and positive",
+        ));
+    }
+    if table.windows(2).any(|pair| pair[0].0 >= pair[1].0) {
+        return Err(refuse("holds energies that do not ascend strictly"));
+    }
+    Ok(())
 }
 
 /// The half width of the `table` at the `energy`: linear between its
@@ -284,14 +307,14 @@ mod tests {
         ));
         assert!(
             LineWidth::Constant
-                .check(Broadening::Voigt {
+                .check_lines(Broadening::Voigt {
                     sigma: 1.0,
                     gamma: 0.1
                 })
                 .is_ok()
         );
 
-        let table = LineWidth::Table(vec![(0.0, 0.1), (4.0, 0.5), (6.0, 0.5)]);
+        let table = LineWidth::AtLinePosition(vec![(0.0, 0.1), (4.0, 0.5), (6.0, 0.5)]);
         for (position, half) in [
             (-3.0, 0.1),
             (0.0, 0.1),
@@ -317,22 +340,25 @@ mod tests {
     /// Lorentzian is refused.
     #[test]
     fn a_bad_table_of_the_widths_is_refused() {
-        let table = |entries: &[(f64, f64)]| LineWidth::Table(entries.to_vec());
-        for width in [
-            table(&[]),
-            table(&[(1.0, 0.1), (0.0, 0.2)]),
-            table(&[(0.0, 0.1), (0.0, 0.2)]),
-            table(&[(0.0, 0.0)]),
-            table(&[(0.0, -0.1)]),
-            table(&[(f64::NAN, 0.1)]),
-            table(&[(0.0, f64::INFINITY)]),
+        let lorentzian = Broadening::Lorentzian(0.3);
+        for table in [
+            vec![],
+            vec![(1.0, 0.1), (0.0, 0.2)],
+            vec![(0.0, 0.1), (0.0, 0.2)],
+            vec![(0.0, 0.0)],
+            vec![(0.0, -0.1)],
+            vec![(f64::NAN, 0.1)],
+            vec![(0.0, f64::INFINITY)],
         ] {
+            let width = LineWidth::AtLinePosition(table.clone());
+            let shift = LineWidth::AtObservationFrequency(table);
             assert!(
-                matches!(
-                    width.check(Broadening::Lorentzian(0.3)),
-                    Err(Error::InvalidInput(_))
-                ),
+                matches!(width.check_lines(lorentzian), Err(Error::InvalidInput(_))),
                 "{width:?}"
+            );
+            assert!(
+                matches!(shift.check_shifts(lorentzian), Err(Error::InvalidInput(_))),
+                "{shift:?}"
             );
         }
         for broadening in [
@@ -343,7 +369,11 @@ mod tests {
             },
         ] {
             assert!(matches!(
-                table(&[(0.0, 0.1)]).check(broadening),
+                LineWidth::AtLinePosition(vec![(0.0, 0.1)]).check_lines(broadening),
+                Err(Error::InvalidInput(_))
+            ));
+            assert!(matches!(
+                LineWidth::AtObservationFrequency(vec![(0.0, 0.1)]).check_shifts(broadening),
                 Err(Error::InvalidInput(_))
             ));
         }

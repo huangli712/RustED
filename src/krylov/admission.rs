@@ -85,10 +85,10 @@ pub(super) fn validate(dim: usize, opts: &EigensolverOpts, caller: &str) -> Resu
             opts.n_eigen
         )));
     }
-    if opts.max_iter < opts.n_eigen {
+    if opts.max_basis < opts.n_eigen {
         return Err(refuse(format!(
             "a Krylov dimension of {} for {} eigenpairs",
-            opts.max_iter, opts.n_eigen
+            opts.max_basis, opts.n_eigen
         )));
     }
     if !(opts.tolerance.is_finite() && opts.tolerance > 0.0) {
@@ -115,7 +115,7 @@ pub(super) fn validate(dim: usize, opts: &EigensolverOpts, caller: &str) -> Resu
     if opts.max_restarts == 0 {
         return Err(refuse("the number of restarts must be positive".to_owned()));
     }
-    if opts.block == 0 {
+    if opts.davidson_block_size == 0 {
         return Err(refuse(
             "a round of the Davidson method needs at least one vector".to_owned(),
         ));
@@ -159,7 +159,7 @@ pub(super) fn admit(
     effective: usize,
     shape: &BasisRequirements<'_>,
 ) -> Result<BasisCapacity, Error> {
-    let m_dim = opts.max_iter.min(effective);
+    let m_dim = opts.max_basis.min(effective);
     let Some(vec_bytes) = dim.checked_mul(size_of::<Complex>()) else {
         return Err(Error::CapacityExceeded {
             requested: usize::MAX,
@@ -205,7 +205,7 @@ mod tests {
     fn the_capacity_of_a_pass() {
         let opts = EigensolverOpts {
             n_eigen: 2,
-            max_iter: 10,
+            max_basis: 10,
             ..EigensolverOpts::default()
         };
         // a vector of four states takes 64 bytes

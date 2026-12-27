@@ -7,12 +7,11 @@
 //
 
 use fir::complex::Complex;
-use fir::parallel::Shard;
 
 use crate::budget::VECTOR_BUDGET;
 
 /// Default largest Krylov dimension.
-const DEFAULT_MAX_ITER: usize = 300;
+const DEFAULT_MAX_BASIS: usize = 300;
 
 /// Default tolerance of the Ritz residual `||H v - theta v||`.
 const DEFAULT_TOL: f64 = 1e-10;
@@ -22,7 +21,7 @@ pub(super) const DEFAULT_RESTARTS: usize = 1000;
 
 /// Default number of correction vectors of one round of the Davidson
 /// method.
-const DEFAULT_BLOCK: usize = 1;
+const DEFAULT_DAVIDSON_BLOCK_SIZE: usize = 1;
 
 /// Seed of the pseudo-random vectors.
 pub(super) const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -47,7 +46,7 @@ pub enum EigenMethod {
     Davidson,
 }
 
-/// The options of the Lanczos eigensolver.
+/// Numerical options for one Lanczos or Davidson eigenproblem.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EigensolverOpts {
     /// Number of lowest eigenpairs wanted.
@@ -55,7 +54,7 @@ pub struct EigensolverOpts {
 
     /// Largest Krylov dimension of a pass of the search: its basis holds
     /// at most this many vectors, fewer when `budget` is short.
-    pub max_iter: usize,
+    pub max_basis: usize,
 
     /// Convergence criterion: the Ritz residual `||H v - theta v||` of
     /// every returned pair is at most `tolerance`.
@@ -78,32 +77,26 @@ pub struct EigensolverOpts {
     /// positive number, `DEFAULT_RESTARTS` by default.
     pub max_restarts: usize,
 
-    /// The shard of the blocks the options are handed with: only the
-    /// blocks at the positions `b` of the complete list with
-    /// `b % count == index` are processed, all of them when `None`.
-    pub shard: Option<Shard>,
-
     /// The eigensolver of the search.
     pub method: EigenMethod,
 
     /// Number of correction vectors one round of the Davidson method adds
-    /// to its subspace at most. A positive number, `DEFAULT_BLOCK` by
+    /// to its subspace at most. A positive number, `DEFAULT_DAVIDSON_BLOCK_SIZE` by
     /// default.
-    pub block: usize,
+    pub davidson_block_size: usize,
 }
 
 impl Default for EigensolverOpts {
     fn default() -> Self {
         Self {
             n_eigen: 1,
-            max_iter: DEFAULT_MAX_ITER,
+            max_basis: DEFAULT_MAX_BASIS,
             tolerance: DEFAULT_TOL,
             start: None,
             budget: VECTOR_BUDGET,
             max_restarts: DEFAULT_RESTARTS,
-            shard: None,
             method: EigenMethod::Lanczos,
-            block: DEFAULT_BLOCK,
+            davidson_block_size: DEFAULT_DAVIDSON_BLOCK_SIZE,
         }
     }
 }
