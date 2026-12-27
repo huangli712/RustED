@@ -292,12 +292,15 @@ impl CoulombTensor {
 mod tests {
     use super::*;
 
-    use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
-    use crate::dense::eigh;
-    use crate::models::{KanamoriParams, kanamori_cluster};
-    use crate::ops::{Expr, coulomb_expr, to_dense};
-
     use super::super::types::{InterShell, SlaterShell, SlaterShells};
+    use crate::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
+    use crate::models::KanamoriParams;
+    use crate::operators::Expr;
+
+    use crate::assembly::to_dense;
+    use crate::dense::eigh;
+    use crate::models::kanamori_cluster;
+    use crate::operators::coulomb_expr;
 
     /// The space of the `order` spin orbitals `2 a + s` of one site and
     /// the orbitals `a`, and their ids.

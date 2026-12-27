@@ -10,14 +10,16 @@ use fir::complex::Complex;
 
 use fir::math::iomega;
 
-use crate::basis::{Factor, FactorId};
-use crate::correlation::chains::{Chain, Links};
+use crate::correlation::chains::Chain;
 use crate::correlation::types::ThreePointOpts;
 use crate::error::Error;
-use crate::ops::{Elem, Expr};
+use crate::hilbert::{Factor, FactorId};
+use crate::operators::{Elem, Expr};
+use crate::spectral::Links;
 use crate::thermal::ThermalState;
 
-use crate::correlation::chains::{chains, links};
+use crate::correlation::chains::chains;
+use crate::spectral::links;
 
 /// Below it the triangle integral is evaluated by its series: the
 /// largest of `|a beta|`, `|c beta|` and `|(a + c) beta|`.
@@ -334,15 +336,14 @@ mod tests {
 
     use std::f64::consts::PI;
 
-    use crate::basis::{Sector, Space, Spin};
+    use super::super::types::ThreePointOpts;
     use crate::blocks::BlockBasis;
     use crate::correlation::{MultiTime, MultiTimeOpts};
     use crate::diagonalization::DiagOpts;
+    use crate::hilbert::{Sector, Space, Spin};
 
     use crate::diagonalization::diagonalize;
     use crate::testing::{hubbard, thermal};
-
-    use super::super::types::ThreePointOpts;
 
     /// The Hubbard atom `U n_up n_down - mu (n_up + n_down)`, the mode
     /// 0 being up and the mode 1 down: its thermal state on the whole

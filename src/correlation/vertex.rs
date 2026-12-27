@@ -258,14 +258,13 @@ mod tests {
 
     use fir::math::iomega;
 
-    use crate::basis::{Factor, FactorId, Space, Spin};
-    use crate::ops::{Elem, Expr};
+    use super::super::types::VertexOpts;
+    use crate::hilbert::{Factor, FactorId, Space, Spin};
+    use crate::operators::{Elem, Expr};
 
     use crate::budget::DENSE_BUDGET;
 
     use crate::testing::{hubbard, thermal};
-
-    use super::super::types::VertexOpts;
 
     /// The largest distance of the values to zero.
     fn magnitude(values: &[Complex]) -> f64 {

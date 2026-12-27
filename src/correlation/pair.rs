@@ -14,14 +14,14 @@ use fir::complex::Complex;
 use fir::combinatorics::permutation_sign;
 use fir::math::iomega;
 
-use crate::basis::{Factor, FactorId, Space};
-use crate::correlation::chains::Links;
 use crate::correlation::types::TwoParticleOpts;
 use crate::error::Error;
-use crate::ops::{Elem, Expr};
+use crate::hilbert::{Factor, FactorId, Space};
+use crate::operators::{Elem, Expr};
+use crate::spectral::Links;
 use crate::thermal::ThermalState;
 
-use crate::correlation::chains::links;
+use crate::spectral::links;
 
 /// The orderings of the three operators at positive times by decreasing
 /// time `(p, q, r)`, the fourth operator staying at the time zero.
@@ -436,16 +436,14 @@ mod tests {
 
     use fir::math::boltzmann_weights;
 
-    use crate::basis::Spin;
+    use super::super::types::TwoParticleOpts;
+    use crate::hilbert::Spin;
+    use crate::thermal::TruncatedThermal;
 
     use crate::budget::DENSE_BUDGET;
 
     use crate::models::hubbard_chain;
-    use crate::thermal::TruncatedThermal;
-
     use crate::testing::{gauss, ordered_diagonal, thermal};
-
-    use super::super::types::TwoParticleOpts;
 
     /// The pair correlation `<T c_up(t1) c_down(t2) c^dag_up(t3) c^dag_down(0)>` of the Hubbard atom by its closed form: six chains of eigenstates contribute, three from the empty state and three from the singly occupied one.
     ///

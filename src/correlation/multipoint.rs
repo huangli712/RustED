@@ -13,13 +13,15 @@ use fir::complex::Complex;
 use crate::correlation::chains::Chain;
 use crate::correlation::types::MultiTimeOpts;
 use crate::error::Error;
-use crate::ops::Expr;
+use crate::operators::Expr;
 use crate::thermal::ThermalState;
 
 use crate::budget::DENSE_BUDGET;
 
 use crate::budget::{dense, ensure};
-use crate::correlation::chains::{chains, links, oddness, orderings, sign};
+use crate::correlation::chains::{chains, orderings, sign};
+use crate::operators::oddness;
+use crate::spectral::links;
 
 /// A Green's function of several imaginary times on a thermal state:
 /// `G(t_1, ..., t_k) = (1/Z) <T A_1(t_1) ... A_k(t_k) B>`, with the
@@ -353,17 +355,18 @@ mod tests {
     use fir::math::{boltzmann_weights, iomega, linspace, max_abs_diff};
 
     use super::super::types::MultiTimeOpts;
-    use crate::basis::{Factor, FactorId, Sector, Space, Spin};
     use crate::correlation::TwoParticleOpts;
     use crate::dense::MatrixExt;
     use crate::greens::LehmannOpts;
-    use crate::ops::Elem;
+    use crate::hilbert::{Factor, FactorId, Sector, Space, Spin};
+    use crate::operators::Elem;
 
-    use crate::correlation::{susceptibility, two_particle};
+    use crate::correlation::two_particle;
     use crate::dense::eigh;
     use crate::greens::lehmann_single;
     use crate::models::hubbard_chain;
-    use crate::ops::constant;
+    use crate::operators::constant;
+    use crate::response::susceptibility;
     use crate::testing::{atom, c, cd, hubbard, ordered_diagonal, thermal};
 
     /// The occupation of the mode.

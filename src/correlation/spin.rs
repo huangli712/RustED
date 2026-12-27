@@ -8,12 +8,12 @@
 
 use fir::complex::Complex;
 
-use crate::basis::FactorId;
 use crate::error::Error;
-use crate::ops::{Elem, Expr};
+use crate::hilbert::FactorId;
+use crate::operators::{Elem, Expr};
 use crate::thermal::ThermalState;
 
-use crate::ops::{spin_of, spin_sz};
+use crate::operators::{spin_of, spin_sz};
 
 /// The correlations of two spin sites: `<S_i^z S_j^z>`,
 /// `<S_i^+ S_j^->` and `<S_i . S_j>`.
@@ -109,14 +109,14 @@ mod tests {
 
     use std::f64::consts::PI;
 
-    use crate::basis::{Factor, Sector, Space, Spin};
     use crate::blocks::BlockBasis;
     use crate::diagonalization::DiagOpts;
+    use crate::hilbert::{Factor, Sector, Space, Spin};
     use crate::models::{Heisenberg, Model};
 
     use crate::diagonalization::diagonalize;
     use crate::models::heisenberg_model;
-    use crate::ops::{constant, spin_dot, spin_total_squared};
+    use crate::operators::{constant, spin_dot, spin_total_squared};
 
     /// The thermal state at the inverse temperature `beta` of the
     /// `model` on the whole space.

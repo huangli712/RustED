@@ -2,35 +2,16 @@
 // Project : RustED (风荷)
 // File    : src/correlation/chains.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the links of the operators between the blocks, the parity
-//           of the operators and the chains of eigenstates a sequence
-//           of operators closes
+// Purpose : closed chains of eigenstates for multi-time correlation functions
 //
 
-use std::collections::BTreeSet;
 use std::mem::size_of;
 
 use fir::complex::Complex;
-use fir::linalg::DenseMat;
 
-use crate::basis::{Factor, Space};
-use crate::diagonalization::Diagonalized;
 use crate::error::Error;
-use crate::ops::{Elem, Expr};
+use crate::spectral::Links;
 use crate::thermal::ThermalState;
-
-/// The blocks an operator leads to from one block, with the matrix
-/// elements between the eigenstates of the two blocks.
-type Targets = Vec<(usize, DenseMat)>;
-
-/// Per operator and source block, the blocks the operator leads to
-/// with the matrix elements between the eigenstates.
-pub(super) type Links = Vec<Vec<Targets>>;
-
-/// The links of the first operators `a` of the pairs `(a, b)` away from
-/// the block they act on: per pair, the blocks `a` leads it to with the
-/// matrix elements between the eigenstates.
-pub(super) type Forward = Vec<Vec<(usize, DenseMat)>>;
 
 /// One chain of eigenstates through the operators of a sequence, in
 /// the order they act: the operator at the time zero takes `m_0` to
@@ -141,93 +122,6 @@ impl Search<'_> {
             log_weight: -self.ts.beta() * path[0],
         }
     }
-}
-
-/// The matrix of the operator leading the block it acts on to the block
-/// `target` among the `links`, `None` when it does not lead there.
-pub(super) fn leading(links: &[(usize, DenseMat)], target: usize) -> Option<&DenseMat> {
-    links
-        .iter()
-        .find(|(found, _)| *found == target)
-        .map(|(_, matrix)| matrix)
-}
-
-/// The matrix of the operator `op` between the eigenstates of the block
-/// `source` and those of the block `target`, `None` when the operator
-/// does not lead there.
-///
-/// # Errors
-/// Returns the errors of `Diagonalized::connect`.
-pub(super) fn leading_to(
-    diag: &Diagonalized,
-    op: &Expr,
-    source: usize,
-    target: usize,
-) -> Result<Option<DenseMat>, Error> {
-    Ok(leading(&diag.connect(op, source, 0.0)?, target).cloned())
-}
-
-/// The block `source` paired with every block the first operators `a`
-/// of the `operators` `(a, b)` lead it to, itself included, with the
-/// links of the `a`: the targets and, per pair, the links to look them
-/// up in.
-///
-/// # Errors
-/// Returns the errors of `Diagonalized::connect`.
-pub(super) fn leading_pairs(
-    diag: &Diagonalized,
-    operators: &[(&Expr, &Expr)],
-    source: usize,
-) -> Result<(BTreeSet<usize>, Forward), Error> {
-    let forward: Forward = operators
-        .iter()
-        .map(|(a, _)| diag.connect(a, source, 0.0))
-        .collect::<Result<_, Error>>()?;
-    let mut targets = BTreeSet::from([source]);
-    for links in &forward {
-        for (target, _) in links {
-            targets.insert(*target);
-        }
-    }
-    Ok((targets, forward))
-}
-
-/// Per operator and source block, the blocks it leads to with the
-/// matrix elements between the eigenstates.
-///
-/// # Errors
-/// Returns the errors of `Diagonalized::connect`.
-pub(super) fn links(diag: &Diagonalized, operators: &[Expr]) -> Result<Links, Error> {
-    operators
-        .iter()
-        .map(|op| {
-            (0..diag.blocks().len())
-                .map(|from| diag.connect(op, from, 0.0))
-                .collect()
-        })
-        .collect()
-}
-
-/// Whether the operator `op` is odd in the fermionic ladder operators:
-/// `Some(true)` when every term holds an odd number of them,
-/// `Some(false)` when every term holds an even number, `None` when the
-/// terms differ, the sign of a time ordering being then no number. A
-/// mode outside the space is none of them: the operator is refused
-/// afterwards, by the operator layer.
-pub(super) fn oddness(space: &Space, op: &Expr) -> Option<bool> {
-    let count = |term: &crate::ops::Term| {
-        term.ops
-            .iter()
-            .filter(|elem| {
-                matches!(elem, Elem::Create(id) | Elem::Annihilate(id)
-                    if space.storage_order().contains(id)
-                        && matches!(space.factor(*id), Factor::Fermion { .. }))
-            })
-            .count()
-    };
-    let mut parities = op.terms().iter().map(|term| count(term) % 2 == 1);
-    let first = parities.next()?;
-    parities.all(|odd| odd == first).then_some(first)
 }
 
 /// The orderings of the numbers `0..k`.
