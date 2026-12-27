@@ -355,6 +355,7 @@ impl Diagonalized {
     /// The sector holding the states of all the blocks.
     pub(super) fn union(&self) -> Sector {
         Sector::from_sorted(
+            &self.space,
             self.blocks
                 .iter()
                 .flat_map(|block| block.basis.sector().states().iter().copied())

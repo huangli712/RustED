@@ -65,7 +65,7 @@ fn lowest(
             "diagonalize_lowest: at least one eigenpair is wanted".to_owned(),
         ));
     }
-    check_blocks(blocks, "diagonalize_lowest")?;
+    check_blocks(space, blocks, "diagonalize_lowest")?;
     let shard = shard_of(opts);
     let mut found = Vec::with_capacity(blocks.len());
     for (b, basis) in blocks.iter().enumerate() {
@@ -117,7 +117,7 @@ mod tests {
     use fir::sys::peak_rss_kib;
 
     use super::super::partial_spectrum::PartialSpectrum;
-    use super::super::thermal_search::Rule;
+    use super::super::thermal_search::RetentionRule;
     use super::super::thermal_spectrum::ThermalSpectrum;
     use crate::blocks::{Kind, Projection};
     use crate::diagonalization::{DiagonalizationOpts, Diagonalized};
@@ -300,7 +300,7 @@ mod tests {
             }
         }
 
-        let rule = Rule {
+        let rule = RetentionRule {
             beta: 5.0,
             cutoff: 1e-6,
             max_states: 4,

@@ -34,7 +34,7 @@ thread_local! {
 }
 
 /// The rules of the thermal enumeration.
-pub(super) struct Rule {
+pub(super) struct RetentionRule {
     /// The inverse temperature.
     pub(super) beta: f64,
 
@@ -45,7 +45,7 @@ pub(super) struct Rule {
     pub(super) max_states: usize,
 }
 
-impl Rule {
+impl RetentionRule {
     /// # Errors
     ///
     /// Returns `Error::InvalidInput` for a `beta` that is not finite and
@@ -74,7 +74,7 @@ impl Rule {
 }
 
 /// The states kept so far and the weight omitted per block.
-struct Tally {
+struct EnumerationProgress {
     /// `Z_K`.
     z_kept: f64,
 
@@ -91,10 +91,18 @@ struct Tally {
     settled: bool,
 }
 
-impl Tally {
+impl EnumerationProgress {
     /// The block `b` of `dim` states holds `kept` states once the state
     /// of the eigenvalue `energy` is kept.
-    fn keep(&mut self, rule: &Rule, e_ref: f64, b: usize, dim: usize, kept: usize, energy: f64) {
+    fn keep(
+        &mut self,
+        rule: &RetentionRule,
+        e_ref: f64,
+        b: usize,
+        dim: usize,
+        kept: usize,
+        energy: f64,
+    ) {
         self.z_kept += (-rule.beta * (energy - e_ref)).exp();
         self.count += 1;
         // the states left in the block weigh at most as much as the one kept
@@ -213,7 +221,7 @@ pub fn diagonalize_thermal(
     max_states: usize,
     opts: &EigensolverOpts,
 ) -> Result<ThermalSpectrum, Error> {
-    let rule = Rule {
+    let rule = RetentionRule {
         beta,
         cutoff,
         max_states,
@@ -264,13 +272,13 @@ pub(crate) fn enumerate_by_weight(
     max_states: usize,
     opts: &EigensolverOpts,
 ) -> Result<ThermalSpectrum, Error> {
-    let rule = Rule {
+    let rule = RetentionRule {
         beta,
         cutoff,
         max_states,
     };
     rule.check()?;
-    check_blocks(blocks, "diagonalize_thermal")?;
+    check_blocks(space, blocks, "diagonalize_thermal")?;
     let shard = shard_of(opts);
     // the blocks of the shard with their positions in the complete list
     let held: Vec<(usize, &BlockBasis)> = blocks
@@ -394,13 +402,13 @@ pub(super) fn enumerate(
     h: &Expr,
     space: &Space,
     blocks: &[BlockBasis],
-    rule: &Rule,
+    rule: &RetentionRule,
     opts: &EigensolverOpts,
     table: bool,
     starts: &mut dyn FnMut(usize, usize, usize, usize) -> Vec<Complex>,
 ) -> Result<ThermalSpectrum, Error> {
     rule.check()?;
-    check_blocks(blocks, "diagonalize_thermal")?;
+    check_blocks(space, blocks, "diagonalize_thermal")?;
     // the lowest state of every block: a probe, kept only once its block is entered
     // the blocks of the shard with their positions in the complete
     // list, the seeds of their start vectors taken from those: what
@@ -427,7 +435,7 @@ pub(super) fn enumerate(
     }
 
     let mut kept: Vec<PartialBlock> = kept_blocks(&held);
-    let mut tally = Tally {
+    let mut tally = EnumerationProgress {
         z_kept: 0.0,
         count: 0,
         last: e_ref,
@@ -782,7 +790,7 @@ mod tests {
             max_iter: 20,
             ..EigensolverOpts::default()
         };
-        let rule = Rule {
+        let rule = RetentionRule {
             beta: 5.0,
             cutoff: 1e-6,
             max_states: 1,

@@ -123,7 +123,9 @@ impl Diagonalized {
     pub(super) fn sector(&self, block: usize) -> Cow<'_, Sector> {
         match &self.blocks[block].basis {
             BlockBasis::Fock(sector) => Cow::Borrowed(sector),
-            BlockBasis::Projected(_) => Cow::Owned(Sector::from_sorted(self.held[block].clone())),
+            BlockBasis::Projected(_) => {
+                Cow::Owned(Sector::from_sorted(&self.space, self.held[block].clone()))
+            }
         }
     }
 
@@ -175,7 +177,7 @@ pub fn diagonalize(
     blocks: &[BlockBasis],
     opts: &DiagonalizationOpts,
 ) -> Result<Diagonalized, Error> {
-    check_blocks(blocks, "diagonalize")?;
+    check_blocks(space, blocks, "diagonalize")?;
     let mut out = Vec::with_capacity(blocks.len());
     // the dense matrices of the round being assembled, and the bytes
     // their eigendecompositions work on

@@ -52,6 +52,24 @@ pub(super) fn shard_of(opts: &EigensolverOpts) -> Shard {
     opts.shard.unwrap_or_else(Shard::whole)
 }
 
+/// Refuse sharded eigensolver options: the ground level and the low
+/// states are taken over the whole list.
+///
+/// # Errors
+///
+/// Returns `Error::InvalidInput` when the eigensolver options name a shard.
+pub(crate) fn check_whole(caller: &str, opts: &EigensolverOpts) -> Result<(), Error> {
+    if let Some(shard) = &opts.shard {
+        return Err(Error::InvalidInput(format!(
+            "{caller}: the {:?} options name the shard {} of {}; every block is taken",
+            opts.method,
+            shard.index(),
+            shard.count()
+        )));
+    }
+    Ok(())
+}
+
 /// The diagonal of the block for the Davidson method, `None` for the
 /// Lanczos one.
 pub(super) fn block_diagonal<'a>(action: &'a Action, opts: &EigensolverOpts) -> Option<&'a [f64]> {
@@ -126,6 +144,38 @@ pub(crate) fn shifted(count: f64, exponent: f64) -> f64 {
     (exponent + count.ln()).exp()
 }
 
+/// The lowest Ritz vector from `start` if it lies on the requested level.
+/// The caller projects the start and decides whether to deflate known
+/// states throughout the search as well.
+///
+/// # Errors
+/// Returns the errors of `solve`.
+pub(super) fn level_partner(
+    start: Vec<Complex>,
+    matvec: impl Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
+    diagonal: Option<&[f64]>,
+    opts: &EigensolverOpts,
+    deflate: &[Vec<Complex>],
+    energy: f64,
+    width: f64,
+) -> Result<Option<Vec<Complex>>, Error> {
+    let found = solve(
+        start.len(),
+        matvec,
+        diagonal,
+        &EigensolverOpts {
+            n_eigen: 1,
+            start: Some(start),
+            ..opts.clone()
+        },
+        deflate,
+    )?;
+    if (found.eigenvalues()[0] - energy).abs() > width {
+        return Ok(None);
+    }
+    Ok(Some(found.eigenvector(0).to_vec()))
+}
+
 /// The orthonormal states of the level `energy`, of the half width
 /// `width`, of the block: the `known` ones completed by Lanczos searches
 /// from generic vectors orthogonal to them, until a search ends on
@@ -156,21 +206,18 @@ pub(super) fn complete_level(
             fallbacks += 1;
             continue;
         }
-        let found = solve(
-            dim,
+        let Some(mut state) = level_partner(
+            start,
             |x| action.apply(x),
             block_diagonal(action, opts),
-            &EigensolverOpts {
-                n_eigen: 1,
-                start: Some(start),
-                ..opts.clone()
-            },
+            opts,
             &known,
-        )?;
-        if (found.eigenvalues()[0] - energy).abs() > width {
+            energy,
+            width,
+        )?
+        else {
             break;
-        }
-        let mut state = found.eigenvector(0).to_vec();
+        };
         let norm = orthogonalize(&mut state, &known);
         if norm * norm < 0.5 {
             // the search ended on a known state

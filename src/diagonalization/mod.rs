@@ -7,6 +7,7 @@
 //
 
 mod full;
+mod ground;
 mod kramers;
 mod lowest;
 mod operators;
@@ -28,6 +29,8 @@ pub use kramers::kramers_partners;
 pub use lowest::diagonalize_lowest;
 pub use thermal_search::diagonalize_thermal;
 
+pub(crate) use ground::ground_level;
+pub(crate) use search::check_whole;
 pub(crate) use thermal_search::enumerate_by_weight;
 
 #[cfg(test)]
