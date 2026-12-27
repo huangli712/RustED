@@ -9,18 +9,20 @@
 use std::mem::size_of;
 
 use crate::error::Error;
-use crate::sampling::{Part, StartKind, Words};
+use crate::sampling::{Part, ShardLabels, StartKind};
+use crate::thermal::estimate::ThermodynamicEstimate;
+use crate::thermal::ftlm_contribute::Contribution;
 use crate::thermal::ftlm_reduce::Source;
 use crate::thermal::ftlm_shard::{FtlmManifest, FtlmPart, FtlmSample};
-use crate::thermal::ftlm_types::{Contribution, Ftlm};
 
 use crate::budget::DENSE_BUDGET;
 
-use crate::sampling::{distinct, splice, uncountable};
+use crate::budget::uncountable;
+use crate::sampling::{distinct, splice};
 use crate::thermal::ftlm_reduce::{assemble, ftlm_reduction_bytes};
 
 /// How `ftlm_merge` names a start vector and its rows.
-const FTLM_WORDS: Words = Words {
+const FTLM_WORDS: ShardLabels = ShardLabels {
     one: "a sample",
     rows: "rows of traces",
     row: "a trace",
@@ -83,7 +85,7 @@ impl<'a> Source<'a> for Gathered<'a> {
 /// Returns `Error::InvalidInput` as told above, and
 /// `Error::CapacityExceeded` when the rows of the reduction of all the
 /// parts, the covariance and the outputs do not fit the dense budget.
-pub fn ftlm_merge(parts: &[FtlmPart]) -> Result<Vec<Ftlm>, Error> {
+pub fn ftlm_merge(parts: &[FtlmPart]) -> Result<Vec<ThermodynamicEstimate>, Error> {
     let mut gathered = gather(parts)?;
     let Gathered {
         betas, observables, ..

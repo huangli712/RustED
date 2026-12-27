@@ -6,20 +6,24 @@
 //
 
 use crate::blocks::BlockBasis;
+use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
-use crate::sampling::{Held, Limits, StartKind};
+use crate::sampling::StartKind;
+use crate::thermal::estimate::ThermodynamicEstimate;
+use crate::thermal::ftlm_contribute::Contribution;
+use crate::thermal::ftlm_plan::{FtlmCall, Run, SampleRange};
 use crate::thermal::ftlm_reduce::Data;
-use crate::thermal::ftlm_types::{Contribution, Ftlm, FtlmCall, FtlmOpts, Progression, Run};
+use crate::thermal::ftlm_types::FtlmOpts;
 
 use crate::blocks::check_blocks;
+use crate::budget::uncountable;
 #[cfg(test)]
 use crate::sampling::at_once;
-use crate::sampling::uncountable;
 use crate::thermal::ftlm_block::take_block_ftlm;
+use crate::thermal::ftlm_plan::check_ftlm;
 use crate::thermal::ftlm_reduce::assemble;
-use crate::thermal::ftlm_types::check_ftlm;
 use crate::thermal::plan::samples_of;
 
 /// The thermodynamic sums and the expectation values of the Hermitian
@@ -70,7 +74,7 @@ pub fn ftlm(
     betas: &[f64],
     observables: &[Expr],
     opts: &FtlmOpts,
-) -> Result<Vec<Ftlm>, Error> {
+) -> Result<Vec<ThermodynamicEstimate>, Error> {
     ftlm_as(h, space, blocks, betas, observables, opts, true)
 }
 
@@ -87,7 +91,7 @@ pub(super) fn ftlm_as(
     observables: &[Expr],
     opts: &FtlmOpts,
     table: bool,
-) -> Result<Vec<Ftlm>, Error> {
+) -> Result<Vec<ThermodynamicEstimate>, Error> {
     ftlm_within(
         h,
         space,
@@ -96,7 +100,7 @@ pub(super) fn ftlm_as(
         observables,
         opts,
         Run {
-            limits: Limits::new(opts.budget)?,
+            limits: MemoryLimits::new(opts.budget)?,
             table,
         },
     )
@@ -118,7 +122,7 @@ pub(super) fn ftlm_within(
     observables: &[Expr],
     opts: &FtlmOpts,
     run: Run,
-) -> Result<Vec<Ftlm>, Error> {
+) -> Result<Vec<ThermodynamicEstimate>, Error> {
     let Run { limits, table } = run;
     check_ftlm(opts, betas)?;
     check_blocks(blocks, "ftlm")?;
@@ -134,7 +138,7 @@ pub(super) fn ftlm_within(
     // the contributions of every start vector of every block, and the
     // records of the blocks
     let mut data: Vec<(usize, bool, Vec<Contribution>)> = Vec::with_capacity(blocks.len());
-    let mut held = Held {
+    let mut held = MemoryUsage {
         resident: 0,
         kept: size_of::<(usize, bool, Vec<Contribution>)>()
             .checked_mul(blocks.len())
@@ -145,7 +149,7 @@ pub(super) fn ftlm_within(
             &call,
             basis,
             b,
-            Progression {
+            SampleRange {
                 first: 0,
                 step: 1,
                 count: samples_of(basis.len(), opts.start, opts.samples),
@@ -178,19 +182,19 @@ mod tests {
     use crate::assembly::{Action, Allocations};
     use crate::blocks::{BlockBasis, Kind, Projection};
     use crate::dense::MatrixExt;
-    use crate::diagonalization::DiagOpts;
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, Factor, FactorId, Sector, Spin};
     use crate::operators::Elem;
-    use crate::sampling::Path;
+    use crate::sampling::BasisStorage;
     use crate::symmetry::{SymmetryMethod, Translation};
     use crate::thermal::ThermalState;
 
-    use super::super::ftlm_types::DISPATCHED;
+    use super::super::ftlm_plan::DISPATCHED;
     use crate::assembly::PARALLEL_ROWS;
     use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
+    use super::super::ftlm_contribute::contribution_bytes;
     use super::super::ftlm_tail::{ftlm_tail, tail_within};
-    use super::super::ftlm_types::contribution_bytes;
     use crate::assembly::{allocations, forget_allocations};
     use crate::budget::dense;
     use crate::dense::eigh;
@@ -243,7 +247,8 @@ mod tests {
             &opts,
         )
         .expect("ftlm");
-        let dense = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("dense");
+        let dense =
+            diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("dense");
         let dimension: f64 = blocks.iter().map(|basis| basis.sector().len() as f64).sum();
         for (found, &beta) in found.iter().zip(&betas) {
             let state = ThermalState::new(dense.clone(), beta).expect("thermal state");
@@ -470,7 +475,7 @@ mod tests {
         let handled = dispatched();
         assert_eq!(handled.len(), 7);
         for (dim, &(path, together)) in [1, 6, 15, 20, 15, 6, 1].iter().zip(&handled) {
-            assert_eq!(path, Path::Basis, "the block of {dim} states");
+            assert_eq!(path, BasisStorage::Basis, "the block of {dim} states");
             // never more at a time than the basis alone allowed
             assert!(together <= at_once(dim * dim * size_of::<Complex>(), one_at_a_time));
         }
@@ -500,7 +505,7 @@ mod tests {
             &opts,
         )
         .expect("ftlm");
-        let logarithm = |f: &Ftlm| f.partition.mean.ln() - f.beta * f.emin;
+        let logarithm = |f: &ThermodynamicEstimate| f.partition.mean.ln() - f.beta * f.emin;
         let derivative = -(logarithm(&found[2]) - logarithm(&found[0])) / (2.0 * step);
         // a conservative bar: the errors of the two ends, uncorrelated
         let error = (found[2].partition.error / found[2].partition.mean
@@ -659,7 +664,7 @@ mod tests {
 
     /// The path and the number of samples at a time of every block whose
     /// samples were started since the last `forget`.
-    fn dispatched() -> Vec<(Path, usize)> {
+    fn dispatched() -> Vec<(BasisStorage, usize)> {
         DISPATCHED.with(|dispatched| dispatched.borrow().clone())
     }
 
@@ -742,8 +747,8 @@ mod tests {
             krylov,
             ..FtlmOpts::default()
         };
-        let peak = sample_peak(&action, krylov, Path::Basis, 3, 2).expect("peak");
-        let limits = Limits {
+        let peak = sample_peak(&action, krylov, BasisStorage::Basis, 3, 2).expect("peak");
+        let limits = MemoryLimits {
             total: peak - 1,
             resident: DENSE_BUDGET,
         };
@@ -770,8 +775,8 @@ mod tests {
         );
         assert!(dispatched().is_empty());
 
-        let peak = sample_peak(&action, krylov, Path::Basis, 1, 0).expect("peak");
-        let limits = Limits {
+        let peak = sample_peak(&action, krylov, BasisStorage::Basis, 1, 0).expect("peak");
+        let limits = MemoryLimits {
             total: peak - 1,
             resident: DENSE_BUDGET,
         };
@@ -817,26 +822,26 @@ mod tests {
         let small = dense(krylov, krylov, EIGH_COPIES + 1);
         let vector = dim * size_of::<Complex>();
         assert_eq!(
-            sample_peak(&action, krylov, Path::Basis, 54, 2),
+            sample_peak(&action, krylov, BasisStorage::Basis, 54, 2),
             Some((krylov + 58) * vector + small)
         );
         assert_eq!(
-            sample_peak(&action, krylov, Path::Basis, 1, 0),
+            sample_peak(&action, krylov, BasisStorage::Basis, 1, 0),
             Some((krylov + 6) * vector + small)
         );
         assert_eq!(
-            sample_peak(&action, krylov, Path::Free, 54, 0),
+            sample_peak(&action, krylov, BasisStorage::Free, 54, 0),
             Some(5 * vector + small)
         );
         assert_eq!(
-            sample_peak(&action, krylov, Path::Free, 54, 2),
+            sample_peak(&action, krylov, BasisStorage::Free, 54, 2),
             Some(61 * vector + small)
         );
 
         let (basis, free) = (krylov * vector, 5 * vector);
-        assert_eq!(path(dim, krylov, 54, 0, basis), Ok(Path::Basis));
-        assert_eq!(path(dim, krylov, 54, 0, basis - 1), Ok(Path::Free));
-        assert_eq!(path(dim, krylov, 54, 0, free), Ok(Path::Free));
+        assert_eq!(path(dim, krylov, 54, 0, basis), Ok(BasisStorage::Basis));
+        assert_eq!(path(dim, krylov, 54, 0, basis - 1), Ok(BasisStorage::Free));
+        assert_eq!(path(dim, krylov, 54, 0, free), Ok(BasisStorage::Free));
         assert_eq!(
             path(dim, krylov, 54, 0, free - 1),
             Err(Error::CapacityExceeded {
@@ -858,7 +863,7 @@ mod tests {
         };
         forget();
         ftlm_as(&h, &space, &blocks, &[1.0], &[], &opts, true).expect("free");
-        assert_eq!(dispatched(), vec![(Path::Free, 1)]);
+        assert_eq!(dispatched(), vec![(BasisStorage::Free, 1)]);
         let opts = FtlmOpts {
             budget: free - 1,
             ..opts
@@ -890,7 +895,7 @@ mod tests {
         // the sparse matrices are the larger representations here
         assert!(table_bytes(&space, &h, sector) > h_rows + op_rows - 1);
         assert!(table_bytes(&space, &op, sector) > op_rows - 1);
-        let limits = Limits {
+        let limits = MemoryLimits {
             total: DENSE_BUDGET,
             resident: h_rows + op_rows - 1,
         };
@@ -956,7 +961,7 @@ mod tests {
             &[],
             &opts,
             Run {
-                limits: Limits {
+                limits: MemoryLimits {
                     total: record,
                     resident: DENSE_BUDGET,
                 },
@@ -970,7 +975,7 @@ mod tests {
             other => panic!("{other:?}"),
         };
         let kept = kept_bytes(2, opts.samples, 1, 0);
-        let limits = Limits {
+        let limits = MemoryLimits {
             total: kept + need - 1,
             resident: DENSE_BUDGET,
         };
@@ -1027,7 +1032,7 @@ mod tests {
             &[],
             &opts,
             Run {
-                limits: Limits {
+                limits: MemoryLimits {
                     total: record,
                     resident: DENSE_BUDGET,
                 },
@@ -1053,7 +1058,7 @@ mod tests {
             std::slice::from_ref(&many),
             &opts,
             Run {
-                limits: Limits {
+                limits: MemoryLimits {
                     total: 60_000,
                     resident: DENSE_BUDGET,
                 },
@@ -1095,7 +1100,7 @@ mod tests {
             ..FtlmOpts::default()
         };
         let betas: Vec<f64> = (0..54).map(|k| k as f64 / 10.0).collect();
-        let peak = sample_peak(&action, 20, Path::Basis, 54, 0).expect("peak");
+        let peak = sample_peak(&action, 20, BasisStorage::Basis, 54, 0).expect("peak");
         let kept = kept_bytes(blocks.len(), opts.samples, betas.len(), 0);
         let needed = table_bytes(&space, &h, blocks[0].sector()) + 2 * kept + peak;
         forget();
@@ -1107,7 +1112,7 @@ mod tests {
             &[],
             &opts,
             Run {
-                limits: Limits {
+                limits: MemoryLimits {
                     total: needed - 1,
                     resident: DENSE_BUDGET,
                 },
@@ -1131,7 +1136,7 @@ mod tests {
             &[],
             &opts,
             Run {
-                limits: Limits {
+                limits: MemoryLimits {
                     total: needed,
                     resident: DENSE_BUDGET,
                 },
@@ -1139,7 +1144,7 @@ mod tests {
             },
         )
         .expect("exactly enough");
-        assert_eq!(dispatched(), vec![(Path::Basis, 1)]);
+        assert_eq!(dispatched(), vec![(BasisStorage::Basis, 1)]);
     }
 
     /// The reduction checks its own allocations: the kept contributions,
@@ -1159,13 +1164,14 @@ mod tests {
             ..FtlmOpts::default()
         };
         let betas: Vec<f64> = (0..1000).map(|k| k as f64).collect();
-        let peak = sample_peak(&action, 1, Path::Basis, 1000, 0).expect("peak");
+        let peak = sample_peak(&action, 1, BasisStorage::Basis, 1000, 0).expect("peak");
         let kept = kept_bytes(blocks.len(), opts.samples, betas.len(), 0);
         let resident = table_bytes(&space, &h, blocks[0].sector());
         let samples = resident + 2 * kept + peak;
         let width = 3;
         let rows = opts.samples * (size_of::<Vec<f64>>() + 8 * width);
-        let reduction = kept + rows + width * width * 8 + betas.len() * size_of::<Ftlm>();
+        let reduction =
+            kept + rows + width * width * 8 + betas.len() * size_of::<ThermodynamicEstimate>();
         assert!(reduction > samples);
         forget();
         let err = ftlm_within(
@@ -1176,7 +1182,7 @@ mod tests {
             &[],
             &opts,
             Run {
-                limits: Limits {
+                limits: MemoryLimits {
                     total: reduction - 1,
                     resident: DENSE_BUDGET,
                 },
@@ -1253,7 +1259,7 @@ mod tests {
         forget();
         let found = ftlm_as(&h, &space, &blocks, &[2.0], &[], &opts, false).expect("rows");
         // one start vector at a time
-        assert_eq!(dispatched(), vec![(Path::Basis, 1)]);
+        assert_eq!(dispatched(), vec![(BasisStorage::Basis, 1)]);
         let (x, y) = (&table[0], &found[0]);
         within_relative(x.partition.mean, y.partition.mean, "Z");
         within_relative(x.energy.mean, y.energy.mean, "E");
@@ -1273,7 +1279,7 @@ mod tests {
             h,
             space,
             std::slice::from_ref(&reference),
-            &DiagOpts::default(),
+            &DiagonalizationOpts::default(),
         )
         .expect("dense");
         let evals = &dense.blocks()[0].evals;
@@ -1365,7 +1371,7 @@ mod tests {
     /// Whether every estimate of `a` is within `tolerance` of that of
     /// `b`, relatively: the means and the errors of the partition
     /// function, the energy, the entropy and the heat.
-    fn relatively(a: &Ftlm, b: &Ftlm, tolerance: f64) {
+    fn relatively(a: &ThermodynamicEstimate, b: &ThermodynamicEstimate, tolerance: f64) {
         let pairs = [
             ("the partition function", &a.partition, &b.partition),
             ("the energy", &a.energy, &b.energy),
@@ -1424,7 +1430,7 @@ mod tests {
             h,
             space,
             std::slice::from_ref(&reference),
-            &DiagOpts::default(),
+            &DiagonalizationOpts::default(),
         )
         .expect("dense");
         let state = ThermalState::new(dense, beta).expect("state");

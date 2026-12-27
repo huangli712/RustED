@@ -358,7 +358,7 @@ mod tests {
 
     use crate::blocks::Parity;
     use crate::dense::MatrixExt;
-    use crate::diagonalization::DiagOpts;
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, Factor, Sector, Space, Spin};
     use crate::krylov::{EigenMethod, EigensolverOpts};
     use crate::symmetry::{SymmetryMethod, Translation};
@@ -419,7 +419,8 @@ mod tests {
     #[test]
     fn an_empty_spectrum_is_rejected() {
         let (space, h) = hubbard(1, 0.0, 1.0, 0.0);
-        let diag = diagonalize(&h, &space, &[], &DiagOpts::default()).expect("no blocks");
+        let diag =
+            diagonalize(&h, &space, &[], &DiagonalizationOpts::default()).expect("no blocks");
         let err = ThermalState::new(diag, 1.0).expect_err("no state");
         assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
     }
@@ -433,8 +434,13 @@ mod tests {
         let (space, h) = hubbard(2, 0.5, 1.0, 0.5);
         let all = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
         let n = all.len();
-        let diag = diagonalize(&h, &space, std::slice::from_ref(&all), &DiagOpts::default())
-            .expect("diag");
+        let diag = diagonalize(
+            &h,
+            &space,
+            std::slice::from_ref(&all),
+            &DiagonalizationOpts::default(),
+        )
+        .expect("diag");
         let state = ThermalState::new(diag, 3.0).expect("thermal");
         let a = hermitian(n, false, &mut rng);
         let via_matrix = state.expectation_matrix(&all, &a).expect("matrix");
@@ -487,7 +493,8 @@ mod tests {
         let (space, h) = hubbard(3, 1.0, 4.0, 0.7);
         let mut rng = Xorshift64::new(2026_1205);
         let blocks = mixed_blocks(&space, &mut rng);
-        let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
+        let diag =
+            diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("diagonalize");
         let state = ThermalState::new(diag, 0.8).expect("thermal state");
         let ids = space.storage_order();
         let number = |id: FactorId| Expr::new(Complex::ONE, vec![Elem::Number(id)]);
@@ -840,7 +847,8 @@ mod tests {
             .ground_level(&h, 1e-8)
             .expect("a unique ground state");
         assert_eq!(level.states.len(), 1);
-        let dense = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("dense");
+        let dense =
+            diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("dense");
         let lowest = dense
             .blocks()
             .iter()
@@ -1090,7 +1098,8 @@ mod tests {
                 found.bound * found.z_kept
             );
             // the kept energies and weights are those of the thermal state
-            let spectrum = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("dense");
+            let spectrum =
+                diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("dense");
             let z = spectrum
                 .blocks()
                 .iter()

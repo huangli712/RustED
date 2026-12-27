@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/types.rs
+// File    : src/thermal/draw.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the record one start vector adds to the estimates of the
 //           low-temperature methods, and its size

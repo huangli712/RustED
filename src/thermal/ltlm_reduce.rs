@@ -8,13 +8,14 @@
 
 use std::mem::size_of;
 
-use crate::diagonalization::PartialThermalState;
+use crate::diagonalization::ThermalSpectrum;
 use crate::error::Error;
 use crate::sampling::SampleEstimate;
-use crate::thermal::Ftlm;
-use crate::thermal::ltlm_types::LtlmTaken;
+use crate::thermal::estimate::ThermodynamicEstimate;
+use crate::thermal::ltlm_block::LtlmBlock;
 
-use crate::sampling::{stratified, stratum_totals, uncountable};
+use crate::budget::uncountable;
+use crate::sampling::{stratified, stratum_totals};
 use crate::thermal::reduce::{quantities, rescaled};
 
 /// The rows and the share of the low states at every inverse temperature:
@@ -33,9 +34,9 @@ pub(super) fn reduce_ltlm(
     observables: usize,
     held: usize,
     limit: usize,
-    low: Option<&PartialThermalState>,
-    data: &[LtlmTaken],
-) -> Result<(Vec<Ftlm>, Vec<SampleEstimate>), Error> {
+    low: Option<&ThermalSpectrum>,
+    data: &[LtlmBlock],
+) -> Result<(Vec<ThermodynamicEstimate>, Vec<SampleEstimate>), Error> {
     // the reference energy: the lowest energy of the enumeration over
     // every block, the lowest Ritz value met without an enumeration
     let e_ref = low.map_or_else(
@@ -65,7 +66,7 @@ pub(super) fn reduce_ltlm(
     let rows = count.checked_mul(row).ok_or(uncountable(limit))?;
     let outputs = betas
         .len()
-        .checked_mul(size_of::<Ftlm>() + size_of::<SampleEstimate>())
+        .checked_mul(size_of::<ThermodynamicEstimate>() + size_of::<SampleEstimate>())
         .ok_or(uncountable(limit))?;
     let needed = held
         .checked_add(rows)
@@ -124,7 +125,7 @@ pub(super) fn reduce_ltlm(
             })
         };
         let values: Vec<SampleEstimate> = (0..observables).map(|o| estimate(4 + o)).collect();
-        results.push(Ftlm {
+        results.push(ThermodynamicEstimate {
             beta,
             emin: e_ref,
             partition: estimate(0),

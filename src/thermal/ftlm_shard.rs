@@ -11,17 +11,20 @@ use std::mem::size_of;
 use fir::parallel::Shard;
 
 use crate::blocks::BlockBasis;
+use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
-use crate::sampling::{Held, Kept, Limits, StartKind};
-use crate::thermal::ftlm_contribute::Whole;
-use crate::thermal::ftlm_types::{Contribution, FtlmCall, FtlmOpts, Progression};
+use crate::sampling::{Kept, StartKind};
+use crate::thermal::ftlm_contribute::{Contribution, Whole};
+use crate::thermal::ftlm_plan::{FtlmCall, SampleRange};
+use crate::thermal::ftlm_types::FtlmOpts;
 
 use crate::blocks::check_blocks;
-use crate::sampling::uncountable;
+use crate::budget::uncountable;
 use crate::thermal::ftlm_block::take_block_ftlm;
-use crate::thermal::ftlm_types::{check_ftlm, contribution_bytes};
+use crate::thermal::ftlm_contribute::contribution_bytes;
+use crate::thermal::ftlm_plan::check_ftlm;
 use crate::thermal::plan::samples_of;
 
 /// One start vector of a sharded estimate, as a part keeps it: the
@@ -131,7 +134,7 @@ pub fn ftlm_part(
             betas,
             observables,
             opts,
-            limits: Limits::new(opts.budget)?,
+            limits: MemoryLimits::new(opts.budget)?,
             table: true,
         },
         blocks,
@@ -175,12 +178,12 @@ fn part_within(
     // what the part holds from the start: its manifest, the records of
     // its blocks and its inverse temperatures
     let kept = size_of::<FtlmManifest>()
-        .checked_add(size_of::<(usize, Progression, Vec<Contribution>)>())
+        .checked_add(size_of::<(usize, SampleRange, Vec<Contribution>)>())
         .and_then(|n| n.checked_mul(blocks.len()))
         .and_then(|n| n.checked_add(betas.len().checked_mul(size_of::<f64>())?))
         .ok_or(uncountable(limits.total))?;
-    let mut data: Vec<(usize, Progression, Vec<Contribution>)> = Vec::with_capacity(blocks.len());
-    let mut held = Held { resident: 0, kept };
+    let mut data: Vec<(usize, SampleRange, Vec<Contribution>)> = Vec::with_capacity(blocks.len());
+    let mut held = MemoryUsage { resident: 0, kept };
     let mut whole = Whole {
         resident: 0,
         kept: size_of::<(usize, bool, Vec<Contribution>)>()
@@ -189,7 +192,7 @@ fn part_within(
     };
     let mut count = 0usize;
     for (b, basis) in blocks.iter().enumerate() {
-        let samples = Progression::of(b, manifest[b].count, shard);
+        let samples = SampleRange::of(b, manifest[b].count, shard);
         if samples.count > 0 {
             let (_, contributions) =
                 take_block_ftlm(call, basis, b, samples, &mut held, Some(&mut whole))?;
@@ -220,14 +223,14 @@ fn part_within(
         });
     }
     let mut samples = Vec::with_capacity(count);
-    for (b, progression, contributions) in data {
+    for (b, sample_range, contributions) in data {
         samples.extend(
             contributions
                 .into_iter()
                 .enumerate()
                 .map(|(k, contribution)| FtlmSample {
                     b,
-                    i: progression.at(k),
+                    i: sample_range.at(k),
                     contribution,
                 }),
         );
@@ -248,17 +251,17 @@ mod tests {
     use fir::complex::Complex;
     use fir::parallel::Shard;
 
+    use super::super::ftlm_plan::Run;
     use super::super::ftlm_tail::Tail;
-    use super::super::ftlm_types::Run;
     use crate::assembly::Action;
     use crate::blocks::BlockBasis;
-    use crate::diagonalization::DiagOpts;
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, FactorId, Sector, Spin};
     use crate::operators::Elem;
-    use crate::sampling::Path;
+    use crate::sampling::BasisStorage;
     use crate::symmetry::{SymmetryMethod, Translation};
 
-    use super::super::ftlm_types::DISPATCHED;
+    use super::super::ftlm_plan::DISPATCHED;
     use crate::assembly::PARALLEL_ROWS;
     use crate::budget::DENSE_BUDGET;
 
@@ -309,7 +312,8 @@ mod tests {
             }
         }
 
-        let dense = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("dense");
+        let dense =
+            diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("dense");
         let above: Vec<f64> = dense
             .blocks()
             .iter()
@@ -348,7 +352,7 @@ mod tests {
 
     /// The path and the number of samples at a time of every block whose
     /// samples were started since the last `forget`.
-    fn dispatched() -> Vec<(Path, usize)> {
+    fn dispatched() -> Vec<(BasisStorage, usize)> {
         DISPATCHED.with(|dispatched| dispatched.borrow().clone())
     }
 
@@ -407,12 +411,12 @@ mod tests {
         .expect("stored");
         assert_eq!(
             dispatched(),
-            vec![(Path::Basis, at_once(basis, DENSE_BUDGET))]
+            vec![(BasisStorage::Basis, at_once(basis, DENSE_BUDGET))]
         );
         forget();
         let found =
             ftlm_as(&h, &space, &blocks, &betas, &observables, &opts(free), true).expect("free");
-        assert_eq!(dispatched(), vec![(Path::Free, 1)]);
+        assert_eq!(dispatched(), vec![(BasisStorage::Free, 1)]);
         let relative = |a: f64, b: f64| assert!((a - b).abs() <= 1e-9 * a.abs(), "{a} against {b}");
         for (x, y) in stored.iter().zip(&found) {
             relative(x.partition.mean, y.partition.mean);
@@ -424,7 +428,8 @@ mod tests {
             }
         }
 
-        let dense = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("dense");
+        let dense =
+            diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("dense");
         let above = [0.5 * (dense.blocks()[0].evals[0] + dense.blocks()[0].evals[1])];
         let reference = (stored[2].emin, stored[2].partition.mean);
         let tail = Tail {
@@ -495,10 +500,10 @@ mod tests {
         let found = ftlm_as(&h, &space, &blocks, &betas, &observables, &opts, false).expect("rows");
         // through `over`: as many start vectors at a time as the budget
         // holds samples of the peak of one
-        let peak = sample_peak(&rows, 40, Path::Basis, 3, 2).expect("peak");
+        let peak = sample_peak(&rows, 40, BasisStorage::Basis, 3, 2).expect("peak");
         assert_eq!(
             dispatched(),
-            vec![(Path::Basis, at_once(peak, DENSE_BUDGET))]
+            vec![(BasisStorage::Basis, at_once(peak, DENSE_BUDGET))]
         );
         for (x, y) in table.iter().zip(&found) {
             within_relative(x.partition.mean, y.partition.mean, "Z");
@@ -509,7 +514,8 @@ mod tests {
 
         // the tail, its threshold halfway between the two lowest dense
         // levels, far from the Ritz values
-        let dense = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("dense");
+        let dense =
+            diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("dense");
         let above = [0.5 * (dense.blocks()[0].evals[0] + dense.blocks()[0].evals[1])];
         let reference = (table[2].emin, table[2].partition.mean);
         let tail = Tail {
@@ -739,7 +745,7 @@ mod tests {
         // the whole run before the second block: the records of the
         // blocks and the contributions of the first
         let before = records + 16 * per;
-        let limits = Limits {
+        let limits = MemoryLimits {
             total: before + table - 1,
             resident: DENSE_BUDGET,
         };
@@ -766,7 +772,7 @@ mod tests {
         // the second shard holds 8 of the 16 start vectors of the first
         // block: its own allowance before the second block holds the table
         let kept = (size_of::<FtlmManifest>()
-            + size_of::<(usize, Progression, Vec<Contribution>)>())
+            + size_of::<(usize, SampleRange, Vec<Contribution>)>())
             * two.len()
             + betas.len() * size_of::<f64>()
             + 8 * per;

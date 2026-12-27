@@ -12,24 +12,25 @@ use std::mem::size_of;
 use fir::complex::Complex;
 
 use crate::blocks::BlockBasis;
-use crate::diagonalization::PartialThermalState;
+use crate::budget::{MemoryLimits, MemoryUsage};
+use crate::diagonalization::ThermalSpectrum;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
-use crate::sampling::{Held, Limits};
-use crate::thermal::ltlm_types::{Ltlm, LtlmCall, LtlmOpts, LtlmTaken};
+use crate::thermal::ltlm_block::LtlmBlock;
+use crate::thermal::ltlm_types::{Ltlm, LtlmCall, LtlmOpts};
 use crate::thermal::plan::Temperatures;
 
 use crate::blocks::check_blocks;
+use crate::budget::uncountable;
 use crate::diagonalization::diagonalize_thermal;
-use crate::sampling::uncountable;
 use crate::thermal::ltlm_block::take_block_ltlm;
 use crate::thermal::ltlm_reduce::reduce_ltlm;
 use crate::thermal::ltlm_types::check_ltlm;
 
 /// The bytes of the eigenvectors of the low states of the enumeration,
 /// by the capacity of their allocations, saturated.
-fn vectors_of(low: &PartialThermalState) -> usize {
+fn vectors_of(low: &ThermalSpectrum) -> usize {
     let mut bytes = 0usize;
     for block in &low.blocks {
         bytes = bytes
@@ -115,7 +116,7 @@ pub fn ltlm(
 ) -> Result<Ltlm, Error> {
     check_ltlm(opts, betas)?;
     check_blocks(blocks, "ltlm")?;
-    let limits = Limits::new(opts.budget)?;
+    let limits = MemoryLimits::new(opts.budget)?;
     // the low states, enumerated once at the largest inverse temperature
     let low = if opts.max_states == 0 {
         None
@@ -145,14 +146,14 @@ pub fn ltlm(
     };
     // the records of the blocks and the eigenvectors of the low states
     // are kept for the whole call
-    let mut held = Held {
-        kept: size_of::<LtlmTaken>()
+    let mut held = MemoryUsage {
+        kept: size_of::<LtlmBlock>()
             .checked_mul(blocks.len())
             .and_then(|n| n.checked_add(low.as_ref().map_or(0, vectors_of)))
             .ok_or(uncountable(limits.total))?,
-        ..Held::default()
+        ..MemoryUsage::default()
     };
-    let mut data: Vec<LtlmTaken> = Vec::with_capacity(blocks.len());
+    let mut data: Vec<LtlmBlock> = Vec::with_capacity(blocks.len());
     for (b, basis) in blocks.iter().enumerate() {
         // the enumeration keeps one entry per block, in the order of the
         // list

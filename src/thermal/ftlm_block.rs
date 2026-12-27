@@ -9,16 +9,18 @@ use std::mem::size_of;
 
 use crate::assembly::Action;
 use crate::blocks::BlockBasis;
+use crate::budget::MemoryUsage;
 use crate::error::Error;
 use crate::operators::Expr;
-use crate::sampling::Held;
-use crate::thermal::ftlm_contribute::Whole;
-use crate::thermal::ftlm_types::{Contribution, FtlmCall, Progression};
+use crate::thermal::ftlm_contribute::{Contribution, Whole};
+use crate::thermal::ftlm_plan::{FtlmCall, SampleRange};
 
-use crate::sampling::{over, path, sample_peak, small_problem, uncountable};
-use crate::thermal::ftlm_contribute::contribute;
-use crate::thermal::ftlm_starts::uniform_or_basis_start;
-use crate::thermal::ftlm_types::{contribution_bytes, note};
+use crate::budget::uncountable;
+use crate::sampling::{
+    admit_samples, over, path, sample_peak, small_problem, uniform_or_basis_start,
+};
+use crate::thermal::ftlm_contribute::{contribute, contribution_bytes};
+use crate::thermal::ftlm_plan::note;
 
 /// The samples of the block `basis` at the position `b` of the complete
 /// list of the blocks, the `samples` of its start vectors: the operators
@@ -37,8 +39,8 @@ pub(super) fn take_block_ftlm(
     call: &FtlmCall<'_>,
     basis: &BlockBasis,
     b: usize,
-    samples: Progression,
-    held: &mut Held,
+    samples: SampleRange,
+    held: &mut MemoryUsage,
     mut whole: Option<&mut Whole>,
 ) -> Result<(usize, Vec<Contribution>), Error> {
     let FtlmCall {
@@ -99,7 +101,7 @@ pub(super) fn take_block_ftlm(
     let block = contribution_bytes(betas.len(), observables.len())
         .and_then(|per| per.checked_mul(count))
         .ok_or(uncountable(limits.total))?;
-    let at_once = held.admit(block, peak, opts.budget, limits)?;
+    let at_once = admit_samples(held, block, peak, opts.budget, limits)?;
     let start = |k: usize| uniform_or_basis_start(opts.start, dim, opts.seed, b, samples.at(k));
     let contributions = if action.rows_parallel() {
         // the product of the rows of the block takes the threads: the
@@ -170,13 +172,13 @@ mod tests {
     use crate::dense::MatrixExt;
     use crate::hilbert::Spin;
     use crate::operators::Elem;
-    use crate::sampling::{Path, StartKind};
+    use crate::sampling::{BasisStorage, StartKind};
     use crate::symmetry::SymmetryMethod;
 
     use super::super::ftlm::ftlm;
     use super::super::ftlm_contribute::contribute;
-    use super::super::ftlm_starts::{random_unit, uniform_or_basis_start};
     use crate::dense::eigh;
+    use crate::sampling::random_unit;
     use crate::symmetry::build_blocks;
     use crate::testing::{
         close_loosely, fock_blocks, hubbard, hubbard_ring, ring_symmetries, total_number,
@@ -376,7 +378,7 @@ mod tests {
                 .map(|i| uniform_or_basis_start(StartKind::Random, dim, 0x1234_5678, 0, i))
                 .collect();
             starts.extend((0..3).map(|i| uniform_or_basis_start(StartKind::Basis, dim, 0, 0, i)));
-            for path in [Path::Basis, Path::Free] {
+            for path in [BasisStorage::Basis, BasisStorage::Free] {
                 for (i, start) in starts.iter().enumerate() {
                     let a = contribute(
                         &online,

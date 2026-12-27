@@ -7,14 +7,31 @@
 //           shards holds
 //
 
+use std::mem::size_of;
+
 use fir::complex::Complex;
 
 use crate::assembly::Action;
+use crate::budget::MemoryLimits;
 use crate::error::Error;
-use crate::sampling::{Limits, Path};
-use crate::thermal::ftlm_types::Contribution;
+use crate::sampling::BasisStorage;
 
 use crate::krylov::{tridiagonalize, tridiagonalize_free};
+
+/// What one start vector `r` adds to the traces, per inverse
+/// temperature: `<r| e^{-beta (H - shift)} |r>`, the first two moments of
+/// the shifted energy and `<r| O e^{-beta (H - shift)} |r>` per
+/// observable, `shift` the lowest Ritz value of the vector.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Contribution {
+    /// The lowest Ritz value of the start vector.
+    pub(super) shift: f64,
+
+    /// The traces of one inverse temperature per row: the partition
+    /// function, the first and the second moment of the energy, then the
+    /// observables.
+    pub(super) rows: Vec<Vec<f64>>,
+}
 
 /// What the call without shards holds before the block under way of a
 /// shard: the records of the blocks and the contributions of the blocks
@@ -37,7 +54,7 @@ impl Whole {
     /// without shards sees them: by subtractions that stop at zero,
     /// since a call that could not hold what it holds already keeps no
     /// transition table.
-    pub(super) fn allowances(&self, limits: Limits) -> (usize, usize) {
+    pub(super) fn allowances(&self, limits: MemoryLimits) -> (usize, usize) {
         (
             limits
                 .total
@@ -45,6 +62,20 @@ impl Whole {
             limits.resident.saturating_sub(self.resident),
         )
     }
+}
+
+/// The bytes one start vector adds to the contributions kept for the
+/// reduction: its record and, per inverse temperature, the slot of a row
+/// and the row of `3 + observables` numbers.
+///
+/// Returns `None` when it does not fit a `usize`.
+pub(super) fn contribution_bytes(betas: usize, observables: usize) -> Option<usize> {
+    observables
+        .checked_add(3)?
+        .checked_mul(8)?
+        .checked_add(size_of::<Vec<f64>>())?
+        .checked_mul(betas)?
+        .checked_add(size_of::<Contribution>())
 }
 
 /// The contribution of the `start` vector of a block: the spectral
@@ -62,12 +93,12 @@ pub(super) fn contribute(
     start: &[Complex],
     krylov: usize,
     betas: &[f64],
-    path: Path,
+    path: BasisStorage,
 ) -> Result<Contribution, Error> {
     let dim = action.dim();
     let matvec = |x: &[Complex]| action.apply(x);
     match path {
-        Path::Basis => {
+        BasisStorage::Basis => {
             let space = tridiagonalize(dim, &matvec, start, krylov)?;
             let (values, weights) = space.spectral_measure()?;
             let shift = values[0];
@@ -104,7 +135,7 @@ pub(super) fn contribute(
                 .collect();
             Ok(Contribution { shift, rows })
         }
-        Path::Free => {
+        BasisStorage::Free => {
             // no exponential without an observable: `z`, `a` and `b`
             // need the spectral measure alone
             let space = tridiagonalize_free(dim, &matvec, start, krylov)?;

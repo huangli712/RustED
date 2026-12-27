@@ -9,9 +9,10 @@ use std::mem::size_of;
 
 use crate::error::Error;
 use crate::sampling::SampleEstimate;
-use crate::thermal::ftlm_types::{Contribution, Ftlm};
+use crate::thermal::estimate::ThermodynamicEstimate;
+use crate::thermal::ftlm_contribute::Contribution;
 
-use crate::sampling::uncountable;
+use crate::budget::uncountable;
 
 /// The samples of a run that was not cut, in the order of the blocks.
 pub(super) struct Data<'a>(pub(super) &'a [(usize, bool, Vec<Contribution>)]);
@@ -106,7 +107,7 @@ impl<'a> Source<'a> for Data<'a> {
 /// the exponentials shifted by `e_ref`, the traces those of `H` itself:
 /// every quantity with the standard error the covariance of the sums
 /// gives, by the first order.
-fn thermodynamics(beta: f64, e_ref: f64, sums: &Sums) -> Ftlm {
+fn thermodynamics(beta: f64, e_ref: f64, sums: &Sums) -> ThermodynamicEstimate {
     let total = &sums.total;
     let (z, a, b) = (total[0], total[1], total[2]);
     let width = total.len();
@@ -165,7 +166,7 @@ fn thermodynamics(beta: f64, e_ref: f64, sums: &Sums) -> Ftlm {
             }
         })
         .collect();
-    Ftlm {
+    ThermodynamicEstimate {
         beta,
         emin: e_ref,
         partition,
@@ -182,7 +183,7 @@ fn thermodynamics(beta: f64, e_ref: f64, sums: &Sums) -> Ftlm {
 /// bytes: the rows of one inverse temperature, `8` bytes a number, the
 /// list that holds them and the `extra` bytes of a sample beside its
 /// row, the covariance of `3 + observables` numbers squared and the
-/// outputs, one `Ftlm` an inverse temperature.
+/// outputs, one `ThermodynamicEstimate` an inverse temperature.
 ///
 /// # Errors
 /// Returns `Error::CapacityExceeded` for a byte count no `usize` can
@@ -210,7 +211,7 @@ pub(super) fn ftlm_reduction_bytes(
         })
         .and_then(|n| {
             betas
-                .checked_mul(size_of::<Ftlm>())
+                .checked_mul(size_of::<ThermodynamicEstimate>())
                 .and_then(|outputs| n.checked_add(outputs))
         })
         .ok_or(uncountable(limit))
@@ -236,7 +237,7 @@ pub(super) fn assemble(
     extra: usize,
     limit: usize,
     source: &mut dyn Source,
-) -> Result<Vec<Ftlm>, Error> {
+) -> Result<Vec<ThermodynamicEstimate>, Error> {
     let width = observables + 3;
     // the lowest Ritz value met, and the number of the samples
     let mut e_ref = f64::INFINITY;

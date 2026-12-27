@@ -5,7 +5,7 @@
 // Purpose : thermodynamic quantities and rescaled rows of the thermal estimators
 //
 
-use crate::thermal::types::Draw;
+use crate::thermal::draw::Draw;
 
 /// Every quantity of the totals `t` at the inverse temperature `beta`,
 /// the sums shifted by `e_ref`: the partition function, the energy, the

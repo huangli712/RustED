@@ -15,18 +15,48 @@ use fir::linalg::slice_dotc;
 
 use crate::assembly::Action;
 use crate::blocks::BlockBasis;
+use crate::budget::MemoryUsage;
 use crate::diagonalization::PartialBlock;
 use crate::error::Error;
 use crate::krylov::{Krylov, Product, Tridiagonal};
-use crate::sampling::{Held, Operators, Path};
-use crate::thermal::ltlm_types::{LowState, LtlmCall, LtlmTaken};
+use crate::sampling::{BasisStorage, Operators};
+use crate::thermal::draw::Draw;
+use crate::thermal::ltlm_types::LtlmCall;
 use crate::thermal::plan::{Plan, Temperatures};
-use crate::thermal::types::Draw;
 
 use crate::krylov::{tridiagonalize_deflated, tridiagonalize_free};
 use crate::sampling::gaussian_start;
 use crate::thermal::block::{admit_draws, draw_all, refused};
 use crate::vector::project;
+
+/// A low state of a block and what it adds to the numerators: its
+/// energy, `<v|H|v>`, `<v|H^2|v>` and `<v|O|v>` for every observable.
+pub(super) struct LowState {
+    /// The energy `E_b k`.
+    pub(super) energy: f64,
+
+    /// `<v|H|v>`.
+    pub(super) hamiltonian: f64,
+
+    /// `<v|H^2|v>`.
+    pub(super) square: f64,
+
+    /// `<v|O|v>` for every observable, in the order they are given.
+    pub(super) observables: Vec<f64>,
+}
+
+/// What a block adds to the sums: its low states, the number of its
+/// other states and what the start vectors taken among them add.
+pub(super) struct LtlmBlock {
+    /// The low states, in the order the enumeration kept them.
+    pub(super) kept: Vec<LowState>,
+
+    /// The states that are no low states, `D_b - M_b`.
+    pub(super) complement: usize,
+
+    /// The start vectors, in their order.
+    pub(super) draws: Vec<Draw>,
+}
 
 /// What the Krylov space of a start vector gives for its rows: the lowest
 /// Ritz value, the partition function of the start vector from the
@@ -112,7 +142,7 @@ fn draw_ltlm(
     start: &[Complex],
     krylov: usize,
     temperatures: &Temperatures<'_>,
-    path: Path,
+    path: BasisStorage,
 ) -> Result<Draw, Error> {
     let Temperatures { betas, halves: _ } = *temperatures;
     let dim = action.dim();
@@ -130,14 +160,14 @@ fn draw_ltlm(
         traces,
         psis,
     } = match path {
-        Path::Basis => {
+        BasisStorage::Basis => {
             let matvec = |x: &[Complex]| action.apply(x);
             from_basis(
                 &tridiagonalize_deflated(dim, &matvec, start, krylov, low)?,
                 temperatures,
             )?
         }
-        Path::Free => from_recurrence(
+        BasisStorage::Free => from_recurrence(
             &tridiagonalize_free(dim, &deflated, start, krylov)?,
             dim,
             &deflated,
@@ -178,8 +208,8 @@ pub(super) fn take_block_ltlm(
     low: Option<&PartialBlock>,
     b: usize,
     temperatures: &Temperatures<'_>,
-    held: &mut Held,
-) -> Result<LtlmTaken, Error> {
+    held: &mut MemoryUsage,
+) -> Result<LtlmBlock, Error> {
     let LtlmCall {
         h,
         space,
@@ -259,7 +289,7 @@ pub(super) fn take_block_ltlm(
         });
     // the operators of the block go with the block
     operators.release(held);
-    Ok(LtlmTaken {
+    Ok(LtlmBlock {
         kept,
         complement,
         draws,

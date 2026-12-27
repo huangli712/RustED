@@ -9,13 +9,15 @@
 //
 
 mod block;
+mod draw;
+mod estimate;
 mod ftlm;
 mod ftlm_block;
 mod ftlm_contribute;
 mod ftlm_merge;
+mod ftlm_plan;
 mod ftlm_reduce;
 mod ftlm_shard;
-mod ftlm_starts;
 mod ftlm_tail;
 mod ftlm_types;
 mod ltlm;
@@ -29,10 +31,10 @@ mod tpq;
 mod tpq_block;
 mod tpq_reduce;
 mod tpq_types;
-mod types;
 
+pub use estimate::ThermodynamicEstimate;
 pub use ftlm_shard::FtlmPart;
-pub use ftlm_types::{Ftlm, FtlmOpts};
+pub use ftlm_types::FtlmOpts;
 pub use ltlm_types::{Ltlm, LtlmOpts};
 pub use state::{ThermalState, TruncatedThermal};
 pub use tpq_types::{Tpq, TpqOpts, TpqState};

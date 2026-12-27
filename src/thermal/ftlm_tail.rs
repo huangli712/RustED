@@ -11,17 +11,21 @@ use fir::complex::Complex;
 
 use crate::assembly::Action;
 use crate::blocks::BlockBasis;
+use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
-use crate::sampling::{Held, Limits, Path, SampleEstimate, StartKind};
-use crate::thermal::ftlm_types::{FtlmOpts, Run};
+use crate::sampling::{BasisStorage, SampleEstimate, StartKind};
+use crate::thermal::ftlm_plan::Run;
+use crate::thermal::ftlm_types::FtlmOpts;
 
 use crate::blocks::check_blocks;
+use crate::budget::uncountable;
 use crate::krylov::{tridiagonalize, tridiagonalize_free};
-use crate::sampling::{over, path, sample_peak, small_problem, uncountable};
-use crate::thermal::ftlm_starts::uniform_or_basis_start;
-use crate::thermal::ftlm_types::{check_ftlm, note};
+use crate::sampling::{
+    admit_samples, over, path, sample_peak, small_problem, uniform_or_basis_start,
+};
+use crate::thermal::ftlm_plan::{check_ftlm, note};
 
 /// What `ftlm_tail` measures: the threshold of every block, the shift
 /// `e_ref` with the denominator `z_kept` of the enumeration the
@@ -46,7 +50,7 @@ pub(super) struct Tail<'a> {
 /// block applied through its transition table when it fits the budget,
 /// on the fly otherwise, one start vector at a time on a large block,
 /// with its standard error. `reference` is the shift `e_ref` and the
-/// denominator `z_kept`, those of the `PartialThermalState` the thresholds
+/// denominator `z_kept`, those of the `ThermalSpectrum` the thresholds
 /// come from: `above[p]` the largest eigenvalue the enumeration kept in
 /// the block `p`, or below its lowest one when it kept none. The
 /// comparison with the `bound` of the enumeration holds only when the
@@ -104,7 +108,7 @@ pub(super) fn tail_as(
         tail,
         opts,
         Run {
-            limits: Limits::new(opts.budget)?,
+            limits: MemoryLimits::new(opts.budget)?,
             table,
         },
     )
@@ -146,7 +150,7 @@ pub(super) fn tail_within(
             "ftlm_tail: the reference must be finite with a positive denominator".to_owned(),
         ));
     }
-    let mut held = Held::default();
+    let mut held = MemoryUsage::default();
     let mut total = 0.0f64;
     let mut variance = 0.0f64;
     for (b, (basis, &threshold)) in blocks.iter().zip(above).enumerate() {
@@ -171,7 +175,8 @@ pub(super) fn tail_within(
                 limit: limits.total,
             });
         }
-        let at_once = held.admit(
+        let at_once = admit_samples(
+            &held,
             count.checked_mul(8).ok_or(uncountable(limits.total))?,
             peak,
             opts.budget,
@@ -217,7 +222,7 @@ fn mass(
     action: &Action,
     start: &[Complex],
     krylov: usize,
-    path: Path,
+    path: BasisStorage,
     threshold: f64,
     e_ref: f64,
     beta: f64,
@@ -225,8 +230,10 @@ fn mass(
     let dim = action.dim();
     let matvec = |x: &[Complex]| action.apply(x);
     let (values, weights) = match path {
-        Path::Basis => tridiagonalize(dim, &matvec, start, krylov)?.spectral_measure()?,
-        Path::Free => tridiagonalize_free(dim, &matvec, start, krylov)?.spectral_measure()?,
+        BasisStorage::Basis => tridiagonalize(dim, &matvec, start, krylov)?.spectral_measure()?,
+        BasisStorage::Free => {
+            tridiagonalize_free(dim, &matvec, start, krylov)?.spectral_measure()?
+        }
     };
     Ok(values
         .iter()
@@ -244,7 +251,7 @@ mod tests {
     use crate::assembly::{Action, Allocations};
     use crate::blocks::BlockBasis;
 
-    use super::super::ftlm_types::DISPATCHED;
+    use super::super::ftlm_plan::DISPATCHED;
     use crate::budget::DENSE_BUDGET;
 
     use crate::assembly::{allocations, forget_allocations};
@@ -353,7 +360,7 @@ mod tests {
 
     /// The path and the number of samples at a time of every block whose
     /// samples were started since the last `forget`.
-    fn dispatched() -> Vec<(Path, usize)> {
+    fn dispatched() -> Vec<(BasisStorage, usize)> {
         DISPATCHED.with(|dispatched| dispatched.borrow().clone())
     }
 
@@ -378,9 +385,9 @@ mod tests {
             ..FtlmOpts::default()
         };
         let action = Action::hermitian(&space, &h, blocks[0].sector()).expect("action");
-        let peak = sample_peak(&action, 20, Path::Basis, 1, 0).expect("peak");
+        let peak = sample_peak(&action, 20, BasisStorage::Basis, 1, 0).expect("peak");
         let resident = table_bytes(&space, &h, blocks[0].sector());
-        let limits = Limits {
+        let limits = MemoryLimits {
             total: resident + 2 * 2 * 8 + peak,
             resident: DENSE_BUDGET,
         };
@@ -412,7 +419,7 @@ mod tests {
             tail,
             &opts,
             Run {
-                limits: Limits {
+                limits: MemoryLimits {
                     total: 0,
                     resident: DENSE_BUDGET,
                 },

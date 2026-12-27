@@ -7,12 +7,14 @@
 //
 
 use crate::assembly::Action;
+use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::error::Error;
-use crate::sampling::{Held, Limits, Path};
+use crate::sampling::BasisStorage;
 use crate::thermal::plan::Plan;
 
-use crate::sampling::{over, path, sample_peak, small_problem, uncountable};
-use crate::thermal::types::per_draw;
+use crate::budget::uncountable;
+use crate::sampling::{admit_samples, over, path, sample_peak, small_problem};
+use crate::thermal::draw::per_draw;
 
 /// The refusal of the observable `o` on the block `b`, reported for the
 /// `caller`: what is not a question of memory is reported as an input
@@ -37,14 +39,14 @@ pub(super) fn refused(caller: &str, o: usize, b: usize, error: Error) -> Error {
 /// # Errors
 /// Returns the errors of `small_problem` and `path`,
 /// `Error::CapacityExceeded` for a peak beyond the limits or a number of
-/// records that cannot be counted, and the errors of `Held::admit`.
+/// records that cannot be counted, and the errors of `admit_samples`.
 pub(super) fn admit_draws(
-    held: &mut Held,
+    held: &mut MemoryUsage,
     action: &Action,
     plan: Plan,
     budget: usize,
-    limits: Limits,
-) -> Result<(Path, usize, usize), Error> {
+    limits: MemoryLimits,
+) -> Result<(BasisStorage, usize, usize), Error> {
     let Plan {
         dim,
         krylov,
@@ -65,7 +67,7 @@ pub(super) fn admit_draws(
     let records = per_draw(betas, observables)
         .and_then(|per| per.checked_mul(samples))
         .ok_or(uncountable(limits.total))?;
-    let at_once = held.admit(records, peak, budget, limits)?;
+    let at_once = admit_samples(held, records, peak, budget, limits)?;
     Ok((path, at_once, records))
 }
 

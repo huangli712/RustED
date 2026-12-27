@@ -15,17 +15,35 @@ use fir::linalg::{slice_dotc, slice_normalize};
 
 use crate::assembly::Action;
 use crate::blocks::BlockBasis;
+use crate::budget::MemoryUsage;
 use crate::error::Error;
 use crate::krylov::{Krylov, Product, Tridiagonal};
-use crate::sampling::{Held, Operators, Path, StartKind};
+use crate::sampling::{BasisStorage, Operators, StartKind};
+use crate::thermal::draw::Draw;
 use crate::thermal::plan::{Plan, Temperatures};
-use crate::thermal::tpq_types::{TpqCall, TpqState, TpqTaken};
-use crate::thermal::types::Draw;
+use crate::thermal::tpq_types::{TpqCall, TpqState};
 
 use crate::krylov::{tridiagonalize, tridiagonalize_free};
 use crate::sampling::gaussian_start;
 use crate::thermal::block::{admit_draws, draw_all, refused};
 use crate::thermal::plan::samples_of;
+
+/// What a block adds to the sums: its start vectors and, for the one
+/// kept, its states.
+pub(super) struct TpqBlock {
+    /// The position of the block in the list given.
+    pub(super) b: usize,
+
+    /// The states of the block, `D_b`.
+    pub(super) dim: usize,
+
+    /// What the start vectors add, in their order.
+    pub(super) draws: Vec<Draw>,
+
+    /// The states of the kept start vector at every inverse temperature,
+    /// in their order.
+    pub(super) states: Option<Vec<TpqState>>,
+}
 
 /// The spectral measure of a Krylov space: the Ritz values and the
 /// weights, whose sum is the squared norm of the start vector.
@@ -108,7 +126,7 @@ fn draw_tpq(
     start: &[Complex],
     krylov: usize,
     temperatures: &Temperatures<'_>,
-    path: Path,
+    path: BasisStorage,
     keep: bool,
 ) -> Result<(Draw, Option<Vec<TpqState>>), Error> {
     let Temperatures { betas, halves } = *temperatures;
@@ -117,12 +135,12 @@ fn draw_tpq(
     // the vectors `|v_r>` are for the observables and for the kept state
     let needed = keep || !ops.is_empty();
     let ((values, weights), psis) = match path {
-        Path::Basis => on_basis(
+        BasisStorage::Basis => on_basis(
             &tridiagonalize(dim, &matvec, start, krylov)?,
             needed,
             halves,
         )?,
-        Path::Free => without_basis(
+        BasisStorage::Free => without_basis(
             &tridiagonalize_free(dim, &matvec, start, krylov)?,
             needed,
             dim,
@@ -180,8 +198,8 @@ pub(super) fn take_block_tpq(
     b: usize,
     kept: Option<usize>,
     temperatures: &Temperatures<'_>,
-    held: &mut Held,
-) -> Result<TpqTaken, Error> {
+    held: &mut MemoryUsage,
+) -> Result<TpqBlock, Error> {
     let TpqCall {
         h,
         space,
@@ -250,7 +268,7 @@ pub(super) fn take_block_tpq(
         .fold(0usize, usize::saturating_add);
     // the operators of the block go with the block
     operators.release(held);
-    Ok(TpqTaken {
+    Ok(TpqBlock {
         b,
         dim,
         draws,

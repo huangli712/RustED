@@ -10,10 +10,32 @@ use std::mem::size_of;
 
 use crate::error::Error;
 use crate::sampling::SampleEstimate;
-use crate::thermal::tpq_types::{Row, TpqTaken};
+use crate::thermal::tpq_block::TpqBlock;
 
-use crate::sampling::{stratified, stratum_totals, uncountable};
+use crate::budget::uncountable;
+use crate::sampling::{stratified, stratum_totals};
 use crate::thermal::reduce::{quantities, rescaled};
+
+/// The estimates at one inverse temperature.
+pub(super) struct ThermodynamicRow {
+    /// `Z e^{beta E_0}`.
+    pub(super) partition: SampleEstimate,
+
+    /// `U`.
+    pub(super) energy: SampleEstimate,
+
+    /// `F`.
+    pub(super) free: SampleEstimate,
+
+    /// `S`.
+    pub(super) entropy: SampleEstimate,
+
+    /// `C`.
+    pub(super) heat: SampleEstimate,
+
+    /// `<O>` of every observable.
+    pub(super) observables: Vec<SampleEstimate>,
+}
 
 /// The estimates at every inverse temperature: the reference energy
 /// `E_0`, the lowest Ritz value met; the sums of every block rescaled to
@@ -33,8 +55,8 @@ pub(super) fn reduce_tpq(
     held: usize,
     limit: usize,
     sampled: bool,
-    data: &[TpqTaken],
-) -> Result<Vec<Row>, Error> {
+    data: &[TpqBlock],
+) -> Result<Vec<ThermodynamicRow>, Error> {
     let e_0 = data
         .iter()
         .flat_map(|block| &block.draws)
@@ -97,7 +119,7 @@ pub(super) fn reduce_tpq(
             error: variances[q].sqrt(),
         };
         let expectations: Vec<SampleEstimate> = (0..observables).map(|o| estimate(4 + o)).collect();
-        found.push(Row {
+        found.push(ThermodynamicRow {
             partition: estimate(0),
             energy: estimate(1),
             free: SampleEstimate {

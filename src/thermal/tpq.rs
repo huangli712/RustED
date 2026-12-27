@@ -10,15 +10,17 @@
 use std::mem::size_of;
 
 use crate::blocks::BlockBasis;
+use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
-use crate::sampling::{Held, Limits, StartKind};
+use crate::sampling::StartKind;
 use crate::thermal::plan::Temperatures;
-use crate::thermal::tpq_types::{Tpq, TpqCall, TpqOpts, TpqTaken};
+use crate::thermal::tpq_block::TpqBlock;
+use crate::thermal::tpq_types::{Tpq, TpqCall, TpqOpts};
 
 use crate::blocks::check_blocks;
-use crate::sampling::uncountable;
+use crate::budget::uncountable;
 use crate::thermal::plan::samples_of;
 use crate::thermal::tpq_block::take_block_tpq;
 use crate::thermal::tpq_reduce::reduce_tpq;
@@ -125,7 +127,7 @@ pub fn canonical_tpq(
     check_tpq(opts, betas)?;
     let kept = kept_of(opts, blocks)?;
     check_blocks(blocks, "canonical_tpq")?;
-    let limits = Limits::new(opts.budget)?;
+    let limits = MemoryLimits::new(opts.budget)?;
     let halves: Vec<f64> = betas.iter().map(|beta| beta / 2.0).collect();
     let temperatures = Temperatures {
         betas,
@@ -139,13 +141,13 @@ pub fn canonical_tpq(
         limits,
     };
     // the records of the blocks are kept for the whole call
-    let mut held = Held {
-        kept: size_of::<TpqTaken>()
+    let mut held = MemoryUsage {
+        kept: size_of::<TpqBlock>()
             .checked_mul(blocks.len())
             .ok_or(uncountable(limits.total))?,
-        ..Held::default()
+        ..MemoryUsage::default()
     };
-    let mut data: Vec<TpqTaken> = Vec::with_capacity(blocks.len());
+    let mut data: Vec<TpqBlock> = Vec::with_capacity(blocks.len());
     for (b, basis) in blocks.iter().enumerate() {
         let kept = kept.filter(|&(k, _)| k == b).map(|(_, r)| r);
         data.push(take_block_tpq(

@@ -2,17 +2,17 @@
 // Project : RustED (风荷)
 // File    : src/thermal/tpq_types.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the options, the result and the per-block records of the
-//           canonical thermal pure quantum states
+// Purpose : the options, result and call inputs of the canonical
+//           thermal pure quantum states
 //
 
 use fir::complex::Complex;
 
+use crate::budget::MemoryLimits;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
-use crate::sampling::{Limits, SampleEstimate, StartKind};
-use crate::thermal::types::Draw;
+use crate::sampling::{SampleEstimate, StartKind};
 
 use crate::budget::VECTOR_BUDGET;
 
@@ -112,44 +112,6 @@ pub struct Tpq {
     pub states: Vec<TpqState>,
 }
 
-/// The estimates at one inverse temperature.
-pub(super) struct Row {
-    /// `Z e^{beta E_0}`.
-    pub(super) partition: SampleEstimate,
-
-    /// `U`.
-    pub(super) energy: SampleEstimate,
-
-    /// `F`.
-    pub(super) free: SampleEstimate,
-
-    /// `S`.
-    pub(super) entropy: SampleEstimate,
-
-    /// `C`.
-    pub(super) heat: SampleEstimate,
-
-    /// `<O>` of every observable.
-    pub(super) observables: Vec<SampleEstimate>,
-}
-
-/// What a block adds to the sums: its start vectors and, for the one
-/// kept, its states.
-pub(super) struct TpqTaken {
-    /// The position of the block in the list given.
-    pub(super) b: usize,
-
-    /// The states of the block, `D_b`.
-    pub(super) dim: usize,
-
-    /// What the start vectors add, in their order.
-    pub(super) draws: Vec<Draw>,
-
-    /// The states of the kept start vector at every inverse temperature,
-    /// in their order.
-    pub(super) states: Option<Vec<TpqState>>,
-}
-
 /// The inputs of a call as its blocks are taken one by one.
 #[derive(Clone, Copy)]
 pub(super) struct TpqCall<'a> {
@@ -166,7 +128,7 @@ pub(super) struct TpqCall<'a> {
     pub(super) opts: &'a TpqOpts,
 
     /// The limits of the whole call.
-    pub(super) limits: Limits,
+    pub(super) limits: MemoryLimits,
 }
 
 /// Reject unusable options and inverse temperatures.

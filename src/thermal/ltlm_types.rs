@@ -2,18 +2,18 @@
 // Project : RustED (风荷)
 // File    : src/thermal/ltlm_types.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the options, the result and the per-block records of the
+// Purpose : the options, result and call inputs of the
 //           low-temperature Lanczos method
 //
 
-use crate::diagonalization::PartialThermalState;
+use crate::budget::MemoryLimits;
+use crate::diagonalization::ThermalSpectrum;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::krylov::EigensolverOpts;
 use crate::operators::Expr;
-use crate::sampling::{Limits, SampleEstimate};
-use crate::thermal::Ftlm;
-use crate::thermal::types::Draw;
+use crate::sampling::SampleEstimate;
+use crate::thermal::estimate::ThermodynamicEstimate;
 
 use crate::budget::VECTOR_BUDGET;
 
@@ -79,45 +79,16 @@ pub struct Ltlm {
     /// The low states the exact part is built on, with what
     /// `diagonalize_thermal` reports of the enumeration; `None` when
     /// `max_states` is `0`.
-    pub low: Option<PartialThermalState>,
+    pub low: Option<ThermalSpectrum>,
 
     /// The estimate at every inverse temperature, in the order given: the
     /// rows of `ftlm`, `emin` the reference energy `E_ref`.
-    pub results: Vec<Ftlm>,
+    pub results: Vec<ThermodynamicEstimate>,
 
     /// The share of the low states in the partition function at every
     /// inverse temperature, `sum_b sum_k w_b k / Z`, with its standard
     /// error; zero when `max_states` is `0`.
     pub kept: Vec<SampleEstimate>,
-}
-
-/// A low state of a block and what it adds to the numerators: its
-/// energy, `<v|H|v>`, `<v|H^2|v>` and `<v|O|v>` for every observable.
-pub(super) struct LowState {
-    /// The energy `E_b k`.
-    pub(super) energy: f64,
-
-    /// `<v|H|v>`.
-    pub(super) hamiltonian: f64,
-
-    /// `<v|H^2|v>`.
-    pub(super) square: f64,
-
-    /// `<v|O|v>` for every observable, in the order they are given.
-    pub(super) observables: Vec<f64>,
-}
-
-/// What a block adds to the sums: its low states, the number of its
-/// other states and what the start vectors taken among them add.
-pub(super) struct LtlmTaken {
-    /// The low states, in the order the enumeration kept them.
-    pub(super) kept: Vec<LowState>,
-
-    /// The states that are no low states, `D_b - M_b`.
-    pub(super) complement: usize,
-
-    /// The start vectors, in their order.
-    pub(super) draws: Vec<Draw>,
 }
 
 /// The inputs of a call as its blocks are taken one by one.
@@ -136,7 +107,7 @@ pub(super) struct LtlmCall<'a> {
     pub(super) opts: &'a LtlmOpts,
 
     /// The limits of the whole call.
-    pub(super) limits: Limits,
+    pub(super) limits: MemoryLimits,
 }
 
 /// Reject unusable options and inverse temperatures.
