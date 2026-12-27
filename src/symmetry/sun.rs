@@ -6,19 +6,19 @@
 //           SU(N)
 //
 
-use crate::dense::MatrixExt;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::basis::{FactorId, Sector, Space};
 use crate::blocks::Projection;
+use crate::dense::MatrixExt;
 use crate::error::Error;
+use crate::hilbert::{FactorId, Sector, Space};
 use crate::symmetry::highest::{Block, SuNMember, SuNOrbital};
 
 use crate::budget::DENSE_BUDGET;
 
+use crate::assembly::to_dense;
 use crate::budget::{dense, ensure};
-use crate::ops::to_dense;
 use crate::symmetry::highest::{generator, modes_of, weight};
 
 /// The irreducible bases of Fock sectors under the orbital SU(N), the
@@ -236,16 +236,16 @@ impl SuN {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dense::MatrixExt;
 
     use fir::math::max_abs_diff;
 
-    use crate::basis::{Charge, Factor, Spin};
-
-    use crate::dense::eigh;
-    use crate::models::{KanamoriParams, Model, kanamori_cluster};
+    use crate::dense::MatrixExt;
+    use crate::hilbert::{Charge, Factor, Spin};
+    use crate::models::{KanamoriParams, Model};
 
     use super::super::highest::weyl;
+    use crate::dense::eigh;
+    use crate::models::kanamori_cluster;
 
     /// The space of `n` spinful orbitals, the modes `2 a + s`.
     fn spinful(n: usize) -> (Space, Vec<SuNOrbital>) {

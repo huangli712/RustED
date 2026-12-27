@@ -6,15 +6,15 @@
 //           a symmetry alone
 //
 
-use crate::dense::MatrixExt;
-use fir::math::max_abs;
-
 use fir::linalg::DenseMat;
 
-use crate::basis::{Sector, Space};
+use fir::math::max_abs;
+
 use crate::blocks::BlockBasis;
+use crate::dense::MatrixExt;
 use crate::error::Error;
-use crate::ops::Expr;
+use crate::hilbert::{Sector, Space};
+use crate::operators::Expr;
 
 use crate::blocks::check_blocks;
 
@@ -88,8 +88,8 @@ mod tests {
 
     use fir::math::max_abs_diff_real;
 
-    use crate::basis::{Charge, Sector};
     use crate::blocks::BlockBasis;
+    use crate::hilbert::{Charge, Sector};
     use crate::symmetry::SymmetryMethod;
 
     use crate::models::hubbard_cluster;

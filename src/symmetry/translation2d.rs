@@ -11,9 +11,9 @@ use fir::complex::Complex;
 
 use fir::combinatorics::lcm;
 
-use crate::basis::{Factor, FactorId, Sector, Space, State};
 use crate::blocks::{Kind, Orbit2, Orbit2Basis, Projection};
 use crate::error::Error;
+use crate::hilbert::{Factor, FactorId, Sector, Space, State};
 
 use crate::symmetry::translation::shift;
 
@@ -347,20 +347,21 @@ impl Translation2D {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dense::MatrixExt;
 
     use fir::linalg::DenseMat;
-    use fir::math::{max_abs_diff, max_abs_diff_real};
     use fir::rng::{Rng, Xorshift64};
 
-    use crate::basis::{Charge, Spin};
+    use fir::math::{max_abs_diff, max_abs_diff_real};
+
+    use crate::assembly::Action;
     use crate::blocks::BlockBasis;
+    use crate::dense::MatrixExt;
+    use crate::hilbert::{Charge, Spin};
     use crate::models::{Hopping, Lattice};
-    use crate::ops::Action;
-    use crate::testing::{square, translations};
 
     use crate::dense::eigh;
     use crate::models::{hubbard_lattice, hubbard_peierls};
+    use crate::testing::{square, translations};
 
     /// The largest distance of two matrices of the same shape.
     fn distance(a: &DenseMat, b: &DenseMat) -> f64 {

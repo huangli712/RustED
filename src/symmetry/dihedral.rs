@@ -6,17 +6,16 @@
 //           Fock sector and their invariant subspaces
 //
 
-use crate::dense::MatrixExt;
 use std::f64::consts::FRAC_1_SQRT_2;
-
-use crate::symmetry::Translation;
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::basis::{FactorId, Sector, Space};
 use crate::blocks::Projection;
+use crate::dense::MatrixExt;
 use crate::error::Error;
+use crate::hilbert::{FactorId, Sector, Space};
+use crate::symmetry::Translation;
 
 use crate::dense::eigh;
 
@@ -263,12 +262,13 @@ impl DihedralGroup {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dense::MatrixExt;
 
     use std::f64::consts::{FRAC_1_SQRT_2, TAU};
 
-    use crate::basis::{Charge, State};
     use crate::blocks::BlockBasis;
+    use crate::dense::MatrixExt;
+    use crate::hilbert::{Charge, State};
+
     use crate::testing::{agree, hubbard_ring, spectrum};
 
     /// The rotation by one site of the modes of a ring of `sites`

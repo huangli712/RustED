@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, HashSet};
 
 use fir::complex::Complex;
 
-use crate::basis::{Factor, FactorId, Space, State};
 use crate::error::Error;
+use crate::hilbert::{Factor, FactorId, Space, State};
 
 /// The amplitudes whose squared norm falls below this value are
 /// dropped.

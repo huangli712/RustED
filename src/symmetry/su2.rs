@@ -11,15 +11,15 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::basis::{Factor, FactorId, Sector, Space, State};
 use crate::blocks::{BlockBasis, Projection};
 use crate::error::Error;
-
+use crate::hilbert::{Factor, FactorId, Sector, Space, State};
 use crate::symmetry::coupling::{Multiplet, Object};
 use crate::symmetry::types::{Su2Member, Su2Unit};
 
-use crate::symmetry::coupling::{class_by, class_of, couple, fuse, occupations};
-use crate::symmetry::coupling::{ordering_sign, prefixes, ranks, twice_sz_of};
+use crate::symmetry::coupling::{
+    class_by, class_of, couple, fuse, occupations, ordering_sign, prefixes, ranks, twice_sz_of,
+};
 
 /// The coupled basis of one sector.
 #[derive(Clone, Debug)]
@@ -556,7 +556,6 @@ fn blocks_of(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dense::MatrixExt;
 
     use std::collections::BTreeMap;
 
@@ -564,15 +563,15 @@ mod tests {
 
     use fir::testing::is_close_complex;
 
-    use crate::basis::{Charge, Spin};
+    use super::super::types::{Su2Member, Su2Unit};
+    use crate::dense::MatrixExt;
+    use crate::hilbert::{Charge, Spin};
     use crate::models::Model;
-    use crate::ops::{Elem, Expr, Term};
+    use crate::operators::{Elem, Expr, Term};
 
+    use crate::assembly::apply_term;
     use crate::dense::eigh;
     use crate::models::hubbard_chain;
-    use crate::ops::apply_term;
-
-    use super::super::types::{Su2Member, Su2Unit};
 
     /// The space of `n` fermion pairs and the pairs: the modes of a
     /// pair are adjacent, or all the spin-up modes come before all the

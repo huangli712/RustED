@@ -6,17 +6,19 @@
 //           involution, and the check of the time reversal
 //
 
-use crate::dense::MatrixExt;
 use std::collections::BTreeMap;
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::basis::{FactorId, Sector, Space};
 use crate::blocks::{BlockBasis, Projection};
+use crate::dense::MatrixExt;
 use crate::error::Error;
-use crate::ops::{Elem, Expr, Term};
-use crate::symmetry::{Su2, Symmetries, TimeReversal, Z2};
+use crate::hilbert::{FactorId, Sector, Space};
+use crate::operators::{Elem, Expr, Term};
+use crate::symmetry::{Su2, Symmetries, TimeReversal};
+
+use crate::symmetry::Z2;
 
 use crate::dense::eigh;
 use crate::symmetry::combinations::{basis_of, carried};

@@ -11,9 +11,9 @@ use fir::complex::Complex;
 
 use fir::combinatorics::lcm;
 
-use crate::basis::{Factor, FactorId, Sector, Space, State};
 use crate::blocks::{Kind, Orbit, OrbitBasis, Projection};
 use crate::error::Error;
+use crate::hilbert::{Factor, FactorId, Sector, Space, State};
 
 /// The translation of the fermionic modes on a Fock sector, a
 /// permutation of the modes that generates a cyclic group, and the
@@ -299,19 +299,19 @@ pub(super) fn shift(space: &Space, target: &[usize], state: State) -> (State, Co
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dense::MatrixExt;
-
-    use fir::linalg::DenseMat;
 
     use std::f64::consts::{FRAC_1_SQRT_2, TAU};
 
-    use crate::basis::{Charge, Spin};
+    use fir::linalg::DenseMat;
+
     use crate::blocks::BlockBasis;
+    use crate::dense::MatrixExt;
+    use crate::hilbert::{Charge, Spin};
     use crate::models::Model;
-    use crate::testing::{agree, spectrum};
 
     use crate::dense::eigh;
     use crate::models::hubbard_cluster;
+    use crate::testing::{agree, spectrum};
 
     /// A ring of `sites` Hubbard sites with the nearest-neighbour
     /// hopping `t`, the interaction `u` and the chemical potential `mu`.

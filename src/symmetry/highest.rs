@@ -6,21 +6,21 @@
 //           irreducible bases of a sector
 //
 
-use crate::dense::MatrixExt;
 use std::collections::BTreeMap;
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::basis::{Factor, FactorId, Sector, Space, State};
+use crate::dense::MatrixExt;
 use crate::error::Error;
-use crate::ops::{Elem, Expr, Term};
+use crate::hilbert::{Factor, FactorId, Sector, Space, State};
+use crate::operators::{Elem, Expr, Term};
 
 use crate::budget::DENSE_BUDGET;
 
+use crate::assembly::to_dense;
 use crate::budget::{dense, ensure};
 use crate::dense::eigh;
-use crate::ops::to_dense;
 
 /// The amplitudes whose squared norm falls below this fraction of the
 /// squared norm of the vector they are the remainder of are rounding.

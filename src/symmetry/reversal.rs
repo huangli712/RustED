@@ -8,10 +8,11 @@
 
 use fir::complex::Complex;
 
-use crate::basis::{Factor, FactorId, Sector, Space, State};
+use crate::assembly::Action;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::ops::{Action, Expr};
+use crate::hilbert::{Factor, FactorId, Sector, Space, State};
+use crate::operators::Expr;
 
 /// The time reversal `T = U K` of the states of a sector, `K` the complex
 /// conjugation: on the fermions
@@ -311,11 +312,11 @@ mod tests {
 
     use fir::rng::{Rng, Xorshift64};
 
-    use crate::basis::{Charge, Spin};
+    use crate::hilbert::{Charge, Spin};
     use crate::models::{Exchange, Lattice};
-    use crate::testing::{flux_ring, pairs, reversal, sector};
 
     use crate::models::heisenberg_lattice;
+    use crate::testing::{flux_ring, pairs, reversal, sector};
 
     /// Whether `found` is refused with an `InvalidInput` of the time
     /// reversal: the message starts with `start` and carries `fragment`.

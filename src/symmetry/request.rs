@@ -5,8 +5,8 @@
 // Purpose : the request of build_blocks: the symmetry methods and the symmetries given
 //
 
-use crate::basis::FactorId;
-use crate::ops::Expr;
+use crate::hilbert::FactorId;
+use crate::operators::Expr;
 use crate::symmetry::highest::SuNOrbital;
 
 /// A symmetry method: a way of cutting the Hilbert space into blocks.

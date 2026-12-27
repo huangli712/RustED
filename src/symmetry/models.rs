@@ -8,8 +8,8 @@
 
 use fir::complex::Complex;
 
-use crate::basis::FactorId;
-use crate::ops::{Elem, Expr, Term};
+use crate::hilbert::FactorId;
+use crate::operators::{Elem, Expr, Term};
 
 /// The factors of the spin inversion `exp(-i pi S_x)` exchanging the
 /// modes of each pair `(up, down)`: per pair the projectors onto the

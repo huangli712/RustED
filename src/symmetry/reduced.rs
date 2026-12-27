@@ -15,10 +15,9 @@ use std::f64::consts::SQRT_2;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::basis::{Factor, FactorId};
 use crate::error::Error;
-use crate::ops::Elem;
-
+use crate::hilbert::{Factor, FactorId};
+use crate::operators::Elem;
 use crate::symmetry::su2::Su2;
 use crate::symmetry::types::Su2Member;
 
@@ -385,10 +384,10 @@ mod tests {
 
     use std::f64::consts::FRAC_1_SQRT_2;
 
-    use crate::basis::{Charge, Sector, Space, Spin};
     use crate::blocks::BlockBasis;
+    use crate::hilbert::{Charge, Sector, Space, Spin};
     use crate::models::{KanamoriParams, Model};
-    use crate::ops::Expr;
+    use crate::operators::Expr;
     use crate::symmetry::types::Su2Unit;
 
     use crate::atomic::clebsch_gordan;

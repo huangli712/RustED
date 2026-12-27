@@ -6,8 +6,8 @@
 //           SU(2) multiplet and the options of the automatic partition
 //
 
-use crate::basis::{FactorId, State};
-use crate::ops::Expr;
+use crate::hilbert::{FactorId, State};
+use crate::operators::Expr;
 
 /// A spin object of a free coupling tree, `Su2::with_tree`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

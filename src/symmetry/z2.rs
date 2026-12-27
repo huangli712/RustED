@@ -8,16 +8,16 @@
 
 use fir::complex::Complex;
 
-use crate::basis::{Sector, Space, State};
 use crate::blocks::{ImageBasis, Kind, Parity, Projection};
 use crate::error::Error;
-use crate::ops::Expr;
+use crate::hilbert::{Sector, Space, State};
+use crate::operators::Expr;
 
 use crate::budget::DENSE_BUDGET;
 
+use crate::assembly::apply_term;
 use crate::blocks::{columns, filled};
 use crate::budget::{dense, ensure};
-use crate::ops::apply_term;
 
 /// Tolerance on the phases of a symmetry.
 const PHASE_TOLERANCE: f64 = 1e-12;
@@ -217,19 +217,18 @@ impl Z2 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dense::MatrixExt;
 
     use fir::linalg::DenseMat;
 
-    use crate::basis::{Charge, Factor, FactorId, Space, Spin};
     use crate::blocks::{BlockBasis, Kind};
+    use crate::dense::MatrixExt;
     use crate::diagonalization::{DiagOpts, Diagonalized};
-    use crate::ops::{Elem, Expr};
-
-    use crate::diagonalization::diagonalize;
-    use crate::models::hubbard_chain;
+    use crate::hilbert::{Charge, Factor, FactorId, Space, Spin};
+    use crate::operators::{Elem, Expr};
 
     use super::super::models::{particle_hole, spin_inversion};
+    use crate::diagonalization::diagonalize;
+    use crate::models::hubbard_chain;
 
     /// The eigenspaces of the symmetry of `h` on `sector` have the
     /// dimensions `(D +/- tr R) / 2`, an empty one giving the empty

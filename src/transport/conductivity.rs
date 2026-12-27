@@ -13,11 +13,12 @@ use fir::complex::Complex;
 
 use fir::linalg::slice_dotc;
 
-use crate::basis::Space;
+use crate::assembly::Action;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
+use crate::hilbert::Space;
 use crate::lineshape::Broadening;
-use crate::ops::{Action, Expr};
+use crate::operators::Expr;
 use crate::sampling::{Call, Engine, Held, Limits, Places};
 use crate::transport::types::{Drude, Transport, TransportOpts};
 
@@ -436,21 +437,21 @@ fn on_block<'a>(
 mod tests {
     use super::*;
 
-    use fir::math::grid;
     use fir::parallel::Shard;
 
-    use crate::basis::{Charge, FactorId, Sector};
+    use fir::math::grid;
+
     use crate::diagonalization::DiagOpts;
+    use crate::hilbert::{Charge, FactorId, Sector};
     use crate::krylov::EigensolverOpts;
     use crate::models::{Hopping, Lattice, Model};
-    use crate::ops::Elem;
-    use crate::testing::spinless;
+    use crate::operators::Elem;
+    use crate::transport::types::{Transport, TransportOpts};
 
     use crate::diagonalization::diagonalize;
-    use crate::models::{bond_kinetic, hubbard_lattice, hubbard_peierls, lattice_current};
-    use crate::testing::{agree_real, fock_blocks, strong};
-
-    use crate::transport::types::{Transport, TransportOpts};
+    use crate::models::{hubbard_lattice, hubbard_peierls};
+    use crate::testing::{agree_real, fock_blocks, spinless, strong};
+    use crate::transport::{bond_kinetic, lattice_current};
 
     /// The reference of the script for the ring of six spinless
     /// fermions at zero temperature, `t = -1`: `<tau>`, `S`, `D_opt`,

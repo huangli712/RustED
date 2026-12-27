@@ -11,13 +11,13 @@ use std::collections::HashMap;
 use fir::combinatorics::DisjointSets;
 use fir::complex::Complex;
 
-use crate::basis::{Factor, FactorId, Sector, Space, State};
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::ops::{Elem, Expr};
+use crate::hilbert::{Factor, FactorId, Sector, Space, State};
+use crate::operators::{Elem, Expr};
 use crate::symmetry::types::PartitionOpts;
 
-use crate::ops::apply_term;
+use crate::assembly::apply_term;
 
 /// A partition of the states of Fock sectors into subspaces.
 #[derive(Clone, Debug)]
@@ -363,17 +363,17 @@ mod tests {
 
     use fir::rng::{Rng, Xorshift64};
 
-    use crate::basis::{Charge, Spin};
-    use crate::diagonalization::DiagOpts;
-    use crate::models::{KanamoriParams, Model};
-    use crate::ops::Term;
-
-    use crate::diagonalization::diagonalize;
-    use crate::models::{hubbard_atom, hubbard_chain, hubbard_dimer, kanamori_cluster};
-    use crate::ops::{apply_elem, occupation};
-    use crate::testing::spectrum;
-
     use super::super::types::PartitionOpts;
+    use crate::diagonalization::DiagOpts;
+    use crate::hilbert::{Charge, Spin};
+    use crate::models::{KanamoriParams, Model};
+    use crate::operators::Term;
+
+    use crate::assembly::apply_elem;
+    use crate::diagonalization::diagonalize;
+    use crate::hilbert::occupation;
+    use crate::models::{hubbard_atom, hubbard_chain, hubbard_dimer, kanamori_cluster};
+    use crate::testing::spectrum;
 
     /// The particle-number sectors of the modes of the model.
     fn particle_sectors(model: &Model) -> Vec<Sector> {

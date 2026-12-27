@@ -6,23 +6,25 @@
 //           methods, built by the pipeline the table is verified with
 //
 
-use crate::dense::MatrixExt;
 use std::ops::Range;
 
 use fir::linalg::DenseMat;
 
-use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::blocks::{BlockBasis, Parity, Projection};
+use crate::dense::MatrixExt;
 use crate::error::Error;
-use crate::ops::Expr;
-use crate::symmetry::{DihedralGroup, PartitionOpts, Su2, SuN, Symmetries, SymmetryMethod};
-use crate::symmetry::{Translation, Translation2D, Z2};
+use crate::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
+use crate::operators::Expr;
+use crate::symmetry::{
+    DihedralGroup, PartitionOpts, Su2, SuN, Symmetries, SymmetryMethod, Translation, Translation2D,
+};
 
-use crate::symmetry::autopartition;
-use crate::symmetry::lookup_symmetry_combination;
+use crate::symmetry::Z2;
+
 use crate::symmetry::resolve::{
     check_reversal, multiplets, resolved_by_involution, resolved_by_spin,
 };
+use crate::symmetry::{autopartition, lookup_symmetry_combination};
 
 /// The blocks of the `methods` on the `space` with the `symmetries`,
 /// the pipeline the table is verified with. The Fock sectors of the
@@ -287,10 +289,10 @@ mod tests {
 
     use fir::complex::Complex;
 
-    use crate::basis::{Charge, Sector, Spin};
     use crate::blocks::{BlockBasis, Kind};
+    use crate::hilbert::{Charge, Sector, Spin};
     use crate::models::{KanamoriParams, Lattice, Model};
-    use crate::ops::{Elem, Term};
+    use crate::operators::{Elem, Term};
     use crate::symmetry::SuNOrbital;
 
     use crate::symmetry::SYMMETRY_COMBINATIONS;
