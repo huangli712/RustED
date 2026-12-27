@@ -1,12 +1,10 @@
 //
 // Project : RustED (风荷)
-// File    : src/realtime/layout.rs
+// File    : src/realtime/block_layout.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the layout of the blocks of a space and checks of the
 //           operator matrices
 //
-
-use std::sync::OnceLock;
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
@@ -14,7 +12,6 @@ use fir::linalg::DenseMat;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::hilbert::{Sector, Space, State};
-use crate::operators::Expr;
 
 use crate::blocks::check_blocks;
 
@@ -61,7 +58,7 @@ impl Layout {
     /// block that is not a Fock sector or for blocks that overlap or
     /// leave states out.
     pub(super) fn new(blocks: &[BlockBasis], space: &Space) -> Result<Layout, Error> {
-        check_blocks(blocks, "OperatorEvolution")?;
+        check_blocks(space, blocks, "OperatorEvolution")?;
         if blocks
             .iter()
             .any(|block| matches!(block, BlockBasis::Projected(_)))
@@ -87,8 +84,8 @@ impl Layout {
     /// Returns `Error::InvalidInput` for a block without a state, for no
     /// block at all, for a block listed twice and for blocks whose
     /// parents overlap.
-    pub(super) fn on(blocks: &[BlockBasis]) -> Result<Layout, Error> {
-        check_blocks(blocks, "OperatorEvolution")?;
+    pub(super) fn on(blocks: &[BlockBasis], space: &Space) -> Result<Layout, Error> {
+        check_blocks(space, blocks, "OperatorEvolution")?;
         let layout = Self::gathered(blocks);
         if layout.blocks.is_empty() {
             return Err(Error::InvalidInput(
@@ -114,10 +111,7 @@ impl Layout {
         let mut homes: Vec<usize> = Vec::with_capacity(kept.len());
         for block in &kept {
             let sector = block.sector();
-            let home = match sectors
-                .iter()
-                .position(|done| done.states() == sector.states())
-            {
+            let home = match sectors.iter().position(|done| done == sector) {
                 Some(home) => home,
                 None => {
                     sectors.push(sector.clone());
@@ -168,8 +162,8 @@ impl Layout {
     }
 
     /// The sector of the union of the parents.
-    pub(super) fn sector(&self) -> Sector {
-        Sector::from_sorted(self.union.clone())
+    pub(super) fn sector(&self, space: &Space) -> Sector {
+        Sector::from_sorted(space, self.union.clone())
     }
 
     /// Whether every block is a Fock block, its own parent: a matrix on
@@ -238,13 +232,6 @@ impl Layout {
 /// Whether two of the non-empty `blocks` are the same block.
 fn twice(blocks: &[BlockBasis]) -> bool {
     (0..blocks.len()).any(|p| (p + 1..blocks.len()).any(|q| blocks[p] == blocks[q]))
-}
-
-/// The operator that is zero everywhere, through which the lift and the
-/// restriction of a block are reached without acting.
-pub(super) fn nothing() -> &'static Expr {
-    static NOTHING: OnceLock<Expr> = OnceLock::new();
-    NOTHING.get_or_init(|| Expr::from_terms(Vec::new()))
 }
 
 /// Whether `a` and `b` are the same matrix within `SAME_MATRIX`.

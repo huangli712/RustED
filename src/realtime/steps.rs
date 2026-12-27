@@ -13,11 +13,11 @@ use fir::linalg::DenseMat;
 
 use crate::dense::MatrixExt;
 use crate::error::Error;
-use crate::realtime::layout::Layout;
+use crate::realtime::block_layout::Layout;
 
 use crate::budget::dense;
 use crate::dense::eigh;
-use crate::realtime::layout::{check_matrix, same_matrix};
+use crate::realtime::block_layout::{check_matrix, same_matrix};
 
 /// The Hamiltonian of a step on the blocks of a layout.
 pub(super) enum Step {

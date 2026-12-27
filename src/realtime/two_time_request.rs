@@ -53,7 +53,7 @@ pub enum TwoTimeStart<'a> {
     /// a Fock sector: every kept eigenstate with its Boltzmann weight
     /// over the kept ones. The omitted weight is at most the `bound` the
     /// result reports, a conditional estimate; `cutoff` and `max_states`
-    /// are the rules of the enumeration and `lanczos` the options of its
+    /// are the rules of the enumeration and `eigensolver` the options of its
     /// searches. With `cutoff = 0` and `max_states = usize::MAX` every
     /// state is kept and the initial state is the thermal one.
     Low {
@@ -70,8 +70,8 @@ pub enum TwoTimeStart<'a> {
         /// the first of the block.
         max_states: usize,
 
-        /// The options of the Lanczos searches.
-        lanczos: EigensolverOpts,
+        /// The options of the eigenpair searches.
+        eigensolver: EigensolverOpts,
     },
 
     /// The states given with their weights: one pure state, or a mixture

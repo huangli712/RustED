@@ -2,61 +2,15 @@
 // Project : RustED (风荷)
 // File    : src/realtime/lift.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the lift of a projected block to its parent sector and the
-//           operator blocks read on the projected blocks
+// Purpose : projected operator blocks and residuals on the union of their parents
 //
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 use fir::sparse::Csr;
 
-use crate::assembly::Action;
 use crate::error::Error;
-use crate::hilbert::Space;
-use crate::realtime::layout::Layout;
-
-use crate::realtime::layout::nothing;
-
-/// The lift and the restriction of the blocks of a layout, through which
-/// an operator is read between them from its action on the union.
-pub(super) struct Lift<'a> {
-    /// The zero operator on every block, which carries the lift and the
-    /// restriction of the basis of its block.
-    actions: Vec<Action<'a>>,
-}
-
-impl<'a> Lift<'a> {
-    /// The lift and the restriction of the blocks of the `layout`.
-    ///
-    /// # Errors
-    /// Returns the errors of `Action::on_block` for the zero operator.
-    pub(super) fn new(space: &Space, layout: &'a Layout) -> Result<Lift<'a>, Error> {
-        let actions = layout
-            .blocks
-            .iter()
-            .map(|block| Action::on_block(space, nothing(), block, false))
-            .collect::<Result<_, Error>>()?;
-        Ok(Lift { actions })
-    }
-
-    /// The vector `x` of the block `p` lifted to the states of its
-    /// parent.
-    ///
-    /// # Errors
-    /// Returns the errors of `Action::lift`.
-    pub(super) fn lift(&self, p: usize, x: &[Complex]) -> Result<Vec<Complex>, Error> {
-        self.actions[p].lift(x)
-    }
-
-    /// The vector `z` of the states of the parent of the block `p`
-    /// restricted to the block.
-    ///
-    /// # Errors
-    /// Returns the errors of `Action::restrict`.
-    pub(super) fn restrict(&self, p: usize, z: &[Complex]) -> Result<Vec<Complex>, Error> {
-        self.actions[p].restrict(z)
-    }
-}
+use crate::realtime::block_layout::Layout;
 
 /// The blocks of the operator whose sparse matrices from the parents to
 /// the union are in `on`, read from the block `q` one basis vector at a
@@ -69,10 +23,9 @@ impl<'a> Lift<'a> {
 /// residual above `LEFT`.
 ///
 /// # Errors
-/// Returns the errors of `Lift::lift` and `Lift::restrict`.
+/// Returns the errors of `BlockBasis::lift` and `BlockBasis::restrict`.
 pub(super) fn read(
     layout: &Layout,
-    lift: &Lift<'_>,
     on: &[Csr],
     q: usize,
     diagonal: bool,
@@ -87,7 +40,7 @@ pub(super) fn read(
         let mut unit = vec![Complex::ZERO; width];
         unit[j] = Complex::ONE;
         // the image on the union of a basis vector of `q`
-        let lifted = lift.lift(q, &unit)?;
+        let lifted = layout.blocks[q].lift(&unit)?;
         let image = on[layout.homes[q]].mat_vec(&lifted);
         // what of the image lies in no block
         let mut back = vec![Complex::ZERO; image.len()];
@@ -96,11 +49,11 @@ pub(super) fn read(
                 .iter()
                 .map(|&position| image[position])
                 .collect();
-            let part = lift.restrict(*p, &states)?;
+            let part = layout.blocks[*p].restrict(&states)?;
             for (i, &z) in part.iter().enumerate() {
                 block.set(i, j, z);
             }
-            let again = lift.lift(*p, &part)?;
+            let again = layout.blocks[*p].lift(&part)?;
             for (&position, &z) in layout.parents[*p].iter().zip(&again) {
                 back[position] += z;
             }

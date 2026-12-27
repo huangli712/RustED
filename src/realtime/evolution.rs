@@ -16,18 +16,17 @@ use crate::dense::MatrixExt;
 use crate::error::Error;
 use crate::hilbert::{FactorId, Sector, Space};
 use crate::operators::{Elem, Expr};
+use crate::realtime::block_layout::Layout;
 use crate::realtime::history::{History, Stored};
-use crate::realtime::layout::Layout;
-use crate::realtime::lift::Lift;
+use crate::realtime::operator_request::{OperatorEvolutionOpts, TrackSpec};
 use crate::realtime::preparation::{self, PreparedEvolution};
-use crate::realtime::request::{OperatorEvolutionOpts, TrackSpec};
 use crate::realtime::steps::{Carrier, Propagator, Step, Steps};
 
 use crate::budget::ensure;
 use crate::dense::eigh;
+use crate::realtime::block_layout::check_finite;
 use crate::realtime::history::two_time;
-use crate::realtime::layout::check_finite;
-use crate::realtime::preparation::check_time;
+use crate::realtime::preparation::check_inputs;
 use crate::realtime::steps::{carried, propagator};
 
 /// The piecewise-constant evolution `h_steps[k]` of the thermal state
@@ -138,9 +137,10 @@ impl OperatorEvolution {
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` when `h0` is not block-diagonal
-    /// on the blocks, `dt` or `beta` is not valid, the parents of the
-    /// blocks overlap, an operator leaves the blocks or a step mixes
-    /// projected blocks, `Error::CapacityExceeded` when the stored
+    /// on the blocks, `dt` or `beta` is not valid, a mode is not a
+    /// fermion, the parents of the blocks overlap, an operator leaves
+    /// the blocks or a step mixes projected blocks,
+    /// `Error::CapacityExceeded` when the stored
     /// operators or the distinct steps exceed the budget, and the errors
     /// of `Expr::assemble`, `Expr::transitions` and `eigh`.
     pub fn piecewise(
@@ -164,7 +164,6 @@ impl OperatorEvolution {
     /// Returns `Error::InvalidInput` for no stride or for steps that are
     /// not a whole number of strides, and the errors of
     /// `OperatorEvolution::piecewise`.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn strided(
         h0: &Expr,
         h_steps: &[Expr],
@@ -174,14 +173,14 @@ impl OperatorEvolution {
         opts: &OperatorEvolutionOpts,
         stride: usize,
     ) -> Result<OperatorEvolution, Error> {
-        check_time(opts, h_steps.len())?;
+        check_inputs(opts, h_steps.len(), space, tracked.modes)?;
         if stride == 0 || !h_steps.len().is_multiple_of(stride) {
             return Err(Error::InvalidInput(
                 "OperatorEvolution: the steps must be a whole number of strides".to_owned(),
             ));
         }
-        let layout = Layout::on(blocks)?;
-        let union = layout.sector();
+        let layout = Layout::on(blocks, space)?;
+        let union = layout.sector(space);
         let modes: Vec<Expr> = tracked
             .modes
             .iter()
@@ -217,10 +216,8 @@ impl OperatorEvolution {
             )?;
             Self::evolve(&layout, prepared, tracked.modes, opts, true, stride)
         } else {
-            let lift = Lift::new(space, &layout)?;
-            let prepared = preparation::projected(
-                h0, h_steps, &operators, space, &union, &layout, &lift, opts.dt,
-            )?;
+            let prepared =
+                preparation::projected(h0, h_steps, &operators, space, &union, &layout, opts.dt)?;
             Self::evolve(&layout, prepared, tracked.modes, opts, true, stride)
         }
     }
@@ -234,7 +231,7 @@ impl OperatorEvolution {
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for a matrix of the wrong shape or
-    /// with a non-finite element or `dt` or `beta` not valid,
+    /// with a non-finite element, a non-fermionic mode or invalid `dt` or `beta`,
     /// `Error::CapacityExceeded` when the stored operators or the distinct
     /// steps exceed the budget, and the errors of `Expr::assemble` and `eigh`.
     pub fn piecewise_matrices(
@@ -258,7 +255,7 @@ impl OperatorEvolution {
         tracked: TrackSpec<DenseMat>,
         opts: &OperatorEvolutionOpts,
     ) -> Result<OperatorEvolution, Error> {
-        check_time(opts, nsteps)?;
+        check_inputs(opts, nsteps, space, tracked.modes)?;
         let all = Sector::new(space, &[])?;
         let layout = Layout::new(std::slice::from_ref(&BlockBasis::Fock(all.clone())), space)?;
         let mut operators = preparation::operators(space, &all, tracked.modes)?;
@@ -575,7 +572,7 @@ mod tests {
 
     use fir::rng::{Rng, Xorshift64};
 
-    use super::super::request::{OperatorEvolutionOpts, TrackSpec};
+    use super::super::operator_request::{OperatorEvolutionOpts, TrackSpec};
     use crate::blocks::Projection;
     use crate::dense::MatrixExt;
     use crate::hilbert::{Charge, Factor, Spin};
@@ -1164,6 +1161,60 @@ mod tests {
             .map(|b| b.nrows() * b.ncols() * size_of::<Complex>())
             .sum();
         assert_eq!(evo.history_bytes(), stored);
+    }
+
+    #[test]
+    fn boson_observables_are_not_fermion_modes() {
+        let space = Space::new(vec![
+            Factor::Boson {
+                site: 0,
+                orbital: 0,
+                n_max: 2,
+            },
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Up,
+            },
+            Factor::Spin { site: 0, s2: 1 },
+        ])
+        .expect("space");
+        let blocks = [BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"))];
+        let (boson, fermion) = (FactorId::new(0), FactorId::new(1));
+        let h = Expr::new(Complex::ONE, vec![Elem::Number(boson)]);
+        let b = Expr::new(Complex::ONE, vec![Elem::Annihilate(boson)]);
+        let opts = OperatorEvolutionOpts::new(0.1, 0.0);
+        let matrix = whole(&space, &h);
+        let observable = whole(&space, &b);
+        let run = |modes: &[FactorId]| {
+            let expressions = TrackSpec {
+                modes,
+                observables: std::slice::from_ref(&b),
+            };
+            let matrices = TrackSpec {
+                modes,
+                observables: std::slice::from_ref(&observable),
+            };
+            [
+                OperatorEvolution::piecewise(&h, &[], &space, &blocks, expressions, &opts),
+                OperatorEvolution::piecewise_matrices(&matrix, &[], &space, matrices, &opts),
+            ]
+        };
+        for result in run(&[fermion]) {
+            let evolution = result.expect("boson observable and fermion mode");
+            let number = evolution
+                .correlator(&[(0, 0, true), (0, 0, false)])
+                .expect("b^dag b");
+            assert!((number - Complex::ONE).abs() < 1e-13);
+        }
+        for id in [boson, FactorId::new(2), FactorId::new(3)] {
+            for result in run(&[fermion, id]) {
+                assert!(matches!(
+                    result,
+                    Err(Error::InvalidInput(message)) if message == format!("OperatorEvolution: the mode {} is not a fermion", id.index())
+                ));
+            }
+        }
     }
 
     /// Invalid inputs are rejected: an untracked mode, a time index or

@@ -10,9 +10,10 @@ use std::f64::consts::PI;
 use fir::complex::Complex;
 
 use crate::error::Error;
-use crate::hilbert::{Factor, FactorId, Spin};
 use crate::models::lattice::{Bond, Lattice};
 use crate::operators::{Elem, Expr, Term};
+
+use crate::models::fermions::at;
 
 /// The hopping of a lattice model by shells of distance, and the flux
 /// through the lattice.
@@ -34,46 +35,12 @@ pub struct Hopping {
 
 /// A hopping over one bond: from the site `from` to the site `to`, with
 /// its amplitude, its phase and the displacement of the bond.
-pub(super) struct Step {
+pub(super) struct BondHop {
     pub(super) from: usize,
     pub(super) to: usize,
     pub(super) amplitude: f64,
     pub(super) phase: f64,
     pub(super) vector: [f64; 3],
-}
-
-/// The factors of `sites` sites with one mode of each spin, the mode
-/// `2 * site + spin`.
-pub(super) fn fermions(sites: usize) -> Vec<Factor> {
-    (0..2 * sites)
-        .map(|index| Factor::Fermion {
-            site: index / 2,
-            orbital: 0,
-            spin: if index % 2 == 0 { Spin::Up } else { Spin::Down },
-        })
-        .collect()
-}
-
-/// The mode of the spin `spin` on the site `site`, the spin `0` up and
-/// `1` down.
-pub(super) fn at(site: usize, spin: usize) -> FactorId {
-    FactorId::new(2 * site + spin)
-}
-
-/// The terms of `- mu N` over the `sites` sites.
-pub(super) fn chemical_potential(sites: usize, mu: f64) -> Vec<Term> {
-    let mut terms = Vec::new();
-    if mu != 0.0 {
-        for site in 0..sites {
-            for spin in 0..2 {
-                terms.push(Term::new(
-                    Complex::from(-mu),
-                    vec![Elem::Number(at(site, spin))],
-                ));
-            }
-        }
-    }
-    terms
 }
 
 /// The extent of the lattice along the axis `axis`: one more than the
@@ -181,7 +148,7 @@ pub(super) fn steps(
     name: &str,
     axis: usize,
     a: f64,
-) -> Result<Vec<Step>, Error> {
+) -> Result<Vec<BondHop>, Error> {
     if axis >= 3 {
         return Err(Error::InvalidInput(format!(
             "{name}: the axis {axis} is not one of the three axes"
@@ -201,7 +168,7 @@ pub(super) fn steps(
             } else {
                 0.0
             };
-            out.push(Step {
+            out.push(BondHop {
                 from: bond.from,
                 to: bond.to,
                 amplitude: hopping.t[shell],
@@ -272,6 +239,7 @@ mod tests {
 
     use crate::hilbert::{Charge, Sector, Space};
 
+    use crate::models::fermions::fermions;
     use crate::models::hubbard_peierls;
     use crate::testing::{deviation, hamiltonian_block, hermiticity};
     use crate::transport::{bond_kinetic, lattice_current};

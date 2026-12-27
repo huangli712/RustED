@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/realtime/request.rs
+// File    : src/realtime/operator_request.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the request of an evolution: the options and the tracked operators
 //

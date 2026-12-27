@@ -13,14 +13,13 @@ use fir::sparse::Csr;
 use crate::error::Error;
 use crate::hilbert::{FactorId, Sector, Space};
 use crate::operators::{Elem, Expr};
-use crate::realtime::layout::Layout;
-use crate::realtime::lift::Lift;
-use crate::realtime::request::OperatorEvolutionOpts;
+use crate::realtime::block_layout::Layout;
+use crate::realtime::operator_request::OperatorEvolutionOpts;
 use crate::realtime::steps::{Step, Steps};
 
-use crate::realtime::layout::LEFT;
+use crate::realtime::block_layout::LEFT;
 
-use crate::realtime::layout::check_matrix;
+use crate::realtime::block_layout::check_matrix;
 use crate::realtime::lift::read;
 
 /// A tracked operator on the blocks of a layout.
@@ -50,8 +49,13 @@ pub(super) struct PreparedEvolution<F> {
     pub(super) steps: Steps<F>,
 }
 
-/// Refuse a width of step or an inverse temperature that cannot be.
-pub(super) fn check_time(opts: &OperatorEvolutionOpts, nsteps: usize) -> Result<(), Error> {
+/// Check the step width, inverse temperature and fermionic modes before assembly.
+pub(super) fn check_inputs(
+    opts: &OperatorEvolutionOpts,
+    nsteps: usize,
+    space: &Space,
+    modes: &[FactorId],
+) -> Result<(), Error> {
     let (dt, beta) = (opts.dt, opts.beta);
     if !dt.is_finite() || (nsteps > 0 && dt <= 0.0) {
         return Err(Error::InvalidInput(format!(
@@ -62,6 +66,9 @@ pub(super) fn check_time(opts: &OperatorEvolutionOpts, nsteps: usize) -> Result<
         return Err(Error::InvalidInput(format!(
             "OperatorEvolution: beta must be finite and non-negative, got {beta}"
         )));
+    }
+    for &mode in modes {
+        space.check_fermion(mode, "OperatorEvolution")?;
     }
     Ok(())
 }
@@ -131,9 +138,7 @@ pub(super) fn dense(
 /// `h_steps` and the tracked `operators` between the blocks of the
 /// `layout`, one of them projected: every operator is a sparse
 /// matrix from each parent of the blocks to the `union` of them,
-/// read between the blocks through the `lift` and the restriction
-/// of the layout, and must keep the blocks.
-#[allow(clippy::too_many_arguments)]
+/// read through the bases of the blocks, and must keep the blocks.
 pub(super) fn projected(
     h0: &Expr,
     h_steps: &[Expr],
@@ -141,7 +146,6 @@ pub(super) fn projected(
     space: &Space,
     union: &Sector,
     layout: &Layout,
-    lift: &Lift<'_>,
     dt: f64,
 ) -> Result<PreparedEvolution<impl FnMut(usize) -> Result<Step, Error>>, Error> {
     let dim = layout.dim();
@@ -168,7 +172,7 @@ pub(super) fn projected(
     let kept = move |sparse: &[Csr], what: &str| -> Result<Vec<DenseMat>, Error> {
         let mut blocks = Vec::with_capacity(layout.len());
         for p in 0..layout.len() {
-            let (found, left) = read(layout, lift, sparse, p, true)?;
+            let (found, left) = read(layout, sparse, p, true)?;
             if left > LEFT {
                 return Err(Error::InvalidInput(format!(
                     "OperatorEvolution: {what} leaves the block {p} of {} states, the residual {left:e}",
@@ -193,7 +197,7 @@ pub(super) fn projected(
         let mut pattern = Vec::new();
         let mut blocks = Vec::new();
         for q in 0..layout.len() {
-            let (found, left) = read(layout, lift, &tables, q, false)?;
+            let (found, left) = read(layout, &tables, q, false)?;
             if left > LEFT {
                 return Err(Error::InvalidInput(format!(
                     "OperatorEvolution: the tracked operator {k} leaves the blocks from the block {q}, the residual {left:e}"

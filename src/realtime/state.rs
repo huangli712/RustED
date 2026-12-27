@@ -114,28 +114,11 @@ struct StateRun<'a, 'b> {
     /// The subsystem whose entropy is recorded.
     system: Option<&'b [FactorId]>,
 
-    /// What was recorded.
-    times: Vec<f64>,
-
-    /// The expectation value of every observable on every recorded
-    /// step.
-    expectations: Vec<Vec<Complex>>,
-
-    /// The entropy of the subsystem on every recorded step.
-    entropies: Vec<f64>,
+    /// The trajectory assembled in recording order.
+    trajectory: StateTrajectory,
 
     /// Whether the state vector is recorded.
     keep_state: bool,
-
-    /// The state vector on every recorded step.
-    states: Vec<Vec<Complex>>,
-
-    /// The largest difference of the norm of the state from that of the
-    /// start.
-    norm_error: f64,
-
-    /// The change of the energy.
-    energy_error: f64,
 }
 
 impl<'a, 'b> StateRun<'a, 'b> {
@@ -160,15 +143,17 @@ impl<'a, 'b> StateRun<'a, 'b> {
                 tolerance: opts.tolerance,
                 ..PropagatorOpts::default()
             },
-            expectations: vec![Vec::new(); observables.len()],
+            trajectory: StateTrajectory {
+                times: Vec::new(),
+                expectations: vec![Vec::new(); observables.len()],
+                entropies: Vec::new(),
+                states: Vec::new(),
+                norm_error: 0.0,
+                energy_error: 0.0,
+            },
             observables,
             system: opts.system.as_deref(),
-            times: Vec::new(),
-            entropies: Vec::new(),
             keep_state: opts.keep_state,
-            states: Vec::new(),
-            norm_error: 0.0,
-            energy_error: 0.0,
         })
     }
 
@@ -185,30 +170,38 @@ impl<'a, 'b> StateRun<'a, 'b> {
         dt: f64,
         psi: &[Complex],
     ) -> Result<(), Error> {
-        self.times.push(step as f64 * dt);
+        self.trajectory.times.push(step as f64 * dt);
         if self.keep_state {
-            self.states.push(psi.to_vec());
+            self.trajectory.states.push(psi.to_vec());
         }
-        for (action, values) in self.observables.iter().zip(&mut self.expectations) {
+        for (action, values) in self
+            .observables
+            .iter()
+            .zip(&mut self.trajectory.expectations)
+        {
             values.push(expectation(action, psi)?);
         }
         if let Some(system) = self.system {
             let rho = reduced_pure_state(space, system, basis, psi)?;
-            self.entropies.push(von_neumann_entropy(&rho)?);
+            self.trajectory.entropies.push(von_neumann_entropy(&rho)?);
         }
         Ok(())
     }
 
-    /// What was recorded.
-    fn into_evolution(self) -> StateTrajectory {
-        StateTrajectory {
-            times: self.times,
-            expectations: self.expectations,
-            entropies: self.entropies,
-            states: self.states,
-            norm_error: self.norm_error,
-            energy_error: self.energy_error,
-        }
+    /// Advance by one step and retain the maximum norm error.
+    fn step(
+        &mut self,
+        state: &[Complex],
+        action: &Action<'_>,
+        dt: f64,
+    ) -> Result<Vec<Complex>, Error> {
+        advance(
+            state,
+            action,
+            dt,
+            &self.propagator,
+            &mut self.trajectory.norm_error,
+        )
     }
 }
 
@@ -240,7 +233,7 @@ pub fn evolve_state(
     stride: usize,
     opts: &StateEvolutionOpts,
 ) -> Result<StateTrajectory, Error> {
-    check("evolve_state", basis, psi, dt, stride)?;
+    check("evolve_state", space, basis, psi, dt, stride)?;
     if steps.is_empty() {
         return Err(Error::InvalidInput(
             "evolve_state: at least one step is needed".to_owned(),
@@ -251,12 +244,12 @@ pub fn evolve_state(
     run.record(space, basis, 0, dt, &state)?;
     for k in 0..steps.len() {
         let action = step_action(space, steps, dt, k, basis)?;
-        state = advance(&state, &action, dt, &run.propagator, &mut run.norm_error)?;
+        state = run.step(&state, &action, dt)?;
         if (k + 1) % stride == 0 {
             run.record(space, basis, k + 1, dt, &state)?;
         }
     }
-    Ok(run.into_evolution())
+    Ok(run.trajectory)
 }
 
 /// The evolution of the state `psi` on the block `basis` of `space`
@@ -283,7 +276,7 @@ pub fn evolve_quench(
     stride: usize,
     opts: &StateEvolutionOpts,
 ) -> Result<StateTrajectory, Error> {
-    check("evolve_quench", basis, psi, dt, stride)?;
+    check("evolve_quench", space, basis, psi, dt, stride)?;
     if nt == 0 {
         return Err(Error::InvalidInput(
             "evolve_quench: at least one step is needed".to_owned(),
@@ -295,13 +288,13 @@ pub fn evolve_quench(
     run.record(space, basis, 0, dt, &state)?;
     let first = expectation(&action, &state)?;
     for k in 0..nt {
-        state = advance(&state, &action, dt, &run.propagator, &mut run.norm_error)?;
+        state = run.step(&state, &action, dt)?;
         if (k + 1) % stride == 0 {
             run.record(space, basis, k + 1, dt, &state)?;
         }
     }
-    run.energy_error = (expectation(&action, &state)? - first).abs();
-    Ok(run.into_evolution())
+    run.trajectory.energy_error = (expectation(&action, &state)? - first).abs();
+    Ok(run.trajectory)
 }
 
 /// What an evolution needs: a step, a stride and a state.
@@ -312,6 +305,7 @@ pub fn evolve_quench(
 /// step, a stride or a state that is not usable.
 pub(crate) fn check(
     name: &str,
+    space: &Space,
     basis: &BlockBasis,
     psi: &[Complex],
     dt: f64,
@@ -328,6 +322,7 @@ pub(crate) fn check(
         )));
     }
     check_block(basis, name)?;
+    basis.sector().check_space(space, name)?;
     if psi.len() != basis.len() {
         return Err(Error::InvalidInput(format!(
             "{name}: the state has {} amplitudes for the {} states of the block",

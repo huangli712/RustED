@@ -12,7 +12,8 @@ use crate::hilbert::{Factor, FactorId, Space, Spin};
 use crate::models::{Hopping, Lattice, Model};
 use crate::operators::{Elem, Expr, Term};
 
-use crate::models::hopping::{at, bond_terms, chemical_potential, fermions};
+use crate::models::fermions::{at, chemical_potential, fermions};
+use crate::models::hopping::bond_terms;
 use crate::operators::constant;
 
 /// The parameters of a Kondo model: a localized spin coupled by the

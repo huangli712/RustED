@@ -6,6 +6,7 @@
 //           Heisenberg, Holstein, Kondo and spin-boson models
 //
 
+mod fermions;
 mod heisenberg;
 mod holstein;
 mod hopping;

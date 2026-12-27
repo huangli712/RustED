@@ -13,7 +13,7 @@ use crate::error::Error;
 
 use crate::budget::{dense, ensure};
 
-use crate::realtime::layout::Layout;
+use crate::realtime::block_layout::Layout;
 
 /// The stored Heisenberg operators: `stored[op][n][pair]`.
 pub(super) type Stored = Vec<Vec<Vec<Option<DenseMat>>>>;

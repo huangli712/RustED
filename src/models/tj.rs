@@ -12,7 +12,8 @@ use crate::hilbert::{FactorId, Space};
 use crate::models::{Hopping, Lattice, Model};
 use crate::operators::{Elem, Expr, Term};
 
-use crate::models::hopping::{at, chemical_potential, fermions, steps};
+use crate::models::fermions::{at, chemical_potential, fermions};
+use crate::models::hopping::steps;
 
 /// The t-J model on the lattice: the hopping of `hopping` kept out of
 /// the doubly occupied sites and the exchange

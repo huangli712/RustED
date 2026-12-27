@@ -13,8 +13,8 @@ use crate::dense::MatrixExt;
 use crate::error::Error;
 use crate::hilbert::{Sector, Space};
 use crate::operators::Expr;
-use crate::realtime::floquet_spectrum::Floquet;
-use crate::realtime::layout::Layout;
+use crate::realtime::block_layout::Layout;
+use crate::realtime::floquet_spectrum::FloquetSpectrum;
 use crate::realtime::steps::Step;
 
 use crate::realtime::drive::midpoint_steps;
@@ -39,7 +39,7 @@ pub fn floquet(
     period: f64,
     dt: f64,
     blocks: &[BlockBasis],
-) -> Result<Floquet, Error> {
+) -> Result<FloquetSpectrum, Error> {
     Period::new(space, h, period, dt, blocks)?.spectrum()
 }
 
@@ -95,7 +95,7 @@ impl<'a> Period<'a> {
         self.hamiltonians[k].assemble(self.space, &self.all, &self.all, k as f64 * self.dt)
     }
 
-    pub(crate) fn spectrum(&self) -> Result<Floquet, Error> {
+    pub(crate) fn spectrum(&self) -> Result<FloquetSpectrum, Error> {
         let u = cumulative(&self.layout, self.dt, self.nsteps(), |k| self.matrix(k))?;
         spectrum(u, self.period, self.dt)
     }
@@ -449,7 +449,7 @@ mod tests {
     fn the_error_estimate_matches_across_the_boundary() {
         let (period, dt) = (1.7, 0.085);
         let nothing = DenseMat::zeros(2);
-        let coarse = Floquet {
+        let coarse = FloquetSpectrum {
             energies: vec![-0.3, 1.8475],
             states: nothing.clone(),
             propagator: nothing.clone(),
@@ -459,7 +459,7 @@ mod tests {
             unitarity: 0.0,
         };
         // `-1.8479` is `Omega - 1.8479` on the circle, next to `1.8475`
-        let fine = Floquet {
+        let fine = FloquetSpectrum {
             energies: vec![-0.2996, -1.8479],
             dt: dt / 2.0,
             ..coarse.clone()
@@ -618,12 +618,12 @@ mod tests {
             "1 / 0.3 steps"
         );
         let found = floquet(&space, drive, 1.0, 0.25, &blocks).expect("floquet");
-        let same = Floquet {
+        let same = FloquetSpectrum {
             dt: 0.25,
             ..found.clone()
         };
         assert!(floquet_error(&found, &same).is_err());
-        let halved = Floquet {
+        let halved = FloquetSpectrum {
             dt: 0.125,
             ..found.clone()
         };

@@ -145,6 +145,50 @@ struct PropagationGroup<'a> {
     bras: Vec<(usize, BlockTransition<'a>)>,
 }
 
+impl<'a> PropagationGroup<'a> {
+    /// Build each earlier operator once and pair it only with paths back
+    /// to the initial block, preserving the order of the requested pairs.
+    fn build(
+        space: &'a Space,
+        blocks: &'a [BlockBasis],
+        pairs: &[TwoTimePair<'a>],
+        budget: usize,
+    ) -> Result<Vec<Self>, Error> {
+        let earlier: Vec<&Expr> = pairs.iter().map(|pair| pair.y).collect();
+        let (earlier_key, distinct) = keys(&earlier);
+        let kets: Vec<_> = distinct
+            .into_iter()
+            .map(|y| jump_of(NAME, space, blocks, 0, y, budget, budget))
+            .collect::<Result<_, _>>()?;
+        let mut groups = Vec::new();
+        for (k, ket) in kets.into_iter().enumerate() {
+            let Some(to) = ket.target(0) else {
+                continue;
+            };
+            let mut bras = Vec::new();
+            for (p, (&key, pair)) in earlier_key.iter().zip(pairs).enumerate() {
+                if key == k {
+                    let bra = jump_of(NAME, space, blocks, to, pair.x, budget, budget)?;
+                    if bra.target(to) == Some(0) {
+                        bras.push((p, bra));
+                    }
+                }
+            }
+            if !bras.is_empty() {
+                groups.push(Self { to, ket, bras });
+            }
+        }
+        Ok(groups)
+    }
+
+    fn bytes(&self) -> usize {
+        self.bras
+            .iter()
+            .map(|(_, bra)| bra.bytes())
+            .fold(self.ket.bytes(), usize::saturating_add)
+    }
+}
+
 /// The two-time correlators `<X(t_n) Y(t_m)>` of the `pairs` over the
 /// initial state `start` under the piecewise-constant evolution of the
 /// `steps`, the step `k` acting on `[t_k, t_{k+1})` with `t_k = k dt` and
@@ -186,7 +230,7 @@ struct PropagationGroup<'a> {
 /// the tables of the pairs, the states kept, the results and the working
 /// vectors of the propagators do not fit `opts.budget`; the errors of
 /// `canonical_tpq`, of `diagonalize_thermal`, of `Action::on_block`, of
-/// `BlockTransition::apply_with` and of `exp_iht`.
+/// `BlockTransition::apply` and of `exp_iht`.
 #[allow(clippy::too_many_arguments)]
 pub fn evolve_two_time(
     space: &Space,
@@ -198,7 +242,7 @@ pub fn evolve_two_time(
     stride: usize,
     opts: &TwoTimeOpts,
 ) -> Result<TwoTimeEvolution, Error> {
-    check(steps, blocks, pairs, dt, stride)?;
+    check(space, steps, blocks, pairs, dt, stride)?;
     let state = &blocks[0];
     let nsteps = steps.len();
     let recorded = nsteps / stride + 1;
@@ -210,47 +254,11 @@ pub fn evolve_two_time(
         }
         other => other.unwrap_or(recorded - 1),
     };
-    // the operator at the earlier time carries a state of the block of
-    // the state into the block of the image and those at the later time
-    // carry the image back: every distinct one is built once
-    let earlier: Vec<&Expr> = pairs.iter().map(|pair| pair.y).collect();
-    let (earlier_key, earlier_distinct) = keys(&earlier);
-    let kets: Vec<BlockTransition<'_>> = earlier_distinct
-        .iter()
-        .map(|y| jump_of(NAME, space, blocks, 0, y, opts.budget, opts.budget))
-        .collect::<Result<_, _>>()?;
-    let mut groups: Vec<PropagationGroup> = Vec::new();
-    for (k, ket) in kets.into_iter().enumerate() {
-        // the operator annihilates every state: so does every pair of its own
-        let Some(to) = ket.target(0) else {
-            continue;
-        };
-        let mut bras = Vec::new();
-        for (p, (&key, pair)) in earlier_key.iter().zip(pairs).enumerate() {
-            if key != k {
-                continue;
-            }
-            let bra = jump_of(NAME, space, blocks, to, pair.x, opts.budget, opts.budget)?;
-            // an image carried anywhere but back into the block of the
-            // state is orthogonal to it: the pair is zero
-            if bra.target(to) == Some(0) {
-                bras.push((p, bra));
-            }
-        }
-        if !bras.is_empty() {
-            groups.push(PropagationGroup { to, ket, bras });
-        }
-    }
+    let groups = PropagationGroup::build(space, blocks, pairs, opts.budget)?;
     let tables = groups
         .iter()
-        .map(|group| {
-            group
-                .bras
-                .iter()
-                .map(|(_, bra)| bra.bytes())
-                .fold(group.ket.bytes(), |sum, bytes| sum.saturating_add(bytes))
-        })
-        .fold(0usize, usize::saturating_add);
+        .map(PropagationGroup::bytes)
+        .fold(0, usize::saturating_add);
     // the initial state is taken once the blocks and the images are known
     let InitialEnsemble {
         states,
@@ -286,7 +294,6 @@ pub fn evolve_two_time(
     } else {
         Vec::new()
     };
-    let lifted = matches!(state, BlockBasis::Projected(_));
     let mut norm_error = 0.0;
     for (weight, phi) in weights.iter().zip(&states) {
         // the state at every recorded time, propagated once
@@ -301,47 +308,25 @@ pub fn evolve_two_time(
             }
         }
         for (m, psi) in kept.iter().enumerate() {
-            let k = (m * stride).min(nsteps - 1);
-            // an operator on the block of the state: it lifts the vectors
-            // of a projected block to its states and restricts to the block
-            // the images carried back
-            let action = step_action(space, steps, dt, k, state)?;
-            let home = (state, &action);
-            let from_state = lifted.then_some(home);
             for group in &groups {
                 let image = &blocks[group.to];
-                // the operator of the step `k` on the image block: that of
-                // the first image, and of the first recorded time of the column
-                let mut action = step_action(space, steps, dt, k, image)?;
-                let mut y = group
-                    .ket
-                    .apply_with(NAME, psi, from_state, (image, &action))?;
+                let mut y = group.ket.apply(NAME, psi, state, image)?;
                 // the image vanishes: so does every correlator of the column
                 if slice_norm(&y) == 0.0 {
                     continue;
                 }
                 let last = (m + tau).min(recorded - 1);
-                let mut k = k;
-                for n in m..=last {
-                    if n > m {
-                        k = (n * stride).min(nsteps - 1);
-                        action = step_action(space, steps, dt, k, image)?;
-                    }
-                    // the vector of a projected image block is lifted by
-                    // the operator on it
-                    let place = (image, &action);
-                    let from_image = matches!(image, BlockBasis::Projected(_)).then_some(place);
+                for (n, later) in kept.iter().enumerate().take(last + 1).skip(m) {
                     for &(p, ref bra) in &group.bras {
-                        let back = bra.apply_with(NAME, &y, from_image, home)?;
-                        let value = slice_dotc(&kept[n], &back);
+                        let back = bra.apply(NAME, &y, image, state)?;
+                        let value = slice_dotc(later, &back);
                         sum[p][n][m - first(n)] += value.scale(*weight);
                         if spread {
                             squares[p][n][m - first(n)] += value.abs().powi(2);
                         }
                     }
                     if n < last {
-                        y = advance(&y, &action, dt, &propagator, &mut norm_error)?;
-                        for s in k + 1..(n + 1) * stride {
+                        for s in n * stride..(n + 1) * stride {
                             let action = step_action(space, steps, dt, s, image)?;
                             y = advance(&y, &action, dt, &propagator, &mut norm_error)?;
                         }
@@ -400,6 +385,7 @@ pub fn evolve_two_time(
 ///
 /// Returns `Error::InvalidInput` for any of them that is not usable.
 fn check(
+    space: &Space,
     steps: &[Expr],
     blocks: &[BlockBasis],
     pairs: &[TwoTimePair<'_>],
@@ -436,7 +422,7 @@ fn check(
             "{NAME}: the block of the state holds no state"
         )));
     }
-    check_blocks(blocks, NAME)?;
+    check_blocks(space, blocks, NAME)?;
     if pairs.is_empty() {
         return Err(Error::InvalidInput(format!(
             "{NAME}: at least one pair is needed"
@@ -484,7 +470,6 @@ mod tests {
     use fir::rng::{Rng, Xorshift64};
 
     use super::super::two_time_request::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
-    use crate::assembly::Action;
     use crate::dense::MatrixExt;
     use crate::hilbert::{Charge, FactorId, Sector, Spin};
     use crate::krylov::EigensolverOpts;
@@ -639,7 +624,7 @@ mod tests {
             beta,
             cutoff: 0.0,
             max_states: usize::MAX,
-            lanczos: EigensolverOpts::default(),
+            eigensolver: EigensolverOpts::default(),
         }
     }
 
@@ -928,7 +913,6 @@ mod tests {
     /// whole image of the `probe`.
     fn image_block(
         space: &Space,
-        h: &Expr,
         state: &BlockBasis,
         candidates: &[BlockBasis],
         expr: &Expr,
@@ -940,17 +924,7 @@ mod tests {
             else {
                 continue;
             };
-            let Ok(action) = Action::on_block(space, h, candidate, true) else {
-                continue;
-            };
-            // the vector of the projected block is lifted to its sector
-            let Ok(lifting) = Action::on_block(space, h, state, true) else {
-                continue;
-            };
-            if jump
-                .apply_with(NAME, probe, Some((state, &lifting)), (candidate, &action))
-                .is_ok()
-            {
+            if jump.apply(NAME, probe, state, candidate).is_ok() {
                 return candidate.clone();
             }
         }
@@ -1022,8 +996,8 @@ mod tests {
         let psi: Vec<Complex> = (0..state.len()).map(|r| evecs.get(r, 0)).collect();
         let mut rng = Xorshift64::new(0x1234_5678_9ABC_DEF0);
         let probe = noise(state.len(), &mut rng);
-        let added = image_block(space, h0, &state, &resolved(2, 1), &created, &probe);
-        let removed = image_block(space, h0, &state, &resolved(0, 1), &annihilated, &probe);
+        let added = image_block(space, &state, &resolved(2, 1), &created, &probe);
+        let removed = image_block(space, &state, &resolved(0, 1), &annihilated, &probe);
         let pairs = [
             TwoTimePair {
                 x: &annihilated,
@@ -1055,10 +1029,7 @@ mod tests {
             Err(Error::InvalidInput(_))
         ));
         // the same on the Fock sectors, the state lifted to its sector
-        let lifting = Action::on_block(space, h0, &state, true)
-            .expect("the action")
-            .lift(&psi)
-            .expect("lifted");
+        let lifting = state.lift(&psi).expect("lifted");
         let fock = [
             BlockBasis::Fock(sector(1, 1)),
             BlockBasis::Fock(sector(2, 1)),

@@ -8,11 +8,12 @@
 use fir::complex::Complex;
 
 use crate::error::Error;
-use crate::hilbert::{Factor, FactorId, Space, Spin};
+use crate::hilbert::Space;
 use crate::models::{Hopping, Lattice, Model};
 use crate::operators::{Elem, Expr, Term};
 
-use crate::models::hopping::{at, bond_terms, chemical_potential, fermions};
+use crate::models::fermions::{at, chemical_potential, fermions};
+use crate::models::hopping::bond_terms;
 
 /// A Hubbard cluster of `n_sites` sites with one orbital per site, in
 /// the form of the Feynman reference: the spin-orbital `(i, sigma)`
@@ -50,21 +51,7 @@ pub fn hubbard_cluster(
             )));
         }
     }
-    let ids: Vec<FactorId> = (0..2 * n_sites).map(FactorId::new).collect();
-    let space = Space::new(
-        ids.iter()
-            .map(|id| Factor::Fermion {
-                site: id.index() / 2,
-                orbital: 0,
-                spin: if id.index() % 2 == 0 {
-                    Spin::Up
-                } else {
-                    Spin::Down
-                },
-            })
-            .collect(),
-    )?;
-    let at = |site: usize, spin: usize| ids[2 * site + spin];
+    let space = Space::new(fermions(n_sites))?;
     let mut terms = Vec::new();
     for site in 0..n_sites {
         for spin in 0..2 {
@@ -210,7 +197,7 @@ mod tests {
 
     use crate::blocks::BlockBasis;
     use crate::diagonalization::DiagonalizationOpts;
-    use crate::hilbert::{Charge, Sector};
+    use crate::hilbert::{Charge, Sector, Spin};
 
     use super::super::tj::tj_lattice;
     use crate::diagonalization::diagonalize;

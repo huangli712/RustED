@@ -263,14 +263,17 @@ mod tests {
 
     /// Largest distance between the two expressions on the full space.
     fn distance(a: &Model, b: &Model) -> f64 {
-        let all = Sector::new(&a.space, &[]).expect("sector");
+        // The orbital and site labels can differ for the same mode ordering.
+        let left = Sector::new(&a.space, &[]).expect("sector");
+        let right = Sector::new(&b.space, &[]).expect("sector");
+        assert_eq!(left.states(), right.states());
         let x = a
             .hamiltonian
-            .transitions(&a.space, &all, &all, 0.0)
+            .transitions(&a.space, &left, &left, 0.0)
             .expect("table");
         let y = b
             .hamiltonian
-            .transitions(&b.space, &all, &all, 0.0)
+            .transitions(&b.space, &right, &right, 0.0)
             .expect("table");
         assert_eq!(x.entries().len(), y.entries().len());
         x.entries()

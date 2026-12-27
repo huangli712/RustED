@@ -18,7 +18,7 @@ use crate::dense::eigh;
 
 /// The Floquet spectrum of a driven Hamiltonian on one period.
 #[derive(Clone, Debug)]
-pub struct Floquet {
+pub struct FloquetSpectrum {
     /// The quasi-energies in `(-Omega / 2, Omega / 2]`, ascending,
     /// `Omega = 2 pi / period`.
     pub energies: Vec<f64>,
@@ -45,13 +45,16 @@ pub struct Floquet {
 
 /// The energy `eps` on the circle of the period `omega`, in
 /// `(-omega / 2, omega / 2]`.
-pub(super) fn folded(eps: f64, ohm: f64) -> f64 {
+pub(crate) fn folded(eps: f64, ohm: f64) -> f64 {
     let half = 0.5 * ohm;
-    let shifted = (eps + half).rem_euclid(ohm) - half;
-    if shifted <= -half {
-        shifted + ohm
+    // Adding half a period first can round either neighbor of +half onto the cut.
+    let remainder = eps % ohm;
+    if remainder <= -half {
+        remainder + ohm
+    } else if remainder > half {
+        remainder - ohm
     } else {
-        shifted
+        remainder
     }
 }
 
@@ -70,7 +73,7 @@ const RESIDUAL_FACTOR: f64 = 100.0;
 /// the unitarity error, and the sine resolves the vectors of a cluster.
 /// The phase of a state is `v^dag u v`, the quasi-energy its angle over
 /// the period, the other way round.
-pub(super) fn spectrum(u: DenseMat, period: f64, dt: f64) -> Result<Floquet, Error> {
+pub(super) fn spectrum(u: DenseMat, period: f64, dt: f64) -> Result<FloquetSpectrum, Error> {
     let dim = u.nrows();
     let ohm = TAU / period;
     let adjoint = u.adjoint();
@@ -161,7 +164,7 @@ pub(super) fn spectrum(u: DenseMat, period: f64, dt: f64) -> Result<Floquet, Err
             states.set(i, k, x);
         }
     }
-    Ok(Floquet {
+    Ok(FloquetSpectrum {
         energies: found.iter().map(|(energy, _)| *energy).collect(),
         states,
         propagator: u,
@@ -182,7 +185,7 @@ pub(super) fn spectrum(u: DenseMat, period: f64, dt: f64) -> Result<Floquet, Err
 /// Returns `Error::InvalidInput` for a `fine` spectrum of another period,
 /// another number of states or a step that does not halve the one of the
 /// `coarse` spectrum.
-pub fn floquet_error(coarse: &Floquet, fine: &Floquet) -> Result<f64, Error> {
+pub fn floquet_error(coarse: &FloquetSpectrum, fine: &FloquetSpectrum) -> Result<f64, Error> {
     let dt = coarse.dt;
     if !coarse.period.is_finite()
         || coarse.period <= 0.0
@@ -207,4 +210,19 @@ pub fn floquet_error(coarse: &Floquet, fine: &Floquet) -> Result<f64, Error> {
                 .fold(f64::INFINITY, f64::min)
         })
         .fold(0.0, f64::max))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_upper_endpoint_belongs_to_the_zone() {
+        for eps in [-6.0, -2.0, 2.0, 6.0] {
+            assert_eq!(folded(eps, 4.0), 2.0);
+        }
+        let edge = 2.0_f64;
+        assert_eq!(folded(edge.next_down(), 4.0), edge.next_down());
+        assert_eq!(folded(edge.next_up(), 4.0), edge.next_up() - 4.0);
+    }
 }

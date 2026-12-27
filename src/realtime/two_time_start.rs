@@ -116,7 +116,7 @@ pub(super) fn taken(
             beta,
             cutoff,
             max_states,
-            lanczos,
+            eigensolver,
         } => {
             if matches!(state, BlockBasis::Projected(_)) {
                 return Err(Error::InvalidInput(format!(
@@ -130,7 +130,7 @@ pub(super) fn taken(
                 *beta,
                 *cutoff,
                 *max_states,
-                lanczos,
+                eigensolver,
             )?;
             let block = found.blocks.first().ok_or_else(|| {
                 Error::InvalidInput(format!(
