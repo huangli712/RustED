@@ -142,7 +142,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         &blocks,
         &EigensolverOpts {
             n_eigen: states,
-            max_iter,
+            max_basis: max_iter,
             tolerance: tol,
             start: None,
             ..Default::default()

@@ -19,8 +19,6 @@
 //!
 //! `rusted dmft --help` lists the keys.
 
-use std::cell::RefCell;
-
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
@@ -28,11 +26,10 @@ use fir::math::{iomega, linspace};
 
 use crate::cli::{Key, Kind};
 use rusted::dmft::DmftOpts;
-use rusted::error::Error;
 use rusted::hilbert::{Factor, FactorId, Space, Spin};
 use rusted::impurity::{
-    BathMethod, FullSpectrumSolver, GroundStateSolver, ImpurityInput, ImpurityOutput,
-    ImpuritySolver, LanczosReport, LanczosSolver,
+    BathMethod, FullSpectrumSolver, GroundStateSolver, ImpurityInput, ImpuritySolver,
+    LowEnergySolver,
 };
 use rusted::operators::{Elem, Expr};
 
@@ -104,25 +101,6 @@ const KEYS: &[Key] = &[
 /// The line about the program.
 const ABOUT: &str = "The Hubbard model on the Bethe lattice at half filling: the dynamical mean-field loop on a finite bath, the impurity solver by `--solver`.";
 
-/// The Lanczos solver behind the trait the loop calls, keeping the
-/// report of its last solve: the loop reaches a solver through
-/// `ImpuritySolver::solve` alone, which carries no report.
-struct ReportingSolver {
-    solver: LanczosSolver,
-    last: RefCell<Option<LanczosReport>>,
-}
-
-impl ImpuritySolver for ReportingSolver {
-    /// # Errors
-    ///
-    /// Returns the errors of `LanczosSolver::solve_with_report`.
-    fn solve(&self, input: &ImpurityInput) -> Result<ImpurityOutput, Error> {
-        let (output, report) = self.solver.solve_with_report(input)?;
-        *self.last.borrow_mut() = Some(report);
-        Ok(output)
-    }
-}
-
 /// The loop on the command line `args`.
 pub fn run(args: &[String]) -> Result<(), String> {
     let Some(settings) = parse(KEYS, args)? else {
@@ -152,19 +130,15 @@ pub fn run(args: &[String]) -> Result<(), String> {
     if !cutoff.is_finite() || !(0.0..1.0).contains(&cutoff) {
         return Err(format!("--cutoff is in [0, 1), got {cutoff}"));
     }
-    let mut reporting = None;
     let solver: &dyn ImpuritySolver = match solver {
         "spectrum" => &FullSpectrumSolver,
         "ground" => &GroundStateSolver::default(),
-        "lanczos" => reporting.insert(ReportingSolver {
-            solver: LanczosSolver {
-                cutoff,
-                max_states,
-                krylov,
-                ..Default::default()
-            },
-            last: RefCell::new(None),
-        }),
+        "lanczos" => &LowEnergySolver {
+            cutoff,
+            max_states,
+            krylov,
+            ..Default::default()
+        },
         other => {
             return Err(format!(
                 "--solver is one of spectrum, ground, lanczos, got {other}"
@@ -226,7 +200,6 @@ pub fn run(args: &[String]) -> Result<(), String> {
         memory,
     };
     let history = bethe_dmft(&input, t, solver, &opts).map_err(|error| error.to_string())?;
-    let report = reporting.and_then(|solver| solver.last.into_inner());
     println!(
         "# rusted dmft: u {u} t {t} beta {beta} n {n} levels {levels} max-iter {max_iter} tolerance {tolerance} mixing {mixing} memory {memory}"
     );
@@ -241,7 +214,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         println!(
             "iteration {k} {:.15e} {:.15e} {}",
             step.residual,
-            step.bath,
+            step.bath_residual,
             occupations.join(" ")
         );
     }
@@ -254,12 +227,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
             .map(|value| format!("{value:.15e}"))
             .collect();
         println!("occupation {}", occupations.join(" "));
-    }
-    if let Some(report) = report {
-        println!("# lanczos kept {}", report.kept);
-        println!("# lanczos omitted {:.15e}", report.omitted);
-        println!("# lanczos capped {}", report.capped);
-        println!("# lanczos max_residual {:.15e}", report.max_residual);
+        if let Some(report) = last.low_energy_report {
+            println!("# lanczos kept {}", report.kept);
+            println!("# lanczos omitted {:.15e}", report.omitted);
+            println!("# lanczos capped {}", report.capped);
+            println!("# lanczos max_residual {:.15e}", report.max_residual);
+        }
     }
     Ok(())
 }

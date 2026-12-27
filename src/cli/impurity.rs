@@ -128,7 +128,7 @@ const KEYS: &[Key] = &[
         "phonon-g",
         Kind::Float,
         Some("0.0"),
-        "the coupling of the phonon to the density of the impurity",
+        "the coupling of the phonon to the total impurity density",
     ),
     key("beta", Kind::Float, Some("10.0"), "the inverse temperature"),
     key(
@@ -209,6 +209,16 @@ fn bath(texts: &[String]) -> Result<Vec<BathCoupling>, String> {
                 }
                 _ => Err(refuse()),
             }
+        })
+        .collect()
+}
+
+/// The impurity density coupled to the displacement by `--phonon-g`.
+fn density_couplings(orbitals: usize, lambda: f64) -> Vec<PhononCoupling> {
+    (0..2 * orbitals)
+        .map(|mode| PhononCoupling {
+            ops: vec![(mode, true), (mode, false)],
+            lambda,
         })
         .collect()
 }
@@ -320,17 +330,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     if omega <= 0.0 {
                         return Err(format!("--phonon-omega is positive, got {omega}"));
                     }
-                    // `g N (b + b^dag)`, `N` the density of the impurity
-                    let ops: Vec<(usize, bool)> = (0..2 * ham.norb())
-                        .flat_map(|mode| [(mode, true), (mode, false)])
-                        .collect();
                     Some(PhononSpec {
                         nph: nph as usize,
                         omega,
-                        couplings: vec![PhononCoupling {
-                            ops,
-                            lambda: settings.real("phonon-g")?,
-                        }],
+                        couplings: density_couplings(ham.norb(), settings.real("phonon-g")?),
                     })
                 }
                 nph => {
@@ -398,7 +401,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         channels: modes.iter().map(|&mode| (mode, mode)).collect(),
         ..LehmannOpts::default()
     };
-    let lehmann = lehmann_single(&state, opts.clone()).map_err(message)?;
+    let lehmann = lehmann_single(&state, opts).map_err(message)?;
     let taus = linspace(0.0, beta, n_tau);
     let omega = linspace(omega_min, omega_max, n_omega);
     let ns: Vec<i64> = (0..n_iw).map(|n| n as i64).collect();
@@ -414,8 +417,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 .map(|z| z.re)
                 .collect(),
         );
-        let list = lehmann.term_list(a, a, &opts).map_err(message)?;
-        on_matsubara.push(list.imfreq(&ns));
+        let list = lehmann
+            .term_list(a, a, &Default::default())
+            .map_err(message)?;
+        on_matsubara.push(list.imfreq(&ns).map_err(message)?);
         spectral.push(list.spectral_function(&omega, eta).map_err(message)?);
     }
     for (k, &tau) in taus.iter().enumerate() {
@@ -435,4 +440,42 @@ pub fn run(args: &[String]) -> Result<(), String> {
         println!("a_omega {w:.15e} {}", row(&values));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// With two phonon levels the only off-diagonal element of a row is
+    /// the displacement matrix element, equal to g times the particle count.
+    #[test]
+    fn phonon_g_couples_to_the_total_impurity_density() {
+        let ham = LocalHamiltonian::SingleBand {
+            mu: 0.0,
+            u: 0.0,
+            eps_up: 0.0,
+            eps_do: 0.0,
+        };
+        let g = 0.375;
+        let phonon = PhononSpec {
+            nph: 2,
+            omega: 1.0,
+            couplings: density_couplings(ham.norb(), g),
+        };
+        let model = impurity_model(&ham, &[], Some(&phonon)).expect("model");
+        for n in 0..=2 {
+            let sector = Sector::new(&model.space, &[Charge::NFermion(n)]).expect("sector");
+            let h = model
+                .hamiltonian
+                .assemble(&model.space, &sector, &sector, 0.0)
+                .expect("matrix");
+            for a in 0..sector.len() {
+                let coupling: Complex = (0..sector.len())
+                    .filter(|&b| a != b)
+                    .map(|b| h.get(a, b))
+                    .sum();
+                assert_eq!(coupling, Complex::from(g * n as f64), "{n} particles");
+            }
+        }
+    }
 }
