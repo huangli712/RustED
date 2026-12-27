@@ -8,9 +8,9 @@
 use fir::complex::Complex;
 
 use crate::assembly::rows::FockRows;
+use crate::assembly::transitions::Carried;
 
 use crate::assembly::compile::chain;
-use crate::assembly::transitions::Carried;
 
 /// The diagonal of the operator compressed into a block: one pass of the
 /// row collection over the states held. For a row `r'` the terms of the

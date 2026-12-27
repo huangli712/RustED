@@ -15,6 +15,7 @@ use fir::parallel::map_items;
 
 use crate::assembly::column::ColumnScan;
 use crate::assembly::compile::Compiled;
+use crate::assembly::transitions::Carried;
 use crate::error::Error;
 use crate::hilbert::Sector;
 
@@ -22,7 +23,6 @@ use crate::assembly::HERMITICITY_TOLERANCE;
 
 use crate::assembly::compile::chain;
 use crate::assembly::storage_plan::{exceeded, threads};
-use crate::assembly::transitions::Carried;
 use crate::budget::ensure;
 
 /// The Hermiticity test of a range of columns: the worst violation and

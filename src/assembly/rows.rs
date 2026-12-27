@@ -15,13 +15,13 @@ use fir::complex::Complex;
 use fir::parallel::{available_threads, for_chunks_of};
 
 use crate::assembly::compile::{Compiled, Step};
+use crate::assembly::transitions::Carried;
 use crate::error::Error;
 use crate::hilbert::Sector;
 
 use crate::assembly::storage_plan::ROWS;
 
 use crate::assembly::compile::chain;
-use crate::assembly::transitions::Carried;
 
 /// An operator applied row by row on the Fock states of a `sector`: the
 /// adjoint of the operator compiled, applied to the state of every row.
