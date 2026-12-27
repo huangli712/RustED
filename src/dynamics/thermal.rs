@@ -11,19 +11,96 @@ use std::mem::size_of;
 use fir::parallel::Shard;
 
 use crate::blocks::BlockBasis;
-use crate::dynamics::Dynamics;
+use crate::budget::MemoryLimits;
+use crate::dynamics::DynamicalSpectrum;
 use crate::dynamics::merge::DynamicsPart;
-use crate::dynamics::sampling::Sample;
-use crate::dynamics::types::DynamicsThermalOpts;
+use crate::dynamics::sampling::{Sample, SamplingRequest};
 use crate::error::Error;
 use crate::hilbert::Space;
+use crate::lineshape::Broadening;
 use crate::operators::Expr;
-use crate::sampling::{Call, DynamicsTerminator, Engine, Limits};
+
+use crate::budget::VECTOR_BUDGET;
 
 use crate::blocks::check_blocks;
-use crate::dynamics::merge::{manifest_of, reduce_dynamics};
+use crate::dynamics::merge::manifest_of;
+use crate::dynamics::reduction::reduce_dynamics;
 use crate::dynamics::sampling::take_blocks;
-use crate::sampling::{check_betas, check_broadening, check_frequency, check_krylov};
+use crate::lineshape::check_broadening;
+use crate::sampling::check_krylov;
+use crate::spectral::{check_betas, check_frequency};
+
+/// The options of `dynamics_thermal`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DynamicsThermalOpts {
+    /// Largest Krylov dimension per vector an operator is applied to,
+    /// the dimension of the block at most.
+    pub krylov: usize,
+
+    /// The line shape every spectral line is broadened with, of unit
+    /// integral.
+    pub broadening: Broadening,
+
+    /// Start vectors per block. A block of fewer than two gives no
+    /// standard error.
+    pub samples: usize,
+
+    /// Seed of the pseudo-random generator of the start vectors.
+    pub seed: u64,
+
+    /// Largest memory, in bytes, of the Krylov bases and the working
+    /// vectors of the start vectors handled at the same time, as
+    /// `FtlmOpts::budget`.
+    pub budget: usize,
+}
+
+impl Default for DynamicsThermalOpts {
+    /// Three hundred Krylov vectors, the Lorentzian of half width `0.1`,
+    /// twenty start vectors, the seed `1` and the budget of the vectors.
+    fn default() -> Self {
+        Self {
+            krylov: 300,
+            broadening: Broadening::Lorentzian(0.1),
+            samples: 20,
+            seed: 1,
+            budget: VECTOR_BUDGET,
+        }
+    }
+}
+
+impl DynamicsThermalOpts {
+    /// Check all inputs before assembling any block of the trace.
+    pub(super) fn request<'a>(
+        &self,
+        caller: &'a str,
+        h: &'a Expr,
+        space: &'a Space,
+        blocks: &[BlockBasis],
+        betas: &'a [f64],
+        omega: &'a [f64],
+    ) -> Result<SamplingRequest<'a>, Error> {
+        check_frequency(caller, omega)?;
+        check_broadening(caller, self.broadening)?;
+        check_krylov(caller, self.krylov)?;
+        check_blocks(blocks, caller)?;
+        let limits = MemoryLimits::new(self.budget)?;
+        check_betas(caller, betas)?;
+        check_samples(caller, self.samples)?;
+        Ok(SamplingRequest {
+            caller,
+            h,
+            space,
+            betas,
+            omega,
+            krylov: self.krylov,
+            broadening: self.broadening,
+            samples: self.samples,
+            seed: self.seed,
+            budget: self.budget,
+            limits,
+        })
+    }
+}
 
 /// The correlation function of the operators `a` and `b` over the states
 /// of the `blocks` of `space` at every inverse temperature of `betas` and
@@ -74,31 +151,9 @@ pub fn dynamics_thermal(
     b: Option<&Expr>,
     omega: &[f64],
     opts: &DynamicsThermalOpts,
-) -> Result<Dynamics, Error> {
+) -> Result<DynamicalSpectrum, Error> {
     const CALLER: &str = "dynamics_thermal";
-    check_frequency(CALLER, omega)?;
-    check_broadening(CALLER, opts.broadening)?;
-    check_krylov(CALLER, opts.krylov)?;
-    check_blocks(blocks, CALLER)?;
-    let limits = Limits::new(opts.budget)?;
-    check_betas(CALLER, betas)?;
-    check_samples(CALLER, opts.samples)?;
-    let engine = Engine::enumerated(
-        opts.krylov,
-        opts.broadening,
-        DynamicsTerminator::Open,
-        opts.budget,
-    )
-    .sampled(opts.samples, opts.seed);
-    let call = Call {
-        caller: CALLER,
-        h,
-        space,
-        betas,
-        omega,
-        opts: &engine,
-        limits,
-    };
+    let call = opts.request(CALLER, h, space, blocks, betas, omega)?;
     let samples = take_blocks(&call, blocks, a, b, |_, _| true)?;
     let dims: Vec<usize> = blocks.iter().map(BlockBasis::len).collect();
     let gathered: Vec<&Sample> = samples.iter().collect();
@@ -107,7 +162,7 @@ pub fn dynamics_thermal(
         betas,
         omega,
         size_of::<Sample>() * samples.len(),
-        limits.total,
+        call.limits.total,
         &dims,
         &gathered,
     )
@@ -141,29 +196,7 @@ pub fn dynamics_thermal_part(
     shard: Shard,
 ) -> Result<DynamicsPart, Error> {
     const CALLER: &str = "dynamics_thermal_part";
-    check_frequency(CALLER, omega)?;
-    check_broadening(CALLER, opts.broadening)?;
-    check_krylov(CALLER, opts.krylov)?;
-    check_blocks(blocks, CALLER)?;
-    let limits = Limits::new(opts.budget)?;
-    check_betas(CALLER, betas)?;
-    check_samples(CALLER, opts.samples)?;
-    let engine = Engine::enumerated(
-        opts.krylov,
-        opts.broadening,
-        DynamicsTerminator::Open,
-        opts.budget,
-    )
-    .sampled(opts.samples, opts.seed);
-    let call = Call {
-        caller: CALLER,
-        h,
-        space,
-        betas,
-        omega,
-        opts: &engine,
-        limits,
-    };
+    let call = opts.request(CALLER, h, space, blocks, betas, omega)?;
     let samples = take_blocks(&call, blocks, a, b, |b, i| shard.holds(b + i))?;
     Ok(DynamicsPart {
         shard,

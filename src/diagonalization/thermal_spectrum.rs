@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/diagonalization/partial_state.rs
+// File    : src/diagonalization/thermal_spectrum.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the thermal state on the lowest eigenpairs of the blocks and its
 //           observables
@@ -9,7 +9,7 @@
 use fir::complex::Complex;
 
 use crate::assembly::Action;
-use crate::diagonalization::partial_types::PartialBlock;
+use crate::diagonalization::partial_block::PartialBlock;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::krylov::EigensolverOpts;
@@ -18,7 +18,7 @@ use crate::operators::Expr;
 /// The thermally relevant eigenpairs of a Hamiltonian on Fock blocks,
 /// found by `diagonalize_thermal`.
 #[derive(Clone, Debug)]
-pub struct PartialThermalState {
+pub struct ThermalSpectrum {
     /// The space.
     pub space: Space,
 
@@ -58,7 +58,7 @@ pub struct PartialThermalState {
     pub skipped: Vec<(usize, f64)>,
 }
 
-impl PartialThermalState {
+impl ThermalSpectrum {
     /// `<O> = sum_n w_n <n|O|n> / Z_K` over the kept states, the weights
     /// `e^{-beta (E_n - E_ref)}`, by the action of `O` on the block
     /// through its transition table when it fits the budget, on the fly

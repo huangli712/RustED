@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/diagonalization/partial_search.rs
+// File    : src/diagonalization/search.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : low-energy searches and completion of degenerate levels
 //
@@ -198,4 +198,32 @@ pub(super) fn orthogonalize(v: &mut [Complex], known: &[Vec<Complex>]) -> f64 {
         }
     }
     v.iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A generic vector depends on the position of the block, on the
+    /// states kept before it and on the fallback: the draw that follows
+    /// a start vector lying in the span of the kept states is another
+    /// one, so that the fallbacks of the enumeration are not the same
+    /// vector again.
+    #[test]
+    fn a_fallback_draws_another_generic_vector() {
+        let apart = |a: &[Complex], b: &[Complex]| {
+            a.iter()
+                .zip(b)
+                .map(|(x, y)| (*x - *y).abs())
+                .fold(0.0f64, f64::max)
+        };
+        let first = generic(1, 2, 16, 0);
+        assert!(apart(&first, &generic(1, 2, 16, 0)) == 0.0);
+        for fallback in 1..FALLBACKS {
+            assert!(apart(&first, &generic(1, 2, 16, fallback)) > 1e-3);
+        }
+        // the block and the states kept still tell the draws apart
+        assert!(apart(&first, &generic(0, 2, 16, 0)) > 1e-3);
+        assert!(apart(&first, &generic(1, 3, 16, 0)) > 1e-3);
+    }
 }

@@ -134,9 +134,9 @@ mod tests {
     use fir::linalg::DenseMat;
 
     use crate::blocks::Projection;
-    use crate::diagonalization::DiagOpts;
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, FactorId};
-    use crate::models::{Exchange, Lattice};
+    use crate::models::{Lattice, ShellExchange};
     use crate::operators::{Elem, Term};
 
     use crate::diagonalization::diagonalize;
@@ -216,7 +216,8 @@ mod tests {
             // every eigenvalue is twofold, and the pairs are apart
             let block = BlockBasis::Fock(sector.clone());
             let diagonalized =
-                diagonalize(&h, &model.space, &[block], &DiagOpts::default()).expect("diagonalize");
+                diagonalize(&h, &model.space, &[block], &DiagonalizationOpts::default())
+                    .expect("diagonalize");
             let spectrum = &diagonalized.blocks()[0];
             assert_eq!(spectrum.evals.len(), 56);
             for pair in 0..28 {
@@ -273,7 +274,7 @@ mod tests {
             &model.hamiltonian,
             &model.space,
             &[block],
-            &DiagOpts::default(),
+            &DiagonalizationOpts::default(),
         )
         .expect("diagonalize");
         let kramers = kramers_partners(
@@ -336,7 +337,7 @@ mod tests {
         let model = flux_ring(4, 0.0);
         let one = sector(&model, &[Charge::NUp(1), Charge::NDown(1)]);
         let tr = reversal(&model, &one);
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         let block = BlockBasis::Fock(one.clone());
         let diagonalized =
             diagonalize(&model.hamiltonian, &model.space, &[block], &opts).expect("diagonalize");
@@ -400,7 +401,7 @@ mod tests {
         // projection other than zero is of another eigenvalue
         let chain = Lattice::chain(5, false).expect("chain");
         let spins: Vec<FactorId> = (0..5).map(FactorId::new).collect();
-        let exchange = Exchange {
+        let exchange = ShellExchange {
             j: vec![1.0],
             delta: vec![1.0],
             dm: vec![0.0],

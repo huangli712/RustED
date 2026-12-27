@@ -2,24 +2,68 @@
 // Project : RustED (风荷)
 // File    : src/dynamics/zero.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the dynamical correlation function in the ground level of a
-//           Hamiltonian
+// Purpose : dynamical correlations of the ground multiplet
 //
 
 use fir::complex::Complex;
 
 use crate::blocks::BlockBasis;
-use crate::dynamics::Dynamics;
+use crate::budget::MemoryLimits;
+use crate::dynamics::spectrum::SpectrumRequest;
+use crate::dynamics::{DynamicalSpectrum, DynamicsTerminator};
 use crate::error::Error;
 use crate::hilbert::Space;
+use crate::krylov::EigensolverOpts;
+use crate::lineshape::Broadening;
 use crate::operators::Expr;
-use crate::sampling::{Call, DynamicsZeroOpts, Engine, Limits, SampleEstimate};
+use crate::sampling::SampleEstimate;
+
+use crate::budget::VECTOR_BUDGET;
 
 use crate::blocks::check_blocks;
 use crate::diagonalization::diagonalize_lowest;
-use crate::sampling::{
-    check_broadening, check_frequency, check_krylov, check_whole, start_spectra,
-};
+use crate::dynamics::spectrum::start_spectra;
+use crate::lineshape::check_broadening;
+use crate::sampling::{check_krylov, check_whole};
+use crate::spectral::check_frequency;
+
+/// The options of `dynamics_zero`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DynamicsZeroOpts {
+    /// Largest Krylov dimension per vector an operator is applied to,
+    /// the dimension of the block at most.
+    pub krylov: usize,
+
+    /// The line shape every spectral line is broadened with, of unit
+    /// integral.
+    pub broadening: Broadening,
+
+    /// The terminator of the continued fraction of a diagonal spectrum,
+    /// used when `b` is unset.
+    pub terminator: DynamicsTerminator,
+
+    /// Largest memory, in bytes, of the Krylov bases and the working
+    /// vectors handled at the same time, as `FtlmOpts::budget`.
+    pub budget: usize,
+
+    /// The options of the Lanczos search of the ground level.
+    pub lanczos: EigensolverOpts,
+}
+
+impl Default for DynamicsZeroOpts {
+    /// Three hundred Krylov vectors, the Lorentzian of half width `0.1`,
+    /// no terminator, the budget of the vectors and the default options
+    /// of the Lanczos search.
+    fn default() -> Self {
+        Self {
+            krylov: 300,
+            broadening: Broadening::Lorentzian(0.1),
+            terminator: DynamicsTerminator::Open,
+            budget: VECTOR_BUDGET,
+            lanczos: EigensolverOpts::default(),
+        }
+    }
+}
 
 /// Two eigenvalues of one level when they differ by at most this many
 /// times `1 + |E|`: the ground multiplet of `dynamics_zero`.
@@ -71,13 +115,13 @@ pub fn dynamics_zero(
     b: Option<&Expr>,
     omega: &[f64],
     opts: &DynamicsZeroOpts,
-) -> Result<Dynamics, Error> {
+) -> Result<DynamicalSpectrum, Error> {
     const CALLER: &str = "dynamics_zero";
     check_frequency(CALLER, omega)?;
     check_broadening(CALLER, opts.broadening)?;
     check_krylov(CALLER, opts.krylov)?;
     check_blocks(blocks, CALLER)?;
-    let limits = Limits::new(opts.budget)?;
+    let limits = MemoryLimits::new(opts.budget)?;
     check_whole(CALLER, &opts.lanczos)?;
     // the ground level: every state of it with the weight `1 / g`
     let found = diagonalize_lowest(h, space, blocks, &opts.lanczos)?;
@@ -90,14 +134,15 @@ pub fn dynamics_zero(
         .collect();
     let weight = 1.0 / states.len() as f64;
     let raised = b.map(|b| b.dagger());
-    let engine = Engine::enumerated(opts.krylov, opts.broadening, opts.terminator, opts.budget);
-    let call = Call {
+    let call = SpectrumRequest {
         caller: CALLER,
         h,
         space,
-        betas: &[],
         omega,
-        opts: &engine,
+        krylov: opts.krylov,
+        broadening: opts.broadening,
+        terminator: opts.terminator,
+        budget: opts.budget,
         limits,
     };
     let spectra = start_spectra(&call, blocks, a, raised.as_ref(), &states)?;
@@ -109,7 +154,7 @@ pub fn dynamics_zero(
         }
         norm += spectrum.weight.scale(weight);
     }
-    Ok(Dynamics {
+    Ok(DynamicalSpectrum {
         omega: omega.to_vec(),
         value: vec![value],
         error: vec![vec![0.0; omega.len()]],
@@ -130,17 +175,15 @@ mod tests {
     use fir::math::grid;
     use fir::sys::peak_rss_kib;
 
-    use crate::correlation::SpinComponent;
-    use crate::diagonalization::DiagOpts;
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, FactorId, Sector};
-    use crate::lineshape::Broadening;
-    use crate::operators::{Elem, Term};
-    use crate::sampling::DynamicsTerminator;
+    use crate::operators::{Elem, SpinComponent, Term};
     use crate::thermal::ThermalState;
 
-    use crate::correlation::{density_scattering, spin_scattering, spin_structure_factor};
+    use crate::correlation::spin_structure_factor;
     use crate::diagonalization::diagonalize;
     use crate::lineshape::line;
+    use crate::operators::{density_scattering, spin_scattering};
     use crate::testing::{
         agree_complex, agree_real, applied, chain, column, eigen, eta, ground_states, lehmann_sum,
         spinless, splus, sz,
@@ -589,7 +632,7 @@ mod tests {
             h,
             space,
             &[BlockBasis::Fock(sector.clone())],
-            &DiagOpts::default(),
+            &DiagonalizationOpts::default(),
         )
         .expect("diagonalize");
         let thermal = ThermalState::new(diagonalized, 200.0).expect("thermal state");

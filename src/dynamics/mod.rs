@@ -2,20 +2,25 @@
 // Project : RustED (风荷)
 // File    : src/dynamics/mod.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : dynamical correlation spectra and out-of-time-order correlators
+// Purpose : dynamical spectra at zero, low and finite temperature
 //
 
+mod continued;
 mod low;
 mod merge;
-mod otoc;
+mod reduction;
 mod sampling;
+mod spectrum;
 mod thermal;
 mod types;
 mod zero;
 
-pub use crate::sampling::{DynamicsLowOpts, DynamicsTerminator, DynamicsZeroOpts};
+pub use continued::DynamicsTerminator;
+pub use low::DynamicsLowOpts;
 pub use merge::DynamicsPart;
-pub use types::{Dynamics, DynamicsThermalOpts};
+pub use thermal::DynamicsThermalOpts;
+pub use types::DynamicalSpectrum;
+pub use zero::DynamicsZeroOpts;
 
 pub use low::dynamics_low;
 pub use merge::dynamics_merge;

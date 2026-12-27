@@ -1,21 +1,21 @@
 //
 // Project : RustED (风荷)
-// File    : src/diagonalization/partial.rs
+// File    : src/diagonalization/lowest.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the lowest eigenpairs of each block
 //
 
 use crate::assembly::Action;
 use crate::blocks::BlockBasis;
+use crate::diagonalization::partial_block::PartialBlock;
 use crate::diagonalization::partial_spectrum::PartialSpectrum;
-use crate::diagonalization::partial_types::PartialBlock;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::krylov::EigensolverOpts;
 use crate::operators::Expr;
 
 use crate::blocks::check_blocks;
-use crate::diagonalization::partial_search::{block_diagonal, shard_of};
+use crate::diagonalization::search::{block_diagonal, shard_of};
 use crate::krylov::solve;
 
 /// The `opts.n_eigen` lowest eigenpairs of the Hermitian `h` on the
@@ -117,18 +117,17 @@ mod tests {
     use fir::sys::peak_rss_kib;
 
     use super::super::partial_spectrum::PartialSpectrum;
-    use super::super::partial_state::PartialThermalState;
     use super::super::thermal_search::Rule;
+    use super::super::thermal_spectrum::ThermalSpectrum;
     use crate::blocks::{Kind, Projection};
-    use crate::diagonalization::{DiagOpts, Diagonalized};
+    use crate::diagonalization::{DiagonalizationOpts, Diagonalized};
     use crate::hilbert::{Charge, FactorId, Sector};
     use crate::krylov::EigenMethod;
     use crate::operators::Elem;
     use crate::symmetry::{DihedralGroup, SymmetryMethod, Translation};
 
-    use super::super::partial_search::{FALLBACKS, SEED};
+    use super::super::search::SEED;
 
-    use super::super::partial_search::generic;
     use super::super::thermal_search::{diagonalize_thermal, enumerate};
     use crate::diagonalization::diagonalize;
     use crate::symmetry::build_blocks;
@@ -174,31 +173,9 @@ mod tests {
             ..EigensolverOpts::default()
         };
         let partial = diagonalize_lowest(&h, &space, &blocks, &opts).expect("lowest");
-        let dense = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("dense");
+        let dense =
+            diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("dense");
         assert!(against_dense(&partial, &dense) < 1e-10);
-    }
-
-    /// A generic vector depends on the position of the block, on the
-    /// states kept before it and on the fallback: the draw that follows
-    /// a start vector lying in the span of the kept states is another
-    /// one, so that the fallbacks of the enumeration are not the same
-    /// vector again.
-    #[test]
-    fn a_fallback_draws_another_generic_vector() {
-        let apart = |a: &[Complex], b: &[Complex]| {
-            a.iter()
-                .zip(b)
-                .map(|(x, y)| (*x - *y).abs())
-                .fold(0.0f64, f64::max)
-        };
-        let first = generic(1, 2, 16, 0);
-        assert!(apart(&first, &generic(1, 2, 16, 0)) == 0.0);
-        for fallback in 1..FALLBACKS {
-            assert!(apart(&first, &generic(1, 2, 16, fallback)) > 1e-3);
-        }
-        // the block and the states kept still tell the draws apart
-        assert!(apart(&first, &generic(0, 2, 16, 0)) > 1e-3);
-        assert!(apart(&first, &generic(1, 3, 16, 0)) > 1e-3);
     }
 
     /// The Hubbard atom at half filling has a twofold ground level, the
@@ -698,7 +675,7 @@ mod tests {
     fn a_shard_without_a_block_or_a_state() {
         let (space, h, blocks) = sharded_chain();
         let opts = EigensolverOpts::default();
-        let refused = |found: Result<PartialThermalState, Error>, what: &str| match found {
+        let refused = |found: Result<ThermalSpectrum, Error>, what: &str| match found {
             Err(Error::InvalidInput(message)) => {
                 assert!(message.contains("hold no state"), "{what}: {message}")
             }

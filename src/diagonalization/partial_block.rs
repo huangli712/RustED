@@ -1,8 +1,8 @@
 //
 // Project : RustED (风荷)
-// File    : src/diagonalization/partial_types.rs
+// File    : src/diagonalization/partial_block.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : low-energy eigenpairs and the ground subspace
+// Purpose : the lowest eigenpairs of one Fock block
 //
 
 use fir::complex::Complex;
@@ -28,15 +28,4 @@ pub struct PartialBlock {
 
     /// Krylov iterations of the block, restarts included.
     pub iterations: usize,
-}
-
-/// The ground level of a partial spectrum.
-#[derive(Clone, Debug)]
-pub struct GroundSubspace {
-    /// The lowest eigenvalue over the blocks.
-    pub energy: f64,
-
-    /// The orthonormal states of the level: the block and the vector in
-    /// the basis of the block.
-    pub states: Vec<(usize, Vec<Complex>)>,
 }

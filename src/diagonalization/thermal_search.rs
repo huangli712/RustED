@@ -13,18 +13,18 @@ use fir::complex::Complex;
 
 use crate::assembly::Action;
 use crate::blocks::BlockBasis;
-use crate::diagonalization::partial_search::Lowest;
-use crate::diagonalization::partial_state::PartialThermalState;
-use crate::diagonalization::partial_types::PartialBlock;
+use crate::diagonalization::partial_block::PartialBlock;
+use crate::diagonalization::search::Lowest;
+use crate::diagonalization::thermal_spectrum::ThermalSpectrum;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::krylov::EigensolverOpts;
 use crate::operators::Expr;
 
-use crate::diagonalization::partial_search::{FALLBACKS, LEVEL};
+use crate::diagonalization::search::{FALLBACKS, LEVEL};
 
 use crate::blocks::check_blocks;
-use crate::diagonalization::partial_search::{generic, orthogonalize, search, shard_of, shifted};
+use crate::diagonalization::search::{generic, orthogonalize, search, shard_of, shifted};
 
 // The blocks the enumeration by weight entered on the thread, for its
 // tests: a block left out as a whole is never entered.
@@ -212,7 +212,7 @@ pub fn diagonalize_thermal(
     cutoff: f64,
     max_states: usize,
     opts: &EigensolverOpts,
-) -> Result<PartialThermalState, Error> {
+) -> Result<ThermalSpectrum, Error> {
     let rule = Rule {
         beta,
         cutoff,
@@ -263,7 +263,7 @@ pub(crate) fn enumerate_by_weight(
     cutoff: f64,
     max_states: usize,
     opts: &EigensolverOpts,
-) -> Result<PartialThermalState, Error> {
+) -> Result<ThermalSpectrum, Error> {
     let rule = Rule {
         beta,
         cutoff,
@@ -364,7 +364,7 @@ pub(crate) fn enumerate_by_weight(
         .filter(|(l, _)| kept[*l].evals.is_empty())
         .map(|(l, low)| (*l, low.energy))
         .collect();
-    Ok(PartialThermalState {
+    Ok(ThermalSpectrum {
         space: space.clone(),
         blocks: kept,
         opts: opts.clone(),
@@ -398,7 +398,7 @@ pub(super) fn enumerate(
     opts: &EigensolverOpts,
     table: bool,
     starts: &mut dyn FnMut(usize, usize, usize, usize) -> Vec<Complex>,
-) -> Result<PartialThermalState, Error> {
+) -> Result<ThermalSpectrum, Error> {
     rule.check()?;
     check_blocks(blocks, "diagonalize_thermal")?;
     // the lowest state of every block: a probe, kept only once its block is entered
@@ -482,7 +482,7 @@ pub(super) fn enumerate(
             tally.tails[l] = 0.0;
         }
     }
-    Ok(PartialThermalState {
+    Ok(ThermalSpectrum {
         space: space.clone(),
         blocks: kept,
         opts: opts.clone(),
@@ -504,7 +504,7 @@ mod tests {
     use fir::parallel::Shard;
 
     use crate::blocks::Projection;
-    use crate::diagonalization::DiagOpts;
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, Factor, FactorId, Sector, Spin};
     use crate::operators::{Elem, Term};
 
@@ -1246,7 +1246,7 @@ mod tests {
                     &h,
                     &space,
                     std::slice::from_ref(basis),
-                    &DiagOpts::default(),
+                    &DiagonalizationOpts::default(),
                 )
                 .expect("dense");
                 found.blocks()[0].evals.clone()

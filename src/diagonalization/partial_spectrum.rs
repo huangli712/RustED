@@ -9,15 +9,26 @@
 use fir::complex::Complex;
 
 use crate::assembly::Action;
-use crate::diagonalization::partial_types::{GroundSubspace, PartialBlock};
+use crate::diagonalization::partial_block::PartialBlock;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::krylov::EigensolverOpts;
 use crate::operators::Expr;
 
-use crate::diagonalization::partial_search::SEED;
+use crate::diagonalization::search::SEED;
 
-use crate::diagonalization::partial_search::{complete_level, shard_of};
+use crate::diagonalization::search::{complete_level, shard_of};
+
+/// The ground level of a partial spectrum.
+#[derive(Clone, Debug)]
+pub struct GroundSubspace {
+    /// The lowest eigenvalue over the blocks.
+    pub energy: f64,
+
+    /// The orthonormal states of the level: the block and the vector in
+    /// the basis of the block.
+    pub states: Vec<(usize, Vec<Complex>)>,
+}
 
 /// The lowest eigenpairs of a Hamiltonian on Fock blocks, found by
 /// `diagonalize_lowest`.

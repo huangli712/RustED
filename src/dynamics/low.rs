@@ -2,25 +2,78 @@
 // Project : RustED (风荷)
 // File    : src/dynamics/low.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the dynamical correlation function over the low states of a
-//           block, the deterministic limit of the finite-temperature
-//           Lanczos method
+// Purpose : dynamical correlations of the enumerated low-energy states
 //
 
 use fir::complex::Complex;
 
 use crate::blocks::BlockBasis;
-use crate::dynamics::Dynamics;
+use crate::budget::MemoryLimits;
+use crate::dynamics::spectrum::SpectrumRequest;
+use crate::dynamics::{DynamicalSpectrum, DynamicsTerminator};
 use crate::error::Error;
 use crate::hilbert::Space;
+use crate::krylov::EigensolverOpts;
+use crate::lineshape::Broadening;
 use crate::operators::Expr;
-use crate::sampling::{Call, DynamicsLowOpts, Engine, Limits, SampleEstimate};
+use crate::sampling::SampleEstimate;
+
+use crate::budget::VECTOR_BUDGET;
 
 use crate::blocks::check_blocks;
 use crate::diagonalization::diagonalize_thermal;
-use crate::sampling::{
-    check_betas, check_broadening, check_frequency, check_krylov, check_whole, start_spectra,
-};
+use crate::dynamics::spectrum::start_spectra;
+use crate::lineshape::check_broadening;
+use crate::sampling::{check_krylov, check_whole};
+use crate::spectral::{check_betas, check_frequency};
+
+/// The options of `dynamics_low`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DynamicsLowOpts {
+    /// Largest Krylov dimension per vector an operator is applied to,
+    /// the dimension of the block at most.
+    pub krylov: usize,
+
+    /// The line shape every spectral line is broadened with, of unit
+    /// integral.
+    pub broadening: Broadening,
+
+    /// The terminator of the continued fraction of a diagonal spectrum,
+    /// used when `b` is unset.
+    pub terminator: DynamicsTerminator,
+
+    /// Largest memory, in bytes, of the Krylov bases and the working
+    /// vectors handled at the same time, as `FtlmOpts::budget`.
+    pub budget: usize,
+
+    /// The bound on the omitted weight of the enumeration of the low
+    /// states, its `cutoff`.
+    pub cutoff: f64,
+
+    /// The largest number of low states enumerated.
+    pub max_states: usize,
+
+    /// The options of the Lanczos searches of the ground level and of the
+    /// low states.
+    pub lanczos: EigensolverOpts,
+}
+
+impl Default for DynamicsLowOpts {
+    /// Three hundred Krylov vectors, the Lorentzian of half width `0.1`,
+    /// no terminator, the budget of the vectors, the cutoff `1e-9`,
+    /// twenty low states and the default options of the Lanczos searches.
+    fn default() -> Self {
+        Self {
+            krylov: 300,
+            broadening: Broadening::Lorentzian(0.1),
+            terminator: DynamicsTerminator::Open,
+            budget: VECTOR_BUDGET,
+            cutoff: 1e-9,
+            max_states: 20,
+            lanczos: EigensolverOpts::default(),
+        }
+    }
+}
 
 /// The dynamical correlation function of the operators `a` and `b` over
 /// the low states of the Hamiltonian `h` on the `blocks` of `space`, at
@@ -52,13 +105,13 @@ pub fn dynamics_low(
     b: Option<&Expr>,
     omega: &[f64],
     opts: &DynamicsLowOpts,
-) -> Result<Dynamics, Error> {
+) -> Result<DynamicalSpectrum, Error> {
     const CALLER: &str = "dynamics_low";
     check_frequency(CALLER, omega)?;
     check_broadening(CALLER, opts.broadening)?;
     check_krylov(CALLER, opts.krylov)?;
     check_blocks(blocks, CALLER)?;
-    let limits = Limits::new(opts.budget)?;
+    let limits = MemoryLimits::new(opts.budget)?;
     check_betas(CALLER, betas)?;
     check_whole(CALLER, &opts.lanczos)?;
     // the low states with their energies above the lowest one kept
@@ -90,14 +143,15 @@ pub fn dynamics_low(
         .flat_map(|block| block.evals.iter().copied())
         .collect();
     let raised = b.map(|b| b.dagger());
-    let engine = Engine::enumerated(opts.krylov, opts.broadening, opts.terminator, opts.budget);
-    let call = Call {
+    let call = SpectrumRequest {
         caller: CALLER,
         h,
         space,
-        betas,
         omega,
-        opts: &engine,
+        krylov: opts.krylov,
+        broadening: opts.broadening,
+        terminator: opts.terminator,
+        budget: opts.budget,
         limits,
     };
     let spectra = start_spectra(&call, blocks, a, raised.as_ref(), &states)?;
@@ -126,7 +180,7 @@ pub fn dynamics_low(
             error: 0.0,
         });
     }
-    Ok(Dynamics {
+    Ok(DynamicalSpectrum {
         omega: omega.to_vec(),
         value,
         error: vec![vec![0.0; omega.len()]; betas.len()],
@@ -145,16 +199,14 @@ mod tests {
     use fir::linalg::slice_dotc;
     use fir::math::{grid, lorentzian};
 
-    use crate::correlation::SpinComponent;
     use crate::dense::MatrixExt;
+    use crate::dynamics::DynamicsZeroOpts;
     use crate::hilbert::{Charge, FactorId, Sector};
-    use crate::lineshape::Broadening;
-    use crate::operators::Elem;
-    use crate::sampling::DynamicsZeroOpts;
+    use crate::operators::{Elem, SpinComponent};
 
-    use crate::correlation::spin_scattering;
     use crate::dense::eigh;
     use crate::dynamics::dynamics_zero;
+    use crate::operators::spin_scattering;
     use crate::testing::{
         agree_complex, agree_real, applied, chain, eta, fock_blocks, hopping, hubbard, lehmann_sum,
         strong, sz, thermal_states,
