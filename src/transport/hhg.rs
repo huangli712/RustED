@@ -22,7 +22,7 @@ use crate::transport::current::current_at;
 
 /// The current under a pulse and its spectrum.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Hhg {
+pub struct HhgSpectrum {
     /// The instants `t_k = k dt` of the record, `k = 0 ..= nt`.
     pub time: Vec<f64>,
 
@@ -107,7 +107,7 @@ pub fn hhg(
     u: &[f64],
     mu: f64,
     opts: &HhgOpts,
-) -> Result<Hhg, Error> {
+) -> Result<HhgSpectrum, Error> {
     check_state("hhg", basis, psi, opts.dt, 1)?;
     if opts.nt == 0 {
         return Err(Error::InvalidInput(
@@ -198,7 +198,7 @@ pub fn hhg(
         }
         intensity.push(omega * omega * sum.abs_sqr());
     }
-    Ok(Hhg {
+    Ok(HhgSpectrum {
         time,
         current,
         omega: opts.omegas.clone(),
@@ -228,11 +228,11 @@ mod tests {
 
     use std::slice::from_ref;
 
-    use crate::diagonalization::DiagOpts;
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, Sector};
     use crate::models::Model;
     use crate::operators::Expr;
-    use crate::realtime::{EvolutionOpts, OperatorEvolution, TrackSpec};
+    use crate::realtime::{OperatorEvolution, OperatorEvolutionOpts, TrackSpec};
 
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_lattice;
@@ -324,7 +324,7 @@ mod tests {
             &model.hamiltonian,
             &model.space,
             from_ref(&basis),
-            &DiagOpts::default(),
+            &DiagonalizationOpts::default(),
         )
         .expect("the diagonalization");
         let block = &found.blocks()[0];
@@ -430,7 +430,7 @@ mod tests {
             &model.space,
             from_ref(&basis),
             tracked,
-            &EvolutionOpts::new(dt, 80.0),
+            &OperatorEvolutionOpts::new(dt, 80.0),
         )
         .expect("the dense drive");
         let mut worst = 0.0f64;
@@ -609,7 +609,7 @@ mod tests {
                     },
                 )
             };
-        let refused = |name: &str, found: Result<Hhg, Error>| match found {
+        let refused = |name: &str, found: Result<HhgSpectrum, Error>| match found {
             Err(Error::InvalidInput(message)) => {
                 assert!(message.starts_with("hhg:"), "{name}: {message}");
             }

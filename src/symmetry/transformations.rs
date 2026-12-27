@@ -1,9 +1,9 @@
 //
 // Project : RustED (风荷)
-// File    : src/symmetry/models.rs
+// File    : src/symmetry/transformations.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the Z2 symmetries of the models: the spin inversion and the
-//           particle-hole transformation as lists of factors
+// Purpose : spin inversion and particle-hole transformations as lists
+//           of factors for Z2 symmetries
 //
 
 use fir::complex::Complex;

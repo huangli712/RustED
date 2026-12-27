@@ -7,7 +7,7 @@
 
 use crate::hilbert::FactorId;
 use crate::operators::Expr;
-use crate::symmetry::highest::SuNOrbital;
+use crate::symmetry::sun_highest::SuNOrbital;
 
 /// A symmetry method: a way of cutting the Hilbert space into blocks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

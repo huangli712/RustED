@@ -14,10 +14,9 @@ use fir::linalg::DenseMat;
 use crate::blocks::{BlockBasis, Projection};
 use crate::error::Error;
 use crate::hilbert::{Factor, FactorId, Sector, Space, State};
-use crate::symmetry::coupling::{Multiplet, Object};
-use crate::symmetry::types::{Su2Member, Su2Unit};
+use crate::symmetry::su2_coupling::{Multiplet, Object, Su2Member, Su2Unit};
 
-use crate::symmetry::coupling::{
+use crate::symmetry::su2_coupling::{
     class_by, class_of, couple, fuse, occupations, ordering_sign, prefixes, ranks, twice_sz_of,
 };
 
@@ -563,7 +562,6 @@ mod tests {
 
     use fir::testing::is_close_complex;
 
-    use super::super::types::{Su2Member, Su2Unit};
     use crate::dense::MatrixExt;
     use crate::hilbert::{Charge, Spin};
     use crate::models::Model;

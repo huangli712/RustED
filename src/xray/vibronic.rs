@@ -174,7 +174,7 @@ mod tests {
 
     use crate::atomic::{CoulombTensor, SlaterShell, SlaterShells};
     use crate::blocks::BlockBasis;
-    use crate::diagonalization::DiagOpts;
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
     use crate::lineshape::{Broadening, LineWidth};
     use crate::operators::{Elem, Term};
@@ -281,7 +281,7 @@ mod tests {
 
     /// The diagonalization of `h` on the `blocks`.
     fn solved(space: &Space, h: &Expr, blocks: &[BlockBasis]) -> Diagonalized {
-        diagonalize(h, space, blocks, &DiagOpts::default()).expect("diagonalize")
+        diagonalize(h, space, blocks, &DiagonalizationOpts::default()).expect("diagonalize")
     }
 
     /// The explicit model of the ion coupled to the phonon: the space

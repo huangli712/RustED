@@ -13,23 +13,24 @@ use fir::complex::Complex;
 
 use fir::linalg::slice_dotc;
 
-use crate::assembly::Action;
+use crate::assembly::{Action, HamiltonianCache};
 use crate::blocks::BlockBasis;
+use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::lineshape::Broadening;
 use crate::operators::Expr;
-use crate::sampling::{Call, Engine, Held, Limits, Places};
-use crate::transport::types::{Drude, Transport, TransportOpts};
+use crate::transport::optical::{ConductivityOpts, Drude, OpticalConductivity};
 
 use crate::budget::EIGH_COPIES;
 
 use crate::blocks::check_blocks;
-use crate::budget::dense;
+use crate::budget::{dense, uncountable};
 use crate::diagonalization::{diagonalize_lowest, diagonalize_thermal};
 use crate::krylov::tridiagonalize_deflated;
 use crate::lineshape::line;
-use crate::sampling::{admitted, check_frequency, check_krylov, check_whole, uncountable};
+use crate::sampling::{admitted, check_krylov, check_whole};
+use crate::spectral::check_frequency;
 
 /// The bytes one line of the regular conductivity keeps.
 const LINE: usize = size_of::<(f64, f64)>();
@@ -117,8 +118,8 @@ pub fn conductivity(
     kinetic: &Expr,
     volume: f64,
     omega: &[f64],
-    opts: &TransportOpts,
-) -> Result<Transport, Error> {
+    opts: &ConductivityOpts,
+) -> Result<OpticalConductivity, Error> {
     const CALLER: &str = "conductivity";
     if !volume.is_finite() || volume <= 0.0 {
         return Err(Error::InvalidInput(format!(
@@ -148,23 +149,13 @@ pub fn conductivity(
     check_frequency(CALLER, omega)?;
     check_krylov(CALLER, opts.krylov)?;
     check_blocks(blocks, CALLER)?;
-    let limits = Limits::new(opts.budget)?;
-    let engine = Engine::plain(opts.krylov, opts.budget);
-    let call = Call {
-        caller: CALLER,
-        h,
-        space,
-        betas: &[],
-        omega,
-        opts: &engine,
-        limits,
-    };
-    let mut held = Held::default();
+    let limits = MemoryLimits::new(opts.budget)?;
+    let mut held = MemoryUsage::default();
     // the outputs: a frequency and a value each
-    held.admit(0, 16 * omega.len(), opts.budget, limits)?;
+    held.admit(0, 16 * omega.len(), limits)?;
     // the states kept and their weights
     let (kept, weights) = kept(h, space, blocks, opts)?;
-    let mut places = Places::new(blocks);
+    let mut hamiltonians = HamiltonianCache::new(h, space, blocks, limits);
     // `<tau>`, `sum_n p_n S_n` and `sum_n p_n |P_{E_n} J|n>|^2`
     let (mut average, mut sum, mut level) = (0.0, 0.0, 0.0);
     let mut lines = Vec::new();
@@ -172,8 +163,8 @@ pub fn conductivity(
         if kept.states.is_empty() {
             continue;
         }
-        places.ensure(&call, b, &mut held)?;
-        let place = places.at(b, limits.total)?;
+        hamiltonians.ensure(b, &mut held)?;
+        let place = hamiltonians.at(b)?;
         let (peak, resident) = held.allowances(limits)?;
         let current = on_block(
             CALLER,
@@ -211,7 +202,7 @@ pub fn conductivity(
         // of its image of a few basis vectors, spread over the block
         let mut scale = 0.0f64;
         let probes = dim.min(PROBES);
-        held.admit(0, vectors(2)?, opts.budget, limits)?;
+        held.admit(0, vectors(2)?, limits)?;
         for k in 0..probes {
             let mut probe = vec![Complex::ZERO; dim];
             probe[k * dim / probes] = Complex::ONE;
@@ -248,7 +239,7 @@ pub fn conductivity(
                 }
             }
             level += weight * within;
-            held.admit(LINE * found.len(), vectors(4)?, opts.budget, limits)?;
+            held.admit(LINE * found.len(), vectors(4)?, limits)?;
             held.kept += LINE * found.len();
             lines.extend(found);
 
@@ -271,12 +262,13 @@ pub fn conductivity(
             // problem, beside the states kept: admitted before anything
             // large is allocated
             let peak = admitted(
-                &call,
+                opts.budget,
+                limits.total,
                 &[(krylov, dim)],
                 dense(krylov, krylov, EIGH_COPIES + 1),
                 vectors(kept.states.len())?,
             )?;
-            held.admit(LINE * 2 * krylov, peak, opts.budget, limits)?;
+            held.admit(LINE * 2 * krylov, peak, limits)?;
             let matvec = |x: &[Complex]| place.hamiltonian.apply(x);
             let measure = tridiagonalize_deflated(dim, &matvec, &omitted, krylov, &kept.states)?;
             let (theta, masses) = measure.spectral_measure()?;
@@ -321,7 +313,7 @@ pub fn conductivity(
     let residual = 2.0 * PI * (drude.regular + drude.degenerate)
         + lines.iter().map(|&(_, weight)| weight).sum::<f64>()
         - sum_rule;
-    Ok(Transport {
+    Ok(OpticalConductivity {
         omega: omega.to_vec(),
         sigma_reg,
         lines,
@@ -346,7 +338,7 @@ fn kept(
     h: &Expr,
     space: &Space,
     blocks: &[BlockBasis],
-    opts: &TransportOpts,
+    opts: &ConductivityOpts,
 ) -> Result<(Vec<KeptStates>, Vec<Vec<f64>>), Error> {
     let Some(beta) = opts.beta else {
         let found = diagonalize_lowest(h, space, blocks, &opts.lanczos)?;
@@ -441,12 +433,12 @@ mod tests {
 
     use fir::math::grid;
 
-    use crate::diagonalization::DiagOpts;
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, FactorId, Sector};
     use crate::krylov::EigensolverOpts;
     use crate::models::{Hopping, Lattice, Model};
     use crate::operators::Elem;
-    use crate::transport::types::{Transport, TransportOpts};
+    use crate::transport::optical::{ConductivityOpts, OpticalConductivity};
 
     use crate::diagonalization::diagonalize;
     use crate::models::{hubbard_lattice, hubbard_peierls};
@@ -664,7 +656,13 @@ mod tests {
     /// What the script tells of a case of conductivity is met: `<tau>`,
     /// `D_opt`, `D_deg`, the right side of the sum rule, the lines above
     /// `1e-6`, the regular conductivity on the grid, and the sum rule.
-    fn meets(found: &Transport, told: &[f64; 6], lines: &[(f64, f64)], sigma: &[f64], what: &str) {
+    fn meets(
+        found: &OpticalConductivity,
+        told: &[f64; 6],
+        lines: &[(f64, f64)],
+        sigma: &[f64],
+        what: &str,
+    ) {
         let d_opt = found.drude.regular + found.drude.degenerate;
         assert!(
             (found.kinetic - told[0]).abs() <= 1e-10,
@@ -701,7 +699,7 @@ mod tests {
 
     /// The conductivity of the ring of six spinless fermions on the
     /// `omega`.
-    fn spinless_case(omega: &[f64], opts: &TransportOpts) -> Transport {
+    fn spinless_case(omega: &[f64], opts: &ConductivityOpts) -> OpticalConductivity {
         let (space, h, j, tau) = spinless(6, -1.0);
         let blocks = [BlockBasis::Fock(
             Sector::new(&space, &[Charge::NFermion(3)]).expect("sector"),
@@ -710,7 +708,7 @@ mod tests {
     }
 
     /// The conductivity of the Hubbard ring on the `omega`.
-    fn hubbard_case(omega: &[f64], opts: &TransportOpts) -> Transport {
+    fn hubbard_case(omega: &[f64], opts: &ConductivityOpts) -> OpticalConductivity {
         let (model, j, tau, volume) = hubbard(1.0);
         let blocks = fock_blocks(&model.space);
         conductivity(
@@ -728,12 +726,12 @@ mod tests {
 
     /// The options at the inverse temperature `5` with every state kept:
     /// the cutoff `0` and room for the 256 states of the Hubbard ring.
-    fn kept_all() -> TransportOpts {
-        TransportOpts {
+    fn kept_all() -> ConductivityOpts {
+        ConductivityOpts {
             beta: Some(5.0),
             cutoff: 0.0,
             max_states: 256,
-            ..TransportOpts::default()
+            ..ConductivityOpts::default()
         }
     }
 
@@ -743,7 +741,7 @@ mod tests {
     #[test]
     fn the_spinless_ring_has_its_drude_weight_and_no_line() {
         let omega = grid(-6.0, 6.0, 0.25);
-        let found = spinless_case(&omega, &TransportOpts::default());
+        let found = spinless_case(&omega, &ConductivityOpts::default());
         assert_eq!(found.omega, omega);
         assert!((found.kinetic - 4.0).abs() <= 1e-12, "{}", found.kinetic);
         assert!(
@@ -777,7 +775,7 @@ mod tests {
                 &tau,
                 volume,
                 &omega,
-                &TransportOpts::default(),
+                &ConductivityOpts::default(),
             )
             .expect("conductivity");
             meets(
@@ -839,7 +837,7 @@ mod tests {
             &tau,
             volume,
             &[0.0],
-            &TransportOpts::default(),
+            &ConductivityOpts::default(),
         )
         .expect("conductivity");
         let lattice = Lattice::chain(4, true).expect("lattice");
@@ -847,9 +845,14 @@ mod tests {
             let hopping = Hopping { t: vec![1.0], flux };
             let under = hubbard_peierls(&lattice, &hopping, &[4.0; 4], 2.0, 0, a)
                 .expect("the model under the vector potential");
-            diagonalize(&under.hamiltonian, space, &blocks, &DiagOpts::default())
-                .expect("diagonalize")
-                .emin
+            diagonalize(
+                &under.hamiltonian,
+                space,
+                &blocks,
+                &DiagonalizationOpts::default(),
+            )
+            .expect("diagonalize")
+            .emin
         };
         // the flux `pi` over the ring: half a flux quantum
         assert!(
@@ -891,11 +894,11 @@ mod tests {
         let cases = [
             (
                 "the spinless ring",
-                spinless_case(&omega, &TransportOpts::default()),
+                spinless_case(&omega, &ConductivityOpts::default()),
             ),
             (
                 "the Hubbard ring at zero temperature",
-                hubbard_case(&omega, &TransportOpts::default()),
+                hubbard_case(&omega, &ConductivityOpts::default()),
             ),
             (
                 "the Hubbard ring at beta = 5",
@@ -937,19 +940,19 @@ mod tests {
     fn the_degeneracy_changes_nothing_from_1e_6_to_1e_10() {
         let omega = grid(-6.0, 6.0, 0.25);
         for degeneracy in [1e-6, 1e-7, 1e-8, 1e-9, 1e-10] {
-            let opts = TransportOpts {
+            let opts = ConductivityOpts {
                 degeneracy,
-                ..TransportOpts::default()
+                ..ConductivityOpts::default()
             };
             let what = format!("the degeneracy {degeneracy}");
             assert_eq!(
                 spinless_case(&omega, &opts),
-                spinless_case(&omega, &TransportOpts::default()),
+                spinless_case(&omega, &ConductivityOpts::default()),
                 "{what}"
             );
             assert_eq!(
                 hubbard_case(&omega, &opts),
-                hubbard_case(&omega, &TransportOpts::default()),
+                hubbard_case(&omega, &ConductivityOpts::default()),
                 "{what}"
             );
         }
@@ -964,27 +967,27 @@ mod tests {
             Sector::new(&space, &[Charge::NFermion(3)]).expect("sector"),
         )];
         let omega = [0.0];
-        let told = |found: Result<Transport, Error>| match found {
+        let told = |found: Result<OpticalConductivity, Error>| match found {
             Err(Error::InvalidInput(message)) => message,
             other => panic!("{other:?}, wanted a refusal"),
         };
-        let at = |volume: f64, opts: &TransportOpts| {
+        let at = |volume: f64, opts: &ConductivityOpts| {
             conductivity(&h, &space, &blocks, &j, &tau, volume, &omega, opts)
         };
         assert_eq!(
-            told(at(0.0, &TransportOpts::default())),
+            told(at(0.0, &ConductivityOpts::default())),
             "conductivity: the volume must be finite and positive, got 0"
         );
         assert_eq!(
-            told(at(f64::NAN, &TransportOpts::default())),
+            told(at(f64::NAN, &ConductivityOpts::default())),
             "conductivity: the volume must be finite and positive, got NaN"
         );
         assert_eq!(
             told(at(
                 1.0,
-                &TransportOpts {
+                &ConductivityOpts {
                     degeneracy: 0.0,
-                    ..TransportOpts::default()
+                    ..ConductivityOpts::default()
                 }
             )),
             "conductivity: the degeneracy must be finite and positive, got 0"
@@ -992,17 +995,17 @@ mod tests {
         assert_eq!(
             told(at(
                 1.0,
-                &TransportOpts {
+                &ConductivityOpts {
                     broadening: 0.0,
-                    ..TransportOpts::default()
+                    ..ConductivityOpts::default()
                 }
             )),
             "conductivity: the broadening must be finite and positive, got 0"
         );
         for beta in [-1.0, 0.0, f64::INFINITY] {
-            let opts = TransportOpts {
+            let opts = ConductivityOpts {
                 beta: Some(beta),
-                ..TransportOpts::default()
+                ..ConductivityOpts::default()
             };
             assert_eq!(
                 told(at(1.0, &opts)),
@@ -1011,9 +1014,9 @@ mod tests {
                 )
             );
         }
-        let opts = TransportOpts {
+        let opts = ConductivityOpts {
             krylov: 0,
-            ..TransportOpts::default()
+            ..ConductivityOpts::default()
         };
         assert_eq!(
             told(at(1.0, &opts)),
@@ -1032,16 +1035,16 @@ mod tests {
                 &tau,
                 1.0,
                 &[f64::NAN],
-                &TransportOpts::default()
+                &ConductivityOpts::default()
             )),
             "conductivity: the frequencies must be finite"
         );
-        let opts = TransportOpts {
+        let opts = ConductivityOpts {
             lanczos: EigensolverOpts {
                 shard: Some(Shard::new(0, 2)),
                 ..EigensolverOpts::default()
             },
-            ..TransportOpts::default()
+            ..ConductivityOpts::default()
         };
         assert_eq!(
             told(at(1.0, &opts)),
@@ -1049,7 +1052,7 @@ mod tests {
         );
 
         // a current that leaves the block, a kinetic operator that is not Hermitian
-        let opts = TransportOpts::default();
+        let opts = ConductivityOpts::default();
         let leaving = Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(0))]);
         assert_eq!(
             told(conductivity(
@@ -1078,9 +1081,9 @@ mod tests {
         // a basis beyond the budget
         let (model, j, tau, volume) = hubbard(1.0);
         let blocks = fock_blocks(&model.space);
-        let opts = TransportOpts {
+        let opts = ConductivityOpts {
             budget: 8,
-            ..TransportOpts::default()
+            ..ConductivityOpts::default()
         };
         match conductivity(
             &model.hamiltonian,

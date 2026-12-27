@@ -16,13 +16,14 @@ use crate::krylov::ResolventOpts;
 use crate::lineshape::{Broadening, LineWidth};
 use crate::operators::Expr;
 use crate::thermal::ThermalState;
-use crate::xray::common::SpectralCurve2D;
-use crate::xray::path::{Emission, Path};
+use crate::xray::core_hole::CoreHolePath;
+use crate::xray::curves::SpectralCurve2D;
+use crate::xray::emission::Emission;
 use crate::xray::transient::TransientState;
 
 use crate::blocks::check_blocks;
 use crate::lineshape::line;
-use crate::xray::common::{check_common, check_grid};
+use crate::xray::curves::{check_common, check_grid};
 use crate::xray::transient::coherence;
 
 /// The options of a RIXS spectrum.
@@ -237,7 +238,7 @@ pub fn rixs_lanczos(
 ) -> Result<SpectralCurve2D, Error> {
     check(opts)?;
     check_blocks(hole_blocks, "rixs_lanczos")?;
-    let path = Path::new(initial, h_hole, space, hole_blocks, opts.edge, *lanczos)?;
+    let path = CoreHolePath::new(initial, h_hole, space, hole_blocks, opts.edge, *lanczos)?;
     let emission = Emission::new(&path, d_out)?;
     let first = initial.diagonalized();
     let z = initial.shifted_partition_function();
@@ -420,7 +421,7 @@ mod tests {
 
     use crate::blocks::{BlockBasis, Projection};
     use crate::dense::MatrixExt;
-    use crate::diagonalization::DiagOpts;
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, Sector, Space, State};
     use crate::krylov::ResolventOpts;
     use crate::lineshape::{Broadening, LineWidth};
@@ -642,7 +643,7 @@ mod tests {
         let space = fermions(2);
         // the valence level at `-1`, the core level at `-5`
         let h = number_operator(-1.0, 0) + number_operator(-5.0, 1);
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         let first = diagonalize(
             &h,
             &space,
@@ -700,7 +701,7 @@ mod tests {
     fn the_hubbard_atom_agrees_with_the_dense_sum() {
         let (space, h) = atom(4.0, 0.7);
         let (ground, excited) = (ground(&space), excited(&space));
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         let initial = ThermalState::new(
             diagonalize(&h, &space, &blocks(std::slice::from_ref(&ground)), &opts)
                 .expect("initial"),
@@ -730,7 +731,7 @@ mod tests {
     fn the_transient_spectrum_with_a_hole_in_several_blocks_is_the_dense_sum() {
         let (space, h) = atom(4.0, 0.7);
         let (ground, excited) = (ground(&space), excited(&space));
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         let first = diagonalize(&h, &space, &blocks(std::slice::from_ref(&ground)), &opts)
             .expect("initial");
         // the six states with one core hole in three blocks, the pair
@@ -781,7 +782,7 @@ mod tests {
         let space = fermions(3);
         // `v1` at `-1` occupied, `v2` at `-0.4` empty, the core at `-5`
         let h = number_operator(-1.0, 0) + number_operator(-0.4, 1) + number_operator(-5.0, 2);
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         // `v1` occupied over the full core shell, and `v2` occupied: the
         // final state of the inelastic channel, without any population at
         // the low temperature
@@ -857,7 +858,7 @@ mod tests {
         let space = fermions(3);
         // `v1` at `-1` occupied, `v2` at `-0.4` empty, the core at `-5`
         let h = number_operator(-1.0, 0) + number_operator(-0.4, 1) + number_operator(-5.0, 2);
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         let first = diagonalize(
             &h,
             &space,
@@ -984,7 +985,7 @@ mod tests {
         let (ground, excited) = (ground(&space), excited(&space));
         // one block per occupation of the valence orbital, the final
         // states complete
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         let first = diagonalize(
             &h,
             &space,
@@ -1031,7 +1032,7 @@ mod tests {
     fn a_turned_basis_of_a_degenerate_subspace_leaves_the_spectrum() {
         let (space, h) = atom(4.0, 0.7);
         let single = Sector::from_states(&space, vec![0b1101, 0b1110]).expect("sector");
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         let fock = |sector: Vec<State>| {
             BlockBasis::Fock(Sector::from_states(&space, sector).expect("sector"))
         };
@@ -1082,7 +1083,7 @@ mod tests {
     fn bad_options_are_refused() {
         let space = fermions(2);
         let h = number_operator(-1.0, 0) + number_operator(-5.0, 1);
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         let first = diagonalize(
             &h,
             &space,
@@ -1209,7 +1210,7 @@ mod tests {
     /// eigenbasis, the pair first.
     fn coherent_atom() -> (Diagonalized, Diagonalized, Expr, Vec<Complex>) {
         let (space, h) = atom(4.0, 0.7);
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         let first = diagonalize(&h, &space, &blocks(&[ground(&space)]), &opts).expect("initial");
         let hole = diagonalize(&h, &space, &blocks(&[excited(&space)]), &opts).expect("hole");
         // the pair lies lowest
@@ -1240,7 +1241,7 @@ mod tests {
             + number_operator(-0.4, 2)
             + number_operator(-5.0, 3);
         let initial = Sector::from_states(&space, vec![0b1011, 0b1101, 0b1110]).expect("sector");
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         let first = diagonalize(&h, &space, &blocks(&[initial]), &opts).expect("initial");
         let hole = diagonalize(
             &h,
@@ -1375,7 +1376,7 @@ mod tests {
             &number_operator(-1.0, 0),
             &other,
             &blocks(&[Sector::from_states(&other, vec![0b01]).expect("sector")]),
-            &DiagOpts::default(),
+            &DiagonalizationOpts::default(),
         )
         .expect("hole");
         assert!(matches!(
@@ -1484,7 +1485,7 @@ mod tests {
                 .expect("sectors");
         assert_eq!(first.iter().map(Sector::len).sum::<usize>(), 10);
         assert_eq!(holes.iter().map(Sector::len).sum::<usize>(), 270);
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         let initial = ThermalState::new(
             diagonalize(&h, &space, &blocks(&first), &opts).expect("initial"),
             20.0,

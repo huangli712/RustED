@@ -15,7 +15,7 @@ use fir::rng::{Rng, Xorshift64};
 use fir::linalg::{random_hermitian_matrix, slice_dotc};
 use fir::math::lorentzian;
 
-use crate::bath::Bath;
+use crate::bath::ChainBath;
 use crate::greens::{LehmannOpts, SingleParticleGreen};
 use crate::hilbert::{FactorId, Sector, Space};
 use crate::lineshape::Broadening;
@@ -207,7 +207,7 @@ pub(crate) fn none(orbitals: usize, count: usize) -> Vec<DenseMat> {
 /// Whether the `bath` reproduces the star `poles` at the `points`,
 /// up to `tolerence` times `1 + |Delta|`.
 pub(crate) fn reproduces(
-    bath: &Bath,
+    bath: &ChainBath,
     poles: &[(f64, f64)],
     points: &[Complex],
     tolerance: f64,

@@ -13,13 +13,13 @@ use crate::blocks::Projection;
 use crate::dense::MatrixExt;
 use crate::error::Error;
 use crate::hilbert::{FactorId, Sector, Space};
-use crate::symmetry::highest::{Block, SuNMember, SuNOrbital};
+use crate::symmetry::sun_highest::{Block, SuNMember, SuNOrbital};
 
 use crate::budget::DENSE_BUDGET;
 
 use crate::assembly::to_dense;
 use crate::budget::{dense, ensure};
-use crate::symmetry::highest::{generator, modes_of, weight};
+use crate::symmetry::sun_highest::{generator, modes_of, weight};
 
 /// The irreducible bases of Fock sectors under the orbital SU(N), the
 /// generators being `E_ab = sum_sigma c^dag_{a sigma} c_{b sigma}` over
@@ -243,7 +243,7 @@ mod tests {
     use crate::hilbert::{Charge, Factor, Spin};
     use crate::models::{KanamoriParams, Model};
 
-    use super::super::highest::weyl;
+    use super::super::sun_highest::weyl;
     use crate::dense::eigh;
     use crate::models::kanamori_cluster;
 

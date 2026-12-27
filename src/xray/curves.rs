@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/xray/common.rs
+// File    : src/xray/curves.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : X-ray curves on energy grids and validation of spectroscopy options
 //

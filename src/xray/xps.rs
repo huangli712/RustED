@@ -16,7 +16,7 @@ use crate::xray::{SpectralCurve, TransientState};
 
 use crate::lineshape::line;
 use crate::spectral::collect;
-use crate::xray::common::{check_common, check_grid};
+use crate::xray::curves::{check_common, check_grid};
 use crate::xray::transient::coherence;
 
 /// The options of a core-level photoemission spectrum.
@@ -214,7 +214,7 @@ mod tests {
 
     use crate::atomic::{CoulombTensor, InterShell, SlaterShell, SlaterShells};
     use crate::blocks::BlockBasis;
-    use crate::diagonalization::{BlockSpectrum, DiagOpts, Diagonalized};
+    use crate::diagonalization::{BlockSpectrum, DiagonalizationOpts, Diagonalized};
     use crate::hilbert::{Factor, FactorId, Sector, Space, Spin};
     use crate::models::{Hopping, Lattice};
     use crate::operators::Term;
@@ -320,7 +320,7 @@ mod tests {
     /// `sectors`.
     fn solved(space: &Space, h: &Expr, sectors: &[Sector]) -> Diagonalized {
         let blocks: Vec<BlockBasis> = sectors.iter().cloned().map(BlockBasis::Fock).collect();
-        diagonalize(h, space, &blocks, &DiagOpts::default()).expect("diagonalize")
+        diagonalize(h, space, &blocks, &DiagonalizationOpts::default()).expect("diagonalize")
     }
 
     /// The removals of the electrons of the `modes`, one operator each.

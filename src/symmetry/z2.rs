@@ -222,11 +222,11 @@ mod tests {
 
     use crate::blocks::{BlockBasis, Kind};
     use crate::dense::MatrixExt;
-    use crate::diagonalization::{DiagOpts, Diagonalized};
+    use crate::diagonalization::{DiagonalizationOpts, Diagonalized};
     use crate::hilbert::{Charge, Factor, FactorId, Space, Spin};
     use crate::operators::{Elem, Expr};
 
-    use super::super::models::{particle_hole, spin_inversion};
+    use super::super::transformations::{particle_hole, spin_inversion};
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
 
@@ -284,7 +284,7 @@ mod tests {
             .cloned()
             .collect();
         let diagonalized: Diagonalized =
-            diagonalize(h, space, &held, &DiagOpts::default()).expect("diagonalize");
+            diagonalize(h, space, &held, &DiagonalizationOpts::default()).expect("diagonalize");
         let mut all: Vec<f64> = diagonalized
             .blocks()
             .iter()

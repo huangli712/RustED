@@ -15,9 +15,18 @@ use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::hilbert::{Factor, FactorId, Sector, Space, State};
 use crate::operators::{Elem, Expr};
-use crate::symmetry::types::PartitionOpts;
 
 use crate::assembly::apply_term;
+
+/// The options of the automatic partition.
+#[derive(Clone, Default)]
+pub struct PartitionOpts {
+    /// The probe operators that must not break the subspaces: the
+    /// states their non-zero elements connect are joined into one
+    /// subspace, and a probe that moves a state out of the sectors is
+    /// rejected. Their coefficients are evaluated at time 0.
+    pub symmetry_breakers: Vec<Expr>,
+}
 
 /// A partition of the states of Fock sectors into subspaces.
 #[derive(Clone, Debug)]
@@ -363,8 +372,7 @@ mod tests {
 
     use fir::rng::{Rng, Xorshift64};
 
-    use super::super::types::PartitionOpts;
-    use crate::diagonalization::DiagOpts;
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, Spin};
     use crate::models::{KanamoriParams, Model};
     use crate::operators::Term;
@@ -796,8 +804,13 @@ mod tests {
         assert_eq!(closed.sizes(), vec![2, 1, 1, 2]);
         // the merged blocks stay invariant under the Hamiltonian
         let spectrum = |blocks: &[BlockBasis]| {
-            let diagonalized = diagonalize(&conditional, &space, blocks, &DiagOpts::default())
-                .expect("diagonalize");
+            let diagonalized = diagonalize(
+                &conditional,
+                &space,
+                blocks,
+                &DiagonalizationOpts::default(),
+            )
+            .expect("diagonalize");
             let mut all: Vec<f64> = diagonalized
                 .blocks()
                 .iter()

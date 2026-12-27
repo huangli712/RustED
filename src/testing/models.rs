@@ -10,7 +10,7 @@ use fir::complex::Complex;
 
 use crate::atomic::{CoulombTensor, CrystalField, SlaterShell, SlaterShells};
 use crate::blocks::{BlockBasis, ImageBasis, Kind, Parity};
-use crate::diagonalization::{DiagOpts, Diagonalized};
+use crate::diagonalization::{DiagonalizationOpts, Diagonalized};
 use crate::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::models::{Heisenberg, Hopping, Lattice, Model};
 use crate::operators::{Elem, Expr};
@@ -219,7 +219,7 @@ pub(crate) fn coherent_levels() -> CoherentLevels {
     // `|1>` holds `v1` and `c`, `|2>` holds `v2` and `c`, `n` holds `v1`
     // and `v2`
     let initial = Sector::from_states(&space, vec![0b101, 0b110]).expect("sector");
-    let opts = DiagOpts::default();
+    let opts = DiagonalizationOpts::default();
     let quench = SpectralQuench::quench_constant(
         &h0,
         &h1,

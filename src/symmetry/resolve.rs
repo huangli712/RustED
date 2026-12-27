@@ -7,6 +7,7 @@
 //
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
@@ -16,12 +17,9 @@ use crate::dense::MatrixExt;
 use crate::error::Error;
 use crate::hilbert::{FactorId, Sector, Space};
 use crate::operators::{Elem, Expr, Term};
-use crate::symmetry::{Su2, Symmetries, TimeReversal};
-
-use crate::symmetry::Z2;
+use crate::symmetry::{Su2, Symmetries, TimeReversal, Z2};
 
 use crate::dense::eigh;
-use crate::symmetry::combinations::{basis_of, carried};
 
 /// The tolerance of the check of the time reversal, `SymmetryMethod::TimeReversal`.
 const REVERSAL_TOLERANCE: f64 = 1e-8;
@@ -59,6 +57,34 @@ pub(super) fn check_reversal(
         ));
     }
     Ok(())
+}
+
+/// The basis of the `block` as a projection, the identity for a Fock
+/// block.
+fn basis_of(block: &BlockBasis) -> Projection {
+    match block {
+        BlockBasis::Projected(projection) => projection.clone(),
+        BlockBasis::Fock(sector) => Projection::identity(sector.clone()),
+    }
+}
+
+/// The block of the `basis` carried onto the columns `a` of the
+/// `vectors`.
+///
+/// # Errors
+/// Returns the errors of `Projection::materialize` and `Projection::new`.
+fn carried(basis: &Projection, vectors: &DenseMat, a: Range<usize>) -> Result<BlockBasis, Error> {
+    let mut pick = DenseMat::zeros_shape(vectors.nrows(), a.len());
+    for (column, a) in a.enumerate() {
+        for row in 0..vectors.nrows() {
+            pick.set(row, column, vectors.get(row, a));
+        }
+    }
+    let transform = basis.materialize()?.matmul(&pick);
+    Ok(BlockBasis::Projected(Projection::new(
+        basis.from().clone(),
+        transform,
+    )?))
 }
 
 /// The blocks of the eigenspaces of a Hermitian operator inside the

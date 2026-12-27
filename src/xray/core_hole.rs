@@ -1,10 +1,9 @@
 //
 // Project : RustED (风荷)
-// File    : src/xray/path.rs
+// File    : src/xray/core_hole.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the path of the Lanczos spectra: the one-core-hole blocks, their
-//           union, the resolvent on it and the emission back into the final
-//           blocks
+// Purpose : the one-core-hole blocks, absorption and the Lanczos resolvent
+//           for X-ray absorption and resonant inelastic scattering
 //
 
 use fir::complex::Complex;
@@ -12,7 +11,7 @@ use fir::linalg::DenseMat;
 use fir::sparse::Csr;
 
 use crate::blocks::BlockBasis;
-use crate::diagonalization::Diagonalized;
+use crate::diagonalization::{BlockSpectrum, Diagonalized};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space};
 use crate::krylov::ResolventOpts;
@@ -24,7 +23,7 @@ use crate::krylov::{measure, resolvent};
 
 /// A one-core-hole block on the Lanczos path: a Fock block, its product
 /// sparse.
-struct Hole {
+struct CoreHoleBlock {
     /// The positions of the states of the block in the union of the hole
     /// blocks.
     places: Vec<usize>,
@@ -33,26 +32,10 @@ struct Hole {
     product: Csr,
 }
 
-/// A final block on the way back: the positions of the states of its
-/// sector in the union of the final blocks, and its eigenvectors over
-/// those states.
-struct Final {
-    /// The positions of the states of the sector in the union of the
-    /// final blocks.
-    places: Vec<usize>,
-
-    /// The number of eigenstates.
-    count: usize,
-
-    /// `vectors[a][f]`: the component on the state `a` of the sector of
-    /// the eigenstate `f`, the transform of a projected block applied.
-    vectors: Vec<Vec<Complex>>,
-}
-
 /// The Lanczos path of the spectra: the one-core-hole blocks are Fock
 /// blocks given by the caller, their union is the space of the
 /// resolvent.
-pub(super) struct Path<'a> {
+pub(super) struct CoreHolePath<'a> {
     /// The space.
     space: &'a Space,
 
@@ -61,7 +44,7 @@ pub(super) struct Path<'a> {
     first: &'a Diagonalized,
 
     /// The hole blocks.
-    holes: Vec<Hole>,
+    holes: Vec<CoreHoleBlock>,
 
     /// The union of the hole blocks.
     union: Sector,
@@ -74,7 +57,7 @@ pub(super) struct Path<'a> {
     lanczos: ResolventOpts,
 }
 
-impl<'a> Path<'a> {
+impl<'a> CoreHolePath<'a> {
     /// The path of the one-core-hole `blocks`: Fock blocks sharing no
     /// state, the Hamiltonian closing on each of them and Hermitian.
     ///
@@ -91,7 +74,7 @@ impl<'a> Path<'a> {
         blocks: &[BlockBasis],
         edge: f64,
         lanczos: ResolventOpts,
-    ) -> Result<Path<'a>, Error> {
+    ) -> Result<CoreHolePath<'a>, Error> {
         let first = initial.diagonalized();
         if first.space != *space {
             return Err(Error::InvalidInput(
@@ -139,12 +122,12 @@ impl<'a> Path<'a> {
             let n = sector.len();
             let product = h_hole.transitions(space, sector, sector, 0.0)?.to_csr(n, n);
             product.check_hermitian()?;
-            holes.push(Hole {
+            holes.push(CoreHoleBlock {
                 places: positions(sector, &union)?,
                 product,
             });
         }
-        Ok(Path {
+        Ok(CoreHolePath {
             space,
             first,
             holes,
@@ -152,6 +135,11 @@ impl<'a> Path<'a> {
             edge,
             lanczos,
         })
+    }
+
+    /// The space, the union of the hole blocks and the final blocks for emission.
+    pub(super) fn emission_basis(&self) -> (&Space, &Sector, &[BlockSpectrum]) {
+        (self.space, &self.union, self.first.blocks())
     }
 
     /// The shifts `omega - edge + energy + i gamma` of the incident
@@ -291,106 +279,8 @@ impl<'a> Path<'a> {
     }
 }
 
-/// The emission from the hole blocks into the final blocks.
-pub(super) struct Emission {
-    /// The emission operator from the union of the hole blocks to the
-    /// union of the final blocks, sparse.
-    operator: Csr,
-
-    /// The final blocks.
-    finals: Vec<Final>,
-}
-
-impl Emission {
-    /// The emission `d_out` from the union of the hole blocks of the
-    /// `path` into the final blocks.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` for final blocks sharing a state,
-    /// the errors of `Expr::transitions` for an operator that maps a
-    /// state of the hole blocks outside the final blocks, and of
-    /// `Projection::materialize`.
-    pub(super) fn new(path: &Path, d_out: &Expr) -> Result<Emission, Error> {
-        let first = path.first;
-        let union = Sector::from_sorted(
-            first
-                .blocks()
-                .iter()
-                .flat_map(|block| block.basis.sector().states().iter().copied())
-                .collect(),
-        );
-        let count: usize = first
-            .blocks()
-            .iter()
-            .map(|block| block.basis.sector().len())
-            .sum();
-        if union.len() != count {
-            return Err(Error::InvalidInput(
-                "the final blocks share a state".to_owned(),
-            ));
-        }
-        let operator = d_out
-            .transitions(path.space, &path.union, &union, 0.0)?
-            .to_csr(union.len(), path.union.len());
-        let mut finals = Vec::with_capacity(first.blocks().len());
-        // the transforms of the final blocks, materialized once
-        let transforms: Vec<Option<&DenseMat>> = first
-            .blocks()
-            .iter()
-            .map(|block| match &block.basis {
-                BlockBasis::Fock(_) => Ok(None),
-                BlockBasis::Projected(projection) => Ok(Some(projection.materialize()?)),
-            })
-            .collect::<Result<_, Error>>()?;
-        for (block, transform) in first.blocks().iter().zip(&transforms) {
-            let sector = block.basis.sector();
-            // the eigenvectors over the states of the sector, the
-            // transform of a projected block applied
-            let vectors: Vec<Vec<Complex>> = (0..sector.len())
-                .map(|a| {
-                    (0..block.evals.len())
-                        .map(|f| match transform {
-                            None => block.evecs.get(a, f),
-                            Some(transform) => (0..transform.ncols())
-                                .map(|r| transform.get(a, r) * block.evecs.get(r, f))
-                                .sum(),
-                        })
-                        .collect()
-                })
-                .collect();
-            finals.push(Final {
-                places: positions(sector, &union)?,
-                count: block.evals.len(),
-                vectors,
-            });
-        }
-        Ok(Emission { operator, finals })
-    }
-
-    /// `D_out |x>` over the union of the final blocks.
-    pub(super) fn back(&self, x: &[Complex]) -> Vec<Complex> {
-        self.operator.mat_vec(x)
-    }
-
-    /// `<f| D_out |x>` for every final eigenstate `f` of the final block
-    /// `r`, `back` being `D_out |x>`.
-    pub(super) fn amplitudes(&self, r: usize, back: &[Complex]) -> Vec<Complex> {
-        let block = &self.finals[r];
-        (0..block.count)
-            .map(|f| {
-                block
-                    .places
-                    .iter()
-                    .zip(&block.vectors)
-                    .map(|(&u, row)| row[f].conj() * back[u])
-                    .sum()
-            })
-            .collect()
-    }
-}
-
 /// The positions of the states of the `sector` in the `union`.
-fn positions(sector: &Sector, union: &Sector) -> Result<Vec<usize>, Error> {
+pub(super) fn positions(sector: &Sector, union: &Sector) -> Result<Vec<usize>, Error> {
     sector
         .states()
         .iter()
@@ -403,7 +293,7 @@ fn positions(sector: &Sector, union: &Sector) -> Result<Vec<usize>, Error> {
 mod tests {
     use super::*;
 
-    use crate::diagonalization::DiagOpts;
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::Charge;
 
     use crate::budget::DENSE_BUDGET;
@@ -429,13 +319,13 @@ mod tests {
             &number_operator(1.0, 0),
             &small,
             std::slice::from_ref(&block),
-            &DiagOpts::default(),
+            &DiagonalizationOpts::default(),
         )
         .expect("spectrum");
-        let path = Path {
+        let path = CoreHolePath {
             space: &space,
             first: &first,
-            holes: vec![Hole {
+            holes: vec![CoreHoleBlock {
                 places: (0..dim).collect(),
                 product,
             }],

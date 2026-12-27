@@ -9,41 +9,40 @@
 //
 
 mod autopartition;
+mod build;
 mod combinations;
-mod coupling;
 mod dihedral;
-mod highest;
 mod invariance;
-mod models;
-mod reduced;
-mod registry;
 mod request;
 mod resolve;
 mod reversal;
 mod su2;
+mod su2_coupling;
+mod su2_reduced;
 mod sun;
+mod sun_highest;
+mod transformations;
 mod translation;
-mod translation2d;
-mod types;
+mod translation_2d;
 mod z2;
 
-pub use autopartition::FockPartition;
+pub use autopartition::{FockPartition, PartitionOpts};
+pub use combinations::SupportedCombination;
 pub use dihedral::{DihedralGroup, DihedralIrrep};
-pub use highest::{SuNMember, SuNOrbital};
-pub use registry::SupportedCombination;
 pub use request::{Symmetries, SymmetryMethod};
 pub use reversal::TimeReversal;
 pub use su2::Su2;
+pub use su2_coupling::{Su2Member, Su2Unit};
 pub use sun::SuN;
+pub use sun_highest::{SuNMember, SuNOrbital};
 pub use translation::Translation;
-pub use translation2d::Translation2D;
-pub use types::{PartitionOpts, Su2Member, Su2Unit};
+pub use translation_2d::Translation2D;
 pub use z2::Z2;
 
-pub use registry::SYMMETRY_COMBINATIONS;
+pub use combinations::SYMMETRY_COMBINATIONS;
 
 pub use autopartition::{autopartition, connected_components, zigzag};
-pub use combinations::build_blocks;
+pub use build::build_blocks;
+pub use combinations::lookup_symmetry_combination;
 pub use invariance::check_block_invariance;
-pub use models::{particle_hole, spin_inversion};
-pub use registry::lookup_symmetry_combination;
+pub use transformations::{particle_hole, spin_inversion};

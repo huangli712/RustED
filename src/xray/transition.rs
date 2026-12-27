@@ -193,7 +193,7 @@ mod tests {
 
     use crate::atomic::CrystalField;
     use crate::blocks::BlockBasis;
-    use crate::diagonalization::{DiagOpts, Diagonalized};
+    use crate::diagonalization::{DiagonalizationOpts, Diagonalized};
     use crate::hilbert::{Sector, Spin};
     use crate::lineshape::{Broadening, LineWidth};
     use crate::operators::{Elem, Expr, Term};
@@ -1154,7 +1154,7 @@ mod tests {
     /// temperature `beta`.
     fn thermal(h: &Expr, space: &Space, blocks: &[BlockBasis], beta: f64) -> ThermalState {
         ThermalState::new(
-            diagonalize(h, space, blocks, &DiagOpts::default()).expect("diagonalized"),
+            diagonalize(h, space, blocks, &DiagonalizationOpts::default()).expect("diagonalized"),
             beta,
         )
         .expect("thermal")
@@ -1488,8 +1488,13 @@ mod tests {
         }
         let (initial, hole) = (
             thermal(&h_wide, &wide, &blocks(&first), 80.0),
-            diagonalize(&h_wide, &wide, &blocks(&holes), &DiagOpts::default())
-                .expect("diagonalized"),
+            diagonalize(
+                &h_wide,
+                &wide,
+                &blocks(&holes),
+                &DiagonalizationOpts::default(),
+            )
+            .expect("diagonalized"),
         );
         let (small_initial, small_hole) = (
             thermal(&h_narrow, &narrow, &blocks(&small), 80.0),
@@ -1497,7 +1502,7 @@ mod tests {
                 &h_narrow,
                 &narrow,
                 &blocks(&small_holes),
-                &DiagOpts::default(),
+                &DiagonalizationOpts::default(),
             )
             .expect("diagonalized"),
         );
@@ -1573,7 +1578,7 @@ mod tests {
         .expect("sectors");
         Scattering {
             initial: thermal(&h, &space, &blocks(&first), 80.0),
-            hole: diagonalize(&h, &space, &blocks(&holes), &DiagOpts::default())
+            hole: diagonalize(&h, &space, &blocks(&holes), &DiagonalizationOpts::default())
                 .expect("diagonalized"),
             space,
             transition,

@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/symmetry/reduced.rs
+// File    : src/symmetry/su2_reduced.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the blocks of the ladder operators of the fermion pairs
 //           between the SU(2) coupled bases, from the reduced matrix
@@ -19,9 +19,9 @@ use crate::error::Error;
 use crate::hilbert::{Factor, FactorId};
 use crate::operators::Elem;
 use crate::symmetry::su2::Su2;
-use crate::symmetry::types::Su2Member;
+use crate::symmetry::su2_coupling::Su2Member;
 
-use crate::symmetry::coupling::lowering;
+use crate::symmetry::su2_coupling::lowering;
 
 /// The amplitudes whose absolute value falls below this value are
 /// dropped.
@@ -388,7 +388,7 @@ mod tests {
     use crate::hilbert::{Charge, Sector, Space, Spin};
     use crate::models::{KanamoriParams, Model};
     use crate::operators::Expr;
-    use crate::symmetry::types::Su2Unit;
+    use crate::symmetry::su2_coupling::Su2Unit;
 
     use crate::atomic::clebsch_gordan;
     use crate::dense::eigh;

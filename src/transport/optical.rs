@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/transport/types.rs
+// File    : src/transport/optical.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the options and the results of the transport coefficients
 //
@@ -25,7 +25,7 @@ pub struct Drude {
 
 /// The optical conductivity of a lattice.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Transport {
+pub struct OpticalConductivity {
     /// The frequencies.
     pub omega: Vec<f64>,
 
@@ -55,7 +55,7 @@ pub struct Transport {
 
 /// The options of `conductivity`.
 #[derive(Clone, Debug, PartialEq)]
-pub struct TransportOpts {
+pub struct ConductivityOpts {
     /// The inverse temperature. `None`, the default, takes the ground
     /// level; otherwise the low states `diagonalize_thermal` keeps at
     /// that inverse temperature, over the kept subspace alone.
@@ -90,7 +90,7 @@ pub struct TransportOpts {
     pub lanczos: EigensolverOpts,
 }
 
-impl Default for TransportOpts {
+impl Default for ConductivityOpts {
     /// The ground level, the degeneracy `1e-8`, the half width `0.1`,
     /// three hundred Krylov vectors, the budget of the vectors, the
     /// cutoff `1e-9`, twenty low states and the default options of the

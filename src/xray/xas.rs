@@ -19,14 +19,14 @@ use crate::krylov::ResolventOpts;
 use crate::lineshape::{Broadening, LineWidth};
 use crate::operators::Expr;
 use crate::thermal::ThermalState;
-use crate::xray::common::SpectralCurve;
-use crate::xray::path::Path;
+use crate::xray::core_hole::CoreHolePath;
+use crate::xray::curves::SpectralCurve;
 use crate::xray::transient::TransientState;
 
 use crate::blocks::check_blocks;
 use crate::lineshape::line;
 use crate::spectral::{broaden, collect};
-use crate::xray::common::{check_common, check_grid};
+use crate::xray::curves::{check_common, check_grid};
 use crate::xray::transient::coherence;
 
 /// The options of an X-ray absorption spectrum.
@@ -150,7 +150,7 @@ pub fn xas_lanczos(
     check_common(opts.edge, opts.cutoff, opts.broadening)?;
     opts.width.check(opts.broadening)?;
     check_blocks(hole_blocks, "xas_lanczos")?;
-    let path = Path::new(initial, h_hole, space, hole_blocks, opts.edge, *lanczos)?;
+    let path = CoreHolePath::new(initial, h_hole, space, hole_blocks, opts.edge, *lanczos)?;
     let first = initial.diagonalized();
     let z = initial.shifted_partition_function();
     let mut intensity = vec![0.0; opts.omega.len()];
@@ -299,7 +299,7 @@ mod tests {
 
     use crate::atomic::{CoulombTensor, SlaterShell, SlaterShells};
     use crate::blocks::Projection;
-    use crate::diagonalization::DiagOpts;
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, FactorId, Sector, Space, State};
     use crate::krylov::ResolventOpts;
     use crate::operators::{Elem, Term};
@@ -373,7 +373,7 @@ mod tests {
         let space = fermions(2);
         // the valence level at `-1`, the core level at `-5`
         let h = number_operator(-1.0, 0) + number_operator(-5.0, 1);
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         let first = diagonalize(
             &h,
             &space,
@@ -442,7 +442,7 @@ mod tests {
             + number_operator(-mu, 1)
             + number_operator(-5.0, 2)
             + number_operator(-5.0, 3);
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         // the initial states: no valence electron, or one, over the full
         // core shell
         let first = diagonalize(
@@ -548,7 +548,7 @@ mod tests {
             + number_operator(-mu, 1)
             + number_operator(-5.0, 2)
             + number_operator(-5.0, 3);
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         let first = diagonalize(
             &h,
             &space,
@@ -636,7 +636,7 @@ mod tests {
         let (first, holes) =
             spectroscopy_sectors(&space, &h, &h, &transition, &[(valence.as_slice(), 1)])
                 .expect("sectors");
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         let initial = ThermalState::new(
             diagonalize(&h, &space, &blocks(&first), &opts).expect("initial"),
             20.0,
@@ -713,7 +713,7 @@ mod tests {
     fn bad_options_are_refused() {
         let space = fermions(2);
         let h = number_operator(-1.0, 0) + number_operator(-5.0, 1);
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         let first = diagonalize(
             &h,
             &space,
@@ -802,7 +802,7 @@ mod tests {
         let space = fermions(3);
         // the valence levels at `-1` and `1`, the core level at `-5`
         let h = number_operator(-1.0, 0) + number_operator(1.0, 1) + number_operator(-5.0, 2);
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         let first = diagonalize(
             &h,
             &space,
@@ -992,7 +992,7 @@ mod tests {
     #[test]
     fn a_thermal_density_matrix_is_the_thermal_spectrum() {
         let (space, h, ground, excited) = atom(4.0, 0.7);
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         let first = diagonalize(&h, &space, &blocks(std::slice::from_ref(&ground)), &opts)
             .expect("initial");
         let state = ThermalState::new(first, 5.0).expect("state");
@@ -1065,7 +1065,7 @@ mod tests {
     #[test]
     fn a_pure_ground_state_is_the_zero_temperature_spectrum() {
         let (space, h, ground, excited) = atom(4.0, 0.7);
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         let first = diagonalize(&h, &space, &blocks(std::slice::from_ref(&ground)), &opts)
             .expect("initial");
         let hole =
@@ -1306,7 +1306,7 @@ mod tests {
     #[test]
     fn a_density_matrix_must_be_hermitian_and_positive() {
         let (space, h, ground, _) = atom(4.0, 0.7);
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         let first = diagonalize(&h, &space, &blocks(std::slice::from_ref(&ground)), &opts)
             .expect("initial");
         let refused = |rho: Vec<DenseMat>| {
@@ -1411,7 +1411,7 @@ mod tests {
         let (first, holes) =
             spectroscopy_sectors(&space, &h, &h, &transition, &[(valence.as_slice(), 1)])
                 .expect("sectors");
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         let initial = ThermalState::new(
             diagonalize(&h, &space, &blocks(&first), &opts).expect("initial"),
             20.0,
@@ -1573,7 +1573,7 @@ mod tests {
         let (first, holes) =
             spectroscopy_sectors(&space, &h, &h, &transition, &[(valence.as_slice(), 1)])
                 .expect("sectors");
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         let initial = ThermalState::new(
             diagonalize(&h, &space, &blocks(&first), &opts).expect("initial"),
             20.0,

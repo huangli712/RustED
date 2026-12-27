@@ -8,10 +8,10 @@
 mod conductivity;
 mod current;
 mod hhg;
-mod types;
+mod optical;
 
-pub use hhg::{Hhg, HhgOpts};
-pub use types::{Drude, Transport, TransportOpts};
+pub use hhg::{HhgOpts, HhgSpectrum};
+pub use optical::{ConductivityOpts, Drude, OpticalConductivity};
 
 pub use conductivity::conductivity;
 pub use current::{bond_kinetic, lattice_current};

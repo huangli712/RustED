@@ -243,12 +243,12 @@ mod tests {
     use fir::math::max_abs_diff_real;
 
     use crate::blocks::BlockBasis;
-    use crate::diagonalization::DiagOpts;
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{FactorId, Sector, Space};
     use crate::lineshape::Broadening;
     use crate::models::{Hopping, Lattice};
     use crate::operators::{Elem, Expr};
-    use crate::realtime::{SpectralQuench, StateOpts};
+    use crate::realtime::{SpectralQuench, StateEvolutionOpts};
     use crate::xray::XpsOpts;
 
     use crate::diagonalization::diagonalize;
@@ -294,8 +294,13 @@ mod tests {
         let (space, before, after, modes) = ring();
         let sector = Sector::from_occupations(&space, &[(modes.as_slice(), 2)]).expect("sector");
         let basis = BlockBasis::Fock(sector.clone());
-        let first = diagonalize(&before, &space, from_ref(&basis), &DiagOpts::default())
-            .expect("diagonalized");
+        let first = diagonalize(
+            &before,
+            &space,
+            from_ref(&basis),
+            &DiagonalizationOpts::default(),
+        )
+        .expect("diagonalized");
         // the ground state of the ring before the quench
         let evecs = &first.blocks()[0].evecs;
         let psi: Vec<Complex> = (0..evecs.nrows()).map(|r| evecs.get(r, 0)).collect();
@@ -307,12 +312,12 @@ mod tests {
             &space,
             from_ref(&basis),
             40.0,
-            &DiagOpts::default(),
+            &DiagonalizationOpts::default(),
         )
         .expect("quench");
-        let opts = StateOpts {
+        let opts = StateEvolutionOpts {
             keep_state: true,
-            ..StateOpts::default()
+            ..StateEvolutionOpts::default()
         };
         let out = evolve_quench(&space, &after, &basis, &psi, 0.1, 13, 1, &opts).expect("evolved");
         assert_eq!(out.states.len(), 14);
@@ -322,7 +327,7 @@ mod tests {
             &after,
             &space,
             from_ref(&BlockBasis::Fock(last)),
-            &DiagOpts::default(),
+            &DiagonalizationOpts::default(),
         )
         .expect("diagonalized");
         let cores: Vec<Expr> = modes

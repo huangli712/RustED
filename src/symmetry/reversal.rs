@@ -313,7 +313,7 @@ mod tests {
     use fir::rng::{Rng, Xorshift64};
 
     use crate::hilbert::{Charge, Spin};
-    use crate::models::{Exchange, Lattice};
+    use crate::models::{Lattice, ShellExchange};
 
     use crate::models::heisenberg_lattice;
     use crate::testing::{flux_ring, pairs, reversal, sector};
@@ -621,7 +621,7 @@ mod tests {
         let chain = Lattice::chain(5, false).expect("chain");
         let spins: Vec<FactorId> = (0..5).map(FactorId::new).collect();
         for (dm, field, invariant) in [(0.0, 0.0, true), (0.3, 0.0, true), (0.0, 0.2, false)] {
-            let exchange = Exchange {
+            let exchange = ShellExchange {
                 j: vec![1.0],
                 delta: vec![1.0],
                 dm: vec![dm],

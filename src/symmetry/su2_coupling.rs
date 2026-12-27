@@ -1,9 +1,9 @@
 //
 // Project : RustED (风荷)
-// File    : src/symmetry/coupling.rs
+// File    : src/symmetry/su2_coupling.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the coupling of spin objects into SU(2) multiplets along a
-//           coupling tree: the classes, the fusion and the lowering
+// Purpose : the spin units and members of SU(2) multiplets and their
+//           coupling along a tree: the classes, fusion and lowering
 //
 
 use std::collections::{BTreeMap, HashSet};
@@ -16,6 +16,43 @@ use crate::hilbert::{Factor, FactorId, Space, State};
 /// The amplitudes whose squared norm falls below this value are
 /// dropped.
 const PRUNED_NORM_SQ: f64 = 1e-30;
+
+/// A spin object of a free coupling tree, `Su2::with_tree`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Su2Unit {
+    /// The spin-1/2 made of the spin-up and the spin-down mode of a
+    /// fermion pair.
+    Pair(FactorId, FactorId),
+
+    /// The spin `S` of a spin-`S` factor.
+    Spin(FactorId),
+}
+
+/// A member `|S, M, alpha>` of the coupled basis of the fixed coupling
+/// tree, which couples the spin objects one by one: the fermion pairs
+/// in the order they are given, then the spin-`S` factors. The label
+/// `alpha` is the list of the intermediate total spins of the tree.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Su2Member {
+    /// Twice the total spin `S`.
+    pub s2: usize,
+
+    /// Twice the projection `M`.
+    pub m2: isize,
+
+    /// Twice the intermediate total spins of the tree. By `Su2::new`
+    /// they are `S_1, ..., S_{n-1}`, the spin of the first `k` objects
+    /// for `k < n`, the root alone left out; by `Su2::with_tree` every
+    /// intermediate spin of the tree in its order, the root last.
+    pub tree: Vec<usize>,
+
+    /// The number of fermions of every pair.
+    pub occupation: Vec<u8>,
+
+    /// The bits of the factors that are not spin objects, the same for
+    /// every state the member is made of.
+    pub rest: State,
+}
 
 /// A spin object of the coupling tree.
 #[derive(Clone, Copy)]

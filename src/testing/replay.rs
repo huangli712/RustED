@@ -5,7 +5,7 @@
 // Purpose : the thermal enumeration replayed on dense spectra
 //
 
-use crate::diagonalization::PartialThermalState;
+use crate::diagonalization::ThermalSpectrum;
 use crate::error::Error;
 
 use crate::diagonalization::shifted;
@@ -102,7 +102,7 @@ pub(crate) fn replay(
 /// the lowest dense ones, once the kept states, the skipped blocks,
 /// `capped`, `Z_K` and the bound are those of the `replay`.
 pub(crate) fn against_replay(
-    found: &PartialThermalState,
+    found: &ThermalSpectrum,
     spectra: &[Vec<f64>],
     replay: &Replay,
 ) -> f64 {

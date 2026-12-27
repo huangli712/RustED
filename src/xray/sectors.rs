@@ -159,7 +159,7 @@ mod tests {
 
     use crate::blocks::BlockBasis;
     use crate::dense::MatrixExt;
-    use crate::diagonalization::{DiagOpts, Diagonalized};
+    use crate::diagonalization::{DiagonalizationOpts, Diagonalized};
     use crate::hilbert::{Charge, Spin};
     use crate::krylov::ResolventOpts;
     use crate::lineshape::{Broadening, LineWidth};
@@ -380,7 +380,7 @@ mod tests {
     /// temperature `beta`.
     fn thermal(h: &Expr, space: &Space, blocks: &[BlockBasis], beta: f64) -> ThermalState {
         ThermalState::new(
-            diagonalize(h, space, blocks, &DiagOpts::default()).expect("diagonalized"),
+            diagonalize(h, space, blocks, &DiagonalizationOpts::default()).expect("diagonalized"),
             beta,
         )
         .expect("thermal")
@@ -527,7 +527,7 @@ mod tests {
             spectroscopy_sectors(&space, &h_initial, &h_hole, &t, &valence).expect("sectors");
         assert_eq!(joined.len(), 1);
         assert_eq!(joined[0].len(), 8);
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         let spectrum = diagonalize(
             &h_hole,
             &space,
@@ -603,8 +603,10 @@ mod tests {
         };
         assert_eq!(states(&first[0]), filled.states());
         assert_eq!(states(&holes[0]), one_hole.states());
-        let a = diagonalize(&h, &space, &first, &DiagOpts::default()).expect("diagonalized");
-        let b = diagonalize(&h, &space, &holes, &DiagOpts::default()).expect("diagonalized");
+        let a =
+            diagonalize(&h, &space, &first, &DiagonalizationOpts::default()).expect("diagonalized");
+        let b =
+            diagonalize(&h, &space, &holes, &DiagonalizationOpts::default()).expect("diagonalized");
         assert_eq!(levels(&a).len(), 8);
         assert_eq!(levels(&b).len(), 8);
     }
@@ -653,7 +655,7 @@ mod tests {
             spectroscopy_sectors(&space, &h, &h, &t, &[(empty[0], 0)]).expect("sectors");
         assert_eq!(initial[0].states(), &[0b10]);
         assert_eq!(holes[0].states(), &[0b01]);
-        let opts = DiagOpts::default();
+        let opts = DiagonalizationOpts::default();
         let first = diagonalize(&h, &space, &[BlockBasis::Fock(initial[0].clone())], &opts)
             .expect("initial spectrum");
         let second = diagonalize(&h, &space, &[BlockBasis::Fock(holes[0].clone())], &opts)
@@ -687,7 +689,8 @@ mod tests {
         let d = absorption();
         let (first, holes) = blocks_of(&space, &h, &transition);
         let initial = thermal(&h, &space, &first, COLD);
-        let hole = diagonalize(&h, &space, &holes, &DiagOpts::default()).expect("diagonalized");
+        let hole =
+            diagonalize(&h, &space, &holes, &DiagonalizationOpts::default()).expect("diagonalized");
         let opts = XasOpts {
             omega: (0..401).map(|k| 3.5 + 0.01 * k as f64).collect(),
             edge: 0.0,
@@ -703,7 +706,7 @@ mod tests {
             &h,
             &space,
             &[BlockBasis::Fock(one_hole)],
-            &DiagOpts::default(),
+            &DiagonalizationOpts::default(),
         )
         .expect("diagonalized");
         let expected = xas(&explicit, &hole_explicit, &d, &opts).expect("xas");
@@ -720,8 +723,8 @@ mod tests {
         );
         let electronic = levels_of_the_ion();
         let ion = thermal(&electronic, &bare, &[a], COLD);
-        let ion_hole =
-            diagonalize(&electronic, &bare, &[b], &DiagOpts::default()).expect("diagonalized");
+        let ion_hole = diagonalize(&electronic, &bare, &[b], &DiagonalizationOpts::default())
+            .expect("diagonalized");
         let series = xas_vibronic(
             &ion,
             &ion_hole,
@@ -749,7 +752,8 @@ mod tests {
         let d = absorption();
         let (first, holes) = blocks_of(&space, &h, &transition);
         let initial = thermal(&h, &space, &first, WARM);
-        let hole = diagonalize(&h, &space, &holes, &DiagOpts::default()).expect("diagonalized");
+        let hole =
+            diagonalize(&h, &space, &holes, &DiagonalizationOpts::default()).expect("diagonalized");
         let opts = rixs_options();
         let found = rixs(&initial, &hole, &d, &d.dagger(), &opts).expect("rixs");
         let (filled, one_hole) = split(&space);
@@ -785,7 +789,8 @@ mod tests {
         let d = absorption();
         let (first, holes) = blocks_of(&space, &h, &transition);
         let initial = thermal(&h, &space, &first, WARM);
-        let hole = diagonalize(&h, &space, &holes, &DiagOpts::default()).expect("diagonalized");
+        let hole =
+            diagonalize(&h, &space, &holes, &DiagonalizationOpts::default()).expect("diagonalized");
         let lanczos = ResolventOpts {
             tolerance: 1e-11,
             krylov: 14,
@@ -840,7 +845,8 @@ mod tests {
         let d = absorption();
         let (first, holes) = blocks_of(&space, &h, &transition);
         let initial = thermal(&h, &space, &first, WARM);
-        let hole = diagonalize(&h, &space, &holes, &DiagOpts::default()).expect("diagonalized");
+        let hole =
+            diagonalize(&h, &space, &holes, &DiagonalizationOpts::default()).expect("diagonalized");
         let z = initial.shifted_partition_function();
         let mut states = Vec::new();
         for (b, block) in initial.diagonalized().blocks().iter().enumerate() {

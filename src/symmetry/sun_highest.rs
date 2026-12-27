@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/symmetry/highest.rs
+// File    : src/symmetry/sun_highest.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the engine of the orbital SU(N): the highest weights and the
 //           irreducible bases of a sector

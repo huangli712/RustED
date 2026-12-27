@@ -15,7 +15,7 @@ use fir::testing::is_close;
 use crate::assembly::Action;
 use crate::blocks::{BlockBasis, Kind, Projection};
 use crate::dense::MatrixExt;
-use crate::diagonalization::{DiagOpts, Diagonalized, PartialThermalState};
+use crate::diagonalization::{DiagonalizationOpts, Diagonalized, ThermalSpectrum};
 use crate::hilbert::{Charge, Sector, Space};
 use crate::models::Model;
 use crate::operators::Expr;
@@ -68,8 +68,13 @@ pub(crate) fn mixed_blocks(space: &Space, rng: &mut Xorshift64) -> Vec<BlockBasi
 
 /// Diagonalize `h` on the particle-number blocks and thermalize it.
 pub(crate) fn thermal(h: &Expr, space: &Space, beta: f64) -> ThermalState {
-    let diag =
-        diagonalize(h, space, &fock_blocks(space), &DiagOpts::default()).expect("diagonalize");
+    let diag = diagonalize(
+        h,
+        space,
+        &fock_blocks(space),
+        &DiagonalizationOpts::default(),
+    )
+    .expect("diagonalize");
     ThermalState::new(diag, beta).expect("thermal state")
 }
 
@@ -228,7 +233,7 @@ pub(crate) fn spectrum(model: &Model, blocks: &[BlockBasis]) -> Vec<f64> {
         &model.hamiltonian,
         &model.space,
         blocks,
-        &DiagOpts::default(),
+        &DiagonalizationOpts::default(),
     )
     .expect("diagonalize");
     let mut all: Vec<f64> = diagonalized
@@ -268,7 +273,7 @@ pub(crate) fn rotated(levels: &[(f64, [f64; 2])], cos: f64, sin: f64) -> Vec<(f6
 /// `space`.
 pub(crate) fn block_spectrum(expr: &Expr, space: &Space, blocks: &[BlockBasis]) -> Vec<f64> {
     let diagonalized: Diagonalized =
-        diagonalize(expr, space, blocks, &DiagOpts::default()).expect("diagonalize");
+        diagonalize(expr, space, blocks, &DiagonalizationOpts::default()).expect("diagonalize");
     let mut values: Vec<f64> = diagonalized
         .blocks()
         .iter()
@@ -317,7 +322,7 @@ pub(crate) fn dense_spectrum(space: &Space, h: &Expr, block: &BlockBasis) -> Dia
         h,
         space,
         std::slice::from_ref(&reference),
-        &DiagOpts::default(),
+        &DiagonalizationOpts::default(),
     )
     .expect("dense")
 }
@@ -385,7 +390,7 @@ pub(crate) fn multiplets_of(
 }
 
 /// Number of the states kept by the thermal enumeration `found`.
-pub(crate) fn kept(found: &PartialThermalState) -> usize {
+pub(crate) fn kept(found: &ThermalSpectrum) -> usize {
     found.blocks.iter().map(|block| block.evals.len()).sum()
 }
 

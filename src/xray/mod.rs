@@ -7,10 +7,11 @@
 //
 
 mod angular;
-mod common;
+mod core_hole;
+mod curves;
+mod emission;
 mod geometry;
 mod operators;
-mod path;
 mod rixs;
 mod sectors;
 mod transient;
@@ -19,7 +20,7 @@ mod vibronic;
 mod xas;
 mod xps;
 
-pub use common::{SpectralCurve, SpectralCurve2D};
+pub use curves::{SpectralCurve, SpectralCurve2D};
 pub use geometry::{FrameRotation, IncidentLight, PolarizationAnalyzer, ScatteringGeometry};
 pub use rixs::RixsOpts;
 pub use transient::TransientState;
