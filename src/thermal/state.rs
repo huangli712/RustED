@@ -6,15 +6,15 @@
 //           values and its thermodynamic quantities
 //
 
-use crate::dense::MatrixExt;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::basis::FactorId;
 use crate::blocks::BlockBasis;
+use crate::dense::MatrixExt;
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
-use crate::ops::{Elem, Expr};
+use crate::hilbert::FactorId;
+use crate::operators::{Elem, Expr};
 
 /// A thermal state whose weights below a cutoff are masked, with the
 /// weight the masking carried away.
@@ -353,24 +353,27 @@ impl ThermalState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dense::MatrixExt;
 
     use fir::rng::{Rng, Xorshift64};
 
-    use crate::basis::{Charge, Factor, Sector, Space, Spin};
     use crate::blocks::Parity;
-    use crate::diagonalization::{DiagOpts, diagonalize, diagonalize_lowest, diagonalize_thermal};
+    use crate::dense::MatrixExt;
+    use crate::diagonalization::DiagOpts;
+    use crate::hilbert::{Charge, Factor, Sector, Space, Spin};
     use crate::krylov::{EigenMethod, EigensolverOpts};
-    use crate::symmetry::{SymmetryMethod, Translation, Z2};
+    use crate::symmetry::{SymmetryMethod, Translation};
 
+    use crate::symmetry::Z2;
+
+    use crate::diagonalization::{diagonalize, diagonalize_lowest, diagonalize_thermal};
     use crate::entanglement::reduced_thermal;
     use crate::symmetry::build_blocks;
     use crate::testing::{
-        against_replay, agree_lowest, agree_within, dense_spectrum, distinct, fock_blocks,
-        hubbard_ring, kept, multiplets_of, replay, ring_particle_hole, ring_symmetries,
-        ring_translation, spectra, structured, total_number,
+        against_replay, agree_lowest, agree_within, atom, dense_spectrum, distinct, fock_blocks,
+        hermitian, hubbard, hubbard_ring, kept, mixed_blocks, multiplets_of, quarter_level, replay,
+        ring_particle_hole, ring_symmetries, ring_translation, spectra, structured, thermal,
+        total_number,
     };
-    use crate::testing::{atom, hermitian, hubbard, mixed_blocks, quarter_level, thermal};
 
     /// The Hubbard atom: `Z`, `n_up = n_down` and `d` against the
     /// closed forms.

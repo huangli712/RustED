@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ftlm/starts.rs
+// File    : src/thermal/ftlm_starts.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the start vectors of the finite-temperature Lanczos method: the
 //           ones and the first basis states

@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ftlm/shard.rs
+// File    : src/thermal/ftlm_shard.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the finite-temperature Lanczos method cut into shards: the
 //           part a shard takes
@@ -10,22 +10,18 @@ use std::mem::size_of;
 
 use fir::parallel::Shard;
 
-use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::ops::Expr;
-
-use crate::sampling::{Held, Limits, StartKind};
+use crate::hilbert::Space;
+use crate::operators::Expr;
+use crate::sampling::{Held, Kept, Limits, StartKind};
+use crate::thermal::ftlm_contribute::Whole;
+use crate::thermal::ftlm_types::{Contribution, FtlmCall, FtlmOpts, Progression};
 
 use crate::blocks::check_blocks;
 use crate::sampling::uncountable;
-
-use crate::sampling::Kept;
-use crate::thermal::ftlm::contribute::Whole;
-use crate::thermal::ftlm::types::{Contribution, FtlmCall, FtlmOpts, Progression};
-
-use crate::thermal::ftlm::block::take_block_ftlm;
-use crate::thermal::ftlm::types::{check_ftlm, contribution_bytes};
+use crate::thermal::ftlm_block::take_block_ftlm;
+use crate::thermal::ftlm_types::{check_ftlm, contribution_bytes};
 use crate::thermal::plan::samples_of;
 
 /// One start vector of a sharded estimate, as a part keeps it: the
@@ -252,36 +248,32 @@ mod tests {
     use fir::complex::Complex;
     use fir::parallel::Shard;
 
-    use crate::basis::{Charge, FactorId, Sector, Spin};
+    use super::super::ftlm_tail::Tail;
+    use super::super::ftlm_types::Run;
+    use crate::assembly::Action;
     use crate::blocks::BlockBasis;
     use crate::diagonalization::DiagOpts;
-    use crate::ops::{Action, Elem};
-    use crate::symmetry::SymmetryMethod;
-    use crate::symmetry::Translation;
+    use crate::hilbert::{Charge, FactorId, Sector, Spin};
+    use crate::operators::Elem;
+    use crate::sampling::Path;
+    use crate::symmetry::{SymmetryMethod, Translation};
 
-    use crate::ops::PARALLEL_ROWS;
-
+    use super::super::ftlm_types::DISPATCHED;
+    use crate::assembly::PARALLEL_ROWS;
     use crate::budget::DENSE_BUDGET;
 
+    use super::super::ftlm::{ftlm, ftlm_as, ftlm_within};
+    use super::super::ftlm_merge::{ftlm_merge, gather};
+    use super::super::ftlm_tail::tail_as;
+    use crate::assembly::{allocations, forget_allocations};
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
-    use crate::ops::{allocations, forget_allocations};
     use crate::sampling::{at_once, sample_peak};
     use crate::symmetry::build_blocks;
-
-    use crate::testing::hubbard;
-    use crate::testing::hubbard_ring;
     use crate::testing::{
-        fock_blocks, ring_symmetries, ring_translation, total_number, within_relative,
+        fock_blocks, hubbard, hubbard_ring, ring_symmetries, ring_translation, total_number,
+        within_relative,
     };
-
-    use super::super::entry::{ftlm, ftlm_as, ftlm_within};
-    use super::super::tail::{Tail, tail_as};
-    use super::super::types::DISPATCHED;
-    use super::super::types::Run;
-    use crate::sampling::Path;
-
-    use super::super::merge::{ftlm_merge, gather};
 
     /// Through the entries the rows path and the transition table give
     /// the same sums and the same tail: the unit vectors of the sectors of

@@ -11,10 +11,10 @@ use fir::linalg::DenseMat;
 
 use fir::linalg::slice_dotc;
 
-use crate::basis::{FactorId, Space, Spin};
 use crate::error::Error;
+use crate::hilbert::{FactorId, Space, Spin};
 use crate::models::Model;
-use crate::ops::{Elem, Expr, Term};
+use crate::operators::{Elem, Expr, Term};
 
 use crate::dense::eigh;
 use crate::testing::space::times;

@@ -12,12 +12,13 @@ use fir::rng::{Rng, Xorshift64};
 
 use fir::testing::is_close;
 
-use crate::basis::{Charge, Sector, Space};
+use crate::assembly::Action;
 use crate::blocks::{BlockBasis, Kind, Projection};
 use crate::dense::MatrixExt;
 use crate::diagonalization::{DiagOpts, Diagonalized, PartialThermalState};
+use crate::hilbert::{Charge, Sector, Space};
 use crate::models::Model;
-use crate::ops::{Action, Expr};
+use crate::operators::Expr;
 use crate::thermal::ThermalState;
 
 use crate::dense::eigh;

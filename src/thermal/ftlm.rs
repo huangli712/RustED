@@ -1,28 +1,26 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ftlm/entry.rs
+// File    : src/thermal/ftlm.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the entries of the finite-temperature Lanczos method
 //
 
-use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::ops::Expr;
-
+use crate::hilbert::Space;
+use crate::operators::Expr;
 use crate::sampling::{Held, Limits, StartKind};
-use crate::thermal::ftlm::reduce::Data;
-use crate::thermal::ftlm::types::{Contribution, Ftlm, FtlmCall, FtlmOpts, Progression, Run};
+use crate::thermal::ftlm_reduce::Data;
+use crate::thermal::ftlm_types::{Contribution, Ftlm, FtlmCall, FtlmOpts, Progression, Run};
 
 use crate::blocks::check_blocks;
-use crate::sampling::uncountable;
-use crate::thermal::ftlm::block::take_block_ftlm;
-use crate::thermal::ftlm::reduce::assemble;
-use crate::thermal::ftlm::types::check_ftlm;
-use crate::thermal::plan::samples_of;
-
 #[cfg(test)]
 use crate::sampling::at_once;
+use crate::sampling::uncountable;
+use crate::thermal::ftlm_block::take_block_ftlm;
+use crate::thermal::ftlm_reduce::assemble;
+use crate::thermal::ftlm_types::check_ftlm;
+use crate::thermal::plan::samples_of;
 
 /// The thermodynamic sums and the expectation values of the Hermitian
 /// `observables` of the Hamiltonian `h` on the Fock `blocks` of `space`
@@ -170,49 +168,40 @@ pub(super) fn ftlm_within(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dense::MatrixExt;
 
     use std::time::Instant;
 
     use fir::complex::Complex;
     use fir::linalg::DenseMat;
 
-    use crate::basis::{Charge, Factor, FactorId, Sector, Spin};
+    use super::super::ftlm_tail::Tail;
+    use crate::assembly::{Action, Allocations};
     use crate::blocks::{BlockBasis, Kind, Projection};
+    use crate::dense::MatrixExt;
     use crate::diagonalization::DiagOpts;
-    use crate::ops::{Action, Allocations, Elem};
-    use crate::symmetry::SymmetryMethod;
-    use crate::symmetry::Translation;
+    use crate::hilbert::{Charge, Factor, FactorId, Sector, Spin};
+    use crate::operators::Elem;
+    use crate::sampling::Path;
+    use crate::symmetry::{SymmetryMethod, Translation};
     use crate::thermal::ThermalState;
 
-    use crate::sampling::Path;
+    use super::super::ftlm_types::DISPATCHED;
+    use crate::assembly::PARALLEL_ROWS;
+    use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
-    use crate::budget::DENSE_BUDGET;
-    use crate::budget::EIGH_COPIES;
-    use crate::ops::PARALLEL_ROWS;
-
+    use super::super::ftlm_tail::{ftlm_tail, tail_within};
+    use super::super::ftlm_types::contribution_bytes;
+    use crate::assembly::{allocations, forget_allocations};
     use crate::budget::dense;
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
-    use crate::ops::{allocations, forget_allocations};
-    use crate::symmetry::build_blocks;
-
-    use super::super::types::contribution_bytes;
     use crate::sampling::{path, sample_peak};
-
-    use super::super::types::DISPATCHED;
-
-    use crate::testing::hubbard;
-    use crate::testing::hubbard_ring;
+    use crate::symmetry::build_blocks;
     use crate::testing::{
-        chain, close_loosely, fock_blocks, ring_symmetries, ring_translation, structured,
-        table_bytes, total_number, within_relative,
+        chain, close_loosely, fock_blocks, hubbard, hubbard_ring, ring_symmetries,
+        ring_translation, structured, table_bytes, total_number, within_relative,
     };
-
-    use super::super::tail::Tail;
-
-    use super::super::tail::{ftlm_tail, tail_within};
 
     /// The exact `<H>` and `<O>` of the Fock `sector` at the inverse
     /// temperature `beta`.
@@ -1205,9 +1194,9 @@ mod tests {
         assert_eq!(dispatched().len(), 1);
     }
 
-    /// Above `PARALLEL_ROWS` the rows path takes the threads, and the
-    /// start vectors are handled one at a time, outside the pools of
-    /// `over`: the chain of 19 modes at nine fermions, 92,378 states, two
+    /// Above `PARALLEL_ROWS` the rows path shares the work only with
+    /// `parallel`. Both builds handle one start vector at a time:
+    /// the chain of 19 modes at nine fermions, 92,378 states, two
     /// random start vectors of a Krylov space of 20, within `1e-9`
     /// relative of the transition table.
     #[test]
@@ -1254,7 +1243,7 @@ mod tests {
             false,
         )
         .expect("rows");
-        assert!(rows.rows_parallel());
+        assert_eq!(rows.rows_parallel(), cfg!(feature = "parallel"));
         let opts = FtlmOpts {
             samples: 2,
             krylov: 20,

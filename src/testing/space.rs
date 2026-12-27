@@ -9,11 +9,11 @@
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::blocks::BlockBasis;
 use crate::error::Error;
+use crate::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::models::Model;
-use crate::ops::{Elem, Expr};
+use crate::operators::{Elem, Expr};
 
 /// The product of the matrix `a` and the vector `x`.
 pub(super) fn times(a: &DenseMat, x: &[Complex]) -> Result<Vec<Complex>, Error> {

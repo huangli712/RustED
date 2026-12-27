@@ -1,22 +1,21 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ltlm/types.rs
+// File    : src/thermal/ltlm_types.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the options, the result and the per-block records of the
 //           low-temperature Lanczos method
 //
 
-use crate::basis::Space;
 use crate::diagonalization::PartialThermalState;
 use crate::error::Error;
+use crate::hilbert::Space;
 use crate::krylov::EigensolverOpts;
-use crate::ops::Expr;
+use crate::operators::Expr;
+use crate::sampling::{Limits, SampleEstimate};
+use crate::thermal::Ftlm;
+use crate::thermal::types::Draw;
 
 use crate::budget::VECTOR_BUDGET;
-
-use crate::sampling::{Limits, SampleEstimate};
-use crate::thermal::ftlm::Ftlm;
-use crate::thermal::types::Draw;
 
 /// The options of the low-temperature Lanczos correction.
 #[derive(Clone, Debug, PartialEq)]

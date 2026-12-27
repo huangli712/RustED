@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ftlm/merge.rs
+// File    : src/thermal/ftlm_merge.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the shards of a finite-temperature Lanczos run spliced back
 //           and summed as one estimate
@@ -10,14 +10,14 @@ use std::mem::size_of;
 
 use crate::error::Error;
 use crate::sampling::{Part, StartKind, Words};
-use crate::thermal::ftlm::reduce::Source;
-use crate::thermal::ftlm::shard::{FtlmManifest, FtlmPart, FtlmSample};
-use crate::thermal::ftlm::types::{Contribution, Ftlm};
+use crate::thermal::ftlm_reduce::Source;
+use crate::thermal::ftlm_shard::{FtlmManifest, FtlmPart, FtlmSample};
+use crate::thermal::ftlm_types::{Contribution, Ftlm};
 
 use crate::budget::DENSE_BUDGET;
 
 use crate::sampling::{distinct, splice, uncountable};
-use crate::thermal::ftlm::reduce::{assemble, ftlm_reduction_bytes};
+use crate::thermal::ftlm_reduce::{assemble, ftlm_reduction_bytes};
 
 /// How `ftlm_merge` names a start vector and its rows.
 const FTLM_WORDS: Words = Words {

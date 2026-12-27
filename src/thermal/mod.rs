@@ -8,21 +8,38 @@
 //           method and the thermal pure quantum state
 //
 
+mod block;
 mod ftlm;
+mod ftlm_block;
+mod ftlm_contribute;
+mod ftlm_merge;
+mod ftlm_reduce;
+mod ftlm_shard;
+mod ftlm_starts;
+mod ftlm_tail;
+mod ftlm_types;
 mod ltlm;
+mod ltlm_block;
+mod ltlm_reduce;
+mod ltlm_types;
+mod plan;
+mod reduce;
 mod state;
 mod tpq;
+mod tpq_block;
+mod tpq_reduce;
+mod tpq_types;
+mod types;
 
-pub use ftlm::{Ftlm, FtlmOpts, FtlmPart};
-pub use ltlm::{Ltlm, LtlmOpts};
+pub use ftlm_shard::FtlmPart;
+pub use ftlm_types::{Ftlm, FtlmOpts};
+pub use ltlm_types::{Ltlm, LtlmOpts};
 pub use state::{ThermalState, TruncatedThermal};
-pub use tpq::{Tpq, TpqOpts, TpqState};
+pub use tpq_types::{Tpq, TpqOpts, TpqState};
 
-pub use ftlm::{ftlm, ftlm_merge, ftlm_part, ftlm_tail};
+pub use ftlm::ftlm;
+pub use ftlm_merge::ftlm_merge;
+pub use ftlm_shard::ftlm_part;
+pub use ftlm_tail::ftlm_tail;
 pub use ltlm::ltlm;
 pub use tpq::canonical_tpq;
-
-pub(crate) mod block;
-pub(crate) mod plan;
-pub(crate) mod reduce;
-pub(crate) mod types;

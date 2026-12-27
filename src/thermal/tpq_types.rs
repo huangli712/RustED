@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/tpq/types.rs
+// File    : src/thermal/tpq_types.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the options, the result and the per-block records of the
 //           canonical thermal pure quantum states
@@ -8,14 +8,13 @@
 
 use fir::complex::Complex;
 
-use crate::basis::Space;
 use crate::error::Error;
-use crate::ops::Expr;
-
-use crate::budget::VECTOR_BUDGET;
-
+use crate::hilbert::Space;
+use crate::operators::Expr;
 use crate::sampling::{Limits, SampleEstimate, StartKind};
 use crate::thermal::types::Draw;
+
+use crate::budget::VECTOR_BUDGET;
 
 /// The options of the canonical thermal pure quantum states.
 #[derive(Clone, Debug, PartialEq)]

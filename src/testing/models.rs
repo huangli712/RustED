@@ -9,12 +9,12 @@
 use fir::complex::Complex;
 
 use crate::atomic::{CoulombTensor, CrystalField, SlaterShell, SlaterShells};
-use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::blocks::{BlockBasis, ImageBasis, Kind, Parity};
-use crate::correlation::SpectralQuench;
 use crate::diagonalization::{DiagOpts, Diagonalized};
+use crate::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::models::{Heisenberg, Hopping, Lattice, Model};
-use crate::ops::{Elem, Expr};
+use crate::operators::{Elem, Expr};
+use crate::realtime::SpectralQuench;
 use crate::symmetry::{Symmetries, TimeReversal};
 use crate::xray::{Transition, TransitionKind, ValenceShell};
 
@@ -22,7 +22,7 @@ use crate::atomic::{crystal_field, spin_orbit};
 use crate::dense::{eigh, with_spin};
 use crate::diagonalization::diagonalize;
 use crate::models::{heisenberg_model, hubbard_chain, hubbard_cluster, hubbard_lattice};
-use crate::ops::{coulomb_expr, hermitian_pair};
+use crate::operators::{coulomb_expr, hermitian_pair};
 use crate::symmetry::{particle_hole, spin_inversion};
 use crate::testing::operators::number_operator;
 use crate::testing::space::fermions;

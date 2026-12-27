@@ -12,40 +12,40 @@ use crate::sampling::StartKind;
 /// The inverse temperatures of a call, and their halves: the exponents of
 /// the vectors `|psi>`.
 #[derive(Clone, Copy)]
-pub(crate) struct Temperatures<'a> {
+pub(super) struct Temperatures<'a> {
     /// The inverse temperatures.
-    pub(crate) betas: &'a [f64],
+    pub(super) betas: &'a [f64],
 
     /// Their halves, `beta / 2`.
-    pub(crate) halves: &'a [f64],
+    pub(super) halves: &'a [f64],
 }
 
 /// What the draws of one block need to be admitted.
-pub(crate) struct Plan {
+pub(super) struct Plan {
     /// The states of the block.
-    pub(crate) dim: usize,
+    pub(super) dim: usize,
 
     /// The Krylov vectors one start vector takes at most.
-    pub(crate) krylov: usize,
+    pub(super) krylov: usize,
 
     /// The inverse temperatures.
-    pub(crate) betas: usize,
+    pub(super) betas: usize,
 
     /// The observables, without the Hamiltonian.
-    pub(crate) observables: usize,
+    pub(super) observables: usize,
 
     /// The images of one start vector: the observables and what else it
     /// keeps.
-    pub(crate) images: usize,
+    pub(super) images: usize,
 
     /// The start vectors of the block.
-    pub(crate) samples: usize,
+    pub(super) samples: usize,
 }
 
 /// The number of the start vectors of a block of `dim` states: the
 /// `samples` of a random start, the states of the block for a basis
 /// start.
-pub(crate) fn samples_of(dim: usize, start: StartKind, samples: usize) -> usize {
+pub(super) fn samples_of(dim: usize, start: StartKind, samples: usize) -> usize {
     match start {
         StartKind::Random => samples,
         StartKind::Basis => dim,

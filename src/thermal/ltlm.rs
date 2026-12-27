@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ltlm/entry.rs
+// File    : src/thermal/ltlm.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the low-temperature Lanczos correction: the thermally
 //           relevant states enumerated, the rest of every block
@@ -11,23 +11,21 @@ use std::mem::size_of;
 
 use fir::complex::Complex;
 
-use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::diagonalization::PartialThermalState;
 use crate::error::Error;
-use crate::ops::Expr;
-
-use crate::diagonalization::diagonalize_thermal;
-
+use crate::hilbert::Space;
+use crate::operators::Expr;
 use crate::sampling::{Held, Limits};
-use crate::thermal::ltlm::types::{Ltlm, LtlmCall, LtlmOpts, LtlmTaken};
+use crate::thermal::ltlm_types::{Ltlm, LtlmCall, LtlmOpts, LtlmTaken};
 use crate::thermal::plan::Temperatures;
 
 use crate::blocks::check_blocks;
+use crate::diagonalization::diagonalize_thermal;
 use crate::sampling::uncountable;
-use crate::thermal::ltlm::block::take_block_ltlm;
-use crate::thermal::ltlm::reduce::reduce_ltlm;
-use crate::thermal::ltlm::types::check_ltlm;
+use crate::thermal::ltlm_block::take_block_ltlm;
+use crate::thermal::ltlm_reduce::reduce_ltlm;
+use crate::thermal::ltlm_types::check_ltlm;
 
 /// The bytes of the eigenvectors of the low states of the enumeration,
 /// by the capacity of their allocations, saturated.
@@ -185,18 +183,17 @@ mod tests {
 
     use fir::parallel::Shard;
 
-    use crate::basis::{Charge, FactorId, Sector};
+    use crate::hilbert::{Charge, FactorId, Sector};
     use crate::krylov::EigensolverOpts;
-    use crate::ops::{Elem, Term};
+    use crate::operators::{Elem, Term};
     use crate::thermal::FtlmOpts;
 
     use crate::dense::eigh;
+    use crate::sampling::gaussian_start;
     use crate::testing::{
         applied, atom, chain, close, dense, fock_blocks, hopping, hubbard, overlap, thermal,
     };
     use crate::thermal::ftlm;
-
-    use crate::sampling::gaussian_start;
 
     /// `S^z_0 S^z_1` between the first two sites of a chain of spins.
     fn bond() -> Expr {

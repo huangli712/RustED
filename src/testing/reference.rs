@@ -15,11 +15,11 @@ use fir::rng::{Rng, Xorshift64};
 use fir::linalg::{random_hermitian_matrix, slice_dotc};
 use fir::math::lorentzian;
 
-use crate::basis::{FactorId, Sector, Space};
 use crate::bath::Bath;
 use crate::greens::{LehmannOpts, SingleParticleGreen};
+use crate::hilbert::{FactorId, Sector, Space};
 use crate::lineshape::Broadening;
-use crate::ops::{Elem, Expr, Term};
+use crate::operators::{Elem, Expr, Term};
 use crate::thermal::ThermalState;
 
 use crate::greens::lehmann_single;

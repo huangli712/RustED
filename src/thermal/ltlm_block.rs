@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ltlm/block.rs
+// File    : src/thermal/ltlm_block.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the propagation of the start vectors of one Fock block by
 //           the exponential of its Hamiltonian, for the low-temperature
@@ -13,22 +13,20 @@ use fir::complex::Complex;
 
 use fir::linalg::slice_dotc;
 
+use crate::assembly::Action;
 use crate::blocks::BlockBasis;
 use crate::diagonalization::PartialBlock;
 use crate::error::Error;
 use crate::krylov::{Krylov, Product, Tridiagonal};
-use crate::ops::Action;
-
-use crate::krylov::{tridiagonalize_deflated, tridiagonalize_free};
-use crate::vector::project;
-
 use crate::sampling::{Held, Operators, Path};
-use crate::thermal::ltlm::types::{LowState, LtlmCall, LtlmTaken};
+use crate::thermal::ltlm_types::{LowState, LtlmCall, LtlmTaken};
 use crate::thermal::plan::{Plan, Temperatures};
 use crate::thermal::types::Draw;
 
+use crate::krylov::{tridiagonalize_deflated, tridiagonalize_free};
 use crate::sampling::gaussian_start;
 use crate::thermal::block::{admit_draws, draw_all, refused};
+use crate::vector::project;
 
 /// What the Krylov space of a start vector gives for its rows: the lowest
 /// Ritz value, the partition function of the start vector from the

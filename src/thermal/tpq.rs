@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/tpq/entry.rs
+// File    : src/thermal/tpq.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : canonical thermal pure quantum states: the thermodynamics
 //           of a Hamiltonian from start vectors propagated by the
@@ -9,21 +9,20 @@
 
 use std::mem::size_of;
 
-use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::ops::Expr;
-
+use crate::hilbert::Space;
+use crate::operators::Expr;
 use crate::sampling::{Held, Limits, StartKind};
 use crate::thermal::plan::Temperatures;
-use crate::thermal::tpq::types::{Tpq, TpqCall, TpqOpts, TpqTaken};
+use crate::thermal::tpq_types::{Tpq, TpqCall, TpqOpts, TpqTaken};
 
 use crate::blocks::check_blocks;
 use crate::sampling::uncountable;
 use crate::thermal::plan::samples_of;
-use crate::thermal::tpq::block::take_block_tpq;
-use crate::thermal::tpq::reduce::reduce_tpq;
-use crate::thermal::tpq::types::check_tpq;
+use crate::thermal::tpq_block::take_block_tpq;
+use crate::thermal::tpq_reduce::reduce_tpq;
+use crate::thermal::tpq_types::check_tpq;
 
 /// The start vector `opts.keep` names, checked against the `blocks`.
 ///
@@ -194,24 +193,23 @@ pub fn canonical_tpq(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dense::MatrixExt;
 
     use fir::complex::Complex;
     use fir::linalg::DenseMat;
 
     use fir::linalg::slice_normalize;
 
-    use crate::basis::{Charge, FactorId, Sector};
-    use crate::ops::{Elem, Term};
+    use crate::dense::MatrixExt;
+    use crate::hilbert::{Charge, FactorId, Sector};
+    use crate::operators::{Elem, Term};
     use crate::thermal::FtlmOpts;
 
     use crate::dense::eigh;
+    use crate::sampling::gaussian_start;
     use crate::testing::{
         applied, chain, close, dense, fock_blocks, hopping, hubbard, overlap, thermal,
     };
     use crate::thermal::ftlm;
-
-    use crate::sampling::gaussian_start;
 
     /// The mean of `values` and the spread around it.
     fn statistics(values: &[f64]) -> (f64, f64) {

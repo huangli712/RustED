@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ftlm/tail.rs
+// File    : src/thermal/ftlm_tail.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the tail of the spectral mass of a partial thermal
 //           enumeration, estimated as the finite-temperature
@@ -9,20 +9,19 @@
 
 use fir::complex::Complex;
 
-use crate::basis::Space;
+use crate::assembly::Action;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::ops::{Action, Expr};
-
-use crate::krylov::{tridiagonalize, tridiagonalize_free};
-
+use crate::hilbert::Space;
+use crate::operators::Expr;
 use crate::sampling::{Held, Limits, Path, SampleEstimate, StartKind};
-use crate::thermal::ftlm::types::{FtlmOpts, Run};
+use crate::thermal::ftlm_types::{FtlmOpts, Run};
 
 use crate::blocks::check_blocks;
+use crate::krylov::{tridiagonalize, tridiagonalize_free};
 use crate::sampling::{over, path, sample_peak, small_problem, uncountable};
-use crate::thermal::ftlm::starts::uniform_or_basis_start;
-use crate::thermal::ftlm::types::{check_ftlm, note};
+use crate::thermal::ftlm_starts::uniform_or_basis_start;
+use crate::thermal::ftlm_types::{check_ftlm, note};
 
 /// What `ftlm_tail` measures: the threshold of every block, the shift
 /// `e_ref` with the denominator `z_kept` of the enumeration the
@@ -242,17 +241,15 @@ fn mass(
 mod tests {
     use super::*;
 
+    use crate::assembly::{Action, Allocations};
     use crate::blocks::BlockBasis;
-    use crate::ops::{Action, Allocations};
 
+    use super::super::ftlm_types::DISPATCHED;
     use crate::budget::DENSE_BUDGET;
 
+    use crate::assembly::{allocations, forget_allocations};
     use crate::dense::eigh;
-    use crate::ops::{allocations, forget_allocations};
-
     use crate::testing::{close_loosely, fock_blocks, hubbard, table_bytes};
-
-    use super::super::types::DISPATCHED;
 
     /// The tail is the dense mass above the thresholds: exact with the
     /// unit basis vectors, within four standard errors with random starts

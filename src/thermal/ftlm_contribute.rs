@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ftlm/contribute.rs
+// File    : src/thermal/ftlm_contribute.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the contribution of one start vector of a block to the
 //           finite-temperature Lanczos sums, and what the call without
@@ -9,13 +9,12 @@
 
 use fir::complex::Complex;
 
+use crate::assembly::Action;
 use crate::error::Error;
-use crate::ops::Action;
+use crate::sampling::{Limits, Path};
+use crate::thermal::ftlm_types::Contribution;
 
 use crate::krylov::{tridiagonalize, tridiagonalize_free};
-
-use crate::sampling::{Limits, Path};
-use crate::thermal::ftlm::types::Contribution;
 
 /// What the call without shards holds before the block under way of a
 /// shard: the records of the blocks and the contributions of the blocks

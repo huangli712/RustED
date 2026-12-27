@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/tpq/block.rs
+// File    : src/thermal/tpq_block.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the propagation of the start vectors of one Fock block by
 //           the exponential of its Hamiltonian, for the canonical thermal
@@ -13,18 +13,16 @@ use fir::complex::Complex;
 
 use fir::linalg::{slice_dotc, slice_normalize};
 
+use crate::assembly::Action;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::krylov::{Krylov, Product, Tridiagonal};
-use crate::ops::Action;
-
-use crate::krylov::{tridiagonalize, tridiagonalize_free};
-
 use crate::sampling::{Held, Operators, Path, StartKind};
 use crate::thermal::plan::{Plan, Temperatures};
-use crate::thermal::tpq::types::{TpqCall, TpqState, TpqTaken};
+use crate::thermal::tpq_types::{TpqCall, TpqState, TpqTaken};
 use crate::thermal::types::Draw;
 
+use crate::krylov::{tridiagonalize, tridiagonalize_free};
 use crate::sampling::gaussian_start;
 use crate::thermal::block::{admit_draws, draw_all, refused};
 use crate::thermal::plan::samples_of;

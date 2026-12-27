@@ -6,8 +6,8 @@
 //           and the sampling of the draws of a block
 //
 
+use crate::assembly::Action;
 use crate::error::Error;
-use crate::ops::Action;
 use crate::sampling::{Held, Limits, Path};
 use crate::thermal::plan::Plan;
 
@@ -17,7 +17,7 @@ use crate::thermal::types::per_draw;
 /// The refusal of the observable `o` on the block `b`, reported for the
 /// `caller`: what is not a question of memory is reported as an input
 /// the caller cannot take, its cause in the message.
-pub(crate) fn refused(caller: &str, o: usize, b: usize, error: Error) -> Error {
+pub(super) fn refused(caller: &str, o: usize, b: usize, error: Error) -> Error {
     match error {
         Error::CapacityExceeded { .. } => error,
         error => Error::InvalidInput(format!(
@@ -38,7 +38,7 @@ pub(crate) fn refused(caller: &str, o: usize, b: usize, error: Error) -> Error {
 /// Returns the errors of `small_problem` and `path`,
 /// `Error::CapacityExceeded` for a peak beyond the limits or a number of
 /// records that cannot be counted, and the errors of `Held::admit`.
-pub(crate) fn admit_draws(
+pub(super) fn admit_draws(
     held: &mut Held,
     action: &Action,
     plan: Plan,
@@ -72,7 +72,7 @@ pub(crate) fn admit_draws(
 /// The `count` draws of a block by `one`: in parallel when the operator
 /// of the block takes the threads, the start vectors one at a time,
 /// outside the pools of `over`; else `at_once` of them at a time.
-pub(crate) fn draw_all<T: Send>(
+pub(super) fn draw_all<T: Send>(
     action: &Action,
     count: usize,
     at_once: usize,

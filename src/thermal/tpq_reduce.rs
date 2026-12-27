@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/tpq/reduce.rs
+// File    : src/thermal/tpq_reduce.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the reduction of the propagated blocks to the
 //           thermodynamics of the canonical thermal pure quantum states
@@ -9,12 +9,11 @@
 use std::mem::size_of;
 
 use crate::error::Error;
-
 use crate::sampling::SampleEstimate;
-use crate::thermal::tpq::types::{Row, TpqTaken};
+use crate::thermal::tpq_types::{Row, TpqTaken};
 
-use crate::sampling::uncountable;
-use crate::thermal::reduce::{quantities, rescaled, stratified, stratum_totals};
+use crate::sampling::{stratified, stratum_totals, uncountable};
+use crate::thermal::reduce::{quantities, rescaled};
 
 /// The estimates at every inverse temperature: the reference energy
 /// `E_0`, the lowest Ritz value met; the sums of every block rescaled to

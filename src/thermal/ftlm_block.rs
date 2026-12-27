@@ -1,24 +1,24 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ftlm/block.rs
+// File    : src/thermal/ftlm_block.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the sampling of one block of the finite-temperature Lanczos
 //           method: its resident operator and the loop over its starts
 //
 use std::mem::size_of;
 
+use crate::assembly::Action;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::ops::{Action, Expr};
-
+use crate::operators::Expr;
 use crate::sampling::Held;
-use crate::thermal::ftlm::contribute::Whole;
-use crate::thermal::ftlm::types::{Contribution, FtlmCall, Progression};
+use crate::thermal::ftlm_contribute::Whole;
+use crate::thermal::ftlm_types::{Contribution, FtlmCall, Progression};
 
 use crate::sampling::{over, path, sample_peak, small_problem, uncountable};
-use crate::thermal::ftlm::contribute::contribute;
-use crate::thermal::ftlm::starts::uniform_or_basis_start;
-use crate::thermal::ftlm::types::{contribution_bytes, note};
+use crate::thermal::ftlm_contribute::contribute;
+use crate::thermal::ftlm_starts::uniform_or_basis_start;
+use crate::thermal::ftlm_types::{contribution_bytes, note};
 
 /// The samples of the block `basis` at the position `b` of the complete
 /// list of the blocks, the `samples` of its start vectors: the operators
@@ -161,29 +161,26 @@ fn operator<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dense::MatrixExt;
 
-    use crate::basis::Spin;
-    use crate::blocks::{BlockBasis, Kind};
-    use crate::ops::Elem;
-    use crate::symmetry::SymmetryMethod;
     use fir::complex::Complex;
     use fir::linalg::DenseMat;
 
+    use super::super::ftlm_types::FtlmOpts;
+    use crate::blocks::{BlockBasis, Kind};
+    use crate::dense::MatrixExt;
+    use crate::hilbert::Spin;
+    use crate::operators::Elem;
+    use crate::sampling::{Path, StartKind};
+    use crate::symmetry::SymmetryMethod;
+
+    use super::super::ftlm::ftlm;
+    use super::super::ftlm_contribute::contribute;
+    use super::super::ftlm_starts::{random_unit, uniform_or_basis_start};
     use crate::dense::eigh;
     use crate::symmetry::build_blocks;
-
-    use crate::sampling::{Path, StartKind};
     use crate::testing::{
         close_loosely, fock_blocks, hubbard, hubbard_ring, ring_symmetries, total_number,
     };
-
-    use super::super::contribute::contribute;
-
-    use super::super::starts::{random_unit, uniform_or_basis_start};
-    use super::super::types::FtlmOpts;
-
-    use super::super::entry::ftlm;
 
     /// `f(a)` of the Hermitian `a` by its dense eigendecomposition.
     fn function(a: &DenseMat, f: impl Fn(f64) -> f64) -> DenseMat {

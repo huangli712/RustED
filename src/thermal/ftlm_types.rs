@@ -1,25 +1,24 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ftlm/types.rs
+// File    : src/thermal/ftlm_types.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the options, the result and what one Fock block contributes
 //           to the finite-temperature Lanczos method
 //
 
-use std::mem::size_of;
-
 #[cfg(test)]
 use std::cell::RefCell;
 
+use std::mem::size_of;
+
 use fir::parallel::Shard;
 
-use crate::basis::Space;
 use crate::error::Error;
-use crate::ops::Expr;
+use crate::hilbert::Space;
+use crate::operators::Expr;
+use crate::sampling::{Limits, Path, SampleEstimate, StartKind};
 
 use crate::budget::VECTOR_BUDGET;
-
-use crate::sampling::{Limits, Path, SampleEstimate, StartKind};
 
 #[cfg(test)]
 thread_local! {

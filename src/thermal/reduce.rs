@@ -2,9 +2,7 @@
 // Project : RustED (风荷)
 // File    : src/thermal/reduce.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the reduction of the draws of the low-temperature methods: the
-//           totals of a stratum, the rescaled rows and the stratified
-//           Jackknife
+// Purpose : thermodynamic quantities and rescaled rows of the thermal estimators
 //
 
 use crate::thermal::types::Draw;
@@ -13,7 +11,7 @@ use crate::thermal::types::Draw;
 /// the sums shifted by `e_ref`: the partition function, the energy, the
 /// heat capacity, the entropy, the observables and the share of the low
 /// states. The free energy is taken from the partition function apart.
-pub(crate) fn quantities(beta: f64, e_ref: f64, t: &[f64]) -> Vec<f64> {
+pub(super) fn quantities(beta: f64, e_ref: f64, t: &[f64]) -> Vec<f64> {
     let (z, a, b) = (t[0], t[1], t[2]);
     let u = a / z;
     let mut found = vec![
@@ -27,24 +25,10 @@ pub(crate) fn quantities(beta: f64, e_ref: f64, t: &[f64]) -> Vec<f64> {
     found
 }
 
-/// The totals of the exact part `base` and of the `strata`: every
-/// row of a stratum taken with the weight of one of its start vectors.
-pub(crate) fn stratum_totals(base: &[f64], strata: &[(f64, &[Vec<f64>])]) -> Vec<f64> {
-    let mut totals = base.to_vec();
-    for (weight, rows) in strata {
-        for row in rows.iter() {
-            for (total, &value) in totals.iter_mut().zip(row.iter()) {
-                *total += weight / rows.len() as f64 * value;
-            }
-        }
-    }
-    totals
-}
-
 /// The rows of the `draws` at the inverse temperature of index `j`, on
 /// the scale of the reference energy `shift`: the row of a draw times
 /// `exp(-beta (shift_draw - shift))`.
-pub(crate) fn rescaled(draws: &[Draw], j: usize, beta: f64, shift: f64) -> Vec<Vec<f64>> {
+pub(super) fn rescaled(draws: &[Draw], j: usize, beta: f64, shift: f64) -> Vec<Vec<f64>> {
     draws
         .iter()
         .map(|draw| {
@@ -57,58 +41,11 @@ pub(crate) fn rescaled(draws: &[Draw], j: usize, beta: f64, shift: f64) -> Vec<V
         .collect()
 }
 
-/// The variances of the quantities by the stratified Jackknife over the
-/// start vectors. `base` is the exact part of the totals, the low states;
-/// `strata` the weight of one start vector of every block, `D_b - M_b`,
-/// with the rows of its start vectors on the scale of the reference
-/// energy; `quantities` gives the quantities of the totals. For every
-/// start vector `r` of a block of `R` start vectors the totals without
-/// it, the random part of the block rescaled to `R - 1` start vectors,
-/// give `theta_{b,-r}`, and the variance of a quantity is
-/// `sum_b (R - 1) / R sum_r (theta_{b,-r} - mean_r theta_{b,-r})^2`. A
-/// block of fewer than two start vectors contributes nothing.
-pub(crate) fn stratified(
-    base: &[f64],
-    strata: &[(f64, &[Vec<f64>])],
-    quantities: impl Fn(&[f64]) -> Vec<f64>,
-) -> Vec<f64> {
-    let totals = stratum_totals(base, strata);
-    let mut variances = vec![0.0; quantities(&totals).len()];
-    for (weight, rows) in strata {
-        let count = rows.len();
-        if count < 2 {
-            continue;
-        }
-        let sums: Vec<f64> = (0..totals.len())
-            .map(|w| rows.iter().map(|row| row[w]).sum())
-            .collect();
-        let deviations: Vec<Vec<f64>> = rows
-            .iter()
-            .map(|row| {
-                let mut without = totals.clone();
-                for ((total, &sum), &value) in without.iter_mut().zip(&sums).zip(row.iter()) {
-                    // the random part of the block without the start
-                    // vector, rescaled to `count - 1` of them
-                    *total += weight * ((sum - value) / (count - 1) as f64 - sum / count as f64);
-                }
-                quantities(&without)
-            })
-            .collect();
-        for (q, variance) in variances.iter_mut().enumerate() {
-            let mean = deviations.iter().map(|d| d[q]).sum::<f64>() / count as f64;
-            *variance += (count - 1) as f64 / count as f64
-                * deviations
-                    .iter()
-                    .map(|d| (d[q] - mean) * (d[q] - mean))
-                    .sum::<f64>();
-        }
-    }
-    variances
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use crate::sampling::stratum_totals;
 
     /// The totals are the exact part plus the rows of the strata, each
     /// with the weight of one of its start vectors; the rescaled rows are
@@ -129,51 +66,6 @@ mod tests {
         assert_eq!(
             rescaled(&draws, 0, 0.5, 0.5),
             vec![vec![scale * 2.0, scale * -4.0]]
-        );
-    }
-
-    /// The stratified Jackknife on data by hand: two blocks of three
-    /// start vectors, of the weights `2` and `1`, over the totals `1`.
-    /// For the first total the estimate is `23 / 3`, without a start
-    /// vector of the first block `26 / 3`, `20 / 3` and `23 / 3`, without
-    /// one of the second `7`, `51 / 6` and `45 / 6`: the variance
-    /// `2 / 3 (1 + 1 + 0) + 2 / 3 (4 / 9 + 25 / 36 + 1 / 36)`,
-    /// `4 / 3 + 7 / 9 = 19 / 9`. For the ratio of the two totals it is
-    /// `0.0563032 + 0.0387765 = 0.0950797`. A block of one start vector
-    /// changes the totals and contributes no variance.
-    #[test]
-    fn the_stratified_jackknife_is_the_hand_formula() {
-        let first = [vec![1.0, 2.0], vec![3.0, 5.0], vec![2.0, 1.0]];
-        let second = [vec![4.0, 1.0], vec![1.0, 3.0], vec![3.0, 2.0]];
-        let base = [1.0, 1.0];
-        let of = |t: &[f64]| vec![t[0], t[1] / t[0]];
-        let strata = [(2.0, first.as_slice()), (1.0, second.as_slice())];
-        let found = stratified(&base, &strata, of);
-        let linear = 19.0 / 9.0;
-        assert!(
-            (found[0] - linear).abs() <= 1e-14,
-            "{} against {linear}",
-            found[0]
-        );
-        let ratio = 0.056_303_2 + 0.038_776_5;
-        assert!(
-            (found[1] - ratio).abs() <= 1e-6,
-            "{} against {ratio}",
-            found[1]
-        );
-        // a block of one start vector contributes nothing: the first
-        // total keeps its variance
-        let single = [vec![5.0, 5.0]];
-        let strata = [
-            (2.0, first.as_slice()),
-            (1.0, second.as_slice()),
-            (3.0, single.as_slice()),
-        ];
-        let again = stratified(&base, &strata, of);
-        assert!(
-            (again[0] - linear).abs() <= 1e-14,
-            "{} against {linear}",
-            again[0]
         );
     }
 }
