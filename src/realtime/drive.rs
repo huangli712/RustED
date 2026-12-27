@@ -7,10 +7,10 @@
 //           estimate of a halved step
 //
 
-use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::ops::Expr;
+use crate::hilbert::Space;
+use crate::operators::Expr;
 use crate::realtime::{EvolutionOpts, OperatorEvolution, TrackSpec};
 
 /// The step Hamiltonians of the midpoint rule for the driven
@@ -91,15 +91,13 @@ mod tests {
 
     use fir::complex::Complex;
 
-    use crate::basis::{Factor, FactorId, Sector};
+    use crate::hilbert::{Factor, FactorId, Sector};
+    use crate::operators::{Coef, Term};
 
-    use crate::ops::{spin_sminus, spin_splus, spin_sz};
+    use super::super::magnus::{NODES, WEIGHTS};
 
-    use crate::ops::{Coef, Term};
-
-    use super::super::magnus::{
-        NODES, WEIGHTS, drive_fourth_order, drive_refined, fourth_order_steps,
-    };
+    use super::super::magnus::{drive_fourth_order, drive_refined, fourth_order_steps};
+    use crate::operators::{spin_sminus, spin_splus, spin_sz};
 
     /// The angular frequency of the drive.
     const OMEGA: f64 = 2.5;

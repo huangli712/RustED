@@ -10,10 +10,12 @@ use fir::complex::Complex;
 use fir::linalg::DenseMat;
 use fir::sparse::Csr;
 
-use crate::basis::Space;
+use crate::assembly::Action;
 use crate::error::Error;
-use crate::ops::Action;
-use crate::realtime::kernel::{Layout, nothing};
+use crate::hilbert::Space;
+use crate::realtime::kernel::Layout;
+
+use crate::realtime::kernel::nothing;
 
 /// The lift and the restriction of the blocks of a layout, through which
 /// an operator is read between them from its action on the union.

@@ -6,14 +6,12 @@
 //           the carrier of the fast path
 //
 
-use crate::dense::MatrixExt;
 use std::borrow::Cow;
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::basis::Space;
-use crate::blocks::BlockBasis;
+use crate::dense::MatrixExt;
 use crate::error::Error;
 use crate::realtime::kernel::Layout;
 
@@ -22,7 +20,7 @@ use crate::dense::eigh;
 use crate::realtime::kernel::{check_matrix, same_matrix};
 
 /// The Hamiltonian of a step on the blocks of a layout.
-pub(crate) enum Step {
+pub(super) enum Step {
     /// The diagonal blocks of a step that keeps the blocks; `whole`
     /// tells whether the matrix on the union stood beside them while
     /// they were read.
@@ -37,7 +35,7 @@ impl Step {
     /// The step of the matrix `a` on the union of the Fock blocks of
     /// the `layout`: its diagonal blocks when it keeps the blocks, the
     /// matrix itself when it mixes them.
-    pub(crate) fn of_matrix(a: DenseMat, layout: &Layout) -> Step {
+    pub(super) fn of_matrix(a: DenseMat, layout: &Layout) -> Step {
         if layout.is_block_diagonal(&a) {
             Step::Kept {
                 blocks: (0..layout.len()).map(|p| layout.block(&a, p, p)).collect(),
@@ -97,7 +95,7 @@ pub(super) struct Steps<F> {
 
 /// The propagator of a distinct step Hamiltonian: block by block when
 /// the step Hamiltonian keeps the blocks, that copy alone is kept.
-pub(crate) enum Propagator {
+pub(super) enum Propagator {
     /// `exp(-i h dt)` on each block.
     Blocks(Vec<DenseMat>),
 
@@ -108,7 +106,7 @@ pub(crate) enum Propagator {
 impl Propagator {
     /// `exp(-i h dt)` on the whole union: the blocks placed on the
     /// layout.
-    pub(crate) fn on(&self, layout: &Layout) -> Cow<'_, DenseMat> {
+    pub(super) fn on(&self, layout: &Layout) -> Cow<'_, DenseMat> {
         match self {
             Propagator::Blocks(blocks) => Cow::Owned(layout.embed(blocks)),
             Propagator::Dense(whole) => Cow::Borrowed(whole),
@@ -147,17 +145,14 @@ pub(super) fn carried(carrier: &Carrier, step: &Propagator, layout: &Layout) -> 
 /// them.
 ///
 /// # Errors
-/// Returns `Error::InvalidInput` when the blocks are not disjoint Fock
-/// sectors covering the space or a step matrix is of the wrong shape or
-/// has a non-finite element, and the errors of `step` and `eigh`.
-pub(crate) fn cumulative(
-    space: &Space,
-    blocks: &[BlockBasis],
+/// Returns `Error::InvalidInput` for a step matrix of the wrong shape
+/// or with a non-finite element, and the errors of `step` and `eigh`.
+pub(super) fn cumulative(
+    layout: &Layout,
     dt: f64,
     nsteps: usize,
     mut step: impl FnMut(usize) -> Result<DenseMat, Error>,
 ) -> Result<DenseMat, Error> {
-    let layout = Layout::new(blocks, space)?;
     let dim = layout.dim();
     let identity: Vec<DenseMat> = (0..layout.len())
         .map(|p| DenseMat::identity(layout.block_dim(p)))
@@ -168,8 +163,8 @@ pub(crate) fn cumulative(
         check_matrix(&m, dim, "a step Hamiltonian")?;
         carrier = carried(
             &carrier,
-            &propagator(&Step::of_matrix(m, &layout), dt)?,
-            &layout,
+            &propagator(&Step::of_matrix(m, layout), dt)?,
+            layout,
         );
     }
     Ok(match carrier {
@@ -180,7 +175,7 @@ pub(crate) fn cumulative(
 
 /// `exp(-i h dt)` for the Hamiltonian of a step: block by block when it
 /// keeps the blocks, on the whole union when it mixes them.
-pub(crate) fn propagator(step: &Step, dt: f64) -> Result<Propagator, Error> {
+pub(super) fn propagator(step: &Step, dt: f64) -> Result<Propagator, Error> {
     let spectral = |m: &DenseMat| -> Result<DenseMat, Error> {
         let (evals, evecs) = eigh(m)?;
         let mut phase = DenseMat::zeros(m.nrows());

@@ -2,20 +2,17 @@
 // Project : RustED (风荷)
 // File    : src/realtime/functions.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the two-time functions of an evolution: the Green's
-//           functions, the expectation values and the correlators of the
-//           tracked operators
+// Purpose : operator contractions, expectations and correlators of an evolution
 //
 
-use crate::dense::MatrixExt;
 use std::borrow::Cow;
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::basis::FactorId;
+use crate::dense::MatrixExt;
 use crate::error::Error;
-use crate::realtime::evolution::OperatorEvolution;
+use crate::realtime::OperatorEvolution;
 
 impl OperatorEvolution {
     /// The stored blocks of the tracked operator `op` at `t_n`.
@@ -25,18 +22,32 @@ impl OperatorEvolution {
                 "OperatorEvolution: there is no operator {op}"
             )));
         }
+        self.check_time_index(n)?;
+        Ok(&self.history[op][n])
+    }
+
+    /// Check a time index even where a causal function vanishes.
+    pub(crate) fn check_time_index(&self, n: usize) -> Result<(), Error> {
         if n > self.nsteps {
             return Err(Error::InvalidInput(format!(
                 "OperatorEvolution: the time index {n} is beyond the {} steps",
                 self.nsteps
             )));
         }
-        Ok(&self.history[op][n])
+        Ok(())
     }
 
     /// `sum over the pairs of sum_ij w_ij x_ij conj(y_ij)`, the weight
     /// of the row block or of the column block.
-    fn contract(&self, x: &[Option<DenseMat>], y: &[Option<DenseMat>], column: bool) -> Complex {
+    pub(crate) fn contract(
+        &self,
+        op: usize,
+        n: usize,
+        np: usize,
+        column: bool,
+    ) -> Result<Complex, Error> {
+        let x = self.blocks(op, n)?;
+        let y = self.blocks(op, np)?;
         let mut acc = Complex::ZERO;
         for (k, &(p, q)) in self.pairs.iter().enumerate() {
             if let (Some(x), Some(y)) = (&x[k], &y[k]) {
@@ -48,7 +59,7 @@ impl OperatorEvolution {
                 }
             }
         }
-        acc
+        Ok(acc)
     }
 
     /// The imaginary time `tau` of the mixed branches, in `[0, beta]`.
@@ -67,13 +78,16 @@ impl OperatorEvolution {
     /// columns, the other way round for `transpose`: the kernel of the
     /// mixed branches, `c(t_n)` on the rows and `c^dag` at `t = 0` on
     /// the columns.
-    fn mixed(
+    pub(crate) fn mixed(
         &self,
-        x: &[Option<DenseMat>],
-        y: &[Option<DenseMat>],
+        op: usize,
+        n: usize,
         tau: f64,
         transpose: bool,
-    ) -> Complex {
+    ) -> Result<Complex, Error> {
+        self.check_tau(tau)?;
+        let x = self.blocks(op, n)?;
+        let y = self.blocks(op, 0)?;
         let weight = |s: f64| -> Vec<Vec<f64>> {
             self.shifted
                 .iter()
@@ -96,7 +110,7 @@ impl OperatorEvolution {
                 }
             }
         }
-        acc
+        Ok(acc)
     }
 
     /// `Tr[rho0 A_1 ... A_m]` of the tracked operators `chain`, each
@@ -151,91 +165,6 @@ impl OperatorEvolution {
             }
         }
         Ok(acc * Complex::from(1.0 / self.z_shift))
-    }
-
-    /// The position of the tracked `mode`.
-    fn mode_index(&self, mode: FactorId) -> Result<usize, Error> {
-        self.modes.iter().position(|&m| m == mode).ok_or_else(|| {
-            Error::InvalidInput(format!(
-                "OperatorEvolution: the mode {} is not tracked",
-                mode.index()
-            ))
-        })
-    }
-
-    /// `G^>(t_n, t_np) = -i Tr[rho0 A(t_n) A^dag(t_np)]` of the tracked
-    /// `mode`.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` for a mode that is not tracked or
-    /// a time index beyond the steps.
-    pub fn greens_gtr(&self, mode: FactorId, n: usize, np: usize) -> Result<Complex, Error> {
-        let k = self.mode_index(mode)?;
-        let value = self.contract(self.blocks(k, n)?, self.blocks(k, np)?, false);
-        Ok(value * Complex::new(0.0, -1.0 / self.z_shift))
-    }
-
-    /// `G^<(t_n, t_np) = +i Tr[rho0 A^dag(t_np) A(t_n)]` of the tracked
-    /// `mode`.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` for a mode that is not tracked or
-    /// a time index beyond the steps.
-    pub fn greens_les(&self, mode: FactorId, n: usize, np: usize) -> Result<Complex, Error> {
-        let k = self.mode_index(mode)?;
-        let value = self.contract(self.blocks(k, n)?, self.blocks(k, np)?, true);
-        Ok(value * Complex::new(0.0, 1.0 / self.z_shift))
-    }
-
-    /// `G^R(t_n, t_np) = -i Tr[rho0 {A(t_n), A^dag(t_np)}]` of the
-    /// tracked `mode` for `np <= n`, the `t^+` convention at equal
-    /// times, and `0` for `np > n`.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` for a mode that is not tracked or
-    /// a time index beyond the steps.
-    pub fn greens_ret(&self, mode: FactorId, n: usize, np: usize) -> Result<Complex, Error> {
-        let k = self.mode_index(mode)?;
-        self.blocks(k, n)?;
-        self.blocks(k, np)?;
-        if np > n {
-            return Ok(Complex::ZERO);
-        }
-        Ok(self.greens_gtr(mode, n, np)? - self.greens_les(mode, n, np)?)
-    }
-
-    /// `G^{t tau}(t_n, tau) = -(1 / Z) Tr[e^{-(beta - tau) H0} c(t_n)
-    /// e^{-tau H0} c^dag]` of the tracked `mode`: the real-time branch
-    /// `c(t_n)` under the evolution, the imaginary-time one under the
-    /// initial Hamiltonian `H0`. Their weights come from the stored
-    /// eigenvalues, not from the Boltzmann weights, which may have
-    /// underflowed.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` for a mode that is not tracked, a
-    /// time index beyond the steps or `tau` outside `[0, beta]`.
-    pub fn greens_mixed(&self, mode: FactorId, n: usize, tau: f64) -> Result<Complex, Error> {
-        let k = self.mode_index(mode)?;
-        self.check_tau(tau)?;
-        let value = self.mixed(self.blocks(k, n)?, self.blocks(k, 0)?, tau, false);
-        Ok(value.scale(-1.0 / self.z_shift))
-    }
-
-    /// `G^{tau t}(tau, t_n) = +(1 / Z) Tr[e^{-(beta - tau) H0} c^dag
-    /// e^{-tau H0} c(t_n)]` of the tracked `mode`.
-    ///
-    /// # Errors
-    /// Returns the errors of `OperatorEvolution::greens_mixed`.
-    pub fn greens_mixed_transpose(
-        &self,
-        mode: FactorId,
-        n: usize,
-        tau: f64,
-    ) -> Result<Complex, Error> {
-        let k = self.mode_index(mode)?;
-        self.check_tau(tau)?;
-        let value = self.mixed(self.blocks(k, n)?, self.blocks(k, 0)?, tau, true);
-        Ok(value.scale(1.0 / self.z_shift))
     }
 
     /// `<A(t_n)> = Tr[rho0 W_n^dag A W_n]` at `t_n = n dt` of the

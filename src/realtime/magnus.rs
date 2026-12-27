@@ -8,12 +8,13 @@
 
 use fir::complex::Complex;
 
-use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::ops::Expr;
-use crate::realtime::drive::halving_error;
+use crate::hilbert::Space;
+use crate::operators::Expr;
 use crate::realtime::{EvolutionOpts, OperatorEvolution, TrackSpec};
+
+use crate::realtime::drive::halving_error;
 
 /// The square root of `3`.
 const SQRT_3: f64 = 1.732_050_807_568_877_2;

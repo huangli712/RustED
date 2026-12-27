@@ -11,10 +11,10 @@ use std::sync::OnceLock;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::basis::{Sector, Space, State};
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::ops::Expr;
+use crate::hilbert::{Sector, Space, State};
+use crate::operators::Expr;
 
 use crate::blocks::check_blocks;
 
@@ -33,7 +33,7 @@ pub(super) const LEFT: f64 = 1e-10;
 /// `homes[p]` the parent of the block `p` among them and `parents[p]`
 /// the positions of its states in the union.
 #[derive(Clone, Debug)]
-pub(crate) struct Layout {
+pub(super) struct Layout {
     /// The non-empty blocks, in the order the pairs of a history name
     /// them.
     pub(super) blocks: Vec<BlockBasis>,
@@ -60,7 +60,7 @@ impl Layout {
     /// Returns `Error::InvalidInput` for a block without a state, for a
     /// block that is not a Fock sector or for blocks that overlap or
     /// leave states out.
-    pub(crate) fn new(blocks: &[BlockBasis], space: &Space) -> Result<Layout, Error> {
+    pub(super) fn new(blocks: &[BlockBasis], space: &Space) -> Result<Layout, Error> {
         check_blocks(blocks, "OperatorEvolution")?;
         if blocks
             .iter()

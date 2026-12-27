@@ -6,27 +6,29 @@
 //           constant Hamiltonian: the type, its constructors and accessors
 //
 
-use crate::dense::MatrixExt;
 use std::mem::size_of;
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::basis::{FactorId, Sector, Space};
 use crate::blocks::BlockBasis;
+use crate::dense::MatrixExt;
 use crate::error::Error;
-use crate::ops::{Elem, Expr};
-use crate::realtime::material::Material;
+use crate::hilbert::{FactorId, Sector, Space};
+use crate::operators::{Elem, Expr};
+use crate::realtime::history::{History, Stored};
+use crate::realtime::kernel::Layout;
+use crate::realtime::lift::Lift;
+use crate::realtime::material::{self, Material};
 use crate::realtime::request::{EvolutionOpts, TrackSpec};
+use crate::realtime::steps::{Carrier, Propagator, Step, Steps};
 
 use crate::budget::ensure;
 use crate::dense::eigh;
+use crate::realtime::history::two_time;
+use crate::realtime::kernel::check_finite;
 use crate::realtime::material::check_time;
-
-use crate::realtime::history::{History, Stored, two_time};
-use crate::realtime::kernel::{Layout, check_finite};
-use crate::realtime::lift::Lift;
-use crate::realtime::steps::{Carrier, Propagator, Step, Steps, carried, propagator};
+use crate::realtime::steps::{carried, propagator};
 
 /// The piecewise-constant evolution `h_steps[k]` of the thermal state
 /// of `h0`, step `k` acting on `[t_k, t_{k+1})` with `t_k = k dt`:
@@ -206,7 +208,7 @@ impl OperatorEvolution {
                 .iter()
                 .map(|expr| on(expr, 0.0, "a tracked operator"))
                 .collect::<Result<_, Error>>()?;
-            let material = Self::dense(
+            let material = material::dense(
                 &first,
                 operators,
                 h_steps.len(),
@@ -216,7 +218,7 @@ impl OperatorEvolution {
             Self::evolve(&layout, material, tracked.modes, opts, true, stride)
         } else {
             let lift = Lift::new(space, &layout)?;
-            let material = Self::projected(
+            let material = material::projected(
                 h0, h_steps, &operators, space, &union, &layout, &lift, opts.dt,
             )?;
             Self::evolve(&layout, material, tracked.modes, opts, true, stride)
@@ -259,10 +261,10 @@ impl OperatorEvolution {
         check_time(opts, nsteps)?;
         let all = Sector::new(space, &[])?;
         let layout = Layout::new(std::slice::from_ref(&BlockBasis::Fock(all.clone())), space)?;
-        let mut operators = Self::operators(space, &all, tracked.modes)?;
+        let mut operators = material::operators(space, &all, tracked.modes)?;
         operators.extend(tracked.observables.iter().cloned());
         // the steps enter one at a time: only the distinct ones stay
-        let material = Self::dense(h0, operators, nsteps, step, &layout)?;
+        let material = material::dense(h0, operators, nsteps, step, &layout)?;
         Self::evolve(&layout, material, tracked.modes, opts, true, 1)
     }
 
@@ -570,19 +572,19 @@ impl OperatorEvolution {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dense::MatrixExt;
 
     use fir::rng::{Rng, Xorshift64};
 
-    use crate::basis::{Charge, Factor, Spin};
+    use super::super::request::{EvolutionOpts, TrackSpec};
     use crate::blocks::Projection;
-    use crate::ops::Term;
-    use crate::symmetry::{SymmetryMethod, Translation, build_blocks};
-
-    use crate::testing::{fock_blocks, hermitian, hubbard, hubbard_ring, ring_symmetries, whole};
+    use crate::dense::MatrixExt;
+    use crate::hilbert::{Charge, Factor, Spin};
+    use crate::operators::Term;
+    use crate::symmetry::{SymmetryMethod, Translation};
 
     use super::super::history::history;
-    use super::super::request::{EvolutionOpts, TrackSpec};
+    use crate::symmetry::build_blocks;
+    use crate::testing::{fock_blocks, hermitian, hubbard, hubbard_ring, ring_symmetries, whole};
 
     /// A space of `n` fermionic modes.
     fn fermions(n: usize) -> Space {
@@ -856,12 +858,12 @@ mod tests {
         let modes = [FactorId::new(1), FactorId::new(2)];
         let all = Sector::new(&space, &[]).expect("sector");
         let m0 = h.assemble(&space, &all, &all, 0.0).expect("assemble");
-        let operators = OperatorEvolution::operators(&space, &all, &modes).expect("operators");
+        let operators = material::operators(&space, &all, &modes).expect("operators");
         let opts = EvolutionOpts::new(dt, beta);
         let layout =
             Layout::new(std::slice::from_ref(&BlockBasis::Fock(all)), &space).expect("layout");
-        let material = OperatorEvolution::dense(&m0, operators, nt, |_| Ok(m0.clone()), &layout)
-            .expect("material");
+        let material =
+            material::dense(&m0, operators, nt, |_| Ok(m0.clone()), &layout).expect("material");
         let cumulative = OperatorEvolution::evolve(&layout, material, &modes, &opts, false, 1)
             .expect("cumulative");
         let tracked = TrackSpec {

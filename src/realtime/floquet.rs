@@ -8,52 +8,18 @@
 
 use fir::linalg::DenseMat;
 
-use crate::basis::{Sector, Space};
 use crate::blocks::BlockBasis;
+use crate::dense::MatrixExt;
 use crate::error::Error;
-use crate::ops::Expr;
+use crate::hilbert::{Sector, Space};
+use crate::operators::Expr;
+use crate::realtime::floquet_spectrum::Floquet;
+use crate::realtime::kernel::Layout;
+use crate::realtime::steps::Step;
+
 use crate::realtime::drive::midpoint_steps;
 use crate::realtime::floquet_spectrum::spectrum;
-use crate::realtime::steps::cumulative;
-
-/// The Floquet spectrum of a driven Hamiltonian on one period.
-#[derive(Clone, Debug)]
-pub struct Floquet {
-    /// The quasi-energies in `(-Omega / 2, Omega / 2]`, ascending,
-    /// `Omega = 2 pi / period`.
-    pub energies: Vec<f64>,
-
-    /// The Floquet states in the columns:
-    /// `U(T, 0) v = e^{-i eps T} v`.
-    pub states: DenseMat,
-
-    /// The one-period propagator `U(T, 0)`.
-    pub propagator: DenseMat,
-
-    /// The period `T`.
-    pub period: f64,
-
-    /// The step `dt` of the midpoint rule.
-    pub dt: f64,
-
-    /// The largest residual `||U(T, 0) v - e^{-i eps T} v||`.
-    pub residual: f64,
-
-    /// The largest `|U^dag U - I|`.
-    pub unitarity: f64,
-}
-
-/// The energy `eps` on the circle of the period `omega`, in
-/// `(-omega / 2, omega / 2]`.
-pub(super) fn folded(eps: f64, ohm: f64) -> f64 {
-    let half = 0.5 * ohm;
-    let shifted = (eps + half).rem_euclid(ohm) - half;
-    if shifted <= -half {
-        shifted + ohm
-    } else {
-        shifted
-    }
-}
+use crate::realtime::steps::{cumulative, propagator};
 
 /// The Floquet spectrum of the driven Hamiltonian `h(t)` on the period
 /// `period`: the one-period propagator `U(T, 0)` by the midpoint rule of
@@ -74,24 +40,87 @@ pub fn floquet(
     dt: f64,
     blocks: &[BlockBasis],
 ) -> Result<Floquet, Error> {
-    if !period.is_finite() || period <= 0.0 || !dt.is_finite() || dt <= 0.0 {
-        return Err(Error::InvalidInput(format!(
-            "floquet: the period and the step must be finite and positive, got {period} and {dt}"
-        )));
+    Period::new(space, h, period, dt, blocks)?.spectrum()
+}
+
+/// One period of a drive, with the same midpoint Hamiltonians for the
+/// quasi-energies and every traversal of the micromotion.
+pub(crate) struct Period<'a> {
+    space: &'a Space,
+    all: Sector,
+    layout: Layout,
+    hamiltonians: Vec<Expr>,
+    period: f64,
+    dt: f64,
+}
+
+impl<'a> Period<'a> {
+    pub(crate) fn new(
+        space: &'a Space,
+        h: impl Fn(f64) -> Expr,
+        period: f64,
+        dt: f64,
+        blocks: &[BlockBasis],
+    ) -> Result<Self, Error> {
+        if !period.is_finite() || period <= 0.0 || !dt.is_finite() || dt <= 0.0 {
+            return Err(Error::InvalidInput(format!(
+                "floquet: the period and the step must be finite and positive, got {period} and {dt}"
+            )));
+        }
+        let ratio = period / dt;
+        let steps = ratio.round();
+        if steps < 1.0 || (ratio - steps).abs() > 1e-9 {
+            return Err(Error::InvalidInput(format!(
+                "floquet: the period must be a whole number of steps, {period} / {dt} = {ratio}"
+            )));
+        }
+        let all = Sector::new(space, &[])?;
+        let hamiltonians = midpoint_steps(steps as usize, dt, h);
+        let layout = Layout::new(blocks, space)?;
+        Ok(Self {
+            space,
+            all,
+            layout,
+            hamiltonians,
+            period,
+            dt,
+        })
     }
-    let ratio = period / dt;
-    let steps = ratio.round();
-    if steps < 1.0 || (ratio - steps).abs() > 1e-9 {
-        return Err(Error::InvalidInput(format!(
-            "floquet: the period must be a whole number of steps, {period} / {dt} = {ratio}"
-        )));
+
+    pub(crate) fn nsteps(&self) -> usize {
+        self.hamiltonians.len()
     }
-    let all = Sector::new(space, &[])?;
-    let hamiltonians = midpoint_steps(steps as usize, dt, h);
-    let propagator = cumulative(space, blocks, dt, steps as usize, |k| {
-        hamiltonians[k].assemble(space, &all, &all, k as f64 * dt)
-    })?;
-    spectrum(propagator, period, dt)
+
+    fn matrix(&self, k: usize) -> Result<DenseMat, Error> {
+        self.hamiltonians[k].assemble(self.space, &self.all, &self.all, k as f64 * self.dt)
+    }
+
+    pub(crate) fn spectrum(&self) -> Result<Floquet, Error> {
+        let u = cumulative(&self.layout, self.dt, self.nsteps(), |k| self.matrix(k))?;
+        spectrum(u, self.period, self.dt)
+    }
+
+    /// The Floquet states `states` of the one-period propagator at the step
+    /// times `t_k = k dt` of the period: `visit(k, x, m)` receives
+    /// `x = U(t_k, 0) states`, the Floquet states at `t_k` up to their
+    /// phases, and `m`, the step Hamiltonian of the midpoint rule; one
+    /// propagator is held at a time.
+    pub(crate) fn walk(
+        &self,
+        states: &DenseMat,
+        mut visit: impl FnMut(usize, &DenseMat, &DenseMat),
+    ) -> Result<(), Error> {
+        let mut cumulative = DenseMat::identity(states.nrows());
+        for k in 0..self.nsteps() {
+            let m = self.matrix(k)?;
+            visit(k, &cumulative.matmul(states), &m);
+            if k + 1 < self.nsteps() {
+                let held = propagator(&Step::of_matrix(m, &self.layout), self.dt)?;
+                cumulative = held.on(&self.layout).matmul(&cumulative);
+            }
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -104,12 +133,12 @@ mod tests {
 
     use fir::math::max_abs_diff_real;
 
-    use crate::basis::{Factor, FactorId, Spin};
-    use crate::dense::eigh;
-    use crate::ops::{Elem, Term};
-    use crate::testing::{fock_blocks, hubbard, whole};
+    use crate::hilbert::{Factor, FactorId, Spin};
+    use crate::operators::{Elem, Term};
 
-    use super::super::floquet_spectrum::floquet_error;
+    use super::super::floquet_spectrum::{floquet_error, folded};
+    use crate::dense::eigh;
+    use crate::testing::{fock_blocks, hubbard, whole};
 
     /// A single fermionic mode: its space.
     fn one_mode() -> Space {

@@ -6,17 +6,54 @@
 //           period, and the error estimate of a halved step
 //
 
-use crate::dense::MatrixExt;
 use std::f64::consts::TAU;
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::realtime::floquet::Floquet;
+use crate::dense::MatrixExt;
+use crate::error::Error;
 
 use crate::dense::eigh;
-use crate::error::Error;
-use crate::realtime::floquet::folded;
+
+/// The Floquet spectrum of a driven Hamiltonian on one period.
+#[derive(Clone, Debug)]
+pub struct Floquet {
+    /// The quasi-energies in `(-Omega / 2, Omega / 2]`, ascending,
+    /// `Omega = 2 pi / period`.
+    pub energies: Vec<f64>,
+
+    /// The Floquet states in the columns:
+    /// `U(T, 0) v = e^{-i eps T} v`.
+    pub states: DenseMat,
+
+    /// The one-period propagator `U(T, 0)`.
+    pub propagator: DenseMat,
+
+    /// The period `T`.
+    pub period: f64,
+
+    /// The step `dt` of the midpoint rule.
+    pub dt: f64,
+
+    /// The largest residual `||U(T, 0) v - e^{-i eps T} v||`.
+    pub residual: f64,
+
+    /// The largest `|U^dag U - I|`.
+    pub unitarity: f64,
+}
+
+/// The energy `eps` on the circle of the period `omega`, in
+/// `(-omega / 2, omega / 2]`.
+pub(super) fn folded(eps: f64, ohm: f64) -> f64 {
+    let half = 0.5 * ohm;
+    let shifted = (eps + half).rem_euclid(ohm) - half;
+    if shifted <= -half {
+        shifted + ohm
+    } else {
+        shifted
+    }
+}
 
 /// The floor of the tolerance that gathers the eigenvalues of the
 /// cosine into degenerate clusters.

@@ -5,7 +5,7 @@
 // Purpose : the request of an evolution: the options and the tracked operators
 //
 
-use crate::basis::FactorId;
+use crate::hilbert::FactorId;
 
 use crate::budget::DENSE_BUDGET;
 
