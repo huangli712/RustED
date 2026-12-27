@@ -22,7 +22,7 @@ use fir::math::{iomega, linspace};
 
 use crate::cli::{Key, Kind};
 use rusted::blocks::BlockBasis;
-use rusted::diagonalization::DiagOpts;
+use rusted::diagonalization::DiagonalizationOpts;
 use rusted::greens::LehmannOpts;
 use rusted::hilbert::{Charge, Factor, FactorId, Sector};
 use rusted::models::{BathCoupling, KanamoriParams, LocalHamiltonian, PhononCoupling, PhononSpec};
@@ -377,7 +377,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         &model.hamiltonian,
         &model.space,
         &blocks,
-        &DiagOpts::default(),
+        &DiagonalizationOpts::default(),
     )
     .map_err(message)?;
     let state = ThermalState::new(dense, beta).map_err(message)?;

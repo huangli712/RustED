@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/greens/single.rs
+// File    : src/greens/lehmann_full.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the construction of the single-particle Lehmann representation
 //           from the thermal state
@@ -10,13 +10,12 @@ use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
 use crate::error::Error;
-use crate::greens::lehmann::SingleParticleGreen;
-use crate::greens::types::{LehmannOpts, Pair};
-use crate::hilbert::{Factor, FactorId};
+use crate::greens::lehmann::{BlockPair, LehmannOpts, SingleParticleGreen};
 use crate::operators::{Elem, Expr};
 use crate::thermal::ThermalState;
 
 use crate::budget::{dense, ensure};
+use crate::greens::lehmann::{index_channels, kept};
 use crate::spectral::{forward, leading, shifted_energies};
 
 /// The elementwise product `a_ij conj(b_ij)`.
@@ -28,12 +27,6 @@ fn hadamard_conj(a: &DenseMat, b: &DenseMat) -> DenseMat {
         }
     }
     out
-}
-
-/// The `matrix` when it holds a non-zero element, `None` otherwise: a
-/// kernel of zeros is not kept.
-pub(super) fn kept(matrix: DenseMat) -> Option<DenseMat> {
-    (!matrix.as_slice().iter().all(|z| *z == Complex::ZERO)).then_some(matrix)
 }
 
 /// The single-particle Lehmann representation of the thermal state
@@ -52,30 +45,7 @@ pub(super) fn kept(matrix: DenseMat) -> Option<DenseMat> {
 /// than the budget of `opts`, and the errors of `Diagonalized::connect`.
 pub fn lehmann_single(ts: &ThermalState, opts: LehmannOpts) -> Result<SingleParticleGreen, Error> {
     let diag = ts.diagonalized();
-    let mut modes: Vec<FactorId> = Vec::new();
-    for (a, b) in &opts.channels {
-        for id in [*a, *b] {
-            // the representation is fermionic: its Matsubara transform and
-            // its time ordering are those of the fermions
-            if id.index() >= diag.space.n_factors()
-                || !matches!(diag.space.factor(id), Factor::Fermion { .. })
-            {
-                return Err(Error::InvalidInput(format!(
-                    "lehmann_single: the mode {} is not a fermion",
-                    id.index()
-                )));
-            }
-            if !modes.contains(&id) {
-                modes.push(id);
-            }
-        }
-    }
-    let index = |id: FactorId| modes.iter().position(|m| *m == id).expect("a listed mode");
-    let channels: Vec<(usize, usize)> = opts
-        .channels
-        .iter()
-        .map(|(a, b)| (index(*a), index(*b)))
-        .collect();
+    let (modes, channels) = index_channels("lehmann_single", &diag.space, &opts.channels)?;
     let ops: Vec<Expr> = modes
         .iter()
         .map(|id| Expr::new(Complex::ONE, vec![Elem::Annihilate(*id)]))
@@ -124,7 +94,7 @@ pub fn lehmann_single(ts: &ThermalState, opts: LehmannOpts) -> Result<SinglePart
             if kernels.iter().all(Option::is_none) {
                 continue;
             }
-            pairs.push(Pair {
+            pairs.push(BlockPair {
                 rows: shifted_energies(diag, target),
                 cols: shifted_energies(diag, source),
                 row_masked: ts.mask(target).to_vec(),

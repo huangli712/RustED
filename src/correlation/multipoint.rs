@@ -11,7 +11,6 @@ use std::f64::consts::PI;
 use fir::complex::Complex;
 
 use crate::correlation::chains::Chain;
-use crate::correlation::types::MultiTimeOpts;
 use crate::error::Error;
 use crate::operators::Expr;
 use crate::thermal::ThermalState;
@@ -22,6 +21,22 @@ use crate::budget::{dense, ensure};
 use crate::correlation::chains::{chains, orderings, sign};
 use crate::operators::oddness;
 use crate::spectral::links;
+
+/// The settings of the Green's functions of several imaginary times.
+#[derive(Clone, Debug)]
+pub struct MultiTimeOpts {
+    /// Maximal memory of the chains of one ordering, in bytes.
+    pub budget: usize,
+}
+
+impl Default for MultiTimeOpts {
+    /// The default budget `DENSE_BUDGET`.
+    fn default() -> MultiTimeOpts {
+        MultiTimeOpts {
+            budget: DENSE_BUDGET,
+        }
+    }
+}
 
 /// A Green's function of several imaginary times on a thermal state:
 /// `G(t_1, ..., t_k) = (1/Z) <T A_1(t_1) ... A_k(t_k) B>`, with the
@@ -354,7 +369,6 @@ mod tests {
 
     use fir::math::{boltzmann_weights, iomega, linspace, max_abs_diff};
 
-    use super::super::types::MultiTimeOpts;
     use crate::correlation::TwoParticleOpts;
     use crate::dense::MatrixExt;
     use crate::greens::LehmannOpts;

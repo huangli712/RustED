@@ -2,20 +2,122 @@
 // Project : RustED (风荷)
 // File    : src/greens/lehmann.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the single-particle Lehmann representation on the
-//           imaginary-time axis
+// Purpose : the single-particle Lehmann representation, its channels,
+//           thermal weights and imaginary-time evaluation
 //
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 
 #[cfg(feature = "parallel")]
 use fir::parallel::{available_threads, map_indices};
 
 use crate::error::Error;
-use crate::greens::types::Pair;
-use crate::hilbert::FactorId;
+use crate::hilbert::{Factor, FactorId, Space};
 
-use crate::spectral::accumulate_tau;
+use crate::budget::DENSE_BUDGET;
+
+use crate::spectral::{accumulate_tau, masked_weights};
+
+/// Options of the single-particle Lehmann representation.
+#[derive(Clone, Debug)]
+pub struct LehmannOpts {
+    /// The channels `(a, b)` of `G_ab(tau) = -<T c_a(tau) c^dag_b>`.
+    pub channels: Vec<(FactorId, FactorId)>,
+
+    /// Maximal memory of the kernels of the channels and of the links
+    /// of one block they are built from, in bytes. A kernel holds the
+    /// exact poles of a channel, one complex number per pair of
+    /// eigenstates of two connected blocks.
+    pub budget: usize,
+
+    /// Pole tolerance of the pruned representation.
+    pub pole_tol: f64,
+
+    /// Coefficient tolerance of the pruned representation.
+    pub coeff_tol: f64,
+
+    /// Thermal cutoff of the pruned representation.
+    pub thermal_cutoff: f64,
+}
+
+impl Default for LehmannOpts {
+    /// No channel, the default budget `DENSE_BUDGET` and no
+    /// approximation.
+    fn default() -> LehmannOpts {
+        LehmannOpts {
+            channels: Vec::new(),
+            budget: DENSE_BUDGET,
+            pole_tol: 0.0,
+            coeff_tol: 0.0,
+            thermal_cutoff: 0.0,
+        }
+    }
+}
+
+/// The Lehmann terms of one pair of connected blocks with its
+/// energies and its kernels, `None` for a channel without one.
+#[derive(Clone, Debug)]
+pub(super) struct BlockPair {
+    /// Shifted energies `E_m - E_min` of the target eigenstates (rows).
+    pub(super) rows: Vec<f64>,
+
+    /// Shifted energies `E_n - E_min` of the source eigenstates (columns).
+    pub(super) cols: Vec<f64>,
+
+    /// Per target eigenstate, whether its thermal weight is masked: it
+    /// is then no origin of a trace and has the weight zero.
+    pub(super) row_masked: Vec<bool>,
+
+    /// Per source eigenstate, whether its thermal weight is masked.
+    pub(super) col_masked: Vec<bool>,
+
+    /// Per channel, the kernel `<m|F_a|n><n|F_b|m>` of the Lehmann sum:
+    /// `None` for a channel the pair does not both link or whose kernel
+    /// vanishes on it, no element being kept for it.
+    pub(super) kernels: Vec<Option<DenseMat>>,
+}
+
+/// Distinct modes and the requested channels as pairs of indices into them.
+type IndexedChannels = (Vec<FactorId>, Vec<(usize, usize)>);
+
+/// Check the fermion modes and index them in order of first appearance.
+pub(super) fn index_channels(
+    caller: &str,
+    space: &Space,
+    requested: &[(FactorId, FactorId)],
+) -> Result<IndexedChannels, Error> {
+    let mut modes: Vec<FactorId> = Vec::new();
+    for (a, b) in requested {
+        for id in [*a, *b] {
+            // the representation is fermionic: its Matsubara transform
+            // and its time ordering are those of the fermions
+            if id.index() >= space.n_factors()
+                || !matches!(space.factor(id), Factor::Fermion { .. })
+            {
+                return Err(Error::InvalidInput(format!(
+                    "{caller}: the mode {} is not a fermion",
+                    id.index()
+                )));
+            }
+            if !modes.contains(&id) {
+                modes.push(id);
+            }
+        }
+    }
+    let index = |id: FactorId| modes.iter().position(|m| *m == id).expect("a listed mode");
+    let channels: Vec<(usize, usize)> = requested
+        .iter()
+        .map(|(a, b)| (index(*a), index(*b)))
+        .collect();
+    Ok((modes, channels))
+}
+
+/// The `matrix` when it holds a non-zero element, `None` otherwise: a
+/// kernel of zeros is not kept.
+pub(super) fn kept(matrix: DenseMat) -> Option<DenseMat> {
+    (!matrix.as_slice().iter().all(|z| *z == Complex::ZERO)).then_some(matrix)
+}
 
 /// The single-particle Lehmann representation of the chosen channels
 /// and its pairs: distinct modes, channels indexing them and, on every
@@ -36,10 +138,37 @@ pub struct SingleParticleGreen {
     pub(super) channels: Vec<(usize, usize)>,
 
     /// The connected pairs of blocks.
-    pub(super) pairs: Vec<Pair>,
+    pub(super) pairs: Vec<BlockPair>,
 }
 
 impl SingleParticleGreen {
+    /// The index of the channel `(a, b)`, `a` and `b` being indices
+    /// into `SingleParticleGreen::modes`; the `caller` names the function asking for
+    /// it in the error.
+    pub(super) fn channel(&self, a: usize, b: usize, caller: &str) -> Result<usize, Error> {
+        self.channels
+            .iter()
+            .position(|(x, y)| *x == a && *y == b)
+            .ok_or_else(|| {
+                Error::InvalidInput(format!("{caller}: the channel ({a}, {b}) was not computed"))
+            })
+    }
+
+    /// The Boltzmann weights `e^{-beta E}` of the rows and of the
+    /// columns of every pair of blocks, taken once for a grid; a masked
+    /// state has the weight zero.
+    pub(super) fn weights(&self) -> Vec<(Vec<f64>, Vec<f64>)> {
+        self.pairs
+            .iter()
+            .map(|pair| {
+                (
+                    masked_weights(self.beta, &pair.rows, &pair.row_masked),
+                    masked_weights(self.beta, &pair.cols, &pair.col_masked),
+                )
+            })
+            .collect()
+    }
+
     /// The modes of the channels, in order of first appearance.
     pub fn modes(&self) -> &[FactorId] {
         &self.modes
@@ -112,15 +241,7 @@ impl SingleParticleGreen {
     /// Returns `Error::InvalidInput` for a channel that was not
     /// computed.
     pub fn anticommutator(&self, a: usize, b: usize) -> Result<Complex, Error> {
-        let channel = self
-            .channels
-            .iter()
-            .position(|(x, y)| *x == a && *y == b)
-            .ok_or_else(|| {
-                Error::InvalidInput(format!(
-                    "SingleParticleGreen::anticommutator: the channel ({a}, {b}) was not computed"
-                ))
-            })?;
+        let channel = self.channel(a, b, "SingleParticleGreen::anticommutator")?;
         let weights = self.weights();
         let mut sum = Complex::ZERO;
         for (pair, (rows, cols)) in self.pairs.iter().zip(&weights) {
@@ -210,16 +331,15 @@ mod tests {
 
     use fir::math::linspace;
 
-    use super::super::types::LehmannOpts;
     use crate::blocks::{BlockBasis, Projection};
-    use crate::diagonalization::DiagOpts;
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, Factor, Sector, Space, Spin};
     use crate::operators::{Elem, Expr, Term};
-    use crate::realtime::{EvolutionOpts, OperatorEvolution, TrackSpec};
+    use crate::realtime::{OperatorEvolution, OperatorEvolutionOpts, TrackSpec};
     use crate::thermal::ThermalState;
 
     use crate::diagonalization::diagonalize;
-    use crate::greens::single::lehmann_single;
+    use crate::greens::lehmann_single;
     use crate::testing::{atom, empty_level, fock_blocks, hubbard, near, quarter_level, thermal};
 
     /// One channel `(a, a)` of the mode `a`.
@@ -404,7 +524,8 @@ mod tests {
                 )
             })
             .collect();
-        let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
+        let diag =
+            diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("diagonalize");
         let state = ThermalState::new(diag, 5.0).expect("thermal state");
         let found = lehmann_single(
             &state,
@@ -453,7 +574,7 @@ mod tests {
             &h,
             &space,
             &[BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"))],
-            &DiagOpts::default(),
+            &DiagonalizationOpts::default(),
         )
         .expect("diagonalize");
         let state = ThermalState::new(diag, 5.0).expect("thermal state");
@@ -834,7 +955,8 @@ mod tests {
             block(&[Charge::NFermion(2)]),
             block(&[Charge::NFermion(3)]),
         ];
-        let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
+        let diag =
+            diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("diagonalize");
         let c = Expr::new(Complex::ONE, vec![Elem::Annihilate(ids[0])]);
         let found = diag.connect(&c, 3, 0.0).expect("connect");
         assert_eq!(found.iter().map(|(j, _)| *j).collect::<Vec<_>>(), [1, 2]);
@@ -850,7 +972,8 @@ mod tests {
         )
         .expect("lehmann");
         let plain: Vec<BlockBasis> = (0..=3).map(|n| block(&[Charge::NFermion(n)])).collect();
-        let diag = diagonalize(&h, &space, &plain, &DiagOpts::default()).expect("diagonalize");
+        let diag =
+            diagonalize(&h, &space, &plain, &DiagonalizationOpts::default()).expect("diagonalize");
         let sectors =
             lehmann_single(&ThermalState::new(diag, 1.3).expect("thermal"), opts).expect("lehmann");
         let taus = [0.0, 0.3, 0.7, 1.3];
@@ -898,7 +1021,8 @@ mod tests {
             split(-1.0),
             BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(2)]).expect("sector")),
         ];
-        let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
+        let diag =
+            diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("diagonalize");
         let mut ops = Vec::new();
         for &id in &ids {
             ops.push(Expr::new(Complex::ONE, vec![Elem::Annihilate(id)]));
@@ -933,7 +1057,8 @@ mod tests {
         let plain: Vec<BlockBasis> = (0..=2)
             .map(|n| BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(n)]).expect("sector")))
             .collect();
-        let diag = diagonalize(&h, &space, &plain, &DiagOpts::default()).expect("diagonalize");
+        let diag =
+            diagonalize(&h, &space, &plain, &DiagonalizationOpts::default()).expect("diagonalize");
         let sectors =
             lehmann_single(&ThermalState::new(diag, 1.0).expect("thermal"), opts).expect("lehmann");
         let taus = [0.0, 0.4, 1.0];
@@ -967,7 +1092,7 @@ mod tests {
             &space,
             &blocks,
             tracked,
-            &EvolutionOpts::new(dt, beta),
+            &OperatorEvolutionOpts::new(dt, beta),
         )
         .expect("evolution");
         let state = thermal(&h, &space, beta);
@@ -1026,7 +1151,7 @@ mod tests {
                 modes: std::slice::from_ref(&mode),
                 observables: &[],
             },
-            &EvolutionOpts::new(dt, beta),
+            &OperatorEvolutionOpts::new(dt, beta),
         )
         .expect("evolution");
         let lehmann = lehmann_single(

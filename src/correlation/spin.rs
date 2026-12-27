@@ -110,7 +110,7 @@ mod tests {
     use std::f64::consts::PI;
 
     use crate::blocks::BlockBasis;
-    use crate::diagonalization::DiagOpts;
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Factor, Sector, Space, Spin};
     use crate::models::{Heisenberg, Model};
 
@@ -126,7 +126,7 @@ mod tests {
             &model.hamiltonian,
             &model.space,
             &[BlockBasis::Fock(sector)],
-            &DiagOpts::default(),
+            &DiagonalizationOpts::default(),
         )
         .expect("diagonalize");
         ThermalState::new(diagonalized, beta).expect("thermal state")
@@ -310,7 +310,7 @@ mod tests {
             &constant(Complex::ZERO),
             &space,
             &[BlockBasis::Fock(sector)],
-            &DiagOpts::default(),
+            &DiagonalizationOpts::default(),
         )
         .expect("diagonalize");
         let thermal = ThermalState::new(diagonalized, 1.0).expect("thermal state");

@@ -25,7 +25,7 @@ use fir::math::linspace;
 use crate::cli::presets::Slater;
 use crate::cli::{Key, Kind};
 use rusted::blocks::BlockBasis;
-use rusted::diagonalization::DiagOpts;
+use rusted::diagonalization::DiagonalizationOpts;
 use rusted::hilbert::{FactorId, Sector};
 use rusted::lineshape::{Broadening, LineWidth};
 use rusted::thermal::ThermalState;
@@ -284,7 +284,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         &occupations,
     )
     .map_err(message)?;
-    let opts = DiagOpts::default();
+    let opts = DiagonalizationOpts::default();
     let first = diagonalize(&preset.h, &preset.space, &blocks(&first), &opts).map_err(message)?;
     let hole = diagonalize(&preset.h, &preset.space, &blocks(&holes), &opts).map_err(message)?;
     let initial = ThermalState::new(first, beta).map_err(message)?;

@@ -19,7 +19,7 @@ use fir::math::linspace;
 
 use crate::cli::{Key, Kind};
 use rusted::blocks::BlockBasis;
-use rusted::diagonalization::DiagOpts;
+use rusted::diagonalization::DiagonalizationOpts;
 use rusted::hilbert::{Charge, FactorId, Sector};
 use rusted::models::Model;
 use rusted::operators::{Elem, Expr, Term};
@@ -147,7 +147,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         &after.space,
         &blocks,
         beta,
-        &DiagOpts::default(),
+        &DiagonalizationOpts::default(),
     )
     .map_err(message)?;
     let grid = linspace(0.0, t_max, n_t);

@@ -11,12 +11,13 @@ use fir::complex::Complex;
 use fir::math::iomega;
 
 use crate::correlation::chains::Chain;
-use crate::correlation::types::ThreePointOpts;
 use crate::error::Error;
 use crate::hilbert::{Factor, FactorId};
 use crate::operators::{Elem, Expr};
 use crate::spectral::Links;
 use crate::thermal::ThermalState;
+
+use crate::budget::DENSE_BUDGET;
 
 use crate::correlation::chains::chains;
 use crate::spectral::links;
@@ -47,6 +48,28 @@ pub enum ThreePointChannel {
     /// Crossed particle-hole: `c^dag_1` and `c_4` at the times, `c^dag_3`
     /// just after the time zero and `c_2` at it.
     CrossedPh,
+}
+
+/// The settings of a three-point susceptibility.
+#[derive(Clone, Debug)]
+pub struct ThreePointOpts {
+    /// The modes of `c^dag_1`, `c_2`, `c^dag_3` and `c_4`, in the order
+    /// of the definition of `ThreePoint`.
+    pub modes: (FactorId, FactorId, FactorId, FactorId),
+
+    /// Maximal memory of the chains of one region, in bytes.
+    pub budget: usize,
+}
+
+impl ThreePointOpts {
+    /// The settings of the susceptibility of the `modes`, with the
+    /// default budget `DENSE_BUDGET`.
+    pub fn new(modes: (FactorId, FactorId, FactorId, FactorId)) -> ThreePointOpts {
+        ThreePointOpts {
+            modes,
+            budget: DENSE_BUDGET,
+        }
+    }
 }
 
 /// One region of the square of the two times: `tau_1 > tau_2`, or the
@@ -336,10 +359,9 @@ mod tests {
 
     use std::f64::consts::PI;
 
-    use super::super::types::ThreePointOpts;
     use crate::blocks::BlockBasis;
     use crate::correlation::{MultiTime, MultiTimeOpts};
-    use crate::diagonalization::DiagOpts;
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Sector, Space, Spin};
 
     use crate::diagonalization::diagonalize;
@@ -375,7 +397,8 @@ mod tests {
         let blocks = [BlockBasis::Fock(
             Sector::new(&space, &[]).expect("the whole space"),
         )];
-        let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
+        let diag =
+            diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("diagonalize");
         ThermalState::new(diag, beta).expect("thermal state")
     }
 
@@ -857,7 +880,8 @@ mod tests {
             BlockBasis::Fock(Sector::fermion_parity(&space, true).expect("even")),
             BlockBasis::Fock(Sector::fermion_parity(&space, false).expect("odd")),
         ];
-        let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
+        let diag =
+            diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("diagonalize");
         let state = ThermalState::new(diag, beta).expect("thermal state");
         let boson = (
             FactorId::new(0),

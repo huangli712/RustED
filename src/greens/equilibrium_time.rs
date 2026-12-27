@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/greens/realtime.rs
+// File    : src/greens/equilibrium_time.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the equilibrium real-time Green's functions of the Lehmann
 //           representation
@@ -14,18 +14,6 @@ use crate::error::Error;
 use crate::greens::SingleParticleGreen;
 
 impl SingleParticleGreen {
-    /// The index of the channel `(a, b)`, `a` and `b` being indices
-    /// into `SingleParticleGreen::modes`; the `caller` names the function asking for
-    /// it in the error.
-    pub(super) fn channel(&self, a: usize, b: usize, caller: &str) -> Result<usize, Error> {
-        self.channels
-            .iter()
-            .position(|(x, y)| *x == a && *y == b)
-            .ok_or_else(|| {
-                Error::InvalidInput(format!("{caller}: the channel ({a}, {b}) was not computed"))
-            })
-    }
-
     /// `G^>(t) = -i <c_a(t) c^dag_b(0)>` on the `grid`.
     ///
     /// # Errors

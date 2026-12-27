@@ -3,11 +3,16 @@
 // File    : src/hilbert/space.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the composite Hilbert space: the storage order of the
-//           factors and the bit layout of a state
+//           factors, packed states and the occupation of a storage slot
 //
 
 use crate::error::Error;
-use crate::hilbert::{Factor, FactorId, State};
+use crate::hilbert::{Factor, FactorId};
+
+/// A state of a `Space`: the occupations of all factors packed in bit
+/// fields, fermions in the lowest bits, bosons above them and spins
+/// last.
+pub type State = u128;
 
 /// Number of bits a `State` holds.
 const STATE_BITS: u32 = State::BITS;
@@ -215,6 +220,12 @@ impl Space {
                 usize::try_from(field).is_ok_and(|field| field < self.levels(slot))
             })
     }
+}
+
+/// Occupation of `slot` in `state`.
+pub(crate) fn occupation(space: &Space, slot: usize, state: State) -> usize {
+    let mask = (1u128 << space.width(slot)) - 1;
+    ((state >> space.offset(slot)) & mask) as usize
 }
 
 /// Storage rank of a factor: fermions first, bosons next, spins last.

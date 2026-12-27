@@ -1,8 +1,8 @@
 //
 // Project : RustED (风荷)
-// File    : src/greens/evolution.rs
+// File    : src/greens/operator_green.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : Green functions of the tracked modes of an operator evolution
+// Purpose : Green's functions of the tracked modes of an operator evolution
 //
 
 use fir::complex::Complex;

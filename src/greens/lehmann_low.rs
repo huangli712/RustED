@@ -2,9 +2,8 @@
 // Project : RustED (风荷)
 // File    : src/greens/lehmann_low.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the construction of the single-particle Lehmann representation
-//           over the low states of a Hamiltonian, the states above them
-//           reached through the Krylov spaces of the images
+// Purpose : the single-particle Lehmann representation over low states,
+//           with the higher states reached through Krylov spaces
 //
 
 use std::collections::BTreeMap;
@@ -14,31 +13,100 @@ use fir::linalg::DenseMat;
 
 use fir::linalg::slice_dotc;
 
+use crate::assembly::{BlockTransition, HamiltonianCache};
 use crate::blocks::BlockBasis;
+use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::error::Error;
-use crate::greens::SingleParticleGreen;
-use crate::greens::low::LowGreen;
-use crate::greens::types::{LehmannLowOpts, Pair};
-use crate::hilbert::{Factor, FactorId, Space};
-use crate::lineshape::Broadening;
+use crate::greens::lehmann::{BlockPair, SingleParticleGreen};
+use crate::hilbert::{FactorId, Space};
+use crate::krylov::EigensolverOpts;
 use crate::operators::{Elem, Expr};
-use crate::sampling::{Call, DynamicsTerminator, Engine, Held, Jump, Limits, Places};
 
-use crate::budget::EIGH_COPIES;
+use crate::budget::{EIGH_COPIES, VECTOR_BUDGET};
 
+use crate::assembly::jump_of;
 use crate::blocks::check_blocks;
 use crate::budget::dense;
 use crate::diagonalization::diagonalize_thermal;
-use crate::greens::single::kept;
+use crate::greens::lehmann::{index_channels, kept};
 use crate::krylov::tridiagonalize;
-use crate::sampling::{admitted, check_krylov, check_whole, jump_of};
+use crate::sampling::{admitted, check_krylov, check_whole};
 use crate::vector::project;
+
+/// The options of the single-particle Lehmann representation over the
+/// low states.
+#[derive(Clone, Debug)]
+pub struct LehmannLowOpts {
+    /// The channels `(a, b)` of `G_ab(tau) = -<T c_a(tau) c^dag_b>`.
+    pub channels: Vec<(FactorId, FactorId)>,
+
+    /// The bound on the omitted weight of the enumeration of the low
+    /// states, its `cutoff`.
+    pub cutoff: f64,
+
+    /// The largest number of low states enumerated.
+    pub max_states: usize,
+
+    /// Largest Krylov dimension of the image of a kept state beside the
+    /// kept states of the block it lands in, the dimension of that
+    /// block at most.
+    pub krylov: usize,
+
+    /// Largest memory, in bytes, of the Krylov bases and the working
+    /// vectors handled at the same time, as `FtlmOpts::budget`; the
+    /// kernels of the channels count against it too.
+    pub budget: usize,
+
+    /// The options of the Lanczos searches of the low states.
+    pub lanczos: EigensolverOpts,
+}
+
+impl Default for LehmannLowOpts {
+    /// No channel, the cutoff `1e-9`, twenty low states, three hundred
+    /// Krylov vectors, the budget of the vectors and the default options
+    /// of the Lanczos searches.
+    fn default() -> Self {
+        Self {
+            channels: Vec::new(),
+            cutoff: 1e-9,
+            max_states: 20,
+            krylov: 300,
+            budget: VECTOR_BUDGET,
+            lanczos: EigensolverOpts::default(),
+        }
+    }
+}
+
+/// The Lehmann representation over the low states and what the
+/// enumeration left out.
+#[derive(Clone, Debug)]
+pub struct LowEnergyGreen {
+    /// The representation: on every pair of blocks the kept states, the
+    /// origins of the trace, and, masked, the Krylov states of the
+    /// images `c^dag|s>` of the kept states `s`.
+    pub green: SingleParticleGreen,
+
+    /// The bound `sum_p b_p / Z_K` on the shifted weight of the omitted
+    /// states over the kept ones, from the enumeration: a conditional
+    /// estimate, not a certificate, see `diagonalize_thermal`.
+    pub bound: f64,
+
+    /// The lowest energy found, the reference of the shifted weights.
+    pub emin: f64,
+
+    /// `Z_K`, the shifted partition function of the kept states.
+    pub z_kept: f64,
+
+    /// Whether the limit `max_states` ended the enumeration with states
+    /// left.
+    pub capped: bool,
+}
 
 /// The kernel of the channels of one pair of blocks under construction,
 /// the channels of one first operator: the rows are the kept states of
 /// the block of origin, the columns the kept states of the block the
 /// images land in, then the Krylov states of the image of every row.
-struct Building {
+struct KernelBuilder {
     /// The shifted energies of the columns.
     cols: Vec<f64>,
 
@@ -53,12 +121,12 @@ struct Building {
     rows: Vec<Vec<Option<Vec<Complex>>>>,
 }
 
-impl Building {
+impl KernelBuilder {
     /// The pair of `origins` kept rows and a block of `reached` kept
     /// states the images land in, of shifted energy already, with
     /// `channels` channels.
     fn new(reached: &[f64], origins: usize, channels: usize) -> Self {
-        Building {
+        KernelBuilder {
             cols: reached.to_vec(),
             kept: reached.len(),
             starts: vec![usize::MAX; origins],
@@ -99,7 +167,7 @@ const LEFTOVER: f64 = 1e-16;
 /// not a fermion, no Krylov vector, a block without a state and Lanczos
 /// options naming a shard;
 /// the errors of `diagonalize_thermal`; those of `jump_of` and of
-/// `Jump::apply` for an image that lies in no block given or leaves the
+/// `BlockTransition::apply` for an image that lies in no block given or leaves the
 /// one it is taken to; and `Error::CapacityExceeded` when a Krylov basis
 /// or the kernels exceed the budget of `opts`.
 pub fn lehmann_low(
@@ -108,36 +176,13 @@ pub fn lehmann_low(
     blocks: &[BlockBasis],
     beta: f64,
     opts: &LehmannLowOpts,
-) -> Result<LowGreen, Error> {
+) -> Result<LowEnergyGreen, Error> {
     const CALLER: &str = "lehmann_low";
     check_krylov(CALLER, opts.krylov)?;
     check_blocks(blocks, CALLER)?;
-    let limits = Limits::new(opts.budget)?;
+    let limits = MemoryLimits::new(opts.budget)?;
     check_whole(CALLER, &opts.lanczos)?;
-    let mut modes: Vec<FactorId> = Vec::new();
-    for (a, b) in &opts.channels {
-        for id in [*a, *b] {
-            // the representation is fermionic: its Matsubara transform
-            // and its time ordering are those of the fermions
-            if id.index() >= space.n_factors()
-                || !matches!(space.factor(id), Factor::Fermion { .. })
-            {
-                return Err(Error::InvalidInput(format!(
-                    "{CALLER}: the mode {} is not a fermion",
-                    id.index()
-                )));
-            }
-            if !modes.contains(&id) {
-                modes.push(id);
-            }
-        }
-    }
-    let index = |id: FactorId| modes.iter().position(|m| *m == id).expect("a listed mode");
-    let channels: Vec<(usize, usize)> = opts
-        .channels
-        .iter()
-        .map(|(a, b)| (index(*a), index(*b)))
-        .collect();
+    let (modes, channels) = index_channels(CALLER, space, &opts.channels)?;
     // an origin reaches its intermediate states through the creation
     // operators: the adjoints of the operators of the channels
     let ops: Vec<Expr> = modes
@@ -156,35 +201,18 @@ pub fn lehmann_low(
         &opts.lanczos,
     )?;
     let emin = found.emin;
-    // the plan of the Krylov calls: no line is drawn, the engine carries
-    // the Krylov dimension and the budget alone
-    let engine = Engine::enumerated(
-        opts.krylov,
-        Broadening::Lorentzian(0.1),
-        DynamicsTerminator::Open,
-        opts.budget,
-    );
-    let call = Call {
-        caller: CALLER,
-        h,
-        space,
-        betas: &[],
-        omega: &[],
-        opts: &engine,
-        limits,
-    };
-    let mut held = Held::default();
-    let mut places = Places::new(blocks);
+    let mut held = MemoryUsage::default();
+    let mut hamiltonians = HamiltonianCache::new(h, space, blocks, limits);
     // the jump of every creation operator from every block, kept for the
     // whole call
-    let mut jumps: Vec<Vec<Option<Jump>>> = (0..ops.len())
+    let mut jumps: Vec<Vec<Option<BlockTransition>>> = (0..ops.len())
         .map(|_| (0..blocks.len()).map(|_| None).collect())
         .collect();
     // the pairs under construction, by the block of origin, the block
     // the images land in and the mode of the first operator of the
     // channel: the Krylov states of an image serve the channels of that
     // first operator alone
-    let mut building: BTreeMap<(usize, usize, usize), Building> = BTreeMap::new();
+    let mut building: BTreeMap<(usize, usize, usize), KernelBuilder> = BTreeMap::new();
     for (source, block) in found.blocks.iter().enumerate() {
         for (n, state) in block.evecs.iter().enumerate() {
             // the images of the origin under the creation operators and
@@ -204,15 +232,15 @@ pub fn lehmann_low(
                     // its vectors only when it is no Fock sector
                     let lifted = !matches!(blocks[source], BlockBasis::Fock(_));
                     if lifted {
-                        places.ensure(&call, source, &mut held)?;
+                        hamiltonians.ensure(source, &mut held)?;
                     }
-                    places.ensure(&call, to, &mut held)?;
+                    hamiltonians.ensure(to, &mut held)?;
                     let from = if lifted {
-                        Some(places.at(source, limits.total)?)
+                        Some(hamiltonians.at(source)?)
                     } else {
                         None
                     };
-                    let target = places.at(to, limits.total)?;
+                    let target = hamiltonians.at(to)?;
                     image = Some((to, jump.apply(CALLER, state, from, target)?));
                 }
                 images.push(image);
@@ -229,7 +257,7 @@ pub fn lehmann_low(
                 }
             }
             for ((to, a), ks) in linked {
-                let target = places.at(to, limits.total)?;
+                let target = hamiltonians.at(to)?;
                 let low = &found.blocks[to];
                 let v = &images[a].as_ref().expect("an image").1;
                 // the image beside the kept states of the block it lands
@@ -243,7 +271,8 @@ pub fn lehmann_low(
                 let mut extras: Vec<Vec<Complex>> = Vec::new();
                 if left > LEFTOVER * whole {
                     admitted(
-                        &call,
+                        opts.budget,
+                        limits.total,
                         &[(krylov, dim)],
                         dense(krylov, krylov, EIGH_COPIES + 1),
                         target.hamiltonian.lifted_bytes().unwrap_or(0),
@@ -286,7 +315,7 @@ pub fn lehmann_low(
                 }
                 let built = building.entry((source, to, a)).or_insert_with(|| {
                     let reached: Vec<f64> = low.evals.iter().map(|&e| e - emin).collect();
-                    Building::new(&reached, block.evals.len(), channels.len())
+                    KernelBuilder::new(&reached, block.evals.len(), channels.len())
                 });
                 built.starts[n] = built.cols.len();
                 built.cols.extend_from_slice(&cols);
@@ -344,7 +373,7 @@ pub fn lehmann_low(
             continue;
         }
         let (cols, count) = (built.cols.len(), built.kept);
-        pairs.push(Pair {
+        pairs.push(BlockPair {
             rows: found.blocks[source]
                 .evals
                 .iter()
@@ -356,7 +385,7 @@ pub fn lehmann_low(
             kernels,
         });
     }
-    Ok(LowGreen {
+    Ok(LowEnergyGreen {
         green: SingleParticleGreen {
             beta,
             z_shift: found.z_kept,
@@ -376,9 +405,7 @@ mod tests {
 
     use fir::math::iomega;
 
-    use super::super::low::LowGreen;
-    use super::super::types::LehmannLowOpts;
-    use crate::diagonalization::{DiagOpts, Diagonalized};
+    use crate::diagonalization::{DiagonalizationOpts, Diagonalized};
     use crate::greens::LehmannOpts;
     use crate::hilbert::FactorId;
     use crate::operators::Term;
@@ -528,7 +555,8 @@ mod tests {
         kept: &[usize],
         channels: &[(FactorId, FactorId)],
     ) -> (Vec<Vec<Complex>>, Vec<Vec<Complex>>, f64) {
-        let diag = diagonalize(h, space, blocks, &DiagOpts::default()).expect("diagonalized");
+        let diag =
+            diagonalize(h, space, blocks, &DiagonalizationOpts::default()).expect("diagonalized");
         let emin = diag.emin;
         let weight =
             |block: usize, state: usize| (-beta * (diag.blocks()[block].evals[state] - emin)).exp();
@@ -622,7 +650,7 @@ mod tests {
 
     /// The values of a channel of the representation over the low
     /// states: `tau`, the Matsubara function and `Z_K`.
-    fn found(low: &LowGreen, k: usize) -> (Vec<Complex>, Vec<Complex>, f64) {
+    fn found(low: &LowEnergyGreen, k: usize) -> (Vec<Complex>, Vec<Complex>, f64) {
         let (grid, ns) = points(low.green.beta);
         let (a, b) = low.green.channels[k];
         let terms = low
@@ -650,7 +678,7 @@ mod tests {
     }
 
     /// The largest distance to the reference on every channel.
-    fn worst(low: &LowGreen, expected: &(Vec<Vec<Complex>>, Vec<Vec<Complex>>, f64)) -> f64 {
+    fn worst(low: &LowEnergyGreen, expected: &(Vec<Vec<Complex>>, Vec<Vec<Complex>>, f64)) -> f64 {
         (0..low.green.channels.len())
             .map(|k| {
                 gap(
@@ -717,7 +745,8 @@ mod tests {
         let kept = kept(&h, &space, &blocks, beta, &opts);
         let total: usize = blocks.iter().map(BlockBasis::len).sum();
         assert!(low.capped && kept.iter().sum::<usize>() < total, "{kept:?}");
-        let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalized");
+        let diag = diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default())
+            .expect("diagonalized");
         whole_levels(&diag, &kept);
         assert!(
             low.green
@@ -750,7 +779,8 @@ mod tests {
         let krylov = blocks.iter().map(BlockBasis::len).max().unwrap_or(0);
         let opts = partial(channels());
         let kept = kept(&h, &space, &blocks, beta, &opts);
-        let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("diagonalized");
+        let diag = diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default())
+            .expect("diagonalized");
         whole_levels(&diag, &kept);
         let expected = reference(&h, &space, &blocks, beta, &kept, &channels());
         let mut distances = Vec::new();

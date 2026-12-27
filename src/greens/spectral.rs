@@ -13,8 +13,6 @@ use fir::parallel::{available_threads, map_indices};
 use crate::error::Error;
 use crate::greens::SingleParticleGreen;
 
-use crate::spectral::masked_weights;
-
 impl SingleParticleGreen {
     /// The spectral function `A(omega) = -(1/pi) Im G^R(omega + i eta)`
     /// of the channel `(a, b)` on the `grid`, with a Lorentzian of the
@@ -59,21 +57,6 @@ impl SingleParticleGreen {
             .map(|&omega| self.spectral(channel, &weights, omega, eta))
             .collect();
         Ok(out)
-    }
-
-    /// The Boltzmann weights `e^{-beta E}` of the rows and of the
-    /// columns of every pair of blocks, taken once for a grid; a masked
-    /// state has the weight zero.
-    pub(super) fn weights(&self) -> Vec<(Vec<f64>, Vec<f64>)> {
-        self.pairs
-            .iter()
-            .map(|pair| {
-                (
-                    masked_weights(self.beta, &pair.rows, &pair.row_masked),
-                    masked_weights(self.beta, &pair.cols, &pair.col_masked),
-                )
-            })
-            .collect()
     }
 
     /// `A(omega)` at one frequency, the sum of the channel over the

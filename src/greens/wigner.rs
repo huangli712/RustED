@@ -273,7 +273,7 @@ mod tests {
 
     use crate::hilbert::{Factor, Space, Spin};
     use crate::operators::{Elem, Expr, Term};
-    use crate::realtime::{EvolutionOpts, TrackSpec};
+    use crate::realtime::{OperatorEvolutionOpts, TrackSpec};
     use crate::thermal::ThermalState;
 
     use crate::realtime::midpoint_steps;
@@ -335,7 +335,7 @@ mod tests {
                 modes: std::slice::from_ref(&mode),
                 observables: &[],
             },
-            &EvolutionOpts::new(dt, beta),
+            &OperatorEvolutionOpts::new(dt, beta),
         )
         .expect("evolution")
     }
@@ -647,7 +647,7 @@ mod tests {
                 modes: &[mode],
                 observables: &[],
             },
-            &EvolutionOpts::new(dt, beta),
+            &OperatorEvolutionOpts::new(dt, beta),
         )
         .expect("evolution");
         let kind = WignerWindow::Gaussian { sigma: 0.3 };

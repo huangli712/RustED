@@ -172,7 +172,7 @@ mod tests {
     use fir::linalg::DenseMat;
 
     use crate::blocks::BlockBasis;
-    use crate::diagonalization::DiagOpts;
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Factor, Spin};
     use crate::operators::{Elem, Expr, Term};
 
@@ -227,7 +227,8 @@ mod tests {
 
         // the spectrum is that of the dense matrix: `-t` and `+t`
         let blocks = [BlockBasis::Fock(sector.clone())];
-        let diag = diagonalize(&hop, &space, &blocks, &DiagOpts::default()).expect("diagonalize");
+        let diag = diagonalize(&hop, &space, &blocks, &DiagonalizationOpts::default())
+            .expect("diagonalize");
         assert_eq!(diag.blocks()[0].evals.len(), 2);
         assert!((diag.blocks()[0].evals[0] + t).abs() <= 1e-14);
         assert!((diag.blocks()[0].evals[1] - t).abs() <= 1e-14);

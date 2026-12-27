@@ -1,9 +1,9 @@
 //
 // Project : RustED (风荷)
-// File    : src/greens/build.rs
+// File    : src/greens/poles.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the term list of one channel built from the Lehmann
-//           representation, with the optional approximations
+// Purpose : build the Lehmann terms of a channel, optionally pruning
+//           terms and merging nearby poles
 //
 
 use fir::complex::Complex;

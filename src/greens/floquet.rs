@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/greens/floquet_green.rs
+// File    : src/greens/floquet.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the Green's function of a periodically driven Hamiltonian
 //           in a stationary state over its Floquet states: the
@@ -29,8 +29,8 @@ use crate::realtime::Period;
 
 use crate::budget::{dense, ensure};
 use crate::dense::eigh;
-use crate::lineshape::line;
-use crate::sampling::{check_broadening, check_frequency};
+use crate::lineshape::{check_broadening, line};
+use crate::spectral::check_frequency;
 
 /// The Floquet states of equal quasi-energy, `|eps_A - eps_B|` below
 /// `DEGENERACY Omega`, form one multiplet: they share their
@@ -685,7 +685,7 @@ mod tests {
 
     use super::super::floquet_state::{FloquetGreenOpts, FloquetState};
     use crate::dense::MatrixExt;
-    use crate::diagonalization::DiagOpts;
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::greens::LehmannOpts;
     use crate::hilbert::Spin;
     use crate::operators::Term;
@@ -1138,7 +1138,8 @@ mod tests {
         )
         .expect("the Green's function");
         // the levels, wherever they lie
-        let diag = diagonalize(h0, space, &blocks, &DiagOpts::default()).expect("diagonalized");
+        let diag =
+            diagonalize(h0, space, &blocks, &DiagonalizationOpts::default()).expect("diagonalized");
         let mut levels: Vec<f64> = diag
             .blocks()
             .iter()
@@ -1252,8 +1253,13 @@ mod tests {
         // the weights of the thermal state in the order of the
         // quasi-energies
         let levels: Vec<f64> = {
-            let diag = diagonalize(&h0, &space, &fock_blocks(&space), &DiagOpts::default())
-                .expect("diagonalized");
+            let diag = diagonalize(
+                &h0,
+                &space,
+                &fock_blocks(&space),
+                &DiagonalizationOpts::default(),
+            )
+            .expect("diagonalized");
             let mut levels: Vec<f64> = diag
                 .blocks()
                 .iter()

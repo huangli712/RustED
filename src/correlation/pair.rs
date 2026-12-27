@@ -14,12 +14,13 @@ use fir::complex::Complex;
 use fir::combinatorics::permutation_sign;
 use fir::math::iomega;
 
-use crate::correlation::types::TwoParticleOpts;
 use crate::error::Error;
 use crate::hilbert::{Factor, FactorId, Space};
 use crate::operators::{Elem, Expr};
 use crate::spectral::Links;
 use crate::thermal::ThermalState;
+
+use crate::budget::DENSE_BUDGET;
 
 use crate::spectral::links;
 
@@ -38,6 +39,26 @@ const ORDERINGS: [[usize; 3]; 6] = [
 /// operators `c_i`, `c_j`, `c^dag_k` and `c^dag_l` in the order of the
 /// definition of `TwoParticle`.
 pub type TwoParticleModes = (FactorId, FactorId, FactorId, FactorId);
+
+/// The settings of the two-particle Green's functions.
+#[derive(Clone, Debug)]
+pub struct TwoParticleOpts {
+    /// The channels `(i, j, k, l)`.
+    pub channels: Vec<TwoParticleModes>,
+
+    /// Maximal memory of the candidate chains of one channel, in bytes.
+    pub budget: usize,
+}
+
+impl Default for TwoParticleOpts {
+    /// No channel and the default budget `DENSE_BUDGET`.
+    fn default() -> TwoParticleOpts {
+        TwoParticleOpts {
+            channels: Vec::new(),
+            budget: DENSE_BUDGET,
+        }
+    }
+}
 
 /// One chain of eigenstates `m -> s -> t -> u -> m` read against the
 /// time order: the operators `O_p`, `O_q`, `O_r` and `O_3` of an
@@ -436,11 +457,8 @@ mod tests {
 
     use fir::math::boltzmann_weights;
 
-    use super::super::types::TwoParticleOpts;
     use crate::hilbert::Spin;
     use crate::thermal::TruncatedThermal;
-
-    use crate::budget::DENSE_BUDGET;
 
     use crate::models::hubbard_chain;
     use crate::testing::{gauss, ordered_diagonal, thermal};

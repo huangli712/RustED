@@ -7,14 +7,35 @@
 
 use fir::complex::Complex;
 
-use crate::correlation::types::VertexOpts;
 use crate::correlation::{TwoParticle, TwoParticleModes, TwoParticleOpts};
 use crate::error::Error;
 use crate::greens::{LehmannOpts, SingleParticleGreen};
 use crate::thermal::ThermalState;
 
+use crate::budget::DENSE_BUDGET;
+
 use crate::correlation::two_particle;
 use crate::greens::lehmann_single;
+
+/// The settings of full vertices.
+#[derive(Clone, Debug)]
+pub struct VertexOpts {
+    /// The channels `(i, j, k, l)`.
+    pub channels: Vec<TwoParticleModes>,
+
+    /// Maximal memory of the candidate chains of one channel, in bytes.
+    pub budget: usize,
+}
+
+impl Default for VertexOpts {
+    /// No channel and the default budget `DENSE_BUDGET`.
+    fn default() -> VertexOpts {
+        VertexOpts {
+            channels: Vec::new(),
+            budget: DENSE_BUDGET,
+        }
+    }
+}
 
 /// A full vertex on a thermal state, in the channels `(i, j, k, l)`:
 /// `F_ijkl(i w_1, i w_2, i w_3) = chi_ijkl(i w_1, i w_2, i w_3) -
@@ -258,11 +279,8 @@ mod tests {
 
     use fir::math::iomega;
 
-    use super::super::types::VertexOpts;
     use crate::hilbert::{Factor, FactorId, Space, Spin};
     use crate::operators::{Elem, Expr};
-
-    use crate::budget::DENSE_BUDGET;
 
     use crate::testing::{hubbard, thermal};
 

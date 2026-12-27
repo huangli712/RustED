@@ -12,14 +12,12 @@ mod occupation;
 mod rank;
 mod sector;
 mod space;
-mod state;
 
 pub use charge::Charge;
 pub use factor::{Factor, FactorId, Spin};
 pub use sector::Sector;
-pub use space::Space;
-pub use state::State;
+pub use space::{Space, State};
 
 pub(crate) use rank::Ranking;
 
-pub(crate) use state::occupation;
+pub(crate) use space::occupation;
