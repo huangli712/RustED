@@ -9,9 +9,10 @@
 use fir::complex::Complex;
 use fir::sparse::Csr;
 
-use crate::assembly::carried;
 use crate::assembly::storage_plan::Outside;
 use crate::operators::cache::{Entry, TransitionTable};
+
+use crate::assembly::carried;
 
 impl TransitionTable {
     /// The merged entries, sorted by `(col, row)`.
