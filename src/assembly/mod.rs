@@ -6,7 +6,6 @@
 //
 
 mod action;
-mod action_repr;
 mod apply;
 mod block_transition;
 mod builder;
@@ -27,7 +26,7 @@ pub use crate::operators::cache::{Entry, TransitionTable};
 pub use apply::{apply_elem, apply_term};
 pub use transitions::to_dense;
 
-pub(crate) use action_repr::Action;
+pub(crate) use action::Action;
 pub(crate) use block_transition::BlockTransition;
 pub(crate) use coverage::{Image, LEFT, relative_residual};
 pub(crate) use hamiltonian::{BlockHamiltonian, HamiltonianCache};
