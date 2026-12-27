@@ -1709,7 +1709,7 @@ fn ligand(
     // at a residual of 0.13; two thousand certify the pairs
     let opts = EigensolverOpts {
         n_eigen: LIGAND_LEVELS,
-        max_iter: 2000,
+        max_basis: 2000,
         ..EigensolverOpts::default()
     };
     let found = diagonalize_lowest(

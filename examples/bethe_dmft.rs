@@ -86,7 +86,7 @@ fn main() {
     for (k, step) in history.steps.iter().enumerate() {
         println!(
             "iteration {k}: residual {:.3e}, bath {:.3e}, occupations {:.6} {:.6}",
-            step.residual, step.bath, step.occupations[0], step.occupations[1]
+            step.residual, step.bath_residual, step.occupations[0], step.occupations[1]
         );
     }
     println!(
@@ -101,9 +101,9 @@ fn main() {
     if let Some(last) = history.steps.last() {
         let g = &last.g;
         let sigma = &last.sigma;
-        let weiss = &last.new_weiss;
+        let weiss = &last.candidate_delta;
         println!(
-            "# matsubara: index, i omega_n, the up-spin element of G, Sigma and the Weiss field of the next iteration, real and imaginary parts"
+            "# matsubara: index, i omega_n, the up-spin element of G, Sigma and the candidate hybridization before mixing, real and imaginary parts"
         );
         for (k, ((g, sigma), weiss)) in g.iter().zip(sigma.iter()).zip(weiss.iter()).enumerate() {
             let (g, sigma, weiss) = (g.get(0, 0), sigma.get(0, 0), weiss.get(0, 0));
