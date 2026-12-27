@@ -1,66 +1,65 @@
 //
 // Project : RustED (风荷)
-// File    : src/sampling/checks.rs
+// File    : src/sampling/admission.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : what the dynamical correlation functions check of a call and the
-//           budget a block is admitted under
+// Purpose : Krylov workspace checks and the number of samples admitted together
 //
 
 use std::mem::size_of;
 
 use fir::complex::Complex;
 
+#[cfg(feature = "parallel")]
+use fir::parallel::available_threads;
+
+use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::error::Error;
 use crate::krylov::EigensolverOpts;
-use crate::lineshape::Broadening;
 
-use crate::sampling::Call;
+use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
-use crate::sampling::block::{small_problem, uncountable};
+use crate::budget::{dense, uncountable};
 
-/// Refuse unusable frequencies.
+/// The block vectors of a start vector that the small dense problem of
+/// the spectral measure needs, with the copies of `eigh`: refused before
+/// the recurrence starts when it exceeds the dense budget.
 ///
 /// # Errors
-///
-/// Returns `Error::InvalidInput` for no frequency or one that is not
-/// finite.
-pub(crate) fn check_frequency(caller: &str, omega: &[f64]) -> Result<(), Error> {
-    if omega.is_empty() {
-        return Err(Error::InvalidInput(format!(
-            "{caller}: at least one frequency is needed"
-        )));
+/// Returns `Error::CapacityExceeded` with the bytes of the small problem
+/// against the dense budget.
+pub(crate) fn small_problem(krylov: usize) -> Result<usize, Error> {
+    let small = dense(krylov, krylov, EIGH_COPIES + 1);
+    if small > DENSE_BUDGET {
+        return Err(Error::CapacityExceeded {
+            requested: small,
+            limit: DENSE_BUDGET,
+        });
     }
-    if omega.iter().any(|omega| !omega.is_finite()) {
-        return Err(Error::InvalidInput(format!(
-            "{caller}: the frequencies must be finite"
-        )));
-    }
-    Ok(())
+    Ok(small)
 }
 
-/// Refuse an unusable broadening.
-///
-/// # Errors
-///
-/// Returns `Error::InvalidInput` for a half width or a standard
-/// deviation of the line shape that is not finite and positive.
-pub(crate) fn check_broadening(caller: &str, broadening: Broadening) -> Result<(), Error> {
-    let widths: [(&str, f64); 2] = match broadening {
-        Broadening::Lorentzian(eta) => [("broadening", eta), ("", 1.0)],
-        Broadening::Gaussian(sigma) => [("sigma of the broadening", sigma), ("", 1.0)],
-        Broadening::Voigt { sigma, gamma } => [
-            ("sigma of the broadening", sigma),
-            ("gamma of the broadening", gamma),
-        ],
-    };
-    for (what, value) in widths {
-        if !what.is_empty() && (!value.is_finite() || value <= 0.0) {
-            return Err(Error::InvalidInput(format!(
-                "{caller}: the {what} must be finite and positive, got {value}"
-            )));
-        }
-    }
-    Ok(())
+/// Number of start vectors to handle at the same time: every thread when
+/// the feature `parallel` is on, as many as the `budget` holds the
+/// admitted vectors of `basis_bytes` of.
+pub(crate) fn at_once(basis_bytes: usize, budget: usize) -> usize {
+    #[cfg(feature = "parallel")]
+    let threads = available_threads();
+    #[cfg(not(feature = "parallel"))]
+    let threads = 1;
+    (budget / basis_bytes.max(1)).clamp(1, threads.max(1))
+}
+
+/// Admit the records and workspace of a block before the first sample.
+/// Limit concurrency by the available threads and both memory budgets.
+pub(crate) fn admit_samples(
+    held: &MemoryUsage,
+    kept: usize,
+    peak: usize,
+    budget: usize,
+    limits: MemoryLimits,
+) -> Result<usize, Error> {
+    let capacity = held.admit(kept, peak, limits)?;
+    Ok(at_once(peak, budget).min(capacity))
 }
 
 /// Refuse a call without a Krylov vector.
@@ -72,26 +71,6 @@ pub(crate) fn check_krylov(caller: &str, krylov: usize) -> Result<(), Error> {
     if krylov == 0 {
         return Err(Error::InvalidInput(format!(
             "{caller}: at least one Krylov vector is needed"
-        )));
-    }
-    Ok(())
-}
-
-/// Reject unusable inverse temperatures.
-///
-/// # Errors
-///
-/// Returns `Error::InvalidInput` for an inverse temperature that is not
-/// usable.
-pub(crate) fn check_betas(caller: &str, betas: &[f64]) -> Result<(), Error> {
-    if betas.is_empty() {
-        return Err(Error::InvalidInput(format!(
-            "{caller}: at least one inverse temperature is needed"
-        )));
-    }
-    if betas.iter().any(|beta| !beta.is_finite() || *beta < 0.0) {
-        return Err(Error::InvalidInput(format!(
-            "{caller}: the inverse temperatures must be finite and non-negative"
         )));
     }
     Ok(())
@@ -114,22 +93,11 @@ pub(crate) fn check_whole(caller: &str, lanczos: &EigensolverOpts) -> Result<(),
     Ok(())
 }
 
-/// A number of bytes no `usize` can hold is refused as beyond the
-/// `limit`.
-///
-/// # Errors
-///
-/// Returns `Error::CapacityExceeded` through `uncountable` for a number of
-/// bytes no `usize` can hold.
-pub(crate) fn counted(limit: usize, bytes: Option<usize>) -> Result<usize, Error> {
-    bytes.ok_or(uncountable(limit))
-}
-
 /// The bytes one sample holds at its peak: for every Krylov basis, of
 /// `krylov` vectors on a block of `dim` states, its vectors and six
 /// working ones on the same block, and besides them the small dense
 /// problems and what the products lift.
-pub(super) fn peak(bases: &[(usize, usize)], small: usize, lifted: usize) -> Option<usize> {
+fn peak(bases: &[(usize, usize)], small: usize, lifted: usize) -> Option<usize> {
     let mut peak = small.checked_add(lifted)?;
     for &(krylov, dim) in bases {
         let vectors = (krylov + 6)
@@ -152,12 +120,12 @@ pub(super) fn peak(bases: &[(usize, usize)], small: usize, lifted: usize) -> Opt
 /// through `uncountable` for a number of bytes no `usize` can hold, and the
 /// errors of `small_problem` and of `vectors`.
 pub(crate) fn admitted(
-    call: &Call<'_>,
+    budget: usize,
+    limit: usize,
     bases: &[(usize, usize)],
     small: usize,
     lifted: usize,
 ) -> Result<usize, Error> {
-    let limit = call.limits.total;
     let vectors = |krylov: usize, dim: usize| {
         krylov
             .checked_mul(dim)
@@ -174,10 +142,10 @@ pub(crate) fn admitted(
             .checked_add(vectors(krylov, dim)?)
             .ok_or(uncountable(limit))?;
     }
-    if basis > call.opts.budget {
+    if basis > budget {
         return Err(Error::CapacityExceeded {
             requested: basis,
-            limit: call.opts.budget,
+            limit: budget,
         });
     }
     let peak = peak(bases, small, lifted).ok_or(uncountable(limit))?;

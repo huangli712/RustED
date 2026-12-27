@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use fir::complex::Complex;
 
-use crate::operators::{Cached, Elem};
+use crate::operators::{CachedTransitions, Elem};
 
 /// The coefficient of a term.
 #[derive(Clone)]
@@ -76,7 +76,7 @@ pub struct Expr {
     terms: Vec<Term>,
 
     /// Transition table precomputed for one block, if any.
-    pub(crate) cache: Option<Cached>,
+    pub(crate) cache: Option<CachedTransitions>,
 }
 
 impl Expr {
@@ -280,7 +280,7 @@ mod tests {
         let table = timed
             .transitions(&space, &sector, &sector, 0.0)
             .expect("table");
-        timed.cache = Some(Cached::new(
+        timed.cache = Some(CachedTransitions::new(
             space.clone(),
             sector.states().to_vec(),
             sector.states().to_vec(),
@@ -291,7 +291,7 @@ mod tests {
         let table = plain
             .transitions(&space, &sector, &sector, 0.0)
             .expect("table");
-        plain.cache = Some(Cached::new(
+        plain.cache = Some(CachedTransitions::new(
             space.clone(),
             sector.states().to_vec(),
             sector.states().to_vec(),

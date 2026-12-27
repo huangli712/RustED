@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/sampling/stratified.rs
+// File    : src/sampling/jackknife.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : stratum totals and stratified Jackknife variances
 //

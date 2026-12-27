@@ -2,7 +2,7 @@
 // Project : RustED (风荷)
 // File    : src/operators/cache.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : cached block data carried by an operator expression
+// Purpose : transition tables and cached transitions of an operator block
 //
 
 use fir::complex::Complex;
@@ -32,7 +32,7 @@ pub struct TransitionTable {
 
 /// A transition table precomputed for one block of an expression.
 #[derive(Clone)]
-pub(crate) struct Cached {
+pub(crate) struct CachedTransitions {
     /// The space the table was built for.
     space: Space,
 
@@ -49,7 +49,7 @@ pub(crate) struct Cached {
     table: TransitionTable,
 }
 
-impl Cached {
+impl CachedTransitions {
     /// The table of the block `from -> to` of `space`, valid at time
     /// `t` or at every time when `t` is `None`.
     pub(crate) fn new(
@@ -58,8 +58,8 @@ impl Cached {
         to: Vec<State>,
         t: Option<f64>,
         table: TransitionTable,
-    ) -> Cached {
-        Cached {
+    ) -> CachedTransitions {
+        CachedTransitions {
             space,
             from,
             to,

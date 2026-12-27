@@ -20,7 +20,7 @@ use crate::budget::dense;
 /// How the start vectors of a block are handled: the Krylov basis kept,
 /// or the three-term recurrence without it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Path {
+pub(crate) enum BasisStorage {
     /// The Krylov basis of every start vector is kept and
     /// reorthogonalized: the exponentials are exact for a Krylov
     /// dimension equal to the dimension of the block.
@@ -30,7 +30,7 @@ pub(crate) enum Path {
     /// exponentials: the approximation of `Tridiagonal`.
     Free,
 }
-impl Path {
+impl BasisStorage {
     /// Block vectors one start vector holds at its peak: the stored
     /// basis and its working vectors, `krylov + max(6, betas +
     /// observables + 2)` of them; the start vector, the three vectors of
@@ -39,8 +39,8 @@ impl Path {
     /// observables.
     fn vectors(self, krylov: usize, betas: usize, observables: usize) -> usize {
         match self {
-            Path::Basis => krylov + 6.max(betas + observables + 2),
-            Path::Free => {
+            BasisStorage::Basis => krylov + 6.max(betas + observables + 2),
+            BasisStorage::Free => {
                 5 + if observables == 0 {
                     0
                 } else {
@@ -56,8 +56,8 @@ impl Path {
     /// included when there are observables.
     pub(crate) fn admitted(self, krylov: usize, betas: usize, observables: usize) -> usize {
         match self {
-            Path::Basis => krylov,
-            Path::Free => self.vectors(krylov, betas, observables),
+            BasisStorage::Basis => krylov,
+            BasisStorage::Free => self.vectors(krylov, betas, observables),
         }
     }
 
@@ -90,14 +90,14 @@ pub(crate) fn path(
     betas: usize,
     observables: usize,
     budget: usize,
-) -> Result<Path, Error> {
-    let basis = Path::Basis.bytes(dim, krylov, betas, observables);
+) -> Result<BasisStorage, Error> {
+    let basis = BasisStorage::Basis.bytes(dim, krylov, betas, observables);
     if basis <= budget {
-        return Ok(Path::Basis);
+        return Ok(BasisStorage::Basis);
     }
-    let free = Path::Free.bytes(dim, krylov, betas, observables);
+    let free = BasisStorage::Free.bytes(dim, krylov, betas, observables);
     if free <= budget {
-        return Ok(Path::Free);
+        return Ok(BasisStorage::Free);
     }
     Err(Error::CapacityExceeded {
         requested: basis,
@@ -116,7 +116,7 @@ pub(crate) fn path(
 pub(crate) fn sample_peak(
     action: &Action,
     krylov: usize,
-    path: Path,
+    path: BasisStorage,
     betas: usize,
     observables: usize,
 ) -> Option<usize> {

@@ -2,7 +2,7 @@
 // Project : RustED (风荷)
 // File    : src/operators/mod.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : operator expressions and their algebra
+// Purpose : operator expressions, their algebra and scattering operators
 //
 
 pub(crate) mod cache;
@@ -11,16 +11,19 @@ mod elem;
 mod expr;
 mod normalize;
 mod parity;
+mod scattering;
 mod spin;
 
 pub use elem::Elem;
 pub use expr::{Coef, Expr, Term};
+pub use scattering::SpinComponent;
 
 pub use coulomb::coulomb_expr;
 pub use expr::{constant, hermitian_pair};
+pub use scattering::{density_scattering, spin_scattering};
 pub use spin::{spin_dot, spin_sminus, spin_splus, spin_sz, spin_total_squared};
 
-pub(crate) use cache::Cached;
+pub(crate) use cache::CachedTransitions;
 
 pub(crate) use parity::oddness;
 pub(crate) use spin::spin_of;

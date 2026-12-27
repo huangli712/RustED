@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/sampling/parts.rs
+// File    : src/sampling/shards.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the parts of a call cut into shards, as its merge takes
 //           them: every shard once, the start vectors checked and
@@ -41,7 +41,7 @@ pub(crate) trait Kept {
 
 /// How a merge names a start vector and its rows in its messages.
 #[derive(Clone, Copy)]
-pub(crate) struct Words {
+pub(crate) struct ShardLabels {
     /// A start vector, as the message calls it.
     pub(crate) one: &'static str,
 
@@ -91,7 +91,7 @@ pub(crate) fn distinct<S>(caller: &str, parts: &[Part<'_, '_, S>]) -> Result<(),
 /// and a start vector named as the `words` name it.
 pub(crate) fn splice<'s, S: Kept>(
     caller: &str,
-    words: Words,
+    words: ShardLabels,
     parts: &[Part<'_, 's, S>],
     rows: usize,
     length: usize,
