@@ -19,6 +19,8 @@ use crate::hilbert::{FactorId, Space};
 use crate::krylov::PropagatorOpts;
 use crate::operators::Expr;
 
+use crate::budget::DENSE_BUDGET;
+
 use crate::blocks::check_block;
 use crate::entanglement::{reduced_pure_state, von_neumann_entropy};
 use crate::realtime::state_step::{advance, step_action};
@@ -242,8 +244,15 @@ pub fn evolve_state(
     let mut run = StateRun::new(space, basis, opts)?;
     let mut state = psi.to_vec();
     run.record(space, basis, 0, dt, &state)?;
-    for k in 0..steps.len() {
-        let action = step_action(space, steps, dt, k, basis)?;
+    for (k, expr) in steps.iter().enumerate() {
+        let action = step_action(
+            space,
+            expr,
+            k as f64 * dt,
+            basis,
+            DENSE_BUDGET,
+            DENSE_BUDGET,
+        )?;
         state = run.step(&state, &action, dt)?;
         if (k + 1) % stride == 0 {
             run.record(space, basis, k + 1, dt, &state)?;

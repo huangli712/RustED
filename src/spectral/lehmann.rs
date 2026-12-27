@@ -28,6 +28,20 @@ pub(crate) fn masked_weights(beta: f64, energies: &[f64], masked: &[bool]) -> Ve
         .collect()
 }
 
+/// `(w_b - w_a) / (E_a - E_b + i omega)`, with `delta = E_a - E_b`
+/// and `weight = max(w_a, w_b)`. Starting from the larger Boltzmann
+/// weight keeps the exponential decaying even if the other weight is
+/// zero. At zero frequency, take the small-gap limit before dividing.
+pub(crate) fn boltzmann_quotient(beta: f64, delta: f64, omega: f64, weight: f64) -> Complex {
+    let x = beta * delta.abs();
+    let loss = -(-x).exp_m1();
+    if omega == 0.0 && x <= 1.0 {
+        let relative = if x == 0.0 { 1.0 } else { loss / x };
+        return Complex::from(beta * weight * relative);
+    }
+    Complex::from(weight * loss.copysign(delta)) / Complex::new(delta, omega)
+}
+
 /// Add one connected block pair in row order without regrouping the sum.
 /// Only a trace origin can be masked. The sign and normalization belong
 /// to the observable, not to this kernel.

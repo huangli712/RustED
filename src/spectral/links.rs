@@ -38,20 +38,22 @@ pub(crate) fn leading(links: &[(usize, DenseMat)], target: usize) -> Option<&Den
 /// does not lead there.
 ///
 /// # Errors
-/// Returns the errors of `Diagonalized::connect`.
+/// Returns the errors of `Diagonalized::connect` and rejects an
+/// incomplete projection of the intermediate states.
 pub(crate) fn leading_to(
     diag: &Diagonalized,
     op: &Expr,
     source: usize,
     target: usize,
 ) -> Result<Option<DenseMat>, Error> {
-    Ok(leading(&diag.connect(op, source, 0.0)?, target).cloned())
+    Ok(leading(&diag.connect_complete(op, source, 0.0)?, target).cloned())
 }
 
 /// The targets reached from the source and the links to them, per operator.
 ///
 /// # Errors
-/// Returns the errors of `Diagonalized::connect`.
+/// Returns the errors of `Diagonalized::connect` and rejects an
+/// incomplete projection of the intermediate states.
 pub(crate) fn forward<'a>(
     diag: &Diagonalized,
     operators: impl IntoIterator<Item = &'a Expr>,
@@ -59,7 +61,7 @@ pub(crate) fn forward<'a>(
 ) -> Result<(BTreeSet<usize>, Forward), Error> {
     let forward: Forward = operators
         .into_iter()
-        .map(|op| diag.connect(op, source, 0.0))
+        .map(|op| diag.connect_complete(op, source, 0.0))
         .collect::<Result<_, Error>>()?;
     let targets = forward
         .iter()
@@ -73,13 +75,14 @@ pub(crate) fn forward<'a>(
 /// matrix elements between the eigenstates.
 ///
 /// # Errors
-/// Returns the errors of `Diagonalized::connect`.
+/// Returns the errors of `Diagonalized::connect` and rejects an
+/// incomplete projection of the intermediate states.
 pub(crate) fn links(diag: &Diagonalized, operators: &[Expr]) -> Result<Links, Error> {
     operators
         .iter()
         .map(|op| {
             (0..diag.blocks().len())
-                .map(|from| diag.connect(op, from, 0.0))
+                .map(|from| diag.connect_complete(op, from, 0.0))
                 .collect()
         })
         .collect()

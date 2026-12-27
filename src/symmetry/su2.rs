@@ -23,7 +23,7 @@ use crate::symmetry::su2_coupling::{
 
 /// The coupled basis of one sector.
 #[derive(Clone, Debug)]
-struct Block {
+struct SpinBlock {
     /// The sector.
     from: Sector,
 
@@ -45,7 +45,7 @@ pub struct Su2 {
     pairs: Vec<(FactorId, FactorId)>,
 
     /// The coupled basis of every sector, in the given order.
-    blocks: Vec<Block>,
+    blocks: Vec<SpinBlock>,
 
     /// Whether the labels of the members are those of `Su2::new`, the
     /// objects coupled one by one from the left: `Su2::block` reads them
@@ -420,7 +420,7 @@ fn blocks_of(
     taken: &[bool],
     class: impl Fn(State) -> State,
     caller: &str,
-) -> Result<Vec<Block>, Error> {
+) -> Result<Vec<SpinBlock>, Error> {
     let count = pairs.len();
     // the members of every class and projection
     let mut index: HashMap<(State, isize), Vec<(usize, usize)>> = HashMap::new();
@@ -493,7 +493,7 @@ fn blocks_of(
                 transform.set(row, column, amplitude);
             }
         }
-        blocks.push(Block {
+        blocks.push(SpinBlock {
             from: sector.clone(),
             members,
             transform,

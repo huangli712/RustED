@@ -10,17 +10,17 @@ use fir::complex::Complex;
 use fir::linalg::DenseMat;
 use fir::sparse::Csr;
 
+use crate::blocks::BlockLayout;
 use crate::error::Error;
 use crate::hilbert::{FactorId, Sector, Space};
 use crate::operators::{Elem, Expr};
-use crate::realtime::block_layout::Layout;
 use crate::realtime::operator_request::OperatorEvolutionOpts;
 use crate::realtime::steps::{Step, Steps};
 
-use crate::realtime::block_layout::LEFT;
+use crate::assembly::LEFT;
 
 use crate::realtime::block_layout::check_matrix;
-use crate::realtime::lift::read;
+use crate::realtime::projected_operators::read;
 
 /// A tracked operator on the blocks of a layout.
 pub(super) struct TrackedOperator {
@@ -96,7 +96,7 @@ pub(super) fn dense(
     operators: Vec<DenseMat>,
     nsteps: usize,
     mut step: impl FnMut(usize) -> Result<DenseMat, Error>,
-    layout: &Layout,
+    layout: &BlockLayout,
 ) -> Result<PreparedEvolution<impl FnMut(usize) -> Result<Step, Error>>, Error> {
     let dim = layout.dim();
     check_matrix(h0, dim, "the initial Hamiltonian")?;
@@ -145,7 +145,7 @@ pub(super) fn projected(
     operators: &[&Expr],
     space: &Space,
     union: &Sector,
-    layout: &Layout,
+    layout: &BlockLayout,
     dt: f64,
 ) -> Result<PreparedEvolution<impl FnMut(usize) -> Result<Step, Error>>, Error> {
     let dim = layout.dim();

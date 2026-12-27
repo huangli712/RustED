@@ -54,7 +54,7 @@ pub struct SuNMember {
 
 /// The irreducible bases of one sector.
 #[derive(Clone, Debug)]
-pub(super) struct Block {
+pub(super) struct HighestWeightBlock {
     /// The sector.
     pub(super) from: Sector,
 
@@ -74,7 +74,7 @@ pub(super) struct Block {
     pub(super) highest: Vec<Vec<usize>>,
 }
 
-impl Block {
+impl HighestWeightBlock {
     /// The irreducible bases of the `sector`, the sector number `k`.
     ///
     /// # Errors
@@ -89,7 +89,7 @@ impl Block {
         modes: &[Vec<FactorId>],
         sector: &Sector,
         k: usize,
-    ) -> Result<Block, Error> {
+    ) -> Result<HighestWeightBlock, Error> {
         let refuse = |what: String| Error::InvalidInput(format!("SuN::new: {what}"));
         let (n, d) = (modes.len(), sector.len());
         // the generators and the working matrices against the budget
@@ -199,7 +199,7 @@ impl Block {
                 members.len()
             )));
         }
-        Ok(Block {
+        Ok(HighestWeightBlock {
             from: sector.clone(),
             members,
             starts,

@@ -8,7 +8,7 @@
 
 use fir::complex::Complex;
 
-use crate::blocks::{ImageBasis, Kind, Parity, Projection};
+use crate::blocks::{ImageBasis, Parity, Projection, ProjectionRepr};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space, State};
 use crate::operators::Expr;
@@ -184,7 +184,7 @@ impl Z2 {
                 ImageBasis::new(parity, self.image.clone(), self.phase.clone(), &self.sector)?;
             return Ok(Projection::structured(
                 self.sector.clone(),
-                Kind::Images(Box::new(basis)),
+                ProjectionRepr::Images(Box::new(basis)),
             ));
         }
         // a phase that is not real: the dense matrix, once it fits. The
@@ -221,7 +221,7 @@ mod tests {
 
     use fir::linalg::DenseMat;
 
-    use crate::blocks::{BlockBasis, Kind};
+    use crate::blocks::{BlockBasis, ProjectionRepr};
     use crate::dense::MatrixExt;
     use crate::diagonalization::{DiagonalizationOpts, Diagonalized};
     use crate::hilbert::{Charge, Factor, FactorId, Space, Spin};
@@ -252,7 +252,7 @@ mod tests {
             assert_eq!(projection.len(), symmetry.dimension(parity));
             if projection.is_empty() {
                 // an eigenspace without a state: no dense projection
-                assert!(matches!(projection.kind, Kind::Empty));
+                assert!(matches!(projection.kind, ProjectionRepr::Empty));
                 let err = symmetry
                     .dense_projection(parity)
                     .expect_err("no dense form");
@@ -527,12 +527,12 @@ mod tests {
                 let projection = symmetry.projection(parity).expect("projection");
                 if projection.is_empty() {
                     // an eigenspace without a state: the empty projection
-                    assert!(matches!(projection.kind, Kind::Empty));
+                    assert!(matches!(projection.kind, ProjectionRepr::Empty));
                     assert!(projection.held_states().is_empty());
                     assert!(symmetry.dense_projection(parity).is_err());
                     continue;
                 }
-                assert!(matches!(projection.kind, Kind::Images(_)));
+                assert!(matches!(projection.kind, ProjectionRepr::Images(_)));
                 assert!(projection.dense.get().is_none());
                 assert_eq!(projection.len(), symmetry.dimension(parity));
                 let transform = projection.transform();
@@ -542,7 +542,7 @@ mod tests {
                 assert_eq!(*transform, *cloned.transform());
                 check_eigenspace(&r, transform, parity);
                 let dense = symmetry.dense_projection(parity).expect("project");
-                assert!(matches!(dense.kind, Kind::Dense(_)));
+                assert!(matches!(dense.kind, ProjectionRepr::Dense(_)));
                 assert_eq!(
                     dense,
                     Projection::new(sector.clone(), transform.clone()).expect("dense")
@@ -574,7 +574,7 @@ mod tests {
         let r = unitary(&symmetry);
         for parity in [Parity::Even, Parity::Odd] {
             let projection = symmetry.projection(parity).expect("projection");
-            assert!(matches!(projection.kind, Kind::Dense(_)));
+            assert!(matches!(projection.kind, ProjectionRepr::Dense(_)));
             assert_eq!(
                 projection,
                 symmetry.dense_projection(parity).expect("project")

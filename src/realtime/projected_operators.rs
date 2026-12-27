@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/realtime/lift.rs
+// File    : src/realtime/projected_operators.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : projected operator blocks and residuals on the union of their parents
 //
@@ -9,8 +9,9 @@ use fir::complex::Complex;
 use fir::linalg::DenseMat;
 use fir::sparse::Csr;
 
+use crate::assembly::relative_residual;
+use crate::blocks::{BlockColumns, BlockLayout};
 use crate::error::Error;
-use crate::realtime::block_layout::Layout;
 
 /// The blocks of the operator whose sparse matrices from the parents to
 /// the union are in `on`, read from the block `q` one basis vector at a
@@ -23,48 +24,43 @@ use crate::realtime::block_layout::Layout;
 /// residual above `LEFT`.
 ///
 /// # Errors
-/// Returns the errors of `BlockBasis::lift` and `BlockBasis::restrict`.
+/// Returns the errors of the block transforms.
 pub(super) fn read(
-    layout: &Layout,
+    layout: &BlockLayout,
     on: &[Csr],
     q: usize,
     diagonal: bool,
 ) -> Result<(Vec<(usize, DenseMat)>, f64), Error> {
     let width = layout.block_dim(q);
-    let mut found: Vec<(usize, DenseMat)> = (0..layout.len())
-        .filter(|p| !diagonal || *p == q)
-        .map(|p| (p, DenseMat::zeros_shape(layout.block_dim(p), width)))
-        .collect();
+    let source = BlockColumns::new(&layout.blocks[q])?;
+    let mut found = Vec::new();
+    for p in (0..layout.len()).filter(|p| !diagonal || *p == q) {
+        found.push((p, DenseMat::zeros_shape(layout.block_dim(p), width)));
+    }
+    let parent = &layout.sectors[layout.homes[q]];
     let mut worst = 0.0_f64;
     for j in 0..width {
-        let mut unit = vec![Complex::ZERO; width];
-        unit[j] = Complex::ONE;
-        // the image on the union of a basis vector of `q`
-        let lifted = layout.blocks[q].lift(&unit)?;
+        let mut lifted = vec![Complex::ZERO; parent.len()];
+        source.column(j, |state, z| {
+            if let Some(row) = parent.position(state) {
+                lifted[row] = z;
+            }
+        });
         let image = on[layout.homes[q]].mat_vec(&lifted);
-        // what of the image lies in no block
         let mut back = vec![Complex::ZERO; image.len()];
-        for (p, block) in found.iter_mut() {
-            let states: Vec<Complex> = layout.parents[*p]
-                .iter()
-                .map(|&position| image[position])
-                .collect();
+        for (p, block) in &mut found {
+            let parent = &layout.parents[*p];
+            let states: Vec<_> = parent.iter().map(|&i| image[i]).collect();
             let part = layout.blocks[*p].restrict(&states)?;
             for (i, &z) in part.iter().enumerate() {
                 block.set(i, j, z);
             }
             let again = layout.blocks[*p].lift(&part)?;
-            for (&position, &z) in layout.parents[*p].iter().zip(&again) {
-                back[position] += z;
+            for (&i, z) in parent.iter().zip(again) {
+                back[i] += z;
             }
         }
-        let largest = image.iter().fold(0.0_f64, |most, z| most.max(z.abs()));
-        let residual = image
-            .iter()
-            .zip(&back)
-            .map(|(&a, &b)| (a - b).abs())
-            .fold(0.0_f64, f64::max);
-        worst = worst.max(residual / (1.0 + largest));
+        worst = worst.max(relative_residual(image.into_iter().zip(back)));
     }
     Ok((
         found

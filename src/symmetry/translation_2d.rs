@@ -11,7 +11,7 @@ use fir::complex::Complex;
 
 use fir::combinatorics::lcm;
 
-use crate::blocks::{Kind, Orbit2D, OrbitBasis2D, Projection};
+use crate::blocks::{Orbit2D, OrbitBasis2D, Projection, ProjectionRepr};
 use crate::error::Error;
 use crate::hilbert::{Factor, FactorId, Sector, Space, State};
 
@@ -321,7 +321,7 @@ impl Translation2D {
         let basis = OrbitBasis2D::new(self.lx, self.ly, kx, ky, orbits, &self.sector)?;
         Ok(Projection::structured(
             self.sector.clone(),
-            Kind::Orbits2(Box::new(basis)),
+            ProjectionRepr::Orbits2(Box::new(basis)),
         ))
     }
 
@@ -780,7 +780,7 @@ mod tests {
         assert!(!translation.projection(0, 0).expect("(0, 0)").is_empty());
         for (kx, ky) in [(1, 0), (0, 1), (1, 1)] {
             let projection = translation.projection(kx, ky).expect("projection");
-            assert!(matches!(projection.kind, Kind::Empty));
+            assert!(matches!(projection.kind, ProjectionRepr::Empty));
             assert!(projection.is_empty());
             assert_eq!(projection.len(), translation.dimension(kx, ky));
             assert_eq!(projection.from(), &sector);

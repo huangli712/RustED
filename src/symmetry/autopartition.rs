@@ -713,15 +713,13 @@ mod tests {
         };
         connected_components(&space, &vacuum, &cancel, &opts).expect("no leak");
         let leak = create(big) + create(1.0) - create(big);
-        // Inside, the table adds in term order without compensation.
+        // The same compensated remainder must survive inside the union.
         let all = Sector::new(&space, &[]).expect("sector");
-        assert!(
-            leak.transitions(&space, &all, &all, 0.0)
-                .expect("table")
-                .is_empty()
-        );
-        let separate = connected_components(&space, &[all], &leak, &opts).expect("components");
-        assert_eq!(separate.sizes(), [1, 1]);
+        let table = leak.transitions(&space, &all, &all, 0.0).expect("table");
+        assert_eq!(table.len(), 1);
+        assert_eq!(table.entries()[0].value, Complex::ONE);
+        let joined = connected_components(&space, &[all], &leak, &opts).expect("components");
+        assert_eq!(joined.sizes(), [2]);
         assert!(matches!(
             connected_components(&space, &vacuum, &leak, &opts),
             Err(Error::InvalidInput(_))

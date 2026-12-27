@@ -9,11 +9,10 @@ use crate::dense::MatrixExt;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
+use crate::blocks::BlockLayout;
 use crate::error::Error;
 
 use crate::budget::{dense, ensure};
-
-use crate::realtime::block_layout::Layout;
 
 /// The stored Heisenberg operators: `stored[op][n][pair]`.
 pub(super) type Stored = Vec<Vec<Vec<Option<DenseMat>>>>;
@@ -85,7 +84,7 @@ impl History {
         op: usize,
         n: usize,
         a: &DenseMat,
-        layout: &Layout,
+        layout: &BlockLayout,
     ) -> Result<(), Error> {
         for (p, rows) in layout.parents.iter().enumerate() {
             for (q, cols) in layout.parents.iter().enumerate() {

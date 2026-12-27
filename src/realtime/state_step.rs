@@ -13,24 +13,37 @@ use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::krylov::PropagatorOpts;
-use crate::operators::Expr;
+use crate::operators::{Coef, Expr, Term};
 
 use crate::krylov::exp_iht;
 
-/// The frozen Hamiltonian of the step `k` on the block `basis`.
+/// Freeze time-dependent terms at the start of the step. A constant
+/// expression and its precomputed table can be borrowed unchanged.
 ///
 /// # Errors
 ///
-/// Returns the errors of `Action::on_block`.
+/// Returns the errors of `Action::on_block_within`.
 pub(super) fn step_action<'a>(
     space: &Space,
-    steps: &[Expr],
-    dt: f64,
-    k: usize,
+    expr: &Expr,
+    time: f64,
     basis: &'a BlockBasis,
+    peak: usize,
+    resident: usize,
 ) -> Result<Action<'a>, Error> {
-    let frozen = steps[k].clone().freeze(k as f64 * dt);
-    Action::on_block(space, &frozen, basis, true)
+    let frozen;
+    let h = if expr.terms().iter().any(|t| matches!(t.coef, Coef::Time(_))) {
+        frozen = Expr::from_terms(
+            expr.terms()
+                .iter()
+                .map(|t| Term::new(t.coef.at(time), t.ops.clone()))
+                .collect(),
+        );
+        &frozen
+    } else {
+        expr
+    };
+    Action::on_block_within(space, h, basis, true, peak, resident, true)
 }
 
 /// `e^{-i h dt}` applied to `psi`, `action` the Hamiltonian of the step
@@ -48,5 +61,7 @@ pub(super) fn advance(
 ) -> Result<Vec<Complex>, Error> {
     let found = exp_iht(psi.len(), |x| action.apply(x), psi, &[dt], opts)?;
     *norm_error = norm_error.max(found.norm_error);
-    Ok(found.vectors.into_iter().next().expect("one time"))
+    found.vectors.into_iter().next().ok_or_else(|| {
+        Error::InvalidInput("exp_iht: missing state at the end of the step".to_owned())
+    })
 }

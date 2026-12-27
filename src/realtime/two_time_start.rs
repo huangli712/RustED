@@ -6,51 +6,18 @@
 //           samples, low states or states given by the caller
 //
 
-use std::slice::from_ref;
-
 use fir::complex::Complex;
-
 use fir::linalg::slice_norm;
-use fir::rng::mix_seed;
 
 use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::hilbert::Space;
-use crate::realtime::two_time_request::TwoTimeStart;
-use crate::thermal::TpqOpts;
+use crate::krylov::EigensolverOpts;
+use crate::realtime::two_time_request::{NAME, TwoTimeStart};
+use crate::thermal::{InitialEnsemble, TpqOpts};
 
-use crate::realtime::two_time_request::NAME;
-
-use crate::diagonalization::diagonalize_thermal;
-use crate::sampling::gaussian_start;
-use crate::thermal::canonical_tpq;
-
-/// The initial state as the evolution takes it.
-pub(super) struct InitialEnsemble {
-    /// The states on the block of the state.
-    pub(super) states: Vec<Vec<Complex>>,
-
-    /// Their weights, summing to one.
-    pub(super) weights: Vec<f64>,
-
-    /// Whether a standard error is taken over the states.
-    pub(super) spread: bool,
-
-    /// The bound on the weight the low states omit, zero for the other
-    /// initial states.
-    pub(super) bound: f64,
-
-    /// Whether `max_states` ended the enumeration of the low states with
-    /// states left.
-    pub(super) capped: bool,
-}
-
-/// The initial state on the block of the state.
-///
-/// # Errors
-///
-/// Returns `Error::InvalidInput` for an initial state that cannot be
-/// taken, and the errors of `canonical_tpq` and of `diagonalize_thermal`.
+/// Prepare the admitted state on the first block. The ensemble itself
+/// is already charged; `budget` is the remaining preparation workspace.
 pub(super) fn taken(
     space: &Space,
     state: &BlockBasis,
@@ -64,92 +31,37 @@ pub(super) fn taken(
             samples,
             seed,
             krylov,
-        } => {
-            if !beta.is_finite() || *beta < 0.0 {
-                return Err(Error::InvalidInput(format!(
-                    "{NAME}: beta must be finite and non-negative, got {beta}"
-                )));
-            }
-            if *samples == 0 {
-                return Err(Error::InvalidInput(format!(
-                    "{NAME}: at least one start vector is needed"
-                )));
-            }
-            let mut states = Vec::with_capacity(*samples);
-            if *beta == 0.0 {
-                // the start vector is the thermal pure quantum state
-                for r in 0..*samples {
-                    states.push(gaussian_start(*seed, 0, r, state.len(), &[]));
-                }
-            } else {
-                for r in 0..*samples {
-                    let opts = TpqOpts {
-                        samples: 1,
-                        krylov: *krylov,
-                        seed: mix_seed(*seed, 0, r),
-                        budget,
-                        keep: Some((0, 0)),
-                        ..TpqOpts::default()
-                    };
-                    let found = canonical_tpq(h0, space, from_ref(state), &[*beta], &[], &opts)?;
-                    states.push(
-                        found
-                            .states
-                            .into_iter()
-                            .next()
-                            .expect("the kept state")
-                            .vector,
-                    );
-                }
-            }
-            let weights = vec![1.0 / *samples as f64; *samples];
-            Ok(InitialEnsemble {
-                states,
-                weights,
-                spread: *samples > 1,
-                bound: 0.0,
-                capped: false,
-            })
-        }
+        } => InitialEnsemble::sampled(
+            space,
+            state,
+            h0,
+            *beta,
+            &TpqOpts {
+                samples: *samples,
+                krylov: *krylov,
+                seed: *seed,
+                budget,
+                ..TpqOpts::default()
+            },
+        ),
         TwoTimeStart::Low {
             h0,
             beta,
             cutoff,
             max_states,
             eigensolver,
-        } => {
-            if matches!(state, BlockBasis::Projected(_)) {
-                return Err(Error::InvalidInput(format!(
-                    "{NAME}: the low states need a Fock sector as the block of the state"
-                )));
-            }
-            let found = diagonalize_thermal(
-                h0,
-                space,
-                from_ref(state),
-                *beta,
-                *cutoff,
-                *max_states,
-                eigensolver,
-            )?;
-            let block = found.blocks.first().ok_or_else(|| {
-                Error::InvalidInput(format!(
-                    "{NAME}: no state of the block of the state is kept"
-                ))
-            })?;
-            let weights = block
-                .evals
-                .iter()
-                .map(|e| (-*beta * (e - found.emin)).exp() / found.z_kept)
-                .collect();
-            Ok(InitialEnsemble {
-                states: block.evecs.clone(),
-                weights,
-                spread: false,
-                bound: found.bound,
-                capped: found.capped,
-            })
-        }
+        } => InitialEnsemble::low(
+            space,
+            state,
+            h0,
+            *beta,
+            *cutoff,
+            *max_states,
+            &EigensolverOpts {
+                budget: budget.min(eigensolver.budget),
+                ..eigensolver.clone()
+            },
+        ),
         TwoTimeStart::States(list) => {
             if list.is_empty() {
                 return Err(Error::InvalidInput(format!(
@@ -170,9 +82,10 @@ pub(super) fn taken(
                         state.len()
                     )));
                 }
-                if psi.iter().any(|z| !z.is_finite()) || slice_norm(psi) == 0.0 {
+                let norm = slice_norm(psi);
+                if !norm.is_finite() || norm == 0.0 || psi.iter().any(|z| !z.is_finite()) {
                     return Err(Error::InvalidInput(format!(
-                        "{NAME}: every state must be finite and non-zero"
+                        "{NAME}: every state must have a finite non-zero norm"
                     )));
                 }
                 total += weight;
@@ -189,7 +102,7 @@ pub(super) fn taken(
             Ok(InitialEnsemble {
                 states,
                 weights,
-                spread: false,
+                without_first: Vec::new(),
                 bound: 0.0,
                 capped: false,
             })

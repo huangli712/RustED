@@ -11,7 +11,7 @@ use fir::complex::Complex;
 
 use fir::combinatorics::lcm;
 
-use crate::blocks::{Kind, Orbit, OrbitBasis, Projection};
+use crate::blocks::{Orbit, OrbitBasis, Projection, ProjectionRepr};
 use crate::error::Error;
 use crate::hilbert::{Factor, FactorId, Sector, Space, State};
 
@@ -242,7 +242,7 @@ impl Translation {
         let basis = OrbitBasis::new(self.order, momentum, orbits, &self.sector)?;
         Ok(Projection::structured(
             self.sector.clone(),
-            Kind::Orbits(Box::new(basis)),
+            ProjectionRepr::Orbits(Box::new(basis)),
         ))
     }
 
@@ -704,7 +704,7 @@ mod tests {
             if projection.is_empty() {
                 // a momentum without an orbit: the empty projection, no
                 // dense one
-                assert!(matches!(projection.kind, Kind::Empty));
+                assert!(matches!(projection.kind, ProjectionRepr::Empty));
                 assert_eq!(translation.dimension(momentum), 0);
                 assert!(projection.held_states().is_empty());
                 let err = translation
@@ -718,7 +718,7 @@ mod tests {
                 );
                 continue;
             }
-            assert!(matches!(projection.kind, Kind::Orbits(_)));
+            assert!(matches!(projection.kind, ProjectionRepr::Orbits(_)));
             assert!(projection.dense.get().is_none());
             assert_eq!(projection.len(), translation.dimension(momentum));
             let transform = projection.transform();
@@ -746,7 +746,7 @@ mod tests {
             states.sort_unstable();
             assert_eq!(projection.held_states(), states);
             let dense = translation.dense_projection(momentum).expect("project");
-            assert!(matches!(dense.kind, Kind::Dense(_)));
+            assert!(matches!(dense.kind, ProjectionRepr::Dense(_)));
             assert_eq!(*dense.transform(), *transform);
             assert_eq!(dense.held_states(), states);
             assert_eq!(

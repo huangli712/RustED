@@ -255,7 +255,7 @@ mod tests {
 
     use fir::complex::Complex;
 
-    use crate::blocks::{BlockBasis, Kind};
+    use crate::blocks::{BlockBasis, ProjectionRepr};
     use crate::hilbert::{Charge, Sector, Spin};
     use crate::models::{KanamoriParams, Kondo, Lattice, Model};
     use crate::operators::{Elem, Term};
@@ -438,11 +438,11 @@ mod tests {
                     continue;
                 };
                 let kind = match &projection.kind {
-                    Kind::Dense(_) => 'd',
-                    Kind::Orbits(_) => 'o',
-                    Kind::Orbits2(_) => 't',
-                    Kind::Images(_) => 'i',
-                    Kind::Empty => panic!("an empty block came out of `build_blocks`"),
+                    ProjectionRepr::Dense(_) => 'd',
+                    ProjectionRepr::Orbits(_) => 'o',
+                    ProjectionRepr::Orbits2(_) => 't',
+                    ProjectionRepr::Images(_) => 'i',
+                    ProjectionRepr::Empty => panic!("an empty block came out of `build_blocks`"),
                 };
                 assert_eq!(
                     kind,
@@ -492,7 +492,7 @@ mod tests {
         .expect("blocks");
         assert!(blocks.iter().all(|block| matches!(
             block,
-            BlockBasis::Projected(projection) if matches!(projection.kind, Kind::Dense(_))
+            BlockBasis::Projected(projection) if matches!(projection.kind, ProjectionRepr::Dense(_))
         )));
         let full = whole_spectrum(&model);
         carries_the_whole_spectrum(&model, &blocks, &full);
@@ -642,7 +642,10 @@ mod tests {
                     let BlockBasis::Projected(projection) = block else {
                         panic!("{methods:?}: a Fock block on the torus")
                     };
-                    assert!(matches!(projection.kind, Kind::Orbits2(_)), "{methods:?}");
+                    assert!(
+                        matches!(projection.kind, ProjectionRepr::Orbits2(_)),
+                        "{methods:?}"
+                    );
                 }
             }
         }

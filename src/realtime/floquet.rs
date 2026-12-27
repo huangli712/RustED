@@ -8,12 +8,11 @@
 
 use fir::linalg::DenseMat;
 
-use crate::blocks::BlockBasis;
+use crate::blocks::{BlockBasis, BlockLayout};
 use crate::dense::MatrixExt;
 use crate::error::Error;
 use crate::hilbert::{Sector, Space};
 use crate::operators::Expr;
-use crate::realtime::block_layout::Layout;
 use crate::realtime::floquet_spectrum::FloquetSpectrum;
 use crate::realtime::steps::Step;
 
@@ -48,7 +47,7 @@ pub fn floquet(
 pub(crate) struct Period<'a> {
     space: &'a Space,
     all: Sector,
-    layout: Layout,
+    layout: BlockLayout,
     hamiltonians: Vec<Expr>,
     period: f64,
     dt: f64,
@@ -76,7 +75,7 @@ impl<'a> Period<'a> {
         }
         let all = Sector::new(space, &[])?;
         let hamiltonians = midpoint_steps(steps as usize, dt, h);
-        let layout = Layout::new(blocks, space)?;
+        let layout = BlockLayout::new(blocks, space)?;
         Ok(Self {
             space,
             all,

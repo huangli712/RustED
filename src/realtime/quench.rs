@@ -18,6 +18,7 @@ use crate::operators::Expr;
 use crate::thermal::ThermalState;
 
 use crate::diagonalization::diagonalize;
+use crate::symmetry::check_block_invariance;
 
 /// The evolution of the thermal state of `h0` under the constant `h1`
 /// after a quench at `t = 0`, block by block:
@@ -39,7 +40,9 @@ impl SpectralQuench {
     /// temperature `beta` to the constant `h1`, on the `blocks`.
     ///
     /// # Errors
-    /// Returns the errors of `diagonalize` and `ThermalState::new`.
+    /// Returns `Error::InvalidInput` if either Hamiltonian leaves a
+    /// projected block, and the errors of `check_block_invariance`,
+    /// `diagonalize` and `ThermalState::new`.
     pub fn quench_constant(
         h0: &Expr,
         h1: &Expr,
@@ -48,6 +51,13 @@ impl SpectralQuench {
         beta: f64,
         opts: &DiagonalizationOpts,
     ) -> Result<SpectralQuench, Error> {
+        if blocks
+            .iter()
+            .any(|block| matches!(block, BlockBasis::Projected(_)))
+        {
+            check_block_invariance(space, h0, blocks, 1e-12)?;
+            check_block_invariance(space, h1, blocks, 1e-12)?;
+        }
         let pre = diagonalize(h0, space, blocks, opts)?;
         let thermal = ThermalState::new(pre, beta)?;
         let post = diagonalize(h1, space, blocks, opts)?;
@@ -190,10 +200,12 @@ mod tests {
 
     use fir::rng::{Rng, Xorshift64};
 
+    use crate::blocks::Projection;
     use crate::dense::MatrixExt;
     use crate::hilbert::{Charge, Factor, FactorId, Sector, Spin};
     use crate::operators::{Elem, Term};
 
+    use crate::dense::eigh;
     use crate::models::hubbard_chain;
     use crate::testing::{fock_blocks, hermitian, hubbard, mixed_blocks, thermal};
 
@@ -221,6 +233,39 @@ mod tests {
                 .map(|id| Term::new(Complex::ONE, vec![Elem::Number(*id)]))
                 .collect(),
         )
+    }
+
+    /// A localized one-particle state is invariant under the total
+    /// number, but not under the hopping Hamiltonian.
+    #[test]
+    fn both_quench_hamiltonians_must_preserve_each_projection() {
+        let (space, hopping) = hubbard(3, 1.0, 4.0, 0.7);
+        let number = total(&space);
+        let one = Sector::new(&space, &[Charge::NFermion(1)]).expect("one particle");
+        let mut localized = DenseMat::zeros_shape(one.len(), 1);
+        localized.set(0, 0, Complex::ONE);
+        let blocks = [BlockBasis::Projected(
+            Projection::new(one, localized).expect("projection"),
+        )];
+        let quench = |before, after| {
+            SpectralQuench::quench_constant(
+                before,
+                after,
+                &space,
+                &blocks,
+                0.8,
+                &DiagonalizationOpts::default(),
+            )
+        };
+        quench(&number, &number).expect("invariant projections");
+        assert!(matches!(
+            quench(&hopping, &number),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(matches!(
+            quench(&number, &hopping),
+            Err(Error::InvalidInput(_))
+        ));
     }
 
     /// Without a quench the observables stay at their thermal values.
@@ -434,7 +479,43 @@ mod tests {
         let (space, h0) = hubbard(3, 1.0, 4.0, 0.7);
         let h1 = hubbard(3, 0.9, 3.5, 0.7).1;
         let mut rng = Xorshift64::new(2026_1205);
-        let blocks = mixed_blocks(&space, &mut rng);
+        // The old arbitrary rectangular transforms are not invariant.
+        let invalid = mixed_blocks(&space, &mut rng);
+        assert!(matches!(
+            SpectralQuench::quench_constant(
+                &h0,
+                &h1,
+                &space,
+                &invalid,
+                0.8,
+                &DiagonalizationOpts::default(),
+            ),
+            Err(Error::InvalidInput(_))
+        ));
+        // Keep the complex rotations and rectangular projections, but
+        // rotate within spin sectors preserved by both Hamiltonians.
+        let mut blocks = fock_blocks(&space);
+        for (n, block) in blocks.iter_mut().enumerate().skip(1).step_by(2) {
+            let parent = block.sector();
+            let subspace = if n == 1 {
+                parent.clone()
+            } else {
+                Sector::new(&space, &[Charge::NUp(n.div_ceil(2)), Charge::NDown(n / 2)])
+                    .expect("spin sector")
+            };
+            let (_, rotation) =
+                eigh(&hermitian(subspace.len(), false, &mut rng)).expect("rotation");
+            let mut transform = DenseMat::zeros_shape(parent.len(), subspace.len());
+            for (i, &state) in subspace.states().iter().enumerate() {
+                let row = parent.position(state).expect("state in parent");
+                for j in 0..subspace.len() {
+                    transform.set(row, j, rotation.get(i, j));
+                }
+            }
+            *block = BlockBasis::Projected(
+                Projection::new(parent.clone(), transform).expect("projection"),
+            );
+        }
         let real = SpectralQuench::quench_constant(
             &h0,
             &h1,

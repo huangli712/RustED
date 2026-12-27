@@ -11,13 +11,13 @@ use std::borrow::Cow;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
+use crate::blocks::BlockLayout;
 use crate::dense::MatrixExt;
 use crate::error::Error;
-use crate::realtime::block_layout::Layout;
 
-use crate::budget::dense;
+use crate::budget::{dense, ensure};
 use crate::dense::eigh;
-use crate::realtime::block_layout::{check_matrix, same_matrix};
+use crate::realtime::block_layout::{check_finite, check_matrix, same_matrix};
 
 /// The Hamiltonian of a step on the blocks of a layout.
 pub(super) enum Step {
@@ -35,7 +35,7 @@ impl Step {
     /// The step of the matrix `a` on the union of the Fock blocks of
     /// the `layout`: its diagonal blocks when it keeps the blocks, the
     /// matrix itself when it mixes them.
-    pub(super) fn of_matrix(a: DenseMat, layout: &Layout) -> Step {
+    pub(super) fn of_matrix(a: DenseMat, layout: &BlockLayout) -> Step {
         if layout.is_block_diagonal(&a) {
             Step::Kept {
                 blocks: (0..layout.len()).map(|p| layout.block(&a, p, p)).collect(),
@@ -61,7 +61,7 @@ impl Step {
     /// propagator, the matrix on the union and the blocks, the matrix
     /// on the union twice for one that mixes them, the blocks twice when
     /// no matrix stood beside them.
-    pub(super) fn bytes(&self, layout: &Layout) -> usize {
+    pub(super) fn bytes(&self, layout: &BlockLayout) -> usize {
         let whole = dense(layout.dim(), layout.dim(), 1);
         match self {
             Step::Kept {
@@ -93,6 +93,62 @@ pub(super) struct Steps<F> {
     pub(super) step: F,
 }
 
+/// The distinct propagators in order of discovery, and the index of the
+/// propagator for each step in time order.
+pub(super) struct StepSequence {
+    pub(super) distinct: Vec<Propagator>,
+    pub(super) which: Vec<usize>,
+    pub(super) bytes: usize,
+}
+
+impl<F> Steps<F>
+where
+    F: FnMut(usize) -> Result<Step, Error>,
+{
+    /// A new Hamiltonian and its propagator must fit beside the history
+    /// estimate before the exponential is formed. Discard the Hamiltonians
+    /// once the sequence of distinct steps is known.
+    pub(super) fn propagators(
+        mut self,
+        layout: &BlockLayout,
+        dt: f64,
+        estimate: usize,
+        budget: usize,
+    ) -> Result<StepSequence, Error> {
+        let mut kept: Vec<Step> = Vec::new();
+        let mut distinct = Vec::new();
+        let mut which = Vec::with_capacity(self.nsteps);
+        let mut bytes = 0usize;
+        for n in 0..self.nsteps {
+            let found = (self.step)(n)?;
+            match &found {
+                Step::Kept { blocks, .. } => {
+                    for block in blocks {
+                        check_finite(block, "a block of a step Hamiltonian")?;
+                    }
+                }
+                Step::Mixing(whole) => check_finite(whole, "a step Hamiltonian")?,
+            }
+            let k = match kept.iter().position(|step| step.same(&found)) {
+                Some(k) => k,
+                None => {
+                    bytes = bytes.saturating_add(found.bytes(layout));
+                    ensure(estimate.saturating_add(bytes), budget)?;
+                    distinct.push(propagator(&found, dt)?);
+                    kept.push(found);
+                    distinct.len() - 1
+                }
+            };
+            which.push(k);
+        }
+        Ok(StepSequence {
+            distinct,
+            which,
+            bytes,
+        })
+    }
+}
+
 /// The propagator of a distinct step Hamiltonian: block by block when
 /// the step Hamiltonian keeps the blocks, that copy alone is kept.
 pub(super) enum Propagator {
@@ -106,7 +162,7 @@ pub(super) enum Propagator {
 impl Propagator {
     /// `exp(-i h dt)` on the whole union: the blocks placed on the
     /// layout.
-    pub(super) fn on(&self, layout: &Layout) -> Cow<'_, DenseMat> {
+    pub(super) fn on(&self, layout: &BlockLayout) -> Cow<'_, DenseMat> {
         match self {
             Propagator::Blocks(blocks) => Cow::Owned(layout.embed(blocks)),
             Propagator::Dense(whole) => Cow::Borrowed(whole),
@@ -116,7 +172,7 @@ impl Propagator {
 
 /// The cumulative propagator under construction, taken to the
 /// eigenbasis of the initial Hamiltonian.
-pub(super) enum Carrier {
+pub(super) enum EvolutionCarrier {
     /// Block by block while every step so far is block-diagonal:
     /// `X_p = W_p V_p`.
     Diagonal(Vec<DenseMat>),
@@ -128,13 +184,19 @@ pub(super) enum Carrier {
 
 /// The carrier after the `step`: `U_+ = U U_-`, block by block while
 /// both keep the blocks, dense from the first step that mixes them.
-pub(super) fn carried(carrier: &Carrier, step: &Propagator, layout: &Layout) -> Carrier {
+pub(super) fn carried(
+    carrier: &EvolutionCarrier,
+    step: &Propagator,
+    layout: &BlockLayout,
+) -> EvolutionCarrier {
     match (carrier, step) {
-        (Carrier::Diagonal(x), Propagator::Blocks(u)) => {
-            Carrier::Diagonal(x.iter().zip(u).map(|(x, u)| u.matmul(x)).collect())
+        (EvolutionCarrier::Diagonal(x), Propagator::Blocks(u)) => {
+            EvolutionCarrier::Diagonal(x.iter().zip(u).map(|(x, u)| u.matmul(x)).collect())
         }
-        (Carrier::Diagonal(x), dense) => Carrier::Dense(dense.on(layout).matmul(&layout.embed(x))),
-        (Carrier::Dense(x), dense) => Carrier::Dense(dense.on(layout).matmul(x)),
+        (EvolutionCarrier::Diagonal(x), dense) => {
+            EvolutionCarrier::Dense(dense.on(layout).matmul(&layout.embed(x)))
+        }
+        (EvolutionCarrier::Dense(x), dense) => EvolutionCarrier::Dense(dense.on(layout).matmul(x)),
     }
 }
 
@@ -148,7 +210,7 @@ pub(super) fn carried(carrier: &Carrier, step: &Propagator, layout: &Layout) -> 
 /// Returns `Error::InvalidInput` for a step matrix of the wrong shape
 /// or with a non-finite element, and the errors of `step` and `eigh`.
 pub(super) fn cumulative(
-    layout: &Layout,
+    layout: &BlockLayout,
     dt: f64,
     nsteps: usize,
     mut step: impl FnMut(usize) -> Result<DenseMat, Error>,
@@ -157,7 +219,7 @@ pub(super) fn cumulative(
     let identity: Vec<DenseMat> = (0..layout.len())
         .map(|p| DenseMat::identity(layout.block_dim(p)))
         .collect();
-    let mut carrier = Carrier::Diagonal(identity);
+    let mut carrier = EvolutionCarrier::Diagonal(identity);
     for k in 0..nsteps {
         let m = step(k)?;
         check_matrix(&m, dim, "a step Hamiltonian")?;
@@ -168,8 +230,8 @@ pub(super) fn cumulative(
         );
     }
     Ok(match carrier {
-        Carrier::Diagonal(x) => layout.embed(&x),
-        Carrier::Dense(x) => x,
+        EvolutionCarrier::Diagonal(x) => layout.embed(&x),
+        EvolutionCarrier::Dense(x) => x,
     })
 }
 

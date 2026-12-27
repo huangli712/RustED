@@ -7,41 +7,20 @@
 //           operator
 //
 
-use std::mem::size_of;
-
 use fir::complex::Complex;
-
 use fir::linalg::{slice_dotc, slice_norm};
 
-use crate::assembly::BlockTransition;
-use crate::blocks::BlockBasis;
+use crate::blocks::{BlockBasis, BlockDecomposition};
 use crate::error::Error;
 use crate::hilbert::Space;
-use crate::krylov::PropagatorOpts;
 use crate::operators::Expr;
-use crate::realtime::two_time_request::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
-use crate::realtime::two_time_start::InitialEnsemble;
+use crate::realtime::two_time_estimate::{RatioMoments, TwoTimeEstimate};
+use crate::realtime::two_time_plan::TwoTimePlan;
+use crate::realtime::two_time_request::{NAME, TwoTimeOpts, TwoTimePair, TwoTimeStart};
+use crate::thermal::InitialEnsemble;
 
-use crate::realtime::two_time_request::NAME;
-
-use crate::assembly::jump_of;
-use crate::blocks::check_blocks;
-use crate::budget::ensure;
-use crate::realtime::state_step::{advance, step_action};
+use crate::realtime::state_step::advance;
 use crate::realtime::two_time_start::taken;
-
-/// A two-time correlator and its standard error.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TwoTimeEstimate {
-    /// The correlator.
-    pub mean: Complex,
-
-    /// The standard error: the spread over the start vectors of
-    /// `TwoTimeStart::Thermal`, the quadrature sum of those of the real
-    /// and the imaginary part, a bound on either; zero for one start
-    /// vector and for the other initial states.
-    pub error: f64,
-}
 
 /// The two-time correlators of an evolution at the recorded times.
 #[derive(Clone, Debug)]
@@ -130,65 +109,6 @@ impl TwoTimeEvolution {
     }
 }
 
-/// The pairs sharing the operator at the earlier time and the block it
-/// maps into.
-struct PropagationGroup<'a> {
-    /// The block the images live in.
-    to: usize,
-
-    /// The jump of the operator at the earlier time, from the block of
-    /// the state.
-    ket: BlockTransition<'a>,
-
-    /// The pairs with the jump of their operator at the later time, from
-    /// the block of the images back into the block of the state.
-    bras: Vec<(usize, BlockTransition<'a>)>,
-}
-
-impl<'a> PropagationGroup<'a> {
-    /// Build each earlier operator once and pair it only with paths back
-    /// to the initial block, preserving the order of the requested pairs.
-    fn build(
-        space: &'a Space,
-        blocks: &'a [BlockBasis],
-        pairs: &[TwoTimePair<'a>],
-        budget: usize,
-    ) -> Result<Vec<Self>, Error> {
-        let earlier: Vec<&Expr> = pairs.iter().map(|pair| pair.y).collect();
-        let (earlier_key, distinct) = keys(&earlier);
-        let kets: Vec<_> = distinct
-            .into_iter()
-            .map(|y| jump_of(NAME, space, blocks, 0, y, budget, budget))
-            .collect::<Result<_, _>>()?;
-        let mut groups = Vec::new();
-        for (k, ket) in kets.into_iter().enumerate() {
-            let Some(to) = ket.target(0) else {
-                continue;
-            };
-            let mut bras = Vec::new();
-            for (p, (&key, pair)) in earlier_key.iter().zip(pairs).enumerate() {
-                if key == k {
-                    let bra = jump_of(NAME, space, blocks, to, pair.x, budget, budget)?;
-                    if bra.target(to) == Some(0) {
-                        bras.push((p, bra));
-                    }
-                }
-            }
-            if !bras.is_empty() {
-                groups.push(Self { to, ket, bras });
-            }
-        }
-        Ok(groups)
-    }
-
-    fn bytes(&self) -> usize {
-        self.bras
-            .iter()
-            .map(|(_, bra)| bra.bytes())
-            .fold(self.ket.bytes(), usize::saturating_add)
-    }
-}
-
 /// The two-time correlators `<X(t_n) Y(t_m)>` of the `pairs` over the
 /// initial state `start` under the piecewise-constant evolution of the
 /// `steps`, the step `k` acting on `[t_k, t_{k+1})` with `t_k = k dt` and
@@ -211,26 +131,23 @@ impl<'a> PropagationGroup<'a> {
 /// pair of times at once, the path of a small space; this is the one of a
 /// large.
 ///
-/// The states live on `blocks[0]`. The block `y` maps it into must be
-/// among the other `blocks`, as the blocks of the images are given to
-/// `dynamics_zero`: among the blocks whose sector holds an image the
-/// smallest is taken, so with projected blocks list the one block each
-/// image lies in. A pair whose `y` annihilates every state is zero, as one
-/// whose image `x` carries into another block of the list: orthogonal to
-/// the block of the state. An image that leaves every block of the list
-/// is refused.
+/// The states live on `blocks[0]`. The blocks must be mutually orthogonal.
+/// As in `dynamics_zero`, one block must contain the entire image of `y`,
+/// including its projection when applicable. The correlator is zero if `y`
+/// annihilates every state or `x` returns the image to a block orthogonal
+/// to the initial one. An image outside the supplied blocks is refused.
 ///
 /// # Errors
 ///
 /// Returns `Error::InvalidInput` for no step, a width of step or a stride
 /// that is not usable, steps that are not a whole number of strides, no
-/// block or an empty block of the state, no pair, a `tau_max` that is not
+/// block, empty or overlapping blocks, no pair, a `tau_max` that is not
 /// below the recorded times, an initial state that cannot be taken and an
 /// image that lies in none of the blocks; `Error::CapacityExceeded` when
-/// the tables of the pairs, the states kept, the results and the working
-/// vectors of the propagators do not fit `opts.budget`; the errors of
-/// `canonical_tpq`, of `diagonalize_thermal`, of `Action::on_block`, of
-/// `BlockTransition::apply` and of `exp_iht`.
+/// the initial ensemble, jumps, history, results, step operators and
+/// workspaces do not fit `opts.budget`; the errors of thermal preparation,
+/// `diagonalize_thermal`, `Action::on_block_within`, `BlockTransition::apply`
+/// and `exp_iht`.
 #[allow(clippy::too_many_arguments)]
 pub fn evolve_two_time(
     space: &Space,
@@ -245,89 +162,76 @@ pub fn evolve_two_time(
     check(space, steps, blocks, pairs, dt, stride)?;
     let state = &blocks[0];
     let nsteps = steps.len();
-    let recorded = nsteps / stride + 1;
-    let tau = match opts.tau_max {
-        Some(tau) if tau >= recorded => {
-            return Err(Error::InvalidInput(format!(
-                "{NAME}: tau_max must be below the {recorded} recorded times, got {tau}"
-            )));
-        }
-        other => other.unwrap_or(recorded - 1),
-    };
-    let groups = PropagationGroup::build(space, blocks, pairs, opts.budget)?;
-    let tables = groups
-        .iter()
-        .map(PropagationGroup::bytes)
-        .fold(0, usize::saturating_add);
-    // the initial state is taken once the blocks and the images are known
+    let plan = TwoTimePlan::build(space, steps, blocks, start, pairs, stride, opts)?;
+    let (recorded, tau) = (plan.recorded, plan.tau);
     let InitialEnsemble {
         states,
         weights,
-        spread,
+        without_first,
         bound,
         capped,
-    } = taken(space, state, start, opts.budget)?;
-
-    // the states kept at the recorded times, the results and the tables
-    // are held for the whole evolution: what is left goes to the
-    // propagators
-    let first = |n: usize| n.saturating_sub(tau);
-    let count: usize = (0..recorded).map(|n| n - first(n) + 1).sum();
-    let states_bytes = size_of::<Complex>()
-        .saturating_mul(state.len())
-        .saturating_mul(recorded);
-    let results = pairs
-        .len()
-        .saturating_mul(count)
-        .saturating_mul(size_of::<TwoTimeEstimate>() + usize::from(spread) * size_of::<f64>());
-    let held = tables.saturating_add(states_bytes).saturating_add(results);
-    ensure(held, opts.budget)?;
-    let propagator = PropagatorOpts {
-        krylov: opts.krylov,
-        tolerance: opts.tolerance,
-        budget: opts.budget - held,
-    };
-
-    let mut sum = triangle(recorded, tau, pairs.len(), Complex::ZERO);
-    let mut squares = if spread {
-        triangle(recorded, tau, pairs.len(), 0.0)
+    } = taken(space, state, start, plan.initial_budget)?;
+    let mut values = triangle(
+        recorded,
+        tau,
+        pairs.len(),
+        TwoTimeEstimate {
+            mean: Complex::ZERO,
+            error: 0.0,
+        },
+    );
+    let mut moments = if without_first.len() > 1 {
+        triangle(recorded, tau, pairs.len(), RatioMoments::default())
     } else {
         Vec::new()
     };
+    let (mut odds_sum, mut odds_squares) = (0.0, 0.0);
     let mut norm_error = 0.0;
-    for (weight, phi) in weights.iter().zip(&states) {
+    for (r, (&weight, phi)) in weights.iter().zip(&states).enumerate() {
+        let odds = if r == 0 || moments.is_empty() {
+            0.0
+        } else {
+            weight / (1.0 - weight)
+        };
+        odds_sum += odds;
+        odds_squares += odds * odds;
         // the state at every recorded time, propagated once
         let mut kept = Vec::with_capacity(recorded);
         kept.push(phi.clone());
         let mut psi = phi.clone();
-        for k in 0..nsteps {
-            let action = step_action(space, steps, dt, k, state)?;
+        for (k, step) in steps.iter().enumerate() {
+            let (action, propagator) = plan.step(space, step, k as f64 * dt, state)?;
             psi = advance(&psi, &action, dt, &propagator, &mut norm_error)?;
             if (k + 1) % stride == 0 {
                 kept.push(psi.clone());
             }
         }
+        drop(psi);
         for (m, psi) in kept.iter().enumerate() {
-            for group in &groups {
+            for group in &plan.groups {
                 let image = &blocks[group.to];
                 let mut y = group.ket.apply(NAME, psi, state, image)?;
-                // the image vanishes: so does every correlator of the column
-                if slice_norm(&y) == 0.0 {
-                    continue;
-                }
-                let last = (m + tau).min(recorded - 1);
+                // A zero image still contributes to the centered moments.
+                let zero = slice_norm(&y) == 0.0;
+                let last = m.saturating_add(tau).min(recorded - 1);
                 for (n, later) in kept.iter().enumerate().take(last + 1).skip(m) {
+                    let j = m - n.saturating_sub(tau);
                     for &(p, ref bra) in &group.bras {
-                        let back = bra.apply(NAME, &y, image, state)?;
-                        let value = slice_dotc(later, &back);
-                        sum[p][n][m - first(n)] += value.scale(*weight);
-                        if spread {
-                            squares[p][n][m - first(n)] += value.abs().powi(2);
+                        let value = if zero {
+                            Complex::ZERO
+                        } else {
+                            let back = bra.apply(NAME, &y, image, state)?;
+                            slice_dotc(later, &back)
+                        };
+                        values[p][n][j].mean += value.scale(weight);
+                        if !moments.is_empty() {
+                            moments[p][n][j].add(r, value, odds, without_first[r]);
                         }
                     }
-                    if n < last {
-                        for s in n * stride..(n + 1) * stride {
-                            let action = step_action(space, steps, dt, s, image)?;
+                    if !zero && n < last {
+                        for (s, step) in steps.iter().enumerate().skip(n * stride).take(stride) {
+                            let (action, propagator) =
+                                plan.step(space, step, s as f64 * dt, image)?;
                             y = advance(&y, &action, dt, &propagator, &mut norm_error)?;
                         }
                     }
@@ -337,33 +241,14 @@ pub fn evolve_two_time(
     }
 
     let draws = states.len() as f64;
-    let values = sum
-        .into_iter()
-        .enumerate()
-        .map(|(p, pair)| {
-            pair.into_iter()
-                .enumerate()
-                .map(|(n, row)| {
-                    row.into_iter()
-                        .enumerate()
-                        .map(|(j, mean)| {
-                            // the spread of the start vectors around
-                            // their mean, the quadrature sum of those of
-                            // the two parts
-                            let error = if spread {
-                                let variance =
-                                    (squares[p][n][j] - draws * mean.abs().powi(2)) / (draws - 1.0);
-                                (variance.max(0.0) / draws).sqrt()
-                            } else {
-                                0.0
-                            };
-                            TwoTimeEstimate { mean, error }
-                        })
-                        .collect()
-                })
-                .collect()
-        })
-        .collect();
+    for (estimate, spread) in values
+        .iter_mut()
+        .flatten()
+        .flatten()
+        .zip(moments.iter().flatten().flatten())
+    {
+        estimate.error = spread.error(estimate.mean, draws, odds_sum, odds_squares);
+    }
     let times = (0..recorded).map(|n| (n * stride) as f64 * dt).collect();
     Ok(TwoTimeEvolution {
         dt,
@@ -422,32 +307,13 @@ fn check(
             "{NAME}: the block of the state holds no state"
         )));
     }
-    check_blocks(space, blocks, NAME)?;
+    BlockDecomposition::check(space, blocks, NAME)?;
     if pairs.is_empty() {
         return Err(Error::InvalidInput(format!(
             "{NAME}: at least one pair is needed"
         )));
     }
     Ok(())
-}
-
-/// The position of every operator among the distinct ones, told apart by
-/// reference and in order of first appearance, and the first one of every
-/// position.
-fn keys<'a>(operators: &[&'a Expr]) -> (Vec<usize>, Vec<&'a Expr>) {
-    let mut key = Vec::with_capacity(operators.len());
-    let mut distinct: Vec<&Expr> = Vec::new();
-    for &op in operators {
-        let k = match distinct.iter().position(|other| std::ptr::eq(*other, op)) {
-            Some(k) => k,
-            None => {
-                distinct.push(op);
-                distinct.len() - 1
-            }
-        };
-        key.push(k);
-    }
-    (key, distinct)
 }
 
 /// The rows of the results: for every one of `count` pairs the row `n`
@@ -466,20 +332,24 @@ fn triangle<T: Clone>(recorded: usize, tau: usize, count: usize, value: T) -> Ve
 mod tests {
     use super::*;
 
+    use std::mem::size_of;
+
     use fir::linalg::DenseMat;
     use fir::rng::{Rng, Xorshift64};
 
     use super::super::two_time_request::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
     use crate::dense::MatrixExt;
-    use crate::hilbert::{Charge, FactorId, Sector, Spin};
+    use crate::hilbert::{Charge, Factor, FactorId, Sector, Spin};
     use crate::krylov::EigensolverOpts;
     use crate::operators::{Elem, Term};
     use crate::symmetry::SymmetryMethod;
 
     use crate::budget::DENSE_BUDGET;
 
+    use crate::assembly::jump_of;
     use crate::dense::eigh;
     use crate::greens::evolve_greens;
+    use crate::sampling::gaussian_start;
     use crate::symmetry::build_blocks;
     use crate::testing::{fock_blocks, hubbard, hubbard_ring, ring_symmetries};
 
@@ -844,6 +714,100 @@ mod tests {
         }
     }
 
+    /// The equal-time occupation of a single mode with H = n + offset.
+    fn sampled_occupation(
+        beta: f64,
+        samples: usize,
+        krylov: usize,
+        offset: f64,
+    ) -> TwoTimeEstimate {
+        let space = Space::new(vec![Factor::Fermion {
+            site: 0,
+            orbital: 0,
+            spin: Spin::Up,
+        }])
+        .expect("space");
+        let n = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
+        let h0 = n.clone() + Expr::new(Complex::from(offset), vec![]);
+        let start = TwoTimeStart::Thermal {
+            h0: &h0,
+            beta,
+            samples,
+            seed: 7,
+            krylov,
+        };
+        evolve_two_time(
+            &space,
+            std::slice::from_ref(&n),
+            &[BlockBasis::Fock(whole(&space))],
+            &start,
+            &[TwoTimePair { x: &n, y: &n }],
+            0.1,
+            1,
+            &TwoTimeOpts {
+                tau_max: Some(0),
+                ..TwoTimeOpts::default()
+            },
+        )
+        .expect("evolution")
+        .correlator(0, 0, 0)
+        .expect("occupation")
+    }
+
+    #[test]
+    fn the_thermal_occupation_is_a_ratio_of_traces() {
+        let found = sampled_occupation(2.0, 16_384, 2, 0.0);
+        let exact = 1.0 / (1.0 + 2.0f64.exp());
+        near(
+            found.mean,
+            Complex::from(exact),
+            0.005,
+            "canonical occupation",
+        );
+        assert!(found.error > 0.0 && found.error < 0.005);
+    }
+
+    /// At Krylov dimension one the Ritz value is the occupation of the
+    /// start vector itself. Each sample has a different energy shift.
+    #[test]
+    fn the_thermal_error_resamples_the_ratio_with_its_denominator() {
+        let p = [0, 1, 2, 3].map(|r| gaussian_start(7, 0, r, 2, &[])[1].abs().powi(2));
+        let ratio = |omit: usize| {
+            let mut numerator = 0.0;
+            let mut denominator = 0.0;
+            for (r, &value) in p.iter().enumerate() {
+                if r != omit {
+                    let weight = (-3.0 * value).exp();
+                    numerator += weight * value;
+                    denominator += weight;
+                }
+            }
+            numerator / denominator
+        };
+        let without = [0, 1, 2, 3].map(ratio);
+        let center = without.iter().sum::<f64>() / 4.0;
+        let error = (0.75 * without.iter().map(|x| (x - center).powi(2)).sum::<f64>()).sqrt();
+        let found = sampled_occupation(3.0, 4, 1, -1000.0);
+        near(found.mean, Complex::from(ratio(4)), 1e-12, "shifted ratio");
+        assert!((found.error - error).abs() < 1e-12, "{found:?} vs {error}");
+    }
+
+    #[test]
+    fn the_thermal_trace_survives_a_single_dominant_draw() {
+        let [a, b] = [0, 1].map(|r| gaussian_start(7, 0, r, 2, &[])[1].abs().powi(2));
+        let found = sampled_occupation(f64::MAX, 2, 1, -10.0);
+        near(
+            found.mean,
+            Complex::from(a.min(b)),
+            1e-12,
+            "lowest Ritz value",
+        );
+        assert!(
+            (found.error - 0.5 * (a - b).abs()).abs() < 1e-12,
+            "{found:?}"
+        );
+    }
+
     /// The canonical thermal pure quantum states against the exact thermal
     /// state: twenty-four start vectors of forty Krylov vectors, every
     /// correlator of the pairs of the Green's functions within five
@@ -906,6 +870,40 @@ mod tests {
             }
         }
         assert_eq!(positive, count * 10, "every entry is sampled");
+    }
+
+    /// The image of |0> under 1 + c^dag is in the second block, but
+    /// returning through the identity still has unit overlap with |0>.
+    #[test]
+    fn a_different_return_block_must_be_orthogonal_to_the_initial_block() {
+        use crate::blocks::Projection;
+        use crate::operators::constant;
+
+        let (space, _) = crate::testing::modes(1);
+        let column = |values: &[f64]| {
+            let matrix = DenseMat::from_real(2, 1, values);
+            BlockBasis::Projected(Projection::new(whole(&space), matrix).expect("column"))
+        };
+        let blocks = [
+            column(&[1.0, 0.0]),
+            column(&[std::f64::consts::FRAC_1_SQRT_2; 2]),
+        ];
+        let x = constant(Complex::ONE);
+        let y = x.clone() + create(0);
+        let result = evolve_two_time(
+            &space,
+            &[Expr::default()],
+            &blocks,
+            &TwoTimeStart::States(vec![(1.0, vec![Complex::ONE])]),
+            &[TwoTimePair { x: &x, y: &y }],
+            0.1,
+            1,
+            &TwoTimeOpts::default(),
+        );
+        assert!(
+            matches!(&result, Err(Error::InvalidInput(message)) if message.contains("overlap")),
+            "{result:?}"
+        );
     }
 
     /// The block among the `candidates` the operator `expr` maps the
@@ -1265,6 +1263,10 @@ mod tests {
             1.0,
             vec![Complex::new(f64::NAN, 0.0); state.len()]
         )]));
+        assert!(wrong(vec![(
+            1.0,
+            vec![Complex::from(f64::MAX); state.len()]
+        )]));
         assert!(wrong(vec![(f64::NAN, psi.clone())]));
         assert!(wrong(vec![(-1.0, psi.clone())]));
         assert!(wrong(vec![(0.0, psi.clone())]));
@@ -1318,6 +1320,132 @@ mod tests {
             found.greens_gtr(mode, mode, 3, 3),
             Err(Error::InvalidInput(_))
         ));
+    }
+
+    /// Only the mixture weights are normalized. Two pairs with the same
+    /// earlier operator share one propagation of its image per state.
+    #[test]
+    fn given_amplitudes_and_shared_earlier_operators_are_preserved() {
+        use crate::operators::Coef;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let (space, _) = hubbard(2, 1.0, 4.0, 2.0);
+        let basis = BlockBasis::Fock(whole(&space));
+        let mut empty = vec![Complex::ZERO; basis.len()];
+        empty[0] = Complex::ONE;
+        let mut full = vec![Complex::ZERO; basis.len()];
+        full[basis.len() - 1] = Complex::from(2.0);
+        let start = TwoTimeStart::States(vec![(1.0, empty), (3.0, full)]);
+        let identity = Expr::new(Complex::ONE, vec![]);
+        let number = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
+        let pairs = [
+            TwoTimePair {
+                x: &identity,
+                y: &identity,
+            },
+            TwoTimePair {
+                x: &number,
+                y: &identity,
+            },
+        ];
+        let calls = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&calls);
+        let term = Term {
+            coef: Coef::Time(Arc::new(move |_| {
+                count.fetch_add(1, Ordering::Relaxed);
+                Complex::ONE
+            })),
+            ops: vec![Elem::Number(FactorId::new(0))],
+        };
+        let step = Expr::from_terms(vec![term.clone()]);
+        let found = evolve_two_time(
+            &space,
+            &[step],
+            std::slice::from_ref(&basis),
+            &start,
+            &pairs,
+            0.1,
+            1,
+            &TwoTimeOpts::default(),
+        )
+        .expect("shared image");
+        for (p, expected) in [3.25, 3.0].into_iter().enumerate() {
+            let value = found.correlator(p, 1, 0).expect("correlator");
+            near(value.mean, Complex::from(expected), 1e-12, "mixture");
+            assert_eq!(value.error, 0.0);
+        }
+        assert_eq!(calls.load(Ordering::Relaxed), 4);
+
+        // A budget for the frozen operator alone must fail before it is evaluated.
+        let large = Expr::from_terms(vec![term; 1024]);
+        let budget = large.terms().len() * (size_of::<Term>() + size_of::<Elem>());
+        assert!(matches!(
+            evolve_two_time(
+                &space,
+                &[large],
+                &[basis],
+                &start,
+                &pairs,
+                0.1,
+                1,
+                &TwoTimeOpts {
+                    budget,
+                    ..TwoTimeOpts::default()
+                }
+            ),
+            Err(Error::CapacityExceeded { .. })
+        ));
+        assert_eq!(calls.load(Ordering::Relaxed), 4);
+    }
+
+    /// The full ensemble or even just the thermal workspace can exceed
+    /// the budget. No jump or step operator may be started in either case.
+    #[test]
+    fn the_budget_precedes_the_thermal_ensemble_and_the_jumps() {
+        use crate::assembly::{Allocations, allocations, forget_allocations};
+
+        let (space, _) = hubbard(4, 1.0, 4.0, 2.0);
+        let blocks = [BlockBasis::Fock(whole(&space))];
+        assert_eq!(blocks[0].len(), 256);
+        let n = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
+        let run = |samples, beta, krylov, budget| {
+            let start = TwoTimeStart::Thermal {
+                h0: &n,
+                beta,
+                samples,
+                seed: 7,
+                krylov,
+            };
+            evolve_two_time(
+                &space,
+                std::slice::from_ref(&n),
+                &blocks,
+                &start,
+                &[TwoTimePair { x: &n, y: &n }],
+                0.1,
+                1,
+                &TwoTimeOpts {
+                    budget,
+                    ..TwoTimeOpts::default()
+                },
+            )
+        };
+        let one = run(1, 0.0, 2, 1 << 20).expect("one sample fits");
+        assert_eq!(one.correlator(0, 0, 0).expect("occupation").error, 0.0);
+        for (samples, beta, krylov, budget) in [
+            (512, 0.0, 2, 1 << 20),
+            (1, 2.0, 256, 1 << 20),
+            (usize::MAX, 0.0, 2, usize::MAX),
+        ] {
+            forget_allocations();
+            let found = run(samples, beta, krylov, budget);
+            assert!(
+                matches!(found, Err(Error::CapacityExceeded { .. })),
+                "{found:?}"
+            );
+            assert_eq!(allocations(), Allocations::default());
+        }
     }
 
     /// The states kept at the recorded times are billed: a budget that

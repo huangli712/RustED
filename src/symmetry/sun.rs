@@ -13,7 +13,7 @@ use crate::blocks::Projection;
 use crate::dense::MatrixExt;
 use crate::error::Error;
 use crate::hilbert::{FactorId, Sector, Space};
-use crate::symmetry::sun_highest::{Block, SuNMember, SuNOrbital};
+use crate::symmetry::sun_highest::{HighestWeightBlock, SuNMember, SuNOrbital};
 
 use crate::budget::DENSE_BUDGET;
 
@@ -36,7 +36,7 @@ pub struct SuN {
     modes: Vec<Vec<FactorId>>,
 
     /// The bases of every sector, in the given order.
-    blocks: Vec<Block>,
+    blocks: Vec<HighestWeightBlock>,
 }
 
 impl SuN {
@@ -90,7 +90,7 @@ impl SuN {
                 )));
             }
             sector.check_space(space, "SuN::new")?;
-            blocks.push(Block::build(space, &modes, sector, k)?);
+            blocks.push(HighestWeightBlock::build(space, &modes, sector, k)?);
         }
         Ok(SuN {
             space: space.clone(),

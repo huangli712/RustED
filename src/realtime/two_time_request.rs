@@ -24,10 +24,11 @@ pub enum TwoTimeStart<'a> {
     /// The thermal state of `h0` at the inverse temperature `beta` by its
     /// canonical thermal pure quantum states: `samples` Gaussian start
     /// vectors, each propagated by `e^{-beta (h0 - shift) / 2}` within a
-    /// Krylov space of at most `krylov` vectors as `canonical_tpq`
-    /// propagates it, and taken with the weight `1 / samples`; at
-    /// `beta = 0` the start vectors themselves. The standard errors are
-    /// the spread over the start vectors, none for fewer than two.
+    /// Krylov space of at most `krylov` vectors. The trace is the sum of
+    /// the unnormalized matrix elements divided by the sum of the squared
+    /// norms, on a common energy scale; at `beta = 0` all draws have equal
+    /// weight. Standard errors are leave-one-out Jackknife errors of this
+    /// ratio, zero for one sample.
     Thermal {
         /// The Hamiltonian of the initial state, Hermitian on the block
         /// of the state.
@@ -44,7 +45,8 @@ pub enum TwoTimeStart<'a> {
 
         /// Largest Krylov dimension of the propagation of a start vector,
         /// at least one: the states are exact for the dimension of the
-        /// block.
+        /// block when the budget holds the reorthogonalized basis. A
+        /// tighter budget can use the free recurrence of `canonical_tpq`.
         krylov: usize,
     },
 
@@ -66,8 +68,7 @@ pub enum TwoTimeStart<'a> {
         /// The weight rule of `diagonalize_thermal`, in `[0, 1)`.
         cutoff: f64,
 
-        /// The limit of `diagonalize_thermal` on the states kept beyond
-        /// the first of the block.
+        /// The limit of `diagonalize_thermal` on all states kept in the block.
         max_states: usize,
 
         /// The options of the eigenpair searches.
@@ -76,7 +77,10 @@ pub enum TwoTimeStart<'a> {
 
     /// The states given with their weights: one pure state, or a mixture
     /// such as the eigenstates of a Hamiltonian with their Boltzmann
-    /// weights.
+    /// weights. Weights must be finite and non-negative, with a finite
+    /// positive sum, and are divided by that sum. Each vector must have a
+    /// finite non-zero norm. Its amplitudes are used as given: supply unit
+    /// vectors for a normalized mixture.
     States(Vec<(f64, Vec<Complex>)>),
 }
 
@@ -114,9 +118,10 @@ pub struct TwoTimeOpts {
     /// for one is refused.
     pub tau_max: Option<usize>,
 
-    /// Largest memory, in bytes: the transition tables of the pairs, the
-    /// states kept at the recorded times, the results and the working
-    /// vectors of the propagators, all of it.
+    /// Admission limit in bytes for the full initial ensemble, transition
+    /// tables, recorded states, results and sampling errors, step operators
+    /// and propagation workspaces. The low-state count is bounded before
+    /// enumeration by the smaller of `max_states` and the block dimension.
     pub budget: usize,
 }
 

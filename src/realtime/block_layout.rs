@@ -9,47 +9,15 @@
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::blocks::BlockBasis;
+use crate::blocks::{BlockBasis, BlockDecomposition, BlockLayout};
 use crate::error::Error;
-use crate::hilbert::{Sector, Space, State};
-
-use crate::blocks::check_blocks;
+use crate::hilbert::Space;
 
 /// Squared distance below which two step Hamiltonians share their
 /// propagator.
 const SAME_MATRIX: f64 = 1e-24;
 
-/// Relative residual of the image of a basis vector of a block outside
-/// the blocks, against one and its largest element, above which an
-/// operator is taken to leave the block.
-pub(super) const LEFT: f64 = 1e-10;
-
-/// The blocks of the initial state on the union of their parents: the
-/// Fock sector of a Fock block is its parent, the projected sector of a
-/// projected one; `sectors` holds the parents, each taken once,
-/// `homes[p]` the parent of the block `p` among them and `parents[p]`
-/// the positions of its states in the union.
-#[derive(Clone, Debug)]
-pub(super) struct Layout {
-    /// The non-empty blocks, in the order the pairs of a history name
-    /// them.
-    pub(super) blocks: Vec<BlockBasis>,
-
-    /// The parents, each taken once.
-    pub(super) sectors: Vec<Sector>,
-
-    /// The parent of each block, an index in `sectors`.
-    pub(super) homes: Vec<usize>,
-
-    /// Positions of the states of the parent of each block in the
-    /// union.
-    pub(super) parents: Vec<Vec<usize>>,
-
-    /// The states of the union, ascending.
-    union: Vec<State>,
-}
-
-impl Layout {
+impl BlockLayout {
     /// The layout of the Fock `blocks`, which must be disjoint and cover
     /// `space`: the matrices of the whole space are read through it.
     ///
@@ -57,8 +25,8 @@ impl Layout {
     /// Returns `Error::InvalidInput` for a block without a state, for a
     /// block that is not a Fock sector or for blocks that overlap or
     /// leave states out.
-    pub(super) fn new(blocks: &[BlockBasis], space: &Space) -> Result<Layout, Error> {
-        check_blocks(space, blocks, "OperatorEvolution")?;
+    pub(super) fn new(blocks: &[BlockBasis], space: &Space) -> Result<BlockLayout, Error> {
+        let decomposition = BlockDecomposition::new(space, blocks, "OperatorEvolution")?;
         if blocks
             .iter()
             .any(|block| matches!(block, BlockBasis::Projected(_)))
@@ -67,13 +35,8 @@ impl Layout {
                 "OperatorEvolution: the blocks must be Fock sectors".to_owned(),
             ));
         }
-        let layout = Self::gathered(blocks);
-        if layout.union.as_slice() != Sector::new(space, &[])?.states() || twice(&layout.blocks) {
-            return Err(Error::InvalidInput(
-                "OperatorEvolution: the blocks must be disjoint and cover the space".to_owned(),
-            ));
-        }
-        Ok(layout)
+        decomposition.complete(space, "OperatorEvolution")?;
+        Ok(Self::from_decomposition(decomposition))
     }
 
     /// The layout of the `blocks`, Fock or projected, whose parents must
@@ -84,94 +47,15 @@ impl Layout {
     /// Returns `Error::InvalidInput` for a block without a state, for no
     /// block at all, for a block listed twice and for blocks whose
     /// parents overlap.
-    pub(super) fn on(blocks: &[BlockBasis], space: &Space) -> Result<Layout, Error> {
-        check_blocks(space, blocks, "OperatorEvolution")?;
-        let layout = Self::gathered(blocks);
-        if layout.blocks.is_empty() {
+    pub(super) fn on(blocks: &[BlockBasis], space: &Space) -> Result<BlockLayout, Error> {
+        let decomposition = BlockDecomposition::new(space, blocks, "OperatorEvolution")?;
+        if blocks.is_empty() {
             return Err(Error::InvalidInput(
                 "OperatorEvolution: at least one block is needed".to_owned(),
             ));
         }
-        // projected blocks may share a parent, a block listed twice may not
-        if layout.union.windows(2).any(|pair| pair[0] == pair[1]) || twice(&layout.blocks) {
-            return Err(Error::InvalidInput(
-                "OperatorEvolution: the blocks overlap, a state lying in the parent of two of them"
-                    .to_owned(),
-            ));
-        }
-        Ok(layout)
-    }
-
-    /// The blocks and the ascending union of their parents, each parent
-    /// taken once, checked by no one.
-    fn gathered(blocks: &[BlockBasis]) -> Layout {
-        let kept: Vec<&BlockBasis> = blocks.iter().collect();
-        // the parents, a sector shared by projected blocks taken once
-        let mut sectors: Vec<Sector> = Vec::new();
-        let mut homes: Vec<usize> = Vec::with_capacity(kept.len());
-        for block in &kept {
-            let sector = block.sector();
-            let home = match sectors.iter().position(|done| done == sector) {
-                Some(home) => home,
-                None => {
-                    sectors.push(sector.clone());
-                    sectors.len() - 1
-                }
-            };
-            homes.push(home);
-        }
-        let mut union: Vec<State> = Vec::new();
-        for sector in &sectors {
-            union.extend_from_slice(sector.states());
-        }
-        union.sort_unstable();
-        let (blocks, parents): (Vec<BlockBasis>, Vec<Vec<usize>>) = kept
-            .into_iter()
-            .map(|block| {
-                let parent = block
-                    .sector()
-                    .states()
-                    .iter()
-                    .map(|&s| union.binary_search(&s).expect("a state of the union"))
-                    .collect();
-                (block.clone(), parent)
-            })
-            .unzip();
-        Layout {
-            blocks,
-            sectors,
-            homes,
-            parents,
-            union,
-        }
-    }
-
-    /// Number of blocks.
-    pub(super) fn len(&self) -> usize {
-        self.blocks.len()
-    }
-
-    /// Dimension of the block `p`.
-    pub(super) fn block_dim(&self, p: usize) -> usize {
-        self.blocks[p].len()
-    }
-
-    /// Number of the states of the union of the parents.
-    pub(super) fn dim(&self) -> usize {
-        self.union.len()
-    }
-
-    /// The sector of the union of the parents.
-    pub(super) fn sector(&self, space: &Space) -> Sector {
-        Sector::from_sorted(space, self.union.clone())
-    }
-
-    /// Whether every block is a Fock block, its own parent: a matrix on
-    /// the union is then read block by block.
-    pub(super) fn fock(&self) -> bool {
-        self.blocks
-            .iter()
-            .all(|block| matches!(block, BlockBasis::Fock(_)))
+        decomposition.orthonormal("OperatorEvolution")?;
+        Ok(Self::from_decomposition(decomposition))
     }
 
     /// The block `(p, q)` of the matrix `a` on the union between the
@@ -229,11 +113,6 @@ impl Layout {
     }
 }
 
-/// Whether two of the non-empty `blocks` are the same block.
-fn twice(blocks: &[BlockBasis]) -> bool {
-    (0..blocks.len()).any(|p| (p + 1..blocks.len()).any(|q| blocks[p] == blocks[q]))
-}
-
 /// Whether `a` and `b` are the same matrix within `SAME_MATRIX`.
 pub(super) fn same_matrix(a: &DenseMat, b: &DenseMat) -> bool {
     let mut d2 = 0.0f64;
@@ -263,4 +142,37 @@ pub(super) fn check_finite(a: &DenseMat, what: &str) -> Result<(), Error> {
         )));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::blocks::Projection;
+    use crate::hilbert::{Factor, Sector};
+
+    #[test]
+    fn projected_blocks_must_be_orthonormal_but_can_be_incomplete() {
+        let space = Space::new(vec![Factor::Spin { site: 0, s2: 2 }]).expect("spin one");
+        let sector = Sector::new(&space, &[]).expect("sector");
+        let column = |values: &[f64]| {
+            BlockBasis::Projected(
+                Projection::new(sector.clone(), DenseMat::from_real(3, 1, values))
+                    .expect("projection"),
+            )
+        };
+        let first = column(&[1.0, 0.0, 0.0]);
+        let second = column(&[0.0, 1.0, 0.0]);
+        BlockLayout::on(&[first.clone(), second], &space).expect("two of three states");
+        for other in [
+            first.clone(),
+            column(&[-1.0, 0.0, 0.0]),
+            column(&[0.0, 2.0, 0.0]),
+        ] {
+            assert!(matches!(
+                BlockLayout::on(&[first.clone(), other], &space),
+                Err(Error::InvalidInput(_))
+            ));
+        }
+    }
 }
