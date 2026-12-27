@@ -51,6 +51,10 @@ pub struct OpticalConductivity {
     /// What the two sides of the sum rule miss each other,
     /// `2 pi D_opt + sum of the lines - pi <tau> / V`.
     pub residual: f64,
+
+    /// Diagnostics of the retained thermal trace, or `None` for the
+    /// ground level at zero temperature.
+    pub truncation: Option<crate::diagonalization::ThermalTruncation>,
 }
 
 /// The options of `conductivity`.

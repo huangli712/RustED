@@ -7,8 +7,10 @@
 
 mod conductivity;
 mod current;
+mod drude;
 mod hhg;
 mod optical;
+mod optical_transitions;
 
 pub use hhg::{HhgOpts, HhgSpectrum};
 pub use optical::{ConductivityOpts, DrudeWeight, OpticalConductivity};

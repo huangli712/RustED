@@ -5,59 +5,24 @@
 // Purpose : the optical conductivity of a lattice and its Drude weight
 //
 
-use std::f64::consts::PI;
-
-use std::mem::size_of;
-
-use fir::complex::Complex;
-
-use fir::linalg::slice_dotc;
-
 use crate::assembly::{Action, HamiltonianCache};
-use crate::blocks::BlockBasis;
+use crate::blocks::{BlockBasis, BlockDecomposition};
 use crate::budget::{MemoryLimits, MemoryUsage};
+use crate::diagonalization::ThermalTruncation;
 use crate::error::Error;
 use crate::hilbert::Space;
-use crate::lineshape::Broadening;
 use crate::operators::Expr;
-use crate::transport::optical::{ConductivityOpts, DrudeWeight, OpticalConductivity};
-
-use crate::budget::EIGH_COPIES;
+use crate::transport::drude::DrudeSums;
+use crate::transport::optical::{ConductivityOpts, OpticalConductivity};
+use crate::transport::optical_transitions::{KeptStates, OpticalBlock};
 
 use crate::blocks::check_blocks;
-use crate::budget::{dense, uncountable};
-use crate::diagonalization::{check_whole, diagonalize_lowest, diagonalize_thermal};
-use crate::krylov::{admitted, check_krylov, tridiagonalize_deflated};
-use crate::lineshape::line;
+use crate::diagonalization::{diagonalize_lowest, diagonalize_thermal};
+use crate::krylov::check_krylov;
 use crate::spectral::check_frequency;
+use crate::transport::optical_transitions::regular;
 
-/// The bytes one line of the regular conductivity keeps.
-const LINE: usize = size_of::<(f64, f64)>();
-
-/// The largest squared norm of the image of the current off the states
-/// kept, against the squared norm of the image, below which the
-/// transitions to the states left out are taken as none.
-const NEGLIGIBLE: f64 = 1e-24;
-
-/// The least squared norm of the image of the current off the states
-/// kept, against the largest one the images of the basis vectors probed
-/// have, below which it is that of an image that vanishes: what the
-/// rounding leaves of such an image lies far below.
-const VANISHING: f64 = 1e-20;
-
-/// The basis vectors, spread over a block, the images of which give the
-/// scale of the current on it.
-const PROBES: usize = 8;
-
-/// The states a call keeps in one block, with their energies.
-#[derive(Clone, Default)]
-struct KeptStates {
-    /// The energies of the Hamiltonian, in ascending order.
-    energies: Vec<f64>,
-
-    /// The states, orthonormal.
-    states: Vec<Vec<Complex>>,
-}
+const CALLER: &str = "conductivity";
 
 /// The optical conductivity of the current `J = dH / dA` and the kinetic
 /// energy of the bonds `tau = d^2H / dA^2` on the `blocks` of `space` at
@@ -75,7 +40,8 @@ struct KeptStates {
 /// The populations are those of the kept subspace alone: the ground
 /// level at zero temperature, every state of it with the weight `1 / g`,
 /// otherwise the low states `diagonalize_thermal` keeps at `beta`, with
-/// `p_n = e^{-beta (E_n - E_ref)} / Z_kept`. Over the whole canonical
+/// `p_n = e^{-beta (E_n - E_ref)} / Z_kept`. The result reports the
+/// thermal truncation only at nonzero temperature. Over the whole canonical
 /// ensemble and away from zero frequency this is
 /// `pi (1 - e^{-beta omega}) C_JJ(omega) / (V omega)`, `C_JJ` the
 /// correlation function of `J`, that `response` gives as
@@ -102,7 +68,7 @@ struct KeptStates {
 /// Returns `Error::InvalidInput` for a volume, a degeneracy or a width
 /// that is not finite and positive, for an inverse temperature that is
 /// not finite and positive, for no frequency or one that is not finite,
-/// for no Krylov vector and for a shard in the eigensolver options, for a
+/// for no Krylov vector, for a
 /// block without a state, for a current or a kinetic operator that maps
 /// a block outside itself or is not Hermitian on it, and the errors of
 /// `diagonalize_lowest`, of `ground_level` and of `diagonalize_thermal`;
@@ -119,7 +85,72 @@ pub fn conductivity(
     omega: &[f64],
     opts: &ConductivityOpts,
 ) -> Result<OpticalConductivity, Error> {
-    const CALLER: &str = "conductivity";
+    check_inputs(space, blocks, volume, omega, opts)?;
+    let limits = MemoryLimits::new(opts.budget)?;
+    let mut held = MemoryUsage::default();
+    // The outputs: a frequency and a value each.
+    held.admit(0, 16 * omega.len(), limits)?;
+    let (kept, truncation) = kept(h, space, blocks, opts)?;
+    let mut hamiltonians = HamiltonianCache::new(h, space, blocks, limits);
+    let mut sums = DrudeSums::default();
+    let mut lines = Vec::new();
+    for (b, kept) in kept.iter().enumerate() {
+        if kept.states.is_empty() {
+            continue;
+        }
+        hamiltonians.ensure(b, &mut held)?;
+        let block = hamiltonians.at(b)?;
+        let current = on_block(
+            space,
+            block.basis,
+            current,
+            "current",
+            b,
+            held.allowances(limits)?,
+        )?;
+        held.resident += current.bytes();
+        let kinetic = on_block(
+            space,
+            block.basis,
+            kinetic,
+            "kinetic",
+            b,
+            held.allowances(limits)?,
+        )?;
+        held.resident += kinetic.bytes();
+        OpticalBlock {
+            block,
+            kept,
+            opts,
+            volume,
+            limits,
+        }
+        .accumulate(&current, &kinetic, &mut held, &mut sums, &mut lines)?;
+        held.resident -= current.bytes() + kinetic.bytes();
+    }
+    lines.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.total_cmp(&y.1)));
+    let sigma_reg = regular(omega, &lines, opts.broadening);
+    let (drude, sum_rule, residual) = sums.finish(opts.beta, volume, &lines);
+    Ok(OpticalConductivity {
+        omega: omega.to_vec(),
+        sigma_reg,
+        lines,
+        drude,
+        kinetic: sums.kinetic,
+        sum_rule,
+        residual,
+        truncation,
+    })
+}
+
+/// Validate the optical trace before building any block.
+fn check_inputs(
+    space: &Space,
+    blocks: &[BlockBasis],
+    volume: f64,
+    omega: &[f64],
+    opts: &ConductivityOpts,
+) -> Result<(), Error> {
     if !volume.is_finite() || volume <= 0.0 {
         return Err(Error::InvalidInput(format!(
             "{CALLER}: the volume must be finite and positive, got {volume}"
@@ -144,183 +175,13 @@ pub fn conductivity(
             "{CALLER}: the inverse temperature must be finite and positive, got {beta}"
         )));
     }
-    check_whole(CALLER, &opts.eigensolver)?;
     check_frequency(CALLER, omega)?;
     check_krylov(CALLER, opts.krylov)?;
-    check_blocks(space, blocks, CALLER)?;
-    let limits = MemoryLimits::new(opts.budget)?;
-    let mut held = MemoryUsage::default();
-    // the outputs: a frequency and a value each
-    held.admit(0, 16 * omega.len(), limits)?;
-    // the states kept and their weights
-    let (kept, weights) = kept(h, space, blocks, opts)?;
-    let mut hamiltonians = HamiltonianCache::new(h, space, blocks, limits);
-    // `<tau>`, `sum_n p_n S_n` and `sum_n p_n |P_{E_n} J|n>|^2`
-    let (mut average, mut sum, mut level) = (0.0, 0.0, 0.0);
-    let mut lines = Vec::new();
-    for (b, kept) in kept.iter().enumerate() {
-        if kept.states.is_empty() {
-            continue;
-        }
-        hamiltonians.ensure(b, &mut held)?;
-        let place = hamiltonians.at(b)?;
-        let (peak, resident) = held.allowances(limits)?;
-        let current = on_block(
-            CALLER,
-            space,
-            place.basis,
-            current,
-            "current",
-            b,
-            (peak, resident),
-        )?;
-        held.resident += current.bytes();
-        let (peak, resident) = held.allowances(limits)?;
-        let kinetic = on_block(
-            CALLER,
-            space,
-            place.basis,
-            kinetic,
-            "kinetic",
-            b,
-            (peak, resident),
-        )?;
-        held.resident += kinetic.bytes();
-        let dim = place.basis.len();
-        let krylov = opts.krylov.min(dim);
-        // the vectors of the block a state works with: its images under
-        // `J` and under `tau` and what is left of the first off the
-        // states kept
-        let vectors = |count: usize| {
-            count
-                .checked_mul(dim)
-                .and_then(|n| n.checked_mul(size_of::<Complex>()))
-                .ok_or(uncountable(limits.total))
-        };
-        // the scale of the current on the block: the largest squared norm
-        // of its image of a few basis vectors, spread over the block
-        let mut scale = 0.0f64;
-        let probes = dim.min(PROBES);
-        held.admit(0, vectors(2)?, limits)?;
-        for k in 0..probes {
-            let mut probe = vec![Complex::ZERO; dim];
-            probe[k * dim / probes] = Complex::ONE;
-            let image = current.apply(&probe)?;
-            scale = scale.max(slice_dotc(&image, &image).re);
-        }
-        for (n, state) in kept.states.iter().enumerate() {
-            let (energy, weight) = (kept.energies[n], weights[b][n]);
-            let image = current.apply(state)?;
-            let bond = kinetic.apply(state)?;
-            average += weight * slice_dotc(state, &bond).re;
-            let whole = slice_dotc(&image, &image).re;
-            // the states kept: the pairs of a gap give a line each, the
-            // other direction being counted from the other state, and
-            // the degenerate ones their strength
-            let mut within = 0.0;
-            let mut found = Vec::new();
-            for (m, other) in kept.states.iter().enumerate() {
-                let element = slice_dotc(other, &image);
-                let gap = kept.energies[m] - energy;
-                if gap.abs() > opts.degeneracy {
-                    let strength = element.abs_sqr();
-                    sum += weight * strength / gap;
-                    if strength > 0.0 {
-                        found.push((
-                            gap,
-                            PI * (weight - weights[b][m]) * strength / (volume * gap),
-                        ));
-                    }
-                } else {
-                    // the projection on the states degenerate with `n`,
-                    // `n` itself included
-                    within += element.abs_sqr();
-                }
-            }
-            level += weight * within;
-            held.admit(LINE * found.len(), vectors(4)?, limits)?;
-            held.kept += LINE * found.len();
-            lines.extend(found);
-
-            // the image off the states kept: its Krylov spectral measure
-            // gives the transitions to the states left out
-            let mut omitted = image;
-            for _ in 0..2 {
-                for other in &kept.states {
-                    let overlap = slice_dotc(other, &omitted);
-                    for (x, &y) in omitted.iter_mut().zip(other) {
-                        *x -= overlap * y;
-                    }
-                }
-            }
-            let strength = slice_dotc(&omitted, &omitted).re;
-            if strength <= NEGLIGIBLE * whole || strength <= VANISHING * scale {
-                continue;
-            }
-            // the basis with its working vectors and its small dense
-            // problem, beside the states kept: admitted before anything
-            // large is allocated
-            let peak = admitted(
-                opts.budget,
-                limits.total,
-                &[(krylov, dim)],
-                dense(krylov, krylov, EIGH_COPIES + 1),
-                vectors(kept.states.len())?,
-            )?;
-            held.admit(LINE * 2 * krylov, peak, limits)?;
-            let matvec = |x: &[Complex]| place.hamiltonian.apply(x);
-            let measure = tridiagonalize_deflated(dim, &matvec, &omitted, krylov, &kept.states)?;
-            let (theta, masses) = measure.spectral_measure()?;
-            let mut found = Vec::new();
-            for (&theta, &mass) in theta.iter().zip(&masses) {
-                let gap = theta - energy;
-                if mass > 0.0 && gap.abs() > opts.degeneracy {
-                    sum += weight * mass / gap;
-                    // both directions of the pair: the state left out is
-                    // not counted from itself
-                    let amount = PI * weight * mass / (volume * gap);
-                    found.push((gap, amount));
-                    found.push((-gap, amount));
-                }
-            }
-            held.kept += LINE * found.len();
-            lines.extend(found);
-        }
-        // the operators of the block are dropped
-        held.resident -= current.bytes() + kinetic.bytes();
+    if opts.beta.is_none() {
+        BlockDecomposition::check(space, blocks, CALLER)
+    } else {
+        check_blocks(space, blocks, CALLER)
     }
-    lines.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.total_cmp(&y.1)));
-    let lorentz = |x: f64| line(Broadening::Lorentzian(opts.broadening), x);
-    let sigma_reg = omega
-        .iter()
-        .map(|&omega| {
-            lines
-                .iter()
-                .map(|&(at, weight)| weight * lorentz(omega - at))
-                .sum()
-        })
-        .collect();
-    let degenerate = match opts.beta {
-        Some(beta) => beta * level / (2.0 * volume),
-        None => 0.0,
-    };
-    let drude = DrudeWeight {
-        regular: (average / 2.0 - sum) / volume - degenerate,
-        degenerate,
-    };
-    let sum_rule = PI * average / volume;
-    let residual = 2.0 * PI * (drude.regular + drude.degenerate)
-        + lines.iter().map(|&(_, weight)| weight).sum::<f64>()
-        - sum_rule;
-    Ok(OpticalConductivity {
-        omega: omega.to_vec(),
-        sigma_reg,
-        lines,
-        drude,
-        kinetic: average,
-        sum_rule,
-        residual,
-    })
 }
 
 /// The states `conductivity` keeps in every block, and the weight of
@@ -338,21 +199,18 @@ fn kept(
     space: &Space,
     blocks: &[BlockBasis],
     opts: &ConductivityOpts,
-) -> Result<(Vec<KeptStates>, Vec<Vec<f64>>), Error> {
+) -> Result<(Vec<KeptStates>, Option<ThermalTruncation>), Error> {
     let Some(beta) = opts.beta else {
         let found = diagonalize_lowest(h, space, blocks, &opts.eigensolver)?;
         let level = found.ground_level(h, opts.degeneracy)?;
         let mut kept: Vec<KeptStates> = blocks.iter().map(|_| KeptStates::default()).collect();
+        let weight = 1.0 / level.states.len() as f64;
         for (b, state) in level.states {
             kept[b].energies.push(level.energy);
             kept[b].states.push(state);
+            kept[b].weights.push(weight);
         }
-        let count: usize = kept.iter().map(|kept| kept.states.len()).sum();
-        let weights = kept
-            .iter()
-            .map(|kept| vec![1.0 / count as f64; kept.states.len()])
-            .collect();
-        return Ok((kept, weights));
+        return Ok((kept, None));
     };
     let found = diagonalize_thermal(
         h,
@@ -363,29 +221,30 @@ fn kept(
         opts.max_states,
         &opts.eigensolver,
     )?;
-    let kept: Vec<KeptStates> = found
+    let truncation = found.truncation_at(beta);
+    let mut kept: Vec<KeptStates> = found
         .blocks
-        .iter()
-        .map(|block| KeptStates {
-            energies: block.evals.clone(),
-            states: block.evecs.clone(),
-        })
-        .collect();
-    let weights: Vec<Vec<f64>> = kept
-        .iter()
-        .map(|kept| {
-            kept.energies
+        .into_iter()
+        .map(|block| {
+            let weights = block
+                .evals
                 .iter()
                 .map(|energy| (-beta * (energy - found.emin)).exp())
-                .collect()
+                .collect();
+            KeptStates {
+                energies: block.evals,
+                states: block.evecs,
+                weights,
+            }
         })
         .collect();
-    let total: f64 = weights.iter().flatten().sum();
-    let weights = weights
-        .into_iter()
-        .map(|weights| weights.into_iter().map(|weight| weight / total).collect())
-        .collect();
-    Ok((kept, weights))
+    let total: f64 = kept.iter().flat_map(|block| &block.weights).sum();
+    for block in &mut kept {
+        for weight in &mut block.weights {
+            *weight /= total;
+        }
+    }
+    Ok((kept, Some(truncation)))
 }
 
 /// The operator `expr`, the `what` one of the conductivity, on the block
@@ -398,7 +257,6 @@ fn kept(
 /// itself or that is not Hermitian on it within the tolerance, and the other
 /// errors of `Sector::leaking` and of `Action::on_block_within`.
 fn on_block<'a>(
-    caller: &str,
     space: &'a Space,
     basis: &'a BlockBasis,
     expr: &'a Expr,
@@ -408,7 +266,7 @@ fn on_block<'a>(
 ) -> Result<Action<'a>, Error> {
     if basis.sector().leaking(space, std::slice::from_ref(expr))? != 0 {
         return Err(Error::InvalidInput(format!(
-            "{caller}: the {what} operator maps the block {b} outside itself"
+            "{CALLER}: the {what} operator maps the block {b} outside itself"
         )));
     }
     let (peak, resident) = allowances;
@@ -417,7 +275,7 @@ fn on_block<'a>(
             violation,
             tolerance,
         }) => Err(Error::InvalidInput(format!(
-            "{caller}: the {what} operator is not Hermitian on the block {b}: the violation \
+            "{CALLER}: the {what} operator is not Hermitian on the block {b}: the violation \
              {violation} is above {tolerance}"
         ))),
         other => other,
@@ -428,7 +286,9 @@ fn on_block<'a>(
 mod tests {
     use super::*;
 
-    use fir::parallel::Shard;
+    use std::f64::consts::PI;
+
+    use fir::complex::Complex;
 
     use fir::math::grid;
 
@@ -441,7 +301,9 @@ mod tests {
 
     use crate::diagonalization::diagonalize;
     use crate::models::{hubbard_lattice, hubbard_peierls};
-    use crate::testing::{agree_real, fock_blocks, spinless, strong};
+    use crate::testing::{
+        agree_real, excitation, fermions, fock_blocks, number_operator, spinless, strong,
+    };
     use crate::transport::{bond_kinetic, lattice_current};
 
     /// The reference of the script for the ring of six spinless
@@ -742,6 +604,7 @@ mod tests {
         let omega = grid(-6.0, 6.0, 0.25);
         let found = spinless_case(&omega, &ConductivityOpts::default());
         assert_eq!(found.omega, omega);
+        assert_eq!(found.truncation, None);
         assert!((found.kinetic - 4.0).abs() <= 1e-12, "{}", found.kinetic);
         assert!(
             (found.drude.regular + found.drude.degenerate - 1.0 / 3.0).abs() <= 1e-12,
@@ -797,6 +660,11 @@ mod tests {
     fn the_hubbard_ring_at_beta_5_meets_the_script() {
         let omega = grid(-6.0, 6.0, 0.25);
         let found = hubbard_case(&omega, &kept_all());
+        let trace = found.truncation.expect("thermal trace");
+        assert_eq!(trace.beta, 5.0);
+        assert_eq!(trace.kept_states, 256);
+        assert!(!trace.capped);
+        assert_eq!(trace.omitted_bound, 0.0);
         assert!(found.drude.degenerate > 0.0);
         meets(
             &found,
@@ -813,6 +681,51 @@ mod tests {
             assert!((strong[n].0 + strong[strong.len() - 1 - n].0).abs() <= 1e-9);
             assert!((strong[n].1 - strong[strong.len() - 1 - n].1).abs() <= 1e-12);
         }
+    }
+
+    /// The two retained levels at `0` and `1` carry populations `2/3`
+    /// and `1/3`. The third level at `3` takes no population but still
+    /// contributes both directions of the transition from `1`.
+    #[test]
+    fn a_capped_trace_counts_kept_and_omitted_transitions() {
+        let space = fermions(3);
+        let blocks = [BlockBasis::Fock(
+            Sector::new(&space, &[Charge::NFermion(1)]).expect("sector"),
+        )];
+        let h = number_operator(1.0, 1) + number_operator(3.0, 2);
+        let forward = excitation(0, 1) + excitation(1, 2);
+        let current = forward.dagger() + forward;
+        let kinetic = number_operator(2.0, 0);
+        let opts = ConductivityOpts {
+            beta: Some(std::f64::consts::LN_2),
+            cutoff: 0.0,
+            max_states: 2,
+            ..ConductivityOpts::default()
+        };
+        let found = conductivity(&h, &space, &blocks, &current, &kinetic, 1.0, &[0.0], &opts)
+            .expect("conductivity");
+        agree_lines(
+            &found.lines,
+            &[
+                (-2.0, PI / 6.0),
+                (-1.0, PI / 3.0),
+                (1.0, PI / 3.0),
+                (2.0, PI / 6.0),
+            ],
+            1e-12,
+            "the capped trace",
+        );
+        let trace = found.truncation.expect("capped thermal trace");
+        assert_eq!(trace.beta, std::f64::consts::LN_2);
+        assert_eq!(trace.kept_states, 2);
+        assert!(trace.capped);
+        assert!(trace.emin.abs() < 1e-12);
+        assert!((trace.z_kept - 1.5).abs() < 1e-12);
+        assert!(trace.omitted_bound > 0.0);
+        assert!((found.kinetic - 4.0 / 3.0).abs() < 1e-12);
+        assert!((found.drude.regular - 1.0 / 6.0).abs() < 1e-12);
+        assert!(found.drude.degenerate.abs() < 1e-12);
+        assert!(found.residual.abs() < 1e-12);
     }
 
     /// At zero temperature the Drude weight is the curvature of the
@@ -1040,14 +953,14 @@ mod tests {
         );
         let opts = ConductivityOpts {
             eigensolver: EigensolverOpts {
-                shard: Some(Shard::new(0, 2)),
+                max_basis: 0,
                 ..EigensolverOpts::default()
             },
             ..ConductivityOpts::default()
         };
         assert_eq!(
             told(at(1.0, &opts)),
-            "conductivity: the Lanczos options name the shard 0 of 2; every block is taken"
+            "lanczos: a Krylov dimension of 0 for 1 eigenpairs"
         );
 
         // a current that leaves the block, a kinetic operator that is not Hermitian
