@@ -44,60 +44,6 @@ pub(crate) enum Transform<'a> {
     Dense(&'a DenseMat),
 }
 
-impl Projection {
-    /// Bytes charged for the lookup tables before they are built. The
-    /// dense transform is borrowed, and the marks used to check an
-    /// operator on a structured block are charged by its caller.
-    pub(crate) fn lookup_bytes(&self) -> Option<usize> {
-        let rows = self.from().len();
-        let (per_row, orbits) = match self.kind() {
-            Kind::Orbits(basis) => (3 * size_of::<u32>() + size_of::<i8>(), basis.orbits.len()),
-            Kind::Orbits2(basis) => (size_of::<u32>() + size_of::<Complex>(), basis.orbits.len()),
-            Kind::Images(_) => return rows.checked_mul(size_of::<u32>()),
-            Kind::Dense(_) | Kind::Empty => return Some(0),
-        };
-        rows.checked_mul(per_row)?
-            .checked_add(orbits.checked_mul(size_of::<Vec<u32>>())?)
-    }
-}
-
-impl BlockBasis {
-    /// Borrow the transform without generating a dense matrix. Standalone
-    /// transforms use the default budget for the lazy lookup tables.
-    fn transform(&self) -> Result<Transform<'_>, Error> {
-        let rows = self.sector().len();
-        let BlockBasis::Projected(projection) = self else {
-            check_block(self, "BlockBasis")?;
-            return Ok(Transform::Fock(rows));
-        };
-        ensure(
-            projection.lookup_bytes().unwrap_or(usize::MAX),
-            DENSE_BUDGET,
-        )?;
-        Ok(match projection.kind() {
-            Kind::Orbits(basis) => Transform::Orbits(basis, rows),
-            Kind::Orbits2(basis) => Transform::Orbits2(basis, rows),
-            Kind::Images(basis) => Transform::Images(basis),
-            Kind::Dense(matrix) => Transform::Dense(matrix),
-            Kind::Empty => {
-                return Err(Error::InvalidInput(
-                    "BlockBasis: the block holds no state".to_owned(),
-                ));
-            }
-        })
-    }
-
-    /// Lift a block vector to the states of its sector, `T x`.
-    pub(crate) fn lift(&self, x: &[Complex]) -> Result<Vec<Complex>, Error> {
-        self.transform()?.lift(x)
-    }
-
-    /// Restrict a sector vector to the block, `T^dag z`.
-    pub(crate) fn restrict(&self, z: &[Complex]) -> Result<Vec<Complex>, Error> {
-        self.transform()?.restrict(z)
-    }
-}
-
 impl Transform<'_> {
     /// Number of columns of the transform.
     pub(crate) fn dim(&self) -> usize {
@@ -220,6 +166,60 @@ impl Transform<'_> {
             Transform::Images(basis) => restrict_images(basis, PARALLEL_ROWS, z),
             Transform::Dense(transform) => restrict_transformed(transform, total, PARALLEL_ROWS, z),
         })
+    }
+}
+
+impl Projection {
+    /// Bytes charged for the lookup tables before they are built. The
+    /// dense transform is borrowed, and the marks used to check an
+    /// operator on a structured block are charged by its caller.
+    pub(crate) fn lookup_bytes(&self) -> Option<usize> {
+        let rows = self.from().len();
+        let (per_row, orbits) = match self.kind() {
+            Kind::Orbits(basis) => (3 * size_of::<u32>() + size_of::<i8>(), basis.orbits.len()),
+            Kind::Orbits2(basis) => (size_of::<u32>() + size_of::<Complex>(), basis.orbits.len()),
+            Kind::Images(_) => return rows.checked_mul(size_of::<u32>()),
+            Kind::Dense(_) | Kind::Empty => return Some(0),
+        };
+        rows.checked_mul(per_row)?
+            .checked_add(orbits.checked_mul(size_of::<Vec<u32>>())?)
+    }
+}
+
+impl BlockBasis {
+    /// Borrow the transform without generating a dense matrix. Standalone
+    /// transforms use the default budget for the lazy lookup tables.
+    fn transform(&self) -> Result<Transform<'_>, Error> {
+        let rows = self.sector().len();
+        let BlockBasis::Projected(projection) = self else {
+            check_block(self, "BlockBasis")?;
+            return Ok(Transform::Fock(rows));
+        };
+        ensure(
+            projection.lookup_bytes().unwrap_or(usize::MAX),
+            DENSE_BUDGET,
+        )?;
+        Ok(match projection.kind() {
+            Kind::Orbits(basis) => Transform::Orbits(basis, rows),
+            Kind::Orbits2(basis) => Transform::Orbits2(basis, rows),
+            Kind::Images(basis) => Transform::Images(basis),
+            Kind::Dense(matrix) => Transform::Dense(matrix),
+            Kind::Empty => {
+                return Err(Error::InvalidInput(
+                    "BlockBasis: the block holds no state".to_owned(),
+                ));
+            }
+        })
+    }
+
+    /// Lift a block vector to the states of its sector, `T x`.
+    pub(crate) fn lift(&self, x: &[Complex]) -> Result<Vec<Complex>, Error> {
+        self.transform()?.lift(x)
+    }
+
+    /// Restrict a sector vector to the block, `T^dag z`.
+    pub(crate) fn restrict(&self, z: &[Complex]) -> Result<Vec<Complex>, Error> {
+        self.transform()?.restrict(z)
     }
 }
 

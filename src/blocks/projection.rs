@@ -263,14 +263,6 @@ impl Projection {
     }
 }
 
-/// The error of the dense form of an empty projection, for the `method`
-/// of `Projection` that was asked for it.
-fn without_column(method: &str) -> Error {
-    Error::InvalidInput(format!(
-        "Projection::{method}: the projection holds no column"
-    ))
-}
-
 impl Clone for Projection {
     /// The sector and the data are copied, the dense form kept is not:
     /// a clone generates it again when asked for.
@@ -338,6 +330,14 @@ impl PartialEq for Projection {
                 _ => false,
             }
     }
+}
+
+/// The error of the dense form of an empty projection, for the `method`
+/// of `Projection` that was asked for it.
+fn without_column(method: &str) -> Error {
+    Error::InvalidInput(format!(
+        "Projection::{method}: the projection holds no column"
+    ))
 }
 
 #[cfg(test)]
