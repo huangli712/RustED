@@ -16,6 +16,7 @@ mod estimate;
 mod jump;
 mod parts;
 mod path;
+mod stratified;
 mod types;
 
 pub use call::{DynamicsLowOpts, DynamicsTerminator, DynamicsZeroOpts};
@@ -41,3 +42,4 @@ pub(crate) use engine::start_spectra;
 pub(crate) use jump::jump_of;
 pub(crate) use parts::{distinct, splice};
 pub(crate) use path::{path, sample_peak};
+pub(crate) use stratified::{stratified, stratum_totals};

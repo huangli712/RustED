@@ -8,6 +8,7 @@
 //
 
 use std::f64::consts::TAU;
+
 use std::mem::size_of;
 
 use fir::complex::Complex;
@@ -18,10 +19,11 @@ use fir::linalg::slice_normalize;
 use fir::parallel::{available_threads, try_map_items};
 use fir::rng::mix_seed;
 
-use crate::basis::Space;
+use crate::assembly::Action;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::ops::{Action, Expr};
+use crate::hilbert::Space;
+use crate::operators::Expr;
 use crate::sampling::types::{Held, Limits};
 
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};

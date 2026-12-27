@@ -12,11 +12,11 @@ use fir::complex::Complex;
 
 use fir::linalg::slice_dotc;
 
-use crate::basis::Space;
+use crate::assembly::Action;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::ops::{Action, Expr};
-
+use crate::hilbert::Space;
+use crate::operators::Expr;
 use crate::sampling::Call;
 use crate::sampling::types::Held;
 

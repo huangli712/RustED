@@ -11,8 +11,7 @@ use fir::complex::Complex;
 
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::ops::Expr;
-
+use crate::operators::Expr;
 use crate::sampling::Call;
 use crate::sampling::jump::{Jump, Places};
 use crate::sampling::types::Held;
@@ -130,14 +129,13 @@ mod tests {
 
     use fir::linalg::slice_dotc;
 
-    use crate::basis::{Charge, Sector};
-    use crate::ops::Action;
+    use crate::assembly::Action;
+    use crate::hilbert::{Charge, Sector};
     use crate::sampling::DynamicsTerminator;
 
+    use super::super::continued::{continued, effective};
     use crate::krylov::tridiagonalize;
     use crate::testing::{chain, ground_states, sz};
-
-    use super::super::continued::{continued, effective};
 
     #[test]
     fn the_continued_fraction_and_its_terminator() {

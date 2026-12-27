@@ -7,14 +7,13 @@
 //           what the engine reads of the options
 //
 
-use crate::basis::Space;
+use crate::hilbert::Space;
 use crate::krylov::EigensolverOpts;
 use crate::lineshape::Broadening;
-use crate::ops::Expr;
+use crate::operators::Expr;
+use crate::sampling::types::Limits;
 
 use crate::budget::VECTOR_BUDGET;
-
-use crate::sampling::types::Limits;
 
 /// The terminator of the continued fraction of a diagonal spectrum.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

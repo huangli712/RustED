@@ -10,8 +10,8 @@ use std::mem::size_of;
 
 use fir::complex::Complex;
 
+use crate::assembly::Action;
 use crate::error::Error;
-use crate::ops::Action;
 
 use crate::budget::EIGH_COPIES;
 

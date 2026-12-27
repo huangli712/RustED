@@ -223,14 +223,14 @@ mod tests {
 
     use fir::math::iomega;
 
-    use crate::basis::{Factor, FactorId, Space, Spin};
     use crate::dmft::types::DmftOpts;
+    use crate::hilbert::{Factor, FactorId, Space, Spin};
     use crate::impurity::{FullSpectrumSolver, SolverMode};
-    use crate::ops::{Elem, Expr};
+    use crate::operators::{Elem, Expr};
 
     use crate::dmft::mixing::least_squares;
     use crate::impurity::dyson;
-    use crate::ops::constant;
+    use crate::operators::constant;
 
     /// The solver of one mode without interaction and without bath:
     /// `G = (i omega + mu - Delta)^{-1}`, whatever the bath.
