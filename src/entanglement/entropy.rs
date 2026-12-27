@@ -113,10 +113,10 @@ mod tests {
 
     use crate::blocks::BlockBasis;
     use crate::dense::MatrixExt;
-    use crate::diagonalization::{BlockSpectrum, DiagOpts};
+    use crate::diagonalization::{BlockSpectrum, DiagonalizationOpts};
     use crate::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin, State};
     use crate::krylov::EigensolverOpts;
-    use crate::models::{Exchange, Hopping, Lattice};
+    use crate::models::{Hopping, Lattice, ShellExchange};
     use crate::operators::{Elem, Expr};
     use crate::symmetry::Translation;
     use crate::thermal::ThermalState;
@@ -189,7 +189,7 @@ mod tests {
                 &model.hamiltonian,
                 &model.space,
                 &[BlockBasis::Fock(sector)],
-                &DiagOpts::default(),
+                &DiagonalizationOpts::default(),
             )
             .expect("diagonalize");
             let block = &diagonalized.blocks()[0];
@@ -330,7 +330,7 @@ mod tests {
             &h,
             &space,
             &[BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"))],
-            &DiagOpts::default(),
+            &DiagonalizationOpts::default(),
         )
         .expect("diagonalize");
         let thermal = ThermalState::new(diagonalized, beta).expect("thermal state");
@@ -495,7 +495,7 @@ mod tests {
             &model.hamiltonian,
             &model.space,
             &[BlockBasis::Fock(sector)],
-            &DiagOpts::default(),
+            &DiagonalizationOpts::default(),
         )
         .expect("diagonalize");
         let block = &diagonalized.blocks()[0];
@@ -607,7 +607,7 @@ mod tests {
             &model.hamiltonian,
             &model.space,
             &blocks,
-            &DiagOpts::default(),
+            &DiagonalizationOpts::default(),
         )
         .expect("diagonalize");
         let thermal = ThermalState::new(diagonalized, beta).expect("thermal state");
@@ -848,7 +848,7 @@ mod tests {
     fn the_entropy_of_half_the_ring_of_sixteen_spins() {
         let sites = 16;
         let lattice = Lattice::chain(sites, true).expect("the ring");
-        let exchange = Exchange {
+        let exchange = ShellExchange {
             j: vec![1.0],
             delta: vec![1.0],
             dm: vec![0.0],
