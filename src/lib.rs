@@ -50,7 +50,7 @@
 //!   functions of the second and the third order (`nonlinear_response`)
 //!   and the harmonics of a current under a Peierls pulse (`hhg`)
 //! * solve an impurity problem at finite temperature using low eigenpairs
-//!   from Lanczos or Davidson and Arnoldi resolvents (`LanczosSolver`)
+//!   from Lanczos or Davidson and Arnoldi resolvents (`LowEnergySolver`)
 //!
 //! Public items are reached through their modules, for instance
 //! `rusted::operators::Expr`, `rusted::assembly::TransitionTable` and
@@ -61,20 +61,21 @@
 //! * The domain: `hilbert` defines the factors and Fock sectors, `atomic`
 //!   the shell algebra and data, `bath` the bath discretizations,
 //!   `lineshape` the line profiles and `blocks` the projected bases and
-//!   their vector transforms.
+//!   their decompositions and vector transforms.
 //!   `operators` defines expressions and their algebra; `assembly` applies
 //!   them to states and constructs transition tables and block matrices.
 //!   `models` builds Hamiltonians and lattices, `symmetry` resolves the
 //!   symmetries of a Hamiltonian into blocks.
 //! * The solvers: `krylov` provides iterative eigensolvers, resolvents,
 //!   propagators and workspace checks, `diagonalization` full and partial
-//!   block spectra, and `sampling` start vectors, admission, shards and statistics.
+//!   block spectra, block sharding and global thermal retention, and
+//!   `sampling` start vectors, admission, sample shards and statistics.
 //! * States and evolution: `thermal` builds thermal states and estimates
 //!   thermodynamic quantities, `entanglement` computes reduced density
 //!   matrices and entropies, and `realtime` propagates states and operators
 //!   and evaluates two-time correlations.
 //! * Spectra and observables: the internal `spectral` module provides
-//!   transition links, thermal weights and Lehmann kernels. `greens`
+//!   frequency grids, transition links, weights and Lehmann kernels. `greens`
 //!   computes single-particle Green's functions, `correlation` multi-time,
 //!   multi-particle, spin and out-of-time-order correlations, `response`
 //!   susceptibilities and linear and nonlinear responses, `dynamics`
