@@ -14,7 +14,7 @@
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 use rusted::hilbert::{Factor, FactorId, Space, Spin};
-use rusted::impurity::{BathMethod, ImpurityInput, LanczosSolver};
+use rusted::impurity::{BathMethod, ImpurityInput, LowEnergySolver};
 use rusted::krylov::EigensolverOpts;
 use rusted::operators::{Elem, Expr};
 
@@ -73,7 +73,7 @@ fn twelve_bath_levels_are_solved() {
     };
     // the budgets of the dense allocations, 32 GiB for the basis
     let budget = 32 << 30;
-    let solver = LanczosSolver {
+    let solver = LowEnergySolver {
         max_states: 1 << 18,
         krylov: 512,
         budget,

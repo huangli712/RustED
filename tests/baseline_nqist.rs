@@ -296,7 +296,7 @@ fn the_atomic_spectral_function_is_two_lorentzians() {
         channels: vec![(FactorId::new(0), FactorId::new(0))],
         ..LehmannOpts::default()
     };
-    let lehmann = lehmann_single(&state, opts.clone()).expect("the representation");
+    let lehmann = lehmann_single(&state, opts).expect("the representation");
     let eta = 0.05;
     let lorentzian = |x: f64| eta / (std::f64::consts::PI * (x * x + eta * eta));
     for (omega, want) in [
@@ -307,7 +307,7 @@ fn the_atomic_spectral_function_is_two_lorentzians() {
         (3.0, lorentzian(2.0) * 0.5 + lorentzian(4.0) * 0.5),
     ] {
         let found = lehmann
-            .term_list(0, 0, &opts)
+            .term_list(0, 0, &Default::default())
             .expect("the terms")
             .spectral_function(&[omega], eta)
             .expect("the spectral function")[0];

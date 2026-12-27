@@ -316,7 +316,7 @@ fn heisenberg_l26_lowest() {
         std::slice::from_ref(&block),
         &EigensolverOpts {
             n_eigen: 1,
-            max_iter: 300,
+            max_basis: 300,
             budget: 5 << 30,
             max_restarts: 100,
             ..options()
@@ -351,7 +351,7 @@ fn heisenberg_l26_thermal() {
         2,
         &EigensolverOpts {
             n_eigen: 1,
-            max_iter: 300,
+            max_basis: 300,
             budget: 4 << 30,
             ..options()
         },
@@ -557,7 +557,7 @@ fn hubbard_l14_lowest() {
         std::slice::from_ref(&block),
         &EigensolverOpts {
             n_eigen: 1,
-            max_iter: 300,
+            max_basis: 300,
             budget: 5 << 30,
             max_restarts: 100,
             ..options()
@@ -1017,7 +1017,7 @@ fn su2_l8_block() {
         std::slice::from_ref(block),
         &EigensolverOpts {
             n_eigen: 1,
-            max_iter: 300,
+            max_basis: 300,
             budget: 5 << 30,
             ..options()
         },

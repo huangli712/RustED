@@ -162,6 +162,9 @@ the allowances they are given; the representation itself is not public.
    columns 0, 2 and 1, the matrix gives exactly `0` and the rows
    exactly `1`. A product equal to the dense block bit for bit is
    promised for the table path alone.
+ * Assembly, leakage checks and automatic partitioning use compensated
+   sums before deciding whether a matrix element vanishes. For example,
+   `1e16 + 1 - 1e16` at one source and target contributes exactly `1`.
  * The leak rule is the one of `Expr::transitions`: the applications of
    all the terms summed per state and target state, a pair whose sum
    does not vanish is a leak. The Hermiticity check is the one of
@@ -191,6 +194,16 @@ the allowances they are given; the representation itself is not public.
 
 ## Structural projections
 
+`BlockDecomposition` checks distinct parents for overlap and projections
+of a shared sector for mutual orthogonality. A restricted trace does not
+require all states of the space. An intermediate-state sum instead needs
+all components of the operator image. `Diagonalized::connected` checks
+that condition. Merely counting states of the parents is insufficient.
+`diagonalize_lowest` also supports separate searches on overlapping
+projections; do not sum those as a single ensemble.
+`diagonalize` computes compressions: use `check_block_invariance` when
+interpreting the supplied blocks as symmetries of the Hamiltonian.
+
 A `BlockBasis::Projected` holds a `Projection` of a sector onto the
 subspace of a symmetry: `from`, the projected sector, and a transform
 `T` whose columns are the projected basis vectors in the Fock basis of
@@ -205,7 +218,8 @@ panic on a shape with a zero, and so does `Csr::to_dense` for a matrix
 without a row or a column.
 
  * `Z2::projection(parity)` and `Translation::projection(momentum)` give
-   the structured form, `Kind::Orbits` and `Kind::Images` of the crate;
+   the structured forms `ProjectionRepr::Images` and
+   `ProjectionRepr::Orbits`, respectively;
    `Z2::dense_projection` and `Translation::dense_projection` are
    `projection(..)?.into_dense()`, the dense transform of the same
    matrix. `Z2::projection` gives the dense one, once the budget is
@@ -305,6 +319,13 @@ With `c` any fermionic operator and `beta` the inverse temperature:
   as `t^+`.
 * The Lehmann sums shift the energies by the ground-state energy
   before exponentiating.
+* Matsubara requests require finite `beta > 0`, indices in the closed
+  interval `[-2^52, 2^52]` and finite frequencies. This includes combined
+  indices of higher-order transforms. An infinite-temperature state is
+  valid for static quantities, not for Matsubara transforms.
+* `spectral_function` returns the real part of a channel of the Hermitian
+  spectral matrix. For complex hopping, this need not be the negative
+  imaginary part of the retarded entry divided by pi.
 
 ## Masked thermal weights
 
@@ -315,7 +336,8 @@ removed, `emin`, `Z_shift`, the other weights and the diagonalization
 stay, and so do the intermediate states and the energies of the
 propagation). The returned `TruncatedThermal { state, omitted }` reports
 `omitted`, the sum of the masked weights over the `Z_shift` before the
-masking. A cutoff of zero masks nothing and the evaluations are then
+masking, including all earlier cuts. A cutoff of zero adds no mask;
+the evaluations are then
 those of the state itself, bit for bit; a cutoff outside `[0, 1)` or one
 that would mask every state is refused.
 
@@ -380,36 +402,20 @@ channels of `LehmannLowOpts::channels` over the low states
 `LowEnergyGreen { green, bound, emin, z_kept, capped }`, `green` a
 `SingleParticleGreen` whose evaluations are those of any other.
 
-The kept states are the origins of the trace, the rows of every kernel:
-the density matrix is cut to them and normalized by `Z_K`. An
-intermediate state of the block the image `c^dag|s>` of a kept state
-`s` lands in is kept exactly when the enumeration kept it; one above the
-kept states is reached through the Krylov space of that image beside its
-components on the kept ones, at most `opts.krylov` vectors, and stands
-as a column masked, as `ThermalState::truncate` masks a state: `tau`
-weighs it by the origin alone, `imfreq` by both ends, its own weight
-taken at its Ritz energy, and `retarded`, `spectral_function` and
-`moment` by the origin alone. An image whose remainder beside the kept
-states is below `1e-8` of it in norm adds no Krylov state.
+The retained states are the origins of the trace, normalized by `Z_K`.
+They do not limit the space of intermediate states. Build both images
+`c^dag |s>` and `c |s>` from each retained state. A transition with both
+ends retained occurs once. In the orthogonal complement, the Krylov
+states of the addition channel supply masked columns and those of the
+removal channel supply masked rows. This preserves the anticommutator
+and the spectral moments when the empty state has negligible thermal
+weight. Imaginary time still uses only unmasked origins, as above.
 
-A pair of the representation is one per block of origin, block reached
-and first operator of its channels, so that the Krylov states of an
-image serve the channels of that operator alone and no kernel carries
-the zeros of another. The kernels count against `opts.budget` with the
-Krylov bases and their working vectors, as `FtlmOpts::budget`; the
-jumps of the creation operators and the Hamiltonians of the blocks are
-charged to the dense budget.
-
-The kept states are those the enumeration kept: when it splits a
-degenerate level the member kept is its choice, and the representation
-is that of the kept states, not of the level; `bound` is the estimate
-of `diagonalize_thermal`, conditional on whole levels. With every state
-kept the representation is `lehmann_single` within `1e-12`. With the
-lowest twelve states of the Hubbard ring of three sites under a
-site-dependent potential, where no level is degenerate, it is the dense
-reference within `1e-9` over a complete Krylov space, and the distance
-to the reference is `0.06`, `9e-4` and `4e-5` over two, four and six
-vectors.
+The low kernels and their working vectors count against `opts.budget`.
+`opts.krylov` limits each Krylov basis separately. The omitted-weight
+estimate describes the thermal trace, not the accuracy of this Krylov
+approximation. A hard cap can split a degenerate level; the trace then
+uses the particular states retained.
 
 ## Retarded response
 
@@ -968,18 +974,15 @@ of one `Space`; a core hole is one electron less in the core shell.
    them since 2026-12-22; `xas_transient` broadens
    Lorentzian alone, its amplitude carrying the resolvent at the width
    of the broadening.
-* `XasOpts` and `RixsOpts` hold a `width`. `LineWidth::Constant` gives
-  every line the width of the broadening; `LineWidth::Table` holds pairs
-  `(energy, half width)` and makes every line a Lorentzian of the half
-  width interpolated linearly between the points at the position of the
-  line, the photon energy of the absorption or the energy loss of the
-  scattering, and held at the ends of the table. The table goes with
-  `Broadening::Lorentzian` alone; it is not empty, its energies are
-  finite and ascend strictly and its half widths are finite and
-  positive. The half width `gamma_h` of the core hole stays. The method
-   `width` of the two types sets it; `xas_lanczos` takes a table with
-   the half width at the energy of every point of its grid,
-   `xas_transient` refuses one.
+* `LineWidth::Constant` gives every line the width of the broadening.
+  `LineWidth::AtLinePosition` samples a table at the energy of the
+  absorption line in `xas` and `xas_vibronic`, or the energy loss in
+  RIXS. `LineWidth::AtObservationFrequency` sets the imaginary shift at
+  each observation frequency in `xas_lanczos`. These are different
+  models. Interchanging them is rejected, and `xas_transient` accepts
+  neither table. Both use a Lorentzian with positive finite half widths
+  linearly interpolated on strictly increasing finite energies and held
+  at the endpoints. The core-hole half width `gamma_h` is separate.
 * A `FrameRotation` turns the local coordinate axes of the ion: a matrix
   whose columns are the local axes in the laboratory frame, a vector `v`
   of the laboratory reading `r^T v` in the local frame.
@@ -1118,7 +1121,7 @@ weight at `+-tau_max` alone. Both use the same even window `g`:
   and `f^W` drifts.
 
 The blocks of `OperatorEvolution::piecewise` (`src/realtime/evolution.rs`,
-`block_layout.rs`) are Fock sectors or the projected blocks of `build_blocks`,
+`src/blocks/layout.rs`) are Fock sectors or projections from `build_blocks`,
 the parents of which are disjoint: the evolution runs on the union of the
 parents, the whole space or the sectors kept, and the thermal state is
 the one of the blocks given. With Fock blocks alone the operators are
@@ -1286,24 +1289,31 @@ every kept pair is the true one, against the product of the block as
 Davidson one of `opts.method`, under the budgets of `Krylov budgets and
 thick restart`.
 
-A probe of the lowest state `E_p^0` of every block gives `E_ref`, their
-minimum. A block is skipped as a whole when
-`D_p e^{-beta (E_p^0 - E_ref)}` is at most `cutoff Z_K`, `Z_K` the shifted
-partition function of the states kept so far, and the enumeration ends
-when the omitted weight is at most `cutoff Z_K`: `(D_p - k_p) e^{-beta
-(E_p,last - E_ref)}` in the block under enumeration, the whole weight of
-the blocks not entered. The weight of a block is one exponential, so that
-it does not underflow before its states one by one do. The first state of
-an entered block is always kept, the other ones count against
-`max_states`; the blocks are taken in the order they are listed, and the
-blocks without a kept state are reported with the lowest eigenvalue of
-their probe. Every state of normalized weight above `cutoff` is then
-kept and the omitted weight is at most `bound Z_K`, `bound = sum_p b_p /
-Z_K`: a conditional estimate, since a state orthogonal to the starts of
-the searches is not found when a search ends before the space is
-complete, and no start can be given. `ThermalSpectrum::expectation` changes
-by at most `2 max_n |<n|O|n>| bound / (1 + bound)` against the full
-thermal average.
+Probe every block for its lowest energy. Their minimum is `E_ref`.
+Merge the ascending sequences of eigenpairs by energy, advancing only
+one block after each selection. The order of the returned blocks stays
+that of the input. `max_states` limits the entire trace; a limit below
+the number of blocks sharing the ground level is refused.
+
+With `k_p` states retained out of `D_p`, the omitted shifted weight of
+block `p` is bounded by `(D_p - k_p) exp(-beta (E_p - E_ref))`. Use the
+next probe for `E_p`, or the last retained level when the state limit
+prevents another search. Stop at a level boundary once the **sum** over
+blocks is at most `cutoff Z_K`. A zero cutoff disables this stop, even
+when individual weights underflow. `capped` reports that the state
+limit stopped the search. This includes a small tail when the end of a
+degenerate level is not established. `bound` is the estimated omitted
+weight divided by the retained shifted partition function `Z_K`. It is
+conditional on finding the lowest remaining state in each search, not
+a certificate. Under this
+condition the error of `ThermalSpectrum::expectation` is at most
+`2 max_n |<n|O|n>| bound / (1 + bound)`.
+
+`ThermalTruncation` records `beta`, `emin`, `z_kept`, `omitted_bound`,
+`kept_states` and `capped`. Reweight the retained states and the missing
+levels separately for each requested inverse temperature. Storing energy
+bounds instead of tiny weights avoids losing a tail to underflow at one
+temperature before evaluating it at another.
 
 ## Dense Hermitian eigendecomposition
 
@@ -1345,7 +1355,7 @@ place of the default 2 GiB.
 
 `EigensolverOpts` carries what a search may hold: `budget`, the bytes of
 the vectors the solver holds at one time (`VECTOR_BUDGET`, 10 GiB, by
-default); `max_iter`, the largest Krylov dimension of a pass; and
+default); `max_basis`, the largest Krylov dimension of a pass; and
 `max_restarts`, the largest number of thick restarts of a pass (`1000`
 by default). A vector over a space of `dim` states is `16 dim` bytes.
 
@@ -1363,8 +1373,8 @@ sampled estimates, its largest cases keeping there a basis of fifteen to
 eighteen vectors with a peak resident memory under 8 GiB.
 
  * The capacity is the number of vectors the budget holds. A basis of
-   `max_iter` vectors is kept whole, with the `n_eigen` Ritz vectors and
-   three working ones, when `max_iter + n_eigen + 3` fits: the search
+   `max_basis` vectors is kept whole with the `n_eigen` Ritz vectors and
+   three working ones, when `max_basis + n_eigen + 3` fits: the search
    is then the Lanczos method with full reorthogonalization, without a
    restart, its Ritz pairs screened by the Sturm count, as before this
    change. Otherwise the budget holds the basis down, to the largest
@@ -1416,8 +1426,8 @@ eighteen vectors with a peak resident memory under 8 GiB.
 `davidson(dim, matvec, diagonal, opts)` is the block Davidson method for
 the lowest eigenpairs of a Hermitian operator given by its product and
 its diagonal. `EigensolverOpts` selects it for the entries of the spectrum
-with `method: EigenMethod::Davidson` and tunes it with `block`, the
-number of correction vectors of a round (`DEFAULT_BLOCK`, `1`, by
+with `method: EigenMethod::Davidson`. The `davidson_block_size` sets
+`block`, the maximum number of correction vectors per round (one by
 default). `lanczos` refuses the method, which needs the diagonal.
 
  * A round adds to the orthonormal subspace `V` the Jacobi corrections
@@ -1449,7 +1459,7 @@ default). `lanczos` refuses the method, which needs the diagonal.
    image per subspace vector, with the smallest subspace `n_eigen +
    block`; the `Error::CapacityExceeded` of the main pass and of the
    verification pass is raised before their initial blocks. The
-   subspace holds at most `max_iter` vectors when the budget holds
+   subspace holds at most `max_basis` vectors when the budget holds
    them; otherwise it restarts once full, keeping `k(m)` Ritz vectors
    through temporary slots, at most `max_restarts` times.
  * `iterations` counts the products of both passes, as for the Lanczos
@@ -1766,8 +1776,9 @@ image.
    `stabilizer(a)`, `holds(a, kx, ky)`, `dimension(kx, ky)` and
    `image_x` and `image_y`, with the amplitude of the image, tell the
    structure; `projection(kx, ky)` gives the structured projection
-   `Kind::Orbits2` and `dense_projection` its dense form, refused for a
-   momentum without an orbit as `Translation::dense_projection` is.
+   `ProjectionRepr::Orbits2`. Like `Translation::dense_projection`,
+   `dense_projection` returns its dense form and rejects a momentum
+   without an orbit.
  * On the block the operator acts as on the momentum blocks of
    `Translation`, through `Action::Orbits2`: a vector is lifted by
    scattering the coefficient of a state into the column of its orbit,
@@ -2001,9 +2012,8 @@ over every block, `|psi_b r> = e^{-beta (H - E_ref) / 2} |b r>` and
    in it. A block on the free path runs the recurrence on `P H P`, the
    same product in its two passes: an approximation of the same kind as
    in `ftlm`, with no claim of exactness.
- * A shard in `LtlmOpts.eigensolver` is refused when the low states are
-   enumerated, since the enumeration couples the blocks through `E_ref`
-   and its rules: a shard of it is no piece of the whole. An observable
+ * The exact low-state correction uses all the supplied blocks at once.
+   `LtlmOpts.eigensolver` cannot select a shard. An observable
    that is not Hermitian on a block or leaves it is refused with
    `Error::InvalidInput`, the cause in the message.
 
@@ -2050,13 +2060,13 @@ start vector, `(theta_j, w_j)` its spectral measure and `E_0` the lowest
 
 What `ftlm`, `ftlm_tail`, `ltlm`, `canonical_tpq` and `dynamics_thermal`
 approximate, gathered from the sections above. `SampleEstimate.error`
-and the `error` of `DynamicalSpectrum` are the sampling error alone: none of the
-biases below is in them.
+and `DynamicalSpectrum.sampling_error` describe sampling alone: none
+of the biases below is in them.
 
  * The Krylov truncation. Every exponential, spectral measure and line
    comes from Krylov spaces of at most `krylov` vectors, `200` by
    default in `FtlmOpts`, `LtlmOpts` and `TpqOpts`, `300` in
-   `DynamicsThermalOpts`: exact when that is the dimension of the block
+   `ThermalDynamicsOpts`: exact when that is the dimension of the block
    on the path that keeps the bases, an approximation below, growing
    with the inverse temperature and the spread of the spectrum. A
    start vector of `dynamics_thermal` has two such spaces, one for the
@@ -2092,7 +2102,7 @@ biases below is in them.
  * The blocks. An observable that is not Hermitian on a block or leaves
    it is refused by `ftlm`, `ltlm` and `canonical_tpq`; in
    `dynamics_thermal` the operator `a` must map a block into a block of
-   the list or onto nothing, and a `b` mapping it elsewhere leaves the
+   the list or onto nothing. A `b^dag` mapping it elsewhere leaves the
    denominators of the block alone. The trace runs over the blocks
    given: a sector left out of the list is left out of every estimate.
  * The low states. `ltlm` is exact once every state of a block is a low
@@ -2104,10 +2114,9 @@ biases below is in them.
    threshold is kept as a whole; the standard error of `ftlm_tail`
    covers the sampling alone, and its step function is biased by a
    Krylov dimension below the dimension of the block.
- * The phases. A start vector of `dynamics_thermal` is of random
-   phases: what one adds to a cross correlation has an imaginary part
-   that is zero in the mean alone, and `norm` is the real part of the
-   integral.
+ * The phases. `dynamics_thermal` uses random starts. For a real channel,
+   a single contribution can still be complex. `integrated_weight`
+   reports the real part of the integral.
 
 ## Shards
 
@@ -2116,16 +2125,17 @@ A `Shard` names one of `count` parts of a call, `Shard::index` and
 which refuses `count == 0` and `index >= count`, is the only way to build
 one, no entry checking a shard again. `holds(i)` is `i % count == index`,
 and `Shard::whole()` is the one shard that holds
-everything. A call cut into shards gives the result of the whole call,
-bit for bit, once its parts are put together. Since 2026-12-21 `Shard`
+everything. Merging compatible sampling shards reproduces the complete
+call bit for bit. A thermal search over a subset of blocks instead has
+its own energy reference and stopping rule. Since 2026-12-21 `Shard`
 is `fir::parallel::Shard`, imported from Fir as `Complex` is (`Shard`
 stood at `rusted::shard` before), and `Shard::new` refuses by a panic,
 an `Error::InvalidInput` before.
 
- * By block, through `EigensolverOpts.shard`. `diagonalize_lowest`
-   processes the blocks at the positions `b` of the complete list with
-   `b % count == index`, each one as the call without shards does.
-   `diagonalize_thermal` enumerates the blocks of the shard alone, with
+ * By block, `BlockSearchOpts { eigensolver, shard }` in
+   `diagonalization`. Its `lowest` method searches indices `b` with
+   `b % count == index`, each as in `diagonalize_lowest`. Its `thermal`
+   method enumerates the blocks of this shard alone, with
    their positions in the complete list (the seeds of their start
    vectors come from them), its arrays counted in the order of the
    shard, `skipped` pointing into the blocks returned and `emin` the
@@ -2149,13 +2159,11 @@ an `Error::InvalidInput` before.
    what is wrong: parts that do not agree on the inverse temperatures or
    on the blocks of the input, a shard twice, a number of shard not
    below their count, a start vector outside the list of the blocks or
-   not one of its own shard, a start vector of a block missing (the
-   message names every block and the numbers missing) or met twice,
-   traces without a row of `3 + observables` finite numbers per inverse
-   temperature, and no start vector at all. That the parts come of one
-   Hamiltonian, one set of observables and one seed is for the caller
-   to make sure of. The rows of the reduction are held within the dense
-   budget.
+   not one of its own shard, a start vector missing or met twice,
+   incompatible seeds, budgets or Krylov dimensions, malformed or non-finite
+   trace rows, and no start vector at all. The Hamiltonian and the actual
+   observables must still be the same, which the caller must ensure.
+   The rows of the reduction are held within the dense budget.
  * A shard uses the same operator representations as the whole trace.
    It never spends skipped records on a transition table. If its own
    metadata prevents it from building a required table, the shard returns
@@ -2166,21 +2174,20 @@ an `Error::InvalidInput` before.
 
 ## Dynamical correlation functions
 
-`src/dynamics/state_spectrum.rs` and `src/dynamics/continued.rs` compute
-the spectra of two operators `a` and `b`, the Fourier transform of the
-correlation `<a(t) b^dag>`, on a grid of frequencies, every line
-broadened by the Lorentzian of a half width `broadening` and of unit
-integral; `DynamicalSpectrum { omega, value, error, norm }` holds the spectrum,
-its standard error and its integral. Every entry has its own options:
+`src/dynamics/state_spectrum.rs` and `src/dynamics/continued_fraction.rs`
+compute the spectrum of `<b(t) a>` or, with `b` absent, `<a^dag(t) a>`.
+`DynamicalSpectrum` holds `omega`, `value`, `sampling_error`, the real
+`integrated_weight` and any thermal `truncation` diagnostics. A zero
+sampling error does not bound errors from truncation or Krylov projection.
 `DynamicsZeroOpts` for `dynamics_zero`, with `krylov`, `broadening`,
 `terminator`, `budget` and `eigensolver`; `DynamicsLowOpts` for
 `dynamics_low`, the same with `cutoff` and `max_states`; and
-`DynamicsThermalOpts` for `dynamics_thermal`, with `krylov`,
+`ThermalDynamicsOpts` for `dynamics_thermal`, with `krylov`,
 `broadening`, `samples`, `seed` and `budget`. `broadening` is a
 `Broadening`, the Lorentzian of half width `0.1` by default: every line
 of the spectral measure, of the Ritz states of a cross spectrum and of
-a start vector of `dynamics_thermal` takes that line shape. All bound the Krylov
-space an operator is applied in by `krylov`, the dimension of the block
+a start vector of `dynamics_thermal` takes that line shape. All bound
+the Krylov space by `krylov`, the dimension of the block
 at most, and the memory by `budget`, as `FtlmOpts::budget` does; the
 first two name the `terminator` of a diagonal spectrum, `Open` or
 `SquareRoot`, and carry the options of the low eigenpair searches in
@@ -2194,39 +2201,36 @@ refused with it, the `Open` terminator giving every line shape exactly.
    Hermitian or not, comes from the spectral measure of the Krylov space
    of `a |n>`, the energies those of `H`; with `b` set the cross spectrum
    comes from the resolvent between `b^dag |n>` and `a |n>` across the
-   real axis. The integral of a diagonal spectrum is the norm of
-   `a |n>`.
- * `dynamics_low(.., betas, ..)`: the states kept by
-   `diagonalize_thermal` at the largest inverse temperature, the
-   populations over the kept subspace alone, as `ltlm` counts them, and
-   the energies of the lines those of `H`.
+   real axis. The diagonal integral is the squared norm of `a |n>`.
+ * `dynamics_low(.., betas, ..)` enumerates at the smallest inverse
+   temperature. Each temperature uses its own partition function and
+   omitted-weight estimate over that common set of states.
  * `dynamics_thermal(.., betas, a, b, omega, opts)`: the form of the
    finite-temperature Lanczos method, on stored bases. A start vector
    gives the basis of `|r>` and that of `a |r>` in the block `a` maps
    its block into, and the overlap matrix `M = Q~^dag c Q` through the
-   operator `c`, `b` when it is set and `a` otherwise; the numerator of
+   operator `c`, `b^dag` if supplied and `a` otherwise; the numerator of
    a line carries `e^{-beta (eps_i - s_r)} <r|i> <i|c^dag|j~> <j~| a r>`
    over the Ritz states and the denominator `|<r|i>|^2` times the
    Boltzmann factor. With `b` unset `c` is `a` and the function is the
    self-correlation `<a^dag a>`, real; with `b` set it is the cross
-   correlation `<b a>`, complex: `value` holds both parts, `error` the
-   larger standard error of the two and `norm` the real part of the
-   integral, as in `dynamics_zero`. A `b` mapping a block elsewhere
-   than `a` leaves the denominators of the block alone. No continued
+   correlation `<b a>`, complex. `sampling_error` is the larger standard
+   error of the two parts. `integrated_weight` is the real integral. A
+   `b^dag` mapping the block elsewhere than `a` leaves the denominators
+   of the block alone. No continued
    fraction is closed, the terminator having no counterpart here.
    `dynamics_thermal_part(.., shard)` handles the pairs `(block, start
-   vector)` the shard holds and `dynamics_merge` makes the checks of
-   `ftlm_merge`, the imaginary rows of a start vector included, and the
-   reduction of the whole call. Operator selection counts the full trace's
+   vector)` the shard holds and `dynamics_merge` checks the sampling
+   settings, memory budget, frequency and temperature grids, broadening,
+   block records
+   and both parts of the complex samples. Operator selection counts
    records in all preceding blocks; sample admission counts the records
    actually held. Errors are the stratified Jackknife of `ltlm`, taken
    over the real and the imaginary part alike.
- * Where an operator maps a block: `Sector::leaking` tells the operators
-   mapping the block into itself; otherwise the blocks are tried in
-   ascending order of their sectors with `Expr::transitions`, the first
-   holding the whole image being the target, an empty table meaning a
-   jump to nothing. A target block not among the `blocks` gives
-   `Error::InvalidInput`; a vector that is zero adds nothing.
+ * A target must contain the actual image of the source subspace.
+   Parent-sector membership is not sufficient for a projection. A zero
+   image gives no transition; a nonzero image that cannot be represented
+   by the required target is an error, not a zero contribution.
  * In a cross spectrum the resolvent is not taken once a frequency: the
    other image is projected onto the Krylov basis once, and every
    frequency is the sum of the lines of the Ritz states between the two
@@ -2318,12 +2322,10 @@ part is made of unbroadened lines `(Delta, w)`, gathered in
 
 ## Impurity problem
 
-`impurity_problem(input)` (`src/impurity/problem.rs`) is the impurity of an
-`ImpurityInput` with its bath: `ImpurityProblem` holds the `space`, the
-Hamiltonian `h_int - mu N + bath`, the chain of every impurity mode
-(`baths`, one `ChainBath` per mode or `None` for vanishing hybridization)
-and, for off-diagonal hybridization, a `MatrixStarBath` in `matrix_bath`; the
-impurity modes keep their indices, the bath follows. `BathMethod` is
+`impurity_problem(input)` (`src/impurity/problem.rs`) builds the space,
+`h_int - mu N + bath` and an `ImpurityBath`: `Chains` with one optional
+chain per mode, or `MatrixStar` for the coupled matrix bath. Its mode
+dimension must match the impurity. `BathMethod` is
 `Grid`, the bath discretized on the grid of the input by a non-negative
 least-squares fit of its Matsubara or its imaginary-time data, `Star`,
 the levels given per mode, and `MatrixStar`, the star of an
@@ -2334,23 +2336,26 @@ to `solve_impurity(input, mode)` for default settings, or call
 `solver.solve(input)` for an explicit `ImpuritySolver`. `bethe_dmft` uses
 only the supplied solver throughout its iterations.
 
-`ImpurityOutput` carries `g_iw`, `sigma_iw`, the occupations, the baths,
-`g_omega`, `a_omega` and `sigma_omega` from every solver, and from
-`SolverMode::FullSpectrum` only `lehmann`, the `SingleParticleGreen` of
-every pair of the impurity modes without pruning (`tau` on any grid;
-`imfreq`, `retarded` and the spectral function through `term_list(a, b,
-&LehmannOpts)` with those pairs as the channels), and `thermal`, the
-`ThermalState` of the impurity and its bath, the thermodynamics, `n`, `d`
-and `expectation`: both are `None` from the ground-state and the Lanczos
-solvers.
+Both frequency axes use the actual discrete bath in Dyson's equation.
+For the spectral matrix use `(G^R dagger - G^R) / (2 pi i)`, not the
+imaginary part of each entry. This distinction matters for complex
+hopping. Only the full-spectrum output contains a `SingleParticleGreen`
+and a `ThermalState`. `term_list(a, b, &PoleReductionOpts)` applies
+optional pruning and merging to an already constructed Green function.
 
-## Finite-temperature Lanczos impurity solver
+For Bethe DMFT, `input_delta` is the target before fitting and
+`candidate_delta = t^2 G` the field before mixing. Compare the candidate
+with the target for convergence, then mix these same fields. The bath
+fit residual is a separate diagnostic, `bath_residual`. Low-energy
+reports are carried into the iteration history.
 
-`LanczosSolver` (`src/impurity/lanczos.rs`) is the impurity solver
+## Finite-temperature low-energy impurity solver
+
+`LowEnergySolver` (`src/impurity/low_energy.rs`) is the impurity solver
 for an impurity whose full spectrum is out of reach:
-`solve_impurity(input, SolverMode::Lanczos)` selects its defaults, and
-`solver.solve_with_report(input)` returns the `LanczosReport` beside the
-output. `solver.eigensolver.method` selects Lanczos or Davidson for the
+`solve_impurity(input, SolverMode::LowEnergy)` selects the defaults.
+`solve_with_report` returns a `LowEnergyReport` beside the output.
+`solver.eigensolver.method` selects Lanczos or Davidson for the
 low states, independently of the Arnoldi resolvents. The Matsubara and the
 retarded Green's functions are the sums of the resolvents
 `q(z) = <u | (z - H)^-1 | u'>` of the Hamiltonian between the starts
@@ -2375,31 +2380,10 @@ their cluster of nine levels, the largest sector of 15,876 states. The
 resolvents come here from an Arnoldi factorization with shifted solves,
 where both take the Lanczos recursion.
 
-* The kept states come from `enumerate_by_weight` of
-  `src/diagonalization/thermal_search.rs`: the searches of `Partial thermal spectra`
-  under the rule of the weight alone. A first pass probes the lowest
-  state of every block; `Z_0` is the sum of their shifted weights and
-  `N` their number. The blocks are taken by their lowest state,
-  ascending, and a block of whole weight at most `cutoff Z_0 / N` is
-  left out. In an entered block the states come in ascending order and
-  the first level of shifted weight at most `cutoff Z_0` ends the
-  block: its first state that is not the partner of a state kept, two
-  eigenvalues being of one level within `1e-8 (1 + |E|)`.
-  The lowest state of all is always kept, a level never cut, and the
-  partition function `Z_K` of the kept states is at least
-  `Z_0 (1 - N cutoff)`: a state of normalized weight above
-  `cutoff / (1 - N cutoff)` is kept.
-* `omitted` is the weight owed over `Z_K`: the whole weight of a block
-  left out and `(D_p - k_p)` times the weight of the state that ended
-  an entered block. A conditional estimate, not a certificate, about
-  `cutoff` times the dimension of a block that ends by the rule: the
-  solve reports `2.0e-9` for `1e-9` on the three bath levels per spin
-  of the mean-field loop, `6.7e-8` for `1e-10` on six and `4.4e-6` on
-  eight.
-* `max_states` ends the enumeration where it is reached and leaves out
-  the blocks of the least weight; `capped` tells it and no limit is
-  refused. The default `20` holds the 12 states the three-level model
-  needs at `beta = 15`.
+* The shifted trace follows `Partial thermal spectra`. The same global
+  selection rule is used for the impurity, not a per-state threshold
+  based on the first probe of each sector. `omitted` is the conditional
+  estimate relative to `Z_K`. Raise `max_states` if `capped` is true.
 * A start gives one Arnoldi basis (`arnoldi_resolvent`), of `krylov`
   vectors at most, that solves every frequency; a resolvent is returned
   when its true residual is at most `tolerance` times the norm of its
@@ -2428,13 +2412,6 @@ where both take the Lanczos recursion.
   states, meet the dense diagonalization of the reference script within
   `5.3e-12` in nine minutes and eight, 262,144 states, within
   `3.5e-11` in forty-six minutes.
-* `diagonalize_thermal` is not used: it takes the blocks in the order
-  they are listed, and a block ends only when it is exhausted or the
-  omitted weight over all the blocks is small, so the blocks listed
-  before the relevant ones are enumerated whole. On the star bath of
-  eight levels per spin, the sectors by particle number, a limit of 600
-  states is spent on the 502 states of the blocks `(0, 0)` to `(0, 7)`
-  and 98 of `(1, 2)`: the block of the ground state is never reached.
 
 ## Krylov exponential action
 
@@ -2559,7 +2536,8 @@ is given.
    step, a stride of `0`, a state without one amplitude per state of the
    block.
  * `SpectralQuench::quench_constant` starts from the thermal state at the
-   inverse temperature given: for the state to be the ground state the
+   inverse temperature given. Both Hamiltonians must preserve the supplied
+   projected blocks. For the state to be the ground state the
    weight of the first excited state has to be small, and `60` leaves
    `1.5e-2` of it on the XXZ ring of 8 spins, whose gap is `0.07`. The
    comparisons of the tests agree with the dense evolution to
@@ -2587,10 +2565,10 @@ of times is taken at a time.
    for the recorded times `t_n = n stride dt`, `n >= m`.
  * `TwoTimePair { x, y }` is one correlator: `y` carries a state of
    `blocks[0]`, the block of the state, into the block of its image and
-   `x` carries the image back into `blocks[0]`. The block of the image
-   must be among the other `blocks`, found as `dynamics_zero` finds it:
-   the smallest block whose sector holds the whole image, so with
-   projected blocks list the one block each image lies in. A pair whose
+   `x` carries the image back into `blocks[0]`. Blocks must be mutually
+   orthogonal. Find the image among `blocks` as in `dynamics_zero`:
+   verify the actual image, not just the parent sector. For a single
+   target, supply the block containing the whole image. A pair whose
    `y` annihilates every state is zero, as one whose image `x` carries
    into another block of the list; an image in none of the blocks is
    `Error::InvalidInput`. Pairs sharing `y`, the same reference, share
@@ -2600,27 +2578,29 @@ of times is taken at a time.
    `opts.tau_max` the propagated image is carried back by `x` and read
    against `|psi_n^s>`: the operators are never formed and the cost is
    one propagation per pair of times and per distinct `y`. The operator
-   of a step on a block is built by `Action::on_block` when it is used.
-   `BlockTransition::apply` lifts and restricts through the source and
-   target bases directly.
+   of a step is built within the remaining budget. A transition between
+   projected blocks acts in their coordinates, after the image has been
+   checked against the target subspace.
  * `TwoTimeStart`: `Thermal { h0, beta, samples, seed, krylov }`, the
-   canonical thermal pure quantum states of `canonical_tpq` on the block
-   of the state, one call per start vector with `keep`, at `beta = 0`
-   the Gaussian start vectors themselves; `Low { h0, beta, cutoff,
+   canonical trace over the initial block. Propagate normalized thermal
+   vectors, weighting them by their original squared norms with the
+   energy shifts restored. At `beta = 0` use Gaussian starts. Divide the
+   summed numerator by the summed weight; do not average ratios.
+   `Low { h0, beta, cutoff,
    max_states, eigensolver }`, the low states of `diagonalize_thermal` on a
    Fock sector with their Boltzmann weights over the kept ones, the
    result reporting the `bound` on the omitted weight and whether
    `max_states` capped the enumeration; `States(Vec<(weight, vector)>)`,
    a pure state or a mixture, the weights normalized to sum to one.
+   Vectors must have finite, nonzero norm and are used as supplied.
  * `TwoTimeEvolution { dt, stride, nsteps, times, tau_max, values,
    bound, capped, norm_error }`: `values[pair][n]` holds the
    `TwoTimeEstimate { mean, error }` of the recorded times `m` with
    `n - tau_max <= m <= n`, `correlator(pair, n, m)` reading one and
    `computed(n, m)` telling whether a pair of times is part of the
-   result. The standard error is the spread over the start vectors of
-   `Thermal`, the quadrature sum of those of the real and the imaginary
-   part; it is zero for one start vector and for the other initial
-   states.
+   result. The standard error of `Thermal` accounts for the ratio of
+   weighted sums and combines the two components in quadrature. It is
+   zero for a single sample or a non-stochastic initial state.
  * `evolve_greens(space, steps, blocks, start, modes, dt, stride, opts)`,
    in `src/greens/two_time.rs`, requires fermion modes, as do the tracked
    modes of `OperatorEvolution`, `lehmann_single` and `floquet_green`.
@@ -2639,10 +2619,10 @@ of times is taken at a time.
    `exp_iht` as `StateEvolutionOpts` gives them; the largest time difference in
    recorded steps, every pair by default, a pair of times beyond it not
    part of the result and refused by `correlator`; the budget of the
-   tables of the pairs, of the states kept at the recorded times, of the
-   results and of the working vectors of the propagators together, the
-   `VECTOR_BUDGET` by default, `Error::CapacityExceeded` before the
-   first step.
+   whole call, including the initial ensemble, the tables of the pairs,
+   recorded states, results, step operators and propagation workspace.
+   The default is `VECTOR_BUDGET`; insufficient space is reported as
+   `Error::CapacityExceeded`.
  * Refused, all `Error::InvalidInput` with the name of the function at
    the head of the message: no step, a step or a stride that is not
    usable, steps that are not a whole number of strides, no block, a
@@ -2825,15 +2805,11 @@ and imaginary part, a matrix a column per mode.
 
 `--solver` picks the impurity solver of `rusted dmft`: `spectrum`,
 the default and the full spectrum, `ground`, the zero temperature of
-the ensemble, or `lanczos`, `LanczosSolver` with `--cutoff`,
+the ensemble, or `lanczos`, `LowEnergySolver` with `--cutoff`,
 `--max-states` and `--krylov`, `1e-9`, `20` and `200` by default. By
 `lanczos` four comments end the output, `# lanczos kept`, `# lanczos
 omitted`, `# lanczos capped` and `# lanczos max_residual`, the report
-of the last solve of the loop: the loop reaches a solver through
-`ImpuritySolver::solve`, which carries no report, so the command
-wraps the solver in an adapter that keeps the report of the last
-`solve_with_report`. By `spectrum` the output is that of the
-reference file, unchanged.
+of the last solve of the loop. CLI option names are unchanged.
 
 The presets `siam`, `1v1c` and `2v1c` of `rusted xas` are the models of
 the removed EDRIXS fixtures `spectra_siam`, `spectra_1v1c` and `spectra_2v1c`:
@@ -2857,7 +2833,8 @@ full Kanamori interaction against the density-density one, `--eps-up` and
 `--eps-do` the crystal fields of the single band; `--bath` the bath
 levels `mode:eps:v`, one per entry, the mode `spin * norb + orb`; the
 phonon of `--phonon-nph` levels, at least `2`, of the frequency
-`--phonon-omega`, coupled to the density of the impurity by `--phonon-g`.
+`--phonon-omega`, coupled by `--phonon-g` to the sum of the occupations
+of all impurity modes, not their product.
 Its rows are those of the other models, a column per fermionic mode, and
 `phonon`.
 
@@ -4034,6 +4011,42 @@ aliases for the previous names.
  * Remove `mode` from `ImpurityInput` and change `solve_impurity(&input)`
    to `solve_impurity(&input, mode)`. Calls through the solver trait and
    the signature of `bethe_dmft` are unchanged.
+
+### Spectral and thermal contracts (2026-12-27)
+
+These replacements have no compatibility aliases. The command-line
+solver name `lanczos` is unchanged.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `impurity` | `LanczosSolver` | `LowEnergySolver` |
+| `impurity` | `LanczosReport` | `LowEnergyReport` |
+| `impurity` | `SolverMode::Lanczos` | `SolverMode::LowEnergy` |
+| `dynamics` | `DynamicsThermalOpts` | `ThermalDynamicsOpts` |
+| `DynamicalSpectrum` | `error` | `sampling_error` |
+| `DynamicalSpectrum` | `norm` | `integrated_weight` |
+| `EigensolverOpts` | `max_iter` | `max_basis` |
+| `EigensolverOpts` | `block` | `davidson_block_size` |
+| `DmftStep` | `weiss`, `new_weiss` | `input_delta`, `candidate_delta` |
+| `DmftStep` | `bath` | `bath_residual` |
+
+ * Move `EigensolverOpts.shard` to `diagonalization::BlockSearchOpts`.
+   Call `lowest` or `thermal` on that plan to search a shard. The two
+   free functions still take numerical options and search every block.
+   `PartialSpectrum.shard` records the original indices for level
+   completion. Obtain `ThermalSpectrum` from a search, not a struct
+   literal: its private tails support reweighting at other temperatures.
+ * `ThermalTruncation` accompanies the spectra of `dynamics_low` in
+   temperature order, and finite-temperature `OpticalConductivity`.
+ * Replace `baths` and `matrix_bath` on `ImpurityProblem` and
+   `ImpurityOutput` with `bath: ImpurityBath`. Both `ImpurityOutput`
+   and `DmftStep` expose `low_energy_report` when available.
+ * `LehmannOpts` keeps `channels` and `budget`. Pass `PoleReductionOpts`
+   to `term_list` for `pole_tol`, `coeff_tol` and `thermal_cutoff`.
+   `LehmannTerms::imfreq` and `ThreePoint::imfreq` now return `Result`.
+ * Replace `LineWidth::Table` with `AtLinePosition` for resolved lines
+   or `AtObservationFrequency` for the Lanczos resolvent. The two tables
+   are not interchangeable. Constant half widths remain valid for both.
 
 ## Errors
 

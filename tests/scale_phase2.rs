@@ -445,7 +445,7 @@ fn momentum2d_hubbard_square4x4() {
         &EigensolverOpts {
             tolerance: TOL,
             budget: 4 << 30,
-            max_iter: 300,
+            max_basis: 300,
             max_restarts: 100,
             ..EigensolverOpts::default()
         },
@@ -646,7 +646,7 @@ fn conductivity_hubbard_l12_pi() {
         &EigensolverOpts {
             tolerance: TOL,
             budget: 4 << 30,
-            max_iter: 300,
+            max_basis: 300,
             max_restarts: 100,
             ..EigensolverOpts::default()
         },
@@ -830,8 +830,8 @@ fn dynamics_heisenberg_l26() {
     let spectrum: Vec<f64> = found.value[0].iter().map(|x| x.re).collect();
     println!(
         "{case}: the integral of S(pi, omega) {:.9} +- {:.3e}, its largest {:.6} at omega = {}",
-        found.norm[0].mean,
-        found.norm[0].error,
+        found.integrated_weight[0].mean,
+        found.integrated_weight[0].error,
         spectrum.iter().cloned().fold(f64::MIN, f64::max),
         omega
             .iter()
@@ -840,7 +840,7 @@ fn dynamics_heisenberg_l26() {
             .map_or(f64::NAN, |(x, _)| *x)
     );
     assert!(
-        found.norm[0].mean.is_finite() && spectrum.iter().all(|x| x.is_finite()),
+        found.integrated_weight[0].mean.is_finite() && spectrum.iter().all(|x| x.is_finite()),
         "{case}: the spectrum is not finite"
     );
     finished(case, start);

@@ -80,7 +80,7 @@ fn report<'a>(label: &str, history: &'a [DmftStep]) -> &'a DmftStep {
         "{label}: {} iterations, residual {:.3e}, bath {:.3e}, occupations {:.6}",
         history.len(),
         last.residual,
-        last.bath,
+        last.bath_residual,
         last.occupations
             .iter()
             .map(|n| format!("{n:.6}"))
@@ -127,7 +127,7 @@ fn the_loop_without_interaction_ends_at_the_non_interacting_solution() {
     assert!(history.converged);
     assert!(last.residual <= opts().tolerance, "{}", last.residual);
     // a semicircle on three levels
-    assert!(last.bath < 0.25, "{}", last.bath);
+    assert!(last.bath_residual < 0.25, "{}", last.bath_residual);
     assert!(away < 0.2, "{away}");
 }
 
@@ -177,7 +177,7 @@ fn the_loop_with_a_finite_bath_converges() {
     let last = report("U = 2", &history.steps);
     assert!(history.converged);
     assert!(last.residual <= opts().tolerance, "{}", last.residual);
-    assert!(last.bath < 0.25, "{}", last.bath);
+    assert!(last.bath_residual < 0.25, "{}", last.bath_residual);
     for occupation in &last.occupations {
         assert!((occupation - 0.5).abs() < 1e-6, "{occupation}");
     }

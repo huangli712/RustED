@@ -28,8 +28,8 @@ use rusted::error::Error;
 use rusted::greens::LehmannOpts;
 use rusted::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
 use rusted::impurity::{
-    BathMethod, FullSpectrumSolver, ImpurityInput, ImpurityOutput, ImpuritySolver, LanczosReport,
-    LanczosSolver,
+    BathMethod, FullSpectrumSolver, ImpurityInput, ImpurityOutput, ImpuritySolver, LowEnergyReport,
+    LowEnergySolver,
 };
 use rusted::lineshape::{Broadening, LineWidth};
 use rusted::models::{
@@ -361,12 +361,12 @@ fn impurity_model(args: &[&str]) -> Model {
             let phonon = (nph > 0).then(|| PhononSpec {
                 nph,
                 omega: real_of(args, "--phonon-omega", "1.0"),
-                couplings: vec![PhononCoupling {
-                    ops: (0..2 * ham.norb())
-                        .flat_map(|mode| [(mode, true), (mode, false)])
-                        .collect(),
-                    lambda: real_of(args, "--phonon-g", "0.0"),
-                }],
+                couplings: (0..2 * ham.norb())
+                    .map(|mode| PhononCoupling {
+                        ops: vec![(mode, true), (mode, false)],
+                        lambda: real_of(args, "--phonon-g", "0.0"),
+                    })
+                    .collect(),
             });
             rusted::models::impurity_model(&ham, &levels, phonon.as_ref())
         }
@@ -451,7 +451,7 @@ fn impurity_is_the_library(args: &[&str]) {
         channels: modes.iter().map(|&mode| (mode, mode)).collect(),
         ..LehmannOpts::default()
     };
-    let lehmann = lehmann_single(&state, opts.clone()).expect("the representation");
+    let lehmann = lehmann_single(&state, opts).expect("the representation");
     let taus = linspace(0.0, beta, n_tau);
     let omega = linspace(omega_min, omega_max, n_omega);
     let ns: Vec<i64> = (0..n_iw).map(|n| n as i64).collect();
@@ -467,8 +467,10 @@ fn impurity_is_the_library(args: &[&str]) {
                 .map(|z| z.re)
                 .collect(),
         );
-        let list = lehmann.term_list(a, a, &opts).expect("the terms");
-        on_matsubara.push(list.imfreq(&ns));
+        let list = lehmann
+            .term_list(a, a, &Default::default())
+            .expect("the terms");
+        on_matsubara.push(list.imfreq(&ns).expect("Matsubara grid"));
         spectral.push(
             list.spectral_function(&omega, eta)
                 .expect("the spectral function"),
@@ -1209,8 +1211,8 @@ const LANCZOS: &[&str] = &[
 /// The Lanczos solver behind the trait the loop calls, keeping the
 /// report of its last solve, as the program does.
 struct Reported {
-    solver: LanczosSolver,
-    last: RefCell<Option<LanczosReport>>,
+    solver: LowEnergySolver,
+    last: RefCell<Option<LowEnergyReport>>,
 }
 
 impl ImpuritySolver for Reported {
@@ -1223,7 +1225,7 @@ impl ImpuritySolver for Reported {
 
 /// The loop of `rusted-dmft` on the command line `args` by the library:
 /// the history and, by the Lanczos solver, the report of the last solve.
-fn dmft_library(args: &[&str]) -> (DmftHistory, Option<LanczosReport>) {
+fn dmft_library(args: &[&str]) -> (DmftHistory, Option<LowEnergyReport>) {
     let (u, t, beta) = (
         real_of(args, "--u", "3.0"),
         real_of(args, "--t", "1.0"),
@@ -1299,7 +1301,7 @@ fn dmft_library(args: &[&str]) -> (DmftHistory, Option<LanczosReport>) {
         ),
         "lanczos" => {
             let reported = Reported {
-                solver: LanczosSolver {
+                solver: LowEnergySolver {
                     cutoff: real_of(args, "--cutoff", "1e-9"),
                     max_states: count_of(args, "--max-states", "20"),
                     krylov: count_of(args, "--krylov", "200"),
@@ -1350,7 +1352,7 @@ fn report_of(output: &str) -> (usize, f64, bool, f64) {
 }
 
 /// The output of the program against the report of the last solve.
-fn report_is_the_library(output: &str, report: &LanczosReport, what: &str) {
+fn report_is_the_library(output: &str, report: &LowEnergyReport, what: &str) {
     let found = report_of(output);
     assert_eq!(found.0, report.kept, "{what}: kept");
     close(found.1, report.omitted, &format!("{what}: omitted"));
@@ -1382,7 +1384,7 @@ fn the_dmft_loop_by_lanczos_is_the_library() {
     for (k, (row, step)) in iterations.iter().zip(&history.steps).enumerate() {
         assert_eq!(row[0] as usize, k, "the index");
         close(row[1], step.residual, "the residual of the Weiss field");
-        close(row[2], step.bath, "the residual of the bath");
+        close(row[2], step.bath_residual, "the residual of the bath");
         close_vectors(&row[3..], &step.occupations, "the occupations");
     }
     let line = |name: &str| {

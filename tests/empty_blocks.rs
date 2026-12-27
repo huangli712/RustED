@@ -17,7 +17,7 @@ use fir::complex::Complex;
 use fir::parallel::Shard;
 
 use rusted::blocks::BlockBasis;
-use rusted::dynamics::{DynamicsLowOpts, DynamicsThermalOpts, DynamicsZeroOpts};
+use rusted::dynamics::{DynamicsLowOpts, DynamicsZeroOpts, ThermalDynamicsOpts};
 use rusted::error::Error;
 use rusted::greens::LehmannLowOpts;
 use rusted::hilbert::{Charge, FactorId, Sector};
@@ -106,7 +106,7 @@ fn every_entry_refuses_a_block_without_a_state() {
                 &number,
                 None,
                 &omega,
-                &DynamicsThermalOpts::default(),
+                &ThermalDynamicsOpts::default(),
             ),
             &said("dynamics_thermal"),
         );
@@ -119,7 +119,7 @@ fn every_entry_refuses_a_block_without_a_state() {
                 &number,
                 None,
                 &omega,
-                &DynamicsThermalOpts::default(),
+                &ThermalDynamicsOpts::default(),
                 Shard::whole(),
             ),
             &said("dynamics_thermal_part"),

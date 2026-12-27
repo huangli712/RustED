@@ -16,7 +16,7 @@ use rusted::dmft::DmftOpts;
 use rusted::error::Error;
 use rusted::hilbert::{Factor, FactorId, Space, Spin};
 use rusted::impurity::{
-    BathMethod, FullSpectrumSolver, ImpurityInput, ImpuritySolver, LanczosSolver,
+    BathMethod, FullSpectrumSolver, ImpurityInput, ImpuritySolver, LowEnergySolver,
 };
 use rusted::krylov::EigensolverOpts;
 use rusted::operators::{Elem, Expr};
@@ -115,7 +115,7 @@ fn the_full_spectrum_is_reproduced_when_nothing_is_left_out() {
     let eta = 0.1;
     let input = model.input(&omega, eta, beta);
     let full = FullSpectrumSolver.solve(&input).expect("the full spectrum");
-    let exact = LanczosSolver {
+    let exact = LowEnergySolver {
         cutoff: 0.0,
         max_states: 256,
         eigensolver: EigensolverOpts {
@@ -124,7 +124,7 @@ fn the_full_spectrum_is_reproduced_when_nothing_is_left_out() {
         },
         ..Default::default()
     };
-    let default_search = LanczosSolver {
+    let default_search = LowEnergySolver {
         cutoff: 0.0,
         max_states: 256,
         ..Default::default()
@@ -198,10 +198,8 @@ fn weiss(u: f64, beta: f64, n: usize, orbitals: usize) -> Vec<DenseMat> {
 /// The mean-field loop with the Lanczos solver ends where the loop with
 /// the full spectrum ends, at the settings of `tests/dmft_bethe.rs`: the
 /// Hubbard impurity at `U = 2` on a finite bath of three levels per spin,
-/// `beta = 15`, the default options of the solver. It keeps 12 states at
-/// the first Weiss field, the occupation of the impurity `0.4705222296`
-/// against `0.4705222297` by the full spectrum. The loop takes the same
-/// 33 iterations, the occupations are one half and the Green's functions
+/// `beta = 15`, the default options of the solver. The occupations are
+/// one half and the Green's functions
 /// of the last steps agree within `1e-6`.
 #[test]
 fn the_mean_field_loop_ends_where_the_full_spectrum_ends() {
@@ -242,7 +240,7 @@ fn the_mean_field_loop_ends_where_the_full_spectrum_ends() {
         ensemble: &[],
     };
     let full = bethe_dmft(&input, 1.0, &FullSpectrumSolver, &opts()).expect("bethe_dmft");
-    let solver = LanczosSolver::default();
+    let solver = LowEnergySolver::default();
     let by_lanczos = bethe_dmft(&input, 1.0, &solver, &opts()).expect("bethe_dmft");
     let iterations = full.steps.len();
     let found = by_lanczos.steps.last().expect("a step");
@@ -270,14 +268,14 @@ fn what_cannot_be_solved_is_refused() {
     let levels = [(-1.0, 0.5), (0.3, 0.8), (1.2, 0.4)];
     let model = Model::new(&levels, 4);
     let input = model.input(&[], 0.0, 20.0);
-    let refused = LanczosSolver {
+    let refused = LowEnergySolver {
         krylov: 2,
         ..Default::default()
     }
     .solve(&input)
     .expect_err("not converged");
     assert!(matches!(refused, Error::NotConverged { .. }), "{refused}");
-    let refused = LanczosSolver {
+    let refused = LowEnergySolver {
         max_states: 0,
         ..Default::default()
     }
@@ -326,10 +324,8 @@ fn whole(value: &Value) -> usize {
 /// model it describes, the model and its reference read from the file,
 /// solved on a basis of `krylov` vectors, against the Green's function
 /// and the occupations of the fixture, within `1e-8`. The states the
-/// solver keeps are those above the cutoff of the fixture, a subset of
-/// the origins of the reference: the weights are taken relative to the
-/// sum `Z_0` of the lowest states of the blocks, a little above the
-/// ground state.
+/// solver keeps exhaust the shifted thermal trace to the tolerance
+/// of the fixture, subject to the conditional bound on omitted weight.
 fn scale_case(name: &str, krylov: usize) {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/");
     let text = std::fs::read_to_string(format!("{path}{name}")).expect("the fixture");
@@ -351,7 +347,7 @@ fn scale_case(name: &str, krylov: usize) {
         Complex::from(u),
         vec![Elem::Number(model.modes[0]), Elem::Number(model.modes[1])],
     );
-    let solver = LanczosSolver {
+    let solver = LowEnergySolver {
         cutoff: number(entry(&fixture, "threshold")),
         max_states: 1 << 18,
         krylov,
