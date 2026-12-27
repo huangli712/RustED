@@ -18,7 +18,7 @@ use crate::dense::eigh;
 /// `Delta(z) = sum_k W_k / (z - eps_k)`, with Hermitian positive
 /// semidefinite weights.
 #[derive(Clone, Debug, PartialEq)]
-pub struct MatrixBath {
+pub struct MatrixStarBath {
     /// The energies of the levels, ascending and distinct.
     pub energies: Vec<f64>,
 
@@ -30,15 +30,15 @@ pub struct MatrixBath {
     pub residual: f64,
 }
 
-impl MatrixBath {
+impl MatrixStarBath {
     /// What is wrong with the bath when its parts do not belong together.
     fn problem(&self) -> Result<(), String> {
         if self.energies.is_empty() {
-            return Err("MatrixBath: a bath without a level".to_owned());
+            return Err("MatrixStarBath: a bath without a level".to_owned());
         }
         if self.weights.len() != self.energies.len() {
             return Err(format!(
-                "MatrixBath: {} weights for {} levels",
+                "MatrixStarBath: {} weights for {} levels",
                 self.weights.len(),
                 self.energies.len()
             ));
@@ -50,7 +50,7 @@ impl MatrixBath {
             .any(|w| w.nrows() != order || w.ncols() != order)
         {
             return Err(format!(
-                "MatrixBath: the weights are square matrices of the order {order}"
+                "MatrixStarBath: the weights are square matrices of the order {order}"
             ));
         }
         let largest = self
@@ -64,30 +64,30 @@ impl MatrixBath {
             || self.residual < 0.0
         {
             return Err(
-                "MatrixBath: an element is not finite or the residual is negative".to_owned(),
+                "MatrixStarBath: an element is not finite or the residual is negative".to_owned(),
             );
         }
         for (before, after) in self.energies.windows(2).map(|pair| (pair[0], pair[1])) {
             if before >= after {
-                return Err("MatrixBath: the energies are ascending and distinct".to_owned());
+                return Err("MatrixStarBath: the energies are ascending and distinct".to_owned());
             }
         }
         for weight in &self.weights {
             if weight.as_slice().iter().any(|z| !z.is_finite()) {
-                return Err("MatrixBath: an element of a weight is not finite".to_owned());
+                return Err("MatrixStarBath: an element of a weight is not finite".to_owned());
             }
             for a in 0..order {
                 for b in 0..order {
                     if (weight.get(a, b) - weight.get(b, a).conj()).abs() > 1e-12 * (1.0 + largest)
                     {
-                        return Err("MatrixBath: a weight is not Hermitian".to_owned());
+                        return Err("MatrixStarBath: a weight is not Hermitian".to_owned());
                     }
                 }
             }
             let (eigenvalues, _) =
                 eigh(&weight.hermitian_part()).map_err(|error| error.to_string())?;
             if eigenvalues[0] < -1e-12 * (1.0 + largest) {
-                return Err("MatrixBath: a weight is not positive semidefinite".to_owned());
+                return Err("MatrixStarBath: a weight is not positive semidefinite".to_owned());
             }
         }
         Ok(())
@@ -116,16 +116,16 @@ impl MatrixBath {
     /// Returns `Error::InvalidInput` for levels that do not make a bath
     /// of one order, with finite energies and weights Hermitian positive
     /// semidefinite.
-    pub fn from_star(levels: &[(f64, DenseMat)]) -> Result<MatrixBath, Error> {
+    pub fn from_star(levels: &[(f64, DenseMat)]) -> Result<MatrixStarBath, Error> {
         let Some((_, first)) = levels.first() else {
             return Err(Error::InvalidInput(
-                "MatrixBath::from_star: a bath without a level".to_owned(),
+                "MatrixStarBath::from_star: a bath without a level".to_owned(),
             ));
         };
         let order = first.nrows();
         if order == 0 || first.ncols() != order {
             return Err(Error::InvalidInput(
-                "MatrixBath::from_star: square weights".to_owned(),
+                "MatrixStarBath::from_star: square weights".to_owned(),
             ));
         }
         let mut poles: Vec<(f64, DenseMat)> = Vec::with_capacity(levels.len());
@@ -136,7 +136,7 @@ impl MatrixBath {
         for &(eps, ref weight) in levels {
             if !eps.is_finite() || weight.nrows() != order || weight.ncols() != order {
                 return Err(Error::InvalidInput(
-                    "MatrixBath::from_star: finite energies and square weights of one order"
+                    "MatrixStarBath::from_star: finite energies and square weights of one order"
                         .to_owned(),
                 ));
             }
@@ -146,7 +146,7 @@ impl MatrixBath {
                 })
             }) {
                 return Err(Error::InvalidInput(
-                    "MatrixBath::from_star: Hermitian weights".to_owned(),
+                    "MatrixStarBath::from_star: Hermitian weights".to_owned(),
                 ));
             }
             if weight.as_slice().iter().all(|z| *z == Complex::ZERO) {
@@ -158,7 +158,7 @@ impl MatrixBath {
             }
         }
         poles.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let bath = MatrixBath {
+        let bath = MatrixStarBath {
             energies: poles.iter().map(|pole| pole.0).collect(),
             weights: poles
                 .into_iter()
@@ -169,7 +169,7 @@ impl MatrixBath {
         match bath.problem() {
             Ok(()) => Ok(bath),
             Err(message) => Err(Error::InvalidInput(format!(
-                "MatrixBath::from_star: {message}"
+                "MatrixStarBath::from_star: {message}"
             ))),
         }
     }
@@ -196,7 +196,7 @@ impl MatrixBath {
                     .collect();
                 if kept.is_empty() {
                     return Err(Error::InvalidInput(format!(
-                        "MatrixBath::couplings: the weight of the level {k} holds no positive eigenvalue"
+                        "MatrixStarBath::couplings: the weight of the level {k} holds no positive eigenvalue"
                     )));
                 }
                 let mut coupling = DenseMat::zeros_shape(order, kept.len());
@@ -221,7 +221,7 @@ mod tests {
 
     use crate::testing::{matrices_agree, matrix_star, rotated};
 
-    /// `MatrixBath::from_star` is the star bath of the levels: the same
+    /// `MatrixStarBath::from_star` is the star bath of the levels: the same
     /// function, the levels ascending and those of one energy merged, a
     /// level without weight left out, the couplings of every level with
     /// `B B^dag = W` and a fermion per eigenvalue that is not zero. A
@@ -240,7 +240,7 @@ mod tests {
         given.swap(0, 2);
         given.push((7.0, DenseMat::zeros(2)));
         given.push((-1.0, DenseMat::from_real(2, 2, &[0.0, 0.0, 0.0, 0.125])));
-        let bath = MatrixBath::from_star(&given).expect("bath");
+        let bath = MatrixStarBath::from_star(&given).expect("bath");
         assert_eq!(bath.energies, vec![-1.0, 0.4, 2.0]);
         assert_eq!(bath.residual, 0.0);
         let mut merged = levels[0].1.clone();
@@ -287,7 +287,7 @@ mod tests {
             Vec::new(),
         ] {
             assert!(
-                matches!(MatrixBath::from_star(&bad), Err(Error::InvalidInput(_))),
+                matches!(MatrixStarBath::from_star(&bad), Err(Error::InvalidInput(_))),
                 "{bad:?}"
             );
         }
@@ -299,7 +299,7 @@ mod tests {
     /// being built.
     #[test]
     fn a_level_without_a_positive_eigenvalue_is_refused() {
-        let bath = MatrixBath {
+        let bath = MatrixStarBath {
             energies: vec![0.0],
             weights: vec![DenseMat::from_real(2, 2, &[-1e-20, 0.0, 0.0, -1e-20])],
             residual: 0.0,
@@ -307,7 +307,7 @@ mod tests {
         assert!(bath.problem().is_ok());
         let err = bath.couplings().expect_err("no fermion");
         assert!(
-            matches!(err, Error::InvalidInput(ref message) if message == "MatrixBath::couplings: the weight of the level 0 holds no positive eigenvalue"),
+            matches!(err, Error::InvalidInput(ref message) if message == "MatrixStarBath::couplings: the weight of the level 0 holds no positive eigenvalue"),
             "{err:?}"
         );
     }

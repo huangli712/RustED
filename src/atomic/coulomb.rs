@@ -10,7 +10,7 @@ use std::f64::consts::PI;
 
 use fir::complex::Complex;
 
-use crate::atomic::types::SlaterShells;
+use crate::atomic::slater::SlaterShells;
 use crate::error::Error;
 
 use crate::atomic::angular::gaunt;
@@ -292,7 +292,7 @@ impl CoulombTensor {
 mod tests {
     use super::*;
 
-    use super::super::types::{InterShell, SlaterShell, SlaterShells};
+    use super::super::slater::{InterShell, SlaterShell, SlaterShells};
     use crate::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
     use crate::models::KanamoriParams;
     use crate::operators::Expr;

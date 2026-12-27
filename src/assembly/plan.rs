@@ -123,7 +123,7 @@ pub(crate) fn forget_allocations() {
 
 /// The bytes a candidate allocates at its peak and holds once built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Bounds {
+pub(super) struct StorageBounds {
     /// Largest number of bytes alive at the same time while the
     /// candidate is built, the representation itself included.
     pub(super) peak: usize,
@@ -132,7 +132,7 @@ pub(super) struct Bounds {
     pub(super) resident: usize,
 }
 
-impl Bounds {
+impl StorageBounds {
     /// Whether both stay within the allowances.
     pub(super) fn within(self, peak: usize, resident: usize) -> bool {
         self.peak <= peak && self.resident <= resident
@@ -140,24 +140,9 @@ impl Bounds {
 
     /// Whether the `bounds` stay within the allowances: bounds no
     /// `usize` can hold never do.
-    pub(super) fn fits(bounds: Option<Bounds>, peak: usize, resident: usize) -> bool {
+    pub(super) fn fits(bounds: Option<StorageBounds>, peak: usize, resident: usize) -> bool {
         bounds.is_some_and(|bounds| bounds.within(peak, resident))
     }
-}
-
-/// What the scan of the columns with the compiled terms counts: the
-/// applications landing inside and outside of the sector, and the
-/// entries left in the sector once they are merged.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Counts {
-    /// Applications landing inside the sector.
-    pub(super) inside: usize,
-
-    /// Applications landing outside of the sector.
-    pub(super) outside: usize,
-
-    /// Merged entries of the sector, the zeros dropped.
-    pub(super) entries: usize,
 }
 
 /// The bounds of the conversion of a table of `n` entries on `dim` rows
@@ -169,12 +154,12 @@ pub(super) struct Counts {
 /// kept.
 ///
 /// Returns `None` when a bound does not fit a `usize`.
-pub(super) fn csr_bounds(n: usize, dim: usize, longest: usize) -> Option<Bounds> {
+pub(super) fn csr_bounds(n: usize, dim: usize, longest: usize) -> Option<StorageBounds> {
     let entry = size_of::<(usize, usize, Complex)>() + size_of::<usize>() + size_of::<Complex>();
     let pair = size_of::<usize>() + size_of::<Complex>();
     let slots = size_of::<usize>() * 3;
     let rows = dim.checked_add(1)?;
-    Some(Bounds {
+    Some(StorageBounds {
         peak: entry
             .checked_mul(n)?
             .checked_add(slots.checked_mul(rows)?)?
@@ -196,13 +181,18 @@ pub(super) fn csr_bounds(n: usize, dim: usize, longest: usize) -> Option<Bounds>
 /// merge is reserved.
 ///
 /// Returns `None` when a bound does not fit a `usize`.
-pub(super) fn table_bounds(inside: usize, outside: usize, n: usize, dim: usize) -> Option<Bounds> {
+pub(super) fn table_bounds(
+    inside: usize,
+    outside: usize,
+    n: usize,
+    dim: usize,
+) -> Option<StorageBounds> {
     let (entry, leak) = (size_of::<Entry>(), size_of::<Outside>());
     let scan = entry
         .checked_mul(inside)?
         .checked_add(leak.checked_mul(outside)?)?;
     let csr = csr_bounds(n, dim, n.min(dim))?;
-    Some(Bounds {
+    Some(StorageBounds {
         peak: scan
             .checked_add(leak.checked_mul(outside)?)?
             .max(entry.checked_mul(inside)?.checked_mul(2)?)
@@ -218,11 +208,11 @@ pub(super) fn table_bounds(inside: usize, outside: usize, n: usize, dim: usize) 
 /// merged entries.
 ///
 /// Returns `None` when a bound does not fit a `usize`.
-pub(super) fn scan_bounds(dim: usize, terms: usize) -> Option<Bounds> {
+pub(super) fn scan_bounds(dim: usize, terms: usize) -> Option<StorageBounds> {
     let (entry, leak) = (size_of::<Entry>(), size_of::<Outside>());
     let applications = dim.checked_mul(terms)?;
     let csr = csr_bounds(applications, dim, applications.min(dim))?;
-    Some(Bounds {
+    Some(StorageBounds {
         peak: leak
             .checked_mul(2)?
             .checked_mul(applications)?

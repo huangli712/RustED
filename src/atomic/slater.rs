@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/atomic/types.rs
+// File    : src/atomic/slater.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the Slater integrals of the Coulomb interaction: the integrals of
 //           a shell, between two shells and the set of them

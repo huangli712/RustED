@@ -13,7 +13,7 @@ use fir::linalg::DenseMat;
 use crate::assembly::{Entry, TransitionTable};
 use crate::error::Error;
 use crate::hilbert::{Factor, FactorId, Sector, Space, State};
-use crate::operators::{Cached, Elem, Expr, Term};
+use crate::operators::{CachedTransitions, Elem, Expr, Term};
 
 use crate::assembly::HERMITICITY_TOLERANCE;
 
@@ -95,7 +95,7 @@ impl Expr {
         }
         let table = TransitionTable::from_entries(entries);
         let mut expr = Expr::from_terms(terms);
-        expr.cache = Some(Cached::new(
+        expr.cache = Some(CachedTransitions::new(
             space.clone(),
             sector.states().to_vec(),
             sector.states().to_vec(),

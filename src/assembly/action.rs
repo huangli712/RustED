@@ -17,8 +17,8 @@ use fir::linalg::DenseMat;
 use fir::sparse::Csr;
 
 use crate::assembly::Action;
-use crate::assembly::hermiticity::Column;
-use crate::assembly::plan::Bounds;
+use crate::assembly::column::ColumnScan;
+use crate::assembly::plan::StorageBounds;
 use crate::blocks::{BlockBasis, Kind};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space};
@@ -29,8 +29,8 @@ use crate::assembly::plan::ROWS;
 use crate::budget::DENSE_BUDGET;
 
 use crate::assembly::builder::{build, compressed};
+use crate::assembly::column::count;
 use crate::assembly::compile;
-use crate::assembly::hermiticity::count;
 use crate::assembly::plan::{compilation_bytes, csr_bounds, exceeded, scan_bounds, table_bounds};
 use crate::assembly::projection::{
     compressed_diagonal, gather, orbit_coefficient, restrict_images, restrict_transformed, scatter,
@@ -128,13 +128,13 @@ impl<'a> Action<'a> {
         let dim = sector.len();
         if let Some(cached) = expr.cached_transitions(space, sector, sector, 0.0) {
             let longest = cached.len().min(dim);
-            return Ok(Bounds::fits(
+            return Ok(StorageBounds::fits(
                 csr_bounds(cached.len(), dim, longest),
                 peak_allowance,
                 resident_allowance,
             ));
         }
-        if Bounds::fits(
+        if StorageBounds::fits(
             scan_bounds(dim, expr.terms().len()),
             peak_allowance,
             resident_allowance,
@@ -148,9 +148,9 @@ impl<'a> Action<'a> {
             return Ok(false);
         }
         let terms = compile(space, expr, 0.0)?;
-        let mut column = Column::new(expr.terms().len());
+        let mut column = ColumnScan::new(expr.terms().len());
         let counts = count(sector, &terms, &mut column)?;
-        Ok(Bounds::fits(
+        Ok(StorageBounds::fits(
             table_bounds(counts.inside, counts.outside, counts.entries, dim),
             peak_allowance,
             resident_allowance,
@@ -443,7 +443,7 @@ impl<'a> Action<'a> {
         };
         let sector = projection.from();
         let dim = sector.len();
-        let allowances = Bounds {
+        let allowances = StorageBounds {
             peak: peak_allowance,
             resident: resident_allowance,
         };
@@ -1291,10 +1291,10 @@ mod tests {
     /// terms and of one workspace.
     struct Sizing {
         /// Bounds before any scan.
-        early: Bounds,
+        early: StorageBounds,
 
         /// Bounds from the counts.
-        counted: Bounds,
+        counted: StorageBounds,
 
         /// Bytes of the compiled terms.
         terms: usize,
@@ -1310,7 +1310,7 @@ mod tests {
         let sector = sector_of_two(&space);
         let dim = sector.len();
         let terms = compile(&space, &h, 0.0).expect("compiled");
-        let mut column = Column::new(h.terms().len());
+        let mut column = ColumnScan::new(h.terms().len());
         let counts = count(&sector, &terms, &mut column).expect("counted");
         Sizing {
             early: scan_bounds(dim, h.terms().len()).expect("bounds"),

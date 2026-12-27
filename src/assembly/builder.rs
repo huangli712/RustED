@@ -10,16 +10,17 @@
 use std::sync::OnceLock;
 
 use crate::assembly::Action;
-use crate::assembly::hermiticity::Column;
-use crate::assembly::plan::{Bounds, Stage};
+use crate::assembly::column::ColumnScan;
+use crate::assembly::plan::{Stage, StorageBounds};
 use crate::assembly::rows::FockRows;
 use crate::error::Error;
 use crate::hilbert::{Sector, Space};
 use crate::operators::Expr;
 
+use crate::assembly::column::count;
 use crate::assembly::compile;
 use crate::assembly::compile::adjoint_of;
-use crate::assembly::hermiticity::{check_by_streaming, count};
+use crate::assembly::hermiticity::check_by_streaming;
 use crate::assembly::plan::{
     compilation_bytes, compiled_bytes, csr_bounds, exceeded, note, scan_bounds, table_bounds,
     workspace_bytes,
@@ -66,7 +67,7 @@ pub(super) fn build<'a>(
     if let Some(cached) = expr.cached_transitions(space, sector, sector, 0.0) {
         let longest = cached.len().min(dim);
         if table
-            && Bounds::fits(
+            && StorageBounds::fits(
                 csr_bounds(cached.len(), dim, longest),
                 peak_allowance,
                 resident_allowance,
@@ -90,7 +91,7 @@ pub(super) fn build<'a>(
     }
     // b. the transition table from the bounds before any scan
     if table
-        && Bounds::fits(
+        && StorageBounds::fits(
             scan_bounds(dim, expr.terms().len()),
             peak_allowance,
             resident_allowance,
@@ -137,10 +138,10 @@ fn by_rows<'a>(
     ensure(total, peak_allowance)?;
     note(Stage::Compilation);
     let terms = compile(space, expr, 0.0)?;
-    let mut column = Column::new(expr.terms().len());
+    let mut column = ColumnScan::new(expr.terms().len());
     let counts = count(sector, &terms, &mut column)?;
     if table
-        && Bounds::fits(
+        && StorageBounds::fits(
             table_bounds(counts.inside, counts.outside, counts.entries, dim),
             peak_allowance,
             resident_allowance,
@@ -206,7 +207,7 @@ pub(super) fn compressed<'a>(
     sector: &'a Sector,
     held: Option<&[bool]>,
     check: bool,
-    allowances: Bounds,
+    allowances: StorageBounds,
     beside: usize,
 ) -> Result<FockRows<'a>, Error> {
     let within_peak = |bytes: usize| {
@@ -227,7 +228,7 @@ pub(super) fn compressed<'a>(
     )?;
     note(Stage::Compilation);
     let terms = compile(space, expr, 0.0)?;
-    let mut column = Column::new(expr.terms().len());
+    let mut column = ColumnScan::new(expr.terms().len());
     count(sector, &terms, &mut column)?;
     drop(column);
     ensure(terms_bytes, allowances.resident)?;

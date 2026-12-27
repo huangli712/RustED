@@ -6,7 +6,7 @@
 //
 
 use crate::atomic::coulomb::CoulombTensor;
-use crate::atomic::types::{InterShell, SlaterShell, SlaterShells};
+use crate::atomic::slater::{InterShell, SlaterShell, SlaterShells};
 use crate::error::Error;
 
 /// The atomic data of a configuration of an element, read from the

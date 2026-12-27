@@ -19,8 +19,8 @@ use fir::math::iomega;
 #[cfg(test)]
 use fir::math::linspace;
 
-use crate::bath::matrix::MatrixBath;
-use crate::bath::star::Bath;
+use crate::bath::chain::ChainBath;
+use crate::bath::matrix::MatrixStarBath;
 use crate::error::Error;
 
 use crate::bath::chain::tridiagonalize;
@@ -78,7 +78,7 @@ fn measure(weights: &[f64], grid: &[f64], z: Complex) -> Complex {
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a measure without positive weight.
-fn assemble(grid: &[f64], weights: Vec<f64>, residual: f64) -> Result<Bath, Error> {
+fn assemble(grid: &[f64], weights: Vec<f64>, residual: f64) -> Result<ChainBath, Error> {
     let total: f64 = weights.iter().sum();
     let weights: Vec<f64> = weights
         .iter()
@@ -98,7 +98,7 @@ fn assemble(grid: &[f64], weights: Vec<f64>, residual: f64) -> Result<Bath, Erro
         ));
     }
     let (energies, hoppings) = tridiagonalize(grid, &weights);
-    Ok(Bath {
+    Ok(ChainBath {
         energies,
         hoppings,
         weight,
@@ -134,7 +134,7 @@ fn matsubara_system(beta: f64, delta: &[Complex], grid: &[f64]) -> (Vec<f64>, Ve
 /// The bath of the hybridization function given on the Matsubara axis
 /// `delta[n] = Delta(i omega_n)`, `omega_n = (2 n + 1) pi / beta`: the
 /// positive measure on the `grid` closest to the data in the relative
-/// least squares sense, tridiagonalized into a chain. `Bath::residual`
+/// least squares sense, tridiagonalized into a chain. `ChainBath::residual`
 /// is the root mean square relative distance of the measure to the
 /// data.
 ///
@@ -144,7 +144,7 @@ fn matsubara_system(beta: f64, delta: &[Complex], grid: &[f64]) -> (Vec<f64>, Ve
 /// positive, for data that are not finite and not empty and for data
 /// that are not a positive measure on the grid, `Error::NotConverged`
 /// when the active set method does not settle.
-pub fn fit_matsubara(beta: f64, delta: &[Complex], grid: &[f64]) -> Result<Bath, Error> {
+pub fn fit_matsubara(beta: f64, delta: &[Complex], grid: &[f64]) -> Result<ChainBath, Error> {
     check_grid(grid)?;
     if !beta.is_finite()
         || beta <= 0.0
@@ -179,7 +179,7 @@ pub fn fit_matsubara(beta: f64, delta: &[Complex], grid: &[f64]) -> Result<Bath,
 /// to the basis of the modes, Hermitian positive semidefinite. The
 /// measure is exact for weights with common eigenvectors; otherwise
 /// the part of the data off that diagonal is left out, and
-/// `MatrixBath::residual`, the root mean square relative distance of the
+/// `MatrixStarBath::residual`, the root mean square relative distance of the
 /// measure to the data, tells how much.
 ///
 /// # Errors
@@ -189,7 +189,7 @@ pub fn fit_matsubara(beta: f64, delta: &[Complex], grid: &[f64]) -> Result<Bath,
 /// matrices of one order, the errors of `fit_matsubara` for a channel
 /// that is not a positive measure on the grid, and the errors of
 /// `eigh`.
-pub fn fit_matrix(beta: f64, delta: &[DenseMat], grid: &[f64]) -> Result<MatrixBath, Error> {
+pub fn fit_matrix(beta: f64, delta: &[DenseMat], grid: &[f64]) -> Result<MatrixStarBath, Error> {
     check_grid(grid)?;
     let order = delta.first().map_or(0, DenseMat::nrows);
     if !beta.is_finite()
@@ -234,7 +234,7 @@ pub fn fit_matrix(beta: f64, delta: &[DenseMat], grid: &[f64]) -> Result<MatrixB
     }
     let (_, vectors) = eigh(&source)?;
     // the diagonal of the data in the basis of the channels
-    let channels: Vec<Option<Bath>> = (0..order)
+    let channels: Vec<Option<ChainBath>> = (0..order)
         .map(|j| {
             let data: Vec<Complex> = delta
                 .iter()
@@ -255,7 +255,7 @@ pub fn fit_matrix(beta: f64, delta: &[DenseMat], grid: &[f64]) -> Result<MatrixB
             }
             fit_matsubara(beta, &data, grid).map(Some)
         })
-        .collect::<Result<Vec<Option<Bath>>, Error>>()?;
+        .collect::<Result<Vec<Option<ChainBath>>, Error>>()?;
     let mut energies = Vec::new();
     let mut weights = Vec::new();
     for (k, &eps) in grid.iter().enumerate() {
@@ -274,7 +274,7 @@ pub fn fit_matrix(beta: f64, delta: &[DenseMat], grid: &[f64]) -> Result<MatrixB
                 .to_owned(),
         ));
     }
-    let bath = MatrixBath {
+    let bath = MatrixStarBath {
         energies,
         weights,
         residual: 0.0,
@@ -291,7 +291,7 @@ pub fn fit_matrix(beta: f64, delta: &[DenseMat], grid: &[f64]) -> Result<MatrixB
             }
         }
     }
-    Ok(MatrixBath {
+    Ok(MatrixStarBath {
         residual: (residual / (delta.len() * order * order) as f64).sqrt(),
         ..bath
     })
@@ -302,7 +302,7 @@ pub fn fit_matrix(beta: f64, delta: &[DenseMat], grid: &[f64]) -> Result<MatrixB
 /// `Delta(tau) = - sum_k w_k exp(-eps_k tau) / (1 + exp(-beta eps_k))`:
 /// the positive measure on the `grid` closest to the data in the
 /// relative least squares sense, tridiagonalized into a chain.
-/// `Bath::residual` is the root mean square relative distance of the
+/// `ChainBath::residual` is the root mean square relative distance of the
 /// measure to the data.
 ///
 /// # Errors
@@ -312,7 +312,12 @@ pub fn fit_matrix(beta: f64, delta: &[DenseMat], grid: &[f64]) -> Result<MatrixB
 /// `beta` with one finite datum each, for data that are not a positive
 /// measure on the grid, and `Error::NotConverged` when the active set
 /// method does not settle.
-pub fn fit_imtime(beta: f64, taus: &[f64], delta: &[f64], grid: &[f64]) -> Result<Bath, Error> {
+pub fn fit_imtime(
+    beta: f64,
+    taus: &[f64],
+    delta: &[f64],
+    grid: &[f64],
+) -> Result<ChainBath, Error> {
     check_grid(grid)?;
     if !beta.is_finite()
         || beta <= 0.0
@@ -408,7 +413,7 @@ mod tests {
     /// Whether the `bath` is the star `poles` exactly: the residual,
     /// the weights, `Delta` at the `points`, the moments and the length
     /// of the chain.
-    fn assert_recovered(bath: &Bath, poles: &[(f64, f64)], grid: &[f64], points: &[Complex]) {
+    fn assert_recovered(bath: &ChainBath, poles: &[(f64, f64)], grid: &[f64], points: &[Complex]) {
         assert!(bath.residual < 1e-10, "{}", bath.residual);
         for (k, &w) in bath.weights.iter().enumerate() {
             let exact: f64 = poles

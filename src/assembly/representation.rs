@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/assembly/action_type.rs
+// File    : src/assembly/representation.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the representations of an operator on one block
 //

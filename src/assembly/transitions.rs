@@ -15,11 +15,12 @@ use std::mem::size_of;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
+use crate::assembly::plan::Outside;
 use crate::assembly::{Entry, TransitionTable};
 use crate::blocks::BlockBasis;
 use crate::dense::MatrixExt;
 use crate::error::Error;
-use crate::hilbert::{Factor, Sector, Space, State};
+use crate::hilbert::{Factor, Sector, Space};
 use crate::operators::{Elem, Expr};
 
 use crate::budget::DENSE_BUDGET;
@@ -32,10 +33,6 @@ use crate::dense::hermiticity;
 
 /// Hermiticity tolerance relative to the Frobenius norm.
 pub(crate) const HERMITICITY_TOLERANCE: f64 = 1e-12;
-
-/// An application of a term landing outside the target sector: its
-/// column, the target state and its value.
-type Outside = (usize, State, Complex);
 
 impl Expr {
     /// The transition table of the expression between the sectors `from`
