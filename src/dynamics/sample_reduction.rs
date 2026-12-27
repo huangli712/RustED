@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/dynamics/reduction.rs
+// File    : src/dynamics/sample_reduction.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : thermal reweighting and stratified errors of sampled spectra
 //
@@ -10,7 +10,7 @@ use std::mem::size_of;
 use fir::complex::Complex;
 
 use crate::dynamics::DynamicalSpectrum;
-use crate::dynamics::sampling::IndexedSample;
+use crate::dynamics::sample::IndexedSpectrum;
 use crate::error::Error;
 use crate::sampling::SampleEstimate;
 
@@ -21,8 +21,8 @@ use crate::sampling::{stratified, stratum_totals};
 /// `betas` inverse temperatures takes beside the `held` bytes: the real
 /// and the imaginary rows of one inverse temperature, `8` bytes a
 /// number, the two lists that hold them and a sample pointer a sample,
-/// and the outputs, a spectrum of `width` complex numbers, its norm and
-/// an estimate an inverse temperature.
+/// and the outputs, a spectrum of `width` complex numbers, its sampling
+/// errors and its integrated weight per inverse temperature.
 ///
 /// # Errors
 /// Returns `Error::CapacityExceeded` for a byte count no `usize` can
@@ -37,7 +37,7 @@ pub(super) fn dynamics_reduction_bytes(
     let row = width
         .checked_add(2)
         .and_then(|n| n.checked_mul(16))
-        .and_then(|n| n.checked_add(2 * size_of::<Vec<f64>>() + size_of::<&IndexedSample>()));
+        .and_then(|n| n.checked_add(2 * size_of::<Vec<f64>>() + size_of::<&IndexedSpectrum>()));
     let outputs = width
         .checked_mul(size_of::<Complex>() + size_of::<f64>())
         .and_then(|n| n.checked_add(size_of::<SampleEstimate>()))
@@ -58,7 +58,8 @@ pub(super) fn dynamics_reduction_bytes(
 /// `limit`.
 ///
 /// # Errors
-/// Returns `Error::InvalidInput` when no start vector is met, and
+/// Returns `Error::InvalidInput` for no start vector, an invalid partition
+/// sum, or a non-finite mean or variance, and
 /// `Error::CapacityExceeded` when the rows of the reduction and the
 /// outputs do not fit beside what is held.
 pub(super) fn reduce_dynamics(
@@ -68,7 +69,7 @@ pub(super) fn reduce_dynamics(
     held: usize,
     limit: usize,
     dims: &[usize],
-    samples: &[&IndexedSample],
+    samples: &[&IndexedSpectrum],
 ) -> Result<DynamicalSpectrum, Error> {
     // the reference energy: the lowest Ritz value met
     let e_0 = samples
@@ -90,8 +91,8 @@ pub(super) fn reduce_dynamics(
         });
     }
     let mut value = Vec::with_capacity(betas.len());
-    let mut error = Vec::with_capacity(betas.len());
-    let mut norm = Vec::with_capacity(betas.len());
+    let mut sampling_error = Vec::with_capacity(betas.len());
+    let mut integrated_weight = Vec::with_capacity(betas.len());
     for (k, &beta) in betas.iter().enumerate() {
         // every start vector rescaled to the reference energy, by block:
         // the real rows and the imaginary ones
@@ -114,44 +115,61 @@ pub(super) fn reduce_dynamics(
         let other_totals = stratum_totals(&base, &other);
         // the numerators over the denominator
         let z = totals[width + 1];
+        if !z.is_finite() || z <= 0.0 {
+            return Err(Error::InvalidInput(format!(
+                "{caller}: the partition sum must be finite and positive"
+            )));
+        }
         let of =
             |t: &[f64]| -> Vec<f64> { t[..=width].iter().map(|&x| x / t[width + 1]).collect() };
         let variances = stratified(&base, &strata, of);
         let other_variances = stratified(&base, &other, of);
+        // Check both components before `max` can hide a NaN in just one.
+        if variances
+            .iter()
+            .chain(&other_variances)
+            .any(|&v| !v.is_finite() || v < 0.0)
+        {
+            return Err(Error::InvalidInput(format!(
+                "{caller}: the sampling variance must be finite and non-negative"
+            )));
+        }
         value.push(
             (0..width)
                 .map(|w| Complex::new(totals[w] / z, other_totals[w] / z))
                 .collect(),
         );
         // the larger standard error of the two parts
-        error.push(
+        sampling_error.push(
             (0..width)
                 .map(|w| variances[w].max(other_variances[w]).sqrt())
                 .collect(),
         );
-        norm.push(SampleEstimate {
+        integrated_weight.push(SampleEstimate {
             mean: totals[width] / z,
             error: variances[width].sqrt(),
         });
     }
-    Ok(DynamicalSpectrum {
+    DynamicalSpectrum {
         omega: omega.to_vec(),
         value,
-        error,
-        norm,
-    })
+        sampling_error,
+        integrated_weight,
+        truncation: Vec::new(),
+    }
+    .checked_means(caller)
 }
 
 /// The rows of every start vector at the inverse temperature of the row
 /// `k`, rescaled to the reference energy `e_0` and gathered by block:
 /// `pick` the real or the imaginary row of a start vector.
 fn rescaled<'a>(
-    samples: &[&'a IndexedSample],
+    samples: &[&'a IndexedSpectrum],
     dims: &[usize],
     beta: f64,
     e_0: f64,
     k: usize,
-    pick: impl Fn(&'a IndexedSample, usize) -> &'a Vec<f64>,
+    pick: impl Fn(&'a IndexedSpectrum, usize) -> &'a Vec<f64>,
 ) -> Vec<(f64, Vec<Vec<f64>>)> {
     let mut scaled: Vec<(f64, Vec<Vec<f64>>)> = Vec::new();
     let mut last = usize::MAX;

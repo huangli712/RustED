@@ -11,10 +11,11 @@ use fir::complex::Complex;
 
 use fir::linalg::slice_dotc;
 
-use crate::assembly::{BlockHamiltonian, BlockTransition, HamiltonianCache};
+use crate::assembly::{BlockHamiltonian, HamiltonianCache};
 use crate::blocks::BlockBasis;
 use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::dynamics::DynamicsTerminator;
+use crate::dynamics::operator_pair::OperatorPair;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::lineshape::Broadening;
@@ -22,14 +23,13 @@ use crate::operators::Expr;
 
 use crate::budget::EIGH_COPIES;
 
-use crate::assembly::jump_of;
-use crate::budget::{dense, uncountable};
-use crate::dynamics::continued::continued;
+use crate::budget::dense;
+use crate::dynamics::continued_fraction::continued;
 use crate::krylov::{admitted, tridiagonalize};
 use crate::lineshape::line;
 
 /// Inputs shared by the spectra of all enumerated states of a call.
-pub(super) struct SpectrumRequest<'a> {
+pub(super) struct StateSpectrumRequest<'a> {
     pub(super) caller: &'a str,
     pub(super) h: &'a Expr,
     pub(super) space: &'a Space,
@@ -53,8 +53,8 @@ pub(super) struct StateSpectrum {
 
 /// The spectrum of every state of `states`, in their order with its
 /// energy: each state is in the block at its position of the `blocks`,
-/// `v = a|n>` is taken where `a` maps that block and, when `raised` is
-/// given, `w = raised|n>` where it maps the block. A state whose images
+/// `v = a|n>` and, for a cross correlation, `w = b^dag|n>` are taken
+/// in the common target block of the operators. A state whose images
 /// vanish, or fall in different blocks, adds nothing.
 ///
 /// # Errors
@@ -62,17 +62,14 @@ pub(super) struct StateSpectrum {
 /// Returns the errors of the allowances of the call, of `jump_of`, of the
 /// block Hamiltonians, of `BlockTransition::apply` and of `spectrum`.
 pub(super) fn start_spectra(
-    call: &SpectrumRequest<'_>,
+    call: &StateSpectrumRequest<'_>,
     blocks: &[BlockBasis],
-    a: &Expr,
-    raised: Option<&Expr>,
+    operators: &OperatorPair<'_>,
     states: &[(usize, Vec<Complex>, f64)],
 ) -> Result<Vec<StateSpectrum>, Error> {
-    let (caller, limits) = (call.caller, call.limits);
     let mut held = MemoryUsage::default();
     let mut hamiltonians = HamiltonianCache::new(call.h, call.space, blocks, call.limits);
-    let mut within: Vec<Option<BlockTransition>> = blocks.iter().map(|_| None).collect();
-    let mut across: Vec<Option<BlockTransition>> = blocks.iter().map(|_| None).collect();
+    let mut pairs: Vec<_> = blocks.iter().map(|_| None).collect();
     let mut found = Vec::with_capacity(states.len());
     let nothing = || StateSpectrum {
         value: vec![Complex::ZERO; call.omega.len()],
@@ -80,62 +77,34 @@ pub(super) fn start_spectra(
     };
     for (b, state, energy) in states {
         let (b, energy) = (*b, *energy);
-        let (peak, resident) = held.allowances(limits)?;
-        let jump = cached(&mut within, b, &mut held, || {
-            jump_of(caller, call.space, blocks, b, a, peak, resident)
-        })?;
-        let Some(to) = jump.target(b) else {
+        let pair = match &mut pairs[b] {
+            Some(pair) => pair,
+            slot @ None => slot.insert(operators.on_block(
+                call.caller,
+                call.space,
+                blocks,
+                b,
+                &mut held,
+                call.limits,
+            )?),
+        };
+        let Some(to) = pair.target else {
             found.push(nothing());
             continue;
         };
-        let lift = match raised {
-            None => None,
-            Some(raised) => {
-                let (peak, resident) = held.allowances(limits)?;
-                Some(cached(&mut across, b, &mut held, || {
-                    jump_of(caller, call.space, blocks, b, raised, peak, resident)
-                })?)
-            }
-        };
-        // the two images must live in the same block: in different
-        // blocks the correlation function is zero
-        if lift.is_some_and(|lift| lift.target(b) != Some(to)) {
-            found.push(nothing());
-            continue;
-        }
         hamiltonians.ensure(to, &mut held)?;
         let target = hamiltonians.at(to)?;
-        let v = jump.apply(caller, state, &blocks[b], target.basis)?;
-        let w = match lift {
-            None => None,
-            Some(lift) => Some(lift.apply(caller, state, &blocks[b], target.basis)?),
-        };
+        let v = pair
+            .jump
+            .apply(call.caller, state, &blocks[b], target.basis)?;
+        let w = pair
+            .cross
+            .as_ref()
+            .map(|cross| cross.apply(call.caller, state, &blocks[b], target.basis))
+            .transpose()?;
         found.push(spectrum(call, target, &v, w.as_deref(), energy)?);
     }
     Ok(found)
-}
-
-/// The jump of the block at `b` as cached, built when it is the first
-/// time it is asked for; what it holds is charged to the call.
-///
-/// # Errors
-///
-/// Returns the errors of `build` and `Error::CapacityExceeded` through
-/// `uncountable` when the jump is not held.
-fn cached<'a, 'x>(
-    cache: &'x mut [Option<BlockTransition<'a>>],
-    b: usize,
-    held: &mut MemoryUsage,
-    build: impl FnOnce() -> Result<BlockTransition<'a>, Error>,
-) -> Result<&'x BlockTransition<'a>, Error> {
-    if cache[b].is_none() {
-        let jump = build()?;
-        held.resident += jump.bytes();
-        cache[b] = Some(jump);
-    }
-    cache[b]
-        .as_ref()
-        .ok_or(uncountable(held.kept.saturating_add(1)))
 }
 
 /// The spectrum of the state of energy `energy` whose `v` and `w` are
@@ -154,7 +123,7 @@ fn cached<'a, 'x>(
 /// `Error::InvalidInput` for a square-root terminator with a line shape
 /// that is not Lorentzian.
 fn spectrum(
-    call: &SpectrumRequest<'_>,
+    call: &StateSpectrumRequest<'_>,
     target: &BlockHamiltonian<'_>,
     v: &[Complex],
     w: Option<&[Complex]>,
@@ -243,7 +212,7 @@ fn spectrum(
             let start = space.norm();
             // `<j|v>` lies in the first basis vector alone
             let strengths: Vec<Complex> = (0..theta.len())
-                .map(|j| start * vectors.get(0, j) * on_ritz[j].conj())
+                .map(|j| start * vectors.get(0, j).conj() * on_ritz[j].conj())
                 .collect();
             call.omega
                 .iter()

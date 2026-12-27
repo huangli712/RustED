@@ -7,9 +7,10 @@
 
 use fir::complex::Complex;
 
-use crate::blocks::BlockBasis;
+use crate::blocks::{BlockBasis, BlockDecomposition};
 use crate::budget::MemoryLimits;
-use crate::dynamics::state_spectrum::SpectrumRequest;
+use crate::dynamics::operator_pair::OperatorPair;
+use crate::dynamics::state_spectrum::StateSpectrumRequest;
 use crate::dynamics::{DynamicalSpectrum, DynamicsTerminator};
 use crate::error::Error;
 use crate::hilbert::Space;
@@ -20,8 +21,7 @@ use crate::sampling::SampleEstimate;
 
 use crate::budget::VECTOR_BUDGET;
 
-use crate::blocks::check_blocks;
-use crate::diagonalization::{check_whole, diagonalize_lowest};
+use crate::diagonalization::diagonalize_lowest;
 use crate::dynamics::state_spectrum::start_spectra;
 use crate::krylov::check_krylov;
 use crate::lineshape::check_broadening;
@@ -84,7 +84,7 @@ const DEGENERACY: f64 = 1e-8;
 /// need not be Hermitian, and no Hermiticity is checked.
 ///
 /// The vector `v_n = a|n>` is taken in the block `a` maps the block of
-/// the state into and `w_n = b^dag|n>` where `b` maps it: both blocks
+/// the state into and `w_n = b^dag|n>` where `b^dag` maps it: both blocks
 /// must be among the `blocks`. In one block the Krylov space of `v_n`
 /// under the Hamiltonian of that block, at most `opts.krylov` vectors,
 /// gives the function: from its spectral measure when `b` is unset, or
@@ -94,15 +94,15 @@ const DEGENERACY: f64 = 1e-8;
 /// two different blocks the function is zero, the Hamiltonian mixing no
 /// blocks. A vector that is zero adds nothing.
 ///
-/// `norm` is `sum_n p_n <w_n|v_n>`, the integral of the unbroadened
-/// spectrum. The errors are zero: no vector is random.
+/// `integrated_weight` is the real part of `sum_n p_n <w_n|v_n>`, the
+/// unbroadened integral. The sampling errors are zero.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for no frequency or one that is not
 /// finite, a block without a state, a broadening that is not finite and
 /// positive, a square-root terminator with a line shape that is not
 /// Lorentzian, no Krylov
-/// vector, a shard in `opts.eigensolver`, a block that an operator maps the
+/// vector, a block that an operator maps the
 /// block of a state into and that is not among the `blocks`, and the
 /// errors of `diagonalize_lowest`, of `PartialSpectrum::ground_level`
 /// and of the operators; `Error::CapacityExceeded` when a Krylov basis
@@ -120,9 +120,8 @@ pub fn dynamics_zero(
     check_frequency(CALLER, omega)?;
     check_broadening(CALLER, opts.broadening)?;
     check_krylov(CALLER, opts.krylov)?;
-    check_blocks(space, blocks, CALLER)?;
+    BlockDecomposition::check(space, blocks, CALLER)?;
     let limits = MemoryLimits::new(opts.budget)?;
-    check_whole(CALLER, &opts.eigensolver)?;
     // the ground level: every state of it with the weight `1 / g`
     let found = diagonalize_lowest(h, space, blocks, &opts.eigensolver)?;
     let level = found.ground_level(h, DEGENERACY)?;
@@ -133,8 +132,8 @@ pub fn dynamics_zero(
         .map(|(b, state)| (b, state, energy))
         .collect();
     let weight = 1.0 / states.len() as f64;
-    let raised = b.map(|b| b.dagger());
-    let call = SpectrumRequest {
+    let operators = OperatorPair::new(a, b);
+    let call = StateSpectrumRequest {
         caller: CALLER,
         h,
         space,
@@ -145,24 +144,26 @@ pub fn dynamics_zero(
         budget: opts.budget,
         limits,
     };
-    let spectra = start_spectra(&call, blocks, a, raised.as_ref(), &states)?;
+    let spectra = start_spectra(&call, blocks, &operators, &states)?;
     let mut value = vec![Complex::ZERO; omega.len()];
-    let mut norm = Complex::ZERO;
+    let mut trace = Complex::ZERO;
     for spectrum in &spectra {
         for (x, &y) in value.iter_mut().zip(&spectrum.value) {
             *x += y.scale(weight);
         }
-        norm += spectrum.weight.scale(weight);
+        trace += spectrum.weight.scale(weight);
     }
-    Ok(DynamicalSpectrum {
+    DynamicalSpectrum {
         omega: omega.to_vec(),
         value: vec![value],
-        error: vec![vec![0.0; omega.len()]],
-        norm: vec![SampleEstimate {
-            mean: norm.re,
+        sampling_error: vec![vec![0.0; omega.len()]],
+        integrated_weight: vec![SampleEstimate {
+            mean: trace.re,
             error: 0.0,
         }],
-    })
+        truncation: Vec::new(),
+    }
+    .checked_means(CALLER)
 }
 
 #[cfg(test)]
@@ -217,7 +218,7 @@ mod tests {
     /// ten sites, 252 states, `a = S^z_0` and `b` unset, at the half
     /// width `0.2`: on the complete Krylov space the spectrum is the
     /// explicit Lehmann sum to `1e-10`, on forty vectors within `1e-6`
-    /// wherever the spectrum exceeds `1e-3`; `norm` is
+    /// wherever the spectrum exceeds `1e-3`; `integrated_weight` is
     /// `<(S^z_0)^2> = 1 / 4`. Nothing is random and no error is
     /// reported.
     #[test]
@@ -251,7 +252,8 @@ mod tests {
                 dynamics_zero(h, space, &blocks, &a, None, &omega, &opts).expect("dynamics_zero");
             assert_eq!(found.omega, omega);
             assert_eq!(found.value.len(), 1);
-            assert_eq!(found.error, vec![vec![0.0; omega.len()]]);
+            assert_eq!(found.sampling_error, vec![vec![0.0; omega.len()]]);
+            assert!(found.truncation.is_empty());
             for (n, (x, &y)) in found.value[0].iter().zip(&expected).enumerate() {
                 // the forty vectors are judged where there is a spectrum
                 if krylov == 40 && y.abs() <= 1e-3 {
@@ -266,11 +268,11 @@ mod tests {
             // a real and positive spectrum
             assert!(found.value[0].iter().all(|x| x.im == 0.0 && x.re >= 0.0));
             assert!(
-                (found.norm[0].mean - 0.25).abs() <= 1e-10,
+                (found.integrated_weight[0].mean - 0.25).abs() <= 1e-10,
                 "{}",
-                found.norm[0].mean
+                found.integrated_weight[0].mean
             );
-            assert_eq!(found.norm[0].error, 0.0);
+            assert_eq!(found.integrated_weight[0].error, 0.0);
         }
     }
 
@@ -370,7 +372,7 @@ mod tests {
     /// The ground state of the `Sz = 0` sector of the chain of ten
     /// sites with `a = S^+_0` and `b = S^-_1`: both images fall in the
     /// `Sz = 1` block, which must be among the blocks, and the spectrum
-    /// and `norm` are the explicit Lehmann sum to `1e-10`. The
+    /// and `integrated_weight` are the explicit Lehmann sum to `1e-10`. The
     /// non-Hermitian `S^z_q` at `q = 2 pi / 5` with `b` unset gives its
     /// own correlation `<a^dag a>`. Two images in different blocks give
     /// nothing. A Krylov basis beyond the budget and a target block that
@@ -421,9 +423,9 @@ mod tests {
         let v = applied(&to_odd(&splus(0)), state);
         let w = applied(&to_odd(&splus(1)), state);
         assert!(
-            (found.norm[0].mean - slice_dotc(&w, &v).re).abs() <= 1e-10,
+            (found.integrated_weight[0].mean - slice_dotc(&w, &v).re).abs() <= 1e-10,
             "{} against {}",
-            found.norm[0].mean,
+            found.integrated_weight[0].mean,
             slice_dotc(&w, &v).re
         );
 
@@ -453,14 +455,14 @@ mod tests {
         );
         let dense = a.assemble(space, &even, &even, 0.0).expect("assemble");
         let norm = slice_dotc(state, &applied(&dense.adjoint(), &applied(&dense, state))).re;
-        assert!((found.norm[0].mean - norm).abs() <= 1e-10);
+        assert!((found.integrated_weight[0].mean - norm).abs() <= 1e-10);
 
         // the two images in two different blocks: nothing at all
         let blocks = [even.clone(), odd.clone(), lower.clone()].map(BlockBasis::Fock);
         let found = dynamics_zero(h, space, &blocks, &splus(0), Some(&splus(1)), &omega, &opts)
             .expect("dynamics_zero");
         assert!(found.value[0].iter().all(|x| *x == Complex::ZERO));
-        assert_eq!(found.norm[0].mean, 0.0);
+        assert_eq!(found.integrated_weight[0].mean, 0.0);
 
         // the target block not in the list
         let blocks = [BlockBasis::Fock(even.clone())];
@@ -648,7 +650,7 @@ mod tests {
         let found = dynamics_zero(h, space, &blocks, &zero, None, &[0.0, 1.0], &opts)
             .expect("dynamics_zero");
         assert!(found.value[0].iter().all(|x| *x == Complex::ZERO));
-        assert_eq!(found.norm[0].mean, 0.0);
+        assert_eq!(found.integrated_weight[0].mean, 0.0);
         assert_eq!(CHAIN_NORM[0], 0.0);
         let statics = spin_structure_factor(&thermal, &sites, &positions, 0.0).expect("S(q)");
         assert!(statics.abs() <= 1e-12, "S(0) = {statics}");
@@ -672,16 +674,16 @@ mod tests {
             agree_real(&spectrum, at, 1e-10, "the spectrum at the lines");
             assert!(found.value[0].iter().all(|x| x.im == 0.0));
             assert!(
-                (found.norm[0].mean - norm).abs() <= 1e-10,
+                (found.integrated_weight[0].mean - norm).abs() <= 1e-10,
                 "q = {q}: {} against {norm}",
-                found.norm[0].mean
+                found.integrated_weight[0].mean
             );
             let statics =
                 spin_structure_factor(&thermal, &sites, &positions, q).expect("S(q)") / 3.0;
             assert!(
-                (found.norm[0].mean - statics).abs() <= 1e-10,
+                (found.integrated_weight[0].mean - statics).abs() <= 1e-10,
                 "q = {q}: {} against S(q) / 3 = {statics}",
-                found.norm[0].mean
+                found.integrated_weight[0].mean
             );
         }
     }
@@ -714,9 +716,9 @@ mod tests {
             )
             .expect("dynamics_zero");
             assert!(
-                (found.norm[0].mean - expected).abs() <= 1e-12,
+                (found.integrated_weight[0].mean - expected).abs() <= 1e-12,
                 "q = {q}: {} against {expected}",
-                found.norm[0].mean
+                found.integrated_weight[0].mean
             );
         }
     }
@@ -801,12 +803,12 @@ mod tests {
         );
         println!(
             "dynamics_heisenberg_l22: S(pi) = norm = {:.15} against the reference {WEIGHT:.15}",
-            found.norm[0].mean
+            found.integrated_weight[0].mean
         );
         assert!(
-            (found.norm[0].mean - WEIGHT).abs() <= 1e-6 * WEIGHT,
+            (found.integrated_weight[0].mean - WEIGHT).abs() <= 1e-6 * WEIGHT,
             "{} against {WEIGHT}",
-            found.norm[0].mean
+            found.integrated_weight[0].mean
         );
         for (n, &(at, expected)) in SPECTRUM.iter().enumerate() {
             let missed = (found.value[0][10 * n].re - expected).abs();

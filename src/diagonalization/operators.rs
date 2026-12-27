@@ -11,8 +11,8 @@ use std::collections::BTreeSet;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::assembly::TransitionTable;
-use crate::blocks::BlockBasis;
+use crate::assembly::{Image, LEFT, TransitionTable};
+use crate::blocks::{BlockBasis, BlockColumns, BlockLayout, ProjectionRepr};
 use crate::dense::MatrixExt;
 use crate::diagonalization::full::Diagonalized;
 use crate::error::Error;
@@ -219,7 +219,19 @@ impl Diagonalized {
     /// dense form of a projection exceeds the budget of 2 GiB, and the
     /// other errors of `Expr::transitions`.
     pub fn connect(&self, op: &Expr, from: usize, t: f64) -> Result<Vec<(usize, DenseMat)>, Error> {
-        self.linked(self, op, from, t, "Diagonalized::connect")
+        self.linked(self, op, from, t, "Diagonalized::connect", false)
+    }
+
+    /// Require a resolution of the identity on the entire operator image
+    /// for an intermediate-state sum. Direct matrix elements in a
+    /// truncated model can keep partial overlaps via `connect` instead.
+    pub(crate) fn connect_complete(
+        &self,
+        op: &Expr,
+        from: usize,
+        t: f64,
+    ) -> Result<Vec<(usize, DenseMat)>, Error> {
+        self.linked(self, op, from, t, "Diagonalized::connect", true)
     }
 
     /// The blocks of the spectrum `other` the operator `d` at time `t`
@@ -249,7 +261,7 @@ impl Diagonalized {
                 "Diagonalized::cross: the two spectra do not come from the same space".to_owned(),
             ));
         }
-        self.linked(other, d, from, t, "Diagonalized::cross")
+        self.linked(other, d, from, t, "Diagonalized::cross", false)
     }
 
     /// The blocks of the spectrum `other` the operator `op` at time `t`
@@ -270,6 +282,7 @@ impl Diagonalized {
         from: usize,
         t: f64,
         caller: &str,
+        complete: bool,
     ) -> Result<Vec<(usize, DenseMat)>, Error> {
         let source = self
             .blocks
@@ -279,7 +292,8 @@ impl Diagonalized {
         // the states the source block is made of, and the transitions
         // of the operator from them onto every state of the blocks
         let start = self.sector(from);
-        let onto = op.transitions(&self.space, &start, &union, t)?;
+        let onto = op.transitions_on_block(&self.space, &source.basis, &start, &union, t)?;
+        other.check_images(&source.basis, &start, &union, &onto, complete, caller)?;
         let mut out = Vec::new();
         for (to, target) in other.blocks.iter().enumerate() {
             // the entries landing in the target block, their rows and
@@ -311,6 +325,22 @@ impl Diagonalized {
                     )?;
                     left_factor(&part, &target.evecs, source.basis.len()).matmul(&source.evecs)
                 }
+                (from, to) if structured(from) || structured(to) => {
+                    ensure(dense(to.len(), from.len(), 1), DENSE_BUDGET)?;
+                    let left = BlockColumns::new(to)?;
+                    let right = BlockColumns::new(from)?;
+                    let mut dense = DenseMat::zeros_shape(to.len(), from.len());
+                    for j in 0..from.len() {
+                        let image = Image::from_table(&right, j, &part, &start, goal);
+                        for (i, z) in image.restrict(&left) {
+                            dense.set(i, j, z);
+                        }
+                    }
+                    if dense.as_slice().iter().all(|z| *z == Complex::ZERO) {
+                        continue;
+                    }
+                    target.evecs.adjoint().matmul(&dense).matmul(&source.evecs)
+                }
                 _ => {
                     ensure(dense(goal.len(), start.len(), 1), DENSE_BUDGET)?;
                     let dense = projected(
@@ -329,6 +359,46 @@ impl Diagonalized {
             out.push((to, eig));
         }
         Ok(out)
+    }
+
+    /// A matrix element can be taken in a truncated space, but a nonzero
+    /// image with no target is not a zero operator. An intermediate-state
+    /// sum additionally needs every component of the image.
+    fn check_images(
+        &self,
+        source: &BlockBasis,
+        start: &Sector,
+        union: &Sector,
+        onto: &TransitionTable,
+        complete: bool,
+        caller: &str,
+    ) -> Result<(), Error> {
+        if onto.is_empty()
+            || self
+                .blocks
+                .iter()
+                .all(|target| matches!(target.basis, BlockBasis::Fock(_)))
+        {
+            return Ok(());
+        }
+        let columns = BlockColumns::new(source)?;
+        let targets = self
+            .blocks
+            .iter()
+            .map(|target| BlockColumns::new(&target.basis))
+            .collect::<Result<Vec<_>, _>>()?;
+        for col in 0..source.len() {
+            let mut image = Image::from_table(&columns, col, onto, start, union.states());
+            for target in &targets {
+                image.project(target);
+            }
+            if (complete || image.missing_support()) && image.residual() > LEFT {
+                return Err(Error::InvalidInput(format!(
+                    "{caller}: the image of source column {col} leaves the target blocks"
+                )));
+            }
+        }
+        Ok(())
     }
 
     /// The entries of a transition table precomputed for the pair of
@@ -354,13 +424,7 @@ impl Diagonalized {
 
     /// The sector holding the states of all the blocks.
     pub(super) fn union(&self) -> Sector {
-        Sector::from_sorted(
-            &self.space,
-            self.blocks
-                .iter()
-                .flat_map(|block| block.basis.sector().states().iter().copied())
-                .collect(),
-        )
+        BlockLayout::union_of(&self.space, self.blocks.iter().map(|block| &block.basis))
     }
 
     /// The blocks each operator of `ops` at time `t` connects the block
@@ -369,11 +433,12 @@ impl Diagonalized {
     /// block is listed when the operator maps one of the states the
     /// block `from` is made of onto one of the states it is made of:
     /// for projected blocks this covers `connect`, which leaves out the
-    /// blocks joined by a zero matrix.
+    /// blocks joined by a zero matrix. Planning intermediate states requires
+    /// the target blocks to cover the image of each source column.
     ///
     /// # Errors
-    /// Returns `Error::InvalidInput` for an unknown block or an
-    /// operator that does not act on the space, and the other errors
+    /// Returns `Error::InvalidInput` for an unknown block, an incomplete
+    /// image or an operator that does not act on the space, and the other errors
     /// of `Expr::transitions`.
     pub fn connected(&self, from: usize, ops: &[Expr], t: f64) -> Result<Vec<Vec<usize>>, Error> {
         if from >= self.blocks.len() {
@@ -387,13 +452,26 @@ impl Diagonalized {
         let mut holders: Vec<Vec<usize>> = vec![Vec::new(); union.len()];
         for j in 0..self.blocks.len() {
             for state in self.held(j).iter() {
-                let k = union.position(*state).expect("a state of the union");
+                let k = union.position(*state).ok_or_else(|| {
+                    Error::InvalidInput(format!(
+                        "Diagonalized::connected: state of block {j} outside the union"
+                    ))
+                })?;
                 holders[k].push(j);
             }
         }
         let mut out = vec![Vec::new(); ops.len()];
         for (op, targets) in ops.iter().zip(&mut out) {
-            let onto = op.transitions(&self.space, &start, &union, t)?;
+            let basis = &self.blocks[from].basis;
+            let onto = op.transitions_on_block(&self.space, basis, &start, &union, t)?;
+            self.check_images(
+                basis,
+                &start,
+                &union,
+                &onto,
+                true,
+                "Diagonalized::connected",
+            )?;
             let mut listed = BTreeSet::new();
             for entry in onto.entries() {
                 listed.extend(&holders[entry.row]);
@@ -412,6 +490,10 @@ impl Diagonalized {
         }
         Ok(out)
     }
+}
+
+fn structured(block: &BlockBasis) -> bool {
+    matches!(block, BlockBasis::Projected(projection) if !matches!(projection.kind(), ProjectionRepr::Dense(_)))
 }
 
 #[cfg(test)]
@@ -854,6 +936,97 @@ mod tests {
         assert_eq!(found[0].0, 0);
         assert_eq!(found[0].1.get(3, 4).re.to_bits(), 1);
         assert_eq!(found[0].1.get(4, 3).re.to_bits(), 1);
+    }
+
+    #[test]
+    fn connect_refuses_a_missing_projected_image_even_inside_the_parent() {
+        let space = Space::new(vec![Factor::Spin { site: 0, s2: 2 }]).expect("spin one");
+        let parent = Sector::new(&space, &[]).expect("sector");
+        let middle = DenseMat::from_real(3, 1, &[0.0, 1.0, 0.0]);
+        let blocks = [BlockBasis::Projected(
+            Projection::new(parent, middle).expect("projection"),
+        )];
+        let diag = diagonalize(
+            &Expr::default(),
+            &space,
+            &blocks,
+            &DiagonalizationOpts::default(),
+        )
+        .expect("restricted space");
+        let up = Expr::new(Complex::ONE, vec![Elem::Splus(FactorId::new(0))]);
+        assert!(matches!(
+            diag.connect(&up, 0, 0.0),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(matches!(
+            diag.cross(&diag, &up, 0, 0.0),
+            Err(Error::InvalidInput(_))
+        ));
+        let split = up + crate::operators::constant(Complex::ONE);
+        assert!(matches!(
+            diag.connect(&split, 0, 0.0),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+
+    #[test]
+    fn connecting_structured_blocks_does_not_materialize_their_transforms() {
+        use crate::blocks::Parity;
+        use crate::operators::constant;
+        use crate::testing::{images, three};
+
+        let space = three();
+        let sector = Sector::new(&space, &[]).expect("sector");
+        let blocks = [Parity::Even, Parity::Odd].map(|parity| {
+            BlockBasis::Projected(Projection::structured(
+                sector.clone(),
+                ProjectionRepr::Images(Box::new(images(&sector, parity))),
+            ))
+        });
+        let diag = random_eigenbases(&space, blocks.to_vec(), &mut Xorshift64::new(1));
+        let identity = constant(Complex::ONE);
+        for (i, block) in diag.blocks.iter().enumerate() {
+            let links = diag.connect_complete(&identity, i, 0.0).expect("links");
+            assert_eq!(links.len(), 1);
+            assert_eq!(links[0].0, i);
+            let BlockBasis::Projected(projection) = &block.basis else {
+                panic!("projection")
+            };
+            assert!(projection.dense.get().is_none());
+        }
+    }
+
+    #[test]
+    fn an_intermediate_state_cannot_be_partly_projected_out() {
+        let (space, ids) = atom();
+        let parent = Sector::new(&space, &[Charge::NFermion(1)]).expect("sector");
+        let plus = DenseMat::from_real(2, 1, &[FRAC_1_SQRT_2; 2]);
+        let blocks = [BlockBasis::Projected(
+            Projection::new(parent, plus).expect("projection"),
+        )];
+        let diag = diagonalize(
+            &Expr::default(),
+            &space,
+            &blocks,
+            &DiagonalizationOpts::default(),
+        )
+        .expect("restricted space");
+        let n = Expr::new(Complex::ONE, vec![Elem::Number(ids[0])]);
+        assert!(matches!(
+            diag.connect_complete(&n, 0, 0.0),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(matches!(
+            diag.connected(0, &[n], 0.0),
+            Err(Error::InvalidInput(_))
+        ));
+        let zero = Expr::new(Complex::ONE, vec![Elem::Annihilate(ids[0])])
+            + Expr::new(-Complex::ONE, vec![Elem::Annihilate(ids[1])]);
+        assert!(
+            diag.connect_complete(&zero, 0, 0.0)
+                .expect("cancellation")
+                .is_empty()
+        );
     }
 
     /// A projected block holds one state of its sector: the operator is

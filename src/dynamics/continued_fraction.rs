@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/dynamics/continued.rs
+// File    : src/dynamics/continued_fraction.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the continued fraction of a diagonal spectrum and its terminator
 //

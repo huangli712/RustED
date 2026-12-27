@@ -9,6 +9,7 @@ use std::mem::size_of;
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
+use fir::parallel::Shard;
 
 use fir::linalg::slice_dotc;
 
@@ -16,21 +17,24 @@ use crate::assembly::{BlockHamiltonian, BlockTransition, HamiltonianCache};
 use crate::blocks::BlockBasis;
 use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::dense::MatrixExt;
+use crate::dynamics::operator_pair::OperatorPair;
+use crate::dynamics::sample::{IndexedSpectrum, SampleSpectrum};
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::lineshape::Broadening;
 use crate::operators::Expr;
+use crate::sampling::SampleRange;
 
 use crate::budget::EIGH_COPIES;
 
-use crate::assembly::jump_of;
 use crate::budget::{dense, uncountable};
+use crate::dynamics::sample::lines_bytes;
 use crate::krylov::{admitted, tridiagonalize};
 use crate::lineshape::line;
 use crate::sampling::{admit_samples, gaussian_start, over};
 
 /// The validated inputs shared by the blocks of a thermal sample.
-pub(super) struct SamplingRequest<'a> {
+pub(super) struct ThermalSpectrumRequest<'a> {
     pub(super) caller: &'a str,
     pub(super) h: &'a Expr,
     pub(super) space: &'a Space,
@@ -46,37 +50,6 @@ pub(super) struct SamplingRequest<'a> {
     pub(super) limits: MemoryLimits,
 }
 
-/// What one start vector adds at every inverse temperature, on the scale
-/// of its `shift`: per row, the numerators of the correlation function
-/// at every frequency, their sum, and the denominator they are divided
-/// by; the imaginary parts of the same numbers beside.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct SampleSpectrum {
-    /// The lowest Ritz value of the Krylov space of the start vector.
-    pub(super) shift: f64,
-
-    /// One row per inverse temperature, of `2` numbers more than there
-    /// are frequencies: the real parts.
-    pub(super) rows: Vec<Vec<f64>>,
-
-    /// One row per inverse temperature of the same shape: the imaginary
-    /// parts of the numerators and of their sum, and the denominator
-    /// again. Zero without a second operator.
-    pub(super) imaginary: Vec<Vec<f64>>,
-}
-
-/// The bytes one start vector adds to the records kept for the
-/// reduction: its rows, the real ones and the imaginary ones, and their
-/// slots.
-fn lines_bytes(omega: usize, betas: usize) -> Option<usize> {
-    omega
-        .checked_add(2)?
-        .checked_mul(16)?
-        .checked_add(2 * size_of::<Vec<f64>>())?
-        .checked_mul(betas)?
-        .checked_add(size_of::<SampleSpectrum>())
-}
-
 /// A number of bytes no `usize` can hold is refused as beyond the
 /// `limit`.
 ///
@@ -88,38 +61,23 @@ fn counted(limit: usize, bytes: Option<usize>) -> Result<usize, Error> {
     bytes.ok_or(uncountable(limit))
 }
 
-/// One start vector of a sharded estimate, as a part keeps it: the
-/// position `b` of its block in the complete list of the blocks, its
-/// number `i` among the start vectors of the block, and what it adds.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct IndexedSample {
-    /// The position of the block in the complete list of the blocks.
-    pub(super) b: usize,
-
-    /// The number of the start vector among those of the block.
-    pub(super) i: usize,
-
-    /// The lowest Ritz value of the start vector and what it adds.
-    pub(super) lines: SampleSpectrum,
-}
-
 /// What the start vector number `i` of the block `b` adds, for the
 /// operator `jump` from the block with its Hamiltonian (`source`) into
 /// `target`: two Krylov spaces, that of the start vector and that of its
 /// image under the operator, give the numerators and the denominators
 /// of the finite-temperature Lanczos method in its spectral form. With a
-/// second operator `cross` the overlap of the two spaces is taken through
-/// it, the amplitude `<r|i> <i|c|j~> <j~| a r>` being complex: its
+/// second operator `cross = b^dag` the overlap of the two spaces is taken
+/// through it, the amplitude `<r|i> <i|b|j~> <j~| a r>` being complex: its
 /// imaginary part fills `imaginary`; without it the amplitude is
-/// `<r|i> <i|a^dag|j~> <j~| a r>`, taken real. A second operator mapping
-/// the block elsewhere than the first adds the denominators alone.
+/// `<r|i> <i|a^dag|j~> <j~| a r>`. Without a common target block only
+/// the denominators contribute.
 ///
 /// # Errors
 ///
 /// Returns the errors of the two tridiagonalizations, of their
 /// eigendecompositions and of `BlockTransition::apply`.
 fn sample(
-    call: &SamplingRequest<'_>,
+    call: &ThermalSpectrumRequest<'_>,
     b: usize,
     i: usize,
     source: &BlockHamiltonian<'_>,
@@ -149,53 +107,45 @@ fn sample(
     let populations: Vec<f64> = (0..eps.len())
         .map(|k| vectors.get(0, k).abs_sqr())
         .collect();
-    // a second operator mapping the block elsewhere than the first: the
-    // two images would lie in different blocks, and the correlation
-    // function is zero there, the denominators alone remaining
-    let apart = cross.is_some_and(|cross| cross.target(b) != jump.target(b));
-    let spectral = if apart {
-        None
-    } else {
-        match target {
-            // the operator maps the block to nothing: the denominators alone
-            None => None,
-            Some(target) => {
-                let v = jump.apply(call.caller, &start, source.basis, target.basis)?;
-                let norm = slice_dotc(&v, &v).re.sqrt();
-                if norm == 0.0 {
-                    None
-                } else {
-                    let wide = call.krylov.min(target.basis.len());
-                    let matvec = |x: &[Complex]| target.hamiltonian.apply(x);
-                    let second = tridiagonalize(target.basis.len(), &matvec, &v, wide)?;
-                    // the image may lie in an invariant subspace: its Krylov
-                    // space ends before the `wide` vectors asked for
-                    let wide = second.basis().len();
-                    let (tilde, rotated) = second.eigen()?;
-                    let overlap_with = cross.unwrap_or(jump);
-                    // the overlap matrix `Q~^dag c Q`
-                    let mut overlap = DenseMat::zeros_shape(wide, first.basis().len());
-                    for (k, q) in first.basis().iter().enumerate() {
-                        let y = overlap_with.apply(call.caller, q, source.basis, target.basis)?;
-                        for (j, qt) in second.basis().iter().enumerate() {
-                            overlap.set(j, k, slice_dotc(qt, &y));
-                        }
+    let spectral = match target {
+        // the operator maps the block to nothing: the denominators alone
+        None => None,
+        Some(target) => {
+            let v = jump.apply(call.caller, &start, source.basis, target.basis)?;
+            let norm = slice_dotc(&v, &v).re.sqrt();
+            if norm == 0.0 {
+                None
+            } else {
+                let wide = call.krylov.min(target.basis.len());
+                let matvec = |x: &[Complex]| target.hamiltonian.apply(x);
+                let second = tridiagonalize(target.basis.len(), &matvec, &v, wide)?;
+                // the image may lie in an invariant subspace: its Krylov
+                // space ends before the `wide` vectors asked for
+                let wide = second.basis().len();
+                let (tilde, rotated) = second.eigen()?;
+                let overlap_with = cross.unwrap_or(jump);
+                // the overlap matrix `Q~^dag b^dag Q`, with `b^dag = a` by default
+                let mut overlap = DenseMat::zeros_shape(wide, first.basis().len());
+                for (k, q) in first.basis().iter().enumerate() {
+                    let y = overlap_with.apply(call.caller, q, source.basis, target.basis)?;
+                    for (j, qt) in second.basis().iter().enumerate() {
+                        overlap.set(j, k, slice_dotc(qt, &y));
                     }
-                    // `<j~|c|i>` in the coordinates of the Ritz states
-                    let link = rotated.adjoint().matmul(&overlap).matmul(vectors);
-                    let mut amplitudes = vec![Complex::ZERO; first.basis().len() * wide];
-                    let mut transitions = vec![0.0; first.basis().len() * wide];
-                    for k in 0..first.basis().len() {
-                        for j in 0..wide {
-                            // `<r|i> <i|c^dag|j~> <j~| a r>`
-                            amplitudes[k * wide + j] = vectors.get(0, k)
-                                * link.get(j, k).conj()
-                                * Complex::from(rotated.get(0, j).re * norm);
-                            transitions[k * wide + j] = tilde[j] - eps[k];
-                        }
-                    }
-                    Some((amplitudes, transitions, wide))
                 }
+                // `<j~|b^dag|i>` in the coordinates of the Ritz states
+                let link = rotated.adjoint().matmul(&overlap).matmul(vectors);
+                let mut amplitudes = vec![Complex::ZERO; first.basis().len() * wide];
+                let mut transitions = vec![0.0; first.basis().len() * wide];
+                for k in 0..first.basis().len() {
+                    for j in 0..wide {
+                        // `<r|i> <i|b|j~> <j~| a r>`
+                        amplitudes[k * wide + j] = vectors.get(0, k)
+                            * link.get(j, k).conj()
+                            * rotated.get(0, j).conj().scale(norm);
+                        transitions[k * wide + j] = tilde[j] - eps[k];
+                    }
+                }
+                Some((amplitudes, transitions, wide))
             }
         }
     };
@@ -254,15 +204,14 @@ fn sample(
 /// Returns the errors of the block Hamiltonians, of `jump_of`, of `counted`,
 /// of `admitted`, of `admit_samples` and of `over`.
 fn sample_block(
-    call: &SamplingRequest<'_>,
+    call: &ThermalSpectrumRequest<'_>,
     blocks: &[BlockBasis],
     b: usize,
-    a: &Expr,
-    cross: Option<&Expr>,
-    numbers: &[usize],
+    operators: &OperatorPair<'_>,
+    numbers: SampleRange,
     previous: usize,
 ) -> Result<Vec<SampleSpectrum>, Error> {
-    let (caller, limits) = (call.caller, call.limits);
+    let limits = call.limits;
     let per = counted(
         limits.total,
         lines_bytes(call.omega.len(), call.betas.len()),
@@ -281,21 +230,8 @@ fn sample_block(
     };
     let mut hamiltonians = HamiltonianCache::new(call.h, call.space, blocks, limits);
     hamiltonians.ensure(b, &mut held)?;
-    // where `a` maps the block
-    let (peak, resident) = held.allowances(limits)?;
-    let jump = jump_of(caller, call.space, blocks, b, a, peak, resident)?;
-    held.resident += jump.bytes();
-    let target = jump.target(b);
-    // the second operator of a cross correlation, from the same block
-    let second = match cross {
-        None => None,
-        Some(cross) => {
-            let (peak, resident) = held.allowances(limits)?;
-            let found = jump_of(caller, call.space, blocks, b, cross, peak, resident)?;
-            held.resident += found.bytes();
-            Some(found)
-        }
-    };
+    let pair = operators.on_block(call.caller, call.space, blocks, b, &mut held, limits)?;
+    let target = pair.target;
     // the bases of one sample: one on the source block and, unless the
     // operator maps it to nothing, one on the block it maps it into
     let dim = blocks[b].len();
@@ -322,46 +258,58 @@ fn sample_block(
     }
     let peak = admitted(call.budget, limits.total, &bases, small, lifted)?;
     held.kept = retained(previous)?;
-    let records = counted(limits.total, per.checked_mul(numbers.len()))?;
+    let records = counted(limits.total, per.checked_mul(numbers.count))?;
     let at_once = admit_samples(&held, records, peak, call.budget, limits)?;
     let source = hamiltonians.at(b)?;
     let place = target.map(|to| hamiltonians.at(to)).transpose()?;
-    let one = |n: usize| sample(call, b, numbers[n], source, &jump, second.as_ref(), place);
+    let one = |n: usize| {
+        sample(
+            call,
+            b,
+            numbers.at(n),
+            source,
+            &pair.jump,
+            pair.cross.as_ref(),
+            place,
+        )
+    };
     // A parallel row product leaves no workers for concurrent samples.
     if source.hamiltonian.rows_parallel()
         || place.is_some_and(|place| place.hamiltonian.rows_parallel())
     {
-        (0..numbers.len()).map(one).collect()
+        (0..numbers.count).map(one).collect()
     } else {
-        over(numbers.len(), at_once, one)
+        over(numbers.count, at_once, one)
     }
 }
 
-/// The start vectors of every block the `keep` names, in the order of
-/// the blocks and of their numbers.
+/// The start vectors held by `shard`, in block and sample order.
 ///
 /// # Errors
 ///
 /// Returns the errors of `sample_block`.
 pub(super) fn take_blocks(
-    call: &SamplingRequest<'_>,
+    call: &ThermalSpectrumRequest<'_>,
     blocks: &[BlockBasis],
-    a: &Expr,
-    cross: Option<&Expr>,
-    keep: impl Fn(usize, usize) -> bool,
-) -> Result<Vec<IndexedSample>, Error> {
+    operators: &OperatorPair<'_>,
+    shard: Shard,
+) -> Result<Vec<IndexedSpectrum>, Error> {
     let mut samples = Vec::new();
     for b in 0..blocks.len() {
-        let numbers: Vec<usize> = (0..call.samples).filter(|i| keep(b, *i)).collect();
-        if numbers.is_empty() {
+        let numbers = SampleRange::of(b, call.samples, shard);
+        if numbers.count == 0 {
             continue;
         }
-        let lines = sample_block(call, blocks, b, a, cross, &numbers, samples.len())?;
+        let lines = sample_block(call, blocks, b, operators, numbers, samples.len())?;
         samples.extend(
-            numbers
+            lines
                 .into_iter()
-                .zip(lines)
-                .map(|(i, lines)| IndexedSample { b, i, lines }),
+                .enumerate()
+                .map(|(n, lines)| IndexedSpectrum {
+                    b,
+                    i: numbers.at(n),
+                    lines,
+                }),
         );
     }
     Ok(samples)
@@ -371,19 +319,17 @@ pub(super) fn take_blocks(
 mod tests {
     use super::*;
 
-    use fir::parallel::Shard;
-
     use fir::linalg::slice_dotc;
     use fir::math::{grid, lorentzian};
 
     use crate::assembly::Action;
     use crate::blocks::Projection;
-    use crate::dynamics::{DynamicsThermalOpts, DynamicsZeroOpts};
+    use crate::dynamics::{DynamicsZeroOpts, ThermalDynamicsOpts};
     use crate::hilbert::{Charge, FactorId, Sector};
     use crate::krylov::LanczosBasis;
     use crate::operators::Elem;
 
-    use crate::assembly::{allocations, forget_allocations};
+    use crate::assembly::{allocations, forget_allocations, jump_of};
     use crate::dynamics::{dynamics_merge, dynamics_thermal, dynamics_thermal_part, dynamics_zero};
     use crate::testing::{
         applied, chain, column, eigen, hubbard, lehmann_sum, splus, sz, thermal_states,
@@ -397,7 +343,7 @@ mod tests {
         let (space, h) = (&model.space, &model.hamiltonian);
         let blocks = [8, 0]
             .map(|z| BlockBasis::Fock(Sector::new(space, &[Charge::Sz2(z)]).expect("sector")));
-        let opts = DynamicsThermalOpts {
+        let opts = ThermalDynamicsOpts {
             samples: 4,
             krylov: 1,
             ..Default::default()
@@ -416,15 +362,16 @@ mod tests {
                 low = mid;
             }
         }
-        let headers = size_of::<IndexedSample>() * blocks.len() * opts.samples;
+        let headers = size_of::<IndexedSpectrum>() * blocks.len() * opts.samples;
         call.limits.total = low + headers + opts.samples * lines_bytes(1, 1).expect("record");
         let op = sz(0);
         forget_allocations();
-        let full = take_blocks(&call, &blocks, &op, None, |_, _| true).expect("full");
+        let operators = OperatorPair::new(&op, None);
+        let full = take_blocks(&call, &blocks, &operators, Shard::whole()).expect("full");
         assert!(allocations().adjoints > 0);
         forget_allocations();
         let shard = Shard::new(4, 5);
-        let part = take_blocks(&call, &blocks, &op, None, |b, i| shard.holds(b + i)).expect("part");
+        let part = take_blocks(&call, &blocks, &operators, shard).expect("part");
         assert!(allocations().adjoints > 0);
         assert_eq!(part, full[7..]);
     }
@@ -466,12 +413,12 @@ mod tests {
     /// `a = S^z_0` at `beta = 2` on the complete Krylov space, where what
     /// a start vector adds is exact: with 32 start vectors the spectrum
     /// is the explicit thermal Lehmann sum within three standard errors
-    /// at every frequency, and `norm` is `<a^2> = 1 / 4` within three
+    /// at every frequency, and `integrated_weight` is `<a^2> = 1 / 4` within three
     /// errors and `1e-12`; with eight start vectors in two shards the
     /// merge is the call itself; a
     /// start vector of thirty vectors gives the numerator and the
     /// denominator of its two Krylov spaces, computed densely, to
-    /// `1e-10`; with `a` the identity `norm` is `1`.
+    /// `1e-10`; with `a` the identity `integrated_weight` is `1`.
     #[test]
     fn the_thermal_spectrum() {
         let model = chain(8, 0.0, false);
@@ -482,11 +429,11 @@ mod tests {
         let a = sz(0);
         let omega = grid(-1.0, 2.0, 0.05);
         let beta = 2.0;
-        let opts = DynamicsThermalOpts {
+        let opts = ThermalDynamicsOpts {
             krylov: 70,
             broadening: Broadening::Lorentzian(0.2),
             samples: 32,
-            ..DynamicsThermalOpts::default()
+            ..ThermalDynamicsOpts::default()
         };
         let found = dynamics_thermal(h, space, &blocks, &[beta], &a, None, &omega, &opts)
             .expect("dynamics_thermal");
@@ -503,7 +450,7 @@ mod tests {
         assert_eq!(found.value.len(), 1);
         for (n, (x, (y, &bar))) in found.value[0]
             .iter()
-            .zip(expected.iter().zip(&found.error[0]))
+            .zip(expected.iter().zip(&found.sampling_error[0]))
             .enumerate()
         {
             let missed = (*x - *y).abs();
@@ -512,17 +459,18 @@ mod tests {
                 "at {n}: {x} against {y}, missed {missed:e}, the bar {bar}"
             );
         }
-        assert!(found.error[0].iter().all(|&error| error > 0.0));
+        assert!(found.sampling_error[0].iter().all(|&error| error > 0.0));
         assert!(
-            (found.norm[0].mean - 0.25).abs() <= 3.0 * found.norm[0].error,
+            (found.integrated_weight[0].mean - 0.25).abs()
+                <= 3.0 * found.integrated_weight[0].error,
             "{} +- {}",
-            found.norm[0].mean,
-            found.norm[0].error
+            found.integrated_weight[0].mean,
+            found.integrated_weight[0].error
         );
-        assert!((found.norm[0].mean - 0.25).abs() <= 1e-12);
+        assert!((found.integrated_weight[0].mean - 0.25).abs() <= 1e-12);
 
         // eight start vectors in two shards: the merge is the call itself
-        let opts = DynamicsThermalOpts {
+        let opts = ThermalDynamicsOpts {
             samples: 8,
             ..opts.clone()
         };
@@ -559,7 +507,7 @@ mod tests {
         // one start vector of thirty vectors: its numerator and its
         // denominator are those of the two Krylov spaces, computed
         // densely
-        let opts = DynamicsThermalOpts {
+        let opts = ThermalDynamicsOpts {
             krylov: 30,
             ..opts.clone()
         };
@@ -613,21 +561,25 @@ mod tests {
 
         // `a` the identity: every numerator is its denominator
         let identity = Expr::new(Complex::ONE, vec![]);
-        let opts = DynamicsThermalOpts {
+        let opts = ThermalDynamicsOpts {
             krylov: 70,
             ..opts.clone()
         };
         let found = dynamics_thermal(h, space, &blocks, &[beta], &identity, None, &omega, &opts)
             .expect("dynamics_thermal");
         assert!(
-            (found.norm[0].mean - 1.0).abs() <= 1e-12,
+            (found.integrated_weight[0].mean - 1.0).abs() <= 1e-12,
             "{}",
-            found.norm[0].mean
+            found.integrated_weight[0].mean
         );
         // every numerator is its denominator: no standard error beyond
         // the rounding
-        assert!(found.norm[0].error <= 1e-12, "{}", found.norm[0].error);
-        assert!(found.error[0].iter().all(|&error| error <= 1e-12));
+        assert!(
+            found.integrated_weight[0].error <= 1e-12,
+            "{}",
+            found.integrated_weight[0].error
+        );
+        assert!(found.sampling_error[0].iter().all(|&error| error <= 1e-12));
     }
 
     /// The cross correlation of `a = S^z_0` and `b = i (S^+_0 S^-_1 - S^-_0
@@ -661,11 +613,11 @@ mod tests {
         );
         let omega = grid(-1.0, 2.0, 0.05);
         let beta = 2.0;
-        let opts = DynamicsThermalOpts {
+        let opts = ThermalDynamicsOpts {
             krylov: 70,
             broadening: Broadening::Lorentzian(0.2),
             samples: 32,
-            ..DynamicsThermalOpts::default()
+            ..ThermalDynamicsOpts::default()
         };
         let found = dynamics_thermal(h, space, &blocks, &[beta], &a, Some(&b), &omega, &opts)
             .expect("dynamics_thermal");
@@ -681,7 +633,7 @@ mod tests {
         assert!(expected.iter().any(|x| x.im.abs() > 1e-3));
         for (n, (x, (y, &bar))) in found.value[0]
             .iter()
-            .zip(expected.iter().zip(&found.error[0]))
+            .zip(expected.iter().zip(&found.sampling_error[0]))
             .enumerate()
         {
             let missed = (*x - *y).abs();
@@ -691,7 +643,7 @@ mod tests {
             );
         }
         // eight start vectors in two shards: the merge is the call itself
-        let opts = DynamicsThermalOpts {
+        let opts = ThermalDynamicsOpts {
             samples: 8,
             ..opts.clone()
         };
@@ -721,10 +673,10 @@ mod tests {
             .expect("dynamics_thermal");
         let alone = dynamics_thermal(h, space, &blocks, &[beta], &a, None, &omega, &opts)
             .expect("dynamics_thermal");
-        assert_eq!(paired.norm, alone.norm);
+        assert_eq!(paired.integrated_weight, alone.integrated_weight);
         for (x, (y, &bar)) in paired.value[0]
             .iter()
-            .zip(alone.value[0].iter().zip(&paired.error[0]))
+            .zip(alone.value[0].iter().zip(&paired.sampling_error[0]))
         {
             // the real part is the self-correlation; the imaginary part of
             // a start vector of random phases is zero within the sampling
@@ -732,16 +684,16 @@ mod tests {
             assert!(x.im.abs() <= 4.0 * bar, "{x}, the bar {bar}");
         }
         assert!(
-            paired.error[0]
+            paired.sampling_error[0]
                 .iter()
-                .zip(&alone.error[0])
+                .zip(&alone.sampling_error[0])
                 .all(|(x, y)| x >= y)
         );
 
-        // `b` mapping the block elsewhere than `a`: the function is zero
-        let raised = Sector::new(space, &[Charge::Sz2(2)]).expect("sector");
-        let blocks = [BlockBasis::Fock(sector.clone()), BlockBasis::Fock(raised)];
-        let opts = DynamicsThermalOpts {
+        // `b^dag` lowers the spin projection while `a` preserves it.
+        let lowered = Sector::new(space, &[Charge::Sz2(-2)]).expect("sector");
+        let blocks = [BlockBasis::Fock(sector.clone()), BlockBasis::Fock(lowered)];
+        let opts = ThermalDynamicsOpts {
             samples: 1,
             ..opts.clone()
         };
@@ -786,11 +738,11 @@ mod tests {
             sigma: 0.15,
             gamma: 0.1,
         };
-        let opts = DynamicsThermalOpts {
+        let opts = ThermalDynamicsOpts {
             krylov: 70,
             broadening: shape,
             samples: 32,
-            ..DynamicsThermalOpts::default()
+            ..ThermalDynamicsOpts::default()
         };
         let found = dynamics_thermal(h, space, &blocks, &[beta], &a, None, &omega, &opts)
             .expect("dynamics_thermal");
@@ -811,7 +763,7 @@ mod tests {
         }
         for (n, (x, (y, &bar))) in found.value[0]
             .iter()
-            .zip(expected.iter().zip(&found.error[0]))
+            .zip(expected.iter().zip(&found.sampling_error[0]))
             .enumerate()
         {
             let missed = (x.re - y).abs();
@@ -840,11 +792,11 @@ mod tests {
         let a = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(1))]);
         let omega = grid(-2.5, 2.5, 0.1);
         let beta = 2.0;
-        let opts = DynamicsThermalOpts {
+        let opts = ThermalDynamicsOpts {
             krylov: 6,
             broadening: Broadening::Lorentzian(0.2),
             samples: 8,
-            ..DynamicsThermalOpts::default()
+            ..ThermalDynamicsOpts::default()
         };
         let whole = dynamics_thermal(&h, &space, &blocks, &[beta], &a, None, &omega, &opts)
             .expect("dynamics_thermal");
@@ -977,12 +929,12 @@ mod tests {
         let mut squares = vec![0.0; omega.len()];
         let (mut all, mut largest) = (0.0f64, 0.0f64);
         for group in 0..groups {
-            let opts = DynamicsThermalOpts {
+            let opts = ThermalDynamicsOpts {
                 krylov: sector.len(),
                 broadening: Broadening::Lorentzian(0.2),
                 samples: per,
                 seed: 1 + group as u64,
-                ..DynamicsThermalOpts::default()
+                ..ThermalDynamicsOpts::default()
             };
             let found = dynamics_thermal(h, space, &blocks, &[beta], &a, None, &omega, &opts)
                 .expect("dynamics_thermal");
@@ -991,7 +943,7 @@ mod tests {
                 .zip(found.value[0].iter().zip(&expected))
                 .enumerate()
             {
-                let pulled = (x.re - y.re) / found.error[0][n];
+                let pulled = (x.re - y.re) / found.sampling_error[0][n];
                 *square += pulled * pulled;
                 all += pulled * pulled;
                 largest = largest.max(pulled.abs());
@@ -1036,10 +988,10 @@ mod tests {
         let a = splus(0);
         let omega = grid(0.0, 2.0, 0.05);
         let beta = 3.0;
-        let opts = DynamicsThermalOpts {
+        let opts = ThermalDynamicsOpts {
             krylov: 8,
             samples: 64,
-            ..DynamicsThermalOpts::default()
+            ..ThermalDynamicsOpts::default()
         };
         // how `a` leaves the first block and extinguishes the second
         let betas = [beta];
@@ -1145,7 +1097,7 @@ mod tests {
             .expect("dynamics_thermal");
         for (n, (x, (y, &bar))) in found.value[0]
             .iter()
-            .zip(expected.iter().zip(&found.error[0]))
+            .zip(expected.iter().zip(&found.sampling_error[0]))
             .enumerate()
         {
             assert!(

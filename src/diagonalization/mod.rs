@@ -13,6 +13,7 @@ mod lowest;
 mod operators;
 mod partial_block;
 mod partial_spectrum;
+mod retention;
 mod rotation;
 mod search;
 mod thermal_search;
@@ -22,7 +23,8 @@ pub use full::{BlockSpectrum, DiagonalizationOpts, Diagonalized};
 pub use kramers::KramersPartners;
 pub use partial_block::PartialBlock;
 pub use partial_spectrum::{GroundSubspace, PartialSpectrum};
-pub use thermal_spectrum::ThermalSpectrum;
+pub use search::BlockSearchOpts;
+pub use thermal_spectrum::{ThermalSpectrum, ThermalTruncation};
 
 pub use full::diagonalize;
 pub use kramers::kramers_partners;
@@ -30,8 +32,3 @@ pub use lowest::diagonalize_lowest;
 pub use thermal_search::diagonalize_thermal;
 
 pub(crate) use ground::ground_level;
-pub(crate) use search::check_whole;
-pub(crate) use thermal_search::enumerate_by_weight;
-
-#[cfg(test)]
-pub(crate) use search::shifted;

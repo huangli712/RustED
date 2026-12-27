@@ -14,14 +14,13 @@ use fir::linalg::DenseMat;
 #[cfg(feature = "parallel")]
 use fir::parallel::{available_threads, try_map_items};
 
-use crate::blocks::BlockBasis;
+use crate::blocks::{BlockBasis, BlockDecomposition};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space, State};
 use crate::operators::Expr;
 
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
-use crate::blocks::check_blocks;
 use crate::budget::{dense, ensure};
 use crate::dense::eigh_threaded;
 
@@ -155,7 +154,9 @@ fn held_of(blocks: &[BlockSpectrum]) -> Vec<Vec<State>> {
         .collect()
 }
 
-/// Diagonalize `h` at time zero on the `blocks` of `space`.
+/// Diagonalize `h` at time zero on independent `blocks` of `space`.
+/// A restricted space is allowed. This computes each compression; use
+/// `check_block_invariance` when claiming a symmetry of the full model.
 ///
 /// The blocks are taken in rounds of consecutive blocks whose
 /// eigendecompositions take at most `opts.budget` bytes together, five
@@ -167,7 +168,7 @@ fn held_of(blocks: &[BlockSpectrum]) -> Vec<Vec<State>> {
 /// blocks being kept.
 ///
 /// # Errors
-/// Returns `Error::InvalidInput` for a block without a state,
+/// Returns `Error::InvalidInput` for empty or overlapping blocks,
 /// `Error::CapacityExceeded` when the dense matrix of a block exceeds the
 /// budget of `opts`, and the errors of `Expr::assemble_projected` and
 /// `eigh`.
@@ -177,7 +178,7 @@ pub fn diagonalize(
     blocks: &[BlockBasis],
     opts: &DiagonalizationOpts,
 ) -> Result<Diagonalized, Error> {
-    check_blocks(space, blocks, "diagonalize")?;
+    BlockDecomposition::check(space, blocks, "diagonalize")?;
     let mut out = Vec::with_capacity(blocks.len());
     // the dense matrices of the round being assembled, and the bytes
     // their eigendecompositions work on
@@ -329,6 +330,34 @@ pub(super) mod tests {
             emin: 0.0,
             held,
         }
+    }
+
+    #[test]
+    fn a_restricted_spectrum_must_not_double_count_a_block() {
+        let (space, ids) = atom();
+        let h = numbers(1.0, &ids);
+        let one = BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(1)]).expect("sector"));
+        let opts = DiagonalizationOpts::default();
+        let single =
+            diagonalize(&h, &space, std::slice::from_ref(&one), &opts).expect("restricted");
+        assert_eq!(single.blocks()[0].evals, [1.0, 1.0]);
+        let duplicate = [one.clone(), one];
+        assert!(matches!(
+            diagonalize(&h, &space, &duplicate, &opts),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(matches!(
+            crate::diagonalization::diagonalize_thermal(
+                &h,
+                &space,
+                &duplicate,
+                1.0,
+                0.0,
+                4,
+                &Default::default()
+            ),
+            Err(Error::InvalidInput(_))
+        ));
     }
 
     /// The two-electron spectrum of the rotationally invariant Kanamori

@@ -36,7 +36,7 @@ pub(crate) fn ground_level(
     let dim = h.nrows();
     let matvec = |x: &[Complex]| Ok(h.mat_vec(x));
     let opts = EigensolverOpts {
-        max_iter: search,
+        max_basis: search,
         tolerance: GROUND_TOL,
         ..EigensolverOpts::default()
     };

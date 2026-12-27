@@ -10,10 +10,30 @@ use fir::complex::Complex;
 
 use crate::assembly::Action;
 use crate::diagonalization::partial_block::PartialBlock;
+use crate::diagonalization::retention::{Tail, omitted_weight};
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::krylov::EigensolverOpts;
 use crate::operators::Expr;
+
+/// Thermal trace diagnostics on a retained set of eigenstates. The
+/// omitted bound assumes each search found the lowest remaining level;
+/// it is neither a residual nor a statistical error.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ThermalTruncation {
+    /// Inverse temperature of this trace.
+    pub beta: f64,
+    /// Reference energy of the shifted Boltzmann weights.
+    pub emin: f64,
+    /// Shifted partition sum of the retained states.
+    pub z_kept: f64,
+    /// Conditional upper bound on omitted weight divided by `z_kept`.
+    pub omitted_bound: f64,
+    /// Number of retained states over all blocks.
+    pub kept_states: usize,
+    /// Whether the state limit stopped the underlying search.
+    pub capped: bool,
+}
 
 /// The thermally relevant eigenpairs of a Hamiltonian on Fock blocks,
 /// found by `diagonalize_thermal`.
@@ -26,7 +46,7 @@ pub struct ThermalSpectrum {
     /// in a block without a kept state.
     pub blocks: Vec<PartialBlock>,
 
-    /// The options of the Lanczos searches.
+    /// The numerical options of the single-block searches.
     pub opts: EigensolverOpts,
 
     /// The inverse temperature.
@@ -52,13 +72,38 @@ pub struct ThermalSpectrum {
     /// ended the enumeration.
     pub capped: bool,
 
-    /// The blocks without a kept state, with the lowest eigenvalue of
-    /// their probe: skipped as a whole by the rule of the block, or not
-    /// reached when the enumeration ended.
+    /// The blocks not reached before the global cutoff or state limit,
+    /// each with its lowest probed eigenvalue.
     pub skipped: Vec<(usize, f64)>,
+
+    pub(super) tails: Vec<Tail>,
 }
 
 impl ThermalSpectrum {
+    /// Reweight both the retained states and the omitted tails at an
+    /// inverse temperature already validated by the observable.
+    pub(crate) fn truncation_at(&self, beta: f64) -> ThermalTruncation {
+        let (z_kept, omitted_bound) = if beta == self.beta {
+            (self.z_kept, self.bound)
+        } else {
+            let z = self
+                .blocks
+                .iter()
+                .flat_map(|b| &b.evals)
+                .map(|e| (-beta * (e - self.emin)).exp())
+                .sum::<f64>();
+            (z, omitted_weight(&self.tails, beta, self.emin) / z)
+        };
+        ThermalTruncation {
+            beta,
+            emin: self.emin,
+            z_kept,
+            omitted_bound,
+            kept_states: self.blocks.iter().map(|b| b.evals.len()).sum(),
+            capped: self.capped,
+        }
+    }
+
     /// `<O> = sum_n w_n <n|O|n> / Z_K` over the kept states, the weights
     /// `e^{-beta (E_n - E_ref)}`, by the action of `O` on the block
     /// through its transition table when it fits the budget, on the fly

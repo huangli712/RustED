@@ -15,7 +15,7 @@ use crate::krylov::EigensolverOpts;
 use crate::operators::Expr;
 
 use crate::blocks::check_blocks;
-use crate::diagonalization::search::{block_diagonal, shard_of};
+use crate::diagonalization::search::{BlockSearchOpts, block_diagonal};
 use crate::krylov::solve;
 
 /// The `opts.n_eigen` lowest eigenpairs of the Hermitian `h` on the
@@ -27,11 +27,8 @@ use crate::krylov::solve;
 /// reports one Ritz vector per distinct eigenvalue: the partners of a
 /// degenerate level come from `PartialSpectrum::ground_level`.
 ///
-/// The shard `opts.shard` names, when there is one, takes the blocks at
-/// the positions it holds in the list given, alone: the spectrum holds
-/// those blocks, in their order, each one the pairs the call without
-/// shards gives it, bit for bit, since a block is searched on its own. A
-/// shard that holds no block gives a spectrum without blocks.
+/// The projections are independent searches, not a thermal trace: they
+/// may overlap. For a subset of the blocks use `BlockSearchOpts::lowest`.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` when no eigenpair is wanted or a
@@ -45,7 +42,24 @@ pub fn diagonalize_lowest(
     blocks: &[BlockBasis],
     opts: &EigensolverOpts,
 ) -> Result<PartialSpectrum, Error> {
-    lowest(h, space, blocks, opts, true)
+    BlockSearchOpts::whole(opts).lowest(h, space, blocks)
+}
+
+impl BlockSearchOpts<'_> {
+    /// Search only the blocks selected by the shard, keeping their order.
+    /// Each block has the same pairs as in `diagonalize_lowest`. An empty
+    /// shard gives an empty spectrum.
+    ///
+    /// # Errors
+    /// Returns the errors of `diagonalize_lowest`.
+    pub fn lowest(
+        self,
+        h: &Expr,
+        space: &Space,
+        blocks: &[BlockBasis],
+    ) -> Result<PartialSpectrum, Error> {
+        lowest(h, space, blocks, self, true)
+    }
 }
 
 /// `diagonalize_lowest` with the transition-table representation
@@ -57,16 +71,17 @@ fn lowest(
     h: &Expr,
     space: &Space,
     blocks: &[BlockBasis],
-    opts: &EigensolverOpts,
+    plan: BlockSearchOpts<'_>,
     table: bool,
 ) -> Result<PartialSpectrum, Error> {
+    let opts = plan.eigensolver;
     if opts.n_eigen == 0 {
         return Err(Error::InvalidInput(
             "diagonalize_lowest: at least one eigenpair is wanted".to_owned(),
         ));
     }
     check_blocks(space, blocks, "diagonalize_lowest")?;
-    let shard = shard_of(opts);
+    let shard = plan.shard;
     let mut found = Vec::with_capacity(blocks.len());
     for (b, basis) in blocks.iter().enumerate() {
         // the blocks of the shard alone
@@ -101,6 +116,7 @@ fn lowest(
         space: space.clone(),
         blocks: found,
         opts: opts.clone(),
+        shard,
     })
 }
 
@@ -117,9 +133,9 @@ mod tests {
     use fir::sys::peak_rss_kib;
 
     use super::super::partial_spectrum::PartialSpectrum;
-    use super::super::thermal_search::RetentionRule;
+    use super::super::retention::RetentionRule;
     use super::super::thermal_spectrum::ThermalSpectrum;
-    use crate::blocks::{Kind, Projection};
+    use crate::blocks::{Projection, ProjectionRepr};
     use crate::diagonalization::{DiagonalizationOpts, Diagonalized};
     use crate::hilbert::{Charge, FactorId, Sector};
     use crate::krylov::EigenMethod;
@@ -128,7 +144,7 @@ mod tests {
 
     use super::super::search::SEED;
 
-    use super::super::thermal_search::{diagonalize_thermal, enumerate};
+    use super::super::thermal_search::enumerate;
     use crate::diagonalization::diagonalize;
     use crate::symmetry::build_blocks;
     use crate::testing::{
@@ -291,8 +307,9 @@ mod tests {
             n_eigen: 2,
             ..EigensolverOpts::default()
         };
-        let table = lowest(&h, &space, &blocks, &opts, true).expect("table");
-        let rows = lowest(&h, &space, &blocks, &opts, false).expect("rows");
+        let plan = BlockSearchOpts::whole(&opts);
+        let table = lowest(&h, &space, &blocks, plan, true).expect("table");
+        let rows = lowest(&h, &space, &blocks, plan, false).expect("rows");
         for (a, b) in table.blocks.iter().zip(&rows.blocks) {
             assert_eq!(a.basis, b.basis);
             for (x, y) in a.evals.iter().zip(&b.evals) {
@@ -314,9 +331,9 @@ mod tests {
             (0..dim).map(|_| noise.rand_complex(2.0)).collect()
         };
         let heat_table =
-            enumerate(&h, &space, &blocks, &rule, &opts, true, &mut starts).expect("table");
+            enumerate(&h, &space, &blocks, &rule, plan, true, &mut starts).expect("table");
         let heat_rows =
-            enumerate(&h, &space, &blocks, &rule, &opts, false, &mut starts).expect("rows");
+            enumerate(&h, &space, &blocks, &rule, plan, false, &mut starts).expect("rows");
         for (x, y) in [
             (heat_table.emin, heat_rows.emin),
             (heat_table.z_kept, heat_rows.z_kept),
@@ -346,16 +363,16 @@ mod tests {
         let lifting = Expr::new(Complex::ONE, vec![Elem::Create(a)]);
         for table in [true, false] {
             assert!(matches!(
-                lowest(&one_way, &space, &blocks, &opts, table),
+                lowest(&one_way, &space, &blocks, plan, table),
                 Err(Error::HermiticityViolation { .. })
             ));
-            let spectrum = lowest(&h, &space, &blocks, &opts, table).expect("spectrum");
+            let spectrum = lowest(&h, &space, &blocks, plan, table).expect("spectrum");
             assert!(matches!(
                 spectrum.expectation_as(&level, &lifting, table),
                 Err(Error::InvalidInput(_))
             ));
             assert!(matches!(
-                enumerate(&one_way, &space, &blocks, &rule, &opts, table, &mut starts),
+                enumerate(&one_way, &space, &blocks, &rule, plan, table, &mut starts),
                 Err(Error::HermiticityViolation { .. })
             ));
         }
@@ -383,7 +400,7 @@ mod tests {
         .expect("lanczos");
         let opts = EigensolverOpts {
             n_eigen: 2,
-            block: 2,
+            davidson_block_size: 2,
             method: EigenMethod::Davidson,
             ..Default::default()
         };
@@ -479,7 +496,7 @@ mod tests {
     /// `diagonalize_lowest` on a block of a dense transform of the
     /// 4,900-state sector against the dense path: the eigenvalues within
     /// `1e-10`, the residuals within the tolerance, and no thick
-    /// restart, at most `max_iter` products.
+    /// restart, at most `max_basis` products.
     fn check_eight(space: &Space, h: &Expr, block: &BlockBasis, opts: &EigensolverOpts) {
         let start = Instant::now();
         let dense = dense_spectrum(space, h, block);
@@ -500,7 +517,7 @@ mod tests {
             assert!(*r <= opts.tolerance * (1.0 + e.abs()), "the residual {r}");
         }
         assert!(
-            found.iterations <= opts.max_iter,
+            found.iterations <= opts.max_basis,
             "{} products: a thick restart",
             found.iterations
         );
@@ -622,15 +639,11 @@ mod tests {
         let level = whole.ground_level(&h, 1e-8).expect("level");
         for count in [1usize, 2, 3, 5] {
             for index in 0..count {
-                let part = diagonalize_lowest(
-                    &h,
-                    &space,
-                    &blocks,
-                    &EigensolverOpts {
-                        shard: Some(Shard::new(index, count)),
-                        ..opts.clone()
-                    },
-                )
+                let part = BlockSearchOpts {
+                    eigensolver: &opts,
+                    shard: Shard::new(index, count),
+                }
+                .lowest(&h, &space, &blocks)
                 .expect("part");
                 let held = held_of(blocks.len(), index, count);
                 let what = format!("the shard {index} of {count}");
@@ -682,14 +695,14 @@ mod tests {
             other => panic!("{what}: {other:?}"),
         };
         // no block
-        let shard = EigensolverOpts {
-            shard: Some(Shard::new(1, 2)),
-            ..opts.clone()
+        let shard = BlockSearchOpts {
+            eigensolver: &opts,
+            shard: Shard::new(1, 2),
         };
-        let none = diagonalize_lowest(&h, &space, &blocks[..1], &shard).expect("lowest");
+        let none = shard.lowest(&h, &space, &blocks[..1]).expect("lowest");
         assert!(none.blocks.is_empty());
         refused(
-            diagonalize_thermal(&h, &space, &blocks[..1], 5.0, 1e-6, 6, &shard),
+            shard.thermal(&h, &space, &blocks[..1], 5.0, 1e-6, 6),
             "no block",
         );
         // a block without a state: refused whichever block the shard holds
@@ -697,16 +710,17 @@ mod tests {
         assert!(empty.is_empty());
         let listed = [empty, blocks[0].clone()];
         for index in 0..2 {
-            let shard = EigensolverOpts {
-                shard: Some(Shard::new(index, 2)),
-                ..opts.clone()
+            let shard = BlockSearchOpts {
+                eigensolver: &opts,
+                shard: Shard::new(index, 2),
             };
-            let err = diagonalize_lowest(&h, &space, &listed, &shard).expect_err("lowest");
+            let err = shard.lowest(&h, &space, &listed).expect_err("lowest");
             assert!(
                 matches!(err, Error::InvalidInput(ref message) if message == "diagonalize_lowest: the block 0 holds no state"),
                 "{err:?}"
             );
-            let err = diagonalize_thermal(&h, &space, &listed, 5.0, 1e-6, 6, &shard)
+            let err = shard
+                .thermal(&h, &space, &listed, 5.0, 1e-6, 6)
                 .expect_err("thermal");
             assert!(
                 matches!(err, Error::InvalidInput(ref message) if message == "diagonalize_thermal: the block 0 holds no state"),
@@ -750,26 +764,22 @@ mod tests {
         let BlockBasis::Projected(orbits) = &blocks[1] else {
             panic!("a projected block");
         };
-        assert!(matches!(orbits.kind(), Kind::Orbits(_)));
+        assert!(matches!(orbits.kind(), ProjectionRepr::Orbits(_)));
         let BlockBasis::Projected(dense) = &blocks[2] else {
             panic!("a projected block");
         };
-        assert!(matches!(dense.kind(), Kind::Dense(_)));
+        assert!(matches!(dense.kind(), ProjectionRepr::Dense(_)));
         let opts = EigensolverOpts {
             n_eigen: 3,
             ..EigensolverOpts::default()
         };
         let whole = diagonalize_lowest(h, space, &blocks, &opts).expect("whole");
         for index in 0..2 {
-            let part = diagonalize_lowest(
-                h,
-                space,
-                &blocks,
-                &EigensolverOpts {
-                    shard: Some(Shard::new(index, 2)),
-                    ..opts.clone()
-                },
-            )
+            let part = BlockSearchOpts {
+                eigensolver: &opts,
+                shard: Shard::new(index, 2),
+            }
+            .lowest(h, space, &blocks)
             .expect("part");
             let held = held_of(blocks.len(), index, 2);
             assert_eq!(part.blocks.len(), held.len());

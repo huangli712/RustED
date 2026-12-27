@@ -7,6 +7,7 @@
 //
 
 use fir::complex::Complex;
+use fir::parallel::Shard;
 
 use crate::assembly::Action;
 use crate::diagonalization::partial_block::PartialBlock;
@@ -17,7 +18,7 @@ use crate::operators::Expr;
 
 use crate::diagonalization::search::SEED;
 
-use crate::diagonalization::search::{complete_level, shard_of};
+use crate::diagonalization::search::complete_level;
 
 /// The ground level of a partial spectrum.
 #[derive(Clone, Debug)]
@@ -40,8 +41,11 @@ pub struct PartialSpectrum {
     /// The lowest eigenpairs of every block.
     pub blocks: Vec<PartialBlock>,
 
-    /// The options of the Lanczos searches.
+    /// The options of the single-block searches.
     pub opts: EigensolverOpts,
+
+    /// The original block indices determine the seeds for level completion.
+    pub shard: Shard,
 }
 
 impl PartialSpectrum {
@@ -74,7 +78,7 @@ impl PartialSpectrum {
             ));
         }
         let width = degeneracy * (1.0 + energy.abs());
-        let shard = shard_of(&self.opts);
+        let shard = self.shard;
         let mut states = Vec::new();
         for (local, block) in self.blocks.iter().enumerate() {
             // the position of the block in the complete list the shard

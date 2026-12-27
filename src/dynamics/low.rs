@@ -9,7 +9,8 @@ use fir::complex::Complex;
 
 use crate::blocks::BlockBasis;
 use crate::budget::MemoryLimits;
-use crate::dynamics::state_spectrum::SpectrumRequest;
+use crate::dynamics::operator_pair::OperatorPair;
+use crate::dynamics::state_spectrum::StateSpectrumRequest;
 use crate::dynamics::{DynamicalSpectrum, DynamicsTerminator};
 use crate::error::Error;
 use crate::hilbert::Space;
@@ -21,7 +22,7 @@ use crate::sampling::SampleEstimate;
 use crate::budget::VECTOR_BUDGET;
 
 use crate::blocks::check_blocks;
-use crate::diagonalization::{check_whole, diagonalize_thermal};
+use crate::diagonalization::diagonalize_thermal;
 use crate::dynamics::state_spectrum::start_spectra;
 use crate::krylov::check_krylov;
 use crate::lineshape::check_broadening;
@@ -79,15 +80,15 @@ impl Default for DynamicsLowOpts {
 /// the low states of the Hamiltonian `h` on the `blocks` of `space`, at
 /// every inverse temperature of `betas` and every frequency of `omega`,
 /// in their order: the function of `dynamics_zero` with the states `|n>`
-/// the low states `diagonalize_thermal` keeps, at the largest inverse
+/// the low states `diagonalize_thermal` keeps, at the smallest inverse
 /// temperature, and the weights
 /// `p_n = e^{-beta e_n} / Z_kept`, `e_n` the energy above the lowest
-/// one kept. Only the kept subspace is traced: what the enumeration left
-/// out is left out, its `bound` telling how much that may weigh.
+/// one kept. Only the kept subspace is traced. `truncation` gives the
+/// conditional bound on the omitted weight at each inverse temperature.
 ///
-/// The blocks `a` and `b` map a block of the low states into must be
-/// among the `blocks`; `norm` is `sum_n p_n <w_n|v_n>`; the errors are
-/// zero.
+/// The blocks `a` and `b^dag` map a block of the low states into must be
+/// among the `blocks`. `integrated_weight` is the real part of
+/// `sum_n p_n <w_n|v_n>`. The sampling errors are zero.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a block without a state, for what
@@ -113,37 +114,35 @@ pub fn dynamics_low(
     check_blocks(space, blocks, CALLER)?;
     let limits = MemoryLimits::new(opts.budget)?;
     check_betas(CALLER, betas)?;
-    check_whole(CALLER, &opts.eigensolver)?;
     // the low states with their energies above the lowest one kept
-    let largest = betas.iter().copied().fold(0.0, f64::max);
+    let smallest = betas.iter().copied().fold(f64::INFINITY, f64::min);
     let found = diagonalize_thermal(
         h,
         space,
         blocks,
-        largest,
+        smallest,
         opts.cutoff,
         opts.max_states,
         &opts.eigensolver,
     )?;
+    let truncation: Vec<_> = betas
+        .iter()
+        .map(|&beta| found.truncation_at(beta))
+        .collect();
     let states: Vec<(usize, Vec<Complex>, f64)> = found
         .blocks
-        .iter()
+        .into_iter()
         .enumerate()
         .flat_map(|(b, block)| {
             block
                 .evals
-                .iter()
-                .zip(&block.evecs)
-                .map(move |(&energy, state)| (b, state.clone(), energy))
+                .into_iter()
+                .zip(block.evecs)
+                .map(move |(energy, state)| (b, state, energy))
         })
         .collect();
-    let energies: Vec<f64> = found
-        .blocks
-        .iter()
-        .flat_map(|block| block.evals.iter().copied())
-        .collect();
-    let raised = b.map(|b| b.dagger());
-    let call = SpectrumRequest {
+    let operators = OperatorPair::new(a, b);
+    let call = StateSpectrumRequest {
         caller: CALLER,
         h,
         space,
@@ -154,38 +153,36 @@ pub fn dynamics_low(
         budget: opts.budget,
         limits,
     };
-    let spectra = start_spectra(&call, blocks, a, raised.as_ref(), &states)?;
+    let spectra = start_spectra(&call, blocks, &operators, &states)?;
     // the weights of the low states at every inverse temperature, their
     // energies above the lowest one kept
     let mut value = Vec::with_capacity(betas.len());
-    let mut norm = Vec::with_capacity(betas.len());
-    for &beta in betas {
-        let weights: Vec<f64> = energies
-            .iter()
-            .map(|energy| (-beta * (energy - found.emin)).exp())
-            .collect();
-        let kept: f64 = weights.iter().sum();
+    let mut integrated_weight = Vec::with_capacity(betas.len());
+    for retained in &truncation {
+        let beta = retained.beta;
         let mut at = vec![Complex::ZERO; omega.len()];
         let mut trace = Complex::ZERO;
-        for (spectrum, &weight) in spectra.iter().zip(&weights) {
-            // the weight of a state over the kept subspace
+        for (spectrum, (_, _, energy)) in spectra.iter().zip(&states) {
+            let weight = (-beta * (energy - retained.emin)).exp() / retained.z_kept;
             for (x, &y) in at.iter_mut().zip(&spectrum.value) {
-                *x += y.scale(weight / kept);
+                *x += y.scale(weight);
             }
-            trace += spectrum.weight.scale(weight / kept);
+            trace += spectrum.weight.scale(weight);
         }
         value.push(at);
-        norm.push(SampleEstimate {
+        integrated_weight.push(SampleEstimate {
             mean: trace.re,
             error: 0.0,
         });
     }
-    Ok(DynamicalSpectrum {
+    DynamicalSpectrum {
         omega: omega.to_vec(),
         value,
-        error: vec![vec![0.0; omega.len()]; betas.len()],
-        norm,
-    })
+        sampling_error: vec![vec![0.0; omega.len()]; betas.len()],
+        integrated_weight,
+        truncation,
+    }
+    .checked_means(CALLER)
 }
 
 #[cfg(test)]
@@ -209,7 +206,7 @@ mod tests {
     use crate::operators::spin_scattering;
     use crate::testing::{
         agree_complex, agree_real, applied, chain, eta, fock_blocks, hopping, hubbard, lehmann_sum,
-        strong, sz, thermal_states,
+        spinless, strong, sz, thermal_states,
     };
 
     /// The options of `dynamics_low` with the settings `opts` gives
@@ -223,6 +220,27 @@ mod tests {
             budget: opts.budget,
             eigensolver: opts.eigensolver.clone(),
             ..DynamicsLowOpts::default()
+        }
+    }
+
+    #[test]
+    fn the_hottest_temperature_sets_the_enumeration() {
+        let (space, ..) = spinless(1, 0.0);
+        let blocks = fock_blocks(&space);
+        let n = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
+        let betas = [0.0, 30.0];
+        let opts = DynamicsLowOpts::default();
+        let found = dynamics_low(&n, &space, &blocks, &betas, &n, None, &[0.0], &opts)
+            .expect("dynamics_low");
+        assert_eq!(found.truncation.len(), betas.len());
+        for (k, beta) in betas.into_iter().enumerate() {
+            assert_eq!(found.truncation[k].beta, beta);
+            assert_eq!(found.truncation[k].kept_states, 2);
+            let expected = 1.0 / (1.0 + beta.exp());
+            assert!(
+                (found.integrated_weight[k].mean - expected).abs() < 1e-12 * expected,
+                "{found:?}"
+            );
         }
     }
 
@@ -265,7 +283,7 @@ mod tests {
             1e-8,
             "the low states of the chain at beta = 50",
         );
-        assert!((low.norm[0].mean - zero.norm[0].mean).abs() <= 1e-8);
+        assert!((low.integrated_weight[0].mean - zero.integrated_weight[0].mean).abs() <= 1e-8);
 
         // the Hubbard dimer: sixteen states
         let (space, h) = hubbard(2, 2.0, 1.0, 0.0);
@@ -296,7 +314,7 @@ mod tests {
             1e-8,
             "the low states of the dimer at beta = 50",
         );
-        assert!((low.norm[0].mean - zero.norm[0].mean).abs() <= 1e-8);
+        assert!((low.integrated_weight[0].mean - zero.integrated_weight[0].mean).abs() <= 1e-8);
 
         let whole = Sector::new(&space, &[]).expect("sector");
         assert_eq!(whole.len(), 16);
@@ -328,9 +346,9 @@ mod tests {
             .map(|(_, state, weight)| weight * slice_dotc(state, &applied(&squared, state)).re)
             .sum();
         assert!(
-            (low.norm[0].mean - norm).abs() <= 1e-10,
+            (low.integrated_weight[0].mean - norm).abs() <= 1e-10,
             "{} against {norm}",
-            low.norm[0].mean
+            low.integrated_weight[0].mean
         );
     }
 
@@ -354,7 +372,7 @@ mod tests {
             .map(|&omega| Complex::from(0.5 * lorentzian(omega, 0.0, eta(opts.broadening))))
             .collect();
         agree_complex(&zero.value[0], &expected, 1e-12, "the line of weight 1 / 2");
-        assert_eq!(zero.norm[0].mean, 0.5);
+        assert_eq!(zero.integrated_weight[0].mean, 0.5);
         let low = dynamics_low(
             &h,
             &space,
@@ -372,7 +390,7 @@ mod tests {
             1e-10,
             "the low states at beta = 50",
         );
-        assert!((low.norm[0].mean - 0.5).abs() <= 1e-10);
+        assert!((low.integrated_weight[0].mean - 0.5).abs() <= 1e-10);
     }
 
     /// Detailed balance on the lines of the open Heisenberg chain of

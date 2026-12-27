@@ -7,18 +7,15 @@
 
 use std::mem::size_of;
 
-use fir::parallel::Shard;
-
-use crate::blocks::BlockBasis;
-use crate::dynamics::DynamicalSpectrum;
-use crate::dynamics::sampling::IndexedSample;
+use crate::dynamics::sample::IndexedSpectrum;
+use crate::dynamics::{DynamicalSpectrum, DynamicsPart};
 use crate::error::Error;
 use crate::sampling::{Kept, ShardLabels, ShardView};
 
 use crate::budget::DENSE_BUDGET;
 
 use crate::budget::uncountable;
-use crate::dynamics::reduction::{dynamics_reduction_bytes, reduce_dynamics};
+use crate::dynamics::sample_reduction::{dynamics_reduction_bytes, reduce_dynamics};
 use crate::sampling::{distinct, splice};
 
 /// How `dynamics_merge` names a start vector and its rows.
@@ -29,73 +26,6 @@ const DYNAMICS_WORDS: ShardLabels = ShardLabels {
     per: "frequencies",
 };
 
-impl Kept for IndexedSample {
-    fn place(&self) -> (usize, usize) {
-        (self.b, self.i)
-    }
-
-    fn shift(&self) -> f64 {
-        self.lines.shift
-    }
-
-    fn rows(&self) -> &[Vec<f64>] {
-        &self.lines.rows
-    }
-}
-
-/// One shard's share of a finite-temperature correlation function, what
-/// `dynamics_thermal_part` returns and `dynamics_merge` takes: the
-/// shard, the inverse temperatures, the frequencies, the list of every
-/// block of the input, and what every start vector the shard took adds,
-/// in the order of the blocks and of the start vectors.
-///
-/// `dynamics_merge` checks that the parts of a run agree on the inverse
-/// temperatures, on the frequencies and on the blocks, and that every
-/// start vector of every block comes exactly once; that they come of one
-/// Hamiltonian, one operator and one seed is for the caller to make
-/// sure of.
-#[derive(Clone, Debug, PartialEq)]
-pub struct DynamicsPart {
-    /// The shard the part is one of.
-    pub(super) shard: Shard,
-
-    /// The inverse temperatures of the estimate.
-    pub(super) betas: Vec<f64>,
-
-    /// The frequencies of the estimate.
-    pub(super) omega: Vec<f64>,
-
-    /// Every block of the input, in its order.
-    pub(super) blocks: Vec<BlockManifest>,
-
-    /// What the start vectors of the shard add, by block and by number
-    /// of the start vector.
-    pub(super) samples: Vec<IndexedSample>,
-}
-
-/// One block of the complete list of the input as every part names it:
-/// with the inverse temperatures and the frequencies, the identity of
-/// the run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct BlockManifest {
-    /// The number of the states of the block.
-    dim: usize,
-
-    /// The number of the start vectors of the block.
-    count: usize,
-}
-
-/// Every block of the input as a part names it.
-pub(super) fn manifest_of(blocks: &[BlockBasis], samples: usize) -> Vec<BlockManifest> {
-    blocks
-        .iter()
-        .map(|basis| BlockManifest {
-            dim: basis.len(),
-            count: samples,
-        })
-        .collect()
-}
-
 /// The estimate of `dynamics_thermal` from the `parts` of its shards:
 /// the parts checked, spliced back in the order of the blocks and of the
 /// start vectors, and summed as `dynamics_thermal` sums them. With the
@@ -103,13 +33,12 @@ pub(super) fn manifest_of(blocks: &[BlockBasis], samples: usize) -> Vec<BlockMan
 /// itself, bit for bit.
 ///
 /// A part is refused, with a message telling what is wrong, when the
-/// parts do not agree on the inverse temperatures, on the frequencies or
-/// on the blocks of the input, when two parts are the same shard, when a
-/// part holds a start vector outside the list of the blocks or not one of
-/// its own shard's, when the start vectors of a block are not all here or come
-/// twice, or when what a start vector adds is not a finite row per
-/// inverse temperature. The parts must come of one Hamiltonian, one
-/// operator and one seed: that is for the caller to make sure of.
+/// parts disagree on the inverse temperatures, frequencies, seed, Krylov
+/// dimension, budget, broadening, terminator or block manifest, when two parts
+/// are the same shard, when a sample is missing, duplicated or assigned
+/// to the wrong shard or block, or when a sample lacks a finite row per
+/// inverse temperature. The caller must use the same Hamiltonian and
+/// operator pair for every shard.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` as told above, and
@@ -132,6 +61,16 @@ pub fn dynamics_merge(parts: &[DynamicsPart]) -> Result<DynamicalSpectrum, Error
             Some("other inverse temperatures than the first part".to_owned())
         } else if part.omega != first.omega {
             Some("other frequencies than the first part".to_owned())
+        } else if part.seed != first.seed {
+            Some("a different seed than the first part".to_owned())
+        } else if part.krylov != first.krylov {
+            Some("a different Krylov dimension than the first part".to_owned())
+        } else if part.budget != first.budget {
+            Some("a different memory budget than the first part".to_owned())
+        } else if part.broadening != first.broadening {
+            Some("a different broadening than the first part".to_owned())
+        } else if part.terminator != first.terminator {
+            Some("a different terminator than the first part".to_owned())
         } else if part.blocks.len() != first.blocks.len() {
             Some(format!(
                 "{} blocks against {}",
@@ -161,7 +100,7 @@ pub fn dynamics_merge(parts: &[DynamicsPart]) -> Result<DynamicalSpectrum, Error
         .iter()
         .map(|part| part.blocks.iter().map(|block| block.count).collect())
         .collect();
-    let read: Vec<ShardView<'_, '_, IndexedSample>> = parts
+    let read: Vec<ShardView<'_, '_, IndexedSpectrum>> = parts
         .iter()
         .zip(&counts)
         .map(|(part, counts)| ShardView {
@@ -212,13 +151,13 @@ pub fn dynamics_merge(parts: &[DynamicsPart]) -> Result<DynamicalSpectrum, Error
         width + 2,
         width,
     )?;
-    let gathered: Vec<&IndexedSample> = spliced.into_iter().flatten().collect();
+    let gathered: Vec<&IndexedSpectrum> = spliced.into_iter().flatten().collect();
     let dims: Vec<usize> = first.blocks.iter().map(|block| block.dim).collect();
     reduce_dynamics(
         CALLER,
         &first.betas,
         &first.omega,
-        size_of::<&IndexedSample>(),
+        size_of::<&IndexedSpectrum>(),
         DENSE_BUDGET,
         &dims,
         &gathered,
@@ -228,9 +167,14 @@ pub fn dynamics_merge(parts: &[DynamicsPart]) -> Result<DynamicalSpectrum, Error
 mod tests {
     use super::*;
 
+    use fir::parallel::Shard;
+
     use fir::math::grid;
 
-    use crate::dynamics::{DynamicsLowOpts, DynamicsThermalOpts, DynamicsZeroOpts};
+    use crate::blocks::BlockBasis;
+    use crate::dynamics::{
+        DynamicsLowOpts, DynamicsTerminator, DynamicsZeroOpts, ThermalDynamicsOpts,
+    };
     use crate::hilbert::{Charge, Sector};
     use crate::krylov::EigensolverOpts;
     use crate::lineshape::Broadening;
@@ -239,9 +183,67 @@ mod tests {
     use crate::dynamics::{dynamics_low, dynamics_zero};
     use crate::testing::{chain, splus, sz};
 
+    #[test]
+    fn shards_must_agree_on_the_sampling_and_line_shape() {
+        let model = chain(2, 0.0, false);
+        let (space, h) = (&model.space, &model.hamiltonian);
+        let blocks = [BlockBasis::Fock(Sector::new(space, &[]).expect("sector"))];
+        let opts = ThermalDynamicsOpts {
+            samples: 2,
+            ..Default::default()
+        };
+        let part = |i, opts: &ThermalDynamicsOpts| {
+            dynamics_thermal_part(
+                h,
+                space,
+                &blocks,
+                &[1.0],
+                &sz(0),
+                None,
+                &[0.0],
+                opts,
+                Shard::new(i, 2),
+            )
+            .expect("part")
+        };
+        let first = part(0, &opts);
+        let mut terminated = part(1, &opts);
+        terminated.terminator = DynamicsTerminator::SquareRoot;
+        assert!(matches!(
+            dynamics_merge(&[first.clone(), terminated]),
+            Err(Error::InvalidInput(_))
+        ));
+        for other in [
+            ThermalDynamicsOpts {
+                broadening: Broadening::Lorentzian(0.2),
+                ..opts.clone()
+            },
+            ThermalDynamicsOpts {
+                seed: 2,
+                ..opts.clone()
+            },
+            ThermalDynamicsOpts {
+                krylov: 1,
+                ..opts.clone()
+            },
+            ThermalDynamicsOpts {
+                budget: opts.budget / 2,
+                ..opts.clone()
+            },
+        ] {
+            assert!(
+                matches!(
+                    dynamics_merge(&[first.clone(), part(1, &other)]),
+                    Err(Error::InvalidInput(_))
+                ),
+                "{other:?}"
+            );
+        }
+    }
+
     /// What cannot be taken is refused, with the name of the function
     /// first: no frequency or one that is not finite, a broadening that
-    /// is not positive, no Krylov vector, a shard in the Lanczos
+    /// is not positive, no Krylov vector, a zero basis in the Lanczos
     /// options, no inverse temperature or one that is negative, no
     /// sample, and a part that another part
     /// contradicts, that repeats a shard, that holds a start vector not
@@ -301,16 +303,16 @@ mod tests {
             ),
             "dynamics_zero: at least one Krylov vector is needed",
         );
-        let sharded = DynamicsZeroOpts {
+        let invalid_basis = DynamicsZeroOpts {
             eigensolver: EigensolverOpts {
-                shard: Some(Shard::new(0, 2)),
+                max_basis: 0,
                 ..EigensolverOpts::default()
             },
             ..opts.clone()
         };
         refused(
-            dynamics_zero(h, space, &blocks, &a, None, &omega, &sharded),
-            "dynamics_zero: the Lanczos options name the shard 0 of 2; every block is taken",
+            dynamics_zero(h, space, &blocks, &a, None, &omega, &invalid_basis),
+            "lanczos: a Krylov dimension of 0 for 1 eigenpairs",
         );
         refused(
             dynamics_low(
@@ -348,11 +350,11 @@ mod tests {
                 None,
                 &omega,
                 &DynamicsLowOpts {
-                    eigensolver: sharded.eigensolver.clone(),
+                    eigensolver: invalid_basis.eigensolver.clone(),
                     ..DynamicsLowOpts::default()
                 },
             ),
-            "dynamics_low: the Lanczos options name the shard 0 of 2; every block is taken",
+            "lanczos: a Krylov dimension of 0 for 1 eigenpairs",
         );
         refused(
             dynamics_thermal(
@@ -363,7 +365,7 @@ mod tests {
                 &a,
                 None,
                 &omega,
-                &DynamicsThermalOpts::default(),
+                &ThermalDynamicsOpts::default(),
             ),
             "dynamics_thermal: at least one inverse temperature is needed",
         );
@@ -376,7 +378,7 @@ mod tests {
                 &a,
                 None,
                 &omega,
-                &DynamicsThermalOpts::default(),
+                &ThermalDynamicsOpts::default(),
             ),
             "dynamics_thermal: the inverse temperatures must be finite and non-negative",
         );
@@ -389,9 +391,9 @@ mod tests {
                 &a,
                 None,
                 &omega,
-                &DynamicsThermalOpts {
+                &ThermalDynamicsOpts {
                     samples: 0,
-                    ..DynamicsThermalOpts::default()
+                    ..ThermalDynamicsOpts::default()
                 },
             ),
             "dynamics_thermal: at least one sample is needed",
@@ -410,7 +412,7 @@ mod tests {
                 &splus(0),
                 None,
                 &omega,
-                &DynamicsThermalOpts::default(),
+                &ThermalDynamicsOpts::default(),
             ),
             "dynamics_thermal: the block the operator maps the block 0 into is not among the \
              blocks",
@@ -418,9 +420,9 @@ mod tests {
 
         // the parts
         refused(dynamics_merge(&[]), "dynamics_merge: no part to merge");
-        let opts = DynamicsThermalOpts {
+        let opts = ThermalDynamicsOpts {
             samples: 4,
-            ..DynamicsThermalOpts::default()
+            ..ThermalDynamicsOpts::default()
         };
         let part = |index: usize| {
             dynamics_thermal_part(
@@ -520,6 +522,19 @@ mod tests {
             "dynamics_merge: the part 1 holds a start vector of the block 0 with a row that is not \
              finite",
         );
+        // Finite rows can still overflow a mean or a Jackknife variance.
+        let mut other = second.clone();
+        other.samples[0].lines.rows[0][0] = f64::MAX;
+        assert!(matches!(
+            dynamics_merge(&[first.clone(), other]),
+            Err(Error::InvalidInput(_))
+        ));
+        let mut other = second.clone();
+        other.samples[0].lines.imaginary[0][0] = 1e200;
+        assert!(matches!(
+            dynamics_merge(&[first.clone(), other]),
+            Err(Error::InvalidInput(_))
+        ));
         // the imaginary rows beside the real ones
         let told = "dynamics_merge: the part 1 holds the start vector 1 of the block 0 whose imaginary rows are not one of 23 finite numbers per inverse temperature";
         let mut other = second.clone();

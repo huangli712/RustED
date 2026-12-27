@@ -5,21 +5,24 @@
 // Purpose : dynamical spectra at zero, low and finite temperature
 //
 
-mod continued;
+mod continued_fraction;
 mod low;
 mod merge;
-mod reduction;
+mod operator_pair;
+mod sample;
+mod sample_reduction;
 mod sampling;
+mod shard;
 mod spectrum;
 mod state_spectrum;
 mod thermal;
 mod zero;
 
-pub use continued::DynamicsTerminator;
+pub use continued_fraction::DynamicsTerminator;
 pub use low::DynamicsLowOpts;
-pub use merge::DynamicsPart;
+pub use shard::DynamicsPart;
 pub use spectrum::DynamicalSpectrum;
-pub use thermal::DynamicsThermalOpts;
+pub use thermal::ThermalDynamicsOpts;
 pub use zero::DynamicsZeroOpts;
 
 pub use low::dynamics_low;
