@@ -6,15 +6,17 @@
 //           with their phases, and the columns of the parity projection
 //
 
-use std::f64::consts::FRAC_1_SQRT_2;
-use std::mem::size_of;
 use std::sync::OnceLock;
+
+use std::f64::consts::FRAC_1_SQRT_2;
+
+use std::mem::size_of;
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::basis::Sector;
 use crate::error::Error;
+use crate::hilbert::Sector;
 
 /// An eigenspace of an involutive symmetry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -6,15 +6,16 @@
 //           dense or as the data of the symmetry it comes from
 //
 
-use std::fmt;
 use std::sync::OnceLock;
+
+use std::fmt;
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::basis::{Sector, State};
 use crate::blocks::{ImageBasis, Orbit2Basis, OrbitBasis};
 use crate::error::Error;
+use crate::hilbert::{Sector, State};
 
 use crate::budget::DENSE_BUDGET;
 
@@ -343,11 +344,9 @@ impl PartialEq for Projection {
 mod tests {
     use super::*;
 
-    use crate::basis::Charge;
-    use crate::basis::Factor;
-    use crate::basis::Space;
-    use crate::blocks::Orbit;
-    use crate::blocks::Parity;
+    use crate::blocks::{Orbit, Parity};
+    use crate::hilbert::{Charge, Factor, Space};
+
     use crate::testing::{images, three};
 
     /// The orbit of the single particle of three spinless fermions, of

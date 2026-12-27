@@ -15,8 +15,8 @@ use std::mem::size_of;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::basis::Sector;
 use crate::error::Error;
+use crate::hilbert::Sector;
 
 /// An orbit of the states of the sector under the translation, its
 /// amplitudes being exactly `+1` or `-1`.

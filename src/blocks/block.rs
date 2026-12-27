@@ -5,9 +5,9 @@
 // Purpose : the basis of a block: a Fock sector or its projection
 //
 
-use crate::basis::Sector;
 use crate::blocks::Projection;
 use crate::error::Error;
+use crate::hilbert::Sector;
 
 /// The basis of a block.
 #[derive(Clone, Debug, PartialEq)]
@@ -92,11 +92,8 @@ mod tests {
 
     use fir::linalg::DenseMat;
 
-    use crate::basis::Charge;
-    use crate::basis::Factor;
-    use crate::basis::Space;
-    use crate::basis::Spin;
     use crate::error::Error;
+    use crate::hilbert::{Charge, Factor, Space, Spin};
 
     /// A space of two fermions.
     fn space() -> Space {

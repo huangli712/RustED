@@ -15,8 +15,8 @@ use std::mem::size_of;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::basis::Sector;
 use crate::error::Error;
+use crate::hilbert::Sector;
 
 use crate::blocks::orbit::positions;
 
