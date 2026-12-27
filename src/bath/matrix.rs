@@ -6,10 +6,10 @@
 //           the levels and their matrix weights
 //
 
-use crate::dense::MatrixExt;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
+use crate::dense::MatrixExt;
 use crate::error::Error;
 
 use crate::dense::eigh;
@@ -215,9 +215,10 @@ impl MatrixStarBath {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dense::MatrixExt;
 
     use std::f64::consts::PI;
+
+    use crate::dense::MatrixExt;
 
     use crate::testing::{matrices_agree, matrix_star, rotated};
 
