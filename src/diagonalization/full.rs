@@ -1,15 +1,13 @@
 //
 // Project : RustED (风荷)
-// File    : src/diagonalization/diagonalize.rs
+// File    : src/diagonalization/full.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : diagonalization of a Hamiltonian on a list of blocks
 //
 
-use crate::dense::MatrixExt;
 use std::borrow::Cow;
 
-use std::mem::size_of;
-use std::mem::take;
+use std::mem::{size_of, take};
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
@@ -17,11 +15,13 @@ use fir::linalg::DenseMat;
 #[cfg(feature = "parallel")]
 use fir::parallel::{available_threads, map_indices, try_map_items};
 
-use crate::basis::{Sector, Space, State};
+use crate::assembly::TransitionTable;
 use crate::blocks::BlockBasis;
+use crate::dense::MatrixExt;
 use crate::diagonalization::types::DiagOpts;
 use crate::error::Error;
-use crate::ops::{Expr, TransitionTable};
+use crate::hilbert::{Sector, Space, State};
+use crate::operators::Expr;
 
 use crate::budget::EIGH_COPIES;
 
@@ -363,19 +363,18 @@ pub(super) fn diagonal_of_left_factor(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dense::MatrixExt;
 
     use std::f64::consts::FRAC_1_SQRT_2;
 
     use fir::rng::Xorshift64;
 
-    use crate::basis::{Charge, Factor, FactorId, Spin};
+    use super::super::types::DiagOpts;
     use crate::blocks::Projection;
-    use crate::ops::{Elem, Term};
+    use crate::dense::MatrixExt;
+    use crate::hilbert::{Charge, Factor, FactorId, Spin};
+    use crate::operators::{Elem, Term};
 
     use crate::testing::{hermitian, hubbard, mixed_blocks};
-
-    use super::super::types::DiagOpts;
 
     /// `coef` times the sum of the number operators of `modes`.
     fn numbers(coef: f64, modes: &[FactorId]) -> Expr {

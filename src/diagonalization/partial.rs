@@ -2,87 +2,21 @@
 // Project : RustED (风荷)
 // File    : src/diagonalization/partial.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the lowest eigenpairs of Fock blocks by the Lanczos method
-//           on their sparse matrices, the ground level and the thermal
-//           enumeration from them
+// Purpose : the lowest eigenpairs of each block
 //
 
-use fir::complex::Complex;
-use fir::parallel::Shard;
-use fir::rng::{Lcg, Rng};
-
-use fir::rng::mix_seed;
-
-use crate::basis::Space;
+use crate::assembly::Action;
 use crate::blocks::BlockBasis;
 use crate::diagonalization::partial_spectrum::PartialSpectrum;
+use crate::diagonalization::partial_types::PartialBlock;
 use crate::error::Error;
-use crate::krylov::{EigenMethod, EigensolverOpts};
+use crate::hilbert::Space;
+use crate::krylov::EigensolverOpts;
+use crate::operators::Expr;
 
 use crate::blocks::check_blocks;
+use crate::diagonalization::partial_search::{block_diagonal, shard_of};
 use crate::krylov::solve;
-use crate::ops::{Action, Expr};
-
-/// Seed of the generic vectors of the searches for the partners of a
-/// level.
-pub(super) const SEED: u64 = 0x2545_F491_4F6C_DD1D;
-
-/// Searches of a block that fell back onto a known state before the
-/// searches for the partners of a level end.
-pub(super) const FALLBACKS: usize = 3;
-
-/// Two eigenvalues are of one level in the enumeration by weight when
-/// they differ by at most `LEVEL (1 + |E|)`.
-pub(super) const LEVEL: f64 = 1e-8;
-
-/// The lowest state of a block in the complement of the states kept
-/// before.
-#[derive(Clone)]
-pub(super) struct Lowest {
-    /// The eigenvalue.
-    pub(super) energy: f64,
-
-    /// The eigenvector, of unit norm.
-    pub(super) state: Vec<Complex>,
-
-    /// The residual `|H v - E v|` against the sparse matrix.
-    pub(super) residual: f64,
-
-    /// Krylov iterations of the search.
-    pub(super) iterations: usize,
-}
-
-/// The lowest eigenpairs of one Fock block.
-#[derive(Clone, Debug)]
-pub struct PartialBlock {
-    /// The Fock block.
-    pub basis: BlockBasis,
-
-    /// The eigenvalues found, ascending: fewer than asked for in a
-    /// block of smaller dimension.
-    pub evals: Vec<f64>,
-
-    /// The eigenvectors in the basis of the block, of unit norm and
-    /// orthogonal to each other, one per eigenvalue.
-    pub evecs: Vec<Vec<Complex>>,
-
-    /// The residual `|H v - theta v|` of every pair.
-    pub residuals: Vec<f64>,
-
-    /// Krylov iterations of the block, restarts included.
-    pub iterations: usize,
-}
-
-/// The ground level of a partial spectrum.
-#[derive(Clone, Debug)]
-pub struct GroundSubspace {
-    /// The lowest eigenvalue over the blocks.
-    pub energy: f64,
-
-    /// The orthonormal states of the level: the block and the vector in
-    /// the basis of the block.
-    pub states: Vec<(usize, Vec<Complex>)>,
-}
 
 /// The `opts.n_eigen` lowest eigenpairs of the Hermitian `h` on the
 /// Fock `blocks` of `space`, block by block: the block is applied
@@ -112,12 +46,6 @@ pub fn diagonalize_lowest(
     opts: &EigensolverOpts,
 ) -> Result<PartialSpectrum, Error> {
     lowest(h, space, blocks, opts, true)
-}
-
-/// The shard of the blocks the options name, the whole list when they
-/// name none.
-pub(super) fn shard_of(opts: &EigensolverOpts) -> Shard {
-    opts.shard.unwrap_or_else(Shard::whole)
 }
 
 /// `diagonalize_lowest` with the transition-table representation
@@ -176,186 +104,38 @@ fn lowest(
     })
 }
 
-/// The diagonal of the block for the Davidson method, `None` for the
-/// Lanczos one.
-fn block_diagonal<'a>(action: &'a Action, opts: &EigensolverOpts) -> Option<&'a [f64]> {
-    (opts.method == EigenMethod::Davidson).then(|| action.diagonal())
-}
-
-/// The lowest state of the block applied through `action` in the
-/// orthogonal complement of the orthonormal `known`, from the generic
-/// `start`: the residual of the pair is taken against the block itself.
-///
-/// # Errors
-/// Returns `Error::CapacityExceeded` when `opts.budget` cannot hold the
-/// smallest basis the search needs, `Error::NotConverged` when the residual
-/// exceeds `opts.tolerance`, and the errors of `lanczos` and of the product.
-pub(super) fn search(
-    action: &Action,
-    known: &[Vec<Complex>],
-    start: Vec<Complex>,
-    opts: &EigensolverOpts,
-) -> Result<Lowest, Error> {
-    let dim = action.dim();
-    let found = solve(
-        dim,
-        |x| action.apply(x),
-        block_diagonal(action, opts),
-        &EigensolverOpts {
-            n_eigen: 1,
-            start: Some(start),
-            ..opts.clone()
-        },
-        known,
-    )?;
-    let energy = found.eigenvalues()[0];
-    let state = found.eigenvector(0).to_vec();
-    let image = action.apply(&state)?;
-    let residual = state
-        .iter()
-        .zip(&image)
-        .map(|(x, hx)| (*hx - *x * Complex::from(energy)).abs_sqr())
-        .sum::<f64>()
-        .sqrt();
-    if residual > opts.tolerance {
-        return Err(Error::NotConverged {
-            iterations: found.iterations(),
-            residual,
-        });
-    }
-    Ok(Lowest {
-        energy,
-        state,
-        residual,
-        iterations: found.iterations(),
-    })
-}
-
-/// A generic vector of the `dim` elements of the block at the position
-/// `block` of the complete list, for the search of the state that follows
-/// `taken` kept ones: the seeds of `diagonalize_thermal`. The `fallback`
-/// tells the draw apart from the ones before it, a start vector that
-/// lies in the span of the kept states being drawn again.
-pub(super) fn generic(block: usize, taken: usize, dim: usize, fallback: usize) -> Vec<Complex> {
-    let mut noise = Lcg::new(
-        mix_seed(SEED, block, taken) ^ (fallback as u64).wrapping_mul(0x1656_677B_19E3_7ADC),
-    );
-    (0..dim).map(|_| noise.rand_complex(2.0)).collect()
-}
-
-/// The shifted weight `count e^{exponent}` as one exponential: the
-/// states of a block that underflow one by one still weigh what the
-/// block holds.
-pub(crate) fn shifted(count: f64, exponent: f64) -> f64 {
-    (exponent + count.ln()).exp()
-}
-
-/// The orthonormal states of the level `energy`, of the half width
-/// `width`, of the block: the `known` ones completed by Lanczos searches
-/// from generic vectors orthogonal to them, until a search ends on
-/// another level or falls back onto a known state `FALLBACKS` times.
-///
-/// The known partners are deflated: the start vector is orthogonal to
-/// them, and so is every vector of the search, the start of the
-/// verification search of a thick-restarted one included, which would
-/// find a known partner again.
-///
-/// # Errors
-/// Returns the errors of `deflated`.
-pub(super) fn complete_level(
-    action: &Action,
-    energy: f64,
-    width: f64,
-    mut known: Vec<Vec<Complex>>,
-    opts: &EigensolverOpts,
-    seed: u64,
-) -> Result<Vec<Vec<Complex>>, Error> {
-    let dim = action.dim();
-    let mut noise = Lcg::new(seed);
-    let mut fallbacks = 0;
-    while known.len() < dim && fallbacks < FALLBACKS {
-        let mut start: Vec<Complex> = (0..dim).map(|_| noise.rand_complex(2.0)).collect();
-        if orthogonalize(&mut start, &known) < 1e-8 {
-            // a generic vector on the known states: the next one
-            fallbacks += 1;
-            continue;
-        }
-        let found = solve(
-            dim,
-            |x| action.apply(x),
-            block_diagonal(action, opts),
-            &EigensolverOpts {
-                n_eigen: 1,
-                start: Some(start),
-                ..opts.clone()
-            },
-            &known,
-        )?;
-        if (found.eigenvalues()[0] - energy).abs() > width {
-            break;
-        }
-        let mut state = found.eigenvector(0).to_vec();
-        let norm = orthogonalize(&mut state, &known);
-        if norm * norm < 0.5 {
-            // the search ended on a known state
-            fallbacks += 1;
-            continue;
-        }
-        for z in &mut state {
-            *z = z.scale(1.0 / norm);
-        }
-        known.push(state);
-        fallbacks = 0;
-    }
-    Ok(known)
-}
-
-/// Remove from `v` its components on the orthonormal `known` vectors,
-/// twice for the rounding; the norm left.
-pub(super) fn orthogonalize(v: &mut [Complex], known: &[Vec<Complex>]) -> f64 {
-    for _ in 0..2 {
-        for k in known {
-            let overlap: Complex = k.iter().zip(v.iter()).map(|(k, v)| k.conj() * *v).sum();
-            for (x, k) in v.iter_mut().zip(k) {
-                *x -= *k * overlap;
-            }
-        }
-    }
-    v.iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt()
-}
-
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
-
     use super::*;
 
+    use std::time::Instant;
+
+    use fir::complex::Complex;
     use fir::parallel::Shard;
+    use fir::rng::{Lcg, Rng};
+
     use fir::sys::peak_rss_kib;
 
-    use crate::basis::{Charge, FactorId, Sector};
+    use super::super::partial_spectrum::PartialSpectrum;
+    use super::super::partial_state::PartialThermalState;
+    use super::super::thermal_search::Rule;
     use crate::blocks::{Kind, Projection};
     use crate::diagonalization::{DiagOpts, Diagonalized};
-    use crate::ops::Elem;
-    use crate::symmetry::Translation;
-    use crate::symmetry::{DihedralGroup, SymmetryMethod};
+    use crate::hilbert::{Charge, FactorId, Sector};
+    use crate::krylov::EigenMethod;
+    use crate::operators::Elem;
+    use crate::symmetry::{DihedralGroup, SymmetryMethod, Translation};
 
+    use super::super::partial_search::{FALLBACKS, SEED};
+
+    use super::super::partial_search::generic;
+    use super::super::thermal_search::{diagonalize_thermal, enumerate};
     use crate::diagonalization::diagonalize;
     use crate::symmetry::build_blocks;
-
-    use crate::testing::hubbard;
-    use crate::testing::hubbard_ring;
     use crate::testing::{
-        agree_lowest, agree_within, dense_spectrum, fock_blocks, held_of, multiplets_of,
-        ring_symmetries, ring_translation, sharded_chain,
+        agree_lowest, agree_within, dense_spectrum, fock_blocks, held_of, hubbard, hubbard_ring,
+        multiplets_of, ring_symmetries, ring_translation, sharded_chain,
     };
-
-    use super::super::partial_spectrum::PartialSpectrum;
-
-    use super::super::partial_state::PartialThermalState;
-    use super::super::partial_thermal::Rule;
-
-    use super::super::partial_thermal::{diagonalize_thermal, enumerate};
 
     /// Largest distance between the `low` eigenpairs of the blocks and
     /// the dense ones.

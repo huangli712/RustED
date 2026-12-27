@@ -6,25 +6,24 @@
 //           the rotated dense blocks and the blocks an operator connects
 //
 
-use crate::dense::MatrixExt;
 use std::collections::BTreeSet;
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::basis::{Sector, State};
+use crate::assembly::TransitionTable;
 use crate::blocks::BlockBasis;
-use crate::diagonalization::diagonalize::Diagonalized;
+use crate::dense::MatrixExt;
+use crate::diagonalization::full::Diagonalized;
 use crate::error::Error;
-use crate::ops::{Expr, TransitionTable};
+use crate::hilbert::{Sector, State};
+use crate::operators::Expr;
 
 use crate::budget::DENSE_BUDGET;
 
+use crate::assembly::to_dense;
 use crate::budget::{dense, ensure};
-use crate::diagonalization::diagonalize::{
-    diagonal_of_left_factor, left_factor, projected, through,
-};
-use crate::ops::to_dense;
+use crate::diagonalization::full::{diagonal_of_left_factor, left_factor, projected, through};
 
 impl Diagonalized {
     /// The operator `op` at time `t` between the eigenstates of the

@@ -8,13 +8,12 @@
 
 use fir::complex::Complex;
 
-use crate::basis::Space;
+use crate::assembly::Action;
+use crate::diagonalization::partial_types::PartialBlock;
 use crate::error::Error;
+use crate::hilbert::Space;
 use crate::krylov::EigensolverOpts;
-
-use crate::ops::{Action, Expr};
-
-use crate::diagonalization::partial::PartialBlock;
+use crate::operators::Expr;
 
 /// The thermally relevant eigenpairs of a Hamiltonian on Fock blocks,
 /// found by `diagonalize_thermal`.

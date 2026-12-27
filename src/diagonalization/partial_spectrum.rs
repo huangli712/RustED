@@ -8,14 +8,16 @@
 
 use fir::complex::Complex;
 
-use crate::basis::Space;
+use crate::assembly::Action;
+use crate::diagonalization::partial_types::{GroundSubspace, PartialBlock};
 use crate::error::Error;
+use crate::hilbert::Space;
 use crate::krylov::EigensolverOpts;
+use crate::operators::Expr;
 
-use crate::diagonalization::partial::{GroundSubspace, PartialBlock};
-use crate::ops::{Action, Expr};
+use crate::diagonalization::partial_search::SEED;
 
-use crate::diagonalization::partial::{SEED, complete_level, shard_of};
+use crate::diagonalization::partial_search::{complete_level, shard_of};
 
 /// The lowest eigenpairs of a Hamiltonian on Fock blocks, found by
 /// `diagonalize_lowest`.

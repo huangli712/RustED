@@ -7,11 +7,12 @@
 
 use fir::complex::Complex;
 
-use crate::basis::Space;
+use crate::assembly::Action;
 use crate::blocks::BlockBasis;
 use crate::diagonalization::{BlockSpectrum, Diagonalized};
 use crate::error::Error;
-use crate::ops::{Action, Expr};
+use crate::hilbert::Space;
+use crate::operators::Expr;
 use crate::symmetry::TimeReversal;
 
 /// The Kramers partners of the eigenvectors of a block: `T v` for every
@@ -132,15 +133,15 @@ mod tests {
 
     use fir::linalg::DenseMat;
 
-    use crate::basis::{Charge, FactorId};
     use crate::blocks::Projection;
     use crate::diagonalization::DiagOpts;
+    use crate::hilbert::{Charge, FactorId};
     use crate::models::{Exchange, Lattice};
-    use crate::ops::{Elem, Term};
-    use crate::testing::{flux_ring, reversal, sector};
+    use crate::operators::{Elem, Term};
 
     use crate::diagonalization::diagonalize;
     use crate::models::heisenberg_lattice;
+    use crate::testing::{flux_ring, reversal, sector};
 
     /// Whether `found` is refused with an `InvalidInput` whose message
     /// starts with `start` and carries `fragment`.

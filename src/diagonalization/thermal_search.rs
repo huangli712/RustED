@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/diagonalization/partial_thermal.rs
+// File    : src/diagonalization/thermal_search.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the thermal weights from the lowest eigenpairs: the states
 //           enumerated by their Boltzmann weight
@@ -11,20 +11,20 @@ use std::cell::Cell;
 
 use fir::complex::Complex;
 
-use crate::basis::Space;
+use crate::assembly::Action;
 use crate::blocks::BlockBasis;
-use crate::error::Error;
-use crate::krylov::EigensolverOpts;
-
-use crate::ops::{Action, Expr};
-
-use crate::diagonalization::partial::{Lowest, PartialBlock};
+use crate::diagonalization::partial_search::Lowest;
 use crate::diagonalization::partial_state::PartialThermalState;
+use crate::diagonalization::partial_types::PartialBlock;
+use crate::error::Error;
+use crate::hilbert::Space;
+use crate::krylov::EigensolverOpts;
+use crate::operators::Expr;
 
-use crate::diagonalization::partial::{FALLBACKS, LEVEL};
+use crate::diagonalization::partial_search::{FALLBACKS, LEVEL};
 
 use crate::blocks::check_blocks;
-use crate::diagonalization::partial::{generic, orthogonalize, search, shard_of, shifted};
+use crate::diagonalization::partial_search::{generic, orthogonalize, search, shard_of, shifted};
 
 // The blocks the enumeration by weight entered on the thread, for its
 // tests: a block left out as a whole is never entered.
@@ -503,17 +503,16 @@ mod tests {
     use fir::linalg::DenseMat;
     use fir::parallel::Shard;
 
-    use crate::basis::{Charge, Factor, FactorId, Sector, Spin};
     use crate::blocks::Projection;
     use crate::diagonalization::DiagOpts;
-    use crate::ops::{Elem, Term};
+    use crate::hilbert::{Charge, Factor, FactorId, Sector, Spin};
+    use crate::operators::{Elem, Term};
 
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
-
-    use crate::testing::fock_blocks;
     use crate::testing::{
-        against_replay, agree_within, held_of, hubbard, kept, replay, sharded_chain, spectra,
+        against_replay, agree_within, fock_blocks, held_of, hubbard, kept, replay, sharded_chain,
+        spectra,
     };
 
     /// A space of `n` fermionic modes.
