@@ -6,8 +6,6 @@
 //           the imaginary time and the Matsubara axis
 //
 
-use std::f64::consts::PI;
-
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
@@ -18,10 +16,13 @@ use crate::dense::MatrixExt;
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::operators::Expr;
+use crate::spectral::Matsubara;
 use crate::thermal::ThermalState;
 
 use crate::operators::oddness;
-use crate::spectral::{accumulate_tau, forward, leading, leading_to, shifted_energies};
+use crate::spectral::{
+    accumulate_tau, boltzmann_quotient, forward, leading, leading_to, shifted_energies,
+};
 
 /// The terms of a pair of blocks of the bosonic correlation functions.
 #[derive(Clone, Debug)]
@@ -158,42 +159,47 @@ impl Susceptibility {
     /// states `n` met on the way being unchanged.
     ///
     /// # Errors
-    /// Returns `Error::InvalidInput` for an unknown channel.
+    /// Returns `Error::InvalidInput` for an unknown channel, `beta = 0`,
+    /// an index outside `[-2^52, 2^52]` or a frequency that overflows.
     pub fn imfreq(&self, channel: usize, ns: &[i64]) -> Result<Vec<Complex>, Error> {
         self.check(channel)?;
-        // the smaller Boltzmann weight of every pair of states of a
+        let axis = Matsubara::new(self.beta)?;
+        let grid: Vec<_> = ns
+            .iter()
+            .map(|&n| axis.bosonic(n))
+            .collect::<Result<_, _>>()?;
+        // the larger Boltzmann weight of every pair of states of a
         // block, taken once for the indices
-        let smaller: Vec<Vec<f64>> = self
+        let larger: Vec<Vec<f64>> = self
             .parts
             .iter()
             .map(|part| {
                 part.rows
                     .iter()
-                    .flat_map(|em| {
+                    .flat_map(|&em| {
                         part.cols
                             .iter()
-                            .map(move |en| (-self.beta * if en >= em { em } else { en }).exp())
+                            .map(move |&en| (-self.beta * em.min(en)).exp())
                     })
                     .collect()
             })
             .collect();
         #[cfg(feature = "parallel")]
-        let out: Vec<Complex> = map_indices(available_threads(), ns.len(), |k| {
-            self.value_at(channel, &smaller, ns[k])
+        let out: Vec<Complex> = map_indices(available_threads(), grid.len(), |k| {
+            self.value_at(channel, &larger, grid[k])
         });
         #[cfg(not(feature = "parallel"))]
-        let out: Vec<Complex> = ns
+        let out: Vec<Complex> = grid
             .iter()
-            .map(|&n| self.value_at(channel, &smaller, n))
+            .map(|&omega| self.value_at(channel, &larger, omega))
             .collect();
         Ok(out)
     }
 
-    /// `chi_AB(i Omega_n)` at one Matsubara index.
-    fn value_at(&self, channel: usize, smaller: &[Vec<f64>], n: i64) -> Complex {
-        let omega = 2.0 * n as f64 * PI / self.beta;
+    /// `chi_AB(i Omega_n)` at one Matsubara frequency.
+    fn value_at(&self, channel: usize, larger: &[Vec<f64>], omega: f64) -> Complex {
         let mut sum = Complex::ZERO;
-        for (part, smaller) in self.parts.iter().zip(smaller) {
+        for (part, larger) in self.parts.iter().zip(larger) {
             let Some(kernel) = part.kernels[channel].as_ref() else {
                 continue;
             };
@@ -206,7 +212,8 @@ impl Susceptibility {
                 for (k, &en) in part.cols.iter().enumerate() {
                     let coefficient = kernel.get(m, k);
                     if coefficient != Complex::ZERO {
-                        sum += coefficient * self.factor(em, en, smaller[m * width + k], omega);
+                        sum += coefficient
+                            * boltzmann_quotient(self.beta, em - en, omega, larger[m * width + k]);
                     }
                 }
             }
@@ -227,27 +234,6 @@ impl Susceptibility {
             .zip(ns)
             .map(|(z, &n)| if n == 0 { z - product } else { z })
             .collect())
-    }
-
-    /// The factor `(w_n - w_m) / (i Omega + E_m - E_n)` of a term, in a
-    /// form that stays finite at the degenerate limit `E_m = E_n`: it is
-    /// `-beta w_m phi(beta (E_n - E_m)) (E_n - E_m) / (i Omega - (E_n - E_m))`
-    /// with `phi(x) = (1 - exp(-x)) / x`, the weight taken on the side
-    /// where it is the smaller one.
-    fn factor(&self, em: f64, en: f64, smaller: f64, omega: f64) -> Complex {
-        let d = en - em;
-        let x = self.beta * d.abs();
-        let phi = if x < 1e-8 {
-            1.0 - x / 2.0 + x * x / 6.0
-        } else {
-            -(-x).exp_m1() / x
-        };
-        let magnitude = self.beta * smaller * phi;
-        if omega == 0.0 && d == 0.0 {
-            Complex::from(magnitude)
-        } else {
-            Complex::from(-magnitude * d) / (Complex::new(0.0, omega) - Complex::from(d))
-        }
     }
 }
 
@@ -346,6 +332,8 @@ pub fn susceptibility(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use std::f64::consts::PI;
 
     use fir::math::boltzmann_weights;
 
@@ -731,6 +719,44 @@ mod tests {
         assert!(matches!(chi.tau(0, &[4.1]), Err(Error::InvalidInput(_))));
         assert!(matches!(chi.imfreq(1, &[0]), Err(Error::InvalidInput(_))));
         assert!(chi.tau(0, &[beta]).is_ok());
+    }
+
+    /// Infinite temperature permits the equal-time density correlation,
+    /// but even the static Matsubara index would give `0 / 0`.
+    #[test]
+    fn density_needs_positive_beta_only_on_the_matsubara_axis() {
+        let (space, h, a, _) = atom(1.0, 0.5);
+        let state = thermal(&h, &space, 0.0);
+        let n = Expr::new(Complex::ONE, vec![Elem::Number(a)]);
+        let chi = susceptibility(&state, &[(n.clone(), n)]).expect("density");
+        assert_eq!(chi.tau(0, &[0.0]).expect("tau"), [Complex::from(0.5)]);
+        for index in [0, 1] {
+            let found = chi.imfreq(0, &[index]);
+            assert!(matches!(found, Err(Error::InvalidInput(_))), "{found:?}");
+            assert!(matches!(
+                chi.imfreq_connected(0, &[index]),
+                Err(Error::InvalidInput(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn unrepresentable_bosonic_frequencies_are_refused() {
+        let (space, h, a, _) = atom(1.0, 0.5);
+        let n = Expr::new(Complex::ONE, vec![Elem::Number(a)]);
+        for (beta, index) in [
+            (4.0, i64::MIN),
+            (4.0, (1 << 52) + 1),
+            (f64::MIN_POSITIVE, 1),
+        ] {
+            let state = thermal(&h, &space, beta);
+            let chi = susceptibility(&state, &[(n.clone(), n.clone())]).expect("density");
+            assert!(matches!(
+                chi.imfreq(0, &[0, index]),
+                Err(Error::InvalidInput(_))
+            ));
+            assert!(chi.imfreq(0, &[]).expect("empty").is_empty());
+        }
     }
 
     /// A cutoff of zero changes nothing, bit for bit.

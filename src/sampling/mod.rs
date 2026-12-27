@@ -15,6 +15,7 @@ mod starts;
 pub use estimate::SampleEstimate;
 pub use starts::StartKind;
 
+pub(crate) use schedule::SampleRange;
 pub(crate) use shards::{Kept, ShardLabels, ShardView};
 
 pub(crate) use admission::admit_samples;
@@ -25,4 +26,6 @@ pub(crate) use schedule::over;
 pub(crate) use shards::{distinct, splice};
 #[cfg(test)]
 pub(crate) use starts::random_unit;
-pub(crate) use starts::{gaussian_start, uniform_or_basis_start};
+pub(crate) use starts::{
+    gaussian_or_basis_start, gaussian_start, samples_of, uniform_or_basis_start,
+};

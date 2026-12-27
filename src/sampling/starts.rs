@@ -30,6 +30,22 @@ pub enum StartKind {
     Basis,
 }
 
+/// The number of start vectors of a block: `samples` for random starts,
+/// the states of the block for basis starts.
+pub(crate) fn samples_of(dim: usize, start: StartKind, samples: usize) -> usize {
+    match start {
+        StartKind::Random => samples,
+        StartKind::Basis => dim,
+    }
+}
+
+/// The unit vector at position `i` of the basis.
+fn basis_start(dim: usize, i: usize) -> Vec<Complex> {
+    let mut v = vec![Complex::ZERO; dim];
+    v[i] = Complex::ONE;
+    v
+}
+
 /// A vector of the unit norm, uniform in the cube and normalized: the
 /// pseudo-random vector of the `seed` for the sample `i` of the block
 /// `b`. Of the mean zero and the covariance `1 / dim` of a vector
@@ -49,11 +65,22 @@ pub(crate) fn uniform_or_basis_start(
 ) -> Vec<Complex> {
     match start {
         StartKind::Random => random_unit(dim, seed, b, i),
-        StartKind::Basis => {
-            let mut v = vec![Complex::ZERO; dim];
-            v[i] = Complex::ONE;
-            v
-        }
+        StartKind::Basis => basis_start(dim, i),
+    }
+}
+
+/// The start vector `r` of the block `b`: the unit vector `r` of the
+/// block for `StartKind::Basis`, a Gaussian one otherwise.
+pub(crate) fn gaussian_or_basis_start(
+    kind: StartKind,
+    dim: usize,
+    seed: u64,
+    b: usize,
+    r: usize,
+) -> Vec<Complex> {
+    match kind {
+        StartKind::Random => gaussian_start(seed, b, r, dim, &[]),
+        StartKind::Basis => basis_start(dim, r),
     }
 }
 

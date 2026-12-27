@@ -17,9 +17,11 @@ use crate::lineshape::Broadening;
 use crate::operators::Expr;
 use crate::thermal::ThermalState;
 
-use crate::lineshape::line;
+use crate::lineshape::{check_broadening, line};
 use crate::operators::oddness;
-use crate::spectral::{leading, masked_weights, shifted_energies};
+use crate::spectral::{
+    check_finite_frequencies, check_retarded_grid, leading, masked_weights, shifted_energies,
+};
 
 /// The terms of one pair of blocks of a response.
 #[derive(Clone, Debug)]
@@ -79,8 +81,7 @@ impl LinearResponse {
     /// Returns `Error::InvalidInput` for an `eta` that is not finite and
     /// positive or a frequency that is not finite.
     pub fn retarded(&self, omega: &[f64], eta: f64) -> Result<Vec<Complex>, Error> {
-        let eta = width(eta, "eta")?;
-        frequencies(omega)?;
+        check_retarded_grid("LinearResponse::retarded", omega, eta)?;
         Ok(omega
             .iter()
             .map(|&w| {
@@ -151,15 +152,8 @@ impl LinearResponse {
         broadening: Broadening,
         absorbed: bool,
     ) -> Result<Vec<f64>, Error> {
-        match broadening {
-            Broadening::Lorentzian(eta) => width(eta, "eta")?,
-            Broadening::Gaussian(sigma) => width(sigma, "sigma")?,
-            Broadening::Voigt { sigma, gamma } => {
-                width(sigma, "sigma")?;
-                width(gamma, "gamma")?
-            }
-        };
-        frequencies(omega)?;
+        check_broadening("LinearResponse", broadening)?;
+        check_finite_frequencies("LinearResponse", omega)?;
         Ok(omega
             .iter()
             .map(|&w| {
@@ -212,14 +206,14 @@ pub fn response(state: &ThermalState, a: &Expr, b: &Expr) -> Result<LinearRespon
     // the column block first, then the row block in ascending order.
     let mut incoming = vec![Vec::new(); diag.blocks().len()];
     for row in 0..diag.blocks().len() {
-        for (col, y) in diag.connect(b, row, 0.0)? {
+        for (col, y) in diag.connect_complete(b, row, 0.0)? {
             incoming[col].push((row, y));
         }
     }
     let mut parts = Vec::new();
     for (col, links) in incoming.into_iter().enumerate() {
         // Check `A` on every block, including those not reached by `B`.
-        let reverse = diag.connect(a, col, 0.0)?;
+        let reverse = diag.connect_complete(a, col, 0.0)?;
         for (row, y) in links {
             let kernel = leading(&reverse, row)
                 .map(|x| x.hadamard_reverse(&y))
@@ -258,26 +252,6 @@ fn squares(y: &DenseMat, rows: usize, cols: usize) -> DenseMat {
         }
     }
     out
-}
-
-/// Check a half width or a standard deviation: finite and positive.
-fn width(value: f64, what: &str) -> Result<f64, Error> {
-    if !value.is_finite() || value <= 0.0 {
-        return Err(Error::InvalidInput(format!(
-            "LinearResponse: {what} must be finite and positive, got {value}"
-        )));
-    }
-    Ok(value)
-}
-
-/// Check the frequencies: finite.
-fn frequencies(omega: &[f64]) -> Result<(), Error> {
-    if omega.iter().any(|w| !w.is_finite()) {
-        return Err(Error::InvalidInput(
-            "LinearResponse: a frequency is not finite".to_owned(),
-        ));
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -380,7 +354,7 @@ mod tests {
                     "the mode {mode}"
                 );
                 let expected = lehmann
-                    .term_list(0, 0, &LehmannOpts::default())
+                    .term_list(0, 0, &Default::default())
                     .expect("terms")
                     .retarded(&omegas, eta)
                     .expect("retarded");
@@ -790,6 +764,12 @@ mod tests {
             );
         }
         let chi = response(&state, &c(0), &cd(0)).expect("response");
+        assert!(chi.retarded(&[], 0.1).expect("empty").is_empty());
+        assert!(
+            chi.absorption(&[], Broadening::Gaussian(0.1))
+                .expect("empty")
+                .is_empty()
+        );
         for eta in [0.0, -0.1, f64::NAN, f64::INFINITY] {
             assert!(matches!(
                 chi.retarded(&[0.0], eta),

@@ -10,6 +10,7 @@
 use fir::parallel::Shard;
 
 use crate::error::Error;
+use crate::sampling::schedule::SampleRange;
 
 /// The parts of one run as a merge reads them.
 #[derive(Clone, Copy)]
@@ -125,7 +126,7 @@ pub(crate) fn splice<'s, S: Kept>(
                 )));
             }
             let shards = part.shard.count();
-            if (b % shards + i % shards) % shards != part.shard.index() {
+            if i % shards != SampleRange::of(b, count, part.shard).first {
                 return Err(Error::InvalidInput(format!(
                     "{caller}: the part {k}, the shard {} of {shards}, holds the start vector {i} \
                      of the block {b}, not one of its own",
@@ -186,21 +187,26 @@ pub(crate) fn splice<'s, S: Kept>(
             .flat_map(|part| part.samples.iter().filter(|sample| sample.place().0 == b))
             .collect();
         merged.sort_by_key(|sample| sample.place().1);
-        let numbers: Vec<usize> = merged.iter().map(|sample| sample.place().1).collect();
-        let absent: Vec<usize> = (0..count)
-            .filter(|i| numbers.binary_search(i).is_err())
-            .collect();
-        if !absent.is_empty() {
-            let told = if absent.len() == count {
+        // Distinct shards and strictly ordered samples rule out duplicates.
+        // Only visit as many gaps as the diagnostic will actually name.
+        let absent = count - merged.len();
+        if absent > 0 {
+            let told = if merged.is_empty() {
                 ", none of them is here".to_owned()
-            } else if absent.len() <= 16 {
-                format!(", the numbers {absent:?}")
             } else {
-                format!(", the first is {}", absent[0])
+                let mut present = merged.iter().map(|sample| sample.place().1).peekable();
+                let numbers: Vec<usize> = (0..count)
+                    .filter(|i| present.next_if_eq(i).is_none())
+                    .take(if absent <= 16 { absent } else { 1 })
+                    .collect();
+                if absent <= 16 {
+                    format!(", the numbers {numbers:?}")
+                } else {
+                    format!(", the first is {}", numbers[0])
+                }
             };
             missing.push(format!(
-                "the block {b} misses {} of its {count} start vectors{told}",
-                absent.len()
+                "the block {b} misses {absent} of its {count} start vectors{told}"
             ));
         }
         spliced.push(merged);

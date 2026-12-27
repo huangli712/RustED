@@ -8,11 +8,24 @@
 /// The totals of the exact part `base` and of the `strata`: every
 /// row of a stratum taken with the weight of one of its start vectors.
 pub(crate) fn stratum_totals(base: &[f64], strata: &[(f64, &[Vec<f64>])]) -> Vec<f64> {
+    totals_excluding(base, strata, None)
+}
+
+/// Sum the retained rows directly, rescaling only the affected stratum.
+fn totals_excluding(
+    base: &[f64],
+    strata: &[(f64, &[Vec<f64>])],
+    omitted: Option<(usize, usize)>,
+) -> Vec<f64> {
     let mut totals = base.to_vec();
-    for (weight, rows) in strata {
-        for row in rows.iter() {
+    for (b, (weight, rows)) in strata.iter().enumerate() {
+        let count = rows.len() - usize::from(omitted.is_some_and(|(block, _)| block == b));
+        for (r, row) in rows.iter().enumerate() {
+            if omitted == Some((b, r)) {
+                continue;
+            }
             for (total, &value) in totals.iter_mut().zip(row.iter()) {
-                *total += weight / rows.len() as f64 * value;
+                *total += weight / count as f64 * value;
             }
         }
     }
@@ -36,7 +49,7 @@ pub(crate) fn stratified(
 ) -> Vec<f64> {
     let totals = stratum_totals(base, strata);
     let mut variances = vec![0.0; quantities(&totals).len()];
-    for (weight, rows) in strata {
+    for (b, (weight, rows)) in strata.iter().enumerate() {
         let count = rows.len();
         if count < 2 {
             continue;
@@ -46,12 +59,21 @@ pub(crate) fn stratified(
             .collect();
         let deviations: Vec<Vec<f64>> = rows
             .iter()
-            .map(|row| {
+            .enumerate()
+            .map(|(r, row)| {
                 let mut without = totals.clone();
                 for ((total, &sum), &value) in without.iter_mut().zip(&sums).zip(row.iter()) {
-                    // the random part of the block without the start
-                    // vector, rescaled to `count - 1` of them
-                    *total += weight * ((sum - value) / (count - 1) as f64 - sum / count as f64);
+                    let rest = sum - value;
+                    let updated =
+                        *total + weight * (rest / (count - 1) as f64 - sum / count as f64);
+                    // If either subtraction loses more than eight bits,
+                    // rebuild the whole row. The dominant draw may have
+                    // hidden the exact part and other strata as well.
+                    if rest.abs() * 256.0 < value.abs() || updated.abs() * 256.0 < total.abs() {
+                        without = totals_excluding(base, strata, Some((b, r)));
+                        break;
+                    }
+                    *total = updated;
                 }
                 quantities(&without)
             })
@@ -71,6 +93,20 @@ pub(crate) fn stratified(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Removing the dominant row leaves both the tiny row and the
+    /// contributions of the other strata and the exact part.
+    #[test]
+    fn a_dominant_row_does_not_erase_the_other_weights() {
+        let tiny = 1e-100;
+        let rows = [vec![1.0, 2.0], vec![tiny, 7.0 * tiny]];
+        let other = [vec![tiny, 3.0 * tiny]];
+        let strata = [(2.0, rows.as_slice()), (1.0, other.as_slice())];
+        let of = |t: &[f64]| vec![t[1] / t[0]];
+        let variance = stratified(&[tiny, -tiny], &strata, of)[0];
+        // The two leave-one-out ratios are 16 / 4 and 2 to rounding.
+        assert!((variance - 1.0).abs() < 1e-14, "{variance}");
+    }
 
     /// The stratified Jackknife on data by hand: two blocks of three
     /// start vectors, of the weights `2` and `1`, over the totals `1`.

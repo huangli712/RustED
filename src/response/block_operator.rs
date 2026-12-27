@@ -38,7 +38,7 @@ impl EigenbasisOperator {
         let count = diag.blocks().len();
         let mut blocks: Vec<Vec<Option<DenseMat>>> = vec![vec![None; count]; count];
         for (from, targets) in blocks.iter_mut().enumerate() {
-            for (to, matrix) in diag.connect(op, from, 0.0)? {
+            for (to, matrix) in diag.connect_complete(op, from, 0.0)? {
                 targets[to] = Some(matrix);
             }
         }
