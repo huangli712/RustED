@@ -13,6 +13,8 @@ use fir::parallel::{available_threads, map_indices};
 use crate::error::Error;
 use crate::greens::SingleParticleGreen;
 
+use crate::spectral::masked_weights;
+
 impl SingleParticleGreen {
     /// The spectral function `A(omega) = -(1/pi) Im G^R(omega + i eta)`
     /// of the channel `(a, b)` on the `grid`, with a Lorentzian of the
@@ -66,20 +68,9 @@ impl SingleParticleGreen {
         self.pairs
             .iter()
             .map(|pair| {
-                let weight = |e: f64, masked: bool| {
-                    if masked { 0.0 } else { (-self.beta * e).exp() }
-                };
                 (
-                    pair.rows
-                        .iter()
-                        .zip(&pair.row_masked)
-                        .map(|(&em, &masked)| weight(em, masked))
-                        .collect(),
-                    pair.cols
-                        .iter()
-                        .zip(&pair.col_masked)
-                        .map(|(&en, &masked)| weight(en, masked))
-                        .collect(),
+                    masked_weights(self.beta, &pair.rows, &pair.row_masked),
+                    masked_weights(self.beta, &pair.cols, &pair.col_masked),
                 )
             })
             .collect()

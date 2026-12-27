@@ -7,7 +7,7 @@
 
 use fir::linalg::DenseMat;
 
-use crate::basis::FactorId;
+use crate::hilbert::FactorId;
 use crate::krylov::EigensolverOpts;
 
 use crate::budget::{DENSE_BUDGET, VECTOR_BUDGET};

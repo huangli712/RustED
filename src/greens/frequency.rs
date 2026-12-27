@@ -117,13 +117,10 @@ impl LehmannTerms {
 mod tests {
     use super::*;
 
-    use crate::basis::FactorId;
-
     use crate::greens::LehmannOpts;
+    use crate::hilbert::FactorId;
 
-    use crate::greens::green_moments;
-    use crate::greens::lehmann_single;
-
+    use crate::greens::{green_moments, lehmann_single};
     use crate::testing::{hubbard, lehmann, quarter_level, thermal};
 
     /// The half-filled Hubbard atom: `G(i omega_n) = i omega_n /

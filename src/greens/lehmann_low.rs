@@ -14,28 +14,25 @@ use fir::linalg::DenseMat;
 
 use fir::linalg::slice_dotc;
 
-use crate::basis::{Factor, FactorId, Space};
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::lineshape::Broadening;
-use crate::ops::{Elem, Expr};
-use crate::sampling::{Call, DynamicsTerminator, Engine, Held, Jump, Limits, Places};
-
 use crate::greens::SingleParticleGreen;
 use crate::greens::low::LowGreen;
-use crate::greens::types::LehmannLowOpts;
-use crate::greens::types::Pair;
+use crate::greens::types::{LehmannLowOpts, Pair};
+use crate::hilbert::{Factor, FactorId, Space};
+use crate::lineshape::Broadening;
+use crate::operators::{Elem, Expr};
+use crate::sampling::{Call, DynamicsTerminator, Engine, Held, Jump, Limits, Places};
 
 use crate::budget::EIGH_COPIES;
 
 use crate::blocks::check_blocks;
 use crate::budget::dense;
 use crate::diagonalization::diagonalize_thermal;
+use crate::greens::single::kept;
 use crate::krylov::tridiagonalize;
 use crate::sampling::{admitted, check_krylov, check_whole, jump_of};
 use crate::vector::project;
-
-use crate::greens::single::kept;
 
 /// The kernel of the channels of one pair of blocks under construction,
 /// the channels of one first operator: the rows are the kept states of
@@ -379,17 +376,16 @@ mod tests {
 
     use fir::math::iomega;
 
-    use crate::basis::FactorId;
-    use crate::diagonalization::{DiagOpts, Diagonalized, diagonalize, diagonalize_thermal};
-    use crate::ops::Term;
-
-    use crate::greens::LehmannOpts;
-    use crate::greens::lehmann_single;
-
-    use crate::testing::{fock_blocks, hubbard, thermal};
-
     use super::super::low::LowGreen;
     use super::super::types::LehmannLowOpts;
+    use crate::diagonalization::{DiagOpts, Diagonalized};
+    use crate::greens::LehmannOpts;
+    use crate::hilbert::FactorId;
+    use crate::operators::Term;
+
+    use crate::diagonalization::{diagonalize, diagonalize_thermal};
+    use crate::greens::lehmann_single;
+    use crate::testing::{fock_blocks, hubbard, thermal};
 
     /// The channels of the modes of the first site, the annihilation of
     /// the first and the second one, and the first mode of the second

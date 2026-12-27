@@ -18,10 +18,12 @@ mod spectrum;
 mod types;
 
 pub use ground::GroundStateSolver;
-pub use lanczos::{LanczosReport, LanczosSolver};
 pub use problem::ImpurityProblem;
 pub use spectrum::FullSpectrumSolver;
-pub use types::{BathMethod, ImpurityInput, ImpurityOutput, ImpuritySolver, SolverMode};
+pub use types::{
+    BathMethod, ImpurityInput, ImpurityOutput, ImpuritySolver, LanczosReport, LanczosSolver,
+    SolverMode,
+};
 
 pub use problem::impurity_problem;
 pub use solve::solve_impurity;

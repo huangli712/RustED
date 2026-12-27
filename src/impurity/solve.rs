@@ -7,8 +7,8 @@
 //
 
 use crate::error::Error;
+use crate::impurity::LanczosSolver;
 use crate::impurity::ground::GroundStateSolver;
-use crate::impurity::lanczos::LanczosSolver;
 use crate::impurity::spectrum::FullSpectrumSolver;
 use crate::impurity::types::{ImpurityInput, ImpurityOutput, ImpuritySolver, SolverMode};
 

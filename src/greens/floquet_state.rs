@@ -6,8 +6,8 @@
 //           driven Hamiltonian and the options of its Green's function
 //
 
-use crate::basis::FactorId;
-use crate::ops::Expr;
+use crate::hilbert::FactorId;
+use crate::operators::Expr;
 
 use crate::budget::DENSE_BUDGET;
 

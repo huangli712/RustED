@@ -10,9 +10,9 @@ use std::collections::BTreeMap;
 
 use fir::complex::Complex;
 
-use crate::basis::{FactorId, Space};
 use crate::error::Error;
-use crate::ops::{Elem, Expr, Term};
+use crate::hilbert::{FactorId, Space};
+use crate::operators::{Elem, Expr, Term};
 use crate::thermal::ThermalState;
 
 /// The sort key of an operator string.

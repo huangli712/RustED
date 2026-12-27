@@ -10,8 +10,8 @@ use std::f64::consts::PI;
 
 use fir::complex::Complex;
 
-use crate::basis::FactorId;
 use crate::error::Error;
+use crate::hilbert::FactorId;
 use crate::realtime::OperatorEvolution;
 
 /// The distributions are zeros where the spectral function is below
@@ -271,11 +271,13 @@ impl<'a> Wigner<'a> {
 mod tests {
     use super::*;
 
-    use crate::basis::{Factor, Space, Spin};
-    use crate::ops::{Elem, Expr, Term};
-    use crate::realtime::{EvolutionOpts, TrackSpec, midpoint_steps};
-    use crate::testing::{fock_blocks, hubbard, quarter_level, thermal};
+    use crate::hilbert::{Factor, Space, Spin};
+    use crate::operators::{Elem, Expr, Term};
+    use crate::realtime::{EvolutionOpts, TrackSpec};
     use crate::thermal::ThermalState;
+
+    use crate::realtime::midpoint_steps;
+    use crate::testing::{fock_blocks, hubbard, quarter_level, thermal};
 
     /// The windows of the tests.
     const WINDOWS: [WignerWindow; 3] = [

@@ -10,17 +10,17 @@ use std::mem::size_of;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::basis::{Factor, FactorId, Space, State};
+use crate::assembly::Action;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::ops::Action;
+use crate::hilbert::{Factor, FactorId, Space, State};
 use crate::thermal::ThermalState;
 
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
 use crate::blocks::check_block;
 use crate::budget::{dense, ensure};
-use crate::ops::constant;
+use crate::operators::constant;
 
 /// The layout of one factor of the space: where its bits lie in a
 /// state, how many levels it has, the side of the bipartition it

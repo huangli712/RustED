@@ -109,18 +109,17 @@ impl SingleParticleGreen {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dense::MatrixExt;
 
     use fir::linalg::DenseMat;
 
-    use crate::basis::{FactorId, Sector};
+    use crate::dense::MatrixExt;
     use crate::greens::LehmannOpts;
-    use crate::ops::{Elem, Expr};
+    use crate::hilbert::{FactorId, Sector};
+    use crate::operators::{Elem, Expr};
     use crate::thermal::ThermalState;
 
     use crate::dense::eigh;
     use crate::greens::lehmann_single;
-
     use crate::testing::{hubbard, thermal};
 
     /// The times of the tests.

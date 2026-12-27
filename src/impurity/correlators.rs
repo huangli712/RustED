@@ -14,17 +14,18 @@ use fir::linalg::DenseMat;
 
 use fir::linalg::{slice_dotc, slice_norm};
 
-use crate::basis::{FactorId, Sector, Space};
+use crate::assembly::Action;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::impurity::lanczos::{LanczosReport, LanczosSolver};
+use crate::hilbert::{FactorId, Sector, Space};
+use crate::impurity::{LanczosReport, LanczosSolver};
 use crate::krylov::ArnoldiOpts;
-use crate::ops::{Action, Elem, Expr};
+use crate::operators::{Elem, Expr};
 
+use crate::assembly::apply_elem;
 use crate::diagonalization::enumerate_by_weight;
 use crate::impurity::conserved::seed;
 use crate::krylov::arnoldi_resolvent;
-use crate::ops::apply_elem;
 
 /// What `correlators` returns: `G` on the Matsubara points, `G` on the
 /// points of the real axis, the occupations of the modes and the report

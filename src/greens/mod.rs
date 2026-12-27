@@ -11,6 +11,7 @@
 
 mod build;
 mod contour;
+mod evolution;
 mod floquet_green;
 mod floquet_state;
 mod frequency;

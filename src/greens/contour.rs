@@ -233,15 +233,14 @@ mod tests {
 
     use fir::toml::parse;
 
-    use crate::basis::{FactorId, Spin};
+    use super::super::types::ContourBranch;
     use crate::greens::LehmannOpts;
+    use crate::hilbert::{FactorId, Spin};
     use crate::models::Model;
 
     use crate::greens::lehmann_single;
     use crate::models::hubbard_dimer;
     use crate::testing::{entry, list, number, tables, text, thermal};
-
-    use super::super::types::ContourBranch;
 
     /// The channels of the fixture: the mode 0 with itself and with the
     /// mode 2, the spin up of the site 0 with the spin up of the site 1.

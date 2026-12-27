@@ -9,9 +9,12 @@
 use fir::complex::Complex;
 
 use crate::krylov::EigensolverOpts;
-use crate::ops::Expr;
+use crate::operators::Expr;
 
 use crate::budget::VECTOR_BUDGET;
+
+/// The name of the entry in the messages of its errors.
+pub(super) const NAME: &str = "evolve_two_time";
 
 /// The initial state of the two-time correlators: states on the block of
 /// the state, every one taken with its weight, the weights summing to

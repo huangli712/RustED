@@ -8,7 +8,6 @@
 //           the occupations
 //
 
-use crate::dense::MatrixExt;
 use std::f64::consts::TAU;
 
 use std::mem::size_of;
@@ -19,21 +18,18 @@ use fir::linalg::DenseMat;
 #[cfg(feature = "parallel")]
 use fir::parallel::{available_threads, map_indices};
 
-use crate::basis::{Factor, FactorId, Sector, Space};
 use crate::blocks::BlockBasis;
+use crate::dense::MatrixExt;
 use crate::error::Error;
 use crate::greens::floquet_state::{FloquetGreenOpts, FloquetState};
+use crate::hilbert::{Factor, FactorId, Sector, Space};
 use crate::lineshape::Broadening;
-use crate::ops::{Elem, Expr};
-use crate::realtime::kernel::Layout;
-use crate::realtime::steps::Step;
+use crate::operators::{Elem, Expr};
+use crate::realtime::Period;
 
 use crate::budget::{dense, ensure};
 use crate::dense::eigh;
 use crate::lineshape::line;
-use crate::realtime::floquet;
-use crate::realtime::midpoint_steps;
-use crate::realtime::steps::propagator;
 use crate::sampling::{check_broadening, check_frequency};
 
 /// The Floquet states of equal quasi-energy, `|eps_A - eps_B|` below
@@ -116,32 +112,6 @@ pub struct FloquetGreen {
 
     /// The pairs `(A, A')` of one multiplet of a density not zero.
     pairs: Vec<(usize, usize)>,
-}
-
-/// The Floquet states `states` of the one-period propagator at the step
-/// times `t_k = k dt` of the period: `visit(k, x, m)` receives
-/// `x = U(t_k, 0) states`, the Floquet states at `t_k` up to their
-/// phases, and `m`, the step Hamiltonian of the midpoint rule; one
-/// propagator is held at a time.
-fn walk(
-    space: &Space,
-    layout: &Layout,
-    hamiltonians: &[Expr],
-    states: &DenseMat,
-    dt: f64,
-    mut visit: impl FnMut(usize, &DenseMat, &DenseMat),
-) -> Result<(), Error> {
-    let all = Sector::new(space, &[])?;
-    let mut cumulative = DenseMat::identity(states.nrows());
-    for (k, hamiltonian) in hamiltonians.iter().enumerate() {
-        let m = hamiltonian.assemble(space, &all, &all, k as f64 * dt)?;
-        visit(k, &cumulative.matmul(states), &m);
-        if k + 1 < hamiltonians.len() {
-            let held = propagator(&Step::of_matrix(m, layout), dt)?;
-            cumulative = held.on(layout).matmul(&cumulative);
-        }
-    }
-    Ok(())
 }
 
 /// The Green's function of the driven Hamiltonian `h(t)`, periodic of
@@ -234,8 +204,9 @@ pub fn floquet_green(
             modes.push(id);
         }
     }
-    let found = floquet(space, &h, period, dt, blocks)?;
-    let steps = (period / dt).round() as usize;
+    let drive = Period::new(space, h, period, dt, blocks)?;
+    let found = drive.spectrum()?;
+    let steps = drive.nsteps();
     if 2 * opts.photons >= steps {
         return Err(Error::InvalidInput(format!(
             "{CALLER}: the photon index {} goes beyond the {steps} step times of the period",
@@ -266,30 +237,21 @@ pub fn floquet_green(
             Expr::new(Complex::ONE, vec![Elem::Annihilate(*id)]).assemble(space, &all, &all, 0.0)
         })
         .collect::<Result<_, Error>>()?;
-    let layout = Layout::new(blocks, space)?;
-    let hamiltonians = midpoint_steps(steps, dt, h);
     let ohm = TAU / period;
     let indices: Vec<i64> = (-(opts.photons as i64)..=(opts.photons as i64)).collect();
 
     // the period-averaged energy of every Floquet state
     let mut averages = vec![0.0_f64; dim];
-    walk(
-        space,
-        &layout,
-        &hamiltonians,
-        &found.states,
-        dt,
-        |_, x, m| {
-            let y = m.matmul(x);
-            for (a, average) in averages.iter_mut().enumerate() {
-                let mut sum = Complex::ZERO;
-                for i in 0..dim {
-                    sum += x.get(i, a).conj() * y.get(i, a);
-                }
-                *average += sum.re / steps as f64;
+    drive.walk(&found.states, |_, x, m| {
+        let y = m.matmul(x);
+        for (a, average) in averages.iter_mut().enumerate() {
+            let mut sum = Complex::ZERO;
+            for i in 0..dim {
+                sum += x.get(i, a).conj() * y.get(i, a);
             }
-        },
-    )?;
+            *average += sum.re / steps as f64;
+        }
+    })?;
 
     // the representative closest to the period-averaged energy: where
     // the search for the dominant component starts; the states of one
@@ -320,34 +282,27 @@ pub fn floquet_green(
 
     // the Fourier components of every Floquet mode
     let mut components: Vec<DenseMat> = (0..count).map(|_| DenseMat::zeros(dim)).collect();
-    walk(
-        space,
-        &layout,
-        &hamiltonians,
-        &found.states,
-        dt,
-        |k, x, _| {
-            let t = k as f64 * dt;
-            // `e^{i eps^_B t}` and `e^{i n Omega t}`
-            let phase: Vec<Complex> = starts
-                .iter()
-                .map(|&e| Complex::from_polar(1.0, e * t))
-                .collect();
-            let factors: Vec<Complex> = indices
-                .iter()
-                .map(|&n| Complex::from_polar(1.0, n as f64 * ohm * t))
-                .collect();
-            for (b, &phase) in phase.iter().enumerate() {
-                for a in 0..dim {
-                    let z = phase * x.get(a, b);
-                    for (slot, &factor) in factors.iter().enumerate() {
-                        let held = components[slot].get(a, b);
-                        components[slot].set(a, b, held + factor * z);
-                    }
+    drive.walk(&found.states, |k, x, _| {
+        let t = k as f64 * dt;
+        // `e^{i eps^_B t}` and `e^{i n Omega t}`
+        let phase: Vec<Complex> = starts
+            .iter()
+            .map(|&e| Complex::from_polar(1.0, e * t))
+            .collect();
+        let factors: Vec<Complex> = indices
+            .iter()
+            .map(|&n| Complex::from_polar(1.0, n as f64 * ohm * t))
+            .collect();
+        for (b, &phase) in phase.iter().enumerate() {
+            for a in 0..dim {
+                let z = phase * x.get(a, b);
+                for (slot, &factor) in factors.iter().enumerate() {
+                    let held = components[slot].get(a, b);
+                    components[slot].set(a, b, held + factor * z);
                 }
             }
-        },
-    )?;
+        }
+    })?;
     // the strongest component of every multiplet, and the quasi-energy
     // that puts it at the order zero
     let mut norms: Vec<Vec<f64>> = vec![vec![0.0_f64; dim]; count];
@@ -433,49 +388,42 @@ pub fn floquet_green(
         .collect();
     let mut instants: Vec<Vec<f64>> = vec![vec![0.0; steps]; ops.len()];
     if !ops.is_empty() {
-        walk(
-            space,
-            &layout,
-            &hamiltonians,
-            &found.states,
-            dt,
-            |k, x, _| {
-                let t = k as f64 * dt;
-                // `e^{i eps~_A t}` and `e^{i n Omega t}`
-                let phase: Vec<Complex> = energies
-                    .iter()
-                    .map(|&e| Complex::from_polar(1.0, e * t))
-                    .collect();
-                let factors: Vec<Complex> = indices
-                    .iter()
-                    .map(|&n| Complex::from_polar(1.0, n as f64 * ohm * t))
-                    .collect();
-                for (a, op) in ops.iter().enumerate() {
-                    // `[B, A]` is `<u_B(t)| c |u_A(t)>`
-                    let d = x.adjoint().matmul(&op.matmul(x));
-                    // the occupation `<c^dag c>(t)>` over the state, the
-                    // coherences of a multiplet included
-                    let mut occupation = Complex::ZERO;
-                    for &(alpha, alpha_prime) in &pairs {
-                        let mut sum = Complex::ZERO;
-                        for beta in 0..dim {
-                            sum += d.get(beta, alpha_prime).conj() * d.get(beta, alpha);
-                        }
-                        occupation += density.get(alpha, alpha_prime) * sum;
+        drive.walk(&found.states, |k, x, _| {
+            let t = k as f64 * dt;
+            // `e^{i eps~_A t}` and `e^{i n Omega t}`
+            let phase: Vec<Complex> = energies
+                .iter()
+                .map(|&e| Complex::from_polar(1.0, e * t))
+                .collect();
+            let factors: Vec<Complex> = indices
+                .iter()
+                .map(|&n| Complex::from_polar(1.0, n as f64 * ohm * t))
+                .collect();
+            for (a, op) in ops.iter().enumerate() {
+                // `[B, A]` is `<u_B(t)| c |u_A(t)>`
+                let d = x.adjoint().matmul(&op.matmul(x));
+                // the occupation `<c^dag c>(t)>` over the state, the
+                // coherences of a multiplet included
+                let mut occupation = Complex::ZERO;
+                for &(alpha, alpha_prime) in &pairs {
+                    let mut sum = Complex::ZERO;
+                    for beta in 0..dim {
+                        sum += d.get(beta, alpha_prime).conj() * d.get(beta, alpha);
                     }
-                    instants[a][k] = occupation.re;
-                    for (alpha, &phase_a) in phase.iter().enumerate() {
-                        for (beta, &phase_b) in phase.iter().enumerate() {
-                            let m = phase_a * phase_b.conj() * d.get(beta, alpha);
-                            for (slot, &factor) in factors.iter().enumerate() {
-                                let held = micromotion[a][slot].get(beta, alpha);
-                                micromotion[a][slot].set(beta, alpha, held + factor * m);
-                            }
+                    occupation += density.get(alpha, alpha_prime) * sum;
+                }
+                instants[a][k] = occupation.re;
+                for (alpha, &phase_a) in phase.iter().enumerate() {
+                    for (beta, &phase_b) in phase.iter().enumerate() {
+                        let m = phase_a * phase_b.conj() * d.get(beta, alpha);
+                        for (slot, &factor) in factors.iter().enumerate() {
+                            let held = micromotion[a][slot].get(beta, alpha);
+                            micromotion[a][slot].set(beta, alpha, held + factor * m);
                         }
                     }
                 }
-            },
-        )?;
+            }
+        })?;
     }
     let scale = 1.0 / steps as f64;
     for mode in &mut micromotion {
@@ -732,17 +680,20 @@ impl FloquetGreen {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dense::MatrixExt;
 
-    use crate::basis::Spin;
-    use crate::diagonalization::{DiagOpts, diagonalize};
-    use crate::greens::LehmannOpts;
-    use crate::greens::lehmann_single;
-    use crate::ops::Term;
-
-    use crate::testing::{fock_blocks, hubbard, thermal, whole};
+    use std::cell::Cell;
 
     use super::super::floquet_state::{FloquetGreenOpts, FloquetState};
+    use crate::dense::MatrixExt;
+    use crate::diagonalization::DiagOpts;
+    use crate::greens::LehmannOpts;
+    use crate::hilbert::Spin;
+    use crate::operators::Term;
+
+    use crate::diagonalization::diagonalize;
+    use crate::greens::lehmann_single;
+    use crate::realtime::floquet;
+    use crate::testing::{fock_blocks, hubbard, thermal, whole};
 
     /// A single fermionic mode: its space.
     fn one_mode() -> Space {
@@ -767,6 +718,31 @@ mod tests {
             Term::new(Complex::from(delta), vec![]),
             Term::new(Complex::from(-2.0 * delta), vec![Elem::Number(mode)]),
         ])
+    }
+
+    /// The spectrum and every micromotion pass use the same sampled drive.
+    #[test]
+    fn the_drive_is_sampled_once_per_midpoint() {
+        let space = one_mode();
+        let samples = Cell::new(0);
+        let green = floquet_green(
+            &space,
+            |_| {
+                samples.set(samples.get() + 1);
+                bare(0.5)
+            },
+            1.0,
+            0.0625,
+            &whole_block(&space),
+            &FloquetState::Weights(vec![0.5, 0.5]),
+            &FloquetGreenOpts {
+                modes: vec![FactorId::new(0)],
+                ..FloquetGreenOpts::default()
+            },
+        )
+        .expect("Floquet Green function");
+        assert_eq!(green.nsteps(), 16);
+        assert_eq!(samples.get(), green.nsteps());
     }
 
     /// The circular drive
@@ -1656,22 +1632,16 @@ mod tests {
         );
         // the propagators `W_k = U(t_k, 0)` of the step times and the
         // Floquet states at `t = 0`
-        let layout = Layout::new(&blocks, &space).expect("the layout");
-        let hamiltonians = midpoint_steps(steps, dt, driven(t, a, u, mu, ohm));
+        let drive =
+            Period::new(&space, driven(t, a, u, mu, ohm), period, dt, &blocks).expect("the drive");
         let mut propagators = vec![DenseMat::identity(dim); steps];
-        walk(
-            &space,
-            &layout,
-            &hamiltonians,
-            &DenseMat::identity(dim),
-            dt,
-            |k, x, _| {
+        drive
+            .walk(&DenseMat::identity(dim), |k, x, _| {
                 if k > 0 {
                     propagators[k] = x.clone();
                 }
-            },
-        )
-        .expect("the walk");
+            })
+            .expect("the walk");
         let states = floquet(&space, driven(t, a, u, mu, ohm), period, dt, &blocks)
             .expect("the Floquet states")
             .states;

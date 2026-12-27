@@ -6,19 +6,18 @@
 //           from the thermal state
 //
 
-use std::collections::BTreeSet;
-
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::basis::{Factor, FactorId};
 use crate::error::Error;
 use crate::greens::lehmann::SingleParticleGreen;
 use crate::greens::types::{LehmannOpts, Pair};
-use crate::ops::{Elem, Expr};
+use crate::hilbert::{Factor, FactorId};
+use crate::operators::{Elem, Expr};
 use crate::thermal::ThermalState;
 
 use crate::budget::{dense, ensure};
+use crate::spectral::{forward, leading, shifted_energies};
 
 /// The elementwise product `a_ij conj(b_ij)`.
 fn hadamard_conj(a: &DenseMat, b: &DenseMat) -> DenseMat {
@@ -110,21 +109,10 @@ pub fn lehmann_single(ts: &ThermalState, opts: LehmannOpts) -> Result<SinglePart
     ensure(kernels.saturating_add(transient), opts.budget)?;
 
     let mut pairs = Vec::new();
-    for (source, block) in diag.blocks().iter().enumerate() {
-        let mut links: Vec<Vec<(usize, DenseMat)>> = Vec::new();
-        for op in &ops {
-            links.push(diag.connect(op, source, 0.0)?);
-        }
-        let targets: BTreeSet<usize> = links.iter().flatten().map(|(j, _)| *j).collect();
+    for source in 0..diag.blocks().len() {
+        let (targets, links) = forward(diag, &ops, source)?;
         for target in targets {
-            // the link of an operator to the target block, `None` without
-            // one: the links are used where they are
-            let link = |mode: usize| {
-                links[mode]
-                    .iter()
-                    .find(|(j, _)| *j == target)
-                    .map(|(_, m)| m)
-            };
+            let link = |mode: usize| leading(&links[mode], target);
             // the kernel of a channel, kept with a non-zero element only
             let kernel = |a: usize, b: usize| match (link(a), link(b)) {
                 (Some(left), Some(right)) => kept(hadamard_conj(left, right)),
@@ -137,12 +125,8 @@ pub fn lehmann_single(ts: &ThermalState, opts: LehmannOpts) -> Result<SinglePart
                 continue;
             }
             pairs.push(Pair {
-                rows: diag.blocks()[target]
-                    .evals
-                    .iter()
-                    .map(|e| e - diag.emin)
-                    .collect(),
-                cols: block.evals.iter().map(|e| e - diag.emin).collect(),
+                rows: shifted_energies(diag, target),
+                cols: shifted_energies(diag, source),
                 row_masked: ts.mask(target).to_vec(),
                 col_masked: ts.mask(source).to_vec(),
                 kernels,

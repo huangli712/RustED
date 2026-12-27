@@ -13,18 +13,18 @@ use fir::sparse::Csr;
 
 use fir::math::iomega;
 
-use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::error::Error;
+use crate::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::impurity::problem::ImpurityProblem;
 use crate::impurity::{ImpurityInput, ImpurityOutput, ImpuritySolver};
 use crate::krylov::EigensolverOpts;
-use crate::ops::{Elem, Expr};
+use crate::operators::{Elem, Expr};
 
+use crate::assembly::apply_elem;
 use crate::impurity::conserved::seed;
 use crate::impurity::dyson::output;
 use crate::impurity::problem::impurity_problem;
 use crate::krylov::lanczos;
-use crate::ops::apply_elem;
 use crate::vector::orthogonalize;
 
 /// The Ritz residual asked of the ground state.
@@ -446,7 +446,7 @@ mod tests {
 
     use crate::dense::eigh;
     use crate::impurity::solve_impurity;
-    use crate::ops::constant;
+    use crate::operators::constant;
     use crate::testing::{hubbard_site, matrices_agree, modes, none};
 
     /// A single level `eps_d = -1` at `mu = 0`: the ground state is the

@@ -9,15 +9,15 @@
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::basis::{Factor, FactorId, Space, Spin};
 use crate::bath::{Bath, MatrixBath};
 use crate::dense::MatrixExt;
 use crate::error::Error;
+use crate::hilbert::{Factor, FactorId, Space, Spin};
 use crate::impurity::types::{BathMethod, ImpurityInput};
-use crate::ops::{Elem, Expr};
+use crate::operators::{Elem, Expr};
 
 use crate::bath::{fit_imtime, fit_matrix, fit_matsubara};
-use crate::ops::constant;
+use crate::operators::constant;
 
 /// The impurity with its bath: the space, the Hamiltonian, the chain of
 /// every impurity mode and the star bath of a hybridization with
@@ -304,8 +304,8 @@ mod tests {
 
     use fir::math::linspace;
 
-    use crate::basis::Sector;
     use crate::diagonalization::DiagOpts;
+    use crate::hilbert::Sector;
     use crate::impurity::types::SolverMode;
 
     use super::super::conserved::conserved_blocks;

@@ -111,23 +111,23 @@ mod tests {
     use fir::linalg::slice_norm;
     use fir::testing::is_close_complex_slices;
 
-    use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin, State};
     use crate::blocks::BlockBasis;
     use crate::dense::MatrixExt;
     use crate::diagonalization::{BlockSpectrum, DiagOpts};
+    use crate::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin, State};
     use crate::krylov::EigensolverOpts;
     use crate::models::{Exchange, Hopping, Lattice};
-    use crate::ops::{Elem, Expr};
+    use crate::operators::{Elem, Expr};
     use crate::symmetry::Translation;
     use crate::thermal::ThermalState;
 
     use crate::dense::eigh;
     use crate::diagonalization::{diagonalize, diagonalize_lowest};
-    use crate::entanglement::reduced::{partial_trace, reduced_ensemble};
-    use crate::entanglement::reduced::{reduced_pure_state, reduced_thermal};
+    use crate::entanglement::reduced::{
+        partial_trace, reduced_ensemble, reduced_pure_state, reduced_thermal,
+    };
     use crate::models::{heisenberg_lattice, hubbard_dimer, hubbard_lattice};
-    use crate::ops::constant;
-
+    use crate::operators::constant;
     use crate::testing::{fock_blocks, hubbard, ring_translation};
 
     /// A fermionic mode of the `site`.

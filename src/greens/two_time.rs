@@ -13,23 +13,23 @@ use fir::complex::Complex;
 
 use fir::linalg::{slice_dotc, slice_norm};
 
-use crate::basis::Space;
+use crate::assembly::Action;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::greens::request::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
 use crate::greens::starts::Taken;
+use crate::hilbert::Space;
 use crate::krylov::PropagatorOpts;
-use crate::ops::{Action, Expr};
+use crate::operators::Expr;
 use crate::sampling::Jump;
+
+use crate::greens::request::NAME;
 
 use crate::blocks::check_blocks;
 use crate::budget::ensure;
 use crate::greens::starts::taken;
 use crate::krylov::exp_iht;
 use crate::sampling::jump_of;
-
-/// The name of the entry in the messages of its errors.
-pub(super) const NAME: &str = "evolve_two_time";
 
 /// A two-time correlator and its standard error.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -514,24 +514,23 @@ fn advance(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dense::MatrixExt;
 
     use fir::linalg::DenseMat;
     use fir::rng::{Rng, Xorshift64};
 
+    use super::super::request::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
+    use crate::dense::MatrixExt;
+    use crate::hilbert::{Charge, FactorId, Sector, Spin};
     use crate::krylov::EigensolverOpts;
-
-    use crate::basis::{Charge, FactorId, Sector, Spin};
-    use crate::ops::{Elem, Term};
-    use crate::symmetry::{SymmetryMethod, build_blocks};
+    use crate::operators::{Elem, Term};
+    use crate::symmetry::SymmetryMethod;
 
     use crate::budget::DENSE_BUDGET;
 
-    use crate::dense::eigh;
-    use crate::testing::{fock_blocks, hubbard, hubbard_ring, ring_symmetries};
-
-    use super::super::request::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
     use super::super::two_time_green::evolve_greens;
+    use crate::dense::eigh;
+    use crate::symmetry::build_blocks;
+    use crate::testing::{fock_blocks, hubbard, hubbard_ring, ring_symmetries};
 
     /// The Hubbard chain of three sites: its space, the Hamiltonian of the
     /// initial state and the one of the steps.

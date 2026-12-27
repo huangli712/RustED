@@ -218,13 +218,13 @@ mod tests {
 
     use fir::math::linspace;
 
-    use crate::basis::Charge;
+    use crate::hilbert::Charge;
     use crate::impurity::types::SolverMode;
-    use crate::ops::{Elem, Expr};
+    use crate::operators::{Elem, Expr};
 
     use crate::dense::eigh;
     use crate::impurity::solve::solve_impurity;
-    use crate::ops::constant;
+    use crate::operators::constant;
     use crate::testing::{matrices_agree, modes, none};
 
     /// `- v^2 exp(-eps tau) / (1 + exp(-beta eps))`, the hybridization

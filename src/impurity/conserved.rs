@@ -8,12 +8,12 @@
 
 use fir::complex::Complex;
 
-use crate::basis::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::ops::{Elem, Expr};
+use crate::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
+use crate::operators::{Elem, Expr};
 
-use crate::ops::apply_elem;
+use crate::assembly::apply_elem;
 
 /// `c^dag_a |0>` or `c_a |0>`: the image of the ground `state` on the
 /// sector `from` under the impurity `mode`, on the sector `to`.

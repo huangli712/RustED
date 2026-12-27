@@ -9,16 +9,17 @@
 use std::slice::from_ref;
 
 use fir::complex::Complex;
+
 use fir::linalg::slice_norm;
 use fir::rng::mix_seed;
 
-use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::greens::request::TwoTimeStart;
+use crate::hilbert::Space;
 use crate::thermal::TpqOpts;
 
-use crate::greens::two_time::NAME;
+use crate::greens::request::NAME;
 
 use crate::diagonalization::diagonalize_thermal;
 use crate::sampling::gaussian_start;

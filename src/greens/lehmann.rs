@@ -7,12 +7,15 @@
 //
 
 use fir::complex::Complex;
+
 #[cfg(feature = "parallel")]
 use fir::parallel::{available_threads, map_indices};
 
-use crate::basis::FactorId;
 use crate::error::Error;
 use crate::greens::types::Pair;
+use crate::hilbert::FactorId;
+
+use crate::spectral::accumulate_tau;
 
 /// The single-particle Lehmann representation of the chosen channels
 /// and its pairs: distinct modes, channels indexing them and, on every
@@ -89,25 +92,15 @@ impl SingleParticleGreen {
             let Some(kernel) = pair.kernels[channel].as_ref() else {
                 continue;
             };
-            // `e^{-tau E_n}` of every column, and the kernel row by row
-            let columns: Vec<f64> = pair.cols.iter().map(|en| (-tau * en).exp()).collect();
-            let width = columns.len();
-            for (m, em) in pair.rows.iter().enumerate() {
-                // a masked state is no origin of a trace
-                if pair.row_masked[m] {
-                    continue;
-                }
-                let row = (-(self.beta - tau) * em).exp();
-                if row == 0.0 {
-                    continue;
-                }
-                let mut acc = Complex::ZERO;
-                let line = &kernel.as_slice()[m * width..(m + 1) * width];
-                for (z, &column) in line.iter().zip(&columns) {
-                    acc += z.scale(column);
-                }
-                sum += acc.scale(row);
-            }
+            accumulate_tau(
+                &mut sum,
+                kernel,
+                &pair.rows,
+                &pair.cols,
+                &pair.row_masked,
+                self.beta,
+                tau,
+            );
         }
         sum.scale(-1.0 / self.z_shift)
     }
@@ -218,10 +211,10 @@ mod tests {
     use fir::math::linspace;
 
     use super::super::types::LehmannOpts;
-    use crate::basis::{Charge, Factor, Sector, Space, Spin};
     use crate::blocks::{BlockBasis, Projection};
     use crate::diagonalization::DiagOpts;
-    use crate::ops::{Elem, Expr, Term};
+    use crate::hilbert::{Charge, Factor, Sector, Space, Spin};
+    use crate::operators::{Elem, Expr, Term};
     use crate::realtime::{EvolutionOpts, OperatorEvolution, TrackSpec};
     use crate::thermal::ThermalState;
 

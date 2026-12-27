@@ -248,11 +248,10 @@ mod tests {
 
     use fir::math::linspace;
 
-    use crate::basis::FactorId;
     use crate::greens::LehmannOpts;
+    use crate::hilbert::FactorId;
 
     use crate::greens::lehmann_single;
-
     use crate::testing::{hubbard, thermal};
 
     /// Assert two lists are equal bit by bit.
