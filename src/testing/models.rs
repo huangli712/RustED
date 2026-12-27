@@ -15,7 +15,7 @@ use crate::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::models::{Heisenberg, Hopping, Lattice, Model};
 use crate::operators::{Elem, Expr};
 use crate::realtime::SpectralQuench;
-use crate::symmetry::{Symmetries, TimeReversal};
+use crate::symmetry::{SymmetrySpec, TimeReversal};
 use crate::xray::{Transition, TransitionKind, ValenceShell};
 
 use crate::atomic::{crystal_field, spin_orbit};
@@ -72,7 +72,7 @@ pub(crate) fn hubbard_ring(sites: usize, t: f64, u: f64, mu: f64) -> Model {
 /// The symmetries of the Hubbard `model` of `sites` sites: the spin
 /// inversion of its pairs, the pairs of `S^2`, the translation by one
 /// site and the reflection.
-pub(crate) fn ring_symmetries(model: &Model, sites: usize) -> Symmetries {
+pub(crate) fn ring_symmetries(model: &Model, sites: usize) -> SymmetrySpec {
     let pairs: Vec<(FactorId, FactorId)> = (0..sites)
         .map(|site| (model.mode(site, Spin::Up), model.mode(site, Spin::Down)))
         .collect();
@@ -88,12 +88,12 @@ pub(crate) fn ring_symmetries(model: &Model, sites: usize) -> Symmetries {
             [model.mode(back, Spin::Up), model.mode(back, Spin::Down)]
         })
         .collect();
-    Symmetries {
+    SymmetrySpec {
         involution: spin_inversion(&pairs),
         pairs,
         rotation,
         reflection,
-        ..Symmetries::default()
+        ..SymmetrySpec::default()
     }
 }
 
@@ -307,7 +307,7 @@ pub(crate) fn spinless(length: usize, t: f64) -> (Space, Expr, Expr, Expr) {
 }
 
 /// The symmetries of a Hubbard ring.
-pub(crate) fn symmetries_of(model: &Model) -> Symmetries {
+pub(crate) fn symmetries_of(model: &Model) -> SymmetrySpec {
     ring_symmetries(model, model.space.n_factors() / 2)
 }
 

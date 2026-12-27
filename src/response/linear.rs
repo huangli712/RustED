@@ -19,11 +19,11 @@ use crate::thermal::ThermalState;
 
 use crate::lineshape::line;
 use crate::operators::oddness;
-use crate::spectral::{forward, leading, leading_to, masked_weights, shifted_energies};
+use crate::spectral::{leading, masked_weights, shifted_energies};
 
 /// The terms of one pair of blocks of a response.
 #[derive(Clone, Debug)]
-struct Part {
+struct ResponseBlock {
     /// The shifted energies `E_m - E_min` of the target eigenstates
     /// (rows) and `E_n - E_min` of the source eigenstates (columns).
     rows: Vec<f64>,
@@ -38,8 +38,8 @@ struct Part {
     /// The masked weights of the columns.
     wn: Vec<f64>,
 
-    /// The kernel `<m|B|n><n|A|m>`.
-    kernel: DenseMat,
+    /// The kernel `<m|A|n><n|B|m>`, `None` if it vanishes.
+    kernel: Option<DenseMat>,
 
     /// The strength `|<n|B|m>|^2`.
     square: DenseMat,
@@ -68,7 +68,7 @@ pub struct LinearResponse {
     anticommutator: bool,
 
     /// The pairs of blocks.
-    parts: Vec<Part>,
+    parts: Vec<ResponseBlock>,
 }
 
 impl LinearResponse {
@@ -86,9 +86,12 @@ impl LinearResponse {
             .map(|&w| {
                 let mut sum = Complex::ZERO;
                 for part in &self.parts {
+                    let Some(matrix) = &part.kernel else {
+                        continue;
+                    };
                     for (m, &em) in part.rows.iter().enumerate() {
                         for (n, &en) in part.cols.iter().enumerate() {
-                            let kernel = part.kernel.get(m, n);
+                            let kernel = matrix.get(m, n);
                             if kernel == Complex::ZERO {
                                 continue;
                             }
@@ -187,7 +190,8 @@ impl LinearResponse {
 /// on the thermal state `state`: as in `susceptibility`, the first
 /// operator is the one that evolves in time. The absorption and the
 /// emission of the response are those of `B`, the operator that takes
-/// the populated state to the one it reaches, `A` bringing it back.
+/// the populated state to the one it reaches, whether or not `A` brings
+/// it back.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for operators that are not all even or
@@ -204,42 +208,31 @@ pub fn response(state: &ThermalState, a: &Expr, b: &Expr) -> Result<LinearRespon
             ));
         }
     };
+    // Group `<n|B|m>` by the block of `n` to keep the summation order:
+    // the column block first, then the row block in ascending order.
+    let mut incoming = vec![Vec::new(); diag.blocks().len()];
+    for row in 0..diag.blocks().len() {
+        for (col, y) in diag.connect(b, row, 0.0)? {
+            incoming[col].push((row, y));
+        }
+    }
     let mut parts = Vec::new();
-    for source in 0..diag.blocks().len() {
-        let (mut targets, forward) = forward(diag, [a], source)?;
-        targets.insert(source);
-        for target in targets {
-            // `<m|A|n>`: from the columns of the kernel to its rows
-            let x = leading(&forward[0], target);
-            if x.is_none() && target != source {
+    for (col, links) in incoming.into_iter().enumerate() {
+        // Check `A` on every block, including those not reached by `B`.
+        let reverse = diag.connect(a, col, 0.0)?;
+        for (row, y) in links {
+            let kernel = leading(&reverse, row)
+                .map(|x| x.hadamard_reverse(&y))
+                .filter(|matrix| matrix.as_slice().iter().any(|z| *z != Complex::ZERO));
+            let square = squares(&y, y.ncols(), y.nrows());
+            if kernel.is_none() && square.as_slice().iter().all(|z| *z == Complex::ZERO) {
                 continue;
             }
-            // `<n|B|m>`: from the rows back to the columns
-            let y = leading_to(diag, b, target, source)?;
-            let shape = (
-                diag.blocks()[target].evals.len(),
-                diag.blocks()[source].evals.len(),
-            );
-            let kernel = match (x, y.as_ref()) {
-                (Some(x), Some(y)) => x.hadamard_reverse(y),
-                _ => DenseMat::zeros_shape(shape.0, shape.1),
-            };
-            let square = match &y {
-                Some(y) => squares(y, shape.0, shape.1),
-                None => DenseMat::zeros_shape(shape.0, shape.1),
-            };
-            // a pair of blocks without a kernel and without strength is
-            // left out
-            if kernel.as_slice().iter().all(|z| *z == Complex::ZERO)
-                && square.as_slice().iter().all(|z| *z == Complex::ZERO)
-            {
-                continue;
-            }
-            let rows = shifted_energies(diag, target);
-            let cols = shifted_energies(diag, source);
-            parts.push(Part {
-                wm: masked_weights(state.beta(), &rows, state.mask(target)),
-                wn: masked_weights(state.beta(), &cols, state.mask(source)),
+            let rows = shifted_energies(diag, row);
+            let cols = shifted_energies(diag, col);
+            parts.push(ResponseBlock {
+                wm: masked_weights(state.beta(), &rows, state.mask(row)),
+                wn: masked_weights(state.beta(), &cols, state.mask(col)),
                 rows,
                 cols,
                 kernel,
@@ -311,7 +304,7 @@ mod tests {
     use crate::models::{heisenberg_lattice, hubbard_lattice};
     use crate::operators::spin_sz;
     use crate::response::{nonlinear_response, susceptibility};
-    use crate::testing::{atom, c, cd, hubbard, thermal};
+    use crate::testing::{atom, c, cd, hubbard, quarter_level, thermal};
     use crate::transport::{bond_kinetic, conductivity, lattice_current};
 
     /// The Hubbard atom `(u, mu)` in the field `field` on its spin, the
@@ -614,6 +607,56 @@ mod tests {
         }
     }
 
+    /// For `A = B = c^dag`, `B` fills the level and `A` cannot empty it.
+    /// The two populations give the line weights even when the states
+    /// belong to different blocks and the response vanishes.
+    #[test]
+    fn the_spectra_survive_without_a_return_link() {
+        let (beta, eta) = (2.0, 0.2);
+        let (space, h, _) = quarter_level(beta);
+        let energy = 4f64.ln() / beta;
+        let whole = [BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"))];
+        let diag =
+            diagonalize(&h, &space, &whole, &DiagonalizationOpts::default()).expect("diagonalize");
+        let full = ThermalState::new(diag, beta).expect("thermal state");
+        let split = thermal(&h, &space, beta);
+        let profile = Broadening::Lorentzian(eta);
+        for state in [&full, &split] {
+            let chi = response(state, &cd(0), &cd(0)).expect("response");
+            let absorbed = chi.absorption(&[energy], profile).expect("absorption")[0] * PI * eta;
+            let emitted = chi.emission(&[-energy], profile).expect("emission")[0] * PI * eta;
+            assert!(
+                (absorbed - 0.8).abs() < 1e-12,
+                "absorbed {absorbed}, emitted {emitted}"
+            );
+            assert!((emitted - 0.2).abs() < 1e-12, "emitted {emitted}");
+            assert_eq!(
+                chi.retarded(&[energy, -energy], eta).expect("retarded"),
+                [Complex::ZERO; 2]
+            );
+        }
+    }
+
+    /// On the vacuum alone, `B = c` has no links, but `A = c^dag`
+    /// still takes the state outside the diagonalization.
+    #[test]
+    fn the_first_operator_is_checked_even_without_a_transition() {
+        let (space, h, _) = quarter_level(2.0);
+        let vacuum = Sector::new(&space, &[Charge::NFermion(0)]).expect("sector");
+        let diag = diagonalize(
+            &h,
+            &space,
+            &[BlockBasis::Fock(vacuum)],
+            &DiagonalizationOpts::default(),
+        )
+        .expect("diagonalize");
+        let state = ThermalState::new(diag, 2.0).expect("thermal state");
+        assert!(matches!(
+            response(&state, &cd(0), &c(0)),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+
     /// An odd string against the direct Lehmann sum over the eigenstates
     /// of the whole space, on a truncated state; with `B = c_a` and
     /// `A = c^dag_a` the absorption and the emission add up to the
@@ -834,7 +877,7 @@ mod tests {
             beta,
             opts.cutoff,
             opts.max_states,
-            &opts.lanczos,
+            &opts.eigensolver,
         )
         .expect("low states");
         assert_eq!(kept.blocks[0].evals.len(), cut);
@@ -865,9 +908,12 @@ mod tests {
                     .zip(&e)
                     .all(|(&shifted, &energy)| (shifted + emin - energy).abs() <= 1e-12)
             );
+            let Some(matrix) = &part.kernel else {
+                continue;
+            };
             for (m, &em) in part.rows.iter().enumerate() {
                 for (n, &en) in part.cols.iter().enumerate() {
-                    let kernel = part.kernel.get(m, n).re;
+                    let kernel = matrix.get(m, n).re;
                     let gap = en - em;
                     if kernel == 0.0 || gap.abs() <= degeneracy {
                         continue;
@@ -1017,9 +1063,12 @@ mod tests {
         for (k, &t) in grid.iter().enumerate() {
             let mut value = Complex::ZERO;
             for part in &retarded.parts {
+                let Some(matrix) = &part.kernel else {
+                    continue;
+                };
                 for (m, &em) in part.rows.iter().enumerate() {
                     for (n, &en) in part.cols.iter().enumerate() {
-                        let kernel = part.kernel.get(m, n);
+                        let kernel = matrix.get(m, n);
                         if kernel == Complex::ZERO {
                             continue;
                         }

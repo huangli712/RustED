@@ -25,7 +25,7 @@ use crate::spectral::{accumulate_tau, forward, leading, leading_to, shifted_ener
 
 /// The terms of a pair of blocks of the bosonic correlation functions.
 #[derive(Clone, Debug)]
-struct Part {
+struct SusceptibilityBlock {
     /// The shifted energies `E_m - E_min` of the eigenstates of the
     /// block the first operator of a channel leads the other block to,
     /// the rows `m` of the kernels.
@@ -61,7 +61,7 @@ pub struct Susceptibility {
     means: Vec<(Complex, Complex)>,
 
     /// The pairs of blocks.
-    parts: Vec<Part>,
+    parts: Vec<SusceptibilityBlock>,
 }
 
 impl Susceptibility {
@@ -323,7 +323,7 @@ pub fn susceptibility(
             if kernels.iter().all(Option::is_none) {
                 continue;
             }
-            parts.push(Part {
+            parts.push(SusceptibilityBlock {
                 rows: shifted_energies(diag, target),
                 cols: shifted_energies(diag, source),
                 row_masked: ts.mask(target).to_vec(),

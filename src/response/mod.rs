@@ -5,6 +5,7 @@
 // Purpose : linear and nonlinear response functions and bosonic susceptibilities
 //
 
+mod block_operator;
 mod linear;
 mod nonlinear;
 mod susceptibility;

@@ -13,9 +13,9 @@ use crate::dense::MatrixExt;
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::operators::Expr;
+use crate::response::block_operator::EigenbasisOperator;
 use crate::thermal::ThermalState;
 
-use crate::assembly::HERMITICITY_TOLERANCE;
 use crate::budget::DENSE_BUDGET;
 
 use crate::budget::{dense, ensure};
@@ -43,76 +43,8 @@ const REAL_TOLERANCE: f64 = 1e-12;
 /// The names of the three orders, for the messages.
 const ORDERS: [&str; 3] = ["first", "second", "third"];
 
-/// An operator between the eigenstates of the blocks of a
-/// diagonalization: `blocks[from][to]` holds `<m|O|n>`, `m` an
-/// eigenstate of the block `to` and `n` one of the block `from`, the
-/// targets the rows and the sources the columns; `None` between two
-/// blocks the operator does not join.
-struct Between {
-    /// Per block of origin, per target, the matrix or `None`.
-    blocks: Vec<Vec<Option<DenseMat>>>,
-}
-
-impl Between {
-    /// The operator `op` between the eigenstates of every pair of
-    /// blocks, by `Diagonalized::connect` of every block: the part of
-    /// the image landing in each block is kept, so that an operator
-    /// spreading one block over several ones is taken whole, and the
-    /// blocks joined by a zero matrix are left out.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors of `Diagonalized::connect`.
-    fn of(diag: &Diagonalized, op: &Expr) -> Result<Between, Error> {
-        let count = diag.blocks().len();
-        let mut blocks: Vec<Vec<Option<DenseMat>>> = vec![vec![None; count]; count];
-        for (from, targets) in blocks.iter_mut().enumerate() {
-            for (to, matrix) in diag.connect(op, from, 0.0)? {
-                targets[to] = Some(matrix);
-            }
-        }
-        Ok(Between { blocks })
-    }
-
-    /// Whether the operator is Hermitian: `max |O_nm - O_mn^dag|` over
-    /// every pair of blocks against `HERMITICITY_TOLERANCE` times the
-    /// Frobenius norm of its matrices, the test of `Csr::check_hermitian`.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Error::InvalidInput` for an operator that is not Hermitian
-    /// within the tolerance.
-    fn check_hermitian(&self, what: &str) -> Result<(), Error> {
-        let (mut worst, mut norm) = (0.0f64, 0.0f64);
-        for (from, targets) in self.blocks.iter().enumerate() {
-            for (to, block) in targets.iter().enumerate() {
-                let Some(block) = block else {
-                    continue;
-                };
-                norm += block.as_slice().iter().map(|z| z.abs_sqr()).sum::<f64>();
-                // `<n|O|m>`: the element mirrored through the diagonal,
-                // zero between two blocks the operator does not join
-                let mirror = self.blocks[to][from].as_ref();
-                for m in 0..block.nrows() {
-                    for n in 0..block.ncols() {
-                        let back = mirror.map_or(Complex::ZERO, |back| back.get(n, m));
-                        worst = worst.max((block.get(m, n) - back.conj()).abs());
-                    }
-                }
-            }
-        }
-        let tolerance = HERMITICITY_TOLERANCE * norm.sqrt();
-        if worst > tolerance {
-            return Err(Error::InvalidInput(format!(
-                "nonlinear_response: {what} is not Hermitian: {worst:e} against {tolerance:e}"
-            )));
-        }
-        Ok(())
-    }
-}
-
 /// The nested commutators on one thermal state.
-struct Nested<'a> {
+struct NestedCommutator<'a> {
     /// The diagonalization the thermal state was built from.
     diag: &'a Diagonalized,
 
@@ -121,13 +53,13 @@ struct Nested<'a> {
     populations: Vec<Vec<f64>>,
 
     /// The perturbation `A`.
-    a: Between,
+    a: EigenbasisOperator,
 
     /// The observable `B`.
-    b: Between,
+    b: EigenbasisOperator,
 }
 
-impl Nested<'_> {
+impl NestedCommutator<'_> {
     /// `e^{-i (E - E_min) time}`, the phase of a component of the
     /// state of the energy `E` under `e^{-i H time}`.
     fn phase(&self, energy: f64, time: f64) -> Complex {
@@ -142,7 +74,7 @@ impl Nested<'_> {
     /// The product is taken from the right, `w <- O_p(T_p) w` on the
     /// unit vectors of the states for `p = k .. 1`, and `<n|w>` closes
     /// it.
-    fn average(&self, list: &[(&Between, f64)]) -> (Complex, f64) {
+    fn average(&self, list: &[(&EigenbasisOperator, f64)]) -> (Complex, f64) {
         let mut sum = Complex::ZERO;
         let mut weight = 0.0f64;
         let count = self.diag.blocks().len();
@@ -194,7 +126,7 @@ impl Nested<'_> {
     /// columns of its matrix: `w <- e^{i H time} O e^{-i H time} w`.
     fn step(
         &self,
-        operator: &Between,
+        operator: &EigenbasisOperator,
         time: f64,
         mut work: Vec<Option<DenseMat>>,
     ) -> Vec<Option<DenseMat>> {
@@ -266,7 +198,7 @@ impl Nested<'_> {
         }
         let mut sum = Complex::ZERO;
         let mut weight = 0.0f64;
-        let mut list: Vec<(&Between, f64)> = Vec::with_capacity(order + 1);
+        let mut list: Vec<(&EigenbasisOperator, f64)> = Vec::with_capacity(order + 1);
         for subset in 0..(1usize << order) {
             list.clear();
             for j in (1..=order).rev() {
@@ -319,7 +251,7 @@ fn intervals(name: &str, index: usize, g: &[f64]) -> Result<(), Error> {
 
 /// The response functions of one order on the points, and the weight
 /// of every sum.
-fn evaluate(nested: &Nested, points: &[Vec<f64>]) -> (Vec<Complex>, Vec<f64>) {
+fn evaluate(nested: &NestedCommutator, points: &[Vec<f64>]) -> (Vec<Complex>, Vec<f64>) {
     points.iter().map(|g| nested.response(g)).unzip()
 }
 
@@ -424,12 +356,12 @@ pub fn nonlinear_response(
         dense(total, total, 2).saturating_add(dense(total, largest, 2)),
         DENSE_BUDGET,
     )?;
-    let a = Between::of(diagonalized, a)?;
-    let b = Between::of(diagonalized, b)?;
+    let a = EigenbasisOperator::of(diagonalized, a)?;
+    let b = EigenbasisOperator::of(diagonalized, b)?;
     a.check_hermitian("the operator a")?;
     b.check_hermitian("the operator b")?;
     let z_shift = thermal.shifted_partition_function();
-    let nested = Nested {
+    let nested = NestedCommutator {
         diag: diagonalized,
         populations: (0..diagonalized.blocks().len())
             .map(|block| {
