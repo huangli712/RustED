@@ -393,6 +393,38 @@ mod tests {
         ]
     }
 
+    /// A non-finite coefficient, an operator outside the space and an
+    /// operator on the wrong kind of factor are refused by `compile`;
+    /// the operators are validated before the coefficients.
+    #[test]
+    fn compile_refuses_invalid_expressions() {
+        let (space, ids) = mixed();
+        let nan = Expr::new(Complex::new(f64::NAN, 0.0), vec![Elem::Number(ids[0])]);
+        let err = compile(&space, &nan, 0.0).expect_err("non-finite");
+        assert_eq!(
+            err,
+            Error::InvalidInput("Expr::transitions: non-finite coefficient".to_owned())
+        );
+        let outside = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(9))]);
+        assert!(matches!(
+            compile(&space, &outside, 0.0),
+            Err(Error::InvalidInput(_))
+        ));
+        // the operator of the second term before the coefficient of the first
+        let both = nan + outside;
+        let err = compile(&space, &both, 0.0).expect_err("operator first");
+        assert!(err.to_string().contains("names factor 9"), "{err}");
+        let time = Expr::from_terms(vec![Term {
+            coef: Coef::Time(Arc::new(|t| Complex::new(1.0 / t, 0.0))),
+            ops: vec![Elem::Number(ids[0])],
+        }]);
+        assert_eq!(compile(&space, &time, 1.0).expect("finite at 1").len(), 1);
+        assert!(matches!(
+            compile(&space, &time, 0.0),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+
     /// Over every state of the mixed space, every elementary operator
     /// gives the same state and amplitude as `apply_elem`, `None`
     /// included; the imaginary part of the original amplitude is a zero.
@@ -439,38 +471,6 @@ mod tests {
                 .expect_err("refused");
             assert_eq!(Step::new(&space, elem), Err(expected));
         }
-    }
-
-    /// A non-finite coefficient, an operator outside the space and an
-    /// operator on the wrong kind of factor are refused by `compile`;
-    /// the operators are validated before the coefficients.
-    #[test]
-    fn compile_refuses_invalid_expressions() {
-        let (space, ids) = mixed();
-        let nan = Expr::new(Complex::new(f64::NAN, 0.0), vec![Elem::Number(ids[0])]);
-        let err = compile(&space, &nan, 0.0).expect_err("non-finite");
-        assert_eq!(
-            err,
-            Error::InvalidInput("Expr::transitions: non-finite coefficient".to_owned())
-        );
-        let outside = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(9))]);
-        assert!(matches!(
-            compile(&space, &outside, 0.0),
-            Err(Error::InvalidInput(_))
-        ));
-        // the operator of the second term before the coefficient of the first
-        let both = nan + outside;
-        let err = compile(&space, &both, 0.0).expect_err("operator first");
-        assert!(err.to_string().contains("names factor 9"), "{err}");
-        let time = Expr::from_terms(vec![Term {
-            coef: Coef::Time(Arc::new(|t| Complex::new(1.0 / t, 0.0))),
-            ops: vec![Elem::Number(ids[0])],
-        }]);
-        assert_eq!(compile(&space, &time, 1.0).expect("finite at 1").len(), 1);
-        assert!(matches!(
-            compile(&space, &time, 0.0),
-            Err(Error::InvalidInput(_))
-        ));
     }
 
     /// The adjoint of the compiled terms is the compiled adjoint

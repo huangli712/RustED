@@ -9,7 +9,6 @@
 use std::sync::OnceLock;
 
 use fir::complex::Complex;
-
 use fir::sparse::Csr;
 
 use crate::assembly::column::{ColumnScan, FockImage, fock_image};

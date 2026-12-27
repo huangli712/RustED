@@ -29,6 +29,21 @@ use crate::assembly::storage_plan::{
 };
 use crate::budget::ensure;
 
+/// A scan is needed only when neither a cache hit nor the conservative
+/// bounds decide the representation. Retain its compiled terms for rows.
+enum Candidate<'a> {
+    Cached(&'a TransitionTable),
+    Table {
+        inside: usize,
+        outside: usize,
+    },
+    Rows {
+        terms: Vec<Compiled>,
+        bytes: usize,
+        workspace: usize,
+    },
+}
+
 /// The representation of the operator `expr` on the Fock `sector` of
 /// `space` at the time `0.0`, Hermitian or not by `check`, within the
 /// `peak_allowance` bytes it may allocate at its peak and the
@@ -106,21 +121,6 @@ pub(super) fn build<'a>(
         adjoint,
         diagonal: OnceLock::new(),
     }))
-}
-
-/// A scan is needed only when neither a cache hit nor the conservative
-/// bounds decide the representation. Retain its compiled terms for rows.
-enum Candidate<'a> {
-    Cached(&'a TransitionTable),
-    Table {
-        inside: usize,
-        outside: usize,
-    },
-    Rows {
-        terms: Vec<Compiled>,
-        bytes: usize,
-        workspace: usize,
-    },
 }
 
 fn choose<'a>(
