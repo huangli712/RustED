@@ -15,18 +15,41 @@ use fir::linalg::{slice_dotc, slice_normalize};
 
 use crate::assembly::Action;
 use crate::blocks::BlockBasis;
-use crate::budget::MemoryUsage;
+use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::error::Error;
-use crate::krylov::{Krylov, Product, Tridiagonal};
-use crate::sampling::{BasisStorage, Operators, StartKind};
+use crate::hilbert::Space;
+use crate::krylov::{LanczosBasis, Product, Tridiagonal};
+use crate::operators::Expr;
+use crate::sampling::StartKind;
+use crate::thermal::basis_storage::BasisStorage;
+use crate::thermal::block_operators::BlockOperators;
 use crate::thermal::draw::Draw;
-use crate::thermal::plan::{Plan, Temperatures};
-use crate::thermal::tpq_types::{TpqCall, TpqState};
+use crate::thermal::draw_plan::{DrawPlan, Temperatures};
+use crate::thermal::tpq_types::{TpqOpts, TpqState};
 
 use crate::krylov::{tridiagonalize, tridiagonalize_free};
 use crate::sampling::gaussian_start;
-use crate::thermal::block::{admit_draws, draw_all, refused};
-use crate::thermal::plan::samples_of;
+use crate::thermal::draw_block::{admit_draws, draw_all, refused};
+use crate::thermal::draw_plan::samples_of;
+
+/// The inputs of a call as its blocks are taken one by one.
+#[derive(Clone, Copy)]
+pub(super) struct TpqCall<'a> {
+    /// The Hamiltonian.
+    pub(super) h: &'a Expr,
+
+    /// The space.
+    pub(super) space: &'a Space,
+
+    /// The observables.
+    pub(super) observables: &'a [Expr],
+
+    /// The options.
+    pub(super) opts: &'a TpqOpts,
+
+    /// The limits of the whole call.
+    pub(super) limits: MemoryLimits,
+}
 
 /// What a block adds to the sums: its start vectors and, for the one
 /// kept, its states.
@@ -75,7 +98,7 @@ fn gaussian_or_basis_start(
 /// # Errors
 /// Returns the errors of `eigh`.
 fn on_basis(
-    space: &Krylov,
+    space: &LanczosBasis,
     needed: bool,
     halves: &[f64],
 ) -> Result<(Measure, Vec<Vec<Complex>>), Error> {
@@ -209,9 +232,10 @@ pub(super) fn take_block_tpq(
     } = *call;
     let betas = temperatures.betas.len();
     // the Hamiltonian, then the observables, one at a time
-    let operators = Operators::build(space, h, observables, basis, held, limits, |o, error| {
-        refused("canonical_tpq", o, b, error)
-    })?;
+    let operators =
+        BlockOperators::build(space, h, observables, basis, held, limits, |o, error| {
+            refused("canonical_tpq", o, b, error)
+        })?;
     let action = &operators.action;
     let ops = &operators.ops;
 
@@ -223,7 +247,7 @@ pub(super) fn take_block_tpq(
     let (path, at_once, records) = admit_draws(
         held,
         action,
-        Plan {
+        DrawPlan {
             dim,
             krylov,
             betas,

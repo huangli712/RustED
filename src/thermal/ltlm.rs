@@ -17,16 +17,45 @@ use crate::diagonalization::ThermalSpectrum;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
-use crate::thermal::ltlm_block::LtlmBlock;
-use crate::thermal::ltlm_types::{Ltlm, LtlmCall, LtlmOpts};
-use crate::thermal::plan::Temperatures;
+use crate::thermal::draw_plan::Temperatures;
+use crate::thermal::ltlm_block::{LtlmBlock, LtlmCall};
+use crate::thermal::ltlm_types::{LtlmOpts, LtlmResult};
 
 use crate::blocks::check_blocks;
 use crate::budget::uncountable;
-use crate::diagonalization::diagonalize_thermal;
+use crate::diagonalization::{check_whole, diagonalize_thermal};
+use crate::krylov::check_krylov;
 use crate::thermal::ltlm_block::take_block_ltlm;
 use crate::thermal::ltlm_reduce::reduce_ltlm;
-use crate::thermal::ltlm_types::check_ltlm;
+
+/// Reject unusable options and inverse temperatures.
+///
+/// # Errors
+///
+/// Returns `Error::InvalidInput` for an option or an inverse temperature that
+/// is not usable.
+fn check_ltlm(opts: &LtlmOpts, betas: &[f64]) -> Result<(), Error> {
+    if betas.is_empty() {
+        return Err(Error::InvalidInput(
+            "ltlm: at least one inverse temperature is needed".to_owned(),
+        ));
+    }
+    if betas.iter().any(|beta| !beta.is_finite() || *beta < 0.0) {
+        return Err(Error::InvalidInput(
+            "ltlm: the inverse temperatures must be finite and non-negative".to_owned(),
+        ));
+    }
+    if opts.samples == 0 {
+        return Err(Error::InvalidInput(
+            "ltlm: at least one sample is needed".to_owned(),
+        ));
+    }
+    check_krylov("ltlm", opts.krylov)?;
+    if opts.max_states > 0 {
+        check_whole("ltlm", &opts.eigensolver)?;
+    }
+    Ok(())
+}
 
 /// The bytes of the eigenvectors of the low states of the enumeration,
 /// by the capacity of their allocations, saturated.
@@ -56,7 +85,7 @@ fn vectors_of(low: &ThermalSpectrum) -> usize {
 /// The states of a block `b` of `D_b` states are split in two. The `M_b`
 /// low states `|b k>`, of the energies `E_b k`, are enumerated once, at
 /// the largest inverse temperature, by `diagonalize_thermal` with
-/// `opts.cutoff`, `opts.max_states` and `opts.lanczos`: their part of
+/// `opts.cutoff`, `opts.max_states` and `opts.eigensolver`: their part of
 /// every sum is exact. The other states are estimated over `opts.samples`
 /// start vectors `|b r>`, Gaussian and projected onto the orthogonal
 /// complement of the low states, where they are isotropic: `E |r><r|` is
@@ -98,7 +127,7 @@ fn vectors_of(low: &ThermalSpectrum) -> usize {
 /// # Errors
 /// Returns `Error::InvalidInput` for no inverse temperature or one that
 /// is not finite and non-negative, no sample, no Krylov vector, a shard
-/// in `opts.lanczos`, an observable that is not Hermitian on a block or
+/// in `opts.eigensolver`, an observable that is not Hermitian on a block or
 /// leaves it, and a block without a state; the errors of
 /// `diagonalize_thermal` for the enumeration; `Error::HermiticityViolation`
 /// when `h` is not Hermitian on a block; `Error::CapacityExceeded` as
@@ -113,9 +142,9 @@ pub fn ltlm(
     betas: &[f64],
     observables: &[Expr],
     opts: &LtlmOpts,
-) -> Result<Ltlm, Error> {
+) -> Result<LtlmResult, Error> {
     check_ltlm(opts, betas)?;
-    check_blocks(blocks, "ltlm")?;
+    check_blocks(space, blocks, "ltlm")?;
     let limits = MemoryLimits::new(opts.budget)?;
     // the low states, enumerated once at the largest inverse temperature
     let low = if opts.max_states == 0 {
@@ -129,7 +158,7 @@ pub fn ltlm(
             largest,
             opts.cutoff,
             opts.max_states,
-            &opts.lanczos,
+            &opts.eigensolver,
         )?)
     };
     let halves: Vec<f64> = betas.iter().map(|beta| beta / 2.0).collect();
@@ -175,7 +204,7 @@ pub fn ltlm(
         low.as_ref(),
         &data,
     )?;
-    Ok(Ltlm { low, results, kept })
+    Ok(LtlmResult { low, results, kept })
 }
 
 #[cfg(test)]
@@ -322,7 +351,7 @@ mod tests {
             samples: 2,
             krylov: dim,
             seed: 7,
-            lanczos: EigensolverOpts {
+            eigensolver: EigensolverOpts {
                 tolerance: 1e-14,
                 ..EigensolverOpts::default()
             },
@@ -642,7 +671,7 @@ mod tests {
             &one,
             &[],
             &LtlmOpts {
-                lanczos: shard(),
+                eigensolver: shard(),
                 ..LtlmOpts::default()
             },
             "the shard 0 of 2"
@@ -650,7 +679,7 @@ mod tests {
         // without an enumeration the options of the searches are not read
         let unsharded = LtlmOpts {
             max_states: 0,
-            lanczos: shard(),
+            eigensolver: shard(),
             ..LtlmOpts::default()
         };
         assert!(ltlm(&h, &space, &blocks, &one, &[], &unsharded).is_ok());

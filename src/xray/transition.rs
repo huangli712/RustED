@@ -210,8 +210,8 @@ mod tests {
     use crate::spectral::collect;
     use crate::testing::{adjoint, ion, product};
     use crate::xray::angular::absorption;
-    use crate::xray::{rixs, spectroscopy_sectors, xas};
     use crate::xray::operators::{incoming_operators, outgoing, outgoing_operators};
+    use crate::xray::{rixs, spectroscopy_sectors, xas};
 
     /// The nodes and the weights of the Gauss-Legendre rule of eight
     /// points on `[-1, 1]`.

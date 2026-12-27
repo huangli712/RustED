@@ -56,6 +56,7 @@ impl Emission {
     pub(super) fn new(path: &CoreHolePath, d_out: &Expr) -> Result<Emission, Error> {
         let (space, holes, blocks) = path.emission_basis();
         let union = Sector::from_sorted(
+            space,
             blocks
                 .iter()
                 .flat_map(|block| block.basis.sector().states().iter().copied())

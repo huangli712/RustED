@@ -20,16 +20,15 @@ use crate::error::Error;
 use crate::hilbert::Space;
 use crate::lineshape::Broadening;
 use crate::operators::Expr;
-use crate::transport::optical::{ConductivityOpts, Drude, OpticalConductivity};
+use crate::transport::optical::{ConductivityOpts, DrudeWeight, OpticalConductivity};
 
 use crate::budget::EIGH_COPIES;
 
 use crate::blocks::check_blocks;
 use crate::budget::{dense, uncountable};
-use crate::diagonalization::{diagonalize_lowest, diagonalize_thermal};
-use crate::krylov::tridiagonalize_deflated;
+use crate::diagonalization::{check_whole, diagonalize_lowest, diagonalize_thermal};
+use crate::krylov::{admitted, check_krylov, tridiagonalize_deflated};
 use crate::lineshape::line;
-use crate::sampling::{admitted, check_krylov, check_whole};
 use crate::spectral::check_frequency;
 
 /// The bytes one line of the regular conductivity keeps.
@@ -103,7 +102,7 @@ struct KeptStates {
 /// Returns `Error::InvalidInput` for a volume, a degeneracy or a width
 /// that is not finite and positive, for an inverse temperature that is
 /// not finite and positive, for no frequency or one that is not finite,
-/// for no Krylov vector and for a shard in the Lanczos options, for a
+/// for no Krylov vector and for a shard in the eigensolver options, for a
 /// block without a state, for a current or a kinetic operator that maps
 /// a block outside itself or is not Hermitian on it, and the errors of
 /// `diagonalize_lowest`, of `ground_level` and of `diagonalize_thermal`;
@@ -145,10 +144,10 @@ pub fn conductivity(
             "{CALLER}: the inverse temperature must be finite and positive, got {beta}"
         )));
     }
-    check_whole(CALLER, &opts.lanczos)?;
+    check_whole(CALLER, &opts.eigensolver)?;
     check_frequency(CALLER, omega)?;
     check_krylov(CALLER, opts.krylov)?;
-    check_blocks(blocks, CALLER)?;
+    check_blocks(space, blocks, CALLER)?;
     let limits = MemoryLimits::new(opts.budget)?;
     let mut held = MemoryUsage::default();
     // the outputs: a frequency and a value each
@@ -305,7 +304,7 @@ pub fn conductivity(
         Some(beta) => beta * level / (2.0 * volume),
         None => 0.0,
     };
-    let drude = Drude {
+    let drude = DrudeWeight {
         regular: (average / 2.0 - sum) / volume - degenerate,
         degenerate,
     };
@@ -341,7 +340,7 @@ fn kept(
     opts: &ConductivityOpts,
 ) -> Result<(Vec<KeptStates>, Vec<Vec<f64>>), Error> {
     let Some(beta) = opts.beta else {
-        let found = diagonalize_lowest(h, space, blocks, &opts.lanczos)?;
+        let found = diagonalize_lowest(h, space, blocks, &opts.eigensolver)?;
         let level = found.ground_level(h, opts.degeneracy)?;
         let mut kept: Vec<KeptStates> = blocks.iter().map(|_| KeptStates::default()).collect();
         for (b, state) in level.states {
@@ -362,7 +361,7 @@ fn kept(
         beta,
         opts.cutoff,
         opts.max_states,
-        &opts.lanczos,
+        &opts.eigensolver,
     )?;
     let kept: Vec<KeptStates> = found
         .blocks
@@ -1040,7 +1039,7 @@ mod tests {
             "conductivity: the frequencies must be finite"
         );
         let opts = ConductivityOpts {
-            lanczos: EigensolverOpts {
+            eigensolver: EigensolverOpts {
                 shard: Some(Shard::new(0, 2)),
                 ..EigensolverOpts::default()
             },

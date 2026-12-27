@@ -15,19 +15,41 @@ use fir::linalg::slice_dotc;
 
 use crate::assembly::Action;
 use crate::blocks::BlockBasis;
-use crate::budget::MemoryUsage;
+use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::diagonalization::PartialBlock;
 use crate::error::Error;
-use crate::krylov::{Krylov, Product, Tridiagonal};
-use crate::sampling::{BasisStorage, Operators};
+use crate::hilbert::Space;
+use crate::krylov::{LanczosBasis, Product, Tridiagonal};
+use crate::operators::Expr;
+use crate::thermal::basis_storage::BasisStorage;
+use crate::thermal::block_operators::BlockOperators;
 use crate::thermal::draw::Draw;
-use crate::thermal::ltlm_types::LtlmCall;
-use crate::thermal::plan::{Plan, Temperatures};
+use crate::thermal::draw_plan::{DrawPlan, Temperatures};
+use crate::thermal::ltlm_types::LtlmOpts;
 
 use crate::krylov::{tridiagonalize_deflated, tridiagonalize_free};
 use crate::sampling::gaussian_start;
-use crate::thermal::block::{admit_draws, draw_all, refused};
+use crate::thermal::draw_block::{admit_draws, draw_all, refused};
 use crate::vector::project;
+
+/// The inputs of a call as its blocks are taken one by one.
+#[derive(Clone, Copy)]
+pub(super) struct LtlmCall<'a> {
+    /// The Hamiltonian.
+    pub(super) h: &'a Expr,
+
+    /// The space.
+    pub(super) space: &'a Space,
+
+    /// The observables.
+    pub(super) observables: &'a [Expr],
+
+    /// The options.
+    pub(super) opts: &'a LtlmOpts,
+
+    /// The limits of the whole call.
+    pub(super) limits: MemoryLimits,
+}
 
 /// A low state of a block and what it adds to the numerators: its
 /// energy, `<v|H|v>`, `<v|H^2|v>` and `<v|O|v>` for every observable.
@@ -61,7 +83,7 @@ pub(super) struct LtlmBlock {
 /// What the Krylov space of a start vector gives for its rows: the lowest
 /// Ritz value, the partition function of the start vector from the
 /// spectral measure, and the vectors `|psi>`.
-struct Propagated {
+struct PropagatedStart {
     /// The lowest Ritz value, the shift of the rows.
     shift: f64,
 
@@ -88,23 +110,26 @@ fn spectral_traces(values: &[f64], weights: &[f64], betas: &[f64], shift: f64) -
         .collect()
 }
 
-/// `Propagated` through the Krylov basis kept, deflated from the low
+/// `PropagatedStart` through the Krylov basis kept, deflated from the low
 /// states: one eigendecomposition for every inverse temperature.
 ///
 /// # Errors
 ///
 /// Returns the errors of the spectral measure of the Krylov space.
-fn from_basis(space: &Krylov, temperatures: &Temperatures<'_>) -> Result<Propagated, Error> {
+fn from_basis(
+    space: &LanczosBasis,
+    temperatures: &Temperatures<'_>,
+) -> Result<PropagatedStart, Error> {
     let (values, weights) = space.spectral_measure()?;
     let shift = values[0];
-    Ok(Propagated {
+    Ok(PropagatedStart {
         traces: spectral_traces(&values, &weights, temperatures.betas, shift),
         psis: space.exp_minus(temperatures.halves, shift)?,
         shift,
     })
 }
 
-/// `Propagated` through the recurrence without its basis: the second pass
+/// `PropagatedStart` through the recurrence without its basis: the second pass
 /// regenerates the vectors with the `deflated` product of the first pass.
 ///
 /// # Errors
@@ -116,10 +141,10 @@ fn from_recurrence(
     deflated: &Product,
     start: &[Complex],
     temperatures: &Temperatures<'_>,
-) -> Result<Propagated, Error> {
+) -> Result<PropagatedStart, Error> {
     let (values, weights) = space.spectral_measure()?;
     let shift = values[0];
-    Ok(Propagated {
+    Ok(PropagatedStart {
         traces: spectral_traces(&values, &weights, temperatures.betas, shift),
         psis: space.exp_minus(dim, deflated, start, temperatures.halves, shift)?,
         shift,
@@ -155,7 +180,7 @@ fn draw_ltlm(
         project(&mut y, low);
         Ok(y)
     };
-    let Propagated {
+    let PropagatedStart {
         shift,
         traces,
         psis,
@@ -219,9 +244,10 @@ pub(super) fn take_block_ltlm(
     } = *call;
     let betas = temperatures.betas.len();
     // the Hamiltonian, then the observables, one at a time
-    let operators = Operators::build(space, h, observables, basis, held, limits, |o, error| {
-        refused("ltlm", o, b, error)
-    })?;
+    let operators =
+        BlockOperators::build(space, h, observables, basis, held, limits, |o, error| {
+            refused("ltlm", o, b, error)
+        })?;
     let action = &operators.action;
     let ops = &operators.ops;
 
@@ -255,7 +281,7 @@ pub(super) fn take_block_ltlm(
         let (path, at_once, records) = admit_draws(
             held,
             action,
-            Plan {
+            DrawPlan {
                 dim,
                 krylov,
                 betas,

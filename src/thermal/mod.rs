@@ -8,36 +8,38 @@
 //           method and the thermal pure quantum state
 //
 
-mod block;
+mod basis_storage;
+mod block_operators;
 mod draw;
+mod draw_block;
+mod draw_plan;
 mod estimate;
 mod ftlm;
 mod ftlm_block;
 mod ftlm_contribute;
 mod ftlm_merge;
+mod ftlm_options;
 mod ftlm_plan;
 mod ftlm_reduce;
 mod ftlm_shard;
 mod ftlm_tail;
-mod ftlm_types;
 mod ltlm;
 mod ltlm_block;
 mod ltlm_reduce;
 mod ltlm_types;
-mod plan;
-mod reduce;
 mod state;
+mod thermodynamics;
 mod tpq;
 mod tpq_block;
 mod tpq_reduce;
 mod tpq_types;
 
 pub use estimate::ThermodynamicEstimate;
+pub use ftlm_options::FtlmOpts;
 pub use ftlm_shard::FtlmPart;
-pub use ftlm_types::FtlmOpts;
-pub use ltlm_types::{Ltlm, LtlmOpts};
+pub use ltlm_types::{LtlmOpts, LtlmResult};
 pub use state::{ThermalState, TruncatedThermal};
-pub use tpq_types::{Tpq, TpqOpts, TpqState};
+pub use tpq_types::{TpqOpts, TpqResult, TpqState};
 
 pub use ftlm::ftlm;
 pub use ftlm_merge::ftlm_merge;

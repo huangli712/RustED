@@ -108,7 +108,7 @@ pub fn hhg(
     mu: f64,
     opts: &HhgOpts,
 ) -> Result<HhgSpectrum, Error> {
-    check_state("hhg", basis, psi, opts.dt, 1)?;
+    check_state("hhg", space, basis, psi, opts.dt, 1)?;
     if opts.nt == 0 {
         return Err(Error::InvalidInput(
             "hhg: at least one step is needed".to_owned(),

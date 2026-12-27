@@ -14,7 +14,7 @@ use crate::thermal::tpq_block::TpqBlock;
 
 use crate::budget::uncountable;
 use crate::sampling::{stratified, stratum_totals};
-use crate::thermal::reduce::{quantities, rescaled};
+use crate::thermal::thermodynamics::{quantities, rescaled};
 
 /// The estimates at one inverse temperature.
 pub(super) struct ThermodynamicRow {

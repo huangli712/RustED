@@ -15,16 +15,45 @@ use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
 use crate::sampling::StartKind;
-use crate::thermal::plan::Temperatures;
-use crate::thermal::tpq_block::TpqBlock;
-use crate::thermal::tpq_types::{Tpq, TpqCall, TpqOpts};
+use crate::thermal::draw_plan::Temperatures;
+use crate::thermal::tpq_block::{TpqBlock, TpqCall};
+use crate::thermal::tpq_types::{TpqOpts, TpqResult};
 
 use crate::blocks::check_blocks;
 use crate::budget::uncountable;
-use crate::thermal::plan::samples_of;
+use crate::thermal::draw_plan::samples_of;
 use crate::thermal::tpq_block::take_block_tpq;
 use crate::thermal::tpq_reduce::reduce_tpq;
-use crate::thermal::tpq_types::check_tpq;
+
+/// Reject unusable options and inverse temperatures.
+///
+/// # Errors
+///
+/// Returns `Error::InvalidInput` for an option or an inverse temperature that
+/// is not usable.
+fn check_tpq(opts: &TpqOpts, betas: &[f64]) -> Result<(), Error> {
+    if betas.is_empty() {
+        return Err(Error::InvalidInput(
+            "canonical_tpq: at least one inverse temperature is needed".to_owned(),
+        ));
+    }
+    if betas.iter().any(|beta| !beta.is_finite() || *beta <= 0.0) {
+        return Err(Error::InvalidInput(
+            "canonical_tpq: the inverse temperatures must be finite and positive".to_owned(),
+        ));
+    }
+    if opts.start == StartKind::Random && opts.samples == 0 {
+        return Err(Error::InvalidInput(
+            "canonical_tpq: at least one sample is needed".to_owned(),
+        ));
+    }
+    if opts.krylov == 0 {
+        return Err(Error::InvalidInput(
+            "canonical_tpq: at least one Krylov vector is needed".to_owned(),
+        ));
+    }
+    Ok(())
+}
 
 /// The start vector `opts.keep` names, checked against the `blocks`.
 ///
@@ -90,7 +119,7 @@ fn kept_of(opts: &TpqOpts, blocks: &[BlockBasis]) -> Result<Option<(usize, usize
 /// the vectors `|v_br>` come from one eigendecomposition. The partition
 /// function is reported on the scale of `E_0`. `opts.keep` names the
 /// start vector whose states are kept, of unit norm, at every inverse
-/// temperature (`Tpq::states`).
+/// temperature (`TpqResult::states`).
 ///
 /// With `StartKind::Random` the standard errors are a stratified Jackknife
 /// over the start vectors of every block, as in `ltlm`; a block of fewer
@@ -123,10 +152,10 @@ pub fn canonical_tpq(
     betas: &[f64],
     observables: &[Expr],
     opts: &TpqOpts,
-) -> Result<Tpq, Error> {
+) -> Result<TpqResult, Error> {
     check_tpq(opts, betas)?;
     let kept = kept_of(opts, blocks)?;
-    check_blocks(blocks, "canonical_tpq")?;
+    check_blocks(space, blocks, "canonical_tpq")?;
     let limits = MemoryLimits::new(opts.budget)?;
     let halves: Vec<f64> = betas.iter().map(|beta| beta / 2.0).collect();
     let temperatures = Temperatures {
@@ -171,7 +200,7 @@ pub fn canonical_tpq(
         .and_then(|(b, _)| data.iter().find(|block| block.b == b))
         .and_then(|block| block.states.clone())
         .unwrap_or_default();
-    let mut found = Tpq {
+    let mut found = TpqResult {
         beta: betas.to_vec(),
         partition: Vec::with_capacity(betas.len()),
         energy: Vec::with_capacity(betas.len()),

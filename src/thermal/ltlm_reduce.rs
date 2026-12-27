@@ -16,7 +16,7 @@ use crate::thermal::ltlm_block::LtlmBlock;
 
 use crate::budget::uncountable;
 use crate::sampling::{stratified, stratum_totals};
-use crate::thermal::reduce::{quantities, rescaled};
+use crate::thermal::thermodynamics::{quantities, rescaled};
 
 /// The rows and the share of the low states at every inverse temperature:
 /// the sums shifted by the reference energy, summed as `ltlm` sums them,

@@ -15,16 +15,16 @@ use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
-use crate::sampling::{BasisStorage, SampleEstimate, StartKind};
-use crate::thermal::ftlm_plan::Run;
-use crate::thermal::ftlm_types::FtlmOpts;
+use crate::sampling::{SampleEstimate, StartKind};
+use crate::thermal::basis_storage::BasisStorage;
+use crate::thermal::ftlm_options::FtlmOpts;
+use crate::thermal::ftlm_plan::RunPolicy;
 
 use crate::blocks::check_blocks;
 use crate::budget::uncountable;
-use crate::krylov::{tridiagonalize, tridiagonalize_free};
-use crate::sampling::{
-    admit_samples, over, path, sample_peak, small_problem, uniform_or_basis_start,
-};
+use crate::krylov::{small_problem, tridiagonalize, tridiagonalize_free};
+use crate::sampling::{admit_samples, over, uniform_or_basis_start};
+use crate::thermal::basis_storage::{path, sample_peak};
 use crate::thermal::ftlm_plan::{check_ftlm, note};
 
 /// What `ftlm_tail` measures: the threshold of every block, the shift
@@ -107,7 +107,7 @@ pub(super) fn tail_as(
         blocks,
         tail,
         opts,
-        Run {
+        RunPolicy {
             limits: MemoryLimits::new(opts.budget)?,
             table,
         },
@@ -127,9 +127,9 @@ pub(super) fn tail_within(
     blocks: &[BlockBasis],
     tail: Tail<'_>,
     opts: &FtlmOpts,
-    run: Run,
+    run: RunPolicy,
 ) -> Result<SampleEstimate, Error> {
-    let Run { limits, table } = run;
+    let RunPolicy { limits, table } = run;
     let Tail {
         above,
         reference,
@@ -137,7 +137,7 @@ pub(super) fn tail_within(
     } = tail;
     let (e_ref, z_kept) = reference;
     check_ftlm(opts, &[beta])?;
-    check_blocks(blocks, "ftlm_tail")?;
+    check_blocks(space, blocks, "ftlm_tail")?;
     if above.len() != blocks.len() {
         return Err(Error::InvalidInput(format!(
             "ftlm_tail: {} thresholds for {} blocks",
@@ -403,7 +403,7 @@ mod tests {
             &blocks,
             tail,
             &opts,
-            Run {
+            RunPolicy {
                 limits,
                 table: true,
             },
@@ -418,7 +418,7 @@ mod tests {
             &blocks,
             tail,
             &opts,
-            Run {
+            RunPolicy {
                 limits: MemoryLimits {
                     total: 0,
                     resident: DENSE_BUDGET,

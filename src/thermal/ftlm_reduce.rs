@@ -15,7 +15,7 @@ use crate::thermal::ftlm_contribute::Contribution;
 use crate::budget::uncountable;
 
 /// The samples of a run that was not cut, in the order of the blocks.
-pub(super) struct Data<'a>(pub(super) &'a [(usize, bool, Vec<Contribution>)]);
+pub(super) struct UnshardedSamples<'a>(pub(super) &'a [(usize, bool, Vec<Contribution>)]);
 
 /// The blocks of a run as `assemble` visits them: every block once, its
 /// samples in their order.
@@ -30,7 +30,7 @@ pub(super) trait Source<'a> {
 
 /// The traces over the start vectors at one inverse temperature, and
 /// their covariance.
-struct Sums {
+struct TraceSums {
     /// `Tr[e^{-beta (H - E_min)}]`, `Tr[H e^{-beta (H - E_min)}]`,
     /// `Tr[H^2 e^{-beta (H - E_min)}]` and `Tr[O e^{-beta (H - E_min)}]`.
     total: Vec<f64>,
@@ -39,7 +39,7 @@ struct Sums {
     covariance: Vec<Vec<f64>>,
 }
 
-impl Sums {
+impl TraceSums {
     /// Zero sums of `width` components.
     fn new(width: usize) -> Self {
         Self {
@@ -91,7 +91,7 @@ impl Sums {
     }
 }
 
-impl<'a> Source<'a> for Data<'a> {
+impl<'a> Source<'a> for UnshardedSamples<'a> {
     fn visit(
         &mut self,
         visitor: &mut dyn FnMut(usize, bool, &mut dyn Iterator<Item = &'a Contribution>),
@@ -107,7 +107,7 @@ impl<'a> Source<'a> for Data<'a> {
 /// the exponentials shifted by `e_ref`, the traces those of `H` itself:
 /// every quantity with the standard error the covariance of the sums
 /// gives, by the first order.
-fn thermodynamics(beta: f64, e_ref: f64, sums: &Sums) -> ThermodynamicEstimate {
+fn thermodynamics(beta: f64, e_ref: f64, sums: &TraceSums) -> ThermodynamicEstimate {
     let total = &sums.total;
     let (z, a, b) = (total[0], total[1], total[2]);
     let width = total.len();
@@ -266,7 +266,7 @@ pub(super) fn assemble(
     // the sums at every inverse temperature, the contributions rescaled to the reference
     let mut found = Vec::with_capacity(betas.len());
     for (k, &beta) in betas.iter().enumerate() {
-        let mut sums = Sums::new(width);
+        let mut sums = TraceSums::new(width);
         source.visit(&mut |dim, sampled, samples| {
             let rows: Vec<Vec<f64>> = samples
                 .map(|c| {
@@ -303,7 +303,7 @@ mod tests {
         let (beta, e_ref) = (3.0, -1.0);
         // `U = 4` and `<H^2> = 17`: the two terms of the gradient apart
         let (z, a, b) = (2.0, 8.0, 34.0);
-        let mut sums = Sums::new(3);
+        let mut sums = TraceSums::new(3);
         sums.total = vec![z, a, b];
         // unit variances, the covariance of `Z` and `A` a quarter
         for k in 0..3 {

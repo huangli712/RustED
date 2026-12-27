@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/block.rs
+// File    : src/thermal/draw_block.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the block step of the low-temperature methods: the admission
 //           and the sampling of the draws of a block
@@ -9,11 +9,13 @@
 use crate::assembly::Action;
 use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::error::Error;
-use crate::sampling::BasisStorage;
-use crate::thermal::plan::Plan;
+use crate::thermal::basis_storage::BasisStorage;
+use crate::thermal::draw_plan::DrawPlan;
 
 use crate::budget::uncountable;
-use crate::sampling::{admit_samples, over, path, sample_peak, small_problem};
+use crate::krylov::small_problem;
+use crate::sampling::{admit_samples, over};
+use crate::thermal::basis_storage::{path, sample_peak};
 use crate::thermal::draw::per_draw;
 
 /// The refusal of the observable `o` on the block `b`, reported for the
@@ -43,11 +45,11 @@ pub(super) fn refused(caller: &str, o: usize, b: usize, error: Error) -> Error {
 pub(super) fn admit_draws(
     held: &mut MemoryUsage,
     action: &Action,
-    plan: Plan,
+    plan: DrawPlan,
     budget: usize,
     limits: MemoryLimits,
 ) -> Result<(BasisStorage, usize, usize), Error> {
-    let Plan {
+    let DrawPlan {
         dim,
         krylov,
         betas,

@@ -16,16 +16,16 @@ use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
 use crate::sampling::{Kept, StartKind};
-use crate::thermal::ftlm_contribute::{Contribution, Whole};
-use crate::thermal::ftlm_plan::{FtlmCall, SampleRange};
-use crate::thermal::ftlm_types::FtlmOpts;
+use crate::thermal::ftlm_contribute::Contribution;
+use crate::thermal::ftlm_options::FtlmOpts;
+use crate::thermal::ftlm_plan::{FtlmCall, SampleRange, WholeRunUsage};
 
 use crate::blocks::check_blocks;
 use crate::budget::uncountable;
+use crate::thermal::draw_plan::samples_of;
 use crate::thermal::ftlm_block::take_block_ftlm;
 use crate::thermal::ftlm_contribute::contribution_bytes;
 use crate::thermal::ftlm_plan::check_ftlm;
-use crate::thermal::plan::samples_of;
 
 /// One start vector of a sharded estimate, as a part keeps it: the
 /// position `b` of its block in the complete list of the blocks, its
@@ -117,7 +117,8 @@ pub struct FtlmPart {
 /// caller holds that memory.
 ///
 /// # Errors
-/// Returns the errors of `ftlm`.
+/// Returns the errors of `ftlm`, and `Error::CapacityExceeded` if the
+/// shard cannot fit a transition table used by the whole run.
 pub fn ftlm_part(
     h: &Expr,
     space: &Space,
@@ -164,7 +165,7 @@ fn part_within(
         table: _,
     } = *call;
     check_ftlm(opts, betas)?;
-    check_blocks(blocks, "ftlm_part")?;
+    check_blocks(call.space, blocks, "ftlm_part")?;
     // the identity of the run: every block of the input, its number of
     // start vectors and the kind of the start
     let manifest: Vec<FtlmManifest> = blocks
@@ -184,7 +185,7 @@ fn part_within(
         .ok_or(uncountable(limits.total))?;
     let mut data: Vec<(usize, SampleRange, Vec<Contribution>)> = Vec::with_capacity(blocks.len());
     let mut held = MemoryUsage { resident: 0, kept };
-    let mut whole = Whole {
+    let mut whole = WholeRunUsage {
         resident: 0,
         kept: size_of::<(usize, bool, Vec<Contribution>)>()
             .checked_mul(blocks.len())
@@ -251,18 +252,18 @@ mod tests {
     use fir::complex::Complex;
     use fir::parallel::Shard;
 
-    use super::super::ftlm_plan::Run;
+    use super::super::ftlm_plan::RunPolicy;
     use super::super::ftlm_tail::Tail;
     use crate::assembly::Action;
     use crate::blocks::BlockBasis;
     use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, FactorId, Sector, Spin};
     use crate::operators::Elem;
-    use crate::sampling::BasisStorage;
     use crate::symmetry::{SymmetryMethod, Translation};
+    use crate::thermal::basis_storage::BasisStorage;
 
     use super::super::ftlm_plan::DISPATCHED;
-    use crate::assembly::PARALLEL_ROWS;
+    use crate::blocks::PARALLEL_ROWS;
     use crate::budget::DENSE_BUDGET;
 
     use super::super::ftlm::{ftlm, ftlm_as, ftlm_within};
@@ -271,12 +272,13 @@ mod tests {
     use crate::assembly::{allocations, forget_allocations};
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
-    use crate::sampling::{at_once, sample_peak};
+    use crate::sampling::at_once;
     use crate::symmetry::build_blocks;
     use crate::testing::{
         fock_blocks, hubbard, hubbard_ring, ring_symmetries, ring_translation, total_number,
         within_relative,
     };
+    use crate::thermal::basis_storage::sample_peak;
 
     /// Through the entries the rows path and the transition table give
     /// the same sums and the same tail: the unit vectors of the sectors of
@@ -692,6 +694,20 @@ mod tests {
         }
     }
 
+    /// The smallest peak allowance that holds the transition table.
+    fn table_peak(space: &Space, h: &Expr, sector: &Sector) -> usize {
+        let (mut low, mut high) = (0usize, 1 << 20);
+        while high - low > 1 {
+            let middle = (low + high) / 2;
+            if Action::table_under(space, h, sector, middle, DENSE_BUDGET).expect("under") {
+                high = middle;
+            } else {
+                low = middle;
+            }
+        }
+        high
+    }
+
     /// A shard keeps the representation of the whole run. The two
     /// sectors of `S_z = 1` and `S_z = -1` of the 4-site chain, of 28
     /// states each, with limits that hold the transition table of the
@@ -728,18 +744,7 @@ mod tests {
             krylov: 2,
             ..FtlmOpts::default()
         };
-        // the smallest peak allowance the transition table of the block
-        // fits
-        let (mut low, mut high) = (0usize, 1 << 20);
-        while high - low > 1 {
-            let middle = (low + high) / 2;
-            if Action::table_under(&space, &h, sectors[1], middle, DENSE_BUDGET).expect("under") {
-                high = middle;
-            } else {
-                low = middle;
-            }
-        }
-        let table = high;
+        let table = table_peak(&space, &h, sectors[1]);
         let per = contribution_bytes(betas.len(), observables.len()).expect("bytes");
         let records = size_of::<(usize, bool, Vec<Contribution>)>() * two.len();
         // the whole run before the second block: the records of the
@@ -789,7 +794,7 @@ mod tests {
             &betas,
             &observables,
             &opts,
-            Run {
+            RunPolicy {
                 limits,
                 table: true,
             },
@@ -822,13 +827,90 @@ mod tests {
             &betas,
             &observables,
             &opts,
-            Run {
+            RunPolicy {
                 limits,
                 table: true,
             },
         )
         .expect("alone");
         assert_eq!(allocations().adjoints, 0, "the block alone");
+    }
+
+    /// The full run just fits the table. The extra records of the shard
+    /// leave room for rows, but substituting them would change the products.
+    #[test]
+    fn a_shard_that_cannot_keep_the_table_of_the_whole_run_is_refused() {
+        let (space, h, blocks) = chain_of_shards();
+        let one = &blocks[2..];
+        let betas = [0.5];
+        let opts = FtlmOpts {
+            samples: 2,
+            krylov: 2,
+            ..FtlmOpts::default()
+        };
+        let table = table_peak(&space, &h, one[0].sector());
+        let limits = MemoryLimits {
+            total: size_of::<(usize, bool, Vec<Contribution>)>() + table,
+            resident: DENSE_BUDGET,
+        };
+        forget();
+        let whole = ftlm_within(
+            &h,
+            &space,
+            one,
+            &betas,
+            &[],
+            &opts,
+            RunPolicy {
+                limits,
+                table: true,
+            },
+        )
+        .expect("whole");
+        assert_eq!(allocations().conversions, 1);
+
+        let kept = size_of::<FtlmManifest>()
+            + size_of::<(usize, SampleRange, Vec<Contribution>)>()
+            + betas.len() * size_of::<f64>();
+        let peak = limits.total - kept;
+        assert!(matches!(
+            Action::on_block_within(&space, &h, &one[0], true, peak, limits.resident, true)
+                .expect("the shard can build rows"),
+            Action::Rows(_)
+        ));
+        let mut call = FtlmCall {
+            h: &h,
+            space: &space,
+            betas: &betas,
+            observables: &[],
+            opts: &opts,
+            limits,
+            table: true,
+        };
+        let shard = Shard::new(0, 2);
+        forget();
+        assert_eq!(
+            part_within(&call, one, shard).expect_err("the shard must not substitute rows"),
+            Error::CapacityExceeded {
+                requested: table,
+                limit: peak
+            }
+        );
+        assert!(dispatched().is_empty());
+        part_within(
+            &FtlmCall {
+                table: false,
+                ..call
+            },
+            one,
+            shard,
+        )
+        .expect("rows allowed");
+
+        // Once the table fits the shard too, its products match the full run.
+        call.limits.total = kept + table;
+        let parts = [0, 1].map(|i| part_within(&call, one, Shard::new(i, 2)).expect("part"));
+        assert_eq!(ftlm_merge(&parts).expect("merge"), whole);
     }
 
     /// `ftlm_merge` refuses what it cannot take and tells what is wrong.

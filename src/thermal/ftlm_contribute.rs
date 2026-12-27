@@ -3,8 +3,7 @@
 // File    : src/thermal/ftlm_contribute.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the contribution of one start vector of a block to the
-//           finite-temperature Lanczos sums, and what the call without
-//           shards holds
+//           finite-temperature Lanczos sums
 //
 
 use std::mem::size_of;
@@ -12,9 +11,8 @@ use std::mem::size_of;
 use fir::complex::Complex;
 
 use crate::assembly::Action;
-use crate::budget::MemoryLimits;
 use crate::error::Error;
-use crate::sampling::BasisStorage;
+use crate::thermal::basis_storage::BasisStorage;
 
 use crate::krylov::{tridiagonalize, tridiagonalize_free};
 
@@ -31,37 +29,6 @@ pub(super) struct Contribution {
     /// function, the first and the second moment of the energy, then the
     /// observables.
     pub(super) rows: Vec<Vec<f64>>,
-}
-
-/// What the call without shards holds before the block under way of a
-/// shard: the records of the blocks and the contributions of the blocks
-/// before it, with every one of their samples, and what the operators of
-/// the block hold meanwhile. It serves the choice of the representation
-/// of the operators of the shard alone, so that a block is represented
-/// as it is when the call is not cut.
-#[derive(Debug, Default)]
-pub(super) struct Whole {
-    /// Bytes held by the operators.
-    pub(super) resident: usize,
-
-    /// Bytes held by the kept contributions and the records of the
-    /// blocks.
-    pub(super) kept: usize,
-}
-
-impl Whole {
-    /// The allowances of the next operator of the block as the call
-    /// without shards sees them: by subtractions that stop at zero,
-    /// since a call that could not hold what it holds already keeps no
-    /// transition table.
-    pub(super) fn allowances(&self, limits: MemoryLimits) -> (usize, usize) {
-        (
-            limits
-                .total
-                .saturating_sub(self.resident.saturating_add(self.kept)),
-            limits.resident.saturating_sub(self.resident),
-        )
-    }
 }
 
 /// The bytes one start vector adds to the contributions kept for the

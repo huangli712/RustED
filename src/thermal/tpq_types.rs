@@ -2,16 +2,12 @@
 // Project : RustED (风荷)
 // File    : src/thermal/tpq_types.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the options, result and call inputs of the canonical
+// Purpose : the options and result of the canonical
 //           thermal pure quantum states
 //
 
 use fir::complex::Complex;
 
-use crate::budget::MemoryLimits;
-use crate::error::Error;
-use crate::hilbert::Space;
-use crate::operators::Expr;
 use crate::sampling::{SampleEstimate, StartKind};
 
 use crate::budget::VECTOR_BUDGET;
@@ -83,7 +79,7 @@ pub struct TpqState {
 /// The thermodynamics by the canonical thermal pure quantum states, at
 /// every inverse temperature given.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Tpq {
+pub struct TpqResult {
     /// The inverse temperatures, in the order given.
     pub beta: Vec<f64>,
 
@@ -110,53 +106,4 @@ pub struct Tpq {
     /// The kept state at every inverse temperature, in their order;
     /// empty without `TpqOpts::keep`.
     pub states: Vec<TpqState>,
-}
-
-/// The inputs of a call as its blocks are taken one by one.
-#[derive(Clone, Copy)]
-pub(super) struct TpqCall<'a> {
-    /// The Hamiltonian.
-    pub(super) h: &'a Expr,
-
-    /// The space.
-    pub(super) space: &'a Space,
-
-    /// The observables.
-    pub(super) observables: &'a [Expr],
-
-    /// The options.
-    pub(super) opts: &'a TpqOpts,
-
-    /// The limits of the whole call.
-    pub(super) limits: MemoryLimits,
-}
-
-/// Reject unusable options and inverse temperatures.
-///
-/// # Errors
-///
-/// Returns `Error::InvalidInput` for an option or an inverse temperature that
-/// is not usable.
-pub(super) fn check_tpq(opts: &TpqOpts, betas: &[f64]) -> Result<(), Error> {
-    if betas.is_empty() {
-        return Err(Error::InvalidInput(
-            "canonical_tpq: at least one inverse temperature is needed".to_owned(),
-        ));
-    }
-    if betas.iter().any(|beta| !beta.is_finite() || *beta <= 0.0) {
-        return Err(Error::InvalidInput(
-            "canonical_tpq: the inverse temperatures must be finite and positive".to_owned(),
-        ));
-    }
-    if opts.start == StartKind::Random && opts.samples == 0 {
-        return Err(Error::InvalidInput(
-            "canonical_tpq: at least one sample is needed".to_owned(),
-        ));
-    }
-    if opts.krylov == 0 {
-        return Err(Error::InvalidInput(
-            "canonical_tpq: at least one Krylov vector is needed".to_owned(),
-        ));
-    }
-    Ok(())
 }

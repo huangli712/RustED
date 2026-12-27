@@ -107,7 +107,7 @@ pub fn spectroscopy_sectors(
         .collect();
     union.sort_unstable();
     union.dedup();
-    let union = Sector::from_sorted(union);
+    let union = Sector::from_sorted(space, union);
     let left = union.leaking(space, std::slice::from_ref(h_hole))?;
     if left != 0 {
         return Err(Error::InvalidInput(format!(
@@ -144,7 +144,7 @@ pub fn spectroscopy_sectors(
     }
     let holes = blocks
         .into_iter()
-        .map(|(_, states)| Sector::from_sorted(states))
+        .map(|(_, states)| Sector::from_sorted(space, states))
         .collect();
     Ok((vec![initial], holes))
 }
@@ -364,7 +364,10 @@ mod tests {
                 _ => {}
             }
         }
-        (Sector::from_sorted(filled), Sector::from_sorted(one_hole))
+        (
+            Sector::from_sorted(space, filled),
+            Sector::from_sorted(space, one_hole),
+        )
     }
 
     /// Whether `found` is `expected` within `tolerance` times the largest
@@ -542,7 +545,7 @@ mod tests {
             .flat_map(|sector| sector.states().iter().copied())
             .collect();
         union.sort_unstable();
-        let union = Sector::from_sorted(union);
+        let union = Sector::from_sorted(&space, union);
         assert_eq!(union.len(), 8);
         let dense = h_hole
             .assemble(&space, &union, &union, 0.0)

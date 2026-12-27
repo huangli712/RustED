@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/plan.rs
+// File    : src/thermal/draw_plan.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the plan of the draws of the low-temperature methods: the
 //           temperatures, the samples of a block and what its draws need
@@ -21,7 +21,7 @@ pub(super) struct Temperatures<'a> {
 }
 
 /// What the draws of one block need to be admitted.
-pub(super) struct Plan {
+pub(super) struct DrawPlan {
     /// The states of the block.
     pub(super) dim: usize,
 

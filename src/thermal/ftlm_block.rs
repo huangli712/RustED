@@ -12,13 +12,13 @@ use crate::blocks::BlockBasis;
 use crate::budget::MemoryUsage;
 use crate::error::Error;
 use crate::operators::Expr;
-use crate::thermal::ftlm_contribute::{Contribution, Whole};
-use crate::thermal::ftlm_plan::{FtlmCall, SampleRange};
+use crate::thermal::ftlm_contribute::Contribution;
+use crate::thermal::ftlm_plan::{FtlmCall, SampleRange, WholeRunUsage};
 
 use crate::budget::uncountable;
-use crate::sampling::{
-    admit_samples, over, path, sample_peak, small_problem, uniform_or_basis_start,
-};
+use crate::krylov::small_problem;
+use crate::sampling::{admit_samples, over, uniform_or_basis_start};
+use crate::thermal::basis_storage::{path, sample_peak};
 use crate::thermal::ftlm_contribute::{contribute, contribution_bytes};
 use crate::thermal::ftlm_plan::note;
 
@@ -41,7 +41,7 @@ pub(super) fn take_block_ftlm(
     b: usize,
     samples: SampleRange,
     held: &mut MemoryUsage,
-    mut whole: Option<&mut Whole>,
+    mut whole: Option<&mut WholeRunUsage>,
 ) -> Result<(usize, Vec<Contribution>), Error> {
     let FtlmCall {
         h,
@@ -129,33 +129,36 @@ pub(super) fn take_block_ftlm(
     Ok((dim, contributions))
 }
 
-/// The operator `expr` on the block `basis` within the `peak` and
-/// `resident` allowances: by `Action::on_block_within`, except that for
-/// a shard (`whole`) a transition table is kept only when the call
-/// without shards, holding what `whole` counts, would keep it too;
-/// otherwise the block is built once more without the candidate.
+/// Build `expr` within the shard's allowances, using the representation
+/// that the whole run would choose for this block.
 ///
 /// # Errors
-/// Returns the errors of `Action::on_block_within` and of
-/// `Action::table_under`.
+/// Returns `Error::CapacityExceeded` if the shard can only build rows
+/// where the whole run uses a table, and the errors of
+/// `Action::on_block_within` and `Action::table_under`.
 fn operator<'a>(
     call: &FtlmCall<'_>,
     expr: &Expr,
     basis: &'a BlockBasis,
     peak: usize,
     resident: usize,
-    whole: Option<&Whole>,
+    whole: Option<&WholeRunUsage>,
 ) -> Result<Action<'a>, Error> {
-    let action =
-        Action::on_block_within(call.space, expr, basis, true, peak, resident, call.table)?;
-    if let (Some(whole), BlockBasis::Fock(sector)) = (whole, basis)
-        && matches!(action, Action::Table { .. })
-    {
-        let (whole_peak, whole_resident) = whole.allowances(call.limits);
-        if !Action::table_under(call.space, expr, sector, whole_peak, whole_resident)? {
-            drop(action);
-            return Action::on_block_within(call.space, expr, basis, true, peak, resident, false);
-        }
+    let build =
+        |table| Action::on_block_within(call.space, expr, basis, true, peak, resident, table);
+    let (true, Some(whole), BlockBasis::Fock(sector)) = (call.table, whole, basis) else {
+        return build(call.table);
+    };
+    let (whole_peak, whole_resident) = whole.allowances(call.limits);
+    let table = Action::table_under(call.space, expr, sector, whole_peak, whole_resident)?;
+    let action = build(table)?;
+    if table && matches!(action, Action::Rows(_)) {
+        // The operators have the same resident allowance. Only the records
+        // of the shard can reduce its peak below the whole run's allowance.
+        return Err(Error::CapacityExceeded {
+            requested: whole_peak,
+            limit: peak,
+        });
     }
     Ok(action)
 }
@@ -167,13 +170,14 @@ mod tests {
     use fir::complex::Complex;
     use fir::linalg::DenseMat;
 
-    use super::super::ftlm_types::FtlmOpts;
+    use super::super::ftlm_options::FtlmOpts;
     use crate::blocks::{BlockBasis, Kind};
     use crate::dense::MatrixExt;
     use crate::hilbert::Spin;
     use crate::operators::Elem;
-    use crate::sampling::{BasisStorage, StartKind};
+    use crate::sampling::StartKind;
     use crate::symmetry::SymmetryMethod;
+    use crate::thermal::basis_storage::BasisStorage;
 
     use super::super::ftlm::ftlm;
     use super::super::ftlm_contribute::contribute;

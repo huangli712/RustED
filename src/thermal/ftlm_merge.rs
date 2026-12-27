@@ -9,7 +9,7 @@
 use std::mem::size_of;
 
 use crate::error::Error;
-use crate::sampling::{Part, ShardLabels, StartKind};
+use crate::sampling::{ShardLabels, ShardView, StartKind};
 use crate::thermal::estimate::ThermodynamicEstimate;
 use crate::thermal::ftlm_contribute::Contribution;
 use crate::thermal::ftlm_reduce::Source;
@@ -158,10 +158,10 @@ pub(super) fn gather(parts: &[FtlmPart]) -> Result<Gathered<'_>, Error> {
         .iter()
         .map(|part| part.blocks.iter().map(|block| block.count).collect())
         .collect();
-    let read: Vec<Part<'_, '_, FtlmSample>> = parts
+    let read: Vec<ShardView<'_, '_, FtlmSample>> = parts
         .iter()
         .zip(&counts)
-        .map(|(part, counts)| Part {
+        .map(|(part, counts)| ShardView {
             shard: part.shard,
             counts,
             samples: &part.samples,

@@ -11,7 +11,7 @@ mod hhg;
 mod optical;
 
 pub use hhg::{HhgOpts, HhgSpectrum};
-pub use optical::{ConductivityOpts, Drude, OpticalConductivity};
+pub use optical::{ConductivityOpts, DrudeWeight, OpticalConductivity};
 
 pub use conductivity::conductivity;
 pub use current::{bond_kinetic, lattice_current};

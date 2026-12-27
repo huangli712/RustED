@@ -15,8 +15,9 @@ use crate::budget::MemoryLimits;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
-use crate::sampling::{BasisStorage, StartKind};
-use crate::thermal::ftlm_types::FtlmOpts;
+use crate::sampling::StartKind;
+use crate::thermal::basis_storage::BasisStorage;
+use crate::thermal::ftlm_options::FtlmOpts;
 
 #[cfg(test)]
 thread_local! {
@@ -28,12 +29,43 @@ thread_local! {
 /// The way a call is run: within the `limits` of the whole call, with
 /// the transition-table representation refused when `table` is false.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Run {
+pub(super) struct RunPolicy {
     /// The limits of the whole call.
     pub(super) limits: MemoryLimits,
 
     /// Whether the transition-table representation may be chosen.
     pub(super) table: bool,
+}
+
+/// What the call without shards holds before the block under way of a
+/// shard: the records of the blocks and the contributions of the blocks
+/// before it, with every one of their samples, and what the operators of
+/// the block hold meanwhile. It serves the choice of the representation
+/// of the operators of the shard alone, so that a block is represented
+/// as it is when the call is not cut.
+#[derive(Debug, Default)]
+pub(super) struct WholeRunUsage {
+    /// Bytes held by the operators.
+    pub(super) resident: usize,
+
+    /// Bytes held by the kept contributions and the records of the
+    /// blocks.
+    pub(super) kept: usize,
+}
+
+impl WholeRunUsage {
+    /// The allowances of the next operator of the block as the call
+    /// without shards sees them: by subtractions that stop at zero,
+    /// since a call that could not hold what it holds already keeps no
+    /// transition table.
+    pub(super) fn allowances(&self, limits: MemoryLimits) -> (usize, usize) {
+        (
+            limits
+                .total
+                .saturating_sub(self.resident.saturating_add(self.kept)),
+            limits.resident.saturating_sub(self.resident),
+        )
+    }
 }
 
 /// The inputs of a call as its blocks are taken one by one.

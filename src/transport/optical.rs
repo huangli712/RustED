@@ -11,7 +11,7 @@ use crate::budget::VECTOR_BUDGET;
 
 /// The Drude weight of a lattice.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Drude {
+pub struct DrudeWeight {
     /// The Drude weight without the part the states degenerate with
     /// those they are reached from carry, `D_opt - D_deg`: the part a
     /// thermodynamic limit may keep.
@@ -40,7 +40,7 @@ pub struct OpticalConductivity {
     pub lines: Vec<(f64, f64)>,
 
     /// The Drude weight.
-    pub drude: Drude,
+    pub drude: DrudeWeight,
 
     /// The kinetic energy of the bonds `<tau>`, `tau = d^2H / dA^2`.
     pub kinetic: f64,
@@ -85,16 +85,16 @@ pub struct ConductivityOpts {
     /// The largest number of low states enumerated, `20`.
     pub max_states: usize,
 
-    /// The options of the Lanczos searches of the ground level and of the
+    /// The options of the eigenpair searches of the ground level and of the
     /// low states.
-    pub lanczos: EigensolverOpts,
+    pub eigensolver: EigensolverOpts,
 }
 
 impl Default for ConductivityOpts {
     /// The ground level, the degeneracy `1e-8`, the half width `0.1`,
     /// three hundred Krylov vectors, the budget of the vectors, the
     /// cutoff `1e-9`, twenty low states and the default options of the
-    /// Lanczos searches.
+    /// eigenpair searches.
     fn default() -> Self {
         Self {
             beta: None,
@@ -104,7 +104,7 @@ impl Default for ConductivityOpts {
             budget: VECTOR_BUDGET,
             cutoff: 1e-9,
             max_states: 20,
-            lanczos: EigensolverOpts::default(),
+            eigensolver: EigensolverOpts::default(),
         }
     }
 }

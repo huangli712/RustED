@@ -26,8 +26,8 @@ use crate::xray::transient::TransientState;
 use crate::blocks::check_blocks;
 use crate::lineshape::line;
 use crate::spectral::{broaden, collect};
-use crate::xray::curves::{check_common, check_grid};
 use crate::xray::transient::coherence;
+use crate::xray::validation::{check_common, check_grid};
 
 /// The options of an X-ray absorption spectrum.
 #[derive(Clone, Debug)]
@@ -149,7 +149,7 @@ pub fn xas_lanczos(
     check_grid(&opts.omega, "energies")?;
     check_common(opts.edge, opts.cutoff, opts.broadening)?;
     opts.width.check(opts.broadening)?;
-    check_blocks(hole_blocks, "xas_lanczos")?;
+    check_blocks(space, hole_blocks, "xas_lanczos")?;
     let path = CoreHolePath::new(initial, h_hole, space, hole_blocks, opts.edge, *lanczos)?;
     let first = initial.diagonalized();
     let z = initial.shifted_partition_function();
@@ -304,7 +304,9 @@ mod tests {
     use crate::krylov::ResolventOpts;
     use crate::operators::{Elem, Term};
     use crate::realtime::SpectralQuench;
-    use crate::xray::{IncidentLight, RixsOpts, TransientState, Transition, TransitionKind, ValenceShell};
+    use crate::xray::{
+        IncidentLight, RixsOpts, TransientState, Transition, TransitionKind, ValenceShell,
+    };
 
     use crate::atomic::spin_orbit;
     use crate::dense::eigh;

@@ -16,8 +16,8 @@ use crate::xray::{SpectralCurve, TransientState};
 
 use crate::lineshape::line;
 use crate::spectral::collect;
-use crate::xray::curves::{check_common, check_grid};
 use crate::xray::transient::coherence;
+use crate::xray::validation::{check_common, check_grid};
 
 /// The options of a core-level photoemission spectrum.
 #[derive(Clone, Debug)]

@@ -23,8 +23,8 @@ use crate::xray::transient::TransientState;
 
 use crate::blocks::check_blocks;
 use crate::lineshape::line;
-use crate::xray::curves::{check_common, check_grid};
 use crate::xray::transient::coherence;
+use crate::xray::validation::{check_common, check_grid};
 
 /// The options of a RIXS spectrum.
 #[derive(Clone, Debug)]
@@ -237,7 +237,7 @@ pub fn rixs_lanczos(
     lanczos: &ResolventOpts,
 ) -> Result<SpectralCurve2D, Error> {
     check(opts)?;
-    check_blocks(hole_blocks, "rixs_lanczos")?;
+    check_blocks(space, hole_blocks, "rixs_lanczos")?;
     let path = CoreHolePath::new(initial, h_hole, space, hole_blocks, opts.edge, *lanczos)?;
     let emission = Emission::new(&path, d_out)?;
     let first = initial.diagonalized();

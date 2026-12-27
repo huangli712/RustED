@@ -106,6 +106,7 @@ impl<'a> CoreHolePath<'a> {
             }
         }
         let union = Sector::from_sorted(
+            space,
             sectors
                 .iter()
                 .flat_map(|sector| sector.states().iter().copied())

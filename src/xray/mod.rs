@@ -16,6 +16,7 @@ mod rixs;
 mod sectors;
 mod transient;
 mod transition;
+mod validation;
 mod vibronic;
 mod xas;
 mod xps;

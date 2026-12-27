@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/reduce.rs
+// File    : src/thermal/thermodynamics.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : thermodynamic quantities and rescaled rows of the thermal estimators
 //

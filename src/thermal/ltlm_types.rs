@@ -2,16 +2,11 @@
 // Project : RustED (风荷)
 // File    : src/thermal/ltlm_types.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the options, result and call inputs of the
-//           low-temperature Lanczos method
+// Purpose : the options and result of the low-temperature Lanczos method
 //
 
-use crate::budget::MemoryLimits;
 use crate::diagonalization::ThermalSpectrum;
-use crate::error::Error;
-use crate::hilbert::Space;
 use crate::krylov::EigensolverOpts;
-use crate::operators::Expr;
 use crate::sampling::SampleEstimate;
 use crate::thermal::estimate::ThermodynamicEstimate;
 
@@ -31,9 +26,9 @@ pub struct LtlmOpts {
     /// is estimated over its start vectors alone.
     pub max_states: usize,
 
-    /// The options of the Lanczos searches of the enumeration. Not used
+    /// The options of the eigenpair searches of the enumeration. Not used
     /// when `max_states` is `0`; a shard is refused, every block is taken.
-    pub lanczos: EigensolverOpts,
+    pub eigensolver: EigensolverOpts,
 
     /// Start vectors per block, for the states that are no low states.
     /// A block of fewer than two gives no standard error.
@@ -58,12 +53,12 @@ pub struct LtlmOpts {
 impl Default for LtlmOpts {
     /// The cutoff `1e-9`, twenty low states and twenty start vectors per
     /// block, two hundred Krylov vectors, the seed `1`, the default
-    /// options of the Lanczos searches and the budget of the vectors.
+    /// options of the eigenpair searches and the budget of the vectors.
     fn default() -> Self {
         Self {
             cutoff: 1e-9,
             max_states: 20,
-            lanczos: EigensolverOpts::default(),
+            eigensolver: EigensolverOpts::default(),
             samples: 20,
             krylov: 200,
             seed: 1,
@@ -75,7 +70,7 @@ impl Default for LtlmOpts {
 /// The estimate by the low-temperature Lanczos correction, at every
 /// inverse temperature given.
 #[derive(Clone, Debug)]
-pub struct Ltlm {
+pub struct LtlmResult {
     /// The low states the exact part is built on, with what
     /// `diagonalize_thermal` reports of the enumeration; `None` when
     /// `max_states` is `0`.
@@ -89,62 +84,4 @@ pub struct Ltlm {
     /// inverse temperature, `sum_b sum_k w_b k / Z`, with its standard
     /// error; zero when `max_states` is `0`.
     pub kept: Vec<SampleEstimate>,
-}
-
-/// The inputs of a call as its blocks are taken one by one.
-#[derive(Clone, Copy)]
-pub(super) struct LtlmCall<'a> {
-    /// The Hamiltonian.
-    pub(super) h: &'a Expr,
-
-    /// The space.
-    pub(super) space: &'a Space,
-
-    /// The observables.
-    pub(super) observables: &'a [Expr],
-
-    /// The options.
-    pub(super) opts: &'a LtlmOpts,
-
-    /// The limits of the whole call.
-    pub(super) limits: MemoryLimits,
-}
-
-/// Reject unusable options and inverse temperatures.
-///
-/// # Errors
-///
-/// Returns `Error::InvalidInput` for an option or an inverse temperature that
-/// is not usable.
-pub(super) fn check_ltlm(opts: &LtlmOpts, betas: &[f64]) -> Result<(), Error> {
-    if betas.is_empty() {
-        return Err(Error::InvalidInput(
-            "ltlm: at least one inverse temperature is needed".to_owned(),
-        ));
-    }
-    if betas.iter().any(|beta| !beta.is_finite() || *beta < 0.0) {
-        return Err(Error::InvalidInput(
-            "ltlm: the inverse temperatures must be finite and non-negative".to_owned(),
-        ));
-    }
-    if opts.samples == 0 {
-        return Err(Error::InvalidInput(
-            "ltlm: at least one sample is needed".to_owned(),
-        ));
-    }
-    if opts.krylov == 0 {
-        return Err(Error::InvalidInput(
-            "ltlm: at least one Krylov vector is needed".to_owned(),
-        ));
-    }
-    if opts.max_states > 0
-        && let Some(shard) = &opts.lanczos.shard
-    {
-        return Err(Error::InvalidInput(format!(
-            "ltlm: the Lanczos options name the shard {} of {}; every block is taken",
-            shard.index(),
-            shard.count()
-        )));
-    }
-    Ok(())
 }

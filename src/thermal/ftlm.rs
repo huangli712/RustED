@@ -13,18 +13,18 @@ use crate::operators::Expr;
 use crate::sampling::StartKind;
 use crate::thermal::estimate::ThermodynamicEstimate;
 use crate::thermal::ftlm_contribute::Contribution;
-use crate::thermal::ftlm_plan::{FtlmCall, Run, SampleRange};
-use crate::thermal::ftlm_reduce::Data;
-use crate::thermal::ftlm_types::FtlmOpts;
+use crate::thermal::ftlm_options::FtlmOpts;
+use crate::thermal::ftlm_plan::{FtlmCall, RunPolicy, SampleRange};
+use crate::thermal::ftlm_reduce::UnshardedSamples;
 
 use crate::blocks::check_blocks;
 use crate::budget::uncountable;
 #[cfg(test)]
 use crate::sampling::at_once;
+use crate::thermal::draw_plan::samples_of;
 use crate::thermal::ftlm_block::take_block_ftlm;
 use crate::thermal::ftlm_plan::check_ftlm;
 use crate::thermal::ftlm_reduce::assemble;
-use crate::thermal::plan::samples_of;
 
 /// The thermodynamic sums and the expectation values of the Hermitian
 /// `observables` of the Hamiltonian `h` on the Fock `blocks` of `space`
@@ -99,7 +99,7 @@ pub(super) fn ftlm_as(
         betas,
         observables,
         opts,
-        Run {
+        RunPolicy {
             limits: MemoryLimits::new(opts.budget)?,
             table,
         },
@@ -121,11 +121,11 @@ pub(super) fn ftlm_within(
     betas: &[f64],
     observables: &[Expr],
     opts: &FtlmOpts,
-    run: Run,
+    run: RunPolicy,
 ) -> Result<Vec<ThermodynamicEstimate>, Error> {
-    let Run { limits, table } = run;
+    let RunPolicy { limits, table } = run;
     check_ftlm(opts, betas)?;
-    check_blocks(blocks, "ftlm")?;
+    check_blocks(space, blocks, "ftlm")?;
     let call = FtlmCall {
         h,
         space,
@@ -165,7 +165,7 @@ pub(super) fn ftlm_within(
         held.kept,
         0,
         limits.total,
-        &mut Data(&data),
+        &mut UnshardedSamples(&data),
     )
 }
 
@@ -185,12 +185,12 @@ mod tests {
     use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, Factor, FactorId, Sector, Spin};
     use crate::operators::Elem;
-    use crate::sampling::BasisStorage;
     use crate::symmetry::{SymmetryMethod, Translation};
     use crate::thermal::ThermalState;
+    use crate::thermal::basis_storage::BasisStorage;
 
     use super::super::ftlm_plan::DISPATCHED;
-    use crate::assembly::PARALLEL_ROWS;
+    use crate::blocks::PARALLEL_ROWS;
     use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
     use super::super::ftlm_contribute::contribution_bytes;
@@ -200,12 +200,12 @@ mod tests {
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
-    use crate::sampling::{path, sample_peak};
     use crate::symmetry::build_blocks;
     use crate::testing::{
         chain, close_loosely, fock_blocks, hubbard, hubbard_ring, ring_symmetries,
         ring_translation, structured, table_bytes, total_number, within_relative,
     };
+    use crate::thermal::basis_storage::{path, sample_peak};
 
     /// The exact `<H>` and `<O>` of the Fock `sector` at the inverse
     /// temperature `beta`.
@@ -760,7 +760,7 @@ mod tests {
             &[0.5, 1.0, 2.0],
             &[total_number(&space), total_number(&space)],
             &opts,
-            Run {
+            RunPolicy {
                 limits,
                 table: true,
             },
@@ -791,7 +791,7 @@ mod tests {
                 beta: 1.0,
             },
             &opts,
-            Run {
+            RunPolicy {
                 limits,
                 table: true,
             },
@@ -911,7 +911,7 @@ mod tests {
                 krylov: 4,
                 ..FtlmOpts::default()
             },
-            Run {
+            RunPolicy {
                 limits,
                 table: true,
             },
@@ -960,7 +960,7 @@ mod tests {
             &[1.0],
             &[],
             &opts,
-            Run {
+            RunPolicy {
                 limits: MemoryLimits {
                     total: record,
                     resident: DENSE_BUDGET,
@@ -988,7 +988,7 @@ mod tests {
             &[1.0],
             &[],
             &opts,
-            Run {
+            RunPolicy {
                 limits,
                 table: true,
             },
@@ -1031,7 +1031,7 @@ mod tests {
             &[1.0],
             &[],
             &opts,
-            Run {
+            RunPolicy {
                 limits: MemoryLimits {
                     total: record,
                     resident: DENSE_BUDGET,
@@ -1057,7 +1057,7 @@ mod tests {
             &[1.0],
             std::slice::from_ref(&many),
             &opts,
-            Run {
+            RunPolicy {
                 limits: MemoryLimits {
                     total: 60_000,
                     resident: DENSE_BUDGET,
@@ -1111,7 +1111,7 @@ mod tests {
             &betas,
             &[],
             &opts,
-            Run {
+            RunPolicy {
                 limits: MemoryLimits {
                     total: needed - 1,
                     resident: DENSE_BUDGET,
@@ -1135,7 +1135,7 @@ mod tests {
             &betas,
             &[],
             &opts,
-            Run {
+            RunPolicy {
                 limits: MemoryLimits {
                     total: needed,
                     resident: DENSE_BUDGET,
@@ -1181,7 +1181,7 @@ mod tests {
             &betas,
             &[],
             &opts,
-            Run {
+            RunPolicy {
                 limits: MemoryLimits {
                     total: reduction - 1,
                     resident: DENSE_BUDGET,
