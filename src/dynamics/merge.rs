@@ -11,9 +11,9 @@ use fir::parallel::Shard;
 
 use crate::blocks::BlockBasis;
 use crate::dynamics::DynamicalSpectrum;
-use crate::dynamics::sampling::Sample;
+use crate::dynamics::sampling::IndexedSample;
 use crate::error::Error;
-use crate::sampling::{Kept, Part, ShardLabels};
+use crate::sampling::{Kept, ShardLabels, ShardView};
 
 use crate::budget::DENSE_BUDGET;
 
@@ -29,7 +29,7 @@ const DYNAMICS_WORDS: ShardLabels = ShardLabels {
     per: "frequencies",
 };
 
-impl Kept for Sample {
+impl Kept for IndexedSample {
     fn place(&self) -> (usize, usize) {
         (self.b, self.i)
     }
@@ -70,7 +70,7 @@ pub struct DynamicsPart {
 
     /// What the start vectors of the shard add, by block and by number
     /// of the start vector.
-    pub(super) samples: Vec<Sample>,
+    pub(super) samples: Vec<IndexedSample>,
 }
 
 /// One block of the complete list of the input as every part names it:
@@ -161,10 +161,10 @@ pub fn dynamics_merge(parts: &[DynamicsPart]) -> Result<DynamicalSpectrum, Error
         .iter()
         .map(|part| part.blocks.iter().map(|block| block.count).collect())
         .collect();
-    let read: Vec<Part<'_, '_, Sample>> = parts
+    let read: Vec<ShardView<'_, '_, IndexedSample>> = parts
         .iter()
         .zip(&counts)
-        .map(|(part, counts)| Part {
+        .map(|(part, counts)| ShardView {
             shard: part.shard,
             counts,
             samples: &part.samples,
@@ -212,13 +212,13 @@ pub fn dynamics_merge(parts: &[DynamicsPart]) -> Result<DynamicalSpectrum, Error
         width + 2,
         width,
     )?;
-    let gathered: Vec<&Sample> = spliced.into_iter().flatten().collect();
+    let gathered: Vec<&IndexedSample> = spliced.into_iter().flatten().collect();
     let dims: Vec<usize> = first.blocks.iter().map(|block| block.dim).collect();
     reduce_dynamics(
         CALLER,
         &first.betas,
         &first.omega,
-        size_of::<&Sample>(),
+        size_of::<&IndexedSample>(),
         DENSE_BUDGET,
         &dims,
         &gathered,
@@ -302,7 +302,7 @@ mod tests {
             "dynamics_zero: at least one Krylov vector is needed",
         );
         let sharded = DynamicsZeroOpts {
-            lanczos: EigensolverOpts {
+            eigensolver: EigensolverOpts {
                 shard: Some(Shard::new(0, 2)),
                 ..EigensolverOpts::default()
             },
@@ -348,7 +348,7 @@ mod tests {
                 None,
                 &omega,
                 &DynamicsLowOpts {
-                    lanczos: sharded.lanczos.clone(),
+                    eigensolver: sharded.eigensolver.clone(),
                     ..DynamicsLowOpts::default()
                 },
             ),

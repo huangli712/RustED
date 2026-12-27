@@ -9,7 +9,7 @@ use fir::complex::Complex;
 
 use crate::blocks::BlockBasis;
 use crate::budget::MemoryLimits;
-use crate::dynamics::spectrum::SpectrumRequest;
+use crate::dynamics::state_spectrum::SpectrumRequest;
 use crate::dynamics::{DynamicalSpectrum, DynamicsTerminator};
 use crate::error::Error;
 use crate::hilbert::Space;
@@ -21,10 +21,10 @@ use crate::sampling::SampleEstimate;
 use crate::budget::VECTOR_BUDGET;
 
 use crate::blocks::check_blocks;
-use crate::diagonalization::diagonalize_lowest;
-use crate::dynamics::spectrum::start_spectra;
+use crate::diagonalization::{check_whole, diagonalize_lowest};
+use crate::dynamics::state_spectrum::start_spectra;
+use crate::krylov::check_krylov;
 use crate::lineshape::check_broadening;
-use crate::sampling::{check_krylov, check_whole};
 use crate::spectral::check_frequency;
 
 /// The options of `dynamics_zero`.
@@ -46,21 +46,21 @@ pub struct DynamicsZeroOpts {
     /// vectors handled at the same time, as `FtlmOpts::budget`.
     pub budget: usize,
 
-    /// The options of the Lanczos search of the ground level.
-    pub lanczos: EigensolverOpts,
+    /// The options of the eigenpair search of the ground level.
+    pub eigensolver: EigensolverOpts,
 }
 
 impl Default for DynamicsZeroOpts {
     /// Three hundred Krylov vectors, the Lorentzian of half width `0.1`,
     /// no terminator, the budget of the vectors and the default options
-    /// of the Lanczos search.
+    /// of the eigenpair search.
     fn default() -> Self {
         Self {
             krylov: 300,
             broadening: Broadening::Lorentzian(0.1),
             terminator: DynamicsTerminator::Open,
             budget: VECTOR_BUDGET,
-            lanczos: EigensolverOpts::default(),
+            eigensolver: EigensolverOpts::default(),
         }
     }
 }
@@ -102,7 +102,7 @@ const DEGENERACY: f64 = 1e-8;
 /// finite, a block without a state, a broadening that is not finite and
 /// positive, a square-root terminator with a line shape that is not
 /// Lorentzian, no Krylov
-/// vector, a shard in `opts.lanczos`, a block that an operator maps the
+/// vector, a shard in `opts.eigensolver`, a block that an operator maps the
 /// block of a state into and that is not among the `blocks`, and the
 /// errors of `diagonalize_lowest`, of `PartialSpectrum::ground_level`
 /// and of the operators; `Error::CapacityExceeded` when a Krylov basis
@@ -120,11 +120,11 @@ pub fn dynamics_zero(
     check_frequency(CALLER, omega)?;
     check_broadening(CALLER, opts.broadening)?;
     check_krylov(CALLER, opts.krylov)?;
-    check_blocks(blocks, CALLER)?;
+    check_blocks(space, blocks, CALLER)?;
     let limits = MemoryLimits::new(opts.budget)?;
-    check_whole(CALLER, &opts.lanczos)?;
+    check_whole(CALLER, &opts.eigensolver)?;
     // the ground level: every state of it with the weight `1 / g`
-    let found = diagonalize_lowest(h, space, blocks, &opts.lanczos)?;
+    let found = diagonalize_lowest(h, space, blocks, &opts.eigensolver)?;
     let level = found.ground_level(h, DEGENERACY)?;
     let energy = level.energy;
     let states: Vec<(usize, Vec<Complex>, f64)> = level

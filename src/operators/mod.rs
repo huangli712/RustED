@@ -26,4 +26,4 @@ pub use spin::{spin_dot, spin_sminus, spin_splus, spin_sz, spin_total_squared};
 pub(crate) use cache::CachedTransitions;
 
 pub(crate) use parity::oddness;
-pub(crate) use spin::spin_of;
+pub(crate) use spin::{coupled_spin_squared, coupled_spins, spin_of, take_spin_pair};

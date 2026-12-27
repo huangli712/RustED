@@ -25,9 +25,9 @@ use crate::budget::EIGH_COPIES;
 
 use crate::assembly::jump_of;
 use crate::budget::{dense, uncountable};
-use crate::krylov::tridiagonalize;
+use crate::krylov::{admitted, tridiagonalize};
 use crate::lineshape::line;
-use crate::sampling::{admit_samples, admitted, gaussian_start, over};
+use crate::sampling::{admit_samples, gaussian_start, over};
 
 /// The validated inputs shared by the blocks of a thermal sample.
 pub(super) struct SamplingRequest<'a> {
@@ -39,6 +39,8 @@ pub(super) struct SamplingRequest<'a> {
     pub(super) krylov: usize,
     pub(super) broadening: Broadening,
     pub(super) samples: usize,
+    /// The sample slots for all blocks, charged before selecting a shard.
+    pub(super) headers: usize,
     pub(super) seed: u64,
     pub(super) budget: usize,
     pub(super) limits: MemoryLimits,
@@ -90,7 +92,7 @@ fn counted(limit: usize, bytes: Option<usize>) -> Result<usize, Error> {
 /// position `b` of its block in the complete list of the blocks, its
 /// number `i` among the start vectors of the block, and what it adds.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Sample {
+pub(super) struct IndexedSample {
     /// The position of the block in the complete list of the blocks.
     pub(super) b: usize,
 
@@ -125,7 +127,6 @@ fn sample(
     cross: Option<&BlockTransition<'_>>,
     target: Option<&BlockHamiltonian<'_>>,
 ) -> Result<SampleSpectrum, Error> {
-    let lifted = !matches!(source.basis, BlockBasis::Fock(_));
     let dim = source.basis.len();
     let krylov = call.krylov.min(dim);
     let start = gaussian_start(call.seed, b, i, dim, &[]);
@@ -159,7 +160,7 @@ fn sample(
             // the operator maps the block to nothing: the denominators alone
             None => None,
             Some(target) => {
-                let v = jump.apply(call.caller, &start, lifted.then_some(source), target)?;
+                let v = jump.apply(call.caller, &start, source.basis, target.basis)?;
                 let norm = slice_dotc(&v, &v).re.sqrt();
                 if norm == 0.0 {
                     None
@@ -175,8 +176,7 @@ fn sample(
                     // the overlap matrix `Q~^dag c Q`
                     let mut overlap = DenseMat::zeros_shape(wide, first.basis().len());
                     for (k, q) in first.basis().iter().enumerate() {
-                        let y =
-                            overlap_with.apply(call.caller, q, lifted.then_some(source), target)?;
+                        let y = overlap_with.apply(call.caller, q, source.basis, target.basis)?;
                         for (j, qt) in second.basis().iter().enumerate() {
                             overlap.set(j, k, slice_dotc(qt, &y));
                         }
@@ -246,8 +246,8 @@ fn sample(
 
 /// The start vectors of the block `b` at the numbers `numbers` of the
 /// `blocks`, taken one sample at a time or as many at a time as the
-/// budget holds: the operators built within what the call holds
-/// (`held`), the two bases of a sample admitted before they are built.
+/// budget holds. The operator choices use the full trace; admission counts
+/// only the `previous` samples actually retained and those in this block.
 ///
 /// # Errors
 ///
@@ -260,11 +260,27 @@ fn sample_block(
     a: &Expr,
     cross: Option<&Expr>,
     numbers: &[usize],
-    held: &mut MemoryUsage,
+    previous: usize,
 ) -> Result<Vec<SampleSpectrum>, Error> {
     let (caller, limits) = (call.caller, call.limits);
-    let mut hamiltonians = HamiltonianCache::new(call.h, call.space, blocks, call.limits);
-    hamiltonians.ensure(b, held)?;
+    let per = counted(
+        limits.total,
+        lines_bytes(call.omega.len(), call.betas.len()),
+    )?;
+    let retained = |n: usize| {
+        counted(
+            limits.total,
+            n.checked_mul(per).and_then(|v| v.checked_add(call.headers)),
+        )
+    };
+    // A shard must not switch rows to CSR just because it skips earlier
+    // samples. All operators of a block are released together on return.
+    let mut held = MemoryUsage {
+        kept: retained(b * call.samples)?,
+        resident: 0,
+    };
+    let mut hamiltonians = HamiltonianCache::new(call.h, call.space, blocks, limits);
+    hamiltonians.ensure(b, &mut held)?;
     // where `a` maps the block
     let (peak, resident) = held.allowances(limits)?;
     let jump = jump_of(caller, call.space, blocks, b, a, peak, resident)?;
@@ -288,7 +304,7 @@ fn sample_block(
     let mut small = dense(krylov, krylov, EIGH_COPIES + 1);
     let mut lifted = hamiltonians.at(b)?.hamiltonian.lifted_bytes().unwrap_or(0);
     if let Some(to) = target {
-        hamiltonians.ensure(to, held)?;
+        hamiltonians.ensure(to, &mut held)?;
         let wide = call.krylov.min(blocks[to].len());
         bases.push((wide, blocks[to].len()));
         // the second eigendecomposition, the overlap matrix, its two
@@ -305,28 +321,20 @@ fn sample_block(
             lifted.saturating_add(hamiltonians.at(to)?.hamiltonian.lifted_bytes().unwrap_or(0));
     }
     let peak = admitted(call.budget, limits.total, &bases, small, lifted)?;
-    let records = lines_bytes(call.omega.len(), call.betas.len())
-        .and_then(|per| per.checked_mul(numbers.len()))
-        .ok_or(uncountable(limits.total))?;
-    let at_once = admit_samples(held, records, peak, call.budget, limits)?;
+    held.kept = retained(previous)?;
+    let records = counted(limits.total, per.checked_mul(numbers.len()))?;
+    let at_once = admit_samples(&held, records, peak, call.budget, limits)?;
     let source = hamiltonians.at(b)?;
     let place = target.map(|to| hamiltonians.at(to)).transpose()?;
     let one = |n: usize| sample(call, b, numbers[n], source, &jump, second.as_ref(), place);
-    // the product of the rows of a block takes the threads: one start
-    // vector at a time, outside the pools of `over`
-    let taken = if source.hamiltonian.rows_parallel()
+    // A parallel row product leaves no workers for concurrent samples.
+    if source.hamiltonian.rows_parallel()
         || place.is_some_and(|place| place.hamiltonian.rows_parallel())
     {
-        (0..numbers.len())
-            .map(one)
-            .collect::<Result<Vec<_>, Error>>()?
+        (0..numbers.len()).map(one).collect()
     } else {
-        over(numbers.len(), at_once, one)?
-    };
-    held.kept += records;
-    held.resident -=
-        jump.bytes() + second.as_ref().map_or(0, BlockTransition::bytes) + hamiltonians.bytes();
-    Ok(taken)
+        over(numbers.len(), at_once, one)
+    }
 }
 
 /// The start vectors of every block the `keep` names, in the order of
@@ -334,35 +342,26 @@ fn sample_block(
 ///
 /// # Errors
 ///
-/// Returns `Error::CapacityExceeded` through `uncountable` for a count of
-/// samples no `usize` can hold, and the errors of `sample_block`.
+/// Returns the errors of `sample_block`.
 pub(super) fn take_blocks(
     call: &SamplingRequest<'_>,
     blocks: &[BlockBasis],
     a: &Expr,
     cross: Option<&Expr>,
     keep: impl Fn(usize, usize) -> bool,
-) -> Result<Vec<Sample>, Error> {
-    let count = blocks.len();
-    let mut held = MemoryUsage {
-        kept: size_of::<Sample>()
-            .checked_mul(count)
-            .and_then(|n| n.checked_mul(call.samples))
-            .ok_or(uncountable(call.limits.total))?,
-        ..MemoryUsage::default()
-    };
+) -> Result<Vec<IndexedSample>, Error> {
     let mut samples = Vec::new();
     for b in 0..blocks.len() {
         let numbers: Vec<usize> = (0..call.samples).filter(|i| keep(b, *i)).collect();
         if numbers.is_empty() {
             continue;
         }
-        let lines = sample_block(call, blocks, b, a, cross, &numbers, &mut held)?;
+        let lines = sample_block(call, blocks, b, a, cross, &numbers, samples.len())?;
         samples.extend(
             numbers
                 .into_iter()
                 .zip(lines)
-                .map(|(i, lines)| Sample { b, i, lines }),
+                .map(|(i, lines)| IndexedSample { b, i, lines }),
         );
     }
     Ok(samples)
@@ -377,16 +376,58 @@ mod tests {
     use fir::linalg::slice_dotc;
     use fir::math::{grid, lorentzian};
 
+    use crate::assembly::Action;
     use crate::blocks::Projection;
     use crate::dynamics::{DynamicsThermalOpts, DynamicsZeroOpts};
     use crate::hilbert::{Charge, FactorId, Sector};
-    use crate::krylov::Krylov;
+    use crate::krylov::LanczosBasis;
     use crate::operators::Elem;
 
+    use crate::assembly::{allocations, forget_allocations};
     use crate::dynamics::{dynamics_merge, dynamics_thermal, dynamics_thermal_part, dynamics_zero};
     use crate::testing::{
         applied, chain, column, eigen, hubbard, lehmann_sum, splus, sz, thermal_states,
     };
+
+    /// A shard skipping the first block must not spend its missing records
+    /// on a table the full trace cannot build, changing the summation order.
+    #[test]
+    fn a_shard_uses_the_full_trace_operator_budget() {
+        let model = chain(8, 0.0, false);
+        let (space, h) = (&model.space, &model.hamiltonian);
+        let blocks = [8, 0]
+            .map(|z| BlockBasis::Fock(Sector::new(space, &[Charge::Sz2(z)]).expect("sector")));
+        let opts = DynamicsThermalOpts {
+            samples: 4,
+            krylov: 1,
+            ..Default::default()
+        };
+        let mut call = opts
+            .request("test", h, space, &blocks, &[1.0], &[0.0])
+            .expect("request");
+        let (mut low, mut high) = (0, call.limits.resident);
+        while high - low > 1 {
+            let mid = low + (high - low) / 2;
+            if Action::table_under(space, h, blocks[1].sector(), mid, call.limits.resident)
+                .expect("plan")
+            {
+                high = mid;
+            } else {
+                low = mid;
+            }
+        }
+        let headers = size_of::<IndexedSample>() * blocks.len() * opts.samples;
+        call.limits.total = low + headers + opts.samples * lines_bytes(1, 1).expect("record");
+        let op = sz(0);
+        forget_allocations();
+        let full = take_blocks(&call, &blocks, &op, None, |_, _| true).expect("full");
+        assert!(allocations().adjoints > 0);
+        forget_allocations();
+        let shard = Shard::new(4, 5);
+        let part = take_blocks(&call, &blocks, &op, None, |b, i| shard.holds(b + i)).expect("part");
+        assert!(allocations().adjoints > 0);
+        assert_eq!(part, full[7..]);
+    }
 
     /// The half width of the Lorentzian `broadening` of the options of a
     /// test.
@@ -399,7 +440,7 @@ mod tests {
 
     /// `sum_j e^{-beta (theta_j - shift)} |j><j|` over the Ritz states
     /// of the Krylov `space`, densely on the states of its block.
-    fn projected(space: &Krylov, beta: f64, shift: f64) -> DenseMat {
+    fn projected(space: &LanczosBasis, beta: f64, shift: f64) -> DenseMat {
         let (theta, vectors) = space.eigen().expect("eigen");
         let dim = space.basis()[0].len();
         let mut out = DenseMat::zeros_shape(dim, dim);
@@ -539,7 +580,9 @@ mod tests {
         let start = gaussian_start(opts.seed, 0, 0, sector.len(), &[]);
         let matvec = |x: &[Complex]| source.hamiltonian.apply(x);
         let first = tridiagonalize(sector.len(), &matvec, &start, 30).expect("tridiagonalize");
-        let image = jump.apply("test", &start, None, place).expect("apply");
+        let image = jump
+            .apply("test", &start, source.basis, place.basis)
+            .expect("apply");
         let matvec = |x: &[Complex]| place.hamiltonian.apply(x);
         let second = tridiagonalize(sector.len(), &matvec, &image, 30).expect("tridiagonalize");
         let dense = a.assemble(space, &sector, &sector, 0.0).expect("assemble");
@@ -867,7 +910,9 @@ mod tests {
         let start = gaussian_start(opts.seed, 0, 0, sector.len(), &[]);
         let matvec = |x: &[Complex]| source.hamiltonian.apply(x);
         let first = tridiagonalize(sector.len(), &matvec, &start, 6).expect("tridiagonalize");
-        let image = jump.apply("test", &start, None, place).expect("apply");
+        let image = jump
+            .apply("test", &start, source.basis, place.basis)
+            .expect("apply");
         let matvec = |x: &[Complex]| place.hamiltonian.apply(x);
         let second = tridiagonalize(sector.len(), &matvec, &image, 6).expect("tridiagonalize");
         assert_eq!(second.basis().len(), 4);

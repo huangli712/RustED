@@ -11,15 +11,15 @@ mod merge;
 mod reduction;
 mod sampling;
 mod spectrum;
+mod state_spectrum;
 mod thermal;
-mod types;
 mod zero;
 
 pub use continued::DynamicsTerminator;
 pub use low::DynamicsLowOpts;
 pub use merge::DynamicsPart;
+pub use spectrum::DynamicalSpectrum;
 pub use thermal::DynamicsThermalOpts;
-pub use types::DynamicalSpectrum;
 pub use zero::DynamicsZeroOpts;
 
 pub use low::dynamics_low;

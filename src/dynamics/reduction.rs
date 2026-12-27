@@ -10,7 +10,7 @@ use std::mem::size_of;
 use fir::complex::Complex;
 
 use crate::dynamics::DynamicalSpectrum;
-use crate::dynamics::sampling::Sample;
+use crate::dynamics::sampling::IndexedSample;
 use crate::error::Error;
 use crate::sampling::SampleEstimate;
 
@@ -37,7 +37,7 @@ pub(super) fn dynamics_reduction_bytes(
     let row = width
         .checked_add(2)
         .and_then(|n| n.checked_mul(16))
-        .and_then(|n| n.checked_add(2 * size_of::<Vec<f64>>() + size_of::<&Sample>()));
+        .and_then(|n| n.checked_add(2 * size_of::<Vec<f64>>() + size_of::<&IndexedSample>()));
     let outputs = width
         .checked_mul(size_of::<Complex>() + size_of::<f64>())
         .and_then(|n| n.checked_add(size_of::<SampleEstimate>()))
@@ -68,7 +68,7 @@ pub(super) fn reduce_dynamics(
     held: usize,
     limit: usize,
     dims: &[usize],
-    samples: &[&Sample],
+    samples: &[&IndexedSample],
 ) -> Result<DynamicalSpectrum, Error> {
     // the reference energy: the lowest Ritz value met
     let e_0 = samples
@@ -146,12 +146,12 @@ pub(super) fn reduce_dynamics(
 /// `k`, rescaled to the reference energy `e_0` and gathered by block:
 /// `pick` the real or the imaginary row of a start vector.
 fn rescaled<'a>(
-    samples: &[&'a Sample],
+    samples: &[&'a IndexedSample],
     dims: &[usize],
     beta: f64,
     e_0: f64,
     k: usize,
-    pick: impl Fn(&'a Sample, usize) -> &'a Vec<f64>,
+    pick: impl Fn(&'a IndexedSample, usize) -> &'a Vec<f64>,
 ) -> Vec<(f64, Vec<Vec<f64>>)> {
     let mut scaled: Vec<(f64, Vec<Vec<f64>>)> = Vec::new();
     let mut last = usize::MAX;

@@ -9,7 +9,7 @@ use fir::complex::Complex;
 
 use crate::blocks::BlockBasis;
 use crate::budget::MemoryLimits;
-use crate::dynamics::spectrum::SpectrumRequest;
+use crate::dynamics::state_spectrum::SpectrumRequest;
 use crate::dynamics::{DynamicalSpectrum, DynamicsTerminator};
 use crate::error::Error;
 use crate::hilbert::Space;
@@ -21,10 +21,10 @@ use crate::sampling::SampleEstimate;
 use crate::budget::VECTOR_BUDGET;
 
 use crate::blocks::check_blocks;
-use crate::diagonalization::diagonalize_thermal;
-use crate::dynamics::spectrum::start_spectra;
+use crate::diagonalization::{check_whole, diagonalize_thermal};
+use crate::dynamics::state_spectrum::start_spectra;
+use crate::krylov::check_krylov;
 use crate::lineshape::check_broadening;
-use crate::sampling::{check_krylov, check_whole};
 use crate::spectral::{check_betas, check_frequency};
 
 /// The options of `dynamics_low`.
@@ -53,15 +53,15 @@ pub struct DynamicsLowOpts {
     /// The largest number of low states enumerated.
     pub max_states: usize,
 
-    /// The options of the Lanczos searches of the ground level and of the
+    /// The options of the eigenpair searches of the ground level and of the
     /// low states.
-    pub lanczos: EigensolverOpts,
+    pub eigensolver: EigensolverOpts,
 }
 
 impl Default for DynamicsLowOpts {
     /// Three hundred Krylov vectors, the Lorentzian of half width `0.1`,
     /// no terminator, the budget of the vectors, the cutoff `1e-9`,
-    /// twenty low states and the default options of the Lanczos searches.
+    /// twenty low states and the default options of the eigenpair searches.
     fn default() -> Self {
         Self {
             krylov: 300,
@@ -70,7 +70,7 @@ impl Default for DynamicsLowOpts {
             budget: VECTOR_BUDGET,
             cutoff: 1e-9,
             max_states: 20,
-            lanczos: EigensolverOpts::default(),
+            eigensolver: EigensolverOpts::default(),
         }
     }
 }
@@ -110,10 +110,10 @@ pub fn dynamics_low(
     check_frequency(CALLER, omega)?;
     check_broadening(CALLER, opts.broadening)?;
     check_krylov(CALLER, opts.krylov)?;
-    check_blocks(blocks, CALLER)?;
+    check_blocks(space, blocks, CALLER)?;
     let limits = MemoryLimits::new(opts.budget)?;
     check_betas(CALLER, betas)?;
-    check_whole(CALLER, &opts.lanczos)?;
+    check_whole(CALLER, &opts.eigensolver)?;
     // the low states with their energies above the lowest one kept
     let largest = betas.iter().copied().fold(0.0, f64::max);
     let found = diagonalize_thermal(
@@ -123,7 +123,7 @@ pub fn dynamics_low(
         largest,
         opts.cutoff,
         opts.max_states,
-        &opts.lanczos,
+        &opts.eigensolver,
     )?;
     let states: Vec<(usize, Vec<Complex>, f64)> = found
         .blocks
@@ -214,14 +214,14 @@ mod tests {
 
     /// The options of `dynamics_low` with the settings `opts` gives
     /// `dynamics_zero`: the same Krylov vectors, broadening, terminator,
-    /// budget and Lanczos options.
+    /// budget and eigensolver options.
     fn low_of(opts: &DynamicsZeroOpts) -> DynamicsLowOpts {
         DynamicsLowOpts {
             krylov: opts.krylov,
             broadening: opts.broadening,
             terminator: opts.terminator,
             budget: opts.budget,
-            lanczos: opts.lanczos.clone(),
+            eigensolver: opts.eigensolver.clone(),
             ..DynamicsLowOpts::default()
         }
     }

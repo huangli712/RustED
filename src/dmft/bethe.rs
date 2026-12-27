@@ -225,7 +225,7 @@ mod tests {
 
     use crate::dmft::iteration::DmftOpts;
     use crate::hilbert::{Factor, FactorId, Space, Spin};
-    use crate::impurity::{FullSpectrumSolver, SolverMode};
+    use crate::impurity::FullSpectrumSolver;
     use crate::operators::{Elem, Expr};
 
     use crate::dmft::mixing::least_squares;
@@ -349,7 +349,6 @@ mod tests {
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         let opts = DmftOpts {
@@ -401,7 +400,6 @@ mod tests {
                 Complex::from(u),
                 vec![Elem::Number(ids[0]), Elem::Number(ids[1])],
             ),
-            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         let opts = DmftOpts {
@@ -454,7 +452,6 @@ mod tests {
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         let opts = DmftOpts::default();
@@ -489,7 +486,6 @@ mod tests {
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         let zero = vec![DenseMat::zeros_shape(1, 1); n];
@@ -529,7 +525,6 @@ mod tests {
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         let err = bethe_dmft(&input, t, &NonInteracting, &DmftOpts::default())
@@ -556,7 +551,6 @@ mod tests {
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         let opts = DmftOpts::default();
@@ -605,7 +599,6 @@ mod tests {
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         let opts = DmftOpts {
@@ -636,7 +629,6 @@ mod tests {
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         let history = bethe_dmft(&input, t, &NonInteracting, &DmftOpts::default()).expect("loop");
@@ -764,7 +756,6 @@ mod tests {
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            mode: SolverMode::FullSpectrum,
             ensemble: &[],
         };
         for (mixing, memory) in [(1.0, 5), (0.5, 5), (0.2, 5)] {

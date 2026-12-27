@@ -14,7 +14,7 @@ use crate::blocks::BlockBasis;
 use crate::budget::MemoryLimits;
 use crate::dynamics::DynamicalSpectrum;
 use crate::dynamics::merge::DynamicsPart;
-use crate::dynamics::sampling::{Sample, SamplingRequest};
+use crate::dynamics::sampling::{IndexedSample, SamplingRequest};
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::lineshape::Broadening;
@@ -23,11 +23,12 @@ use crate::operators::Expr;
 use crate::budget::VECTOR_BUDGET;
 
 use crate::blocks::check_blocks;
+use crate::budget::uncountable;
 use crate::dynamics::merge::manifest_of;
 use crate::dynamics::reduction::reduce_dynamics;
 use crate::dynamics::sampling::take_blocks;
+use crate::krylov::check_krylov;
 use crate::lineshape::check_broadening;
-use crate::sampling::check_krylov;
 use crate::spectral::{check_betas, check_frequency};
 
 /// The options of `dynamics_thermal`.
@@ -82,7 +83,7 @@ impl DynamicsThermalOpts {
         check_frequency(caller, omega)?;
         check_broadening(caller, self.broadening)?;
         check_krylov(caller, self.krylov)?;
-        check_blocks(blocks, caller)?;
+        check_blocks(space, blocks, caller)?;
         let limits = MemoryLimits::new(self.budget)?;
         check_betas(caller, betas)?;
         check_samples(caller, self.samples)?;
@@ -95,6 +96,11 @@ impl DynamicsThermalOpts {
             krylov: self.krylov,
             broadening: self.broadening,
             samples: self.samples,
+            headers: blocks
+                .len()
+                .checked_mul(self.samples)
+                .and_then(|n| n.checked_mul(size_of::<IndexedSample>()))
+                .ok_or(uncountable(limits.total))?,
             seed: self.seed,
             budget: self.budget,
             limits,
@@ -156,12 +162,12 @@ pub fn dynamics_thermal(
     let call = opts.request(CALLER, h, space, blocks, betas, omega)?;
     let samples = take_blocks(&call, blocks, a, b, |_, _| true)?;
     let dims: Vec<usize> = blocks.iter().map(BlockBasis::len).collect();
-    let gathered: Vec<&Sample> = samples.iter().collect();
+    let gathered: Vec<&IndexedSample> = samples.iter().collect();
     reduce_dynamics(
         CALLER,
         betas,
         omega,
-        size_of::<Sample>() * samples.len(),
+        size_of::<IndexedSample>() * samples.len(),
         call.limits.total,
         &dims,
         &gathered,
@@ -175,7 +181,8 @@ pub fn dynamics_thermal(
 /// `dynamics_thermal` for the same `(seed, b, i)`, bit for bit, so that
 /// `dynamics_merge` of the parts of every shard gives the estimate of
 /// `dynamics_thermal` itself. Only the blocks the shard takes a start
-/// vector of are built.
+/// vector of are built. Operator storage is chosen against the records of
+/// the full trace, even on a shard that skips entire earlier blocks.
 ///
 /// The part keeps the numerators and the denominators of every start
 /// vector it took, their real and their imaginary parts: the caller holds
