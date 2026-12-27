@@ -27,10 +27,9 @@ use crate::budget::{EIGH_COPIES, VECTOR_BUDGET};
 use crate::assembly::jump_of;
 use crate::blocks::check_blocks;
 use crate::budget::dense;
-use crate::diagonalization::diagonalize_thermal;
+use crate::diagonalization::{check_whole, diagonalize_thermal};
 use crate::greens::lehmann::{index_channels, kept};
-use crate::krylov::tridiagonalize;
-use crate::sampling::{admitted, check_krylov, check_whole};
+use crate::krylov::{admitted, check_krylov, tridiagonalize};
 use crate::vector::project;
 
 /// The options of the single-particle Lehmann representation over the
@@ -57,14 +56,14 @@ pub struct LehmannLowOpts {
     /// kernels of the channels count against it too.
     pub budget: usize,
 
-    /// The options of the Lanczos searches of the low states.
-    pub lanczos: EigensolverOpts,
+    /// The options of the eigenpair searches of the low states.
+    pub eigensolver: EigensolverOpts,
 }
 
 impl Default for LehmannLowOpts {
     /// No channel, the cutoff `1e-9`, twenty low states, three hundred
     /// Krylov vectors, the budget of the vectors and the default options
-    /// of the Lanczos searches.
+    /// of the eigenpair searches.
     fn default() -> Self {
         Self {
             channels: Vec::new(),
@@ -72,7 +71,7 @@ impl Default for LehmannLowOpts {
             max_states: 20,
             krylov: 300,
             budget: VECTOR_BUDGET,
-            lanczos: EigensolverOpts::default(),
+            eigensolver: EigensolverOpts::default(),
         }
     }
 }
@@ -133,6 +132,69 @@ impl KernelBuilder {
             rows: vec![vec![None; origins]; channels],
         }
     }
+
+    /// A row shares the kept columns and owns a contiguous set of Ritz columns.
+    fn push_row(
+        &mut self,
+        n: usize,
+        cols: &[f64],
+        values: impl Iterator<Item = (usize, Vec<Complex>)>,
+    ) {
+        self.starts[n] = self.cols.len();
+        self.cols.extend_from_slice(cols);
+        for (channel, row) in values {
+            self.rows[channel][n] = Some(row);
+        }
+    }
+
+    /// Materialize connected channels and account for their retained kernels.
+    fn finish(
+        self,
+        energies: &[f64],
+        emin: f64,
+        held: &mut MemoryUsage,
+        limits: MemoryLimits,
+    ) -> Result<Option<BlockPair>, Error> {
+        let rows = self.starts.len();
+        let kernels: Vec<_> = self
+            .rows
+            .iter()
+            .map(|values| {
+                let mut kernel = DenseMat::zeros_shape(rows, self.cols.len());
+                for (n, values) in values.iter().enumerate() {
+                    let Some(values) = values else {
+                        continue;
+                    };
+                    for (i, &z) in values.iter().enumerate() {
+                        let col = if i < self.kept {
+                            i
+                        } else {
+                            self.starts[n] + (i - self.kept)
+                        };
+                        kernel.set(n, col, z);
+                    }
+                }
+                kept(kernel)
+            })
+            .collect();
+        let bytes = kernels
+            .iter()
+            .flatten()
+            .map(|kernel| dense(kernel.nrows(), kernel.ncols(), 1))
+            .fold(0, usize::saturating_add);
+        held.kept = held.kept.saturating_add(bytes);
+        held.allowances(limits)?;
+        if kernels.iter().all(Option::is_none) {
+            return Ok(None);
+        }
+        Ok(Some(BlockPair {
+            rows: energies.iter().map(|e| e - emin).collect(),
+            col_masked: (0..self.cols.len()).map(|c| c >= self.kept).collect(),
+            cols: self.cols,
+            row_masked: vec![false; rows],
+            kernels,
+        }))
+    }
 }
 
 /// An image whose remainder beside the kept states is below this part
@@ -164,7 +226,7 @@ const LEFTOVER: f64 = 1e-16;
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a channel naming a mode that is
-/// not a fermion, no Krylov vector, a block without a state and Lanczos
+/// not a fermion, no Krylov vector, a block without a state and eigensolver
 /// options naming a shard;
 /// the errors of `diagonalize_thermal`; those of `jump_of` and of
 /// `BlockTransition::apply` for an image that lies in no block given or leaves the
@@ -179,9 +241,9 @@ pub fn lehmann_low(
 ) -> Result<LowEnergyGreen, Error> {
     const CALLER: &str = "lehmann_low";
     check_krylov(CALLER, opts.krylov)?;
-    check_blocks(blocks, CALLER)?;
+    check_blocks(space, blocks, CALLER)?;
     let limits = MemoryLimits::new(opts.budget)?;
-    check_whole(CALLER, &opts.lanczos)?;
+    check_whole(CALLER, &opts.eigensolver)?;
     let (modes, channels) = index_channels(CALLER, space, &opts.channels)?;
     // an origin reaches its intermediate states through the creation
     // operators: the adjoints of the operators of the channels
@@ -198,7 +260,7 @@ pub fn lehmann_low(
         beta,
         opts.cutoff,
         opts.max_states,
-        &opts.lanczos,
+        &opts.eigensolver,
     )?;
     let emin = found.emin;
     let mut held = MemoryUsage::default();
@@ -219,47 +281,37 @@ pub fn lehmann_low(
             // the blocks they land in
             let mut images: Vec<Option<(usize, Vec<Complex>)>> = Vec::with_capacity(ops.len());
             for (a, op) in ops.iter().enumerate() {
-                if jumps[a][source].is_none() {
-                    let (peak, resident) = held.allowances(limits)?;
-                    let jump = jump_of(CALLER, space, blocks, source, op, peak, resident)?;
-                    held.resident += jump.bytes();
-                    jumps[a][source] = Some(jump);
-                }
-                let jump = jumps[a][source].as_ref().expect("the jump built");
+                let jump = match &mut jumps[a][source] {
+                    Some(jump) => jump,
+                    slot @ None => {
+                        let (peak, resident) = held.allowances(limits)?;
+                        let jump = jump_of(CALLER, space, blocks, source, op, peak, resident)?;
+                        held.resident += jump.bytes();
+                        slot.insert(jump)
+                    }
+                };
                 let mut image = None;
                 if let Some(to) = jump.target(source) {
-                    // the block of origin needs its Hamiltonian to lift
-                    // its vectors only when it is no Fock sector
-                    let lifted = !matches!(blocks[source], BlockBasis::Fock(_));
-                    if lifted {
-                        hamiltonians.ensure(source, &mut held)?;
-                    }
                     hamiltonians.ensure(to, &mut held)?;
-                    let from = if lifted {
-                        Some(hamiltonians.at(source)?)
-                    } else {
-                        None
-                    };
-                    let target = hamiltonians.at(to)?;
-                    image = Some((to, jump.apply(CALLER, state, from, target)?));
+                    image = Some((to, jump.apply(CALLER, state, &blocks[source], &blocks[to])?));
                 }
                 images.push(image);
             }
             // the channels on the origin, by the block both images land
             // in and the mode of the first image: in different blocks
             // the Green's function of a channel is zero
-            let mut linked: BTreeMap<(usize, usize), Vec<usize>> = BTreeMap::new();
+            let mut linked = BTreeMap::new();
             for (k, &(a, b)) in channels.iter().enumerate() {
-                if let (Some((ta, _)), Some((tb, _))) = (&images[a], &images[b])
+                if let (Some((ta, v)), Some((tb, w))) = (&images[a], &images[b])
                     && ta == tb
                 {
-                    linked.entry((*ta, a)).or_default().push(k);
+                    let (_, partners) = linked.entry((*ta, a)).or_insert_with(|| (v, Vec::new()));
+                    partners.push((k, w));
                 }
             }
-            for ((to, a), ks) in linked {
+            for ((to, a), (v, partners)) in linked {
                 let target = hamiltonians.at(to)?;
                 let low = &found.blocks[to];
-                let v = &images[a].as_ref().expect("an image").1;
                 // the image beside the kept states of the block it lands
                 // in: what is left of it goes through a Krylov space
                 let mut rest = v.clone();
@@ -282,9 +334,8 @@ pub fn lehmann_low(
                     let (theta, vectors) = reached.eigen()?;
                     let start = reached.norm();
                     cols = theta.iter().map(|&theta| theta - emin).collect();
-                    for &k in &ks {
+                    for &(_, w) in &partners {
                         // `w` beside the kept states, as `v`
-                        let w = &images[channels[k].1].as_ref().expect("an image").1;
                         let mut other = w.clone();
                         project(&mut other, &low.evecs);
                         // `w` on the basis of `v`, then on the Ritz vectors
@@ -317,73 +368,31 @@ pub fn lehmann_low(
                     let reached: Vec<f64> = low.evals.iter().map(|&e| e - emin).collect();
                     KernelBuilder::new(&reached, block.evals.len(), channels.len())
                 });
-                built.starts[n] = built.cols.len();
-                built.cols.extend_from_slice(&cols);
-                for (i, &k) in ks.iter().enumerate() {
-                    // the kernel on the kept columns, `<s|c_a|r><r|c_b^dag|s>`
-                    let w = &images[channels[k].1].as_ref().expect("an image").1;
-                    let mut values: Vec<Complex> = low
-                        .evecs
-                        .iter()
-                        .map(|r| slice_dotc(r, v).conj() * slice_dotc(r, w))
-                        .collect();
-                    if let Some(extra) = extras.get(i) {
-                        values.extend_from_slice(extra);
-                    }
-                    built.rows[k][n] = Some(values);
-                }
+                built.push_row(
+                    n,
+                    &cols,
+                    partners.iter().enumerate().map(|(i, &(k, w))| {
+                        // the kernel on the kept columns, `<s|c_a|r><r|c_b^dag|s>`
+                        let mut values: Vec<Complex> = low
+                            .evecs
+                            .iter()
+                            .map(|r| slice_dotc(r, v).conj() * slice_dotc(r, w))
+                            .collect();
+                        if let Some(extra) = extras.get(i) {
+                            values.extend_from_slice(extra);
+                        }
+                        (k, values)
+                    }),
+                );
             }
         }
     }
 
     let mut pairs = Vec::new();
     for ((source, _, _), built) in building {
-        let rows = built.starts.len();
-        let kernels: Vec<Option<DenseMat>> = built
-            .rows
-            .iter()
-            .map(|values| {
-                let mut kernel = DenseMat::zeros_shape(rows, built.cols.len());
-                for (n, values) in values.iter().enumerate() {
-                    let Some(values) = values else {
-                        continue;
-                    };
-                    for (i, &z) in values.iter().enumerate() {
-                        let col = if i < built.kept {
-                            i
-                        } else {
-                            built.starts[n] + (i - built.kept)
-                        };
-                        kernel.set(n, col, z);
-                    }
-                }
-                kept(kernel)
-            })
-            .collect();
-        // the kernels are kept for the whole call
-        let bytes: usize = kernels
-            .iter()
-            .flatten()
-            .map(|kernel| dense(kernel.nrows(), kernel.ncols(), 1))
-            .fold(0, usize::saturating_add);
-        held.kept = held.kept.saturating_add(bytes);
-        held.allowances(limits)?;
-        // a pair no channel connects is left out
-        if kernels.iter().all(Option::is_none) {
-            continue;
+        if let Some(pair) = built.finish(&found.blocks[source].evals, emin, &mut held, limits)? {
+            pairs.push(pair);
         }
-        let (cols, count) = (built.cols.len(), built.kept);
-        pairs.push(BlockPair {
-            rows: found.blocks[source]
-                .evals
-                .iter()
-                .map(|e| e - emin)
-                .collect(),
-            cols: built.cols,
-            row_masked: vec![false; rows],
-            col_masked: (0..cols).map(|c| c >= count).collect(),
-            kernels,
-        });
     }
     Ok(LowEnergyGreen {
         green: SingleParticleGreen {
@@ -531,7 +540,7 @@ mod tests {
             beta,
             opts.cutoff,
             opts.max_states,
-            &opts.lanczos,
+            &opts.eigensolver,
         )
         .expect("the enumeration")
         .blocks

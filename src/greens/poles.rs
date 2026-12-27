@@ -12,7 +12,7 @@ use crate::error::Error;
 
 use crate::greens::{LehmannOpts, SingleParticleGreen};
 
-use crate::greens::terms::{LehmannTerms, Row, Term};
+use crate::greens::terms::{LehmannPole, LehmannRow, LehmannTerms};
 
 /// A term located by its pole, while poles are merged.
 struct Pole {
@@ -65,10 +65,15 @@ impl SingleParticleGreen {
 /// The row of the target eigenstate of shifted energy `em`, its weight
 /// being `masked`: the `(source energy, coefficient, masked)` terms of
 /// the source eigenstates with their weights.
-pub(super) fn row(beta: f64, em: f64, masked: bool, terms: Vec<(f64, Complex, bool)>) -> Row {
+pub(super) fn row(
+    beta: f64,
+    em: f64,
+    masked: bool,
+    terms: Vec<(f64, Complex, bool)>,
+) -> LehmannRow {
     let full = (-beta * em).exp();
     let wm = if masked { 0.0 } else { full };
-    Row {
+    LehmannRow {
         em,
         wm,
         masked,
@@ -78,7 +83,7 @@ pub(super) fn row(beta: f64, em: f64, masked: bool, terms: Vec<(f64, Complex, bo
                 let column = (-beta * en).exp();
                 let weight = if masked { wm } else { wm + column };
                 let unmasked = full + column;
-                Term {
+                LehmannPole {
                     en,
                     coeff,
                     weight,
@@ -100,7 +105,7 @@ pub(super) fn row(beta: f64, em: f64, masked: bool, terms: Vec<(f64, Complex, bo
 pub(super) fn build(
     beta: f64,
     z_shift: f64,
-    rows: Vec<Row>,
+    rows: Vec<LehmannRow>,
     opts: &LehmannOpts,
 ) -> Result<LehmannTerms, Error> {
     for (name, value) in [
@@ -118,8 +123,8 @@ pub(super) fn build(
     // the terms free to merge, and those touching a masked state: the
     // latter keep their exact weight, a merged row would rebuild it from
     // the energies
-    let mut kept: Vec<Row> = Vec::new();
-    let mut pinned: Vec<Row> = Vec::new();
+    let mut kept: Vec<LehmannRow> = Vec::new();
+    let mut pinned: Vec<LehmannRow> = Vec::new();
     let mut pruned = 0.0;
     let mut omitted = 0.0;
     for row in rows {
@@ -143,7 +148,7 @@ pub(super) fn build(
         }
         let (em, wm, masked) = (row.em, row.wm, row.masked);
         if !free.is_empty() {
-            kept.push(Row {
+            kept.push(LehmannRow {
                 em,
                 wm,
                 masked,
@@ -151,7 +156,7 @@ pub(super) fn build(
             });
         }
         if !fixed.is_empty() {
-            pinned.push(Row {
+            pinned.push(LehmannRow {
                 em,
                 wm,
                 masked,
@@ -182,7 +187,7 @@ pub(super) fn build(
 /// coefficients. Returns the merged rows and the error bound before
 /// the division by `Z_shift`: over the groups, the pole spread times
 /// `exp(beta * spread)` and the sum of `|c| (w_m + w_n)`.
-fn merge(beta: f64, rows: Vec<Row>, pole_tol: f64) -> (Vec<Row>, f64) {
+fn merge(beta: f64, rows: Vec<LehmannRow>, pole_tol: f64) -> (Vec<LehmannRow>, f64) {
     let mut poles: Vec<Pole> = rows
         .iter()
         .flat_map(|row| {
@@ -195,7 +200,7 @@ fn merge(beta: f64, rows: Vec<Row>, pole_tol: f64) -> (Vec<Row>, f64) {
         })
         .collect();
     poles.sort_by(|a, b| a.omega.total_cmp(&b.omega));
-    let mut out: Vec<Row> = Vec::new();
+    let mut out: Vec<LehmannRow> = Vec::new();
     let mut bound = 0.0;
     let mut first = 0;
     while first < poles.len() {
@@ -231,11 +236,11 @@ fn merge(beta: f64, rows: Vec<Row>, pole_tol: f64) -> (Vec<Row>, f64) {
         let wm = (-beta * base).exp();
         let en = base + pole;
         let weight = wm + (-beta * en).exp();
-        out.push(Row {
+        out.push(LehmannRow {
             em: base,
             wm,
             masked: false,
-            terms: vec![Term {
+            terms: vec![LehmannPole {
                 en,
                 coeff,
                 weight,
@@ -259,7 +264,7 @@ mod tests {
     use fir::math::{linspace, max_abs_diff, max_abs_diff_real};
 
     /// Random rows of `cols` terms each.
-    fn random_rows(beta: f64, rows: usize, cols: usize, rng: &mut Xorshift64) -> Vec<Row> {
+    fn random_rows(beta: f64, rows: usize, cols: usize, rng: &mut Xorshift64) -> Vec<LehmannRow> {
         (0..rows)
             .map(|_| {
                 let em = 4.0 * rng.next_f64();
@@ -389,7 +394,7 @@ mod tests {
     }
 
     /// The four terms of two rows of energies 0 and 2.
-    fn two_rows(beta: f64) -> Vec<Row> {
+    fn two_rows(beta: f64) -> Vec<LehmannRow> {
         vec![
             row(
                 beta,

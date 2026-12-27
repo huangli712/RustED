@@ -19,25 +19,20 @@ use fir::linalg::DenseMat;
 use fir::parallel::{available_threads, map_indices};
 
 use crate::blocks::BlockBasis;
-use crate::dense::MatrixExt;
 use crate::error::Error;
+use crate::greens::floquet_modes::Modes;
 use crate::greens::floquet_state::{FloquetGreenOpts, FloquetState};
-use crate::hilbert::{Factor, FactorId, Sector, Space};
+use crate::hilbert::{FactorId, Sector, Space};
 use crate::lineshape::Broadening;
 use crate::operators::{Elem, Expr};
 use crate::realtime::Period;
 
+use crate::greens::floquet_modes::CALLER;
+
 use crate::budget::{dense, ensure};
-use crate::dense::eigh;
+use crate::greens::floquet_micromotion::micromotion;
 use crate::lineshape::{check_broadening, line};
 use crate::spectral::check_frequency;
-
-/// The Floquet states of equal quasi-energy, `|eps_A - eps_B|` below
-/// `DEGENERACY Omega`, form one multiplet: they share their
-/// representative `eps~`, and the state prepared before the drive keeps
-/// its coherences within the multiplet, which the stroboscopic evolution
-/// does not average away.
-const DEGENERACY: f64 = 1e-8;
 
 /// The Green's function of a periodically driven Hamiltonian in a
 /// stationary state over its Floquet states.
@@ -87,10 +82,10 @@ pub struct FloquetGreen {
     /// The step `dt` of the midpoint rule.
     pub dt: f64,
 
-    /// The residual of the Floquet states, as `Floquet` reports it.
+    /// The residual of the Floquet states, as `FloquetSpectrum` reports it.
     pub residual: f64,
 
-    /// The unitarity of the one-period propagator, as `Floquet` reports
+    /// The unitarity of the one-period propagator, as `FloquetSpectrum` reports
     /// it.
     pub unitarity: f64,
 
@@ -157,49 +152,10 @@ pub fn floquet_green(
     state: &FloquetState,
     opts: &FloquetGreenOpts,
 ) -> Result<FloquetGreen, Error> {
-    const CALLER: &str = "floquet_green";
-    let inverse_temperature = |beta: &f64| -> Result<(), Error> {
-        if !beta.is_finite() || *beta < 0.0 {
-            return Err(Error::InvalidInput(format!(
-                "{CALLER}: the inverse temperature must be finite and non-negative, got {beta}"
-            )));
-        }
-        Ok(())
-    };
-    match state {
-        FloquetState::Prepared { beta, .. } => inverse_temperature(beta)?,
-        FloquetState::Gibbs { reference, beta } => {
-            inverse_temperature(beta)?;
-            if !reference.is_finite() {
-                return Err(Error::InvalidInput(format!(
-                    "{CALLER}: the reference energy must be finite, got {reference}"
-                )));
-            }
-        }
-        FloquetState::Weights(given) => {
-            for weight in given {
-                if !weight.is_finite() || *weight < 0.0 {
-                    return Err(Error::InvalidInput(format!(
-                        "{CALLER}: every weight must be finite and non-negative, got {weight}"
-                    )));
-                }
-            }
-            let total: f64 = given.iter().sum();
-            if !total.is_finite() || total <= 0.0 {
-                return Err(Error::InvalidInput(format!(
-                    "{CALLER}: the weights must sum to a positive number, got {total}"
-                )));
-            }
-        }
-    }
+    state.check()?;
     let mut modes: Vec<FactorId> = Vec::new();
     for &id in &opts.modes {
-        if id.index() >= space.n_factors() || !matches!(space.factor(id), Factor::Fermion { .. }) {
-            return Err(Error::InvalidInput(format!(
-                "{CALLER}: the mode {} is not a fermion",
-                id.index()
-            )));
-        }
+        space.check_fermion(id, CALLER)?;
         if !modes.contains(&id) {
             modes.push(id);
         }
@@ -214,15 +170,7 @@ pub fn floquet_green(
         )));
     }
     let dim = found.states.nrows();
-    match state {
-        FloquetState::Weights(given) if given.len() != dim => {
-            return Err(Error::InvalidInput(format!(
-                "{CALLER}: {} weights for {dim} Floquet states",
-                given.len()
-            )));
-        }
-        _ => {}
-    }
+    state.check_count(dim)?;
     let count = 2 * opts.photons + 1;
     // held: the micromotion, the state and, on the way, the Fourier
     // components of the modes; kept besides: the occupations at the
@@ -237,206 +185,15 @@ pub fn floquet_green(
             Expr::new(Complex::ONE, vec![Elem::Annihilate(*id)]).assemble(space, &all, &all, 0.0)
         })
         .collect::<Result<_, Error>>()?;
-    let ohm = TAU / period;
-    let indices: Vec<i64> = (-(opts.photons as i64)..=(opts.photons as i64)).collect();
-
-    // the period-averaged energy of every Floquet state
-    let mut averages = vec![0.0_f64; dim];
-    drive.walk(&found.states, |_, x, m| {
-        let y = m.matmul(x);
-        for (a, average) in averages.iter_mut().enumerate() {
-            let mut sum = Complex::ZERO;
-            for i in 0..dim {
-                sum += x.get(i, a).conj() * y.get(i, a);
-            }
-            *average += sum.re / steps as f64;
-        }
-    })?;
-
-    // the representative closest to the period-averaged energy: where
-    // the search for the dominant component starts; the states of one
-    // multiplet, equal in quasi-energy, start from the same point
-    let mut starts: Vec<f64> = found
-        .energies
-        .iter()
-        .zip(&averages)
-        .map(|(&eps, &average)| eps + ((average - eps) / ohm).round() * ohm)
-        .collect();
-    let mut multiplets = vec![0_usize; dim];
-    for a in 1..dim {
-        multiplets[a] = if found.energies[a] - found.energies[a - 1] <= DEGENERACY * ohm {
-            multiplets[a - 1]
-        } else {
-            multiplets[a - 1] + 1
-        };
-    }
-    // the first state of every multiplet
-    let mut heads: Vec<usize> = Vec::new();
-    for (a, &multiplet) in multiplets.iter().enumerate() {
-        if heads.len() == multiplet {
-            heads.push(a);
-        }
-        starts[a] = starts[heads[multiplet]];
-    }
-    let end = |multiplet: usize| heads.get(multiplet + 1).copied().unwrap_or(dim);
-
-    // the Fourier components of every Floquet mode
-    let mut components: Vec<DenseMat> = (0..count).map(|_| DenseMat::zeros(dim)).collect();
-    drive.walk(&found.states, |k, x, _| {
-        let t = k as f64 * dt;
-        // `e^{i eps^_B t}` and `e^{i n Omega t}`
-        let phase: Vec<Complex> = starts
-            .iter()
-            .map(|&e| Complex::from_polar(1.0, e * t))
-            .collect();
-        let factors: Vec<Complex> = indices
-            .iter()
-            .map(|&n| Complex::from_polar(1.0, n as f64 * ohm * t))
-            .collect();
-        for (b, &phase) in phase.iter().enumerate() {
-            for a in 0..dim {
-                let z = phase * x.get(a, b);
-                for (slot, &factor) in factors.iter().enumerate() {
-                    let held = components[slot].get(a, b);
-                    components[slot].set(a, b, held + factor * z);
-                }
-            }
-        }
-    })?;
-    // the strongest component of every multiplet, and the quasi-energy
-    // that puts it at the order zero
-    let mut norms: Vec<Vec<f64>> = vec![vec![0.0_f64; dim]; count];
-    for (slot, matrix) in components.iter().enumerate() {
-        for (b, norm) in norms[slot].iter_mut().enumerate() {
-            *norm = (0..dim).map(|a| matrix.get(a, b).abs_sqr()).sum();
-        }
-    }
-    let mut energies = vec![0.0_f64; dim];
-    for (m, &head) in heads.iter().enumerate() {
-        let mut best = (0usize, -1.0_f64);
-        for (slot, norm) in norms.iter().enumerate() {
-            let total: f64 = norm[head..end(m)].iter().sum();
-            if total > best.1 {
-                best = (slot, total);
-            }
-        }
-        if count >= 3 && (best.0 == 0 || best.0 + 1 == count) {
-            return Err(Error::InvalidInput(format!(
-                "{CALLER}: the dominant Fourier component of the Floquet states of the quasi-energy {} lies at the edge of the {} photons resolved: enlarge them",
-                found.energies[head], opts.photons
-            )));
-        }
-        energies[head..end(m)].fill(starts[head] + indices[best.0] as f64 * ohm);
-    }
-
-    // the state over the Floquet states, `rho_{AA'} = <u_A| rho |u_A'>`,
-    // block diagonal over the multiplets
-    let mut density = DenseMat::zeros(dim);
-    match state {
-        FloquetState::Prepared { h0, beta } => {
-            let (levels, vectors) = eigh(&h0.assemble(space, &all, &all, 0.0)?)?;
-            let lowest = levels.iter().cloned().fold(f64::INFINITY, f64::min);
-            // `[l, A]` is `<l|u_A>`
-            let overlaps = vectors.adjoint().matmul(&found.states);
-            for (a, &multiplet) in multiplets.iter().enumerate() {
-                for b in heads[multiplet]..end(multiplet) {
-                    let mut sum = Complex::ZERO;
-                    for (l, &e) in levels.iter().enumerate() {
-                        sum += Complex::from((-beta * (e - lowest)).exp())
-                            * overlaps.get(l, a).conj()
-                            * overlaps.get(l, b);
-                    }
-                    density.set(a, b, sum);
-                }
-            }
-        }
-        FloquetState::Gibbs { reference, beta } => {
-            let zone: Vec<f64> = found
-                .energies
-                .iter()
-                .map(|&eps| eps + ((reference - eps) / ohm).round() * ohm)
-                .collect();
-            let lowest = zone.iter().cloned().fold(f64::INFINITY, f64::min);
-            for (a, &e) in zone.iter().enumerate() {
-                density.set(a, a, Complex::from((-beta * (e - lowest)).exp()));
-            }
-        }
-        FloquetState::Weights(given) => {
-            let total: f64 = given.iter().sum();
-            for (a, &weight) in given.iter().enumerate() {
-                density.set(a, a, Complex::from(weight / total));
-            }
-        }
-    }
-    let total: f64 = (0..dim).map(|a| density.get(a, a).re).sum();
-    density = density.scaled(Complex::from(1.0 / total));
-    let weights: Vec<f64> = (0..dim).map(|a| density.get(a, a).re).collect();
-    // the pairs of one multiplet of a density not zero
-    let mut pairs: Vec<(usize, usize)> = Vec::new();
-    for (a, &multiplet) in multiplets.iter().enumerate() {
-        for b in heads[multiplet]..end(multiplet) {
-            if density.get(a, b) != Complex::ZERO {
-                pairs.push((a, b));
-            }
-        }
-    }
-
-    // the micromotion and the occupations at the step times
-    let mut micromotion: Vec<Vec<DenseMat>> = ops
-        .iter()
-        .map(|_| (0..count).map(|_| DenseMat::zeros(dim)).collect())
-        .collect();
-    let mut instants: Vec<Vec<f64>> = vec![vec![0.0; steps]; ops.len()];
-    if !ops.is_empty() {
-        drive.walk(&found.states, |k, x, _| {
-            let t = k as f64 * dt;
-            // `e^{i eps~_A t}` and `e^{i n Omega t}`
-            let phase: Vec<Complex> = energies
-                .iter()
-                .map(|&e| Complex::from_polar(1.0, e * t))
-                .collect();
-            let factors: Vec<Complex> = indices
-                .iter()
-                .map(|&n| Complex::from_polar(1.0, n as f64 * ohm * t))
-                .collect();
-            for (a, op) in ops.iter().enumerate() {
-                // `[B, A]` is `<u_B(t)| c |u_A(t)>`
-                let d = x.adjoint().matmul(&op.matmul(x));
-                // the occupation `<c^dag c>(t)>` over the state, the
-                // coherences of a multiplet included
-                let mut occupation = Complex::ZERO;
-                for &(alpha, alpha_prime) in &pairs {
-                    let mut sum = Complex::ZERO;
-                    for beta in 0..dim {
-                        sum += d.get(beta, alpha_prime).conj() * d.get(beta, alpha);
-                    }
-                    occupation += density.get(alpha, alpha_prime) * sum;
-                }
-                instants[a][k] = occupation.re;
-                for (alpha, &phase_a) in phase.iter().enumerate() {
-                    for (beta, &phase_b) in phase.iter().enumerate() {
-                        let m = phase_a * phase_b.conj() * d.get(beta, alpha);
-                        for (slot, &factor) in factors.iter().enumerate() {
-                            let held = micromotion[a][slot].get(beta, alpha);
-                            micromotion[a][slot].set(beta, alpha, held + factor * m);
-                        }
-                    }
-                }
-            }
-        })?;
-    }
-    let scale = 1.0 / steps as f64;
-    for mode in &mut micromotion {
-        for matrix in mode.iter_mut() {
-            *matrix = matrix.scaled(Complex::from(scale));
-        }
-    }
+    let resolved = Modes::resolve(&drive, &found, opts.photons)?;
+    let population = state.population(space, &all, &found, &resolved)?;
+    let motion = micromotion(&drive, &found, &resolved, &population, &ops)?;
     Ok(FloquetGreen {
-        energies,
+        energies: resolved.energies,
         quasi: found.energies,
-        averages,
-        weights,
-        multiplets,
+        averages: resolved.averages,
+        weights: population.weights,
+        multiplets: resolved.multiplets,
         modes,
         photons: opts.photons,
         period,
@@ -444,10 +201,10 @@ pub fn floquet_green(
         residual: found.residual,
         unitarity: found.unitarity,
         steps,
-        micromotion,
-        instants,
-        density,
-        pairs,
+        micromotion: motion.components,
+        instants: motion.instants,
+        density: population.density,
+        pairs: population.pairs,
     })
 }
 
@@ -687,9 +444,10 @@ mod tests {
     use crate::dense::MatrixExt;
     use crate::diagonalization::DiagonalizationOpts;
     use crate::greens::LehmannOpts;
-    use crate::hilbert::Spin;
+    use crate::hilbert::{Factor, Spin};
     use crate::operators::Term;
 
+    use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
     use crate::greens::lehmann_single;
     use crate::realtime::floquet;
@@ -743,6 +501,37 @@ mod tests {
         .expect("Floquet Green function");
         assert_eq!(green.nsteps(), 16);
         assert_eq!(samples.get(), green.nsteps());
+    }
+
+    /// With levels 0 and 1 and Omega = 4, the zone (-4, 0] puts the
+    /// vacuum at 0 and the occupied level at -3. Shifting the zone by
+    /// whole periods must not change their Gibbs weights.
+    #[test]
+    fn gibbs_keeps_the_upper_zone_endpoint() {
+        let space = one_mode();
+        let period = TAU / 4.0;
+        let vacuum = 1.0 / (1.0 + 3.0_f64.exp());
+        for reference in [-2.0, -6.0, 2.0] {
+            let green = floquet_green(
+                &space,
+                |_| Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]),
+                period,
+                period / 16.0,
+                &whole_block(&space),
+                &FloquetState::Gibbs {
+                    reference,
+                    beta: 1.0,
+                },
+                &FloquetGreenOpts::default(),
+            )
+            .expect("Floquet-Gibbs state");
+            assert!(
+                (green.weights[0] - vacuum).abs() < 1e-13,
+                "{reference}: {:?}",
+                green.weights
+            );
+            assert!((green.weights[1] - (1.0 - vacuum)).abs() < 1e-13);
+        }
     }
 
     /// The circular drive
@@ -902,12 +691,15 @@ mod tests {
         /// The quasi-energy of every principal replica in the zone
         /// `(reference - om / 2, reference + om / 2]`.
         fn zone(&self, reference: f64) -> Vec<f64> {
+            let span = self.photons as i64;
+            let (lower, upper) = (reference - self.ohm / 2.0, reference + self.ohm / 2.0);
             self.origins
                 .iter()
                 .map(|&k| {
-                    let eps =
-                        (self.levels[k] + self.ohm / 2.0).rem_euclid(self.ohm) - self.ohm / 2.0;
-                    eps + ((reference - eps) / self.ohm).round() * self.ohm
+                    (-span..=span)
+                        .map(|n| self.levels[k] + n as f64 * self.ohm)
+                        .find(|&e| lower < e && e <= upper)
+                        .expect("a Sambe replica in the zone")
                 })
                 .collect()
         }
@@ -1268,8 +1060,7 @@ mod tests {
             levels.sort_by(f64::total_cmp);
             levels
         };
-        let ohm = TAU / 1.7;
-        let fold = |e: f64| (e + ohm / 2.0).rem_euclid(ohm) - ohm / 2.0;
+        // All levels of this dimer lie in the first zone.
         let green = floquet_green(
             &space,
             |_| h0.clone(),
@@ -1286,7 +1077,7 @@ mod tests {
             .map(|&q| {
                 let exact = levels
                     .iter()
-                    .find(|e| (fold(**e) - q).abs() <= 1e-7)
+                    .find(|e| (**e - q).abs() <= 1e-7)
                     .expect("the level of the quasi-energy");
                 (-beta * (exact - levels[0])).exp()
             })

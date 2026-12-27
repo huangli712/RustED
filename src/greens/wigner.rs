@@ -66,7 +66,7 @@ impl WignerWindow {
     /// The window on the support `[0, tau_max]`, or the reason it is not
     /// defined there.
     fn check(self, tau_max: f64) -> Result<(), Error> {
-        let refuse = |what: &str| Error::InvalidInput(format!("Wigner::new: {what}"));
+        let refuse = |what: &str| Error::InvalidInput(format!("WignerTransform::new: {what}"));
         match self {
             WignerWindow::Rectangular => Ok(()),
             WignerWindow::Gaussian { sigma } if sigma.is_finite() && sigma > 0.0 => Ok(()),
@@ -97,7 +97,7 @@ impl WignerWindow {
 /// exchanged for `tau < 0`. Both take the trapezoid rule of the step
 /// `2 dt`, half a weight at the ends, under the same even window.
 #[derive(Clone, Debug)]
-pub struct Wigner<'a> {
+pub struct WignerTransform<'a> {
     /// The evolution.
     evolution: &'a OperatorEvolution,
 
@@ -111,7 +111,7 @@ pub struct Wigner<'a> {
     window: WignerWindow,
 }
 
-impl<'a> Wigner<'a> {
+impl<'a> WignerTransform<'a> {
     /// The transform of the tracked `mode` of the `evolution` over the
     /// differences `[0, 2 k_max dt]` under the `window`.
     ///
@@ -124,8 +124,8 @@ impl<'a> Wigner<'a> {
         mode: FactorId,
         k_max: usize,
         window: WignerWindow,
-    ) -> Result<Wigner<'a>, Error> {
-        let refuse = |what: String| Error::InvalidInput(format!("Wigner::new: {what}"));
+    ) -> Result<WignerTransform<'a>, Error> {
+        let refuse = |what: String| Error::InvalidInput(format!("WignerTransform::new: {what}"));
         if k_max == 0 {
             return Err(refuse("at least one step of difference".to_owned()));
         }
@@ -140,7 +140,7 @@ impl<'a> Wigner<'a> {
         evolution.greens_ret(mode, k_max, k_max)?;
         let tau_max = 2.0 * k_max as f64 * evolution.dt();
         window.check(tau_max)?;
-        Ok(Wigner {
+        Ok(WignerTransform {
             evolution,
             mode,
             k_max,
@@ -182,7 +182,7 @@ impl<'a> Wigner<'a> {
     fn resolve(&self, omega: &[f64]) -> Result<(Vec<Vec<f64>>, Lesser), Error> {
         if omega.iter().any(|w| !w.is_finite()) {
             return Err(Error::InvalidInput(
-                "Wigner: a frequency is not finite".to_owned(),
+                "WignerTransform: a frequency is not finite".to_owned(),
             ));
         }
         let (evolution, mode) = (self.evolution, self.mode);
@@ -228,7 +228,7 @@ impl<'a> Wigner<'a> {
 
     /// `A^W(T_j, omega) = -(1 / pi) Im int_0^inf e^{i omega tau}
     /// G^{R,W}(T_j, tau) g(tau) dtau`, the rows the central times of
-    /// `Wigner::times`: the spectral function smeared by the kernel
+    /// `WignerTransform::times`: the spectral function smeared by the kernel
     /// `A^g` of the discrete window, `A^W = sum_l A_l A^g(omega - E_l)`
     /// on a stationary state.
     ///
@@ -245,7 +245,7 @@ impl<'a> Wigner<'a> {
     /// pole, the Fermi function at the pole alone.
     ///
     /// # Errors
-    /// Returns the errors of `Wigner::spectral_function`.
+    /// Returns the errors of `WignerTransform::spectral_function`.
     pub fn distribution(&self, omega: &[f64]) -> Result<Vec<Vec<f64>>, Error> {
         let (spectral, lesser) = self.resolve(omega)?;
         Ok(spectral
@@ -459,7 +459,7 @@ mod tests {
         assert!(poles.len() >= 3, "{poles:?}");
         let omega: Vec<f64> = (-120..=120).map(|k| 0.05 * k as f64).collect();
         for kind in WINDOWS {
-            let wigner = Wigner::new(&evolution, mode, k_max, kind).expect("wigner");
+            let wigner = WignerTransform::new(&evolution, mode, k_max, kind).expect("wigner");
             let (step, tau_max) = (wigner.tau_step(), wigner.tau_max());
             let found = wigner.spectral_function(&omega).expect("spectral function");
             let worst = found
@@ -483,7 +483,7 @@ mod tests {
         let eps = 4f64.ln() / beta;
         let (nt, dt, k_max) = (120, 0.05, 20);
         let evolution = quench(&h, &h, nt, dt, beta, &space, mode);
-        let wigner = Wigner::new(
+        let wigner = WignerTransform::new(
             &evolution,
             mode,
             k_max,
@@ -532,7 +532,7 @@ mod tests {
         ];
         let omega: Vec<f64> = (-200..=200).map(|k| 0.3 + 0.02 * k as f64).collect();
         for kind in WINDOWS {
-            let wigner = Wigner::new(&evolution, mode, k_max, kind).expect("wigner");
+            let wigner = WignerTransform::new(&evolution, mode, k_max, kind).expect("wigner");
             let (step, tau_max) = (wigner.tau_step(), wigner.tau_max());
             let spectral = wigner.spectral_function(&omega).expect("spectral function");
             let found = wigner.distribution(&omega).expect("distribution");
@@ -565,7 +565,7 @@ mod tests {
         let (step, count) = (0.01, 6001);
         let omega: Vec<f64> = (0..count).map(|k| (k as f64 - 3000.0) * step).collect();
         for kind in [WINDOWS[1], WINDOWS[2]] {
-            let wigner = Wigner::new(&evolution, mode, k_max, kind).expect("wigner");
+            let wigner = WignerTransform::new(&evolution, mode, k_max, kind).expect("wigner");
             let found = wigner.spectral_function(&omega).expect("spectral function");
             for row in &found {
                 let sum: f64 = row.iter().sum::<f64>() - 0.5 * (row[0] + row[count - 1]);
@@ -589,7 +589,7 @@ mod tests {
         let drifts = |h0: &Expr, h1: &Expr, space: &Space| {
             let mode = FactorId::new(0);
             let evolution = quench(h0, h1, nt, dt, beta, space, mode);
-            let wigner = Wigner::new(
+            let wigner = WignerTransform::new(
                 &evolution,
                 mode,
                 k_max,
@@ -651,7 +651,7 @@ mod tests {
         )
         .expect("evolution");
         let kind = WignerWindow::Gaussian { sigma: 0.3 };
-        let wigner = Wigner::new(&evolution, mode, k_max, kind).expect("wigner");
+        let wigner = WignerTransform::new(&evolution, mode, k_max, kind).expect("wigner");
         let (h, tau_max) = (wigner.tau_step(), wigner.tau_max());
         let omega: Vec<f64> = (-100..=100).map(|k| 0.05 * k as f64).collect();
         let spectral = wigner.spectral_function(&omega).expect("spectral function");
@@ -701,13 +701,19 @@ mod tests {
     fn the_impossible_windows_are_refused() {
         let (space, h, mode) = quarter_level(5.0);
         let evolution = quench(&h, &h, 40, 0.05, 5.0, &space, mode);
-        assert!(Wigner::new(&evolution, mode, 0, WignerWindow::Rectangular).is_err());
-        assert!(Wigner::new(&evolution, mode, 21, WignerWindow::Rectangular).is_err());
-        assert!(Wigner::new(&evolution, mode, 20, WignerWindow::Rectangular).is_ok());
-        assert!(Wigner::new(&evolution, FactorId::new(7), 10, WignerWindow::Rectangular).is_err());
-        assert!(Wigner::new(&evolution, mode, 10, WignerWindow::Gaussian { sigma: 0.0 }).is_err());
+        assert!(WignerTransform::new(&evolution, mode, 0, WignerWindow::Rectangular).is_err());
+        assert!(WignerTransform::new(&evolution, mode, 21, WignerWindow::Rectangular).is_err());
+        assert!(WignerTransform::new(&evolution, mode, 20, WignerWindow::Rectangular).is_ok());
         assert!(
-            Wigner::new(
+            WignerTransform::new(&evolution, FactorId::new(7), 10, WignerWindow::Rectangular)
+                .is_err()
+        );
+        assert!(
+            WignerTransform::new(&evolution, mode, 10, WignerWindow::Gaussian { sigma: 0.0 })
+                .is_err()
+        );
+        assert!(
+            WignerTransform::new(
                 &evolution,
                 mode,
                 10,
@@ -717,7 +723,7 @@ mod tests {
         );
         // `tau_max = 2 * 10 * 0.05 = 1`
         assert!(
-            Wigner::new(
+            WignerTransform::new(
                 &evolution,
                 mode,
                 10,
@@ -726,7 +732,7 @@ mod tests {
             .is_err()
         );
         assert!(
-            Wigner::new(
+            WignerTransform::new(
                 &evolution,
                 mode,
                 10,
@@ -735,7 +741,7 @@ mod tests {
             .is_err()
         );
         assert!(
-            Wigner::new(
+            WignerTransform::new(
                 &evolution,
                 mode,
                 10,

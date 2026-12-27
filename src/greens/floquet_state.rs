@@ -6,10 +6,21 @@
 //           driven Hamiltonian and the options of its Green's function
 //
 
-use crate::hilbert::FactorId;
+use fir::complex::Complex;
+use fir::linalg::DenseMat;
+
+use crate::dense::MatrixExt;
+use crate::error::Error;
+use crate::greens::floquet_modes::Modes;
+use crate::hilbert::{FactorId, Sector, Space};
 use crate::operators::Expr;
+use crate::realtime::FloquetSpectrum;
 
 use crate::budget::DENSE_BUDGET;
+use crate::greens::floquet_modes::CALLER;
+
+use crate::dense::eigh;
+use crate::realtime::folded;
 
 /// The stationary state the Green's function of a driven Hamiltonian is
 /// taken in: the weights over the Floquet states, which the stroboscopic
@@ -44,6 +55,133 @@ pub enum FloquetState {
     /// The weights over the Floquet states, in the order of the
     /// quasi-energies of `FloquetGreen::quasi`, scaled to the sum one.
     Weights(Vec<f64>),
+}
+
+/// The normalized state in the Floquet basis, its diagonal and the pairs
+/// of states with a nonzero density within each multiplet.
+pub(super) struct Population {
+    pub(super) density: DenseMat,
+    pub(super) weights: Vec<f64>,
+    pub(super) pairs: Vec<(usize, usize)>,
+}
+
+impl FloquetState {
+    /// Check the state before sampling the drive.
+    pub(super) fn check(&self) -> Result<(), Error> {
+        let inverse_temperature = |beta: &f64| -> Result<(), Error> {
+            if !beta.is_finite() || *beta < 0.0 {
+                return Err(Error::InvalidInput(format!(
+                    "{CALLER}: the inverse temperature must be finite and non-negative, got {beta}"
+                )));
+            }
+            Ok(())
+        };
+        match self {
+            Self::Prepared { beta, .. } => inverse_temperature(beta)?,
+            Self::Gibbs { reference, beta } => {
+                inverse_temperature(beta)?;
+                if !reference.is_finite() {
+                    return Err(Error::InvalidInput(format!(
+                        "{CALLER}: the reference energy must be finite, got {reference}"
+                    )));
+                }
+            }
+            Self::Weights(given) => {
+                for weight in given {
+                    if !weight.is_finite() || *weight < 0.0 {
+                        return Err(Error::InvalidInput(format!(
+                            "{CALLER}: every weight must be finite and non-negative, got {weight}"
+                        )));
+                    }
+                }
+                let total: f64 = given.iter().sum();
+                if !total.is_finite() || total <= 0.0 {
+                    return Err(Error::InvalidInput(format!(
+                        "{CALLER}: the weights must sum to a positive number, got {total}"
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Check the number of weights once the spectrum is known.
+    pub(super) fn check_count(&self, dim: usize) -> Result<(), Error> {
+        if let Self::Weights(given) = self
+            && given.len() != dim
+        {
+            return Err(Error::InvalidInput(format!(
+                "{CALLER}: {} weights for {dim} Floquet states",
+                given.len()
+            )));
+        }
+        Ok(())
+    }
+
+    /// The state `rho_{AA'} = <u_A| rho |u_A'>`, block diagonal over the multiplets.
+    pub(super) fn population(
+        &self,
+        space: &Space,
+        all: &Sector,
+        found: &FloquetSpectrum,
+        modes: &Modes,
+    ) -> Result<Population, Error> {
+        let dim = found.states.nrows();
+        let mut density = DenseMat::zeros(dim);
+        match self {
+            Self::Prepared { h0, beta } => {
+                let (levels, vectors) = eigh(&h0.assemble(space, all, all, 0.0)?)?;
+                let lowest = levels.iter().cloned().fold(f64::INFINITY, f64::min);
+                // `[l, A]` is `<l|u_A>`
+                let overlaps = vectors.adjoint().matmul(&found.states);
+                for (a, &multiplet) in modes.multiplets.iter().enumerate() {
+                    for b in modes.members(multiplet) {
+                        let mut sum = Complex::ZERO;
+                        for (l, &e) in levels.iter().enumerate() {
+                            sum += Complex::from((-beta * (e - lowest)).exp())
+                                * overlaps.get(l, a).conj()
+                                * overlaps.get(l, b);
+                        }
+                        density.set(a, b, sum);
+                    }
+                }
+            }
+            Self::Gibbs { reference, beta } => {
+                // The common reference cancels in the Boltzmann factors.
+                let zone: Vec<f64> = found
+                    .energies
+                    .iter()
+                    .map(|&eps| folded(eps - reference, modes.ohm))
+                    .collect();
+                let lowest = zone.iter().cloned().fold(f64::INFINITY, f64::min);
+                for (a, &e) in zone.iter().enumerate() {
+                    density.set(a, a, Complex::from((-beta * (e - lowest)).exp()));
+                }
+            }
+            Self::Weights(given) => {
+                let total: f64 = given.iter().sum();
+                for (a, &weight) in given.iter().enumerate() {
+                    density.set(a, a, Complex::from(weight / total));
+                }
+            }
+        }
+        let total: f64 = (0..dim).map(|a| density.get(a, a).re).sum();
+        density = density.scaled(Complex::from(1.0 / total));
+        let weights = (0..dim).map(|a| density.get(a, a).re).collect();
+        let mut pairs = Vec::new();
+        for (a, &multiplet) in modes.multiplets.iter().enumerate() {
+            for b in modes.members(multiplet) {
+                if density.get(a, b) != Complex::ZERO {
+                    pairs.push((a, b));
+                }
+            }
+        }
+        Ok(Population {
+            density,
+            weights,
+            pairs,
+        })
+    }
 }
 
 /// The options of the Floquet Green's function.

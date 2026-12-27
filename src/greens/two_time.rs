@@ -216,8 +216,8 @@ impl GreenEvolution {
 ///
 /// # Errors
 ///
-/// Returns `Error::InvalidInput` for no mode, and the errors of
-/// `evolve_two_time`.
+/// Returns `Error::InvalidInput` for no mode or a mode that is not a
+/// fermion, and the errors of `evolve_two_time`.
 #[allow(clippy::too_many_arguments)]
 pub fn evolve_greens(
     space: &Space,
@@ -233,6 +233,9 @@ pub fn evolve_greens(
         return Err(Error::InvalidInput(
             "evolve_greens: at least one mode is needed".to_owned(),
         ));
+    }
+    for &mode in modes {
+        space.check_fermion(mode, "evolve_greens")?;
     }
     let annihilate: Vec<Expr> = modes
         .iter()
@@ -259,4 +262,46 @@ pub fn evolve_greens(
         evolution,
         modes: modes.to_vec(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::hilbert::{Factor, Sector};
+
+    #[test]
+    fn boson_pairs_are_correlators_but_not_fermion_greens() {
+        let space = Space::new(vec![Factor::Boson {
+            site: 0,
+            orbital: 0,
+            n_max: 2,
+        }])
+        .expect("space");
+        let blocks = [BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"))];
+        let mode = FactorId::new(0);
+        let steps = [Expr::new(Complex::ONE, vec![Elem::Number(mode)])];
+        let start = TwoTimeStart::States(vec![(
+            1.0,
+            vec![Complex::ONE, Complex::ZERO, Complex::ZERO],
+        )]);
+        let opts = TwoTimeOpts::default();
+        let b = Expr::new(Complex::ONE, vec![Elem::Annihilate(mode)]);
+        let pairs = [TwoTimePair {
+            x: &b,
+            y: &b.dagger(),
+        }];
+        let evolution = evolve_two_time(&space, &steps, &blocks, &start, &pairs, 0.1, 1, &opts)
+            .expect("boson correlator");
+        assert_eq!(
+            evolution.correlator(0, 0, 0).expect("b b^dag").mean,
+            Complex::ONE
+        );
+        for id in [mode, FactorId::new(1)] {
+            assert!(matches!(
+                evolve_greens(&space, &steps, &blocks, &start, &[id], 0.1, 1, &opts),
+                Err(Error::InvalidInput(message)) if message == format!("evolve_greens: the mode {} is not a fermion", id.index())
+            ));
+        }
+    }
 }

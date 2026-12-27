@@ -35,7 +35,7 @@ pub struct LehmannTerms {
     pub(super) z_shift: f64,
 
     /// The rows, in the traversal order of the representation.
-    pub(super) rows: Vec<Row>,
+    pub(super) rows: Vec<LehmannRow>,
 
     /// Number of terms before the approximations.
     pub(super) original: usize,
@@ -200,7 +200,7 @@ impl LehmannTerms {
 
 /// The terms of one target eigenstate with its weight.
 #[derive(Clone, Debug)]
-pub(super) struct Row {
+pub(super) struct LehmannRow {
     /// Shifted energy `E_m - E_min` of the target eigenstate.
     pub(super) em: f64,
 
@@ -212,14 +212,14 @@ pub(super) struct Row {
     pub(super) masked: bool,
 
     /// One term per source eigenstate.
-    pub(super) terms: Vec<Term>,
+    pub(super) terms: Vec<LehmannPole>,
 }
 
 /// The term `c exp(-(beta - tau) (E_m - E_min)) exp(-tau (E_n -
 /// E_min))` of the imaginary-time Green's function, a pole at
 /// `E_n - E_m`.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Term {
+pub(super) struct LehmannPole {
     /// Shifted energy `E_n - E_min` of the source eigenstate.
     pub(super) en: f64,
 

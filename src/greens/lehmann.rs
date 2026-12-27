@@ -13,7 +13,7 @@ use fir::linalg::DenseMat;
 use fir::parallel::{available_threads, map_indices};
 
 use crate::error::Error;
-use crate::hilbert::{Factor, FactorId, Space};
+use crate::hilbert::{FactorId, Space};
 
 use crate::budget::DENSE_BUDGET;
 
@@ -88,28 +88,18 @@ pub(super) fn index_channels(
     requested: &[(FactorId, FactorId)],
 ) -> Result<IndexedChannels, Error> {
     let mut modes: Vec<FactorId> = Vec::new();
-    for (a, b) in requested {
-        for id in [*a, *b] {
-            // the representation is fermionic: its Matsubara transform
-            // and its time ordering are those of the fermions
-            if id.index() >= space.n_factors()
-                || !matches!(space.factor(id), Factor::Fermion { .. })
-            {
-                return Err(Error::InvalidInput(format!(
-                    "{caller}: the mode {} is not a fermion",
-                    id.index()
-                )));
-            }
-            if !modes.contains(&id) {
-                modes.push(id);
-            }
-        }
+    // Index each fermion at first use, keeping the requested channel order.
+    let mut index = |id| -> Result<usize, Error> {
+        space.check_fermion(id, caller)?;
+        Ok(modes.iter().position(|&m| m == id).unwrap_or_else(|| {
+            modes.push(id);
+            modes.len() - 1
+        }))
+    };
+    let mut channels = Vec::with_capacity(requested.len());
+    for &(a, b) in requested {
+        channels.push((index(a)?, index(b)?));
     }
-    let index = |id: FactorId| modes.iter().position(|m| *m == id).expect("a listed mode");
-    let channels: Vec<(usize, usize)> = requested
-        .iter()
-        .map(|(a, b)| (index(*a), index(*b)))
-        .collect();
     Ok((modes, channels))
 }
 
