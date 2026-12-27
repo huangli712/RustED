@@ -134,7 +134,7 @@ mod tests {
     use fir::math::max_abs_diff_real;
 
     use crate::blocks::{BlockBasis, Projection};
-    use crate::diagonalization::DiagOpts;
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, Sector};
 
     use super::super::hubbard::hubbard_lattice;
@@ -161,7 +161,7 @@ mod tests {
             &model.hamiltonian,
             &model.space,
             &[basis],
-            &DiagOpts::default(),
+            &DiagonalizationOpts::default(),
         )
         .expect("diagonalize")
         .blocks()[0]

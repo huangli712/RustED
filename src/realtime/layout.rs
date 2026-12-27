@@ -1,9 +1,9 @@
 //
 // Project : RustED (风荷)
-// File    : src/realtime/kernel.rs
+// File    : src/realtime/layout.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the block structure of a space and the checks of the operator
-//           blocks
+// Purpose : the layout of the blocks of a space and checks of the
+//           operator matrices
 //
 
 use std::sync::OnceLock;

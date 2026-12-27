@@ -19,17 +19,16 @@ mod local;
 mod model;
 mod spin_boson;
 mod tj;
-mod types;
 
-pub use heisenberg::{Exchange, Heisenberg};
+pub use heisenberg::{Heisenberg, ShellExchange};
 pub use hopping::Hopping;
+pub use impurity::{BathCoupling, PhononCoupling, PhononSpec};
 pub use kanamori::KanamoriParams;
 pub use kondo::Kondo;
 pub use lattice::{Bond, Lattice};
 pub use local::LocalHamiltonian;
 pub use model::Model;
 pub use spin_boson::SpinBoson;
-pub use types::{BathCoupling, PhononCoupling, PhononSpec};
 
 pub use heisenberg::{heisenberg_lattice, heisenberg_model};
 pub use holstein::holstein_cluster;

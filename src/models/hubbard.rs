@@ -209,7 +209,7 @@ mod tests {
     use fir::math::max_abs_diff_real;
 
     use crate::blocks::BlockBasis;
-    use crate::diagonalization::DiagOpts;
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, Sector};
 
     use super::super::tj::tj_lattice;
@@ -223,7 +223,7 @@ mod tests {
             &model.hamiltonian,
             &model.space,
             &[BlockBasis::Fock(sector)],
-            &DiagOpts::default(),
+            &DiagonalizationOpts::default(),
         )
         .expect("diagonalize")
         .blocks()[0]

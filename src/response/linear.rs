@@ -59,7 +59,7 @@ struct Part {
 /// is the retarded Green's function of
 /// `SingleParticleGreen::spectral_function`.
 #[derive(Clone, Debug)]
-pub struct Response {
+pub struct LinearResponse {
     /// The shifted partition function.
     z_shift: f64,
 
@@ -71,7 +71,7 @@ pub struct Response {
     parts: Vec<Part>,
 }
 
-impl Response {
+impl LinearResponse {
     /// `<<A; B>>^R(omega + i eta)` on the `omega`, the sum over the
     /// pairs of eigenstates.
     ///
@@ -110,7 +110,7 @@ impl Response {
     /// `omega`.
     ///
     /// # Errors
-    /// Returns the errors of `Response::retarded`.
+    /// Returns the errors of `LinearResponse::retarded`.
     pub fn spectral_function(&self, omega: &[f64], eta: f64) -> Result<Vec<f64>, Error> {
         Ok(self
             .retarded(omega, eta)?
@@ -136,7 +136,7 @@ impl Response {
     /// to `m` through `B`.
     ///
     /// # Errors
-    /// Returns the errors of `Response::absorption`.
+    /// Returns the errors of `LinearResponse::absorption`.
     pub fn emission(&self, omega: &[f64], broadening: Broadening) -> Result<Vec<f64>, Error> {
         self.spectrum(omega, broadening, false)
     }
@@ -193,7 +193,7 @@ impl Response {
 /// Returns `Error::InvalidInput` for operators that are not all even or
 /// all odd in the fermionic ladder operators, both of the same parity,
 /// and the errors of `Diagonalized::connect`.
-pub fn response(state: &ThermalState, a: &Expr, b: &Expr) -> Result<Response, Error> {
+pub fn response(state: &ThermalState, a: &Expr, b: &Expr) -> Result<LinearResponse, Error> {
     let diag = state.diagonalized();
     let odd = match (oddness(&diag.space, a), oddness(&diag.space, b)) {
         (Some(first), Some(second)) if first == second => first,
@@ -247,7 +247,7 @@ pub fn response(state: &ThermalState, a: &Expr, b: &Expr) -> Result<Response, Er
             });
         }
     }
-    Ok(Response {
+    Ok(LinearResponse {
         z_shift: state.shifted_partition_function(),
         anticommutator: odd,
         parts,
@@ -271,7 +271,7 @@ fn squares(y: &DenseMat, rows: usize, cols: usize) -> DenseMat {
 fn width(value: f64, what: &str) -> Result<f64, Error> {
     if !value.is_finite() || value <= 0.0 {
         return Err(Error::InvalidInput(format!(
-            "Response: {what} must be finite and positive, got {value}"
+            "LinearResponse: {what} must be finite and positive, got {value}"
         )));
     }
     Ok(value)
@@ -281,7 +281,7 @@ fn width(value: f64, what: &str) -> Result<f64, Error> {
 fn frequencies(omega: &[f64]) -> Result<(), Error> {
     if omega.iter().any(|w| !w.is_finite()) {
         return Err(Error::InvalidInput(
-            "Response: a frequency is not finite".to_owned(),
+            "LinearResponse: a frequency is not finite".to_owned(),
         ));
     }
     Ok(())
@@ -297,13 +297,13 @@ mod tests {
 
     use crate::blocks::BlockBasis;
     use crate::dense::MatrixExt;
-    use crate::diagonalization::DiagOpts;
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::greens::LehmannOpts;
     use crate::hilbert::{Charge, Factor, FactorId, Sector, Space};
-    use crate::models::{Exchange, Hopping, Lattice};
+    use crate::models::{Hopping, Lattice, ShellExchange};
     use crate::operators::Elem;
     use crate::thermal::ThermalState;
-    use crate::transport::TransportOpts;
+    use crate::transport::ConductivityOpts;
 
     use crate::dense::eigh;
     use crate::diagonalization::{diagonalize, diagonalize_thermal};
@@ -809,18 +809,18 @@ mod tests {
         // the states kept: the lowest ones up to a gap of the spectrum,
         // so that no multiplet is cut by the limit
         let diagonalized =
-            diagonalize(h, space, &blocks, &DiagOpts::default()).expect("diagonalize");
+            diagonalize(h, space, &blocks, &DiagonalizationOpts::default()).expect("diagonalize");
         let e: Vec<f64> = diagonalized.blocks()[0].evals.clone();
         let cut = (5..e.len())
             .find(|&k| e[k] - e[k - 1] > 0.1)
             .expect("a gap of the spectrum");
-        let opts = TransportOpts {
+        let opts = ConductivityOpts {
             beta: Some(beta),
             degeneracy,
             broadening: width,
             cutoff: 0.0,
             max_states: cut,
-            ..TransportOpts::default()
+            ..ConductivityOpts::default()
         };
         let omega: Vec<f64> = (-48..=48).map(|n| 0.25 * n as f64).collect();
         let found =
@@ -982,7 +982,7 @@ mod tests {
     #[test]
     fn the_first_order_response_function_is_the_retarded_response() {
         let lattice = Lattice::chain(8, false).expect("the chain");
-        let exchange = Exchange {
+        let exchange = ShellExchange {
             j: vec![1.0],
             delta: vec![1.0],
             dm: vec![0.0],
@@ -1003,7 +1003,7 @@ mod tests {
             &model.hamiltonian,
             &model.space,
             &blocks,
-            &DiagOpts::default(),
+            &DiagonalizationOpts::default(),
         )
         .expect("the diagonalization");
         let state = ThermalState::new(diag, 3.0).expect("the thermal state");

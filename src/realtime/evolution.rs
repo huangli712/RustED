@@ -17,17 +17,17 @@ use crate::error::Error;
 use crate::hilbert::{FactorId, Sector, Space};
 use crate::operators::{Elem, Expr};
 use crate::realtime::history::{History, Stored};
-use crate::realtime::kernel::Layout;
+use crate::realtime::layout::Layout;
 use crate::realtime::lift::Lift;
-use crate::realtime::material::{self, Material};
-use crate::realtime::request::{EvolutionOpts, TrackSpec};
+use crate::realtime::preparation::{self, PreparedEvolution};
+use crate::realtime::request::{OperatorEvolutionOpts, TrackSpec};
 use crate::realtime::steps::{Carrier, Propagator, Step, Steps};
 
 use crate::budget::ensure;
 use crate::dense::eigh;
 use crate::realtime::history::two_time;
-use crate::realtime::kernel::check_finite;
-use crate::realtime::material::check_time;
+use crate::realtime::layout::check_finite;
+use crate::realtime::preparation::check_time;
 use crate::realtime::steps::{carried, propagator};
 
 /// The piecewise-constant evolution `h_steps[k]` of the thermal state
@@ -103,7 +103,7 @@ impl OperatorEvolution {
         space: &Space,
         blocks: &[BlockBasis],
         tracked: TrackSpec<Expr>,
-        opts: &EvolutionOpts,
+        opts: &OperatorEvolutionOpts,
     ) -> Result<OperatorEvolution, Error> {
         let steps: Vec<Expr> = std::iter::repeat_n(h1.clone(), nt).collect();
         Self::piecewise(h0, &steps, space, blocks, tracked, opts)
@@ -149,7 +149,7 @@ impl OperatorEvolution {
         space: &Space,
         blocks: &[BlockBasis],
         tracked: TrackSpec<Expr>,
-        opts: &EvolutionOpts,
+        opts: &OperatorEvolutionOpts,
     ) -> Result<OperatorEvolution, Error> {
         Self::strided(h0, h_steps, space, blocks, tracked, opts, 1)
     }
@@ -171,7 +171,7 @@ impl OperatorEvolution {
         space: &Space,
         blocks: &[BlockBasis],
         tracked: TrackSpec<Expr>,
-        opts: &EvolutionOpts,
+        opts: &OperatorEvolutionOpts,
         stride: usize,
     ) -> Result<OperatorEvolution, Error> {
         check_time(opts, h_steps.len())?;
@@ -188,7 +188,7 @@ impl OperatorEvolution {
             .map(|&mode| Expr::new(Complex::ONE, vec![Elem::Annihilate(mode)]))
             .collect();
         let operators: Vec<&Expr> = modes.iter().chain(tracked.observables).collect();
-        // the materials of the two readings hold steps of different types
+        // the two preparations produce steps of different types
         if layout.fock() {
             // the matrices on the union of the blocks, an operator leaving
             // the union refused
@@ -208,20 +208,20 @@ impl OperatorEvolution {
                 .iter()
                 .map(|expr| on(expr, 0.0, "a tracked operator"))
                 .collect::<Result<_, Error>>()?;
-            let material = material::dense(
+            let prepared = preparation::dense(
                 &first,
                 operators,
                 h_steps.len(),
                 |k| on(&h_steps[k], k as f64 * opts.dt, "a step Hamiltonian"),
                 &layout,
             )?;
-            Self::evolve(&layout, material, tracked.modes, opts, true, stride)
+            Self::evolve(&layout, prepared, tracked.modes, opts, true, stride)
         } else {
             let lift = Lift::new(space, &layout)?;
-            let material = material::projected(
+            let prepared = preparation::projected(
                 h0, h_steps, &operators, space, &union, &layout, &lift, opts.dt,
             )?;
-            Self::evolve(&layout, material, tracked.modes, opts, true, stride)
+            Self::evolve(&layout, prepared, tracked.modes, opts, true, stride)
         }
     }
 
@@ -242,7 +242,7 @@ impl OperatorEvolution {
         h_steps: &[DenseMat],
         space: &Space,
         tracked: TrackSpec<DenseMat>,
-        opts: &EvolutionOpts,
+        opts: &OperatorEvolutionOpts,
     ) -> Result<OperatorEvolution, Error> {
         let step = |k: usize| Ok(h_steps[k].clone());
         Self::matrices(h0, h_steps.len(), step, space, tracked, opts)
@@ -256,16 +256,16 @@ impl OperatorEvolution {
         step: impl FnMut(usize) -> Result<DenseMat, Error>,
         space: &Space,
         tracked: TrackSpec<DenseMat>,
-        opts: &EvolutionOpts,
+        opts: &OperatorEvolutionOpts,
     ) -> Result<OperatorEvolution, Error> {
         check_time(opts, nsteps)?;
         let all = Sector::new(space, &[])?;
         let layout = Layout::new(std::slice::from_ref(&BlockBasis::Fock(all.clone())), space)?;
-        let mut operators = material::operators(space, &all, tracked.modes)?;
+        let mut operators = preparation::operators(space, &all, tracked.modes)?;
         operators.extend(tracked.observables.iter().cloned());
         // the steps enter one at a time: only the distinct ones stay
-        let material = material::dense(h0, operators, nsteps, step, &layout)?;
-        Self::evolve(&layout, material, tracked.modes, opts, true, 1)
+        let prepared = preparation::dense(h0, operators, nsteps, step, &layout)?;
+        Self::evolve(&layout, prepared, tracked.modes, opts, true, 1)
     }
 
     /// `OperatorEvolution::piecewise_matrices` for a quench: `nt` repetitions of
@@ -279,33 +279,33 @@ impl OperatorEvolution {
         nt: usize,
         space: &Space,
         tracked: TrackSpec<DenseMat>,
-        opts: &EvolutionOpts,
+        opts: &OperatorEvolutionOpts,
     ) -> Result<OperatorEvolution, Error> {
         let step = |_| Ok(h1.clone());
         Self::matrices(h0, nt, step, space, tracked, opts)
     }
 
-    /// Build the evolution of the `material` on the `layout`: `direct`
+    /// Evolve the `prepared` inputs on the `layout`: `direct`
     /// enables the direct propagation of the operators on a single
     /// distinct block-diagonal step, and the operators are stored every
     /// `stride` steps, a step of the evolution being `stride` steps of
     /// the kernel.
     fn evolve<F>(
         layout: &Layout,
-        material: Material<F>,
+        prepared: PreparedEvolution<F>,
         modes: &[FactorId],
-        opts: &EvolutionOpts,
+        opts: &OperatorEvolutionOpts,
         direct: bool,
         stride: usize,
     ) -> Result<OperatorEvolution, Error>
     where
         F: FnMut(usize) -> Result<Step, Error>,
     {
-        let Material {
+        let PreparedEvolution {
             h0,
             operators,
             steps,
-        } = material;
+        } = prepared;
         let Steps { nsteps, mut step } = steps;
         // the operators are stored every `stride` steps
         let stored = nsteps / stride;
@@ -575,7 +575,7 @@ mod tests {
 
     use fir::rng::{Rng, Xorshift64};
 
-    use super::super::request::{EvolutionOpts, TrackSpec};
+    use super::super::request::{OperatorEvolutionOpts, TrackSpec};
     use crate::blocks::Projection;
     use crate::dense::MatrixExt;
     use crate::hilbert::{Charge, Factor, Spin};
@@ -700,7 +700,7 @@ mod tests {
             &steps,
             &space,
             tracked,
-            &EvolutionOpts::new(dt, beta),
+            &OperatorEvolutionOpts::new(dt, beta),
         )
         .expect("evolution");
 
@@ -771,7 +771,7 @@ mod tests {
             &steps,
             &space,
             tracked,
-            &EvolutionOpts::new(dt, beta),
+            &OperatorEvolutionOpts::new(dt, beta),
         )
         .expect("evolution");
         let mut w = DenseMat::identity(8);
@@ -858,12 +858,12 @@ mod tests {
         let modes = [FactorId::new(1), FactorId::new(2)];
         let all = Sector::new(&space, &[]).expect("sector");
         let m0 = h.assemble(&space, &all, &all, 0.0).expect("assemble");
-        let operators = material::operators(&space, &all, &modes).expect("operators");
-        let opts = EvolutionOpts::new(dt, beta);
+        let operators = preparation::operators(&space, &all, &modes).expect("operators");
+        let opts = OperatorEvolutionOpts::new(dt, beta);
         let layout =
             Layout::new(std::slice::from_ref(&BlockBasis::Fock(all)), &space).expect("layout");
         let material =
-            material::dense(&m0, operators, nt, |_| Ok(m0.clone()), &layout).expect("material");
+            preparation::dense(&m0, operators, nt, |_| Ok(m0.clone()), &layout).expect("material");
         let cumulative = OperatorEvolution::evolve(&layout, material, &modes, &opts, false, 1)
             .expect("cumulative");
         let tracked = TrackSpec {
@@ -901,7 +901,7 @@ mod tests {
         let other = h.clone() + pair(1, 2) + pair(2, 1);
         let mixing = Expr::new(Complex::from(0.2), vec![Elem::Create(FactorId::new(0))])
             + Expr::new(Complex::from(0.2), vec![Elem::Annihilate(FactorId::new(0))]);
-        let opts = EvolutionOpts::new(dt, beta);
+        let opts = OperatorEvolutionOpts::new(dt, beta);
         let dense = |steps: &[Expr]| -> OperatorEvolution {
             let m0 = h.assemble(&space, &all, &all, 0.0).expect("assemble");
             let steps: Vec<DenseMat> = steps
@@ -956,7 +956,7 @@ mod tests {
             &steps,
             &space,
             tracked,
-            &EvolutionOpts::new(dt, beta),
+            &OperatorEvolutionOpts::new(dt, beta),
         )
         .expect("evolution");
 
@@ -1019,7 +1019,7 @@ mod tests {
             300,
             &space,
             tracked,
-            &EvolutionOpts::new(0.01, 5.0),
+            &OperatorEvolutionOpts::new(0.01, 5.0),
         )
         .expect("evolution");
         let history = 301 * 512 * 512 * size_of::<Complex>();
@@ -1052,9 +1052,9 @@ mod tests {
         let estimate = 5 * 56 * 16 + 4 * 6 * 6 * 16;
         let step = (16 * 16 + 70) * 16;
         let total = estimate + step;
-        let tight = EvolutionOpts {
+        let tight = OperatorEvolutionOpts {
             budget: total - 1,
-            ..EvolutionOpts::new(0.25, 8.0)
+            ..OperatorEvolutionOpts::new(0.25, 8.0)
         };
         let error = OperatorEvolution::quench(&h, &h, 4, &space, &blocks, tracked, &tight)
             .expect_err("over the budget");
@@ -1064,9 +1064,9 @@ mod tests {
                 if requested == total && limit == total - 1
         ));
         // the estimate alone does not cover the step
-        let former = EvolutionOpts {
+        let former = OperatorEvolutionOpts {
             budget: estimate,
-            ..EvolutionOpts::new(0.25, 8.0)
+            ..OperatorEvolutionOpts::new(0.25, 8.0)
         };
         let error = OperatorEvolution::quench(&h, &h, 4, &space, &blocks, tracked, &former)
             .expect_err("the step is over the budget");
@@ -1075,9 +1075,9 @@ mod tests {
             Error::CapacityExceeded { requested, limit }
                 if requested == total && limit == estimate
         ));
-        let exact = EvolutionOpts {
+        let exact = OperatorEvolutionOpts {
             budget: total,
-            ..EvolutionOpts::new(0.25, 8.0)
+            ..OperatorEvolutionOpts::new(0.25, 8.0)
         };
         let evo = OperatorEvolution::quench(&h, &h, 4, &space, &blocks, tracked, &exact)
             .expect("the estimate and the step fit exactly");
@@ -1107,9 +1107,9 @@ mod tests {
         // matrices, then two steps of two `16 x 16` matrices each
         let estimate = 4 * 16 * 16 * 16 + 4 * 16 * 16 * 16;
         let each = 2 * 16 * 16 * 16;
-        let opts = EvolutionOpts {
+        let opts = OperatorEvolutionOpts {
             budget: estimate + 2 * each,
-            ..EvolutionOpts::new(0.25, 8.0)
+            ..OperatorEvolutionOpts::new(0.25, 8.0)
         };
         OperatorEvolution::piecewise_matrices(
             &m0,
@@ -1138,9 +1138,9 @@ mod tests {
             modes: &modes,
             observables: &[],
         };
-        let tight = EvolutionOpts {
+        let tight = OperatorEvolutionOpts {
             budget: 1024,
-            ..EvolutionOpts::new(0.25, 8.0)
+            ..OperatorEvolutionOpts::new(0.25, 8.0)
         };
         let error = OperatorEvolution::quench(&h, &h, 4, &space, &blocks, tracked, &tight)
             .expect_err("over the budget");
@@ -1152,7 +1152,7 @@ mod tests {
             &space,
             &blocks,
             tracked,
-            &EvolutionOpts::new(0.25, 8.0),
+            &OperatorEvolutionOpts::new(0.25, 8.0),
         )
         .expect("evolution");
         let stored: usize = evo
@@ -1178,7 +1178,7 @@ mod tests {
             modes: &modes,
             observables: &[],
         };
-        let opts = EvolutionOpts::new(0.25, 8.0);
+        let opts = OperatorEvolutionOpts::new(0.25, 8.0);
         let evo = OperatorEvolution::quench(&h, &h, 2, &space, &blocks, tracked, &opts)
             .expect("evolution");
         assert!(evo.greens_gtr(FactorId::new(1), 0, 0).is_err());
@@ -1223,9 +1223,9 @@ mod tests {
 
         let mixed = h.clone() + Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(0))]);
         assert!(OperatorEvolution::quench(&mixed, &h, 2, &space, &blocks, tracked, &opts).is_err());
-        let zero = EvolutionOpts::new(0.0, 8.0);
+        let zero = OperatorEvolutionOpts::new(0.0, 8.0);
         assert!(OperatorEvolution::quench(&h, &h, 2, &space, &blocks, tracked, &zero).is_err());
-        let cold = EvolutionOpts::new(0.25, -1.0);
+        let cold = OperatorEvolutionOpts::new(0.25, -1.0);
         assert!(OperatorEvolution::quench(&h, &h, 2, &space, &blocks, tracked, &cold).is_err());
 
         let bad = DenseMat::zeros(3);
@@ -1249,7 +1249,7 @@ mod tests {
             modes: &modes,
             observables: &[],
         };
-        let opts = EvolutionOpts::new(0.25, 8.0);
+        let opts = OperatorEvolutionOpts::new(0.25, 8.0);
         let fock = OperatorEvolution::quench(&h, &h, 3, &space, &blocks, tracked, &opts)
             .expect("the Fock sectors");
         let projected: Vec<BlockBasis> = blocks
@@ -1300,7 +1300,7 @@ mod tests {
                     .collect(),
             );
         let steps = [h.clone(), pushed, h.clone()];
-        let opts = EvolutionOpts::new(0.2, 5.0);
+        let opts = OperatorEvolutionOpts::new(0.2, 5.0);
         let fock = OperatorEvolution::piecewise(h, &steps, space, &blocks, tracked, &opts)
             .expect("the Fock sectors");
         let resolved = OperatorEvolution::piecewise(h, &steps, space, &momenta, tracked, &opts)
@@ -1338,7 +1338,7 @@ mod tests {
             observables: &observables,
         };
         let (dt, beta, nt) = (0.2, 5.0, 6);
-        let opts = EvolutionOpts::new(dt, beta);
+        let opts = OperatorEvolutionOpts::new(dt, beta);
         let h1 = h.clone() + Expr::new(Complex::from(0.3), vec![Elem::Number(FactorId::new(0))]);
         let evolution = OperatorEvolution::quench(h, &h1, nt, space, &blocks, tracked, &opts)
             .expect("the sector kept alone");
@@ -1395,7 +1395,7 @@ mod tests {
             observables: &observables,
         };
         let (dt, beta, nt) = (0.2, 5.0, 5);
-        let opts = EvolutionOpts::new(dt, beta);
+        let opts = OperatorEvolutionOpts::new(dt, beta);
         let open = Expr::from_terms(vec![
             Term::new(Complex::from(0.4), vec![Elem::Create(FactorId::new(0))]),
             Term::new(Complex::from(0.4), vec![Elem::Annihilate(FactorId::new(0))]),
@@ -1446,7 +1446,7 @@ mod tests {
             modes: &[],
             observables: &[],
         };
-        let opts = EvolutionOpts::new(0.2, 5.0);
+        let opts = OperatorEvolutionOpts::new(0.2, 5.0);
         OperatorEvolution::quench(h, h, 2, space, &momenta, none, &opts)
             .expect("the momentum blocks of the sector");
         let tilted =
@@ -1504,7 +1504,7 @@ mod tests {
             &space,
             &blocks,
             tracked,
-            &EvolutionOpts::new(0.3, 8.0),
+            &OperatorEvolutionOpts::new(0.3, 8.0),
         )
         .expect("three steps");
         let strided = OperatorEvolution::strided(
@@ -1513,7 +1513,7 @@ mod tests {
             &space,
             &blocks,
             tracked,
-            &EvolutionOpts::new(0.1, 8.0),
+            &OperatorEvolutionOpts::new(0.1, 8.0),
             3,
         )
         .expect("the stride `3`");
@@ -1551,7 +1551,7 @@ mod tests {
                 &space,
                 &blocks,
                 tracked,
-                &EvolutionOpts::new(0.1, 8.0),
+                &OperatorEvolutionOpts::new(0.1, 8.0),
                 3
             )
             .expect_err("eight steps")
@@ -1565,7 +1565,7 @@ mod tests {
                 &space,
                 &blocks,
                 tracked,
-                &EvolutionOpts::new(0.1, 8.0),
+                &OperatorEvolutionOpts::new(0.1, 8.0),
                 0
             )
             .expect_err("no stride")
@@ -1605,7 +1605,7 @@ mod tests {
                 modes: std::slice::from_ref(&mode),
                 observables: &[],
             },
-            &EvolutionOpts::new(dt, beta),
+            &OperatorEvolutionOpts::new(dt, beta),
         )
         .expect("evolution");
         (
@@ -1699,7 +1699,7 @@ mod tests {
                 modes: std::slice::from_ref(&mode),
                 observables: &[],
             },
-            &EvolutionOpts::new(dt, beta),
+            &OperatorEvolutionOpts::new(dt, beta),
         )
         .expect("evolution");
         let (e, v) = eigh(&whole(&space, &h)).expect("eigh");

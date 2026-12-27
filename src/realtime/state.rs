@@ -21,12 +21,12 @@ use crate::operators::Expr;
 
 use crate::blocks::check_block;
 use crate::entanglement::{reduced_pure_state, von_neumann_entropy};
-use crate::krylov::exp_iht;
+use crate::realtime::state_step::{advance, step_action};
 use crate::symmetry::check_block_invariance;
 
 /// The options of the evolution of a state.
 #[derive(Clone)]
-pub struct StateOpts {
+pub struct StateEvolutionOpts {
     /// The single-time observables, measured on every recorded step:
     /// operators that stay in the block, a Fock sector or a projection.
     pub observables: Vec<Expr>,
@@ -57,11 +57,11 @@ pub struct StateOpts {
     pub keep_state: bool,
 }
 
-impl Default for StateOpts {
+impl Default for StateEvolutionOpts {
     /// No observable, no subsystem, the state not recorded, the basis
     /// left to the certificate and the tolerance of `exp_iht`.
     fn default() -> Self {
-        StateOpts {
+        StateEvolutionOpts {
             observables: Vec::new(),
             system: None,
             krylov: 0,
@@ -87,7 +87,7 @@ pub struct StateTrajectory {
     pub entropies: Vec<f64>,
 
     /// `states[k]`, the state vector on the recorded step `k`, in the
-    /// basis of the block: empty unless `StateOpts::keep_state` is set.
+    /// basis of the block: empty unless `StateEvolutionOpts::keep_state` is set.
     pub states: Vec<Vec<Complex>>,
 
     /// The largest difference of the norm of the state from that of
@@ -104,7 +104,7 @@ pub struct StateTrajectory {
 const BLOCK_TOLERANCE: f64 = 1e-12;
 
 /// The recording of an evolution on a block.
-struct Run<'a, 'b> {
+struct StateRun<'a, 'b> {
     /// The options of the propagator of a step.
     propagator: PropagatorOpts,
 
@@ -138,7 +138,7 @@ struct Run<'a, 'b> {
     energy_error: f64,
 }
 
-impl<'a, 'b> Run<'a, 'b> {
+impl<'a, 'b> StateRun<'a, 'b> {
     /// The recording on the block `basis` of the observables and of the
     /// subsystem of `opts`.
     ///
@@ -147,14 +147,14 @@ impl<'a, 'b> Run<'a, 'b> {
     fn new(
         space: &Space,
         basis: &'a BlockBasis,
-        opts: &'b StateOpts,
-    ) -> Result<Run<'a, 'b>, Error> {
+        opts: &'b StateEvolutionOpts,
+    ) -> Result<StateRun<'a, 'b>, Error> {
         let observables: Vec<Action<'a>> = opts
             .observables
             .iter()
             .map(|expr| observable(space, expr, basis))
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(Run {
+        Ok(StateRun {
             propagator: PropagatorOpts {
                 krylov: opts.krylov,
                 tolerance: opts.tolerance,
@@ -199,19 +199,6 @@ impl<'a, 'b> Run<'a, 'b> {
         Ok(())
     }
 
-    /// One step of the width `dt` under the Hamiltonian whose action on
-    /// the block is `action`: the state becomes `e^{-iH dt}` applied to
-    /// it.
-    ///
-    /// # Errors
-    /// Returns the errors of `exp_iht` and of the product.
-    fn advance(&mut self, psi: &mut Vec<Complex>, dt: f64, action: &Action) -> Result<(), Error> {
-        let step = exp_iht(psi.len(), |x| action.apply(x), psi, &[dt], &self.propagator)?;
-        *psi = step.vectors.into_iter().next().expect("one time");
-        self.norm_error = self.norm_error.max(step.norm_error);
-        Ok(())
-    }
-
     /// What was recorded.
     fn into_evolution(self) -> StateTrajectory {
         StateTrajectory {
@@ -251,7 +238,7 @@ pub fn evolve_state(
     psi: &[Complex],
     dt: f64,
     stride: usize,
-    opts: &StateOpts,
+    opts: &StateEvolutionOpts,
 ) -> Result<StateTrajectory, Error> {
     check("evolve_state", basis, psi, dt, stride)?;
     if steps.is_empty() {
@@ -259,15 +246,12 @@ pub fn evolve_state(
             "evolve_state: at least one step is needed".to_owned(),
         ));
     }
-    let mut run = Run::new(space, basis, opts)?;
+    let mut run = StateRun::new(space, basis, opts)?;
     let mut state = psi.to_vec();
     run.record(space, basis, 0, dt, &state)?;
-    for (k, step) in steps.iter().enumerate() {
-        // a coefficient depending on the time is read at the start of the
-        // step and held there
-        let frozen = step.clone().freeze(k as f64 * dt);
-        let action = Action::on_block(space, &frozen, basis, true)?;
-        run.advance(&mut state, dt, &action)?;
+    for k in 0..steps.len() {
+        let action = step_action(space, steps, dt, k, basis)?;
+        state = advance(&state, &action, dt, &run.propagator, &mut run.norm_error)?;
         if (k + 1) % stride == 0 {
             run.record(space, basis, k + 1, dt, &state)?;
         }
@@ -297,7 +281,7 @@ pub fn evolve_quench(
     dt: f64,
     nt: usize,
     stride: usize,
-    opts: &StateOpts,
+    opts: &StateEvolutionOpts,
 ) -> Result<StateTrajectory, Error> {
     check("evolve_quench", basis, psi, dt, stride)?;
     if nt == 0 {
@@ -305,13 +289,13 @@ pub fn evolve_quench(
             "evolve_quench: at least one step is needed".to_owned(),
         ));
     }
-    let mut run = Run::new(space, basis, opts)?;
+    let mut run = StateRun::new(space, basis, opts)?;
     let action = Action::on_block(space, h, basis, true)?;
     let mut state = psi.to_vec();
     run.record(space, basis, 0, dt, &state)?;
     let first = expectation(&action, &state)?;
     for k in 0..nt {
-        run.advance(&mut state, dt, &action)?;
+        state = advance(&state, &action, dt, &run.propagator, &mut run.norm_error)?;
         if (k + 1) % stride == 0 {
             run.record(space, basis, k + 1, dt, &state)?;
         }
@@ -396,12 +380,12 @@ mod tests {
 
     use fir::math::max_abs_diff;
 
-    use crate::diagonalization::DiagOpts;
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, Factor, Sector, Spin};
     use crate::krylov::EigensolverOpts;
-    use crate::models::{Exchange, Hopping, Lattice, Model};
+    use crate::models::{Hopping, Lattice, Model, ShellExchange};
     use crate::operators::{Coef, Elem, Term};
-    use crate::realtime::{EvolutionOpts, SpectralQuench, TrackSpec};
+    use crate::realtime::{OperatorEvolutionOpts, SpectralQuench, TrackSpec};
     use crate::symmetry::Translation;
     use crate::thermal::TpqOpts;
 
@@ -485,7 +469,7 @@ mod tests {
     /// the anisotropy `delta`, the convention of `Heisenberg`.
     fn heisenberg(n: usize, j: f64, delta: f64, periodic: bool) -> Model {
         let lattice = Lattice::chain(n, periodic).expect("lattice");
-        let exchange = Exchange {
+        let exchange = ShellExchange {
             j: vec![j],
             delta: vec![delta],
             dm: vec![0.0],
@@ -505,8 +489,8 @@ mod tests {
     /// The lowest state of `h` on the block, by the dense
     /// diagonalization.
     fn lowest(h: &Expr, space: &Space, basis: &BlockBasis) -> Vec<Complex> {
-        let found =
-            diagonalize(h, space, from_ref(basis), &DiagOpts::default()).expect("diagonalized");
+        let found = diagonalize(h, space, from_ref(basis), &DiagonalizationOpts::default())
+            .expect("diagonalized");
         let evecs = &found.blocks()[0].evecs;
         (0..evecs.nrows()).map(|r| evecs.get(r, 0)).collect()
     }
@@ -542,7 +526,7 @@ mod tests {
         let psi = lowest(&before.hamiltonian, &space, &basis);
         let left: Vec<FactorId> = (0..n / 2).map(FactorId::new).collect();
         let observables = vec![zz(0, 1), zz(0, 3)];
-        let opts = StateOpts {
+        let opts = StateEvolutionOpts {
             observables: observables.clone(),
             system: Some(left.clone()),
             krylov: 0,
@@ -578,7 +562,7 @@ mod tests {
             &space,
             from_ref(&basis),
             800.0,
-            &DiagOpts::default(),
+            &DiagonalizationOpts::default(),
         )
         .expect("the dense evolution");
         for (o, observable) in observables.iter().enumerate() {
@@ -620,7 +604,7 @@ mod tests {
                 0.01,
                 100,
                 100,
-                &StateOpts::default(),
+                &StateEvolutionOpts::default(),
             )
             .expect("evolved");
             assert!(
@@ -656,9 +640,9 @@ mod tests {
         let (dt, nt, stride) = (0.01, 200, 20);
         let steps = midpoint_steps(nt, dt, h);
         let observable = h0.clone();
-        let opts = StateOpts {
+        let opts = StateEvolutionOpts {
             observables: vec![observable.clone()],
-            ..StateOpts::default()
+            ..StateEvolutionOpts::default()
         };
         let out = evolve_state(&space, &steps, &basis, &psi, dt, stride, &opts).expect("evolved");
         assert_eq!(out.times.len(), 11);
@@ -674,7 +658,7 @@ mod tests {
             &space,
             from_ref(&basis),
             tracked,
-            &EvolutionOpts::new(dt, 60.0),
+            &OperatorEvolutionOpts::new(dt, 60.0),
         )
         .expect("driven");
         for (k, n) in (0..=nt).step_by(stride).enumerate() {
@@ -706,9 +690,9 @@ mod tests {
             Term::new(Complex::ONE, vec![Elem::Splus(id)]),
             Term::new(Complex::ONE, vec![Elem::Sminus(id)]),
         ]);
-        let opts = StateOpts {
+        let opts = StateEvolutionOpts {
             observables: vec![sigma_x],
-            ..StateOpts::default()
+            ..StateEvolutionOpts::default()
         };
         let steps = vec![step; 4];
         let out = evolve_state(&space, &steps, &basis, &psi, 0.5, 4, &opts).expect("evolved");
@@ -776,9 +760,9 @@ mod tests {
             vec![Elem::Number(modes[0].0), Elem::Number(modes[0].1)],
         );
         let (dt, nt, stride) = (0.02, 50, 10);
-        let opts = StateOpts {
+        let opts = StateEvolutionOpts {
             observables: vec![symmetric],
-            ..StateOpts::default()
+            ..StateEvolutionOpts::default()
         };
         let on_block = evolve_quench(
             &space,
@@ -805,9 +789,9 @@ mod tests {
         let gap = apart(&on_block.expectations[0], &on_sector.expectations[0]);
         assert!(gap <= 1e-10, "the block against the sector: {gap:e}");
         // the local double occupancy leaves the block of momentum 0
-        let opts = StateOpts {
+        let opts = StateEvolutionOpts {
             observables: vec![local.clone()],
-            ..StateOpts::default()
+            ..StateEvolutionOpts::default()
         };
         assert!(matches!(
             evolve_quench(
@@ -866,9 +850,9 @@ mod tests {
         assert_eq!(tpq.states.len(), 1);
         let psi = &tpq.states[0].vector;
         let observables = vec![zz(0, 1), zz(0, 5)];
-        let opts = StateOpts {
+        let opts = StateEvolutionOpts {
             observables: observables.clone(),
-            ..StateOpts::default()
+            ..StateEvolutionOpts::default()
         };
         let out = evolve_quench(
             &space,
@@ -924,9 +908,9 @@ mod tests {
         let space = before.space;
         let basis = BlockBasis::Fock(Sector::new(&space, &[Charge::Sz2(0)]).expect("sector"));
         let psi = lowest(&before.hamiltonian, &space, &basis);
-        let opts = StateOpts {
+        let opts = StateEvolutionOpts {
             keep_state: true,
-            ..StateOpts::default()
+            ..StateEvolutionOpts::default()
         };
         // `e^{-i H t} psi` by the dense diagonalization of `h`
         let evolved = |h: &Expr, psi: &[Complex], t: f64| {
@@ -987,7 +971,7 @@ mod tests {
             0.1,
             20,
             5,
-            &StateOpts::default(),
+            &StateEvolutionOpts::default(),
         )
         .expect("evolved");
         assert_eq!(out.times.len(), 5);
@@ -1016,7 +1000,7 @@ mod tests {
         assert_eq!(lowest.blocks[0].evals.len(), 1);
         let psi = &lowest.blocks[0].evecs[0];
         let observables: Vec<Expr> = (0..8).map(|r| zz(0, r)).collect();
-        let opts = StateOpts {
+        let opts = StateEvolutionOpts {
             observables,
             system: None,
             krylov: 64,
@@ -1063,7 +1047,7 @@ mod tests {
         let basis = BlockBasis::Fock(Sector::new(&space, &[Charge::Sz2(0)]).expect("sector"));
         let psi = lowest(&model.hamiltonian, &space, &basis);
         let h = &model.hamiltonian;
-        let opts = StateOpts::default();
+        let opts = StateEvolutionOpts::default();
         let refused = |name: &str, out: Result<StateTrajectory, Error>| match out {
             Err(Error::InvalidInput(message)) => {
                 assert!(message.starts_with(name), "{message}")
@@ -1111,9 +1095,9 @@ mod tests {
             evolve_quench(&space, h, &empty, &[], 0.01, 10, 1, &opts),
         );
         // an operator that leaves the sector
-        let opts = StateOpts {
+        let opts = StateEvolutionOpts {
             observables: vec![Expr::new(Complex::ONE, vec![Elem::Splus(FactorId::new(0))])],
-            ..StateOpts::default()
+            ..StateEvolutionOpts::default()
         };
         assert!(matches!(
             evolve_quench(&space, h, &basis, &psi, 0.01, 10, 1, &opts),
@@ -1131,7 +1115,7 @@ mod tests {
         let ring = Lattice::chain(8, true).expect("ring");
         let model = heisenberg_lattice(
             &ring,
-            &Exchange {
+            &ShellExchange {
                 j: vec![1.0],
                 delta: vec![1.0],
                 dm: vec![0.0],
@@ -1150,9 +1134,9 @@ mod tests {
                 )
             })
             .collect();
-        let opts = StateOpts {
+        let opts = StateEvolutionOpts {
             observables: vec![model.hamiltonian.clone()],
-            ..StateOpts::default()
+            ..StateEvolutionOpts::default()
         };
         let Err(Error::NotConverged { residual, .. }) =
             evolve_quench(space, &model.hamiltonian, &basis, &psi, 1.0, 1, 1, &opts)
@@ -1160,7 +1144,7 @@ mod tests {
             panic!("the step of 1 is certified on the default tolerance");
         };
         assert!(residual < 1e-9, "the bound {residual:e}");
-        let loose = StateOpts {
+        let loose = StateEvolutionOpts {
             tolerance: 1e-8,
             ..opts.clone()
         };

@@ -466,11 +466,11 @@ mod tests {
 
     use crate::blocks::BlockBasis;
     use crate::dense::MatrixExt;
-    use crate::diagonalization::DiagOpts;
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
-    use crate::models::{Exchange, Hopping, Lattice};
+    use crate::models::{Hopping, Lattice, ShellExchange};
     use crate::operators::{Elem, Term};
-    use crate::realtime::StateOpts;
+    use crate::realtime::StateEvolutionOpts;
 
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
@@ -485,7 +485,7 @@ mod tests {
     /// its spins.
     fn chain(sites: usize) -> (Space, Expr, Vec<FactorId>) {
         let lattice = Lattice::chain(sites, false).expect("the chain");
-        let exchange = Exchange {
+        let exchange = ShellExchange {
             j: vec![1.0],
             delta: vec![1.0],
             dm: vec![0.0],
@@ -604,8 +604,8 @@ mod tests {
             .collect();
         let states: usize = blocks.iter().map(|block| block.len()).sum();
         assert_eq!(states, 1 << sites, "the sectors do not share the space out");
-        let diag =
-            diagonalize(h, space, &blocks, &DiagOpts::default()).expect("the diagonalization");
+        let diag = diagonalize(h, space, &blocks, &DiagonalizationOpts::default())
+            .expect("the diagonalization");
         ThermalState::new(diag, beta).expect("the thermal state")
     }
 
@@ -918,7 +918,8 @@ mod tests {
                 )
             })
             .collect();
-        let diag = diagonalize(&h, &space, &blocks, &DiagOpts::default()).expect("the blocks");
+        let diag =
+            diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("the blocks");
         assert_eq!(diag.blocks().len(), 1000);
         let state = ThermalState::new(diag, 5.0).expect("the state");
         let number = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
@@ -1123,8 +1124,13 @@ mod tests {
         // two electrons of no spin projection: the sector of the singlet
         let sector = Sector::new(space, &[Charge::NFermion(2), Charge::Sz2(0)]).expect("sector");
         let basis = BlockBasis::Fock(sector);
-        let diag = diagonalize(h, space, std::slice::from_ref(&basis), &DiagOpts::default())
-            .expect("the diagonalization");
+        let diag = diagonalize(
+            h,
+            space,
+            std::slice::from_ref(&basis),
+            &DiagonalizationOpts::default(),
+        )
+        .expect("the diagonalization");
         // the ground state: `beta = 200` leaves `1e-20` of the first
         // excited state
         let state = ThermalState::new(diag, 200.0).expect("the state");
@@ -1168,9 +1174,9 @@ mod tests {
             let steps: Vec<Expr> = (0..12 * sub)
                 .map(|k| h.clone() + a.clone().scale(Complex::from(-lambda * pulse[k / sub])))
                 .collect();
-            let opts = StateOpts {
+            let opts = StateEvolutionOpts {
                 observables: vec![b.clone()],
-                ..StateOpts::default()
+                ..StateEvolutionOpts::default()
             };
             let run =
                 evolve_state(space, &steps, &basis, &psi, dt, sub, &opts).expect("the evolution");

@@ -14,7 +14,7 @@ use crate::error::Error;
 use crate::hilbert::{Sector, Space};
 use crate::operators::Expr;
 use crate::realtime::floquet_spectrum::Floquet;
-use crate::realtime::kernel::Layout;
+use crate::realtime::layout::Layout;
 use crate::realtime::steps::Step;
 
 use crate::realtime::drive::midpoint_steps;

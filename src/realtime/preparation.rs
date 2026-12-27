@@ -1,8 +1,9 @@
 //
 // Project : RustED (风荷)
-// File    : src/realtime/material.rs
+// File    : src/realtime/preparation.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the material of an evolution: the blocks its input is read into
+// Purpose : prepare the initial Hamiltonian, tracked operators and steps
+//           of an operator evolution on a block layout
 //
 
 use fir::complex::Complex;
@@ -12,18 +13,18 @@ use fir::sparse::Csr;
 use crate::error::Error;
 use crate::hilbert::{FactorId, Sector, Space};
 use crate::operators::{Elem, Expr};
-use crate::realtime::kernel::Layout;
+use crate::realtime::layout::Layout;
 use crate::realtime::lift::Lift;
-use crate::realtime::request::EvolutionOpts;
+use crate::realtime::request::OperatorEvolutionOpts;
 use crate::realtime::steps::{Step, Steps};
 
-use crate::realtime::kernel::LEFT;
+use crate::realtime::layout::LEFT;
 
-use crate::realtime::kernel::check_matrix;
+use crate::realtime::layout::check_matrix;
 use crate::realtime::lift::read;
 
 /// A tracked operator on the blocks of a layout.
-pub(super) struct Bridged {
+pub(super) struct TrackedOperator {
     /// The pairs of blocks `(p, q)` it bridges.
     pub(super) pattern: Vec<(usize, usize)>,
 
@@ -38,19 +39,19 @@ pub(super) struct Bridged {
 /// What an evolution runs on, read from its inputs: the blocks of the
 /// initial Hamiltonian, the tracked operators on the blocks and the
 /// steps.
-pub(super) struct Material<F> {
+pub(super) struct PreparedEvolution<F> {
     /// The initial Hamiltonian, block by block.
     pub(super) h0: Vec<DenseMat>,
 
     /// The tracked operators.
-    pub(super) operators: Vec<Bridged>,
+    pub(super) operators: Vec<TrackedOperator>,
 
     /// The steps.
     pub(super) steps: Steps<F>,
 }
 
 /// Refuse a width of step or an inverse temperature that cannot be.
-pub(super) fn check_time(opts: &EvolutionOpts, nsteps: usize) -> Result<(), Error> {
+pub(super) fn check_time(opts: &OperatorEvolutionOpts, nsteps: usize) -> Result<(), Error> {
     let (dt, beta) = (opts.dt, opts.beta);
     if !dt.is_finite() || (nsteps > 0 && dt <= 0.0) {
         return Err(Error::InvalidInput(format!(
@@ -79,7 +80,7 @@ pub(super) fn operators(
         .collect()
 }
 
-/// The material of an evolution from the matrices `h0` and `step(k)`
+/// The inputs of an evolution prepared from the matrices `h0` and `step(k)`
 /// on the union of the Fock blocks of the `layout`, the tracked
 /// `operators` on it as well: `OperatorEvolution::piecewise` on Fock
 /// blocks and the constructors of caller-defined matrices.
@@ -89,7 +90,7 @@ pub(super) fn dense(
     nsteps: usize,
     mut step: impl FnMut(usize) -> Result<DenseMat, Error>,
     layout: &Layout,
-) -> Result<Material<impl FnMut(usize) -> Result<Step, Error>>, Error> {
+) -> Result<PreparedEvolution<impl FnMut(usize) -> Result<Step, Error>>, Error> {
     let dim = layout.dim();
     check_matrix(h0, dim, "the initial Hamiltonian")?;
     if !layout.is_block_diagonal(h0) {
@@ -108,7 +109,7 @@ pub(super) fn dense(
                 .iter()
                 .map(|&(p, q)| layout.block(&c, p, q))
                 .collect();
-            Ok(Bridged {
+            Ok(TrackedOperator {
                 pattern,
                 blocks,
                 whole: Some(c),
@@ -119,14 +120,14 @@ pub(super) fn dense(
         nsteps,
         step: move |k| Ok(Step::of_matrix(step(k)?, layout)),
     };
-    Ok(Material {
+    Ok(PreparedEvolution {
         h0: first,
         operators: tracked,
         steps,
     })
 }
 
-/// The material of an evolution read from the expressions `h0`,
+/// The inputs of an evolution prepared from the expressions `h0`,
 /// `h_steps` and the tracked `operators` between the blocks of the
 /// `layout`, one of them projected: every operator is a sparse
 /// matrix from each parent of the blocks to the `union` of them,
@@ -142,7 +143,7 @@ pub(super) fn projected(
     layout: &Layout,
     lift: &Lift<'_>,
     dt: f64,
-) -> Result<Material<impl FnMut(usize) -> Result<Step, Error>>, Error> {
+) -> Result<PreparedEvolution<impl FnMut(usize) -> Result<Step, Error>>, Error> {
     let dim = layout.dim();
     // the sparse matrices of an expression on the union, one from
     // each parent, a column of the union for the states of the parent
@@ -203,7 +204,7 @@ pub(super) fn projected(
                 blocks.push(block);
             }
         }
-        tracked.push(Bridged {
+        tracked.push(TrackedOperator {
             pattern,
             blocks,
             whole: None,
@@ -219,7 +220,7 @@ pub(super) fn projected(
             })
         },
     };
-    Ok(Material {
+    Ok(PreparedEvolution {
         h0,
         operators: tracked,
         steps,

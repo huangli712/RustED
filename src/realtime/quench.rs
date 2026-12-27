@@ -11,7 +11,7 @@ use fir::linalg::DenseMat;
 
 use crate::blocks::BlockBasis;
 use crate::dense::MatrixExt;
-use crate::diagonalization::{DiagOpts, Diagonalized};
+use crate::diagonalization::{DiagonalizationOpts, Diagonalized};
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
@@ -46,7 +46,7 @@ impl SpectralQuench {
         space: &Space,
         blocks: &[BlockBasis],
         beta: f64,
-        opts: &DiagOpts,
+        opts: &DiagonalizationOpts,
     ) -> Result<SpectralQuench, Error> {
         let pre = diagonalize(h0, space, blocks, opts)?;
         let thermal = ThermalState::new(pre, beta)?;
@@ -228,9 +228,15 @@ mod tests {
     fn no_quench_is_the_thermal_state() {
         let (space, h, blocks) = dimer(0.5, 1.0, 0.3);
         let state = thermal(&h, &space, 5.0);
-        let rt =
-            SpectralQuench::quench_constant(&h, &h, &space, &blocks, 5.0, &DiagOpts::default())
-                .expect("quench");
+        let rt = SpectralQuench::quench_constant(
+            &h,
+            &h,
+            &space,
+            &blocks,
+            5.0,
+            &DiagonalizationOpts::default(),
+        )
+        .expect("quench");
         for id in space.storage_order() {
             let values = rt.expectation(&number(*id), &GRID).expect("n(t)");
             let n = Complex::from(state.n(*id).expect("n"));
@@ -246,9 +252,15 @@ mod tests {
         let (space0, h0, blocks) = dimer(0.5, 1.0, 0.3);
         let (space1, h1, _) = dimer(1.2, 0.4, -0.1);
         assert_eq!(space0, space1);
-        let rt =
-            SpectralQuench::quench_constant(&h0, &h1, &space0, &blocks, 5.0, &DiagOpts::default())
-                .expect("quench");
+        let rt = SpectralQuench::quench_constant(
+            &h0,
+            &h1,
+            &space0,
+            &blocks,
+            5.0,
+            &DiagonalizationOpts::default(),
+        )
+        .expect("quench");
         let values = rt.expectation(&total(&space0), &GRID).expect("N(t)");
         for v in &values {
             assert!((v.re - values[0].re).abs() < 1e-14);
@@ -267,9 +279,15 @@ mod tests {
         let (space, h0, blocks) = dimer(0.5, 1.0, 0.3);
         let (_, h1, _) = dimer(1.0, 0.6, 0.1);
         let beta = 5.0;
-        let rt =
-            SpectralQuench::quench_constant(&h0, &h1, &space, &blocks, beta, &DiagOpts::default())
-                .expect("quench");
+        let rt = SpectralQuench::quench_constant(
+            &h0,
+            &h1,
+            &space,
+            &blocks,
+            beta,
+            &DiagonalizationOpts::default(),
+        )
+        .expect("quench");
         let state = thermal(&h0, &space, beta);
         let pre = state.diagonalized();
         let n2 = Sector::new(&space, &[Charge::NFermion(2)]).expect("sector");
@@ -380,9 +398,15 @@ mod tests {
             vec![Elem::Number(ids[0])],
         )]);
         let blocks = fock_blocks(&space);
-        let rt =
-            SpectralQuench::quench_constant(&h0, &h1, &space, &blocks, 4.0, &DiagOpts::default())
-                .expect("quench");
+        let rt = SpectralQuench::quench_constant(
+            &h0,
+            &h1,
+            &space,
+            &blocks,
+            4.0,
+            &DiagonalizationOpts::default(),
+        )
+        .expect("quench");
         // the hopping operator does not commute with the post-quench
         // Hamiltonian `0.7 n_0`: its thermal value is zero and it
         // oscillates afterwards
@@ -411,9 +435,15 @@ mod tests {
         let h1 = hubbard(3, 0.9, 3.5, 0.7).1;
         let mut rng = Xorshift64::new(2026_1205);
         let blocks = mixed_blocks(&space, &mut rng);
-        let real =
-            SpectralQuench::quench_constant(&h0, &h1, &space, &blocks, 0.8, &DiagOpts::default())
-                .expect("quench");
+        let real = SpectralQuench::quench_constant(
+            &h0,
+            &h1,
+            &space,
+            &blocks,
+            0.8,
+            &DiagonalizationOpts::default(),
+        )
+        .expect("quench");
         let ids = space.storage_order();
         let number = |id: FactorId| Expr::new(Complex::ONE, vec![Elem::Number(id)]);
         let hop = |a: FactorId, b: FactorId| {

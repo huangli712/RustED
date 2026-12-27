@@ -97,7 +97,7 @@ pub fn heisenberg_model(parameters: &Heisenberg) -> Result<Model, Error> {
 /// The exchange of a lattice of spins `1/2` by shells of distance, in the
 /// convention of `Heisenberg`.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Exchange {
+pub struct ShellExchange {
     /// The exchange `j[s]` of the shell `s` of distance.
     pub j: Vec<f64>,
 
@@ -132,7 +132,7 @@ pub struct Exchange {
 /// Returns `Error::InvalidInput` for lists `delta` and `dm` that are
 /// not as long as `j`, and the errors of `Lattice::neighbours` and of
 /// `Space::new`.
-pub fn heisenberg_lattice(lattice: &Lattice, exchange: &Exchange) -> Result<Model, Error> {
+pub fn heisenberg_lattice(lattice: &Lattice, exchange: &ShellExchange) -> Result<Model, Error> {
     if exchange.delta.len() != exchange.j.len() || exchange.dm.len() != exchange.j.len() {
         return Err(Error::InvalidInput(format!(
             "heisenberg_lattice: one delta and one dm per shell, got {} and {} for {} shells",
@@ -396,7 +396,7 @@ mod tests {
         assert!(matches!(
             heisenberg_lattice(
                 &ring,
-                &Exchange {
+                &ShellExchange {
                     j: vec![1.0],
                     delta: vec![],
                     dm: vec![0.0],
@@ -417,7 +417,7 @@ mod tests {
         };
         let built = heisenberg_lattice(
             &lattice,
-            &Exchange {
+            &ShellExchange {
                 j: vec![1.0],
                 delta: vec![1.0],
                 dm: vec![0.0],
@@ -440,7 +440,7 @@ mod tests {
         // the same exchange, anisotropy and field on both sides
         let built = heisenberg_lattice(
             &lattice,
-            &Exchange {
+            &ShellExchange {
                 j: vec![1.0],
                 delta: vec![2.0],
                 dm: vec![0.0],
@@ -470,7 +470,7 @@ mod tests {
         let lattice = Lattice::chain(2, false).expect("lattice");
         let model = heisenberg_lattice(
             &lattice,
-            &Exchange {
+            &ShellExchange {
                 j: vec![j],
                 delta: vec![1.0],
                 dm: vec![d],
@@ -492,7 +492,7 @@ mod tests {
         let ring = Lattice::chain(4, true).expect("ring");
         let sites = ring.sites();
         let bonds = ring.neighbours(0).expect("bonds").len();
-        let exchange = |j: f64, delta: f64, dm: f64| Exchange {
+        let exchange = |j: f64, delta: f64, dm: f64| ShellExchange {
             j: vec![j],
             delta: vec![delta],
             dm: vec![dm],

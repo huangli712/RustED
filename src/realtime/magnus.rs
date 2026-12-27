@@ -12,7 +12,7 @@ use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
-use crate::realtime::{EvolutionOpts, OperatorEvolution, TrackSpec};
+use crate::realtime::{OperatorEvolution, OperatorEvolutionOpts, TrackSpec};
 
 use crate::realtime::drive::halving_error;
 
@@ -78,10 +78,10 @@ pub fn drive_fourth_order(
     space: &Space,
     blocks: &[BlockBasis],
     tracked: TrackSpec<Expr>,
-    opts: &EvolutionOpts,
+    opts: &OperatorEvolutionOpts,
 ) -> Result<OperatorEvolution, Error> {
     let steps = fourth_order_steps(nt, opts.dt, h);
-    let halves = EvolutionOpts {
+    let halves = OperatorEvolutionOpts {
         dt: opts.dt / 2.0,
         ..*opts
     };
@@ -112,7 +112,7 @@ pub fn drive_refined(
     space: &Space,
     blocks: &[BlockBasis],
     tracked: TrackSpec<Expr>,
-    opts: &EvolutionOpts,
+    opts: &OperatorEvolutionOpts,
 ) -> Result<(OperatorEvolution, f64), Error> {
     if !tolerance.is_finite() || tolerance < 0.0 {
         return Err(Error::InvalidInput(
@@ -129,7 +129,7 @@ pub fn drive_refined(
     let (mut coarse, mut steps, mut error) = (coarse, nt, f64::INFINITY);
     for _ in 0..doublings {
         steps *= 2;
-        let finer = EvolutionOpts {
+        let finer = OperatorEvolutionOpts {
             dt: total / steps as f64,
             ..*opts
         };

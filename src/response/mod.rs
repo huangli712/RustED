@@ -9,7 +9,7 @@ mod linear;
 mod nonlinear;
 mod susceptibility;
 
-pub use linear::Response;
+pub use linear::LinearResponse;
 pub use nonlinear::NonlinearResponse;
 pub use susceptibility::Susceptibility;
 

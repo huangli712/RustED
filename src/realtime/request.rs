@@ -11,7 +11,7 @@ use crate::budget::DENSE_BUDGET;
 
 /// The settings of an evolution.
 #[derive(Clone, Copy, Debug)]
-pub struct EvolutionOpts {
+pub struct OperatorEvolutionOpts {
     /// The width `dt` of a step: the step `k` acts on `[k dt, (k+1) dt)`.
     pub dt: f64,
 
@@ -31,11 +31,11 @@ pub struct EvolutionOpts {
     pub budget: usize,
 }
 
-impl EvolutionOpts {
+impl OperatorEvolutionOpts {
     /// The settings of the time step `dt` and the inverse temperature
     /// `beta`, with the default budget of 2 GiB.
-    pub fn new(dt: f64, beta: f64) -> EvolutionOpts {
-        EvolutionOpts {
+    pub fn new(dt: f64, beta: f64) -> OperatorEvolutionOpts {
+        OperatorEvolutionOpts {
             dt,
             beta,
             budget: DENSE_BUDGET,

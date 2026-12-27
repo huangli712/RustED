@@ -13,9 +13,9 @@ use fir::sparse::Csr;
 use crate::assembly::Action;
 use crate::error::Error;
 use crate::hilbert::Space;
-use crate::realtime::kernel::Layout;
+use crate::realtime::layout::Layout;
 
-use crate::realtime::kernel::nothing;
+use crate::realtime::layout::nothing;
 
 /// The lift and the restriction of the blocks of a layout, through which
 /// an operator is read between them from its action on the union.

@@ -11,7 +11,7 @@ use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
-use crate::realtime::{EvolutionOpts, OperatorEvolution, TrackSpec};
+use crate::realtime::{OperatorEvolution, OperatorEvolutionOpts, TrackSpec};
 
 /// The step Hamiltonians of the midpoint rule for the driven
 /// Hamiltonian `h(t)`: the step `k` of the `nt` steps of width `dt`
@@ -43,7 +43,7 @@ pub fn drive(
     space: &Space,
     blocks: &[BlockBasis],
     tracked: TrackSpec<Expr>,
-    opts: &EvolutionOpts,
+    opts: &OperatorEvolutionOpts,
 ) -> Result<OperatorEvolution, Error> {
     let steps = midpoint_steps(nt, opts.dt, h);
     OperatorEvolution::piecewise(h0, &steps, space, blocks, tracked, opts)
@@ -158,7 +158,7 @@ mod tests {
             modes: &[],
             observables: &observables,
         };
-        let opts = EvolutionOpts {
+        let opts = OperatorEvolutionOpts {
             dt: total / nt as f64,
             beta,
             budget,
@@ -349,7 +349,7 @@ mod tests {
                 modes: &[],
                 observables: &observables,
             };
-            let opts = EvolutionOpts {
+            let opts = OperatorEvolutionOpts {
                 dt: total / nt as f64,
                 beta,
                 budget: usize::MAX,
@@ -467,7 +467,7 @@ mod tests {
             modes: &[],
             observables: &observables,
         };
-        let opts = EvolutionOpts {
+        let opts = OperatorEvolutionOpts {
             dt: total / nt as f64,
             beta,
             budget: usize::MAX,
@@ -512,7 +512,7 @@ mod tests {
             modes: &[],
             observables: &observables,
         };
-        let opts = EvolutionOpts {
+        let opts = OperatorEvolutionOpts {
             dt: total / 5.0,
             beta,
             budget: usize::MAX,

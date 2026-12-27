@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/realtime/functions.rs
+// File    : src/realtime/contractions.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : operator contractions, expectations and correlators of an evolution
 //
