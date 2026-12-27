@@ -10,9 +10,9 @@ use fir::linalg::DenseMat;
 
 use fir::math::max_abs;
 
-use crate::correlation::SpectralQuench;
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
+use crate::realtime::SpectralQuench;
 
 use crate::dense::eigh;
 
@@ -242,18 +242,18 @@ mod tests {
 
     use fir::math::max_abs_diff_real;
 
-    use crate::basis::{FactorId, Sector, Space};
     use crate::blocks::BlockBasis;
-    use crate::correlation::{SpectralQuench, StateOpts};
     use crate::diagonalization::DiagOpts;
+    use crate::hilbert::{FactorId, Sector, Space};
     use crate::lineshape::Broadening;
     use crate::models::{Hopping, Lattice};
-    use crate::ops::{Elem, Expr};
+    use crate::operators::{Elem, Expr};
+    use crate::realtime::{SpectralQuench, StateOpts};
     use crate::xray::XpsOpts;
 
-    use crate::correlation::evolve_quench;
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_lattice;
+    use crate::realtime::evolve_quench;
     use crate::xray::xps_transient;
 
     /// The largest distance of two matrices of the same shape.

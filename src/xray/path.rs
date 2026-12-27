@@ -11,12 +11,12 @@ use fir::complex::Complex;
 use fir::linalg::DenseMat;
 use fir::sparse::Csr;
 
-use crate::basis::{Sector, Space};
 use crate::blocks::BlockBasis;
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
+use crate::hilbert::{Sector, Space};
 use crate::krylov::ResolventOpts;
-use crate::ops::Expr;
+use crate::operators::Expr;
 use crate::sparse::CsrExt;
 use crate::thermal::ThermalState;
 
@@ -403,8 +403,8 @@ fn positions(sector: &Sector, union: &Sector) -> Result<Vec<usize>, Error> {
 mod tests {
     use super::*;
 
-    use crate::basis::Charge;
     use crate::diagonalization::DiagOpts;
+    use crate::hilbert::Charge;
 
     use crate::budget::DENSE_BUDGET;
 

@@ -12,13 +12,13 @@ use fir::complex::Complex;
 
 use fir::geometry::{cross, dot, is_unit, transverse};
 
-use crate::basis::Space;
 use crate::error::Error;
-use crate::ops::Expr;
-use crate::xray::light::{IncidentLight, PolarizationAnalyzer, ScatteringGeometry};
+use crate::hilbert::Space;
+use crate::operators::Expr;
+use crate::xray::geometry::{IncidentLight, PolarizationAnalyzer, ScatteringGeometry};
 use crate::xray::transition::{Transition, TransitionKind};
 
-use crate::xray::light::TOLERANCE;
+use crate::xray::geometry::TOLERANCE;
 
 use crate::xray::angular::absorption;
 use crate::xray::transition::{complex, shells};

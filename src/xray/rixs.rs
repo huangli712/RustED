@@ -8,13 +8,13 @@
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
+use crate::hilbert::Space;
 use crate::krylov::ResolventOpts;
 use crate::lineshape::{Broadening, LineWidth};
-use crate::ops::Expr;
+use crate::operators::Expr;
 use crate::thermal::ThermalState;
 use crate::xray::common::SpectralCurve2D;
 use crate::xray::path::{Emission, Path};
@@ -412,28 +412,30 @@ pub fn rixs_transient(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dense::MatrixExt;
 
     use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
     use fir::math::{lorentzian, stepped_grid, trapezoid};
     use fir::testing::is_close_slices;
 
-    use crate::basis::{Charge, Sector, Space, State};
     use crate::blocks::{BlockBasis, Projection};
+    use crate::dense::MatrixExt;
     use crate::diagonalization::DiagOpts;
+    use crate::hilbert::{Charge, Sector, Space, State};
     use crate::krylov::ResolventOpts;
     use crate::lineshape::{Broadening, LineWidth};
     use crate::xray::{IncidentLight, ScatteringGeometry, TransientState, XasOpts};
 
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
-    use crate::xray::xas_lanczos;
-    use crate::xray::{incoming_operators, outgoing_operators, spectroscopy_sectors};
-    use crate::xray::{xas, xas_transient};
-
-    use crate::testing::{absorption, coherent_levels, pair, product};
-    use crate::testing::{adjoint, blocks, diagonal, excitation, fermions, ion, number_operator};
+    use crate::testing::{
+        absorption, adjoint, blocks, coherent_levels, diagonal, excitation, fermions, ion,
+        number_operator, pair, product,
+    };
+    use crate::xray::{
+        incoming_operators, outgoing_operators, spectroscopy_sectors, xas, xas_lanczos,
+        xas_transient,
+    };
 
     /// The matrix as its rows.
     fn rows(m: &DenseMat) -> Vec<Vec<Complex>> {

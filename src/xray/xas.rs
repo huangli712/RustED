@@ -11,13 +11,13 @@ use fir::complex::Complex;
 
 use fir::linalg::slice_dotc;
 
-use crate::basis::Space;
 use crate::blocks::BlockBasis;
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
+use crate::hilbert::Space;
 use crate::krylov::ResolventOpts;
 use crate::lineshape::{Broadening, LineWidth};
-use crate::ops::Expr;
+use crate::operators::Expr;
 use crate::thermal::ThermalState;
 use crate::xray::common::SpectralCurve;
 use crate::xray::path::Path;
@@ -25,7 +25,8 @@ use crate::xray::transient::TransientState;
 
 use crate::blocks::check_blocks;
 use crate::lineshape::line;
-use crate::xray::common::{broaden, check_common, check_grid, collect};
+use crate::spectral::{broaden, collect};
+use crate::xray::common::{check_common, check_grid};
 use crate::xray::transient::coherence;
 
 /// The options of an X-ray absorption spectrum.
@@ -290,32 +291,31 @@ mod tests {
     use std::f64::consts::PI;
 
     use fir::complex::Complex;
+    use fir::linalg::DenseMat;
     use fir::rng::Xorshift64;
 
-    use fir::linalg::DenseMat;
     use fir::math::{lorentzian, max_abs_diff_rel, stepped_grid, trapezoid};
-
     use fir::testing::is_close_slices;
 
     use crate::atomic::{CoulombTensor, SlaterShell, SlaterShells};
-    use crate::basis::{Charge, FactorId, Sector, Space, State};
     use crate::blocks::Projection;
-    use crate::correlation::SpectralQuench;
     use crate::diagonalization::DiagOpts;
+    use crate::hilbert::{Charge, FactorId, Sector, Space, State};
     use crate::krylov::ResolventOpts;
-    use crate::ops::{Elem, Term};
+    use crate::operators::{Elem, Term};
+    use crate::realtime::SpectralQuench;
     use crate::xray::{IncidentLight, RixsOpts, TransientState, Transition, TransitionKind, ValenceShell};
 
     use crate::atomic::spin_orbit;
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
     use crate::lineshape::line;
-    use crate::ops::coulomb_expr;
-    use crate::xray::{incoming_operators, spectroscopy_sectors};
-    use crate::xray::{rixs, rixs_transient};
-
-    use crate::testing::{absorption, coherent_levels};
-    use crate::testing::{blocks, diagonal, excitation, fermions, number_operator, pair, random};
+    use crate::operators::coulomb_expr;
+    use crate::testing::{
+        absorption, blocks, coherent_levels, diagonal, excitation, fermions, number_operator, pair,
+        random,
+    };
+    use crate::xray::{incoming_operators, rixs, rixs_transient, spectroscopy_sectors};
 
     /// The Gaussian of the standard deviation `sigma` at `x`.
     fn gaussian(x: f64, sigma: f64) -> f64 {

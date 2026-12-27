@@ -12,7 +12,7 @@ use fir::complex::Complex;
 
 use fir::geometry::cross_complex;
 
-use crate::ops::{Elem, Expr, Term};
+use crate::operators::{Elem, Expr, Term};
 use crate::xray::transition::{Transition, TransitionKind};
 
 use crate::xray::transition::CARTESIAN;

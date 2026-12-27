@@ -8,11 +8,10 @@
 
 mod angular;
 mod common;
-mod light;
+mod geometry;
 mod operators;
 mod path;
 mod rixs;
-mod rotation;
 mod sectors;
 mod transient;
 mod transition;
@@ -21,7 +20,7 @@ mod xas;
 mod xps;
 
 pub use common::{SpectralCurve, SpectralCurve2D};
-pub use light::{FrameRotation, IncidentLight, PolarizationAnalyzer, ScatteringGeometry};
+pub use geometry::{FrameRotation, IncidentLight, PolarizationAnalyzer, ScatteringGeometry};
 pub use rixs::RixsOpts;
 pub use transient::TransientState;
 pub use transition::{Transition, TransitionKind, ValenceShell};
@@ -29,9 +28,9 @@ pub use vibronic::CoreHolePhonon;
 pub use xas::XasOpts;
 pub use xps::XpsOpts;
 
+pub use geometry::{rotated_light, rotated_scattering, rotation_from_axes, rotation_zyz};
 pub use operators::{incoming_operators, outgoing_operators};
 pub use rixs::{rixs, rixs_lanczos, rixs_transient};
-pub use rotation::{rotated_light, rotated_scattering, rotation_from_axes, rotation_zyz};
 pub use sectors::spectroscopy_sectors;
 pub use vibronic::{franck_condon, xas_vibronic};
 pub use xas::{xas, xas_lanczos, xas_transient};

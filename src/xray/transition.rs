@@ -7,8 +7,8 @@
 
 use fir::complex::Complex;
 
-use crate::basis::{Factor, FactorId, Space};
 use crate::error::Error;
+use crate::hilbert::{Factor, FactorId, Space};
 
 /// The magnetic numbers of the real `p` harmonics `(x, y, z)`.
 pub(super) const CARTESIAN: [isize; 3] = [-1, 1, 0];
@@ -192,22 +192,24 @@ mod tests {
     use fir::geometry::is_unit;
 
     use crate::atomic::CrystalField;
-    use crate::basis::{Sector, Spin};
     use crate::blocks::BlockBasis;
     use crate::diagonalization::{DiagOpts, Diagonalized};
+    use crate::hilbert::{Sector, Spin};
     use crate::lineshape::{Broadening, LineWidth};
-    use crate::ops::{Elem, Expr, Term};
+    use crate::operators::{Elem, Expr, Term};
     use crate::thermal::ThermalState;
-    use crate::xray::{IncidentLight, PolarizationAnalyzer};
-    use crate::xray::{RixsOpts, ScatteringGeometry, SpectralCurve, XasOpts};
+    use crate::xray::{
+        IncidentLight, PolarizationAnalyzer, RixsOpts, ScatteringGeometry, SpectralCurve, XasOpts,
+    };
+
+    use crate::xray::geometry::TOLERANCE;
 
     use crate::atomic::{angular_momentum, crystal_field, gaunt, real_order, spin_orbit};
     use crate::dense::with_spin;
     use crate::diagonalization::diagonalize;
+    use crate::spectral::collect;
     use crate::testing::{adjoint, ion, product};
     use crate::xray::angular::absorption;
-    use crate::xray::common::collect;
-    use crate::xray::light::TOLERANCE;
     use crate::xray::{rixs, spectroscopy_sectors, xas};
     use crate::xray::operators::{incoming_operators, outgoing, outgoing_operators};
 

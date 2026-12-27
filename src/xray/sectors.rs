@@ -8,9 +8,9 @@
 
 use fir::combinatorics::DisjointSets;
 
-use crate::basis::{Factor, FactorId, Sector, Space, State};
 use crate::error::Error;
-use crate::ops::Expr;
+use crate::hilbert::{Factor, FactorId, Sector, Space, State};
+use crate::operators::Expr;
 use crate::xray::Transition;
 
 /// The sectors of an X-ray spectroscopy calculation: those without a
@@ -152,29 +152,31 @@ pub fn spectroscopy_sectors(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dense::MatrixExt;
 
     use fir::complex::Complex;
 
     use fir::math::{max_abs_diff_real, stepped_grid};
 
-    use crate::basis::{Charge, Spin};
     use crate::blocks::BlockBasis;
+    use crate::dense::MatrixExt;
     use crate::diagonalization::{DiagOpts, Diagonalized};
+    use crate::hilbert::{Charge, Spin};
     use crate::krylov::ResolventOpts;
     use crate::lineshape::{Broadening, LineWidth};
-    use crate::ops::{Elem, Term};
+    use crate::operators::{Elem, Term};
     use crate::thermal::ThermalState;
-    use crate::xray::{CoreHolePhonon, RixsOpts, SpectralCurve2D, TransientState, XasOpts};
-    use crate::xray::{TransitionKind, ValenceShell};
+    use crate::xray::{
+        CoreHolePhonon, RixsOpts, SpectralCurve2D, TransientState, TransitionKind, ValenceShell,
+        XasOpts,
+    };
 
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
     use crate::lineshape::line;
-    use crate::xray::{rixs, rixs_lanczos, rixs_transient};
-    use crate::xray::{xas, xas_lanczos, xas_transient, xas_vibronic};
-
     use crate::testing::{number_operator, pair};
+    use crate::xray::{
+        rixs, rixs_lanczos, rixs_transient, xas, xas_lanczos, xas_transient, xas_vibronic,
+    };
 
     /// The inverse temperature of the ion in its lowest state with the
     /// phonon in its vacuum: the first phonon level lies `0.5` above it.

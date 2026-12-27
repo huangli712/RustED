@@ -10,12 +10,13 @@ use fir::complex::Complex;
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::lineshape::Broadening;
-use crate::ops::{Elem, Expr};
+use crate::operators::{Elem, Expr};
 use crate::thermal::ThermalState;
 use crate::xray::{SpectralCurve, TransientState};
 
 use crate::lineshape::line;
-use crate::xray::common::{check_common, check_grid, collect};
+use crate::spectral::collect;
+use crate::xray::common::{check_common, check_grid};
 use crate::xray::transient::coherence;
 
 /// The options of a core-level photoemission spectrum.
@@ -205,27 +206,25 @@ mod tests {
     use std::f64::consts::FRAC_1_SQRT_2;
 
     use fir::complex::Complex;
-    use fir::toml::{Table, Value};
-
     use fir::linalg::DenseMat;
+    use fir::toml::{Table, Value};
 
     use fir::math::max_abs_diff_real;
     use fir::toml::parse;
 
     use crate::atomic::{CoulombTensor, InterShell, SlaterShell, SlaterShells};
-    use crate::basis::{Factor, FactorId, Sector, Space, Spin};
     use crate::blocks::BlockBasis;
     use crate::diagonalization::{BlockSpectrum, DiagOpts, Diagonalized};
+    use crate::hilbert::{Factor, FactorId, Sector, Space, Spin};
     use crate::models::{Hopping, Lattice};
-    use crate::ops::Term;
+    use crate::operators::Term;
 
     use crate::atomic::spin_orbit;
     use crate::diagonalization::diagonalize;
     use crate::lineshape::line;
     use crate::models::hubbard_lattice;
-    use crate::ops::coulomb_expr;
-    use crate::xray::common::collect;
-
+    use crate::operators::coulomb_expr;
+    use crate::spectral::collect;
     use crate::testing::{entry, list, table};
 
     /// The reference of `ref_xps.py`.
