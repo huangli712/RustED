@@ -39,7 +39,7 @@ pub(super) struct Chain {
 }
 
 /// The search of the chains of one sequence of operators.
-struct Search<'a> {
+struct ChainSearch<'a> {
     /// The operators, in the order they act.
     action: Vec<usize>,
 
@@ -57,7 +57,7 @@ struct Search<'a> {
     budget: usize,
 }
 
-impl Search<'_> {
+impl ChainSearch<'_> {
     /// One step of the search: the operator `self.action[level]` acts
     /// on the eigenstate `current`, `first` being `m_0`, `product` the
     /// matrix elements met so far and `path` the shifted energies of
@@ -180,7 +180,7 @@ pub(super) fn chains(
     let diag = ts.diagonalized();
     let mut action: Vec<usize> = order.iter().rev().copied().collect();
     action.insert(0, last);
-    let search = Search {
+    let search = ChainSearch {
         action,
         links,
         ts,

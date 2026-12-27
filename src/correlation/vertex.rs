@@ -7,9 +7,11 @@
 
 use fir::complex::Complex;
 
+use crate::correlation::pair::FourPointFrequencies;
 use crate::correlation::{TwoParticle, TwoParticleModes, TwoParticleOpts};
 use crate::error::Error;
-use crate::greens::{LehmannOpts, SingleParticleGreen};
+use crate::greens::{LehmannOpts, PoleReductionOpts, SingleParticleGreen};
+use crate::spectral::Matsubara;
 use crate::thermal::ThermalState;
 
 use crate::budget::DENSE_BUDGET;
@@ -103,14 +105,18 @@ impl ConnectedTwoParticle {
     /// `channel` at the Matsubara triples.
     ///
     /// # Errors
-    /// Returns `Error::InvalidInput` for an unknown channel and the
-    /// errors of `SingleParticleGreen::terms`.
+    /// Returns the channel and frequency errors of `TwoParticle::imfreq`
+    /// and the errors of `SingleParticleGreen::term_list`.
     pub fn bubble(
         &self,
         channel: usize,
         triples: &[(i64, i64, i64)],
     ) -> Result<Vec<Complex>, Error> {
         let pairs = self.pairs(channel)?;
+        let axis = Matsubara::new(self.beta)?;
+        for &triple in triples {
+            FourPointFrequencies::new(&axis, triple)?;
+        }
         // The positions of the modes of the channel among the modes of
         // the single-particle functions.
         let modes = pairs.modes();
@@ -124,11 +130,11 @@ impl ConnectedTwoParticle {
         let (pi, pj, pk, pl) = (position(i), position(j), position(k), position(l));
         let first: Vec<i64> = triples.iter().map(|triple| triple.0).collect();
         let second: Vec<i64> = triples.iter().map(|triple| triple.1).collect();
-        let opts = LehmannOpts::default();
-        let g_ik = pairs.term_list(pi, pk, &opts)?.imfreq(&first);
-        let g_jl = pairs.term_list(pj, pl, &opts)?.imfreq(&second);
-        let g_il = pairs.term_list(pi, pl, &opts)?.imfreq(&first);
-        let g_jk = pairs.term_list(pj, pk, &opts)?.imfreq(&second);
+        let opts = PoleReductionOpts::default();
+        let g_ik = pairs.term_list(pi, pk, &opts)?.imfreq(&first)?;
+        let g_jl = pairs.term_list(pj, pl, &opts)?.imfreq(&second)?;
+        let g_il = pairs.term_list(pi, pl, &opts)?.imfreq(&first)?;
+        let g_jk = pairs.term_list(pj, pk, &opts)?.imfreq(&second)?;
         Ok(triples
             .iter()
             .enumerate()
@@ -231,8 +237,8 @@ impl ConnectedTwoParticle {
     /// triples.
     ///
     /// # Errors
-    /// Returns `Error::InvalidInput` for an unknown channel and the
-    /// errors of `SingleParticleGreen::terms`.
+    /// Returns the channel and frequency errors of `TwoParticle::imfreq`
+    /// and the errors of `SingleParticleGreen::term_list`.
     pub fn imfreq(
         &self,
         channel: usize,
@@ -282,7 +288,7 @@ mod tests {
     use crate::hilbert::{Factor, FactorId, Space, Spin};
     use crate::operators::{Elem, Expr};
 
-    use crate::testing::{hubbard, thermal};
+    use crate::testing::{atom, hubbard, thermal};
 
     /// The largest distance of the values to zero.
     fn magnitude(values: &[Complex]) -> f64 {
@@ -317,6 +323,88 @@ mod tests {
                 })
                 .collect(),
             budget,
+        }
+    }
+
+    /// At low temperature one Boltzmann weight underflows while the
+    /// matching exponential overflows. The Wick product still fixes both
+    /// the four-point function and the vanishing connected part.
+    #[test]
+    fn the_low_temperature_vertex_of_two_free_levels_vanishes() {
+        let beta = 800.0;
+        let (space, _, a, b) = atom(0.0, 0.0);
+        let points = [(0, 0, 0), (0, -1, 0), (-1, 0, -1)];
+        for (ea, eb) in [
+            (1.0, 1.0 / 16.0),
+            (1.0 / 16.0, 1.0),
+            (0.001, 0.001),
+            (0.001, 0.001_f64.next_up()),
+        ] {
+            let h = Expr::new(Complex::from(ea), vec![Elem::Number(a)])
+                + Expr::new(Complex::from(eb), vec![Elem::Number(b)]);
+            let state = thermal(&h, &space, beta);
+            let full = vertex(&state, &options(&[(0, 1, 0, 1)], DENSE_BUDGET)).expect("vertex");
+            let chi = full.chi().imfreq(0, &points).expect("chi");
+            let connected = full.imfreq(0, &points).expect("connected");
+            for (k, &(n1, n2, _)) in points.iter().enumerate() {
+                let expected = Complex::from(-beta)
+                    / (Complex::new(-ea, iomega(beta, n1)) * Complex::new(-eb, iomega(beta, n2)));
+                let tolerance = 1e-12 * expected.abs();
+                assert!(
+                    (chi[k] - expected).abs() < tolerance && connected[k].abs() < tolerance,
+                    "{ea}, {eb}, {:?}: chi {}, Wick {expected}, connected {}",
+                    points[k],
+                    chi[k],
+                    connected[k]
+                );
+            }
+        }
+    }
+
+    /// The total phase of `(n, 0, n)` is the lowest fermionic frequency
+    /// even when the two high frequencies would round it away. At tiny
+    /// beta the product of four rates can overflow before division.
+    #[test]
+    fn the_high_frequency_wick_product_keeps_the_low_frequency() {
+        let (space, h) = hubbard(1, 0.0, 0.0, 0.0);
+        for (beta, n) in [(1.0, 1 << 51), (1e-90, 0)] {
+            let state = thermal(&h, &space, beta);
+            let full = vertex(&state, &options(&[(0, 1, 0, 1)], DENSE_BUDGET)).expect("vertex");
+            let chi = full.chi().imfreq(0, &[(n, 0, n)]).expect("chi")[0];
+            let expected = Complex::from(beta / iomega(beta, n) / iomega(beta, 0));
+            assert!(
+                (chi - expected).abs() < 1e-12 * expected.abs(),
+                "{beta:e}, {n}: {chi} vs {expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn all_three_matsubara_indices_must_be_usable() {
+        let (space, h) = hubbard(1, 0.0, 1.0, 0.5);
+        for (beta, point) in [
+            (0.0, (0, 0, 0)),
+            (2.0, (i64::MIN, 0, 0)),
+            (2.0, (0, i64::MAX, 0)),
+            (2.0, (0, 0, (1 << 52) + 1)),
+            (f64::MIN_POSITIVE, (0, 0, 1)),
+            (f64::MIN_POSITIVE, (0, 0, 0)),
+            (2.0, (1 << 51, 1 << 51, 0)),
+        ] {
+            let state = thermal(&h, &space, beta);
+            let full = vertex(&state, &options(&[(0, 1, 0, 1)], DENSE_BUDGET)).expect("vertex");
+            assert!(matches!(
+                full.chi().imfreq(0, &[point]),
+                Err(Error::InvalidInput(_))
+            ));
+            assert!(matches!(
+                full.bubble(0, &[point]),
+                Err(Error::InvalidInput(_))
+            ));
+            assert!(matches!(
+                full.imfreq(0, &[point]),
+                Err(Error::InvalidInput(_))
+            ));
         }
     }
 

@@ -7,17 +7,16 @@
 
 use fir::linalg::DenseMat;
 
+use crate::impurity::LowEnergyReport;
+
 /// One iteration of the loop: its four lists of matrices of one shape,
 /// an occupation for every row of their matrices, and a finite residual
 /// and bath discretization error.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DmftStep {
-    /// The Weiss field `Delta(i omega_n)` the impurity was solved with,
-    /// as `hybridization` reports it: the hybridization function of the
-    /// bath of a `Star` or `MatrixStar` method, the data of the input for
-    /// any other one, whose discretized bath is fitted to that data and
-    /// stands for it.
-    pub weiss: Vec<DenseMat>,
+    /// The target `Delta(i omega_n)` before mixing. For a fixed star,
+    /// the supplied levels define this field instead of the unused data.
+    pub input_delta: Vec<DenseMat>,
 
     /// The Green's function `G(i omega_n)` of the impurity.
     pub g: Vec<DenseMat>,
@@ -28,9 +27,8 @@ pub struct DmftStep {
     /// The occupations of the impurity modes.
     pub occupations: Vec<f64>,
 
-    /// The Weiss field of the Bethe lattice for the next iteration,
-    /// `t^2 G`.
-    pub new_weiss: Vec<DenseMat>,
+    /// The Bethe candidate `t^2 G`, before mixing with `input_delta`.
+    pub candidate_delta: Vec<DenseMat>,
 
     /// The relative change of the Weiss field,
     /// `max |t^2 G - Delta| / (1 + |Delta|)`.
@@ -38,7 +36,10 @@ pub struct DmftStep {
 
     /// The largest residual of the bath discretizations of the
     /// iteration.
-    pub bath: f64,
+    pub bath_residual: f64,
+
+    /// The diagnostics of the low-energy solve at this iteration, if any.
+    pub low_energy_report: Option<LowEnergyReport>,
 }
 
 /// The history of a loop.

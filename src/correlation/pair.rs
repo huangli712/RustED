@@ -12,17 +12,16 @@ use std::mem::size_of;
 use fir::complex::Complex;
 
 use fir::combinatorics::permutation_sign;
-use fir::math::iomega;
 
 use crate::error::Error;
 use crate::hilbert::{Factor, FactorId, Space};
 use crate::operators::{Elem, Expr};
-use crate::spectral::Links;
+use crate::spectral::{Links, Matsubara};
 use crate::thermal::ThermalState;
 
 use crate::budget::DENSE_BUDGET;
 
-use crate::spectral::links;
+use crate::spectral::{boltzmann_quotient, links};
 
 /// The orderings of the three operators at positive times by decreasing
 /// time `(p, q, r)`, the fourth operator staying at the time zero.
@@ -60,6 +59,36 @@ impl Default for TwoParticleOpts {
     }
 }
 
+/// The three signed frequencies, their pair sums (indexed by the
+/// omitted operator), and their total. Add indices before conversion:
+/// `(omega_n + omega_0) - omega_n` can lose the low frequency entirely.
+pub(super) struct FourPointFrequencies {
+    single: [f64; 3],
+    pair: [f64; 3],
+    total: f64,
+}
+
+impl FourPointFrequencies {
+    pub(super) fn new(axis: &Matsubara, (n1, n2, n3): (i64, i64, i64)) -> Result<Self, Error> {
+        // The input index bounds also keep the sums within `i64`.
+        let single = [
+            axis.fermionic(n1)?,
+            axis.fermionic(n2)?,
+            -axis.fermionic(n3)?,
+        ];
+        let pair = [
+            axis.bosonic(n2 - n3)?,
+            axis.bosonic(n1 - n3)?,
+            axis.bosonic(n1 + n2 + 1)?,
+        ];
+        Ok(Self {
+            single,
+            pair,
+            total: axis.fermionic(n1 + n2 - n3)?,
+        })
+    }
+}
+
 /// One chain of eigenstates `m -> s -> t -> u -> m` read against the
 /// time order: the operators `O_p`, `O_q`, `O_r` and `O_3` of an
 /// ordering take `s` to `m`, `t` to `s`, `u` to `t` and `m` to `u`.
@@ -82,53 +111,21 @@ impl Term {
     ///
     /// The rates are those of the operators `O_p`, `O_q` and `O_r`: the
     /// energy the operator absorbs and the rate of its phase. The sums
-    /// `a1 + a2` and `a2 + a3` carry no phase when the two phases
-    /// cancel, `cancel_pq` and `cancel_qr` tell it, and their
-    /// denominators then vanish on degenerate levels: the limit is taken
-    /// through `exprel`, so that the degenerate chains need no special
-    /// case.
-    fn integral(
-        &self,
-        beta: f64,
-        a1: Complex,
-        a2: Complex,
-        a3: Complex,
-        cancel_pq: bool,
-        cancel_qr: bool,
-    ) -> Complex {
+    /// `a1 + a2` and `a2 + a3` can vanish when the phases cancel. Use
+    /// the endpoint energies and weights for both divided differences.
+    fn integral(&self, beta: f64, [p, q, r]: [usize; 3], freq: &FourPointFrequencies) -> Complex {
         let [em, es, et, eu] = self.energies;
         let [wm, ws, wt, wu] = self.weights;
-        let (a12, a123) = (a1 + a2, a1 + a2 + a3);
+        let a1 = Complex::new(em - es, freq.single[p]);
+        let a2 = Complex::new(es - et, freq.single[q]);
+        let a3 = Complex::new(et - eu, freq.single[r]);
+        let a13 = Complex::new(a1.re + a3.re, freq.pair[q]);
+        let a123 = Complex::new(em - eu, freq.total);
+        let over_d = boltzmann_quotient(beta, es - eu, freq.pair[p], ws.max(wu));
+        let over_12 = boltzmann_quotient(beta, em - et, freq.pair[r], wm.max(wt));
 
-        // `(w_u - w_s) / (a2 + a3)`, the difference through `exp_m1`
-        let gap = beta * (es - eu);
-        let difference = if gap > 1.0 {
-            wu - ws
-        } else {
-            ws * gap.exp_m1()
-        };
-        let over_d = if cancel_qr {
-            Complex::from(ws * beta * exprel(gap))
-        } else {
-            Complex::from(difference) / (a2 + a3)
-        };
-
-        // `(w_t - w_m) / (a1 + a2)`
-        let gap = beta * (em - et);
-        let difference = if gap > 1.0 {
-            wt - wm
-        } else {
-            wm * gap.exp_m1()
-        };
-        let over_12 = if cancel_pq {
-            Complex::from(wm * beta * exprel(gap))
-        } else {
-            Complex::from(difference) / a12
-        };
-
-        -over_d / (a123 * a3)
-            - (a1 + a3).scale(ws + wm) / (a1 * a2 * a123 * a3)
-            - over_12 / (a2 * a3)
+        // Divide successively: a product of four finite rates can overflow.
+        -over_d / a123 / a3 - (a13 / a1).scale(ws + wm) / a2 / a123 / a3 - over_12 / a2 / a3
     }
 }
 
@@ -199,44 +196,29 @@ impl TwoParticle {
     /// Matsubara triples.
     ///
     /// # Errors
-    /// Returns `Error::InvalidInput` for an unknown channel.
+    /// Returns `Error::InvalidInput` for an unknown channel, `beta = 0`,
+    /// an index (including a sum) outside `[-2^52, 2^52]` or a frequency
+    /// that overflows.
     pub fn imfreq(
         &self,
         channel: usize,
         triples: &[(i64, i64, i64)],
     ) -> Result<Vec<Complex>, Error> {
         let terms = &self.channel(channel)?.terms;
-        Ok(triples
+        let axis = Matsubara::new(self.beta)?;
+        triples
             .iter()
-            .map(|&(n1, n2, n3)| {
-                // the rates of the phases: `c_i` and `c_j` carry
-                // `exp(i w t)`, `c^dag_k` carries `exp(-i w t)` and the
-                // last operator stays at the time zero
-                let phases = [
-                    Complex::new(0.0, iomega(self.beta, n1)),
-                    Complex::new(0.0, iomega(self.beta, n2)),
-                    Complex::new(0.0, -iomega(self.beta, n3)),
-                    Complex::ZERO,
-                ];
+            .map(|&triple| {
+                let freq = FourPointFrequencies::new(&axis, triple)?;
                 let mut sum = Complex::ZERO;
-                for (k, [p, q, r]) in ORDERINGS.iter().enumerate() {
-                    let (lambda_p, lambda_q, lambda_r) = (phases[*p], phases[*q], phases[*r]);
-                    let (cancel_pq, cancel_qr) = (
-                        lambda_p + lambda_q == Complex::ZERO,
-                        lambda_q + lambda_r == Complex::ZERO,
-                    );
+                for (k, order) in ORDERINGS.iter().enumerate() {
                     for term in &terms[k] {
-                        let [em, es, et, eu] = term.energies;
-                        let a1 = Complex::from(em - es) + lambda_p;
-                        let a2 = Complex::from(es - et) + lambda_q;
-                        let a3 = Complex::from(et - eu) + lambda_r;
-                        sum += term.matrix
-                            * term.integral(self.beta, a1, a2, a3, cancel_pq, cancel_qr);
+                        sum += term.matrix * term.integral(self.beta, *order, &freq);
                     }
                 }
-                sum.scale(1.0 / self.z_shift)
+                Ok(sum.scale(1.0 / self.z_shift))
             })
-            .collect())
+            .collect()
     }
 
     /// `chi_ijkl(t1, t2, t3)` of the `channel` at the time triples, the
@@ -286,11 +268,6 @@ impl TwoParticle {
         }
         Ok(out)
     }
-}
-
-/// `(exp(x) - 1) / x`, `1` at the origin.
-fn exprel(x: f64) -> f64 {
-    if x == 0.0 { 1.0 } else { x.exp_m1() / x }
 }
 
 /// The sign of the ordering `(p, q, r)`: the parity of the permutation
@@ -455,7 +432,7 @@ mod tests {
 
     use fir::linalg::DenseMat;
 
-    use fir::math::boltzmann_weights;
+    use fir::math::{boltzmann_weights, iomega};
 
     use crate::hilbert::Spin;
     use crate::thermal::TruncatedThermal;

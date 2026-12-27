@@ -11,10 +11,10 @@ use fir::linalg::DenseMat;
 use crate::dmft::iteration::{DmftHistory, DmftOpts, DmftStep};
 use crate::dmft::mixing::Mixer;
 use crate::error::Error;
-use crate::impurity::{BathMethod, ImpurityInput, ImpurityOutput, ImpuritySolver};
+use crate::impurity::{BathMethod, ImpurityInput, ImpuritySolver};
 
 use crate::dmft::mixing::distance;
-use crate::impurity::hybridization;
+use crate::impurity::check_matrices;
 
 /// The Green's function of the Bethe lattice of the half bandwidth
 /// `2 t` without interaction: the solution of
@@ -50,22 +50,18 @@ pub fn bethe_delta(z: Complex, mu: f64, t: f64) -> Complex {
     bethe_g(z, mu, t).scale(t * t)
 }
 
-/// The dynamical mean-field loop on the Bethe lattice of the hopping
-/// `t`: the impurity is solved with the Weiss field `delta_iw` of the
-/// `input`, the Weiss field is updated to `t^2 G` and so on until it
-/// stops changing within the tolerance of `opts` or `opts.max_iter`
-/// iterations passed. Every iteration is recorded. A bath given
-/// directly (`BathMethod::Star`) cannot follow the Weiss field: the
-/// loop stops after one step, whose residual is the distance between
-/// `t^2 G` and the hybridization function of that bath.
+/// The Bethe loop mixes the target `delta_iw` with the candidate `t^2 G`.
+/// Their relative distance determines convergence; the discrete bath fit
+/// is recorded separately. A supplied `Star` or `MatrixStar` has no fit
+/// target: its levels define the input field and the loop takes one step.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a `t` that is not finite and
-/// non-zero, for settings that are not positive, for a Weiss field
+/// positive, for settings that are not positive, for a Weiss field
 /// that has no Matsubara index, is not square on the impurity modes or
 /// carries an imaginary-time part the loop cannot update, and for a
-/// solver answer of the wrong shape or with a non-finite element, and
-/// the errors of the solver.
+/// solver answer of the wrong shape, a non-finite value or an invalid
+/// residual, and the errors of the solver.
 pub fn bethe_dmft(
     input: &ImpurityInput,
     t: f64,
@@ -88,90 +84,56 @@ pub fn bethe_dmft(
             "bethe_dmft: the loop updates the Weiss field on the Matsubara axis only, the imaginary-time Weiss field would never follow".to_owned(),
         ));
     }
+    input.check()?;
     let n = input.delta_iw.len();
-    if n == 0 {
-        return Err(Error::InvalidInput(
-            "bethe_dmft: the Weiss field has no Matsubara index".to_owned(),
-        ));
-    }
     let order = input.modes.len();
-    if order == 0 {
-        return Err(Error::InvalidInput(
-            "bethe_dmft: the impurity has no mode".to_owned(),
-        ));
-    }
-    check_answer(
-        "bethe_dmft",
-        "the Weiss field",
-        input.delta_iw,
-        n,
-        order,
-        order,
-    )?;
     let fixed = matches!(input.bath, BathMethod::Star(_) | BathMethod::MatrixStar(_));
     let mut delta: Vec<DenseMat> = input.delta_iw.to_vec();
     let mut steps: Vec<DmftStep> = Vec::new();
     let mut converged = false;
     let mut mixer = Mixer::default();
-    for _ in 0..opts.max_iter {
+    for k in 0..opts.max_iter {
         let trial = ImpurityInput {
             delta_iw: &delta,
             ..input.clone()
         };
-        let ImpurityOutput {
-            g_iw,
-            sigma_iw,
-            occupations,
-            baths,
-            matrix_bath,
-            ..
-        } = solver.solve(&trial)?;
-        check_answer(
-            "bethe_dmft",
-            "the Green's function of the solver",
-            &g_iw,
-            n,
-            order,
-            order,
-        )?;
-        check_answer(
-            "bethe_dmft",
-            "the self-energy of the solver",
-            &sigma_iw,
-            n,
-            order,
-            order,
-        )?;
-        let weiss = weiss(&g_iw, t);
-        check_answer("bethe_dmft", "the new Weiss field", &weiss, n, order, order)?;
-        // the Weiss field the impurity saw: its data, or what a bath
-        // given directly represents
-        let seen = hybridization(&trial, &baths, matrix_bath.as_ref())?;
-        let residual = distance(&weiss, &seen);
-        let bath = baths
-            .iter()
-            .flatten()
-            .map(|chain| chain.residual)
-            .fold(0.0, f64::max)
-            .max(matrix_bath.as_ref().map_or(0.0, |star| star.residual));
-        steps.push(DmftStep {
-            weiss: seen,
-            g: g_iw,
-            sigma: sigma_iw,
-            occupations,
-            new_weiss: weiss.clone(),
-            residual,
-            bath,
-        });
-        if residual <= opts.tolerance {
-            converged = true;
+        let solved = solver.solve(&trial)?;
+        let bath_residual = solved.validate(&trial)?;
+        let candidate_delta = weiss(&solved.g_iw, t);
+        check_matrices("bethe_dmft: candidate Delta", &candidate_delta, n, order)?;
+        if fixed {
+            delta = solved.bath.matsubara(&trial)?;
+            check_matrices("bethe_dmft: fixed Delta", &delta, n, order)?;
         }
-        // a bath given directly cannot follow the Weiss field: its one
-        // step tells how far it is from self-consistency
-        if converged || fixed {
+        let residual = distance(&candidate_delta, &delta);
+        if !residual.is_finite() {
+            return Err(Error::InvalidInput(
+                "bethe_dmft: non-finite self-consistency residual".to_owned(),
+            ));
+        }
+        converged = residual <= opts.tolerance;
+        let step = DmftStep {
+            input_delta: delta,
+            g: solved.g_iw,
+            sigma: solved.sigma_iw,
+            occupations: solved.occupations,
+            candidate_delta,
+            residual,
+            bath_residual,
+            low_energy_report: solved.low_energy_report,
+        };
+        if converged || fixed || k + 1 == opts.max_iter {
+            steps.push(step);
             break;
         }
-        delta = mixer.next(delta, &weiss, opts.mixing, opts.memory);
+        delta = mixer.next(
+            step.input_delta.clone(),
+            &step.candidate_delta,
+            opts.mixing,
+            opts.memory,
+        );
+        check_matrices("bethe_dmft: mixed Delta", &delta, n, order)?;
+        steps.push(step);
     }
     Ok(DmftHistory { steps, converged })
 }
@@ -183,49 +145,18 @@ pub(super) fn weiss(g: &[DenseMat], t: f64) -> Vec<DenseMat> {
         .collect()
 }
 
-/// Reject the `matrices` of the Matsubara axis, `name`d, unless there
-/// is one finite `rows x columns` matrix per Matsubara index, on behalf
-/// of the loop `caller`.
-pub(super) fn check_answer(
-    caller: &str,
-    name: &str,
-    matrices: &[DenseMat],
-    n: usize,
-    rows: usize,
-    columns: usize,
-) -> Result<(), Error> {
-    if matrices.len() != n {
-        return Err(Error::InvalidInput(format!(
-            "{caller}: {name} holds {} matrices for {n} Matsubara indices",
-            matrices.len()
-        )));
-    }
-    for matrix in matrices {
-        if matrix.nrows() != rows || matrix.ncols() != columns {
-            return Err(Error::InvalidInput(format!(
-                "{caller}: {name} holds a {}x{} matrix, {rows}x{columns} being needed",
-                matrix.nrows(),
-                matrix.ncols()
-            )));
-        }
-        if matrix.as_slice().iter().any(|z| !z.is_finite()) {
-            return Err(Error::InvalidInput(format!(
-                "{caller}: {name} holds a non-finite element"
-            )));
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     use fir::math::iomega;
 
+    use crate::dense::MatrixExt;
     use crate::dmft::iteration::DmftOpts;
     use crate::hilbert::{Factor, FactorId, Space, Spin};
-    use crate::impurity::FullSpectrumSolver;
+    use crate::impurity::{
+        FullSpectrumSolver, ImpurityBath, ImpurityOutput, LowEnergyReport, LowEnergySolver,
+    };
     use crate::operators::{Elem, Expr};
 
     use crate::dmft::mixing::least_squares;
@@ -253,8 +184,8 @@ mod tests {
                 g_iw: g,
                 sigma_iw: sigma,
                 occupations: vec![0.5],
-                baths: vec![None],
-                matrix_bath: None,
+                bath: ImpurityBath::Chains(vec![None]),
+                low_energy_report: None,
                 g_omega: Vec::new(),
                 a_omega: Vec::new(),
                 sigma_omega: Vec::new(),
@@ -274,8 +205,8 @@ mod tests {
                 g_iw: self.0.clone(),
                 sigma_iw: self.0.clone(),
                 occupations: vec![0.5],
-                baths: vec![None],
-                matrix_bath: None,
+                bath: ImpurityBath::Chains(vec![None]),
+                low_energy_report: None,
                 g_omega: Vec::new(),
                 a_omega: Vec::new(),
                 sigma_omega: Vec::new(),
@@ -328,6 +259,216 @@ mod tests {
         };
         same(flat(found, false), flat(expected, false))
             && same(flat(found, true), flat(expected, true))
+    }
+
+    /// A level at 1 cannot be fitted exactly on a grid containing only 0.
+    /// Dyson must use the fit, whereas mixing must use the target data.
+    fn check_inexact_fit(weight: DenseMat) {
+        let (space, ids) = crate::testing::modes(2);
+        let target = [weight.scaled(Complex::ONE / Complex::new(-1.0, 1.0))];
+        let input = ImpurityInput {
+            space: &space,
+            modes: &ids,
+            delta_iw: &target,
+            delta_tau: &[],
+            taus: &[],
+            grid: &[0.0],
+            beta: std::f64::consts::PI,
+            mu: 0.0,
+            h_int: Expr::default(),
+            ensemble: &[],
+            bath: BathMethod::Grid,
+            omega: &[0.4],
+            eta: 0.25,
+        };
+        let solved = FullSpectrumSolver
+            .solve(&input)
+            .expect("non-interacting impurity");
+        let zero = [DenseMat::zeros(2)];
+        assert!(
+            agrees(&solved.sigma_omega, &zero, 1e-12),
+            "{:?}",
+            solved.sigma_omega
+        );
+        assert!(
+            agrees(&solved.sigma_iw, &zero, 1e-12),
+            "{:?}",
+            solved.sigma_iw
+        );
+        let opts = DmftOpts {
+            max_iter: 2,
+            ..settings(0.25, 0)
+        };
+        let history = bethe_dmft(&input, 1.0, &FullSpectrumSolver, &opts).expect("loop");
+        assert_eq!(history.steps.len(), 2);
+        let step = &history.steps[0];
+        assert!(step.bath_residual > 0.0);
+        assert_eq!(step.input_delta, target);
+        assert_eq!(step.candidate_delta, solved.g_iw);
+        assert!((step.residual - distance(&solved.g_iw, &target)).abs() < 1e-14);
+        let mixed = target[0]
+            .scaled(Complex::from(0.75))
+            .add(&solved.g_iw[0].scaled(Complex::from(0.25)));
+        assert!(agrees(&history.steps[1].input_delta, &[mixed], 1e-14));
+    }
+
+    #[test]
+    fn an_inexact_chain_fit_is_not_a_self_energy() {
+        check_inexact_fit(DenseMat::from_real(2, 2, &[1.0, 0.0, 0.0, 3.0]));
+    }
+
+    #[test]
+    fn an_inexact_matrix_fit_is_not_the_input_field() {
+        check_inexact_fit(DenseMat::from_real(2, 2, &[2.0, 1.0, 1.0, 2.0]));
+    }
+
+    /// Change one part of an otherwise well-formed solver answer.
+    struct Altered(fn(&mut ImpurityOutput));
+
+    impl ImpuritySolver for Altered {
+        fn solve(&self, input: &ImpurityInput) -> Result<ImpurityOutput, Error> {
+            let mut output = Echo(input.delta_iw.to_vec()).solve(input)?;
+            (self.0)(&mut output);
+            Ok(output)
+        }
+    }
+
+    fn reject_altered_answer(alter: fn(&mut ImpurityOutput)) {
+        let (space, ids, delta) = start(1);
+        let input = ImpurityInput {
+            space: &space,
+            modes: &ids,
+            delta_iw: &delta,
+            delta_tau: &[],
+            taus: &[],
+            grid: &[],
+            beta: 1.0,
+            mu: 0.0,
+            h_int: Expr::default(),
+            ensemble: &[],
+            bath: BathMethod::Grid,
+            omega: &[],
+            eta: 0.0,
+        };
+        let result = bethe_dmft(&input, 1.0, &Altered(alter), &DmftOpts::default());
+        assert!(matches!(result, Err(Error::InvalidInput(_))), "{result:?}");
+    }
+
+    #[test]
+    fn solver_matrices_must_match_both_frequency_grids() {
+        reject_altered_answer(|output| output.g_iw[0] = DenseMat::zeros_shape(1, 2));
+        reject_altered_answer(|output| output.sigma_iw.clear());
+        reject_altered_answer(|output| output.sigma_iw[0].set(0, 0, Complex::from(f64::NAN)));
+        reject_altered_answer(|output| output.g_omega.push(DenseMat::zeros(1)));
+        reject_altered_answer(|output| output.a_omega.push(DenseMat::zeros(1)));
+        reject_altered_answer(|output| output.sigma_omega.push(DenseMat::zeros(1)));
+    }
+
+    #[test]
+    fn solver_occupations_must_be_finite_and_match_the_modes() {
+        reject_altered_answer(|output| output.occupations.clear());
+        reject_altered_answer(|output| output.occupations.push(0.0));
+        reject_altered_answer(|output| output.occupations[0] = f64::NAN);
+        reject_altered_answer(|output| output.occupations[0] = f64::INFINITY);
+    }
+
+    #[test]
+    fn invalid_fit_residuals_cannot_disappear_in_a_maximum() {
+        reject_altered_answer(|output| {
+            let mut chain = crate::bath::ChainBath::from_star(&[(0.0, 1.0)]).expect("chain");
+            chain.residual = f64::NAN;
+            output.bath = ImpurityBath::Chains(vec![Some(chain)]);
+        });
+        reject_altered_answer(|output| {
+            output.bath = ImpurityBath::MatrixStar(crate::bath::MatrixStarBath {
+                energies: vec![0.0],
+                weights: vec![DenseMat::from_real(1, 1, &[1.0])],
+                residual: -1.0,
+            });
+        });
+    }
+
+    #[test]
+    fn invalid_bath_dimensions_and_low_energy_residuals_are_rejected() {
+        reject_altered_answer(|output| output.bath = ImpurityBath::Chains(Vec::new()));
+        reject_altered_answer(|output| {
+            output.bath = ImpurityBath::MatrixStar(crate::bath::MatrixStarBath {
+                energies: vec![0.0],
+                weights: vec![DenseMat::zeros(2)],
+                residual: 0.0,
+            });
+        });
+        reject_altered_answer(|output| {
+            output.low_energy_report = Some(LowEnergyReport {
+                kept: 1,
+                omitted: 0.0,
+                capped: false,
+                max_residual: f64::INFINITY,
+                asymmetry: 0.0,
+                products: 1,
+            });
+        });
+    }
+
+    #[test]
+    fn each_step_keeps_its_low_energy_report() {
+        let (space, ids, delta) = start(1);
+        let input = ImpurityInput {
+            space: &space,
+            modes: &ids,
+            delta_iw: &delta,
+            delta_tau: &[],
+            taus: &[],
+            grid: &[0.0],
+            beta: std::f64::consts::PI,
+            mu: 0.0,
+            h_int: Expr::default(),
+            ensemble: &[],
+            bath: BathMethod::Grid,
+            omega: &[],
+            eta: 0.0,
+        };
+        let opts = DmftOpts {
+            max_iter: 2,
+            ..DmftOpts::default()
+        };
+        let solver = LowEnergySolver::default();
+        let history = bethe_dmft(&input, 1.0, &solver, &opts).expect("loop");
+        assert_eq!(history.steps.len(), 2);
+        for (step, kept) in history.steps.iter().zip([2, 4]) {
+            let report = step.low_energy_report.expect("low-energy report");
+            assert_eq!(report.kept, kept);
+            assert!(report.products > 0);
+            assert!(report.max_residual <= solver.tolerance);
+        }
+    }
+
+    #[test]
+    fn a_non_finite_change_of_two_finite_fields_is_rejected() {
+        let (space, ids, mut delta) = start(1);
+        delta[0].set(0, 0, Complex::from(f64::MAX));
+        let input = ImpurityInput {
+            space: &space,
+            modes: &ids,
+            delta_iw: &delta,
+            delta_tau: &[],
+            taus: &[],
+            grid: &[],
+            beta: 1.0,
+            mu: 0.0,
+            h_int: Expr::default(),
+            ensemble: &[],
+            bath: BathMethod::Grid,
+            omega: &[],
+            eta: 0.0,
+        };
+        let solver = Echo(vec![DenseMat::from_real(1, 1, &[-f64::MAX])]);
+        let opts = DmftOpts {
+            max_iter: 1,
+            ..DmftOpts::default()
+        };
+        let result = bethe_dmft(&input, 1.0, &solver, &opts);
+        assert!(matches!(result, Err(Error::InvalidInput(_))), "{result:?}");
     }
 
     /// With too few iterations the loop reports that it did not
@@ -410,8 +551,8 @@ mod tests {
         assert_eq!(history.steps.len(), 1);
         assert!(!history.converged);
         let step = &history.steps[0];
-        let (seen, weiss) = (&step.weiss, &step.new_weiss);
-        assert_eq!(step.bath, 0.0);
+        let (seen, weiss) = (&step.input_delta, &step.candidate_delta);
+        assert_eq!(step.bath_residual, 0.0);
         let mut expected = 0.0f64;
         for (k, (seen, weiss)) in seen.iter().zip(weiss).enumerate() {
             let z = Complex::new(0.0, iomega(beta, k as i64));
@@ -655,7 +796,7 @@ mod tests {
                 out
             })
             .collect();
-        assert!(agrees(&last.new_weiss, &weiss, 1e-10));
+        assert!(agrees(&last.candidate_delta, &weiss, 1e-10));
         // the self-energy vanishes without interaction
         assert!(agrees(&last.sigma, &delta, 1e-10));
         // the iteration spirals in: its last step contracts
@@ -775,7 +916,7 @@ mod tests {
                 linear.steps[plain - 1].clone(),
                 broyden.steps[mixed - 1].clone(),
             );
-            assert!(agrees(&mixed.new_weiss, &plain.new_weiss, 1e-9));
+            assert!(agrees(&mixed.candidate_delta, &plain.candidate_delta, 1e-9));
         }
         // the pseudo-inverse of a Gram matrix of parallel changes keeps
         // the one direction and leaves the other out

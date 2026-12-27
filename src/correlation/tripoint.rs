@@ -8,13 +8,11 @@
 
 use fir::complex::Complex;
 
-use fir::math::iomega;
-
 use crate::correlation::chains::Chain;
 use crate::error::Error;
 use crate::hilbert::{Factor, FactorId};
 use crate::operators::{Elem, Expr};
-use crate::spectral::Links;
+use crate::spectral::{Links, Matsubara};
 use crate::thermal::ThermalState;
 
 use crate::budget::DENSE_BUDGET;
@@ -120,13 +118,24 @@ impl ThreePoint {
 
     /// `chi(i w_n1, i w_n2)` at the Matsubara pairs `ns`, with
     /// `w_n = (2 n + 1) pi / beta`.
-    pub fn imfreq(&self, ns: &[(i64, i64)]) -> Vec<Complex> {
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for `beta = 0`, an index (including
+    /// the transfer) outside `[-2^52, 2^52]` or a frequency that overflows.
+    pub fn imfreq(&self, ns: &[(i64, i64)]) -> Result<Vec<Complex>, Error> {
+        let axis = Matsubara::new(self.beta)?;
         ns.iter()
             .map(|&(n1, n2)| {
                 // The phases of the times: `-i w_1` for `tau_1` and
                 // `s i w_2` for `tau_2`.
-                let first = Complex::new(0.0, -iomega(self.beta, n1));
-                let second = Complex::new(0.0, self.sign * iomega(self.beta, n2));
+                let first = -axis.fermionic(n1)?;
+                let second = self.sign * axis.fermionic(n2)?;
+                // Combine the checked indices before rounding the frequencies.
+                let transfer = axis.bosonic(if self.sign > 0.0 {
+                    n2 - n1
+                } else {
+                    -n1 - n2 - 1
+                })?;
                 let mut sum = Complex::ZERO;
                 for region in &self.regions {
                     let (latest, earlier) = if region.latest_is_first {
@@ -135,25 +144,58 @@ impl ThreePoint {
                         (second, first)
                     };
                     for chain in &region.chains {
-                        let a = Complex::from(chain.rates[0]) + latest;
-                        let c = Complex::from(chain.rates[1]) + earlier;
+                        let endpoint = |rate, omega, phase| Endpoint {
+                            z: Complex::new(rate, omega).scale(self.beta),
+                            phase,
+                        };
+                        let rates = [
+                            endpoint(chain.rates[0], latest, -Complex::ONE),
+                            endpoint(chain.rates[1], earlier, -Complex::ONE),
+                            endpoint(chain.rates[0] + chain.rates[1], transfer, Complex::ONE),
+                        ];
                         // the closed form as it is while it is finite and
                         // the weight of the chain a normal number: at a
                         // low temperature the rates of a chain make it
                         // overflow into a value that is not finite and the
                         // weight underflows, the weight is then taken
                         // into the exponentials
-                        let value = triangle(self.beta, a, c);
+                        let value = triangle(self.beta, rates);
                         sum += if value.is_finite() && chain.log_weight > NORMAL {
                             chain.matrix.scale(chain.log_weight.exp()) * value
                         } else {
-                            chain.matrix * weighted(self.beta, a, c, chain.log_weight)
+                            chain.matrix * weighted(self.beta, rates, chain.log_weight)
                         };
                     }
                 }
-                sum.scale(1.0 / self.z_shift)
+                Ok(sum.scale(1.0 / self.z_shift))
             })
             .collect()
+    }
+}
+
+/// A rate times `beta` and its endpoint phase `exp(i Im z)`. The
+/// fermionic phases are exactly `-1`, their product exactly `1`; taking
+/// sines and cosines of the rounded high frequencies would lose them.
+#[derive(Clone, Copy)]
+struct Endpoint {
+    z: Complex,
+    phase: Complex,
+}
+
+impl Endpoint {
+    fn exponential(self, log_weight: f64) -> Complex {
+        self.phase.scale((log_weight + self.z.re).exp())
+    }
+
+    fn exprel(self) -> Complex {
+        if self.z == Complex::ZERO {
+            return Complex::ONE;
+        }
+        if self.z.im == 0.0 {
+            // A tiny real gap can have an unrepresentable reciprocal.
+            return Complex::from(self.z.re.exp_m1() / self.z.re);
+        }
+        (self.phase.scale(self.z.re.exp_m1()) + (self.phase - Complex::ONE)) / self.z
     }
 }
 
@@ -181,21 +223,18 @@ fn series(x: Complex, y: Complex) -> Complex {
 /// three, on a degenerate pair of levels with matching frequencies,
 /// needs no special case. Close to the origin, where all three are
 /// small, the series is summed.
-fn triangle(beta: f64, a: Complex, c: Complex) -> Complex {
-    let x = a.scale(beta);
-    let y = c.scale(beta);
-    let p = x + y;
-    let (dx, dy, dp) = (x.abs(), y.abs(), p.abs());
+fn triangle(beta: f64, [x, y, p]: [Endpoint; 3]) -> Complex {
+    let (dx, dy, dp) = (x.z.abs(), y.z.abs(), p.z.abs());
     if dx.max(dy).max(dp) < SERIES_LIMIT {
-        return series(x, y).scale(beta * beta);
+        return series(x.z, y.z).scale(beta * beta);
     }
-    let (e_x, g_x, g_y, g_p) = (x.exp(), x.exprel(), y.exprel(), p.exprel());
+    let (e_x, g_x, g_y, g_p) = (x.exponential(0.0), x.exprel(), y.exprel(), p.exprel());
     let scaled = if dp >= dx && dp >= dy {
-        (e_x * g_y - g_x) / p
+        (e_x * g_y - g_x) / p.z
     } else if dx >= dy {
-        (e_x * g_y - g_p) / x
+        (e_x * g_y - g_p) / x.z
     } else {
-        (g_p - g_x) / y
+        (g_p - g_x) / y.z
     };
     scaled.scale(beta * beta)
 }
@@ -213,45 +252,38 @@ fn triangle(beta: f64, a: Complex, c: Complex) -> Complex {
 /// number, and as the difference it stands for otherwise, whose terms
 /// are then too far apart for the subtraction to lose anything. The
 /// forms of the closed form are those of `triangle`.
-fn weighted(beta: f64, a: Complex, c: Complex, log_weight: f64) -> Complex {
-    let x = a.scale(beta);
-    let y = c.scale(beta);
-    let p = x + y;
-    let (dx, dy, dp) = (x.abs(), y.abs(), p.abs());
+fn weighted(beta: f64, [x, y, p]: [Endpoint; 3], log_weight: f64) -> Complex {
+    let (dx, dy, dp) = (x.z.abs(), y.z.abs(), p.z.abs());
     let weight = log_weight.exp();
     let origin = Complex::from(weight);
-    // `w e^q`: the phase of `q` on the magnitude of the weight
-    let exponential = |q: Complex| Complex::from_polar((log_weight + q.re).exp(), q.im);
-    // whether `w e^q` is a normal number
-    let normal = |q: Complex| log_weight + q.re > NORMAL;
     // `w exprel(q)`, `(w e^q - w) / q` once `exprel(q)` overflows or the
     // weight is not a normal number
-    let relative = |q: Complex| {
+    let relative = |q: Endpoint| {
         let direct = q.exprel();
-        if direct.is_finite() && normal(Complex::ZERO) {
+        if direct.is_finite() && log_weight > NORMAL {
             direct.scale(weight)
-        } else if q == Complex::ZERO {
+        } else if q.z == Complex::ZERO {
             origin
         } else {
-            (exponential(q) - origin) / q
+            (q.exponential(log_weight) - origin) / q.z
         }
     };
     // `w e^x exprel(y)`, `(w e^{x + y} - w e^x) / y` once `exprel(y)`
     // overflows or `w e^x` is not a normal number
-    let product = |x: Complex, y: Complex| {
+    let product = || {
         let direct = y.exprel();
-        if direct.is_finite() && (y == Complex::ZERO || normal(x)) {
-            exponential(x) * direct
+        if direct.is_finite() && (y.z == Complex::ZERO || log_weight + x.z.re > NORMAL) {
+            x.exponential(log_weight) * direct
         } else {
-            (exponential(x + y) - exponential(x)) / y
+            (p.exponential(log_weight) - x.exponential(log_weight)) / y.z
         }
     };
     let scaled = if dp >= dx && dp >= dy {
-        (product(x, y) - relative(x)) / p
+        (product() - relative(x)) / p.z
     } else if dx >= dy {
-        (product(x, y) - relative(p)) / x
+        (product() - relative(p)) / x.z
     } else {
-        (relative(p) - relative(x)) / y
+        (relative(p) - relative(x)) / y.z
     };
     scaled.scale(beta * beta)
 }
@@ -358,6 +390,8 @@ mod tests {
     use super::*;
 
     use std::f64::consts::PI;
+
+    use fir::math::iomega;
 
     use crate::blocks::BlockBasis;
     use crate::correlation::{MultiTime, MultiTimeOpts};
@@ -556,6 +590,44 @@ mod tests {
         (nodes, weights)
     }
 
+    #[test]
+    fn both_fermionic_indices_must_be_usable() {
+        for (beta, pair) in [
+            (0.0, (0, 0)),
+            (1.0, (i64::MIN, 0)),
+            (1.0, (0, i64::MAX)),
+            (1.0, (-(1 << 52), 1)),
+            (f64::MIN_POSITIVE, (1, 0)),
+            (f64::MIN_POSITIVE, (-1, 0)),
+        ] {
+            let state = atom(1.0, 0.5, beta);
+            let chi = three_point(&state, ThreePointChannel::Ph, &ThreePointOpts::new(ATOM))
+                .expect("three point");
+            assert!(matches!(chi.imfreq(&[pair]), Err(Error::InvalidInput(_))));
+            if beta > 0.0 {
+                assert!(chi.imfreq(&[]).expect("empty").is_empty());
+            }
+        }
+    }
+
+    /// For two free zero-energy levels the particle-particle triangles
+    /// form a square. The endpoint phases must stay exactly `-1`, even
+    /// when evaluating a trigonometric function at `omega beta` loses it.
+    #[test]
+    fn the_high_frequency_triangle_keeps_the_fermion_phase() {
+        let beta = 1.0;
+        let state = atom(0.0, 0.0, beta);
+        let chi = three_point(&state, ThreePointChannel::Pp, &ThreePointOpts::new(ATOM))
+            .expect("three point");
+        let n = 1 << 51;
+        let found = chi.imfreq(&[(n, 0)]).expect("imfreq")[0];
+        let expected = Complex::from(-1.0 / iomega(beta, n) / iomega(beta, 0));
+        assert!(
+            (found - expected).abs() < 1e-12 * expected.abs(),
+            "{found} vs {expected}"
+        );
+    }
+
     /// The functions of the atom are their closed forms. The indices
     /// `-2..=2` cover the lines `n_1 = n_2` and `n_1 + n_2 + 1 = 0`,
     /// where the denominators `a + c` of the triangle integrals vanish.
@@ -570,7 +642,8 @@ mod tests {
             ] {
                 let found = three_point(&state, channel, &ThreePointOpts::new(ATOM))
                     .expect("three point")
-                    .imfreq(&pairs());
+                    .imfreq(&pairs())
+                    .expect("imfreq");
                 let mut worst = 0.0_f64;
                 for (&(n1, n2), &value) in pairs().iter().zip(&found) {
                     let expected = closed(channel, u, mu, beta, iomega(beta, n1), iomega(beta, n2));
@@ -616,7 +689,8 @@ mod tests {
         for channel in channels {
             let found = three_point(&state, channel, &ThreePointOpts::new(ATOM))
                 .expect("three point")
-                .imfreq(&pairs());
+                .imfreq(&pairs())
+                .expect("imfreq");
             for (&(n1, n2), &value) in pairs().iter().zip(&found) {
                 let expected = scaled(channel, u, mu, beta, iomega(beta, n1), iomega(beta, n2));
                 let error = (value - expected).abs();
@@ -626,6 +700,15 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The general test rates have no Matsubara phase constraint.
+    fn endpoints(beta: f64, a: Complex, c: Complex) -> [Endpoint; 3] {
+        let (x, y) = (a.scale(beta), c.scale(beta));
+        [x, y, x + y].map(|z| Endpoint {
+            z,
+            phase: Complex::from_polar(1.0, z.im),
+        })
     }
 
     /// The triangle integral is the quadrature of its integrand, on
@@ -656,7 +739,7 @@ mod tests {
                     expected += exponent.exp().scale(w_outer * w_inner * beta * big);
                 }
             }
-            let found = triangle(beta, a, c);
+            let found = triangle(beta, endpoints(beta, a, c));
             let error = (found - expected).abs() / expected.abs().max(1e-300);
             assert!(error < 1e-13, "({a:?}, {c:?}): {found:?} vs {expected:?}");
         }
@@ -674,13 +757,13 @@ mod tests {
         let beta = 2.0;
         let a = Complex::new(-1000.0, 0.7).scale(1.0 / beta);
         let c = Complex::new(1000.0, 0.7).scale(1.0 / beta);
-        assert!(!triangle(beta, a, c).is_finite());
+        assert!(!triangle(beta, endpoints(beta, a, c)).is_finite());
         // the weight outside: `(exprel(a + c) - exprel(a)) / c` over
         // `beta^2`
         let (x, y) = (a.scale(beta), c.scale(beta));
         let expected = Complex::from(0.3) * ((x + y).exprel() - x.exprel()) / y;
         let expected = expected.scale(beta * beta);
-        let found = weighted(beta, a, c, 0.3_f64.ln());
+        let found = weighted(beta, endpoints(beta, a, c), 0.3_f64.ln());
         assert!(
             (found - expected).abs() < 1e-13 * expected.abs(),
             "{found} vs {expected}"
@@ -709,13 +792,13 @@ mod tests {
             ),
         ] {
             let (a, c) = (x.scale(1.0 / beta), y.scale(1.0 / beta));
-            assert!(!triangle(beta, a, c).is_finite());
-            let found = weighted(beta, a, c, log_weight);
+            assert!(!triangle(beta, endpoints(beta, a, c)).is_finite());
+            let found = weighted(beta, endpoints(beta, a, c), log_weight);
             let error = (found - expected).abs() / expected.abs();
             assert!(error < 1e-12, "{found} vs {expected}");
         }
         // an origin whose whole chain weighs `e^{-800}`: nothing
-        assert!(weighted(beta, a, c, -800.0).abs() == 0.0);
+        assert!(weighted(beta, endpoints(beta, a, c), -800.0).abs() == 0.0);
     }
 
     /// The Matsubara function is the Fourier integral of the function
@@ -776,7 +859,7 @@ mod tests {
                     // times the sign relative to the order of its own operators: the
                     // two orders differ by a permutation of the first two operators.
                     let expected = expected.scale(ordering);
-                    let value = found.imfreq(&[(n1, n2)])[0];
+                    let value = found.imfreq(&[(n1, n2)]).expect("imfreq")[0];
                     assert!(
                         (value - expected).abs() < 1e-10,
                         "{channel:?}, ({n1}, {n2}): {value:?} vs {expected:?}"
@@ -797,7 +880,8 @@ mod tests {
         let particle = (
             three_point(&state, ThreePointChannel::Pp, &ThreePointOpts::new(ATOM))
                 .expect("three point")
-                .imfreq(&pairs()),
+                .imfreq(&pairs())
+                .expect("imfreq"),
             three_point(
                 &state,
                 ThreePointChannel::Pp,
@@ -809,7 +893,8 @@ mod tests {
                 )),
             )
             .expect("three point")
-            .imfreq(&swapped),
+            .imfreq(&swapped)
+            .expect("imfreq"),
         );
         for (index, (x, y)) in particle.0.iter().zip(&particle.1).enumerate() {
             assert!(
@@ -820,7 +905,8 @@ mod tests {
         let hole = (
             three_point(&state, ThreePointChannel::Ph, &ThreePointOpts::new(ATOM))
                 .expect("three point")
-                .imfreq(&pairs()),
+                .imfreq(&pairs())
+                .expect("imfreq"),
             three_point(
                 &state,
                 ThreePointChannel::CrossedPh,
@@ -832,7 +918,8 @@ mod tests {
                 )),
             )
             .expect("three point")
-            .imfreq(&pairs()),
+            .imfreq(&pairs())
+            .expect("imfreq"),
         );
         for (index, (x, y)) in hole.0.iter().zip(&hole.1).enumerate() {
             assert!(
@@ -962,7 +1049,7 @@ mod tests {
                         expected += integrand.scale(*area);
                     }
                     expected = expected.scale(ordering);
-                    let value = found.imfreq(&[(n1, n2)])[0];
+                    let value = found.imfreq(&[(n1, n2)]).expect("imfreq")[0];
                     assert!(
                         (value - expected).abs() < 1e-10,
                         "{channel:?}, ({n1}, {n2}): {value:?} vs {expected:?}"
@@ -973,12 +1060,14 @@ mod tests {
             // function
             let whole = three_point(&state, channel, &ThreePointOpts::new(ATOM))
                 .expect("three point")
-                .imfreq(&pairs());
+                .imfreq(&pairs())
+                .expect("imfreq");
             let same = three_point(&plain, channel, &ThreePointOpts::new(ATOM))
                 .expect("three point")
-                .imfreq(&pairs());
+                .imfreq(&pairs())
+                .expect("imfreq");
             assert_eq!(whole, same, "{channel:?}");
-            let found = found.imfreq(&pairs());
+            let found = found.imfreq(&pairs()).expect("imfreq");
             assert!(
                 whole
                     .iter()

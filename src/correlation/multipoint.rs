@@ -6,13 +6,12 @@
 //           representation
 //
 
-use std::f64::consts::PI;
-
 use fir::complex::Complex;
 
 use crate::correlation::chains::Chain;
 use crate::error::Error;
 use crate::operators::Expr;
+use crate::spectral::Matsubara;
 use crate::thermal::ThermalState;
 
 use crate::budget::DENSE_BUDGET;
@@ -224,8 +223,8 @@ impl MultiTime {
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for other than two operators, for
-    /// operators of different parities, at `beta = 0` and for a
-    /// Matsubara index out of range.
+    /// operators of different parities, at `beta = 0`, for a Matsubara
+    /// index outside `[-2^52, 2^52]` or a frequency that overflows.
     pub fn imfreq(&self, ns: &[i64]) -> Result<Vec<Complex>, Error> {
         if self.k != 1 {
             return Err(Error::InvalidInput(format!(
@@ -239,19 +238,14 @@ impl MultiTime {
                     .to_owned(),
             ));
         };
-        if self.beta == 0.0 {
-            return Err(Error::InvalidInput(
-                "MultiTime::imfreq: beta must be positive".to_owned(),
-            ));
-        }
+        let axis = Matsubara::new(self.beta)?;
         ns.iter()
             .map(|&n| {
-                if n.unsigned_abs() > 1 << 52 {
-                    return Err(Error::InvalidInput(format!(
-                        "MultiTime::imfreq: the Matsubara index {n} is out of range"
-                    )));
-                }
-                let omega = (2.0 * n as f64 + if odd { 1.0 } else { 0.0 }) * PI / self.beta;
+                let omega = if odd {
+                    axis.fermionic(n)?
+                } else {
+                    axis.bosonic(n)?
+                };
                 // `exp(i w beta)` is `-1` for the fermionic frequencies and
                 // `1` for the bosonic ones
                 let sign = if odd { -1.0 } else { 1.0 };
@@ -462,6 +456,18 @@ mod tests {
             let found = found[0] + found[1];
             let expected = lehmann.anticommutator(x, y).expect("anticommutator");
             assert!((found - expected).abs() < 1e-13, "the jump, ({a}, {b})");
+        }
+    }
+
+    /// A finite positive beta is not enough if the frequency overflows.
+    #[test]
+    fn both_statistics_reject_overflowing_frequencies() {
+        let (space, h) = hubbard(1, 0.0, 1.0, 0.5);
+        let state = thermal(&h, &space, f64::MIN_POSITIVE);
+        for ops in [[c(0), cd(0)], [n(0), n(0)]] {
+            let function = MultiTime::new(&state, &ops, &MultiTimeOpts::default()).expect("multi");
+            assert!(function.imfreq(&[0]).expect("lowest")[0].is_finite());
+            assert!(matches!(function.imfreq(&[1]), Err(Error::InvalidInput(_))));
         }
     }
 
@@ -1123,9 +1129,10 @@ mod tests {
             };
             let found = function.imfreq(&ns).expect("matsubara");
             let expected: Vec<Complex> = lehmann
-                .term_list(channel, channel, &LehmannOpts::default())
+                .term_list(channel, channel, &Default::default())
                 .expect("terms")
                 .imfreq(&ns)
+                .expect("imfreq")
                 .into_iter()
                 .map(|z| -z)
                 .collect();
