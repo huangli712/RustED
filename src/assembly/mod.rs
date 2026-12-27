@@ -6,18 +6,18 @@
 //
 
 mod action;
+mod action_repr;
 mod apply;
+mod block_transition;
 mod builder;
 mod column;
 mod compile;
 mod hamiltonian;
 mod hermiticity;
 mod import;
-mod jump;
-mod plan;
 mod projection;
-mod representation;
 mod rows;
+mod storage_plan;
 mod table;
 mod transitions;
 
@@ -26,22 +26,22 @@ pub use crate::operators::cache::{Entry, TransitionTable};
 pub use apply::{apply_elem, apply_term};
 pub use transitions::to_dense;
 
+pub(crate) use action_repr::Action;
+pub(crate) use block_transition::BlockTransition;
 pub(crate) use hamiltonian::{BlockHamiltonian, HamiltonianCache};
-pub(crate) use jump::BlockTransition;
-pub(crate) use representation::Action;
 
 pub(crate) use transitions::HERMITICITY_TOLERANCE;
 
-pub(crate) use jump::jump_of;
+pub(crate) use block_transition::jump_of;
 
 use compile::compile;
 use transitions::carried;
 
 #[cfg(test)]
-pub(crate) use action::PARALLEL_ROWS;
+pub(crate) use storage_plan::Allocations;
 
 #[cfg(test)]
-pub(crate) use plan::{Allocations, allocations, forget_allocations};
+pub(crate) use storage_plan::{allocations, forget_allocations};
 
 #[cfg(test)]
 pub(crate) use transitions::scans;

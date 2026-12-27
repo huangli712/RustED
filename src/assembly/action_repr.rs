@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/assembly/representation.rs
+// File    : src/assembly/action_repr.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the representations of an operator on one block
 //
@@ -11,7 +11,7 @@ use fir::linalg::DenseMat;
 use fir::sparse::Csr;
 
 use crate::assembly::rows::FockRows;
-use crate::blocks::{ImageBasis, Orbit2Basis, OrbitBasis};
+use crate::blocks::{ImageBasis, OrbitBasis, OrbitBasis2D};
 
 /// The action of an operator on the vectors of a block: the product of
 /// the block with a vector and the dimension of the block. A Fock block
@@ -66,7 +66,7 @@ pub(crate) enum Action<'a> {
         fock: FockRows<'a>,
 
         /// The orbits held, borrowed from the block.
-        basis: &'a Orbit2Basis,
+        basis: &'a OrbitBasis2D,
 
         /// The diagonal of the compressed operator, formed on the first
         /// call.

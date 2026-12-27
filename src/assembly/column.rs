@@ -9,13 +9,14 @@ use fir::complex::Complex;
 
 use crate::assembly::Entry;
 use crate::assembly::compile::Compiled;
-use crate::assembly::plan::{Outside, Stage};
+use crate::assembly::storage_plan::{Outside, Stage};
 use crate::error::Error;
-use crate::hilbert::Sector;
+use crate::hilbert::{Sector, Space, State};
+use crate::operators::Expr;
 
-use crate::assembly::carried;
 use crate::assembly::compile::chain;
-use crate::assembly::plan::note;
+use crate::assembly::storage_plan::note;
+use crate::assembly::{carried, compile};
 
 /// What the scan of the columns with the compiled terms counts: the
 /// applications landing inside and outside of the sector, and the
@@ -66,9 +67,23 @@ impl ColumnScan {
     /// landing inside and outside, as `Expr::scan` applies them.
     /// Return the merged entries within the sector.
     pub(super) fn scan(&mut self, sector: &Sector, terms: &[Compiled], col: usize) -> &[Entry] {
+        self.scan_at(terms, col, sector.state(col), |target| {
+            sector.position(target)
+        });
+        &self.merged
+    }
+
+    /// Apply a column on a sector or a union of sectors, with `position`
+    /// the inverse of the column numbering.
+    fn scan_at(
+        &mut self,
+        terms: &[Compiled],
+        col: usize,
+        state: State,
+        position: impl Fn(State) -> Option<usize>,
+    ) {
         self.entries.clear();
         self.outside.clear();
-        let state = sector.state(col);
         for term in terms {
             let Some((target, amplitude)) = chain(&term.steps, state) else {
                 continue;
@@ -79,7 +94,7 @@ impl ColumnScan {
             let row = if target == state {
                 Some(col)
             } else {
-                sector.position(target)
+                position(target)
             };
             match row {
                 Some(row) => self.entries.push(Entry { row, col, value }),
@@ -87,7 +102,11 @@ impl ColumnScan {
             }
         }
         self.merge();
-        &self.merged
+    }
+
+    /// Whether any target outside survives the carried sum.
+    fn leaks(&self) -> bool {
+        self.leaks.iter().any(|(_, _, sum)| *sum != Complex::ZERO)
     }
 
     /// Merge the applications of the scanned column: the entries of
@@ -118,6 +137,37 @@ impl ColumnScan {
     }
 }
 
+impl Expr {
+    /// Visit the non-zero entries at time zero on the union of `sectors`,
+    /// numbered by `position` in sector order. Only one column is buffered.
+    /// A surviving leak is reported with its source state.
+    pub(crate) fn visit_transitions(
+        &self,
+        space: &Space,
+        sectors: &[Sector],
+        position: impl Fn(State) -> Option<usize>,
+        mut visit: impl FnMut(&Entry),
+        outside: impl Fn(State) -> Error,
+    ) -> Result<(), Error> {
+        if let [sector] = sectors
+            && let Some(table) = self.cached_transitions(space, sector, sector, 0.0)
+        {
+            table.entries().iter().for_each(visit);
+            return Ok(());
+        }
+        let terms = compile(space, self, 0.0)?;
+        let mut workspace = ColumnScan::new(terms.len());
+        for (col, &state) in sectors.iter().flat_map(Sector::states).enumerate() {
+            workspace.scan_at(&terms, col, state, &position);
+            if workspace.leaks() {
+                return Err(outside(state));
+            }
+            workspace.merged.iter().for_each(&mut visit);
+        }
+        Ok(())
+    }
+}
+
 /// Scan the columns of the `sector` with the compiled `terms`, column by
 /// column in `workspace`, and count the applications and the merged
 /// entries.
@@ -136,11 +186,7 @@ pub(super) fn count(
         counts.inside += workspace.entries.len();
         counts.outside += workspace.outside.len();
         counts.entries += workspace.merged.len();
-        if let Some((col, _, _)) = workspace
-            .leaks
-            .iter()
-            .find(|(_, _, sum)| *sum != Complex::ZERO)
-        {
+        if workspace.leaks() {
             return Err(Error::InvalidInput(format!(
                 "Expr::transitions: a term maps column {col} outside the target sector"
             )));

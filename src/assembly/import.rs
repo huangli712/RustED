@@ -36,7 +36,7 @@ impl Expr {
     /// `Error::HermiticityViolation` when
     /// `|a_ij - a_ji^*|` exceeds `1e-12` times the Frobenius norm.
     pub fn from_dense_matrix(space: &Space, sector: &Sector, a: &DenseMat) -> Result<Expr, Error> {
-        check_sector(sector, "Expr::from_dense_matrix")?;
+        check_sector(space, sector, "Expr::from_dense_matrix")?;
         let n = sector.len();
         if a.nrows() != n || a.ncols() != n {
             return Err(Error::InvalidInput(format!(

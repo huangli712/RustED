@@ -8,7 +8,6 @@
 use std::sync::OnceLock;
 
 use std::fmt;
-use std::mem::size_of;
 
 use fir::complex::Complex;
 #[cfg(test)]
@@ -17,34 +16,21 @@ use fir::linalg::DenseMat;
 use fir::sparse::Csr;
 
 use crate::assembly::Action;
-use crate::assembly::column::ColumnScan;
-use crate::assembly::plan::StorageBounds;
-use crate::blocks::{BlockBasis, Kind};
+use crate::assembly::storage_plan::StorageBounds;
+use crate::blocks::{BlockBasis, Kind, Transform};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space};
 use crate::operators::Expr;
 use crate::sparse::CsrExt;
 
-use crate::assembly::plan::ROWS;
+use crate::assembly::storage_plan::ROWS;
+use crate::blocks::PARALLEL_ROWS;
 use crate::budget::DENSE_BUDGET;
 
 use crate::assembly::builder::{build, compressed};
-use crate::assembly::column::count;
-use crate::assembly::compile;
-use crate::assembly::plan::{compilation_bytes, csr_bounds, exceeded, scan_bounds, table_bounds};
-use crate::assembly::projection::{
-    compressed_diagonal, gather, orbit_coefficient, restrict_images, restrict_transformed, scatter,
-};
-use crate::blocks::check_block;
-use crate::budget::ensure;
-
-/// Smallest block whose product is shared among the threads.
-pub(crate) const PARALLEL_ROWS: usize = 1 << 16;
-
-/// Bytes the lookup tables of a momentum block take per state of the
-/// sector: the position of a member, the orbit, the rotation and the
-/// sign.
-const ORBIT_BYTES: usize = 3 * size_of::<u32>() + size_of::<i8>();
+use crate::assembly::projection::compressed_diagonal;
+use crate::blocks::{check_block, orbit_coefficient};
+use crate::budget::{ensure, uncountable};
 
 impl<'a> Action<'a> {
     /// The Hermitian operator `expr` on the Fock `sector` of `space` at
@@ -125,36 +111,13 @@ impl<'a> Action<'a> {
         peak_allowance: usize,
         resident_allowance: usize,
     ) -> Result<bool, Error> {
-        let dim = sector.len();
-        if let Some(cached) = expr.cached_transitions(space, sector, sector, 0.0) {
-            let longest = cached.len().min(dim);
-            return Ok(StorageBounds::fits(
-                csr_bounds(cached.len(), dim, longest),
-                peak_allowance,
-                resident_allowance,
-            ));
-        }
-        if StorageBounds::fits(
-            scan_bounds(dim, expr.terms().len()),
+        crate::assembly::builder::table_under(
+            space,
+            expr,
+            sector,
             peak_allowance,
             resident_allowance,
-        ) {
-            return Ok(true);
-        }
-        // the compiled terms and one workspace of the columns go before
-        // the counts: without room for them the rows path is refused and
-        // no table kept
-        if compilation_bytes(expr, peak_allowance)?.2 > peak_allowance {
-            return Ok(false);
-        }
-        let terms = compile(space, expr, 0.0)?;
-        let mut column = ColumnScan::new(expr.terms().len());
-        let counts = count(sector, &terms, &mut column)?;
-        Ok(StorageBounds::fits(
-            table_bounds(counts.inside, counts.outside, counts.entries, dim),
-            peak_allowance,
-            resident_allowance,
-        ))
+        )
     }
 
     /// The action through the sparse matrix of the dense `matrix`: the
@@ -195,30 +158,28 @@ impl<'a> Action<'a> {
         }
     }
 
+    /// Borrow the transform already admitted with the operator.
+    fn transform(&self) -> Transform<'_> {
+        match self {
+            Action::Table { matrix, .. } => Transform::Fock(matrix.nrows()),
+            Action::Rows(rows) => Transform::Fock(rows.sector.len()),
+            Action::Orbits { fock, basis, .. } => Transform::Orbits(basis, fock.sector.len()),
+            Action::Orbits2 { fock, basis, .. } => Transform::Orbits2(basis, fock.sector.len()),
+            Action::Images { basis, .. } => Transform::Images(basis),
+            Action::Transformed { transform, .. } => Transform::Dense(transform),
+        }
+    }
+
     /// Dimension of the block.
     pub(crate) fn dim(&self) -> usize {
-        match self {
-            Action::Table { matrix, .. } => matrix.nrows(),
-            Action::Rows(rows) => rows.sector.len(),
-            Action::Orbits { basis, .. } => basis.orbits.len(),
-            Action::Orbits2 { basis, .. } => basis.orbits.len(),
-            Action::Images { basis, .. } => basis.dimension(),
-            Action::Transformed { transform, .. } => transform.ncols(),
-        }
+        self.transform().dim()
     }
 
     /// Number of states of the Fock sector the block lives on: the
     /// block itself for a Fock block, the sector projected for any
     /// other.
     pub(crate) fn states(&self) -> usize {
-        match self {
-            Action::Table { matrix, .. } => matrix.nrows(),
-            Action::Rows(rows)
-            | Action::Orbits { fock: rows, .. }
-            | Action::Orbits2 { fock: rows, .. }
-            | Action::Images { fock: rows, .. }
-            | Action::Transformed { fock: rows, .. } => rows.sector.len(),
-        }
+        self.transform().states()
     }
 
     /// The diagonal of the operator on the block, `D_a = <a|O|a>` for
@@ -308,21 +269,7 @@ impl<'a> Action<'a> {
     /// are taken there, and a caller that would start pools of its own
     /// handles one vector at a time instead.
     pub(crate) fn rows_parallel(&self) -> bool {
-        #[cfg(feature = "parallel")]
-        {
-            match self {
-                Action::Table { matrix, .. } => matrix.nrows() >= PARALLEL_ROWS,
-                Action::Rows(rows)
-                | Action::Orbits { fock: rows, .. }
-                | Action::Orbits2 { fock: rows, .. }
-                | Action::Images { fock: rows, .. }
-                | Action::Transformed { fock: rows, .. } => rows.sector.len() >= PARALLEL_ROWS,
-            }
-        }
-        #[cfg(not(feature = "parallel"))]
-        {
-            false
-        }
+        cfg!(feature = "parallel") && self.states() >= PARALLEL_ROWS
     }
 
     /// The product of the block with the vector `x`.
@@ -427,6 +374,7 @@ impl<'a> Action<'a> {
         table: bool,
     ) -> Result<Action<'b>, Error> {
         check_block(basis, "Action::on_block")?;
+        basis.sector().check_space(space, "Action::on_block")?;
         let projection = match basis {
             BlockBasis::Fock(sector) => {
                 return build(
@@ -447,7 +395,14 @@ impl<'a> Action<'a> {
             peak: peak_allowance,
             resident: resident_allowance,
         };
-        let uncountable = || exceeded(usize::MAX, peak_allowance);
+        if !matches!(projection.kind(), Kind::Dense(_) | Kind::Empty) {
+            // The lookup tables, then one mark per state for the check.
+            let beside = projection
+                .lookup_bytes()
+                .and_then(|bytes| bytes.checked_add(dim))
+                .ok_or_else(|| uncountable(peak_allowance))?;
+            ensure(beside, peak_allowance)?;
+        }
         match projection.kind() {
             // a block without a state, which the check above refuses
             Kind::Empty => Err(Error::InvalidInput(
@@ -463,16 +418,7 @@ impl<'a> Action<'a> {
                     diagonal: OnceLock::new(),
                 })
             }
-            // the lookup tables, then the mark of the states held
             Kind::Orbits(orbits) => {
-                let beside = dim
-                    .checked_mul(ORBIT_BYTES)
-                    .and_then(|n| {
-                        n.checked_add(orbits.orbits.len().checked_mul(size_of::<Vec<u32>>())?)
-                    })
-                    .and_then(|n| n.checked_add(dim))
-                    .ok_or_else(uncountable)?;
-                ensure(beside, peak_allowance)?;
                 let tables = orbits.tables(dim);
                 ensure(tables.bytes(), resident_allowance)?;
                 let held: Vec<bool> = tables.orbit_of.iter().map(|&a| a != u32::MAX).collect();
@@ -491,17 +437,7 @@ impl<'a> Action<'a> {
                     diagonal: OnceLock::new(),
                 })
             }
-            // the lookup tables, twenty bytes per state, then the mark
-            // of the states held
             Kind::Orbits2(orbits) => {
-                let beside = dim
-                    .checked_mul(size_of::<u32>() + size_of::<Complex>())
-                    .and_then(|n| {
-                        n.checked_add(orbits.orbits.len().checked_mul(size_of::<Vec<u32>>())?)
-                    })
-                    .and_then(|n| n.checked_add(dim))
-                    .ok_or_else(uncountable)?;
-                ensure(beside, peak_allowance)?;
                 let tables = orbits.tables(dim);
                 ensure(tables.bytes(), resident_allowance)?;
                 let held: Vec<bool> = tables.orbit_of.iter().map(|&a| a != u32::MAX).collect();
@@ -521,11 +457,6 @@ impl<'a> Action<'a> {
                 })
             }
             Kind::Images(images) => {
-                let beside = dim
-                    .checked_mul(size_of::<u32>())
-                    .and_then(|n| n.checked_add(dim))
-                    .ok_or_else(uncountable)?;
-                ensure(beside, peak_allowance)?;
                 let columns = images.columns();
                 ensure(images.columns_bytes(), resident_allowance)?;
                 let held: Vec<bool> = columns.iter().map(|&a| a != u32::MAX).collect();
@@ -553,13 +484,7 @@ impl<'a> Action<'a> {
     ///
     /// Returns `None` when they do not fit a `usize`.
     pub(crate) fn lifted_bytes(&self) -> Option<usize> {
-        match self {
-            Action::Table { .. } | Action::Rows(_) => Some(0),
-            _ => self
-                .states()
-                .checked_mul(2)?
-                .checked_mul(size_of::<Complex>()),
-        }
+        self.transform().lifted_bytes()
     }
 
     /// The vector `x` of the block lifted to the states of its sector,
@@ -570,45 +495,7 @@ impl<'a> Action<'a> {
     /// Returns `Error::InvalidInput` for a vector that does not have one
     /// element per state of the block.
     pub(crate) fn lift(&self, x: &[Complex]) -> Result<Vec<Complex>, Error> {
-        let count = self.dim();
-        if x.len() != count {
-            return Err(Error::InvalidInput(format!(
-                "Action::lift: the vector has {} elements, the block {count} states",
-                x.len()
-            )));
-        }
-        Ok(match self {
-            Action::Orbits { fock, basis, .. } => {
-                let tables = basis.tables(fock.sector.len());
-                scatter(fock.sector.len(), PARALLEL_ROWS, x, |s| {
-                    (tables.orbit_of[s] != u32::MAX).then(|| {
-                        (
-                            tables.orbit_of[s] as usize,
-                            orbit_coefficient(basis, tables, s),
-                        )
-                    })
-                })
-            }
-            Action::Orbits2 { fock, basis, .. } => {
-                let tables = basis.tables(fock.sector.len());
-                scatter(fock.sector.len(), PARALLEL_ROWS, x, |s| {
-                    (tables.orbit_of[s] != u32::MAX)
-                        .then(|| (tables.orbit_of[s] as usize, tables.coefficient[s]))
-                })
-            }
-            Action::Images { fock, basis, .. } => {
-                let columns = basis.columns();
-                scatter(fock.sector.len(), PARALLEL_ROWS, x, |s| {
-                    (columns[s] != u32::MAX).then(|| (columns[s] as usize, basis.coefficient(s)))
-                })
-            }
-            Action::Transformed {
-                fock, transform, ..
-            } => gather(transform.nrows(), fock.sector.len(), PARALLEL_ROWS, |r| {
-                (0..count).map(|a| transform.get(r, a) * x[a]).sum()
-            }),
-            Action::Table { .. } | Action::Rows(_) => x.to_vec(),
-        })
+        self.transform().lift(x)
     }
 
     /// The vector `z` of the states of the sector restricted to the
@@ -620,49 +507,7 @@ impl<'a> Action<'a> {
     /// Returns `Error::InvalidInput` for a vector that does not have one
     /// element per state of the sector.
     pub(crate) fn restrict(&self, z: &[Complex]) -> Result<Vec<Complex>, Error> {
-        let total = self.states();
-        if z.len() != total {
-            return Err(Error::InvalidInput(format!(
-                "Action::restrict: the vector has {} elements, the sector {total} states",
-                z.len()
-            )));
-        }
-        Ok(match self {
-            Action::Orbits { fock, basis, .. } => {
-                let tables = basis.tables(fock.sector.len());
-                gather(basis.orbits.len(), total, PARALLEL_ROWS, |a| {
-                    let members = &tables.members[a];
-                    let norm = 1.0 / (members.len() as f64).sqrt();
-                    members
-                        .iter()
-                        .enumerate()
-                        .map(|(r, &position)| {
-                            let coefficient =
-                                Complex::from(f64::from(tables.sign[position as usize]))
-                                    .scale(norm)
-                                    * basis.phase(r);
-                            coefficient.conj() * z[position as usize]
-                        })
-                        .sum()
-                })
-            }
-            Action::Orbits2 { fock, basis, .. } => {
-                let tables = basis.tables(fock.sector.len());
-                gather(basis.orbits.len(), total, PARALLEL_ROWS, |a| {
-                    tables.members[a]
-                        .iter()
-                        .map(|&position| {
-                            tables.coefficient[position as usize].conj() * z[position as usize]
-                        })
-                        .sum()
-                })
-            }
-            Action::Images { basis, .. } => restrict_images(basis, PARALLEL_ROWS, z),
-            Action::Transformed {
-                fock, transform, ..
-            } => restrict_transformed(transform, fock.sector.len(), PARALLEL_ROWS, z),
-            Action::Table { .. } | Action::Rows(_) => z.to_vec(),
-        })
+        self.transform().restrict(z)
     }
 
     /// `O u` over the states of the sector: the product of the block for
@@ -745,6 +590,7 @@ mod tests {
     use fir::sys::peak_rss_kib;
 
     use crate::assembly::Allocations;
+    use crate::assembly::column::ColumnScan;
     use crate::blocks::{Kind, Parity, Projection};
     use crate::hilbert::{Charge, Factor, FactorId, Spin};
     use crate::models::Heisenberg;
@@ -755,8 +601,12 @@ mod tests {
 
     use super::super::builder::build;
     use super::super::compile::chain;
-    use super::super::plan::threads;
-    use crate::assembly::plan::{compiled_bytes, workspace_bytes};
+    use super::super::storage_plan::threads;
+    use crate::assembly::column::count;
+    use crate::assembly::compile;
+    use crate::assembly::storage_plan::{
+        compiled_bytes, csr_bounds, scan_bounds, table_bounds, workspace_bytes,
+    };
     use crate::assembly::{allocations, forget_allocations, to_dense};
     use crate::models::{heisenberg_model, hubbard_chain, hubbard_cluster};
     use crate::operators::hermitian_pair;
@@ -1936,7 +1786,9 @@ mod tests {
         .expect("identity");
         let lifted = identity.lift(&x).expect("lift");
         assert_eq!(lifted.len(), action.states());
+        assert_eq!(lifted, block.lift(&x).expect("basis lift"));
         let back = identity.restrict(&lifted).expect("restrict");
+        assert_eq!(back, block.restrict(&lifted).expect("basis restriction"));
         for (a, b) in back.iter().zip(&x) {
             assert!((*a - *b).abs() <= 1e-14, "{a} against {b}");
         }
@@ -2400,53 +2252,6 @@ mod tests {
                 check_compressed(space, &current, block, seed);
             }
         }
-    }
-
-    /// Over `PARALLEL_ROWS` states at least the lift through a dense
-    /// transform, its restriction, the walk of the orbits and the lift
-    /// of a structured block take the threads: their vectors are those
-    /// of one thread, bit for bit. A dense transform of 65,600 rows and
-    /// 192 columns, two entries at most in a row, a pseudo-random vector
-    /// over the states and one over the columns.
-    #[test]
-    fn the_parallel_lifts_and_restrictions_are_the_serial_ones() {
-        let rows = PARALLEL_ROWS + 64;
-        let cols = 3 * 64;
-        let mut transform = DenseMat::zeros_shape(rows, cols);
-        for r in 0..rows {
-            transform.set(r, (r * 7) % cols, Complex::from(0.125));
-            if r % 3 == 0 {
-                transform.add_to(r, (r + 5) % cols, Complex::from(0.25));
-            }
-        }
-        let z = random(rows, 0x2468);
-        let x = random(cols, 0x1357);
-        let serial = restrict_transformed(&transform, rows, usize::MAX, &z);
-        let parallel = restrict_transformed(&transform, rows, 1, &z);
-        assert_eq!(serial.len(), cols);
-        assert_eq!(serial, parallel);
-        // the sum of every column in the order of the rows
-        let mut expected = vec![Complex::ZERO; cols];
-        for (r, &value) in z.iter().enumerate() {
-            for (a, out) in expected.iter_mut().enumerate() {
-                *out += transform.get(r, a).conj() * value;
-            }
-        }
-        assert_eq!(serial, expected);
-        // the lift through the transform, by rows
-        let lift = |min_rows: usize| {
-            gather(rows, rows, min_rows, |r| {
-                (0..cols).map(|a| transform.get(r, a) * x[a]).sum()
-            })
-        };
-        assert_eq!(lift(usize::MAX), lift(1));
-        // the walk of the states of a structured lift
-        let scatter = |min_rows: usize| {
-            scatter(rows, min_rows, &x, |s| {
-                Some(((s * 13) % cols, Complex::from(0.5)))
-            })
-        };
-        assert_eq!(scatter(usize::MAX), scatter(1));
     }
 
     /// `Action::table_under` is the decision of `build`: for the

@@ -23,13 +23,6 @@ pub(crate) struct BlockHamiltonian<'a> {
     pub(crate) hamiltonian: Action<'a>,
 }
 
-impl BlockHamiltonian<'_> {
-    /// What the Hamiltonian holds.
-    fn bytes(&self) -> usize {
-        self.hamiltonian.bytes()
-    }
-}
-
 /// The blocks of a call with their Hamiltonians, built as the states or
 /// the start vectors need them.
 pub(crate) struct HamiltonianCache<'a> {
@@ -95,14 +88,5 @@ impl<'a> HamiltonianCache<'a> {
     /// is not held.
     pub(crate) fn at(&self, b: usize) -> Result<&BlockHamiltonian<'a>, Error> {
         self.found[b].as_ref().ok_or(uncountable(self.limits.total))
-    }
-
-    /// What the Hamiltonians hold.
-    pub(crate) fn bytes(&self) -> usize {
-        self.found
-            .iter()
-            .flatten()
-            .map(BlockHamiltonian::bytes)
-            .sum()
     }
 }

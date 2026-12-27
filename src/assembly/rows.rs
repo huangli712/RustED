@@ -18,7 +18,7 @@ use crate::assembly::compile::{Compiled, Step};
 use crate::error::Error;
 use crate::hilbert::Sector;
 
-use crate::assembly::plan::ROWS;
+use crate::assembly::storage_plan::ROWS;
 
 use crate::assembly::compile::chain;
 

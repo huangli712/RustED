@@ -15,7 +15,7 @@ use std::mem::size_of;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::assembly::plan::Outside;
+use crate::assembly::storage_plan::Outside;
 use crate::assembly::{Entry, TransitionTable};
 use crate::blocks::BlockBasis;
 use crate::dense::MatrixExt;
@@ -39,7 +39,7 @@ impl Expr {
     /// (columns) and `to` (rows) at time `t`.
     ///
     /// # Errors
-    /// Returns `Error::InvalidInput` for a sector without a state, when
+    /// Returns `Error::InvalidInput` for an empty or foreign sector, when
     /// an operator does not act on the factor it names, a coefficient
     /// is not finite, or the terms map a state of `from` outside `to`
     /// (the charges of the sectors do not match the operator): the
@@ -70,8 +70,8 @@ impl Expr {
         inside: usize,
         outside: usize,
     ) -> Result<TransitionTable, Error> {
-        check_sector(from, "Expr::transitions")?;
-        check_sector(to, "Expr::transitions")?;
+        check_sector(space, from, "Expr::transitions")?;
+        check_sector(space, to, "Expr::transitions")?;
         if let Some(cached) = self.cached_transitions(space, from, to, t) {
             return Ok(cached.clone());
         }
@@ -219,6 +219,9 @@ impl Expr {
     ) -> Result<DenseMat, Error> {
         check_block(from, "Expr::assemble_projected")?;
         check_block(to, "Expr::assemble_projected")?;
+        from.sector()
+            .check_space(space, "Expr::assemble_projected")?;
+        to.sector().check_space(space, "Expr::assemble_projected")?;
         match (transform_of(to)?, transform_of(from)?) {
             (None, None) => self.assemble(space, from.sector(), to.sector(), t),
             // `T_to^dag D` from the entries of `D`, then the product
@@ -263,7 +266,7 @@ impl Expr {
 /// not act on the kind of factor it names, names a factor outside
 /// `space` or holds a term with a non-finite coefficient.
 pub(crate) fn leaking(space: &Space, sector: &Sector, exprs: &[Expr]) -> Result<usize, Error> {
-    check_sector(sector, "Sector::leaking")?;
+    check_sector(space, sector, "Sector::leaking")?;
     let mut outside = Vec::new();
     for expr in exprs {
         if expr
@@ -293,7 +296,7 @@ impl Sector {
     /// applications cancelling between the terms do not count.
     ///
     /// # Errors
-    /// Returns `Error::InvalidInput` for a sector without a state, and
+    /// Returns `Error::InvalidInput` for an empty or foreign sector, and
     /// when an operator names a factor outside `space`, does not act on
     /// the kind of factor it names or holds a term with a non-finite
     /// coefficient.
@@ -897,6 +900,26 @@ mod tests {
             .transitions(&space, &vacuum, &vacuum, 0.0)
             .expect_err("a leak of one");
         assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+    }
+
+    /// Equal state bits in a different space do not describe this block.
+    #[test]
+    fn transitions_and_leaks_reject_foreign_sectors() {
+        let (space, _) = fermions(1);
+        let spin = Space::new(vec![Factor::Spin { site: 0, s2: 1 }]).expect("space");
+        let local = Sector::new(&space, &[]).expect("local sector");
+        let foreign = Sector::new(&spin, &[]).expect("foreign sector");
+        assert_eq!(local.states(), foreign.states());
+        for (from, to) in [(&foreign, &local), (&local, &foreign)] {
+            assert!(matches!(
+                Expr::default().transitions(&space, from, to, 0.0),
+                Err(Error::InvalidInput(_))
+            ));
+        }
+        assert!(matches!(
+            foreign.leaking(&space, &[]),
+            Err(Error::InvalidInput(_))
+        ));
     }
 
     /// A sector without a state is refused by the transition table, the

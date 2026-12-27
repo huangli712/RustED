@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/assembly/jump.rs
+// File    : src/assembly/block_transition.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the jumps of an operator between the blocks: where the image of a
 //           vector lands and how it is carried there
@@ -12,7 +12,7 @@ use fir::complex::Complex;
 
 use fir::linalg::slice_dotc;
 
-use crate::assembly::{Action, BlockHamiltonian};
+use crate::assembly::Action;
 use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::hilbert::Space;
@@ -62,57 +62,27 @@ impl BlockTransition<'_> {
         }
     }
 
-    /// `x` of the source block under the operator, in its target block.
-    /// A block that is not a Fock sector gives its vectors lifted by its
-    /// Hamiltonian (`source`), and the image of the operator must lie in
-    /// the target block: a restriction that loses of its weight is
-    /// refused.
+    /// Apply the operator between two bases. Their transforms, independent
+    /// of any Hamiltonian, lift the source and restrict the image.
     ///
     /// # Errors
-    ///
-    /// Returns `Error::InvalidInput` when the image of the operator leaves the
-    /// block it is taken to, and the errors of the lifting of the vector, of
-    /// the transition table and of the restriction.
+    /// Returns the errors of the basis transforms and the operator, and
+    /// `Error::InvalidInput` if the restriction loses weight.
     pub(crate) fn apply(
         &self,
         caller: &str,
         x: &[Complex],
-        source: Option<&BlockHamiltonian<'_>>,
-        target: &BlockHamiltonian<'_>,
-    ) -> Result<Vec<Complex>, Error> {
-        self.apply_with(
-            caller,
-            x,
-            source.map(|source| (source.basis, &source.hamiltonian)),
-            (target.basis, &target.hamiltonian),
-        )
-    }
-
-    /// `apply` with the blocks and the operators on them given apart:
-    /// `target` the block the image is restricted to with an operator on
-    /// it, `source` the block of `x` with an operator on it when it is no
-    /// Fock sector, as the operators lifting a vector and restricting one
-    /// are those of the blocks. An operator on a Fock block is not asked
-    /// for.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors of `apply`.
-    pub(crate) fn apply_with(
-        &self,
-        caller: &str,
-        x: &[Complex],
-        source: Option<(&BlockBasis, &Action<'_>)>,
-        target: (&BlockBasis, &Action<'_>),
+        source: &BlockBasis,
+        target: &BlockBasis,
     ) -> Result<Vec<Complex>, Error> {
         match self {
             BlockTransition::Within(action) => action.apply(x),
             BlockTransition::Leaves { table, .. } => {
                 let image = match source {
-                    Some((_, hamiltonian)) => table.apply(&hamiltonian.lift(x)?)?,
-                    None => table.apply(x)?,
+                    BlockBasis::Projected(_) => table.apply(&source.lift(x)?)?,
+                    BlockBasis::Fock(_) => table.apply(x)?,
                 };
-                let kept = target.1.restrict(&image)?;
+                let kept = target.restrict(&image)?;
                 let (whole, part) = (slice_dotc(&image, &image).re, slice_dotc(&kept, &kept).re);
                 if part < (1.0 - LOST) * whole {
                     return Err(Error::InvalidInput(format!(
@@ -121,7 +91,7 @@ impl BlockTransition<'_> {
                 }
                 Ok(kept)
             }
-            BlockTransition::Vanishes => Ok(vec![Complex::ZERO; target.0.len()]),
+            BlockTransition::Vanishes => Ok(vec![Complex::ZERO; target.len()]),
         }
     }
 }

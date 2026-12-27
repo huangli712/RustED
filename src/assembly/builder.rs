@@ -9,23 +9,24 @@
 
 use std::sync::OnceLock;
 
-use crate::assembly::Action;
 use crate::assembly::column::ColumnScan;
-use crate::assembly::plan::{Stage, StorageBounds};
+use crate::assembly::compile::Compiled;
 use crate::assembly::rows::FockRows;
+use crate::assembly::storage_plan::{Stage, StorageBounds};
+use crate::assembly::{Action, TransitionTable};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space};
 use crate::operators::Expr;
+use crate::sparse::CsrExt;
 
 use crate::assembly::column::count;
 use crate::assembly::compile;
 use crate::assembly::compile::adjoint_of;
 use crate::assembly::hermiticity::check_by_streaming;
-use crate::assembly::plan::{
+use crate::assembly::storage_plan::{
     compilation_bytes, compiled_bytes, csr_bounds, exceeded, note, scan_bounds, table_bounds,
     workspace_bytes,
 };
-use crate::assembly::projection::to_matrix;
 use crate::budget::ensure;
 
 /// The representation of the operator `expr` on the Fock `sector` of
@@ -63,102 +64,22 @@ pub(super) fn build<'a>(
     table: bool,
 ) -> Result<Action<'a>, Error> {
     let dim = sector.len();
-    // a. the precomputed table: borrowed, converted when the conversion fits
-    if let Some(cached) = expr.cached_transitions(space, sector, sector, 0.0) {
-        let longest = cached.len().min(dim);
-        if table
-            && StorageBounds::fits(
-                csr_bounds(cached.len(), dim, longest),
-                peak_allowance,
-                resident_allowance,
-            )
-        {
-            return Ok(Action::Table {
-                matrix: to_matrix(cached, dim, check)?,
-                diagonal: OnceLock::new(),
-            });
+    let limits = StorageBounds {
+        peak: peak_allowance,
+        resident: resident_allowance,
+    };
+    let (terms, terms_bytes, workspace) = match choose(space, expr, sector, limits, table)? {
+        Candidate::Cached(cached) => return to_matrix(cached, dim, check),
+        Candidate::Table { inside, outside } => {
+            let table = expr.transitions_within(space, sector, sector, 0.0, inside, outside)?;
+            return to_matrix(&table, dim, check);
         }
-        // the cached table is not cloned for the other candidates
-        return by_rows(
-            space,
-            expr,
-            sector,
-            check,
-            peak_allowance,
-            resident_allowance,
-            false,
-        );
-    }
-    // b. the transition table from the bounds before any scan
-    if table
-        && StorageBounds::fits(
-            scan_bounds(dim, expr.terms().len()),
-            peak_allowance,
-            resident_allowance,
-        )
-    {
-        let applications = dim * expr.terms().len();
-        let table =
-            expr.transitions_within(space, sector, sector, 0.0, applications, applications)?;
-        return Ok(Action::Table {
-            matrix: to_matrix(&table, dim, check)?,
-            diagonal: OnceLock::new(),
-        });
-    }
-    by_rows(
-        space,
-        expr,
-        sector,
-        check,
-        peak_allowance,
-        resident_allowance,
-        table,
-    )
-}
-
-/// The rows path: the expression compiled, its columns counted once,
-/// then the transition table built from the counts when `table` and the
-/// counts fit the allowances, otherwise the adjoint kept, its
-/// Hermiticity checked by streaming when `check`.
-///
-/// # Errors
-/// Returns the errors of `build`.
-fn by_rows<'a>(
-    space: &Space,
-    expr: &Expr,
-    sector: &'a Sector,
-    check: bool,
-    peak_allowance: usize,
-    resident_allowance: usize,
-    table: bool,
-) -> Result<Action<'a>, Error> {
-    let dim = sector.len();
-    // c. the compiled terms and one workspace of the columns
-    let (terms_bytes, workspace, total) = compilation_bytes(expr, peak_allowance)?;
-    ensure(total, peak_allowance)?;
-    note(Stage::Compilation);
-    let terms = compile(space, expr, 0.0)?;
-    let mut column = ColumnScan::new(expr.terms().len());
-    let counts = count(sector, &terms, &mut column)?;
-    if table
-        && StorageBounds::fits(
-            table_bounds(counts.inside, counts.outside, counts.entries, dim),
-            peak_allowance,
-            resident_allowance,
-        )
-    {
-        // the compiled terms and the workspace go before the table is built
-        drop(column);
-        drop(terms);
-        let table =
-            expr.transitions_within(space, sector, sector, 0.0, counts.inside, counts.outside)?;
-        return Ok(Action::Table {
-            matrix: to_matrix(&table, dim, check)?,
-            diagonal: OnceLock::new(),
-        });
-    }
-    // d. the rows path
-    drop(column);
+        Candidate::Rows {
+            terms,
+            bytes,
+            workspace,
+        } => (terms, bytes, workspace),
+    };
     ensure(terms_bytes, resident_allowance)?;
     ensure(
         terms_bytes
@@ -185,6 +106,98 @@ fn by_rows<'a>(
         adjoint,
         diagonal: OnceLock::new(),
     }))
+}
+
+/// A scan is needed only when neither a cache hit nor the conservative
+/// bounds decide the representation. Retain its compiled terms for rows.
+enum Candidate<'a> {
+    Cached(&'a TransitionTable),
+    Table {
+        inside: usize,
+        outside: usize,
+    },
+    Rows {
+        terms: Vec<Compiled>,
+        bytes: usize,
+        workspace: usize,
+    },
+}
+
+fn choose<'a>(
+    space: &Space,
+    expr: &'a Expr,
+    sector: &Sector,
+    limits: StorageBounds,
+    table: bool,
+) -> Result<Candidate<'a>, Error> {
+    sector.check_space(space, "Action::on_block")?;
+    let dim = sector.len();
+    let fits = |bounds| table && StorageBounds::fits(bounds, limits.peak, limits.resident);
+    let cached = expr.cached_transitions(space, sector, sector, 0.0);
+    if let Some(cached) = cached {
+        if fits(csr_bounds(cached.len(), dim, cached.len().min(dim))) {
+            return Ok(Candidate::Cached(cached));
+        }
+    } else if fits(scan_bounds(dim, expr.terms().len())) {
+        let applications = dim * expr.terms().len();
+        return Ok(Candidate::Table {
+            inside: applications,
+            outside: applications,
+        });
+    }
+    let (bytes, workspace, total) = compilation_bytes(expr, limits.peak)?;
+    ensure(total, limits.peak)?;
+    note(Stage::Compilation);
+    let terms = compile(space, expr, 0.0)?;
+    let mut column = ColumnScan::new(expr.terms().len());
+    let counts = count(sector, &terms, &mut column)?;
+    if cached.is_none()
+        && fits(table_bounds(
+            counts.inside,
+            counts.outside,
+            counts.entries,
+            dim,
+        ))
+    {
+        Ok(Candidate::Table {
+            inside: counts.inside,
+            outside: counts.outside,
+        })
+    } else {
+        Ok(Candidate::Rows {
+            terms,
+            bytes,
+            workspace,
+        })
+    }
+}
+
+/// Predict the full call's choice without allocating its table or adjoint.
+pub(super) fn table_under(
+    space: &Space,
+    expr: &Expr,
+    sector: &Sector,
+    peak: usize,
+    resident: usize,
+) -> Result<bool, Error> {
+    match choose(space, expr, sector, StorageBounds { peak, resident }, true) {
+        Ok(Candidate::Rows { .. }) | Err(Error::CapacityExceeded { .. }) => Ok(false),
+        Ok(_) => Ok(true),
+        Err(error) => Err(error),
+    }
+}
+
+/// Convert a square table and check its Hermiticity when requested.
+fn to_matrix(table: &TransitionTable, dim: usize, check: bool) -> Result<Action<'static>, Error> {
+    note(Stage::Conversion);
+    let matrix = table.to_csr(dim, dim);
+    if check {
+        matrix.check_hermitian()?;
+    }
+    Ok(Action::Table {
+        matrix,
+        diagonal: OnceLock::new(),
+    })
 }
 
 /// The operator `expr` on the Fock states of the `sector`, for its
