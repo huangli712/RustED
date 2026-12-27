@@ -9,7 +9,7 @@
 use fir::complex::Complex;
 
 use crate::atomic::{CoulombTensor, CrystalField, SlaterShell, SlaterShells};
-use crate::blocks::{BlockBasis, ImageBasis, Kind, Parity};
+use crate::blocks::{BlockBasis, ImageBasis, Parity, ProjectionRepr};
 use crate::diagonalization::{DiagonalizationOpts, Diagonalized};
 use crate::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::models::{Heisenberg, Hopping, Lattice, Model};
@@ -136,7 +136,7 @@ pub(crate) fn structured(blocks: Vec<BlockBasis>) -> Vec<BlockBasis> {
             matches!(
                 block,
                 BlockBasis::Projected(projection)
-                    if !matches!(projection.kind(), Kind::Dense(_)) && !projection.is_empty()
+                    if !matches!(projection.kind(), ProjectionRepr::Dense(_)) && !projection.is_empty()
             )
         })
         .collect()

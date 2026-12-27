@@ -8,8 +8,6 @@
 use crate::diagonalization::ThermalSpectrum;
 use crate::error::Error;
 
-use crate::diagonalization::shifted;
-
 /// What the thermal enumeration keeps, replayed on dense spectra.
 pub(crate) struct Replay {
     /// The kept states of every block.
@@ -28,74 +26,65 @@ pub(crate) struct Replay {
     bound: f64,
 }
 
-/// Replay the thermal enumeration on the dense `spectra`: the blocks
-/// in order, a block skipped as a whole when its weight is at most
-/// `cutoff Z_K`, every state of a block that is entered kept in
-/// ascending order, the limit checked before every state but the
-/// first, the rule of the tail after every state.
+/// Sort the complete dense spectrum once, independently of the sparse
+/// merge. After each complete level, bound each block's remaining weight
+/// by its first missing eigenvalue. At the hard cap the last block has
+/// not been probed again, so use its last retained level instead.
 pub(crate) fn replay(
     spectra: &[Vec<f64>],
     beta: f64,
     cutoff: f64,
     max_states: usize,
 ) -> Result<Replay, Error> {
-    let e_ref = spectra
+    let mut levels: Vec<_> = spectra
         .iter()
-        .flatten()
-        .copied()
-        .fold(f64::INFINITY, f64::min);
-    let mut kept = vec![0usize; spectra.len()];
-    // every block owes its whole weight until it is entered
-    let mut tails: Vec<f64> = spectra
-        .iter()
-        .map(|levels| {
-            if levels.is_empty() {
-                0.0
-            } else {
-                shifted(levels.len() as f64, -beta * (levels[0] - e_ref))
-            }
-        })
+        .enumerate()
+        .flat_map(|(b, values)| values.iter().map(move |&e| (e, b)))
         .collect();
-    let (mut skipped, mut z_kept) = (Vec::new(), 0.0f64);
-    let (mut capped, mut done) = (false, false);
-    for (b, levels) in spectra.iter().enumerate() {
-        if levels.is_empty() {
+    levels.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let &(emin, _) = levels
+        .first()
+        .ok_or_else(|| Error::InvalidInput("empty spectrum".to_owned()))?;
+    let mut kept = vec![0; spectra.len()];
+    let mut z_kept = 0.0;
+    for (i, &(energy, b)) in levels.iter().enumerate() {
+        kept[b] += 1;
+        z_kept += (-beta * (energy - emin)).exp();
+        let limit = i + 1 == max_states;
+        let boundary = levels
+            .get(i + 1)
+            .is_none_or(|&(next, _)| next - energy > 1e-8 * (1.0 + next.abs()));
+        if !limit && !boundary {
             continue;
         }
-        let whole = shifted(levels.len() as f64, -beta * (levels[0] - e_ref));
-        if done || whole <= cutoff * z_kept {
-            tails[b] = whole;
-            skipped.push(b);
-            continue;
-        }
-        if kept.iter().sum::<usize>() == max_states {
-            return Err(Error::InvalidInput("replay: the limit".to_owned()));
-        }
-        while kept[b] < levels.len() && !done {
-            if kept.iter().sum::<usize>() == max_states {
-                capped = true;
-                done = true;
-                break;
-            }
-            z_kept += (-beta * (levels[kept[b]] - e_ref)).exp();
-            kept[b] += 1;
-            let last = levels[kept[b] - 1];
-            tails[b] = shifted((levels.len() - kept[b]) as f64, -beta * (last - e_ref));
-            if tails.iter().sum::<f64>() <= cutoff * z_kept {
-                done = true;
+        let mut omitted = 0.;
+        for (other, spectrum) in spectra.iter().enumerate() {
+            let rest = &spectrum[kept[other]..];
+            if let Some(&first) = rest.first() {
+                let floor = if limit && b == other { energy } else { first };
+                omitted += rest.len() as f64 * (-beta * (floor - emin)).exp();
             }
         }
-        if kept[b] == levels.len() {
-            tails[b] = 0.0;
+        let exhausted = i + 1 == levels.len();
+        let probed = !limit || kept[b] == spectra[b].len();
+        let settled = boundary && probed && cutoff > 0.0 && omitted <= cutoff * z_kept;
+        if limit || exhausted || settled {
+            let skipped = kept
+                .iter()
+                .enumerate()
+                .filter(|(_, n)| **n == 0)
+                .map(|(b, _)| b)
+                .collect();
+            return Ok(Replay {
+                kept,
+                skipped,
+                capped: !exhausted && !settled,
+                z_kept,
+                bound: omitted / z_kept,
+            });
         }
     }
-    Ok(Replay {
-        kept,
-        skipped,
-        capped,
-        z_kept,
-        bound: tails.iter().sum::<f64>() / z_kept,
-    })
+    Err(Error::InvalidInput("replay: no stopping point".to_owned()))
 }
 
 /// The largest distance between the kept eigenvalues of `found` and

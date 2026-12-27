@@ -13,7 +13,7 @@ use fir::rng::{Rng, Xorshift64};
 use fir::testing::is_close;
 
 use crate::assembly::Action;
-use crate::blocks::{BlockBasis, Kind, Projection};
+use crate::blocks::{BlockBasis, Projection, ProjectionRepr};
 use crate::dense::MatrixExt;
 use crate::diagonalization::{DiagonalizationOpts, Diagonalized, ThermalSpectrum};
 use crate::hilbert::{Charge, Sector, Space};
@@ -380,7 +380,7 @@ pub(crate) fn multiplets_of(
             matches!(
                 block,
                 BlockBasis::Projected(projection)
-                    if matches!(projection.kind(), Kind::Dense(_))
+                    if matches!(projection.kind(), ProjectionRepr::Dense(_))
                         && projection.from().len() == count(0)
                         && projection.len() == dimension
             )
