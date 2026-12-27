@@ -6,10 +6,10 @@
 //           jj basis of an atomic shell in the real spherical harmonics
 //
 
-use crate::dense::MatrixExt;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
+use crate::dense::MatrixExt;
 use crate::error::Error;
 
 use crate::atomic::angular::{clebsch_gordan, real_transform};
