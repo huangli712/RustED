@@ -762,66 +762,6 @@ mod tests {
         Sector::new(space, &[Charge::NFermion(2)]).expect("sector")
     }
 
-    /// The product of both constructors on a particle-number sector of
-    /// the 4-site chain is the product of the dense matrix of the block
-    /// with the vector, bit for bit.
-    #[test]
-    fn apply_is_the_product_of_the_dense_block() {
-        let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
-        let dim = sector.len();
-        let table = h.transitions(&space, &sector, &sector, 0.0).expect("table");
-        let dense = to_dense(&table, dim, dim);
-        let mut noise = Xorshift64::new(0x1234_5678_9ABC_DEF0);
-        let x: Vec<Complex> = (0..dim)
-            .map(|_| Complex::new(noise.next_f64(), noise.next_f64()))
-            .collect();
-        for action in [
-            Action::hermitian(&space, &h, &sector),
-            Action::general(&space, &h, &sector),
-        ] {
-            let action = action.expect("action");
-            assert_eq!(action.dim(), dim);
-            let product: Vec<Complex> = (0..dim)
-                .map(|row| (0..dim).map(|col| dense.get(row, col) * x[col]).sum())
-                .collect();
-            assert_eq!(action.apply(&x).expect("apply"), product);
-        }
-    }
-
-    /// A non-Hermitian operator, the one-way hopping, is refused by
-    /// `hermitian` and taken by `general`.
-    #[test]
-    fn hermitian_refuses_what_general_takes() {
-        let (space, _) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
-        let one_way = hopping(0, 1);
-        assert!(matches!(
-            Action::hermitian(&space, &one_way, &sector),
-            Err(Error::HermiticityViolation { .. })
-        ));
-        assert!(Action::general(&space, &one_way, &sector).is_ok());
-    }
-
-    /// An operator that leaves the sector is refused by both
-    /// constructors with the message of `Expr::transitions`.
-    #[test]
-    fn an_operator_leaving_the_sector_is_refused() {
-        let (space, _) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
-        let lifting = Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(0))]);
-        let direct = lifting
-            .transitions(&space, &sector, &sector, 0.0)
-            .expect_err("the operator leaves the sector");
-        assert!(matches!(direct, Error::InvalidInput(_)), "{direct:?}");
-        for action in [
-            Action::hermitian(&space, &lifting, &sector),
-            Action::general(&space, &lifting, &sector),
-        ] {
-            assert_eq!(action.err(), Some(direct.clone()));
-        }
-    }
-
     /// The allocations started on this thread.
     fn allocated() -> Allocations {
         allocations()
@@ -934,71 +874,162 @@ mod tests {
             + Expr::new(Complex::from(-0.75), vec![Elem::Number(g), Elem::Sz(s)])
     }
 
-    /// On every particle-number sector of the 4-site chain the rows path
-    /// and the transition table multiply a pseudo-random vector alike,
-    /// and as the dense block does.
-    #[test]
-    fn the_rows_path_and_the_table_agree_on_every_particle_sector() {
-        let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
-        for (seed, basis) in fock_blocks(&space).into_iter().enumerate() {
-            let sector = basis.sector();
-            if !sector.is_empty() {
-                assert_agree(&space, &h, sector, 0x9E37_79B9_7F4A_7C15 ^ seed as u64);
-            }
+    /// The action of `expr` on the projected `block`, structured or of a
+    /// dense transform, is the compression `Expr::assemble_projected`
+    /// gives: the product of a random vector within `1e-13`, the
+    /// quadratic form as much, the diagonal, and the identity restricted
+    /// back within `1e-14`; a structured block never generates its dense
+    /// form.
+    fn check_compressed(space: &Space, expr: &Expr, block: &BlockBasis, seed: u64) {
+        let BlockBasis::Projected(projection) = block else {
+            panic!("a projected block");
+        };
+        let action = Action::on_block(space, expr, block, true).expect("action");
+        assert!(
+            matches!(
+                action,
+                Action::Orbits { .. }
+                    | Action::Orbits2 { .. }
+                    | Action::Images { .. }
+                    | Action::Transformed { .. }
+            ),
+            "{action:?}"
+        );
+        let dim = action.dim();
+        let reference = block.clone();
+        let matrix = expr
+            .assemble_projected(space, &reference, &reference, 0.0)
+            .expect("dense");
+        assert_eq!((matrix.nrows(), matrix.ncols()), (dim, dim));
+        let x = random(dim, seed);
+        let image = product(&matrix, &x);
+        assert_close(&action.apply(&x).expect("apply"), &image);
+        let value = action.quadratic(&x).expect("quadratic");
+        let expected: Complex = x.iter().zip(&image).map(|(&v, &o)| v.conj() * o).sum();
+        assert!(
+            (value - expected).abs() <= 1e-13 * (1.0 + expected.abs()),
+            "{value} against {expected}"
+        );
+        let diagonal = action.diagonal();
+        assert_eq!(diagonal.len(), dim);
+        for (a, &d) in diagonal.iter().enumerate() {
+            let expected = matrix.get(a, a).re;
+            assert!(
+                (d - expected).abs() <= 1e-13 * (1.0 + expected.abs()),
+                "the diagonal {a}: {d} against {expected}"
+            );
+        }
+        let identity = Action::on_block(
+            space,
+            &Expr::from_terms(vec![Term::new(Complex::ONE, Vec::new())]),
+            block,
+            true,
+        )
+        .expect("identity");
+        let lifted = identity.lift(&x).expect("lift");
+        assert_eq!(lifted.len(), action.states());
+        assert_eq!(lifted, block.lift(&x).expect("basis lift"));
+        let back = identity.restrict(&lifted).expect("restrict");
+        assert_eq!(back, block.restrict(&lifted).expect("basis restriction"));
+        for (a, b) in back.iter().zip(&x) {
+            assert!((*a - *b).abs() <= 1e-14, "{a} against {b}");
+        }
+        if !matches!(projection.kind(), ProjectionRepr::Dense(_)) {
+            assert!(
+                projection.dense.get().is_none(),
+                "the dense form was generated"
+            );
         }
     }
 
-    /// On the mixed space the rows path and the transition table agree
-    /// with the dense block: the steps of every kind are applied.
+    /// A non-finite coefficient, an operator outside the space and one
+    /// on the wrong kind of factor are refused by both representations
+    /// without a panic; the rows path refuses a vector of another length.
     #[test]
-    fn the_rows_path_and_the_table_agree_on_a_mixed_space() {
+    fn invalid_expressions_are_refused_by_both_representations() {
         let (space, ids) = mixed();
         let all = Sector::new(&space, &[]).expect("sector");
-        assert_agree(&space, &mixed_operator(&ids), &all, 0x1234_5678_9ABC_DEF0);
+        for expr in [
+            Expr::new(Complex::new(f64::NAN, 0.0), vec![Elem::Number(ids[0])]),
+            Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(9))]),
+            Expr::new(Complex::ONE, vec![Elem::Splus(ids[2])]),
+        ] {
+            for table in [true, false] {
+                let err = build(&space, &expr, &all, true, DENSE_BUDGET, DENSE_BUDGET, table)
+                    .expect_err("refused");
+                assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+            }
+        }
+        let rows = build(
+            &space,
+            &mixed_operator(&ids),
+            &all,
+            true,
+            DENSE_BUDGET,
+            DENSE_BUDGET,
+            false,
+        )
+        .expect("rows");
+        assert!(matches!(rows.apply(&[]), Err(Error::InvalidInput(_))));
     }
 
-    /// A hopping with a phase and one with purely imaginary matrix
-    /// elements are applied alike by both representations and as the
-    /// dense block: the conjugate is taken of the coefficient times the
-    /// amplitude. Without the check, a purely imaginary diagonal term and
-    /// a one-way hopping too.
+    /// The product of both constructors on a particle-number sector of
+    /// the 4-site chain is the product of the dense matrix of the block
+    /// with the vector, bit for bit.
     #[test]
-    fn the_conjugate_is_taken_of_the_coefficient_times_the_amplitude() {
-        let model = hubbard_chain(4, 1.0, 4.0, 2.0).expect("chain");
-        let (a, b) = (model.mode(0, Spin::Up), model.mode(1, Spin::Up));
-        let hop = |coef_a: Complex, coef_b: Complex| {
-            Expr::new(coef_a, vec![Elem::Create(a), Elem::Annihilate(b)])
-                + Expr::new(coef_b, vec![Elem::Create(b), Elem::Annihilate(a)])
-        };
-        let sector =
-            Sector::new(&model.space, &[Charge::NUp(2), Charge::NDown(2)]).expect("sector");
-        let phase = hop(
-            Complex::from_polar(1.0, 0.7),
-            Complex::from_polar(1.0, -0.7),
-        );
-        let imaginary = hop(Complex::I, -Complex::I);
-        assert_agree(&model.space, &phase, &sector, 0xABCD);
-        assert_agree(&model.space, &imaginary, &sector, 0x1234);
-
-        let x = random(sector.len(), 0x5678);
-        for expr in [
-            Expr::new(Complex::I, vec![Elem::Number(a)]),
-            Expr::new(Complex::ONE, vec![Elem::Create(a), Elem::Annihilate(b)]),
+    fn apply_is_the_product_of_the_dense_block() {
+        let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
+        let sector = sector_of_two(&space);
+        let dim = sector.len();
+        let table = h.transitions(&space, &sector, &sector, 0.0).expect("table");
+        let dense = to_dense(&table, dim, dim);
+        let mut noise = Xorshift64::new(0x1234_5678_9ABC_DEF0);
+        let x: Vec<Complex> = (0..dim)
+            .map(|_| Complex::new(noise.next_f64(), noise.next_f64()))
+            .collect();
+        for action in [
+            Action::hermitian(&space, &h, &sector),
+            Action::general(&space, &h, &sector),
         ] {
-            let expected = product(&dense(&model.space, &expr, &sector), &x);
-            for table in [true, false] {
-                let action = build(
-                    &model.space,
-                    &expr,
-                    &sector,
-                    false,
-                    DENSE_BUDGET,
-                    DENSE_BUDGET,
-                    table,
-                )
-                .expect("action");
-                assert_close(&action.apply(&x).expect("apply"), &expected);
-            }
+            let action = action.expect("action");
+            assert_eq!(action.dim(), dim);
+            let product: Vec<Complex> = (0..dim)
+                .map(|row| (0..dim).map(|col| dense.get(row, col) * x[col]).sum())
+                .collect();
+            assert_eq!(action.apply(&x).expect("apply"), product);
+        }
+    }
+
+    /// A non-Hermitian operator, the one-way hopping, is refused by
+    /// `hermitian` and taken by `general`.
+    #[test]
+    fn hermitian_refuses_what_general_takes() {
+        let (space, _) = hubbard(4, 1.0, 4.0, 2.0);
+        let sector = sector_of_two(&space);
+        let one_way = hopping(0, 1);
+        assert!(matches!(
+            Action::hermitian(&space, &one_way, &sector),
+            Err(Error::HermiticityViolation { .. })
+        ));
+        assert!(Action::general(&space, &one_way, &sector).is_ok());
+    }
+
+    /// An operator that leaves the sector is refused by both
+    /// constructors with the message of `Expr::transitions`.
+    #[test]
+    fn an_operator_leaving_the_sector_is_refused() {
+        let (space, _) = hubbard(4, 1.0, 4.0, 2.0);
+        let sector = sector_of_two(&space);
+        let lifting = Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(0))]);
+        let direct = lifting
+            .transitions(&space, &sector, &sector, 0.0)
+            .expect_err("the operator leaves the sector");
+        assert!(matches!(direct, Error::InvalidInput(_)), "{direct:?}");
+        for action in [
+            Action::hermitian(&space, &lifting, &sector),
+            Action::general(&space, &lifting, &sector),
+        ] {
+            assert_eq!(action.err(), Some(direct.clone()));
         }
     }
 
@@ -1109,37 +1140,6 @@ mod tests {
         }
     }
 
-    /// A non-finite coefficient, an operator outside the space and one
-    /// on the wrong kind of factor are refused by both representations
-    /// without a panic; the rows path refuses a vector of another length.
-    #[test]
-    fn invalid_expressions_are_refused_by_both_representations() {
-        let (space, ids) = mixed();
-        let all = Sector::new(&space, &[]).expect("sector");
-        for expr in [
-            Expr::new(Complex::new(f64::NAN, 0.0), vec![Elem::Number(ids[0])]),
-            Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(9))]),
-            Expr::new(Complex::ONE, vec![Elem::Splus(ids[2])]),
-        ] {
-            for table in [true, false] {
-                let err = build(&space, &expr, &all, true, DENSE_BUDGET, DENSE_BUDGET, table)
-                    .expect_err("refused");
-                assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
-            }
-        }
-        let rows = build(
-            &space,
-            &mixed_operator(&ids),
-            &all,
-            true,
-            DENSE_BUDGET,
-            DENSE_BUDGET,
-            false,
-        )
-        .expect("rows");
-        assert!(matches!(rows.apply(&[]), Err(Error::InvalidInput(_))));
-    }
-
     /// A cached table is borrowed and converted when its conversion fits
     /// both allowances, its product that of the table bit for bit. The
     /// compiled terms of a cached expression outweigh its sparse matrix
@@ -1245,49 +1245,6 @@ mod tests {
         assert!(matches!(rows, Action::Rows(_)));
         assert_close(&rows.apply(&x).expect("apply"), &expected);
     }
-    /// With ample allowances the transition table is built before any
-    /// scan: nothing is compiled.
-    #[test]
-    fn the_table_is_built_before_any_scan_when_its_bounds_fit() {
-        let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
-        reset();
-        let action =
-            build(&space, &h, &sector, true, DENSE_BUDGET, DENSE_BUDGET, true).expect("table");
-        assert!(matches!(action, Action::Table { .. }));
-        assert_eq!(
-            allocated(),
-            Allocations {
-                conversions: 1,
-                ..Allocations::default()
-            }
-        );
-    }
-
-    /// When the bounds before the scan are too large but those of the
-    /// counts fit, the table is built after a scan of the compiled terms:
-    /// one compilation, one workspace, one conversion.
-    #[test]
-    fn the_table_is_built_from_the_counts_of_a_scan() {
-        let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
-        let sizing = sizing();
-        assert!(sizing.counted.peak < sizing.early.peak);
-        assert!(sizing.counted.resident < sizing.early.resident);
-        reset();
-        let action = build(
-            &space,
-            &h,
-            &sector,
-            true,
-            sizing.counted.peak,
-            sizing.counted.resident,
-            true,
-        )
-        .expect("table");
-        assert!(matches!(action, Action::Table { .. }));
-        assert_eq!(allocated(), counted_table());
-    }
 
     /// One byte short of either bound of the table before the scan, that
     /// candidate is skipped for the table built from the counts; one byte
@@ -1326,6 +1283,48 @@ mod tests {
             );
             assert!(allocated.workspaces >= 2);
         }
+    }
+
+    /// A block without a state is refused.
+    #[test]
+    fn a_block_without_a_state_is_refused() {
+        let chain = hubbard_chain(3, 1.0, 4.0, 0.0).expect("chain");
+        let empty = Sector::new(&chain.space, &[Charge::NFermion(7)]).expect("sector");
+        match Action::on_block(
+            &chain.space,
+            &chain.hamiltonian,
+            &BlockBasis::Fock(empty),
+            true,
+        ) {
+            Err(Error::InvalidInput(message)) => {
+                assert!(message.contains("the block holds no state"), "{message}")
+            }
+            Ok(_) => panic!("the empty block was expected to be refused"),
+            Err(other) => panic!("the empty block was expected to be refused, got {other:?}"),
+        }
+    }
+
+    /// On every particle-number sector of the 4-site chain the rows path
+    /// and the transition table multiply a pseudo-random vector alike,
+    /// and as the dense block does.
+    #[test]
+    fn the_rows_path_and_the_table_agree_on_every_particle_sector() {
+        let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
+        for (seed, basis) in fock_blocks(&space).into_iter().enumerate() {
+            let sector = basis.sector();
+            if !sector.is_empty() {
+                assert_agree(&space, &h, sector, 0x9E37_79B9_7F4A_7C15 ^ seed as u64);
+            }
+        }
+    }
+
+    /// On the mixed space the rows path and the transition table agree
+    /// with the dense block: the steps of every kind are applied.
+    #[test]
+    fn the_rows_path_and_the_table_agree_on_a_mixed_space() {
+        let (space, ids) = mixed();
+        let all = Sector::new(&space, &[]).expect("sector");
+        assert_agree(&space, &mixed_operator(&ids), &all, 0x1234_5678_9ABC_DEF0);
     }
 
     /// The rows path needs the compiled terms and one workspace at its
@@ -1814,74 +1813,6 @@ mod tests {
         }
     }
 
-    /// The action of `expr` on the projected `block`, structured or of a
-    /// dense transform, is the compression `Expr::assemble_projected`
-    /// gives: the product of a random vector within `1e-13`, the
-    /// quadratic form as much, the diagonal, and the identity restricted
-    /// back within `1e-14`; a structured block never generates its dense
-    /// form.
-    fn check_compressed(space: &Space, expr: &Expr, block: &BlockBasis, seed: u64) {
-        let BlockBasis::Projected(projection) = block else {
-            panic!("a projected block");
-        };
-        let action = Action::on_block(space, expr, block, true).expect("action");
-        assert!(
-            matches!(
-                action,
-                Action::Orbits { .. }
-                    | Action::Orbits2 { .. }
-                    | Action::Images { .. }
-                    | Action::Transformed { .. }
-            ),
-            "{action:?}"
-        );
-        let dim = action.dim();
-        let reference = block.clone();
-        let matrix = expr
-            .assemble_projected(space, &reference, &reference, 0.0)
-            .expect("dense");
-        assert_eq!((matrix.nrows(), matrix.ncols()), (dim, dim));
-        let x = random(dim, seed);
-        let image = product(&matrix, &x);
-        assert_close(&action.apply(&x).expect("apply"), &image);
-        let value = action.quadratic(&x).expect("quadratic");
-        let expected: Complex = x.iter().zip(&image).map(|(&v, &o)| v.conj() * o).sum();
-        assert!(
-            (value - expected).abs() <= 1e-13 * (1.0 + expected.abs()),
-            "{value} against {expected}"
-        );
-        let diagonal = action.diagonal();
-        assert_eq!(diagonal.len(), dim);
-        for (a, &d) in diagonal.iter().enumerate() {
-            let expected = matrix.get(a, a).re;
-            assert!(
-                (d - expected).abs() <= 1e-13 * (1.0 + expected.abs()),
-                "the diagonal {a}: {d} against {expected}"
-            );
-        }
-        let identity = Action::on_block(
-            space,
-            &Expr::from_terms(vec![Term::new(Complex::ONE, Vec::new())]),
-            block,
-            true,
-        )
-        .expect("identity");
-        let lifted = identity.lift(&x).expect("lift");
-        assert_eq!(lifted.len(), action.states());
-        assert_eq!(lifted, block.lift(&x).expect("basis lift"));
-        let back = identity.restrict(&lifted).expect("restrict");
-        assert_eq!(back, block.restrict(&lifted).expect("basis restriction"));
-        for (a, b) in back.iter().zip(&x) {
-            assert!((*a - *b).abs() <= 1e-14, "{a} against {b}");
-        }
-        if !matches!(projection.kind(), ProjectionRepr::Dense(_)) {
-            assert!(
-                projection.dense.get().is_none(),
-                "the dense form was generated"
-            );
-        }
-    }
-
     /// Every momentum block of every sector of fixed `Sz` and every
     /// parity block of the spin inversion on the sectors of equal
     /// numbers and of the particle-hole transformation at half filling
@@ -1954,87 +1885,6 @@ mod tests {
         }
         assert!(momenta >= 60, "{momenta} momentum blocks");
         assert!(parities >= 14, "{parities} parity blocks");
-    }
-
-    /// Odd particle numbers give the antiperiodic momenta and the short
-    /// orbits: the spinless fermion rings of 4 and 5 sites with a
-    /// nearest-neighbour repulsion, every particle number and every
-    /// momentum (two particles on the ring of 4 sites make orbits of the
-    /// period 2), and the Hubbard ring of 6 sites at 1, 3 and 5
-    /// particles.
-    #[test]
-    fn odd_particle_numbers_and_short_orbits_act_as_their_compression() {
-        for sites in [4usize, 5] {
-            let space = Space::new(
-                (0..sites)
-                    .map(|site| Factor::Fermion {
-                        site,
-                        orbital: 0,
-                        spin: Spin::Up,
-                    })
-                    .collect(),
-            )
-            .expect("Space::new");
-            let mut terms = Vec::new();
-            for site in 0..sites {
-                let (a, b) = (FactorId::new(site), FactorId::new((site + 1) % sites));
-                terms.push(Term::new(
-                    -Complex::ONE,
-                    vec![Elem::Create(a), Elem::Annihilate(b)],
-                ));
-                terms.push(Term::new(
-                    -Complex::ONE,
-                    vec![Elem::Create(b), Elem::Annihilate(a)],
-                ));
-                terms.push(Term::new(
-                    Complex::from(2.0),
-                    vec![Elem::Number(a), Elem::Number(b)],
-                ));
-            }
-            let h = Expr::from_terms(terms);
-            let image: Vec<FactorId> = (0..sites).map(|k| FactorId::new((k + 1) % sites)).collect();
-            let mut short = false;
-            for n in 0..=sites {
-                let sector = Sector::new(&space, &[Charge::NFermion(n)]).expect("sector");
-                let translation = Translation::new(&space, &sector, &image).expect("translation");
-                for k in 0..translation.order() {
-                    let block =
-                        BlockBasis::Projected(translation.projection(k).expect("projection"));
-                    if block.is_empty() {
-                        continue;
-                    }
-                    if let BlockBasis::Projected(projection) = &block
-                        && let ProjectionRepr::Orbits(basis) = projection.kind()
-                    {
-                        short |= basis.orbits.iter().any(|orbit| orbit.path.len() < sites);
-                    }
-                    check_compressed(
-                        &space,
-                        &h,
-                        &block,
-                        100 * sites as u64 + 10 * n as u64 + k as u64,
-                    );
-                }
-            }
-            assert!(short, "the ring of {sites} sites has short orbits");
-        }
-        let model = hubbard_ring(6, 1.0, 4.0, 2.0);
-        let image = ring_translation(&model, 6);
-        for n in [1usize, 3, 5] {
-            let sector = Sector::new(&model.space, &[Charge::NFermion(n)]).expect("sector");
-            let translation = Translation::new(&model.space, &sector, &image).expect("translation");
-            for k in 0..translation.order() {
-                let block = BlockBasis::Projected(translation.projection(k).expect("projection"));
-                if !block.is_empty() {
-                    check_compressed(
-                        &model.space,
-                        &model.hamiltonian,
-                        &block,
-                        n as u64 * 10 + k as u64,
-                    );
-                }
-            }
-        }
     }
 
     /// The lookup tables of every momentum block of the 6-site Hubbard
@@ -2174,6 +2024,50 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// With ample allowances the transition table is built before any
+    /// scan: nothing is compiled.
+    #[test]
+    fn the_table_is_built_before_any_scan_when_its_bounds_fit() {
+        let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
+        let sector = sector_of_two(&space);
+        reset();
+        let action =
+            build(&space, &h, &sector, true, DENSE_BUDGET, DENSE_BUDGET, true).expect("table");
+        assert!(matches!(action, Action::Table { .. }));
+        assert_eq!(
+            allocated(),
+            Allocations {
+                conversions: 1,
+                ..Allocations::default()
+            }
+        );
+    }
+
+    /// When the bounds before the scan are too large but those of the
+    /// counts fit, the table is built after a scan of the compiled terms:
+    /// one compilation, one workspace, one conversion.
+    #[test]
+    fn the_table_is_built_from_the_counts_of_a_scan() {
+        let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
+        let sector = sector_of_two(&space);
+        let sizing = sizing();
+        assert!(sizing.counted.peak < sizing.early.peak);
+        assert!(sizing.counted.resident < sizing.early.resident);
+        reset();
+        let action = build(
+            &space,
+            &h,
+            &sector,
+            true,
+            sizing.counted.peak,
+            sizing.counted.resident,
+            true,
+        )
+        .expect("table");
+        assert!(matches!(action, Action::Table { .. }));
+        assert_eq!(allocated(), counted_table());
     }
 
     /// Hermitian, the check is on the states the block holds, more than
@@ -2336,6 +2230,51 @@ mod tests {
         }
     }
 
+    /// A hopping with a phase and one with purely imaginary matrix
+    /// elements are applied alike by both representations and as the
+    /// dense block: the conjugate is taken of the coefficient times the
+    /// amplitude. Without the check, a purely imaginary diagonal term and
+    /// a one-way hopping too.
+    #[test]
+    fn the_conjugate_is_taken_of_the_coefficient_times_the_amplitude() {
+        let model = hubbard_chain(4, 1.0, 4.0, 2.0).expect("chain");
+        let (a, b) = (model.mode(0, Spin::Up), model.mode(1, Spin::Up));
+        let hop = |coef_a: Complex, coef_b: Complex| {
+            Expr::new(coef_a, vec![Elem::Create(a), Elem::Annihilate(b)])
+                + Expr::new(coef_b, vec![Elem::Create(b), Elem::Annihilate(a)])
+        };
+        let sector =
+            Sector::new(&model.space, &[Charge::NUp(2), Charge::NDown(2)]).expect("sector");
+        let phase = hop(
+            Complex::from_polar(1.0, 0.7),
+            Complex::from_polar(1.0, -0.7),
+        );
+        let imaginary = hop(Complex::I, -Complex::I);
+        assert_agree(&model.space, &phase, &sector, 0xABCD);
+        assert_agree(&model.space, &imaginary, &sector, 0x1234);
+
+        let x = random(sector.len(), 0x5678);
+        for expr in [
+            Expr::new(Complex::I, vec![Elem::Number(a)]),
+            Expr::new(Complex::ONE, vec![Elem::Create(a), Elem::Annihilate(b)]),
+        ] {
+            let expected = product(&dense(&model.space, &expr, &sector), &x);
+            for table in [true, false] {
+                let action = build(
+                    &model.space,
+                    &expr,
+                    &sector,
+                    false,
+                    DENSE_BUDGET,
+                    DENSE_BUDGET,
+                    table,
+                )
+                .expect("action");
+                assert_close(&action.apply(&x).expect("apply"), &expected);
+            }
+        }
+    }
+
     /// `Action::table_under` is the decision of `build`: for the
     /// Hamiltonian of the 4-site chain, its number operator, a current
     /// of imaginary matrix elements and the Hamiltonian kept as a dense
@@ -2401,22 +2340,84 @@ mod tests {
         assert!(kept > 0 && refused > 0, "{kept} kept, {refused} refused");
     }
 
-    /// A block without a state is refused.
+    /// Odd particle numbers give the antiperiodic momenta and the short
+    /// orbits: the spinless fermion rings of 4 and 5 sites with a
+    /// nearest-neighbour repulsion, every particle number and every
+    /// momentum (two particles on the ring of 4 sites make orbits of the
+    /// period 2), and the Hubbard ring of 6 sites at 1, 3 and 5
+    /// particles.
     #[test]
-    fn a_block_without_a_state_is_refused() {
-        let chain = hubbard_chain(3, 1.0, 4.0, 0.0).expect("chain");
-        let empty = Sector::new(&chain.space, &[Charge::NFermion(7)]).expect("sector");
-        match Action::on_block(
-            &chain.space,
-            &chain.hamiltonian,
-            &BlockBasis::Fock(empty),
-            true,
-        ) {
-            Err(Error::InvalidInput(message)) => {
-                assert!(message.contains("the block holds no state"), "{message}")
+    fn odd_particle_numbers_and_short_orbits_act_as_their_compression() {
+        for sites in [4usize, 5] {
+            let space = Space::new(
+                (0..sites)
+                    .map(|site| Factor::Fermion {
+                        site,
+                        orbital: 0,
+                        spin: Spin::Up,
+                    })
+                    .collect(),
+            )
+            .expect("Space::new");
+            let mut terms = Vec::new();
+            for site in 0..sites {
+                let (a, b) = (FactorId::new(site), FactorId::new((site + 1) % sites));
+                terms.push(Term::new(
+                    -Complex::ONE,
+                    vec![Elem::Create(a), Elem::Annihilate(b)],
+                ));
+                terms.push(Term::new(
+                    -Complex::ONE,
+                    vec![Elem::Create(b), Elem::Annihilate(a)],
+                ));
+                terms.push(Term::new(
+                    Complex::from(2.0),
+                    vec![Elem::Number(a), Elem::Number(b)],
+                ));
             }
-            Ok(_) => panic!("the empty block was expected to be refused"),
-            Err(other) => panic!("the empty block was expected to be refused, got {other:?}"),
+            let h = Expr::from_terms(terms);
+            let image: Vec<FactorId> = (0..sites).map(|k| FactorId::new((k + 1) % sites)).collect();
+            let mut short = false;
+            for n in 0..=sites {
+                let sector = Sector::new(&space, &[Charge::NFermion(n)]).expect("sector");
+                let translation = Translation::new(&space, &sector, &image).expect("translation");
+                for k in 0..translation.order() {
+                    let block =
+                        BlockBasis::Projected(translation.projection(k).expect("projection"));
+                    if block.is_empty() {
+                        continue;
+                    }
+                    if let BlockBasis::Projected(projection) = &block
+                        && let ProjectionRepr::Orbits(basis) = projection.kind()
+                    {
+                        short |= basis.orbits.iter().any(|orbit| orbit.path.len() < sites);
+                    }
+                    check_compressed(
+                        &space,
+                        &h,
+                        &block,
+                        100 * sites as u64 + 10 * n as u64 + k as u64,
+                    );
+                }
+            }
+            assert!(short, "the ring of {sites} sites has short orbits");
+        }
+        let model = hubbard_ring(6, 1.0, 4.0, 2.0);
+        let image = ring_translation(&model, 6);
+        for n in [1usize, 3, 5] {
+            let sector = Sector::new(&model.space, &[Charge::NFermion(n)]).expect("sector");
+            let translation = Translation::new(&model.space, &sector, &image).expect("translation");
+            for k in 0..translation.order() {
+                let block = BlockBasis::Projected(translation.projection(k).expect("projection"));
+                if !block.is_empty() {
+                    check_compressed(
+                        &model.space,
+                        &model.hamiltonian,
+                        &block,
+                        n as u64 * 10 + k as u64,
+                    );
+                }
+            }
         }
     }
 }
