@@ -10,7 +10,7 @@ use fir::complex::Complex;
 use crate::assembly::memory::Outside;
 use crate::operators::cache::{Entry, TransitionTable};
 
-use crate::assembly::carried;
+use crate::assembly::transitions::carried;
 
 /// Sort the entries by `(col, row)` and merge equal positions.
 pub(super) fn merge(mut entries: Vec<Entry>) -> TransitionTable {
