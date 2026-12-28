@@ -16,22 +16,6 @@ use crate::hilbert::{Sector, State};
 /// Maximum residual relative to one plus the largest image element.
 pub(crate) const LEFT: f64 = 1e-10;
 
-/// Infinity norm of `(1 - sum T T^dag) image` on the original Fock
-/// coordinates, scaled identically for dense and sparse columns.
-pub(crate) fn relative_residual(entries: impl Iterator<Item = (Complex, Complex)>) -> f64 {
-    let mut largest = 0.0_f64;
-    let mut residual = 0.0_f64;
-    for (image, back) in entries {
-        let missing = image - back;
-        if !image.is_finite() || !missing.is_finite() {
-            return f64::INFINITY;
-        }
-        largest = largest.max(image.abs());
-        residual = residual.max(missing.abs());
-    }
-    residual / (1.0 + largest)
-}
-
 /// A column of `O T_source` and the part reconstructed by the target
 /// blocks. Use physical states as keys: the parents need not be the same,
 /// and the operator can reach states outside all of them.
@@ -155,4 +139,20 @@ impl Image {
         let kept: f64 = part.values().copied().map(weight).sum();
         kept >= (1.0 - loss) * whole
     }
+}
+
+/// Infinity norm of `(1 - sum T T^dag) image` on the original Fock
+/// coordinates, scaled identically for dense and sparse columns.
+pub(crate) fn relative_residual(entries: impl Iterator<Item = (Complex, Complex)>) -> f64 {
+    let mut largest = 0.0_f64;
+    let mut residual = 0.0_f64;
+    for (image, back) in entries {
+        let missing = image - back;
+        if !image.is_finite() || !missing.is_finite() {
+            return f64::INFINITY;
+        }
+        largest = largest.max(image.abs());
+        residual = residual.max(missing.abs());
+    }
+    residual / (1.0 + largest)
 }

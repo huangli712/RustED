@@ -20,13 +20,10 @@ use crate::operators::Expr;
 use crate::sparse::CsrExt;
 
 use crate::assembly::column::count;
-use crate::assembly::compile;
-use crate::assembly::compile::adjoint_of;
+use crate::assembly::compile::{adjoint_of, compile};
 use crate::assembly::hermiticity::check_by_streaming;
-use crate::assembly::memory::{
-    compilation_bytes, compiled_bytes, csr_bounds, exceeded, note, scan_bounds, table_bounds,
-    workspace_bytes,
-};
+use crate::assembly::memory::{compilation_bytes, compiled_bytes, csr_bounds};
+use crate::assembly::memory::{exceeded, note, scan_bounds, table_bounds, workspace_bytes};
 use crate::budget::ensure;
 
 /// A scan is needed only when neither a cache hit nor the conservative
