@@ -16,9 +16,8 @@ use crate::operators::Expr;
 
 use crate::assembly::compile;
 use crate::assembly::compile::chain;
-use crate::assembly::memory::{compilation_bytes, note};
+use crate::assembly::memory::note;
 use crate::assembly::table::{merge_entries, merge_outside};
-use crate::budget::ensure;
 
 /// What the scan of the columns with the compiled terms counts: the
 /// applications landing inside and outside of the sector, and the
@@ -106,16 +105,9 @@ impl ColumnScan {
         self.merge();
     }
 
-    /// A jump to a disjoint sector must have no surviving entry in the
-    /// source sector. Its outgoing entries are already merged by state.
-    pub(super) fn departures(
-        &mut self,
-        source: &Sector,
-        terms: &[Compiled],
-        col: usize,
-    ) -> Option<&[Outside]> {
-        self.scan(source, terms, col);
-        self.merged.is_empty().then_some(&self.leaks)
+    /// Entries outside the sector from the last scan, merged by target state.
+    pub(super) fn outgoing(&self) -> &[Outside] {
+        &self.leaks
     }
 
     /// Whether any target outside survives the carried sum.
@@ -131,6 +123,32 @@ impl ColumnScan {
     fn merge(&mut self) {
         merge_entries(&mut self.entries, &mut self.merged);
         merge_outside(&mut self.outside, &mut self.leaks);
+    }
+
+    /// Scan the columns of the `sector` with the compiled `terms` and
+    /// count the applications and the merged entries.
+    ///
+    /// # Errors
+    /// Returns the error of `Expr::transitions` for a column the terms map
+    /// outside the sector once they are summed.
+    pub(super) fn count(
+        &mut self,
+        sector: &Sector,
+        terms: &[Compiled],
+    ) -> Result<ColumnCounts, Error> {
+        let mut counts = ColumnCounts::default();
+        for col in 0..sector.len() {
+            self.scan(sector, terms, col);
+            counts.inside += self.entries.len();
+            counts.outside += self.outside.len();
+            counts.entries += self.merged.len();
+            if self.leaks() {
+                return Err(Error::InvalidInput(format!(
+                    "Expr::transitions: a term maps column {col} outside the target sector"
+                )));
+            }
+        }
+        Ok(counts)
     }
 }
 
@@ -161,81 +179,4 @@ pub(crate) fn visit_transitions(
         workspace.merged.iter().for_each(&mut visit);
     }
     Ok(())
-}
-
-/// For an outgoing jump, keep the first destination for target selection
-/// and the merged count for admission, without storing the full table.
-pub(super) enum FockImage {
-    Zero,
-    Inside,
-    Outside {
-        state: State,
-        count: usize,
-        terms: Vec<Compiled>,
-    },
-}
-
-pub(super) fn fock_image(
-    space: &Space,
-    sector: &Sector,
-    expr: &Expr,
-    peak: usize,
-) -> Result<FockImage, Error> {
-    if let Some(table) = expr.cached_transitions(space, sector, sector, 0.0) {
-        return Ok(if table.is_empty() {
-            FockImage::Zero
-        } else {
-            FockImage::Inside
-        });
-    }
-    ensure(compilation_bytes(expr, peak)?.2, peak)?;
-    let terms = compile(space, expr, 0.0)?;
-    let mut workspace = ColumnScan::new(terms.len());
-    let mut image = FockImage::Zero;
-    let mut first = None;
-    let mut count = 0usize;
-    for col in 0..sector.len() {
-        if !workspace.scan(sector, &terms, col).is_empty() {
-            image = FockImage::Inside;
-        }
-        if let Some(&(_, state, _)) = workspace.leaks.first() {
-            first.get_or_insert(state);
-            count = count.saturating_add(workspace.leaks.len());
-        }
-    }
-    Ok(match first {
-        Some(state) => FockImage::Outside {
-            state,
-            count,
-            terms,
-        },
-        None => image,
-    })
-}
-
-/// Scan the columns of the `sector` with the compiled `terms`, column by
-/// column in `workspace`, and count the applications and the merged
-/// entries.
-///
-/// # Errors
-/// Returns the error of `Expr::transitions` for a column the terms map
-/// outside the sector once they are summed.
-pub(super) fn count(
-    sector: &Sector,
-    terms: &[Compiled],
-    workspace: &mut ColumnScan,
-) -> Result<ColumnCounts, Error> {
-    let mut counts = ColumnCounts::default();
-    for col in 0..sector.len() {
-        workspace.scan(sector, terms, col);
-        counts.inside += workspace.entries.len();
-        counts.outside += workspace.outside.len();
-        counts.entries += workspace.merged.len();
-        if workspace.leaks() {
-            return Err(Error::InvalidInput(format!(
-                "Expr::transitions: a term maps column {col} outside the target sector"
-            )));
-        }
-    }
-    Ok(counts)
 }

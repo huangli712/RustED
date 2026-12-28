@@ -11,15 +11,15 @@ use std::sync::OnceLock;
 use fir::complex::Complex;
 use fir::sparse::Csr;
 
-use crate::assembly::column::{ColumnScan, FockImage};
+use crate::assembly::column::ColumnScan;
+use crate::assembly::compile::Compiled;
 use crate::assembly::memory::Stage;
 use crate::assembly::{Action, Image};
 use crate::blocks::{BlockBasis, BlockColumns};
 use crate::error::Error;
-use crate::hilbert::Space;
+use crate::hilbert::{Sector, Space, State};
 use crate::operators::Expr;
 
-use crate::assembly::column::fock_image;
 use crate::assembly::compile::{chain, compile};
 use crate::assembly::memory::{compilation_bytes, compiled_bytes, csr_bounds, note};
 use crate::blocks::check_sector;
@@ -99,6 +99,57 @@ impl BlockTransition<'_> {
     }
 }
 
+/// For an outgoing jump, keep the first destination for target selection
+/// and the merged count for admission, without storing the full table.
+enum FockImage {
+    Zero,
+    Inside,
+    Outside {
+        state: State,
+        count: usize,
+        terms: Vec<Compiled>,
+    },
+}
+
+fn fock_image(
+    space: &Space,
+    sector: &Sector,
+    expr: &Expr,
+    peak: usize,
+) -> Result<FockImage, Error> {
+    if let Some(table) = expr.cached_transitions(space, sector, sector, 0.0) {
+        return Ok(if table.is_empty() {
+            FockImage::Zero
+        } else {
+            FockImage::Inside
+        });
+    }
+    ensure(compilation_bytes(expr, peak)?.2, peak)?;
+    let terms = compile(space, expr, 0.0)?;
+    let mut workspace = ColumnScan::new(terms.len());
+    let mut image = FockImage::Zero;
+    let mut first = None;
+    let mut count = 0usize;
+    for col in 0..sector.len() {
+        if !workspace.scan(sector, &terms, col).is_empty() {
+            image = FockImage::Inside;
+        }
+        let outgoing = workspace.outgoing();
+        if let Some(&(_, state, _)) = outgoing.first() {
+            first.get_or_insert(state);
+            count = count.saturating_add(outgoing.len());
+        }
+    }
+    Ok(match first {
+        Some(state) => FockImage::Outside {
+            state,
+            count,
+            terms,
+        },
+        None => image,
+    })
+}
+
 /// Find one block containing the entire image of the source subspace.
 /// A closed Fock block keeps its budgeted table or rows path. Otherwise
 /// the target must be established before callers can discard a path.
@@ -159,9 +210,11 @@ pub(crate) fn jump_of<'a>(
             let mut entries = Vec::with_capacity(count);
             let mut column = ColumnScan::new(terms.len());
             for col in 0..sector.len() {
-                for &(_, state, value) in
-                    column.departures(sector, &terms, col).ok_or_else(missing)?
-                {
+                // A jump to a disjoint sector cannot leave entries in the source.
+                if !column.scan(sector, &terms, col).is_empty() {
+                    return Err(missing());
+                }
+                for &(_, state, value) in column.outgoing() {
                     let row = target.sector().position(state).ok_or_else(missing)?;
                     entries.push((row, col, value));
                 }

@@ -19,7 +19,6 @@ use crate::hilbert::{Sector, Space};
 use crate::operators::Expr;
 use crate::sparse::CsrExt;
 
-use crate::assembly::column::count;
 use crate::assembly::compile::{adjoint_of, compile};
 use crate::assembly::hermiticity::check_by_streaming;
 use crate::assembly::memory::{compilation_bytes, compiled_bytes, csr_bounds};
@@ -147,7 +146,7 @@ fn choose<'a>(
     note(Stage::Compilation);
     let terms = compile(space, expr, 0.0)?;
     let mut column = ColumnScan::new(expr.terms().len());
-    let counts = count(sector, &terms, &mut column)?;
+    let counts = column.count(sector, &terms)?;
     if cached.is_none()
         && fits(table_bounds(
             counts.inside,
@@ -239,7 +238,7 @@ pub(super) fn compressed<'a>(
     note(Stage::Compilation);
     let terms = compile(space, expr, 0.0)?;
     let mut column = ColumnScan::new(expr.terms().len());
-    count(sector, &terms, &mut column)?;
+    column.count(sector, &terms)?;
     drop(column);
     ensure(terms_bytes, allowances.resident)?;
     within_peak(

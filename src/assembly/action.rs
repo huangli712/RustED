@@ -682,7 +682,6 @@ mod tests {
     use crate::symmetry::Z2;
 
     use crate::assembly::builder::build;
-    use crate::assembly::column::count;
     use crate::assembly::compile::{chain, compile};
     use crate::assembly::memory::{compiled_bytes, csr_bounds, scan_bounds};
     use crate::assembly::memory::{table_bounds, threads, workspace_bytes};
@@ -721,7 +720,7 @@ mod tests {
         let dim = sector.len();
         let terms = compile(&space, &h, 0.0).expect("compiled");
         let mut column = ColumnScan::new(h.terms().len());
-        let counts = count(&sector, &terms, &mut column).expect("counted");
+        let counts = column.count(&sector, &terms).expect("counted");
         Sizing {
             early: scan_bounds(dim, h.terms().len()).expect("bounds"),
             counted: table_bounds(counts.inside, counts.outside, counts.entries, dim)
