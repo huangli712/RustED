@@ -8,10 +8,10 @@ use std::collections::BTreeMap;
 
 use fir::complex::Complex;
 
-use crate::assembly::TransitionTable;
 use crate::assembly::transitions::Carried;
 use crate::blocks::BlockColumns;
 use crate::hilbert::{Sector, State};
+use crate::operators::TransitionTable;
 
 /// Maximum residual relative to one plus the largest image element.
 pub(crate) const LEFT: f64 = 1e-10;

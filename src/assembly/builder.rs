@@ -9,14 +9,14 @@
 
 use std::sync::OnceLock;
 
+use crate::assembly::Action;
 use crate::assembly::column::ColumnScan;
 use crate::assembly::compile::Compiled;
 use crate::assembly::memory::{Stage, StorageBounds};
 use crate::assembly::rows::FockRows;
-use crate::assembly::{Action, TransitionTable};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space};
-use crate::operators::Expr;
+use crate::operators::{Expr, TransitionTable};
 use crate::sparse::CsrExt;
 
 use crate::assembly::compile::{adjoint_of, compile};

@@ -5,7 +5,7 @@
 // Purpose : operator expressions, their algebra and scattering operators
 //
 
-pub(crate) mod cache;
+mod cache;
 mod coulomb;
 mod elem;
 mod expr;
@@ -15,6 +15,7 @@ mod product;
 mod scattering;
 mod spin;
 
+pub use cache::{Entry, TransitionTable};
 pub use elem::Elem;
 pub use expr::{Coef, Expr, Term};
 pub use scattering::SpinComponent;

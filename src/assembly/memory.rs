@@ -11,11 +11,10 @@ use std::mem::size_of;
 
 use fir::complex::Complex;
 
-use crate::assembly::Entry;
 use crate::assembly::compile::{Compiled, Step};
 use crate::error::Error;
 use crate::hilbert::State;
-use crate::operators::Expr;
+use crate::operators::{Entry, Expr};
 
 /// An application of a term landing outside the sector: its column, the
 /// target state and its value.

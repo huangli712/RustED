@@ -53,7 +53,7 @@
 //!   from Lanczos or Davidson and Arnoldi resolvents (`LowEnergySolver`)
 //!
 //! Public items are reached through their modules, for instance
-//! `rusted::operators::Expr`, `rusted::assembly::TransitionTable` and
+//! `rusted::operators::Expr`, `rusted::operators::TransitionTable` and
 //! `rusted::dense::eigh`. Implementations depend on earlier modules in
 //! the same layer or on lower layers.
 //!
@@ -164,10 +164,10 @@ pub mod lineshape;
 /// Holstein, Kondo and spin-boson models.
 pub mod models;
 
-/// Operator expressions, normal ordering, spin, Coulomb and scattering operators.
+/// Operator expressions, transition tables, normal ordering, spin, Coulomb and scattering operators.
 pub mod operators;
 
-/// Application to Fock states, transition tables and block matrices.
+/// Application to Fock states and assembly of transition tables and block matrices.
 pub mod assembly;
 
 /// Real-time evolution of states and operators, two-time correlations,

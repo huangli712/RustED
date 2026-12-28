@@ -11,13 +11,13 @@ use std::collections::BTreeSet;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::assembly::{Image, TransitionTable};
+use crate::assembly::Image;
 use crate::blocks::{BlockBasis, BlockColumns, BlockLayout, ProjectionRepr};
 use crate::dense::MatrixExt;
 use crate::diagonalization::full::Diagonalized;
 use crate::error::Error;
 use crate::hilbert::{Sector, State};
-use crate::operators::Expr;
+use crate::operators::{Expr, TransitionTable};
 
 use crate::assembly::LEFT;
 use crate::budget::DENSE_BUDGET;

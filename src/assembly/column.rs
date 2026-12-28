@@ -7,12 +7,11 @@
 
 use fir::complex::Complex;
 
-use crate::assembly::Entry;
 use crate::assembly::compile::Compiled;
 use crate::assembly::memory::{Outside, Stage};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space, State};
-use crate::operators::Expr;
+use crate::operators::{Entry, Expr};
 
 use crate::assembly::compile::{chain, compile};
 use crate::assembly::memory::note;

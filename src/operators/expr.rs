@@ -12,8 +12,7 @@ use std::sync::Arc;
 use fir::complex::Complex;
 
 use crate::hilbert::{Sector, Space};
-use crate::operators::cache::TransitionTable;
-use crate::operators::{CachedTransitions, Elem};
+use crate::operators::{CachedTransitions, Elem, TransitionTable};
 
 use crate::operators::normalize::canonical;
 

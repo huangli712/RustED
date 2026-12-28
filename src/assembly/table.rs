@@ -8,7 +8,7 @@
 use fir::complex::Complex;
 
 use crate::assembly::memory::Outside;
-use crate::operators::cache::{Entry, TransitionTable};
+use crate::operators::{Entry, TransitionTable};
 
 use crate::assembly::transitions::carried;
 

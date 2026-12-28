@@ -12,12 +12,11 @@ use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
 use crate::assembly::memory::Outside;
-use crate::assembly::{Entry, TransitionTable};
 use crate::blocks::{BlockBasis, BlockColumns};
 use crate::dense::MatrixExt;
 use crate::error::Error;
 use crate::hilbert::{Factor, Sector, Space};
-use crate::operators::{Elem, Expr};
+use crate::operators::{Elem, Entry, Expr, TransitionTable};
 
 use crate::budget::DENSE_BUDGET;
 

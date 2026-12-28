@@ -10,12 +10,12 @@ use std::mem::{size_of, size_of_val};
 
 use fir::complex::Complex;
 
-use crate::assembly::{Action, BlockTransition, Entry};
+use crate::assembly::{Action, BlockTransition};
 use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::krylov::PropagatorOpts;
-use crate::operators::{Coef, Expr};
+use crate::operators::{Coef, Entry, Expr};
 use crate::realtime::two_time_estimate::{RatioMoments, TwoTimeEstimate};
 use crate::realtime::two_time_request::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
 use crate::thermal::InitialEnsemble;

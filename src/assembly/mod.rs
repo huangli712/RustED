@@ -21,8 +21,6 @@ mod rows;
 mod table;
 mod transitions;
 
-pub use crate::operators::cache::{Entry, TransitionTable};
-
 pub use apply::{apply_elem, apply_term};
 pub use transitions::to_dense;
 

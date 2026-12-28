@@ -13,11 +13,11 @@ use fir::linalg::DenseMat;
 #[cfg(feature = "parallel")]
 use fir::parallel::{available_threads, map_indices};
 
-use crate::assembly::TransitionTable;
 use crate::blocks::BlockBasis;
 use crate::dense::MatrixExt;
 use crate::error::Error;
 use crate::hilbert::State;
+use crate::operators::TransitionTable;
 
 /// The bytes of rows of `V^dag D` one strip holds, the unit the rows of
 /// a diagonal are formed by. The tests take small strips, so that the

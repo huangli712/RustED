@@ -10,10 +10,9 @@
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::assembly::Entry;
 use crate::error::Error;
 use crate::hilbert::{Factor, FactorId, Sector, Space, State};
-use crate::operators::{CachedTransitions, Elem, Expr, Term};
+use crate::operators::{CachedTransitions, Elem, Entry, Expr, Term};
 
 use crate::assembly::HERMITICITY_TOLERANCE;
 
