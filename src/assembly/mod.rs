@@ -10,9 +10,9 @@ mod apply;
 mod builder;
 mod column;
 mod compile;
-mod coverage;
 mod hamiltonian;
 mod hermiticity;
+mod image;
 mod import;
 mod jump;
 mod memory;
@@ -27,15 +27,15 @@ pub use apply::{apply_elem, apply_term};
 pub use transitions::to_dense;
 
 pub(crate) use action::Action;
-pub(crate) use coverage::Image;
 pub(crate) use hamiltonian::{BlockHamiltonian, HamiltonianCache};
+pub(crate) use image::Image;
 pub(crate) use jump::BlockTransition;
 
-pub(crate) use coverage::LEFT;
+pub(crate) use image::LEFT;
 pub(crate) use transitions::HERMITICITY_TOLERANCE;
 
 pub(crate) use column::visit_transitions;
-pub(crate) use coverage::relative_residual;
+pub(crate) use image::relative_residual;
 pub(crate) use jump::jump_of;
 
 #[cfg(test)]

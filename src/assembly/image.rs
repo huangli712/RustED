@@ -1,6 +1,6 @@
 //
 // Project : RustED
-// File    : src/assembly/coverage.rs
+// File    : src/assembly/image.rs
 // Purpose : projection and coverage of a single operator image in Fock coordinates
 //
 
