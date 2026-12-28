@@ -365,32 +365,6 @@ mod tests {
     }
 
     #[test]
-    fn a_projected_jump_uses_only_the_source_subspace() {
-        let space = Space::new(vec![Factor::Spin { site: 0, s2: 2 }]).expect("spin one");
-        let parent = Sector::new(&space, &[]).expect("sector");
-        let blocks = [
-            projected(&parent, 1, &[0.0, 1.0, 0.0]),
-            BlockBasis::Fock(Sector::from_states(&space, vec![2]).expect("highest weight")),
-        ];
-        let raise = Expr::new(Complex::ONE, vec![Elem::Splus(FactorId::new(0))]);
-        let jump = jump_of(
-            "test",
-            &space,
-            &blocks,
-            0,
-            &raise,
-            DENSE_BUDGET,
-            DENSE_BUDGET,
-        )
-        .expect("raising");
-        assert_eq!(jump.target(0), Some(1));
-        let image = jump
-            .apply("test", &[Complex::ONE], &blocks[0], &blocks[1])
-            .expect("image");
-        assert_eq!(image, [Complex::from(2.0_f64.sqrt())]);
-    }
-
-    #[test]
     fn destructive_interference_can_annihilate_a_projected_source() {
         let space = Space::new(vec![
             Factor::Fermion {
@@ -439,6 +413,32 @@ mod tests {
             .apply("test", &x, &blocks[4], &blocks[5])
             .expect("apply");
         assert_eq!(y.iter().filter(|&&z| z == Complex::ONE).count(), 35);
+    }
+
+    #[test]
+    fn a_projected_jump_uses_only_the_source_subspace() {
+        let space = Space::new(vec![Factor::Spin { site: 0, s2: 2 }]).expect("spin one");
+        let parent = Sector::new(&space, &[]).expect("sector");
+        let blocks = [
+            projected(&parent, 1, &[0.0, 1.0, 0.0]),
+            BlockBasis::Fock(Sector::from_states(&space, vec![2]).expect("highest weight")),
+        ];
+        let raise = Expr::new(Complex::ONE, vec![Elem::Splus(FactorId::new(0))]);
+        let jump = jump_of(
+            "test",
+            &space,
+            &blocks,
+            0,
+            &raise,
+            DENSE_BUDGET,
+            DENSE_BUDGET,
+        )
+        .expect("raising");
+        assert_eq!(jump.target(0), Some(1));
+        let image = jump
+            .apply("test", &[Complex::ONE], &blocks[0], &blocks[1])
+            .expect("image");
+        assert_eq!(image, [Complex::from(2.0_f64.sqrt())]);
     }
 
     #[test]
