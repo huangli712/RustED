@@ -14,8 +14,7 @@ use crate::error::Error;
 use crate::hilbert::{Sector, Space, State};
 use crate::operators::Expr;
 
-use crate::assembly::compile;
-use crate::assembly::compile::chain;
+use crate::assembly::compile::{chain, compile};
 use crate::assembly::memory::note;
 use crate::assembly::table::{merge_entries, merge_outside};
 
