@@ -684,20 +684,16 @@ mod tests {
     use crate::assembly::builder::build;
     use crate::assembly::column::count;
     use crate::assembly::compile::{chain, compile};
-    use crate::assembly::memory::threads;
-    use crate::assembly::memory::{
-        compiled_bytes, csr_bounds, scan_bounds, table_bounds, workspace_bytes,
-    };
+    use crate::assembly::memory::{compiled_bytes, csr_bounds, scan_bounds};
+    use crate::assembly::memory::{table_bounds, threads, workspace_bytes};
     use crate::assembly::{allocations, forget_allocations, to_dense};
     use crate::models::{heisenberg_model, hubbard_chain, hubbard_cluster};
     use crate::operators::hermitian_pair;
     use crate::symmetry::build_blocks;
     use crate::vector::orthogonalize;
 
-    use crate::testing::{
-        fock_blocks, hubbard, hubbard_ring, ring_current, ring_particle_hole, ring_symmetries,
-        ring_translation, spin_exchange, structured,
-    };
+    use crate::testing::{fock_blocks, hubbard, hubbard_ring, spin_exchange, structured};
+    use crate::testing::{ring_current, ring_particle_hole, ring_symmetries, ring_translation};
 
     /// The bounds of the table of the Hamiltonian on the two-particle
     /// sector of the 4-site chain: before any scan, and from the counts
