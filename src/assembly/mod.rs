@@ -43,6 +43,3 @@ pub(crate) use memory::Allocations;
 
 #[cfg(test)]
 pub(crate) use memory::{allocations, forget_allocations};
-
-#[cfg(test)]
-pub(crate) use transitions::scans;
