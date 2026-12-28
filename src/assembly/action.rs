@@ -5,8 +5,8 @@
 // Purpose : the action of an operator on the vectors of a Fock block
 //
 
-use std::sync::OnceLock;
 use std::fmt::{Debug, Formatter, Result as FmtResult};
+use std::sync::OnceLock;
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;

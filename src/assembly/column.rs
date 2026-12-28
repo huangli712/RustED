@@ -134,35 +134,33 @@ impl ColumnScan {
     }
 }
 
-impl Expr {
-    /// Visit the non-zero entries at time zero on the union of `sectors`,
-    /// numbered by `position` in sector order. Only one column is buffered.
-    /// A surviving leak is reported with its source state.
-    pub(crate) fn visit_transitions(
-        &self,
-        space: &Space,
-        sectors: &[Sector],
-        position: impl Fn(State) -> Option<usize>,
-        mut visit: impl FnMut(&Entry),
-        outside: impl Fn(State) -> Error,
-    ) -> Result<(), Error> {
-        if let [sector] = sectors
-            && let Some(table) = self.cached_transitions(space, sector, sector, 0.0)
-        {
-            table.entries().iter().for_each(visit);
-            return Ok(());
-        }
-        let terms = compile(space, self, 0.0)?;
-        let mut workspace = ColumnScan::new(terms.len());
-        for (col, &state) in sectors.iter().flat_map(Sector::states).enumerate() {
-            workspace.scan_at(&terms, col, state, &position);
-            if workspace.leaks() {
-                return Err(outside(state));
-            }
-            workspace.merged.iter().for_each(&mut visit);
-        }
-        Ok(())
+/// Visit the non-zero entries at time zero on the union of `sectors`,
+/// numbered by `position` in sector order. Only one column is buffered.
+/// A surviving leak is reported with its source state.
+pub(crate) fn visit_transitions(
+    expr: &Expr,
+    space: &Space,
+    sectors: &[Sector],
+    position: impl Fn(State) -> Option<usize>,
+    mut visit: impl FnMut(&Entry),
+    outside: impl Fn(State) -> Error,
+) -> Result<(), Error> {
+    if let [sector] = sectors
+        && let Some(table) = expr.cached_transitions(space, sector, sector, 0.0)
+    {
+        table.entries().iter().for_each(visit);
+        return Ok(());
     }
+    let terms = compile(space, expr, 0.0)?;
+    let mut workspace = ColumnScan::new(terms.len());
+    for (col, &state) in sectors.iter().flat_map(Sector::states).enumerate() {
+        workspace.scan_at(&terms, col, state, &position);
+        if workspace.leaks() {
+            return Err(outside(state));
+        }
+        workspace.merged.iter().for_each(&mut visit);
+    }
+    Ok(())
 }
 
 /// For an outgoing jump, keep the first destination for target selection

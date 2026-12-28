@@ -10,7 +10,7 @@
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::assembly::{Entry, TransitionTable};
+use crate::assembly::Entry;
 use crate::error::Error;
 use crate::hilbert::{Factor, FactorId, Sector, Space, State};
 use crate::operators::{CachedTransitions, Elem, Expr, Term};
@@ -18,6 +18,7 @@ use crate::operators::{CachedTransitions, Elem, Expr, Term};
 use crate::assembly::HERMITICITY_TOLERANCE;
 
 use crate::assembly::apply_term;
+use crate::assembly::table::merge;
 use crate::blocks::check_sector;
 use crate::dense::hermiticity;
 use crate::hilbert::occupation;
@@ -93,7 +94,7 @@ impl Expr {
                 });
             }
         }
-        let table = TransitionTable::from_entries(entries);
+        let table = merge(entries);
         let mut expr = Expr::from_terms(terms);
         expr.cache = Some(CachedTransitions::new(
             space.clone(),

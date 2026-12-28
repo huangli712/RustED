@@ -11,15 +11,20 @@ use std::sync::OnceLock;
 use fir::complex::Complex;
 use fir::sparse::Csr;
 
-use crate::assembly::column::{ColumnScan, FockImage, fock_image};
-use crate::assembly::compile::chain;
-use crate::assembly::storage_plan::{Stage, compilation_bytes, compiled_bytes, csr_bounds, note};
-use crate::assembly::{Action, Image, compile};
-use crate::blocks::{BlockBasis, BlockColumns, check_sector};
-use crate::budget::{ensure, uncountable};
+use crate::assembly::column::{ColumnScan, FockImage};
+use crate::assembly::storage_plan::Stage;
+use crate::assembly::{Action, Image};
+use crate::blocks::{BlockBasis, BlockColumns};
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
+
+use crate::assembly::column::fock_image;
+use crate::assembly::compile;
+use crate::assembly::compile::chain;
+use crate::assembly::storage_plan::{compilation_bytes, compiled_bytes, csr_bounds, note};
+use crate::blocks::check_sector;
+use crate::budget::{ensure, uncountable};
 
 /// The largest fraction of its weight the image of an operator may lose
 /// when it is restricted to the block it is taken to.
@@ -281,11 +286,16 @@ mod tests {
     use fir::linalg::DenseMat;
 
     use crate::blocks::Projection;
-    use crate::budget::DENSE_BUDGET;
-    use crate::dynamics::{DynamicsZeroOpts, dynamics_zero};
+    use crate::dynamics::DynamicsZeroOpts;
     use crate::hilbert::{Charge, Factor, FactorId, Sector, Spin};
-    use crate::operators::{Elem, constant};
-    use crate::realtime::{TwoTimeOpts, TwoTimePair, TwoTimeStart, evolve_two_time};
+    use crate::operators::Elem;
+    use crate::realtime::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
+
+    use crate::budget::DENSE_BUDGET;
+
+    use crate::dynamics::dynamics_zero;
+    use crate::operators::constant;
+    use crate::realtime::evolve_two_time;
 
     fn projected(parent: &Sector, cols: usize, values: &[f64]) -> BlockBasis {
         let matrix = DenseMat::from_real(parent.len(), cols, values);

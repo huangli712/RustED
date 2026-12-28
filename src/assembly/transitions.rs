@@ -170,22 +170,6 @@ impl Expr {
         Ok((entries, outside))
     }
 
-    /// The transition table precomputed for the block `from -> to` of
-    /// `space` at time `t`, when the expression carries one for exactly
-    /// this block.
-    pub(crate) fn cached_transitions(
-        &self,
-        space: &Space,
-        from: &Sector,
-        to: &Sector,
-        t: f64,
-    ) -> Option<&TransitionTable> {
-        self.cache
-            .as_ref()
-            .filter(|cached| cached.matches(space, from, to, t))
-            .map(|cached| cached.table())
-    }
-
     /// Check that the block of the expression on `sector` is Hermitian
     /// at time `t`, comparing the entries of its transition table with
     /// their conjugate transposes.
@@ -237,9 +221,7 @@ impl Expr {
         ensure(dense(to.len(), from.len(), 1), DENSE_BUDGET)?;
         Ok(to_dense(&table, to.len(), from.len()))
     }
-}
 
-impl Expr {
     /// The dense block of the expression between the block bases `from`
     /// (columns) and `to` (rows) at time `t`: `T_to^dag O T_from` for
     /// projected blocks, the Fock block otherwise. With a projection the
@@ -531,7 +513,9 @@ mod tests {
     #[test]
     fn the_same_carried_sum_decides_an_edge_and_a_leak() {
         use crate::assembly::Action;
-        use crate::symmetry::{PartitionOpts, connected_components};
+        use crate::symmetry::PartitionOpts;
+
+        use crate::symmetry::connected_components;
 
         let (space, ids) = fermions(1);
         let all = Sector::new(&space, &[]).expect("sector");

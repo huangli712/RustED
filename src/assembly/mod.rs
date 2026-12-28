@@ -28,21 +28,21 @@ pub use transitions::to_dense;
 
 pub(crate) use action::Action;
 pub(crate) use block_transition::BlockTransition;
-pub(crate) use coverage::{Image, LEFT, relative_residual};
+pub(crate) use coverage::Image;
 pub(crate) use hamiltonian::{BlockHamiltonian, HamiltonianCache};
-
-pub(crate) use transitions::HERMITICITY_TOLERANCE;
-
-pub(crate) use block_transition::jump_of;
-
-use compile::compile;
-use transitions::carried;
-
 #[cfg(test)]
 pub(crate) use storage_plan::Allocations;
 
+pub(crate) use coverage::LEFT;
+pub(crate) use transitions::HERMITICITY_TOLERANCE;
+
+pub(crate) use block_transition::jump_of;
+pub(crate) use column::visit_transitions;
+pub(crate) use coverage::relative_residual;
 #[cfg(test)]
 pub(crate) use storage_plan::{allocations, forget_allocations};
-
 #[cfg(test)]
 pub(crate) use transitions::scans;
+
+use compile::compile;
+use transitions::carried;
