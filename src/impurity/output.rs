@@ -11,11 +11,42 @@ use crate::error::Error;
 use crate::greens::SingleParticleGreen;
 use crate::impurity::bath::ImpurityBath;
 use crate::impurity::input::ImpurityInput;
-use crate::impurity::low_energy_options::LowEnergyReport;
 use crate::thermal::ThermalState;
 
 use crate::impurity::dyson::{dyson, real_axis};
 use crate::impurity::spectral_matrix::spectral;
+
+/// What the solve of `LowEnergySolver` kept, and what certifies it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LowEnergyReport {
+    /// The number of the kept eigenpairs, over all the blocks.
+    pub kept: usize,
+
+    /// Conditional upper estimate for the omitted shifted weight divided
+    /// by `Z_K`, as in `diagonalize_thermal`, not a certificate. The
+    /// Green's functions are normalized by `Z_K` alone.
+    pub omitted: f64,
+
+    /// Whether the limit `max_states` ended the enumeration with states
+    /// left.
+    pub capped: bool,
+
+    /// The largest true residual of a resolvent over the norm of its
+    /// start, over every start and every frequency. At most the
+    /// `tolerance`: the solve fails otherwise.
+    pub max_residual: f64,
+
+    /// The largest deviation, over the frequencies and the pairs of
+    /// modes, of `G_ab(z)` from `conj(G_ba(conj z))`. The two sides
+    /// come from the resolvents of two different starts, so the figure
+    /// checks consistency at the level of their residuals; the solve
+    /// does not fail on it.
+    pub asymmetry: f64,
+
+    /// The products `H x`: the Arnoldi recursions and the certificates,
+    /// every start and every round of the bases.
+    pub products: usize,
+}
 
 /// The solution of an impurity problem on the requested frequency grids.
 #[derive(Clone, Debug)]
@@ -54,42 +85,6 @@ pub struct ImpurityOutput {
 
     /// The kept states and resolvent diagnostics of `LowEnergySolver`.
     pub low_energy_report: Option<LowEnergyReport>,
-}
-
-/// Check the dimensions and values of a matrix field, including empty axes.
-pub(crate) fn check_matrices(
-    name: &str,
-    matrices: &[DenseMat],
-    count: usize,
-    order: usize,
-) -> Result<(), Error> {
-    if matrices.len() != count {
-        return Err(Error::InvalidInput(format!(
-            "{name}: {} matrices for {count} frequencies",
-            matrices.len()
-        )));
-    }
-    for matrix in matrices {
-        if matrix.nrows() != order || matrix.ncols() != order {
-            return Err(Error::InvalidInput(format!(
-                "{name}: a {}x{} matrix, expected {order}x{order}",
-                matrix.nrows(),
-                matrix.ncols()
-            )));
-        }
-        if !matrix.is_finite() {
-            return Err(Error::InvalidInput(format!(
-                "{name}: non-finite matrix element"
-            )));
-        }
-    }
-    Ok(())
-}
-
-fn check_green(input: &ImpurityInput, g: &[DenseMat], ret: &[DenseMat]) -> Result<(), Error> {
-    let order = input.modes.len();
-    check_matrices("impurity solver: G(iw)", g, input.delta_iw.len(), order)?;
-    check_matrices("impurity solver: G(omega)", ret, input.omega.len(), order)
 }
 
 impl ImpurityOutput {
@@ -136,6 +131,42 @@ impl ImpurityOutput {
         }
         self.bath.checked_residual(order)
     }
+}
+
+/// Check the dimensions and values of a matrix field, including empty axes.
+pub(crate) fn check_matrices(
+    name: &str,
+    matrices: &[DenseMat],
+    count: usize,
+    order: usize,
+) -> Result<(), Error> {
+    if matrices.len() != count {
+        return Err(Error::InvalidInput(format!(
+            "{name}: {} matrices for {count} frequencies",
+            matrices.len()
+        )));
+    }
+    for matrix in matrices {
+        if matrix.nrows() != order || matrix.ncols() != order {
+            return Err(Error::InvalidInput(format!(
+                "{name}: a {}x{} matrix, expected {order}x{order}",
+                matrix.nrows(),
+                matrix.ncols()
+            )));
+        }
+        if !matrix.is_finite() {
+            return Err(Error::InvalidInput(format!(
+                "{name}: non-finite matrix element"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn check_green(input: &ImpurityInput, g: &[DenseMat], ret: &[DenseMat]) -> Result<(), Error> {
+    let order = input.modes.len();
+    check_matrices("impurity solver: G(iw)", g, input.delta_iw.len(), order)?;
+    check_matrices("impurity solver: G(omega)", ret, input.omega.len(), order)
 }
 
 /// Complete both Dyson equations before asking for the occupations. The full

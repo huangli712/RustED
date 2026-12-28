@@ -14,7 +14,6 @@ mod full_spectrum;
 mod ground;
 mod input;
 mod low_energy;
-mod low_energy_options;
 mod neighbour_sectors;
 mod output;
 mod problem;
@@ -28,8 +27,8 @@ pub use dispatch::SolverMode;
 pub use full_spectrum::FullSpectrumSolver;
 pub use ground::GroundStateSolver;
 pub use input::{BathMethod, ImpurityInput};
-pub use low_energy_options::{LowEnergyReport, LowEnergySolver};
-pub use output::ImpurityOutput;
+pub use low_energy::LowEnergySolver;
+pub use output::{ImpurityOutput, LowEnergyReport};
 pub use problem::ImpurityProblem;
 pub use solver::ImpuritySolver;
 

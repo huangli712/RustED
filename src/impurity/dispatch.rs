@@ -9,7 +9,7 @@ use crate::error::Error;
 use crate::impurity::full_spectrum::FullSpectrumSolver;
 use crate::impurity::ground::GroundStateSolver;
 use crate::impurity::input::ImpurityInput;
-use crate::impurity::low_energy_options::LowEnergySolver;
+use crate::impurity::low_energy::LowEnergySolver;
 use crate::impurity::output::ImpurityOutput;
 use crate::impurity::solver::ImpuritySolver;
 

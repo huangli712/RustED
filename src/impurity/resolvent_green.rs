@@ -18,7 +18,7 @@ use crate::diagonalization::ThermalSpectrum;
 use crate::error::Error;
 use crate::hilbert::{FactorId, Sector};
 use crate::impurity::input::ImpurityInput;
-use crate::impurity::low_energy_options::{LowEnergyReport, LowEnergySolver};
+use crate::impurity::output::LowEnergyReport;
 use crate::krylov::ArnoldiOpts;
 use crate::operators::{Elem, Expr};
 
@@ -212,13 +212,8 @@ pub(super) fn resolvent_green(
     kept: &ThermalSpectrum,
     hamiltonian: &Expr,
     input: &ImpurityInput,
-    solver: &LowEnergySolver,
+    opts: ArnoldiOpts,
 ) -> Result<(Vec<DenseMat>, Vec<DenseMat>, LowEnergyReport), Error> {
-    let opts = ArnoldiOpts {
-        krylov: solver.krylov,
-        tolerance: solver.tolerance,
-        budget: solver.budget,
-    };
     let mut sum = GreenSum::new(kept, input);
     for (block, incoming) in kept.blocks.iter().zip(transitions(kept, input.modes)) {
         if incoming.is_empty() {
