@@ -199,7 +199,7 @@ mod tests {
 
     use crate::hilbert::{Charge, FactorId, Spin};
 
-    use crate::assembly::transitions::scans;
+    use crate::assembly::transitions::tests::scans;
 
     /// A random Hermitian matrix, with real elements when `real`.
     fn hermitian(n: usize, real: bool, rng: &mut Xorshift64) -> DenseMat {

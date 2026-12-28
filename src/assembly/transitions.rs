@@ -6,13 +6,7 @@
 //           blocks assembled from them
 //
 
-#[cfg(test)]
-use std::cell::Cell;
-
 use std::collections::BTreeMap;
-
-#[cfg(test)]
-use std::mem::size_of;
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
@@ -103,7 +97,8 @@ impl Expr {
             return Ok(cached.clone());
         }
         check_expr(space, self)?;
-        count_scan();
+        #[cfg(test)]
+        tests::count_scan();
         let (entries, leaked) = self.scan(space, from, to, t, inside, outside)?;
         let leaked = merged_outside(leaked);
         if let Some(&(col, _, _)) = leaked.first() {
@@ -398,28 +393,6 @@ fn left_of_table(table: &TransitionTable, transform: &DenseMat, cols: usize) -> 
     left
 }
 
-#[cfg(test)]
-thread_local! {
-    /// Number of transition-table scans on this thread.
-    static SCANS: Cell<usize> = const { Cell::new(0) };
-}
-
-/// Count a scan of the terms over the states of a sector.
-#[cfg(test)]
-fn count_scan() {
-    SCANS.with(|scans| scans.set(scans.get() + 1));
-}
-
-/// Count a scan of the terms over the states of a sector.
-#[cfg(not(test))]
-fn count_scan() {}
-
-/// Number of transition-table scans on this thread.
-#[cfg(test)]
-pub(crate) fn scans() -> usize {
-    SCANS.with(|scans| scans.get())
-}
-
 /// Reject operators that do not act on the kind of factor they name.
 fn check_expr(space: &Space, expr: &Expr) -> Result<(), Error> {
     for term in expr.terms().iter() {
@@ -463,10 +436,13 @@ pub fn to_dense(table: &TransitionTable, rows: usize, cols: usize) -> DenseMat {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
+    use std::cell::Cell;
     use std::sync::Arc;
+
+    use std::mem::size_of;
 
     use crate::blocks::Projection;
     use crate::dense::MatrixExt;
@@ -477,6 +453,20 @@ mod tests {
     use crate::models::hubbard_chain;
     use crate::operators::hermitian_pair;
     use crate::testing::{assert_close, hubbard};
+
+    thread_local! {
+        static SCANS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// Count a scan of the terms over the states of a sector.
+    pub(super) fn count_scan() {
+        SCANS.set(SCANS.get() + 1);
+    }
+
+    /// Number of transition-table scans on this thread.
+    pub(crate) fn scans() -> usize {
+        SCANS.get()
+    }
 
     /// Space of `n` spin-up fermions.
     fn fermions(n: usize) -> (Space, Vec<FactorId>) {

@@ -345,7 +345,7 @@ mod tests {
 
     use crate::budget::DENSE_BUDGET;
 
-    use crate::assembly::transitions::scans;
+    use crate::assembly::transitions::tests::scans;
     use crate::dynamics::dynamics_zero;
     use crate::operators::constant;
     use crate::realtime::evolve_two_time;

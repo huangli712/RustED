@@ -7,9 +7,6 @@
 //           work by and the count of the allocations the tests observe
 //
 
-#[cfg(test)]
-use std::cell::Cell;
-
 use std::mem::size_of;
 
 use fir::complex::Complex;
@@ -56,69 +53,10 @@ pub(super) enum Stage {
     Adjoint,
 }
 
-/// The allocations started on this thread, one counter per stage.
-#[cfg(test)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Allocations {
-    /// Conversions started.
-    pub(crate) conversions: usize,
-
-    /// Compilations started.
-    pub(crate) compilations: usize,
-
-    /// Column workspaces started.
-    pub(crate) workspaces: usize,
-
-    /// Adjoints started.
-    pub(crate) adjoints: usize,
-}
-
-#[cfg(test)]
-thread_local! {
-    /// The allocations started on this thread.
-    static ALLOCATED: Cell<Allocations> = const {
-        Cell::new(Allocations {
-            conversions: 0,
-            compilations: 0,
-            workspaces: 0,
-            adjoints: 0,
-        })
-    };
-}
-
-/// Count the start of a `stage` on this thread; nothing outside the
-/// tests.
-#[cfg(test)]
-pub(super) fn note(stage: Stage) {
-    ALLOCATED.with(|allocated| {
-        let mut count = allocated.get();
-        match stage {
-            Stage::Conversion => count.conversions += 1,
-            Stage::Compilation => count.compilations += 1,
-            Stage::Workspace => count.workspaces += 1,
-            Stage::Adjoint => count.adjoints += 1,
-        }
-        allocated.set(count);
-    });
-}
-
-/// Count the start of a `stage` on this thread; nothing outside the
-/// tests.
-#[cfg(not(test))]
-pub(super) fn note(_: Stage) {}
-
-/// The allocations started on this thread, for the tests of the other
-/// modules.
-#[cfg(test)]
-pub(crate) fn allocations() -> Allocations {
-    ALLOCATED.with(Cell::get)
-}
-
-/// Forget the allocations started so far, for the tests of the other
-/// modules.
-#[cfg(test)]
-pub(crate) fn forget_allocations() {
-    ALLOCATED.with(|allocated| allocated.set(Allocations::default()));
+/// Record the start of an allocation stage in tests only.
+pub(super) fn note(_stage: Stage) {
+    #[cfg(test)]
+    tests::note(_stage);
 }
 
 /// The bytes a candidate allocates at its peak and holds once built.
@@ -268,4 +206,61 @@ pub(super) fn compilation_bytes(expr: &Expr, limit: usize) -> Result<(usize, usi
 /// `Error::CapacityExceeded` for `requested` bytes against `limit`.
 pub(super) fn exceeded(requested: usize, limit: usize) -> Error {
     Error::CapacityExceeded { requested, limit }
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use std::cell::Cell;
+
+    use super::Stage;
+
+    /// The allocations started on this thread, one counter per stage.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub(crate) struct Allocations {
+        /// Conversions started.
+        pub(crate) conversions: usize,
+
+        /// Compilations started.
+        pub(crate) compilations: usize,
+
+        /// Column workspaces started.
+        pub(crate) workspaces: usize,
+
+        /// Adjoints started.
+        pub(crate) adjoints: usize,
+    }
+
+    thread_local! {
+        static ALLOCATED: Cell<Allocations> = const {
+            Cell::new(Allocations {
+                conversions: 0,
+                compilations: 0,
+                workspaces: 0,
+                adjoints: 0,
+            })
+        };
+    }
+
+    pub(super) fn note(stage: Stage) {
+        ALLOCATED.with(|allocated| {
+            let mut count = allocated.get();
+            match stage {
+                Stage::Conversion => count.conversions += 1,
+                Stage::Compilation => count.compilations += 1,
+                Stage::Workspace => count.workspaces += 1,
+                Stage::Adjoint => count.adjoints += 1,
+            }
+            allocated.set(count);
+        });
+    }
+
+    /// The allocations started on this thread.
+    pub(crate) fn allocations() -> Allocations {
+        ALLOCATED.get()
+    }
+
+    /// Reset the allocation counts on this thread.
+    pub(crate) fn forget_allocations() {
+        ALLOCATED.set(Allocations::default());
+    }
 }
