@@ -5,10 +5,10 @@
 // Purpose : pass statistics and verification of restarted eigensolver searches
 //
 
-use std::mem::size_of;
-
 #[cfg(test)]
 use std::cell::{Cell, RefCell};
+
+use std::mem::size_of;
 
 use fir::complex::Complex;
 

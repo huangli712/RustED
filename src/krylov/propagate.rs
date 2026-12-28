@@ -10,6 +10,7 @@
 use std::mem::size_of;
 
 use fir::complex::Complex;
+
 use fir::linalg::slice_norm;
 use fir::math::max_abs_real;
 

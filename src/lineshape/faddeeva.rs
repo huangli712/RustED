@@ -73,11 +73,14 @@ fn horner(z: Complex, coefficients: &[f64]) -> Complex {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     use std::f64::consts::PI;
 
-    use fir::toml::{Table, parse};
+    use fir::toml::Table;
 
-    use super::*;
+    use fir::toml::parse;
+
     use crate::testing::{along, list, number, numbers};
 
     /// The fixture of SciPy, `tests/fixtures/lineshape.toml`.

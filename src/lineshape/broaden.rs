@@ -180,13 +180,14 @@ pub(crate) fn line(broadening: Broadening, x: f64) -> f64 {
 mod tests {
     use super::*;
 
-    use fir::math::{lorentzian, trapezoid};
-
-    use crate::testing::{entry, number, numbers, tables};
-
     use std::f64::consts::PI;
 
-    use fir::toml::{Table, parse};
+    use fir::toml::Table;
+
+    use fir::math::{lorentzian, trapezoid};
+    use fir::toml::parse;
+
+    use crate::testing::{entry, number, numbers, tables};
 
     /// The fixture of SciPy, `tests/fixtures/lineshape.toml`.
     fn lineshape() -> Table {
