@@ -39,24 +39,6 @@ pub(super) struct FloquetModes {
     heads: Vec<usize>,
 }
 
-/// The period-averaged energy of every Floquet state.
-fn averages(drive: &Period<'_>, states: &DenseMat) -> Result<Vec<f64>, Error> {
-    let dim = states.nrows();
-    let steps = drive.nsteps();
-    let mut averages = vec![0.0_f64; dim];
-    drive.walk(states, |_, x, m| {
-        let y = m.matmul(x);
-        for (a, average) in averages.iter_mut().enumerate() {
-            let mut sum = Complex::ZERO;
-            for i in 0..dim {
-                sum += x.get(i, a).conj() * y.get(i, a);
-            }
-            *average += sum.re / steps as f64;
-        }
-    })?;
-    Ok(averages)
-}
-
 impl FloquetModes {
     pub(super) fn resolve(
         drive: &Period<'_>,
@@ -171,4 +153,22 @@ impl FloquetModes {
         }
         Ok(())
     }
+}
+
+/// The period-averaged energy of every Floquet state.
+fn averages(drive: &Period<'_>, states: &DenseMat) -> Result<Vec<f64>, Error> {
+    let dim = states.nrows();
+    let steps = drive.nsteps();
+    let mut averages = vec![0.0_f64; dim];
+    drive.walk(states, |_, x, m| {
+        let y = m.matmul(x);
+        for (a, average) in averages.iter_mut().enumerate() {
+            let mut sum = Complex::ZERO;
+            for i in 0..dim {
+                sum += x.get(i, a).conj() * y.get(i, a);
+            }
+            *average += sum.re / steps as f64;
+        }
+    })?;
+    Ok(averages)
 }

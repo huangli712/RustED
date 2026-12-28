@@ -9,9 +9,6 @@
 use fir::complex::Complex;
 
 use crate::error::Error;
-
-use crate::greens::SingleParticleGreen;
-
 use crate::greens::lehmann_terms::{LehmannPole, LehmannRow, LehmannTerms};
 
 /// Optional approximations applied only when building a channel's term
@@ -39,44 +36,6 @@ struct Pole {
 
     /// The thermal weight `w_m + w_n`.
     weight: f64,
-}
-
-impl SingleParticleGreen {
-    /// The terms of the channel `(a, b)`, `a` and `b` being indices
-    /// into `SingleParticleGreen::modes`, with the approximations of `opts` applied.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` for a channel that was not
-    /// computed or a tolerance that is not finite and non-negative.
-    pub fn term_list(
-        &self,
-        a: usize,
-        b: usize,
-        opts: &PoleReductionOpts,
-    ) -> Result<LehmannTerms, Error> {
-        let channel = self.channel(a, b, "SingleParticleGreen::terms")?;
-        let mut rows = Vec::new();
-        for pair in &self.pairs {
-            // without a kernel on the pair the row keeps its terms, zero
-            let kernel = pair.kernels[channel].as_ref();
-            for (m, &em) in pair.rows.iter().enumerate() {
-                let terms = pair
-                    .cols
-                    .iter()
-                    .enumerate()
-                    .map(|(n, &en)| {
-                        (
-                            en,
-                            kernel.map_or(Complex::ZERO, |k| k.get(m, n)),
-                            pair.col_masked[n],
-                        )
-                    })
-                    .collect();
-                rows.push(row(self.beta, em, pair.row_masked[m], terms));
-            }
-        }
-        build(self.beta, self.z_shift, rows, opts)
-    }
 }
 
 /// The row of the target eigenstate of shifted energy `em`, its weight

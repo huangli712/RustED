@@ -2,106 +2,17 @@
 // Project : RustED (风荷)
 // File    : src/greens/equilibrium_time.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the equilibrium real-time Green's functions of the Lehmann
-//           representation
+// Purpose : tests of the equilibrium real-time Green's functions of the
+//           Lehmann representation
 //
-
-use fir::complex::Complex;
-#[cfg(feature = "parallel")]
-use fir::parallel::{available_threads, map_indices};
-
-use crate::error::Error;
-use crate::greens::SingleParticleGreen;
-
-impl SingleParticleGreen {
-    /// `G^>(t) = -i <c_a(t) c^dag_b(0)>` on the `grid`.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` for a channel that was not
-    /// computed or a non-finite time.
-    pub fn greens_gtr(&self, a: usize, b: usize, grid: &[f64]) -> Result<Vec<Complex>, Error> {
-        Ok(self.realtime(a, b, grid)?.iter().map(|g| g[0]).collect())
-    }
-
-    /// `G^<(t) = +i <c^dag_b(0) c_a(t)>` on the `grid`.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` for a channel that was not
-    /// computed or a non-finite time.
-    pub fn greens_les(&self, a: usize, b: usize, grid: &[f64]) -> Result<Vec<Complex>, Error> {
-        Ok(self.realtime(a, b, grid)?.iter().map(|g| g[1]).collect())
-    }
-
-    /// `G^R(t) = -i <{c_a(t), c^dag_b(0)}>` on the `grid`: the
-    /// anticommutator without the theta function, `G^R = G^> - G^<`.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` for a channel that was not
-    /// computed or a non-finite time.
-    pub fn greens_ret(&self, a: usize, b: usize, grid: &[f64]) -> Result<Vec<Complex>, Error> {
-        Ok(self.realtime(a, b, grid)?.iter().map(|g| g[2]).collect())
-    }
-
-    /// `(G^>, G^<, G^R)` of the channel `(a, b)` on the `grid`:
-    /// `G^>(t) = -i (1/Z_shift) sum_{mn} w_m K_mn e^{i (E_m - E_n) t}`,
-    /// `G^<(t) = +i (1/Z_shift) sum_{mn} w_n K_mn e^{i (E_m - E_n) t}`
-    /// with `K_mn = <m|c_a|n> conj(<m|c_b|n>)`.
-    fn realtime(&self, a: usize, b: usize, grid: &[f64]) -> Result<Vec<[Complex; 3]>, Error> {
-        let channel = self.channel(a, b, "SingleParticleGreen::realtime")?;
-        for &t in grid {
-            if !t.is_finite() {
-                return Err(Error::InvalidInput(format!(
-                    "SingleParticleGreen::realtime: the time {t} is not finite"
-                )));
-            }
-        }
-        let weights = self.weights();
-        #[cfg(feature = "parallel")]
-        let out: Vec<[Complex; 3]> = map_indices(available_threads(), grid.len(), |k| {
-            self.real(channel, &weights, grid[k])
-        });
-        #[cfg(not(feature = "parallel"))]
-        let out: Vec<[Complex; 3]> = grid
-            .iter()
-            .map(|&t| self.real(channel, &weights, t))
-            .collect();
-        Ok(out)
-    }
-
-    /// `(G^>, G^<, G^R)` at one time, the sums of the channel over the
-    /// pairs of blocks.
-    fn real(&self, channel: usize, weights: &[(Vec<f64>, Vec<f64>)], t: f64) -> [Complex; 3] {
-        let (mut gtr, mut les) = (Complex::ZERO, Complex::ZERO);
-        for (pair, (rows, cols)) in self.pairs.iter().zip(weights) {
-            let Some(kernel) = pair.kernels[channel].as_ref() else {
-                continue;
-            };
-            for (m, em) in pair.rows.iter().enumerate() {
-                for (n, en) in pair.cols.iter().enumerate() {
-                    let k = kernel.get(m, n);
-                    if k == Complex::ZERO {
-                        continue;
-                    }
-                    let phase = Complex::from_polar(1.0, (em - en) * t);
-                    gtr += k.scale(rows[m]) * phase;
-                    les += k.scale(cols[n]) * phase;
-                }
-            }
-        }
-        let gtr = gtr * Complex::new(0.0, -1.0 / self.z_shift);
-        let les = les * Complex::new(0.0, 1.0 / self.z_shift);
-        [gtr, les, gtr - les]
-    }
-}
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
+    use fir::complex::Complex;
     use fir::linalg::DenseMat;
 
     use crate::dense::MatrixExt;
-    use crate::greens::LehmannOpts;
+    use crate::greens::{LehmannOpts, SingleParticleGreen};
     use crate::hilbert::{FactorId, Sector};
     use crate::operators::{Elem, Expr};
     use crate::thermal::ThermalState;

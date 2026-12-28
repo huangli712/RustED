@@ -56,14 +56,6 @@ pub enum FloquetState {
     Weights(Vec<f64>),
 }
 
-/// The normalized state in the Floquet basis, its diagonal and the pairs
-/// of states with a nonzero density within each multiplet.
-pub(super) struct FloquetPopulation {
-    pub(super) density: DenseMat,
-    pub(super) weights: Vec<f64>,
-    pub(super) pairs: Vec<(usize, usize)>,
-}
-
 impl FloquetState {
     /// Check the state before sampling the drive.
     pub(super) fn check(&self) -> Result<(), Error> {
@@ -181,4 +173,12 @@ impl FloquetState {
             pairs,
         })
     }
+}
+
+/// The normalized state in the Floquet basis, its diagonal and the pairs
+/// of states with a nonzero density within each multiplet.
+pub(super) struct FloquetPopulation {
+    pub(super) density: DenseMat,
+    pub(super) weights: Vec<f64>,
+    pub(super) pairs: Vec<(usize, usize)>,
 }

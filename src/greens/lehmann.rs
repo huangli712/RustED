@@ -3,8 +3,10 @@
 // File    : src/greens/lehmann.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the single-particle Lehmann representation, its channels,
-//           thermal weights and imaginary-time evaluation
+//           thermal weights and evaluations in time and frequency
 //
+
+use std::f64::consts::PI;
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
@@ -13,11 +15,14 @@ use fir::linalg::DenseMat;
 use fir::parallel::{available_threads, map_indices};
 
 use crate::error::Error;
+use crate::greens::lehmann_terms::LehmannTerms;
+use crate::greens::pole_reduction::PoleReductionOpts;
 use crate::hilbert::{FactorId, Space};
 
 use crate::budget::DENSE_BUDGET;
 
-use crate::spectral::{accumulate_tau, masked_weights};
+use crate::greens::pole_reduction::{build, row};
+use crate::spectral::{accumulate_tau, check_retarded_grid, masked_weights};
 
 /// Options of the single-particle Lehmann representation.
 #[derive(Clone, Debug)]
@@ -134,7 +139,7 @@ impl SingleParticleGreen {
     /// The Boltzmann weights `e^{-beta E}` of the rows and of the
     /// columns of every pair of blocks, taken once for a grid; a masked
     /// state has the weight zero.
-    pub(super) fn weights(&self) -> Vec<(Vec<f64>, Vec<f64>)> {
+    fn weights(&self) -> Vec<(Vec<f64>, Vec<f64>)> {
         self.pairs
             .iter()
             .map(|pair| {
@@ -293,6 +298,185 @@ impl SingleParticleGreen {
             }
         }
         sum
+    }
+
+    /// `G^>(t) = -i <c_a(t) c^dag_b(0)>` on the `grid`.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for a channel that was not
+    /// computed or a non-finite time.
+    pub fn greens_gtr(&self, a: usize, b: usize, grid: &[f64]) -> Result<Vec<Complex>, Error> {
+        Ok(self.realtime(a, b, grid)?.iter().map(|g| g[0]).collect())
+    }
+
+    /// `G^<(t) = +i <c^dag_b(0) c_a(t)>` on the `grid`.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for a channel that was not
+    /// computed or a non-finite time.
+    pub fn greens_les(&self, a: usize, b: usize, grid: &[f64]) -> Result<Vec<Complex>, Error> {
+        Ok(self.realtime(a, b, grid)?.iter().map(|g| g[1]).collect())
+    }
+
+    /// `G^R(t) = -i <{c_a(t), c^dag_b(0)}>` on the `grid`: the
+    /// anticommutator without the theta function, `G^R = G^> - G^<`.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for a channel that was not
+    /// computed or a non-finite time.
+    pub fn greens_ret(&self, a: usize, b: usize, grid: &[f64]) -> Result<Vec<Complex>, Error> {
+        Ok(self.realtime(a, b, grid)?.iter().map(|g| g[2]).collect())
+    }
+
+    /// `(G^>, G^<, G^R)` of the channel `(a, b)` on the `grid`:
+    /// `G^>(t) = -i (1/Z_shift) sum_{mn} w_m K_mn e^{i (E_m - E_n) t}`,
+    /// `G^<(t) = +i (1/Z_shift) sum_{mn} w_n K_mn e^{i (E_m - E_n) t}`
+    /// with `K_mn = <m|c_a|n> conj(<m|c_b|n>)`.
+    fn realtime(&self, a: usize, b: usize, grid: &[f64]) -> Result<Vec<[Complex; 3]>, Error> {
+        let channel = self.channel(a, b, "SingleParticleGreen::realtime")?;
+        for &t in grid {
+            if !t.is_finite() {
+                return Err(Error::InvalidInput(format!(
+                    "SingleParticleGreen::realtime: the time {t} is not finite"
+                )));
+            }
+        }
+        let weights = self.weights();
+        #[cfg(feature = "parallel")]
+        let out: Vec<[Complex; 3]> = map_indices(available_threads(), grid.len(), |k| {
+            self.real(channel, &weights, grid[k])
+        });
+        #[cfg(not(feature = "parallel"))]
+        let out: Vec<[Complex; 3]> = grid
+            .iter()
+            .map(|&t| self.real(channel, &weights, t))
+            .collect();
+        Ok(out)
+    }
+
+    /// `(G^>, G^<, G^R)` at one time, the sums of the channel over the
+    /// pairs of blocks.
+    fn real(&self, channel: usize, weights: &[(Vec<f64>, Vec<f64>)], t: f64) -> [Complex; 3] {
+        let (mut gtr, mut les) = (Complex::ZERO, Complex::ZERO);
+        for (pair, (rows, cols)) in self.pairs.iter().zip(weights) {
+            let Some(kernel) = pair.kernels[channel].as_ref() else {
+                continue;
+            };
+            for (m, em) in pair.rows.iter().enumerate() {
+                for (n, en) in pair.cols.iter().enumerate() {
+                    let k = kernel.get(m, n);
+                    if k == Complex::ZERO {
+                        continue;
+                    }
+                    let phase = Complex::from_polar(1.0, (em - en) * t);
+                    gtr += k.scale(rows[m]) * phase;
+                    les += k.scale(cols[n]) * phase;
+                }
+            }
+        }
+        let gtr = gtr * Complex::new(0.0, -1.0 / self.z_shift);
+        let les = les * Complex::new(0.0, 1.0 / self.z_shift);
+        [gtr, les, gtr - les]
+    }
+
+    /// The real part of the Hermitian spectral matrix element `A_ab` on
+    /// the `grid`, with a Lorentzian of half width `eta`:
+    /// `Re A_ab = (1/pi Z_shift) sum_{mn} (w_m + w_n) Re K_mn eta / ((omega + E_m - E_n)^2 + eta^2)`.
+    ///
+    /// The full element is `A_ab = i (G^R_ab - conj(G^R_ba)) / (2 pi)`.
+    /// On the diagonal this reduces to `-Im G^R_aa / pi`. For complex
+    /// off-diagonal channels, `-Im G^R_ab / pi` need not be `Re A_ab`.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for a channel that was not
+    /// computed, a non-positive or non-finite `eta` or a non-finite
+    /// frequency.
+    pub fn spectral_function(
+        &self,
+        a: usize,
+        b: usize,
+        grid: &[f64],
+        eta: f64,
+    ) -> Result<Vec<f64>, Error> {
+        const CALLER: &str = "SingleParticleGreen::spectral_function";
+        let channel = self.channel(a, b, CALLER)?;
+        check_retarded_grid(CALLER, grid, eta)?;
+        let weights = self.weights();
+        #[cfg(feature = "parallel")]
+        let out: Vec<f64> = map_indices(available_threads(), grid.len(), |k| {
+            self.spectral(channel, &weights, grid[k], eta)
+        });
+        #[cfg(not(feature = "parallel"))]
+        let out: Vec<f64> = grid
+            .iter()
+            .map(|&omega| self.spectral(channel, &weights, omega, eta))
+            .collect();
+        Ok(out)
+    }
+
+    /// `Re A_ab(omega)` at one frequency, the sum of the channel over the
+    /// pairs of blocks.
+    fn spectral(
+        &self,
+        channel: usize,
+        weights: &[(Vec<f64>, Vec<f64>)],
+        omega: f64,
+        eta: f64,
+    ) -> f64 {
+        let mut acc = 0.0f64;
+        for (pair, (rows, cols)) in self.pairs.iter().zip(weights) {
+            let Some(kernel) = pair.kernels[channel].as_ref() else {
+                continue;
+            };
+            for (m, em) in pair.rows.iter().enumerate() {
+                for (n, en) in pair.cols.iter().enumerate() {
+                    let weight = rows[m] + cols[n];
+                    let amp = kernel.get(m, n).re;
+                    if weight == 0.0 || amp == 0.0 {
+                        continue;
+                    }
+                    let d = omega + (em - en);
+                    acc += amp * weight * eta / (d * d + eta * eta);
+                }
+            }
+        }
+        acc / (PI * self.z_shift)
+    }
+
+    /// The terms of the channel `(a, b)`, `a` and `b` being indices
+    /// into `SingleParticleGreen::modes`, with the approximations of `opts` applied.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for a channel that was not
+    /// computed or a tolerance that is not finite and non-negative.
+    pub fn term_list(
+        &self,
+        a: usize,
+        b: usize,
+        opts: &PoleReductionOpts,
+    ) -> Result<LehmannTerms, Error> {
+        let channel = self.channel(a, b, "SingleParticleGreen::terms")?;
+        let mut rows = Vec::new();
+        for pair in &self.pairs {
+            // without a kernel on the pair the row keeps its terms, zero
+            let kernel = pair.kernels[channel].as_ref();
+            for (m, &em) in pair.rows.iter().enumerate() {
+                let terms = pair
+                    .cols
+                    .iter()
+                    .enumerate()
+                    .map(|(n, &en)| {
+                        (
+                            en,
+                            kernel.map_or(Complex::ZERO, |k| k.get(m, n)),
+                            pair.col_masked[n],
+                        )
+                    })
+                    .collect();
+                rows.push(row(self.beta, em, pair.row_masked[m], terms));
+            }
+        }
+        build(self.beta, self.z_shift, rows, opts)
     }
 }
 

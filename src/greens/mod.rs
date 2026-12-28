@@ -15,7 +15,6 @@ mod floquet;
 mod floquet_micromotion;
 mod floquet_modes;
 mod floquet_state;
-mod frequency;
 mod lehmann;
 mod lehmann_full;
 mod lehmann_low;

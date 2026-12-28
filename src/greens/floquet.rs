@@ -135,105 +135,6 @@ pub struct FloquetGreen {
     pairs: Vec<(usize, usize)>,
 }
 
-/// The Green's function of the driven Hamiltonian `h(t)`, periodic of
-/// the period `period` and followed by the midpoint rule of the steps of
-/// width `dt` as `floquet` follows it, in the stationary state `state`
-/// over the Floquet states.
-///
-/// The Floquet states of equal quasi-energy form a multiplet. The
-/// quasi-energy of a multiplet is unfolded onto its dominant Fourier
-/// component: among the representatives of the quasi-energy, the one
-/// for which the sum over the multiplet of the weights of the order
-/// zero of its modes is the strongest, searched `opts.photons` on either
-/// side of the representative closest to the period-averaged energy. The
-/// state prepared before the drive is its block-diagonal part over the
-/// multiplets, the coherences within a multiplet surviving the
-/// stroboscopic evolution; the Floquet-Gibbs state and the weights given
-/// are diagonal. The micromotion of the Floquet states is resolved in
-/// the photon index `n`, `|n| <= opts.photons`: the Fourier components
-/// `m^{(n)}_{BA} = <u_B^{(n)}| c |u_A^{(n)}>`,
-/// `|u_A(t)> = sum_n e^{-i n Omega t} |u_A^{(n)}>`, of the annihilation
-/// operators of the modes, from the states at the step times of the
-/// period. The period is run three times, for the averaged energies,
-/// for the Fourier components of the modes and for the micromotion, one
-/// propagator held at a time; what is kept is the micromotion,
-/// `2 photons + 1` matrices of the space per mode, and the state, one.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` for a state of an inverse temperature
-/// that is not finite and non-negative, a zone of a reference that is
-/// not finite, weights that are not finite and non-negative or do not
-/// sum to a positive number or do not number as the Floquet states, a
-/// mode that is no fermion, a photon index beyond the step times of the
-/// period, a dominant Fourier component of a multiplet at the edge of
-/// the photons resolved and the refusals of `floquet`;
-/// `Error::CapacityExceeded` when what is held exceeds the budget of
-/// `opts`; and the errors of `Expr::assemble` and `eigh`.
-pub fn floquet_green(
-    space: &Space,
-    h: impl Fn(f64) -> Expr,
-    period: f64,
-    dt: f64,
-    blocks: &[BlockBasis],
-    state: &FloquetState,
-    opts: &FloquetGreenOpts,
-) -> Result<FloquetGreen, Error> {
-    state.check()?;
-    let mut modes: Vec<FactorId> = Vec::new();
-    for &id in &opts.modes {
-        space.check_fermion(id, CALLER)?;
-        if !modes.contains(&id) {
-            modes.push(id);
-        }
-    }
-    let drive = Period::new(space, h, period, dt, blocks)?;
-    let found = drive.spectrum()?;
-    let steps = drive.nsteps();
-    if 2 * opts.photons >= steps {
-        return Err(Error::InvalidInput(format!(
-            "{CALLER}: the photon index {} goes beyond the {steps} step times of the period",
-            opts.photons
-        )));
-    }
-    let dim = found.states.nrows();
-    state.check_count(dim)?;
-    let count = 2 * opts.photons + 1;
-    // held: the micromotion, the state and, on the way, the Fourier
-    // components of the modes; kept besides: the occupations at the
-    // step times
-    let bytes = dense(dim, dim, (modes.len() + 1).saturating_mul(count) + 1)
-        .saturating_add(modes.len().saturating_mul(steps) * size_of::<f64>());
-    ensure(bytes, opts.budget)?;
-    let all = Sector::new(space, &[])?;
-    let ops: Vec<DenseMat> = modes
-        .iter()
-        .map(|id| {
-            Expr::new(Complex::ONE, vec![Elem::Annihilate(*id)]).assemble(space, &all, &all, 0.0)
-        })
-        .collect::<Result<_, Error>>()?;
-    let resolved = FloquetModes::resolve(&drive, &found, opts.photons)?;
-    let population = state.population(space, &all, &found, &resolved)?;
-    let motion = micromotion(&drive, &found, &resolved, &population, &ops)?;
-    Ok(FloquetGreen {
-        energies: resolved.energies,
-        quasi: found.energies,
-        averages: resolved.averages,
-        weights: population.weights,
-        multiplets: resolved.multiplets,
-        modes,
-        photons: opts.photons,
-        period,
-        dt,
-        residual: found.residual,
-        unitarity: found.unitarity,
-        steps,
-        micromotion: motion.components,
-        instants: motion.instants,
-        density: population.density,
-        pairs: population.pairs,
-    })
-}
-
 impl FloquetGreen {
     /// The micromotion of a mode: `None` for a mode not resolved.
     fn resolved(&self, a: usize) -> Result<&[DenseMat], Error> {
@@ -458,6 +359,105 @@ impl FloquetGreen {
         )
         .saturating_add(self.instants.len().saturating_mul(self.steps) * size_of::<f64>())
     }
+}
+
+/// The Green's function of the driven Hamiltonian `h(t)`, periodic of
+/// the period `period` and followed by the midpoint rule of the steps of
+/// width `dt` as `floquet` follows it, in the stationary state `state`
+/// over the Floquet states.
+///
+/// The Floquet states of equal quasi-energy form a multiplet. The
+/// quasi-energy of a multiplet is unfolded onto its dominant Fourier
+/// component: among the representatives of the quasi-energy, the one
+/// for which the sum over the multiplet of the weights of the order
+/// zero of its modes is the strongest, searched `opts.photons` on either
+/// side of the representative closest to the period-averaged energy. The
+/// state prepared before the drive is its block-diagonal part over the
+/// multiplets, the coherences within a multiplet surviving the
+/// stroboscopic evolution; the Floquet-Gibbs state and the weights given
+/// are diagonal. The micromotion of the Floquet states is resolved in
+/// the photon index `n`, `|n| <= opts.photons`: the Fourier components
+/// `m^{(n)}_{BA} = <u_B^{(n)}| c |u_A^{(n)}>`,
+/// `|u_A(t)> = sum_n e^{-i n Omega t} |u_A^{(n)}>`, of the annihilation
+/// operators of the modes, from the states at the step times of the
+/// period. The period is run three times, for the averaged energies,
+/// for the Fourier components of the modes and for the micromotion, one
+/// propagator held at a time; what is kept is the micromotion,
+/// `2 photons + 1` matrices of the space per mode, and the state, one.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for a state of an inverse temperature
+/// that is not finite and non-negative, a zone of a reference that is
+/// not finite, weights that are not finite and non-negative or do not
+/// sum to a positive number or do not number as the Floquet states, a
+/// mode that is no fermion, a photon index beyond the step times of the
+/// period, a dominant Fourier component of a multiplet at the edge of
+/// the photons resolved and the refusals of `floquet`;
+/// `Error::CapacityExceeded` when what is held exceeds the budget of
+/// `opts`; and the errors of `Expr::assemble` and `eigh`.
+pub fn floquet_green(
+    space: &Space,
+    h: impl Fn(f64) -> Expr,
+    period: f64,
+    dt: f64,
+    blocks: &[BlockBasis],
+    state: &FloquetState,
+    opts: &FloquetGreenOpts,
+) -> Result<FloquetGreen, Error> {
+    state.check()?;
+    let mut modes: Vec<FactorId> = Vec::new();
+    for &id in &opts.modes {
+        space.check_fermion(id, CALLER)?;
+        if !modes.contains(&id) {
+            modes.push(id);
+        }
+    }
+    let drive = Period::new(space, h, period, dt, blocks)?;
+    let found = drive.spectrum()?;
+    let steps = drive.nsteps();
+    if 2 * opts.photons >= steps {
+        return Err(Error::InvalidInput(format!(
+            "{CALLER}: the photon index {} goes beyond the {steps} step times of the period",
+            opts.photons
+        )));
+    }
+    let dim = found.states.nrows();
+    state.check_count(dim)?;
+    let count = 2 * opts.photons + 1;
+    // held: the micromotion, the state and, on the way, the Fourier
+    // components of the modes; kept besides: the occupations at the
+    // step times
+    let bytes = dense(dim, dim, (modes.len() + 1).saturating_mul(count) + 1)
+        .saturating_add(modes.len().saturating_mul(steps) * size_of::<f64>());
+    ensure(bytes, opts.budget)?;
+    let all = Sector::new(space, &[])?;
+    let ops: Vec<DenseMat> = modes
+        .iter()
+        .map(|id| {
+            Expr::new(Complex::ONE, vec![Elem::Annihilate(*id)]).assemble(space, &all, &all, 0.0)
+        })
+        .collect::<Result<_, Error>>()?;
+    let resolved = FloquetModes::resolve(&drive, &found, opts.photons)?;
+    let population = state.population(space, &all, &found, &resolved)?;
+    let motion = micromotion(&drive, &found, &resolved, &population, &ops)?;
+    Ok(FloquetGreen {
+        energies: resolved.energies,
+        quasi: found.energies,
+        averages: resolved.averages,
+        weights: population.weights,
+        multiplets: resolved.multiplets,
+        modes,
+        photons: opts.photons,
+        period,
+        dt,
+        residual: found.residual,
+        unitarity: found.unitarity,
+        steps,
+        micromotion: motion.components,
+        instants: motion.instants,
+        density: population.density,
+        pairs: population.pairs,
+    })
 }
 
 #[cfg(test)]

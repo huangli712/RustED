@@ -15,11 +15,12 @@ use crate::krylov::EigensolverOpts;
 use crate::operators::Expr;
 
 use crate::budget::VECTOR_BUDGET;
+use crate::greens::low_transitions::CALLER;
 
 use crate::blocks::check_blocks;
 use crate::diagonalization::diagonalize_thermal;
 use crate::greens::lehmann::index_channels;
-use crate::greens::low_transitions::{CALLER, low_pairs};
+use crate::greens::low_transitions::low_pairs;
 use crate::krylov::check_krylov;
 
 /// The options of the single-particle Lehmann representation over the

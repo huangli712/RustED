@@ -2,88 +2,12 @@
 // Project : RustED (风荷)
 // File    : src/greens/spectral_function.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the spectral function of the Lehmann representation
+// Purpose : tests of the spectral function of the Lehmann representation
 //
-
-use std::f64::consts::PI;
-
-#[cfg(feature = "parallel")]
-use fir::parallel::{available_threads, map_indices};
-
-use crate::error::Error;
-use crate::greens::SingleParticleGreen;
-
-use crate::spectral::check_retarded_grid;
-
-impl SingleParticleGreen {
-    /// The real part of the Hermitian spectral matrix element `A_ab` on
-    /// the `grid`, with a Lorentzian of half width `eta`:
-    /// `Re A_ab = (1/pi Z_shift) sum_{mn} (w_m + w_n) Re K_mn eta / ((omega + E_m - E_n)^2 + eta^2)`.
-    ///
-    /// The full element is `A_ab = i (G^R_ab - conj(G^R_ba)) / (2 pi)`.
-    /// On the diagonal this reduces to `-Im G^R_aa / pi`. For complex
-    /// off-diagonal channels, `-Im G^R_ab / pi` need not be `Re A_ab`.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` for a channel that was not
-    /// computed, a non-positive or non-finite `eta` or a non-finite
-    /// frequency.
-    pub fn spectral_function(
-        &self,
-        a: usize,
-        b: usize,
-        grid: &[f64],
-        eta: f64,
-    ) -> Result<Vec<f64>, Error> {
-        const CALLER: &str = "SingleParticleGreen::spectral_function";
-        let channel = self.channel(a, b, CALLER)?;
-        check_retarded_grid(CALLER, grid, eta)?;
-        let weights = self.weights();
-        #[cfg(feature = "parallel")]
-        let out: Vec<f64> = map_indices(available_threads(), grid.len(), |k| {
-            self.spectral(channel, &weights, grid[k], eta)
-        });
-        #[cfg(not(feature = "parallel"))]
-        let out: Vec<f64> = grid
-            .iter()
-            .map(|&omega| self.spectral(channel, &weights, omega, eta))
-            .collect();
-        Ok(out)
-    }
-
-    /// `Re A_ab(omega)` at one frequency, the sum of the channel over the
-    /// pairs of blocks.
-    fn spectral(
-        &self,
-        channel: usize,
-        weights: &[(Vec<f64>, Vec<f64>)],
-        omega: f64,
-        eta: f64,
-    ) -> f64 {
-        let mut acc = 0.0f64;
-        for (pair, (rows, cols)) in self.pairs.iter().zip(weights) {
-            let Some(kernel) = pair.kernels[channel].as_ref() else {
-                continue;
-            };
-            for (m, em) in pair.rows.iter().enumerate() {
-                for (n, en) in pair.cols.iter().enumerate() {
-                    let weight = rows[m] + cols[n];
-                    let amp = kernel.get(m, n).re;
-                    if weight == 0.0 || amp == 0.0 {
-                        continue;
-                    }
-                    let d = omega + (em - en);
-                    acc += amp * weight * eta / (d * d + eta * eta);
-                }
-            }
-        }
-        acc / (PI * self.z_shift)
-    }
-}
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::f64::consts::PI;
 
     use fir::complex::Complex;
 
@@ -91,7 +15,6 @@ mod tests {
     use crate::operators::Elem;
 
     use crate::greens::lehmann_single;
-
     use crate::operators::hermitian_pair;
     use crate::testing::{atom, hubbard, lehmann, thermal};
 
