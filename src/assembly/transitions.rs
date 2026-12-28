@@ -443,15 +443,19 @@ pub(super) mod tests {
     use std::sync::Arc;
 
     use std::mem::size_of;
+    use std::slice::from_ref;
 
+    use crate::assembly::Action;
     use crate::blocks::Projection;
     use crate::dense::MatrixExt;
     use crate::hilbert::{Charge, FactorId, Spin};
     use crate::operators::{Coef, Term};
     use crate::sparse::CsrExt;
+    use crate::symmetry::PartitionOpts;
 
     use crate::models::hubbard_chain;
     use crate::operators::hermitian_pair;
+    use crate::symmetry::connected_components;
     use crate::testing::{assert_close, hubbard};
 
     thread_local! {
@@ -502,11 +506,6 @@ pub(super) mod tests {
 
     #[test]
     fn the_same_carried_sum_decides_an_edge_and_a_leak() {
-        use crate::assembly::Action;
-        use crate::symmetry::PartitionOpts;
-
-        use crate::symmetry::connected_components;
-
         let (space, ids) = fermions(1);
         let all = Sector::new(&space, &[]).expect("sector");
         let vacuum = sector(&space, 0);
@@ -517,19 +516,9 @@ pub(super) mod tests {
                 .collect(),
         );
         let components = |sector: &Sector| {
-            connected_components(
-                &space,
-                std::slice::from_ref(sector),
-                &op,
-                &PartitionOpts::default(),
-            )
+            connected_components(&space, from_ref(sector), &op, &PartitionOpts::default())
         };
-        assert_eq!(
-            vacuum
-                .leaking(&space, std::slice::from_ref(&op))
-                .expect("leaks"),
-            1
-        );
+        assert_eq!(vacuum.leaking(&space, from_ref(&op)).expect("leaks"), 1);
         assert!(matches!(components(&vacuum), Err(Error::InvalidInput(_))));
         assert_eq!(components(&all).expect("components").len(), 1);
         let table = op.transitions(&space, &all, &all, 0.0).expect("table");
@@ -1017,7 +1006,7 @@ pub(super) mod tests {
             "Expr::transitions: the sector holds no state",
         );
         refused(
-            empty.sector().leaking(&space, std::slice::from_ref(&h)),
+            empty.sector().leaking(&space, from_ref(&h)),
             "Sector::leaking: the sector holds no state",
         );
     }
