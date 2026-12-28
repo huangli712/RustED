@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/assembly/block_transition.rs
+// File    : src/assembly/jump.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the jumps of an operator between the blocks: where the image of a
 //           vector lands and how it is carried there
@@ -20,8 +20,7 @@ use crate::hilbert::Space;
 use crate::operators::Expr;
 
 use crate::assembly::column::fock_image;
-use crate::assembly::compile;
-use crate::assembly::compile::chain;
+use crate::assembly::compile::{chain, compile};
 use crate::assembly::storage_plan::{compilation_bytes, compiled_bytes, csr_bounds, note};
 use crate::blocks::check_sector;
 use crate::budget::{ensure, uncountable};
