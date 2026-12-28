@@ -679,14 +679,12 @@ mod tests {
     use crate::models::Heisenberg;
     use crate::operators::{Elem, Term};
     use crate::symmetry::{DihedralGroup, SymmetryMethod, Translation};
-
     use crate::symmetry::Z2;
 
-    use super::super::builder::build;
-    use super::super::compile::chain;
-    use super::super::storage_plan::threads;
+    use crate::assembly::builder::build;
+    use crate::assembly::compile::{chain, compile};
+    use crate::assembly::storage_plan::threads;
     use crate::assembly::column::count;
-    use crate::assembly::compile;
     use crate::assembly::storage_plan::{
         compiled_bytes, csr_bounds, scan_bounds, table_bounds, workspace_bytes,
     };
@@ -694,11 +692,12 @@ mod tests {
     use crate::models::{heisenberg_model, hubbard_chain, hubbard_cluster};
     use crate::operators::hermitian_pair;
     use crate::symmetry::build_blocks;
+    use crate::vector::orthogonalize;
+
     use crate::testing::{
         fock_blocks, hubbard, hubbard_ring, ring_current, ring_particle_hole, ring_symmetries,
         ring_translation, spin_exchange, structured,
     };
-    use crate::vector::orthogonalize;
 
     /// The one-way hopping `c^dag_a c_b`.
     fn hopping(a: usize, b: usize) -> Expr {
