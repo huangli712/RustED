@@ -196,11 +196,11 @@ pub(crate) fn spectral_solve(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dense::MatrixExt;
 
     use fir::complex::Complex;
-
     use fir::rng::Xorshift64;
+
+    use crate::dense::MatrixExt;
 
     use crate::testing::hermitian;
 

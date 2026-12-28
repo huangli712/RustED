@@ -5,6 +5,8 @@
 // Purpose : the lowest eigenpairs of each block
 //
 
+use fir::parallel::Shard;
+
 use crate::assembly::Action;
 use crate::blocks::BlockBasis;
 use crate::diagonalization::partial_block::PartialBlock;
@@ -15,73 +17,28 @@ use crate::krylov::EigensolverOpts;
 use crate::operators::Expr;
 
 use crate::blocks::check_blocks;
-use crate::diagonalization::search::{BlockSearchOpts, block_diagonal};
+use crate::diagonalization::search::block_diagonal;
 use crate::krylov::solve;
-
-/// The `opts.n_eigen` lowest eigenpairs of the Hermitian `h` on the
-/// Fock `blocks` of `space`, block by block: the block is applied
-/// through its transition table when it fits the budget, on the fly
-/// otherwise, the Lanczos method on it. Every
-/// pair comes with its residual, the certificate the Lanczos method
-/// gives: it is a pair of `diagonalize` within that residual. A search
-/// reports one Ritz vector per distinct eigenvalue: the partners of a
-/// degenerate level come from `PartialSpectrum::ground_level`.
-///
-/// The projections are independent searches, not a thermal trace: they
-/// may overlap. For a subset of the blocks use `BlockSearchOpts::lowest`.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` when no eigenpair is wanted or a
-/// block holds no state, `Error::HermiticityViolation` when `h` is not
-/// Hermitian on a block, `Error::CapacityExceeded` when `opts.budget`
-/// cannot hold the smallest basis the search needs, and the errors of
-/// `lanczos`.
-pub fn diagonalize_lowest(
-    h: &Expr,
-    space: &Space,
-    blocks: &[BlockBasis],
-    opts: &EigensolverOpts,
-) -> Result<PartialSpectrum, Error> {
-    BlockSearchOpts::whole(opts).lowest(h, space, blocks)
-}
-
-impl BlockSearchOpts<'_> {
-    /// Search only the blocks selected by the shard, keeping their order.
-    /// Each block has the same pairs as in `diagonalize_lowest`. An empty
-    /// shard gives an empty spectrum.
-    ///
-    /// # Errors
-    /// Returns the errors of `diagonalize_lowest`.
-    pub fn lowest(
-        self,
-        h: &Expr,
-        space: &Space,
-        blocks: &[BlockBasis],
-    ) -> Result<PartialSpectrum, Error> {
-        lowest(h, space, blocks, self, true)
-    }
-}
 
 /// `diagonalize_lowest` with the transition-table representation
 /// refused when `table` is false.
 ///
 /// # Errors
 /// Returns the errors of `diagonalize_lowest`.
-fn lowest(
+pub(super) fn lowest(
     h: &Expr,
     space: &Space,
     blocks: &[BlockBasis],
-    plan: BlockSearchOpts<'_>,
+    plan: (&EigensolverOpts, Shard),
     table: bool,
 ) -> Result<PartialSpectrum, Error> {
-    let opts = plan.eigensolver;
+    let (opts, shard) = plan;
     if opts.n_eigen == 0 {
         return Err(Error::InvalidInput(
             "diagonalize_lowest: at least one eigenpair is wanted".to_owned(),
         ));
     }
     check_blocks(space, blocks, "diagonalize_lowest")?;
-    let shard = plan.shard;
     let mut found = Vec::with_capacity(blocks.len());
     for (b, basis) in blocks.iter().enumerate() {
         // the blocks of the shard alone
@@ -136,7 +93,7 @@ mod tests {
     use super::super::retention::RetentionRule;
     use super::super::thermal_spectrum::ThermalSpectrum;
     use crate::blocks::{Projection, ProjectionRepr};
-    use crate::diagonalization::{DiagonalizationOpts, Diagonalized};
+    use crate::diagonalization::{BlockSearchOpts, DiagonalizationOpts, Diagonalized};
     use crate::hilbert::{Charge, FactorId, Sector};
     use crate::krylov::EigenMethod;
     use crate::operators::Elem;
@@ -145,7 +102,7 @@ mod tests {
     use super::super::search::SEED;
 
     use super::super::thermal_search::enumerate;
-    use crate::diagonalization::diagonalize;
+    use crate::diagonalization::{diagonalize, diagonalize_lowest};
     use crate::symmetry::build_blocks;
     use crate::testing::{
         agree_lowest, agree_within, dense_spectrum, fock_blocks, held_of, hubbard, hubbard_ring,
@@ -307,7 +264,7 @@ mod tests {
             n_eigen: 2,
             ..EigensolverOpts::default()
         };
-        let plan = BlockSearchOpts::whole(&opts);
+        let plan = (&opts, Shard::whole());
         let table = lowest(&h, &space, &blocks, plan, true).expect("table");
         let rows = lowest(&h, &space, &blocks, plan, false).expect("rows");
         for (a, b) in table.blocks.iter().zip(&rows.blocks) {

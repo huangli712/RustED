@@ -4,8 +4,11 @@
 // Purpose : stopping rules for a thermal trace across all blocks
 //
 
-use crate::diagonalization::search::{LEVEL, shifted};
 use crate::error::Error;
+
+use crate::diagonalization::search::LEVEL;
+
+use crate::diagonalization::search::shifted;
 
 /// A limit on the entire trace, not on each individual block.
 pub(super) struct RetentionRule {

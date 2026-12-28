@@ -10,11 +10,12 @@
 use std::cell::Cell;
 
 use fir::complex::Complex;
+use fir::parallel::Shard;
 
 use crate::assembly::Action;
 use crate::blocks::{BlockBasis, BlockDecomposition};
 use crate::diagonalization::partial_block::PartialBlock;
-use crate::diagonalization::retention::{RetentionRule, Tail, omitted_weight};
+use crate::diagonalization::retention::{RetentionRule, Tail};
 use crate::diagonalization::search::Lowest;
 use crate::diagonalization::thermal_spectrum::ThermalSpectrum;
 use crate::error::Error;
@@ -24,7 +25,8 @@ use crate::operators::Expr;
 
 use crate::diagonalization::search::{FALLBACKS, LEVEL};
 
-use crate::diagonalization::search::{BlockSearchOpts, generic, orthogonalize, search};
+use crate::diagonalization::retention::omitted_weight;
+use crate::diagonalization::search::{orthogonalize, search};
 
 // The blocks the enumeration by weight entered on the thread, for its
 // tests: a block left out as a whole is never entered.
@@ -82,87 +84,6 @@ fn record(block: &mut PartialBlock, low: Lowest) {
     block.iterations += low.iterations;
 }
 
-/// The thermally relevant eigenpairs of the Hermitian `h` at `beta`.
-/// Each search starts from a generic vector orthogonal to the retained
-/// states of its block. Apply the block through its transition table
-/// when it fits the budget, on the fly otherwise.
-/// Probe the lowest level in every block, then merge their
-/// ascending sequences of eigenpairs. The retained states are in global
-/// energy order, regardless of which block contains the ground state.
-/// Only the search in the selected block needs to advance.
-///
-/// The rule compares the sum of all omitted weights to `cutoff Z_K`,
-/// where `Z_K` is the shifted partition sum of the retained states. Each
-/// remaining state of a block is charged at its next level, or at its
-/// last retained energy when the hard limit prevents another search.
-/// Zero cutoff requests every state, even when its weight underflows.
-/// A positive cutoff respects degenerate levels. `max_states` is a hard limit;
-/// `capped` indicates that it ended the search with states left.
-///
-/// The bound holds when every search returns the lowest state of its
-/// complement, which a generic start vector makes likely but proves
-/// neither for a state orthogonal to the start nor for a search that
-/// ends before the space is complete: `bound` is a conditional estimate
-/// and not a certificate. No start vector can be given here.
-///
-/// `BlockSearchOpts::thermal` instead enumerates the
-/// blocks at the positions it holds in the list given, alone, and the
-/// result holds those blocks, in their order, `skipped` pointing into
-/// them. The start vectors keep the seeds of the positions in the
-/// complete list, so the result is not what a call on these blocks as a
-/// list of their own gives, and the reference energy, the omitted
-/// weights and the rules of skipping and of the limit couple the blocks
-/// of the shard alone: the enumeration of a shard is not a piece of the
-/// enumeration without shards. A shard that holds no block is refused, as
-/// a list without blocks is, and so is a block without a state.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` for a `beta` that is
-/// not finite and non-negative, a `cutoff` that is not finite and in
-/// `[0, 1)`, no state allowed, empty or overlapping blocks, or a limit too small
-/// for the blocks sharing the ground level;
-/// `Error::HermiticityViolation` when `h` is not Hermitian on a block,
-/// `Error::CapacityExceeded` when `opts.budget` cannot hold the
-/// smallest basis a search needs, `Error::NotConverged` when a search ends without a
-/// pair within `opts.tolerance` of the sparse matrix, and the errors of
-/// `lanczos`.
-pub fn diagonalize_thermal(
-    h: &Expr,
-    space: &Space,
-    blocks: &[BlockBasis],
-    beta: f64,
-    cutoff: f64,
-    max_states: usize,
-    opts: &EigensolverOpts,
-) -> Result<ThermalSpectrum, Error> {
-    BlockSearchOpts::whole(opts).thermal(h, space, blocks, beta, cutoff, max_states)
-}
-
-impl BlockSearchOpts<'_> {
-    /// Enumerate the blocks of the shard alone, using their original
-    /// positions to seed the searches. The reference energy, cutoff and
-    /// state limit describe this shard, not a portion of a global trace.
-    ///
-    /// # Errors
-    /// Returns the errors of `diagonalize_thermal`, including an empty shard.
-    pub fn thermal(
-        self,
-        h: &Expr,
-        space: &Space,
-        blocks: &[BlockBasis],
-        beta: f64,
-        cutoff: f64,
-        max_states: usize,
-    ) -> Result<ThermalSpectrum, Error> {
-        let rule = RetentionRule {
-            beta,
-            cutoff,
-            max_states,
-        };
-        enumerate(h, space, blocks, &rule, self, true, &mut generic)
-    }
-}
-
 /// `diagonalize_thermal` with the `starts` of the searches and the
 /// transition-table representation refused when `table` is false:
 /// `starts(block, taken, dim, fallback)` is a generic vector of `dim`
@@ -180,14 +101,13 @@ pub(super) fn enumerate(
     space: &Space,
     blocks: &[BlockBasis],
     rule: &RetentionRule,
-    plan: BlockSearchOpts<'_>,
+    plan: (&EigensolverOpts, Shard),
     table: bool,
     starts: &mut dyn FnMut(usize, usize, usize, usize) -> Vec<Complex>,
 ) -> Result<ThermalSpectrum, Error> {
     rule.check()?;
     BlockDecomposition::check(space, blocks, "diagonalize_thermal")?;
-    let opts = plan.eigensolver;
-    let shard = plan.shard;
+    let (opts, shard) = plan;
     let held: Vec<_> = blocks
         .iter()
         .enumerate()
@@ -298,12 +218,12 @@ mod tests {
     use fir::parallel::Shard;
 
     use crate::blocks::Projection;
-    use crate::diagonalization::DiagonalizationOpts;
+    use crate::diagonalization::{BlockSearchOpts, DiagonalizationOpts};
     use crate::hilbert::{Charge, Factor, FactorId, Sector, Spin};
     use crate::operators::{Elem, Term};
 
     use crate::dense::eigh;
-    use crate::diagonalization::diagonalize;
+    use crate::diagonalization::{diagonalize, diagonalize_thermal};
     use crate::testing::{
         against_replay, agree_within, fock_blocks, held_of, hubbard, kept, replay, sharded_chain,
         spectra,
@@ -676,7 +596,7 @@ mod tests {
             &space,
             &blocks,
             &rule,
-            BlockSearchOpts::whole(&opts),
+            (&opts, Shard::whole()),
             true,
             &mut |_, _, _, _| {
                 generic

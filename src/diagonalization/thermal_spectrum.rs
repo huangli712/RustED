@@ -10,11 +10,13 @@ use fir::complex::Complex;
 
 use crate::assembly::Action;
 use crate::diagonalization::partial_block::PartialBlock;
-use crate::diagonalization::retention::{Tail, omitted_weight};
+use crate::diagonalization::retention::Tail;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::krylov::EigensolverOpts;
 use crate::operators::Expr;
+
+use crate::diagonalization::retention::omitted_weight;
 
 /// Thermal trace diagnostics on a retained set of eigenstates. The
 /// omitted bound assumes each search found the lowest remaining level;

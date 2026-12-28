@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::assembly::{Image, LEFT, TransitionTable};
+use crate::assembly::{Image, TransitionTable};
 use crate::blocks::{BlockBasis, BlockColumns, BlockLayout, ProjectionRepr};
 use crate::dense::MatrixExt;
 use crate::diagonalization::full::Diagonalized;
@@ -19,6 +19,7 @@ use crate::error::Error;
 use crate::hilbert::{Sector, State};
 use crate::operators::Expr;
 
+use crate::assembly::LEFT;
 use crate::budget::DENSE_BUDGET;
 
 use crate::assembly::to_dense;
@@ -972,6 +973,7 @@ mod tests {
     #[test]
     fn connecting_structured_blocks_does_not_materialize_their_transforms() {
         use crate::blocks::Parity;
+
         use crate::operators::constant;
         use crate::testing::{images, three};
 

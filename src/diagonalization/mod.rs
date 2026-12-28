@@ -6,6 +6,7 @@
 //           eigenstates and partial eigenspectra
 //
 
+mod block_search;
 mod full;
 mod ground;
 mod kramers;
@@ -19,16 +20,15 @@ mod search;
 mod thermal_search;
 mod thermal_spectrum;
 
+pub use block_search::BlockSearchOpts;
 pub use full::{BlockSpectrum, DiagonalizationOpts, Diagonalized};
 pub use kramers::KramersPartners;
 pub use partial_block::PartialBlock;
 pub use partial_spectrum::{GroundSubspace, PartialSpectrum};
-pub use search::BlockSearchOpts;
 pub use thermal_spectrum::{ThermalSpectrum, ThermalTruncation};
 
+pub use block_search::{diagonalize_lowest, diagonalize_thermal};
 pub use full::diagonalize;
 pub use kramers::kramers_partners;
-pub use lowest::diagonalize_lowest;
-pub use thermal_search::diagonalize_thermal;
 
 pub(crate) use ground::ground_level;

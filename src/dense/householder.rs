@@ -8,6 +8,7 @@
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
+
 use fir::math::{max_abs, max_abs_real};
 #[cfg(feature = "parallel")]
 use fir::parallel::{available_threads, for_chunks_of, map_indices};
@@ -504,13 +505,13 @@ fn norm_complex(x: &[Complex]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dense::MatrixExt;
 
     use fir::rng::Xorshift64;
 
+    use crate::dense::MatrixExt;
+
     use crate::dense::jacobi::eigh_complex as jacobi_complex;
     use crate::dense::jacobi::eigh_real as jacobi_real;
-
     use crate::testing::hermitian;
 
     /// An eigensolver of this module.

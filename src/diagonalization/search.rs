@@ -6,7 +6,6 @@
 //
 
 use fir::complex::Complex;
-use fir::parallel::Shard;
 use fir::rng::{Lcg, Rng};
 
 use fir::rng::mix_seed;
@@ -44,62 +43,6 @@ pub(super) struct Lowest {
 
     /// Krylov iterations of the search.
     pub(super) iterations: usize,
-}
-
-/// Search a specific shard of blocks. Single-block solvers and callers
-/// requiring the complete thermal trace take `EigensolverOpts` instead.
-/// A sharded search cannot be passed to one of those callers.
-///
-/// ```compile_fail,E0308
-/// use fir::parallel::Shard;
-/// use rusted::diagonalization::BlockSearchOpts;
-/// use rusted::impurity::LowEnergySolver;
-/// let search = BlockSearchOpts { eigensolver: &Default::default(), shard: Shard::new(0, 2) };
-/// let _ = LowEnergySolver { eigensolver: search, ..Default::default() };
-/// ```
-///
-/// ```compile_fail,E0308
-/// use rusted::{diagonalization::BlockSearchOpts, dynamics::DynamicsZeroOpts};
-/// fn configure(search: BlockSearchOpts<'_>) -> DynamicsZeroOpts {
-///     DynamicsZeroOpts { eigensolver: search, ..Default::default() }
-/// }
-/// ```
-///
-/// ```compile_fail,E0308
-/// use rusted::{diagonalization::BlockSearchOpts, dynamics::DynamicsLowOpts};
-/// fn configure(search: BlockSearchOpts<'_>) -> DynamicsLowOpts {
-///     DynamicsLowOpts { eigensolver: search, ..Default::default() }
-/// }
-/// ```
-///
-/// ```compile_fail,E0308
-/// use rusted::{diagonalization::BlockSearchOpts, thermal::LtlmOpts};
-/// fn configure(search: BlockSearchOpts<'_>) -> LtlmOpts {
-///     LtlmOpts { eigensolver: search, ..Default::default() }
-/// }
-/// ```
-///
-/// ```compile_fail,E0308
-/// use rusted::{diagonalization::BlockSearchOpts, transport::ConductivityOpts};
-/// fn configure(search: BlockSearchOpts<'_>) -> ConductivityOpts {
-///     ConductivityOpts { eigensolver: search, ..Default::default() }
-/// }
-/// ```
-#[derive(Clone, Copy, Debug)]
-pub struct BlockSearchOpts<'a> {
-    /// Numerical parameters of each single-block search.
-    pub eigensolver: &'a EigensolverOpts,
-    /// Blocks whose original indices belong to this shard.
-    pub shard: Shard,
-}
-
-impl<'a> BlockSearchOpts<'a> {
-    pub(super) fn whole(eigensolver: &'a EigensolverOpts) -> Self {
-        Self {
-            eigensolver,
-            shard: Shard::whole(),
-        }
-    }
 }
 
 /// The diagonal of the block for the Davidson method, `None` for the

@@ -7,6 +7,7 @@
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
+
 use fir::math::max_abs_real;
 
 use crate::error::Error;
