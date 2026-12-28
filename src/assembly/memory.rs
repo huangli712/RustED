@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/assembly/storage_plan.rs
+// File    : src/assembly/memory.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the plan of the paths of an operator: the bounds and the bytes of
 //           their candidates, the slices and the threads they share the

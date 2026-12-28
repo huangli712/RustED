@@ -12,7 +12,7 @@ use fir::complex::Complex;
 use fir::sparse::Csr;
 
 use crate::assembly::column::{ColumnScan, FockImage};
-use crate::assembly::storage_plan::Stage;
+use crate::assembly::memory::Stage;
 use crate::assembly::{Action, Image};
 use crate::blocks::{BlockBasis, BlockColumns};
 use crate::error::Error;
@@ -21,7 +21,7 @@ use crate::operators::Expr;
 
 use crate::assembly::column::fock_image;
 use crate::assembly::compile::{chain, compile};
-use crate::assembly::storage_plan::{compilation_bytes, compiled_bytes, csr_bounds, note};
+use crate::assembly::memory::{compilation_bytes, compiled_bytes, csr_bounds, note};
 use crate::blocks::check_sector;
 use crate::budget::{ensure, uncountable};
 

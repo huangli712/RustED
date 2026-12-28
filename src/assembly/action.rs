@@ -12,15 +12,15 @@ use fir::complex::Complex;
 use fir::linalg::DenseMat;
 use fir::sparse::Csr;
 
+use crate::assembly::memory::StorageBounds;
 use crate::assembly::rows::FockRows;
-use crate::assembly::storage_plan::StorageBounds;
 use crate::blocks::{BlockBasis, ImageBasis, OrbitBasis, OrbitBasis2D, ProjectionRepr, Transform};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space};
 use crate::operators::Expr;
 use crate::sparse::CsrExt;
 
-use crate::assembly::storage_plan::ROWS;
+use crate::assembly::memory::ROWS;
 use crate::blocks::PARALLEL_ROWS;
 use crate::budget::DENSE_BUDGET;
 
@@ -682,10 +682,10 @@ mod tests {
     use crate::symmetry::Z2;
 
     use crate::assembly::builder::build;
-    use crate::assembly::compile::{chain, compile};
-    use crate::assembly::storage_plan::threads;
     use crate::assembly::column::count;
-    use crate::assembly::storage_plan::{
+    use crate::assembly::compile::{chain, compile};
+    use crate::assembly::memory::threads;
+    use crate::assembly::memory::{
         compiled_bytes, csr_bounds, scan_bounds, table_bounds, workspace_bytes,
     };
     use crate::assembly::{allocations, forget_allocations, to_dense};
@@ -698,6 +698,53 @@ mod tests {
         fock_blocks, hubbard, hubbard_ring, ring_current, ring_particle_hole, ring_symmetries,
         ring_translation, spin_exchange, structured,
     };
+
+    /// The bounds of the table of the Hamiltonian on the two-particle
+    /// sector of the 4-site chain: before any scan, and from the counts
+    /// of a scan of the compiled terms; with the bytes of the compiled
+    /// terms and of one workspace.
+    struct Sizing {
+        /// Bounds before any scan.
+        early: StorageBounds,
+
+        /// Bounds from the counts.
+        counted: StorageBounds,
+
+        /// Bytes of the compiled terms.
+        terms: usize,
+
+        /// Bytes of one workspace.
+        workspace: usize,
+    }
+
+    /// The sizing of the Hamiltonian on the two-particle sector of the
+    /// 4-site chain.
+    fn sizing() -> Sizing {
+        let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
+        let sector = sector_of_two(&space);
+        let dim = sector.len();
+        let terms = compile(&space, &h, 0.0).expect("compiled");
+        let mut column = ColumnScan::new(h.terms().len());
+        let counts = count(&sector, &terms, &mut column).expect("counted");
+        Sizing {
+            early: scan_bounds(dim, h.terms().len()).expect("bounds"),
+            counted: table_bounds(counts.inside, counts.outside, counts.entries, dim)
+                .expect("bounds"),
+            terms: compiled_bytes(&h).expect("bytes"),
+            workspace: workspace_bytes(h.terms().len()).expect("bytes"),
+        }
+    }
+
+    /// The allocations of a table built after a scan of the compiled
+    /// terms.
+    fn counted_table() -> Allocations {
+        Allocations {
+            conversions: 1,
+            compilations: 1,
+            workspaces: 1,
+            adjoints: 0,
+        }
+    }
 
     /// The one-way hopping `c^dag_a c_b`.
     fn hopping(a: usize, b: usize) -> Expr {
@@ -772,30 +819,6 @@ mod tests {
             Action::general(&space, &lifting, &sector),
         ] {
             assert_eq!(action.err(), Some(direct.clone()));
-        }
-    }
-
-    /// A vector of another length than the dimension of the block is
-    /// refused by both constructors.
-    #[test]
-    fn a_vector_of_the_wrong_length_is_refused() {
-        let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
-        let dim = sector.len();
-        let short = vec![Complex::ONE; dim - 1];
-        let long = vec![Complex::ONE; dim + 1];
-        for action in [
-            Action::hermitian(&space, &h, &sector),
-            Action::general(&space, &h, &sector),
-        ] {
-            let action = action.expect("action");
-            for x in [&short, &long] {
-                assert!(
-                    matches!(action.apply(x), Err(Error::InvalidInput(_))),
-                    "{} elements",
-                    x.len()
-                );
-            }
         }
     }
 
@@ -975,6 +998,30 @@ mod tests {
                 )
                 .expect("action");
                 assert_close(&action.apply(&x).expect("apply"), &expected);
+            }
+        }
+    }
+
+    /// A vector of another length than the dimension of the block is
+    /// refused by both constructors.
+    #[test]
+    fn a_vector_of_the_wrong_length_is_refused() {
+        let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
+        let sector = sector_of_two(&space);
+        let dim = sector.len();
+        let short = vec![Complex::ONE; dim - 1];
+        let long = vec![Complex::ONE; dim + 1];
+        for action in [
+            Action::hermitian(&space, &h, &sector),
+            Action::general(&space, &h, &sector),
+        ] {
+            let action = action.expect("action");
+            for x in [&short, &long] {
+                assert!(
+                    matches!(action.apply(x), Err(Error::InvalidInput(_))),
+                    "{} elements",
+                    x.len()
+                );
             }
         }
     }
@@ -1215,53 +1262,6 @@ mod tests {
                 ..Allocations::default()
             }
         );
-    }
-
-    /// The bounds of the table of the Hamiltonian on the two-particle
-    /// sector of the 4-site chain: before any scan, and from the counts
-    /// of a scan of the compiled terms; with the bytes of the compiled
-    /// terms and of one workspace.
-    struct Sizing {
-        /// Bounds before any scan.
-        early: StorageBounds,
-
-        /// Bounds from the counts.
-        counted: StorageBounds,
-
-        /// Bytes of the compiled terms.
-        terms: usize,
-
-        /// Bytes of one workspace.
-        workspace: usize,
-    }
-
-    /// The sizing of the Hamiltonian on the two-particle sector of the
-    /// 4-site chain.
-    fn sizing() -> Sizing {
-        let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
-        let dim = sector.len();
-        let terms = compile(&space, &h, 0.0).expect("compiled");
-        let mut column = ColumnScan::new(h.terms().len());
-        let counts = count(&sector, &terms, &mut column).expect("counted");
-        Sizing {
-            early: scan_bounds(dim, h.terms().len()).expect("bounds"),
-            counted: table_bounds(counts.inside, counts.outside, counts.entries, dim)
-                .expect("bounds"),
-            terms: compiled_bytes(&h).expect("bytes"),
-            workspace: workspace_bytes(h.terms().len()).expect("bytes"),
-        }
-    }
-
-    /// The allocations of a table built after a scan of the compiled
-    /// terms.
-    fn counted_table() -> Allocations {
-        Allocations {
-            conversions: 1,
-            compilations: 1,
-            workspaces: 1,
-            adjoints: 0,
-        }
     }
 
     /// When the bounds before the scan are too large but those of the

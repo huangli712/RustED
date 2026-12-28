@@ -7,7 +7,7 @@
 
 use fir::complex::Complex;
 
-use crate::assembly::storage_plan::Outside;
+use crate::assembly::memory::Outside;
 use crate::operators::cache::{Entry, TransitionTable};
 
 use crate::assembly::carried;

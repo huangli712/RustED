@@ -22,7 +22,7 @@ use crate::hilbert::Sector;
 use crate::assembly::HERMITICITY_TOLERANCE;
 
 use crate::assembly::compile::chain;
-use crate::assembly::storage_plan::{exceeded, threads};
+use crate::assembly::memory::{exceeded, threads};
 use crate::budget::ensure;
 
 /// The Hermiticity test of a range of columns: the worst violation and

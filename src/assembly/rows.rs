@@ -19,7 +19,7 @@ use crate::assembly::transitions::Carried;
 use crate::error::Error;
 use crate::hilbert::Sector;
 
-use crate::assembly::storage_plan::ROWS;
+use crate::assembly::memory::ROWS;
 
 use crate::assembly::compile::chain;
 

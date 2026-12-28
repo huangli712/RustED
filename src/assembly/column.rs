@@ -9,14 +9,14 @@ use fir::complex::Complex;
 
 use crate::assembly::Entry;
 use crate::assembly::compile::Compiled;
-use crate::assembly::storage_plan::{Outside, Stage};
+use crate::assembly::memory::{Outside, Stage};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space, State};
 use crate::operators::Expr;
 
 use crate::assembly::compile;
 use crate::assembly::compile::chain;
-use crate::assembly::storage_plan::{compilation_bytes, note};
+use crate::assembly::memory::{compilation_bytes, note};
 use crate::assembly::table::{merge_entries, merge_outside};
 use crate::budget::ensure;
 

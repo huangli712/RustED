@@ -15,9 +15,9 @@ mod hamiltonian;
 mod hermiticity;
 mod import;
 mod jump;
+mod memory;
 mod projection;
 mod rows;
-mod storage_plan;
 mod table;
 mod transitions;
 
@@ -31,7 +31,7 @@ pub(crate) use coverage::Image;
 pub(crate) use hamiltonian::{BlockHamiltonian, HamiltonianCache};
 pub(crate) use jump::BlockTransition;
 #[cfg(test)]
-pub(crate) use storage_plan::Allocations;
+pub(crate) use memory::Allocations;
 
 pub(crate) use coverage::LEFT;
 pub(crate) use transitions::HERMITICITY_TOLERANCE;
@@ -40,7 +40,7 @@ pub(crate) use column::visit_transitions;
 pub(crate) use coverage::relative_residual;
 pub(crate) use jump::jump_of;
 #[cfg(test)]
-pub(crate) use storage_plan::{allocations, forget_allocations};
+pub(crate) use memory::{allocations, forget_allocations};
 #[cfg(test)]
 pub(crate) use transitions::scans;
 

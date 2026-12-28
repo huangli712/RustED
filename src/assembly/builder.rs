@@ -11,8 +11,8 @@ use std::sync::OnceLock;
 
 use crate::assembly::column::ColumnScan;
 use crate::assembly::compile::Compiled;
+use crate::assembly::memory::{Stage, StorageBounds};
 use crate::assembly::rows::FockRows;
-use crate::assembly::storage_plan::{Stage, StorageBounds};
 use crate::assembly::{Action, TransitionTable};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space};
@@ -23,7 +23,7 @@ use crate::assembly::column::count;
 use crate::assembly::compile;
 use crate::assembly::compile::adjoint_of;
 use crate::assembly::hermiticity::check_by_streaming;
-use crate::assembly::storage_plan::{
+use crate::assembly::memory::{
     compilation_bytes, compiled_bytes, csr_bounds, exceeded, note, scan_bounds, table_bounds,
     workspace_bytes,
 };

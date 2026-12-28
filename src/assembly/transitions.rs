@@ -17,7 +17,7 @@ use std::mem::size_of;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::assembly::storage_plan::Outside;
+use crate::assembly::memory::Outside;
 use crate::assembly::{Entry, TransitionTable};
 use crate::blocks::{BlockBasis, BlockColumns};
 use crate::dense::MatrixExt;
