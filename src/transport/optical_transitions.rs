@@ -5,6 +5,7 @@
 //
 
 use std::f64::consts::PI;
+
 use std::mem::size_of;
 
 use fir::complex::Complex;

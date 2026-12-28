@@ -14,9 +14,6 @@ use crate::thermal::ftlm_contribute::Contribution;
 
 use crate::budget::uncountable;
 
-/// The samples of a run that was not cut, in the order of the blocks.
-pub(super) struct UnshardedSamples<'a>(pub(super) &'a [(usize, bool, Vec<Contribution>)]);
-
 /// The blocks of a run as `assemble` visits them: every block once, its
 /// samples in their order.
 pub(super) trait Source<'a> {
@@ -90,6 +87,9 @@ impl TraceSums {
         variance.max(0.0).sqrt()
     }
 }
+
+/// The samples of a run that was not cut, in the order of the blocks.
+pub(super) struct UnshardedSamples<'a>(pub(super) &'a [(usize, bool, Vec<Contribution>)]);
 
 impl<'a> Source<'a> for UnshardedSamples<'a> {
     fn visit(

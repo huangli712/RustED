@@ -7,6 +7,7 @@
 use std::slice::from_ref;
 
 use fir::complex::Complex;
+
 use fir::linalg::slice_norm;
 
 use crate::assembly::Action;

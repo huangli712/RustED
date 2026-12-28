@@ -16,7 +16,7 @@ use crate::error::Error;
 use crate::hilbert::{Factor, FactorId, Sector, Space, State};
 use crate::operators::{Elem, Expr};
 
-use crate::assembly::apply_term;
+use crate::assembly::{apply_term, visit_transitions};
 
 /// The options of the automatic partition.
 #[derive(Clone, Default)]
@@ -191,7 +191,8 @@ pub fn connected_components(
     };
     let mut sets = DisjointSets::new(states.len());
     let mut join = |op: &Expr, what: &str| -> Result<(), Error> {
-        op.visit_transitions(
+        visit_transitions(
+            op,
             space,
             sectors,
             |target| place.get(&target).copied(),
