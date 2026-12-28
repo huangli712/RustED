@@ -1274,10 +1274,10 @@ to `1e-10` over three periods.
 
 ## Partial thermal spectra
 
-The thermal enumeration `diagonalize_thermal`
-(`src/diagonalization/thermal_search.rs`) keeps the states of the blocks in
-ascending order, each one the lowest state in the orthogonal complement of
-the ones kept before. The Lanczos search `deflated` of
+`diagonalize_thermal` (`src/diagonalization/block_search.rs`) delegates
+thermal enumeration to `src/diagonalization/thermal_search.rs`. It keeps the
+states of the blocks in ascending order, each one the lowest state in the
+orthogonal complement of the ones kept before. The Lanczos search `deflated` of
 `src/krylov/lanczos.rs` takes a list of orthonormal vectors to deflate:
 it makes its start vector, every Krylov vector and every fresh direction
 of a restart orthogonal to them, and counts the limit of the iterations,
