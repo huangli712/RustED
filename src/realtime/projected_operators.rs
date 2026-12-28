@@ -9,9 +9,10 @@ use fir::complex::Complex;
 use fir::linalg::DenseMat;
 use fir::sparse::Csr;
 
-use crate::assembly::relative_residual;
 use crate::blocks::{BlockColumns, BlockLayout};
 use crate::error::Error;
+
+use crate::assembly::relative_residual;
 
 /// The blocks of the operator whose sparse matrices from the parents to
 /// the union are in `on`, read from the block `q` one basis vector at a

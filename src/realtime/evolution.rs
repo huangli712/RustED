@@ -23,7 +23,7 @@ use crate::realtime::steps::{EvolutionCarrier, Propagator, Step, StepSequence};
 
 use crate::budget::ensure;
 use crate::dense::eigh;
-use crate::realtime::block_layout::check_finite;
+use crate::realtime::block_layout::{check_finite, fock_layout, operator_layout};
 use crate::realtime::history::two_time;
 use crate::realtime::preparation::check_inputs;
 use crate::realtime::steps::carried;
@@ -85,121 +85,6 @@ pub struct OperatorEvolution {
 
     /// Bytes of the stored blocks.
     bytes: usize,
-}
-
-/// The eigenbases of the initial blocks and their thermal weights on
-/// one common energy scale, including the shifts for the mixed branches.
-struct ThermalBasis {
-    basis: Vec<DenseMat>,
-    emin: f64,
-    shifted: Vec<Vec<f64>>,
-    weights: Vec<Vec<f64>>,
-    z_shift: f64,
-}
-
-impl ThermalBasis {
-    fn new(h0: &[DenseMat], beta: f64) -> Result<Self, Error> {
-        let mut basis = Vec::with_capacity(h0.len());
-        let mut shifted = Vec::with_capacity(h0.len());
-        for block in h0 {
-            check_finite(block, "a block of the initial Hamiltonian")?;
-            let (e, v) = eigh(block)?;
-            shifted.push(e);
-            basis.push(v);
-        }
-        let emin = shifted
-            .iter()
-            .flatten()
-            .copied()
-            .fold(f64::INFINITY, f64::min);
-        for energy in shifted.iter_mut().flatten() {
-            *energy -= emin;
-        }
-        let weights: Vec<Vec<f64>> = shifted
-            .iter()
-            .map(|e| e.iter().map(|&x| (-beta * x).exp()).collect())
-            .collect();
-        let z_shift = weights.iter().flatten().sum();
-        Ok(Self {
-            basis,
-            emin,
-            shifted,
-            weights,
-            z_shift,
-        })
-    }
-}
-
-/// A single block-diagonal step: rotate once into the initial eigenbasis,
-/// then propagate the tracked blocks directly by A' = U^dag A U.
-fn evolve_direct(
-    operators: &mut [TrackedOperator],
-    basis: &[DenseMat],
-    step: &[DenseMat],
-    nsteps: usize,
-    stride: usize,
-    history: &mut History,
-) -> Result<(), Error> {
-    let rotated: Vec<DenseMat> = basis
-        .iter()
-        .zip(step)
-        .map(|(v, u)| v.adjoint().matmul(u).matmul(v))
-        .collect();
-    for operator in operators.iter_mut() {
-        for (&(p, q), block) in operator.pattern.iter().zip(&mut operator.blocks) {
-            *block = basis[p].adjoint().matmul(block).matmul(&basis[q]);
-        }
-    }
-    for n in 0..=nsteps {
-        for (op, operator) in operators.iter_mut().enumerate() {
-            for (&(p, q), part) in operator.pattern.iter().zip(&mut operator.blocks) {
-                if n % stride == 0 {
-                    history.store(op, n / stride, p, q, part.clone())?;
-                }
-                if n < nsteps {
-                    *part = rotated[p].adjoint().matmul(part).matmul(&rotated[q]);
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Accumulate W_n V and evaluate the tracked operators at recorded times.
-/// The first mixing step switches from separate blocks to the Fock union.
-fn evolve_carrier(
-    layout: &BlockLayout,
-    operators: &[TrackedOperator],
-    basis: Vec<DenseMat>,
-    steps: &StepSequence,
-    stride: usize,
-    history: &mut History,
-) -> Result<(), Error> {
-    let mut carrier = EvolutionCarrier::Diagonal(basis);
-    for n in 0..=steps.which.len() {
-        if n % stride == 0 {
-            match &carrier {
-                EvolutionCarrier::Diagonal(x) => {
-                    for (op, c) in operators.iter().enumerate() {
-                        history.push_blocks(op, n / stride, &c.pattern, &c.blocks, x)?;
-                    }
-                }
-                EvolutionCarrier::Dense(x) => {
-                    let xd = x.adjoint();
-                    for (op, c) in operators.iter().enumerate() {
-                        let whole = c.whole.as_ref().ok_or_else(|| Error::InvalidInput(
-                            "OperatorEvolution: a mixing step needs operators on the Fock union".to_owned(),
-                        ))?;
-                        history.push_dense(op, n / stride, &xd.matmul(whole).matmul(x), layout)?;
-                    }
-                }
-            }
-        }
-        if let Some(&k) = steps.which.get(n) {
-            carrier = carried(&carrier, &steps.distinct[k], layout);
-        }
-    }
-    Ok(())
 }
 
 impl OperatorEvolution {
@@ -293,7 +178,7 @@ impl OperatorEvolution {
                 "OperatorEvolution: the steps must be a whole number of strides".to_owned(),
             ));
         }
-        let layout = BlockLayout::on(blocks, space)?;
+        let layout = operator_layout(blocks, space)?;
         let union = layout.sector(space);
         let modes: Vec<Expr> = tracked
             .modes
@@ -371,7 +256,7 @@ impl OperatorEvolution {
     ) -> Result<OperatorEvolution, Error> {
         check_inputs(opts, nsteps, space, tracked.modes)?;
         let all = Sector::new(space, &[])?;
-        let layout = BlockLayout::new(std::slice::from_ref(&BlockBasis::Fock(all.clone())), space)?;
+        let layout = fock_layout(std::slice::from_ref(&BlockBasis::Fock(all.clone())), space)?;
         let mut operators = preparation::operators(space, &all, tracked.modes)?;
         operators.extend(tracked.observables.iter().cloned());
         // the steps enter one at a time: only the distinct ones stay
@@ -560,6 +445,121 @@ impl OperatorEvolution {
     }
 }
 
+/// The eigenbases of the initial blocks and their thermal weights on
+/// one common energy scale, including the shifts for the mixed branches.
+struct ThermalBasis {
+    basis: Vec<DenseMat>,
+    emin: f64,
+    shifted: Vec<Vec<f64>>,
+    weights: Vec<Vec<f64>>,
+    z_shift: f64,
+}
+
+impl ThermalBasis {
+    fn new(h0: &[DenseMat], beta: f64) -> Result<Self, Error> {
+        let mut basis = Vec::with_capacity(h0.len());
+        let mut shifted = Vec::with_capacity(h0.len());
+        for block in h0 {
+            check_finite(block, "a block of the initial Hamiltonian")?;
+            let (e, v) = eigh(block)?;
+            shifted.push(e);
+            basis.push(v);
+        }
+        let emin = shifted
+            .iter()
+            .flatten()
+            .copied()
+            .fold(f64::INFINITY, f64::min);
+        for energy in shifted.iter_mut().flatten() {
+            *energy -= emin;
+        }
+        let weights: Vec<Vec<f64>> = shifted
+            .iter()
+            .map(|e| e.iter().map(|&x| (-beta * x).exp()).collect())
+            .collect();
+        let z_shift = weights.iter().flatten().sum();
+        Ok(Self {
+            basis,
+            emin,
+            shifted,
+            weights,
+            z_shift,
+        })
+    }
+}
+
+/// A single block-diagonal step: rotate once into the initial eigenbasis,
+/// then propagate the tracked blocks directly by A' = U^dag A U.
+fn evolve_direct(
+    operators: &mut [TrackedOperator],
+    basis: &[DenseMat],
+    step: &[DenseMat],
+    nsteps: usize,
+    stride: usize,
+    history: &mut History,
+) -> Result<(), Error> {
+    let rotated: Vec<DenseMat> = basis
+        .iter()
+        .zip(step)
+        .map(|(v, u)| v.adjoint().matmul(u).matmul(v))
+        .collect();
+    for operator in operators.iter_mut() {
+        for (&(p, q), block) in operator.pattern.iter().zip(&mut operator.blocks) {
+            *block = basis[p].adjoint().matmul(block).matmul(&basis[q]);
+        }
+    }
+    for n in 0..=nsteps {
+        for (op, operator) in operators.iter_mut().enumerate() {
+            for (&(p, q), part) in operator.pattern.iter().zip(&mut operator.blocks) {
+                if n % stride == 0 {
+                    history.store(op, n / stride, p, q, part.clone())?;
+                }
+                if n < nsteps {
+                    *part = rotated[p].adjoint().matmul(part).matmul(&rotated[q]);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Accumulate W_n V and evaluate the tracked operators at recorded times.
+/// The first mixing step switches from separate blocks to the Fock union.
+fn evolve_carrier(
+    layout: &BlockLayout,
+    operators: &[TrackedOperator],
+    basis: Vec<DenseMat>,
+    steps: &StepSequence,
+    stride: usize,
+    history: &mut History,
+) -> Result<(), Error> {
+    let mut carrier = EvolutionCarrier::Diagonal(basis);
+    for n in 0..=steps.which.len() {
+        if n % stride == 0 {
+            match &carrier {
+                EvolutionCarrier::Diagonal(x) => {
+                    for (op, c) in operators.iter().enumerate() {
+                        history.push_blocks(op, n / stride, &c.pattern, &c.blocks, x)?;
+                    }
+                }
+                EvolutionCarrier::Dense(x) => {
+                    let xd = x.adjoint();
+                    for (op, c) in operators.iter().enumerate() {
+                        let whole = c.whole.as_ref().ok_or_else(|| Error::InvalidInput(
+                            "OperatorEvolution: a mixing step needs operators on the Fock union".to_owned(),
+                        ))?;
+                        history.push_dense(op, n / stride, &xd.matmul(whole).matmul(x), layout)?;
+                    }
+                }
+            }
+        }
+        if let Some(&k) = steps.which.get(n) {
+            carrier = carried(&carrier, &steps.distinct[k], layout);
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -656,7 +656,7 @@ mod tests {
     fn blocks_listed_twice_are_rejected() {
         let space = space();
         let block = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
-        let layout = BlockLayout::new(&[block.clone(), block], &space);
+        let layout = fock_layout(&[block.clone(), block], &space);
         assert!(
             matches!(layout, Err(Error::InvalidInput(_))),
             "a block listed twice was accepted"
@@ -852,7 +852,7 @@ mod tests {
         let operators = preparation::operators(&space, &all, &modes).expect("operators");
         let opts = OperatorEvolutionOpts::new(dt, beta);
         let layout =
-            BlockLayout::new(std::slice::from_ref(&BlockBasis::Fock(all)), &space).expect("layout");
+            fock_layout(std::slice::from_ref(&BlockBasis::Fock(all)), &space).expect("layout");
         let material =
             preparation::dense(&m0, operators, nt, |_| Ok(m0.clone()), &layout).expect("material");
         let cumulative = OperatorEvolution::evolve(&layout, material, &modes, &opts, false, 1)

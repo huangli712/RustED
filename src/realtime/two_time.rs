@@ -8,6 +8,7 @@
 //
 
 use fir::complex::Complex;
+
 use fir::linalg::{slice_dotc, slice_norm};
 
 use crate::blocks::{BlockBasis, BlockDecomposition};
@@ -16,8 +17,10 @@ use crate::hilbert::Space;
 use crate::operators::Expr;
 use crate::realtime::two_time_estimate::{RatioMoments, TwoTimeEstimate};
 use crate::realtime::two_time_plan::TwoTimePlan;
-use crate::realtime::two_time_request::{NAME, TwoTimeOpts, TwoTimePair, TwoTimeStart};
+use crate::realtime::two_time_request::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
 use crate::thermal::InitialEnsemble;
+
+use crate::realtime::two_time_request::NAME;
 
 use crate::realtime::state_step::advance;
 use crate::realtime::two_time_start::taken;
@@ -877,6 +880,7 @@ mod tests {
     #[test]
     fn a_different_return_block_must_be_orthogonal_to_the_initial_block() {
         use crate::blocks::Projection;
+
         use crate::operators::constant;
 
         let (space, _) = crate::testing::modes(1);
@@ -1326,9 +1330,10 @@ mod tests {
     /// earlier operator share one propagation of its image per state.
     #[test]
     fn given_amplitudes_and_shared_earlier_operators_are_preserved() {
-        use crate::operators::Coef;
         use std::sync::Arc;
         use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use crate::operators::Coef;
 
         let (space, _) = hubbard(2, 1.0, 4.0, 2.0);
         let basis = BlockBasis::Fock(whole(&space));
@@ -1403,7 +1408,9 @@ mod tests {
     /// the budget. No jump or step operator may be started in either case.
     #[test]
     fn the_budget_precedes_the_thermal_ensemble_and_the_jumps() {
-        use crate::assembly::{Allocations, allocations, forget_allocations};
+        use crate::assembly::Allocations;
+
+        use crate::assembly::{allocations, forget_allocations};
 
         let (space, _) = hubbard(4, 1.0, 4.0, 2.0);
         let blocks = [BlockBasis::Fock(whole(&space))];

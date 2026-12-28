@@ -4,8 +4,9 @@
 // Purpose : propagation paths and peak storage of a two-time evolution
 //
 
-use std::mem::{size_of, size_of_val};
 use std::ptr;
+
+use std::mem::{size_of, size_of_val};
 
 use fir::complex::Complex;
 
@@ -16,11 +17,14 @@ use crate::hilbert::Space;
 use crate::krylov::PropagatorOpts;
 use crate::operators::{Coef, Expr};
 use crate::realtime::two_time_estimate::{RatioMoments, TwoTimeEstimate};
-use crate::realtime::two_time_request::{NAME, TwoTimeOpts, TwoTimePair, TwoTimeStart};
+use crate::realtime::two_time_request::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
 use crate::thermal::InitialEnsemble;
 
+use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
+use crate::realtime::two_time_request::NAME;
+
 use crate::assembly::jump_of;
-use crate::budget::{DENSE_BUDGET, EIGH_COPIES, dense, ensure, uncountable};
+use crate::budget::{dense, ensure, uncountable};
 use crate::realtime::state_step::step_action;
 
 /// One earlier operator, its image block and the paths back to the state.
@@ -39,117 +43,6 @@ pub(super) struct TwoTimePlan<'a> {
     pub(super) initial_budget: usize,
     step_budget: usize,
     opts: TwoTimeOpts,
-}
-
-/// Charge checked byte counts, refusing impossible vector capacities even
-/// with an unlimited caller budget.
-fn remaining(budget: usize, bytes: usize) -> Result<usize, Error> {
-    if bytes > isize::MAX as usize {
-        return Err(uncountable(budget));
-    }
-    ensure(bytes, budget)?;
-    Ok(budget - bytes)
-}
-
-/// One triangular array including the row and pair descriptors.
-fn grid_bytes<T>(recorded: usize, tau: usize, pairs: usize) -> Option<usize> {
-    let width = tau.checked_add(1)?;
-    let triangle = width.checked_mul(tau)? / 2;
-    let count = recorded.checked_mul(width)?.checked_sub(triangle)?;
-    count
-        .checked_mul(size_of::<T>())?
-        .checked_add(recorded.checked_mul(size_of::<Vec<T>>())?)?
-        .checked_add(size_of::<Vec<Vec<T>>>())?
-        .checked_mul(pairs)
-}
-
-/// All samples remain resident. Their propagated histories are needed one
-/// at a time. Charge the complete low-state limit before enumeration.
-fn storage(
-    dim: usize,
-    start: &TwoTimeStart<'_>,
-    pairs: usize,
-    recorded: usize,
-    tau: usize,
-) -> Option<(usize, usize)> {
-    let vector = dim
-        .checked_mul(size_of::<Complex>())?
-        .checked_add(size_of::<Vec<Complex>>())?;
-    let (count, sampled) = match start {
-        TwoTimeStart::Thermal { samples, .. } => (*samples, true),
-        TwoTimeStart::States(list) => (list.len(), false),
-        TwoTimeStart::Low { max_states, .. } => (dim.min(*max_states), false),
-    };
-    let draw = vector.checked_add((1 + usize::from(sampled)) * size_of::<f64>())?;
-    let groups =
-        pairs.checked_mul(size_of::<PropagationGroup>() + size_of::<(usize, BlockTransition)>())?;
-    let resident = count.checked_mul(draw)?.checked_add(groups)?;
-    let mut history = recorded
-        .checked_mul(vector.checked_add(size_of::<f64>())?)?
-        .checked_add(grid_bytes::<TwoTimeEstimate>(recorded, tau, pairs)?)?;
-    if sampled && count > 1 {
-        history = history.checked_add(grid_bytes::<RatioMoments>(recorded, tau, pairs)?)?;
-    }
-    Some((resident, history))
-}
-
-/// The low-state enumerator builds its own Fock action under the dense
-/// limit. Bound its table construction by the term applications, including
-/// conversion buffers, and reserve the deflation vectors beside the solver.
-fn low_workspace(dim: usize, start: &TwoTimeStart<'_>) -> usize {
-    let TwoTimeStart::Low {
-        h0,
-        max_states,
-        eigensolver,
-        ..
-    } = start
-    else {
-        return 0;
-    };
-    let applications = dim.saturating_mul(h0.terms().len());
-    let table = applications
-        .saturating_mul(6 * size_of::<Entry>())
-        .saturating_add(dim.saturating_add(1).saturating_mul(3 * size_of::<usize>()))
-        .min(DENSE_BUDGET);
-    let k = dim.min(eigensolver.max_basis);
-    let known = dim.min(*max_states);
-    table
-        .saturating_add(dense(k, k, EIGH_COPIES + 1))
-        .saturating_add(dense(dim, known.saturating_add(2), 1))
-        .saturating_add(known.saturating_mul(2 * size_of::<Vec<Complex>>() + 4 * size_of::<f64>()))
-}
-
-/// A frozen time-dependent expression owns its terms and their products.
-fn freeze_bytes(expr: &Expr) -> usize {
-    if !expr.terms().iter().any(|t| matches!(t.coef, Coef::Time(_))) {
-        return 0;
-    }
-    expr.terms()
-        .iter()
-        .fold(size_of_val(expr.terms()), |sum, term| {
-            sum.saturating_add(size_of_val(term.ops.as_slice()))
-        })
-}
-
-/// Beside `exp_iht`'s own vector allowance: one input vector, the small
-/// eigensystem and the two sector vectors a projected product needs.
-fn step_overhead(block: &BlockBasis, krylov: usize) -> usize {
-    let dim = block.len();
-    let k = dim.min(krylov);
-    let lifted = match block {
-        BlockBasis::Fock(_) => 0,
-        BlockBasis::Projected(_) => dense(block.sector().len(), 1, 2),
-    };
-    dense(dim, 1, 1)
-        .saturating_add(dense(k, k, EIGH_COPIES + 1))
-        .saturating_add(lifted)
-}
-
-/// Include the five recurrence/output vectors and the output coordinates.
-fn step_workspace(block: &BlockBasis, krylov: usize) -> usize {
-    step_overhead(block, krylov)
-        .saturating_add(dense(block.len(), 1, 5))
-        .saturating_add(dense(krylov.min(block.len()), 1, 1))
 }
 
 impl<'a> TwoTimePlan<'a> {
@@ -284,4 +177,115 @@ impl<'a> TwoTimePlan<'a> {
             },
         ))
     }
+}
+
+/// Charge checked byte counts, refusing impossible vector capacities even
+/// with an unlimited caller budget.
+fn remaining(budget: usize, bytes: usize) -> Result<usize, Error> {
+    if bytes > isize::MAX as usize {
+        return Err(uncountable(budget));
+    }
+    ensure(bytes, budget)?;
+    Ok(budget - bytes)
+}
+
+/// One triangular array including the row and pair descriptors.
+fn grid_bytes<T>(recorded: usize, tau: usize, pairs: usize) -> Option<usize> {
+    let width = tau.checked_add(1)?;
+    let triangle = width.checked_mul(tau)? / 2;
+    let count = recorded.checked_mul(width)?.checked_sub(triangle)?;
+    count
+        .checked_mul(size_of::<T>())?
+        .checked_add(recorded.checked_mul(size_of::<Vec<T>>())?)?
+        .checked_add(size_of::<Vec<Vec<T>>>())?
+        .checked_mul(pairs)
+}
+
+/// All samples remain resident. Their propagated histories are needed one
+/// at a time. Charge the complete low-state limit before enumeration.
+fn storage(
+    dim: usize,
+    start: &TwoTimeStart<'_>,
+    pairs: usize,
+    recorded: usize,
+    tau: usize,
+) -> Option<(usize, usize)> {
+    let vector = dim
+        .checked_mul(size_of::<Complex>())?
+        .checked_add(size_of::<Vec<Complex>>())?;
+    let (count, sampled) = match start {
+        TwoTimeStart::Thermal { samples, .. } => (*samples, true),
+        TwoTimeStart::States(list) => (list.len(), false),
+        TwoTimeStart::Low { max_states, .. } => (dim.min(*max_states), false),
+    };
+    let draw = vector.checked_add((1 + usize::from(sampled)) * size_of::<f64>())?;
+    let groups =
+        pairs.checked_mul(size_of::<PropagationGroup>() + size_of::<(usize, BlockTransition)>())?;
+    let resident = count.checked_mul(draw)?.checked_add(groups)?;
+    let mut history = recorded
+        .checked_mul(vector.checked_add(size_of::<f64>())?)?
+        .checked_add(grid_bytes::<TwoTimeEstimate>(recorded, tau, pairs)?)?;
+    if sampled && count > 1 {
+        history = history.checked_add(grid_bytes::<RatioMoments>(recorded, tau, pairs)?)?;
+    }
+    Some((resident, history))
+}
+
+/// The low-state enumerator builds its own Fock action under the dense
+/// limit. Bound its table construction by the term applications, including
+/// conversion buffers, and reserve the deflation vectors beside the solver.
+fn low_workspace(dim: usize, start: &TwoTimeStart<'_>) -> usize {
+    let TwoTimeStart::Low {
+        h0,
+        max_states,
+        eigensolver,
+        ..
+    } = start
+    else {
+        return 0;
+    };
+    let applications = dim.saturating_mul(h0.terms().len());
+    let table = applications
+        .saturating_mul(6 * size_of::<Entry>())
+        .saturating_add(dim.saturating_add(1).saturating_mul(3 * size_of::<usize>()))
+        .min(DENSE_BUDGET);
+    let k = dim.min(eigensolver.max_basis);
+    let known = dim.min(*max_states);
+    table
+        .saturating_add(dense(k, k, EIGH_COPIES + 1))
+        .saturating_add(dense(dim, known.saturating_add(2), 1))
+        .saturating_add(known.saturating_mul(2 * size_of::<Vec<Complex>>() + 4 * size_of::<f64>()))
+}
+
+/// A frozen time-dependent expression owns its terms and their products.
+fn freeze_bytes(expr: &Expr) -> usize {
+    if !expr.terms().iter().any(|t| matches!(t.coef, Coef::Time(_))) {
+        return 0;
+    }
+    expr.terms()
+        .iter()
+        .fold(size_of_val(expr.terms()), |sum, term| {
+            sum.saturating_add(size_of_val(term.ops.as_slice()))
+        })
+}
+
+/// Beside `exp_iht`'s own vector allowance: one input vector, the small
+/// eigensystem and the two sector vectors a projected product needs.
+fn step_overhead(block: &BlockBasis, krylov: usize) -> usize {
+    let dim = block.len();
+    let k = dim.min(krylov);
+    let lifted = match block {
+        BlockBasis::Fock(_) => 0,
+        BlockBasis::Projected(_) => dense(block.sector().len(), 1, 2),
+    };
+    dense(dim, 1, 1)
+        .saturating_add(dense(k, k, EIGH_COPIES + 1))
+        .saturating_add(lifted)
+}
+
+/// Include the five recurrence/output vectors and the output coordinates.
+fn step_workspace(block: &BlockBasis, krylov: usize) -> usize {
+    step_overhead(block, krylov)
+        .saturating_add(dense(block.len(), 1, 5))
+        .saturating_add(dense(krylov.min(block.len()), 1, 1))
 }

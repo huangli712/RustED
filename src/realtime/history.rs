@@ -5,11 +5,12 @@
 // Purpose : the two-time history of the stored Heisenberg operators
 //           and the bytes it takes
 //
-use crate::dense::MatrixExt;
+
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
 use crate::blocks::BlockLayout;
+use crate::dense::MatrixExt;
 use crate::error::Error;
 
 use crate::budget::{dense, ensure};

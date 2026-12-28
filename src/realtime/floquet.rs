@@ -16,6 +16,7 @@ use crate::operators::Expr;
 use crate::realtime::floquet_spectrum::FloquetSpectrum;
 use crate::realtime::steps::Step;
 
+use crate::realtime::block_layout::fock_layout;
 use crate::realtime::drive::midpoint_steps;
 use crate::realtime::floquet_spectrum::spectrum;
 use crate::realtime::steps::{cumulative, propagator};
@@ -75,7 +76,7 @@ impl<'a> Period<'a> {
         }
         let all = Sector::new(space, &[])?;
         let hamiltonians = midpoint_steps(steps as usize, dt, h);
-        let layout = BlockLayout::new(blocks, space)?;
+        let layout = fock_layout(blocks, space)?;
         Ok(Self {
             space,
             all,

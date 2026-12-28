@@ -83,6 +83,14 @@ impl Step {
     }
 }
 
+/// The distinct propagators in order of discovery, and the index of the
+/// propagator for each step in time order.
+pub(super) struct StepSequence {
+    pub(super) distinct: Vec<Propagator>,
+    pub(super) which: Vec<usize>,
+    pub(super) bytes: usize,
+}
+
 /// The `nsteps` step Hamiltonians of an evolution, produced one at a
 /// time by `step(n)` so that only the distinct ones are kept.
 pub(super) struct Steps<F> {
@@ -91,14 +99,6 @@ pub(super) struct Steps<F> {
 
     /// The step Hamiltonian `step(n)`.
     pub(super) step: F,
-}
-
-/// The distinct propagators in order of discovery, and the index of the
-/// propagator for each step in time order.
-pub(super) struct StepSequence {
-    pub(super) distinct: Vec<Propagator>,
-    pub(super) which: Vec<usize>,
-    pub(super) bytes: usize,
 }
 
 impl<F> Steps<F>
