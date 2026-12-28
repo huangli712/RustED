@@ -367,6 +367,7 @@ mod tests {
     use crate::blocks::{Projection, ProjectionRepr};
     use crate::models::Lattice;
     use crate::symmetry::Translation2D;
+
     use crate::testing::{square, translations};
 
     /// A projection held as the orbits of two translations generates its

@@ -6,6 +6,9 @@
 
 use std::sync::Arc;
 
+use fir::complex::Complex;
+use fir::linalg::DenseMat;
+
 use crate::blocks::{BlockBasis, BlockDecomposition};
 use crate::hilbert::{Sector, Space, State};
 
@@ -86,5 +89,59 @@ impl BlockLayout {
         self.blocks
             .iter()
             .all(|block| matches!(block, BlockBasis::Fock(_)))
+    }
+
+    /// The block `(p, q)` of the matrix `a` on the union between the
+    /// parents of the blocks `p` and `q`: the blocks themselves when
+    /// they are Fock blocks.
+    pub(crate) fn block(&self, a: &DenseMat, p: usize, q: usize) -> DenseMat {
+        let mut out = DenseMat::zeros_shape(self.parents[p].len(), self.parents[q].len());
+        for (i, &row) in self.parents[p].iter().enumerate() {
+            for (j, &col) in self.parents[q].iter().enumerate() {
+                out.set(i, j, a.get(row, col));
+            }
+        }
+        out
+    }
+
+    /// The matrix on the union of the diagonal blocks.
+    pub(crate) fn embed(&self, blocks: &[DenseMat]) -> DenseMat {
+        let mut out = DenseMat::zeros(self.dim());
+        for (rows, block) in self.parents.iter().zip(blocks) {
+            for (i, &row) in rows.iter().enumerate() {
+                for (j, &col) in rows.iter().enumerate() {
+                    out.set(row, col, block.get(i, j));
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether the blocks of `a` between different blocks vanish.
+    pub(crate) fn is_block_diagonal(&self, a: &DenseMat) -> bool {
+        (0..self.len()).all(|p| {
+            (0..self.len()).filter(|q| *q != p).all(|q| {
+                self.block(a, p, q)
+                    .as_slice()
+                    .iter()
+                    .all(|z| *z == Complex::ZERO)
+            })
+        })
+    }
+
+    /// The pairs of blocks `(p, q)` bridged by `a`.
+    pub(crate) fn pattern(&self, a: &DenseMat) -> Vec<(usize, usize)> {
+        (0..self.len())
+            .flat_map(|p| {
+                (0..self.len()).filter_map(move |q| {
+                    let zero = self
+                        .block(a, p, q)
+                        .as_slice()
+                        .iter()
+                        .all(|z| *z == Complex::ZERO);
+                    (!zero).then_some((p, q))
+                })
+            })
+            .collect()
     }
 }

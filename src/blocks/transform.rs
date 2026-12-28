@@ -13,7 +13,7 @@ use fir::linalg::DenseMat;
 use fir::parallel::{available_threads, for_chunks_of, map_items};
 
 use crate::blocks::{
-    BlockBasis, ImageBasis, OrbitBasis, OrbitBasis2D, OrbitTables, Projection, ProjectionRepr,
+    BlockBasis, ImageBasis, OrbitBasis, OrbitBasis2D, OrbitTables, ProjectionRepr,
 };
 use crate::error::Error;
 use crate::hilbert::{Sector, State};
@@ -167,27 +167,6 @@ impl Transform<'_> {
             Transform::Images(basis) => restrict_images(basis, PARALLEL_ROWS, z),
             Transform::Dense(transform) => restrict_transformed(transform, total, PARALLEL_ROWS, z),
         })
-    }
-}
-
-impl Projection {
-    /// Bytes charged for the lookup tables before they are built. The
-    /// dense transform is borrowed, and the marks used to check an
-    /// operator on a structured block are charged by its caller.
-    pub(crate) fn lookup_bytes(&self) -> Option<usize> {
-        let rows = self.from().len();
-        let (per_row, orbits) = match self.kind() {
-            ProjectionRepr::Orbits(basis) => {
-                (3 * size_of::<u32>() + size_of::<i8>(), basis.orbits.len())
-            }
-            ProjectionRepr::Orbits2(basis) => {
-                (size_of::<u32>() + size_of::<Complex>(), basis.orbits.len())
-            }
-            ProjectionRepr::Images(_) => return rows.checked_mul(size_of::<u32>()),
-            ProjectionRepr::Dense(_) | ProjectionRepr::Empty => return Some(0),
-        };
-        rows.checked_mul(per_row)?
-            .checked_add(orbits.checked_mul(size_of::<Vec<u32>>())?)
     }
 }
 
@@ -525,7 +504,9 @@ mod tests {
 
     use fir::rng::Xorshift64;
 
+    use crate::blocks::Projection;
     use crate::hilbert::Sector;
+
     use crate::testing::{random, spin_up_fermions};
 
     #[test]

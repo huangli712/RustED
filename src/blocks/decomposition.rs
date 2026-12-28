@@ -8,9 +8,11 @@ use std::collections::{BTreeMap, HashMap};
 
 use fir::complex::Complex;
 
-use crate::blocks::{BlockBasis, BlockColumns, ProjectionRepr, check_blocks};
+use crate::blocks::{BlockBasis, BlockColumns, ProjectionRepr};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space, State};
+
+use crate::blocks::check_blocks;
 
 /// An orthogonal sum of blocks. Independence between blocks, normalized
 /// basis vectors within a block, and coverage of the whole space are
@@ -154,6 +156,7 @@ mod tests {
     use super::*;
 
     use crate::blocks::{BlockLayout, Parity, Projection};
+
     use crate::testing::{images, three};
 
     #[test]
