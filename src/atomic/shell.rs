@@ -174,6 +174,7 @@ pub fn jj_basis(l: usize, s2: usize) -> Result<DenseMat, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use crate::dense::MatrixExt;
 
     use crate::testing::{deviation, eigenvalues, values_close};

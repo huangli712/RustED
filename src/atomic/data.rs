@@ -317,6 +317,7 @@ fn shells_of(key: &str) -> Result<(Vec<usize>, Vec<usize>), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use crate::error::Error;
 
     /// The table parses whole: every entry is read back, the electrons
