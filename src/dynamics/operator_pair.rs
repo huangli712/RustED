@@ -14,18 +14,18 @@ use crate::operators::Expr;
 use crate::assembly::jump_of;
 use crate::budget::uncountable;
 
-/// The kets of `<n|b ... a|n>` are `a|n>` and `b^dag|n>`. A self-correlation
-/// reuses `a` instead of building a second transition.
-pub(super) struct OperatorPair<'a> {
-    a: &'a Expr,
-    b_dagger: Option<Expr>,
-}
-
 /// The transitions from one source block and their common target, if any.
 pub(super) struct BlockPair<'a> {
     pub(super) jump: BlockTransition<'a>,
     pub(super) cross: Option<BlockTransition<'a>>,
     pub(super) target: Option<usize>,
+}
+
+/// The kets of `<n|b ... a|n>` are `a|n>` and `b^dag|n>`. A self-correlation
+/// reuses `a` instead of building a second transition.
+pub(super) struct OperatorPair<'a> {
+    a: &'a Expr,
+    b_dagger: Option<Expr>,
 }
 
 impl<'a> OperatorPair<'a> {
