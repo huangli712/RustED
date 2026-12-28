@@ -11,7 +11,11 @@ use std::sync::Arc;
 
 use fir::complex::Complex;
 
+use crate::hilbert::{Sector, Space};
+use crate::operators::cache::TransitionTable;
 use crate::operators::{CachedTransitions, Elem};
+
+use crate::operators::normalize::canonical;
 
 /// The coefficient of a term.
 #[derive(Clone)]
@@ -29,6 +33,31 @@ impl Coef {
         match self {
             Coef::Const(z) => *z,
             Coef::Time(f) => f(t),
+        }
+    }
+
+    /// Scale the coefficient by the sign of a fermionic permutation.
+    fn signed(&self, sign: f64) -> Coef {
+        if sign > 0.0 {
+            self.clone()
+        } else {
+            match self {
+                Coef::Const(z) => Coef::Const(-*z),
+                Coef::Time(f) => {
+                    let f = Arc::clone(f);
+                    Coef::Time(Arc::new(move |t| -f(t)))
+                }
+            }
+        }
+    }
+
+    /// The sum of the coefficients of two like terms.
+    fn added(self, other: Coef) -> Coef {
+        match (self, other) {
+            (Coef::Const(x), Coef::Const(y)) => Coef::Const(x + y),
+            (Coef::Const(x), Coef::Time(g)) => Coef::Time(Arc::new(move |t| x + g(t))),
+            (Coef::Time(f), Coef::Const(y)) => Coef::Time(Arc::new(move |t| f(t) + y)),
+            (Coef::Time(f), Coef::Time(g)) => Coef::Time(Arc::new(move |t| f(t) + g(t))),
         }
     }
 }
@@ -136,6 +165,43 @@ impl Expr {
         }
     }
 
+    /// The transition table precomputed for the block `from -> to` of
+    /// `space` at time `t`, when the expression carries one for exactly
+    /// this block.
+    pub(crate) fn cached_transitions(
+        &self,
+        space: &Space,
+        from: &Sector,
+        to: &Sector,
+        t: f64,
+    ) -> Option<&TransitionTable> {
+        self.cache
+            .as_ref()
+            .filter(|cached| cached.matches(space, from, to, t))
+            .map(|cached| cached.table())
+    }
+
+    /// The expression in canonical form: the operators of every term
+    /// grouped by factor, vanishing terms dropped and like terms merged.
+    ///
+    /// Terms naming an unknown factor are left untouched (they are
+    /// reported by `Expr::transitions`).
+    pub fn normalize(&self, space: &Space) -> Expr {
+        let mut merged: Vec<Term> = Vec::new();
+        for term in &self.terms {
+            let Some((ops, sign)) = canonical(space, &term.ops) else {
+                continue;
+            };
+            let coef = term.coef.signed(sign);
+            match merged.iter_mut().find(|other| other.ops == ops) {
+                Some(other) => other.coef = other.coef.clone().added(coef),
+                None => merged.push(Term { coef, ops }),
+            }
+        }
+        merged.retain(|term| !matches!(term.coef, Coef::Const(z) if z == Complex::ZERO));
+        Expr::from_terms(merged)
+    }
+
     /// The Hermitian conjugate expression.
     pub fn dagger(&self) -> Expr {
         Expr::from_terms(self.terms.iter().map(Term::dagger).collect())
@@ -189,7 +255,7 @@ pub fn hermitian_pair(ops: &[Elem], coef: Complex) -> Expr {
 mod tests {
     use super::*;
 
-    use crate::hilbert::{Factor, FactorId, Sector, Space, Spin};
+    use crate::hilbert::{Factor, FactorId, Spin};
 
     /// Add, scale and conjugate combine the terms as expected.
     #[test]

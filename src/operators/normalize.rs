@@ -2,69 +2,17 @@
 // Project : RustED (风荷)
 // File    : src/operators/normalize.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : canonical form of an expression: operators grouped by
-//           factor and like terms merged
+// Purpose : canonical order and fermionic sign of an operator product
 //
 
-use std::sync::Arc;
-
-use fir::complex::Complex;
-
 use crate::hilbert::{Factor, Space};
-use crate::operators::{Coef, Elem, Expr, Term};
-
-impl Expr {
-    /// The expression in canonical form: the operators of every term
-    /// grouped by factor, vanishing terms dropped and like terms merged.
-    ///
-    /// Terms naming an unknown factor are left untouched (they are
-    /// reported by `Expr::transitions`).
-    pub fn normalize(&self, space: &Space) -> Expr {
-        let mut merged: Vec<Term> = Vec::new();
-        for term in self.terms().iter() {
-            let Some(term) = canonical(space, term) else {
-                continue;
-            };
-            match merged.iter_mut().find(|other| other.ops == term.ops) {
-                Some(other) => other.coef = added(other.coef.clone(), term.coef),
-                None => merged.push(term),
-            }
-        }
-        merged.retain(|term| !matches!(term.coef, Coef::Const(z) if z == Complex::ZERO));
-        Expr::from_terms(merged)
-    }
-}
+use crate::operators::Elem;
 
 /// Whether `elem` changes the occupation of a fermionic factor (the
 /// only operators that anticommute).
 fn is_fermionic(space: &Space, elem: &Elem) -> bool {
     matches!(elem, Elem::Annihilate(_) | Elem::Create(_))
         && matches!(space.factor(elem.factor()), Factor::Fermion { .. })
-}
-
-/// Scale `coef` by the sign `sign`.
-fn signed(sign: f64, coef: &Coef) -> Coef {
-    if sign > 0.0 {
-        coef.clone()
-    } else {
-        match coef {
-            Coef::Const(z) => Coef::Const(-*z),
-            Coef::Time(f) => {
-                let f = Arc::clone(f);
-                Coef::Time(Arc::new(move |t| -f(t)))
-            }
-        }
-    }
-}
-
-/// The sum `a + b` of two coefficients.
-fn added(a: Coef, b: Coef) -> Coef {
-    match (a, b) {
-        (Coef::Const(x), Coef::Const(y)) => Coef::Const(x + y),
-        (Coef::Const(x), Coef::Time(g)) => Coef::Time(Arc::new(move |t| x + g(t))),
-        (Coef::Time(f), Coef::Const(y)) => Coef::Time(Arc::new(move |t| f(t) + y)),
-        (Coef::Time(f), Coef::Time(g)) => Coef::Time(Arc::new(move |t| f(t) + g(t))),
-    }
 }
 
 /// Whether a product of operators on one fermionic factor vanishes: an
@@ -108,32 +56,31 @@ fn vanishes(block: &[Elem]) -> bool {
     false
 }
 
-/// The term in canonical form: the operators grouped by factor (the
+/// The product in canonical form: the operators grouped by factor (the
 /// groups in storage order, the operators inside a group in their
 /// original order), the sign of the regrouping of the fermionic ladder
 /// operators, `None` for a term that vanishes.
-fn canonical(space: &Space, term: &Term) -> Option<Term> {
-    if term
-        .ops
+pub(super) fn canonical(space: &Space, product: &[Elem]) -> Option<(Vec<Elem>, f64)> {
+    if product
         .iter()
         .any(|e| e.factor().index() >= space.n_factors())
     {
-        return Some(term.clone());
+        return Some((product.to_vec(), 1.0));
     }
     let mut groups: Vec<Vec<(usize, Elem)>> = vec![Vec::new(); space.n_factors()];
-    for (i, elem) in term.ops.iter().enumerate() {
+    for (i, elem) in product.iter().enumerate() {
         groups[space.slot(elem.factor())].push((i, *elem));
     }
-    let mut position = vec![0; term.ops.len()];
-    let mut ops = Vec::with_capacity(term.ops.len());
+    let mut position = vec![0; product.len()];
+    let mut ops = Vec::with_capacity(product.len());
     let flat: Vec<(usize, Elem)> = groups.iter().flatten().copied().collect();
     for (index, (i, elem)) in flat.into_iter().enumerate() {
         position[i] = index;
         ops.push(elem);
     }
 
-    let ladder: Vec<usize> = (0..term.ops.len())
-        .filter(|i| is_fermionic(space, &term.ops[*i]))
+    let ladder: Vec<usize> = (0..product.len())
+        .filter(|i| is_fermionic(space, &product[*i]))
         .map(|i| position[i])
         .collect();
     let mut sign = 1.0;
@@ -152,19 +99,18 @@ fn canonical(space: &Space, term: &Term) -> Option<Term> {
             }
         }
     }
-    Some(Term {
-        coef: signed(sign, &term.coef),
-        ops,
-    })
+    Some((ops, sign))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    use fir::complex::Complex;
     use fir::rng::{Rng, Xorshift64};
 
     use crate::hilbert::{Charge, FactorId, Sector, Spin};
+    use crate::operators::{Expr, Term};
 
     /// Two fermions, a boson with three levels and a spin 1/2.
     fn mixed() -> (Space, Vec<FactorId>) {
