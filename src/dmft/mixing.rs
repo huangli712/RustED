@@ -9,8 +9,6 @@
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use fir::math::nan_max;
-
 use crate::dense::MatrixExt;
 
 use crate::dense::{eigh, spectral_solve};
@@ -65,22 +63,6 @@ impl Mixer {
     }
 }
 
-/// `max |a - b| / (1 + |b|)` over the matrices, not a number when
-/// one of the changes is.
-pub(super) fn distance(a: &[DenseMat], b: &[DenseMat]) -> f64 {
-    let mut largest = 0.0f64;
-    for (x, y) in a.iter().zip(b) {
-        for i in 0..x.nrows() {
-            for j in 0..x.ncols() {
-                let change = (x.get(i, j) - y.get(i, j)).abs() / (1.0 + y.get(i, j).abs());
-                // a change that is not a number is kept, `max` would drop it
-                largest = nan_max(largest, change);
-            }
-        }
-    }
-    largest
-}
-
 /// The difference `a - b` of two fields of the Matsubara axis.
 fn difference(a: &[DenseMat], b: &[DenseMat]) -> Vec<DenseMat> {
     a.iter().zip(b).map(|(x, y)| x.sub(y)).collect()
@@ -104,7 +86,7 @@ fn dot(a: &[DenseMat], b: &[DenseMat]) -> f64 {
 /// with its eigenvalues below `1e-8` times the largest one left out,
 /// so that a history of nearly parallel changes stays harmless. `None`
 /// without an eigenvalue to keep.
-pub(super) fn least_squares(a: &[Vec<f64>], b: &[f64]) -> Option<Vec<f64>> {
+fn least_squares(a: &[Vec<f64>], b: &[f64]) -> Option<Vec<f64>> {
     let n = b.len();
     let mut gram = DenseMat::zeros_shape(n, n);
     for (i, row) in a.iter().enumerate() {
@@ -222,5 +204,19 @@ mod tests {
         mixer.next(field(0.0), &field(1.0), 0.5, 0);
         let second = mixer.next(field(0.5), &field(1.0), 0.5, 0);
         assert_eq!(value(&second), 0.75);
+    }
+
+    /// The pseudo-inverse of the Gram matrix of parallel changes keeps
+    /// the one direction and leaves the other out; a matrix without an
+    /// eigenvalue to keep has no solution, the mixing stays linear.
+    #[test]
+    fn a_history_of_parallel_changes_stays_harmless() {
+        let parallel = vec![vec![1.0, 1.0], vec![1.0, 1.0]];
+        let coefficients = least_squares(&parallel, &[2.0, 2.0]).expect("a direction");
+        assert!(
+            coefficients.iter().all(|c| (c - 1.0).abs() < 1e-12),
+            "{coefficients:?}"
+        );
+        assert!(least_squares(&[vec![0.0]], &[1.0]).is_none());
     }
 }

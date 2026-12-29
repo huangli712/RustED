@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/dmft/iteration.rs
+// File    : src/dmft/history.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the steps, history and settings of the dynamical mean-field loop
 //
@@ -71,22 +71,15 @@ pub struct DmftOpts {
     pub memory: usize,
 }
 
-impl DmftOpts {
+impl Default for DmftOpts {
     /// The default settings: `200` iterations, the tolerance `1e-10`,
     /// no mixing.
-    pub fn new() -> DmftOpts {
+    fn default() -> DmftOpts {
         DmftOpts {
             max_iter: 200,
             tolerance: 1e-10,
             mixing: 1.0,
             memory: 0,
         }
-    }
-}
-
-impl Default for DmftOpts {
-    /// The default settings.
-    fn default() -> DmftOpts {
-        DmftOpts::new()
     }
 }

@@ -7,13 +7,13 @@
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
+use fir::math::nan_max;
 
-use crate::dmft::iteration::{DmftHistory, DmftOpts, DmftStep};
+use crate::dmft::history::{DmftHistory, DmftOpts, DmftStep};
 use crate::dmft::mixing::Mixer;
 use crate::error::Error;
 use crate::impurity::{BathMethod, ImpurityInput, ImpuritySolver};
 
-use crate::dmft::mixing::distance;
 use crate::impurity::check_matrices;
 
 /// The Green's function of the Bethe lattice of the half bandwidth
@@ -99,7 +99,7 @@ pub fn bethe_dmft(
         };
         let solved = solver.solve(&trial)?;
         let bath_residual = solved.validate(&trial)?;
-        let candidate_delta = weiss(&solved.g_iw, t);
+        let candidate_delta = candidate_delta(&solved.g_iw, t);
         check_matrices("bethe_dmft: candidate Delta", &candidate_delta, n, order)?;
         if fixed {
             delta = solved.bath.matsubara(&trial)?;
@@ -138,11 +138,27 @@ pub fn bethe_dmft(
     Ok(DmftHistory { steps, converged })
 }
 
-/// The Weiss field `t^2 G`.
-pub(super) fn weiss(g: &[DenseMat], t: f64) -> Vec<DenseMat> {
+/// The Weiss field `t^2 G`, the candidate of the step.
+fn candidate_delta(g: &[DenseMat], t: f64) -> Vec<DenseMat> {
     g.iter()
         .map(|matrix| matrix.scaled(Complex::from(t * t)))
         .collect()
+}
+
+/// `max |a - b| / (1 + |b|)` over the matrices, not a number when
+/// one of the changes is.
+fn distance(a: &[DenseMat], b: &[DenseMat]) -> f64 {
+    let mut largest = 0.0f64;
+    for (x, y) in a.iter().zip(b) {
+        for i in 0..x.nrows() {
+            for j in 0..x.ncols() {
+                let change = (x.get(i, j) - y.get(i, j)).abs() / (1.0 + y.get(i, j).abs());
+                // a change that is not a number is kept, `max` would drop it
+                largest = nan_max(largest, change);
+            }
+        }
+    }
+    largest
 }
 
 #[cfg(test)]
@@ -152,14 +168,13 @@ mod tests {
     use fir::math::iomega;
 
     use crate::dense::MatrixExt;
-    use crate::dmft::iteration::DmftOpts;
     use crate::hilbert::{Factor, FactorId, Space, Spin};
     use crate::impurity::{
         FullSpectrumSolver, ImpurityBath, ImpurityOutput, LowEnergyReport, LowEnergySolver,
     };
     use crate::operators::{Elem, Expr};
+    use crate::testing::{modes, none};
 
-    use crate::dmft::mixing::least_squares;
     use crate::impurity::dyson;
     use crate::operators::constant;
 
@@ -219,15 +234,34 @@ mod tests {
     /// One spinless mode and the vanishing Weiss field at `n` Matsubara
     /// indices.
     fn start(n: usize) -> (Space, Vec<FactorId>, Vec<DenseMat>) {
-        let space = Space::new(vec![Factor::Fermion {
-            site: 0,
-            orbital: 0,
-            spin: Spin::Up,
-        }])
-        .expect("space");
-        let ids = vec![FactorId::new(0)];
-        let delta = vec![DenseMat::zeros_shape(1, 1); n];
-        (space, ids, delta)
+        let (space, ids) = modes(1);
+        (space, ids, none(1, n))
+    }
+
+    /// The input of the impurity `modes` of the `space` with the Weiss
+    /// field `delta`, otherwise bare: no imaginary-time data, no bath
+    /// grid, `beta = 1`, `mu = 0`, no interaction, a grid fit and no
+    /// real axis.
+    fn input<'a>(
+        space: &'a Space,
+        modes: &'a [FactorId],
+        delta: &'a [DenseMat],
+    ) -> ImpurityInput<'a> {
+        ImpurityInput {
+            space,
+            modes,
+            delta_iw: delta,
+            delta_tau: &[],
+            taus: &[],
+            grid: &[],
+            beta: 1.0,
+            mu: 0.0,
+            h_int: Expr::default(),
+            ensemble: &[],
+            bath: BathMethod::Grid,
+            omega: &[],
+            eta: 0.0,
+        }
     }
 
     /// The settings of a loop: `memory` earlier iterations remembered.
@@ -264,22 +298,14 @@ mod tests {
     /// A level at 1 cannot be fitted exactly on a grid containing only 0.
     /// Dyson must use the fit, whereas mixing must use the target data.
     fn check_inexact_fit(weight: DenseMat) {
-        let (space, ids) = crate::testing::modes(2);
+        let (space, ids) = modes(2);
         let target = [weight.scaled(Complex::ONE / Complex::new(-1.0, 1.0))];
         let input = ImpurityInput {
-            space: &space,
-            modes: &ids,
-            delta_iw: &target,
-            delta_tau: &[],
-            taus: &[],
             grid: &[0.0],
             beta: std::f64::consts::PI,
-            mu: 0.0,
-            h_int: Expr::default(),
-            ensemble: &[],
-            bath: BathMethod::Grid,
             omega: &[0.4],
             eta: 0.25,
+            ..input(&space, &ids, &target)
         };
         let solved = FullSpectrumSolver
             .solve(&input)
@@ -335,21 +361,7 @@ mod tests {
 
     fn reject_altered_answer(alter: fn(&mut ImpurityOutput)) {
         let (space, ids, delta) = start(1);
-        let input = ImpurityInput {
-            space: &space,
-            modes: &ids,
-            delta_iw: &delta,
-            delta_tau: &[],
-            taus: &[],
-            grid: &[],
-            beta: 1.0,
-            mu: 0.0,
-            h_int: Expr::default(),
-            ensemble: &[],
-            bath: BathMethod::Grid,
-            omega: &[],
-            eta: 0.0,
-        };
+        let input = input(&space, &ids, &delta);
         let result = bethe_dmft(&input, 1.0, &Altered(alter), &DmftOpts::default());
         assert!(matches!(result, Err(Error::InvalidInput(_))), "{result:?}");
     }
@@ -414,19 +426,9 @@ mod tests {
     fn each_step_keeps_its_low_energy_report() {
         let (space, ids, delta) = start(1);
         let input = ImpurityInput {
-            space: &space,
-            modes: &ids,
-            delta_iw: &delta,
-            delta_tau: &[],
-            taus: &[],
             grid: &[0.0],
             beta: std::f64::consts::PI,
-            mu: 0.0,
-            h_int: Expr::default(),
-            ensemble: &[],
-            bath: BathMethod::Grid,
-            omega: &[],
-            eta: 0.0,
+            ..input(&space, &ids, &delta)
         };
         let opts = DmftOpts {
             max_iter: 2,
@@ -447,21 +449,7 @@ mod tests {
     fn a_non_finite_change_of_two_finite_fields_is_rejected() {
         let (space, ids, mut delta) = start(1);
         delta[0].set(0, 0, Complex::from(f64::MAX));
-        let input = ImpurityInput {
-            space: &space,
-            modes: &ids,
-            delta_iw: &delta,
-            delta_tau: &[],
-            taus: &[],
-            grid: &[],
-            beta: 1.0,
-            mu: 0.0,
-            h_int: Expr::default(),
-            ensemble: &[],
-            bath: BathMethod::Grid,
-            omega: &[],
-            eta: 0.0,
-        };
+        let input = input(&space, &ids, &delta);
         let solver = Echo(vec![DenseMat::from_real(1, 1, &[-f64::MAX])]);
         let opts = DmftOpts {
             max_iter: 1,
@@ -478,19 +466,10 @@ mod tests {
         let (t, mu, beta, n) = (1.0, 0.3, 10.0, 16);
         let (space, ids, delta) = start(n);
         let input = ImpurityInput {
-            omega: &[],
-            eta: 0.0,
-            bath: BathMethod::Grid,
-            space: &space,
-            modes: &ids,
-            delta_iw: &delta,
-            delta_tau: &[],
-            taus: &[],
-            grid: &[],
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            ensemble: &[],
+            ..input(&space, &ids, &delta)
         };
         let opts = DmftOpts {
             max_iter: 3,
@@ -526,26 +505,18 @@ mod tests {
         let levels = [vec![(-1.0, 0.5), (1.0, 0.5)], vec![(-1.0, 0.5), (1.0, 0.5)]];
         let delta = vec![DenseMat::zeros_shape(2, 2); n];
         let input = ImpurityInput {
-            omega: &[],
-            eta: 0.0,
-            bath: BathMethod::Star(&levels),
-            space: &space,
-            modes: &ids,
-            delta_iw: &delta,
-            delta_tau: &[],
-            taus: &[],
-            grid: &[],
             beta,
             mu,
             h_int: Expr::new(
                 Complex::from(u),
                 vec![Elem::Number(ids[0]), Elem::Number(ids[1])],
             ),
-            ensemble: &[],
+            bath: BathMethod::Star(&levels),
+            ..input(&space, &ids, &delta)
         };
         let opts = DmftOpts {
             max_iter: 20,
-            ..DmftOpts::new()
+            ..DmftOpts::default()
         };
         let history = bethe_dmft(&input, t, &FullSpectrumSolver, &opts).expect("loop");
         assert_eq!(history.steps.len(), 1);
@@ -581,19 +552,10 @@ mod tests {
         let (t, mu, beta, n) = (1.0, 0.3, 10.0, 8);
         let (space, ids, delta) = start(n);
         let input = ImpurityInput {
-            omega: &[],
-            eta: 0.0,
-            bath: BathMethod::Grid,
-            space: &space,
-            modes: &ids,
-            delta_iw: &delta,
-            delta_tau: &[],
-            taus: &[],
-            grid: &[],
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            ensemble: &[],
+            ..input(&space, &ids, &delta)
         };
         let opts = DmftOpts::default();
         let empty = bethe_dmft(&input, t, &Echo(Vec::new()), &opts);
@@ -615,19 +577,10 @@ mod tests {
         let (t, mu, beta, n) = (1e200, 0.3, 10.0, 8);
         let (space, ids, delta) = start(n);
         let input = ImpurityInput {
-            omega: &[],
-            eta: 0.0,
-            bath: BathMethod::Grid,
-            space: &space,
-            modes: &ids,
-            delta_iw: &delta,
-            delta_tau: &[],
-            taus: &[],
-            grid: &[],
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            ensemble: &[],
+            ..input(&space, &ids, &delta)
         };
         let zero = vec![DenseMat::zeros_shape(1, 1); n];
         let found = bethe_dmft(&input, t, &Echo(zero), &DmftOpts::default());
@@ -654,19 +607,12 @@ mod tests {
         let (space, ids, delta) = start(n);
         let tau = vec![DenseMat::zeros_shape(1, 1); 4];
         let input = ImpurityInput {
-            omega: &[],
-            eta: 0.0,
-            bath: BathMethod::Grid,
-            space: &space,
-            modes: &ids,
-            delta_iw: &delta,
             delta_tau: &tau,
             taus: &[1.0, 2.0, 3.0, 4.0],
-            grid: &[],
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            ensemble: &[],
+            ..input(&space, &ids, &delta)
         };
         let err = bethe_dmft(&input, t, &NonInteracting, &DmftOpts::default())
             .expect_err("imaginary time");
@@ -680,19 +626,10 @@ mod tests {
         let (t, mu, beta, n) = (1.0, 0.3, 10.0, 8);
         let (space, ids, delta) = start(n);
         let input = ImpurityInput {
-            omega: &[],
-            eta: 0.0,
-            bath: BathMethod::Grid,
-            space: &space,
-            modes: &ids,
-            delta_iw: &delta,
-            delta_tau: &[],
-            taus: &[],
-            grid: &[],
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            ensemble: &[],
+            ..input(&space, &ids, &delta)
         };
         let opts = DmftOpts::default();
         assert!(matches!(
@@ -728,23 +665,14 @@ mod tests {
         let (t, mu, beta, n) = (1.0, 0.3, 10.0, 4);
         let (space, ids, delta) = start(n);
         let input = ImpurityInput {
-            omega: &[],
-            eta: 0.0,
-            bath: BathMethod::Grid,
-            space: &space,
-            modes: &ids,
-            delta_iw: &delta,
-            delta_tau: &[],
-            taus: &[],
-            grid: &[],
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            ensemble: &[],
+            ..input(&space, &ids, &delta)
         };
         let opts = DmftOpts {
             max_iter: 2,
-            ..DmftOpts::new()
+            ..DmftOpts::default()
         };
         let history = bethe_dmft(&input, t, &NonInteracting, &opts).expect("loop");
         assert_eq!(history.steps.len(), 2);
@@ -758,19 +686,10 @@ mod tests {
         let (t, mu, beta, n) = (1.0, 0.3, 10.0, 64);
         let (space, ids, delta) = start(n);
         let input = ImpurityInput {
-            omega: &[],
-            eta: 0.0,
-            bath: BathMethod::Grid,
-            space: &space,
-            modes: &ids,
-            delta_iw: &delta,
-            delta_tau: &[],
-            taus: &[],
-            grid: &[],
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            ensemble: &[],
+            ..input(&space, &ids, &delta)
         };
         let history = bethe_dmft(&input, t, &NonInteracting, &DmftOpts::default()).expect("loop");
         assert!(history.converged);
@@ -878,26 +797,16 @@ mod tests {
     /// The Broyden mixing reaches the fixed point of the loop in fewer
     /// iterations than the linear mixing of the same weight, the same
     /// Weiss field at the end: the Bethe lattice without interaction,
-    /// a smooth map. A history without a usable direction falls back on
-    /// the linear mixing.
+    /// a smooth map.
     #[test]
     fn the_broyden_mixing_takes_fewer_iterations() {
         let (t, mu, beta, n) = (1.0, 0.3, 10.0, 64);
         let (space, ids, delta) = start(n);
         let input = ImpurityInput {
-            omega: &[],
-            eta: 0.0,
-            bath: BathMethod::Grid,
-            space: &space,
-            modes: &ids,
-            delta_iw: &delta,
-            delta_tau: &[],
-            taus: &[],
-            grid: &[],
             beta,
             mu,
             h_int: constant(Complex::ZERO),
-            ensemble: &[],
+            ..input(&space, &ids, &delta)
         };
         for (mixing, memory) in [(1.0, 5), (0.5, 5), (0.2, 5)] {
             let linear = bethe_dmft(&input, t, &NonInteracting, &settings(mixing, 0))
@@ -918,14 +827,5 @@ mod tests {
             );
             assert!(agrees(&mixed.candidate_delta, &plain.candidate_delta, 1e-9));
         }
-        // the pseudo-inverse of a Gram matrix of parallel changes keeps
-        // the one direction and leaves the other out
-        let parallel = vec![vec![1.0, 1.0], vec![1.0, 1.0]];
-        let coefficients = least_squares(&parallel, &[2.0, 2.0]).expect("a direction");
-        assert!(
-            coefficients.iter().all(|c| (c - 1.0).abs() < 1e-12),
-            "{coefficients:?}"
-        );
-        assert!(least_squares(&[vec![0.0]], &[1.0]).is_none());
     }
 }
