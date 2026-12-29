@@ -11,8 +11,6 @@ use fir::complex::Complex;
 use crate::error::Error;
 use crate::hilbert::{Factor, Space, State};
 use crate::operators::{Elem, Expr};
-#[cfg(test)]
-use crate::testing::{Stage, note};
 
 /// An elementary operator with the bit offset and the parameters of its
 /// factor resolved once: the same arithmetic as `apply_elem`, the
@@ -291,8 +289,6 @@ pub(super) fn compile(space: &Space, expr: &Expr, t: f64) -> Result<Vec<Compiled
         }
     }
     let mut compiled = Vec::with_capacity(expr.terms().len());
-    #[cfg(test)]
-    note(Stage::Compilation);
     for term in expr.terms().iter() {
         let coef = term.coef.at(t);
         if !coef.is_finite() {
