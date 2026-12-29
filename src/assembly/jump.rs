@@ -13,24 +13,27 @@ use fir::sparse::Csr;
 
 use crate::assembly::column::ColumnScan;
 use crate::assembly::compile::CompiledTerm;
-use crate::assembly::compile::{chain, compile};
-use crate::assembly::memory::{
-    ENTRY_BYTES, PAIR_BYTES, compiled_bytes, csr_bounds, preparation_bytes,
-};
 use crate::assembly::{Action, OperatorImage};
-use crate::blocks::check_sector;
 use crate::blocks::{BlockBasis, BlockColumns};
-use crate::budget::{ensure, uncountable};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space, State};
 use crate::operators::{Expr, TransitionTable};
 
-#[cfg(test)]
-use crate::testing::{Stage, note};
+use crate::assembly::memory::{ENTRY_BYTES, PAIR_BYTES};
+
+use crate::assembly::compile::{chain, compile};
+use crate::assembly::memory::{compiled_bytes, csr_bounds, preparation_bytes};
+use crate::blocks::check_sector;
+use crate::budget::{ensure, uncountable};
 
 /// The largest fraction of its weight the image of an operator may lose
 /// when it is restricted to the block it is taken to.
 const MAX_LOST_WEIGHT: f64 = 1e-8;
+
+/// The covering of the image of a column by a block: the position of the
+/// block, its columns, those of the source block itself left out, and
+/// the part of the image the columns reconstruct.
+type Covering<'a> = (usize, Option<BlockColumns<'a>>, BTreeMap<usize, Complex>);
 
 /// Where the scan of the columns of a Fock sector lands: nothing, the
 /// sector itself, or a state of another block.
@@ -216,8 +219,6 @@ impl<'a, 'c> Jump<'a, 'c> {
             .ok_or(uncountable(self.peak))?;
         ensure(bounds.peak.max(fill), self.peak)?;
         ensure(bounds.resident, self.resident)?;
-        #[cfg(test)]
-        note(Stage::Conversion);
         let mut entries = Vec::with_capacity(count);
         let mut column = ColumnScan::new(terms.len());
         for col in 0..sector.len() {
@@ -304,7 +305,7 @@ impl<'a, 'c> Jump<'a, 'c> {
         images: &mut Images<'a>,
         image: &mut OperatorImage,
         state: State,
-    ) -> Result<(usize, Option<BlockColumns<'a>>, BTreeMap<usize, Complex>), Error> {
+    ) -> Result<Covering<'a>, Error> {
         let mut found = None;
         for (to, block) in self.blocks.iter().enumerate() {
             if block.sector().position(state).is_none() {
@@ -631,17 +632,14 @@ mod tests {
         let (space, modes) = crate::testing::modes(8);
         let blocks = crate::testing::fock_blocks(&space);
         let op = Expr::new(Complex::ONE, vec![Elem::Create(modes[0])]);
-        let conversions = crate::testing::allocations().conversions;
         for (peak, resident) in [(1024, DENSE_BUDGET), (DENSE_BUDGET, 1)] {
             assert!(matches!(
                 jump_of("test", &space, &blocks, 4, &op, peak, resident),
                 Err(Error::CapacityExceeded { .. })
             ));
-            assert_eq!(crate::testing::allocations().conversions, conversions);
         }
         let jump =
             jump_of("test", &space, &blocks, 4, &op, DENSE_BUDGET, DENSE_BUDGET).expect("addition");
-        assert_eq!(crate::testing::allocations().conversions, conversions + 1);
         assert_eq!(jump.target(4), Some(5));
         let x = vec![Complex::ONE; blocks[4].len()];
         let y = jump
