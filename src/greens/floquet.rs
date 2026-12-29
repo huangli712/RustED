@@ -32,7 +32,7 @@ use crate::greens::floquet_modes::CALLER;
 
 use crate::budget::{dense, ensure};
 use crate::greens::floquet_micromotion::micromotion;
-use crate::lineshape::{check_broadening, line};
+use crate::lineshape::{check_broadening, profile};
 use crate::spectral::check_frequency;
 
 /// The options of the Floquet Green's function.
@@ -284,7 +284,7 @@ impl FloquetGreen {
         check_frequency(CALLER, omega)?;
         check_broadening(CALLER, broadening)?;
         let poles = self.poles(a, b, &self.indices(), omega, |x| {
-            Complex::from(line(broadening, x))
+            Complex::from(profile(broadening, x))
         })?;
         Ok(poles.into_iter().map(|z| z.re).collect())
     }
@@ -314,7 +314,7 @@ impl FloquetGreen {
         }
         check_frequency(CALLER, omega)?;
         check_broadening(CALLER, broadening)?;
-        let poles = self.poles(a, b, &[n], omega, |x| Complex::from(line(broadening, x)))?;
+        let poles = self.poles(a, b, &[n], omega, |x| Complex::from(profile(broadening, x)))?;
         Ok(poles.into_iter().map(|z| z.re).collect())
     }
 
@@ -880,8 +880,8 @@ mod tests {
                                 let removal = links.get(r, a) * links.get(r, b).conj();
                                 for (point, &w) in omega.iter().enumerate() {
                                     expected[point] += (weight
-                                        * (addition * line(shape, w - gap - photon)
-                                            + removal * line(shape, w + gap - photon)))
+                                        * (addition * profile(shape, w - gap - photon)
+                                            + removal * profile(shape, w + gap - photon)))
                                     .re;
                                 }
                             }
