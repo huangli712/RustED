@@ -7,7 +7,7 @@
 
 mod action;
 mod apply;
-pub(crate) mod builder;
+mod builder;
 mod carried;
 mod column;
 mod compile;
@@ -33,6 +33,7 @@ pub(crate) use jump::BlockTransition;
 
 pub(crate) use image::MAX_IMAGE_RESIDUAL;
 
+pub(crate) use builder::build;
 pub(crate) use column::visit_transitions;
 pub(crate) use image::relative_residual;
 pub(crate) use jump::jump_of;
