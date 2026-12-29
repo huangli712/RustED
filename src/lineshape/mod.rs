@@ -6,10 +6,9 @@
 //           the Voigt profile
 //
 
-mod broaden;
+mod broadening;
 mod faddeeva;
 
-pub use broaden::{Broadening, LineWidth};
+pub use broadening::Broadening;
 
-pub(crate) use broaden::{check_broadening, line};
-use faddeeva::faddeeva;
+pub(crate) use broadening::{check_broadening, profile};
