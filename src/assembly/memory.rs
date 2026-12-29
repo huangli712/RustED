@@ -13,6 +13,13 @@ use crate::assembly::merge::Outside;
 use crate::error::Error;
 use crate::operators::{Entry, Expr};
 
+/// The bytes of one entry of a transition table while it is converted:
+/// its row, its column and its value.
+pub(super) const ENTRY_BYTES: usize = size_of::<(usize, usize, Complex)>();
+
+/// The bytes of one entry of a converted table, its column and its value.
+pub(super) const PAIR_BYTES: usize = size_of::<usize>() + size_of::<Complex>();
+
 /// The bytes a candidate allocates at its peak and holds once built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct StorageBounds {
@@ -37,12 +44,19 @@ impl StorageBounds {
     }
 }
 
-/// The bytes of one entry of a transition table while it is converted:
-/// its row, its column and its value.
-pub(super) const ENTRY_BYTES: usize = size_of::<(usize, usize, Complex)>();
+/// The bytes held before the columns are counted: the compiled terms,
+/// one workspace of their columns, and their sum.
+#[derive(Clone, Copy)]
+pub(super) struct Preparation {
+    /// The compiled terms.
+    pub(super) terms: usize,
 
-/// The bytes of one entry of a converted table, its column and its value.
-pub(super) const PAIR_BYTES: usize = size_of::<usize>() + size_of::<Complex>();
+    /// One workspace of the columns.
+    pub(super) workspace: usize,
+
+    /// Their sum.
+    pub(super) total: usize,
+}
 
 /// The bounds of the conversion of a table of `n` entries on `dim` rows
 /// whose longest row holds at most `longest` entries, by `size_of`: the
@@ -151,20 +165,6 @@ pub(super) fn workspace_bytes(terms: usize) -> Option<usize> {
     (size_of::<Entry>() + size_of::<Outside>())
         .checked_mul(3)?
         .checked_mul(terms)
-}
-
-/// The bytes held before the columns are counted: the compiled terms,
-/// one workspace of their columns, and their sum.
-#[derive(Clone, Copy)]
-pub(super) struct Preparation {
-    /// The compiled terms.
-    pub(super) terms: usize,
-
-    /// One workspace of the columns.
-    pub(super) workspace: usize,
-
-    /// Their sum.
-    pub(super) total: usize,
 }
 
 /// The bytes of the compiled terms of `expr` and of one workspace of

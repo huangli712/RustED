@@ -9,15 +9,17 @@
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
+use crate::error::Error;
+use crate::hilbert::{Factor, Sector, Space, State};
+use crate::operators::{Elem, Entry, Expr, Term};
+
+use crate::dense::HERMITICITY_TOLERANCE;
+
 use crate::assembly::apply_term;
 use crate::assembly::merge::merge;
 use crate::blocks::check_sector;
-use crate::dense::HERMITICITY_TOLERANCE;
 use crate::dense::hermiticity;
-use crate::error::Error;
 use crate::hilbert::occupation;
-use crate::hilbert::{Factor, Sector, Space, State};
-use crate::operators::{Elem, Entry, Expr, Term};
 
 impl Expr {
     /// The operator expression of the Hermitian block `a` of a sector:
