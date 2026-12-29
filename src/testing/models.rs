@@ -411,11 +411,11 @@ pub(crate) fn ion() -> (Space, Expr, Transition) {
             l: 2,
             f: vec![6.0, 5.0, 3.5],
         }],
-        inter: vec![],
+        pairs: vec![],
     };
     let coulomb = coulomb_expr(
         &space,
-        &CoulombTensor::from_shells(&shells).expect("tensor"),
+        &CoulombTensor::from_slater(&shells).expect("tensor"),
         &valence,
     )
     .expect("coulomb");
