@@ -212,7 +212,7 @@ mod tests {
     use fir::math::max_abs_diff_real;
     use fir::toml::parse;
 
-    use crate::atomic::{CoulombTensor, InterShell, SlaterShell, SlaterShells};
+    use crate::atomic::{CoulombTensor, ShellPair, SlaterShell, SlaterShells};
     use crate::blocks::BlockBasis;
     use crate::diagonalization::{BlockSpectrum, DiagonalizationOpts, Diagonalized};
     use crate::hilbert::{Factor, FactorId, Sector, Space, Spin};
@@ -289,7 +289,7 @@ mod tests {
                     f: vec![4.0, 2.0],
                 },
             ],
-            inter: vec![InterShell {
+            pairs: vec![ShellPair {
                 a: 0,
                 b: 1,
                 f: vec![1.5],
@@ -306,7 +306,7 @@ mod tests {
         };
         let h = coulomb_expr(
             &space,
-            &CoulombTensor::from_shells(&shells).expect("tensor"),
+            &CoulombTensor::from_slater(&shells).expect("tensor"),
             &ids,
         )
         .expect("Coulomb")

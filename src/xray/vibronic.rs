@@ -246,11 +246,11 @@ mod tests {
                 l: 1,
                 f: vec![4.0, 2.0],
             }],
-            inter: vec![],
+            pairs: vec![],
         };
         let h = coulomb_expr(
             space,
-            &CoulombTensor::from_shells(&shells).expect("tensor"),
+            &CoulombTensor::from_slater(&shells).expect("tensor"),
             &ids,
         )
         .expect("coulomb")
