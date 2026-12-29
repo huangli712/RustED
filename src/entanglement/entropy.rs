@@ -116,9 +116,8 @@ mod tests {
 
     use crate::diagonalization::{diagonalize, diagonalize_lowest};
     use crate::entanglement::reduced::{reduced_ensemble, reduced_pure_state};
-    use crate::entanglement::testing::{agree, column};
     use crate::models::{heisenberg_lattice, hubbard_dimer};
-    use crate::testing::spin_up_fermions;
+    use crate::testing::{column_matrix, matrices_close, spin_up_fermions};
 
     /// The position of the lowest eigenvalue of the `block`.
     fn ground(block: &BlockSpectrum) -> usize {
@@ -146,7 +145,7 @@ mod tests {
             )
             .expect("diagonalize");
             let block = &diagonalized.blocks()[0];
-            let psi = column(&block.evecs, ground(block));
+            let psi = column_matrix(&block.evecs, ground(block));
             let system = [model.mode(0, Spin::Up), model.mode(0, Spin::Down)];
             let rho = reduced_ensemble(&model.space, &system, &[(1.0, &block.basis, &psi)])
                 .expect("reduction");
@@ -279,7 +278,7 @@ mod tests {
         )
         .expect("diagonalize");
         let block = &diagonalized.blocks()[0];
-        let psi = column(&block.evecs, ground(block));
+        let psi = column_matrix(&block.evecs, ground(block));
         let system = [model.mode(0, Spin::Up), model.mode(0, Spin::Down)];
         let rho = reduced_ensemble(&model.space, &system, &[(1.0, &block.basis, &psi)])
             .expect("reduction");
@@ -375,7 +374,10 @@ mod tests {
             d.set(i, i, Complex::from(*value));
         }
         let back = vectors.matmul(&d).matmul(&vectors.adjoint());
-        assert!(agree(&back, &rho, 1e-13), "the matrix is not rebuilt");
+        assert!(
+            matrices_close(&back, &rho, 1e-13),
+            "the matrix is not rebuilt"
+        );
         let found = von_neumann_entropy(&rho).expect("the entropy");
         assert!((found - 1.2796494536579166).abs() < 1e-12, "{found}");
     }

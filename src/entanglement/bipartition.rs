@@ -52,32 +52,32 @@ impl Bipartition {
     /// the order of their bits whatever the order of `system`.
     ///
     /// # Errors
-    /// Returns `Error::InvalidInput` without a factor in the system or
-    /// with a factor outside the space.
-    pub(super) fn new(space: &Space, system: &[FactorId]) -> Result<Bipartition, Error> {
+    /// Returns `Error::InvalidInput`, naming the `caller`, without a
+    /// factor in the system or with a factor outside the space.
+    pub(super) fn new(
+        space: &Space,
+        system: &[FactorId],
+        caller: &str,
+    ) -> Result<Bipartition, Error> {
         if system.is_empty() {
-            return Err(Error::InvalidInput(
-                "partial trace: at least one factor in the system".to_owned(),
-            ));
+            return Err(Error::InvalidInput(format!(
+                "{caller}: at least one factor in the system"
+            )));
         }
         if system.iter().any(|id| id.index() >= space.n_factors()) {
-            return Err(Error::InvalidInput(
-                "partial trace: a factor of the system is outside the space".to_owned(),
-            ));
+            return Err(Error::InvalidInput(format!(
+                "{caller}: a factor of the system is outside the space"
+            )));
         }
         let mut factors = Vec::with_capacity(space.n_factors());
         for index in 0..space.n_factors() {
             let id = FactorId::new(index);
-            let (levels, fermion) = match space.factor(id) {
-                Factor::Fermion { .. } => (2, true),
-                Factor::Boson { n_max, .. } => (n_max + 1, false),
-                Factor::Spin { s2, .. } => (s2 + 1, false),
-            };
+            let slot = space.slot(id);
             factors.push(FactorLayout {
-                offset: space.bit_offset(id),
-                mask: (1u128 << space.bit_width(id)) - 1,
-                levels,
-                fermion,
+                offset: space.offset(slot),
+                mask: (1u128 << space.width(slot)) - 1,
+                levels: space.levels(slot),
+                fermion: matches!(space.stored(slot), Factor::Fermion { .. }),
                 system: system.contains(&id),
                 below: 0,
             });

@@ -1,10 +1,11 @@
 //
-// Project : RustED (风荷)
+// Project : RustED
 // File    : src/entanglement/reduced.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : partial traces and the reduced density matrices of a set of modes
 //
 
+use std::borrow::Cow;
 use std::mem::size_of;
 
 use fir::complex::Complex;
@@ -13,7 +14,7 @@ use fir::linalg::DenseMat;
 use crate::blocks::BlockBasis;
 use crate::entanglement::bipartition::Bipartition;
 use crate::error::Error;
-use crate::hilbert::{FactorId, Space};
+use crate::hilbert::{FactorId, Sector, Space};
 use crate::thermal::ThermalState;
 
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
@@ -30,7 +31,9 @@ use crate::budget::{dense, ensure};
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for an operator that does not act on
-/// the whole space and for an empty system or one outside the space.
+/// the whole space and for an empty system or one outside the space, and
+/// `Error::CapacityExceeded` when the table of the states of the space
+/// and the reduced matrix exceed the budget of 2 GiB.
 pub fn partial_trace(space: &Space, system: &[FactorId], op: &DenseMat) -> Result<DenseMat, Error> {
     let dim = space.dim();
     if op.nrows() != dim || op.ncols() != dim {
@@ -40,7 +43,13 @@ pub fn partial_trace(space: &Space, system: &[FactorId], op: &DenseMat) -> Resul
             op.ncols()
         )));
     }
-    let bipartition = Bipartition::new(space, system)?;
+    let bipartition = Bipartition::new(space, system, "partial_trace")?;
+    // the table of the whole space, an entry per state, and the reduced
+    // matrix: billed before anything is allocated
+    let bytes = dim
+        .saturating_mul(size_of::<(usize, f64)>())
+        .saturating_add(dense(bipartition.system_dim, bipartition.system_dim, 1));
+    ensure(bytes, DENSE_BUDGET)?;
     let table = bipartition.table(dim);
     let mut out = DenseMat::zeros_shape(bipartition.system_dim, bipartition.system_dim);
     for (row, states) in table.iter().enumerate() {
@@ -55,60 +64,48 @@ pub fn partial_trace(space: &Space, system: &[FactorId], op: &DenseMat) -> Resul
     Ok(out)
 }
 
-/// Cache only the occupied system/environment pairs of the sector.
-/// Within a fixed system state, ascending packed states also give
-/// ascending environment indices, including for mixed-radix factors.
-struct LiftedBasis<'a> {
-    basis: &'a BlockBasis,
+/// The states of a sector split by the index of the system: their
+/// positions among the states of the sector and their signed amplitudes,
+/// grouped by that index. Within a fixed system state, ascending packed
+/// states also give ascending environment indices, including for
+/// mixed-radix factors.
+struct SplitSector {
+    /// Per state of the sector, its system index, its position among
+    /// the states of that index and the sign of the fermions.
     positions: Vec<(usize, usize, f64)>,
+
+    /// Per system index, the environment indices of its states and
+    /// their signed amplitudes.
     amplitudes: Vec<Vec<(usize, Complex)>>,
 }
 
-impl<'a> LiftedBasis<'a> {
-    fn new(bipartition: &Bipartition, basis: &'a BlockBasis) -> LiftedBasis<'a> {
+impl SplitSector {
+    fn new(bipartition: &Bipartition, sector: &Sector) -> SplitSector {
         let mut amplitudes = vec![Vec::new(); bipartition.system_dim];
-        let mut positions = Vec::with_capacity(basis.sector().len());
-        for &state in basis.sector().states() {
+        let mut positions = Vec::with_capacity(sector.len());
+        for &state in sector.states() {
             let (a, b, sign) = bipartition.split(state);
             positions.push((a, amplitudes[a].len(), sign));
             amplitudes[a].push((b, Complex::ZERO));
         }
-        LiftedBasis {
-            basis,
+        SplitSector {
             positions,
             amplitudes,
         }
     }
 
-    /// Add the reduced density matrix of one column of `psi`, weighted
-    /// by `weight`. Lift only that column, never the whole projection.
-    fn accumulate(
-        &mut self,
-        out: &mut DenseMat,
-        weight: f64,
-        psi: &DenseMat,
-        column: usize,
-    ) -> Result<(), Error> {
-        let lifted = match self.basis {
-            BlockBasis::Fock(_) => None,
-            BlockBasis::Projected(_) => {
-                let x: Vec<_> = (0..psi.nrows()).map(|row| psi.get(row, column)).collect();
-                Some(self.basis.lift(&x)?)
-            }
-        };
+    /// Add the reduced density matrix of the state `x` on the states of
+    /// the sector, weighted by `weight`, to `out`: `rho_A += weight m m^dag`,
+    /// summing in environment order.
+    fn accumulate(&mut self, out: &mut DenseMat, weight: f64, x: &[Complex]) {
         for (row, &(a, slot, sign)) in self.positions.iter().enumerate() {
-            let amplitude = match &lifted {
-                None => psi.get(row, column),
-                Some(values) => values[row],
-            };
-            self.amplitudes[a][slot].1 = amplitude.scale(sign);
+            self.amplitudes[a][slot].1 = x[row].scale(sign);
         }
-        // `rho_A += weight m m^dag`, summing in environment order.
         for (a, row) in self.amplitudes.iter().enumerate() {
             for (c, other) in self.amplitudes.iter().enumerate() {
                 let mut acc = Complex::ZERO;
                 let mut j = 0;
-                for &(b, x) in row {
+                for &(b, value) in row {
                     while j < other.len() && other[j].0 < b {
                         j += 1;
                     }
@@ -116,14 +113,55 @@ impl<'a> LiftedBasis<'a> {
                         break;
                     }
                     if other[j].0 == b {
-                        acc += x * other[j].1.conj();
+                        acc += value * other[j].1.conj();
                     }
                 }
                 out.add_to(a, c, acc.scale(weight));
             }
         }
-        Ok(())
     }
+}
+
+/// The amplitudes `x` on the states of the sector of the `basis`: those
+/// of the block as they are on a Fock block, the block lifted to the
+/// sector by `BlockBasis::lift` on a projected one, nothing dense being
+/// built.
+///
+/// # Errors
+/// Returns `Error::CapacityExceeded` when the lookup tables of the
+/// projection exceed the budget of 2 GiB.
+fn lifted<'a>(basis: &BlockBasis, x: &'a [Complex]) -> Result<Cow<'a, [Complex]>, Error> {
+    match basis {
+        BlockBasis::Fock(_) => Ok(Cow::Borrowed(x)),
+        BlockBasis::Projected(_) => basis.lift(x).map(Cow::Owned),
+    }
+}
+
+/// The bytes of the reduced matrix of the `bipartition` with the
+/// workspace of its eigendecomposition, the matrix being taken for it,
+/// and of the largest reduction of the `blocks`: the split of the states
+/// of the sector of a block and, on a projected block, its lifted
+/// column.
+fn reduction_bytes<'a>(
+    bipartition: &Bipartition,
+    blocks: impl IntoIterator<Item = &'a BlockBasis>,
+) -> usize {
+    let split = size_of::<(usize, usize, f64)>() + size_of::<(usize, Complex)>();
+    let scratch = blocks
+        .into_iter()
+        .map(|basis| {
+            let lifted =
+                usize::from(matches!(basis, BlockBasis::Projected(_))) * size_of::<Complex>();
+            basis.sector().len().saturating_mul(split + lifted)
+        })
+        .max()
+        .unwrap_or(0);
+    dense(
+        bipartition.system_dim,
+        bipartition.system_dim,
+        EIGH_COPIES + 1,
+    )
+    .saturating_add(scratch)
 }
 
 /// The reduced density matrix of the `system` factors in the state
@@ -132,18 +170,18 @@ impl<'a> LiftedBasis<'a> {
 /// amplitudes being given on its block.
 ///
 /// # Errors
-/// Returns `Error::InvalidInput` for an empty system or one outside the
-/// space, a block without a state or from another space, or amplitudes
-/// without one entry per state of their block, and `Error::CapacityExceeded`
-/// when the lookup tables of a projection exceed the budget of 2 GiB.
+/// Returns `Error::InvalidInput` for a block without a state or from
+/// another space, for amplitudes without one entry per state of their
+/// block, for an empty system or one outside the space, and
+/// `Error::CapacityExceeded` when the reduced matrix with the workspace
+/// of its eigendecomposition, or the lookup tables of a projection,
+/// exceeds the budget of 2 GiB.
 pub fn reduced_ensemble(
     space: &Space,
     system: &[FactorId],
     states: &[(f64, &BlockBasis, &DenseMat)],
 ) -> Result<DenseMat, Error> {
-    let bipartition = Bipartition::new(space, system)?;
-    let mut out = DenseMat::zeros_shape(bipartition.system_dim, bipartition.system_dim);
-    for &(weight, basis, psi) in states {
+    for &(_, basis, psi) in states {
         check_block(basis, "reduced_ensemble")?;
         basis.sector().check_space(space, "reduced_ensemble")?;
         if psi.nrows() != basis.len() {
@@ -153,9 +191,18 @@ pub fn reduced_ensemble(
                 basis.len()
             )));
         }
-        let mut lifted = LiftedBasis::new(&bipartition, basis);
+    }
+    let bipartition = Bipartition::new(space, system, "reduced_ensemble")?;
+    // billed before anything is allocated
+    let bytes = reduction_bytes(&bipartition, states.iter().map(|&(_, basis, _)| basis));
+    ensure(bytes, DENSE_BUDGET)?;
+    let mut out = DenseMat::zeros_shape(bipartition.system_dim, bipartition.system_dim);
+    for &(weight, basis, psi) in states {
+        let mut split = SplitSector::new(&bipartition, basis.sector());
         for column in 0..psi.ncols() {
-            lifted.accumulate(&mut out, weight, psi, column)?;
+            let x: Vec<Complex> = (0..psi.nrows()).map(|row| psi.get(row, column)).collect();
+            let amplitudes = lifted(basis, &x)?;
+            split.accumulate(&mut out, weight, &amplitudes);
         }
     }
     Ok(out)
@@ -196,52 +243,17 @@ pub fn reduced_pure_state(
             basis.len()
         )));
     }
-    let bipartition = Bipartition::new(space, system)?;
+    let bipartition = Bipartition::new(space, system, "reduced_pure_state")?;
     // the reduced matrix with the workspace of the eigendecomposition
-    // it is taken for, and the list of the states of the sector: billed
+    // it is taken for, and the split of the states of the sector: billed
     // before anything is allocated
-    let entry = sector
-        .len()
-        .saturating_mul(size_of::<(usize, usize, Complex)>());
-    let bytes = dense(
-        bipartition.system_dim,
-        bipartition.system_dim,
-        EIGH_COPIES + 1,
-    )
-    .saturating_add(entry);
-    ensure(bytes, DENSE_BUDGET)?;
+    ensure(reduction_bytes(&bipartition, [basis]), DENSE_BUDGET)?;
     // the amplitudes on the states of the sector: those of the block on
     // a Fock block, the block lifted on a projected one
-    let lifted;
-    let amplitudes = match basis {
-        BlockBasis::Fock(_) => psi,
-        BlockBasis::Projected(_) => {
-            lifted = basis.lift(psi)?;
-            &lifted
-        }
-    };
-    // the environment index, the system index and the signed amplitude
-    // of every state of the sector, in the order of the environment
-    let mut listed: Vec<(usize, usize, Complex)> = sector
-        .states()
-        .iter()
-        .zip(amplitudes)
-        .map(|(&state, &amplitude)| {
-            let (a, b, sign) = bipartition.split(state);
-            (b, a, amplitude.scale(sign))
-        })
-        .collect();
-    listed.sort_unstable_by_key(|&(b, _, _)| b);
+    let amplitudes = lifted(basis, psi)?;
+    let mut split = SplitSector::new(&bipartition, sector);
     let mut out = DenseMat::zeros_shape(bipartition.system_dim, bipartition.system_dim);
-    // `rho_A += m m^dag` over the states of one configuration of the
-    // environment
-    for group in listed.chunk_by(|x, y| x.0 == y.0) {
-        for &(_, a, x) in group {
-            for &(_, c, y) in group {
-                out.add_to(a, c, x * y.conj());
-            }
-        }
-    }
+    split.accumulate(&mut out, 1.0, &amplitudes);
     Ok(out)
 }
 
@@ -250,21 +262,34 @@ pub fn reduced_pure_state(
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for an empty system or one outside the
-/// space of the state, and `Error::CapacityExceeded` when the lookup
-/// tables of a projection exceed the budget of 2 GiB.
+/// space of the state, and `Error::CapacityExceeded` when the reduced
+/// matrix with the workspace of its eigendecomposition, or the lookup
+/// tables of a projection, exceeds the budget of 2 GiB.
 pub fn reduced_thermal(system: &[FactorId], state: &ThermalState) -> Result<DenseMat, Error> {
     let diagonalized = state.diagonalized();
-    let bipartition = Bipartition::new(&diagonalized.space, system)?;
-    let mut out = DenseMat::zeros_shape(bipartition.system_dim, bipartition.system_dim);
-    for (index, block) in diagonalized.blocks().iter().enumerate() {
+    for block in diagonalized.blocks() {
         block
             .basis
             .sector()
             .check_space(&diagonalized.space, "reduced_thermal")?;
-        let mut lifted = LiftedBasis::new(&bipartition, &block.basis);
+    }
+    let bipartition = Bipartition::new(&diagonalized.space, system, "reduced_thermal")?;
+    // billed before anything is allocated
+    let bytes = reduction_bytes(
+        &bipartition,
+        diagonalized.blocks().iter().map(|block| &block.basis),
+    );
+    ensure(bytes, DENSE_BUDGET)?;
+    let mut out = DenseMat::zeros_shape(bipartition.system_dim, bipartition.system_dim);
+    for (index, block) in diagonalized.blocks().iter().enumerate() {
+        let mut split = SplitSector::new(&bipartition, block.basis.sector());
         for (k, &weight) in state.weights(index).iter().enumerate() {
             if weight != 0.0 {
-                lifted.accumulate(&mut out, weight, &block.evecs, k)?;
+                let x: Vec<Complex> = (0..block.evecs.nrows())
+                    .map(|row| block.evecs.get(row, k))
+                    .collect();
+                let amplitudes = lifted(&block.basis, &x)?;
+                split.accumulate(&mut out, weight, &amplitudes);
             }
         }
     }
@@ -288,13 +313,17 @@ mod tests {
     use crate::operators::{Elem, Expr};
     use crate::symmetry::Translation;
 
+    use crate::budget::DENSE_BUDGET;
+
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
-    use crate::entanglement::testing::{agree, column};
     use crate::entanglement::von_neumann_entropy;
     use crate::models::{hubbard_dimer, hubbard_lattice};
     use crate::operators::constant;
-    use crate::testing::{fermions, fock_blocks, hubbard, ring_translation, spin_up_fermions};
+    use crate::testing::{
+        column_matrix, fermions, fock_blocks, hubbard, matrices_close, ring_translation,
+        spin_up_fermions,
+    };
 
     /// A pseudo-random vector of the unit norm.
     fn drawn(n: usize, rng: &mut Xorshift64) -> Vec<Complex> {
@@ -340,7 +369,10 @@ mod tests {
             for (a, &value) in spectrum.iter().enumerate() {
                 expected.set(a, a, Complex::from(value));
             }
-            assert!(agree(&rho, &expected, 1e-14), "{states:?} {system:?}");
+            assert!(
+                matrices_close(&rho, &expected, 1e-14),
+                "{states:?} {system:?}"
+            );
             let entropy = von_neumann_entropy(&rho).expect("entropy");
             assert!((entropy - 2.0f64.ln()).abs() < 1e-14, "{entropy}");
         }
@@ -368,7 +400,7 @@ mod tests {
         for level in [0, 2] {
             expected.set(level, level, Complex::new(0.5, 0.0));
         }
-        assert!(agree(&rho, &expected, 1e-14));
+        assert!(matrices_close(&rho, &expected, 1e-14));
         let entropy = von_neumann_entropy(&rho).expect("entropy");
         assert!((entropy - 2.0f64.ln()).abs() < 1e-14, "{entropy}");
 
@@ -398,7 +430,7 @@ mod tests {
         for a in 0..3 {
             product.set(a, a, environment * phase(epsilon[0] * a as f64));
         }
-        assert!(agree(&traced, &product, 1e-13));
+        assert!(matrices_close(&traced, &product, 1e-13));
     }
 
     /// Independent modes reduce to products: the thermal state of
@@ -475,7 +507,7 @@ mod tests {
             }
         }
         assert!(
-            agree(&traced, &expected, 1e-13),
+            matrices_close(&traced, &expected, 1e-13),
             "{} entries",
             traced.nrows()
         );
@@ -483,53 +515,70 @@ mod tests {
 
     /// Operators of the wrong shape, systems outside the space, blocks
     /// without a state and amplitudes without one entry per state are
-    /// rejected.
+    /// rejected, the errors naming the entry point and those of the
+    /// entries coming before those of the system.
     #[test]
     fn invalid_requests_are_rejected() {
         let space = spin_up_fermions(2);
         let m0 = FactorId::new(0);
         let basis = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
         let psi = DenseMat::zeros_shape(4, 1);
+        let refused = |found: Result<DenseMat, Error>, message: &str| {
+            assert!(
+                matches!(found, Err(Error::InvalidInput(found)) if found.starts_with(message)),
+                "{message}"
+            );
+        };
         // Equal dimensions do not identify the factors of the space.
         let other = fermions(2);
-        assert!(matches!(
+        refused(
             reduced_ensemble(&other, &[m0], &[(1.0, &basis, &psi)]),
-            Err(Error::InvalidInput(message)) if message.starts_with("reduced_ensemble:")
-        ));
-        assert!(matches!(
+            "reduced_ensemble:",
+        );
+        refused(
             reduced_pure_state(&other, &[m0], &basis, psi.as_slice()),
-            Err(Error::InvalidInput(message)) if message.starts_with("reduced_pure_state:")
-        ));
-        assert!(matches!(
+            "reduced_pure_state:",
+        );
+        refused(
             partial_trace(&space, &[m0], &DenseMat::identity(3)),
-            Err(Error::InvalidInput(_))
-        ));
-        assert!(matches!(
+            "partial_trace:",
+        );
+        // the errors of the system name the entry point too
+        refused(
             partial_trace(&space, &[], &DenseMat::identity(4)),
-            Err(Error::InvalidInput(_))
-        ));
-        assert!(matches!(
+            "partial_trace: at least one factor",
+        );
+        refused(
             partial_trace(&space, &[FactorId::new(7)], &DenseMat::identity(4)),
-            Err(Error::InvalidInput(_))
-        ));
-        assert!(matches!(
+            "partial_trace: a factor of the system",
+        );
+        refused(
             reduced_ensemble(&space, &[], &[(1.0, &basis, &psi)]),
-            Err(Error::InvalidInput(_))
-        ));
-        assert!(matches!(
+            "reduced_ensemble: at least one factor",
+        );
+        refused(
+            reduced_pure_state(&space, &[], &basis, psi.as_slice()),
+            "reduced_pure_state: at least one factor",
+        );
+        // the entries are checked before the system
+        refused(
+            reduced_ensemble(&space, &[], &[(1.0, &basis, &DenseMat::zeros_shape(3, 1))]),
+            "reduced_ensemble: one amplitude per state",
+        );
+        refused(
             reduced_ensemble(
                 &space,
                 &[m0],
-                &[(1.0, &basis, &DenseMat::zeros_shape(3, 1))]
+                &[(1.0, &basis, &DenseMat::zeros_shape(3, 1))],
             ),
-            Err(Error::InvalidInput(_))
-        ));
+            "reduced_ensemble: one amplitude per state",
+        );
         let empty = BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(3)]).expect("sector"));
         assert!(empty.is_empty());
-        assert!(matches!(
+        refused(
             reduced_ensemble(&space, &[m0], &[(1.0, &empty, &DenseMat::zeros(1))]),
-            Err(Error::InvalidInput(_))
-        ));
+            "reduced_ensemble: the block holds no state",
+        );
     }
 
     /// A narrow sector in a large Hilbert space must not allocate the
@@ -544,7 +593,7 @@ mod tests {
         let expected = DenseMat::from_real(2, 2, &[0.5, 0.0, 0.0, 0.5]);
         let ensemble =
             reduced_ensemble(&space, &system, &[(0.5, &basis, &vectors)]).expect("ensemble");
-        assert!(agree(&ensemble, &expected, 1e-14));
+        assert!(matrices_close(&ensemble, &expected, 1e-14));
         let spectrum = diagonalize(
             &Expr::default(),
             &space,
@@ -553,11 +602,50 @@ mod tests {
         )
         .expect("spectrum");
         let thermal = ThermalState::new(spectrum, 1.0).expect("thermal");
-        assert!(agree(
+        assert!(matrices_close(
             &reduced_thermal(&system, &thermal).expect("reduced"),
             &expected,
             1e-14
         ));
+    }
+
+    /// A system whose reduced matrix, with the workspace of its
+    /// eigendecomposition, exceeds the budget is refused before anything
+    /// is allocated, by every entry point: the thirty modes of a space of
+    /// which a sector holds two states, a reduced matrix of `2^30` rows.
+    #[test]
+    fn a_reduction_beyond_the_budget_is_refused() {
+        let space = spin_up_fermions(30);
+        let basis =
+            BlockBasis::Fock(Sector::from_states(&space, vec![1, 1 << 29]).expect("sector"));
+        let system: Vec<FactorId> = (0..30).map(FactorId::new).collect();
+        let psi = DenseMat::from_real(2, 1, &[1.0, 0.0]);
+        let spectrum = diagonalize(
+            &Expr::default(),
+            &space,
+            std::slice::from_ref(&basis),
+            &DiagonalizationOpts::default(),
+        )
+        .expect("spectrum");
+        let thermal = ThermalState::new(spectrum, 1.0).expect("thermal");
+        let refused = |found: Result<DenseMat, Error>| {
+            assert!(
+                matches!(
+                    found,
+                    Err(Error::CapacityExceeded { requested, limit })
+                        if requested > limit && limit == DENSE_BUDGET
+                ),
+                "{found:?}"
+            );
+        };
+        refused(reduced_ensemble(&space, &system, &[(1.0, &basis, &psi)]));
+        refused(reduced_pure_state(
+            &space,
+            &system,
+            &basis,
+            &[Complex::ONE, Complex::ZERO],
+        ));
+        refused(reduced_thermal(&system, &thermal));
     }
 
     /// The reduction of a thermal state agrees with the partial trace
@@ -591,7 +679,7 @@ mod tests {
         for (index, block) in thermal.diagonalized().blocks().iter().enumerate() {
             let states = block.basis.sector().states();
             for (k, &weight) in thermal.weights(index).iter().enumerate() {
-                let psi = column(&block.evecs, k);
+                let psi = column_matrix(&block.evecs, k);
                 for (r, &state) in states.iter().enumerate() {
                     for (c, &other) in states.iter().enumerate() {
                         let entry = psi.get(r, 0) * psi.get(c, 0).conj();
@@ -606,7 +694,7 @@ mod tests {
         }
         let traced = partial_trace(&model.space, &system, &rho).expect("partial trace");
         assert!(
-            agree(&reduced, &traced, 1e-13),
+            matrices_close(&reduced, &traced, 1e-13),
             "{} entries differ",
             reduced.nrows()
         );
@@ -633,7 +721,7 @@ mod tests {
         let sector = Sector::new(&space, &[]).expect("sector");
         let (values, vectors) =
             eigh(&h.assemble(&space, &sector, &sector, 0.0).expect("matrix")).expect("eigh");
-        let psi = column(
+        let psi = column_matrix(
             &vectors,
             (0..values.len())
                 .min_by(|&a, &b| values[a].total_cmp(&values[b]))
@@ -720,7 +808,7 @@ mod tests {
                 .expect("reduced");
                 let found = reduced_pure_state(&space, system, basis, &psi).expect("reduced");
                 assert!(
-                    agree(&found, &expected, 1e-14),
+                    matrices_close(&found, &expected, 1e-14),
                     "the system of {} modes, the block of {} states",
                     system.len(),
                     basis.len()
@@ -777,9 +865,9 @@ mod tests {
                 let fock = BlockBasis::Fock(sector.clone());
                 let dense =
                     reduced_ensemble(&space, system, &[(1.0, &fock, &lifted)]).expect("dense");
-                assert!(agree(&expected, &dense, 1e-14));
+                assert!(matrices_close(&expected, &dense, 1e-14));
                 assert!(
-                    agree(&found, &expected, 1e-14),
+                    matrices_close(&found, &expected, 1e-14),
                     "the momentum {momentum}, {} modes of the system, {} states of the block",
                     system.len(),
                     basis.len()
