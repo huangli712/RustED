@@ -709,7 +709,7 @@ mod tests {
         let (mut low, mut high) = (0usize, 1 << 20);
         while high - low > 1 {
             let middle = (low + high) / 2;
-            if Action::table_under(space, h, sector, middle, DENSE_BUDGET).expect("under") {
+            if Action::table_within(space, h, sector, middle, DENSE_BUDGET).expect("under") {
                 high = middle;
             } else {
                 low = middle;
@@ -723,7 +723,7 @@ mod tests {
     /// states each, with limits that hold the transition table of the
     /// second when the block stands alone, but not after the
     /// contributions of the 16 start vectors of the first: the whole run
-    /// refuses the table of the second block, as `Action::table_under`
+    /// refuses the table of the second block, as `Action::table_within`
     /// tells under its allowance, and takes the rows path; the second of
     /// two shards holds half of those contributions and its own
     /// allowance would hold the table: it takes the rows path too, as
@@ -769,7 +769,7 @@ mod tests {
         // does not hold
         let decided = (0..two.len())
             .filter(|&b| {
-                !Action::table_under(
+                !Action::table_within(
                     &space,
                     &h,
                     sectors[b],
@@ -780,7 +780,7 @@ mod tests {
             })
             .count();
         assert!(
-            !Action::table_under(&space, &h, sectors[1], limits.total - before, DENSE_BUDGET)
+            !Action::table_within(&space, &h, sectors[1], limits.total - before, DENSE_BUDGET)
                 .expect("under"),
             "the whole run refuses the table of the second block"
         );
@@ -792,7 +792,7 @@ mod tests {
             + betas.len() * size_of::<f64>()
             + 8 * per;
         assert!(
-            Action::table_under(&space, &h, sectors[1], limits.total - kept, DENSE_BUDGET)
+            Action::table_within(&space, &h, sectors[1], limits.total - kept, DENSE_BUDGET)
                 .expect("under"),
             "the allowance of the shard holds the table"
         );

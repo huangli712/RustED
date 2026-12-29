@@ -1001,7 +1001,10 @@ mod tests {
                 limit: limits.total - kept
             }
         );
-        assert_eq!(allocations().compilations, 1);
+        // the counted table of the first block compiles twice, for its
+        // count and for its scan; the second block is refused before its
+        // compilation
+        assert_eq!(allocations().compilations, 2);
     }
 
     /// The operator already resident lowers what the next one may
@@ -1074,12 +1077,13 @@ mod tests {
             }
         );
         // the table of the Hamiltonian comes from the bounds before any
-        // scan: nothing is compiled, and the observable is refused before
-        // its compilation
+        // scan: nothing but the terms of its own scan is compiled, and the
+        // observable is refused before its compilation
         assert_eq!(
             allocations(),
             Allocations {
                 conversions: 1,
+                compilations: 1,
                 ..Allocations::default()
             }
         );

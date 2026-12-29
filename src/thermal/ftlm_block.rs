@@ -136,7 +136,7 @@ pub(super) fn take_block_ftlm(
 /// # Errors
 /// Returns `Error::CapacityExceeded` if the shard can only build rows
 /// where the whole run uses a table, and the errors of
-/// `Action::on_block_within` and `Action::table_under`.
+/// `Action::on_block_within` and `Action::table_within`.
 fn operator<'a>(
     call: &FtlmCall<'_>,
     expr: &Expr,
@@ -151,7 +151,7 @@ fn operator<'a>(
         return build(call.table);
     };
     let (whole_peak, whole_resident) = whole.allowances(call.limits);
-    let table = Action::table_under(call.space, expr, sector, whole_peak, whole_resident)?;
+    let table = Action::table_within(call.space, expr, sector, whole_peak, whole_resident)?;
     let action = build(table)?;
     if table && matches!(action, Action::Rows(_)) {
         // The operators have the same resident allowance. Only the records
@@ -172,7 +172,7 @@ mod tests {
     use fir::linalg::DenseMat;
 
     use super::super::ftlm_options::FtlmOpts;
-    use crate::blocks::{BlockBasis, ProjectionRepr};
+    use crate::blocks::{BlockBasis, ProjectionRepr, Transform};
     use crate::dense::MatrixExt;
     use crate::hilbert::Spin;
     use crate::operators::Elem;
@@ -374,7 +374,16 @@ mod tests {
                 .assemble_projected(space, &reference, &reference, 0.0)
                 .expect("assembled");
             let online = Action::on_block(space, h, block, true).expect("online");
-            assert!(matches!(online, Action::Transformed { .. }), "{name}");
+            assert!(
+                matches!(
+                    online,
+                    Action::Compressed {
+                        transform: Transform::Dense(_),
+                        ..
+                    }
+                ),
+                "{name}"
+            );
             let online_n0 = Action::on_block(space, &n0, block, true).expect("online");
             let table = Action::of_matrix(&assembled);
             let table_n0 = Action::of_matrix(&assembled_n0);
