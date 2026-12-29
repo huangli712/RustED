@@ -573,7 +573,9 @@ compared them with the outputs of `EDRIXS 0.4.0`.
   matrix, by the levels and by the limit `Dq = Dtau = 0`, where the
   `t_2g` block is `cf_trigonal_t2g(-Dsigma)` of `EDRIXS`.
 * `CoulombTensor` holds the unsymmetrized matrix elements
-  `U_{ijkl} = <ij| V |kl>` of `order` spin orbitals, real and with the
+  `U_{ijkl} = <ij| V |kl>` of `order` spin orbitals, read by `order()`
+  and `elements()` and built by `new`, `from_slater` or `kanamori`,
+  which hold the `order^4` elements finite; real and with the
   symmetries `U_{ijkl} = U_{jilk} = U_{klij} = U_{lkji}`; the
   interaction is `coulomb_expr`, `1 / 2 sum U_{ijkl} c_i^dag c_j^dag c_l
   c_k`. With the Slater integrals,
@@ -646,7 +648,7 @@ tells the source, the license, the format of the table and the check.
    l_b`, as many of either. The file holds a prefix, which the zeros
    EDRIXS pads on the right complete: `Ni 3d8_2p5` has seven numbers
    of the nine, `F_22 = [0, 0]` being the rest.
- * `ElementShells::shells()` cuts the list into the `SlaterShells` of "Atomic
+ * `ElementShells::slater()` cuts the list into the `SlaterShells` of "Atomic
    shells" by the rule above; a list longer than the full one, or a
    number of shells out of one to three, gives `Error::InvalidInput`.
    `coulomb(scale)` multiplies the `F^k` of `k >= 2` and every `G^k` by
@@ -690,7 +692,8 @@ of `real_order` and the spin `s` the projection `s2 / 2 - s`. A state
 is `sum T[row][column] |spin orbital>`: `T^dag H T` carries `H` from
 the spin orbitals to the `jj` basis. The coefficients are those of
 `clebsch_gordan` in the complex harmonics, the orbital rows changed
-to the real ones by the unitary change `real_basis_transform(l)`, the
+to the real ones by the unitary change `real_basis_transform(l)` of
+`src/atomic/harmonics.rs`, the
 matrix `t` of `Y_{l,m} = sum_mu t[mu][a] Y_l^mu` that `to_real`
 applies. For the `f` shell and the spin 1/2 `T^dag spin_orbit T` is
 the diagonal of `l / 2` for the eight states of `j = 7 / 2` and
@@ -952,7 +955,7 @@ of one `Space`; a core hole is one electron less in the core shell.
   below `1e-6` of the peak of its channel. The eigenvalues of both
   Hamiltonians agree within `1e-9` before any transition is taken: the
   quickest way to tell a Hamiltonian from a transition operator apart.
-* `CoulombTensor::from_shells` indexes its Gaunt coefficients by the
+* `CoulombTensor::from_slater` indexes its Gaunt coefficients by the
   degree `k / 2`: the exchange between two shells picks the degrees
   `|l_a - l_b| + 2 step`, and the slots below `|l_a - l_b|` stay empty.
   The exchange with an `s` shell is `G^l / (2 l + 1)` on every orbital
@@ -4047,6 +4050,42 @@ solver name `lanczos` is unchanged.
  * Replace `LineWidth::Table` with `AtLinePosition` for resolved lines
    or `AtObservationFrequency` for the Lanczos resolvent. The two tables
    are not interchangeable. Constant half widths remain valid for both.
+
+### Atomic shell contracts (2026-12-29)
+
+These replacements have no compatibility aliases.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `atomic` | `CoulombTensor::from_shells` | `CoulombTensor::from_slater` |
+| `atomic` | `ElementShells::shells` | `ElementShells::slater` |
+| `atomic` | `InterShell` | `ShellPair` |
+| `SlaterShells` | `inter` | `pairs` |
+| `CoulombTensor` | fields `order`, `u` | `CoulombTensor::new`, `order()`, `elements()` |
+
+ * Build a `CoulombTensor` by `new(order, u)`, `from_slater` or
+   `kanamori`: `new` refuses no spin orbital, a number of elements other
+   than `order^4` and an element that is not finite, and `coulomb_expr`
+   no longer repeats those checks. Read the order and the elements by
+   `order()` and `elements()`.
+ * The real spherical harmonics of the shells, `real_order`,
+   `real_transform`, `real_basis_transform` and `to_real`, are in
+   `src/atomic/harmonics.rs`; `src/atomic/shell.rs` keeps the angular
+   momentum, the spin-orbit coupling and the `jj` basis. `shells_of`,
+   the shells of a configuration key, is with `layout` in
+   `src/atomic/configuration.rs`.
+
+### Bath discretizations (2026-12-29)
+
+These replacements have no compatibility aliases. The chain fits live
+in `bath::chain`, the matrix fit in `bath::matrix` and the shared
+kernels in `bath::discretize`, which exports nothing; the module paths
+of the functions are unchanged.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `bath` | `fit_matrix` | `fit_matrix_matsubara` |
+| `ChainBath` | `weight` | `total_weight` |
 
 ## Errors
 
