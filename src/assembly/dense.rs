@@ -10,13 +10,15 @@ use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
 use crate::blocks::BlockBasis;
-use crate::blocks::check_block;
-use crate::budget::DENSE_BUDGET;
-use crate::budget::{dense, ensure};
 use crate::dense::MatrixExt;
 use crate::error::Error;
 use crate::hilbert::{Sector, Space};
 use crate::operators::{Expr, TransitionTable};
+
+use crate::budget::DENSE_BUDGET;
+
+use crate::blocks::check_block;
+use crate::budget::{dense, ensure};
 
 impl Expr {
     /// The dense block of the expression between the sectors `from`

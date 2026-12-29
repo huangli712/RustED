@@ -8,14 +8,16 @@
 use std::sync::OnceLock;
 
 use fir::complex::Complex;
+
 #[cfg(feature = "parallel")]
 use fir::parallel::{available_threads, for_chunks_of};
 
 use crate::assembly::carried::Carried;
-use crate::assembly::compile::chain;
 use crate::assembly::compile::{CompiledTerm, Step};
 use crate::error::Error;
 use crate::hilbert::Sector;
+
+use crate::assembly::compile::chain;
 
 /// Rows of one task of the product: the rows are handed to the threads
 /// in slices of this many, the sum of a row is never split.
@@ -136,14 +138,16 @@ mod tests {
 
     use crate::hilbert::{Charge, Factor, FactorId, Space, Spin};
     use crate::operators::{Elem, Expr, Term};
-    use crate::testing::{fock_blocks, hubbard};
+
+    use crate::budget::DENSE_BUDGET;
 
     use crate::assembly::action::tests::{
         assert_agree, assert_close, dense, mixed, mixed_operator, product, random,
     };
     use crate::assembly::builder::build;
-    use crate::budget::DENSE_BUDGET;
     use crate::models::hubbard_chain;
+
+    use crate::testing::{fock_blocks, hubbard};
 
     /// On every particle-number sector of the 4-site chain the rows path
     /// and the transition table multiply a pseudo-random vector alike,
