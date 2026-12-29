@@ -11,12 +11,16 @@ use std::collections::BTreeMap;
 use fir::complex::Complex;
 
 use crate::assembly::carried::Carried;
-use crate::assembly::compile::{CompiledTerm, chain, compile};
-use crate::assembly::merge::{Outside, merge, merge_outside};
-use crate::blocks::{BlockBasis, BlockColumns, check_sector};
+use crate::assembly::compile::CompiledTerm;
+use crate::assembly::merge::Outside;
+use crate::blocks::{BlockBasis, BlockColumns};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space};
 use crate::operators::{Entry, Expr, TransitionTable};
+
+use crate::assembly::compile::{chain, compile};
+use crate::assembly::merge::{merge, merge_outside};
+use crate::blocks::check_sector;
 
 impl Expr {
     /// The transition table of the expression between the sectors `from`
