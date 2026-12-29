@@ -30,8 +30,8 @@ numbers of the tests were checked.
   list of states of the space (a constrained space), sorted ascending;
   the empty list, a state twice and a state outside the bit layout are
   refused with `Error::InvalidInput`.
-* `Sector::leaking(space, ops)` counts the pairs of a state of the
-  sector and a target state outside of it that the sum of the `ops`
+* `assembly::leaking(space, sector, ops)` counts the pairs of a state of
+  the `sector` and a target state outside of it that the sum of the `ops`
   maps onto each other at time zero: the applications of all the terms
   are summed per state and target state, the rounding carried along as
   for a transition table, and the pairs whose sum does not vanish are
@@ -46,7 +46,7 @@ numbers of the tests were checked.
   anything is computed, with `Error::InvalidInput` and the message
   `<entry>: the block <b> holds no state`, `b` the position of the
   block in the list; the transition table, the action on a block and
-  `Sector::leaking` refuse a sector without a state the same way, and
+  `assembly::leaking` refuse a sector without a state the same way, and
   `build_blocks` returns no such block. A list without any block
   keeps the behaviour its entry point documents.
 
@@ -419,8 +419,8 @@ uses the particular states retained.
 
 ## Retarded response
 
-`response(state, a, b)` builds the retarded response `<<A; B>>^R` of two
-operators of the same parity, every term alike, `A` evolving in time and
+`linear_response(state, a, b)` builds the retarded response `<<A; B>>^R` of
+two operators of the same parity, every term alike, `A` evolving in time and
 coming first, the order of `susceptibility`:
 
 * `<<A; B>>^R(w) = sum_{mn} (p_m - xi p_n) <m|A|n><n|B|m> /
@@ -472,9 +472,9 @@ domain (`hbar = 1`), the real parts.
   times the modulus of a value of an ordered product. An order
   vanishing by a symmetry is rounding alone, its real part as much as
   its imaginary one, and is returned as zero.
-* The first order is minus the retarded response of `response`:
-  `response(thermal, b, a)` gives `<<B; A>>^R(t) = -i <[B(t), A]>` for
-  `t > 0`, and `R^{(1)}(g) = i <[B(g), A]>`. Under the drive
+* The first order is minus the retarded response of `linear_response`:
+  `linear_response(thermal, b, a)` gives `<<B; A>>^R(t) = -i <[B(t), A]>`
+  for `t > 0`, and `R^{(1)}(g) = i <[B(g), A]>`. Under the drive
   `- lambda E(t) A`, with the pulse over at the time `t`,
   `<B(t)> = <B> + sum_n lambda^n L_n(t)` with
   `L_n = int R^{(n)}(g) prod_j E(t - s_j) dg` over the ordered
@@ -761,7 +761,7 @@ of one `Space`; a core hole is one electron less in the core shell.
   `space` are free in both kinds of sectors: a phonon coupled to the
   core hole is solved exactly on the truncated boson, its Hamiltonian
   being part of `h_hole`. `h_initial` must close on the sector without a
-  core hole and `h_hole` on the sectors with one (`Sector::leaking` is
+  core hole and `h_hole` on the sectors with one (`assembly::leaking` is
   zero), or the request is refused naming the Hamiltonian; the sectors
   with a core hole that `h_hole` couples
   are merged into one closed block. The absolute energy of the core
@@ -3095,9 +3095,9 @@ before it and 314 after:
 
 `MatrixRef`, `Matrix::as_view` and `Matrices` are removed: a `DmftStep`
 holds its four lists of matrices as `Vec<Matrix>`. `hhg` takes a
-`HhgOpts` in place of seven of its arguments. `response(state, a, b)`
+`HhgOpts` in place of seven of its arguments. `linear_response(state, a, b)`
 evolves its first argument, `<<A; B>>^R`, as `susceptibility` does: a
-caller that asks for `<<B; A>>^R` calls `response(state, b, a)`.
+caller that asks for `<<B; A>>^R` calls `linear_response(state, b, a)`.
 `Exchange` takes the convention of `heisenberg_model`, the bond
 `j[s] (delta[s] S_i^z S_j^z + S_i^x S_j^x + S_i^y S_j^y)` and the field
 `field sum_i S_i^z`: a caller of the old `delta` takes `1` for the
@@ -4086,6 +4086,136 @@ of the functions are unchanged.
 | --- | --- | --- |
 | `bath` | `fit_matrix` | `fit_matrix_matsubara` |
 | `ChainBath` | `weight` | `total_weight` |
+
+### DMFT loop (2026-12-29)
+
+These replacements have no compatibility aliases. The steps, the
+history and the settings of the loop are in `src/dmft/history.rs`
+(`iteration.rs` before), the Bethe loop with its convergence criterion
+and the Weiss field `t^2 G` of a step in `src/dmft/bethe.rs`, and the
+linear and Broyden mixing in `src/dmft/mixing.rs`; the module paths of
+the library are unchanged.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `dmft` | `iteration.rs` | `history.rs` |
+| `DmftOpts` | `new()` | `Default::default()` |
+
+ * Build `DmftOpts` by `DmftOpts::default()` or a struct literal, like
+   the other settings of the library.
+
+### Correlation functions (2026-12-29)
+
+These replacements have no compatibility aliases. The closed chains of
+eigenstates and their search are in `src/correlation/chains.rs`
+(`ChainSearch`, the orderings of one function sharing the budget), the
+two-particle Green's function in `src/correlation/twopoint.rs`
+(`pair.rs` before), the three-point susceptibility in
+`src/correlation/tripoint.rs` with its triangle integral in
+`src/correlation/triangle.rs`, the function of several imaginary times
+in `src/correlation/multipoint.rs` and the connected two-particle
+function in `src/correlation/connected.rs` (`vertex.rs` before); the
+module paths of the library are unchanged.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `correlation` | `vertex` | `connected_two_particle` |
+| `VertexOpts` | `channels`, `budget` | `ConnectedTwoParticleOpts` with `two_particle: TwoParticleOpts` |
+| `TwoParticle` | `candidates(channel)` | `chains(channel)` |
+| `ThreePoint` | `len()`, `is_empty()` | `chains()` |
+| `MultiTime` | `len()`, `is_empty()` | `chains()` |
+| `ThreePointOpts` | `modes: (FactorId, FactorId, FactorId, FactorId)` | `modes: ThreePointModes` |
+
+ * The `budget` of `ThreePointOpts` and of `MultiTimeOpts` bounds the
+   chains of the whole function, over its two regions or its `k!`
+   orderings, as the one of `TwoParticleOpts` bounds the chains of a
+   channel; it bounded the chains of one region or of one ordering
+   before. The values of the functions are unchanged up to rounding.
+
+### Line shapes (2026-12-29)
+
+These replacements have no compatibility aliases. The line shapes
+themselves, `Broadening`, `profile` and `check_broadening`, are in
+`src/lineshape/broadening.rs` (`broaden.rs` before) with the Faddeeva
+function of the Voigt profile in `src/lineshape/faddeeva.rs`; the half
+width of the X-ray lines varying with the energy, `LineWidth`, is in
+`src/xray/width.rs` and leaves the `lineshape` module.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `lineshape` | `LineWidth` | `xray::LineWidth` |
+| `lineshape` | `line` | `profile` |
+
+ * The width checks of the X-ray spectra are those of
+   `check_broadening` under `xray`: "xray: the broadening must be
+   finite and positive", "xray: the sigma of the broadening ..." and
+   "xray: the gamma of the broadening ...".
+
+### Entanglement reductions (2026-12-30)
+
+These changes keep the public names. The reduced density matrices of
+`reduced_pure_state`, `reduced_ensemble` and `reduced_thermal` are built
+by one kernel in `src/entanglement/reduced.rs`, the states of the sector
+split by the index of the system; `reduced_pure_state` is the reduction
+of one state through it, as `reduced_ensemble` of one column.
+
+  * Every entry point bills the reduced matrix with the workspace of its
+    eigendecomposition, and the split of the states of the sector,
+    against `DENSE_BUDGET` before anything is allocated, and
+    `partial_trace` the table of the states of the space and the reduced
+    matrix. Before, only `reduced_pure_state` did: `reduced_ensemble`,
+    `reduced_thermal` and `partial_trace` allocated the reduced matrix
+    whatever its size.
+  * The error of an empty system or of one outside the space names the
+    entry point, "reduced_ensemble: at least one factor in the system",
+    where every entry point said "partial trace"; the three reductions
+    check the block, the space and the amplitudes before the system.
+  * The values are unchanged, the two kernels of `reduced_pure_state` and
+    of `reduced_ensemble` having summed in the same order.
+
+### Responses (2026-12-30)
+
+These replacements have no compatibility aliases. The bosonic
+susceptibility is in `src/correlation/susceptibility.rs` and imported from
+`correlation` (`response` before); the operators between the eigenstates
+of the blocks, through which the nonlinear response propagates, are in
+`src/response/eigenbasis.rs` (`block_operator.rs` before); the linear and
+the nonlinear response stay in `src/response/linear.rs` and
+`src/response/nonlinear.rs`.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `response` | `response` | `linear_response` |
+| `response` | `Susceptibility`, `susceptibility` | `correlation::Susceptibility`, `correlation::susceptibility` |
+| `response` | `block_operator.rs` | `eigenbasis.rs` |
+
+### Hilbert spaces (2026-12-30)
+
+These replacements have no compatibility aliases. The count of the
+leaking pairs is the free function `rusted::assembly::leaking(space,
+sector, ops)`; the method `Sector::leaking` is removed, and a sector
+without a state is refused naming `assembly::leaking`. The tests of the
+count and of the transition table on a constrained sector live with
+`src/assembly/transitions.rs`.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `hilbert` | `Sector::leaking(space, ops)` | `assembly::leaking(space, sector, ops)` |
+
+ * `Sector::from_occupations` no longer returns `DimensionOverflow`: a
+   state list that cannot be held is `CapacityExceeded`, as for
+   `Sector::new` and `Sector::fermion_parity`, the bytes billed through
+   `budget::ensure`.
+
+### X-ray spectroscopy (2026-12-30)
+
+These replacements have no compatibility aliases. The builder of the width
+model is `with_width`, the field `width` of `XasOpts` and `RixsOpts` being
+read on its own.
+
+| Module | Previous | Current |
+| --- | --- | --- |
+| `xray` | `XasOpts::width(w)`, `RixsOpts::width(w)` | `with_width(w)` |
 
 ## Errors
 

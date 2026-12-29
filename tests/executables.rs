@@ -31,7 +31,7 @@ use rusted::impurity::{
     BathMethod, FullSpectrumSolver, ImpurityInput, ImpurityOutput, ImpuritySolver, LowEnergyReport,
     LowEnergySolver,
 };
-use rusted::lineshape::{Broadening, LineWidth};
+use rusted::lineshape::Broadening;
 use rusted::models::{
     BathCoupling, Heisenberg, KanamoriParams, LocalHamiltonian, Model, PhononCoupling, PhononSpec,
 };
@@ -39,8 +39,8 @@ use rusted::operators::{Elem, Expr, Term};
 use rusted::realtime::SpectralQuench;
 use rusted::thermal::ThermalState;
 use rusted::xray::{
-    IncidentLight, PolarizationAnalyzer, RixsOpts, ScatteringGeometry, Transition, TransitionKind,
-    ValenceShell, XasOpts,
+    IncidentLight, LineWidth, PolarizationAnalyzer, RixsOpts, ScatteringGeometry, Transition,
+    TransitionKind, ValenceShell, XasOpts,
 };
 
 use rusted::atomic::{crystal_field, spin_orbit, wigner_3j};

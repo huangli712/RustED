@@ -20,11 +20,11 @@ use fir::linalg::DenseMat;
 use rusted::diagonalization::{DiagonalizationOpts, Diagonalized};
 use rusted::error::Error;
 use rusted::hilbert::Space;
-use rusted::lineshape::{Broadening, LineWidth};
+use rusted::lineshape::Broadening;
 use rusted::operators::Expr;
 use rusted::thermal::ThermalState;
 use rusted::xray::{
-    IncidentLight, PolarizationAnalyzer, RixsOpts, ScatteringGeometry, SpectralCurve,
+    IncidentLight, LineWidth, PolarizationAnalyzer, RixsOpts, ScatteringGeometry, SpectralCurve,
     SpectralCurve2D, TransientState, Transition, XasOpts,
 };
 

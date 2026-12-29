@@ -18,11 +18,11 @@ use fir::complex::Complex;
 use rusted::blocks::BlockBasis;
 use rusted::diagonalization::{DiagonalizationOpts, Diagonalized};
 use rusted::error::Error;
-use rusted::lineshape::{Broadening, LineWidth};
+use rusted::lineshape::Broadening;
 use rusted::operators::{Elem, Expr};
 use rusted::realtime::{StateEvolutionOpts, StateTrajectory};
 use rusted::thermal::ThermalState;
-use rusted::xray::{RixsOpts, SpectralCurve, SpectralCurve2D, TransientState, XasOpts};
+use rusted::xray::{LineWidth, RixsOpts, SpectralCurve, SpectralCurve2D, TransientState, XasOpts};
 
 use rusted::diagonalization::diagonalize;
 use rusted::operators::constant;

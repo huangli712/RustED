@@ -23,10 +23,10 @@ use fir::linalg::DenseMat;
 
 use rusted::blocks::BlockBasis;
 use rusted::hilbert::{Factor, FactorId, Space, Spin};
-use rusted::lineshape::{Broadening, LineWidth};
+use rusted::lineshape::Broadening;
 use rusted::operators::Expr;
 use rusted::realtime::StateEvolutionOpts;
-use rusted::xray::{TransientState, Transition, TransitionKind, ValenceShell, XasOpts};
+use rusted::xray::{LineWidth, TransientState, Transition, TransitionKind, ValenceShell, XasOpts};
 
 use rusted::atomic::{angular_momentum, spin_orbit};
 use rusted::dense::with_spin;
