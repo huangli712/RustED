@@ -15,8 +15,6 @@ use fir::parallel::{available_threads, for_chunks_of, map_indices};
 
 use crate::error::Error;
 
-use crate::dense::common::ascending;
-
 /// Maximum number of QL iterations per eigenvalue under one deflation
 /// test.
 const MAX_ITERATIONS: usize = 60;
@@ -35,10 +33,11 @@ const WORK_FROM: usize = if cfg!(test) { 1 << 14 } else { 1 << 19 };
 /// Eigen-decomposition of the real symmetric matrix `a` (only the real
 /// parts are read): Householder reduction to a tridiagonal matrix,
 /// implicit QL with shifts on it and the back transformation; the
-/// eigenvalues in ascending order and the orthonormal eigenvectors as
-/// the columns of the second result. With `threads` the rows of the
-/// reduction are shared among the threads: the results are those of the
-/// single-threaded computation bit for bit.
+/// eigenvalues in the order the iterations leave them and the
+/// orthonormal eigenvectors as the columns of the second result,
+/// ascending once `solve` in `eig` orders them. With `threads` the rows
+/// of the reduction are shared among the threads: the results are those
+/// of the single-threaded computation bit for bit.
 ///
 /// # Errors
 /// Returns `Error::NotConverged` when the QL iterations do not make
@@ -55,15 +54,16 @@ pub(crate) fn eigh_real(a: &DenseMat, threads: bool) -> Result<(Vec<f64>, DenseM
     ql(&mut d, &mut e, &mut z)?;
     transpose(&mut z, n);
     let vectors = DenseMat::from_real(n, n, &z);
-    Ok(ascending(&d, |r, c| vectors.get(r, c)))
+    Ok((d, vectors))
 }
 
 /// Eigen-decomposition of the complex Hermitian matrix `a`: Householder
 /// reflections with a fixed phase reduce `a` to a real symmetric
 /// tridiagonal matrix, the real QL with shifts runs on it and the back
-/// transformation gives the eigenvectors; the eigenvalues in ascending
-/// order and the unitary eigenvectors as the columns of the second
-/// result. With `threads` the rows of the reduction and of the back
+/// transformation gives the eigenvectors; the eigenvalues in the order
+/// the iterations leave them and the unitary eigenvectors as the
+/// columns of the second result, ascending once `solve` in `eig`
+/// orders them. With `threads` the rows of the reduction and of the back
 /// transformation are shared among the threads: the results are those
 /// of the single-threaded computation bit for bit.
 ///
@@ -82,7 +82,7 @@ pub(crate) fn eigh_complex(a: &DenseMat, threads: bool) -> Result<(Vec<f64>, Den
     ql(&mut d, &mut e, &mut z)?;
     transpose(&mut z, n);
     let vectors = product(&q, &z, threads);
-    Ok(ascending(&d, |r, c| vectors.get(r, c)))
+    Ok((d, vectors))
 }
 
 /// Reduce the real symmetric `n * n` matrix `a` (row-major) to a
@@ -579,19 +579,22 @@ mod tests {
     }
 
     /// The full check of one decomposition by `solve`: the eigenvalues
-    /// ascend and lie within `tol` of the Jacobi ones,
+    /// lie within `tol` of the Jacobi ones once both are sorted (the
+    /// ascending order is the work of `eig::solve`),
     /// `|a v - v w| <= 1e-13 |a|` and `|v^dag v - 1| <= 1e-13`.
     fn check_with(a: &DenseMat, solve: Solver, tol: f64) {
         let (w, v) = solve(a).expect("converged");
-        assert!(w.windows(2).all(|pair| pair[0] <= pair[1]));
-        let reference = if a.as_slice().iter().all(|z| z.im == 0.0) {
+        let mut mine = w.clone();
+        mine.sort_by(f64::total_cmp);
+        let mut theirs = if a.as_slice().iter().all(|z| z.im == 0.0) {
             jacobi_real(a)
         } else {
             jacobi_complex(a)
         }
         .expect("jacobi")
         .0;
-        for (mine, theirs) in w.iter().zip(&reference) {
+        theirs.sort_by(f64::total_cmp);
+        for (mine, theirs) in mine.iter().zip(&theirs) {
             assert!((mine - theirs).abs() < tol, "{mine} vs {theirs}");
         }
         let (residual, unitary) = defects(a, &w, &v);
@@ -708,7 +711,8 @@ mod tests {
         two.set(1, 1, Complex::from(1.5));
         two.set(0, 1, Complex::from(-0.25));
         two.set(1, 0, Complex::from(-0.25));
-        let (w, _) = eigh_real(&two).expect("2x2");
+        let (mut w, _) = eigh_real(&two).expect("2x2");
+        w.sort_by(f64::total_cmp);
         assert_eq!(w, [1.25, 1.75]);
 
         let mut isolated = hermitian(7, true, &mut rng);

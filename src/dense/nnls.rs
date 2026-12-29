@@ -2,7 +2,7 @@
 // Project : RustED (风荷)
 // File    : src/dense/nnls.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the non-negative least squares: a positive measure on a fixed grid
+// Purpose : the non-negative least squares of Lawson and Hanson
 //
 
 use fir::complex::Complex;

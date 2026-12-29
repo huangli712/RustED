@@ -11,8 +11,6 @@ use fir::linalg::DenseMat;
 
 use crate::error::Error;
 
-use crate::dense::common::ascending;
-
 /// Maximum number of Jacobi sweeps.
 const MAX_SWEEPS: usize = 100;
 
@@ -39,8 +37,9 @@ fn off_complex(a: &DenseMat) -> f64 {
 }
 
 /// Eigen-decomposition of the real symmetric matrix `a` (only the real
-/// parts are read): the eigenvalues in ascending order and the
-/// orthonormal eigenvectors as the columns of the second result.
+/// parts are read): the eigenvalues in the order the sweeps leave them
+/// and the orthonormal eigenvectors as the columns of the second
+/// result; `solve` in `eig` puts both in ascending order.
 pub(crate) fn eigh_real(a: &DenseMat) -> Result<(Vec<f64>, DenseMat), Error> {
     let n = a.nrows();
     let mut m: Vec<f64> = a.as_slice().iter().map(|z| z.re).collect();
@@ -89,11 +88,12 @@ pub(crate) fn eigh_real(a: &DenseMat) -> Result<(Vec<f64>, DenseMat), Error> {
     }
 
     let diagonal: Vec<f64> = (0..n).map(|i| m[i * n + i]).collect();
-    Ok(ascending(&diagonal, |r, c| Complex::from(v[r * n + c])))
+    Ok((diagonal, DenseMat::from_real(n, n, &v)))
 }
 
 /// Eigen-decomposition of the Hermitian matrix `a`: the eigenvalues in
-/// ascending order and the unitary matrix of eigenvectors (columns).
+/// the order the sweeps leave them and the unitary matrix of
+/// eigenvectors (columns); `solve` in `eig` puts both in ascending order.
 pub(crate) fn eigh_complex(a: &DenseMat) -> Result<(Vec<f64>, DenseMat), Error> {
     let n = a.nrows();
     let mut work = a.clone();
@@ -122,7 +122,7 @@ pub(crate) fn eigh_complex(a: &DenseMat) -> Result<(Vec<f64>, DenseMat), Error> 
     }
 
     let diagonal: Vec<f64> = (0..n).map(|i| work.get(i, i).re).collect();
-    Ok(ascending(&diagonal, |r, c| v.get(r, c)))
+    Ok((diagonal, v))
 }
 
 /// One unitary Jacobi rotation on the `(p, q)` plane that annihilates
@@ -172,7 +172,6 @@ mod tests {
 
     use fir::rng::Xorshift64;
 
-    use crate::dense::common::hermiticity_violation;
     use crate::testing::hermitian;
 
     /// Largest entry of `a v - v diag(w)` and of `v^dag v - 1`.
@@ -203,7 +202,7 @@ mod tests {
     }
 
     /// A real symmetric matrix with a degenerate pair: `A v = w v`,
-    /// `v^T v = 1` and ascending eigenvalues.
+    /// `v^T v = 1` and the degenerate value twice.
     #[test]
     fn real_symmetric() {
         let mut rng = Xorshift64::new(5);
@@ -222,7 +221,6 @@ mod tests {
         let (residual, unitary) = defects(&a, &w, &v);
         assert!(residual < 1e-13, "A v = w v: {residual:.3e}");
         assert!(unitary < 1e-13, "v^T v = 1: {unitary:.3e}");
-        assert!(w.windows(2).all(|pair| pair[0] <= pair[1]));
         let twice = w.iter().filter(|e| (**e - 0.25).abs() < 1e-13).count();
         assert_eq!(twice, 2);
     }
@@ -240,48 +238,7 @@ mod tests {
         let (residual, unitary) = defects(&a, &w, &v);
         assert!(residual < 1e-13, "A v = w v: {residual:.3e}");
         assert!(unitary < 1e-13, "v^dag v = 1: {unitary:.3e}");
-        assert!(w.windows(2).all(|pair| pair[0] <= pair[1]));
         let zero = DenseMat::zeros(3);
         assert_eq!(eigh_complex(&zero).expect("zero").0, [0.0, 0.0, 0.0]);
-    }
-
-    /// The Hermiticity violation is relative to the norm.
-    #[test]
-    fn hermiticity() {
-        let mut rng = Xorshift64::new(2);
-        let a = hermitian(5, false, &mut rng);
-        assert_eq!(hermiticity_violation(&a), 0.0);
-        let mut b = a.clone();
-        b.set(0, 1, b.get(0, 1) * 2.0);
-        assert!(hermiticity_violation(&b) > 1e-13);
-    }
-
-    /// An imaginary diagonal entry is a Hermiticity violation of twice
-    /// its magnitude, and the violation stays relative to the norm also
-    /// when the squares of the entries would overflow.
-    #[test]
-    fn imaginary_diagonal_and_large_entries() {
-        let mut a = DenseMat::zeros(2);
-        a.set(0, 0, Complex::new(0.0, 0.5));
-        a.set(1, 1, Complex::ONE);
-        let expected = 1.0 / (1.0 + 1.25f64.sqrt());
-        assert!((hermiticity_violation(&a) - expected).abs() < 1e-15);
-        let mut b = DenseMat::zeros(2);
-        b.set(0, 0, Complex::from(1e200));
-        b.set(1, 1, Complex::from(1e200));
-        b.set(0, 1, Complex::from(2e200));
-        assert!(hermiticity_violation(&b) > 1e-13);
-    }
-
-    /// A norm beyond the largest number: the violation stays relative to
-    /// the entries and a non-Hermitian block is still caught.
-    #[test]
-    fn hermiticity_of_huge_entries() {
-        let mut a = DenseMat::zeros(2);
-        a.set(0, 0, Complex::from(1.4e308));
-        a.set(1, 1, Complex::from(1.4e308));
-        assert_eq!(hermiticity_violation(&a), 0.0);
-        a.set(0, 1, Complex::from(1e307));
-        assert!(hermiticity_violation(&a) > 1e-13);
     }
 }

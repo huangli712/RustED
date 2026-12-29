@@ -13,9 +13,10 @@ use fir::linalg::DenseMat;
 use crate::error::Error;
 
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
+use crate::dense::hermiticity::HERMITICITY_TOLERANCE;
 
 use crate::budget::ensure;
-use crate::dense::common::hermiticity_violation;
+use crate::dense::hermiticity::hermiticity_violation;
 use crate::dense::householder::eigh_complex as householder_complex;
 use crate::dense::householder::eigh_real as householder_real;
 
@@ -115,7 +116,8 @@ fn route(n: usize) -> Path {
 /// The eigendecomposition of the Hermitian matrix `a` on the path
 /// `route(n)` selects for its order `n`, admitted when its dense
 /// matrices fit in `budget` bytes, the rows of the Householder reduction
-/// shared among the threads when `threads` is on.
+/// shared among the threads when `threads` is on: the eigenvalues in
+/// ascending order and the eigenvectors as the columns.
 fn solve(
     name: &str,
     a: &DenseMat,
@@ -137,10 +139,27 @@ fn solve(
         (Path::Householder, false) => householder_real(a, threads),
         (Path::Householder, true) => householder_complex(a, threads),
     }
+    .map(|(values, vectors)| ascending(&values, &vectors))
+}
+
+/// The eigenpairs in ascending order of the eigenvalues: `values` and
+/// the columns of `vectors` permuted alike. The eigensolvers leave
+/// their pairs in the order of their sweeps and iterations.
+fn ascending(values: &[f64], vectors: &DenseMat) -> (Vec<f64>, DenseMat) {
+    let n = values.len();
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|&i, &j| values[i].total_cmp(&values[j]));
+    let mut sorted = DenseMat::zeros(n);
+    for (col, &i) in order.iter().enumerate() {
+        for r in 0..n {
+            sorted.set(r, col, vectors.get(r, i));
+        }
+    }
+    (order.iter().map(|&i| values[i]).collect(), sorted)
 }
 
 /// The input checks shared by the eigensolvers: `a` is square, holds
-/// only finite elements and is Hermitian within `1e-12`.
+/// only finite elements and is Hermitian within `HERMITICITY_TOLERANCE`.
 fn validate(name: &str, a: &DenseMat) -> Result<(), Error> {
     if a.nrows() != a.ncols() {
         return Err(Error::InvalidInput(format!(
@@ -155,10 +174,10 @@ fn validate(name: &str, a: &DenseMat) -> Result<(), Error> {
         )));
     }
     let violation = hermiticity_violation(a);
-    if violation > 1e-12 {
+    if violation > HERMITICITY_TOLERANCE {
         return Err(Error::HermiticityViolation {
             violation,
-            tolerance: 1e-12,
+            tolerance: HERMITICITY_TOLERANCE,
         });
     }
     Ok(())
@@ -383,6 +402,35 @@ mod tests {
         assert_eq!(route(JACOBI_THRESHOLD), Path::Jacobi);
         assert_eq!(route(JACOBI_THRESHOLD + 1), Path::Householder);
         assert_eq!(route(usize::MAX), Path::Householder);
+    }
+
+    /// The eigenvalues of the three entry points ascend on both paths,
+    /// real and complex, and the column of every eigenvalue is its
+    /// eigenvector: `|a v - v diag(w)| <= 1e-13 |a|`.
+    #[test]
+    fn eigenvalues_ascending() {
+        let mut rng = Xorshift64::new(23);
+        for real in [true, false] {
+            for n in [1, 2, 3, 7, 20] {
+                let a = hermitian(n, real, &mut rng);
+                let norm = a.as_slice().iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt();
+                for solve in [
+                    eigh as Solver,
+                    eigh_jacobi as Solver,
+                    eigh_householder as Solver,
+                ] {
+                    let (w, v) = solve(&a).expect("the eigensolver");
+                    assert!(w.windows(2).all(|pair| pair[0] <= pair[1]), "{w:?}");
+                    let av = a.matmul(&v);
+                    for (j, &value) in w.iter().enumerate() {
+                        for i in 0..n {
+                            let defect = (av.get(i, j) - v.get(i, j).scale(value)).abs();
+                            assert!(defect <= 1e-13 * norm, "{defect:e} at ({i}, {j})");
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// The dense matrices are billed before the decomposition runs: a
