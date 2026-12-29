@@ -22,7 +22,7 @@ use crate::assembly::relative_residual;
 /// relative residual of the images of the basis vectors of `q` outside
 /// the blocks, `(1 - sum_p T_p T_p^dag) O T_q`, against one and the
 /// largest element of an image. An operator leaving the blocks gives a
-/// residual above `LEFT`.
+/// residual above `MAX_IMAGE_RESIDUAL`.
 ///
 /// # Errors
 /// Returns the errors of the block transforms.

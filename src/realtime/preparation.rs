@@ -17,7 +17,7 @@ use crate::operators::{Elem, Expr};
 use crate::realtime::operator_request::OperatorEvolutionOpts;
 use crate::realtime::steps::{Step, Steps};
 
-use crate::assembly::LEFT;
+use crate::assembly::MAX_IMAGE_RESIDUAL;
 
 use crate::realtime::block_layout::check_matrix;
 use crate::realtime::projected_operators::read;
@@ -173,7 +173,7 @@ pub(super) fn projected(
         let mut blocks = Vec::with_capacity(layout.len());
         for p in 0..layout.len() {
             let (found, left) = read(layout, sparse, p, true)?;
-            if left > LEFT {
+            if left > MAX_IMAGE_RESIDUAL {
                 return Err(Error::InvalidInput(format!(
                     "OperatorEvolution: {what} leaves the block {p} of {} states, the residual {left:e}",
                     layout.block_dim(p)
@@ -198,7 +198,7 @@ pub(super) fn projected(
         let mut blocks = Vec::new();
         for q in 0..layout.len() {
             let (found, left) = read(layout, &tables, q, false)?;
-            if left > LEFT {
+            if left > MAX_IMAGE_RESIDUAL {
                 return Err(Error::InvalidInput(format!(
                     "OperatorEvolution: the tracked operator {k} leaves the blocks from the block {q}, the residual {left:e}"
                 )));
