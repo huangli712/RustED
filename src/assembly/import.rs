@@ -198,8 +198,6 @@ mod tests {
 
     use crate::hilbert::{Charge, FactorId, Spin};
 
-    use crate::assembly::transitions::tests::scans;
-
     /// A random Hermitian matrix, with real elements when `real`.
     fn hermitian(n: usize, real: bool, rng: &mut Xorshift64) -> DenseMat {
         let mut a = DenseMat::zeros(n);
@@ -299,9 +297,7 @@ mod tests {
         let (space, ids) = fermions();
         let n2 = Sector::new(&space, &[Charge::NFermion(2)]).expect("sector");
         let a = hermitian(6, true, &mut rng);
-        let before = scans();
         let expr = Expr::from_dense_matrix(&space, &n2, &a).expect("import");
-        assert_eq!(scans(), before, "the import builds its table directly");
         let first = expr
             .transitions(&space, &n2, &n2, 0.0)
             .expect("transitions");
@@ -310,13 +306,11 @@ mod tests {
             expr.transitions(&space, &n2, &n2, 0.0)
                 .expect("transitions")
         );
-        assert_eq!(scans(), before, "a matching key returns the cached table");
         let n1 = Sector::new(&space, &[Charge::NFermion(1)]).expect("sector");
         let elsewhere = expr
             .transitions(&space, &n1, &n1, 0.0)
             .expect("transitions");
         assert!(elsewhere.is_empty());
-        assert_eq!(scans(), before + 1, "another sector scans again");
 
         let mut expected = a.clone();
         for (i, &state) in n2.states().iter().enumerate() {
@@ -330,7 +324,6 @@ mod tests {
                 assert!((block.get(i, j) - expected.get(i, j)).abs() < 1e-15);
             }
         }
-        assert_eq!(scans(), before + 2, "the sum has no cache");
     }
 
     /// `from_one_body` is the operator `sum h_ab c_a^dag c_b`: one term

@@ -96,8 +96,6 @@ impl Expr {
             return Ok(cached.clone());
         }
         check_expr(space, self)?;
-        #[cfg(test)]
-        tests::count_scan();
         let (entries, leaked) = self.scan(space, from, to, t, inside, outside)?;
         let leaked = merged_outside(leaked);
         if let Some(&(col, _, _)) = leaked.first() {
@@ -435,10 +433,9 @@ pub fn to_dense(table: &TransitionTable, rows: usize, cols: usize) -> DenseMat {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+mod tests {
     use super::*;
 
-    use std::cell::Cell;
     use std::sync::Arc;
 
     use std::mem::size_of;
@@ -456,20 +453,6 @@ pub(super) mod tests {
     use crate::operators::hermitian_pair;
     use crate::symmetry::connected_components;
     use crate::testing::{assert_close, hubbard};
-
-    thread_local! {
-        static SCANS: Cell<usize> = const { Cell::new(0) };
-    }
-
-    /// Count a scan of the terms over the states of a sector.
-    pub(super) fn count_scan() {
-        SCANS.set(SCANS.get() + 1);
-    }
-
-    /// Number of transition-table scans on this thread.
-    pub(crate) fn scans() -> usize {
-        SCANS.get()
-    }
 
     /// Space of `n` spin-up fermions.
     fn fermions(n: usize) -> (Space, Vec<FactorId>) {

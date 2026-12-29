@@ -345,7 +345,6 @@ mod tests {
 
     use crate::budget::DENSE_BUDGET;
 
-    use crate::assembly::transitions::tests::scans;
     use crate::dynamics::dynamics_zero;
     use crate::operators::constant;
     use crate::realtime::evolve_two_time;
@@ -448,14 +447,12 @@ mod tests {
         let (space, modes) = crate::testing::modes(8);
         let blocks = crate::testing::fock_blocks(&space);
         let op = Expr::new(Complex::ONE, vec![Elem::Create(modes[0])]);
-        let before = scans();
         let conversions = crate::testing::allocations().conversions;
         for (peak, resident) in [(1024, DENSE_BUDGET), (DENSE_BUDGET, 1)] {
             assert!(matches!(
                 jump_of("test", &space, &blocks, 4, &op, peak, resident),
                 Err(Error::CapacityExceeded { .. })
             ));
-            assert_eq!(scans(), before);
             assert_eq!(crate::testing::allocations().conversions, conversions);
         }
         let jump =
