@@ -14,10 +14,9 @@ use fir::parallel::{available_threads, for_chunks_of};
 
 use crate::error::Error;
 
-use crate::dense::hermiticity;
+use crate::dense::HERMITICITY_TOLERANCE;
 
-/// Hermiticity tolerance relative to the Frobenius norm.
-const HERMITICITY_TOLERANCE: f64 = 1e-12;
+use crate::dense::hermiticity;
 
 /// Rows of one task of the product: the rows are handed to the threads
 /// in slices of this many, the sum of a row is never split.
