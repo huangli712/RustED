@@ -12,7 +12,7 @@ use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::operators::Expr;
 
-use crate::assembly::HERMITICITY_TOLERANCE;
+use crate::dense::HERMITICITY_TOLERANCE;
 
 /// An operator between the eigenstates of the blocks of a
 /// diagonalization: `blocks[from][to]` holds `<m|O|n>`, `m` an
