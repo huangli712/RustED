@@ -4,6 +4,7 @@
 // Purpose : lifting and restricting vectors between a block and its sector
 //
 
+use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::mem::size_of;
 
 use fir::complex::Complex;
@@ -37,6 +38,7 @@ const RESTRICT_COLUMNS: usize = 64;
 
 /// A borrowed transform. A Fock block needs only its dimension, even
 /// when the operator on it is stored without a reference to the sector.
+#[derive(Clone, Copy)]
 pub(crate) enum Transform<'a> {
     Fock(usize),
     Orbits(&'a OrbitBasis, usize),
@@ -46,6 +48,26 @@ pub(crate) enum Transform<'a> {
 }
 
 impl Transform<'_> {
+    /// The transform of a block, borrowed: the dimension alone of a Fock
+    /// block, the data of a structured projection, the dense matrix of a
+    /// dense one; `None` for a projection without a state.
+    pub(crate) fn of(basis: &BlockBasis) -> Option<Transform<'_>> {
+        match basis {
+            BlockBasis::Fock(sector) => Some(Transform::Fock(sector.len())),
+            BlockBasis::Projected(projection) => match projection.kind() {
+                ProjectionRepr::Orbits(orbits) => {
+                    Some(Transform::Orbits(orbits, projection.from().len()))
+                }
+                ProjectionRepr::Orbits2(orbits) => {
+                    Some(Transform::Orbits2(orbits, projection.from().len()))
+                }
+                ProjectionRepr::Images(images) => Some(Transform::Images(images)),
+                ProjectionRepr::Dense(matrix) => Some(Transform::Dense(matrix)),
+                ProjectionRepr::Empty => None,
+            },
+        }
+    }
+
     /// Number of columns of the transform.
     pub(crate) fn dim(&self) -> usize {
         match self {
@@ -77,6 +99,34 @@ impl Transform<'_> {
                 .states()
                 .checked_mul(2)?
                 .checked_mul(size_of::<Complex>()),
+        }
+    }
+
+    /// Memory of the lookup tables of a structured transform, in bytes,
+    /// built by this call and kept by the block; nothing for a dense
+    /// transform or a Fock block.
+    pub(crate) fn lookup_bytes(&self) -> usize {
+        match self {
+            Transform::Fock(_) | Transform::Dense(_) => 0,
+            Transform::Orbits(basis, rows) => basis.tables(*rows).bytes(),
+            Transform::Orbits2(basis, rows) => basis.tables(*rows).bytes(),
+            Transform::Images(basis) => basis.columns_bytes(),
+        }
+    }
+
+    /// Whether each state of the sector is held by the block, one mark
+    /// per state, for the Hermiticity check of an operator on the states
+    /// held; `None` for a dense transform or a Fock block, which hold
+    /// every state.
+    pub(crate) fn held(&self) -> Option<Vec<bool>> {
+        fn held(held: &[u32]) -> Vec<bool> {
+            held.iter().map(|&a| a != u32::MAX).collect()
+        }
+        match self {
+            Transform::Fock(_) | Transform::Dense(_) => None,
+            Transform::Orbits(basis, rows) => Some(held(&basis.tables(*rows).orbit_of)),
+            Transform::Orbits2(basis, rows) => Some(held(&basis.tables(*rows).orbit_of)),
+            Transform::Images(basis) => Some(held(basis.columns())),
         }
     }
 
@@ -167,6 +217,43 @@ impl Transform<'_> {
             Transform::Images(basis) => restrict_images(basis, PARALLEL_ROWS, z),
             Transform::Dense(transform) => restrict_transformed(transform, total, PARALLEL_ROWS, z),
         })
+    }
+}
+
+impl Debug for Transform<'_> {
+    /// The projection and its dimensions.
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+        match self {
+            Transform::Fock(rows) => write!(f, "Fock({rows} states)"),
+            Transform::Orbits(basis, _) => write!(
+                f,
+                "Orbits({} orbits over {} states at the momentum {})",
+                basis.orbits.len(),
+                self.states(),
+                basis.momentum
+            ),
+            Transform::Orbits2(basis, _) => write!(
+                f,
+                "Orbits2({} orbits over {} states at the momentum ({}, {}))",
+                basis.orbits.len(),
+                self.states(),
+                basis.kx,
+                basis.ky
+            ),
+            Transform::Images(basis) => write!(
+                f,
+                "Images({} columns over {} states of the parity {:?})",
+                basis.dimension(),
+                self.states(),
+                basis.parity
+            ),
+            Transform::Dense(matrix) => write!(
+                f,
+                "Transformed({} columns over {} states)",
+                matrix.ncols(),
+                matrix.nrows()
+            ),
+        }
     }
 }
 
