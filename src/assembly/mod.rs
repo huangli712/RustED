@@ -24,6 +24,7 @@ mod transitions;
 
 pub use apply::{apply_elem, apply_term};
 pub use dense::to_dense;
+pub use transitions::leaking;
 
 pub(crate) use action::Action;
 pub(crate) use hamiltonian::{BlockHamiltonian, HamiltonianCache};

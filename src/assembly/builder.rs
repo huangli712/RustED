@@ -342,13 +342,10 @@ mod tests {
         }
     }
 
-    /// The allocations of a table built after a scan of the compiled
-    /// terms: the terms compiled for the count and once more for the
-    /// scan of the table.
+    /// The allocations of a table built after a scan of the compiled terms.
     fn counted_table() -> Allocations {
         Allocations {
             conversions: 1,
-            compilations: 2,
             workspaces: 1,
             adjoints: 0,
         }
@@ -532,7 +529,6 @@ mod tests {
         assert_eq!(
             allocated(),
             Allocations {
-                compilations: 1,
                 workspaces: 1,
                 ..Allocations::default()
             }
@@ -579,14 +575,7 @@ mod tests {
             assert!(matches!(action, Action::Rows(_)));
             // the workspaces of the check are those the allowance left
             let allocated = allocated();
-            assert_eq!(
-                (
-                    allocated.conversions,
-                    allocated.compilations,
-                    allocated.adjoints
-                ),
-                (0, 1, 1)
-            );
+            assert_eq!((allocated.conversions, allocated.adjoints), (0, 1));
             assert!(allocated.workspaces >= 2);
         }
     }
@@ -640,7 +629,6 @@ mod tests {
         assert_eq!(
             allocated(),
             Allocations {
-                compilations: 1,
                 workspaces: 1,
                 ..Allocations::default()
             }
@@ -705,7 +693,6 @@ mod tests {
             allocated(),
             Allocations {
                 conversions: 1,
-                compilations: 1,
                 ..Allocations::default()
             }
         );
@@ -713,7 +700,7 @@ mod tests {
 
     /// When the bounds before the scan are too large but those of the
     /// counts fit, the table is built after a scan of the compiled terms:
-    /// two compilations, one workspace, one conversion.
+    /// one workspace, one conversion.
     #[test]
     fn the_table_is_built_from_the_counts_of_a_scan() {
         let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
