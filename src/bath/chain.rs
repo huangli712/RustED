@@ -368,61 +368,6 @@ mod tests {
 
     use crate::testing::{reproduces, star};
 
-    /// `ChainBath::from_star` is the chain of the star bath: the same
-    /// function on the Matsubara axis and away from it and the same
-    /// moments, the levels ascending and those of one energy merged, the
-    /// levels without weight left out, and no residual: nothing was
-    /// fitted. A negative weight, an energy or a weight that is not a
-    /// number and a bath without weight are rejected.
-    #[test]
-    fn a_star_bath_given_directly_is_its_chain() {
-        let beta = 10.0;
-        let poles = [
-            (-2.0, 0.25f64.sqrt()),
-            (0.0, 0.5f64.sqrt()),
-            (1.0, 0.125f64.sqrt()),
-        ];
-        let points: Vec<Complex> = (0..60)
-            .map(|k| Complex::new(0.0, (2 * k + 1) as f64 * PI / beta))
-            .chain([Complex::new(0.3, 0.7), Complex::new(-2.1, 0.05)])
-            .collect();
-        // the levels of one energy given apart, one without weight
-        let levels = [
-            (1.0, 0.0625),
-            (0.0, 0.5),
-            (7.0, 0.0),
-            (-2.0, 0.25),
-            (1.0, 0.0625),
-        ];
-        let bath = ChainBath::from_star(&levels).expect("bath");
-        assert_eq!(bath.residual, 0.0);
-        assert_eq!(bath.grid, vec![-2.0, 0.0, 1.0]);
-        assert_eq!(bath.weights, vec![0.25, 0.5, 0.125]);
-        assert_eq!(bath.total_weight, 0.875);
-        assert_eq!(bath.energies.len(), 3);
-        assert!(reproduces(&bath, &poles, &points, 1e-12));
-        let exact: Vec<f64> = (0..5)
-            .map(|p| levels.iter().map(|&(eps, w)| w * eps.powi(p)).sum())
-            .collect();
-        assert!(
-            bath.moments(5) == exact,
-            "{:?} vs {exact:?}",
-            bath.moments(5)
-        );
-        for bad in [
-            vec![(0.0, -1.0)],
-            vec![(f64::NAN, 1.0)],
-            vec![(0.0, f64::INFINITY)],
-            vec![(1.0, 0.0)],
-            Vec::new(),
-        ] {
-            assert!(
-                matches!(ChainBath::from_star(&bad), Err(Error::InvalidInput(_))),
-                "{bad:?}"
-            );
-        }
-    }
-
     /// The Matsubara data of the star bath: `n` frequencies at the
     /// inverse temperature `beta`.
     fn matsubara(poles: &[(f64, f64)], beta: f64, n: usize) -> Vec<Complex> {
@@ -622,6 +567,61 @@ mod tests {
             );
         }
         assert!(bath.energies.len() <= grid.len());
+    }
+
+    /// `ChainBath::from_star` is the chain of the star bath: the same
+    /// function on the Matsubara axis and away from it and the same
+    /// moments, the levels ascending and those of one energy merged, the
+    /// levels without weight left out, and no residual: nothing was
+    /// fitted. A negative weight, an energy or a weight that is not a
+    /// number and a bath without weight are rejected.
+    #[test]
+    fn a_star_bath_given_directly_is_its_chain() {
+        let beta = 10.0;
+        let poles = [
+            (-2.0, 0.25f64.sqrt()),
+            (0.0, 0.5f64.sqrt()),
+            (1.0, 0.125f64.sqrt()),
+        ];
+        let points: Vec<Complex> = (0..60)
+            .map(|k| Complex::new(0.0, (2 * k + 1) as f64 * PI / beta))
+            .chain([Complex::new(0.3, 0.7), Complex::new(-2.1, 0.05)])
+            .collect();
+        // the levels of one energy given apart, one without weight
+        let levels = [
+            (1.0, 0.0625),
+            (0.0, 0.5),
+            (7.0, 0.0),
+            (-2.0, 0.25),
+            (1.0, 0.0625),
+        ];
+        let bath = ChainBath::from_star(&levels).expect("bath");
+        assert_eq!(bath.residual, 0.0);
+        assert_eq!(bath.grid, vec![-2.0, 0.0, 1.0]);
+        assert_eq!(bath.weights, vec![0.25, 0.5, 0.125]);
+        assert_eq!(bath.total_weight, 0.875);
+        assert_eq!(bath.energies.len(), 3);
+        assert!(reproduces(&bath, &poles, &points, 1e-12));
+        let exact: Vec<f64> = (0..5)
+            .map(|p| levels.iter().map(|&(eps, w)| w * eps.powi(p)).sum())
+            .collect();
+        assert!(
+            bath.moments(5) == exact,
+            "{:?} vs {exact:?}",
+            bath.moments(5)
+        );
+        for bad in [
+            vec![(0.0, -1.0)],
+            vec![(f64::NAN, 1.0)],
+            vec![(0.0, f64::INFINITY)],
+            vec![(1.0, 0.0)],
+            Vec::new(),
+        ] {
+            assert!(
+                matches!(ChainBath::from_star(&bad), Err(Error::InvalidInput(_))),
+                "{bad:?}"
+            );
+        }
     }
 
     /// A star bath with its poles on the grid is recovered exactly from
