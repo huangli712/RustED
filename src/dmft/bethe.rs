@@ -7,6 +7,7 @@
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
+
 use fir::math::nan_max;
 
 use crate::dmft::history::{DmftHistory, DmftOpts, DmftStep};
@@ -169,14 +170,14 @@ mod tests {
 
     use crate::dense::MatrixExt;
     use crate::hilbert::{Factor, FactorId, Space, Spin};
-    use crate::impurity::{
-        FullSpectrumSolver, ImpurityBath, ImpurityOutput, LowEnergyReport, LowEnergySolver,
-    };
+    use crate::impurity::{FullSpectrumSolver, ImpurityBath, ImpurityOutput};
+    use crate::impurity::{LowEnergyReport, LowEnergySolver};
     use crate::operators::{Elem, Expr};
-    use crate::testing::{modes, none};
 
     use crate::impurity::dyson;
     use crate::operators::constant;
+
+    use crate::testing::{modes, none};
 
     /// The solver of one mode without interaction and without bath:
     /// `G = (i omega + mu - Delta)^{-1}`, whatever the bath.
@@ -228,6 +229,17 @@ mod tests {
                 lehmann: None,
                 thermal: None,
             })
+        }
+    }
+
+    /// Change one part of an otherwise well-formed solver answer.
+    struct Altered(fn(&mut ImpurityOutput));
+
+    impl ImpuritySolver for Altered {
+        fn solve(&self, input: &ImpurityInput) -> Result<ImpurityOutput, Error> {
+            let mut output = Echo(input.delta_iw.to_vec()).solve(input)?;
+            (self.0)(&mut output);
+            Ok(output)
         }
     }
 
@@ -338,27 +350,6 @@ mod tests {
         assert!(agrees(&history.steps[1].input_delta, &[mixed], 1e-14));
     }
 
-    #[test]
-    fn an_inexact_chain_fit_is_not_a_self_energy() {
-        check_inexact_fit(DenseMat::from_real(2, 2, &[1.0, 0.0, 0.0, 3.0]));
-    }
-
-    #[test]
-    fn an_inexact_matrix_fit_is_not_the_input_field() {
-        check_inexact_fit(DenseMat::from_real(2, 2, &[2.0, 1.0, 1.0, 2.0]));
-    }
-
-    /// Change one part of an otherwise well-formed solver answer.
-    struct Altered(fn(&mut ImpurityOutput));
-
-    impl ImpuritySolver for Altered {
-        fn solve(&self, input: &ImpurityInput) -> Result<ImpurityOutput, Error> {
-            let mut output = Echo(input.delta_iw.to_vec()).solve(input)?;
-            (self.0)(&mut output);
-            Ok(output)
-        }
-    }
-
     fn reject_altered_answer(alter: fn(&mut ImpurityOutput)) {
         let (space, ids, delta) = start(1);
         let input = input(&space, &ids, &delta);
@@ -420,6 +411,44 @@ mod tests {
                 products: 1,
             });
         });
+    }
+
+    /// A vanishing `t`, settings that are not positive and a mixing
+    /// above one are rejected.
+    #[test]
+    fn invalid_settings_are_rejected() {
+        let (t, mu, beta, n) = (1.0, 0.3, 10.0, 8);
+        let (space, ids, delta) = start(n);
+        let input = ImpurityInput {
+            beta,
+            mu,
+            h_int: constant(Complex::ZERO),
+            ..input(&space, &ids, &delta)
+        };
+        let opts = DmftOpts::default();
+        assert!(matches!(
+            bethe_dmft(&input, 0.0, &NonInteracting, &opts),
+            Err(Error::InvalidInput(_))
+        ));
+        for opts in [
+            DmftOpts {
+                max_iter: 0,
+                ..opts
+            },
+            DmftOpts {
+                tolerance: 0.0,
+                ..opts
+            },
+            DmftOpts {
+                mixing: 1.5,
+                ..opts
+            },
+        ] {
+            assert!(matches!(
+                bethe_dmft(&input, t, &NonInteracting, &opts),
+                Err(Error::InvalidInput(_))
+            ));
+        }
     }
 
     #[test]
@@ -619,42 +648,14 @@ mod tests {
         assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
     }
 
-    /// A vanishing `t`, settings that are not positive and a mixing
-    /// above one are rejected.
     #[test]
-    fn invalid_settings_are_rejected() {
-        let (t, mu, beta, n) = (1.0, 0.3, 10.0, 8);
-        let (space, ids, delta) = start(n);
-        let input = ImpurityInput {
-            beta,
-            mu,
-            h_int: constant(Complex::ZERO),
-            ..input(&space, &ids, &delta)
-        };
-        let opts = DmftOpts::default();
-        assert!(matches!(
-            bethe_dmft(&input, 0.0, &NonInteracting, &opts),
-            Err(Error::InvalidInput(_))
-        ));
-        for opts in [
-            DmftOpts {
-                max_iter: 0,
-                ..opts
-            },
-            DmftOpts {
-                tolerance: 0.0,
-                ..opts
-            },
-            DmftOpts {
-                mixing: 1.5,
-                ..opts
-            },
-        ] {
-            assert!(matches!(
-                bethe_dmft(&input, t, &NonInteracting, &opts),
-                Err(Error::InvalidInput(_))
-            ));
-        }
+    fn an_inexact_chain_fit_is_not_a_self_energy() {
+        check_inexact_fit(DenseMat::from_real(2, 2, &[1.0, 0.0, 0.0, 3.0]));
+    }
+
+    #[test]
+    fn an_inexact_matrix_fit_is_not_the_input_field() {
+        check_inexact_fit(DenseMat::from_real(2, 2, &[2.0, 1.0, 1.0, 2.0]));
     }
 
     /// The loop of two iterations holds two steps, the matrices of the
