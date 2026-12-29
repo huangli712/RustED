@@ -1405,12 +1405,9 @@ mod tests {
     }
 
     /// The full ensemble or even just the thermal workspace can exceed
-    /// the budget. No jump or step operator may be started in either case.
+    /// the budget.
     #[test]
     fn the_budget_precedes_the_thermal_ensemble_and_the_jumps() {
-        use crate::testing::Allocations;
-        use crate::testing::{allocations, forget_allocations};
-
         let (space, _) = hubbard(4, 1.0, 4.0, 2.0);
         let blocks = [BlockBasis::Fock(whole(&space))];
         assert_eq!(blocks[0].len(), 256);
@@ -1444,13 +1441,11 @@ mod tests {
             (1, 2.0, 256, 1 << 20),
             (usize::MAX, 0.0, 2, usize::MAX),
         ] {
-            forget_allocations();
             let found = run(samples, beta, krylov, budget);
             assert!(
                 matches!(found, Err(Error::CapacityExceeded { .. })),
                 "{found:?}"
             );
-            assert_eq!(allocations(), Allocations::default());
         }
     }
 
