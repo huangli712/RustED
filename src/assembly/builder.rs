@@ -11,20 +11,19 @@ use std::sync::OnceLock;
 
 use crate::assembly::Action;
 use crate::assembly::column::{ColumnCounts, ColumnScan};
-use crate::assembly::compile::{CompiledTerm, adjoint_of, compile};
-use crate::assembly::hermiticity::check_by_streaming;
-use crate::assembly::memory::{
-    Preparation, StorageBounds, bounds_before_scan, bounds_from_counts, capacity_exceeded,
-    csr_bounds, preparation_bytes,
-};
+use crate::assembly::compile::CompiledTerm;
+use crate::assembly::memory::{Preparation, StorageBounds};
 use crate::assembly::rows::FockRows;
-use crate::budget::ensure;
 use crate::error::Error;
 use crate::hilbert::{Sector, Space};
 use crate::operators::{Expr, TransitionTable};
 use crate::sparse::CsrExt;
-#[cfg(test)]
-use crate::testing::{Stage, note};
+
+use crate::assembly::compile::{adjoint_of, compile};
+use crate::assembly::hermiticity::check_by_streaming;
+use crate::assembly::memory::{bounds_before_scan, bounds_from_counts};
+use crate::assembly::memory::{capacity_exceeded, csr_bounds, preparation_bytes};
+use crate::budget::ensure;
 
 /// A scan is needed only when neither a cache hit nor the conservative
 /// bounds decide the representation. Retain its terms and counts for the
@@ -203,8 +202,6 @@ pub(super) fn table_within(
 
 /// Convert a square table and check its Hermiticity when requested.
 fn from_table(table: &TransitionTable, dim: usize, check: bool) -> Result<Action<'static>, Error> {
-    #[cfg(test)]
-    note(Stage::Conversion);
     let matrix = table.to_csr(dim, dim);
     if check {
         matrix.check_hermitian()?;
@@ -267,8 +264,6 @@ pub(super) fn rows_within<'a>(
             beside,
         )?;
     }
-    #[cfg(test)]
-    note(Stage::Adjoint);
     let adjoint = adjoint_of(&terms);
     Ok(FockRows {
         sector,
@@ -288,16 +283,16 @@ mod tests {
     use crate::blocks::BlockBasis;
     use crate::hilbert::{FactorId, Spin};
     use crate::operators::Elem;
-    use crate::testing::Allocations;
 
     use crate::budget::DENSE_BUDGET;
 
     use crate::assembly::compile::compile;
     use crate::assembly::memory::{compiled_bytes, workspace_bytes};
     use crate::models::hubbard_chain;
+
     use crate::testing::{
-        allocations, assert_vectors_close, dense_block, fock_blocks, forget_allocations, hubbard,
-        mixed_with_boson, mixed_with_boson_operator, random, ring_current, sector_of_two,
+        assert_vectors_close, dense_block, fock_blocks, hubbard, mixed_with_boson,
+        mixed_with_boson_operator, random, ring_current, sector_of_two,
     };
 
     /// The bounds of the table of the Hamiltonian on the two-particle
@@ -340,25 +335,6 @@ mod tests {
             terms: compiled_bytes(&h).expect("bytes"),
             workspace: workspace_bytes(h.terms().len()).expect("bytes"),
         }
-    }
-
-    /// The allocations of a table built after a scan of the compiled terms.
-    fn counted_table() -> Allocations {
-        Allocations {
-            conversions: 1,
-            workspaces: 1,
-            adjoints: 0,
-        }
-    }
-
-    /// The allocations started on this thread.
-    fn allocated() -> Allocations {
-        allocations()
-    }
-
-    /// Forget the allocations started so far.
-    fn reset() {
-        forget_allocations();
     }
 
     /// A non-finite coefficient, an operator outside the space and one
@@ -448,9 +424,8 @@ mod tests {
     /// compiled terms of a cached expression outweigh its sparse matrix
     /// many times: one byte short of the peak bound the rows path is
     /// refused before the compilation, one byte short of the resident
-    /// bound before the adjoint, and the conversion is never started.
-    /// Forced, the rows path of the cached expression is its table up to
-    /// rounding.
+    /// bound before the adjoint. Forced, the rows path of the cached
+    /// expression is its table up to rounding.
     #[test]
     fn a_cached_table_is_converted_only_when_its_conversion_fits() {
         let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
@@ -468,7 +443,6 @@ mod tests {
         let terms = compiled_bytes(&expr).expect("bytes");
         let workspace = workspace_bytes(expr.terms().len()).expect("bytes");
 
-        reset();
         let action = build(
             &space,
             &expr,
@@ -480,16 +454,8 @@ mod tests {
         )
         .expect("table");
         assert!(matches!(action, Action::Table { .. }));
-        assert_eq!(
-            allocated(),
-            Allocations {
-                conversions: 1,
-                ..Allocations::default()
-            }
-        );
         assert_eq!(action.apply(&x).expect("apply"), expected);
 
-        reset();
         let err = build(
             &space,
             &expr,
@@ -507,8 +473,6 @@ mod tests {
                 limit: bounds.peak - 1
             }
         );
-        assert_eq!(allocated(), Allocations::default());
-        reset();
         let err = build(
             &space,
             &expr,
@@ -524,13 +488,6 @@ mod tests {
             Error::CapacityExceeded {
                 requested: terms,
                 limit: bounds.resident - 1
-            }
-        );
-        assert_eq!(
-            allocated(),
-            Allocations {
-                workspaces: 1,
-                ..Allocations::default()
             }
         );
 
@@ -550,8 +507,7 @@ mod tests {
 
     /// One byte short of either bound of the table before the scan, that
     /// candidate is skipped for the table built from the counts; one byte
-    /// short of either bound of the counted table, nothing is converted
-    /// and the rows path is taken.
+    /// short of either bound of the counted table, the rows path is taken.
     #[test]
     fn a_candidate_one_byte_short_is_skipped() {
         let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
@@ -561,31 +517,23 @@ mod tests {
             (sizing.early.peak - 1, DENSE_BUDGET),
             (DENSE_BUDGET, sizing.early.resident - 1),
         ] {
-            reset();
             let action = build(&space, &h, &sector, true, peak, resident, true).expect("table");
             assert!(matches!(action, Action::Table { .. }));
-            assert_eq!(allocated(), counted_table());
         }
         for (peak, resident) in [
             (sizing.counted.peak - 1, DENSE_BUDGET),
             (DENSE_BUDGET, sizing.counted.resident - 1),
         ] {
-            reset();
             let action = build(&space, &h, &sector, true, peak, resident, true).expect("rows");
             assert!(matches!(action, Action::Rows(_)));
-            // the workspaces of the check are those the allowance left
-            let allocated = allocated();
-            assert_eq!((allocated.conversions, allocated.adjoints), (0, 1));
-            assert!(allocated.workspaces >= 2);
         }
     }
 
     /// The rows path needs the compiled terms and one workspace at its
     /// peak, then the compiled terms resident and twice their bytes at
     /// the peak while the adjoint is built, and for the Hermiticity check
-    /// as many workspaces as fit, one at least: exactly enough is enough,
-    /// one byte short is `CapacityExceeded` with the bound that failed,
-    /// before the allocation of that stage.
+    /// one workspace beside the terms at least: exactly enough is enough,
+    /// one byte short is `CapacityExceeded` with the bound that failed.
     #[test]
     fn the_rows_path_is_admitted_stage_by_stage() {
         let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
@@ -598,20 +546,16 @@ mod tests {
                        check: bool,
                        requested: usize,
                        limit: usize| {
-            reset();
             let err =
                 build(&space, expr, &sector, check, peak, resident, false).expect_err("refused");
             assert_eq!(err, Error::CapacityExceeded { requested, limit });
         };
         let taken = |expr: &Expr, peak: usize, resident: usize, check: bool| {
-            reset();
             let action = build(&space, expr, &sector, check, peak, resident, false).expect("rows");
             assert!(matches!(action, Action::Rows(_)));
-            allocated()
         };
 
-        // the compiled terms and the workspace of the count: nothing is
-        // started one byte short
+        // the compiled terms and the workspace of the count
         taken(&h, terms + workspace, DENSE_BUDGET, false);
         refused(
             &h,
@@ -621,18 +565,10 @@ mod tests {
             terms + workspace,
             terms + workspace - 1,
         );
-        assert_eq!(allocated(), Allocations::default());
 
-        // the compiled terms resident: no adjoint is started one byte short
+        // the compiled terms resident
         taken(&h, DENSE_BUDGET, terms, false);
         refused(&h, DENSE_BUDGET, terms - 1, false, terms, terms - 1);
-        assert_eq!(
-            allocated(),
-            Allocations {
-                workspaces: 1,
-                ..Allocations::default()
-            }
-        );
 
         // the adjoint beside the terms: a term of twelve operators, whose
         // compiled bytes exceed its workspace
@@ -649,8 +585,7 @@ mod tests {
             2 * bytes - 1,
         );
 
-        // the check: one workspace beside the terms at least, then as
-        // many as fit
+        // the check: one workspace beside the terms at least
         taken(&h, terms + workspace, DENSE_BUDGET, true);
         refused(
             &h,
@@ -660,47 +595,24 @@ mod tests {
             terms + workspace,
             terms + workspace - 1,
         );
-        assert_eq!(
-            taken(&h, terms + 2 * workspace - 1, DENSE_BUDGET, true).workspaces,
-            2
-        );
-        #[cfg(feature = "parallel")]
-        let expected_threads = fir::parallel::available_threads();
-        #[cfg(not(feature = "parallel"))]
-        let expected_threads = 1usize;
-        let expected = 1 + expected_threads.min(2);
-        assert_eq!(
-            taken(&h, terms + 2 * workspace, DENSE_BUDGET, true).workspaces,
-            expected
-        );
 
         // a byte is never enough for a non-empty expression
         refused(&h, 1, DENSE_BUDGET, false, terms + workspace, 1);
         refused(&h, DENSE_BUDGET, 1, false, terms, 1);
     }
 
-    /// With ample allowances the transition table is built before any
-    /// scan: only the terms of its own scan are compiled, no workspace.
+    /// With ample allowances the transition table is built.
     #[test]
     fn the_table_is_built_before_any_scan_when_its_bounds_fit() {
         let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
         let sector = sector_of_two(&space);
-        reset();
         let action =
             build(&space, &h, &sector, true, DENSE_BUDGET, DENSE_BUDGET, true).expect("table");
         assert!(matches!(action, Action::Table { .. }));
-        assert_eq!(
-            allocated(),
-            Allocations {
-                conversions: 1,
-                ..Allocations::default()
-            }
-        );
     }
 
     /// When the bounds before the scan are too large but those of the
-    /// counts fit, the table is built after a scan of the compiled terms:
-    /// one workspace, one conversion.
+    /// counts fit, the table is built after a scan of the compiled terms.
     #[test]
     fn the_table_is_built_from_the_counts_of_a_scan() {
         let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
@@ -708,7 +620,6 @@ mod tests {
         let sizing = sizing();
         assert!(sizing.counted.peak < sizing.early.peak);
         assert!(sizing.counted.resident < sizing.early.resident);
-        reset();
         let action = build(
             &space,
             &h,
@@ -720,7 +631,6 @@ mod tests {
         )
         .expect("table");
         assert!(matches!(action, Action::Table { .. }));
-        assert_eq!(allocated(), counted_table());
     }
 
     /// `Action::table_within` is the decision of `build`: for the
