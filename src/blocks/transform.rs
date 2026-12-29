@@ -21,8 +21,8 @@ use crate::hilbert::{Sector, State};
 
 use crate::budget::DENSE_BUDGET;
 
-use crate::budget::ensure;
 use crate::blocks::check_block;
+use crate::budget::ensure;
 
 /// Smallest sector whose rows are shared among the threads.
 pub(crate) const PARALLEL_ROWS: usize = 1 << 16;
