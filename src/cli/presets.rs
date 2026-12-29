@@ -9,7 +9,7 @@
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use rusted::atomic::{CoulombTensor, CrystalField, InterShell, SlaterShell, SlaterShells};
+use rusted::atomic::{CoulombTensor, CrystalField, ShellPair, SlaterShell, SlaterShells};
 use rusted::hilbert::{Factor, FactorId, Space, Spin};
 use rusted::operators::{Elem, Expr, Term};
 use rusted::xray::{Transition, TransitionKind, ValenceShell};
@@ -151,7 +151,7 @@ pub(super) fn preset(name: &str, slater: &Slater) -> Result<Preset, String> {
                         f: slater.f_pp.clone(),
                     },
                 ],
-                inter: vec![InterShell {
+                pairs: vec![ShellPair {
                     a: 0,
                     b: 1,
                     f: slater.f_ps.clone(),
@@ -160,7 +160,7 @@ pub(super) fn preset(name: &str, slater: &Slater) -> Result<Preset, String> {
             };
             let h = coulomb_expr(
                 &space,
-                &CoulombTensor::from_shells(&shells).map_err(message)?,
+                &CoulombTensor::from_slater(&shells).map_err(message)?,
                 &ids,
             )
             .map_err(message)?
@@ -198,7 +198,7 @@ pub(super) fn preset(name: &str, slater: &Slater) -> Result<Preset, String> {
                         f: slater.f_pp.clone(),
                     },
                 ],
-                inter: vec![InterShell {
+                pairs: vec![ShellPair {
                     a: 0,
                     b: 1,
                     f: slater.f_pd.clone(),
@@ -209,7 +209,7 @@ pub(super) fn preset(name: &str, slater: &Slater) -> Result<Preset, String> {
                 with_spin(&crystal_field(CrystalField::Cubic { ten_dq: 1.5 }).map_err(message)?);
             let h = coulomb_expr(
                 &space,
-                &CoulombTensor::from_shells(&shells).map_err(message)?,
+                &CoulombTensor::from_slater(&shells).map_err(message)?,
                 &ids,
             )
             .map_err(message)?
@@ -253,20 +253,20 @@ pub(super) fn preset(name: &str, slater: &Slater) -> Result<Preset, String> {
                         f: slater.f_ss.clone(),
                     },
                 ],
-                inter: vec![
-                    InterShell {
+                pairs: vec![
+                    ShellPair {
                         a: 0,
                         b: 1,
                         f: slater.f_pd.clone(),
                         g: slater.g_pd.clone(),
                     },
-                    InterShell {
+                    ShellPair {
                         a: 0,
                         b: 2,
                         f: slater.f_ds.clone(),
                         g: slater.g_ds.clone(),
                     },
-                    InterShell {
+                    ShellPair {
                         a: 1,
                         b: 2,
                         f: slater.f_ps.clone(),
@@ -278,7 +278,7 @@ pub(super) fn preset(name: &str, slater: &Slater) -> Result<Preset, String> {
                 with_spin(&crystal_field(CrystalField::Cubic { ten_dq: 1.5 }).map_err(message)?);
             let h = coulomb_expr(
                 &space,
-                &CoulombTensor::from_shells(&shells).map_err(message)?,
+                &CoulombTensor::from_slater(&shells).map_err(message)?,
                 &ids,
             )
             .map_err(message)?
