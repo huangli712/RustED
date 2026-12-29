@@ -9,22 +9,29 @@
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 use fir::rng::{Rng, Xorshift64};
+use fir::sparse::Csr;
 
 use fir::testing::is_close;
 
 use crate::assembly::Action;
 use crate::blocks::{BlockBasis, Projection, ProjectionRepr};
 use crate::dense::MatrixExt;
-use crate::diagonalization::{DiagonalizationOpts, Diagonalized, ThermalSpectrum};
+use crate::diagonalization::{BlockSpectrum, DiagonalizationOpts, Diagonalized, ThermalSpectrum};
 use crate::hilbert::{Charge, Sector, Space};
+use crate::krylov::{Eigenpairs, Product};
 use crate::models::Model;
 use crate::operators::Expr;
 use crate::thermal::ThermalState;
 
+use crate::budget::DENSE_BUDGET;
+
 use crate::dense::eigh;
 use crate::diagonalization::diagonalize;
+use crate::testing::actions::action_within;
+use crate::testing::close::assert_vectors_close;
 use crate::testing::models::hubbard;
-use crate::testing::operators::column;
+use crate::testing::operators::{applied, column, dense_block};
+use crate::testing::reference::{hermitian, random};
 
 /// The particle-number sectors of `space` as Fock blocks, the ones
 /// that hold a state: a space holding another kind of factor has
@@ -33,6 +40,14 @@ pub(crate) fn fock_blocks(space: &Space) -> Vec<BlockBasis> {
     (0..=space.n_factors())
         .map(|k| BlockBasis::Fock(Sector::new(space, &[Charge::NFermion(k)]).expect("sector")))
         .filter(|block| !block.is_empty())
+        .collect()
+}
+
+/// The particle-number sectors `0..=n` of a space as Fock blocks, the
+/// empty ones included.
+pub(crate) fn number_blocks(space: &Space, n: usize) -> Vec<BlockBasis> {
+    (0..=n)
+        .map(|k| BlockBasis::Fock(Sector::new(space, &[Charge::NFermion(k)]).expect("sector")))
         .collect()
 }
 
@@ -64,6 +79,31 @@ pub(crate) fn mixed_blocks(space: &Space, rng: &mut Xorshift64) -> Vec<BlockBasi
             ))
         })
         .collect()
+}
+
+/// The blocks `blocks` with zero eigenvalues and random eigenvectors
+/// holding exact zeros.
+pub(crate) fn random_eigenbases(
+    space: &Space,
+    blocks: Vec<BlockBasis>,
+    rng: &mut Xorshift64,
+) -> Diagonalized {
+    let blocks: Vec<BlockSpectrum> = blocks
+        .into_iter()
+        .map(|basis| {
+            let states = basis.len();
+            let mut evecs = hermitian(states, false, rng);
+            for k in 0..states {
+                evecs.set(k, k, Complex::ZERO);
+            }
+            BlockSpectrum {
+                basis,
+                evals: vec![0.0; states],
+                evecs,
+            }
+        })
+        .collect();
+    Diagonalized::from_blocks(space.clone(), blocks)
 }
 
 /// Diagonalize `h` on the particle-number blocks and thermalize it.
@@ -292,6 +332,15 @@ pub(crate) fn hamiltonian_block(model: &Model, charges: &[Charge]) -> DenseMat {
         .expect("assemble")
 }
 
+/// The sparse matrix of the Hamiltonian of the `model` on the `sector`.
+pub(crate) fn sparse(model: &Model, sector: &Sector) -> Csr {
+    model
+        .hamiltonian
+        .transitions(&model.space, sector, sector, 0.0)
+        .expect("table")
+        .to_csr(sector.len(), sector.len())
+}
+
 /// The eigenstates of the Hamiltonian on the Fock `sector`.
 pub(crate) fn eigen(h: &Expr, space: &Space, sector: &Sector) -> (Vec<f64>, DenseMat) {
     let dense = h.assemble(space, sector, sector, 0.0).expect("assemble");
@@ -302,9 +351,22 @@ pub(crate) fn eigen(h: &Expr, space: &Space, sector: &Sector) -> (Vec<f64>, Dens
 /// The bytes of the sparse matrix of `expr` on the `sector`, built
 /// with ample allowances.
 pub(crate) fn table_bytes(space: &Space, expr: &Expr, sector: &Sector) -> usize {
-    Action::within(space, expr, sector, true, usize::MAX, usize::MAX, true)
+    action_within(space, expr, sector, true, usize::MAX, usize::MAX, true)
         .expect("table")
         .bytes()
+}
+
+/// Both representations of the Hermitian `expr` on the `sector`
+/// multiply a pseudo-random vector as the dense block does.
+pub(crate) fn assert_agree(space: &Space, expr: &Expr, sector: &Sector, seed: u64) {
+    let x = random(sector.len(), &mut Xorshift64::new(seed));
+    let expected = applied(&dense_block(space, expr, sector), &x);
+    for table in [true, false] {
+        let action = action_within(space, expr, sector, true, DENSE_BUDGET, DENSE_BUDGET, table)
+            .expect("action");
+        assert_eq!(matches!(action, Action::Table { .. }), table);
+        assert_vectors_close(&action.apply(&x).expect("apply"), &expected);
+    }
 }
 
 /// The matrix of the expression on the whole `space`.
@@ -337,6 +399,38 @@ pub(crate) fn agree_lowest(what: &str, found: &[f64], evals: &[f64], tolerance: 
     let found = distinct(found);
     let expected = distinct(evals);
     agree_within(what, &found, &expected[..found.len()], tolerance);
+}
+
+/// Assert the pairs found are the `expected` lowest dense ones within
+/// `tol`, their residuals within `tol` and the true ones.
+pub(crate) fn assert_lowest(found: &Eigenpairs, expected: &[f64], matvec: &Product, tol: f64) {
+    assert_eq!(found.eigenvalues().len(), expected.len());
+    for (i, (&theta, &expected)) in found.eigenvalues().iter().zip(expected).enumerate() {
+        assert!(
+            (theta - expected).abs() <= tol,
+            "eigenvalue {i}: {theta} against {expected}"
+        );
+        assert!(
+            found.residuals()[i] <= tol,
+            "residual {i}: {}",
+            found.residuals()[i]
+        );
+        let v = found.eigenvector(i);
+        let hv = matvec(v).expect("matvec");
+        assert_eq!(hv.len(), v.len());
+        let residual = v
+            .iter()
+            .zip(&hv)
+            .map(|(&x, &hx)| (hx - x * Complex::from(theta)).abs_sqr())
+            .sum::<f64>()
+            .sqrt();
+        assert!(residual <= tol, "the true residual {i}: {residual}");
+        assert!(
+            (residual - found.residuals()[i]).abs() <= 1e-12,
+            "the reported residual {i}: {} against {residual}",
+            found.residuals()[i]
+        );
+    }
 }
 
 /// The values of the ascending `evals` that differ from the one kept

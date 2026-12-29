@@ -8,15 +8,18 @@
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
+use fir::sparse::Csr;
 
 use fir::linalg::slice_dotc;
 
 use crate::error::Error;
-use crate::hilbert::{FactorId, Space, Spin};
+use crate::hilbert::{FactorId, Sector, Space, Spin};
 use crate::models::Model;
 use crate::operators::{Elem, Expr, Term};
 
+use crate::assembly::to_dense;
 use crate::dense::eigh;
+use crate::operators::hermitian_pair;
 use crate::testing::space::times;
 
 /// The ring current of the spin `spin` of a Hubbard ring of `sites`
@@ -89,6 +92,32 @@ pub(crate) fn hopping(i: usize, j: usize) -> Expr {
     ])
 }
 
+/// A Hermitian operator on the space of `mixed_with_boson`: spin flips,
+/// a boson annihilated with a fermion moved, number and spin
+/// projections, projectors, complex coefficients.
+pub(crate) fn mixed_with_boson_operator(ids: &[FactorId; 4]) -> Expr {
+    let [f, g, b, s] = *ids;
+    hermitian_pair(
+        &[Elem::Create(f), Elem::Annihilate(g)],
+        Complex::new(0.3, 0.4),
+    ) + hermitian_pair(
+        &[Elem::Annihilate(b), Elem::Create(f), Elem::Annihilate(g)],
+        Complex::from_polar(0.7, 1.1),
+    ) + hermitian_pair(&[Elem::Splus(s), Elem::Number(f)], Complex::I)
+        + hermitian_pair(
+            &[Elem::Sminus(s), Elem::Number(b)],
+            Complex::from_polar(1.3, -0.2),
+        )
+        + Expr::new(Complex::from(0.5), vec![Elem::Sz(s)])
+        + Expr::new(Complex::from(1.5), vec![Elem::Number(b)])
+        + Expr::new(
+            Complex::from(0.25),
+            vec![Elem::Project(b, 1), Elem::Project(s, 0)],
+        )
+        + Expr::new(Complex::from(2.0), vec![Elem::Sminus(s), Elem::Splus(s)])
+        + Expr::new(Complex::from(-0.75), vec![Elem::Number(g), Elem::Sz(s)])
+}
+
 /// The product by the matrix `a`, which the closure owns: it
 /// outlives `a`.
 pub(crate) fn product_with(a: DenseMat) -> impl Fn(&[Complex]) -> Result<Vec<Complex>, Error> {
@@ -156,6 +185,31 @@ pub(crate) fn eigenvalues(h: &DenseMat) -> Vec<f64> {
     eigh(h).expect("eigh").0
 }
 
+/// The dense block of `expr` on the `sector`, from its transition
+/// table.
+pub(crate) fn dense_block(space: &Space, expr: &Expr, sector: &Sector) -> DenseMat {
+    to_dense(
+        &expr.transitions(space, sector, sector, 0.0).expect("table"),
+        sector.len(),
+        sector.len(),
+    )
+}
+
+/// The diagonal of the dense matrix `a`.
+pub(crate) fn diagonal_of(a: &DenseMat) -> Vec<f64> {
+    (0..a.nrows()).map(|r| a.get(r, r).re).collect()
+}
+
+/// The `n_eigen` lowest eigenvalues of the dense matrix `a`.
+pub(crate) fn dense_lowest(a: &DenseMat, n_eigen: usize) -> Vec<f64> {
+    eigh(a).expect("eigh").0[..n_eigen].to_vec()
+}
+
+/// The diagonal of the sparse matrix.
+pub(crate) fn diagonal_of_sparse(csr: &Csr) -> Vec<f64> {
+    (0..csr.nrows()).map(|r| csr.get(r, r).re).collect()
+}
+
 /// `<x|y>`.
 pub(crate) fn overlap(x: &[Complex], y: &[Complex]) -> Complex {
     slice_dotc(x, y)
@@ -172,6 +226,16 @@ pub(crate) fn number_operator(coef: f64, a: usize) -> Expr {
         Complex::from(coef),
         vec![Elem::Number(FactorId::new(a))],
     )])
+}
+
+/// `coef` times the sum of the number operators of `modes`.
+pub(crate) fn number_sum(coef: f64, modes: &[FactorId]) -> Expr {
+    Expr::from_terms(
+        modes
+            .iter()
+            .map(|id| Term::new(Complex::from(coef), vec![Elem::Number(*id)]))
+            .collect(),
+    )
 }
 
 /// The operator of the total number of fermions of the `space`.

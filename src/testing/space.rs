@@ -138,6 +138,32 @@ pub(crate) fn spin_up_fermions(modes: usize) -> Space {
     Space::new(factors).expect("Space::new")
 }
 
+/// Two fermions of opposite spins, a boson with at most one boson
+/// and a spin `1/2`: the space and the identifiers of its factors.
+pub(crate) fn mixed_with_boson() -> (Space, [FactorId; 4]) {
+    let ids = [0, 1, 2, 3].map(FactorId::new);
+    let space = Space::new(vec![
+        Factor::Fermion {
+            site: 0,
+            orbital: 0,
+            spin: Spin::Up,
+        },
+        Factor::Fermion {
+            site: 0,
+            orbital: 0,
+            spin: Spin::Down,
+        },
+        Factor::Boson {
+            site: 0,
+            orbital: 0,
+            n_max: 1,
+        },
+        Factor::Spin { site: 0, s2: 1 },
+    ])
+    .expect("Space::new");
+    (space, ids)
+}
+
 /// The annihilator of the mode.
 pub(crate) fn c(mode: usize) -> Expr {
     Expr::new(Complex::ONE, vec![Elem::Annihilate(FactorId::new(mode))])
@@ -151,4 +177,9 @@ pub(crate) fn cd(mode: usize) -> Expr {
 /// The sector of the `charges` of the space of the `model`.
 pub(crate) fn sector(model: &Model, charges: &[Charge]) -> Sector {
     Sector::new(&model.space, charges).expect("sector")
+}
+
+/// The particle-number sector of two particles of the 4-site chain.
+pub(crate) fn sector_of_two(space: &Space) -> Sector {
+    Sector::new(space, &[Charge::NFermion(2)]).expect("sector")
 }

@@ -63,6 +63,16 @@ pub(crate) fn assert_close(a: &DenseMat, b: &DenseMat, tol: f64) {
     }
 }
 
+/// Assert `y` is the `expected` product up to the rounding of the
+/// summation: every difference within `1e-13 (1 + |y|_inf)`.
+pub(crate) fn assert_vectors_close(y: &[Complex], expected: &[Complex]) {
+    assert_eq!(y.len(), expected.len());
+    let scale: f64 = 1.0 + y.iter().map(|z| z.abs()).fold(0.0, f64::max);
+    for (a, b) in y.iter().zip(expected) {
+        assert!((*a - *b).abs() <= 1e-13 * scale, "{a} against {b}");
+    }
+}
+
 /// The given `value` is within `1e-11` relative of `expected`.
 pub(crate) fn close_loosely(value: f64, expected: f64, what: &str) {
     assert!(
