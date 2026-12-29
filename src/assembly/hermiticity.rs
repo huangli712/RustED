@@ -9,19 +9,23 @@
 use std::ops::Range;
 
 use fir::complex::Complex;
+
 #[cfg(feature = "parallel")]
 use fir::parallel::map_items;
 
 use crate::assembly::carried::Carried;
 use crate::assembly::column::ColumnScan;
 use crate::assembly::compile::CompiledTerm;
-use crate::assembly::compile::chain;
-use crate::assembly::memory::capacity_exceeded;
-use crate::budget::ensure;
-use crate::dense::{HERMITICITY_TOLERANCE, hermiticity};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space};
 use crate::operators::Expr;
+
+use crate::dense::HERMITICITY_TOLERANCE;
+
+use crate::assembly::compile::chain;
+use crate::assembly::memory::capacity_exceeded;
+use crate::budget::ensure;
+use crate::dense::hermiticity;
 
 impl Expr {
     /// Check that the block of the expression on `sector` is Hermitian
@@ -265,13 +269,16 @@ mod tests {
 
     use std::sync::Arc;
 
-    use crate::hilbert::{Charge, Factor, FactorId, Spin};
-    use crate::operators::{Coef, Elem, Term, hermitian_pair};
-
     use crate::assembly::Action;
+    use crate::hilbert::{Charge, Factor, FactorId, Spin};
+    use crate::operators::{Coef, Elem, Term};
+
+    use crate::budget::DENSE_BUDGET;
+
     use crate::assembly::action::tests::{hopping, sector_of_two};
     use crate::assembly::builder::build;
-    use crate::budget::DENSE_BUDGET;
+    use crate::operators::hermitian_pair;
+
     use crate::testing::hubbard;
 
     /// Space of `n` spin-up fermions.
