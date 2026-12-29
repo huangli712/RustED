@@ -2,20 +2,29 @@
 // Project : RustED (风荷)
 // File    : src/bath/chain.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the chain bath of an impurity and the Lanczos
-//           tridiagonalization of a star bath
+// Purpose : the chain bath of an impurity: a star bath given directly
+//           or a hybridization function fitted on the Matsubara axis or
+//           in imaginary time, Lanczos tridiagonalized into a chain
 //
 
 use fir::complex::Complex;
 
-use fir::math::max_abs_real;
+use fir::math::{iomega, max_abs_real};
 
 use crate::error::Error;
+
+use crate::bath::discretize::{check_grid, kernel, measure, relative_weight};
+use crate::dense::non_negative_least_squares;
 
 /// A step of the Lanczos recursion ends when its off-diagonal falls
 /// below this fraction of the largest energy of the grid: the Krylov
 /// space is exhausted.
 const BREAKDOWN: f64 = 1e-13;
+
+/// A weight of the fit below this fraction of the total weight is a
+/// leftover of the roundoff of the solver and is dropped: it would only
+/// lengthen the chain.
+const DROPPED: f64 = 1e-13;
 
 /// The chain bath of a discretized hybridization function
 /// `Delta(z) = sum_k w_k / (z - eps_k)`, a positive measure on a grid
@@ -32,7 +41,7 @@ pub struct ChainBath {
 
     /// Square of the coupling of the impurity to the first site of the
     /// chain: the zeroth moment `sum_k w_k` of the measure.
-    pub weight: f64,
+    pub total_weight: f64,
 
     /// The weights of the measure on the grid.
     pub weights: Vec<f64>,
@@ -80,7 +89,7 @@ impl ChainBath {
         for k in (0..size - 1).rev() {
             x = values[k] + Complex::from(self.hoppings[k]) * x / pivots[k];
         }
-        Ok(x.scale(self.weight))
+        Ok(x.scale(self.total_weight))
     }
 
     /// The moments `sum_k w_k eps_k^p` of the measure for `p` below
@@ -114,7 +123,7 @@ impl ChainBath {
 /// The Lanczos tridiagonalization of the diagonal matrix of the `grid`
 /// started from the square roots of the `weights`: the diagonal and the
 /// off-diagonal of the Jacobi matrix.
-pub(super) fn tridiagonalize(grid: &[f64], weights: &[f64]) -> (Vec<f64>, Vec<f64>) {
+fn jacobi_of_measure(grid: &[f64], weights: &[f64]) -> (Vec<f64>, Vec<f64>) {
     let size = grid.len();
     let norm = weights.iter().sum::<f64>().sqrt();
     let scale = max_abs_real(grid).max(1.0);
@@ -183,15 +192,170 @@ fn chain(levels: &[(f64, f64)], residual: f64) -> Result<ChainBath, Error> {
     }
     poles.sort_by(|a, b| a.0.total_cmp(&b.0));
     let (grid, weights): (Vec<f64>, Vec<f64>) = poles.into_iter().unzip();
-    let (energies, hoppings) = tridiagonalize(&grid, &weights);
+    let (energies, hoppings) = jacobi_of_measure(&grid, &weights);
     Ok(ChainBath {
         energies,
         hoppings,
-        weight,
+        total_weight: weight,
         weights,
         grid,
         residual,
     })
+}
+
+/// The bath of the measure `weights` on the `grid`, of residual
+/// `residual`.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for a measure without positive weight.
+fn assemble(grid: &[f64], weights: Vec<f64>, residual: f64) -> Result<ChainBath, Error> {
+    let total: f64 = weights.iter().sum();
+    let weights: Vec<f64> = weights
+        .iter()
+        .map(|w| {
+            if *w > DROPPED * total {
+                w.max(0.0)
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    let weight: f64 = weights.iter().sum();
+    if weight.is_nan() || weight <= 0.0 {
+        return Err(Error::InvalidInput(
+            "bath: the fit has no positive weight, the data are not a positive measure on the grid"
+                .to_owned(),
+        ));
+    }
+    let (energies, hoppings) = jacobi_of_measure(grid, &weights);
+    Ok(ChainBath {
+        energies,
+        hoppings,
+        total_weight: weight,
+        weights,
+        grid: grid.to_vec(),
+        residual,
+    })
+}
+
+/// The relative least squares system of the Matsubara data: the
+/// row-major matrix of the columns `1 / (i omega_n - eps_k)`, real and
+/// imaginary rows, and the data, every frequency scaled by the inverse
+/// magnitude of its datum.
+fn matsubara_system(beta: f64, delta: &[Complex], grid: &[f64]) -> (Vec<f64>, Vec<f64>) {
+    let mut a = Vec::with_capacity(2 * delta.len() * grid.len());
+    let mut b = Vec::with_capacity(2 * delta.len());
+    for (n, &datum) in delta.iter().enumerate() {
+        let omega = iomega(beta, n as i64);
+        let weight = relative_weight(datum.abs());
+        // `1 / (i omega - eps) = (-eps - i omega) / (omega^2 + eps^2)`
+        for real in [true, false] {
+            for &eps in grid {
+                let entry = if real { -eps } else { -omega };
+                a.push(weight * entry / (omega * omega + eps * eps));
+            }
+        }
+        b.push(weight * datum.re);
+        b.push(weight * datum.im);
+    }
+    (a, b)
+}
+
+/// The bath of the hybridization function given on the Matsubara axis
+/// `delta[n] = Delta(i omega_n)`, `omega_n = (2 n + 1) pi / beta`: the
+/// positive measure on the `grid` closest to the data in the relative
+/// least squares sense, tridiagonalized into a chain. `ChainBath::residual`
+/// is the root mean square relative distance of the measure to the
+/// data.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for a grid that is not finite,
+/// increasing and not empty, for a `beta` that is not finite and
+/// positive, for data that are not finite and not empty and for data
+/// that are not a positive measure on the grid, `Error::NotConverged`
+/// when the active set method does not settle.
+pub fn fit_matsubara(beta: f64, delta: &[Complex], grid: &[f64]) -> Result<ChainBath, Error> {
+    check_grid(grid)?;
+    if !beta.is_finite()
+        || beta <= 0.0
+        || delta.is_empty()
+        || delta.iter().any(|d| !d.re.is_finite() || !d.im.is_finite())
+    {
+        return Err(Error::InvalidInput(
+            "fit_matsubara: beta must be finite and positive, the data finite and not empty"
+                .to_owned(),
+        ));
+    }
+    let columns = grid.len();
+    let frequency = |n: usize| iomega(beta, n as i64);
+    let (a, b) = matsubara_system(beta, delta, grid);
+    let weights = non_negative_least_squares(&a, &b, columns)?;
+    let mut residual = 0.0;
+    for (n, &datum) in delta.iter().enumerate() {
+        let z = Complex::new(0.0, frequency(n));
+        let distance = (measure(&weights, grid, z) - datum).abs() * relative_weight(datum.abs());
+        residual += distance * distance;
+    }
+    assemble(grid, weights, (residual / delta.len() as f64).sqrt())
+}
+
+/// The bath of the hybridization function given on the imaginary-time
+/// points `taus[j]`, `delta[j] = Delta(taus[j])` with
+/// `Delta(tau) = - sum_k w_k exp(-eps_k tau) / (1 + exp(-beta eps_k))`:
+/// the positive measure on the `grid` closest to the data in the
+/// relative least squares sense, tridiagonalized into a chain.
+/// `ChainBath::residual` is the root mean square relative distance of the
+/// measure to the data.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for a grid that is not finite,
+/// increasing and not empty, for a `beta` that is not finite and
+/// positive, for times that are not finite and strictly between `0` and
+/// `beta` with one finite datum each, for data that are not a positive
+/// measure on the grid, and `Error::NotConverged` when the active set
+/// method does not settle.
+pub fn fit_imtime(
+    beta: f64,
+    taus: &[f64],
+    delta: &[f64],
+    grid: &[f64],
+) -> Result<ChainBath, Error> {
+    check_grid(grid)?;
+    if !beta.is_finite()
+        || beta <= 0.0
+        || taus.is_empty()
+        || taus.len() != delta.len()
+        || taus
+            .iter()
+            .any(|&tau| !tau.is_finite() || !(tau > 0.0 && tau < beta))
+        || delta.iter().any(|d| !d.is_finite())
+    {
+        return Err(Error::InvalidInput(
+            "fit_imtime: beta must be finite and positive, the times finite and strictly inside (0, beta) with one finite datum each".to_owned(),
+        ));
+    }
+    let columns = grid.len();
+    let mut a = Vec::with_capacity(taus.len() * columns);
+    let mut b = Vec::with_capacity(taus.len());
+    for (j, &tau) in taus.iter().enumerate() {
+        let weight = relative_weight(delta[j].abs());
+        for &eps in grid {
+            a.push(weight * kernel(eps, tau, beta));
+        }
+        b.push(weight * delta[j]);
+    }
+    let weights = non_negative_least_squares(&a, &b, columns)?;
+    let mut residual = 0.0;
+    for (j, &tau) in taus.iter().enumerate() {
+        let model: f64 = weights
+            .iter()
+            .zip(grid)
+            .map(|(&w, &eps)| w * kernel(eps, tau, beta))
+            .sum();
+        let distance = (model - delta[j]).abs() * relative_weight(delta[j].abs());
+        residual += distance * distance;
+    }
+    assemble(grid, weights, (residual / taus.len() as f64).sqrt())
 }
 
 #[cfg(test)]
@@ -200,7 +364,9 @@ mod tests {
 
     use std::f64::consts::PI;
 
-    use crate::testing::reproduces;
+    use fir::math::linspace;
+
+    use crate::testing::{reproduces, star};
 
     /// `ChainBath::from_star` is the chain of the star bath: the same
     /// function on the Matsubara axis and away from it and the same
@@ -232,7 +398,7 @@ mod tests {
         assert_eq!(bath.residual, 0.0);
         assert_eq!(bath.grid, vec![-2.0, 0.0, 1.0]);
         assert_eq!(bath.weights, vec![0.25, 0.5, 0.125]);
-        assert_eq!(bath.weight, 0.875);
+        assert_eq!(bath.total_weight, 0.875);
         assert_eq!(bath.energies.len(), 3);
         assert!(reproduces(&bath, &poles, &points, 1e-12));
         let exact: Vec<f64> = (0..5)
@@ -255,5 +421,282 @@ mod tests {
                 "{bad:?}"
             );
         }
+    }
+
+    /// The Matsubara data of the star bath: `n` frequencies at the
+    /// inverse temperature `beta`.
+    fn matsubara(poles: &[(f64, f64)], beta: f64, n: usize) -> Vec<Complex> {
+        (0..n)
+            .map(|k| star(poles, Complex::new(0.0, (2 * k + 1) as f64 * PI / beta)))
+            .collect()
+    }
+
+    /// The imaginary-time data of the star bath on the midpoints of `n`
+    /// intervals: the times and the values.
+    fn imtime(poles: &[(f64, f64)], beta: f64, n: usize) -> (Vec<f64>, Vec<f64>) {
+        let taus: Vec<f64> = (0..n).map(|j| beta * (j as f64 + 0.5) / n as f64).collect();
+        let delta = taus
+            .iter()
+            .map(|&tau| {
+                poles
+                    .iter()
+                    .map(|&(eps, v)| v * v * kernel(eps, tau, beta))
+                    .sum()
+            })
+            .collect();
+        (taus, delta)
+    }
+
+    /// Whether the `bath` is the star `poles` exactly: the residual,
+    /// the weights, `Delta` at the `points`, the moments and the length
+    /// of the chain.
+    fn assert_recovered(bath: &ChainBath, poles: &[(f64, f64)], grid: &[f64], points: &[Complex]) {
+        assert!(bath.residual < 1e-10, "{}", bath.residual);
+        for (k, &w) in bath.weights.iter().enumerate() {
+            let exact: f64 = poles
+                .iter()
+                .filter(|&&(eps, _)| (eps - grid[k]).abs() < 1e-12)
+                .map(|&(_, v)| v * v)
+                .sum();
+            assert!((w - exact).abs() < 1e-10, "{k}: {w} vs {exact}");
+        }
+        assert!(reproduces(bath, poles, points, 1e-10));
+        let exact: Vec<f64> = (0..5)
+            .map(|p| poles.iter().map(|&(eps, v)| v * v * eps.powi(p)).sum())
+            .collect();
+        let moments = bath.moments(5);
+        assert!(
+            moments
+                .iter()
+                .zip(&exact)
+                .all(|(x, y)| (x - y).abs() < 1e-10),
+            "{moments:?} vs {exact:?}"
+        );
+        assert_eq!(bath.energies.len(), 3);
+    }
+
+    /// Whether the `weights` solve the non-negative least squares
+    /// problem `(a, b)`: they are positive, the residual is orthogonal
+    /// to the columns in use and its slope is not positive on the others.
+    fn assert_optimal(a: &[f64], b: &[f64], weights: &[f64]) {
+        let columns = weights.len();
+        let residual: Vec<f64> = (0..b.len())
+            .map(|r| {
+                b[r] - a[r * columns..(r + 1) * columns]
+                    .iter()
+                    .zip(weights)
+                    .map(|(x, &y)| x * y)
+                    .sum::<f64>()
+            })
+            .collect();
+        let slope: Vec<f64> = (0..columns)
+            .map(|c| (0..b.len()).map(|r| a[r * columns + c] * residual[r]).sum())
+            .collect();
+        let scale = (0..columns)
+            .map(|c| {
+                (0..b.len())
+                    .map(|r| a[r * columns + c] * b[r])
+                    .sum::<f64>()
+                    .abs()
+            })
+            .fold(0.0f64, f64::max);
+        for (k, &w) in weights.iter().enumerate() {
+            assert!(w >= 0.0, "{k}: {w}");
+            if w > 0.0 {
+                assert!(
+                    slope[k].abs() <= 1e-10 * scale,
+                    "{k}: weight {w}, slope {}",
+                    slope[k]
+                );
+            } else {
+                assert!(
+                    slope[k] <= 1e-10 * scale,
+                    "{k}: weight {w}, slope {}",
+                    slope[k]
+                );
+            }
+        }
+    }
+
+    /// A grid that is not increasing, data that are not a positive
+    /// measure, a time outside `(0, beta)` and a pole of the bath are
+    /// rejected.
+    #[test]
+    fn invalid_requests_are_rejected() {
+        let (beta, n) = (10.0, 64);
+        let poles = [(-2.0, 1.0f64), (1.0, 0.8)];
+        let grid = linspace(-4.0, 4.0, 41);
+        let data = matsubara(&poles, beta, n);
+        assert!(matches!(
+            fit_matsubara(beta, &data, &[0.0, 0.0]),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(matches!(
+            fit_matsubara(beta, &data, &[1.0, -1.0]),
+            Err(Error::InvalidInput(_))
+        ));
+        let negative: Vec<Complex> = data.iter().map(|z| -*z).collect();
+        assert!(matches!(
+            fit_matsubara(beta, &negative, &grid),
+            Err(Error::InvalidInput(_))
+        ));
+        let (mut taus, values) = imtime(&poles, beta, 32);
+        taus[0] = beta;
+        assert!(matches!(
+            fit_imtime(beta, &taus, &values, &grid),
+            Err(Error::InvalidInput(_))
+        ));
+        let bath = fit_matsubara(beta, &data, &grid).expect("fit");
+        assert!(matches!(
+            bath.delta(Complex::new(-2.0, 0.0)),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(matches!(
+            bath.delta(Complex::new(1.0, 0.0)),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+
+    /// The measures fitted to the star bath off the grid and to the
+    /// Bethe semicircle solve their non-negative least squares problems.
+    #[test]
+    fn the_measures_are_optimal() {
+        let (beta, n) = (10.0, 256);
+        let poles = [
+            (-1.7, 0.9f64.sqrt()),
+            (0.35, 1.1f64.sqrt()),
+            (2.55, 0.7f64.sqrt()),
+        ];
+        let grid = linspace(-4.0, 4.0, 81);
+        let delta = matsubara(&poles, beta, n);
+        let bath = fit_matsubara(beta, &delta, &grid).expect("fit");
+        let (a, b) = matsubara_system(beta, &delta, &grid);
+        assert_optimal(&a, &b, &bath.weights);
+
+        let (d, beta, n) = (2.0, 200.0, 1024);
+        let grid = linspace(-d, d, 81);
+        let delta: Vec<Complex> = (0..n)
+            .map(|k| {
+                let omega = (2 * k + 1) as f64 * PI / beta;
+                Complex::new(0.0, (omega - (omega * omega + d * d).sqrt()) / 2.0)
+            })
+            .collect();
+        let bath = fit_matsubara(beta, &delta, &grid).expect("fit");
+        let (a, b) = matsubara_system(beta, &delta, &grid);
+        assert_optimal(&a, &b, &bath.weights);
+    }
+
+    /// The Bethe semicircle `Delta(z) = (z - sqrt(z^2 - D^2)) / 2`: its
+    /// moments `D^2 / 4, 0, D^4 / 16, 0, D^6 / 8` to the resolution of
+    /// the grid and of the frequencies, and the chain reproducing its
+    /// own measure.
+    #[test]
+    fn the_bethe_semicircle_matches_its_moments() {
+        let (d, beta, n) = (2.0, 200.0, 1024);
+        let grid = linspace(-d, d, 81);
+        let delta: Vec<Complex> = (0..n)
+            .map(|k| {
+                let omega = (2 * k + 1) as f64 * PI / beta;
+                Complex::new(0.0, (omega - (omega * omega + d * d).sqrt()) / 2.0)
+            })
+            .collect();
+        let bath = fit_matsubara(beta, &delta, &grid).expect("fit");
+        let moments = bath.moments(5);
+        assert!(bath.residual < 1e-3, "{}", bath.residual);
+        // the odd moments vanish by symmetry
+        assert!((moments[0] - 1.0).abs() < 1e-4, "{}", moments[0]);
+        assert!(moments[1].abs() < 1e-6, "{}", moments[1]);
+        assert!((moments[2] - 1.0).abs() < 1e-2, "{}", moments[2]);
+        assert!(moments[3].abs() < 1e-6, "{}", moments[3]);
+        assert!((moments[4] - 2.0).abs() < 0.1, "{}", moments[4]);
+        for z in [
+            Complex::new(0.0, 0.1),
+            Complex::new(0.3, 2.7),
+            Complex::new(-1.5, 0.02),
+        ] {
+            let sum = measure(&bath.weights, &bath.grid, z);
+            let difference = (bath.delta(z).expect("delta") - sum).abs();
+            assert!(
+                difference < 1e-10 * (1.0 + sum.abs()),
+                "{z:?}: {difference}"
+            );
+        }
+        assert!(bath.energies.len() <= grid.len());
+    }
+
+    /// A star bath with its poles on the grid is recovered exactly from
+    /// the Matsubara axis: the weights, `Delta(z)` away from the fitted
+    /// frequencies, the moments and the length of the chain.
+    #[test]
+    fn a_star_bath_on_the_grid_is_recovered_from_the_matsubara_axis() {
+        let (beta, n) = (10.0, 256);
+        let poles = [
+            (-2.0, 0.5f64.sqrt()),
+            (0.0, 1.5f64.sqrt()),
+            (1.0, 0.8f64.sqrt()),
+        ];
+        let grid = linspace(-4.0, 4.0, 41);
+        let bath = fit_matsubara(beta, &matsubara(&poles, beta, n), &grid).expect("fit");
+        let held_out: Vec<Complex> = (n..n + 60)
+            .map(|k| Complex::new(0.0, (2 * k + 1) as f64 * PI / beta))
+            .chain([Complex::new(0.3, 0.7), Complex::new(-2.1, 0.05)])
+            .collect();
+        assert_recovered(&bath, &poles, &grid, &held_out);
+    }
+
+    /// The same from the imaginary times, with the poles within
+    /// `beta eps = +- 5`: beyond, the kernel `exp(-eps tau) / (1 + exp(-beta eps))`
+    /// hardly tells the neighbouring grid points apart.
+    #[test]
+    fn a_star_bath_on_the_grid_is_recovered_from_imaginary_times() {
+        let (beta, n) = (10.0, 128);
+        let poles = [
+            (-0.5, 0.5f64.sqrt()),
+            (0.0, 1.5f64.sqrt()),
+            (0.5, 0.8f64.sqrt()),
+        ];
+        let grid = linspace(-1.0, 1.0, 21);
+        let (taus, values) = imtime(&poles, beta, n);
+        let bath = fit_imtime(beta, &taus, &values, &grid).expect("fit");
+        assert_recovered(
+            &bath,
+            &poles,
+            &grid,
+            &[Complex::new(0.3, 0.7), Complex::new(-0.6, 0.05)],
+        );
+    }
+
+    /// A star bath with poles off the grid is not recovered pole by
+    /// pole: the measure matches `Delta` to the grid resolution on the
+    /// data and away from them, and its zeroth moment.
+    #[test]
+    fn a_star_bath_off_the_grid_keeps_the_function() {
+        let (beta, n) = (10.0, 256);
+        let poles = [
+            (-1.7, 0.9f64.sqrt()),
+            (0.35, 1.1f64.sqrt()),
+            (2.55, 0.7f64.sqrt()),
+        ];
+        let grid = linspace(-4.0, 4.0, 81);
+        let bath = fit_matsubara(beta, &matsubara(&poles, beta, n), &grid).expect("fit");
+        let held_out: Vec<Complex> = (n..n + 200)
+            .map(|k| Complex::new(0.0, (2 * k + 1) as f64 * PI / beta))
+            .chain([Complex::new(0.3, 0.7), Complex::new(-2.1, 0.05)])
+            .collect();
+        let weight: f64 = poles.iter().map(|&(_, v)| v * v).sum();
+        let away = held_out
+            .iter()
+            .map(|&z| {
+                let exact = star(&poles, z);
+                (bath.delta(z).expect("delta") - exact).abs() / (1.0 + exact.abs())
+            })
+            .fold(0.0f64, f64::max);
+        assert!(bath.residual < 1e-3, "{}", bath.residual);
+        assert!(away < 2e-2, "{away}");
+        assert!(
+            (bath.total_weight - weight).abs() < 1e-4,
+            "{} vs {weight}",
+            bath.total_weight
+        );
     }
 }

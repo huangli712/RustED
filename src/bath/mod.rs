@@ -13,4 +13,5 @@ mod matrix;
 pub use chain::ChainBath;
 pub use matrix::MatrixStarBath;
 
-pub use discretize::{fit_imtime, fit_matrix, fit_matsubara};
+pub use chain::{fit_imtime, fit_matsubara};
+pub use matrix::fit_matrix_matsubara;
