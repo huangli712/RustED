@@ -117,40 +117,22 @@ impl Expr {
     }
 }
 
-impl Sector {
-    /// Number of pairs of a state of the sector and a target state
-    /// outside of it that the sum of the `ops` maps onto each other at
-    /// time zero. The terms of all the `ops` are applied to every state
-    /// of the sector and their amplitudes are summed per state and
-    /// target state, the rounding carried along as for a transition
-    /// table; the pairs whose sum does not vanish are counted. Zero
-    /// means that the operators map the sector into itself:
-    /// applications cancelling between the terms do not count.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` for an empty or foreign sector, and
-    /// when an operator names a factor outside `space`, does not act on
-    /// the kind of factor it names or holds a term with a non-finite
-    /// coefficient.
-    pub fn leaking(&self, space: &Space, ops: &[Expr]) -> Result<usize, Error> {
-        leaking(space, self, ops)
-    }
-}
-
 /// Number of pairs of a state of `sector` and a target state outside
-/// of it that the sum of the `exprs` maps onto each other at time
-/// zero: the applications of every term are summed per state and
-/// target state as in `Expr::transitions`, and the pairs whose sum does
-/// not vanish are counted. Zero means that the operators map the sector
-/// into itself. An expression with a precomputed table for the block of
+/// of it that the sum of the `exprs` maps onto each other at time zero.
+/// The terms of all the `exprs` are applied to every state of the
+/// sector and their amplitudes are summed per state and target state,
+/// the rounding carried along as for a transition table; the pairs
+/// whose sum does not vanish are counted. Zero means that the operators
+/// map the sector into itself: applications cancelling between the terms
+/// do not count. An expression with a precomputed table for the block of
 /// the sector maps nothing outside it.
 ///
 /// # Errors
-/// Returns the errors of `Expr::transitions` for an operator that does
-/// not act on the kind of factor it names, names a factor outside
-/// `space` or holds a term with a non-finite coefficient.
-fn leaking(space: &Space, sector: &Sector, exprs: &[Expr]) -> Result<usize, Error> {
-    check_sector(space, sector, "Sector::leaking")?;
+/// Returns `Error::InvalidInput` for an empty or foreign sector, and
+/// when an operator names a factor outside `space`, does not act on the
+/// kind of factor it names or holds a term with a non-finite coefficient.
+pub fn leaking(space: &Space, sector: &Sector, exprs: &[Expr]) -> Result<usize, Error> {
+    check_sector(space, sector, "assembly::leaking")?;
     let mut outside = Vec::new();
     for expr in exprs {
         if expr
@@ -209,6 +191,9 @@ mod tests {
     use std::mem::size_of;
     use std::slice::from_ref;
 
+    use fir::linalg::DenseMat;
+
+    use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, Factor, FactorId, Spin};
     use crate::operators::{Coef, Elem, Term};
     use crate::sparse::CsrExt;
@@ -216,10 +201,12 @@ mod tests {
 
     use crate::budget::DENSE_BUDGET;
 
+    use crate::assembly::apply_term;
     use crate::budget::dense;
+    use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
     use crate::symmetry::connected_components;
-    use crate::testing::action_within;
+    use crate::testing::{action_within, spin_up_fermions};
 
     /// Space of `n` spin-up fermions.
     fn fermions(n: usize) -> (Space, Vec<FactorId>) {
@@ -245,34 +232,6 @@ mod tests {
     /// The expression of a single operator.
     fn one(elem: Elem) -> Expr {
         Expr::new(Complex::ONE, vec![elem])
-    }
-
-    #[test]
-    fn the_same_carried_sum_decides_an_edge_and_a_leak() {
-        let (space, ids) = fermions(1);
-        let all = Sector::new(&space, &[]).expect("sector");
-        let vacuum = sector(&space, 0);
-        let op = Expr::from_terms(
-            [1e16, 1.0, -1e16]
-                .into_iter()
-                .map(|value| Term::new(Complex::from(value), vec![Elem::Create(ids[0])]))
-                .collect(),
-        );
-        let components = |sector: &Sector| {
-            connected_components(&space, from_ref(sector), &op, &PartitionOpts::default())
-        };
-        assert_eq!(vacuum.leaking(&space, from_ref(&op)).expect("leaks"), 1);
-        assert!(matches!(components(&vacuum), Err(Error::InvalidInput(_))));
-        assert_eq!(components(&all).expect("components").len(), 1);
-        let table = op.transitions(&space, &all, &all, 0.0).expect("table");
-        assert_eq!(table.len(), 1);
-        assert_eq!(table.entries()[0].value, Complex::ONE);
-        let rows = action_within(&space, &op, &all, false, DENSE_BUDGET, DENSE_BUDGET, false)
-            .expect("rows");
-        assert_eq!(
-            rows.apply(&[Complex::ONE, Complex::ZERO]).expect("image"),
-            [Complex::ZERO, Complex::ONE]
-        );
     }
 
     /// The half-filled spin-zero sector of the 10-site Hubbard chain
@@ -408,6 +367,34 @@ mod tests {
         assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
     }
 
+    #[test]
+    fn the_same_carried_sum_decides_an_edge_and_a_leak() {
+        let (space, ids) = fermions(1);
+        let all = Sector::new(&space, &[]).expect("sector");
+        let vacuum = sector(&space, 0);
+        let op = Expr::from_terms(
+            [1e16, 1.0, -1e16]
+                .into_iter()
+                .map(|value| Term::new(Complex::from(value), vec![Elem::Create(ids[0])]))
+                .collect(),
+        );
+        let components = |sector: &Sector| {
+            connected_components(&space, from_ref(sector), &op, &PartitionOpts::default())
+        };
+        assert_eq!(leaking(&space, &vacuum, from_ref(&op)).expect("leaks"), 1);
+        assert!(matches!(components(&vacuum), Err(Error::InvalidInput(_))));
+        assert_eq!(components(&all).expect("components").len(), 1);
+        let table = op.transitions(&space, &all, &all, 0.0).expect("table");
+        assert_eq!(table.len(), 1);
+        assert_eq!(table.entries()[0].value, Complex::ONE);
+        let rows = action_within(&space, &op, &all, false, DENSE_BUDGET, DENSE_BUDGET, false)
+            .expect("rows");
+        assert_eq!(
+            rows.apply(&[Complex::ONE, Complex::ZERO]).expect("image"),
+            [Complex::ZERO, Complex::ONE]
+        );
+    }
+
     /// The applications landing outside the target sector are summed
     /// without losing the small ones among the large ones: `2^54`, `1`
     /// and `-2^54` times `c^dag` on the vacuum cancel by rounding and
@@ -431,6 +418,70 @@ mod tests {
         assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
     }
 
+    /// The constrained one-particle space `{01, 10}` of two modes: the
+    /// hopping maps it onto itself and its terms summed by column are
+    /// the transition table, the spectrum on it is that of the dense
+    /// 2x2 matrix, and `c_0 + c_0^dag` leaves it twice.
+    #[test]
+    fn the_constrained_space_of_two_modes() {
+        let space = spin_up_fermions(2);
+        let (a, b) = (FactorId::new(0), FactorId::new(1));
+        let sector = Sector::from_states(&space, vec![0b01, 0b10]).expect("sector");
+        assert_eq!(sector.states(), [0b01, 0b10]);
+        let t = 0.7;
+        let hop = Expr::new(
+            Complex::from(-t),
+            vec![Elem::Create(a), Elem::Annihilate(b)],
+        ) + Expr::new(
+            Complex::from(-t),
+            vec![Elem::Create(b), Elem::Annihilate(a)],
+        );
+        assert_eq!(
+            leaking(&space, &sector, std::slice::from_ref(&hop)).expect("leaking"),
+            0
+        );
+
+        // the terms applied by column and merged, against the table
+        let table = hop
+            .transitions(&space, &sector, &sector, 0.0)
+            .expect("transitions");
+        let mut hand = DenseMat::zeros(2);
+        for (col, &state) in sector.states().iter().enumerate() {
+            for term in hop.terms().iter() {
+                let Some((target, amplitude)) = apply_term(&space, state, &term.ops) else {
+                    continue;
+                };
+                let row = sector.position(target).expect("inside the sector");
+                let value = hand.get(row, col) + term.coef.at(0.0) * amplitude;
+                hand.set(row, col, value);
+            }
+        }
+        let dense = hop.assemble(&space, &sector, &sector, 0.0).expect("block");
+        assert_eq!(dense.as_slice(), hand.as_slice());
+        assert_eq!(table.len(), 2);
+
+        // the spectrum is that of the dense matrix: `-t` and `+t`
+        let blocks = [BlockBasis::Fock(sector.clone())];
+        let diag = diagonalize(&hop, &space, &blocks, &DiagonalizationOpts::default())
+            .expect("diagonalize");
+        assert_eq!(diag.blocks()[0].evals.len(), 2);
+        assert!((diag.blocks()[0].evals[0] + t).abs() <= 1e-14);
+        assert!((diag.blocks()[0].evals[1] - t).abs() <= 1e-14);
+
+        // an imported block maps nothing outside its sector
+        let imported = Expr::from_dense_matrix(&space, &sector, &dense).expect("import");
+        assert_eq!(
+            leaking(&space, &sector, std::slice::from_ref(&imported)).expect("leaking"),
+            0
+        );
+
+        // `c_0 + c_0^dag` leaves the space twice: `c_0 |01> = |00>` and
+        // `c_0^dag |10> = |11>`
+        let ladder = Expr::new(Complex::ONE, vec![Elem::Annihilate(a)])
+            + Expr::new(Complex::ONE, vec![Elem::Create(a)]);
+        assert_eq!(leaking(&space, &sector, &[ladder]).expect("leaking"), 2);
+    }
+
     /// Equal state bits in a different space do not describe this block.
     #[test]
     fn transitions_and_leaks_reject_foreign_sectors() {
@@ -446,7 +497,7 @@ mod tests {
             ));
         }
         assert!(matches!(
-            foreign.leaking(&space, &[]),
+            leaking(&space, &foreign, &[]),
             Err(Error::InvalidInput(_))
         ));
     }
@@ -490,8 +541,56 @@ mod tests {
             "Expr::transitions: the sector holds no state",
         );
         refused(
-            empty.sector().leaking(&space, from_ref(&h)),
-            "Sector::leaking: the sector holds no state",
+            leaking(&space, empty.sector(), from_ref(&h)),
+            "assembly::leaking: the sector holds no state",
         );
+    }
+
+    /// Applications cancelling between the terms do not leak: the two
+    /// terms of `c_0^dag - c_0^dag n_1` both map `10` onto `11`, and
+    /// the terms of all the operators are summed together, the rounding
+    /// carried along. An operator that does not fit the space is
+    /// rejected.
+    #[test]
+    fn leaking_counts_what_survives_the_sum() {
+        let space = spin_up_fermions(2);
+        let (a, b) = (FactorId::new(0), FactorId::new(1));
+        let sector = Sector::from_states(&space, vec![0b01, 0b10]).expect("sector");
+        assert_eq!(leaking(&space, &sector, &[]).expect("leaking"), 0);
+        let create = Expr::new(Complex::ONE, vec![Elem::Create(a)]);
+        let pinned = Expr::new(Complex::ONE, vec![Elem::Create(a), Elem::Number(b)]);
+        assert_eq!(
+            leaking(&space, &sector, std::slice::from_ref(&create)).expect("leaking"),
+            1
+        );
+        assert_eq!(
+            leaking(&space, &sector, std::slice::from_ref(&pinned)).expect("leaking"),
+            1
+        );
+        let cancel = create.clone() - pinned.clone();
+        assert_eq!(cancel.n_terms(), 2);
+        assert_eq!(
+            leaking(&space, &sector, std::slice::from_ref(&cancel)).expect("leaking"),
+            0
+        );
+        let negated = pinned.scale(Complex::from(-1.0));
+        assert_eq!(
+            leaking(&space, &sector, &[create, negated]).expect("leaking"),
+            0
+        );
+
+        // `2^54`, `1` and `-2^54` times `c_0^dag` on `10` cancel by
+        // plain rounding
+        let big = Complex::from(2f64.powi(54));
+        let leak = Expr::from_terms(vec![
+            Term::new(big, vec![Elem::Create(a)]),
+            Term::new(Complex::ONE, vec![Elem::Create(a)]),
+            Term::new(big.scale(-1.0), vec![Elem::Create(a)]),
+        ]);
+        assert_eq!(leaking(&space, &sector, &[leak]).expect("leaking"), 1);
+
+        let wrong = Expr::new(Complex::ONE, vec![Elem::Splus(a)]);
+        let err = leaking(&space, &sector, &[wrong]).expect_err("a spin operator on a fermion");
+        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
     }
 }
