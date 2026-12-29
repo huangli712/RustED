@@ -1,0 +1,25 @@
+check	n	max_error	tolerance
+C4 commutator cu	1	9.80854637537e-15	1e-10
+isotropic dipole cu	1	7.16093850883e-15	1e-10
+discarded trace	1	0	1e-13
+discarded density norm	1	0	1e-08
+positive prepared ensemble	2	6.52892586551e-17	1e-10
+single detector tensor	1	1.43021672473e-15	1e-10
+independent projected norm	1	0	1e-10
+real populations	13	1.13429284543e-16	1e-10
+mirror populations	13	1.77705698982e-15	1e-10
+mirror interference	13	1.50823675433e-15	1e-10
+sign aggregation	4	1.66533453694e-16	1e-10
+population tail envelope	2	0	1e-10
+complex tail envelope	2	0	1e-10
+negative chirp vs causal erfc	2	1.94442226919e-10	2e-06
+calibrated phase response	40	5.44009282066e-15	1e-10
+Poisson covariance	40	4.26325641456e-14	1e-10
+continuous vs sampled weak axis	12	0	1e-10
+major component matched	2186	3.12250225676e-16	1e-10
+analytic root distance envelope	12	0	1e-10
+risk under time-grid refinement	1	1.19225129769e-10	1e-05
+probe choice under refinement	1	1.01105940981e-07	1e-05
+middle point preserves endpoints	1	0	1e-10
+unit response with flat gain	16	4.4408920985e-16	1e-10
+flat drift rejection	8	5.61733354972e-15	1e-10

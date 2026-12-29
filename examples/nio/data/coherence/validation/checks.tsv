@@ -1,0 +1,22 @@
+test	n	max_error	tolerance
+C4 commutator cu	1	9.80854637537e-15	1e-10
+isotropic dipole cu	1	7.16093850883e-15	1e-10
+discarded trace	1	0	1e-13
+discarded density norm	1	0	1e-08
+positive prepared ensemble	2	6.52892586551e-17	1e-10
+single detector tensor	1	1.43021672473e-15	1e-10
+independent projected norm	1	0	1e-10
+last bright jump integral	15	1.66533453694e-16	1e-10
+attained interaction bound	1	6.24500451352e-17	1e-10
+zero counts are inconclusive	1	0	1e-10
+real populations	27	1.10856727936e-16	1e-10
+mirror populations	27	1.8923283958e-15	1e-10
+mirror interference	27	1.21790572586e-15	1e-10
+clock pair positivity	6	6.66133814775e-16	1e-10
+time grid vs causal erfc	1	2.74967777051e-09	2e-06
+isotropic singular values	1	2.36921593455e-13	1e-10
+same Poisson law for population times joint response	3	2.21630119701e-16	1e-10
+analytic envelope for gain mimic	3	0	1e-10
+two-time grid refinement	3	1.68196933777e-05	0.0002
+timing alias remains physical	3	0	1e-10
+causal alias count distance	3	0.0577116565708	0.06

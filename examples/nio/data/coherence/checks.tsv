@@ -1,0 +1,65 @@
+check	n	max_error	limit
+C4 commutator	1	4.02819458753e-14	1e-10
+isotropic dipole	1	2.4702472584e-14	1e-10
+discarded trace	22	2.22044604925e-16	1e-13
+discarded density norm	22	9.61475878243e-10	1e-08
+propagated orthonormality	5	1.35447209004e-14	1e-10
+midpoint propagation	1	5.71764857682e-15	1e-10
+scalar commutator	1	1.52704839689e-13	1e-10
+RustED thermal fixed cuts	1	4.98989738418e-13	1e-10
+RustED xas fixed cuts	1	6.93889390391e-17	1e-10
+RustED rixs fixed cuts	1	1.33226762955e-15	1e-10
+pure invariant under basis rotation	1	3.57622406135e-18	1e-10
+pure rotated cut	1	2.09979467624e-18	1e-10
+mixed invariant under basis rotation	1	2.77902484282e-16	1e-10
+mixed rotated cut	1	3.8140199549e-17	1e-10
+snapshot XAS integrated kernel	3	3.10865965794e-15	1e-10
+pulse XAS integrated kernel	4	4.4408920985e-15	1e-10
+finite XAS lifetime vs shift integration	1	3.04931861012e-19	1e-11
+positive cycle ensemble	14	4.17604424584e-17	1e-10
+cubic XAS null, all polarizations	1	6.8484881595e-14	1e-09
+pump step halving	1	5.89835105772e-17	1e-10
+chirp-even difference on stationary blocks	51	5.55111512313e-17	1e-10
+chirp-odd difference on stationary blocks	51	1.56096806049e-14	1e-10
+Hermitian intensity	51	4.23220354904e-24	1e-10
+positive intensity	51	3.26037817197e-17	1e-10
+projection on either side	3	3.15422225809e-15	1e-10
+cyclic average on either side	3	4.12170297892e-15	1e-10
+unique A2g pair norm	3	2.42583730881e-14	1e-10
+projected amplitude is odd under C4	3	1.27190606654e-14	1e-10
+triplet dimension	2	0	1e-10
+triplet C4 character	2	2.59792780829e-15	1e-10
+joint rank-one response	1	1.27155581144e-15	1e-10
+ordered two-time amplitude squared vs finite RIXS	9	9.89586874387e-13	1e-08
+crossed order reversal	1	1.8982152806e-15	1e-10
+parallel extinction	1	1.65150625444e-15	1e-10
+unanalysed extinction	1	1.91509991516e-15	1e-10
+mirror sign reversal	1	3.80063028402e-15	1e-10
+unanalysed angle law	1	2.12345003144e-15	1e-10
+sum of outgoing linear polarizations	1	6.93889390391e-18	1e-10
+sum of outgoing circular polarizations	1	6.93889390391e-17	1e-10
+incident helicity completeness	1	1.38777878078e-17	1e-10
+nonnegative cycle intensities	161	0	1e-10
+free-frequency fit in eV	1	4.14826929751e-10	1e-08
+delay fit vs gap coefficient	3	2.4578274738e-12	1e-08
+equal power chirp cancellation	14	1.11033457342e-14	1e-10
+incoherent limit	10	1.68789303466e-17	1e-10
+interlevel attenuation	10	6.06087439758e-20	1e-10
+two-quadrature inversion	8	5.93460249399e-10	1e-08
+half detector step	3	1.52655665886e-16	1e-10
+C4 commutator ionic	1	5.17345370709e-15	1e-10
+isotropic dipole ionic	1	2.05391259556e-14	1e-10
+ionic XAS null, all polarizations	1	4.51824815489e-14	1e-09
+C4 commutator no_soc	1	5.2707672332e-14	1e-10
+isotropic dipole no_soc	1	2.44249065418e-14	1e-10
+no_soc XAS null, all polarizations	1	2.1841785071e-14	1e-09
+C4 commutator half_soc	1	5.96185459974e-14	1e-10
+isotropic dipole half_soc	1	2.67564338343e-14	1e-10
+half_soc XAS null, all polarizations	1	1.30833858907e-13	1e-09
+C4 commutator strong_soc	1	5.02428536368e-14	1e-10
+isotropic dipole strong_soc	1	3.41948721063e-14	1e-10
+strong_soc XAS null, all polarizations	1	5.20359302928e-14	1e-09
+C4 commutator weak	1	5.6724130301e-14	1e-10
+isotropic dipole weak	1	2.0435042734e-14	1e-10
+C4 commutator exchange	1	6.22698163424e-14	1e-10
+isotropic dipole exchange	1	2.63122856837e-14	1e-10

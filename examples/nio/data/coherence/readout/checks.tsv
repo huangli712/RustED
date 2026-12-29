@@ -1,0 +1,50 @@
+test	n	max_error	limit
+causal transform vs direct integration	4	2.86437540353e-14	1e-10
+C4 commutator	1	4.02819458753e-14	1e-10
+isotropic dipole	1	2.4702472584e-14	1e-10
+discarded trace	43	2.22044604925e-16	1e-13
+discarded density norm	43	1.19834387179e-09	1e-08
+positive prepared ensemble	86	1.90628704073e-16	1e-10
+single detector tensor	6	1.43021672473e-15	1e-10
+independent projected norm	6	1.38777878078e-17	1e-10
+C4 commutator cu	1	9.80854637537e-15	1e-10
+isotropic dipole cu	1	7.16093850883e-15	1e-10
+gain vs all finals	8	1.08107967029e-14	1e-09
+gain integration step	2	1.11022307219e-16	1e-10
+positive detector bins	2	4.27148341286e-18	1e-10
+Ni stationary null	2	3.70113593689e-15	1e-10
+Cu C4-odd preparation	1	1.77811270178e-14	1e-10
+Cu stationary null	1	2.43567702357e-14	1e-10
+no C4-odd operator within a Kramers level	5	2.22044604925e-15	1e-10
+Cu core-hole splitting	1	3.5527136788e-15	1e-10
+Cu eigenvalues in a complex one-hole reference	1	1.53210777398e-14	1e-10
+diagonal pump axes: mirror-related stationary states	7	2.59391950186e-14	1e-10
+Kramers pairs after distortion	16	2.24265050974e-14	1e-10
+C4 rotates the vibronic dipoles	1	2.39664212308e-15	1e-10
+positive vibronic reduction	24	4.90307165671e-17	1e-10
+vibronic pinching null	12	6.36251020158e-14	1e-10
+axial XAS extinction	3	1.9302440745e-14	1e-10
+random cycle stationary null	1	3.5112343287e-14	1e-10
+Hermitian leakage operators	4	1.39885440925e-16	1e-10
+constructive leakage witness	4	0	1e-10
+random states inside leakage bound	4	0	1e-10
+Gaussian chirp design	10	5.28609798604e-16	1e-10
+positive swapped spectra	23	0	1e-10
+simultaneous pump and arm exchange	4	2.11636264069e-16	1e-10
+factorizable gain invariance	8	1.38777878078e-16	1e-10
+swapped null calibration	8	0.0015	0.006
+arrival-time quadrature	12	1.21607431615e-12	1e-08
+two-chirp pump/arm swap	12	2.65412691824e-16	1e-10
+noise-free lifetime fit	4	4.0033580484e-07	2e-06
+noise-free population fit	4	2.4132543669e-07	2e-05
+noise-free corrected phase in degrees	4	0.000984581567113	0.01
+two halves underdetermine two rates	3	0	1e-10
+six bins identify rates locally	3	0	1e-10
+two-rate recovered phase in degrees	3	0.00132651027886	0.02
+two-rate recovered parameters	3	1.40645564572e-06	0.0001
+physical null state	6	2.47024622979e-15	1e-10
+decaying Cu null	18	1.92663460664e-15	1e-10
+positive bin intensities	16	0	1e-10
+held-out complex coordinate relative to full scale	16	2.90403750075e-07	1e-06
+nonnegative Poisson parameters	36	0	1e-10
+99 percent null calibration	32	0.00208333333333	0.006
