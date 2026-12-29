@@ -425,9 +425,14 @@ mod tests {
                     "({kx}, {ky})"
                 );
                 let basis = BlockBasis::Projected(projection);
-                let action =
-                    Action::on_block_with_table(&model.space, &model.hamiltonian, &basis, true, false)
-                        .expect("action");
+                let action = Action::on_block_with_table(
+                    &model.space,
+                    &model.hamiltonian,
+                    &basis,
+                    true,
+                    false,
+                )
+                .expect("action");
                 assert_eq!((action.dim(), action.states()), (144, 1296));
                 spectra.push(eigh(&matrix_of(&action)).expect("eigh").0);
             }
@@ -528,8 +533,8 @@ mod tests {
                 if index == 1 || (kx, ky) != (0, 0) {
                     assert!(imaginary > 1e-2, "({kx}, {ky}): {imaginary:e}");
                 }
-                let action =
-                    Action::on_block_with_table(&model.space, expr, &basis, true, false).expect("action");
+                let action = Action::on_block_with_table(&model.space, expr, &basis, true, false)
+                    .expect("action");
                 assert!(
                     matches!(
                         action,
