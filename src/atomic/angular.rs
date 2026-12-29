@@ -6,11 +6,13 @@
 //           spherical harmonics
 //
 
-use std::f64::consts::{FRAC_1_SQRT_2, PI};
+use std::f64::consts::PI;
 
 use fir::complex::Complex;
 
 use crate::error::Error;
+
+use crate::atomic::harmonics::real_transform;
 
 /// The Wigner 3j symbol `(j1 j2 j3; m1 m2 m3)` by Racah's formula, the
 /// angular momenta and their projections given twice: `j1` is `2 j1`,
@@ -153,40 +155,6 @@ pub fn gaunt(l1: usize, m1: isize, l2: usize, m2: isize, l3: usize, m3: isize) -
     sum.re
 }
 
-/// The element of the unitary change from the complex spherical
-/// harmonics `Y_l^mu` to the real ones:
-/// `Y_{l,m} = sum_mu real_transform(l, m, mu) Y_l^mu`, zero where `mu`
-/// does not meet `m`.
-pub(super) fn real_transform(l: usize, m: isize, mu: isize) -> Complex {
-    if m.abs() > l as isize || mu.abs() > l as isize {
-        return Complex::ZERO;
-    }
-    if m == 0 {
-        return if mu == 0 { Complex::ONE } else { Complex::ZERO };
-    }
-    // `(-1)^m`, the same for `m` and `-m`
-    let sign = if m.rem_euclid(2) == 0 { 1.0 } else { -1.0 };
-    if m < 0 {
-        // `(Y_l^m + (-1)^m Y_l^{-m}) / sqrt(2)`
-        if mu == m {
-            Complex::from(FRAC_1_SQRT_2)
-        } else if mu == -m {
-            Complex::from(sign * FRAC_1_SQRT_2)
-        } else {
-            Complex::ZERO
-        }
-    } else {
-        // `i (Y_l^{-m} - (-1)^m Y_l^m) / sqrt(2)`
-        if mu == -m {
-            Complex::new(0.0, FRAC_1_SQRT_2)
-        } else if mu == m {
-            Complex::new(0.0, -sign * FRAC_1_SQRT_2)
-        } else {
-            Complex::ZERO
-        }
-    }
-}
-
 /// `n!`: exact on the integers up to `33!`, a product of the numbers
 /// beyond.
 fn factorial(n: i64) -> f64 {
@@ -201,7 +169,11 @@ fn factorial(n: i64) -> f64 {
 mod tests {
     use super::*;
 
+    use std::f64::consts::FRAC_1_SQRT_2;
+
     use fir::rng::{Rng, Xorshift64};
+
+    use crate::atomic::harmonics::real_transform;
 
     /// The symbols are orthonormal: `sum_{m1 m2} (j1 j2 j3; m1 m2 m3)
     /// (j1 j2 j3'; m1 m2 m3')` is `1 / (2 j3 + 1)` for `j3 = j3'` and

@@ -12,7 +12,7 @@ use crate::error::Error;
 
 use crate::atomic::table::TEXT;
 
-use crate::atomic::configuration::layout;
+use crate::atomic::configuration::{layout, shells_of};
 
 /// A configuration or an edge of an element: its key and the numbers
 /// on both sides of the bar.
@@ -271,49 +271,6 @@ fn cut(words: &[&'static str]) -> Result<(&'static str, Vec<f64>, Vec<f64>), Str
     Ok((key, numbers(&words[2..bar])?, numbers(&words[bar + 1..])?))
 }
 
-/// The shells of a configuration key, `3d8_2p5`: the orbital angular
-/// momentum `l` and the electrons of every shell, the key naming one
-/// to three shells `n l^N`.
-///
-/// # Errors
-///
-/// Returns a `String` for a part of the key that names no shell, that does not
-/// start with its main quantum number or does not end with its electrons, for
-/// the main quantum number 0 and for a number of shells other than one to
-/// three.
-fn shells_of(key: &str) -> Result<(Vec<usize>, Vec<usize>), String> {
-    let mut orbitals = Vec::new();
-    let mut occupations = Vec::new();
-    for part in key.split('_') {
-        let at = part
-            .find(|c: char| c.is_ascii_alphabetic())
-            .ok_or_else(|| format!("`{key}`: `{part}` names no shell"))?;
-        let quantum: usize = part[..at]
-            .parse()
-            .map_err(|_| format!("`{key}`: `{part}` does not start with a number"))?;
-        let l = match &part[at..at + 1] {
-            "s" => 0,
-            "p" => 1,
-            "d" => 2,
-            "f" => 3,
-            "g" => 4,
-            _ => return Err(format!("`{key}`: `{part}` names no shell")),
-        };
-        let count: usize = part[at + 1..]
-            .parse()
-            .map_err(|_| format!("`{key}`: `{part}` does not end with its electrons"))?;
-        if quantum == 0 {
-            return Err(format!("`{key}`: `{part}` has the main quantum number 0"));
-        }
-        orbitals.push(l);
-        occupations.push(count);
-    }
-    if orbitals.is_empty() || orbitals.len() > 3 {
-        return Err(format!("`{key}`: one to three shells"));
-    }
-    Ok((orbitals, occupations))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -360,7 +317,7 @@ mod tests {
                     element.name,
                     record.key
                 );
-                found.shells().expect("the shells");
+                found.slater().expect("the shells");
             }
             for record in &element.edges {
                 // every edge pairs an energy with a width

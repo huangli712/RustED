@@ -22,7 +22,7 @@ pub struct SlaterShell {
 /// the exchange `G^k` for `k = |l_a - l_b|, |l_a - l_b| + 2, ...,
 /// l_a + l_b`.
 #[derive(Clone, Debug, PartialEq)]
-pub struct InterShell {
+pub struct ShellPair {
     /// The first shell, its index in `SlaterShells::shells`.
     pub a: usize,
 
@@ -45,5 +45,5 @@ pub struct SlaterShells {
 
     /// The integrals between the pairs of shells, each pair at most
     /// once.
-    pub inter: Vec<InterShell>,
+    pub pairs: Vec<ShellPair>,
 }

@@ -14,7 +14,7 @@ use crate::atomic::slater::SlaterShells;
 use crate::error::Error;
 
 use crate::atomic::angular::gaunt;
-use crate::atomic::shell::real_order;
+use crate::atomic::harmonics::real_order;
 
 /// The largest angular momentum of a shell, that of the Gaunt
 /// coefficients.
@@ -25,18 +25,55 @@ type Integrals<'a> = Option<(&'a [f64], &'a [f64])>;
 
 /// The Coulomb interaction of `order` spin orbitals,
 /// `U_{ijkl} = <ij| V |kl>`, row-major in `(i, j, k, l)`: two electrons
-/// in the spin orbitals `i` and `j`, scattered into `k` and `l`. The
-/// expression of the interaction is `coulomb_expr`.
+/// in the spin orbitals `i` and `j`, scattered into `k` and `l`, its
+/// `order^4` elements finite. Built by `new`, `from_slater` or
+/// `kanamori`; the expression of the interaction is `coulomb_expr`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CoulombTensor {
     /// The number of spin orbitals.
-    pub order: usize,
+    pub(crate) order: usize,
 
     /// The `order^4` elements.
-    pub u: Vec<Complex>,
+    pub(crate) u: Vec<Complex>,
 }
 
 impl CoulombTensor {
+    /// The Coulomb interaction of `order` spin orbitals from its
+    /// `order^4` elements `U_{ijkl}`, row-major in `(i, j, k, l)`.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for no spin orbital, a number of
+    /// elements other than `order^4` and an element that is not finite.
+    pub fn new(order: usize, u: Vec<Complex>) -> Result<CoulombTensor, Error> {
+        let refuse = |what: String| Error::InvalidInput(format!("CoulombTensor::new: {what}"));
+        if order == 0 {
+            return Err(refuse("at least one spin orbital".to_owned()));
+        }
+        let count = order
+            .checked_pow(4)
+            .ok_or_else(|| refuse(format!("the order {order} to the fourth is beyond a usize")))?;
+        if u.len() != count {
+            return Err(refuse(format!(
+                "the order {order} takes {count} elements, got {}",
+                u.len()
+            )));
+        }
+        if u.iter().any(|z| !z.is_finite()) {
+            return Err(refuse("an element is not finite".to_owned()));
+        }
+        Ok(CoulombTensor { order, u })
+    }
+
+    /// The number of spin orbitals.
+    pub fn order(&self) -> usize {
+        self.order
+    }
+
+    /// The `order^4` elements `U_{ijkl}`, row-major in `(i, j, k, l)`.
+    pub fn elements(&self) -> &[Complex] {
+        &self.u
+    }
+
     /// `U_{ijkl}`, `None` for an index not below `order`.
     pub fn get(&self, i: usize, j: usize, k: usize, l: usize) -> Option<Complex> {
         let n = self.order;
@@ -53,9 +90,9 @@ impl CoulombTensor {
     /// above 4, a list of integrals of the wrong length or holding a
     /// value that is not finite, a pair of shells that is not two
     /// distinct shells or that is listed twice.
-    pub fn from_shells(shells: &SlaterShells) -> Result<CoulombTensor, Error> {
+    pub fn from_slater(shells: &SlaterShells) -> Result<CoulombTensor, Error> {
         let refuse =
-            |what: String| Error::InvalidInput(format!("CoulombTensor::from_shells: {what}"));
+            |what: String| Error::InvalidInput(format!("CoulombTensor::from_slater: {what}"));
         let n = shells.shells.len();
         if n == 0 {
             return Err(refuse("at least one shell".to_owned()));
@@ -82,37 +119,37 @@ impl CoulombTensor {
         }
         // the integrals between the shells `a` and `b`, `a < b`
         let mut pairs: Vec<Vec<Integrals>> = vec![vec![None; n]; n];
-        for inter in &shells.inter {
-            if inter.a >= n || inter.b >= n || inter.a == inter.b {
+        for pair in &shells.pairs {
+            if pair.a >= n || pair.b >= n || pair.a == pair.b {
                 return Err(refuse(format!(
                     "the shells {} and {} are not two distinct shells",
-                    inter.a, inter.b
+                    pair.a, pair.b
                 )));
             }
-            let count = shells.shells[inter.a].l.min(shells.shells[inter.b].l) + 1;
-            if inter.f.len() != count || inter.g.len() != count {
+            let count = shells.shells[pair.a].l.min(shells.shells[pair.b].l) + 1;
+            if pair.f.len() != count || pair.g.len() != count {
                 return Err(refuse(format!(
                     "the shells {} and {} take {count} direct and {count} exchange integrals, got {} and {}",
-                    inter.a,
-                    inter.b,
-                    inter.f.len(),
-                    inter.g.len()
+                    pair.a,
+                    pair.b,
+                    pair.f.len(),
+                    pair.g.len()
                 )));
             }
-            if inter.f.iter().chain(&inter.g).any(|v| !v.is_finite()) {
+            if pair.f.iter().chain(&pair.g).any(|v| !v.is_finite()) {
                 return Err(refuse(format!(
                     "the shells {} and {} have an integral that is not finite",
-                    inter.a, inter.b
+                    pair.a, pair.b
                 )));
             }
-            let (a, b) = (inter.a.min(inter.b), inter.a.max(inter.b));
+            let (a, b) = (pair.a.min(pair.b), pair.a.max(pair.b));
             if pairs[a][b].is_some() {
                 return Err(refuse(format!(
                     "the shells {} and {} twice",
-                    inter.a, inter.b
+                    pair.a, pair.b
                 )));
             }
-            pairs[a][b] = Some((inter.f.as_slice(), inter.g.as_slice()));
+            pairs[a][b] = Some((pair.f.as_slice(), pair.g.as_slice()));
         }
         // the direct and the exchange integrals of the shells `p` and
         // `q`, the same within a shell
@@ -230,7 +267,7 @@ impl CoulombTensor {
                 }
             }
         }
-        Ok(CoulombTensor { order, u })
+        CoulombTensor::new(order, u)
     }
 
     /// The rotationally invariant Kanamori interaction of `norb`
@@ -284,7 +321,7 @@ impl CoulombTensor {
                 }
             }
         }
-        Ok(CoulombTensor { order, u: tensor })
+        CoulombTensor::new(order, tensor)
     }
 }
 
@@ -292,7 +329,7 @@ impl CoulombTensor {
 mod tests {
     use super::*;
 
-    use super::super::slater::{InterShell, SlaterShell, SlaterShells};
+    use super::super::slater::{ShellPair, SlaterShell, SlaterShells};
     use crate::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
     use crate::models::KanamoriParams;
     use crate::operators::Expr;
@@ -409,9 +446,9 @@ mod tests {
                 l: 2,
                 f: vec![f0, f2, f4],
             }],
-            inter: vec![],
+            pairs: vec![],
         };
-        let tensor = CoulombTensor::from_shells(&shells).expect("tensor");
+        let tensor = CoulombTensor::from_slater(&shells).expect("tensor");
         let (space, ids) = shell_space(10);
         let expr = coulomb_expr(&space, &tensor, &ids).expect("expression");
         let found = levels(&particle_eigenvalues(&expr, &space, 2));
@@ -441,10 +478,10 @@ mod tests {
                 l: 2,
                 f: vec![5.0, 4.0, 2.0],
             }],
-            inter: vec![],
+            pairs: vec![],
         };
-        let tensor = CoulombTensor::from_shells(&shells).expect("tensor");
-        let n = tensor.order;
+        let tensor = CoulombTensor::from_slater(&shells).expect("tensor");
+        let n = tensor.order();
         assert_eq!(n, 10);
         for i in 0..n {
             for j in 0..n {
@@ -467,36 +504,36 @@ mod tests {
     #[test]
     fn bad_shells_are_refused() {
         assert!(
-            CoulombTensor::from_shells(&SlaterShells {
+            CoulombTensor::from_slater(&SlaterShells {
                 shells: vec![],
-                inter: vec![]
+                pairs: vec![]
             })
             .is_err()
         );
         assert!(
-            CoulombTensor::from_shells(&SlaterShells {
+            CoulombTensor::from_slater(&SlaterShells {
                 shells: vec![SlaterShell {
                     l: 5,
                     f: vec![1.0; 6]
                 }],
-                inter: vec![],
+                pairs: vec![],
             })
             .is_err()
         );
         assert!(
-            CoulombTensor::from_shells(&SlaterShells {
+            CoulombTensor::from_slater(&SlaterShells {
                 shells: vec![SlaterShell { l: 2, f: vec![1.0] }],
-                inter: vec![],
+                pairs: vec![],
             })
             .is_err()
         );
         assert!(
-            CoulombTensor::from_shells(&SlaterShells {
+            CoulombTensor::from_slater(&SlaterShells {
                 shells: vec![SlaterShell {
                     l: 1,
                     f: vec![1.0, f64::NAN]
                 }],
-                inter: vec![],
+                pairs: vec![],
             })
             .is_err()
         );
@@ -511,14 +548,14 @@ mod tests {
                     f: vec![1.0, 2.0, 3.0],
                 },
             ],
-            inter: vec![
-                InterShell {
+            pairs: vec![
+                ShellPair {
                     a: 0,
                     b: 1,
                     f: vec![1.0, 2.0],
                     g: vec![1.0, 2.0],
                 },
-                InterShell {
+                ShellPair {
                     a: 1,
                     b: 0,
                     f: vec![1.0, 2.0],
@@ -526,9 +563,64 @@ mod tests {
                 },
             ],
         };
-        assert!(CoulombTensor::from_shells(&twice).is_err());
+        assert!(CoulombTensor::from_slater(&twice).is_err());
         assert!(CoulombTensor::kanamori(0, 1.0, 1.0, 0.0).is_err());
         assert!(CoulombTensor::kanamori(2, f64::NAN, 1.0, 0.0).is_err());
+    }
+
+    /// A tensor is built from its elements by `new`, which hands them
+    /// back by `order` and `elements`; the tensors of `from_slater` and
+    /// `kanamori` hold `order^4` finite elements.
+    #[test]
+    fn a_tensor_is_built_from_its_elements() {
+        let elements: Vec<Complex> = (0..16).map(|k| Complex::from(k as f64)).collect();
+        let tensor = CoulombTensor::new(2, elements.clone()).expect("the tensor");
+        assert_eq!(tensor.order(), 2);
+        assert_eq!(tensor.elements(), elements.as_slice());
+        assert_eq!(tensor.get(1, 1, 1, 1), Some(Complex::from(15.0)));
+        let shells = SlaterShells {
+            shells: vec![SlaterShell {
+                l: 2,
+                f: vec![5.0, 4.0, 2.0],
+            }],
+            pairs: vec![],
+        };
+        for tensor in [
+            CoulombTensor::from_slater(&shells).expect("the Slater tensor"),
+            CoulombTensor::kanamori(3, 4.0, 3.2, 0.5).expect("the Kanamori tensor"),
+        ] {
+            assert_eq!(tensor.elements().len(), tensor.order().pow(4));
+            assert!(tensor.elements().iter().all(|z| z.is_finite()));
+        }
+    }
+
+    /// No spin orbital, a number of elements other than `order^4`, an
+    /// order whose fourth power is beyond a `usize` and an element that
+    /// is not finite are refused.
+    #[test]
+    fn a_tensor_that_cannot_hold_is_refused() {
+        let refused = |found: Result<CoulombTensor, Error>| match found {
+            Err(Error::InvalidInput(message)) => {
+                assert!(message.contains("CoulombTensor::new"), "{message}")
+            }
+            other => panic!("refused, got {other:?}"),
+        };
+        refused(CoulombTensor::new(0, vec![]));
+        refused(CoulombTensor::new(2, vec![Complex::ZERO; 15]));
+        refused(CoulombTensor::new(2, vec![Complex::ZERO; 17]));
+        refused(CoulombTensor::new(usize::MAX, vec![]));
+        let mut poison = vec![Complex::ZERO; 16];
+        poison[0] = Complex::new(f64::NAN, 0.0);
+        refused(CoulombTensor::new(2, poison));
+        let mut overflow = vec![Complex::ZERO; 16];
+        overflow[7] = Complex::new(f64::INFINITY, 0.0);
+        refused(CoulombTensor::new(2, overflow));
+        assert_eq!(
+            CoulombTensor::new(1, vec![Complex::ZERO])
+                .expect("one spin orbital")
+                .order(),
+            1
+        );
     }
 
     /// `coulomb_expr` refuses a wrong number of orbitals, an orbital
@@ -557,14 +649,14 @@ mod tests {
                     },
                     SlaterShell { l: 0, f: vec![0.0] },
                 ],
-                inter: vec![InterShell {
+                pairs: vec![ShellPair {
                     a: 0,
                     b: 1,
                     f: vec![0.0],
                     g: vec![g],
                 }],
             };
-            let tensor = CoulombTensor::from_shells(&shells).expect("tensor");
+            let tensor = CoulombTensor::from_slater(&shells).expect("tensor");
             // the first spin orbital of the `s` shell
             let s = 2 * (2 * l + 1);
             for a in 0..2 * l + 1 {

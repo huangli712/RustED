@@ -12,7 +12,7 @@ use fir::linalg::DenseMat;
 use crate::error::Error;
 
 use crate::atomic::angular::wigner_3j;
-use crate::atomic::shell::to_real;
+use crate::atomic::harmonics::to_real;
 
 /// A crystal field in the form of Wybourne, `sum_{k q} B^k_q C^k_q`
 /// with `C^k_q = sqrt(4 pi / (2 k + 1)) Y_kq`, over the shell `l`: a
@@ -153,7 +153,7 @@ mod tests {
     use crate::dense::MatrixExt;
 
     use crate::atomic::field::crystal_field;
-    use crate::atomic::shell::real_basis_transform;
+    use crate::atomic::harmonics::real_basis_transform;
 
     use crate::testing::{
         along, deviation, eigenvalues, entry, list, number, numbers, tables, values_close,

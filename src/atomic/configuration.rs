@@ -6,7 +6,7 @@
 //
 
 use crate::atomic::coulomb::CoulombTensor;
-use crate::atomic::slater::{InterShell, SlaterShell, SlaterShells};
+use crate::atomic::slater::{ShellPair, SlaterShell, SlaterShells};
 use crate::error::Error;
 
 /// The atomic data of a configuration of an element, read from the
@@ -35,7 +35,7 @@ pub struct ElementShells {
 
 impl ElementShells {
     /// The Slater integrals cut into the shells and the pairs of
-    /// shells, as `CoulombTensor::from_shells` takes them.
+    /// shells, as `CoulombTensor::from_slater` takes them.
     ///
     /// The flat list follows `slater_integrals_name` of
     /// `edrixs/utils.py`: one shell `[F_11]`, two shells
@@ -51,8 +51,8 @@ impl ElementShells {
     /// Returns `Error::InvalidInput` for a number of shells out of one
     /// to three and for a list of Slater integrals longer than the full
     /// one.
-    pub fn shells(&self) -> Result<SlaterShells, Error> {
-        let (flat, _) = self.padded("shells")?;
+    pub fn slater(&self) -> Result<SlaterShells, Error> {
+        let (flat, _) = self.padded("slater")?;
         let l = &self.orbitals;
         let mut at = 0;
         let mut take = |count: usize| {
@@ -64,11 +64,11 @@ impl ElementShells {
             l: l[0],
             f: take(l[0] + 1),
         }];
-        let mut inter = Vec::new();
+        let mut pairs = Vec::new();
         for b in 1..l.len() {
             for a in 0..b {
                 let count = between(l[a], l[b]);
-                inter.push(InterShell {
+                pairs.push(ShellPair {
                     a,
                     b,
                     f: take(count),
@@ -80,7 +80,7 @@ impl ElementShells {
                 f: take(l[b] + 1),
             });
         }
-        Ok(SlaterShells { shells, inter })
+        Ok(SlaterShells { shells, pairs })
     }
 
     /// The Coulomb interaction of the configuration, `scale` on the
@@ -88,23 +88,23 @@ impl ElementShells {
     /// value a model fixes otherwise, by `with_f0`.
     ///
     /// # Errors
-    /// Returns the errors of `shells` and of `CoulombTensor::from_shells`.
+    /// Returns the errors of `slater` and of `CoulombTensor::from_slater`.
     pub fn coulomb(&self, scale: f64) -> Result<CoulombTensor, Error> {
-        let mut shells = self.shells()?;
+        let mut shells = self.slater()?;
         let direct = shells
             .shells
             .iter_mut()
             .map(|shell| &mut shell.f)
-            .chain(shells.inter.iter_mut().map(|pair| &mut pair.f));
+            .chain(shells.pairs.iter_mut().map(|pair| &mut pair.f));
         for list in direct {
             for f in list.iter_mut().skip(1) {
                 *f *= scale;
             }
         }
-        for g in shells.inter.iter_mut().flat_map(|pair| &mut pair.g) {
+        for g in shells.pairs.iter_mut().flat_map(|pair| &mut pair.g) {
             *g *= scale;
         }
-        CoulombTensor::from_shells(&shells)
+        CoulombTensor::from_slater(&shells)
     }
 
     /// The configuration with the `F^0` of every shell replaced by a
@@ -113,7 +113,7 @@ impl ElementShells {
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for a number of values other than
-    /// the number of shells, and the errors of `shells` on the list.
+    /// the number of shells, and the errors of `slater` on the list.
     pub fn with_f0(&self, f0: &[f64]) -> Result<ElementShells, Error> {
         let refuse = |what: String| Error::InvalidInput(format!("ElementShells::with_f0: {what}"));
         let count = self.orbitals.len();
@@ -187,6 +187,49 @@ pub(super) fn layout(l: &[usize]) -> (usize, Vec<usize>) {
     (at, zeros)
 }
 
+/// The shells of a configuration key, `3d8_2p5`: the orbital angular
+/// momentum `l` and the electrons of every shell, the key naming one
+/// to three shells `n l^N`.
+///
+/// # Errors
+///
+/// Returns a `String` for a part of the key that names no shell, that does not
+/// start with its main quantum number or does not end with its electrons, for
+/// the main quantum number 0 and for a number of shells other than one to
+/// three.
+pub(super) fn shells_of(key: &str) -> Result<(Vec<usize>, Vec<usize>), String> {
+    let mut orbitals = Vec::new();
+    let mut occupations = Vec::new();
+    for part in key.split('_') {
+        let at = part
+            .find(|c: char| c.is_ascii_alphabetic())
+            .ok_or_else(|| format!("`{key}`: `{part}` names no shell"))?;
+        let quantum: usize = part[..at]
+            .parse()
+            .map_err(|_| format!("`{key}`: `{part}` does not start with a number"))?;
+        let l = match &part[at..at + 1] {
+            "s" => 0,
+            "p" => 1,
+            "d" => 2,
+            "f" => 3,
+            "g" => 4,
+            _ => return Err(format!("`{key}`: `{part}` names no shell")),
+        };
+        let count: usize = part[at + 1..]
+            .parse()
+            .map_err(|_| format!("`{key}`: `{part}` does not end with its electrons"))?;
+        if quantum == 0 {
+            return Err(format!("`{key}`: `{part}` has the main quantum number 0"));
+        }
+        orbitals.push(l);
+        occupations.push(count);
+    }
+    if orbitals.is_empty() || orbitals.len() > 3 {
+        return Err(format!("`{key}`: one to three shells"));
+    }
+    Ok((orbitals, occupations))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -195,8 +238,9 @@ mod tests {
 
     /// The largest distance between the elements of two tensors.
     fn distance(a: &CoulombTensor, b: &CoulombTensor) -> f64 {
-        a.u.iter()
-            .zip(&b.u)
+        a.elements()
+            .iter()
+            .zip(b.elements())
             .map(|(x, y)| (*x - *y).abs())
             .fold(0.0, f64::max)
     }
@@ -208,7 +252,7 @@ mod tests {
     fn the_list_is_cut_as_the_rule_says() {
         let ni = atom_data("Ni", "3d8_2p5")
             .expect("Ni 3d8_2p5")
-            .shells()
+            .slater()
             .expect("the shells");
         assert_eq!(
             ni.shells,
@@ -224,8 +268,8 @@ mod tests {
             ]
         );
         assert_eq!(
-            ni.inter,
-            vec![InterShell {
+            ni.pairs,
+            vec![ShellPair {
                 a: 0,
                 b: 1,
                 f: vec![0.0, 8.35],
@@ -235,7 +279,7 @@ mod tests {
 
         let fe = atom_data("Fe", "3d0_4p1_2p5")
             .expect("Fe")
-            .shells()
+            .slater()
             .expect("the shells");
         assert_eq!(
             fe.shells,
@@ -255,21 +299,21 @@ mod tests {
             ]
         );
         assert_eq!(
-            fe.inter,
+            fe.pairs,
             vec![
-                InterShell {
+                ShellPair {
                     a: 0,
                     b: 1,
                     f: vec![0.0, 0.0],
                     g: vec![0.0, 0.0],
                 },
-                InterShell {
+                ShellPair {
                     a: 0,
                     b: 2,
                     f: vec![0.0, 0.0],
                     g: vec![0.0, 0.0],
                 },
-                InterShell {
+                ShellPair {
                     a: 1,
                     b: 2,
                     f: vec![0.0, 2.158],
@@ -280,7 +324,7 @@ mod tests {
 
         let ce = atom_data("Ce", "4f2_2p5")
             .expect("Ce")
-            .shells()
+            .slater()
             .expect("the shells");
         assert_eq!(
             ce.shells,
@@ -296,8 +340,8 @@ mod tests {
             ]
         );
         assert_eq!(
-            ce.inter,
-            vec![InterShell {
+            ce.pairs,
+            vec![ShellPair {
                 a: 0,
                 b: 1,
                 f: vec![0.0, 1.408],
@@ -324,14 +368,14 @@ mod tests {
                     f: vec![0.0, 0.0],
                 },
             ],
-            inter: vec![InterShell {
+            pairs: vec![ShellPair {
                 a: 0,
                 b: 1,
                 f: vec![0.0, 8.35 * 0.8],
                 g: vec![6.332 * 0.8, 3.603 * 0.8],
             }],
         };
-        let expected = CoulombTensor::from_shells(&by_hand).expect("the tensor");
+        let expected = CoulombTensor::from_slater(&by_hand).expect("the tensor");
         let worst = distance(&scaled, &expected);
         assert!(worst <= 1e-14, "the scaled tensor: {worst}");
 
@@ -346,21 +390,21 @@ mod tests {
             soc: vec![0.083],
         };
         let kept = made.coulomb(0.8).expect("the tensor");
-        let expected = CoulombTensor::from_shells(&SlaterShells {
+        let expected = CoulombTensor::from_slater(&SlaterShells {
             shells: vec![SlaterShell {
                 l: 2,
                 f: vec![5.0, 3.2, 1.6],
             }],
-            inter: vec![],
+            pairs: vec![],
         })
         .expect("the tensor");
         assert!(distance(&kept, &expected) <= 1e-14);
-        let scaled_too = CoulombTensor::from_shells(&SlaterShells {
+        let scaled_too = CoulombTensor::from_slater(&SlaterShells {
             shells: vec![SlaterShell {
                 l: 2,
                 f: vec![4.0, 3.2, 1.6],
             }],
-            inter: vec![],
+            pairs: vec![],
         })
         .expect("the tensor");
         assert!(distance(&kept, &scaled_too) > 0.5);
@@ -374,7 +418,7 @@ mod tests {
         assert_eq!(replaced.element, ni.element);
         assert_eq!(replaced.orbitals, ni.orbitals);
         assert_eq!(ni.slater.len(), 7, "the record itself is not touched");
-        let shells = replaced.shells().expect("the shells");
+        let shells = replaced.slater().expect("the shells");
         assert_eq!(shells.shells[0].f[0], 1.0);
         assert_eq!(shells.shells[1].f, [2.0, 0.0]);
 
@@ -392,12 +436,12 @@ mod tests {
             slater: vec![0.0; 10],
             ..ni.clone()
         };
-        assert!(matches!(too_long.shells(), Err(Error::InvalidInput(_))));
+        assert!(matches!(too_long.slater(), Err(Error::InvalidInput(_))));
         assert!(matches!(too_long.coulomb(1.0), Err(Error::InvalidInput(_))));
         let four = ElementShells {
             orbitals: vec![0, 0, 0, 0],
             ..ni.clone()
         };
-        assert!(matches!(four.shells(), Err(Error::InvalidInput(_))));
+        assert!(matches!(four.slater(), Err(Error::InvalidInput(_))));
     }
 }
