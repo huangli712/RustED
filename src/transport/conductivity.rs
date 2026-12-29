@@ -16,6 +16,7 @@ use crate::transport::drude::DrudeSums;
 use crate::transport::optical::{ConductivityOpts, OpticalConductivity};
 use crate::transport::optical_transitions::{KeptStates, OpticalBlock};
 
+use crate::assembly::leaking;
 use crate::blocks::check_blocks;
 use crate::diagonalization::{diagonalize_lowest, diagonalize_thermal};
 use crate::krylov::check_krylov;
@@ -255,7 +256,7 @@ fn kept(
 ///
 /// Returns `Error::InvalidInput` for an operator that maps the block outside
 /// itself or that is not Hermitian on it within the tolerance, and the other
-/// errors of `Sector::leaking` and of `Action::on_block_within`.
+/// errors of `assembly::leaking` and of `Action::on_block_within`.
 fn on_block<'a>(
     space: &'a Space,
     basis: &'a BlockBasis,
@@ -264,7 +265,7 @@ fn on_block<'a>(
     b: usize,
     allowances: (usize, usize),
 ) -> Result<Action<'a>, Error> {
-    if basis.sector().leaking(space, std::slice::from_ref(expr))? != 0 {
+    if leaking(space, basis.sector(), std::slice::from_ref(expr))? != 0 {
         return Err(Error::InvalidInput(format!(
             "{CALLER}: the {what} operator maps the block {b} outside itself"
         )));
