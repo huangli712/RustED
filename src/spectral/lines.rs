@@ -11,7 +11,7 @@ use crate::lineshape::Broadening;
 use crate::operators::Expr;
 use crate::thermal::ThermalState;
 
-use crate::lineshape::line;
+use crate::lineshape::profile;
 
 /// The lines of the transitions from the `initial` thermal state under
 /// the `operator` to the eigenstates of `final_spectrum`: their position
@@ -65,7 +65,7 @@ pub(crate) fn broaden(omega: &[f64], lines: &[(f64, f64, Broadening)]) -> Vec<f6
         .map(|&omega| {
             lines
                 .iter()
-                .map(|&(position, intensity, shape)| intensity * line(shape, omega - position))
+                .map(|&(position, intensity, shape)| intensity * profile(shape, omega - position))
                 .sum()
         })
         .collect()
