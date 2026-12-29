@@ -8,8 +8,14 @@
 
 use std::sync::Arc;
 
+use std::mem::size_of;
+
 use crate::error::Error;
 use crate::hilbert::{Factor, FactorId};
+
+use crate::budget::DENSE_BUDGET;
+
+use crate::budget::ensure;
 
 /// A state of a `Space`: the occupations of all factors packed in bit
 /// fields, fermions in the lowest bits, bosons above them and spins
@@ -28,7 +34,7 @@ pub struct Space {
 
     /// `storage_order[slot]`: the identifier of the factor stored at
     /// `slot`.
-    original_order: Vec<FactorId>,
+    storage_order: Vec<FactorId>,
 
     /// `slot_of[id]`: the storage slot of the factor `id`.
     slot_of: Vec<usize>,
@@ -53,7 +59,7 @@ impl Space {
     /// The composite space of the elementary `factors`.
     ///
     /// The factors are stored fermions first, then bosons, then spins,
-    /// each group in the order of `factors`; `storage_order` records
+    /// each group in the order of `factors`; the storage order records
     /// the mapping from storage slots to identifiers. A state packs the
     /// occupation of the first stored factor into the lowest bits.
     ///
@@ -83,7 +89,7 @@ impl Space {
         ordered.sort_by_key(|(_, factor)| kind_rank(factor));
 
         let n = ordered.len();
-        let mut original_order = Vec::with_capacity(n);
+        let mut storage_order = Vec::with_capacity(n);
         let mut slot_of = vec![0; n];
         let mut offsets = Vec::with_capacity(n);
         let mut widths = Vec::with_capacity(n);
@@ -113,7 +119,7 @@ impl Space {
                 }
             };
             slot_of[id.index()] = slot;
-            original_order.push(id);
+            storage_order.push(id);
             offsets.push(bits);
             widths.push(width);
             levels.push(size);
@@ -122,7 +128,7 @@ impl Space {
 
         Ok(Space {
             factors: factors.into(),
-            original_order,
+            storage_order,
             slot_of,
             offsets,
             widths,
@@ -165,7 +171,7 @@ impl Space {
     /// The identifiers of the factors in storage order:
     /// `storage_order()[slot]` is the factor stored at `slot`.
     pub fn storage_order(&self) -> &[FactorId] {
-        &self.original_order
+        &self.storage_order
     }
 
     /// Number of bits a state of the space uses.
@@ -209,7 +215,7 @@ impl Space {
 
     /// The factor stored at `slot`.
     pub(crate) fn stored(&self, slot: usize) -> &Factor {
-        &self.factors[self.original_order[slot].index()]
+        &self.factors[self.storage_order[slot].index()]
     }
 
     /// Bit offset of the occupation field of `slot`.
@@ -229,7 +235,7 @@ impl Space {
 
     /// Whether `state` is a state of the space: nothing above the
     /// occupation fields, every field within the levels of its factor.
-    pub(crate) fn holds(&self, state: State) -> bool {
+    pub(super) fn holds(&self, state: State) -> bool {
         state >> self.bits == 0
             && (0..self.factors.len()).all(|slot| {
                 let field = (state >> self.offset(slot)) & ((1 << self.width(slot)) - 1);
@@ -242,6 +248,19 @@ impl Space {
 pub(crate) fn occupation(space: &Space, slot: usize, state: State) -> usize {
     let mask = (1u128 << space.width(slot)) - 1;
     ((state >> space.offset(slot)) & mask) as usize
+}
+
+/// The number of states a list of `size` states may hold: the bytes
+/// are billed against the dense budget first.
+///
+/// # Errors
+/// Returns `Error::CapacityExceeded` when the list would exceed the
+/// budget.
+pub(super) fn request(size: u128) -> Result<usize, Error> {
+    let bytes = size_of::<State>();
+    let requested = usize::try_from(size.saturating_mul(bytes as u128)).unwrap_or(usize::MAX);
+    ensure(requested, DENSE_BUDGET)?;
+    Ok(requested / bytes)
 }
 
 /// Storage rank of a factor: fermions first, bosons next, spins last.

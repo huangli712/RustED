@@ -19,7 +19,7 @@ const SPAN: usize = 64;
 /// position of a state is the number of the states below it, counted as
 /// the completions of every set bit of the state taken at zero.
 #[derive(Clone, Debug)]
-pub(crate) struct Ranking {
+pub(super) struct Ranking {
     /// The mask of every bit of the groups.
     union: State,
 
@@ -48,7 +48,7 @@ impl Ranking {
     /// the spins `1/2` of `space`: `None` unless `weights` holds exactly
     /// one triple, every slot is one of these three kinds with the range
     /// `(0, 1)` in `ranges`, and each number fits its group.
-    pub(crate) fn new(
+    pub(super) fn new(
         space: &Space,
         ranges: &[(usize, usize)],
         weights: &[(usize, usize, usize)],
@@ -83,7 +83,7 @@ impl Ranking {
 
     /// The ranking of the states with `k` set bits among the `bits` of
     /// every group `(bits, k)`: the groups do not overlap.
-    pub(crate) fn from_groups(groups: &[(Vec<State>, usize)]) -> Ranking {
+    pub(super) fn from_groups(groups: &[(Vec<State>, usize)]) -> Ranking {
         let masks: Vec<State> = groups.iter().map(|(bits, _)| bits.iter().sum()).collect();
         let weights: Vec<usize> = groups.iter().map(|(_, k)| *k).collect();
         Ranking::build(&masks, &weights)
@@ -132,7 +132,7 @@ impl Ranking {
     /// The position of `state`: `None` when a bit of `state` lies
     /// outside the groups, a group does not hold its number of set bits,
     /// or the position does not fit the machine word.
-    pub(crate) fn rank(&self, state: State) -> Option<usize> {
+    pub(super) fn rank(&self, state: State) -> Option<usize> {
         if state & !self.union != 0 {
             return None;
         }

@@ -8,12 +8,10 @@
 
 use std::collections::BTreeMap;
 
-use std::mem::size_of;
-
 use crate::error::Error;
 use crate::hilbert::{Factor, FactorId, Ranking, Space, Spin, State};
 
-use crate::budget::DENSE_BUDGET;
+use crate::hilbert::space::request;
 
 /// Charges accumulated over the slots visited so far: `(n_up, n_down,
 /// 2 S^z)`.
@@ -139,15 +137,8 @@ pub(super) fn states_by_charges(
     let ranking = ranking(space, &ranges, &targets);
 
     let capacity = request(count_states(space, &ranges, &targets))?;
-    let rest = rests(space, &ranges);
     let mut states = Vec::with_capacity(capacity);
-    let plan = Plan {
-        space,
-        ranges: &ranges,
-        rest: &rest,
-        targets: &targets,
-    };
-    enumerate(&plan, space.n_factors(), (0, 0, 0), 0, &mut states);
+    collect(space, &ranges, &targets, &mut states);
     Ok((states, ranking))
 }
 
@@ -160,32 +151,26 @@ pub(super) fn states_by_charges(
 /// the budget of 2 GiB.
 pub(super) fn states_by_fermion_parity(space: &Space, even: bool) -> Result<Vec<State>, Error> {
     let modes = (0..space.n_factors())
-        .filter(|slot| matches!(space.factor(FactorId::new(*slot)), Factor::Fermion { .. }))
+        .filter(|slot| matches!(space.stored(*slot), Factor::Fermion { .. }))
         .count();
     // the remainder modulo 2 of the particle numbers of the sector
     let parity = usize::from(!even);
     let numbers: Vec<usize> = (0..=modes).filter(|n| n % 2 == parity).collect();
 
+    let mut resolved = Vec::with_capacity(numbers.len());
     let mut size = 0u128;
     for &n in &numbers {
         let (ranges, targets) = resolve(space, &[Charge::NFermion(n)])?;
         size = size.saturating_add(count_states(space, &ranges, &targets));
+        resolved.push((ranges, targets));
     }
     let capacity = request(size)?;
 
     // the states of the sectors of a fixed particle number, one
     // enumerated after the other into the one list
     let mut states = Vec::with_capacity(capacity);
-    for &n in &numbers {
-        let (ranges, targets) = resolve(space, &[Charge::NFermion(n)])?;
-        let rest = rests(space, &ranges);
-        let plan = Plan {
-            space,
-            ranges: &ranges,
-            rest: &rest,
-            targets: &targets,
-        };
-        enumerate(&plan, space.n_factors(), (0, 0, 0), 0, &mut states);
+    for (ranges, targets) in &resolved {
+        collect(space, ranges, targets, &mut states);
     }
     Ok(states)
 }
@@ -346,23 +331,6 @@ fn rests(space: &Space, ranges: &[(usize, usize)]) -> Vec<(Acc, Acc)> {
     rest
 }
 
-/// The number of states a list of `size` states may hold: the bytes
-/// are billed against the budget first.
-///
-/// # Errors
-/// Returns `Error::CapacityExceeded` when the list would exceed the
-/// budget.
-fn request(size: u128) -> Result<usize, Error> {
-    let requested = size.saturating_mul(size_of::<State>() as u128);
-    if requested > DENSE_BUDGET as u128 {
-        return Err(Error::CapacityExceeded {
-            requested: usize::try_from(requested).unwrap_or(usize::MAX),
-            limit: DENSE_BUDGET,
-        });
-    }
-    Ok(usize::try_from(requested).unwrap_or(usize::MAX) / size_of::<State>())
-}
-
 /// Number of states of the sector, counted without enumerating them.
 fn count_states(space: &Space, ranges: &[(usize, usize)], targets: &Targets) -> u128 {
     let mut counts = BTreeMap::from([((0, 0, 0), 1u128)]);
@@ -381,6 +349,19 @@ fn count_states(space: &Space, ranges: &[(usize, usize)], targets: &Targets) -> 
         .iter()
         .filter(|(acc, _)| targets.holds(**acc))
         .fold(0u128, |sum, (_, count)| sum.saturating_add(*count))
+}
+
+/// Append the states of the sector of `targets` allowed by `ranges` to
+/// `out`, most significant slot first so that they come out ascending.
+fn collect(space: &Space, ranges: &[(usize, usize)], targets: &Targets, out: &mut Vec<State>) {
+    let rest = rests(space, ranges);
+    let plan = Plan {
+        space,
+        ranges,
+        rest: &rest,
+        targets,
+    };
+    enumerate(&plan, space.n_factors(), (0, 0, 0), 0, out);
 }
 
 /// Append the states of the sector to `out`, most significant slot
@@ -406,7 +387,11 @@ fn enumerate(plan: &Plan, remaining: usize, acc: Acc, state: State, out: &mut Ve
 mod tests {
     use super::*;
 
+    use std::mem::size_of;
+
     use fir::combinatorics::binomial;
+
+    use crate::budget::DENSE_BUDGET;
 
     use crate::hilbert::Sector;
 

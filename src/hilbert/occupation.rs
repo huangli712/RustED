@@ -6,37 +6,29 @@
 //           per mode group
 //
 
-use std::mem::size_of;
-
 use crate::error::Error;
 use crate::hilbert::{Factor, FactorId, Ranking, Space, State};
 
-use crate::budget::DENSE_BUDGET;
+use crate::hilbert::space::request;
 
-/// Enumerate the states of `space` in which every group of `groups`
-/// holds its number of fermions, together with their ranking table,
-/// `None` when a factor is free: the factors that are no fermions, the
-/// bosons and the spins, lie in no group, and every level of theirs
+/// Enumerate, ascending, the states of `space` in which every group of
+/// `groups` holds its number of fermions, together with their ranking
+/// table, `None` when a factor is free: the factors that are no fermions,
+/// the bosons and the spins, lie in no group, and every level of theirs
 /// belongs to the sector.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a mode outside the space, a mode
 /// that is not a fermion, a fermion in two groups or in none, or a
-/// number of fermions beyond the size of its group,
-/// `Error::DimensionOverflow` when the number of states does not fit the
-/// machine word, and `Error::CapacityExceeded` when the state list would
-/// exceed the budget of 2 GiB.
+/// number of fermions beyond the size of its group, and
+/// `Error::CapacityExceeded` when the state list would exceed the budget
+/// of 2 GiB.
 pub(super) fn states_by_occupations(
     space: &Space,
     groups: &[(&[FactorId], usize)],
 ) -> Result<(Vec<State>, Option<Ranking>), Error> {
     let n = space.n_factors();
     let is_fermion = |id: FactorId| matches!(space.factor(id), Factor::Fermion { .. });
-    let overflow = || {
-        Error::DimensionOverflow(
-            "Sector::from_occupations: the number of states exceeds the machine word".to_owned(),
-        )
-    };
     let mut covered = vec![false; n];
     // the bit of every mode of a group, and its occupation
     let mut parts: Vec<(Vec<u128>, usize)> = Vec::with_capacity(groups.len());
@@ -73,9 +65,7 @@ pub(super) fn states_by_occupations(
             covered[id.index()] = true;
             bits.push(1u128 << space.bit_offset(id));
         }
-        size = size
-            .checked_mul(choose(modes.len(), k))
-            .ok_or_else(overflow)?;
+        size = size.saturating_mul(choose(modes.len(), k));
         parts.push((bits, k));
     }
     for (id, &is_covered) in covered.iter().enumerate() {
@@ -91,18 +81,9 @@ pub(super) fn states_by_occupations(
         let slot = space.slot(FactorId::new(id));
         let levels = space.levels(slot);
         free.push((slot, levels));
-        size = size.checked_mul(levels as u128).ok_or_else(overflow)?;
+        size = size.saturating_mul(levels as u128);
     }
-    if size > usize::MAX as u128 {
-        return Err(overflow());
-    }
-    let requested = size.saturating_mul(size_of::<State>() as u128);
-    if requested > DENSE_BUDGET as u128 {
-        return Err(Error::CapacityExceeded {
-            requested: usize::try_from(requested).unwrap_or(usize::MAX),
-            limit: DENSE_BUDGET,
-        });
-    }
+    request(size)?;
     // the choices of every group, combined over the groups
     let mut states: Vec<State> = vec![0];
     for (bits, k) in &parts {
@@ -125,6 +106,8 @@ pub(super) fn states_by_occupations(
         }
         states = next;
     }
+    // ascending, as the states of a sector are
+    states.sort_unstable();
     let ranking = if free.is_empty() {
         Some(Ranking::from_groups(&parts))
     } else {
@@ -260,8 +243,7 @@ mod tests {
     }
 
     /// The size is counted before anything is allocated: a state list
-    /// beyond the budget is `CapacityExceeded`. The number of states is a
-    /// product of at most `2^63` and always fits the machine word.
+    /// beyond the budget is `CapacityExceeded`.
     #[test]
     fn occupations_beyond_the_budget_are_refused() {
         let ids: Vec<FactorId> = (0..60).map(FactorId::new).collect();
