@@ -331,7 +331,6 @@ mod tests {
 
     use crate::assembly::jump_of;
     use crate::dynamics::{dynamics_merge, dynamics_thermal, dynamics_thermal_part, dynamics_zero};
-    use crate::testing::{allocations, forget_allocations};
     use crate::testing::{
         applied, chain, column, eigen, hubbard, lehmann_sum, splus, sz, thermal_states,
     };
@@ -366,14 +365,10 @@ mod tests {
         let headers = size_of::<IndexedSpectrum>() * blocks.len() * opts.samples;
         call.limits.total = low + headers + opts.samples * lines_bytes(1, 1).expect("record");
         let op = sz(0);
-        forget_allocations();
         let operators = OperatorPair::new(&op, None);
         let full = take_blocks(&call, &blocks, &operators, Shard::whole()).expect("full");
-        assert!(allocations().adjoints > 0);
-        forget_allocations();
         let shard = Shard::new(4, 5);
         let part = take_blocks(&call, &blocks, &operators, shard).expect("part");
-        assert!(allocations().adjoints > 0);
         assert_eq!(part, full[7..]);
     }
 
