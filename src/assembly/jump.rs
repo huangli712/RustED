@@ -31,6 +31,18 @@ use crate::testing::{Stage, note};
 /// when it is restricted to the block it is taken to.
 const MAX_LOST_WEIGHT: f64 = 1e-8;
 
+/// Where the scan of the columns of a Fock sector lands: nothing, the
+/// sector itself, or a state of another block.
+enum Landing {
+    Vanishes,
+    Inside,
+    Outside {
+        state: State,
+        count: usize,
+        terms: Vec<CompiledTerm>,
+    },
+}
+
 /// How an operator acts from a block.
 pub(crate) enum BlockTransition<'a> {
     /// Into the block itself, a Fock sector the operator maps into
@@ -99,61 +111,6 @@ impl BlockTransition<'_> {
         }
         Ok(result)
     }
-}
-
-/// Where the scan of the columns of a Fock sector lands: nothing, the
-/// sector itself, or a state of another block.
-enum Landing {
-    Vanishes,
-    Inside,
-    Outside {
-        state: State,
-        count: usize,
-        terms: Vec<CompiledTerm>,
-    },
-}
-
-/// Where the image of the Fock `sector` under `expr` lands, from the
-/// precomputed table of the block when the expression holds one, from a
-/// scan of its columns otherwise: the target state of the first outgoing
-/// application, the count of the outgoing applications and the compiled
-/// terms when the image leaves.
-///
-/// # Errors
-/// Returns the errors of `compile` and `Error::CapacityExceeded` when the
-/// compiled terms and a workspace do not fit the `peak` bytes.
-fn landing(space: &Space, sector: &Sector, expr: &Expr, peak: usize) -> Result<Landing, Error> {
-    if let Some(table) = expr.cached_transitions(space, sector, sector, 0.0) {
-        return Ok(if table.is_empty() {
-            Landing::Vanishes
-        } else {
-            Landing::Inside
-        });
-    }
-    ensure(preparation_bytes(expr, peak)?.total, peak)?;
-    let terms = compile(space, expr, 0.0)?;
-    let mut workspace = ColumnScan::new(terms.len());
-    let mut landing = Landing::Vanishes;
-    let mut first = None;
-    let mut count = 0usize;
-    for col in 0..sector.len() {
-        if !workspace.scan(sector, &terms, col).is_empty() {
-            landing = Landing::Inside;
-        }
-        let outgoing = workspace.outgoing();
-        if let Some(&(_, state, _)) = outgoing.first() {
-            first.get_or_insert(state);
-            count = count.saturating_add(outgoing.len());
-        }
-    }
-    Ok(match first {
-        Some(state) => Landing::Outside {
-            state,
-            count,
-            terms,
-        },
-        None => landing,
-    })
 }
 
 /// The jump of an operator from one block among the `blocks`: what its
@@ -512,6 +469,49 @@ pub(crate) fn jump_of<'a>(
         return Ok(jump);
     }
     jump.covered()
+}
+
+/// Where the image of the Fock `sector` under `expr` lands, from the
+/// precomputed table of the block when the expression holds one, from a
+/// scan of its columns otherwise: the target state of the first outgoing
+/// application, the count of the outgoing applications and the compiled
+/// terms when the image leaves.
+///
+/// # Errors
+/// Returns the errors of `compile` and `Error::CapacityExceeded` when the
+/// compiled terms and a workspace do not fit the `peak` bytes.
+fn landing(space: &Space, sector: &Sector, expr: &Expr, peak: usize) -> Result<Landing, Error> {
+    if let Some(table) = expr.cached_transitions(space, sector, sector, 0.0) {
+        return Ok(if table.is_empty() {
+            Landing::Vanishes
+        } else {
+            Landing::Inside
+        });
+    }
+    ensure(preparation_bytes(expr, peak)?.total, peak)?;
+    let terms = compile(space, expr, 0.0)?;
+    let mut workspace = ColumnScan::new(terms.len());
+    let mut landing = Landing::Vanishes;
+    let mut first = None;
+    let mut count = 0usize;
+    for col in 0..sector.len() {
+        if !workspace.scan(sector, &terms, col).is_empty() {
+            landing = Landing::Inside;
+        }
+        let outgoing = workspace.outgoing();
+        if let Some(&(_, state, _)) = outgoing.first() {
+            first.get_or_insert(state);
+            count = count.saturating_add(outgoing.len());
+        }
+    }
+    Ok(match first {
+        Some(state) => Landing::Outside {
+            state,
+            count,
+            terms,
+        },
+        None => landing,
+    })
 }
 
 #[cfg(test)]
