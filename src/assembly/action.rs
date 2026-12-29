@@ -9,22 +9,28 @@ use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::sync::OnceLock;
 
 use fir::complex::Complex;
-#[cfg(test)]
-use fir::linalg::DenseMat;
 use fir::sparse::Csr;
 
-use crate::assembly::builder::{build, count_columns, rows_within, table_within};
+#[cfg(test)]
+use fir::linalg::DenseMat;
+
 use crate::assembly::carried::Carried;
-use crate::assembly::compile::chain;
 use crate::assembly::memory::StorageBounds;
-use crate::assembly::rows::{FockRows, ROWS};
-use crate::blocks::PARALLEL_ROWS;
-use crate::blocks::{BlockBasis, Transform, check_block, orbit_coefficient};
-use crate::budget::{DENSE_BUDGET, ensure, uncountable};
+use crate::assembly::rows::FockRows;
+use crate::blocks::{BlockBasis, Transform};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space};
 use crate::operators::Expr;
 use crate::sparse::CsrExt;
+
+use crate::assembly::rows::ROWS;
+use crate::blocks::PARALLEL_ROWS;
+use crate::budget::DENSE_BUDGET;
+
+use crate::assembly::builder::{build, count_columns, rows_within, table_within};
+use crate::assembly::compile::chain;
+use crate::blocks::{check_block, orbit_coefficient};
+use crate::budget::{ensure, uncountable};
 
 /// The action of an operator on the vectors of a block: the product of
 /// the block with a vector and the dimension of the block. A Fock block
@@ -567,12 +573,11 @@ fn structured_diagonal(
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+mod tests {
     use super::*;
 
     use std::time::Instant;
 
-    use fir::linalg::DenseMat;
     use fir::rng::{Rng, Xorshift64};
 
     use fir::sys::peak_rss_kib;
@@ -592,131 +597,11 @@ pub(super) mod tests {
     use crate::symmetry::build_blocks;
     use crate::vector::orthogonalize;
 
-    use crate::testing::{hubbard, hubbard_ring, spin_exchange, structured};
-    use crate::testing::{ring_current, ring_particle_hole, ring_symmetries, ring_translation};
-
-    /// The one-way hopping `c^dag_a c_b`.
-    pub(in crate::assembly) fn hopping(a: usize, b: usize) -> Expr {
-        Expr::new(
-            Complex::ONE,
-            vec![
-                Elem::Create(FactorId::new(a)),
-                Elem::Annihilate(FactorId::new(b)),
-            ],
-        )
-    }
-
-    /// The particle-number sector of two particles of the 4-site chain.
-    pub(in crate::assembly) fn sector_of_two(space: &Space) -> Sector {
-        Sector::new(space, &[Charge::NFermion(2)]).expect("sector")
-    }
-
-    /// A pseudo-random vector of `dim` elements from the `seed`.
-    pub(in crate::assembly) fn random(dim: usize, seed: u64) -> Vec<Complex> {
-        let mut noise = Xorshift64::new(seed);
-        (0..dim).map(|_| noise.rand_complex(1.0)).collect()
-    }
-
-    /// The dense block of `expr` on the `sector`, from its transition
-    /// table.
-    pub(in crate::assembly) fn dense(space: &Space, expr: &Expr, sector: &Sector) -> DenseMat {
-        to_dense(
-            &expr.transitions(space, sector, sector, 0.0).expect("table"),
-            sector.len(),
-            sector.len(),
-        )
-    }
-
-    /// The product of the dense `block` with `x`.
-    pub(in crate::assembly) fn product(block: &DenseMat, x: &[Complex]) -> Vec<Complex> {
-        (0..block.nrows())
-            .map(|row| {
-                (0..block.ncols())
-                    .map(|col| block.get(row, col) * x[col])
-                    .sum()
-            })
-            .collect()
-    }
-
-    /// Assert `y` is the `expected` product up to the rounding of the
-    /// summation: every difference within `1e-13 (1 + |y|_inf)`.
-    pub(in crate::assembly) fn assert_close(y: &[Complex], expected: &[Complex]) {
-        assert_eq!(y.len(), expected.len());
-        let scale: f64 = 1.0 + y.iter().map(|z| z.abs()).fold(0.0, f64::max);
-        for (a, b) in y.iter().zip(expected) {
-            assert!((*a - *b).abs() <= 1e-13 * scale, "{a} against {b}");
-        }
-    }
-
-    /// Both representations of the Hermitian `expr` on the `sector`
-    /// multiply a pseudo-random vector as the dense block does.
-    pub(in crate::assembly) fn assert_agree(
-        space: &Space,
-        expr: &Expr,
-        sector: &Sector,
-        seed: u64,
-    ) {
-        let x = random(sector.len(), seed);
-        let expected = product(&dense(space, expr, sector), &x);
-        for table in [true, false] {
-            let action = build(space, expr, sector, true, DENSE_BUDGET, DENSE_BUDGET, table)
-                .expect("action");
-            assert_eq!(matches!(action, Action::Table { .. }), table);
-            assert_close(&action.apply(&x).expect("apply"), &expected);
-        }
-    }
-
-    /// Two fermions of opposite spins, a boson with at most one boson
-    /// and a spin `1/2`: the space and the identifiers of its factors.
-    pub(in crate::assembly) fn mixed() -> (Space, [FactorId; 4]) {
-        let ids = [0, 1, 2, 3].map(FactorId::new);
-        let space = Space::new(vec![
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Up,
-            },
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Down,
-            },
-            Factor::Boson {
-                site: 0,
-                orbital: 0,
-                n_max: 1,
-            },
-            Factor::Spin { site: 0, s2: 1 },
-        ])
-        .expect("Space::new");
-        (space, ids)
-    }
-
-    /// A Hermitian operator on the mixed space: spin flips, a boson
-    /// annihilated with a fermion moved, number and spin projections,
-    /// projectors, complex coefficients.
-    pub(in crate::assembly) fn mixed_operator(ids: &[FactorId; 4]) -> Expr {
-        let [f, g, b, s] = *ids;
-        hermitian_pair(
-            &[Elem::Create(f), Elem::Annihilate(g)],
-            Complex::new(0.3, 0.4),
-        ) + hermitian_pair(
-            &[Elem::Annihilate(b), Elem::Create(f), Elem::Annihilate(g)],
-            Complex::from_polar(0.7, 1.1),
-        ) + hermitian_pair(&[Elem::Splus(s), Elem::Number(f)], Complex::I)
-            + hermitian_pair(
-                &[Elem::Sminus(s), Elem::Number(b)],
-                Complex::from_polar(1.3, -0.2),
-            )
-            + Expr::new(Complex::from(0.5), vec![Elem::Sz(s)])
-            + Expr::new(Complex::from(1.5), vec![Elem::Number(b)])
-            + Expr::new(
-                Complex::from(0.25),
-                vec![Elem::Project(b, 1), Elem::Project(s, 0)],
-            )
-            + Expr::new(Complex::from(2.0), vec![Elem::Sminus(s), Elem::Splus(s)])
-            + Expr::new(Complex::from(-0.75), vec![Elem::Number(g), Elem::Sz(s)])
-    }
+    use crate::testing::{
+        applied, assert_vectors_close, dense_block, hubbard, hubbard_ring, mixed_with_boson,
+        mixed_with_boson_operator, random, ring_current, ring_particle_hole, ring_symmetries,
+        ring_translation, sector_of_two, spin_exchange, structured,
+    };
 
     /// The action of `expr` on the projected `block`, structured or of a
     /// dense transform, is the compression `Expr::assemble_projected`
@@ -736,9 +621,9 @@ pub(super) mod tests {
             .assemble_projected(space, &reference, &reference, 0.0)
             .expect("dense");
         assert_eq!((matrix.nrows(), matrix.ncols()), (dim, dim));
-        let x = random(dim, seed);
-        let image = product(&matrix, &x);
-        assert_close(&action.apply(&x).expect("apply"), &image);
+        let x = random(dim, &mut Xorshift64::new(seed));
+        let image = applied(&matrix, &x);
+        assert_vectors_close(&action.apply(&x).expect("apply"), &image);
         let value = action.quadratic(&x).expect("quadratic");
         let expected: Complex = x.iter().zip(&image).map(|(&v, &o)| v.conj() * o).sum();
         assert!(
@@ -877,7 +762,7 @@ pub(super) mod tests {
         let small =
             build(&space, &h, &sector, true, DENSE_BUDGET, DENSE_BUDGET, true).expect("table");
         assert!(matches!(small, Action::Table { .. }));
-        let x = random(sector.len(), 0x5A17);
+        let x = random(sector.len(), &mut Xorshift64::new(0x5A17));
         let serial = small.apply_with(&x, usize::MAX).expect("serial");
         assert_eq!(small.apply_with(&x, 1).expect("shared"), serial);
         assert_eq!(small.apply(&x).expect("below the threshold"), serial);
@@ -916,7 +801,7 @@ pub(super) mod tests {
         )
         .expect("table");
         assert!(matches!(large, Action::Table { .. }));
-        let x = random(sector.len(), 0x7531);
+        let x = random(sector.len(), &mut Xorshift64::new(0x7531));
         let serial = large.apply_with(&x, usize::MAX).expect("serial");
         assert_eq!(large.apply(&x).expect("at the threshold"), serial);
         assert_eq!(large.apply_with(&x, 1).expect("one row enough"), serial);
@@ -935,7 +820,7 @@ pub(super) mod tests {
         let sector = sector_of_two(&space);
         let rows =
             build(&space, &h, &sector, true, DENSE_BUDGET, DENSE_BUDGET, false).expect("rows");
-        let x = random(sector.len(), 0x369C);
+        let x = random(sector.len(), &mut Xorshift64::new(0x369C));
         let serial = rows.apply_with(&x, usize::MAX).expect("serial");
         assert_eq!(rows.apply_with(&x, 1).expect("one task"), serial);
         assert_eq!(rows.apply(&x).expect("below the threshold"), serial);
@@ -974,7 +859,7 @@ pub(super) mod tests {
         )
         .expect("rows");
         let built = start.elapsed().as_secs_f64();
-        let x = random(sector.len(), 0x7531);
+        let x = random(sector.len(), &mut Xorshift64::new(0x7531));
         let start = Instant::now();
         let parallel = rows.apply(&x).expect("parallel");
         eprintln!(
@@ -1073,7 +958,7 @@ pub(super) mod tests {
         );
         assert_eq!(found, 1_000_000);
 
-        let x = random(sector.len(), 0x5EED);
+        let x = random(sector.len(), &mut Xorshift64::new(0x5EED));
         the_split(&action, &x);
         let start = Instant::now();
         let y = action.apply(&x).expect("apply");
@@ -1081,9 +966,9 @@ pub(super) mod tests {
         assert!(y.iter().any(|z| *z != Complex::ZERO));
 
         let basis: Vec<Vec<Complex>> = (0..25)
-            .map(|k| random(sector.len(), k as u64 + 1))
+            .map(|k| random(sector.len(), &mut Xorshift64::new(k as u64 + 1)))
             .collect();
-        let mut v = random(sector.len(), 0x99);
+        let mut v = random(sector.len(), &mut Xorshift64::new(0x99));
         let start = Instant::now();
         let norm = orthogonalize(&mut v, &basis);
         eprintln!(
@@ -1152,7 +1037,7 @@ pub(super) mod tests {
         );
         assert_eq!(found, 1_000_000);
 
-        let x = random(sector.len(), 0x5EED);
+        let x = random(sector.len(), &mut Xorshift64::new(0x5EED));
         the_split(&action, &x);
         let start = Instant::now();
         let y = action.apply(&x).expect("apply");
@@ -1160,9 +1045,9 @@ pub(super) mod tests {
         assert!(y.iter().any(|z| *z != Complex::ZERO));
 
         let basis: Vec<Vec<Complex>> = (0..21)
-            .map(|k| random(sector.len(), k as u64 + 1))
+            .map(|k| random(sector.len(), &mut Xorshift64::new(k as u64 + 1)))
             .collect();
-        let mut v = random(sector.len(), 0x99);
+        let mut v = random(sector.len(), &mut Xorshift64::new(0x99));
         let start = Instant::now();
         let norm = orthogonalize(&mut v, &basis);
         eprintln!(
@@ -1182,10 +1067,10 @@ pub(super) mod tests {
     /// second call gives the same slice.
     #[test]
     fn the_diagonal_is_the_dense_one_and_is_kept() {
-        let (space, ids) = mixed();
+        let (space, ids) = mixed_with_boson();
         let all = Sector::new(&space, &[]).expect("sector");
-        let expr = mixed_operator(&ids);
-        let block = dense(&space, &expr, &all);
+        let expr = mixed_with_boson_operator(&ids);
+        let block = dense_block(&space, &expr, &all);
         let expected: Vec<f64> = (0..all.len()).map(|r| block.get(r, r).re).collect();
         assert!(expected.iter().any(|&d| d != 0.0));
         for table in [true, false] {
@@ -1453,8 +1338,8 @@ pub(super) mod tests {
                 }
             }
             let action = Action::on_block(space, &one_way, &block, false).expect("no check");
-            let x = random(action.dim(), 11);
-            assert_close(&action.apply(&x).expect("apply"), &product(&matrix, &x));
+            let x = random(action.dim(), &mut Xorshift64::new(11));
+            assert_vectors_close(&action.apply(&x).expect("apply"), &applied(&matrix, &x));
         }
         let two = Sector::new(space, &[Charge::NUp(1), Charge::NDown(1)]).expect("sector");
         let translation =
@@ -1491,8 +1376,8 @@ pub(super) mod tests {
         ));
         let rows =
             Action::within(space, h, &two, true, DENSE_BUDGET, DENSE_BUDGET, false).expect("rows");
-        let x = random(two.len(), 0x1357);
-        assert_close(
+        let x = random(two.len(), &mut Xorshift64::new(0x1357));
+        assert_vectors_close(
             &transformed.apply(&x).expect("apply"),
             &rows.apply(&x).expect("apply"),
         );

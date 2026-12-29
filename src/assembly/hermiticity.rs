@@ -275,11 +275,10 @@ mod tests {
 
     use crate::budget::DENSE_BUDGET;
 
-    use crate::assembly::action::tests::{hopping, sector_of_two};
     use crate::assembly::builder::build;
     use crate::operators::hermitian_pair;
 
-    use crate::testing::hubbard;
+    use crate::testing::{excitation, hubbard, sector_of_two};
 
     /// Space of `n` spin-up fermions.
     fn fermions(n: usize) -> (Space, Vec<FactorId>) {
@@ -361,7 +360,7 @@ mod tests {
     fn hermitian_refuses_what_general_takes() {
         let (space, _) = hubbard(4, 1.0, 4.0, 2.0);
         let sector = sector_of_two(&space);
-        let one_way = hopping(0, 1);
+        let one_way = excitation(0, 1);
         assert!(matches!(
             Action::hermitian(&space, &one_way, &sector),
             Err(Error::HermiticityViolation { .. })
@@ -378,7 +377,7 @@ mod tests {
         let sector = sector_of_two(&space);
         let imaginary = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))])
             + Expr::new(Complex::I, vec![Elem::Number(FactorId::new(1))]);
-        for expr in [hopping(0, 1), imaginary] {
+        for expr in [excitation(0, 1), imaginary] {
             let refusal = |table| match build(
                 &space,
                 &expr,

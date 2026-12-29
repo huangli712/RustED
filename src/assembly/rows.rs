@@ -136,18 +136,20 @@ impl FockRows<'_> {
 mod tests {
     use super::*;
 
+    use fir::rng::Xorshift64;
+
     use crate::hilbert::{Charge, Factor, FactorId, Space, Spin};
     use crate::operators::{Elem, Expr, Term};
 
     use crate::budget::DENSE_BUDGET;
 
-    use crate::assembly::action::tests::{
-        assert_agree, assert_close, dense, mixed, mixed_operator, product, random,
-    };
     use crate::assembly::builder::build;
     use crate::models::hubbard_chain;
 
-    use crate::testing::{fock_blocks, hubbard};
+    use crate::testing::{
+        applied, assert_agree, assert_vectors_close, dense_block, fock_blocks, hubbard,
+        mixed_with_boson, mixed_with_boson_operator, random,
+    };
 
     /// On every particle-number sector of the 4-site chain the rows path
     /// and the transition table multiply a pseudo-random vector alike,
@@ -167,9 +169,14 @@ mod tests {
     /// with the dense block: the steps of every kind are applied.
     #[test]
     fn the_rows_path_and_the_table_agree_on_a_mixed_space() {
-        let (space, ids) = mixed();
+        let (space, ids) = mixed_with_boson();
         let all = Sector::new(&space, &[]).expect("sector");
-        assert_agree(&space, &mixed_operator(&ids), &all, 0x1234_5678_9ABC_DEF0);
+        assert_agree(
+            &space,
+            &mixed_with_boson_operator(&ids),
+            &all,
+            0x1234_5678_9ABC_DEF0,
+        );
     }
 
     /// The rows path sums the terms of a row in the order of the
@@ -251,12 +258,12 @@ mod tests {
         assert_agree(&model.space, &phase, &sector, 0xABCD);
         assert_agree(&model.space, &imaginary, &sector, 0x1234);
 
-        let x = random(sector.len(), 0x5678);
+        let x = random(sector.len(), &mut Xorshift64::new(0x5678));
         for expr in [
             Expr::new(Complex::I, vec![Elem::Number(a)]),
             Expr::new(Complex::ONE, vec![Elem::Create(a), Elem::Annihilate(b)]),
         ] {
-            let expected = product(&dense(&model.space, &expr, &sector), &x);
+            let expected = applied(&dense_block(&model.space, &expr, &sector), &x);
             for table in [true, false] {
                 let action = build(
                     &model.space,
@@ -268,7 +275,7 @@ mod tests {
                     table,
                 )
                 .expect("action");
-                assert_close(&action.apply(&x).expect("apply"), &expected);
+                assert_vectors_close(&action.apply(&x).expect("apply"), &expected);
             }
         }
     }

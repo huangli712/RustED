@@ -282,22 +282,23 @@ mod tests {
     use super::*;
 
     use fir::complex::Complex;
+    use fir::rng::Xorshift64;
 
+    use crate::assembly::column::ColumnScan;
     use crate::blocks::BlockBasis;
     use crate::hilbert::{FactorId, Spin};
     use crate::operators::Elem;
     use crate::testing::Allocations;
 
-    use crate::assembly::action::tests::{
-        assert_close, dense, mixed, mixed_operator, random, sector_of_two,
-    };
-    use crate::assembly::column::ColumnScan;
+    use crate::budget::DENSE_BUDGET;
+
     use crate::assembly::compile::compile;
     use crate::assembly::memory::{compiled_bytes, workspace_bytes};
-    use crate::budget::DENSE_BUDGET;
     use crate::models::hubbard_chain;
-    use crate::testing::ring_current;
-    use crate::testing::{allocations, fock_blocks, forget_allocations, hubbard};
+    use crate::testing::{
+        allocations, assert_vectors_close, dense_block, fock_blocks, forget_allocations, hubbard,
+        mixed_with_boson, mixed_with_boson_operator, random, ring_current, sector_of_two,
+    };
 
     /// The bounds of the table of the Hamiltonian on the two-particle
     /// sector of the 4-site chain: before any scan, and from the counts
@@ -368,7 +369,7 @@ mod tests {
     /// without a panic; the rows path refuses a vector of another length.
     #[test]
     fn invalid_expressions_are_refused_by_both_representations() {
-        let (space, ids) = mixed();
+        let (space, ids) = mixed_with_boson();
         let all = Sector::new(&space, &[]).expect("sector");
         for expr in [
             Expr::new(Complex::new(f64::NAN, 0.0), vec![Elem::Number(ids[0])]),
@@ -383,7 +384,7 @@ mod tests {
         }
         let rows = build(
             &space,
-            &mixed_operator(&ids),
+            &mixed_with_boson_operator(&ids),
             &all,
             true,
             DENSE_BUDGET,
@@ -423,7 +424,7 @@ mod tests {
             );
         }
         let cancelled = lifting.clone() + lifting.scale(Complex::from(-1.0));
-        let x = random(sector.len(), 0x2468);
+        let x = random(sector.len(), &mut Xorshift64::new(0x2468));
         for table in [true, false] {
             let action = build(
                 &space,
@@ -458,14 +459,14 @@ mod tests {
         let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
         let sector = sector_of_two(&space);
         let dim = sector.len();
-        let expr =
-            Expr::from_dense_matrix(&space, &sector, &dense(&space, &h, &sector)).expect("cached");
+        let expr = Expr::from_dense_matrix(&space, &sector, &dense_block(&space, &h, &sector))
+            .expect("cached");
         let cached = expr
             .cached_transitions(&space, &sector, &sector, 0.0)
             .expect("cached");
         let bounds = csr_bounds(cached.len(), dim, cached.len().min(dim)).expect("bounds");
         let matrix = cached.to_csr(dim, dim);
-        let x = random(dim, 0x1357);
+        let x = random(dim, &mut Xorshift64::new(0x1357));
         let expected = matrix.mat_vec(&x);
         let terms = compiled_bytes(&expr).expect("bytes");
         let workspace = workspace_bytes(expr.terms().len()).expect("bytes");
@@ -548,7 +549,7 @@ mod tests {
         )
         .expect("rows");
         assert!(matches!(rows, Action::Rows(_)));
-        assert_close(&rows.apply(&x).expect("apply"), &expected);
+        assert_vectors_close(&rows.apply(&x).expect("apply"), &expected);
     }
 
     /// One byte short of either bound of the table before the scan, that
