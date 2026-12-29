@@ -269,7 +269,6 @@ mod tests {
 
     use std::sync::Arc;
 
-    use crate::assembly::Action;
     use crate::hilbert::{Charge, Factor, FactorId, Spin};
     use crate::operators::{Coef, Elem, Term};
 
@@ -278,7 +277,7 @@ mod tests {
     use crate::assembly::builder::build;
     use crate::operators::hermitian_pair;
 
-    use crate::testing::{excitation, hubbard, sector_of_two};
+    use crate::testing::{excitation, general_action, hermitian_action, hubbard, sector_of_two};
 
     /// Space of `n` spin-up fermions.
     fn fermions(n: usize) -> (Space, Vec<FactorId>) {
@@ -362,10 +361,10 @@ mod tests {
         let sector = sector_of_two(&space);
         let one_way = excitation(0, 1);
         assert!(matches!(
-            Action::hermitian(&space, &one_way, &sector),
+            hermitian_action(&space, &one_way, &sector),
             Err(Error::HermiticityViolation { .. })
         ));
-        assert!(Action::general(&space, &one_way, &sector).is_ok());
+        assert!(general_action(&space, &one_way, &sector).is_ok());
     }
 
     /// A single-direction hopping and a diagonal term with an imaginary

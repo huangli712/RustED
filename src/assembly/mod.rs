@@ -7,7 +7,7 @@
 
 mod action;
 mod apply;
-mod builder;
+pub(crate) mod builder;
 mod carried;
 mod column;
 mod compile;

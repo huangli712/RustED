@@ -11,9 +11,6 @@ use std::sync::OnceLock;
 use fir::complex::Complex;
 use fir::sparse::Csr;
 
-#[cfg(test)]
-use fir::linalg::DenseMat;
-
 use crate::assembly::carried::Carried;
 use crate::assembly::memory::StorageBounds;
 use crate::assembly::rows::FockRows;
@@ -84,64 +81,6 @@ pub(crate) enum Action<'a> {
 
 impl<'a> Action<'a> {
     /// The Hermitian operator `expr` on the Fock `sector` of `space` at
-    /// the time `0.0`, checked to be Hermitian, through the candidates of
-    /// `build` under the default allowances: for the tests of the Fock
-    /// paths, the entries of the spectrum go through `Action::on_block`.
-    ///
-    /// # Errors
-    /// Returns the errors of `build`.
-    #[cfg(test)]
-    pub(crate) fn hermitian(
-        space: &Space,
-        expr: &Expr,
-        sector: &'a Sector,
-    ) -> Result<Action<'a>, Error> {
-        build(space, expr, sector, true, DENSE_BUDGET, DENSE_BUDGET, true)
-    }
-
-    /// The operator `expr` on the Fock `sector` of `space` at the time
-    /// `0.0`, Hermitian or not, taken as `Action::hermitian` takes a
-    /// Hermitian one; for the tests.
-    ///
-    /// # Errors
-    /// Returns the errors of `build`.
-    #[cfg(test)]
-    pub(crate) fn general(
-        space: &Space,
-        expr: &Expr,
-        sector: &'a Sector,
-    ) -> Result<Action<'a>, Error> {
-        build(space, expr, sector, false, DENSE_BUDGET, DENSE_BUDGET, true)
-    }
-
-    /// `Action::hermitian` within the `peak_allowance` bytes the
-    /// construction may allocate at its peak and the `resident_allowance`
-    /// bytes the representation may hold once built; for the tests of
-    /// the admission of the Fock paths.
-    ///
-    /// # Errors
-    /// Returns the errors of `build`.
-    #[cfg(test)]
-    pub(crate) fn within(
-        space: &Space,
-        expr: &Expr,
-        sector: &'a Sector,
-        check: bool,
-        peak_allowance: usize,
-        resident_allowance: usize,
-        table: bool,
-    ) -> Result<Action<'a>, Error> {
-        build(
-            space,
-            expr,
-            sector,
-            check,
-            peak_allowance,
-            resident_allowance,
-            table,
-        )
-    }
-
     /// Whether `build` keeps the transition table of the operator `expr`
     /// on the Fock `sector` within the `peak_allowance` bytes the
     /// construction may allocate at its peak and the `resident_allowance`
@@ -167,24 +106,11 @@ impl<'a> Action<'a> {
     /// The action through the sparse `matrix` of a block: a table
     /// between two blocks, or a block assembled elsewhere; its diagonal
     /// is formed on the first call.
-    pub(super) fn from_csr(matrix: Csr) -> Action<'static> {
+    pub(crate) fn from_csr(matrix: Csr) -> Action<'static> {
         Action::Table {
             matrix,
             diagonal: OnceLock::new(),
         }
-    }
-
-    /// The action through the sparse matrix of the dense `matrix`: the
-    /// transition-table representation of a block assembled by
-    /// `Expr::assemble_projected`, for the tests of the spectrum.
-    #[cfg(test)]
-    pub(crate) fn of_matrix(matrix: &DenseMat) -> Action<'static> {
-        let (rows, cols) = (matrix.nrows(), matrix.ncols());
-        let entries: Vec<(usize, usize, Complex)> = (0..rows)
-            .flat_map(|r| (0..cols).map(move |c| (r, c, matrix.get(r, c))))
-            .filter(|(_, _, value)| *value != Complex::ZERO)
-            .collect();
-        Action::from_csr(Csr::from_entries(rows, cols, entries))
     }
 
     /// Memory the representation holds, in bytes, by the capacity of its
@@ -598,9 +524,10 @@ mod tests {
     use crate::vector::orthogonalize;
 
     use crate::testing::{
-        applied, assert_vectors_close, dense_block, hubbard, hubbard_ring, mixed_with_boson,
-        mixed_with_boson_operator, random, ring_current, ring_particle_hole, ring_symmetries,
-        ring_translation, sector_of_two, spin_exchange, structured,
+        action_within, applied, assert_vectors_close, dense_block, general_action,
+        hermitian_action, hubbard, hubbard_ring, mixed_with_boson, mixed_with_boson_operator,
+        random, ring_current, ring_particle_hole, ring_symmetries, ring_translation, sector_of_two,
+        spin_exchange, structured,
     };
 
     /// The action of `expr` on the projected `block`, structured or of a
@@ -677,8 +604,8 @@ mod tests {
             .map(|_| Complex::new(noise.next_f64(), noise.next_f64()))
             .collect();
         for action in [
-            Action::hermitian(&space, &h, &sector),
-            Action::general(&space, &h, &sector),
+            hermitian_action(&space, &h, &sector),
+            general_action(&space, &h, &sector),
         ] {
             let action = action.expect("action");
             assert_eq!(action.dim(), dim);
@@ -701,8 +628,8 @@ mod tests {
             .expect_err("the operator leaves the sector");
         assert!(matches!(direct, Error::InvalidInput(_)), "{direct:?}");
         for action in [
-            Action::hermitian(&space, &lifting, &sector),
-            Action::general(&space, &lifting, &sector),
+            hermitian_action(&space, &lifting, &sector),
+            general_action(&space, &lifting, &sector),
         ] {
             assert_eq!(action.err(), Some(direct.clone()));
         }
@@ -718,8 +645,8 @@ mod tests {
         let short = vec![Complex::ONE; dim - 1];
         let long = vec![Complex::ONE; dim + 1];
         for action in [
-            Action::hermitian(&space, &h, &sector),
-            Action::general(&space, &h, &sector),
+            hermitian_action(&space, &h, &sector),
+            general_action(&space, &h, &sector),
         ] {
             let action = action.expect("action");
             for x in [&short, &long] {
@@ -938,7 +865,7 @@ mod tests {
         assert_eq!(sector.len(), 10_400_600);
 
         let start = Instant::now();
-        let action = Action::hermitian(&model.space, &model.hamiltonian, &sector).expect("action");
+        let action = hermitian_action(&model.space, &model.hamiltonian, &sector).expect("action");
         eprintln!(
             "the operator with the Hermiticity check: {:.3} s, {:?}",
             start.elapsed().as_secs_f64(),
@@ -1017,7 +944,7 @@ mod tests {
         assert_eq!(sector.len(), 11_778_624);
 
         let start = Instant::now();
-        let action = Action::hermitian(&model.space, &model.hamiltonian, &sector).expect("action");
+        let action = hermitian_action(&model.space, &model.hamiltonian, &sector).expect("action");
         eprintln!(
             "the operator with the Hermiticity check: {:.3} s, {:?}",
             start.elapsed().as_secs_f64(),
@@ -1375,7 +1302,7 @@ mod tests {
             }
         ));
         let rows =
-            Action::within(space, h, &two, true, DENSE_BUDGET, DENSE_BUDGET, false).expect("rows");
+            action_within(space, h, &two, true, DENSE_BUDGET, DENSE_BUDGET, false).expect("rows");
         let x = random(two.len(), &mut Xorshift64::new(0x1357));
         assert_vectors_close(
             &transformed.apply(&x).expect("apply"),

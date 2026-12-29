@@ -75,7 +75,7 @@ pub(super) struct Counted {
 /// terms are summed, `Error::HermiticityViolation` when `check` and the
 /// block is not Hermitian, and `Error::CapacityExceeded` when no
 /// candidate fits the allowances.
-pub(super) fn build<'a>(
+pub(crate) fn build<'a>(
     space: &Space,
     expr: &Expr,
     sector: &'a Sector,

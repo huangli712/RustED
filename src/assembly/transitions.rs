@@ -209,7 +209,6 @@ mod tests {
     use std::mem::size_of;
     use std::slice::from_ref;
 
-    use crate::assembly::Action;
     use crate::hilbert::{Charge, Factor, FactorId, Spin};
     use crate::operators::{Coef, Elem, Term};
     use crate::sparse::CsrExt;
@@ -220,6 +219,7 @@ mod tests {
     use crate::budget::dense;
     use crate::models::hubbard_chain;
     use crate::symmetry::connected_components;
+    use crate::testing::action_within;
 
     /// Space of `n` spin-up fermions.
     fn fermions(n: usize) -> (Space, Vec<FactorId>) {
@@ -267,7 +267,7 @@ mod tests {
         let table = op.transitions(&space, &all, &all, 0.0).expect("table");
         assert_eq!(table.len(), 1);
         assert_eq!(table.entries()[0].value, Complex::ONE);
-        let rows = Action::within(&space, &op, &all, false, DENSE_BUDGET, DENSE_BUDGET, false)
+        let rows = action_within(&space, &op, &all, false, DENSE_BUDGET, DENSE_BUDGET, false)
             .expect("rows");
         assert_eq!(
             rows.apply(&[Complex::ONE, Complex::ZERO]).expect("image"),
