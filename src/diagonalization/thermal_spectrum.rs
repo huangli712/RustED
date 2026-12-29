@@ -132,7 +132,7 @@ impl ThermalSpectrum {
             if block.evals.is_empty() {
                 continue;
             }
-            let action = Action::on_block_as(&self.space, op, &block.basis, false, table)?;
+            let action = Action::on_block_with_table(&self.space, op, &block.basis, false, table)?;
             for (energy, state) in block.evals.iter().zip(&block.evecs) {
                 let weight = (-self.beta * (energy - self.emin)).exp();
                 sum += action.quadratic(state)?.scale(weight);

@@ -143,7 +143,7 @@ impl PartialSpectrum {
             let block = self.blocks.get(*b).ok_or_else(|| {
                 Error::InvalidInput(format!("PartialSpectrum::expectation: no block {b}"))
             })?;
-            let action = Action::on_block_as(&self.space, op, &block.basis, false, table)?;
+            let action = Action::on_block_with_table(&self.space, op, &block.basis, false, table)?;
             sum += action.quadratic(state)?;
         }
         Ok(sum.scale(1.0 / level.states.len() as f64))

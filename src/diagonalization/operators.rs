@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use crate::assembly::Image;
+use crate::assembly::OperatorImage;
 use crate::blocks::{BlockBasis, BlockColumns, BlockLayout, ProjectionRepr};
 use crate::dense::MatrixExt;
 use crate::diagonalization::full::Diagonalized;
@@ -19,7 +19,7 @@ use crate::error::Error;
 use crate::hilbert::{Sector, State};
 use crate::operators::{Expr, TransitionTable};
 
-use crate::assembly::LEFT;
+use crate::assembly::MAX_IMAGE_RESIDUAL;
 use crate::budget::DENSE_BUDGET;
 
 use crate::assembly::to_dense;
@@ -332,7 +332,7 @@ impl Diagonalized {
                     let right = BlockColumns::new(from)?;
                     let mut dense = DenseMat::zeros_shape(to.len(), from.len());
                     for j in 0..from.len() {
-                        let image = Image::from_table(&right, j, &part, &start, goal);
+                        let image = OperatorImage::from_table(&right, j, &part, &start, goal);
                         for (i, z) in image.restrict(&left) {
                             dense.set(i, j, z);
                         }
@@ -389,11 +389,11 @@ impl Diagonalized {
             .map(|target| BlockColumns::new(&target.basis))
             .collect::<Result<Vec<_>, _>>()?;
         for col in 0..source.len() {
-            let mut image = Image::from_table(&columns, col, onto, start, union.states());
+            let mut image = OperatorImage::from_table(&columns, col, onto, start, union.states());
             for target in &targets {
                 image.project(target);
             }
-            if (complete || image.missing_support()) && image.residual() > LEFT {
+            if (complete || image.missing_support()) && image.residual() > MAX_IMAGE_RESIDUAL {
                 return Err(Error::InvalidInput(format!(
                     "{caller}: the image of source column {col} leaves the target blocks"
                 )));

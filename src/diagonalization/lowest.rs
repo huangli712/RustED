@@ -45,7 +45,7 @@ pub(super) fn lowest(
         if !shard.holds(b) {
             continue;
         }
-        let action = Action::on_block_as(space, h, basis, true, table)?;
+        let action = Action::on_block_with_table(space, h, basis, true, table)?;
         let dim = action.dim();
         let search = EigensolverOpts {
             n_eigen: opts.n_eigen.min(dim),

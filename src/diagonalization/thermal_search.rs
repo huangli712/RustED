@@ -116,7 +116,7 @@ pub(super) fn enumerate(
     let mut probes = Vec::with_capacity(held.len());
     let mut tails = Vec::with_capacity(held.len());
     for &(b, basis) in &held {
-        let action = Action::on_block_as(space, h, basis, true, table)?;
+        let action = Action::on_block_with_table(space, h, basis, true, table)?;
         let low = search(&action, &[], starts(b, 0, action.dim(), 0), opts)?;
         tails.push(Tail {
             count: basis.len(),
@@ -180,7 +180,7 @@ pub(super) fn enumerate(
             // Never retain one Hamiltonian per block.
             let action = match active.take() {
                 Some((index, action)) if index == l => action,
-                _ => Action::on_block_as(space, h, basis, true, table)?,
+                _ => Action::on_block_with_table(space, h, basis, true, table)?,
             };
             let start = fresh_start(b, &block.evecs, basis.len(), &mut *starts)?;
             let low = search(&action, &block.evecs, start, opts)?;
