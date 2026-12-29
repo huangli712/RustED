@@ -12,6 +12,7 @@ use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
 use fir::linalg::block_product;
+
 #[cfg(feature = "parallel")]
 use fir::parallel::{available_threads, for_chunks_of};
 

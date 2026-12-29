@@ -9,6 +9,9 @@
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
+/// Hermiticity tolerance relative to the Frobenius norm.
+pub(crate) const HERMITICITY_TOLERANCE: f64 = 1e-12;
+
 /// The largest magnitude `scale` of the `values` and the Frobenius
 /// norm over it, `sqrt(sum (|z| / scale)^2)`: both are finite for
 /// finite values, where the norm itself may exceed the largest number.
@@ -37,9 +40,6 @@ fn frobenius<'a>(values: impl Iterator<Item = &'a Complex> + Clone) -> f64 {
         scale * normalized
     }
 }
-
-/// Hermiticity tolerance relative to the Frobenius norm.
-pub(crate) const HERMITICITY_TOLERANCE: f64 = 1e-12;
 
 /// The Hermiticity test of a block: the violation and the tolerance it
 /// is compared with, `tolerance` times the Frobenius norm of the

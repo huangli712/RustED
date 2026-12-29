@@ -10,6 +10,7 @@ use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
 use fir::math::{max_abs, max_abs_real};
+
 #[cfg(feature = "parallel")]
 use fir::parallel::{available_threads, for_chunks_of, map_indices};
 
@@ -360,24 +361,6 @@ fn ql(d: &mut [f64], e: &mut [f64], z: &mut [f64]) -> Result<(), Error> {
     Ok(())
 }
 
-/// Transpose the `n * n` matrix `a` in place, by blocks of
-/// `TRANSPOSE_BLOCK` rows so that the exchanged elements stay close.
-fn transpose(a: &mut [f64], n: usize) {
-    for i0 in (0..n).step_by(TRANSPOSE_BLOCK) {
-        let i1 = (i0 + TRANSPOSE_BLOCK).min(n);
-        for j0 in (i0..n).step_by(TRANSPOSE_BLOCK) {
-            let j1 = (j0 + TRANSPOSE_BLOCK).min(n);
-            for i in i0..i1 {
-                // the diagonal block holds its lower triangle only
-                let start = if j0 == i0 { i + 1 } else { j0 };
-                for j in start..j1 {
-                    a.swap(i * n + j, j * n + i);
-                }
-            }
-        }
-    }
-}
-
 /// `each(i)` over the rows `0..rows`, in order, the rows shared among
 /// the threads when `threads` is on and the loop touches at least
 /// `WORK_FROM` elements.
@@ -454,6 +437,24 @@ fn rows_mut<T>(
         .for_each(|(i, row)| each(i, row));
 }
 
+/// Transpose the `n * n` matrix `a` in place, by blocks of
+/// `TRANSPOSE_BLOCK` rows so that the exchanged elements stay close.
+fn transpose(a: &mut [f64], n: usize) {
+    for i0 in (0..n).step_by(TRANSPOSE_BLOCK) {
+        let i1 = (i0 + TRANSPOSE_BLOCK).min(n);
+        for j0 in (i0..n).step_by(TRANSPOSE_BLOCK) {
+            let j1 = (j0 + TRANSPOSE_BLOCK).min(n);
+            for i in i0..i1 {
+                // the diagonal block holds its lower triangle only
+                let start = if j0 == i0 { i + 1 } else { j0 };
+                for j in start..j1 {
+                    a.swap(i * n + j, j * n + i);
+                }
+            }
+        }
+    }
+}
+
 /// The product of the `n * n` matrix `q` by the real matrix `z`
 /// (row-major): the sums of `DenseMat::matmul` in the same order, bit for
 /// bit, the rows of the product shared among the threads when `threads`
@@ -517,6 +518,9 @@ mod tests {
     /// An eigensolver of this module.
     type Solver = fn(&DenseMat) -> Result<(Vec<f64>, DenseMat), Error>;
 
+    /// An eigensolver of this module on the threads asked for.
+    type Threads = fn(&DenseMat, bool) -> Result<(Vec<f64>, DenseMat), Error>;
+
     /// The single-threaded real solver, the signature of `Solver`.
     fn eigh_real(a: &DenseMat) -> Result<(Vec<f64>, DenseMat), Error> {
         super::eigh_real(a, false)
@@ -526,9 +530,6 @@ mod tests {
     fn eigh_complex(a: &DenseMat) -> Result<(Vec<f64>, DenseMat), Error> {
         super::eigh_complex(a, false)
     }
-
-    /// An eigensolver of this module on the threads asked for.
-    type Threads = fn(&DenseMat, bool) -> Result<(Vec<f64>, DenseMat), Error>;
 
     /// The rows of the reduction and of the back transformation shared
     /// among the threads give the single-threaded results bit for bit,

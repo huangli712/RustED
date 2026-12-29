@@ -19,7 +19,6 @@ use crate::budget::ensure;
 use crate::dense::hermiticity::hermiticity_violation;
 use crate::dense::householder::eigh_complex as householder_complex;
 use crate::dense::householder::eigh_real as householder_real;
-
 use crate::dense::jacobi::{eigh_complex, eigh_real};
 
 /// The largest matrix order that takes the Jacobi path in `eigh`; a
@@ -226,6 +225,38 @@ mod tests {
     /// An eigensolver of this module.
     type Solver = fn(&DenseMat) -> Result<(Vec<f64>, DenseMat), Error>;
 
+    /// A graded matrix of order `n`: the Fourier matrix, a unitary
+    /// whatever the order, carrying the eigenvalues `ratio^i`, so that
+    /// the spectrum runs from `1` down to `ratio^{n-1}`. Hermitian to the
+    /// bit, the lower triangle mirroring the upper.
+    fn graded(n: usize, ratio: f64) -> DenseMat {
+        let mut v = DenseMat::zeros(n);
+        for j in 0..n {
+            for k in 0..n {
+                let angle = 2.0 * std::f64::consts::PI * (j as f64) * (k as f64) / n as f64;
+                v.set(
+                    j,
+                    k,
+                    Complex::new(angle.cos(), angle.sin()).scale(1.0 / (n as f64).sqrt()),
+                );
+            }
+        }
+        let mut lambda = DenseMat::zeros(n);
+        for i in 0..n {
+            lambda.set(i, i, Complex::from(ratio.powi(i as i32)));
+        }
+        let full = v.matmul(&lambda).matmul(&v.adjoint());
+        let mut a = DenseMat::zeros(n);
+        for i in 0..n {
+            for j in i..n {
+                let z = full.get(i, j);
+                a.set(i, j, z);
+                a.set(j, i, z.conj());
+            }
+        }
+        a
+    }
+
     /// The traces of the first three powers equal the power sums of the
     /// eigenvalues, for real and complex matrices.
     #[test]
@@ -330,38 +361,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    /// A graded matrix of order `n`: the Fourier matrix, a unitary
-    /// whatever the order, carrying the eigenvalues `ratio^i`, so that
-    /// the spectrum runs from `1` down to `ratio^{n-1}`. Hermitian to the
-    /// bit, the lower triangle mirroring the upper.
-    fn graded(n: usize, ratio: f64) -> DenseMat {
-        let mut v = DenseMat::zeros(n);
-        for j in 0..n {
-            for k in 0..n {
-                let angle = 2.0 * std::f64::consts::PI * (j as f64) * (k as f64) / n as f64;
-                v.set(
-                    j,
-                    k,
-                    Complex::new(angle.cos(), angle.sin()).scale(1.0 / (n as f64).sqrt()),
-                );
-            }
-        }
-        let mut lambda = DenseMat::zeros(n);
-        for i in 0..n {
-            lambda.set(i, i, Complex::from(ratio.powi(i as i32)));
-        }
-        let full = v.matmul(&lambda).matmul(&v.adjoint());
-        let mut a = DenseMat::zeros(n);
-        for i in 0..n {
-            for j in i..n {
-                let z = full.get(i, j);
-                a.set(i, j, z);
-                a.set(j, i, z.conj());
-            }
-        }
-        a
     }
 
     /// A graded matrix converges: the eigenvalues of the matrix of order
