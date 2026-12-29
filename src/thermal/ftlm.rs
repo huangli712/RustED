@@ -178,13 +178,14 @@ mod tests {
     use fir::linalg::DenseMat;
 
     use super::super::ftlm_tail::Tail;
-    use crate::assembly::{Action, Allocations};
+    use crate::assembly::Action;
     use crate::blocks::{BlockBasis, Projection, ProjectionRepr};
     use crate::dense::MatrixExt;
     use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, Factor, FactorId, Sector, Spin};
     use crate::operators::Elem;
     use crate::symmetry::{SymmetryMethod, Translation};
+    use crate::testing::Allocations;
     use crate::thermal::ThermalState;
     use crate::thermal::basis_storage::BasisStorage;
 
@@ -194,12 +195,12 @@ mod tests {
 
     use super::super::ftlm_contribute::contribution_bytes;
     use super::super::ftlm_tail::{ftlm_tail, tail_within};
-    use crate::assembly::{allocations, forget_allocations};
     use crate::budget::dense;
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
     use crate::symmetry::build_blocks;
+    use crate::testing::{allocations, forget_allocations};
     use crate::testing::{
         chain, close_loosely, fock_blocks, hubbard, hubbard_ring, ring_symmetries,
         ring_translation, structured, table_bytes, total_number, within_relative,

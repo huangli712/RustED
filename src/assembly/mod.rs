@@ -35,9 +35,3 @@ pub(crate) use transitions::HERMITICITY_TOLERANCE;
 pub(crate) use column::visit_transitions;
 pub(crate) use image::relative_residual;
 pub(crate) use jump::jump_of;
-
-#[cfg(test)]
-pub(crate) use memory::tests::Allocations;
-
-#[cfg(test)]
-pub(crate) use memory::tests::{allocations, forget_allocations};

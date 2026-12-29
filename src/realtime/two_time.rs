@@ -1408,9 +1408,8 @@ mod tests {
     /// the budget. No jump or step operator may be started in either case.
     #[test]
     fn the_budget_precedes_the_thermal_ensemble_and_the_jumps() {
-        use crate::assembly::Allocations;
-
-        use crate::assembly::{allocations, forget_allocations};
+        use crate::testing::Allocations;
+        use crate::testing::{allocations, forget_allocations};
 
         let (space, _) = hubbard(4, 1.0, 4.0, 2.0);
         let blocks = [BlockBasis::Fock(whole(&space))];

@@ -672,23 +672,24 @@ mod tests {
 
     use fir::sys::peak_rss_kib;
 
-    use crate::assembly::Allocations;
     use crate::assembly::column::ColumnScan;
     use crate::blocks::{Parity, Projection, ProjectionRepr};
     use crate::hilbert::{Charge, Factor, FactorId, Spin};
     use crate::models::Heisenberg;
     use crate::operators::{Elem, Term};
-    use crate::symmetry::{DihedralGroup, SymmetryMethod, Translation};
     use crate::symmetry::Z2;
+    use crate::symmetry::{DihedralGroup, SymmetryMethod, Translation};
+    use crate::testing::Allocations;
 
     use crate::assembly::builder::build;
     use crate::assembly::compile::{chain, compile};
     use crate::assembly::memory::{compiled_bytes, csr_bounds, scan_bounds};
     use crate::assembly::memory::{table_bounds, threads, workspace_bytes};
-    use crate::assembly::{allocations, forget_allocations, to_dense};
+    use crate::assembly::to_dense;
     use crate::models::{heisenberg_model, hubbard_chain, hubbard_cluster};
     use crate::operators::hermitian_pair;
     use crate::symmetry::build_blocks;
+    use crate::testing::{allocations, forget_allocations};
     use crate::vector::orthogonalize;
 
     use crate::testing::{fock_blocks, hubbard, hubbard_ring, spin_exchange, structured};

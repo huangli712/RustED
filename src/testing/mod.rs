@@ -6,6 +6,7 @@
 //           closeness checks, operators, models, states and spectra,
 //           reference values and the replay of the thermal enumeration
 //
+mod allocations;
 mod close;
 mod fixtures;
 mod models;
@@ -14,6 +15,9 @@ mod reference;
 mod replay;
 mod space;
 mod states;
+
+pub(crate) use allocations::{Allocations, Stage};
+pub(crate) use allocations::{allocations, forget_allocations, note};
 
 pub(crate) use close::{
     agree, agree_complex, agree_real, assert_close, close, close_loosely, deviation,

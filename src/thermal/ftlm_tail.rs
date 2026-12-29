@@ -247,14 +247,15 @@ fn mass(
 mod tests {
     use super::*;
 
-    use crate::assembly::{Action, Allocations};
+    use crate::assembly::Action;
     use crate::blocks::BlockBasis;
+    use crate::testing::Allocations;
 
     use super::super::ftlm_plan::DISPATCHED;
     use crate::budget::DENSE_BUDGET;
 
-    use crate::assembly::{allocations, forget_allocations};
     use crate::dense::eigh;
+    use crate::testing::{allocations, forget_allocations};
     use crate::testing::{close_loosely, fock_blocks, hubbard, table_bytes};
 
     /// The tail is the dense mass above the thresholds: exact with the

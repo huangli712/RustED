@@ -449,18 +449,18 @@ mod tests {
         let blocks = crate::testing::fock_blocks(&space);
         let op = Expr::new(Complex::ONE, vec![Elem::Create(modes[0])]);
         let before = scans();
-        let conversions = crate::assembly::allocations().conversions;
+        let conversions = crate::testing::allocations().conversions;
         for (peak, resident) in [(1024, DENSE_BUDGET), (DENSE_BUDGET, 1)] {
             assert!(matches!(
                 jump_of("test", &space, &blocks, 4, &op, peak, resident),
                 Err(Error::CapacityExceeded { .. })
             ));
             assert_eq!(scans(), before);
-            assert_eq!(crate::assembly::allocations().conversions, conversions);
+            assert_eq!(crate::testing::allocations().conversions, conversions);
         }
         let jump =
             jump_of("test", &space, &blocks, 4, &op, DENSE_BUDGET, DENSE_BUDGET).expect("addition");
-        assert_eq!(crate::assembly::allocations().conversions, conversions + 1);
+        assert_eq!(crate::testing::allocations().conversions, conversions + 1);
         assert_eq!(jump.target(4), Some(5));
         let x = vec![Complex::ONE; blocks[4].len()];
         let y = jump

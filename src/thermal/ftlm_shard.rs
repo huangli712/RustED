@@ -279,11 +279,11 @@ mod tests {
     use super::super::ftlm::{ftlm, ftlm_as, ftlm_within};
     use super::super::ftlm_merge::{ftlm_merge, gather};
     use super::super::ftlm_tail::tail_as;
-    use crate::assembly::{allocations, forget_allocations};
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
     use crate::sampling::at_once;
     use crate::symmetry::build_blocks;
+    use crate::testing::{allocations, forget_allocations};
     use crate::testing::{
         fock_blocks, hubbard, hubbard_ring, ring_symmetries, ring_translation, total_number,
         within_relative,

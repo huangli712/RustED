@@ -2,9 +2,8 @@
 // Project : RustED (风荷)
 // File    : src/assembly/memory.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the plan of the paths of an operator: the bounds and the bytes of
-//           their candidates, the slices and the threads they share the
-//           work by and the count of the allocations the tests observe
+// Purpose : the bounds and the bytes of an operator's candidate paths, and the
+//           slices and threads they share the work by
 //
 
 use std::mem::size_of;
@@ -36,26 +35,22 @@ pub(super) fn threads() -> usize {
     1
 }
 
-/// An allocation the tests of the admission tell apart.
+#[cfg(test)]
+pub(super) use crate::testing::Stage;
+
+#[cfg(not(test))]
 #[derive(Clone, Copy)]
 pub(super) enum Stage {
-    /// The conversion of a transition table into a sparse matrix.
     Conversion,
-
-    /// The compilation of the expression.
     Compilation,
-
-    /// The buffers of the scan of a column.
     Workspace,
-
-    /// The adjoint of the compiled terms.
     Adjoint,
 }
 
 /// Record the start of an allocation stage in tests only.
 pub(super) fn note(_stage: Stage) {
     #[cfg(test)]
-    tests::note(_stage);
+    crate::testing::note(_stage);
 }
 
 /// The bytes a candidate allocates at its peak and holds once built.
@@ -205,61 +200,4 @@ pub(super) fn compilation_bytes(expr: &Expr, limit: usize) -> Result<(usize, usi
 /// `Error::CapacityExceeded` for `requested` bytes against `limit`.
 pub(super) fn exceeded(requested: usize, limit: usize) -> Error {
     Error::CapacityExceeded { requested, limit }
-}
-
-#[cfg(test)]
-pub(super) mod tests {
-    use std::cell::Cell;
-
-    use super::Stage;
-
-    /// The allocations started on this thread, one counter per stage.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub(crate) struct Allocations {
-        /// Conversions started.
-        pub(crate) conversions: usize,
-
-        /// Compilations started.
-        pub(crate) compilations: usize,
-
-        /// Column workspaces started.
-        pub(crate) workspaces: usize,
-
-        /// Adjoints started.
-        pub(crate) adjoints: usize,
-    }
-
-    thread_local! {
-        static ALLOCATED: Cell<Allocations> = const {
-            Cell::new(Allocations {
-                conversions: 0,
-                compilations: 0,
-                workspaces: 0,
-                adjoints: 0,
-            })
-        };
-    }
-
-    pub(super) fn note(stage: Stage) {
-        ALLOCATED.with(|allocated| {
-            let mut count = allocated.get();
-            match stage {
-                Stage::Conversion => count.conversions += 1,
-                Stage::Compilation => count.compilations += 1,
-                Stage::Workspace => count.workspaces += 1,
-                Stage::Adjoint => count.adjoints += 1,
-            }
-            allocated.set(count);
-        });
-    }
-
-    /// The allocations started on this thread.
-    pub(crate) fn allocations() -> Allocations {
-        ALLOCATED.get()
-    }
-
-    /// Reset the allocation counts on this thread.
-    pub(crate) fn forget_allocations() {
-        ALLOCATED.set(Allocations::default());
-    }
 }

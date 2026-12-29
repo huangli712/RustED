@@ -329,8 +329,9 @@ mod tests {
     use crate::krylov::LanczosBasis;
     use crate::operators::Elem;
 
-    use crate::assembly::{allocations, forget_allocations, jump_of};
+    use crate::assembly::jump_of;
     use crate::dynamics::{dynamics_merge, dynamics_thermal, dynamics_thermal_part, dynamics_zero};
+    use crate::testing::{allocations, forget_allocations};
     use crate::testing::{
         applied, chain, column, eigen, hubbard, lehmann_sum, splus, sz, thermal_states,
     };
