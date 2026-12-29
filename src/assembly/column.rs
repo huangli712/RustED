@@ -8,13 +8,13 @@
 use fir::complex::Complex;
 
 use crate::assembly::compile::CompiledTerm;
-use crate::assembly::compile::{chain, compile};
-use crate::assembly::merge::{Outside, merge_entries, merge_outside};
+use crate::assembly::merge::Outside;
 use crate::error::Error;
 use crate::hilbert::{Sector, Space, State};
 use crate::operators::{Entry, Expr};
-#[cfg(test)]
-use crate::testing::{Stage, note};
+
+use crate::assembly::compile::{chain, compile};
+use crate::assembly::merge::{merge_entries, merge_outside};
 
 /// What the scan of the columns with the compiled terms counts: the
 /// applications landing inside and outside of the sector, and the
@@ -52,8 +52,6 @@ impl ColumnScan {
     /// application of each kind per term at most, and their merged
     /// forms.
     pub(super) fn new(terms: usize) -> ColumnScan {
-        #[cfg(test)]
-        note(Stage::Workspace);
         ColumnScan {
             entries: Vec::with_capacity(terms),
             outside: Vec::with_capacity(terms),
