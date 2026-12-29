@@ -7,9 +7,10 @@
 
 use fir::complex::Complex;
 
-use crate::assembly::carried::carried;
 use crate::hilbert::State;
 use crate::operators::{Entry, TransitionTable};
+
+use crate::assembly::carried::carried;
 
 /// An application of a term landing outside the sector: its column, the
 /// target state and its value.

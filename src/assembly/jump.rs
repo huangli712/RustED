@@ -24,6 +24,7 @@ use crate::budget::{ensure, uncountable};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space, State};
 use crate::operators::{Expr, TransitionTable};
+
 #[cfg(test)]
 use crate::testing::{Stage, note};
 
