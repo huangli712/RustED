@@ -51,12 +51,11 @@ mod tests {
     use crate::hilbert::{Charge, Sector};
     use crate::models::KanamoriParams;
 
-    use crate::krylov::davidson::tests::{
-        assert_lowest, dense_lowest, diagonal_of, diagonal_of_sparse, sparse,
-    };
     use crate::krylov::{davidson, lanczos};
     use crate::models::kanamori_cluster;
-    use crate::testing::{hermitian, product_by};
+    use crate::testing::{
+        assert_lowest, dense_lowest, diagonal_of, diagonal_of_sparse, hermitian, product_by, sparse,
+    };
 
     /// A block of the Kanamori atom, a strong diagonal: five orbitals at
     /// five electrons and `Sz = 1/2`, 100 states.

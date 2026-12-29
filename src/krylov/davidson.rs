@@ -577,85 +577,25 @@ fn orthogonalized(
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+mod tests {
     use super::*;
 
     use std::time::Instant;
 
     use fir::linalg::DenseMat;
     use fir::rng::Rng;
-    use fir::sparse::Csr;
 
     use fir::linalg::slice_dotc;
 
     use crate::hilbert::{Charge, Sector};
-    use crate::models::Model;
 
     use crate::dense::eigh;
     use crate::krylov::verification::{forget_passes, passes_run, verification_starts};
     use crate::models::{hubbard_chain, hubbard_cluster};
-    use crate::testing::{diagonal_product, hermitian, product_by, supported, trap};
-
-    /// The diagonal of the dense matrix `a`.
-    pub(in crate::krylov) fn diagonal_of(a: &DenseMat) -> Vec<f64> {
-        (0..a.nrows()).map(|r| a.get(r, r).re).collect()
-    }
-
-    /// The `n_eigen` lowest eigenvalues of the dense matrix `a`.
-    pub(in crate::krylov) fn dense_lowest(a: &DenseMat, n_eigen: usize) -> Vec<f64> {
-        eigh(a).expect("eigh").0[..n_eigen].to_vec()
-    }
-
-    /// Assert the pairs found are the `expected` lowest dense ones within
-    /// `tol`, their residuals within `tol` and the true ones.
-    pub(in crate::krylov) fn assert_lowest(
-        found: &Eigenpairs,
-        expected: &[f64],
-        matvec: &Product,
-        tol: f64,
-    ) {
-        assert_eq!(found.eigenvalues().len(), expected.len());
-        for (i, (&theta, &expected)) in found.eigenvalues().iter().zip(expected).enumerate() {
-            assert!(
-                (theta - expected).abs() <= tol,
-                "eigenvalue {i}: {theta} against {expected}"
-            );
-            assert!(
-                found.residuals()[i] <= tol,
-                "residual {i}: {}",
-                found.residuals()[i]
-            );
-            let v = found.eigenvector(i);
-            let hv = matvec(v).expect("matvec");
-            assert_eq!(hv.len(), v.len());
-            let residual = v
-                .iter()
-                .zip(&hv)
-                .map(|(&x, &hx)| (hx - x * Complex::from(theta)).abs_sqr())
-                .sum::<f64>()
-                .sqrt();
-            assert!(residual <= tol, "the true residual {i}: {residual}");
-            assert!(
-                (residual - found.residuals()[i]).abs() <= 1e-12,
-                "the reported residual {i}: {} against {residual}",
-                found.residuals()[i]
-            );
-        }
-    }
-
-    /// The sparse matrix of the Hamiltonian of the `model` on the `sector`.
-    pub(in crate::krylov) fn sparse(model: &Model, sector: &Sector) -> Csr {
-        model
-            .hamiltonian
-            .transitions(&model.space, sector, sector, 0.0)
-            .expect("table")
-            .to_csr(sector.len(), sector.len())
-    }
-
-    /// The diagonal of the sparse matrix.
-    pub(in crate::krylov) fn diagonal_of_sparse(csr: &Csr) -> Vec<f64> {
-        (0..csr.nrows()).map(|r| csr.get(r, r).re).collect()
-    }
+    use crate::testing::{
+        assert_lowest, dense_lowest, diagonal_of, diagonal_of_sparse, diagonal_product, hermitian,
+        product_by, sparse, supported, trap,
+    };
 
     /// A diagonal operator near the trapped model with an off-diagonal
     /// coupling a tenth of a random Hermitian one: a dominant diagonal,
