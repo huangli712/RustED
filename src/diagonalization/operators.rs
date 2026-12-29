@@ -511,8 +511,9 @@ mod tests {
     use crate::operators::{Elem, Term};
 
     use crate::diagonalization::full::diagonalize;
-    use crate::diagonalization::full::tests::{atom, fock_blocks, numbers, random_eigenbases};
-    use crate::testing::{hubbard, mixed_blocks};
+    use crate::testing::{
+        atom, hubbard, mixed_blocks, number_blocks, number_sum, random_eigenbases,
+    };
 
     /// `coef` times the product of the number operators of `modes`.
     fn product(coef: f64, modes: &[FactorId]) -> Expr {
@@ -707,7 +708,7 @@ mod tests {
     fn cross_is_the_rotated_dense_block_between_two_spectra() {
         let (space, _) = hubbard(3, 1.0, 4.0, 0.7);
         let mut rng = Xorshift64::new(2026_1206);
-        let blocks = fock_blocks(&space, 6);
+        let blocks = number_blocks(&space, 6);
         let a = random_eigenbases(&space, blocks.clone(), &mut rng);
         let b = random_eigenbases(&space, blocks, &mut rng);
         assert_cross_is_dense(&a, &b);
@@ -725,9 +726,9 @@ mod tests {
         let (space, _) = hubbard(2, 1.0, 4.0, 0.7);
         let (other, _) = hubbard(3, 1.0, 4.0, 0.7);
         let mut rng = Xorshift64::new(2026_1206);
-        let a = random_eigenbases(&space, fock_blocks(&space, 4), &mut rng);
-        let b = random_eigenbases(&space, fock_blocks(&space, 4), &mut rng);
-        let c = random_eigenbases(&other, fock_blocks(&other, 6), &mut rng);
+        let a = random_eigenbases(&space, number_blocks(&space, 4), &mut rng);
+        let b = random_eigenbases(&space, number_blocks(&space, 4), &mut rng);
+        let c = random_eigenbases(&other, number_blocks(&other, 6), &mut rng);
         let op = &sample_ops()[4];
         let refused = |found: Result<Vec<(usize, DenseMat)>, Error>| {
             matches!(found, Err(Error::InvalidInput(_)))
@@ -736,7 +737,7 @@ mod tests {
         assert!(refused(a.cross(&b, op, 9, 0.0)));
         // the empty and the one-particle blocks alone: `c_0^dag` leaves
         // them from every one-particle state but `|0>`
-        let low = random_eigenbases(&space, fock_blocks(&space, 1), &mut rng);
+        let low = random_eigenbases(&space, number_blocks(&space, 1), &mut rng);
         let create = Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(1))]);
         assert!(refused(a.cross(&low, &create, 1, 0.0)));
     }
@@ -751,7 +752,7 @@ mod tests {
     fn connect_is_the_rotated_dense_block() {
         let (space, _) = hubbard(3, 1.0, 4.0, 0.7);
         let mut rng = Xorshift64::new(2026_1205);
-        let diag = random_eigenbases(&space, fock_blocks(&space, 6), &mut rng);
+        let diag = random_eigenbases(&space, number_blocks(&space, 6), &mut rng);
         assert_connect_is_dense(&diag);
     }
 
@@ -765,7 +766,7 @@ mod tests {
         let (space, _) = hubbard(3, 1.0, 4.0, 0.7);
         let mut rng = Xorshift64::new(2026_1205);
         let projected = mixed_blocks(&space, &mut rng);
-        for blocks in [fock_blocks(&space, 6), projected] {
+        for blocks in [number_blocks(&space, 6), projected] {
             let diag = random_eigenbases(&space, blocks, &mut rng);
             for op in sample_ops() {
                 for b in 0..diag.blocks.len() {
@@ -867,7 +868,7 @@ mod tests {
     #[test]
     fn connected_lists_the_blocks_of_connect() {
         let (space, h) = hubbard(3, 1.0, 4.0, 0.7);
-        let blocks = fock_blocks(&space, 6);
+        let blocks = number_blocks(&space, 6);
         let diag =
             diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("diagonalize");
         let ops = [
@@ -1000,7 +1001,8 @@ mod tests {
 
     #[test]
     fn an_intermediate_state_cannot_be_partly_projected_out() {
-        let (space, ids) = atom();
+        let (space, _, up, down) = atom(0.0, 0.0);
+        let ids = [up, down];
         let parent = Sector::new(&space, &[Charge::NFermion(1)]).expect("sector");
         let plus = DenseMat::from_real(2, 1, &[FRAC_1_SQRT_2; 2]);
         let blocks = [BlockBasis::Projected(
@@ -1118,9 +1120,10 @@ mod tests {
     #[test]
     fn hubbard_atom_spectrum() {
         let (u, mu) = (1.7, 0.6);
-        let (space, ids) = atom();
-        let h = numbers(-mu, &ids) + product(u, &ids);
-        let blocks = fock_blocks(&space, 2);
+        let (space, _, up, down) = atom(0.0, 0.0);
+        let ids = [up, down];
+        let h = number_sum(-mu, &ids) + product(u, &ids);
+        let blocks = number_blocks(&space, 2);
         let diag =
             diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("diagonalize");
         let mut spectrum: Vec<f64> = diag

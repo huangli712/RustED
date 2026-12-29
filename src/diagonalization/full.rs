@@ -254,88 +254,20 @@ fn spectrum(basis: BlockBasis, matrix: &DenseMat, threads: bool) -> Result<Block
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+mod tests {
     use super::*;
 
     use fir::complex::Complex;
-    use fir::rng::Xorshift64;
 
     use crate::hilbert::{Charge, Factor, FactorId, Spin};
     use crate::operators::{Elem, Term};
 
-    use crate::testing::{hermitian, hubbard};
-
-    /// `coef` times the sum of the number operators of `modes`.
-    pub(in crate::diagonalization) fn numbers(coef: f64, modes: &[FactorId]) -> Expr {
-        Expr::from_terms(
-            modes
-                .iter()
-                .map(|id| Term::new(Complex::from(coef), vec![Elem::Number(*id)]))
-                .collect(),
-        )
-    }
-
-    /// The Hubbard atom: two spin modes on one site.
-    pub(in crate::diagonalization) fn atom() -> (Space, Vec<FactorId>) {
-        let ids: Vec<FactorId> = (0..2).map(FactorId::new).collect();
-        let space = Space::new(vec![
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Up,
-            },
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Down,
-            },
-        ])
-        .expect("Space::new");
-        (space, ids)
-    }
-
-    /// The particle-number sectors of a space as Fock blocks.
-    pub(in crate::diagonalization) fn fock_blocks(space: &Space, n: usize) -> Vec<BlockBasis> {
-        (0..=n)
-            .map(|k| BlockBasis::Fock(Sector::new(space, &[Charge::NFermion(k)]).expect("sector")))
-            .collect()
-    }
-
-    /// The blocks `blocks` with zero eigenvalues and random eigenvectors
-    /// holding exact zeros.
-    pub(in crate::diagonalization) fn random_eigenbases(
-        space: &Space,
-        blocks: Vec<BlockBasis>,
-        rng: &mut Xorshift64,
-    ) -> Diagonalized {
-        let blocks: Vec<BlockSpectrum> = blocks
-            .into_iter()
-            .map(|basis| {
-                let states = basis.len();
-                let mut evecs = hermitian(states, false, rng);
-                for k in 0..states {
-                    evecs.set(k, k, Complex::ZERO);
-                }
-                BlockSpectrum {
-                    basis,
-                    evals: vec![0.0; states],
-                    evecs,
-                }
-            })
-            .collect();
-        let held = held_of(&blocks);
-        Diagonalized {
-            space: space.clone(),
-            blocks,
-            emin: 0.0,
-            held,
-        }
-    }
+    use crate::testing::{atom, hubbard, number_blocks, number_sum};
 
     #[test]
     fn a_restricted_spectrum_must_not_double_count_a_block() {
-        let (space, ids) = atom();
-        let h = numbers(1.0, &ids);
+        let (space, _, up, down) = atom(0.0, 0.0);
+        let h = number_sum(1.0, &[up, down]);
         let one = BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(1)]).expect("sector"));
         let opts = DiagonalizationOpts::default();
         let single =
@@ -423,7 +355,7 @@ pub(super) mod tests {
             ));
         }
         let h = Expr::from_terms(terms);
-        let blocks = fock_blocks(&space, 4);
+        let blocks = number_blocks(&space, 4);
         let diag =
             diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("diagonalize");
         let two = &diag.blocks[2].evals;
@@ -435,9 +367,9 @@ pub(super) mod tests {
     /// A block beyond the budget is refused.
     #[test]
     fn budget() {
-        let (space, ids) = atom();
-        let h = numbers(1.0, &ids);
-        let blocks = fock_blocks(&space, 2);
+        let (space, _, up, down) = atom(0.0, 0.0);
+        let h = number_sum(1.0, &[up, down]);
+        let blocks = number_blocks(&space, 2);
         let err = diagonalize(
             &h,
             &space,
@@ -457,7 +389,7 @@ pub(super) mod tests {
     #[test]
     fn the_rounds_of_the_budget_keep_the_spectrum() {
         let (space, h) = hubbard(3, 1.0, 4.0, 0.7);
-        let blocks = fock_blocks(&space, 6);
+        let blocks = number_blocks(&space, 6);
         let one =
             diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("diagonalize");
         // the largest sector holds 20 states, the smaller ones do not
@@ -503,7 +435,7 @@ pub(super) mod tests {
     #[test]
     fn the_parallel_diagonalization_is_the_serial_one() {
         let (space, h) = hubbard(3, 1.0, 4.0, 0.7);
-        let blocks = fock_blocks(&space, 6);
+        let blocks = number_blocks(&space, 6);
         let serial = diagonalize(
             &h,
             &space,

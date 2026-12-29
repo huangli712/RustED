@@ -105,8 +105,8 @@ mod tests {
     use crate::diagonalization::{diagonalize, diagonalize_lowest};
     use crate::symmetry::build_blocks;
     use crate::testing::{
-        agree_lowest, agree_within, dense_spectrum, fock_blocks, held_of, hubbard, hubbard_ring,
-        multiplets_of, ring_symmetries, ring_translation, sharded_chain,
+        agree_lowest, agree_within, dense_spectrum, fock_blocks, held_of, hermitian_action,
+        hubbard, hubbard_ring, multiplets_of, ring_symmetries, ring_translation, sharded_chain,
     };
 
     /// Largest distance between the `low` eigenpairs of the blocks and
@@ -366,7 +366,7 @@ mod tests {
         for (by_lanczos, by_davidson) in by_lanczos.blocks.iter().zip(&by_davidson.blocks) {
             assert_eq!(by_lanczos.evals.len(), by_davidson.evals.len());
             let sector = by_davidson.basis.sector();
-            let action = Action::hermitian(&space, &h, sector).expect("action");
+            let action = hermitian_action(&space, &h, sector).expect("action");
             let lowest = by_lanczos.evals[0];
             for (i, ((level, &theta), (state, &residual))) in by_lanczos
                 .evals
