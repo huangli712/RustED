@@ -520,6 +520,8 @@ fn landing(space: &Space, sector: &Sector, expr: &Expr, peak: usize) -> Result<L
 mod tests {
     use super::*;
 
+    use std::f64::consts::{FRAC_1_SQRT_2, PI};
+
     use fir::linalg::DenseMat;
 
     use crate::blocks::Projection;
@@ -599,7 +601,7 @@ mod tests {
         blocks.reverse();
         let reversed = spectrum(&blocks);
         assert_eq!(original.value, reversed.value);
-        assert!((reversed.value[0][0].re - 10.0 / std::f64::consts::PI).abs() < 1e-14);
+        assert!((reversed.value[0][0].re - 10.0 / PI).abs() < 1e-14);
     }
 
     #[test]
@@ -618,7 +620,7 @@ mod tests {
         ])
         .expect("two modes");
         let one = Sector::new(&space, &[Charge::NFermion(1)]).expect("sector");
-        let blocks = [projected(&one, 1, &[std::f64::consts::FRAC_1_SQRT_2; 2])];
+        let blocks = [projected(&one, 1, &[FRAC_1_SQRT_2; 2])];
         let op = Expr::new(Complex::ONE, vec![Elem::Annihilate(FactorId::new(0))])
             + Expr::new(-Complex::ONE, vec![Elem::Annihilate(FactorId::new(1))]);
         assert!(matches!(
