@@ -30,7 +30,7 @@ use crate::budget::EIGH_COPIES;
 use crate::budget::{dense, uncountable};
 use crate::dynamics::sample::lines_bytes;
 use crate::krylov::{admitted, tridiagonalize};
-use crate::lineshape::line;
+use crate::lineshape::profile;
 use crate::sampling::{admit_samples, gaussian_start, over};
 
 /// The validated inputs shared by the blocks of a thermal sample.
@@ -149,7 +149,7 @@ fn sample(
             }
         }
     };
-    let lorentz = |x: f64| line(call.broadening, x);
+    let lorentz = |x: f64| profile(call.broadening, x);
     let width = call.omega.len();
     let mut rows = Vec::with_capacity(weights.len());
     let mut imaginary = Vec::with_capacity(weights.len());
@@ -758,7 +758,7 @@ mod tests {
             for (m, &e_m) in energies.iter().enumerate() {
                 let strength = weight * slice_dotc(&column(&vectors, m), &image).abs_sqr();
                 for (x, &w) in expected.iter_mut().zip(&omega) {
-                    *x += strength * line(shape, w - (e_m - energy));
+                    *x += strength * profile(shape, w - (e_m - energy));
                 }
             }
         }

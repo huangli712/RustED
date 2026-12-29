@@ -246,7 +246,7 @@ mod tests {
     use crate::operators::Elem;
 
     use crate::dynamics::{dynamics_low, dynamics_merge, dynamics_zero};
-    use crate::lineshape::line;
+    use crate::lineshape::profile;
     use crate::testing::{fock_blocks, spinless};
 
     #[test]
@@ -319,7 +319,7 @@ mod tests {
             &Default::default(),
         )
         .expect("ground-state spectrum");
-        let expected = Complex::new(0.0, line(opts.broadening, 0.0));
+        let expected = Complex::new(0.0, profile(opts.broadening, 0.0));
         for spectrum in [found, low, zero] {
             assert!(
                 (spectrum.value[0][0] - expected).abs() < 1e-12,

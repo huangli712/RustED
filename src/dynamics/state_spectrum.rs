@@ -26,7 +26,7 @@ use crate::budget::EIGH_COPIES;
 use crate::budget::dense;
 use crate::dynamics::continued_fraction::continued;
 use crate::krylov::{admitted, tridiagonalize};
-use crate::lineshape::line;
+use crate::lineshape::profile;
 
 /// Inputs shared by the spectra of all enumerated states of a call.
 pub(super) struct StateSpectrumRequest<'a> {
@@ -151,7 +151,7 @@ fn spectrum(
     let matvec = |x: &[Complex]| target.hamiltonian.apply(x);
     let space = tridiagonalize(dim, &matvec, v, krylov)?;
     // the line shape of the request on `x`
-    let line_at = |x: f64| line(call.broadening, x);
+    let line_at = |x: f64| profile(call.broadening, x);
     let value: Vec<Complex> = match w {
         // the diagonal case
         None => match call.terminator {

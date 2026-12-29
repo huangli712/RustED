@@ -183,7 +183,7 @@ mod tests {
 
     use crate::correlation::spin_structure_factor;
     use crate::diagonalization::diagonalize;
-    use crate::lineshape::line;
+    use crate::lineshape::profile;
     use crate::operators::{density_scattering, spin_scattering};
     use crate::testing::{
         agree_complex, agree_real, applied, chain, column, eigen, eta, ground_states, lehmann_sum,
@@ -320,7 +320,7 @@ mod tests {
                                 None => x.conj() * x,
                                 Some(on_b) => on_b[m].conj() * x,
                             };
-                            strength.scale(line(shape, w - (energies[m] - energies[0])))
+                            strength.scale(profile(shape, w - (energies[m] - energies[0])))
                         })
                         .sum()
                 })
