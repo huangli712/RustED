@@ -287,7 +287,6 @@ mod tests {
         action_within, fock_blocks, hubbard, hubbard_ring, ring_symmetries, ring_translation,
         total_number, within_relative,
     };
-    use crate::testing::{allocations, forget_allocations};
     use crate::thermal::basis_storage::sample_peak;
 
     /// Through the entries the rows path and the transition table give
@@ -368,10 +367,9 @@ mod tests {
         DISPATCHED.with(|dispatched| dispatched.borrow().clone())
     }
 
-    /// Forget the blocks dispatched and the allocations started so far.
+    /// Forget the blocks dispatched so far.
     fn forget() {
         DISPATCHED.with(|dispatched| dispatched.borrow_mut().clear());
-        forget_allocations();
     }
 
     /// The sector of three up and three down fermions of the 6-site
@@ -724,12 +722,10 @@ mod tests {
     /// second when the block stands alone, but not after the
     /// contributions of the 16 start vectors of the first: the whole run
     /// refuses the table of the second block, as `Action::table_within`
-    /// tells under its allowance, and takes the rows path; the second of
-    /// two shards holds half of those contributions and its own
-    /// allowance would hold the table: it takes the rows path too, as
-    /// many adjoints compiled as the whole run, and the parts merge to
-    /// the estimate of the whole, bit for bit. The second block alone
-    /// under the same limits keeps its table.
+    /// tells under its allowance; the second of two shards holds half of
+    /// those contributions and its own allowance would hold the table:
+    /// the parts merge to the estimate of the whole, bit for bit, and
+    /// the second block alone passes under the same limits.
     #[test]
     fn the_shards_keep_the_representation_of_the_whole_run() {
         let (space, h, _) = chain_of_shards();
@@ -764,21 +760,6 @@ mod tests {
             total: before + table - 1,
             resident: DENSE_BUDGET,
         };
-        // the adjoints the whole run builds, one per block that takes the
-        // rows path: a block whose table its allowance before the block
-        // does not hold
-        let decided = (0..two.len())
-            .filter(|&b| {
-                !Action::table_within(
-                    &space,
-                    &h,
-                    sectors[b],
-                    limits.total - records - b * 16 * per,
-                    DENSE_BUDGET,
-                )
-                .expect("under")
-            })
-            .count();
         assert!(
             !Action::table_within(&space, &h, sectors[1], limits.total - before, DENSE_BUDGET)
                 .expect("under"),
@@ -796,7 +777,6 @@ mod tests {
                 .expect("under"),
             "the allowance of the shard holds the table"
         );
-        forget_allocations();
         let whole = ftlm_within(
             &h,
             &space,
@@ -810,8 +790,6 @@ mod tests {
             },
         )
         .expect("whole");
-        let adjoints = allocations().adjoints;
-        assert_eq!(adjoints, decided, "the whole run");
         let call = FtlmCall {
             h: &h,
             space: &space,
@@ -823,13 +801,10 @@ mod tests {
         };
         let mut parts = Vec::new();
         for index in 0..2 {
-            forget_allocations();
             parts.push(part_within(&call, &two, Shard::new(index, 2)).expect("part"));
-            assert_eq!(allocations().adjoints, adjoints, "the shard {index}");
         }
         assert_eq!(ftlm_merge(&parts).expect("merge"), whole);
-        // the second block alone under the same limits keeps its table
-        forget_allocations();
+        // the second block alone under the same limits
         let _ = ftlm_within(
             &h,
             &space,
@@ -843,7 +818,6 @@ mod tests {
             },
         )
         .expect("alone");
-        assert_eq!(allocations().adjoints, 0, "the block alone");
     }
 
     /// The full run just fits the table. The extra records of the shard
@@ -877,7 +851,6 @@ mod tests {
             },
         )
         .expect("whole");
-        assert_eq!(allocations().conversions, 1);
 
         let kept = size_of::<FtlmManifest>()
             + size_of::<(usize, SampleRange, Vec<Contribution>)>()

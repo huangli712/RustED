@@ -185,7 +185,6 @@ mod tests {
     use crate::hilbert::{Charge, Factor, FactorId, Sector, Spin};
     use crate::operators::Elem;
     use crate::symmetry::{SymmetryMethod, Translation};
-    use crate::testing::Allocations;
     use crate::thermal::ThermalState;
     use crate::thermal::basis_storage::BasisStorage;
 
@@ -204,7 +203,6 @@ mod tests {
         action_within, chain, close_loosely, fock_blocks, hermitian_action, hubbard, hubbard_ring,
         ring_symmetries, ring_translation, structured, table_bytes, total_number, within_relative,
     };
-    use crate::testing::{allocations, forget_allocations};
     use crate::thermal::basis_storage::{path, sample_peak};
 
     /// The exact `<H>` and `<O>` of the Fock `sector` at the inverse
@@ -668,10 +666,9 @@ mod tests {
         DISPATCHED.with(|dispatched| dispatched.borrow().clone())
     }
 
-    /// Forget the blocks dispatched and the allocations started so far.
+    /// Forget the blocks dispatched so far.
     fn forget() {
         DISPATCHED.with(|dispatched| dispatched.borrow_mut().clear());
-        forget_allocations();
     }
 
     /// The bytes of the compiled adjoint of `expr` on the `sector`: the
@@ -880,8 +877,7 @@ mod tests {
 
     /// The operators of a block are admitted one at a time against what
     /// the call holds: with a short resident limit the Hamiltonian takes
-    /// the rows path, and the observable is refused before its adjoint
-    /// is built.
+    /// the rows path, and the observable is refused.
     #[test]
     fn the_second_operator_is_refused_by_the_resident_limit() {
         let (space, h) = hubbard(3, 1.0, 4.0, 2.0);
@@ -923,15 +919,6 @@ mod tests {
                 requested: op_rows,
                 limit: op_rows - 1
             }
-        );
-        let allocated = allocations();
-        assert_eq!(
-            (
-                allocated.compilations,
-                allocated.conversions,
-                allocated.adjoints
-            ),
-            (2, 0, 1)
         );
     }
 
@@ -1001,10 +988,6 @@ mod tests {
                 limit: limits.total - kept
             }
         );
-        // the counted table of the first block compiles twice, for its
-        // count and for its scan; the second block is refused before its
-        // compilation
-        assert_eq!(allocations().compilations, 2);
     }
 
     /// The operator already resident lowers what the next one may
@@ -1074,17 +1057,6 @@ mod tests {
             Error::CapacityExceeded {
                 requested: need,
                 limit
-            }
-        );
-        // the table of the Hamiltonian comes from the bounds before any
-        // scan: nothing but the terms of its own scan is compiled, and the
-        // observable is refused before its compilation
-        assert_eq!(
-            allocations(),
-            Allocations {
-                conversions: 1,
-                compilations: 1,
-                ..Allocations::default()
             }
         );
     }

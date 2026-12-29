@@ -11,6 +11,7 @@ use fir::linalg::DenseMat;
 use fir::rng::{Rng, Xorshift64};
 use fir::sparse::Csr;
 
+use fir::combinatorics::binomial;
 use fir::testing::is_close;
 
 use crate::assembly::Action;
@@ -23,10 +24,13 @@ use crate::models::Model;
 use crate::operators::Expr;
 use crate::thermal::ThermalState;
 
+use crate::xray::{RixsOpts, SpectralCurve2D};
+
 use crate::budget::DENSE_BUDGET;
 
 use crate::dense::eigh;
 use crate::diagonalization::diagonalize;
+use crate::lineshape::profile;
 use crate::testing::actions::action_within;
 use crate::testing::close::assert_vectors_close;
 use crate::testing::models::hubbard;
@@ -449,11 +453,6 @@ pub(crate) fn distinct(evals: &[f64]) -> Vec<f64> {
     kept
 }
 
-/// The number of ways to choose `k` among `n`.
-pub(crate) fn choose(n: usize, k: usize) -> usize {
-    (1..=k).fold(1, |count, i| count * (n - k + i) / i)
-}
-
 /// The block of the multiplets of total spin `spin` of the sector
 /// `(n, n)` of a ring of `sites` sites among the `blocks` of
 /// `[SymmetryMethod::Numbers, SymmetryMethod::Su2]`: a block that keeps its
@@ -466,7 +465,7 @@ pub(crate) fn multiplets_of(
     spin: usize,
     blocks: &[BlockBasis],
 ) -> BlockBasis {
-    let count = |dz: usize| choose(sites, n + dz) * choose(sites, n - dz);
+    let count = |dz: usize| binomial(sites, n + dz) * binomial(sites, n - dz);
     let dimension = count(spin) - count(spin + 1);
     blocks
         .iter()
@@ -501,4 +500,69 @@ pub(crate) fn spectra(h: &Expr, space: &Space, blocks: &[BlockBasis]) -> Vec<Vec
             eigh(&dense).expect("eigh").0
         })
         .collect()
+}
+
+/// The Kramers-Heisenberg sum on dense matrices, independent of the
+/// blocks and of the transition tables: the eigenbases of the two
+/// sectors from the dense Hamiltonians, the absorption `d` between the
+/// Fock states of the sectors without and with one core hole and its
+/// adjoint back; the emission is the Hermitian conjugate of `d`. The
+/// populations are the Boltzmann ones at the inverse temperature `beta`
+/// over the states without a core hole.
+pub(crate) fn dense_rixs(
+    space: &Space,
+    h: &Expr,
+    d: &Expr,
+    ground: &Sector,
+    excited: &Sector,
+    beta: f64,
+    opts: &RixsOpts,
+) -> SpectralCurve2D {
+    let (hi, hh) = (
+        h.assemble(space, ground, ground, 0.0).expect("assemble"),
+        h.assemble(space, excited, excited, 0.0).expect("assemble"),
+    );
+    // the absorption lifts the states without a core hole into the
+    // ones with one, the emission brings them back
+    let absorb = d.assemble(space, ground, excited, 0.0).expect("assemble");
+    let emit = d
+        .dagger()
+        .assemble(space, excited, ground, 0.0)
+        .expect("assemble");
+    let (ei, vi) = eigh(&hi).expect("eigh");
+    let (eh, vh) = eigh(&hh).expect("eigh");
+    // in the eigenbases: `V_g^dag D_out V_h` and `V_h^dag D_in V_g`
+    let emit = vi.adjoint().matmul(&emit).matmul(&vh);
+    let absorb = vh.adjoint().matmul(&absorb).matmul(&vi);
+    let emin = ei.iter().copied().fold(f64::INFINITY, f64::min);
+    let weights: Vec<f64> = ei.iter().map(|e| (-beta * (e - emin)).exp()).collect();
+    let z: f64 = weights.iter().sum();
+    let mut intensity = vec![vec![0.0; opts.loss.len()]; opts.omega_in.len()];
+    for (i, &omega) in opts.omega_in.iter().enumerate() {
+        for (m, &w) in weights.iter().enumerate() {
+            for (f, &ef) in ei.iter().enumerate() {
+                let mut amplitude = Complex::ZERO;
+                for (n, &en) in eh.iter().enumerate() {
+                    let denominator = Complex::new(omega - opts.edge - en + ei[m], opts.gamma_h);
+                    amplitude += emit.get(f, n)
+                        * absorb.get(n, m)
+                        * denominator.conj()
+                        * (1.0 / denominator.abs_sqr());
+                }
+                let loss = ef - ei[m];
+                if !opts.elastic && loss.abs() <= opts.elastic_tolerance {
+                    continue;
+                }
+                for (j, &ell) in opts.loss.iter().enumerate() {
+                    intensity[i][j] +=
+                        w / z * amplitude.abs_sqr() * profile(opts.broadening, ell - loss);
+                }
+            }
+        }
+    }
+    SpectralCurve2D {
+        omega_in: opts.omega_in.clone(),
+        loss: opts.loss.clone(),
+        intensity,
+    }
 }

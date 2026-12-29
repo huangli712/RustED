@@ -11,22 +11,56 @@ use fir::linalg::DenseMat;
 use fir::math::max_abs_diff;
 use fir::testing::{is_close, is_close_complex, is_close_complex_slices, is_close_slices};
 
+use crate::xray::SpectralCurve2D;
+
+/// Whether two matrices agree entry by entry.
+pub(crate) fn matrices_close(a: &DenseMat, b: &DenseMat, tolerance: f64) -> bool {
+    a.nrows() == b.nrows() && a.ncols() == b.ncols() && near(a.as_slice(), b.as_slice(), tolerance)
+}
+
 /// Whether two lists of matrices agree entry by entry.
 pub(crate) fn matrices_agree(found: &[DenseMat], exact: &[DenseMat], tolerance: f64) -> bool {
     found.len() == exact.len()
-        && found.iter().zip(exact).all(|(f, e)| {
-            f.nrows() == e.nrows()
-                && f.ncols() == e.ncols()
-                && (0..f.nrows()).all(|i| {
-                    (0..f.ncols())
-                        .all(|j| is_close_complex(f.get(i, j), e.get(i, j), tolerance, 0.0))
-                })
-        })
+        && found
+            .iter()
+            .zip(exact)
+            .all(|(f, e)| matrices_close(f, e, tolerance))
 }
 
 /// Whether two sorted lists of eigenvalues agree value by value.
 pub(crate) fn agree(a: &[f64], b: &[f64], tolerance: f64) -> bool {
     is_close_slices(a, b, tolerance, 0.0)
+}
+
+/// Whether every `found` is its `expected` one within `tolerance`,
+/// absolute and relative to the expected value.
+pub(crate) fn slices_agree(found: &[f64], expected: &[f64], tolerance: f64) -> bool {
+    is_close_slices(found, expected, tolerance, tolerance)
+}
+
+/// Whether every `found` is its `expected` one within `tolerance` times
+/// the largest expected value.
+pub(crate) fn agree_within_peak(found: &[f64], expected: &[f64], tolerance: f64) -> bool {
+    let peak = expected.iter().fold(0.0_f64, |p, &x| p.max(x)).max(1e-300);
+    is_close_slices(found, expected, tolerance * peak, 0.0)
+}
+
+/// Whether every intensity of `found` is its `expected` one within
+/// `tolerance`, absolute and relative to the expected value, on the same
+/// grid; the intensity of a curve is `(&[f64], expected, tolerance)` by
+/// `slices_agree`.
+pub(crate) fn curves_agree(
+    found: &SpectralCurve2D,
+    expected: &SpectralCurve2D,
+    tolerance: f64,
+) -> bool {
+    found.omega_in == expected.omega_in
+        && found.loss == expected.loss
+        && found
+            .intensity
+            .iter()
+            .zip(&expected.intensity)
+            .all(|(a, b)| slices_agree(a, b, tolerance))
 }
 
 /// The largest `|a_ij - b_ij|`.

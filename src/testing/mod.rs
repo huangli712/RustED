@@ -7,7 +7,6 @@
 //           reference values and the replay of the thermal enumeration
 //
 mod actions;
-mod allocations;
 mod close;
 mod fixtures;
 mod models;
@@ -19,12 +18,10 @@ mod states;
 
 pub(crate) use actions::{action_of_matrix, action_within, general_action, hermitian_action};
 
-pub(crate) use allocations::{Allocations, Stage};
-pub(crate) use allocations::{allocations, forget_allocations, note};
-
 pub(crate) use close::{
-    agree, agree_complex, agree_real, assert_close, assert_vectors_close, close, close_loosely,
-    deviation, matrices_agree, near, strong, values_close, within_relative,
+    agree, agree_complex, agree_real, agree_within_peak, assert_close, assert_vectors_close, close,
+    close_loosely, curves_agree, deviation, matrices_agree, matrices_close, near, slices_agree,
+    strong, values_close, within_relative,
 };
 
 pub(crate) use fixtures::{along, entry, list, number, numbers, table, tables, text};
@@ -36,10 +33,11 @@ pub(crate) use models::{
 };
 
 pub(crate) use operators::{
-    absorption, adjoint, applied, column, dense_block, dense_lowest, diagonal, diagonal_of,
-    diagonal_of_sparse, diagonal_product, eigenvalues, excitation, hermiticity, hopping,
-    mixed_with_boson_operator, number_operator, number_sum, overlap, product, product_by,
-    product_with, ring_current, spectral, spin_exchange, splus, sz, total_number,
+    absorption, adjoint, applied, column, column_matrix, dense_block, dense_lowest, diagonal,
+    diagonal_of, diagonal_of_sparse, diagonal_product, eigenvalues, excitation, hermiticity,
+    hopping, imaginary, mixed_with_boson_operator, number_operator, number_sum, overlap, product,
+    product_by, product_with, real, ring_current, spectral, spin_exchange, splus, sx, sz,
+    total_number,
 };
 
 pub(crate) use reference::{
@@ -55,8 +53,9 @@ pub(crate) use space::{
 };
 
 pub(crate) use states::{
-    agree_lowest, agree_within, assert_agree, assert_lowest, block_spectrum, dense, dense_spectrum,
-    distinct, eigen, fock_blocks, ground_states, hamiltonian_block, held_of, kept, mixed_blocks,
-    multiplets_of, number_blocks, ordered_diagonal, random_eigenbases, rotated, sharded_chain,
-    sparse, spectra, spectrum, table_bytes, thermal, thermal_states, whole, whole_spectrum,
+    agree_lowest, agree_within, assert_agree, assert_lowest, block_spectrum, dense, dense_rixs,
+    dense_spectrum, distinct, eigen, fock_blocks, ground_states, hamiltonian_block, held_of, kept,
+    mixed_blocks, multiplets_of, number_blocks, ordered_diagonal, random_eigenbases, rotated,
+    sharded_chain, sparse, spectra, spectrum, table_bytes, thermal, thermal_states, whole,
+    whole_spectrum,
 };

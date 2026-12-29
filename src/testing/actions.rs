@@ -17,7 +17,7 @@ use crate::operators::Expr;
 
 use crate::budget::DENSE_BUDGET;
 
-use crate::assembly::builder::build;
+use crate::assembly::build;
 
 /// The Hermitian operator `expr` on the Fock `sector` of `space` at
 /// the time `0.0`, checked to be Hermitian, through the candidates of

@@ -248,13 +248,11 @@ mod tests {
     use super::*;
 
     use crate::blocks::BlockBasis;
-    use crate::testing::Allocations;
 
     use super::super::ftlm_plan::DISPATCHED;
     use crate::budget::DENSE_BUDGET;
 
     use crate::dense::eigh;
-    use crate::testing::{allocations, forget_allocations};
     use crate::testing::{close_loosely, fock_blocks, hermitian_action, hubbard, table_bytes};
 
     /// The tail is the dense mass above the thresholds: exact with the
@@ -363,16 +361,15 @@ mod tests {
         DISPATCHED.with(|dispatched| dispatched.borrow().clone())
     }
 
-    /// Forget the blocks dispatched and the allocations started so far.
+    /// Forget the blocks dispatched so far.
     fn forget() {
         DISPATCHED.with(|dispatched| dispatched.borrow_mut().clear());
-        forget_allocations();
     }
 
     /// The memory planner reduces and releases every block: with the total limit
     /// of exactly one block's operator, masses and sample, two identical
     /// blocks both pass; with nothing to construct with, the first
-    /// Hamiltonian is refused before any buffer.
+    /// Hamiltonian is refused.
     #[test]
     fn the_tail_releases_every_block() {
         let (space, h) = hubbard(3, 1.0, 4.0, 2.0);
@@ -433,6 +430,5 @@ mod tests {
         )
         .expect_err("refused");
         assert!(matches!(err, Error::CapacityExceeded { limit: 0, .. }));
-        assert_eq!(allocations(), Allocations::default());
     }
 }

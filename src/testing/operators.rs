@@ -175,9 +175,21 @@ pub(crate) fn sz(site: usize) -> Expr {
     Expr::new(Complex::ONE, vec![Elem::Sz(FactorId::new(site))])
 }
 
+/// `S^x` of the spin `site`: half the sum of the raising and the
+/// lowering operator.
+pub(crate) fn sx(site: FactorId) -> Expr {
+    Expr::new(Complex::from(0.5), vec![Elem::Splus(site)])
+        + Expr::new(Complex::from(0.5), vec![Elem::Sminus(site)])
+}
+
 /// The column `k` of the dense `a`.
 pub(crate) fn column(a: &DenseMat, k: usize) -> Vec<Complex> {
     (0..a.nrows()).map(|m| a.get(m, k)).collect()
+}
+
+/// The column `k` of the dense `a` as a matrix of one column.
+pub(crate) fn column_matrix(a: &DenseMat, k: usize) -> DenseMat {
+    DenseMat::from_vec(a.nrows(), 1, column(a, k))
 }
 
 /// The eigenvalues of the Hermitian matrix `h`, in ascending order.
@@ -293,4 +305,14 @@ pub(crate) fn spectral(a: &DenseMat, b: &[Complex], z: Complex) -> Vec<Complex> 
 /// valence orbital, keeping its spin.
 pub(crate) fn absorption() -> Expr {
     excitation(0, 2) + excitation(1, 3)
+}
+
+/// The real part of a polarization.
+pub(crate) fn real(v: [Complex; 3]) -> [f64; 3] {
+    std::array::from_fn(|i| v[i].re)
+}
+
+/// The imaginary part of a polarization.
+pub(crate) fn imaginary(v: [Complex; 3]) -> [f64; 3] {
+    std::array::from_fn(|i| v[i].im)
 }
