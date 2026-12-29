@@ -24,7 +24,8 @@ use crate::assembly::rows::ROWS;
 use crate::blocks::PARALLEL_ROWS;
 use crate::budget::DENSE_BUDGET;
 
-use crate::assembly::builder::{build, count_columns, rows_within, table_within};
+use crate::assembly::build;
+use crate::assembly::builder::{count_columns, rows_within, table_within};
 use crate::assembly::compile::chain;
 use crate::blocks::{check_block, orbit_coefficient};
 use crate::budget::{ensure, uncountable};

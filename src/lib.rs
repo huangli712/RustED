@@ -77,9 +77,9 @@
 //! * Spectra and observables: the internal `spectral` module provides
 //!   frequency grids, transition links, weights and Lehmann kernels. `greens`
 //!   computes single-particle Green's functions, `correlation` multi-time,
-//!   multi-particle, spin and out-of-time-order correlations, `response`
-//!   susceptibilities and linear and nonlinear responses, `dynamics`
-//!   dynamical spectra, `transport` currents, conductivity and
+//!   multi-particle, spin and out-of-time-order correlations and bosonic
+//!   susceptibilities, `response` linear and nonlinear responses,
+//!   `dynamics` dynamical spectra, `transport` currents, conductivity and
 //!   high harmonics, and `xray` X-ray spectra.
 //! * The self-consistent loop: `impurity` the impurity solvers and
 //!   `dmft` the mean-field loop.
@@ -111,13 +111,14 @@ pub mod blocks;
 /// checked against.
 pub mod budget;
 
-/// Multi-particle, multi-time, spin and out-of-time-order correlations and vertices.
+/// Multi-particle, multi-time, spin and out-of-time-order correlations and
+/// bosonic susceptibilities.
 pub mod correlation;
 
 /// Dynamical spectra at zero, low and finite temperature.
 pub mod dynamics;
 
-/// Linear and nonlinear responses and bosonic susceptibilities.
+/// Linear and nonlinear responses.
 pub mod response;
 
 /// Common transitions, weights and Lehmann sums.
