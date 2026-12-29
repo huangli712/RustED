@@ -6,33 +6,30 @@
 //           vector lands and how it is carried there
 //
 
-use std::sync::OnceLock;
+use std::collections::BTreeMap;
 
 use fir::complex::Complex;
 use fir::sparse::Csr;
 
 use crate::assembly::column::ColumnScan;
-use crate::assembly::compile::Compiled;
-use crate::assembly::{Action, Image};
+use crate::assembly::compile::CompiledTerm;
+use crate::assembly::compile::{chain, compile};
+use crate::assembly::memory::{
+    ENTRY_BYTES, PAIR_BYTES, compiled_bytes, csr_bounds, preparation_bytes,
+};
+use crate::assembly::{Action, OperatorImage};
+use crate::blocks::check_sector;
 use crate::blocks::{BlockBasis, BlockColumns};
+use crate::budget::{ensure, uncountable};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space, State};
-use crate::operators::Expr;
-
-use crate::assembly::compile::{chain, compile};
-use crate::assembly::memory::{compilation_bytes, compiled_bytes, csr_bounds};
-use crate::blocks::check_sector;
-use crate::budget::{ensure, uncountable};
-
+use crate::operators::{Expr, TransitionTable};
 #[cfg(test)]
-use crate::testing::Stage;
-
-#[cfg(test)]
-use crate::testing::note;
+use crate::testing::{Stage, note};
 
 /// The largest fraction of its weight the image of an operator may lose
 /// when it is restricted to the block it is taken to.
-const LOST: f64 = 1e-8;
+const MAX_LOST_WEIGHT: f64 = 1e-8;
 
 /// How an operator acts from a block.
 pub(crate) enum BlockTransition<'a> {
@@ -104,40 +101,44 @@ impl BlockTransition<'_> {
     }
 }
 
-/// For an outgoing jump, keep the first destination for target selection
-/// and the merged count for admission, without storing the full table.
-enum FockImage {
-    Zero,
+/// Where the scan of the columns of a Fock sector lands: nothing, the
+/// sector itself, or a state of another block.
+enum Landing {
+    Vanishes,
     Inside,
     Outside {
         state: State,
         count: usize,
-        terms: Vec<Compiled>,
+        terms: Vec<CompiledTerm>,
     },
 }
 
-fn fock_image(
-    space: &Space,
-    sector: &Sector,
-    expr: &Expr,
-    peak: usize,
-) -> Result<FockImage, Error> {
+/// Where the image of the Fock `sector` under `expr` lands, from the
+/// precomputed table of the block when the expression holds one, from a
+/// scan of its columns otherwise: the target state of the first outgoing
+/// application, the count of the outgoing applications and the compiled
+/// terms when the image leaves.
+///
+/// # Errors
+/// Returns the errors of `compile` and `Error::CapacityExceeded` when the
+/// compiled terms and a workspace do not fit the `peak` bytes.
+fn landing(space: &Space, sector: &Sector, expr: &Expr, peak: usize) -> Result<Landing, Error> {
     if let Some(table) = expr.cached_transitions(space, sector, sector, 0.0) {
         return Ok(if table.is_empty() {
-            FockImage::Zero
+            Landing::Vanishes
         } else {
-            FockImage::Inside
+            Landing::Inside
         });
     }
-    ensure(compilation_bytes(expr, peak)?.2, peak)?;
+    ensure(preparation_bytes(expr, peak)?.total, peak)?;
     let terms = compile(space, expr, 0.0)?;
     let mut workspace = ColumnScan::new(terms.len());
-    let mut image = FockImage::Zero;
+    let mut landing = Landing::Vanishes;
     let mut first = None;
     let mut count = 0usize;
     for col in 0..sector.len() {
         if !workspace.scan(sector, &terms, col).is_empty() {
-            image = FockImage::Inside;
+            landing = Landing::Inside;
         }
         let outgoing = workspace.outgoing();
         if let Some(&(_, state, _)) = outgoing.first() {
@@ -146,13 +147,335 @@ fn fock_image(
         }
     }
     Ok(match first {
-        Some(state) => FockImage::Outside {
+        Some(state) => Landing::Outside {
             state,
             count,
             terms,
         },
-        None => image,
+        None => landing,
     })
+}
+
+/// The jump of an operator from one block among the `blocks`: what its
+/// phases share, the operator, the blocks and the allowances.
+struct Jump<'a, 'c> {
+    /// The caller, named in the messages.
+    caller: &'c str,
+
+    /// The space of the blocks.
+    space: &'a Space,
+
+    /// The blocks the operator may jump to.
+    blocks: &'a [BlockBasis],
+
+    /// The position of the source block.
+    source: usize,
+
+    /// The operator.
+    expr: &'a Expr,
+
+    /// Bytes the construction may allocate at its peak.
+    peak: usize,
+
+    /// Bytes the representation may hold once built.
+    resident: usize,
+}
+
+impl<'a, 'c> Jump<'a, 'c> {
+    /// The jump from a Fock block, `None` when its image leaves it
+    /// towards projected blocks, whose target the coverage of the image
+    /// establishes: a closed Fock block keeps its budgeted table or rows
+    /// path, a vanishing image nothing, a leaving one the table between
+    /// the Fock blocks.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` when the Fock block the operator
+    /// maps the block into is not among the `blocks`, and the errors of
+    /// the operator on the block and of the transition table.
+    fn fock(&self) -> Result<Option<BlockTransition<'a>>, Error> {
+        let basis = &self.blocks[self.source];
+        let sector = basis.sector();
+        let (state, count, terms) = match landing(self.space, sector, self.expr, self.peak)? {
+            Landing::Vanishes => return Ok(Some(BlockTransition::Vanishes)),
+            Landing::Inside => {
+                return Ok(Some(BlockTransition::Within(Action::on_block_within(
+                    self.space,
+                    self.expr,
+                    basis,
+                    false,
+                    self.peak,
+                    self.resident,
+                    true,
+                )?)));
+            }
+            Landing::Outside {
+                state,
+                count,
+                terms,
+            } => (state, count, terms),
+        };
+        if !self.blocks.iter().all(|b| matches!(b, BlockBasis::Fock(_))) {
+            return Ok(None);
+        }
+        self.fock_table(sector, state, count, terms).map(Some)
+    }
+
+    /// The table between the Fock block `source` and the Fock block
+    /// holding the `state` of its first outgoing application, from the
+    /// `count` outgoing applications of the compiled `terms`.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` when no block holds the `state` or a
+    /// jump to a disjoint sector leaves entries in the source, and
+    /// `Error::CapacityExceeded` when the scan or the conversion does not
+    /// fit the allowances.
+    fn fock_table(
+        &self,
+        sector: &'a Sector,
+        state: State,
+        count: usize,
+        terms: Vec<CompiledTerm>,
+    ) -> Result<BlockTransition<'a>, Error> {
+        let missing = || {
+            Error::InvalidInput(format!(
+                "{}: the block the operator maps the block {} into is not among the blocks",
+                self.caller, self.source
+            ))
+        };
+        let (to, target) = self
+            .blocks
+            .iter()
+            .enumerate()
+            .find(|(_, block)| block.sector().position(state).is_some())
+            .ok_or_else(missing)?;
+        // Only the input tuples coexist with the column scan. Release
+        // the compiled terms and scratch before the CSR conversion.
+        let bounds = csr_bounds(count, target.len(), count.min(sector.len()))
+            .ok_or(uncountable(self.peak))?;
+        let scan = preparation_bytes(self.expr, self.peak)?.total;
+        let fill = scan
+            .checked_add(count * ENTRY_BYTES)
+            .ok_or(uncountable(self.peak))?;
+        ensure(bounds.peak.max(fill), self.peak)?;
+        ensure(bounds.resident, self.resident)?;
+        #[cfg(test)]
+        note(Stage::Conversion);
+        let mut entries = Vec::with_capacity(count);
+        let mut column = ColumnScan::new(terms.len());
+        for col in 0..sector.len() {
+            // A jump to a disjoint sector cannot leave entries in the source.
+            if !column.scan(sector, &terms, col).is_empty() {
+                return Err(missing());
+            }
+            for &(_, state, value) in column.outgoing() {
+                let row = target.sector().position(state).ok_or_else(missing)?;
+                entries.push((row, col, value));
+            }
+        }
+        drop((column, terms));
+        Ok(BlockTransition::Leaves {
+            table: Action::from_csr(Csr::from_entries(target.len(), sector.len(), entries)),
+            to,
+        })
+    }
+
+    /// The jump by the coverage of the image: the block whose columns
+    /// cover the image of every source column, and the table of the parts
+    /// of the image it reconstructs.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` when the image is split across blocks
+    /// or outside the target blocks, or belongs to more than one block,
+    /// and `Error::CapacityExceeded` when the terms, the columns or the
+    /// entries do not fit the allowances.
+    fn covered(&self) -> Result<BlockTransition<'a>, Error> {
+        let basis = &self.blocks[self.source];
+        let width = basis.len();
+        // Scan only the support of each source column. Terms taking different
+        // Fock states outside a parent can cancel in the projected image.
+        let mut images = Images::new(self.space, self.expr, self.blocks, basis, self.peak)?;
+        let mut chosen: Option<(usize, Option<BlockColumns<'a>>)> = None;
+        let mut entries = Vec::new();
+        for col in 0..width {
+            let mut image = images.image(col);
+            let Some(state) = image.dominant() else {
+                continue;
+            };
+            let part = if let Some((_, target)) = &chosen {
+                image
+                    .covered_by(target.as_ref().unwrap_or(&images.start), MAX_LOST_WEIGHT)
+                    .ok_or_else(|| self.uncovered())?
+            } else {
+                let (to, target, part) = self.target_of(&mut images, &mut image, state)?;
+                chosen = Some((to, target));
+                part
+            };
+            let count = entries
+                .len()
+                .checked_add(part.len())
+                .ok_or_else(|| uncountable(self.peak))?;
+            ensure(count.saturating_mul(ENTRY_BYTES), self.peak)?;
+            ensure(count.saturating_mul(PAIR_BYTES), self.resident)?;
+            entries.extend(part.into_iter().map(|(row, z)| (row, col, z)));
+        }
+        let Some((to, _)) = chosen else {
+            return Ok(BlockTransition::Vanishes);
+        };
+        let height = self.blocks[to].len();
+        let bounds = csr_bounds(entries.len(), height, entries.len().min(width))
+            .ok_or(uncountable(self.peak))?;
+        ensure(bounds.peak.saturating_add(images.scratch), self.peak)?;
+        ensure(bounds.resident, self.resident)?;
+        Ok(BlockTransition::Leaves {
+            table: Action::from_csr(Csr::from_entries(height, width, entries)),
+            to,
+        })
+    }
+
+    /// The block whose columns cover the `image` of a column of the
+    /// source block, whose largest component is the `state`: its position
+    /// among the blocks, its columns, those of the source block itself
+    /// left out, and the part of the image the columns reconstruct.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` when the image belongs to more than
+    /// one block or to none, and `Error::CapacityExceeded` when the
+    /// columns of a block do not fit the peak.
+    fn target_of(
+        &self,
+        images: &mut Images<'a>,
+        image: &mut OperatorImage,
+        state: State,
+    ) -> Result<(usize, Option<BlockColumns<'a>>, BTreeMap<usize, Complex>), Error> {
+        let mut found = None;
+        for (to, block) in self.blocks.iter().enumerate() {
+            if block.sector().position(state).is_none() {
+                continue;
+            }
+            let target = (to != self.source)
+                .then(|| images.columns(block))
+                .transpose()?;
+            if let Some(part) =
+                image.covered_by(target.as_ref().unwrap_or(&images.start), MAX_LOST_WEIGHT)
+            {
+                if found.is_some() {
+                    return Err(Error::InvalidInput(format!(
+                        "{}: the operator image belongs to more than one block",
+                        self.caller
+                    )));
+                }
+                found = Some((to, target, part));
+            }
+        }
+        found.ok_or_else(|| self.uncovered())
+    }
+
+    /// The image of the source block is split across the blocks or lies
+    /// outside all of them.
+    fn uncovered(&self) -> Error {
+        Error::InvalidInput(format!(
+            "{}: the image of block {} is split across blocks or outside the target blocks",
+            self.caller, self.source
+        ))
+    }
+}
+
+/// The images of the columns of a Fock block: its columns, the compiled
+/// terms the images come from or the precomputed table they are read
+/// from, and the scratch held beside them against the peak.
+struct Images<'a> {
+    /// The sector of the source block, the rows of its columns.
+    sector: &'a Sector,
+
+    /// The columns of the source block.
+    start: BlockColumns<'a>,
+
+    /// The compiled terms, none when a precomputed table is read.
+    terms: Vec<CompiledTerm>,
+
+    /// The precomputed table of the expression towards a block, and the
+    /// sector of that block.
+    cached: Option<(&'a TransitionTable, &'a Sector)>,
+
+    /// Bytes of the compiled terms and of the columns built for the
+    /// target blocks, held beside the columns of the source.
+    scratch: usize,
+
+    /// Bytes the construction may allocate at its peak.
+    peak: usize,
+}
+
+impl<'a> Images<'a> {
+    /// The images of the columns of the Fock `basis` under `expr`: from
+    /// the compiled terms when the expression holds no precomputed table
+    /// towards any of the `blocks`, from the first such table otherwise.
+    ///
+    /// # Errors
+    /// Returns the errors of `compile` and `Error::CapacityExceeded` when
+    /// the terms or the columns do not fit the `peak` bytes.
+    fn new(
+        space: &Space,
+        expr: &'a Expr,
+        blocks: &'a [BlockBasis],
+        basis: &'a BlockBasis,
+        peak: usize,
+    ) -> Result<Self, Error> {
+        let cached = blocks.iter().find_map(|block| {
+            expr.cached_transitions(space, basis.sector(), block.sector(), 0.0)
+                .map(|table| (table, block.sector()))
+        });
+        let (terms, mut scratch) = if cached.is_none() {
+            let bytes = compiled_bytes(expr).ok_or_else(|| uncountable(peak))?;
+            ensure(bytes, peak)?;
+            (compile(space, expr, 0.0)?, bytes)
+        } else {
+            (Vec::new(), 0)
+        };
+        scratch = scratch
+            .checked_add(BlockColumns::bytes(basis).ok_or_else(|| uncountable(peak))?)
+            .ok_or_else(|| uncountable(peak))?;
+        ensure(scratch, peak)?;
+        Ok(Self {
+            sector: basis.sector(),
+            start: BlockColumns::new(basis)?,
+            terms,
+            cached,
+            scratch,
+            peak,
+        })
+    }
+
+    /// The image of the column `col` of the source block: from the
+    /// precomputed table towards the block it belongs to, or from the
+    /// compiled terms applied to the states of the column.
+    fn image(&self, col: usize) -> OperatorImage {
+        if let Some((table, onto)) = self.cached {
+            return OperatorImage::from_table(&self.start, col, table, self.sector, onto.states());
+        }
+        let mut image = OperatorImage::default();
+        self.start.column(col, |state, z| {
+            for term in &self.terms {
+                if let Some((dest, amplitude)) = chain(&term.steps, state) {
+                    image.add(dest, term.coef * Complex::from(amplitude) * z);
+                }
+            }
+        });
+        image
+    }
+
+    /// The columns of the `block`, held beside those of the source within
+    /// the peak.
+    ///
+    /// # Errors
+    /// Returns `Error::CapacityExceeded` when they do not fit.
+    fn columns(&mut self, block: &'a BlockBasis) -> Result<BlockColumns<'a>, Error> {
+        self.scratch = self
+            .scratch
+            .checked_add(BlockColumns::bytes(block).ok_or_else(|| uncountable(self.peak))?)
+            .ok_or_else(|| uncountable(self.peak))?;
+        ensure(self.scratch, self.peak)?;
+        BlockColumns::new(block)
+    }
 }
 
 /// Find one block containing the entire image of the source subspace.
@@ -173,168 +496,22 @@ pub(crate) fn jump_of<'a>(
     peak: usize,
     resident: usize,
 ) -> Result<BlockTransition<'a>, Error> {
-    let basis = &blocks[source];
-    let sector = basis.sector();
-    check_sector(space, sector, caller)?;
-    let missing = || {
-        Error::InvalidInput(format!(
-            "{caller}: the block the operator maps the block {source} into is not among the blocks"
-        ))
+    check_sector(space, blocks[source].sector(), caller)?;
+    let jump = Jump {
+        caller,
+        space,
+        blocks,
+        source,
+        expr,
+        peak,
+        resident,
     };
-    if matches!(basis, BlockBasis::Fock(_)) {
-        let (state, count, terms) = match fock_image(space, sector, expr, peak)? {
-            FockImage::Zero => return Ok(BlockTransition::Vanishes),
-            FockImage::Inside => {
-                return Ok(BlockTransition::Within(Action::on_block_within(
-                    space, expr, basis, false, peak, resident, true,
-                )?));
-            }
-            FockImage::Outside {
-                state,
-                count,
-                terms,
-            } => (state, count, terms),
-        };
-        if blocks.iter().all(|b| matches!(b, BlockBasis::Fock(_))) {
-            let (to, target) = blocks
-                .iter()
-                .enumerate()
-                .find(|(_, block)| block.sector().position(state).is_some())
-                .ok_or_else(missing)?;
-            // Only the input tuples coexist with the column scan. Release
-            // the compiled terms and scratch before the CSR conversion.
-            let bounds = csr_bounds(count, target.len(), count.min(sector.len()))
-                .ok_or(uncountable(peak))?;
-            let scan = compilation_bytes(expr, peak)?.2;
-            let fill = scan
-                .checked_add(count * size_of::<(usize, usize, Complex)>())
-                .ok_or(uncountable(peak))?;
-            ensure(bounds.peak.max(fill), peak)?;
-            ensure(bounds.resident, resident)?;
-            #[cfg(test)]
-            note(Stage::Conversion);
-            let mut entries = Vec::with_capacity(count);
-            let mut column = ColumnScan::new(terms.len());
-            for col in 0..sector.len() {
-                // A jump to a disjoint sector cannot leave entries in the source.
-                if !column.scan(sector, &terms, col).is_empty() {
-                    return Err(missing());
-                }
-                for &(_, state, value) in column.outgoing() {
-                    let row = target.sector().position(state).ok_or_else(missing)?;
-                    entries.push((row, col, value));
-                }
-            }
-            drop((column, terms));
-            return Ok(BlockTransition::Leaves {
-                table: Action::Table {
-                    matrix: Csr::from_entries(target.len(), sector.len(), entries),
-                    diagonal: OnceLock::new(),
-                },
-                to,
-            });
-        }
+    if matches!(blocks[source], BlockBasis::Fock(_))
+        && let Some(jump) = jump.fock()?
+    {
+        return Ok(jump);
     }
-
-    let uncovered = || {
-        Error::InvalidInput(format!(
-            "{caller}: the image of block {source} is split across blocks or outside the target blocks"
-        ))
-    };
-    // Scan only the support of each source column. Terms taking different
-    // Fock states outside a parent can cancel in the projected image.
-    let cached = blocks.iter().find_map(|block| {
-        expr.cached_transitions(space, sector, block.sector(), 0.0)
-            .map(|table| (table, block.sector()))
-    });
-    let mut scratch = 0usize;
-    let terms = if cached.is_none() {
-        scratch = compiled_bytes(expr).ok_or(uncountable(peak))?;
-        ensure(scratch, peak)?;
-        compile(space, expr, 0.0)?
-    } else {
-        Vec::new()
-    };
-    let mut columns = |block: &'a BlockBasis| -> Result<BlockColumns<'a>, Error> {
-        scratch = scratch
-            .checked_add(BlockColumns::bytes(block).ok_or(uncountable(peak))?)
-            .ok_or(uncountable(peak))?;
-        ensure(scratch, peak)?;
-        BlockColumns::new(block)
-    };
-    let start = columns(basis)?;
-    let mut chosen: Option<(usize, Option<BlockColumns<'_>>)> = None;
-    let mut entries = Vec::new();
-    let width = basis.len();
-    for col in 0..width {
-        let mut image = if let Some((table, onto)) = cached {
-            Image::from_table(&start, col, table, sector, onto.states())
-        } else {
-            let mut image = Image::default();
-            start.column(col, |state, z| {
-                for term in &terms {
-                    if let Some((dest, amplitude)) = chain(&term.steps, state) {
-                        image.add(dest, term.coef * Complex::from(amplitude) * z);
-                    }
-                }
-            });
-            image
-        };
-        let Some(state) = image.dominant() else {
-            continue;
-        };
-        let part = if let Some((_, target)) = &chosen {
-            image
-                .covered_by(target.as_ref().unwrap_or(&start), LOST)
-                .ok_or_else(uncovered)?
-        } else {
-            let mut found = None;
-            for (to, block) in blocks.iter().enumerate() {
-                if block.sector().position(state).is_none() {
-                    continue;
-                }
-                let target = (to != source).then(|| columns(block)).transpose()?;
-                if let Some(part) = image.covered_by(target.as_ref().unwrap_or(&start), LOST) {
-                    if found.is_some() {
-                        return Err(Error::InvalidInput(format!(
-                            "{caller}: the operator image belongs to more than one block"
-                        )));
-                    }
-                    chosen = Some((to, target));
-                    found = Some(part);
-                }
-            }
-            found.ok_or_else(uncovered)?
-        };
-        let count = entries
-            .len()
-            .checked_add(part.len())
-            .ok_or(uncountable(peak))?;
-        ensure(
-            count.saturating_mul(size_of::<(usize, usize, Complex)>()),
-            peak,
-        )?;
-        ensure(
-            count.saturating_mul(size_of::<usize>() + size_of::<Complex>()),
-            resident,
-        )?;
-        entries.extend(part.into_iter().map(|(row, z)| (row, col, z)));
-    }
-    let Some((to, _)) = chosen else {
-        return Ok(BlockTransition::Vanishes);
-    };
-    let height = blocks[to].len();
-    let bounds =
-        csr_bounds(entries.len(), height, entries.len().min(width)).ok_or(uncountable(peak))?;
-    ensure(bounds.peak.saturating_add(scratch), peak)?;
-    ensure(bounds.resident, resident)?;
-    Ok(BlockTransition::Leaves {
-        table: Action::Table {
-            matrix: Csr::from_entries(height, width, entries),
-            diagonal: OnceLock::new(),
-        },
-        to,
-    })
+    jump.covered()
 }
 
 #[cfg(test)]

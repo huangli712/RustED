@@ -2,43 +2,40 @@
 // Project : RustED (风荷)
 // File    : src/assembly/action.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the action of an operator on the vectors of a Fock block
+// Purpose : the action of an operator on the vectors of a block
 //
 
 use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::sync::OnceLock;
 
 use fir::complex::Complex;
+#[cfg(test)]
 use fir::linalg::DenseMat;
 use fir::sparse::Csr;
 
+use crate::assembly::builder::{build, count_columns, rows_within, table_within};
+use crate::assembly::carried::Carried;
+use crate::assembly::compile::chain;
 use crate::assembly::memory::StorageBounds;
-use crate::assembly::rows::FockRows;
-use crate::blocks::{BlockBasis, ImageBasis, OrbitBasis, OrbitBasis2D, ProjectionRepr, Transform};
+use crate::assembly::rows::{FockRows, ROWS};
+use crate::blocks::PARALLEL_ROWS;
+use crate::blocks::{BlockBasis, Transform, check_block, orbit_coefficient};
+use crate::budget::{DENSE_BUDGET, ensure, uncountable};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space};
 use crate::operators::Expr;
 use crate::sparse::CsrExt;
-
-use crate::assembly::memory::ROWS;
-use crate::blocks::PARALLEL_ROWS;
-use crate::budget::DENSE_BUDGET;
-
-use crate::assembly::builder::{build, compressed, table_under};
-use crate::assembly::projection::compressed_diagonal;
-use crate::blocks::{check_block, orbit_coefficient};
-use crate::budget::{ensure, uncountable};
 
 /// The action of an operator on the vectors of a block: the product of
 /// the block with a vector and the dimension of the block. A Fock block
 /// is applied through its transition table, as a sparse matrix or row
 /// by row from the states of the sector, whatever the allowances hold.
 /// A block projected by the orbits of a translation, of two
-/// translations or by the images of an involution is applied as its
-/// compression `T^dag O T`: the vector
-/// is lifted to the states of the sector, the operator is applied to it
-/// row by row there, and the image is restricted to the block; nothing
-/// dense is generated.
+/// translations, by the images of an involution or by a dense transform
+/// is applied as its compression `T^dag O T`: the vector is lifted to
+/// the states of the sector, the operator is applied to it row by row
+/// there, and the image is restricted to the block; nothing dense is
+/// generated.
 ///
 /// The representations are the same operator up to rounding only: the
 /// sparse matrix sums the entries of a row in the order of their
@@ -61,56 +58,17 @@ pub(crate) enum Action<'a> {
     /// The block applied row by row.
     Rows(FockRows<'a>),
 
-    /// A momentum block of a Fock sector: the orbits the momentum
-    /// holds, the operator compressed into them.
-    Orbits {
+    /// A block projected by the orbits of a translation, of two
+    /// translations, by the images of an involution or by a transform kept
+    /// in its dense form: the operator on the states of the sector,
+    /// compressed into the block through the transform, `T^dag O T`.
+    Compressed {
         /// The operator on the states of the sector.
         fock: FockRows<'a>,
 
-        /// The orbits held, borrowed from the block.
-        basis: &'a OrbitBasis,
-
-        /// The diagonal of the compressed operator, formed on the first
-        /// call.
-        diagonal: OnceLock<Vec<f64>>,
-    },
-
-    /// A momentum block of a Fock sector under two translations: the
-    /// orbits their momentum holds, the operator compressed into them.
-    Orbits2 {
-        /// The operator on the states of the sector.
-        fock: FockRows<'a>,
-
-        /// The orbits held, borrowed from the block.
-        basis: &'a OrbitBasis2D,
-
-        /// The diagonal of the compressed operator, formed on the first
-        /// call.
-        diagonal: OnceLock<Vec<f64>>,
-    },
-
-    /// A parity block of a Fock sector: the images of the involution,
-    /// the operator compressed into its eigenspace.
-    Images {
-        /// The operator on the states of the sector.
-        fock: FockRows<'a>,
-
-        /// The images and their phases, borrowed from the block.
-        basis: &'a ImageBasis,
-
-        /// The diagonal of the compressed operator, formed on the first
-        /// call.
-        diagonal: OnceLock<Vec<f64>>,
-    },
-
-    /// A block projected by a transform kept in its dense form: the
-    /// operator compressed into the block through that transform.
-    Transformed {
-        /// The operator on the states of the sector.
-        fock: FockRows<'a>,
-
-        /// The transform, borrowed from the block.
-        transform: &'a DenseMat,
+        /// The transform of the block, borrowed from it, its rows the
+        /// states of the sector.
+        transform: Transform<'a>,
 
         /// The diagonal of the compressed operator, formed on the first
         /// call.
@@ -188,16 +146,26 @@ impl<'a> Action<'a> {
     /// cost the scan of the columns the rows path makes.
     ///
     /// # Errors
-    /// Returns the errors of `compile` and of `count` when the counts
-    /// are needed.
-    pub(crate) fn table_under(
+    /// Returns the errors of `compile` and of the count of the columns
+    /// when the counts are needed.
+    pub(crate) fn table_within(
         space: &Space,
         expr: &Expr,
         sector: &Sector,
         peak_allowance: usize,
         resident_allowance: usize,
     ) -> Result<bool, Error> {
-        table_under(space, expr, sector, peak_allowance, resident_allowance)
+        table_within(space, expr, sector, peak_allowance, resident_allowance)
+    }
+
+    /// The action through the sparse `matrix` of a block: a table
+    /// between two blocks, or a block assembled elsewhere; its diagonal
+    /// is formed on the first call.
+    pub(super) fn from_csr(matrix: Csr) -> Action<'static> {
+        Action::Table {
+            matrix,
+            diagonal: OnceLock::new(),
+        }
     }
 
     /// The action through the sparse matrix of the dense `matrix`: the
@@ -210,10 +178,7 @@ impl<'a> Action<'a> {
             .flat_map(|r| (0..cols).map(move |c| (r, c, matrix.get(r, c))))
             .filter(|(_, _, value)| *value != Complex::ZERO)
             .collect();
-        Action::Table {
-            matrix: Csr::from_entries(rows, cols, entries),
-            diagonal: OnceLock::new(),
-        }
+        Action::from_csr(Csr::from_entries(rows, cols, entries))
     }
 
     /// Memory the representation holds, in bytes, by the capacity of its
@@ -225,16 +190,9 @@ impl<'a> Action<'a> {
         match self {
             Action::Table { matrix, .. } => matrix.bytes(),
             Action::Rows(rows) => rows.bytes(),
-            Action::Orbits { fock, basis, .. } => fock
-                .bytes()
-                .saturating_add(basis.tables(fock.sector.len()).bytes()),
-            Action::Orbits2 { fock, basis, .. } => fock
-                .bytes()
-                .saturating_add(basis.tables(fock.sector.len()).bytes()),
-            Action::Images { fock, basis, .. } => {
-                fock.bytes().saturating_add(basis.columns_bytes())
-            }
-            Action::Transformed { fock, .. } => fock.bytes(),
+            Action::Compressed {
+                fock, transform, ..
+            } => fock.bytes().saturating_add(transform.lookup_bytes()),
         }
     }
 
@@ -243,10 +201,7 @@ impl<'a> Action<'a> {
         match self {
             Action::Table { matrix, .. } => Transform::Fock(matrix.nrows()),
             Action::Rows(rows) => Transform::Fock(rows.sector.len()),
-            Action::Orbits { fock, basis, .. } => Transform::Orbits(basis, fock.sector.len()),
-            Action::Orbits2 { fock, basis, .. } => Transform::Orbits2(basis, fock.sector.len()),
-            Action::Images { basis, .. } => Transform::Images(basis),
-            Action::Transformed { transform, .. } => Transform::Dense(transform),
+            Action::Compressed { transform, .. } => *transform,
         }
     }
 
@@ -277,68 +232,11 @@ impl<'a> Action<'a> {
                 diagonal.get_or_init(|| (0..matrix.nrows()).map(|r| matrix.get(r, r).re).collect())
             }
             Action::Rows(rows) => rows.diagonal(),
-            Action::Orbits {
-                fock,
-                basis,
-                diagonal,
-            } => diagonal.get_or_init(|| {
-                let tables = basis.tables(fock.sector.len());
-                compressed_diagonal(
-                    fock,
-                    basis.orbits.len(),
-                    |s| tables.orbit_of[s],
-                    |s| orbit_coefficient(basis, tables, s),
-                )
-            }),
-            Action::Orbits2 {
-                fock,
-                basis,
-                diagonal,
-            } => diagonal.get_or_init(|| {
-                let tables = basis.tables(fock.sector.len());
-                compressed_diagonal(
-                    fock,
-                    basis.orbits.len(),
-                    |s| tables.orbit_of[s],
-                    |s| tables.coefficient[s],
-                )
-            }),
-            Action::Images {
-                fock,
-                basis,
-                diagonal,
-            } => diagonal.get_or_init(|| {
-                let columns = basis.columns();
-                compressed_diagonal(
-                    fock,
-                    basis.dimension(),
-                    |s| columns[s],
-                    |s| basis.coefficient(s),
-                )
-            }),
-            Action::Transformed {
+            Action::Compressed {
                 fock,
                 transform,
                 diagonal,
-            } => diagonal.get_or_init(|| {
-                let rows = transform.nrows();
-                let mut column = vec![Complex::ZERO; rows];
-                let mut image = vec![Complex::ZERO; rows];
-                (0..transform.ncols())
-                    .map(|a| {
-                        for (r, out) in column.iter_mut().enumerate() {
-                            *out = transform.get(r, a);
-                        }
-                        for (index, slice) in image.chunks_mut(ROWS).enumerate() {
-                            fock.product(slice, &column, index * ROWS);
-                        }
-                        (0..rows)
-                            .map(|r| transform.get(r, a).conj() * image[r])
-                            .sum::<Complex>()
-                            .re
-                    })
-                    .collect()
-            }),
+            } => diagonal.get_or_init(|| compressed_diagonal(fock, transform)),
         }
     }
 
@@ -367,10 +265,7 @@ impl<'a> Action<'a> {
         match self {
             Action::Table { matrix, .. } => matrix.matvec_shared(x, min_rows),
             Action::Rows(rows) => rows.apply(x, min_rows),
-            Action::Orbits { .. }
-            | Action::Orbits2 { .. }
-            | Action::Images { .. }
-            | Action::Transformed { .. } => {
+            Action::Compressed { .. } => {
                 let lifted = self.lift(x)?;
                 let image = self.image(&lifted, min_rows)?;
                 self.restrict(&image)
@@ -420,13 +315,13 @@ impl<'a> Action<'a> {
         Self::on_block_within(space, expr, basis, check, DENSE_BUDGET, DENSE_BUDGET, true)
     }
 
-    /// `Action::on_block` with the transition-table candidate refused
-    /// when `table` is false: the tests of the spectrum force the rows
-    /// path of a Fock block with it.
+    /// `Action::on_block` with the transition-table candidate taken
+    /// only when `table` is true: the tests of the spectrum force the
+    /// rows path of a Fock block with it.
     ///
     /// # Errors
     /// Returns the errors of `Action::on_block`.
-    pub(crate) fn on_block_as<'b>(
+    pub(crate) fn on_block_with_table<'b>(
         space: &Space,
         expr: &Expr,
         basis: &'b BlockBasis,
@@ -475,10 +370,12 @@ impl<'a> Action<'a> {
             peak: peak_allowance,
             resident: resident_allowance,
         };
-        if !matches!(
-            projection.kind(),
-            ProjectionRepr::Dense(_) | ProjectionRepr::Empty
-        ) {
+        // the transform of the block, borrowed, its rows the states of the
+        // sector; a block without a state is refused by the check above
+        let transform = Transform::of(basis).ok_or_else(|| {
+            Error::InvalidInput("Action::on_block: the block holds no state".to_owned())
+        })?;
+        if !matches!(transform, Transform::Dense(_)) {
             // The lookup tables, then one mark per state for the check.
             let beside = projection
                 .lookup_bytes()
@@ -486,79 +383,17 @@ impl<'a> Action<'a> {
                 .ok_or_else(|| uncountable(peak_allowance))?;
             ensure(beside, peak_allowance)?;
         }
-        match projection.kind() {
-            // a block without a state, which the check above refuses
-            ProjectionRepr::Empty => Err(Error::InvalidInput(
-                "Action::on_block: the block holds no state".to_owned(),
-            )),
-            // every state of the sector is held, and nothing is held
-            // beside the compiled terms: the transform is borrowed
-            ProjectionRepr::Dense(transform) => {
-                let fock = compressed(space, expr, sector, None, check, allowances, 0)?;
-                Ok(Action::Transformed {
-                    fock,
-                    transform,
-                    diagonal: OnceLock::new(),
-                })
-            }
-            ProjectionRepr::Orbits(orbits) => {
-                let tables = orbits.tables(dim);
-                ensure(tables.bytes(), resident_allowance)?;
-                let held: Vec<bool> = tables.orbit_of.iter().map(|&a| a != u32::MAX).collect();
-                let fock = compressed(
-                    space,
-                    expr,
-                    sector,
-                    Some(&held),
-                    check,
-                    allowances,
-                    tables.bytes(),
-                )?;
-                Ok(Action::Orbits {
-                    fock,
-                    basis: orbits,
-                    diagonal: OnceLock::new(),
-                })
-            }
-            ProjectionRepr::Orbits2(orbits) => {
-                let tables = orbits.tables(dim);
-                ensure(tables.bytes(), resident_allowance)?;
-                let held: Vec<bool> = tables.orbit_of.iter().map(|&a| a != u32::MAX).collect();
-                let fock = compressed(
-                    space,
-                    expr,
-                    sector,
-                    Some(&held),
-                    check,
-                    allowances,
-                    tables.bytes(),
-                )?;
-                Ok(Action::Orbits2 {
-                    fock,
-                    basis: orbits,
-                    diagonal: OnceLock::new(),
-                })
-            }
-            ProjectionRepr::Images(images) => {
-                let columns = images.columns();
-                ensure(images.columns_bytes(), resident_allowance)?;
-                let held: Vec<bool> = columns.iter().map(|&a| a != u32::MAX).collect();
-                let fock = compressed(
-                    space,
-                    expr,
-                    sector,
-                    Some(&held),
-                    check,
-                    allowances,
-                    images.columns_bytes(),
-                )?;
-                Ok(Action::Images {
-                    fock,
-                    basis: images,
-                    diagonal: OnceLock::new(),
-                })
-            }
-        }
+        // the lookup tables, built here and kept by the block
+        let lookup = transform.lookup_bytes();
+        ensure(lookup, resident_allowance)?;
+        let held = transform.held();
+        let counted = count_columns(space, expr, sector, allowances.peak, lookup)?;
+        let fock = rows_within(sector, counted, held.as_deref(), check, allowances, lookup)?;
+        Ok(Action::Compressed {
+            fock,
+            transform,
+            diagonal: OnceLock::new(),
+        })
     }
 
     /// The bytes of the two vectors over the states of the sector a
@@ -598,11 +433,7 @@ impl<'a> Action<'a> {
     fn image(&self, u: &[Complex], min_rows: usize) -> Result<Vec<Complex>, Error> {
         match self {
             Action::Table { matrix, .. } => matrix.matvec_shared(u, min_rows),
-            Action::Rows(rows)
-            | Action::Orbits { fock: rows, .. }
-            | Action::Orbits2 { fock: rows, .. }
-            | Action::Images { fock: rows, .. }
-            | Action::Transformed { fock: rows, .. } => rows.apply(u, min_rows),
+            Action::Rows(rows) | Action::Compressed { fock: rows, .. } => rows.apply(u, min_rows),
         }
     }
 
@@ -627,42 +458,116 @@ impl Debug for Action<'_> {
                 write!(f, "Table({} x {})", matrix.nrows(), matrix.ncols())
             }
             Action::Rows(rows) => write!(f, "Rows({} states)", rows.sector.len()),
-            Action::Orbits { fock, basis, .. } => write!(
-                f,
-                "Orbits({} orbits over {} states at the momentum {})",
-                basis.orbits.len(),
-                fock.sector.len(),
-                basis.momentum
-            ),
-            Action::Orbits2 { fock, basis, .. } => write!(
-                f,
-                "Orbits2({} orbits over {} states at the momentum ({}, {}))",
-                basis.orbits.len(),
-                fock.sector.len(),
-                basis.kx,
-                basis.ky
-            ),
-            Action::Images { fock, basis, .. } => write!(
-                f,
-                "Images({} columns over {} states of the parity {:?})",
-                basis.dimension(),
-                fock.sector.len(),
-                basis.parity
-            ),
-            Action::Transformed {
-                fock, transform, ..
-            } => write!(
-                f,
-                "Transformed({} columns over {} states)",
-                transform.ncols(),
-                fock.sector.len()
-            ),
+            Action::Compressed { transform, .. } => Debug::fmt(transform, f),
         }
     }
 }
 
+/// The diagonal of the operator compressed into a block through the
+/// `transform`: for a structured projection one pass of the row
+/// collection over the states held, for a dense transform a collection of
+/// the rows for every column, for a Fock block the diagonal of the
+/// operator itself.
+fn compressed_diagonal(fock: &FockRows<'_>, transform: &Transform<'_>) -> Vec<f64> {
+    match transform {
+        Transform::Fock(_) => fock.diagonal().to_vec(),
+        Transform::Orbits(basis, rows) => {
+            let tables = basis.tables(*rows);
+            structured_diagonal(
+                fock,
+                basis.orbits.len(),
+                |s| tables.orbit_of[s],
+                |s| orbit_coefficient(basis, tables, s),
+            )
+        }
+        Transform::Orbits2(basis, rows) => {
+            let tables = basis.tables(*rows);
+            structured_diagonal(
+                fock,
+                basis.orbits.len(),
+                |s| tables.orbit_of[s],
+                |s| tables.coefficient[s],
+            )
+        }
+        Transform::Images(basis) => {
+            let columns = basis.columns();
+            structured_diagonal(
+                fock,
+                basis.dimension(),
+                |s| columns[s],
+                |s| basis.coefficient(s),
+            )
+        }
+        Transform::Dense(transform) => {
+            let rows = transform.nrows();
+            let mut column = vec![Complex::ZERO; rows];
+            let mut image = vec![Complex::ZERO; rows];
+            (0..transform.ncols())
+                .map(|a| {
+                    for (r, out) in column.iter_mut().enumerate() {
+                        *out = transform.get(r, a);
+                    }
+                    for (index, slice) in image.chunks_mut(ROWS).enumerate() {
+                        fock.product(slice, &column, index * ROWS);
+                    }
+                    (0..rows)
+                        .map(|r| transform.get(r, a).conj() * image[r])
+                        .sum::<Complex>()
+                        .re
+                })
+                .collect()
+        }
+    }
+}
+
+/// The diagonal of the operator compressed into a structured block: one
+/// pass of the row collection over the states held. For a row `r'` the
+/// terms of the adjoint are applied to its state, and a term landing on
+/// the column state `r` with the coefficient `a_r` gives `O[r', r] =
+/// conj(a_r)` as in the product; the element of the diagonal of the
+/// column is `Re(conj(c_r') conj(a_r) c_r)`, `c` the coefficients of the
+/// lift. The conjugate goes with the coefficient of the row, not with the
+/// one of the landing state: otherwise a momentum block of a complex
+/// phase gets the transpose of the operator.
+fn structured_diagonal(
+    fock: &FockRows<'_>,
+    count: usize,
+    column: impl Fn(usize) -> u32,
+    coefficient: impl Fn(usize) -> Complex,
+) -> Vec<f64> {
+    let sector = fock.sector;
+    let mut diagonal = vec![0.0f64; count];
+    for row in 0..sector.len() {
+        let a = column(row);
+        if a == u32::MAX {
+            continue;
+        }
+        let lifted = coefficient(row).conj();
+        let state = sector.state(row);
+        let mut sum = Carried::default();
+        for term in &fock.adjoint {
+            let Some((target, amplitude)) = chain(&term.steps, state) else {
+                continue;
+            };
+            let other = if target == state {
+                Some(row)
+            } else {
+                sector.position(target)
+            };
+            if let Some(other) = other
+                && column(other) == a
+            {
+                let value = term.coef * Complex::from(amplitude);
+                sum.add(lifted * value.conj() * coefficient(other));
+            }
+        }
+        diagonal[a as usize] += sum.value().re;
+    }
+    diagonal
+}
+
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     use std::time::Instant;
@@ -672,78 +577,26 @@ mod tests {
 
     use fir::sys::peak_rss_kib;
 
-    use crate::assembly::column::ColumnScan;
     use crate::blocks::{Parity, Projection, ProjectionRepr};
     use crate::hilbert::{Charge, Factor, FactorId, Spin};
     use crate::models::Heisenberg;
     use crate::operators::{Elem, Term};
     use crate::symmetry::Z2;
     use crate::symmetry::{DihedralGroup, SymmetryMethod, Translation};
-    use crate::testing::Allocations;
 
     use crate::assembly::builder::build;
-    use crate::assembly::compile::{chain, compile};
-    use crate::assembly::memory::{compiled_bytes, csr_bounds, scan_bounds};
-    use crate::assembly::memory::{table_bounds, workspace_bytes};
+    use crate::assembly::compile::chain;
     use crate::assembly::to_dense;
     use crate::models::{heisenberg_model, hubbard_chain, hubbard_cluster};
     use crate::operators::hermitian_pair;
     use crate::symmetry::build_blocks;
-    use crate::testing::{allocations, forget_allocations};
     use crate::vector::orthogonalize;
 
-    use crate::testing::{fock_blocks, hubbard, hubbard_ring, spin_exchange, structured};
+    use crate::testing::{hubbard, hubbard_ring, spin_exchange, structured};
     use crate::testing::{ring_current, ring_particle_hole, ring_symmetries, ring_translation};
 
-    /// The bounds of the table of the Hamiltonian on the two-particle
-    /// sector of the 4-site chain: before any scan, and from the counts
-    /// of a scan of the compiled terms; with the bytes of the compiled
-    /// terms and of one workspace.
-    struct Sizing {
-        /// Bounds before any scan.
-        early: StorageBounds,
-
-        /// Bounds from the counts.
-        counted: StorageBounds,
-
-        /// Bytes of the compiled terms.
-        terms: usize,
-
-        /// Bytes of one workspace.
-        workspace: usize,
-    }
-
-    /// The sizing of the Hamiltonian on the two-particle sector of the
-    /// 4-site chain.
-    fn sizing() -> Sizing {
-        let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
-        let dim = sector.len();
-        let terms = compile(&space, &h, 0.0).expect("compiled");
-        let mut column = ColumnScan::new(h.terms().len());
-        let counts = column.count(&sector, &terms).expect("counted");
-        Sizing {
-            early: scan_bounds(dim, h.terms().len()).expect("bounds"),
-            counted: table_bounds(counts.inside, counts.outside, counts.entries, dim)
-                .expect("bounds"),
-            terms: compiled_bytes(&h).expect("bytes"),
-            workspace: workspace_bytes(h.terms().len()).expect("bytes"),
-        }
-    }
-
-    /// The allocations of a table built after a scan of the compiled
-    /// terms.
-    fn counted_table() -> Allocations {
-        Allocations {
-            conversions: 1,
-            compilations: 1,
-            workspaces: 1,
-            adjoints: 0,
-        }
-    }
-
     /// The one-way hopping `c^dag_a c_b`.
-    fn hopping(a: usize, b: usize) -> Expr {
+    pub(in crate::assembly) fn hopping(a: usize, b: usize) -> Expr {
         Expr::new(
             Complex::ONE,
             vec![
@@ -754,29 +607,19 @@ mod tests {
     }
 
     /// The particle-number sector of two particles of the 4-site chain.
-    fn sector_of_two(space: &Space) -> Sector {
+    pub(in crate::assembly) fn sector_of_two(space: &Space) -> Sector {
         Sector::new(space, &[Charge::NFermion(2)]).expect("sector")
     }
 
-    /// The allocations started on this thread.
-    fn allocated() -> Allocations {
-        allocations()
-    }
-
-    /// Forget the allocations started so far.
-    fn reset() {
-        forget_allocations();
-    }
-
     /// A pseudo-random vector of `dim` elements from the `seed`.
-    fn random(dim: usize, seed: u64) -> Vec<Complex> {
+    pub(in crate::assembly) fn random(dim: usize, seed: u64) -> Vec<Complex> {
         let mut noise = Xorshift64::new(seed);
         (0..dim).map(|_| noise.rand_complex(1.0)).collect()
     }
 
     /// The dense block of `expr` on the `sector`, from its transition
     /// table.
-    fn dense(space: &Space, expr: &Expr, sector: &Sector) -> DenseMat {
+    pub(in crate::assembly) fn dense(space: &Space, expr: &Expr, sector: &Sector) -> DenseMat {
         to_dense(
             &expr.transitions(space, sector, sector, 0.0).expect("table"),
             sector.len(),
@@ -785,7 +628,7 @@ mod tests {
     }
 
     /// The product of the dense `block` with `x`.
-    fn product(block: &DenseMat, x: &[Complex]) -> Vec<Complex> {
+    pub(in crate::assembly) fn product(block: &DenseMat, x: &[Complex]) -> Vec<Complex> {
         (0..block.nrows())
             .map(|row| {
                 (0..block.ncols())
@@ -797,7 +640,7 @@ mod tests {
 
     /// Assert `y` is the `expected` product up to the rounding of the
     /// summation: every difference within `1e-13 (1 + |y|_inf)`.
-    fn assert_close(y: &[Complex], expected: &[Complex]) {
+    pub(in crate::assembly) fn assert_close(y: &[Complex], expected: &[Complex]) {
         assert_eq!(y.len(), expected.len());
         let scale: f64 = 1.0 + y.iter().map(|z| z.abs()).fold(0.0, f64::max);
         for (a, b) in y.iter().zip(expected) {
@@ -807,7 +650,12 @@ mod tests {
 
     /// Both representations of the Hermitian `expr` on the `sector`
     /// multiply a pseudo-random vector as the dense block does.
-    fn assert_agree(space: &Space, expr: &Expr, sector: &Sector, seed: u64) {
+    pub(in crate::assembly) fn assert_agree(
+        space: &Space,
+        expr: &Expr,
+        sector: &Sector,
+        seed: u64,
+    ) {
         let x = random(sector.len(), seed);
         let expected = product(&dense(space, expr, sector), &x);
         for table in [true, false] {
@@ -820,7 +668,7 @@ mod tests {
 
     /// Two fermions of opposite spins, a boson with at most one boson
     /// and a spin `1/2`: the space and the identifiers of its factors.
-    fn mixed() -> (Space, [FactorId; 4]) {
+    pub(in crate::assembly) fn mixed() -> (Space, [FactorId; 4]) {
         let ids = [0, 1, 2, 3].map(FactorId::new);
         let space = Space::new(vec![
             Factor::Fermion {
@@ -847,7 +695,7 @@ mod tests {
     /// A Hermitian operator on the mixed space: spin flips, a boson
     /// annihilated with a fermion moved, number and spin projections,
     /// projectors, complex coefficients.
-    fn mixed_operator(ids: &[FactorId; 4]) -> Expr {
+    pub(in crate::assembly) fn mixed_operator(ids: &[FactorId; 4]) -> Expr {
         let [f, g, b, s] = *ids;
         hermitian_pair(
             &[Elem::Create(f), Elem::Annihilate(g)],
@@ -881,16 +729,7 @@ mod tests {
             panic!("a projected block");
         };
         let action = Action::on_block(space, expr, block, true).expect("action");
-        assert!(
-            matches!(
-                action,
-                Action::Orbits { .. }
-                    | Action::Orbits2 { .. }
-                    | Action::Images { .. }
-                    | Action::Transformed { .. }
-            ),
-            "{action:?}"
-        );
+        assert!(matches!(action, Action::Compressed { .. }), "{action:?}");
         let dim = action.dim();
         let reference = block.clone();
         let matrix = expr
@@ -938,37 +777,6 @@ mod tests {
         }
     }
 
-    /// A non-finite coefficient, an operator outside the space and one
-    /// on the wrong kind of factor are refused by both representations
-    /// without a panic; the rows path refuses a vector of another length.
-    #[test]
-    fn invalid_expressions_are_refused_by_both_representations() {
-        let (space, ids) = mixed();
-        let all = Sector::new(&space, &[]).expect("sector");
-        for expr in [
-            Expr::new(Complex::new(f64::NAN, 0.0), vec![Elem::Number(ids[0])]),
-            Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(9))]),
-            Expr::new(Complex::ONE, vec![Elem::Splus(ids[2])]),
-        ] {
-            for table in [true, false] {
-                let err = build(&space, &expr, &all, true, DENSE_BUDGET, DENSE_BUDGET, table)
-                    .expect_err("refused");
-                assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
-            }
-        }
-        let rows = build(
-            &space,
-            &mixed_operator(&ids),
-            &all,
-            true,
-            DENSE_BUDGET,
-            DENSE_BUDGET,
-            false,
-        )
-        .expect("rows");
-        assert!(matches!(rows.apply(&[]), Err(Error::InvalidInput(_))));
-    }
-
     /// The product of both constructors on a particle-number sector of
     /// the 4-site chain is the product of the dense matrix of the block
     /// with the vector, bit for bit.
@@ -994,20 +802,6 @@ mod tests {
                 .collect();
             assert_eq!(action.apply(&x).expect("apply"), product);
         }
-    }
-
-    /// A non-Hermitian operator, the one-way hopping, is refused by
-    /// `hermitian` and taken by `general`.
-    #[test]
-    fn hermitian_refuses_what_general_takes() {
-        let (space, _) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
-        let one_way = hopping(0, 1);
-        assert!(matches!(
-            Action::hermitian(&space, &one_way, &sector),
-            Err(Error::HermiticityViolation { .. })
-        ));
-        assert!(Action::general(&space, &one_way, &sector).is_ok());
     }
 
     /// An operator that leaves the sector is refused by both
@@ -1053,234 +847,6 @@ mod tests {
         }
     }
 
-    /// A single-direction hopping and a diagonal term with an imaginary
-    /// part are refused by both representations, the violation and the
-    /// tolerance the same up to rounding.
-    #[test]
-    fn a_non_hermitian_block_is_refused_by_both_representations() {
-        let (space, _) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
-        let imaginary = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))])
-            + Expr::new(Complex::I, vec![Elem::Number(FactorId::new(1))]);
-        for expr in [hopping(0, 1), imaginary] {
-            let refusal = |table| match build(
-                &space,
-                &expr,
-                &sector,
-                true,
-                DENSE_BUDGET,
-                DENSE_BUDGET,
-                table,
-            ) {
-                Err(Error::HermiticityViolation {
-                    violation,
-                    tolerance,
-                }) => (violation, tolerance),
-                other => panic!("{other:?}"),
-            };
-            let (first, first_tolerance) = refusal(true);
-            let (second, second_tolerance) = refusal(false);
-            assert!((first - second).abs() <= 1e-9 * first.abs());
-            assert!((first_tolerance - second_tolerance).abs() <= 1e-9 * first_tolerance.abs());
-        }
-    }
-
-    /// An operator that leaves the sector is refused with the message of
-    /// `Expr::transitions` by both representations; two leaks that cancel
-    /// are not, and the rows path gives the zero vector.
-    #[test]
-    fn a_leak_is_refused_and_a_cancelled_one_is_not() {
-        let (space, _) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
-        let lifting = Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(0))]);
-        for table in [true, false] {
-            let err = build(
-                &space,
-                &lifting,
-                &sector,
-                true,
-                DENSE_BUDGET,
-                DENSE_BUDGET,
-                table,
-            )
-            .expect_err("a leak");
-            assert!(
-                matches!(
-                    &err,
-                    Error::InvalidInput(message)
-                        if message.starts_with("Expr::transitions: a term maps column")
-                ),
-                "{err:?}"
-            );
-        }
-        let cancelled = lifting.clone() + lifting.scale(Complex::from(-1.0));
-        let x = random(sector.len(), 0x2468);
-        for table in [true, false] {
-            let action = build(
-                &space,
-                &cancelled,
-                &sector,
-                true,
-                DENSE_BUDGET,
-                DENSE_BUDGET,
-                table,
-            )
-            .expect("no leak");
-            assert!(
-                action
-                    .apply(&x)
-                    .expect("apply")
-                    .iter()
-                    .all(|z| *z == Complex::ZERO)
-            );
-        }
-    }
-
-    /// A cached table is borrowed and converted when its conversion fits
-    /// both allowances, its product that of the table bit for bit. The
-    /// compiled terms of a cached expression outweigh its sparse matrix
-    /// many times: one byte short of the peak bound the rows path is
-    /// refused before the compilation, one byte short of the resident
-    /// bound before the adjoint, and the conversion is never started.
-    /// Forced, the rows path of the cached expression is its table up to
-    /// rounding.
-    #[test]
-    fn a_cached_table_is_converted_only_when_its_conversion_fits() {
-        let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
-        let dim = sector.len();
-        let expr =
-            Expr::from_dense_matrix(&space, &sector, &dense(&space, &h, &sector)).expect("cached");
-        let cached = expr
-            .cached_transitions(&space, &sector, &sector, 0.0)
-            .expect("cached");
-        let bounds = csr_bounds(cached.len(), dim, cached.len().min(dim)).expect("bounds");
-        let matrix = cached.to_csr(dim, dim);
-        let x = random(dim, 0x1357);
-        let expected = matrix.mat_vec(&x);
-        let terms = compiled_bytes(&expr).expect("bytes");
-        let workspace = workspace_bytes(expr.terms().len()).expect("bytes");
-
-        reset();
-        let action = build(
-            &space,
-            &expr,
-            &sector,
-            true,
-            DENSE_BUDGET,
-            DENSE_BUDGET,
-            true,
-        )
-        .expect("table");
-        assert!(matches!(action, Action::Table { .. }));
-        assert_eq!(
-            allocated(),
-            Allocations {
-                conversions: 1,
-                ..Allocations::default()
-            }
-        );
-        assert_eq!(action.apply(&x).expect("apply"), expected);
-
-        reset();
-        let err = build(
-            &space,
-            &expr,
-            &sector,
-            true,
-            bounds.peak - 1,
-            DENSE_BUDGET,
-            true,
-        )
-        .expect_err("refused");
-        assert_eq!(
-            err,
-            Error::CapacityExceeded {
-                requested: terms + workspace,
-                limit: bounds.peak - 1
-            }
-        );
-        assert_eq!(allocated(), Allocations::default());
-        reset();
-        let err = build(
-            &space,
-            &expr,
-            &sector,
-            true,
-            DENSE_BUDGET,
-            bounds.resident - 1,
-            true,
-        )
-        .expect_err("refused");
-        assert_eq!(
-            err,
-            Error::CapacityExceeded {
-                requested: terms,
-                limit: bounds.resident - 1
-            }
-        );
-        assert_eq!(
-            allocated(),
-            Allocations {
-                compilations: 1,
-                workspaces: 1,
-                ..Allocations::default()
-            }
-        );
-
-        let rows = build(
-            &space,
-            &expr,
-            &sector,
-            true,
-            DENSE_BUDGET,
-            DENSE_BUDGET,
-            false,
-        )
-        .expect("rows");
-        assert!(matches!(rows, Action::Rows(_)));
-        assert_close(&rows.apply(&x).expect("apply"), &expected);
-    }
-
-    /// One byte short of either bound of the table before the scan, that
-    /// candidate is skipped for the table built from the counts; one byte
-    /// short of either bound of the counted table, nothing is converted
-    /// and the rows path is taken.
-    #[test]
-    fn a_candidate_one_byte_short_is_skipped() {
-        let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
-        let sizing = sizing();
-        for (peak, resident) in [
-            (sizing.early.peak - 1, DENSE_BUDGET),
-            (DENSE_BUDGET, sizing.early.resident - 1),
-        ] {
-            reset();
-            let action = build(&space, &h, &sector, true, peak, resident, true).expect("table");
-            assert!(matches!(action, Action::Table { .. }));
-            assert_eq!(allocated(), counted_table());
-        }
-        for (peak, resident) in [
-            (sizing.counted.peak - 1, DENSE_BUDGET),
-            (DENSE_BUDGET, sizing.counted.resident - 1),
-        ] {
-            reset();
-            let action = build(&space, &h, &sector, true, peak, resident, true).expect("rows");
-            assert!(matches!(action, Action::Rows(_)));
-            // the workspaces of the check are those the allowance left
-            let allocated = allocated();
-            assert_eq!(
-                (
-                    allocated.conversions,
-                    allocated.compilations,
-                    allocated.adjoints
-                ),
-                (0, 1, 1)
-            );
-            assert!(allocated.workspaces >= 2);
-        }
-    }
-
     /// A block without a state is refused.
     #[test]
     fn a_block_without_a_state_is_refused() {
@@ -1298,184 +864,6 @@ mod tests {
             Ok(_) => panic!("the empty block was expected to be refused"),
             Err(other) => panic!("the empty block was expected to be refused, got {other:?}"),
         }
-    }
-
-    /// On every particle-number sector of the 4-site chain the rows path
-    /// and the transition table multiply a pseudo-random vector alike,
-    /// and as the dense block does.
-    #[test]
-    fn the_rows_path_and_the_table_agree_on_every_particle_sector() {
-        let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
-        for (seed, basis) in fock_blocks(&space).into_iter().enumerate() {
-            let sector = basis.sector();
-            if !sector.is_empty() {
-                assert_agree(&space, &h, sector, 0x9E37_79B9_7F4A_7C15 ^ seed as u64);
-            }
-        }
-    }
-
-    /// On the mixed space the rows path and the transition table agree
-    /// with the dense block: the steps of every kind are applied.
-    #[test]
-    fn the_rows_path_and_the_table_agree_on_a_mixed_space() {
-        let (space, ids) = mixed();
-        let all = Sector::new(&space, &[]).expect("sector");
-        assert_agree(&space, &mixed_operator(&ids), &all, 0x1234_5678_9ABC_DEF0);
-    }
-
-    /// The rows path needs the compiled terms and one workspace at its
-    /// peak, then the compiled terms resident and twice their bytes at
-    /// the peak while the adjoint is built, and for the Hermiticity check
-    /// as many workspaces as fit, one at least: exactly enough is enough,
-    /// one byte short is `CapacityExceeded` with the bound that failed,
-    /// before the allocation of that stage.
-    #[test]
-    fn the_rows_path_is_admitted_stage_by_stage() {
-        let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
-        let sizing = sizing();
-        let (terms, workspace) = (sizing.terms, sizing.workspace);
-        let refused = |expr: &Expr,
-                       peak: usize,
-                       resident: usize,
-                       check: bool,
-                       requested: usize,
-                       limit: usize| {
-            reset();
-            let err =
-                build(&space, expr, &sector, check, peak, resident, false).expect_err("refused");
-            assert_eq!(err, Error::CapacityExceeded { requested, limit });
-        };
-        let taken = |expr: &Expr, peak: usize, resident: usize, check: bool| {
-            reset();
-            let action = build(&space, expr, &sector, check, peak, resident, false).expect("rows");
-            assert!(matches!(action, Action::Rows(_)));
-            allocated()
-        };
-
-        // the compiled terms and the workspace of the count: nothing is
-        // started one byte short
-        taken(&h, terms + workspace, DENSE_BUDGET, false);
-        refused(
-            &h,
-            terms + workspace - 1,
-            DENSE_BUDGET,
-            false,
-            terms + workspace,
-            terms + workspace - 1,
-        );
-        assert_eq!(allocated(), Allocations::default());
-
-        // the compiled terms resident: no adjoint is started one byte short
-        taken(&h, DENSE_BUDGET, terms, false);
-        refused(&h, DENSE_BUDGET, terms - 1, false, terms, terms - 1);
-        assert_eq!(
-            allocated(),
-            Allocations {
-                compilations: 1,
-                workspaces: 1,
-                ..Allocations::default()
-            }
-        );
-
-        // the adjoint beside the terms: a term of twelve operators, whose
-        // compiled bytes exceed its workspace
-        let long = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0)); 12]);
-        let bytes = compiled_bytes(&long).expect("bytes");
-        assert!(bytes > workspace_bytes(1).expect("bytes"));
-        taken(&long, 2 * bytes, DENSE_BUDGET, false);
-        refused(
-            &long,
-            2 * bytes - 1,
-            DENSE_BUDGET,
-            false,
-            2 * bytes,
-            2 * bytes - 1,
-        );
-
-        // the check: one workspace beside the terms at least, then as
-        // many as fit
-        taken(&h, terms + workspace, DENSE_BUDGET, true);
-        refused(
-            &h,
-            terms + workspace - 1,
-            DENSE_BUDGET,
-            true,
-            terms + workspace,
-            terms + workspace - 1,
-        );
-        assert_eq!(
-            taken(&h, terms + 2 * workspace - 1, DENSE_BUDGET, true).workspaces,
-            2
-        );
-        #[cfg(feature = "parallel")]
-        let expected_threads = fir::parallel::available_threads();
-        #[cfg(not(feature = "parallel"))]
-        let expected_threads = 1usize;
-        let expected = 1 + expected_threads.min(2);
-        assert_eq!(
-            taken(&h, terms + 2 * workspace, DENSE_BUDGET, true).workspaces,
-            expected
-        );
-
-        // a byte is never enough for a non-empty expression
-        refused(&h, 1, DENSE_BUDGET, false, terms + workspace, 1);
-        refused(&h, DENSE_BUDGET, 1, false, terms, 1);
-    }
-    /// The rows path sums the terms of a row in the order of the
-    /// expression, the sparse matrix in the order of the columns: a row
-    /// that receives `+1e16`, `-1e16` and `+1` in this order from the
-    /// columns `0`, `2` and `1` gives 1 by the rows path and 0 by the
-    /// sparse matrix. Only the sparse matrix is the transition table bit
-    /// for bit.
-    #[test]
-    fn the_rows_path_sums_in_the_order_of_the_terms() {
-        let ids: Vec<FactorId> = (0..4).map(FactorId::new).collect();
-        let space = Space::new(
-            ids.iter()
-                .map(|id| Factor::Fermion {
-                    site: id.index(),
-                    orbital: 0,
-                    spin: Spin::Up,
-                })
-                .collect(),
-        )
-        .expect("Space::new");
-        let sector = Sector::new(&space, &[Charge::NFermion(1)]).expect("sector");
-        let hop = |coef: f64, from: usize| {
-            Term::new(
-                Complex::from(coef),
-                vec![Elem::Create(ids[3]), Elem::Annihilate(ids[from])],
-            )
-        };
-        // the row |1000> receives from the columns |0001>, |0100> and |0010>
-        let forward = [hop(1e16, 0), hop(-1e16, 2), hop(1.0, 1)];
-        let mut terms = forward.to_vec();
-        terms.extend(forward.iter().map(Term::dagger));
-        let expr = Expr::from_terms(terms);
-        let x = vec![Complex::ONE; 4];
-        let rows = build(
-            &space,
-            &expr,
-            &sector,
-            true,
-            DENSE_BUDGET,
-            DENSE_BUDGET,
-            false,
-        )
-        .expect("rows");
-        assert_eq!(rows.apply(&x).expect("apply")[3], Complex::ONE);
-        let table = build(
-            &space,
-            &expr,
-            &sector,
-            true,
-            DENSE_BUDGET,
-            DENSE_BUDGET,
-            true,
-        )
-        .expect("table");
-        assert_eq!(table.apply(&x).expect("apply")[3], Complex::ZERO);
     }
 
     /// The product of the sparse matrix shared among the threads is the
@@ -2026,50 +1414,6 @@ mod tests {
         }
     }
 
-    /// With ample allowances the transition table is built before any
-    /// scan: nothing is compiled.
-    #[test]
-    fn the_table_is_built_before_any_scan_when_its_bounds_fit() {
-        let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
-        reset();
-        let action =
-            build(&space, &h, &sector, true, DENSE_BUDGET, DENSE_BUDGET, true).expect("table");
-        assert!(matches!(action, Action::Table { .. }));
-        assert_eq!(
-            allocated(),
-            Allocations {
-                conversions: 1,
-                ..Allocations::default()
-            }
-        );
-    }
-
-    /// When the bounds before the scan are too large but those of the
-    /// counts fit, the table is built after a scan of the compiled terms:
-    /// one compilation, one workspace, one conversion.
-    #[test]
-    fn the_table_is_built_from_the_counts_of_a_scan() {
-        let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
-        let sector = sector_of_two(&space);
-        let sizing = sizing();
-        assert!(sizing.counted.peak < sizing.early.peak);
-        assert!(sizing.counted.resident < sizing.early.resident);
-        reset();
-        let action = build(
-            &space,
-            &h,
-            &sector,
-            true,
-            sizing.counted.peak,
-            sizing.counted.resident,
-            true,
-        )
-        .expect("table");
-        assert!(matches!(action, Action::Table { .. }));
-        assert_eq!(allocated(), counted_table());
-    }
-
     /// Hermitian, the check is on the states the block holds, more than
     /// on the compression: on the parity blocks of the particle-hole
     /// transformation at half filling, `c^dag_0 c_1 + c^dag_1 c_0 +
@@ -2138,7 +1482,13 @@ mod tests {
         // through another path, the product equal up to the rounding
         let dense = BlockBasis::Projected(Projection::identity(two.clone()));
         let transformed = Action::on_block(space, h, &dense, true).expect("transformed");
-        assert!(matches!(transformed, Action::Transformed { .. }));
+        assert!(matches!(
+            transformed,
+            Action::Compressed {
+                transform: Transform::Dense(_),
+                ..
+            }
+        ));
         let rows =
             Action::within(space, h, &two, true, DENSE_BUDGET, DENSE_BUDGET, false).expect("rows");
         let x = random(two.len(), 0x1357);
@@ -2228,116 +1578,6 @@ mod tests {
                 check_compressed(space, &current, block, seed);
             }
         }
-    }
-
-    /// A hopping with a phase and one with purely imaginary matrix
-    /// elements are applied alike by both representations and as the
-    /// dense block: the conjugate is taken of the coefficient times the
-    /// amplitude. Without the check, a purely imaginary diagonal term and
-    /// a one-way hopping too.
-    #[test]
-    fn the_conjugate_is_taken_of_the_coefficient_times_the_amplitude() {
-        let model = hubbard_chain(4, 1.0, 4.0, 2.0).expect("chain");
-        let (a, b) = (model.mode(0, Spin::Up), model.mode(1, Spin::Up));
-        let hop = |coef_a: Complex, coef_b: Complex| {
-            Expr::new(coef_a, vec![Elem::Create(a), Elem::Annihilate(b)])
-                + Expr::new(coef_b, vec![Elem::Create(b), Elem::Annihilate(a)])
-        };
-        let sector =
-            Sector::new(&model.space, &[Charge::NUp(2), Charge::NDown(2)]).expect("sector");
-        let phase = hop(
-            Complex::from_polar(1.0, 0.7),
-            Complex::from_polar(1.0, -0.7),
-        );
-        let imaginary = hop(Complex::I, -Complex::I);
-        assert_agree(&model.space, &phase, &sector, 0xABCD);
-        assert_agree(&model.space, &imaginary, &sector, 0x1234);
-
-        let x = random(sector.len(), 0x5678);
-        for expr in [
-            Expr::new(Complex::I, vec![Elem::Number(a)]),
-            Expr::new(Complex::ONE, vec![Elem::Create(a), Elem::Annihilate(b)]),
-        ] {
-            let expected = product(&dense(&model.space, &expr, &sector), &x);
-            for table in [true, false] {
-                let action = build(
-                    &model.space,
-                    &expr,
-                    &sector,
-                    false,
-                    DENSE_BUDGET,
-                    DENSE_BUDGET,
-                    table,
-                )
-                .expect("action");
-                assert_close(&action.apply(&x).expect("apply"), &expected);
-            }
-        }
-    }
-
-    /// `Action::table_under` is the decision of `build`: for the
-    /// Hamiltonian of the 4-site chain, its number operator, a current
-    /// of imaginary matrix elements and the Hamiltonian kept as a dense
-    /// matrix with its table computed already, on every particle-number
-    /// sector, under peak allowances from nothing to the dense budget
-    /// and four resident allowances, the answer of `table_under` is
-    /// whether `build` keeps the transition table under the same
-    /// allowances; a construction refused for want of room keeps none.
-    #[test]
-    fn table_under_is_the_decision_of_build() {
-        let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
-        let model = hubbard_chain(4, 1.0, 4.0, 2.0).expect("model");
-        let current = ring_current(&model, 4, Spin::Up);
-        let number = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
-        let peaks = [
-            0usize,
-            1,
-            16,
-            64,
-            256,
-            1024,
-            4096,
-            16384,
-            65536,
-            262_144,
-            1 << 20,
-            1 << 22,
-            1 << 24,
-            DENSE_BUDGET,
-        ];
-        let residents = [0usize, 1024, 1 << 20, DENSE_BUDGET];
-        let (mut kept, mut refused) = (0usize, 0usize);
-        for (n, basis) in fock_blocks(&space).into_iter().enumerate() {
-            let BlockBasis::Fock(sector) = &basis else {
-                continue;
-            };
-            let dense = h.assemble(&space, sector, sector, 0.0).expect("dense");
-            let cached = Expr::from_dense_matrix(&space, sector, &dense).expect("cached");
-            for expr in [&h, &number, &current, &cached] {
-                for peak in peaks {
-                    for resident in residents {
-                        let under = Action::table_under(&space, expr, sector, peak, resident)
-                            .expect("under");
-                        let built = match build(&space, expr, sector, true, peak, resident, true) {
-                            Ok(action) => {
-                                kept += usize::from(matches!(action, Action::Table { .. }));
-                                matches!(action, Action::Table { .. })
-                            }
-                            Err(Error::CapacityExceeded { .. }) => {
-                                refused += 1;
-                                false
-                            }
-                            other => panic!("{other:?}"),
-                        };
-                        assert_eq!(
-                            under, built,
-                            "the sector {n}, the peak {peak}, the resident {resident}"
-                        );
-                    }
-                }
-            }
-        }
-        assert!(kept > 0 && refused > 0, "{kept} kept, {refused} refused");
     }
 
     /// Odd particle numbers give the antiperiodic momenta and the short

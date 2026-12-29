@@ -7,21 +7,19 @@
 
 use std::sync::OnceLock;
 
-use std::mem::size_of;
-
 use fir::complex::Complex;
-
 #[cfg(feature = "parallel")]
 use fir::parallel::{available_threads, for_chunks_of};
 
-use crate::assembly::compile::{Compiled, Step};
-use crate::assembly::transitions::Carried;
+use crate::assembly::carried::Carried;
+use crate::assembly::compile::chain;
+use crate::assembly::compile::{CompiledTerm, Step};
 use crate::error::Error;
 use crate::hilbert::Sector;
 
-use crate::assembly::memory::ROWS;
-
-use crate::assembly::compile::chain;
+/// Rows of one task of the product: the rows are handed to the threads
+/// in slices of this many, the sum of a row is never split.
+pub(super) const ROWS: usize = 4096;
 
 /// An operator applied row by row on the Fock states of a `sector`: the
 /// adjoint of the operator compiled, applied to the state of every row.
@@ -36,7 +34,7 @@ pub(crate) struct FockRows<'a> {
     pub(super) sector: &'a Sector,
 
     /// The adjoint of the operator at the time `0.0`.
-    pub(super) adjoint: Vec<Compiled>,
+    pub(super) adjoint: Vec<CompiledTerm>,
 
     /// The diagonal of the operator, formed on the first call.
     pub(super) diagonal: OnceLock<Vec<f64>>,
@@ -46,7 +44,7 @@ impl FockRows<'_> {
     /// Memory of the compiled adjoint, in bytes, by the capacity of its
     /// allocations.
     pub(super) fn bytes(&self) -> usize {
-        self.adjoint.capacity() * size_of::<Compiled>()
+        self.adjoint.capacity() * size_of::<CompiledTerm>()
             + self
                 .adjoint
                 .iter()
@@ -128,6 +126,146 @@ impl FockRows<'_> {
                 sum.add((term.coef * Complex::from(amplitude)).conj() * x[column]);
             }
             *out = sum.value();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::hilbert::{Charge, Factor, FactorId, Space, Spin};
+    use crate::operators::{Elem, Expr, Term};
+    use crate::testing::{fock_blocks, hubbard};
+
+    use crate::assembly::action::tests::{
+        assert_agree, assert_close, dense, mixed, mixed_operator, product, random,
+    };
+    use crate::assembly::builder::build;
+    use crate::budget::DENSE_BUDGET;
+    use crate::models::hubbard_chain;
+
+    /// On every particle-number sector of the 4-site chain the rows path
+    /// and the transition table multiply a pseudo-random vector alike,
+    /// and as the dense block does.
+    #[test]
+    fn the_rows_path_and_the_table_agree_on_every_particle_sector() {
+        let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
+        for (seed, basis) in fock_blocks(&space).into_iter().enumerate() {
+            let sector = basis.sector();
+            if !sector.is_empty() {
+                assert_agree(&space, &h, sector, 0x9E37_79B9_7F4A_7C15 ^ seed as u64);
+            }
+        }
+    }
+
+    /// On the mixed space the rows path and the transition table agree
+    /// with the dense block: the steps of every kind are applied.
+    #[test]
+    fn the_rows_path_and_the_table_agree_on_a_mixed_space() {
+        let (space, ids) = mixed();
+        let all = Sector::new(&space, &[]).expect("sector");
+        assert_agree(&space, &mixed_operator(&ids), &all, 0x1234_5678_9ABC_DEF0);
+    }
+
+    /// The rows path sums the terms of a row in the order of the
+    /// expression, the sparse matrix in the order of the columns: a row
+    /// that receives `+1e16`, `-1e16` and `+1` in this order from the
+    /// columns `0`, `2` and `1` gives 1 by the rows path and 0 by the
+    /// sparse matrix. Only the sparse matrix is the transition table bit
+    /// for bit.
+    #[test]
+    fn the_rows_path_sums_in_the_order_of_the_terms() {
+        let ids: Vec<FactorId> = (0..4).map(FactorId::new).collect();
+        let space = Space::new(
+            ids.iter()
+                .map(|id| Factor::Fermion {
+                    site: id.index(),
+                    orbital: 0,
+                    spin: Spin::Up,
+                })
+                .collect(),
+        )
+        .expect("Space::new");
+        let sector = Sector::new(&space, &[Charge::NFermion(1)]).expect("sector");
+        let hop = |coef: f64, from: usize| {
+            Term::new(
+                Complex::from(coef),
+                vec![Elem::Create(ids[3]), Elem::Annihilate(ids[from])],
+            )
+        };
+        // the row |1000> receives from the columns |0001>, |0100> and |0010>
+        let forward = [hop(1e16, 0), hop(-1e16, 2), hop(1.0, 1)];
+        let mut terms = forward.to_vec();
+        terms.extend(forward.iter().map(Term::dagger));
+        let expr = Expr::from_terms(terms);
+        let x = vec![Complex::ONE; 4];
+        let rows = build(
+            &space,
+            &expr,
+            &sector,
+            true,
+            DENSE_BUDGET,
+            DENSE_BUDGET,
+            false,
+        )
+        .expect("rows");
+        assert_eq!(rows.apply(&x).expect("apply")[3], Complex::ONE);
+        let table = build(
+            &space,
+            &expr,
+            &sector,
+            true,
+            DENSE_BUDGET,
+            DENSE_BUDGET,
+            true,
+        )
+        .expect("table");
+        assert_eq!(table.apply(&x).expect("apply")[3], Complex::ZERO);
+    }
+
+    /// A hopping with a phase and one with purely imaginary matrix
+    /// elements are applied alike by both representations and as the
+    /// dense block: the conjugate is taken of the coefficient times the
+    /// amplitude. Without the check, a purely imaginary diagonal term and
+    /// a one-way hopping too.
+    #[test]
+    fn the_conjugate_is_taken_of_the_coefficient_times_the_amplitude() {
+        let model = hubbard_chain(4, 1.0, 4.0, 2.0).expect("chain");
+        let (a, b) = (model.mode(0, Spin::Up), model.mode(1, Spin::Up));
+        let hop = |coef_a: Complex, coef_b: Complex| {
+            Expr::new(coef_a, vec![Elem::Create(a), Elem::Annihilate(b)])
+                + Expr::new(coef_b, vec![Elem::Create(b), Elem::Annihilate(a)])
+        };
+        let sector =
+            Sector::new(&model.space, &[Charge::NUp(2), Charge::NDown(2)]).expect("sector");
+        let phase = hop(
+            Complex::from_polar(1.0, 0.7),
+            Complex::from_polar(1.0, -0.7),
+        );
+        let imaginary = hop(Complex::I, -Complex::I);
+        assert_agree(&model.space, &phase, &sector, 0xABCD);
+        assert_agree(&model.space, &imaginary, &sector, 0x1234);
+
+        let x = random(sector.len(), 0x5678);
+        for expr in [
+            Expr::new(Complex::I, vec![Elem::Number(a)]),
+            Expr::new(Complex::ONE, vec![Elem::Create(a), Elem::Annihilate(b)]),
+        ] {
+            let expected = product(&dense(&model.space, &expr, &sector), &x);
+            for table in [true, false] {
+                let action = build(
+                    &model.space,
+                    &expr,
+                    &sector,
+                    false,
+                    DENSE_BUDGET,
+                    DENSE_BUDGET,
+                    table,
+                )
+                .expect("action");
+                assert_close(&action.apply(&x).expect("apply"), &expected);
+            }
         }
     }
 }

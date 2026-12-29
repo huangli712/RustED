@@ -7,19 +7,14 @@
 
 use fir::complex::Complex;
 
-use crate::assembly::compile::Compiled;
-use crate::assembly::memory::Outside;
+use crate::assembly::compile::CompiledTerm;
+use crate::assembly::compile::{chain, compile};
+use crate::assembly::merge::{Outside, merge_entries, merge_outside};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space, State};
 use crate::operators::{Entry, Expr};
-
-use crate::assembly::compile::{chain, compile};
 #[cfg(test)]
-use crate::testing::Stage;
-
-use crate::assembly::table::{merge_entries, merge_outside};
-#[cfg(test)]
-use crate::testing::note;
+use crate::testing::{Stage, note};
 
 /// What the scan of the columns with the compiled terms counts: the
 /// applications landing inside and outside of the sector, and the
@@ -68,9 +63,10 @@ impl ColumnScan {
     }
 
     /// Scan the column `col` with the compiled `terms`: the applications
-    /// landing inside and outside, as `Expr::scan` applies them.
+    /// landing inside and outside, as the scan of `Expr::transitions`
+    /// applies them.
     /// Return the merged entries within the sector.
-    pub(super) fn scan(&mut self, sector: &Sector, terms: &[Compiled], col: usize) -> &[Entry] {
+    pub(super) fn scan(&mut self, sector: &Sector, terms: &[CompiledTerm], col: usize) -> &[Entry] {
         self.scan_at(terms, col, sector.state(col), |target| {
             sector.position(target)
         });
@@ -81,7 +77,7 @@ impl ColumnScan {
     /// the inverse of the column numbering.
     fn scan_at(
         &mut self,
-        terms: &[Compiled],
+        terms: &[CompiledTerm],
         col: usize,
         state: State,
         position: impl Fn(State) -> Option<usize>,
@@ -137,7 +133,7 @@ impl ColumnScan {
     pub(super) fn count(
         &mut self,
         sector: &Sector,
-        terms: &[Compiled],
+        terms: &[CompiledTerm],
     ) -> Result<ColumnCounts, Error> {
         let mut counts = ColumnCounts::default();
         for col in 0..sector.len() {

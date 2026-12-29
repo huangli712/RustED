@@ -1,16 +1,19 @@
 //
 // Project : RustED (风荷)
-// File    : src/assembly/table.rs
+// File    : src/assembly/merge.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : stable merging of transition entries and out-of-sector contributions
 //
 
 use fir::complex::Complex;
 
-use crate::assembly::memory::Outside;
+use crate::assembly::carried::carried;
+use crate::hilbert::State;
 use crate::operators::{Entry, TransitionTable};
 
-use crate::assembly::transitions::carried;
+/// An application of a term landing outside the sector: its column, the
+/// target state and its value.
+pub(super) type Outside = (usize, State, Complex);
 
 /// Sort the entries by `(col, row)` and merge equal positions.
 pub(super) fn merge(mut entries: Vec<Entry>) -> TransitionTable {

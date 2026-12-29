@@ -11,12 +11,14 @@ use fir::complex::Complex;
 use crate::error::Error;
 use crate::hilbert::{Factor, Space, State};
 use crate::operators::{Elem, Expr};
+#[cfg(test)]
+use crate::testing::{Stage, note};
 
 /// An elementary operator with the bit offset and the parameters of its
 /// factor resolved once: the same arithmetic as `apply_elem`, the
 /// amplitude a real number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Step {
+pub(super) enum Step {
     /// Annihilate the fermion: `c`.
     Annihilate {
         /// Bit offset of the fermion.
@@ -121,7 +123,7 @@ impl Step {
     /// Returns `Error::InvalidInput`, with the message of
     /// `Expr::transitions`, when `elem` names a factor outside `space` or
     /// does not act on the kind of factor it names.
-    pub(crate) fn new(space: &Space, elem: Elem) -> Result<Step, Error> {
+    pub(super) fn new(space: &Space, elem: Elem) -> Result<Step, Error> {
         let id = elem.factor();
         if id.index() >= space.n_factors() {
             return Err(Error::InvalidInput(format!(
@@ -178,7 +180,7 @@ impl Step {
     /// Apply the step to `state`: the resulting state and its real
     /// amplitude, `None` when the step annihilates the state. The
     /// arithmetic is that of `apply_elem`.
-    pub(crate) fn apply(&self, state: State) -> Option<(State, f64)> {
+    pub(super) fn apply(&self, state: State) -> Option<(State, f64)> {
         // the occupation of the field of the step
         let field = |off: u32, width: u32| ((state >> off) & ((1u128 << width) - 1)) as usize;
         match *self {
@@ -267,7 +269,7 @@ impl Step {
 /// once and its steps in the order of their action, the reverse of
 /// `Term::ops`, as `apply_term` applies them.
 #[derive(Debug, PartialEq)]
-pub(crate) struct Compiled {
+pub(super) struct CompiledTerm {
     /// The coefficient.
     pub coef: Complex,
 
@@ -282,13 +284,15 @@ pub(crate) struct Compiled {
 /// an operator that names a factor outside `space` or does not act on
 /// the kind of factor it names, and for a non-finite coefficient, the
 /// operators of the whole expression validated before the coefficients.
-pub(crate) fn compile(space: &Space, expr: &Expr, t: f64) -> Result<Vec<Compiled>, Error> {
+pub(super) fn compile(space: &Space, expr: &Expr, t: f64) -> Result<Vec<CompiledTerm>, Error> {
     for term in expr.terms().iter() {
         for elem in &term.ops {
             Step::new(space, *elem)?;
         }
     }
     let mut compiled = Vec::with_capacity(expr.terms().len());
+    #[cfg(test)]
+    note(Stage::Compilation);
     for term in expr.terms().iter() {
         let coef = term.coef.at(t);
         if !coef.is_finite() {
@@ -300,7 +304,7 @@ pub(crate) fn compile(space: &Space, expr: &Expr, t: f64) -> Result<Vec<Compiled
         for elem in term.ops.iter().rev() {
             steps.push(Step::new(space, *elem)?);
         }
-        compiled.push(Compiled { coef, steps });
+        compiled.push(CompiledTerm { coef, steps });
     }
     Ok(compiled)
 }
@@ -309,10 +313,10 @@ pub(crate) fn compile(space: &Space, expr: &Expr, t: f64) -> Result<Vec<Compiled
 /// adjoint one by one, the coefficients conjugated. The result of
 /// `compile` on the adjoint expression, without evaluating a coefficient
 /// a second time.
-pub(crate) fn adjoint_of(terms: &[Compiled]) -> Vec<Compiled> {
+pub(super) fn adjoint_of(terms: &[CompiledTerm]) -> Vec<CompiledTerm> {
     terms
         .iter()
-        .map(|term| Compiled {
+        .map(|term| CompiledTerm {
             coef: term.coef.conj(),
             steps: term.steps.iter().rev().map(|step| step.adjoint()).collect(),
         })

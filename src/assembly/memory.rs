@@ -6,22 +6,12 @@
 //           workspaces
 //
 
-use std::mem::size_of;
-
 use fir::complex::Complex;
 
-use crate::assembly::compile::{Compiled, Step};
+use crate::assembly::compile::{CompiledTerm, Step};
+use crate::assembly::merge::Outside;
 use crate::error::Error;
-use crate::hilbert::State;
 use crate::operators::{Entry, Expr};
-
-/// Rows of one task of the product: the rows are handed to the threads
-/// in slices of this many, the sum of a row is never split.
-pub(super) const ROWS: usize = 4096;
-
-/// An application of a term landing outside the sector: its column, the
-/// target state and its value.
-pub(super) type Outside = (usize, State, Complex);
 
 /// The bytes a candidate allocates at its peak and holds once built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +37,13 @@ impl StorageBounds {
     }
 }
 
+/// The bytes of one entry of a transition table while it is converted:
+/// its row, its column and its value.
+pub(super) const ENTRY_BYTES: usize = size_of::<(usize, usize, Complex)>();
+
+/// The bytes of one entry of a converted table, its column and its value.
+pub(super) const PAIR_BYTES: usize = size_of::<usize>() + size_of::<Complex>();
+
 /// The bounds of the conversion of a table of `n` entries on `dim` rows
 /// whose longest row holds at most `longest` entries, by `size_of`: the
 /// tuples, the sorted columns and values, three arrays of `dim + 1`
@@ -57,8 +54,7 @@ impl StorageBounds {
 ///
 /// Returns `None` when a bound does not fit a `usize`.
 pub(super) fn csr_bounds(n: usize, dim: usize, longest: usize) -> Option<StorageBounds> {
-    let entry = size_of::<(usize, usize, Complex)>() + size_of::<usize>() + size_of::<Complex>();
-    let pair = size_of::<usize>() + size_of::<Complex>();
+    let (entry, pair) = (ENTRY_BYTES + PAIR_BYTES, PAIR_BYTES);
     let slots = size_of::<usize>() * 3;
     let rows = dim.checked_add(1)?;
     Some(StorageBounds {
@@ -73,9 +69,11 @@ pub(super) fn csr_bounds(n: usize, dim: usize, longest: usize) -> Option<Storage
 }
 
 /// The bounds of the transition-table candidate from the counts of a
-/// scan, the peak the largest of its three moments. In the scan the
-/// `inside` applications, of the size of `Entry`, and the `outside`
-/// ones, of the size of `Outside`, are alive together, and the merged
+/// scan, the peak the largest of its moments. The terms are compiled
+/// once more for the scan, the `compiled` bytes, and released before
+/// anything is merged. In the scan the `inside` applications, of the
+/// size of `Entry`, and the `outside` ones, of the size of `Outside`,
+/// are alive together beside the compiled terms, and the merged
 /// applications outside beside them. Then the merged entries are built
 /// beside the entries. Then the table, whose capacity stays that of the
 /// entries, stands beside the conversion of its `n` entries. The sort of
@@ -83,11 +81,12 @@ pub(super) fn csr_bounds(n: usize, dim: usize, longest: usize) -> Option<Storage
 /// merge is reserved.
 ///
 /// Returns `None` when a bound does not fit a `usize`.
-pub(super) fn table_bounds(
+pub(super) fn bounds_from_counts(
     inside: usize,
     outside: usize,
     n: usize,
     dim: usize,
+    compiled: usize,
 ) -> Option<StorageBounds> {
     let (entry, leak) = (size_of::<Entry>(), size_of::<Outside>());
     let scan = entry
@@ -97,6 +96,7 @@ pub(super) fn table_bounds(
     Some(StorageBounds {
         peak: scan
             .checked_add(leak.checked_mul(outside)?)?
+            .max(compiled.checked_add(scan)?)
             .max(entry.checked_mul(inside)?.checked_mul(2)?)
             .max(entry.checked_mul(inside)?.checked_add(csr.peak)?),
         resident: csr.resident,
@@ -107,18 +107,21 @@ pub(super) fn table_bounds(
 /// most one application per state and term, each landing inside or
 /// outside, so at most `dim` times `terms` of them outside in the scan
 /// and as many inside in the merge and in the conversion, as many
-/// merged entries.
+/// merged entries; the compiled terms of `expr` beside the scan, the
+/// same released before the merge.
 ///
 /// Returns `None` when a bound does not fit a `usize`.
-pub(super) fn scan_bounds(dim: usize, terms: usize) -> Option<StorageBounds> {
+pub(super) fn bounds_before_scan(expr: &Expr, dim: usize) -> Option<StorageBounds> {
     let (entry, leak) = (size_of::<Entry>(), size_of::<Outside>());
-    let applications = dim.checked_mul(terms)?;
+    let applications = dim.checked_mul(expr.terms().len())?;
+    let scan = (entry + leak).checked_mul(applications)?;
     let csr = csr_bounds(applications, dim, applications.min(dim))?;
     Some(StorageBounds {
         peak: leak
             .checked_mul(2)?
             .checked_mul(applications)?
             .max(entry.checked_mul(2)?.checked_mul(applications)?)
+            .max(compiled_bytes(expr)?.checked_add(scan)?)
             .max(entry.checked_mul(applications)?.checked_add(csr.peak)?),
         resident: csr.resident,
     })
@@ -133,7 +136,7 @@ pub(super) fn compiled_bytes(expr: &Expr) -> Option<usize> {
         .terms()
         .iter()
         .try_fold(0usize, |sum, term| sum.checked_add(term.ops.len()))?;
-    size_of::<Compiled>()
+    size_of::<CompiledTerm>()
         .checked_mul(expr.terms().len())?
         .checked_add(size_of::<Step>().checked_mul(steps)?)
 }
@@ -150,6 +153,20 @@ pub(super) fn workspace_bytes(terms: usize) -> Option<usize> {
         .checked_mul(terms)
 }
 
+/// The bytes held before the columns are counted: the compiled terms,
+/// one workspace of their columns, and their sum.
+#[derive(Clone, Copy)]
+pub(super) struct Preparation {
+    /// The compiled terms.
+    pub(super) terms: usize,
+
+    /// One workspace of the columns.
+    pub(super) workspace: usize,
+
+    /// Their sum.
+    pub(super) total: usize,
+}
+
 /// The bytes of the compiled terms of `expr` and of one workspace of
 /// their columns, and their sum: what is held before the columns are
 /// counted.
@@ -157,17 +174,21 @@ pub(super) fn workspace_bytes(terms: usize) -> Option<usize> {
 /// # Errors
 /// Returns `Error::CapacityExceeded` for a count of bytes no `usize` can
 /// hold.
-pub(super) fn compilation_bytes(expr: &Expr, limit: usize) -> Result<(usize, usize, usize), Error> {
-    let terms = compiled_bytes(expr).ok_or_else(|| exceeded(usize::MAX, limit))?;
+pub(super) fn preparation_bytes(expr: &Expr, limit: usize) -> Result<Preparation, Error> {
+    let terms = compiled_bytes(expr).ok_or_else(|| capacity_exceeded(usize::MAX, limit))?;
     let workspace =
-        workspace_bytes(expr.terms().len()).ok_or_else(|| exceeded(usize::MAX, limit))?;
+        workspace_bytes(expr.terms().len()).ok_or_else(|| capacity_exceeded(usize::MAX, limit))?;
     let total = terms
         .checked_add(workspace)
-        .ok_or_else(|| exceeded(usize::MAX, limit))?;
-    Ok((terms, workspace, total))
+        .ok_or_else(|| capacity_exceeded(usize::MAX, limit))?;
+    Ok(Preparation {
+        terms,
+        workspace,
+        total,
+    })
 }
 
 /// `Error::CapacityExceeded` for `requested` bytes against `limit`.
-pub(super) fn exceeded(requested: usize, limit: usize) -> Error {
+pub(super) fn capacity_exceeded(requested: usize, limit: usize) -> Error {
     Error::CapacityExceeded { requested, limit }
 }

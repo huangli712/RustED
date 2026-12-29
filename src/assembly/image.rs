@@ -1,6 +1,7 @@
 //
-// Project : RustED
+// Project : RustED (风荷)
 // File    : src/assembly/image.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : projection and coverage of a single operator image in Fock coordinates
 //
 
@@ -8,24 +9,24 @@ use std::collections::BTreeMap;
 
 use fir::complex::Complex;
 
-use crate::assembly::transitions::Carried;
+use crate::assembly::carried::Carried;
 use crate::blocks::BlockColumns;
 use crate::hilbert::{Sector, State};
 use crate::operators::TransitionTable;
 
 /// Maximum residual relative to one plus the largest image element.
-pub(crate) const LEFT: f64 = 1e-10;
+pub(crate) const MAX_IMAGE_RESIDUAL: f64 = 1e-10;
 
 /// A column of `O T_source` and the part reconstructed by the target
 /// blocks. Use physical states as keys: the parents need not be the same,
 /// and the operator can reach states outside all of them.
 #[derive(Default)]
-pub(crate) struct Image {
+pub(crate) struct OperatorImage {
     values: BTreeMap<State, Carried>,
     back: BTreeMap<State, Complex>,
 }
 
-impl Image {
+impl OperatorImage {
     pub(crate) fn add(&mut self, state: State, value: Complex) {
         if value != Complex::ZERO {
             self.values.entry(state).or_default().add(value);
@@ -97,7 +98,7 @@ impl Image {
     ) -> Option<BTreeMap<usize, Complex>> {
         self.back.clear();
         let part = self.project(target);
-        (self.residual() <= LEFT && self.retained(&part, loss)).then_some(part)
+        (self.residual() <= MAX_IMAGE_RESIDUAL && self.retained(&part, loss)).then_some(part)
     }
 
     /// The infinity norm of the uncovered part, including components

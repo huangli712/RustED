@@ -2,29 +2,61 @@
 // Project : RustED (风荷)
 // File    : src/assembly/hermiticity.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the Hermiticity of an operator on a Fock sector checked by
-//           streaming its columns
+// Purpose : the Hermiticity of an operator on a Fock sector, from its
+//           transition table or by streaming its columns
 //
 
 use std::ops::Range;
 
 use fir::complex::Complex;
-
 #[cfg(feature = "parallel")]
 use fir::parallel::map_items;
 
+use crate::assembly::carried::Carried;
 use crate::assembly::column::ColumnScan;
-use crate::assembly::compile::Compiled;
-use crate::assembly::transitions::Carried;
-use crate::error::Error;
-use crate::hilbert::Sector;
-
-use crate::assembly::HERMITICITY_TOLERANCE;
-
+use crate::assembly::compile::CompiledTerm;
 use crate::assembly::compile::chain;
-use crate::assembly::memory::exceeded;
+use crate::assembly::memory::capacity_exceeded;
 use crate::budget::ensure;
+use crate::dense::{HERMITICITY_TOLERANCE, hermiticity};
+use crate::error::Error;
+use crate::hilbert::{Sector, Space};
+use crate::operators::Expr;
 
+impl Expr {
+    /// Check that the block of the expression on `sector` is Hermitian
+    /// at time `t`, comparing the entries of its transition table with
+    /// their conjugate transposes.
+    ///
+    /// # Errors
+    /// Returns the errors of `Expr::transitions` (among others for a
+    /// non-finite coefficient) and `Error::HermiticityViolation` when
+    /// `max |H_ij - H_ji^*|` exceeds `1e-12` times the Frobenius norm.
+    pub fn check_hermitian(&self, space: &Space, sector: &Sector, t: f64) -> Result<(), Error> {
+        let table = self.transitions(space, sector, sector, t)?;
+        let entries = table.entries();
+        let mut worst = 0.0f64;
+        for entry in entries {
+            let mirror = entries
+                .binary_search_by_key(&(entry.row, entry.col), |e| (e.col, e.row))
+                .map(|k| entries[k].value)
+                .unwrap_or(Complex::ZERO);
+            worst = worst.max((entry.value - mirror.conj()).abs());
+        }
+        let (violation, tolerance) = hermiticity(
+            worst,
+            HERMITICITY_TOLERANCE,
+            entries.iter().map(|entry| &entry.value),
+        );
+        if violation > tolerance {
+            return Err(Error::HermiticityViolation {
+                violation,
+                tolerance,
+            });
+        }
+        Ok(())
+    }
+}
 /// The Hermiticity test of a range of columns: the worst violation and
 /// the squares of the merged entries.
 struct Violation {
@@ -116,7 +148,7 @@ impl ScaledSquares {
 /// `Error::HermiticityViolation` when the operator is not Hermitian.
 pub(super) fn check_by_streaming(
     sector: &Sector,
-    terms: &[Compiled],
+    terms: &[CompiledTerm],
     held: Option<&[bool]>,
     terms_bytes: usize,
     workspace: usize,
@@ -127,7 +159,7 @@ pub(super) fn check_by_streaming(
     let together = |bytes: usize| {
         bytes
             .checked_add(beside)
-            .ok_or_else(|| exceeded(usize::MAX, peak_allowance))
+            .ok_or_else(|| capacity_exceeded(usize::MAX, peak_allowance))
     };
     // as many fixed ranges of columns as workspaces fit, one at least
     let slots = peak_allowance.saturating_sub(together(terms_bytes)?) / workspace.max(1);
@@ -135,7 +167,7 @@ pub(super) fn check_by_streaming(
         together(
             terms_bytes
                 .checked_add(workspace)
-                .ok_or_else(|| exceeded(usize::MAX, peak_allowance))?,
+                .ok_or_else(|| capacity_exceeded(usize::MAX, peak_allowance))?,
         )?,
         peak_allowance,
     )?;
@@ -195,7 +227,7 @@ pub(super) fn check_by_streaming(
 /// left out: the block of a structured projection.
 fn worst_in(
     sector: &Sector,
-    terms: &[Compiled],
+    terms: &[CompiledTerm],
     range: Range<usize>,
     workspace: &mut ColumnScan,
     held: Option<&[bool]>,
@@ -225,4 +257,140 @@ fn worst_in(
         }
     }
     Violation { worst, squares }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use std::sync::Arc;
+
+    use crate::hilbert::{Charge, Factor, FactorId, Spin};
+    use crate::operators::{Coef, Elem, Term, hermitian_pair};
+
+    use crate::assembly::Action;
+    use crate::assembly::action::tests::{hopping, sector_of_two};
+    use crate::assembly::builder::build;
+    use crate::budget::DENSE_BUDGET;
+    use crate::testing::hubbard;
+
+    /// Space of `n` spin-up fermions.
+    fn fermions(n: usize) -> (Space, Vec<FactorId>) {
+        let ids: Vec<FactorId> = (0..n).map(FactorId::new).collect();
+        let space = Space::new(
+            ids.iter()
+                .map(|id| Factor::Fermion {
+                    site: id.index(),
+                    orbital: 0,
+                    spin: Spin::Up,
+                })
+                .collect(),
+        )
+        .expect("Space::new");
+        (space, ids)
+    }
+
+    /// The sector of `k` fermions.
+    fn sector(space: &Space, k: usize) -> Sector {
+        Sector::new(space, &[Charge::NFermion(k)]).expect("sector")
+    }
+
+    /// The expression of a single operator.
+    fn one(elem: Elem) -> Expr {
+        Expr::new(Complex::ONE, vec![elem])
+    }
+
+    /// The Hermiticity check rejects unpaired operators and unrelated
+    /// time-dependent coefficients, and accepts Hermitian pairs.
+    #[test]
+    fn hermiticity_check() {
+        let (space, ids) = fermions(4);
+        let n2 = sector(&space, 2);
+        let bad = one(Elem::Number(ids[0])) + Expr::new(Complex::I, vec![Elem::Number(ids[1])]);
+        let err = bad
+            .check_hermitian(&space, &n2, 0.0)
+            .expect_err("not hermitian");
+        assert!(matches!(err, Error::HermiticityViolation { .. }), "{err:?}");
+        let pair = hermitian_pair(
+            &[Elem::Create(ids[0]), Elem::Annihilate(ids[2])],
+            Complex::new(0.3, 0.4),
+        );
+        pair.check_hermitian(&space, &n2, 0.0).expect("hermitian");
+
+        let term = Term {
+            coef: Coef::Time(Arc::new(|t| Complex::new(t, -2.0 * t))),
+            ops: vec![Elem::Create(ids[1]), Elem::Annihilate(ids[3])],
+        };
+        let hop = Expr::from_terms(vec![term.clone(), term.dagger()]);
+        for t in [0.0, 0.3, 0.7, 1.1, 2.0] {
+            hop.check_hermitian(&space, &n2, t).expect("hermitian at t");
+        }
+        let wrong = Expr::from_terms(vec![
+            term,
+            Term {
+                coef: Coef::Time(Arc::new(|t| Complex::new(t, t))),
+                ops: vec![Elem::Create(ids[3]), Elem::Annihilate(ids[1])],
+            },
+        ]);
+        assert!(wrong.check_hermitian(&space, &n2, 0.7).is_err());
+        // a norm beyond the largest number leaves the check relative
+        let huge = Expr::new(Complex::from(1.4e308), vec![Elem::Number(ids[0])])
+            + Expr::new(
+                Complex::from(1e307),
+                vec![Elem::Create(ids[0]), Elem::Annihilate(ids[1])],
+            );
+        let err = huge
+            .check_hermitian(&space, &n2, 0.0)
+            .expect_err("not hermitian, huge entries");
+        assert!(matches!(err, Error::HermiticityViolation { .. }), "{err:?}");
+        let nan = Expr::new(Complex::new(f64::NAN, 0.0), vec![Elem::Number(ids[0])]);
+        let err = nan.check_hermitian(&space, &n2, 0.0).expect_err("nan");
+        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+    }
+
+    /// A non-Hermitian operator, the one-way hopping, is refused by
+    /// `hermitian` and taken by `general`.
+    #[test]
+    fn hermitian_refuses_what_general_takes() {
+        let (space, _) = hubbard(4, 1.0, 4.0, 2.0);
+        let sector = sector_of_two(&space);
+        let one_way = hopping(0, 1);
+        assert!(matches!(
+            Action::hermitian(&space, &one_way, &sector),
+            Err(Error::HermiticityViolation { .. })
+        ));
+        assert!(Action::general(&space, &one_way, &sector).is_ok());
+    }
+
+    /// A single-direction hopping and a diagonal term with an imaginary
+    /// part are refused by both representations, the violation and the
+    /// tolerance the same up to rounding.
+    #[test]
+    fn a_non_hermitian_block_is_refused_by_both_representations() {
+        let (space, _) = hubbard(4, 1.0, 4.0, 2.0);
+        let sector = sector_of_two(&space);
+        let imaginary = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))])
+            + Expr::new(Complex::I, vec![Elem::Number(FactorId::new(1))]);
+        for expr in [hopping(0, 1), imaginary] {
+            let refusal = |table| match build(
+                &space,
+                &expr,
+                &sector,
+                true,
+                DENSE_BUDGET,
+                DENSE_BUDGET,
+                table,
+            ) {
+                Err(Error::HermiticityViolation {
+                    violation,
+                    tolerance,
+                }) => (violation, tolerance),
+                other => panic!("{other:?}"),
+            };
+            let (first, first_tolerance) = refusal(true);
+            let (second, second_tolerance) = refusal(false);
+            assert!((first - second).abs() <= 1e-9 * first.abs());
+            assert!((first_tolerance - second_tolerance).abs() <= 1e-9 * first_tolerance.abs());
+        }
+    }
 }
