@@ -367,12 +367,12 @@ mod tests {
     use crate::hilbert::{Factor, FactorId, Sector, Space, Spin};
     use crate::operators::Elem;
 
+    use crate::correlation::susceptibility;
     use crate::correlation::two_particle;
     use crate::dense::eigh;
     use crate::greens::lehmann_single;
     use crate::models::hubbard_chain;
     use crate::operators::constant;
-    use crate::response::susceptibility;
     use crate::testing::{atom, c, cd, hubbard, ordered_diagonal, thermal};
 
     /// The occupation of the mode.
