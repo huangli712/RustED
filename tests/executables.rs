@@ -20,7 +20,7 @@ use fir::linalg::DenseMat;
 use fir::math::{iomega, linspace};
 use fir::testing::is_close;
 
-use rusted::atomic::{CoulombTensor, CrystalField, InterShell, SlaterShell, SlaterShells};
+use rusted::atomic::{CoulombTensor, CrystalField, ShellPair, SlaterShell, SlaterShells};
 use rusted::blocks::BlockBasis;
 use rusted::diagonalization::{DiagonalizationOpts, Diagonalized};
 use rusted::dmft::{DmftHistory, DmftOpts};
@@ -792,7 +792,7 @@ fn ion() -> (Space, Expr, Transition, Vec<Vec<FactorId>>, Vec<usize>) {
                 f: vec![6.0, 3.0],
             },
         ],
-        inter: vec![InterShell {
+        pairs: vec![ShellPair {
             a: 0,
             b: 1,
             f: vec![4.0, 2.0],
@@ -802,7 +802,7 @@ fn ion() -> (Space, Expr, Transition, Vec<Vec<FactorId>>, Vec<usize>) {
     let field = with_spin(&crystal_field(CrystalField::Cubic { ten_dq: 1.5 }).expect("the field"));
     let h = coulomb_expr(
         &space,
-        &CoulombTensor::from_shells(&shells).expect("the tensor"),
+        &CoulombTensor::from_slater(&shells).expect("the tensor"),
         &ids,
     )
     .expect("the Coulomb")
