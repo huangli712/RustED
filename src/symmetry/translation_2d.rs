@@ -355,7 +355,7 @@ mod tests {
     use fir::math::{max_abs_diff, max_abs_diff_real};
 
     use crate::assembly::Action;
-    use crate::blocks::BlockBasis;
+    use crate::blocks::{BlockBasis, Transform};
     use crate::dense::MatrixExt;
     use crate::hilbert::{Charge, Spin};
     use crate::models::{Hopping, Lattice};
@@ -426,7 +426,7 @@ mod tests {
                 );
                 let basis = BlockBasis::Projected(projection);
                 let action =
-                    Action::on_block_as(&model.space, &model.hamiltonian, &basis, true, false)
+                    Action::on_block_with_table(&model.space, &model.hamiltonian, &basis, true, false)
                         .expect("action");
                 assert_eq!((action.dim(), action.states()), (144, 1296));
                 spectra.push(eigh(&matrix_of(&action)).expect("eigh").0);
@@ -529,8 +529,17 @@ mod tests {
                     assert!(imaginary > 1e-2, "({kx}, {ky}): {imaginary:e}");
                 }
                 let action =
-                    Action::on_block_as(&model.space, expr, &basis, true, false).expect("action");
-                assert!(matches!(action, Action::Orbits2 { .. }), "{action:?}");
+                    Action::on_block_with_table(&model.space, expr, &basis, true, false).expect("action");
+                assert!(
+                    matches!(
+                        action,
+                        Action::Compressed {
+                            transform: Transform::Orbits2(_, _),
+                            ..
+                        }
+                    ),
+                    "{action:?}"
+                );
                 assert_eq!((action.dim(), action.states()), (n, 1296));
                 assert_eq!(action.lifted_bytes(), Some(1296 * 2 * size_of::<Complex>()));
                 let found = matrix_of(&action);
