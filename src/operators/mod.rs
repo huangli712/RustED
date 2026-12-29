@@ -10,6 +10,7 @@ mod coulomb;
 mod elem;
 mod expr;
 mod normalize;
+mod one_body;
 mod parity;
 mod product;
 mod scattering;

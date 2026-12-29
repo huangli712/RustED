@@ -180,6 +180,26 @@ impl Expr {
             .map(|cached| cached.table())
     }
 
+    /// The expression keeping the transition `table` of its block on the
+    /// `sector` of `space` at every time: the table is never built again,
+    /// for the expressions whose block comes already assembled. `freeze`
+    /// keeps it only while no coefficient depends on the time.
+    pub(crate) fn with_table(
+        mut self,
+        space: &Space,
+        sector: &Sector,
+        table: TransitionTable,
+    ) -> Expr {
+        self.cache = Some(CachedTransitions::new(
+            space.clone(),
+            sector.states().to_vec(),
+            sector.states().to_vec(),
+            None,
+            table,
+        ));
+        self
+    }
+
     /// The expression in canonical form: the operators of every term
     /// grouped by factor, vanishing terms dropped and like terms merged.
     ///
@@ -341,28 +361,15 @@ mod tests {
         assert_eq!(timed.terms()[0].coef.at(2.0), Complex::new(2.0, -2.0));
 
         // a transition table of the whole sector on each expression
-        let mut timed = timed;
         let table = timed
             .transitions(&space, &sector, &sector, 0.0)
             .expect("table");
-        timed.cache = Some(CachedTransitions::new(
-            space.clone(),
-            sector.states().to_vec(),
-            sector.states().to_vec(),
-            None,
-            table,
-        ));
-        let mut plain = Expr::new(Complex::from(2.0), vec![Elem::Number(a)]);
+        let timed = timed.with_table(&space, &sector, table);
+        let plain = Expr::new(Complex::from(2.0), vec![Elem::Number(a)]);
         let table = plain
             .transitions(&space, &sector, &sector, 0.0)
             .expect("table");
-        plain.cache = Some(CachedTransitions::new(
-            space.clone(),
-            sector.states().to_vec(),
-            sector.states().to_vec(),
-            None,
-            table,
-        ));
+        let plain = plain.with_table(&space, &sector, table);
         let frozen = timed.freeze(1.0);
         assert!(
             frozen
