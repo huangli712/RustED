@@ -35,7 +35,7 @@
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use rusted::atomic::{CoulombTensor, CrystalField, InterShell, SlaterShell, SlaterShells};
+use rusted::atomic::{CoulombTensor, CrystalField, ShellPair, SlaterShell, SlaterShells};
 use rusted::error::Error;
 use rusted::hilbert::{Factor, FactorId, Sector, Space, Spin};
 use rusted::operators::Expr;
@@ -178,7 +178,7 @@ pub struct Cluster {
 /// state.
 ///
 /// # Errors
-/// Returns the errors of `CoulombTensor::from_shells`, `coulomb_expr`,
+/// Returns the errors of `CoulombTensor::from_slater`, `coulomb_expr`,
 /// `adapted::tensor`, `crystal_field` and `Expr::from_one_body`.
 fn assemble(
     space: &Space,
@@ -198,9 +198,9 @@ fn assemble(
             l: 2,
             f: vec![p.f0_dd(), p.f2_dd, p.f4_dd],
         }],
-        inter: Vec::new(),
+        pairs: Vec::new(),
     };
-    let tensor = adapted::tensor(&CoulombTensor::from_shells(&dd)?, &turn_d)?;
+    let tensor = adapted::tensor(&CoulombTensor::from_slater(&dd)?, &turn_d)?;
     let h_first = coulomb_expr(space, &tensor, &d)?;
     let h_second = coulomb_expr(space, &tensor, &second)?;
     let mut dp = probe.to_vec();
@@ -216,7 +216,7 @@ fn assemble(
                 f: vec![0.0; 2],
             },
         ],
-        inter: vec![InterShell {
+        pairs: vec![ShellPair {
             a: 0,
             b: 1,
             f: vec![p.f0_pd(), p.f2_pd],
@@ -225,7 +225,7 @@ fn assemble(
     };
     let h_pd = coulomb_expr(
         space,
-        &adapted::tensor(&CoulombTensor::from_shells(&pd)?, &both)?,
+        &adapted::tensor(&CoulombTensor::from_slater(&pd)?, &both)?,
         &dp,
     )?;
 

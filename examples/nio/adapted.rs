@@ -119,9 +119,9 @@ pub fn joined(ws: &[&DenseMat]) -> DenseMat {
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a `w` that is not the square of the
-/// order of the tensor.
+/// order of the tensor, and the errors of `CoulombTensor::new`.
 pub fn tensor(u: &CoulombTensor, w: &DenseMat) -> Result<CoulombTensor, Error> {
-    let n = u.order;
+    let n = u.order();
     if w.nrows() != n || w.ncols() != n {
         return Err(Error::InvalidInput(format!(
             "a unitary of {} x {} for a tensor of order {n}",
@@ -129,7 +129,7 @@ pub fn tensor(u: &CoulombTensor, w: &DenseMat) -> Result<CoulombTensor, Error> {
             w.ncols()
         )));
     }
-    let mut data = u.u.clone();
+    let mut data = u.elements().to_vec();
     // the index of the position `p` counts for `n^(3 - p)` in the flat
     // index; each position is turned in its place
     for (p, creator) in [(0, true), (1, true), (2, false), (3, false)] {
@@ -152,7 +152,7 @@ pub fn tensor(u: &CoulombTensor, w: &DenseMat) -> Result<CoulombTensor, Error> {
         }
         data = next;
     }
-    Ok(CoulombTensor { order: n, u: data })
+    CoulombTensor::new(n, data)
 }
 
 /// The one-body operator `expr` over the `modes` turned: the operator is

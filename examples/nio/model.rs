@@ -19,7 +19,7 @@
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use rusted::atomic::{CoulombTensor, CrystalField, InterShell, SlaterShell, SlaterShells};
+use rusted::atomic::{CoulombTensor, CrystalField, ShellPair, SlaterShell, SlaterShells};
 use rusted::blocks::BlockBasis;
 use rusted::error::Error;
 use rusted::hilbert::{Factor, FactorId, Sector, Space, Spin};
@@ -447,7 +447,7 @@ fn assemble(
             l: 2,
             f: vec![f0_dd, p.f2_dd, p.f4_dd],
         }],
-        inter: Vec::new(),
+        pairs: Vec::new(),
     };
     let mut dp = d.clone();
     dp.extend(core.iter().copied());
@@ -462,15 +462,15 @@ fn assemble(
                 f: vec![0.0; 2],
             },
         ],
-        inter: vec![InterShell {
+        pairs: vec![ShellPair {
             a: 0,
             b: 1,
             f: vec![f0_pd, p.f2_pd],
             g: vec![p.g1_pd, p.g3_pd],
         }],
     };
-    let h_dd = coulomb_expr(space, &CoulombTensor::from_shells(&dd)?, &d)?;
-    let h_pd = coulomb_expr(space, &CoulombTensor::from_shells(&pd)?, &dp)?;
+    let h_dd = coulomb_expr(space, &CoulombTensor::from_slater(&dd)?, &d)?;
+    let h_pd = coulomb_expr(space, &CoulombTensor::from_slater(&pd)?, &dp)?;
 
     let soc_d = Expr::from_one_body(space, &d, &spin_orbit(2, p.zeta_d))?;
     let soc_p = Expr::from_one_body(space, &core, &spin_orbit(1, p.zeta_p))?;

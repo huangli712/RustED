@@ -36,7 +36,7 @@ use std::collections::BTreeMap;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
-use rusted::atomic::{CoulombTensor, CrystalField, InterShell, SlaterShell, SlaterShells};
+use rusted::atomic::{CoulombTensor, CrystalField, ShellPair, SlaterShell, SlaterShells};
 use rusted::blocks::{BlockBasis, Projection};
 use rusted::diagonalization::BlockSpectrum;
 use rusted::error::Error;
@@ -541,9 +541,9 @@ fn assemble(
             l: 2,
             f: vec![p.f0_dd(), p.f2_dd, p.f4_dd],
         }],
-        inter: Vec::new(),
+        pairs: Vec::new(),
     };
-    let tensor = CoulombTensor::from_shells(&dd)?;
+    let tensor = CoulombTensor::from_slater(&dd)?;
     let h_first = coulomb_expr(space, &tensor, &first)?;
     let h_second = coulomb_expr(space, &tensor, &second)?;
     let mut dp = first.clone();
@@ -559,14 +559,14 @@ fn assemble(
                 f: vec![0.0; 2],
             },
         ],
-        inter: vec![InterShell {
+        pairs: vec![ShellPair {
             a: 0,
             b: 1,
             f: vec![p.f0_pd(), p.f2_pd],
             g: vec![p.g1_pd, p.g3_pd],
         }],
     };
-    let h_pd = coulomb_expr(space, &CoulombTensor::from_shells(&pd)?, &dp)?;
+    let h_pd = coulomb_expr(space, &CoulombTensor::from_slater(&pd)?, &dp)?;
     let soc = spin_orbit(2, p.zeta_d);
     let soc_first = Expr::from_one_body(space, &first, &soc)?;
     let soc_second = Expr::from_one_body(space, &second, &soc)?;
