@@ -66,7 +66,7 @@ pub struct RixsOpts {
 
 impl RixsOpts {
     /// The options with the `width` of the lines.
-    pub fn width(mut self, width: LineWidth) -> Self {
+    pub fn with_width(mut self, width: LineWidth) -> Self {
         self.width = width;
         self
     }
@@ -183,21 +183,14 @@ pub fn rixs(
                 }
                 for (r, final_block) in first.blocks().iter().enumerate() {
                     for (f, &final_energy) in final_block.evals.iter().enumerate() {
-                        let scattered = amplitude[offset[r] + f];
-                        if scattered == Complex::ZERO {
-                            continue;
-                        }
-                        // the energy loss is the excitation energy of the
-                        // final state
-                        let loss = final_energy - energy;
-                        if !opts.elastic && loss.abs() <= opts.elastic_tolerance {
-                            continue;
-                        }
-                        let strength = population * scattered.abs_sqr();
-                        let shape = opts.width.at(opts.broadening, loss);
-                        for (j, &ell) in opts.loss.iter().enumerate() {
-                            intensity[i][j] += strength * profile(shape, ell - loss);
-                        }
+                        accumulate(
+                            &mut intensity,
+                            opts,
+                            i,
+                            population,
+                            amplitude[offset[r] + f],
+                            final_energy - energy,
+                        );
                     }
                 }
             }
@@ -263,20 +256,14 @@ pub fn rixs_lanczos(
                         .into_iter()
                         .zip(&final_block.evals)
                     {
-                        if scattered == Complex::ZERO {
-                            continue;
-                        }
-                        // the energy loss is the excitation energy of the
-                        // final state
-                        let loss = final_energy - energy;
-                        if !opts.elastic && loss.abs() <= opts.elastic_tolerance {
-                            continue;
-                        }
-                        let strength = population * scattered.abs_sqr();
-                        let shape = opts.width.at(opts.broadening, loss);
-                        for (j, &ell) in opts.loss.iter().enumerate() {
-                            intensity[i][j] += strength * profile(shape, ell - loss);
-                        }
+                        accumulate(
+                            &mut intensity,
+                            opts,
+                            i,
+                            population,
+                            scattered,
+                            final_energy - energy,
+                        );
                     }
                 }
             }
@@ -287,6 +274,34 @@ pub fn rixs_lanczos(
         loss: opts.loss.clone(),
         intensity,
     })
+}
+
+/// Whether the path of the energy loss `loss` contributes: not the
+/// elastic one within `elastic_tolerance` unless `elastic`.
+fn keeps(opts: &RixsOpts, loss: f64) -> bool {
+    opts.elastic || loss.abs() > opts.elastic_tolerance
+}
+
+/// The line of a final state on the grid of the losses: the intensity
+/// `population |scattered|^2` under the profile of the `shape` the width
+/// gives at the energy loss `loss`, added to the row `i` of the incident
+/// energies; nothing for a vanishing amplitude or a path `keeps` refuses.
+fn accumulate(
+    intensity: &mut [Vec<f64>],
+    opts: &RixsOpts,
+    i: usize,
+    population: f64,
+    scattered: Complex,
+    loss: f64,
+) {
+    if scattered == Complex::ZERO || !keeps(opts, loss) {
+        return;
+    }
+    let strength = population * scattered.abs_sqr();
+    let shape = opts.width.at(opts.broadening, loss);
+    for (j, &ell) in opts.loss.iter().enumerate() {
+        intensity[i][j] += strength * profile(shape, ell - loss);
+    }
 }
 
 /// The transient RIXS spectrum of the density matrix `rho`: the
@@ -392,10 +407,10 @@ pub fn rixs_transient(
                         for (m, &c) in amplitudes.iter().enumerate() {
                             let loss = final_energy - block.evals[m];
                             let shape = opts.width.at(opts.broadening, loss);
-                            if !opts.elastic && loss.abs() <= opts.elastic_tolerance {
-                                paths.push(Complex::ZERO);
-                            } else {
+                            if keeps(opts, loss) {
                                 paths.push(c.scale(profile(shape, ell - loss).sqrt()));
+                            } else {
+                                paths.push(Complex::ZERO);
                             }
                         }
                         intensity[i][j] += coherence(density, &paths);
@@ -418,7 +433,6 @@ mod tests {
     use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
     use fir::math::{lorentzian, stepped_grid, trapezoid};
-    use fir::testing::is_close_slices;
 
     use crate::blocks::{BlockBasis, Projection};
     use crate::dense::MatrixExt;
@@ -431,20 +445,13 @@ mod tests {
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
     use crate::testing::{
-        absorption, adjoint, blocks, coherent_levels, diagonal, excitation, fermions, ion,
-        number_operator, pair, product,
+        absorption, agree_within_peak, blocks, coherent_levels, curves_agree, dense_rixs, diagonal,
+        excitation, fermions, ion, number_operator, pair, slices_agree,
     };
     use crate::xray::{
         incoming_operators, outgoing_operators, spectroscopy_sectors, xas, xas_lanczos,
         xas_transient,
     };
-
-    /// The matrix as its rows.
-    fn rows(m: &DenseMat) -> Vec<Vec<Complex>> {
-        (0..m.nrows())
-            .map(|i| (0..m.ncols()).map(|j| m.get(i, j)).collect())
-            .collect()
-    }
 
     /// The Hubbard atom over a core shell: the valence orbital `(0, 1)`
     /// and the core orbital `(2, 3)`, the spins up and down, the core
@@ -493,71 +500,6 @@ mod tests {
     fn spectrum(initial: &ThermalState, hole: &Diagonalized, opts: &RixsOpts) -> SpectralCurve2D {
         let d_in = absorption();
         rixs(initial, hole, &d_in, &d_in.dagger(), opts).expect("rixs")
-    }
-
-    /// The Kramers-Heisenberg sum on dense matrices, independent of the
-    /// blocks and of the transition tables: the eigenbases of the two
-    /// sectors from the dense Hamiltonians and the operators between the
-    /// Fock states.
-    fn dense_rixs(
-        space: &Space,
-        h: &Expr,
-        ground: &Sector,
-        excited: &Sector,
-        beta: f64,
-        opts: &RixsOpts,
-    ) -> SpectralCurve2D {
-        let (hi, hh) = (
-            h.assemble(space, ground, ground, 0.0).expect("assemble"),
-            h.assemble(space, excited, excited, 0.0).expect("assemble"),
-        );
-        // the absorption lifts the states without a core hole into the
-        // ones with one core hole, the emission brings them back
-        let d_in = absorption();
-        let absorb = d_in
-            .assemble(space, ground, excited, 0.0)
-            .expect("assemble");
-        let emit = d_in
-            .dagger()
-            .assemble(space, excited, ground, 0.0)
-            .expect("assemble");
-        let (ei, vi) = eigh(&hi).expect("eigh");
-        let (eh, vh) = eigh(&hh).expect("eigh");
-        let emin = ei.iter().copied().fold(f64::INFINITY, f64::min);
-        let weights: Vec<f64> = ei.iter().map(|e| (-beta * (e - emin)).exp()).collect();
-        let z: f64 = weights.iter().sum();
-        // in the eigenbases: `V_g^dag D_out V_h` and `V_h^dag D_in V_g`
-        let emit = product(&product(&adjoint(&rows(&vi)), &rows(&emit)), &rows(&vh));
-        let absorb = product(&product(&adjoint(&rows(&vh)), &rows(&absorb)), &rows(&vi));
-        let mut intensity = vec![vec![0.0; opts.loss.len()]; opts.omega_in.len()];
-        for (i, &omega) in opts.omega_in.iter().enumerate() {
-            for (m, &w) in weights.iter().enumerate() {
-                for (f, &ef) in ei.iter().enumerate() {
-                    let mut amplitude = Complex::ZERO;
-                    for (n, &en) in eh.iter().enumerate() {
-                        let denominator =
-                            Complex::new(omega - opts.edge - en + ei[m], opts.gamma_h);
-                        amplitude += emit[f][n]
-                            * absorb[n][m]
-                            * denominator.conj()
-                            * (1.0 / denominator.abs_sqr());
-                    }
-                    let loss = ef - ei[m];
-                    if !opts.elastic && loss.abs() <= opts.elastic_tolerance {
-                        continue;
-                    }
-                    for (j, &ell) in opts.loss.iter().enumerate() {
-                        intensity[i][j] +=
-                            w / z * amplitude.abs_sqr() * profile(opts.broadening, ell - loss);
-                    }
-                }
-            }
-        }
-        SpectralCurve2D {
-            omega_in: opts.omega_in.clone(),
-            loss: opts.loss.clone(),
-            intensity,
-        }
     }
 
     /// `sum_m p_m ||D_out R_m D_in|m>||^2` by the dense spectral
@@ -621,18 +563,6 @@ mod tests {
             total += weights[m] / z * back.iter().map(|y| y.abs_sqr()).sum::<f64>();
         }
         total
-    }
-
-    /// Whether every intensity of `found` is its `expected` one within
-    /// `tolerance`, absolute and relative to the expected value.
-    fn agree(found: &SpectralCurve2D, expected: &SpectralCurve2D, tolerance: f64) -> bool {
-        found.omega_in == expected.omega_in
-            && found.loss == expected.loss
-            && found
-                .intensity
-                .iter()
-                .zip(&expected.intensity)
-                .all(|(a, b)| is_close_slices(a, b, tolerance, tolerance))
     }
 
     /// A lone empty valence level over a lone core level scatters
@@ -714,8 +644,8 @@ mod tests {
         for broadening in [Broadening::Lorentzian(0.15), Broadening::Gaussian(0.1)] {
             let opts = options(broadening);
             let found = spectrum(&initial, &hole, &opts);
-            let expected = dense_rixs(&space, &h, &ground, &excited, 5.0, &opts);
-            assert!(agree(&found, &expected, 1e-12), "{broadening:?}");
+            let expected = dense_rixs(&space, &h, &absorption(), &ground, &excited, 5.0, &opts);
+            assert!(curves_agree(&found, &expected, 1e-12), "{broadening:?}");
             assert!(found.intensity.iter().flatten().any(|&i| i > 1e-3));
         }
     }
@@ -764,12 +694,12 @@ mod tests {
         let opts = options(Broadening::Lorentzian(0.15));
         let d = absorption();
         let found = rixs_transient(&transient, &hole, &d, &d.dagger(), &opts).expect("rixs");
-        let expected = dense_rixs(&space, &h, &ground, &excited, 5.0, &opts);
+        let expected = dense_rixs(&space, &h, &d, &ground, &excited, 5.0, &opts);
         // the paths through the two blocks do interfere: the sum block
         // by block is not the answer
         let whole = rixs_transient(&transient, &whole, &d, &d.dagger(), &opts).expect("rixs");
-        assert!(agree(&whole, &expected, 1e-12));
-        assert!(agree(&found, &expected, 1e-12));
+        assert!(curves_agree(&whole, &expected, 1e-12));
+        assert!(curves_agree(&found, &expected, 1e-12));
     }
 
     /// Two valence levels without interaction scatter inelastically:
@@ -889,7 +819,7 @@ mod tests {
         };
         let table = opts
             .clone()
-            .width(LineWidth::AtLinePosition(vec![(0.0, 0.1), (0.6, 0.4)]));
+            .with_width(LineWidth::AtLinePosition(vec![(0.0, 0.1), (0.6, 0.4)]));
         let found = rixs(&initial, &hole, &d_in, &d_in.dagger(), &table).expect("rixs");
         let solved = rixs_lanczos(
             &initial,
@@ -932,7 +862,7 @@ mod tests {
             LineWidth::AtLinePosition(vec![(1.0, 0.1), (0.0, 0.2)]),
             LineWidth::AtLinePosition(vec![(0.0, 0.0)]),
         ] {
-            let bad = opts.clone().width(width.clone());
+            let bad = opts.clone().with_width(width.clone());
             assert!(
                 matches!(
                     rixs(&initial, &hole, &d_in, &d_in.dagger(), &bad),
@@ -949,7 +879,7 @@ mod tests {
             ..opts.clone()
         };
         assert!(rixs(&initial, &hole, &d_in, &d_in.dagger(), &voigt).is_ok());
-        let bad = voigt.width(LineWidth::AtLinePosition(vec![(0.0, 0.1)]));
+        let bad = voigt.with_width(LineWidth::AtLinePosition(vec![(0.0, 0.1)]));
         assert!(matches!(
             rixs(&initial, &hole, &d_in, &d_in.dagger(), &bad),
             Err(Error::InvalidInput(_))
@@ -1074,7 +1004,7 @@ mod tests {
             &opts,
         );
         assert!(plain.intensity.iter().flatten().any(|&i| i > 1e-3));
-        assert!(agree(&turned, &plain, 1e-12));
+        assert!(curves_agree(&turned, &plain, 1e-12));
     }
 
     /// An empty or non-finite grid, a `gamma_h` or a width of the
@@ -1199,12 +1129,6 @@ mod tests {
         out
     }
 
-    /// Whether every `found` is its `expected` one within `tolerance`,
-    /// absolute and relative to the expected value.
-    fn close(found: &[f64], expected: &[f64], tolerance: f64) -> bool {
-        is_close_slices(found, expected, tolerance, tolerance)
-    }
-
     /// The Hubbard atom over the core shell with coherences within and
     /// beyond the twofold degenerate pair of the singly occupied valence
     /// orbital: the spectrum without a core hole, the one with a core
@@ -1307,9 +1231,17 @@ mod tests {
         let plain_xas = xas_transient(&plain, &hole, &d, &xas_opts).expect("xas_transient");
         let turned_xas = xas_transient(&turned, &hole, &d, &xas_opts).expect("xas_transient");
         let bare_xas = xas_transient(&bare, &hole, &d, &xas_opts).expect("xas_transient");
-        assert!(close(&plain_xas.intensity, &turned_xas.intensity, 1e-12));
+        assert!(slices_agree(
+            &plain_xas.intensity,
+            &turned_xas.intensity,
+            1e-12
+        ));
         // the coherences count
-        assert!(!close(&plain_xas.intensity, &bare_xas.intensity, 1e-3));
+        assert!(!slices_agree(
+            &plain_xas.intensity,
+            &bare_xas.intensity,
+            1e-3
+        ));
         let rixs_opts = options(Broadening::Lorentzian(0.15));
         let plain_rixs =
             rixs_transient(&plain, &hole, &d, &d.dagger(), &rixs_opts).expect("rixs_transient");
@@ -1317,8 +1249,8 @@ mod tests {
             rixs_transient(&turned, &hole, &d, &d.dagger(), &rixs_opts).expect("rixs_transient");
         let bare_rixs =
             rixs_transient(&bare, &hole, &d, &d.dagger(), &rixs_opts).expect("rixs_transient");
-        assert!(agree(&plain_rixs, &turned_rixs, 1e-12));
-        assert!(!agree(&plain_rixs, &bare_rixs, 1e-3));
+        assert!(curves_agree(&plain_rixs, &turned_rixs, 1e-12));
+        assert!(!curves_agree(&plain_rixs, &bare_rixs, 1e-3));
     }
 
     /// The intensity is linear in the density matrix: the spectrum of
@@ -1354,7 +1286,7 @@ mod tests {
             .zip(&two_xas.intensity)
             .map(|(a, b)| 0.5 * (a + b))
             .collect();
-        assert!(close(&mixed_xas.intensity, &mean, 1e-12));
+        assert!(slices_agree(&mixed_xas.intensity, &mean, 1e-12));
         let rixs_opts = options(Broadening::Lorentzian(0.15));
         let mixed_rixs =
             rixs_transient(&mixed, &hole, &d, &d.dagger(), &rixs_opts).expect("rixs_transient");
@@ -1465,13 +1397,6 @@ mod tests {
         }
         // the elastic paths carry weight
         assert!(kept > dropped);
-    }
-
-    /// Whether `found` is `expected` within `tolerance` times the largest
-    /// expected value.
-    fn agree_within_peak(found: &[f64], expected: &[f64], tolerance: f64) -> bool {
-        let peak = expected.iter().fold(0.0_f64, |p, &x| p.max(x)).max(1e-300);
-        is_close_slices(found, expected, tolerance * peak, 0.0)
     }
 
     /// The spectra of the Lanczos path are those of the diagonalization:

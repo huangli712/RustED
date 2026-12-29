@@ -5,12 +5,32 @@
 // Purpose : X-ray light, scattering geometry and rotations into the local frame
 //
 
+use fir::complex::Complex;
+
 use fir::geometry::{cross, dot, is_unit, norm, transverse};
 
 use crate::error::Error;
 
 /// A deviation of at most this amount is rounding.
 pub(super) const TOLERANCE: f64 = 1e-12;
+
+/// The real vector `v` as a complex one.
+pub(super) fn complex(v: [f64; 3]) -> [Complex; 3] {
+    v.map(Complex::from)
+}
+
+/// The first reference vector of the scattering plane of the `light`
+/// traveling along `incoming`, before any turn by the azimuth: its
+/// linear polarization, the transverse vector of the axis of the circular
+/// light, or a transverse vector of the direction for the other light.
+/// The caller judges the vectors.
+pub(super) fn plane_reference(light: &IncidentLight, incoming: [f64; 3]) -> [f64; 3] {
+    match light {
+        IncidentLight::Linear { epsilon } => *epsilon,
+        IncidentLight::Circular { axis, .. } => transverse(*axis).0,
+        _ => transverse(incoming).0,
+    }
+}
 
 /// A rotation of the local coordinate axes of the ion: `r[i][j]` is the
 /// `i`-th component in the laboratory of its `j`-th axis, the columns
@@ -236,13 +256,9 @@ pub fn rotated_scattering(
 ) -> Result<(IncidentLight, ScatteringGeometry), Error> {
     check(r, "rotated_scattering")?;
     let incoming = geometry.incoming;
-    // the reference vector of the scattering plane before the turn, as
-    // `outgoing` takes it
-    let first = match light {
-        IncidentLight::Linear { epsilon } => *epsilon,
-        IncidentLight::Circular { axis, .. } => transverse(*axis).0,
-        _ => transverse(incoming).0,
-    };
+    // the reference vector of the scattering plane before the turn, the
+    // one `outgoing_channels` takes
+    let first = plane_reference(light, incoming);
     let second = cross(incoming, first);
     let (sin, cos) = geometry.azimuth.sin_cos();
     let reference = std::array::from_fn(|i| cos * first[i] + sin * second[i]);
@@ -307,13 +323,12 @@ fn check(r: &FrameRotation, caller: &str) -> Result<(), Error> {
 mod tests {
     use super::*;
 
-    use fir::complex::Complex;
-
     use fir::testing::is_close;
 
     use crate::xray::PolarizationAnalyzer;
 
-    use crate::xray::operators::outgoing;
+    use crate::testing::{imaginary, real};
+    use crate::xray::operators::outgoing_channels;
 
     /// The columns of the matrix, its local axes in the laboratory.
     fn columns(r: &FrameRotation) -> ([f64; 3], [f64; 3], [f64; 3]) {
@@ -329,16 +344,6 @@ mod tests {
         for i in 0..3 {
             assert!(is_close(a[i], b[i], 1e-14, 0.0), "{a:?} against {b:?}");
         }
-    }
-
-    /// The real part of a polarization.
-    fn real(v: [Complex; 3]) -> [f64; 3] {
-        std::array::from_fn(|i| v[i].re)
-    }
-
-    /// The imaginary part of a polarization.
-    fn imaginary(v: [Complex; 3]) -> [f64; 3] {
-        std::array::from_fn(|i| v[i].im)
     }
 
     /// The matrix is a rotation: orthonormal columns of determinant
@@ -499,14 +504,15 @@ mod tests {
                         azimuth,
                         analysis,
                     };
-                    let (direction, polarizations) = outgoing(light, &geometry).expect("outgoing");
+                    let (direction, polarizations) =
+                        outgoing_channels(light, &geometry).expect("outgoing");
                     let (turned, geometry) =
                         rotated_scattering(light, &geometry, &r).expect("turned");
                     if matches!(light, IncidentLight::Linear { .. }) {
                         assert_eq!(geometry.azimuth, azimuth);
                     }
                     let (found, found_polarizations) =
-                        outgoing(&turned, &geometry).expect("outgoing");
+                        outgoing_channels(&turned, &geometry).expect("outgoing");
                     near(found, local(&r, direction));
                     assert_eq!(found_polarizations.len(), polarizations.len());
                     for (a, b) in found_polarizations.iter().zip(&polarizations) {

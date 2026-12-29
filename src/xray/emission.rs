@@ -16,7 +16,7 @@ use crate::hilbert::Sector;
 use crate::operators::Expr;
 use crate::xray::core_hole::CoreHolePath;
 
-use crate::xray::core_hole::positions;
+use crate::xray::core_hole::{lifted_entry, positions};
 
 /// A final block on the way back: the positions of the states of its
 /// sector in the union of the final blocks, and its eigenvectors over
@@ -83,16 +83,12 @@ impl Emission {
         for (block, transform) in blocks.iter().zip(&transforms) {
             let sector = block.basis.sector();
             // the eigenvectors over the states of the sector, the
-            // transform of a projected block applied
+            // transform of a projected block applied, row by row: one
+            // row per state of the sector, one column per eigenstate
             let vectors: Vec<Vec<Complex>> = (0..sector.len())
                 .map(|a| {
                     (0..block.evals.len())
-                        .map(|f| match transform {
-                            None => block.evecs.get(a, f),
-                            Some(transform) => (0..transform.ncols())
-                                .map(|r| transform.get(a, r) * block.evecs.get(r, f))
-                                .sum(),
-                        })
+                        .map(|f| lifted_entry(*transform, &block.evecs, a, f))
                         .collect()
                 })
                 .collect();

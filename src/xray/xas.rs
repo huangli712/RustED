@@ -56,7 +56,7 @@ pub struct XasOpts {
 
 impl XasOpts {
     /// The options with the given width model.
-    pub fn width(mut self, width: LineWidth) -> Self {
+    pub fn with_width(mut self, width: LineWidth) -> Self {
         self.width = width;
         self
     }
@@ -298,7 +298,6 @@ mod tests {
     use fir::rng::Xorshift64;
 
     use fir::math::{lorentzian, max_abs_diff_rel, stepped_grid, trapezoid};
-    use fir::testing::is_close_slices;
 
     use crate::atomic::{CoulombTensor, SlaterShell, SlaterShells};
     use crate::blocks::Projection;
@@ -318,8 +317,8 @@ mod tests {
     use crate::lineshape::profile;
     use crate::operators::coulomb_expr;
     use crate::testing::{
-        absorption, blocks, coherent_levels, diagonal, excitation, fermions, number_operator, pair,
-        random,
+        absorption, agree_within_peak, blocks, coherent_levels, diagonal, excitation, fermions,
+        number_operator, pair, random, slices_agree,
     };
     use crate::xray::{incoming_operators, rixs, rixs_transient, spectroscopy_sectors};
 
@@ -363,12 +362,6 @@ mod tests {
         (space, h, transition)
     }
 
-    /// Whether every `found` is its `expected` within `tolerance`,
-    /// absolute and relative to the expected value.
-    fn agree(found: &[f64], expected: &[f64], tolerance: f64) -> bool {
-        is_close_slices(found, expected, tolerance, tolerance)
-    }
-
     /// A lone valence level and a lone core level give one line at
     /// `edge + epsilon_v - epsilon_c` of unit integrated intensity: the
     /// spectrum is the Gaussian or the Lorentzian itself, and the
@@ -409,7 +402,10 @@ mod tests {
         let found = xas(&initial, &second, &d, &opts).expect("xas");
         assert_eq!(found.omega, omega);
         let expected: Vec<f64> = omega.iter().map(|&w| gaussian(w - 4.0, 0.1)).collect();
-        assert!(agree(&found.intensity, &expected, 1e-14), "the Gaussian");
+        assert!(
+            slices_agree(&found.intensity, &expected, 1e-14),
+            "the Gaussian"
+        );
         assert!((trapezoid(&found.intensity, 0.01) - 1.0).abs() <= 1e-12);
 
         let opts = XasOpts {
@@ -421,7 +417,10 @@ mod tests {
             .iter()
             .map(|&w| lorentzian(w - 4.0, 0.0, 0.2))
             .collect();
-        assert!(agree(&found.intensity, &expected, 1e-14), "the Lorentzian");
+        assert!(
+            slices_agree(&found.intensity, &expected, 1e-14),
+            "the Lorentzian"
+        );
 
         // the edge moves the line
         let opts = XasOpts {
@@ -431,7 +430,7 @@ mod tests {
         };
         let found = xas(&initial, &second, &d, &opts).expect("xas");
         let expected: Vec<f64> = omega.iter().map(|&w| gaussian(w - 5.5, 0.1)).collect();
-        assert!(agree(&found.intensity, &expected, 1e-14), "the edge");
+        assert!(slices_agree(&found.intensity, &expected, 1e-14), "the edge");
     }
 
     /// One line at `4` is observed at `5`. The line and the imaginary
@@ -463,11 +462,13 @@ mod tests {
         let lanczos = |opts: &XasOpts| xas_lanczos(&initial, &h, &space, &holes, &d, opts, &solver);
         let plain = diagonal(&opts).expect("constant width");
         let shifted = lanczos(&opts).expect("constant shift");
-        assert!(agree(&plain.intensity, &shifted.intensity, 1e-14));
+        assert!(slices_agree(&plain.intensity, &shifted.intensity, 1e-14));
 
         let table = vec![(4.0, 0.1), (5.0, 0.5)];
-        let lines = opts.clone().width(LineWidth::AtLinePosition(table.clone()));
-        let shifts = opts.width(LineWidth::AtObservationFrequency(table));
+        let lines = opts
+            .clone()
+            .with_width(LineWidth::AtLinePosition(table.clone()));
+        let shifts = opts.with_width(LineWidth::AtObservationFrequency(table));
         let line = diagonal(&lines).expect("width at the line");
         let shift = lanczos(&shifts).expect("shift at the observation frequency");
         assert!((line.intensity[0] - 0.1 / (PI * 1.01)).abs() < 1e-14);
@@ -547,7 +548,7 @@ mod tests {
                 2.0 * empty * gaussian(w - low, 0.05) + 2.0 * occupied * gaussian(w - high, 0.05)
             })
             .collect();
-        assert!(agree(&found.intensity, &expected, 1e-13));
+        assert!(slices_agree(&found.intensity, &expected, 1e-13));
         // the integrated intensities: below `7.6` the low line, above
         // the high one, the point `920` being `7.6`
         let (below, above) = found.intensity.split_at(920);
@@ -582,7 +583,7 @@ mod tests {
             .iter()
             .map(|&w| 2.0 * occupied * gaussian(w - high, 0.05))
             .collect();
-        assert!(agree(&found.intensity, &expected, 1e-13));
+        assert!(slices_agree(&found.intensity, &expected, 1e-13));
     }
 
     /// The collector gives the lines of the absorption: the core-hole
@@ -733,21 +734,21 @@ mod tests {
         for light in &linear {
             let found = spectrum(light, None);
             // each linear channel is the isotropic spectrum
-            assert!(agree(&found, &isotropic, 1e-12), "{light:?}");
+            assert!(slices_agree(&found, &isotropic, 1e-12), "{light:?}");
             for (a, &f) in average.iter_mut().zip(&found) {
                 *a += f / 3.0;
             }
         }
-        assert!(agree(&average, &isotropic, 1e-14));
+        assert!(slices_agree(&average, &isotropic, 1e-14));
         let axis = [0.0, 0.0, 1.0];
         let found = spectrum(&IncidentLight::Unpolarized, Some(axis));
-        assert!(agree(&found, &isotropic, 1e-12));
+        assert!(slices_agree(&found, &isotropic, 1e-12));
         let diagonal = 1.0 / 3.0_f64.sqrt();
         let found = spectrum(
             &IncidentLight::Unpolarized,
             Some([diagonal, diagonal, diagonal]),
         );
-        assert!(agree(&found, &isotropic, 1e-12));
+        assert!(slices_agree(&found, &isotropic, 1e-12));
         let found = spectrum(
             &IncidentLight::Circular {
                 handedness: 1,
@@ -755,7 +756,7 @@ mod tests {
             },
             None,
         );
-        assert!(agree(&found, &isotropic, 1e-12));
+        assert!(slices_agree(&found, &isotropic, 1e-12));
     }
 
     /// An empty or non-finite grid, a width that is not finite and
@@ -881,13 +882,13 @@ mod tests {
             .map(|&w| lorentzian(w - 1.0, 0.0, 0.3) + lorentzian(w - 3.0, 0.0, 0.3))
             .collect();
         assert!(
-            agree(&plain.intensity, &expected, 1e-13),
+            slices_agree(&plain.intensity, &expected, 1e-13),
             "the width of the broadening"
         );
 
         let table = opts
             .clone()
-            .width(LineWidth::AtLinePosition(vec![(0.0, 0.1), (4.0, 0.5)]));
+            .with_width(LineWidth::AtLinePosition(vec![(0.0, 0.1), (4.0, 0.5)]));
         let found = xas(&initial, &hole, &d, &table).expect("xas");
         let expected: Vec<f64> = opts
             .omega
@@ -895,7 +896,7 @@ mod tests {
             .map(|&w| lorentzian(w - 1.0, 0.0, 0.2) + lorentzian(w - 3.0, 0.0, 0.4))
             .collect();
         assert!(
-            agree(&found.intensity, &expected, 1e-13),
+            slices_agree(&found.intensity, &expected, 1e-13),
             "the table of the widths"
         );
         // `omega = 2` is the `600`-th point
@@ -913,7 +914,7 @@ mod tests {
             LineWidth::AtLinePosition(vec![(0.0, 0.1), (0.0, 0.2)]),
             LineWidth::AtLinePosition(vec![(0.0, 0.0)]),
         ] {
-            let bad = opts.clone().width(width.clone());
+            let bad = opts.clone().with_width(width.clone());
             assert!(
                 matches!(xas(&initial, &hole, &d, &bad), Err(Error::InvalidInput(_))),
                 "{width:?}"
@@ -927,7 +928,7 @@ mod tests {
             ..opts.clone()
         };
         assert!(xas(&initial, &hole, &d, &voigt).is_ok());
-        let bad = voigt.width(LineWidth::AtLinePosition(vec![(0.0, 0.1)]));
+        let bad = voigt.with_width(LineWidth::AtLinePosition(vec![(0.0, 0.1)]));
         assert!(matches!(
             xas(&initial, &hole, &d, &bad),
             Err(Error::InvalidInput(_))
@@ -960,7 +961,7 @@ mod tests {
         // every point of the grid; the transient spectrum takes none
         let table = opts
             .clone()
-            .width(LineWidth::AtObservationFrequency(vec![(0.0, 0.1)]));
+            .with_width(LineWidth::AtObservationFrequency(vec![(0.0, 0.1)]));
         let blocks = blocks(std::slice::from_ref(&excited));
         assert!(
             xas_lanczos(
@@ -1091,11 +1092,15 @@ mod tests {
         ];
         for rho in &matrices {
             let found = xas_transient(rho, &hole, &d, &xas_opts).expect("xas_transient");
-            assert!(agree(&found.intensity, &expected_xas.intensity, 1e-12));
+            assert!(slices_agree(
+                &found.intensity,
+                &expected_xas.intensity,
+                1e-12
+            ));
             let found =
                 rixs_transient(rho, &hole, &d, &d.dagger(), &rixs_opts).expect("rixs_transient");
             for (a, b) in found.intensity.iter().zip(&expected_rixs.intensity) {
-                assert!(agree(a, b, 1e-12));
+                assert!(slices_agree(a, b, 1e-12));
             }
         }
         assert!(matches!(
@@ -1168,7 +1173,7 @@ mod tests {
             })
             .collect();
         assert!(expected.iter().fold(0.0_f64, |p, &x| p.max(x)) > 0.1);
-        assert!(agree(&found.intensity, &expected, 1e-12));
+        assert!(slices_agree(&found.intensity, &expected, 1e-12));
     }
 
     /// Two coherent levels: after the quench the state without a core
@@ -1224,7 +1229,10 @@ mod tests {
                     .sum();
             }
             // the coherences count
-            assert!(!agree(&found.intensity, &incoherent, 1e-3), "t = {t}");
+            assert!(
+                !slices_agree(&found.intensity, &incoherent, 1e-3),
+                "t = {t}"
+            );
         }
     }
 
@@ -1606,13 +1614,6 @@ mod tests {
         ));
     }
 
-    /// Whether `found` is `expected` within `tolerance` times the largest
-    /// expected value.
-    fn agree_within_peak(found: &[f64], expected: &[f64], tolerance: f64) -> bool {
-        let peak = expected.iter().fold(0.0_f64, |p, &x| p.max(x)).max(1e-300);
-        is_close_slices(found, expected, tolerance * peak, 0.0)
-    }
-
     /// A Gaussian and a Voigt profile on the Lanczos path are those of
     /// the diagonalization, the lines of the Ritz states of the certified
     /// bases; a table of half widths constant is the Lorentzian of its
@@ -1680,7 +1681,7 @@ mod tests {
                 width,
             };
             let expected = xas(&initial, &hole, &d_in, &xas_opts).expect("xas");
-            let xas_opts = xas_opts.width(shift);
+            let xas_opts = xas_opts.with_width(shift);
             let found = xas_lanczos(
                 &initial,
                 &h,

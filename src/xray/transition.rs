@@ -5,8 +5,6 @@
 // Purpose : the X-ray transitions and the shells they act on
 //
 
-use fir::complex::Complex;
-
 use crate::error::Error;
 use crate::hilbert::{Factor, FactorId, Space};
 
@@ -92,6 +90,25 @@ pub enum TransitionKind {
     },
 }
 
+/// Whether every mode of `modes` is a fermion of the `space`, for the
+/// `caller` naming the refusal.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for a mode that is not a fermion of
+/// the space.
+pub(super) fn check_modes(space: &Space, modes: &[FactorId], caller: &str) -> Result<(), Error> {
+    let n = space.n_factors();
+    for id in modes {
+        if id.index() >= n || !matches!(space.factor(*id), Factor::Fermion { .. }) {
+            return Err(Error::InvalidInput(format!(
+                "{caller}: the mode {} is not a fermion of the space",
+                id.index()
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// The angular momenta of the core shell and of the valence shell of the
 /// `transition`, and the real harmonic of every valence orbital: its
 /// index among those of the valence shell in the order of `EDRIXS`.
@@ -99,19 +116,11 @@ pub(super) fn shells(
     space: &Space,
     transition: &Transition,
 ) -> Result<(usize, usize, Vec<usize>), Error> {
-    let n = space.n_factors();
     for (name, modes) in [
         ("core", transition.core.as_slice()),
         ("valence", transition.valence.as_slice()),
     ] {
-        for id in modes {
-            if id.index() >= n || !matches!(space.factor(*id), Factor::Fermion { .. }) {
-                return Err(Error::InvalidInput(format!(
-                    "transition: the {name} mode {} is not a fermion of the space",
-                    id.index()
-                )));
-            }
-        }
+        check_modes(space, modes, &format!("transition: the {name}"))?;
     }
     let complete = |name: &str, modes: &[FactorId]| -> Result<usize, Error> {
         let count = modes.len();
@@ -178,17 +187,13 @@ pub(super) fn shells(
     Ok((lc, lv, harmonics))
 }
 
-/// The real vector as a complex one.
-pub(super) fn complex(v: [f64; 3]) -> [Complex; 3] {
-    v.map(Complex::from)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_4, PI};
 
+    use fir::complex::Complex;
     use fir::geometry::is_unit;
 
     use crate::atomic::CrystalField;
@@ -211,7 +216,8 @@ mod tests {
     use crate::spectral::collect;
     use crate::testing::{adjoint, ion, product};
     use crate::xray::angular::absorption;
-    use crate::xray::operators::{incoming_operators, outgoing, outgoing_operators};
+    use crate::xray::geometry::complex;
+    use crate::xray::operators::{incoming_operators, outgoing_channels, outgoing_operators};
     use crate::xray::{rixs, spectroscopy_sectors, xas};
 
     /// The nodes and the weights of the Gauss-Legendre rule of eight
@@ -689,7 +695,7 @@ mod tests {
         let vertical = IncidentLight::Linear {
             epsilon: [0.0, 0.0, 1.0],
         };
-        let (direction, polarizations) = outgoing(
+        let (direction, polarizations) = outgoing_channels(
             &horizontal,
             &ScatteringGeometry::pi([0.0, 0.0, 1.0], PI / 2.0),
         )
@@ -697,7 +703,7 @@ mod tests {
         assert!((direction[0] - 1.0).abs() <= 1e-14 && direction[1].abs() <= 1e-14);
         assert_eq!(polarizations.len(), 1);
         assert!((polarizations[0][2] - Complex::ONE).abs() <= 1e-14);
-        let (direction, polarizations) = outgoing(
+        let (direction, polarizations) = outgoing_channels(
             &horizontal,
             &ScatteringGeometry::sigma([0.0, 0.0, 1.0], PI / 2.0),
         )
@@ -706,11 +712,12 @@ mod tests {
         assert_eq!(polarizations.len(), 1);
         assert!((polarizations[0][1] - Complex::ONE).abs() <= 1e-14);
         let (direction, polarizations) =
-            outgoing(&horizontal, &ScatteringGeometry::headon([0.0, 0.0, 1.0])).expect("headon");
+            outgoing_channels(&horizontal, &ScatteringGeometry::headon([0.0, 0.0, 1.0]))
+                .expect("headon");
         assert!((direction[2] - 1.0).abs() <= 1e-14);
         assert_eq!(polarizations.len(), 2);
         for e in &polarizations {
-            assert!(e[2].abs() <= 1e-14 && is_unit(real(*e), TOLERANCE));
+            assert!(e[2].abs() <= 1e-14 && is_unit(real_linear(*e), TOLERANCE));
         }
         // the plane is turned by the azimuth: the outgoing photon
         // leaves along `y`
@@ -718,10 +725,10 @@ mod tests {
             azimuth: PI / 2.0,
             ..ScatteringGeometry::pi([0.0, 0.0, 1.0], PI / 2.0)
         };
-        let (direction, _) = outgoing(&horizontal, &turned).expect("azimuth");
+        let (direction, _) = outgoing_channels(&horizontal, &turned).expect("azimuth");
         assert!(direction[0].abs() <= 1e-14 && (direction[1] - 1.0).abs() <= 1e-14);
         // `x` in, `z` polarized: the `x z` plane is seen from the side
-        let (direction, polarizations) = outgoing(
+        let (direction, polarizations) = outgoing_channels(
             &vertical,
             &ScatteringGeometry::pi([1.0, 0.0, 0.0], PI / 2.0),
         )
@@ -730,7 +737,7 @@ mod tests {
         assert!((polarizations[0][0] - Complex::ONE).abs() <= 1e-14);
         // unpolarized light takes the first transverse vector of `z`,
         // which is `x`
-        let (direction, _) = outgoing(
+        let (direction, _) = outgoing_channels(
             &IncidentLight::Unpolarized,
             &ScatteringGeometry::sigma([0.0, 0.0, 1.0], PI / 2.0),
         )
@@ -739,20 +746,23 @@ mod tests {
         // refused: an incident polarization along the line of flight, a
         // direction that is not a unit vector, an angle beyond `pi`
         assert!(
-            outgoing(
+            outgoing_channels(
                 &vertical,
                 &ScatteringGeometry::pi([0.0, 0.0, 1.0], PI / 2.0)
             )
             .is_err()
         );
         assert!(
-            outgoing(
+            outgoing_channels(
                 &vertical,
                 &ScatteringGeometry::sigma([2.0, 0.0, 0.0], PI / 2.0)
             )
             .is_err()
         );
-        assert!(outgoing(&vertical, &ScatteringGeometry::sigma([1.0, 0.0, 0.0], -0.1)).is_err());
+        assert!(
+            outgoing_channels(&vertical, &ScatteringGeometry::sigma([1.0, 0.0, 0.0], -0.1))
+                .is_err()
+        );
     }
 
     /// The emission operator is the Hermitian conjugate of the
@@ -1547,8 +1557,9 @@ mod tests {
         assert!(gap <= 1e-9, "the shift {shift}: {gap:e}");
     }
 
-    /// The real vector of a linear polarization.
-    fn real(v: [Complex; 3]) -> [f64; 3] {
+    /// The real vector of a linear polarization: its imaginary part is
+    /// zero.
+    fn real_linear(v: [Complex; 3]) -> [f64; 3] {
         assert!(v.iter().all(|x| x.im == 0.0), "{v:?}");
         std::array::from_fn(|i| v[i].re)
     }
@@ -1646,7 +1657,7 @@ mod tests {
             .expect("emission");
             assert_eq!(emission.len(), 1);
             // the `sigma` and the `pi` channels of the same scattering
-            let sigma = outgoing(
+            let sigma = outgoing_channels(
                 &light,
                 &ScatteringGeometry::sigma([0.0, 0.0, 1.0], PI / 2.0),
             )
@@ -1654,8 +1665,9 @@ mod tests {
             .1
             .remove(0);
             let (direction, pi) =
-                outgoing(&light, &ScatteringGeometry::pi([0.0, 0.0, 1.0], PI / 2.0)).expect("pi");
-            let (a, b) = (real(sigma), real(pi[0]));
+                outgoing_channels(&light, &ScatteringGeometry::pi([0.0, 0.0, 1.0], PI / 2.0))
+                    .expect("pi");
+            let (a, b) = (real_linear(sigma), real_linear(pi[0]));
             let h = f64::from(handedness);
             let epsilon =
                 std::array::from_fn(|i| Complex::new(a[i], h * b[i]).scale(FRAC_1_SQRT_2));

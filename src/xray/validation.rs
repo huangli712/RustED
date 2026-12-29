@@ -1,5 +1,5 @@
 //
-// Project : RustED
+// Project : RustED (风荷)
 // File    : src/xray/validation.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : shared checks of spectroscopy grids and options

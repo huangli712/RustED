@@ -201,12 +201,7 @@ impl<'a> CoreHolePath<'a> {
         // the eigenstate over the states of the sector, the transform
         // applied
         let state: Vec<Complex> = (0..basis.sector().len())
-            .map(|a| match transform {
-                None => vectors.get(a, m),
-                Some(transform) => (0..transform.ncols())
-                    .map(|r| transform.get(a, r) * vectors.get(r, m))
-                    .sum(),
-            })
+            .map(|a| lifted_entry(transform, vectors, a, m))
             .collect();
         Ok(d.mat_vec(&state))
     }
@@ -288,6 +283,24 @@ pub(super) fn positions(sector: &Sector, union: &Sector) -> Result<Vec<usize>, E
         .map(|s| union.position(*s))
         .collect::<Option<Vec<usize>>>()
         .ok_or_else(|| Error::InvalidInput("a block holds a state outside the union".to_owned()))
+}
+
+/// The entry `a` of the eigenvector `m` of a block over the states of
+/// its sector: the entry of the `vectors` for a Fock block, the product
+/// `T v_m` with the `transform` of a projected block, its rows the
+/// states of the sector.
+pub(super) fn lifted_entry(
+    transform: Option<&DenseMat>,
+    vectors: &DenseMat,
+    a: usize,
+    m: usize,
+) -> Complex {
+    match transform {
+        None => vectors.get(a, m),
+        Some(transform) => (0..transform.ncols())
+            .map(|r| transform.get(a, r) * vectors.get(r, m))
+            .sum(),
+    }
 }
 
 #[cfg(test)]

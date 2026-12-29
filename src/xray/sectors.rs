@@ -9,9 +9,12 @@
 use fir::combinatorics::DisjointSets;
 
 use crate::error::Error;
-use crate::hilbert::{Factor, FactorId, Sector, Space, State};
+use crate::hilbert::{FactorId, Sector, Space, State};
 use crate::operators::Expr;
 use crate::xray::Transition;
+
+use crate::assembly::leaking;
+use crate::xray::transition::check_modes;
 
 /// The sectors of an X-ray spectroscopy calculation: those without a
 /// core hole, the initial and final states, and those with one core
@@ -50,15 +53,8 @@ pub fn spectroscopy_sectors(
     transition: &Transition,
     valence_occupations: &[(&[FactorId], usize)],
 ) -> Result<(Vec<Sector>, Vec<Sector>), Error> {
-    let n = space.n_factors();
-    for id in transition.core.iter().chain(&transition.valence) {
-        if id.index() >= n || !matches!(space.factor(*id), Factor::Fermion { .. }) {
-            return Err(Error::InvalidInput(format!(
-                "spectroscopy_sectors: the mode {} is not a fermion of the space",
-                id.index()
-            )));
-        }
-    }
+    check_modes(space, &transition.core, "spectroscopy_sectors")?;
+    check_modes(space, &transition.valence, "spectroscopy_sectors")?;
     if transition
         .valence
         .iter()
@@ -73,7 +69,7 @@ pub fn spectroscopy_sectors(
     let mut groups: Vec<(&[FactorId], usize)> = valence_occupations.to_vec();
     groups.push((transition.core.as_slice(), transition.core.len()));
     let initial = Sector::from_occupations(space, &groups)?;
-    let left = initial.leaking(space, std::slice::from_ref(h_initial))?;
+    let left = leaking(space, &initial, std::slice::from_ref(h_initial))?;
     if left != 0 {
         return Err(Error::InvalidInput(format!(
             "spectroscopy_sectors: h_initial leaves the sector without a core hole, {left} pairs"
@@ -108,7 +104,7 @@ pub fn spectroscopy_sectors(
     union.sort_unstable();
     union.dedup();
     let union = Sector::from_sorted(space, union);
-    let left = union.leaking(space, std::slice::from_ref(h_hole))?;
+    let left = leaking(space, &union, std::slice::from_ref(h_hole))?;
     if left != 0 {
         return Err(Error::InvalidInput(format!(
             "spectroscopy_sectors: h_hole leaves the sectors with one core hole, {left} pairs"
@@ -158,22 +154,19 @@ mod tests {
     use fir::math::{max_abs_diff_real, stepped_grid};
 
     use crate::blocks::BlockBasis;
-    use crate::dense::MatrixExt;
     use crate::diagonalization::{DiagonalizationOpts, Diagonalized};
-    use crate::hilbert::{Charge, Spin};
+    use crate::hilbert::{Charge, Factor, Spin};
     use crate::krylov::ResolventOpts;
     use crate::lineshape::Broadening;
     use crate::operators::{Elem, Term};
     use crate::thermal::ThermalState;
     use crate::xray::{
-        CoreHolePhonon, LineWidth, RixsOpts, SpectralCurve2D, TransientState, TransitionKind,
-        ValenceShell, XasOpts,
+        CoreHolePhonon, LineWidth, RixsOpts, TransientState, TransitionKind, ValenceShell, XasOpts,
     };
 
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
-    use crate::lineshape::profile;
-    use crate::testing::{number_operator, pair};
+    use crate::testing::{agree_within_peak, dense_rixs, number_operator, pair};
     use crate::xray::{
         rixs, rixs_lanczos, rixs_transient, xas, xas_lanczos, xas_transient, xas_vibronic,
     };
@@ -370,15 +363,6 @@ mod tests {
         )
     }
 
-    /// Whether `found` is `expected` within `tolerance` times the largest
-    /// value of `expected`, pair by pair.
-    fn close(found: impl Iterator<Item = f64>, expected: &[f64], tolerance: f64) -> bool {
-        let peak = expected.iter().fold(0.0_f64, |p, &x| p.max(x)).max(1e-300);
-        found
-            .zip(expected)
-            .all(|(a, &b)| (a - b).abs() <= tolerance * peak)
-    }
-
     /// The thermal state of `h` on the `blocks` at the inverse
     /// temperature `beta`.
     fn thermal(h: &Expr, space: &Space, blocks: &[BlockBasis], beta: f64) -> ThermalState {
@@ -402,69 +386,6 @@ mod tests {
             width: LineWidth::Constant,
             elastic: true,
             elastic_tolerance: 0.0,
-        }
-    }
-
-    /// The Kramers-Heisenberg sum on dense matrices over the whole
-    /// sectors, independent of the blocks and of the transition tables:
-    /// the eigenbases of the two sectors from the dense Hamiltonians and
-    /// the absorption between the Fock states.
-    fn dense_rixs(
-        space: &Space,
-        h: &Expr,
-        d: &Expr,
-        ground: &Sector,
-        excited: &Sector,
-        beta: f64,
-        opts: &RixsOpts,
-    ) -> SpectralCurve2D {
-        let (hi, hh) = (
-            h.assemble(space, ground, ground, 0.0).expect("assemble"),
-            h.assemble(space, excited, excited, 0.0).expect("assemble"),
-        );
-        // the absorption lifts the states without a core hole into the
-        // ones with one, the emission brings them back
-        let absorb = d.assemble(space, ground, excited, 0.0).expect("assemble");
-        let emit = d
-            .dagger()
-            .assemble(space, excited, ground, 0.0)
-            .expect("assemble");
-        let (ei, vi) = eigh(&hi).expect("eigh");
-        let (eh, vh) = eigh(&hh).expect("eigh");
-        // in the eigenbases: `V_g^dag D_out V_h` and `V_h^dag D_in V_g`
-        let emit = vi.adjoint().matmul(&emit).matmul(&vh);
-        let absorb = vh.adjoint().matmul(&absorb).matmul(&vi);
-        let emin = ei.iter().copied().fold(f64::INFINITY, f64::min);
-        let weights: Vec<f64> = ei.iter().map(|e| (-beta * (e - emin)).exp()).collect();
-        let z: f64 = weights.iter().sum();
-        let mut intensity = vec![vec![0.0; opts.loss.len()]; opts.omega_in.len()];
-        for (i, &omega) in opts.omega_in.iter().enumerate() {
-            for (m, &w) in weights.iter().enumerate() {
-                for (f, &ef) in ei.iter().enumerate() {
-                    let mut amplitude = Complex::ZERO;
-                    for (n, &en) in eh.iter().enumerate() {
-                        let denominator =
-                            Complex::new(omega - opts.edge - en + ei[m], opts.gamma_h);
-                        amplitude += emit.get(f, n)
-                            * absorb.get(n, m)
-                            * denominator.conj()
-                            * (1.0 / denominator.abs_sqr());
-                    }
-                    let loss = ef - ei[m];
-                    if !opts.elastic && loss.abs() <= opts.elastic_tolerance {
-                        continue;
-                    }
-                    for (j, &ell) in opts.loss.iter().enumerate() {
-                        intensity[i][j] +=
-                            w / z * amplitude.abs_sqr() * profile(opts.broadening, ell - loss);
-                    }
-                }
-            }
-        }
-        SpectralCurve2D {
-            omega_in: opts.omega_in.clone(),
-            loss: opts.loss.clone(),
-            intensity,
         }
     }
 
@@ -762,12 +683,9 @@ mod tests {
         let (filled, one_hole) = split(&space);
         let expected = dense_rixs(&space, &h, &d, &filled, &one_hole, WARM, &opts);
         let flat: Vec<f64> = expected.intensity.iter().flatten().copied().collect();
+        let found_flat: Vec<f64> = found.intensity.iter().flatten().copied().collect();
         assert!(
-            close(
-                found.intensity.iter().flatten().copied(),
-                flat.as_slice(),
-                1e-10
-            ),
+            agree_within_peak(&found_flat, &flat, 1e-10),
             "the dense sum"
         );
         // the elastic line is the loss `0`, the first sideband the loss `OMEGA`
@@ -810,7 +728,7 @@ mod tests {
         let found = xas_lanczos(&initial, &h, &space, &holes, &d, &xas_opts, &lanczos)
             .expect("the Lanczos path");
         assert!(
-            close(found.intensity.iter().copied(), &expected.intensity, 1e-9),
+            agree_within_peak(&found.intensity, &expected.intensity, 1e-9),
             "the absorption"
         );
         let opts = rixs_options();
@@ -827,12 +745,9 @@ mod tests {
         )
         .expect("the Lanczos path");
         let flat: Vec<f64> = expected.intensity.iter().flatten().copied().collect();
+        let found_flat: Vec<f64> = found.intensity.iter().flatten().copied().collect();
         assert!(
-            close(
-                found.intensity.iter().flatten().copied(),
-                flat.as_slice(),
-                1e-9
-            ),
+            agree_within_peak(&found_flat, &flat, 1e-9),
             "the scattering"
         );
     }
@@ -872,19 +787,16 @@ mod tests {
         let found = xas_transient(&rho, &hole, &d, &xas_opts).expect("the transient");
         let expected = xas(&initial, &hole, &d, &xas_opts).expect("xas");
         assert!(
-            close(found.intensity.iter().copied(), &expected.intensity, 1e-10),
+            agree_within_peak(&found.intensity, &expected.intensity, 1e-10),
             "the absorption"
         );
         let opts = rixs_options();
         let found = rixs_transient(&rho, &hole, &d, &d.dagger(), &opts).expect("the transient");
         let expected = rixs(&initial, &hole, &d, &d.dagger(), &opts).expect("rixs");
         let flat: Vec<f64> = expected.intensity.iter().flatten().copied().collect();
+        let found_flat: Vec<f64> = found.intensity.iter().flatten().copied().collect();
         assert!(
-            close(
-                found.intensity.iter().flatten().copied(),
-                flat.as_slice(),
-                1e-10
-            ),
+            agree_within_peak(&found_flat, &flat, 1e-10),
             "the scattering"
         );
     }

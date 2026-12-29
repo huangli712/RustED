@@ -21,14 +21,15 @@ use crate::xray::transition::{Transition, TransitionKind};
 use crate::xray::geometry::TOLERANCE;
 
 use crate::xray::angular::absorption;
-use crate::xray::transition::{complex, shells};
+use crate::xray::geometry::{complex, plane_reference};
+use crate::xray::transition::shells;
 
 /// The polarizations of the `light` and the direction it travels along;
 /// `direction` is the one given to `incoming_operators`. A dipole
 /// transition traveling nowhere takes `[0, 0, 1]`; a transition beyond
 /// the dipole, named by `higher`, needs its direction and takes no
 /// isotropic light.
-fn channels(
+fn incoming_channels(
     light: &IncidentLight,
     direction: Option<[f64; 3]>,
     higher: Option<&str>,
@@ -143,7 +144,7 @@ pub fn incoming_operators(
         TransitionKind::MagneticDipole { .. } => Some("a magnetic dipole transition"),
         TransitionKind::Octupole { .. } => Some("an octupole transition"),
     };
-    let (polarizations, k) = channels(light, direction, higher)?;
+    let (polarizations, k) = incoming_channels(light, direction, higher)?;
     Ok(polarizations
         .iter()
         .map(|epsilon| absorption(transition, lc, lv, &harmonics, *epsilon, k))
@@ -155,7 +156,7 @@ pub fn incoming_operators(
 /// `pi` in it, or the circular one `(sigma + i h pi) / sqrt(2)` of the
 /// right-handed frame `(sigma, pi, direction)`, the rule of the
 /// circular incident light with the outgoing direction as the axis.
-pub(super) fn outgoing(
+pub(super) fn outgoing_channels(
     light: &IncidentLight,
     geometry: &ScatteringGeometry,
 ) -> Result<([f64; 3], Vec<[Complex; 3]>), Error> {
@@ -170,8 +171,9 @@ pub(super) fn outgoing(
     if !geometry.azimuth.is_finite() {
         return Err(refuse("the azimuth is not finite"));
     }
-    // the reference vector of the scattering plane
-    let first = match light {
+    // the polarization of the incident light is judged before the
+    // reference vector of the scattering plane is taken from it
+    match light {
         IncidentLight::Linear { epsilon } => {
             if !is_unit(*epsilon, TOLERANCE) {
                 return Err(refuse("the incident polarization is not a unit vector"));
@@ -181,18 +183,17 @@ pub(super) fn outgoing(
                     "the incident polarization is not transverse to the incident direction",
                 ));
             }
-            *epsilon
         }
-        IncidentLight::Circular { axis, .. } => {
-            if !is_unit(*axis, TOLERANCE) || dot(*axis, incoming).abs() < 1.0 - TOLERANCE {
-                return Err(refuse(
-                    "the circular light does not travel along the incident direction",
-                ));
-            }
-            transverse(*axis).0
+        IncidentLight::Circular { axis, .. }
+            if !is_unit(*axis, TOLERANCE) || dot(*axis, incoming).abs() < 1.0 - TOLERANCE =>
+        {
+            return Err(refuse(
+                "the circular light does not travel along the incident direction",
+            ));
         }
-        _ => transverse(incoming).0,
-    };
+        _ => {}
+    }
+    let first = plane_reference(light, incoming);
     let mut reference = first;
     let second = cross(incoming, reference);
     // the azimuth turns the plane around the incident direction
@@ -248,7 +249,7 @@ pub fn outgoing_operators(
     geometry: ScatteringGeometry,
 ) -> Result<Vec<Expr>, Error> {
     let (lc, lv, harmonics) = shells(space, transition)?;
-    let (direction, polarizations) = outgoing(incoming, &geometry)?;
+    let (direction, polarizations) = outgoing_channels(incoming, &geometry)?;
     Ok(polarizations
         .iter()
         .map(|epsilon| absorption(transition, lc, lv, &harmonics, *epsilon, direction).dagger())
