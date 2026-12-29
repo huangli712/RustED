@@ -19,9 +19,8 @@ use crate::thermal::ThermalState;
 
 use crate::lineshape::{check_broadening, profile};
 use crate::operators::oddness;
-use crate::spectral::{
-    check_finite_frequencies, check_retarded_grid, leading, masked_weights, shifted_energies,
-};
+use crate::spectral::{check_finite_frequencies, check_retarded_grid};
+use crate::spectral::{leading, masked_weights, shifted_energies};
 
 /// The terms of one pair of blocks of a response.
 #[derive(Clone, Debug)]
@@ -44,7 +43,7 @@ struct ResponseBlock {
     kernel: Option<DenseMat>,
 
     /// The strength `|<n|B|m>|^2`.
-    square: DenseMat,
+    strength: DenseMat,
 }
 
 /// The retarded response `<<A; B>>^R` of the operators `A` and `B` on a
@@ -161,7 +160,7 @@ impl LinearResponse {
                 for part in &self.parts {
                     for (m, &em) in part.rows.iter().enumerate() {
                         for (n, &en) in part.cols.iter().enumerate() {
-                            let strength = part.square.get(m, n).re;
+                            let strength = part.strength.get(m, n).re;
                             if strength == 0.0 {
                                 continue;
                             }
@@ -190,8 +189,8 @@ impl LinearResponse {
 /// # Errors
 /// Returns `Error::InvalidInput` for operators that are not all even or
 /// all odd in the fermionic ladder operators, both of the same parity,
-/// and the errors of `Diagonalized::connect`.
-pub fn response(state: &ThermalState, a: &Expr, b: &Expr) -> Result<LinearResponse, Error> {
+/// and the errors of `Diagonalized::connect_complete`.
+pub fn linear_response(state: &ThermalState, a: &Expr, b: &Expr) -> Result<LinearResponse, Error> {
     let diag = state.diagonalized();
     let odd = match (oddness(&diag.space, a), oddness(&diag.space, b)) {
         (Some(first), Some(second)) if first == second => first,
@@ -218,8 +217,8 @@ pub fn response(state: &ThermalState, a: &Expr, b: &Expr) -> Result<LinearRespon
             let kernel = leading(&reverse, row)
                 .map(|x| x.hadamard_reverse(&y))
                 .filter(|matrix| matrix.as_slice().iter().any(|z| *z != Complex::ZERO));
-            let square = squares(&y, y.ncols(), y.nrows());
-            if kernel.is_none() && square.as_slice().iter().all(|z| *z == Complex::ZERO) {
+            let strength = strengths(&y, y.ncols(), y.nrows());
+            if kernel.is_none() && strength.as_slice().iter().all(|z| *z == Complex::ZERO) {
                 continue;
             }
             let rows = shifted_energies(diag, row);
@@ -230,7 +229,7 @@ pub fn response(state: &ThermalState, a: &Expr, b: &Expr) -> Result<LinearRespon
                 rows,
                 cols,
                 kernel,
-                square,
+                strength,
             });
         }
     }
@@ -243,7 +242,7 @@ pub fn response(state: &ThermalState, a: &Expr, b: &Expr) -> Result<LinearRespon
 
 /// The strengths `|<n|B|m>|^2` at `[m][n]` from the link
 /// `y[n][m] = <n|B|m>` of `rows` targets and `cols` sources.
-fn squares(y: &DenseMat, rows: usize, cols: usize) -> DenseMat {
+fn strengths(y: &DenseMat, rows: usize, cols: usize) -> DenseMat {
     let mut out = DenseMat::zeros_shape(rows, cols);
     for m in 0..rows {
         for n in 0..cols {
@@ -272,14 +271,16 @@ mod tests {
     use crate::thermal::ThermalState;
     use crate::transport::ConductivityOpts;
 
+    use crate::correlation::susceptibility;
     use crate::dense::eigh;
     use crate::diagonalization::{diagonalize, diagonalize_thermal};
     use crate::greens::lehmann_single;
     use crate::models::{heisenberg_lattice, hubbard_lattice};
     use crate::operators::spin_sz;
-    use crate::response::{nonlinear_response, susceptibility};
-    use crate::testing::{atom, c, cd, hubbard, quarter_level, thermal};
+    use crate::response::nonlinear_response;
     use crate::transport::{bond_kinetic, conductivity, lattice_current};
+
+    use crate::testing::{atom, c, cd, hubbard, quarter_level, sx, thermal};
 
     /// The Hubbard atom `(u, mu)` in the field `field` on its spin, the
     /// term `- field (n_up - n_down) / 2`: its space, Hamiltonian and the
@@ -310,15 +311,55 @@ mod tests {
         )
     }
 
-    /// `S^x` of the factor.
-    fn sx(s: FactorId) -> Expr {
-        Expr::new(Complex::from(0.5), vec![Elem::Splus(s)])
-            + Expr::new(Complex::from(0.5), vec![Elem::Sminus(s)])
-    }
-
-    /// `S^z` of the factor.
-    fn sz(s: FactorId) -> Expr {
-        Expr::new(Complex::ONE, vec![Elem::Sz(s)])
+    /// Fluctuation and dissipation: on a spin `1 / 2` in a field, gapped
+    /// and without equal-energy matrix elements of `S^x`, the static
+    /// susceptibility `- <<S^x; S^x>>^R(0)` is `2 int_0^infinity A(w) / w`,
+    /// by the pole sum and by the integral of the spectrum as `eta` goes
+    /// to zero; the commutator response of the conserved `S^z` vanishes
+    /// where `Susceptibility::tau` does not.
+    #[test]
+    fn fluctuation_and_dissipation() {
+        let (field, beta) = (0.8, 3.0);
+        let (space, s) = spin();
+        let state = thermal(&spin_sz(s).scale(Complex::from(field)), &space, beta);
+        let closed = (beta * field / 2.0).tanh() / (2.0 * field);
+        let chi = linear_response(&state, &sx(s), &sx(s)).expect("response");
+        // the pole sum, `eta` to zero
+        for eta in [1e-3, 1e-6] {
+            let value = -chi.retarded(&[0.0], eta).expect("retarded")[0].re;
+            assert!(
+                (value - closed).abs() < 1e-3 * closed,
+                "eta {eta}: {value} vs {closed}"
+            );
+        }
+        // the integral of the spectrum
+        let (half, steps) = (20.0, 200_000usize);
+        let omegas: Vec<f64> = (1..=steps)
+            .map(|k| half * k as f64 / steps as f64)
+            .collect();
+        for eta in [0.004, 0.002] {
+            let a = chi.spectral_function(&omegas, eta).expect("spectral");
+            let integral: f64 =
+                a.iter().zip(&omegas).map(|(&x, &w)| x / w).sum::<f64>() * (half / steps as f64);
+            assert!(
+                (2.0 * integral - closed).abs() < 1e-3 * closed,
+                "eta {eta}: {} vs {closed}",
+                2.0 * integral
+            );
+        }
+        // the conserved `S^z`: no commutator response, a nonzero
+        // correlation
+        let conserved = linear_response(&state, &spin_sz(s), &spin_sz(s)).expect("response");
+        assert!(
+            conserved
+                .retarded(&[-1.0, 0.0, 1.0], 0.1)
+                .expect("retarded")
+                .iter()
+                .all(|z| z.abs() < 1e-14)
+        );
+        let correlation =
+            susceptibility(&state, &[(spin_sz(s), spin_sz(s))]).expect("susceptibility");
+        assert!((correlation.tau(0, &[0.0]).expect("tau")[0] - Complex::from(0.25)).abs() < 1e-14);
     }
 
     /// With `B = c_a` and `A = c^dag_a` the response is the retarded
@@ -341,7 +382,7 @@ mod tests {
                     },
                 )
                 .expect("lehmann");
-                let chi = response(state, &c(mode), &cd(mode)).expect("response");
+                let chi = linear_response(state, &c(mode), &cd(mode)).expect("response");
                 let expected = lehmann
                     .spectral_function(0, 0, &omegas, eta)
                     .expect("spectral");
@@ -383,7 +424,7 @@ mod tests {
         let plain = thermal(&h, &space, 5.0);
         let cut = plain.clone().truncate(0.05).expect("truncate");
         for (state, anticommutator) in [(&plain, 1.0), (&cut.state, 1.0 - cut.omitted)] {
-            let found = response(state, &c(0), &cd(0))
+            let found = linear_response(state, &c(0), &cd(0))
                 .expect("response")
                 .spectral_function(&omegas, eta)
                 .expect("spectral");
@@ -417,7 +458,7 @@ mod tests {
                 .expect("<-+>"))
         .re;
         assert!(commutator.abs() > 0.1, "{commutator}");
-        let found = response(&state, &splus(up, down), &sminus(up, down))
+        let found = linear_response(&state, &splus(up, down), &sminus(up, down))
             .expect("response")
             .spectral_function(&omegas, eta)
             .expect("spectral");
@@ -426,56 +467,6 @@ mod tests {
             (integral - commutator).abs() < 1e-3 * commutator.abs(),
             "{integral} vs {commutator}"
         );
-    }
-
-    /// Fluctuation and dissipation: on a spin `1 / 2` in a field, gapped
-    /// and without equal-energy matrix elements of `S^x`, the static
-    /// susceptibility `- <<S^x; S^x>>^R(0)` is `2 int_0^infinity A(w) / w`,
-    /// by the pole sum and by the integral of the spectrum as `eta` goes
-    /// to zero; the commutator response of the conserved `S^z` vanishes
-    /// where `Susceptibility::tau` does not.
-    #[test]
-    fn fluctuation_and_dissipation() {
-        let (field, beta) = (0.8, 3.0);
-        let (space, s) = spin();
-        let state = thermal(&sz(s).scale(Complex::from(field)), &space, beta);
-        let closed = (beta * field / 2.0).tanh() / (2.0 * field);
-        let chi = response(&state, &sx(s), &sx(s)).expect("response");
-        // the pole sum, `eta` to zero
-        for eta in [1e-3, 1e-6] {
-            let value = -chi.retarded(&[0.0], eta).expect("retarded")[0].re;
-            assert!(
-                (value - closed).abs() < 1e-3 * closed,
-                "eta {eta}: {value} vs {closed}"
-            );
-        }
-        // the integral of the spectrum
-        let (half, steps) = (20.0, 200_000usize);
-        let omegas: Vec<f64> = (1..=steps)
-            .map(|k| half * k as f64 / steps as f64)
-            .collect();
-        for eta in [0.004, 0.002] {
-            let a = chi.spectral_function(&omegas, eta).expect("spectral");
-            let integral: f64 =
-                a.iter().zip(&omegas).map(|(&x, &w)| x / w).sum::<f64>() * (half / steps as f64);
-            assert!(
-                (2.0 * integral - closed).abs() < 1e-3 * closed,
-                "eta {eta}: {} vs {closed}",
-                2.0 * integral
-            );
-        }
-        // the conserved `S^z`: no commutator response, a nonzero
-        // correlation
-        let conserved = response(&state, &sz(s), &sz(s)).expect("response");
-        assert!(
-            conserved
-                .retarded(&[-1.0, 0.0, 1.0], 0.1)
-                .expect("retarded")
-                .iter()
-                .all(|z| z.abs() < 1e-14)
-        );
-        let correlation = susceptibility(&state, &[(sz(s), sz(s))]).expect("susceptibility");
-        assert!((correlation.tau(0, &[0.0]).expect("tau")[0] - Complex::from(0.25)).abs() < 1e-14);
     }
 
     /// The spin flip of the Hubbard atom in a field has its closed form:
@@ -494,7 +485,7 @@ mod tests {
             + (beta * (2.0 * mu - u)).exp();
         let difference = 2.0 * (beta * mu).exp() * (beta * field / 2.0).sinh() / z;
         let (eta, omegas) = (0.1, vec![-2.0, 0.0, field - 0.3, field, field + 0.3, 3.0]);
-        let chi = response(&state, &splus(up, down), &sminus(up, down)).expect("response");
+        let chi = linear_response(&state, &splus(up, down), &sminus(up, down)).expect("response");
         let found = chi.retarded(&omegas, eta).expect("retarded");
         for (&w, &value) in omegas.iter().zip(&found) {
             let expected = Complex::from(difference) / Complex::new(w - field, eta);
@@ -555,7 +546,7 @@ mod tests {
         let omegas = [-3.0, -1.0, 0.5, 2.0, 4.0];
         let broadening = Broadening::Lorentzian(0.2);
         let of = |a: &Expr, b: &Expr| {
-            let chi = response(&state, a, b).expect("response");
+            let chi = linear_response(&state, a, b).expect("response");
             (
                 chi.absorption(&omegas, broadening).expect("absorption"),
                 chi.emission(&omegas, broadening).expect("emission"),
@@ -596,7 +587,7 @@ mod tests {
         let split = thermal(&h, &space, beta);
         let profile = Broadening::Lorentzian(eta);
         for state in [&full, &split] {
-            let chi = response(state, &cd(0), &cd(0)).expect("response");
+            let chi = linear_response(state, &cd(0), &cd(0)).expect("response");
             let absorbed = chi.absorption(&[energy], profile).expect("absorption")[0] * PI * eta;
             let emitted = chi.emission(&[-energy], profile).expect("emission")[0] * PI * eta;
             assert!(
@@ -609,6 +600,78 @@ mod tests {
                 [Complex::ZERO; 2]
             );
         }
+    }
+
+    /// The first-order response function of `nonlinear_response` is
+    /// minus the retarded response rebuilt in the time domain from the
+    /// lines of `response`,
+    /// `<<B; A>>^R(t) = -i sum_{mn} (p_m - p_n) <m|B|n><n|A|m>
+    /// e^{i (E_m - E_n) t}` for `t > 0`, while `R^{(1)}(g) = i <[B(g),
+    /// A]>`: on the Heisenberg chain of eight spins with `A = S^z_0` and
+    /// `B = S^z_5`, value by value to `1e-12`.
+    #[test]
+    fn the_first_order_response_function_is_the_retarded_response() {
+        let lattice = Lattice::chain(8, false).expect("the chain");
+        let exchange = ShellExchange {
+            j: vec![1.0],
+            delta: vec![1.0],
+            dm: vec![0.0],
+            field: 0.0,
+        };
+        let model = heisenberg_lattice(&lattice, &exchange).expect("the model");
+        // the sectors of the total spin projection, the charge twice
+        // the projection: `-2` per spin pointing down
+        let blocks: Vec<BlockBasis> = (0..=8)
+            .map(|down| {
+                BlockBasis::Fock(
+                    Sector::new(&model.space, &[Charge::Sz2(8 - 2 * down as isize)])
+                        .expect("the sector"),
+                )
+            })
+            .collect();
+        let diag = diagonalize(
+            &model.hamiltonian,
+            &model.space,
+            &blocks,
+            &DiagonalizationOpts::default(),
+        )
+        .expect("the diagonalization");
+        let state = ThermalState::new(diag, 3.0).expect("the thermal state");
+        let (a, b) = (spin_sz(FactorId::new(0)), spin_sz(FactorId::new(5)));
+        let retarded = linear_response(&state, &b, &a).expect("the response");
+        let grid = [0.2, 0.5, 0.9, 1.6, 2.7];
+        let found =
+            nonlinear_response(&state, &a, &b, &grid, &[], &[]).expect("the response functions");
+        assert_eq!(found.first.len(), grid.len());
+        let mut size = 0.0f64;
+        for (k, &t) in grid.iter().enumerate() {
+            let mut value = Complex::ZERO;
+            for part in &retarded.parts {
+                let Some(matrix) = &part.kernel else {
+                    continue;
+                };
+                for (m, &em) in part.rows.iter().enumerate() {
+                    for (n, &en) in part.cols.iter().enumerate() {
+                        let kernel = matrix.get(m, n);
+                        if kernel == Complex::ZERO {
+                            continue;
+                        }
+                        value += kernel.scale(part.wm[m] - part.wn[n])
+                            * Complex::from_polar(1.0, (em - en) * t);
+                    }
+                }
+            }
+            // `-i`, and the weights over `Z_shift`
+            let value = value.scale(1.0 / retarded.z_shift) * Complex::new(0.0, -1.0);
+            size += value.re * value.re;
+            assert!(value.im.abs() <= 1e-12, "t = {t}: {value}");
+            assert!(
+                (value.re + found.first[k]).abs() <= 1e-12,
+                "t = {t}: the response {value}, the response function {}",
+                found.first[k]
+            );
+        }
+        assert!(size >= 1e-6, "{size:e}");
     }
 
     /// On the vacuum alone, `B = c` has no links, but `A = c^dag`
@@ -626,182 +689,9 @@ mod tests {
         .expect("diagonalize");
         let state = ThermalState::new(diag, 2.0).expect("thermal state");
         assert!(matches!(
-            response(&state, &cd(0), &c(0)),
+            linear_response(&state, &cd(0), &c(0)),
             Err(Error::InvalidInput(_))
         ));
-    }
-
-    /// An odd string against the direct Lehmann sum over the eigenstates
-    /// of the whole space, on a truncated state; with `B = c_a` and
-    /// `A = c^dag_a` the absorption and the emission add up to the
-    /// spectral function, the emission taken at the opposite frequency,
-    /// and integrate to `<c c^dag>` and `<c^dag c>`.
-    #[test]
-    fn an_odd_string_is_the_direct_sum() {
-        let (space, h) = hubbard(2, 1.0, 4.0, 2.0);
-        let (beta, cutoff) = (5.0, 0.05);
-        let state = thermal(&h, &space, beta)
-            .truncate(cutoff)
-            .expect("truncate")
-            .state;
-        let string = Expr::new(
-            Complex::ONE,
-            vec![
-                Elem::Annihilate(FactorId::new(0)),
-                Elem::Annihilate(FactorId::new(1)),
-                Elem::Annihilate(FactorId::new(2)),
-            ],
-        );
-        let dagger = string.dagger();
-        let chi = response(&state, &string, &dagger).expect("response");
-
-        let whole = Sector::new(&space, &[]).expect("sector");
-        let dense = |op: &Expr| op.assemble(&space, &whole, &whole, 0.0).expect("block");
-        let (evals, vectors) = eigh(&dense(&h)).expect("eigh");
-        let rotate = |op: &Expr| vectors.adjoint().matmul(&dense(op)).matmul(&vectors);
-        let (first, second) = (rotate(&string), rotate(&dagger));
-        // a masked state counts with the weight zero
-        let weights: Vec<f64> = boltzmann_weights(&evals, beta)
-            .into_iter()
-            .map(|w| if w < cutoff { 0.0 } else { w })
-            .collect();
-        let size = evals.len();
-        let (eta, omegas) = (0.15, vec![-2.3, 0.0, 0.7, 4.0]);
-        let found = chi.retarded(&omegas, eta).expect("retarded");
-        for (&w, &value) in omegas.iter().zip(&found) {
-            let mut expected = Complex::ZERO;
-            for m in 0..size {
-                for k in 0..size {
-                    let kernel = first.get(m, k) * second.get(k, m);
-                    if kernel == Complex::ZERO {
-                        continue;
-                    }
-                    let population = weights[m] + weights[k];
-                    expected +=
-                        kernel.scale(population) / Complex::new(w - (evals[k] - evals[m]), eta);
-                }
-            }
-            assert!(
-                (value - expected).abs() < 1e-12 * (1.0 + expected.abs()),
-                "w = {w}: {value} vs {expected}"
-            );
-        }
-
-        // the absorption and the emission of the mode 0
-        let lehmann = lehmann_single(
-            &state,
-            LehmannOpts {
-                channels: vec![(FactorId::new(0), FactorId::new(0))],
-                ..Default::default()
-            },
-        )
-        .expect("lehmann");
-        let chi = response(&state, &c(0), &cd(0)).expect("response");
-        let omegas: Vec<f64> = (-120..=120).map(|k| k as f64 * 0.25).collect();
-        let spectrum = chi.spectral_function(&omegas, eta).expect("spectral");
-        let absorbed = chi
-            .absorption(&omegas, Broadening::Lorentzian(eta))
-            .expect("absorption");
-        let opposite: Vec<f64> = omegas.iter().rev().map(|w| -w).collect();
-        let emitted = chi
-            .emission(&opposite, Broadening::Lorentzian(eta))
-            .expect("emission");
-        for k in 0..omegas.len() {
-            let sum = absorbed[k] + emitted[omegas.len() - 1 - k];
-            assert!(
-                (sum - spectrum[k]).abs() < 1e-12 * (1.0 + spectrum[k]),
-                "{k}"
-            );
-        }
-        // a Gaussian line: `int <c c^dag>` is absorbed, `int <c^dag c>` emitted
-        let omegas: Vec<f64> = (-300..=300).map(|k| k as f64 * 0.1).collect();
-        let absorbed = chi
-            .absorption(&omegas, Broadening::Gaussian(0.3))
-            .expect("absorption");
-        let emitted = chi
-            .emission(&omegas, Broadening::Gaussian(0.3))
-            .expect("emission");
-        let (particle, hole) = (trapezoid(&absorbed, 0.1), trapezoid(&emitted, 0.1));
-        let expected = (
-            -lehmann.tau(0, 0, &[0.0]).expect("tau")[0].re,
-            state.n(FactorId::new(0)).expect("n"),
-        );
-        assert!(
-            (particle - expected.0).abs() < 1e-6,
-            "{particle} vs {}",
-            expected.0
-        );
-        assert!((hole - expected.1).abs() < 1e-6, "{hole} vs {}", expected.1);
-    }
-
-    /// Operators of different or of mixed parities, a width that is not
-    /// positive and a frequency that is not finite are refused.
-    #[test]
-    fn invalid_requests_are_refused() {
-        let (space, h) = hubbard(2, 1.0, 4.0, 2.0);
-        let state = thermal(&h, &space, 5.0);
-        let mixed = c(0)
-            + Expr::new(
-                Complex::ONE,
-                vec![
-                    Elem::Create(FactorId::new(1)),
-                    Elem::Annihilate(FactorId::new(2)),
-                ],
-            );
-        let number = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
-        for (case, (a, b)) in [
-            (&number, &c(0)),
-            (&c(0), &number),
-            (&mixed, &c(0)),
-            (&c(0), &mixed),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            assert!(
-                matches!(response(&state, a, b), Err(Error::InvalidInput(_))),
-                "the case {case}"
-            );
-        }
-        let chi = response(&state, &c(0), &cd(0)).expect("response");
-        assert!(chi.retarded(&[], 0.1).expect("empty").is_empty());
-        assert!(
-            chi.absorption(&[], Broadening::Gaussian(0.1))
-                .expect("empty")
-                .is_empty()
-        );
-        for eta in [0.0, -0.1, f64::NAN, f64::INFINITY] {
-            assert!(matches!(
-                chi.retarded(&[0.0], eta),
-                Err(Error::InvalidInput(_))
-            ));
-            assert!(matches!(
-                chi.spectral_function(&[0.0], eta),
-                Err(Error::InvalidInput(_))
-            ));
-            assert!(matches!(
-                chi.absorption(&[0.0], Broadening::Lorentzian(eta)),
-                Err(Error::InvalidInput(_))
-            ));
-            assert!(matches!(
-                chi.emission(&[0.0], Broadening::Gaussian(eta)),
-                Err(Error::InvalidInput(_))
-            ));
-        }
-        for broadening in [Broadening::Lorentzian(0.1), Broadening::Gaussian(0.1)] {
-            assert!(matches!(
-                chi.absorption(&[f64::NAN], broadening),
-                Err(Error::InvalidInput(_))
-            ));
-            assert!(matches!(
-                chi.emission(&[f64::INFINITY], broadening),
-                Err(Error::InvalidInput(_))
-            ));
-        }
-        assert!(
-            chi.retarded(&[f64::NAN], 0.1).is_err()
-                && chi.spectral_function(&[f64::NAN], 0.1).is_err()
-        );
     }
 
     /// The regular conductivity of `conductivity` is the retarded
@@ -871,7 +761,7 @@ mod tests {
 
         // the response on the thermal state of every state of the block
         let state = ThermalState::new(diagonalized, beta).expect("thermal state");
-        let retarded = response(&state, &j, &j).expect("response");
+        let retarded = linear_response(&state, &j, &j).expect("response");
         let emin = state.diagonalized().emin;
         let z: f64 = e[..cut]
             .iter()
@@ -931,6 +821,109 @@ mod tests {
         }
     }
 
+    /// An odd string against the direct Lehmann sum over the eigenstates
+    /// of the whole space, on a truncated state; with `B = c_a` and
+    /// `A = c^dag_a` the absorption and the emission add up to the
+    /// spectral function, the emission taken at the opposite frequency,
+    /// and integrate to `<c c^dag>` and `<c^dag c>`.
+    #[test]
+    fn an_odd_string_is_the_direct_sum() {
+        let (space, h) = hubbard(2, 1.0, 4.0, 2.0);
+        let (beta, cutoff) = (5.0, 0.05);
+        let state = thermal(&h, &space, beta)
+            .truncate(cutoff)
+            .expect("truncate")
+            .state;
+        let string = Expr::new(
+            Complex::ONE,
+            vec![
+                Elem::Annihilate(FactorId::new(0)),
+                Elem::Annihilate(FactorId::new(1)),
+                Elem::Annihilate(FactorId::new(2)),
+            ],
+        );
+        let dagger = string.dagger();
+        let chi = linear_response(&state, &string, &dagger).expect("response");
+
+        let whole = Sector::new(&space, &[]).expect("sector");
+        let dense = |op: &Expr| op.assemble(&space, &whole, &whole, 0.0).expect("block");
+        let (evals, vectors) = eigh(&dense(&h)).expect("eigh");
+        let rotate = |op: &Expr| vectors.adjoint().matmul(&dense(op)).matmul(&vectors);
+        let (first, second) = (rotate(&string), rotate(&dagger));
+        // a masked state counts with the weight zero
+        let weights: Vec<f64> = boltzmann_weights(&evals, beta)
+            .into_iter()
+            .map(|w| if w < cutoff { 0.0 } else { w })
+            .collect();
+        let size = evals.len();
+        let (eta, omegas) = (0.15, vec![-2.3, 0.0, 0.7, 4.0]);
+        let found = chi.retarded(&omegas, eta).expect("retarded");
+        for (&w, &value) in omegas.iter().zip(&found) {
+            let mut expected = Complex::ZERO;
+            for m in 0..size {
+                for k in 0..size {
+                    let kernel = first.get(m, k) * second.get(k, m);
+                    if kernel == Complex::ZERO {
+                        continue;
+                    }
+                    let population = weights[m] + weights[k];
+                    expected +=
+                        kernel.scale(population) / Complex::new(w - (evals[k] - evals[m]), eta);
+                }
+            }
+            assert!(
+                (value - expected).abs() < 1e-12 * (1.0 + expected.abs()),
+                "w = {w}: {value} vs {expected}"
+            );
+        }
+
+        // the absorption and the emission of the mode 0
+        let lehmann = lehmann_single(
+            &state,
+            LehmannOpts {
+                channels: vec![(FactorId::new(0), FactorId::new(0))],
+                ..Default::default()
+            },
+        )
+        .expect("lehmann");
+        let chi = linear_response(&state, &c(0), &cd(0)).expect("response");
+        let omegas: Vec<f64> = (-120..=120).map(|k| k as f64 * 0.25).collect();
+        let spectrum = chi.spectral_function(&omegas, eta).expect("spectral");
+        let absorbed = chi
+            .absorption(&omegas, Broadening::Lorentzian(eta))
+            .expect("absorption");
+        let opposite: Vec<f64> = omegas.iter().rev().map(|w| -w).collect();
+        let emitted = chi
+            .emission(&opposite, Broadening::Lorentzian(eta))
+            .expect("emission");
+        for k in 0..omegas.len() {
+            let sum = absorbed[k] + emitted[omegas.len() - 1 - k];
+            assert!(
+                (sum - spectrum[k]).abs() < 1e-12 * (1.0 + spectrum[k]),
+                "{k}"
+            );
+        }
+        // a Gaussian line: `int <c c^dag>` is absorbed, `int <c^dag c>` emitted
+        let omegas: Vec<f64> = (-300..=300).map(|k| k as f64 * 0.1).collect();
+        let absorbed = chi
+            .absorption(&omegas, Broadening::Gaussian(0.3))
+            .expect("absorption");
+        let emitted = chi
+            .emission(&omegas, Broadening::Gaussian(0.3))
+            .expect("emission");
+        let (particle, hole) = (trapezoid(&absorbed, 0.1), trapezoid(&emitted, 0.1));
+        let expected = (
+            -lehmann.tau(0, 0, &[0.0]).expect("tau")[0].re,
+            state.n(FactorId::new(0)).expect("n"),
+        );
+        assert!(
+            (particle - expected.0).abs() < 1e-6,
+            "{particle} vs {}",
+            expected.0
+        );
+        assert!((hole - expected.1).abs() < 1e-6, "{hole} vs {}", expected.1);
+    }
+
     /// A lone line of the absorption takes the Voigt profile: the field
     /// split of the atom, the ground state alone.
     #[test]
@@ -943,7 +936,7 @@ mod tests {
             sigma: 0.3,
             gamma: 0.2,
         };
-        let found = response(&state, &splus(up, down), &sminus(up, down))
+        let found = linear_response(&state, &splus(up, down), &sminus(up, down))
             .expect("response")
             .absorption(&omegas, broadening)
             .expect("the absorption");
@@ -962,7 +955,7 @@ mod tests {
     fn a_voigt_profile_of_no_width_is_refused() {
         let (space, h, up, down) = magnetized(1.7, 0.6, 0.9);
         let state = thermal(&h, &space, 3.0);
-        let pair = response(&state, &sminus(up, down), &splus(up, down)).expect("response");
+        let pair = linear_response(&state, &sminus(up, down), &splus(up, down)).expect("response");
         for broadening in [
             Broadening::Voigt {
                 sigma: 0.0,
@@ -998,75 +991,73 @@ mod tests {
         }
     }
 
-    /// The first-order response function of `nonlinear_response` is
-    /// minus the retarded response rebuilt in the time domain from the
-    /// lines of `response`,
-    /// `<<B; A>>^R(t) = -i sum_{mn} (p_m - p_n) <m|B|n><n|A|m>
-    /// e^{i (E_m - E_n) t}` for `t > 0`, while `R^{(1)}(g) = i <[B(g),
-    /// A]>`: on the Heisenberg chain of eight spins with `A = S^z_0` and
-    /// `B = S^z_5`, value by value to `1e-12`.
+    /// Operators of different or of mixed parities, a width that is not
+    /// positive and a frequency that is not finite are refused.
     #[test]
-    fn the_first_order_response_function_is_the_retarded_response() {
-        let lattice = Lattice::chain(8, false).expect("the chain");
-        let exchange = ShellExchange {
-            j: vec![1.0],
-            delta: vec![1.0],
-            dm: vec![0.0],
-            field: 0.0,
-        };
-        let model = heisenberg_lattice(&lattice, &exchange).expect("the model");
-        // the sectors of the total spin projection, the charge twice
-        // the projection: `-2` per spin pointing down
-        let blocks: Vec<BlockBasis> = (0..=8)
-            .map(|down| {
-                BlockBasis::Fock(
-                    Sector::new(&model.space, &[Charge::Sz2(8 - 2 * down as isize)])
-                        .expect("the sector"),
-                )
-            })
-            .collect();
-        let diag = diagonalize(
-            &model.hamiltonian,
-            &model.space,
-            &blocks,
-            &DiagonalizationOpts::default(),
-        )
-        .expect("the diagonalization");
-        let state = ThermalState::new(diag, 3.0).expect("the thermal state");
-        let (a, b) = (spin_sz(FactorId::new(0)), spin_sz(FactorId::new(5)));
-        let retarded = response(&state, &b, &a).expect("the response");
-        let grid = [0.2, 0.5, 0.9, 1.6, 2.7];
-        let found =
-            nonlinear_response(&state, &a, &b, &grid, &[], &[]).expect("the response functions");
-        assert_eq!(found.first.len(), grid.len());
-        let mut size = 0.0f64;
-        for (k, &t) in grid.iter().enumerate() {
-            let mut value = Complex::ZERO;
-            for part in &retarded.parts {
-                let Some(matrix) = &part.kernel else {
-                    continue;
-                };
-                for (m, &em) in part.rows.iter().enumerate() {
-                    for (n, &en) in part.cols.iter().enumerate() {
-                        let kernel = matrix.get(m, n);
-                        if kernel == Complex::ZERO {
-                            continue;
-                        }
-                        value += kernel.scale(part.wm[m] - part.wn[n])
-                            * Complex::from_polar(1.0, (em - en) * t);
-                    }
-                }
-            }
-            // `-i`, and the weights over `Z_shift`
-            let value = value.scale(1.0 / retarded.z_shift) * Complex::new(0.0, -1.0);
-            size += value.re * value.re;
-            assert!(value.im.abs() <= 1e-12, "t = {t}: {value}");
+    fn invalid_requests_are_refused() {
+        let (space, h) = hubbard(2, 1.0, 4.0, 2.0);
+        let state = thermal(&h, &space, 5.0);
+        let mixed = c(0)
+            + Expr::new(
+                Complex::ONE,
+                vec![
+                    Elem::Create(FactorId::new(1)),
+                    Elem::Annihilate(FactorId::new(2)),
+                ],
+            );
+        let number = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
+        for (case, (a, b)) in [
+            (&number, &c(0)),
+            (&c(0), &number),
+            (&mixed, &c(0)),
+            (&c(0), &mixed),
+        ]
+        .into_iter()
+        .enumerate()
+        {
             assert!(
-                (value.re + found.first[k]).abs() <= 1e-12,
-                "t = {t}: the response {value}, the response function {}",
-                found.first[k]
+                matches!(linear_response(&state, a, b), Err(Error::InvalidInput(_))),
+                "the case {case}"
             );
         }
-        assert!(size >= 1e-6, "{size:e}");
+        let chi = linear_response(&state, &c(0), &cd(0)).expect("response");
+        assert!(chi.retarded(&[], 0.1).expect("empty").is_empty());
+        assert!(
+            chi.absorption(&[], Broadening::Gaussian(0.1))
+                .expect("empty")
+                .is_empty()
+        );
+        for eta in [0.0, -0.1, f64::NAN, f64::INFINITY] {
+            assert!(matches!(
+                chi.retarded(&[0.0], eta),
+                Err(Error::InvalidInput(_))
+            ));
+            assert!(matches!(
+                chi.spectral_function(&[0.0], eta),
+                Err(Error::InvalidInput(_))
+            ));
+            assert!(matches!(
+                chi.absorption(&[0.0], Broadening::Lorentzian(eta)),
+                Err(Error::InvalidInput(_))
+            ));
+            assert!(matches!(
+                chi.emission(&[0.0], Broadening::Gaussian(eta)),
+                Err(Error::InvalidInput(_))
+            ));
+        }
+        for broadening in [Broadening::Lorentzian(0.1), Broadening::Gaussian(0.1)] {
+            assert!(matches!(
+                chi.absorption(&[f64::NAN], broadening),
+                Err(Error::InvalidInput(_))
+            ));
+            assert!(matches!(
+                chi.emission(&[f64::INFINITY], broadening),
+                Err(Error::InvalidInput(_))
+            ));
+        }
+        assert!(
+            chi.retarded(&[f64::NAN], 0.1).is_err()
+                && chi.spectral_function(&[f64::NAN], 0.1).is_err()
+        );
     }
 }

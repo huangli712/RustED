@@ -1,6 +1,6 @@
 //
-// Project : RustED
-// File    : src/response/block_operator.rs
+// Project : RustED (风荷)
+// File    : src/response/eigenbasis.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : operators between the eigenstates of diagonalized blocks
 //
@@ -26,14 +26,14 @@ pub(super) struct EigenbasisOperator {
 
 impl EigenbasisOperator {
     /// The operator `op` between the eigenstates of every pair of
-    /// blocks, by `Diagonalized::connect` of every block: the part of
-    /// the image landing in each block is kept, so that an operator
-    /// spreading one block over several ones is taken whole, and the
-    /// blocks joined by a zero matrix are left out.
+    /// blocks, by `Diagonalized::connect_complete` of every block: the
+    /// part of the image landing in each block is kept, so that an
+    /// operator spreading one block over several ones is taken whole,
+    /// and the blocks joined by a zero matrix are left out.
     ///
     /// # Errors
     ///
-    /// Returns the errors of `Diagonalized::connect`.
+    /// Returns the errors of `Diagonalized::connect_complete`.
     pub(super) fn of(diag: &Diagonalized, op: &Expr) -> Result<EigenbasisOperator, Error> {
         let count = diag.blocks().len();
         let mut blocks: Vec<Vec<Option<DenseMat>>> = vec![vec![None; count]; count];
@@ -53,7 +53,7 @@ impl EigenbasisOperator {
     ///
     /// Returns `Error::InvalidInput` for an operator that is not Hermitian
     /// within the tolerance.
-    pub(super) fn check_hermitian(&self, what: &str) -> Result<(), Error> {
+    pub(super) fn check_hermitian(&self, caller: &str, what: &str) -> Result<(), Error> {
         let (mut worst, mut norm) = (0.0f64, 0.0f64);
         for (from, targets) in self.blocks.iter().enumerate() {
             for (to, block) in targets.iter().enumerate() {
@@ -75,7 +75,7 @@ impl EigenbasisOperator {
         let tolerance = HERMITICITY_TOLERANCE * norm.sqrt();
         if worst > tolerance {
             return Err(Error::InvalidInput(format!(
-                "nonlinear_response: {what} is not Hermitian: {worst:e} against {tolerance:e}"
+                "{caller}: {what} is not Hermitian: {worst:e} against {tolerance:e}"
             )));
         }
         Ok(())

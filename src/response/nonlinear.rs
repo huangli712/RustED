@@ -13,12 +13,19 @@ use crate::dense::MatrixExt;
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::operators::Expr;
-use crate::response::block_operator::EigenbasisOperator;
+use crate::response::eigenbasis::EigenbasisOperator;
 use crate::thermal::ThermalState;
 
 use crate::budget::DENSE_BUDGET;
 
 use crate::budget::{dense, ensure};
+
+/// The tolerance of an imaginary part of a response function: the
+/// `1e-12` fold of its real scale.
+const REAL_TOLERANCE: f64 = 1e-12;
+
+/// The names of the three orders, for the messages.
+const ORDERS: [&str; 3] = ["first", "second", "third"];
 
 /// The response functions of the first, the second and the third order
 /// in the time domain, the real parts.
@@ -36,15 +43,10 @@ pub struct NonlinearResponse {
     pub third: Vec<f64>,
 }
 
-/// The tolerance of an imaginary part of a response function: the
-/// `1e-12` fold of its real scale.
-const REAL_TOLERANCE: f64 = 1e-12;
-
-/// The names of the three orders, for the messages.
-const ORDERS: [&str; 3] = ["first", "second", "third"];
-
-/// The nested commutators on one thermal state.
-struct NestedCommutator<'a> {
+/// The correlators of the two operators on one thermal state: the
+/// thermal averages of their time-ordered products, from which the
+/// nested commutators are made.
+struct Correlator<'a> {
     /// The diagonalization the thermal state was built from.
     diag: &'a Diagonalized,
 
@@ -59,7 +61,7 @@ struct NestedCommutator<'a> {
     b: EigenbasisOperator,
 }
 
-impl NestedCommutator<'_> {
+impl Correlator<'_> {
     /// `e^{-i (E - E_min) time}`, the phase of a component of the
     /// state of the energy `E` under `e^{-i H time}`.
     fn phase(&self, energy: f64, time: f64) -> Complex {
@@ -237,7 +239,7 @@ impl NestedCommutator<'_> {
 ///
 /// Returns `Error::InvalidInput` for an interval that is not finite or not
 /// positive.
-fn intervals(name: &str, index: usize, g: &[f64]) -> Result<(), Error> {
+fn check_intervals(name: &str, index: usize, g: &[f64]) -> Result<(), Error> {
     for (j, &gap) in g.iter().enumerate() {
         if !gap.is_finite() || gap <= 0.0 {
             return Err(Error::InvalidInput(format!(
@@ -247,12 +249,6 @@ fn intervals(name: &str, index: usize, g: &[f64]) -> Result<(), Error> {
         }
     }
     Ok(())
-}
-
-/// The response functions of one order on the points, and the weight
-/// of every sum.
-fn evaluate(nested: &NestedCommutator, points: &[Vec<f64>]) -> (Vec<Complex>, Vec<f64>) {
-    points.iter().map(|g| nested.response(g)).unzip()
 }
 
 /// The real parts of the response functions of the three orders: an
@@ -265,7 +261,7 @@ fn evaluate(nested: &NestedCommutator, points: &[Vec<f64>]) -> (Vec<Complex>, Ve
 ///
 /// Returns `Error::InvalidInput` for an imaginary part above `REAL_TOLERANCE`
 /// times the scale.
-fn real(values: [Vec<Complex>; 3], weights: [Vec<f64>; 3]) -> Result<[Vec<f64>; 3], Error> {
+fn real_parts(values: [Vec<Complex>; 3], weights: [Vec<f64>; 3]) -> Result<[Vec<f64>; 3], Error> {
     let scale = values
         .iter()
         .flatten()
@@ -307,9 +303,9 @@ fn real(values: [Vec<Complex>; 3], weights: [Vec<f64>; 3]) -> Result<[Vec<f64>; 
 ///
 /// `first`, `second` and `third` list the intervals of the three
 /// orders, a value returned per point. The first order is minus the
-/// retarded response of `response`: `response(thermal, b, a)` gives
-/// `<<B; A>>^R(t) = -i <[B(t), A]>` for `t > 0` and `R^{(1)}(g) = i
-/// <[B(g), A]>`.
+/// retarded response of `linear_response`:
+/// `linear_response(thermal, b, a)` gives `<<B; A>>^R(t) = -i <[B(t), A]>`
+/// for `t > 0` and `R^{(1)}(g) = i <[B(g), A]>`.
 ///
 /// The propagation is dense: both operators between the eigenstates of
 /// every pair of blocks of the diagonalization the thermal state was
@@ -322,7 +318,7 @@ fn real(values: [Vec<Complex>; 3], weights: [Vec<f64>; 3]) -> Result<[Vec<f64>; 
 /// positive, for an operator that is not Hermitian and for a response
 /// function that is not real; `Error::CapacityExceeded` when
 /// the dimension exceeds the dense budget; and the errors of
-/// `Diagonalized::connect`.
+/// `Diagonalized::connect_complete`.
 pub fn nonlinear_response(
     thermal: &ThermalState,
     a: &Expr,
@@ -338,7 +334,7 @@ pub fn nonlinear_response(
     ];
     for (name, points) in ORDERS.iter().zip(&points) {
         for (index, g) in points.iter().enumerate() {
-            intervals(name, index, g)?;
+            check_intervals(name, index, g)?;
         }
     }
     let diagonalized = thermal.diagonalized();
@@ -358,10 +354,10 @@ pub fn nonlinear_response(
     )?;
     let a = EigenbasisOperator::of(diagonalized, a)?;
     let b = EigenbasisOperator::of(diagonalized, b)?;
-    a.check_hermitian("the operator a")?;
-    b.check_hermitian("the operator b")?;
+    a.check_hermitian("nonlinear_response", "the operator a")?;
+    b.check_hermitian("nonlinear_response", "the operator b")?;
     let z_shift = thermal.shifted_partition_function();
-    let nested = NestedCommutator {
+    let nested = Correlator {
         diag: diagonalized,
         populations: (0..diagonalized.blocks().len())
             .map(|block| {
@@ -378,11 +374,11 @@ pub fn nonlinear_response(
     let mut values: [Vec<Complex>; 3] = Default::default();
     let mut weights: [Vec<f64>; 3] = Default::default();
     for order in 0..3 {
-        let (found, size) = evaluate(&nested, &points[order]);
+        let (found, size) = points[order].iter().map(|g| nested.response(g)).unzip();
         values[order] = found;
         weights[order] = size;
     }
-    let [first, second, third] = real(values, weights)?;
+    let [first, second, third] = real_parts(values, weights)?;
     Ok(NonlinearResponse {
         first,
         second,
@@ -407,10 +403,134 @@ mod tests {
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
     use crate::models::{heisenberg_lattice, hubbard_lattice};
-    use crate::operators::{spin_sminus, spin_splus};
     use crate::realtime::evolve_state;
-    use crate::response::response;
-    use crate::testing::{hubbard, thermal};
+    use crate::response::linear_response;
+    use crate::testing::{gauss, hubbard, sx, thermal};
+
+    /// The width of the cells of the pulse of the driven ring.
+    const CELL: f64 = 0.5;
+
+    /// The coefficients of the perturbation series in `- lambda E(t) A`,
+    /// the convolution of the response functions with the pulse `pulse`
+    /// of the cells of width `CELL`,
+    /// `L_n(t) = int R^{(n)}(g) prod_j E(t - s_j) dg` over the ordered
+    /// times `0 < g_j`, `s_j = g_1 + ... + g_j`, at `t` the end of the
+    /// last cell of `pulse`. The third order is left out when `third`
+    /// is `None`.
+    ///
+    /// The cells carry Gauss-Legendre rules, five points for the first
+    /// two orders and the points of `third` for the last one. A cell
+    /// cut by the order `s_1 < s_2 < ...` is mapped from the reference
+    /// cube by `x_j = x_{j-1} + (1 - x_{j-1}) y_j` between two cells of
+    /// one index, the response function being smooth there.
+    fn convolutions(
+        state: &ThermalState,
+        a: &Expr,
+        b: &Expr,
+        pulse: &[f64],
+        third: Option<usize>,
+    ) -> (f64, f64, Option<f64>) {
+        let cells = pulse.len();
+        // the abscissa `x_j` of a cell and the Jacobian of the map: the
+        // order kept inside one cell, free between two cells
+        let spread = |same: bool, before: f64, y: f64| -> (f64, f64) {
+            if same {
+                (before + (1.0 - before) * y, 1.0 - before)
+            } else {
+                (y, 1.0)
+            }
+        };
+        let mut points1 = Vec::new();
+        let mut scale1 = Vec::new();
+        {
+            let (nodes, weights) = gauss(5);
+            for (k, &held) in pulse.iter().enumerate() {
+                for (y, w) in nodes.iter().zip(&weights) {
+                    points1.push((cells - k) as f64 * CELL - y * CELL);
+                    scale1.push(w * CELL * held);
+                }
+            }
+        }
+        let mut points2 = Vec::new();
+        let mut scale2 = Vec::new();
+        {
+            let (nodes, weights) = gauss(5);
+            for k1 in 0..cells {
+                for k2 in k1..cells {
+                    for (y1, w1) in nodes.iter().zip(&weights) {
+                        for (y2, w2) in nodes.iter().zip(&weights) {
+                            let (x2, j2) = spread(k1 == k2, *y1, *y2);
+                            let (s1, s2) = ((k1 as f64 + y1) * CELL, (k2 as f64 + x2) * CELL);
+                            points2.push([s1, s2 - s1]);
+                            scale2.push(
+                                CELL * CELL
+                                    * j2
+                                    * w1
+                                    * w2
+                                    * pulse[cells - 1 - k1]
+                                    * pulse[cells - 1 - k2],
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        let mut points3 = Vec::new();
+        let mut scale3 = Vec::new();
+        if let Some(order) = third {
+            let (nodes, weights) = gauss(order);
+            for k1 in 0..cells {
+                for k2 in k1..cells {
+                    for k3 in k2..cells {
+                        for (y1, w1) in nodes.iter().zip(&weights) {
+                            for (y2, w2) in nodes.iter().zip(&weights) {
+                                let (x2, j2) = spread(k1 == k2, *y1, *y2);
+                                for (y3, w3) in nodes.iter().zip(&weights) {
+                                    let (x3, j3) = spread(k2 == k3, x2, *y3);
+                                    let (s1, s2, s3) = (
+                                        (k1 as f64 + y1) * CELL,
+                                        (k2 as f64 + x2) * CELL,
+                                        (k3 as f64 + x3) * CELL,
+                                    );
+                                    points3.push([s1, s2 - s1, s3 - s2]);
+                                    scale3.push(
+                                        CELL * CELL
+                                            * CELL
+                                            * j2
+                                            * j3
+                                            * w1
+                                            * w2
+                                            * w3
+                                            * pulse[cells - 1 - k1]
+                                            * pulse[cells - 1 - k2]
+                                            * pulse[cells - 1 - k3],
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let found = nonlinear_response(state, a, b, &points1, &points2, &points3)
+            .expect("the response functions");
+        let l1: f64 = scale1
+            .iter()
+            .zip(&found.first)
+            .map(|(scale, &value)| scale * value)
+            .sum();
+        let l2: f64 = scale2
+            .iter()
+            .zip(&found.second)
+            .map(|(scale, &value)| scale * value)
+            .sum();
+        let l3: f64 = scale3
+            .iter()
+            .zip(&found.third)
+            .map(|(scale, &value)| scale * value)
+            .sum();
+        (l1, l2, third.map(|_| l3))
+    }
 
     /// The isotropic Heisenberg chain of `sites` spins `1/2`, the spin
     /// `i` the factor `i`: its space, its Hamiltonian and the ids of
@@ -426,12 +546,6 @@ mod tests {
         let model = heisenberg_lattice(&lattice, &exchange).expect("the chain");
         let ids = (0..sites).map(FactorId::new).collect();
         (model.space, model.hamiltonian, ids)
-    }
-
-    /// `S^x` of the spin: half the sum of the raising and the lowering
-    /// operator.
-    fn sx(site: FactorId) -> Expr {
-        spin_splus(site).scale(Complex::from(0.5)) + spin_sminus(site).scale(Complex::from(0.5))
     }
 
     /// `S^x_i S^x_j` of two spins.
@@ -657,73 +771,6 @@ mod tests {
         }
     }
 
-    /// The Hubbard dimer with `A = c_0 + c_0^dag` and
-    /// `B = c_1 + c_1^dag`: odd operators joining the sectors of the
-    /// particle number, the even order vanishing and the odd ones not;
-    /// against the definition on dense matrices of the whole space.
-    #[test]
-    fn odd_operators_joining_the_blocks_are_propagated() {
-        let (space, h) = hubbard(2, 0.5, 1.0, 0.3);
-        let hop = |mode: usize| {
-            Expr::new(Complex::ONE, vec![Elem::Annihilate(FactorId::new(mode))])
-                + Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(mode))])
-        };
-        let (a, b) = (hop(0), hop(2));
-        let beta = 2.3;
-        let state = thermal(&h, &space, beta);
-        let first = [0.35];
-        let third = [[0.4, 0.3, 0.2], [0.8, 0.1, 0.5]];
-        let found = nonlinear_response(&state, &a, &b, &first, &[[0.4, 0.3]], &third)
-            .expect("the response functions");
-        // three odd operators change the particle number by an odd
-        // number: the trace over its eigenstates vanishes
-        assert!(found.second[0].abs() <= 1e-14, "{}", found.second[0]);
-        let (h, a, b) = (
-            whole_matrix(&space, &h),
-            whole_matrix(&space, &a),
-            whole_matrix(&space, &b),
-        );
-        for (g, &value) in first.iter().zip(&found.first) {
-            near(&h, &a, &b, beta, &[*g], value);
-        }
-        for (g, &value) in third.iter().zip(&found.third) {
-            near(&h, &a, &b, beta, g, value);
-        }
-    }
-
-    /// `A = S^x_0` and `B = S^x_1`: three spin flips at the second
-    /// order, which vanishes by the conservation of `S^z` on every
-    /// point asked for; the function is rounding then, its real part as
-    /// much as its imaginary one, and is returned, not refused, while
-    /// the odd orders, two and four flips, are `1e-2` to `1e-1` and
-    /// against the definition.
-    #[test]
-    fn an_order_vanishing_by_symmetry_is_returned() {
-        let (space, h, ids) = chain(6);
-        let (a, b) = (sx(ids[0]), sx(ids[1]));
-        let beta = 1.7;
-        let state = spin_state(&h, &space, 6, beta);
-        let first = [0.3, 1.1];
-        let second = [[0.3, 0.5], [0.7, 0.2]];
-        let third = [[0.4, 0.3, 0.2], [0.5, 0.15, 0.1]];
-        let found = nonlinear_response(&state, &a, &b, &first, &second, &third)
-            .expect("the response functions");
-        for value in found.second {
-            assert!(value.abs() <= 1e-14, "{value:e}");
-        }
-        let (h, a, b) = (
-            whole_matrix(&space, &h),
-            whole_matrix(&space, &a),
-            whole_matrix(&space, &b),
-        );
-        for (g, &value) in first.iter().zip(&found.first) {
-            near(&h, &a, &b, beta, &[*g], value);
-        }
-        for (g, &value) in third.iter().zip(&found.third) {
-            near(&h, &a, &b, beta, g, value);
-        }
-    }
-
     /// The first order is minus the retarded response of `response`,
     /// both public: on the two-level system the Laplace transform of
     /// `-R^{(1)}`, taken by Simpson's rule, is `<<B; A>>^R(omega + i
@@ -737,7 +784,7 @@ mod tests {
         let a = Expr::new(Complex::from(mu), vec![Elem::Splus(id)])
             + Expr::new(Complex::from(mu), vec![Elem::Sminus(id)]);
         let state = spin_state(&h, &space, 1, 2.0);
-        let retarded = response(&state, &a, &a).expect("the response");
+        let retarded = linear_response(&state, &a, &a).expect("the response");
         // `-R^{(1)}` on the grid of the rule, from its second point:
         // the first one is `g = 0`, not taken by the function, where
         // `R^{(1)}(0) = i <[A, A]>` vanishes
@@ -763,261 +810,6 @@ mod tests {
             let gap = (sum.scale(step / 3.0) - expected).abs();
             assert!(gap <= 1e-8, "omega = {w}: {gap:e} against {expected}");
         }
-    }
-
-    /// What cannot be evaluated is refused: an interval that is zero,
-    /// negative or not finite and an operator that is not Hermitian, the
-    /// message naming the point or the operator.
-    #[test]
-    fn what_cannot_be_evaluated_is_refused() {
-        let (space, h) = hubbard(2, 0.5, 1.0, 0.3);
-        let state = thermal(&h, &space, 5.0);
-        let number = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
-        let refused = |error: Error, text: &str| match error {
-            Error::InvalidInput(message) => {
-                assert!(
-                    message.starts_with("nonlinear_response:") && message.contains(text),
-                    "{message}"
-                );
-            }
-            error => panic!("another refusal: {error}"),
-        };
-        refused(
-            nonlinear_response(&state, &number, &number, &[0.0], &[], &[])
-                .expect_err("the interval zero"),
-            "first[0]",
-        );
-        refused(
-            nonlinear_response(&state, &number, &number, &[], &[[0.3, -0.1]], &[])
-                .expect_err("a negative interval"),
-            "second[0]",
-        );
-        refused(
-            nonlinear_response(&state, &number, &number, &[], &[], &[[0.2, f64::NAN, 0.3]])
-                .expect_err("an interval that is not finite"),
-            "third[0]",
-        );
-        refused(
-            nonlinear_response(&state, &number, &number, &[f64::INFINITY], &[], &[])
-                .expect_err("an infinite interval"),
-            "first[0]",
-        );
-        // a creation operator alone is not Hermitian
-        let create = Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(0))]);
-        refused(
-            nonlinear_response(&state, &create, &number, &[0.4], &[], &[])
-                .expect_err("the perturbation is not Hermitian"),
-            "the operator a is not Hermitian",
-        );
-        refused(
-            nonlinear_response(&state, &number, &create, &[0.4], &[], &[])
-                .expect_err("the observable is not Hermitian"),
-            "the operator b is not Hermitian",
-        );
-    }
-
-    /// Five fermions of spin up and a boson of the occupations
-    /// `0 ..= 999`, in the sectors of two fermions and a fixed boson
-    /// occupation: a thousand blocks of ten states, ten thousand states
-    /// in all. The matrices of the two operators between every pair of
-    /// blocks exceed the dense budget, and nothing is built.
-    #[test]
-    fn a_dimension_above_the_budget_is_refused() {
-        let mut factors: Vec<Factor> = (0..5)
-            .map(|site| Factor::Fermion {
-                site,
-                orbital: 0,
-                spin: Spin::Up,
-            })
-            .collect();
-        factors.push(Factor::Boson {
-            site: 0,
-            orbital: 0,
-            n_max: 999,
-        });
-        let space = Space::new(factors).expect("the space");
-        let boson = FactorId::new(5);
-        let h = Expr::from_terms(
-            (0..6)
-                .map(|mode| Term::new(Complex::ONE, vec![Elem::Number(FactorId::new(mode))]))
-                .collect(),
-        );
-        let blocks: Vec<BlockBasis> = (0..=999)
-            .map(|n| {
-                BlockBasis::Fock(
-                    Sector::new(&space, &[Charge::NUp(2), Charge::NBoson(boson, n)])
-                        .expect("the sector"),
-                )
-            })
-            .collect();
-        let diag =
-            diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("the blocks");
-        assert_eq!(diag.blocks().len(), 1000);
-        let state = ThermalState::new(diag, 5.0).expect("the state");
-        let number = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
-        let error = nonlinear_response(&state, &number, &number, &[0.4], &[], &[])
-            .expect_err("above the budget");
-        let requested = dense(10_000, 10_000, 2) + dense(10_000, 10, 2);
-        let told = matches!(
-            error,
-            Error::CapacityExceeded { requested: found, limit }
-                if found == requested && limit == DENSE_BUDGET
-        );
-        assert!(told, "{error}");
-    }
-
-    /// The Gauss-Legendre rule of three or five points on `[0, 1]`: its
-    /// nodes and its weights.
-    fn gauss(order: usize) -> (&'static [f64], &'static [f64]) {
-        const THREE: (&[f64], &[f64]) = (
-            &[0.1127016653792583, 0.5, 0.8872983346207417],
-            &[5.0 / 18.0, 4.0 / 9.0, 5.0 / 18.0],
-        );
-        const FIVE: (&[f64], &[f64]) = (
-            &[
-                0.04691007703066802,
-                0.23076534494715845,
-                0.5,
-                0.7692346550528415,
-                0.9530899229693319,
-            ],
-            &[
-                0.11846344252809454,
-                0.23931433524968324,
-                0.28444444444444444,
-                0.23931433524968324,
-                0.11846344252809454,
-            ],
-        );
-        match order {
-            3 => THREE,
-            _ => FIVE,
-        }
-    }
-
-    /// The width of the cells of the pulse of the driven ring.
-    const CELL: f64 = 0.5;
-
-    /// The coefficients of the perturbation series in `- lambda E(t) A`,
-    /// the convolution of the response functions with the pulse `pulse`
-    /// of the cells of width `CELL`,
-    /// `L_n(t) = int R^{(n)}(g) prod_j E(t - s_j) dg` over the ordered
-    /// times `0 < g_j`, `s_j = g_1 + ... + g_j`, at `t` the end of the
-    /// last cell of `pulse`. The third order is left out when `third`
-    /// is `None`.
-    ///
-    /// The cells carry Gauss-Legendre rules, five points for the first
-    /// two orders and the points of `third` for the last one. A cell
-    /// cut by the order `s_1 < s_2 < ...` is mapped from the reference
-    /// cube by `x_j = x_{j-1} + (1 - x_{j-1}) y_j` between two cells of
-    /// one index, the response function being smooth there.
-    fn convolutions(
-        state: &ThermalState,
-        a: &Expr,
-        b: &Expr,
-        pulse: &[f64],
-        third: Option<usize>,
-    ) -> (f64, f64, Option<f64>) {
-        let cells = pulse.len();
-        // the abscissa `x_j` of a cell and the Jacobian of the map: the
-        // order kept inside one cell, free between two cells
-        let spread = |same: bool, before: f64, y: f64| -> (f64, f64) {
-            if same {
-                (before + (1.0 - before) * y, 1.0 - before)
-            } else {
-                (y, 1.0)
-            }
-        };
-        let mut points1 = Vec::new();
-        let mut scale1 = Vec::new();
-        {
-            let (nodes, weights) = gauss(5);
-            for (k, &held) in pulse.iter().enumerate() {
-                for (y, w) in nodes.iter().zip(weights) {
-                    points1.push((cells - k) as f64 * CELL - y * CELL);
-                    scale1.push(w * CELL * held);
-                }
-            }
-        }
-        let mut points2 = Vec::new();
-        let mut scale2 = Vec::new();
-        {
-            let (nodes, weights) = gauss(5);
-            for k1 in 0..cells {
-                for k2 in k1..cells {
-                    for (y1, w1) in nodes.iter().zip(weights) {
-                        for (y2, w2) in nodes.iter().zip(weights) {
-                            let (x2, j2) = spread(k1 == k2, *y1, *y2);
-                            let (s1, s2) = ((k1 as f64 + y1) * CELL, (k2 as f64 + x2) * CELL);
-                            points2.push([s1, s2 - s1]);
-                            scale2.push(
-                                CELL * CELL
-                                    * j2
-                                    * w1
-                                    * w2
-                                    * pulse[cells - 1 - k1]
-                                    * pulse[cells - 1 - k2],
-                            );
-                        }
-                    }
-                }
-            }
-        }
-        let mut points3 = Vec::new();
-        let mut scale3 = Vec::new();
-        if let Some(order) = third {
-            let (nodes, weights) = gauss(order);
-            for k1 in 0..cells {
-                for k2 in k1..cells {
-                    for k3 in k2..cells {
-                        for (y1, w1) in nodes.iter().zip(weights) {
-                            for (y2, w2) in nodes.iter().zip(weights) {
-                                let (x2, j2) = spread(k1 == k2, *y1, *y2);
-                                for (y3, w3) in nodes.iter().zip(weights) {
-                                    let (x3, j3) = spread(k2 == k3, x2, *y3);
-                                    let (s1, s2, s3) = (
-                                        (k1 as f64 + y1) * CELL,
-                                        (k2 as f64 + x2) * CELL,
-                                        (k3 as f64 + x3) * CELL,
-                                    );
-                                    points3.push([s1, s2 - s1, s3 - s2]);
-                                    scale3.push(
-                                        CELL * CELL
-                                            * CELL
-                                            * j2
-                                            * j3
-                                            * w1
-                                            * w2
-                                            * w3
-                                            * pulse[cells - 1 - k1]
-                                            * pulse[cells - 1 - k2]
-                                            * pulse[cells - 1 - k3],
-                                    );
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        let found = nonlinear_response(state, a, b, &points1, &points2, &points3)
-            .expect("the response functions");
-        let l1: f64 = scale1
-            .iter()
-            .zip(&found.first)
-            .map(|(scale, &value)| scale * value)
-            .sum();
-        let l2: f64 = scale2
-            .iter()
-            .zip(&found.second)
-            .map(|(scale, &value)| scale * value)
-            .sum();
-        let l3: f64 = scale3
-            .iter()
-            .zip(&found.third)
-            .map(|(scale, &value)| scale * value)
-            .sum();
-        (l1, l2, third.map(|_| l3))
     }
 
     /// The driven ring against the perturbation series of
@@ -1178,5 +970,173 @@ mod tests {
             let change = max_abs_diff_real(&fine, &plus[k]);
             assert!(change <= 1e-8, "lambda = {lambda}: {change:e}");
         }
+    }
+
+    /// The Hubbard dimer with `A = c_0 + c_0^dag` and
+    /// `B = c_1 + c_1^dag`: odd operators joining the sectors of the
+    /// particle number, the even order vanishing and the odd ones not;
+    /// against the definition on dense matrices of the whole space.
+    #[test]
+    fn odd_operators_joining_the_blocks_are_propagated() {
+        let (space, h) = hubbard(2, 0.5, 1.0, 0.3);
+        let hop = |mode: usize| {
+            Expr::new(Complex::ONE, vec![Elem::Annihilate(FactorId::new(mode))])
+                + Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(mode))])
+        };
+        let (a, b) = (hop(0), hop(2));
+        let beta = 2.3;
+        let state = thermal(&h, &space, beta);
+        let first = [0.35];
+        let third = [[0.4, 0.3, 0.2], [0.8, 0.1, 0.5]];
+        let found = nonlinear_response(&state, &a, &b, &first, &[[0.4, 0.3]], &third)
+            .expect("the response functions");
+        // three odd operators change the particle number by an odd
+        // number: the trace over its eigenstates vanishes
+        assert!(found.second[0].abs() <= 1e-14, "{}", found.second[0]);
+        let (h, a, b) = (
+            whole_matrix(&space, &h),
+            whole_matrix(&space, &a),
+            whole_matrix(&space, &b),
+        );
+        for (g, &value) in first.iter().zip(&found.first) {
+            near(&h, &a, &b, beta, &[*g], value);
+        }
+        for (g, &value) in third.iter().zip(&found.third) {
+            near(&h, &a, &b, beta, g, value);
+        }
+    }
+
+    /// `A = S^x_0` and `B = S^x_1`: three spin flips at the second
+    /// order, which vanishes by the conservation of `S^z` on every
+    /// point asked for; the function is rounding then, its real part as
+    /// much as its imaginary one, and is returned, not refused, while
+    /// the odd orders, two and four flips, are `1e-2` to `1e-1` and
+    /// against the definition.
+    #[test]
+    fn an_order_vanishing_by_symmetry_is_returned() {
+        let (space, h, ids) = chain(6);
+        let (a, b) = (sx(ids[0]), sx(ids[1]));
+        let beta = 1.7;
+        let state = spin_state(&h, &space, 6, beta);
+        let first = [0.3, 1.1];
+        let second = [[0.3, 0.5], [0.7, 0.2]];
+        let third = [[0.4, 0.3, 0.2], [0.5, 0.15, 0.1]];
+        let found = nonlinear_response(&state, &a, &b, &first, &second, &third)
+            .expect("the response functions");
+        for value in found.second {
+            assert!(value.abs() <= 1e-14, "{value:e}");
+        }
+        let (h, a, b) = (
+            whole_matrix(&space, &h),
+            whole_matrix(&space, &a),
+            whole_matrix(&space, &b),
+        );
+        for (g, &value) in first.iter().zip(&found.first) {
+            near(&h, &a, &b, beta, &[*g], value);
+        }
+        for (g, &value) in third.iter().zip(&found.third) {
+            near(&h, &a, &b, beta, g, value);
+        }
+    }
+
+    /// What cannot be evaluated is refused: an interval that is zero,
+    /// negative or not finite and an operator that is not Hermitian, the
+    /// message naming the point or the operator.
+    #[test]
+    fn what_cannot_be_evaluated_is_refused() {
+        let (space, h) = hubbard(2, 0.5, 1.0, 0.3);
+        let state = thermal(&h, &space, 5.0);
+        let number = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
+        let refused = |error: Error, text: &str| match error {
+            Error::InvalidInput(message) => {
+                assert!(
+                    message.starts_with("nonlinear_response:") && message.contains(text),
+                    "{message}"
+                );
+            }
+            error => panic!("another refusal: {error}"),
+        };
+        refused(
+            nonlinear_response(&state, &number, &number, &[0.0], &[], &[])
+                .expect_err("the interval zero"),
+            "first[0]",
+        );
+        refused(
+            nonlinear_response(&state, &number, &number, &[], &[[0.3, -0.1]], &[])
+                .expect_err("a negative interval"),
+            "second[0]",
+        );
+        refused(
+            nonlinear_response(&state, &number, &number, &[], &[], &[[0.2, f64::NAN, 0.3]])
+                .expect_err("an interval that is not finite"),
+            "third[0]",
+        );
+        refused(
+            nonlinear_response(&state, &number, &number, &[f64::INFINITY], &[], &[])
+                .expect_err("an infinite interval"),
+            "first[0]",
+        );
+        // a creation operator alone is not Hermitian
+        let create = Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(0))]);
+        refused(
+            nonlinear_response(&state, &create, &number, &[0.4], &[], &[])
+                .expect_err("the perturbation is not Hermitian"),
+            "the operator a is not Hermitian",
+        );
+        refused(
+            nonlinear_response(&state, &number, &create, &[0.4], &[], &[])
+                .expect_err("the observable is not Hermitian"),
+            "the operator b is not Hermitian",
+        );
+    }
+
+    /// Five fermions of spin up and a boson of the occupations
+    /// `0 ..= 999`, in the sectors of two fermions and a fixed boson
+    /// occupation: a thousand blocks of ten states, ten thousand states
+    /// in all. The matrices of the two operators between every pair of
+    /// blocks exceed the dense budget, and nothing is built.
+    #[test]
+    fn a_dimension_above_the_budget_is_refused() {
+        let mut factors: Vec<Factor> = (0..5)
+            .map(|site| Factor::Fermion {
+                site,
+                orbital: 0,
+                spin: Spin::Up,
+            })
+            .collect();
+        factors.push(Factor::Boson {
+            site: 0,
+            orbital: 0,
+            n_max: 999,
+        });
+        let space = Space::new(factors).expect("the space");
+        let boson = FactorId::new(5);
+        let h = Expr::from_terms(
+            (0..6)
+                .map(|mode| Term::new(Complex::ONE, vec![Elem::Number(FactorId::new(mode))]))
+                .collect(),
+        );
+        let blocks: Vec<BlockBasis> = (0..=999)
+            .map(|n| {
+                BlockBasis::Fock(
+                    Sector::new(&space, &[Charge::NUp(2), Charge::NBoson(boson, n)])
+                        .expect("the sector"),
+                )
+            })
+            .collect();
+        let diag =
+            diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("the blocks");
+        assert_eq!(diag.blocks().len(), 1000);
+        let state = ThermalState::new(diag, 5.0).expect("the state");
+        let number = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
+        let error = nonlinear_response(&state, &number, &number, &[0.4], &[], &[])
+            .expect_err("above the budget");
+        let requested = dense(10_000, 10_000, 2) + dense(10_000, 10, 2);
+        let told = matches!(
+            error,
+            Error::CapacityExceeded { requested: found, limit }
+                if found == requested && limit == DENSE_BUDGET
+        );
+        assert!(told, "{error}");
     }
 }
