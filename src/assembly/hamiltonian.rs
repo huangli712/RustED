@@ -7,11 +7,12 @@
 
 use crate::assembly::Action;
 use crate::blocks::BlockBasis;
-use crate::budget::uncountable;
 use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
+
+use crate::budget::uncountable;
 
 /// A block with the Hamiltonian on it.
 pub(crate) struct BlockHamiltonian<'a> {
