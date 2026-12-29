@@ -6,6 +6,7 @@
 //
 
 use std::cell::Cell;
+
 use std::mem::size_of;
 
 use fir::complex::Complex;
@@ -264,7 +265,6 @@ mod tests {
 
     use fir::combinatorics::permutation_sign;
 
-    use crate::correlation::chains::{check_modes, orderings, sign};
     use crate::hilbert::Spin;
 
     use crate::budget::DENSE_BUDGET;
