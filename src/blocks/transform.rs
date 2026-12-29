@@ -9,20 +9,16 @@ use std::mem::size_of;
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
-
 #[cfg(feature = "parallel")]
 use fir::parallel::{available_threads, for_chunks_of, map_items};
 
+use crate::blocks::check_block;
 use crate::blocks::{
     BlockBasis, ImageBasis, OrbitBasis, OrbitBasis2D, OrbitTables, ProjectionRepr,
 };
+use crate::budget::{DENSE_BUDGET, ensure};
 use crate::error::Error;
 use crate::hilbert::{Sector, State};
-
-use crate::budget::DENSE_BUDGET;
-
-use crate::blocks::check_block;
-use crate::budget::ensure;
 
 /// Smallest sector whose rows are shared among the threads.
 pub(crate) const PARALLEL_ROWS: usize = 1 << 16;
