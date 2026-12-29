@@ -38,6 +38,9 @@ pub(crate) fn frobenius<'a>(values: impl Iterator<Item = &'a Complex> + Clone) -
     }
 }
 
+/// Hermiticity tolerance relative to the Frobenius norm.
+pub(crate) const HERMITICITY_TOLERANCE: f64 = 1e-12;
+
 /// The Hermiticity test of a block: the violation and the tolerance it
 /// is compared with, `tolerance` times the Frobenius norm of the
 /// `values`. When that norm exceeds the largest number, both are taken
