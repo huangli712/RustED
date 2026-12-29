@@ -17,7 +17,7 @@ use crate::lineshape::Broadening;
 use crate::operators::Expr;
 use crate::thermal::ThermalState;
 
-use crate::lineshape::{check_broadening, line};
+use crate::lineshape::{check_broadening, profile};
 use crate::operators::oddness;
 use crate::spectral::{
     check_finite_frequencies, check_retarded_grid, leading, masked_weights, shifted_energies,
@@ -170,7 +170,7 @@ impl LinearResponse {
                             } else {
                                 (em - en, part.wn[n])
                             };
-                            sum += population * strength * line(broadening, w - delta);
+                            sum += population * strength * profile(broadening, w - delta);
                         }
                     }
                 }
@@ -920,7 +920,7 @@ mod tests {
         for (n, &omega) in omega.iter().enumerate() {
             let expected: f64 = lines
                 .iter()
-                .map(|&(at, weight)| weight * line(Broadening::Lorentzian(width), omega - at))
+                .map(|&(at, weight)| weight * profile(Broadening::Lorentzian(width), omega - at))
                 .sum();
             assert!(
                 (found.sigma_reg[n] - expected).abs() <= 1e-10,
@@ -948,7 +948,7 @@ mod tests {
             .absorption(&omegas, broadening)
             .expect("the absorption");
         for (x, &value) in omegas.iter().zip(&found) {
-            let expected = line(broadening, x - field);
+            let expected = profile(broadening, x - field);
             assert!(
                 (value - expected).abs() <= 1e-13 * expected,
                 "at {x}: {value} against {expected}"
