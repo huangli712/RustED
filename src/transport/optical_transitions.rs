@@ -23,7 +23,7 @@ use crate::budget::EIGH_COPIES;
 
 use crate::budget::{dense, uncountable};
 use crate::krylov::{admitted, tridiagonalize_deflated};
-use crate::lineshape::line;
+use crate::lineshape::profile;
 
 /// The bytes one line of the regular conductivity keeps.
 const LINE: usize = size_of::<(f64, f64)>();
@@ -195,7 +195,7 @@ fn current_scale(current: &Action<'_>) -> Result<f64, Error> {
 
 /// The Lorentzian sum of the regular lines, in sorted order.
 pub(super) fn regular(omega: &[f64], lines: &[(f64, f64)], broadening: f64) -> Vec<f64> {
-    let lorentz = |x: f64| line(Broadening::Lorentzian(broadening), x);
+    let lorentz = |x: f64| profile(Broadening::Lorentzian(broadening), x);
     omega
         .iter()
         .map(|&omega| {

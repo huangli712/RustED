@@ -8,6 +8,8 @@
 use crate::error::Error;
 use crate::lineshape::Broadening;
 
+use crate::lineshape::check_broadening;
+
 /// A grid is usable: at least one value, all finite.
 pub(super) fn check_grid(grid: &[f64], what: &str) -> Result<(), Error> {
     if grid.is_empty() {
@@ -22,7 +24,8 @@ pub(super) fn check_grid(grid: &[f64], what: &str) -> Result<(), Error> {
 }
 
 /// The options the spectra share are usable: a finite edge, a cutoff
-/// in `[0, 1)` and a broadening of finite positive width.
+/// in `[0, 1)` and a broadening of finite positive width, the widths
+/// named as `check_broadening` names them under `xray`.
 pub(super) fn check_common(edge: f64, cutoff: f64, broadening: Broadening) -> Result<(), Error> {
     if !edge.is_finite() {
         return Err(Error::InvalidInput("the edge is not finite".to_owned()));
@@ -32,21 +35,5 @@ pub(super) fn check_common(edge: f64, cutoff: f64, broadening: Broadening) -> Re
             "the cutoff lies in `[0, 1)`".to_owned(),
         ));
     }
-    let checked = |what: &str, width: f64| -> Result<(), Error> {
-        if !width.is_finite() || width <= 0.0 {
-            return Err(Error::InvalidInput(format!(
-                "the {what} of the broadening must be finite and positive, got {width}"
-            )));
-        }
-        Ok(())
-    };
-    match broadening {
-        Broadening::Lorentzian(eta) => checked("half width", eta)?,
-        Broadening::Gaussian(sigma) => checked("standard deviation", sigma)?,
-        Broadening::Voigt { sigma, gamma } => {
-            checked("standard deviation", sigma)?;
-            checked("half width", gamma)?;
-        }
-    }
-    Ok(())
+    check_broadening("xray", broadening)
 }

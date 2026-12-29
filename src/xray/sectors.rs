@@ -162,17 +162,17 @@ mod tests {
     use crate::diagonalization::{DiagonalizationOpts, Diagonalized};
     use crate::hilbert::{Charge, Spin};
     use crate::krylov::ResolventOpts;
-    use crate::lineshape::{Broadening, LineWidth};
+    use crate::lineshape::Broadening;
     use crate::operators::{Elem, Term};
     use crate::thermal::ThermalState;
     use crate::xray::{
-        CoreHolePhonon, RixsOpts, SpectralCurve2D, TransientState, TransitionKind, ValenceShell,
-        XasOpts,
+        CoreHolePhonon, LineWidth, RixsOpts, SpectralCurve2D, TransientState, TransitionKind,
+        ValenceShell, XasOpts,
     };
 
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
-    use crate::lineshape::line;
+    use crate::lineshape::profile;
     use crate::testing::{number_operator, pair};
     use crate::xray::{
         rixs, rixs_lanczos, rixs_transient, xas, xas_lanczos, xas_transient, xas_vibronic,
@@ -456,7 +456,7 @@ mod tests {
                     }
                     for (j, &ell) in opts.loss.iter().enumerate() {
                         intensity[i][j] +=
-                            w / z * amplitude.abs_sqr() * line(opts.broadening, ell - loss);
+                            w / z * amplitude.abs_sqr() * profile(opts.broadening, ell - loss);
                     }
                 }
             }

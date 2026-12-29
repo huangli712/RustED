@@ -13,16 +13,17 @@ use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::krylov::ResolventOpts;
-use crate::lineshape::{Broadening, LineWidth};
+use crate::lineshape::Broadening;
 use crate::operators::Expr;
 use crate::thermal::ThermalState;
+use crate::xray::LineWidth;
 use crate::xray::core_hole::CoreHolePath;
 use crate::xray::curves::SpectralCurve2D;
 use crate::xray::emission::Emission;
 use crate::xray::transient::TransientState;
 
 use crate::blocks::check_blocks;
-use crate::lineshape::line;
+use crate::lineshape::profile;
 use crate::xray::transient::coherence;
 use crate::xray::validation::{check_common, check_grid};
 
@@ -195,7 +196,7 @@ pub fn rixs(
                         let strength = population * scattered.abs_sqr();
                         let shape = opts.width.at(opts.broadening, loss);
                         for (j, &ell) in opts.loss.iter().enumerate() {
-                            intensity[i][j] += strength * line(shape, ell - loss);
+                            intensity[i][j] += strength * profile(shape, ell - loss);
                         }
                     }
                 }
@@ -274,7 +275,7 @@ pub fn rixs_lanczos(
                         let strength = population * scattered.abs_sqr();
                         let shape = opts.width.at(opts.broadening, loss);
                         for (j, &ell) in opts.loss.iter().enumerate() {
-                            intensity[i][j] += strength * line(shape, ell - loss);
+                            intensity[i][j] += strength * profile(shape, ell - loss);
                         }
                     }
                 }
@@ -394,7 +395,7 @@ pub fn rixs_transient(
                             if !opts.elastic && loss.abs() <= opts.elastic_tolerance {
                                 paths.push(Complex::ZERO);
                             } else {
-                                paths.push(c.scale(line(shape, ell - loss).sqrt()));
+                                paths.push(c.scale(profile(shape, ell - loss).sqrt()));
                             }
                         }
                         intensity[i][j] += coherence(density, &paths);
@@ -424,8 +425,8 @@ mod tests {
     use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, Sector, Space, State};
     use crate::krylov::ResolventOpts;
-    use crate::lineshape::{Broadening, LineWidth};
-    use crate::xray::{IncidentLight, ScatteringGeometry, TransientState, XasOpts};
+    use crate::lineshape::Broadening;
+    use crate::xray::{IncidentLight, LineWidth, ScatteringGeometry, TransientState, XasOpts};
 
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
@@ -547,7 +548,7 @@ mod tests {
                     }
                     for (j, &ell) in opts.loss.iter().enumerate() {
                         intensity[i][j] +=
-                            w / z * amplitude.abs_sqr() * line(opts.broadening, ell - loss);
+                            w / z * amplitude.abs_sqr() * profile(opts.broadening, ell - loss);
                     }
                 }
             }
@@ -1417,7 +1418,7 @@ mod tests {
             };
             let found =
                 rixs_transient(&rho, &model.hole, &model.d, &d_out, &opts).expect("rixs_transient");
-            let g = |x: f64| Complex::from(line(opts.broadening, x).sqrt());
+            let g = |x: f64| Complex::from(profile(opts.broadening, x).sqrt());
             for (i, &omega) in opts.omega_in.iter().enumerate() {
                 for (j, &ell) in opts.loss.iter().enumerate() {
                     let mut expected = Complex::ZERO;

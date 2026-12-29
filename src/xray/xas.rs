@@ -16,15 +16,16 @@ use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::krylov::ResolventOpts;
-use crate::lineshape::{Broadening, LineWidth};
+use crate::lineshape::Broadening;
 use crate::operators::Expr;
 use crate::thermal::ThermalState;
+use crate::xray::LineWidth;
 use crate::xray::core_hole::CoreHolePath;
 use crate::xray::curves::SpectralCurve;
 use crate::xray::transient::TransientState;
 
 use crate::blocks::check_blocks;
-use crate::lineshape::line;
+use crate::lineshape::profile;
 use crate::spectral::{broaden, collect};
 use crate::xray::transient::coherence;
 use crate::xray::validation::{check_common, check_grid};
@@ -181,7 +182,7 @@ pub fn xas_lanczos(
                     for (x, &omega) in intensity.iter_mut().zip(&opts.omega) {
                         *x += population
                             * mass
-                            * line(opts.broadening, omega - (theta - energy + opts.edge));
+                            * profile(opts.broadening, omega - (theta - energy + opts.edge));
                     }
                 }
             } else {
@@ -307,13 +308,14 @@ mod tests {
     use crate::operators::{Elem, Term};
     use crate::realtime::SpectralQuench;
     use crate::xray::{
-        IncidentLight, RixsOpts, TransientState, Transition, TransitionKind, ValenceShell,
+        IncidentLight, LineWidth, RixsOpts, TransientState, Transition, TransitionKind,
+        ValenceShell,
     };
 
     use crate::atomic::spin_orbit;
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
-    use crate::lineshape::line;
+    use crate::lineshape::profile;
     use crate::operators::coulomb_expr;
     use crate::testing::{
         absorption, blocks, coherent_levels, diagonal, excitation, fermions, number_operator, pair,
@@ -666,7 +668,7 @@ mod tests {
                     found
                         .iter()
                         .map(|&(position, weight)| {
-                            weight * line(Broadening::Lorentzian(0.2), w - position)
+                            weight * profile(Broadening::Lorentzian(0.2), w - position)
                         })
                         .sum()
                 })

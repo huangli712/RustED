@@ -195,11 +195,12 @@ mod tests {
     use crate::blocks::BlockBasis;
     use crate::diagonalization::{DiagonalizationOpts, Diagonalized};
     use crate::hilbert::{Sector, Spin};
-    use crate::lineshape::{Broadening, LineWidth};
+    use crate::lineshape::Broadening;
     use crate::operators::{Elem, Expr, Term};
     use crate::thermal::ThermalState;
     use crate::xray::{
-        IncidentLight, PolarizationAnalyzer, RixsOpts, ScatteringGeometry, SpectralCurve, XasOpts,
+        IncidentLight, LineWidth, PolarizationAnalyzer, RixsOpts, ScatteringGeometry,
+        SpectralCurve, XasOpts,
     };
 
     use crate::xray::geometry::TOLERANCE;

@@ -14,7 +14,7 @@ use crate::operators::{Elem, Expr};
 use crate::thermal::ThermalState;
 use crate::xray::{SpectralCurve, TransientState};
 
-use crate::lineshape::line;
+use crate::lineshape::profile;
 use crate::spectral::collect;
 use crate::xray::transient::coherence;
 use crate::xray::validation::{check_common, check_grid};
@@ -87,7 +87,9 @@ pub fn xps(
         .map(|&omega| {
             lines
                 .iter()
-                .map(|&(position, intensity)| intensity * line(opts.broadening, omega - position))
+                .map(|&(position, intensity)| {
+                    intensity * profile(opts.broadening, omega - position)
+                })
                 .sum()
         })
         .collect();
@@ -145,8 +147,10 @@ pub fn xps_transient(
                         row.clear();
                         for (n, &initial) in block.evals.iter().enumerate() {
                             // `g(Omega - edge - E_f + E_n)` on the path `(n, f)`
-                            let shape =
-                                line(opts.broadening, omega - opts.edge - final_energy + initial);
+                            let shape = profile(
+                                opts.broadening,
+                                omega - opts.edge - final_energy + initial,
+                            );
                             row.push(matrix.get(f, n) * Complex::from(shape.sqrt()));
                         }
                         intensity[i] += coherence(density, &row);
@@ -221,7 +225,7 @@ mod tests {
 
     use crate::atomic::spin_orbit;
     use crate::diagonalization::diagonalize;
-    use crate::lineshape::line;
+    use crate::lineshape::profile;
     use crate::models::hubbard_lattice;
     use crate::operators::coulomb_expr;
     use crate::spectral::collect;
@@ -601,7 +605,7 @@ mod tests {
             .iter()
             .map(|&omega| {
                 all.iter()
-                    .map(|&(position, weight)| weight * line(opts.broadening, omega - position))
+                    .map(|&(position, weight)| weight * profile(opts.broadening, omega - position))
                     .sum()
             })
             .collect();
@@ -736,7 +740,7 @@ mod tests {
                             let position = energy - block.evals[n];
                             amplitude += matrix.get(f, n)
                                 * a
-                                * Complex::from(line(opts.broadening, omega - position).sqrt());
+                                * Complex::from(profile(opts.broadening, omega - position).sqrt());
                         }
                         expected += amplitude.abs_sqr();
                     }

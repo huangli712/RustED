@@ -18,6 +18,7 @@ mod transient;
 mod transition;
 mod validation;
 mod vibronic;
+mod width;
 mod xas;
 mod xps;
 
@@ -27,6 +28,7 @@ pub use rixs::RixsOpts;
 pub use transient::TransientState;
 pub use transition::{Transition, TransitionKind, ValenceShell};
 pub use vibronic::CoreHolePhonon;
+pub use width::LineWidth;
 pub use xas::XasOpts;
 pub use xps::XpsOpts;
 

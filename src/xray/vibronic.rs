@@ -176,12 +176,13 @@ mod tests {
     use crate::blocks::BlockBasis;
     use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
-    use crate::lineshape::{Broadening, LineWidth};
+    use crate::lineshape::Broadening;
     use crate::operators::{Elem, Term};
+    use crate::xray::LineWidth;
 
     use crate::atomic::spin_orbit;
     use crate::diagonalization::diagonalize;
-    use crate::lineshape::line;
+    use crate::lineshape::profile;
     use crate::operators::coulomb_expr;
     use crate::testing::number_operator;
     use crate::xray::xas;
@@ -561,7 +562,7 @@ mod tests {
                     })
                     .map(|(at, weight)| {
                         let shape = opts.width.at(opts.broadening, at);
-                        weight * line(shape, omega - at)
+                        weight * profile(shape, omega - at)
                     })
                     .sum()
             })
