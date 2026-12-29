@@ -12,18 +12,24 @@ use std::sync::OnceLock;
 use crate::assembly::Action;
 use crate::assembly::column::ColumnScan;
 use crate::assembly::compile::Compiled;
-use crate::assembly::memory::{Stage, StorageBounds};
+use crate::assembly::memory::StorageBounds;
 use crate::assembly::rows::FockRows;
 use crate::error::Error;
 use crate::hilbert::{Sector, Space};
 use crate::operators::{Expr, TransitionTable};
 use crate::sparse::CsrExt;
 
+#[cfg(test)]
+use crate::testing::Stage;
+
 use crate::assembly::compile::{adjoint_of, compile};
 use crate::assembly::hermiticity::check_by_streaming;
 use crate::assembly::memory::{compilation_bytes, compiled_bytes, csr_bounds};
-use crate::assembly::memory::{exceeded, note, scan_bounds, table_bounds, workspace_bytes};
+use crate::assembly::memory::{exceeded, scan_bounds, table_bounds, workspace_bytes};
 use crate::budget::ensure;
+
+#[cfg(test)]
+use crate::testing::note;
 
 /// A scan is needed only when neither a cache hit nor the conservative
 /// bounds decide the representation. Retain its compiled terms for rows.
@@ -109,6 +115,7 @@ pub(super) fn build<'a>(
             0,
         )?;
     }
+    #[cfg(test)]
     note(Stage::Adjoint);
     let adjoint = adjoint_of(&terms);
     drop(terms);
@@ -143,6 +150,7 @@ fn choose<'a>(
     }
     let (bytes, workspace, total) = compilation_bytes(expr, limits.peak)?;
     ensure(total, limits.peak)?;
+    #[cfg(test)]
     note(Stage::Compilation);
     let terms = compile(space, expr, 0.0)?;
     let mut column = ColumnScan::new(expr.terms().len());
@@ -185,6 +193,7 @@ pub(super) fn table_under(
 
 /// Convert a square table and check its Hermiticity when requested.
 fn to_matrix(table: &TransitionTable, dim: usize, check: bool) -> Result<Action<'static>, Error> {
+    #[cfg(test)]
     note(Stage::Conversion);
     let matrix = table.to_csr(dim, dim);
     if check {
@@ -235,6 +244,7 @@ pub(super) fn compressed<'a>(
             .checked_add(workspace)
             .ok_or_else(|| exceeded(usize::MAX, allowances.peak))?,
     )?;
+    #[cfg(test)]
     note(Stage::Compilation);
     let terms = compile(space, expr, 0.0)?;
     let mut column = ColumnScan::new(expr.terms().len());
@@ -257,6 +267,7 @@ pub(super) fn compressed<'a>(
             beside,
         )?;
     }
+    #[cfg(test)]
     note(Stage::Adjoint);
     let adjoint = adjoint_of(&terms);
     Ok(FockRows {

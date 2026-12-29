@@ -13,7 +13,6 @@ use fir::sparse::Csr;
 
 use crate::assembly::column::ColumnScan;
 use crate::assembly::compile::Compiled;
-use crate::assembly::memory::Stage;
 use crate::assembly::{Action, Image};
 use crate::blocks::{BlockBasis, BlockColumns};
 use crate::error::Error;
@@ -21,9 +20,15 @@ use crate::hilbert::{Sector, Space, State};
 use crate::operators::Expr;
 
 use crate::assembly::compile::{chain, compile};
-use crate::assembly::memory::{compilation_bytes, compiled_bytes, csr_bounds, note};
+use crate::assembly::memory::{compilation_bytes, compiled_bytes, csr_bounds};
 use crate::blocks::check_sector;
 use crate::budget::{ensure, uncountable};
+
+#[cfg(test)]
+use crate::testing::Stage;
+
+#[cfg(test)]
+use crate::testing::note;
 
 /// The largest fraction of its weight the image of an operator may lose
 /// when it is restricted to the block it is taken to.
@@ -206,6 +211,7 @@ pub(crate) fn jump_of<'a>(
                 .ok_or(uncountable(peak))?;
             ensure(bounds.peak.max(fill), peak)?;
             ensure(bounds.resident, resident)?;
+            #[cfg(test)]
             note(Stage::Conversion);
             let mut entries = Vec::with_capacity(count);
             let mut column = ColumnScan::new(terms.len());

@@ -35,24 +35,6 @@ pub(super) fn threads() -> usize {
     1
 }
 
-#[cfg(test)]
-pub(super) use crate::testing::Stage;
-
-#[cfg(not(test))]
-#[derive(Clone, Copy)]
-pub(super) enum Stage {
-    Conversion,
-    Compilation,
-    Workspace,
-    Adjoint,
-}
-
-/// Record the start of an allocation stage in tests only.
-pub(super) fn note(_stage: Stage) {
-    #[cfg(test)]
-    crate::testing::note(_stage);
-}
-
 /// The bytes a candidate allocates at its peak and holds once built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct StorageBounds {
