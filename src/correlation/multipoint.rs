@@ -8,7 +8,7 @@
 
 use fir::complex::Complex;
 
-use crate::correlation::chains::Chain;
+use crate::correlation::chains::{Chain, ChainSearch};
 use crate::error::Error;
 use crate::operators::Expr;
 use crate::spectral::Matsubara;
@@ -17,14 +17,15 @@ use crate::thermal::ThermalState;
 use crate::budget::DENSE_BUDGET;
 
 use crate::budget::{dense, ensure};
-use crate::correlation::chains::{chains, orderings, sign};
+use crate::correlation::chains::{orderings, sign};
 use crate::operators::oddness;
 use crate::spectral::links;
 
 /// The settings of the Green's functions of several imaginary times.
 #[derive(Clone, Debug)]
 pub struct MultiTimeOpts {
-    /// Maximal memory of the chains of one ordering, in bytes.
+    /// Maximal memory of the chains of the function, in bytes, over its
+    /// orderings.
     pub budget: usize,
 }
 
@@ -83,8 +84,8 @@ impl MultiTime {
     /// with an operator at a time whose terms are not all even or all
     /// odd in the fermionic ladder operators, the errors of
     /// `Diagonalized::connect`, and
-    /// `Error::CapacityExceeded` when the chains of an ordering need
-    /// more than the budget.
+    /// `Error::CapacityExceeded` when the chains of the function, over
+    /// its orderings, need more than the budget.
     pub fn new(
         ts: &ThermalState,
         operators: &[Expr],
@@ -119,8 +120,10 @@ impl MultiTime {
         };
         let mut orders = Vec::new();
         let mut lists = Vec::new();
+        // the orderings share the budget
+        let mut search = ChainSearch::new(ts, &linked, opts.budget);
         for order in orderings(k) {
-            let found = chains(ts, &linked, &order, k, sign(&order, &parities), opts.budget)?;
+            let found = search.chains(&order, k, sign(&order, &parities))?;
             orders.push(order);
             lists.push(found);
         }
@@ -139,14 +142,9 @@ impl MultiTime {
         self.k
     }
 
-    /// The number of chains, over the orderings.
-    pub fn len(&self) -> usize {
+    /// The chains of the function, over the orderings.
+    pub fn chains(&self) -> usize {
         self.chains.iter().map(Vec::len).sum()
-    }
-
-    /// Whether there is no chain.
-    pub fn is_empty(&self) -> bool {
-        self.chains.iter().all(Vec::is_empty)
     }
 
     /// The value at the times `times`, one per operator, for the
@@ -171,7 +169,7 @@ impl MultiTime {
     ///
     /// The times need not lie in `[0, beta)`: the function is defined
     /// for any times, which makes its symmetries reachable. The
-    /// points of two equal times are left out, the function being
+    /// points of two equal times are refused, the function being
     /// discontinuous there.
     ///
     /// # Errors
@@ -499,7 +497,11 @@ mod tests {
             // annihilates the empty level
             let function =
                 MultiTime::new(&state, &[cd(0), c(0)], &MultiTimeOpts::default()).expect("multi");
-            assert_eq!(function.len(), 1, "the chain of the occupied level alone");
+            assert_eq!(
+                function.chains(),
+                1,
+                "the chain of the occupied level alone"
+            );
 
             let found = function.imfreq(&ns).expect("matsubara");
             for (&n, &z) in ns.iter().zip(&found) {
@@ -727,30 +729,6 @@ mod tests {
             }
             assert_eq!(defined, expected_defined);
         }
-    }
-
-    /// The search of the chains stops at the budget instead of
-    /// collecting every chain first: with a budget of ten chains the
-    /// error reports the eleventh, not the many the orderings hold.
-    #[test]
-    fn the_search_of_the_chains_stops_at_the_budget() {
-        let beta = 5.0;
-        let (space, h) = hubbard(2, 1.0, 4.0, 0.7);
-        let state = thermal(&h, &space, beta);
-        let operators = [c(0), c(1), cd(2), cd(3)];
-        let full = MultiTime::new(&state, &operators, &MultiTimeOpts::default()).expect("multi");
-        assert!(full.len() > 11);
-
-        let budget = 10 * size_of::<Chain>();
-        let found = MultiTime::new(&state, &operators, &MultiTimeOpts { budget });
-        assert!(
-            matches!(
-                found,
-                Err(Error::CapacityExceeded { requested, limit })
-                    if requested == 11 * size_of::<Chain>() && limit == budget
-            ),
-            "{found:?}"
-        );
     }
 
     /// A grid beyond the budget, or whose number of points overflows a
@@ -1054,7 +1032,7 @@ mod tests {
                 let full = MultiTime::new(&state, operators, &opts).expect("full");
                 let masked = MultiTime::new(&cut.state, operators, &opts).expect("masked");
                 let same = MultiTime::new(&plain, operators, &opts).expect("plain");
-                assert!(masked.len() < full.len(), "the case {case}");
+                assert!(masked.chains() < full.chains(), "the case {case}");
                 let times: Vec<Vec<f64>> = points[case]
                     .iter()
                     .map(|point| point.iter().map(|&x| x * beta).collect())

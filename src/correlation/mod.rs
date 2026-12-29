@@ -6,20 +6,21 @@
 //
 
 mod chains;
+mod connected;
 mod multipoint;
 mod otoc;
-mod pair;
 mod spin;
+mod triangle;
 mod tripoint;
-mod vertex;
+mod twopoint;
 
+pub use connected::{ConnectedTwoParticle, ConnectedTwoParticleOpts};
 pub use multipoint::{MultiTime, MultiTimeOpts};
-pub use pair::{TwoParticle, TwoParticleModes, TwoParticleOpts};
 pub use spin::SpinCorrelation;
-pub use tripoint::{ThreePoint, ThreePointChannel, ThreePointOpts};
-pub use vertex::{ConnectedTwoParticle, VertexOpts};
+pub use tripoint::{ThreePoint, ThreePointChannel, ThreePointModes, ThreePointOpts};
+pub use twopoint::{TwoParticle, TwoParticleModes, TwoParticleOpts};
 
-pub use pair::two_particle;
+pub use connected::connected_two_particle;
 pub use spin::{spin_correlation, spin_magnetization, spin_structure_factor};
 pub use tripoint::three_point;
-pub use vertex::vertex;
+pub use twopoint::two_particle;

@@ -1,45 +1,42 @@
 //
 // Project : RustED (风荷)
-// File    : src/correlation/vertex.rs
+// File    : src/correlation/connected.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the full two-particle vertex in Lehmann representation
+// Purpose : the connected two-particle function in Lehmann
+//           representation
 //
 
 use fir::complex::Complex;
 
-use crate::correlation::pair::FourPointFrequencies;
+use crate::correlation::twopoint::FourPointFrequencies;
 use crate::correlation::{TwoParticle, TwoParticleModes, TwoParticleOpts};
 use crate::error::Error;
 use crate::greens::{LehmannOpts, PoleReductionOpts, SingleParticleGreen};
 use crate::spectral::Matsubara;
 use crate::thermal::ThermalState;
 
-use crate::budget::DENSE_BUDGET;
-
 use crate::correlation::two_particle;
 use crate::greens::lehmann_single;
 
-/// The settings of full vertices.
+/// The settings of connected two-particle functions.
 #[derive(Clone, Debug)]
-pub struct VertexOpts {
-    /// The channels `(i, j, k, l)`.
-    pub channels: Vec<TwoParticleModes>,
-
-    /// Maximal memory of the candidate chains of one channel, in bytes.
-    pub budget: usize,
+pub struct ConnectedTwoParticleOpts {
+    /// The settings of the two-particle functions the connected ones
+    /// are cut out of: their channels and their budget.
+    pub two_particle: TwoParticleOpts,
 }
 
-impl Default for VertexOpts {
+impl Default for ConnectedTwoParticleOpts {
     /// No channel and the default budget `DENSE_BUDGET`.
-    fn default() -> VertexOpts {
-        VertexOpts {
-            channels: Vec::new(),
-            budget: DENSE_BUDGET,
+    fn default() -> ConnectedTwoParticleOpts {
+        ConnectedTwoParticleOpts {
+            two_particle: TwoParticleOpts::default(),
         }
     }
 }
 
-/// A full vertex on a thermal state, in the channels `(i, j, k, l)`:
+/// The connected two-particle function on a thermal state, in the
+/// channels `(i, j, k, l)`:
 /// `F_ijkl(i w_1, i w_2, i w_3) = chi_ijkl(i w_1, i w_2, i w_3) -
 /// chi0_ijkl(i w_1, i w_2, i w_3)`, the two-particle function of
 /// `TwoParticle` without its Wick part: the connected quantity without
@@ -92,7 +89,7 @@ impl ConnectedTwoParticle {
     }
 
     /// The single-particle functions of the modes of the `channel`.
-    fn pairs(&self, channel: usize) -> Result<&SingleParticleGreen, Error> {
+    fn green(&self, channel: usize) -> Result<&SingleParticleGreen, Error> {
         self.green.get(channel).ok_or_else(|| {
             Error::InvalidInput(format!(
                 "ConnectedTwoParticle: no channel {channel} of {}",
@@ -101,8 +98,23 @@ impl ConnectedTwoParticle {
         })
     }
 
-    /// The Wick parts `chi0_ijkl(i w_n1, i w_n2, i w_n3)` of the
-    /// `channel` at the Matsubara triples.
+    /// The positions of the modes of the `channel` among the modes of
+    /// its single-particle functions, with these functions.
+    fn positions(&self, channel: usize) -> Result<([usize; 4], &SingleParticleGreen), Error> {
+        let green = self.green(channel)?;
+        let modes = green.modes();
+        let position = |mode| {
+            modes
+                .iter()
+                .position(|found| *found == mode)
+                .expect("the modes of the channel are listed")
+        };
+        let (i, j, k, l) = self.channels[channel];
+        Ok(([position(i), position(j), position(k), position(l)], green))
+    }
+
+    /// The Wick part (the bubble) `chi0_ijkl(i w_n1, i w_n2, i w_n3)` of
+    /// the `channel` at the Matsubara triples.
     ///
     /// # Errors
     /// Returns the channel and frequency errors of `TwoParticle::imfreq`
@@ -112,29 +124,18 @@ impl ConnectedTwoParticle {
         channel: usize,
         triples: &[(i64, i64, i64)],
     ) -> Result<Vec<Complex>, Error> {
-        let pairs = self.pairs(channel)?;
+        let ([pi, pj, pk, pl], green) = self.positions(channel)?;
         let axis = Matsubara::new(self.beta)?;
         for &triple in triples {
             FourPointFrequencies::new(&axis, triple)?;
         }
-        // The positions of the modes of the channel among the modes of
-        // the single-particle functions.
-        let modes = pairs.modes();
-        let position = |mode| {
-            modes
-                .iter()
-                .position(|found| *found == mode)
-                .expect("the modes of the channel are listed")
-        };
-        let (i, j, k, l) = self.channels[channel];
-        let (pi, pj, pk, pl) = (position(i), position(j), position(k), position(l));
         let first: Vec<i64> = triples.iter().map(|triple| triple.0).collect();
         let second: Vec<i64> = triples.iter().map(|triple| triple.1).collect();
         let opts = PoleReductionOpts::default();
-        let g_ik = pairs.term_list(pi, pk, &opts)?.imfreq(&first)?;
-        let g_jl = pairs.term_list(pj, pl, &opts)?.imfreq(&second)?;
-        let g_il = pairs.term_list(pi, pl, &opts)?.imfreq(&first)?;
-        let g_jk = pairs.term_list(pj, pk, &opts)?.imfreq(&second)?;
+        let g_ik = green.term_list(pi, pk, &opts)?.imfreq(&first)?;
+        let g_jl = green.term_list(pj, pl, &opts)?.imfreq(&second)?;
+        let g_il = green.term_list(pi, pl, &opts)?.imfreq(&first)?;
+        let g_jk = green.term_list(pj, pk, &opts)?.imfreq(&second)?;
         Ok(triples
             .iter()
             .enumerate()
@@ -151,8 +152,8 @@ impl ConnectedTwoParticle {
             .collect())
     }
 
-    /// The Wick parts `chi0_ijkl(t1, t2, t3)` of the `channel` at the
-    /// time triples:
+    /// The Wick part (the bubble) `chi0_ijkl(t1, t2, t3)` of the
+    /// `channel` at the time triples:
     /// `G_il(t1) G_jk(t2 - t3) - G_ik(t1 - t3) G_jl(t2)`, the
     /// single-particle functions of `SingleParticleGreen::tau`, a function of a
     /// negative time being its value at `t + beta` with the opposite
@@ -166,7 +167,7 @@ impl ConnectedTwoParticle {
         channel: usize,
         triples: &[(f64, f64, f64)],
     ) -> Result<Vec<Complex>, Error> {
-        let pairs = self.pairs(channel)?;
+        let ([pi, pj, pk, pl], green) = self.positions(channel)?;
         for &(t1, t2, t3) in triples {
             if [t1, t2, t3]
                 .iter()
@@ -178,17 +179,6 @@ impl ConnectedTwoParticle {
                 )));
             }
         }
-        // The positions of the modes of the channel among the modes of
-        // the single-particle functions.
-        let modes = pairs.modes();
-        let position = |mode| {
-            modes
-                .iter()
-                .position(|found| *found == mode)
-                .expect("the modes of the channel are listed")
-        };
-        let (i, j, k, l) = self.channels[channel];
-        let (pi, pj, pk, pl) = (position(i), position(j), position(k), position(l));
         // the differences of times brought back to `[0, beta)`, with
         // the sign of the antiperiodicity
         let back = |t: f64| {
@@ -210,10 +200,10 @@ impl ConnectedTwoParticle {
             ik.push(t);
             sign_ik.push(sign);
         }
-        let g_il = pairs.tau(pi, pl, &first)?;
-        let g_jl = pairs.tau(pj, pl, &second)?;
-        let g_jk = pairs.tau(pj, pk, &jk)?;
-        let g_ik = pairs.tau(pi, pk, &ik)?;
+        let g_il = green.tau(pi, pl, &first)?;
+        let g_jl = green.tau(pj, pl, &second)?;
+        let g_jk = green.tau(pj, pk, &jk)?;
+        let g_ik = green.tau(pi, pk, &ik)?;
         Ok((0..triples.len())
             .map(|t| g_il[t] * g_jk[t].scale(sign_jk[t]) - g_ik[t].scale(sign_ik[t]) * g_jl[t])
             .collect())
@@ -250,21 +240,19 @@ impl ConnectedTwoParticle {
     }
 }
 
-/// The full vertices of the channels of `opts` on the thermal state
-/// `ts`.
+/// The connected two-particle functions of the channels of `opts` on
+/// the thermal state `ts`.
 ///
 /// # Errors
 /// Returns the errors of `two_particle` and of `lehmann_single`.
-pub fn vertex(ts: &ThermalState, opts: &VertexOpts) -> Result<ConnectedTwoParticle, Error> {
-    let chi = two_particle(
-        ts,
-        &TwoParticleOpts {
-            channels: opts.channels.clone(),
-            budget: opts.budget,
-        },
-    )?;
-    let mut green = Vec::with_capacity(opts.channels.len());
-    for &(i, j, k, l) in &opts.channels {
+pub fn connected_two_particle(
+    ts: &ThermalState,
+    opts: &ConnectedTwoParticleOpts,
+) -> Result<ConnectedTwoParticle, Error> {
+    let chi = two_particle(ts, &opts.two_particle)?;
+    let channels = &opts.two_particle.channels;
+    let mut green = Vec::with_capacity(channels.len());
+    for &(i, j, k, l) in channels {
         let settings = LehmannOpts {
             channels: vec![(i, k), (j, l), (i, l), (j, k)],
             ..LehmannOpts::default()
@@ -273,12 +261,11 @@ pub fn vertex(ts: &ThermalState, opts: &VertexOpts) -> Result<ConnectedTwoPartic
     }
     Ok(ConnectedTwoParticle {
         beta: ts.beta(),
-        channels: opts.channels.clone(),
+        channels: channels.clone(),
         chi,
         green,
     })
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -287,6 +274,8 @@ mod tests {
 
     use crate::hilbert::{Factor, FactorId, Space, Spin};
     use crate::operators::{Elem, Expr};
+
+    use crate::budget::DENSE_BUDGET;
 
     use crate::testing::{atom, hubbard, thermal};
 
@@ -309,20 +298,25 @@ mod tests {
     }
 
     /// The options of the channels given as numbers of modes.
-    fn options(channels: &[(usize, usize, usize, usize)], budget: usize) -> VertexOpts {
-        VertexOpts {
-            channels: channels
-                .iter()
-                .map(|&(i, j, k, l)| {
-                    (
-                        FactorId::new(i),
-                        FactorId::new(j),
-                        FactorId::new(k),
-                        FactorId::new(l),
-                    )
-                })
-                .collect(),
-            budget,
+    fn options(
+        channels: &[(usize, usize, usize, usize)],
+        budget: usize,
+    ) -> ConnectedTwoParticleOpts {
+        ConnectedTwoParticleOpts {
+            two_particle: TwoParticleOpts {
+                channels: channels
+                    .iter()
+                    .map(|&(i, j, k, l)| {
+                        (
+                            FactorId::new(i),
+                            FactorId::new(j),
+                            FactorId::new(k),
+                            FactorId::new(l),
+                        )
+                    })
+                    .collect(),
+                budget,
+            },
         }
     }
 
@@ -330,7 +324,7 @@ mod tests {
     /// matching exponential overflows. The Wick product still fixes both
     /// the four-point function and the vanishing connected part.
     #[test]
-    fn the_low_temperature_vertex_of_two_free_levels_vanishes() {
+    fn the_low_temperature_connected_part_of_two_free_levels_vanishes() {
         let beta = 800.0;
         let (space, _, a, b) = atom(0.0, 0.0);
         let points = [(0, 0, 0), (0, -1, 0), (-1, 0, -1)];
@@ -343,7 +337,8 @@ mod tests {
             let h = Expr::new(Complex::from(ea), vec![Elem::Number(a)])
                 + Expr::new(Complex::from(eb), vec![Elem::Number(b)]);
             let state = thermal(&h, &space, beta);
-            let full = vertex(&state, &options(&[(0, 1, 0, 1)], DENSE_BUDGET)).expect("vertex");
+            let full = connected_two_particle(&state, &options(&[(0, 1, 0, 1)], DENSE_BUDGET))
+                .expect("connected");
             let chi = full.chi().imfreq(0, &points).expect("chi");
             let connected = full.imfreq(0, &points).expect("connected");
             for (k, &(n1, n2, _)) in points.iter().enumerate() {
@@ -369,7 +364,8 @@ mod tests {
         let (space, h) = hubbard(1, 0.0, 0.0, 0.0);
         for (beta, n) in [(1.0, 1 << 51), (1e-90, 0)] {
             let state = thermal(&h, &space, beta);
-            let full = vertex(&state, &options(&[(0, 1, 0, 1)], DENSE_BUDGET)).expect("vertex");
+            let full = connected_two_particle(&state, &options(&[(0, 1, 0, 1)], DENSE_BUDGET))
+                .expect("connected");
             let chi = full.chi().imfreq(0, &[(n, 0, n)]).expect("chi")[0];
             let expected = Complex::from(beta / iomega(beta, n) / iomega(beta, 0));
             assert!(
@@ -392,7 +388,8 @@ mod tests {
             (2.0, (1 << 51, 1 << 51, 0)),
         ] {
             let state = thermal(&h, &space, beta);
-            let full = vertex(&state, &options(&[(0, 1, 0, 1)], DENSE_BUDGET)).expect("vertex");
+            let full = connected_two_particle(&state, &options(&[(0, 1, 0, 1)], DENSE_BUDGET))
+                .expect("connected");
             assert!(matches!(
                 full.chi().imfreq(0, &[point]),
                 Err(Error::InvalidInput(_))
@@ -408,10 +405,10 @@ mod tests {
         }
     }
 
-    /// A free system obeys the Wick theorem: its vertex vanishes on
-    /// every triple, the two lines of the Wick part included.
+    /// A free system obeys the Wick theorem: its connected part
+    /// vanishes on every triple, the two lines of the Wick part included.
     #[test]
-    fn the_vertex_of_a_free_system_vanishes() {
+    fn the_connected_part_of_a_free_system_vanishes() {
         // one free level
         let beta = 2.0;
         let space = Space::new(vec![Factor::Fermion {
@@ -422,10 +419,11 @@ mod tests {
         .expect("Space::new");
         let h = Expr::new(Complex::new(0.7, 0.0), vec![Elem::Number(FactorId::new(0))]);
         let state = thermal(&h, &space, beta);
-        let full = vertex(&state, &options(&[(0, 0, 0, 0)], DENSE_BUDGET)).expect("vertex");
+        let full = connected_two_particle(&state, &options(&[(0, 0, 0, 0)], DENSE_BUDGET))
+            .expect("connected");
         let found = full.imfreq(0, &triples(3)).expect("imfreq");
         let worst = magnitude(&found);
-        eprintln!("one free level: the vertex {worst:.3e}");
+        eprintln!("one free level: the connected part {worst:.3e}");
         assert!(worst < 1e-14, "one level: {worst:e}");
 
         // The Wick part itself is not zero on its two lines, and it is
@@ -449,12 +447,13 @@ mod tests {
             (1, 3, 3, 1),
             (0, 1, 1, 0),
         ];
-        let full = vertex(&state, &options(&channels, DENSE_BUDGET)).expect("vertex");
+        let full =
+            connected_two_particle(&state, &options(&channels, DENSE_BUDGET)).expect("connected");
         let points = triples(2);
         for (index, &(i, j, k, l)) in channels.iter().enumerate() {
             let found = full.imfreq(index, &points).expect("imfreq");
             let worst = magnitude(&found);
-            eprintln!("the free dimer, ({i}, {j}, {k}, {l}): the vertex {worst:.3e}");
+            eprintln!("the free dimer, ({i}, {j}, {k}, {l}): the connected part {worst:.3e}");
             assert!(worst < 1e-14, "({i}, {j}, {k}, {l}): {worst:e}");
         }
     }
@@ -665,15 +664,17 @@ mod tests {
         (sums, sizes)
     }
 
-    /// Off the lines of its Wick part, the vertex of the Hubbard atom
-    /// is its two-particle function, which has its closed form.
+    /// Off the lines of its Wick part, the connected part of the
+    /// Hubbard atom is its two-particle function, which has its closed
+    /// form.
     #[test]
     fn the_hubbard_atom_has_its_closed_form() {
         for (u, mu, beta) in [(1.3, 0.5, 7.0), (2.3, 0.7, 6.5)] {
             let (space, h) = hubbard(1, 0.0, u, mu);
             let state = thermal(&h, &space, beta);
             let channels = [(0, 1, 0, 1), (0, 0, 0, 0), (0, 1, 1, 0), (1, 0, 0, 1)];
-            let full = vertex(&state, &options(&channels, DENSE_BUDGET)).expect("vertex");
+            let full = connected_two_particle(&state, &options(&channels, DENSE_BUDGET))
+                .expect("connected");
             // The triples off the three lines `n_1 = n_3` (the Wick
             // part), `n_2 = n_3` and `n_1 + n_2 + 1 = 0` (denominators of
             // the closed form). The first two hold `7 x 7` points and
@@ -699,22 +700,24 @@ mod tests {
     }
 
     /// Without a channel, with an unknown channel or with a budget too
-    /// small, a vertex is not built or evaluated.
+    /// small, a connected two-particle function is not built or
+    /// evaluated.
     #[test]
     fn invalid_requests_are_rejected() {
         let (space, h) = hubbard(1, 0.0, 1.3, 0.5);
         let state = thermal(&h, &space, 7.0);
-        let found = vertex(&state, &VertexOpts::default());
+        let found = connected_two_particle(&state, &ConnectedTwoParticleOpts::default());
         assert!(matches!(found, Err(Error::InvalidInput(_))), "{found:?}");
 
         let opts = options(&[(0, 0, 0, 0)], 1);
-        let found = vertex(&state, &opts);
+        let found = connected_two_particle(&state, &opts);
         assert!(
             matches!(found, Err(Error::CapacityExceeded { requested, limit }) if requested > limit),
             "{found:?}"
         );
 
-        let full = vertex(&state, &options(&[(0, 0, 0, 0)], DENSE_BUDGET)).expect("vertex");
+        let full = connected_two_particle(&state, &options(&[(0, 0, 0, 0)], DENSE_BUDGET))
+            .expect("connected");
         assert_eq!(full.len(), 1);
         let found = full.imfreq(1, &[(0, 0, 0)]);
         assert!(matches!(found, Err(Error::InvalidInput(_))), "{found:?}");
@@ -725,11 +728,11 @@ mod tests {
         assert!(chi[0].is_finite());
     }
     /// The same on the imaginary time: the Wick part of a free system is
-    /// its two-particle function, the vertex vanishes at every triple of
-    /// distinct times, whichever ordering; the Wick part itself does not
-    /// vanish, and a time outside `[0, beta)` is rejected.
+    /// its two-particle function, the connected part vanishes at every
+    /// triple of distinct times, whichever ordering; the Wick part itself
+    /// does not vanish, and a time outside `[0, beta)` is rejected.
     #[test]
-    fn the_vertex_of_a_free_system_vanishes_in_time() {
+    fn the_connected_part_of_a_free_system_vanishes_in_time() {
         let beta = 5.0;
         let (space, h) = hubbard(2, 1.0, 0.0, 0.3);
         let state = thermal(&h, &space, beta);
@@ -740,7 +743,8 @@ mod tests {
             (1, 3, 3, 1),
             (0, 1, 1, 0),
         ];
-        let full = vertex(&state, &options(&channels, DENSE_BUDGET)).expect("vertex");
+        let full =
+            connected_two_particle(&state, &options(&channels, DENSE_BUDGET)).expect("connected");
         // the orderings of three distinct times
         let unit = [
             [0.1, 0.4, 0.7],
@@ -757,7 +761,9 @@ mod tests {
         for (index, &(i, j, k, l)) in channels.iter().enumerate() {
             let found = full.tau(index, &triples).expect("tau");
             let worst = magnitude(&found);
-            eprintln!("the free dimer in time, ({i}, {j}, {k}, {l}): the vertex {worst:.3e}");
+            eprintln!(
+                "the free dimer in time, ({i}, {j}, {k}, {l}): the connected part {worst:.3e}"
+            );
             assert!(worst < 1e-11, "({i}, {j}, {k}, {l}): {worst:e}");
         }
         let bubble = full.bubble_tau(0, &triples).expect("bubble");
@@ -768,17 +774,17 @@ mod tests {
         ));
     }
 
-    /// A masked state is no origin of the chains of the vertex. On the
-    /// Hubbard atom truncated at `0.01` the empty and the doubly occupied
-    /// states are masked: off the lines of its Wick part the vertex is
-    /// the two-particle function of the unmasked origins alone, and on
-    /// every triple its distance to the untruncated vertex stays below
-    /// `omitted` times the largest contribution of a masked origin, the
-    /// chains of the two-particle function and the single-particle
-    /// functions of the Wick part alike. A cutoff of zero changes
-    /// nothing.
+    /// A masked state is no origin of the chains of the connected part.
+    /// On the Hubbard atom truncated at `0.01` the empty and the doubly
+    /// occupied states are masked: off the lines of its Wick part the
+    /// connected part is the two-particle function of the unmasked
+    /// origins alone, and on every triple its distance to the
+    /// untruncated connected part stays below `omitted` times the largest
+    /// contribution of a masked origin, the chains of the two-particle
+    /// function and the single-particle functions of the Wick part alike.
+    /// A cutoff of zero changes nothing.
     #[test]
-    fn masked_states_in_the_vertex() {
+    fn masked_states_in_the_connected_part() {
         let (u, mu, beta, cutoff) = (2.3, 0.7, 6.5, 0.01);
         let (space, h) = hubbard(1, 0.0, u, mu);
         let state = thermal(&h, &space, beta);
@@ -786,9 +792,9 @@ mod tests {
         let plain = state.clone().truncate(0.0).expect("zero").state;
         let channels = [(0, 1, 0, 1), (0, 0, 0, 0), (0, 1, 1, 0), (1, 0, 0, 1)];
         let opts = options(&channels, DENSE_BUDGET);
-        let full = vertex(&state, &opts).expect("vertex");
-        let masked = vertex(&cut.state, &opts).expect("vertex");
-        let same = vertex(&plain, &opts).expect("vertex");
+        let full = connected_two_particle(&state, &opts).expect("connected");
+        let masked = connected_two_particle(&cut.state, &opts).expect("connected");
+        let same = connected_two_particle(&plain, &opts).expect("connected");
 
         let energies = [0.0, -mu, -mu, u - 2.0 * mu];
         let weights: Vec<f64> = energies.iter().map(|e| (-beta * e).exp()).collect();
@@ -814,8 +820,8 @@ mod tests {
             for ((&found, &whole), &(n1, n2, n3)) in found.iter().zip(&whole).zip(&points) {
                 let (sums, sizes) = atom_origins((i, j, k, l), u, mu, beta, (n1, n2, n3));
                 let mut bound = reach(&sizes);
-                // off the lines of its Wick part the vertex is the
-                // two-particle function alone
+                // off the lines of its Wick part the connected part is
+                // the two-particle function alone
                 if n1 != n3 && n2 != n3 && n1 + n2 + 1 != 0 {
                     let two: Complex = (0..4)
                         .filter(|m| !hidden.contains(m))

@@ -1,38 +1,26 @@
 //
 // Project : RustED (风荷)
-// File    : src/correlation/pair.rs
+// File    : src/correlation/twopoint.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the fermionic two-particle Green's function in Lehmann
 //           representation
 //
 
 use std::array::from_fn;
-use std::mem::size_of;
 
 use fir::complex::Complex;
 
-use fir::combinatorics::permutation_sign;
-
+use crate::correlation::chains::{Chain, ChainSearch};
 use crate::error::Error;
-use crate::hilbert::{Factor, FactorId, Space};
+use crate::hilbert::{FactorId, Space};
 use crate::operators::{Elem, Expr};
-use crate::spectral::{Links, Matsubara};
+use crate::spectral::Matsubara;
 use crate::thermal::ThermalState;
 
 use crate::budget::DENSE_BUDGET;
 
+use crate::correlation::chains::{check_modes, orderings, sign};
 use crate::spectral::{boltzmann_quotient, links};
-
-/// The orderings of the three operators at positive times by decreasing
-/// time `(p, q, r)`, the fourth operator staying at the time zero.
-const ORDERINGS: [[usize; 3]; 6] = [
-    [0, 1, 2],
-    [0, 2, 1],
-    [1, 0, 2],
-    [1, 2, 0],
-    [2, 0, 1],
-    [2, 1, 0],
-];
 
 /// A channel `(i, j, k, l)` of the two-particle Green's function, the
 /// operators `c_i`, `c_j`, `c^dag_k` and `c^dag_l` in the order of the
@@ -45,7 +33,8 @@ pub struct TwoParticleOpts {
     /// The channels `(i, j, k, l)`.
     pub channels: Vec<TwoParticleModes>,
 
-    /// Maximal memory of the candidate chains of one channel, in bytes.
+    /// Maximal memory of the chains of one channel, in bytes, over its
+    /// six orderings.
     pub budget: usize,
 }
 
@@ -89,51 +78,22 @@ impl FourPointFrequencies {
     }
 }
 
-/// One chain of eigenstates `m -> s -> t -> u -> m` read against the
-/// time order: the operators `O_p`, `O_q`, `O_r` and `O_3` of an
-/// ordering take `s` to `m`, `t` to `s`, `u` to `t` and `m` to `u`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Term {
-    /// The sign of the ordering times
-    /// `<m|O_p|s><s|O_q|t><t|O_r|u><u|O_3|m>`.
-    matrix: Complex,
-
-    /// The shifted energies of `m`, `s`, `t` and `u`.
-    energies: [f64; 4],
-
-    /// The weights `e^{-beta (E - E_min)}` of `m`, `s`, `t` and `u`.
-    weights: [f64; 4],
-}
-
-impl Term {
-    /// The thermal weight of `m` times the integral of
-    /// `exp(a1 T1 + a2 T2 + a3 T3)` over `0 < T3 < T2 < T1 < beta`.
-    ///
-    /// The rates are those of the operators `O_p`, `O_q` and `O_r`: the
-    /// energy the operator absorbs and the rate of its phase. The sums
-    /// `a1 + a2` and `a2 + a3` can vanish when the phases cancel. Use
-    /// the endpoint energies and weights for both divided differences.
-    fn integral(&self, beta: f64, [p, q, r]: [usize; 3], freq: &FourPointFrequencies) -> Complex {
-        let [em, es, et, eu] = self.energies;
-        let [wm, ws, wt, wu] = self.weights;
-        let a1 = Complex::new(em - es, freq.single[p]);
-        let a2 = Complex::new(es - et, freq.single[q]);
-        let a3 = Complex::new(et - eu, freq.single[r]);
-        let a13 = Complex::new(a1.re + a3.re, freq.pair[q]);
-        let a123 = Complex::new(em - eu, freq.total);
-        let over_d = boltzmann_quotient(beta, es - eu, freq.pair[p], ws.max(wu));
-        let over_12 = boltzmann_quotient(beta, em - et, freq.pair[r], wm.max(wt));
-
-        // Divide successively: a product of four finite rates can overflow.
-        -over_d / a123 / a3 - (a13 / a1).scale(ws + wm) / a2 / a123 / a3 - over_12 / a2 / a3
+/// The six orderings of the three operators at positive times by
+/// decreasing time `(p, q, r)`, the fourth operator staying at the time
+/// zero.
+fn time_orderings() -> [[usize; 3]; 6] {
+    let mut found = [[0; 3]; 6];
+    for (slot, order) in found.iter_mut().zip(orderings(3)) {
+        *slot = [order[0], order[1], order[2]];
     }
+    found
 }
 
-/// The candidate chains of the six orderings of one channel.
+/// The chains of the six orderings of one channel.
 #[derive(Clone, Debug, PartialEq)]
 struct ChannelTerms {
     /// Per ordering, its chains.
-    terms: [Vec<Term>; 6],
+    terms: [Vec<Chain>; 6],
 }
 
 /// The fermionic two-particle Green's functions
@@ -183,11 +143,11 @@ impl TwoParticle {
         self.channels.is_empty()
     }
 
-    /// The candidate chains of the `channel`, over its six orderings.
+    /// The chains of the `channel`, over its six orderings.
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for an unknown channel.
-    pub fn candidates(&self, channel: usize) -> Result<usize, Error> {
+    pub fn chains(&self, channel: usize) -> Result<usize, Error> {
         let terms = &self.channel(channel)?.terms;
         Ok(terms.iter().map(Vec::len).sum())
     }
@@ -211,9 +171,9 @@ impl TwoParticle {
             .map(|&triple| {
                 let freq = FourPointFrequencies::new(&axis, triple)?;
                 let mut sum = Complex::ZERO;
-                for (k, order) in ORDERINGS.iter().enumerate() {
-                    for term in &terms[k] {
-                        sum += term.matrix * term.integral(self.beta, *order, &freq);
+                for (terms, [p, q, r]) in terms.iter().zip(time_orderings()) {
+                    for chain in terms {
+                        sum += chain.matrix * integral(chain, self.beta, [p, q, r], &freq);
                     }
                 }
                 Ok(sum.scale(1.0 / self.z_shift))
@@ -229,6 +189,7 @@ impl TwoParticle {
     /// outside `[0, beta)` or two equal times.
     pub fn tau(&self, channel: usize, triples: &[(f64, f64, f64)]) -> Result<Vec<Complex>, Error> {
         let terms = &self.channel(channel)?.terms;
+        let orderings = time_orderings();
         let mut out = Vec::with_capacity(triples.len());
         for &(t1, t2, t3) in triples {
             let times = [t1, t2, t3];
@@ -249,20 +210,22 @@ impl TwoParticle {
                     "TwoParticle::tau: the times must differ".to_owned(),
                 ));
             }
+            let k = orderings
+                .iter()
+                .position(|listed| *listed == order)
+                .expect("every ordering is listed");
+            let [p, q, r] = orderings[k];
+            let (tp, tq, tr) = (times[p], times[q], times[r]);
             let mut sum = Complex::ZERO;
-            for (k, [p, q, r]) in ORDERINGS.iter().enumerate() {
-                if [*p, *q, *r] != order {
-                    continue;
-                }
-                let (tp, tq, tr) = (times[*p], times[*q], times[*r]);
-                for term in &terms[k] {
-                    let [em, es, et, eu] = term.energies;
-                    let decay = (-(self.beta - tp) * em).exp()
-                        * (-(tp - tq) * es).exp()
-                        * (-(tq - tr) * et).exp()
-                        * (-tr * eu).exp();
-                    sum += term.matrix.scale(decay);
-                }
+            for chain in &terms[k] {
+                // the weight of the origin in the exponent: at a low
+                // temperature it underflows while the rates, close to the
+                // time `beta`, grow it back into a finite factor
+                let exponent = chain.log_weight
+                    + tp * chain.rates[0]
+                    + tq * chain.rates[1]
+                    + tr * chain.rates[2];
+                sum += chain.matrix.scale(exponent.exp());
             }
             out.push(sum.scale(1.0 / self.z_shift));
         }
@@ -270,11 +233,40 @@ impl TwoParticle {
     }
 }
 
-/// The sign of the ordering `(p, q, r)`: the parity of the permutation
-/// that brings the operators to decreasing time, the four operators of a
-/// channel being odd in the fermionic ladder operators.
-fn ordering_sign(p: usize, q: usize, r: usize) -> Complex {
-    Complex::from(permutation_sign(&[p, q, r]) as f64)
+/// The thermal weight of the origin of the `chain` times the integral
+/// of `exp(a1 T1 + a2 T2 + a3 T3)` over `0 < T3 < T2 < T1 < beta`.
+///
+/// The rates are those of the operators `O_p`, `O_q` and `O_r`: the
+/// energy the operator absorbs and the rate of its phase. The sums
+/// `a1 + a2` and `a2 + a3` can vanish when the phases cancel. Use
+/// the endpoint energies and weights for both divided differences.
+fn integral(
+    chain: &Chain,
+    beta: f64,
+    [p, q, r]: [usize; 3],
+    freq: &FourPointFrequencies,
+) -> Complex {
+    let (latest, middle, early) = (chain.rates[0], chain.rates[1], chain.rates[2]);
+    let a1 = Complex::new(latest, freq.single[p]);
+    let a2 = Complex::new(middle, freq.single[q]);
+    let a3 = Complex::new(early, freq.single[r]);
+    let a13 = Complex::new(latest + early, freq.pair[q]);
+    let a123 = Complex::new(latest + middle + early, freq.total);
+    // the weights of the states of the chain: the Boltzmann factor of
+    // the origin, then the ones the rates of the operators lead to,
+    // `w_s = w_m e^{beta (E_m - E_s)}`
+    let weight = |shift: f64| (chain.log_weight + beta * shift).exp();
+    let (wm, ws, wt, wu) = (
+        weight(0.0),
+        weight(latest),
+        weight(latest + middle),
+        weight(latest + middle + early),
+    );
+    let over_d = boltzmann_quotient(beta, middle + early, freq.pair[p], ws.max(wu));
+    let over_12 = boltzmann_quotient(beta, latest + middle, freq.pair[r], wm.max(wt));
+
+    // Divide successively: a product of four finite rates can overflow.
+    -over_d / a123 / a3 - (a13 / a1).scale(ws + wm) / a2 / a123 / a3 - over_12 / a2 / a3
 }
 
 /// The operators `c_i`, `c_j`, `c^dag_k` and `c^dag_l` of a channel.
@@ -284,18 +276,7 @@ fn ordering_sign(p: usize, q: usize, r: usize) -> Complex {
 /// that is not fermionic.
 fn operators(space: &Space, channel: &TwoParticleModes) -> Result<[Expr; 4], Error> {
     let modes = [channel.0, channel.1, channel.2, channel.3];
-    for &mode in &modes {
-        if !space.storage_order().contains(&mode) {
-            return Err(Error::InvalidInput(format!(
-                "two_particle: no mode {mode:?}"
-            )));
-        }
-        if !matches!(*space.factor(mode), Factor::Fermion { .. }) {
-            return Err(Error::InvalidInput(format!(
-                "two_particle: the mode {mode:?} is not fermionic"
-            )));
-        }
-    }
+    check_modes(space, modes, "two_particle")?;
     Ok([
         Expr::new(Complex::ONE, vec![Elem::Annihilate(modes[0])]),
         Expr::new(Complex::ONE, vec![Elem::Annihilate(modes[1])]),
@@ -304,103 +285,10 @@ fn operators(space: &Space, channel: &TwoParticleModes) -> Result<[Expr; 4], Err
     ])
 }
 
-/// The candidate chains of the six orderings of the operators: the
-/// blocks are chased along the operators and a chain of eigenstates is a
-/// candidate when its four matrix elements are all non-zero.
-///
-/// # Errors
-/// Returns `Error::CapacityExceeded` once the candidates would need more
-/// than the `budget` bytes: the search stops there, the lists growing
-/// by doubling holding at most twice the budget at that point.
-fn pruned(ts: &ThermalState, links: &Links, budget: usize) -> Result<ChannelTerms, Error> {
-    let diag = ts.diagonalized();
-    // the candidates the budget holds
-    let limit = budget / size_of::<Term>();
-    let mut count = 0usize;
-    let mut terms: [Vec<Term>; 6] = from_fn(|_| Vec::new());
-    for (k, [p, q, r]) in ORDERINGS.iter().enumerate() {
-        let sign = ordering_sign(*p, *q, *r);
-        // `m` goes to `u` by the operator at the time zero, `u` to `t` by
-        // the earliest operator, `t` to `s` by the middle one and `s`
-        // back to `m` by the latest one
-        for (m_block, _) in diag.blocks().iter().enumerate() {
-            for (u_block, last) in &links[3][m_block] {
-                for (t_block, early) in &links[*r][*u_block] {
-                    for (s_block, middle) in &links[*q][*t_block] {
-                        let Some((_, latest)) = links[*p][*s_block]
-                            .iter()
-                            .find(|(target, _)| *target == m_block)
-                        else {
-                            continue;
-                        };
-                        let (e_m, e_s, e_t, e_u) = (
-                            &diag.blocks()[m_block].evals,
-                            &diag.blocks()[*s_block].evals,
-                            &diag.blocks()[*t_block].evals,
-                            &diag.blocks()[*u_block].evals,
-                        );
-                        let (w_m, emin, beta) = (ts.weights(m_block), diag.emin, ts.beta());
-                        // the states met on the way keep their weight before
-                        // the masking
-                        let unmasked = |evals: &[f64]| -> Vec<f64> {
-                            evals.iter().map(|e| (-beta * (e - emin)).exp()).collect()
-                        };
-                        let (w_s, w_t, w_u) = (unmasked(e_s), unmasked(e_t), unmasked(e_u));
-                        // latest[m, s], middle[s, t], early[t, u], last[u, m]
-                        for m in 0..latest.nrows() {
-                            // a masked state is no origin of a trace
-                            if ts.mask(m_block)[m] {
-                                continue;
-                            }
-                            for s in 0..latest.ncols() {
-                                let first = latest.get(m, s);
-                                if first == Complex::ZERO {
-                                    continue;
-                                }
-                                for t in 0..middle.ncols() {
-                                    let second = middle.get(s, t);
-                                    if second == Complex::ZERO {
-                                        continue;
-                                    }
-                                    for u in 0..early.ncols() {
-                                        let (third, fourth) = (early.get(t, u), last.get(u, m));
-                                        if third == Complex::ZERO || fourth == Complex::ZERO {
-                                            continue;
-                                        }
-                                        // the budget stops the search here
-                                        if count == limit {
-                                            return Err(Error::CapacityExceeded {
-                                                requested: (limit + 1) * size_of::<Term>(),
-                                                limit: budget,
-                                            });
-                                        }
-                                        count += 1;
-                                        terms[k].push(Term {
-                                            matrix: sign * first * second * third * fourth,
-                                            energies: [
-                                                e_m[m] - emin,
-                                                e_s[s] - emin,
-                                                e_t[t] - emin,
-                                                e_u[u] - emin,
-                                            ],
-                                            weights: [w_m[m], w_s[s], w_t[t], w_u[u]],
-                                        });
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    Ok(ChannelTerms { terms })
-}
-
 /// The two-particle Green's functions of the channels of `opts` on the
 /// thermal state `ts`.
 ///
-/// The candidates of a channel are the chains of four eigenstates
+/// The chains of a channel are the sequences of four eigenstates
 /// `m -> s -> t -> u -> m` joined by its four operators: their number,
 /// not the dimension of the space alone, decides whether a channel fits
 /// the memory.
@@ -409,7 +297,7 @@ fn pruned(ts: &ThermalState, links: &Links, budget: usize) -> Result<ChannelTerm
 /// Returns `Error::InvalidInput` without a channel, for a mode outside
 /// the space or one that is not fermionic, the errors of
 /// `Diagonalized::connect`, and `Error::CapacityExceeded` when the
-/// candidates of a channel need more than the budget.
+/// chains of a channel need more than the budget.
 pub fn two_particle(ts: &ThermalState, opts: &TwoParticleOpts) -> Result<TwoParticle, Error> {
     let diag = ts.diagonalized();
     if opts.channels.is_empty() {
@@ -417,11 +305,19 @@ pub fn two_particle(ts: &ThermalState, opts: &TwoParticleOpts) -> Result<TwoPart
             "two_particle: at least one channel".to_owned(),
         ));
     }
+    // the four operators of a channel are odd in the fermionic ladder
+    // operators
+    let odd = [true; 3];
     let mut channels = Vec::with_capacity(opts.channels.len());
     for channel in &opts.channels {
         let operators = operators(&diag.space, channel)?;
-        let found = pruned(ts, &links(diag, &operators)?, opts.budget)?;
-        channels.push(found);
+        let linked = links(diag, &operators)?;
+        let mut search = ChainSearch::new(ts, &linked, opts.budget);
+        let mut terms: [Vec<Chain>; 6] = from_fn(|_| Vec::new());
+        for (slot, [p, q, r]) in terms.iter_mut().zip(time_orderings()) {
+            *slot = search.chains(&[p, q, r], 3, sign(&[p, q, r], &odd))?;
+        }
+        channels.push(ChannelTerms { terms });
     }
     Ok(TwoParticle::assemble(ts, channels))
 }
@@ -430,11 +326,14 @@ pub fn two_particle(ts: &ThermalState, opts: &TwoParticleOpts) -> Result<TwoPart
 mod tests {
     use super::*;
 
+    use std::mem::size_of;
+
     use fir::linalg::DenseMat;
 
     use fir::math::{boltzmann_weights, iomega};
 
-    use crate::hilbert::Spin;
+    use crate::hilbert::{Factor, Spin};
+    use crate::spectral::Links;
     use crate::thermal::TruncatedThermal;
 
     use crate::models::hubbard_chain;
@@ -533,10 +432,9 @@ mod tests {
         ]
     }
 
-    /// The candidate chains of the six orderings by the plain
-    /// enumeration: the matrix of every operator between all the
-    /// eigenstates, and every chain of four eigenstates with a non-zero
-    /// matrix element.
+    /// The chains of the six orderings by the plain enumeration: the
+    /// matrix of every operator between all the eigenstates, and every
+    /// chain of four eigenstates with a non-zero matrix element.
     fn naive(ts: &ThermalState, links: &Links) -> ChannelTerms {
         let diag = ts.diagonalized();
         let mut offsets = vec![0];
@@ -566,42 +464,43 @@ mod tests {
                 matrix
             })
             .collect();
-        let states: Vec<(f64, f64)> = diag
+        let energies: Vec<f64> = diag
             .blocks()
             .iter()
-            .enumerate()
-            .flat_map(|(b, block)| {
-                block
-                    .evals
-                    .iter()
-                    .zip(ts.weights(b))
-                    .map(move |(&e, &w)| (e - diag.emin, w))
-            })
+            .flat_map(|block| block.evals.iter().map(|e| e - diag.emin))
             .collect();
 
-        let mut terms: [Vec<Term>; 6] = from_fn(|_| Vec::new());
-        for (k, [p, q, r]) in ORDERINGS.iter().enumerate() {
-            let sign = ordering_sign(*p, *q, *r);
+        // the four operators of a channel are odd in the fermionic ladder
+        // operators
+        let odd = [true; 3];
+        let mut terms: [Vec<Chain>; 6] = from_fn(|_| Vec::new());
+        for (k, order) in time_orderings().iter().enumerate() {
+            let sign = sign(order, &odd);
+            let [p, q, r] = *order;
             for m in 0..size {
                 for s in 0..size {
-                    let first = whole[*p].get(m, s);
+                    let first = whole[p].get(m, s);
                     if first == Complex::ZERO {
                         continue;
                     }
                     for t in 0..size {
-                        let second = whole[*q].get(s, t);
+                        let second = whole[q].get(s, t);
                         if second == Complex::ZERO {
                             continue;
                         }
                         for u in 0..size {
-                            let (third, fourth) = (whole[*r].get(t, u), whole[3].get(u, m));
+                            let (third, fourth) = (whole[r].get(t, u), whole[3].get(u, m));
                             if third == Complex::ZERO || fourth == Complex::ZERO {
                                 continue;
                             }
-                            terms[k].push(Term {
+                            terms[k].push(Chain {
                                 matrix: sign * first * second * third * fourth,
-                                energies: [states[m].0, states[s].0, states[t].0, states[u].0],
-                                weights: [states[m].1, states[s].1, states[t].1, states[u].1],
+                                rates: [
+                                    energies[m] - energies[s],
+                                    energies[s] - energies[t],
+                                    energies[t] - energies[u],
+                                ],
+                                log_weight: -ts.beta() * energies[m],
                             });
                         }
                     }
@@ -680,7 +579,7 @@ mod tests {
             // Jacobian `beta^3 u1^2 u2`
             let mut points: Vec<((f64, f64, f64), f64)> =
                 Vec::with_capacity(6 * count * count * count);
-            for [p, q, r] in ORDERINGS {
+            for [p, q, r] in time_orderings() {
                 for (u1, w1) in nodes.iter().zip(&weights) {
                     for (u2, w2) in nodes.iter().zip(&weights) {
                         for (u3, w3) in nodes.iter().zip(&weights) {
@@ -715,28 +614,32 @@ mod tests {
         }
     }
 
-    /// The chains kept by chasing the blocks and the matrix elements
-    /// are the chains of the plain enumeration, on the Hubbard atom, on
-    /// the chain of three modes and on the Hubbard dimer.
+    /// The chains of a channel are the chains of the plain enumeration,
+    /// on the Hubbard atom, on the chain of three modes and on the
+    /// Hubbard dimer.
     #[test]
-    fn the_pruned_path_agrees_with_the_naive_path() {
+    fn the_chains_agree_with_the_naive_enumeration() {
         for (space, hamiltonian, modes) in samples() {
             let state = thermal(&hamiltonian, &space, 4.0);
             let channel = (modes[0], modes[1], modes[0], modes[1]);
             let operators = operators(&space, &channel).expect("operators");
             let links = links(state.diagonalized(), &operators).expect("links");
-            let kept = TwoParticle::assemble(
+            let found = two_particle(
                 &state,
-                vec![pruned(&state, &links, DENSE_BUDGET).expect("candidates")],
-            );
+                &TwoParticleOpts {
+                    channels: vec![channel],
+                    budget: DENSE_BUDGET,
+                },
+            )
+            .expect("two-particle");
             let plain = TwoParticle::assemble(&state, vec![naive(&state, &links)]);
             assert_eq!(
-                kept.candidates(0).expect("count"),
-                plain.candidates(0).expect("count")
+                found.chains(0).expect("chains"),
+                plain.chains(0).expect("chains")
             );
 
             let triples = [(0, 1, 2), (-1, 0, 1), (1, 1, 1), (2, -1, 0)];
-            for (kept, plain) in kept
+            for (kept, plain) in found
                 .imfreq(0, &triples)
                 .expect("imfreq")
                 .iter()
@@ -748,7 +651,7 @@ mod tests {
                 );
             }
             let times = [(0.1, 0.7, 2.9), (2.5, 0.3, 1.1), (3.9, 3.8, 0.2)];
-            for (kept, plain) in kept
+            for (kept, plain) in found
                 .tau(0, &times)
                 .expect("tau")
                 .iter()
@@ -913,15 +816,15 @@ mod tests {
             },
         )
         .expect("two-particle");
-        assert!(full.candidates(0).expect("count") > 10);
+        assert!(full.chains(0).expect("chains") > 10);
 
-        let budget = 10 * size_of::<Term>();
+        let budget = 10 * size_of::<Chain>();
         let found = two_particle(&state, &TwoParticleOpts { channels, budget });
         assert!(
             matches!(
                 found,
                 Err(Error::CapacityExceeded { requested, limit })
-                    if requested == 11 * size_of::<Term>() && limit == budget
+                    if requested == 11 * size_of::<Chain>() && limit == budget
             ),
             "{found:?}"
         );
@@ -988,8 +891,7 @@ mod tests {
         let ns = [(-2, 0, 1), (1, 1, 1), (3, -1, 0)];
         for (channel, ops) in channels.iter().enumerate() {
             assert!(
-                masked.candidates(channel).expect("candidates")
-                    < full.candidates(channel).expect("candidates")
+                masked.chains(channel).expect("chains") < full.chains(channel).expect("chains")
             );
             let whole = full.tau(channel, &triples).expect("tau");
             assert_eq!(whole, same.tau(channel, &triples).expect("tau"));
@@ -1050,7 +952,7 @@ mod tests {
             // weight of the rule and the Jacobian `beta^3 u1^2 u2`
             let mut points: Vec<((f64, f64, f64), f64)> =
                 Vec::with_capacity(6 * count * count * count);
-            for [p, q, r] in ORDERINGS {
+            for [p, q, r] in time_orderings() {
                 for (u1, w1) in nodes.iter().zip(&weights) {
                     for (u2, w2) in nodes.iter().zip(&weights) {
                         for (u3, w3) in nodes.iter().zip(&weights) {
