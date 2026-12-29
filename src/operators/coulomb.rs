@@ -18,20 +18,14 @@ use crate::operators::{Elem, Expr, Term};
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` when the number of orbitals differs
-/// from the order of the tensor, an orbital is outside `space` or is
-/// not a fermion, or the tensor holds an element that is not finite.
+/// from the order of the tensor, or an orbital is outside `space` or is
+/// not a fermion.
 pub fn coulomb_expr(
     space: &Space,
     u: &CoulombTensor,
     orbitals: &[FactorId],
 ) -> Result<Expr, Error> {
-    let n = u.order;
-    if n == 0 || u.u.len() != n.pow(4) {
-        return Err(Error::InvalidInput(format!(
-            "coulomb_expr: the tensor holds {} elements for an order {n}",
-            u.u.len()
-        )));
-    }
+    let n = u.order();
     if orbitals.len() != n {
         return Err(Error::InvalidInput(format!(
             "coulomb_expr: {} orbitals for a tensor of order {n}",
@@ -53,11 +47,7 @@ pub fn coulomb_expr(
             )));
         }
     }
-    if u.u.iter().any(|z| !z.is_finite()) {
-        return Err(Error::InvalidInput(
-            "coulomb_expr: the tensor has a non-finite element".to_owned(),
-        ));
-    }
+    let elements = u.elements();
     let mut terms = Vec::new();
     for i in 0..n {
         for j in 0..n {
@@ -71,7 +61,7 @@ pub fn coulomb_expr(
                     if k == l {
                         continue;
                     }
-                    let value = u.u[((i * n + j) * n + k) * n + l];
+                    let value = elements[((i * n + j) * n + k) * n + l];
                     if value == Complex::ZERO {
                         continue;
                     }
