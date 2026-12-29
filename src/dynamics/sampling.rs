@@ -355,7 +355,7 @@ mod tests {
         let (mut low, mut high) = (0, call.limits.resident);
         while high - low > 1 {
             let mid = low + (high - low) / 2;
-            if Action::table_under(space, h, blocks[1].sector(), mid, call.limits.resident)
+            if Action::table_within(space, h, blocks[1].sector(), mid, call.limits.resident)
                 .expect("plan")
             {
                 high = mid;
