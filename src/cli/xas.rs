@@ -27,9 +27,9 @@ use crate::cli::{Key, Kind};
 use rusted::blocks::BlockBasis;
 use rusted::diagonalization::DiagonalizationOpts;
 use rusted::hilbert::{FactorId, Sector};
-use rusted::lineshape::{Broadening, LineWidth};
+use rusted::lineshape::Broadening;
 use rusted::thermal::ThermalState;
-use rusted::xray::{PolarizationAnalyzer, RixsOpts, ScatteringGeometry, XasOpts};
+use rusted::xray::{LineWidth, PolarizationAnalyzer, RixsOpts, ScatteringGeometry, XasOpts};
 
 use crate::cli::presets::K_IN;
 
