@@ -2,8 +2,8 @@
 // Project : RustED (风荷)
 // File    : src/assembly/memory.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the bounds and the bytes of an operator's candidate paths, and the
-//           slices and threads they share the work by
+// Purpose : the bounds and the bytes of an operator's candidate paths and their
+//           workspaces
 //
 
 use std::mem::size_of;
@@ -15,25 +15,13 @@ use crate::error::Error;
 use crate::hilbert::State;
 use crate::operators::{Entry, Expr};
 
-/// An application of a term landing outside the sector: its column, the
-/// target state and its value.
-pub(super) type Outside = (usize, State, Complex);
-
 /// Rows of one task of the product: the rows are handed to the threads
 /// in slices of this many, the sum of a row is never split.
 pub(super) const ROWS: usize = 4096;
 
-/// The threads a parallel check of the columns may use.
-#[cfg(feature = "parallel")]
-pub(super) fn threads() -> usize {
-    fir::parallel::available_threads()
-}
-
-/// The threads a parallel check of the columns may use.
-#[cfg(not(feature = "parallel"))]
-pub(super) fn threads() -> usize {
-    1
-}
+/// An application of a term landing outside the sector: its column, the
+/// target state and its value.
+pub(super) type Outside = (usize, State, Complex);
 
 /// The bytes a candidate allocates at its peak and holds once built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

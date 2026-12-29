@@ -22,7 +22,7 @@ use crate::hilbert::Sector;
 use crate::assembly::HERMITICITY_TOLERANCE;
 
 use crate::assembly::compile::chain;
-use crate::assembly::memory::{exceeded, threads};
+use crate::assembly::memory::exceeded;
 use crate::budget::ensure;
 
 /// The Hermiticity test of a range of columns: the worst violation and
@@ -139,14 +139,18 @@ pub(super) fn check_by_streaming(
         )?,
         peak_allowance,
     )?;
-    let parts = threads().min(slots);
+    #[cfg(feature = "parallel")]
+    let threads = fir::parallel::available_threads();
+    #[cfg(not(feature = "parallel"))]
+    let threads = 1usize;
+    let parts = threads.min(slots);
     let ranges: Vec<Range<usize>> = (0..parts)
         .map(|k| k * dim / parts..(k + 1) * dim / parts)
         .collect();
     let mut columns: Vec<ColumnScan> = (0..parts).map(|_| ColumnScan::new(terms.len())).collect();
     #[cfg(feature = "parallel")]
     let found: Vec<Violation> = map_items(
-        threads(),
+        threads,
         ranges.into_iter().zip(columns.iter_mut()).collect(),
         |_, (range, column)| worst_in(sector, terms, range, column, held),
     );

@@ -684,7 +684,7 @@ mod tests {
     use crate::assembly::builder::build;
     use crate::assembly::compile::{chain, compile};
     use crate::assembly::memory::{compiled_bytes, csr_bounds, scan_bounds};
-    use crate::assembly::memory::{table_bounds, threads, workspace_bytes};
+    use crate::assembly::memory::{table_bounds, workspace_bytes};
     use crate::assembly::to_dense;
     use crate::models::{heisenberg_model, hubbard_chain, hubbard_cluster};
     use crate::operators::hermitian_pair;
@@ -1408,7 +1408,11 @@ mod tests {
             taken(&h, terms + 2 * workspace - 1, DENSE_BUDGET, true).workspaces,
             2
         );
-        let expected = 1 + threads().min(2);
+        #[cfg(feature = "parallel")]
+        let expected_threads = fir::parallel::available_threads();
+        #[cfg(not(feature = "parallel"))]
+        let expected_threads = 1usize;
+        let expected = 1 + expected_threads.min(2);
         assert_eq!(
             taken(&h, terms + 2 * workspace, DENSE_BUDGET, true).workspaces,
             expected
