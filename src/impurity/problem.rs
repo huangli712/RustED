@@ -113,7 +113,7 @@ pub fn impurity_problem(input: &ImpurityInput) -> Result<ImpurityProblem, Error>
                     coupling_terms =
                         coupling_terms + Expr::new(Complex::from(eps), vec![Elem::Number(site)]);
                     let (previous, coupling) = if k == 0 {
-                        (mode, found.weight.sqrt())
+                        (mode, found.total_weight.sqrt())
                     } else {
                         (FactorId::new(first + k - 1), found.hoppings[k - 1])
                     };

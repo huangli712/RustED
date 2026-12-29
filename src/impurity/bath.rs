@@ -14,7 +14,7 @@ use crate::dense::MatrixExt;
 use crate::error::Error;
 use crate::impurity::input::{BathMethod, ImpurityInput};
 
-use crate::bath::{fit_imtime, fit_matrix, fit_matsubara};
+use crate::bath::{fit_imtime, fit_matrix_matsubara, fit_matsubara};
 
 /// The bath of the Hamiltonian, whether supplied directly or fitted to data.
 #[derive(Clone, Debug)]
@@ -43,7 +43,7 @@ impl ImpurityBath {
                 })
                 .collect::<Result<_, _>>()
                 .map(Self::Chains),
-            BathMethod::Grid if off_diagonal => Ok(Self::MatrixStar(fit_matrix(
+            BathMethod::Grid if off_diagonal => Ok(Self::MatrixStar(fit_matrix_matsubara(
                 input.beta,
                 input.delta_iw,
                 input.grid,
@@ -94,7 +94,7 @@ impl ImpurityBath {
                     if !valid(chain.residual)
                         || chain.energies.len() != chain.hoppings.len() + 1
                         || chain.weights.len() != chain.grid.len()
-                        || !chain.weight.is_finite()
+                        || !chain.total_weight.is_finite()
                         || chain
                             .energies
                             .iter()
