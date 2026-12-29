@@ -247,7 +247,6 @@ fn mass(
 mod tests {
     use super::*;
 
-    use crate::assembly::Action;
     use crate::blocks::BlockBasis;
     use crate::testing::Allocations;
 
@@ -256,7 +255,7 @@ mod tests {
 
     use crate::dense::eigh;
     use crate::testing::{allocations, forget_allocations};
-    use crate::testing::{close_loosely, fock_blocks, hubbard, table_bytes};
+    use crate::testing::{close_loosely, fock_blocks, hermitian_action, hubbard, table_bytes};
 
     /// The tail is the dense mass above the thresholds: exact with the
     /// unit basis vectors, within four standard errors with random starts
@@ -390,7 +389,7 @@ mod tests {
             ftlm_tail(&h, &space, &blocks, &[0.0, 0.0], (0.0, 1.0), 1.0, &opts),
             Err(Error::InvalidInput(message)) if message.contains("overlap")
         ));
-        let action = Action::hermitian(&space, &h, blocks[0].sector()).expect("action");
+        let action = hermitian_action(&space, &h, blocks[0].sector()).expect("action");
         let peak = sample_peak(&action, 20, BasisStorage::Basis, 1, 0).expect("peak");
         let resident = table_bytes(&space, &h, blocks[0].sector());
         let limits = MemoryLimits {

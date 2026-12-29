@@ -283,11 +283,11 @@ mod tests {
     use crate::models::hubbard_chain;
     use crate::sampling::at_once;
     use crate::symmetry::build_blocks;
-    use crate::testing::{allocations, forget_allocations};
     use crate::testing::{
-        fock_blocks, hubbard, hubbard_ring, ring_symmetries, ring_translation, total_number,
-        within_relative,
+        action_within, fock_blocks, hubbard, hubbard_ring, ring_symmetries, ring_translation,
+        total_number, within_relative,
     };
+    use crate::testing::{allocations, forget_allocations};
     use crate::thermal::basis_storage::sample_peak;
 
     /// Through the entries the rows path and the transition table give
@@ -496,7 +496,7 @@ mod tests {
             ..FtlmOpts::default()
         };
         assert!(blocks[0].sector().len() < PARALLEL_ROWS);
-        let rows = Action::within(
+        let rows = action_within(
             &space,
             &h,
             blocks[0].sector(),

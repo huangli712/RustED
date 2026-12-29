@@ -200,11 +200,11 @@ mod tests {
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
     use crate::symmetry::build_blocks;
-    use crate::testing::{allocations, forget_allocations};
     use crate::testing::{
-        chain, close_loosely, fock_blocks, hubbard, hubbard_ring, ring_symmetries,
-        ring_translation, structured, table_bytes, total_number, within_relative,
+        action_within, chain, close_loosely, fock_blocks, hermitian_action, hubbard, hubbard_ring,
+        ring_symmetries, ring_translation, structured, table_bytes, total_number, within_relative,
     };
+    use crate::testing::{allocations, forget_allocations};
     use crate::thermal::basis_storage::{path, sample_peak};
 
     /// The exact `<H>` and `<O>` of the Fock `sector` at the inverse
@@ -677,7 +677,7 @@ mod tests {
     /// The bytes of the compiled adjoint of `expr` on the `sector`: the
     /// rows path with the table refused, the smallest representation.
     fn rows_bytes(space: &Space, expr: &Expr, sector: &Sector) -> usize {
-        Action::within(space, expr, sector, false, usize::MAX, usize::MAX, false)
+        action_within(space, expr, sector, false, usize::MAX, usize::MAX, false)
             .expect("rows")
             .bytes()
     }
@@ -740,7 +740,7 @@ mod tests {
         let blocks: Vec<BlockBasis> = fock_blocks(&space)[3..4].to_vec();
         let sector = blocks[0].sector();
         assert_eq!(sector.len(), 20);
-        let action = Action::hermitian(&space, &h, sector).expect("action");
+        let action = hermitian_action(&space, &h, sector).expect("action");
         let krylov = 20;
         let opts = FtlmOpts {
             samples: 4,
@@ -817,7 +817,7 @@ mod tests {
     fn the_peak_the_path_and_the_samples_at_a_time() {
         let (space, h) = hubbard(3, 1.0, 4.0, 2.0);
         let blocks: Vec<BlockBasis> = fock_blocks(&space)[3..4].to_vec();
-        let action = Action::hermitian(&space, &h, blocks[0].sector()).expect("action");
+        let action = hermitian_action(&space, &h, blocks[0].sector()).expect("action");
         let (dim, krylov) = (20, 20);
         let small = dense(krylov, krylov, EIGH_COPIES + 1);
         let vector = dim * size_of::<Complex>();
@@ -1097,7 +1097,7 @@ mod tests {
     fn the_contributions_are_admitted_before_the_samples() {
         let (space, h) = hubbard(3, 1.0, 4.0, 2.0);
         let blocks: Vec<BlockBasis> = fock_blocks(&space)[3..4].to_vec();
-        let action = Action::hermitian(&space, &h, blocks[0].sector()).expect("action");
+        let action = hermitian_action(&space, &h, blocks[0].sector()).expect("action");
         let opts = FtlmOpts {
             samples: 2,
             krylov: 20,
@@ -1161,7 +1161,7 @@ mod tests {
         let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
         let blocks: Vec<BlockBasis> = fock_blocks(&space)[0..1].to_vec();
         assert_eq!(blocks[0].sector().len(), 1);
-        let action = Action::hermitian(&space, &h, blocks[0].sector()).expect("action");
+        let action = hermitian_action(&space, &h, blocks[0].sector()).expect("action");
         let opts = FtlmOpts {
             samples: 2,
             krylov: 1,
@@ -1243,7 +1243,7 @@ mod tests {
         let dim = blocks[0].sector().len();
         assert_eq!(dim, 92_378);
         assert!(dim >= PARALLEL_ROWS);
-        let rows = Action::within(
+        let rows = action_within(
             &space,
             &h,
             blocks[0].sector(),
