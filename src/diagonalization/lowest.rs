@@ -22,7 +22,7 @@ use crate::operators::Expr;
 
 use crate::blocks::check_blocks;
 use crate::diagonalization::level::complete_level;
-use crate::krylov::solve;
+use crate::krylov::dispatch;
 
 /// Seed of the generic vectors of the searches for the partners of a
 /// level.
@@ -195,7 +195,7 @@ pub(super) fn block_diagonal<'a>(action: &'a Action, opts: &EigensolverOpts) -> 
 /// # Errors
 /// Returns `Error::CapacityExceeded` when `opts.budget` cannot hold the
 /// smallest basis the search needs, `Error::NotConverged` when the residual
-/// exceeds `opts.tolerance`, and the errors of `solve` and of the product.
+/// exceeds `opts.tolerance`, and the errors of `dispatch` and of the product.
 pub(super) fn search(
     action: &Action,
     known: &[Vec<Complex>],
@@ -203,7 +203,7 @@ pub(super) fn search(
     opts: &EigensolverOpts,
 ) -> Result<Lowest, Error> {
     let dim = action.dim();
-    let found = solve(
+    let found = dispatch(
         dim,
         |x| action.apply(x),
         block_diagonal(action, opts),
@@ -280,7 +280,7 @@ pub(super) fn lowest(
             n_eigen: opts.n_eigen.min(dim),
             ..opts.clone()
         };
-        let pairs = solve(
+        let pairs = dispatch(
             dim,
             |x| action.apply(x),
             block_diagonal(&action, opts),

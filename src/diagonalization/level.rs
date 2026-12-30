@@ -12,7 +12,7 @@ use crate::assembly::Action;
 use crate::error::Error;
 use crate::krylov::EigensolverOpts;
 
-use crate::krylov::solve;
+use crate::krylov::dispatch;
 use crate::vector::orthogonalize;
 
 /// Searches of a block that fell back onto a known state before the
@@ -24,7 +24,7 @@ pub(super) const FALLBACKS: usize = 3;
 /// states throughout the search as well.
 ///
 /// # Errors
-/// Returns the errors of `solve`.
+/// Returns the errors of `dispatch`.
 pub(super) fn level_partner(
     start: Vec<Complex>,
     matvec: impl Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
@@ -34,7 +34,7 @@ pub(super) fn level_partner(
     energy: f64,
     width: f64,
 ) -> Result<Option<Vec<Complex>>, Error> {
-    let found = solve(
+    let found = dispatch(
         start.len(),
         matvec,
         diagonal,
@@ -64,7 +64,7 @@ pub(super) fn level_partner(
 /// find a known partner again.
 ///
 /// # Errors
-/// Returns the errors of `solve`.
+/// Returns the errors of `dispatch`.
 pub(super) fn complete_level(
     action: &Action,
     energy: f64,

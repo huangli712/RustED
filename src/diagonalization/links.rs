@@ -22,7 +22,6 @@ use crate::operators::{Expr, TransitionTable};
 use crate::assembly::MAX_IMAGE_RESIDUAL;
 use crate::budget::DENSE_BUDGET;
 
-use crate::assembly::to_dense;
 use crate::budget::{dense, ensure};
 use crate::diagonalization::rotation::{left_factor, position_in, reduced};
 
@@ -163,7 +162,7 @@ impl Diagonalized {
                 _ => {
                     ensure(dense(goal.len(), start.len(), 1), DENSE_BUDGET)?;
                     let dense = reduced(
-                        to_dense(&part, goal.len(), start.len()),
+                        part.to_dense(goal.len(), start.len()),
                         &source.basis,
                         start.states(),
                         &target.basis,
@@ -307,6 +306,8 @@ fn precomputed(
     ))
 }
 
+/// Whether the block is a projection of a kind other than the dense
+/// one, whose transform is built entry by entry rather than materialized.
 fn structured(block: &BlockBasis) -> bool {
     matches!(block, BlockBasis::Projected(projection) if !matches!(projection.kind(), ProjectionRepr::Dense(_)))
 }

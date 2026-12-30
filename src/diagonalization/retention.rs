@@ -1,6 +1,7 @@
 //
-// Project : RustED
+// Project : RustED (风荷)
 // File    : src/diagonalization/retention.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : stopping rules for a thermal trace across all blocks, the width
 //           of a level and the shifted Boltzmann weights
 //

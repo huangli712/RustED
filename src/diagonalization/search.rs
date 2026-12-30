@@ -1,6 +1,7 @@
 //
-// Project : RustED
+// Project : RustED (风荷)
 // File    : src/diagonalization/search.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : whole and sharded searches for low-energy and thermal spectra
 //
 
