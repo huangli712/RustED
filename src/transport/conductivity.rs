@@ -23,9 +23,10 @@ use crate::lineshape::Broadening;
 use crate::operators::Expr;
 use crate::transport::optical::{ConductivityOpts, DrudeSums, OpticalConductivity};
 
+use crate::budget::EIGH_COPIES;
+
 use crate::assembly::leaking;
 use crate::blocks::check_blocks;
-use crate::budget::EIGH_COPIES;
 use crate::budget::{dense, uncountable};
 use crate::diagonalization::{diagonalize_lowest, diagonalize_thermal};
 use crate::krylov::{admitted, check_krylov, tridiagonalize_deflated};
@@ -51,125 +52,6 @@ const VANISHING: f64 = 1e-20;
 /// The basis vectors, spread over a block, the images of which give the
 /// scale of the current on it.
 const PROBES: usize = 8;
-
-/// The optical conductivity of the current `J = dH / dA` and the kinetic
-/// energy of the bonds `tau = d^2H / dA^2` on the `blocks` of `space` at
-/// the frequencies `omega`, in units `hbar = e = k_B = 1` and for the
-/// volume `volume`:
-///
-/// `sigma_reg(omega) = sum_lines w L_eta(omega - Delta)`,
-///
-/// an unbroadened line `(Delta, w)` for every pair of states. From a
-/// kept state `n`, of the weight `p_n`, to a state `m` kept too, one line
-/// `pi (p_n - p_m) |J_nm|^2 / (V Delta)` at `Delta = E_m - E_n`; to a
-/// state left out, two lines, at `Delta` and at `-Delta`, each of the
-/// weight `pi p_n |J_nm|^2 / (V Delta)`, the commutator counting both
-/// directions of a pair. A pair of a gap within `degeneracy` gives none.
-/// The populations are those of the kept subspace alone: the ground
-/// level at zero temperature, every state of it with the weight `1 / g`,
-/// otherwise the low states `diagonalize_thermal` keeps at `beta`, with
-/// `p_n = e^{-beta (E_n - E_ref)} / Z_kept`. The result reports the
-/// thermal truncation only at nonzero temperature. Over the whole canonical
-/// ensemble and away from zero frequency this is
-/// `pi (1 - e^{-beta omega}) C_JJ(omega) / (V omega)`, `C_JJ` the
-/// correlation function of `J`, that `response` gives as
-/// `-Im <<J; J>>^R(omega) / (pi (1 - e^{-beta omega}))` on its lines.
-///
-/// The Drude weight is that of Kohn,
-/// `D_opt = (<tau> / 2 - sum_n p_n S_n) / V` with
-/// `S_n = sum_{|E_m - E_n| > degeneracy} |J_nm|^2 / (E_m - E_n)`, split
-/// into `regular = D_opt - D_deg` and
-/// `D_deg = beta / (2 V) sum_n p_n |P_{E_n} J|n>|^2`, `P_{E_n}` the
-/// projection on the kept states degenerate with `n`. The sum rule
-/// `2 pi D_opt + sum_lines w = pi <tau> / V` holds on the unbroadened
-/// lines; `residual` is what it misses, which the Lanczos approximations
-/// and a degenerate multiplet cut by the truncation make non-zero.
-///
-/// The transitions to the states left out come from the Krylov spectral
-/// measure of the image of `J` off the kept states, of at most
-/// `opts.krylov` vectors, none to an image that vanishes to
-/// the rounding, told from the scale of the current on a few basis
-/// vectors of the block. `J` and `tau` must be Hermitian and map every
-/// block into itself; only the kept subspace is traced.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` for a volume, a degeneracy or a width
-/// that is not finite and positive, for an inverse temperature that is
-/// not finite and positive, for no frequency or one that is not finite,
-/// for no Krylov vector, for a
-/// block without a state, for a current or a kinetic operator that maps
-/// a block outside itself or is not Hermitian on it, and the errors of
-/// `diagonalize_lowest`, of `ground_level` and of `diagonalize_thermal`;
-/// `Error::CapacityExceeded` when a Krylov basis does not fit
-/// `opts.budget`, or beside what the call holds.
-#[allow(clippy::too_many_arguments)]
-pub fn conductivity(
-    h: &Expr,
-    space: &Space,
-    blocks: &[BlockBasis],
-    current: &Expr,
-    kinetic: &Expr,
-    volume: f64,
-    omega: &[f64],
-    opts: &ConductivityOpts,
-) -> Result<OpticalConductivity, Error> {
-    check_inputs(space, blocks, volume, omega, opts)?;
-    let limits = MemoryLimits::new(opts.budget)?;
-    let mut held = MemoryUsage::default();
-    // The outputs: a frequency and a value each.
-    held.admit(0, 16 * omega.len(), limits)?;
-    let (kept, truncation) = kept_states(h, space, blocks, opts)?;
-    let mut hamiltonians = HamiltonianCache::new(h, space, blocks, limits);
-    let mut sums = DrudeSums::default();
-    let mut lines = Vec::new();
-    for (b, kept) in kept.iter().enumerate() {
-        if kept.states.is_empty() {
-            continue;
-        }
-        hamiltonians.ensure(b, &mut held)?;
-        let block = hamiltonians.at(b)?;
-        let current = on_block(
-            space,
-            block.basis,
-            current,
-            "current",
-            b,
-            held.allowances(limits)?,
-        )?;
-        held.resident += current.bytes();
-        let kinetic = on_block(
-            space,
-            block.basis,
-            kinetic,
-            "kinetic",
-            b,
-            held.allowances(limits)?,
-        )?;
-        held.resident += kinetic.bytes();
-        OpticalBlock {
-            block,
-            kept,
-            opts,
-            volume,
-            limits,
-        }
-        .accumulate(&current, &kinetic, &mut held, &mut sums, &mut lines)?;
-        held.resident -= current.bytes() + kinetic.bytes();
-    }
-    lines.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.total_cmp(&y.1)));
-    let sigma_reg = regular(omega, &lines, opts.broadening);
-    let (drude, sum_rule, residual) = sums.finish(opts.beta, volume, &lines);
-    Ok(OpticalConductivity {
-        omega: omega.to_vec(),
-        sigma_reg,
-        lines,
-        drude,
-        kinetic: sums.kinetic,
-        sum_rule,
-        residual,
-        truncation,
-    })
-}
 
 /// The orthonormal states kept in one block, in ascending energy order.
 #[derive(Default)]
@@ -304,6 +186,125 @@ impl OpticalBlock<'_> {
             .and_then(|n| n.checked_mul(size_of::<Complex>()))
             .ok_or(uncountable(self.limits.total))
     }
+}
+
+/// The optical conductivity of the current `J = dH / dA` and the kinetic
+/// energy of the bonds `tau = d^2H / dA^2` on the `blocks` of `space` at
+/// the frequencies `omega`, in units `hbar = e = k_B = 1` and for the
+/// volume `volume`:
+///
+/// `sigma_reg(omega) = sum_lines w L_eta(omega - Delta)`,
+///
+/// an unbroadened line `(Delta, w)` for every pair of states. From a
+/// kept state `n`, of the weight `p_n`, to a state `m` kept too, one line
+/// `pi (p_n - p_m) |J_nm|^2 / (V Delta)` at `Delta = E_m - E_n`; to a
+/// state left out, two lines, at `Delta` and at `-Delta`, each of the
+/// weight `pi p_n |J_nm|^2 / (V Delta)`, the commutator counting both
+/// directions of a pair. A pair of a gap within `degeneracy` gives none.
+/// The populations are those of the kept subspace alone: the ground
+/// level at zero temperature, every state of it with the weight `1 / g`,
+/// otherwise the low states `diagonalize_thermal` keeps at `beta`, with
+/// `p_n = e^{-beta (E_n - E_ref)} / Z_kept`. The result reports the
+/// thermal truncation only at nonzero temperature. Over the whole canonical
+/// ensemble and away from zero frequency this is
+/// `pi (1 - e^{-beta omega}) C_JJ(omega) / (V omega)`, `C_JJ` the
+/// correlation function of `J`, that `response` gives as
+/// `-Im <<J; J>>^R(omega) / (pi (1 - e^{-beta omega}))` on its lines.
+///
+/// The Drude weight is that of Kohn,
+/// `D_opt = (<tau> / 2 - sum_n p_n S_n) / V` with
+/// `S_n = sum_{|E_m - E_n| > degeneracy} |J_nm|^2 / (E_m - E_n)`, split
+/// into `regular = D_opt - D_deg` and
+/// `D_deg = beta / (2 V) sum_n p_n |P_{E_n} J|n>|^2`, `P_{E_n}` the
+/// projection on the kept states degenerate with `n`. The sum rule
+/// `2 pi D_opt + sum_lines w = pi <tau> / V` holds on the unbroadened
+/// lines; `residual` is what it misses, which the Lanczos approximations
+/// and a degenerate multiplet cut by the truncation make non-zero.
+///
+/// The transitions to the states left out come from the Krylov spectral
+/// measure of the image of `J` off the kept states, of at most
+/// `opts.krylov` vectors, none to an image that vanishes to
+/// the rounding, told from the scale of the current on a few basis
+/// vectors of the block. `J` and `tau` must be Hermitian and map every
+/// block into itself; only the kept subspace is traced.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for a volume, a degeneracy or a width
+/// that is not finite and positive, for an inverse temperature that is
+/// not finite and positive, for no frequency or one that is not finite,
+/// for no Krylov vector, for a
+/// block without a state, for a current or a kinetic operator that maps
+/// a block outside itself or is not Hermitian on it, and the errors of
+/// `diagonalize_lowest`, of `ground_level` and of `diagonalize_thermal`;
+/// `Error::CapacityExceeded` when a Krylov basis does not fit
+/// `opts.budget`, or beside what the call holds.
+#[allow(clippy::too_many_arguments)]
+pub fn conductivity(
+    h: &Expr,
+    space: &Space,
+    blocks: &[BlockBasis],
+    current: &Expr,
+    kinetic: &Expr,
+    volume: f64,
+    omega: &[f64],
+    opts: &ConductivityOpts,
+) -> Result<OpticalConductivity, Error> {
+    check_inputs(space, blocks, volume, omega, opts)?;
+    let limits = MemoryLimits::new(opts.budget)?;
+    let mut held = MemoryUsage::default();
+    // The outputs: a frequency and a value each.
+    held.admit(0, 16 * omega.len(), limits)?;
+    let (kept, truncation) = kept_states(h, space, blocks, opts)?;
+    let mut hamiltonians = HamiltonianCache::new(h, space, blocks, limits);
+    let mut sums = DrudeSums::default();
+    let mut lines = Vec::new();
+    for (b, kept) in kept.iter().enumerate() {
+        if kept.states.is_empty() {
+            continue;
+        }
+        hamiltonians.ensure(b, &mut held)?;
+        let block = hamiltonians.at(b)?;
+        let current = on_block(
+            space,
+            block.basis,
+            current,
+            "current",
+            b,
+            held.allowances(limits)?,
+        )?;
+        held.resident += current.bytes();
+        let kinetic = on_block(
+            space,
+            block.basis,
+            kinetic,
+            "kinetic",
+            b,
+            held.allowances(limits)?,
+        )?;
+        held.resident += kinetic.bytes();
+        OpticalBlock {
+            block,
+            kept,
+            opts,
+            volume,
+            limits,
+        }
+        .accumulate(&current, &kinetic, &mut held, &mut sums, &mut lines)?;
+        held.resident -= current.bytes() + kinetic.bytes();
+    }
+    lines.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.total_cmp(&y.1)));
+    let sigma_reg = regular(omega, &lines, opts.broadening);
+    let (drude, sum_rule, residual) = sums.finish(opts.beta, volume, &lines);
+    Ok(OpticalConductivity {
+        omega: omega.to_vec(),
+        sigma_reg,
+        lines,
+        drude,
+        kinetic: sums.kinetic,
+        sum_rule,
+        residual,
+        truncation,
+    })
 }
 
 /// The largest squared norm of the current on a few basis vectors
@@ -452,7 +453,7 @@ fn on_block<'a>(
     b: usize,
     allowances: (usize, usize),
 ) -> Result<Action<'a>, Error> {
-    if leaking(space, basis.sector(), std::slice::from_ref(expr))? != 0 {
+    if leaking(space, basis.sector(), from_ref(expr))? != 0 {
         return Err(Error::InvalidInput(format!(
             "{CALLER}: the {what} operator maps the block {b} outside itself"
         )));
@@ -475,6 +476,8 @@ mod tests {
     use super::*;
 
     use std::f64::consts::PI;
+use std::f64::consts;
+use std::slice::from_ref;
 
     use fir::complex::Complex;
 
@@ -489,10 +492,11 @@ mod tests {
 
     use crate::diagonalization::diagonalize;
     use crate::models::{hubbard_lattice, hubbard_peierls};
+    use crate::transport::{bond_kinetic, lattice_current};
+
     use crate::testing::{
         agree_real, excitation, fermions, fock_blocks, number_operator, spinless, strong,
     };
-    use crate::transport::{bond_kinetic, lattice_current};
 
     /// The reference of the script for the ring of six spinless
     /// fermions at zero temperature, `t = -1`: `<tau>`, `S`, `D_opt`,
@@ -885,7 +889,7 @@ mod tests {
         let current = forward.dagger() + forward;
         let kinetic = number_operator(2.0, 0);
         let opts = ConductivityOpts {
-            beta: Some(std::f64::consts::LN_2),
+            beta: Some(consts::LN_2),
             cutoff: 0.0,
             max_states: 2,
             ..ConductivityOpts::default()
@@ -904,7 +908,7 @@ mod tests {
             "the capped trace",
         );
         let trace = found.truncation.expect("capped thermal trace");
-        assert_eq!(trace.beta, std::f64::consts::LN_2);
+        assert_eq!(trace.beta, consts::LN_2);
         assert_eq!(trace.kept_states, 2);
         assert!(trace.capped);
         assert!(trace.emin.abs() < 1e-12);
