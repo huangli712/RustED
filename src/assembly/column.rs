@@ -161,7 +161,7 @@ pub(crate) fn visit_transitions(
     outside: impl Fn(State) -> Error,
 ) -> Result<(), Error> {
     if let [sector] = sectors
-        && let Some(table) = expr.cached_transitions(space, sector, sector, 0.0)
+        && let Some(table) = expr.cached_transitions(space, sector, sector)
     {
         table.entries().iter().for_each(visit);
         return Ok(());

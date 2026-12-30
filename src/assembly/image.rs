@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use fir::complex::Complex;
 
 use crate::assembly::carried::Carried;
-use crate::blocks::BlockColumns;
+use crate::blocks::BlockEntries;
 use crate::hilbert::{Sector, State};
 use crate::operators::TransitionTable;
 
@@ -35,7 +35,7 @@ impl OperatorImage {
 
     /// Apply a table numbered on `start` and `onto` to one source column.
     pub(crate) fn from_table(
-        source: &BlockColumns<'_>,
+        source: &BlockEntries<'_>,
         column: usize,
         table: &TransitionTable,
         start: &Sector,
@@ -64,7 +64,7 @@ impl OperatorImage {
     }
 
     /// Nonzero coefficients of the image in the target block.
-    pub(crate) fn restrict(&self, target: &BlockColumns<'_>) -> BTreeMap<usize, Complex> {
+    pub(crate) fn restrict(&self, target: &BlockEntries<'_>) -> BTreeMap<usize, Complex> {
         let mut part = BTreeMap::new();
         for (&state, sum) in &self.values {
             let value = sum.value();
@@ -80,7 +80,7 @@ impl OperatorImage {
 
     /// Accumulate `T T^dag image`. Consecutive projections test their
     /// combined coverage, not each one separately.
-    pub(crate) fn project(&mut self, target: &BlockColumns<'_>) -> BTreeMap<usize, Complex> {
+    pub(crate) fn project(&mut self, target: &BlockEntries<'_>) -> BTreeMap<usize, Complex> {
         let part = self.restrict(target);
         for (&i, &value) in &part {
             target.column(i, |state, z| {
@@ -93,7 +93,7 @@ impl OperatorImage {
     /// Test one candidate alone, independently of earlier candidates.
     pub(super) fn covered_by(
         &mut self,
-        target: &BlockColumns<'_>,
+        target: &BlockEntries<'_>,
         loss: f64,
     ) -> Option<BTreeMap<usize, Complex>> {
         self.back.clear();

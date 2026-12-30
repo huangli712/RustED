@@ -344,7 +344,7 @@ mod tests {
             let m = hop.assemble(&space, &sector, &sector, t).expect("assemble");
             assert_close(&m.adjoint(), &m, 1e-14);
         }
-        let real_pair = hermitian_pair(&[Elem::Number(ids[1])], Complex::from(0.5));
+        let real_pair = hermitian_pair(Complex::from(0.5), &[Elem::Number(ids[1])]);
         let m = real_pair
             .assemble(&space, &sector, &sector, 0.0)
             .expect("assemble");
@@ -370,7 +370,7 @@ mod tests {
         .expect("Space::new");
         let (up, down) = (FactorId::new(0), FactorId::new(1));
         let n1 = Sector::new(&space, &[Charge::NFermion(1)]).expect("sector");
-        let hop = hermitian_pair(&[Elem::Create(up), Elem::Annihilate(down)], Complex::ONE);
+        let hop = hermitian_pair(Complex::ONE, &[Elem::Create(up), Elem::Annihilate(down)]);
         let direct = hop.assemble(&space, &n1, &n1, 0.0).expect("assemble");
         let identity = BlockBasis::Projected(Projection::identity(n1.clone()));
         let via_identity = hop

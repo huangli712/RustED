@@ -13,7 +13,7 @@ use fir::complex::Complex;
 use crate::assembly::carried::Carried;
 use crate::assembly::compile::CompiledTerm;
 use crate::assembly::merge::Outside;
-use crate::blocks::{BlockBasis, BlockColumns};
+use crate::blocks::{BlockBasis, BlockEntries};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space};
 use crate::operators::{Entry, Expr, TransitionTable};
@@ -85,7 +85,7 @@ impl Expr {
     ) -> Result<TransitionTable, Error> {
         check_sector(space, from, "Expr::transitions")?;
         check_sector(space, to, "Expr::transitions")?;
-        if let Some(cached) = self.cached_transitions(space, from, to, t) {
+        if let Some(cached) = self.cached_transitions(space, from, to) {
             return Ok(cached.clone());
         }
         let terms = compile(space, self, t)?;
@@ -94,7 +94,7 @@ impl Expr {
         let leaked = merged_outside(leaked);
         if let Some(&(col, _, _)) = leaked.first() {
             let outside = if let Some(block @ BlockBasis::Projected(_)) = basis {
-                let columns = BlockColumns::new(block)?;
+                let columns = BlockEntries::new(block)?;
                 let mut sums = BTreeMap::new();
                 for (row, state, value) in leaked {
                     columns.row(from.state(row), |j, z| {
@@ -135,10 +135,7 @@ pub fn leaking(space: &Space, sector: &Sector, exprs: &[Expr]) -> Result<usize, 
     check_sector(space, sector, "assembly::leaking")?;
     let mut outside = Vec::new();
     for expr in exprs {
-        if expr
-            .cached_transitions(space, sector, sector, 0.0)
-            .is_some()
-        {
+        if expr.cached_transitions(space, sector, sector).is_some() {
             continue;
         }
         let terms = compile(space, expr, 0.0)?;

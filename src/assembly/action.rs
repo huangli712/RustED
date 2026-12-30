@@ -125,7 +125,7 @@ impl<'a> Action<'a> {
             Action::Rows(rows) => rows.bytes(),
             Action::Compressed {
                 fock, transform, ..
-            } => fock.bytes().saturating_add(transform.lookup_bytes()),
+            } => fock.bytes().saturating_add(transform.built_lookup_bytes()),
         }
     }
 
@@ -311,13 +311,13 @@ impl<'a> Action<'a> {
         if !matches!(transform, Transform::Dense(_)) {
             // The lookup tables, then one mark per state for the check.
             let beside = projection
-                .lookup_bytes()
+                .lookup_estimate()
                 .and_then(|bytes| bytes.checked_add(dim))
                 .ok_or_else(|| uncountable(peak_allowance))?;
             ensure(beside, peak_allowance)?;
         }
         // the lookup tables, built here and kept by the block
-        let lookup = transform.lookup_bytes();
+        let lookup = transform.built_lookup_bytes();
         ensure(lookup, resident_allowance)?;
         let held = transform.held();
         let counted = count_columns(space, expr, sector, allowances.peak, lookup)?;
@@ -423,11 +423,11 @@ fn compressed_diagonal(fock: &FockRows<'_>, transform: &Transform<'_>) -> Vec<f6
             )
         }
         Transform::Images(basis) => {
-            let columns = basis.columns();
+            let column_of = basis.column_of();
             structured_diagonal(
                 fock,
                 basis.dimension(),
-                |s| columns[s],
+                |s| column_of[s],
                 |s| basis.coefficient(s),
             )
         }
@@ -519,7 +519,7 @@ mod tests {
     use crate::assembly::builder::build;
     use crate::assembly::compile::chain;
     use crate::assembly::to_dense;
-    use crate::models::{heisenberg_model, hubbard_chain, hubbard_cluster};
+    use crate::models::{heisenberg_cluster, hubbard_chain, hubbard_cluster};
     use crate::operators::hermitian_pair;
     use crate::symmetry::build_blocks;
     use crate::vector::orthogonalize;
@@ -712,8 +712,8 @@ mod tests {
         for pair in ids.windows(2) {
             hopping = hopping
                 + hermitian_pair(
-                    &[Elem::Create(pair[1]), Elem::Annihilate(pair[0])],
                     Complex::ONE,
+                    &[Elem::Create(pair[1]), Elem::Annihilate(pair[0])],
                 );
         }
         let sector = Sector::new(&space, &[Charge::NFermion(9)]).expect("sector");
@@ -769,8 +769,8 @@ mod tests {
         for pair in ids.windows(2) {
             hopping = hopping
                 + hermitian_pair(
-                    &[Elem::Create(pair[1]), Elem::Annihilate(pair[0])],
                     Complex::ONE,
+                    &[Elem::Create(pair[1]), Elem::Annihilate(pair[0])],
                 );
         }
         let sector = Sector::new(&space, &[Charge::NFermion(9)]).expect("sector");
@@ -851,11 +851,11 @@ mod tests {
     #[ignore = "minutes and some GiB: the Sz = 0 sector of 26 spins 1/2"]
     fn the_sector_of_26_spins_is_applied_row_by_row() {
         let parameters = Heisenberg {
-            sites: vec![1; 26],
+            s2: vec![1; 26],
             bonds: (0..26).map(|i| (i, (i + 1) % 26, 1.0, 1.0)).collect(),
             field: 0.0,
         };
-        let model = heisenberg_model(&parameters).expect("model");
+        let model = heisenberg_cluster(&parameters).expect("model");
         let start = Instant::now();
         let sector = Sector::new(&model.space, &[Charge::Sz2(0)]).expect("sector");
         eprintln!(
@@ -1152,7 +1152,7 @@ mod tests {
                             assert_eq!(next, first);
                             assert_eq!(
                                 f64::from(tables.sign[position] * step),
-                                basis.orbits[a].stabilizer,
+                                basis.orbits[a].sign,
                                 "the orbit {a} closes"
                             );
                         }
@@ -1196,7 +1196,7 @@ mod tests {
                 let ProjectionRepr::Images(basis) = projection.kind() else {
                     panic!("images");
                 };
-                let columns = basis.columns();
+                let columns = basis.column_of();
                 let dim = sector.len();
                 assert_eq!(columns.len(), dim);
                 let representatives: Vec<usize> =
@@ -1214,7 +1214,7 @@ mod tests {
                         assert_eq!(columns[s], columns[t]);
                     }
                 }
-                let transform = basis.transform(dim);
+                let transform = basis.to_dense(dim);
                 for (s, &a) in columns.iter().enumerate() {
                     let expected = if a == u32::MAX {
                         Complex::ZERO

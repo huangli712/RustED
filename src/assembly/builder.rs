@@ -118,7 +118,7 @@ fn choose<'a>(
     sector.check_space(space, "Action::on_block")?;
     let dim = sector.len();
     let fits = |bounds| table && StorageBounds::fits(bounds, limits.peak, limits.resident);
-    let cached = expr.cached_transitions(space, sector, sector, 0.0);
+    let cached = expr.cached_transitions(space, sector, sector);
     if let Some(cached) = cached {
         if fits(csr_bounds(cached.len(), dim, cached.len().min(dim))) {
             return Ok(Candidate::Cached(cached));
@@ -434,7 +434,7 @@ mod tests {
         let expr = Expr::from_dense_matrix(&space, &sector, &dense_block(&space, &h, &sector))
             .expect("cached");
         let cached = expr
-            .cached_transitions(&space, &sector, &sector, 0.0)
+            .cached_transitions(&space, &sector, &sector)
             .expect("cached");
         let bounds = csr_bounds(cached.len(), dim, cached.len().min(dim)).expect("bounds");
         let matrix = cached.to_csr(dim, dim);

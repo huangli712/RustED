@@ -14,7 +14,7 @@ use fir::sparse::Csr;
 use crate::assembly::column::ColumnScan;
 use crate::assembly::compile::CompiledTerm;
 use crate::assembly::{Action, OperatorImage};
-use crate::blocks::{BlockBasis, BlockColumns};
+use crate::blocks::{BlockBasis, BlockEntries};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space, State};
 use crate::operators::{Expr, TransitionTable};
@@ -33,7 +33,7 @@ const MAX_LOST_WEIGHT: f64 = 1e-8;
 /// The covering of the image of a column by a block: the position of the
 /// block, its columns, those of the source block itself left out, and
 /// the part of the image the columns reconstruct.
-type Covering<'a> = (usize, Option<BlockColumns<'a>>, BTreeMap<usize, Complex>);
+type Covering<'a> = (usize, Option<BlockEntries<'a>>, BTreeMap<usize, Complex>);
 
 /// Where the scan of the columns of a Fock sector lands: nothing, the
 /// sector itself, or a state of another block.
@@ -253,7 +253,7 @@ impl<'a, 'c> Jump<'a, 'c> {
         // Scan only the support of each source column. Terms taking different
         // Fock states outside a parent can cancel in the projected image.
         let mut images = Images::new(self.space, self.expr, self.blocks, basis, self.peak)?;
-        let mut chosen: Option<(usize, Option<BlockColumns<'a>>)> = None;
+        let mut chosen: Option<(usize, Option<BlockEntries<'a>>)> = None;
         let mut entries = Vec::new();
         for col in 0..width {
             let mut image = images.image(col);
@@ -347,7 +347,7 @@ struct Images<'a> {
     sector: &'a Sector,
 
     /// The columns of the source block.
-    start: BlockColumns<'a>,
+    start: BlockEntries<'a>,
 
     /// The compiled terms, none when a precomputed table is read.
     terms: Vec<CompiledTerm>,
@@ -380,7 +380,7 @@ impl<'a> Images<'a> {
         peak: usize,
     ) -> Result<Self, Error> {
         let cached = blocks.iter().find_map(|block| {
-            expr.cached_transitions(space, basis.sector(), block.sector(), 0.0)
+            expr.cached_transitions(space, basis.sector(), block.sector())
                 .map(|table| (table, block.sector()))
         });
         let (terms, mut scratch) = if cached.is_none() {
@@ -391,12 +391,12 @@ impl<'a> Images<'a> {
             (Vec::new(), 0)
         };
         scratch = scratch
-            .checked_add(BlockColumns::bytes(basis).ok_or_else(|| uncountable(peak))?)
+            .checked_add(BlockEntries::estimate(basis).ok_or_else(|| uncountable(peak))?)
             .ok_or_else(|| uncountable(peak))?;
         ensure(scratch, peak)?;
         Ok(Self {
             sector: basis.sector(),
-            start: BlockColumns::new(basis)?,
+            start: BlockEntries::new(basis)?,
             terms,
             cached,
             scratch,
@@ -427,13 +427,13 @@ impl<'a> Images<'a> {
     ///
     /// # Errors
     /// Returns `Error::CapacityExceeded` when they do not fit.
-    fn columns(&mut self, block: &'a BlockBasis) -> Result<BlockColumns<'a>, Error> {
+    fn columns(&mut self, block: &'a BlockBasis) -> Result<BlockEntries<'a>, Error> {
         self.scratch = self
             .scratch
-            .checked_add(BlockColumns::bytes(block).ok_or_else(|| uncountable(self.peak))?)
+            .checked_add(BlockEntries::estimate(block).ok_or_else(|| uncountable(self.peak))?)
             .ok_or_else(|| uncountable(self.peak))?;
         ensure(self.scratch, self.peak)?;
-        BlockColumns::new(block)
+        BlockEntries::new(block)
     }
 }
 
@@ -483,7 +483,7 @@ pub(crate) fn jump_of<'a>(
 /// Returns the errors of `compile` and `Error::CapacityExceeded` when the
 /// compiled terms and a workspace do not fit the `peak` bytes.
 fn landing(space: &Space, sector: &Sector, expr: &Expr, peak: usize) -> Result<Landing, Error> {
-    if let Some(table) = expr.cached_transitions(space, sector, sector, 0.0) {
+    if let Some(table) = expr.cached_transitions(space, sector, sector) {
         return Ok(if table.is_empty() {
             Landing::Vanishes
         } else {

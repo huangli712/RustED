@@ -317,8 +317,8 @@ mod tests {
             .expect_err("not hermitian");
         assert!(matches!(err, Error::HermiticityViolation { .. }), "{err:?}");
         let pair = hermitian_pair(
-            &[Elem::Create(ids[0]), Elem::Annihilate(ids[2])],
             Complex::new(0.3, 0.4),
+            &[Elem::Create(ids[0]), Elem::Annihilate(ids[2])],
         );
         pair.check_hermitian(&space, &n2, 0.0).expect("hermitian");
 

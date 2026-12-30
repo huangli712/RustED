@@ -20,7 +20,7 @@ pub(super) type Outside = (usize, State, Complex);
 pub(super) fn merge(mut entries: Vec<Entry>) -> TransitionTable {
     let mut merged = Vec::new();
     merge_entries(&mut entries, &mut merged);
-    TransitionTable { entries: merged }
+    TransitionTable::from_entries(merged)
 }
 
 pub(super) fn merge_entries(entries: &mut [Entry], merged: &mut Vec<Entry>) {
