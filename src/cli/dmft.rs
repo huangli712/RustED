@@ -112,20 +112,16 @@ pub fn run(args: &[String]) -> Result<(), String> {
         settings.real("t")?,
         settings.real("beta")?,
     );
-    let at_least = |name: &str, least: i64| -> Result<usize, String> {
-        let found = settings.integer(name)?;
-        if found < least {
-            return Err(format!("--{name} is at least {least}, got {found}"));
-        }
-        Ok(found as usize)
-    };
     let (n, levels, max_iter) = (
-        at_least("n", 1)?,
-        at_least("levels", 1)?,
-        at_least("max-iter", 1)?,
+        settings.at_least("n", 1)?,
+        settings.at_least("levels", 1)?,
+        settings.at_least("max-iter", 1)?,
     );
-    let memory = at_least("memory", 0)?;
-    let (max_states, krylov) = (at_least("max-states", 1)?, at_least("krylov", 1)?);
+    let memory = settings.at_least("memory", 0)?;
+    let (max_states, krylov) = (
+        settings.at_least("max-states", 1)?,
+        settings.at_least("krylov", 1)?,
+    );
     let (solver, cutoff) = (settings.text("solver")?, settings.real("cutoff")?);
     if !cutoff.is_finite() || !(0.0..1.0).contains(&cutoff) {
         return Err(format!("--cutoff is in [0, 1), got {cutoff}"));
@@ -205,28 +201,25 @@ pub fn run(args: &[String]) -> Result<(), String> {
     );
     println!("# iteration: index, residual of the Weiss field, residual of the bath, occupations");
     println!("# occupation: the occupations after the loop");
-    for (k, step) in history.steps.iter().enumerate() {
-        let occupations: Vec<String> = step
-            .occupations
+    let occupations = |values: &[f64]| -> String {
+        values
             .iter()
             .map(|value| format!("{value:.15e}"))
-            .collect();
+            .collect::<Vec<String>>()
+            .join(" ")
+    };
+    for (k, step) in history.steps.iter().enumerate() {
         println!(
             "iteration {k} {:.15e} {:.15e} {}",
             step.residual,
             step.bath_residual,
-            occupations.join(" ")
+            occupations(&step.occupations)
         );
     }
     println!("converged {}", history.converged);
     println!("iterations {}", history.steps.len());
     if let Some(last) = history.steps.last() {
-        let occupations: Vec<String> = last
-            .occupations
-            .iter()
-            .map(|value| format!("{value:.15e}"))
-            .collect();
-        println!("occupation {}", occupations.join(" "));
+        println!("occupation {}", occupations(&last.occupations));
         if let Some(report) = last.low_energy_report {
             println!("# lanczos kept {}", report.kept);
             println!("# lanczos omitted {:.15e}", report.omitted);

@@ -19,9 +19,10 @@ use rusted::hilbert::{Charge, FactorId, Sector};
 use rusted::krylov::EigensolverOpts;
 use rusted::models::Heisenberg;
 
+use crate::cli::errors::message;
 use crate::cli::{key, parse, usage};
 use rusted::diagonalization::diagonalize_lowest;
-use rusted::models::heisenberg_model;
+use rusted::models::heisenberg_cluster;
 use rusted::operators::spin_dot;
 
 /// The keys of the program.
@@ -77,18 +78,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
         print!("{}", usage("rusted spin", KEYS, ABOUT));
         return Ok(());
     };
-    let at_least = |name: &str, least: i64| -> Result<usize, String> {
-        let found = settings.integer(name)?;
-        if found < least {
-            return Err(format!("--{name} is at least {least}, got {found}"));
-        }
-        Ok(found as usize)
-    };
     let (sites, levels, states, max_iter) = (
-        at_least("sites", 2)?,
-        at_least("levels", 1)?,
-        at_least("states", 1)?,
-        at_least("max-iter", 1)?,
+        settings.at_least("sites", 2)?,
+        settings.at_least("levels", 1)?,
+        settings.at_least("states", 1)?,
+        settings.at_least("max-iter", 1)?,
     );
     let (j, delta, field) = (
         settings.real("j")?,
@@ -102,8 +96,6 @@ pub fn run(args: &[String]) -> Result<(), String> {
     if tol <= 0.0 {
         return Err(format!("--tolerance is positive, got {tol}"));
     }
-    // the message of an error of the library
-    let message = |error: rusted::error::Error| error.to_string();
     let mut bonds: Vec<(usize, usize, f64, f64)> =
         (0..sites - 1).map(|i| (i, i + 1, j, delta)).collect();
     match settings.text("lattice")? {
@@ -113,8 +105,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
             return Err(format!("--lattice is chain or ring, got {other:?}"));
         }
     }
-    let model = heisenberg_model(&Heisenberg {
-        sites: vec![1; sites],
+    let model = heisenberg_cluster(&Heisenberg {
+        s2: vec![1; sites],
         bonds,
         field,
     })

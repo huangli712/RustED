@@ -25,6 +25,7 @@ use rusted::models::Model;
 use rusted::operators::{Elem, Expr, Term};
 use rusted::realtime::SpectralQuench;
 
+use crate::cli::errors::message;
 use crate::cli::{key, parse, usage};
 use rusted::models::{hubbard_atom, hubbard_dimer};
 
@@ -78,19 +79,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
         settings.real("beta")?,
         settings.real("t-max")?,
     );
-    let n_t = settings.integer("n-t")?;
-    if n_t < 2 {
-        return Err(format!("--n-t is at least 2, got {n_t}"));
-    }
-    let n_t = n_t as usize;
+    let n_t = settings.at_least("n-t", 2)?;
     if beta <= 0.0 {
         return Err(format!("--beta is positive, got {beta}"));
     }
     if t_max <= 0.0 {
         return Err(format!("--t-max is positive, got {t_max}"));
     }
-    // the message of an error of the library
-    let message = |error: rusted::error::Error| error.to_string();
     // the model at the interaction `u`: the same before and after the quench
     let make = |u: f64| -> Result<Model, String> {
         match settings.text("model")? {

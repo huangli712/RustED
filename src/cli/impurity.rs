@@ -20,15 +20,16 @@ use fir::complex::Complex;
 
 use fir::math::{iomega, linspace};
 
-use crate::cli::{Key, Kind};
+use crate::cli::{Key, Kind, Settings};
 use rusted::blocks::BlockBasis;
 use rusted::diagonalization::DiagonalizationOpts;
 use rusted::greens::LehmannOpts;
 use rusted::hilbert::{Charge, Factor, FactorId, Sector};
-use rusted::models::{BathCoupling, KanamoriParams, LocalHamiltonian, PhononCoupling, PhononSpec};
+use rusted::models::{BathCoupling, Kanamori, LocalHamiltonian, Model, PhononCoupling, PhononSpec};
 use rusted::operators::{Elem, Expr};
 use rusted::thermal::ThermalState;
 
+use crate::cli::errors::message;
 use crate::cli::{key, parse, usage};
 use rusted::diagonalization::diagonalize;
 use rusted::greens::lehmann_single;
@@ -65,7 +66,7 @@ const KEYS: &[Key] = &[
         "the orbitals of the Kanamori atom",
     ),
     key(
-        "up",
+        "u-prime",
         Kind::Float,
         Some("3.0"),
         "the inter-orbital interaction of the Kanamori atom",
@@ -101,7 +102,7 @@ const KEYS: &[Key] = &[
         "the crystal field of the spin-up mode of the single-band impurity",
     ),
     key(
-        "eps-do",
+        "eps-down",
         Kind::Float,
         Some("0.0"),
         "the crystal field of the spin-down mode of the single-band impurity",
@@ -223,56 +224,25 @@ fn density_couplings(orbitals: usize, lambda: f64) -> Vec<PhononCoupling> {
         .collect()
 }
 
-/// The program on the command line `args`.
-pub fn run(args: &[String]) -> Result<(), String> {
-    let Some(settings) = parse(KEYS, args)? else {
-        print!("{}", usage("rusted impurity", KEYS, ABOUT));
-        return Ok(());
-    };
-    let (u, t, mu, beta) = (
-        settings.real("u")?,
-        settings.real("t")?,
-        settings.real("mu")?,
-        settings.real("beta")?,
-    );
-    let at_least = |name: &str, least: i64| -> Result<usize, String> {
-        let found = settings.integer(name)?;
-        if found < least {
-            return Err(format!("--{name} is at least {least}, got {found}"));
-        }
-        Ok(found as usize)
-    };
-    let (sites, orbitals) = (at_least("sites", 1)?, at_least("orbitals", 1)?);
-    let (n_tau, n_iw, n_omega) = (
-        at_least("n-tau", 2)?,
-        at_least("n-iw", 1)?,
-        at_least("n-omega", 2)?,
-    );
-    let (omega_min, omega_max, eta) = (
-        settings.real("omega-min")?,
-        settings.real("omega-max")?,
-        settings.real("eta")?,
-    );
-    if beta <= 0.0 {
-        return Err(format!("--beta is positive, got {beta}"));
-    }
-    if eta <= 0.0 {
-        return Err(format!("--eta is positive, got {eta}"));
-    }
-    if omega_max <= omega_min {
-        return Err(format!(
-            "--omega-max is above --omega-min, got {omega_max} and {omega_min}"
-        ));
-    }
-    // the message of an error of the library
-    let message = |error: rusted::error::Error| error.to_string();
-    let model = match settings.text("model")? {
+/// The model of `--model`: the Hubbard atom, dimer or chain, the Kanamori
+/// atom, or the impurity with its bath levels and its phonon, from `u`,
+/// `t` and `mu`, the sites of the chain and the orbitals of the Kanamori
+/// atom and of the impurity.
+fn model(
+    settings: &Settings,
+    u: f64,
+    t: f64,
+    mu: f64,
+    sites: usize,
+    orbitals: usize,
+) -> Result<Model, String> {
+    match settings.text("model")? {
         "atom" => hubbard_atom(u, mu),
         "dimer" => hubbard_dimer(t, u, mu),
         "chain" => hubbard_chain(sites, t, u, mu),
-        "kanamori" => kanamori_cluster(&KanamoriParams {
+        "kanamori" => kanamori_cluster(&Kanamori {
             mu,
-            ..KanamoriParams::uniform(orbitals, u, settings.real("up")?, settings.real("j")?)
+            ..Kanamori::uniform(orbitals, u, settings.real("u-prime")?, settings.real("j")?)
         }),
         "impurity" => {
             let (j, delta, bz) = (
@@ -286,7 +256,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     mu,
                     u,
                     eps_up: settings.real("eps-up")?,
-                    eps_do: settings.real("eps-do")?,
+                    eps_down: settings.real("eps-down")?,
                 },
                 2 if kanamori => LocalHamiltonian::TwoBandKanamori {
                     mu,
@@ -333,7 +303,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     Some(PhononSpec {
                         nph: nph as usize,
                         omega,
-                        couplings: density_couplings(ham.norb(), settings.real("phonon-g")?),
+                        couplings: density_couplings(ham.n_orbitals(), settings.real("phonon-g")?),
                     })
                 }
                 nph => {
@@ -348,7 +318,47 @@ pub fn run(args: &[String]) -> Result<(), String> {
             ));
         }
     }
-    .map_err(message)?;
+    .map_err(message)
+}
+
+/// The program on the command line `args`.
+pub fn run(args: &[String]) -> Result<(), String> {
+    let Some(settings) = parse(KEYS, args)? else {
+        print!("{}", usage("rusted impurity", KEYS, ABOUT));
+        return Ok(());
+    };
+    let (u, t, mu, beta) = (
+        settings.real("u")?,
+        settings.real("t")?,
+        settings.real("mu")?,
+        settings.real("beta")?,
+    );
+    let (sites, orbitals) = (
+        settings.at_least("sites", 1)?,
+        settings.at_least("orbitals", 1)?,
+    );
+    let (n_tau, n_iw, n_omega) = (
+        settings.at_least("n-tau", 2)?,
+        settings.at_least("n-iw", 1)?,
+        settings.at_least("n-omega", 2)?,
+    );
+    let (omega_min, omega_max, eta) = (
+        settings.real("omega-min")?,
+        settings.real("omega-max")?,
+        settings.real("eta")?,
+    );
+    if beta <= 0.0 {
+        return Err(format!("--beta is positive, got {beta}"));
+    }
+    if eta <= 0.0 {
+        return Err(format!("--eta is positive, got {eta}"));
+    }
+    if omega_max <= omega_min {
+        return Err(format!(
+            "--omega-max is above --omega-min, got {omega_max} and {omega_min}"
+        ));
+    }
+    let model = model(&settings, u, t, mu, sites, orbitals)?;
     println!(
         "# rusted impurity: model {} u {u} t {t} mu {mu} beta {beta}",
         settings.text("model")?
@@ -417,9 +427,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 .map(|z| z.re)
                 .collect(),
         );
-        let list = lehmann
-            .term_list(a, a, &Default::default())
-            .map_err(message)?;
+        let list = lehmann.terms(a, a, &Default::default()).map_err(message)?;
         on_matsubara.push(list.imfreq(&ns).map_err(message)?);
         spectral.push(list.spectral_function(&omega, eta).map_err(message)?);
     }
@@ -454,13 +462,13 @@ mod tests {
             mu: 0.0,
             u: 0.0,
             eps_up: 0.0,
-            eps_do: 0.0,
+            eps_down: 0.0,
         };
         let g = 0.375;
         let phonon = PhononSpec {
             nph: 2,
             omega: 1.0,
-            couplings: density_couplings(ham.norb(), g),
+            couplings: density_couplings(ham.n_orbitals(), g),
         };
         let model = impurity_model(&ham, &[], Some(&phonon)).expect("model");
         for n in 0..=2 {

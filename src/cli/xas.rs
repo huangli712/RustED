@@ -31,8 +31,9 @@ use rusted::lineshape::Broadening;
 use rusted::thermal::ThermalState;
 use rusted::xray::{LineWidth, PolarizationAnalyzer, RixsOpts, ScatteringGeometry, XasOpts};
 
-use crate::cli::presets::K_IN;
+use crate::cli::light::K_IN;
 
+use crate::cli::errors::message;
 use crate::cli::light::{absorption, light, scattering};
 use crate::cli::presets::preset;
 use crate::cli::{key, parse, usage};
@@ -193,28 +194,16 @@ pub fn run(args: &[String]) -> Result<(), String> {
         print!("{}", usage("rusted xas", KEYS, ABOUT));
         return Ok(());
     };
-    // the message of an error of the library
-    let message = |error: rusted::error::Error| error.to_string();
-    let reals = |name: &str| -> Result<Vec<f64>, String> {
-        settings
-            .list(name)?
-            .iter()
-            .map(|text| {
-                text.parse::<f64>()
-                    .map_err(|_| format!("the value {text:?} of the key --{name} is not a number"))
-            })
-            .collect()
-    };
     let slater = Slater {
-        f_ss: reals("f-ss")?,
-        f_pp: reals("f-pp")?,
-        f_dd: reals("f-dd")?,
-        f_ps: reals("f-ps")?,
-        g_ps: reals("g-ps")?,
-        f_pd: reals("f-pd")?,
-        g_pd: reals("g-pd")?,
-        f_ds: reals("f-ds")?,
-        g_ds: reals("g-ds")?,
+        f_ss: settings.reals("f-ss")?,
+        f_pp: settings.reals("f-pp")?,
+        f_dd: settings.reals("f-dd")?,
+        f_ps: settings.reals("f-ps")?,
+        g_ps: settings.reals("g-ps")?,
+        f_pd: settings.reals("f-pd")?,
+        g_pd: settings.reals("g-pd")?,
+        f_ds: settings.reals("f-ds")?,
+        g_ds: settings.reals("g-ds")?,
     };
     let (beta, eta, gamma_h, gamma_f, cutoff) = (
         settings.real("beta")?,
@@ -254,7 +243,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "--omega-max is above --omega-min and --loss-max above --loss-min, got {omega_max}, {omega_min}, {loss_max} and {loss_min}"
         ));
     }
-    let omega_in = reals("omega-in")?;
+    let omega_in = settings.reals("omega-in")?;
     if omega_in.is_empty() {
         return Err("--omega-in is not empty".to_owned());
     }

@@ -7,6 +7,7 @@
 
 mod args;
 mod dmft;
+mod errors;
 mod impurity;
 mod light;
 mod presets;
@@ -14,7 +15,7 @@ mod quench;
 mod spin;
 mod xas;
 
-pub use args::{Key, Kind};
+pub use args::{Key, Kind, Settings};
 
 pub use args::{key, parse, usage};
 pub use dmft::run as dmft;

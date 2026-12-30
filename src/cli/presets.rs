@@ -14,12 +14,9 @@ use rusted::hilbert::{Factor, FactorId, Space, Spin};
 use rusted::operators::{Elem, Expr, Term};
 use rusted::xray::{Transition, TransitionKind, ValenceShell};
 
+use crate::cli::errors::message;
 use rusted::atomic::{clebsch_gordan, crystal_field, spin_orbit};
 use rusted::dense::with_spin;
-use rusted::operators::coulomb_expr;
-
-/// The direction of the incident photon.
-pub(super) const K_IN: [f64; 3] = [0.0, 0.0, -1.0];
 
 /// The Slater integrals of the shells.
 pub(super) struct Slater {
@@ -133,8 +130,6 @@ fn radial(lc: usize, lv: usize) -> Result<f64, String> {
 
 /// The preset of the `name` with the Slater integrals `slater`.
 pub(super) fn preset(name: &str, slater: &Slater) -> Result<Preset, String> {
-    // the message of an error of the library
-    let message = |error: rusted::error::Error| error.to_string();
     match name {
         "siam" => {
             let space = shell_space(8)?;
@@ -158,7 +153,7 @@ pub(super) fn preset(name: &str, slater: &Slater) -> Result<Preset, String> {
                     g: slater.g_ps.clone(),
                 }],
             };
-            let h = coulomb_expr(
+            let h = Expr::from_coulomb(
                 &space,
                 &CoulombTensor::from_slater(&shells).map_err(message)?,
                 &ids,
@@ -207,7 +202,7 @@ pub(super) fn preset(name: &str, slater: &Slater) -> Result<Preset, String> {
             };
             let field =
                 with_spin(&crystal_field(CrystalField::Cubic { ten_dq: 1.5 }).map_err(message)?);
-            let h = coulomb_expr(
+            let h = Expr::from_coulomb(
                 &space,
                 &CoulombTensor::from_slater(&shells).map_err(message)?,
                 &ids,
@@ -276,7 +271,7 @@ pub(super) fn preset(name: &str, slater: &Slater) -> Result<Preset, String> {
             };
             let field =
                 with_spin(&crystal_field(CrystalField::Cubic { ten_dq: 1.5 }).map_err(message)?);
-            let h = coulomb_expr(
+            let h = Expr::from_coulomb(
                 &space,
                 &CoulombTensor::from_slater(&shells).map_err(message)?,
                 &ids,

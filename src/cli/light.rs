@@ -3,7 +3,7 @@
 // File    : src/cli/light.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the light and the spectra requested on the command line
-//           for an X-ray preset
+//           for an X-ray preset: the polarization channels averaged
 //
 
 use crate::cli::presets::Preset;
@@ -11,9 +11,10 @@ use rusted::diagonalization::Diagonalized;
 use rusted::thermal::ThermalState;
 use rusted::xray::{IncidentLight, RixsOpts, ScatteringGeometry, XasOpts};
 
-use crate::cli::presets::K_IN;
-
 use rusted::xray::{incoming_operators, outgoing_operators, rixs, xas};
+
+/// The direction of the incident photon.
+pub(super) const K_IN: [f64; 3] = [0.0, 0.0, -1.0];
 
 /// The light of the polarization `name`.
 pub(super) fn light(name: &str) -> Result<IncidentLight, String> {

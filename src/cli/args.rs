@@ -104,6 +104,19 @@ impl Settings {
         }
     }
 
+    /// The integer of the key, at least `least`.
+    ///
+    /// # Errors
+    /// Returns the key that is not one of the program, whose value is
+    /// not an integer or is below `least`.
+    pub fn at_least(&self, name: &str, least: i64) -> Result<usize, String> {
+        let found = self.integer(name)?;
+        if found < least {
+            return Err(format!("--{name} is at least {least}, got {found}"));
+        }
+        Ok(found as usize)
+    }
+
     /// The number of the key.
     ///
     /// # Errors
@@ -138,6 +151,21 @@ impl Settings {
             Value::List(found) => Ok(found),
             value => Err(format!("the key {name} is {value:?}, not a list")),
         }
+    }
+
+    /// The numbers of the texts of the key.
+    ///
+    /// # Errors
+    /// Returns the key that is not one of the program, whose value is
+    /// not a list or holds a text that is not a number.
+    pub fn reals(&self, name: &str) -> Result<Vec<f64>, String> {
+        self.list(name)?
+            .iter()
+            .map(|text| {
+                text.parse::<f64>()
+                    .map_err(|_| format!("the value {text:?} of the key --{name} is not a number"))
+            })
+            .collect()
     }
 }
 
