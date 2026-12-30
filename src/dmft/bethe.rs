@@ -99,7 +99,7 @@ pub fn bethe_dmft(
             ..input.clone()
         };
         let solved = solver.solve(&trial)?;
-        let bath_residual = solved.validate(&trial)?;
+        let bath_residual = solved.check(&trial)?;
         let candidate_delta = weiss_candidate(&solved.g_iw, t);
         check_matrices("bethe_dmft: candidate Delta", &candidate_delta, n, order)?;
         if fixed {
@@ -178,7 +178,7 @@ mod tests {
 
     use crate::operators::constant;
 
-    use crate::testing::{modes, none};
+    use crate::testing::{modes, zero_hybridization};
 
     /// The solver of one mode without interaction and without bath:
     /// `G = 1 / (i omega + mu - Delta)` on the hybridization of the input,
@@ -251,7 +251,7 @@ mod tests {
     /// indices.
     fn start(n: usize) -> (Space, Vec<FactorId>, Vec<DenseMat>) {
         let (space, ids) = modes(1);
-        (space, ids, none(1, n))
+        (space, ids, zero_hybridization(1, n))
     }
 
     /// The input of the impurity `modes` of the `space` with the Weiss
@@ -354,7 +354,7 @@ mod tests {
         assert!(agrees(&history.steps[1].input_delta, &[mixed], 1e-14));
     }
 
-    fn reject_altered_answer(alter: fn(&mut ImpurityOutput)) {
+    fn refuse_altered_answer(alter: fn(&mut ImpurityOutput)) {
         let (space, ids, delta) = start(1);
         let input = input(&space, &ids, &delta);
         let result = bethe_dmft(&input, 1.0, &Altered(alter), &DmftOpts::default());
@@ -363,30 +363,30 @@ mod tests {
 
     #[test]
     fn solver_matrices_must_match_both_frequency_grids() {
-        reject_altered_answer(|output| output.g_iw[0] = DenseMat::zeros_shape(1, 2));
-        reject_altered_answer(|output| output.sigma_iw.clear());
-        reject_altered_answer(|output| output.sigma_iw[0].set(0, 0, Complex::from(f64::NAN)));
-        reject_altered_answer(|output| output.g_omega.push(DenseMat::zeros(1)));
-        reject_altered_answer(|output| output.a_omega.push(DenseMat::zeros(1)));
-        reject_altered_answer(|output| output.sigma_omega.push(DenseMat::zeros(1)));
+        refuse_altered_answer(|output| output.g_iw[0] = DenseMat::zeros_shape(1, 2));
+        refuse_altered_answer(|output| output.sigma_iw.clear());
+        refuse_altered_answer(|output| output.sigma_iw[0].set(0, 0, Complex::from(f64::NAN)));
+        refuse_altered_answer(|output| output.g_omega.push(DenseMat::zeros(1)));
+        refuse_altered_answer(|output| output.a_omega.push(DenseMat::zeros(1)));
+        refuse_altered_answer(|output| output.sigma_omega.push(DenseMat::zeros(1)));
     }
 
     #[test]
     fn solver_occupations_must_be_finite_and_match_the_modes() {
-        reject_altered_answer(|output| output.occupations.clear());
-        reject_altered_answer(|output| output.occupations.push(0.0));
-        reject_altered_answer(|output| output.occupations[0] = f64::NAN);
-        reject_altered_answer(|output| output.occupations[0] = f64::INFINITY);
+        refuse_altered_answer(|output| output.occupations.clear());
+        refuse_altered_answer(|output| output.occupations.push(0.0));
+        refuse_altered_answer(|output| output.occupations[0] = f64::NAN);
+        refuse_altered_answer(|output| output.occupations[0] = f64::INFINITY);
     }
 
     #[test]
     fn invalid_fit_residuals_cannot_disappear_in_a_maximum() {
-        reject_altered_answer(|output| {
+        refuse_altered_answer(|output| {
             let mut chain = crate::bath::ChainBath::from_star(&[(0.0, 1.0)]).expect("chain");
             chain.residual = f64::NAN;
             output.bath = ImpurityBath::Chains(vec![Some(chain)]);
         });
-        reject_altered_answer(|output| {
+        refuse_altered_answer(|output| {
             output.bath = ImpurityBath::MatrixStar(crate::bath::MatrixStarBath {
                 energies: vec![0.0],
                 weights: vec![DenseMat::from_real(1, 1, &[1.0])],
@@ -396,16 +396,16 @@ mod tests {
     }
 
     #[test]
-    fn invalid_bath_dimensions_and_low_energy_residuals_are_rejected() {
-        reject_altered_answer(|output| output.bath = ImpurityBath::Chains(Vec::new()));
-        reject_altered_answer(|output| {
+    fn invalid_bath_dimensions_and_low_energy_residuals_are_refused() {
+        refuse_altered_answer(|output| output.bath = ImpurityBath::Chains(Vec::new()));
+        refuse_altered_answer(|output| {
             output.bath = ImpurityBath::MatrixStar(crate::bath::MatrixStarBath {
                 energies: vec![0.0],
                 weights: vec![DenseMat::zeros(2)],
                 residual: 0.0,
             });
         });
-        reject_altered_answer(|output| {
+        refuse_altered_answer(|output| {
             output.low_energy_report = Some(LowEnergyReport {
                 kept: 1,
                 omitted: 0.0,
@@ -418,9 +418,9 @@ mod tests {
     }
 
     /// A vanishing `t`, settings that are not positive and a mixing
-    /// above one are rejected.
+    /// above one are refused.
     #[test]
-    fn invalid_settings_are_rejected() {
+    fn invalid_settings_are_refused() {
         let (t, mu, beta, n) = (1.0, 0.3, 10.0, 8);
         let (space, ids, delta) = start(n);
         let input = ImpurityInput {
@@ -479,7 +479,7 @@ mod tests {
     }
 
     #[test]
-    fn a_non_finite_change_of_two_finite_fields_is_rejected() {
+    fn a_non_finite_change_of_two_finite_fields_is_refused() {
         let (space, ids, mut delta) = start(1);
         delta[0].set(0, 0, Complex::from(f64::MAX));
         let input = input(&space, &ids, &delta);
@@ -578,10 +578,10 @@ mod tests {
     }
 
     /// A solver answering on no Matsubara index, or with a non-finite
-    /// matrix, would leave a vanishing residual: the loop rejects its
+    /// matrix, would leave a vanishing residual: the loop refuses its
     /// answer instead of reporting a convergence on nothing.
     #[test]
-    fn an_unusable_solver_output_is_rejected() {
+    fn an_unusable_solver_output_is_refused() {
         let (t, mu, beta, n) = (1.0, 0.3, 10.0, 8);
         let (space, ids, delta) = start(n);
         let input = ImpurityInput {
@@ -602,11 +602,11 @@ mod tests {
     /// A solver answering `G = Sigma = 0` with a hopping whose square
     /// exceeds the largest number: the new Weiss field `t^2 G` is not a
     /// number (`0 * inf`), and its residual, which `max` drops, must not
-    /// pass for a convergence: the loop rejects the Weiss field it
-    /// builds. An impurity without a mode is rejected before the solver
+    /// pass for a convergence: the loop refuses the Weiss field it
+    /// builds. An impurity without a mode is refused before the solver
     /// runs.
     #[test]
-    fn an_unusable_new_weiss_field_is_rejected() {
+    fn an_unusable_new_weiss_field_is_refused() {
         let (t, mu, beta, n) = (1e200, 0.3, 10.0, 8);
         let (space, ids, delta) = start(n);
         let input = ImpurityInput {
@@ -633,9 +633,9 @@ mod tests {
     /// The loop updates the Weiss field on the Matsubara axis only: an
     /// input carrying an imaginary-time Weiss field would keep the bath
     /// fitted to the imaginary time of the first iteration, it is
-    /// rejected.
+    /// refused.
     #[test]
-    fn an_imaginary_time_weiss_field_is_rejected() {
+    fn an_imaginary_time_weiss_field_is_refused() {
         let (t, mu, beta, n) = (1.0, 0.3, 10.0, 8);
         let (space, ids, delta) = start(n);
         let tau = vec![DenseMat::zeros_shape(1, 1); 4];

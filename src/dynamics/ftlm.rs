@@ -328,7 +328,8 @@ mod tests {
     use crate::assembly::jump_of;
     use crate::dynamics::{dynamics_merge, dynamics_thermal, dynamics_thermal_part, dynamics_zero};
     use crate::testing::{
-        applied, chain, column, eigen, eta, hubbard, lehmann_sum, splus, sz, thermal_states,
+        applied, chain, column, eigen, hubbard, lehmann_sum, lorentzian_half_width, splus, sz,
+        thermal_states,
     };
 
     /// A shard skipping the first block must not spend its missing records
@@ -428,7 +429,7 @@ mod tests {
             space,
             &thermal_states(h, space, &sector, beta),
             (&sector, &sector),
-            (&omega, eta(opts.broadening)),
+            (&omega, lorentzian_half_width(opts.broadening)),
         );
         assert_eq!(found.value.len(), 1);
         for (n, (x, (y, &bar))) in found.value[0]
@@ -611,7 +612,7 @@ mod tests {
             space,
             &thermal_states(h, space, &sector, beta),
             (&sector, &sector),
-            (&omega, eta(opts.broadening)),
+            (&omega, lorentzian_half_width(opts.broadening)),
         );
         assert!(expected.iter().any(|x| x.im.abs() > 1e-3));
         for (n, (x, (y, &bar))) in found.value[0]
@@ -1026,7 +1027,11 @@ mod tests {
                     );
                     weights[k]
                         * (c[k].conj() * a_k.conj() * amplitude).re
-                        * lorentzian(omega - (up[0] - e[k]), 0.0, eta(opts.broadening))
+                        * lorentzian(
+                            omega - (up[0] - e[k]),
+                            0.0,
+                            lorentzian_half_width(opts.broadening),
+                        )
                 })
                 .sum();
             assert!(
@@ -1073,7 +1078,7 @@ mod tests {
             space,
             &states,
             (&upper, &upper),
-            (&omega, eta(opts.broadening)),
+            (&omega, lorentzian_half_width(opts.broadening)),
         );
         assert!(expected.iter().any(|y| y.abs() > 0.01));
         let found = dynamics_thermal(h, space, &blocks, &[beta], &a, None, &omega, &opts)

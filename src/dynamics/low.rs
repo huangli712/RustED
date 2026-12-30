@@ -197,8 +197,8 @@ mod tests {
     use crate::dynamics::dynamics_zero;
     use crate::operators::spin_scattering;
     use crate::testing::{
-        agree_complex, agree_real, applied, chain, eta, fock_blocks, hopping, hubbard, lehmann_sum,
-        spinless, strong, sz, thermal_states,
+        applied, assert_complexes_close, assert_reals_close, chain, fock_blocks, hopping, hubbard,
+        lehmann_sum, lorentzian_half_width, spinless, strong, sz, thermal_states,
     };
 
     /// The options of `dynamics_low` with the settings `opts` gives
@@ -317,7 +317,7 @@ mod tests {
             &space,
             &thermal_states(&h, &space, &whole, 2.0),
             (&whole, &whole),
-            (&omega, eta(opts.broadening)),
+            (&omega, lorentzian_half_width(opts.broadening)),
         );
         let opts = DynamicsLowOpts {
             cutoff: 0.0,
@@ -361,7 +361,9 @@ mod tests {
             dynamics_zero(&h, &space, &blocks, &a, None, &omega, &opts).expect("dynamics_zero");
         let expected: Vec<Complex> = omega
             .iter()
-            .map(|&omega| Complex::from(0.5 * lorentzian(omega, 0.0, eta(opts.broadening))))
+            .map(|&omega| {
+                Complex::from(0.5 * lorentzian(omega, 0.0, lorentzian_half_width(opts.broadening)))
+            })
             .collect();
         assert_complexes_close(&zero.value[0], &expected, 1e-12, "the line of weight 1 / 2");
         assert_eq!(zero.integrated_weight[0].mean, 0.5);

@@ -178,8 +178,8 @@ mod tests {
     use crate::diagonalization::diagonalize;
     use crate::operators::{density_scattering, spin_scattering};
     use crate::testing::{
-        agree_complex, agree_real, applied, chain, column, eigen, eta, ground_states, lehmann_sum,
-        spinless, splus, sz,
+        applied, assert_complexes_close, assert_reals_close, chain, column, eigen, ground_states,
+        lehmann_sum, lorentzian_half_width, spinless, splus, sz,
     };
 
     /// `S^-` of the site `site`.
@@ -233,7 +233,7 @@ mod tests {
             space,
             &ground_states(h, space, &sector),
             (&sector, &sector),
-            (&omega, eta(opts.broadening)),
+            (&omega, lorentzian_half_width(opts.broadening)),
         );
         for (krylov, tolerance) in [(252, 1e-10), (40, 1e-6)] {
             let opts = DynamicsZeroOpts {
@@ -405,7 +405,7 @@ mod tests {
             space,
             &ground_states(h, space, &even),
             (&odd, &odd),
-            (&omega, eta(opts.broadening)),
+            (&omega, lorentzian_half_width(opts.broadening)),
         );
         assert_complexes_close(&found.value[0], &expected, 1e-10, "the cross spectrum");
         assert!(expected.iter().any(|x| x.abs() > 0.1));
@@ -437,7 +437,7 @@ mod tests {
             space,
             &ground_states(h, space, &even),
             (&even, &even),
-            (&omega, eta(opts.broadening)),
+            (&omega, lorentzian_half_width(opts.broadening)),
         );
         assert_complexes_close(
             &found.value[0],
