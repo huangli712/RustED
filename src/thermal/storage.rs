@@ -27,7 +27,7 @@ pub(super) enum BasisStorage {
     Basis,
 
     /// The three-term recurrence alone, the vectors regenerated for the
-    /// exponentials: the approximation of `Tridiagonal`.
+    /// exponentials: the approximation of `Tridiagonalization`.
     Free,
 }
 impl BasisStorage {

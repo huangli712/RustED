@@ -69,26 +69,26 @@ pub(super) enum Object {
 
 impl Object {
     /// The multiplets of the object.
-    pub(super) fn multiplets(&self) -> Vec<Local> {
+    pub(super) fn multiplets(&self) -> Vec<LocalMultiplet> {
         match *self {
             Object::Pair { .. } => vec![
-                Local {
+                LocalMultiplet {
                     j2: 0,
                     n: 0,
                     codes: vec![0],
                 },
-                Local {
+                LocalMultiplet {
                     j2: 1,
                     n: 1,
                     codes: vec![1, 2],
                 },
-                Local {
+                LocalMultiplet {
                     j2: 0,
                     n: 2,
                     codes: vec![3],
                 },
             ],
-            Object::Spin { s2, .. } => vec![Local {
+            Object::Spin { s2, .. } => vec![LocalMultiplet {
                 j2: s2,
                 n: 0,
                 codes: (0..=s2 as u8).rev().collect(),
@@ -154,7 +154,7 @@ impl Object {
 }
 
 /// A multiplet of one object.
-pub(super) struct Local {
+pub(super) struct LocalMultiplet {
     /// Twice its spin.
     pub(super) j2: usize,
 
@@ -412,7 +412,7 @@ pub(super) fn couple(
 fn couple_pair(
     objects: &[Object],
     a: &Multiplet,
-    b: &Local,
+    b: &LocalMultiplet,
     object: &Object,
     class: State,
     tree: &[usize],

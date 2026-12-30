@@ -14,7 +14,7 @@ use crate::error::Error;
 use crate::operators::Expr;
 use crate::sampling::SampleRange;
 use crate::thermal::ftlm::contribute::Contribution;
-use crate::thermal::ftlm::plan::{FtlmCall, WholeRunUsage};
+use crate::thermal::ftlm::plan::FtlmRequest;
 
 use crate::budget::uncountable;
 use crate::krylov::small_problem;
@@ -39,14 +39,14 @@ use super::plan::note;
 /// # Errors
 /// Returns the errors of `ftlm`.
 pub(super) fn take_block_ftlm(
-    call: &FtlmCall<'_>,
+    call: &FtlmRequest<'_>,
     basis: &BlockBasis,
     b: usize,
     samples: SampleRange,
     held: &mut MemoryUsage,
-    mut whole: Option<&mut WholeRunUsage>,
+    mut whole: Option<&mut MemoryUsage>,
 ) -> Result<(usize, Vec<Contribution>), Error> {
-    let FtlmCall {
+    let FtlmRequest {
         h,
         space: _,
         betas,
@@ -92,18 +92,18 @@ pub(super) fn take_block_ftlm(
     small_problem(krylov)?;
     let path = path(dim, krylov, betas.len(), observables.len(), opts.budget)?;
     let peak = sample_peak(&action, krylov, path, betas.len(), observables.len())
-        .ok_or(uncountable(limits.total))?;
-    if peak > limits.total {
+        .ok_or(uncountable(limits.peak))?;
+    if peak > limits.peak {
         return Err(Error::CapacityExceeded {
             requested: peak,
-            limit: limits.total,
+            limit: limits.peak,
         });
     }
     // the contributions of the block are reserved before its samples
     // start
     let block = contribution_bytes(betas.len(), observables.len())
         .and_then(|per| per.checked_mul(count))
-        .ok_or(uncountable(limits.total))?;
+        .ok_or(uncountable(limits.peak))?;
     let at_once = admit_samples(held, block, peak, opts.budget, limits)?;
     let start = |k: usize| uniform_or_basis_start(opts.start, dim, opts.seed, b, samples.at(k));
     let contributions = if action.rows_parallel() {
@@ -142,19 +142,19 @@ pub(super) fn take_block_ftlm(
 /// where the whole run uses a table, and the errors of
 /// `Action::on_block_within` and `Action::table_within`.
 fn operator<'a>(
-    call: &FtlmCall<'_>,
+    call: &FtlmRequest<'_>,
     expr: &Expr,
     basis: &'a BlockBasis,
     peak: usize,
     resident: usize,
-    whole: Option<&WholeRunUsage>,
+    whole: Option<&MemoryUsage>,
 ) -> Result<Action<'a>, Error> {
     let build =
         |table| Action::on_block_within(call.space, expr, basis, true, peak, resident, table);
     let (true, Some(whole), BlockBasis::Fock(sector)) = (call.table, whole, basis) else {
         return build(call.table);
     };
-    let (whole_peak, whole_resident) = whole.allowances(call.limits);
+    let (whole_peak, whole_resident) = whole.saturating_allowances(call.limits);
     let table = Action::table_within(call.space, expr, sector, whole_peak, whole_resident)?;
     let action = build(table)?;
     if table && matches!(action, Action::Rows(_)) {
@@ -194,7 +194,7 @@ mod tests {
         close_loosely, fock_blocks, hubbard, hubbard_ring, ring_symmetries, total_number,
     };
     use crate::thermal::ftlm::contribute::contribute;
-    use crate::thermal::ftlm::ftlm::ftlm;
+    use crate::thermal::ftlm::trace::ftlm;
 
     /// The action through the sparse matrix of the dense `matrix`: the
     /// transition-table representation of a block assembled by

@@ -6,10 +6,10 @@
 //
 
 mod block;
-mod ltlm;
+mod correction;
 mod reduce;
 mod types;
 
 pub use types::{LtlmOpts, LtlmResult};
 
-pub use ltlm::ltlm;
+pub use correction::ltlm;

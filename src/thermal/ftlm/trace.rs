@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ftlm/ftlm.rs
+// File    : src/thermal/ftlm/trace.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the entries of the finite-temperature Lanczos method
 //
@@ -14,7 +14,7 @@ use crate::sampling::{SampleRange, StartKind};
 use crate::thermal::estimate::ThermodynamicEstimate;
 use crate::thermal::ftlm::contribute::Contribution;
 use crate::thermal::ftlm::options::FtlmOpts;
-use crate::thermal::ftlm::plan::{FtlmCall, FtlmRunPolicy};
+use crate::thermal::ftlm::plan::{FtlmRequest, FtlmRunPolicy};
 use crate::thermal::ftlm::reduce::UnshardedSamples;
 
 use crate::budget::uncountable;
@@ -33,7 +33,7 @@ use crate::thermal::ftlm::reduce::assemble;
 /// of every vector: exact for a Krylov dimension equal to the dimension
 /// of the block when the Krylov bases fit `opts.budget`; a block whose
 /// bases do not fit is handled by the three-term recurrence without
-/// them, an approximation (see `Tridiagonal`). The sampling error remains
+/// them, an approximation (see `Tridiagonalization`). The sampling error remains
 /// and is reported as the standard error, propagated from the full
 /// covariance of the sums.
 ///
@@ -123,7 +123,7 @@ pub(super) fn ftlm_within(
     let FtlmRunPolicy { limits, table } = run;
     check_ftlm(opts, betas)?;
     BlockDecomposition::check(space, blocks, "ftlm")?;
-    let call = FtlmCall {
+    let call = FtlmRequest {
         h,
         space,
         betas,
@@ -139,7 +139,7 @@ pub(super) fn ftlm_within(
         resident: 0,
         kept: size_of::<(usize, bool, Vec<Contribution>)>()
             .checked_mul(blocks.len())
-            .ok_or(uncountable(limits.total))?,
+            .ok_or(uncountable(limits.peak))?,
     };
     for (b, basis) in blocks.iter().enumerate() {
         let (dim, contributions) = take_block_ftlm(
@@ -161,7 +161,7 @@ pub(super) fn ftlm_within(
         observables.len(),
         held.kept,
         0,
-        limits.total,
+        limits.peak,
         &mut UnshardedSamples(&data),
     )
 }
@@ -185,7 +185,7 @@ mod tests {
     use crate::operators::Elem;
     use crate::symmetry::{SymmetryMethod, Translation};
     use crate::thermal::ThermalState;
-    use crate::thermal::ftlm::tail::Tail;
+    use crate::thermal::ftlm::tail::TailRequest;
     use crate::thermal::storage::BasisStorage;
 
     use crate::blocks::PARALLEL_ROWS;
@@ -728,7 +728,7 @@ mod tests {
         };
         let peak = sample_peak(&action, krylov, BasisStorage::Basis, 3, 2).expect("peak");
         let limits = MemoryLimits {
-            total: peak - 1,
+            peak: peak - 1,
             resident: DENSE_BUDGET,
         };
         forget();
@@ -749,14 +749,14 @@ mod tests {
             err,
             Error::CapacityExceeded {
                 requested: peak,
-                limit: limits.total
+                limit: limits.peak
             }
         );
         assert!(dispatched().is_empty());
 
         let peak = sample_peak(&action, krylov, BasisStorage::Basis, 1, 0).expect("peak");
         let limits = MemoryLimits {
-            total: peak - 1,
+            peak: peak - 1,
             resident: DENSE_BUDGET,
         };
         forget();
@@ -764,7 +764,7 @@ mod tests {
             &h,
             &space,
             &blocks,
-            Tail {
+            TailRequest {
                 above: &[f64::INFINITY],
                 reference: (0.0, 1.0),
                 beta: 1.0,
@@ -780,7 +780,7 @@ mod tests {
             err,
             Error::CapacityExceeded {
                 requested: peak,
-                limit: limits.total
+                limit: limits.peak
             }
         );
         assert!(dispatched().is_empty());
@@ -872,7 +872,7 @@ mod tests {
         assert!(table_bytes(&h, &space, sector) > h_rows + op_rows - 1);
         assert!(table_bytes(&op, &space, sector) > op_rows - 1);
         let limits = MemoryLimits {
-            total: DENSE_BUDGET,
+            peak: DENSE_BUDGET,
             resident: h_rows + op_rows - 1,
         };
         forget();
@@ -929,7 +929,7 @@ mod tests {
             &opts,
             FtlmRunPolicy {
                 limits: MemoryLimits {
-                    total: record,
+                    peak: record,
                     resident: DENSE_BUDGET,
                 },
                 table: true,
@@ -943,7 +943,7 @@ mod tests {
         };
         let kept = kept_bytes(2, opts.samples, 1, 0);
         let limits = MemoryLimits {
-            total: kept + need - 1,
+            peak: kept + need - 1,
             resident: DENSE_BUDGET,
         };
         let blocks: Vec<BlockBasis> = small.into_iter().chain(large).collect();
@@ -965,7 +965,7 @@ mod tests {
             err,
             Error::CapacityExceeded {
                 requested: need,
-                limit: limits.total - kept
+                limit: limits.peak - kept
             }
         );
     }
@@ -999,7 +999,7 @@ mod tests {
             &opts,
             FtlmRunPolicy {
                 limits: MemoryLimits {
-                    total: record,
+                    peak: record,
                     resident: DENSE_BUDGET,
                 },
                 table: true,
@@ -1025,7 +1025,7 @@ mod tests {
             &opts,
             FtlmRunPolicy {
                 limits: MemoryLimits {
-                    total: 60_000,
+                    peak: 60_000,
                     resident: DENSE_BUDGET,
                 },
                 table: true,
@@ -1069,7 +1069,7 @@ mod tests {
             &opts,
             FtlmRunPolicy {
                 limits: MemoryLimits {
-                    total: needed - 1,
+                    peak: needed - 1,
                     resident: DENSE_BUDGET,
                 },
                 table: true,
@@ -1093,7 +1093,7 @@ mod tests {
             &opts,
             FtlmRunPolicy {
                 limits: MemoryLimits {
-                    total: needed,
+                    peak: needed,
                     resident: DENSE_BUDGET,
                 },
                 table: true,
@@ -1139,7 +1139,7 @@ mod tests {
             &opts,
             FtlmRunPolicy {
                 limits: MemoryLimits {
-                    total: reduction - 1,
+                    peak: reduction - 1,
                     resident: DENSE_BUDGET,
                 },
                 table: true,

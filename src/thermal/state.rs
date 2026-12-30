@@ -25,7 +25,7 @@ use crate::budget::{dense, ensure};
 /// A thermal state whose weights below a cutoff are masked, with the
 /// weight the masking carried away.
 #[derive(Clone, Debug)]
-pub struct TruncatedThermal {
+pub struct MaskedThermalState {
     /// The state with the masked weights.
     pub state: ThermalState,
 
@@ -113,9 +113,9 @@ impl ThermalState {
     /// # Errors
     /// Returns `Error::InvalidInput` for a `cutoff` that is not finite
     /// or lies outside `[0, 1)`, and when every state would be masked.
-    pub fn truncate(mut self, cutoff: f64) -> Result<TruncatedThermal, Error> {
+    pub fn truncate(mut self, cutoff: f64) -> Result<MaskedThermalState, Error> {
         let omitted = self.weights.truncate(cutoff)?;
-        Ok(TruncatedThermal {
+        Ok(MaskedThermalState {
             state: self,
             omitted,
         })

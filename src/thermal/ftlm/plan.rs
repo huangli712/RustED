@@ -5,7 +5,7 @@
 // Purpose : the inputs and validation of a finite-temperature Lanczos run
 //
 
-use crate::budget::MemoryLimits;
+use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
@@ -36,31 +36,20 @@ pub(super) struct FtlmRunPolicy {
     pub(super) table: bool,
 }
 
-/// What the call without shards holds before the block under way of a
-/// shard: the records of the blocks and the contributions of the blocks
-/// before it, with every one of their samples, and what the operators of
-/// the block hold meanwhile. It serves the choice of the representation
-/// of the operators of the shard alone, so that a block is represented
-/// as it is when the call is not cut.
-#[derive(Debug, Default)]
-pub(super) struct WholeRunUsage {
-    /// Bytes held by the operators.
-    pub(super) resident: usize,
-
-    /// Bytes held by the kept contributions and the records of the
-    /// blocks.
-    pub(super) kept: usize,
-}
-
-impl WholeRunUsage {
+impl MemoryUsage {
     /// The allowances of the next operator of the block as the call
-    /// without shards sees them: by subtractions that stop at zero,
-    /// since a call that could not hold what it holds already keeps no
-    /// transition table.
-    pub(super) fn allowances(&self, limits: MemoryLimits) -> (usize, usize) {
+    /// without shards sees them: beside what that call would hold before
+    /// the block under way of a shard, the records of the blocks and the
+    /// contributions of the blocks before it with every one of their
+    /// samples, and what the operators of the block hold meanwhile. The
+    /// subtractions stop at zero, since a call that could not hold what
+    /// it holds already keeps no transition table. It serves the choice
+    /// of the representation of the operators of the shard alone, so
+    /// that a block is represented as it is when the call is not cut.
+    pub(super) fn saturating_allowances(&self, limits: MemoryLimits) -> (usize, usize) {
         (
             limits
-                .total
+                .peak
                 .saturating_sub(self.resident.saturating_add(self.kept)),
             limits.resident.saturating_sub(self.resident),
         )
@@ -69,7 +58,7 @@ impl WholeRunUsage {
 
 /// The inputs of a call as its blocks are taken one by one.
 #[derive(Clone, Copy)]
-pub(super) struct FtlmCall<'a> {
+pub(super) struct FtlmRequest<'a> {
     /// The Hamiltonian.
     pub(super) h: &'a Expr,
 

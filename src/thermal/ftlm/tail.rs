@@ -33,7 +33,7 @@ use super::plan::note;
 /// `e_ref` with the denominator `z_kept` of the enumeration the
 /// thresholds come from, and the inverse temperature.
 #[derive(Clone, Copy)]
-pub(super) struct Tail<'a> {
+pub(super) struct TailRequest<'a> {
     /// The largest eigenvalue kept in every block, or below its lowest
     /// one when it kept none.
     pub(super) above: &'a [f64],
@@ -80,7 +80,7 @@ pub fn ftlm_tail(
         h,
         space,
         blocks,
-        Tail {
+        TailRequest {
             above,
             reference,
             beta,
@@ -99,7 +99,7 @@ pub(super) fn tail_with_table(
     h: &Expr,
     space: &Space,
     blocks: &[BlockBasis],
-    tail: Tail<'_>,
+    tail: TailRequest<'_>,
     opts: &FtlmOpts,
     table: bool,
 ) -> Result<SampleEstimate, Error> {
@@ -128,12 +128,12 @@ pub(super) fn tail_within(
     h: &Expr,
     space: &Space,
     blocks: &[BlockBasis],
-    tail: Tail<'_>,
+    tail: TailRequest<'_>,
     opts: &FtlmOpts,
     run: FtlmRunPolicy,
 ) -> Result<SampleEstimate, Error> {
     let FtlmRunPolicy { limits, table } = run;
-    let Tail {
+    let TailRequest {
         above,
         reference,
         beta,
@@ -170,16 +170,16 @@ pub(super) fn tail_within(
         let krylov = opts.krylov.min(dim);
         small_problem(krylov)?;
         let path = path(dim, krylov, 1, 0, opts.budget)?;
-        let peak = sample_peak(&action, krylov, path, 1, 0).ok_or(uncountable(limits.total))?;
-        if peak > limits.total {
+        let peak = sample_peak(&action, krylov, path, 1, 0).ok_or(uncountable(limits.peak))?;
+        if peak > limits.peak {
             return Err(Error::CapacityExceeded {
                 requested: peak,
-                limit: limits.total,
+                limit: limits.peak,
             });
         }
         let at_once = admit_samples(
             &held,
-            count.checked_mul(8).ok_or(uncountable(limits.total))?,
+            count.checked_mul(8).ok_or(uncountable(limits.peak))?,
             peak,
             opts.budget,
             limits,
@@ -395,10 +395,10 @@ mod tests {
         let peak = sample_peak(&action, 20, BasisStorage::Basis, 1, 0).expect("peak");
         let resident = table_bytes(&h, &space, blocks[0].sector());
         let limits = MemoryLimits {
-            total: resident + 2 * 2 * 8 + peak,
+            peak: resident + 2 * 2 * 8 + peak,
             resident: DENSE_BUDGET,
         };
-        let tail = Tail {
+        let tail = TailRequest {
             above: &[f64::INFINITY, f64::INFINITY],
             reference: (0.0, 1.0),
             beta: 1.0,
@@ -427,7 +427,7 @@ mod tests {
             &opts,
             FtlmRunPolicy {
                 limits: MemoryLimits {
-                    total: 0,
+                    peak: 0,
                     resident: DENSE_BUDGET,
                 },
                 table: true,

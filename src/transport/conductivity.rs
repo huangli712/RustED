@@ -156,7 +156,7 @@ impl OpticalBlock<'_> {
         let krylov = self.opts.krylov.min(dim);
         let peak = peak_within(
             self.opts.budget,
-            self.limits.total,
+            self.limits.peak,
             &[(krylov, dim)],
             dense(krylov, krylov, EIGH_COPIES + 1),
             self.vectors(self.kept.states.len())?,
@@ -184,7 +184,7 @@ impl OpticalBlock<'_> {
         count
             .checked_mul(self.block.basis.len())
             .and_then(|n| n.checked_mul(size_of::<Complex>()))
-            .ok_or(uncountable(self.limits.total))
+            .ok_or(uncountable(self.limits.peak))
     }
 }
 

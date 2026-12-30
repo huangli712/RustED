@@ -59,16 +59,16 @@ pub(super) fn admit_draws(
     } = plan;
     small_problem(krylov)?;
     let path = path(dim, krylov, betas, images, budget)?;
-    let peak = sample_peak(action, krylov, path, betas, images).ok_or(uncountable(limits.total))?;
-    if peak > limits.total {
+    let peak = sample_peak(action, krylov, path, betas, images).ok_or(uncountable(limits.peak))?;
+    if peak > limits.peak {
         return Err(Error::CapacityExceeded {
             requested: peak,
-            limit: limits.total,
+            limit: limits.peak,
         });
     }
     let records = per_draw(betas, observables)
         .and_then(|per| per.checked_mul(samples))
-        .ok_or(uncountable(limits.total))?;
+        .ok_or(uncountable(limits.peak))?;
     let at_once = admit_samples(held, records, peak, budget, limits)?;
     Ok((path, at_once, records))
 }

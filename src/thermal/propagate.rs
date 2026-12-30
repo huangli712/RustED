@@ -9,7 +9,7 @@ use fir::complex::Complex;
 
 use crate::assembly::Action;
 use crate::error::Error;
-use crate::krylov::{LanczosBasis, Tridiagonal};
+use crate::krylov::{LanczosBasis, Tridiagonalization};
 use crate::thermal::storage::BasisStorage;
 
 use crate::krylov::{tridiagonalize_deflated, tridiagonalize_free};
@@ -69,7 +69,7 @@ pub(super) fn propagate(
                 project(&mut y, low);
                 Ok(y)
             };
-            let space: Tridiagonal = tridiagonalize_free(dim, &matvec, start, krylov)?;
+            let space: Tridiagonalization = tridiagonalize_free(dim, &matvec, start, krylov)?;
             let (values, weights) = space.spectral_measure()?;
             let psis = match halves {
                 Some(times) => space.exp_minus(dim, &matvec, start, times, values[0])?,

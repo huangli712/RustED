@@ -18,7 +18,7 @@ use crate::operators::Expr;
 use crate::sampling::{Kept, SampleRange, StartKind};
 use crate::thermal::ftlm::contribute::Contribution;
 use crate::thermal::ftlm::options::FtlmOpts;
-use crate::thermal::ftlm::plan::{FtlmCall, WholeRunUsage};
+use crate::thermal::ftlm::plan::FtlmRequest;
 
 use crate::budget::uncountable;
 use crate::sampling::start_count;
@@ -136,7 +136,7 @@ pub fn ftlm_part(
     shard: Shard,
 ) -> Result<FtlmPart, Error> {
     part_within(
-        &FtlmCall {
+        &FtlmRequest {
             h,
             space,
             betas,
@@ -158,11 +158,11 @@ pub fn ftlm_part(
 /// # Errors
 /// Returns the errors of `ftlm_part`.
 fn part_within(
-    call: &FtlmCall<'_>,
+    call: &FtlmRequest<'_>,
     blocks: &[BlockBasis],
     shard: Shard,
 ) -> Result<FtlmPart, Error> {
-    let FtlmCall {
+    let FtlmRequest {
         h: _,
         space: _,
         betas,
@@ -189,14 +189,14 @@ fn part_within(
         .checked_add(size_of::<(usize, SampleRange, Vec<Contribution>)>())
         .and_then(|n| n.checked_mul(blocks.len()))
         .and_then(|n| n.checked_add(betas.len().checked_mul(size_of::<f64>())?))
-        .ok_or(uncountable(limits.total))?;
+        .ok_or(uncountable(limits.peak))?;
     let mut data: Vec<(usize, SampleRange, Vec<Contribution>)> = Vec::with_capacity(blocks.len());
     let mut held = MemoryUsage { resident: 0, kept };
-    let mut whole = WholeRunUsage {
+    let mut whole = MemoryUsage {
         resident: 0,
         kept: size_of::<(usize, bool, Vec<Contribution>)>()
             .checked_mul(blocks.len())
-            .ok_or(uncountable(limits.total))?,
+            .ok_or(uncountable(limits.peak))?,
     };
     let mut count = 0usize;
     for (b, basis) in blocks.iter().enumerate() {
@@ -206,28 +206,28 @@ fn part_within(
                 take_block_ftlm(call, basis, b, samples, &mut held, Some(&mut whole))?;
             count = count
                 .checked_add(samples.count)
-                .ok_or(uncountable(limits.total))?;
+                .ok_or(uncountable(limits.peak))?;
             data.push((b, samples, contributions));
         }
         // the call without shards keeps the contributions of every
         // sample of the block once it is passed
         whole.kept += contribution_bytes(betas.len(), observables.len())
             .and_then(|per| per.checked_mul(manifest[b].count))
-            .ok_or(uncountable(limits.total))?;
+            .ok_or(uncountable(limits.peak))?;
     }
     // the records of the shard beside the contributions of its blocks:
     // admitted before they are reserved
     let records = size_of::<FtlmSample>()
         .checked_mul(count)
-        .ok_or(uncountable(limits.total))?;
+        .ok_or(uncountable(limits.peak))?;
     let needed = held
         .kept
         .checked_add(records)
-        .ok_or(uncountable(limits.total))?;
-    if needed > limits.total {
+        .ok_or(uncountable(limits.peak))?;
+    if needed > limits.peak {
         return Err(Error::CapacityExceeded {
             requested: needed,
-            limit: limits.total,
+            limit: limits.peak,
         });
     }
     let mut samples = Vec::with_capacity(count);
@@ -274,7 +274,7 @@ mod tests {
     use crate::operators::Elem;
     use crate::symmetry::{SymmetryMethod, Translation};
     use crate::thermal::ftlm::plan::FtlmRunPolicy;
-    use crate::thermal::ftlm::tail::Tail;
+    use crate::thermal::ftlm::tail::TailRequest;
     use crate::thermal::storage::BasisStorage;
 
     use crate::blocks::PARALLEL_ROWS;
@@ -288,9 +288,9 @@ mod tests {
         action_within, fock_blocks, hubbard, hubbard_ring, ring_symmetries, ring_translation,
         total_number, within_relative,
     };
-    use crate::thermal::ftlm::ftlm::{ftlm, ftlm_with_table, ftlm_within};
     use crate::thermal::ftlm::merge::{ftlm_merge, gather};
     use crate::thermal::ftlm::tail::tail_with_table;
+    use crate::thermal::ftlm::trace::{ftlm, ftlm_with_table, ftlm_within};
     use crate::thermal::storage::sample_peak;
 
     /// The threads the samples run on: every thread with the feature
@@ -350,7 +350,7 @@ mod tests {
             &h,
             &space,
             &blocks,
-            Tail {
+            TailRequest {
                 above: &above,
                 reference,
                 beta: 5.0,
@@ -363,7 +363,7 @@ mod tests {
             &h,
             &space,
             &blocks,
-            Tail {
+            TailRequest {
                 above: &above,
                 reference,
                 beta: 5.0,
@@ -457,7 +457,7 @@ mod tests {
             diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("dense");
         let above = [0.5 * (dense.blocks()[0].evals[0] + dense.blocks()[0].evals[1])];
         let reference = (stored[2].emin, stored[2].partition.mean);
-        let tail = Tail {
+        let tail = TailRequest {
             above: &above,
             reference,
             beta: 5.0,
@@ -545,7 +545,7 @@ mod tests {
             diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("dense");
         let above = [0.5 * (dense.blocks()[0].evals[0] + dense.blocks()[0].evals[1])];
         let reference = (table[2].emin, table[2].partition.mean);
-        let tail = Tail {
+        let tail = TailRequest {
             above: &above,
             reference,
             beta: 5.0,
@@ -774,11 +774,11 @@ mod tests {
         // blocks and the contributions of the first
         let before = records + 16 * per;
         let limits = MemoryLimits {
-            total: before + table - 1,
+            peak: before + table - 1,
             resident: DENSE_BUDGET,
         };
         assert!(
-            !Action::table_within(&space, &h, sectors[1], limits.total - before, DENSE_BUDGET)
+            !Action::table_within(&space, &h, sectors[1], limits.peak - before, DENSE_BUDGET)
                 .expect("under"),
             "the whole run refuses the table of the second block"
         );
@@ -790,7 +790,7 @@ mod tests {
             + betas.len() * size_of::<f64>()
             + 8 * per;
         assert!(
-            Action::table_within(&space, &h, sectors[1], limits.total - kept, DENSE_BUDGET)
+            Action::table_within(&space, &h, sectors[1], limits.peak - kept, DENSE_BUDGET)
                 .expect("under"),
             "the allowance of the shard holds the table"
         );
@@ -807,7 +807,7 @@ mod tests {
             },
         )
         .expect("whole");
-        let call = FtlmCall {
+        let call = FtlmRequest {
             h: &h,
             space: &space,
             betas: &betas,
@@ -851,7 +851,7 @@ mod tests {
         };
         let table = table_peak(&space, &h, one[0].sector());
         let limits = MemoryLimits {
-            total: size_of::<(usize, bool, Vec<Contribution>)>() + table,
+            peak: size_of::<(usize, bool, Vec<Contribution>)>() + table,
             resident: DENSE_BUDGET,
         };
         forget();
@@ -872,13 +872,13 @@ mod tests {
         let kept = size_of::<FtlmManifest>()
             + size_of::<(usize, SampleRange, Vec<Contribution>)>()
             + betas.len() * size_of::<f64>();
-        let peak = limits.total - kept;
+        let peak = limits.peak - kept;
         assert!(matches!(
             Action::on_block_within(&space, &h, &one[0], true, peak, limits.resident, true)
                 .expect("the shard can build rows"),
             Action::Rows(_)
         ));
-        let mut call = FtlmCall {
+        let mut call = FtlmRequest {
             h: &h,
             space: &space,
             betas: &betas,
@@ -898,7 +898,7 @@ mod tests {
         );
         assert!(dispatched().is_empty());
         part_within(
-            &FtlmCall {
+            &FtlmRequest {
                 table: false,
                 ..call
             },
@@ -908,7 +908,7 @@ mod tests {
         .expect("rows allowed");
 
         // Once the table fits the shard too, its products match the full run.
-        call.limits.total = kept + table;
+        call.limits.peak = kept + table;
         let parts = [0, 1].map(|i| part_within(&call, one, Shard::new(i, 2)).expect("part"));
         assert_eq!(ftlm_merge(&parts).expect("merge"), whole);
     }

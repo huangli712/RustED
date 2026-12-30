@@ -32,7 +32,7 @@ use crate::thermal::propagate::propagate;
 
 /// The inputs of a call as its blocks are taken one by one.
 #[derive(Clone, Copy)]
-pub(super) struct LtlmCall<'a> {
+pub(super) struct LtlmRequest<'a> {
     /// The Hamiltonian.
     pub(super) h: &'a Expr,
 
@@ -127,14 +127,14 @@ fn draw_ltlm(
 /// # Errors
 /// Returns the errors of `ltlm`.
 pub(super) fn take_block_ltlm(
-    call: &LtlmCall<'_>,
+    call: &LtlmRequest<'_>,
     basis: &BlockBasis,
     low: Option<&PartialBlock>,
     b: usize,
     temperatures: &ThermalGrid<'_>,
     held: &mut MemoryUsage,
 ) -> Result<LtlmBlock, Error> {
-    let LtlmCall {
+    let LtlmRequest {
         h,
         space,
         observables,

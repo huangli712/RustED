@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ltlm/ltlm.rs
+// File    : src/thermal/ltlm/correction.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the low-temperature Lanczos correction: the thermally
 //           relevant states enumerated, the rest of every block
@@ -17,7 +17,7 @@ use crate::diagonalization::ThermalSpectrum;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
-use crate::thermal::ltlm::block::{LtlmBlock, LtlmCall};
+use crate::thermal::ltlm::block::{LtlmBlock, LtlmRequest};
 use crate::thermal::ltlm::types::{LtlmOpts, LtlmResult};
 use crate::thermal::plan::ThermalGrid;
 
@@ -104,7 +104,7 @@ fn vectors_of(low: &ThermalSpectrum) -> usize {
 /// `SampleEstimate.error` is the sampling error alone: the ratio `N / Z` of two
 /// estimates is biased by `O(1 / R)`, and a block whose Krylov bases do
 /// not fit `opts.budget` is handled by the three-term recurrence without
-/// them, on `P H P`, an approximation (see `Tridiagonal`) of the same
+/// them, on `P H P`, an approximation (see `Tridiagonalization`) of the same
 /// kind as in `ftlm`.
 ///
 /// The path of a block, the memory of its samples, the admission of the
@@ -156,7 +156,7 @@ pub fn ltlm(
         betas,
         halves: &halves,
     };
-    let call = LtlmCall {
+    let call = LtlmRequest {
         h,
         space,
         observables,
@@ -169,7 +169,7 @@ pub fn ltlm(
         kept: size_of::<LtlmBlock>()
             .checked_mul(blocks.len())
             .and_then(|n| n.checked_add(low.as_ref().map_or(0, vectors_of)))
-            .ok_or(uncountable(limits.total))?,
+            .ok_or(uncountable(limits.peak))?,
         ..MemoryUsage::default()
     };
     let mut data: Vec<LtlmBlock> = Vec::with_capacity(blocks.len());
@@ -190,7 +190,7 @@ pub fn ltlm(
         betas,
         observables.len(),
         held.kept,
-        limits.total,
+        limits.peak,
         low.as_ref(),
         &data,
     )?;

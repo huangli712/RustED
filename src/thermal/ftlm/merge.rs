@@ -31,7 +31,7 @@ const FTLM_WORDS: ShardLabels = ShardLabels {
 
 /// The parts of a run spliced back: every block with start vectors with
 /// its entry in the manifest and its samples, by their numbers.
-pub(super) struct Gathered<'a> {
+pub(super) struct SplicedRun<'a> {
     /// The inverse temperatures.
     pub(super) betas: &'a [f64],
 
@@ -43,7 +43,7 @@ pub(super) struct Gathered<'a> {
     pub(super) blocks: Vec<(&'a FtlmManifest, Vec<&'a FtlmSample>)>,
 }
 
-impl<'a> Source<'a> for Gathered<'a> {
+impl<'a> Source<'a> for SplicedRun<'a> {
     fn visit(
         &mut self,
         visitor: &mut dyn FnMut(usize, bool, &mut dyn Iterator<Item = &'a Contribution>),
@@ -87,7 +87,7 @@ impl<'a> Source<'a> for Gathered<'a> {
 /// parts, the covariance and the outputs do not fit the dense budget.
 pub fn ftlm_merge(parts: &[FtlmPart]) -> Result<Vec<ThermodynamicEstimate>, Error> {
     let mut gathered = gather(parts)?;
-    let Gathered {
+    let SplicedRun {
         betas, observables, ..
     } = &gathered;
     assemble(
@@ -105,7 +105,7 @@ pub fn ftlm_merge(parts: &[FtlmPart]) -> Result<Vec<ThermodynamicEstimate>, Erro
 ///
 /// # Errors
 /// Returns the errors of `ftlm_merge`.
-pub(super) fn gather(parts: &[FtlmPart]) -> Result<Gathered<'_>, Error> {
+pub(super) fn gather(parts: &[FtlmPart]) -> Result<SplicedRun<'_>, Error> {
     let Some(first) = parts.first() else {
         return Err(Error::InvalidInput(
             "ftlm_merge: no part to merge".to_owned(),
@@ -208,7 +208,7 @@ pub(super) fn gather(parts: &[FtlmPart]) -> Result<Gathered<'_>, Error> {
         .filter(|block| block.count > 0)
         .zip(spliced)
         .collect();
-    Ok(Gathered {
+    Ok(SplicedRun {
         betas: &first.betas,
         observables: first.observables,
         blocks,

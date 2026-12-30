@@ -6,10 +6,10 @@
 //
 
 mod block;
+mod canonical;
 mod reduce;
-mod tpq;
 mod types;
 
 pub use types::{TpqOpts, TpqResult, TpqState};
 
-pub use tpq::canonical_tpq;
+pub use canonical::canonical_tpq;

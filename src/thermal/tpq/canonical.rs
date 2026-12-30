@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/tpq/tpq.rs
+// File    : src/thermal/tpq/canonical.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : canonical thermal pure quantum states: the thermodynamics
 //           of a Hamiltonian from start vectors propagated by the
@@ -16,7 +16,7 @@ use crate::hilbert::Space;
 use crate::operators::Expr;
 use crate::sampling::StartKind;
 use crate::thermal::plan::ThermalGrid;
-use crate::thermal::tpq::block::{TpqBlock, TpqCall};
+use crate::thermal::tpq::block::{TpqBlock, TpqRequest};
 use crate::thermal::tpq::types::{TpqOpts, TpqResult};
 
 use crate::budget::uncountable;
@@ -123,7 +123,7 @@ fn kept_of(opts: &TpqOpts, blocks: &[BlockBasis]) -> Result<Option<(usize, usize
 /// error alone: the ratio `N / Z` of two estimates is biased by
 /// `O(1 / R)`, and a block whose Krylov bases do not fit `opts.budget`
 /// is handled by the three-term recurrence without them, an
-/// approximation (see `Tridiagonal`) of the same kind as in `ftlm`. With
+/// approximation (see `Tridiagonalization`) of the same kind as in `ftlm`. With
 /// `StartKind::Basis` the errors are zero: nothing is sampled, and a Krylov
 /// dimension below the dimension of a block is not covered.
 ///
@@ -159,7 +159,7 @@ pub fn canonical_tpq(
         betas,
         halves: &halves,
     };
-    let call = TpqCall {
+    let call = TpqRequest {
         h,
         space,
         observables,
@@ -170,7 +170,7 @@ pub fn canonical_tpq(
     let mut held = MemoryUsage {
         kept: size_of::<TpqBlock>()
             .checked_mul(blocks.len())
-            .ok_or(uncountable(limits.total))?,
+            .ok_or(uncountable(limits.peak))?,
         ..MemoryUsage::default()
     };
     let mut data: Vec<TpqBlock> = Vec::with_capacity(blocks.len());
@@ -189,7 +189,7 @@ pub fn canonical_tpq(
         betas,
         observables.len(),
         held.kept,
-        limits.total,
+        limits.peak,
         opts.start == StartKind::Random,
         &data,
     )?;

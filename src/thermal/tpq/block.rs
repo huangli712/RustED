@@ -31,7 +31,7 @@ use crate::thermal::propagate::propagate;
 
 /// The inputs of a call as its blocks are taken one by one.
 #[derive(Clone, Copy)]
-pub(super) struct TpqCall<'a> {
+pub(super) struct TpqRequest<'a> {
     /// The Hamiltonian.
     pub(super) h: &'a Expr,
 
@@ -133,14 +133,14 @@ fn draw_tpq(
 /// # Errors
 /// Returns the errors of `canonical_tpq`.
 pub(super) fn take_block_tpq(
-    call: &TpqCall<'_>,
+    call: &TpqRequest<'_>,
     basis: &BlockBasis,
     b: usize,
     kept: Option<usize>,
     temperatures: &ThermalGrid<'_>,
     held: &mut MemoryUsage,
 ) -> Result<TpqBlock, Error> {
-    let TpqCall {
+    let TpqRequest {
         h,
         space,
         observables,

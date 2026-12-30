@@ -27,7 +27,7 @@ mod weights;
 pub use estimate::ThermodynamicEstimate;
 pub use ftlm::{FtlmOpts, FtlmPart};
 pub use ltlm::{LtlmOpts, LtlmResult};
-pub use state::{ThermalState, TruncatedThermal};
+pub use state::{MaskedThermalState, ThermalState};
 pub use tpq::{TpqOpts, TpqResult, TpqState};
 
 pub use ftlm::{ftlm, ftlm_merge, ftlm_part, ftlm_tail};
