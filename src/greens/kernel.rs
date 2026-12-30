@@ -15,7 +15,7 @@ use fir::linalg::slice_dotc;
 use crate::budget::MemoryUsage;
 use crate::diagonalization::PartialBlock;
 use crate::error::Error;
-use crate::greens::lehmann::BlockPair;
+use crate::greens::lehmann::BlockPairTerms;
 use crate::krylov::LanczosBasis;
 
 use crate::budget::{dense, ensure};
@@ -153,7 +153,7 @@ impl<'a> LowKernelBuilder<'a> {
         channels: usize,
         held: &mut MemoryUsage,
         budget: usize,
-    ) -> Result<Option<BlockPair>, Error> {
+    ) -> Result<Option<BlockPairTerms>, Error> {
         if self.rows.is_empty() {
             return Ok(None);
         }
@@ -189,7 +189,7 @@ impl<'a> LowKernelBuilder<'a> {
             }
             kernels[channel] = Some(kernel);
         }
-        Ok(Some(BlockPair {
+        Ok(Some(BlockPairTerms {
             rows,
             cols,
             row_masked,

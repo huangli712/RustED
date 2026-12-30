@@ -17,7 +17,7 @@ use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::diagonalization::ThermalSpectrum;
 use crate::error::Error;
 use crate::greens::kernel::{Branch, LowKernelBuilder};
-use crate::greens::lehmann::BlockPair;
+use crate::greens::lehmann::BlockPairTerms;
 use crate::hilbert::{FactorId, Space};
 use crate::krylov::LanczosBasis;
 use crate::operators::{Elem, Expr};
@@ -88,7 +88,7 @@ fn remainder_basis(
     let target = hamiltonians.at(to)?;
     let (peak, _) = held.allowances(limits)?;
     peak_within(
-        limits.total - limits.resident - held.kept,
+        limits.peak - limits.resident - held.kept,
         peak,
         &[(krylov, dim)],
         dense(krylov, krylov, EIGH_COPIES + 1),
@@ -115,8 +115,8 @@ pub(super) fn low_pairs(
     channels: &[(usize, usize)],
     max_basis: usize,
     limits: MemoryLimits,
-) -> Result<Vec<BlockPair>, Error> {
-    let budget = limits.total - limits.resident;
+) -> Result<Vec<BlockPairTerms>, Error> {
+    let budget = limits.peak - limits.resident;
     let mut pairs = Vec::new();
     let mut held = MemoryUsage::default();
     let mut hamiltonians = HamiltonianCache::new(h, &found.space, blocks, limits);

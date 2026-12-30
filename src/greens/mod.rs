@@ -30,7 +30,7 @@ pub use lehmann::{LehmannOpts, SingleParticleGreen};
 pub use low::{LehmannLowOpts, LowEnergyGreen};
 pub use state::FloquetState;
 pub use terms::{LehmannTerms, PoleReductionOpts};
-pub use twotime::GreenEvolution;
+pub use twotime::TwoTimeGreen;
 pub use wigner::{WignerTransform, WignerWindow};
 
 pub use contour::contour_green;

@@ -14,11 +14,11 @@ use crate::error::Error;
 
 /// The imaginary-frequency axis needs a strictly positive inverse
 /// temperature, unlike the thermal state itself.
-pub(crate) struct Matsubara {
+pub(crate) struct MatsubaraAxis {
     beta: f64,
 }
 
-impl Matsubara {
+impl MatsubaraAxis {
     /// Keep the index range of the two-point transform for both statistics.
     const MAX_INDEX: i64 = 1 << 52;
 
@@ -162,9 +162,12 @@ mod tests {
     #[test]
     fn the_matsubara_axis_preserves_statistics_and_checks_bounds() {
         for beta in [0.0, -1.0, f64::INFINITY, f64::NAN] {
-            assert!(matches!(Matsubara::new(beta), Err(Error::InvalidInput(_))));
+            assert!(matches!(
+                MatsubaraAxis::new(beta),
+                Err(Error::InvalidInput(_))
+            ));
         }
-        let axis = Matsubara::new(1.0).expect("axis");
+        let axis = MatsubaraAxis::new(1.0).expect("axis");
         for n in [-11, -1, 0, 1, 10] {
             assert_eq!(axis.fermionic(n).expect("fermion"), (2 * n + 1) as f64 * PI);
             assert_eq!(axis.bosonic(n).expect("boson"), (2 * n) as f64 * PI);
@@ -175,7 +178,7 @@ mod tests {
             assert!(matches!(axis.fermionic(n), Err(Error::InvalidInput(_))));
             assert!(matches!(axis.bosonic(n), Err(Error::InvalidInput(_))));
         }
-        let hot = Matsubara::new(f64::MIN_POSITIVE).expect("axis");
+        let hot = MatsubaraAxis::new(f64::MIN_POSITIVE).expect("axis");
         assert_eq!(hot.bosonic(0).expect("static"), 0.0);
         assert!(hot.fermionic(0).expect("lowest").is_finite());
         assert!(matches!(hot.fermionic(1), Err(Error::InvalidInput(_))));
@@ -192,7 +195,7 @@ mod tests {
             "invalid input: caller: the inverse temperature must be finite and positive, got 0"
         );
         assert_eq!(
-            message(Matsubara::new(f64::NAN).map(|_| ())),
+            message(MatsubaraAxis::new(f64::NAN).map(|_| ())),
             "invalid input: Matsubara: the inverse temperature must be finite and positive, got NaN"
         );
         assert_eq!(

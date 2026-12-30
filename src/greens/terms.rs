@@ -15,7 +15,7 @@ use fir::complex::Complex;
 use fir::parallel::{available_threads, map_indices};
 
 use crate::error::Error;
-use crate::spectral::Matsubara;
+use crate::spectral::MatsubaraAxis;
 
 use crate::spectral::{check_eta, check_retarded_grid};
 
@@ -33,14 +33,14 @@ pub(super) struct LehmannRow {
     pub(super) masked: bool,
 
     /// One term per source eigenstate.
-    pub(super) terms: Vec<LehmannPole>,
+    pub(super) terms: Vec<LehmannTerm>,
 }
 
 /// The term `c exp(-(beta - tau) (E_m - E_min)) exp(-tau (E_n -
 /// E_min))` of the imaginary-time Green's function, a pole at
 /// `E_n - E_m`.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct LehmannPole {
+pub(super) struct LehmannTerm {
     /// Shifted energy `E_n - E_min` of the source eigenstate.
     pub(super) en: f64,
 
@@ -114,7 +114,7 @@ pub struct PoleReductionOpts {
 }
 
 /// A term located by its pole, while poles are merged.
-struct Pole {
+struct MergedTerm {
     /// The pole `E_n - E_m`.
     omega: f64,
 
@@ -280,7 +280,7 @@ impl LehmannTerms {
     /// Returns `Error::InvalidInput` for `beta = 0`, an index outside
     /// `[-2^52, 2^52]` or a frequency that overflows.
     pub fn imfreq(&self, ns: &[i64]) -> Result<Vec<Complex>, Error> {
-        let axis = Matsubara::new(self.beta)?;
+        let axis = MatsubaraAxis::new(self.beta)?;
         let grid: Vec<_> = ns
             .iter()
             .map(|&n| axis.fermionic(n))
@@ -385,7 +385,7 @@ pub(super) fn row(
                 let column = (-beta * en).exp();
                 let weight = if masked { wm } else { wm + column };
                 let unmasked = full + column;
-                LehmannPole {
+                LehmannTerm {
                     en,
                     coeff,
                     weight,
@@ -490,10 +490,10 @@ pub(super) fn build(
 /// the division by `Z_shift`: over the groups, the pole spread times
 /// `exp(beta * spread)` and the sum of `|c| (w_m + w_n)`.
 fn merge(beta: f64, rows: Vec<LehmannRow>, pole_tol: f64) -> (Vec<LehmannRow>, f64) {
-    let mut poles: Vec<Pole> = rows
+    let mut poles: Vec<MergedTerm> = rows
         .iter()
         .flat_map(|row| {
-            row.terms.iter().map(move |term| Pole {
+            row.terms.iter().map(move |term| MergedTerm {
                 omega: term.en - row.em,
                 em: row.em,
                 coeff: term.coeff,
@@ -512,7 +512,7 @@ fn merge(beta: f64, rows: Vec<LehmannRow>, pole_tol: f64) -> (Vec<LehmannRow>, f
         }
         let group = &poles[first..last];
         first = last;
-        let strength = |pole: &Pole| pole.coeff.abs() * (-beta * pole.em).exp();
+        let strength = |pole: &MergedTerm| pole.coeff.abs() * (-beta * pole.em).exp();
         let total: f64 = group.iter().map(strength).sum();
         let pole = if total > 0.0 {
             group.iter().map(|p| strength(p) * p.omega).sum::<f64>() / total
@@ -542,7 +542,7 @@ fn merge(beta: f64, rows: Vec<LehmannRow>, pole_tol: f64) -> (Vec<LehmannRow>, f
             em: base,
             wm,
             masked: false,
-            terms: vec![LehmannPole {
+            terms: vec![LehmannTerm {
                 en,
                 coeff,
                 weight,

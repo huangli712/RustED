@@ -19,7 +19,7 @@ use crate::realtime::evolve_two_time;
 /// pairs `(c_a, c_b^dag)` and `(c_a^dag, c_b)` of every two of the modes
 /// of `evolve_greens`, in the conventions of `OperatorEvolution`.
 #[derive(Clone, Debug)]
-pub struct GreenEvolution {
+pub struct TwoTimeGreen {
     /// The evolution, its pairs the ones above.
     evolution: TwoTimeEvolution,
 
@@ -27,7 +27,7 @@ pub struct GreenEvolution {
     modes: Vec<FactorId>,
 }
 
-impl GreenEvolution {
+impl TwoTimeGreen {
     /// The evolution the Green's functions are read from.
     pub fn evolution(&self) -> &TwoTimeEvolution {
         &self.evolution
@@ -115,7 +115,7 @@ impl GreenEvolution {
     ///
     /// # Errors
     ///
-    /// Returns the errors of `GreenEvolution::greens_gtr`.
+    /// Returns the errors of `TwoTimeGreen::greens_gtr`.
     pub fn greens_les(
         &self,
         a: FactorId,
@@ -142,7 +142,7 @@ impl GreenEvolution {
     ///
     /// # Errors
     ///
-    /// Returns the errors of `GreenEvolution::greens_gtr`.
+    /// Returns the errors of `TwoTimeGreen::greens_gtr`.
     pub fn greens_ret(
         &self,
         a: FactorId,
@@ -158,7 +158,7 @@ impl GreenEvolution {
             for k in [n, m] {
                 if k >= self.evolution.times.len() {
                     return Err(Error::InvalidInput(format!(
-                        "GreenEvolution: the time index {k} is beyond the {} recorded times",
+                        "TwoTimeGreen: the time index {k} is beyond the {} recorded times",
                         self.evolution.times.len()
                     )));
                 }
@@ -172,7 +172,7 @@ impl GreenEvolution {
     ///
     /// # Errors
     ///
-    /// Returns the errors of `GreenEvolution::greens_les`.
+    /// Returns the errors of `TwoTimeGreen::greens_les`.
     pub fn occupation(&self, a: FactorId, n: usize) -> Result<Complex, Error> {
         Ok(self.greens_les(a, a, n, n)? * Complex::new(0.0, -1.0))
     }
@@ -185,7 +185,7 @@ impl GreenEvolution {
             .position(|&known| known == mode)
             .ok_or_else(|| {
                 Error::InvalidInput(format!(
-                    "GreenEvolution: the mode {} is not among the modes of the Green's functions",
+                    "TwoTimeGreen: the mode {} is not among the modes of the Green's functions",
                     mode.index()
                 ))
             })
@@ -228,7 +228,7 @@ pub fn evolve_greens(
     dt: f64,
     stride: usize,
     opts: &TwoTimeOpts,
-) -> Result<GreenEvolution, Error> {
+) -> Result<TwoTimeGreen, Error> {
     if modes.is_empty() {
         return Err(Error::InvalidInput(
             "evolve_greens: at least one mode is needed".to_owned(),
@@ -245,7 +245,7 @@ pub fn evolve_greens(
         .iter()
         .map(|&mode| Expr::new(Complex::ONE, vec![Elem::Create(mode)]))
         .collect();
-    // the pairs of `G^>` first, those of `G^<` after: `GreenEvolution::pair`
+    // the pairs of `G^>` first, those of `G^<` after: `TwoTimeGreen::pair`
     let mut pairs = Vec::with_capacity(2 * modes.len() * modes.len());
     for x in &annihilate {
         for y in &create {
@@ -258,7 +258,7 @@ pub fn evolve_greens(
         }
     }
     let evolution = evolve_two_time(space, steps, blocks, start, &pairs, dt, stride, opts)?;
-    Ok(GreenEvolution {
+    Ok(TwoTimeGreen {
         evolution,
         modes: modes.to_vec(),
     })

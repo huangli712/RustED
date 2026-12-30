@@ -36,7 +36,7 @@ type IndexedChannels = (Vec<FactorId>, Vec<(usize, usize)>);
 /// The Lehmann terms of one pair of connected blocks with its
 /// energies and its kernels, `None` for a channel without one.
 #[derive(Clone, Debug)]
-pub(super) struct BlockPair {
+pub(super) struct BlockPairTerms {
     /// Shifted energies `E_m - E_min` of the target eigenstates (rows).
     pub(super) rows: Vec<f64>,
 
@@ -98,7 +98,7 @@ pub struct SingleParticleGreen {
     pub(super) channels: Vec<(usize, usize)>,
 
     /// The connected pairs of blocks.
-    pub(super) pairs: Vec<BlockPair>,
+    pub(super) pairs: Vec<BlockPairTerms>,
 }
 
 impl SingleParticleGreen {
@@ -572,7 +572,7 @@ pub fn lehmann_single(ts: &ThermalState, opts: LehmannOpts) -> Result<SinglePart
             if kernels.iter().all(Option::is_none) {
                 continue;
             }
-            pairs.push(BlockPair {
+            pairs.push(BlockPairTerms {
                 rows: shifted_energies(diag, target),
                 cols: shifted_energies(diag, source),
                 row_masked: ts.mask(target).to_vec(),

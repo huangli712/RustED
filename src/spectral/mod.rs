@@ -10,7 +10,7 @@ mod grid;
 mod lehmann;
 mod links;
 
-pub(crate) use grid::Matsubara;
+pub(crate) use grid::MatsubaraAxis;
 pub(crate) use links::{Forward, Links};
 
 pub(crate) use grid::{
