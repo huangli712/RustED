@@ -13,13 +13,13 @@ use crate::blocks::Projection;
 use crate::dense::MatrixExt;
 use crate::error::Error;
 use crate::hilbert::{FactorId, Sector, Space};
-use crate::symmetry::sun_highest::{HighestWeightBlock, SuNMember, SuNOrbital};
+use crate::symmetry::highest::{HighestWeightBlock, SuNMember, SuNOrbital};
 
 use crate::budget::DENSE_BUDGET;
 
 use crate::assembly::to_dense;
 use crate::budget::{dense, ensure};
-use crate::symmetry::sun_highest::{generator, modes_of, weight};
+use crate::symmetry::highest::{generator, modes_of, weight};
 
 /// The irreducible bases of Fock sectors under the orbital SU(N), the
 /// generators being `E_ab = sum_sigma c^dag_{a sigma} c_{b sigma}` over
@@ -242,9 +242,9 @@ mod tests {
 
     use crate::dense::MatrixExt;
     use crate::hilbert::{Charge, Factor, Spin};
-    use crate::models::{KanamoriParams, Model};
+    use crate::models::{Kanamori, Model};
 
-    use super::super::sun_highest::weyl;
+    use super::super::highest::weyl;
     use crate::dense::eigh;
     use crate::models::kanamori_cluster;
 
@@ -640,13 +640,13 @@ mod tests {
     /// Kanamori ones.
     #[test]
     fn the_kanamori_anisotropy_is_in_the_commutators() {
-        let model = kanamori_cluster(&KanamoriParams::uniform(3, 4.0, 4.0, 0.0)).expect("model");
+        let model = kanamori_cluster(&Kanamori::uniform(3, 4.0, 4.0, 0.0)).expect("model");
         let sectors = kanamori_sectors(&model);
         let worst = anisotropy(&model, &sectors);
         assert!(worst <= 1e-12, "U 4 U' 4 J 0: {worst}");
 
         for (up, name) in [(2.0, "cubic"), (2.5, "anisotropic")] {
-            let model = kanamori_cluster(&KanamoriParams::uniform(3, 4.0, up, 1.0)).expect("model");
+            let model = kanamori_cluster(&Kanamori::uniform(3, 4.0, up, 1.0)).expect("model");
             let sectors = kanamori_sectors(&model);
             let worst = anisotropy(&model, &sectors);
             assert!(worst > 1e-3, "U' {up}, {name}: {worst}");
@@ -654,7 +654,7 @@ mod tests {
 
         // the levels of two electrons of the cubic one: the triplet at
         // `U' - J`, `^1 E` and `^1 T_2` at `U' + J`, `^1 A_1` at `U + 2 J`
-        let model = kanamori_cluster(&KanamoriParams::uniform(3, 4.0, 2.0, 1.0)).expect("model");
+        let model = kanamori_cluster(&Kanamori::uniform(3, 4.0, 2.0, 1.0)).expect("model");
         let found = levels(&model, 2);
         assert_eq!(found.len(), 3);
         for ((value, count), (expected, degeneracy)) in

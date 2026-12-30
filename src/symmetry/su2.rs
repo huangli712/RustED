@@ -13,13 +13,15 @@ use fir::linalg::DenseMat;
 
 use crate::blocks::{BlockBasis, Projection};
 use crate::error::Error;
-use crate::hilbert::{FactorId, Sector, Space, State};
-use crate::symmetry::su2_coupling::{Multiplet, Object, Su2Member, Su2Unit};
+use crate::hilbert::{Factor, FactorId, Sector, Space, State};
+use crate::symmetry::coupling::{Multiplet, Object, Su2Member, Su2Unit};
 
-use crate::operators::{coupled_spins, spin_of, take_spin_pair};
-use crate::symmetry::su2_coupling::{
+use crate::operators::{Elem, Expr, Term};
+use crate::symmetry::coupling::{
     class_by, class_of, couple, fuse, occupations, ordering_sign, prefixes, ranks, twice_sz_of,
 };
+
+use crate::operators::spin_total_squared;
 
 /// The coupled basis of one sector.
 #[derive(Clone, Debug)]
@@ -83,7 +85,7 @@ impl Su2 {
         pairs: &[(FactorId, FactorId)],
     ) -> Result<Su2, Error> {
         check_sectors(space, sectors, "Su2::new")?;
-        let (sites, taken) = coupled_spins(space, pairs, "Su2::new")?;
+        let CoupledSpins { sites, taken } = coupled_spins(space, pairs, "Su2::new")?;
         let mut objects = Vec::with_capacity(pairs.len() + sites.len());
         for &(up, down) in pairs {
             objects.push(Object::Pair {
@@ -94,7 +96,7 @@ impl Su2 {
         for id in sites {
             objects.push(Object::Spin {
                 bit: space.bit_offset(id),
-                s2: spin_of(space, id)?,
+                s2: space.check_spin(id, "Su2::new")?,
                 mask: (1 << space.bit_width(id)) - 1,
             });
         }
@@ -183,7 +185,8 @@ impl Su2 {
                     });
                 }
                 Su2Unit::Spin(id) => {
-                    let s2 = spin_of(space, id)
+                    let s2 = space
+                        .check_spin(id, "Su2::with_tree")
                         .map_err(|_| refuse(format!("the object {k} is not a spin factor")))?;
                     if taken[id.index()] {
                         return Err(refuse(format!(
@@ -388,6 +391,122 @@ impl Su2 {
             .filter(|member| member.s2 == s2 && member.m2 == m2)
             .count()
     }
+}
+
+/// The spin sites in factor order and the fermion modes taken by the
+/// pairs. Both the coupled basis and its Casimir use these objects.
+struct CoupledSpins {
+    sites: Vec<FactorId>,
+
+    taken: Vec<bool>,
+}
+
+/// Reserve both fermion modes for one spin, in either coupling tree.
+fn take_spin_pair(
+    space: &Space,
+    taken: &mut [bool],
+    (up, down): (FactorId, FactorId),
+    caller: &str,
+) -> Result<(), Error> {
+    for id in [up, down] {
+        space.check_fermion(id, caller)?;
+        if taken[id.index()] {
+            return Err(Error::InvalidInput(format!(
+                "{caller}: the mode {} lies in two pairs",
+                id.index()
+            )));
+        }
+        taken[id.index()] = true;
+    }
+    Ok(())
+}
+
+fn coupled_spins(
+    space: &Space,
+    pairs: &[(FactorId, FactorId)],
+    caller: &str,
+) -> Result<CoupledSpins, Error> {
+    let mut taken = vec![false; space.n_factors()];
+    for &pair in pairs {
+        take_spin_pair(space, &mut taken, pair, caller)?;
+    }
+    let sites: Vec<_> = (0..space.n_factors())
+        .map(FactorId::new)
+        .filter(|&id| matches!(space.factor(id), Factor::Spin { .. }))
+        .collect();
+    if pairs.is_empty() && sites.is_empty() {
+        return Err(Error::InvalidInput(format!(
+            "{caller}: there is no spin to couple"
+        )));
+    }
+    Ok(CoupledSpins { sites, taken })
+}
+
+/// Total spin squared of all spin sites and the specified fermion pairs.
+/// An empty or doubly occupied pair is a singlet. For distinct objects
+/// the cross term is `2 Sz_i Sz_j + S_i^+ S_j^- + S_i^- S_j^+`.
+pub(super) fn coupled_total_squared(
+    space: &Space,
+    pairs: &[(FactorId, FactorId)],
+    caller: &str,
+) -> Result<Expr, Error> {
+    let CoupledSpins { sites, .. } = coupled_spins(space, pairs, caller)?;
+    let mut terms = Vec::new();
+    for &(up, down) in pairs {
+        terms.push(Term::new(Complex::from(0.75), vec![Elem::Number(up)]));
+        terms.push(Term::new(Complex::from(0.75), vec![Elem::Number(down)]));
+        terms.push(Term::new(
+            Complex::from(-1.5),
+            vec![Elem::Number(up), Elem::Number(down)],
+        ));
+    }
+    let half = Complex::from(0.5);
+    for (i, &(up, down)) in pairs.iter().enumerate() {
+        for &(up_j, down_j) in &pairs[i + 1..] {
+            for (mode, z) in [(up, half), (down, -half)] {
+                terms.push(Term::new(z, vec![Elem::Number(mode), Elem::Number(up_j)]));
+                terms.push(Term::new(
+                    -z,
+                    vec![Elem::Number(mode), Elem::Number(down_j)],
+                ));
+            }
+            for (a, b, c, d) in [(up, down, down_j, up_j), (down, up, up_j, down_j)] {
+                terms.push(Term::new(
+                    Complex::ONE,
+                    vec![
+                        Elem::Create(a),
+                        Elem::Annihilate(b),
+                        Elem::Create(c),
+                        Elem::Annihilate(d),
+                    ],
+                ));
+            }
+        }
+        for &site in &sites {
+            terms.push(Term::new(
+                Complex::ONE,
+                vec![Elem::Number(up), Elem::Sz(site)],
+            ));
+            terms.push(Term::new(
+                -Complex::ONE,
+                vec![Elem::Number(down), Elem::Sz(site)],
+            ));
+            for (a, b, flip) in [
+                (up, down, Elem::Sminus(site)),
+                (down, up, Elem::Splus(site)),
+            ] {
+                terms.push(Term::new(
+                    Complex::ONE,
+                    vec![Elem::Create(a), Elem::Annihilate(b), flip],
+                ));
+            }
+        }
+    }
+    let mut total = Expr::from_terms(terms);
+    if !sites.is_empty() {
+        total = total + spin_total_squared(space, &sites)?;
+    }
+    Ok(total)
 }
 
 /// Check the sectors before using any packed states for the coupling.

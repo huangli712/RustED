@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/symmetry/su2_reduced.rs
+// File    : src/symmetry/reduced.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the blocks of the ladder operators of the fermion pairs
 //           between the SU(2) coupled bases, from the reduced matrix
@@ -18,10 +18,10 @@ use fir::linalg::DenseMat;
 use crate::error::Error;
 use crate::hilbert::{Factor, FactorId};
 use crate::operators::Elem;
+use crate::symmetry::coupling::Su2Member;
 use crate::symmetry::su2::Su2;
-use crate::symmetry::su2_coupling::Su2Member;
 
-use crate::symmetry::su2_coupling::lowering;
+use crate::symmetry::coupling::lowering;
 
 /// The amplitudes whose absolute value falls below this value are
 /// dropped.
@@ -386,9 +386,9 @@ mod tests {
 
     use crate::blocks::BlockBasis;
     use crate::hilbert::{Charge, Sector, Space, Spin};
-    use crate::models::{KanamoriParams, Model};
+    use crate::models::{Kanamori, Model};
     use crate::operators::Expr;
-    use crate::symmetry::su2_coupling::Su2Unit;
+    use crate::symmetry::coupling::Su2Unit;
 
     use crate::atomic::clebsch_gordan;
     use crate::dense::eigh;
@@ -716,27 +716,27 @@ mod tests {
     fn rotationally_invariant_kanamori_multiplets_are_degenerate() {
         let cases = [
             (
-                kanamori_cluster(&KanamoriParams::uniform(2, 4.0, 2.0, 1.0)).expect("model"),
+                kanamori_cluster(&Kanamori::uniform(2, 4.0, 2.0, 1.0)).expect("model"),
                 2,
                 2,
             ),
             (
-                kanamori_cluster(&KanamoriParams::uniform(2, 4.0, 2.0, 1.0)).expect("model"),
+                kanamori_cluster(&Kanamori::uniform(2, 4.0, 2.0, 1.0)).expect("model"),
                 3,
                 2,
             ),
             (
-                kanamori_cluster(&KanamoriParams::uniform(3, 4.0, 2.0, 1.0)).expect("model"),
+                kanamori_cluster(&Kanamori::uniform(3, 4.0, 2.0, 1.0)).expect("model"),
                 2,
                 3,
             ),
             (
-                kanamori_cluster(&KanamoriParams::uniform(3, 4.0, 2.0, 1.0)).expect("model"),
+                kanamori_cluster(&Kanamori::uniform(3, 4.0, 2.0, 1.0)).expect("model"),
                 3,
                 3,
             ),
             (
-                kanamori_cluster(&KanamoriParams::uniform(3, 4.0, 2.0, 1.0)).expect("model"),
+                kanamori_cluster(&Kanamori::uniform(3, 4.0, 2.0, 1.0)).expect("model"),
                 4,
                 3,
             ),

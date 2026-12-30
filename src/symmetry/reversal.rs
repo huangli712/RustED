@@ -296,15 +296,6 @@ impl TimeReversal {
         }
         Ok(largest)
     }
-    /// The space of the time reversal.
-    pub(crate) fn space(&self) -> &Space {
-        &self.space
-    }
-
-    /// The sector of the time reversal.
-    pub(crate) fn sector(&self) -> &Sector {
-        &self.sector
-    }
 }
 
 #[cfg(test)]

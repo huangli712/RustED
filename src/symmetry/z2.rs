@@ -8,7 +8,7 @@
 
 use fir::complex::Complex;
 
-use crate::blocks::{ImageBasis, Parity, Projection, ProjectionRepr};
+use crate::blocks::{Parity, ParityBasis, Projection, ProjectionRepr};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space, State};
 use crate::operators::Expr;
@@ -16,7 +16,7 @@ use crate::operators::Expr;
 use crate::budget::DENSE_BUDGET;
 
 use crate::assembly::apply_term;
-use crate::blocks::{columns, filled};
+use crate::blocks::{dense_of_columns, pairing_columns};
 use crate::budget::{dense, ensure};
 
 /// Tolerance on the phases of a symmetry.
@@ -171,7 +171,7 @@ impl Z2 {
     /// matrix, for a block whose transform fits `DENSE_BUDGET`.
     ///
     /// # Errors
-    /// Returns the errors of `ImageBasis::new`, and
+    /// Returns the errors of `ParityBasis::new`, and
     /// `Error::CapacityExceeded` when the dense matrix of a symmetry
     /// whose phases are not real exceeds the budget of 2 GiB.
     pub fn projection(&self, parity: Parity) -> Result<Projection, Error> {
@@ -181,7 +181,7 @@ impl Z2 {
             .all(|&phase| phase.im == 0.0 && (phase.re == 1.0 || phase.re == -1.0));
         if real {
             let basis =
-                ImageBasis::new(parity, self.image.clone(), self.phase.clone(), &self.sector)?;
+                ParityBasis::new(parity, self.image.clone(), self.phase.clone(), &self.sector)?;
             return Ok(Projection::structured(
                 self.sector.clone(),
                 ProjectionRepr::Images(Box::new(basis)),
@@ -189,10 +189,10 @@ impl Z2 {
         }
         // a phase that is not real: the dense matrix, once it fits. The
         // eigenspaces are not empty, a moved pair giving a column to each
-        let columns = columns(&self.image, &self.phase, parity.sign());
+        let columns = pairing_columns(&self.image, &self.phase, parity.sign());
         let dim = self.sector.len();
         ensure(dense(dim, columns.len(), 1), DENSE_BUDGET)?;
-        Projection::new(self.sector.clone(), filled(dim, &columns))
+        Projection::new(self.sector.clone(), dense_of_columns(dim, &columns))
     }
 
     /// The projection of the sector onto the eigenspace of `parity` as

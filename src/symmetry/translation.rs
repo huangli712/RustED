@@ -143,7 +143,7 @@ impl Translation {
             }
             orbits.push(Orbit {
                 path,
-                stabilizer: amplitude.re,
+                sign: amplitude.re,
             });
         }
         Ok(Translation {
@@ -194,7 +194,7 @@ impl Translation {
 
     /// The sign of the stabilizer of the orbit `a`, `T^p |s> = sign |s>`.
     pub fn stabilizer(&self, a: usize) -> f64 {
-        self.orbits[a].stabilizer
+        self.orbits[a].sign
     }
 
     /// The dimension of the sector of the momentum `2 pi m / order`.

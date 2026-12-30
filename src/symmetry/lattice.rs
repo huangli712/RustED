@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/symmetry/translation_2d.rs
+// File    : src/symmetry/lattice.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : two commuting translations of the fermionic modes of a Fock
 //           sector, a symmetry of the Hamiltonian, and the projections

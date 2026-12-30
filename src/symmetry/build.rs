@@ -15,10 +15,10 @@ use crate::symmetry::{
     Translation2D, Z2,
 };
 
-use crate::operators::coupled_spin_squared;
 use crate::symmetry::resolve::{
     check_reversal, multiplets, resolved_by_involution, resolved_by_spin,
 };
+use crate::symmetry::su2::coupled_total_squared;
 use crate::symmetry::{autopartition, lookup_symmetry_combination};
 
 /// The blocks of the `methods` on the `space` with the `symmetries`,
@@ -59,7 +59,11 @@ pub fn build_blocks(
         || has(SymmetryMethod::Translation2D)
         || has(SymmetryMethod::SuN);
     let s2 = if has(SymmetryMethod::Su2) && (cut || has(SymmetryMethod::AutoPartition)) {
-        Some(coupled_spin_squared(space, &symmetries.pairs)?)
+        Some(coupled_total_squared(
+            space,
+            &symmetries.pairs,
+            "build_blocks",
+        )?)
     } else {
         None
     };
@@ -257,7 +261,7 @@ mod tests {
 
     use crate::blocks::{BlockBasis, ProjectionRepr};
     use crate::hilbert::{Charge, Sector, Spin};
-    use crate::models::{KanamoriParams, Kondo, Lattice, Model};
+    use crate::models::{Kanamori, Kondo, Lattice, Model};
     use crate::operators::{Elem, Term};
     use crate::symmetry::SuNOrbital;
 
@@ -265,6 +269,7 @@ mod tests {
 
     use crate::models::{kanamori_cluster, kondo_model};
     use crate::operators::spin_dot;
+    use crate::symmetry::su2::coupled_total_squared;
     use crate::symmetry::{particle_hole, spin_inversion};
     use crate::testing::{hubbard_ring, spectrum, square, symmetries_of, translations};
 
@@ -319,7 +324,7 @@ mod tests {
     /// invariant under the orbital SU(3), and its symmetries: the spin
     /// pairs, their inversion and the orbitals.
     fn atom() -> (Model, SymmetrySpec) {
-        let model = kanamori_cluster(&KanamoriParams::uniform(3, 4.0, 4.0, 0.0)).expect("atom");
+        let model = kanamori_cluster(&Kanamori::uniform(3, 4.0, 4.0, 0.0)).expect("atom");
         let pairs: Vec<(FactorId, FactorId)> = (0..3)
             .map(|a| {
                 (
@@ -393,7 +398,8 @@ mod tests {
             SymmetryMethod::DihedralGroup,
         ];
         let cut = cut_blocks(&model.space, &sector, &symmetries, &methods).expect("cut");
-        let s2 = coupled_spin_squared(&model.space, &symmetries.pairs).expect("total spin");
+        let s2 = coupled_total_squared(&model.space, &symmetries.pairs, "build_blocks")
+            .expect("total spin");
         let resolved = resolved_by_spin(&model.space, &s2, &cut).expect("resolved");
         let whole = spectrum(&model, &[BlockBasis::Fock(sector)]);
         let joined = spectrum(&model, &resolved);
@@ -561,7 +567,7 @@ mod tests {
     #[test]
     fn partition_resolves_a_fermion_pair_and_a_local_spin() {
         let model = kondo_model(&Kondo {
-            spin: 2,
+            s2: 2,
             impurity: 0,
             j_h: 1.0,
             epsilon: vec![0.0],

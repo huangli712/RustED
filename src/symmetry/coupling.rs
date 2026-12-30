@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/symmetry/su2_coupling.rs
+// File    : src/symmetry/coupling.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the spin units and members of SU(2) multiplets and their
 //           coupling along a tree: the classes, fusion and lowering

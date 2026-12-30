@@ -378,7 +378,7 @@ mod tests {
 
     use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, Spin};
-    use crate::models::{KanamoriParams, Model};
+    use crate::models::{Kanamori, Model};
     use crate::operators::Term;
 
     use crate::assembly::apply_elem;
@@ -793,7 +793,7 @@ mod tests {
     /// no more states than the spin sectors do.
     #[test]
     fn kanamori_atom_has_hidden_conserved_quantities() {
-        let model = kanamori_cluster(&KanamoriParams::uniform(2, 4.0, 2.0, 1.0)).expect("model");
+        let model = kanamori_cluster(&Kanamori::uniform(2, 4.0, 2.0, 1.0)).expect("model");
         let sectors = particle_sectors(&model);
         let partition = gates(&model, &sectors);
         // (0,0), (1,0), (0,1), (2,0), (0,2), (2,2): one block each; (1,1): two
@@ -814,8 +814,8 @@ mod tests {
             hubbard_dimer(1.0, 4.0, 2.0).expect("model"),
             hubbard_chain(4, 1.0, 4.0, 2.0).expect("model"),
             hubbard_chain(5, 1.0, 4.0, 2.0).expect("model"),
-            kanamori_cluster(&KanamoriParams::uniform(2, 4.0, 2.0, 1.0)).expect("model"),
-            kanamori_cluster(&KanamoriParams::uniform(3, 4.0, 2.0, 1.0)).expect("model"),
+            kanamori_cluster(&Kanamori::uniform(2, 4.0, 2.0, 1.0)).expect("model"),
+            kanamori_cluster(&Kanamori::uniform(3, 4.0, 2.0, 1.0)).expect("model"),
         ];
         for model in &models {
             gates(model, &particle_sectors(model));
