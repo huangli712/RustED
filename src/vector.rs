@@ -139,6 +139,7 @@ pub(crate) fn scale(alpha: f64, beta: Option<&f64>) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::f64::consts::TAU;
 
     use fir::rng::Rng;
 
@@ -206,7 +207,7 @@ mod tests {
             .map(|k| {
                 (0..dim)
                     .map(|j| {
-                        let angle = std::f64::consts::TAU * (j * k) as f64 / dim as f64;
+                        let angle = TAU * (j * k) as f64 / dim as f64;
                         Complex::new(angle.cos(), angle.sin()).scale(scale)
                     })
                     .collect()
