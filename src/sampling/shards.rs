@@ -61,7 +61,7 @@ pub(crate) struct ShardLabels {
 /// # Errors
 /// Returns `Error::InvalidInput` naming the part that repeats the
 /// shard of a part before it.
-pub(crate) fn distinct<S>(caller: &str, parts: &[ShardView<'_, '_, S>]) -> Result<(), Error> {
+pub(crate) fn check_distinct<S>(caller: &str, parts: &[ShardView<'_, '_, S>]) -> Result<(), Error> {
     for (k, part) in parts.iter().enumerate() {
         if parts[..k]
             .iter()
@@ -394,7 +394,9 @@ mod tests {
                 samples: &samples,
             },
         ];
-        let message = distinct("merge", &parts).expect_err("refused").to_string();
+        let message = check_distinct("merge", &parts)
+            .expect_err("refused")
+            .to_string();
         assert!(
             message.contains("the part 1 is the shard 0 of 2 a second time"),
             "{message}"

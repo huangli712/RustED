@@ -106,10 +106,10 @@ pub struct TwoTimePair<'a> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TwoTimeOpts {
     /// The largest number of Krylov vectors of a step, given to
-    /// `exp_iht`: `0` leaves it to its certificate.
+    /// `propagate`: `0` leaves it to its certificate.
     pub krylov: usize,
 
-    /// The relative error every step is certified to by `exp_iht`,
+    /// The relative error every step is certified to by `propagate`,
     /// `1e-12` by default.
     pub tolerance: f64,
 
@@ -127,7 +127,7 @@ pub struct TwoTimeOpts {
 }
 
 impl Default for TwoTimeOpts {
-    /// The basis left to the certificate, the tolerance of `exp_iht`,
+    /// The basis left to the certificate, the tolerance of `propagate`,
     /// every pair of times and the budget of the vectors.
     fn default() -> Self {
         TwoTimeOpts {

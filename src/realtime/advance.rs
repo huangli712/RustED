@@ -15,7 +15,7 @@ use crate::hilbert::Space;
 use crate::krylov::PropagatorOpts;
 use crate::operators::Expr;
 
-use crate::krylov::exp_iht;
+use crate::krylov::propagate;
 
 /// Freeze time-dependent terms at the start of the step. A constant
 /// expression and its precomputed table can be borrowed unchanged.
@@ -46,7 +46,7 @@ pub(super) fn step_action<'a>(
 ///
 /// # Errors
 ///
-/// Returns the errors of `exp_iht`.
+/// Returns the errors of `propagate`.
 pub(super) fn advance(
     psi: &[Complex],
     action: &Action<'_>,
@@ -54,9 +54,9 @@ pub(super) fn advance(
     opts: &PropagatorOpts,
     norm_error: &mut f64,
 ) -> Result<Vec<Complex>, Error> {
-    let found = exp_iht(psi.len(), |x| action.apply(x), psi, &[dt], opts)?;
+    let found = propagate(psi.len(), |x| action.apply(x), psi, &[dt], opts)?;
     *norm_error = norm_error.max(found.norm_error);
     found.vectors.into_iter().next().ok_or_else(|| {
-        Error::InvalidInput("exp_iht: missing state at the end of the step".to_owned())
+        Error::InvalidInput("propagate: missing state at the end of the step".to_owned())
     })
 }

@@ -42,10 +42,10 @@ pub struct StateEvolutionOpts {
     pub system: Option<Vec<FactorId>>,
 
     /// The largest number of Krylov vectors of a step, given to
-    /// `exp_iht`: `0` leaves it to its certificate.
+    /// `propagate`: `0` leaves it to its certificate.
     pub krylov: usize,
 
-    /// The relative error every step is certified to by `exp_iht`,
+    /// The relative error every step is certified to by `propagate`,
     /// `1e-12` by default. Its certificate carries a rounding margin
     /// that grows with the number of vectors, with the length of the
     /// step and with the width of the spectrum: with `krylov` left to
@@ -65,7 +65,7 @@ pub struct StateEvolutionOpts {
 
 impl Default for StateEvolutionOpts {
     /// No observable, no subsystem, the state not recorded, the basis
-    /// left to the certificate and the tolerance of `exp_iht`.
+    /// left to the certificate and the tolerance of `propagate`.
     fn default() -> Self {
         StateEvolutionOpts {
             observables: Vec::new(),
@@ -97,7 +97,7 @@ pub struct StateTrajectory {
     pub states: Vec<Vec<Complex>>,
 
     /// The largest difference of the norm of the state from that of
-    /// the start over the steps, the diagnostic of `exp_iht`.
+    /// the start over the steps, the diagnostic of `propagate`.
     pub norm_error: f64,
 
     /// `|<H>_final - <H>_initial|` under the constant Hamiltonian of
@@ -216,7 +216,7 @@ impl<'a, 'b> StateRun<'a, 'b> {
 /// the step `0` and then every `stride` steps, the
 /// observables of `opts` measured, the entropy of its subsystem computed and
 /// the state vector kept when `opts.keep_state` is set. Every step is one
-/// action of `exp_iht` on the state, the product being the action of the step
+/// action of `propagate` on the state, the product being the action of the step
 /// on the block, certified to the `tolerance` of `opts`.
 ///
 /// # Errors
@@ -224,7 +224,7 @@ impl<'a, 'b> StateRun<'a, 'b> {
 /// positive, a `stride` of `0`, no step, a state without one amplitude
 /// per state of the block and an observable that leaves the block; the
 /// errors of `Action::on_block` for the step Hamiltonians and the
-/// errors of `exp_iht`, among them `Error::NotConverged` when a step is
+/// errors of `propagate`, among them `Error::NotConverged` when a step is
 /// not certified.
 pub fn evolve_state(
     space: &Space,
@@ -272,7 +272,7 @@ pub fn evolve_state(
 /// Returns `Error::InvalidInput` for a step `dt` that is not finite and
 /// positive, no step, a `stride` of `0`, a state without one amplitude
 /// per state of the block and an observable that leaves the block; the
-/// errors of `Action::on_block` and the errors of `exp_iht`, among them
+/// errors of `Action::on_block` and the errors of `propagate`, among them
 /// `Error::NotConverged` when a step is not certified.
 #[allow(clippy::too_many_arguments)]
 pub fn evolve_quench(

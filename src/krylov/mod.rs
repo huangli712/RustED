@@ -32,7 +32,7 @@ pub use shifted::{ArnoldiOpts, Solved};
 
 pub use davidson::davidson;
 pub use lanczos::lanczos;
-pub use propagate::exp_iht;
+pub use propagate::propagate;
 pub use resolvent::resolvent;
 pub use shifted::arnoldi_resolvent;
 

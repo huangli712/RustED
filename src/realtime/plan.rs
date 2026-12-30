@@ -269,7 +269,7 @@ fn freeze_bytes(expr: &Expr) -> usize {
         })
 }
 
-/// Beside `exp_iht`'s own vector allowance: one input vector, the small
+/// Beside `propagate`'s own vector allowance: one input vector, the small
 /// eigensystem and the two sector vectors a projected product needs.
 fn step_overhead(block: &BlockBasis, krylov: usize) -> usize {
     let dim = block.len();

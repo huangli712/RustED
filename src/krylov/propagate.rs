@@ -168,7 +168,7 @@ impl From<Attempt> for Propagated {
 /// `Error::NotConverged`, with the number of vectors of the last
 /// attempt and the largest relative bound, when no attempt is
 /// certified; the errors of the product pass on.
-pub fn exp_iht<F>(
+pub fn propagate<F>(
     dim: usize,
     matvec: F,
     v: &[Complex],
@@ -180,14 +180,14 @@ where
 {
     if times.is_empty() || times.iter().any(|t| !t.is_finite()) {
         return Err(Error::InvalidInput(
-            "exp_iht: at least one time is needed, every one finite".to_owned(),
+            "propagate: at least one time is needed, every one finite".to_owned(),
         ));
     }
-    check_space("exp_iht", dim)?;
-    check_start("exp_iht", dim, v)?;
+    check_space("propagate", dim)?;
+    check_start("propagate", dim, v)?;
     if !opts.tolerance.is_finite() || opts.tolerance <= 0.0 {
         return Err(Error::InvalidInput(format!(
-            "exp_iht: the tolerance must be finite and positive, got {}",
+            "propagate: the tolerance must be finite and positive, got {}",
             opts.tolerance
         )));
     }
@@ -329,8 +329,10 @@ mod tests {
     use fir::linalg::DenseMat;
     use fir::rng::{Rng, Xorshift64};
 
+    use crate::krylov::certificate::PIECES;
+
     use crate::dense::eigh;
-    use crate::krylov::certificate::{PIECES, by_energy};
+    use crate::krylov::certificate::by_energy;
     use crate::testing::{hermitian, product_by};
 
     /// `e^{-i A t} b` by the dense spectral decomposition.
@@ -444,8 +446,8 @@ mod tests {
         let a = hermitian(60, false, &mut rng);
         let v = start(60, &mut rng);
         let times = [0.05, 0.1, 0.2];
-        let out =
-            exp_iht(60, product_by(&a), &v, &times, &PropagatorOpts::default()).expect("certified");
+        let out = propagate(60, product_by(&a), &v, &times, &PropagatorOpts::default())
+            .expect("certified");
         assert_eq!(out.vectors.len(), 3);
         for (k, &t) in times.iter().enumerate() {
             let miss = deviation(&a, &v, t, &out.vectors[k]);
@@ -467,7 +469,7 @@ mod tests {
         let v: Vec<Complex> = (0..40)
             .map(|_| Complex::from(rng.next_f64() - 0.5))
             .collect();
-        let forward = exp_iht(
+        let forward = propagate(
             40,
             product_by(&a),
             &v,
@@ -475,7 +477,7 @@ mod tests {
             &PropagatorOpts::default(),
         )
         .expect("certified");
-        let backward = exp_iht(
+        let backward = propagate(
             40,
             product_by(&a),
             &v,
@@ -517,7 +519,7 @@ mod tests {
             tolerance: 1e-10,
             ..PropagatorOpts::default()
         };
-        let out = exp_iht(200, product_by(&a), &v, &[3.0], &opts).expect("certified");
+        let out = propagate(200, product_by(&a), &v, &[3.0], &opts).expect("certified");
         let miss = deviation(&a, &v, 3.0, &out.vectors[0]);
         assert!(
             miss <= 1e-11,
@@ -526,7 +528,7 @@ mod tests {
         );
         assert!(out.iterations >= 32, "{} vectors", out.iterations);
         assert!(matches!(
-            exp_iht(200, product_by(&a), &v, &[3.0], &PropagatorOpts::default()),
+            propagate(200, product_by(&a), &v, &[3.0], &PropagatorOpts::default()),
             Err(Error::NotConverged { .. })
         ));
     }
@@ -547,7 +549,7 @@ mod tests {
             tolerance: 1e-8,
             ..PropagatorOpts::default()
         };
-        let out = exp_iht(200, product_by(&a), &v, &[3.0], &loose).expect("certified");
+        let out = propagate(200, product_by(&a), &v, &[3.0], &loose).expect("certified");
         assert_eq!(out.iterations, 128);
         let miss = deviation(&a, &v, 3.0, &out.vectors[0]);
         assert!(
@@ -560,7 +562,7 @@ mod tests {
             ..PropagatorOpts::default()
         };
         assert!(matches!(
-            exp_iht(200, product_by(&a), &v, &[3.0], &strict),
+            propagate(200, product_by(&a), &v, &[3.0], &strict),
             Err(Error::NotConverged {
                 iterations: 200,
                 residual
@@ -586,7 +588,7 @@ mod tests {
         );
         assert!(one.defect() > 0.1, "the bound is {:e}", one.defect());
         assert!(matches!(
-            exp_iht(
+            propagate(
                 40,
                 product_by(&a),
                 &v,
@@ -602,7 +604,7 @@ mod tests {
             }) if residual > 0.1
         ));
         assert!(matches!(
-            exp_iht(
+            propagate(
                 40,
                 product_by(&a),
                 &v,
@@ -651,7 +653,7 @@ mod tests {
         }
         // the public entry at the default tolerance refuses the input
         assert!(matches!(
-            exp_iht(60, product_by(&a), &v, &times, &PropagatorOpts::default()),
+            propagate(60, product_by(&a), &v, &times, &PropagatorOpts::default()),
             Err(Error::NotConverged { .. })
         ));
     }
@@ -691,7 +693,7 @@ mod tests {
             krylov: 16,
             ..PropagatorOpts::default()
         };
-        let out = exp_iht(40, product_by(&a), &v, &[0.05], &opts).expect("certified");
+        let out = propagate(40, product_by(&a), &v, &[0.05], &opts).expect("certified");
         let miss = deviation(&a, &v, 0.05, &out.vectors[0]);
         assert!(
             miss <= out.defect,
@@ -770,7 +772,7 @@ mod tests {
             ..PropagatorOpts::default()
         };
         assert!(matches!(
-            exp_iht(2, matvec, &v, &[320.0], &opts),
+            propagate(2, matvec, &v, &[320.0], &opts),
             Err(Error::NotConverged { iterations: 1, .. })
         ));
         let found = attempt(2, &matvec, &v, &[320.0], 1).expect("the attempt");
@@ -795,19 +797,23 @@ mod tests {
             }
         };
         // no time, a time that is not finite
-        assert!(refused(exp_iht(4, &matvec, &v, &[], &opts)).starts_with("exp_iht:"));
-        assert!(refused(exp_iht(4, &matvec, &v, &[0.5, f64::NAN], &opts)).starts_with("exp_iht:"));
-        assert!(refused(exp_iht(4, &matvec, &v, &[f64::INFINITY], &opts)).starts_with("exp_iht:"));
+        assert!(refused(propagate(4, &matvec, &v, &[], &opts)).starts_with("propagate:"));
+        assert!(
+            refused(propagate(4, &matvec, &v, &[0.5, f64::NAN], &opts)).starts_with("propagate:")
+        );
+        assert!(
+            refused(propagate(4, &matvec, &v, &[f64::INFINITY], &opts)).starts_with("propagate:")
+        );
         // the zero vector, one of another length
         assert!(
-            refused(exp_iht(4, &matvec, &[Complex::ZERO; 4], &[0.5], &opts))
-                .starts_with("exp_iht:")
+            refused(propagate(4, &matvec, &[Complex::ZERO; 4], &[0.5], &opts))
+                .starts_with("propagate:")
         );
-        assert!(refused(exp_iht(4, &matvec, &v[..3], &[0.5], &opts)).starts_with("exp_iht:"));
+        assert!(refused(propagate(4, &matvec, &v[..3], &[0.5], &opts)).starts_with("propagate:"));
         // the tolerance: zero, negative, infinite, not a number
         for tolerance in [0.0, -1e-12, f64::INFINITY, f64::NAN] {
             let bad = PropagatorOpts { tolerance, ..opts };
-            assert!(refused(exp_iht(4, &matvec, &v, &[0.5], &bad)).starts_with("exp_iht:"));
+            assert!(refused(propagate(4, &matvec, &v, &[0.5], &bad)).starts_with("propagate:"));
         }
         // the budget: one output and the four vectors of the work, with
         // the coordinates of the output on four eigenvectors
@@ -817,7 +823,7 @@ mod tests {
             ..opts
         };
         assert!(matches!(
-            exp_iht(4, &matvec, &v, &[0.5], &tight),
+            propagate(4, &matvec, &v, &[0.5], &tight),
             Err(Error::CapacityExceeded {
                 requested,
                 limit
@@ -827,6 +833,6 @@ mod tests {
             budget: needed,
             ..opts
         };
-        assert!(exp_iht(4, &matvec, &v, &[0.5], &exact).is_ok());
+        assert!(propagate(4, &matvec, &v, &[0.5], &exact).is_ok());
     }
 }

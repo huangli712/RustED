@@ -59,7 +59,7 @@ pub struct TwoTimeEvolution {
     pub capped: bool,
 
     /// The largest difference of the norm of a propagated vector from
-    /// that of its start over the steps, the diagnostic of `exp_iht`.
+    /// that of its start over the steps, the diagnostic of `propagate`.
     pub norm_error: f64,
 }
 
@@ -128,7 +128,7 @@ impl TwoTimeEvolution {
 /// every recorded `m` and every distinct `y` the image `y|psi_m^s>` is
 /// propagated from `t_m` on and carried back by `x` at every recorded
 /// `n`, to be read against `|psi_n^s>`. The operators are never formed
-/// and every step of a propagation is `exp_iht` on its block, certified
+/// and every step of a propagation is `propagate` on its block, certified
 /// to `opts.tolerance`; the cost is one propagation per pair of times and
 /// per distinct `y`. `OperatorEvolution` stores the operators instead and answers any
 /// pair of times at once, the path of a small space; this is the one of a
@@ -150,7 +150,7 @@ impl TwoTimeEvolution {
 /// the initial ensemble, jumps, history, results, step operators and
 /// workspaces do not fit `opts.budget`; the errors of thermal preparation,
 /// `diagonalize_thermal`, `Action::on_block_within`, `BlockTransition::apply`
-/// and `exp_iht`.
+/// and `propagate`.
 #[allow(clippy::too_many_arguments)]
 pub fn evolve_two_time(
     space: &Space,

@@ -21,7 +21,7 @@ pub(crate) use shards::{Kept, ShardLabels, ShardView};
 pub(crate) use admission::admit_samples;
 pub(crate) use jackknife::{stratified, stratum_totals};
 pub(crate) use schedule::over;
-pub(crate) use shards::{distinct, splice};
+pub(crate) use shards::{check_distinct, splice};
 pub(crate) use starts::{
     gaussian_or_basis_start, gaussian_start, start_count, uniform_or_basis_start,
 };

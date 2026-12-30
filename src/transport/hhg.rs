@@ -15,7 +15,7 @@ use crate::krylov::PropagatorOpts;
 use crate::models::{Hopping, Lattice};
 use crate::realtime::Pulse;
 
-use crate::krylov::exp_iht;
+use crate::krylov::propagate;
 use crate::models::hubbard_peierls;
 use crate::realtime::{block_observable, check_state, expectation_on};
 use crate::spectral::check_frequencies;
@@ -73,7 +73,7 @@ pub struct HhgOpts {
 /// The step `k` of the width `opts.dt` is driven by the Peierls
 /// Hamiltonian of the vector potential at the midpoint of the step,
 /// `(k + 1/2) dt`, the state going from one end of a step to the other by
-/// `exp_iht` with at most `opts.krylov` vectors. At the end `t_k = k dt`
+/// `propagate` with at most `opts.krylov` vectors. At the end `t_k = k dt`
 /// of a step, the first record being the instant `0`, the current
 /// operator `J_axis = dH / dA` is taken at `A(t_k)` and its expectation
 /// value on the state of that instant is recorded, `opts.nt + 1` values.
@@ -96,7 +96,7 @@ pub struct HhgOpts {
 /// than the one of the lattice; the errors of `hubbard_peierls` and
 /// `current_at` for the lattice, the `u` and the `axis`; the errors of
 /// `Action::on_block` for the Hamiltonians and the currents, and those
-/// of `exp_iht`, among them `Error::NotConverged` when a step is not
+/// of `propagate`, among them `Error::NotConverged` when a step is not
 /// certified.
 #[allow(clippy::too_many_arguments)]
 pub fn hhg(
@@ -166,7 +166,7 @@ pub fn hhg(
             opts.pulse.vector_potential(mid),
         )?;
         let action = Action::on_block(space, &model.hamiltonian, basis, true)?;
-        let step = exp_iht(
+        let step = propagate(
             state.len(),
             |x| action.apply(x),
             &state,
