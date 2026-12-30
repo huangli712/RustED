@@ -12,8 +12,6 @@ use crate::lineshape::Broadening;
 use crate::operators::Expr;
 use crate::thermal::ThermalState;
 
-use crate::lineshape::profile;
-
 /// One line of a spectrum: its position on the energy axis and its
 /// integrated intensity.
 #[derive(Clone, Copy, Debug)]
@@ -87,7 +85,7 @@ pub(super) fn broaden(
             lines
                 .iter()
                 .zip(&shapes)
-                .map(|(line, &shape)| line.intensity * profile(shape, omega - line.position))
+                .map(|(line, &shape)| line.intensity * shape.profile(omega - line.position))
                 .sum()
         })
         .collect()

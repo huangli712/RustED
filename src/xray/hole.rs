@@ -19,7 +19,7 @@ use crate::operators::Expr;
 use crate::sparse::CsrExt;
 use crate::thermal::ThermalState;
 
-use crate::krylov::{measure, resolvent};
+use crate::krylov::{resolvent, spectral_measure};
 
 /// A one-core-hole block on the Lanczos path: a Fock block, its product
 /// sparse.
@@ -268,7 +268,7 @@ impl<'a> CoreHolePath<'a> {
                 continue;
             }
             let product = |x: &[Complex]| Ok(hole.product.mat_vec(x));
-            let (theta, weights) = measure(b.len(), product, &b, shifts, &self.lanczos)?;
+            let (theta, weights) = spectral_measure(b.len(), product, &b, shifts, &self.lanczos)?;
             out.extend(theta.into_iter().zip(weights));
         }
         Ok(out)

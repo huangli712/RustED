@@ -1050,7 +1050,7 @@ mod tests {
             Some(x),
         )
         .remove(0);
-        let (lz, _, _) = angular_momentum(2);
+        let lz = &angular_momentum(2).z;
         for a in 0..5 {
             for b in 0..5 {
                 for spin in 0..2 {
@@ -1253,7 +1253,8 @@ mod tests {
         }
         h = h
             + Expr::from_terms(terms)
-            + Expr::from_one_body(&space, &core, &spin_orbit(1, 0.6)).expect("the spin orbit");
+            + Expr::from_one_body(&space, &core, &spin_orbit(1, 0.6).expect("zeta"))
+                .expect("the spin orbit");
         let transition = Transition {
             core,
             valence,

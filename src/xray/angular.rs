@@ -12,6 +12,7 @@ use fir::complex::Complex;
 
 use fir::geometry::cross_complex;
 
+use crate::atomic::AngularMomentum;
 use crate::operators::{Elem, Expr, Term};
 use crate::xray::transition::{Transition, TransitionKind};
 
@@ -130,7 +131,11 @@ fn octupole(
 /// matrices, the radial elements `radial_l` of `L` and `radial_s` of
 /// `2 S`.
 fn magnetic(l: usize, n: [Complex; 3], radial_l: f64, radial_s: f64) -> Vec<Vec<Complex>> {
-    let (lz, ladd, lminus) = angular_momentum(l);
+    let AngularMomentum {
+        z: lz,
+        plus: ladd,
+        minus: lminus,
+    } = angular_momentum(l);
     let two_i = Complex::new(0.0, 2.0);
     let mut rows = Vec::new();
     for a in 0..lz.nrows() {

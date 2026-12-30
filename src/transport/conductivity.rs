@@ -26,12 +26,11 @@ use crate::transport::optical::{ConductivityOpts, DrudeSums, OpticalConductivity
 
 use crate::budget::EIGH_COPIES;
 
-use crate::assembly::leaking;
+use crate::assembly::leaks;
 use crate::blocks::check_blocks;
 use crate::budget::{dense, uncountable};
 use crate::diagonalization::{diagonalize_lowest, diagonalize_thermal};
-use crate::krylov::{admitted, check_krylov, tridiagonalize_deflated};
-use crate::lineshape::profile;
+use crate::krylov::{check_krylov, peak_within, tridiagonalize_deflated};
 use crate::spectral::{check_beta, check_frequencies};
 
 const CALLER: &str = "conductivity";
@@ -155,7 +154,7 @@ impl OpticalBlock<'_> {
         // Admit the Krylov basis and dense problem before building them.
         let dim = self.block.basis.len();
         let krylov = self.opts.krylov.min(dim);
-        let peak = admitted(
+        let peak = peak_within(
             self.opts.budget,
             self.limits.total,
             &[(krylov, dim)],
@@ -325,7 +324,7 @@ fn current_scale(current: &Action<'_>) -> Result<f64, Error> {
 
 /// The Lorentzian sum of the regular lines, in sorted order.
 fn regular(omega: &[f64], lines: &[(f64, f64)], broadening: f64) -> Vec<f64> {
-    let lorentz = |x: f64| profile(Broadening::Lorentzian(broadening), x);
+    let lorentz = |x: f64| Broadening::Lorentzian(broadening).profile(x);
     omega
         .iter()
         .map(|&omega| {
@@ -445,7 +444,7 @@ fn kept_states(
 ///
 /// Returns `Error::InvalidInput` for an operator that maps the block outside
 /// itself or that is not Hermitian on it within the tolerance, and the other
-/// errors of `assembly::leaking` and of `Action::on_block_within`.
+/// errors of `assembly::leaks` and of `Action::on_block_within`.
 fn on_block<'a>(
     space: &'a Space,
     basis: &'a BlockBasis,
@@ -454,7 +453,7 @@ fn on_block<'a>(
     b: usize,
     allowances: (usize, usize),
 ) -> Result<Action<'a>, Error> {
-    if leaking(space, basis.sector(), from_ref(expr))? != 0 {
+    if leaks(space, basis.sector(), from_ref(expr))? != 0 {
         return Err(Error::InvalidInput(format!(
             "{CALLER}: the {what} operator maps the block {b} outside itself"
         )));

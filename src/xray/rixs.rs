@@ -23,7 +23,6 @@ use crate::xray::hole::CoreHolePath;
 use crate::xray::transient::TransientState;
 
 use crate::blocks::check_blocks;
-use crate::lineshape::profile;
 use crate::xray::transient::coherence;
 use crate::xray::validation::{check_common, check_grid};
 
@@ -300,7 +299,7 @@ fn accumulate(
     let strength = population * scattered.abs_sqr();
     let shape = opts.width.at(opts.broadening, loss);
     for (j, &ell) in opts.loss.iter().enumerate() {
-        intensity[i][j] += strength * profile(shape, ell - loss);
+        intensity[i][j] += strength * shape.profile(ell - loss);
     }
 }
 
@@ -408,7 +407,7 @@ pub fn rixs_transient(
                             let loss = final_energy - block.evals[m];
                             let shape = opts.width.at(opts.broadening, loss);
                             if keeps(opts, loss) {
-                                paths.push(c.scale(profile(shape, ell - loss).sqrt()));
+                                paths.push(c.scale(shape.profile(ell - loss).sqrt()));
                             } else {
                                 paths.push(Complex::ZERO);
                             }
@@ -879,7 +878,7 @@ mod tests {
             };
             let found =
                 rixs_transient(&rho, &model.hole, &model.d, &d_out, &opts).expect("rixs_transient");
-            let g = |x: f64| Complex::from(profile(opts.broadening, x).sqrt());
+            let g = |x: f64| Complex::from(opts.broadening.profile(x).sqrt());
             for (i, &omega) in opts.omega_in.iter().enumerate() {
                 for (j, &ell) in opts.loss.iter().enumerate() {
                     let mut expected = Complex::ZERO;

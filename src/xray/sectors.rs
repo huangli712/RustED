@@ -15,7 +15,7 @@ use crate::hilbert::{FactorId, Sector, Space, State};
 use crate::operators::Expr;
 use crate::xray::Transition;
 
-use crate::assembly::leaking;
+use crate::assembly::leaks;
 use crate::xray::transition::check_modes;
 
 /// The sectors of an X-ray spectroscopy calculation: those without a
@@ -71,7 +71,7 @@ pub fn spectroscopy_sectors(
     let mut groups: Vec<(&[FactorId], usize)> = valence_occupations.to_vec();
     groups.push((transition.core.as_slice(), transition.core.len()));
     let initial = Sector::from_occupations(space, &groups)?;
-    let left = leaking(space, &initial, from_ref(h_initial))?;
+    let left = leaks(space, &initial, from_ref(h_initial))?;
     if left != 0 {
         return Err(Error::InvalidInput(format!(
             "spectroscopy_sectors: h_initial leaves the sector without a core hole, {left} pairs"
@@ -106,7 +106,7 @@ pub fn spectroscopy_sectors(
     union.sort_unstable();
     union.dedup();
     let union = Sector::from_sorted(space, union);
-    let left = leaking(space, &union, from_ref(h_hole))?;
+    let left = leaks(space, &union, from_ref(h_hole))?;
     if left != 0 {
         return Err(Error::InvalidInput(format!(
             "spectroscopy_sectors: h_hole leaves the sectors with one core hole, {left} pairs"

@@ -25,7 +25,6 @@ use crate::xray::hole::CoreHolePath;
 use crate::xray::transient::TransientState;
 
 use crate::blocks::check_blocks;
-use crate::lineshape::profile;
 use crate::xray::lines::{broaden, thermal_lines};
 use crate::xray::transient::coherence;
 use crate::xray::validation::{check_common, check_grid};
@@ -159,11 +158,8 @@ pub fn xas_lanczos(
     // imaginary part of the shifts; a Gaussian or a Voigt profile from
     // the lines of the Ritz states of the bases certified at the scale
     // of the line, the narrower of its two widths
-    let (scale, by_lines) = match opts.broadening {
-        Broadening::Lorentzian(gamma) => (gamma, false),
-        Broadening::Gaussian(sigma) => (sigma, true),
-        Broadening::Voigt { sigma, gamma } => (sigma.min(gamma), true),
-    };
+    let scale = opts.broadening.narrowest();
+    let by_lines = opts.broadening.lorentzian().is_none();
     for (p, block) in first.blocks().iter().enumerate() {
         let absorption = path.absorption(d, &block.basis)?;
         for (m, &weight) in initial.weights(p).iter().enumerate() {
@@ -180,7 +176,9 @@ pub fn xas_lanczos(
                     for (x, &omega) in intensity.iter_mut().zip(&opts.omega) {
                         *x += population
                             * mass
-                            * profile(opts.broadening, omega - (theta - energy + opts.edge));
+                            * opts
+                                .broadening
+                                .profile(omega - (theta - energy + opts.edge));
                     }
                 }
             } else {
@@ -189,9 +187,11 @@ pub fn xas_lanczos(
                 let half_widths: Vec<f64> = opts
                     .omega
                     .iter()
-                    .map(|&omega| match opts.width.at(opts.broadening, omega) {
-                        Broadening::Lorentzian(gamma) => gamma,
-                        _ => scale,
+                    .map(|&omega| {
+                        opts.width
+                            .at(opts.broadening, omega)
+                            .lorentzian()
+                            .unwrap_or(scale)
                     })
                     .collect();
                 let shifts = path.shifts_at(&opts.omega, energy, &half_widths);
@@ -237,7 +237,7 @@ pub fn xas_transient(
 ) -> Result<SpectralCurve, Error> {
     check_grid(&opts.omega, "energies")?;
     check_common(opts.edge, opts.cutoff, opts.broadening)?;
-    let Broadening::Lorentzian(gamma) = opts.broadening else {
+    let Some(gamma) = opts.broadening.lorentzian() else {
         return Err(Error::InvalidInput(
             "xas_transient: the transient spectrum broadens Lorentzian, the amplitude carries the resolvent at the complex energy"
                 .to_owned(),
@@ -315,7 +315,6 @@ mod tests {
     use crate::atomic::spin_orbit;
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
-    use crate::lineshape::profile;
     use crate::testing::{
         absorption, agree_within_peak, blocks, coherent_levels, diagonal, excitation, fermions,
         number_operator, pair, random, slices_agree,
@@ -350,7 +349,8 @@ mod tests {
         )
         .expect("coulomb");
         let h = coulomb
-            + Expr::from_one_body(&space, &valence, &spin_orbit(1, zeta)).expect("spin orbit")
+            + Expr::from_one_body(&space, &valence, &spin_orbit(1, zeta).expect("zeta"))
+                .expect("spin orbit")
             + number_operator(-5.0, 6)
             + number_operator(-5.0, 7);
         let transition = Transition {
@@ -679,7 +679,7 @@ mod tests {
                     found
                         .iter()
                         .map(|line| {
-                            line.intensity * profile(Broadening::Lorentzian(0.2), w - line.position)
+                            line.intensity * Broadening::Lorentzian(0.2).profile(w - line.position)
                         })
                         .sum()
                 })

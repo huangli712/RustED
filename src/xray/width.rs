@@ -65,7 +65,7 @@ impl LineWidth {
 /// positive half widths. It goes with the Lorentzian alone.
 fn check_table(table: &[(f64, f64)], broadening: Broadening) -> Result<(), Error> {
     let refuse = |what: &str| Error::InvalidInput(format!("the table of the widths {what}"));
-    if !matches!(broadening, Broadening::Lorentzian(_)) {
+    if broadening.lorentzian().is_none() {
         return Err(refuse("goes with the Lorentzian broadening alone"));
     }
     if table.is_empty() {

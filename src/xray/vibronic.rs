@@ -186,7 +186,6 @@ mod tests {
 
     use crate::atomic::spin_orbit;
     use crate::diagonalization::diagonalize;
-    use crate::lineshape::profile;
     use crate::testing::number_operator;
     use crate::xray::lines::thermal_lines;
     use crate::xray::xas;
@@ -259,7 +258,8 @@ mod tests {
             &ids,
         )
         .expect("coulomb")
-            + Expr::from_one_body(space, &ids, &spin_orbit(1, zeta)).expect("spin orbit")
+            + Expr::from_one_body(space, &ids, &spin_orbit(1, zeta).expect("zeta"))
+                .expect("spin orbit")
             + number_operator(-5.0, 6)
             + number_operator(-5.0, 7);
         (h, excitation(0, 6) + excitation(1, 7))
@@ -570,7 +570,7 @@ mod tests {
                     })
                     .map(|(at, weight)| {
                         let shape = opts.width.at(opts.broadening, at);
-                        weight * profile(shape, omega - at)
+                        weight * shape.profile(omega - at)
                     })
                     .sum()
             })
