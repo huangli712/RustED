@@ -22,6 +22,10 @@ use crate::correlation::triangle::NORMAL;
 use crate::correlation::chains::check_modes;
 use crate::correlation::triangle::{triangle, weighted};
 
+/// The modes of `c^dag_1`, `c_2`, `c^dag_3` and `c_4` of a three-point
+/// susceptibility, in the order of the definition of `ThreePoint`.
+pub type ThreePointModes = (FactorId, FactorId, FactorId, FactorId);
+
 /// A channel of the three-point susceptibility.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThreePointChannel {
@@ -37,10 +41,6 @@ pub enum ThreePointChannel {
     /// just after the time zero and `c_2` at it.
     CrossedPh,
 }
-
-/// The modes of `c^dag_1`, `c_2`, `c^dag_3` and `c_4` of a three-point
-/// susceptibility, in the order of the definition of `ThreePoint`.
-pub type ThreePointModes = (FactorId, FactorId, FactorId, FactorId);
 
 /// The settings of a three-point susceptibility.
 #[derive(Clone, Debug)]
@@ -62,19 +62,6 @@ impl ThreePointOpts {
             budget: DENSE_BUDGET,
         }
     }
-}
-
-/// One region of the square of the two times: `tau_1 > tau_2`, or the
-/// other way.
-#[derive(Clone, Debug)]
-struct Region {
-    /// The chains of the operators by decreasing time, with the sign of
-    /// the region.
-    chains: Vec<Chain>,
-
-    /// Whether the operator at `tau_1` is the latest one; the one at
-    /// `tau_2` is it otherwise.
-    latest_is_first: bool,
 }
 
 /// A three-point susceptibility on a thermal state:
@@ -160,6 +147,19 @@ impl ThreePoint {
             })
             .collect()
     }
+}
+
+/// One region of the square of the two times: `tau_1 > tau_2`, or the
+/// other way.
+#[derive(Clone, Debug)]
+struct Region {
+    /// The chains of the operators by decreasing time, with the sign of
+    /// the region.
+    chains: Vec<Chain>,
+
+    /// Whether the operator at `tau_1` is the latest one; the one at
+    /// `tau_2` is it otherwise.
+    latest_is_first: bool,
 }
 
 /// The operators of a channel and the two signs of its definition.
@@ -275,15 +275,8 @@ mod tests {
     use crate::hilbert::{Factor, Sector, Space, Spin};
 
     use crate::diagonalization::diagonalize;
-    use crate::testing::{atom, gauss, hubbard, thermal};
 
-    /// The Hubbard atom `U n_up n_down - mu (n_up + n_down)`, the mode
-    /// 0 being up and the mode 1 down: its thermal state at the inverse
-    /// temperature `beta`.
-    fn atom_state(u: f64, mu: f64, beta: f64) -> ThermalState {
-        let (space, h, _, _) = atom(u, mu);
-        thermal(&h, &space, beta)
-    }
+    use crate::testing::{atom, gauss, hubbard, thermal};
 
     /// The modes of the atom with the operators
     /// `(c^dag_up, c_up, c^dag_down, c_down)`.
@@ -293,6 +286,14 @@ mod tests {
         FactorId::new(1),
         FactorId::new(1),
     );
+
+    /// The Hubbard atom `U n_up n_down - mu (n_up + n_down)`, the mode
+    /// 0 being up and the mode 1 down: its thermal state at the inverse
+    /// temperature `beta`.
+    fn atom_state(u: f64, mu: f64, beta: f64) -> ThermalState {
+        let (space, h, _, _) = atom(u, mu);
+        thermal(&h, &space, beta)
+    }
 
     /// The Matsubara pairs `-2..=2` of both indices.
     fn pairs() -> Vec<(i64, i64)> {
@@ -414,6 +415,68 @@ mod tests {
                 assert!(chi.imfreq(&[]).expect("empty").is_empty());
             }
         }
+    }
+
+    /// A mode outside the space, a boson and a budget too small are
+    /// rejected.
+    #[test]
+    fn invalid_requests_are_rejected() {
+        let beta = 7.0;
+        let state = atom_state(1.3, 0.5, beta);
+        let outside = (
+            FactorId::new(0),
+            FactorId::new(0),
+            FactorId::new(1),
+            FactorId::new(7),
+        );
+        let found = three_point(&state, ThreePointChannel::Pp, &ThreePointOpts::new(outside));
+        assert!(matches!(found, Err(Error::InvalidInput(_))));
+
+        let space = Space::new(vec![
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Up,
+            },
+            Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Down,
+            },
+            Factor::Boson {
+                site: 0,
+                orbital: 0,
+                n_max: 1,
+            },
+        ])
+        .expect("Space::new");
+        let h = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(2))]);
+        let blocks = [
+            BlockBasis::Fock(Sector::fermion_parity(&space, true).expect("even")),
+            BlockBasis::Fock(Sector::fermion_parity(&space, false).expect("odd")),
+        ];
+        let diag =
+            diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("diagonalize");
+        let state = ThermalState::new(diag, beta).expect("thermal state");
+        let boson = (
+            FactorId::new(0),
+            FactorId::new(0),
+            FactorId::new(1),
+            FactorId::new(2),
+        );
+        let found = three_point(&state, ThreePointChannel::Pp, &ThreePointOpts::new(boson));
+        assert!(matches!(found, Err(Error::InvalidInput(_))));
+
+        let state = atom_state(1.3, 0.5, beta);
+        let opts = ThreePointOpts {
+            modes: ATOM,
+            budget: 1,
+        };
+        let found = three_point(&state, ThreePointChannel::Ph, &opts);
+        assert!(
+            matches!(found, Err(Error::CapacityExceeded { requested, limit }) if requested > limit),
+            "{found:?}"
+        );
     }
 
     /// For two free zero-energy levels the particle-particle triangles
@@ -634,68 +697,6 @@ mod tests {
                 "the pair {index:?}: {x:?} vs {y:?}"
             );
         }
-    }
-
-    /// A mode outside the space, a boson and a budget too small are
-    /// rejected.
-    #[test]
-    fn invalid_requests_are_rejected() {
-        let beta = 7.0;
-        let state = atom_state(1.3, 0.5, beta);
-        let outside = (
-            FactorId::new(0),
-            FactorId::new(0),
-            FactorId::new(1),
-            FactorId::new(7),
-        );
-        let found = three_point(&state, ThreePointChannel::Pp, &ThreePointOpts::new(outside));
-        assert!(matches!(found, Err(Error::InvalidInput(_))));
-
-        let space = Space::new(vec![
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Up,
-            },
-            Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Down,
-            },
-            Factor::Boson {
-                site: 0,
-                orbital: 0,
-                n_max: 1,
-            },
-        ])
-        .expect("Space::new");
-        let h = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(2))]);
-        let blocks = [
-            BlockBasis::Fock(Sector::fermion_parity(&space, true).expect("even")),
-            BlockBasis::Fock(Sector::fermion_parity(&space, false).expect("odd")),
-        ];
-        let diag =
-            diagonalize(&h, &space, &blocks, &DiagonalizationOpts::default()).expect("diagonalize");
-        let state = ThermalState::new(diag, beta).expect("thermal state");
-        let boson = (
-            FactorId::new(0),
-            FactorId::new(0),
-            FactorId::new(1),
-            FactorId::new(2),
-        );
-        let found = three_point(&state, ThreePointChannel::Pp, &ThreePointOpts::new(boson));
-        assert!(matches!(found, Err(Error::InvalidInput(_))));
-
-        let state = atom_state(1.3, 0.5, beta);
-        let opts = ThreePointOpts {
-            modes: ATOM,
-            budget: 1,
-        };
-        let found = three_point(&state, ThreePointChannel::Ph, &opts);
-        assert!(
-            matches!(found, Err(Error::CapacityExceeded { requested, limit }) if requested > limit),
-            "{found:?}"
-        );
     }
 
     /// On a truncated dimer the three-point function is the Fourier

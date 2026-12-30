@@ -372,6 +372,7 @@ mod tests {
     use crate::greens::lehmann_single;
     use crate::models::hubbard_chain;
     use crate::operators::constant;
+
     use crate::testing::{atom, c, cd, hubbard, ordered_diagonal, thermal};
 
     /// The occupation of the mode.
@@ -415,6 +416,18 @@ mod tests {
         sum.scale(1.0 / state.shifted_partition_function())
     }
 
+    /// A finite positive beta is not enough if the frequency overflows.
+    #[test]
+    fn both_statistics_reject_overflowing_frequencies() {
+        let (space, h) = hubbard(1, 0.0, 1.0, 0.5);
+        let state = thermal(&h, &space, f64::MIN_POSITIVE);
+        for ops in [[c(0), cd(0)], [n(0), n(0)]] {
+            let function = MultiTime::new(&state, &ops, &MultiTimeOpts::default()).expect("multi");
+            assert!(function.imfreq(&[0]).expect("lowest")[0].is_finite());
+            assert!(matches!(function.imfreq(&[1]), Err(Error::InvalidInput(_))));
+        }
+    }
+
     /// With one time the function is the negative of the single-particle
     /// Green's function of `SingleParticleGreen`, and its jump across the time zero
     /// is the thermal anticommutator.
@@ -453,74 +466,6 @@ mod tests {
             let found = found[0] + found[1];
             let expected = lehmann.anticommutator(x, y).expect("anticommutator");
             assert!((found - expected).abs() < 1e-13, "the jump, ({a}, {b})");
-        }
-    }
-
-    /// A finite positive beta is not enough if the frequency overflows.
-    #[test]
-    fn both_statistics_reject_overflowing_frequencies() {
-        let (space, h) = hubbard(1, 0.0, 1.0, 0.5);
-        let state = thermal(&h, &space, f64::MIN_POSITIVE);
-        for ops in [[c(0), cd(0)], [n(0), n(0)]] {
-            let function = MultiTime::new(&state, &ops, &MultiTimeOpts::default()).expect("multi");
-            assert!(function.imfreq(&[0]).expect("lowest")[0].is_finite());
-            assert!(matches!(function.imfreq(&[1]), Err(Error::InvalidInput(_))));
-        }
-    }
-
-    /// At a low temperature the exponential of the rate times `beta`
-    /// overflows while the weight of the origin underflows: the chain
-    /// `|1> -> |0> -> |1>` of a lone mode of `800` at `beta = 1`, with
-    /// `c` at the time zero and `c^dag` at the time, starts at the
-    /// weight `e^{-800}`, zero, and its rate `+800` overflows the
-    /// exponential. Their product is the Boltzmann factor of the empty
-    /// level: the transform is `-1 / (level + i w_n)`, the value of the
-    /// lone mode at any temperature, and no `NaN`; close to the time
-    /// `beta` the chain weighs that factor again.
-    #[test]
-    fn the_matsubara_transform_stays_finite_at_a_low_temperature() {
-        let (beta, ns) = (1.0_f64, [-3i64, -1, 0, 2, 5]);
-        // the weight of the level `800` underflows and its rate
-        // overflows the exponential
-        assert!((-(800.0 * beta)).exp() == 0.0 && (800.0 * beta).exp().is_infinite());
-        for level in [3.0, 800.0] {
-            let space = Space::new(vec![Factor::Fermion {
-                site: 0,
-                orbital: 0,
-                spin: Spin::Up,
-            }])
-            .expect("space");
-            let h = n(0).scale(Complex::from(level));
-            let state = thermal(&h, &space, beta);
-            // the chain of the occupied level, the only one: `c`
-            // annihilates the empty level
-            let function =
-                MultiTime::new(&state, &[cd(0), c(0)], &MultiTimeOpts::default()).expect("multi");
-            assert_eq!(
-                function.chains(),
-                1,
-                "the chain of the occupied level alone"
-            );
-
-            let found = function.imfreq(&ns).expect("matsubara");
-            for (&n, &z) in ns.iter().zip(&found) {
-                let expected = -Complex::ONE / Complex::new(level, iomega(beta, n));
-                assert!(
-                    (z - expected).abs() < 1e-13,
-                    "level {level}, n {n}: {z} vs {expected}"
-                );
-            }
-
-            // `G(tau) = e^{-level (beta - tau)} / Z`
-            let t = beta - 1e-3;
-            let found = function.tau(&[&[t]]).expect("tau");
-            let expected =
-                Complex::from((-level * (beta - t)).exp() / state.shifted_partition_function());
-            assert!(
-                (found[0] - expected).abs() < 1e-12,
-                "level {level}: {} vs {expected}",
-                found[0]
-            );
         }
     }
 
@@ -727,6 +672,253 @@ mod tests {
                 assert!((*value - expected).abs() < 1e-13, "{times:?}");
             }
             assert_eq!(defined, expected_defined);
+        }
+    }
+
+    /// At a low temperature the exponential of the rate times `beta`
+    /// overflows while the weight of the origin underflows: the chain
+    /// `|1> -> |0> -> |1>` of a lone mode of `800` at `beta = 1`, with
+    /// `c` at the time zero and `c^dag` at the time, starts at the
+    /// weight `e^{-800}`, zero, and its rate `+800` overflows the
+    /// exponential. Their product is the Boltzmann factor of the empty
+    /// level: the transform is `-1 / (level + i w_n)`, the value of the
+    /// lone mode at any temperature, and no `NaN`; close to the time
+    /// `beta` the chain weighs that factor again.
+    #[test]
+    fn the_matsubara_transform_stays_finite_at_a_low_temperature() {
+        let (beta, ns) = (1.0_f64, [-3i64, -1, 0, 2, 5]);
+        // the weight of the level `800` underflows and its rate
+        // overflows the exponential
+        assert!((-(800.0 * beta)).exp() == 0.0 && (800.0 * beta).exp().is_infinite());
+        for level in [3.0, 800.0] {
+            let space = Space::new(vec![Factor::Fermion {
+                site: 0,
+                orbital: 0,
+                spin: Spin::Up,
+            }])
+            .expect("space");
+            let h = n(0).scale(Complex::from(level));
+            let state = thermal(&h, &space, beta);
+            // the chain of the occupied level, the only one: `c`
+            // annihilates the empty level
+            let function =
+                MultiTime::new(&state, &[cd(0), c(0)], &MultiTimeOpts::default()).expect("multi");
+            assert_eq!(
+                function.chains(),
+                1,
+                "the chain of the occupied level alone"
+            );
+
+            let found = function.imfreq(&ns).expect("matsubara");
+            for (&n, &z) in ns.iter().zip(&found) {
+                let expected = -Complex::ONE / Complex::new(level, iomega(beta, n));
+                assert!(
+                    (z - expected).abs() < 1e-13,
+                    "level {level}, n {n}: {z} vs {expected}"
+                );
+            }
+
+            // `G(tau) = e^{-level (beta - tau)} / Z`
+            let t = beta - 1e-3;
+            let found = function.tau(&[&[t]]).expect("tau");
+            let expected =
+                Complex::from((-level * (beta - t)).exp() / state.shifted_partition_function());
+            assert!(
+                (found[0] - expected).abs() < 1e-12,
+                "level {level}: {} vs {expected}",
+                found[0]
+            );
+        }
+    }
+
+    /// The Matsubara transform of the two-point function: with `A = c_a`
+    /// and `B = c^dag_a` it is the negative of the single-particle
+    /// function of `LehmannTerms::imfreq`, on the dimer and against the closed
+    /// form of the half-filled Hubbard atom; an odd string agrees with a
+    /// direct sum over the eigenstates, an even pair with
+    /// `Susceptibility::imfreq`; the terms of equal energy take their limit
+    /// at `n = 0`; the trapezoidal rule on a fine grid agrees, on the plain
+    /// and on the truncated state; other than two operators, a pair of
+    /// different parities and an index out of range are refused.
+    #[test]
+    fn the_matsubara_transform_of_two_points() {
+        let (t, u, mu, beta) = (0.6, 2.3, 1.1, 5.0);
+        let dimer = hubbard_chain(2, t, u, mu).expect("chain");
+        let (space, h) = (dimer.space.clone(), dimer.hamiltonian.clone());
+        let state = thermal(&h, &space, beta);
+        let opts = MultiTimeOpts::default();
+        let ns: Vec<i64> = (-8..=8).collect();
+
+        // `<T c(tau) c^dag>` is the negative of the single-particle
+        // function
+        let lehmann = lehmann_single(
+            &state,
+            LehmannOpts {
+                channels: vec![
+                    (FactorId::new(0), FactorId::new(0)),
+                    (FactorId::new(2), FactorId::new(2)),
+                ],
+                ..Default::default()
+            },
+        )
+        .expect("lehmann");
+        let ladder = MultiTime::new(&state, &[c(0), cd(0)], &opts).expect("multi");
+        for (channel, mode) in [(0, 0usize), (1, 2)] {
+            let function = if mode == 0 {
+                &ladder
+            } else {
+                &MultiTime::new(&state, &[c(mode), cd(mode)], &opts).expect("multi")
+            };
+            let found = function.imfreq(&ns).expect("matsubara");
+            let expected: Vec<Complex> = lehmann
+                .terms(channel, channel, &Default::default())
+                .expect("terms")
+                .imfreq(&ns)
+                .expect("imfreq")
+                .into_iter()
+                .map(|z| -z)
+                .collect();
+            assert!(max_abs_diff(&found, &expected) < 1e-12, "the mode {mode}");
+        }
+
+        // an odd string against the direct sum over the eigenstates of the
+        // whole space
+        let string = Expr::new(
+            Complex::ONE,
+            vec![
+                Elem::Annihilate(FactorId::new(0)),
+                Elem::Annihilate(FactorId::new(1)),
+                Elem::Annihilate(FactorId::new(2)),
+            ],
+        );
+        let dagger = string.dagger();
+        let function =
+            MultiTime::new(&state, &[string.clone(), dagger.clone()], &opts).expect("multi");
+        let found = function.imfreq(&ns).expect("matsubara");
+        assert!(found.iter().any(|z| z.abs() > 1e-3));
+        let whole = Sector::new(&space, &[]).expect("sector");
+        let dense = |op: &Expr| op.assemble(&space, &whole, &whole, 0.0).expect("block");
+        let (evals, vectors) = eigh(&dense(&h)).expect("eigh");
+        let rotate = |op: &Expr| vectors.adjoint().matmul(&dense(op)).matmul(&vectors);
+        let (first, second) = (rotate(&string), rotate(&dagger));
+        let weights = boltzmann_weights(&evals, beta);
+        let size = evals.len();
+        for (&index, &value) in ns.iter().zip(&found) {
+            let omega = iomega(beta, index);
+            let mut expected = Complex::ZERO;
+            for m in 0..size {
+                for k in 0..size {
+                    let kernel = first.get(m, k) * second.get(k, m);
+                    if kernel == Complex::ZERO || weights[m] == 0.0 {
+                        continue;
+                    }
+                    let pole = Complex::new(evals[m] - evals[k], omega);
+                    let integral = if pole == Complex::ZERO {
+                        Complex::from(beta)
+                    } else {
+                        (pole.scale(beta).exp() - Complex::ONE) / pole
+                    };
+                    expected += kernel.scale(weights[m]) * integral;
+                }
+            }
+            assert!(
+                (value - expected).abs() < 1e-12 * (1.0 + expected.abs()),
+                "n = {index}: {value} vs {expected}"
+            );
+        }
+
+        // an even pair is the bosonic correlation
+        let pair = MultiTime::new(&state, &[n(0), n(1)], &opts).expect("multi");
+        let found = pair.imfreq(&ns).expect("matsubara");
+        let chi = susceptibility(&state, &[(n(0), n(1))]).expect("susceptibility");
+        let expected = chi.imfreq(0, &ns).expect("imfreq");
+        assert!(max_abs_diff(&found, &expected) < 1e-12);
+
+        // the half-filled Hubbard atom: `- i w / ((i w)^2 - (U / 2)^2)`
+        let big = 2.4;
+        let (space, h) = hubbard(1, 0.0, big, big / 2.0);
+        let state = thermal(&h, &space, beta);
+        let function = MultiTime::new(&state, &[c(0), cd(0)], &opts).expect("multi");
+        let found = function.imfreq(&ns).expect("matsubara");
+        for (&index, &value) in ns.iter().zip(&found) {
+            let z = Complex::new(0.0, iomega(beta, index));
+            let expected = -z / (z * z - Complex::from(big * big / 4.0));
+            assert!(
+                (value - expected).abs() < 1e-12,
+                "n = {index}: {value} vs {expected}"
+            );
+        }
+
+        // the terms of equal energy: the spin flip of the atom at `mu`,
+        // constant in time, `beta` times the weight of the doublet at
+        // `n = 0` and nothing elsewhere
+        let (mu, beta) = (0.5, 4.0);
+        let (space, h) = hubbard(1, 0.0, 1.0, mu);
+        let state = thermal(&h, &space, beta);
+        let flip = |a: usize, b: usize| {
+            Expr::new(
+                Complex::ONE,
+                vec![
+                    Elem::Create(FactorId::new(a)),
+                    Elem::Annihilate(FactorId::new(b)),
+                ],
+            )
+        };
+        let function = MultiTime::new(&state, &[flip(0, 1), flip(1, 0)], &opts).expect("multi");
+        let ns = [-2, 0, 3];
+        let found = function.imfreq(&ns).expect("matsubara");
+        let exact = Complex::from(1.0 / (2.0 + 2.0 * (-beta * mu).exp()));
+        for (&index, &value) in ns.iter().zip(&found) {
+            let expected = if index == 0 {
+                exact.scale(beta)
+            } else {
+                Complex::ZERO
+            };
+            assert!(
+                (value - expected).abs() < 1e-12,
+                "n = {index}: {value} vs {expected}"
+            );
+        }
+
+        // the trapezoidal rule on a fine grid, on the plain and on the
+        // truncated state
+        let (t, u, mu, beta) = (0.6, 2.3, 1.1, 5.0);
+        let dimer = hubbard_chain(2, t, u, mu).expect("chain");
+        let plain = thermal(&dimer.hamiltonian, &dimer.space, beta);
+        let cut = plain.clone().truncate(0.05).expect("truncate").state;
+        let steps = 80_000;
+        let points: Vec<f64> = linspace(0.0, beta, steps + 1);
+        let borrowed: Vec<&[f64]> = points.iter().map(from_ref).collect();
+        for state in [&plain, &cut] {
+            let function = MultiTime::new(state, &[c(0), cd(0)], &opts).expect("multi");
+            let values = function.tau(&borrowed).expect("tau");
+            let ns = [-3, 0, 2];
+            let found = function.imfreq(&ns).expect("matsubara");
+            for (&index, &value) in ns.iter().zip(&found) {
+                let omega = iomega(beta, index);
+                let mut integral = Complex::ZERO;
+                for k in 0..=steps {
+                    let weight = if k == 0 || k == steps { 0.5 } else { 1.0 };
+                    let phase = Complex::new(0.0, omega * points[k]).exp();
+                    integral += phase * values[k].scale(weight);
+                }
+                let integral = integral.scale(beta / steps as f64);
+                assert!(
+                    (value - integral).abs() < 1e-6 * (1.0 + integral.abs()),
+                    "n = {index}: {value} vs {integral}"
+                );
+            }
+            // other than two operators, a pair of different parities and
+            // an index out of range are refused
+            let three = MultiTime::new(state, &[c(0), c(1), cd(1), cd(0)], &opts).expect("multi");
+            assert!(matches!(three.imfreq(&[0]), Err(Error::InvalidInput(_))));
+            let mixed = MultiTime::new(state, &[c(0), n(0)], &opts).expect("multi");
+            assert!(matches!(mixed.imfreq(&[0]), Err(Error::InvalidInput(_))));
+            assert!(matches!(
+                function.imfreq(&[1 << 53]),
+                Err(Error::InvalidInput(_))
+            ));
+            assert!(function.imfreq(&[1 << 52]).is_ok());
         }
     }
 
@@ -1063,197 +1255,6 @@ mod tests {
                     );
                 }
             }
-        }
-    }
-
-    /// The Matsubara transform of the two-point function: with `A = c_a`
-    /// and `B = c^dag_a` it is the negative of the single-particle
-    /// function of `LehmannTerms::imfreq`, on the dimer and against the closed
-    /// form of the half-filled Hubbard atom; an odd string agrees with a
-    /// direct sum over the eigenstates, an even pair with
-    /// `Susceptibility::imfreq`; the terms of equal energy take their limit
-    /// at `n = 0`; the trapezoidal rule on a fine grid agrees, on the plain
-    /// and on the truncated state; other than two operators, a pair of
-    /// different parities and an index out of range are refused.
-    #[test]
-    fn the_matsubara_transform_of_two_points() {
-        let (t, u, mu, beta) = (0.6, 2.3, 1.1, 5.0);
-        let dimer = hubbard_chain(2, t, u, mu).expect("chain");
-        let (space, h) = (dimer.space.clone(), dimer.hamiltonian.clone());
-        let state = thermal(&h, &space, beta);
-        let opts = MultiTimeOpts::default();
-        let ns: Vec<i64> = (-8..=8).collect();
-
-        // `<T c(tau) c^dag>` is the negative of the single-particle
-        // function
-        let lehmann = lehmann_single(
-            &state,
-            LehmannOpts {
-                channels: vec![
-                    (FactorId::new(0), FactorId::new(0)),
-                    (FactorId::new(2), FactorId::new(2)),
-                ],
-                ..Default::default()
-            },
-        )
-        .expect("lehmann");
-        let ladder = MultiTime::new(&state, &[c(0), cd(0)], &opts).expect("multi");
-        for (channel, mode) in [(0, 0usize), (1, 2)] {
-            let function = if mode == 0 {
-                &ladder
-            } else {
-                &MultiTime::new(&state, &[c(mode), cd(mode)], &opts).expect("multi")
-            };
-            let found = function.imfreq(&ns).expect("matsubara");
-            let expected: Vec<Complex> = lehmann
-                .terms(channel, channel, &Default::default())
-                .expect("terms")
-                .imfreq(&ns)
-                .expect("imfreq")
-                .into_iter()
-                .map(|z| -z)
-                .collect();
-            assert!(max_abs_diff(&found, &expected) < 1e-12, "the mode {mode}");
-        }
-
-        // an odd string against the direct sum over the eigenstates of the
-        // whole space
-        let string = Expr::new(
-            Complex::ONE,
-            vec![
-                Elem::Annihilate(FactorId::new(0)),
-                Elem::Annihilate(FactorId::new(1)),
-                Elem::Annihilate(FactorId::new(2)),
-            ],
-        );
-        let dagger = string.dagger();
-        let function =
-            MultiTime::new(&state, &[string.clone(), dagger.clone()], &opts).expect("multi");
-        let found = function.imfreq(&ns).expect("matsubara");
-        assert!(found.iter().any(|z| z.abs() > 1e-3));
-        let whole = Sector::new(&space, &[]).expect("sector");
-        let dense = |op: &Expr| op.assemble(&space, &whole, &whole, 0.0).expect("block");
-        let (evals, vectors) = eigh(&dense(&h)).expect("eigh");
-        let rotate = |op: &Expr| vectors.adjoint().matmul(&dense(op)).matmul(&vectors);
-        let (first, second) = (rotate(&string), rotate(&dagger));
-        let weights = boltzmann_weights(&evals, beta);
-        let size = evals.len();
-        for (&index, &value) in ns.iter().zip(&found) {
-            let omega = iomega(beta, index);
-            let mut expected = Complex::ZERO;
-            for m in 0..size {
-                for k in 0..size {
-                    let kernel = first.get(m, k) * second.get(k, m);
-                    if kernel == Complex::ZERO || weights[m] == 0.0 {
-                        continue;
-                    }
-                    let pole = Complex::new(evals[m] - evals[k], omega);
-                    let integral = if pole == Complex::ZERO {
-                        Complex::from(beta)
-                    } else {
-                        (pole.scale(beta).exp() - Complex::ONE) / pole
-                    };
-                    expected += kernel.scale(weights[m]) * integral;
-                }
-            }
-            assert!(
-                (value - expected).abs() < 1e-12 * (1.0 + expected.abs()),
-                "n = {index}: {value} vs {expected}"
-            );
-        }
-
-        // an even pair is the bosonic correlation
-        let pair = MultiTime::new(&state, &[n(0), n(1)], &opts).expect("multi");
-        let found = pair.imfreq(&ns).expect("matsubara");
-        let chi = susceptibility(&state, &[(n(0), n(1))]).expect("susceptibility");
-        let expected = chi.imfreq(0, &ns).expect("imfreq");
-        assert!(max_abs_diff(&found, &expected) < 1e-12);
-
-        // the half-filled Hubbard atom: `- i w / ((i w)^2 - (U / 2)^2)`
-        let big = 2.4;
-        let (space, h) = hubbard(1, 0.0, big, big / 2.0);
-        let state = thermal(&h, &space, beta);
-        let function = MultiTime::new(&state, &[c(0), cd(0)], &opts).expect("multi");
-        let found = function.imfreq(&ns).expect("matsubara");
-        for (&index, &value) in ns.iter().zip(&found) {
-            let z = Complex::new(0.0, iomega(beta, index));
-            let expected = -z / (z * z - Complex::from(big * big / 4.0));
-            assert!(
-                (value - expected).abs() < 1e-12,
-                "n = {index}: {value} vs {expected}"
-            );
-        }
-
-        // the terms of equal energy: the spin flip of the atom at `mu`,
-        // constant in time, `beta` times the weight of the doublet at
-        // `n = 0` and nothing elsewhere
-        let (mu, beta) = (0.5, 4.0);
-        let (space, h) = hubbard(1, 0.0, 1.0, mu);
-        let state = thermal(&h, &space, beta);
-        let flip = |a: usize, b: usize| {
-            Expr::new(
-                Complex::ONE,
-                vec![
-                    Elem::Create(FactorId::new(a)),
-                    Elem::Annihilate(FactorId::new(b)),
-                ],
-            )
-        };
-        let function = MultiTime::new(&state, &[flip(0, 1), flip(1, 0)], &opts).expect("multi");
-        let ns = [-2, 0, 3];
-        let found = function.imfreq(&ns).expect("matsubara");
-        let exact = Complex::from(1.0 / (2.0 + 2.0 * (-beta * mu).exp()));
-        for (&index, &value) in ns.iter().zip(&found) {
-            let expected = if index == 0 {
-                exact.scale(beta)
-            } else {
-                Complex::ZERO
-            };
-            assert!(
-                (value - expected).abs() < 1e-12,
-                "n = {index}: {value} vs {expected}"
-            );
-        }
-
-        // the trapezoidal rule on a fine grid, on the plain and on the
-        // truncated state
-        let (t, u, mu, beta) = (0.6, 2.3, 1.1, 5.0);
-        let dimer = hubbard_chain(2, t, u, mu).expect("chain");
-        let plain = thermal(&dimer.hamiltonian, &dimer.space, beta);
-        let cut = plain.clone().truncate(0.05).expect("truncate").state;
-        let steps = 80_000;
-        let points: Vec<f64> = linspace(0.0, beta, steps + 1);
-        let borrowed: Vec<&[f64]> = points.iter().map(from_ref).collect();
-        for state in [&plain, &cut] {
-            let function = MultiTime::new(state, &[c(0), cd(0)], &opts).expect("multi");
-            let values = function.tau(&borrowed).expect("tau");
-            let ns = [-3, 0, 2];
-            let found = function.imfreq(&ns).expect("matsubara");
-            for (&index, &value) in ns.iter().zip(&found) {
-                let omega = iomega(beta, index);
-                let mut integral = Complex::ZERO;
-                for k in 0..=steps {
-                    let weight = if k == 0 || k == steps { 0.5 } else { 1.0 };
-                    let phase = Complex::new(0.0, omega * points[k]).exp();
-                    integral += phase * values[k].scale(weight);
-                }
-                let integral = integral.scale(beta / steps as f64);
-                assert!(
-                    (value - integral).abs() < 1e-6 * (1.0 + integral.abs()),
-                    "n = {index}: {value} vs {integral}"
-                );
-            }
-            // other than two operators, a pair of different parities and
-            // an index out of range are refused
-            let three = MultiTime::new(state, &[c(0), c(1), cd(1), cd(0)], &opts).expect("multi");
-            assert!(matches!(three.imfreq(&[0]), Err(Error::InvalidInput(_))));
-            let mixed = MultiTime::new(state, &[c(0), n(0)], &opts).expect("multi");
-            assert!(matches!(mixed.imfreq(&[0]), Err(Error::InvalidInput(_))));
-            assert!(matches!(
-                function.imfreq(&[1 << 53]),
-                Err(Error::InvalidInput(_))
-            ));
-            assert!(function.imfreq(&[1 << 52]).is_ok());
         }
     }
 }

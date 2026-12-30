@@ -30,6 +30,7 @@ impl OperatorEvolution {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use std::slice::from_ref;
 
     use fir::linalg::DenseMat;
@@ -45,6 +46,7 @@ mod tests {
     use crate::dense::eigh;
     use crate::models::kanamori_cluster;
     use crate::operators::constant;
+
     use crate::testing::{fock_blocks, hubbard, thermal};
 
     /// `1 - 2 n` of the `mode`.
@@ -255,6 +257,39 @@ mod tests {
         assert!(missed <= 1e-12, "{missed}");
     }
 
+    /// At `t = 0` the correlator is the thermal expectation value of
+    /// `W^dag V W V`.
+    #[test]
+    fn the_start_is_the_thermal_expectation() {
+        let (space, h) = hubbard(2, -0.6, 1.4, 0.2);
+        let (mode, nt, dt, beta) = (FactorId::new(0), 4, 0.1, 5.0);
+        let (w, v) = (flip(mode), occupation(FactorId::new(2)));
+        let evolution = evolve(
+            &h,
+            &h,
+            nt,
+            dt,
+            beta,
+            &space,
+            TrackSpec {
+                modes: &[mode],
+                observables: &[w.clone(), v.clone()],
+            },
+        );
+        let state = thermal(&h, &space, beta);
+        let product_of = |w: &Expr| product(&product(&product(&w.dagger(), &v), w), &v);
+        let found = evolution.otoc(1, 2).expect("otoc");
+        let expected = state.expectation(&product_of(&w)).expect("expectation");
+        let missed = (found[0] - expected).abs();
+        assert!(missed <= 1e-12, "{missed}");
+        // and for the tracked annihilation operator
+        let c = Expr::new(Complex::ONE, vec![Elem::Annihilate(mode)]);
+        let found = evolution.otoc(0, 2).expect("otoc");
+        let expected = state.expectation(&product_of(&c)).expect("expectation");
+        let missed = (found[0] - expected).abs();
+        assert!(missed <= 1e-12, "{missed}");
+    }
+
     /// `F = 1` when `W = V` is Hermitian and unitary and commutes with
     /// the Hamiltonian, and it leaves `1` as soon as the Hamiltonian
     /// does not conserve it.
@@ -336,37 +371,26 @@ mod tests {
         }
     }
 
-    /// At `t = 0` the correlator is the thermal expectation value of
-    /// `W^dag V W V`.
+    /// An operator out of range is refused.
     #[test]
-    fn the_start_is_the_thermal_expectation() {
-        let (space, h) = hubbard(2, -0.6, 1.4, 0.2);
-        let (mode, nt, dt, beta) = (FactorId::new(0), 4, 0.1, 5.0);
-        let (w, v) = (flip(mode), occupation(FactorId::new(2)));
+    fn an_operator_out_of_range_is_refused() {
+        let (space, h, mode) = level(0.7);
+        let w = flip(mode);
         let evolution = evolve(
             &h,
             &h,
-            nt,
-            dt,
-            beta,
+            4,
+            0.1,
+            5.0,
             &space,
             TrackSpec {
-                modes: &[mode],
-                observables: &[w.clone(), v.clone()],
+                modes: &[],
+                observables: from_ref(&w),
             },
         );
-        let state = thermal(&h, &space, beta);
-        let product_of = |w: &Expr| product(&product(&product(&w.dagger(), &v), w), &v);
-        let found = evolution.otoc(1, 2).expect("otoc");
-        let expected = state.expectation(&product_of(&w)).expect("expectation");
-        let missed = (found[0] - expected).abs();
-        assert!(missed <= 1e-12, "{missed}");
-        // and for the tracked annihilation operator
-        let c = Expr::new(Complex::ONE, vec![Elem::Annihilate(mode)]);
-        let found = evolution.otoc(0, 2).expect("otoc");
-        let expected = state.expectation(&product_of(&c)).expect("expectation");
-        let missed = (found[0] - expected).abs();
-        assert!(missed <= 1e-12, "{missed}");
+        assert!(evolution.otoc(0, 0).is_ok());
+        assert!(evolution.otoc(1, 0).is_err());
+        assert!(evolution.otoc(0, 1).is_err());
     }
 
     /// At infinite temperature `1 - Re F` is the symmetric
@@ -410,27 +434,5 @@ mod tests {
             let missed = (Complex::from(1.0 - f.re) - symmetric).abs();
             assert!(missed <= 1e-12, "t_{n}: {missed}");
         }
-    }
-
-    /// An operator out of range is refused.
-    #[test]
-    fn an_operator_out_of_range_is_refused() {
-        let (space, h, mode) = level(0.7);
-        let w = flip(mode);
-        let evolution = evolve(
-            &h,
-            &h,
-            4,
-            0.1,
-            5.0,
-            &space,
-            TrackSpec {
-                modes: &[],
-                observables: from_ref(&w),
-            },
-        );
-        assert!(evolution.otoc(0, 0).is_ok());
-        assert!(evolution.otoc(1, 0).is_err());
-        assert!(evolution.otoc(0, 1).is_err());
     }
 }

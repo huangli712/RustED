@@ -15,6 +15,8 @@ mod nnls;
 
 pub use matrix::MatrixExt;
 
+pub(crate) use hermiticity::ScaledSquares;
+
 pub use eig::{eigh, eigh_householder, eigh_jacobi, eigh_with_budget};
 pub use matrix::with_spin;
 

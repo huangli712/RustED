@@ -320,59 +320,15 @@ mod tests {
         }
     }
 
-    /// At low temperature one Boltzmann weight underflows while the
-    /// matching exponential overflows. The Wick product still fixes both
-    /// the four-point function and the vanishing connected part.
-    #[test]
-    fn the_low_temperature_connected_part_of_two_free_levels_vanishes() {
-        let beta = 800.0;
-        let (space, _, a, b) = atom(0.0, 0.0);
-        let points = [(0, 0, 0), (0, -1, 0), (-1, 0, -1)];
-        for (ea, eb) in [
-            (1.0, 1.0 / 16.0),
-            (1.0 / 16.0, 1.0),
-            (0.001, 0.001),
-            (0.001, 0.001_f64.next_up()),
-        ] {
-            let h = Expr::new(Complex::from(ea), vec![Elem::Number(a)])
-                + Expr::new(Complex::from(eb), vec![Elem::Number(b)]);
-            let state = thermal(&h, &space, beta);
-            let full = connected_two_particle(&state, &options(&[(0, 1, 0, 1)], DENSE_BUDGET))
-                .expect("connected");
-            let chi = full.chi().imfreq(0, &points).expect("chi");
-            let connected = full.imfreq(0, &points).expect("connected");
-            for (k, &(n1, n2, _)) in points.iter().enumerate() {
-                let expected = Complex::from(-beta)
-                    / (Complex::new(-ea, iomega(beta, n1)) * Complex::new(-eb, iomega(beta, n2)));
-                let tolerance = 1e-12 * expected.abs();
-                assert!(
-                    (chi[k] - expected).abs() < tolerance && connected[k].abs() < tolerance,
-                    "{ea}, {eb}, {:?}: chi {}, Wick {expected}, connected {}",
-                    points[k],
-                    chi[k],
-                    connected[k]
-                );
-            }
-        }
-    }
-
-    /// The total phase of `(n, 0, n)` is the lowest fermionic frequency
-    /// even when the two high frequencies would round it away. At tiny
-    /// beta the product of four rates can overflow before division.
-    #[test]
-    fn the_high_frequency_wick_product_keeps_the_low_frequency() {
-        let (space, h) = hubbard(1, 0.0, 0.0, 0.0);
-        for (beta, n) in [(1.0, 1 << 51), (1e-90, 0)] {
-            let state = thermal(&h, &space, beta);
-            let full = connected_two_particle(&state, &options(&[(0, 1, 0, 1)], DENSE_BUDGET))
-                .expect("connected");
-            let chi = full.chi().imfreq(0, &[(n, 0, n)]).expect("chi")[0];
-            let expected = Complex::from(beta / iomega(beta, n) / iomega(beta, 0));
-            assert!(
-                (chi - expected).abs() < 1e-12 * expected.abs(),
-                "{beta:e}, {n}: {chi} vs {expected}"
-            );
-        }
+    /// `int_0^beta dt1 exp(a1 t1) int_0^t1 dt2 exp(a2 t2) int_0^t2 dt3 exp(a3 t3)`
+    /// by its raw closed form, none of `a1`, `a2`, `a3`, `a2 + a3`,
+    /// `a1 + a2` and `a1 + a2 + a3` vanishing.
+    fn tetrahedron(beta: f64, a1: Complex, a2: Complex, a3: Complex) -> Complex {
+        let grown = |a: Complex| a.scale(beta).exp() - Complex::ONE;
+        let (e1, e12, e123) = (grown(a1), grown(a1 + a2), grown(a1 + a2 + a3));
+        (e123 / ((a2 + a3) * (a1 + a2 + a3)) - e1 / ((a2 + a3) * a1) - e12 / (a2 * (a1 + a2))
+            + e1 / (a2 * a1))
+            / a3
     }
 
     #[test]
@@ -403,70 +359,6 @@ mod tests {
                 Err(Error::InvalidInput(_))
             ));
         }
-    }
-
-    /// A free system obeys the Wick theorem: its connected part
-    /// vanishes on every triple, the two lines of the Wick part included.
-    #[test]
-    fn the_connected_part_of_a_free_system_vanishes() {
-        // one free level
-        let beta = 2.0;
-        let space = Space::new(vec![Factor::Fermion {
-            site: 0,
-            orbital: 0,
-            spin: Spin::Up,
-        }])
-        .expect("Space::new");
-        let h = Expr::new(Complex::new(0.7, 0.0), vec![Elem::Number(FactorId::new(0))]);
-        let state = thermal(&h, &space, beta);
-        let full = connected_two_particle(&state, &options(&[(0, 0, 0, 0)], DENSE_BUDGET))
-            .expect("connected");
-        let found = full.imfreq(0, &triples(3)).expect("imfreq");
-        let worst = magnitude(&found);
-        eprintln!("one free level: the connected part {worst:.3e}");
-        assert!(worst < 1e-14, "one level: {worst:e}");
-
-        // The Wick part itself is not zero on its two lines, and it is
-        // zero off them.
-        let bubble = full
-            .bubble(0, &[(0, 1, 0), (0, 1, 1), (0, 1, 2)])
-            .expect("bubble");
-        assert!(bubble[0].abs() > 1e-2, "{bubble:?}");
-        assert!(bubble[1].abs() > 1e-2, "{bubble:?}");
-        assert_eq!(bubble[2], Complex::ZERO);
-
-        // The free dimer: its single-particle functions have
-        // off-diagonal elements.
-        let beta = 5.0;
-        let (space, h) = hubbard(2, 1.0, 0.0, 0.3);
-        let state = thermal(&h, &space, beta);
-        let channels = [
-            (0, 1, 2, 3),
-            (0, 0, 1, 1),
-            (0, 2, 0, 2),
-            (1, 3, 3, 1),
-            (0, 1, 1, 0),
-        ];
-        let full =
-            connected_two_particle(&state, &options(&channels, DENSE_BUDGET)).expect("connected");
-        let points = triples(2);
-        for (index, &(i, j, k, l)) in channels.iter().enumerate() {
-            let found = full.imfreq(index, &points).expect("imfreq");
-            let worst = magnitude(&found);
-            eprintln!("the free dimer, ({i}, {j}, {k}, {l}): the connected part {worst:.3e}");
-            assert!(worst < 1e-14, "({i}, {j}, {k}, {l}): {worst:e}");
-        }
-    }
-
-    /// `int_0^beta dt1 exp(a1 t1) int_0^t1 dt2 exp(a2 t2) int_0^t2 dt3 exp(a3 t3)`
-    /// by its raw closed form, none of `a1`, `a2`, `a3`, `a2 + a3`,
-    /// `a1 + a2` and `a1 + a2 + a3` vanishing.
-    fn tetrahedron(beta: f64, a1: Complex, a2: Complex, a3: Complex) -> Complex {
-        let grown = |a: Complex| a.scale(beta).exp() - Complex::ONE;
-        let (e1, e12, e123) = (grown(a1), grown(a1 + a2), grown(a1 + a2 + a3));
-        (e123 / ((a2 + a3) * (a1 + a2 + a3)) - e1 / ((a2 + a3) * a1) - e12 / (a2 * (a1 + a2))
-            + e1 / (a2 * a1))
-            / a3
     }
 
     /// Per origin state `m` of the Hubbard atom `U n_up n_down -
@@ -664,6 +556,114 @@ mod tests {
         (sums, sizes)
     }
 
+    /// At low temperature one Boltzmann weight underflows while the
+    /// matching exponential overflows. The Wick product still fixes both
+    /// the four-point function and the vanishing connected part.
+    #[test]
+    fn the_low_temperature_connected_part_of_two_free_levels_vanishes() {
+        let beta = 800.0;
+        let (space, _, a, b) = atom(0.0, 0.0);
+        let points = [(0, 0, 0), (0, -1, 0), (-1, 0, -1)];
+        for (ea, eb) in [
+            (1.0, 1.0 / 16.0),
+            (1.0 / 16.0, 1.0),
+            (0.001, 0.001),
+            (0.001, 0.001_f64.next_up()),
+        ] {
+            let h = Expr::new(Complex::from(ea), vec![Elem::Number(a)])
+                + Expr::new(Complex::from(eb), vec![Elem::Number(b)]);
+            let state = thermal(&h, &space, beta);
+            let full = connected_two_particle(&state, &options(&[(0, 1, 0, 1)], DENSE_BUDGET))
+                .expect("connected");
+            let chi = full.chi().imfreq(0, &points).expect("chi");
+            let connected = full.imfreq(0, &points).expect("connected");
+            for (k, &(n1, n2, _)) in points.iter().enumerate() {
+                let expected = Complex::from(-beta)
+                    / (Complex::new(-ea, iomega(beta, n1)) * Complex::new(-eb, iomega(beta, n2)));
+                let tolerance = 1e-12 * expected.abs();
+                assert!(
+                    (chi[k] - expected).abs() < tolerance && connected[k].abs() < tolerance,
+                    "{ea}, {eb}, {:?}: chi {}, Wick {expected}, connected {}",
+                    points[k],
+                    chi[k],
+                    connected[k]
+                );
+            }
+        }
+    }
+
+    /// The total phase of `(n, 0, n)` is the lowest fermionic frequency
+    /// even when the two high frequencies would round it away. At tiny
+    /// beta the product of four rates can overflow before division.
+    #[test]
+    fn the_high_frequency_wick_product_keeps_the_low_frequency() {
+        let (space, h) = hubbard(1, 0.0, 0.0, 0.0);
+        for (beta, n) in [(1.0, 1 << 51), (1e-90, 0)] {
+            let state = thermal(&h, &space, beta);
+            let full = connected_two_particle(&state, &options(&[(0, 1, 0, 1)], DENSE_BUDGET))
+                .expect("connected");
+            let chi = full.chi().imfreq(0, &[(n, 0, n)]).expect("chi")[0];
+            let expected = Complex::from(beta / iomega(beta, n) / iomega(beta, 0));
+            assert!(
+                (chi - expected).abs() < 1e-12 * expected.abs(),
+                "{beta:e}, {n}: {chi} vs {expected}"
+            );
+        }
+    }
+
+    /// A free system obeys the Wick theorem: its connected part
+    /// vanishes on every triple, the two lines of the Wick part included.
+    #[test]
+    fn the_connected_part_of_a_free_system_vanishes() {
+        // one free level
+        let beta = 2.0;
+        let space = Space::new(vec![Factor::Fermion {
+            site: 0,
+            orbital: 0,
+            spin: Spin::Up,
+        }])
+        .expect("Space::new");
+        let h = Expr::new(Complex::new(0.7, 0.0), vec![Elem::Number(FactorId::new(0))]);
+        let state = thermal(&h, &space, beta);
+        let full = connected_two_particle(&state, &options(&[(0, 0, 0, 0)], DENSE_BUDGET))
+            .expect("connected");
+        let found = full.imfreq(0, &triples(3)).expect("imfreq");
+        let worst = magnitude(&found);
+        eprintln!("one free level: the connected part {worst:.3e}");
+        assert!(worst < 1e-14, "one level: {worst:e}");
+
+        // The Wick part itself is not zero on its two lines, and it is
+        // zero off them.
+        let bubble = full
+            .bubble(0, &[(0, 1, 0), (0, 1, 1), (0, 1, 2)])
+            .expect("bubble");
+        assert!(bubble[0].abs() > 1e-2, "{bubble:?}");
+        assert!(bubble[1].abs() > 1e-2, "{bubble:?}");
+        assert_eq!(bubble[2], Complex::ZERO);
+
+        // The free dimer: its single-particle functions have
+        // off-diagonal elements.
+        let beta = 5.0;
+        let (space, h) = hubbard(2, 1.0, 0.0, 0.3);
+        let state = thermal(&h, &space, beta);
+        let channels = [
+            (0, 1, 2, 3),
+            (0, 0, 1, 1),
+            (0, 2, 0, 2),
+            (1, 3, 3, 1),
+            (0, 1, 1, 0),
+        ];
+        let full =
+            connected_two_particle(&state, &options(&channels, DENSE_BUDGET)).expect("connected");
+        let points = triples(2);
+        for (index, &(i, j, k, l)) in channels.iter().enumerate() {
+            let found = full.imfreq(index, &points).expect("imfreq");
+            let worst = magnitude(&found);
+            eprintln!("the free dimer, ({i}, {j}, {k}, {l}): the connected part {worst:.3e}");
+            assert!(worst < 1e-14, "({i}, {j}, {k}, {l}): {worst:e}");
+        }
+    }
+
     /// Off the lines of its Wick part, the connected part of the
     /// Hubbard atom is its two-particle function, which has its closed
     /// form.
@@ -699,34 +699,6 @@ mod tests {
         }
     }
 
-    /// Without a channel, with an unknown channel or with a budget too
-    /// small, a connected two-particle function is not built or
-    /// evaluated.
-    #[test]
-    fn invalid_requests_are_rejected() {
-        let (space, h) = hubbard(1, 0.0, 1.3, 0.5);
-        let state = thermal(&h, &space, 7.0);
-        let found = connected_two_particle(&state, &ConnectedTwoParticleOpts::default());
-        assert!(matches!(found, Err(Error::InvalidInput(_))), "{found:?}");
-
-        let opts = options(&[(0, 0, 0, 0)], 1);
-        let found = connected_two_particle(&state, &opts);
-        assert!(
-            matches!(found, Err(Error::CapacityExceeded { requested, limit }) if requested > limit),
-            "{found:?}"
-        );
-
-        let full = connected_two_particle(&state, &options(&[(0, 0, 0, 0)], DENSE_BUDGET))
-            .expect("connected");
-        assert_eq!(full.len(), 1);
-        let found = full.imfreq(1, &[(0, 0, 0)]);
-        assert!(matches!(found, Err(Error::InvalidInput(_))), "{found:?}");
-        let found = full.bubble(1, &[(0, 0, 0)]);
-        assert!(matches!(found, Err(Error::InvalidInput(_))), "{found:?}");
-        // the two-particle functions are those of `TwoParticle`
-        let chi = full.chi().tau(0, &[(0.3, 0.9, 2.1)]).expect("tau");
-        assert!(chi[0].is_finite());
-    }
     /// The same on the imaginary time: the Wick part of a free system is
     /// its two-particle function, the connected part vanishes at every
     /// triple of distinct times, whichever ordering; the Wick part itself
@@ -772,6 +744,35 @@ mod tests {
             full.bubble_tau(0, &[(0.0, beta, 0.5)]),
             Err(Error::InvalidInput(_))
         ));
+    }
+
+    /// Without a channel, with an unknown channel or with a budget too
+    /// small, a connected two-particle function is not built or
+    /// evaluated.
+    #[test]
+    fn invalid_requests_are_rejected() {
+        let (space, h) = hubbard(1, 0.0, 1.3, 0.5);
+        let state = thermal(&h, &space, 7.0);
+        let found = connected_two_particle(&state, &ConnectedTwoParticleOpts::default());
+        assert!(matches!(found, Err(Error::InvalidInput(_))), "{found:?}");
+
+        let opts = options(&[(0, 0, 0, 0)], 1);
+        let found = connected_two_particle(&state, &opts);
+        assert!(
+            matches!(found, Err(Error::CapacityExceeded { requested, limit }) if requested > limit),
+            "{found:?}"
+        );
+
+        let full = connected_two_particle(&state, &options(&[(0, 0, 0, 0)], DENSE_BUDGET))
+            .expect("connected");
+        assert_eq!(full.len(), 1);
+        let found = full.imfreq(1, &[(0, 0, 0)]);
+        assert!(matches!(found, Err(Error::InvalidInput(_))), "{found:?}");
+        let found = full.bubble(1, &[(0, 0, 0)]);
+        assert!(matches!(found, Err(Error::InvalidInput(_))), "{found:?}");
+        // the two-particle functions are those of `TwoParticle`
+        let chi = full.chi().tau(0, &[(0.3, 0.9, 2.1)]).expect("tau");
+        assert!(chi[0].is_finite());
     }
 
     /// A masked state is no origin of the chains of the connected part.

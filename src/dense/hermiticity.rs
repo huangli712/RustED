@@ -56,7 +56,95 @@ pub(crate) fn hermiticity<'a>(
         return (worst, tolerance * norm);
     }
     let (scale, normalized) = norm_scale(values);
+    scaled(worst, tolerance, scale, normalized)
+}
+
+/// The Hermiticity test over the largest magnitude `scale` of the values
+/// and the norm over it: the branch of `hermiticity` for values whose
+/// norm exceeds the largest number.
+fn scaled(worst: f64, tolerance: f64, scale: f64, normalized: f64) -> (f64, f64) {
     (worst / scale, tolerance * normalized)
+}
+
+/// The Frobenius norm of values met one by one: their largest magnitude
+/// and the sum of the squared magnitudes over its square, scaled afresh
+/// when a larger magnitude comes, as `norm_scale` scales them. The sums
+/// of the threads of a streaming check are merged the same way.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct ScaledSquares {
+    /// Largest magnitude met.
+    scale: f64,
+
+    /// Sum of the squared magnitudes over the square of `scale`.
+    total: f64,
+}
+
+impl ScaledSquares {
+    /// Take the value into the sum.
+    pub(crate) fn add(&mut self, value: &Complex) {
+        let magnitude = value.abs();
+        if magnitude == 0.0 {
+            return;
+        }
+        if !magnitude.is_finite() {
+            // beyond the largest number the normalized sum stays empty
+            self.scale = magnitude;
+            self.total = 0.0;
+        } else if self.scale.is_finite() {
+            if self.scale == 0.0 {
+                self.scale = magnitude;
+                self.total = 1.0;
+            } else if magnitude <= self.scale {
+                self.total += (magnitude / self.scale).powi(2);
+            } else {
+                self.total = self.total * (self.scale / magnitude).powi(2) + 1.0;
+                self.scale = magnitude;
+            }
+        }
+    }
+
+    /// Take the values of `other` into the sum.
+    pub(crate) fn merge(&mut self, other: ScaledSquares) {
+        if other.scale == 0.0 {
+            return;
+        }
+        if self.scale == 0.0 || !other.scale.is_finite() {
+            *self = other;
+        } else if self.scale.is_finite() && other.scale <= self.scale {
+            self.total += other.total * (other.scale / self.scale).powi(2);
+        } else if self.scale.is_finite() {
+            self.total = self.total * (self.scale / other.scale).powi(2) + other.total;
+            self.scale = other.scale;
+        }
+    }
+
+    /// The Hermiticity test over the values met so far: the violation and
+    /// the tolerance it is compared with, `tolerance` times the Frobenius
+    /// norm of the values, as `hermiticity` gives them for a block. When
+    /// that norm exceeds the largest number, both are taken over the
+    /// largest magnitude of the values instead.
+    pub(crate) fn hermiticity(&self, worst: f64, tolerance: f64) -> (f64, f64) {
+        let norm = self.norm();
+        if norm.is_finite() {
+            (worst, tolerance * norm)
+        } else {
+            scaled(worst, tolerance, self.scale, self.normalized())
+        }
+    }
+
+    /// The norm `scale sqrt(total)`.
+    fn norm(&self) -> f64 {
+        if self.total == 0.0 {
+            self.scale
+        } else {
+            self.scale * self.total.sqrt()
+        }
+    }
+
+    /// The norm over `scale`, `sqrt(total)`.
+    fn normalized(&self) -> f64 {
+        self.total.sqrt()
+    }
 }
 
 /// Hermiticity violation of `a`, `max |a_ij - a_ji^*|` over all the
@@ -127,5 +215,53 @@ mod tests {
         assert_eq!(hermiticity_violation(&a), 0.0);
         a.set(0, 1, Complex::from(1e307));
         assert!(hermiticity_violation(&a) > 1e-13);
+    }
+
+    /// The values met one by one give the Hermiticity test of the block
+    /// they form, the sums of two threads merged as one: up to the
+    /// rounding of the rescaling for finite values, bit for bit for
+    /// values whose norm exceeds the largest number.
+    #[test]
+    fn streamed_squares_are_the_block() {
+        let (worst, tolerance) = (2.5e-13, 1e-12);
+        let values = [
+            Complex::new(0.3, -0.2),
+            Complex::ONE,
+            Complex::new(-1.5, 0.7),
+            Complex::ZERO,
+            Complex::new(0.1, 0.9),
+        ];
+        for (values, alike) in [
+            (values, false),
+            (
+                [
+                    Complex::from(1.4e308),
+                    Complex::from(1.4e308),
+                    Complex::from(1.4e308),
+                    Complex::ZERO,
+                    Complex::ZERO,
+                ],
+                true,
+            ),
+        ] {
+            let mut squares = ScaledSquares::default();
+            for value in &values[..2] {
+                squares.add(value);
+            }
+            let mut other = ScaledSquares::default();
+            for value in &values[2..] {
+                other.add(value);
+            }
+            squares.merge(other);
+            let streamed = squares.hermiticity(worst, tolerance);
+            let block = hermiticity(worst, tolerance, values.iter());
+            if alike {
+                assert_eq!(streamed, block);
+            } else {
+                for (a, b) in [(streamed.0, block.0), (streamed.1, block.1)] {
+                    assert!((a - b).abs() <= 1e-15 * b.abs(), "{a} vs {b}");
+                }
+            }
+        }
     }
 }

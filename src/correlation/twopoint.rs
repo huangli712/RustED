@@ -78,24 +78,6 @@ impl FourPointFrequencies {
     }
 }
 
-/// The six orderings of the three operators at positive times by
-/// decreasing time `(p, q, r)`, the fourth operator staying at the time
-/// zero.
-fn time_orderings() -> [[usize; 3]; 6] {
-    let mut found = [[0; 3]; 6];
-    for (slot, order) in found.iter_mut().zip(orderings(3)) {
-        *slot = [order[0], order[1], order[2]];
-    }
-    found
-}
-
-/// The chains of the six orderings of one channel.
-#[derive(Clone, Debug, PartialEq)]
-struct ChannelTerms {
-    /// Per ordering, its chains.
-    terms: [Vec<Chain>; 6],
-}
-
 /// The fermionic two-particle Green's functions
 /// `chi_ijkl(t1, t2, t3) = <T c_i(t1) c_j(t2) c^dag_k(t3) c^dag_l(0)>`
 /// of fermionic modes on a thermal state, on the imaginary time and the
@@ -231,6 +213,24 @@ impl TwoParticle {
         }
         Ok(out)
     }
+}
+
+/// The chains of the six orderings of one channel.
+#[derive(Clone, Debug, PartialEq)]
+struct ChannelTerms {
+    /// Per ordering, its chains.
+    terms: [Vec<Chain>; 6],
+}
+
+/// The six orderings of the three operators at positive times by
+/// decreasing time `(p, q, r)`, the fourth operator staying at the time
+/// zero.
+fn time_orderings() -> [[usize; 3]; 6] {
+    let mut found = [[0; 3]; 6];
+    for (slot, order) in found.iter_mut().zip(orderings(3)) {
+        *slot = [order[0], order[1], order[2]];
+    }
+    found
 }
 
 /// The thermal weight of the origin of the `chain` times the integral
@@ -707,6 +707,109 @@ mod tests {
         }
     }
 
+    /// The search of the candidates stops at the budget instead of
+    /// collecting every chain first: with a budget of ten candidates the
+    /// error reports the eleventh, not the many the channel holds.
+    #[test]
+    fn the_search_of_the_candidates_stops_at_the_budget() {
+        let dimer = hubbard_chain(2, 0.6, 2.3, 1.1).expect("chain");
+        let (a, b, c, d) = (
+            dimer.mode(0, Spin::Up),
+            dimer.mode(1, Spin::Down),
+            dimer.mode(0, Spin::Down),
+            dimer.mode(1, Spin::Up),
+        );
+        let state = thermal(&dimer.hamiltonian, &dimer.space, 4.0);
+        let channels = vec![(a, b, c, d)];
+        let full = two_particle(
+            &state,
+            &TwoParticleOpts {
+                channels: channels.clone(),
+                ..TwoParticleOpts::default()
+            },
+        )
+        .expect("two-particle");
+        assert!(full.chains(0).expect("chains") > 10);
+
+        let budget = 10 * size_of::<Chain>();
+        let found = two_particle(&state, &TwoParticleOpts { channels, budget });
+        assert!(
+            matches!(
+                found,
+                Err(Error::CapacityExceeded { requested, limit })
+                    if requested == 11 * size_of::<Chain>() && limit == budget
+            ),
+            "{found:?}"
+        );
+    }
+
+    /// `chi(i w_1, i w_2, i w_3)` of the truncated dimer is the Fourier
+    /// integral of its `chi(t1, t2, t3)`: the numerical integration over
+    /// the six orderings agrees, and the truncation changed the function.
+    #[test]
+    fn the_matsubara_function_of_a_truncated_state() {
+        let beta = 5.0;
+        let (_, _, state, cut, channels) = truncated();
+        let opts = TwoParticleOpts {
+            channels,
+            ..TwoParticleOpts::default()
+        };
+        let full = two_particle(&state, &opts).expect("full");
+        let masked = two_particle(&cut.state, &opts).expect("masked");
+        let triples = [
+            (0, 1, 2),
+            (-1, 2, 1),
+            (1, -1, 0),
+            (1, 0, 1),
+            (0, -1, 2),
+            (2, 1, 1),
+            (1, 1, 1),
+        ];
+        let (nodes, weights) = gauss(32);
+        let count = nodes.len();
+        for channel in 0..opts.channels.len() {
+            // the times of the six orderings on the unit cube, with the
+            // weight of the rule and the Jacobian `beta^3 u1^2 u2`
+            let mut points: Vec<((f64, f64, f64), f64)> =
+                Vec::with_capacity(6 * count * count * count);
+            for [p, q, r] in time_orderings() {
+                for (u1, w1) in nodes.iter().zip(&weights) {
+                    for (u2, w2) in nodes.iter().zip(&weights) {
+                        for (u3, w3) in nodes.iter().zip(&weights) {
+                            let mut t = [0.0; 3];
+                            t[p] = beta * u1;
+                            t[q] = beta * u1 * u2;
+                            t[r] = beta * u1 * u2 * u3;
+                            points.push((
+                                (t[0], t[1], t[2]),
+                                beta.powi(3) * u1 * u1 * u2 * w1 * w2 * w3,
+                            ));
+                        }
+                    }
+                }
+            }
+            let times: Vec<(f64, f64, f64)> = points.iter().map(|(time, _)| *time).collect();
+            let values = masked.tau(channel, &times).expect("tau");
+            let analytic = masked.imfreq(channel, &triples).expect("imfreq");
+            let whole = full.imfreq(channel, &triples).expect("imfreq");
+            for ((analytic, &whole), &(n1, n2, n3)) in analytic.iter().zip(&whole).zip(&triples) {
+                let mut integral = Complex::ZERO;
+                for (point, value) in points.iter().zip(&values) {
+                    let ((t1, t2, t3), factor) = point;
+                    let exponent =
+                        iomega(beta, n1) * t1 + iomega(beta, n2) * t2 - iomega(beta, n3) * t3;
+                    integral += Complex::new(0.0, exponent).exp().scale(*factor) * *value;
+                }
+                assert!(
+                    (integral - *analytic).abs() < 1e-9 * (1.0 + analytic.abs()),
+                    "channel {channel} at ({n1}, {n2}, {n3}): {integral} vs {analytic}"
+                );
+                // the masked chains carried weight
+                assert!((whole - *analytic).abs() > 1e-6);
+            }
+        }
+    }
+
     /// No channel, a mode outside the space, a mode that is not
     /// fermionic, an unknown channel and a time outside `[0, beta)` or
     /// equal to another one are rejected.
@@ -791,42 +894,6 @@ mod tests {
             two_particle(&state, &opts),
             Err(Error::CapacityExceeded { limit: 1, .. })
         ));
-    }
-
-    /// The search of the candidates stops at the budget instead of
-    /// collecting every chain first: with a budget of ten candidates the
-    /// error reports the eleventh, not the many the channel holds.
-    #[test]
-    fn the_search_of_the_candidates_stops_at_the_budget() {
-        let dimer = hubbard_chain(2, 0.6, 2.3, 1.1).expect("chain");
-        let (a, b, c, d) = (
-            dimer.mode(0, Spin::Up),
-            dimer.mode(1, Spin::Down),
-            dimer.mode(0, Spin::Down),
-            dimer.mode(1, Spin::Up),
-        );
-        let state = thermal(&dimer.hamiltonian, &dimer.space, 4.0);
-        let channels = vec![(a, b, c, d)];
-        let full = two_particle(
-            &state,
-            &TwoParticleOpts {
-                channels: channels.clone(),
-                ..TwoParticleOpts::default()
-            },
-        )
-        .expect("two-particle");
-        assert!(full.chains(0).expect("chains") > 10);
-
-        let budget = 10 * size_of::<Chain>();
-        let found = two_particle(&state, &TwoParticleOpts { channels, budget });
-        assert!(
-            matches!(
-                found,
-                Err(Error::CapacityExceeded { requested, limit })
-                    if requested == 11 * size_of::<Chain>() && limit == budget
-            ),
-            "{found:?}"
-        );
     }
 
     /// The dimer at `beta = 5` with the channels `(up0, down0, up0,
@@ -918,73 +985,6 @@ mod tests {
                     "channel {channel} at ({t1}, {t2}, {t3}): {} vs {bound}",
                     (whole[k] - found[k]).abs()
                 );
-            }
-        }
-    }
-
-    /// `chi(i w_1, i w_2, i w_3)` of the truncated dimer is the Fourier
-    /// integral of its `chi(t1, t2, t3)`: the numerical integration over
-    /// the six orderings agrees, and the truncation changed the function.
-    #[test]
-    fn the_matsubara_function_of_a_truncated_state() {
-        let beta = 5.0;
-        let (_, _, state, cut, channels) = truncated();
-        let opts = TwoParticleOpts {
-            channels,
-            ..TwoParticleOpts::default()
-        };
-        let full = two_particle(&state, &opts).expect("full");
-        let masked = two_particle(&cut.state, &opts).expect("masked");
-        let triples = [
-            (0, 1, 2),
-            (-1, 2, 1),
-            (1, -1, 0),
-            (1, 0, 1),
-            (0, -1, 2),
-            (2, 1, 1),
-            (1, 1, 1),
-        ];
-        let (nodes, weights) = gauss(32);
-        let count = nodes.len();
-        for channel in 0..opts.channels.len() {
-            // the times of the six orderings on the unit cube, with the
-            // weight of the rule and the Jacobian `beta^3 u1^2 u2`
-            let mut points: Vec<((f64, f64, f64), f64)> =
-                Vec::with_capacity(6 * count * count * count);
-            for [p, q, r] in time_orderings() {
-                for (u1, w1) in nodes.iter().zip(&weights) {
-                    for (u2, w2) in nodes.iter().zip(&weights) {
-                        for (u3, w3) in nodes.iter().zip(&weights) {
-                            let mut t = [0.0; 3];
-                            t[p] = beta * u1;
-                            t[q] = beta * u1 * u2;
-                            t[r] = beta * u1 * u2 * u3;
-                            points.push((
-                                (t[0], t[1], t[2]),
-                                beta.powi(3) * u1 * u1 * u2 * w1 * w2 * w3,
-                            ));
-                        }
-                    }
-                }
-            }
-            let times: Vec<(f64, f64, f64)> = points.iter().map(|(time, _)| *time).collect();
-            let values = masked.tau(channel, &times).expect("tau");
-            let analytic = masked.imfreq(channel, &triples).expect("imfreq");
-            let whole = full.imfreq(channel, &triples).expect("imfreq");
-            for ((analytic, &whole), &(n1, n2, n3)) in analytic.iter().zip(&whole).zip(&triples) {
-                let mut integral = Complex::ZERO;
-                for (point, value) in points.iter().zip(&values) {
-                    let ((t1, t2, t3), factor) = point;
-                    let exponent =
-                        iomega(beta, n1) * t1 + iomega(beta, n2) * t2 - iomega(beta, n3) * t3;
-                    integral += Complex::new(0.0, exponent).exp().scale(*factor) * *value;
-                }
-                assert!(
-                    (integral - *analytic).abs() < 1e-9 * (1.0 + analytic.abs()),
-                    "channel {channel} at ({n1}, {n2}, {n3}): {integral} vs {analytic}"
-                );
-                // the masked chains carried weight
-                assert!((whole - *analytic).abs() > 1e-6);
             }
         }
     }

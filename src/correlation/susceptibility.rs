@@ -360,6 +360,7 @@ mod tests {
     use crate::greens::lehmann_single;
     use crate::models::hubbard_chain;
     use crate::operators::constant;
+
     use crate::testing::{atom, gauss, hubbard, ordered_diagonal, thermal};
 
     /// The coefficient matrix `a_ij` of a quadratic operator
@@ -436,6 +437,24 @@ mod tests {
             }
         }
         sum
+    }
+
+    /// The Hubbard dimer in a field `-h S^z` on every site: its thermal
+    /// state and the total `S^z`.
+    fn magnetized(t: f64, u: f64, beta: f64, h: f64) -> (ThermalState, Expr) {
+        let dimer = hubbard_chain(2, t, u, u / 2.0).expect("chain");
+        let mut hamiltonian = dimer.hamiltonian.clone();
+        let mut sz = constant(Complex::ZERO);
+        for site in 0..2 {
+            let (up, down) = (dimer.mode(site, Spin::Up), dimer.mode(site, Spin::Down));
+            hamiltonian = hamiltonian
+                + Expr::new(Complex::from(-h / 2.0), vec![Elem::Number(up)])
+                + Expr::new(Complex::from(h / 2.0), vec![Elem::Number(down)]);
+            sz = sz
+                + Expr::new(Complex::from(0.5), vec![Elem::Number(up)])
+                + Expr::new(Complex::from(-0.5), vec![Elem::Number(down)]);
+        }
+        (thermal(&hamiltonian, &dimer.space, beta), sz)
     }
 
     /// A chain without interaction: the correlation functions of the
@@ -616,24 +635,6 @@ mod tests {
             let exact = if *n == 0 { beta * variance } else { 0.0 };
             assert!((value - Complex::from(exact)).abs() < 1e-12, "{value}");
         }
-    }
-
-    /// The Hubbard dimer in a field `-h S^z` on every site: its thermal
-    /// state and the total `S^z`.
-    fn magnetized(t: f64, u: f64, beta: f64, h: f64) -> (ThermalState, Expr) {
-        let dimer = hubbard_chain(2, t, u, u / 2.0).expect("chain");
-        let mut hamiltonian = dimer.hamiltonian.clone();
-        let mut sz = constant(Complex::ZERO);
-        for site in 0..2 {
-            let (up, down) = (dimer.mode(site, Spin::Up), dimer.mode(site, Spin::Down));
-            hamiltonian = hamiltonian
-                + Expr::new(Complex::from(-h / 2.0), vec![Elem::Number(up)])
-                + Expr::new(Complex::from(h / 2.0), vec![Elem::Number(down)]);
-            sz = sz
-                + Expr::new(Complex::from(0.5), vec![Elem::Number(up)])
-                + Expr::new(Complex::from(-0.5), vec![Elem::Number(down)]);
-        }
-        (thermal(&hamiltonian, &dimer.space, beta), sz)
     }
 
     /// The static connected spin susceptibility of the Hubbard dimer is
