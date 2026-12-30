@@ -1,14 +1,15 @@
 //
 // Project : RustED
 // File    : src/diagonalization/retention.rs
-// Purpose : stopping rules for a thermal trace across all blocks
+// Purpose : stopping rules for a thermal trace across all blocks, the width
+//           of a level and the shifted Boltzmann weights
 //
 
 use crate::error::Error;
 
-use crate::diagonalization::search::LEVEL;
-
-use crate::diagonalization::search::shifted;
+/// Two eigenvalues are of one level in the enumeration by weight when
+/// they differ by at most `LEVEL (1 + |E|)`.
+pub(super) const LEVEL: f64 = 1e-8;
 
 /// A limit on the entire trace, not on each individual block.
 pub(super) struct RetentionRule {
@@ -55,6 +56,13 @@ impl RetentionRule {
 pub(super) struct Tail {
     pub(super) count: usize,
     pub(super) energy: f64,
+}
+
+/// The shifted weight `count e^{exponent}` as one exponential: the
+/// states of a block that underflow one by one still weigh what the
+/// block holds.
+pub(super) fn shifted(count: f64, exponent: f64) -> f64 {
+    (exponent + count.ln()).exp()
 }
 
 pub(super) fn omitted_weight(tails: &[Tail], beta: f64, emin: f64) -> f64 {

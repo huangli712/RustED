@@ -1,9 +1,9 @@
 //
 // Project : RustED (风荷)
-// File    : src/diagonalization/operators.rs
+// File    : src/diagonalization/links.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the operator blocks between the eigenbases of a diagonalization:
-//           the rotated dense blocks and the blocks an operator connects
+// Purpose : the blocks an operator connects between the eigenbases of a
+//           diagonalization, and the matrix elements between them
 //
 
 use std::collections::BTreeSet;
@@ -12,11 +12,11 @@ use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
 use crate::assembly::OperatorImage;
-use crate::blocks::{BlockBasis, BlockColumns, BlockLayout, ProjectionRepr};
+use crate::blocks::{BlockBasis, BlockEntries, BlockLayout, ProjectionRepr};
 use crate::dense::MatrixExt;
-use crate::diagonalization::full::Diagonalized;
+use crate::diagonalization::full::{BlockSpectrum, Diagonalized};
 use crate::error::Error;
-use crate::hilbert::{Sector, State};
+use crate::hilbert::{Sector, Space, State};
 use crate::operators::{Expr, TransitionTable};
 
 use crate::assembly::MAX_IMAGE_RESIDUAL;
@@ -24,183 +24,9 @@ use crate::budget::DENSE_BUDGET;
 
 use crate::assembly::to_dense;
 use crate::budget::{dense, ensure};
-use crate::diagonalization::rotation::{diagonal_of_left_factor, left_factor, projected, through};
+use crate::diagonalization::rotation::{left_factor, position_in, reduced};
 
 impl Diagonalized {
-    /// The operator `op` at time `t` between the eigenstates of the
-    /// blocks `from` and `to`:
-    /// `V_to^dag T_to^dag O T_from V_from`, a zero matrix where the
-    /// operator has no element.
-    ///
-    /// # Errors
-    /// Returns the errors of `Expr::assemble_projected` and
-    /// `Error::InvalidInput` for an unknown block.
-    pub fn op_in_eigenbasis(
-        &self,
-        op: &Expr,
-        from: &BlockBasis,
-        to: &BlockBasis,
-        t: f64,
-    ) -> Result<DenseMat, Error> {
-        let target = self.index_of(to)?;
-        let source = self.index_of(from)?;
-        Ok(self.rotated(op, source, target, t)?.unwrap_or_else(|| {
-            DenseMat::zeros_shape(
-                self.blocks[target].basis.len(),
-                self.blocks[source].basis.len(),
-            )
-        }))
-    }
-
-    /// The operator `op` at time `t` between the eigenstates of the
-    /// blocks `from` and `to`, `V_to^dag T_to^dag O T_from V_from`,
-    /// `None` when the operator has no element between the blocks.
-    /// Two Fock blocks take it from the transition table alone, without
-    /// the dense block: the same values as the products with it, bit
-    /// for bit. A projected block needs the dense block for its
-    /// transform.
-    ///
-    /// # Errors
-    /// Returns the errors of `Expr::assemble_projected`: among others
-    /// `Error::InvalidInput` when the operator maps a part of the
-    /// states of `from` outside `to`.
-    pub(crate) fn rotated(
-        &self,
-        op: &Expr,
-        from: usize,
-        to: usize,
-        t: f64,
-    ) -> Result<Option<DenseMat>, Error> {
-        let source = &self.blocks[from];
-        let target = &self.blocks[to];
-        match (&source.basis, &target.basis) {
-            (BlockBasis::Fock(source_sector), BlockBasis::Fock(target_sector)) => {
-                let table = op.transitions(&self.space, source_sector, target_sector, t)?;
-                if table.is_empty() {
-                    return Ok(None);
-                }
-                ensure(
-                    dense(target.evecs.nrows(), source.basis.len(), 1),
-                    DENSE_BUDGET,
-                )?;
-                Ok(Some(
-                    left_factor(&table, &target.evecs, source.basis.len()).matmul(&source.evecs),
-                ))
-            }
-            _ => {
-                let dense = op.assemble_projected(&self.space, &source.basis, &target.basis, t)?;
-                let joined = !dense.as_slice().iter().all(|z| *z == Complex::ZERO);
-                Ok(joined.then(|| target.evecs.adjoint().matmul(&dense).matmul(&source.evecs)))
-            }
-        }
-    }
-
-    /// The diagonal of the matrix `Self::rotated` gives for an operator
-    /// diagonal in the Fock basis of the Fock block `block`, built from
-    /// the transition table alone, the same values as the matrix bit for
-    /// bit: `Some(diagonal)`. `None` for a projected block or an
-    /// operator with an element off the diagonal, the matrix
-    /// `Self::rotated` builds.
-    ///
-    /// # Errors
-    /// Returns the errors of `Expr::transitions` and
-    /// `Error::InvalidInput` for an unknown block.
-    pub(crate) fn rotated_diagonal(
-        &self,
-        op: &Expr,
-        block: usize,
-        t: f64,
-    ) -> Result<Option<Vec<Complex>>, Error> {
-        let spectrum = self.blocks.get(block).ok_or_else(|| {
-            Error::InvalidInput(format!("Diagonalized::rotated_diagonal: no block {block}"))
-        })?;
-        let BlockBasis::Fock(sector) = &spectrum.basis else {
-            return Ok(None);
-        };
-        let table = op.transitions(&self.space, sector, sector, t)?;
-        let entries = table.entries();
-        if entries.iter().any(|entry| entry.row != entry.col) {
-            return Ok(None);
-        }
-        // the positions of the entries of every column, in the order of
-        // the table
-        let mut columns: Vec<Vec<usize>> = vec![Vec::new(); sector.len()];
-        for (k, entry) in entries.iter().enumerate() {
-            columns[entry.col].push(k);
-        }
-        let v = &spectrum.evecs;
-        let mut diagonal = vec![Complex::ZERO; sector.len()];
-        for (n, sum) in diagonal.iter_mut().enumerate() {
-            for (c, own) in columns.iter().enumerate() {
-                // the element of `V^dag D` of the column `c`, as
-                // `left_factor` builds it
-                let mut left = Complex::ZERO;
-                for &k in own {
-                    let entry = &entries[k];
-                    left += v.get(entry.row, n).conj() * entry.value;
-                }
-                if left == Complex::ZERO {
-                    continue;
-                }
-                *sum += left * v.get(c, n);
-            }
-        }
-        Ok(Some(diagonal))
-    }
-
-    /// The diagonal of the matrix `Self::rotated` gives between the
-    /// blocks `from` and `to`, the same values bit for bit, built
-    /// without the product: `Some(diagonal)`, `None` as `Self::rotated`
-    /// gives `None`. Between two Fock blocks the rows of `V_to^dag D`
-    /// are formed one strip at a time, the strips shared among the
-    /// threads when the feature `parallel` is on and the work is large;
-    /// a projected block keeps its dense block and its first product.
-    ///
-    /// # Errors
-    /// Returns the errors of `Self::rotated`, without its
-    /// `Error::CapacityExceeded` between two Fock blocks, and
-    /// `Error::InvalidInput` for an unknown block.
-    pub(crate) fn diagonal_of_rotated(
-        &self,
-        op: &Expr,
-        from: usize,
-        to: usize,
-        t: f64,
-    ) -> Result<Option<Vec<Complex>>, Error> {
-        let source = self.blocks.get(from).ok_or_else(|| {
-            Error::InvalidInput(format!(
-                "Diagonalized::diagonal_of_rotated: no block {from}"
-            ))
-        })?;
-        let target = self.blocks.get(to).ok_or_else(|| {
-            Error::InvalidInput(format!("Diagonalized::diagonal_of_rotated: no block {to}"))
-        })?;
-        match (&source.basis, &target.basis) {
-            (BlockBasis::Fock(source_sector), BlockBasis::Fock(target_sector)) => {
-                let table = op.transitions(&self.space, source_sector, target_sector, t)?;
-                if table.is_empty() {
-                    return Ok(None);
-                }
-                Ok(Some(diagonal_of_left_factor(
-                    &table,
-                    &target.evecs,
-                    &source.evecs,
-                )))
-            }
-            _ => {
-                let dense = op.assemble_projected(&self.space, &source.basis, &target.basis, t)?;
-                let joined = !dense.as_slice().iter().all(|z| *z == Complex::ZERO);
-                Ok(joined.then(|| {
-                    target
-                        .evecs
-                        .adjoint()
-                        .matmul(&dense)
-                        .diagonal_of_product(&source.evecs)
-                }))
-            }
-        }
-    }
-
     /// The blocks the operator `op` at time `t` connects the block
     /// `from` to, each with its matrix elements
     /// `V_to^dag T_to^dag O T_from V_from` between the eigenstates. The
@@ -303,17 +129,9 @@ impl Diagonalized {
             // a table precomputed for the pair of sectors of the two
             // blocks comes as it was given, in place of the entries of
             // the operator from the states of the source block
-            let part = match op.cached_transitions(
-                &self.space,
-                source.basis.sector(),
-                target.basis.sector(),
-                t,
-            ) {
-                Some(cached) => cached.restrict(
-                    through(target.basis.sector().states(), goal),
-                    through(source.basis.sector().states(), start.states()),
-                ),
-                None => onto.restrict(through(union.states(), goal), |col: usize| Some(col)),
+            let part = match precomputed(op, source, start.states(), target, goal, &self.space) {
+                Some(part) => part,
+                None => onto.restrict(position_in(union.states(), goal), |col: usize| Some(col)),
             };
             if part.is_empty() {
                 continue;
@@ -328,8 +146,8 @@ impl Diagonalized {
                 }
                 (from, to) if structured(from) || structured(to) => {
                     ensure(dense(to.len(), from.len(), 1), DENSE_BUDGET)?;
-                    let left = BlockColumns::new(to)?;
-                    let right = BlockColumns::new(from)?;
+                    let left = BlockEntries::new(to)?;
+                    let right = BlockEntries::new(from)?;
                     let mut dense = DenseMat::zeros_shape(to.len(), from.len());
                     for j in 0..from.len() {
                         let image = OperatorImage::from_table(&right, j, &part, &start, goal);
@@ -344,7 +162,7 @@ impl Diagonalized {
                 }
                 _ => {
                     ensure(dense(goal.len(), start.len(), 1), DENSE_BUDGET)?;
-                    let dense = projected(
+                    let dense = reduced(
                         to_dense(&part, goal.len(), start.len()),
                         &source.basis,
                         start.states(),
@@ -382,11 +200,11 @@ impl Diagonalized {
         {
             return Ok(());
         }
-        let columns = BlockColumns::new(source)?;
+        let columns = BlockEntries::new(source)?;
         let targets = self
             .blocks
             .iter()
-            .map(|target| BlockColumns::new(&target.basis))
+            .map(|target| BlockEntries::new(&target.basis))
             .collect::<Result<Vec<_>, _>>()?;
         for col in 0..source.len() {
             let mut image = OperatorImage::from_table(&columns, col, onto, start, union.states());
@@ -400,27 +218,6 @@ impl Diagonalized {
             }
         }
         Ok(())
-    }
-
-    /// The entries of a transition table precomputed for the pair of
-    /// sectors of the blocks `source` and `to`, the elements as they
-    /// were given, their rows and columns the positions among the
-    /// states the blocks are made of; `None` without such a table.
-    fn precomputed(
-        &self,
-        op: &Expr,
-        source: usize,
-        start: &[State],
-        to: usize,
-        t: f64,
-    ) -> Option<TransitionTable> {
-        let (from, target) = (&self.blocks[source], &self.blocks[to]);
-        let cached =
-            op.cached_transitions(&self.space, from.basis.sector(), target.basis.sector(), t)?;
-        Some(cached.restrict(
-            through(target.basis.sector().states(), self.held(to)),
-            through(from.basis.sector().states(), start),
-        ))
     }
 
     /// The sector holding the states of all the blocks.
@@ -441,10 +238,10 @@ impl Diagonalized {
     /// Returns `Error::InvalidInput` for an unknown block, an incomplete
     /// image or an operator that does not act on the space, and the other errors
     /// of `Expr::transitions`.
-    pub fn connected(&self, from: usize, ops: &[Expr], t: f64) -> Result<Vec<Vec<usize>>, Error> {
+    pub fn targets(&self, from: usize, ops: &[Expr], t: f64) -> Result<Vec<Vec<usize>>, Error> {
         if from >= self.blocks.len() {
             return Err(Error::InvalidInput(format!(
-                "Diagonalized::connected: no block {from}"
+                "Diagonalized::targets: no block {from}"
             )));
         }
         let union = self.union();
@@ -455,7 +252,7 @@ impl Diagonalized {
             for state in self.held(j).iter() {
                 let k = union.position(*state).ok_or_else(|| {
                     Error::InvalidInput(format!(
-                        "Diagonalized::connected: state of block {j} outside the union"
+                        "Diagonalized::targets: state of block {j} outside the union"
                     ))
                 })?;
                 holders[k].push(j);
@@ -465,14 +262,7 @@ impl Diagonalized {
         for (op, targets) in ops.iter().zip(&mut out) {
             let basis = &self.blocks[from].basis;
             let onto = op.transitions_on_block(&self.space, basis, &start, &union, t)?;
-            self.check_images(
-                basis,
-                &start,
-                &union,
-                &onto,
-                true,
-                "Diagonalized::connected",
-            )?;
+            self.check_images(basis, &start, &union, &onto, true, "Diagonalized::targets")?;
             let mut listed = BTreeSet::new();
             for entry in onto.entries() {
                 listed.extend(&holders[entry.row]);
@@ -480,10 +270,15 @@ impl Diagonalized {
             // a table precomputed for the pair of sectors of two blocks
             // may hold an element the terms do not rebuild
             for to in 0..self.blocks.len() {
-                if self
-                    .precomputed(op, from, start.states(), to, t)
-                    .is_some_and(|part| !part.is_empty())
-                {
+                let part = precomputed(
+                    op,
+                    &self.blocks[from],
+                    start.states(),
+                    &self.blocks[to],
+                    self.held(to),
+                    &self.space,
+                );
+                if part.is_some_and(|part| !part.is_empty()) {
                     listed.insert(to);
                 }
             }
@@ -491,6 +286,25 @@ impl Diagonalized {
         }
         Ok(out)
     }
+}
+
+/// The entries of a transition table precomputed for the pair of
+/// sectors of the blocks `source` and `to`, the elements as they were
+/// given, their rows and columns the positions among the states `goal`
+/// and `start` the blocks are made of; `None` without such a table.
+fn precomputed(
+    op: &Expr,
+    source: &BlockSpectrum,
+    start: &[State],
+    to: &BlockSpectrum,
+    goal: &[State],
+    space: &Space,
+) -> Option<TransitionTable> {
+    let cached = op.cached_transitions(space, source.basis.sector(), to.basis.sector())?;
+    Some(cached.restrict(
+        position_in(to.basis.sector().states(), goal),
+        position_in(source.basis.sector().states(), start),
+    ))
 }
 
 fn structured(block: &BlockBasis) -> bool {
@@ -512,7 +326,7 @@ mod tests {
 
     use crate::diagonalization::full::diagonalize;
     use crate::testing::{
-        atom, hubbard, mixed_blocks, number_blocks, number_sum, random_eigenbases,
+        atom, hubbard, mixed_blocks, number_blocks, number_sum, random_eigenbases, sample_ops,
     };
 
     /// `coef` times the product of the number operators of `modes`.
@@ -521,32 +335,6 @@ mod tests {
             Complex::from(coef),
             modes.iter().map(|id| Elem::Number(*id)).collect(),
         )])
-    }
-
-    /// The sample operators: single ladder operators, a number, their
-    /// products and a sum reaching two blocks.
-    fn sample_ops() -> [Expr; 6] {
-        let one = |elem: Elem| Expr::new(Complex::ONE, vec![elem]);
-        [
-            one(Elem::Annihilate(FactorId::new(1))),
-            one(Elem::Create(FactorId::new(4))),
-            one(Elem::Number(FactorId::new(3))),
-            Expr::new(
-                Complex::ONE,
-                vec![
-                    Elem::Annihilate(FactorId::new(2)),
-                    Elem::Annihilate(FactorId::new(1)),
-                ],
-            ),
-            Expr::new(
-                Complex::ONE,
-                vec![
-                    Elem::Create(FactorId::new(2)),
-                    Elem::Annihilate(FactorId::new(1)),
-                ],
-            ),
-            one(Elem::Annihilate(FactorId::new(0))) + one(Elem::Create(FactorId::new(1))),
-        ]
     }
 
     /// What `connect` owes for the operator `op` from the block
@@ -756,57 +544,6 @@ mod tests {
         assert_connect_is_dense(&diag);
     }
 
-    /// `diagonal_of_rotated` is the diagonal of `rotated`, bit for bit,
-    /// `None` where `rotated` gives `None`: single ladder operators, a
-    /// number, their products and a sum, from every block to every
-    /// block, of equal sizes and of different ones, on Fock blocks and
-    /// on projected ones, several strips to a block.
-    #[test]
-    fn the_diagonal_of_a_rotated_operator_is_the_one_of_the_matrix() {
-        let (space, _) = hubbard(3, 1.0, 4.0, 0.7);
-        let mut rng = Xorshift64::new(2026_1205);
-        let projected = mixed_blocks(&space, &mut rng);
-        for blocks in [number_blocks(&space, 6), projected] {
-            let diag = random_eigenbases(&space, blocks, &mut rng);
-            for op in sample_ops() {
-                for b in 0..diag.blocks.len() {
-                    for c in 0..diag.blocks.len() {
-                        let diagonal = diag.diagonal_of_rotated(&op, b, c, 0.0);
-                        match (diag.rotated(&op, b, c, 0.0), diagonal) {
-                            (Err(expected), Err(found)) => {
-                                assert_eq!(
-                                    found.to_string(),
-                                    expected.to_string(),
-                                    "the blocks {b} and {c}"
-                                );
-                            }
-                            (Ok(None), Ok(None)) => {}
-                            (Ok(Some(matrix)), Ok(Some(diagonal))) => {
-                                // the diagonal of a rectangular matrix
-                                // stops at the shorter side
-                                let order = matrix.nrows().min(matrix.ncols());
-                                assert_eq!(diagonal.len(), order, "the blocks {b} and {c}");
-                                for (n, &value) in diagonal.iter().enumerate() {
-                                    assert_eq!(
-                                        value,
-                                        matrix.get(n, n),
-                                        "the blocks {b} and {c}, the state {n}"
-                                    );
-                                }
-                            }
-                            // between two Fock blocks `rotated` may exceed the
-                            // budget where the diagonal does not
-                            (Err(Error::CapacityExceeded { .. }), Ok(_)) => {}
-                            (rotated, diagonal) => {
-                                panic!("the blocks {b} and {c}: {rotated:?} against {diagonal:?}");
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     /// The same with projected blocks among the Fock blocks: a
     /// projected block on either side of the operator needs its
     /// transform, also one with as many columns as its sector has
@@ -819,54 +556,10 @@ mod tests {
         assert_connect_is_dense(&diag);
     }
 
-    /// `op_in_eigenbasis` is `V_to^dag D V_from` with the dense block
-    /// `D` of the operator, bit for bit, a zero matrix where the
-    /// operator has no element and the same error where it maps only a
-    /// part of a block: Fock and projected blocks, from every block to
-    /// every block.
-    #[test]
-    fn op_in_eigenbasis_is_the_rotated_dense_block() {
-        let (space, _) = hubbard(3, 1.0, 4.0, 0.7);
-        let mut rng = Xorshift64::new(2026_1205);
-        let diag = random_eigenbases(&space, mixed_blocks(&space, &mut rng), &mut rng);
-        let ops = sample_ops();
-        for op in &ops {
-            for source in 0..diag.blocks.len() {
-                for target in 0..diag.blocks.len() {
-                    let (from, to) = (&diag.blocks[source], &diag.blocks[target]);
-                    let found = diag.op_in_eigenbasis(op, &from.basis, &to.basis, 0.0);
-                    let expected = op
-                        .assemble_projected(&diag.space, &from.basis, &to.basis, 0.0)
-                        .map(|dense| to.evecs.adjoint().matmul(&dense).matmul(&from.evecs));
-                    match (found, expected) {
-                        (Ok(found), Ok(expected)) => {
-                            assert_eq!(
-                                found.as_slice(),
-                                expected.as_slice(),
-                                "the block {source} to {target}"
-                            );
-                        }
-                        (Err(Error::InvalidInput(_)), Err(Error::InvalidInput(_))) => {}
-                        (found, expected) => {
-                            panic!("op_in_eigenbasis gave {found:?}, the dense block {expected:?}");
-                        }
-                    }
-                }
-            }
-        }
-        // an unknown block
-        let whole = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
-        let first = &diag.blocks[0].basis;
-        assert!(matches!(
-            diag.op_in_eigenbasis(&ops[0], first, &whole, 0.0),
-            Err(Error::InvalidInput(_))
-        ));
-    }
-
-    /// The blocks `connected` lists are those `connect` returns: for
+    /// The blocks `targets` lists are those `connect` returns: for
     /// the ladder operators and their products, from every block.
     #[test]
-    fn connected_lists_the_blocks_of_connect() {
+    fn targets_list_the_blocks_of_connect() {
         let (space, h) = hubbard(3, 1.0, 4.0, 0.7);
         let blocks = number_blocks(&space, 6);
         let diag =
@@ -884,7 +577,7 @@ mod tests {
             Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(3))]),
         ];
         for source in 0..blocks.len() {
-            let listed = diag.connected(source, &ops, 0.0).expect("connected");
+            let listed = diag.targets(source, &ops, 0.0).expect("targets");
             for (op, targets) in ops.iter().zip(&listed) {
                 let found: Vec<usize> = diag
                     .connect(op, source, 0.0)
@@ -896,7 +589,7 @@ mod tests {
             }
         }
         assert!(matches!(
-            diag.connected(blocks.len(), &ops, 0.0),
+            diag.targets(blocks.len(), &ops, 0.0),
             Err(Error::InvalidInput(_))
         ));
     }
@@ -1021,7 +714,7 @@ mod tests {
             Err(Error::InvalidInput(_))
         ));
         assert!(matches!(
-            diag.connected(0, &[n], 0.0),
+            diag.targets(0, &[n], 0.0),
             Err(Error::InvalidInput(_))
         ));
         let zero = Expr::new(Complex::ONE, vec![Elem::Annihilate(ids[0])])
@@ -1067,7 +760,7 @@ mod tests {
         let empty = Expr::new(Complex::ONE, vec![Elem::Annihilate(ids[1])]);
         assert!(diag.connect(&empty, 0, 0.0).expect("connect").is_empty());
         assert_eq!(
-            diag.connected(0, &[empty], 0.0).expect("connected"),
+            diag.targets(0, &[empty], 0.0).expect("targets"),
             [Vec::<usize>::new()]
         );
         // the occupied mode reaches the vacuum, outside every block

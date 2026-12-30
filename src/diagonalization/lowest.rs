@@ -2,23 +2,252 @@
 // Project : RustED (风荷)
 // File    : src/diagonalization/lowest.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the lowest eigenpairs of each block
+// Purpose : the lowest eigenpairs of each block: the partial spectrum, its
+//           levels and the search in the complement of known states
 //
 
+use fir::complex::Complex;
 use fir::parallel::Shard;
+use fir::rng::{Lcg, Rng};
+
+use fir::rng::mix_seed;
 
 use crate::assembly::Action;
 use crate::blocks::BlockBasis;
-use crate::diagonalization::partial_block::PartialBlock;
-use crate::diagonalization::partial_spectrum::PartialSpectrum;
+use crate::diagonalization::kept::PartialBlock;
 use crate::error::Error;
 use crate::hilbert::Space;
-use crate::krylov::EigensolverOpts;
+use crate::krylov::{EigenMethod, EigensolverOpts};
 use crate::operators::Expr;
 
 use crate::blocks::check_blocks;
-use crate::diagonalization::search::block_diagonal;
+use crate::diagonalization::level::complete_level;
 use crate::krylov::solve;
+
+/// Seed of the generic vectors of the searches for the partners of a
+/// level.
+pub(super) const SEED: u64 = 0x2545_F491_4F6C_DD1D;
+
+/// The ground level of a partial spectrum.
+#[derive(Clone, Debug)]
+pub struct GroundSubspace {
+    /// The lowest eigenvalue over the blocks.
+    pub energy: f64,
+
+    /// The orthonormal states of the level: the block and the vector in
+    /// the basis of the block.
+    pub states: Vec<(usize, Vec<Complex>)>,
+}
+
+/// The lowest eigenpairs of a Hamiltonian on blocks, found by
+/// `diagonalize_lowest`.
+#[derive(Clone, Debug)]
+pub struct PartialSpectrum {
+    /// The space.
+    pub space: Space,
+
+    /// The lowest eigenpairs of every block.
+    pub blocks: Vec<PartialBlock>,
+
+    /// The options of the single-block searches.
+    pub opts: EigensolverOpts,
+
+    /// The original block indices determine the seeds for level completion.
+    pub shard: Shard,
+}
+
+impl PartialSpectrum {
+    /// The ground level: the lowest eigenvalue over the blocks and the
+    /// orthonormal states of that level, two eigenvalues of one level
+    /// when they differ by at most `degeneracy (1 + |E|)`. Inside a
+    /// block the partners of the level come from searches of `h` from
+    /// generic vectors orthogonal to the states found.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for a `degeneracy` that is not
+    /// finite and non-negative or a spectrum without a state, and the
+    /// errors of `diagonalize_lowest` for the blocks of the level.
+    pub fn ground_level(&self, h: &Expr, degeneracy: f64) -> Result<GroundSubspace, Error> {
+        if !degeneracy.is_finite() || degeneracy < 0.0 {
+            return Err(Error::InvalidInput(
+                "PartialSpectrum::ground_level: degeneracy must be finite and non-negative"
+                    .to_owned(),
+            ));
+        }
+        let energy = self
+            .blocks
+            .iter()
+            .filter_map(|block| block.evals.first())
+            .copied()
+            .fold(f64::INFINITY, f64::min);
+        if !energy.is_finite() {
+            return Err(Error::InvalidInput(
+                "PartialSpectrum::ground_level: the spectrum holds no state".to_owned(),
+            ));
+        }
+        let width = degeneracy * (1.0 + energy.abs());
+        let shard = self.shard;
+        let mut states = Vec::new();
+        for (local, block) in self.blocks.iter().enumerate() {
+            // the position of the block in the complete list the shard
+            // was taken of, the seed of the search for its partners: the
+            // shard keeps the blocks in their order
+            let b = shard
+                .index()
+                .saturating_add(shard.count().saturating_mul(local));
+            if block
+                .evals
+                .first()
+                .is_none_or(|e| (e - energy).abs() > width)
+            {
+                continue;
+            }
+            let action = Action::on_block(&self.space, h, &block.basis, true)?;
+            let known: Vec<Vec<Complex>> = block
+                .evals
+                .iter()
+                .zip(&block.evecs)
+                .filter(|(e, _)| (**e - energy).abs() <= width)
+                .map(|(_, v)| v.clone())
+                .collect();
+            let complete = complete_level(
+                &action,
+                energy,
+                width,
+                known,
+                &self.opts,
+                block_diagonal(&action, &self.opts),
+                SEED ^ b as u64,
+            );
+            states.extend(complete?.into_iter().map(|state| (local, state)));
+        }
+        Ok(GroundSubspace { energy, states })
+    }
+
+    /// `<psi|O|psi>` averaged over the orthonormal states of the
+    /// `level`: the expectation value of `O` at zero temperature, the
+    /// operator applied to the block through its transition table when it
+    /// fits the budget, on the fly otherwise.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for a level without a state, and
+    /// the errors of `Expr::transitions`: among others
+    /// `Error::InvalidInput` for an operator that leaves a block.
+    pub fn expectation(&self, level: &GroundSubspace, op: &Expr) -> Result<Complex, Error> {
+        self.expectation_as(level, op, true)
+    }
+
+    /// `expectation` with the transition-table representation refused
+    /// when `table` is false.
+    ///
+    /// # Errors
+    /// Returns the errors of `expectation`.
+    pub(super) fn expectation_as(
+        &self,
+        level: &GroundSubspace,
+        op: &Expr,
+        table: bool,
+    ) -> Result<Complex, Error> {
+        if level.states.is_empty() {
+            return Err(Error::InvalidInput(
+                "PartialSpectrum::expectation: the level holds no state".to_owned(),
+            ));
+        }
+        let mut sum = Complex::ZERO;
+        for (b, state) in &level.states {
+            let block = self.blocks.get(*b).ok_or_else(|| {
+                Error::InvalidInput(format!("PartialSpectrum::expectation: no block {b}"))
+            })?;
+            let action = Action::on_block_with_table(&self.space, op, &block.basis, false, table)?;
+            sum += action.quadratic(state)?;
+        }
+        Ok(sum.scale(1.0 / level.states.len() as f64))
+    }
+}
+
+/// The lowest state of a block in the complement of the states kept
+/// before.
+#[derive(Clone)]
+pub(super) struct Lowest {
+    /// The eigenvalue.
+    pub(super) energy: f64,
+
+    /// The eigenvector, of unit norm.
+    pub(super) state: Vec<Complex>,
+
+    /// The residual `|H v - E v|` against the sparse matrix.
+    pub(super) residual: f64,
+
+    /// Krylov iterations of the search.
+    pub(super) iterations: usize,
+}
+
+/// The diagonal of the block for the Davidson method, `None` for the
+/// Lanczos one.
+pub(super) fn block_diagonal<'a>(action: &'a Action, opts: &EigensolverOpts) -> Option<&'a [f64]> {
+    (opts.method == EigenMethod::Davidson).then(|| action.diagonal())
+}
+
+/// The lowest state of the block applied through `action` in the
+/// orthogonal complement of the orthonormal `known`, from the generic
+/// `start`: the residual of the pair is taken against the block itself.
+///
+/// # Errors
+/// Returns `Error::CapacityExceeded` when `opts.budget` cannot hold the
+/// smallest basis the search needs, `Error::NotConverged` when the residual
+/// exceeds `opts.tolerance`, and the errors of `solve` and of the product.
+pub(super) fn search(
+    action: &Action,
+    known: &[Vec<Complex>],
+    start: Vec<Complex>,
+    opts: &EigensolverOpts,
+) -> Result<Lowest, Error> {
+    let dim = action.dim();
+    let found = solve(
+        dim,
+        |x| action.apply(x),
+        block_diagonal(action, opts),
+        &EigensolverOpts {
+            n_eigen: 1,
+            start: Some(start),
+            ..opts.clone()
+        },
+        known,
+    )?;
+    let energy = found.eigenvalues()[0];
+    let state = found.eigenvector(0).to_vec();
+    let image = action.apply(&state)?;
+    let residual = state
+        .iter()
+        .zip(&image)
+        .map(|(x, hx)| (*hx - *x * Complex::from(energy)).abs_sqr())
+        .sum::<f64>()
+        .sqrt();
+    if residual > opts.tolerance {
+        return Err(Error::NotConverged {
+            iterations: found.iterations(),
+            residual,
+        });
+    }
+    Ok(Lowest {
+        energy,
+        state,
+        residual,
+        iterations: found.iterations(),
+    })
+}
+
+/// A generic vector of the `dim` elements of the block at the position
+/// `block` of the complete list, for the search of the state that follows
+/// `taken` kept ones: the seeds of `diagonalize_thermal`. The `fallback`
+/// tells the draw apart from the ones before it, a start vector that
+/// lies in the span of the kept states being drawn again.
+pub(super) fn generic(block: usize, taken: usize, dim: usize, fallback: usize) -> Vec<Complex> {
+    let mut noise = Lcg::new(
+        mix_seed(SEED, block, taken) ^ (fallback as u64).wrapping_mul(0x1656_677B_19E3_7ADC),
+    );
+    (0..dim).map(|_| noise.rand_complex(2.0)).collect()
+}
 
 /// `diagonalize_lowest` with the transition-table representation
 /// refused when `table` is false.
@@ -89,19 +318,18 @@ mod tests {
 
     use fir::sys::peak_rss_kib;
 
-    use super::super::partial_spectrum::PartialSpectrum;
-    use super::super::retention::RetentionRule;
-    use super::super::thermal_spectrum::ThermalSpectrum;
     use crate::blocks::{Projection, ProjectionRepr};
+    use crate::diagonalization::enumeration::ThermalSpectrum;
+    use crate::diagonalization::retention::RetentionRule;
     use crate::diagonalization::{BlockSearchOpts, DiagonalizationOpts, Diagonalized};
     use crate::hilbert::{Charge, FactorId, Sector};
     use crate::krylov::EigenMethod;
     use crate::operators::Elem;
     use crate::symmetry::{DihedralGroup, SymmetryMethod, Translation};
 
-    use super::super::search::SEED;
+    use crate::diagonalization::level::FALLBACKS;
 
-    use super::super::thermal_search::enumerate;
+    use crate::diagonalization::enumeration::enumerate;
     use crate::diagonalization::{diagonalize, diagonalize_lowest};
     use crate::symmetry::build_blocks;
     use crate::testing::{
@@ -192,6 +420,33 @@ mod tests {
             let all = partial.expectation(&level, &n).expect("expectation");
             assert!((up - Complex::from(0.5)).abs() < 1e-12, "{up}");
             assert!((all - Complex::ONE).abs() < 1e-12, "{all}");
+        }
+    }
+
+    /// A Hamiltonian that is the zero operator makes one flat level of
+    /// every state: `ground_level` holds them all, across the blocks,
+    /// orthonormal, the partners of the state a search reports coming
+    /// from generic starts.
+    #[test]
+    fn a_flat_level_holds_every_state() {
+        let (space, h) = hubbard(1, 0.0, 0.0, 0.0);
+        let blocks = fock_blocks(&space);
+        let partial =
+            diagonalize_lowest(&h, &space, &blocks, &EigensolverOpts::default()).expect("lowest");
+        let level = partial.ground_level(&h, 1e-9).expect("level");
+        assert_eq!(level.energy, 0.0);
+        let places: Vec<usize> = level.states.iter().map(|(b, _)| *b).collect();
+        assert_eq!(places, [0, 1, 1, 2]);
+        for (i, (block, u)) in level.states.iter().enumerate() {
+            let norm: f64 = u.iter().map(|z| z.abs_sqr()).sum();
+            assert!((norm - 1.0).abs() < 1e-12, "the state {i}: {norm}");
+            // the states of another block lie in another sector
+            for (other, v) in &level.states[..i] {
+                if other == block {
+                    let dot: Complex = u.iter().zip(v).map(|(a, b)| a.conj() * *b).sum();
+                    assert!(dot.abs() < 1e-12, "the state {i}: {dot}");
+                }
+            }
         }
     }
 
@@ -744,5 +999,28 @@ mod tests {
                 same_pairs(one, &whole.blocks[b], "the projected blocks");
             }
         }
+    }
+
+    /// A generic vector depends on the position of the block, on the
+    /// states kept before it and on the fallback: the draw that follows
+    /// a start vector lying in the span of the kept states is another
+    /// one, so that the fallbacks of the enumeration are not the same
+    /// vector again.
+    #[test]
+    fn a_fallback_draws_another_generic_vector() {
+        let apart = |a: &[Complex], b: &[Complex]| {
+            a.iter()
+                .zip(b)
+                .map(|(x, y)| (*x - *y).abs())
+                .fold(0.0f64, f64::max)
+        };
+        let first = generic(1, 2, 16, 0);
+        assert!(apart(&first, &generic(1, 2, 16, 0)) == 0.0);
+        for fallback in 1..FALLBACKS {
+            assert!(apart(&first, &generic(1, 2, 16, fallback)) > 1e-3);
+        }
+        // the block and the states kept still tell the draws apart
+        assert!(apart(&first, &generic(0, 2, 16, 0)) > 1e-3);
+        assert!(apart(&first, &generic(1, 3, 16, 0)) > 1e-3);
     }
 }

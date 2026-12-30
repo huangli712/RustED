@@ -1,251 +1,204 @@
 //
-// Project : RustED (风荷)
+// Project : RustED
 // File    : src/diagonalization/search.rs
-// Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : low-energy searches and completion of degenerate levels
+// Purpose : whole and sharded searches for low-energy and thermal spectra
 //
 
-use fir::complex::Complex;
-use fir::rng::{Lcg, Rng};
+use fir::parallel::Shard;
 
-use fir::rng::mix_seed;
-
-use crate::assembly::Action;
+use crate::blocks::BlockBasis;
+use crate::diagonalization::enumeration::ThermalSpectrum;
+use crate::diagonalization::lowest::PartialSpectrum;
+use crate::diagonalization::retention::RetentionRule;
 use crate::error::Error;
-use crate::krylov::{EigenMethod, EigensolverOpts};
+use crate::hilbert::Space;
+use crate::krylov::EigensolverOpts;
+use crate::operators::Expr;
 
-use crate::krylov::solve;
+use crate::diagonalization::enumeration::enumerate;
+use crate::diagonalization::lowest::{generic, lowest};
 
-/// Seed of the generic vectors of the searches for the partners of a
-/// level.
-pub(super) const SEED: u64 = 0x2545_F491_4F6C_DD1D;
-
-/// Searches of a block that fell back onto a known state before the
-/// searches for the partners of a level end.
-pub(super) const FALLBACKS: usize = 3;
-
-/// Two eigenvalues are of one level in the enumeration by weight when
-/// they differ by at most `LEVEL (1 + |E|)`.
-pub(super) const LEVEL: f64 = 1e-8;
-
-/// The lowest state of a block in the complement of the states kept
-/// before.
-#[derive(Clone)]
-pub(super) struct Lowest {
-    /// The eigenvalue.
-    pub(super) energy: f64,
-
-    /// The eigenvector, of unit norm.
-    pub(super) state: Vec<Complex>,
-
-    /// The residual `|H v - E v|` against the sparse matrix.
-    pub(super) residual: f64,
-
-    /// Krylov iterations of the search.
-    pub(super) iterations: usize,
-}
-
-/// The diagonal of the block for the Davidson method, `None` for the
-/// Lanczos one.
-pub(super) fn block_diagonal<'a>(action: &'a Action, opts: &EigensolverOpts) -> Option<&'a [f64]> {
-    (opts.method == EigenMethod::Davidson).then(|| action.diagonal())
-}
-
-/// The lowest state of the block applied through `action` in the
-/// orthogonal complement of the orthonormal `known`, from the generic
-/// `start`: the residual of the pair is taken against the block itself.
+/// Search a specific shard of blocks. Single-block solvers and callers
+/// requiring the complete thermal trace take `EigensolverOpts` instead.
+/// A sharded search cannot be passed to one of those callers.
 ///
-/// # Errors
-/// Returns `Error::CapacityExceeded` when `opts.budget` cannot hold the
-/// smallest basis the search needs, `Error::NotConverged` when the residual
-/// exceeds `opts.tolerance`, and the errors of `lanczos` and of the product.
-pub(super) fn search(
-    action: &Action,
-    known: &[Vec<Complex>],
-    start: Vec<Complex>,
-    opts: &EigensolverOpts,
-) -> Result<Lowest, Error> {
-    let dim = action.dim();
-    let found = solve(
-        dim,
-        |x| action.apply(x),
-        block_diagonal(action, opts),
-        &EigensolverOpts {
-            n_eigen: 1,
-            start: Some(start),
-            ..opts.clone()
-        },
-        known,
-    )?;
-    let energy = found.eigenvalues()[0];
-    let state = found.eigenvector(0).to_vec();
-    let image = action.apply(&state)?;
-    let residual = state
-        .iter()
-        .zip(&image)
-        .map(|(x, hx)| (*hx - *x * Complex::from(energy)).abs_sqr())
-        .sum::<f64>()
-        .sqrt();
-    if residual > opts.tolerance {
-        return Err(Error::NotConverged {
-            iterations: found.iterations(),
-            residual,
-        });
-    }
-    Ok(Lowest {
-        energy,
-        state,
-        residual,
-        iterations: found.iterations(),
-    })
-}
-
-/// A generic vector of the `dim` elements of the block at the position
-/// `block` of the complete list, for the search of the state that follows
-/// `taken` kept ones: the seeds of `diagonalize_thermal`. The `fallback`
-/// tells the draw apart from the ones before it, a start vector that
-/// lies in the span of the kept states being drawn again.
-pub(super) fn generic(block: usize, taken: usize, dim: usize, fallback: usize) -> Vec<Complex> {
-    let mut noise = Lcg::new(
-        mix_seed(SEED, block, taken) ^ (fallback as u64).wrapping_mul(0x1656_677B_19E3_7ADC),
-    );
-    (0..dim).map(|_| noise.rand_complex(2.0)).collect()
-}
-
-/// The shifted weight `count e^{exponent}` as one exponential: the
-/// states of a block that underflow one by one still weigh what the
-/// block holds.
-pub(super) fn shifted(count: f64, exponent: f64) -> f64 {
-    (exponent + count.ln()).exp()
-}
-
-/// The lowest Ritz vector from `start` if it lies on the requested level.
-/// The caller projects the start and decides whether to deflate known
-/// states throughout the search as well.
+/// ```compile_fail,E0308
+/// use fir::parallel::Shard;
+/// use rusted::diagonalization::BlockSearchOpts;
+/// use rusted::impurity::LowEnergySolver;
+/// let search = BlockSearchOpts { eigensolver: &Default::default(), shard: Shard::new(0, 2) };
+/// let _ = LowEnergySolver { eigensolver: search, ..Default::default() };
+/// ```
 ///
-/// # Errors
-/// Returns the errors of `solve`.
-pub(super) fn level_partner(
-    start: Vec<Complex>,
-    matvec: impl Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
-    diagonal: Option<&[f64]>,
-    opts: &EigensolverOpts,
-    deflate: &[Vec<Complex>],
-    energy: f64,
-    width: f64,
-) -> Result<Option<Vec<Complex>>, Error> {
-    let found = solve(
-        start.len(),
-        matvec,
-        diagonal,
-        &EigensolverOpts {
-            n_eigen: 1,
-            start: Some(start),
-            ..opts.clone()
-        },
-        deflate,
-    )?;
-    if (found.eigenvalues()[0] - energy).abs() > width {
-        return Ok(None);
-    }
-    Ok(Some(found.eigenvector(0).to_vec()))
+/// ```compile_fail,E0308
+/// use rusted::{diagonalization::BlockSearchOpts, dynamics::DynamicsZeroOpts};
+/// fn configure(search: BlockSearchOpts<'_>) -> DynamicsZeroOpts {
+///     DynamicsZeroOpts { eigensolver: search, ..Default::default() }
+/// }
+/// ```
+///
+/// ```compile_fail,E0308
+/// use rusted::{diagonalization::BlockSearchOpts, dynamics::DynamicsLowOpts};
+/// fn configure(search: BlockSearchOpts<'_>) -> DynamicsLowOpts {
+///     DynamicsLowOpts { eigensolver: search, ..Default::default() }
+/// }
+/// ```
+///
+/// ```compile_fail,E0308
+/// use rusted::{diagonalization::BlockSearchOpts, thermal::LtlmOpts};
+/// fn configure(search: BlockSearchOpts<'_>) -> LtlmOpts {
+///     LtlmOpts { eigensolver: search, ..Default::default() }
+/// }
+/// ```
+///
+/// ```compile_fail,E0308
+/// use rusted::{diagonalization::BlockSearchOpts, transport::ConductivityOpts};
+/// fn configure(search: BlockSearchOpts<'_>) -> ConductivityOpts {
+///     ConductivityOpts { eigensolver: search, ..Default::default() }
+/// }
+/// ```
+#[derive(Clone, Copy, Debug)]
+pub struct BlockSearchOpts<'a> {
+    /// Numerical parameters of each single-block search.
+    pub eigensolver: &'a EigensolverOpts,
+    /// Blocks whose original indices belong to this shard.
+    pub shard: Shard,
 }
 
-/// The orthonormal states of the level `energy`, of the half width
-/// `width`, of the block: the `known` ones completed by Lanczos searches
-/// from generic vectors orthogonal to them, until a search ends on
-/// another level or falls back onto a known state `FALLBACKS` times.
-///
-/// The known partners are deflated: the start vector is orthogonal to
-/// them, and so is every vector of the search, the start of the
-/// verification search of a thick-restarted one included, which would
-/// find a known partner again.
-///
-/// # Errors
-/// Returns the errors of `deflated`.
-pub(super) fn complete_level(
-    action: &Action,
-    energy: f64,
-    width: f64,
-    mut known: Vec<Vec<Complex>>,
-    opts: &EigensolverOpts,
-    seed: u64,
-) -> Result<Vec<Vec<Complex>>, Error> {
-    let dim = action.dim();
-    let mut noise = Lcg::new(seed);
-    let mut fallbacks = 0;
-    while known.len() < dim && fallbacks < FALLBACKS {
-        let mut start: Vec<Complex> = (0..dim).map(|_| noise.rand_complex(2.0)).collect();
-        if orthogonalize(&mut start, &known) < 1e-8 {
-            // a generic vector on the known states: the next one
-            fallbacks += 1;
-            continue;
+impl<'a> BlockSearchOpts<'a> {
+    fn whole(eigensolver: &'a EigensolverOpts) -> Self {
+        Self {
+            eigensolver,
+            shard: Shard::whole(),
         }
-        let Some(mut state) = level_partner(
-            start,
-            |x| action.apply(x),
-            block_diagonal(action, opts),
-            opts,
-            &known,
-            energy,
-            width,
-        )?
-        else {
-            break;
+    }
+
+    /// Search only the blocks selected by the shard, keeping their order.
+    /// Each block has the same pairs as in `diagonalize_lowest`. An empty
+    /// shard gives an empty spectrum.
+    ///
+    /// # Errors
+    /// Returns the errors of `diagonalize_lowest`.
+    pub fn lowest(
+        self,
+        h: &Expr,
+        space: &Space,
+        blocks: &[BlockBasis],
+    ) -> Result<PartialSpectrum, Error> {
+        lowest(h, space, blocks, (self.eigensolver, self.shard), true)
+    }
+
+    /// Enumerate the blocks of the shard alone, using their original
+    /// positions to seed the searches. The reference energy, cutoff and
+    /// state limit describe this shard, not a portion of a global trace.
+    ///
+    /// # Errors
+    /// Returns the errors of `diagonalize_thermal`, including an empty shard.
+    pub fn thermal(
+        self,
+        h: &Expr,
+        space: &Space,
+        blocks: &[BlockBasis],
+        beta: f64,
+        cutoff: f64,
+        max_states: usize,
+    ) -> Result<ThermalSpectrum, Error> {
+        let rule = RetentionRule {
+            beta,
+            cutoff,
+            max_states,
         };
-        let norm = orthogonalize(&mut state, &known);
-        if norm * norm < 0.5 {
-            // the search ended on a known state
-            fallbacks += 1;
-            continue;
-        }
-        for z in &mut state {
-            *z = z.scale(1.0 / norm);
-        }
-        known.push(state);
-        fallbacks = 0;
+        enumerate(
+            h,
+            space,
+            blocks,
+            &rule,
+            (self.eigensolver, self.shard),
+            true,
+            &mut generic,
+        )
     }
-    Ok(known)
 }
 
-/// Remove from `v` its components on the orthonormal `known` vectors,
-/// twice for the rounding; the norm left.
-pub(super) fn orthogonalize(v: &mut [Complex], known: &[Vec<Complex>]) -> f64 {
-    for _ in 0..2 {
-        for k in known {
-            let overlap: Complex = k.iter().zip(v.iter()).map(|(k, v)| k.conj() * *v).sum();
-            for (x, k) in v.iter_mut().zip(k) {
-                *x -= *k * overlap;
-            }
-        }
-    }
-    v.iter().map(|z| z.abs_sqr()).sum::<f64>().sqrt()
+/// The `opts.n_eigen` lowest eigenpairs of the Hermitian `h` on the
+/// `blocks` of `space`, block by block: the block is applied
+/// through its transition table when it fits the budget, on the fly
+/// otherwise, the Lanczos method on it. Every
+/// pair comes with its residual, the certificate the Lanczos method
+/// gives: it is a pair of `diagonalize` within that residual. A search
+/// reports one Ritz vector per distinct eigenvalue: the partners of a
+/// degenerate level come from `PartialSpectrum::ground_level`.
+///
+/// The projections are independent searches, not a thermal trace: they
+/// may overlap. For a subset of the blocks use `BlockSearchOpts::lowest`.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` when no eigenpair is wanted or a
+/// block holds no state, `Error::HermiticityViolation` when `h` is not
+/// Hermitian on a block, `Error::CapacityExceeded` when `opts.budget`
+/// cannot hold the smallest basis the search needs, and the errors of
+/// `solve`.
+pub fn diagonalize_lowest(
+    h: &Expr,
+    space: &Space,
+    blocks: &[BlockBasis],
+    opts: &EigensolverOpts,
+) -> Result<PartialSpectrum, Error> {
+    BlockSearchOpts::whole(opts).lowest(h, space, blocks)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A generic vector depends on the position of the block, on the
-    /// states kept before it and on the fallback: the draw that follows
-    /// a start vector lying in the span of the kept states is another
-    /// one, so that the fallbacks of the enumeration are not the same
-    /// vector again.
-    #[test]
-    fn a_fallback_draws_another_generic_vector() {
-        let apart = |a: &[Complex], b: &[Complex]| {
-            a.iter()
-                .zip(b)
-                .map(|(x, y)| (*x - *y).abs())
-                .fold(0.0f64, f64::max)
-        };
-        let first = generic(1, 2, 16, 0);
-        assert!(apart(&first, &generic(1, 2, 16, 0)) == 0.0);
-        for fallback in 1..FALLBACKS {
-            assert!(apart(&first, &generic(1, 2, 16, fallback)) > 1e-3);
-        }
-        // the block and the states kept still tell the draws apart
-        assert!(apart(&first, &generic(0, 2, 16, 0)) > 1e-3);
-        assert!(apart(&first, &generic(1, 3, 16, 0)) > 1e-3);
-    }
+/// The thermally relevant eigenpairs of the Hermitian `h` at `beta`.
+/// Each search starts from a generic vector orthogonal to the retained
+/// states of its block. Apply the block through its transition table
+/// when it fits the budget, on the fly otherwise.
+/// Probe the lowest level in every block, then merge their
+/// ascending sequences of eigenpairs. The retained states are in global
+/// energy order, regardless of which block contains the ground state.
+/// Only the search in the selected block needs to advance.
+///
+/// The rule compares the sum of all omitted weights to `cutoff Z_K`,
+/// where `Z_K` is the shifted partition sum of the retained states. Each
+/// remaining state of a block is charged at its next level, or at its
+/// last retained energy when the hard limit prevents another search.
+/// Zero cutoff requests every state, even when its weight underflows.
+/// A positive cutoff respects degenerate levels. `max_states` is a hard limit;
+/// `capped` indicates that it ended the search with states left.
+///
+/// The bound holds when every search returns the lowest state of its
+/// complement, which a generic start vector makes likely but proves
+/// neither for a state orthogonal to the start nor for a search that
+/// ends before the space is complete: `bound` is a conditional estimate
+/// and not a certificate. No start vector can be given here.
+///
+/// `BlockSearchOpts::thermal` instead enumerates the
+/// blocks at the positions it holds in the list given, alone, and the
+/// result holds those blocks, in their order, `skipped` pointing into
+/// them. The start vectors keep the seeds of the positions in the
+/// complete list, so the result is not what a call on these blocks as a
+/// list of their own gives, and the reference energy, the omitted
+/// weights and the rules of skipping and of the limit couple the blocks
+/// of the shard alone: the enumeration of a shard is not a piece of the
+/// enumeration without shards. A shard that holds no block is refused, as
+/// a list without blocks is, and so is a block without a state.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for a `beta` that is
+/// not finite and non-negative, a `cutoff` that is not finite and in
+/// `[0, 1)`, no state allowed, empty or overlapping blocks, or a limit too small
+/// for the blocks sharing the ground level;
+/// `Error::HermiticityViolation` when `h` is not Hermitian on a block,
+/// `Error::CapacityExceeded` when `opts.budget` cannot hold the
+/// smallest basis a search needs, `Error::NotConverged` when a search ends without a
+/// pair within `opts.tolerance` of the sparse matrix, and the errors of
+/// `solve`.
+pub fn diagonalize_thermal(
+    h: &Expr,
+    space: &Space,
+    blocks: &[BlockBasis],
+    beta: f64,
+    cutoff: f64,
+    max_states: usize,
+    opts: &EigensolverOpts,
+) -> Result<ThermalSpectrum, Error> {
+    BlockSearchOpts::whole(opts).thermal(h, space, blocks, beta, cutoff, max_states)
 }
