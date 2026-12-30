@@ -20,7 +20,7 @@ use rusted::operators::{Elem, Expr};
 use fir::combinatorics::binomial;
 use fir::testing::is_close_slices;
 use rusted::diagonalization::diagonalize;
-use rusted::models::heisenberg_model;
+use rusted::models::heisenberg_cluster;
 use rusted::operators::constant;
 
 /// The bonds of the ring (`closed`) or of the open chain of `sites`
@@ -34,8 +34,8 @@ fn chain_bonds(sites: usize, closed: bool, j_ex: f64, delta: f64) -> Vec<(usize,
 
 /// The spin-1/2 Heisenberg model of the `bonds` on spin sites.
 fn spin_model(sites: usize, bonds: &[(usize, usize, f64, f64)], field: f64) -> Model {
-    heisenberg_model(&Heisenberg {
-        sites: vec![1; sites],
+    heisenberg_cluster(&Heisenberg {
+        s2: vec![1; sites],
         bonds: bonds.to_vec(),
         field,
     })

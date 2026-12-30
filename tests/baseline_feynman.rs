@@ -28,7 +28,7 @@ use rusted::blocks::BlockBasis;
 use rusted::diagonalization::DiagonalizationOpts;
 use rusted::greens::LehmannOpts;
 use rusted::hilbert::{Charge, FactorId, Sector};
-use rusted::models::{KanamoriParams, Model};
+use rusted::models::{Kanamori, Model};
 use rusted::operators::{Elem, Expr};
 use rusted::realtime::{OperatorEvolution, OperatorEvolutionOpts, TrackSpec};
 use rusted::thermal::ThermalState;
@@ -470,7 +470,7 @@ fn the_isolated_atom_has_two_poles() {
     let lorentzian = |x: f64| eta / (std::f64::consts::PI * (x * x + eta * eta));
     let grid: Vec<f64> = (-40..=40).map(|k| k as f64 * 0.1).collect();
     let spectral = lehmann
-        .term_list(0, 0, &Default::default())
+        .terms(0, 0, &Default::default())
         .expect("the terms")
         .spectral_function(&grid, eta)
         .expect("the spectral function");
@@ -489,7 +489,7 @@ fn the_isolated_atom_has_two_poles() {
 /// `1.5`, `1.7`, `2.3`.
 #[test]
 fn the_kanamori_atom_has_the_two_electron_spectrum() {
-    let model = kanamori_cluster(&KanamoriParams::uniform(2, 2.0, 1.2, 0.3)).expect("the atom");
+    let model = kanamori_cluster(&Kanamori::uniform(2, 2.0, 1.2, 0.3)).expect("the atom");
     for (found, want) in levels(&model, &[Charge::NFermion(2)])
         .iter()
         .zip([0.9, 0.9, 0.9, 1.5, 1.7, 2.3])
@@ -536,19 +536,19 @@ fn the_kanamori_atom_and_dimer_at_half_filling_are_the_reference() {
             } else {
                 Vec::new()
             };
-            let params = KanamoriParams {
+            let params = Kanamori {
                 n_sites: sites,
                 n_orbitals: 2,
                 eps: vec![0.0; 2 * sites],
                 hopping,
                 u: vec![u; 2 * sites],
-                up: vec![up; 2 * sites],
+                u_prime: vec![up; 2 * sites],
                 j: vec![j; 2 * sites],
                 mu,
             };
             let model = kanamori_cluster(&params).expect("the cluster");
             // the interaction alone: no hopping, no chemical potential
-            let bare_interaction = kanamori_cluster(&KanamoriParams {
+            let bare_interaction = kanamori_cluster(&Kanamori {
                 hopping: Vec::new(),
                 mu: 0.0,
                 ..params.clone()

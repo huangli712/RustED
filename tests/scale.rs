@@ -66,7 +66,7 @@ use rusted::budget::DENSE_BUDGET;
 
 use rusted::diagonalization::diagonalize_lowest;
 use rusted::diagonalization::diagonalize_thermal;
-use rusted::models::heisenberg_model;
+use rusted::models::heisenberg_cluster;
 use rusted::models::hubbard_cluster;
 use rusted::symmetry::build_blocks;
 use rusted::symmetry::spin_inversion;
@@ -223,8 +223,8 @@ fn options() -> EigensolverOpts {
 
 /// The ring of 26 spins `1/2`, `J = 1`, `delta = 1`, no field.
 fn heisenberg_ring() -> Model {
-    heisenberg_model(&Heisenberg {
-        sites: vec![1; 26],
+    heisenberg_cluster(&Heisenberg {
+        s2: vec![1; 26],
         bonds: (0..26).map(|i| (i, (i + 1) % 26, 1.0, 1.0)).collect(),
         field: 0.0,
     })

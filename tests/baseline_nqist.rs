@@ -141,7 +141,7 @@ fn level(eps: f64) -> LocalHamiltonian {
         mu: 0.0,
         u: 0.0,
         eps_up: eps,
-        eps_do: eps,
+        eps_down: eps,
     }
 }
 
@@ -165,7 +165,7 @@ fn atom(u: f64, phonon: &PhononSpec) -> Model {
         mu: 0.0,
         u,
         eps_up: 0.0,
-        eps_do: 0.0,
+        eps_down: 0.0,
     };
     impurity_model(&hamiltonian, &[], Some(phonon)).expect("the atom")
 }
@@ -246,7 +246,7 @@ fn the_displaced_oscillator_has_the_closed_forms() {
         mu: 0.0,
         u: 0.0,
         eps_up: 0.3,
-        eps_do: 50.0,
+        eps_down: 50.0,
     };
     let model = impurity_model(&hamiltonian, &[], Some(&phonon)).expect("the model");
     let want = [
@@ -285,7 +285,7 @@ fn the_atomic_spectral_function_is_two_lorentzians() {
             mu: 0.0,
             u: 2.0,
             eps_up: 0.0,
-            eps_do: 0.0,
+            eps_down: 0.0,
         },
         &[],
         None,
@@ -307,7 +307,7 @@ fn the_atomic_spectral_function_is_two_lorentzians() {
         (3.0, lorentzian(2.0) * 0.5 + lorentzian(4.0) * 0.5),
     ] {
         let found = lehmann
-            .term_list(0, 0, &Default::default())
+            .terms(0, 0, &Default::default())
             .expect("the terms")
             .spectral_function(&[omega], eta)
             .expect("the spectral function")[0];
@@ -438,7 +438,7 @@ fn the_three_band_atom_has_the_hand_energies() {
             mu: 0.0,
             u: 3.0,
             eps_up: 0.0,
-            eps_do: 0.0,
+            eps_down: 0.0,
         },
         &[],
         None,
@@ -627,7 +627,7 @@ fn cases() -> Vec<Case> {
         mu: 0.0,
         u,
         eps_up: 0.15,
-        eps_do: -0.1,
+        eps_down: -0.1,
     };
     let two =
         |ham: fn(f64, f64, f64, f64, f64) -> LocalHamiltonian, u, j, bz| ham(0.0, u, j, 0.8, bz);
@@ -666,7 +666,7 @@ fn cases() -> Vec<Case> {
         mu: 0.0,
         u: 2.0,
         eps_up: 0.0,
-        eps_do: 0.0,
+        eps_down: 0.0,
     };
     vec![
         Case {

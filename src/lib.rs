@@ -128,8 +128,8 @@ mod spectral;
 /// least squares.
 pub mod dense;
 
-/// Block diagonalization, the Kramers partners of the eigenstates and
-/// the partial eigenspectra at zero and at finite temperature.
+/// Block diagonalization and the partial eigenspectra at zero and at
+/// finite temperature.
 pub mod diagonalization;
 
 /// Dynamical mean-field theory: the self-consistency loop on the Bethe

@@ -33,7 +33,7 @@ use rusted::impurity::{
 };
 use rusted::lineshape::Broadening;
 use rusted::models::{
-    BathCoupling, Heisenberg, KanamoriParams, LocalHamiltonian, Model, PhononCoupling, PhononSpec,
+    BathCoupling, Heisenberg, Kanamori, LocalHamiltonian, Model, PhononCoupling, PhononSpec,
 };
 use rusted::operators::{Elem, Expr, Term};
 use rusted::realtime::SpectralQuench;
@@ -49,9 +49,8 @@ use rusted::diagonalization::diagonalize;
 use rusted::dmft::{bethe_delta, bethe_dmft};
 use rusted::greens::lehmann_single;
 use rusted::models::{
-    heisenberg_model, hubbard_atom, hubbard_chain, hubbard_dimer, kanamori_cluster,
+    heisenberg_cluster, hubbard_atom, hubbard_chain, hubbard_dimer, kanamori_cluster,
 };
-use rusted::operators::coulomb_expr;
 use rusted::xray::{incoming_operators, outgoing_operators, rixs, spectroscopy_sectors, xas};
 
 /// The command line of the reference file of `rusted-dmft`.
@@ -286,12 +285,12 @@ fn impurity_model(args: &[&str]) -> Model {
         "atom" => hubbard_atom(u, mu),
         "dimer" => hubbard_dimer(t, u, mu),
         "chain" => hubbard_chain(count_of(args, "--sites", "3"), t, u, mu),
-        "kanamori" => kanamori_cluster(&KanamoriParams {
+        "kanamori" => kanamori_cluster(&Kanamori {
             mu,
-            ..KanamoriParams::uniform(
+            ..Kanamori::uniform(
                 count_of(args, "--orbitals", "3"),
                 u,
-                real_of(args, "--up", "3.0"),
+                real_of(args, "--u-prime", "3.0"),
                 real_of(args, "--j", "0.6"),
             )
         }),
@@ -310,7 +309,7 @@ fn impurity_model(args: &[&str]) -> Model {
                     mu,
                     u,
                     eps_up: real_of(args, "--eps-up", "0.0"),
-                    eps_do: real_of(args, "--eps-do", "0.0"),
+                    eps_down: real_of(args, "--eps-down", "0.0"),
                 },
                 2 if kanamori => LocalHamiltonian::TwoBandKanamori {
                     mu,
@@ -361,7 +360,7 @@ fn impurity_model(args: &[&str]) -> Model {
             let phonon = (nph > 0).then(|| PhononSpec {
                 nph,
                 omega: real_of(args, "--phonon-omega", "1.0"),
-                couplings: (0..2 * ham.norb())
+                couplings: (0..2 * ham.n_orbitals())
                     .map(|mode| PhononCoupling {
                         ops: vec![(mode, true), (mode, false)],
                         lambda: real_of(args, "--phonon-g", "0.0"),
@@ -467,9 +466,7 @@ fn impurity_is_the_library(args: &[&str]) {
                 .map(|z| z.re)
                 .collect(),
         );
-        let list = lehmann
-            .term_list(a, a, &Default::default())
-            .expect("the terms");
+        let list = lehmann.terms(a, a, &Default::default()).expect("the terms");
         on_matsubara.push(list.imfreq(&ns).expect("Matsubara grid"));
         spectral.push(
             list.spectral_function(&omega, eta)
@@ -542,7 +539,7 @@ fn the_impurity_executable_is_the_library() {
             "3",
             "--u",
             "4",
-            "--up",
+            "--u-prime",
             "3",
             "--j",
             "0.6",
@@ -629,8 +626,8 @@ fn spin_is_the_library(args: &[&str]) {
         "ring" => bonds.push((sites - 1, 0, j, delta)),
         other => panic!("no lattice {other}"),
     }
-    let model = heisenberg_model(&Heisenberg {
-        sites: vec![1; sites],
+    let model = heisenberg_cluster(&Heisenberg {
+        s2: vec![1; sites],
         bonds,
         field,
     })
@@ -800,7 +797,7 @@ fn ion() -> (Space, Expr, Transition, Vec<Vec<FactorId>>, Vec<usize>) {
         }],
     };
     let field = with_spin(&crystal_field(CrystalField::Cubic { ten_dq: 1.5 }).expect("the field"));
-    let h = coulomb_expr(
+    let h = Expr::from_coulomb(
         &space,
         &CoulombTensor::from_slater(&shells).expect("the tensor"),
         &ids,

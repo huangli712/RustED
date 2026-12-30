@@ -56,7 +56,7 @@ use rusted::transport::ConductivityOpts;
 
 use rusted::diagonalization::diagonalize_lowest;
 use rusted::dynamics::dynamics_zero;
-use rusted::models::heisenberg_model;
+use rusted::models::heisenberg_cluster;
 use rusted::models::hubbard_lattice;
 use rusted::operators::spin_scattering;
 use rusted::thermal::canonical_tpq;
@@ -223,8 +223,8 @@ fn watching(case: &'static str) -> Arc<AtomicBool> {
 
 /// The ring of `sites` spins `1/2`, `J = 1`, `delta = 1`, no field.
 fn ring(sites: usize) -> Model {
-    heisenberg_model(&Heisenberg {
-        sites: vec![1; sites],
+    heisenberg_cluster(&Heisenberg {
+        s2: vec![1; sites],
         bonds: (0..sites).map(|i| (i, (i + 1) % sites, 1.0, 1.0)).collect(),
         field: 0.0,
     })
