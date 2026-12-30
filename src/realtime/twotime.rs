@@ -335,16 +335,19 @@ fn triangle<T: Clone>(recorded: usize, tau: usize, count: usize, value: T) -> Ve
 mod tests {
     use super::*;
 
+    use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2};
+
     use std::mem::size_of;
+    use std::slice::from_ref;
 
     use fir::linalg::DenseMat;
     use fir::rng::{Rng, Xorshift64};
 
-    use super::super::correlator::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
     use crate::dense::MatrixExt;
     use crate::hilbert::{Charge, Factor, FactorId, Sector, Spin};
     use crate::krylov::EigensolverOpts;
     use crate::operators::{Elem, Term};
+    use crate::realtime::correlator::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
     use crate::symmetry::SymmetryMethod;
 
     use crate::budget::DENSE_BUDGET;
@@ -741,7 +744,7 @@ mod tests {
         };
         evolve_two_time(
             &space,
-            std::slice::from_ref(&n),
+            from_ref(&n),
             &[BlockBasis::Fock(whole(&space))],
             &start,
             &[TwoTimePair { x: &n, y: &n }],
@@ -888,10 +891,7 @@ mod tests {
             let matrix = DenseMat::from_real(2, 1, values);
             BlockBasis::Projected(Projection::new(whole(&space), matrix).expect("column"))
         };
-        let blocks = [
-            column(&[1.0, 0.0]),
-            column(&[std::f64::consts::FRAC_1_SQRT_2; 2]),
-        ];
+        let blocks = [column(&[1.0, 0.0]), column(&[FRAC_1_SQRT_2; 2])];
         let x = constant(Complex::ONE);
         let y = x.clone() + create(0);
         let result = evolve_two_time(
@@ -979,7 +979,7 @@ mod tests {
                             Elem::Annihilate(mode)
                         };
                         Term::new(
-                            Complex::from_polar(0.5, std::f64::consts::FRAC_PI_2 * site as f64),
+                            Complex::from_polar(0.5, FRAC_PI_2 * site as f64),
                             vec![elem],
                         )
                     })
@@ -1218,7 +1218,7 @@ mod tests {
         assert!(refused(evolve_two_time(
             &space,
             &steps,
-            std::slice::from_ref(&state),
+            from_ref(&state),
             &start,
             &pairs,
             0.3,
@@ -1367,7 +1367,7 @@ mod tests {
         let found = evolve_two_time(
             &space,
             &[step],
-            std::slice::from_ref(&basis),
+            from_ref(&basis),
             &start,
             &pairs,
             0.1,
@@ -1422,7 +1422,7 @@ mod tests {
             };
             evolve_two_time(
                 &space,
-                std::slice::from_ref(&n),
+                from_ref(&n),
                 &blocks,
                 &start,
                 &[TwoTimePair { x: &n, y: &n }],

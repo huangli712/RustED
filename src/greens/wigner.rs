@@ -270,6 +270,7 @@ impl<'a> WignerTransform<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::slice::from_ref;
 
     use crate::hilbert::{Factor, Space, Spin};
     use crate::operators::{Elem, Expr, Term};
@@ -332,7 +333,7 @@ mod tests {
             space,
             &fock_blocks(space),
             TrackSpec {
-                modes: std::slice::from_ref(&mode),
+                modes: from_ref(&mode),
                 observables: &[],
             },
             &OperatorEvolutionOpts::new(dt, beta),

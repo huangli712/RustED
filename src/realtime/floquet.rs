@@ -136,8 +136,8 @@ mod tests {
     use crate::hilbert::{Factor, FactorId, Spin};
     use crate::operators::{Elem, Term};
 
-    use super::super::spectrum::{floquet_error, folded};
     use crate::dense::eigh;
+    use crate::realtime::spectrum::{floquet_error, folded};
     use crate::testing::{fock_blocks, hubbard, whole};
 
     /// A single fermionic mode: its space.

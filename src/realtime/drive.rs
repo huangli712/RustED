@@ -94,10 +94,10 @@ mod tests {
     use crate::hilbert::{Factor, FactorId, Sector};
     use crate::operators::{Coef, Term};
 
-    use super::super::magnus::{NODES, WEIGHTS};
+    use crate::realtime::magnus::{NODES, WEIGHTS};
 
-    use super::super::magnus::{drive_fourth_order, drive_refined, fourth_order_steps};
     use crate::operators::{spin_sminus, spin_splus, spin_sz};
+    use crate::realtime::magnus::{drive_fourth_order, drive_refined, fourth_order_steps};
 
     /// The angular frequency of the drive.
     const OMEGA: f64 = 2.5;

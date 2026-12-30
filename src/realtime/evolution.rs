@@ -6,7 +6,9 @@
 //           constant Hamiltonian: the type, its constructors and accessors
 //
 
+use std::iter::repeat_n;
 use std::mem::size_of;
+use std::slice::from_ref;
 
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
@@ -103,7 +105,7 @@ impl OperatorEvolution {
         tracked: TrackSpec<Expr>,
         opts: &OperatorEvolutionOpts,
     ) -> Result<OperatorEvolution, Error> {
-        let steps: Vec<Expr> = std::iter::repeat_n(h1.clone(), nt).collect();
+        let steps: Vec<Expr> = repeat_n(h1.clone(), nt).collect();
         Self::piecewise(h0, &steps, space, blocks, tracked, opts)
     }
 
@@ -256,7 +258,7 @@ impl OperatorEvolution {
     ) -> Result<OperatorEvolution, Error> {
         check_inputs(opts, nsteps, space, tracked.modes)?;
         let all = Sector::new(space, &[])?;
-        let layout = fock_layout(std::slice::from_ref(&BlockBasis::Fock(all.clone())), space)?;
+        let layout = fock_layout(from_ref(&BlockBasis::Fock(all.clone())), space)?;
         let mut operators = preparation::operators(space, &all, tracked.modes)?;
         operators.extend(tracked.observables.iter().cloned());
         // the steps enter one at a time: only the distinct ones stay
@@ -563,17 +565,19 @@ fn evolve_carrier(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::iter::repeat_n;
+    use std::slice::from_ref;
 
     use fir::rng::{Rng, Xorshift64};
 
-    use super::super::request::{OperatorEvolutionOpts, TrackSpec};
     use crate::blocks::Projection;
     use crate::dense::MatrixExt;
     use crate::hilbert::{Charge, Factor, Spin};
     use crate::operators::Term;
+    use crate::realtime::request::{OperatorEvolutionOpts, TrackSpec};
     use crate::symmetry::{SymmetryMethod, Translation};
 
-    use super::super::history::history;
+    use crate::realtime::history::history;
     use crate::symmetry::build_blocks;
     use crate::testing::{fock_blocks, hermitian, hubbard, hubbard_ring, ring_symmetries, whole};
 
@@ -684,7 +688,7 @@ mod tests {
         let (dt, beta) = (0.13, 3.0);
         let tracked = TrackSpec {
             modes: &modes,
-            observables: std::slice::from_ref(&observable),
+            observables: from_ref(&observable),
         };
         let evo = OperatorEvolution::piecewise_matrices(
             &h0,
@@ -851,8 +855,7 @@ mod tests {
         let m0 = h.assemble(&space, &all, &all, 0.0).expect("assemble");
         let operators = preparation::operators(&space, &all, &modes).expect("operators");
         let opts = OperatorEvolutionOpts::new(dt, beta);
-        let layout =
-            fock_layout(std::slice::from_ref(&BlockBasis::Fock(all)), &space).expect("layout");
+        let layout = fock_layout(from_ref(&BlockBasis::Fock(all)), &space).expect("layout");
         let material =
             preparation::dense(&m0, operators, nt, |_| Ok(m0.clone()), &layout).expect("material");
         let cumulative = OperatorEvolution::evolve(&layout, material, &modes, &opts, false, 1)
@@ -1183,11 +1186,11 @@ mod tests {
         let run = |modes: &[FactorId]| {
             let expressions = TrackSpec {
                 modes,
-                observables: std::slice::from_ref(&b),
+                observables: from_ref(&b),
             };
             let matrices = TrackSpec {
                 modes,
-                observables: std::slice::from_ref(&observable),
+                observables: from_ref(&observable),
             };
             [
                 OperatorEvolution::piecewise(&h, &[], &space, &blocks, expressions, &opts),
@@ -1541,8 +1544,8 @@ mod tests {
             modes: &modes,
             observables: &[],
         };
-        let nine: Vec<Expr> = std::iter::repeat_n(h.clone(), 9).collect();
-        let three: Vec<Expr> = std::iter::repeat_n(h.clone(), 3).collect();
+        let nine: Vec<Expr> = repeat_n(h.clone(), 9).collect();
+        let three: Vec<Expr> = repeat_n(h.clone(), 3).collect();
         let plain = OperatorEvolution::piecewise(
             &h,
             &three,
@@ -1647,7 +1650,7 @@ mod tests {
             &space,
             &fock_blocks(&space),
             TrackSpec {
-                modes: std::slice::from_ref(&mode),
+                modes: from_ref(&mode),
                 observables: &[],
             },
             &OperatorEvolutionOpts::new(dt, beta),
@@ -1741,7 +1744,7 @@ mod tests {
             &space,
             &fock_blocks(&space),
             TrackSpec {
-                modes: std::slice::from_ref(&mode),
+                modes: from_ref(&mode),
                 observables: &[],
             },
             &OperatorEvolutionOpts::new(dt, beta),

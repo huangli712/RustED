@@ -597,6 +597,7 @@ mod tests {
     use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
     use std::mem::size_of;
+    use std::slice::from_ref;
 
     use fir::linalg::DenseMat;
 
@@ -1383,7 +1384,7 @@ mod tests {
         let number = Expr::new(Complex::ONE, vec![Elem::Number(modes[0])]);
         let tracked = TrackSpec {
             modes: &modes,
-            observables: std::slice::from_ref(&number),
+            observables: from_ref(&number),
         };
         let evo = OperatorEvolution::quench(
             &h,
@@ -1448,7 +1449,7 @@ mod tests {
             &space,
             &fock_blocks(&space),
             TrackSpec {
-                modes: std::slice::from_ref(&mode),
+                modes: from_ref(&mode),
                 observables: &[],
             },
             &OperatorEvolutionOpts::new(dt, beta),

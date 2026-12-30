@@ -378,7 +378,11 @@ mod tests {
 
     use std::sync::Arc;
 
+    use std::time::Instant;
+
     use std::f64::consts::FRAC_1_SQRT_2;
+
+    use std::iter::once;
 
     use fir::linalg::DenseMat;
 
@@ -943,8 +947,8 @@ mod tests {
             assert!(gap <= 1e-9, "the quench at t = {t}: {gap:e}");
         }
         // the drive: the two Hamiltonians alternate
-        let steps: Vec<Expr> = std::iter::once(before.hamiltonian.clone())
-            .chain(std::iter::once(after.hamiltonian.clone()))
+        let steps: Vec<Expr> = once(before.hamiltonian.clone())
+            .chain(once(after.hamiltonian.clone()))
             .cycle()
             .take(20)
             .collect();
@@ -1011,7 +1015,7 @@ mod tests {
             tolerance: 1e-12,
             keep_state: false,
         };
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         let out = evolve_quench(
             &space,
             &after.hamiltonian,

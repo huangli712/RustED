@@ -32,17 +32,19 @@ mod twotime;
 pub use correlator::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
 pub use estimate::TwoTimeEstimate;
 pub use evolution::OperatorEvolution;
-pub use floquet::floquet;
 pub use pulse::Pulse;
 pub use quench::SpectralQuench;
 pub use request::{OperatorEvolutionOpts, TrackSpec};
-pub use spectrum::{FloquetSpectrum, floquet_error};
+pub use spectrum::FloquetSpectrum;
 pub use state::{StateEvolutionOpts, StateTrajectory};
-pub use twotime::{TwoTimeEvolution, evolve_two_time};
+pub use twotime::TwoTimeEvolution;
 
 pub use drive::{drive, halving_error, midpoint_steps};
+pub use floquet::floquet;
 pub use magnus::{drive_fourth_order, drive_refined, fourth_order_steps};
+pub use spectrum::floquet_error;
 pub use state::{evolve_quench, evolve_state};
+pub use twotime::evolve_two_time;
 
 pub(crate) use floquet::FloquetPeriod;
 
