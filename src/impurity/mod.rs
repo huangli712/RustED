@@ -8,8 +8,8 @@
 //
 
 mod bath;
-mod dispatch;
 mod dyson;
+mod full;
 mod ground;
 mod input;
 mod low;
@@ -18,21 +18,18 @@ mod output;
 mod problem;
 mod resolvent;
 mod solver;
-mod spectral;
-mod spectrum;
 mod starts;
 
 pub use bath::ImpurityBath;
-pub use dispatch::SolverMode;
+pub use full::FullSpectrumSolver;
 pub use ground::GroundStateSolver;
 pub use input::{BathMethod, ImpurityInput};
 pub use low::LowEnergySolver;
 pub use output::{ImpurityOutput, LowEnergyReport};
 pub use problem::ImpurityProblem;
-pub use solver::ImpuritySolver;
-pub use spectrum::FullSpectrumSolver;
+pub use solver::{ImpuritySolver, SolverMode};
 
-pub use dispatch::solve_impurity;
 pub use problem::impurity_problem;
+pub use solver::solve_impurity;
 
 pub(crate) use output::check_matrices;

@@ -8,14 +8,14 @@
 
 mod grid;
 mod lehmann;
-mod links;
+mod targets;
 
 pub(crate) use grid::MatsubaraAxis;
-pub(crate) use links::{Forward, Links};
+pub(crate) use targets::{Forward, Links};
 
 pub(crate) use grid::{
     check_beta, check_betas, check_eta, check_finite_frequencies, check_frequencies,
     check_retarded_grid,
 };
 pub(crate) use lehmann::{accumulate_tau, boltzmann_quotient, masked_weights, shifted_energies};
-pub(crate) use links::leading;
+pub(crate) use targets::leading;

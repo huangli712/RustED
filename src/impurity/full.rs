@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/impurity/spectrum.rs
+// File    : src/impurity/full.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the impurity solver of the finite-temperature full spectrum
 //
