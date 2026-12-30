@@ -7,9 +7,9 @@
 
 mod block;
 mod correction;
+mod options;
 mod reduce;
-mod types;
 
-pub use types::{LtlmOpts, LtlmResult};
+pub use options::{LtlmOpts, LtlmResult};
 
 pub use correction::ltlm;

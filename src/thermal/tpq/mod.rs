@@ -7,9 +7,9 @@
 
 mod block;
 mod canonical;
+mod options;
 mod reduce;
-mod types;
 
-pub use types::{TpqOpts, TpqResult, TpqState};
+pub use options::{TpqOpts, TpqResult, TpqState};
 
 pub use canonical::canonical_tpq;

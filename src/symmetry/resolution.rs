@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/symmetry/resolve.rs
+// File    : src/symmetry/resolution.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the resolution inside the cut blocks: by the total spin, by an
 //           involution, and the check of the time reversal

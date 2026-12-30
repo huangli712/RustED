@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/symmetry/reduced.rs
+// File    : src/symmetry/ladder.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the blocks of the ladder operators of the fermion pairs
 //           between the SU(2) coupled bases, from the reduced matrix

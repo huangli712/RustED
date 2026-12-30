@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ftlm/contribute.rs
+// File    : src/thermal/ftlm/contribution.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the contribution of one start vector of a block to the
 //           finite-temperature Lanczos sums

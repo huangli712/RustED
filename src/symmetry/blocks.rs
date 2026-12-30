@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/symmetry/build.rs
+// File    : src/symmetry/blocks.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : building the blocks of a supported combination of symmetry
 //           methods with the pipeline used to verify the table
@@ -17,7 +17,7 @@ use crate::symmetry::{
     Translation2D, Z2,
 };
 
-use crate::symmetry::resolve::{
+use crate::symmetry::resolution::{
     check_reversal, multiplets, resolved_by_involution, resolved_by_spin,
 };
 use crate::symmetry::su2::coupled_total_squared;

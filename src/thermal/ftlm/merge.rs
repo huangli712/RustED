@@ -11,7 +11,7 @@ use std::mem::size_of;
 use crate::error::Error;
 use crate::sampling::{ShardLabels, ShardView, StartKind};
 use crate::thermal::estimate::ThermodynamicEstimate;
-use crate::thermal::ftlm::contribute::Contribution;
+use crate::thermal::ftlm::contribution::Contribution;
 use crate::thermal::ftlm::part::{FtlmManifest, FtlmPart, FtlmSample};
 use crate::thermal::ftlm::reduce::Source;
 

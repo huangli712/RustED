@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ftlm/plan.rs
+// File    : src/thermal/ftlm/call.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the inputs and validation of a finite-temperature Lanczos run
 //

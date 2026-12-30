@@ -18,7 +18,7 @@ use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
 use crate::thermal::ltlm::block::{LtlmBlock, LtlmRequest};
-use crate::thermal::ltlm::types::{LtlmOpts, LtlmResult};
+use crate::thermal::ltlm::options::{LtlmOpts, LtlmResult};
 use crate::thermal::plan::ThermalGrid;
 
 use crate::blocks::check_blocks;

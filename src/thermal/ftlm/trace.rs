@@ -12,15 +12,15 @@ use crate::hilbert::Space;
 use crate::operators::Expr;
 use crate::sampling::{SampleRange, StartKind};
 use crate::thermal::estimate::ThermodynamicEstimate;
-use crate::thermal::ftlm::contribute::Contribution;
+use crate::thermal::ftlm::call::{FtlmRequest, FtlmRunPolicy};
+use crate::thermal::ftlm::contribution::Contribution;
 use crate::thermal::ftlm::options::FtlmOpts;
-use crate::thermal::ftlm::plan::{FtlmRequest, FtlmRunPolicy};
 use crate::thermal::ftlm::reduce::UnshardedSamples;
 
 use crate::budget::uncountable;
 use crate::sampling::start_count;
 use crate::thermal::ftlm::block::take_block_ftlm;
-use crate::thermal::ftlm::plan::check_ftlm;
+use crate::thermal::ftlm::call::check_ftlm;
 use crate::thermal::ftlm::reduce::assemble;
 
 /// The thermodynamic sums and the expectation values of the Hermitian
@@ -190,7 +190,7 @@ mod tests {
 
     use crate::blocks::PARALLEL_ROWS;
     use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
-    use crate::thermal::ftlm::plan::DISPATCHED;
+    use crate::thermal::ftlm::call::DISPATCHED;
 
     use crate::budget::dense;
     use crate::dense::eigh;
@@ -201,7 +201,7 @@ mod tests {
         action_within, chain, close_loosely, fock_blocks, hermitian_action, hubbard, hubbard_ring,
         ring_symmetries, ring_translation, structured, table_bytes, total_number, within_relative,
     };
-    use crate::thermal::ftlm::contribute::contribution_bytes;
+    use crate::thermal::ftlm::contribution::contribution_bytes;
     use crate::thermal::ftlm::tail::{ftlm_tail, tail_within};
     use crate::thermal::storage::{path, sample_peak};
 

@@ -11,9 +11,9 @@
 
 mod admission;
 mod draw;
+mod ensemble;
 mod estimate;
 mod ftlm;
-mod initial;
 mod ltlm;
 mod operators;
 mod plan;
@@ -34,4 +34,4 @@ pub use ftlm::{ftlm, ftlm_merge, ftlm_part, ftlm_tail};
 pub use ltlm::ltlm;
 pub use tpq::canonical_tpq;
 
-pub(crate) use initial::InitialEnsemble;
+pub(crate) use ensemble::InitialEnsemble;

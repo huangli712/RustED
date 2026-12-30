@@ -9,17 +9,17 @@
 //
 
 mod autopartition;
-mod build;
+mod blocks;
 mod combinations;
 mod conserved;
 mod coupling;
 mod dihedral;
 mod highest;
 mod invariance;
+mod ladder;
 mod lattice;
 mod methods;
-mod reduced;
-mod resolve;
+mod resolution;
 mod reversal;
 mod su2;
 mod sun;
@@ -43,7 +43,7 @@ pub use z2::Z2;
 pub use combinations::SYMMETRY_COMBINATIONS;
 
 pub use autopartition::{autopartition, connected_components, zigzag};
-pub use build::build_blocks;
+pub use blocks::build_blocks;
 pub use combinations::lookup_symmetry_combination;
 pub use invariance::check_block_invariance;
 pub use transformations::{particle_hole, spin_inversion};

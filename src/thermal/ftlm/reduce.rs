@@ -10,7 +10,7 @@ use std::mem::size_of;
 use crate::error::Error;
 use crate::sampling::SampleEstimate;
 use crate::thermal::estimate::ThermodynamicEstimate;
-use crate::thermal::ftlm::contribute::Contribution;
+use crate::thermal::ftlm::contribution::Contribution;
 
 use crate::budget::uncountable;
 

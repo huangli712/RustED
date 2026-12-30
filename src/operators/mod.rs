@@ -5,10 +5,10 @@
 // Purpose : operator expressions, their algebra and scattering operators
 //
 
+mod canonical;
 mod coulomb;
 mod elem;
 mod expr;
-mod normalize;
 mod oddness;
 mod scattering;
 mod spin;

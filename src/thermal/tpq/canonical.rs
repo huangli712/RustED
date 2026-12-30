@@ -17,7 +17,7 @@ use crate::operators::Expr;
 use crate::sampling::StartKind;
 use crate::thermal::plan::ThermalGrid;
 use crate::thermal::tpq::block::{TpqBlock, TpqRequest};
-use crate::thermal::tpq::types::{TpqOpts, TpqResult};
+use crate::thermal::tpq::options::{TpqOpts, TpqResult};
 
 use crate::budget::uncountable;
 use crate::sampling::start_count;

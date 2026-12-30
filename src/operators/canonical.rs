@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/operators/normalize.rs
+// File    : src/operators/canonical.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : canonical order and fermionic sign of an operator product
 //

@@ -23,7 +23,7 @@ use crate::thermal::draw::Draw;
 use crate::thermal::operators::BlockOperators;
 use crate::thermal::plan::{DrawPlan, ThermalGrid};
 use crate::thermal::storage::BasisStorage;
-use crate::thermal::tpq::types::{TpqOpts, TpqState};
+use crate::thermal::tpq::options::{TpqOpts, TpqState};
 
 use crate::sampling::{gaussian_or_basis_start, start_count};
 use crate::thermal::admission::{admit_draws, draw_all, refusal};

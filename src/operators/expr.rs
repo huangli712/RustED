@@ -20,7 +20,7 @@ use crate::operators::table::CachedTransitions;
 use crate::operators::{Elem, TransitionTable};
 
 use crate::hilbert::check_distinct;
-use crate::operators::normalize::canonical;
+use crate::operators::canonical::canonical;
 
 /// The coefficient of a term.
 #[derive(Clone)]

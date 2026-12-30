@@ -16,15 +16,15 @@ use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
 use crate::sampling::{Kept, SampleRange, StartKind};
-use crate::thermal::ftlm::contribute::Contribution;
+use crate::thermal::ftlm::call::FtlmRequest;
+use crate::thermal::ftlm::contribution::Contribution;
 use crate::thermal::ftlm::options::FtlmOpts;
-use crate::thermal::ftlm::plan::FtlmRequest;
 
 use crate::budget::uncountable;
 use crate::sampling::start_count;
 use crate::thermal::ftlm::block::take_block_ftlm;
-use crate::thermal::ftlm::contribute::contribution_bytes;
-use crate::thermal::ftlm::plan::check_ftlm;
+use crate::thermal::ftlm::call::check_ftlm;
+use crate::thermal::ftlm::contribution::contribution_bytes;
 
 /// One start vector of a sharded estimate, as a part keeps it: the
 /// position `b` of its block in the complete list of the blocks, its
@@ -273,13 +273,13 @@ mod tests {
     use crate::hilbert::{Charge, FactorId, Sector, Spin};
     use crate::operators::Elem;
     use crate::symmetry::{SymmetryMethod, Translation};
-    use crate::thermal::ftlm::plan::FtlmRunPolicy;
+    use crate::thermal::ftlm::call::FtlmRunPolicy;
     use crate::thermal::ftlm::tail::TailRequest;
     use crate::thermal::storage::BasisStorage;
 
     use crate::blocks::PARALLEL_ROWS;
     use crate::budget::DENSE_BUDGET;
-    use crate::thermal::ftlm::plan::DISPATCHED;
+    use crate::thermal::ftlm::call::DISPATCHED;
 
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;

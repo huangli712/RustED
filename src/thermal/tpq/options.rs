@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/tpq/types.rs
+// File    : src/thermal/tpq/options.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the options and result of the canonical
 //           thermal pure quantum states

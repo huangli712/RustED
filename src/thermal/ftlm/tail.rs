@@ -16,18 +16,18 @@ use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
 use crate::sampling::{SampleEstimate, StartKind};
+use crate::thermal::ftlm::call::FtlmRunPolicy;
 use crate::thermal::ftlm::options::FtlmOpts;
-use crate::thermal::ftlm::plan::FtlmRunPolicy;
 use crate::thermal::storage::BasisStorage;
 
 use crate::budget::uncountable;
 use crate::krylov::{small_problem, tridiagonalize, tridiagonalize_free};
 use crate::sampling::{admit_samples, over, uniform_or_basis_start};
-use crate::thermal::ftlm::plan::check_ftlm;
+use crate::thermal::ftlm::call::check_ftlm;
 use crate::thermal::storage::{path, sample_peak};
 
 #[cfg(test)]
-use super::plan::note;
+use super::call::note;
 
 /// What `ftlm_tail` measures: the threshold of every block, the shift
 /// `e_ref` with the denominator `z_kept` of the enumeration the
@@ -255,7 +255,7 @@ mod tests {
     use crate::blocks::BlockBasis;
 
     use crate::budget::DENSE_BUDGET;
-    use crate::thermal::ftlm::plan::DISPATCHED;
+    use crate::thermal::ftlm::call::DISPATCHED;
 
     use crate::dense::eigh;
     use crate::testing::{close_loosely, fock_blocks, hermitian_action, hubbard, table_bytes};

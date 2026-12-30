@@ -13,17 +13,17 @@ use crate::budget::MemoryUsage;
 use crate::error::Error;
 use crate::operators::Expr;
 use crate::sampling::SampleRange;
-use crate::thermal::ftlm::contribute::Contribution;
-use crate::thermal::ftlm::plan::FtlmRequest;
+use crate::thermal::ftlm::call::FtlmRequest;
+use crate::thermal::ftlm::contribution::Contribution;
 
 use crate::budget::uncountable;
 use crate::krylov::small_problem;
 use crate::sampling::{admit_samples, over, uniform_or_basis_start};
-use crate::thermal::ftlm::contribute::{contribute, contribution_bytes};
+use crate::thermal::ftlm::contribution::{contribute, contribution_bytes};
 use crate::thermal::storage::{path, sample_peak};
 
 #[cfg(test)]
-use super::plan::note;
+use super::call::note;
 
 /// The samples of the block `basis` at the position `b` of the complete
 /// list of the blocks, the `samples` of its start vectors: the operators
@@ -193,7 +193,7 @@ mod tests {
     use crate::testing::{
         close_loosely, fock_blocks, hubbard, hubbard_ring, ring_symmetries, total_number,
     };
-    use crate::thermal::ftlm::contribute::contribute;
+    use crate::thermal::ftlm::contribution::contribute;
     use crate::thermal::ftlm::trace::ftlm;
 
     /// The action through the sparse matrix of the dense `matrix`: the

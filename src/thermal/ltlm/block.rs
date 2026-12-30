@@ -21,7 +21,7 @@ use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
 use crate::thermal::draw::Draw;
-use crate::thermal::ltlm::types::LtlmOpts;
+use crate::thermal::ltlm::options::LtlmOpts;
 use crate::thermal::operators::BlockOperators;
 use crate::thermal::plan::{DrawPlan, ThermalGrid};
 use crate::thermal::storage::BasisStorage;

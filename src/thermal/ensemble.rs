@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/initial.rs
+// File    : src/thermal/ensemble.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : initial states and trace weights for real-time propagation
 //
