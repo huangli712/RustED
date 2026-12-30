@@ -69,9 +69,9 @@ mod tests {
     use crate::dense::eigh;
 
     /// The total spin squared on two spin-1/2 sites has eigenvalues `0`
-    /// (singlet) and `2` (triplet), and non-spin factors are rejected.
+    /// (singlet) and `2` (triplet), and non-spin factors are refused.
     #[test]
-    fn spin_operators_and_total_squared() {
+    fn the_total_spin_squared_of_two_spin_half_sites_has_the_eigenvalues_0_and_2() {
         let space = Space::new(vec![
             Factor::Spin { site: 0, s2: 1 },
             Factor::Spin { site: 1, s2: 1 },

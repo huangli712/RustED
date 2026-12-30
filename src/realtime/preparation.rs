@@ -75,7 +75,7 @@ pub(super) fn check_inputs(
 }
 
 /// The annihilation operators of the `modes` on the whole space.
-pub(super) fn operators(
+pub(super) fn annihilation_operators(
     space: &Space,
     all: &Sector,
     modes: &[FactorId],
@@ -92,7 +92,7 @@ pub(super) fn operators(
 /// on the union of the Fock blocks of the `layout`, the tracked
 /// `operators` on it as well: `OperatorEvolution::piecewise` on Fock
 /// blocks and the constructors of caller-defined matrices.
-pub(super) fn dense(
+pub(super) fn from_dense(
     h0: &DenseMat,
     operators: Vec<DenseMat>,
     nsteps: usize,
@@ -142,7 +142,7 @@ pub(super) fn dense(
 /// `layout`, one of them projected: every operator is a sparse
 /// matrix from each parent of the blocks to the `union` of them,
 /// read through the bases of the blocks, and must keep the blocks.
-pub(super) fn projected(
+pub(super) fn from_projected(
     h0: &Expr,
     h_steps: &[Expr],
     operators: &[&Expr],

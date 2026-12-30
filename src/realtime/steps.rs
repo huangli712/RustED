@@ -15,7 +15,7 @@ use crate::blocks::BlockLayout;
 use crate::dense::MatrixExt;
 use crate::error::Error;
 
-use crate::budget::{dense, ensure};
+use crate::budget::{dense_bytes, ensure};
 use crate::dense::eigh;
 use crate::realtime::layout::{check_finite, check_matrix, same_matrix};
 
@@ -64,7 +64,7 @@ impl Step {
     /// on the union twice for one that mixes them, the blocks twice when
     /// no matrix stood beside them.
     pub(super) fn bytes(&self, layout: &BlockLayout) -> usize {
-        let whole = dense(layout.dim(), layout.dim(), 1);
+        let whole = dense_bytes(layout.dim(), layout.dim(), 1);
         match self {
             Step::Kept {
                 blocks,
@@ -72,7 +72,7 @@ impl Step {
             } => {
                 let blocks: usize = blocks
                     .iter()
-                    .map(|block| dense(block.nrows(), block.ncols(), 1))
+                    .map(|block| dense_bytes(block.nrows(), block.ncols(), 1))
                     .fold(0, usize::saturating_add);
                 if *stood {
                     whole.saturating_add(blocks)

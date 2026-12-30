@@ -636,7 +636,7 @@ mod tests {
         assert_eq!(found.modes(), &modes[..]);
         assert_eq!(found.times().len(), 4);
         assert_eq!(
-            (found.dt(), found.stride(), found.nsteps()),
+            (found.dt(), found.stride(), found.n_steps()),
             (dt, stride, 6)
         );
         assert!(!found.capped());
@@ -1407,7 +1407,7 @@ mod tests {
     /// The full ensemble or even just the thermal workspace can exceed
     /// the budget.
     #[test]
-    fn the_budget_precedes_the_thermal_ensemble_and_the_jumps() {
+    fn the_full_ensemble_or_its_workspace_alone_can_exceed_the_budget() {
         let (space, _) = hubbard(4, 1.0, 4.0, 2.0);
         let blocks = [BlockBasis::Fock(whole(&space))];
         assert_eq!(blocks[0].len(), 256);

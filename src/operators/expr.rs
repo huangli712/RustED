@@ -367,7 +367,7 @@ mod tests {
 
     /// Add, scale and conjugate combine the terms as expected.
     #[test]
-    fn add_scale_and_dagger() {
+    fn add_scale_and_conjugate_combine_the_terms_as_expected() {
         let a = FactorId::new(0);
         let h = Expr::new(Complex::from(2.0), vec![Elem::Number(a)])
             + Expr::new(Complex::from(3.0), vec![Elem::Number(a)]);
@@ -389,7 +389,7 @@ mod tests {
 
     /// Hermitian pairs hold the conjugated, reversed operator product.
     #[test]
-    fn hermitian_pairs() {
+    fn hermitian_pairs_hold_the_conjugated_reversed_operator_product() {
         let (a, b) = (FactorId::new(0), FactorId::new(1));
         let pair = hermitian_pair(Complex::from(1.5), &[Elem::Create(a), Elem::Annihilate(b)]);
         assert_eq!(pair.n_terms(), 2);
@@ -403,7 +403,7 @@ mod tests {
 
     /// Time-dependent coefficients evaluate and conjugate correctly.
     #[test]
-    fn time_dependent_coefficients() {
+    fn time_dependent_coefficients_evaluate_and_conjugate_correctly() {
         let a = FactorId::new(0);
         let term = Term {
             coef: Coef::Time(Arc::new(|t| Complex::new(t, -t))),

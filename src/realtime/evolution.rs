@@ -208,7 +208,7 @@ impl OperatorEvolution {
                 .iter()
                 .map(|expr| on(expr, 0.0, "a tracked operator"))
                 .collect::<Result<_, Error>>()?;
-            let prepared = preparation::dense(
+            let prepared = preparation::from_dense(
                 &first,
                 operators,
                 h_steps.len(),
@@ -217,8 +217,9 @@ impl OperatorEvolution {
             )?;
             Self::evolve(&layout, prepared, tracked.modes, opts, true, stride)
         } else {
-            let prepared =
-                preparation::projected(h0, h_steps, &operators, space, &union, &layout, opts.dt)?;
+            let prepared = preparation::from_projected(
+                h0, h_steps, &operators, space, &union, &layout, opts.dt,
+            )?;
             Self::evolve(&layout, prepared, tracked.modes, opts, true, stride)
         }
     }
@@ -259,10 +260,10 @@ impl OperatorEvolution {
         check_inputs(opts, nsteps, space, tracked.modes)?;
         let all = Sector::new(space, &[])?;
         let layout = fock_layout(from_ref(&BlockBasis::Fock(all.clone())), space)?;
-        let mut operators = preparation::operators(space, &all, tracked.modes)?;
+        let mut operators = preparation::annihilation_operators(space, &all, tracked.modes)?;
         operators.extend(tracked.observables.iter().cloned());
         // the steps enter one at a time: only the distinct ones stay
-        let prepared = preparation::dense(h0, operators, nsteps, step, &layout)?;
+        let prepared = preparation::from_dense(h0, operators, nsteps, step, &layout)?;
         Self::evolve(&layout, prepared, tracked.modes, opts, true, 1)
     }
 
@@ -369,7 +370,7 @@ impl OperatorEvolution {
     }
 
     /// Number of steps; the times are `t_n = n dt` for `n <= nsteps`.
-    pub fn nsteps(&self) -> usize {
+    pub fn n_steps(&self) -> usize {
         self.nsteps
     }
 
@@ -659,7 +660,7 @@ mod tests {
     /// overlap: the layout must refuse them instead of counting their
     /// states twice.
     #[test]
-    fn blocks_listed_twice_are_rejected() {
+    fn blocks_listed_twice_are_refused() {
         let space = space();
         let block = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
         let layout = fock_layout(&[block.clone(), block], &space);
@@ -743,7 +744,7 @@ mod tests {
             evo.memory_bytes(),
             evo.history_bytes() + 6 * 64 * size_of::<Complex>()
         );
-        assert_eq!((evo.nsteps(), evo.dt()), (3, dt));
+        assert_eq!((evo.n_steps(), evo.dt()), (3, dt));
     }
 
     /// The correlators of the tracked observables are the dense products
@@ -826,8 +827,8 @@ mod tests {
     /// Assert that two evolutions give the same Green's functions on
     /// every pair of times.
     fn compare_evolutions(a: &OperatorEvolution, b: &OperatorEvolution, tol: f64) {
-        let nt = a.nsteps();
-        assert_eq!(b.nsteps(), nt);
+        let nt = a.n_steps();
+        assert_eq!(b.n_steps(), nt);
         assert_eq!(a.modes(), b.modes());
         for mode in a.modes() {
             for n in 0..=nt {
@@ -855,11 +856,12 @@ mod tests {
         let modes = [FactorId::new(1), FactorId::new(2)];
         let all = Sector::new(&space, &[]).expect("sector");
         let m0 = h.assemble(&space, &all, &all, 0.0).expect("assemble");
-        let operators = preparation::operators(&space, &all, &modes).expect("operators");
+        let operators =
+            preparation::annihilation_operators(&space, &all, &modes).expect("operators");
         let opts = OperatorEvolutionOpts::new(dt, beta);
         let layout = fock_layout(from_ref(&BlockBasis::Fock(all)), &space).expect("layout");
-        let material =
-            preparation::dense(&m0, operators, nt, |_| Ok(m0.clone()), &layout).expect("material");
+        let material = preparation::from_dense(&m0, operators, nt, |_| Ok(m0.clone()), &layout)
+            .expect("material");
         let cumulative = OperatorEvolution::evolve(&layout, material, &modes, &opts, false, 1)
             .expect("cumulative");
         let tracked = TrackSpec {
@@ -1216,11 +1218,11 @@ mod tests {
         }
     }
 
-    /// Invalid inputs are rejected: an untracked mode, a time index or
+    /// Invalid inputs are refused: an untracked mode, a time index or
     /// an observable out of range, no block at all and blocks a tracked
     /// operator leaves, and an initial Hamiltonian off the blocks.
     #[test]
-    fn rejects_invalid_inputs() {
+    fn an_untracked_mode_a_time_out_of_range_and_a_hamiltonian_off_the_blocks_are_refused() {
         let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
         let blocks = fock_blocks(&space);
         let modes = [FactorId::new(0)];
@@ -1567,7 +1569,7 @@ mod tests {
             3,
         )
         .expect("the stride `3`");
-        assert_eq!(strided.nsteps(), 3);
+        assert_eq!(strided.n_steps(), 3);
         assert!((strided.dt() - 0.3).abs() < 1e-15);
         assert_eq!(strided.history_bytes(), plain.history_bytes());
         for mode in modes {

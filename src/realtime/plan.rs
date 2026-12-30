@@ -24,7 +24,7 @@ use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 use crate::realtime::options::NAME;
 
 use crate::assembly::jump_of;
-use crate::budget::{dense, ensure, uncountable};
+use crate::budget::{dense_bytes, ensure, uncountable};
 use crate::realtime::advance::step_action;
 
 /// One earlier operator, its image block and the paths back to the state.
@@ -76,7 +76,11 @@ impl<'a> TwoTimePlan<'a> {
         let minimum = if opts.krylov == 0 { 16 } else { opts.krylov };
         let freeze = steps.iter().map(freeze_bytes).max().unwrap_or(0);
         let step = |block: &BlockBasis| {
-            step_workspace(block, minimum).max(freeze.saturating_add(dense(block.len(), 1, 1)))
+            step_workspace(block, minimum).max(freeze.saturating_add(dense_bytes(
+                block.len(),
+                1,
+                1,
+            )))
         };
         let mut work = step(state);
         let peak = |work| initial.max(history.saturating_add(work));
@@ -103,7 +107,7 @@ impl<'a> TwoTimePlan<'a> {
             ]
             .into_iter()
             .fold(0usize, usize::saturating_add);
-            let mut needed = work.max(dense(jump, 1, 1));
+            let mut needed = work.max(dense_bytes(jump, 1, 1));
             if tau > 0 {
                 needed = needed.max(step(image));
             }
@@ -148,7 +152,7 @@ impl<'a> TwoTimePlan<'a> {
         time: f64,
         basis: &'b BlockBasis,
     ) -> Result<(Action<'b>, PropagatorOpts), Error> {
-        let input = dense(basis.len(), 1, 1);
+        let input = dense_bytes(basis.len(), 1, 1);
         let peak = remaining(self.step_budget, input.saturating_add(freeze_bytes(expr)))?;
         let minimum = if self.opts.krylov == 0 {
             16
@@ -252,8 +256,8 @@ fn low_workspace(dim: usize, start: &TwoTimeStart<'_>) -> usize {
     let k = dim.min(eigensolver.max_basis);
     let known = dim.min(*max_states);
     table
-        .saturating_add(dense(k, k, EIGH_COPIES + 1))
-        .saturating_add(dense(dim, known.saturating_add(2), 1))
+        .saturating_add(dense_bytes(k, k, EIGH_COPIES + 1))
+        .saturating_add(dense_bytes(dim, known.saturating_add(2), 1))
         .saturating_add(known.saturating_mul(2 * size_of::<Vec<Complex>>() + 4 * size_of::<f64>()))
 }
 
@@ -276,16 +280,16 @@ fn step_overhead(block: &BlockBasis, krylov: usize) -> usize {
     let k = dim.min(krylov);
     let lifted = match block {
         BlockBasis::Fock(_) => 0,
-        BlockBasis::Projected(_) => dense(block.sector().len(), 1, 2),
+        BlockBasis::Projected(_) => dense_bytes(block.sector().len(), 1, 2),
     };
-    dense(dim, 1, 1)
-        .saturating_add(dense(k, k, EIGH_COPIES + 1))
+    dense_bytes(dim, 1, 1)
+        .saturating_add(dense_bytes(k, k, EIGH_COPIES + 1))
         .saturating_add(lifted)
 }
 
 /// Include the five recurrence/output vectors and the output coordinates.
 fn step_workspace(block: &BlockBasis, krylov: usize) -> usize {
     step_overhead(block, krylov)
-        .saturating_add(dense(block.len(), 1, 5))
-        .saturating_add(dense(krylov.min(block.len()), 1, 1))
+        .saturating_add(dense_bytes(block.len(), 1, 5))
+        .saturating_add(dense_bytes(krylov.min(block.len()), 1, 1))
 }

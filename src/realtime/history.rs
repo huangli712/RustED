@@ -13,7 +13,7 @@ use crate::blocks::BlockLayout;
 use crate::dense::MatrixExt;
 use crate::error::Error;
 
-use crate::budget::{dense, ensure};
+use crate::budget::{dense_bytes, ensure};
 
 /// The stored Heisenberg operators: `stored[op][n][pair]`.
 pub(super) type Stored = Vec<Vec<Vec<Option<DenseMat>>>>;
@@ -69,7 +69,7 @@ impl History {
                 self.pairs.len() - 1
             }
         };
-        self.bytes += dense(part.nrows(), part.ncols(), 1);
+        self.bytes += dense_bytes(part.nrows(), part.ncols(), 1);
         ensure(self.bytes, self.limit)?;
         let row = &mut self.found[op][n];
         row.resize(self.pairs.len(), None);
@@ -144,7 +144,7 @@ impl History {
 pub(super) fn history(pairs: &[(usize, usize)], nsteps: usize) -> usize {
     pairs
         .iter()
-        .map(|&(to, from)| dense(to, from, 1))
+        .map(|&(to, from)| dense_bytes(to, from, 1))
         .fold(0, usize::saturating_add)
         .saturating_mul(nsteps.saturating_add(1))
 }
@@ -162,5 +162,5 @@ pub(super) fn two_time(pairs: &[(usize, usize)], nsteps: usize) -> usize {
         .flat_map(|&(to, from)| [to, from])
         .max()
         .unwrap_or(0);
-    history(pairs, nsteps).saturating_add(dense(largest, largest, 4))
+    history(pairs, nsteps).saturating_add(dense_bytes(largest, largest, 4))
 }

@@ -64,7 +64,7 @@ pub fn drive(
 /// errors of `OperatorEvolution::expectation`.
 pub fn halving_error(coarse: &OperatorEvolution, fine: &OperatorEvolution) -> Result<f64, Error> {
     let dt = coarse.dt();
-    if fine.nsteps() != 2 * coarse.nsteps()
+    if fine.n_steps() != 2 * coarse.n_steps()
         || fine.dt() <= 0.0
         || (2.0 * fine.dt() - dt).abs() > 1e-9 * dt
     {
@@ -74,7 +74,7 @@ pub fn halving_error(coarse: &OperatorEvolution, fine: &OperatorEvolution) -> Re
     }
     let mut error: f64 = 0.0;
     for index in 0..coarse.n_observables() {
-        for n in 0..=coarse.nsteps() {
+        for n in 0..=coarse.n_steps() {
             let difference =
                 (coarse.expectation(index, n)? - fine.expectation(index, 2 * n)?).abs();
             error = error.max(difference);
@@ -237,10 +237,10 @@ mod tests {
         let (coarse, fine) = (&runs[runs.len() - 2], &runs[runs.len() - 1]);
         for (index, &value) in exact.iter().enumerate() {
             let coarse_value = coarse
-                .expectation(index, coarse.nsteps())
+                .expectation(index, coarse.n_steps())
                 .expect("value")
                 .re;
-            let fine_value = fine.expectation(index, fine.nsteps()).expect("value").re;
+            let fine_value = fine.expectation(index, fine.n_steps()).expect("value").re;
             let ratio = (fine_value - value).abs() / (coarse_value - fine_value).abs();
             assert!(
                 ratio > 0.25 && ratio < 0.42,
@@ -265,7 +265,7 @@ mod tests {
     /// The error estimate needs a fine evolution with half the step of
     /// the coarse one.
     #[test]
-    fn a_mismatched_pair_is_rejected() {
+    fn a_mismatched_pair_is_refused() {
         let site = site();
         let coarse = run(&site, false, 20, 1.6, 0.8, usize::MAX).expect("evolution");
         let fine = run(&site, false, 40, 1.6, 0.8, usize::MAX).expect("evolution");
@@ -403,10 +403,10 @@ mod tests {
         let (coarse, fine) = (&runs[runs.len() - 2], &runs[runs.len() - 1]);
         for (index, &value) in exact.iter().enumerate() {
             let coarse_value = coarse
-                .expectation(index, coarse.nsteps())
+                .expectation(index, coarse.n_steps())
                 .expect("value")
                 .re;
-            let fine_value = fine.expectation(index, fine.nsteps()).expect("value").re;
+            let fine_value = fine.expectation(index, fine.n_steps()).expect("value").re;
             let ratio = (fine_value - value).abs() / (coarse_value - fine_value).abs();
             assert!(
                 ratio > 0.05 && ratio < 0.09,
@@ -482,9 +482,9 @@ mod tests {
             &opts,
         )
         .expect("evolution");
-        assert_eq!(evolution.nsteps(), nt);
+        assert_eq!(evolution.n_steps(), nt);
         assert!((evolution.dt() - total / nt as f64).abs() < 1e-18);
-        for n in 0..=evolution.nsteps() {
+        for n in 0..=evolution.n_steps() {
             let t = n as f64 * evolution.dt();
             let theta = (OMEGA * t).sin() / OMEGA + 0.3 * t;
             let expected = -beta.tanh() * (2.0 * theta).cos();
@@ -524,7 +524,7 @@ mod tests {
         assert!(error <= 1e-9 && error > 0.0, "{error:e}");
         for (index, &value) in reference(total, beta).iter().enumerate() {
             let found = evolution
-                .expectation(index, evolution.nsteps())
+                .expectation(index, evolution.n_steps())
                 .expect("value")
                 .re;
             assert!((found - value).abs() < 1e-9, "{index}: {found} vs {value}");
@@ -532,12 +532,12 @@ mod tests {
         // a tolerance that cannot be met
         let (last, error) =
             drive_refined(&h0, h, 5, 0.0, 2, space, &blocks, tracked, &opts).expect("refined");
-        assert_eq!(last.nsteps(), 4 * 5);
+        assert_eq!(last.n_steps(), 4 * 5);
         assert!(error > 0.0);
         // no halving
         let (first, error) =
             drive_refined(&h0, h, 5, 1e-9, 0, space, &blocks, tracked, &opts).expect("refined");
-        assert_eq!(first.nsteps(), 5);
+        assert_eq!(first.n_steps(), 5);
         assert!(error.is_infinite());
         // no tracked observable
         let tracked = TrackSpec {

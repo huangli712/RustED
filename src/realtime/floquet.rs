@@ -125,7 +125,7 @@ impl<'a> FloquetPeriod<'a> {
         })
     }
 
-    pub(crate) fn nsteps(&self) -> usize {
+    pub(crate) fn n_steps(&self) -> usize {
         self.hamiltonians.len()
     }
 
@@ -134,7 +134,7 @@ impl<'a> FloquetPeriod<'a> {
     }
 
     pub(crate) fn spectrum(&self) -> Result<FloquetSpectrum, Error> {
-        let u = cumulative(&self.layout, self.dt, self.nsteps(), |k| self.matrix(k))?;
+        let u = cumulative(&self.layout, self.dt, self.n_steps(), |k| self.matrix(k))?;
         spectrum(u, self.period, self.dt)
     }
 
@@ -149,10 +149,10 @@ impl<'a> FloquetPeriod<'a> {
         mut visit: impl FnMut(usize, &DenseMat, &DenseMat),
     ) -> Result<(), Error> {
         let mut cumulative = DenseMat::identity(states.nrows());
-        for k in 0..self.nsteps() {
+        for k in 0..self.n_steps() {
             let m = self.matrix(k)?;
             visit(k, &cumulative.matmul(states), &m);
-            if k + 1 < self.nsteps() {
+            if k + 1 < self.n_steps() {
                 let held = propagator(&Step::of_matrix(m, &self.layout), self.dt)?;
                 cumulative = held.on(&self.layout).matmul(&cumulative);
             }
