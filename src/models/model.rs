@@ -118,7 +118,9 @@ pub(super) fn check_bonds(
 mod tests {
     use super::*;
 
-    use crate::models::{LocalHamiltonian, impurity_model};
+    use crate::models::LocalHamiltonian;
+
+    use crate::models::impurity_model;
 
     /// `Model::mode_of` finds the impurity modes by their labels: with
     /// two orbitals the down modes follow the up ones instead of being

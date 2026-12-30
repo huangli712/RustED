@@ -6,6 +6,7 @@
 //           Heisenberg, Holstein, Kondo and spin-boson models
 //
 
+mod boson;
 mod heisenberg;
 mod holstein;
 mod hopping;
@@ -15,9 +16,9 @@ mod kanamori;
 mod kondo;
 mod lattice;
 mod model;
-mod spin_boson;
 mod tj;
 
+pub use boson::SpinBoson;
 pub use heisenberg::{Heisenberg, ShellExchange};
 pub use hopping::Hopping;
 pub use impurity::{BathCoupling, LocalHamiltonian, PhononCoupling, PhononSpec};
@@ -25,15 +26,14 @@ pub use kanamori::Kanamori;
 pub use kondo::Kondo;
 pub use lattice::{Bond, Lattice};
 pub use model::Model;
-pub use spin_boson::SpinBoson;
 
+pub use boson::spin_boson_model;
 pub use heisenberg::{heisenberg_cluster, heisenberg_lattice};
 pub use holstein::holstein_cluster;
 pub use hubbard::{hubbard_atom, hubbard_chain, hubbard_cluster, hubbard_dimer, hubbard_lattice};
 pub use impurity::impurity_model;
 pub use kanamori::kanamori_cluster;
 pub use kondo::{kondo_lattice, kondo_model};
-pub use spin_boson::spin_boson_model;
 pub use tj::tj_lattice;
 
 pub(crate) use hopping::bond_terms;

@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/models/spin_boson.rs
+// File    : src/models/boson.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the spin-boson model of a localized spin coupled to bosonic modes
 //
@@ -161,8 +161,7 @@ mod tests {
                 })
                 .expect("model");
                 let sector = Sector::new(&model.space, &[]).expect("sector");
-                let found = spectrum(&model, &[BlockBasis::Fock(sector)],
-                );
+                let found = spectrum(&model, &[BlockBasis::Fock(sector)]);
                 let expected = reference(spin, n_max, &omega, &lambda);
                 assert_eq!(found.len(), expected.len());
                 assert!(agree(&found, &expected, 1e-12), "{spin} {n_max}: {found:?}");

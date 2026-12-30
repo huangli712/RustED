@@ -241,6 +241,8 @@ pub fn contour_green(
 mod tests {
     use super::*;
 
+    use fir::toml::Value;
+
     use fir::toml::parse;
 
     use crate::greens::LehmannOpts;
@@ -249,7 +251,7 @@ mod tests {
 
     use crate::greens::lehmann_single;
     use crate::models::hubbard_dimer;
-    use crate::testing::{entry, list, number, tables, text, thermal};
+    use crate::testing::{entry, list, number, tables, thermal};
 
     /// The channels of the fixture: the mode 0 with itself and with the
     /// mode 2, the spin up of the site 0 with the spin up of the site 1.
@@ -595,6 +597,14 @@ mod tests {
             ),
             Err(error) => panic!("another refusal: {error}"),
             Ok(_) => panic!("a truncated representation was taken"),
+        }
+    }
+
+    /// The text `value`.
+    fn text(value: &Value) -> &str {
+        match value {
+            Value::String(found) => found,
+            other => panic!("a text, not {}", other.type_name()),
         }
     }
 }

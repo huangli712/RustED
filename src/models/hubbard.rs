@@ -207,7 +207,7 @@ mod tests {
     use crate::blocks::BlockBasis;
     use crate::hilbert::{Charge, Sector, Spin};
 
-    use super::super::tj::tj_lattice;
+    use crate::models::tj::tj_lattice;
     use crate::testing::{hamiltonian_block, hermiticity, spectrum};
 
     /// Whether a request is refused as an invalid input.

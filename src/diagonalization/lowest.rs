@@ -312,6 +312,8 @@ mod tests {
 
     use std::time::Instant;
 
+    use std::slice::from_ref;
+
     use fir::complex::Complex;
     use fir::parallel::Shard;
     use fir::rng::{Lcg, Rng};
@@ -687,7 +689,7 @@ mod tests {
         let found = diagonalize_lowest(
             &model.hamiltonian,
             &model.space,
-            std::slice::from_ref(&block),
+            from_ref(&block),
             &EigensolverOpts::default(),
         )
         .expect("lowest");
@@ -714,8 +716,7 @@ mod tests {
         let dense = dense_spectrum(h, space, block);
         let reference = start.elapsed().as_secs_f64();
         let start = Instant::now();
-        let found =
-            diagonalize_lowest(h, space, std::slice::from_ref(block), opts).expect("lowest");
+        let found = diagonalize_lowest(h, space, from_ref(block), opts).expect("lowest");
         let found = &found.blocks[0];
         eprintln!(
             "  a block of {} states: the dense path {reference:.1} s, the search {:.1} s, {} products",
@@ -803,8 +804,7 @@ mod tests {
             check_eight(space, h, block, &four);
         }
         // the lowest eigenvalue of the singlets is that of the sector
-        let singlets =
-            diagonalize_lowest(h, space, std::slice::from_ref(&spin[0]), &low).expect("lowest");
+        let singlets = diagonalize_lowest(h, space, from_ref(&spin[0]), &low).expect("lowest");
         let whole = diagonalize_lowest(h, space, &[BlockBasis::Fock(sector.clone())], &low)
             .expect("lowest");
         assert!(

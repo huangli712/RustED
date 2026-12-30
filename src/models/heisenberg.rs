@@ -237,6 +237,7 @@ fn moriya(a: FactorId, b: FactorId, vector: &[f64; 3], dm: f64) -> Vec<Term> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::iter::repeat_n;
 
     use crate::hilbert::Sector;
 
@@ -254,7 +255,7 @@ mod tests {
         for j2 in (s1.abs_diff(s2)..=s1 + s2).step_by(2) {
             let big = j2 as f64 / 2.0;
             let energy = j_ex / 2.0 * (big * (big + 1.0) - a * (a + 1.0) - b * (b + 1.0));
-            values.extend(std::iter::repeat_n(energy, j2 + 1));
+            values.extend(repeat_n(energy, j2 + 1));
         }
         values.sort_by(f64::total_cmp);
         values

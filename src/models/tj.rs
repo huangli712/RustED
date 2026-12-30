@@ -138,8 +138,8 @@ mod tests {
     use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, Sector};
 
-    use super::super::hubbard::hubbard_lattice;
     use crate::diagonalization::diagonalize;
+    use crate::models::hubbard::hubbard_lattice;
     use crate::testing::spectrum;
 
     /// The eigenvalues of the model on the states of the sector of the

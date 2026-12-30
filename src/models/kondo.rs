@@ -182,6 +182,7 @@ fn exchange(j: f64, localized: FactorId, up: FactorId, down: FactorId) -> [Term;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::iter::repeat_n;
 
     use crate::blocks::BlockBasis;
     use crate::hilbert::{Charge, Sector};
@@ -191,7 +192,9 @@ mod tests {
     /// The sorted eigenvalues of the Hamiltonian of the `model` in the
     /// sector of the `charges`.
     fn sector_spectrum(model: &Model, charges: &[Charge]) -> Vec<f64> {
-        spectrum(&model, &[BlockBasis::Fock(
+        spectrum(
+            &model,
+            &[BlockBasis::Fock(
                 Sector::new(&model.space, charges).expect("sector"),
             )],
         )
@@ -223,8 +226,8 @@ mod tests {
             ]
             .concat();
             let mut expected = Vec::new();
-            expected.extend(std::iter::repeat_n(0.0, spin + 1));
-            expected.extend(std::iter::repeat_n(2.0 * level, spin + 1));
+            expected.extend(repeat_n(0.0, spin + 1));
+            expected.extend(repeat_n(2.0 * level, spin + 1));
             expected.sort_by(f64::total_cmp);
             assert!(agree(&found, &expected, 1e-12), "{spin} {j_h}: {found:?}");
             let s = spin as f64 / 2.0;
@@ -232,7 +235,7 @@ mod tests {
             for j2 in (spin.abs_diff(1)..=spin + 1).step_by(2) {
                 let j = j2 as f64 / 2.0;
                 let energy = level + j_h / 2.0 * (j * (j + 1.0) - s * (s + 1.0) - 0.75);
-                expected.extend(std::iter::repeat_n(energy, j2 + 1));
+                expected.extend(repeat_n(energy, j2 + 1));
             }
             expected.sort_by(f64::total_cmp);
             let found = sector_spectrum(&model, &[Charge::NFermion(1)]);
@@ -323,8 +326,7 @@ mod tests {
         }
         expected.sort_by(f64::total_cmp);
         let sector = Sector::new(&model.space, &[]).expect("sector");
-        let found = spectrum(&model, &[BlockBasis::Fock(sector)],
-        );
+        let found = spectrum(&model, &[BlockBasis::Fock(sector)]);
         assert_eq!(found.len(), 128);
         assert!(agree(&found, &expected, 1e-12), "{found:?}");
     }

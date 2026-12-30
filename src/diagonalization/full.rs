@@ -256,6 +256,7 @@ fn spectrum(basis: BlockBasis, matrix: &DenseMat, threads: bool) -> Result<Block
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::slice::from_ref;
 
     use fir::complex::Complex;
 
@@ -270,8 +271,7 @@ mod tests {
         let h = number_sum(1.0, &[up, down]);
         let one = BlockBasis::Fock(Sector::new(&space, &[Charge::NFermion(1)]).expect("sector"));
         let opts = DiagonalizationOpts::default();
-        let single =
-            diagonalize(&h, &space, std::slice::from_ref(&one), &opts).expect("restricted");
+        let single = diagonalize(&h, &space, from_ref(&one), &opts).expect("restricted");
         assert_eq!(single.blocks()[0].evals, [1.0, 1.0]);
         let duplicate = [one.clone(), one];
         assert!(matches!(

@@ -474,7 +474,7 @@ mod tests {
     use crate::diagonalization::diagonalize;
     use crate::greens::lehmann_single;
     use crate::realtime::floquet;
-    use crate::testing::{fock_blocks, hubbard, thermal, whole};
+    use crate::testing::{fock_blocks, hubbard, thermal, whole_matrix};
 
     /// A single fermionic mode: its space.
     fn one_mode() -> Space {
@@ -827,9 +827,9 @@ mod tests {
             shape: Broadening,
         ) -> Vec<f64> {
             let count = 2 * self.photons + 1;
-            let c = whole(
-                space,
+            let c = whole_matrix(
                 &Expr::new(Complex::ONE, vec![Elem::Annihilate(mode)]),
+                space,
             );
             // the component `nu` of the principal replicas
             let parts: Vec<DenseMat> = (0..count)
@@ -1185,10 +1185,10 @@ mod tests {
         assert!(missed <= 0.03, "the strongest line {strongest}: {missed}");
         // the Sambe space, the weights of the prepared state
         let (h0, c) = (
-            whole(&space, &bare(delta)),
-            whole(
-                &space,
+            whole_matrix(&bare(delta), &space),
+            whole_matrix(
                 &Expr::new(Complex::ONE, vec![Elem::Annihilate(mode)]),
+                &space,
             ),
         );
         let sambe = Sambe::new(
@@ -1291,7 +1291,7 @@ mod tests {
             photons: 4,
             ..FloquetGreenOpts::default()
         };
-        let (statics, p) = (whole(&space, &h0), whole(&space, &transfer()));
+        let (statics, p) = (whole_matrix(&h0, &space), whole_matrix(&transfer(), &space));
         let sambe = Sambe::new(
             &statics,
             &p.adjoint().scaled(Complex::from(a)),
@@ -1476,9 +1476,9 @@ mod tests {
         let operators: Vec<[DenseMat; 2]> = modes
             .iter()
             .map(|&mode| {
-                let c = whole(
-                    &space,
+                let c = whole_matrix(
                     &Expr::new(Complex::ONE, vec![Elem::Annihilate(mode)]),
+                    &space,
                 );
                 [c.clone(), c.adjoint()]
             })

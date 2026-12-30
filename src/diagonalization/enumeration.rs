@@ -324,6 +324,7 @@ pub(super) fn enumerate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::slice::from_ref;
 
     use fir::linalg::DenseMat;
     use fir::parallel::Shard;
@@ -1135,13 +1136,9 @@ mod tests {
         let dense: Vec<Vec<f64>> = blocks
             .iter()
             .map(|basis| {
-                let found = diagonalize(
-                    &h,
-                    &space,
-                    std::slice::from_ref(basis),
-                    &DiagonalizationOpts::default(),
-                )
-                .expect("dense");
+                let found =
+                    diagonalize(&h, &space, from_ref(basis), &DiagonalizationOpts::default())
+                        .expect("dense");
                 found.blocks()[0].evals.clone()
             })
             .collect();

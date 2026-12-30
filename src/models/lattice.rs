@@ -8,6 +8,8 @@
 
 use std::cmp::Ordering;
 
+use std::array::from_fn;
+
 use fir::geometry::norm;
 
 use crate::error::Error;
@@ -296,9 +298,8 @@ impl Lattice {
             for to in 0..self.positions.len() {
                 for offset in &offsets {
                     let image = translation(vectors, products(*offset, self.cells));
-                    let vector = std::array::from_fn(|k| {
-                        image[k] + self.positions[to][k] - self.positions[from][k]
-                    });
+                    let vector =
+                        from_fn(|k| image[k] + self.positions[to][k] - self.positions[from][k]);
                     if (norm(vector) - distance).abs() <= TOLERANCE {
                         let bond = Bond { from, to, vector };
                         if representative(bond) == bond {
@@ -451,7 +452,7 @@ fn assemble(kind: Kind, cells: [usize; 3], periodic: [bool; 3], basis: &[[f64; 3
             for c in 0..cells[2] {
                 let origin = translation(vectors, [a as isize, b as isize, c as isize]);
                 for site in basis {
-                    positions.push(std::array::from_fn(|k| origin[k] + site[k]));
+                    positions.push(from_fn(|k| origin[k] + site[k]));
                 }
             }
         }
@@ -460,7 +461,7 @@ fn assemble(kind: Kind, cells: [usize; 3], periodic: [bool; 3], basis: &[[f64; 3
     for position in &positions {
         for offset in offsets(periodic) {
             let image = translation(vectors, products(offset, cells));
-            let displacement = std::array::from_fn(|k| image[k] + position[k] - positions[0][k]);
+            let displacement = from_fn(|k| image[k] + position[k] - positions[0][k]);
             let distance = norm(displacement);
             if distance > TOLERANCE {
                 distances.push(distance);
@@ -555,6 +556,10 @@ fn representative(bond: Bond) -> Bond {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use std::fmt::Debug;
+
+    use std::array::from_fn;
 
     /// The number of the bonds of the first shell leaving each site.
     fn coordinations(lattice: &Lattice) -> Vec<usize> {
@@ -651,7 +656,7 @@ mod tests {
             let directed = lattice.directed(shell).expect("the shell");
             assert_eq!(directed.len(), 2 * bonds.len());
             for bond in &directed {
-                let period = std::array::from_fn::<f64, 3, _>(|k| {
+                let period = from_fn::<f64, 3, _>(|k| {
                     bond.vector[k] - (lattice.position(bond.to)[k] - lattice.position(bond.from)[k])
                 });
                 for value in period.iter().take(2) {
@@ -674,7 +679,7 @@ mod tests {
         for axis in 0..2 {
             let shift = lattice.shift(axis).expect("periodic");
             for (site, &image) in shift.iter().enumerate() {
-                let step = std::array::from_fn::<f64, 3, _>(|k| {
+                let step = from_fn::<f64, 3, _>(|k| {
                     lattice.position(image)[k] - lattice.position(site)[k]
                 });
                 let forward = (step[axis] - 1.0).abs() < TOLERANCE;
@@ -749,7 +754,7 @@ mod tests {
     /// are reported as invalid inputs naming the function asked.
     #[test]
     fn wrong_requests_are_reported() {
-        fn invalid<T: std::fmt::Debug>(result: Result<T, Error>, name: &str) {
+        fn invalid<T: Debug>(result: Result<T, Error>, name: &str) {
             match result {
                 Err(Error::InvalidInput(message)) => {
                     assert!(message.starts_with(name), "{message}");
