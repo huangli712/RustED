@@ -7,6 +7,7 @@
 //
 
 use fir::complex::Complex;
+use fir::linalg::DenseMat;
 use fir::sparse::Csr;
 
 use crate::hilbert::{Sector, Space, State};
@@ -93,6 +94,20 @@ impl TransitionTable {
             .map(|entry| (entry.row, entry.col, entry.value))
             .collect();
         Csr::from_entries(rows, cols, entries)
+    }
+
+    /// The dense matrix of the table, with `rows` rows and `cols`
+    /// columns: every entry at its position, the other elements zero.
+    ///
+    /// # Panics
+    /// Panics when `rows` or `cols` is zero, and when an entry lies
+    /// outside the matrix.
+    pub fn to_dense(&self, rows: usize, cols: usize) -> DenseMat {
+        let mut out = DenseMat::zeros_shape(rows, cols);
+        for entry in &self.entries {
+            out.set(entry.row, entry.col, entry.value);
+        }
+        out
     }
 }
 

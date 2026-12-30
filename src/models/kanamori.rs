@@ -74,8 +74,8 @@ impl Kanamori {
 /// Returns `Error::InvalidInput` for an empty cluster, lists of the
 /// wrong lengths or a bond that is not between two distinct
 /// site-orbitals, and the errors of `Space::new`.
-pub fn kanamori_cluster(params: &Kanamori) -> Result<Model, Error> {
-    let (n_sites, n_orbital) = (params.n_sites, params.n_orbitals);
+pub fn kanamori_cluster(parameters: &Kanamori) -> Result<Model, Error> {
+    let (n_sites, n_orbital) = (parameters.n_sites, parameters.n_orbitals);
     let n = n_sites * n_orbital;
     if n_sites == 0 || n_orbital == 0 {
         return Err(Error::InvalidInput(
@@ -83,10 +83,10 @@ pub fn kanamori_cluster(params: &Kanamori) -> Result<Model, Error> {
         ));
     }
     let lengths = [
-        ("eps", params.eps.len()),
-        ("u", params.u.len()),
-        ("u_prime", params.u_prime.len()),
-        ("j", params.j.len()),
+        ("eps", parameters.eps.len()),
+        ("u", parameters.u.len()),
+        ("u_prime", parameters.u_prime.len()),
+        ("j", parameters.j.len()),
     ];
     for (name, len) in lengths {
         if len != n {
@@ -96,7 +96,7 @@ pub fn kanamori_cluster(params: &Kanamori) -> Result<Model, Error> {
         }
     }
     check_bonds(
-        params.hopping.iter().map(|&(i, j, _)| (i, j)),
+        parameters.hopping.iter().map(|&(i, j, _)| (i, j)),
         n,
         "site-orbitals",
         "kanamori_cluster",
@@ -124,17 +124,17 @@ pub fn kanamori_cluster(params: &Kanamori) -> Result<Model, Error> {
     let mut terms = Vec::new();
     for m in 0..n {
         for spin in 0..2 {
-            terms.push(number(params.eps[m] - params.mu, &[2 * m + spin]));
+            terms.push(number(parameters.eps[m] - parameters.mu, &[2 * m + spin]));
         }
-        terms.push(number(params.u[m], &[2 * m, 2 * m + 1]));
+        terms.push(number(parameters.u[m], &[2 * m, 2 * m + 1]));
     }
     for site in 0..n_sites {
         for o in 0..n_orbital {
             let m = site * n_orbital + o;
             for o2 in o + 1..n_orbital {
                 let m2 = site * n_orbital + o2;
-                let u_prime = 0.5 * (params.u_prime[m] + params.u_prime[m2]);
-                let j = 0.5 * (params.j[m] + params.j[m2]);
+                let u_prime = 0.5 * (parameters.u_prime[m] + parameters.u_prime[m2]);
+                let j = 0.5 * (parameters.j[m] + parameters.j[m2]);
                 terms.push(number(u_prime - j, &[2 * m, 2 * m2]));
                 terms.push(number(u_prime - j, &[2 * m + 1, 2 * m2 + 1]));
                 terms.push(number(u_prime, &[2 * m, 2 * m2 + 1]));
@@ -143,7 +143,7 @@ pub fn kanamori_cluster(params: &Kanamori) -> Result<Model, Error> {
             }
         }
     }
-    for &(i, j, t) in &params.hopping {
+    for &(i, j, t) in &parameters.hopping {
         for (src, dst) in [(j, i), (i, j)] {
             for spin in 0..2 {
                 terms.push(Term::new(
@@ -320,7 +320,7 @@ mod tests {
         let hopping = [(0, 1, 0.4)];
         let u = [1.5, 0.7];
         let mu = 0.25;
-        let params = Kanamori {
+        let parameters = Kanamori {
             n_sites: 1,
             n_orbitals: 2,
             eps: eps.to_vec(),
@@ -330,7 +330,7 @@ mod tests {
             j: vec![0.0; 2],
             mu,
         };
-        let kanamori = kanamori_cluster(&params).expect("cluster");
+        let kanamori = kanamori_cluster(&parameters).expect("cluster");
         let hubbard = hubbard_cluster(2, &eps, &hopping, &u, mu).expect("cluster");
         assert!(distance(&kanamori, &hubbard) < 1e-13);
     }

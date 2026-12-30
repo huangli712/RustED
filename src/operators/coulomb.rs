@@ -85,3 +85,27 @@ impl Expr {
         Ok(Expr::from_terms(terms).normalize(space))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::testing::modes;
+
+    /// `from_coulomb` refuses a wrong number of orbitals, an orbital
+    /// outside the space and an orbital named twice.
+    #[test]
+    fn bad_orbitals_are_refused() {
+        let (space, ids) = modes(4);
+        let tensor = CoulombTensor::from_kanamori(2, 1.0, 1.0, 0.0).expect("tensor");
+        assert!(Expr::from_coulomb(&space, &tensor, &ids[..3]).is_err());
+        assert!(Expr::from_coulomb(&space, &tensor, &[FactorId::new(9); 4]).is_err());
+        let twice = [ids[0], ids[1], ids[0], ids[2]];
+        assert_eq!(
+            Expr::from_coulomb(&space, &tensor, &twice)
+                .expect_err("an orbital named twice")
+                .to_string(),
+            "invalid input: Expr::from_coulomb: the factor FactorId(0) is named twice"
+        );
+    }
+}
