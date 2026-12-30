@@ -1,5 +1,5 @@
 //
-// Project : RustED
+// Project : RustED (风荷)
 // File    : src/entanglement/bipartition.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : system and environment indices and the signs of fermionic states

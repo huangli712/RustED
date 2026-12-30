@@ -1,5 +1,5 @@
 //
-// Project : RustED
+// Project : RustED (风荷)
 // File    : src/entanglement/reduced.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : partial traces and the reduced density matrices of a set of modes
