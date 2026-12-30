@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/xray/angular.rs
+// File    : src/xray/multipole.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the matrix elements of the X-ray transitions: the multipole
 //           operators from the angular momentum and the Gaunt coefficients

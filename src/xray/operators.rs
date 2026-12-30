@@ -22,8 +22,8 @@ use crate::xray::transition::{Transition, TransitionKind};
 
 use crate::xray::geometry::TOLERANCE;
 
-use crate::xray::angular::absorption;
 use crate::xray::geometry::{complex, plane_reference};
+use crate::xray::multipole::absorption;
 use crate::xray::transition::shells;
 
 /// The polarizations of the `light` and the direction it travels along;

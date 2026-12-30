@@ -14,10 +14,10 @@ use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::krylov::EigensolverOpts;
-use crate::realtime::correlator::TwoTimeStart;
+use crate::realtime::options::TwoTimeStart;
 use crate::thermal::{InitialEnsemble, TpqOpts};
 
-use crate::realtime::correlator::NAME;
+use crate::realtime::options::NAME;
 
 /// Prepare the admitted state on the first block. The ensemble itself
 /// is already charged; `budget` is the remaining preparation workspace.

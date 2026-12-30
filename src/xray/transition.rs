@@ -218,9 +218,9 @@ mod tests {
     use crate::dense::with_spin;
     use crate::diagonalization::diagonalize;
     use crate::testing::ion;
-    use crate::xray::angular::absorption;
     use crate::xray::geometry::complex;
     use crate::xray::lines::thermal_lines;
+    use crate::xray::multipole::absorption;
     use crate::xray::operators::{incoming_operators, outgoing_channels, outgoing_operators};
     use crate::xray::{rixs, spectroscopy_sectors, xas};
 

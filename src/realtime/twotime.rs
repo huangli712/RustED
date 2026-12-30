@@ -15,12 +15,12 @@ use crate::blocks::{BlockBasis, BlockDecomposition};
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
-use crate::realtime::correlator::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
 use crate::realtime::estimate::{RatioMoments, TwoTimeEstimate};
+use crate::realtime::options::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
 use crate::realtime::plan::TwoTimePlan;
 use crate::thermal::InitialEnsemble;
 
-use crate::realtime::correlator::NAME;
+use crate::realtime::options::NAME;
 
 use crate::realtime::advance::advance;
 use crate::realtime::ensemble::initial_ensemble;
@@ -347,7 +347,7 @@ mod tests {
     use crate::hilbert::{Charge, Factor, FactorId, Sector, Spin};
     use crate::krylov::EigensolverOpts;
     use crate::operators::{Elem, Term};
-    use crate::realtime::correlator::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
+    use crate::realtime::options::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
     use crate::symmetry::SymmetryMethod;
 
     use crate::budget::DENSE_BUDGET;

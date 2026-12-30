@@ -6,12 +6,12 @@
 //           operators, the spectra and the spectra of a transient state
 //
 
-mod angular;
 mod curves;
 mod emission;
 mod geometry;
 mod hole;
 mod lines;
+mod multipole;
 mod operators;
 mod rixs;
 mod sectors;

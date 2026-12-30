@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/realtime/correlator.rs
+// File    : src/realtime/options.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the initial state, operator pairs and options for two-time

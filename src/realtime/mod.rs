@@ -9,7 +9,6 @@
 
 mod advance;
 mod contractions;
-mod correlator;
 mod drive;
 mod ensemble;
 mod estimate;
@@ -18,35 +17,33 @@ mod floquet;
 mod history;
 mod layout;
 mod magnus;
+mod options;
 mod plan;
 mod preparation;
-mod projected;
 mod pulse;
 mod quench;
 mod request;
-mod spectrum;
 mod state;
 mod steps;
 mod twotime;
 
-pub use correlator::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
 pub use estimate::TwoTimeEstimate;
 pub use evolution::OperatorEvolution;
+pub use floquet::FloquetSpectrum;
+pub use options::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
 pub use pulse::Pulse;
 pub use quench::SpectralQuench;
 pub use request::{OperatorEvolutionOpts, TrackSpec};
-pub use spectrum::FloquetSpectrum;
 pub use state::{StateEvolution, StateEvolutionOpts};
 pub use twotime::TwoTimeEvolution;
 
 pub use drive::{drive, halving_error, midpoint_steps};
-pub use floquet::floquet;
+pub use floquet::{floquet, floquet_error};
 pub use magnus::{drive_fourth_order, drive_refined, fourth_order_steps};
-pub use spectrum::floquet_error;
 pub use state::{evolve_quench, evolve_state};
 pub use twotime::evolve_two_time;
 
 pub(crate) use floquet::FloquetPeriod;
 
-pub(crate) use spectrum::folded;
+pub(crate) use floquet::folded;
 pub(crate) use state::{block_observable, check_state, expectation_on};

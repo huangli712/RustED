@@ -16,12 +16,12 @@ use crate::error::Error;
 use crate::hilbert::Space;
 use crate::krylov::PropagatorOpts;
 use crate::operators::{Entry, Expr};
-use crate::realtime::correlator::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
 use crate::realtime::estimate::{RatioMoments, TwoTimeEstimate};
+use crate::realtime::options::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
 use crate::thermal::InitialEnsemble;
 
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
-use crate::realtime::correlator::NAME;
+use crate::realtime::options::NAME;
 
 use crate::assembly::jump_of;
 use crate::budget::{dense, ensure, uncountable};
