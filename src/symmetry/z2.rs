@@ -17,7 +17,7 @@ use crate::budget::DENSE_BUDGET;
 
 use crate::assembly::apply_term;
 use crate::blocks::{dense_of_columns, pairing_columns};
-use crate::budget::{dense, ensure};
+use crate::budget::{dense_bytes, ensure};
 
 /// Tolerance on the phases of a symmetry.
 const PHASE_TOLERANCE: f64 = 1e-12;
@@ -191,7 +191,7 @@ impl Z2 {
         // eigenspaces are not empty, a moved pair giving a column to each
         let columns = pairing_columns(&self.image, &self.phase, parity.sign());
         let dim = self.sector.len();
-        ensure(dense(dim, columns.len(), 1), DENSE_BUDGET)?;
+        ensure(dense_bytes(dim, columns.len(), 1), DENSE_BUDGET)?;
         Projection::new(self.sector.clone(), dense_of_columns(dim, &columns))
     }
 
@@ -404,9 +404,9 @@ mod tests {
 
     /// A factor that is not a signed permutation, a factor leaving the
     /// sector, an empty list and a product that does not square to the
-    /// identity are rejected.
+    /// identity are refused.
     #[test]
-    fn rejects_invalid_symmetries() {
+    fn a_symmetry_that_is_no_involution_is_refused() {
         let model = hubbard_chain(2, 1.0, 4.0, 2.0).expect("model");
         let sector = Sector::new(&model.space, &[Charge::NFermion(2)]).expect("sector");
         assert!(matches!(

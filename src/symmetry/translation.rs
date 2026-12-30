@@ -319,11 +319,11 @@ mod tests {
 
     use crate::dense::eigh;
     use crate::models::hubbard_cluster;
-    use crate::testing::{agree, modes, spectrum};
+    use crate::testing::{eigenvalues_close, modes, spectrum};
 
     /// Even a closed identity map cannot change the meaning of a state.
     #[test]
-    fn translation_rejects_a_sector_of_another_space() {
+    fn translation_refuses_a_sector_of_another_space() {
         let spin = Space::new(vec![Factor::Spin { site: 0, s2: 1 }]).expect("spin");
         let space = modes(1).0;
         // Dropping the second mode would send 2 to 0 without a return path.
@@ -499,12 +499,15 @@ mod tests {
         }
         let whole = spectrum(&model, &[BlockBasis::Fock(sector.clone())]);
         let union = spectrum(&model, &blocks);
-        assert!(agree(&whole, &union, 1e-12));
+        assert!(eigenvalues_close(&whole, &union, 1e-12));
         // `k` and `-k` are degenerate
         for momentum in 1..3 {
             let plus = spectrum(&model, &[blocks[momentum].clone()]);
             let minus = spectrum(&model, &[blocks[6 - momentum].clone()]);
-            assert!(agree(&plus, &minus, 1e-12), "momentum {momentum}");
+            assert!(
+                eigenvalues_close(&plus, &minus, 1e-12),
+                "momentum {momentum}"
+            );
         }
     }
 
@@ -574,7 +577,7 @@ mod tests {
         // `k` and `-k` are degenerate
         for momentum in 1..4 {
             assert!(
-                agree(&spectra[momentum], &spectra[8 - momentum], 1e-12),
+                eigenvalues_close(&spectra[momentum], &spectra[8 - momentum], 1e-12),
                 "momentum {momentum}"
             );
         }
@@ -583,26 +586,26 @@ mod tests {
     /// A list of images of the wrong length, images that are not a
     /// permutation or lie outside the space, a factor that is not a
     /// fermion and moves, a sector that is not closed under the
-    /// translation, and a momentum index beyond the order are rejected.
+    /// translation, and a momentum index beyond the order are refused.
     #[test]
-    fn rejects_invalid_inputs() {
+    fn images_of_the_wrong_length_or_not_a_permutation_and_an_unclosed_sector_are_refused() {
         let model = ring(4, 1.0, 4.0, 2.0);
         let sector = Sector::new(&model.space, &[Charge::NUp(1)]).expect("sector");
         let image = by_one_site(&model, 4);
-        let rejected = |image: &[FactorId]| {
+        let refused = |image: &[FactorId]| {
             assert!(matches!(
                 Translation::new(&model.space, &sector, image),
                 Err(Error::InvalidInput(_))
             ));
         };
-        rejected(&image[..7]);
+        refused(&image[..7]);
         let mut twins = image.clone();
         twins[1] = FactorId::new(0);
-        rejected(&twins);
+        refused(&twins);
         // an image outside the space is no permutation either
         let mut outside = image.clone();
         outside[1] = FactorId::new(image.len() + 3);
-        rejected(&outside);
+        refused(&outside);
         // a boson does not move
         let space = Space::new(vec![
             Factor::Fermion {

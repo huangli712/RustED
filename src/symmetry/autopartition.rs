@@ -24,7 +24,7 @@ pub struct PartitionOpts {
     /// The probe operators that must not break the subspaces: the
     /// states their non-zero elements connect are joined into one
     /// subspace, and a probe that moves a state out of the sectors is
-    /// rejected. Their coefficients are evaluated at time 0.
+    /// refused. Their coefficients are evaluated at time 0.
     pub symmetry_breakers: Vec<Expr>,
 }
 
@@ -664,7 +664,7 @@ mod tests {
     /// A sector cannot be reinterpreted using a different factor list,
     /// including when its partition is passed to the second phase.
     #[test]
-    fn phase_one_rejects_a_foreign_sector() {
+    fn phase_one_refuses_a_foreign_sector() {
         let (space, _) = spinless(1);
         let spin = Space::new(vec![Factor::Spin { site: 0, s2: 1 }]).expect("space");
         let sectors = [Sector::new(&space, &[]).expect("sector")];
@@ -823,9 +823,10 @@ mod tests {
     }
 
     /// A symmetry breaker joins the states it connects, and one that
-    /// changes the fixed quantum numbers is rejected.
+    /// changes the fixed quantum numbers is refused.
     #[test]
-    fn symmetry_breakers() {
+    fn a_symmetry_breaker_joins_the_states_it_connects_and_one_changing_the_fixed_quantum_numbers_is_refused()
+     {
         let model = hubbard_atom(4.0, 2.0).expect("model");
         let (up, down) = (model.mode(0, Spin::Up), model.mode(0, Spin::Down));
         let flip = Expr::from_terms(vec![

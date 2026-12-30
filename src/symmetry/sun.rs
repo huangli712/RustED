@@ -17,7 +17,7 @@ use crate::symmetry::highest::{HighestWeightBlock, SuNMember, SuNOrbital};
 
 use crate::budget::DENSE_BUDGET;
 
-use crate::budget::{dense, ensure};
+use crate::budget::{dense_bytes, ensure};
 use crate::symmetry::highest::{generator, modes_of, weight};
 
 /// The irreducible bases of Fock sectors under the orbital SU(N), the
@@ -184,7 +184,7 @@ impl SuN {
         let transform = projection.transform();
         let sector = projection.from();
         let (n, d) = (self.modes.len(), sector.len());
-        ensure(dense(d, d, n * n + 4), DENSE_BUDGET)?;
+        ensure(dense_bytes(d, d, n * n + 4), DENSE_BUDGET)?;
         let mut total = 0.0_f64;
         for a in 0..n {
             for b in 0..n {
@@ -422,7 +422,8 @@ mod tests {
     /// sectors of two electrons of one spin hold the antisymmetric one
     /// alone.
     #[test]
-    fn two_spinful_orbitals_with_two_electrons() {
+    fn two_spinful_orbitals_with_two_electrons_give_one_antisymmetric_and_three_symmetric_basis_states()
+     {
         let (space, orbitals) = spinful(2);
         let sectors = vec![
             sector(&space, 1, 1),
@@ -460,7 +461,7 @@ mod tests {
     /// `(2, 1)`: `(1, 1, 1)` of one member and `(2, 1, 0)` of eight,
     /// every dimension the one of the formula of Weyl.
     #[test]
-    fn three_orbitals() {
+    fn three_orbitals_give_the_dimensions_of_the_weyl_formula() {
         let (space, orbitals) = spinless(3);
         let two = sector(&space, 2, 0);
         assert_eq!(two.len(), 3);
@@ -781,7 +782,7 @@ mod tests {
         match SuN::new(&wide, from_ref(&big), &wide_orbitals) {
             Err(Error::CapacityExceeded { requested, limit }) => {
                 assert_eq!(limit, DENSE_BUDGET);
-                assert_eq!(requested, dense(4900, 4900, 64 + 4));
+                assert_eq!(requested, dense_bytes(4900, 4900, 64 + 4));
             }
             other => panic!("the budget was not consulted: {other:?}"),
         }

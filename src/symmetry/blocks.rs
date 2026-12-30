@@ -508,7 +508,7 @@ mod tests {
     }
 
     /// A cut cannot turn a missing spin or a repeated mode into a valid
-    /// coupling that the direct basis would reject.
+    /// coupling that the direct basis would refuse.
     #[test]
     fn partition_resolves_only_valid_spin_objects() {
         let model = hubbard_ring(4, 1.0, 4.0, 2.0);

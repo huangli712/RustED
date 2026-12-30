@@ -766,9 +766,9 @@ mod tests {
     }
 
     /// A mode that is not in a pair, an operator that is not a ladder
-    /// operator, and a sector that does not exist are rejected.
+    /// operator, and a sector that does not exist are refused.
     #[test]
-    fn rejects_invalid_inputs() {
+    fn a_mode_outside_the_pairs_a_non_ladder_operator_and_a_missing_sector_are_refused() {
         let chain = hubbard_chain(2, 1.0, 4.0, 2.0).expect("chain");
         let pairs = pairs_of(&chain, 2);
         let whole = Sector::new(&chain.space, &[]).expect("sector");

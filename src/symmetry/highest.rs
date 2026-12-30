@@ -18,7 +18,7 @@ use crate::operators::{Elem, Expr, Term};
 
 use crate::budget::DENSE_BUDGET;
 
-use crate::budget::{dense, ensure};
+use crate::budget::{dense_bytes, ensure};
 use crate::dense::eigh;
 
 /// The amplitudes whose squared norm falls below this fraction of the
@@ -92,7 +92,7 @@ impl HighestWeightBlock {
         let refuse = |what: String| Error::InvalidInput(format!("SuN::new: {what}"));
         let (n, d) = (modes.len(), sector.len());
         // the generators and the working matrices against the budget
-        ensure(dense(d, d, n * n + 4), DENSE_BUDGET)?;
+        ensure(dense_bytes(d, d, n * n + 4), DENSE_BUDGET)?;
         // the rows of every weight, the weights in lexicographic order
         let mut rows: BTreeMap<Vec<usize>, Vec<usize>> = BTreeMap::new();
         for row in 0..d {

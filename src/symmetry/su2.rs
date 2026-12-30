@@ -1052,7 +1052,7 @@ mod tests {
 
     /// Identical state bits from a different space cannot be coupled.
     #[test]
-    fn both_trees_reject_a_foreign_sector() {
+    fn both_trees_refuse_a_foreign_sector() {
         let (space, pairs) = space_of_pairs(1, false);
         let spin = Space::new(vec![Factor::Spin { site: 0, s2: 3 }]).expect("space");
         let sectors = [Sector::new(&spin, &[]).expect("sector")];
@@ -1258,9 +1258,9 @@ mod tests {
 
     /// A pair naming a mode that is not a fermion, a mode in two
     /// pairs, a sector holding only part of a block, and a space
-    /// without a spin are rejected.
+    /// without a spin are refused.
     #[test]
-    fn rejects_invalid_inputs() {
+    fn a_non_fermionic_mode_a_mode_in_two_pairs_and_a_space_without_a_spin_are_refused() {
         let space = Space::new(vec![
             Factor::Fermion {
                 site: 0,
@@ -1293,7 +1293,7 @@ mod tests {
             FactorId::new(4),
         );
         let whole = Sector::new(&space, &[]).expect("sector");
-        let rejected = |sectors: &[Sector], pairs: &[(FactorId, FactorId)]| {
+        let refused = |sectors: &[Sector], pairs: &[(FactorId, FactorId)]| {
             assert!(matches!(
                 Su2::new(&space, sectors, pairs),
                 Err(Error::InvalidInput(_))
@@ -1302,20 +1302,20 @@ mod tests {
         // a sector without a state, by its position
         let void = Sector::new(&space, &[Charge::NUp(9)]).expect("sector");
         assert!(void.is_empty());
-        rejected(&[whole.clone(), void], &[(up_0, down_0)]);
-        rejected(from_ref(&whole), &[(up_0, site)]);
-        rejected(from_ref(&whole), &[(up_0, down_0), (down_0, up_1)]);
+        refused(&[whole.clone(), void], &[(up_0, down_0)]);
+        refused(from_ref(&whole), &[(up_0, site)]);
+        refused(from_ref(&whole), &[(up_0, down_0), (down_0, up_1)]);
         // a mode outside the space
-        rejected(from_ref(&whole), &[(up_0, FactorId::new(9))]);
+        refused(from_ref(&whole), &[(up_0, FactorId::new(9))]);
         // the whole space is accepted
         let pairs = [(up_0, down_0), (up_1, down_1)];
         assert!(Su2::new(&space, from_ref(&whole), &pairs).is_ok());
         // with the spin-1 site the sector of one spin-up and one
         // spin-down fermion is not a union of blocks
         let cut = Sector::new(&space, &[Charge::NUp(1), Charge::NDown(1)]).expect("sector");
-        rejected(from_ref(&cut), &pairs);
+        refused(from_ref(&cut), &pairs);
         // two fermion pairs: a whole block is accepted, one of the two
-        // states of a block is rejected
+        // states of a block is refused
         let (two, pairs) = space_of_pairs(2, false);
         let block = Sector::new(&two, &[Charge::NUp(1), Charge::NDown(1)]).expect("sector");
         assert!(Su2::new(&two, from_ref(&block), &pairs).is_ok());
@@ -1341,7 +1341,7 @@ mod tests {
     /// A scrambled order of the modes: the sign of the ordering keeps
     /// every member a multiplet of the spin of the Fock space.
     #[test]
-    fn scrambled_modes() {
+    fn a_scrambled_order_of_the_modes_keeps_every_member_a_multiplet_of_the_spin() {
         // the modes in the order up_0, up_1, down_2, down_0, up_2, down_1
         let sites = [0, 1, 2, 0, 2, 1];
         let spins = [

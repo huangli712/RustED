@@ -925,7 +925,7 @@ mod tests {
         assert_eq!(count, SYMMETRY_COMBINATIONS.len());
     }
 
-    /// A combination that is not in the table is rejected, naming the
+    /// A combination that is not in the table is refused, naming the
     /// first of its largest supported parts in the table as the
     /// fallback.
     #[test]

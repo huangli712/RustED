@@ -269,7 +269,7 @@ mod tests {
     use crate::dense::MatrixExt;
     use crate::hilbert::{Charge, State};
 
-    use crate::testing::{agree, hubbard_ring, spectrum};
+    use crate::testing::{eigenvalues_close, hubbard_ring, spectrum};
 
     /// The rotation by one site of the modes of a ring of `sites`
     /// sites.
@@ -616,11 +616,11 @@ mod tests {
             .collect();
         let whole = spectrum(&model, &[BlockBasis::Fock(sector.clone())]);
         let union = spectrum(&model, &blocks);
-        assert!(agree(&whole, &union, 1e-12));
+        assert!(eigenvalues_close(&whole, &union, 1e-12));
         for (first, second) in partners {
             let one = spectrum(&model, &[blocks[first].clone()]);
             let other = spectrum(&model, &[blocks[second].clone()]);
-            assert!(agree(&one, &other, 1e-12));
+            assert!(eigenvalues_close(&one, &other, 1e-12));
         }
     }
 
@@ -741,9 +741,9 @@ mod tests {
 
     /// A "reflection" that is not of order two, one that does not
     /// invert the rotation, and irreducible representations that do not
-    /// belong to the group are rejected.
+    /// belong to the group are refused.
     #[test]
-    fn rejects_invalid_groups_and_irreps() {
+    fn a_group_or_irrep_out_of_place_is_refused() {
         let model = hubbard_ring(4, 1.0, 4.0, 2.0);
         let sector = Sector::new(&model.space, &[Charge::NUp(1)]).expect("sector");
         // the rotation is not a reflection
