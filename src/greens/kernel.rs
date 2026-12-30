@@ -1,6 +1,7 @@
 //
-// Project : RustED
-// File    : src/greens/low_kernel.rs
+// Project : RustED (风荷)
+// File    : src/greens/kernel.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the kept and Ritz parts of a low-energy Lehmann kernel
 //
 
@@ -22,23 +23,42 @@ use crate::budget::{dense, ensure};
 /// Which image of a kept state supplies the intermediate states.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Branch {
+    /// The addition `c^dag |s>`: the kept states of the target block
+    /// reached exactly, the remainder by Ritz columns, masked.
     Addition,
+
+    /// The removal `c |s>`: the remainder by Ritz rows, masked, the kept
+    /// state an unmasked column.
     Removal,
 }
 
 /// One origin shares the exact states and owns a contiguous Ritz range.
 struct KernelRow {
+    /// The kept state of the row, its index among those of its block.
     origin: usize,
+
+    /// The first Ritz state of the row among the reached.
     start: usize,
+
+    /// The values on the exact states, then those on the Ritz states.
     values: Vec<Complex>,
 }
 
 /// Channels sharing the first operator, its target and its Krylov spaces.
 pub(super) struct LowKernelBuilder<'a> {
+    /// The image resolved.
     branch: Branch,
+
+    /// The exact eigenvectors of the target block, its kept states.
     exact: &'a [Vec<Complex>],
+
+    /// The Ritz energies reached so far, every range those of one origin.
     reached: Vec<f64>,
+
+    /// Per channel, the rows pushed.
     rows: BTreeMap<usize, Vec<KernelRow>>,
+
+    /// Bytes of the compact rows held, replaced by the kernels at `finish`.
     staged: usize,
 }
 
@@ -61,6 +81,11 @@ impl<'a> LowKernelBuilder<'a> {
 
     /// Form `<v|r><r|w>` on the exact states and the Ritz states of `v`.
     /// The deflated basis is already orthogonal to every kept state.
+    ///
+    /// # Errors
+    /// Returns the errors of `LanczosBasis::eigen` and
+    /// `Error::CapacityExceeded` when a compact row beside its basis does
+    /// not fit the `budget`.
     pub(super) fn push_row<'b>(
         &mut self,
         origin: usize,
@@ -117,6 +142,10 @@ impl<'a> LowKernelBuilder<'a> {
 
     /// Bill only the nonzero channels, including the padding between
     /// origins, before allocating the dense kernels in their final shape.
+    ///
+    /// # Errors
+    /// Returns `Error::CapacityExceeded` when the dense kernels do not fit
+    /// the `budget`.
     pub(super) fn finish(
         self,
         origins: &[f64],

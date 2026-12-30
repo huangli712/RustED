@@ -1,6 +1,7 @@
 //
-// Project : RustED
-// File    : src/greens/floquet_micromotion.rs
+// Project : RustED (风荷)
+// File    : src/greens/micromotion.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : photon-resolved annihilation operators and occupations over
 //           one period of a driven Hamiltonian
 //
@@ -10,19 +11,27 @@ use fir::linalg::DenseMat;
 
 use crate::dense::MatrixExt;
 use crate::error::Error;
-use crate::greens::floquet_modes::FloquetModes;
-use crate::greens::floquet_state::FloquetPopulation;
-use crate::realtime::{FloquetSpectrum, Period};
+use crate::greens::modes::FloquetModes;
+use crate::greens::state::FloquetPopulation;
+use crate::realtime::{FloquetPeriod, FloquetSpectrum};
 
 /// The Fourier components and the occupations at the step times, per mode.
 pub(super) struct Micromotion {
+    /// Per mode, per photon index `n + photons`, the matrix `m^{(n)}_{BA}`
+    /// of rows `B` and columns `A`.
     pub(super) components: Vec<Vec<DenseMat>>,
+
+    /// Per mode, the occupation `<c^dag c>` at every step time of the
+    /// period.
     pub(super) instants: Vec<Vec<f64>>,
 }
 
 /// Resolve the micromotion and the occupations in the same walk of the period.
+///
+/// # Errors
+/// Returns the errors of the walk of the period.
 pub(super) fn micromotion(
-    drive: &Period<'_>,
+    drive: &FloquetPeriod<'_>,
     found: &FloquetSpectrum,
     modes: &FloquetModes,
     state: &FloquetPopulation,

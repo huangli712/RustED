@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/greens/two_time.rs
+// File    : src/greens/twotime.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the Green's functions of fermionic modes on a two-time evolution
 //

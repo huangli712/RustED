@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/greens/lehmann_low.rs
+// File    : src/greens/low.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the single-particle Lehmann representation over low states,
 //           with the higher states reached through Krylov spaces
@@ -15,13 +15,16 @@ use crate::krylov::EigensolverOpts;
 use crate::operators::Expr;
 
 use crate::budget::VECTOR_BUDGET;
-use crate::greens::low_transitions::CALLER;
 
 use crate::blocks::check_blocks;
 use crate::diagonalization::diagonalize_thermal;
 use crate::greens::lehmann::index_channels;
-use crate::greens::low_transitions::low_pairs;
+use crate::greens::transitions::low_pairs;
 use crate::krylov::check_krylov;
+
+/// The entry point named in the errors of the low-state Lehmann
+/// representation.
+pub(super) const CALLER: &str = "lehmann_low";
 
 /// The options of the single-particle Lehmann representation over the
 /// low states.
@@ -199,8 +202,8 @@ mod tests {
         let omega: Vec<f64> = (-10..=10).map(|k| 0.2 * f64::from(k)).collect();
         let mut worst = 0.0_f64;
         for &(a, b) in &one.channels {
-            let x = one.term_list(a, b, &Default::default()).expect("terms");
-            let y = other.term_list(a, b, &Default::default()).expect("terms");
+            let x = one.terms(a, b, &Default::default()).expect("terms");
+            let y = other.terms(a, b, &Default::default()).expect("terms");
             for (p, q) in x
                 .tau(&grid)
                 .expect("tau")
@@ -391,7 +394,7 @@ mod tests {
         .expect("the dense representation");
         let (grid, ns) = points(beta);
         for (k, &(a, b)) in dense.channels.iter().enumerate() {
-            let terms = dense.term_list(a, b, &Default::default()).expect("terms");
+            let terms = dense.terms(a, b, &Default::default()).expect("terms");
             let worst = gap(
                 &(
                     terms.tau(&grid).expect("tau"),
@@ -413,10 +416,7 @@ mod tests {
     fn found(low: &LowEnergyGreen, k: usize) -> (Vec<Complex>, Vec<Complex>, f64) {
         let (grid, ns) = points(low.green.beta);
         let (a, b) = low.green.channels[k];
-        let terms = low
-            .green
-            .term_list(a, b, &Default::default())
-            .expect("terms");
+        let terms = low.green.terms(a, b, &Default::default()).expect("terms");
         (
             terms.tau(&grid).expect("tau"),
             terms.imfreq(&ns).expect("imfreq"),
@@ -481,7 +481,7 @@ mod tests {
             assert_eq!(low.green.pairs[0].row_masked, [cutoff != 0.0]);
             assert_eq!(low.green.pairs[0].col_masked, [false]);
             for green in [expected, &low.green] {
-                let terms = green.term_list(0, 0, &Default::default()).expect("terms");
+                let terms = green.terms(0, 0, &Default::default()).expect("terms");
                 let anti = green.anticommutator(0, 0).expect("sum");
                 let peak = green.spectral_function(0, 0, &[-1.0], 0.1).expect("peak")[0];
                 assert!((anti - Complex::ONE).abs() < 1e-12, "{counts:?}: {anti}");
@@ -505,8 +505,8 @@ mod tests {
         let h = number_operator(-0.3, 0)
             + number_operator(-0.3, 1)
             + hermitian_pair(
-                &[Elem::Create(a), Elem::Annihilate(b)],
                 Complex::new(0.6, 0.8),
+                &[Elem::Create(a), Elem::Annihilate(b)],
             );
         let beta = 2.0;
         let (grid, ns) = points(beta);
@@ -543,11 +543,8 @@ mod tests {
                 compare(x, y);
             }
             for &(i, j) in &masked.channels {
-                let x = low
-                    .green
-                    .term_list(i, j, &Default::default())
-                    .expect("terms");
-                let y = masked.term_list(i, j, &Default::default()).expect("terms");
+                let x = low.green.terms(i, j, &Default::default()).expect("terms");
+                let y = masked.terms(i, j, &Default::default()).expect("terms");
                 compare(low.green.anticommutator(i, j).expect("sum"), y.moment(0));
                 for k in 0..=2 {
                     compare(x.moment(k), y.moment(k));
@@ -646,7 +643,7 @@ mod tests {
         let (space, ids) = modes(3);
         let (a, b) = (ids[0], ids[1]);
         let h = number_operator(-2.0, 2)
-            + hermitian_pair(&[Elem::Create(a), Elem::Annihilate(b)], Complex::ONE);
+            + hermitian_pair(Complex::ONE, &[Elem::Create(a), Elem::Annihilate(b)]);
         let mut blocks = fock_blocks(&space);
         blocks.swap(0, 2);
         let build = |entries| {

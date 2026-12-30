@@ -6,14 +6,14 @@
 //           moments of the operator strings of its Hamiltonian
 //
 
+use std::collections::BTreeMap;
+
 use fir::complex::Complex;
 
 use crate::error::Error;
 use crate::hilbert::{FactorId, Space};
-use crate::operators::{Elem, Expr};
+use crate::operators::{Elem, Expr, Term};
 use crate::thermal::ThermalState;
-
-use crate::operators::product;
 
 /// The high-frequency moments `mu_k = <{L^k c_a, c^dag_b}>` for
 /// `k = 0..=kmax` of the Hamiltonian `h` at time 0, with the
@@ -53,6 +53,27 @@ fn powers(h: &Expr, a: FactorId, kmax: usize, space: &Space) -> Vec<Expr> {
     out
 }
 
+/// The product `x y` of the expressions at time 0: the operator strings
+/// are concatenated in the order of the product, and equal strings are
+/// summed.
+fn product(x: &Expr, y: &Expr) -> Expr {
+    let mut merged: BTreeMap<Vec<Elem>, Complex> = BTreeMap::new();
+    for tx in x.terms() {
+        for ty in y.terms() {
+            let mut ops = tx.ops.clone();
+            ops.extend_from_slice(&ty.ops);
+            *merged.entry(ops).or_insert(Complex::ZERO) += tx.coef.at(0.0) * ty.coef.at(0.0);
+        }
+    }
+    Expr::from_terms(
+        merged
+            .into_iter()
+            .filter(|(_, coef)| *coef != Complex::ZERO)
+            .map(|(ops, coef)| Term::new(coef, ops))
+            .collect(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -88,7 +109,7 @@ mod tests {
         for a in 0..4usize {
             let powers = powers(&h, FactorId::new(a), 4, &space);
             for b in 0..4usize {
-                let terms = lehmann.term_list(a, b, &Default::default()).expect("terms");
+                let terms = lehmann.terms(a, b, &Default::default()).expect("terms");
                 let creation = Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(b))]);
                 let mu: Vec<Complex> = powers
                     .iter()
@@ -112,7 +133,7 @@ mod tests {
                 for (r, &s) in retarded.iter().zip(&spectral) {
                     assert!((-r.im / PI - s).abs() < 1e-13, "({a}, {b})");
                 }
-                let transposed = lehmann.term_list(b, a, &Default::default()).expect("terms");
+                let transposed = lehmann.terms(b, a, &Default::default()).expect("terms");
                 for n in 0..=10 {
                     let value = transposed.imfreq(&[n]).expect("imfreq")[0];
                     assert!(

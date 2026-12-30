@@ -2,8 +2,9 @@
 // Project : RustED (风荷)
 // File    : src/greens/lehmann.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the single-particle Lehmann representation, its channels,
-//           thermal weights and evaluations in time and frequency
+// Purpose : the single-particle Lehmann representation: its construction
+//           from the thermal state, its channels, thermal weights and
+//           evaluations in time and frequency
 //
 
 use std::f64::consts::PI;
@@ -15,14 +16,22 @@ use fir::linalg::DenseMat;
 use fir::parallel::{available_threads, map_indices};
 
 use crate::error::Error;
-use crate::greens::lehmann_terms::LehmannTerms;
-use crate::greens::pole_reduction::PoleReductionOpts;
+use crate::greens::terms::{LehmannTerms, PoleReductionOpts};
 use crate::hilbert::{FactorId, Space};
+use crate::operators::{Elem, Expr};
+use crate::spectral::Forward;
+use crate::thermal::ThermalState;
 
 use crate::budget::DENSE_BUDGET;
 
-use crate::greens::pole_reduction::{build, row};
-use crate::spectral::{accumulate_tau, check_retarded_grid, masked_weights};
+use crate::budget::{dense, ensure};
+use crate::greens::terms::{build, row};
+use crate::spectral::{
+    accumulate_tau, check_retarded_grid, leading, masked_weights, shifted_energies,
+};
+
+/// Distinct modes and the requested channels as pairs of indices into them.
+type IndexedChannels = (Vec<FactorId>, Vec<(usize, usize)>);
 
 /// Options of the single-particle Lehmann representation.
 #[derive(Clone, Debug)]
@@ -68,37 +77,6 @@ pub(super) struct BlockPair {
     /// `None` for a channel the pair does not both link or whose kernel
     /// vanishes on it, no element being kept for it.
     pub(super) kernels: Vec<Option<DenseMat>>,
-}
-
-/// Distinct modes and the requested channels as pairs of indices into them.
-type IndexedChannels = (Vec<FactorId>, Vec<(usize, usize)>);
-
-/// Check the fermion modes and index them in order of first appearance.
-pub(super) fn index_channels(
-    caller: &str,
-    space: &Space,
-    requested: &[(FactorId, FactorId)],
-) -> Result<IndexedChannels, Error> {
-    let mut modes: Vec<FactorId> = Vec::new();
-    // Index each fermion at first use, keeping the requested channel order.
-    let mut index = |id| -> Result<usize, Error> {
-        space.check_fermion(id, caller)?;
-        Ok(modes.iter().position(|&m| m == id).unwrap_or_else(|| {
-            modes.push(id);
-            modes.len() - 1
-        }))
-    };
-    let mut channels = Vec::with_capacity(requested.len());
-    for &(a, b) in requested {
-        channels.push((index(a)?, index(b)?));
-    }
-    Ok((modes, channels))
-}
-
-/// The `matrix` when it holds a non-zero element, `None` otherwise: a
-/// kernel of zeros is not kept.
-pub(super) fn kept(matrix: DenseMat) -> Option<DenseMat> {
-    (!matrix.as_slice().iter().all(|z| *z == Complex::ZERO)).then_some(matrix)
 }
 
 /// The single-particle Lehmann representation of the chosen channels
@@ -449,7 +427,7 @@ impl SingleParticleGreen {
     /// # Errors
     /// Returns `Error::InvalidInput` for a channel that was not
     /// computed or a tolerance that is not finite and non-negative.
-    pub fn term_list(
+    pub fn terms(
         &self,
         a: usize,
         b: usize,
@@ -480,6 +458,138 @@ impl SingleParticleGreen {
     }
 }
 
+/// Check the fermion modes and index them in order of first appearance.
+pub(super) fn index_channels(
+    caller: &str,
+    space: &Space,
+    requested: &[(FactorId, FactorId)],
+) -> Result<IndexedChannels, Error> {
+    let mut modes: Vec<FactorId> = Vec::new();
+    // Index each fermion at first use, keeping the requested channel order.
+    let mut index = |id| -> Result<usize, Error> {
+        space.check_fermion(id, caller)?;
+        Ok(modes.iter().position(|&m| m == id).unwrap_or_else(|| {
+            modes.push(id);
+            modes.len() - 1
+        }))
+    };
+    let mut channels = Vec::with_capacity(requested.len());
+    for &(a, b) in requested {
+        channels.push((index(a)?, index(b)?));
+    }
+    Ok((modes, channels))
+}
+
+/// The `matrix` when it holds a non-zero element, `None` otherwise: a
+/// kernel of zeros is not kept.
+fn kept(matrix: DenseMat) -> Option<DenseMat> {
+    (!matrix.as_slice().iter().all(|z| *z == Complex::ZERO)).then_some(matrix)
+}
+
+/// The elementwise product `a_ij conj(b_ij)`.
+fn hadamard_conj(a: &DenseMat, b: &DenseMat) -> DenseMat {
+    let mut out = DenseMat::zeros_shape(a.nrows(), a.ncols());
+    for i in 0..a.nrows() {
+        for j in 0..a.ncols() {
+            out.set(i, j, a.get(i, j) * b.get(i, j).conj());
+        }
+    }
+    out
+}
+
+/// The single-particle Lehmann representation of the thermal state
+/// `ts` on the channels of `opts`:
+/// `G_ab(tau) = -(1/Z_shift) sum_{mn} e^{-(beta - tau)(E_m - E_min)}
+/// e^{-tau (E_n - E_min)} <m|c_a|n><n|c^dag_b|m>`.
+///
+/// The kernels are billed before they are built, by the pairs of
+/// blocks both operators of a channel connect; a channel keeps no
+/// kernel on a pair of blocks without both of its links there or with
+/// a kernel that vanishes on it.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for a channel naming a mode that is
+/// not a fermion or a missing addition or removal image,
+/// `Error::CapacityExceeded` when the kernels need more
+/// than the budget of `opts`, and the errors of `Diagonalized::connect`.
+pub fn lehmann_single(ts: &ThermalState, opts: LehmannOpts) -> Result<SingleParticleGreen, Error> {
+    let diag = ts.diagonalized();
+    let (modes, channels) = index_channels("lehmann_single", &diag.space, &opts.channels)?;
+    let ops: Vec<Expr> = modes
+        .iter()
+        .map(|id| Expr::new(Complex::ONE, vec![Elem::Annihilate(*id)]))
+        .collect();
+
+    // Annihilation links determine the matrix elements in both directions,
+    // but cannot reveal missing creation targets in a restricted space.
+    let dimension: usize = diag.blocks().iter().map(|block| block.basis.len()).sum();
+    let additions =
+        (dimension != diag.space.dim()).then(|| ops.iter().map(Expr::dagger).collect::<Vec<_>>());
+
+    // The kernels of the channels, and the links of the block that
+    // takes most of them.
+    let mut kernels = 0usize;
+    let mut transient = 0usize;
+    for (source, block) in diag.blocks().iter().enumerate() {
+        if let Some(additions) = &additions {
+            diag.targets(source, additions, 0.0)?;
+        }
+        let connected = diag.targets(source, &ops, 0.0)?;
+        let bytes: Vec<Vec<usize>> = connected
+            .iter()
+            .map(|targets| {
+                targets
+                    .iter()
+                    .map(|&target| dense(diag.blocks()[target].basis.len(), block.basis.len(), 1))
+                    .collect()
+            })
+            .collect();
+        for (a, b) in &channels {
+            for (target, bytes) in connected[*a].iter().zip(&bytes[*a]) {
+                if connected[*b].contains(target) {
+                    kernels = kernels.saturating_add(*bytes);
+                }
+            }
+        }
+        let of_block: usize = bytes.iter().flatten().sum();
+        transient = transient.max(of_block);
+    }
+    ensure(kernels.saturating_add(transient), opts.budget)?;
+
+    let mut pairs = Vec::new();
+    for source in 0..diag.blocks().len() {
+        let forward = Forward::of(diag, &ops, source)?;
+        for &target in &forward.targets {
+            let link = |mode: usize| leading(&forward.links[mode], target);
+            // the kernel of a channel, kept with a non-zero element only
+            let kernel = |a: usize, b: usize| match (link(a), link(b)) {
+                (Some(left), Some(right)) => kept(hadamard_conj(left, right)),
+                _ => None,
+            };
+            let kernels: Vec<Option<DenseMat>> =
+                channels.iter().map(|&(a, b)| kernel(a, b)).collect();
+            // a pair no channel connects is left out
+            if kernels.iter().all(Option::is_none) {
+                continue;
+            }
+            pairs.push(BlockPair {
+                rows: shifted_energies(diag, target),
+                cols: shifted_energies(diag, source),
+                row_masked: ts.mask(target).to_vec(),
+                col_masked: ts.mask(source).to_vec(),
+                kernels,
+            });
+        }
+    }
+    Ok(SingleParticleGreen {
+        beta: ts.beta(),
+        z_shift: ts.shifted_partition_function(),
+        modes,
+        channels,
+        pairs,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -493,16 +603,23 @@ mod tests {
     use fir::math::linspace;
 
     use crate::blocks::{BlockBasis, Projection};
+    use crate::dense::MatrixExt;
     use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, Factor, Sector, Space, Spin};
     use crate::operators::{Elem, Expr, Term};
     use crate::realtime::{OperatorEvolution, OperatorEvolutionOpts, TrackSpec};
     use crate::thermal::ThermalState;
 
+    use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
     use crate::greens::lehmann_single;
-    use crate::testing::{atom, empty_level, fock_blocks, hubbard, near, quarter_level, thermal};
+    use crate::operators::hermitian_pair;
 
+    use crate::testing::{
+        atom, empty_level, fock_blocks, hubbard, lehmann, near, quarter_level, thermal,
+    };
+
+    /// The times of the tests of the real-time functions.
     /// One channel `(a, a)` of the mode `a`.
     fn diagonal(a: FactorId) -> LehmannOpts {
         LehmannOpts {
@@ -734,7 +851,7 @@ mod tests {
         assert_eq!(mixed, [Complex::ZERO; 3]);
         assert_eq!(found.anticommutator(0, 1).expect("sum"), Complex::ZERO);
         // the terms of a channel without a kernel are those of rows of zero
-        found.term_list(0, 1, &Default::default()).expect("terms");
+        found.terms(0, 1, &Default::default()).expect("terms");
 
         // a fermion and a boson: the boson is no mode of the representation
         let space = Space::new(vec![
@@ -952,8 +1069,8 @@ mod tests {
                     thermal_cutoff: 1e-6,
                 },
             ] {
-                let x = a.term_list(c, c, &list).expect("terms");
-                let y = b.term_list(c, c, &list).expect("terms");
+                let x = a.terms(c, c, &list).expect("terms");
+                let y = b.terms(c, c, &list).expect("terms");
                 assert_eq!(x.len(), y.len());
                 assert_eq!(x.tau(&taus).expect("tau"), y.tau(&taus).expect("tau"));
                 assert_eq!(
@@ -1212,7 +1329,7 @@ mod tests {
             ops.push(Expr::new(Complex::ONE, vec![Elem::Create(id)]));
         }
         for source in 0..blocks.len() {
-            let listed = diag.connected(source, &ops, 0.0).expect("connected");
+            let listed = diag.targets(source, &ops, 0.0).expect("targets");
             for (op, targets) in ops.iter().zip(&listed) {
                 let found: Vec<usize> = diag
                     .connect(op, source, 0.0)
@@ -1227,7 +1344,7 @@ mod tests {
             }
         }
         // a creation operator from the empty state reaches both projected blocks
-        assert_eq!(diag.connected(0, &ops, 0.0).expect("connected")[1], [1, 2]);
+        assert_eq!(diag.targets(0, &ops, 0.0).expect("targets")[1], [1, 2]);
         let opts = LehmannOpts {
             channels: vec![(ids[0], ids[0]), (ids[1], ids[1]), (ids[0], ids[1])],
             ..Default::default()
@@ -1357,5 +1474,218 @@ mod tests {
             let missed = (found + backward[k]).abs();
             assert!(missed <= 1e-12, "tau {tau}: {missed}");
         }
+    }
+
+    const GRID: [f64; 6] = [0.0, 0.3, 1.7, 4.0, 12.5, -0.9];
+
+    /// The Lehmann representation of the diagonal channel of the mode `a`.
+    fn diagonal_of(state: &ThermalState, a: FactorId) -> SingleParticleGreen {
+        let opts = LehmannOpts {
+            channels: vec![(a, a)],
+            ..Default::default()
+        };
+        lehmann_single(state, opts).expect("lehmann")
+    }
+
+    /// The greater, lesser and retarded components of the mode `a` of
+    /// the Hubbard dimer agree with the dense propagation
+    /// `-i Tr[rho c(t) c^dag]`, `+i Tr[rho c^dag c(t)]`, `c(t) = U^dag c U`.
+    #[test]
+    fn dimer_matches_the_dense_propagation() {
+        let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
+        let beta = 8.0;
+        let state = thermal(&h, &space, beta);
+        let a = space.storage_order()[0];
+        let lehmann = diagonal_of(&state, a);
+        let gtr = lehmann.greens_gtr(0, 0, &GRID).expect("gtr");
+        let les = lehmann.greens_les(0, 0, &GRID).expect("les");
+        let ret = lehmann.greens_ret(0, 0, &GRID).expect("ret");
+
+        let all = Sector::new(&space, &[]).expect("sector");
+        let dense = h.assemble(&space, &all, &all, 0.0).expect("assemble");
+        let c = Expr::new(Complex::ONE, vec![Elem::Annihilate(a)])
+            .assemble(&space, &all, &all, 0.0)
+            .expect("c");
+        let n = dense.nrows();
+        let (evals, evecs) = eigh(&dense).expect("eigh");
+        let emin = evals.iter().cloned().fold(f64::INFINITY, f64::min);
+        let weights: Vec<f64> = evals.iter().map(|e| (-beta * (e - emin)).exp()).collect();
+        let z: f64 = weights.iter().sum();
+        let mut rho = DenseMat::zeros(n);
+        for (i, &w) in weights.iter().enumerate() {
+            rho.set(i, i, Complex::from(w / z));
+        }
+        let rho = evecs.matmul(&rho).matmul(&evecs.adjoint());
+        for (i, &t) in GRID.iter().enumerate() {
+            let mut u = DenseMat::zeros(n);
+            for (k, &e) in evals.iter().enumerate() {
+                u.set(k, k, Complex::from_polar(1.0, -e * t));
+            }
+            let u = evecs.matmul(&u).matmul(&evecs.adjoint());
+            let c_fock = u.adjoint().matmul(&c).matmul(&u);
+            let g = rho.matmul(&c_fock).matmul(&c.adjoint());
+            let l = rho.matmul(&c.adjoint()).matmul(&c_fock);
+            let mut sum_g = Complex::ZERO;
+            let mut sum_l = Complex::ZERO;
+            for k in 0..n {
+                sum_g += g.get(k, k);
+                sum_l += l.get(k, k);
+            }
+            let g = sum_g * Complex::new(0.0, -1.0);
+            let l = sum_l * Complex::new(0.0, 1.0);
+            assert!(
+                (gtr[i] - g).abs() < 1e-13,
+                "G^> at t = {t}: {} vs {g}",
+                gtr[i]
+            );
+            assert!(
+                (les[i] - l).abs() < 1e-13,
+                "G^< at t = {t}: {} vs {l}",
+                les[i]
+            );
+            assert!((ret[i] - (g - l)).abs() < 1e-13, "G^R at t = {t}");
+        }
+
+        let defect = gtr[0] - les[0] + Complex::new(0.0, 1.0);
+        assert!(defect.abs_sqr() <= 1e-20);
+        let defect = ret[0] + Complex::new(0.0, 1.0);
+        assert!(defect.abs_sqr() <= 1e-20);
+        let occupation = state.n(a).expect("n");
+        assert!((les[0] - Complex::new(0.0, occupation)).abs() < 1e-14);
+        assert!((ret[5] - (gtr[5] - les[5])).abs() < 1e-14);
+    }
+
+    /// Channels that were not computed and non-finite times are
+    /// rejected.
+    #[test]
+    fn the_real_time_functions_refuse_invalid_inputs() {
+        let (space, h) = hubbard(1, 0.0, 1.7, 0.6);
+        let state = thermal(&h, &space, 4.0);
+        let lehmann = diagonal_of(&state, space.storage_order()[0]);
+        assert!(lehmann.greens_gtr(0, 1, &[0.0]).is_err());
+        assert!(lehmann.greens_les(1, 0, &[0.0]).is_err());
+        assert!(lehmann.greens_ret(0, 0, &[f64::NAN]).is_err());
+    }
+
+    /// The spectral function of the Hubbard atom at low temperature
+    /// integrates to the anticommutator and peaks at the removal pole
+    /// `-mu` and the addition pole `U - mu`, each with half of the
+    /// degenerate ground-state weight.
+    #[test]
+    fn atom_spectral_function() {
+        let (u, mu, beta) = (1.7, 0.6, 40.0);
+        let (space, h) = hubbard(1, 0.0, u, mu);
+        let state = thermal(&h, &space, beta);
+        let a = space.storage_order()[0];
+        let lehmann = lehmann_single(
+            &state,
+            LehmannOpts {
+                channels: vec![(a, a)],
+                ..Default::default()
+            },
+        )
+        .expect("lehmann");
+        let (eta, step, half) = (0.05, 0.01, 3000);
+        let grid: Vec<f64> = (-half..=half).map(|k| step * k as f64).collect();
+        let spectral = lehmann
+            .spectral_function(0, 0, &grid, eta)
+            .expect("spectral function");
+        let sum: f64 = spectral.iter().sum::<f64>() * step;
+        assert!((sum - 1.0).abs() < 3e-3, "sum rule: {sum}");
+        for pole in [-mu, -mu + u] {
+            let k = ((pole / step).round() as isize + half) as usize;
+            let peak = spectral[k];
+            assert!(peak > 0.45 / (PI * eta), "pole at {pole}: {peak}");
+            let wing = if pole < 0.0 { k - 40 } else { k + 40 };
+            assert!(
+                spectral[wing] < 0.03 * peak,
+                "wing at {pole}: {}",
+                spectral[wing]
+            );
+        }
+        let anti = lehmann.anticommutator(0, 0).expect("sum");
+        assert!((anti.re - 1.0).abs() < 1e-12);
+    }
+
+    /// For a real hopping the off-diagonal spectrum is real and
+    /// symmetric: `A_01 = A_10`.
+    #[test]
+    fn off_diagonal_channel() {
+        let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
+        let state = thermal(&h, &space, 8.0);
+        let ids = [space.storage_order()[0], space.storage_order()[2]];
+        let lehmann = lehmann_single(
+            &state,
+            LehmannOpts {
+                channels: vec![(ids[0], ids[1]), (ids[1], ids[0])],
+                ..Default::default()
+            },
+        )
+        .expect("lehmann");
+        let grid = [-1.2, 0.0, 0.7];
+        let a01 = lehmann.spectral_function(0, 1, &grid, 0.1).expect("A_01");
+        let a10 = lehmann.spectral_function(1, 0, &grid, 0.1).expect("A_10");
+        for k in 0..grid.len() {
+            assert!((a01[k] - a10[k]).abs() < 1e-14);
+            assert!(a01[k].abs() > 1e-3 || k == 1);
+        }
+    }
+
+    /// For a unit-modulus complex hopping `t`, the off-diagonal spectral
+    /// weights at the two poles are `+t/2` and `-t/2`, not real numbers.
+    #[test]
+    fn a_complex_hopping_distinguishes_the_real_spectrum_from_minus_im_g() {
+        let (space, _, a, b) = atom(0.0, 0.0);
+        let t = Complex::new(0.6, 0.8);
+        let h = hermitian_pair(t, &[Elem::Create(a), Elem::Annihilate(b)]);
+        let green = lehmann(&thermal(&h, &space, 4.0), 2);
+        let (grid, eta) = ([0.0, 1.0], 0.2);
+        let opts = crate::greens::PoleReductionOpts::default();
+        let ab = green.terms(0, 1, &opts).expect("ab");
+        let ba = green.terms(1, 0, &opts).expect("ba");
+        let g_ab = ab.retarded(&grid, eta).expect("G_ab");
+        let g_ba = ba.retarded(&grid, eta).expect("G_ba");
+        let real = green.spectral_function(0, 1, &grid, eta).expect("Re A_ab");
+        let terms = ab.spectral_function(&grid, eta).expect("Re A_ab");
+        for (k, &w) in grid.iter().enumerate() {
+            let line = |x: f64| eta / (PI * (x * x + eta * eta));
+            let expected = t.scale(0.5 * (line(w - 1.0) - line(w + 1.0)));
+            let spectral = Complex::new(0.0, 0.5 / PI) * (g_ab[k] - g_ba[k].conj());
+            assert!((spectral - expected).abs() < 1e-13);
+            assert!((real[k] - expected.re).abs() < 1e-13);
+            assert!((terms[k] - expected.re).abs() < 1e-13);
+        }
+        assert!((real[0] + g_ab[0].im / PI).abs() > 0.1);
+    }
+
+    /// Invalid inputs are rejected.
+    #[test]
+    fn the_spectral_function_refuses_invalid_inputs() {
+        let (space, h) = hubbard(1, 0.0, 1.7, 0.6);
+        let state = thermal(&h, &space, 4.0);
+        let a = space.storage_order()[0];
+        let lehmann = lehmann_single(
+            &state,
+            LehmannOpts {
+                channels: vec![(a, a)],
+                ..Default::default()
+            },
+        )
+        .expect("lehmann");
+        assert!(
+            lehmann
+                .spectral_function(0, 0, &[], 0.1)
+                .expect("empty")
+                .is_empty()
+        );
+        assert!(lehmann.spectral_function(0, 0, &[], f64::NAN).is_err());
+        assert!(lehmann.spectral_function(1, 1, &[0.0], 0.1).is_err());
+        assert!(lehmann.spectral_function(0, 0, &[0.0], 0.0).is_err());
+        assert!(lehmann.spectral_function(0, 0, &[0.0], -0.1).is_err());
+        assert!(
+            lehmann
+                .spectral_function(0, 0, &[f64::INFINITY], 0.1)
+                .is_err()
+        );
     }
 }

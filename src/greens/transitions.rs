@@ -1,6 +1,7 @@
 //
-// Project : RustED
-// File    : src/greens/low_transitions.rs
+// Project : RustED (风荷)
+// File    : src/greens/transitions.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : addition and removal images of thermally retained states
 //
 
@@ -15,25 +16,29 @@ use crate::blocks::BlockBasis;
 use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::diagonalization::ThermalSpectrum;
 use crate::error::Error;
+use crate::greens::kernel::{Branch, LowKernelBuilder};
 use crate::greens::lehmann::BlockPair;
-use crate::greens::low_kernel::{Branch, LowKernelBuilder};
 use crate::hilbert::{FactorId, Space};
 use crate::krylov::LanczosBasis;
 use crate::operators::{Elem, Expr};
 
 use crate::budget::EIGH_COPIES;
+use crate::greens::low::CALLER;
 
 use crate::assembly::jump_of;
 use crate::budget::{dense, uncountable};
 use crate::krylov::{admitted, tridiagonalize_deflated};
 use crate::vector::project;
 
-pub(super) const CALLER: &str = "lehmann_low";
-
 /// A remainder below `1e-8` of the image in norm is rounding noise.
 const LEFTOVER: f64 = 1e-16;
 
-/// The jumps are shared by all kept states of one source block.
+/// The jumps of the `ops` from the block `source`, their bytes held
+/// resident in `held` for as long as they live.
+///
+/// # Errors
+/// Returns the errors of `jump_of` and `Error::CapacityExceeded` when
+/// the jumps do not fit the allowances.
 fn block_jumps<'a>(
     space: &'a Space,
     blocks: &'a [BlockBasis],
@@ -54,6 +59,10 @@ fn block_jumps<'a>(
 }
 
 /// Keep the whole recurrence, not just its start, outside the exact subspace.
+///
+/// # Errors
+/// Returns `Error::CapacityExceeded` when the basis does not fit beside
+/// what is held and the errors of `tridiagonalize_deflated`.
 fn remainder_basis(
     image: &[Complex],
     kept: &[Vec<Complex>],
@@ -87,8 +96,15 @@ fn remainder_basis(
     tridiagonalize_deflated(dim, &matvec, &rest, krylov, kept).map(Some)
 }
 
-/// Resolve the two images separately. A Krylov basis serves only the
-/// channels whose first mode produced its start vector.
+/// The pairs of blocks of the channels of `modes` over the low states
+/// `found` of the Hamiltonian `h` on the `blocks`, within the `limits`:
+/// the two images of every kept state resolved separately, a Krylov
+/// basis serving only the channels whose first mode produced its start
+/// vector, of at most `max_basis` vectors.
+///
+/// # Errors
+/// Returns the errors of `jump_of` and `BlockTransition::apply` and
+/// `Error::CapacityExceeded` when a basis or a kernel does not fit.
 pub(super) fn low_pairs(
     h: &Expr,
     blocks: &[BlockBasis],

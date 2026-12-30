@@ -20,20 +20,22 @@ use fir::parallel::{available_threads, map_indices};
 
 use crate::blocks::BlockBasis;
 use crate::error::Error;
-use crate::greens::floquet_modes::FloquetModes;
-use crate::greens::floquet_state::FloquetState;
+use crate::greens::modes::FloquetModes;
+use crate::greens::state::FloquetState;
 use crate::hilbert::{FactorId, Sector, Space};
 use crate::lineshape::Broadening;
 use crate::operators::{Elem, Expr};
-use crate::realtime::Period;
+use crate::realtime::FloquetPeriod;
 
 use crate::budget::DENSE_BUDGET;
-use crate::greens::floquet_modes::CALLER;
 
 use crate::budget::{dense, ensure};
-use crate::greens::floquet_micromotion::micromotion;
+use crate::greens::micromotion::micromotion;
 use crate::lineshape::{check_broadening, profile};
-use crate::spectral::check_frequency;
+use crate::spectral::{check_eta, check_frequencies};
+
+/// The entry point named in errors from the Floquet Green's function.
+pub(super) const CALLER: &str = "floquet_green";
 
 /// The options of the Floquet Green's function.
 #[derive(Clone, Debug)]
@@ -281,7 +283,7 @@ impl FloquetGreen {
         broadening: Broadening,
     ) -> Result<Vec<f64>, Error> {
         const CALLER: &str = "FloquetGreen::spectral_function";
-        check_frequency(CALLER, omega)?;
+        check_frequencies(CALLER, omega)?;
         check_broadening(CALLER, broadening)?;
         let poles = self.poles(a, b, &self.indices(), omega, |x| {
             Complex::from(profile(broadening, x))
@@ -312,7 +314,7 @@ impl FloquetGreen {
                 self.photons
             )));
         }
-        check_frequency(CALLER, omega)?;
+        check_frequencies(CALLER, omega)?;
         check_broadening(CALLER, broadening)?;
         let poles = self.poles(a, b, &[n], omega, |x| Complex::from(profile(broadening, x)))?;
         Ok(poles.into_iter().map(|z| z.re).collect())
@@ -337,12 +339,8 @@ impl FloquetGreen {
         eta: f64,
     ) -> Result<Vec<Complex>, Error> {
         const CALLER: &str = "FloquetGreen::retarded";
-        check_frequency(CALLER, omega)?;
-        if !eta.is_finite() || eta <= 0.0 {
-            return Err(Error::InvalidInput(format!(
-                "{CALLER}: eta must be finite and positive, got {eta}"
-            )));
-        }
+        check_frequencies(CALLER, omega)?;
+        check_eta(CALLER, eta)?;
         self.poles(a, b, &self.indices(), omega, |x| {
             Complex::ONE / Complex::new(x, eta)
         })
@@ -412,7 +410,7 @@ pub fn floquet_green(
             modes.push(id);
         }
     }
-    let drive = Period::new(space, h, period, dt, blocks)?;
+    let drive = FloquetPeriod::new(space, h, period, dt, blocks)?;
     let found = drive.spectrum()?;
     let steps = drive.nsteps();
     if 2 * opts.photons >= steps {
@@ -991,9 +989,7 @@ mod tests {
         let (eta, count) = (0.3, modes.len());
         for (a, _) in modes.iter().enumerate() {
             for (b, _) in modes.iter().enumerate() {
-                let terms = single
-                    .term_list(a, b, &Default::default())
-                    .expect("the terms");
+                let terms = single.terms(a, b, &Default::default()).expect("the terms");
                 let expected = terms
                     .spectral_function(&omega, eta)
                     .expect("the spectral function");
@@ -1454,8 +1450,8 @@ mod tests {
         );
         // the propagators `W_k = U(t_k, 0)` of the step times and the
         // Floquet states at `t = 0`
-        let drive =
-            Period::new(&space, driven(t, a, u, mu, ohm), period, dt, &blocks).expect("the drive");
+        let drive = FloquetPeriod::new(&space, driven(t, a, u, mu, ohm), period, dt, &blocks)
+            .expect("the drive");
         let mut propagators = vec![DenseMat::identity(dim); steps];
         drive
             .walk(&DenseMat::identity(dim), |k, x, _| {

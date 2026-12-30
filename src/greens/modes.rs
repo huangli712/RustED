@@ -1,6 +1,7 @@
 //
-// Project : RustED
-// File    : src/greens/floquet_modes.rs
+// Project : RustED (风荷)
+// File    : src/greens/modes.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : period-averaged energies, degenerate multiplets and the
 //           dominant Fourier components of the Floquet modes
 //
@@ -14,12 +15,11 @@ use fir::linalg::DenseMat;
 
 use crate::dense::MatrixExt;
 use crate::error::Error;
-use crate::realtime::{FloquetSpectrum, Period};
+use crate::realtime::{FloquetPeriod, FloquetSpectrum};
+
+use crate::greens::floquet::CALLER;
 
 use crate::realtime::folded;
-
-/// The entry point named in errors from the Floquet Green's function.
-pub(super) const CALLER: &str = "floquet_green";
 
 /// The Floquet states of equal quasi-energy, `|eps_A - eps_B|` below
 /// `DEGENERACY Omega`, form one multiplet: they share their
@@ -31,17 +31,37 @@ const DEGENERACY: f64 = 1e-8;
 /// The Floquet modes in order of quasi-energy, with one representative
 /// energy per multiplet and a common grid of photon indices.
 pub(super) struct FloquetModes {
+    /// The period-averaged energy of every Floquet state, in the order of
+    /// the quasi-energies.
     pub(super) averages: Vec<f64>,
+
+    /// The quasi-energy of every Floquet state unfolded onto the dominant
+    /// Fourier component of its multiplet, `eps~_A`.
     pub(super) energies: Vec<f64>,
+
+    /// The multiplet of every Floquet state.
     pub(super) multiplets: Vec<usize>,
+
+    /// The drive frequency `Omega = 2 pi / T`.
     pub(super) ohm: f64,
+
+    /// The photon indices resolved, `-(photons as i64)..=(photons as i64)`.
     pub(super) indices: Vec<i64>,
+
+    /// The first state of every multiplet.
     heads: Vec<usize>,
 }
 
 impl FloquetModes {
+    /// The modes of the Floquet `found` states of the `drive`, their
+    /// quasi-energies unfolded with `photons` indices on either side.
+    ///
+    /// # Errors
+    /// Returns the errors of the walk of the period and
+    /// `Error::InvalidInput` when the dominant Fourier component of a
+    /// multiplet lies at the edge of the photons resolved.
     pub(super) fn resolve(
-        drive: &Period<'_>,
+        drive: &FloquetPeriod<'_>,
         found: &FloquetSpectrum,
         photons: usize,
     ) -> Result<Self, Error> {
@@ -110,7 +130,12 @@ impl FloquetModes {
     }
 
     /// Put the strongest Fourier component of each multiplet at order zero.
-    fn unfold(&mut self, drive: &Period<'_>, found: &FloquetSpectrum) -> Result<(), Error> {
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` when the strongest component of a
+    /// multiplet lies at the edge of the photons resolved, more than one
+    /// photon on either side, and the errors of the walk of the period.
+    fn unfold(&mut self, drive: &FloquetPeriod<'_>, found: &FloquetSpectrum) -> Result<(), Error> {
         let dim = found.states.nrows();
         let count = self.indices.len();
         let mut components: Vec<DenseMat> = (0..count).map(|_| DenseMat::zeros(dim)).collect();
@@ -156,7 +181,10 @@ impl FloquetModes {
 }
 
 /// The period-averaged energy of every Floquet state.
-fn averages(drive: &Period<'_>, states: &DenseMat) -> Result<Vec<f64>, Error> {
+///
+/// # Errors
+/// Returns the errors of the walk of the period.
+fn averages(drive: &FloquetPeriod<'_>, states: &DenseMat) -> Result<Vec<f64>, Error> {
     let dim = states.nrows();
     let steps = drive.nsteps();
     let mut averages = vec![0.0_f64; dim];

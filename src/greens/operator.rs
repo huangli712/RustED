@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/greens/operator_green.rs
+// File    : src/greens/operator.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : Green's functions of the tracked modes of an operator evolution
 //
