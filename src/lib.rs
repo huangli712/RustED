@@ -34,7 +34,7 @@
 //!   compute dynamical correlation functions and the optical conductivity
 //!   (`dynamics_zero`, `conductivity`)
 //! * build the X-ray spectra of an ion from the atomic data of EDRIXS
-//!   the crate holds (`atom_data`), with the Voigt line shape and a
+//!   the crate holds (`configuration_of`), with the Voigt line shape and a
 //!   width varying with the energy, in local axes turned at will, by the
 //!   dipole, quadrupole, magnetic dipole and octupole transitions, the
 //!   absorption, the scattering and the photoemission out of a thermal
