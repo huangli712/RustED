@@ -180,7 +180,7 @@ mod tests {
     /// infinite order is `- ln lambda_max`, and an order that is not
     /// positive, is `1` or is not a number is refused.
     #[test]
-    fn renyi_entropies() {
+    fn a_bell_state_gives_ln_2_at_every_order_of_the_renyi_entropy() {
         let orders = [0.25, 0.5, 0.9, 1.5, 2.0, 7.0];
         let close = |found: f64, expected: f64, what: &str| {
             assert!(
@@ -325,7 +325,7 @@ mod tests {
 
     /// An entropy requires a square density matrix.
     #[test]
-    fn invalid_requests_are_rejected() {
+    fn invalid_requests_are_refused() {
         assert!(matches!(
             von_neumann_entropy(&DenseMat::zeros_shape(2, 3)),
             Err(Error::InvalidInput(_))

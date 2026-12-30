@@ -127,7 +127,7 @@ pub(crate) fn check_retarded_grid(caller: &str, omega: &[f64], eta: f64) -> Resu
     check_finite_frequencies(caller, omega)
 }
 
-/// Reject unusable inverse temperatures.
+/// Refuse unusable inverse temperatures.
 ///
 /// # Errors
 ///

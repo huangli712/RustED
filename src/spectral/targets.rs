@@ -27,7 +27,7 @@ impl Links {
     /// The links of the `operators` from every block.
     ///
     /// # Errors
-    /// Returns the errors of `Diagonalized::connect` and rejects an
+    /// Returns the errors of `Diagonalized::connect` and refuses an
     /// incomplete projection of the intermediate states.
     pub(crate) fn of(diag: &Diagonalized, operators: &[Expr]) -> Result<Links, Error> {
         let links = operators
@@ -68,7 +68,7 @@ impl Forward {
     /// elements.
     ///
     /// # Errors
-    /// Returns the errors of `Diagonalized::connect` and rejects an
+    /// Returns the errors of `Diagonalized::connect` and refuses an
     /// incomplete projection of the intermediate states.
     pub(crate) fn of<'a>(
         diag: &Diagonalized,

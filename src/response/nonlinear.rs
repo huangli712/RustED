@@ -18,7 +18,7 @@ use crate::thermal::ThermalState;
 
 use crate::budget::DENSE_BUDGET;
 
-use crate::budget::{dense, ensure};
+use crate::budget::{dense_bytes, ensure};
 
 /// The tolerance of an imaginary part of a response function: the
 /// `1e-12` fold of its real scale.
@@ -349,7 +349,7 @@ pub fn nonlinear_response(
     let total: usize = sizes.iter().sum();
     let largest = sizes.iter().copied().max().unwrap_or(0);
     ensure(
-        dense(total, total, 2).saturating_add(dense(total, largest, 2)),
+        dense_bytes(total, total, 2).saturating_add(dense_bytes(total, largest, 2)),
         DENSE_BUDGET,
     )?;
     let a = EigenbasisOperator::of(diagonalized, a)?;
@@ -1127,7 +1127,7 @@ mod tests {
         let number = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
         let error = nonlinear_response(&state, &number, &number, &[0.4], &[], &[])
             .expect_err("above the budget");
-        let requested = dense(10_000, 10_000, 2) + dense(10_000, 10, 2);
+        let requested = dense_bytes(10_000, 10_000, 2) + dense_bytes(10_000, 10, 2);
         let told = matches!(
             error,
             Error::CapacityExceeded { requested: found, limit }

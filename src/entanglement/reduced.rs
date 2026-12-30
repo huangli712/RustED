@@ -21,7 +21,7 @@ use crate::thermal::ThermalState;
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
 use crate::blocks::check_block;
-use crate::budget::{dense, ensure};
+use crate::budget::{dense_bytes, ensure};
 
 /// The partial trace of the operator `op` on the whole space over the
 /// modes outside the `system`: the matrix on the Fock space of the
@@ -49,7 +49,11 @@ pub fn partial_trace(space: &Space, system: &[FactorId], op: &DenseMat) -> Resul
     // matrix: billed before anything is allocated
     let bytes = dim
         .saturating_mul(size_of::<(usize, f64)>())
-        .saturating_add(dense(bipartition.system_dim, bipartition.system_dim, 1));
+        .saturating_add(dense_bytes(
+            bipartition.system_dim,
+            bipartition.system_dim,
+            1,
+        ));
     ensure(bytes, DENSE_BUDGET)?;
     let table = bipartition.table(dim);
     let mut out = DenseMat::zeros_shape(bipartition.system_dim, bipartition.system_dim);
@@ -157,7 +161,7 @@ fn reduction_bytes<'a>(
         })
         .max()
         .unwrap_or(0);
-    dense(
+    dense_bytes(
         bipartition.system_dim,
         bipartition.system_dim,
         EIGH_COPIES + 1,
@@ -517,10 +521,10 @@ mod tests {
 
     /// Operators of the wrong shape, systems outside the space, blocks
     /// without a state and amplitudes without one entry per state are
-    /// rejected, the errors naming the entry point and those of the
+    /// refused, the errors naming the entry point and those of the
     /// entries coming before those of the system.
     #[test]
-    fn invalid_requests_are_rejected() {
+    fn invalid_requests_are_refused() {
         let space = modes(2).0;
         let m0 = FactorId::new(0);
         let basis = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
@@ -879,7 +883,7 @@ mod tests {
     }
 
     /// Amplitudes without one entry per state, a block without a state, an
-    /// empty system and one outside the space are rejected.
+    /// empty system and one outside the space are refused.
     #[test]
     fn the_state_reduction_is_refused_on_what_it_cannot_do() {
         let (space, _) = hubbard(2, 1.0, 2.0, 0.0);

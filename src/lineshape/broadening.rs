@@ -257,7 +257,8 @@ mod tests {
     /// width is the half width of a Lorentzian, the standard deviation of
     /// a Gaussian and the smaller of the two of a Voigt profile.
     #[test]
-    fn the_widths_of_the_profiles() {
+    fn the_half_width_is_at_hand_for_a_lorentzian_alone_and_the_narrowest_width_follows_the_profile()
+     {
         assert_eq!(Broadening::Lorentzian(0.3).lorentzian(), Some(0.3));
         assert_eq!(Broadening::Gaussian(0.3).lorentzian(), None);
         let voigt = Broadening::Voigt {
