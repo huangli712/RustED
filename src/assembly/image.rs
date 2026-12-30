@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use fir::complex::Complex;
 
-use crate::assembly::compensated::Compensated;
+use crate::assembly::compensated::CompensatedSum;
 use crate::assembly::compile::CompiledTerm;
 use crate::blocks::{BlockBasis, BlockEntries};
 use crate::error::Error;
@@ -31,7 +31,7 @@ pub(crate) const MAX_IMAGE_RESIDUAL: f64 = 1e-10;
 pub(crate) struct OperatorImage {
     /// The image, by Fock state: the values met for a state summed with
     /// their rounding compensated.
-    values: BTreeMap<State, Compensated>,
+    values: BTreeMap<State, CompensatedSum>,
 
     /// The part of the image reconstructed by the projection of the last
     /// coverage test, `T T^dag image`, by Fock state.
@@ -188,7 +188,7 @@ impl OperatorImage {
 /// The images of the columns of a Fock block: its columns, the compiled
 /// terms the images come from or the precomputed table they are read
 /// from, and the scratch held beside them against the peak.
-pub(super) struct Images<'a> {
+pub(super) struct ImageSource<'a> {
     /// The sector of the source block, the rows of its columns.
     pub(super) sector: &'a Sector,
 
@@ -210,7 +210,7 @@ pub(super) struct Images<'a> {
     peak: usize,
 }
 
-impl<'a> Images<'a> {
+impl<'a> ImageSource<'a> {
     /// The images of the columns of the Fock `basis` under `expr`: from
     /// the compiled terms when the expression holds no precomputed table
     /// towards any of the `blocks`, from the first such table otherwise.

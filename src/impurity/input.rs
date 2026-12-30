@@ -11,7 +11,7 @@ use crate::dense::MatrixExt;
 use crate::error::Error;
 use crate::hilbert::{Charge, FactorId, Space};
 use crate::operators::Expr;
-use crate::spectral::Matsubara;
+use crate::spectral::MatsubaraAxis;
 
 use crate::spectral::check_beta;
 
@@ -129,7 +129,7 @@ impl ImpurityInput<'_> {
         }
         // The grid is consecutive and positive, so its last point bounds
         // the frequencies used by every solver and the bath fit.
-        Matsubara::new(self.beta)?.fermionic((self.delta_iw.len() - 1) as i64)?;
+        MatsubaraAxis::new(self.beta)?.fermionic((self.delta_iw.len() - 1) as i64)?;
         if !self
             .delta_iw
             .iter()

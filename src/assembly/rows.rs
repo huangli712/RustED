@@ -12,10 +12,10 @@ use fir::complex::Complex;
 #[cfg(feature = "parallel")]
 use fir::parallel::{available_threads, for_chunks_of};
 
-use crate::assembly::column::Counted;
-use crate::assembly::compensated::Compensated;
+use crate::assembly::column::CountedTerms;
+use crate::assembly::compensated::CompensatedSum;
 use crate::assembly::compile::{CompiledTerm, Step};
-use crate::assembly::memory::{Preparation, StorageBounds};
+use crate::assembly::memory::{PreparationBytes, StorageBounds};
 use crate::error::Error;
 use crate::hilbert::Sector;
 
@@ -68,7 +68,7 @@ impl FockRows<'_> {
             (0..self.sector.len())
                 .map(|row| {
                     let state = self.sector.state(row);
-                    let mut sum = Compensated::default();
+                    let mut sum = CompensatedSum::default();
                     for term in &self.adjoint {
                         if let Some((target, amplitude)) = chain(&term.steps, state)
                             && target == state
@@ -115,7 +115,7 @@ impl FockRows<'_> {
         for (offset, out) in y.iter_mut().enumerate() {
             let row = first + offset;
             let state = self.sector.state(row);
-            let mut sum = Compensated::default();
+            let mut sum = CompensatedSum::default();
             for term in &self.adjoint {
                 let Some((target, amplitude)) = chain(&term.steps, state) else {
                     continue;
@@ -151,16 +151,16 @@ impl FockRows<'_> {
 /// Hermitian on the states held.
 pub(super) fn rows_within<'a>(
     sector: &'a Sector,
-    counted: Counted,
+    counted: CountedTerms,
     held: Option<&[bool]>,
     check: bool,
     allowances: StorageBounds,
     beside: usize,
 ) -> Result<FockRows<'a>, Error> {
-    let Counted {
+    let CountedTerms {
         terms,
         preparation:
-            Preparation {
+            PreparationBytes {
                 terms: bytes,
                 workspace,
                 ..

@@ -14,7 +14,7 @@ use fir::complex::Complex;
 use fir::parallel::map_items;
 
 use crate::assembly::column::ColumnScan;
-use crate::assembly::compensated::Compensated;
+use crate::assembly::compensated::CompensatedSum;
 use crate::assembly::compile::CompiledTerm;
 use crate::dense::ScaledSquares;
 use crate::error::Error;
@@ -64,7 +64,7 @@ impl Expr {
 }
 /// The Hermiticity test of a range of columns: the worst violation and
 /// the squares of the merged entries.
-struct Violation {
+struct HermiticityTest {
     /// Largest `|H_rc - conj(H_cr)|` met.
     worst: f64,
 
@@ -120,13 +120,13 @@ pub(super) fn check_by_streaming(
         .collect();
     let mut columns: Vec<ColumnScan> = (0..parts).map(|_| ColumnScan::new(terms.len())).collect();
     #[cfg(feature = "parallel")]
-    let found: Vec<Violation> = map_items(
+    let found: Vec<HermiticityTest> = map_items(
         threads,
         ranges.into_iter().zip(columns.iter_mut()).collect(),
         |_, (range, column)| worst_in(sector, terms, range, column, held),
     );
     #[cfg(not(feature = "parallel"))]
-    let found: Vec<Violation> = ranges
+    let found: Vec<HermiticityTest> = ranges
         .into_iter()
         .zip(columns.iter_mut())
         .map(|(range, column)| worst_in(sector, terms, range, column, held))
@@ -162,7 +162,7 @@ fn worst_in(
     range: Range<usize>,
     workspace: &mut ColumnScan,
     held: Option<&[bool]>,
-) -> Violation {
+) -> HermiticityTest {
     let mut worst = 0.0f64;
     let mut squares = ScaledSquares::default();
     for col in range {
@@ -175,7 +175,7 @@ fn worst_in(
                 continue;
             }
             let row = sector.state(entry.row);
-            let mut mirror = Compensated::default();
+            let mut mirror = CompensatedSum::default();
             for term in terms {
                 if let Some((target, amplitude)) = chain(&term.steps, row)
                     && target == column
@@ -187,7 +187,7 @@ fn worst_in(
             squares.add(&entry.value);
         }
     }
-    Violation { worst, squares }
+    HermiticityTest { worst, squares }
 }
 
 #[cfg(test)]

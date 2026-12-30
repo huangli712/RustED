@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use fir::complex::Complex;
 
-use crate::assembly::compensated::Compensated;
+use crate::assembly::compensated::CompensatedSum;
 use crate::assembly::compile::CompiledTerm;
 use crate::assembly::merge::Outside;
 use crate::blocks::{BlockBasis, BlockEntries};
@@ -107,7 +107,7 @@ impl Expr {
                 for (row, state, value) in leaked {
                     columns.row(from.state(row), |j, z| {
                         sums.entry((j, state))
-                            .or_insert_with(Compensated::default)
+                            .or_insert_with(CompensatedSum::default)
                             .add(value * z);
                     });
                 }

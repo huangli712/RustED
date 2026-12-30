@@ -36,7 +36,7 @@ pub use pulse::Pulse;
 pub use quench::SpectralQuench;
 pub use request::{OperatorEvolutionOpts, TrackSpec};
 pub use spectrum::FloquetSpectrum;
-pub use state::{StateEvolutionOpts, StateTrajectory};
+pub use state::{StateEvolution, StateEvolutionOpts};
 pub use twotime::TwoTimeEvolution;
 
 pub use drive::{drive, halving_error, midpoint_steps};

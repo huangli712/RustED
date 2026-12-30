@@ -15,7 +15,7 @@ use fir::sparse::Csr;
 use fir::math::iomega;
 
 use crate::blocks::BlockBasis;
-use crate::diagonalization::GroundSubspace;
+use crate::diagonalization::GroundLevel;
 use crate::error::Error;
 use crate::hilbert::{Charge, Sector, Space};
 use crate::impurity::input::ImpurityInput;
@@ -236,7 +236,7 @@ fn ground_level(
     ensemble: &Sector,
     search: usize,
     degeneracy: f64,
-) -> Result<GroundSubspace, Error> {
+) -> Result<GroundLevel, Error> {
     let block = BlockBasis::Fock(ensemble.clone());
     diagonalize_lowest(
         hamiltonian,

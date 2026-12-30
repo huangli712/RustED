@@ -57,7 +57,7 @@ pub struct StateEvolutionOpts {
     pub tolerance: f64,
 
     /// The state vector is recorded on every recorded step too:
-    /// `StateTrajectory::states` then holds the state of each of them in
+    /// `StateEvolution::states` then holds the state of each of them in
     /// the basis of the block, `16` bytes per amplitude, and is empty
     /// otherwise.
     pub keep_state: bool,
@@ -79,7 +79,7 @@ impl Default for StateEvolutionOpts {
 
 /// The evolution of a state: what was recorded on the way.
 #[derive(Clone, Debug)]
-pub struct StateTrajectory {
+pub struct StateEvolution {
     /// The times of the recorded steps, `k dt` at the step `k`: the
     /// step `0` and then every `stride` steps.
     pub times: Vec<f64>,
@@ -117,7 +117,7 @@ struct StateRun<'a, 'b> {
     system: Option<&'b [FactorId]>,
 
     /// The trajectory assembled in recording order.
-    trajectory: StateTrajectory,
+    trajectory: StateEvolution,
 
     /// Whether the state vector is recorded.
     keep_state: bool,
@@ -145,7 +145,7 @@ impl<'a, 'b> StateRun<'a, 'b> {
                 tolerance: opts.tolerance,
                 ..PropagatorOpts::default()
             },
-            trajectory: StateTrajectory {
+            trajectory: StateEvolution {
                 times: Vec::new(),
                 expectations: vec![Vec::new(); observables.len()],
                 entropies: Vec::new(),
@@ -234,7 +234,7 @@ pub fn evolve_state(
     dt: f64,
     stride: usize,
     opts: &StateEvolutionOpts,
-) -> Result<StateTrajectory, Error> {
+) -> Result<StateEvolution, Error> {
     check_state("evolve_state", space, basis, psi, dt, stride)?;
     if steps.is_empty() {
         return Err(Error::InvalidInput(
@@ -284,7 +284,7 @@ pub fn evolve_quench(
     nt: usize,
     stride: usize,
     opts: &StateEvolutionOpts,
-) -> Result<StateTrajectory, Error> {
+) -> Result<StateEvolution, Error> {
     check_state("evolve_quench", space, basis, psi, dt, stride)?;
     if nt == 0 {
         return Err(Error::InvalidInput(
@@ -1056,7 +1056,7 @@ mod tests {
         let psi = lowest(&model.hamiltonian, &space, &basis);
         let h = &model.hamiltonian;
         let opts = StateEvolutionOpts::default();
-        let refused = |name: &str, out: Result<StateTrajectory, Error>| match out {
+        let refused = |name: &str, out: Result<StateEvolution, Error>| match out {
             Err(Error::InvalidInput(message)) => {
                 assert!(message.starts_with(name), "{message}")
             }

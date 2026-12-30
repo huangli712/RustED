@@ -8,7 +8,7 @@
 use fir::complex::Complex;
 
 use crate::assembly::compile::CompiledTerm;
-use crate::assembly::memory::Preparation;
+use crate::assembly::memory::PreparationBytes;
 use crate::assembly::merge::Outside;
 use crate::error::Error;
 use crate::hilbert::{Sector, Space, State};
@@ -156,12 +156,12 @@ impl ColumnScan {
 /// scan of their columns: what the candidates after the precomputed table
 /// and the bounds before any scan are decided on, and the rows path built
 /// from.
-pub(super) struct Counted {
+pub(super) struct CountedTerms {
     /// The compiled terms.
     pub(super) terms: Vec<CompiledTerm>,
 
     /// The bytes held before the count, the terms and one workspace.
-    pub(super) preparation: Preparation,
+    pub(super) preparation: PreparationBytes,
 
     /// The counts of the scan of the columns.
     pub(super) counts: ColumnCounts,
@@ -183,7 +183,7 @@ pub(super) fn count_columns(
     sector: &Sector,
     peak: usize,
     beside: usize,
-) -> Result<Counted, Error> {
+) -> Result<CountedTerms, Error> {
     let preparation = preparation_bytes(expr, peak)?;
     ensure(
         preparation
@@ -196,7 +196,7 @@ pub(super) fn count_columns(
     let mut column = ColumnScan::new(terms.len());
     let counts = column.count(sector, &terms)?;
     drop(column);
-    Ok(Counted {
+    Ok(CountedTerms {
         terms,
         preparation,
         counts,

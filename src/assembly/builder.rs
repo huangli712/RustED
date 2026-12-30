@@ -10,7 +10,7 @@ use crate::error::Error;
 use crate::hilbert::{Sector, Space};
 use crate::operators::{Expr, TransitionTable};
 
-use crate::assembly::column::{Counted, count_columns};
+use crate::assembly::column::{CountedTerms, count_columns};
 use crate::assembly::memory::{StorageBounds, bounds_before_scan, bounds_from_counts, csr_bounds};
 
 /// A scan is needed only when neither a cache hit nor the conservative
@@ -19,7 +19,7 @@ use crate::assembly::memory::{StorageBounds, bounds_before_scan, bounds_from_cou
 pub(super) enum Candidate<'a> {
     Cached(&'a TransitionTable),
     Table { inside: usize, outside: usize },
-    Rows(Counted),
+    Rows(CountedTerms),
 }
 
 /// The candidate of the Fock `sector`: its precomputed table when one is

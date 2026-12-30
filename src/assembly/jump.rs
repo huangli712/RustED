@@ -14,7 +14,7 @@ use fir::sparse::Csr;
 use crate::assembly::Action;
 use crate::assembly::column::ColumnScan;
 use crate::assembly::compile::CompiledTerm;
-use crate::assembly::image::{Images, OperatorImage};
+use crate::assembly::image::{ImageSource, OperatorImage};
 use crate::blocks::{BlockBasis, BlockEntries};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space, State};
@@ -132,7 +132,7 @@ impl BlockTransition<'_> {
 
 /// The jump of an operator from one block among the `blocks`: what its
 /// phases share, the operator, the blocks and the allowances.
-struct Jump<'a, 'c> {
+struct JumpSearch<'a, 'c> {
     /// The caller, named in the messages.
     caller: &'c str,
 
@@ -155,7 +155,7 @@ struct Jump<'a, 'c> {
     resident: usize,
 }
 
-impl<'a, 'c> Jump<'a, 'c> {
+impl<'a, 'c> JumpSearch<'a, 'c> {
     /// The jump from a Fock block, `None` when its image leaves it
     /// towards projected blocks, whose target the coverage of the image
     /// establishes: a closed Fock block keeps its budgeted table or rows
@@ -267,7 +267,7 @@ impl<'a, 'c> Jump<'a, 'c> {
         let width = basis.len();
         // Scan only the support of each source column. Terms taking different
         // Fock states outside a parent can cancel in the projected image.
-        let mut images = Images::new(self.space, self.expr, self.blocks, basis, self.peak)?;
+        let mut images = ImageSource::new(self.space, self.expr, self.blocks, basis, self.peak)?;
         let mut chosen: Option<(usize, Option<BlockEntries<'a>>)> = None;
         let mut entries = Vec::new();
         for col in 0..width {
@@ -318,7 +318,7 @@ impl<'a, 'c> Jump<'a, 'c> {
     /// columns of a block do not fit the peak.
     fn target_of(
         &self,
-        images: &mut Images<'a>,
+        images: &mut ImageSource<'a>,
         image: &mut OperatorImage,
         state: State,
     ) -> Result<Covering<'a>, Error> {
@@ -387,7 +387,7 @@ pub(crate) fn jump_of<'a>(
     resident: usize,
 ) -> Result<BlockTransition<'a>, Error> {
     check_sector(space, blocks[source].sector(), caller)?;
-    let jump = Jump {
+    let jump = JumpSearch {
         caller,
         space,
         blocks,

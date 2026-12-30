@@ -7,7 +7,7 @@
 
 use fir::complex::Complex;
 
-use crate::assembly::compensated::Compensated;
+use crate::assembly::compensated::CompensatedSum;
 use crate::assembly::rows::{FockRows, ROWS};
 use crate::blocks::Transform;
 
@@ -95,7 +95,7 @@ fn structured_diagonal(
         }
         let lifted = coefficient(row).conj();
         let state = sector.state(row);
-        let mut sum = Compensated::default();
+        let mut sum = CompensatedSum::default();
         for term in &fock.adjoint {
             let Some((target, amplitude)) = chain(&term.steps, state) else {
                 continue;

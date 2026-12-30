@@ -9,9 +9,9 @@ use fir::complex::Complex;
 
 /// Independent running sums and rounding corrections for a complex entry.
 #[derive(Clone, Copy, Default)]
-pub(super) struct Compensated([[f64; 2]; 2]);
+pub(super) struct CompensatedSum([[f64; 2]; 2]);
 
-impl Compensated {
+impl CompensatedSum {
     pub(super) fn add(&mut self, z: Complex) {
         for (pair, value) in self.0.iter_mut().zip([z.re, z.im]) {
             let sum = pair[0];
@@ -35,7 +35,7 @@ impl Compensated {
 /// along, real and imaginary parts apart: a small value among large
 /// ones is not lost.
 pub(super) fn compensated(values: impl Iterator<Item = Complex>) -> Complex {
-    let mut sum = Compensated::default();
+    let mut sum = CompensatedSum::default();
     for z in values {
         sum.add(z);
     }

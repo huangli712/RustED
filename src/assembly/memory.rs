@@ -47,7 +47,7 @@ impl StorageBounds {
 /// The bytes held before the columns are counted: the compiled terms,
 /// one workspace of their columns, and their sum.
 #[derive(Clone, Copy)]
-pub(super) struct Preparation {
+pub(super) struct PreparationBytes {
     /// The compiled terms.
     pub(super) terms: usize,
 
@@ -174,14 +174,14 @@ pub(super) fn workspace_bytes(terms: usize) -> Option<usize> {
 /// # Errors
 /// Returns `Error::CapacityExceeded` for a count of bytes no `usize` can
 /// hold.
-pub(super) fn preparation_bytes(expr: &Expr, limit: usize) -> Result<Preparation, Error> {
+pub(super) fn preparation_bytes(expr: &Expr, limit: usize) -> Result<PreparationBytes, Error> {
     let terms = compiled_bytes(expr).ok_or_else(|| capacity_exceeded(usize::MAX, limit))?;
     let workspace =
         workspace_bytes(expr.terms().len()).ok_or_else(|| capacity_exceeded(usize::MAX, limit))?;
     let total = terms
         .checked_add(workspace)
         .ok_or_else(|| capacity_exceeded(usize::MAX, limit))?;
-    Ok(Preparation {
+    Ok(PreparationBytes {
         terms,
         workspace,
         total,
