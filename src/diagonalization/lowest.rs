@@ -30,7 +30,7 @@ pub(super) const SEED: u64 = 0x2545_F491_4F6C_DD1D;
 
 /// The ground level of a partial spectrum.
 #[derive(Clone, Debug)]
-pub struct GroundSubspace {
+pub struct GroundLevel {
     /// The lowest eigenvalue over the blocks.
     pub energy: f64,
 
@@ -67,7 +67,7 @@ impl PartialSpectrum {
     /// Returns `Error::InvalidInput` for a `degeneracy` that is not
     /// finite and non-negative or a spectrum without a state, and the
     /// errors of `diagonalize_lowest` for the blocks of the level.
-    pub fn ground_level(&self, h: &Expr, degeneracy: f64) -> Result<GroundSubspace, Error> {
+    pub fn ground_level(&self, h: &Expr, degeneracy: f64) -> Result<GroundLevel, Error> {
         if !degeneracy.is_finite() || degeneracy < 0.0 {
             return Err(Error::InvalidInput(
                 "PartialSpectrum::ground_level: degeneracy must be finite and non-negative"
@@ -121,7 +121,7 @@ impl PartialSpectrum {
             );
             states.extend(complete?.into_iter().map(|state| (local, state)));
         }
-        Ok(GroundSubspace { energy, states })
+        Ok(GroundLevel { energy, states })
     }
 
     /// `<psi|O|psi>` averaged over the orthonormal states of the
@@ -133,7 +133,7 @@ impl PartialSpectrum {
     /// Returns `Error::InvalidInput` for a level without a state, and
     /// the errors of `Expr::transitions`: among others
     /// `Error::InvalidInput` for an operator that leaves a block.
-    pub fn expectation(&self, level: &GroundSubspace, op: &Expr) -> Result<Complex, Error> {
+    pub fn expectation(&self, level: &GroundLevel, op: &Expr) -> Result<Complex, Error> {
         self.expectation_with_table(level, op, true)
     }
 
@@ -144,7 +144,7 @@ impl PartialSpectrum {
     /// Returns the errors of `expectation`.
     pub(super) fn expectation_with_table(
         &self,
-        level: &GroundSubspace,
+        level: &GroundLevel,
         op: &Expr,
         table: bool,
     ) -> Result<Complex, Error> {
@@ -168,7 +168,7 @@ impl PartialSpectrum {
 /// The lowest state of a block in the complement of the states kept
 /// before.
 #[derive(Clone)]
-pub(super) struct Lowest {
+pub(super) struct LowestState {
     /// The eigenvalue.
     pub(super) energy: f64,
 
@@ -201,7 +201,7 @@ pub(super) fn search(
     known: &[Vec<Complex>],
     start: Vec<Complex>,
     opts: &EigensolverOpts,
-) -> Result<Lowest, Error> {
+) -> Result<LowestState, Error> {
     let dim = action.dim();
     let found = dispatch(
         dim,
@@ -229,7 +229,7 @@ pub(super) fn search(
             residual,
         });
     }
-    Ok(Lowest {
+    Ok(LowestState {
         energy,
         state,
         residual,

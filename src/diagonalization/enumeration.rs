@@ -12,7 +12,7 @@ use fir::parallel::Shard;
 use crate::assembly::Action;
 use crate::blocks::{BlockBasis, BlockDecomposition};
 use crate::diagonalization::kept::PartialBlock;
-use crate::diagonalization::lowest::Lowest;
+use crate::diagonalization::lowest::LowestState;
 use crate::diagonalization::retention::{RetentionRule, Tail};
 use crate::error::Error;
 use crate::hilbert::Space;
@@ -192,7 +192,7 @@ fn fresh_start(
 
 /// Keep the state `low` in its `block`: its eigenvalue, its vector, its
 /// residual and the products of its search.
-fn record(block: &mut PartialBlock, low: Lowest) {
+fn record(block: &mut PartialBlock, low: LowestState) {
     block.evals.push(low.energy);
     block.evecs.push(low.state);
     block.residuals.push(low.residual);

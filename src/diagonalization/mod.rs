@@ -18,7 +18,7 @@ mod search;
 pub use enumeration::{ThermalSpectrum, ThermalTruncation};
 pub use full::{BlockSpectrum, DiagonalizationOpts, Diagonalized};
 pub use kept::PartialBlock;
-pub use lowest::{GroundSubspace, PartialSpectrum};
+pub use lowest::{GroundLevel, PartialSpectrum};
 pub use search::BlockSearchOpts;
 
 pub use full::diagonalize;
