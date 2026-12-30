@@ -17,7 +17,6 @@ use crate::lineshape::Broadening;
 use crate::operators::Expr;
 use crate::thermal::ThermalState;
 
-use crate::lineshape::{check_broadening, profile};
 use crate::operators::oddness;
 use crate::spectral::{check_finite_frequencies, check_retarded_grid};
 use crate::spectral::{leading, masked_weights, shifted_energies};
@@ -151,8 +150,8 @@ impl LinearResponse {
         broadening: Broadening,
         absorbed: bool,
     ) -> Result<Vec<f64>, Error> {
-        check_broadening("LinearResponse", broadening)?;
-        check_finite_frequencies("LinearResponse", omega)?;
+        broadening.check("linear_response")?;
+        check_finite_frequencies("linear_response", omega)?;
         Ok(omega
             .iter()
             .map(|&w| {
@@ -169,7 +168,7 @@ impl LinearResponse {
                             } else {
                                 (em - en, part.wn[n])
                             };
-                            sum += population * strength * profile(broadening, w - delta);
+                            sum += population * strength * broadening.profile(w - delta);
                         }
                     }
                 }
@@ -196,7 +195,7 @@ pub fn linear_response(state: &ThermalState, a: &Expr, b: &Expr) -> Result<Linea
         (Some(first), Some(second)) if first == second => first,
         _ => {
             return Err(Error::InvalidInput(
-                "response: the operators must be even or odd in the fermionic ladder operators, every term alike, both of the same parity"
+                "linear_response: the operators must be even or odd in the fermionic ladder operators, every term alike, both of the same parity"
                     .to_owned(),
             ));
         }
@@ -810,7 +809,7 @@ mod tests {
         for (n, &omega) in omega.iter().enumerate() {
             let expected: f64 = lines
                 .iter()
-                .map(|&(at, weight)| weight * profile(Broadening::Lorentzian(width), omega - at))
+                .map(|&(at, weight)| weight * Broadening::Lorentzian(width).profile(omega - at))
                 .sum();
             assert!(
                 (found.sigma_reg[n] - expected).abs() <= 1e-10,
@@ -941,7 +940,7 @@ mod tests {
             .absorption(&omegas, broadening)
             .expect("the absorption");
         for (x, &value) in omegas.iter().zip(&found) {
-            let expected = profile(broadening, x - field);
+            let expected = broadening.profile(x - field);
             assert!(
                 (value - expected).abs() <= 1e-13 * expected,
                 "at {x}: {value} against {expected}"

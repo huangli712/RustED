@@ -6,7 +6,7 @@
 //
 
 use std::mem::{size_of, size_of_val};
-use std::ptr;
+use std::ptr::eq;
 
 use fir::complex::Complex;
 
@@ -86,7 +86,7 @@ impl<'a> TwoTimePlan<'a> {
         // No operator may use the allowance of one already retained.
         let mut groups = Vec::with_capacity(pairs.len());
         for (i, pair) in pairs.iter().enumerate() {
-            if pairs[..i].iter().any(|other| ptr::eq(pair.y, other.y)) {
+            if pairs[..i].iter().any(|other| eq(pair.y, other.y)) {
                 continue;
             }
             let allowance = remaining(room, peak(work))?;
@@ -112,7 +112,7 @@ impl<'a> TwoTimePlan<'a> {
             let same = pairs
                 .iter()
                 .enumerate()
-                .filter(|(_, other)| ptr::eq(pair.y, other.y));
+                .filter(|(_, other)| eq(pair.y, other.y));
             let mut bras = Vec::with_capacity(same.clone().count());
             for (p, other) in same {
                 let allowance = remaining(left, peak(needed))?;
