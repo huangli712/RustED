@@ -19,4 +19,4 @@ use rank::Ranking;
 pub use sector::Sector;
 pub use space::{Space, State};
 
-pub(crate) use space::occupation;
+pub(crate) use space::{check_distinct, occupation};

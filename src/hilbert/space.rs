@@ -168,6 +168,16 @@ impl Space {
         Ok(())
     }
 
+    /// Require a spin site before reading its spin, twice the spin.
+    pub(crate) fn check_spin(&self, id: FactorId, caller: &str) -> Result<usize, Error> {
+        match self.factors.get(id.index()) {
+            Some(Factor::Spin { s2, .. }) => Ok(*s2),
+            _ => Err(Error::InvalidInput(format!(
+                "{caller}: the factor {id:?} is not a spin site"
+            ))),
+        }
+    }
+
     /// The identifiers of the factors in storage order:
     /// `storage_order()[slot]` is the factor stored at `slot`.
     pub fn storage_order(&self) -> &[FactorId] {
@@ -245,6 +255,19 @@ impl Space {
 }
 
 /// Occupation of `slot` in `state`.
+/// Require that no factor is named twice before an operator is built
+/// on a list of factors.
+pub(crate) fn check_distinct(ids: &[FactorId], caller: &str) -> Result<(), Error> {
+    for (k, &id) in ids.iter().enumerate() {
+        if ids[..k].contains(&id) {
+            return Err(Error::InvalidInput(format!(
+                "{caller}: the factor {id:?} is named twice"
+            )));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn occupation(space: &Space, slot: usize, state: State) -> usize {
     let mask = (1u128 << space.width(slot)) - 1;
     ((state >> space.offset(slot)) & mask) as usize
@@ -392,6 +415,29 @@ mod tests {
             let err = Space::new(vec![fermion(0), factor]).expect_err("a single level is invalid");
             assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
         }
+    }
+
+    #[test]
+    fn check_spin_and_check_distinct_name_the_caller() {
+        let space = build(vec![spin(0, 3), fermion(0)]);
+        assert_eq!(
+            space.check_spin(FactorId::new(0), "caller").expect("spin"),
+            3
+        );
+        for id in [FactorId::new(1), FactorId::new(2)] {
+            assert_eq!(
+                space.check_spin(id, "caller").unwrap_err().to_string(),
+                format!("invalid input: caller: the factor {id:?} is not a spin site")
+            );
+        }
+        let (a, b) = (FactorId::new(0), FactorId::new(1));
+        assert!(check_distinct(&[a, b], "caller").is_ok());
+        assert_eq!(
+            check_distinct(&[a, b, a], "caller")
+                .unwrap_err()
+                .to_string(),
+            "invalid input: caller: the factor FactorId(0) is named twice"
+        );
     }
 
     /// An identifier beyond the factor list is a programming error.
