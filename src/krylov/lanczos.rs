@@ -583,6 +583,7 @@ mod tests {
 
     use super::super::verification::{forget_passes, passes_run, verification_starts};
     use crate::budget::DENSE_BUDGET;
+
     use crate::models::{hubbard_chain, hubbard_cluster};
     use crate::testing::{diagonal_product, hermitian, product_by, product_with, supported, trap};
 

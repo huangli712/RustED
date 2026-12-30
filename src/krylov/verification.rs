@@ -5,9 +5,6 @@
 // Purpose : pass statistics and verification of restarted eigensolver searches
 //
 
-#[cfg(test)]
-use std::cell::{Cell, RefCell};
-
 use std::mem::size_of;
 
 use fir::complex::Complex;
@@ -15,6 +12,9 @@ use fir::complex::Complex;
 use crate::error::Error;
 use crate::krylov::admission::BasisCapacity;
 use crate::krylov::eigensolver::{Eigenpairs, EigensolverOpts};
+
+#[cfg(test)]
+use std::cell::{Cell, RefCell};
 
 #[cfg(test)]
 thread_local! {

@@ -587,8 +587,9 @@ fn orthogonalized(
 mod tests {
     use super::*;
 
-    use std::mem::size_of;
     use std::time::Instant;
+
+    use std::mem::size_of;
 
     use fir::linalg::DenseMat;
     use fir::rng::Rng;

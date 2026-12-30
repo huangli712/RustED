@@ -264,12 +264,12 @@ mod tests {
     use super::super::shifted::{ArnoldiOpts, ArnoldiResolvent};
 
     use super::super::shifted::arnoldi_resolvent;
-        use crate::dense::eigh;
-        use crate::krylov::tridiagonalize;
-        use crate::testing::{hermitian, near, product_by, random};
+    use crate::dense::eigh;
+    use crate::krylov::tridiagonalize;
+    use crate::testing::{hermitian, near, product_by, random};
 
     /// `(z - a)^-1 b` by the spectral decomposition, `a` Hermitian.
-    pub(crate) fn spectral(a: &DenseMat, b: &[Complex], z: Complex) -> Vec<Complex> {
+    fn spectral(a: &DenseMat, b: &[Complex], z: Complex) -> Vec<Complex> {
         let (values, vectors) = eigh(a).expect("eigh");
         let n = a.nrows();
         let mut x = vec![Complex::ZERO; n];
@@ -374,6 +374,175 @@ mod tests {
         (a, b, zs)
     }
 
+    /// The solution `y` of `(z I - H) y = rhs e_1` by the Gauss-Jordan
+    /// elimination with partial pivoting on the whole matrix, whatever its
+    /// form: the reference of `solve_shifted`, which uses the Hessenberg
+    /// form of `H`.
+    fn gauss_jordan(h: &DenseMat, z: Complex, rhs: Complex) -> Result<Vec<Complex>, Error> {
+        let k = h.nrows();
+        let mut work = DenseMat::zeros_shape(k, k);
+        for i in 0..k {
+            for j in 0..k {
+                let entry = if i == j {
+                    z - h.get(i, j)
+                } else {
+                    -h.get(i, j)
+                };
+                work.set(i, j, entry);
+            }
+        }
+        let mut y = vec![Complex::ZERO; k];
+        y[0] = rhs;
+        let raw = work.as_slice_mut();
+        for col in 0..k {
+            let pivot = (col..k)
+                .max_by(|&a, &b| raw[a * k + col].abs().total_cmp(&raw[b * k + col].abs()))
+                .expect("a column");
+            let lead = raw[pivot * k + col];
+            if lead.abs() <= SINGULAR {
+                return Err(Error::InvalidInput(format!(
+                    "arnoldi: the shift {z} makes the projected system singular"
+                )));
+            }
+            if pivot != col {
+                let (head, from_pivot) = raw.split_at_mut(pivot * k);
+                let (pivot_row, _) = from_pivot.split_at_mut(k);
+                let (_, from_col) = head.split_at_mut(col * k);
+                let (row, _) = from_col.split_at_mut(k);
+                pivot_row.swap_with_slice(row);
+                y.swap(pivot, col);
+            }
+            for entry in &mut raw[col * k..col * k + k] {
+                *entry /= lead;
+            }
+            y[col] /= lead;
+            let scaled: Vec<Complex> = raw[col * k..col * k + k].to_vec();
+            for (r, row) in raw.chunks_exact_mut(k).enumerate() {
+                if r != col {
+                    let factor = row[col];
+                    if factor != Complex::ZERO {
+                        for (entry, &value) in row.iter_mut().zip(&scaled) {
+                            *entry -= factor * value;
+                        }
+                        y[r] = y[r] - factor * y[col];
+                    }
+                }
+            }
+        }
+        Ok(y)
+    }
+
+    /// Refused: too few vectors on a wide spectrum, a budget too small
+    /// for the first basis (nothing starts), a shift on a Ritz value, and
+    /// the inputs of `arnoldi` and of `arnoldi_resolvent`.
+    #[test]
+    fn what_is_refused() {
+        let (wide, right, zs) = hermitian_case();
+        let opts = ArnoldiOpts {
+            krylov: 3,
+            ..ArnoldiOpts::default()
+        };
+        // three vectors on a wide spectrum
+        let error = arnoldi_resolvent(60, product_by(&wide), &right, &zs[..1], &opts)
+            .expect_err("three vectors certify nothing");
+        assert!(
+            matches!(error, Error::NotConverged { iterations: 3, residual } if residual > 1e-10),
+            "{error}"
+        );
+        // a budget of two vectors: nothing starts
+        let started = Cell::new(false);
+        let counting = |x: &[Complex]| {
+            started.set(true);
+            product_by(&wide)(x)
+        };
+        let opts = ArnoldiOpts {
+            budget: 2 * 16 * 60,
+            ..ArnoldiOpts::default()
+        };
+        let error = arnoldi_resolvent(60, counting, &right, &zs, &opts)
+            .expect_err("no room for the first basis");
+        assert!(
+            matches!(error, Error::CapacityExceeded { requested, limit } if requested > limit),
+            "{error}"
+        );
+        assert!(!started.get(), "the product was taken");
+        // a budget of twenty vectors holds ten of the basis once the two
+        // of the recursion, the solution and its candidate are counted:
+        // the basis stops there, uncertified
+        let opts = ArnoldiOpts {
+            budget: 20 * 16 * 60,
+            ..ArnoldiOpts::default()
+        };
+        let error = arnoldi_resolvent(60, product_by(&wide), &right, &zs[..1], &opts)
+            .expect_err("ten vectors certify nothing");
+        assert!(
+            matches!(error, Error::NotConverged { iterations: 10, residual } if residual > 1e-10),
+            "{error}"
+        );
+        // a shift on a Ritz value: the Krylov space of the first unit
+        // vector of a diagonal operator is of dimension one
+        let ladder = ladder(10);
+        let unit: Vec<Complex> = (0..10)
+            .map(|i| if i == 0 { Complex::ONE } else { Complex::ZERO })
+            .collect();
+        let opts = ArnoldiOpts::default();
+        let error = arnoldi_resolvent(10, product_by(&ladder), &unit, &[Complex::ZERO], &opts)
+            .expect_err("a singular projected system");
+        assert!(matches!(error, Error::InvalidInput(_)), "{error}");
+        // the inputs of `arnoldi`
+        let zero = vec![Complex::ZERO; 60];
+        let short = |_: &[Complex]| Ok(vec![Complex::ZERO; 59]);
+        let mut infinite = right.clone();
+        infinite[3] = Complex::new(f64::NAN, 0.0);
+        let refused = |found: Result<Arnoldi, Error>, what: &str| {
+            assert!(
+                matches!(found.err().expect(what), Error::InvalidInput(_)),
+                "{what}"
+            )
+        };
+        refused(arnoldi(0, product_by(&wide), &[], 4), "an empty space");
+        refused(arnoldi(60, product_by(&wide), &right, 0), "no vector");
+        refused(arnoldi(60, product_by(&wide), &right[..59], 4), "a short b");
+        refused(arnoldi(60, product_by(&wide), &zero, 4), "a zero b");
+        refused(
+            arnoldi(60, product_by(&wide), &infinite, 4),
+            "a b not finite",
+        );
+        refused(arnoldi(60, short, &right, 4), "a short product");
+        // the inputs of `arnoldi_resolvent`
+        let refused = |found: Result<ArnoldiResolvent, Error>, what: &str| {
+            assert!(
+                matches!(found.expect_err(what), Error::InvalidInput(_)),
+                "{what}"
+            )
+        };
+        refused(
+            arnoldi_resolvent(0, product_by(&wide), &[], &zs, &opts),
+            "an empty space",
+        );
+        refused(
+            arnoldi_resolvent(60, product_by(&wide), &right[..59], &zs, &opts),
+            "a short b",
+        );
+        refused(
+            arnoldi_resolvent(60, product_by(&wide), &zero, &zs, &opts),
+            "a zero b",
+        );
+        let nowhere = [Complex::new(0.0, f64::INFINITY)];
+        refused(
+            arnoldi_resolvent(60, product_by(&wide), &right, &nowhere, &opts),
+            "a z not finite",
+        );
+        let opts = ArnoldiOpts {
+            tolerance: 0.0,
+            ..ArnoldiOpts::default()
+        };
+        refused(
+            arnoldi_resolvent(60, product_by(&wide), &right, &zs, &opts),
+            "the tolerance",
+        );
+    }
+
     /// The Hermitian operator gives a tridiagonal `H_m` and the solutions
     /// of the Lanczos path, of the spectral decomposition and of the
     /// Arnoldi factorization are the same.
@@ -458,6 +627,40 @@ mod tests {
             }
         }
         assert!(beyond > 1e-3, "the upper part is {beyond:e}");
+    }
+
+    /// The certification pairs the product with its candidate component
+    /// by component: a product of another length is refused, an empty one
+    /// would make the residual `|b - (z - H) x|` vanish and certify any
+    /// solution.
+    #[test]
+    fn a_product_of_the_wrong_length_cannot_certify_a_solution() {
+        let z = Complex::new(0.5, 1.0);
+        // the solution of `(z - H) x = b` for `H = diag(1, 2)` and `b = (1, 1)`
+        let exact = [
+            Complex::ONE / (z - Complex::ONE),
+            Complex::ONE / (z - Complex::from(2.0)),
+        ];
+        // right for the vectors of the basis, empty for the candidate
+        let matvec = |x: &[Complex]| -> Result<Vec<Complex>, Error> {
+            let candidate = x.iter().zip(exact).all(|(&a, b)| (a - b).abs_sqr() < 1e-18);
+            if candidate {
+                return Ok(Vec::new());
+            }
+            Ok(vec![x[0], Complex::from(2.0) * x[1]])
+        };
+        let b = [Complex::ONE, Complex::ONE];
+        let found = arnoldi_resolvent(2, matvec, &b, &[z], &ArnoldiOpts::default());
+        let Err(err) = found else {
+            panic!("certified by an empty product");
+        };
+        let Error::InvalidInput(text) = err else {
+            panic!("refused by {err:?}")
+        };
+        assert_eq!(
+            text,
+            "arnoldi: the product returns 0 elements on a space of dimension 2"
+        );
     }
 
     /// A vector of an invariant subspace of three dimensions: the
@@ -598,175 +801,6 @@ mod tests {
         );
     }
 
-    /// Refused: too few vectors on a wide spectrum, a budget too small
-    /// for the first basis (nothing starts), a shift on a Ritz value, and
-    /// the inputs of `arnoldi` and of `arnoldi_resolvent`.
-    #[test]
-    fn what_is_refused() {
-        let (wide, right, zs) = hermitian_case();
-        let opts = ArnoldiOpts {
-            krylov: 3,
-            ..ArnoldiOpts::default()
-        };
-        // three vectors on a wide spectrum
-        let error = arnoldi_resolvent(60, product_by(&wide), &right, &zs[..1], &opts)
-            .expect_err("three vectors certify nothing");
-        assert!(
-            matches!(error, Error::NotConverged { iterations: 3, residual } if residual > 1e-10),
-            "{error}"
-        );
-        // a budget of two vectors: nothing starts
-        let started = Cell::new(false);
-        let counting = |x: &[Complex]| {
-            started.set(true);
-            product_by(&wide)(x)
-        };
-        let opts = ArnoldiOpts {
-            budget: 2 * 16 * 60,
-            ..ArnoldiOpts::default()
-        };
-        let error = arnoldi_resolvent(60, counting, &right, &zs, &opts)
-            .expect_err("no room for the first basis");
-        assert!(
-            matches!(error, Error::CapacityExceeded { requested, limit } if requested > limit),
-            "{error}"
-        );
-        assert!(!started.get(), "the product was taken");
-        // a budget of twenty vectors holds ten of the basis once the two
-        // of the recursion, the solution and its candidate are counted:
-        // the basis stops there, uncertified
-        let opts = ArnoldiOpts {
-            budget: 20 * 16 * 60,
-            ..ArnoldiOpts::default()
-        };
-        let error = arnoldi_resolvent(60, product_by(&wide), &right, &zs[..1], &opts)
-            .expect_err("ten vectors certify nothing");
-        assert!(
-            matches!(error, Error::NotConverged { iterations: 10, residual } if residual > 1e-10),
-            "{error}"
-        );
-        // a shift on a Ritz value: the Krylov space of the first unit
-        // vector of a diagonal operator is of dimension one
-        let ladder = ladder(10);
-        let unit: Vec<Complex> = (0..10)
-            .map(|i| if i == 0 { Complex::ONE } else { Complex::ZERO })
-            .collect();
-        let opts = ArnoldiOpts::default();
-        let error = arnoldi_resolvent(10, product_by(&ladder), &unit, &[Complex::ZERO], &opts)
-            .expect_err("a singular projected system");
-        assert!(matches!(error, Error::InvalidInput(_)), "{error}");
-        // the inputs of `arnoldi`
-        let zero = vec![Complex::ZERO; 60];
-        let short = |_: &[Complex]| Ok(vec![Complex::ZERO; 59]);
-        let mut infinite = right.clone();
-        infinite[3] = Complex::new(f64::NAN, 0.0);
-        let refused = |found: Result<Arnoldi, Error>, what: &str| {
-            assert!(
-                matches!(found.err().expect(what), Error::InvalidInput(_)),
-                "{what}"
-            )
-        };
-        refused(arnoldi(0, product_by(&wide), &[], 4), "an empty space");
-        refused(arnoldi(60, product_by(&wide), &right, 0), "no vector");
-        refused(arnoldi(60, product_by(&wide), &right[..59], 4), "a short b");
-        refused(arnoldi(60, product_by(&wide), &zero, 4), "a zero b");
-        refused(
-            arnoldi(60, product_by(&wide), &infinite, 4),
-            "a b not finite",
-        );
-        refused(arnoldi(60, short, &right, 4), "a short product");
-        // the inputs of `arnoldi_resolvent`
-        let refused = |found: Result<ArnoldiResolvent, Error>, what: &str| {
-            assert!(
-                matches!(found.expect_err(what), Error::InvalidInput(_)),
-                "{what}"
-            )
-        };
-        refused(
-            arnoldi_resolvent(0, product_by(&wide), &[], &zs, &opts),
-            "an empty space",
-        );
-        refused(
-            arnoldi_resolvent(60, product_by(&wide), &right[..59], &zs, &opts),
-            "a short b",
-        );
-        refused(
-            arnoldi_resolvent(60, product_by(&wide), &zero, &zs, &opts),
-            "a zero b",
-        );
-        let nowhere = [Complex::new(0.0, f64::INFINITY)];
-        refused(
-            arnoldi_resolvent(60, product_by(&wide), &right, &nowhere, &opts),
-            "a z not finite",
-        );
-        let opts = ArnoldiOpts {
-            tolerance: 0.0,
-            ..ArnoldiOpts::default()
-        };
-        refused(
-            arnoldi_resolvent(60, product_by(&wide), &right, &zs, &opts),
-            "the tolerance",
-        );
-    }
-
-    /// The solution `y` of `(z I - H) y = rhs e_1` by the Gauss-Jordan
-    /// elimination with partial pivoting on the whole matrix, whatever its
-    /// form: the reference of `solve_shifted`, which uses the Hessenberg
-    /// form of `H`.
-    fn gauss_jordan(h: &DenseMat, z: Complex, rhs: Complex) -> Result<Vec<Complex>, Error> {
-        let k = h.nrows();
-        let mut work = DenseMat::zeros_shape(k, k);
-        for i in 0..k {
-            for j in 0..k {
-                let entry = if i == j {
-                    z - h.get(i, j)
-                } else {
-                    -h.get(i, j)
-                };
-                work.set(i, j, entry);
-            }
-        }
-        let mut y = vec![Complex::ZERO; k];
-        y[0] = rhs;
-        let raw = work.as_slice_mut();
-        for col in 0..k {
-            let pivot = (col..k)
-                .max_by(|&a, &b| raw[a * k + col].abs().total_cmp(&raw[b * k + col].abs()))
-                .expect("a column");
-            let lead = raw[pivot * k + col];
-            if lead.abs() <= SINGULAR {
-                return Err(Error::InvalidInput(format!(
-                    "arnoldi: the shift {z} makes the projected system singular"
-                )));
-            }
-            if pivot != col {
-                let (head, from_pivot) = raw.split_at_mut(pivot * k);
-                let (pivot_row, _) = from_pivot.split_at_mut(k);
-                let (_, from_col) = head.split_at_mut(col * k);
-                let (row, _) = from_col.split_at_mut(k);
-                pivot_row.swap_with_slice(row);
-                y.swap(pivot, col);
-            }
-            for entry in &mut raw[col * k..col * k + k] {
-                *entry /= lead;
-            }
-            y[col] /= lead;
-            let scaled: Vec<Complex> = raw[col * k..col * k + k].to_vec();
-            for (r, row) in raw.chunks_exact_mut(k).enumerate() {
-                if r != col {
-                    let factor = row[col];
-                    if factor != Complex::ZERO {
-                        for (entry, &value) in row.iter_mut().zip(&scaled) {
-                            *entry -= factor * value;
-                        }
-                        y[r] = y[r] - factor * y[col];
-                    }
-                }
-            }
-        }
-        Ok(y)
-    }
-
     /// The solve of a Hessenberg matrix is the full Gauss-Jordan
     /// elimination on every order and shift tried, and both refuse a
     /// shift that makes the system singular.
@@ -843,40 +877,6 @@ mod tests {
             solve_shifted(&h, Complex::ONE, Complex::ONE),
             Err(Error::InvalidInput(_))
         ));
-    }
-
-    /// The certification pairs the product with its candidate component
-    /// by component: a product of another length is refused, an empty one
-    /// would make the residual `|b - (z - H) x|` vanish and certify any
-    /// solution.
-    #[test]
-    fn a_product_of_the_wrong_length_cannot_certify_a_solution() {
-        let z = Complex::new(0.5, 1.0);
-        // the solution of `(z - H) x = b` for `H = diag(1, 2)` and `b = (1, 1)`
-        let exact = [
-            Complex::ONE / (z - Complex::ONE),
-            Complex::ONE / (z - Complex::from(2.0)),
-        ];
-        // right for the vectors of the basis, empty for the candidate
-        let matvec = |x: &[Complex]| -> Result<Vec<Complex>, Error> {
-            let candidate = x.iter().zip(exact).all(|(&a, b)| (a - b).abs_sqr() < 1e-18);
-            if candidate {
-                return Ok(Vec::new());
-            }
-            Ok(vec![x[0], Complex::from(2.0) * x[1]])
-        };
-        let b = [Complex::ONE, Complex::ONE];
-        let found = arnoldi_resolvent(2, matvec, &b, &[z], &ArnoldiOpts::default());
-        let Err(err) = found else {
-            panic!("certified by an empty product");
-        };
-        let Error::InvalidInput(text) = err else {
-            panic!("refused by {err:?}")
-        };
-        assert_eq!(
-            text,
-            "arnoldi: the product returns 0 elements on a space of dimension 2"
-        );
     }
 
     /// The basis starts with eight vectors and doubles: a shift far from
