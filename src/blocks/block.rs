@@ -93,6 +93,7 @@ pub(crate) fn check_sector(space: &Space, sector: &Sector, caller: &str) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use std::slice::from_ref;
 
     use fir::linalg::DenseMat;

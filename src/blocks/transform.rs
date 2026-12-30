@@ -47,26 +47,6 @@ pub(crate) enum Transform<'a> {
 }
 
 impl Transform<'_> {
-    /// The transform of a block, borrowed: the dimension alone of a Fock
-    /// block, the data of a structured projection, the dense matrix of a
-    /// dense one; `None` for a projection without a state.
-    pub(crate) fn of(basis: &BlockBasis) -> Option<Transform<'_>> {
-        match basis {
-            BlockBasis::Fock(sector) => Some(Transform::Fock(sector.len())),
-            BlockBasis::Projected(projection) => match projection.kind() {
-                ProjectionRepr::Orbits(orbits) => {
-                    Some(Transform::Orbits(orbits, projection.from().len()))
-                }
-                ProjectionRepr::Orbits2(orbits) => {
-                    Some(Transform::Orbits2(orbits, projection.from().len()))
-                }
-                ProjectionRepr::Images(images) => Some(Transform::Images(images)),
-                ProjectionRepr::Dense(matrix) => Some(Transform::Dense(matrix)),
-                ProjectionRepr::Empty => None,
-            },
-        }
-    }
-
     /// Number of columns of the transform.
     pub(crate) fn dim(&self) -> usize {
         match self {
@@ -259,29 +239,37 @@ impl Debug for Transform<'_> {
 }
 
 impl BlockBasis {
+    /// The transform of a block, borrowed: the dimension alone of a Fock
+    /// block, the data of a structured projection, the dense matrix of a
+    /// dense one; `None` for a projection without a state. Nothing is
+    /// checked and nothing is built.
+    pub(crate) fn transform(&self) -> Option<Transform<'_>> {
+        let BlockBasis::Projected(projection) = self else {
+            return Some(Transform::Fock(self.sector().len()));
+        };
+        Some(match projection.kind() {
+            ProjectionRepr::Orbits(orbits) => Transform::Orbits(orbits, projection.from().len()),
+            ProjectionRepr::Orbits2(orbits) => Transform::Orbits2(orbits, projection.from().len()),
+            ProjectionRepr::Images(images) => Transform::Images(images),
+            ProjectionRepr::Dense(matrix) => Transform::Dense(matrix),
+            ProjectionRepr::Empty => return None,
+        })
+    }
+
     /// Borrow the transform without generating a dense matrix. Standalone
     /// transforms use the default budget for the lazy lookup tables.
     pub(super) fn view(&self) -> Result<Transform<'_>, Error> {
-        let rows = self.sector().len();
-        let BlockBasis::Projected(projection) = self else {
-            check_block(self, "BlockBasis")?;
-            return Ok(Transform::Fock(rows));
-        };
-        ensure(
-            projection.lookup_estimate().unwrap_or(usize::MAX),
-            DENSE_BUDGET,
-        )?;
-        Ok(match projection.kind() {
-            ProjectionRepr::Orbits(basis) => Transform::Orbits(basis, rows),
-            ProjectionRepr::Orbits2(basis) => Transform::Orbits2(basis, rows),
-            ProjectionRepr::Images(basis) => Transform::Images(basis),
-            ProjectionRepr::Dense(matrix) => Transform::Dense(matrix),
-            ProjectionRepr::Empty => {
-                return Err(Error::InvalidInput(
-                    "BlockBasis: the block holds no state".to_owned(),
-                ));
-            }
-        })
+        check_block(self, "BlockBasis")?;
+        let transform = self.transform().ok_or_else(|| {
+            Error::InvalidInput("BlockBasis: the block holds no state".to_owned())
+        })?;
+        if let BlockBasis::Projected(projection) = self {
+            ensure(
+                projection.lookup_estimate().unwrap_or(usize::MAX),
+                DENSE_BUDGET,
+            )?;
+        }
+        Ok(transform)
     }
 
     /// Lift a block vector to the states of its sector, `T x`.

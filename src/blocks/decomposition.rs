@@ -154,6 +154,7 @@ fn orthogonal(left: &BlockBasis, right: &BlockBasis, same: bool) -> Result<bool,
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use std::sync::Arc;
 
     use crate::blocks::{BlockLayout, Parity, Projection};

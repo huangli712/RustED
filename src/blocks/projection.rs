@@ -6,9 +6,8 @@
 //           dense or as the data of the symmetry it comes from
 //
 
+use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::sync::OnceLock;
-
-use std::fmt;
 
 use std::mem::size_of;
 
@@ -297,10 +296,10 @@ impl Clone for Projection {
     }
 }
 
-impl fmt::Debug for Projection {
+impl Debug for Projection {
     /// The dense transform, or the kind of a structured projection
     /// with its dimension.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         match &self.kind {
             ProjectionRepr::Dense(matrix) => f
                 .debug_struct("Projection")
