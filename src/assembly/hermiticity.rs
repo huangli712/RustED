@@ -13,9 +13,10 @@ use fir::complex::Complex;
 #[cfg(feature = "parallel")]
 use fir::parallel::map_items;
 
-use crate::assembly::carried::Carried;
 use crate::assembly::column::ColumnScan;
+use crate::assembly::compensated::Compensated;
 use crate::assembly::compile::CompiledTerm;
+use crate::dense::ScaledSquares;
 use crate::error::Error;
 use crate::hilbert::{Sector, Space};
 use crate::operators::Expr;
@@ -69,72 +70,6 @@ struct Violation {
 
     /// The merged entries, for the Frobenius norm.
     squares: ScaledSquares,
-}
-
-/// The Frobenius norm of values met one by one: their largest magnitude
-/// and the sum of the squared magnitudes over its square, scaled afresh
-/// when a larger magnitude comes, as `norm_scale` scales them.
-#[derive(Clone, Copy, Debug, Default)]
-struct ScaledSquares {
-    /// Largest magnitude met.
-    scale: f64,
-
-    /// Sum of the squared magnitudes over the square of `scale`.
-    total: f64,
-}
-
-impl ScaledSquares {
-    /// Take the value into the sum.
-    fn add(&mut self, value: &Complex) {
-        let magnitude = value.abs();
-        if magnitude == 0.0 {
-            return;
-        }
-        if !magnitude.is_finite() {
-            // beyond the largest number the normalized sum stays empty
-            self.scale = magnitude;
-            self.total = 0.0;
-        } else if self.scale.is_finite() {
-            if self.scale == 0.0 {
-                self.scale = magnitude;
-                self.total = 1.0;
-            } else if magnitude <= self.scale {
-                self.total += (magnitude / self.scale).powi(2);
-            } else {
-                self.total = self.total * (self.scale / magnitude).powi(2) + 1.0;
-                self.scale = magnitude;
-            }
-        }
-    }
-
-    /// Take the values of `other` into the sum.
-    fn merge(&mut self, other: ScaledSquares) {
-        if other.scale == 0.0 {
-            return;
-        }
-        if self.scale == 0.0 || !other.scale.is_finite() {
-            *self = other;
-        } else if self.scale.is_finite() && other.scale <= self.scale {
-            self.total += other.total * (other.scale / self.scale).powi(2);
-        } else if self.scale.is_finite() {
-            self.total = self.total * (self.scale / other.scale).powi(2) + other.total;
-            self.scale = other.scale;
-        }
-    }
-
-    /// The norm `scale sqrt(total)`.
-    fn norm(&self) -> f64 {
-        if self.total == 0.0 {
-            self.scale
-        } else {
-            self.scale * self.total.sqrt()
-        }
-    }
-
-    /// The norm over `scale`, `sqrt(total)`.
-    fn normalized(&self) -> f64 {
-        self.total.sqrt()
-    }
 }
 
 /// The Hermiticity of the compiled `terms` on the Fock states of the
@@ -205,15 +140,7 @@ pub(super) fn check_by_streaming(
     }
     // the criterion of `Csr::check_hermitian`, the sums taken column
     // by column
-    let norm = squares.norm();
-    let (violation, tolerance) = if norm.is_finite() {
-        (worst, HERMITICITY_TOLERANCE * norm)
-    } else {
-        (
-            worst / squares.scale,
-            HERMITICITY_TOLERANCE * squares.normalized(),
-        )
-    };
+    let (violation, tolerance) = squares.hermiticity(worst, HERMITICITY_TOLERANCE);
     if violation > tolerance {
         return Err(Error::HermiticityViolation {
             violation,
@@ -248,7 +175,7 @@ fn worst_in(
                 continue;
             }
             let row = sector.state(entry.row);
-            let mut mirror = Carried::default();
+            let mut mirror = Compensated::default();
             for term in terms {
                 if let Some((target, amplitude)) = chain(&term.steps, row)
                     && target == column
@@ -269,12 +196,12 @@ mod tests {
 
     use std::sync::Arc;
 
+    use crate::assembly::Action;
     use crate::hilbert::{Charge, Factor, FactorId, Spin};
     use crate::operators::{Coef, Elem, Term};
 
     use crate::budget::DENSE_BUDGET;
 
-    use crate::assembly::builder::build;
     use crate::operators::hermitian_pair;
 
     use crate::testing::{excitation, general_action, hermitian_action, hubbard, sector_of_two};
@@ -377,7 +304,7 @@ mod tests {
         let imaginary = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))])
             + Expr::new(Complex::I, vec![Elem::Number(FactorId::new(1))]);
         for expr in [excitation(0, 1), imaginary] {
-            let refusal = |table| match build(
+            let refusal = |table| match Action::on_sector_within(
                 &space,
                 &expr,
                 &sector,

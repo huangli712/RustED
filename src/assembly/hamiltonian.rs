@@ -12,8 +12,6 @@ use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
 
-use crate::budget::uncountable;
-
 /// A block with the Hamiltonian on it.
 pub(crate) struct BlockHamiltonian<'a> {
     /// The block.
@@ -26,7 +24,7 @@ pub(crate) struct BlockHamiltonian<'a> {
 /// The blocks of a call with their Hamiltonians, built as the states or
 /// the start vectors need them.
 pub(crate) struct HamiltonianCache<'a> {
-    h: &'a Expr,
+    hamiltonian: &'a Expr,
     space: &'a Space,
     limits: MemoryLimits,
     blocks: &'a [BlockBasis],
@@ -44,7 +42,7 @@ impl<'a> HamiltonianCache<'a> {
         limits: MemoryLimits,
     ) -> Self {
         Self {
-            h,
+            hamiltonian: h,
             space,
             limits,
             blocks,
@@ -64,7 +62,7 @@ impl<'a> HamiltonianCache<'a> {
             let (peak, resident) = held.allowances(self.limits)?;
             let hamiltonian = Action::on_block_within(
                 self.space,
-                self.h,
+                self.hamiltonian,
                 &self.blocks[b],
                 true,
                 peak,
@@ -80,13 +78,17 @@ impl<'a> HamiltonianCache<'a> {
         Ok(())
     }
 
-    /// The block at `b` with its Hamiltonian.
+    /// The block at `b` with its Hamiltonian, built by `ensure` before.
     ///
     /// # Errors
     ///
-    /// Returns `Error::CapacityExceeded` through `uncountable` when the block
-    /// is not held.
+    /// Returns `Error::InvalidInput` when the block was not built: `ensure`
+    /// was not called for it, or its construction failed.
     pub(crate) fn at(&self, b: usize) -> Result<&BlockHamiltonian<'a>, Error> {
-        self.found[b].as_ref().ok_or(uncountable(self.limits.total))
+        self.found[b].as_ref().ok_or_else(|| {
+            Error::InvalidInput(format!(
+                "HamiltonianCache::at: the block {b} was not built, call `ensure` first"
+            ))
+        })
     }
 }

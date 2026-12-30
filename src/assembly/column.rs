@@ -8,13 +8,16 @@
 use fir::complex::Complex;
 
 use crate::assembly::compile::CompiledTerm;
+use crate::assembly::memory::Preparation;
 use crate::assembly::merge::Outside;
 use crate::error::Error;
 use crate::hilbert::{Sector, Space, State};
 use crate::operators::{Entry, Expr};
 
 use crate::assembly::compile::{chain, compile};
+use crate::assembly::memory::{capacity_exceeded, preparation_bytes};
 use crate::assembly::merge::{merge_entries, merge_outside};
+use crate::budget::ensure;
 
 /// What the scan of the columns with the compiled terms counts: the
 /// applications landing inside and outside of the sector, and the
@@ -103,12 +106,12 @@ impl ColumnScan {
     }
 
     /// Entries outside the sector from the last scan, merged by target state.
-    pub(super) fn outgoing(&self) -> &[Outside] {
+    pub(super) fn leaks(&self) -> &[Outside] {
         &self.leaks
     }
 
-    /// Whether any target outside survives the carried sum.
-    fn leaks(&self) -> bool {
+    /// Whether any target outside survives the compensated sum.
+    fn leaking(&self) -> bool {
         !self.leaks.is_empty()
     }
 
@@ -139,7 +142,7 @@ impl ColumnScan {
             counts.inside += self.entries.len();
             counts.outside += self.outside.len();
             counts.entries += self.merged.len();
-            if self.leaks() {
+            if self.leaking() {
                 return Err(Error::InvalidInput(format!(
                     "Expr::transitions: a term maps column {col} outside the target sector"
                 )));
@@ -147,6 +150,57 @@ impl ColumnScan {
         }
         Ok(counts)
     }
+}
+
+/// The compiled terms of an expression on a sector with the counts of a
+/// scan of their columns: what the candidates after the precomputed table
+/// and the bounds before any scan are decided on, and the rows path built
+/// from.
+pub(super) struct Counted {
+    /// The compiled terms.
+    pub(super) terms: Vec<CompiledTerm>,
+
+    /// The bytes held before the count, the terms and one workspace.
+    pub(super) preparation: Preparation,
+
+    /// The counts of the scan of the columns.
+    pub(super) counts: ColumnCounts,
+}
+
+/// The terms of `expr` compiled and their columns on the Fock states of
+/// the `sector` counted, which runs the rule of `Expr::transitions` that
+/// the terms map no column outside the sector once they are summed. The
+/// `beside` bytes are held by the caller during the construction.
+///
+/// # Errors
+/// Returns the errors of `compile`, the refusals of `Expr::transitions`
+/// for a leak, and `Error::CapacityExceeded` when the compiled terms and
+/// a workspace do not fit beside the `beside` bytes within the `peak`
+/// bytes.
+pub(super) fn count_columns(
+    space: &Space,
+    expr: &Expr,
+    sector: &Sector,
+    peak: usize,
+    beside: usize,
+) -> Result<Counted, Error> {
+    let preparation = preparation_bytes(expr, peak)?;
+    ensure(
+        preparation
+            .total
+            .checked_add(beside)
+            .ok_or_else(|| capacity_exceeded(usize::MAX, peak))?,
+        peak,
+    )?;
+    let terms = compile(space, expr, 0.0)?;
+    let mut column = ColumnScan::new(terms.len());
+    let counts = column.count(sector, &terms)?;
+    drop(column);
+    Ok(Counted {
+        terms,
+        preparation,
+        counts,
+    })
 }
 
 /// Visit the non-zero entries at time zero on the union of `sectors`,
@@ -170,7 +224,7 @@ pub(crate) fn visit_transitions(
     let mut workspace = ColumnScan::new(terms.len());
     for (col, &state) in sectors.iter().flat_map(Sector::states).enumerate() {
         workspace.scan_at(&terms, col, state, &position);
-        if workspace.leaks() {
+        if workspace.leaking() {
             return Err(outside(state));
         }
         workspace.merged.iter().for_each(&mut visit);

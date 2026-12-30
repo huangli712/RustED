@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/assembly/carried.rs
+// File    : src/assembly/compensated.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : running sums with the rounding of their additions carried along
 //
@@ -9,9 +9,9 @@ use fir::complex::Complex;
 
 /// Independent running sums and rounding corrections for a complex entry.
 #[derive(Clone, Copy, Default)]
-pub(super) struct Carried([[f64; 2]; 2]);
+pub(super) struct Compensated([[f64; 2]; 2]);
 
-impl Carried {
+impl Compensated {
     pub(super) fn add(&mut self, z: Complex) {
         for (pair, value) in self.0.iter_mut().zip([z.re, z.im]) {
             let sum = pair[0];
@@ -34,8 +34,8 @@ impl Carried {
 /// The sum of the `values` with the rounding of its additions carried
 /// along, real and imaginary parts apart: a small value among large
 /// ones is not lost.
-pub(super) fn carried(values: impl Iterator<Item = Complex>) -> Complex {
-    let mut sum = Carried::default();
+pub(super) fn compensated(values: impl Iterator<Item = Complex>) -> Complex {
+    let mut sum = Compensated::default();
     for z in values {
         sum.add(z);
     }

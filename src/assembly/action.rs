@@ -11,23 +11,23 @@ use std::sync::OnceLock;
 use fir::complex::Complex;
 use fir::sparse::Csr;
 
-use crate::assembly::carried::Carried;
+use crate::assembly::builder::Candidate;
 use crate::assembly::memory::StorageBounds;
 use crate::assembly::rows::FockRows;
 use crate::blocks::{BlockBasis, Transform};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space};
-use crate::operators::Expr;
+use crate::operators::{Expr, TransitionTable};
 use crate::sparse::CsrExt;
 
-use crate::assembly::rows::ROWS;
 use crate::blocks::PARALLEL_ROWS;
 use crate::budget::DENSE_BUDGET;
 
-use crate::assembly::build;
-use crate::assembly::builder::{count_columns, rows_within, table_within};
-use crate::assembly::compile::chain;
-use crate::blocks::{check_block, orbit_coefficient};
+use crate::assembly::builder::{choose, table_within};
+use crate::assembly::column::count_columns;
+use crate::assembly::diagonal::compressed_diagonal;
+use crate::assembly::rows::rows_within;
+use crate::blocks::check_block;
 use crate::budget::{ensure, uncountable};
 
 /// The action of an operator on the vectors of a block: the product of
@@ -81,15 +81,67 @@ pub(crate) enum Action<'a> {
 }
 
 impl<'a> Action<'a> {
-    /// The Hermitian operator `expr` on the Fock `sector` of `space` at
-    /// Whether `build` keeps the transition table of the operator `expr`
-    /// on the Fock `sector` within the `peak_allowance` bytes the
-    /// construction may allocate at its peak and the `resident_allowance`
-    /// bytes the representation may hold once built: the decision of
-    /// `build` between its candidates, made without building anything. A
-    /// table the expression keeps already is judged first, then the
-    /// bounds known before any scan, then those of the counts, which
-    /// cost the scan of the columns the rows path makes.
+    /// The operator `expr` on the Fock `sector` of `space` at the time
+    /// `0.0`, Hermitian or not by `check`, within the `peak_allowance`
+    /// bytes it may allocate at its peak and the `resident_allowance`
+    /// bytes it may hold once built; the transition table is a candidate
+    /// unless `table` is false. The candidates are tried in this order
+    /// and the first one whose bounds fit both allowances is taken: the
+    /// precomputed table of the expression, the transition table from
+    /// the bounds before any scan, the transition table from the counts
+    /// of a scan of the compiled terms, the rows path. The expression
+    /// and the sector are borrowed, what the caller holds already is not
+    /// charged.
+    ///
+    /// The Hermiticity check of the rows path is the one of
+    /// `Csr::check_hermitian`: every entry `H_rc` against `conj(H_cr)` and
+    /// the tolerance over the Frobenius norm of the entries. The norm is
+    /// summed column by column, so the tolerance differs from that of the
+    /// sparse matrix by rounding alone.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for an operator that names a factor
+    /// outside `space`, does not act on the kind of factor it names, holds
+    /// a non-finite coefficient or maps a state outside the sector once
+    /// its terms are summed, `Error::HermiticityViolation` when `check`
+    /// and the block is not Hermitian, and `Error::CapacityExceeded` when
+    /// no candidate fits the allowances.
+    pub(crate) fn on_sector_within<'s>(
+        space: &Space,
+        expr: &Expr,
+        sector: &'s Sector,
+        check: bool,
+        peak_allowance: usize,
+        resident_allowance: usize,
+        table: bool,
+    ) -> Result<Action<'s>, Error> {
+        let dim = sector.len();
+        let limits = StorageBounds {
+            peak: peak_allowance,
+            resident: resident_allowance,
+        };
+        match choose(space, expr, sector, limits, table)? {
+            Candidate::Cached(cached) => from_table(cached, dim, check),
+            Candidate::Table { inside, outside } => {
+                let table =
+                    expr.transitions_with_capacities(space, sector, sector, 0.0, inside, outside)?;
+                from_table(&table, dim, check)
+            }
+            Candidate::Rows(counted) => {
+                rows_within(sector, counted, None, check, limits, 0).map(Action::Rows)
+            }
+        }
+    }
+
+    /// Whether `Action::on_sector_within` keeps the transition table of
+    /// the operator `expr` on the Fock `sector` of `space` within the
+    /// `peak_allowance` bytes the construction may allocate at its peak
+    /// and the `resident_allowance` bytes the representation may hold once
+    /// built: the decision of `Action::on_sector_within` between its
+    /// candidates, made without building anything. A table the expression
+    /// keeps already is judged first, then the bounds known before any
+    /// scan, then those of the counts, which cost the scan of the columns
+    /// the rows path makes.
     ///
     /// # Errors
     /// Returns the errors of `compile` and of the count of the columns
@@ -208,7 +260,7 @@ impl<'a> Action<'a> {
 
     /// The operator `expr` on the block `basis` of `space` at the time
     /// `0.0`, Hermitian when `check`: a Fock block through the candidates
-    /// of `build`; a projected block as its compression `T^dag O T`,
+    /// of `Action::on_sector_within`; a projected block as its compression `T^dag O T`,
     /// whatever the form the block keeps its transform in: by the orbits
     /// of a translation or the images of an involution, the operator
     /// applied on the states of the sector and the vectors lifted and
@@ -232,7 +284,7 @@ impl<'a> Action<'a> {
     ///
     /// # Errors
     /// Returns `Error::InvalidInput` for a block without a state, the
-    /// errors of `build` for a Fock block, and for a projected one the
+    /// errors of `Action::on_sector_within` for a Fock block, and for a projected one the
     /// errors of `compile` and the refusals of
     /// `Expr::transitions`, `Error::HermiticityViolation` when `check`
     /// and the operator is not Hermitian where the block asks it, and
@@ -249,8 +301,8 @@ impl<'a> Action<'a> {
     }
 
     /// `Action::on_block` with the transition-table candidate taken
-    /// only when `table` is true: the tests of the spectrum force the
-    /// rows path of a Fock block with it.
+    /// only when `table` is true: a caller that needs the rows path of a
+    /// Fock block whatever the allowances hold refuses the table with it.
     ///
     /// # Errors
     /// Returns the errors of `Action::on_block`.
@@ -271,7 +323,7 @@ impl<'a> Action<'a> {
     /// candidate of a Fock block refused when `table` is false.
     ///
     /// # Errors
-    /// Returns the errors of `Action::on_block` and of `build`.
+    /// Returns the errors of `Action::on_block` and of `Action::on_sector_within`.
     pub(crate) fn on_block_within<'b>(
         space: &Space,
         expr: &Expr,
@@ -285,7 +337,7 @@ impl<'a> Action<'a> {
         basis.sector().check_space(space, "Action::on_block")?;
         let projection = match basis {
             BlockBasis::Fock(sector) => {
-                return build(
+                return Self::on_sector_within(
                     space,
                     expr,
                     sector,
@@ -305,7 +357,7 @@ impl<'a> Action<'a> {
         };
         // the transform of the block, borrowed, its rows the states of the
         // sector; a block without a state is refused by the check above
-        let transform = Transform::of(basis).ok_or_else(|| {
+        let transform = basis.transform().ok_or_else(|| {
             Error::InvalidInput("Action::on_block: the block holds no state".to_owned())
         })?;
         if !matches!(transform, Transform::Dense(_)) {
@@ -396,107 +448,18 @@ impl Debug for Action<'_> {
     }
 }
 
-/// The diagonal of the operator compressed into a block through the
-/// `transform`: for a structured projection one pass of the row
-/// collection over the states held, for a dense transform a collection of
-/// the rows for every column, for a Fock block the diagonal of the
-/// operator itself.
-fn compressed_diagonal(fock: &FockRows<'_>, transform: &Transform<'_>) -> Vec<f64> {
-    match transform {
-        Transform::Fock(_) => fock.diagonal().to_vec(),
-        Transform::Orbits(basis, rows) => {
-            let tables = basis.tables(*rows);
-            structured_diagonal(
-                fock,
-                basis.orbits.len(),
-                |s| tables.orbit_of[s],
-                |s| orbit_coefficient(basis, tables, s),
-            )
-        }
-        Transform::Orbits2(basis, rows) => {
-            let tables = basis.tables(*rows);
-            structured_diagonal(
-                fock,
-                basis.orbits.len(),
-                |s| tables.orbit_of[s],
-                |s| tables.coefficient[s],
-            )
-        }
-        Transform::Images(basis) => {
-            let column_of = basis.column_of();
-            structured_diagonal(
-                fock,
-                basis.dimension(),
-                |s| column_of[s],
-                |s| basis.coefficient(s),
-            )
-        }
-        Transform::Dense(transform) => {
-            let rows = transform.nrows();
-            let mut column = vec![Complex::ZERO; rows];
-            let mut image = vec![Complex::ZERO; rows];
-            (0..transform.ncols())
-                .map(|a| {
-                    for (r, out) in column.iter_mut().enumerate() {
-                        *out = transform.get(r, a);
-                    }
-                    for (index, slice) in image.chunks_mut(ROWS).enumerate() {
-                        fock.product(slice, &column, index * ROWS);
-                    }
-                    (0..rows)
-                        .map(|r| transform.get(r, a).conj() * image[r])
-                        .sum::<Complex>()
-                        .re
-                })
-                .collect()
-        }
+/// The action through the sparse matrix of the `table` on `dim` states,
+/// its Hermiticity checked as `Csr::check_hermitian` does when `check`.
+///
+/// # Errors
+/// Returns `Error::HermiticityViolation` when `check` and the block is
+/// not Hermitian.
+fn from_table(table: &TransitionTable, dim: usize, check: bool) -> Result<Action<'static>, Error> {
+    let matrix = table.to_csr(dim, dim);
+    if check {
+        matrix.check_hermitian()?;
     }
-}
-
-/// The diagonal of the operator compressed into a structured block: one
-/// pass of the row collection over the states held. For a row `r'` the
-/// terms of the adjoint are applied to its state, and a term landing on
-/// the column state `r` with the coefficient `a_r` gives `O[r', r] =
-/// conj(a_r)` as in the product; the element of the diagonal of the
-/// column is `Re(conj(c_r') conj(a_r) c_r)`, `c` the coefficients of the
-/// lift. The conjugate goes with the coefficient of the row, not with the
-/// one of the landing state: otherwise a momentum block of a complex
-/// phase gets the transpose of the operator.
-fn structured_diagonal(
-    fock: &FockRows<'_>,
-    count: usize,
-    column: impl Fn(usize) -> u32,
-    coefficient: impl Fn(usize) -> Complex,
-) -> Vec<f64> {
-    let sector = fock.sector;
-    let mut diagonal = vec![0.0f64; count];
-    for row in 0..sector.len() {
-        let a = column(row);
-        if a == u32::MAX {
-            continue;
-        }
-        let lifted = coefficient(row).conj();
-        let state = sector.state(row);
-        let mut sum = Carried::default();
-        for term in &fock.adjoint {
-            let Some((target, amplitude)) = chain(&term.steps, state) else {
-                continue;
-            };
-            let other = if target == state {
-                Some(row)
-            } else {
-                sector.position(target)
-            };
-            if let Some(other) = other
-                && column(other) == a
-            {
-                let value = term.coef * Complex::from(amplitude);
-                sum.add(lifted * value.conj() * coefficient(other));
-            }
-        }
-        diagonal[a as usize] += sum.value().re;
-    }
-    diagonal
+    Ok(Action::from_csr(matrix))
 }
 
 #[cfg(test)]
@@ -518,9 +481,7 @@ mod tests {
     use crate::symmetry::Z2;
     use crate::symmetry::{DihedralGroup, SymmetryMethod, Translation};
 
-    use crate::assembly::builder::build;
     use crate::assembly::compile::chain;
-    use crate::assembly::to_dense;
     use crate::models::{heisenberg_cluster, hubbard_chain, hubbard_cluster};
     use crate::operators::hermitian_pair;
     use crate::symmetry::build_blocks;
@@ -601,7 +562,7 @@ mod tests {
         let sector = sector_of_two(&space);
         let dim = sector.len();
         let table = h.transitions(&space, &sector, &sector, 0.0).expect("table");
-        let dense = to_dense(&table, dim, dim);
+        let dense = table.to_dense(dim, dim);
         let mut noise = Xorshift64::new(0x1234_5678_9ABC_DEF0);
         let x: Vec<Complex> = (0..dim)
             .map(|_| Complex::new(noise.next_f64(), noise.next_f64()))
@@ -690,7 +651,8 @@ mod tests {
         let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
         let sector = sector_of_two(&space);
         let small =
-            build(&space, &h, &sector, true, DENSE_BUDGET, DENSE_BUDGET, true).expect("table");
+            Action::on_sector_within(&space, &h, &sector, true, DENSE_BUDGET, DENSE_BUDGET, true)
+                .expect("table");
         assert!(matches!(small, Action::Table { .. }));
         let x = random(sector.len(), &mut Xorshift64::new(0x5A17));
         let serial = small.apply_with(&x, usize::MAX).expect("serial");
@@ -720,7 +682,7 @@ mod tests {
         }
         let sector = Sector::new(&space, &[Charge::NFermion(9)]).expect("sector");
         assert_eq!(sector.len(), 92_378);
-        let large = build(
+        let large = Action::on_sector_within(
             &space,
             &hopping,
             &sector,
@@ -749,7 +711,8 @@ mod tests {
         let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
         let sector = sector_of_two(&space);
         let rows =
-            build(&space, &h, &sector, true, DENSE_BUDGET, DENSE_BUDGET, false).expect("rows");
+            Action::on_sector_within(&space, &h, &sector, true, DENSE_BUDGET, DENSE_BUDGET, false)
+                .expect("rows");
         let x = random(sector.len(), &mut Xorshift64::new(0x369C));
         let serial = rows.apply_with(&x, usize::MAX).expect("serial");
         assert_eq!(rows.apply_with(&x, 1).expect("one task"), serial);
@@ -778,7 +741,7 @@ mod tests {
         let sector = Sector::new(&space, &[Charge::NFermion(9)]).expect("sector");
         assert_eq!(sector.len(), 92_378);
         let start = Instant::now();
-        let rows = build(
+        let rows = Action::on_sector_within(
             &space,
             &hopping,
             &sector,
@@ -1004,8 +967,16 @@ mod tests {
         let expected: Vec<f64> = (0..all.len()).map(|r| block.get(r, r).re).collect();
         assert!(expected.iter().any(|&d| d != 0.0));
         for table in [true, false] {
-            let action = build(&space, &expr, &all, true, DENSE_BUDGET, DENSE_BUDGET, table)
-                .expect("action");
+            let action = Action::on_sector_within(
+                &space,
+                &expr,
+                &all,
+                true,
+                DENSE_BUDGET,
+                DENSE_BUDGET,
+                table,
+            )
+            .expect("action");
             assert_eq!(matches!(action, Action::Rows(_)), !table);
             let first = action.diagonal();
             assert_eq!(first.len(), all.len());

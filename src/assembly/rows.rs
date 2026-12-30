@@ -12,12 +12,17 @@ use fir::complex::Complex;
 #[cfg(feature = "parallel")]
 use fir::parallel::{available_threads, for_chunks_of};
 
-use crate::assembly::carried::Carried;
+use crate::assembly::column::Counted;
+use crate::assembly::compensated::Compensated;
 use crate::assembly::compile::{CompiledTerm, Step};
+use crate::assembly::memory::{Preparation, StorageBounds};
 use crate::error::Error;
 use crate::hilbert::Sector;
 
-use crate::assembly::compile::chain;
+use crate::assembly::compile::{adjoint_of, chain};
+use crate::assembly::hermiticity::check_by_streaming;
+use crate::assembly::memory::capacity_exceeded;
+use crate::budget::ensure;
 
 /// Rows of one task of the product: the rows are handed to the threads
 /// in slices of this many, the sum of a row is never split.
@@ -63,7 +68,7 @@ impl FockRows<'_> {
             (0..self.sector.len())
                 .map(|row| {
                     let state = self.sector.state(row);
-                    let mut sum = Carried::default();
+                    let mut sum = Compensated::default();
                     for term in &self.adjoint {
                         if let Some((target, amplitude)) = chain(&term.steps, state)
                             && target == state
@@ -110,7 +115,7 @@ impl FockRows<'_> {
         for (offset, out) in y.iter_mut().enumerate() {
             let row = first + offset;
             let state = self.sector.state(row);
-            let mut sum = Carried::default();
+            let mut sum = Compensated::default();
             for term in &self.adjoint {
                 let Some((target, amplitude)) = chain(&term.steps, state) else {
                     continue;
@@ -132,6 +137,69 @@ impl FockRows<'_> {
     }
 }
 
+/// The rows path of the operator on the Fock states of the `sector`, from
+/// the `counted` terms of a scan of its columns: the Hermiticity of the
+/// operator checked by streaming over the states the `held` marks when
+/// `check`, the adjoint kept; no transition table, nothing dense. The
+/// `beside` bytes are held by the caller during the construction, the
+/// lookup tables and the marks of a structured projection.
+///
+/// # Errors
+/// Returns `Error::CapacityExceeded` when the compiled terms or the
+/// ranges of the check do not fit the allowances, and
+/// `Error::HermiticityViolation` when `check` and the operator is not
+/// Hermitian on the states held.
+pub(super) fn rows_within<'a>(
+    sector: &'a Sector,
+    counted: Counted,
+    held: Option<&[bool]>,
+    check: bool,
+    allowances: StorageBounds,
+    beside: usize,
+) -> Result<FockRows<'a>, Error> {
+    let Counted {
+        terms,
+        preparation:
+            Preparation {
+                terms: bytes,
+                workspace,
+                ..
+            },
+        ..
+    } = counted;
+    let within_peak = |bytes: usize| {
+        ensure(
+            bytes
+                .checked_add(beside)
+                .ok_or_else(|| capacity_exceeded(usize::MAX, allowances.peak))?,
+            allowances.peak,
+        )
+    };
+    ensure(bytes, allowances.resident)?;
+    within_peak(
+        bytes
+            .checked_mul(2)
+            .ok_or_else(|| capacity_exceeded(usize::MAX, allowances.peak))?,
+    )?;
+    if check {
+        check_by_streaming(
+            sector,
+            &terms,
+            held,
+            bytes,
+            workspace,
+            allowances.peak,
+            beside,
+        )?;
+    }
+    let adjoint = adjoint_of(&terms);
+    Ok(FockRows {
+        sector,
+        adjoint,
+        diagonal: OnceLock::new(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,7 +212,6 @@ mod tests {
 
     use crate::budget::DENSE_BUDGET;
 
-    use crate::assembly::builder::build;
     use crate::models::hubbard_chain;
 
     use crate::testing::{
@@ -212,7 +279,7 @@ mod tests {
         terms.extend(forward.iter().map(Term::dagger));
         let expr = Expr::from_terms(terms);
         let x = vec![Complex::ONE; 4];
-        let rows = build(
+        let rows = Action::on_sector_within(
             &space,
             &expr,
             &sector,
@@ -223,7 +290,7 @@ mod tests {
         )
         .expect("rows");
         assert_eq!(rows.apply(&x).expect("apply")[3], Complex::ONE);
-        let table = build(
+        let table = Action::on_sector_within(
             &space,
             &expr,
             &sector,
@@ -266,7 +333,7 @@ mod tests {
         ] {
             let expected = applied(&dense_block(&model.space, &expr, &sector), &x);
             for table in [true, false] {
-                let action = build(
+                let action = Action::on_sector_within(
                     &model.space,
                     &expr,
                     &sector,

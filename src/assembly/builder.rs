@@ -2,120 +2,43 @@
 // Project : RustED (风荷)
 // File    : src/assembly/builder.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the construction of the action of an operator on a block: the
-//           candidate among the precomputed table, the transition table and
-//           the rows path, chosen within the allowances
+// Purpose : the choice of the representation of the action of an operator
+//           on a Fock block among its candidates, within the allowances
 //
 
-use std::sync::OnceLock;
-
-use crate::assembly::Action;
-use crate::assembly::column::{ColumnCounts, ColumnScan};
-use crate::assembly::compile::CompiledTerm;
-use crate::assembly::memory::{Preparation, StorageBounds};
-use crate::assembly::rows::FockRows;
 use crate::error::Error;
 use crate::hilbert::{Sector, Space};
 use crate::operators::{Expr, TransitionTable};
-use crate::sparse::CsrExt;
 
-use crate::assembly::compile::{adjoint_of, compile};
-use crate::assembly::hermiticity::check_by_streaming;
-use crate::assembly::memory::{bounds_before_scan, bounds_from_counts};
-use crate::assembly::memory::{capacity_exceeded, csr_bounds, preparation_bytes};
-use crate::budget::ensure;
+use crate::assembly::column::{Counted, count_columns};
+use crate::assembly::memory::{StorageBounds, bounds_before_scan, bounds_from_counts, csr_bounds};
 
 /// A scan is needed only when neither a cache hit nor the conservative
 /// bounds decide the representation. Retain its terms and counts for the
 /// rows path.
-enum Candidate<'a> {
+pub(super) enum Candidate<'a> {
     Cached(&'a TransitionTable),
     Table { inside: usize, outside: usize },
     Rows(Counted),
-}
-
-/// The compiled terms of an expression on a sector with the counts of a
-/// scan of their columns: what the candidates after the precomputed table
-/// and the bounds before any scan are decided on, and the rows path built
-/// from.
-pub(super) struct Counted {
-    /// The compiled terms.
-    terms: Vec<CompiledTerm>,
-
-    /// The bytes held before the count, the terms and one workspace.
-    preparation: Preparation,
-
-    /// The counts of the scan of the columns.
-    counts: ColumnCounts,
-}
-
-/// The representation of the operator `expr` on the Fock `sector` of
-/// `space` at the time `0.0`, Hermitian or not by `check`, within the
-/// `peak_allowance` bytes it may allocate at its peak and the
-/// `resident_allowance` bytes it may hold once built; the transition
-/// table is a candidate unless `table` is false. The candidates are
-/// tried in this order and the first one whose bounds fit both
-/// allowances is taken: the precomputed table of the expression, the
-/// transition table from the bounds before any scan, the transition
-/// table from the counts of a scan of the compiled terms, the rows path.
-/// The expression and the sector are borrowed, what the caller holds
-/// already is not charged.
-///
-/// The Hermiticity check of the rows path is the one of
-/// `Csr::check_hermitian`: every entry `H_rc` against `conj(H_cr)` and
-/// the tolerance over the Frobenius norm of the entries. The norm is
-/// summed column by column, so the tolerance differs from that of the
-/// sparse matrix by rounding alone.
-///
-/// # Errors
-/// Returns `Error::InvalidInput` for an operator that names a factor
-/// outside `space`, does not act on the kind of factor it names, holds a
-/// non-finite coefficient or maps a state outside the sector once its
-/// terms are summed, `Error::HermiticityViolation` when `check` and the
-/// block is not Hermitian, and `Error::CapacityExceeded` when no
-/// candidate fits the allowances.
-pub(crate) fn build<'a>(
-    space: &Space,
-    expr: &Expr,
-    sector: &'a Sector,
-    check: bool,
-    peak_allowance: usize,
-    resident_allowance: usize,
-    table: bool,
-) -> Result<Action<'a>, Error> {
-    let dim = sector.len();
-    let limits = StorageBounds {
-        peak: peak_allowance,
-        resident: resident_allowance,
-    };
-    match choose(space, expr, sector, limits, table)? {
-        Candidate::Cached(cached) => from_table(cached, dim, check),
-        Candidate::Table { inside, outside } => {
-            let table =
-                expr.transitions_with_capacities(space, sector, sector, 0.0, inside, outside)?;
-            from_table(&table, dim, check)
-        }
-        Candidate::Rows(counted) => {
-            rows_within(sector, counted, None, check, limits, 0).map(Action::Rows)
-        }
-    }
 }
 
 /// The candidate of the Fock `sector`: its precomputed table when one is
 /// held and fits, the transition table when its bounds before any scan
 /// fit, otherwise the transition table or the rows path by the counts of
 /// a scan of the compiled terms, whichever the bounds of the table leave.
+/// The transition table is a candidate only when `table` is true.
 ///
 /// # Errors
-/// Returns the errors of `count_columns`.
-fn choose<'a>(
+/// Returns `Error::InvalidInput` for a sector of another space, and the
+/// errors of `count_columns`.
+pub(super) fn choose<'a>(
     space: &Space,
     expr: &'a Expr,
     sector: &Sector,
     limits: StorageBounds,
     table: bool,
 ) -> Result<Candidate<'a>, Error> {
-    sector.check_space(space, "Action::on_block")?;
+    sector.check_space(space, "Action::on_sector_within")?;
     let dim = sector.len();
     let fits = |bounds| table && StorageBounds::fits(bounds, limits.peak, limits.resident);
     let cached = expr.cached_transitions(space, sector, sector);
@@ -149,43 +72,15 @@ fn choose<'a>(
     }
 }
 
-/// The terms of `expr` compiled and their columns on the Fock states of
-/// the `sector` counted, which runs the rule of `Expr::transitions` that
-/// the terms map no column outside the sector once they are summed. The
-/// `beside` bytes are held by the caller during the construction.
+/// Whether `Action::on_sector_within` keeps the transition table of the
+/// operator `expr` on the Fock `sector` within the `peak` bytes the
+/// construction may allocate at its peak and the `resident` bytes the
+/// representation may hold once built: its decision between the
+/// candidates, made without building anything. The rows path, and a
+/// refusal of the allowances, both answer `false`.
 ///
 /// # Errors
-/// Returns the errors of `compile`, the refusals of `Expr::transitions`
-/// for a leak, and `Error::CapacityExceeded` when the compiled terms and
-/// a workspace do not fit beside the `beside` bytes within the `peak`
-/// bytes.
-pub(super) fn count_columns(
-    space: &Space,
-    expr: &Expr,
-    sector: &Sector,
-    peak: usize,
-    beside: usize,
-) -> Result<Counted, Error> {
-    let preparation = preparation_bytes(expr, peak)?;
-    ensure(
-        preparation
-            .total
-            .checked_add(beside)
-            .ok_or_else(|| capacity_exceeded(usize::MAX, peak))?,
-        peak,
-    )?;
-    let terms = compile(space, expr, 0.0)?;
-    let mut column = ColumnScan::new(terms.len());
-    let counts = column.count(sector, &terms)?;
-    drop(column);
-    Ok(Counted {
-        terms,
-        preparation,
-        counts,
-    })
-}
-
-/// Predict the full call's choice without allocating its table or adjoint.
+/// Returns the errors of `choose` apart from `Error::CapacityExceeded`.
 pub(super) fn table_within(
     space: &Space,
     expr: &Expr,
@@ -199,79 +94,6 @@ pub(super) fn table_within(
         Err(error) => Err(error),
     }
 }
-
-/// Convert a square table and check its Hermiticity when requested.
-fn from_table(table: &TransitionTable, dim: usize, check: bool) -> Result<Action<'static>, Error> {
-    let matrix = table.to_csr(dim, dim);
-    if check {
-        matrix.check_hermitian()?;
-    }
-    Ok(Action::from_csr(matrix))
-}
-
-/// The rows path of the operator on the Fock states of the `sector`, from
-/// the `counted` terms of a scan of its columns: the Hermiticity of the
-/// operator checked by streaming over the states the `held` marks when
-/// `check`, the adjoint kept; no transition table, nothing dense. The
-/// `beside` bytes are held by the caller during the construction, the
-/// lookup tables and the marks of a structured projection.
-///
-/// # Errors
-/// Returns `Error::CapacityExceeded` when the compiled terms or the
-/// ranges of the check do not fit the allowances, and
-/// `Error::HermiticityViolation` when `check` and the operator is not
-/// Hermitian on the states held.
-pub(super) fn rows_within<'a>(
-    sector: &'a Sector,
-    counted: Counted,
-    held: Option<&[bool]>,
-    check: bool,
-    allowances: StorageBounds,
-    beside: usize,
-) -> Result<FockRows<'a>, Error> {
-    let Counted {
-        terms,
-        preparation:
-            Preparation {
-                terms: bytes,
-                workspace,
-                ..
-            },
-        ..
-    } = counted;
-    let within_peak = |bytes: usize| {
-        ensure(
-            bytes
-                .checked_add(beside)
-                .ok_or_else(|| capacity_exceeded(usize::MAX, allowances.peak))?,
-            allowances.peak,
-        )
-    };
-    ensure(bytes, allowances.resident)?;
-    within_peak(
-        bytes
-            .checked_mul(2)
-            .ok_or_else(|| capacity_exceeded(usize::MAX, allowances.peak))?,
-    )?;
-    if check {
-        check_by_streaming(
-            sector,
-            &terms,
-            held,
-            bytes,
-            workspace,
-            allowances.peak,
-            beside,
-        )?;
-    }
-    let adjoint = adjoint_of(&terms);
-    Ok(FockRows {
-        sector,
-        adjoint,
-        diagonal: OnceLock::new(),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -279,6 +101,7 @@ mod tests {
     use fir::complex::Complex;
     use fir::rng::Xorshift64;
 
+    use crate::assembly::Action;
     use crate::assembly::column::ColumnScan;
     use crate::blocks::BlockBasis;
     use crate::hilbert::{FactorId, Spin};
@@ -350,12 +173,20 @@ mod tests {
             Expr::new(Complex::ONE, vec![Elem::Splus(ids[2])]),
         ] {
             for table in [true, false] {
-                let err = build(&space, &expr, &all, true, DENSE_BUDGET, DENSE_BUDGET, table)
-                    .expect_err("refused");
+                let err = Action::on_sector_within(
+                    &space,
+                    &expr,
+                    &all,
+                    true,
+                    DENSE_BUDGET,
+                    DENSE_BUDGET,
+                    table,
+                )
+                .expect_err("refused");
                 assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
             }
         }
-        let rows = build(
+        let rows = Action::on_sector_within(
             &space,
             &mixed_with_boson_operator(&ids),
             &all,
@@ -377,7 +208,7 @@ mod tests {
         let sector = sector_of_two(&space);
         let lifting = Expr::new(Complex::ONE, vec![Elem::Create(FactorId::new(0))]);
         for table in [true, false] {
-            let err = build(
+            let err = Action::on_sector_within(
                 &space,
                 &lifting,
                 &sector,
@@ -399,7 +230,7 @@ mod tests {
         let cancelled = lifting.clone() + lifting.scale(Complex::from(-1.0));
         let x = random(sector.len(), &mut Xorshift64::new(0x2468));
         for table in [true, false] {
-            let action = build(
+            let action = Action::on_sector_within(
                 &space,
                 &cancelled,
                 &sector,
@@ -443,7 +274,7 @@ mod tests {
         let terms = compiled_bytes(&expr).expect("bytes");
         let workspace = workspace_bytes(expr.terms().len()).expect("bytes");
 
-        let action = build(
+        let action = Action::on_sector_within(
             &space,
             &expr,
             &sector,
@@ -456,7 +287,7 @@ mod tests {
         assert!(matches!(action, Action::Table { .. }));
         assert_eq!(action.apply(&x).expect("apply"), expected);
 
-        let err = build(
+        let err = Action::on_sector_within(
             &space,
             &expr,
             &sector,
@@ -473,7 +304,7 @@ mod tests {
                 limit: bounds.peak - 1
             }
         );
-        let err = build(
+        let err = Action::on_sector_within(
             &space,
             &expr,
             &sector,
@@ -491,7 +322,7 @@ mod tests {
             }
         );
 
-        let rows = build(
+        let rows = Action::on_sector_within(
             &space,
             &expr,
             &sector,
@@ -517,14 +348,16 @@ mod tests {
             (sizing.early.peak - 1, DENSE_BUDGET),
             (DENSE_BUDGET, sizing.early.resident - 1),
         ] {
-            let action = build(&space, &h, &sector, true, peak, resident, true).expect("table");
+            let action = Action::on_sector_within(&space, &h, &sector, true, peak, resident, true)
+                .expect("table");
             assert!(matches!(action, Action::Table { .. }));
         }
         for (peak, resident) in [
             (sizing.counted.peak - 1, DENSE_BUDGET),
             (DENSE_BUDGET, sizing.counted.resident - 1),
         ] {
-            let action = build(&space, &h, &sector, true, peak, resident, true).expect("rows");
+            let action = Action::on_sector_within(&space, &h, &sector, true, peak, resident, true)
+                .expect("rows");
             assert!(matches!(action, Action::Rows(_)));
         }
     }
@@ -546,12 +379,14 @@ mod tests {
                        check: bool,
                        requested: usize,
                        limit: usize| {
-            let err =
-                build(&space, expr, &sector, check, peak, resident, false).expect_err("refused");
+            let err = Action::on_sector_within(&space, expr, &sector, check, peak, resident, false)
+                .expect_err("refused");
             assert_eq!(err, Error::CapacityExceeded { requested, limit });
         };
         let taken = |expr: &Expr, peak: usize, resident: usize, check: bool| {
-            let action = build(&space, expr, &sector, check, peak, resident, false).expect("rows");
+            let action =
+                Action::on_sector_within(&space, expr, &sector, check, peak, resident, false)
+                    .expect("rows");
             assert!(matches!(action, Action::Rows(_)));
         };
 
@@ -607,7 +442,8 @@ mod tests {
         let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
         let sector = sector_of_two(&space);
         let action =
-            build(&space, &h, &sector, true, DENSE_BUDGET, DENSE_BUDGET, true).expect("table");
+            Action::on_sector_within(&space, &h, &sector, true, DENSE_BUDGET, DENSE_BUDGET, true)
+                .expect("table");
         assert!(matches!(action, Action::Table { .. }));
     }
 
@@ -620,7 +456,7 @@ mod tests {
         let sizing = sizing();
         assert!(sizing.counted.peak < sizing.early.peak);
         assert!(sizing.counted.resident < sizing.early.resident);
-        let action = build(
+        let action = Action::on_sector_within(
             &space,
             &h,
             &sector,
@@ -633,16 +469,16 @@ mod tests {
         assert!(matches!(action, Action::Table { .. }));
     }
 
-    /// `Action::table_within` is the decision of `build`: for the
+    /// `Action::table_within` is the decision of `Action::on_sector_within`: for the
     /// Hamiltonian of the 4-site chain, its number operator, a current
     /// of imaginary matrix elements and the Hamiltonian kept as a dense
     /// matrix with its table computed already, on every particle-number
     /// sector, under peak allowances from nothing to the dense budget
     /// and four resident allowances, the answer of `table_within` is
-    /// whether `build` keeps the transition table under the same
+    /// whether `Action::on_sector_within` keeps the transition table under the same
     /// allowances; a construction refused for want of room keeps none.
     #[test]
-    fn table_within_is_the_decision_of_build() {
+    fn table_within_is_the_decision_of_on_sector_within() {
         let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
         let model = hubbard_chain(4, 1.0, 4.0, 2.0).expect("model");
         let current = ring_current(&model, 4, Spin::Up);
@@ -676,7 +512,9 @@ mod tests {
                     for resident in residents {
                         let within = Action::table_within(&space, expr, sector, peak, resident)
                             .expect("within");
-                        let built = match build(&space, expr, sector, true, peak, resident, true) {
+                        let built = match Action::on_sector_within(
+                            &space, expr, sector, true, peak, resident, true,
+                        ) {
                             Ok(action) => {
                                 kept += usize::from(matches!(action, Action::Table { .. }));
                                 matches!(action, Action::Table { .. })

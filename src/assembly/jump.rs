@@ -11,18 +11,19 @@ use std::collections::BTreeMap;
 use fir::complex::Complex;
 use fir::sparse::Csr;
 
+use crate::assembly::Action;
 use crate::assembly::column::ColumnScan;
 use crate::assembly::compile::CompiledTerm;
-use crate::assembly::{Action, OperatorImage};
+use crate::assembly::image::{Images, OperatorImage};
 use crate::blocks::{BlockBasis, BlockEntries};
 use crate::error::Error;
 use crate::hilbert::{Sector, Space, State};
-use crate::operators::{Expr, TransitionTable};
+use crate::operators::Expr;
 
 use crate::assembly::memory::{ENTRY_BYTES, PAIR_BYTES};
 
-use crate::assembly::compile::{chain, compile};
-use crate::assembly::memory::{compiled_bytes, csr_bounds, preparation_bytes};
+use crate::assembly::compile::compile;
+use crate::assembly::memory::{csr_bounds, preparation_bytes};
 use crate::blocks::check_sector;
 use crate::budget::{ensure, uncountable};
 
@@ -33,7 +34,18 @@ const MAX_LOST_WEIGHT: f64 = 1e-8;
 /// The covering of the image of a column by a block: the position of the
 /// block, its columns, those of the source block itself left out, and
 /// the part of the image the columns reconstruct.
-type Covering<'a> = (usize, Option<BlockEntries<'a>>, BTreeMap<usize, Complex>);
+struct Covering<'a> {
+    /// The position of the block among the blocks.
+    to: usize,
+
+    /// The columns of the block, `None` for the source block itself,
+    /// whose columns the image is expressed in already.
+    columns: Option<BlockEntries<'a>>,
+
+    /// The coefficients of the part of the image the columns reconstruct,
+    /// by column of the block.
+    part: BTreeMap<usize, Complex>,
+}
 
 /// Where the scan of the columns of a Fock sector lands: nothing, the
 /// sector itself, or a state of another block.
@@ -56,8 +68,9 @@ pub(crate) enum BlockTransition<'a> {
     /// Into the block at the position `to` of the list, through the
     /// transition table between their block bases.
     Leaves {
-        /// The transition table.
-        table: Action<'static>,
+        /// The action between the two blocks, from the transition table
+        /// between their block bases.
+        action: Action<'static>,
 
         /// The position of the target block.
         to: usize,
@@ -82,7 +95,7 @@ impl BlockTransition<'_> {
     pub(crate) fn bytes(&self) -> usize {
         match self {
             BlockTransition::Within(action) => action.bytes(),
-            BlockTransition::Leaves { table, .. } => table.bytes(),
+            BlockTransition::Leaves { action, .. } => action.bytes(),
             BlockTransition::Vanishes => 0,
         }
     }
@@ -105,7 +118,7 @@ impl BlockTransition<'_> {
         }
         let result = match self {
             BlockTransition::Within(action) => action.apply(x)?,
-            BlockTransition::Leaves { table, .. } => table.apply(x)?,
+            BlockTransition::Leaves { action, .. } => action.apply(x)?,
             BlockTransition::Vanishes => vec![Complex::ZERO; target.len()],
         };
         if result.len() != target.len() {
@@ -222,18 +235,20 @@ impl<'a, 'c> Jump<'a, 'c> {
         let mut entries = Vec::with_capacity(count);
         let mut column = ColumnScan::new(terms.len());
         for col in 0..sector.len() {
-            // A jump to a disjoint sector cannot leave entries in the source.
+            // The target lies in another sector: entries the operator
+            // leaves in the source would make the image leave for two
+            // blocks.
             if !column.scan(sector, &terms, col).is_empty() {
-                return Err(missing());
+                return Err(self.split());
             }
-            for &(_, state, value) in column.outgoing() {
+            for &(_, state, value) in column.leaks() {
                 let row = target.sector().position(state).ok_or_else(missing)?;
                 entries.push((row, col, value));
             }
         }
         drop((column, terms));
         Ok(BlockTransition::Leaves {
-            table: Action::from_csr(Csr::from_entries(target.len(), sector.len(), entries)),
+            action: Action::from_csr(Csr::from_entries(target.len(), sector.len(), entries)),
             to,
         })
     }
@@ -265,8 +280,9 @@ impl<'a, 'c> Jump<'a, 'c> {
                     .covered_by(target.as_ref().unwrap_or(&images.start), MAX_LOST_WEIGHT)
                     .ok_or_else(|| self.uncovered())?
             } else {
-                let (to, target, part) = self.target_of(&mut images, &mut image, state)?;
-                chosen = Some((to, target));
+                let Covering { to, columns, part } =
+                    self.target_of(&mut images, &mut image, state)?;
+                chosen = Some((to, columns));
                 part
             };
             let count = entries
@@ -286,7 +302,7 @@ impl<'a, 'c> Jump<'a, 'c> {
         ensure(bounds.peak.saturating_add(images.scratch), self.peak)?;
         ensure(bounds.resident, self.resident)?;
         Ok(BlockTransition::Leaves {
-            table: Action::from_csr(Csr::from_entries(height, width, entries)),
+            action: Action::from_csr(Csr::from_entries(height, width, entries)),
             to,
         })
     }
@@ -323,7 +339,11 @@ impl<'a, 'c> Jump<'a, 'c> {
                         self.caller
                     )));
                 }
-                found = Some((to, target, part));
+                found = Some(Covering {
+                    to,
+                    columns: target,
+                    part,
+                });
             }
         }
         found.ok_or_else(|| self.uncovered())
@@ -337,103 +357,14 @@ impl<'a, 'c> Jump<'a, 'c> {
             self.caller, self.source
         ))
     }
-}
 
-/// The images of the columns of a Fock block: its columns, the compiled
-/// terms the images come from or the precomputed table they are read
-/// from, and the scratch held beside them against the peak.
-struct Images<'a> {
-    /// The sector of the source block, the rows of its columns.
-    sector: &'a Sector,
-
-    /// The columns of the source block.
-    start: BlockEntries<'a>,
-
-    /// The compiled terms, none when a precomputed table is read.
-    terms: Vec<CompiledTerm>,
-
-    /// The precomputed table of the expression towards a block, and the
-    /// sector of that block.
-    cached: Option<(&'a TransitionTable, &'a Sector)>,
-
-    /// Bytes of the compiled terms and of the columns built for the
-    /// target blocks, held beside the columns of the source.
-    scratch: usize,
-
-    /// Bytes the construction may allocate at its peak.
-    peak: usize,
-}
-
-impl<'a> Images<'a> {
-    /// The images of the columns of the Fock `basis` under `expr`: from
-    /// the compiled terms when the expression holds no precomputed table
-    /// towards any of the `blocks`, from the first such table otherwise.
-    ///
-    /// # Errors
-    /// Returns the errors of `compile` and `Error::CapacityExceeded` when
-    /// the terms or the columns do not fit the `peak` bytes.
-    fn new(
-        space: &Space,
-        expr: &'a Expr,
-        blocks: &'a [BlockBasis],
-        basis: &'a BlockBasis,
-        peak: usize,
-    ) -> Result<Self, Error> {
-        let cached = blocks.iter().find_map(|block| {
-            expr.cached_transitions(space, basis.sector(), block.sector())
-                .map(|table| (table, block.sector()))
-        });
-        let (terms, mut scratch) = if cached.is_none() {
-            let bytes = compiled_bytes(expr).ok_or_else(|| uncountable(peak))?;
-            ensure(bytes, peak)?;
-            (compile(space, expr, 0.0)?, bytes)
-        } else {
-            (Vec::new(), 0)
-        };
-        scratch = scratch
-            .checked_add(BlockEntries::estimate(basis).ok_or_else(|| uncountable(peak))?)
-            .ok_or_else(|| uncountable(peak))?;
-        ensure(scratch, peak)?;
-        Ok(Self {
-            sector: basis.sector(),
-            start: BlockEntries::new(basis)?,
-            terms,
-            cached,
-            scratch,
-            peak,
-        })
-    }
-
-    /// The image of the column `col` of the source block: from the
-    /// precomputed table towards the block it belongs to, or from the
-    /// compiled terms applied to the states of the column.
-    fn image(&self, col: usize) -> OperatorImage {
-        if let Some((table, onto)) = self.cached {
-            return OperatorImage::from_table(&self.start, col, table, self.sector, onto.states());
-        }
-        let mut image = OperatorImage::default();
-        self.start.column(col, |state, z| {
-            for term in &self.terms {
-                if let Some((dest, amplitude)) = chain(&term.steps, state) {
-                    image.add(dest, term.coef * Complex::from(amplitude) * z);
-                }
-            }
-        });
-        image
-    }
-
-    /// The columns of the `block`, held beside those of the source within
-    /// the peak.
-    ///
-    /// # Errors
-    /// Returns `Error::CapacityExceeded` when they do not fit.
-    fn columns(&mut self, block: &'a BlockBasis) -> Result<BlockEntries<'a>, Error> {
-        self.scratch = self
-            .scratch
-            .checked_add(BlockEntries::estimate(block).ok_or_else(|| uncountable(self.peak))?)
-            .ok_or_else(|| uncountable(self.peak))?;
-        ensure(self.scratch, self.peak)?;
-        BlockEntries::new(block)
+    /// The operator leaves the source block for another sector and keeps
+    /// entries in the source: the image lies in two blocks.
+    fn split(&self) -> Error {
+        Error::InvalidInput(format!(
+            "{}: the image of block {} is split across blocks",
+            self.caller, self.source
+        ))
     }
 }
 
@@ -500,10 +431,10 @@ fn landing(space: &Space, sector: &Sector, expr: &Expr, peak: usize) -> Result<L
         if !workspace.scan(sector, &terms, col).is_empty() {
             landing = Landing::Inside;
         }
-        let outgoing = workspace.outgoing();
-        if let Some(&(_, state, _)) = outgoing.first() {
+        let outside = workspace.leaks();
+        if let Some(&(_, state, _)) = outside.first() {
             first.get_or_insert(state);
-            count = count.saturating_add(outgoing.len());
+            count = count.saturating_add(outside.len());
         }
     }
     Ok(match first {
