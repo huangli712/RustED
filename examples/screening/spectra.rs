@@ -278,7 +278,11 @@ pub fn absorption_options(omega: &[f64], gamma: f64) -> XasOpts {
 pub fn weight(rho: &TransientState, states: &[(usize, usize)]) -> f64 {
     states
         .iter()
-        .map(|&(b, m)| rho.rho(b).map(|matrix| matrix.get(m, m).re).unwrap_or(0.0))
+        .map(|&(b, m)| {
+            rho.density_matrix(b)
+                .map(|matrix| matrix.get(m, m).re)
+                .unwrap_or(0.0)
+        })
         .sum()
 }
 

@@ -481,7 +481,7 @@ fn the_holstein_atom_has_the_closed_form_phonon_number() {
     );
     close(
         state
-            .d(FactorId::new(0), FactorId::new(1))
+            .double_occupancy(FactorId::new(0), FactorId::new(1))
             .expect("the doublon"),
         0.010418971232480003,
         "the doublon",
@@ -774,7 +774,7 @@ fn check_equilibrium(case: &Case, fixture: &Table) {
         for b in 0..norb {
             close(
                 state
-                    .d(FactorId::new(a), FactorId::new(norb + b))
+                    .double_occupancy(FactorId::new(a), FactorId::new(norb + b))
                     .expect("the double occupancy"),
                 found[first + a * norb + b],
                 "the double occupancy",

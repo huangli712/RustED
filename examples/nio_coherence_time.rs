@@ -229,8 +229,16 @@ fn reference(dir: &Path, solved: &Solved, p: &Parameters) -> Result<()> {
     let pure =
         TransientState::from_states(solved.first.clone(), vec![(1.0, 0, states[0].2.clone())])?;
     let rho = TransientState::from_states(solved.first.clone(), states)?;
-    matrix(dir, "pure", pure.rho(0).ok_or("missing pure state")?)?;
-    matrix(dir, "mixed", rho.rho(0).ok_or("missing mixture")?)?;
+    matrix(
+        dir,
+        "pure",
+        pure.density_matrix(0).ok_or("missing pure state")?,
+    )?;
+    matrix(
+        dir,
+        "mixed",
+        rho.density_matrix(0).ok_or("missing mixture")?,
+    )?;
     let (incoming, outgoing) = geometry(&solved.ion, 23.6_f64.to_radians())?;
     let mut file = BufWriter::new(File::create(dir.join("reference.tsv"))?);
     writeln!(file, "kind\tgamma\tsigma\tincident\tloss\tintensity")?;

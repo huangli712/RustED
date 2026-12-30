@@ -4827,6 +4827,63 @@ Krylov table above, the rest is private or `pub(crate)`.
    private `near` of `realtime/twotime.rs` (two scalars) and of
    `xray/geometry.rs` (two `[f64; 3]`) are different things and stay.
 
+### Function names, all of them (2026-12-31)
+
+The review of every function of the crate, the private and `pub(crate)`
+ones and the tests included. The words of the crate for an input it
+cannot take are `refuse` and `refusal`; `reject` is gone from the
+tests, their names and their comments. The public `exp_iht` is in the
+Krylov table above.
+
+| Scope | Previous | Current |
+| --- | --- | --- |
+| `realtime`, `greens` | `nsteps()` | `n_steps()`: the count accessors are `n_*` (`n_modes`, `n_blocks`, ...) |
+| `xray` | `TransientState::rho(block)` | `density_matrix`: `rho` is a density matrix, not a block of one |
+| `thermal` | `ThermalState::d(up, down)` | `double_occupancy` |
+| `budget` | `dense(rows, cols, copies)` | `dense_bytes`: the bytes of `copies` dense `rows x cols` matrices of complex numbers |
+| `diagonalization` | `full::spectrums`, `spectrums_serial`, `spectrums_parallel` | `spectra`, `spectra_serial`, `spectra_parallel`: one plural |
+| `thermal` | `ftlm::merge::gather` | `splice_parts`: the parts are spliced into a `SplicedRun` |
+| `dynamics` | `ftlm::counted` | `countable`: the bytes or the error of the peak |
+| `krylov` | `certificate::weak` | `unusable`: a number the certificate cannot use |
+| `krylov` | `Eigenpairs::counted` | `with_products`: the pairs with the products of the search |
+| `impurity` | `ground::csr` | `sparse_hamiltonian` |
+| `assembly` | `dense::pin`, `dense::steps` | `occupation_projector`, `steps_between` |
+| `xray` | `geometry::complex`, `emission::back` | `to_complex`, `apply_outgoing` |
+| `krylov`, `dense`, `impurity` | `admission::validate`, `eig::validate`, `ImpurityOutput::validate` | `check`: the crate validates nothing, it checks |
+| `greens` | `lehmann::kept` | `non_zero`: the matrix when it holds a non-zero element, `None` for a kernel of zeros |
+| `hilbert` | `space::request` | `admitted_states`: the capacity or the error of the budget |
+| `realtime` | `preparation::operators`, `dense`, `projected` | `annihilation_operators`, `from_dense`, `from_projected` |
+| `assembly` | `jump::fock`, `jump::covered` | `fock_jump`, `covered_jump` |
+| `thermal` | `ftlm::block::operator` | `build_operator`: it allocates and checks the budget |
+
+ * `InitialEnsemble::sampled` and `InitialEnsemble::low` stay: they are
+   the constructors of the two kinds of ensemble, named after them.
+ * The tests named by a label (`budget`, `hermiticity`, `three_orbitals`,
+   `masked_states_in_the_susceptibility`, ...) are sentences saying what
+   the test checks, about ninety of them; the three `#[ignore]` tests
+   keep their names and the `cargo test` commands in their comments.
+ * Three names promised more than their assertions, left without their
+   allocation counters: `assembly/builder.rs` has
+   `with_ample_allowances_the_transition_table_is_built`,
+   `assembly/jump.rs`
+   `an_oversized_fock_jump_is_refused_by_either_short_allowance_and_fits_with_ample_ones`
+   and `realtime/twotime.rs`
+   `the_full_ensemble_or_its_workspace_alone_can_exceed_the_budget`.
+ * `testing/close.rs` has two families: the predicates `*_close`
+   (`matrices_close`, `matrix_lists_close`, `eigenvalues_close`,
+   `reals_close`, `slices_close`, `values_close`, `close_within_peak`)
+   and the assertions `assert_*` (`assert_close`,
+   `assert_close_loosely`, `assert_close_within`,
+   `assert_within_relative`, `assert_reals_close`,
+   `assert_complexes_close`, `assert_lowest_eigenvalues`, beside
+   `assert_vectors_close` and `assert_lowest`); `agree`, `agree_within`,
+   `agree_lowest`, `agree_real`, `agree_complex`, `slices_agree`,
+   `matrices_agree`, `close`, `close_loosely` and `within_relative` are
+   gone. `deviation`, `distinct` and `strong` are not comparisons and
+   stay.
+ * `testing/reference.rs`: `none` is `zero_hybridization`, `supported`
+   is `supported_vector` and `eta` is `lorentzian_half_width`.
+
 ### Type names (2026-12-31)
 
 The review of every struct name of the crate; the enums and the type

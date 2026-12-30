@@ -202,7 +202,11 @@ fn electrons(state: &ThermalState, sites: usize) -> f64 {
 /// `state`.
 fn double(state: &ThermalState, sites: usize) -> f64 {
     (0..sites)
-        .map(|site| state.d(mode(site, 0), mode(site, 1)).expect("d"))
+        .map(|site| {
+            state
+                .double_occupancy(mode(site, 0), mode(site, 1))
+                .expect("d")
+        })
         .sum()
 }
 
@@ -394,7 +398,7 @@ fn the_hubbard_atom_is_analytic() {
         1e-14,
     );
     close(
-        state.d(mode(0, 0), mode(0, 1)).expect("d"),
+        state.double_occupancy(mode(0, 0), mode(0, 1)).expect("d"),
         0.005838025383514129,
         "d",
         1e-14,
@@ -1124,6 +1128,11 @@ fn the_half_filled_atom_has_the_closed_form_double_occupancy() {
         (0.025, 0.23439531331312188),
     ] {
         let state = thermal(&cluster(&[0.0], &[], u, u / 2.0), 10.0);
-        close(state.d(mode(0, 0), mode(0, 1)).expect("d"), d, "d", 1e-13);
+        close(
+            state.double_occupancy(mode(0, 0), mode(0, 1)).expect("d"),
+            d,
+            "d",
+            1e-13,
+        );
     }
 }
