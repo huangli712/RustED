@@ -1,12 +1,12 @@
 //
-// Project : RustED
-// File    : src/realtime/two_time_plan.rs
+// Project : RustED (风荷)
+// File    : src/realtime/plan.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : propagation paths and peak storage of a two-time evolution
 //
 
-use std::ptr;
-
 use std::mem::{size_of, size_of_val};
+use std::ptr;
 
 use fir::complex::Complex;
 
@@ -15,17 +15,17 @@ use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::krylov::PropagatorOpts;
-use crate::operators::{Coef, Entry, Expr};
-use crate::realtime::two_time_estimate::{RatioMoments, TwoTimeEstimate};
-use crate::realtime::two_time_request::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
+use crate::operators::{Entry, Expr};
+use crate::realtime::correlator::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
+use crate::realtime::estimate::{RatioMoments, TwoTimeEstimate};
 use crate::thermal::InitialEnsemble;
 
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
-use crate::realtime::two_time_request::NAME;
+use crate::realtime::correlator::NAME;
 
 use crate::assembly::jump_of;
 use crate::budget::{dense, ensure, uncountable};
-use crate::realtime::state_step::step_action;
+use crate::realtime::advance::step_action;
 
 /// One earlier operator, its image block and the paths back to the state.
 pub(super) struct PropagationGroup<'a> {
@@ -259,7 +259,7 @@ fn low_workspace(dim: usize, start: &TwoTimeStart<'_>) -> usize {
 
 /// A frozen time-dependent expression owns its terms and their products.
 fn freeze_bytes(expr: &Expr) -> usize {
-    if !expr.terms().iter().any(|t| matches!(t.coef, Coef::Time(_))) {
+    if !expr.is_time_dependent() {
         return 0;
     }
     expr.terms()

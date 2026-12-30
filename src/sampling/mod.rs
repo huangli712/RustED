@@ -20,12 +20,12 @@ pub(crate) use shards::{Kept, ShardLabels, ShardView};
 
 pub(crate) use admission::admit_samples;
 #[cfg(test)]
-pub(crate) use admission::at_once;
+pub(crate) use admission::concurrency;
 pub(crate) use jackknife::{stratified, stratum_totals};
 pub(crate) use schedule::over;
 pub(crate) use shards::{distinct, splice};
 #[cfg(test)]
 pub(crate) use starts::random_unit;
 pub(crate) use starts::{
-    gaussian_or_basis_start, gaussian_start, samples_of, uniform_or_basis_start,
+    gaussian_or_basis_start, gaussian_start, start_count, uniform_or_basis_start,
 };

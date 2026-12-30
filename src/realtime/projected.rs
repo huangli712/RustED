@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/realtime/projected_operators.rs
+// File    : src/realtime/projected.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : projected operator blocks and residuals on the union of their parents
 //
@@ -9,7 +9,7 @@ use fir::complex::Complex;
 use fir::linalg::DenseMat;
 use fir::sparse::Csr;
 
-use crate::blocks::{BlockColumns, BlockLayout};
+use crate::blocks::{BlockEntries, BlockLayout};
 use crate::error::Error;
 
 use crate::assembly::relative_residual;
@@ -33,7 +33,7 @@ pub(super) fn read(
     diagonal: bool,
 ) -> Result<(Vec<(usize, DenseMat)>, f64), Error> {
     let width = layout.block_dim(q);
-    let source = BlockColumns::new(&layout.blocks[q])?;
+    let source = BlockEntries::new(&layout.blocks[q])?;
     let mut found = Vec::new();
     for p in (0..layout.len()).filter(|p| !diagonal || *p == q) {
         found.push((p, DenseMat::zeros_shape(layout.block_dim(p), width)));

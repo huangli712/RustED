@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/realtime/two_time.rs
+// File    : src/realtime/twotime.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the two-time correlators of an evolution from state vectors,
 //           one column of the time grid at a time, without a stored
@@ -15,15 +15,15 @@ use crate::blocks::{BlockBasis, BlockDecomposition};
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
-use crate::realtime::two_time_estimate::{RatioMoments, TwoTimeEstimate};
-use crate::realtime::two_time_plan::TwoTimePlan;
-use crate::realtime::two_time_request::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
+use crate::realtime::correlator::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
+use crate::realtime::estimate::{RatioMoments, TwoTimeEstimate};
+use crate::realtime::plan::TwoTimePlan;
 use crate::thermal::InitialEnsemble;
 
-use crate::realtime::two_time_request::NAME;
+use crate::realtime::correlator::NAME;
 
-use crate::realtime::state_step::advance;
-use crate::realtime::two_time_start::taken;
+use crate::realtime::advance::advance;
+use crate::realtime::ensemble::initial_ensemble;
 
 /// The two-time correlators of an evolution at the recorded times.
 #[derive(Clone, Debug)]
@@ -173,7 +173,7 @@ pub fn evolve_two_time(
         without_first,
         bound,
         capped,
-    } = taken(space, state, start, plan.initial_budget)?;
+    } = initial_ensemble(space, state, start, plan.initial_budget)?;
     let mut values = triangle(
         recorded,
         tau,
@@ -340,7 +340,7 @@ mod tests {
     use fir::linalg::DenseMat;
     use fir::rng::{Rng, Xorshift64};
 
-    use super::super::two_time_request::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
+    use super::super::correlator::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
     use crate::dense::MatrixExt;
     use crate::hilbert::{Charge, Factor, FactorId, Sector, Spin};
     use crate::krylov::EigensolverOpts;

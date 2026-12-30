@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/realtime/block_layout.rs
+// File    : src/realtime/layout.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the layout of the blocks of a space and checks of the
 //           operator matrices

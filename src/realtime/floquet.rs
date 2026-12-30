@@ -13,12 +13,12 @@ use crate::dense::MatrixExt;
 use crate::error::Error;
 use crate::hilbert::{Sector, Space};
 use crate::operators::Expr;
-use crate::realtime::floquet_spectrum::FloquetSpectrum;
+use crate::realtime::spectrum::FloquetSpectrum;
 use crate::realtime::steps::Step;
 
-use crate::realtime::block_layout::fock_layout;
 use crate::realtime::drive::midpoint_steps;
-use crate::realtime::floquet_spectrum::spectrum;
+use crate::realtime::layout::fock_layout;
+use crate::realtime::spectrum::spectrum;
 use crate::realtime::steps::{cumulative, propagator};
 
 /// The Floquet spectrum of the driven Hamiltonian `h(t)` on the period
@@ -40,12 +40,12 @@ pub fn floquet(
     dt: f64,
     blocks: &[BlockBasis],
 ) -> Result<FloquetSpectrum, Error> {
-    Period::new(space, h, period, dt, blocks)?.spectrum()
+    FloquetPeriod::new(space, h, period, dt, blocks)?.spectrum()
 }
 
 /// One period of a drive, with the same midpoint Hamiltonians for the
 /// quasi-energies and every traversal of the micromotion.
-pub(crate) struct Period<'a> {
+pub(crate) struct FloquetPeriod<'a> {
     space: &'a Space,
     all: Sector,
     layout: BlockLayout,
@@ -54,7 +54,7 @@ pub(crate) struct Period<'a> {
     dt: f64,
 }
 
-impl<'a> Period<'a> {
+impl<'a> FloquetPeriod<'a> {
     pub(crate) fn new(
         space: &'a Space,
         h: impl Fn(f64) -> Expr,
@@ -136,7 +136,7 @@ mod tests {
     use crate::hilbert::{Factor, FactorId, Spin};
     use crate::operators::{Elem, Term};
 
-    use super::super::floquet_spectrum::{floquet_error, folded};
+    use super::super::spectrum::{floquet_error, folded};
     use crate::dense::eigh;
     use crate::testing::{fock_blocks, hubbard, whole};
 

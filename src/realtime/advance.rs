@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/realtime/state_step.rs
+// File    : src/realtime/advance.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : freeze a Hamiltonian at the start of a step and propagate
 //           a state vector while tracking the largest norm error
@@ -13,7 +13,7 @@ use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::krylov::PropagatorOpts;
-use crate::operators::{Coef, Expr, Term};
+use crate::operators::Expr;
 
 use crate::krylov::exp_iht;
 
@@ -32,13 +32,8 @@ pub(super) fn step_action<'a>(
     resident: usize,
 ) -> Result<Action<'a>, Error> {
     let frozen;
-    let h = if expr.terms().iter().any(|t| matches!(t.coef, Coef::Time(_))) {
-        frozen = Expr::from_terms(
-            expr.terms()
-                .iter()
-                .map(|t| Term::new(t.coef.at(time), t.ops.clone()))
-                .collect(),
-        );
+    let h = if expr.is_time_dependent() {
+        frozen = expr.frozen_at(time);
         &frozen
     } else {
         expr

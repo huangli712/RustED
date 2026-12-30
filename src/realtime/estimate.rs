@@ -1,6 +1,7 @@
 //
-// Project : RustED
-// File    : src/realtime/two_time_estimate.rs
+// Project : RustED (风荷)
+// File    : src/realtime/estimate.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : two-time trace estimates and their streaming Jackknife errors
 //
 

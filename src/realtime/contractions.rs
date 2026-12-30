@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/realtime/operator_contractions.rs
+// File    : src/realtime/contractions.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : operator contractions, expectations and correlators of an evolution
 //
@@ -10,9 +10,9 @@ use std::borrow::Cow;
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
+use super::OperatorEvolution;
 use crate::dense::MatrixExt;
 use crate::error::Error;
-use crate::realtime::OperatorEvolution;
 
 impl OperatorEvolution {
     /// The stored blocks of the tracked operator `op` at `t_n`.

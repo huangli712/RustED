@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/realtime/two_time_start.rs
+// File    : src/realtime/ensemble.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the initial ensemble of a two-time evolution from TPQ
 //           samples, low states or states given by the caller
@@ -14,14 +14,14 @@ use crate::blocks::BlockBasis;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::krylov::EigensolverOpts;
-use crate::realtime::two_time_request::TwoTimeStart;
+use crate::realtime::correlator::TwoTimeStart;
 use crate::thermal::{InitialEnsemble, TpqOpts};
 
-use crate::realtime::two_time_request::NAME;
+use crate::realtime::correlator::NAME;
 
 /// Prepare the admitted state on the first block. The ensemble itself
 /// is already charged; `budget` is the remaining preparation workspace.
-pub(super) fn taken(
+pub(super) fn initial_ensemble(
     space: &Space,
     state: &BlockBasis,
     start: &TwoTimeStart<'_>,

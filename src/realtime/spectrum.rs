@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/realtime/floquet_spectrum.rs
+// File    : src/realtime/spectrum.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the quasi-energy spectrum read from the propagator over one
 //           period, and the error estimate of a halved step
@@ -15,6 +15,14 @@ use crate::dense::MatrixExt;
 use crate::error::Error;
 
 use crate::dense::eigh;
+
+/// The floor of the tolerance that gathers the eigenvalues of the
+/// cosine into degenerate clusters.
+const CLUSTER_FLOOR: f64 = 1e-12;
+
+/// The residual of a Floquet state may exceed the tolerance of the
+/// clusters by this factor.
+const RESIDUAL_FACTOR: f64 = 100.0;
 
 /// The Floquet spectrum of a driven Hamiltonian on one period.
 #[derive(Clone, Debug)]
@@ -57,14 +65,6 @@ pub(crate) fn folded(eps: f64, ohm: f64) -> f64 {
         remainder
     }
 }
-
-/// The floor of the tolerance that gathers the eigenvalues of the
-/// cosine into degenerate clusters.
-const CLUSTER_FLOOR: f64 = 1e-12;
-
-/// The residual of a Floquet state may exceed the tolerance of the
-/// clusters by this factor.
-const RESIDUAL_FACTOR: f64 = 100.0;
 
 /// The Floquet spectrum of the one-period propagator `u = U(T, 0)`: the
 /// cosine `(u + u^dag) / 2` and the sine `(u - u^dag) / (2 i)` are

@@ -1,6 +1,7 @@
 //
 // Project : RustED (风荷)
-// File    : src/realtime/two_time_request.rs
+// File    : src/realtime/correlator.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the initial state, operator pairs and options for two-time
 //           correlators from state vectors

@@ -14,7 +14,7 @@ use crate::error::Error;
 /// Number of start vectors to handle at the same time: every thread when
 /// the feature `parallel` is on, as many as the `budget` holds the
 /// admitted vectors of `basis_bytes` of.
-pub(crate) fn at_once(basis_bytes: usize, budget: usize) -> usize {
+pub(crate) fn concurrency(basis_bytes: usize, budget: usize) -> usize {
     #[cfg(feature = "parallel")]
     let threads = available_threads();
     #[cfg(not(feature = "parallel"))]
@@ -32,5 +32,5 @@ pub(crate) fn admit_samples(
     limits: MemoryLimits,
 ) -> Result<usize, Error> {
     let capacity = held.admit(kept, peak, limits)?;
-    Ok(at_once(peak, budget).min(capacity))
+    Ok(concurrency(peak, budget).min(capacity))
 }

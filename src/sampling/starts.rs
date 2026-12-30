@@ -32,7 +32,7 @@ pub enum StartKind {
 
 /// The number of start vectors of a block: `samples` for random starts,
 /// the states of the block for basis starts.
-pub(crate) fn samples_of(dim: usize, start: StartKind, samples: usize) -> usize {
+pub(crate) fn start_count(dim: usize, start: StartKind, samples: usize) -> usize {
     match start {
         StartKind::Random => samples,
         StartKind::Basis => dim,

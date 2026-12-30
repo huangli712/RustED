@@ -14,13 +14,13 @@ use crate::blocks::BlockLayout;
 use crate::error::Error;
 use crate::hilbert::{FactorId, Sector, Space};
 use crate::operators::{Elem, Expr};
-use crate::realtime::operator_request::OperatorEvolutionOpts;
+use crate::realtime::request::OperatorEvolutionOpts;
 use crate::realtime::steps::{Step, Steps};
 
 use crate::assembly::MAX_IMAGE_RESIDUAL;
 
-use crate::realtime::block_layout::check_matrix;
-use crate::realtime::projected_operators::read;
+use crate::realtime::layout::check_matrix;
+use crate::realtime::projected::read;
 
 /// A tracked operator on the blocks of a layout.
 pub(super) struct TrackedOperator {
@@ -106,7 +106,9 @@ pub(super) fn dense(
                 .to_owned(),
         ));
     }
-    let first: Vec<DenseMat> = (0..layout.len()).map(|p| layout.block(h0, p, p)).collect();
+    let first: Vec<DenseMat> = (0..layout.len())
+        .map(|p| layout.parent_block(h0, p, p))
+        .collect();
     let tracked = operators
         .into_iter()
         .map(|c| {
@@ -114,7 +116,7 @@ pub(super) fn dense(
             let pattern = layout.pattern(&c);
             let blocks = pattern
                 .iter()
-                .map(|&(p, q)| layout.block(&c, p, q))
+                .map(|&(p, q)| layout.parent_block(&c, p, q))
                 .collect();
             Ok(TrackedOperator {
                 pattern,

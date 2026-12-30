@@ -23,8 +23,12 @@ use crate::budget::DENSE_BUDGET;
 
 use crate::blocks::check_block;
 use crate::entanglement::{reduced_pure_state, von_neumann_entropy};
-use crate::realtime::state_step::{advance, step_action};
+use crate::realtime::advance::{advance, step_action};
 use crate::symmetry::check_block_invariance;
+
+/// The tolerance an observable on a projected block is judged by
+/// `check_block_invariance` with.
+const BLOCK_TOLERANCE: f64 = 1e-12;
 
 /// The options of the evolution of a state.
 #[derive(Clone)]
@@ -101,10 +105,6 @@ pub struct StateTrajectory {
     pub energy_error: f64,
 }
 
-/// The tolerance an observable on a projected block is judged by
-/// `check_block_invariance` with.
-const BLOCK_TOLERANCE: f64 = 1e-12;
-
 /// The recording of an evolution on a block.
 struct StateRun<'a, 'b> {
     /// The options of the propagator of a step.
@@ -137,7 +137,7 @@ impl<'a, 'b> StateRun<'a, 'b> {
         let observables: Vec<Action<'a>> = opts
             .observables
             .iter()
-            .map(|expr| observable(space, expr, basis))
+            .map(|expr| block_observable(space, expr, basis))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(StateRun {
             propagator: PropagatorOpts {
@@ -181,7 +181,7 @@ impl<'a, 'b> StateRun<'a, 'b> {
             .iter()
             .zip(&mut self.trajectory.expectations)
         {
-            values.push(expectation(action, psi)?);
+            values.push(expectation_on(action, psi)?);
         }
         if let Some(system) = self.system {
             let rho = reduced_pure_state(space, system, basis, psi)?;
@@ -235,7 +235,7 @@ pub fn evolve_state(
     stride: usize,
     opts: &StateEvolutionOpts,
 ) -> Result<StateTrajectory, Error> {
-    check("evolve_state", space, basis, psi, dt, stride)?;
+    check_state("evolve_state", space, basis, psi, dt, stride)?;
     if steps.is_empty() {
         return Err(Error::InvalidInput(
             "evolve_state: at least one step is needed".to_owned(),
@@ -285,7 +285,7 @@ pub fn evolve_quench(
     stride: usize,
     opts: &StateEvolutionOpts,
 ) -> Result<StateTrajectory, Error> {
-    check("evolve_quench", space, basis, psi, dt, stride)?;
+    check_state("evolve_quench", space, basis, psi, dt, stride)?;
     if nt == 0 {
         return Err(Error::InvalidInput(
             "evolve_quench: at least one step is needed".to_owned(),
@@ -295,14 +295,14 @@ pub fn evolve_quench(
     let action = Action::on_block(space, h, basis, true)?;
     let mut state = psi.to_vec();
     run.record(space, basis, 0, dt, &state)?;
-    let first = expectation(&action, &state)?;
+    let first = expectation_on(&action, &state)?;
     for k in 0..nt {
         state = run.step(&state, &action, dt)?;
         if (k + 1) % stride == 0 {
             run.record(space, basis, k + 1, dt, &state)?;
         }
     }
-    run.trajectory.energy_error = (expectation(&action, &state)? - first).abs();
+    run.trajectory.energy_error = (expectation_on(&action, &state)? - first).abs();
     Ok(run.trajectory)
 }
 
@@ -312,7 +312,7 @@ pub fn evolve_quench(
 ///
 /// Returns `Error::InvalidInput` for a block without a state, and for a
 /// step, a stride or a state that is not usable.
-pub(crate) fn check(
+pub(crate) fn check_state(
     name: &str,
     space: &Space,
     basis: &BlockBasis,
@@ -350,7 +350,7 @@ pub(crate) fn check(
 /// # Errors
 ///
 /// Returns the errors of `check_block_invariance`.
-pub(crate) fn observable<'a>(
+pub(crate) fn block_observable<'a>(
     space: &Space,
     expr: &Expr,
     basis: &'a BlockBasis,
@@ -367,7 +367,7 @@ pub(crate) fn observable<'a>(
 /// # Errors
 ///
 /// Returns the errors of the action of the operator on the state.
-pub(crate) fn expectation(action: &Action, psi: &[Complex]) -> Result<Complex, Error> {
+pub(crate) fn expectation_on(action: &Action, psi: &[Complex]) -> Result<Complex, Error> {
     let image = action.apply(psi)?;
     Ok(slice_dotc(psi, &image))
 }

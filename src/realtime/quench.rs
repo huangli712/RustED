@@ -40,8 +40,8 @@ impl SpectralQuench {
     /// temperature `beta` to the constant `h1`, on the `blocks`.
     ///
     /// # Errors
-    /// Returns `Error::InvalidInput` if either Hamiltonian leaves a
-    /// projected block, and the errors of `check_block_invariance`,
+    /// Returns `Error::InvalidInput` if either Hamiltonian does not keep
+    /// a projected block (`check_block_invariance`), and the errors of
     /// `diagonalize` and `ThermalState::new`.
     pub fn quench_constant(
         h0: &Expr,
@@ -145,6 +145,13 @@ impl SpectralQuench {
         Ok(out)
     }
 
+    /// `rho(t)` on the block `basis` at the time `t`, in the basis of
+    /// the block: `e^{-i h1 t} rho0 e^{i h1 t}` rebuilt from the initial
+    /// density matrix in the eigenbasis of the post-quench Hamiltonian.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for an unknown block or a non-finite
+    /// time.
     pub fn density_operator(&self, basis: &BlockBasis, t: f64) -> Result<DenseMat, Error> {
         let b = self.post.index_of(basis)?;
         let block = &self.post.blocks()[b];

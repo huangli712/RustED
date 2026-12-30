@@ -7,46 +7,44 @@
 //           and Floquet spectra
 //
 
-mod block_layout;
+mod advance;
+mod contractions;
+mod correlator;
 mod drive;
+mod ensemble;
+mod estimate;
 mod evolution;
 mod floquet;
-mod floquet_spectrum;
 mod history;
+mod layout;
 mod magnus;
-mod operator_contractions;
-mod operator_request;
+mod plan;
 mod preparation;
-mod projected_operators;
+mod projected;
 mod pulse;
 mod quench;
+mod request;
+mod spectrum;
 mod state;
-mod state_step;
 mod steps;
-mod two_time;
-mod two_time_estimate;
-mod two_time_plan;
-mod two_time_request;
-mod two_time_start;
+mod twotime;
 
+pub use correlator::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
+pub use estimate::TwoTimeEstimate;
 pub use evolution::OperatorEvolution;
-pub use floquet_spectrum::FloquetSpectrum;
-pub use operator_request::{OperatorEvolutionOpts, TrackSpec};
+pub use floquet::floquet;
 pub use pulse::Pulse;
 pub use quench::SpectralQuench;
+pub use request::{OperatorEvolutionOpts, TrackSpec};
+pub use spectrum::{FloquetSpectrum, floquet_error};
 pub use state::{StateEvolutionOpts, StateTrajectory};
-pub use two_time::TwoTimeEvolution;
-pub use two_time_estimate::TwoTimeEstimate;
-pub use two_time_request::{TwoTimeOpts, TwoTimePair, TwoTimeStart};
+pub use twotime::{TwoTimeEvolution, evolve_two_time};
 
 pub use drive::{drive, halving_error, midpoint_steps};
-pub use floquet::floquet;
-pub use floquet_spectrum::floquet_error;
 pub use magnus::{drive_fourth_order, drive_refined, fourth_order_steps};
 pub use state::{evolve_quench, evolve_state};
-pub use two_time::evolve_two_time;
 
-pub(crate) use floquet::Period;
+pub(crate) use floquet::FloquetPeriod;
 
-pub(crate) use floquet_spectrum::folded;
-pub(crate) use state::{check as check_state, expectation, observable};
+pub(crate) use spectrum::folded;
+pub(crate) use state::{block_observable, check_state, expectation_on};

@@ -72,3 +72,43 @@ pub(crate) fn over<T: Send>(
         (0..count).map(&task).collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every start vector of the block lands in exactly one shard, and
+    /// the numbers of a shard are its own: `(b + i) % count == index`.
+    #[test]
+    fn the_shards_partition_the_start_vectors() {
+        for (b, total) in [(0, 10), (3, 10), (5, 7), (2, 0)] {
+            for shards in [1, 2, 3, 7] {
+                let mut seen = Vec::new();
+                for index in 0..shards {
+                    let range = SampleRange::of(b, total, Shard::new(index, shards));
+                    for k in 0..range.count {
+                        let i = range.at(k);
+                        assert!(i < total, "block {b}, shard {index} of {shards}: {i}");
+                        assert_eq!((b + i) % shards, index, "block {b}, the start vector {i}");
+                        seen.push(i);
+                    }
+                }
+                seen.sort_unstable();
+                let expected: Vec<usize> = (0..total).collect();
+                assert_eq!(seen, expected, "block {b} over {shards} shards");
+            }
+        }
+    }
+
+    /// A large offset does not overflow: the first number is the
+    /// modular difference whatever the block.
+    #[test]
+    fn a_large_block_does_not_overflow() {
+        let b = usize::MAX - 2;
+        let range = SampleRange::of(b, 5, Shard::new(1, 4));
+        assert_eq!(range.step, 4);
+        for k in 0..range.count {
+            assert_eq!((b.wrapping_add(range.at(k))) % 4, 1);
+        }
+    }
+}

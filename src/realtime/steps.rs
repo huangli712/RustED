@@ -17,7 +17,7 @@ use crate::error::Error;
 
 use crate::budget::{dense, ensure};
 use crate::dense::eigh;
-use crate::realtime::block_layout::{check_finite, check_matrix, same_matrix};
+use crate::realtime::layout::{check_finite, check_matrix, same_matrix};
 
 /// The Hamiltonian of a step on the blocks of a layout.
 pub(super) enum Step {
@@ -38,7 +38,9 @@ impl Step {
     pub(super) fn of_matrix(a: DenseMat, layout: &BlockLayout) -> Step {
         if layout.is_block_diagonal(&a) {
             Step::Kept {
-                blocks: (0..layout.len()).map(|p| layout.block(&a, p, p)).collect(),
+                blocks: (0..layout.len())
+                    .map(|p| layout.parent_block(&a, p, p))
+                    .collect(),
                 whole: true,
             }
         } else {

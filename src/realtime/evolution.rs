@@ -17,14 +17,14 @@ use crate::error::Error;
 use crate::hilbert::{FactorId, Sector, Space};
 use crate::operators::{Elem, Expr};
 use crate::realtime::history::{History, Stored};
-use crate::realtime::operator_request::{OperatorEvolutionOpts, TrackSpec};
 use crate::realtime::preparation::{self, PreparedEvolution, TrackedOperator};
+use crate::realtime::request::{OperatorEvolutionOpts, TrackSpec};
 use crate::realtime::steps::{EvolutionCarrier, Propagator, Step, StepSequence};
 
 use crate::budget::ensure;
 use crate::dense::eigh;
-use crate::realtime::block_layout::{check_finite, fock_layout, operator_layout};
 use crate::realtime::history::two_time;
+use crate::realtime::layout::{check_finite, fock_layout, operator_layout};
 use crate::realtime::preparation::check_inputs;
 use crate::realtime::steps::carried;
 
@@ -566,7 +566,7 @@ mod tests {
 
     use fir::rng::{Rng, Xorshift64};
 
-    use super::super::operator_request::{OperatorEvolutionOpts, TrackSpec};
+    use super::super::request::{OperatorEvolutionOpts, TrackSpec};
     use crate::blocks::Projection;
     use crate::dense::MatrixExt;
     use crate::hilbert::{Charge, Factor, Spin};
