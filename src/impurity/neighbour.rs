@@ -1,6 +1,7 @@
 //
-// Project : RustED
-// File    : src/impurity/neighbour_sectors.rs
+// Project : RustED (风荷)
+// File    : src/impurity/neighbour.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : neighbouring sectors reached by adding or removing a fermion
 //
 
@@ -47,7 +48,7 @@ pub(super) fn neighbour(ensemble: &[Charge], spin: Spin, add: bool) -> Option<Ve
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a mode that is not a fermion.
-pub(super) fn spin(space: &Space, mode: FactorId) -> Result<Spin, Error> {
+pub(super) fn mode_spin(space: &Space, mode: FactorId) -> Result<Spin, Error> {
     match *space.factor(mode) {
         Factor::Fermion { spin, .. } => Ok(spin),
         _ => Err(Error::InvalidInput(

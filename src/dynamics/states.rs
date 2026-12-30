@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/dynamics/state_spectrum.rs
+// File    : src/dynamics/states.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : Krylov spectra of enumerated eigenstates and their operator images
 //
@@ -15,7 +15,7 @@ use crate::assembly::{BlockHamiltonian, HamiltonianCache};
 use crate::blocks::BlockBasis;
 use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::dynamics::DynamicsTerminator;
-use crate::dynamics::operator_pair::OperatorPair;
+use crate::dynamics::pair::OperatorPair;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::lineshape::Broadening;
@@ -24,9 +24,10 @@ use crate::operators::Expr;
 use crate::budget::EIGH_COPIES;
 
 use crate::budget::dense;
-use crate::dynamics::continued_fraction::continued;
-use crate::krylov::{admitted, tridiagonalize};
-use crate::lineshape::profile;
+use crate::dynamics::fraction::continued;
+use crate::krylov::{admitted, check_krylov, tridiagonalize};
+use crate::lineshape::{check_broadening, profile};
+use crate::spectral::check_frequencies;
 
 /// Inputs shared by the spectra of all enumerated states of a call.
 pub(super) struct StateSpectrumRequest<'a> {
@@ -39,6 +40,41 @@ pub(super) struct StateSpectrumRequest<'a> {
     pub(super) terminator: DynamicsTerminator,
     pub(super) budget: usize,
     pub(super) limits: MemoryLimits,
+}
+
+impl<'a> StateSpectrumRequest<'a> {
+    /// The request of the spectra of enumerated states: the frequency
+    /// grid, the line shape and the Krylov dimension checked, the limits
+    /// of the `budget` taken. The blocks are the caller's to check.
+    ///
+    /// # Errors
+    /// Returns the refusals of `check_frequencies`, `check_broadening`,
+    /// `check_krylov` and `MemoryLimits::new`.
+    pub(super) fn new(
+        caller: &'a str,
+        h: &'a Expr,
+        space: &'a Space,
+        omega: &'a [f64],
+        krylov: usize,
+        broadening: Broadening,
+        terminator: DynamicsTerminator,
+        budget: usize,
+    ) -> Result<Self, Error> {
+        check_frequencies(caller, omega)?;
+        check_broadening(caller, broadening)?;
+        check_krylov(caller, krylov)?;
+        Ok(Self {
+            caller,
+            h,
+            space,
+            omega,
+            krylov,
+            broadening,
+            terminator,
+            budget,
+            limits: MemoryLimits::new(budget)?,
+        })
+    }
 }
 
 /// The broadened spectrum of one state at every frequency, and the

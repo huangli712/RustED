@@ -12,10 +12,10 @@ use fir::parallel::Shard;
 
 use crate::blocks::{BlockBasis, BlockDecomposition};
 use crate::budget::MemoryLimits;
-use crate::dynamics::operator_pair::OperatorPair;
-use crate::dynamics::sample::IndexedSpectrum;
-use crate::dynamics::sampling::ThermalSpectrumRequest;
-use crate::dynamics::{DynamicalSpectrum, DynamicsPart, DynamicsTerminator};
+use crate::dynamics::ftlm::ThermalSpectrumRequest;
+use crate::dynamics::pair::OperatorPair;
+use crate::dynamics::reduction::IndexedSpectrum;
+use crate::dynamics::{DynamicalSpectrum, DynamicsPart};
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::lineshape::Broadening;
@@ -24,16 +24,16 @@ use crate::operators::Expr;
 use crate::budget::VECTOR_BUDGET;
 
 use crate::budget::uncountable;
-use crate::dynamics::sample_reduction::reduce_dynamics;
-use crate::dynamics::sampling::take_blocks;
+use crate::dynamics::ftlm::take_blocks;
+use crate::dynamics::reduction::reduce_dynamics;
 use crate::dynamics::shard::manifest_of;
 use crate::krylov::check_krylov;
 use crate::lineshape::check_broadening;
-use crate::spectral::{check_betas, check_frequency};
+use crate::spectral::{check_betas, check_frequencies};
 
 /// The options of `dynamics_thermal`.
 #[derive(Clone, Debug, PartialEq)]
-pub struct ThermalDynamicsOpts {
+pub struct DynamicsThermalOpts {
     /// Largest Krylov dimension per vector an operator is applied to,
     /// the dimension of the block at most.
     pub krylov: usize,
@@ -55,7 +55,7 @@ pub struct ThermalDynamicsOpts {
     pub budget: usize,
 }
 
-impl Default for ThermalDynamicsOpts {
+impl Default for DynamicsThermalOpts {
     /// Three hundred Krylov vectors, the Lorentzian of half width `0.1`,
     /// twenty start vectors, the seed `1` and the budget of the vectors.
     fn default() -> Self {
@@ -69,7 +69,7 @@ impl Default for ThermalDynamicsOpts {
     }
 }
 
-impl ThermalDynamicsOpts {
+impl DynamicsThermalOpts {
     /// Check all inputs before assembling any block of the trace.
     pub(super) fn request<'a>(
         &self,
@@ -80,7 +80,7 @@ impl ThermalDynamicsOpts {
         betas: &'a [f64],
         omega: &'a [f64],
     ) -> Result<ThermalSpectrumRequest<'a>, Error> {
-        check_frequency(caller, omega)?;
+        check_frequencies(caller, omega)?;
         check_broadening(caller, self.broadening)?;
         check_krylov(caller, self.krylov)?;
         BlockDecomposition::check(space, blocks, caller)?;
@@ -156,7 +156,7 @@ pub fn dynamics_thermal(
     a: &Expr,
     b: Option<&Expr>,
     omega: &[f64],
-    opts: &ThermalDynamicsOpts,
+    opts: &DynamicsThermalOpts,
 ) -> Result<DynamicalSpectrum, Error> {
     const CALLER: &str = "dynamics_thermal";
     let call = opts.request(CALLER, h, space, blocks, betas, omega)?;
@@ -200,7 +200,7 @@ pub fn dynamics_thermal_part(
     a: &Expr,
     b: Option<&Expr>,
     omega: &[f64],
-    opts: &ThermalDynamicsOpts,
+    opts: &DynamicsThermalOpts,
     shard: Shard,
 ) -> Result<DynamicsPart, Error> {
     const CALLER: &str = "dynamics_thermal_part";
@@ -215,8 +215,6 @@ pub fn dynamics_thermal_part(
         krylov: opts.krylov,
         budget: opts.budget,
         broadening: opts.broadening,
-        // The thermal trace uses the Ritz lines without a continued fraction tail.
-        terminator: DynamicsTerminator::Open,
         blocks: manifest_of(blocks, opts.samples),
         samples,
     })
@@ -257,7 +255,7 @@ mod tests {
         let h = Expr::new(Complex::ONE, vec![Elem::Number(site)]);
         let create = Expr::new(Complex::ONE, vec![Elem::Create(site)]);
         let destroy = create.dagger();
-        let opts = ThermalDynamicsOpts {
+        let opts = DynamicsThermalOpts {
             samples: 2,
             ..Default::default()
         };
@@ -295,7 +293,7 @@ mod tests {
         let h = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
         let a = Expr::new(Complex::ONE, vec![]);
         let b = Expr::new(Complex::new(0.0, 1.0), vec![]);
-        let opts = ThermalDynamicsOpts::default();
+        let opts = DynamicsThermalOpts::default();
         let found = dynamics_thermal(&h, &space, &blocks, &[1.0], &a, Some(&b), &[0.0], &opts)
             .expect("spectrum");
         let low = dynamics_low(
@@ -336,7 +334,7 @@ mod tests {
         )];
         let h = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(0))]);
         let a = Expr::new(Complex::ONE, vec![]);
-        let opts = ThermalDynamicsOpts {
+        let opts = DynamicsThermalOpts {
             samples: 2,
             seed: 1,
             krylov: 1,

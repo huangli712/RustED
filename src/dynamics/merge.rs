@@ -7,7 +7,7 @@
 
 use std::mem::size_of;
 
-use crate::dynamics::sample::IndexedSpectrum;
+use crate::dynamics::reduction::IndexedSpectrum;
 use crate::dynamics::{DynamicalSpectrum, DynamicsPart};
 use crate::error::Error;
 use crate::sampling::{Kept, ShardLabels, ShardView};
@@ -15,7 +15,7 @@ use crate::sampling::{Kept, ShardLabels, ShardView};
 use crate::budget::DENSE_BUDGET;
 
 use crate::budget::uncountable;
-use crate::dynamics::sample_reduction::{dynamics_reduction_bytes, reduce_dynamics};
+use crate::dynamics::reduction::{dynamics_reduction_bytes, reduce_dynamics};
 use crate::sampling::{distinct, splice};
 
 /// How `dynamics_merge` names a start vector and its rows.
@@ -34,7 +34,7 @@ const DYNAMICS_WORDS: ShardLabels = ShardLabels {
 ///
 /// A part is refused, with a message telling what is wrong, when the
 /// parts disagree on the inverse temperatures, frequencies, seed, Krylov
-/// dimension, budget, broadening, terminator or block manifest, when two parts
+/// dimension, budget, broadening or block manifest, when two parts
 /// are the same shard, when a sample is missing, duplicated or assigned
 /// to the wrong shard or block, or when a sample lacks a finite row per
 /// inverse temperature. The caller must use the same Hamiltonian and
@@ -69,8 +69,6 @@ pub fn dynamics_merge(parts: &[DynamicsPart]) -> Result<DynamicalSpectrum, Error
             Some("a different memory budget than the first part".to_owned())
         } else if part.broadening != first.broadening {
             Some("a different broadening than the first part".to_owned())
-        } else if part.terminator != first.terminator {
-            Some("a different terminator than the first part".to_owned())
         } else if part.blocks.len() != first.blocks.len() {
             Some(format!(
                 "{} blocks against {}",
@@ -172,9 +170,7 @@ mod tests {
     use fir::math::grid;
 
     use crate::blocks::BlockBasis;
-    use crate::dynamics::{
-        DynamicsLowOpts, DynamicsTerminator, DynamicsZeroOpts, ThermalDynamicsOpts,
-    };
+    use crate::dynamics::{DynamicsLowOpts, DynamicsThermalOpts, DynamicsZeroOpts};
     use crate::hilbert::{Charge, Sector};
     use crate::krylov::EigensolverOpts;
     use crate::lineshape::Broadening;
@@ -188,11 +184,11 @@ mod tests {
         let model = chain(2, 0.0, false);
         let (space, h) = (&model.space, &model.hamiltonian);
         let blocks = [BlockBasis::Fock(Sector::new(space, &[]).expect("sector"))];
-        let opts = ThermalDynamicsOpts {
+        let opts = DynamicsThermalOpts {
             samples: 2,
             ..Default::default()
         };
-        let part = |i, opts: &ThermalDynamicsOpts| {
+        let part = |i, opts: &DynamicsThermalOpts| {
             dynamics_thermal_part(
                 h,
                 space,
@@ -207,26 +203,20 @@ mod tests {
             .expect("part")
         };
         let first = part(0, &opts);
-        let mut terminated = part(1, &opts);
-        terminated.terminator = DynamicsTerminator::SquareRoot;
-        assert!(matches!(
-            dynamics_merge(&[first.clone(), terminated]),
-            Err(Error::InvalidInput(_))
-        ));
         for other in [
-            ThermalDynamicsOpts {
+            DynamicsThermalOpts {
                 broadening: Broadening::Lorentzian(0.2),
                 ..opts.clone()
             },
-            ThermalDynamicsOpts {
+            DynamicsThermalOpts {
                 seed: 2,
                 ..opts.clone()
             },
-            ThermalDynamicsOpts {
+            DynamicsThermalOpts {
                 krylov: 1,
                 ..opts.clone()
             },
-            ThermalDynamicsOpts {
+            DynamicsThermalOpts {
                 budget: opts.budget / 2,
                 ..opts.clone()
             },
@@ -365,7 +355,7 @@ mod tests {
                 &a,
                 None,
                 &omega,
-                &ThermalDynamicsOpts::default(),
+                &DynamicsThermalOpts::default(),
             ),
             "dynamics_thermal: at least one inverse temperature is needed",
         );
@@ -378,7 +368,7 @@ mod tests {
                 &a,
                 None,
                 &omega,
-                &ThermalDynamicsOpts::default(),
+                &DynamicsThermalOpts::default(),
             ),
             "dynamics_thermal: the inverse temperatures must be finite and non-negative",
         );
@@ -391,9 +381,9 @@ mod tests {
                 &a,
                 None,
                 &omega,
-                &ThermalDynamicsOpts {
+                &DynamicsThermalOpts {
                     samples: 0,
-                    ..ThermalDynamicsOpts::default()
+                    ..DynamicsThermalOpts::default()
                 },
             ),
             "dynamics_thermal: at least one sample is needed",
@@ -412,7 +402,7 @@ mod tests {
                 &splus(0),
                 None,
                 &omega,
-                &ThermalDynamicsOpts::default(),
+                &DynamicsThermalOpts::default(),
             ),
             "dynamics_thermal: the block the operator maps the block 0 into is not among the \
              blocks",
@@ -420,9 +410,9 @@ mod tests {
 
         // the parts
         refused(dynamics_merge(&[]), "dynamics_merge: no part to merge");
-        let opts = ThermalDynamicsOpts {
+        let opts = DynamicsThermalOpts {
             samples: 4,
-            ..ThermalDynamicsOpts::default()
+            ..DynamicsThermalOpts::default()
         };
         let part = |index: usize| {
             dynamics_thermal_part(

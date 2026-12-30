@@ -8,9 +8,8 @@
 use fir::complex::Complex;
 
 use crate::blocks::{BlockBasis, BlockDecomposition};
-use crate::budget::MemoryLimits;
-use crate::dynamics::operator_pair::OperatorPair;
-use crate::dynamics::state_spectrum::StateSpectrumRequest;
+use crate::dynamics::pair::OperatorPair;
+use crate::dynamics::states::StateSpectrumRequest;
 use crate::dynamics::{DynamicalSpectrum, DynamicsTerminator};
 use crate::error::Error;
 use crate::hilbert::Space;
@@ -22,10 +21,11 @@ use crate::sampling::SampleEstimate;
 use crate::budget::VECTOR_BUDGET;
 
 use crate::diagonalization::diagonalize_lowest;
-use crate::dynamics::state_spectrum::start_spectra;
-use crate::krylov::check_krylov;
-use crate::lineshape::check_broadening;
-use crate::spectral::check_frequency;
+use crate::dynamics::states::start_spectra;
+
+/// Two eigenvalues of one level when they differ by at most this many
+/// times `1 + |E|`: the ground multiplet of `dynamics_zero`.
+const DEGENERACY: f64 = 1e-8;
 
 /// The options of `dynamics_zero`.
 #[derive(Clone, Debug, PartialEq)]
@@ -64,10 +64,6 @@ impl Default for DynamicsZeroOpts {
         }
     }
 }
-
-/// Two eigenvalues of one level when they differ by at most this many
-/// times `1 + |E|`: the ground multiplet of `dynamics_zero`.
-const DEGENERACY: f64 = 1e-8;
 
 /// The dynamical correlation function of the operators `a` and `b` in
 /// the ground level of the Hamiltonian `h` on the `blocks` of `space`,
@@ -117,11 +113,17 @@ pub fn dynamics_zero(
     opts: &DynamicsZeroOpts,
 ) -> Result<DynamicalSpectrum, Error> {
     const CALLER: &str = "dynamics_zero";
-    check_frequency(CALLER, omega)?;
-    check_broadening(CALLER, opts.broadening)?;
-    check_krylov(CALLER, opts.krylov)?;
+    let call = StateSpectrumRequest::new(
+        CALLER,
+        h,
+        space,
+        omega,
+        opts.krylov,
+        opts.broadening,
+        opts.terminator,
+        opts.budget,
+    )?;
     BlockDecomposition::check(space, blocks, CALLER)?;
-    let limits = MemoryLimits::new(opts.budget)?;
     // the ground level: every state of it with the weight `1 / g`
     let found = diagonalize_lowest(h, space, blocks, &opts.eigensolver)?;
     let level = found.ground_level(h, DEGENERACY)?;
@@ -133,17 +135,6 @@ pub fn dynamics_zero(
         .collect();
     let weight = 1.0 / states.len() as f64;
     let operators = OperatorPair::new(a, b);
-    let call = StateSpectrumRequest {
-        caller: CALLER,
-        h,
-        space,
-        omega,
-        krylov: opts.krylov,
-        broadening: opts.broadening,
-        terminator: opts.terminator,
-        budget: opts.budget,
-        limits,
-    };
     let spectra = start_spectra(&call, blocks, &operators, &states)?;
     let mut value = vec![Complex::ZERO; omega.len()];
     let mut trace = Complex::ZERO;

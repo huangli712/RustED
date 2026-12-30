@@ -1,7 +1,8 @@
 //
-// Project : RustED
-// File    : src/impurity/spectral_matrix.rs
-// Purpose : spectral matrices of the retarded impurity Green's function
+// Project : RustED (风荷)
+// File    : src/impurity/spectral.rs
+// Author  : Li Huang (email: huangli at caep.cn)
+// Purpose : the spectral matrix of the retarded impurity Green's function
 //
 
 use std::f64::consts::PI;

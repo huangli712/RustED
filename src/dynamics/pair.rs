@@ -1,6 +1,7 @@
 //
-// Project : RustED
-// File    : src/dynamics/operator_pair.rs
+// Project : RustED (风荷)
+// File    : src/dynamics/pair.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the two operator images of a dynamical correlation
 //
 

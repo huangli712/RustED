@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/impurity/full_spectrum.rs
+// File    : src/impurity/spectrum.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the impurity solver of the finite-temperature full spectrum
 //
@@ -19,7 +19,7 @@ use crate::thermal::ThermalState;
 
 use crate::diagonalization::diagonalize;
 use crate::greens::lehmann_single;
-use crate::impurity::output::output;
+use crate::impurity::output::complete;
 use crate::impurity::problem::impurity_problem;
 use crate::symmetry::conserved_blocks;
 
@@ -68,7 +68,7 @@ impl ImpuritySolver for FullSpectrumSolver {
         for a in 0..orbitals {
             for b in 0..orbitals {
                 for (n, &z) in lehmann
-                    .term_list(a, b, &Default::default())?
+                    .terms(a, b, &Default::default())?
                     .imfreq(&ns)?
                     .iter()
                     .enumerate()
@@ -84,7 +84,7 @@ impl ImpuritySolver for FullSpectrumSolver {
             for a in 0..orbitals {
                 for b in 0..orbitals {
                     let values = lehmann
-                        .term_list(a, b, &Default::default())?
+                        .terms(a, b, &Default::default())?
                         .retarded(input.omega, input.eta)?;
                     for (k, &z) in values.iter().enumerate() {
                         ret[k].set(a, b, z);
@@ -93,7 +93,7 @@ impl ImpuritySolver for FullSpectrumSolver {
             }
         }
         // the occupations are read once the self-energies are found
-        let mut found = output(input, bath, g, ret, None, || {
+        let mut found = complete(input, bath, g, ret, None, || {
             input
                 .modes
                 .iter()
@@ -358,9 +358,7 @@ mod tests {
             assert!(found.im.abs() < 1e-12, "{tau}: {found:?}");
         }
         let ns = [0, 3, 20];
-        let terms = lehmann
-            .term_list(0, 0, &Default::default())
-            .expect("the terms");
+        let terms = lehmann.terms(0, 0, &Default::default()).expect("the terms");
         let found = terms.imfreq(&ns).expect("imfreq");
         for (&n, &found) in ns.iter().zip(&found) {
             let exact = levels

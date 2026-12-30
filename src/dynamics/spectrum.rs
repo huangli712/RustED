@@ -8,6 +8,7 @@
 
 use fir::complex::Complex;
 
+use crate::diagonalization::ThermalTruncation;
 use crate::error::Error;
 use crate::sampling::SampleEstimate;
 
@@ -32,7 +33,7 @@ pub struct DynamicalSpectrum {
 
     /// One retained-state diagnostic per inverse temperature for `dynamics_low`,
     /// in input order. Empty for ground-state and sampled spectra.
-    pub truncation: Vec<crate::diagonalization::ThermalTruncation>,
+    pub truncation: Vec<ThermalTruncation>,
 }
 
 impl DynamicalSpectrum {

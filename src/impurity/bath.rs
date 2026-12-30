@@ -1,5 +1,5 @@
 //
-// Project : RustED
+// Project : RustED (风荷)
 // File    : src/impurity/bath.rs
 // Purpose : the discrete bath coupled to the impurity modes
 //

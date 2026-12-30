@@ -1,6 +1,7 @@
 //
-// Project : RustED
+// Project : RustED (风荷)
 // File    : src/impurity/output.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : construction and validation of impurity solver results
 //
 
@@ -14,7 +15,7 @@ use crate::impurity::input::ImpurityInput;
 use crate::thermal::ThermalState;
 
 use crate::impurity::dyson::{dyson, real_axis};
-use crate::impurity::spectral_matrix::spectral;
+use crate::impurity::spectral::spectral;
 
 /// What the solve of `LowEnergySolver` kept, and what certifies it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -171,7 +172,7 @@ fn check_green(input: &ImpurityInput, g: &[DenseMat], ret: &[DenseMat]) -> Resul
 
 /// Complete both Dyson equations before asking for the occupations. The full
 /// spectrum solver attaches its Lehmann representation and thermal state.
-pub(super) fn output(
+pub(super) fn complete(
     input: &ImpurityInput,
     bath: ImpurityBath,
     g_iw: Vec<DenseMat>,

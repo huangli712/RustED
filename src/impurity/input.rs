@@ -1,5 +1,5 @@
 //
-// Project : RustED
+// Project : RustED (风荷)
 // File    : src/impurity/input.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : physical impurity input, bath discretization and output grids
@@ -12,6 +12,8 @@ use crate::error::Error;
 use crate::hilbert::{Charge, FactorId, Space};
 use crate::operators::Expr;
 use crate::spectral::Matsubara;
+
+use crate::spectral::check_beta;
 
 /// How the bath of the impurity modes is discretized.
 #[derive(Clone, Debug)]
@@ -100,10 +102,12 @@ impl ImpurityInput<'_> {
     /// Only a grid fit with off-diagonal data needs a matrix star.
     pub(crate) fn check(&self) -> Result<bool, Error> {
         let orbitals = self.modes.len();
-        if !self.beta.is_finite() || self.beta <= 0.0 || !self.mu.is_finite() {
-            return Err(Error::InvalidInput(
-                "impurity solver: beta must be finite and positive, mu finite".to_owned(),
-            ));
+        check_beta("impurity solver", self.beta)?;
+        if !self.mu.is_finite() {
+            return Err(Error::InvalidInput(format!(
+                "impurity solver: mu must be finite, got {}",
+                self.mu
+            )));
         }
         if orbitals == 0
             || self.modes.iter().enumerate().any(|(a, mode)| {

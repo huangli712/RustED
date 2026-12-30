@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/impurity/low_energy.rs
+// File    : src/impurity/low.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the impurity solver on the lowest eigenpairs of the blocks,
 //           the resolvents by the Arnoldi factorization
@@ -20,9 +20,9 @@ use crate::budget::VECTOR_BUDGET;
 
 use crate::assembly::apply_elem;
 use crate::diagonalization::diagonalize_thermal;
-use crate::impurity::output::output;
+use crate::impurity::output::complete;
 use crate::impurity::problem::impurity_problem;
-use crate::impurity::resolvent_green::resolvent_green;
+use crate::impurity::resolvent::resolvent_green;
 use crate::symmetry::conserved_blocks;
 
 /// The impurity solver on the lowest eigenpairs of the blocks, for an
@@ -142,7 +142,7 @@ impl LowEnergySolver {
             budget: self.budget,
         };
         let (g, ret, report) = resolvent_green(&kept, &hamiltonian, input, opts)?;
-        let found = output(input, bath, g, ret, Some(report), || {
+        let found = complete(input, bath, g, ret, Some(report), || {
             Ok(occupations(&kept, input.modes))
         })?;
         Ok((found, report))

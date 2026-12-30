@@ -8,9 +8,8 @@
 use fir::complex::Complex;
 
 use crate::blocks::BlockBasis;
-use crate::budget::MemoryLimits;
-use crate::dynamics::operator_pair::OperatorPair;
-use crate::dynamics::state_spectrum::StateSpectrumRequest;
+use crate::dynamics::pair::OperatorPair;
+use crate::dynamics::states::StateSpectrumRequest;
 use crate::dynamics::{DynamicalSpectrum, DynamicsTerminator};
 use crate::error::Error;
 use crate::hilbert::Space;
@@ -23,10 +22,8 @@ use crate::budget::VECTOR_BUDGET;
 
 use crate::blocks::check_blocks;
 use crate::diagonalization::diagonalize_thermal;
-use crate::dynamics::state_spectrum::start_spectra;
-use crate::krylov::check_krylov;
-use crate::lineshape::check_broadening;
-use crate::spectral::{check_betas, check_frequency};
+use crate::dynamics::states::start_spectra;
+use crate::spectral::check_betas;
 
 /// The options of `dynamics_low`.
 #[derive(Clone, Debug, PartialEq)]
@@ -108,11 +105,17 @@ pub fn dynamics_low(
     opts: &DynamicsLowOpts,
 ) -> Result<DynamicalSpectrum, Error> {
     const CALLER: &str = "dynamics_low";
-    check_frequency(CALLER, omega)?;
-    check_broadening(CALLER, opts.broadening)?;
-    check_krylov(CALLER, opts.krylov)?;
+    let call = StateSpectrumRequest::new(
+        CALLER,
+        h,
+        space,
+        omega,
+        opts.krylov,
+        opts.broadening,
+        opts.terminator,
+        opts.budget,
+    )?;
     check_blocks(space, blocks, CALLER)?;
-    let limits = MemoryLimits::new(opts.budget)?;
     check_betas(CALLER, betas)?;
     // the low states with their energies above the lowest one kept
     let smallest = betas.iter().copied().fold(f64::INFINITY, f64::min);
@@ -142,17 +145,6 @@ pub fn dynamics_low(
         })
         .collect();
     let operators = OperatorPair::new(a, b);
-    let call = StateSpectrumRequest {
-        caller: CALLER,
-        h,
-        space,
-        omega,
-        krylov: opts.krylov,
-        broadening: opts.broadening,
-        terminator: opts.terminator,
-        budget: opts.budget,
-        limits,
-    };
     let spectra = start_spectra(&call, blocks, &operators, &states)?;
     // the weights of the low states at every inverse temperature, their
     // energies above the lowest one kept

@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/dynamics/sampling.rs
+// File    : src/dynamics/ftlm.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : sampling finite-temperature spectra using paired Krylov spaces
 //
@@ -17,8 +17,8 @@ use crate::assembly::{BlockHamiltonian, BlockTransition, HamiltonianCache};
 use crate::blocks::BlockBasis;
 use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::dense::MatrixExt;
-use crate::dynamics::operator_pair::OperatorPair;
-use crate::dynamics::sample::{IndexedSpectrum, SampleSpectrum};
+use crate::dynamics::pair::OperatorPair;
+use crate::dynamics::reduction::{IndexedSpectrum, SampleSpectrum};
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::lineshape::Broadening;
@@ -28,7 +28,7 @@ use crate::sampling::SampleRange;
 use crate::budget::EIGH_COPIES;
 
 use crate::budget::{dense, uncountable};
-use crate::dynamics::sample::lines_bytes;
+use crate::dynamics::reduction::lines_bytes;
 use crate::krylov::{admitted, tridiagonalize};
 use crate::lineshape::profile;
 use crate::sampling::{admit_samples, gaussian_start, over};
@@ -324,7 +324,7 @@ mod tests {
 
     use crate::assembly::Action;
     use crate::blocks::Projection;
-    use crate::dynamics::{DynamicsZeroOpts, ThermalDynamicsOpts};
+    use crate::dynamics::{DynamicsThermalOpts, DynamicsZeroOpts};
     use crate::hilbert::{Charge, FactorId, Sector};
     use crate::krylov::LanczosBasis;
     use crate::operators::Elem;
@@ -343,7 +343,7 @@ mod tests {
         let (space, h) = (&model.space, &model.hamiltonian);
         let blocks = [8, 0]
             .map(|z| BlockBasis::Fock(Sector::new(space, &[Charge::Sz2(z)]).expect("sector")));
-        let opts = ThermalDynamicsOpts {
+        let opts = DynamicsThermalOpts {
             samples: 4,
             krylov: 1,
             ..Default::default()
@@ -425,11 +425,11 @@ mod tests {
         let a = sz(0);
         let omega = grid(-1.0, 2.0, 0.05);
         let beta = 2.0;
-        let opts = ThermalDynamicsOpts {
+        let opts = DynamicsThermalOpts {
             krylov: 70,
             broadening: Broadening::Lorentzian(0.2),
             samples: 32,
-            ..ThermalDynamicsOpts::default()
+            ..DynamicsThermalOpts::default()
         };
         let found = dynamics_thermal(h, space, &blocks, &[beta], &a, None, &omega, &opts)
             .expect("dynamics_thermal");
@@ -466,7 +466,7 @@ mod tests {
         assert!((found.integrated_weight[0].mean - 0.25).abs() <= 1e-12);
 
         // eight start vectors in two shards: the merge is the call itself
-        let opts = ThermalDynamicsOpts {
+        let opts = DynamicsThermalOpts {
             samples: 8,
             ..opts.clone()
         };
@@ -503,7 +503,7 @@ mod tests {
         // one start vector of thirty vectors: its numerator and its
         // denominator are those of the two Krylov spaces, computed
         // densely
-        let opts = ThermalDynamicsOpts {
+        let opts = DynamicsThermalOpts {
             krylov: 30,
             ..opts.clone()
         };
@@ -557,7 +557,7 @@ mod tests {
 
         // `a` the identity: every numerator is its denominator
         let identity = Expr::new(Complex::ONE, vec![]);
-        let opts = ThermalDynamicsOpts {
+        let opts = DynamicsThermalOpts {
             krylov: 70,
             ..opts.clone()
         };
@@ -609,11 +609,11 @@ mod tests {
         );
         let omega = grid(-1.0, 2.0, 0.05);
         let beta = 2.0;
-        let opts = ThermalDynamicsOpts {
+        let opts = DynamicsThermalOpts {
             krylov: 70,
             broadening: Broadening::Lorentzian(0.2),
             samples: 32,
-            ..ThermalDynamicsOpts::default()
+            ..DynamicsThermalOpts::default()
         };
         let found = dynamics_thermal(h, space, &blocks, &[beta], &a, Some(&b), &omega, &opts)
             .expect("dynamics_thermal");
@@ -639,7 +639,7 @@ mod tests {
             );
         }
         // eight start vectors in two shards: the merge is the call itself
-        let opts = ThermalDynamicsOpts {
+        let opts = DynamicsThermalOpts {
             samples: 8,
             ..opts.clone()
         };
@@ -689,7 +689,7 @@ mod tests {
         // `b^dag` lowers the spin projection while `a` preserves it.
         let lowered = Sector::new(space, &[Charge::Sz2(-2)]).expect("sector");
         let blocks = [BlockBasis::Fock(sector.clone()), BlockBasis::Fock(lowered)];
-        let opts = ThermalDynamicsOpts {
+        let opts = DynamicsThermalOpts {
             samples: 1,
             ..opts.clone()
         };
@@ -734,11 +734,11 @@ mod tests {
             sigma: 0.15,
             gamma: 0.1,
         };
-        let opts = ThermalDynamicsOpts {
+        let opts = DynamicsThermalOpts {
             krylov: 70,
             broadening: shape,
             samples: 32,
-            ..ThermalDynamicsOpts::default()
+            ..DynamicsThermalOpts::default()
         };
         let found = dynamics_thermal(h, space, &blocks, &[beta], &a, None, &omega, &opts)
             .expect("dynamics_thermal");
@@ -788,11 +788,11 @@ mod tests {
         let a = Expr::new(Complex::ONE, vec![Elem::Number(FactorId::new(1))]);
         let omega = grid(-2.5, 2.5, 0.1);
         let beta = 2.0;
-        let opts = ThermalDynamicsOpts {
+        let opts = DynamicsThermalOpts {
             krylov: 6,
             broadening: Broadening::Lorentzian(0.2),
             samples: 8,
-            ..ThermalDynamicsOpts::default()
+            ..DynamicsThermalOpts::default()
         };
         let whole = dynamics_thermal(&h, &space, &blocks, &[beta], &a, None, &omega, &opts)
             .expect("dynamics_thermal");
@@ -925,12 +925,12 @@ mod tests {
         let mut squares = vec![0.0; omega.len()];
         let (mut all, mut largest) = (0.0f64, 0.0f64);
         for group in 0..groups {
-            let opts = ThermalDynamicsOpts {
+            let opts = DynamicsThermalOpts {
                 krylov: sector.len(),
                 broadening: Broadening::Lorentzian(0.2),
                 samples: per,
                 seed: 1 + group as u64,
-                ..ThermalDynamicsOpts::default()
+                ..DynamicsThermalOpts::default()
             };
             let found = dynamics_thermal(h, space, &blocks, &[beta], &a, None, &omega, &opts)
                 .expect("dynamics_thermal");
@@ -984,10 +984,10 @@ mod tests {
         let a = splus(0);
         let omega = grid(0.0, 2.0, 0.05);
         let beta = 3.0;
-        let opts = ThermalDynamicsOpts {
+        let opts = DynamicsThermalOpts {
             krylov: 8,
             samples: 64,
-            ..ThermalDynamicsOpts::default()
+            ..DynamicsThermalOpts::default()
         };
         // how `a` leaves the first block and extinguishes the second
         let betas = [beta];

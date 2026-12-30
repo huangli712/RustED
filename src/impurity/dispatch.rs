@@ -6,12 +6,12 @@
 //
 
 use crate::error::Error;
-use crate::impurity::full_spectrum::FullSpectrumSolver;
 use crate::impurity::ground::GroundStateSolver;
 use crate::impurity::input::ImpurityInput;
-use crate::impurity::low_energy::LowEnergySolver;
+use crate::impurity::low::LowEnergySolver;
 use crate::impurity::output::ImpurityOutput;
 use crate::impurity::solver::ImpuritySolver;
+use crate::impurity::spectrum::FullSpectrumSolver;
 
 /// The default solver selected by `solve_impurity`.
 #[derive(Clone, Copy, Debug, PartialEq)]

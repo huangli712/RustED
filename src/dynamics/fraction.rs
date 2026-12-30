@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/dynamics/continued_fraction.rs
+// File    : src/dynamics/fraction.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the continued fraction of a diagonal spectrum and its terminator
 //
@@ -95,12 +95,15 @@ mod tests {
     use crate::assembly::Action;
     use crate::blocks::BlockBasis;
     use crate::hilbert::{Charge, Sector};
+    use crate::krylov::LanczosBasis;
 
     use crate::krylov::tridiagonalize;
     use crate::testing::{chain, ground_states, sz};
 
-    #[test]
-    fn the_continued_fraction_and_its_terminator() {
+    /// The Krylov space `S^z_0 |0>` spans on the ground state of the spin
+    /// chain of ten sites, forty levels, and the weight `|v|^2` of the
+    /// start vector.
+    fn fraction() -> (LanczosBasis, f64) {
         let model = chain(10, 0.0, false);
         let (space, h) = (&model.space, &model.hamiltonian);
         let sector = Sector::new(space, &[Charge::Sz2(0)]).expect("sector");
@@ -118,6 +121,14 @@ mod tests {
         assert_eq!(krylov.betas().len(), 40);
         assert_eq!(krylov.betas()[39], 0.0);
         assert!((krylov.norm() * krylov.norm() - weight).abs() <= 1e-12 * weight);
+        (krylov, weight)
+    }
+
+    /// Without a terminator the fraction is the resolvent of the spectral
+    /// measure of the Krylov space.
+    #[test]
+    fn the_open_fraction_is_the_resolvent_of_the_spectral_measure() {
+        let (krylov, weight) = fraction();
         let (theta, masses) = krylov.spectral_measure().expect("spectral measure");
         let resolvent = |z: Complex| {
             theta
@@ -145,7 +156,13 @@ mod tests {
                 "{z}: {g} against {expected}"
             );
         }
-        // the square-root terminator
+    }
+
+    /// The square-root terminator makes the fraction decay as `|v|^2 / z`
+    /// far away and keeps its spectrum non-negative.
+    #[test]
+    fn the_square_root_terminator_decays_and_keeps_the_sign() {
+        let (krylov, weight) = fraction();
         let z = Complex::new(1.0e8, 0.5e8);
         let g = continued(
             krylov.alphas(),
@@ -172,7 +189,14 @@ mod tests {
                 assert!(g.im <= 1e-12 * g.abs(), "Im G at {z}: {g}");
             }
         }
-        // the terminator of a matrix by hand
+    }
+
+    /// The centre and the coupling of the terminator are the means of the
+    /// diagonal elements and of the non-zero couplings of the last quarter
+    /// of the Jacobi matrix, of all of them below four levels; a coupling
+    /// that vanishes throughout is an invariant subspace, without one.
+    #[test]
+    fn the_terminator_takes_the_means_of_the_last_quarter() {
         let alphas = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0];
         let betas = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 0.0];
         assert_eq!(effective(&alphas, &betas), Some((6.5, 7.0)));

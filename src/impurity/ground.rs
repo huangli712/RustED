@@ -12,21 +12,26 @@ use fir::sparse::Csr;
 
 use fir::math::iomega;
 
+use crate::blocks::BlockBasis;
+use crate::diagonalization::GroundSubspace;
 use crate::error::Error;
 use crate::hilbert::{Charge, Sector, Space};
 use crate::impurity::input::ImpurityInput;
 use crate::impurity::output::ImpurityOutput;
 use crate::impurity::problem::ImpurityProblem;
 use crate::impurity::solver::ImpuritySolver;
-use crate::krylov::LanczosBasis;
+use crate::krylov::{EigensolverOpts, LanczosBasis};
 use crate::operators::{Elem, Expr};
 
 use crate::assembly::apply_elem;
-use crate::diagonalization::ground_level;
-use crate::impurity::neighbour_sectors::{neighbour, spin};
-use crate::impurity::output::output;
+use crate::diagonalization::diagonalize_lowest;
+use crate::impurity::neighbour::{mode_spin, neighbour};
+use crate::impurity::output::complete;
 use crate::impurity::problem::impurity_problem;
 use crate::impurity::starts::operator_start;
+
+/// The residual asked of every state of the ground level.
+const GROUND_TOL: f64 = 1e-12;
 
 /// The zero-temperature solver by Lanczos continued fractions: the
 /// ground level of the ensemble of the input, its states at an equal
@@ -49,7 +54,7 @@ pub struct GroundStateSolver {
 impl GroundStateSolver {
     /// The default settings: `400` steps and search iterations, a
     /// degeneracy of `1e-9`.
-    pub fn new() -> GroundStateSolver {
+    pub fn new() -> Self {
         GroundStateSolver {
             steps: 400,
             search: 400,
@@ -92,11 +97,15 @@ impl ImpuritySolver for GroundStateSolver {
                 "GroundStateSolver: the ensemble has no state".to_owned(),
             ));
         }
-        let (energy, states) = ground_level(
-            &csr(&space, &hamiltonian, &ensemble)?,
+        let level = ground_level(
+            &space,
+            &hamiltonian,
+            &ensemble,
             self.search,
             self.degeneracy,
         )?;
+        let energy = level.energy;
+        let states: Vec<Vec<Complex>> = level.states.into_iter().map(|(_, state)| state).collect();
         let orbitals = input.modes.len();
         let count = input.delta_iw.len();
         let mut occupations = vec![0.0; orbitals];
@@ -125,7 +134,7 @@ impl ImpuritySolver for GroundStateSolver {
             // the sparse Hamiltonians of the neighbouring ensembles
             let mut blocks: Vec<(Vec<Charge>, Csr)> = Vec::new();
             for (b, &mode_b) in input.modes.iter().enumerate() {
-                let spin_b = spin(&space, mode_b)?;
+                let spin_b = mode_spin(&space, mode_b)?;
                 for add in [true, false] {
                     let Some(charges) = neighbour(input.ensemble, spin_b, add) else {
                         continue;
@@ -208,8 +217,42 @@ impl ImpuritySolver for GroundStateSolver {
                 *matrix = matrix.scaled(share);
             }
         }
-        output(input, bath, g, ret, None, || Ok(occupations))
+        complete(input, bath, g, ret, None, || Ok(occupations))
     }
+}
+
+/// The ground level of the `hamiltonian` on the `ensemble`: the lowest
+/// eigenpairs of the sector as one block by `diagonalize_lowest`, the
+/// partners of a degenerate level from `PartialSpectrum::ground_level`.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` when a term leaves the sector: the
+/// sector is not conserved, and the errors of both searches.
+fn ground_level(
+    space: &Space,
+    hamiltonian: &Expr,
+    ensemble: &Sector,
+    search: usize,
+    degeneracy: f64,
+) -> Result<GroundSubspace, Error> {
+    let block = BlockBasis::Fock(ensemble.clone());
+    diagonalize_lowest(
+        hamiltonian,
+        space,
+        std::slice::from_ref(&block),
+        &EigensolverOpts {
+            max_basis: search,
+            tolerance: GROUND_TOL,
+            ..EigensolverOpts::default()
+        },
+    )
+    .and_then(|spectrum| spectrum.ground_level(hamiltonian, degeneracy))
+    .map_err(|error| match error {
+        Error::InvalidInput(message) => Error::InvalidInput(format!(
+            "GroundStateSolver: the ensemble is not conserved by the Hamiltonian: {message}"
+        )),
+        other => other,
+    })
 }
 
 /// The sparse Hamiltonian on the `sector`.

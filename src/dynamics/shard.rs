@@ -1,14 +1,14 @@
 //
-// Project : RustED
+// Project : RustED (风荷)
 // File    : src/dynamics/shard.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the manifest and sampled spectra of a thermal shard
 //
 
 use fir::parallel::Shard;
 
 use crate::blocks::BlockBasis;
-use crate::dynamics::DynamicsTerminator;
-use crate::dynamics::sample::IndexedSpectrum;
+use crate::dynamics::reduction::IndexedSpectrum;
 use crate::lineshape::Broadening;
 
 /// One shard of `dynamics_thermal_part`, with the sampling and spectral
@@ -24,7 +24,6 @@ pub struct DynamicsPart {
     pub(super) krylov: usize,
     pub(super) budget: usize,
     pub(super) broadening: Broadening,
-    pub(super) terminator: DynamicsTerminator,
     pub(super) blocks: Vec<BlockManifest>,
     pub(super) samples: Vec<IndexedSpectrum>,
 }

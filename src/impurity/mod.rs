@@ -10,32 +10,29 @@
 mod bath;
 mod dispatch;
 mod dyson;
-mod full_spectrum;
 mod ground;
 mod input;
-mod low_energy;
-mod neighbour_sectors;
+mod low;
+mod neighbour;
 mod output;
 mod problem;
-mod resolvent_green;
+mod resolvent;
 mod solver;
-mod spectral_matrix;
+mod spectral;
+mod spectrum;
 mod starts;
 
 pub use bath::ImpurityBath;
 pub use dispatch::SolverMode;
-pub use full_spectrum::FullSpectrumSolver;
 pub use ground::GroundStateSolver;
 pub use input::{BathMethod, ImpurityInput};
-pub use low_energy::LowEnergySolver;
+pub use low::LowEnergySolver;
 pub use output::{ImpurityOutput, LowEnergyReport};
 pub use problem::ImpurityProblem;
 pub use solver::ImpuritySolver;
+pub use spectrum::FullSpectrumSolver;
 
 pub use dispatch::solve_impurity;
 pub use problem::impurity_problem;
 
 pub(crate) use output::check_matrices;
-
-#[cfg(test)]
-pub(crate) use dyson::dyson;
