@@ -164,6 +164,8 @@ pub(crate) fn check_matrices(
     Ok(())
 }
 
+/// Check the dimensions and values of both Green's functions of the
+/// output, the Matsubara and the retarded one.
 fn check_green(input: &ImpurityInput, g: &[DenseMat], ret: &[DenseMat]) -> Result<(), Error> {
     let order = input.modes.len();
     check_matrices("impurity solver: G(iw)", g, input.delta_iw.len(), order)?;

@@ -1,6 +1,7 @@
 //
 // Project : RustED (风荷)
 // File    : src/impurity/bath.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the discrete bath coupled to the impurity modes
 //
 
@@ -10,7 +11,6 @@ use fir::linalg::DenseMat;
 use fir::math::iomega;
 
 use crate::bath::{ChainBath, MatrixStarBath};
-use crate::dense::MatrixExt;
 use crate::error::Error;
 use crate::impurity::input::{BathMethod, ImpurityInput};
 
@@ -80,7 +80,6 @@ impl ImpurityBath {
     /// Check every residual before taking the maximum: `f64::max` drops NaNs.
     /// Solver-supplied baths must also be safe to evaluate on the given modes.
     pub(super) fn checked_residual(&self, modes: usize) -> Result<f64, Error> {
-        let valid = |x: f64| x.is_finite() && x >= 0.0;
         match self {
             Self::Chains(chains) => {
                 if chains.len() != modes {
@@ -91,43 +90,11 @@ impl ImpurityBath {
                 }
                 let mut largest = 0.0f64;
                 for chain in chains.iter().flatten() {
-                    if !valid(chain.residual)
-                        || chain.energies.len() != chain.hoppings.len() + 1
-                        || chain.weights.len() != chain.grid.len()
-                        || !chain.total_weight.is_finite()
-                        || chain
-                            .energies
-                            .iter()
-                            .chain(&chain.hoppings)
-                            .chain(&chain.grid)
-                            .chain(&chain.weights)
-                            .any(|x| !x.is_finite())
-                    {
-                        return Err(Error::InvalidInput(
-                            "impurity solver: invalid chain dimensions, values or fit residual"
-                                .to_owned(),
-                        ));
-                    }
-                    largest = largest.max(chain.residual);
+                    largest = largest.max(chain.checked_residual("impurity solver")?);
                 }
                 Ok(largest)
             }
-            Self::MatrixStar(star) => {
-                if !valid(star.residual)
-                    || star.energies.is_empty()
-                    || star.energies.len() != star.weights.len()
-                    || star.energies.iter().any(|x| !x.is_finite())
-                    || star.weights.iter().any(|weight| {
-                        weight.nrows() != modes || weight.ncols() != modes || !weight.is_finite()
-                    })
-                {
-                    return Err(Error::InvalidInput(
-                        "impurity solver: invalid matrix bath dimensions, values or fit residual"
-                            .to_owned(),
-                    ));
-                }
-                Ok(star.residual)
-            }
+            Self::MatrixStar(star) => star.checked_residual("impurity solver", modes),
         }
     }
 }

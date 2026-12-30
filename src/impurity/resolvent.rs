@@ -1,5 +1,5 @@
 //
-// Project : RustED
+// Project : RustED (风荷)
 // File    : src/impurity/resolvent.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : impurity Green's functions from the resolvents of kept states

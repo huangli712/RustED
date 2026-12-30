@@ -254,7 +254,6 @@ impl Space {
     }
 }
 
-/// Occupation of `slot` in `state`.
 /// Require that no factor is named twice before an operator is built
 /// on a list of factors.
 pub(crate) fn check_distinct(ids: &[FactorId], caller: &str) -> Result<(), Error> {
@@ -268,6 +267,7 @@ pub(crate) fn check_distinct(ids: &[FactorId], caller: &str) -> Result<(), Error
     Ok(())
 }
 
+/// Occupation of `slot` in `state`.
 pub(crate) fn occupation(space: &Space, slot: usize, state: State) -> usize {
     let mask = (1u128 << space.width(slot)) - 1;
     ((state >> space.offset(slot)) & mask) as usize
