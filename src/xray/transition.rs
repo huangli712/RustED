@@ -213,10 +213,10 @@ mod tests {
     use crate::atomic::{angular_momentum, crystal_field, gaunt, real_order, spin_orbit};
     use crate::dense::with_spin;
     use crate::diagonalization::diagonalize;
-    use crate::spectral::collect;
     use crate::testing::{adjoint, ion, product};
     use crate::xray::angular::absorption;
     use crate::xray::geometry::complex;
+    use crate::xray::lines::thermal_lines;
     use crate::xray::operators::{incoming_operators, outgoing_channels, outgoing_operators};
     use crate::xray::{rixs, spectroscopy_sectors, xas};
 
@@ -1527,8 +1527,8 @@ mod tests {
             None,
         )
         .expect("operators")[0];
-        let lines = collect(&small_initial, &small_hole, d, 0.0, 0.0).expect("the lines");
-        let mut positions: Vec<f64> = lines.iter().map(|&(position, _)| position).collect();
+        let lines = thermal_lines(&small_initial, &small_hole, d, 0.0, 0.0).expect("the lines");
+        let mut positions: Vec<f64> = lines.iter().map(|line| line.position).collect();
         positions.sort_by(f64::total_cmp);
         positions.dedup_by(|a, b| (*a - *b).abs() <= 1e-9);
         assert_eq!(positions.len(), 2, "{positions:?}");

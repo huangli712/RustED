@@ -15,7 +15,7 @@ use crate::thermal::ThermalState;
 use crate::xray::{SpectralCurve, TransientState};
 
 use crate::lineshape::profile;
-use crate::spectral::collect;
+use crate::xray::lines::{broaden, thermal_lines};
 use crate::xray::transient::coherence;
 use crate::xray::validation::{check_common, check_grid};
 
@@ -73,7 +73,7 @@ pub fn xps(
     // the lines of every channel: the channels add incoherently
     let mut lines = Vec::new();
     for core in cores {
-        lines.extend(collect(
+        lines.extend(thermal_lines(
             initial,
             final_spectrum,
             core,
@@ -81,18 +81,7 @@ pub fn xps(
             opts.cutoff,
         )?);
     }
-    let intensity = opts
-        .omega
-        .iter()
-        .map(|&omega| {
-            lines
-                .iter()
-                .map(|&(position, intensity)| {
-                    intensity * profile(opts.broadening, omega - position)
-                })
-                .sum()
-        })
-        .collect();
+    let intensity = broaden(&opts.omega, &lines, |_| opts.broadening);
     Ok(SpectralCurve {
         omega: opts.omega.clone(),
         intensity,
@@ -227,9 +216,8 @@ mod tests {
     use crate::diagonalization::diagonalize;
     use crate::lineshape::profile;
     use crate::models::hubbard_lattice;
-    use crate::operators::coulomb_expr;
-    use crate::spectral::collect;
     use crate::testing::{entry, list, table};
+    use crate::xray::lines::thermal_lines;
 
     /// The reference of `ref_xps.py`.
     const REFERENCE: &str = include_str!("../../tests/fixtures/xps.toml");
@@ -308,7 +296,7 @@ mod tests {
                     .collect(),
             )
         };
-        let h = coulomb_expr(
+        let h = Expr::from_coulomb(
             &space,
             &CoulombTensor::from_slater(&shells).expect("tensor"),
             &ids,
@@ -401,7 +389,12 @@ mod tests {
     ) -> Vec<(f64, f64)> {
         let mut found = Vec::new();
         for core in cores {
-            found.extend(collect(initial, last, core, edge, 0.0).expect("collect"));
+            found.extend(
+                thermal_lines(initial, last, core, edge, 0.0)
+                    .expect("the lines")
+                    .into_iter()
+                    .map(|line| (line.position, line.intensity)),
+            );
         }
         found
     }

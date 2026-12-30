@@ -9,9 +9,10 @@ use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::operators::Expr;
 use crate::thermal::ThermalState;
+use crate::xray::lines::Line;
 use crate::xray::{SpectralCurve, XasOpts};
 
-use crate::spectral::{broaden, collect};
+use crate::xray::lines::{broaden, thermal_lines};
 use crate::xray::xas::check;
 
 /// The cumulative Franck-Condon weight at which the copies of a line
@@ -116,21 +117,24 @@ pub fn xas_vibronic(
         ));
     }
     // the electronic lines, and the relaxation of the oscillator
-    let electronic = collect(initial, hole, d, opts.edge, opts.cutoff)?;
+    let electronic = thermal_lines(initial, hole, d, opts.edge, opts.cutoff)?;
     let shift = phonon.coupling * phonon.coupling / phonon.omega0;
     let factors = copies(g, phonon.n_max)?;
     let mut lines = Vec::new();
-    for &(position, weight) in &electronic {
+    for line in &electronic {
         for (n, &factor) in factors.iter().enumerate() {
             if factor == 0.0 {
                 continue;
             }
-            let at = position - shift + n as f64 * phonon.omega0;
-            let shape = opts.width.at(opts.broadening, at);
-            lines.push((at, weight * factor, shape));
+            lines.push(Line {
+                position: line.position - shift + n as f64 * phonon.omega0,
+                intensity: line.intensity * factor,
+            });
         }
     }
-    let intensity = broaden(&opts.omega, &lines);
+    let intensity = broaden(&opts.omega, &lines, |line| {
+        opts.width.at(opts.broadening, line.position)
+    });
     Ok(SpectralCurve {
         omega: opts.omega.clone(),
         intensity,
@@ -183,8 +187,8 @@ mod tests {
     use crate::atomic::spin_orbit;
     use crate::diagonalization::diagonalize;
     use crate::lineshape::profile;
-    use crate::operators::coulomb_expr;
     use crate::testing::number_operator;
+    use crate::xray::lines::thermal_lines;
     use crate::xray::xas;
 
     /// The inverse temperature: the phonon of the tests, of the
@@ -249,7 +253,7 @@ mod tests {
             }],
             pairs: vec![],
         };
-        let h = coulomb_expr(
+        let h = Expr::from_coulomb(
             space,
             &CoulombTensor::from_slater(&shells).expect("tensor"),
             &ids,
@@ -546,7 +550,8 @@ mod tests {
         let found = xas_vibronic(&initial, &hole, &d, &phonon, &opts).expect("the series");
         // the electronic lines, every copy under the shape of the table
         // at its own position
-        let electronic = collect(&initial, &hole, &d, opts.edge, opts.cutoff).expect("collect");
+        let electronic =
+            thermal_lines(&initial, &hole, &d, opts.edge, opts.cutoff).expect("the lines");
         let shift = m * m / OMEGA0;
         let factors = franck_condon(0.4, 7).expect("factors");
         let expected: Vec<f64> = opts
@@ -555,9 +560,12 @@ mod tests {
             .map(|&omega| {
                 electronic
                     .iter()
-                    .flat_map(|&(position, weight)| {
+                    .flat_map(|line| {
                         factors.iter().enumerate().map(move |(n, &factor)| {
-                            (position - shift + n as f64 * OMEGA0, weight * factor)
+                            (
+                                line.position - shift + n as f64 * OMEGA0,
+                                line.intensity * factor,
+                            )
                         })
                     })
                     .map(|(at, weight)| {

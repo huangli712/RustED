@@ -26,7 +26,7 @@ use crate::xray::transient::TransientState;
 
 use crate::blocks::check_blocks;
 use crate::lineshape::profile;
-use crate::spectral::{broaden, collect};
+use crate::xray::lines::{broaden, thermal_lines};
 use crate::xray::transient::coherence;
 use crate::xray::validation::{check_common, check_grid};
 
@@ -103,14 +103,12 @@ pub fn xas(
                 .to_owned(),
         ));
     }
-    // the lines: their position on the photon energy axis, their
-    // integrated intensity and their line shape
-    let mut lines = Vec::new();
-    for &(position, intensity) in &collect(initial, hole, d, opts.edge, opts.cutoff)? {
-        let shape = opts.width.at(opts.broadening, position);
-        lines.push((position, intensity, shape));
-    }
-    let intensity = broaden(&opts.omega, &lines);
+    // the lines: their position on the photon energy axis and their
+    // integrated intensity; the line shape is the one of their position
+    let lines = thermal_lines(initial, hole, d, opts.edge, opts.cutoff)?;
+    let intensity = broaden(&opts.omega, &lines, |line| {
+        opts.width.at(opts.broadening, line.position)
+    });
     Ok(SpectralCurve {
         omega: opts.omega.clone(),
         intensity,
@@ -315,7 +313,6 @@ mod tests {
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
     use crate::lineshape::profile;
-    use crate::operators::coulomb_expr;
     use crate::testing::{
         absorption, agree_within_peak, blocks, coherent_levels, diagonal, excitation, fermions,
         number_operator, pair, random, slices_agree,
@@ -343,7 +340,7 @@ mod tests {
             }],
             pairs: vec![],
         };
-        let coulomb = coulomb_expr(
+        let coulomb = Expr::from_coulomb(
             &space,
             &CoulombTensor::from_slater(&shells).expect("tensor"),
             &valence,
@@ -632,26 +629,36 @@ mod tests {
 
         for (edge, cutoff, pairs) in [(1.3, 0.0, 2usize), (-0.6, 0.5 * (empty + occupied), 1)] {
             // the lines in the order of the collector
-            let found = collect(&initial, &second, &d, edge, cutoff).expect("collect");
+            let found = thermal_lines(&initial, &second, &d, edge, cutoff).expect("the lines");
             let mut sorted = found.clone();
-            sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
+            sorted.sort_by(|a, b| a.position.total_cmp(&b.position));
             assert_eq!(sorted.len(), 2 * pairs, "edge {edge}, cutoff {cutoff}");
             // the lines of the singly occupied valence orbital, the
             // higher ones; the cutoff leaves out the pair of the empty one
             let (low, high) = (edge + 5.0 - mu, edge + 5.0 - mu + u);
-            for (position, weight) in &sorted[2 * (pairs - 1)..] {
+            for line in &sorted[2 * (pairs - 1)..] {
                 assert!(
-                    (position - high).abs() <= 1e-14,
-                    "{position} against {high}"
+                    (line.position - high).abs() <= 1e-14,
+                    "{} against {high}",
+                    line.position
                 );
                 assert!(
-                    (weight - occupied).abs() <= 1e-12,
-                    "{weight} against {occupied}"
+                    (line.intensity - occupied).abs() <= 1e-12,
+                    "{} against {occupied}",
+                    line.intensity
                 );
             }
-            for (position, weight) in &sorted[..2 * (pairs - 1)] {
-                assert!((position - low).abs() <= 1e-14, "{position} against {low}");
-                assert!((weight - empty).abs() <= 1e-12, "{weight} against {empty}");
+            for line in &sorted[..2 * (pairs - 1)] {
+                assert!(
+                    (line.position - low).abs() <= 1e-14,
+                    "{} against {low}",
+                    line.position
+                );
+                assert!(
+                    (line.intensity - empty).abs() <= 1e-12,
+                    "{} against {empty}",
+                    line.intensity
+                );
             }
             // the spectrum is the sum of the lines under the line shape
             let opts = XasOpts {
@@ -668,8 +675,8 @@ mod tests {
                 .map(|&w| {
                     found
                         .iter()
-                        .map(|&(position, weight)| {
-                            weight * profile(Broadening::Lorentzian(0.2), w - position)
+                        .map(|line| {
+                            line.intensity * profile(Broadening::Lorentzian(0.2), w - line.position)
                         })
                         .sum()
                 })
