@@ -702,7 +702,7 @@ mod tests {
     /// The same on the imaginary time: the Wick part of a free system is
     /// its two-particle function, the connected part vanishes at every
     /// triple of distinct times, whichever ordering; the Wick part itself
-    /// does not vanish, and a time outside `[0, beta)` is rejected.
+    /// does not vanish, and a time outside `[0, beta)` is refused.
     #[test]
     fn the_connected_part_of_a_free_system_vanishes_in_time() {
         let beta = 5.0;
@@ -750,7 +750,7 @@ mod tests {
     /// small, a connected two-particle function is not built or
     /// evaluated.
     #[test]
-    fn invalid_requests_are_rejected() {
+    fn invalid_requests_are_refused() {
         let (space, h) = hubbard(1, 0.0, 1.3, 0.5);
         let state = thermal(&h, &space, 7.0);
         let found = connected_two_particle(&state, &ConnectedTwoParticleOpts::default());
@@ -785,7 +785,7 @@ mod tests {
     /// function and the single-particle functions of the Wick part alike.
     /// A cutoff of zero changes nothing.
     #[test]
-    fn masked_states_in_the_connected_part() {
+    fn a_masked_state_is_no_origin_of_the_chains_of_the_connected_part() {
         let (u, mu, beta, cutoff) = (2.3, 0.7, 6.5, 0.01);
         let (space, h) = hubbard(1, 0.0, u, mu);
         let state = thermal(&h, &space, beta);

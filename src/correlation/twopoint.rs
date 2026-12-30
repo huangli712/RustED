@@ -812,9 +812,9 @@ mod tests {
 
     /// No channel, a mode outside the space, a mode that is not
     /// fermionic, an unknown channel and a time outside `[0, beta)` or
-    /// equal to another one are rejected.
+    /// equal to another one are refused.
     #[test]
-    fn invalid_requests_are_rejected() {
+    fn invalid_requests_are_refused() {
         let atom = hubbard_chain(1, 0.0, 1.3, 0.5).expect("chain");
         let (up, down) = (atom.mode(0, Spin::Up), atom.mode(0, Spin::Down));
         let state = thermal(&atom.hamiltonian, &atom.space, 4.0);
@@ -926,7 +926,7 @@ mod tests {
     /// element of the time-ordered product on a masked state, and a
     /// cutoff of zero changes nothing.
     #[test]
-    fn masked_states_in_the_pair_correlation() {
+    fn a_masked_state_is_no_origin_of_the_chains_of_the_pair_correlation() {
         let (beta, cutoff) = (5.0, 0.05);
         let (space, h, state, cut, channels) = truncated();
         let plain = state.clone().truncate(0.0).expect("zero").state;

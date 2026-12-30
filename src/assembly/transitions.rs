@@ -207,7 +207,7 @@ mod tests {
     use crate::budget::DENSE_BUDGET;
 
     use crate::assembly::apply_term;
-    use crate::budget::dense;
+    use crate::budget::dense_bytes;
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
     use crate::symmetry::connected_components;
@@ -245,7 +245,7 @@ mod tests {
     /// Hermitian, holds the non-zeros counted by hand, and its memory
     /// is the entries plus the row pointers.
     #[test]
-    fn csr_of_a_large_sector() {
+    fn the_sparse_matrix_of_the_half_filled_10_site_hubbard_chain_comes_from_the_transition_table_alone() {
         let model = hubbard_chain(10, 1.0, 4.0, 0.0).expect("model");
         let sector =
             Sector::new(&model.space, &[Charge::NUp(5), Charge::NDown(5)]).expect("sector");
@@ -284,7 +284,7 @@ mod tests {
             csr.bytes(),
             expected * (size_of::<usize>() + size_of::<Complex>()) + (dim + 1) * size_of::<usize>()
         );
-        assert!(dense(dim, dim, 1) > DENSE_BUDGET);
+        assert!(dense_bytes(dim, dim, 1) > DENSE_BUDGET);
 
         // one product: the image of a basis vector is its column
         let mut e = vec![Complex::ZERO; dim];
@@ -296,9 +296,9 @@ mod tests {
     }
 
     /// Misapplied operators, non-finite coefficients and sectors that
-    /// do not match the operator are rejected.
+    /// do not match the operator are refused.
     #[test]
-    fn rejects_invalid_inputs() {
+    fn misapplied_operators_and_non_finite_coefficients_are_refused() {
         let space = Space::new(vec![
             Factor::Fermion {
                 site: 0,
@@ -334,7 +334,7 @@ mod tests {
     /// Terms whose applications cancel, or whose coefficient vanishes at
     /// the time, map nothing outside the target sector: `c^dag - c^dag`
     /// and `t c^dag c^dag` at `t = 0` have an empty table on the vacuum,
-    /// while a surviving sum is still rejected.
+    /// while a surviving sum is still refused.
     #[test]
     fn vanishing_terms_map_nothing_outside() {
         let (space, ids) = fermions(2);
@@ -486,7 +486,7 @@ mod tests {
 
     /// Equal state bits in a different space do not describe this block.
     #[test]
-    fn transitions_and_leaks_reject_foreign_sectors() {
+    fn transitions_and_leaks_refuse_foreign_sectors() {
         let (space, _) = fermions(1);
         let spin = Space::new(vec![Factor::Spin { site: 0, s2: 1 }]).expect("space");
         let local = Sector::new(&space, &[]).expect("local sector");
@@ -552,7 +552,7 @@ mod tests {
     /// terms of `c_0^dag - c_0^dag n_1` both map `10` onto `11`, and
     /// the terms of all the operators are summed together, the rounding
     /// carried along. An operator that does not fit the space is
-    /// rejected.
+    /// refused.
     #[test]
     fn leaking_counts_what_survives_the_sum() {
         let space = modes(2).0;

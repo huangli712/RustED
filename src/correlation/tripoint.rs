@@ -418,9 +418,9 @@ mod tests {
     }
 
     /// A mode outside the space, a boson and a budget too small are
-    /// rejected.
+    /// refused.
     #[test]
-    fn invalid_requests_are_rejected() {
+    fn invalid_requests_are_refused() {
         let beta = 7.0;
         let state = atom_state(1.3, 0.5, beta);
         let outside = (

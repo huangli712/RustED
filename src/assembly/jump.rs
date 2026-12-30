@@ -166,7 +166,7 @@ impl<'a, 'c> JumpSearch<'a, 'c> {
     /// Returns `Error::InvalidInput` when the Fock block the operator
     /// maps the block into is not among the `blocks`, and the errors of
     /// the operator on the block and of the transition table.
-    fn fock(&self) -> Result<Option<BlockTransition<'a>>, Error> {
+    fn fock_jump(&self) -> Result<Option<BlockTransition<'a>>, Error> {
         let basis = &self.blocks[self.source];
         let sector = basis.sector();
         let (state, count, terms) = match landing(self.space, sector, self.expr, self.peak)? {
@@ -262,7 +262,7 @@ impl<'a, 'c> JumpSearch<'a, 'c> {
     /// or outside the target blocks, or belongs to more than one block,
     /// and `Error::CapacityExceeded` when the terms, the columns or the
     /// entries do not fit the allowances.
-    fn covered(&self) -> Result<BlockTransition<'a>, Error> {
+    fn covered_jump(&self) -> Result<BlockTransition<'a>, Error> {
         let basis = &self.blocks[self.source];
         let width = basis.len();
         // Scan only the support of each source column. Terms taking different
@@ -397,11 +397,11 @@ pub(crate) fn jump_of<'a>(
         resident,
     };
     if matches!(blocks[source], BlockBasis::Fock(_))
-        && let Some(jump) = jump.fock()?
+        && let Some(jump) = jump.fock_jump()?
     {
         return Ok(jump);
     }
-    jump.covered()
+    jump.covered_jump()
 }
 
 /// Where the image of the Fock `sector` under `expr` lands, from the
@@ -561,7 +561,7 @@ mod tests {
     }
 
     #[test]
-    fn an_oversized_fock_jump_is_refused_before_building_the_table() {
+    fn an_oversized_fock_jump_is_refused_by_either_short_allowance_and_fits_with_ample_ones() {
         let (space, modes) = crate::testing::modes(8);
         let blocks = crate::testing::fock_blocks(&space);
         let op = Expr::new(Complex::ONE, vec![Elem::Create(modes[0])]);
@@ -628,7 +628,7 @@ mod tests {
     }
 
     #[test]
-    fn a_split_image_is_rejected_before_a_target_is_reported() {
+    fn a_split_image_is_refused_before_a_target_is_reported() {
         let space = Space::new(vec![Factor::Spin { site: 0, s2: 2 }]).expect("spin one");
         let parent = Sector::new(&space, &[]).expect("sector");
         let blocks = [

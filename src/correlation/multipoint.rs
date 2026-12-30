@@ -16,7 +16,7 @@ use crate::thermal::ThermalState;
 
 use crate::budget::DENSE_BUDGET;
 
-use crate::budget::{dense, ensure};
+use crate::budget::{dense_bytes, ensure};
 use crate::correlation::chains::{orderings, sign};
 use crate::operators::oddness;
 
@@ -307,7 +307,7 @@ impl MultiTime {
         // the budget: a complex number per point of the grid, a number
         // that overflows a `usize` or the budget alike
         let points = axis.len().checked_pow(self.k as u32).unwrap_or(usize::MAX);
-        ensure(dense(points, 1, 1), DENSE_BUDGET)?;
+        ensure(dense_bytes(points, 1, 1), DENSE_BUDGET)?;
         let mut out = vec![Complex::new(f64::NAN, f64::NAN); points];
         let mut indices = vec![0usize; self.k];
         for found in 0..self.orderings.len() {
@@ -418,7 +418,7 @@ mod tests {
 
     /// A finite positive beta is not enough if the frequency overflows.
     #[test]
-    fn both_statistics_reject_overflowing_frequencies() {
+    fn both_statistics_refuse_overflowing_frequencies() {
         let (space, h) = hubbard(1, 0.0, 1.0, 0.5);
         let state = thermal(&h, &space, f64::MIN_POSITIVE);
         for ops in [[c(0), cd(0)], [n(0), n(0)]] {
@@ -964,9 +964,9 @@ mod tests {
         );
     }
 
-    /// Invalid requests are rejected.
+    /// Invalid requests are refused.
     #[test]
-    fn invalid_requests_are_rejected() {
+    fn invalid_requests_are_refused() {
         let beta = 5.0;
         let (space, h) = hubbard(2, 1.0, 4.0, 0.7);
         let state = thermal(&h, &space, beta);
@@ -1092,7 +1092,7 @@ mod tests {
     /// ones, odd ones that are no single ladder operator, a sum of odd
     /// ones, and a sign only when two odd ones trade their times; the
     /// operator at the time zero may mix the parities. An operator at a
-    /// time with terms of both parities is rejected.
+    /// time with terms of both parities is refused.
     #[test]
     fn operators_of_either_parity_follow_their_definition() {
         let beta = 6.0;

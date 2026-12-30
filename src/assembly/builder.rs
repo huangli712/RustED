@@ -438,7 +438,7 @@ mod tests {
 
     /// With ample allowances the transition table is built.
     #[test]
-    fn the_table_is_built_before_any_scan_when_its_bounds_fit() {
+    fn with_ample_allowances_the_transition_table_is_built() {
         let (space, h) = hubbard(4, 1.0, 4.0, 2.0);
         let sector = sector_of_two(&space);
         let action =

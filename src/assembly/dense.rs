@@ -24,7 +24,7 @@ use crate::dense::HERMITICITY_TOLERANCE;
 use crate::assembly::apply_term;
 use crate::assembly::merge::merge;
 use crate::blocks::{check_block, check_sector};
-use crate::budget::{dense, ensure};
+use crate::budget::{dense_bytes, ensure};
 use crate::dense::hermiticity;
 use crate::hilbert::occupation;
 
@@ -44,7 +44,7 @@ impl Expr {
         t: f64,
     ) -> Result<DenseMat, Error> {
         let table = self.transitions(space, from, to, t)?;
-        ensure(dense(to.len(), from.len(), 1), DENSE_BUDGET)?;
+        ensure(dense_bytes(to.len(), from.len(), 1), DENSE_BUDGET)?;
         Ok(table.to_dense(to.len(), from.len()))
     }
 
@@ -79,7 +79,7 @@ impl Expr {
             (Some(left), right) => {
                 let cols = from.sector().len();
                 let table = self.transitions(space, from.sector(), to.sector(), t)?;
-                ensure(dense(left.ncols(), cols, 1), DENSE_BUDGET)?;
+                ensure(dense_bytes(left.ncols(), cols, 1), DENSE_BUDGET)?;
                 let block = left_of_table(&table, left, cols);
                 Ok(match right {
                     Some(right) => block.matmul(right),
@@ -90,7 +90,7 @@ impl Expr {
             (None, Some(right)) => {
                 let rows = to.sector().len();
                 let table = self.transitions(space, from.sector(), to.sector(), t)?;
-                ensure(dense(rows, right.ncols(), 1), DENSE_BUDGET)?;
+                ensure(dense_bytes(rows, right.ncols(), 1), DENSE_BUDGET)?;
                 let mut block = DenseMat::zeros_shape(rows, right.ncols());
                 for entry in table.entries() {
                     for k in 0..right.ncols() {
@@ -151,13 +151,13 @@ impl Expr {
         let mut terms = Vec::new();
         let mut entries = Vec::new();
         for (j, &col) in sector.states().iter().enumerate() {
-            let pin = pin(space, col);
+            let pin = occupation_projector(space, col);
             for (i, &row) in sector.states().iter().enumerate() {
                 let value = a.get(i, j);
                 if value == Complex::ZERO {
                     continue;
                 }
-                let mut ops = steps(space, col, row);
+                let mut ops = steps_between(space, col, row);
                 ops.extend(pin.iter().copied());
                 let (target, amplitude) = match apply_term(space, col, &ops) {
                     Some(hit) => hit,
@@ -208,7 +208,7 @@ fn left_of_table(table: &TransitionTable, transform: &DenseMat, cols: usize) -> 
 }
 /// The operators mapping `col` onto `row`: one creation, annihilation
 /// or spin step per unit of occupation difference of every factor.
-fn steps(space: &Space, col: State, row: State) -> Vec<Elem> {
+fn steps_between(space: &Space, col: State, row: State) -> Vec<Elem> {
     let mut ops = Vec::new();
     for slot in 0..space.n_factors() {
         let (from, to) = (occupation(space, slot, col), occupation(space, slot, row));
@@ -236,7 +236,7 @@ fn steps(space: &Space, col: State, row: State) -> Vec<Elem> {
 }
 
 /// The projector onto the occupations of `state`.
-fn pin(space: &Space, state: State) -> Vec<Elem> {
+fn occupation_projector(space: &Space, state: State) -> Vec<Elem> {
     (0..space.n_factors())
         .map(|slot| Elem::Project(space.storage_order()[slot], occupation(space, slot, state)))
         .collect()
@@ -346,7 +346,7 @@ mod tests {
 
     /// `{c_a, c^dag_b} = delta_ab` on every state of every sector.
     #[test]
-    fn canonical_anticommutation_relations() {
+    fn the_anticommutators_are_the_kronecker_symbols_on_every_state_of_every_sector() {
         let (space, ids) = fermions(4);
         let n = ids.len();
         for k in 0..=n {
@@ -378,7 +378,7 @@ mod tests {
     /// A truncated boson keeps `[b, b^dag] = 1 - (n_max + 1) P_{n_max}`
     /// and `b^dag b = n`.
     #[test]
-    fn boson_boundary() {
+    fn a_truncated_boson_keeps_its_commutator_and_b_dagger_b_equals_n() {
         let space = Space::new(vec![Factor::Boson {
             site: 0,
             orbital: 0,
@@ -417,7 +417,7 @@ mod tests {
     /// Spin operators satisfy `[S^+, S^-] = 2 S^z` and
     /// `S^+ S^- + S^z (S^z - 1) = S(S + 1)` for every spin up to 3.
     #[test]
-    fn spin_algebra() {
+    fn the_spin_operators_obey_the_su_2_algebra_for_every_spin_up_to_3() {
         for s2 in 1..=6 {
             let space = Space::new(vec![Factor::Spin { site: 0, s2 }]).expect("Space::new");
             let all = Sector::new(&space, &[]).expect("sector");
@@ -450,7 +450,7 @@ mod tests {
     /// Hermitian pair with time-dependent coefficients assembles to a
     /// Hermitian block.
     #[test]
-    fn dense_blocks_and_hermitian_pairs() {
+    fn the_dense_block_of_a_table_equals_the_assembled_block_and_a_hermitian_pair_assembles_to_a_hermitian_block() {
         let (space, ids) = fermions(4);
         let sector = sector(&space, 2);
         let term = Term {
@@ -480,7 +480,7 @@ mod tests {
     /// Projected blocks are `T_to^dag O T_from`; the identity transform
     /// reproduces the Fock block.
     #[test]
-    fn projected_blocks() {
+    fn a_projected_block_is_t_dagger_o_t_and_the_identity_transform_reproduces_the_fock_block() {
         let space = Space::new(vec![
             Factor::Fermion {
                 site: 0,
@@ -555,7 +555,7 @@ mod tests {
     /// and spin factors and elements across particle number and spin,
     /// round-trip through an operator expression.
     #[test]
-    fn round_trips_dense_blocks() {
+    fn random_hermitian_blocks_round_trip_through_an_operator_expression() {
         let mut rng = Xorshift64::new(11);
         let (space, _) = fermions(4);
         let n2 = Sector::new(&space, &[Charge::NFermion(2)]).expect("sector");
@@ -595,7 +595,7 @@ mod tests {
     /// The imported expression returns its precomputed table, scans
     /// again on another sector, and loses the cache when combined.
     #[test]
-    fn cached_table_contract() {
+    fn an_imported_expression_returns_its_precomputed_table_and_loses_it_when_combined() {
         let mut rng = Xorshift64::new(5);
         let (space, ids) = fermions(4);
         let n2 = Sector::new(&space, &[Charge::NFermion(2)]).expect("sector");
@@ -630,9 +630,9 @@ mod tests {
     }
 
     /// Wrong shapes, non-finite elements and non-Hermitian blocks are
-    /// rejected.
+    /// refused.
     #[test]
-    fn rejects_bad_blocks() {
+    fn wrong_shapes_non_finite_elements_and_non_hermitian_blocks_are_refused() {
         let mut rng = Xorshift64::new(3);
         let (space, _) = fermions(4);
         let n2 = Sector::new(&space, &[Charge::NFermion(2)]).expect("sector");

@@ -21,7 +21,7 @@ impl OperatorEvolution {
     /// # Errors
     /// Returns `Error::InvalidInput` for an operator out of range.
     pub fn otoc(&self, w: usize, v: usize) -> Result<Vec<Complex>, Error> {
-        (0..=self.nsteps())
+        (0..=self.n_steps())
             .map(|n| self.chain(&[(w, n, true), (v, 0, false), (w, n, false), (v, 0, false)]))
             .collect()
     }

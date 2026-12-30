@@ -334,7 +334,7 @@ pub fn susceptibility(
 /// channel, from the block the first one leads to.
 ///
 /// # Errors
-/// Returns the errors of `Diagonalized::connect` and rejects an
+/// Returns the errors of `Diagonalized::connect` and refuses an
 /// incomplete projection of the intermediate states.
 fn leading_to(
     diag: &Diagonalized,
@@ -667,9 +667,9 @@ mod tests {
     }
 
     /// An operator that leaves the blocks, no pair, an unknown channel
-    /// and a `tau` outside `[0, beta]` are rejected.
+    /// and a `tau` outside `[0, beta]` are refused.
     #[test]
-    fn invalid_requests_are_rejected() {
+    fn invalid_requests_are_refused() {
         let (space, h) = hubbard(1, 0.0, 1.0, 0.5);
         let ids = space.storage_order();
         let beta = 4.0;
@@ -819,7 +819,7 @@ mod tests {
     /// connected part counting the error of the product of the means),
     /// and `chi(i Omega_n)` is the transform of the masked `chi(tau)`.
     #[test]
-    fn masked_states_in_the_susceptibility() {
+    fn a_masked_state_is_no_origin_of_the_bosonic_correlation() {
         let (u, mu, beta, cutoff) = (3.0, 1.5, 20.0, 1e-6);
         let (space, h, up, down) = atom(u, mu);
         let state = thermal(&h, &space, beta);

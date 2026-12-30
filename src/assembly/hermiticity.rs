@@ -232,10 +232,10 @@ mod tests {
         Expr::new(Complex::ONE, vec![elem])
     }
 
-    /// The Hermiticity check rejects unpaired operators and unrelated
+    /// The Hermiticity check refuses unpaired operators and unrelated
     /// time-dependent coefficients, and accepts Hermitian pairs.
     #[test]
-    fn hermiticity_check() {
+    fn unpaired_operators_and_unrelated_time_dependent_coefficients_are_refused_and_hermitian_pairs_pass() {
         let (space, ids) = fermions(4);
         let n2 = sector(&space, 2);
         let bad = one(Elem::Number(ids[0])) + Expr::new(Complex::I, vec![Elem::Number(ids[1])]);

@@ -296,9 +296,9 @@ mod tests {
     }
 
     /// Sites that are not spins, two equal sites and a structure factor
-    /// without one position per site are rejected.
+    /// without one position per site are refused.
     #[test]
-    fn invalid_requests_are_rejected() {
+    fn invalid_requests_are_refused() {
         let space = Space::new(vec![
             Factor::Spin { site: 0, s2: 1 },
             Factor::Fermion {
