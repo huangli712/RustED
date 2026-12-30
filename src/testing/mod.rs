@@ -57,7 +57,7 @@ pub(crate) use states::{
 pub(crate) use close::{
     agree, agree_complex, agree_lowest, agree_real, agree_within, agree_within_peak, assert_lowest,
     assert_vectors_close, close, close_loosely, deviation, distinct, matrices_agree,
-    matrices_close, near, slices_agree, strong, values_close, within_relative,
+    matrices_close, slices_agree, slices_close, strong, values_close, within_relative,
 };
 
 pub(crate) use actions::{action_within, general_action, hermitian_action};

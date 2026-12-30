@@ -26,7 +26,6 @@ use crate::xray::{RixsOpts, SpectralCurve2D};
 
 use crate::dense::eigh;
 use crate::greens::lehmann_single;
-use crate::lineshape::profile;
 use crate::testing::operators::{applied, column, eigen};
 
 /// A random Hermitian matrix with entries in the unit square, real
@@ -208,10 +207,9 @@ pub(crate) fn none(orbitals: usize, count: usize) -> Vec<DenseMat> {
 /// The half width of the Lorentzian `broadening` of the options of a
 /// test.
 pub(crate) fn eta(broadening: Broadening) -> f64 {
-    let Broadening::Lorentzian(eta) = broadening else {
-        panic!("the options of the test broaden Lorentzian")
-    };
-    eta
+    broadening
+        .lorentzian()
+        .expect("the options of the test broaden Lorentzian")
 }
 
 /// The Kramers-Heisenberg sum on dense matrices, independent of the
@@ -267,7 +265,7 @@ pub(crate) fn dense_rixs(
                 }
                 for (j, &ell) in opts.loss.iter().enumerate() {
                     intensity[i][j] +=
-                        w / z * amplitude.abs_sqr() * profile(opts.broadening, ell - loss);
+                        w / z * amplitude.abs_sqr() * opts.broadening.profile(ell - loss);
                 }
             }
         }

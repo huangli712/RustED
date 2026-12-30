@@ -15,7 +15,9 @@ use crate::krylov::{Eigenpairs, Product};
 
 /// Whether two matrices agree entry by entry.
 pub(crate) fn matrices_close(a: &DenseMat, b: &DenseMat, tolerance: f64) -> bool {
-    a.nrows() == b.nrows() && a.ncols() == b.ncols() && near(a.as_slice(), b.as_slice(), tolerance)
+    a.nrows() == b.nrows()
+        && a.ncols() == b.ncols()
+        && slices_close(a.as_slice(), b.as_slice(), tolerance)
 }
 
 /// Whether two lists of matrices agree entry by entry.
@@ -92,7 +94,7 @@ pub(crate) fn within_relative(value: f64, expected: f64, what: &str) {
 
 /// Whether every element of `a` is within `tolerance` of the one of
 /// `b`.
-pub(crate) fn near(a: &[Complex], b: &[Complex], tolerance: f64) -> bool {
+pub(crate) fn slices_close(a: &[Complex], b: &[Complex], tolerance: f64) -> bool {
     is_close_complex_slices(a, b, tolerance, 0.0)
 }
 

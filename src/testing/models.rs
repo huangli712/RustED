@@ -259,7 +259,8 @@ pub(crate) fn ion() -> (Space, Expr, Transition) {
     .expect("coulomb");
     let field = with_spin(&crystal_field(CrystalField::Cubic { ten_dq: 1.5 }).expect("field"));
     let mut h = coulomb
-        + Expr::from_one_body(&space, &valence, &spin_orbit(2, 0.25)).expect("spin orbit")
+        + Expr::from_one_body(&space, &valence, &spin_orbit(2, 0.25).expect("zeta"))
+            .expect("spin orbit")
         + Expr::from_one_body(&space, &valence, &field).expect("field");
     for &c in &core {
         h = h + number_operator(-5.0, c.index());

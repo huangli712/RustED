@@ -17,7 +17,6 @@ use crate::hilbert::{Charge, FactorId, Sector, Space, Spin};
 use crate::models::Model;
 use crate::operators::{Elem, Expr, Term};
 
-use crate::assembly::to_dense;
 use crate::dense::eigh;
 use crate::models::hubbard_chain;
 use crate::operators::hermitian_pair;
@@ -154,11 +153,9 @@ pub(crate) fn eigenvalues(h: &DenseMat) -> Vec<f64> {
 /// The dense block of `expr` on the `sector`, from its transition
 /// table.
 pub(crate) fn dense_block(space: &Space, expr: &Expr, sector: &Sector) -> DenseMat {
-    to_dense(
-        &expr.transitions(space, sector, sector, 0.0).expect("table"),
-        sector.len(),
-        sector.len(),
-    )
+    expr.transitions(space, sector, sector, 0.0)
+        .expect("table")
+        .to_dense(sector.len(), sector.len())
 }
 
 /// The dense block of the `operator` on the sector of the `charges` of
