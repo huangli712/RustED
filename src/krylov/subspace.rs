@@ -1,6 +1,7 @@
 //
-// Project : RustED
+// Project : RustED (风荷)
 // File    : src/krylov/subspace.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the Davidson basis, its images and the projected operator
 //
 
@@ -8,6 +9,8 @@ use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
 use fir::linalg::slice_dotc;
+
+use crate::krylov::ritz::ritz_vector;
 
 /// The vectors `V` of the subspace of the Davidson method with their
 /// images `A V` by the operator and the projection `V^dag A V`, a row and
@@ -82,19 +85,16 @@ impl Subspace {
 
     /// The Ritz vector `V y` of the column `i` of the eigenvectors `y`
     /// of the projection.
-    pub(super) fn combination(&self, y: &DenseMat, i: usize) -> Vec<Complex> {
-        let mut v = vec![Complex::ZERO; self.vectors[0].len()];
-        for (j, basis) in self.vectors.iter().enumerate() {
-            let c = y.get(j, i);
-            for (x, &b) in v.iter_mut().zip(basis) {
-                *x += c * b;
-            }
-        }
-        v
+    pub(super) fn ritz_vector(&self, y: &DenseMat, i: usize) -> Vec<Complex> {
+        ritz_vector(&self.vectors, y, i, self.vectors[0].len())
     }
 
     /// The Ritz vector of the column `i` with its image `(A V) y`.
-    pub(super) fn combinations(&self, y: &DenseMat, i: usize) -> (Vec<Complex>, Vec<Complex>) {
+    pub(super) fn ritz_vector_with_image(
+        &self,
+        y: &DenseMat,
+        i: usize,
+    ) -> (Vec<Complex>, Vec<Complex>) {
         let mut v = vec![Complex::ZERO; self.vectors[0].len()];
         let mut image = vec![Complex::ZERO; self.vectors[0].len()];
         for (j, (basis, av)) in self.vectors.iter().zip(&self.images).enumerate() {
@@ -118,7 +118,7 @@ impl Subspace {
         let mut vectors = Vec::with_capacity(kept);
         let mut images = Vec::with_capacity(kept);
         for i in 0..kept {
-            let (v, image) = self.combinations(y, i);
+            let (v, image) = self.ritz_vector_with_image(y, i);
             vectors.push(v);
             images.push(image);
         }

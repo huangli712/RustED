@@ -69,7 +69,7 @@ pub(super) fn ritz_vector(
 }
 
 /// Residual against the original operator, including the product length check.
-pub(super) fn residual(matvec: &Product, v: &[Complex], theta: f64) -> Result<f64, Error> {
+pub(super) fn true_residual(matvec: &Product, v: &[Complex], theta: f64) -> Result<f64, Error> {
     let hv = image(matvec, v, "lanczos")?;
     Ok(v.iter()
         .zip(&hv)
@@ -99,7 +99,7 @@ pub(super) fn ritz(
     let mut residuals = Vec::with_capacity(n_eigen);
     for (i, &theta) in thetas.iter().take(n_eigen).enumerate() {
         let v = ritz_vector(basis, &y, i, dim);
-        residuals.push(residual(matvec, &v, theta)?);
+        residuals.push(true_residual(matvec, &v, theta)?);
         eigenvalues.push(theta);
         eigenvectors.push(v);
     }

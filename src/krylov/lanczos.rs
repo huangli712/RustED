@@ -19,11 +19,12 @@ use crate::krylov::eigensolver::{EigenMethod, Eigenpairs, EigensolverOpts};
 use crate::krylov::verification::{PassResult, PassStats};
 
 use crate::krylov::eigensolver::{MIN_KRYLOV, SEED};
+use crate::krylov::tridiagonal::{BREAKDOWN, DEFLATED};
 
 use crate::dense::eigh;
 use crate::krylov::admission::{admit, complement, retained, validate};
 use crate::krylov::product::image;
-use crate::krylov::ritz::{eigen_pair_is_exact, projection, residual, ritz, ritz_vector};
+use crate::krylov::ritz::{eigen_pair_is_exact, projection, ritz, ritz_vector, true_residual};
 use crate::krylov::verification::verified;
 use crate::vector::{fresh_unit, orthogonalize, project, scale};
 
@@ -33,14 +34,10 @@ use crate::krylov::verification::note_pass;
 /// Krylov iterations between two convergence checks.
 const CHECK_INTERVAL: usize = 5;
 
-/// A coupling below this many machine epsilons of the scale of the
-/// tridiagonal matrix ends a Krylov block.
-const BREAKDOWN: f64 = 32.0 * f64::EPSILON;
-
 /// The search of one call: the space, the operator, the options and the
 /// deflation, shared by its passes.
 #[derive(Clone, Copy)]
-struct Pass<'a> {
+struct Search<'a> {
     /// Dimension of the space.
     dim: usize,
 
@@ -54,7 +51,7 @@ struct Pass<'a> {
     deflate: &'a [Vec<Complex>],
 }
 
-impl Pass<'_> {
+impl Search<'_> {
     /// Run the pass from the `start` vector: the Lanczos recurrence on
     /// a basis of at most `capacity.m` vectors, a thick restart when the
     /// basis is full and the budget holds it down, until the wanted
@@ -74,7 +71,7 @@ impl Pass<'_> {
         capacity: BasisCapacity,
         session: &mut LanczosSession,
     ) -> Result<Eigenpairs, Error> {
-        let Pass {
+        let Search {
             dim,
             matvec,
             opts,
@@ -92,7 +89,7 @@ impl Pass<'_> {
         let mut couplings: Vec<Complex> = Vec::new();
         let mut v = start;
         if !deflate.is_empty() {
-            if orthogonalize(&mut v, deflate) <= 1e-8 {
+            if orthogonalize(&mut v, deflate) <= DEFLATED {
                 return Err(Error::InvalidInput(
                     "lanczos: the start vector lies in the deflated subspace".to_owned(),
                 ));
@@ -309,7 +306,7 @@ impl Pass<'_> {
                 continue;
             }
             let v = ritz_vector(basis, &y, i, dim);
-            let residual = residual(matvec, &v, theta)?;
+            let residual = true_residual(matvec, &v, theta)?;
             if !eigen_pair_is_exact(&t, &y, i, theta) {
                 return Err(Error::NotConverged {
                     iterations: k,
@@ -446,7 +443,7 @@ where
 {
     validate(dim, opts, "lanczos")?;
     let effective = complement(dim, opts, deflate, "lanczos")?;
-    let search = Pass {
+    let search = Search {
         dim,
         matvec: &matvec,
         opts,
@@ -459,7 +456,7 @@ where
     verified(
         dim,
         opts,
-        |pass_budget, held| admitted(pass_budget, held, dim, opts, effective),
+        |pass_budget, held| capacity(pass_budget, held, dim, opts, effective),
         &mut session,
         |capacity, session| {
             let start = match &opts.start {
@@ -470,11 +467,11 @@ where
                 }
                 None => random_unit_vector(dim, &mut session.rng),
             };
-            pass(&search, start, capacity, session)
+            pass(&search, capacity, start, session)
         },
         |capacity, session| {
             let start = random_unit_vector(dim, &mut session.rng);
-            pass(&search, start, capacity, session)
+            pass(&search, capacity, start, session)
         },
     )
 }
@@ -487,7 +484,7 @@ fn min_basis(n_eigen: usize) -> usize {
 
 /// The largest basis the capacity `cap` holds with its thick restart,
 /// `m + k(m) + 3 <= cap`, zero when none does.
-fn budget_capacity(cap: usize, n_eigen: usize) -> usize {
+fn capacity_with_restart(cap: usize, n_eigen: usize) -> usize {
     let mut m = cap.saturating_sub(3);
     // from `4 * n_eigen + 4` vectors on the restart keeps
     // `2 * n_eigen + 2` of them, below half of the basis
@@ -512,7 +509,7 @@ fn budget_capacity(cap: usize, n_eigen: usize) -> usize {
 /// Returns `Error::CapacityExceeded` when the budget holds neither, the
 /// bytes of the smallest basis a thick-restarting search needs beside
 /// the `held` ones against `opts.budget`, before anything is built.
-fn admitted(
+fn capacity(
     pass_budget: usize,
     held: usize,
     dim: usize,
@@ -527,7 +524,7 @@ fn admitted(
     // the Krylov dimension asked for with the vectors of a convergence
     // check; otherwise the largest basis that fits with its thick restart
     let plain = |m: usize| m.checked_add(n_eigen).and_then(|need| need.checked_add(3));
-    let pressed = |cap: usize| budget_capacity(cap, n_eigen);
+    let pressed = |cap: usize| capacity_with_restart(cap, n_eigen);
     admit(
         pass_budget,
         held,
@@ -543,15 +540,15 @@ fn admitted(
     )
 }
 
-/// One pass of the search from the `start` vector, within the
-/// `capacity`, counted.
+/// One pass of the search within the `capacity`, from the `start`
+/// vector, counted.
 ///
 /// # Errors
-/// Returns the errors of `Pass::run`.
+/// Returns the errors of `Search::run`.
 fn pass(
-    search: &Pass<'_>,
-    start: Vec<Complex>,
+    search: &Search<'_>,
     capacity: BasisCapacity,
+    start: Vec<Complex>,
     session: &mut LanczosSession,
 ) -> Result<PassResult, Error> {
     session.tally = PassStats::default();
@@ -627,7 +624,7 @@ mod tests {
             n_eigen: 1,
             ..EigensolverOpts::default()
         };
-        let pass = Pass {
+        let pass = Search {
             dim: 2,
             matvec: &silent,
             opts: &opts,
@@ -1220,7 +1217,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            admitted(opts.budget, 0, dim, &opts, dim),
+            capacity(opts.budget, 0, dim, &opts, dim),
             Ok(BasisCapacity {
                 m: 12,
                 kept: 6,
@@ -1228,7 +1225,7 @@ mod tests {
             })
         );
         assert_eq!(
-            admitted(18 * vector, 3 * vector, dim, &opts, dim),
+            capacity(18 * vector, 3 * vector, dim, &opts, dim),
             Ok(BasisCapacity {
                 m: 10,
                 kept: 5,
@@ -1287,8 +1284,8 @@ mod tests {
         opts: &EigensolverOpts,
         deflate: &[Vec<Complex>],
     ) -> Result<PassResult, Error> {
-        let capacity = admitted(opts.budget, 0, dim, opts, dim - deflate.len())?;
-        let search = Pass {
+        let capacity = capacity(opts.budget, 0, dim, opts, dim - deflate.len())?;
+        let search = Search {
             dim,
             matvec,
             opts,
@@ -1306,7 +1303,7 @@ mod tests {
             }
             None => random_unit_vector(dim, &mut session.rng),
         };
-        pass(&search, start, capacity, &mut session)
+        pass(&search, capacity, start, &mut session)
     }
 
     /// The budget boundaries of the trapped model, one eigenpair and
@@ -1560,7 +1557,7 @@ mod tests {
         // `(cap, m, k) = (17, 9, 4)` for the main search, `(15, 8, 4)`
         // for the verification one
         assert_eq!(
-            admitted(17 * vector, 0, dim, &opts, dim),
+            capacity(17 * vector, 0, dim, &opts, dim),
             Ok(BasisCapacity {
                 m: 9,
                 kept: 4,
@@ -1568,7 +1565,7 @@ mod tests {
             })
         );
         assert_eq!(
-            admitted(15 * vector, 2 * vector, dim, &opts, dim),
+            capacity(15 * vector, 2 * vector, dim, &opts, dim),
             Ok(BasisCapacity {
                 m: 8,
                 kept: 4,
@@ -1796,7 +1793,7 @@ mod tests {
         }
     }
 
-    /// `budget_capacity` gives the largest basis whose restart fits the
+    /// `capacity_with_restart` gives the largest basis whose restart fits the
     /// capacity, and the first rule applies up to the capacity that
     /// holds the Krylov dimension asked for with its check.
     #[test]
@@ -1817,7 +1814,7 @@ mod tests {
             (21, 3, 12),
             (100, 3, 89),
         ] {
-            let m = budget_capacity(cap, n_eigen);
+            let m = capacity_with_restart(cap, n_eigen);
             assert_eq!(m, expected, "cap {cap} for {n_eigen} eigenpairs");
             if m > 0 || cap >= 3 {
                 assert!(m + retained(m, n_eigen) + 3 <= cap, "cap {cap}: {m} fits");
@@ -1838,7 +1835,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            admitted(24 * vector, 0, dim, &opts, dim),
+            capacity(24 * vector, 0, dim, &opts, dim),
             Ok(BasisCapacity {
                 m: 20,
                 kept: 4,
@@ -1846,7 +1843,7 @@ mod tests {
             })
         );
         assert_eq!(
-            admitted(24 * vector - 1, 0, dim, &opts, dim),
+            capacity(24 * vector - 1, 0, dim, &opts, dim),
             Ok(BasisCapacity {
                 m: 16,
                 kept: 4,

@@ -8,6 +8,7 @@
 mod admission;
 mod arnoldi;
 mod basis;
+mod certificate;
 mod davidson;
 mod dispatch;
 mod eigensolver;
@@ -27,7 +28,7 @@ mod workspace;
 pub use eigensolver::{EigenMethod, Eigenpairs, EigensolverOpts};
 pub use propagate::{Propagated, PropagatorOpts};
 pub use resolvent::ResolventOpts;
-pub use shifted::{ArnoldiOpts, ArnoldiResolvent};
+pub use shifted::{ArnoldiOpts, Solved};
 
 pub use davidson::davidson;
 pub use lanczos::lanczos;
@@ -39,7 +40,7 @@ pub(crate) use basis::LanczosBasis;
 pub(crate) use product::Product;
 pub(crate) use tridiagonal::Tridiagonal;
 
-pub(crate) use dispatch::solve;
-pub(crate) use resolvent::measure;
+pub(crate) use dispatch::dispatch;
+pub(crate) use resolvent::spectral_measure;
 pub(crate) use tridiagonal::{tridiagonalize, tridiagonalize_deflated, tridiagonalize_free};
-pub(crate) use workspace::{admitted, check_krylov, small_problem};
+pub(crate) use workspace::{check_krylov, peak_within, small_problem};

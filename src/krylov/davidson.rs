@@ -7,8 +7,6 @@
 //           diagonal
 //
 
-use std::f64;
-
 use fir::complex::Complex;
 use fir::rng::Xorshift64;
 
@@ -120,15 +118,15 @@ impl Search<'_> {
             let mut converged = Vec::with_capacity(want);
             let mut corrections = Vec::with_capacity(block);
             for (i, &theta) in thetas.iter().enumerate().take(want) {
-                let (v, image) = subspace.combinations(&y, i);
-                let residual = residual_of(&v, &image, theta);
+                let (v, image) = subspace.ritz_vector_with_image(&y, i);
+                let residual = residual_norm(&v, &image, theta);
                 if !residual.is_finite() {
                     return Err(stuck(tally));
                 }
                 residuals.push(residual);
                 converged.push(residual <= opts.tolerance);
                 if i < block {
-                    corrections.push(difference(&image, &v, theta));
+                    corrections.push(residual_vector(&image, &v, theta));
                 }
             }
             let worst = residuals.iter().copied().fold(0.0, f64::max);
@@ -140,7 +138,7 @@ impl Search<'_> {
                 // eigenvectors are formed from the vectors alone
                 subspace.images = Vec::new();
                 drop(corrections);
-                let eigenvectors = (0..want).map(|i| subspace.combination(&y, i)).collect();
+                let eigenvectors = (0..want).map(|i| subspace.ritz_vector(&y, i)).collect();
                 return Ok(Eigenpairs::new(
                     thetas[..want].to_vec(),
                     eigenvectors,
@@ -173,7 +171,7 @@ impl Search<'_> {
                 // the residual vector of a kept pair is its image less
                 // its Ritz value times the pair
                 corrections = (0..block)
-                    .map(|j| difference(&subspace.images[j], &subspace.vectors[j], thetas[j]))
+                    .map(|j| residual_vector(&subspace.images[j], &subspace.vectors[j], thetas[j]))
                     .collect();
             }
             // the vectors of the round, at most a block of them within the
@@ -347,7 +345,8 @@ impl Search<'_> {
 /// guaranteed: that the pairs are the lowest ones for a start vector
 /// built against the internal seed; a start vector that does not depend
 /// on the seed gives the lowest pairs. Every option counts as for
-/// `lanczos` but `method`, which this entry ignores, and `block`.
+/// `lanczos` but `method`, which this entry ignores, and
+/// `davidson_block_size`.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for the unusable options of `lanczos`,
@@ -367,7 +366,7 @@ pub fn davidson<F>(
 where
     F: Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
 {
-    davidson_deflated(dim, matvec, diagonal, opts, &[])
+    deflated(dim, matvec, diagonal, opts, &[])
 }
 
 /// `davidson` in the orthogonal complement of the orthonormal `deflate`,
@@ -384,7 +383,7 @@ where
 /// the wrong length, a `deflate` that leaves fewer dimensions than
 /// eigenpairs wanted and a start vector that lies in the deflated
 /// subspace.
-pub(super) fn davidson_deflated<F>(
+pub(super) fn deflated<F>(
     dim: usize,
     matvec: F,
     diagonal: &[f64],
@@ -402,6 +401,11 @@ where
             diagonal.len()
         )));
     }
+    if opts.davidson_block_size == 0 {
+        return Err(Error::InvalidInput(
+            "davidson: a round of the Davidson method needs at least one vector".to_owned(),
+        ));
+    }
     let search = Search {
         dim,
         matvec: &matvec,
@@ -413,7 +417,7 @@ where
     verified(
         dim,
         opts,
-        |pass_budget, held| admitted(pass_budget, held, dim, opts, effective),
+        |pass_budget, held| capacity(pass_budget, held, dim, opts, effective),
         &mut rng,
         |capacity, rng| pass(&search, capacity, opts.start.clone(), rng),
         |capacity, rng| pass(&search, capacity, None, rng),
@@ -424,7 +428,7 @@ where
 /// `2 (m + k(m)) + 3 <= cap`, zero when none does: a vector with its
 /// image takes two, the restart forms `2 k` beside them, and three more
 /// are the working vectors.
-fn davidson_capacity(cap: usize, n_eigen: usize) -> usize {
+fn capacity_with_restart(cap: usize, n_eigen: usize) -> usize {
     let mut m = cap.saturating_sub(3) / 2;
     while m > 0 && 2 * (m + retained(m, n_eigen)) + 3 > cap {
         m -= 1;
@@ -443,7 +447,7 @@ fn davidson_capacity(cap: usize, n_eigen: usize) -> usize {
 /// smaller than the smallest one a restarting search needs, `n_eigen`
 /// vectors and a block of corrections, the bytes of that one beside the
 /// `held` ones against `opts.budget`, before anything is built.
-fn admitted(
+fn capacity(
     pass_budget: usize,
     held: usize,
     dim: usize,
@@ -459,7 +463,7 @@ fn admitted(
     // the size asked for when it fits without a restart; otherwise the
     // largest subspace that fits with its restart
     let plain = |m: usize| m.checked_mul(2).and_then(|need| need.checked_add(3));
-    let pressed = |cap: usize| davidson_capacity(cap, opts.n_eigen);
+    let pressed = |cap: usize| capacity_with_restart(cap, opts.n_eigen);
     admit(
         pass_budget,
         held,
@@ -504,7 +508,7 @@ fn stuck(tally: &PassStats) -> Error {
 
 /// The exact residual `|A v - theta v|` of the Ritz pair `(theta, v)`
 /// with the image `A v`.
-fn residual_of(v: &[Complex], image: &[Complex], theta: f64) -> f64 {
+fn residual_norm(v: &[Complex], image: &[Complex], theta: f64) -> f64 {
     v.iter()
         .zip(image)
         .map(|(&x, &hx)| (hx - x * Complex::from(theta)).abs_sqr())
@@ -513,7 +517,7 @@ fn residual_of(v: &[Complex], image: &[Complex], theta: f64) -> f64 {
 }
 
 /// The residual vector `A v - theta v`.
-fn difference(image: &[Complex], v: &[Complex], theta: f64) -> Vec<Complex> {
+fn residual_vector(image: &[Complex], v: &[Complex], theta: f64) -> Vec<Complex> {
     image
         .iter()
         .zip(v)
@@ -589,19 +593,22 @@ mod tests {
 
     use std::time::Instant;
 
-    use std::mem::size_of;
     use std::slice::from_ref;
 
     use fir::linalg::DenseMat;
     use fir::rng::Rng;
+    use fir::sparse::Csr;
 
     use fir::linalg::slice_dotc;
 
     use crate::hilbert::{Charge, Sector};
+    use crate::krylov::eigensolver::EigenMethod;
+    use crate::models::Kanamori;
 
     use crate::dense::eigh;
+    use crate::krylov::lanczos;
     use crate::krylov::verification::{forget_passes, passes_run, verification_starts};
-    use crate::models::{hubbard_chain, hubbard_cluster};
+    use crate::models::{hubbard_chain, hubbard_cluster, kanamori_cluster};
     use crate::testing::{
         assert_lowest, dense_lowest, diagonal_of, diagonal_of_sparse, diagonal_product, hermitian,
         product_by, sparse, supported, trap,
@@ -747,8 +754,7 @@ mod tests {
         let first = davidson(dim, matvec, &diagonal, &opts).expect("the first partner");
         assert!((first.eigenvalues()[0] + 4.0).abs() < 1e-10);
         let known = first.eigenvector(0).to_vec();
-        let second =
-            davidson_deflated(dim, matvec, &diagonal, &opts, from_ref(&known)).expect("the second");
+        let second = deflated(dim, matvec, &diagonal, &opts, from_ref(&known)).expect("the second");
         assert!((second.eigenvalues()[0] - first.eigenvalues()[0]).abs() <= 1e-10);
         assert!(slice_dotc(second.eigenvector(0), &known).abs() < 1e-10);
     }
@@ -773,7 +779,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            admitted(opts.budget, 0, dim, &opts, dim),
+            capacity(opts.budget, 0, dim, &opts, dim),
             Ok(BasisCapacity {
                 m: 6,
                 kept: 3,
@@ -781,7 +787,7 @@ mod tests {
             })
         );
         assert_eq!(
-            admitted(21 * vector, vector, dim, &opts, dim),
+            capacity(21 * vector, vector, dim, &opts, dim),
             Ok(BasisCapacity {
                 m: 6,
                 kept: 3,
@@ -901,7 +907,7 @@ mod tests {
             // exactly the need of the main search: it restarts and
             // converges, the verification search is refused
             forget_passes();
-            let err = davidson_deflated(
+            let err = deflated(
                 dim,
                 &matvec,
                 &diagonal,
@@ -931,7 +937,7 @@ mod tests {
 
             // one byte less: the main search is refused before its block
             forget_passes();
-            let err = davidson_deflated(
+            let err = deflated(
                 dim,
                 &matvec,
                 &diagonal,
@@ -956,7 +962,7 @@ mod tests {
             // pseudo-random vectors, which may or may not converge in a
             // subspace of the smallest size
             forget_passes();
-            let found = davidson_deflated(
+            let found = deflated(
                 dim,
                 &matvec,
                 &diagonal,
@@ -986,7 +992,7 @@ mod tests {
         }
         // no subspace at all fits
         let a = low_block(1, 0.0, 13);
-        let err = davidson_deflated(
+        let err = deflated(
             dim,
             product_by(&a),
             &diagonal_of(&a),
@@ -1180,7 +1186,7 @@ mod tests {
         }
     }
 
-    /// `davidson_capacity` gives the largest subspace whose restart fits
+    /// `capacity_with_restart` gives the largest subspace whose restart fits
     /// the capacity.
     #[test]
     fn the_capacity_tables() {
@@ -1197,12 +1203,145 @@ mod tests {
             (17, 3, 5),
             (21, 3, 6),
         ] {
-            let m = davidson_capacity(cap, n_eigen);
+            let m = capacity_with_restart(cap, n_eigen);
             assert_eq!(m, expected, "cap {cap} for {n_eigen} eigenpairs");
             if m > 0 || cap >= 3 {
                 assert!(2 * (m + retained(m, n_eigen)) + 3 <= cap);
             }
             assert!(2 * (m + 1 + retained(m + 1, n_eigen)) + 3 > cap);
         }
+    }
+
+    /// A block of the Kanamori atom, a strong diagonal: five orbitals at
+    /// five electrons and `Sz = 1/2`, 100 states.
+    fn kanamori() -> Csr {
+        let model = kanamori_cluster(&Kanamori::uniform(5, 4.0, 2.0, 1.0)).expect("model");
+        let sector =
+            Sector::new(&model.space, &[Charge::NFermion(5), Charge::Sz2(1)]).expect("sector");
+        let csr = sparse(&model, &sector);
+        assert_eq!(csr.nrows(), 100);
+        csr
+    }
+
+    /// The lowest eigenpairs of random Hermitian matrices are the dense
+    /// ones within `1e-9`, the residuals within the tolerance, and the
+    /// eigenvalues those of the Lanczos search within `1e-9`: the order
+    /// 200 with one and four pairs and blocks of one to three vectors.
+    #[test]
+    fn matches_the_dense_spectrum_and_lanczos() {
+        let n = 200;
+        let a = hermitian(n, false, &mut Xorshift64::new(77));
+        let diagonal = diagonal_of(&a);
+        let expected = dense_lowest(&a, 4);
+        let tol = 1e-10;
+        for (n_eigen, block) in [(1usize, 1usize), (1, 2), (1, 3), (4, 1), (4, 2), (4, 3)] {
+            let opts = EigensolverOpts {
+                n_eigen,
+                davidson_block_size: block,
+                tolerance: tol,
+                ..Default::default()
+            };
+            let found = davidson(n, product_by(&a), &diagonal, &opts).expect("davidson");
+            assert_lowest(&found, &expected[..n_eigen], &product_by(&a), tol);
+            let by_lanczos = lanczos(
+                n,
+                product_by(&a),
+                &EigensolverOpts {
+                    method: EigenMethod::Lanczos,
+                    ..opts.clone()
+                },
+            )
+            .expect("lanczos");
+            for (x, y) in found.eigenvalues().iter().zip(by_lanczos.eigenvalues()) {
+                assert!((x - y).abs() <= 1e-9, "block {block}: {x} against {y}");
+            }
+        }
+    }
+
+    /// A block of the Kanamori atom, five orbitals at five electrons and
+    /// `Sz = 1/2`: four pairs from the start vector of the seed 11, the
+    /// dense eigenvalues within `1e-9` and those of the Lanczos search.
+    #[test]
+    fn the_kanamori_block() {
+        let csr = kanamori();
+        let dim = csr.nrows();
+        let expected = dense_lowest(&csr.to_dense(), 4);
+        let diagonal = diagonal_of_sparse(&csr);
+        let mut rng = Xorshift64::new(11);
+        let start: Vec<Complex> = (0..dim)
+            .map(|_| Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5))
+            .collect();
+        let opts = EigensolverOpts {
+            n_eigen: 4,
+            davidson_block_size: 2,
+            tolerance: 1e-10,
+            start: Some(start),
+            ..Default::default()
+        };
+        let matvec = |x: &[Complex]| Ok(csr.mat_vec(x));
+        let found = davidson(dim, matvec, &diagonal, &opts).expect("davidson");
+        assert_lowest(&found, &expected, &matvec, opts.tolerance);
+        let by_lanczos = lanczos(
+            dim,
+            matvec,
+            &EigensolverOpts {
+                method: EigenMethod::Lanczos,
+                ..opts
+            },
+        )
+        .expect("lanczos");
+        for (x, y) in found.eigenvalues().iter().zip(by_lanczos.eigenvalues()) {
+            assert!((x - y).abs() <= 1e-9, "{x} against {y}");
+        }
+    }
+
+    /// Unusable requests: a diagonal of another length, a block of no
+    /// vector, a product of another length, a diagonal that is not
+    /// finite.
+    #[test]
+    fn refusals() {
+        let a = hermitian(4, true, &mut Xorshift64::new(1));
+        let diagonal = diagonal_of(&a);
+        let message = |found: Result<Eigenpairs, Error>| match found {
+            Err(Error::InvalidInput(message)) => message,
+            other => panic!("{other:?}"),
+        };
+        assert!(
+            message(davidson(
+                4,
+                product_by(&a),
+                &diagonal[..3],
+                &Default::default()
+            ))
+            .starts_with("davidson: the diagonal has 3 elements")
+        );
+        assert!(
+            message(davidson(
+                4,
+                product_by(&a),
+                &diagonal,
+                &EigensolverOpts {
+                    davidson_block_size: 0,
+                    ..Default::default()
+                }
+            ))
+            .starts_with("davidson: a round of the Davidson method")
+        );
+        // a product of another length is refused, not truncated
+        let short = |_: &[Complex]| Ok(vec![Complex::ZERO; 3]);
+        assert!(
+            message(davidson(4, short, &diagonal, &Default::default()))
+                .starts_with("davidson: the product returns 3 elements")
+        );
+        // a diagonal that is not finite is not converged
+        let mut bad = diagonal.clone();
+        bad[2] = f64::NAN;
+        assert!(matches!(
+            davidson(4, product_by(&a), &bad, &Default::default()),
+            Err(Error::NotConverged {
+                residual,
+                ..
+            }) if residual == f64::INFINITY
+        ));
     }
 }

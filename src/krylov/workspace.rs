@@ -5,8 +5,6 @@
 // Purpose : memory requirements of Krylov bases and their small dense problems
 //
 
-use std::mem::size_of;
-
 use fir::complex::Complex;
 
 use crate::error::Error;
@@ -14,6 +12,10 @@ use crate::error::Error;
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
 use crate::budget::{dense, uncountable};
+
+/// The number of Krylov vectors a resolvent basis starts with, doubled
+/// until every shift is certified.
+pub(super) const START: usize = 8;
 
 /// The bytes of one vector of the dimension `dim`.
 pub(super) fn vector_bytes(dim: usize) -> usize {
@@ -59,7 +61,8 @@ pub(crate) fn check_krylov(caller: &str, krylov: usize) -> Result<(), Error> {
 fn peak(bases: &[(usize, usize)], small: usize, lifted: usize) -> Option<usize> {
     let mut peak = small.checked_add(lifted)?;
     for &(krylov, dim) in bases {
-        let vectors = (krylov + 6)
+        let vectors = krylov
+            .checked_add(6)?
             .checked_mul(dim)?
             .checked_mul(size_of::<Complex>())?;
         peak = peak.checked_add(vectors)?;
@@ -77,8 +80,8 @@ fn peak(bases: &[(usize, usize)], small: usize, lifted: usize) -> Option<usize> 
 /// Returns `Error::CapacityExceeded` when the Krylov bases, the small dense
 /// problems or what the products lift do not fit the limit of the call, or
 /// through `uncountable` for a number of bytes no `usize` can hold, and the
-/// errors of `small_problem` and of `vectors`.
-pub(crate) fn admitted(
+/// errors of `small_problem`.
+pub(crate) fn peak_within(
     budget: usize,
     limit: usize,
     bases: &[(usize, usize)],
@@ -115,4 +118,30 @@ pub(crate) fn admitted(
         });
     }
     Ok(peak)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The peak of a sample counts, for every basis, its vectors and six
+    /// working ones of `16 dim` bytes, beside the small dense problem and
+    /// what the products lift; a number of bytes no `usize` can hold is
+    /// not a peak.
+    #[test]
+    fn the_peak_counts_the_working_vectors() {
+        let bytes = |krylov: usize, dim: usize| (krylov + 6) * dim * size_of::<Complex>();
+        assert_eq!(
+            peak(&[(10, 100), (20, 50)], 1000, 500),
+            Some(1500 + bytes(10, 100) + bytes(20, 50))
+        );
+        assert_eq!(peak(&[], 1000, 500), Some(1500));
+        // the working vectors, the bytes of a basis, the sum of the peaks
+        // and the two additions: what no `usize` holds gives `None`
+        assert_eq!(peak(&[(usize::MAX, 1)], 0, 0), None);
+        assert_eq!(peak(&[(1, usize::MAX)], 0, 0), None);
+        assert_eq!(peak(&[(usize::MAX / 16, 1)], 0, 0), None);
+        assert_eq!(peak(&[], usize::MAX, 1), None);
+        assert_eq!(peak(&[(1, 1)], usize::MAX, usize::MAX), None);
+    }
 }

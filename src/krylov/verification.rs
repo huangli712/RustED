@@ -5,8 +5,6 @@
 // Purpose : pass statistics and verification of restarted eigensolver searches
 //
 
-use std::mem::size_of;
-
 use fir::complex::Complex;
 
 use crate::error::Error;

@@ -11,15 +11,10 @@ use fir::complex::Complex;
 use fir::linalg::DenseMat;
 
 use crate::error::Error;
-use crate::krylov::Product;
-use crate::krylov::jacobi::TridiagonalData;
 
-use crate::krylov::check_krylov;
-use crate::krylov::product::image;
-use crate::vector::orthogonalize;
+use crate::krylov::jacobi::JacobiMatrix;
 
-/// The continued fraction stops at this fraction of the largest coupling.
-const FRACTION_BREAKDOWN: f64 = 1e-13;
+use crate::krylov::jacobi::coordinates;
 
 /// The Lanczos tridiagonalization of a Hermitian operator `H` on the
 /// Krylov space of a start vector `b`: the orthonormal basis
@@ -32,7 +27,7 @@ pub(crate) struct LanczosBasis {
     pub(super) basis: Vec<Vec<Complex>>,
 
     /// The matrix `T_k` and the norm of the start vector.
-    pub(super) tridiag: TridiagonalData,
+    pub(super) tridiag: JacobiMatrix,
 
     /// Whether the recursion ended by a breakdown before the `m`-th
     /// vector: the start vector spans an invariant subspace.
@@ -40,57 +35,6 @@ pub(crate) struct LanczosBasis {
 }
 
 impl LanczosBasis {
-    /// The continued fraction from the unit vector `start`. Unlike
-    /// `tridiagonalize`, it uses the complex Rayleigh quotient in the
-    /// residual, the Daniel-Golub-Kahan correction and a breakdown test
-    /// relative to the largest coupling seen so far.
-    ///
-    /// # Errors
-    /// Returns `Error::InvalidInput` for an empty basis or a product of
-    /// the wrong length, and the errors of `matvec`.
-    pub(crate) fn continued_fraction(
-        matvec: &Product,
-        start: Vec<Complex>,
-        steps: usize,
-    ) -> Result<Self, Error> {
-        let steps = steps.min(start.len());
-        check_krylov("LanczosBasis::continued_fraction", steps)?;
-        let mut basis = vec![start];
-        let (mut alphas, mut betas) = (Vec::new(), Vec::new());
-        let mut scale = 0.0f64;
-        loop {
-            let j = basis.len() - 1;
-            let current = &basis[j];
-            let mut next = image(matvec, current, "LanczosBasis::continued_fraction")?;
-            let beta = betas.last().copied().unwrap_or(0.0);
-            let alpha: Complex = current.iter().zip(&next).map(|(v, w)| v.conj() * *w).sum();
-            alphas.push(alpha.re);
-            for k in 0..current.len() {
-                let previous = if j == 0 {
-                    Complex::ZERO
-                } else {
-                    basis[j - 1][k]
-                };
-                next[k] -= alpha * current[k] + Complex::from(beta) * previous;
-            }
-            let beta = orthogonalize(&mut next, &basis);
-            scale = scale.max(beta);
-            if beta <= FRACTION_BREAKDOWN * scale || basis.len() == steps {
-                betas.push(0.0);
-                return Ok(Self {
-                    invariant: basis.len() < steps,
-                    basis,
-                    tridiag: TridiagonalData::new(alphas, betas, 1.0),
-                });
-            }
-            betas.push(beta);
-            for z in &mut next {
-                *z = z.scale(1.0 / beta);
-            }
-            basis.push(next);
-        }
-    }
-
     /// `(zeta I - T_k)^{-1} e_1` in basis coordinates, for non-real `zeta`.
     pub(crate) fn first_column(&self, zeta: Complex) -> Vec<Complex> {
         self.tridiag.first_column(zeta)
@@ -144,7 +88,7 @@ impl LanczosBasis {
         let coordinates: Vec<Vec<Complex>> = betas
             .iter()
             .map(|&beta| {
-                self.coordinates(values, vectors, |theta| {
+                coordinates(self.tridiag.norm, values, vectors, |theta| {
                     Complex::from((-beta * (theta - shift)).exp())
                 })
             })
@@ -164,7 +108,7 @@ impl LanczosBasis {
         let coordinates: Vec<Vec<Complex>> = zs
             .iter()
             .map(|z| {
-                self.coordinates(values, vectors, |theta| {
+                coordinates(self.tridiag.norm, values, vectors, |theta| {
                     Complex::ONE / (*z - Complex::from(theta))
                 })
             })
@@ -210,22 +154,101 @@ impl LanczosBasis {
         }
         Ok(out)
     }
+}
 
-    /// The coordinates of `|b| f(T_k) e_1` on the basis, in the
-    /// eigendecomposition `values`, `vectors` of `T_k`.
-    fn coordinates(
-        &self,
-        values: &[f64],
-        vectors: &DenseMat,
-        f: impl Fn(f64) -> Complex,
-    ) -> Vec<Complex> {
-        let mut coordinates = vec![Complex::ZERO; self.tridiag.alphas.len()];
-        for (i, &theta) in values.iter().enumerate() {
-            let weight = f(theta) * vectors.get(0, i) * Complex::from(self.tridiag.norm);
-            for (j, coordinate) in coordinates.iter_mut().enumerate() {
-                *coordinate += weight * vectors.get(j, i);
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use fir::linalg::slice_norm;
+    use fir::rng::Xorshift64;
+
+    use crate::krylov::tridiagonalize;
+    use crate::testing::{hermitian, overlap, product_by, random};
+
+    /// The vectors of the basis are orthonormal and the first one is the
+    /// normalized start vector, the accessors give the recurrence and the
+    /// norm of the start, and `expand` forms `sum_j c_j q_j` in the order
+    /// of the basis, refusing coordinates of another length.
+    #[test]
+    fn the_accessors_and_the_expansion() {
+        let mut rng = Xorshift64::new(2026_1206);
+        let a = hermitian(12, false, &mut rng);
+        let b = random(12, &mut rng);
+        let k = tridiagonalize(12, &product_by(&a), &b, 12).expect("tridiagonalize");
+        let n = k.basis().len();
+        assert_eq!(n, 12);
+        assert_eq!(k.alphas().len(), n);
+        assert_eq!(k.betas().len(), n);
+        assert!(!k.invariant());
+        assert!((k.norm() - slice_norm(&b)).abs() <= 1e-14 * k.norm());
+        for (i, q) in k.basis().iter().enumerate() {
+            for (j, p) in k.basis().iter().enumerate() {
+                let want = if i == j { Complex::ONE } else { Complex::ZERO };
+                assert!((overlap(q, p) - want).abs() <= 1e-13, "q_{i} against q_{j}");
             }
         }
-        coordinates
+        let factor = Complex::from(k.norm().recip());
+        for (&x, &q) in b.iter().zip(&k.basis()[0]) {
+            assert!(
+                (q - x * factor).abs() <= 1e-14,
+                "the first vector is not the start"
+            );
+        }
+        // the coordinates on a unit vector give that vector of the basis
+        for i in 0..n {
+            let mut c = vec![Complex::ZERO; n];
+            c[i] = Complex::ONE;
+            let out = k.expand(&[c]).expect("expand");
+            for (&x, &q) in out[0].iter().zip(&k.basis()[i]) {
+                assert_eq!(x, q);
+            }
+        }
+        // a combination is formed vector by vector, in the order of the basis
+        let c: Vec<Complex> = (0..n).map(|j| Complex::from(j as f64 + 1.0)).collect();
+        let out = k.expand(&[c.clone()]).expect("expand");
+        assert_eq!(out.len(), 1);
+        for r in 0..n {
+            let want: Complex = c.iter().zip(k.basis()).map(|(&x, q)| x * q[r]).sum();
+            assert_eq!(out[0][r], want);
+        }
+        let Err(Error::InvalidInput(text)) = k.expand(&[c[..n - 1].to_vec()]) else {
+            panic!("coordinates of another length were accepted")
+        };
+        assert_eq!(
+            text,
+            "LanczosBasis::expand: one coordinate per vector of the basis, 12 vectors"
+        );
+    }
+
+    /// `first_column` is the first column of the inverse of the shifted
+    /// Jacobi matrix: `(zeta I - T_k) y = e_1`.
+    #[test]
+    fn the_first_column_solves_the_shifted_system() {
+        let mut rng = Xorshift64::new(41);
+        let a = hermitian(9, false, &mut rng);
+        let b = random(9, &mut rng);
+        let k = tridiagonalize(9, &product_by(&a), &b, 7).expect("tridiagonalize");
+        let n = k.alphas().len();
+        assert_eq!(n, 7);
+        let zeta = Complex::new(0.3, 0.9);
+        let y = k.first_column(zeta);
+        assert_eq!(y.len(), n);
+        for r in 0..n {
+            let mut residual = (zeta - Complex::from(k.alphas()[r])) * y[r];
+            if r > 0 {
+                residual -= Complex::from(k.betas()[r - 1]) * y[r - 1];
+            }
+            if r + 1 < n {
+                residual -= Complex::from(k.betas()[r]) * y[r + 1];
+            }
+            if r == 0 {
+                residual -= Complex::ONE;
+            }
+            assert!(
+                residual.abs() <= 1e-12 * (1.0 + y[r].abs()),
+                "row {r}: {residual}"
+            );
+        }
     }
 }

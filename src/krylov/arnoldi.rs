@@ -13,11 +13,9 @@ use fir::linalg::{slice_dotc, slice_norm};
 
 use crate::error::Error;
 
-use crate::krylov::product::image;
-
-/// A direction left below this multiple of the norm of the vector it was
-/// taken from spans nothing new: the basis built so far is invariant.
-const BREAKDOWN: f64 = 32.0 * f64::EPSILON;
+use crate::krylov::check_krylov;
+use crate::krylov::product::{check_space, check_start, image};
+use crate::krylov::tridiagonal::BREAKDOWN;
 
 /// A pivot of the projected system below this makes it singular.
 const SINGULAR: f64 = 1e-300;
@@ -38,7 +36,7 @@ pub(super) struct Arnoldi {
 
     /// The norm `h` of the direction that leaves the basis, zero when the
     /// basis spans an invariant subspace.
-    residual: f64,
+    terminal: f64,
 
     /// The norm of `b`.
     norm: f64,
@@ -51,8 +49,8 @@ impl Arnoldi {
 
     /// The norm of the direction that leaves the basis: zero when the
     /// basis spans an invariant subspace.
-    pub(super) fn residual(&self) -> f64 {
-        self.residual
+    pub(super) fn terminal(&self) -> f64 {
+        self.terminal
     }
 
     /// `x(z) = Q_k y`, `y` the solution of `(z I - H_k) y = |b| e_1`, and
@@ -66,7 +64,7 @@ impl Arnoldi {
     /// # Errors
     /// Returns `Error::InvalidInput` for a `z` that is not finite or
     /// makes `z I - H_k` singular, a Ritz value of the projected operator.
-    pub(super) fn shifts(&self, zs: &[Complex]) -> Result<Vec<(Vec<Complex>, f64)>, Error> {
+    pub(super) fn solve(&self, zs: &[Complex]) -> Result<Vec<(Vec<Complex>, f64)>, Error> {
         let mut out = Vec::with_capacity(zs.len());
         for &z in zs {
             if !z.is_finite() {
@@ -81,7 +79,7 @@ impl Arnoldi {
                     *value += *coordinate * entry;
                 }
             }
-            let announced = self.residual * y[y.len() - 1].abs();
+            let announced = self.terminal * y[y.len() - 1].abs();
             out.push((x, announced));
         }
         Ok(out)
@@ -94,9 +92,9 @@ impl Arnoldi {
 /// orthogonalized against the whole basis twice, what the second pass
 /// finds being added to the entries of `H_k`. A direction left below
 /// `BREAKDOWN` times the norm of the vector it was taken from ends the
-/// recursion: the basis spans an invariant subspace and `residual` is
+/// recursion: the basis spans an invariant subspace and `terminal` is
 /// zero. With the `m`-th vector built the norm of the direction that
-/// leaves the basis is kept as `residual`.
+/// leaves the basis is kept as `terminal`.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for an empty space, `m = 0`, a `b` of
@@ -106,38 +104,15 @@ pub(super) fn arnoldi<F>(dim: usize, matvec: F, b: &[Complex], m: usize) -> Resu
 where
     F: Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
 {
-    if dim == 0 {
-        return Err(Error::InvalidInput(
-            "arnoldi: the space has the dimension 0".to_owned(),
-        ));
-    }
-    if m == 0 {
-        return Err(Error::InvalidInput(
-            "arnoldi: at least one Krylov vector is needed".to_owned(),
-        ));
-    }
-    if b.len() != dim {
-        return Err(Error::InvalidInput(format!(
-            "arnoldi: the vector b has {} elements on a space of dimension {dim}",
-            b.len()
-        )));
-    }
-    if b.iter().any(|z| !z.is_finite()) {
-        return Err(Error::InvalidInput(
-            "arnoldi: the vector b must be finite and non-zero".to_owned(),
-        ));
-    }
+    check_space("arnoldi", dim)?;
+    check_krylov("arnoldi", m)?;
+    check_start("arnoldi", dim, b)?;
     let norm_b = slice_norm(b);
-    if norm_b == 0.0 {
-        return Err(Error::InvalidInput(
-            "arnoldi: the vector b must be finite and non-zero".to_owned(),
-        ));
-    }
     let m = m.min(dim);
     let mut basis: Vec<Vec<Complex>> = Vec::with_capacity(m);
     let mut entries = vec![vec![Complex::ZERO; m]; m];
     let mut v: Vec<Complex> = b.iter().map(|z| z.scale(norm_b.recip())).collect();
-    let mut residual = 0.0;
+    let mut terminal = 0.0;
     let mut steps = 0;
     while steps < m {
         basis.push(v.clone());
@@ -158,12 +133,12 @@ where
         }
         let h = slice_norm(&w);
         if h <= BREAKDOWN * taken {
-            // an invariant subspace: `residual` stays zero
+            // an invariant subspace: `terminal` stays zero
             break;
         }
         if steps == m {
             // the direction that leaves the basis is not kept
-            residual = h;
+            terminal = h;
             break;
         }
         entries[steps][steps - 1] = Complex::from(h);
@@ -182,7 +157,7 @@ where
     Ok(Arnoldi {
         basis,
         hessenberg,
-        residual,
+        terminal,
         norm: norm_b,
     })
 }
@@ -252,24 +227,17 @@ fn solve_shifted(h: &DenseMat, z: Complex, rhs: Complex) -> Result<Vec<Complex>,
     }
     Ok(y)
 }
-
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
-
-    use std::cell::Cell;
 
     use fir::rng::{Rng, Xorshift64};
 
-    use crate::krylov::shifted::{ArnoldiOpts, ArnoldiResolvent};
-
     use crate::dense::eigh;
-    use crate::krylov::shifted::arnoldi_resolvent;
-    use crate::krylov::tridiagonalize;
-    use crate::testing::{hermitian, near, product_by, random};
+    use crate::testing::{hermitian, product_by, random};
 
     /// `(z - a)^-1 b` by the spectral decomposition, `a` Hermitian.
-    fn spectral(a: &DenseMat, b: &[Complex], z: Complex) -> Vec<Complex> {
+    pub(in crate::krylov) fn spectral(a: &DenseMat, b: &[Complex], z: Complex) -> Vec<Complex> {
         let (values, vectors) = eigh(a).expect("eigh");
         let n = a.nrows();
         let mut x = vec![Complex::ZERO; n];
@@ -291,7 +259,7 @@ mod tests {
     /// pivoting, a way apart from the elimination of the module: the
     /// factors in place under and above the diagonal, the forward and the
     /// backward substitution.
-    fn lu(a: &DenseMat, b: &[Complex], z: Complex) -> Vec<Complex> {
+    pub(in crate::krylov) fn lu(a: &DenseMat, b: &[Complex], z: Complex) -> Vec<Complex> {
         let n = a.nrows();
         let mut m: Vec<Vec<Complex>> = (0..n)
             .map(|i| {
@@ -341,7 +309,12 @@ mod tests {
     }
 
     /// The true residual `|b - (z - a) x|`.
-    fn residual(a: &DenseMat, b: &[Complex], z: Complex, x: &[Complex]) -> f64 {
+    pub(in crate::krylov) fn residual(
+        a: &DenseMat,
+        b: &[Complex],
+        z: Complex,
+        x: &[Complex],
+    ) -> f64 {
         let hx = product_by(a)(x).expect("the product");
         b.iter()
             .zip(x)
@@ -352,7 +325,7 @@ mod tests {
     }
 
     /// The diagonal operator `0.1 diag(0, ..., n - 1)`.
-    fn ladder(n: usize) -> DenseMat {
+    pub(in crate::krylov) fn ladder(n: usize) -> DenseMat {
         let mut a = DenseMat::zeros(n);
         for i in 0..n {
             a.set(i, i, Complex::from(0.1 * i as f64));
@@ -362,7 +335,7 @@ mod tests {
 
     /// A random Hermitian operator, the vector `b` and three shifts, the
     /// second one in the lower half plane.
-    fn hermitian_case() -> (DenseMat, Vec<Complex>, [Complex; 3]) {
+    pub(in crate::krylov) fn hermitian_case() -> (DenseMat, Vec<Complex>, [Complex; 3]) {
         let mut rng = Xorshift64::new(2026_1210);
         let a = hermitian(60, false, &mut rng);
         let b = random(60, &mut rng);
@@ -432,64 +405,12 @@ mod tests {
         Ok(y)
     }
 
-    /// Refused: too few vectors on a wide spectrum, a budget too small
-    /// for the first basis (nothing starts), a shift on a Ritz value, and
-    /// the inputs of `arnoldi` and of `arnoldi_resolvent`.
+    /// Refused: an empty space, no Krylov vector, a start vector of
+    /// another length than the space, zero or not finite, and a product
+    /// of another length.
     #[test]
     fn what_is_refused() {
-        let (wide, right, zs) = hermitian_case();
-        let opts = ArnoldiOpts {
-            krylov: 3,
-            ..ArnoldiOpts::default()
-        };
-        // three vectors on a wide spectrum
-        let error = arnoldi_resolvent(60, product_by(&wide), &right, &zs[..1], &opts)
-            .expect_err("three vectors certify nothing");
-        assert!(
-            matches!(error, Error::NotConverged { iterations: 3, residual } if residual > 1e-10),
-            "{error}"
-        );
-        // a budget of two vectors: nothing starts
-        let started = Cell::new(false);
-        let counting = |x: &[Complex]| {
-            started.set(true);
-            product_by(&wide)(x)
-        };
-        let opts = ArnoldiOpts {
-            budget: 2 * 16 * 60,
-            ..ArnoldiOpts::default()
-        };
-        let error = arnoldi_resolvent(60, counting, &right, &zs, &opts)
-            .expect_err("no room for the first basis");
-        assert!(
-            matches!(error, Error::CapacityExceeded { requested, limit } if requested > limit),
-            "{error}"
-        );
-        assert!(!started.get(), "the product was taken");
-        // a budget of twenty vectors holds ten of the basis once the two
-        // of the recursion, the solution and its candidate are counted:
-        // the basis stops there, uncertified
-        let opts = ArnoldiOpts {
-            budget: 20 * 16 * 60,
-            ..ArnoldiOpts::default()
-        };
-        let error = arnoldi_resolvent(60, product_by(&wide), &right, &zs[..1], &opts)
-            .expect_err("ten vectors certify nothing");
-        assert!(
-            matches!(error, Error::NotConverged { iterations: 10, residual } if residual > 1e-10),
-            "{error}"
-        );
-        // a shift on a Ritz value: the Krylov space of the first unit
-        // vector of a diagonal operator is of dimension one
-        let ladder = ladder(10);
-        let unit: Vec<Complex> = (0..10)
-            .map(|i| if i == 0 { Complex::ONE } else { Complex::ZERO })
-            .collect();
-        let opts = ArnoldiOpts::default();
-        let error = arnoldi_resolvent(10, product_by(&ladder), &unit, &[Complex::ZERO], &opts)
-            .expect_err("a singular projected system");
-        assert!(matches!(error, Error::InvalidInput(_)), "{error}");
-        // the inputs of `arnoldi`
+        let (wide, right, _) = hermitian_case();
         let zero = vec![Complex::ZERO; 60];
         let short = |_: &[Complex]| Ok(vec![Complex::ZERO; 59]);
         let mut infinite = right.clone();
@@ -509,61 +430,13 @@ mod tests {
             "a b not finite",
         );
         refused(arnoldi(60, short, &right, 4), "a short product");
-        // the inputs of `arnoldi_resolvent`
-        let refused = |found: Result<ArnoldiResolvent, Error>, what: &str| {
-            assert!(
-                matches!(found.expect_err(what), Error::InvalidInput(_)),
-                "{what}"
-            )
-        };
-        refused(
-            arnoldi_resolvent(0, product_by(&wide), &[], &zs, &opts),
-            "an empty space",
-        );
-        refused(
-            arnoldi_resolvent(60, product_by(&wide), &right[..59], &zs, &opts),
-            "a short b",
-        );
-        refused(
-            arnoldi_resolvent(60, product_by(&wide), &zero, &zs, &opts),
-            "a zero b",
-        );
-        let nowhere = [Complex::new(0.0, f64::INFINITY)];
-        refused(
-            arnoldi_resolvent(60, product_by(&wide), &right, &nowhere, &opts),
-            "a z not finite",
-        );
-        let opts = ArnoldiOpts {
-            tolerance: 0.0,
-            ..ArnoldiOpts::default()
-        };
-        refused(
-            arnoldi_resolvent(60, product_by(&wide), &right, &zs, &opts),
-            "the tolerance",
-        );
     }
 
-    /// The Hermitian operator gives a tridiagonal `H_m` and the solutions
-    /// of the Lanczos path, of the spectral decomposition and of the
-    /// Arnoldi factorization are the same.
+    /// A Hermitian operator gives a tridiagonal `H_m` on a basis
+    /// orthonormal to the rounding.
     #[test]
-    fn a_hermitian_operator_agrees_with_the_lanczos_path_and_the_inverse() {
-        let (a, b, zs) = hermitian_case();
-        let out = arnoldi_resolvent(60, product_by(&a), &b, &zs, &ArnoldiOpts::default())
-            .expect("the shifted solves");
-        let krylov = tridiagonalize(60, &product_by(&a), &b, 60).expect("the Lanczos basis");
-        let lanczos = krylov.resolvents(&zs).expect("the Lanczos resolvents");
-        for (k, &z) in zs.iter().enumerate() {
-            let inverse = spectral(&a, &b, z);
-            assert!(
-                near(&out.solutions[k], &inverse, 1e-12),
-                "the inverse, the shift {k}"
-            );
-            assert!(
-                near(&out.solutions[k], &lanczos[k], 1e-12),
-                "Lanczos, the shift {k}"
-            );
-        }
+    fn a_hermitian_operator_gives_a_tridiagonal_orthonormal_factorization() {
+        let (a, b, _) = hermitian_case();
         let factorization = arnoldi(60, product_by(&a), &b, 60).expect("the factorization");
         assert_eq!(factorization.steps(), 60);
         // tridiagonal: nothing beyond the first off-diagonals
@@ -587,10 +460,9 @@ mod tests {
     }
 
     /// The operator `H + 0.3 S`, `S` real and antisymmetric, is not
-    /// Hermitian: `H_m` is a full Hessenberg matrix and the solutions
-    /// are those of the LU decomposition of the dense system.
+    /// Hermitian: `H_m` is upper Hessenberg and not tridiagonal.
     #[test]
-    fn a_non_hermitian_operator_agrees_with_the_inverse() {
+    fn a_non_hermitian_operator_gives_a_full_hessenberg_matrix() {
         let mut rng = Xorshift64::new(2026_1210);
         let mut a = hermitian(60, true, &mut rng);
         for i in 0..60 {
@@ -601,17 +473,6 @@ mod tests {
             }
         }
         let b = random(60, &mut rng);
-        let zs = [
-            Complex::new(-0.4, 0.5),
-            Complex::new(0.6, -0.2),
-            Complex::new(0.1, 2.0),
-        ];
-        let out = arnoldi_resolvent(60, product_by(&a), &b, &zs, &ArnoldiOpts::default())
-            .expect("the shifted solves");
-        for (k, &z) in zs.iter().enumerate() {
-            let inverse = lu(&a, &b, z);
-            assert!(near(&out.solutions[k], &inverse, 1e-10), "the shift {k}");
-        }
         let factorization = arnoldi(60, product_by(&a), &b, 60).expect("the factorization");
         // upper Hessenberg, and not tridiagonal: the operator is not Hermitian
         let mut beyond = 0.0f64;
@@ -629,43 +490,8 @@ mod tests {
         assert!(beyond > 1e-3, "the upper part is {beyond:e}");
     }
 
-    /// The certification pairs the product with its candidate component
-    /// by component: a product of another length is refused, an empty one
-    /// would make the residual `|b - (z - H) x|` vanish and certify any
-    /// solution.
-    #[test]
-    fn a_product_of_the_wrong_length_cannot_certify_a_solution() {
-        let z = Complex::new(0.5, 1.0);
-        // the solution of `(z - H) x = b` for `H = diag(1, 2)` and `b = (1, 1)`
-        let exact = [
-            Complex::ONE / (z - Complex::ONE),
-            Complex::ONE / (z - Complex::from(2.0)),
-        ];
-        // right for the vectors of the basis, empty for the candidate
-        let matvec = |x: &[Complex]| -> Result<Vec<Complex>, Error> {
-            let candidate = x.iter().zip(exact).all(|(&a, b)| (a - b).abs_sqr() < 1e-18);
-            if candidate {
-                return Ok(Vec::new());
-            }
-            Ok(vec![x[0], Complex::from(2.0) * x[1]])
-        };
-        let b = [Complex::ONE, Complex::ONE];
-        let found = arnoldi_resolvent(2, matvec, &b, &[z], &ArnoldiOpts::default());
-        let Err(err) = found else {
-            panic!("certified by an empty product");
-        };
-        let Error::InvalidInput(text) = err else {
-            panic!("refused by {err:?}")
-        };
-        assert_eq!(
-            text,
-            "arnoldi: the product returns 0 elements on a space of dimension 2"
-        );
-    }
-
     /// A vector of an invariant subspace of three dimensions: the
-    /// recursion ends at the third vector, the residual is zero, the
-    /// solution is the exact one and its true residual is zero.
+    /// recursion ends at the third vector and the residual is zero.
     #[test]
     fn an_invariant_subspace_ends_the_recursion() {
         fn block(a: &mut DenseMat, rng: &mut Xorshift64, lo: usize, hi: usize) {
@@ -687,26 +513,15 @@ mod tests {
         for x in &mut b[..3] {
             *x = Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5);
         }
-        let z = Complex::new(0.3, 0.9);
         let factorization = arnoldi(6, product_by(&a), &b, 6).expect("the factorization");
         assert_eq!(factorization.steps(), 3);
-        assert_eq!(factorization.residual(), 0.0);
-        let out = arnoldi_resolvent(6, product_by(&a), &b, &[z], &ArnoldiOpts::default())
-            .expect("the shifted solve");
-        assert_eq!(out.iterations, 3);
-        let inverse = lu(&a, &b, z);
-        assert!(near(&out.solutions[0], &inverse, 1e-14));
-        assert!(
-            out.residuals[0] <= 1e-14,
-            "the true residual {}",
-            out.residuals[0]
-        );
+        assert_eq!(factorization.terminal(), 0.0);
     }
 
     /// The breakdown is relative to the scale of the operator: the same
     /// operator scaled by `1e-15` keeps its invariant subspace of three
     /// dimensions, the recursion ending at the third vector as it does at
-    /// the scale of one, and the solution is the exact one.
+    /// the scale of one.
     #[test]
     fn the_breakdown_follows_the_scale_of_the_operator() {
         let mut rng = Xorshift64::new(7);
@@ -730,75 +545,13 @@ mod tests {
             *x = Complex::new(rng.next_f64() - 0.5, rng.next_f64() - 0.5);
         }
         let scaled = a.scaled(Complex::from(1e-15));
-        let z = Complex::new(0.3, 0.9).scale(1e-15);
         let factorization = arnoldi(6, product_by(&scaled), &b, 6).expect("the factorization");
         assert_eq!(
             factorization.steps(),
             3,
             "the scale of the operator is no breakdown"
         );
-        assert_eq!(factorization.residual(), 0.0);
-        let out = arnoldi_resolvent(6, product_by(&scaled), &b, &[z], &ArnoldiOpts::default())
-            .expect("the shifted solve");
-        let inverse = lu(&scaled, &b, z);
-        let size = inverse.iter().map(|x| x.abs()).fold(0.0f64, f64::max);
-        assert!(
-            near(&out.solutions[0], &inverse, 1e-12 * size),
-            "the solution against the inverse"
-        );
-    }
-
-    /// The residuals returned are the true ones, to their relative
-    /// rounding; a shift at the rounding of a Ritz value has an announced
-    /// residual of zero and a true one far above the tolerance, and it is
-    /// the true one that decides.
-    #[test]
-    fn the_residuals_are_the_true_ones() {
-        let (a, b, zs) = hermitian_case();
-        let out = arnoldi_resolvent(60, product_by(&a), &b, &zs, &ArnoldiOpts::default())
-            .expect("the shifted solves");
-        for (k, &z) in zs.iter().enumerate() {
-            let found = residual(&a, &b, z, &out.solutions[k]);
-            assert!(
-                (out.residuals[k] - found).abs() <= 1e-10 * found,
-                "the shift {k}, {} against {found:e}",
-                out.residuals[k]
-            );
-        }
-        // the residual the identity announces is the true one for a shift
-        // far from the poles
-        let five = arnoldi(60, product_by(&a), &b, 5).expect("the factorization");
-        let (x, announced) = five
-            .shifts(&zs[1..2])
-            .expect("the shifted solve")
-            .into_iter()
-            .next()
-            .expect("a solution");
-        let found = residual(&a, &b, zs[1], &x);
-        assert!(
-            (announced - found).abs() <= 1e-10 * found,
-            "{announced:e} against {found:e}"
-        );
-        let a = ladder(10);
-        let b: Vec<Complex> = vec![Complex::from(1.0 / 10.0f64.sqrt()); 10];
-        let z = Complex::from(0.5 + 1e-13);
-        let factorization = arnoldi(10, product_by(&a), &b, 10).expect("the factorization");
-        assert_eq!(factorization.residual(), 0.0);
-        let (x, announced) = factorization
-            .shifts(&[z])
-            .expect("the shifted solve")
-            .into_iter()
-            .next()
-            .expect("a solution");
-        assert_eq!(announced, 0.0);
-        let found = residual(&a, &b, z, &x);
-        assert!(found > 1e-6, "the true residual is {found:e}");
-        let error = arnoldi_resolvent(10, product_by(&a), &b, &[z], &ArnoldiOpts::default())
-            .expect_err("the true residual refuses the shift");
-        assert!(
-            matches!(error, Error::NotConverged { iterations: 10, residual } if residual > 1e-6),
-            "{error}"
-        );
+        assert_eq!(factorization.terminal(), 0.0);
     }
 
     /// The solve of a Hessenberg matrix is the full Gauss-Jordan
@@ -877,42 +630,5 @@ mod tests {
             solve_shifted(&h, Complex::ONE, Complex::ONE),
             Err(Error::InvalidInput(_))
         ));
-    }
-
-    /// The basis starts with eight vectors and doubles: a shift far from
-    /// the spectrum is certified on the first basis, a nearer one on the
-    /// second, a third on the fourth, and what was certified on a smaller
-    /// basis is kept as it was computed there.
-    #[test]
-    fn the_basis_doubles_and_what_is_certified_early_is_kept() {
-        let mut rng = Xorshift64::new(2026_1211);
-        let a = hermitian(40, false, &mut rng);
-        let b = random(40, &mut rng);
-        let zs = [
-            Complex::new(0.0, 100.0),
-            Complex::new(0.0, 10.0),
-            Complex::new(0.0, 5.0),
-        ];
-        let out = arnoldi_resolvent(40, product_by(&a), &b, &zs, &ArnoldiOpts::default())
-            .expect("the shifted solves");
-        assert_eq!(out.iterations, 32);
-        for (k, &z) in zs.iter().enumerate() {
-            // within the bound the residual certifies: the error of a
-            // solution is at most its residual over the distance of `z` to
-            // the spectrum, `|Im z|` for these shifts off the real axis
-            let inverse = spectral(&a, &b, z);
-            let bound = out.residuals[k] / z.im.abs() + 1e-14;
-            assert!(near(&out.solutions[k], &inverse, bound), "the shift {k}");
-        }
-        for (k, krylov) in [(0usize, 8usize), (1, 16), (2, 32)] {
-            let opts = ArnoldiOpts {
-                krylov,
-                ..ArnoldiOpts::default()
-            };
-            let alone = arnoldi_resolvent(40, product_by(&a), &b, &zs[k..k + 1], &opts)
-                .expect("certified on the basis of that size");
-            assert_eq!(alone.iterations, krylov, "the shift {k}");
-            assert_eq!(out.solutions[k], alone.solutions[0], "the shift {k}");
-        }
     }
 }

@@ -2,9 +2,9 @@
 // Project : RustED (风荷)
 // File    : src/krylov/tridiagonal.rs
 // Author  : Li Huang (email: huangli at caep.cn)
-// Purpose : the Lanczos tridiagonalization of a Hermitian operator on
-//           the Krylov space of a start vector, and the functions of
-//           the operator applied to that vector
+// Purpose : the Lanczos tridiagonalizations of a Hermitian operator on
+//           the Krylov space of a start vector, with and without a stored
+//           basis
 //
 
 use fir::complex::Complex;
@@ -13,20 +13,24 @@ use fir::linalg::DenseMat;
 use fir::linalg::{slice_dotc, slice_norm};
 
 use crate::error::Error;
-use crate::krylov::jacobi::TridiagonalData;
+use crate::krylov::jacobi::{JacobiMatrix, coordinates};
 use crate::krylov::{LanczosBasis, Product};
 
-use crate::krylov::product::image;
-use crate::vector::{project, scale};
+use crate::krylov::check_krylov;
+use crate::krylov::product::{check_space, check_start, image};
+use crate::vector::{orthogonalize, project, scale};
 
 /// A coupling below this many machine epsilons of the scale of the
-/// tridiagonal matrix ends the recursion: the basis spans an invariant
-/// subspace.
-const BREAKDOWN: f64 = 32.0 * f64::EPSILON;
+/// tridiagonal matrix, or of the norm of the vector it was taken from,
+/// ends a Krylov recurrence: the basis spans an invariant subspace.
+pub(super) const BREAKDOWN: f64 = 32.0 * f64::EPSILON;
 
 /// A start vector whose norm off the deflating vectors is below this
 /// fraction of its norm lies in their span.
-const DEFLATED: f64 = 1e-8;
+pub(super) const DEFLATED: f64 = 1e-8;
+
+/// The continued fraction stops at this fraction of the largest coupling.
+const FRACTION_BREAKDOWN: f64 = 1e-13;
 
 /// The Lanczos tridiagonalization of a Hermitian operator on the Krylov
 /// space of a start vector, without the basis: the three-term recurrence
@@ -48,7 +52,7 @@ const DEFLATED: f64 = 1e-8;
 /// vectors covers their spread alone, not this bias.
 pub(crate) struct Tridiagonal {
     /// The matrix `T_k` and the norm of the start vector.
-    tridiag: TridiagonalData,
+    tridiag: JacobiMatrix,
 
     /// Number of steps taken, the vectors of the basis generated.
     steps: usize,
@@ -123,16 +127,9 @@ impl Tridiagonal {
         let coordinates: Vec<Vec<Complex>> = betas
             .iter()
             .map(|&beta| {
-                let mut coordinates = vec![Complex::ZERO; self.tridiag.alphas.len()];
-                for (i, &theta) in values.iter().enumerate() {
-                    let weight = Complex::from((-beta * (theta - shift)).exp())
-                        * vectors.get(0, i)
-                        * Complex::from(self.tridiag.norm);
-                    for (j, coordinate) in coordinates.iter_mut().enumerate() {
-                        *coordinate += weight * vectors.get(j, i);
-                    }
-                }
-                coordinates
+                coordinates(self.tridiag.norm, values, vectors, |theta| {
+                    Complex::from((-beta * (theta - shift)).exp())
+                })
             })
             .collect();
         self.expand(dim, matvec, start, &coordinates)
@@ -199,7 +196,7 @@ impl Tridiagonal {
                 break;
             }
             let mut w = image(matvec, &v, "Tridiagonal::expand")?;
-            residual(
+            three_term(
                 &mut w,
                 &v,
                 self.tridiag.alphas[j],
@@ -235,7 +232,7 @@ pub(crate) fn tridiagonalize(
     start: &[Complex],
     m: usize,
 ) -> Result<LanczosBasis, Error> {
-    tridiagonalize_deflated(dim, matvec, start, m, &[])
+    tridiagonalized("tridiagonalize", dim, matvec, start, m, &[])
 }
 
 /// The Lanczos tridiagonalization of the Hermitian operator given by its
@@ -251,11 +248,11 @@ pub(crate) fn tridiagonalize(
 /// `tridiagonalize`, bit for bit.
 ///
 /// # Errors
-/// Returns `Error::InvalidInput` for what `tridiagonalize` refuses, for
-/// a deflating vector of another length than the space and for a start
-/// vector lying in the span of the deflating vectors, its norm off them
-/// below `1e-8` of its norm; the errors of `matvec` are passed on
-/// unchanged.
+/// Returns `Error::InvalidInput` for what `tridiagonalize` refuses, under
+/// the name of this entry, for a deflating vector of another length than
+/// the space and for a start vector lying in the span of the deflating
+/// vectors, its norm off them below `1e-8` of its norm; the errors of
+/// `matvec` are passed on unchanged.
 pub(crate) fn tridiagonalize_deflated(
     dim: usize,
     matvec: &Product,
@@ -263,31 +260,30 @@ pub(crate) fn tridiagonalize_deflated(
     m: usize,
     deflate: &[Vec<Complex>],
 ) -> Result<LanczosBasis, Error> {
-    if dim == 0 {
-        return Err(Error::InvalidInput(
-            "tridiagonalize: the space has the dimension 0".to_owned(),
-        ));
-    }
-    if m == 0 {
-        return Err(Error::InvalidInput(
-            "tridiagonalize: at least one Krylov vector is needed".to_owned(),
-        ));
-    }
-    if start.len() != dim {
-        return Err(Error::InvalidInput(format!(
-            "tridiagonalize: the start vector has {} elements on a space of dimension {dim}",
-            start.len()
-        )));
-    }
-    if start.iter().any(|z| !z.is_finite()) {
-        return Err(Error::InvalidInput(
-            "tridiagonalize: the start vector must be finite and non-zero".to_owned(),
-        ));
-    }
+    tridiagonalized("tridiagonalize_deflated", dim, matvec, start, m, deflate)
+}
+
+/// `tridiagonalize` with the deflating vectors, the `caller` naming the
+/// entry in the errors.
+///
+/// # Errors
+/// Returns the errors of `tridiagonalize` and of
+/// `tridiagonalize_deflated`.
+fn tridiagonalized(
+    caller: &str,
+    dim: usize,
+    matvec: &Product,
+    start: &[Complex],
+    m: usize,
+    deflate: &[Vec<Complex>],
+) -> Result<LanczosBasis, Error> {
+    check_space(caller, dim)?;
+    check_krylov(caller, m)?;
+    check_start(caller, dim, start)?;
     for vector in deflate {
         if vector.len() != dim {
             return Err(Error::InvalidInput(format!(
-                "tridiagonalize_deflated: a deflating vector has {} elements on a space of dimension {dim}",
+                "{caller}: a deflating vector has {} elements on a space of dimension {dim}",
                 vector.len()
             )));
         }
@@ -298,10 +294,10 @@ pub(crate) fn tridiagonalize_deflated(
     project(&mut first, deflate);
     project(&mut first, deflate);
     let norm_start = slice_norm(&first);
-    if norm_start == 0.0 || (!deflate.is_empty() && norm_start <= DEFLATED * whole) {
-        return Err(Error::InvalidInput(
-            "tridiagonalize: the start vector must be finite and non-zero".to_owned(),
-        ));
+    if norm_start <= DEFLATED * whole {
+        return Err(Error::InvalidInput(format!(
+            "{caller}: the start vector lies in the span of the deflating vectors"
+        )));
     }
     let m = m.min(dim);
     for x in first.iter_mut() {
@@ -315,9 +311,9 @@ pub(crate) fn tridiagonalize_deflated(
     let mut invariant = false;
     while basis.len() < m {
         basis.push(v.clone());
-        let mut w = image(matvec, &v, "tridiagonalize")?;
+        let mut w = image(matvec, &v, caller)?;
         let alpha = slice_dotc(&v, &w).re;
-        residual(
+        three_term(
             &mut w,
             &v,
             alpha,
@@ -352,7 +348,7 @@ pub(crate) fn tridiagonalize_deflated(
     }
     Ok(LanczosBasis {
         basis,
-        tridiag: TridiagonalData::new(alphas, betas, norm_start),
+        tridiag: JacobiMatrix::new(alphas, betas, norm_start),
         invariant,
     })
 }
@@ -360,7 +356,7 @@ pub(crate) fn tridiagonalize_deflated(
 /// The residual of the three-term recurrence, in place: `H v` loses
 /// `alpha v`, then `beta` times the vector of the step before, when
 /// there is one.
-fn residual(
+fn three_term(
     w: &mut [Complex],
     v: &[Complex],
     alpha: f64,
@@ -373,6 +369,59 @@ fn residual(
     if let Some((previous, beta)) = previous.zip(beta) {
         for (x, &y) in w.iter_mut().zip(previous) {
             *x -= y.scale(beta);
+        }
+    }
+}
+
+impl LanczosBasis {
+    /// The continued fraction from the unit vector `start`. Unlike
+    /// `tridiagonalize`, it uses the complex Rayleigh quotient in the
+    /// residual, the Daniel-Golub-Kahan correction and a breakdown test
+    /// relative to the largest coupling seen so far.
+    ///
+    /// # Errors
+    /// Returns `Error::InvalidInput` for an empty basis or a product of
+    /// the wrong length, and the errors of `matvec`.
+    pub(crate) fn continued_fraction(
+        matvec: &Product,
+        start: Vec<Complex>,
+        steps: usize,
+    ) -> Result<Self, Error> {
+        let steps = steps.min(start.len());
+        check_krylov("LanczosBasis::continued_fraction", steps)?;
+        let mut basis = vec![start];
+        let (mut alphas, mut betas) = (Vec::new(), Vec::new());
+        let mut scale = 0.0f64;
+        loop {
+            let j = basis.len() - 1;
+            let current = &basis[j];
+            let mut next = image(matvec, current, "LanczosBasis::continued_fraction")?;
+            let beta = betas.last().copied().unwrap_or(0.0);
+            let alpha: Complex = current.iter().zip(&next).map(|(v, w)| v.conj() * *w).sum();
+            alphas.push(alpha.re);
+            for k in 0..current.len() {
+                let previous = if j == 0 {
+                    Complex::ZERO
+                } else {
+                    basis[j - 1][k]
+                };
+                next[k] -= alpha * current[k] + Complex::from(beta) * previous;
+            }
+            let beta = orthogonalize(&mut next, &basis);
+            scale = scale.max(beta);
+            if beta <= FRACTION_BREAKDOWN * scale || basis.len() == steps {
+                betas.push(0.0);
+                return Ok(Self {
+                    invariant: basis.len() < steps,
+                    basis,
+                    tridiag: JacobiMatrix::new(alphas, betas, 1.0),
+                });
+            }
+            betas.push(beta);
+            for z in &mut next {
+                *z = z.scale(1.0 / beta);
+            }
+            basis.push(next);
         }
     }
 }
@@ -396,28 +445,10 @@ pub(crate) fn tridiagonalize_free(
     start: &[Complex],
     m: usize,
 ) -> Result<Tridiagonal, Error> {
-    if dim == 0 {
-        return Err(Error::InvalidInput(
-            "tridiagonalize_free: the space has the dimension 0".to_owned(),
-        ));
-    }
-    if m == 0 {
-        return Err(Error::InvalidInput(
-            "tridiagonalize_free: at least one Krylov vector is needed".to_owned(),
-        ));
-    }
-    if start.len() != dim {
-        return Err(Error::InvalidInput(format!(
-            "tridiagonalize_free: the start vector has {} elements on a space of dimension {dim}",
-            start.len()
-        )));
-    }
+    check_space("tridiagonalize_free", dim)?;
+    check_krylov("tridiagonalize_free", m)?;
+    check_start("tridiagonalize_free", dim, start)?;
     let norm_start = slice_norm(start);
-    if start.iter().any(|z| !z.is_finite()) || norm_start == 0.0 {
-        return Err(Error::InvalidInput(
-            "tridiagonalize_free: the start vector must be finite and non-zero".to_owned(),
-        ));
-    }
     let m = m.min(dim);
     let mut v: Vec<Complex> = start.iter().map(|z| z.scale(norm_start.recip())).collect();
     let mut alphas: Vec<f64> = Vec::with_capacity(m);
@@ -428,7 +459,7 @@ pub(crate) fn tridiagonalize_free(
     while steps < m {
         let mut w = image(matvec, &v, "tridiagonalize_free")?;
         let alpha = slice_dotc(&v, &w).re;
-        residual(
+        three_term(
             &mut w,
             &v,
             alpha,
@@ -458,7 +489,7 @@ pub(crate) fn tridiagonalize_free(
         v = w;
     }
     Ok(Tridiagonal {
-        tridiag: TridiagonalData::new(alphas, betas, norm_start),
+        tridiag: JacobiMatrix::new(alphas, betas, norm_start),
         steps,
         terminal,
     })
@@ -467,7 +498,6 @@ pub(crate) fn tridiagonalize_free(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::ptr::eq;
     use std::slice::from_ref;
 
     use fir::rng::{Rng, Xorshift64};
@@ -1161,48 +1191,6 @@ mod tests {
         for (x, y) in expanded.iter().zip(&out) {
             assert_eq!(bits(x), bits(y));
         }
-    }
-
-    /// `eigen` is the eigendecomposition of the tridiagonal matrix of
-    /// both paths, taken once.
-    #[test]
-    fn eigen_is_that_of_the_tridiagonal_matrix_and_is_taken_once() {
-        let mut rng = Xorshift64::new(41);
-        let a = hermitian(14, false, &mut rng);
-        let b = start(14, &mut rng);
-        let matvec = product_by(&a);
-        let stored = tridiagonalize(14, &matvec, &b, 7).expect("stored");
-        let free = tridiagonalize_free(14, &matvec, &b, 7).expect("free");
-        let (exact, _) = eigh(&stored.tridiag.matrix()).expect("eigh");
-        let (exact_free, _) = eigh(&free.tridiag.matrix()).expect("eigh");
-        let (values, vectors) = stored.eigen().expect("eigen");
-        let (free_values, free_vectors) = free.eigen().expect("eigen");
-        assert_eq!(values.len(), 7);
-        for ((x, y), z) in values.iter().zip(&exact).zip(&exact_free) {
-            assert!((x - y).abs() < 1e-14 && (x - z).abs() < 1e-14, "{x}");
-        }
-        for (values, vectors, matrix) in [
-            (values, vectors, stored.tridiag.matrix()),
-            (free_values, free_vectors, free.tridiag.matrix()),
-        ] {
-            for r in 0..7 {
-                for c in 0..7 {
-                    // `(V diag(values) V^dag)_rc`
-                    let entry: Complex = (0..7)
-                        .map(|i| {
-                            vectors.get(r, i) * Complex::from(values[i]) * vectors.get(c, i).conj()
-                        })
-                        .sum();
-                    assert!((entry - matrix.get(r, c)).abs() < 1e-13);
-                }
-            }
-        }
-        let again = stored.eigen().expect("eigen");
-        assert!(eq(values.as_ptr(), again.0.as_ptr()));
-        assert!(eq(vectors, again.1));
-        let again = free.eigen().expect("eigen");
-        assert!(eq(free_values.as_ptr(), again.0.as_ptr()));
-        assert!(eq(free_vectors, again.1));
     }
 
     /// `terminal` is the coupling of the last vector of the basis with

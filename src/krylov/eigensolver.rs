@@ -101,7 +101,7 @@ impl Default for EigensolverOpts {
     }
 }
 
-/// The lowest eigenpairs found by the Lanczos eigensolver.
+/// The lowest eigenpairs found by the Lanczos or the Davidson eigensolver.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Eigenpairs {
     /// The Ritz values, ascending.

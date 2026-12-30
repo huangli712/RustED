@@ -14,14 +14,12 @@ use crate::error::Error;
 use crate::krylov::{LanczosBasis, Product};
 
 use crate::budget::VECTOR_BUDGET;
+use crate::krylov::workspace::START;
 
 use crate::budget::ensure;
 use crate::krylov::product::image;
 use crate::krylov::tridiagonalize;
 use crate::krylov::workspace::vector_bytes;
-
-/// The number of Krylov vectors the resolvent starts with.
-const START: usize = 8;
 
 /// The options of the resolvent.
 #[derive(Clone, Copy, Debug)]
@@ -59,11 +57,12 @@ impl Default for ResolventOpts {
 /// doubles up to `opts.krylov` vectors, or up to what `opts.budget`
 /// holds when `opts.krylov` is `0`, `opts.budget / (16 dim)` vectors. A
 /// solution is returned once its true residual bounds its error by
-/// `opts.tolerance` times its norm, in either half plane.
+/// `opts.tolerance` times its norm, in either half plane. A `b` that is
+/// zero has the zero solution.
 ///
 /// # Errors
-/// Returns `Error::InvalidInput` for an empty space, a `b` of another
-/// length than `dim`, a `tolerance` that is not finite and positive, a
+/// Returns `Error::InvalidInput` for a `b` of another length than `dim`
+/// or not finite, a `tolerance` that is not finite and positive, a
 /// `z` that is not finite or lies on the real axis and a `matvec` that
 /// returns a vector of another length than its argument;
 /// `Error::CapacityExceeded` when the budget holds fewer vectors than
@@ -81,12 +80,12 @@ pub fn resolvent<F>(
 where
     F: Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
 {
-    let max = largest("resolvent", dim, b, opts)?;
+    let max = basis_limit("resolvent", dim, b, opts)?;
     // a zero right-hand side has the zero solution
     if slice_norm(b) == 0.0 {
         return Ok(zs.iter().map(|_| vec![Complex::ZERO; dim]).collect());
     }
-    solve_with(&matvec, b, zs, opts.tolerance, max, solutions)
+    solve_with("resolvent", &matvec, b, zs, opts.tolerance, max, solutions)
 }
 
 /// What `solve_with` hands on once every `z` is certified: the
@@ -111,8 +110,8 @@ fn solutions(
 /// same sum with its own line.
 ///
 /// # Errors
-/// Returns what `resolvent` returns.
-pub(crate) fn measure<F>(
+/// Returns what `resolvent` returns, under the name of this entry.
+pub(crate) fn spectral_measure<F>(
     dim: usize,
     matvec: F,
     b: &[Complex],
@@ -122,11 +121,12 @@ pub(crate) fn measure<F>(
 where
     F: Fn(&[Complex]) -> Result<Vec<Complex>, Error>,
 {
-    let max = largest("measure", dim, b, opts)?;
+    let caller = "spectral_measure";
+    let max = basis_limit(caller, dim, b, opts)?;
     if slice_norm(b) == 0.0 {
         return Ok((Vec::new(), Vec::new()));
     }
-    solve_with(&matvec, b, zs, opts.tolerance, max, |krylov, _| {
+    solve_with(caller, &matvec, b, zs, opts.tolerance, max, |krylov, _| {
         krylov.spectral_measure()
     })
 }
@@ -135,18 +135,28 @@ where
 /// basis it starts with admitted within the `opts.budget` before anything
 /// is allocated: `opts.krylov` vectors, the dimension of the space at
 /// most, and what the budget holds, `opts.budget / (16 dim)` vectors,
-/// when `opts.krylov` is `0`.
+/// when `opts.krylov` is `0`. The `caller` names the entry in the errors.
 ///
 /// # Errors
 /// Returns `Error::InvalidInput` for a `b` of another length than `dim`
-/// and a `tolerance` that is not finite or positive;
+/// or not finite, and for a `tolerance` that is not finite or positive;
 /// `Error::CapacityExceeded` when the budget holds fewer vectors than
 /// the basis starts with, before anything is allocated.
-fn largest(caller: &str, dim: usize, b: &[Complex], opts: &ResolventOpts) -> Result<usize, Error> {
+fn basis_limit(
+    caller: &str,
+    dim: usize,
+    b: &[Complex],
+    opts: &ResolventOpts,
+) -> Result<usize, Error> {
     if b.len() != dim {
         return Err(Error::InvalidInput(format!(
             "{caller}: the right-hand side has {} elements on a space of dimension {dim}",
             b.len()
+        )));
+    }
+    if b.iter().any(|z| !z.is_finite()) {
+        return Err(Error::InvalidInput(format!(
+            "{caller}: the right-hand side is not finite"
         )));
     }
     if !opts.tolerance.is_finite() || opts.tolerance <= 0.0 {
@@ -183,19 +193,20 @@ fn largest(caller: &str, dim: usize, b: &[Complex], opts: &ResolventOpts) -> Res
 /// `|x - x_m| <= |b - (z - H) x_m| / |Im z|`, computed with one more
 /// product per `z` at every size of the basis. A `z` is accepted once
 /// the bound is at most `tolerance` times the norm of its solution; the
-/// closeness of two successive approximations is no criterion. A zero
-/// `b` has the zero solution.
+/// closeness of two successive approximations is no criterion. The
+/// `caller` names the entry in the errors.
 ///
 /// # Errors
-/// Returns `Error::InvalidInput` for an empty space, `max = 0`, a
-/// `tolerance` that is not finite and positive and a `z` that is not
-/// finite or lies on the real axis; `Error::NotConverged`, with
-/// the largest relative bound left, when a `z` is still uncertified on a
-/// basis that cannot grow: `max` vectors, the whole space, or the
+/// Returns `Error::InvalidInput` for an empty space, no Krylov vector,
+/// a `tolerance` that is not finite and positive and a `z` that is not
+/// finite or lies on the real axis;
+/// `Error::NotConverged`, with the largest relative bound left, when a
+/// `z` is still uncertified on a basis that cannot grow: `max` vectors, the whole space, or the
 /// invariant subspace of `b`; the errors of the product and of the
 /// eigendecompositions pass on. Once every `z` is certified, `finish`
 /// reads the basis and what each `z` solved to; `b` is not zero.
 fn solve_with<R>(
+    caller: &str,
     matvec: &Product,
     b: &[Complex],
     zs: &[Complex],
@@ -205,19 +216,19 @@ fn solve_with<R>(
 ) -> Result<R, Error> {
     let dim = b.len();
     if dim == 0 || max == 0 {
-        return Err(Error::InvalidInput(
-            "resolvent: an empty space or no Krylov vector".to_owned(),
-        ));
+        return Err(Error::InvalidInput(format!(
+            "{caller}: an empty space or no Krylov vector"
+        )));
     }
     if !tolerance.is_finite() || tolerance <= 0.0 {
         return Err(Error::InvalidInput(format!(
-            "resolvent: the tolerance must be finite and positive, got {tolerance}"
+            "{caller}: the tolerance must be finite and positive, got {tolerance}"
         )));
     }
     for z in zs {
         if !z.is_finite() || z.im == 0.0 {
             return Err(Error::InvalidInput(format!(
-                "resolvent: the shift {z} is not finite or lies on the real axis"
+                "{caller}: the shift {z} is not finite or lies on the real axis"
             )));
         }
     }
@@ -231,7 +242,7 @@ fn solve_with<R>(
         let candidates = krylov.resolvents(&shifts)?;
         let mut worst: f64 = 0.0;
         for (k, x) in pending.iter().zip(candidates) {
-            let product = image(matvec, &x, "resolvent")?;
+            let product = image(matvec, &x, caller)?;
             // `b - (z - H) x`, its norm over `|Im z|` bounds the error
             let residual: Vec<Complex> = b
                 .iter()
@@ -281,7 +292,7 @@ mod tests {
         if slice_norm(b) == 0.0 {
             return Ok(zs.iter().map(|_| vec![Complex::ZERO; b.len()]).collect());
         }
-        solve_with(matvec, b, zs, tolerance, max, solutions)
+        solve_with("resolvent", matvec, b, zs, tolerance, max, solutions)
     }
 
     use crate::dense::eigh;
@@ -681,6 +692,22 @@ mod tests {
                 solve(&matvec, &b, &zs, tolerance, max),
                 Err(Error::InvalidInput(_))
             ));
+        }
+        // a right-hand side that is not finite is refused by the entries
+        let mut bad = b.clone();
+        bad[2] = Complex::new(f64::NAN, 0.0);
+        let opts = ResolventOpts::default();
+        for found in [
+            resolvent(6, &matvec, &bad, &z, &opts).map(|_| ()),
+            spectral_measure(6, &matvec, &bad, &z, &opts).map(|_| ()),
+        ] {
+            let Err(Error::InvalidInput(message)) = found else {
+                panic!("a right-hand side that is not finite was accepted");
+            };
+            assert!(
+                message.ends_with(": the right-hand side is not finite"),
+                "{message}"
+            );
         }
     }
 }

@@ -6,14 +6,12 @@
 //           eigenpairs: input checks, deflation and basis capacity
 //
 
-use std::mem::size_of;
-
 use fir::complex::Complex;
-
-use fir::linalg::slice_norm;
 
 use crate::error::Error;
 use crate::krylov::eigensolver::EigensolverOpts;
+
+use crate::krylov::product::{check_space, check_start};
 
 /// The basis one pass of a search builds: at most `m` vectors, `kept`
 /// of them kept at a restart; `pressed` when the budget holds the basis
@@ -74,11 +72,13 @@ pub(super) fn retained(m: usize, n_eigen: usize) -> usize {
 
 /// Reject an empty space and unusable options: the `caller` names the
 /// entry of the search in the errors.
+///
+/// # Errors
+/// Returns `Error::InvalidInput` for an empty space and for an option
+/// that cannot be used.
 pub(super) fn validate(dim: usize, opts: &EigensolverOpts, caller: &str) -> Result<(), Error> {
     let refuse = |what: String| Error::InvalidInput(format!("{caller}: {what}"));
-    if dim == 0 {
-        return Err(refuse("the space has the dimension 0".to_owned()));
-    }
+    check_space(caller, dim)?;
     if opts.n_eigen == 0 || opts.n_eigen > dim {
         return Err(refuse(format!(
             "{} eigenpairs wanted on a space of dimension {dim}",
@@ -97,28 +97,13 @@ pub(super) fn validate(dim: usize, opts: &EigensolverOpts, caller: &str) -> Resu
         ));
     }
     if let Some(start) = &opts.start {
-        if start.len() != dim {
-            return Err(refuse(format!(
-                "the start vector has {} elements on a space of dimension {dim}",
-                start.len()
-            )));
-        }
-        if start.iter().any(|z| !z.is_finite()) || slice_norm(start) == 0.0 {
-            return Err(refuse(
-                "the start vector must be finite and non-zero".to_owned(),
-            ));
-        }
+        check_start(caller, dim, start)?;
     }
     if opts.budget == 0 {
         return Err(refuse("the budget must be positive".to_owned()));
     }
     if opts.max_restarts == 0 {
         return Err(refuse("the number of restarts must be positive".to_owned()));
-    }
-    if opts.davidson_block_size == 0 {
-        return Err(refuse(
-            "a round of the Davidson method needs at least one vector".to_owned(),
-        ));
     }
     Ok(())
 }
