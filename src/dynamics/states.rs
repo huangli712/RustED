@@ -49,6 +49,7 @@ impl<'a> StateSpectrumRequest<'a> {
     /// # Errors
     /// Returns the refusals of `check_frequencies`, `Broadening::check`,
     /// `check_krylov` and `MemoryLimits::new`.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         caller: &'a str,
         h: &'a Expr,
@@ -178,7 +179,7 @@ fn spectrum(
     // peak_within before anything large is allocated
     peak_within(
         call.budget,
-        call.limits.total,
+        call.limits.peak,
         &[(krylov, dim)],
         dense(krylov, krylov, EIGH_COPIES + 1),
         target.hamiltonian.lifted_bytes().unwrap_or(0),

@@ -13,7 +13,7 @@ use crate::correlation::triangle::Endpoint;
 use crate::error::Error;
 use crate::hilbert::FactorId;
 use crate::operators::{Elem, Expr};
-use crate::spectral::{Links, Matsubara};
+use crate::spectral::{Links, MatsubaraAxis};
 use crate::thermal::ThermalState;
 
 use crate::budget::DENSE_BUDGET;
@@ -99,7 +99,7 @@ impl ThreePoint {
     /// Returns `Error::InvalidInput` for `beta = 0`, an index (including
     /// the transfer) outside `[-2^52, 2^52]` or a frequency that overflows.
     pub fn imfreq(&self, ns: &[(i64, i64)]) -> Result<Vec<Complex>, Error> {
-        let axis = Matsubara::new(self.beta)?;
+        let axis = MatsubaraAxis::new(self.beta)?;
         ns.iter()
             .map(|&(n1, n2)| {
                 // The phases of the times: `-i w_1` for `tau_1` and

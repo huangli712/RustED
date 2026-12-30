@@ -22,7 +22,7 @@ use std::f64::consts::PI;
 
 use fir::math::linspace;
 
-use crate::cli::presets::Slater;
+use crate::cli::presets::SlaterIntegrals;
 use crate::cli::{Key, Kind};
 use rusted::blocks::BlockBasis;
 use rusted::diagonalization::DiagonalizationOpts;
@@ -194,7 +194,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         print!("{}", usage("rusted xas", KEYS, ABOUT));
         return Ok(());
     };
-    let slater = Slater {
+    let slater = SlaterIntegrals {
         f_ss: settings.reals("f-ss")?,
         f_pp: settings.reals("f-pp")?,
         f_dd: settings.reals("f-dd")?,

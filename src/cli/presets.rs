@@ -19,7 +19,7 @@ use rusted::atomic::{clebsch_gordan, crystal_field, spin_orbit};
 use rusted::dense::with_spin;
 
 /// The Slater integrals of the shells.
-pub(super) struct Slater {
+pub(super) struct SlaterIntegrals {
     /// `F0` of every `s` shell.
     pub(super) f_ss: Vec<f64>,
 
@@ -128,7 +128,7 @@ fn radial(lc: usize, lv: usize) -> Result<f64, String> {
 }
 
 /// The preset of the `name` with the Slater integrals `slater`.
-pub(super) fn preset(name: &str, slater: &Slater) -> Result<Preset, String> {
+pub(super) fn preset(name: &str, slater: &SlaterIntegrals) -> Result<Preset, String> {
     match name {
         "siam" => {
             let space = shell_space(8)?;

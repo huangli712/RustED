@@ -211,13 +211,10 @@ fn sample_block(
     previous: usize,
 ) -> Result<Vec<SampleSpectrum>, Error> {
     let limits = call.limits;
-    let per = counted(
-        limits.total,
-        lines_bytes(call.omega.len(), call.betas.len()),
-    )?;
+    let per = counted(limits.peak, lines_bytes(call.omega.len(), call.betas.len()))?;
     let retained = |n: usize| {
         counted(
-            limits.total,
+            limits.peak,
             n.checked_mul(per).and_then(|v| v.checked_add(call.headers)),
         )
     };
@@ -244,20 +241,20 @@ fn sample_block(
         bases.push((wide, blocks[to].len()));
         // the second eigendecomposition, the overlap matrix, its two
         // products and the amplitudes with the transitions
-        let squared = counted(limits.total, wide.checked_mul(wide))?;
-        let products = counted(limits.total, squared.checked_add(4 * wide * krylov))?
+        let squared = counted(limits.peak, wide.checked_mul(wide))?;
+        let products = counted(limits.peak, squared.checked_add(4 * wide * krylov))?
             .checked_mul(size_of::<Complex>())
-            .ok_or(uncountable(limits.total))?;
+            .ok_or(uncountable(limits.peak))?;
         small = counted(
-            limits.total,
+            limits.peak,
             dense(wide, wide, EIGH_COPIES + 1).checked_add(products),
         )?;
         lifted =
             lifted.saturating_add(hamiltonians.at(to)?.hamiltonian.lifted_bytes().unwrap_or(0));
     }
-    let peak = peak_within(call.budget, limits.total, &bases, small, lifted)?;
+    let peak = peak_within(call.budget, limits.peak, &bases, small, lifted)?;
     held.kept = retained(previous)?;
-    let records = counted(limits.total, per.checked_mul(numbers.count))?;
+    let records = counted(limits.peak, per.checked_mul(numbers.count))?;
     let at_once = admit_samples(&held, records, peak, call.budget, limits)?;
     let source = hamiltonians.at(b)?;
     let place = target.map(|to| hamiltonians.at(to)).transpose()?;
@@ -362,7 +359,7 @@ mod tests {
             }
         }
         let headers = size_of::<IndexedSpectrum>() * blocks.len() * opts.samples;
-        call.limits.total = low + headers + opts.samples * lines_bytes(1, 1).expect("record");
+        call.limits.peak = low + headers + opts.samples * lines_bytes(1, 1).expect("record");
         let op = sz(0);
         let operators = OperatorPair::new(&op, None);
         let full = take_blocks(&call, &blocks, &operators, Shard::whole()).expect("full");

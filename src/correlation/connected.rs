@@ -12,7 +12,7 @@ use crate::correlation::twopoint::FourPointFrequencies;
 use crate::correlation::{TwoParticle, TwoParticleModes, TwoParticleOpts};
 use crate::error::Error;
 use crate::greens::{LehmannOpts, PoleReductionOpts, SingleParticleGreen};
-use crate::spectral::Matsubara;
+use crate::spectral::MatsubaraAxis;
 use crate::thermal::ThermalState;
 
 use crate::correlation::two_particle;
@@ -125,7 +125,7 @@ impl ConnectedTwoParticle {
         triples: &[(i64, i64, i64)],
     ) -> Result<Vec<Complex>, Error> {
         let ([pi, pj, pk, pl], green) = self.positions(channel)?;
-        let axis = Matsubara::new(self.beta)?;
+        let axis = MatsubaraAxis::new(self.beta)?;
         for &triple in triples {
             FourPointFrequencies::new(&axis, triple)?;
         }

@@ -14,7 +14,7 @@ use crate::correlation::chains::{Chain, ChainSearch};
 use crate::error::Error;
 use crate::hilbert::{FactorId, Space};
 use crate::operators::{Elem, Expr};
-use crate::spectral::{Links, Matsubara};
+use crate::spectral::{Links, MatsubaraAxis};
 use crate::thermal::ThermalState;
 
 use crate::budget::DENSE_BUDGET;
@@ -58,7 +58,7 @@ pub(super) struct FourPointFrequencies {
 }
 
 impl FourPointFrequencies {
-    pub(super) fn new(axis: &Matsubara, (n1, n2, n3): (i64, i64, i64)) -> Result<Self, Error> {
+    pub(super) fn new(axis: &MatsubaraAxis, (n1, n2, n3): (i64, i64, i64)) -> Result<Self, Error> {
         // The input index bounds also keep the sums within `i64`.
         let single = [
             axis.fermionic(n1)?,
@@ -147,7 +147,7 @@ impl TwoParticle {
         triples: &[(i64, i64, i64)],
     ) -> Result<Vec<Complex>, Error> {
         let terms = &self.channel(channel)?.terms;
-        let axis = Matsubara::new(self.beta)?;
+        let axis = MatsubaraAxis::new(self.beta)?;
         triples
             .iter()
             .map(|&triple| {
@@ -333,7 +333,7 @@ mod tests {
     use fir::math::{boltzmann_weights, iomega};
 
     use crate::hilbert::{Factor, Spin};
-    use crate::thermal::TruncatedThermal;
+    use crate::thermal::MaskedThermalState;
 
     use crate::models::hubbard_chain;
     use crate::testing::{gauss, ordered_diagonal, thermal};
@@ -904,7 +904,7 @@ mod tests {
         Space,
         Expr,
         ThermalState,
-        TruncatedThermal,
+        MaskedThermalState,
         Vec<TwoParticleModes>,
     ) {
         let dimer = hubbard_chain(2, 0.6, 2.3, 1.1).expect("chain");

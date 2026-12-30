@@ -99,7 +99,7 @@ impl DynamicsThermalOpts {
                 .len()
                 .checked_mul(self.samples)
                 .and_then(|n| n.checked_mul(size_of::<IndexedSpectrum>()))
-                .ok_or(uncountable(limits.total))?,
+                .ok_or(uncountable(limits.peak))?,
             seed: self.seed,
             budget: self.budget,
             limits,
@@ -168,7 +168,7 @@ pub fn dynamics_thermal(
         betas,
         omega,
         size_of::<IndexedSpectrum>() * samples.len(),
-        call.limits.total,
+        call.limits.peak,
         &dims,
         &gathered,
     )

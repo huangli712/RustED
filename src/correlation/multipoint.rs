@@ -11,7 +11,7 @@ use fir::complex::Complex;
 use crate::correlation::chains::{Chain, ChainSearch};
 use crate::error::Error;
 use crate::operators::Expr;
-use crate::spectral::{Links, Matsubara};
+use crate::spectral::{Links, MatsubaraAxis};
 use crate::thermal::ThermalState;
 
 use crate::budget::DENSE_BUDGET;
@@ -235,7 +235,7 @@ impl MultiTime {
                     .to_owned(),
             ));
         };
-        let axis = Matsubara::new(self.beta)?;
+        let axis = MatsubaraAxis::new(self.beta)?;
         ns.iter()
             .map(|&n| {
                 let omega = if odd {

@@ -16,7 +16,7 @@ use crate::dense::MatrixExt;
 use crate::diagonalization::Diagonalized;
 use crate::error::Error;
 use crate::operators::Expr;
-use crate::spectral::{Forward, Matsubara};
+use crate::spectral::{Forward, MatsubaraAxis};
 use crate::thermal::ThermalState;
 
 use crate::operators::oddness;
@@ -24,7 +24,7 @@ use crate::spectral::{accumulate_tau, boltzmann_quotient, leading, shifted_energ
 
 /// The terms of a pair of blocks of the bosonic correlation functions.
 #[derive(Clone, Debug)]
-struct SusceptibilityBlock {
+struct BlockPairTerms {
     /// The shifted energies `E_m - E_min` of the eigenstates of the
     /// block the first operator of a channel leads the other block to,
     /// the rows `m` of the kernels.
@@ -60,7 +60,7 @@ pub struct Susceptibility {
     means: Vec<(Complex, Complex)>,
 
     /// The pairs of blocks.
-    parts: Vec<SusceptibilityBlock>,
+    parts: Vec<BlockPairTerms>,
 }
 
 impl Susceptibility {
@@ -161,7 +161,7 @@ impl Susceptibility {
     /// an index outside `[-2^52, 2^52]` or a frequency that overflows.
     pub fn imfreq(&self, channel: usize, ns: &[i64]) -> Result<Vec<Complex>, Error> {
         self.check(channel)?;
-        let axis = Matsubara::new(self.beta)?;
+        let axis = MatsubaraAxis::new(self.beta)?;
         let grid: Vec<_> = ns
             .iter()
             .map(|&n| axis.bosonic(n))
@@ -308,7 +308,7 @@ pub fn susceptibility(
             if kernels.iter().all(Option::is_none) {
                 continue;
             }
-            parts.push(SusceptibilityBlock {
+            parts.push(BlockPairTerms {
                 rows: shifted_energies(diag, target),
                 cols: shifted_energies(diag, source),
                 row_masked: ts.mask(target).to_vec(),

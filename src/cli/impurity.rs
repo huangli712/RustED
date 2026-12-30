@@ -25,7 +25,7 @@ use rusted::blocks::BlockBasis;
 use rusted::diagonalization::DiagonalizationOpts;
 use rusted::greens::LehmannOpts;
 use rusted::hilbert::{Charge, Factor, FactorId, Sector};
-use rusted::models::{BathCoupling, Kanamori, LocalHamiltonian, Model, PhononCoupling, PhononSpec};
+use rusted::models::{BathLevel, Kanamori, LocalHamiltonian, Model, PhononCoupling, PhononSpec};
 use rusted::operators::{Elem, Expr};
 use rusted::thermal::ThermalState;
 
@@ -194,7 +194,7 @@ fn complex_row(values: &[Complex]) -> String {
 
 /// The bath levels `mode:eps:v` of the `texts`, the impurity mode
 /// `mode`, the energy `eps` and the hybridization `v`.
-fn bath(texts: &[String]) -> Result<Vec<BathCoupling>, String> {
+fn bath(texts: &[String]) -> Result<Vec<BathLevel>, String> {
     texts
         .iter()
         .map(|text| {
@@ -206,7 +206,7 @@ fn bath(texts: &[String]) -> Result<Vec<BathCoupling>, String> {
             let whole = parts.next().is_none();
             match (mode, eps, v, whole) {
                 (Some(imp_mode), Some(eps), Some(v), true) if eps.is_finite() && v.is_finite() => {
-                    Ok(BathCoupling { imp_mode, eps, v })
+                    Ok(BathLevel { imp_mode, eps, v })
                 }
                 _ => Err(refuse()),
             }

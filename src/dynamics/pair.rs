@@ -16,7 +16,7 @@ use crate::assembly::jump_of;
 use crate::budget::uncountable;
 
 /// The transitions from one source block and their common target, if any.
-pub(super) struct BlockPair<'a> {
+pub(super) struct BlockJumps<'a> {
     pub(super) jump: BlockTransition<'a>,
     pub(super) cross: Option<BlockTransition<'a>>,
     pub(super) target: Option<usize>,
@@ -46,7 +46,7 @@ impl<'a> OperatorPair<'a> {
         source: usize,
         held: &mut MemoryUsage,
         limits: MemoryLimits,
-    ) -> Result<BlockPair<'b>, Error> {
+    ) -> Result<BlockJumps<'b>, Error> {
         let mut build = |expr: &'b Expr| {
             let (peak, resident) = held.allowances(limits)?;
             let jump = jump_of(caller, space, blocks, source, expr, peak, resident)?;
@@ -65,7 +65,7 @@ impl<'a> OperatorPair<'a> {
                 .as_ref()
                 .is_none_or(|op| op.target(source) == Some(to))
         });
-        Ok(BlockPair {
+        Ok(BlockJumps {
             jump,
             cross,
             target,
