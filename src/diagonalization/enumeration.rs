@@ -390,7 +390,7 @@ mod tests {
                     .flat_map(|b| b.evals.iter().copied())
                     .collect();
                 energies.sort_by(f64::total_cmp);
-                agree_within("lowest states", &energies, &expected, 1e-13);
+                assert_close_within("lowest states", &energies, &expected, 1e-13);
                 assert!(found.capped);
                 assert!((found.emin - energies[0]).abs() <= 1e-13);
             }
@@ -727,7 +727,7 @@ mod tests {
     /// `[0, 1)` and no state allowed are refused; a block of a dense
     /// transform is taken, the identity giving the Fock sector.
     #[test]
-    fn the_thermal_enumeration_rejects_what_it_cannot_take() {
+    fn the_thermal_enumeration_refuses_what_it_cannot_take() {
         let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
         let blocks = fock_blocks(&space);
         let opts = EigensolverOpts::default();
@@ -754,7 +754,7 @@ mod tests {
             diagonalize_thermal(&h, &space, &projected, 5.0, 1e-6, 8, &opts).expect("thermal");
         let fock = vec![BlockBasis::Fock(sector)];
         let fock = diagonalize_thermal(&h, &space, &fock, 5.0, 1e-6, 8, &opts).expect("thermal");
-        agree_within(
+        assert_close_within(
             "the identity projection",
             &through.blocks[0].evals,
             &fock.blocks[0].evals,
@@ -833,7 +833,7 @@ mod tests {
                 let mut owed = 0.0;
                 for (b, levels) in dense.iter().enumerate() {
                     let kept = found.blocks[b].evals.len();
-                    agree_within(
+                    assert_close_within(
                         "the kept energies",
                         &found.blocks[b].evals,
                         &levels[..kept],
@@ -888,7 +888,7 @@ mod tests {
                     .expect("by weight");
                 let last = blocks.len() - 1;
                 for (b, block) in found.blocks.iter().enumerate() {
-                    agree_within(
+                    assert_close_within(
                         "the opposite order",
                         &block.evals,
                         &other.blocks[last - b].evals,
@@ -1009,7 +1009,7 @@ mod tests {
         assert_eq!(kept(&found), 2);
         assert!(!found.capped);
         let dense = spectra(&h, &space, &blocks);
-        agree_within("the doublet", &found.blocks[1].evals, &dense[1][..2], 1e-10);
+        assert_close_within("the doublet", &found.blocks[1].evals, &dense[1][..2], 1e-10);
         assert_eq!(found.skipped.len(), blocks.len() - 1);
         let owed = 2.0 * (-2.0 * (dense[0][0] - dense[1][0])).exp();
         assert!((found.z_kept - 2.0).abs() <= 1e-12);
@@ -1105,7 +1105,7 @@ mod tests {
         assert_eq!(part.blocks.len(), held.len());
         for (one, other) in part.blocks.iter().zip(&whole.blocks) {
             assert_eq!(one.basis, other.basis);
-            agree_within("the shard", &one.evals, &other.evals, 1e-10);
+            assert_close_within("the shard", &one.evals, &other.evals, 1e-10);
         }
         assert_eq!(part.capped, whole.capped);
         assert!((part.emin - whole.emin).abs() <= 1e-12);

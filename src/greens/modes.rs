@@ -187,7 +187,7 @@ impl FloquetModes {
 /// Returns the errors of the walk of the period.
 fn averages(drive: &FloquetPeriod<'_>, states: &DenseMat) -> Result<Vec<f64>, Error> {
     let dim = states.nrows();
-    let steps = drive.nsteps();
+    let steps = drive.n_steps();
     let mut averages = vec![0.0_f64; dim];
     drive.walk(states, |_, x, m| {
         let y = m.matmul(x);

@@ -22,7 +22,7 @@ use crate::operators::{Expr, TransitionTable};
 use crate::assembly::MAX_IMAGE_RESIDUAL;
 use crate::budget::DENSE_BUDGET;
 
-use crate::budget::{dense, ensure};
+use crate::budget::{dense_bytes, ensure};
 use crate::diagonalization::rotation::{left_factor, position_in, reduced};
 
 impl Diagonalized {
@@ -138,13 +138,13 @@ impl Diagonalized {
             let eig = match (&source.basis, &target.basis) {
                 (BlockBasis::Fock(_), BlockBasis::Fock(_)) => {
                     ensure(
-                        dense(target.evecs.nrows(), source.basis.len(), 1),
+                        dense_bytes(target.evecs.nrows(), source.basis.len(), 1),
                         DENSE_BUDGET,
                     )?;
                     left_factor(&part, &target.evecs, source.basis.len()).matmul(&source.evecs)
                 }
                 (from, to) if structured(from) || structured(to) => {
-                    ensure(dense(to.len(), from.len(), 1), DENSE_BUDGET)?;
+                    ensure(dense_bytes(to.len(), from.len(), 1), DENSE_BUDGET)?;
                     let left = BlockEntries::new(to)?;
                     let right = BlockEntries::new(from)?;
                     let mut dense = DenseMat::zeros_shape(to.len(), from.len());
@@ -160,7 +160,7 @@ impl Diagonalized {
                     target.evecs.adjoint().matmul(&dense).matmul(&source.evecs)
                 }
                 _ => {
-                    ensure(dense(goal.len(), start.len(), 1), DENSE_BUDGET)?;
+                    ensure(dense_bytes(goal.len(), start.len(), 1), DENSE_BUDGET)?;
                     let dense = reduced(
                         part.to_dense(goal.len(), start.len()),
                         &source.basis,
@@ -812,7 +812,7 @@ mod tests {
 
     /// The Hubbard atom spectrum `{0, -mu, -mu, U - 2 mu}`.
     #[test]
-    fn hubbard_atom_spectrum() {
+    fn the_hubbard_atom_spectrum_is_zero_minus_mu_minus_mu_and_u_minus_2_mu() {
         let (u, mu) = (1.7, 0.6);
         let (space, _, up, down) = atom(0.0, 0.0);
         let ids = [up, down];

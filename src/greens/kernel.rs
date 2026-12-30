@@ -18,7 +18,7 @@ use crate::error::Error;
 use crate::greens::lehmann::BlockPairTerms;
 use crate::krylov::LanczosBasis;
 
-use crate::budget::{dense, ensure};
+use crate::budget::{dense_bytes, ensure};
 
 /// Which image of a kept state supplies the intermediate states.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -95,7 +95,7 @@ impl<'a> LowKernelBuilder<'a> {
         held: &mut MemoryUsage,
         budget: usize,
     ) -> Result<(), Error> {
-        let basis_bytes = basis.map_or(0, |b| dense(b.basis().len(), v.len(), 1));
+        let basis_bytes = basis.map_or(0, |b| dense_bytes(b.basis().len(), v.len(), 1));
         let start = self.reached.len();
         let ritz = if let Some(basis) = basis {
             let (energies, vectors) = basis.eigen()?;
@@ -126,7 +126,7 @@ impl<'a> LowKernelBuilder<'a> {
             }
             if values.iter().any(|&z| z != Complex::ZERO) {
                 // A compact row survives this basis and the next ones.
-                let bytes = dense(1, values.capacity(), 1);
+                let bytes = dense_bytes(1, values.capacity(), 1);
                 held.kept = held.kept.saturating_add(bytes);
                 ensure(held.kept.saturating_add(basis_bytes), budget)?;
                 self.staged += bytes;
@@ -157,7 +157,7 @@ impl<'a> LowKernelBuilder<'a> {
         if self.rows.is_empty() {
             return Ok(None);
         }
-        let bytes = dense(origins.len(), self.reached.len(), self.rows.len());
+        let bytes = dense_bytes(origins.len(), self.reached.len(), self.rows.len());
         // Replace this builder's compact charge, keeping the other builders' rows.
         held.kept = (held.kept - self.staged).saturating_add(bytes);
         ensure(held.kept, budget)?;

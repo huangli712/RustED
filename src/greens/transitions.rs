@@ -25,7 +25,7 @@ use crate::operators::{Elem, Expr};
 use crate::budget::EIGH_COPIES;
 
 use crate::assembly::jump_of;
-use crate::budget::{dense, uncountable};
+use crate::budget::{dense_bytes, uncountable};
 use crate::krylov::{peak_within, tridiagonalize_deflated};
 use crate::vector::project;
 
@@ -91,7 +91,7 @@ fn remainder_basis(
         limits.peak - limits.resident - held.kept,
         peak,
         &[(krylov, dim)],
-        dense(krylov, krylov, EIGH_COPIES + 1),
+        dense_bytes(krylov, krylov, EIGH_COPIES + 1),
         target.hamiltonian.lifted_bytes().ok_or(uncountable(peak))?,
     )?;
     let matvec = |x: &[Complex]| target.hamiltonian.apply(x);

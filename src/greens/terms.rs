@@ -715,9 +715,9 @@ mod tests {
         }
     }
 
-    /// A non-positive `eta` and a non-finite frequency are rejected.
+    /// A non-positive `eta` and a non-finite frequency are refused.
     #[test]
-    fn rejects_invalid_inputs() {
+    fn a_non_positive_eta_and_a_non_finite_frequency_are_refused() {
         let (space, h) = hubbard(1, 0.0, 1.0, 0.0);
         let state = thermal(&h, &space, 2.0);
         let terms = lehmann(&state, 1)
@@ -1143,7 +1143,7 @@ mod tests {
     }
 
     /// Negative or non-finite tolerances, a `tau` outside `[0, beta]`,
-    /// a non-positive `eta` and a non-finite frequency are rejected.
+    /// a non-positive `eta` and a non-finite frequency are refused.
     #[test]
     fn the_approximations_refuse_invalid_inputs() {
         let (beta, z) = (4.0, 1.0);

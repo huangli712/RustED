@@ -129,7 +129,7 @@ impl<'a> WignerTransform<'a> {
         if k_max == 0 {
             return Err(refuse("at least one step of difference".to_owned()));
         }
-        let nsteps = evolution.nsteps();
+        let nsteps = evolution.n_steps();
         if k_max > nsteps / 2 {
             return Err(refuse(format!(
                 "the window of {k_max} steps of difference needs {} steps, the evolution holds {nsteps}",
@@ -151,7 +151,7 @@ impl<'a> WignerTransform<'a> {
     /// The central times `T_j = j dt` of the transform, in ascending
     /// order.
     pub fn times(&self) -> Vec<f64> {
-        (self.k_max..=self.evolution.nsteps() - self.k_max)
+        (self.k_max..=self.evolution.n_steps() - self.k_max)
             .map(|j| j as f64 * self.evolution.dt())
             .collect()
     }
@@ -173,7 +173,7 @@ impl<'a> WignerTransform<'a> {
         g: impl Fn(usize, usize) -> Result<Complex, Error>,
     ) -> Result<Vec<Vec<Complex>>, Error> {
         let k_max = self.k_max;
-        (k_max..=self.evolution.nsteps() - k_max)
+        (k_max..=self.evolution.n_steps() - k_max)
             .map(|j| (0..=k_max).map(|k| g(j + k, j - k)).collect())
             .collect()
     }

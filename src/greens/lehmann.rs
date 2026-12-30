@@ -24,7 +24,7 @@ use crate::thermal::ThermalState;
 
 use crate::budget::DENSE_BUDGET;
 
-use crate::budget::{dense, ensure};
+use crate::budget::{dense_bytes, ensure};
 use crate::greens::terms::{build, row};
 use crate::spectral::{
     accumulate_tau, check_retarded_grid, leading, masked_weights, shifted_energies,
@@ -482,7 +482,7 @@ pub(super) fn index_channels(
 
 /// The `matrix` when it holds a non-zero element, `None` otherwise: a
 /// kernel of zeros is not kept.
-fn kept(matrix: DenseMat) -> Option<DenseMat> {
+fn non_zero(matrix: DenseMat) -> Option<DenseMat> {
     (!matrix.as_slice().iter().all(|z| *z == Complex::ZERO)).then_some(matrix)
 }
 
@@ -540,7 +540,7 @@ pub fn lehmann_single(ts: &ThermalState, opts: LehmannOpts) -> Result<SinglePart
             .map(|targets| {
                 targets
                     .iter()
-                    .map(|&target| dense(diag.blocks()[target].basis.len(), block.basis.len(), 1))
+                    .map(|&target| dense_bytes(diag.blocks()[target].basis.len(), block.basis.len(), 1))
                     .collect()
             })
             .collect();
@@ -563,7 +563,7 @@ pub fn lehmann_single(ts: &ThermalState, opts: LehmannOpts) -> Result<SinglePart
             let link = |mode: usize| leading(&forward.links[mode], target);
             // the kernel of a channel, kept with a non-zero element only
             let kernel = |a: usize, b: usize| match (link(a), link(b)) {
-                (Some(left), Some(right)) => kept(hadamard_conj(left, right)),
+                (Some(left), Some(right)) => non_zero(hadamard_conj(left, right)),
                 _ => None,
             };
             let kernels: Vec<Option<DenseMat>> =
@@ -643,7 +643,7 @@ mod tests {
     /// Two modes with an imaginary hopping: the off-diagonal Green's
     /// function is complex and `rho = -G(beta)` is Hermitian.
     #[test]
-    fn imaginary_hopping() {
+    fn with_an_imaginary_hopping_the_off_diagonal_greens_function_is_complex_and_rho_is_hermitian() {
         let ids = [FactorId::new(0), FactorId::new(1)];
         let space = Space::new(vec![
             Factor::Fermion {
@@ -686,7 +686,7 @@ mod tests {
 
     /// A low temperature does not produce non-finite values.
     #[test]
-    fn low_temperature() {
+    fn a_low_temperature_produces_no_non_finite_values() {
         let (space, h) = hubbard(1, 0.0, 1.7, 0.6);
         let beta = 200.0;
         let state = thermal(&h, &space, beta);
@@ -711,7 +711,7 @@ mod tests {
     /// Lorentzian of strength `0.8`, and `G^> = G^R = -i 0.8
     /// exp(-i eps t)`, `G^< = 0`.
     #[test]
-    fn masked_states_in_the_lehmann_representation() {
+    fn a_masked_state_is_no_origin_of_a_trace_and_counts_with_the_weight_zero() {
         let beta = 3.0;
         let (space, h, mode) = quarter_level(beta);
         let state = thermal(&h, &space, beta);
@@ -1102,7 +1102,7 @@ mod tests {
 
     /// The Hubbard atom with `E_min != 0`: the same sum rules.
     #[test]
-    fn atom_sum_rules() {
+    fn the_hubbard_atom_with_a_non_zero_e_min_keeps_the_sum_rules() {
         let (u, mu, beta) = (1.7, 0.6, 4.0);
         let (space, h) = hubbard(1, 0.0, u, mu);
         let state = thermal(&h, &space, beta);
@@ -1120,7 +1120,7 @@ mod tests {
     /// `-mu` and the addition pole `U - mu`, each with half of the
     /// degenerate ground-state weight.
     #[test]
-    fn atom_spectral_function() {
+    fn the_spectral_function_of_the_hubbard_atom_integrates_to_the_anticommutator_and_peaks_at_the_removal_and_addition_poles() {
         let (u, mu, beta) = (1.7, 0.6, 40.0);
         let (space, h) = hubbard(1, 0.0, u, mu);
         let state = thermal(&h, &space, beta);
@@ -1158,7 +1158,7 @@ mod tests {
     /// For a real hopping the off-diagonal spectrum is real and
     /// symmetric: `A_01 = A_10`.
     #[test]
-    fn off_diagonal_channel() {
+    fn for_a_real_hopping_the_off_diagonal_spectrum_is_real_and_symmetric() {
         let (space, h) = hubbard(2, 0.5, 1.0, 0.0);
         let state = thermal(&h, &space, 8.0);
         let ids = [space.storage_order()[0], space.storage_order()[2]];
@@ -1648,7 +1648,7 @@ mod tests {
     }
 
     /// Channels that were not computed and non-finite times are
-    /// rejected.
+    /// refused.
     #[test]
     fn the_real_time_functions_refuse_invalid_inputs() {
         let (space, h) = hubbard(1, 0.0, 1.7, 0.6);
@@ -1659,7 +1659,7 @@ mod tests {
         assert!(lehmann.greens_ret(0, 0, &[f64::NAN]).is_err());
     }
 
-    /// Invalid inputs are rejected.
+    /// Invalid inputs are refused.
     #[test]
     fn the_spectral_function_refuses_invalid_inputs() {
         let (space, h) = hubbard(1, 0.0, 1.7, 0.6);

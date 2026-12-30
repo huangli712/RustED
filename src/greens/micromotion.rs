@@ -38,7 +38,7 @@ pub(super) fn micromotion(
     ops: &[DenseMat],
 ) -> Result<Micromotion, Error> {
     let dim = found.states.nrows();
-    let steps = drive.nsteps();
+    let steps = drive.n_steps();
     let count = modes.indices.len();
     let mut components: Vec<Vec<DenseMat>> = ops
         .iter()

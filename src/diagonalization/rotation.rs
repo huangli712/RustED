@@ -22,7 +22,7 @@ use crate::operators::{Expr, TransitionTable};
 
 use crate::budget::DENSE_BUDGET;
 
-use crate::budget::{dense, ensure};
+use crate::budget::{dense_bytes, ensure};
 
 /// The bytes of rows of `V^dag D` one strip holds, the unit the rows of
 /// a diagonal are formed by. The tests take small strips, so that the
@@ -88,7 +88,7 @@ impl Diagonalized {
                     return Ok(None);
                 }
                 ensure(
-                    dense(target.evecs.nrows(), source.basis.len(), 1),
+                    dense_bytes(target.evecs.nrows(), source.basis.len(), 1),
                     DENSE_BUDGET,
                 )?;
                 Ok(Some(

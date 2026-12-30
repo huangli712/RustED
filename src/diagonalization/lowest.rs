@@ -453,10 +453,10 @@ mod tests {
     }
 
     /// No eigenpair, a block without a state, a negative degeneracy and a
-    /// Hamiltonian that is not Hermitian are rejected; a block of a dense
+    /// Hamiltonian that is not Hermitian are refused; a block of a dense
     /// transform is taken, the identity giving the Fock block.
     #[test]
-    fn rejects_what_it_cannot_take() {
+    fn what_cannot_be_taken_is_refused() {
         let (space, h) = hubbard(1, 0.0, 4.0, 2.0);
         let empty = Sector::new(&space, &[Charge::NFermion(5)]).expect("sector");
         assert!(empty.is_empty());
@@ -477,7 +477,7 @@ mod tests {
         let through = diagonalize_lowest(&h, &space, &[projected], &opts).expect("projected");
         let fock =
             diagonalize_lowest(&h, &space, &[BlockBasis::Fock(all.clone())], &opts).expect("fock");
-        agree_within(
+        assert_close_within(
             "the identity projection",
             &through.blocks[0].evals,
             &fock.blocks[0].evals,
@@ -670,7 +670,7 @@ mod tests {
     /// 8 GiB. In release.
     #[test]
     #[ignore = "minutes and some GiB in release: the (6, 6) sector of the 13-site Hubbard ring"]
-    fn the_momentum_block_of_the_thirteen_site_ring() {
+    fn the_momentum_block_6_of_the_13_site_ring_stays_under_8_gib() {
         let sites = 13;
         let model = hubbard_ring(sites, 1.0, 4.0, 2.0);
         let start = Instant::now();
@@ -726,7 +726,7 @@ mod tests {
             start.elapsed().as_secs_f64(),
             found.iterations
         );
-        agree_lowest("the block", &found.evals, &dense.blocks()[0].evals, 1e-10);
+        assert_lowest_eigenvalues("the block", &found.evals, &dense.blocks()[0].evals, 1e-10);
         assert_eq!(found.evals.len(), opts.n_eigen);
         for (e, r) in found.evals.iter().zip(&found.residuals) {
             assert!(*r <= opts.tolerance * (1.0 + e.abs()), "the residual {r}");

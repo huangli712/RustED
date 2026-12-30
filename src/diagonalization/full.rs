@@ -21,7 +21,7 @@ use crate::operators::Expr;
 
 use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
-use crate::budget::{dense, ensure};
+use crate::budget::{dense_bytes, ensure};
 use crate::dense::eigh_threaded;
 
 /// Options of a diagonalization.
@@ -185,47 +185,47 @@ pub fn diagonalize(
     let mut round: Vec<(BlockBasis, DenseMat)> = Vec::new();
     let mut bytes = 0usize;
     for basis in blocks {
-        ensure(dense(basis.len(), basis.len(), 1), opts.budget)?;
-        let working = dense(basis.len(), basis.len(), EIGH_COPIES);
+        ensure(dense_bytes(basis.len(), basis.len(), 1), opts.budget)?;
+        let working = dense_bytes(basis.len(), basis.len(), EIGH_COPIES);
         if !round.is_empty() && bytes.saturating_add(working) > opts.budget {
-            out.extend(spectrums(take(&mut round), opts.parallel)?);
+            out.extend(spectra(take(&mut round), opts.parallel)?);
             bytes = 0;
         }
         let block = h.assemble_projected(space, basis, basis, 0.0)?;
         round.push((basis.clone(), block));
         bytes += working;
     }
-    out.extend(spectrums(round, opts.parallel)?);
+    out.extend(spectra(round, opts.parallel)?);
     Ok(Diagonalized::from_blocks(space.clone(), out))
 }
 
 /// The eigenbases of the dense `blocks`, in their order: every block
 /// on its own thread when asked for, one after the other otherwise.
 #[cfg(feature = "parallel")]
-fn spectrums(
+fn spectra(
     blocks: Vec<(BlockBasis, DenseMat)>,
     parallel: bool,
 ) -> Result<Vec<BlockSpectrum>, Error> {
     if parallel {
-        spectrums_parallel(blocks)
+        spectra_parallel(blocks)
     } else {
-        spectrums_serial(blocks)
+        spectra_serial(blocks)
     }
 }
 
 /// The eigenbases of the dense `blocks`, one after the other: without
 /// the feature `parallel` the flag has no effect.
 #[cfg(not(feature = "parallel"))]
-fn spectrums(
+fn spectra(
     blocks: Vec<(BlockBasis, DenseMat)>,
     _parallel: bool,
 ) -> Result<Vec<BlockSpectrum>, Error> {
-    spectrums_serial(blocks)
+    spectra_serial(blocks)
 }
 
 /// The eigenbases of the dense `blocks`, one after the other, the rows
 /// of every eigendecomposition on one thread too.
-fn spectrums_serial(blocks: Vec<(BlockBasis, DenseMat)>) -> Result<Vec<BlockSpectrum>, Error> {
+fn spectra_serial(blocks: Vec<(BlockBasis, DenseMat)>) -> Result<Vec<BlockSpectrum>, Error> {
     blocks
         .into_iter()
         .map(|(basis, matrix)| spectrum(basis, &matrix, false))
@@ -236,7 +236,7 @@ fn spectrums_serial(blocks: Vec<(BlockBasis, DenseMat)>) -> Result<Vec<BlockSpec
 /// own, the order kept, the rows of every eigendecomposition shared
 /// among threads too.
 #[cfg(feature = "parallel")]
-fn spectrums_parallel(blocks: Vec<(BlockBasis, DenseMat)>) -> Result<Vec<BlockSpectrum>, Error> {
+fn spectra_parallel(blocks: Vec<(BlockBasis, DenseMat)>) -> Result<Vec<BlockSpectrum>, Error> {
     try_map_items(available_threads(), blocks, |_, (basis, matrix)| {
         spectrum(basis, &matrix, true)
     })
@@ -295,7 +295,7 @@ mod tests {
     /// The two-electron spectrum of the rotationally invariant Kanamori
     /// interaction is `{U' - J (x3), U - J, U' + J, U + J}`.
     #[test]
-    fn kanamori_two_electron_spectrum() {
+    fn the_two_electron_spectrum_of_the_kanamori_interaction_is_up_minus_j_u_minus_j_up_plus_j_u_plus_j() {
         let (u, up, j) = (2.0, 1.2, 0.3);
         let ids: Vec<FactorId> = (0..4).map(FactorId::new).collect();
         let space = Space::new(
@@ -366,7 +366,7 @@ mod tests {
 
     /// A block beyond the budget is refused.
     #[test]
-    fn budget() {
+    fn a_block_beyond_the_budget_is_refused() {
         let (space, _, up, down) = atom(0.0, 0.0);
         let h = number_sum(1.0, &[up, down]);
         let blocks = number_blocks(&space, 2);

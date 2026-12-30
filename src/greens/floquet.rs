@@ -29,7 +29,7 @@ use crate::realtime::FloquetPeriod;
 
 use crate::budget::DENSE_BUDGET;
 
-use crate::budget::{dense, ensure};
+use crate::budget::{dense_bytes, ensure};
 use crate::greens::micromotion::micromotion;
 use crate::spectral::{check_eta, check_frequencies};
 
@@ -206,12 +206,12 @@ impl FloquetGreen {
     }
 
     /// The number of step times in the period.
-    pub fn nsteps(&self) -> usize {
+    pub fn n_steps(&self) -> usize {
         self.steps
     }
 
     /// The occupation `<c^dag_a c_a>` of the mode `a` at the step time
-    /// `t_k = k dt` of the period, `k < nsteps`: the average over the
+    /// `t_k = k dt` of the period, `k < n_steps`: the average over the
     /// state of `<u_A(t_k)| c^dag c |u_A(t_k)>`.
     ///
     /// # Errors
@@ -349,7 +349,7 @@ impl FloquetGreen {
     /// the occupations at the step times.
     pub fn memory_bytes(&self) -> usize {
         let dim = self.energies.len();
-        dense(
+        dense_bytes(
             dim,
             dim,
             self.micromotion.len().saturating_mul(2 * self.photons + 1) + 1,
@@ -411,7 +411,7 @@ pub fn floquet_green(
     }
     let drive = FloquetPeriod::new(space, h, period, dt, blocks)?;
     let found = drive.spectrum()?;
-    let steps = drive.nsteps();
+    let steps = drive.n_steps();
     if 2 * opts.photons >= steps {
         return Err(Error::InvalidInput(format!(
             "{CALLER}: the photon index {} goes beyond the {steps} step times of the period",
@@ -424,7 +424,7 @@ pub fn floquet_green(
     // held: the micromotion, the state and, on the way, the Fourier
     // components of the modes; kept besides: the occupations at the
     // step times
-    let bytes = dense(dim, dim, (modes.len() + 1).saturating_mul(count) + 1)
+    let bytes = dense_bytes(dim, dim, (modes.len() + 1).saturating_mul(count) + 1)
         .saturating_add(modes.len().saturating_mul(steps) * size_of::<f64>());
     ensure(bytes, opts.budget)?;
     let all = Sector::new(space, &[])?;
@@ -521,8 +521,8 @@ mod tests {
             },
         )
         .expect("Floquet Green function");
-        assert_eq!(green.nsteps(), 16);
-        assert_eq!(samples.get(), green.nsteps());
+        assert_eq!(green.n_steps(), 16);
+        assert_eq!(samples.get(), green.n_steps());
     }
 
     /// With levels 0 and 1 and Omega = 4, the zone (-4, 0] puts the
@@ -1207,10 +1207,10 @@ mod tests {
         // the occupation, the density matrix and the sidebands
         let occupied = green.density_matrix(0, 0).expect("the density matrix").re;
         assert!((0.0..=1.0).contains(&occupied), "{occupied}");
-        let averaged: f64 = (0..green.nsteps())
+        let averaged: f64 = (0..green.n_steps())
             .map(|k| green.occupation_at(0, k).expect("the occupation"))
             .sum::<f64>()
-            / green.nsteps() as f64;
+            / green.n_steps() as f64;
         assert!(
             (averaged - occupied).abs() <= 1e-12,
             "{averaged} against {occupied}"
@@ -1664,7 +1664,7 @@ mod tests {
             err.to_string(),
             "invalid input: FloquetGreen::retarded: eta must be finite and positive, got 0"
         );
-        let err = green.occupation_at(0, green.nsteps()).expect_err("no step");
+        let err = green.occupation_at(0, green.n_steps()).expect_err("no step");
         assert!(
             err.to_string().starts_with(
                 "invalid input: FloquetGreen::occupation_at: the step 10 is not one of the 10 of the period"

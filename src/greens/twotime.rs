@@ -54,7 +54,7 @@ impl TwoTimeGreen {
     }
 
     /// Number of steps.
-    pub fn nsteps(&self) -> usize {
+    pub fn n_steps(&self) -> usize {
         self.evolution.nsteps
     }
 
