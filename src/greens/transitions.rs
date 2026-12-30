@@ -23,12 +23,14 @@ use crate::krylov::LanczosBasis;
 use crate::operators::{Elem, Expr};
 
 use crate::budget::EIGH_COPIES;
-use crate::greens::low::CALLER;
 
 use crate::assembly::jump_of;
 use crate::budget::{dense, uncountable};
-use crate::krylov::{admitted, tridiagonalize_deflated};
+use crate::krylov::{peak_within, tridiagonalize_deflated};
 use crate::vector::project;
+
+/// The entry point named in the errors of the low pairs.
+const CALLER: &str = "lehmann_low";
 
 /// A remainder below `1e-8` of the image in norm is rounding noise.
 const LEFTOVER: f64 = 1e-16;
@@ -85,7 +87,7 @@ fn remainder_basis(
     hamiltonians.ensure(to, held)?;
     let target = hamiltonians.at(to)?;
     let (peak, _) = held.allowances(limits)?;
-    admitted(
+    peak_within(
         limits.total - limits.resident - held.kept,
         peak,
         &[(krylov, dim)],

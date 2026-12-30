@@ -31,11 +31,10 @@ use crate::budget::DENSE_BUDGET;
 
 use crate::budget::{dense, ensure};
 use crate::greens::micromotion::micromotion;
-use crate::lineshape::{check_broadening, profile};
 use crate::spectral::{check_eta, check_frequencies};
 
 /// The entry point named in errors from the Floquet Green's function.
-pub(super) const CALLER: &str = "floquet_green";
+const CALLER: &str = "floquet_green";
 
 /// The options of the Floquet Green's function.
 #[derive(Clone, Debug)]
@@ -284,9 +283,9 @@ impl FloquetGreen {
     ) -> Result<Vec<f64>, Error> {
         const CALLER: &str = "FloquetGreen::spectral_function";
         check_frequencies(CALLER, omega)?;
-        check_broadening(CALLER, broadening)?;
+        broadening.check(CALLER)?;
         let poles = self.poles(a, b, &self.indices(), omega, |x| {
-            Complex::from(profile(broadening, x))
+            Complex::from(broadening.profile(x))
         })?;
         Ok(poles.into_iter().map(|z| z.re).collect())
     }
@@ -315,8 +314,8 @@ impl FloquetGreen {
             )));
         }
         check_frequencies(CALLER, omega)?;
-        check_broadening(CALLER, broadening)?;
-        let poles = self.poles(a, b, &[n], omega, |x| Complex::from(profile(broadening, x)))?;
+        broadening.check(CALLER)?;
+        let poles = self.poles(a, b, &[n], omega, |x| Complex::from(broadening.profile(x)))?;
         Ok(poles.into_iter().map(|z| z.re).collect())
     }
 
@@ -878,8 +877,8 @@ mod tests {
                                 let removal = links.get(r, a) * links.get(r, b).conj();
                                 for (point, &w) in omega.iter().enumerate() {
                                     expected[point] += (weight
-                                        * (addition * profile(shape, w - gap - photon)
-                                            + removal * profile(shape, w + gap - photon)))
+                                        * (addition * shape.profile(w - gap - photon)
+                                            + removal * shape.profile(w + gap - photon)))
                                     .re;
                                 }
                             }

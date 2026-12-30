@@ -16,10 +16,11 @@ use crate::hilbert::{Sector, Space};
 use crate::operators::Expr;
 use crate::realtime::FloquetSpectrum;
 
-use crate::greens::floquet::CALLER;
-
 use crate::dense::eigh;
 use crate::realtime::folded;
+
+/// The entry point named in the errors of the Floquet state.
+const CALLER: &str = "floquet_green";
 
 /// The stationary state the Green's function of a driven Hamiltonian is
 /// taken in: the weights over the Floquet states, which the stroboscopic

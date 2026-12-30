@@ -10,5 +10,3 @@ mod broadening;
 mod faddeeva;
 
 pub use broadening::Broadening;
-
-pub(crate) use broadening::{check_broadening, profile};

@@ -17,9 +17,10 @@ use crate::dense::MatrixExt;
 use crate::error::Error;
 use crate::realtime::{FloquetPeriod, FloquetSpectrum};
 
-use crate::greens::floquet::CALLER;
-
 use crate::realtime::folded;
+
+/// The entry point named in the errors of the Floquet modes.
+const CALLER: &str = "floquet_green";
 
 /// The Floquet states of equal quasi-energy, `|eps_A - eps_B|` below
 /// `DEGENERACY Omega`, form one multiplet: they share their

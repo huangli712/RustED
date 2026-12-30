@@ -24,7 +24,7 @@ use crate::krylov::check_krylov;
 
 /// The entry point named in the errors of the low-state Lehmann
 /// representation.
-pub(super) const CALLER: &str = "lehmann_low";
+const CALLER: &str = "lehmann_low";
 
 /// The options of the single-particle Lehmann representation over the
 /// low states.
