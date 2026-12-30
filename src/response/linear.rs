@@ -23,7 +23,7 @@ use crate::spectral::{leading, masked_weights, shifted_energies};
 
 /// The terms of one pair of blocks of a response.
 #[derive(Clone, Debug)]
-struct ResponseBlock {
+struct BlockPairTerms {
     /// The shifted energies `E_m - E_min` of the target eigenstates
     /// (rows) and `E_n - E_min` of the source eigenstates (columns).
     rows: Vec<f64>,
@@ -68,7 +68,7 @@ pub struct LinearResponse {
     anticommutator: bool,
 
     /// The pairs of blocks.
-    parts: Vec<ResponseBlock>,
+    parts: Vec<BlockPairTerms>,
 }
 
 impl LinearResponse {
@@ -222,7 +222,7 @@ pub fn linear_response(state: &ThermalState, a: &Expr, b: &Expr) -> Result<Linea
             }
             let rows = shifted_energies(diag, row);
             let cols = shifted_energies(diag, col);
-            parts.push(ResponseBlock {
+            parts.push(BlockPairTerms {
                 wm: masked_weights(state.beta(), &rows, state.mask(row)),
                 wn: masked_weights(state.beta(), &cols, state.mask(col)),
                 rows,

@@ -524,7 +524,7 @@ mod tests {
         );
         assert!(text.contains("cached: false"), "{text}");
         assert_eq!(
-            format!("{:?}", Coef::Time(Arc::new(|t| Complex::from(t)))),
+            format!("{:?}", Coef::Time(Arc::new(Complex::from))),
             "Time(<function>)"
         );
     }
