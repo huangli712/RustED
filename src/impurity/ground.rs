@@ -6,6 +6,8 @@
 //           of the ground state by Lanczos continued fractions
 //
 
+use std::slice::from_ref;
+
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 use fir::sparse::Csr;
@@ -239,7 +241,7 @@ fn ground_level(
     diagonalize_lowest(
         hamiltonian,
         space,
-        std::slice::from_ref(&block),
+        from_ref(&block),
         &EigensolverOpts {
             max_basis: search,
             tolerance: GROUND_TOL,
@@ -278,6 +280,8 @@ mod tests {
     use super::*;
 
     use std::time::Instant;
+
+    use std::f64::consts::PI;
 
     use fir::math::linspace;
     use fir::sys::peak_rss_kib;
@@ -792,7 +796,7 @@ mod tests {
         };
         let output = solve_impurity(&input, SolverMode::GroundState).expect("solution");
         assert_eq!(output.g_omega.len(), omega.len());
-        let pi = std::f64::consts::PI;
+        let pi = PI;
         for (k, &w) in omega.iter().enumerate() {
             let green = Complex::ONE / (Complex::new(w - eps, eta));
             assert!(

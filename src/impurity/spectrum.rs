@@ -109,6 +109,7 @@ impl ImpuritySolver for FullSpectrumSolver {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::f64::consts::PI;
 
     use fir::complex::Complex;
 
@@ -469,7 +470,7 @@ mod tests {
         };
         let output = FullSpectrumSolver.solve(&input).expect("solution");
         assert_eq!(output.g_omega.len(), omega.len());
-        let pi = std::f64::consts::PI;
+        let pi = PI;
         for (k, &w) in omega.iter().enumerate() {
             let z = Complex::new(w, eta);
             let delta = levels[0].iter().fold(Complex::ZERO, |acc, &(e, weight)| {

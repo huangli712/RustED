@@ -204,6 +204,7 @@ fn occupations(kept: &ThermalSpectrum, modes: &[FactorId]) -> Vec<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::f64::consts::PI;
 
     use fir::complex::Complex;
     use fir::linalg::DenseMat;
@@ -318,7 +319,7 @@ mod tests {
             delta_tau: &[],
             taus: &[],
             grid: &[],
-            beta: std::f64::consts::PI,
+            beta: PI,
             mu: 0.0,
             h_int: Expr::new(
                 hop,
@@ -342,7 +343,7 @@ mod tests {
         assert!(found.low_energy_report.expect("report").asymmetry < 1e-12);
         for (&omega, a) in input.omega.iter().zip(&found.a_omega) {
             let pole = |eps: f64| input.eta / ((omega - eps).powi(2) + input.eta.powi(2));
-            let expected = (pole(0.5) - pole(-0.5)) / (2.0 * std::f64::consts::PI);
+            let expected = (pole(0.5) - pole(-0.5)) / (2.0 * PI);
             assert!((a.get(0, 1) - Complex::new(0.0, expected)).abs() < 1e-12);
             assert_eq!(a.get(1, 0), a.get(0, 1).conj());
         }
