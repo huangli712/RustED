@@ -127,18 +127,6 @@ pub struct Expr {
     cache: Option<CachedTransitions>,
 }
 
-impl Debug for Expr {
-    /// Write the terms and whether a transition table is kept.
-    ///
-    /// `f` is the formatter.
-    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
-        f.debug_struct("Expr")
-            .field("terms", &self.terms)
-            .field("cached", &self.cache.is_some())
-            .finish()
-    }
-}
-
 impl Expr {
     /// The sum of `terms`.
     pub fn from_terms(terms: Vec<Term>) -> Expr {
@@ -330,6 +318,18 @@ impl Add for Expr {
         let mut terms = self.terms;
         terms.extend(rhs.terms);
         Expr::from_terms(terms)
+    }
+}
+
+impl Debug for Expr {
+    /// Write the terms and whether a transition table is kept.
+    ///
+    /// `f` is the formatter.
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+        f.debug_struct("Expr")
+            .field("terms", &self.terms)
+            .field("cached", &self.cache.is_some())
+            .finish()
     }
 }
 
