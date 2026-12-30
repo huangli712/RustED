@@ -14,24 +14,6 @@ use crate::error::Error;
 /// A deviation of at most this amount is rounding.
 pub(super) const TOLERANCE: f64 = 1e-12;
 
-/// The real vector `v` as a complex one.
-pub(super) fn complex(v: [f64; 3]) -> [Complex; 3] {
-    v.map(Complex::from)
-}
-
-/// The first reference vector of the scattering plane of the `light`
-/// traveling along `incoming`, before any turn by the azimuth: its
-/// linear polarization, the transverse vector of the axis of the circular
-/// light, or a transverse vector of the direction for the other light.
-/// The caller judges the vectors.
-pub(super) fn plane_reference(light: &IncidentLight, incoming: [f64; 3]) -> [f64; 3] {
-    match light {
-        IncidentLight::Linear { epsilon } => *epsilon,
-        IncidentLight::Circular { axis, .. } => transverse(*axis).0,
-        _ => transverse(incoming).0,
-    }
-}
-
 /// A rotation of the local coordinate axes of the ion: `r[i][j]` is the
 /// `i`-th component in the laboratory of its `j`-th axis, the columns
 /// being the local axes in the laboratory frame, so that a vector `v`
@@ -283,6 +265,24 @@ pub fn rotated_scattering(
     ))
 }
 
+/// The real vector `v` as a complex one.
+pub(super) fn complex(v: [f64; 3]) -> [Complex; 3] {
+    v.map(Complex::from)
+}
+
+/// The first reference vector of the scattering plane of the `light`
+/// traveling along `incoming`, before any turn by the azimuth: its
+/// linear polarization, the transverse vector of the axis of the circular
+/// light, or a transverse vector of the direction for the other light.
+/// The caller judges the vectors.
+pub(super) fn plane_reference(light: &IncidentLight, incoming: [f64; 3]) -> [f64; 3] {
+    match light {
+        IncidentLight::Linear { epsilon } => *epsilon,
+        IncidentLight::Circular { axis, .. } => transverse(*axis).0,
+        _ => transverse(incoming).0,
+    }
+}
+
 /// The vector `v` of the laboratory in the frame of the local axes,
 /// `r^T v`.
 fn local(r: &FrameRotation, v: [f64; 3]) -> [f64; 3] {
@@ -327,8 +327,17 @@ mod tests {
 
     use crate::xray::PolarizationAnalyzer;
 
-    use crate::testing::{imaginary, real};
     use crate::xray::operators::outgoing_channels;
+
+    /// The real part of a polarization.
+    fn real_parts(v: [Complex; 3]) -> [f64; 3] {
+        std::array::from_fn(|i| v[i].re)
+    }
+
+    /// The imaginary part of a polarization.
+    fn imaginary_parts(v: [Complex; 3]) -> [f64; 3] {
+        std::array::from_fn(|i| v[i].im)
+    }
 
     /// The columns of the matrix, its local axes in the laboratory.
     fn columns(r: &FrameRotation) -> ([f64; 3], [f64; 3], [f64; 3]) {
@@ -516,8 +525,8 @@ mod tests {
                     near(found, local(&r, direction));
                     assert_eq!(found_polarizations.len(), polarizations.len());
                     for (a, b) in found_polarizations.iter().zip(&polarizations) {
-                        near(real(*a), local(&r, real(*b)));
-                        near(imaginary(*a), local(&r, imaginary(*b)));
+                        near(real_parts(*a), local(&r, real_parts(*b)));
+                        near(imaginary_parts(*a), local(&r, imaginary_parts(*b)));
                     }
                 }
             }

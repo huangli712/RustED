@@ -194,6 +194,7 @@ mod tests {
     use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_4, PI};
 
     use fir::complex::Complex;
+
     use fir::geometry::is_unit;
 
     use crate::atomic::CrystalField;
@@ -213,12 +214,30 @@ mod tests {
     use crate::atomic::{angular_momentum, crystal_field, gaunt, real_order, spin_orbit};
     use crate::dense::with_spin;
     use crate::diagonalization::diagonalize;
-    use crate::testing::{adjoint, ion, product};
+    use crate::testing::ion;
     use crate::xray::angular::absorption;
     use crate::xray::geometry::complex;
     use crate::xray::lines::thermal_lines;
     use crate::xray::operators::{incoming_operators, outgoing_channels, outgoing_operators};
     use crate::xray::{rixs, spectroscopy_sectors, xas};
+
+    /// The product of two matrices.
+    fn product(a: &[Vec<Complex>], b: &[Vec<Complex>]) -> Vec<Vec<Complex>> {
+        (0..a.len())
+            .map(|i| {
+                (0..b[0].len())
+                    .map(|j| (0..b.len()).map(|k| a[i][k] * b[k][j]).sum::<Complex>())
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// The adjoint of the matrix.
+    fn adjoint(a: &[Vec<Complex>]) -> Vec<Vec<Complex>> {
+        (0..a[0].len())
+            .map(|i| (0..a.len()).map(|j| a[j][i].conj()).collect())
+            .collect()
+    }
 
     /// The nodes and the weights of the Gauss-Legendre rule of eight
     /// points on `[-1, 1]`.

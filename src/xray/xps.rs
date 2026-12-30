@@ -216,8 +216,16 @@ mod tests {
     use crate::diagonalization::diagonalize;
     use crate::lineshape::profile;
     use crate::models::hubbard_lattice;
-    use crate::testing::{entry, list, table};
+    use crate::testing::{entry, list};
     use crate::xray::lines::thermal_lines;
+
+    /// The table of the `value`.
+    fn table(value: &Value) -> &Table {
+        match value {
+            Value::Table(found) => found,
+            other => panic!("a table, not {}", other.type_name()),
+        }
+    }
 
     /// The reference of `ref_xps.py`.
     const REFERENCE: &str = include_str!("../../tests/fixtures/xps.toml");
