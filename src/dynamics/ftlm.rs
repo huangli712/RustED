@@ -29,8 +29,7 @@ use crate::budget::EIGH_COPIES;
 
 use crate::budget::{dense, uncountable};
 use crate::dynamics::reduction::lines_bytes;
-use crate::krylov::{admitted, tridiagonalize};
-use crate::lineshape::profile;
+use crate::krylov::{peak_within, tridiagonalize};
 use crate::sampling::{admit_samples, gaussian_start, over};
 
 /// The validated inputs shared by the blocks of a thermal sample.
@@ -149,7 +148,7 @@ fn sample(
             }
         }
     };
-    let lorentz = |x: f64| profile(call.broadening, x);
+    let lorentz = |x: f64| call.broadening.profile(x);
     let width = call.omega.len();
     let mut rows = Vec::with_capacity(weights.len());
     let mut imaginary = Vec::with_capacity(weights.len());
@@ -202,7 +201,7 @@ fn sample(
 /// # Errors
 ///
 /// Returns the errors of the block Hamiltonians, of `jump_of`, of `counted`,
-/// of `admitted`, of `admit_samples` and of `over`.
+/// of `peak_within`, of `admit_samples` and of `over`.
 fn sample_block(
     call: &ThermalSpectrumRequest<'_>,
     blocks: &[BlockBasis],
@@ -256,7 +255,7 @@ fn sample_block(
         lifted =
             lifted.saturating_add(hamiltonians.at(to)?.hamiltonian.lifted_bytes().unwrap_or(0));
     }
-    let peak = admitted(call.budget, limits.total, &bases, small, lifted)?;
+    let peak = peak_within(call.budget, limits.total, &bases, small, lifted)?;
     held.kept = retained(previous)?;
     let records = counted(limits.total, per.checked_mul(numbers.count))?;
     let at_once = admit_samples(&held, records, peak, call.budget, limits)?;
@@ -332,7 +331,7 @@ mod tests {
     use crate::assembly::jump_of;
     use crate::dynamics::{dynamics_merge, dynamics_thermal, dynamics_thermal_part, dynamics_zero};
     use crate::testing::{
-        applied, chain, column, eigen, hubbard, lehmann_sum, splus, sz, thermal_states,
+        applied, chain, column, eigen, eta, hubbard, lehmann_sum, splus, sz, thermal_states,
     };
 
     /// A shard skipping the first block must not spend its missing records
@@ -370,15 +369,6 @@ mod tests {
         let shard = Shard::new(4, 5);
         let part = take_blocks(&call, &blocks, &operators, shard).expect("part");
         assert_eq!(part, full[7..]);
-    }
-
-    /// The half width of the Lorentzian `broadening` of the options of a
-    /// test.
-    fn eta(broadening: Broadening) -> f64 {
-        let Broadening::Lorentzian(eta) = broadening else {
-            panic!("the options of the test broaden Lorentzian")
-        };
-        eta
     }
 
     /// `sum_j e^{-beta (theta_j - shift)} |j><j|` over the Ritz states
@@ -753,7 +743,7 @@ mod tests {
             for (m, &e_m) in energies.iter().enumerate() {
                 let strength = weight * slice_dotc(&column(&vectors, m), &image).abs_sqr();
                 for (x, &w) in expected.iter_mut().zip(&omega) {
-                    *x += strength * profile(shape, w - (e_m - energy));
+                    *x += strength * shape.profile(w - (e_m - energy));
                 }
             }
         }

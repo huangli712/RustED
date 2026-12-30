@@ -28,7 +28,6 @@ use crate::dynamics::ftlm::take_blocks;
 use crate::dynamics::reduction::reduce_dynamics;
 use crate::dynamics::shard::manifest_of;
 use crate::krylov::check_krylov;
-use crate::lineshape::check_broadening;
 use crate::spectral::{check_betas, check_frequencies};
 
 /// The options of `dynamics_thermal`.
@@ -81,7 +80,7 @@ impl DynamicsThermalOpts {
         omega: &'a [f64],
     ) -> Result<ThermalSpectrumRequest<'a>, Error> {
         check_frequencies(caller, omega)?;
-        check_broadening(caller, self.broadening)?;
+        self.broadening.check(caller)?;
         check_krylov(caller, self.krylov)?;
         BlockDecomposition::check(space, blocks, caller)?;
         let limits = MemoryLimits::new(self.budget)?;
@@ -244,7 +243,6 @@ mod tests {
     use crate::operators::Elem;
 
     use crate::dynamics::{dynamics_low, dynamics_merge, dynamics_zero};
-    use crate::lineshape::profile;
     use crate::testing::{fock_blocks, spinless};
 
     #[test]
@@ -317,7 +315,7 @@ mod tests {
             &Default::default(),
         )
         .expect("ground-state spectrum");
-        let expected = Complex::new(0.0, profile(opts.broadening, 0.0));
+        let expected = Complex::new(0.0, opts.broadening.profile(0.0));
         for spectrum in [found, low, zero] {
             assert!(
                 (spectrum.value[0][0] - expected).abs() < 1e-12,

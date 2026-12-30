@@ -25,8 +25,7 @@ use crate::budget::EIGH_COPIES;
 
 use crate::budget::dense;
 use crate::dynamics::fraction::continued;
-use crate::krylov::{admitted, check_krylov, tridiagonalize};
-use crate::lineshape::{check_broadening, profile};
+use crate::krylov::{check_krylov, peak_within, tridiagonalize};
 use crate::spectral::check_frequencies;
 
 /// Inputs shared by the spectra of all enumerated states of a call.
@@ -48,7 +47,7 @@ impl<'a> StateSpectrumRequest<'a> {
     /// of the `budget` taken. The blocks are the caller's to check.
     ///
     /// # Errors
-    /// Returns the refusals of `check_frequencies`, `check_broadening`,
+    /// Returns the refusals of `check_frequencies`, `Broadening::check`,
     /// `check_krylov` and `MemoryLimits::new`.
     pub(super) fn new(
         caller: &'a str,
@@ -61,7 +60,7 @@ impl<'a> StateSpectrumRequest<'a> {
         budget: usize,
     ) -> Result<Self, Error> {
         check_frequencies(caller, omega)?;
-        check_broadening(caller, broadening)?;
+        broadening.check(caller)?;
         check_krylov(caller, krylov)?;
         Ok(Self {
             caller,
@@ -154,7 +153,7 @@ pub(super) fn start_spectra(
 ///
 /// # Errors
 ///
-/// Returns the errors of `admitted`, of `tridiagonalize`, of the spectral
+/// Returns the errors of `peak_within`, of `tridiagonalize`, of the spectral
 /// measure and of the eigendecomposition of the Krylov space, and
 /// `Error::InvalidInput` for a square-root terminator with a line shape
 /// that is not Lorentzian.
@@ -176,8 +175,8 @@ fn spectrum(
     }
     let krylov = call.krylov.min(dim);
     // the basis, its small dense problem and the working vectors:
-    // admitted before anything large is allocated
-    admitted(
+    // peak_within before anything large is allocated
+    peak_within(
         call.budget,
         call.limits.total,
         &[(krylov, dim)],
@@ -187,7 +186,7 @@ fn spectrum(
     let matvec = |x: &[Complex]| target.hamiltonian.apply(x);
     let space = tridiagonalize(dim, &matvec, v, krylov)?;
     // the line shape of the request on `x`
-    let line_at = |x: f64| profile(call.broadening, x);
+    let line_at = |x: f64| call.broadening.profile(x);
     let value: Vec<Complex> = match w {
         // the diagonal case
         None => match call.terminator {
@@ -209,7 +208,7 @@ fn spectrum(
             DynamicsTerminator::SquareRoot => {
                 // the fraction is taken at the complex energy: its line is
                 // the Lorentzian alone
-                let Broadening::Lorentzian(eta) = call.broadening else {
+                let Some(eta) = call.broadening.lorentzian() else {
                     return Err(Error::InvalidInput(format!(
                         "{}: the square-root terminator broadens Lorentzian, the fraction being taken at the complex energy",
                         call.caller
