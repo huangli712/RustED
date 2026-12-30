@@ -366,7 +366,26 @@ mod tests {
 
     use fir::math::linspace;
 
-    use crate::testing::{reproduces, star};
+    /// The star bath `sum_a v_a^2 / (z - eps_a)`.
+    pub(crate) fn star(poles: &[(f64, f64)], z: Complex) -> Complex {
+        poles.iter().fold(Complex::ZERO, |acc, &(eps, v)| {
+            acc + Complex::from(v * v) / (z - Complex::from(eps))
+        })
+    }
+
+    /// Whether the `bath` reproduces the star `poles` at the `points`,
+    /// up to `tolerence` times `1 + |Delta|`.
+    pub(crate) fn reproduces(
+        bath: &ChainBath,
+        poles: &[(f64, f64)],
+        points: &[Complex],
+        tolerance: f64,
+    ) -> bool {
+        points.iter().all(|&z| {
+            let exact = star(poles, z);
+            (bath.delta(z).expect("delta") - exact).abs() <= tolerance * (1.0 + exact.abs())
+        })
+    }
 
     /// The Matsubara data of the star bath: `n` frequencies at the
     /// inverse temperature `beta`.

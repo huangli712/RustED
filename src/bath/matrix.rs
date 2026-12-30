@@ -382,7 +382,39 @@ mod tests {
 
     use crate::dense::MatrixExt;
 
-    use crate::testing::{matrices_agree, matrix_star, rotated};
+        use crate::testing::matrices_agree;
+
+    /// The hybridization matrix `sum_k W_k / (z - eps_k)` of the `levels`.
+    pub(crate) fn matrix_star(levels: &[(f64, DenseMat)], z: Complex) -> DenseMat {
+        let order = levels[0].1.nrows();
+        let mut out = DenseMat::zeros_shape(order, order);
+        for &(eps, ref weight) in levels {
+            let factor = Complex::ONE / (z - Complex::from(eps));
+            for a in 0..order {
+                for b in 0..order {
+                    out.set(a, b, out.get(a, b) + weight.get(a, b) * factor);
+                }
+            }
+        }
+        out
+    }
+
+    /// The weights `U diag(w) U^dag` of the `levels` `(eps, w)` in the
+    /// basis of the modes, `U` the rotation of the cosine `cos` and the
+    /// sine `sin`: not diagonal unless the weights of a level are equal.
+    pub(crate) fn rotated(levels: &[(f64, [f64; 2])], cos: f64, sin: f64) -> Vec<(f64, DenseMat)> {
+        levels
+            .iter()
+            .map(|&(eps, w)| {
+                let mut weight = DenseMat::zeros_shape(2, 2);
+                weight.set(0, 0, Complex::from(w[0] * cos * cos + w[1] * sin * sin));
+                weight.set(1, 1, Complex::from(w[0] * sin * sin + w[1] * cos * cos));
+                weight.set(0, 1, Complex::from(w[0] * cos * sin - w[1] * sin * cos));
+                weight.set(1, 0, weight.get(0, 1));
+                (eps, weight)
+            })
+            .collect()
+    }
 
     /// The weights `U diag(w) U^dag` of the `levels` `(eps, w)` in the
     /// basis of the modes through the rotation of the phase `phase`
