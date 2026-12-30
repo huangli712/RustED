@@ -6,6 +6,8 @@
 //           matrix
 //
 
+use std::array::from_fn;
+
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 use fir::sparse::Csr;
@@ -98,15 +100,15 @@ pub(crate) fn hopping(i: usize, j: usize) -> Expr {
 pub(crate) fn mixed_with_boson_operator(ids: &[FactorId; 4]) -> Expr {
     let [f, g, b, s] = *ids;
     hermitian_pair(
-        &[Elem::Create(f), Elem::Annihilate(g)],
         Complex::new(0.3, 0.4),
+        &[Elem::Create(f), Elem::Annihilate(g)],
     ) + hermitian_pair(
-        &[Elem::Annihilate(b), Elem::Create(f), Elem::Annihilate(g)],
         Complex::from_polar(0.7, 1.1),
-    ) + hermitian_pair(&[Elem::Splus(s), Elem::Number(f)], Complex::I)
+        &[Elem::Annihilate(b), Elem::Create(f), Elem::Annihilate(g)],
+    ) + hermitian_pair(Complex::I, &[Elem::Splus(s), Elem::Number(f)])
         + hermitian_pair(
-            &[Elem::Sminus(s), Elem::Number(b)],
             Complex::from_polar(1.3, -0.2),
+            &[Elem::Sminus(s), Elem::Number(b)],
         )
         + Expr::new(Complex::from(0.5), vec![Elem::Sz(s)])
         + Expr::new(Complex::from(1.5), vec![Elem::Number(b)])
@@ -309,10 +311,10 @@ pub(crate) fn absorption() -> Expr {
 
 /// The real part of a polarization.
 pub(crate) fn real(v: [Complex; 3]) -> [f64; 3] {
-    std::array::from_fn(|i| v[i].re)
+    from_fn(|i| v[i].re)
 }
 
 /// The imaginary part of a polarization.
 pub(crate) fn imaginary(v: [Complex; 3]) -> [f64; 3] {
-    std::array::from_fn(|i| v[i].im)
+    from_fn(|i| v[i].im)
 }

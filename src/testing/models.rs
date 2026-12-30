@@ -6,10 +6,12 @@
 //           them
 //
 
+use std::array::from_fn;
+
 use fir::complex::Complex;
 
 use crate::atomic::{CoulombTensor, CrystalField, SlaterShell, SlaterShells};
-use crate::blocks::{BlockBasis, ImageBasis, Parity, ProjectionRepr};
+use crate::blocks::{BlockBasis, Parity, ParityBasis, ProjectionRepr};
 use crate::diagonalization::{DiagonalizationOpts, Diagonalized};
 use crate::hilbert::{Charge, Factor, FactorId, Sector, Space, Spin};
 use crate::models::{Heisenberg, Hopping, Lattice, Model};
@@ -21,8 +23,8 @@ use crate::xray::{Transition, TransitionKind, ValenceShell};
 use crate::atomic::{crystal_field, spin_orbit};
 use crate::dense::{eigh, with_spin};
 use crate::diagonalization::diagonalize;
-use crate::models::{heisenberg_model, hubbard_chain, hubbard_cluster, hubbard_lattice};
-use crate::operators::{coulomb_expr, hermitian_pair};
+use crate::models::{heisenberg_cluster, hubbard_chain, hubbard_cluster, hubbard_lattice};
+use crate::operators::hermitian_pair;
 use crate::symmetry::{particle_hole, spin_inversion};
 use crate::testing::operators::number_operator;
 use crate::testing::space::fermions;
@@ -210,11 +212,11 @@ pub(crate) fn coherent_levels() -> CoherentLevels {
     let h1 = level(0, -1.0) + level(1, -0.4) + level(2, -5.0);
     let h0 = h1.clone()
         + hermitian_pair(
+            Complex::new(0.6, 0.35),
             &[
                 Elem::Create(FactorId::new(0)),
                 Elem::Annihilate(FactorId::new(1)),
             ],
-            Complex::new(0.6, 0.35),
         );
     // `|1>` holds `v1` and `c`, `|2>` holds `v2` and `c`, `n` holds `v1`
     // and `v2`
@@ -247,7 +249,7 @@ pub(crate) fn coherent_levels() -> CoherentLevels {
     let vectors = &quench.post().blocks()[0].evecs;
     // a vector over the Fock states `|1>`, `|2>`, in the eigenbasis
     let rotate = |fock: [Complex; 2]| -> [Complex; 2] {
-        std::array::from_fn(|k| (0..2).map(|r| vectors.get(r, k).conj() * fock[r]).sum())
+        from_fn(|k| (0..2).map(|r| vectors.get(r, k).conj() * fock[r]).sum())
     };
     // over the Fock states `<n| D |1>` and `<n| D |2>` are `1` and `-1`,
     // and so are `<1| D^dag |n>` and `<2| D^dag |n>`
@@ -288,11 +290,11 @@ pub(crate) fn spinless(length: usize, t: f64) -> (Space, Expr, Expr, Expr) {
         (0..length)
             .map(|site| {
                 hermitian_pair(
+                    coef,
                     &[
                         Elem::Create(FactorId::new(site)),
                         Elem::Annihilate(FactorId::new((site + 1) % length)),
                     ],
-                    coef,
                 )
             })
             .reduce(|a, b| a + b)
@@ -314,8 +316,8 @@ pub(crate) fn symmetries_of(model: &Model) -> SymmetrySpec {
 /// The spin-1/2 Heisenberg chain of `sites` sites of the exchange
 /// `1`, open or a `ring`, in the `field` on `S^z`.
 pub(crate) fn chain(sites: usize, field: f64, ring: bool) -> Model {
-    heisenberg_model(&Heisenberg {
-        sites: vec![1; sites],
+    heisenberg_cluster(&Heisenberg {
+        s2: vec![1; sites],
         bonds: (0..if ring { sites } else { sites - 1 })
             .map(|i| (i, (i + 1) % sites, 1.0, 1.0))
             .collect(),
@@ -371,8 +373,8 @@ pub(crate) fn pairs(sites: usize) -> Vec<(FactorId, FactorId)> {
 /// for the eigenspace of the `parity`: the states `0` and `1`, `2`
 /// and `3` exchanged, the others fixed; the phase `-1` on the second
 /// pair and on the fixed states `5` and `7`.
-pub(crate) fn images(sector: &Sector, parity: Parity) -> ImageBasis {
-    ImageBasis::new(
+pub(crate) fn images(sector: &Sector, parity: Parity) -> ParityBasis {
+    ParityBasis::new(
         parity,
         vec![1, 0, 3, 2, 4, 5, 6, 7],
         vec![
@@ -413,7 +415,7 @@ pub(crate) fn ion() -> (Space, Expr, Transition) {
         }],
         pairs: vec![],
     };
-    let coulomb = coulomb_expr(
+    let coulomb = Expr::from_coulomb(
         &space,
         &CoulombTensor::from_slater(&shells).expect("tensor"),
         &valence,

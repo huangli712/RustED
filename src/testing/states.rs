@@ -6,6 +6,8 @@
 //           of the unit tests
 //
 
+use std::slice::from_ref;
+
 use fir::complex::Complex;
 use fir::linalg::DenseMat;
 use fir::rng::{Rng, Xorshift64};
@@ -354,7 +356,7 @@ pub(crate) fn eigen(h: &Expr, space: &Space, sector: &Sector) -> (Vec<f64>, Dens
 
 /// The bytes of the sparse matrix of `expr` on the `sector`, built
 /// with ample allowances.
-pub(crate) fn table_bytes(space: &Space, expr: &Expr, sector: &Sector) -> usize {
+pub(crate) fn table_bytes(expr: &Expr, space: &Space, sector: &Sector) -> usize {
     action_within(space, expr, sector, true, usize::MAX, usize::MAX, true)
         .expect("table")
         .bytes()
@@ -382,12 +384,12 @@ pub(crate) fn whole(space: &Space, expr: &Expr) -> DenseMat {
 /// The dense spectrum of the `block` of `h`: the dense path on a
 /// clone of the block, so that the dense form of the block itself is
 /// never asked for.
-pub(crate) fn dense_spectrum(space: &Space, h: &Expr, block: &BlockBasis) -> Diagonalized {
+pub(crate) fn dense_spectrum(h: &Expr, space: &Space, block: &BlockBasis) -> Diagonalized {
     let reference = block.clone();
     diagonalize(
         h,
         space,
-        std::slice::from_ref(&reference),
+        from_ref(&reference),
         &DiagonalizationOpts::default(),
     )
     .expect("dense")
