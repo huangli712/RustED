@@ -155,7 +155,10 @@ impl ImpuritySolver for GroundStateSolver {
                     let index = match slot {
                         Some(index) => index,
                         None => {
-                            blocks.push((charges, csr(&space, &hamiltonian, &sector)?));
+                            blocks.push((
+                                charges,
+                                sparse_hamiltonian(&space, &hamiltonian, &sector)?,
+                            ));
                             blocks.len() - 1
                         }
                     };
@@ -262,7 +265,7 @@ fn ground_level(
 /// # Errors
 /// Returns `Error::InvalidInput` when a term leaves the sector: the
 /// sector is not conserved.
-fn csr(space: &Space, hamiltonian: &Expr, sector: &Sector) -> Result<Csr, Error> {
+fn sparse_hamiltonian(space: &Space, hamiltonian: &Expr, sector: &Sector) -> Result<Csr, Error> {
     let len = sector.len();
     hamiltonian
         .transitions(space, sector, sector, 0.0)
@@ -291,7 +294,7 @@ mod tests {
     use crate::dense::eigh;
     use crate::impurity::solve_impurity;
     use crate::operators::constant;
-    use crate::testing::{hubbard_site, matrices_agree, modes, none};
+    use crate::testing::{hubbard_site, matrix_lists_close, modes, zero_hybridization};
 
     /// A single level `eps_d = -1` at `mu = 0`: the ground state is the
     /// occupied level of energy `-1`, the Green's function is its removal
@@ -307,7 +310,7 @@ mod tests {
             bath: BathMethod::Grid,
             space: &space,
             modes: &ids,
-            delta_iw: &none(1, n),
+            delta_iw: &zero_hybridization(1, n),
             delta_tau: &[],
             taus: &[],
             grid: &[],
@@ -329,7 +332,7 @@ mod tests {
                 matrix
             })
             .collect();
-        assert!(matrices_agree(&output.g_iw, &pole, 1e-12));
+        assert!(matrix_lists_close(&output.g_iw, &pole, 1e-12));
         let level: Vec<DenseMat> = (0..n)
             .map(|_| {
                 let mut matrix = DenseMat::zeros_shape(1, 1);
@@ -337,7 +340,7 @@ mod tests {
                 matrix
             })
             .collect();
-        assert!(matrices_agree(&output.sigma_iw, &level, 1e-12));
+        assert!(matrix_lists_close(&output.sigma_iw, &level, 1e-12));
     }
 
     /// The Hubbard atom at zero temperature in the spin-resolved
@@ -358,7 +361,7 @@ mod tests {
             bath: BathMethod::Grid,
             space: &space,
             modes: &ids,
-            delta_iw: &none(2, n),
+            delta_iw: &zero_hybridization(2, n),
             delta_tau: &[],
             taus: &[],
             grid: &[],
@@ -373,15 +376,15 @@ mod tests {
         let output = solve_impurity(&input, SolverMode::GroundState).expect("solution");
         assert!((output.occupations[0] - 1.0).abs() < 1e-12);
         assert!(output.occupations[1].abs() < 1e-12);
-        let (mut green, mut self_energy) = (none(2, n), none(2, n));
+        let (mut green, mut self_energy) = (zero_hybridization(2, n), zero_hybridization(2, n));
         for k in 0..n {
             let z = Complex::new(0.0, iomega(beta, k as i64));
             green[k].set(0, 0, Complex::ONE / (z + Complex::from(mu)));
             green[k].set(1, 1, Complex::ONE / (z - Complex::from(u - mu)));
             self_energy[k].set(1, 1, Complex::from(u));
         }
-        assert!(matrices_agree(&output.g_iw, &green, 1e-12));
-        assert!(matrices_agree(&output.sigma_iw, &self_energy, 1e-12));
+        assert!(matrix_lists_close(&output.g_iw, &green, 1e-12));
+        assert!(matrix_lists_close(&output.sigma_iw, &self_energy, 1e-12));
         // without the spin resolution the ground level is the doublet
         // `|up>, |down>` at an equal weight: the Green's function of
         // either spin half the removal pole onto the empty state and
@@ -395,7 +398,7 @@ mod tests {
         let output = solve_impurity(&averaged, SolverMode::GroundState).expect("solution");
         assert!((output.occupations[0] - 0.5).abs() < 1e-12);
         assert!((output.occupations[1] - 0.5).abs() < 1e-12);
-        let mut green = none(2, n);
+        let mut green = zero_hybridization(2, n);
         for (k, matrix) in green.iter_mut().enumerate() {
             let z = Complex::new(0.0, iomega(beta, k as i64));
             let value = (Complex::ONE / (z + Complex::from(mu))
@@ -404,7 +407,7 @@ mod tests {
             matrix.set(0, 0, value);
             matrix.set(1, 1, value);
         }
-        assert!(matrices_agree(&output.g_iw, &green, 1e-12));
+        assert!(matrix_lists_close(&output.g_iw, &green, 1e-12));
     }
 
     /// Two modes of different spins mixed by a hopping at zero
@@ -430,7 +433,7 @@ mod tests {
             bath: BathMethod::Grid,
             space: &space,
             modes: &ids,
-            delta_iw: &none(2, n),
+            delta_iw: &zero_hybridization(2, n),
             delta_tau: &[],
             taus: &[],
             grid: &[],
@@ -442,7 +445,7 @@ mod tests {
         let output = solve_impurity(&input, SolverMode::GroundState).expect("solution");
         assert!((output.occupations[0] - 0.5).abs() < 1e-12);
         assert!((output.occupations[1] - 0.5).abs() < 1e-12);
-        let mut exact = none(2, n);
+        let mut exact = zero_hybridization(2, n);
         let v = Complex::from(v);
         for (k, matrix) in exact.iter_mut().enumerate() {
             let z = Complex::new(0.0, iomega(beta, k as i64));
@@ -454,7 +457,7 @@ mod tests {
                 }
             }
         }
-        assert!(matrices_agree(&output.g_iw, &exact, 1e-12));
+        assert!(matrix_lists_close(&output.g_iw, &exact, 1e-12));
     }
 
     /// Two hopping modes with a bath level each at zero temperature, in
@@ -504,8 +507,12 @@ mod tests {
         };
         let ground = solve_impurity(&ground, SolverMode::GroundState).expect("ground state");
         let spectrum = solve_impurity(&spectrum, SolverMode::FullSpectrum).expect("spectrum");
-        assert!(matrices_agree(&ground.g_iw, &spectrum.g_iw, 1e-10));
-        assert!(matrices_agree(&ground.sigma_iw, &spectrum.sigma_iw, 1e-10));
+        assert!(matrix_lists_close(&ground.g_iw, &spectrum.g_iw, 1e-10));
+        assert!(matrix_lists_close(
+            &ground.sigma_iw,
+            &spectrum.sigma_iw,
+            1e-10
+        ));
         // `(i omega + mu - h - Delta) G = 1` with `h = [[eps1, t], [t, eps2]]`
         let exact: Vec<DenseMat> = (0..n)
             .map(|k| {
@@ -523,7 +530,7 @@ mod tests {
                 green
             })
             .collect();
-        assert!(matrices_agree(&ground.g_iw, &exact, 1e-10));
+        assert!(matrix_lists_close(&ground.g_iw, &exact, 1e-10));
         // the exact occupations from the single-particle levels
         let mut single = DenseMat::zeros_shape(4, 4);
         single.set(0, 0, Complex::from(eps1 - mu));
@@ -591,8 +598,12 @@ mod tests {
         };
         let solved = solve_impurity(&ground, SolverMode::GroundState).expect("ground state");
         let reference = solve_impurity(&ground, SolverMode::FullSpectrum).expect("spectrum");
-        assert!(matrices_agree(&solved.g_iw, &reference.g_iw, 1e-10));
-        assert!(matrices_agree(&solved.sigma_iw, &reference.sigma_iw, 1e-10));
+        assert!(matrix_lists_close(&solved.g_iw, &reference.g_iw, 1e-10));
+        assert!(matrix_lists_close(
+            &solved.sigma_iw,
+            &reference.sigma_iw,
+            1e-10
+        ));
         for (found, exact) in solved.occupations.iter().zip(&reference.occupations) {
             assert!((found - exact).abs() < 1e-10, "{found} vs {exact}");
         }
@@ -603,14 +614,14 @@ mod tests {
         }
         .solve(&ground)
         .expect("short solution");
-        assert!(matrices_agree(&short.g_iw, &solved.g_iw, 1e-12));
+        assert!(matrix_lists_close(&short.g_iw, &solved.g_iw, 1e-12));
     }
 
     /// A degenerate ground level, an ensemble that is not conserved, an
     /// ensemble without a state and settings that are not positive are
-    /// rejected.
+    /// refused.
     #[test]
-    fn invalid_requests_are_rejected() {
+    fn invalid_requests_are_refused() {
         let (beta, n) = (8.0, 32);
         let (space, ids) = modes(1);
         let input = ImpurityInput {
@@ -619,7 +630,7 @@ mod tests {
             bath: BathMethod::Grid,
             space: &space,
             modes: &ids,
-            delta_iw: &none(1, n),
+            delta_iw: &zero_hybridization(1, n),
             delta_tau: &[],
             taus: &[],
             grid: &[],
@@ -646,7 +657,7 @@ mod tests {
                 matrix
             })
             .collect();
-        assert!(matrices_agree(&output.g_iw, &pole, 1e-12));
+        assert!(matrix_lists_close(&output.g_iw, &pole, 1e-12));
         let ensemble = [Charge::NFermion(1)];
         let not_conserved = ImpurityInput {
             // a term moving the particle number out of the ensemble
@@ -785,7 +796,7 @@ mod tests {
             bath: BathMethod::Grid,
             space: &space,
             modes: &ids,
-            delta_iw: &none(1, n),
+            delta_iw: &zero_hybridization(1, n),
             delta_tau: &[],
             taus: &[],
             grid: &[],

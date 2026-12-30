@@ -9,7 +9,7 @@
 use crate::error::Error;
 use crate::hilbert::{Factor, FactorId, Ranking, Space, State};
 
-use crate::hilbert::space::request;
+use crate::hilbert::space::admitted_states;
 
 /// Enumerate, ascending, the states of `space` in which every group of
 /// `groups` holds its number of fermions, together with their ranking
@@ -83,7 +83,7 @@ pub(super) fn states_by_occupations(
         free.push((slot, levels));
         size = size.saturating_mul(levels as u128);
     }
-    request(size)?;
+    admitted_states(size)?;
     // the choices of every group, combined over the groups
     let mut states: Vec<State> = vec![0];
     for (bits, k) in &parts {

@@ -216,15 +216,15 @@ mod tests {
     use fir::complex::Complex;
 
     use crate::impurity::impurity_problem;
-    use crate::testing::{modes, none};
+    use crate::testing::{modes, zero_hybridization};
 
     #[test]
-    fn unrepresentable_matsubara_points_are_rejected_before_discretizing() {
+    fn unrepresentable_matsubara_points_are_refused_before_discretizing() {
         let (space, ids) = modes(1);
         let input = ImpurityInput {
             space: &space,
             modes: &ids,
-            delta_iw: &none(1, 2),
+            delta_iw: &zero_hybridization(1, 2),
             delta_tau: &[],
             taus: &[],
             grid: &[],
@@ -248,7 +248,7 @@ mod tests {
             let input = ImpurityInput {
                 space: &space,
                 modes: &ids,
-                delta_iw: &none(2, 1),
+                delta_iw: &zero_hybridization(2, 1),
                 delta_tau: &[],
                 taus: &[],
                 grid: &[],

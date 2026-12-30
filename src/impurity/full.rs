@@ -121,7 +121,7 @@ mod tests {
 
     use crate::impurity::problem::impurity_problem;
     use crate::operators::constant;
-    use crate::testing::{hubbard_site, matrices_agree, modes, none};
+    use crate::testing::{hubbard_site, matrix_lists_close, modes, zero_hybridization};
 
     /// The half-filled Hubbard atom has the atomic self-energy
     /// `Sigma(i omega) = U / 2 + U^2 / (4 i omega)`, the occupation
@@ -140,7 +140,7 @@ mod tests {
             bath: BathMethod::Grid,
             space: &space,
             modes: &ids,
-            delta_iw: &none(2, n),
+            delta_iw: &zero_hybridization(2, n),
             delta_tau: &[],
             taus: &[],
             grid: &[],
@@ -172,7 +172,7 @@ mod tests {
             })
             .collect();
         assert!(
-            matrices_agree(&output.sigma_iw, &exact, 1e-12),
+            matrix_lists_close(&output.sigma_iw, &exact, 1e-12),
             "{:?}",
             output.sigma_iw[0]
         );
@@ -180,20 +180,20 @@ mod tests {
 
     /// An off-diagonal hybridization, a wrong matrix shape, no data, a
     /// duplicated mode, a non-fermionic mode and inconsistent
-    /// imaginary-time data are rejected.
+    /// imaginary-time data are refused.
     #[test]
-    fn invalid_inputs_are_rejected() {
+    fn invalid_inputs_are_refused() {
         let (beta, n, mu) = (10.0, 32, 0.3);
         let grid = linspace(-4.0, 4.0, 41);
         let (space, ids) = modes(2);
-        let mut off_diagonal = none(2, n);
+        let mut off_diagonal = zero_hybridization(2, n);
         off_diagonal[0].set(0, 1, Complex::ONE);
         let wrong_shapes = vec![DenseMat::zeros_shape(1, 1); n];
-        let two = none(2, n);
-        let one = none(1, n);
+        let two = zero_hybridization(2, n);
+        let one = zero_hybridization(1, n);
         let empty: [DenseMat; 0] = [];
         let no_taus: [f64; 0] = [];
-        let mut on_tau = none(2, 4);
+        let mut on_tau = zero_hybridization(2, 4);
         on_tau[1].set(0, 0, Complex::ONE);
         let duplicated = [ids[0], ids[0]];
         let single = [FactorId::new(0)];
@@ -289,7 +289,7 @@ mod tests {
         // beside it, and no data at all
         let given = ImpurityInput {
             bath: BathMethod::Star(&[vec![(3.0, 0.0), (eps, v * v)]]),
-            delta_iw: &none(1, n),
+            delta_iw: &zero_hybridization(1, n),
             grid: &[],
             ..input.clone()
         };
@@ -300,8 +300,12 @@ mod tests {
         let bath = chains[0].as_ref().expect("a bath");
         assert_eq!(bath.energies.len(), 1);
         assert_eq!(bath.residual, 0.0);
-        assert!(matrices_agree(&direct.g_iw, &on_grid.g_iw, 1e-12));
-        assert!(matrices_agree(&direct.sigma_iw, &on_grid.sigma_iw, 1e-12));
+        assert!(matrix_lists_close(&direct.g_iw, &on_grid.g_iw, 1e-12));
+        assert!(matrix_lists_close(
+            &direct.sigma_iw,
+            &on_grid.sigma_iw,
+            1e-12
+        ));
         assert!((direct.occupations[0] - on_grid.occupations[0]).abs() < 1e-12);
     }
 
@@ -322,7 +326,7 @@ mod tests {
             bath: BathMethod::Star(&[vec![(eps, weight)]]),
             space: &space,
             modes: &ids,
-            delta_iw: &none(1, n),
+            delta_iw: &zero_hybridization(1, n),
             delta_tau: &[],
             taus: &[],
             grid: &[],
@@ -400,12 +404,12 @@ mod tests {
     }
 
     /// A star bath without a list per mode or with a negative weight is
-    /// rejected.
+    /// refused.
     #[test]
-    fn invalid_bath_methods_are_rejected() {
+    fn invalid_bath_methods_are_refused() {
         let (beta, n) = (10.0, 32);
         let (space, ids) = modes(2);
-        let delta = none(2, n);
+        let delta = zero_hybridization(2, n);
         let input = ImpurityInput {
             omega: &[],
             eta: 0.0,
@@ -444,7 +448,7 @@ mod tests {
     /// spectral function `-Im G^R / pi` and the self-energy `eps`, the
     /// Weiss field on the real axis being the one of the bath. No
     /// frequency gives no matrix; a frequency without a positive
-    /// broadening or one that is not a number is rejected.
+    /// broadening or one that is not a number is refused.
     #[test]
     fn the_real_axis_is_the_retarded_function_of_the_bath() {
         let (beta, n, mu) = (10.0, 64, 0.3);
@@ -459,7 +463,7 @@ mod tests {
             bath: BathMethod::Star(&levels),
             space: &space,
             modes: &ids,
-            delta_iw: &none(1, n),
+            delta_iw: &zero_hybridization(1, n),
             delta_tau: &[],
             taus: &[],
             grid: &[],
@@ -558,7 +562,7 @@ mod tests {
             bath: BathMethod::MatrixStar(&star),
             space: &space,
             modes: &ids,
-            delta_iw: &none(1, n),
+            delta_iw: &zero_hybridization(1, n),
             delta_tau: &[],
             taus: &[],
             grid: &[],

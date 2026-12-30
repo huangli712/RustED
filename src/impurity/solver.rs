@@ -60,7 +60,7 @@ mod tests {
     use crate::krylov::{EigenMethod, EigensolverOpts};
     use crate::operators::{Elem, Expr};
 
-    use crate::testing::{modes, none};
+    use crate::testing::{modes, zero_hybridization};
 
     /// One physical input, three default solvers and a configured eigensolver.
     /// At beta = ln(3) the level at -1 has occupation 3/4, not the ground
@@ -71,7 +71,7 @@ mod tests {
         let input = ImpurityInput {
             space: &space,
             modes: &ids,
-            delta_iw: &none(1, 4),
+            delta_iw: &zero_hybridization(1, 4),
             delta_tau: &[],
             taus: &[],
             grid: &[],

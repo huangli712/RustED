@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use crate::error::Error;
 use crate::hilbert::{Factor, FactorId, Ranking, Space, Spin, State};
 
-use crate::hilbert::space::request;
+use crate::hilbert::space::admitted_states;
 
 /// Charges accumulated over the slots visited so far: `(n_up, n_down,
 /// 2 S^z)`.
@@ -136,7 +136,7 @@ pub(super) fn states_by_charges(
     let (ranges, targets) = resolve(space, charges)?;
     let ranking = ranking(space, &ranges, &targets);
 
-    let capacity = request(count_states(space, &ranges, &targets))?;
+    let capacity = admitted_states(count_states(space, &ranges, &targets))?;
     let mut states = Vec::with_capacity(capacity);
     collect(space, &ranges, &targets, &mut states);
     Ok((states, ranking))
@@ -164,7 +164,7 @@ pub(super) fn states_by_fermion_parity(space: &Space, even: bool) -> Result<Vec<
         size = size.saturating_add(count_states(space, &ranges, &targets));
         resolved.push((ranges, targets));
     }
-    let capacity = request(size)?;
+    let capacity = admitted_states(size)?;
 
     // the states of the sectors of a fixed particle number, one
     // enumerated after the other into the one list
@@ -226,7 +226,7 @@ fn ranking(space: &Space, ranges: &[(usize, usize)], targets: &Targets) -> Optio
     Ranking::new(space, ranges, &[found?])
 }
 
-/// Set `slot` to `value`, rejecting a second setting of a charge.
+/// Set `slot` to `value`, refusing a second setting of a charge.
 fn set_once<T>(slot: Option<T>, value: T, name: &str) -> Result<Option<T>, Error> {
     if slot.is_some() {
         return Err(Error::InvalidInput(format!(
@@ -400,7 +400,7 @@ mod tests {
     /// Fermion-only sectors have the binomial sizes and every state is
     /// found back at its position.
     #[test]
-    fn sizes_and_positions() {
+    fn fermion_only_sectors_have_the_binomial_sizes_and_every_state_is_found_at_its_position() {
         let space = space();
         let mut total = 0;
         for k in 0..=4 {
@@ -418,7 +418,7 @@ mod tests {
 
     /// Charge combinations select the expected numbers of states.
     #[test]
-    fn charge_combinations() {
+    fn charge_combinations_select_the_expected_numbers_of_states() {
         let space = space();
         let sector = Sector::new(&space, &[Charge::NUp(1), Charge::NDown(1)]).expect("sector");
         assert_eq!(sector.len(), 2 * 2 * 3 * 3);
@@ -439,9 +439,9 @@ mod tests {
         assert_eq!(empty.position(0), None);
     }
 
-    /// A sector beyond the budget is rejected before allocation.
+    /// A sector beyond the budget is refused before allocation.
     #[test]
-    fn rejects_sectors_beyond_the_budget() {
+    fn a_sector_beyond_the_budget_is_refused_before_allocation() {
         let factors: Vec<Factor> = (0..30)
             .map(|site| Factor::Fermion {
                 site,
@@ -457,11 +457,11 @@ mod tests {
         );
     }
 
-    /// A parity sector beyond the budget is rejected by its count
+    /// A parity sector beyond the budget is refused by its count
     /// alone: the even sector of 31 modes holds `2^30` states, 16 GiB,
     /// and none of them is enumerated.
     #[test]
-    fn rejects_a_parity_sector_beyond_the_budget_by_its_count() {
+    fn a_parity_sector_beyond_the_budget_is_refused_by_its_count() {
         let factors: Vec<Factor> = (0..31)
             .map(|site| Factor::Fermion {
                 site,
@@ -482,9 +482,9 @@ mod tests {
         );
     }
 
-    /// Conflicting and misdirected charges are rejected.
+    /// Conflicting and misdirected charges are refused.
     #[test]
-    fn rejects_invalid_charges() {
+    fn conflicting_and_misdirected_charges_are_refused() {
         let space = space();
         let err = Sector::new(&space, &[Charge::NUp(1), Charge::NUp(2)]).expect_err("twice");
         assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");

@@ -206,7 +206,7 @@ mod tests {
 
     /// A sector is built from any list of states, ascending; the empty
     /// list, a state twice, bits outside the layout and a boson
-    /// occupation beyond `n_max` are rejected.
+    /// occupation beyond `n_max` are refused.
     #[test]
     fn from_states_sorts_and_validates() {
         let three = modes(3).0;

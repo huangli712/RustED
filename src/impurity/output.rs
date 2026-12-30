@@ -93,7 +93,7 @@ pub struct ImpurityOutput {
 
 impl ImpurityOutput {
     /// Check even an external solver's answer and return its largest fit residual.
-    pub(crate) fn validate(&self, input: &ImpurityInput) -> Result<f64, Error> {
+    pub(crate) fn check(&self, input: &ImpurityInput) -> Result<f64, Error> {
         check_green(input, &self.g_iw, &self.g_omega)?;
         self.check_results(input)
     }

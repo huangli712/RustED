@@ -279,7 +279,7 @@ pub(crate) fn occupation(space: &Space, slot: usize, state: State) -> usize {
 /// # Errors
 /// Returns `Error::CapacityExceeded` when the list would exceed the
 /// budget.
-pub(super) fn request(size: u128) -> Result<usize, Error> {
+pub(super) fn admitted_states(size: u128) -> Result<usize, Error> {
     let bytes = size_of::<State>();
     let requested = usize::try_from(size.saturating_mul(bytes as u128)).unwrap_or(usize::MAX);
     ensure(requested, DENSE_BUDGET)?;
@@ -366,7 +366,8 @@ mod tests {
     /// in the order of the caller; the mapping round-trips and the bit
     /// fields follow the storage order.
     #[test]
-    fn storage_order_and_bit_layout() {
+    fn factors_are_stored_fermions_then_bosons_then_spins_and_the_bit_fields_follow_the_storage_order()
+     {
         let factors = vec![
             fermion(0),
             boson(0, 3),
@@ -390,25 +391,25 @@ mod tests {
         assert_eq!(space.dim(), 256);
     }
 
-    /// A state of more than 128 bits is rejected.
+    /// A state of more than 128 bits is refused.
     #[test]
-    fn rejects_states_beyond_128_bits() {
+    fn a_state_of_more_than_128_bits_is_refused() {
         let factors: Vec<Factor> = (0..129).map(fermion).collect();
         let err = Space::new(factors).expect_err("129 bits must not fit a state");
         assert!(matches!(err, Error::DimensionOverflow(_)), "{err:?}");
     }
 
-    /// A dimension beyond `usize` is rejected.
+    /// A dimension beyond `usize` is refused.
     #[test]
-    fn rejects_dimensions_beyond_usize() {
+    fn a_dimension_beyond_usize_is_refused() {
         let factors: Vec<Factor> = (0..100).map(fermion).collect();
         let err = Space::new(factors).expect_err("2^100 must not fit a usize");
         assert!(matches!(err, Error::DimensionOverflow(_)), "{err:?}");
     }
 
-    /// An empty list and factors with a single level are rejected.
+    /// An empty list and factors with a single level are refused.
     #[test]
-    fn rejects_empty_and_single_level_factors() {
+    fn an_empty_list_and_factors_of_a_single_level_are_refused() {
         let err = Space::new(Vec::new()).expect_err("an empty space is invalid");
         assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
         for factor in [boson(0, 0), spin(0, 0)] {
@@ -443,7 +444,7 @@ mod tests {
     /// An identifier beyond the factor list is a programming error.
     #[test]
     #[should_panic(expected = "out of range")]
-    fn factor_rejects_unknown_id() {
+    fn a_factor_refuses_an_unknown_id() {
         let space = build(vec![fermion(0)]);
         let _ = space.factor(FactorId::new(1));
     }

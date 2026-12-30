@@ -100,7 +100,7 @@ mod tests {
     use crate::dense::eigh;
     use crate::impurity::solve_impurity;
     use crate::operators::constant;
-    use crate::testing::{matrices_agree, modes, none};
+    use crate::testing::{matrix_lists_close, modes, zero_hybridization};
 
     /// `- v^2 exp(-eps tau) / (1 + exp(-beta eps))`, the hybridization
     /// function of a bath level on the imaginary time, in a stable
@@ -200,8 +200,12 @@ mod tests {
                 panic!("expected chains")
             };
             assert_eq!(chains[0].as_ref().expect("a bath").energies.len(), 1);
-            assert!(matrices_agree(&solved.g_iw, &exact, 1e-12));
-            assert!(matrices_agree(&solved.sigma_iw, &none(1, n), 1e-12));
+            assert!(matrix_lists_close(&solved.g_iw, &exact, 1e-12));
+            assert!(matrix_lists_close(
+                &solved.sigma_iw,
+                &zero_hybridization(1, n),
+                1e-12
+            ));
             output = Some(solved);
         }
         let output = output.expect("a solution");
@@ -285,8 +289,8 @@ mod tests {
                 (green, self_energy)
             })
             .unzip();
-        assert!(matrices_agree(&output.g_iw, &g, 1e-12));
-        assert!(matrices_agree(&output.sigma_iw, &sigma, 1e-12));
+        assert!(matrix_lists_close(&output.g_iw, &g, 1e-12));
+        assert!(matrix_lists_close(&output.sigma_iw, &sigma, 1e-12));
     }
 
     /// An off-diagonal hybridization is a star bath of Hermitian weights,
@@ -296,7 +300,7 @@ mod tests {
     /// `h`, the same for the two baths, with no chain in the output. The
     /// zero-temperature solver takes the bath given directly too.
     /// Imaginary-time data and a weight that is not positive semidefinite
-    /// are rejected with an off-diagonal hybridization.
+    /// are refused with an off-diagonal hybridization.
     #[test]
     fn an_off_diagonal_hybridization_is_a_star_bath() {
         let (beta, n, mu) = (10.0, 128, 0.3);
@@ -388,12 +392,12 @@ mod tests {
                 (green, self_energy)
             })
             .unzip();
-        assert!(matrices_agree(&fitted.g_iw, &g, 1e-9));
-        assert!(matrices_agree(&fitted.sigma_iw, &sigma, 1e-9));
+        assert!(matrix_lists_close(&fitted.g_iw, &g, 1e-9));
+        assert!(matrix_lists_close(&fitted.sigma_iw, &sigma, 1e-9));
         // the levels given directly, without any data
         let given = ImpurityInput {
             bath: BathMethod::MatrixStar(&levels),
-            delta_iw: &none(2, n),
+            delta_iw: &zero_hybridization(2, n),
             grid: &[],
             ..input.clone()
         };
@@ -402,8 +406,8 @@ mod tests {
             panic!("expected a matrix bath")
         };
         assert_eq!(bath.residual, 0.0);
-        assert!(matrices_agree(&direct.g_iw, &g, 1e-10));
-        assert!(matrices_agree(&direct.sigma_iw, &sigma, 1e-10));
+        assert!(matrix_lists_close(&direct.g_iw, &g, 1e-10));
+        assert!(matrix_lists_close(&direct.sigma_iw, &sigma, 1e-10));
         assert!(
             (direct.occupations[0] - fitted.occupations[0]).abs() < 1e-12
                 && (direct.occupations[1] - fitted.occupations[1]).abs() < 1e-12
@@ -422,13 +426,13 @@ mod tests {
         };
         let from_data = at_zero(BathMethod::Grid);
         let from_star = at_zero(BathMethod::MatrixStar(&levels));
-        assert!(matrices_agree(&from_star, &from_data, 1e-7));
+        assert!(matrix_lists_close(&from_star, &from_data, 1e-7));
         assert!(
             from_star
                 .iter()
                 .all(|matrix| matrix.as_slice().iter().all(|z| z.is_finite()))
         );
-        // what is rejected: imaginary-time data with an off-diagonal
+        // what is refused: imaginary-time data with an off-diagonal
         // hybridization
         let on_tau = delta.clone();
         let taus: Vec<f64> = (0..n).map(|j| beta * (j as f64 + 0.5) / n as f64).collect();
@@ -449,7 +453,7 @@ mod tests {
         let not_positive = DenseMat::from_real(2, 2, &[-1.0, 0.0, 0.0, 0.0]);
         let input = ImpurityInput {
             bath: BathMethod::MatrixStar(&[(0.0, not_positive)]),
-            delta_iw: &none(2, n),
+            delta_iw: &zero_hybridization(2, n),
             grid: &[],
             ..input.clone()
         };
