@@ -320,10 +320,7 @@ mod tests {
     use crate::entanglement::von_neumann_entropy;
     use crate::models::{hubbard_dimer, hubbard_lattice};
     use crate::operators::constant;
-    use crate::testing::{
-        column_matrix, fermions, fock_blocks, hubbard, matrices_close, ring_translation,
-        spin_up_fermions,
-    };
+    use crate::testing::{column_matrix, fermions, fock_blocks, hubbard, matrices_close, modes, ring_translation};
 
     /// A pseudo-random vector of the unit norm.
     fn drawn(n: usize, rng: &mut Xorshift64) -> Vec<Complex> {
@@ -347,7 +344,7 @@ mod tests {
     #[test]
     fn bell_states_reduce_to_maximally_mixed_states() {
         let root = Complex::from(FRAC_1_SQRT_2);
-        let space = spin_up_fermions(3);
+        let space = modes(3).0;
         let basis = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
         // the states `1` and `2` of two modes, the states `2` and `5`
         // of three modes, with the spectrum of the reduction
@@ -442,7 +439,7 @@ mod tests {
     fn independent_modes_reduce_to_products() {
         let epsilon = [0.3, -0.7, 1.1, 0.5];
         let (beta, time) = (1.7, 0.9);
-        let space = spin_up_fermions(4);
+        let space = modes(4).0;
         let mut h = constant(Complex::ZERO);
         for (k, &e) in epsilon.iter().enumerate() {
             h = h + Expr::new(Complex::from(e), vec![Elem::Number(FactorId::new(k))]);
@@ -519,7 +516,7 @@ mod tests {
     /// entries coming before those of the system.
     #[test]
     fn invalid_requests_are_rejected() {
-        let space = spin_up_fermions(2);
+        let space = modes(2).0;
         let m0 = FactorId::new(0);
         let basis = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
         let psi = DenseMat::zeros_shape(4, 1);
@@ -585,7 +582,7 @@ mod tests {
     /// full environment. The two columns have different environment support.
     #[test]
     fn ensembles_and_thermal_states_only_visit_their_sector() {
-        let space = spin_up_fermions(30);
+        let space = modes(30).0;
         let basis =
             BlockBasis::Fock(Sector::from_states(&space, vec![1, 1 << 29]).expect("sector"));
         let system = [FactorId::new(0)];
@@ -615,7 +612,7 @@ mod tests {
     /// which a sector holds two states, a reduced matrix of `2^30` rows.
     #[test]
     fn a_reduction_beyond_the_budget_is_refused() {
-        let space = spin_up_fermions(30);
+        let space = modes(30).0;
         let basis =
             BlockBasis::Fock(Sector::from_states(&space, vec![1, 1 << 29]).expect("sector"));
         let system: Vec<FactorId> = (0..30).map(FactorId::new).collect();
@@ -706,7 +703,7 @@ mod tests {
     /// the environment, and the reduction carries the matching sign.
     #[test]
     fn the_sign_reproduces_the_whole_space_expectation() {
-        let space = spin_up_fermions(2);
+        let space = modes(2).0;
         let (m0, m1) = (FactorId::new(0), FactorId::new(1));
         let (e0, e1, d0, d1) = (0.7, -0.3, 0.5, 0.9);
         // `e0 n0 + e1 n1 + d0 (c0 + c0^dag) + d1 (c1 + c1^dag)`: the
@@ -750,7 +747,7 @@ mod tests {
     #[test]
     fn the_sign_counts_the_occupied_environment_modes_below() {
         let root = Complex::from(FRAC_1_SQRT_2);
-        let space = spin_up_fermions(4);
+        let space = modes(4).0;
         let basis = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
         let system = [FactorId::new(3)];
         // the occupied environment modes and the sign of the reduction

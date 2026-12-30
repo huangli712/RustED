@@ -117,7 +117,7 @@ mod tests {
     use crate::diagonalization::{diagonalize, diagonalize_lowest};
     use crate::entanglement::reduced::{reduced_ensemble, reduced_pure_state};
     use crate::models::{heisenberg_lattice, hubbard_dimer};
-    use crate::testing::{column_matrix, matrices_close, spin_up_fermions};
+    use crate::testing::{column_matrix, matrices_close, modes};
 
     /// The position of the lowest eigenvalue of the `block`.
     fn ground(block: &BlockSpectrum) -> usize {
@@ -245,7 +245,7 @@ mod tests {
 
         // the Bell state
         let root = Complex::from(FRAC_1_SQRT_2);
-        let space = spin_up_fermions(2);
+        let space = modes(2).0;
         let basis = BlockBasis::Fock(Sector::new(&space, &[]).expect("sector"));
         let mut psi = DenseMat::zeros_shape(space.dim(), 1);
         psi.set(1, 0, root);
