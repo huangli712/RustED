@@ -366,6 +366,11 @@ fn without_column(method: &str) -> Error {
 mod tests {
     use super::*;
 
+    use std::panic::AssertUnwindSafe;
+
+    use std::panic::catch_unwind;
+    use std::ptr::eq;
+
     use crate::blocks::{Orbit, Parity};
     use crate::hilbert::{Charge, Factor, Space};
 
@@ -470,10 +475,7 @@ mod tests {
         assert!(format!("{projection:?}").contains("images"));
         assert!(projection.dense.get().is_none());
         let first = projection.transform();
-        assert!(std::ptr::eq(
-            first,
-            projection.materialize().expect("materialize")
-        ));
+        assert!(eq(first, projection.materialize().expect("materialize")));
         assert!(projection.dense.get().is_some());
     }
 
@@ -511,7 +513,7 @@ mod tests {
         assert_eq!(projection.len(), 24_310);
         assert_eq!(projection.held_states().len(), dim);
         assert!(projection.dense.get().is_none());
-        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let caught = catch_unwind(AssertUnwindSafe(|| {
             let _ = projection.transform();
         }));
         let payload = caught.expect_err("the panic");
@@ -560,7 +562,7 @@ mod tests {
         assert_eq!(empty.from(), &one);
         assert!(empty.held_states().is_empty());
         assert!(empty.dense.get().is_none());
-        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let caught = catch_unwind(AssertUnwindSafe(|| {
             let _ = empty.transform();
         }));
         let payload = caught.expect_err("the panic");

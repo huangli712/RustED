@@ -154,6 +154,7 @@ fn orthogonal(left: &BlockBasis, right: &BlockBasis, same: bool) -> Result<bool,
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
 
     use crate::blocks::{BlockLayout, Parity, Projection};
 
@@ -179,10 +180,7 @@ mod tests {
         let layout = BlockLayout::from_decomposition(all);
         assert_eq!(layout.homes, [0, 0]);
         assert_eq!(layout.dim(), sector.len());
-        assert!(std::sync::Arc::ptr_eq(
-            &layout.parents[0],
-            &layout.parents[1]
-        ));
+        assert!(Arc::ptr_eq(&layout.parents[0], &layout.parents[1]));
         for block in &blocks {
             let BlockBasis::Projected(projection) = block else {
                 panic!("projection")

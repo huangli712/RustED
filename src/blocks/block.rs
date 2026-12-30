@@ -93,6 +93,7 @@ pub(crate) fn check_sector(space: &Space, sector: &Sector, caller: &str) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::slice::from_ref;
 
     use fir::linalg::DenseMat;
 
@@ -164,7 +165,7 @@ mod tests {
             ),
             "entry: the block 1 holds no state",
         );
-        check_blocks(&space, std::slice::from_ref(&held), "entry").expect("a state");
+        check_blocks(&space, from_ref(&held), "entry").expect("a state");
         check_blocks(&space, &[], "entry").expect("no block");
         refused(
             check_sector(&space, &empty, "entry"),
