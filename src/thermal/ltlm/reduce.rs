@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ltlm_reduce.rs
+// File    : src/thermal/ltlm/reduce.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the reduction of the propagated blocks to the
 //           thermodynamics of the low-temperature Lanczos method
@@ -12,7 +12,7 @@ use crate::diagonalization::ThermalSpectrum;
 use crate::error::Error;
 use crate::sampling::SampleEstimate;
 use crate::thermal::estimate::ThermodynamicEstimate;
-use crate::thermal::ltlm_block::LtlmBlock;
+use crate::thermal::ltlm::block::LtlmBlock;
 
 use crate::budget::uncountable;
 use crate::thermal::thermodynamics::{estimates, rescaled};

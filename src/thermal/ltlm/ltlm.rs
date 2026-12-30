@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ltlm.rs
+// File    : src/thermal/ltlm/ltlm.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the low-temperature Lanczos correction: the thermally
 //           relevant states enumerated, the rest of every block
@@ -17,16 +17,17 @@ use crate::diagonalization::ThermalSpectrum;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
-use crate::thermal::draw_plan::ThermalGrid;
-use crate::thermal::ltlm_block::{LtlmBlock, LtlmCall};
-use crate::thermal::ltlm_types::{LtlmOpts, LtlmResult};
+use crate::thermal::ltlm::block::{LtlmBlock, LtlmCall};
+use crate::thermal::ltlm::types::{LtlmOpts, LtlmResult};
+use crate::thermal::plan::ThermalGrid;
 
 use crate::blocks::check_blocks;
 use crate::budget::uncountable;
 use crate::diagonalization::diagonalize_thermal;
 use crate::krylov::check_krylov;
-use crate::thermal::ltlm_block::take_block_ltlm;
-use crate::thermal::ltlm_reduce::reduce_ltlm;
+use crate::spectral::check_betas;
+use crate::thermal::ltlm::block::take_block_ltlm;
+use crate::thermal::ltlm::reduce::reduce_ltlm;
 
 /// Reject unusable options and inverse temperatures.
 ///
@@ -35,16 +36,7 @@ use crate::thermal::ltlm_reduce::reduce_ltlm;
 /// Returns `Error::InvalidInput` for an option or an inverse temperature that
 /// is not usable.
 fn check_ltlm(opts: &LtlmOpts, betas: &[f64]) -> Result<(), Error> {
-    if betas.is_empty() {
-        return Err(Error::InvalidInput(
-            "ltlm: at least one inverse temperature is needed".to_owned(),
-        ));
-    }
-    if betas.iter().any(|beta| !beta.is_finite() || *beta < 0.0) {
-        return Err(Error::InvalidInput(
-            "ltlm: the inverse temperatures must be finite and non-negative".to_owned(),
-        ));
-    }
+    check_betas("ltlm", betas)?;
     if opts.samples == 0 {
         return Err(Error::InvalidInput(
             "ltlm: at least one sample is needed".to_owned(),

@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ftlm_tail.rs
+// File    : src/thermal/ftlm/tail.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the tail of the spectral mass of a partial thermal
 //           enumeration, estimated as the finite-temperature
@@ -16,15 +16,18 @@ use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
 use crate::sampling::{SampleEstimate, StartKind};
-use crate::thermal::basis_storage::BasisStorage;
-use crate::thermal::ftlm_options::FtlmOpts;
-use crate::thermal::ftlm_plan::FtlmRunPolicy;
+use crate::thermal::ftlm::options::FtlmOpts;
+use crate::thermal::ftlm::plan::FtlmRunPolicy;
+use crate::thermal::storage::BasisStorage;
 
 use crate::budget::uncountable;
 use crate::krylov::{small_problem, tridiagonalize, tridiagonalize_free};
 use crate::sampling::{admit_samples, over, uniform_or_basis_start};
-use crate::thermal::basis_storage::{path, sample_peak};
-use crate::thermal::ftlm_plan::{check_ftlm, note};
+use crate::thermal::ftlm::plan::check_ftlm;
+use crate::thermal::storage::{path, sample_peak};
+
+#[cfg(test)]
+use super::plan::note;
 
 /// What `ftlm_tail` measures: the threshold of every block, the shift
 /// `e_ref` with the denominator `z_kept` of the enumeration the
@@ -185,11 +188,13 @@ pub(super) fn tail_within(
         let masses = if action.rows_parallel() {
             // the product of the rows of the block takes the threads: the
             // start vectors one at a time, outside the pools of `over`
+            #[cfg(test)]
             note(path, 1);
             (0..count)
                 .map(|i| mass(&action, &start(i), krylov, path, threshold, e_ref, beta))
                 .collect::<Result<Vec<_>, Error>>()?
         } else {
+            #[cfg(test)]
             note(path, at_once);
             over(count, at_once, |i| {
                 mass(&action, &start(i), krylov, path, threshold, e_ref, beta)
@@ -249,7 +254,7 @@ mod tests {
 
     use crate::blocks::BlockBasis;
 
-    use super::super::ftlm_plan::DISPATCHED;
+    use super::super::plan::DISPATCHED;
     use crate::budget::DENSE_BUDGET;
 
     use crate::dense::eigh;

@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/tpq.rs
+// File    : src/thermal/tpq/tpq.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : canonical thermal pure quantum states: the thermodynamics
 //           of a Hamiltonian from start vectors propagated by the
@@ -15,14 +15,15 @@ use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
 use crate::sampling::StartKind;
-use crate::thermal::draw_plan::ThermalGrid;
-use crate::thermal::tpq_block::{TpqBlock, TpqCall};
-use crate::thermal::tpq_types::{TpqOpts, TpqResult};
+use crate::thermal::plan::ThermalGrid;
+use crate::thermal::tpq::block::{TpqBlock, TpqCall};
+use crate::thermal::tpq::types::{TpqOpts, TpqResult};
 
 use crate::budget::uncountable;
-use crate::sampling::samples_of;
-use crate::thermal::tpq_block::take_block_tpq;
-use crate::thermal::tpq_reduce::reduce_tpq;
+use crate::sampling::start_count;
+use crate::spectral::check_betas;
+use crate::thermal::tpq::block::take_block_tpq;
+use crate::thermal::tpq::reduce::reduce_tpq;
 
 /// Reject unusable options and inverse temperatures.
 ///
@@ -31,16 +32,12 @@ use crate::thermal::tpq_reduce::reduce_tpq;
 /// Returns `Error::InvalidInput` for an option or an inverse temperature that
 /// is not usable.
 fn check_tpq(opts: &TpqOpts, betas: &[f64]) -> Result<(), Error> {
-    if betas.is_empty() {
-        return Err(Error::InvalidInput(
-            "canonical_tpq: at least one inverse temperature is needed".to_owned(),
-        ));
+    if let Some(&beta) = betas.iter().find(|beta| !beta.is_finite() || **beta <= 0.0) {
+        return Err(Error::InvalidInput(format!(
+            "canonical_tpq: the inverse temperatures must be finite and positive, got {beta}"
+        )));
     }
-    if betas.iter().any(|beta| !beta.is_finite() || *beta <= 0.0) {
-        return Err(Error::InvalidInput(
-            "canonical_tpq: the inverse temperatures must be finite and positive".to_owned(),
-        ));
-    }
+    check_betas("canonical_tpq", betas)?;
     if opts.start == StartKind::Random && opts.samples == 0 {
         return Err(Error::InvalidInput(
             "canonical_tpq: at least one sample is needed".to_owned(),
@@ -75,7 +72,7 @@ fn kept_of(opts: &TpqOpts, blocks: &[BlockBasis]) -> Result<Option<(usize, usize
             "canonical_tpq: the kept block {b} holds no state"
         )));
     }
-    let count = samples_of(basis.len(), opts.start, opts.samples);
+    let count = start_count(basis.len(), opts.start, opts.samples);
     if r >= count {
         return Err(Error::InvalidInput(format!(
             "canonical_tpq: the kept start vector {r} is not among the {count} of the block {b}"

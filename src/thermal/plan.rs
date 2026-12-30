@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/draw_plan.rs
+// File    : src/thermal/plan.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the plan of the draws of the low-temperature methods: the
 //           temperatures and what the draws of a block need to be admitted

@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/basis_storage.rs
+// File    : src/thermal/storage.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the path of a block of the stochastic methods: how its start vectors
 //           are handled, chosen by what the budget holds

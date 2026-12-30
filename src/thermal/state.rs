@@ -131,13 +131,6 @@ impl ThermalState {
     pub fn expectation(&self, op: &Expr) -> Result<Complex, Error> {
         let mut sum = Complex::ZERO;
         for (b, block) in self.diag.blocks().iter().enumerate() {
-            // an operator diagonal in the Fock basis needs no matrix
-            if let Some(diagonal) = self.diag.rotated_diagonal(op, b, 0.0)? {
-                for (n, w) in self.weights(b).iter().enumerate() {
-                    sum += diagonal[n].scale(*w);
-                }
-                continue;
-            }
             let diagonal = self
                 .diag
                 .diagonal_of_rotated(op, b, b, 0.0)?

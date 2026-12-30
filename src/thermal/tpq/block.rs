@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/tpq_block.rs
+// File    : src/thermal/tpq/block.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the propagation of the start vectors of one Fock block by
 //           the exponential of its Hamiltonian, for the canonical thermal
@@ -19,14 +19,14 @@ use crate::budget::{MemoryLimits, MemoryUsage};
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
-use crate::thermal::basis_storage::BasisStorage;
-use crate::thermal::block_operators::BlockOperators;
 use crate::thermal::draw::Draw;
-use crate::thermal::draw_plan::{DrawPlan, ThermalGrid};
-use crate::thermal::tpq_types::{TpqOpts, TpqState};
+use crate::thermal::operators::BlockOperators;
+use crate::thermal::plan::{DrawPlan, ThermalGrid};
+use crate::thermal::storage::BasisStorage;
+use crate::thermal::tpq::types::{TpqOpts, TpqState};
 
-use crate::sampling::{gaussian_or_basis_start, samples_of};
-use crate::thermal::draw_block::{admit_draws, draw_all, refused};
+use crate::sampling::{gaussian_or_basis_start, start_count};
+use crate::thermal::admission::{admit_draws, draw_all, refused};
 use crate::thermal::propagate::propagate;
 
 /// The inputs of a call as its blocks are taken one by one.
@@ -157,7 +157,7 @@ pub(super) fn take_block_tpq(
     let ops = &operators.ops;
 
     let dim = action.dim();
-    let count = samples_of(dim, opts.start, opts.samples);
+    let count = start_count(dim, opts.start, opts.samples);
     let krylov = opts.krylov.min(dim);
     // the states of the kept start vector are one image more
     let images = observables.len() + usize::from(kept.is_some());

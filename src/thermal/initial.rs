@@ -1,6 +1,7 @@
 //
-// Project : RustED
+// Project : RustED (风荷)
 // File    : src/thermal/initial.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : initial states and trace weights for real-time propagation
 //
 
@@ -17,14 +18,14 @@ use crate::hilbert::Space;
 use crate::krylov::EigensolverOpts;
 use crate::operators::Expr;
 use crate::thermal::TpqOpts;
-use crate::thermal::basis_storage::BasisStorage;
+use crate::thermal::storage::BasisStorage;
 
 use crate::budget::{dense, ensure, uncountable};
 use crate::diagonalization::diagonalize_thermal;
 use crate::krylov::{check_krylov, small_problem};
 use crate::sampling::gaussian_start;
-use crate::thermal::basis_storage::sample_peak;
 use crate::thermal::propagate::propagate;
+use crate::thermal::storage::sample_peak;
 
 /// States to propagate and their normalized weights.
 pub(crate) struct InitialEnsemble {

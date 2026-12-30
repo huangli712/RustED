@@ -1,6 +1,6 @@
 //
 // Project : RustED
-// File    : src/thermal/block_operators.rs
+// File    : src/thermal/operators.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : building the operators of a sampled block
 //

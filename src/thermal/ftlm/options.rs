@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ftlm_options.rs
+// File    : src/thermal/ftlm/options.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the options of the finite-temperature Lanczos method
 //

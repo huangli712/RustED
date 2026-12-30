@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ftlm_plan.rs
+// File    : src/thermal/ftlm/plan.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the inputs and validation of a finite-temperature Lanczos run
 //
@@ -13,8 +13,10 @@ use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
 use crate::sampling::StartKind;
-use crate::thermal::basis_storage::BasisStorage;
-use crate::thermal::ftlm_options::FtlmOpts;
+use crate::thermal::ftlm::options::FtlmOpts;
+
+#[cfg(test)]
+use crate::thermal::storage::BasisStorage;
 
 #[cfg(test)]
 thread_local! {
@@ -96,11 +98,6 @@ pub(super) struct FtlmCall<'a> {
 pub(super) fn note(path: BasisStorage, at_once: usize) {
     DISPATCHED.with(|dispatched| dispatched.borrow_mut().push((path, at_once)));
 }
-
-/// Note the path and the number of samples at a time of a block whose
-/// samples start; nothing outside the tests.
-#[cfg(not(test))]
-pub(super) fn note(_: BasisStorage, _: usize) {}
 
 /// Reject unusable options and inverse temperatures.
 pub(super) fn check_ftlm(opts: &FtlmOpts, betas: &[f64]) -> Result<(), Error> {

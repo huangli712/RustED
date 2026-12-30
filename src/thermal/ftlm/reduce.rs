@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ftlm_reduce.rs
+// File    : src/thermal/ftlm/reduce.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the reduction of the sampled contributions of the finite-
 //           temperature Lanczos method to its thermodynamic result
@@ -10,7 +10,7 @@ use std::mem::size_of;
 use crate::error::Error;
 use crate::sampling::SampleEstimate;
 use crate::thermal::estimate::ThermodynamicEstimate;
-use crate::thermal::ftlm_contribute::Contribution;
+use crate::thermal::ftlm::contribute::Contribution;
 
 use crate::budget::uncountable;
 

@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ftlm_shard.rs
+// File    : src/thermal/ftlm/part.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the finite-temperature Lanczos method cut into shards: the
 //           part a shard takes
@@ -16,15 +16,15 @@ use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
 use crate::sampling::{Kept, SampleRange, StartKind};
-use crate::thermal::ftlm_contribute::Contribution;
-use crate::thermal::ftlm_options::FtlmOpts;
-use crate::thermal::ftlm_plan::{FtlmCall, WholeRunUsage};
+use crate::thermal::ftlm::contribute::Contribution;
+use crate::thermal::ftlm::options::FtlmOpts;
+use crate::thermal::ftlm::plan::{FtlmCall, WholeRunUsage};
 
 use crate::budget::uncountable;
-use crate::sampling::samples_of;
-use crate::thermal::ftlm_block::take_block_ftlm;
-use crate::thermal::ftlm_contribute::contribution_bytes;
-use crate::thermal::ftlm_plan::check_ftlm;
+use crate::sampling::start_count;
+use crate::thermal::ftlm::block::take_block_ftlm;
+use crate::thermal::ftlm::contribute::contribution_bytes;
+use crate::thermal::ftlm::plan::check_ftlm;
 
 /// One start vector of a sharded estimate, as a part keeps it: the
 /// position `b` of its block in the complete list of the blocks, its
@@ -179,7 +179,7 @@ fn part_within(
         .iter()
         .map(|basis| FtlmManifest {
             dim: basis.len(),
-            count: samples_of(basis.len(), opts.start, opts.samples),
+            count: start_count(basis.len(), opts.start, opts.samples),
             start: opts.start,
         })
         .collect();
@@ -262,32 +262,32 @@ mod tests {
     use fir::complex::Complex;
     use fir::parallel::Shard;
 
-    use super::super::ftlm_plan::FtlmRunPolicy;
-    use super::super::ftlm_tail::Tail;
+    use super::super::plan::FtlmRunPolicy;
+    use super::super::tail::Tail;
     use crate::assembly::Action;
     use crate::blocks::BlockBasis;
     use crate::diagonalization::DiagonalizationOpts;
     use crate::hilbert::{Charge, FactorId, Sector, Spin};
     use crate::operators::Elem;
     use crate::symmetry::{SymmetryMethod, Translation};
-    use crate::thermal::basis_storage::BasisStorage;
+    use crate::thermal::storage::BasisStorage;
 
-    use super::super::ftlm_plan::DISPATCHED;
+    use super::super::plan::DISPATCHED;
     use crate::blocks::PARALLEL_ROWS;
     use crate::budget::DENSE_BUDGET;
 
     use super::super::ftlm::{ftlm, ftlm_as, ftlm_within};
-    use super::super::ftlm_merge::{ftlm_merge, gather};
-    use super::super::ftlm_tail::tail_as;
+    use super::super::merge::{ftlm_merge, gather};
+    use super::super::tail::tail_as;
     use crate::diagonalization::diagonalize;
     use crate::models::hubbard_chain;
-    use crate::sampling::at_once;
+    use crate::sampling::concurrency;
     use crate::symmetry::build_blocks;
     use crate::testing::{
         action_within, fock_blocks, hubbard, hubbard_ring, ring_symmetries, ring_translation,
         total_number, within_relative,
     };
-    use crate::thermal::basis_storage::sample_peak;
+    use crate::thermal::storage::sample_peak;
 
     /// Through the entries the rows path and the transition table give
     /// the same sums and the same tail: the unit vectors of the sectors of
@@ -421,7 +421,7 @@ mod tests {
         .expect("stored");
         assert_eq!(
             dispatched(),
-            vec![(BasisStorage::Basis, at_once(basis, DENSE_BUDGET))]
+            vec![(BasisStorage::Basis, concurrency(basis, DENSE_BUDGET))]
         );
         forget();
         let found =
@@ -513,7 +513,7 @@ mod tests {
         let peak = sample_peak(&rows, 40, BasisStorage::Basis, 3, 2).expect("peak");
         assert_eq!(
             dispatched(),
-            vec![(BasisStorage::Basis, at_once(peak, DENSE_BUDGET))]
+            vec![(BasisStorage::Basis, concurrency(peak, DENSE_BUDGET))]
         );
         for (x, y) in table.iter().zip(&found) {
             within_relative(x.partition.mean, y.partition.mean, "Z");

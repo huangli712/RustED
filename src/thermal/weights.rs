@@ -1,6 +1,7 @@
 //
-// Project : RustED
+// Project : RustED (风荷)
 // File    : src/thermal/weights.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : shifted Boltzmann weights and cumulative trace masks
 //
 

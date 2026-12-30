@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ltlm_types.rs
+// File    : src/thermal/ltlm/types.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the options and result of the low-temperature Lanczos method
 //

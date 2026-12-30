@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ftlm_block.rs
+// File    : src/thermal/ftlm/block.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the sampling of one block of the finite-temperature Lanczos
 //           method: its resident operator and the loop over its starts
@@ -13,15 +13,17 @@ use crate::budget::MemoryUsage;
 use crate::error::Error;
 use crate::operators::Expr;
 use crate::sampling::SampleRange;
-use crate::thermal::ftlm_contribute::Contribution;
-use crate::thermal::ftlm_plan::{FtlmCall, WholeRunUsage};
+use crate::thermal::ftlm::contribute::Contribution;
+use crate::thermal::ftlm::plan::{FtlmCall, WholeRunUsage};
 
 use crate::budget::uncountable;
 use crate::krylov::small_problem;
 use crate::sampling::{admit_samples, over, uniform_or_basis_start};
-use crate::thermal::basis_storage::{path, sample_peak};
-use crate::thermal::ftlm_contribute::{contribute, contribution_bytes};
-use crate::thermal::ftlm_plan::note;
+use crate::thermal::ftlm::contribute::{contribute, contribution_bytes};
+use crate::thermal::storage::{path, sample_peak};
+
+#[cfg(test)]
+use super::plan::note;
 
 /// The samples of the block `basis` at the position `b` of the complete
 /// list of the blocks, the `samples` of its start vectors: the operators
@@ -107,11 +109,13 @@ pub(super) fn take_block_ftlm(
     let contributions = if action.rows_parallel() {
         // the product of the rows of the block takes the threads: the
         // start vectors one at a time, outside the pools of `over`
+        #[cfg(test)]
         note(path, 1);
         (0..count)
             .map(|k| contribute(&action, &ops, &start(k), krylov, betas, path))
             .collect::<Result<Vec<_>, Error>>()?
     } else {
+        #[cfg(test)]
         note(path, at_once);
         over(count, at_once, |k| {
             contribute(&action, &ops, &start(k), krylov, betas, path)
@@ -171,17 +175,17 @@ mod tests {
     use fir::complex::Complex;
     use fir::linalg::DenseMat;
 
-    use super::super::ftlm_options::FtlmOpts;
+    use super::super::options::FtlmOpts;
     use crate::blocks::{BlockBasis, ProjectionRepr, Transform};
     use crate::dense::MatrixExt;
     use crate::hilbert::Spin;
     use crate::operators::Elem;
     use crate::sampling::StartKind;
     use crate::symmetry::SymmetryMethod;
-    use crate::thermal::basis_storage::BasisStorage;
+    use crate::thermal::storage::BasisStorage;
 
+    use super::super::contribute::contribute;
     use super::super::ftlm::ftlm;
-    use super::super::ftlm_contribute::contribute;
     use crate::dense::eigh;
     use crate::sampling::random_unit;
     use crate::symmetry::build_blocks;

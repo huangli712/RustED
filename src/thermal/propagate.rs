@@ -1,6 +1,7 @@
 //
-// Project : RustED
+// Project : RustED (风荷)
 // File    : src/thermal/propagate.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : shifted Krylov exponentials and spectral weights of a start vector
 //
 
@@ -9,7 +10,7 @@ use fir::complex::Complex;
 use crate::assembly::Action;
 use crate::error::Error;
 use crate::krylov::{LanczosBasis, Tridiagonal};
-use crate::thermal::basis_storage::BasisStorage;
+use crate::thermal::storage::BasisStorage;
 
 use crate::krylov::{tridiagonalize_deflated, tridiagonalize_free};
 use crate::vector::project;

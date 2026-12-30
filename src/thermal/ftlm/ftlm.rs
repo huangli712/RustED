@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ftlm.rs
+// File    : src/thermal/ftlm/ftlm.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the entries of the finite-temperature Lanczos method
 //
@@ -12,18 +12,18 @@ use crate::hilbert::Space;
 use crate::operators::Expr;
 use crate::sampling::{SampleRange, StartKind};
 use crate::thermal::estimate::ThermodynamicEstimate;
-use crate::thermal::ftlm_contribute::Contribution;
-use crate::thermal::ftlm_options::FtlmOpts;
-use crate::thermal::ftlm_plan::{FtlmCall, FtlmRunPolicy};
-use crate::thermal::ftlm_reduce::UnshardedSamples;
+use crate::thermal::ftlm::contribute::Contribution;
+use crate::thermal::ftlm::options::FtlmOpts;
+use crate::thermal::ftlm::plan::{FtlmCall, FtlmRunPolicy};
+use crate::thermal::ftlm::reduce::UnshardedSamples;
 
 use crate::budget::uncountable;
 #[cfg(test)]
-use crate::sampling::at_once;
-use crate::sampling::samples_of;
-use crate::thermal::ftlm_block::take_block_ftlm;
-use crate::thermal::ftlm_plan::check_ftlm;
-use crate::thermal::ftlm_reduce::assemble;
+use crate::sampling::concurrency;
+use crate::sampling::start_count;
+use crate::thermal::ftlm::block::take_block_ftlm;
+use crate::thermal::ftlm::plan::check_ftlm;
+use crate::thermal::ftlm::reduce::assemble;
 
 /// The thermodynamic sums and the expectation values of the Hermitian
 /// `observables` of the Hamiltonian `h` on the Fock `blocks` of `space`
@@ -151,7 +151,7 @@ pub(super) fn ftlm_within(
             SampleRange {
                 first: 0,
                 step: 1,
-                count: samples_of(basis.len(), opts.start, opts.samples),
+                count: start_count(basis.len(), opts.start, opts.samples),
             },
             &mut held,
             None,
@@ -177,7 +177,7 @@ mod tests {
     use fir::complex::Complex;
     use fir::linalg::DenseMat;
 
-    use super::super::ftlm_tail::Tail;
+    use super::super::tail::Tail;
     use crate::assembly::Action;
     use crate::blocks::{BlockBasis, Projection, ProjectionRepr};
     use crate::dense::MatrixExt;
@@ -186,14 +186,14 @@ mod tests {
     use crate::operators::Elem;
     use crate::symmetry::{SymmetryMethod, Translation};
     use crate::thermal::ThermalState;
-    use crate::thermal::basis_storage::BasisStorage;
+    use crate::thermal::storage::BasisStorage;
 
-    use super::super::ftlm_plan::DISPATCHED;
+    use super::super::plan::DISPATCHED;
     use crate::blocks::PARALLEL_ROWS;
     use crate::budget::{DENSE_BUDGET, EIGH_COPIES};
 
-    use super::super::ftlm_contribute::contribution_bytes;
-    use super::super::ftlm_tail::{ftlm_tail, tail_within};
+    use super::super::contribute::contribution_bytes;
+    use super::super::tail::{ftlm_tail, tail_within};
     use crate::budget::dense;
     use crate::dense::eigh;
     use crate::diagonalization::diagonalize;
@@ -203,7 +203,7 @@ mod tests {
         action_within, chain, close_loosely, fock_blocks, hermitian_action, hubbard, hubbard_ring,
         ring_symmetries, ring_translation, structured, table_bytes, total_number, within_relative,
     };
-    use crate::thermal::basis_storage::{path, sample_peak};
+    use crate::thermal::storage::{path, sample_peak};
 
     /// The exact `<H>` and `<O>` of the Fock `sector` at the inverse
     /// temperature `beta`.
@@ -475,7 +475,7 @@ mod tests {
         for (dim, &(path, together)) in [1, 6, 15, 20, 15, 6, 1].iter().zip(&handled) {
             assert_eq!(path, BasisStorage::Basis, "the block of {dim} states");
             // never more at a time than the basis alone allowed
-            assert!(together <= at_once(dim * dim * size_of::<Complex>(), one_at_a_time));
+            assert!(together <= concurrency(dim * dim * size_of::<Complex>(), one_at_a_time));
         }
         assert_eq!(handled[3].1, 1, "the block of twenty states");
     }
@@ -846,9 +846,9 @@ mod tests {
                 limit: free - 1
             })
         );
-        let threads = at_once(1, usize::MAX);
-        assert_eq!(at_once(basis, basis), 1);
-        assert_eq!(at_once(basis, 10 * basis), threads.min(10));
+        let threads = concurrency(1, usize::MAX);
+        assert_eq!(concurrency(basis, basis), 1);
+        assert_eq!(concurrency(basis, 10 * basis), threads.min(10));
 
         // through the entry: the free path handles one start vector at a
         // time when the budget holds its vectors only

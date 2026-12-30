@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ltlm_block.rs
+// File    : src/thermal/ltlm/block.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the propagation of the start vectors of one Fock block by
 //           the exponential of its Hamiltonian, for the low-temperature
@@ -20,14 +20,14 @@ use crate::diagonalization::PartialBlock;
 use crate::error::Error;
 use crate::hilbert::Space;
 use crate::operators::Expr;
-use crate::thermal::basis_storage::BasisStorage;
-use crate::thermal::block_operators::BlockOperators;
 use crate::thermal::draw::Draw;
-use crate::thermal::draw_plan::{DrawPlan, ThermalGrid};
-use crate::thermal::ltlm_types::LtlmOpts;
+use crate::thermal::ltlm::types::LtlmOpts;
+use crate::thermal::operators::BlockOperators;
+use crate::thermal::plan::{DrawPlan, ThermalGrid};
+use crate::thermal::storage::BasisStorage;
 
 use crate::sampling::gaussian_start;
-use crate::thermal::draw_block::{admit_draws, draw_all, refused};
+use crate::thermal::admission::{admit_draws, draw_all, refused};
 use crate::thermal::propagate::propagate;
 
 /// The inputs of a call as its blocks are taken one by one.

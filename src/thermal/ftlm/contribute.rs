@@ -1,6 +1,6 @@
 //
 // Project : RustED (风荷)
-// File    : src/thermal/ftlm_contribute.rs
+// File    : src/thermal/ftlm/contribute.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the contribution of one start vector of a block to the
 //           finite-temperature Lanczos sums
@@ -12,7 +12,7 @@ use fir::complex::Complex;
 
 use crate::assembly::Action;
 use crate::error::Error;
-use crate::thermal::basis_storage::BasisStorage;
+use crate::thermal::storage::BasisStorage;
 
 use crate::krylov::{tridiagonalize, tridiagonalize_free};
 
