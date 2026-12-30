@@ -12,6 +12,7 @@ use fir::complex::Complex;
 use fir::rng::Xorshift64;
 
 use fir::linalg::{random_unit_vector, slice_dotc, slice_norm, slice_normalize};
+
 #[cfg(feature = "parallel")]
 use fir::parallel::{available_threads, for_chunks_of, map_indices};
 
@@ -141,9 +142,9 @@ mod tests {
 
     use fir::rng::Rng;
 
-    use crate::testing::hermitian;
-
     use crate::dense::eigh;
+
+    use crate::testing::hermitian;
 
     /// `orthogonalize` removes the components of the basis from a
     /// vector, a basis of several blocks long, and keeps the result
